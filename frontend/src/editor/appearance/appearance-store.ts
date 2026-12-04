@@ -438,12 +438,19 @@ export class AppearanceStore {
     const branchIds = branches?.map((b) => b.id) ?? [branchId];
     const targets = reconcileTargets(this.state.targets, branchIds, linesByBranch, this.orchestration);
     if (targets !== this.state.targets) this.patch({ targets, anchorKey: undefined });
+    const revision = this.session.latestRevision;
     // 应用进行中不重试：应用成功后选择器就关了。
-    if (this.trialRequest && !this.state.applying && this.state.trial?.revision !== this.session.latestRevision) void this.runTrial();
+    if (this.trialRequest && !this.state.applying && this.state.trial?.revision !== revision) void this.runTrial();
 
     if (this.session.supports('project-sessions.preset-applications.read')) {
-      const revision = this.session.latestRevision;
-      if (this.state.applications?.revision !== revision) void this.readApplications(revision);
+      const current = this.state.applications;
+      if (current?.revision !== revision) {
+        if (current?.status === 'ready' && this.session.hasOnlyTimingChanges(current.revision, revision)) {
+          this.patch({ applications: { ...current, revision } });
+        } else {
+          void this.readApplications(revision);
+        }
+      }
     }
 
     this.syncResolved(targets);
@@ -455,9 +462,14 @@ export class AppearanceStore {
       return;
     }
     const key = targetKey(only);
-    const revision = this.session.latestRevision;
     const current = this.state.inspect;
-    if (current && current.key === key && current.revision === revision) return;
+    if (current?.key === key) {
+      if (current.revision === revision) return;
+      if (current.status === 'ready' && this.session.hasOnlyTimingChanges(current.revision, revision)) {
+        this.patch({ inspect: { ...current, revision } });
+        return;
+      }
+    }
     void this.inspect(only, key, revision);
   }
 

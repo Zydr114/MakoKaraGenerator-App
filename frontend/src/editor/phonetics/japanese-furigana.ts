@@ -5,6 +5,9 @@
 // - 默认按标准日语 Mora 分拍，支持「合并汉字内长音/拨音」开关；
 // - 通过 Web Worker 懒加载 @patdx/kuromoji，主线程零阻塞。
 
+import type { ProjectEditCommand } from '../../protocol';
+import type { EditorLine } from '../model/lyrics';
+import { rubyOf } from '../model/ruby-segments';
 import { containsKanji } from '../model/token-semantics';
 import { katakanaToHiragana, splitJapaneseMora, type MoraSplitOptions } from './mora-splitter';
 import { normalizeUserEntries, type UserDictionaryEntry } from './user-dictionary';
@@ -321,6 +324,37 @@ export function buildLineFuriganaPlan(spans: readonly FuriganaSpan[]): LineFurig
   }
 
   return { tokenTexts, rubyByTokenIndex };
+}
+
+export function matchesFuriganaTokens(line: EditorLine, plan: LineFuriganaPlan): boolean {
+  return line.tokens.length === plan.tokenTexts.length
+    && line.tokens.every((token, index) => token.text === plan.tokenTexts[index]);
+}
+
+/** 用刷新后的文本单元 ID 生成注音命令。正文或切分失配时丢弃这行的方案。 */
+export function buildFuriganaRubyEdits(
+  plans: readonly { line: EditorLine; plan: LineFuriganaPlan }[],
+  freshLines: readonly EditorLine[],
+  rejectedResplits: ReadonlySet<string>,
+): Extract<ProjectEditCommand, { type: 'lyrics.setRubySegments' }>[] {
+  const freshById = new Map(freshLines.map((line) => [line.id, line]));
+  const edits: Extract<ProjectEditCommand, { type: 'lyrics.setRubySegments' }>[] = [];
+  for (const { line, plan } of plans) {
+    const fresh = freshById.get(line.id);
+    if (!fresh || rejectedResplits.has(line.id) || fresh.text !== line.text || !matchesFuriganaTokens(fresh, plan)) continue;
+    for (const [index, segments] of plan.rubyByTokenIndex) {
+      const token = fresh.tokens[index];
+      if (!token || segments.length === 0) continue;
+      const existing = rubyOf(fresh, token.id);
+      if (existing?.segments.length === segments.length && existing.segments.every((segment, i) => segment.text === segments[i])) continue;
+      edits.push({
+        type: 'lyrics.setRubySegments',
+        target: { branchId: fresh.branchId, lineId: fresh.id, tokenId: token.id },
+        segments,
+      });
+    }
+  }
+  return edits;
 }
 
 /**

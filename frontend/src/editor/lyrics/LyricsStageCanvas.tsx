@@ -53,18 +53,22 @@ export function computeGhostMap(state: Pick<EditorState, 'branches' | 'branchId'
 
   const otherBranches = branches.filter((b) => b.id !== state.branchId);
   if (otherBranches.length === 0) return result;
+  const primaryBranch = otherBranches.find((branch) => branch.id === state.primaryBranchId);
+  const primaryLines = new Map<string, EditorLine>();
 
   // Build quick lookup for primaryLineId links.
   const linkedToActive = new Map<string, GhostCompanion[]>();
-  const otherLinesByBranch: Array<{ branchId: string; branchName: string; lines: readonly EditorLine[] }> = [];
+  const timedCompanions: Array<GhostCompanion & { startUs: number; endUs: number }> = [];
 
   for (const b of otherBranches) {
     const bLines = state.linesByBranch[b.id] ?? [];
-    if (b.role !== 'custom') otherLinesByBranch.push({ branchId: b.id, branchName: b.name, lines: bLines });
     for (const ol of bLines) {
-      if (!ol.primaryLineId || !ol.text) continue;
-      const list = linkedToActive.get(ol.primaryLineId);
+      if (!ol.text) continue;
+      if (b === primaryBranch) primaryLines.set(ol.id, ol);
       const item: GhostCompanion = { branchId: b.id, branchName: b.name, lineId: ol.id, text: ol.text };
+      if (b.role !== 'custom' && isTimed(ol)) timedCompanions.push({ ...item, startUs: ol.startUs, endUs: ol.endUs });
+      if (!ol.primaryLineId) continue;
+      const list = linkedToActive.get(ol.primaryLineId);
       if (list) list.push(item);
       else linkedToActive.set(ol.primaryLineId, [item]);
     }
@@ -87,23 +91,17 @@ export function computeGhostMap(state: Pick<EditorState, 'branches' | 'branchId'
     }
 
     // 2) If active branch is non-primary and this line links to a primary line, show that primary line.
-    if (line.primaryLineId && state.primaryBranchId && state.primaryBranchId !== state.branchId) {
-      const primaryBranch = branches.find((b) => b.id === state.primaryBranchId);
-      const primaryLine = (state.linesByBranch[state.primaryBranchId] ?? []).find((l) => l.id === line.primaryLineId);
-      if (primaryBranch && primaryLine && primaryLine.text) {
+    if (line.primaryLineId && primaryBranch) {
+      const primaryLine = primaryLines.get(line.primaryLineId);
+      if (primaryLine) {
         pushUnique({ branchId: primaryBranch.id, branchName: primaryBranch.name, lineId: primaryLine.id, text: primaryLine.text });
       }
     }
 
     // 3) Timed companions; Custom overlays appear only through explicit links.
     if (isTimed(line)) {
-      for (const ob of otherLinesByBranch) {
-        for (const ol of ob.lines) {
-          if (!ol.text || !isTimed(ol)) continue;
-          if (ol.startUs < line.endUs && ol.endUs > line.startUs) {
-            pushUnique({ branchId: ob.branchId, branchName: ob.branchName, lineId: ol.id, text: ol.text });
-          }
-        }
+      for (const { startUs, endUs, ...item } of timedCompanions) {
+        if (startUs < line.endUs && endUs > line.startUs) pushUnique(item);
       }
     }
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BackendError, ObservableValue, type MakoClient } from '../../src/client';
 import { AppearanceStore, CANDIDATE_PREVIEW, PRESETS_PREVIEW_PROFILE, RESOLVED_STYLE_READ } from '../../src/editor/appearance/appearance-store';
 import {
@@ -107,7 +107,12 @@ const TEMPLATE: TemplateSummary = {
 };
 
 /** 只有外观状态用到的会话成员：命令按 reply 的设定成功或以 404 拒绝（模板库修订对不上）。 */
-function fakeSession(options: { preview?: Partial<MakoClient['preview']>; projects?: Partial<MakoClient['projects']>; supports?: (feature: string) => boolean } = {}) {
+function fakeSession(options: {
+  preview?: Partial<MakoClient['preview']>;
+  projects?: Partial<MakoClient['projects']>;
+  supports?: (feature: string) => boolean;
+  hasOnlyTimingChanges?: EditorSession['hasOnlyTimingChanges'];
+} = {}) {
   const state$ = new ObservableValue({
     summary: { projectRevision: '0', canUndo: false },
     branchId: 'main',
@@ -127,6 +132,7 @@ function fakeSession(options: { preview?: Partial<MakoClient['preview']>; projec
     get latestRevision() {
       return state$.get().summary.projectRevision;
     },
+    hasOnlyTimingChanges: options.hasOnlyTimingChanges ?? (() => false),
     supports: options.supports ?? (() => false),
     selectBranch: () => undefined,
     select: () => undefined,
@@ -495,18 +501,62 @@ describe('编排对象目标', () => {
   });
 });
 
+const STYLE: CanonicalStyle = {
+  typography: { ...COUNTDOWN.typography, fontFamilyName: 'Noto Sans CJK JP', fallbackFamilyNames: ['Arial'] },
+  ruby: { relativeScale: null, gapPx: null },
+  unsung: { fill: { kind: 'solid', color: { red: 255, green: 255, blue: 255, alpha: 255 } }, strokes: [], shadow: null, glow: null },
+  sung: { fill: { kind: 'solid', color: { red: 255, green: 0, blue: 0, alpha: 255 } }, strokes: { kind: 'follow' }, shadow: { kind: 'follow' }, glow: { kind: 'follow' } },
+  wipe: { featherRatio: 0, highlight: null },
+  verticalCenterRatio: 0.5,
+  horizontalAlignment: 'center',
+  opacity: 1,
+  scale: 1,
+};
+
+it('纯计时修订复用模板分配与目标样式，非计时修订重新读取', async () => {
+  const applicationsFeature = 'project-sessions.preset-applications.read';
+  const styleFeature = 'project-sessions.style.read';
+  const presetApplications = vi.fn<MakoClient['projects']['presetApplications']>(async (projectSessionId, projectRevision) => ({
+    projectSessionId, projectRevision, applications: [], protocolVersion: '1',
+  }));
+  const style = vi.fn<MakoClient['projects']['style']>(async (projectSessionId, target, projectRevision) => ({
+    projectSessionId, projectRevision, target, baseline: STYLE, local: [], staticHierarchy: STYLE,
+    hasPresetApplications: false, resolution: 'staticHierarchy', protocolVersion: '1',
+  }));
+  const { store, session } = fakeSession({
+    projects: { presetApplications, style },
+    supports: (feature) => feature === applicationsFeature || feature === styleFeature,
+    hasOnlyTimingChanges: (from, to) => from === '0' && to === '1',
+  });
+  const target = lineTarget(LINES[0]!);
+  store.setTargets([target]);
+  await flush();
+  const { applications, inspect } = store.state;
+  expect(applications?.status).toBe('ready');
+  expect(inspect?.status).toBe('ready');
+
+  const publishRevision = (projectRevision: string) => session.state$.update((state) => ({
+    ...state, summary: { ...state.summary, projectRevision },
+  }));
+  publishRevision('1');
+  await flush();
+  expect(presetApplications.mock.calls).toEqual([['s1', '0']]);
+  expect(style.mock.calls).toEqual([['s1', PROJECT_TARGET, '0'], ['s1', target, '0']]);
+  expect(store.state.applications).toMatchObject({ revision: '1', status: 'ready' });
+  expect(store.state.applications?.index).toBe(applications?.index);
+  expect(store.state.inspect).toMatchObject({ revision: '1', status: 'ready' });
+  expect(store.state.inspect?.response).toBe(inspect?.response);
+
+  publishRevision('2');
+  await flush();
+  expect(presetApplications.mock.calls).toEqual([['s1', '0'], ['s1', '2']]);
+  expect(style.mock.calls).toEqual([['s1', PROJECT_TARGET, '0'], ['s1', target, '0'], ['s1', target, '2']]);
+  expect(store.state.applications).toMatchObject({ revision: '2', status: 'ready' });
+  expect(store.state.inspect).toMatchObject({ revision: '2', status: 'ready', response: { projectRevision: '2' } });
+  store.dispose();
+});
+
 describe('外观来源', () => {
-  const STYLE: CanonicalStyle = {
-    typography: { ...COUNTDOWN.typography, fontFamilyName: 'Noto Sans CJK JP', fallbackFamilyNames: ['Arial'] },
-    ruby: { relativeScale: null, gapPx: null },
-    unsung: { fill: { kind: 'solid', color: { red: 255, green: 255, blue: 255, alpha: 255 } }, strokes: [], shadow: null, glow: null },
-    sung: { fill: { kind: 'solid', color: { red: 255, green: 0, blue: 0, alpha: 255 } }, strokes: { kind: 'follow' }, shadow: { kind: 'follow' }, glow: { kind: 'follow' } },
-    wipe: { featherRatio: 0, highlight: null },
-    verticalCenterRatio: 0.5,
-    horizontalAlignment: 'center',
-    opacity: 1,
-    scale: 1,
-  };
   const app = (applicationId: string, name: string, target: Partial<PresetApplicationTargetRead> & { kind: string }, targetValid = true): PresetApplication => ({
     applicationId,
     target: { includeDescendants: false, ...target },

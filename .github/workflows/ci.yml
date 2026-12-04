@@ -237,23 +237,8 @@ jobs:
         run: pnpm run test:root
 
       - name: Run desktop and script Node tests
-        shell: bash
-        run: |
-          node - <<'NODE'
-          const fs = require('node:fs');
-          const path = require('node:path');
-          const { spawnSync } = require('node:child_process');
-          const collect = (dir, suffix) =>
-            fs.readdirSync(dir).filter((f) => f.endsWith(suffix)).sort().map((f) => path.join(dir, f));
-          const files = [
-            ...collect('desktop/gpu-preview', '.test.cjs'),
-            ...collect('desktop/runtime', '.test.cjs'),
-            ...collect('scripts', '.test.mjs'),
-          ];
-          if (files.length === 0) throw new Error('No desktop or script tests found');
-          const result = spawnSync(process.execPath, ['--experimental-test-module-mocks', '--test', ...files], { stdio: 'inherit' });
-          process.exit(result.status ?? 1);
-          NODE
+        run: >-
+          node -e "const fs=require('node:fs'),path=require('node:path'),{spawnSync}=require('node:child_process');const c=(d,s)=>fs.readdirSync(d).filter(f=>f.endsWith(s)).sort().map(f=>path.join(d,f));const files=[...c('desktop/gpu-preview','.test.cjs'),...c('desktop/runtime','.test.cjs'),...c('scripts','.test.mjs')];if(files.length===0)throw new Error('No desktop or script tests found');process.exit(spawnSync(process.execPath,['--experimental-test-module-mocks','--test',...files],{stdio:'inherit'}).status??1);"
 
       - name: Run backend-web-host Python tests (Linux)
         if: runner.os == 'Linux'

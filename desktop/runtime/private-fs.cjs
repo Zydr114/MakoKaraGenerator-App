@@ -54,6 +54,12 @@ function defaultRuntimeDataDir(appName = 'makokara-generator', env = process.env
   return path.join(defaultRuntimeDataRoot(env), appName);
 }
 
+function getWindowsSystemRoot() {
+  const systemRoot = process.env.SystemRoot;
+  if (!systemRoot || !path.isAbsolute(systemRoot)) throw new Error('Cannot locate the Windows system directory.');
+  return systemRoot;
+}
+
 function runEncodedPowerShell(script, extraEnv = {}) {
   // PowerShell 7's inherited module path can break Windows PowerShell 5.1.
   const childEnv = { ...process.env, ...extraEnv };
@@ -61,8 +67,7 @@ function runEncodedPowerShell(script, extraEnv = {}) {
     if (key.toUpperCase() === 'PSMODULEPATH') delete childEnv[key];
   }
   const encoded = Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, 'utf16le').toString('base64');
-  const systemRoot = process.env.SystemRoot;
-  if (!systemRoot || !path.isAbsolute(systemRoot)) throw new Error('Cannot locate the Windows system directory.');
+  const systemRoot = getWindowsSystemRoot();
   return childProcess.execFileSync(
     path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
     ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
@@ -78,10 +83,14 @@ function runEncodedPowerShell(script, extraEnv = {}) {
 function getCurrentUserSid() {
   if (process.platform !== 'win32') return null;
   if (cachedCurrentUserSid) return cachedCurrentUserSid;
-  const output = childProcess.execFileSync('whoami.exe', ['/user', '/fo', 'csv', '/nh'], {
-    encoding: 'utf8',
-    windowsHide: true,
-  }).trim();
+  const output = childProcess.execFileSync(
+    path.join(getWindowsSystemRoot(), 'System32', 'whoami.exe'),
+    ['/user', '/fo', 'csv', '/nh'],
+    {
+      encoding: 'utf8',
+      windowsHide: true,
+    },
+  ).trim();
   const match = output.match(/S-1-\d+(?:-\d+)+/);
   if (!match) {
     throw new Error(`Unable to determine current Windows user SID from whoami output: ${output}`);

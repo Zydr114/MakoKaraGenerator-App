@@ -15,6 +15,17 @@ namespace MakoKaraGenerator.Export;
 /// </remarks>
 internal static class AlphaFrameConverter
 {
+    private static readonly byte[] StraightChannel = CreateLookup();
+
+    private static byte[] CreateLookup()
+    {
+        byte[] lookup = new byte[256 * 256];
+        for (int alpha = 1; alpha < 255; alpha++)
+            for (int c = 0; c < 256; c++)
+                lookup[(alpha << 8) | c] = (byte)Math.Min(255, ((c * 255) + (alpha / 2)) / alpha);
+        return lookup;
+    }
+
     /// <summary>把一帧的像素换成直乘 Alpha。</summary>
     /// <param name="source">源像素（BGRA8888 预乘）。</param>
     /// <param name="destination">目标缓冲，长度不小于 <paramref name="source"/>。</param>
@@ -30,21 +41,38 @@ internal static class AlphaFrameConverter
             throw new ArgumentException("目标缓冲区比源像素短。", nameof(destination));
         }
 
-        source.CopyTo(destination);
-
-        for (int offset = 0; offset < source.Length; offset += 4)
+        int end = source.Length & ~3;
+        if (source.Overlaps(destination, out int distance) && distance > 0)
         {
-            byte alpha = source[offset + 3];
-
-            if (alpha is 0 or 255)
-            {
-                continue;
-            }
-
-            // 向上取整再夹到 255：除法丢的那点精度不该让半透明白变成灰。
-            destination[offset] = (byte)Math.Min(255, ((source[offset] * 255) + (alpha / 2)) / alpha);
-            destination[offset + 1] = (byte)Math.Min(255, ((source[offset + 1] * 255) + (alpha / 2)) / alpha);
-            destination[offset + 2] = (byte)Math.Min(255, ((source[offset + 2] * 255) + (alpha / 2)) / alpha);
+            source[end..].CopyTo(destination[end..]);
+            for (int offset = end - 4; offset >= 0; offset -= 4)
+                ConvertPixel(source[offset..], destination[offset..]);
         }
+        else
+        {
+            for (int offset = 0; offset < end; offset += 4)
+                ConvertPixel(source[offset..], destination[offset..]);
+            source[end..].CopyTo(destination[end..]);
+        }
+    }
+
+    private static void ConvertPixel(ReadOnlySpan<byte> source, Span<byte> destination)
+    {
+        byte alpha = source[3];
+        if (alpha is 0 or 255)
+        {
+            source[..4].CopyTo(destination);
+            return;
+        }
+
+        // Stage the channels before writing, including for byte-misaligned overlaps.
+        int row = alpha << 8;
+        byte blue = StraightChannel[row | source[0]];
+        byte green = StraightChannel[row | source[1]];
+        byte red = StraightChannel[row | source[2]];
+        destination[0] = blue;
+        destination[1] = green;
+        destination[2] = red;
+        destination[3] = alpha;
     }
 }

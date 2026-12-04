@@ -54,7 +54,7 @@ public sealed partial class AuthorWorkflowTransportTests
         Assert.Null(projected.Unit); Assert.Null(projected.MinimumJson); Assert.Null(projected.MaximumJson);
 
         // The expected bytes originate in Kestrel's actual JSON response, independently of the budget options.
-        JsonSerializerOptions budgetOptions = (JsonSerializerOptions)typeof(ProjectSessionRegistry).GetField(
+        JsonSerializerOptions budgetOptions = (JsonSerializerOptions)AuthorWorkflowCoordinatorType.GetField(
             "AuthorInspectionJson", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
         Assert.Equal(wire, JsonSerializer.SerializeToUtf8Bytes(response, budgetOptions));
         using (Stream exact = NewInspectionBudgetStream(wire.Length))
@@ -68,7 +68,7 @@ public sealed partial class AuthorWorkflowTransportTests
         // Pad only an ASCII string: every appended x adds exactly one wire byte.
         // These synthetic DTOs exercise the real stream's 8MiB boundary, without giant package fixtures.
         const int maximumBytes = 8 * 1024 * 1024;
-        Assert.Equal((long)maximumBytes, (long)typeof(ProjectSessionRegistry).GetField(
+        Assert.Equal((long)maximumBytes, (long)AuthorWorkflowCoordinatorType.GetField(
             "MaximumAuthorInspectionResponseBytes", BindingFlags.Static | BindingFlags.NonPublic)!.GetRawConstantValue()!);
         AuthorSourceInspectionResponse atLimit = response with { Name = response.Name + new string('x', maximumBytes - wire.Length) };
         Microsoft.AspNetCore.Http.Json.JsonOptions httpOptions = new();
@@ -124,9 +124,12 @@ public sealed partial class AuthorWorkflowTransportTests
         options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
     }
 
+    private static readonly Type AuthorWorkflowCoordinatorType = typeof(ProjectSessionRegistry).Assembly
+        .GetType("MakoKaraGenerator.Backend.Hosting.AuthorWorkflowCoordinator", throwOnError: true)!;
+
     private static Stream NewInspectionBudgetStream(long maximumBytes)
     {
-        Type stream = typeof(ProjectSessionRegistry).GetNestedType("AuthorInspectionBudgetStream", BindingFlags.NonPublic)!;
+        Type stream = AuthorWorkflowCoordinatorType.GetNestedType("AuthorInspectionBudgetStream", BindingFlags.NonPublic)!;
         return (Stream)Activator.CreateInstance(stream, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
             binder: null, args: new object[] { maximumBytes, CancellationToken.None }, culture: null)!;
     }

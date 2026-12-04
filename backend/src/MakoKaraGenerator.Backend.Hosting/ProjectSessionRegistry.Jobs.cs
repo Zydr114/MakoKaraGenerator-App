@@ -6,6 +6,21 @@ namespace MakoKaraGenerator.Backend.Hosting;
 public sealed partial class ProjectSessionRegistry
 {
     private BackendTaskScheduler? _taskScheduler;
+    private AuthorJobServices CreateAuthorJobServices() => new(
+        _jobGate,
+        () => { lock (_jobGate) { EnsureTaskScheduler(); return _taskScheduler!; } },
+        () => (_validationExecutor, _validationReports, _taskScheduler),
+        SelectTaskRenderBackendAsync, ValidateValidationPlan, PruneValidationReports,
+        (clientId, run, input, compilation, validation) => StartJob(clientId,
+            compilation is null ? "validation" : "author-compilation", null, run, input: input,
+            failureMapper: validation is null ? null : ValidationFailure, cancelOnShutdown: true, deferRunning: true,
+            authorCompilationInput: compilation, authorValidationInput: validation),
+        (clientId, jobId, recovered) => recovered
+            ? _ledger?.ReadRecovered(clientId).FirstOrDefault(value => value.Job.JobId == jobId)?.Job
+            : ReadJob(clientId, jobId).Response,
+        () => _jobs.Values.Select(job => job.Read()).Where(job => job.ExpiresAtUtc > _timeProvider.GetUtcNow())
+            .Concat(_ledger?.ReadRecovered().Select(value => value.Job) ?? []));
+
     private void EnsureTaskScheduler(BackendTaskSchedulingOptions? options = null)
     {
         options ??= _taskScheduler?.Options ?? new();

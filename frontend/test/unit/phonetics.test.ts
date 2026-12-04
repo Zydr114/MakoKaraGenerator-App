@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { gzipSync } from 'node:zlib';
 import { clampPlaybackRate } from '../../src/editor/audio/audio-controller';
+import type { EditorLine } from '../../src/editor/model/lyrics';
 import {
   classifyToken,
   derivePhraseEndHint,
@@ -16,6 +17,7 @@ import {
   sha256Hex,
 } from '../../src/editor/phonetics/dict-store';
 import {
+  buildFuriganaRubyEdits,
   buildLineFuriganaPlan,
   generateLineFurigana,
   stripOkurigana,
@@ -146,6 +148,36 @@ describe('罗马音实时预览引擎（romaji-preview / wanakana）', () => {
 });
 
 describe('日语自动注音：送假名剥离、熟字训与用户词典最高优先级覆盖', () => {
+  it('跳过重切被拒、正文或切分已变化的行，匹配的行用刷新后的文本单元 ID 写入注音', () => {
+    const makeLine = (id: string, tokenPrefix: string, tokenTexts: string[]): EditorLine => ({
+      id,
+      branchId: 'primary',
+      text: tokenTexts.join(''),
+      tokens: tokenTexts.map((text, index) => ({ id: `${tokenPrefix}-${index}`, lineId: id, text })),
+      ruby: [],
+    });
+    const plan = buildLineFuriganaPlan([
+      { surface: '朝', rubySegments: ['あ', 'さ'], isKanji: true, source: 'kuromoji' },
+      { surface: 'の', isKanji: false, source: 'none' },
+    ]);
+    const plans = ['rejected', 'changed-text', 'changed-boundaries', 'matching'].map((id) => ({
+      line: makeLine(id, `old-${id}`, ['朝', 'の']),
+      plan,
+    }));
+    const freshLines = [
+      makeLine('rejected', 'fresh-rejected', ['朝', 'の']),
+      makeLine('changed-text', 'fresh-text', ['夜', 'の']),
+      makeLine('changed-boundaries', 'fresh-boundaries', ['朝の']),
+      makeLine('matching', 'fresh-matching', ['朝', 'の']),
+    ];
+
+    expect(buildFuriganaRubyEdits(plans, freshLines, new Set(['rejected']))).toEqual([{
+      type: 'lyrics.setRubySegments',
+      target: { branchId: 'primary', lineId: 'matching', tokenId: 'fresh-matching-0' },
+      segments: ['あ', 'さ'],
+    }]);
+  });
+
   it('剥离首尾与中间送假名（見よう、思い出、取り戻す、お姉さん）', () => {
     expect(stripOkurigana('見よう', 'ミヨウ')).toEqual([
       { surface: '見', rubySegments: ['み'], isKanji: true, source: 'kuromoji' },

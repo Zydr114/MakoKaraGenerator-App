@@ -19,14 +19,7 @@ public sealed partial class ProjectSessionRegistry
             && reference.PackageAssetId is null && reference.LibraryId is null && reference.LibraryRevision is null
             && reference.TemplateId is null && reference.TemplateRevision is null)
         {
-            if (_scriptConfigurations is null) return PackageReject<EffectPackageContents>(BackendErrorCode.TaskUnavailable, "脚本配置库尚未配置。", "reference.configurationId");
-            var library = _scriptConfigurations.Read();
-            if (library.Issues.Count != 0) return PackageReject<EffectPackageContents>(BackendErrorCode.ProjectLoadFailed, "脚本配置库无效。", "reference.configurationId");
-            if (RevisionText(library.Revision) != reference.ConfigurationRevision)
-                return PackageReject<EffectPackageContents>(BackendErrorCode.RevisionConflict, "配置库修订已经改变。", "reference.configurationRevision");
-            var config = library.Configurations.FirstOrDefault(item => item.Id == reference.ConfigurationId);
-            if (config is null) return PackageReject<EffectPackageContents>(BackendErrorCode.ResourceNotFound, "配置不存在。", "reference.configurationId");
-            return CheckPackageIdentity(config.Package, reference);
+            return AuthorWorkflows.ResolveConfigurationPackage(reference);
         }
         if (reference.Kind == "asset" && !string.IsNullOrWhiteSpace(reference.PackageAssetId)
             && reference.LibraryId is null && reference.LibraryRevision is null && reference.TemplateId is null && reference.TemplateRevision is null
@@ -36,26 +29,12 @@ public sealed partial class ProjectSessionRegistry
             if (!result.Accepted) return result;
             return CheckPackageIdentity(result.Response!, reference);
         }
-        if (reference.Kind != "library" || reference.PackageAssetId is not null || reference.ConfigurationId is not null || reference.ConfigurationRevision is not null || string.IsNullOrWhiteSpace(reference.LibraryId)
-            || string.IsNullOrWhiteSpace(reference.LibraryRevision) || string.IsNullOrWhiteSpace(reference.TemplateId)
-            || string.IsNullOrWhiteSpace(reference.TemplateRevision))
-            return PackageReject<EffectPackageContents>(BackendErrorCode.InvalidRequest, "包引用来源字段必须与kind一致。", "reference");
-        return await ReadTemplateLibraryAsync(reference.LibraryId, reference.LibraryRevision, snapshot =>
-        {
-            var template = snapshot.Templates.FirstOrDefault(value => value.Id == reference.TemplateId);
-            if (template is null) return PackageReject<EffectPackageContents>(BackendErrorCode.ResourceNotFound, "模板不存在。", "reference.templateId");
-            if (TemplateSummary(template).TemplateRevision != reference.TemplateRevision)
-                return PackageReject<EffectPackageContents>(BackendErrorCode.RevisionConflict, "模板内容修订已经改变。", "reference.templateRevision");
-            var package = template.Packages.FirstOrDefault(value => value.PackageId == reference.PackageId && value.Revision == reference.PackageRevision);
-            return package is null
-                ? PackageReject<EffectPackageContents>(BackendErrorCode.ResourceNotFound, "模板中没有所引用的固定包。", "reference.packageId")
-                : BackendOperationResult<EffectPackageContents>.Success(package);
-        }, cancellationToken).ConfigureAwait(false);
+        return await TemplateLibrary.ResolveLibraryPackageAsync(reference, cancellationToken).ConfigureAwait(false);
     }
 
     public static EffectPackageReferenceDto CreateLibraryEffectPackageReference(string libraryId, string libraryRevision,
-        string templateId, string templateRevision, EffectPackageContents package) => new("library", package.PackageId,
-            package.Revision, LibraryId: libraryId, LibraryRevision: libraryRevision, TemplateId: templateId, TemplateRevision: templateRevision);
+        string templateId, string templateRevision, EffectPackageContents package) =>
+        EffectPackageProjection.CreateLibraryEffectPackageReference(libraryId, libraryRevision, templateId, templateRevision, package);
 
     /// <summary>完整结构检查，语义错误保留原清单并返回结构诊断；不调用编译器。</summary>
     public async Task<BackendOperationResult<EffectPackageInspectResponse>> InspectEffectPackageAsync(string clientId,
@@ -78,18 +57,12 @@ public sealed partial class ProjectSessionRegistry
 
     /// <summary>同一不可变包的只读投影，供完整模板详情与独立inspect复用。</summary>
     public static EffectPackageInspectResponse CreateEffectPackageInspection(EffectPackageContents package,
-        EffectPackageReferenceDto reference, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(package); ArgumentNullException.ThrowIfNull(reference);
-        EffectPackageInspectionProjection projection = ProjectEffectPackageDeclarations(package, cancellationToken);
-        return new(reference, package.PackageId, package.Revision, package.Name, package.Version,
-            projection.Manifest, projection.Manifest.GetRawText(), projection.StructureValid, projection.Parameters,
-            projection.Exports, projection.BindingKinds, projection.Inputs, projection.Files, projection.Diagnostics);
-    }
+        EffectPackageReferenceDto reference, CancellationToken cancellationToken = default) =>
+        EffectPackageProjection.CreateEffectPackageInspection(package, reference, cancellationToken);
 
     private async Task<BackendOperationResult<EffectPackageContents>> ReadEffectPackageAssetAsync(string clientId, string assetId, CancellationToken token)
     {
-        if (!BeginTemplateOperation()) return TemplateClosing<EffectPackageContents>();
+        if (!TemplateLibrary.BeginTemplateOperation()) return TemplateLibraryCoordinator.TemplateClosing<EffectPackageContents>();
         try
         {
             // Acquire first: expiry/collection cannot remove the storage file until its full immutable copy is parsed.
@@ -103,10 +76,10 @@ public sealed partial class ProjectSessionRegistry
         catch (EffectPackageException error) { return PackageReject<EffectPackageContents>(BackendErrorCode.CommandRejected, error.Message, error.Path, error.Code); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         { return PackageReject<EffectPackageContents>(BackendErrorCode.CommandRejected, "无法读取受控效果包资源。", "packageAssetId", "PackageReadFailed"); }
-        finally { EndTemplateOperation(); }
+        finally { TemplateLibrary.EndTemplateOperation(); }
     }
 
-    private static BackendOperationResult<EffectPackageContents> CheckPackageIdentity(EffectPackageContents package, EffectPackageReferenceDto reference) =>
+    internal static BackendOperationResult<EffectPackageContents> CheckPackageIdentity(EffectPackageContents package, EffectPackageReferenceDto reference) =>
         package.PackageId != reference.PackageId || package.Revision != reference.PackageRevision
             ? PackageReject<EffectPackageContents>(BackendErrorCode.RevisionConflict, "包身份或内容修订不匹配。", "reference.packageRevision")
             : BackendOperationResult<EffectPackageContents>.Success(package);

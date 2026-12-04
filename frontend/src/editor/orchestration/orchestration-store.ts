@@ -6,6 +6,7 @@
 // 不依赖 React。每个工程一个，切换页面时选择保留。
 
 import { BackendError, ObservableValue, type MakoClient, type Unsubscribe } from '../../client';
+import { isNewerRevision } from '../../protocol';
 import type {
   BasicLayoutCommandResult,
   CreateNodeKind,
@@ -325,6 +326,7 @@ export class OrchestrationStore {
       if (!response.changed) return 'unchanged';
       this.follow = { branchId, revision: response.projectRevision, ...(lineIds?.length ? { firstLineId: lineIds[0]! } : {}) };
       this.followDefault(this.state.model);
+      if (this.follow) this.sync();
       return 'applied';
     } finally {
       this.patch({ busy: undefined });
@@ -347,6 +349,7 @@ export class OrchestrationStore {
       if (!response) return { result: 'failed', error: this.session.state.notice?.message ?? '新建片段没有成功。' };
       this.follow = { branchId, revision: response.projectRevision, clipId: response.clipResult?.clipId ?? clipId };
       this.followDefault(this.state.model);
+      if (this.follow) this.sync();
       return { result: 'applied' };
     } finally {
       this.patch({ busy: undefined });
@@ -660,6 +663,7 @@ export class OrchestrationStore {
       if (!response.changed) return { result: 'unchanged' };
       this.follow = { branchId: command.branchId, revision: response.projectRevision, clipId: selectClipId };
       this.followDefault(this.state.model);
+      if (this.follow) this.sync();
       return { result: 'applied' };
     } finally {
       this.patch({ busy: undefined });
@@ -691,11 +695,12 @@ export class OrchestrationStore {
   private whenRead(revision: Revision, run: (model: OrchestrationModel) => void): void {
     this.afterRead = { revision, run };
     this.runAfterRead(this.state.model);
+    if (this.afterRead) this.sync();
   }
 
   private runAfterRead(model: OrchestrationModel | undefined): void {
     const pending = this.afterRead;
-    if (!pending || !model || model.revision !== pending.revision) return;
+    if (!pending || !model || isNewerRevision(pending.revision, model.revision)) return;
     this.afterRead = undefined;
     pending.run(model);
   }
@@ -753,7 +758,19 @@ export class OrchestrationStore {
       if (kept?.length !== lineIds.length) this.patch({ lineIds: kept, ...(kept ? {} : { lineAnchor: undefined, lineFocus: undefined }) });
     }
     const revision = this.session.latestRevision;
-    if (this.state.revision !== revision) void this.read(revision);
+    const { model, status } = this.state;
+    const needsFollowUp = [this.follow, this.afterRead].some((pending) =>
+      pending && !isNewerRevision(pending.revision, revision) && isNewerRevision(pending.revision, model?.revision));
+    if (this.state.revision !== revision) {
+      if (status === 'ready' && model && !needsFollowUp && this.session.hasOnlyTimingChanges(model.revision, revision)) {
+        this.patch({ revision });
+      } else {
+        void this.read(revision);
+      }
+    } else if (status === 'ready' && needsFollowUp) {
+      // 回执可能在计时修订已复用旧模型之后才登记聚焦回调。
+      void this.read(revision);
+    }
     this.refreshPresentation();
   }
 
@@ -790,7 +807,7 @@ export class OrchestrationStore {
   /** 读到快速布局应用或新建片段后的修订时，分配条换到那个来源，选中它的新默认容器，范围模式选中包含第一句的片段，新建时选中新片段。 */
   private followDefault(model: OrchestrationModel | undefined): void {
     const follow = this.follow;
-    if (!follow || !model || model.revision !== follow.revision) return;
+    if (!follow || !model || isNewerRevision(follow.revision, model.revision)) return;
     this.follow = undefined;
     const program = model.programByBranch.get(follow.branchId);
     if (!program) return;

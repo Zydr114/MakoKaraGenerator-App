@@ -35,7 +35,7 @@ public sealed partial class SkiaRenderPipeline
         bool projectWarp = true)
     {
         var prepared = request.PreparedFrame!;
-        var projection = _warpProjectionBudgets.GetValue(resources, static _ => new());
+        var projection = _textWarp.ProjectionBudget(resources);
         GraphRect? region = null;
         bool abandoned = false;
         if (item.Line is { } line)

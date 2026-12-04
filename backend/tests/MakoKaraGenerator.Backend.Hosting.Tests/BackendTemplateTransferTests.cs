@@ -1,4 +1,3 @@
-using System.Reflection;
 using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Core.Persistence;
@@ -46,10 +45,8 @@ public sealed class BackendTemplateTransferTests
     public async Task 临时归档使用私有目录且成功失败均清理自身文件()
     {
         await using Fixture f = new();
-        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
-        var create = typeof(ProjectSessionRegistry).GetMethod("CreateTemplateTransferDirectory", flags)!;
-        var prefix = (string)typeof(ProjectSessionRegistry).GetField("_templateTransferTempPrefix", flags)!.GetValue(f.Registry)!;
-        var directory = (DirectoryInfo)create.Invoke(f.Registry, null)!;
+        var prefix = f.Registry.TemplateLibrary.TransferTempPrefix;
+        var directory = f.Registry.TemplateLibrary.CreateTemplateTransferDirectory();
         try
         {
             if (!OperatingSystem.IsWindows())
@@ -141,8 +138,7 @@ public sealed class BackendTemplateTransferTests
         using var read = Accepted(f.Registry.AcquireTemplateArchive("client", export.ExportId));
         using MemoryStream expected = new(); await read.Stream.CopyToAsync(expected); read.Stream.Position = 0;
         f.Time.Advance(TemplateTransferLimits.LifetimeSeconds + 1);
-        var has = typeof(ProjectSessionRegistry).GetMethod("HasTemplateTransfer", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        Assert.True((bool)has.Invoke(f.Registry, ["client"])!);
+        Assert.True(f.Registry.TemplateLibrary.HasTemplateTransfer("client"));
         Assert.Equal(BackendErrorCode.ResourceExpired, f.Registry.AcquireTemplateArchive("client", export.ExportId).Error?.Code);
         await f.Registry.ShutdownAsync();
         using MemoryStream after = new(); await read.Stream.CopyToAsync(after); Assert.Equal(expected.ToArray(), after.ToArray());

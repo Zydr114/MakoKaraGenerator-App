@@ -3,6 +3,8 @@ using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering.Skia.Effects.Svg;
 using SkiaSharp;
 
+using static MakoKaraGenerator.Rendering.Skia.SkiaColors;
+
 namespace MakoKaraGenerator.Rendering.Skia;
 
 public sealed partial class SkiaRenderPipeline
@@ -154,9 +156,9 @@ public sealed partial class SkiaRenderPipeline
             using var glowLayerPaint = new SKPaint { ImageFilter = blur, ColorFilter = tint };
             int maskLayer = canvas.SaveLayer(glowLayerPaint);
             DrawOutlinePath(canvas, path, outlineReach + (glow.SpreadPx > 0 ? glow.SpreadPx : 0f),
-                glow.SpreadPx > 0 ? SKStrokeJoin.Round : ToSkStrokeJoin(strokes.OuterJoin), SKColors.White, antialias, SKBlendMode.SrcOver);
+                glow.SpreadPx > 0 ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(strokes.OuterJoin), SKColors.White, antialias, SKBlendMode.SrcOver);
             canvas.RestoreToCount(maskLayer);
-            DrawOutlinePath(canvas, path, outlineReach, ToSkStrokeJoin(strokes.OuterJoin), SKColors.White, antialias, SKBlendMode.DstOut);
+            DrawOutlinePath(canvas, path, outlineReach, SkiaTextLayoutEngine.ToSkStrokeJoin(strokes.OuterJoin), SKColors.White, antialias, SKBlendMode.DstOut);
             canvas.RestoreToCount(exterior);
         }
         if (capture?.GlowOnly == true) return;
@@ -174,13 +176,13 @@ public sealed partial class SkiaRenderPipeline
             {
                 using var shadowFilter = CreateTextShadow(shadowSpec, 1f, shadowOnly: true)
                     ?? throw new PreparedFrameException("CaptureShadowFilterUnavailable", "无法创建真实 shadow-only 滤镜，不能当作没有阴影。");
-                DrawOutlinePath(canvas, path, outlineReach, ToSkStrokeJoin(strokes.OuterJoin), SKColors.White, antialias, SKBlendMode.SrcOver, shadowFilter);
+                DrawOutlinePath(canvas, path, outlineReach, SkiaTextLayoutEngine.ToSkStrokeJoin(strokes.OuterJoin), SKColors.White, antialias, SKBlendMode.SrcOver, shadowFilter);
             }
             else
             {
                 bool spread = shadowSpec.SpreadPx > 0f;
                 float radius = outlineReach + (spread ? shadowSpec.SpreadPx : 0f);
-                SKStrokeJoin join = spread ? SKStrokeJoin.Round : ToSkStrokeJoin(strokes.OuterJoin);
+                SKStrokeJoin join = spread ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(strokes.OuterJoin);
                 using var blur = shadowSpec.BlurRadiusPx > 0f ? SKImageFilter.CreateBlur(shadowSpec.BlurRadiusPx, shadowSpec.BlurRadiusPx) : null;
                 if (shadowSpec.BlurRadiusPx > 0f && blur is null)
                     throw new PreparedFrameException("CaptureShadowFilterUnavailable", "无法创建阴影模糊滤镜，不能当作没有阴影。");
@@ -191,7 +193,7 @@ public sealed partial class SkiaRenderPipeline
                         throw new PreparedFrameException("UnsupportedEffectGradient", "阴影渐变尚未接入后端：" + GradientSupport.UnsupportedReason(shadowGradient));
                     byte alphaByte = ToOpacityByte(shadowSpec.Opacity);
                     bool needsLayer = blur is not null || alphaByte < 255;
-                    using SKShader? shader = CreateGradientShader(shadowGradient, gradientBox, needsLayer ? 1f : shadowSpec.Opacity, device);
+                    using SKShader? shader = SkiaGradientFactory.CreateGradientShader(shadowGradient, gradientBox, needsLayer ? 1f : shadowSpec.Opacity, device);
                     if (shader is null)
                         throw new PreparedFrameException("GradientShaderUnavailable", "无法创建实际阴影渐变，不能改用纯色或隐藏阴影。");
                     if (needsLayer)
@@ -273,13 +275,13 @@ public sealed partial class SkiaRenderPipeline
                 {
                     var stroke = strokes[i];
                     using SKShader? shader = stroke.Gradient is { } sg
-                        ? CreateGradientShader(sg, gradientBox, style.Opacity, device)
+                        ? SkiaGradientFactory.CreateGradientShader(sg, gradientBox, style.Opacity, device)
                         : null;
                     using var strokePaint = new SKPaint
                     {
                         Style = SKPaintStyle.Stroke,
                         StrokeWidth = reach[i] * 2f,
-                        StrokeJoin = ToSkStrokeJoin(stroke.Join),
+                        StrokeJoin = SkiaTextLayoutEngine.ToSkStrokeJoin(stroke.Join),
                         IsAntialias = antialias,
                         BlendMode = i == strokes.Count - 1 ? SKBlendMode.SrcOver : SKBlendMode.Src,
                         Shader = shader,
@@ -291,7 +293,7 @@ public sealed partial class SkiaRenderPipeline
                 if (first == 0)
                     DrawOutlinePath(canvas, path, 0f, SKStrokeJoin.Round, SKColors.White, antialias, SKBlendMode.DstOut);
                 else
-                    DrawOutlinePath(canvas, path, strokes[0].WidthPx, ToSkStrokeJoin(strokes[0].Join), SKColors.White, antialias, SKBlendMode.DstOut);
+                    DrawOutlinePath(canvas, path, strokes[0].WidthPx, SkiaTextLayoutEngine.ToSkStrokeJoin(strokes[0].Join), SKColors.White, antialias, SKBlendMode.DstOut);
 
                 canvas.RestoreToCount(strokeLayer);
             }
@@ -299,7 +301,7 @@ public sealed partial class SkiaRenderPipeline
         if (capture?.StrokeOnly == true || capture?.IncludesGlyph(false) == false) return;
 
         using SKShader? fillShader = fill.Gradient is { } fg
-            ? CreateGradientShader(fg, gradientBox, style.Opacity, device)
+            ? SkiaGradientFactory.CreateGradientShader(fg, gradientBox, style.Opacity, device)
             : null;
         using var fillPaint = new SKPaint
         {

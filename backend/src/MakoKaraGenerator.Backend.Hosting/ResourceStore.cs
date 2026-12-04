@@ -245,11 +245,13 @@ public sealed class ResourceStore
     }
 
     /// <summary>持有工程/任务引用。引用结束后重新开始未引用TTL。</summary>
-    public IDisposable AcquireReference(string clientId, string assetId)
+    public IDisposable AcquireReference(string clientId, string assetId) => AcquireReference(clientId, assetId, out _);
+
+    internal IDisposable AcquireReference(string clientId, string assetId, out StoredAsset asset)
     {
         lock (_gate)
         {
-            StoredAsset asset = GetAuthorized(clientId, assetId);
+            asset = GetAuthorized(clientId, assetId);
             _references[asset.AssetId] = _references.GetValueOrDefault(asset.AssetId) + 1;
             return new ReferenceLease(this, asset.AssetId);
         }

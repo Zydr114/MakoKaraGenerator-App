@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { MakoClient, MemoryIdentityStore, staticBootstrapProvider } from '../../src/client';
 import { EditorSession, selectionHint } from '../../src/editor/session/editor-session';
-import { micros } from '../../src/protocol';
+import { LYRIC_WINDOW_MAX_LIMIT, micros, revision, type ProjectCommand } from '../../src/protocol';
 import { createFakeFetch, installFakeBackend, json, problem, type FakeFetch } from '../support/fake-fetch';
 
 const disposables: { dispose(): void }[] = [];
@@ -21,19 +21,26 @@ async function connect(fake: FakeFetch) {
 
 const EDITABLE = ['project-sessions.lyrics.branches.read', 'project-sessions.lyrics.window.read', 'project-sessions.settings.read'];
 
-/** 一个只有一行两个元素的假工程；setTimeRange 改元素时间并加修订。 */
-function installFakeProject(fake: FakeFetch, options: { editable?: boolean } = {}) {
+/** 默认只有一行两个元素；setTimeRange 支持修改行或元素的时间。 */
+function installFakeProject(fake: FakeFetch, options: { editable?: boolean; lineCount?: number } = {}) {
+  const timed = () => ({ start: undefined as number | undefined, end: undefined as number | undefined });
+  const lines = Array.from({ length: options.lineCount ?? 1 }, (_, i) => ({
+    id: `l${i + 1}`,
+    text: '朝の',
+    tokens: [
+      { id: `t${2 * i + 1}`, text: '朝', ...timed() },
+      { id: `t${2 * i + 2}`, text: 'の', ...timed() },
+    ],
+    ...timed(),
+  }));
   const project = {
     revision: 0,
-    tokens: [
-      { id: 't1', text: '朝', start: undefined as number | undefined, end: undefined as number | undefined },
-      { id: 't2', text: 'の', start: undefined as number | undefined, end: undefined as number | undefined },
-    ],
     conflictNext: false,
     /** 大于 0 时，窗口读取先让修订前进一步再返回 409（模拟读取途中别处有修改）。 */
     windowConflicts: 0,
     /** 为 true 时窗口读取一直返回 409，修订不动。 */
     windowStuck: false,
+    windowBudget: LYRIC_WINDOW_MAX_LIMIT,
     /** 为 true 时命令响应报告的修订比读模型领先一步（模拟读取期间又有命令返回）。 */
     reportAhead: false,
     /** 额外的空翻译来源。 */
@@ -53,7 +60,7 @@ function installFakeProject(fake: FakeFetch, options: { editable?: boolean } = {
     projectRevision: String(project.revision),
     name: '示例',
     audioAssetId: 'a1',
-    lyricsLineCount: 1,
+    lyricsLineCount: lines.length,
     audioDurationUs: 3_000_000,
     isDirty: project.revision > 0,
     canUndo: project.revision > 0,
@@ -74,7 +81,10 @@ function installFakeProject(fake: FakeFetch, options: { editable?: boolean } = {
       projectSessionId: 'p1',
       projectRevision: String(project.revision),
       branchId: 'primary',
-      lines: [{ branchId: 'primary', id: 'l1', text: '朝の', time: {}, tokens: project.tokens.map((t) => ({ id: t.id, text: t.text, time: time(t) })) }],
+      lines: lines.map((line) => ({
+        branchId: 'primary', id: line.id, text: line.text, time: time(line),
+        tokens: line.tokens.map((t) => ({ id: t.id, text: t.text, time: time(t) })),
+      })),
       protocolVersion: '1',
     }),
   );
@@ -88,7 +98,7 @@ function installFakeProject(fake: FakeFetch, options: { editable?: boolean } = {
           offset: 0,
           totalCount: project.translation ? 2 : 1,
           branches: [
-            { id: 'primary', name: '主歌词', role: 'primary', timingMode: 'independent', lineCount: 1 },
+            { id: 'primary', name: '主歌词', role: 'primary', timingMode: 'independent', lineCount: lines.length },
             ...(project.translation ? [{ id: 'trans', name: '翻译', role: 'translation', timingMode: 'followPrimary', lineCount: 0 }] : []),
           ],
         })
@@ -110,45 +120,57 @@ function installFakeProject(fake: FakeFetch, options: { editable?: boolean } = {
       return problem(409, 'revisionConflict');
     }
     if (project.windowStuck) return problem(409, 'revisionConflict');
+    const offset = Number(req.url.searchParams.get('offset'));
+    const limit = Number(req.url.searchParams.get('limit'));
+    if (limit > project.windowBudget) return problem(413, 'resourceTooLarge');
+    const end = offset + limit;
     return checkRevision(req.url)
       ? json(200, {
           projectSessionId: 'p1',
           projectRevision: String(project.revision),
           branchId: 'primary',
-          offset: 0,
-          totalCount: 1,
-          lines: [
-            {
-              branchId: 'primary',
-              id: 'l1',
-              text: '朝の',
-              time: {},
-              timingStatus: 'missing',
-              tokens: project.tokens.map((t) => ({ id: t.id, text: t.text, time: time(t), timingStatus: t.start === undefined ? 'missing' : 'edited' })),
-              rubyAnnotations: [],
-            },
-          ],
+          offset,
+          totalCount: lines.length,
+          ...(end < lines.length ? { nextOffset: end } : {}),
+          lines: lines.slice(offset, end).map((line) => ({
+            branchId: 'primary',
+            id: line.id,
+            text: line.text,
+            time: time(line),
+            timingStatus: line.start === undefined ? 'missing' : 'edited',
+            tokens: line.tokens.map((t) => ({ id: t.id, text: t.text, time: time(t), timingStatus: t.start === undefined ? 'missing' : 'edited' })),
+            rubyAnnotations: [],
+          })),
         })
       : problem(409, 'revisionConflict');
   });
   fake.route('POST', '/api/v1/project-sessions/p1/commands', (req) => {
-    const body = req.body as { expectedRevision: string; command: { type: string; target?: { tokenId: string }; startUs?: string; endUs?: string } };
+    const body = req.body as { expectedRevision: string; command: ProjectCommand };
     if (project.conflictNext || body.expectedRevision !== String(project.revision)) {
       project.conflictNext = false;
       return problem(409, 'revisionConflict');
     }
     const previous = project.revision;
-    if (body.command.type === 'project.applyEdits') {
-      project.editBatches.push((body.command as unknown as { edits: unknown[] }).edits.length);
+    const command = body.command;
+    if (command.type === 'project.applyEdits') {
+      project.editBatches.push(command.edits.length);
       if (project.editBatches.length === project.rejectBatch) return problem(422, 'commandRejected', 'rejected', { failureCode: 'TargetStale' });
     }
-    if (body.command.type === 'lyrics.setTimeRange') {
-      const token = project.tokens.find((t) => t.id === body.command.target?.tokenId)!;
-      if (token.start === Number(body.command.startUs) && token.end === Number(body.command.endUs)) {
-        return json(200, { ...commandBody(previous, previous, false), changeSet: emptyChangeSet });
+    const edits = command.type === 'project.applyEdits' ? command.edits : [command];
+    const timingEdits = edits.filter((edit) => edit.type === 'lyrics.setTimeRange');
+    if (timingEdits.length > 0) {
+      const lineIds = new Set<string>();
+      for (const { target, startUs, endUs } of timingEdits) {
+        const line = lines.find((l) => l.id === target.lineId)!;
+        const item = target.tokenId ? line.tokens.find((t) => t.id === target.tokenId)! : line;
+        if (item.start === Number(startUs) && item.end === Number(endUs)) continue;
+        item.start = Number(startUs);
+        item.end = Number(endUs);
+        lineIds.add(line.id);
       }
-      token.start = Number(body.command.startUs);
-      token.end = Number(body.command.endUs);
+      if (lineIds.size === 0) return json(200, commandBody(previous, previous, false));
+      const receipt = commandBody(previous, ++project.revision, true);
+      return json(200, { ...receipt, changeSet: { ...receipt.changeSet, lineIds: [...lineIds] } });
     }
     project.revision++;
     if (body.command.type === 'lyrics.splitToken') {
@@ -184,6 +206,13 @@ const commandBody = (prev: number, next: number, changed: boolean) => ({
 async function settle(session: EditorSession) {
   for (let i = 0; i < 50 && (session.state.syncing || session.state.pendingCommands > 0); i++) await new Promise((r) => setTimeout(r, 1));
 }
+
+const setLineTime = (lineId: string, start: number) => ({
+  type: 'lyrics.setTimeRange' as const,
+  target: { branchId: 'primary', lineId },
+  startUs: micros(start),
+  endUs: micros(start + 100),
+});
 
 describe('EditorSession', () => {
   it('没有 S1 能力时用最小投影，来源固定 primary，没有时间状态', async () => {
@@ -241,6 +270,100 @@ describe('EditorSession', () => {
     await settle(session);
     expect(fake.calls.filter((c) => c.path.endsWith('/lyrics/window')).length).toBe(windowReads);
     expect(session.state.notice?.message).toContain('没有变化');
+  });
+
+  it.each([true, false])('较旧的命令回执不会回退摘要（changed=%s）', async (changed) => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const client = await connect(fake);
+    const session = await EditorSession.attach(client, 'p1');
+    disposables.push(session);
+
+    const newerSummary = { projectRevision: '2', canUndo: true, isDirty: true };
+    const observed = new Set<string>();
+    const unsubscribe = session.state$.subscribe(({ summary }) => {
+      observed.add(JSON.stringify([summary.projectRevision, summary.canUndo, summary.isDirty]));
+    });
+    const receipt = { ...commandBody(0, changed ? 1 : 0, changed), canUndo: false, isDirty: false };
+    fake.route('POST', '/api/v1/project-sessions/p1/commands', () => {
+      project.revision = 2;
+      (client as unknown as { emit(name: string, value: unknown): void }).emit('event', {
+        type: 'project.changed',
+        summary: { projectSessionId: 'p1', ...newerSummary },
+        changeSet: { ...emptyChangeSet, areas: ['orchestration'] },
+      });
+      observed.clear();
+      return json(200, receipt);
+    });
+
+    expect(await session.command(setLineTime('l1', 100))).toMatchObject(receipt);
+    await settle(session);
+    unsubscribe();
+    expect(session.state.summary).toMatchObject(newerSummary);
+    expect([...observed]).toEqual([JSON.stringify(['2', true, true])]);
+  });
+
+  it.each([
+    { name: '合并相邻行', budget: LYRIC_WINDOW_MAX_LIMIT, conflicts: 0, windows: [[1, 4, '1']] },
+    { name: '超预算时将窗口减半', budget: 2, conflicts: 0, windows: [[1, 4, '1'], [1, 2, '1'], [3, 2, '1']] },
+    { name: '修订冲突时整体刷新', budget: LYRIC_WINDOW_MAX_LIMIT, conflicts: 1, windows: [[1, 4, '1'], [0, LYRIC_WINDOW_MAX_LIMIT, '2']] },
+  ])('批量打轴后$name', async ({ budget, conflicts, windows }) => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true, lineCount: 6 });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    project.windowBudget = budget;
+    project.windowConflicts = conflicts;
+    const before = fake.calls.length;
+    const edits = [setLineTime('l4', 700), setLineTime('l2', 300), setLineTime('l5', 900), setLineTime('l3', 500)];
+
+    expect(await session.applyEdits(edits)).toEqual({ applied: 4, batches: 1, total: 1 });
+    await settle(session);
+
+    const reads = fake.calls.slice(before).filter((call) => call.method === 'GET');
+    const windowReads = reads.filter((call) => call.path.endsWith('/lyrics/window'));
+    expect(windowReads.map(({ url: { searchParams: query } }) => [
+      Number(query.get('offset')), Number(query.get('limit')), query.get('expectedRevision'),
+    ])).toEqual(windows);
+    expect(reads.filter((call) => !windowReads.includes(call)).map((call) => call.path)).toEqual(conflicts ? [
+      '/api/v1/project-sessions/p1',
+      '/api/v1/project-sessions/p1/lyrics/branches',
+      '/api/v1/project-sessions/p1/settings',
+    ] : []);
+    expect(session.state.linesRevision).toBe(conflicts ? '2' : '1');
+    expect(session.state.lines.map(({ id, startUs, endUs }) => [id, startUs, endUs])).toEqual([
+      ['l1', undefined, undefined], ['l2', 300, 400], ['l3', 500, 600],
+      ['l4', 700, 800], ['l5', 900, 1000], ['l6', undefined, undefined],
+    ]);
+  });
+
+  it('连续的纯计时变化可跨多个修订复用；非计时变化后从新修订重新累计', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    installFakeProject(fake, { editable: true });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    const onlyTiming = (from: string, to: string) => session.hasOnlyTimingChanges(revision(from), revision(to));
+
+    await session.command(setLineTime('l1', 100));
+    await settle(session);
+    expect(onlyTiming('0', '1')).toBe(true);
+    await session.command(setLineTime('l1', 200));
+    await settle(session);
+    expect(onlyTiming('0', '2')).toBe(true);
+    expect(onlyTiming('1', '2')).toBe(true);
+    expect(onlyTiming('2', '2')).toBe(false);
+    expect(onlyTiming('0', '3')).toBe(false);
+
+    await session.command({ type: 'orchestration.setDefaultContainer', branchId: 'primary', containerId: 'c2' });
+    expect(onlyTiming('0', '3')).toBe(false);
+    expect(onlyTiming('2', '3')).toBe(false);
+    await session.command(setLineTime('l1', 300));
+    await settle(session);
+    expect(onlyTiming('2', '4')).toBe(false);
+    expect(onlyTiming('3', '4')).toBe(true);
   });
 
   it('同一修订的命令响应与 project.changed 事件只触发一次重读；changeSet 要求整体刷新时整体重读', async () => {

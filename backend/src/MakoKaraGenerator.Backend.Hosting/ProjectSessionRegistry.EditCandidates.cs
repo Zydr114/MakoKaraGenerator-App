@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Json;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Core.Projects;
-using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
@@ -16,7 +15,7 @@ public sealed partial class ProjectSessionRegistry
     {
         if (request.Command is not ApplyProjectEditsCommandDto command)
             return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.InvalidRequest, "批量编辑命令类型无效。", "command"));
-        var work = await PrepareEditsAsync(clientId, session, request.ExpectedRevision, command.Edits, true, null, CancellationToken.None).ConfigureAwait(false);
+        var work = await PrepareEditsAsync(clientId, session, request.ExpectedRevision, command.Edits, CancellationToken.None).ConfigureAwait(false);
         if (work.Error is { } error) return ProjectCommandExecutionResult.Rejected(error);
         if (!TryGet(clientId, session.ProjectSessionId, out var registered) || !ReferenceEquals(session, registered))
             return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.SessionNotFound, "工程会话已经关闭。"));
@@ -24,8 +23,7 @@ public sealed partial class ProjectSessionRegistry
     }
 
     private async Task<(PreparedEdits? Prepared, BackendErrorResponse? Error)> PrepareEditsAsync(string clientId,
-        ProjectSession session, string expectedRevision, ProjectCommandDto[]? edits, bool mutation,
-        Func<string, IRenderFrameSessionFactory>? captureFactory, CancellationToken cancellationToken)
+        ProjectSession session, string expectedRevision, ProjectCommandDto[]? edits, CancellationToken cancellationToken)
     {
         if (edits is null || edits.Any(edit => edit is null)) return (null, new(BackendErrorCode.InvalidRequest, "edits 必须是具名编辑对象数组。", "edits"));
         foreach (var edit in edits)
@@ -33,7 +31,7 @@ public sealed partial class ProjectSessionRegistry
                 or "audio.analysis.apply" or "lyrics.importAsset" or "composition.setBackgroundAsset")
                 return (null, new(BackendErrorCode.CommandNotSupported, "编辑草稿不接受资源导入、外部任务、历史或嵌套批处理。", "edits"));
         edits = edits.Select(edit => ProjectSession.CanonicalCommand(new("0", edit)).Command).ToArray();
-        var captured = await session.CaptureEditCandidateAsync(clientId, expectedRevision, mutation, captureFactory, cancellationToken).ConfigureAwait(false);
+        var captured = await session.CaptureEditCandidateAsync(clientId, expectedRevision, cancellationToken).ConfigureAwait(false);
         if (captured.Error is { } captureError) return (null, captureError);
         var capture = captured.Capture!;
         if (EditPreparationCheckpoint is { } checkpoint) await checkpoint().ConfigureAwait(false);
@@ -49,11 +47,7 @@ public sealed partial class ProjectSessionRegistry
             if (!result.Accepted) return (null, result.Error! with { Field = "edits[" + index + "]." + result.Error!.Field });
             var response = result.Response!;
             changes.Add(response.ChangeSet);
-            results.Add(new(index, edit.Type, response.Changed, response.TimingResult, response.Feedback,
-                response.BranchResult, response.TokenResult, response.ImportResult, response.StyleResult,
-                response.PresetApplicationResult, response.OrchestrationResult, response.LayoutResult, response.StructureResult,
-                response.BasicLayoutResult, response.ClipResult, response.LeadInResult, response.LineLocalTransformResult,
-                response.PropertiesResult, response.LeadInGenerationResult, response.ClipMembersResult, response.RubyResult));
+            results.Add(ProjectCommandResultMapper.ToEditResult(index, edit.Type, response));
         }
         if (JsonSerializer.SerializeToUtf8Bytes(results).Length > Receipts.MaxReceiptBytes)
             return (null, new(BackendErrorCode.ResourceTooLarge, "完整编辑反馈超过命令回执预算。", "edits"));
@@ -82,14 +76,9 @@ public sealed partial class ProjectSessionRegistry
         StyleTemplate? template = null;
         if (input.Command is ApplyPresetApplicationCommandDto or UpdatePresetApplicationCommandDto)
         {
-            if (!BeginTemplateOperation()) return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.SessionClosing, "模板库正在关闭。"));
-            try
-            {
-                await _templateIo.WaitAsync().ConfigureAwait(false);
-                try { template = CaptureAssignmentTemplate(input.Command); }
-                finally { _templateIo.Release(); }
-            }
-            finally { EndTemplateOperation(); }
+            var captured = await TemplateLibrary.CaptureAssignmentTemplateAsync(input.Command).ConfigureAwait(false);
+            if (!captured.Accepted) return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.SessionClosing, "模板库正在关闭。"));
+            template = captured.Template;
         }
         return await candidate.ExecuteCommandAsync(input, CancellationToken.None, resolveTemplate: _ => template).ConfigureAwait(false);
     }

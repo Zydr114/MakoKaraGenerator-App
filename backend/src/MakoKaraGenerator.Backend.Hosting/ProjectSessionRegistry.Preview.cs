@@ -9,7 +9,7 @@ public sealed partial class ProjectSessionRegistry
         BackendPreviewPinnedInput input, Func<BackendOperationResult<T>> register)
     {
         if (input.Source.Kind == "authorDraft")
-            return await RegisterPreparedAuthorInputAsync(clientId, input, register).ConfigureAwait(false);
+            return await AuthorWorkflows.RegisterPreparedAuthorInputAsync(clientId, input, register).ConfigureAwait(false);
         ProjectSession? session = input.CapturedProjectSession;
         if (session is null) return BackendOperationResult<T>.Rejected(new(BackendErrorCode.SessionNotFound, "预览来源工程已经关闭。"));
         await session.Writer.WaitAsync().ConfigureAwait(false);
@@ -31,7 +31,7 @@ public sealed partial class ProjectSessionRegistry
         Func<BackendPreviewSessionResult> register)
     {
         if (input.Source.Kind == "authorDraft")
-            return await RegisterPreparedAuthorPreviewAsync(clientId, input, register).ConfigureAwait(false);
+            return await AuthorWorkflows.RegisterPreparedAuthorPreviewAsync(clientId, input, register).ConfigureAwait(false);
         ProjectSession? session = input.CapturedProjectSession;
         if (session is null) return new(null, new(BackendErrorCode.SessionNotFound, "预览来源工程已经关闭。"));
         await session.Writer.WaitAsync().ConfigureAwait(false);

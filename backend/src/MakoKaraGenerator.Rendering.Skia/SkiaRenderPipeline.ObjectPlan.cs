@@ -218,9 +218,9 @@ public sealed partial class SkiaRenderPipeline
             {
                 var part = ColorPartOrder[partOrder];
                 if (!plan.HasGlow && part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow) continue;
-                if (member is ImageEffectTarget.Mark && IsRuby(part)) continue;
+                if (member is ImageEffectTarget.Mark && CapturePaint.IsRuby(part)) continue;
                 // An explicit Base appearance shadows the parent's slot even when it is Solid/Gradient/null.
-                var captureTarget = member is ImageEffectTarget.Token token && !IsRuby(part)
+                var captureTarget = member is ImageEffectTarget.Token token && !CapturePaint.IsRuby(part)
                     && prepared.BaseAppearances.ContainsKey(new(token.Target.TokenId, token.Target.BindingId))
                     ? (SceneCaptureTarget)new SceneCaptureTarget.Base(new(token.Target.TokenId, token.Target.BindingId)) : CaptureTarget(member);
                 var slot = plan.Materials.Where(material => material.Binding.CaptureTarget == captureTarget && (IsStrokePart(part)
@@ -298,7 +298,7 @@ public sealed partial class SkiaRenderPipeline
             var member = members[step.Member];
             var known = step.Sung switch { false => member.Unsung, true => member.Sung, null => member.Both };
             bool empty = known.Contains(step.Part, step.SlotHasMaterial)
-                || noOriginalBase && step.Member == plan.Target && !IsRuby(step.Part) && step.Kind == ObjectPartKind.Original;
+                || noOriginalBase && step.Member == plan.Target && !CapturePaint.IsRuby(step.Part) && step.Kind == ObjectPartKind.Original;
             return empty ? step with { Kind = ObjectPartKind.KnownEmpty, Material = null, MaterialProgram = null } : step;
         })] };
     }

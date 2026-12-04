@@ -19,6 +19,7 @@ const {
   validateDesktopDeploymentAsync,
 } = require('./runtime/backend-host.cjs');
 const { startStaticWebServer } = require('./runtime/web-server.cjs');
+const { createWindowLifecycle } = require('./runtime/window-lifecycle.cjs');
 const { createSplashController } = require('./splash/controller.cjs');
 
 if (process.versions.electron !== '45.2.1') throw new Error('Desktop requires the pinned Electron runtime');
@@ -185,11 +186,13 @@ function isolatePreview(code='gpuConsumerFailure',s=stream) {
   lost=true;
   const isolation={code,unknownOutstanding:streamOutstanding(s),workerTerminationConfirmed:false};
   previewIsolation=isolation;record('preview-isolated',isolation);
+  const notifyRenderer = code !== 'gpuRendererLost' && code !== 'injectedRendererLoss' &&
+    window && !window.isDestroyed() && !window.webContents.isDestroyed() && !window.webContents.isCrashed();
   // Keep the editor and the bounded unknown consumer references alive. The host
   // retires its owned Worker; no replacement pool is allowed in this process.
   const termination=s?isolateGpuPreviewStream(s,{
     closeConnection:(conn)=>closeStreamConnection(s,conn),
-    detachRenderer:()=>window?.webContents.send('mako-gpu:detach',{attachSeq:s.attachSeq}),
+    detachRenderer:()=>{if(notifyRenderer)window.webContents.send('mako-gpu:detach',{attachSeq:s.attachSeq});},
     abortWorker:async()=>{
       const response=await fetch(new URL(`/internal/gpu-preview-streams/${encodeURIComponent(s.streamId)}/consumer-failed`,config.baseUrl),{
         method:'POST',headers:{'Content-Type':'application/json','X-Mako-Desktop-Secret':config.consumerSecret},
@@ -198,7 +201,7 @@ function isolatePreview(code='gpuConsumerFailure',s=stream) {
       return response.ok&&(await response.json()).terminated===true;
     },
   }):Promise.resolve(false);
-  try{safeState({type:'failed',...(s?controlIdentity(s):{}),code:'GPU 预览已停用，编辑和保存仍可继续；重启应用后可重试预览。',failureCode:code,previewDisabled:true,workerCode:s?.workerFailure?.code});}catch{}
+  if(notifyRenderer)try{safeState({type:'failed',...(s?controlIdentity(s):{}),code:'GPU 预览已停用，编辑和保存仍可继续；重启应用后可重试预览。',failureCode:code,previewDisabled:true,workerCode:s?.workerFailure?.code});}catch{}
   console.error(JSON.stringify({type:'desktop-preview-isolated',...isolation,workerFailure:s?.workerFailure,counters:sTelemetry}));
   void termination.then(terminated=>{
     isolation.workerTerminationConfirmed=terminated;
@@ -538,26 +541,18 @@ async function close() {
   await shutdownOwnedRuntime();
   app.exit(0);
 }
-// 关窗会连后端一起停掉。先在页面里派发一次 beforeunload：编辑器在工程、样式库模板、作者草稿没保存时会拦下，
-// 这时问一下再退出。页面 3 秒没回应（卡住）就当作没拦，照常退出。
-let closing=false;
-async function requestClose() {
-  if(ending||closing||closingProcess)return;
-  if(!window||window.isDestroyed()){await close();return;}
-  closing=true;
-  try{
-    const blocked=await Promise.race([window.webContents.executeJavaScript("!window.dispatchEvent(new Event('beforeunload',{cancelable:true}))",true).catch(()=>false),delay(3000).then(()=>false)]);
-    if(ending||closingProcess)return;
-    if(blocked===true&&window&&!window.isDestroyed()){
-      const {response}=await dialog.showMessageBox(window,{type:'warning',buttons:['退出','取消'],defaultId:1,cancelId:1,noLink:true,title:'MakoKara Generator',
-        message:'还有没保存的修改',detail:'工程、样式库模板或作者草稿有改动还没保存，现在退出会丢掉这些改动。'});
-      if(response!==0)return;
-    }
-    await close();
-  }finally{closing=false;}
-}
+const lifecycle = createWindowLifecycle({
+  getWindow: () => window,
+  isClosing: () => ending || closingProcess,
+  showMessageBox: (parent, options) => dialog.showMessageBox(parent, options),
+  closeApp: close,
+  isolatePreview,
+  isAcceptanceMode: () => app.commandLine.hasSwitch('remote-debugging-port'),
+  getPageUrl: () => config.pageUrl,
+  reloadWindow: (parent, url) => parent.loadURL(url),
+});
 for(const signal of ['SIGINT','SIGTERM','SIGHUP'])process.on(signal,()=>void close());
-app.on('before-quit',event=>{event.preventDefault();void close();});
+app.on('before-quit', lifecycle.onBeforeQuit);
 app.on('window-all-closed',()=>{if(!ending&&!closingProcess&&!splash?.isHandingOff())void close();});
 app.on('child-process-gone',(_event,details)=>{if(details.type==='GPU')isolatePreview('gpuProcessLost');});
 if(standaloneMode&&singleInstanceGranted){
@@ -676,14 +671,12 @@ if(singleInstanceGranted)(async()=>{
     webPreferences:{preload:path.join(__dirname,'gpu-preview/preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:true}});
   window.once('ready-to-show',()=>{if(!startupCancelled()&&!window.isDestroyed())splash.handoffTo(window);});
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
-  // v1 keeps one renderer epoch for the whole process. SPA history changes do
-  // not emit will-navigate; full document navigation/reload is prohibited.
-  window.webContents.on('will-navigate',event=>event.preventDefault());
+  window.webContents.on('will-navigate', lifecycle.onWillNavigate);
   window.webContents.on('will-frame-navigate',event=>event.preventDefault());
   window.webContents.on('before-input-event',(event,input)=>{if(input.key==='F5'||((input.control||input.meta)&&input.key.toLowerCase()==='r'))event.preventDefault();});
-  window.webContents.on('render-process-gone',()=>isolatePreview('gpuRendererLost'));
+  window.webContents.on('render-process-gone', (_event, details) => void lifecycle.onRenderProcessGone(details));
   window.webContents.on('will-prevent-unload',event=>{if(ending||closingProcess)event.preventDefault();});
-  window.on('close',event=>{event.preventDefault();void requestClose();});
+  window.on('close',event=>{event.preventDefault();void lifecycle.requestClose();});
   window.on('hide',()=>{if(!ending&&!closingProcess&&stream)void detach().catch(()=>{});});
   gpuInfo=await app.getGPUInfo('complete');
   if (startupCancelled()) return;

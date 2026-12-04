@@ -21,7 +21,7 @@ function fixture() {
   const reads = [];
   const mockCp = {
     execFileSync(command, args, options) {
-      if (command === 'whoami.exe') return `"user","${sid}"`;
+      if (command === path.join(systemRoot, 'System32', 'whoami.exe')) return `"user","${sid}"`;
       if (command === 'icacls.exe') {
         // Model /grant:r faithfully: it replaces this SID's grants only.
         const target = args[0];

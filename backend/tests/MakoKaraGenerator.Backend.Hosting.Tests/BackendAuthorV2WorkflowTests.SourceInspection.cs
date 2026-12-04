@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MakoKaraGenerator.Backend.Contracts;
@@ -11,6 +9,28 @@ public sealed partial class BackendAuthorV2WorkflowTests
 {
     private static readonly JsonSerializerOptions InspectionTestJson = new(JsonSerializerDefaults.Web);
     private static readonly string[] InspectionResponseFields = ["bindingKinds", "diagnostics", "draftId", "draftRevision", "exports", "files", "inputs", "name", "packageId", "packageRevision", "packageVersion", "parameters", "protocolVersion", "sdkVersion", "shaderProfile", "sourceRevision", "structureValid", "version"];
+
+    [Fact]
+    public async Task MissingAndDeletedDraftsLeaveNoLockEntries()
+    {
+        await using Fixture fixture = await Fixture.CreateAsync();
+        AuthorDraftResponse draft = await fixture.ReadAsync();
+        KeyedAsyncLockTable table = AuthorGates(fixture);
+        string missingId = "draft-" + Guid.NewGuid().ToString("N");
+        Task<BackendOperationResult<AuthorSourceInspectionResponse>> Inspect(string id) =>
+            fixture.Registry.InspectAuthorSourceAsync("client", id, draft.DraftRevision, draft.CurrentSourceRevision);
+
+        // Even an already-held key for a missing id must not make the query wait.
+        using (await table.AcquireAsync(missingId, CancellationToken.None))
+            Assert.Equal(BackendErrorCode.ResourceNotFound, (await Inspect(missingId).WaitAsync(TimeSpan.FromSeconds(5))).Error?.Code);
+        Assert.Equal(0, table.ActiveKeyCount);
+
+        var deleted = await fixture.Registry.DeleteAuthorDraftAsync("client", draft.DraftId, new(draft.DraftRevision, fixture.Metadata()));
+        Assert.True(deleted.Accepted, deleted.Error?.Message);
+        Assert.Equal(0, table.ActiveKeyCount);
+        Assert.Equal(BackendErrorCode.ResourceNotFound, (await Inspect(draft.DraftId)).Error?.Code);
+        Assert.Equal(0, table.ActiveKeyCount);
+    }
 
     [Fact]
     public async Task 固定源码检查读取在用最新与历史并保留Int64原文且不创建资产或写盘()
@@ -72,8 +92,7 @@ public sealed partial class BackendAuthorV2WorkflowTests
         }
         var invalid = await fixture.Registry.InspectAuthorSourceAsync("client", current.DraftId, "latest", current.CurrentSourceRevision);
         Assert.Equal(BackendErrorCode.InvalidRequest, invalid.Error!.Code);
-        SemaphoreSlim gate = AuthorGates(fixture).GetOrAdd(current.DraftId, _ => new(1, 1));
-        await gate.WaitAsync();
+        IDisposable gate = await AuthorGates(fixture).AcquireAsync(current.DraftId, CancellationToken.None);
         try
         {
             using CancellationTokenSource cancellation = new();
@@ -81,24 +100,23 @@ public sealed partial class BackendAuthorV2WorkflowTests
                 current.DraftRevision, current.CurrentSourceRevision, cancellation.Token);
             cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await pending);
-            Assert.Equal(0, PrivateField<int>(fixture.Registry, "_templateOperations"));
+            Assert.Equal(0, fixture.Registry.AuthorWorkflows.ActiveOperationCount);
         }
-        finally { gate.Release(); }
+        finally { gate.Dispose(); }
         Assert.True((await InspectAsync(fixture, initial.CurrentSourceRevision)).Accepted);
         await using Fixture stopping = await Fixture.CreateAsync();
         AuthorDraftResponse stoppingDraft = await stopping.ReadAsync();
-        SemaphoreSlim stoppingGate = AuthorGates(stopping).GetOrAdd(stoppingDraft.DraftId, _ => new(1, 1));
-        await stoppingGate.WaitAsync();
+        IDisposable stoppingGate = await AuthorGates(stopping).AcquireAsync(stoppingDraft.DraftId, CancellationToken.None);
         try
         {
             Task<BackendOperationResult<AuthorSourceInspectionResponse>> pending = stopping.Registry.InspectAuthorSourceAsync(
                 "client", stoppingDraft.DraftId, stoppingDraft.DraftRevision, stoppingDraft.CurrentSourceRevision);
-            PrivateField<CancellationTokenSource>(stopping.Registry, "_authorStop").Cancel();
+            stopping.Registry.AuthorWorkflows.StopAccepting();
             var stopped = await pending;
             Assert.Equal(BackendErrorCode.SessionClosing, stopped.Error!.Code);
-            Assert.Equal(0, PrivateField<int>(stopping.Registry, "_templateOperations"));
+            Assert.Equal(0, stopping.Registry.AuthorWorkflows.ActiveOperationCount);
         }
-        finally { stoppingGate.Release(); }
+        finally { stoppingGate.Dispose(); }
     }
 
     [Fact]
@@ -107,8 +125,7 @@ public sealed partial class BackendAuthorV2WorkflowTests
         await using (Fixture fixture = await Fixture.CreateAsync())
         {
             AuthorDraftResponse draft = await fixture.ReadAsync();
-            SemaphoreSlim gate = AuthorGates(fixture).GetOrAdd(draft.DraftId, _ => new(1, 1));
-            await gate.WaitAsync();
+            IDisposable gate = await AuthorGates(fixture).AcquireAsync(draft.DraftId, CancellationToken.None);
             Task<BackendOperationResult<AuthorSourceInspectionResponse>> pending;
             try
             {
@@ -118,7 +135,7 @@ public sealed partial class BackendAuthorV2WorkflowTests
                 document["ownerClientId"] = "new-owner";
                 File.WriteAllText(path, document.ToJsonString());
             }
-            finally { gate.Release(); }
+            finally { gate.Dispose(); }
             Assert.Equal(BackendErrorCode.ResourceUnauthorized, (await pending).Error!.Code);
         }
         await using Fixture oversized = await Fixture.CreateAsync(configureManifest: manifest =>
@@ -325,9 +342,8 @@ public sealed partial class BackendAuthorV2WorkflowTests
         Assert.Equal(snapshot.Draft, File.ReadAllBytes(Path.Combine(DraftDirectory(fixture), "draft.json")));
         Assert.Equal(snapshot.History, File.ReadAllBytes(Path.Combine(DraftDirectory(fixture), "source-history.json")));
     }
-    private static string DraftDirectory(Fixture fixture) => Path.Combine(PrivateField<string>(fixture.Registry, "_authorRoot"), fixture.DraftId);
+    private static string DraftDirectory(Fixture fixture) => Path.Combine(fixture.Registry.AuthorWorkflows.RootPath!, fixture.DraftId);
     private static string[] AllResourceFiles(Fixture fixture) => Directory.GetFiles(Path.Combine(Path.GetDirectoryName(
-        PrivateField<string>(fixture.Registry, "_authorRoot"))!, "..", "resources"), "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
-    private static ConcurrentDictionary<string, SemaphoreSlim> AuthorGates(Fixture fixture) => PrivateField<ConcurrentDictionary<string, SemaphoreSlim>>(fixture.Registry, "_authorDraftLocks");
-    private static T PrivateField<T>(object value, string field) => (T)value.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(value)!;
+        fixture.Registry.AuthorWorkflows.RootPath!)!, "..", "resources"), "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
+    private static KeyedAsyncLockTable AuthorGates(Fixture fixture) => fixture.Registry.AuthorWorkflows.DraftLocks;
 }

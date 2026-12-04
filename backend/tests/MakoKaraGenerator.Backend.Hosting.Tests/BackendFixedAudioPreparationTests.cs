@@ -11,6 +11,68 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
 public sealed class BackendFixedAudioPreparationTests
 {
+    [Fact]
+    public async Task SlowAudioCreateReservesOnlyItsClientsSlot()
+    {
+        await using Fixture f = await Fixture.Create(new() { MaxSessionsPerClient = 2 });
+        string savedHandle = await f.SavedAndClosed();
+        Assert.True((await f.Registry.CreateAsync("a", new("existing"))).Accepted);
+
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.OnDecode = async (_, token) =>
+        {
+            // The open job can finish preparation and contend for publication while create is paused.
+            if (entered.TrySetResult()) await release.Task.WaitAsync(token);
+            return Sample();
+        };
+        Task<ProjectSessionCreateResult> pending = f.CreateProject();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var other = await f.Registry.CreateAsync("b", new("empty")).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(other.Accepted, other.Error?.Message);
+            var excess = await f.Registry.CreateAsync("a", new("excess")).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(BackendErrorCode.SessionQuotaExceeded, excess.Error?.Code);
+            var open = await f.Open(savedHandle);
+            Assert.Equal(BackendErrorCode.SessionConflict, open.Error?.Code);
+            Assert.Single((await f.Registry.ReadClientStateAsync("a")).Sessions);
+            Assert.False(pending.IsCompleted);
+        }
+        finally { release.TrySetResult(); }
+
+        Assert.True((await pending).Accepted);
+        Assert.Equal(2, (await f.Registry.ReadClientStateAsync("a")).Sessions.Length);
+    }
+
+    [Fact]
+    public async Task ShutdownDrainsUnpublishedCreateAndReleasesItsAssetLeases()
+    {
+        await using Fixture f = await Fixture.Create(new() { MaxSessionsPerClient = 1 });
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.OnDecode = async (_, token) =>
+        {
+            entered.SetResult();
+            await release.Task.WaitAsync(token);
+            return Sample();
+        };
+        Task<ProjectSessionCreateResult> pending = f.CreateProject();
+        Task shutdown;
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            shutdown = f.Registry.DisposeAsync().AsTask();
+            Assert.False(shutdown.IsCompleted);
+            Assert.Equal(BackendErrorCode.SessionClosing, (await f.Registry.CreateAsync("b", new("empty"))).Error?.Code);
+        }
+        finally { release.TrySetResult(); }
+        Assert.Equal(BackendErrorCode.SessionConflict, (await pending).Error?.Code);
+        await shutdown.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Empty((await f.Registry.ReadClientStateAsync("a")).Sessions);
+        Assert.Equal(0, f.TotalReferences());
+    }
+
     [Theory]
     [InlineData("bytes", false)]
     [InlineData("size", false)]
@@ -24,7 +86,7 @@ public sealed class BackendFixedAudioPreparationTests
     public async Task 固定资源准备前后真实变更拒绝发布且引用释放可修复重试(string damage, bool duringDecode)
     {
         if (OperatingSystem.IsWindows() && damage is "link" or "parentLink") return;
-        await using Fixture f = await Fixture.Create();
+        await using Fixture f = await Fixture.Create(new() { MaxSessionsPerClient = 1 });
         string cursor = (await f.Registry.ReadClientStateAsync("a")).EventCursor;
         if (duringDecode) f.OnDecode = (path, _) => { Damage(f, path, damage); return Task.FromResult<LoadedWaveform?>(Sample()); };
         else Damage(f, f.Audio.StoragePath, damage);
@@ -213,13 +275,13 @@ public sealed class BackendFixedAudioPreparationTests
         internal string Root => _directory.FilePath("projects"); internal string State => _directory.FilePath("state");
         internal ResourceStore Resources = null!; internal ProjectSessionRegistry Registry = null!; internal StoredAsset Audio = null!; private StoredAsset _lyrics = null!;
         internal Func<string, CancellationToken, Task<LoadedWaveform?>>? OnDecode; internal Func<string, IProjectSaveStorage>? Initialize; internal int Decodes;
-        internal static async Task<Fixture> Create()
+        internal static async Task<Fixture> Create(ClientLifecycleOptions? lifecycleOptions = null)
         {
             Fixture f = new(); Directory.CreateDirectory(f.Root);
             f.Resources = new(new() { ResourceRoot = f._directory.FilePath("uploads"), UnreferencedAssetLifetimeSeconds = 10 }, f.Clock);
             f.Audio = await f.Resources.UploadAsync("a", "song.wav", "audio/wav", new MemoryStream(Bytes));
             f._lyrics = await f.Resources.UploadAsync("a", "song.lrc", "text/plain", new MemoryStream("[00:00.00]hello\n"u8.ToArray()));
-            f.Registry = new("fixed-host", f.Resources, new(f.Decode), f.Clock);
+            f.Registry = new("fixed-host", f.Resources, new(f.Decode), f.Clock, lifecycleOptions: lifecycleOptions);
             f.Registry.ConfigurePersistence(new() { StateRoot = f.State, AutoSaveInterval = TimeSpan.FromHours(1), AllowedProjectRoots = new Dictionary<string, string> { ["projects"] = f.Root } },
                 root => f.Initialize?.Invoke(root) ?? new Storage(root), f.Decode);
             return f;

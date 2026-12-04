@@ -35,7 +35,7 @@ import { graphemes } from '../model/token-segments';
 import { isContentToken } from '../model/token-semantics';
 import type { OrchestrationStore } from '../orchestration/orchestration-store';
 import { defaultJapaneseDictStore, type DictCacheStatus } from '../phonetics/dict-store';
-import { buildLineFuriganaPlan, defaultJapaneseFuriganaService } from '../phonetics/japanese-furigana';
+import { buildFuriganaRubyEdits, buildLineFuriganaPlan, defaultJapaneseFuriganaService, matchesFuriganaTokens } from '../phonetics/japanese-furigana';
 import { splitJapaneseMora } from '../phonetics/mora-splitter';
 import { loadTimingPreferences, updateTimingPreferences, type TimingPreferences } from '../phonetics/timing-preferences';
 import { loadUserDictionary } from '../phonetics/user-dictionary';
@@ -82,6 +82,7 @@ export function Workspace(props: {
   const [dictPromptReason, setDictPromptReason] = useState<string | undefined>(undefined);
   const [pendingFuriganaScope, setPendingFuriganaScope] = useState<'line' | 'branch' | null>(null);
   const [furiganaBusy, setFuriganaBusy] = useState(false);
+  const furiganaLock = useRef(false);
   const [rubyAnchor, setRubyAnchor] = useState<RubyPopoverAnchor | null>(null);
   const [inlineEditingLineId, setInlineEditingLineId] = useState<string | null>(null);
   const [tokenMenuOpen, setTokenMenuOpen] = useState(false);
@@ -213,26 +214,26 @@ export function Workspace(props: {
   // Japanese Auto-Furigana pipeline (checks NAIST-jdic OPFS cache first; prompts download if absent).
   const runAutoFurigana = useCallback(
     async (scope: 'line' | 'branch') => {
-      if (furiganaBusy) return;
-      const currentStatus = await defaultJapaneseDictStore.getStatus();
-      setDictStatus(currentStatus);
-      if (!currentStatus.installed) {
-        setPendingFuriganaScope(scope);
-        setDictPromptReason('首次使用日语自动注音前，请先确认按需下载或从本地导入 NAIST-jdic 0.6.3b 离线词典（BSD-3-Clause，约 14~16 MB）。');
-        setDictDialogOpen(true);
-        return;
-      }
-
-      const branchId = session.state.branchId;
-      const targetLines = scope === 'line' ? (selectedLine ? [selectedLine] : []) : session.state.lines;
-      const nonEmpty = targetLines.filter((l) => l.text.trim().length > 0);
-      if (nonEmpty.length === 0) {
-        toast('没有需要注音的非空歌词行');
-        return;
-      }
-
+      if (furiganaLock.current) return;
+      furiganaLock.current = true;
       setFuriganaBusy(true);
+      const { branchId, lines, selection } = session.state;
       try {
+        const currentStatus = await defaultJapaneseDictStore.getStatus();
+        setDictStatus(currentStatus);
+        if (!currentStatus.installed) {
+          setPendingFuriganaScope(scope);
+          setDictPromptReason('首次使用日语自动注音前，请先确认按需下载或从本地导入 NAIST-jdic 0.6.3b 离线词典（BSD-3-Clause，约 14~16 MB）。');
+          setDictDialogOpen(true);
+          return;
+        }
+
+        const nonEmpty = lines.filter((line) => (scope === 'branch' || line.id === selection?.lineId) && line.text.trim().length > 0);
+        if (nonEmpty.length === 0) {
+          toast('没有需要注音的非空歌词行');
+          return;
+        }
+
         const currentPrefs = loadTimingPreferences();
         const userDictionary = loadUserDictionary();
         const spansPerLine = await defaultJapaneseFuriganaService.analyzeLines(
@@ -246,14 +247,16 @@ export function Workspace(props: {
         const plans = nonEmpty.map((line, i) => ({ line, plan: buildLineFuriganaPlan(spansPerLine[i] ?? []) }));
 
         // Step 1: resplit any line whose compound kanji token boundaries changed (e.g. 二 + 人 -> 二人).
-        const resplitEdits: ProjectEditCommand[] = [];
+        const resplitEdits: Extract<ProjectEditCommand, { type: 'lyrics.resplitLine' }>[] = [];
+        if (session.state.linesRevision !== session.latestRevision) await session.refresh();
+        if (session.state.linesRevision !== session.latestRevision) return;
         if (session.supportsCommand('lyrics.resplitLine')) {
+          const currentById = new Map(session.linesOf(branchId).map((line) => [line.id, line]));
           for (const { line, plan } of plans) {
             if (plan.rubyByTokenIndex.size === 0) continue;
             if (plan.tokenTexts.join('') !== line.text) continue;
-            const currentTexts = line.tokens.map((t) => t.text);
-            const sameTokens = currentTexts.length === plan.tokenTexts.length && currentTexts.every((t, idx) => t === plan.tokenTexts[idx]);
-            if (!sameTokens) {
+            const current = currentById.get(line.id);
+            if (current?.text === line.text && !matchesFuriganaTokens(current, plan)) {
               resplitEdits.push({
                 type: 'lyrics.resplitLine',
                 target: { branchId, lineId: line.id },
@@ -264,49 +267,35 @@ export function Workspace(props: {
           }
         }
 
+        const rejectedResplits = new Set<string>();
         if (resplitEdits.length > 0) {
-          await session.applyEdits(resplitEdits);
+          const { applied } = await session.applyEdits(resplitEdits);
+          for (const edit of resplitEdits.slice(applied)) rejectedResplits.add(edit.target.lineId);
           await session.refresh();
+          if (session.state.linesRevision !== session.latestRevision) return;
         }
 
         // Step 2: apply non-destructive ruby segments in one undoable batch.
-        const freshById = new Map(session.linesOf(branchId).map((l) => [l.id, l]));
-        const rubyEdits: ProjectEditCommand[] = [];
-        for (const { line, plan } of plans) {
-          const fresh = freshById.get(line.id);
-          if (!fresh) continue;
-          for (const [tokenIdx, segments] of plan.rubyByTokenIndex.entries()) {
-            const token = fresh.tokens[tokenIdx];
-            if (!token || segments.length === 0) continue;
-            const existing = rubyOf(fresh, token.id);
-            const same =
-              existing &&
-              existing.segments.length === segments.length &&
-              existing.segments.every((s, idx) => s.text === segments[idx]);
-            if (!same) {
-              rubyEdits.push({
-                type: 'lyrics.setRubySegments',
-                target: { branchId, lineId: fresh.id, tokenId: token.id },
-                segments,
-              });
-            }
-          }
-        }
+        const rubyEdits = buildFuriganaRubyEdits(plans, session.linesOf(branchId), rejectedResplits);
 
         if (rubyEdits.length === 0) {
-          toast('当前歌词没有需要新增或更新的日语汉字注音');
+          if (rejectedResplits.size === 0) toast('当前歌词没有需要新增或更新的日语汉字注音');
         } else {
           const res = await session.applyEdits(rubyEdits);
-          toast(`已为 ${nonEmpty.length} 行生成 ${res.applied} 处日语多拍注音`, { label: '撤销', run: props.onUndo });
+          if (res.applied > 0) {
+            const updatedLines = new Set(rubyEdits.slice(0, res.applied).map((edit) => edit.target.lineId));
+            toast(`已为 ${updatedLines.size} 行生成 ${res.applied} 处日语多拍注音`, { label: '撤销', run: props.onUndo });
+          }
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         session.notify({ level: 'error', message: `日语自动注音失败：${message}` });
       } finally {
+        furiganaLock.current = false;
         setFuriganaBusy(false);
       }
     },
-    [furiganaBusy, session, selectedLine, props.onUndo],
+    [session, props.onUndo],
   );
 
   // Fill missing content token times on selected line evenly within untimed gaps.

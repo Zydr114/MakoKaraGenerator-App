@@ -69,10 +69,10 @@ GPU 流按精确修订创建、换来源、改变尺寸和关闭；创建受真�
 
 | 文件 | 用途 |
 |---|---|
-| [api-index.md](api-index.md) | 全部115路径／129方法、认证、请求和响应清单；包含5兼容别名 |
+| [api-index.md](api-index.md) | 全部公开路径和显式方法，以及各操作的认证、请求和响应清单 |
 | [openapi.json](openapi.json) | 固定OpenAPI 3.1.0机器规范，供类型生成、请求/响应校验和mock使用 |
 | [行为规范源](../docs/architecture/backend-api.md) | 认证、回执、修订、任务、SSE、字节读取及所有端点的详细语义，继续作为唯一详细行为正文 |
-| [contract-manifest.json](contract-manifest.json) | 固定上述文件、工具及当前Backend源码的SHA-256；绑定这一份行为源而不是任意未来版本 |
+| [contract-manifest.json](contract-manifest.json) | 记录合同版本、源码基线提交和五个冻结产物的 SHA-256（OpenAPI、路由清单、示例、本文和前端调用速查） |
 | [examples.json](examples.json) | 可校验的合成wire示例及反例；示例身份、时间、hash不能用于实际请求，不是运行验收证据 |
 | [校验工具](../tools/backend-api-contract/README.md) | 从当前编译DTO导出类型、核对路由、检查规范及指纹、校验真实HTTP留档 |
 
@@ -119,8 +119,8 @@ W4首个有限切片见[行为§13.5](../docs/architecture/backend-api.md#135-�
 - 后端仓库维护行为、OpenAPI、例子和manifest；前端仓库固定合同版本、提交及文件SHA，从同一OpenAPI生成类型并记录生成器版本。生成类型不能替代SSE、回执和状态管理适配层。
 - 新API先给出路由/命令、请求响应、修订/历史粒度、no-op、错误及验收场景的合同差异，再实现；提案留在规划文档，**未实现能力不得写进本已实现清单或标为可用**。需要提前mock时使用单独候选合同，不改当前冻结版。
 - 行为兼容的补充/勘误用合同PATCH；兼容新增接口/字段用MINOR；删改字段类型、身份/历史/回执语义等破坏性变更用MAJOR并给迁移方式。HTTP的`protocolVersion`及产品版本各按其规则演进，不能由合同版本自动推导。
-- 每次交付更新行为源、工具中的审阅映射/语义覆盖、examples、OpenAPI、index、manifest；检查源码/路由/DTO漂移，执行对应真实HTTP及原有回归，再由前端做真实浏览器闭环。分别记录“合同已接受、mock可用、后端实跑、浏览器通过”，不相互替代。
-- `--write`仅是显式重生成，不能当作漂移已审查。manifest对整个Backend源码的覆盖会报告不改HTTP行为的内部变化，此时仍记录核对依据后更新指纹；跨Runtime/Media业务语义依靠相应测试，不宣称hash能证明行为等价。
+- 合同变更时同步行为源、工具中的审阅映射与语义覆盖、examples、OpenAPI、index 和 manifest。检查公开路由、DTO 和冻结产物的漂移，执行对应真实 HTTP 及原有回归，再由前端做真实浏览器闭环。分别记录“合同已接受、mock 可用、后端实跑、浏览器通过”。
+- 审阅公开合同差异后用 `--write` 重新冻结，用 `--check` 核对结果。仅修改后端内部实现时，通过对应的 Runtime、Media 等回归测试验证行为。
 
 ## 5. 验证边界
 

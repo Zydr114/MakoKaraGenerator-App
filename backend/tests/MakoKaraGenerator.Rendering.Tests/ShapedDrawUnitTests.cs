@@ -118,6 +118,42 @@ public sealed class ShapedDrawUnitTests
         Assert.Throws<ArgumentException>(() => GlyphPartitioner.Partition(line, [new(0, 1), new(2, 1)]));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MixedFontRunsMatchIndependentUnitDraws(bool filtered)
+    {
+        using var engine = new SkiaTextLayoutEngine();
+        var options = new TextLayoutOptions { FamilyName = TestFonts.LigatureLatinAndArabic, FontSizePx = 48 };
+        var line = engine.Shape("AB歌词CD", options);
+        Assert.True(line.DrawUnits.Select(unit => unit.FamilyName).Distinct().Count() >= 2);
+        ImmutableArray<int> indices = [5, 2, 3, 0, 1, 0];
+        using var actual = NewBitmap();
+        using var expected = NewBitmap();
+        using var canvas = new SKCanvas(actual);
+        using var reference = new SKCanvas(expected);
+        canvas.Clear(SKColors.Transparent);
+        reference.Clear(SKColors.Transparent);
+        using var blur = filtered ? SKImageFilter.CreateBlur(3, 3) : null;
+        var color = new SKColor(95, 180, 32, 125);
+        engine.DrawLine(canvas, line, options, 20, 95, color, imageFilter: blur, drawUnitIndices: indices);
+        engine.DrawLine(reference, line, options, 20, 95, color, imageFilter: blur, drawUnitIndices: indices, unitShader: _ => null);
+        Assert.Equal(expected.Bytes, actual.Bytes);
+    }
+
+    [Fact]
+    public void AutomaticFallbackSurvivesFontSetEviction()
+    {
+        using var engine = new SkiaTextLayoutEngine();
+        var options = new TextLayoutOptions { FamilyName = TestFonts.LigatureLatinAndArabic, FontSizePx = 48 };
+        var line = engine.Shape("AB歌词CD", options);
+        using var expected = Draw(engine, line, options);
+        for (int i = 0; i < 256; i++)
+            engine.Shape("A", options with { FontSizePx = 10 + i / 1024f });
+        using var actual = Draw(engine, line, options);
+        Assert.Equal(expected.Bytes, actual.Bytes);
+    }
+
     private static SKBitmap Draw(SkiaTextLayoutEngine engine, ShapedLine line, TextLayoutOptions options)
     {
         SKBitmap bitmap = NewBitmap();

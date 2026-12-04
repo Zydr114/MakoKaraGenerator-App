@@ -160,7 +160,7 @@ describe('编排模型', () => {
 });
 
 /** 只有编排状态用到的会话成员；读取按 reads 的设定返回或 409。 */
-function setup() {
+function setup(hasOnlyTimingChanges: EditorSession['hasOnlyTimingChanges'] = () => false) {
   const state$ = new ObservableValue({
     summary: { projectRevision: '3' },
     branchId: 'primary',
@@ -200,6 +200,7 @@ function setup() {
     get latestRevision() {
       return state$.get().summary.projectRevision;
     },
+    hasOnlyTimingChanges,
     supports: (feature: string): boolean => feature === 'project-sessions.orchestration.read' || feature === LINE_PRESENTATION_READ,
     linesOf: (branchId: string) => state$.get().linesByBranch[branchId] ?? [],
     async command(command: ProjectCommand, options?: CommandOptions) {
@@ -265,6 +266,56 @@ const LINES = [
 ];
 
 describe('编排状态', () => {
+  it('纯计时修订复用编排结构，非计时修订重新读取', async () => {
+    const { store, state$, reads } = setup((from, to) => from === '3' && to === '4');
+    await tick();
+    const model = store.state.model;
+    expect(model?.revision).toBe('3');
+
+    state$.set({ ...state$.get(), summary: { projectRevision: '4' } });
+    await tick();
+    expect(reads).toEqual(['3']);
+    expect(store.state).toMatchObject({ status: 'ready', revision: '4' });
+    expect(store.state.model).toBe(model);
+
+    state$.set({ ...state$.get(), summary: { projectRevision: '5' } });
+    await tick();
+    expect(reads).toEqual(['3', '5']);
+    expect(store.state).toMatchObject({ status: 'ready', revision: '5', model: { revision: '5' } });
+    store.dispose();
+  });
+
+  it('快速布局等待的修订到达时，即使可复用旧结构也重读并选中默认容器', async () => {
+    const { store, reads, state$, control } = setup((from, to) => from === '3' && (to === '4' || to === '5'));
+    await tick();
+    control.result = { projectRevision: revision('5') };
+    expect(await store.applyLayout('primary', LAYOUT_PRESETS[0]!)).toBe('applied');
+    expect(store.state.revision).toBe('4');
+    expect(reads).toEqual(['3']);
+
+    control.defaultId = 'node/triple';
+    state$.set({ ...state$.get(), summary: { projectRevision: '5' } });
+    await tick();
+    expect(reads).toEqual(['3', '5']);
+    expect(store.state).toMatchObject({ selectedId: 'node/triple', model: { revision: '5' } });
+    store.dispose();
+  });
+
+  it('纯计时修订复用旧结构后，新建节点的待读取回调仍触发重读', async () => {
+    const { store, reads, control } = setup((from, to) => from === '3' && to === '4');
+    await tick();
+    control.result = { structureResult: { operation: 'createNode', nodeId: 'node/new', changed: true, createdNodeIds: ['node/new'] } };
+    control.nodes = [node('node/new', { parentId: 'branch/primary/display' })];
+    const created = store.createNode({ kind: 'group', parentId: 'branch/primary/display', name: '新组' });
+    expect(store.state.revision).toBe('4');
+    expect(reads).toEqual(['3']);
+    expect(await created).toEqual({ result: 'applied', nodeId: 'node/new' });
+    await tick();
+    expect(reads).toEqual(['3', '4']);
+    expect(store.state).toMatchObject({ selectedId: 'node/new', model: { revision: '4' } });
+    store.dispose();
+  });
+
   it('按最新修订读取，默认选中当前来源的默认容器；409 不提示，等下一个修订；选中的节点跨刷新保留', async () => {
     const { store, state$, reads, control } = setup();
     await tick();

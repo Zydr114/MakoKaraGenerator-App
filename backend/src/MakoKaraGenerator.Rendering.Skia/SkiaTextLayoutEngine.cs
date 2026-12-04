@@ -4,6 +4,7 @@ using MakoKaraGenerator.Core.Text;
 using MakoKaraGenerator.Text;
 using SkiaSharp;
 using SkiaSharp.HarfBuzz;
+using MakoKaraGenerator.Core.Projects;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
@@ -66,6 +67,9 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
 
     private readonly Func<string, int, SKTypeface?> _matchCharacter;
     private readonly Func<string, SKFontStyle, SKTypeface?> _createFallbackTypeface;
+    private const int MaxCachedFontSets = 256;
+    private readonly FixedFontCatalog? _fixedFonts;
+    private readonly Queue<FontKey> _fontSetOrder = [];
     private readonly Dictionary<FontKey, FontSet> _fontSets = [];
     private readonly Dictionary<string, string> _resolvedFamilyNames = new(StringComparer.Ordinal);
     private bool _disposed;
@@ -81,37 +85,56 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
     /// <summary>固定包字体优先参与同族选择与按字符回退，系统回退仍沿原路径。</summary>
     public SkiaTextLayoutEngine(IEnumerable<ReadOnlyMemory<byte>> fixedFonts) : this(new FixedFontCatalog(fixedFonts)) { }
 
-    private SkiaTextLayoutEngine(FixedFontCatalog fonts) : this(fonts.MatchCharacter, fonts.MatchFamily) { }
+    private SkiaTextLayoutEngine(FixedFontCatalog fonts) : this(fonts.MatchCharacter, fonts.MatchFamily) => _fixedFonts = fonts;
 
     /// <summary>
     /// 用与固定包字体目录相同的加载规则读出一份字体文件里每个字形的家族名（按出现顺序去重）。
     /// 无法加载时抛 <see cref="InvalidDataException" />，与渲染时拒绝同一份字体的条件一致。
     /// </summary>
     public static IReadOnlyList<string> ReadFixedFontFamilies(ReadOnlyMemory<byte> font)
-        => [.. new FixedFontCatalog([font]).Families.Distinct(StringComparer.Ordinal)];
-
-    private sealed class FixedFontCatalog
     {
-        private readonly Entry[] _entries;
+        using var catalog = new FixedFontCatalog([font]);
+        return [.. catalog.Families.Distinct(StringComparer.Ordinal)];
+    }
+
+    private sealed class FixedFontCatalog : IDisposable
+    {
+        private readonly List<SKData> _buffers = [];
+        private readonly List<Entry> _entries = [];
         internal IEnumerable<string> Families => _entries.Select(entry => entry.Family);
         internal FixedFontCatalog(IEnumerable<ReadOnlyMemory<byte>> fonts)
         {
             ArgumentNullException.ThrowIfNull(fonts);
-            _entries = [.. fonts.SelectMany(bytes =>
+            try
             {
-                using SKData data = SKData.CreateCopy(bytes.Span);
-                int count = bytes.Span.StartsWith("ttcf"u8) && bytes.Length >= 12
-                    ? checked((int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.Span[8..])) : 1;
-                if (count <= 0 || count > bytes.Length / 4) throw new InvalidDataException("固定字体集合索引无效。");
-                List<Entry> entries = []; byte[] content = bytes.ToArray();
-                for (int index = 0; index < count; index++)
+                foreach (var bytes in fonts)
                 {
-                    using var typeface = SKTypeface.FromData(data, index) ?? throw new InvalidDataException("固定包字体无法建立typeface。");
-                    if (!HasFontData(typeface)) throw new InvalidDataException("固定包字体没有可读数据。");
-                    entries.Add(new(content, index, typeface.FamilyName, typeface.FontWeight, typeface.FontWidth, typeface.FontSlant));
+                    int count = bytes.Span.StartsWith("ttcf"u8) && bytes.Length >= 12
+                        ? checked((int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.Span[8..])) : 1;
+                    if (count <= 0 || count > bytes.Length / 4) throw new InvalidDataException("固定字体集合索引无效。");
+                    SKData data = SKData.CreateCopy(bytes.Span);
+                    _buffers.Add(data);
+                    for (int index = 0; index < count; index++)
+                    {
+                        var probe = SKTypeface.FromData(data, index) ?? throw new InvalidDataException("固定包字体无法建立typeface。");
+                        _entries.Add(new(data, index, probe, probe.FamilyName, probe.FontWeight, probe.FontWidth, probe.FontSlant));
+                        if (!HasFontData(probe)) throw new InvalidDataException("固定包字体没有可读数据。");
+                    }
                 }
-                return entries;
-            })];
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach (var entry in _entries) entry.Probe.Dispose();
+            foreach (var data in _buffers) data.Dispose();
+            _entries.Clear();
+            _buffers.Clear();
         }
         internal SKTypeface? MatchFamily(string family, SKFontStyle style)
         {
@@ -122,17 +145,24 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
         }
         internal SKTypeface? MatchCharacter(string family, int codepoint)
         {
-            foreach (var entry in _entries.OrderBy(value => string.Equals(value.Family, family, StringComparison.OrdinalIgnoreCase) ? 0 : 1))
+            Span<char> text = stackalloc char[2];
+            int length = new Rune(codepoint).EncodeToUtf16(text);
+            for (int pass = 0; pass < 2; pass++)
             {
-                var typeface = Open(entry);
-                if (typeface.ContainsGlyphs(char.ConvertFromUtf32(codepoint))) return typeface;
-                typeface.Dispose();
+                foreach (var entry in _entries)
+                {
+                    bool preferred = string.Equals(entry.Family, family, StringComparison.OrdinalIgnoreCase);
+                    if (preferred == (pass == 0) && entry.Probe.ContainsGlyphs(text[..length]))
+                        return Open(entry);
+                }
             }
             return SKFontManager.Default.MatchCharacter(family, codepoint);
         }
-        private static SKTypeface Open(Entry entry)
-        { using var data = SKData.CreateCopy(entry.Bytes); return SKTypeface.FromData(data, entry.Index) ?? throw new InvalidDataException("固定包字体无法建立typeface。"); }
-        private sealed record Entry(byte[] Bytes, int Index, string Family, int Weight, int Width, SKFontStyleSlant Slant);
+
+        private static SKTypeface Open(Entry entry) =>
+            SKTypeface.FromData(entry.Data, entry.Index) ?? throw new InvalidDataException("固定包字体无法建立typeface。");
+
+        private sealed record Entry(SKData Data, int Index, SKTypeface Probe, string Family, int Weight, int Width, SKFontStyleSlant Slant);
     }
 
     // Keep the native lookup observable in tests while exercising real Skia shaping and drawing.
@@ -290,8 +320,6 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
             return;
         }
 
-        FontSet fonts = GetOrAddFontSet(options);
-
         using SKPaint paint = new()
         {
             IsAntialias = antialias,
@@ -307,12 +335,54 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
 
         if (line.DrawUnits.IsEmpty)
             throw new ArgumentException("绘制需要整行整形产出的固定字形单元。", nameof(line));
-        IEnumerable<ShapedDrawUnit> selected = drawUnitIndices.IsDefault ? line.DrawUnits
-            : drawUnitIndices.Select(index => line.DrawUnits[index]);
-        foreach (ShapedDrawUnit unit in selected)
+        int count = drawUnitIndices.IsDefault ? line.DrawUnits.Length : drawUnitIndices.Length;
+        ShapedDrawUnit UnitAt(int i) => line.DrawUnits[drawUnitIndices.IsDefault ? i : drawUnitIndices[i]];
+        if (count == 0) return;
+
+        // An image filter operates on each draw's coverage. Combining those draws
+        // changes the source image for filters such as blur on adjacent glyphs.
+        if (unitShader is not null || imageFilter is not null)
         {
-            if (unitShader is not null) paint.Shader = unitShader(unit);
-            DrawShapedText(canvas, unit.Glyphs, fonts.GetEntry(unit.FamilyName).Font, originX, baselineY, paint);
+            for (int i = 0; i < count; i++)
+            {
+                var unit = UnitAt(i);
+                if (unitShader is not null) paint.Shader = unitShader(unit);
+                var font = GetOrAddFontSet(options).GetDrawFont(line, unit);
+                DrawShapedText(canvas, unit.Glyphs, font, originX, baselineY, paint);
+            }
+            return;
+        }
+
+        FontSet fonts = GetOrAddFontSet(options);
+        using SKTextBlobBuilder builder = new();
+        bool hasGlyphs = false;
+        for (int start = 0; start < count;)
+        {
+            var first = UnitAt(start);
+            int end = start + 1;
+            int glyphCount = first.Glyphs.Length;
+            while (end < count && UnitAt(end).FamilyName == first.FamilyName)
+                glyphCount += UnitAt(end++).Glyphs.Length;
+            if (glyphCount > 0)
+            {
+                var run = builder.AllocateRawPositionedRun(fonts.GetDrawFont(line, first), glyphCount, null);
+                int offset = 0;
+                for (int i = start; i < end; i++)
+                {
+                    foreach (var glyph in UnitAt(i).Glyphs)
+                    {
+                        run.Glyphs[offset] = glyph.GlyphId;
+                        run.Positions[offset++] = new(glyph.X, glyph.Y);
+                    }
+                }
+                hasGlyphs = true;
+            }
+            start = end;
+        }
+        if (hasGlyphs)
+        {
+            using var blob = builder.Build() ?? throw new InvalidOperationException("固定字形绘制单元无法构造文本图元。");
+            canvas.DrawText(blob, originX, baselineY, paint);
         }
     }
 
@@ -346,6 +416,8 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
         }
 
         _fontSets.Clear();
+        _fontSetOrder.Clear();
+        _fixedFonts?.Dispose();
         _resolvedFamilyNames.Clear();
         _disposed = true;
         GC.SuppressFinalize(this);
@@ -394,8 +466,7 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
         ImmutableArray<string> fallbackNames = options.FallbackFamilyNames.IsDefault
             ? []
             : options.FallbackFamilyNames;
-        string fallbackKey = string.Join('\u001F', fallbackNames);
-        FontKey key = new(options.FamilyName, fallbackKey, options.FontSizePx, options.FontWeight,
+        FontKey key = new(options.FamilyName, new(fallbackNames), options.FontSizePx, options.FontWeight,
             options.IsBold, options.IsItalic);
 
         if (_fontSets.TryGetValue(key, out FontSet? existing))
@@ -405,7 +476,13 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
 
         FontSet created = new(CreateTypeface(options), fallbackNames, options.FontSizePx, _matchCharacter, _createFallbackTypeface,
             options.FontWeight, options.IsBold, options.IsItalic);
-        _fontSets[key] = created;
+        if (_fontSets.Count == MaxCachedFontSets)
+        {
+            _fontSets.Remove(_fontSetOrder.Dequeue(), out var oldest);
+            oldest!.Dispose();
+        }
+        _fontSets.Add(key, created);
+        _fontSetOrder.Enqueue(key);
         return created;
     }
 
@@ -554,7 +631,20 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
     }
 
     /// <summary>字体缓存的键：请求的族名 + 字号。</summary>
-    private readonly record struct FontKey(string? FamilyName, string FallbackKey, float FontSizePx,
+    private readonly record struct FallbackFamilyKey(ImmutableArray<string> Names)
+    {
+        public bool Equals(FallbackFamilyKey other) =>
+            Names == other.Names || Names.AsSpan().SequenceEqual(other.Names.AsSpan(), StringComparer.Ordinal);
+
+        public override int GetHashCode()
+        {
+            var hash = new HashCode();
+            foreach (var name in Names.AsSpan()) hash.Add(name, StringComparer.Ordinal);
+            return hash.ToHashCode();
+        }
+    }
+
+    private readonly record struct FontKey(string? FamilyName, FallbackFamilyKey FallbackKey, float FontSizePx,
         int FontWeight, bool IsBold, bool IsItalic);
 
     /// <summary>一段连续使用同一字体的文本。</summary>
@@ -690,9 +780,12 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
             return entry;
         }
 
-        /// <summary>按族名取字体条目；找不到时退回主字体（布局结果里的族名一定来自本集合）。</summary>
-        public FontEntry GetEntry(string familyName) =>
-            _fontsByFamily.TryGetValue(familyName, out FontEntry? entry) ? entry : PrimaryEntry;
+        public SKFont GetDrawFont(ShapedLine line, ShapedDrawUnit unit)
+        {
+            if (_fontsByFamily.TryGetValue(unit.FamilyName, out var entry)) return entry.Font;
+            // The shaped line survived eviction. Repeat automatic fallback selection.
+            return ResolveFontEntry(line.Text.Substring(unit.Utf16Start, unit.Utf16Length)).Font;
+        }
 
         public void Dispose()
         {
@@ -702,6 +795,7 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
             }
 
             _fontsByFamily.Clear();
+            RequestedStyle.Dispose();
             _resolvedElements.Clear();
             _elementOrder.Clear();
         }
@@ -747,4 +841,19 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
 
         public override string ToString() => Typeface.FamilyName;
     }
+
+    /// <summary>画字形向外扩 <paramref name="radius"/> 的实心轮廓（整体轮廓或某一圈的外缘）；半径为 0 时就是字形本身。</summary>
+    internal void DrawOutline(SKCanvas canvas, ShapedLine shaped, TextLayoutOptions options, float originX, float baselineY,
+        float radius, SKStrokeJoin join, SKColor color, bool antialias, ImmutableArray<int> drawUnitIndices,
+        SKBlendMode blendMode, SKImageFilter? imageFilter = null, SKShader? shader = null, Func<ShapedDrawUnit, SKShader?>? unitShader = null)
+        => DrawLine(canvas, shaped, options, originX, baselineY, color, antialias,
+            radius > 0f ? SKPaintStyle.StrokeAndFill : SKPaintStyle.Fill, radius * 2f, shader: shader, imageFilter: imageFilter,
+            strokeJoin: join, blendMode: blendMode, drawUnitIndices: drawUnitIndices, unitShader: unitShader);
+
+    internal static SKStrokeJoin ToSkStrokeJoin(StrokeJoin join) => join switch
+    {
+        StrokeJoin.Miter => SKStrokeJoin.Miter,
+        StrokeJoin.Bevel => SKStrokeJoin.Bevel,
+        _ => SKStrokeJoin.Round,
+    };
 }

@@ -165,6 +165,53 @@ public sealed class TransparentExportTests : IDisposable
         Assert.Throws<ArgumentException>(() => AlphaFrameConverter.ToStraight(new byte[8], new byte[4]));
     }
 
+    [Fact]
+    public void StraightAlphaMatchesEveryChannelAndAlphaPair()
+    {
+        byte[] source = new byte[256 * 256 * 4];
+        byte[] expected = new byte[source.Length];
+        for (int alpha = 0; alpha < 256; alpha++)
+        for (int c = 0; c < 256; c++)
+        {
+            int offset = (alpha * 256 + c) * 4;
+            source[offset] = (byte)c;
+            source[offset + 1] = (byte)(255 - c);
+            source[offset + 2] = (byte)(c ^ 85);
+            source[offset + 3] = expected[offset + 3] = (byte)alpha;
+            for (int channel = 0; channel < 3; channel++)
+            {
+                int value = source[offset + channel];
+                expected[offset + channel] = (byte)(alpha is 0 or 255 ? value : Math.Min(255, (value * 255 + alpha / 2) / alpha));
+            }
+        }
+
+        byte[] actual = new byte[source.Length];
+        AlphaFrameConverter.ToStraight(source, actual);
+        Assert.Equal(expected, actual);
+        AlphaFrameConverter.ToStraight(source, source);
+        Assert.Equal(expected, source);
+    }
+
+    [Theory]
+    [InlineData(0, 1, 1)]
+    [InlineData(0, 5, 2)]
+    [InlineData(3, 0, 3)]
+    [InlineData(1, 1, 3)]
+    public void StraightAlphaPreservesOverlappingPixelsAndTrailingBytes(int from, int to, int tail)
+    {
+        byte[] input = [3, 9, 21, 32, 88, 99, 44, 0, 66, 42, 7, 255, 23, 17, 91];
+        int length = 12 + tail;
+        byte[] storage = new byte[24];
+        input.AsSpan(0, length).CopyTo(storage.AsSpan(from));
+        byte[] expected = (byte[])storage.Clone();
+        input.AsSpan(0, length).CopyTo(expected.AsSpan(to));
+        expected[to] = 24;
+        expected[to + 1] = 72;
+        expected[to + 2] = 167;
+        AlphaFrameConverter.ToStraight(storage.AsSpan(from, length), storage.AsSpan(to));
+        Assert.Equal(expected, storage);
+    }
+
     private static Project CreateProject() => Project.Create(
         "透明",
         Composition.Create(Width, Height, FrameRate.Fps30, outputDurationUs: 500_000),

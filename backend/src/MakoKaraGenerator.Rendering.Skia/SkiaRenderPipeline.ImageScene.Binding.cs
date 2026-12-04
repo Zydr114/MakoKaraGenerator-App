@@ -18,7 +18,7 @@ public sealed partial class SkiaRenderPipeline
             output.ScaleXOf(composition), output.ScaleYOf(composition), binding.Binding.Parameters, request.TransparentBackground)
                 { Uniforms = binding.Binding.Uniforms, Transforms = binding.Binding.Transforms };
         program.Graph.ValidateFrameBindings(context, request.CancellationToken);
-        var declarations = program.Graph.ActiveInputs(context, () => BackgroundMediaAvailable(request));
+        var declarations = program.Graph.ActiveInputs(context, () => _backgroundFrames.BackgroundMediaAvailable(request));
         Dictionary<string, SkiaGraphInput> inputs = new(StringComparer.Ordinal);
         Dictionary<(GraphInputSource, SceneCaptureRecipe), SkiaGraphSurface> captures = [];
         Dictionary<GraphInputSource, SkiaGraphSurface?> backgrounds = [];
@@ -66,7 +66,7 @@ public sealed partial class SkiaRenderPipeline
                 }
                 else if (source is GraphInputSource.BackgroundColor or GraphInputSource.BackgroundMedia)
                 {
-                    if (BackgroundInput(declaration, source, Background) is { } background) inputs.Add(declaration.Id, background);
+                    if (SkiaBackgroundFrameController.BackgroundInput(declaration, source, Background) is { } background) inputs.Add(declaration.Id, background);
                 }
                 else if (source == GraphInputSource.ResourceImage && external.TryGetValue(declaration.Id, out var image)) inputs.Add(declaration.Id, image);
             }
@@ -132,7 +132,7 @@ public sealed partial class SkiaRenderPipeline
     private static bool MatchesImagePart(ImageEffectTarget scope, SceneCaptureRecipe recipe, GraphInputSource source, PartSource part)
     {
         if (scope is not ImageEffectTarget.Line && scope != part.Member) return false;
-        if (IsRuby(part.Part) && !recipe.IncludeRuby) return false;
+        if (CapturePaint.IsRuby(part.Part) && !recipe.IncludeRuby) return false;
         bool fill = part.Part is SceneColorPart.BaseFill or SceneColorPart.RubyFill;
         bool stroke = IsStrokePart(part.Part);
         bool glow = part.Part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow;

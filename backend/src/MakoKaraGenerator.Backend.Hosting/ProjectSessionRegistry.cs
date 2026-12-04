@@ -56,7 +56,9 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
     private readonly TimeProvider _timeProvider;
     private readonly ProjectCommandRetentionOptions _commandRetention;
     private readonly ConcurrentDictionary<string, ProjectSession> _sessions = new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim _createGate = new(1, 1);
+    private readonly object _createGate = new();
+    private readonly Dictionary<string, int> _createReservations = new(StringComparer.Ordinal);
+    private TaskCompletionSource? _createsDrained;
     internal readonly SemaphoreSlim _membershipGate = new(1, 1);
     private readonly ClientLifecycleOptions _lifecycleOptions;
     private readonly ClientEventJournal _events;
@@ -68,6 +70,9 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
     // publish a new session while shutdown is releasing the existing graph.
     private int _stopping;
     private int _disposed;
+    internal AuthorWorkflowCoordinator AuthorWorkflows { get; }
+    internal TemplateLibraryCoordinator TemplateLibrary { get; }
+
     /// <summary>HTTP组合根的凭证注册表；可信进程内调用可省略。</summary>
     public ClientRegistry? Clients { get; }
     /// <summary>所有具名B2副作用共用的client级有限回执。</summary>
@@ -94,6 +99,12 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
         _events = new(_hostInstanceId, _lifecycleOptions.MaxEventsPerClient, _timeProvider,
             clients is null ? null : clients.IsClientActive);
         Receipts = new(_hostInstanceId, _commandRetention, _timeProvider, clients);
+        TemplateLibrary = new(resources, Receipts, _timeProvider, () => _persistence?.StateRoot,
+            () => Volatile.Read(ref _stopping) != 0, ResolveEffectPackageReferenceAsync);
+        AuthorWorkflows = new(resources, Receipts, clients, TemplateLibrary, _timeProvider,
+            () => _persistence?.StateRoot, () => Volatile.Read(ref _stopping) != 0,
+            () => _renderBackends?.DefaultBackend ?? "cpu", () => MediaFeatures,
+            ResolveEffectPackageReferenceAsync, CreateAuthorJobServices());
     }
 
     /// <summary>当前后端进程身份。</summary>
@@ -209,35 +220,42 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
         if (!Enum.IsDefined(typeof(Core.Lyrics.TokenSplitRule), request.SplitRule))
             return Reject(BackendErrorCode.InvalidRequest, "SplitRule 超出协议范围。", nameof(request.SplitRule));
         AudioPreparationOperation? audioOperation = null;
-        bool createEntered = false;
+        bool reserved = false;
+        IDisposable? audioPreparationLease = null;
+        IDisposable? lyricsPreparationLease = null;
         ProjectSession? candidateSession = null; Exception? primary = null;
         try
         {
+            StoredAsset? audio = null, lyrics = null;
+            lock (_createGate)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (Volatile.Read(ref _stopping) != 0)
+                    return Reject(BackendErrorCode.SessionClosing, "服务正在停止接收新的工程会话。");
+                if (SessionQuotaReached(clientId))
+                    return Reject(BackendErrorCode.SessionQuotaExceeded, "客户端工程会话已达到上限。");
+                _createReservations[clientId] = _createReservations.GetValueOrDefault(clientId) + 1;
+                reserved = true;
+                if (request.AudioAssetId is { } audioId)
+                    audioPreparationLease = _resources.AcquireReference(clientId, audioId, out audio);
+                if (request.LyricsAssetId is { } lyricsId)
+                    lyricsPreparationLease = _resources.AcquireReference(clientId, lyricsId, out lyrics);
+                if (audio is not null && audio.ContentType.StartsWith("text/", StringComparison.Ordinal))
+                    return Reject(BackendErrorCode.InvalidRequest, "音频资源必须是音频 MIME。", nameof(request.AudioAssetId));
+                if (lyrics is not null && !IsLyricsAsset(lyrics))
+                    return Reject(BackendErrorCode.InvalidRequest, "歌词资源必须是文本、TTML 或已登记歌词扩展名的二进制上传。", nameof(request.LyricsAssetId));
+                if (lyrics is not null && !File.Exists(lyrics.StoragePath))
+                    return Reject(BackendErrorCode.ResourceNotFound, "歌词资源已不可用。", nameof(request.LyricsAssetId));
+                if (audio is not null && !File.Exists(audio.StoragePath))
+                    return Reject(BackendErrorCode.ResourceNotFound, "音频资源已不可用。", nameof(request.AudioAssetId));
+            }
+
             if (request.AudioAssetId is not null) audioOperation = ReserveAudioPreparation(clientId, cancellationToken);
             if (audioOperation is not null)
             {
                 cancellationToken = audioOperation.Token;
                 await audioOperation.WaitAsync().ConfigureAwait(false);
             }
-            await _createGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            createEntered = true;
-            if (Volatile.Read(ref _stopping) != 0)
-                return Reject(BackendErrorCode.SessionClosing, "服务正在停止接收新的工程会话。");
-            if (_sessions.Values.Count(session => session.OwnerClientId == clientId && !session.IsClosed) >= _lifecycleOptions.MaxSessionsPerClient)
-                return Reject(BackendErrorCode.SessionQuotaExceeded, "客户端工程会话已达到上限。");
-            using IDisposable? audioPreparationLease = request.AudioAssetId is { } audioId ? _resources.AcquireReference(clientId, audioId) : null;
-            using IDisposable? lyricsPreparationLease = request.LyricsAssetId is { } lyricsId ? _resources.AcquireReference(clientId, lyricsId) : null;
-            StoredAsset? audio = request.AudioAssetId is { } authorizedAudioId ? _resources.GetAuthorized(clientId, authorizedAudioId) : null;
-            StoredAsset? lyrics = request.LyricsAssetId is { } authorizedLyricsId ? _resources.GetAuthorized(clientId, authorizedLyricsId) : null;
-            if (audio is not null && audio.ContentType.StartsWith("text/", StringComparison.Ordinal))
-                return Reject(BackendErrorCode.InvalidRequest, "音频资源必须是音频 MIME。", nameof(request.AudioAssetId));
-            if (lyrics is not null && !IsLyricsAsset(lyrics))
-                return Reject(BackendErrorCode.InvalidRequest, "歌词资源必须是文本、TTML 或已登记歌词扩展名的二进制上传。", nameof(request.LyricsAssetId));
-            if (lyrics is not null && !File.Exists(lyrics.StoragePath))
-                return Reject(BackendErrorCode.ResourceNotFound, "歌词资源已不可用。", nameof(request.LyricsAssetId));
-            if (audio is not null && !File.Exists(audio.StoragePath))
-                return Reject(BackendErrorCode.ResourceNotFound, "音频资源已不可用。", nameof(request.AudioAssetId));
-
             LyricsImportSource? source = lyrics is null ? null : new(lyrics.FileName,
                 await File.ReadAllBytesAsync(lyrics.StoragePath, cancellationToken).ConfigureAwait(false));
             LyricsImportOptions options = new()
@@ -268,11 +286,21 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
                 audio?.AssetId ?? string.Empty, prepared.Waveform?.Peaks.DurationUs ?? 0, _timeProvider, _commandRetention, _events,
                 audio is null ? null : _resources.AcquireReference(clientId, audio.AssetId));
             if (audio is not null) session.BindWaveform(_waveforms, prepared.Waveform!, audio);
-            if (!await RegisterSessionAsync(session, cancellationToken).ConfigureAwait(false))
+            await _membershipGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
             {
-                primary = new ResourceStoreException(BackendErrorCode.SessionConflict, "无法注册工程会话。");
-                return Reject(BackendErrorCode.SessionConflict, "无法注册工程会话。");
+                lock (_createGate)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (Volatile.Read(ref _stopping) != 0 || !TryAddSession(session))
+                        throw new ResourceStoreException(BackendErrorCode.SessionConflict, "无法注册工程会话。");
+                    candidateSession = null; // Membership owns the session even if publishing the event fails.
+                    ReleaseCreateReservation(clientId);
+                    reserved = false;
+                    session.PublishEvent("project.opened");
+                }
             }
+            finally { _membershipGate.Release(); }
             return new(session);
         }
         catch (ResourceStoreException exception)
@@ -301,16 +329,18 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
         {
             try
             {
-                if (candidateSession is not null && !_sessions.ContainsKey(candidateSession.ProjectSessionId))
+                using (audioOperation)
+                using (audioPreparationLease)
+                using (lyricsPreparationLease)
                 {
-                    try { candidateSession.DisposeResources(); }
+                    try { candidateSession?.DisposeResources(); }
                     catch (Exception cleanup) when (primary is not null) { primary.Data["CreateCandidateCleanupFailure"] = cleanup; }
                 }
             }
             finally
             {
-                if (createEntered) _createGate.Release();
-                audioOperation?.Dispose();
+                if (reserved)
+                    lock (_createGate) ReleaseCreateReservation(clientId);
             }
         }
     }
@@ -373,15 +403,10 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
                 StyleTemplate? assignmentSnapshot = null;
                 if (canonicalRequest.Command is ApplyPresetApplicationCommandDto or UpdatePresetApplicationCommandDto)
                 {
-                    if (!BeginTemplateOperation())
+                    var captured = await TemplateLibrary.CaptureAssignmentTemplateAsync(canonicalRequest.Command).ConfigureAwait(false);
+                    if (!captured.Accepted)
                         return BackendOperationResult<ProjectCommandResponse>.Rejected(new(BackendErrorCode.SessionClosing, "模板库服务正在停止。", "command"));
-                    try
-                    {
-                        await _templateIo.WaitAsync().ConfigureAwait(false);
-                        try { assignmentSnapshot = CaptureAssignmentTemplate(canonicalRequest.Command); }
-                        finally { _templateIo.Release(); }
-                    }
-                    finally { EndTemplateOperation(); }
+                    assignmentSnapshot = captured.Template;
                 }
                 ProjectCommandExecutionResult command = await session.ExecuteCommandAsync(canonicalRequest, CancellationToken.None,
                     (current, jobId) => PrepareAnalysisAdoption(clientId, current, jobId),
@@ -422,41 +447,6 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
         if (command is SetLeadInAttachmentCommandDto attachmentIntent && ProjectSession.CheckLeadInAttachmentIntent(attachmentIntent) is { } attachmentError)
             return attachmentError;
         return null;
-    }
-
-    private StyleTemplate? CaptureAssignmentTemplate(ProjectCommandDto command)
-    {
-        string? library = command switch
-        {
-            ApplyPresetApplicationCommandDto value => value.TemplateLibraryId,
-            UpdatePresetApplicationCommandDto value => value.TemplateLibraryId,
-            _ => null,
-        };
-        string? id = command switch
-        {
-            ApplyPresetApplicationCommandDto value => value.TemplateId,
-            UpdatePresetApplicationCommandDto value => value.TemplateId,
-            _ => null,
-        };
-        string? revision = command switch
-        {
-            ApplyPresetApplicationCommandDto value => value.TemplateRevision,
-            UpdatePresetApplicationCommandDto value => value.TemplateRevision,
-            _ => null,
-        };
-        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(revision)) return null;
-        if (library is not ("builtin" or "personal")) return null;
-        TemplateLibraryCatalog catalog = library == "builtin" ? TemplateLibraryCatalog.BuiltIn : TemplateLibraryCatalog.Personal;
-        {
-            TemplateLibrarySnapshot snapshot;
-            try { snapshot = _templateLibrary?.Read(catalog) ?? throw new InvalidOperationException(); }
-            catch { return null; }
-            string actual = snapshot.Revision.Sha256 ?? "missing";
-            if (!string.Equals(actual, revision, StringComparison.Ordinal)) return null;
-            var template = snapshot.Templates.FirstOrDefault(item => item.Id == id);
-            if (template is null || !TemplateRuntimeSupported(template)) return null;
-            return template;
-        }
     }
 
     /// <summary>读取和命令提交处于同一写者闸门内的原子摘要。</summary>
@@ -508,21 +498,30 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
 
     private async Task DisposeCoreAsync()
     {
-        Interlocked.Exchange(ref _stopping, 1);
-        StopAuthorWorkflows();
+        Task pendingCreates;
+        lock (_createGate)
+        {
+            Volatile.Write(ref _stopping, 1);
+            pendingCreates = _createReservations.Count == 0 ? Task.CompletedTask
+                : (_createsDrained = new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+        }
+        AuthorWorkflows.StopAccepting();
         Receipts.StopAccepting();
-        StopTemplateLibraryAccepting();
+        TemplateLibrary.StopAccepting();
         try
         {
             await StopSceneMeasurementsAsync().ConfigureAwait(false);
             await StopAudioPreparationAsync().ConfigureAwait(false);
+            await pendingCreates.ConfigureAwait(false);
             await Receipts.DrainAsync().ConfigureAwait(false);
-            await DrainTemplateLibraryAsync().ConfigureAwait(false);
-            ClearTemplateTransfers();
+            await TemplateLibrary.DrainAsync().ConfigureAwait(false);
             await DisposePersistenceAsync().ConfigureAwait(false);
         }
         finally
         {
+            await AuthorWorkflows.DrainAsync().ConfigureAwait(false);
+            AuthorWorkflows.Dispose();
+            TemplateLibrary.Dispose();
             ClearLyricsExports();
             foreach (ProjectSession session in _sessions.Values)
                 session.DisposeResources();
@@ -538,15 +537,32 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
         await _membershipGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (Volatile.Read(ref _stopping) != 0) return false;
-            if (_sessions.Values.Count(item => item.OwnerClientId == session.OwnerClientId && !item.IsClosed) >= _lifecycleOptions.MaxSessionsPerClient)
-                return false;
-            session.MediaFeatures = MediaFeatures;
-            if (!_sessions.TryAdd(session.ProjectSessionId, session)) return false;
-            session.PublishEvent("project.opened");
-            return true;
+            lock (_createGate)
+            {
+                if (Volatile.Read(ref _stopping) != 0 || SessionQuotaReached(session.OwnerClientId) || !TryAddSession(session))
+                    return false;
+                session.PublishEvent("project.opened");
+                return true;
+            }
         }
         finally { _membershipGate.Release(); }
+    }
+
+    // Admission and publication share _createGate. Publication also holds _membershipGate for state snapshots.
+    private bool SessionQuotaReached(string clientId) =>
+        _createReservations.GetValueOrDefault(clientId) + _sessions.Values.Count(item => item.OwnerClientId == clientId && !item.IsClosed)
+            >= _lifecycleOptions.MaxSessionsPerClient;
+
+    private bool TryAddSession(ProjectSession session)
+    {
+        session.MediaFeatures = MediaFeatures;
+        return _sessions.TryAdd(session.ProjectSessionId, session);
+    }
+
+    private void ReleaseCreateReservation(string clientId)
+    {
+        if (--_createReservations[clientId] == 0) _createReservations.Remove(clientId);
+        if (_createReservations.Count == 0) _createsDrained?.TrySetResult();
     }
 
     internal async Task RemoveClosedSessionAsync(ProjectSession session)

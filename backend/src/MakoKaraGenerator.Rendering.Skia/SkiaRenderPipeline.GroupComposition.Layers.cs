@@ -94,7 +94,7 @@ public sealed partial class SkiaRenderPipeline
 
     private static bool MatchesGroupPart(PartSource part, SceneCaptureRecipe recipe, GraphInputSource source)
     {
-        if (IsRuby(part.Part) && !recipe.IncludeRuby) return false;
+        if (CapturePaint.IsRuby(part.Part) && !recipe.IncludeRuby) return false;
         bool fill = part.Part is SceneColorPart.BaseFill or SceneColorPart.RubyFill;
         bool stroke = IsStrokePart(part.Part);
         bool glow = part.Part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow;

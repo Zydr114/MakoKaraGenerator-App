@@ -75,6 +75,11 @@ class DeploymentTests(unittest.TestCase):
             self.assertEqual(2, lock_entries)
         return result
 
+    def test_source_input_paths_include_media_envelope(self):
+        paths = host.source_input_paths()
+        self.assertIn('build/MakoMediaEnvelope.Native.targets', paths)
+        self.assertIn('native/media-envelope', paths)
+
     def test_head_drift_at_each_publish_boundary_is_rejected(self):
         # Initial HEAD capture, then before/after each role, before manifest and before ready.
         for checkpoint in range(1, 7):

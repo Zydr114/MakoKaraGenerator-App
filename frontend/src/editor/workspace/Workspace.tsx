@@ -7,6 +7,7 @@ import { Transport } from '../audio/Transport';
 import { DictionaryManagerDialog } from '../lyrics/DictionaryManagerDialog';
 import { FullTextQuickEdit } from '../lyrics/FullTextQuickEdit';
 import { useLineActions } from '../lyrics/line-actions';
+import type { TemplateLibraryStore } from '../library/template-library-store';
 import { LinePane } from '../lyrics/LinePane';
 import { LyricsStageCanvas } from '../lyrics/LyricsStageCanvas';
 import { LyricsToolbar } from '../lyrics/LyricsToolbar';
@@ -58,6 +59,7 @@ interface StrikeHistoryEntry {
  * - 底部多轨音频时间轴坞：0.25x~2.0x 保调变速 Transport + 波形/注音/词元/行轨，与画布连打即时联动。
  */
 export function Workspace(props: {
+  library: TemplateLibraryStore;
   session: EditorSession;
   audio: AudioController | null;
   appearance: AppearanceStore | null;
@@ -523,6 +525,7 @@ export function Workspace(props: {
         label: '歌词行',
         content: (
           <LinePane
+            library={props.library}
             session={session}
             state={state}
             onUndo={props.onUndo}

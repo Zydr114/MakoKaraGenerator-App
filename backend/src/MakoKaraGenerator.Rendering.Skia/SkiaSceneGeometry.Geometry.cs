@@ -83,9 +83,18 @@ public sealed partial class SkiaSceneGeometry
             else for (int i = start; i < Math.Min(start + count, timed.Length); i++)
                 if (assignedClip is null || assignedClip.LineIds.Contains(timed[i].Id)) Add(timed[i], i % count);
         }
-        else lines.Add(new() { Branch = branch, Presentation = presentation, Frame = StaticSample(selected), LocalTransform = tree.FindLine(selected.Id)?.LocalTransform,
-            DisplayClipId = assignedClip?.Id,
-            DisplayContainerId = containerId, Placement = presentation.DefaultPlacement });
+        else
+        {
+            IEnumerable<LyricLine> members = [selected];
+            if (branch.Role == LyricBranchRole.Custom && branch.TimingMode == LyricBranchTimingMode.Independent
+                && presentation.PolicyFor(branch) == LyricBranchAnimationPolicy.Static && selected.Time is { IsValid: true } selectedTime)
+                members = segment.Lines.Where(line => line.Time is { IsValid: true } range
+                    && range.StartUs < selectedTime.EndUs && selectedTime.StartUs < range.EndUs);
+            foreach (var line in members)
+                lines.Add(new() { Branch = branch, Presentation = presentation, Frame = StaticSample(line),
+                    LocalTransform = tree.FindLine(line.Id)?.LocalTransform, DisplayClipId = assignedClip?.Id,
+                    DisplayContainerId = containerId, Placement = presentation.DefaultPlacement });
+        }
         var definition = SceneDefinitionBuilder.Build(snapshot);
         var bound = SceneDefinitionBuilder.BindFrame(new() { Definition = definition,
             Lines = [.. lines.Select(line => line with { BindingId = "layout/" + line.ElementId })] }, snapshot.Composition);

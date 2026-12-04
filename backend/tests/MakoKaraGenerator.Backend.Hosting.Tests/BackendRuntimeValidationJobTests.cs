@@ -78,7 +78,8 @@ public sealed class BackendRuntimeValidationJobTests
     {
         await using Fixture f = await Fixture.Create();
         await f.Session.Writer.WaitAsync();
-        Task<BackendOperationResult<JobResponse>> pending = Task.Run(f.StartOperation);
+        Task<BackendOperationResult<JobResponse>> pending = f.StartOperation();
+        Assert.False(pending.IsCompleted);
         try
         {
             switch (mutation)

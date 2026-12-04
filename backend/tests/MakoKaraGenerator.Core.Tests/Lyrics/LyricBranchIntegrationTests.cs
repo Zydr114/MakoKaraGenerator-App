@@ -29,6 +29,23 @@ public sealed class LyricBranchIntegrationTests
     }
 
     [Fact]
+    public void 静态多行片头保存重开保留工程35和歌词21及分支行序()
+    {
+        using TemporaryDirectory directory = new();
+        var project = Example();
+        var intro = LyricBranch.Create("intro", "片头", LyricBranchRole.Custom, [
+            LyricLine.Create("title", "Title", new(0, 8_000_000), TimingStatus.Edited),
+            LyricLine.Create("credit", "Artist", new(0, 8_000_000), TimingStatus.Edited, [LyricToken.Create("artist", "Artist")])]);
+        project = project with { Lyrics = project.Lyrics with { Branches = project.Lyrics.Branches.Add(intro) } };
+        project = PresentationEditor.SetBranch(project, new() { BranchId = intro.Id, DefaultPlacement = ScenePlacement.Create(new(.5, .35)) });
+        ProjectStore.Save(project, directory.Path);
+        var reopened = ProjectStore.Load(directory.Path).Project!;
+        Assert.Equal(35, reopened.SchemaVersion);
+        Assert.Equal(21, reopened.Lyrics.SchemaVersion);
+        Assert.Equal(project, reopened);
+    }
+
+    [Fact]
     public void 双行整体变换保存重开后保持不变()
     {
         using TemporaryDirectory directory = new();

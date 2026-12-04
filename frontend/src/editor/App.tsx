@@ -208,6 +208,7 @@ export function App() {
       <main className="app-main">
         {page === 'lyrics' && session ? (
           <Workspace
+            library={library}
             session={session}
             audio={audio}
             appearance={appearance}

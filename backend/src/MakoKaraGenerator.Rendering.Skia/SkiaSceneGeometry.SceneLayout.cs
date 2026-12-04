@@ -31,11 +31,21 @@ public sealed partial class SkiaSceneGeometry
                 return corners.Max(point => point.Y) - corners.Min(point => point.Y)
                     + paddings[i] * 2 * geometry.Scale;
             }).ToArray();
-            const double gap = 6;
-            double total = heights.Sum() + gap * (rows.Length - 1);
+            bool custom = rows[0].entry.Branch.Role == LyricBranchRole.Custom;
+            var gaps = new double[rows.Length];
+            for (int i = 0; i < rows.Length - 1; i++)
+                gaps[i] = custom ? Math.Max(6d, Math.Round(Math.Min(FontSize(i), FontSize(i + 1)) * .25d)) : 6d;
+            double FontSize(int index) => LineBaseStyle(snapshot.LyricStyle, rows[index].entry.Frame.Line!, rows[index].entry.Branch).FontSizePx;
+            double total = heights.Sum() + gaps.Sum();
             double fit = Math.Min(1, (bottom - top) / total);
-            double center = (branch.DefaultPlacement?.Position.Y ?? (branch.SafeArea.Top + branch.SafeArea.Bottom) / 2) * height;
-            double cursor = Math.Clamp(center - total * fit / 2, top, bottom - total * fit);
+            double anchorY = (branch.DefaultPlacement?.Position.Y ?? (branch.SafeArea.Top + branch.SafeArea.Bottom) / 2) * height;
+            double start = (custom ? branch.DefaultPlacement?.Anchor : null) switch
+            {
+                ScenePlacementAnchor.TopLeft or ScenePlacementAnchor.TopCenter => anchorY,
+                ScenePlacementAnchor.BottomRight => anchorY - total * fit,
+                _ => anchorY - total * fit / 2,
+            };
+            double cursor = Math.Clamp(start, top, Math.Max(top, bottom - total * fit));
             for (int i = 0; i < rows.Length; i++)
             {
                 var geometry = measured[i]!;
@@ -54,7 +64,7 @@ public sealed partial class SkiaSceneGeometry
                     Scale = geometry.Placement.Scale * fit,
                 };
                 result[rows[i].index] = rows[i].entry with { Placement = placement };
-                cursor += (heights[i] + gap) * fit;
+                cursor += (heights[i] + gaps[i]) * fit;
             }
         }
         return result;

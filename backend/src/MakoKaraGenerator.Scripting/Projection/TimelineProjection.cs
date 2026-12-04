@@ -36,7 +36,7 @@ public sealed class TimelineProjection
         if (!Enum.IsDefined(reason)) throw new ArgumentOutOfRangeException(nameof(reason));
         var content = ContentProjection.Create(snapshot); var scene = SceneProjection.Create(snapshot, content);
         List<TimelineEvent> events = [];
-        AddPerformance(content, reason, events, cancellationToken);
+        AddPerformance(snapshot, content, reason, events, cancellationToken);
         AddDisplay(snapshot, content, scene, reason, events, cancellationToken);
         CursorTransitionProjection.Add(snapshot, content, reason, events, cancellationToken);
         if (audio is { Availability: AudioAvailability.Available, DurationUs: { } duration })
@@ -47,13 +47,15 @@ public sealed class TimelineProjection
             throw new PreparedFrameException("DuplicateTimelineEvent", "固定事件表中存在重复身份，不能悄悄去重。");
         return new(content, scene, [.. events]);
     }
-    private static void AddPerformance(ContentCatalog content, ReplayReason reason, List<TimelineEvent> events, CancellationToken cancellationToken)
+    private static void AddPerformance(ProjectSnapshot snapshot, ContentCatalog content, ReplayReason reason, List<TimelineEvent> events, CancellationToken cancellationToken)
     {
+        var staticCustom = StaticCustomBranches(snapshot);
         foreach (var line in content.Lines)
         {
             cancellationToken.ThrowIfCancellationRequested();
             int branchOrder = content.GetBranch(line.BranchId).SourceOrder;
             var timed = line.TokenIds.Select(content.GetToken).Where(static token => token.TimeRange is not null).ToArray();
+            if (timed.Length == 0 && staticCustom.Contains(line.BranchId)) continue;
             foreach (var token in timed)
             {
                 EventSourceOrder order = new(branchOrder, line.SourceOrder, token.SourceOrder);
@@ -68,6 +70,11 @@ public sealed class TimelineProjection
             events.Add(new LinePerformanceCompleted(line, performance, source, rowOrder, reason));
         }
     }
+    internal static HashSet<BranchId> StaticCustomBranches(ProjectSnapshot snapshot) =>
+        snapshot.Lyrics.Branches.Where(branch => branch.Role == LyricBranchRole.Custom
+            && snapshot.LyricPresentation.Resolve(branch.Id).PolicyFor(branch) == LyricBranchAnimationPolicy.Static)
+            .Select(branch => new BranchId(branch.Id)).ToHashSet();
+
     private static void AddDisplay(ProjectSnapshot snapshot, ContentCatalog content, SceneCatalog scene, ReplayReason reason, List<TimelineEvent> events,
         CancellationToken cancellationToken)
     {

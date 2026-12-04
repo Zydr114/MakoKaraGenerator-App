@@ -134,6 +134,8 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
     private readonly CancellationTokenSource _monitorStop = new();
     private readonly TaskCompletionSource _pipesReady =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _writeFramesCompleted =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<string> _log = [];
     private readonly object _logGate = new();
 
@@ -401,6 +403,11 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
             catch { /* 执行失败由 Start／Complete 或调用方原始错误报告；此处确保管道和进程已经结束。 */ }
         }
 
+        if (_pipesReady.Task.IsCompleted)
+        {
+            await _writeFramesCompleted.Task.ConfigureAwait(false);
+        }
+
         if (_sizeMonitor is not null)
         {
             try { await _sizeMonitor.ConfigureAwait(false); }
@@ -562,6 +569,7 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
         {
             // 消费管道提前退出也必须唤醒正在等待容量的生产者，否则编码失败会永远卡在写帧。
             _frames.Writer.TryComplete();
+            _writeFramesCompleted.TrySetResult();
         }
     }
 

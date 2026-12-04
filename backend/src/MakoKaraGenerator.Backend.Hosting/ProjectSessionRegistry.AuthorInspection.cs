@@ -25,15 +25,14 @@ public sealed partial class ProjectSessionRegistry
         if (!ValidRevision(sourceRevision)) return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.InvalidRequest, "源码修订无效。", "sourceRevision");
         if (!AuthorReady(out BackendErrorResponse? unavailable)) return BackendOperationResult<AuthorSourceInspectionResponse>.Rejected(unavailable!);
         if (!BeginTemplateOperation()) return TemplateClosing<AuthorSourceInspectionResponse>();
-        SemaphoreSlim gate = _authorDraftLocks.GetOrAdd(draftId, static _ => new(1, 1));
-        bool entered = false;
         try
         {
             using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _authorStop?.Token ?? CancellationToken.None);
-            await gate.WaitAsync(lifetime.Token).ConfigureAwait(false); entered = true;
-            if (!TryReadAuthorDraft(clientId, draftId, out AuthorDraftDocument? draft, out BackendErrorResponse? error))
-                return BackendOperationResult<AuthorSourceInspectionResponse>.Rejected(error!);
-            if (draft!.DraftRevision != expectedDraftRevision)
+            var locked = await LockAuthorDraftAsync(clientId, draftId, lifetime.Token).ConfigureAwait(false);
+            using var lease = locked.Lease;
+            if (locked.Error is { } draftError) return BackendOperationResult<AuthorSourceInspectionResponse>.Rejected(draftError);
+            var draft = locked.Draft!;
+            if (draft.DraftRevision != expectedDraftRevision)
                 return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.RevisionConflict, "作者草稿修订已经改变，请重新读取草稿。", "expectedDraftRevision");
             if (!ReadAuthorSourceHistory(draft).Revisions.Any(item => item.SourceRevision == sourceRevision))
                 return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.ResourceNotFound, "源码修订不属于此草稿保留历史。", "sourceRevision");
@@ -60,7 +59,7 @@ public sealed partial class ProjectSessionRegistry
         { return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.SessionClosing, "作者工作流正在停止。"); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         { return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.ProjectLoadFailed, "作者草稿固定源码或历史无法读取。", "sourceRevision", "AuthorSourceInspectionReadFailed"); }
-        finally { if (entered) gate.Release(); EndTemplateOperation(); }
+        finally { EndTemplateOperation(); }
     }
 
     private sealed class AuthorInspectionBudgetException : Exception { }

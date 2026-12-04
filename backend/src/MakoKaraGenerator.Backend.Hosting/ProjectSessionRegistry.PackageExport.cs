@@ -17,18 +17,14 @@ public sealed partial class ProjectSessionRegistry
             if (!ValidDraftId(draftId)) return AuthorReject<EffectPackageContents>(BackendErrorCode.InvalidRequest, "草稿身份无效。", "draftId");
             if (!ValidRevision(expectedDraftRevision)) return AuthorReject<EffectPackageContents>(BackendErrorCode.InvalidRequest, "草稿修订无效。", "expectedDraftRevision");
             if (!ValidRevision(sourceRevision)) return AuthorReject<EffectPackageContents>(BackendErrorCode.InvalidRequest, "源码修订无效。", "sourceRevision");
-            SemaphoreSlim gate = _authorDraftLocks.GetOrAdd(draftId, static _ => new(1, 1));
-            await gate.WaitAsync(token).ConfigureAwait(false);
-            try
-            {
-                if (!TryReadAuthorDraft(clientId, draftId, out AuthorDraftDocument? draft, out BackendErrorResponse? error))
-                    return BackendOperationResult<EffectPackageContents>.Rejected(error!);
-                if (draft!.DraftRevision != expectedDraftRevision)
-                    return AuthorReject<EffectPackageContents>(BackendErrorCode.RevisionConflict, "作者草稿修订已经改变，请重新读取草稿。", "expectedDraftRevision");
-                try { return BackendOperationResult<EffectPackageContents>.Success(await LoadPackageAsync(draftId, sourceRevision, token).ConfigureAwait(false)); }
-                catch (DirectoryNotFoundException) { return AuthorReject<EffectPackageContents>(BackendErrorCode.ResourceNotFound, "源码修订不存在。", "sourceRevision"); }
-            }
-            finally { gate.Release(); }
+            var locked = await LockAuthorDraftAsync(clientId, draftId, token).ConfigureAwait(false);
+            using var lease = locked.Lease;
+            if (locked.Error is { } draftError) return BackendOperationResult<EffectPackageContents>.Rejected(draftError);
+            var draft = locked.Draft!;
+            if (draft.DraftRevision != expectedDraftRevision)
+                return AuthorReject<EffectPackageContents>(BackendErrorCode.RevisionConflict, "作者草稿修订已经改变，请重新读取草稿。", "expectedDraftRevision");
+            try { return BackendOperationResult<EffectPackageContents>.Success(await LoadPackageAsync(draftId, sourceRevision, token).ConfigureAwait(false)); }
+            catch (DirectoryNotFoundException) { return AuthorReject<EffectPackageContents>(BackendErrorCode.ResourceNotFound, "源码修订不存在。", "sourceRevision"); }
         }, cancellationToken);
 
     /// <summary>固定精确个人配置库修订中组件原有的完整包，不改变导出或参数。</summary>

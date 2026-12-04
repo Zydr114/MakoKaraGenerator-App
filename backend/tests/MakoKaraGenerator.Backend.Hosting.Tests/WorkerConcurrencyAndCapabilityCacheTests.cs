@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
@@ -124,10 +123,9 @@ public sealed class WorkerConcurrencyAndCapabilityCacheTests
         Assert.True(created.Accepted, created.Error?.Message);
         AuthorDraftResponse draft = created.Response!;
 
-        ConcurrentDictionary<string, SemaphoreSlim> locks = (ConcurrentDictionary<string, SemaphoreSlim>)typeof(ProjectSessionRegistry)
+        KeyedAsyncLockTable locks = (KeyedAsyncLockTable)typeof(ProjectSessionRegistry)
             .GetField("_authorDraftLocks", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(registry)!;
-        SemaphoreSlim gate = locks.GetOrAdd(draft.DraftId, static _ => new(1, 1));
-        await gate.WaitAsync();
+        IDisposable gate = await locks.AcquireAsync(draft.DraftId, CancellationToken.None);
         try
         {
             using CancellationTokenSource cancellation = new();
@@ -136,7 +134,7 @@ public sealed class WorkerConcurrencyAndCapabilityCacheTests
             cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
         }
-        finally { gate.Release(); }
+        finally { gate.Dispose(); }
 
         Assert.True((await registry.ReadAuthorPackageFilesAsync("client", draft.DraftId, draft.DraftRevision, draft.CurrentSourceRevision)).Accepted);
         Assert.True((await registry.ReadAuthorDraftAsync("client", draft.DraftId)).Accepted);

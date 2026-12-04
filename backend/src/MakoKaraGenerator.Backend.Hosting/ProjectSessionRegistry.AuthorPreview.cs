@@ -41,23 +41,19 @@ public sealed partial class ProjectSessionRegistry
         Func<AuthorDraftDocument, Task<BackendOperationResult<T>>> action, CancellationToken cancellationToken = default)
     {
         if (!AuthorReady(out BackendErrorResponse? unavailable)) return BackendOperationResult<T>.Rejected(unavailable!);
-        SemaphoreSlim gate = _authorDraftLocks.GetOrAdd(draftId, static _ => new(1, 1));
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken,
             _authorStop?.Token ?? CancellationToken.None);
-        bool entered = false;
         try
         {
-            await gate.WaitAsync(linked.Token).ConfigureAwait(false);
-            entered = true;
-            if (!TryReadAuthorDraft(clientId, draftId, out AuthorDraftDocument? document, out BackendErrorResponse? error))
-                return BackendOperationResult<T>.Rejected(error!);
-            return await action(document!).ConfigureAwait(false);
+            var locked = await LockAuthorDraftAsync(clientId, draftId, linked.Token).ConfigureAwait(false);
+            using var lease = locked.Lease;
+            if (locked.Error is { } draftError) return BackendOperationResult<T>.Rejected(draftError);
+            return await action(locked.Draft!).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (_authorStop?.IsCancellationRequested == true)
         { return AuthorReject<T>(BackendErrorCode.SessionClosing, "作者工作流正在停止。"); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         { return AuthorReject<T>(BackendErrorCode.ProjectLoadFailed, "作者草稿或固定闭包无法读取。", "source", "AuthorDraftStorageFailed"); }
-        finally { if (entered) gate.Release(); }
     }
 
     private async Task<BackendPreviewSessionResult> RegisterPreparedAuthorPreviewAsync(string clientId,

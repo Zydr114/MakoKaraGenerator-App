@@ -138,16 +138,13 @@ public sealed partial class ProjectSessionRegistry
                 throw new ArgumentException("草稿来源必须显式提供sourceRevision且不含其他来源字段。");
             if (!ValidDraftId(input.Source.DraftId)) throw new ArgumentException("草稿身份无效。");
             sourceRevision = input.Source.SourceRevision;
-            var gate = _authorDraftLocks.GetOrAdd(input.Source.DraftId, static _ => new(1, 1));
-            await gate.WaitAsync(token).ConfigureAwait(false);
-            try
-            {
-                if (!TryReadAuthorDraft(clientId, input.Source.DraftId, out var draft, out var err)) throw new ScriptConfigurationSourceException(err!);
-                if (draft!.DraftRevision != input.Source.ExpectedDraftRevision) throw new ScriptConfigurationSourceException(new(BackendErrorCode.RevisionConflict, "草稿修订已经改变。", "configuration.source.expectedDraftRevision"));
-                try { package = await LoadPackageAsync(draft.DraftId, sourceRevision, token).ConfigureAwait(false); }
-                catch (DirectoryNotFoundException) { throw new ScriptConfigurationSourceException(new(BackendErrorCode.ResourceNotFound, "源码修订不存在。", "configuration.source.sourceRevision")); }
-            }
-            finally { gate.Release(); }
+            var locked = await LockAuthorDraftAsync(clientId, input.Source.DraftId, token).ConfigureAwait(false);
+            using var lease = locked.Lease;
+            if (locked.Error is { } draftError) throw new ScriptConfigurationSourceException(draftError);
+            var draft = locked.Draft!;
+            if (draft.DraftRevision != input.Source.ExpectedDraftRevision) throw new ScriptConfigurationSourceException(new(BackendErrorCode.RevisionConflict, "草稿修订已经改变。", "configuration.source.expectedDraftRevision"));
+            try { package = await LoadPackageAsync(draft.DraftId, sourceRevision, token).ConfigureAwait(false); }
+            catch (DirectoryNotFoundException) { throw new ScriptConfigurationSourceException(new(BackendErrorCode.ResourceNotFound, "源码修订不存在。", "configuration.source.sourceRevision")); }
         }
         else if (input.Source.Package is not null)
         {

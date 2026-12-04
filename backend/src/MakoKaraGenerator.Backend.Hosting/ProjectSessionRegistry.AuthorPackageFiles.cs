@@ -18,22 +18,16 @@ public sealed partial class ProjectSessionRegistry
     public async Task<BackendOperationResult<AuthorPackageFilesResponse>> ReadAuthorPackageFilesAsync(string clientId, string draftId,
         string expectedDraftRevision, string sourceRevision, CancellationToken cancellationToken = default)
     {
-        if (!TryReadAuthorDraft(clientId, draftId, out AuthorDraftDocument? document, out BackendErrorResponse? error))
-            return BackendOperationResult<AuthorPackageFilesResponse>.Rejected(error!);
-        SemaphoreSlim gate = _authorDraftLocks.GetOrAdd(draftId, static _ => new(1, 1));
         using CancellationTokenSource? linked = CreateAuthorReadTokenSource(cancellationToken, out CancellationToken token);
-        bool entered = false;
         try
         {
-            await gate.WaitAsync(token).ConfigureAwait(false);
-            entered = true;
-            if (!TryReadAuthorDraft(clientId, draftId, out document, out error))
-                return BackendOperationResult<AuthorPackageFilesResponse>.Rejected(error!);
-            return await ReadAuthorPackageFilesLockedAsync(document!, expectedDraftRevision, sourceRevision, token).ConfigureAwait(false);
+            var locked = await LockAuthorDraftAsync(clientId, draftId, token).ConfigureAwait(false);
+            using var lease = locked.Lease;
+            if (locked.Error is { } draftError) return BackendOperationResult<AuthorPackageFilesResponse>.Rejected(draftError);
+            return await ReadAuthorPackageFilesLockedAsync(locked.Draft!, expectedDraftRevision, sourceRevision, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (_authorStop?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
         { return AuthorReject<AuthorPackageFilesResponse>(BackendErrorCode.SessionClosing, "作者工作流正在停止。"); }
-        finally { if (entered) gate.Release(); }
     }
 
     private async Task<BackendOperationResult<AuthorPackageFilesResponse>> ReadAuthorPackageFilesLockedAsync(AuthorDraftDocument document,

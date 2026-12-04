@@ -24,15 +24,14 @@ public sealed partial class ProjectSessionRegistry
         if (!AuthorReady(out BackendErrorResponse? unavailable))
             return BackendOperationResult<AuthorPackageFileReplacementInspectionResponse>.Rejected(unavailable!);
         if (!BeginTemplateOperation()) return TemplateClosing<AuthorPackageFileReplacementInspectionResponse>();
-        SemaphoreSlim gate = _authorDraftLocks.GetOrAdd(draftId, static _ => new(1, 1));
-        bool entered = false;
         try
         {
             using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _authorStop?.Token ?? CancellationToken.None);
-            await gate.WaitAsync(lifetime.Token).ConfigureAwait(false); entered = true;
-            if (!TryReadAuthorDraft(clientId, draftId, out AuthorDraftDocument? draft, out BackendErrorResponse? error))
-                return BackendOperationResult<AuthorPackageFileReplacementInspectionResponse>.Rejected(error!);
-            if (draft!.DraftRevision != request.ExpectedDraftRevision)
+            var locked = await LockAuthorDraftAsync(clientId, draftId, lifetime.Token).ConfigureAwait(false);
+            using var lease = locked.Lease;
+            if (locked.Error is { } draftError) return BackendOperationResult<AuthorPackageFileReplacementInspectionResponse>.Rejected(draftError);
+            var draft = locked.Draft!;
+            if (draft.DraftRevision != request.ExpectedDraftRevision)
                 return ReplacementReject(BackendErrorCode.RevisionConflict, "作者草稿修订已经改变，请重新读取草稿。", "expectedDraftRevision");
             if (!ReadAuthorSourceHistory(draft).Revisions.Any(item => item.SourceRevision == request.SourceRevision))
                 return ReplacementReject(BackendErrorCode.ResourceNotFound, "源码修订不属于此草稿保留历史。", "sourceRevision");
@@ -41,7 +40,7 @@ public sealed partial class ProjectSessionRegistry
             if (current is null || IsEditableAuthorRole(current.Role) || !PackageAuthorReplacementInspector.CanReplace(current.Role))
                 return ReplacementReject(BackendErrorCode.InvalidRequest, "这个修订里没有可替换的图片或字体文件。", "path", "AuthorReplacementTargetInvalid");
             // 固定包内容不可变：解码在草稿锁外进行，不挡住同一草稿的其他操作。
-            gate.Release(); entered = false;
+            lease!.Dispose();
             byte[] bytes = await ReadAuthorReplacementAssetAsync(clientId, request.AssetId, current.Path, lifetime.Token).ConfigureAwait(false);
             PackageAuthorReplacementInspection inspection = await PackageAuthorReplacementInspector.InspectAsync(current, bytes, lifetime.Token)
                 .ConfigureAwait(false);
@@ -61,7 +60,7 @@ public sealed partial class ProjectSessionRegistry
         { return ReplacementReject(BackendErrorCode.SessionClosing, "作者工作流正在停止。", null); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         { return ReplacementReject(BackendErrorCode.ProjectLoadFailed, "作者草稿固定包或历史无法读取。", "sourceRevision", "AuthorDraftStorageFailed"); }
-        finally { if (entered) gate.Release(); EndTemplateOperation(); }
+        finally { EndTemplateOperation(); }
     }
 
     /// <summary>

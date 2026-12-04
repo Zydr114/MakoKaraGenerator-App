@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -22,7 +21,7 @@ public sealed partial class ProjectSessionRegistry
 {
     private readonly object _authorConfigurationGate = new();
     private readonly SemaphoreSlim _authorStorageGate = new(1, 1);
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _authorDraftLocks = new(StringComparer.Ordinal);
+    private readonly KeyedAsyncLockTable _authorDraftLocks = new();
     private string? _authorRoot;
     private IScriptCompilationService? _authorCompiler;
     private CancellationTokenSource? _authorStop;
@@ -428,13 +427,12 @@ public sealed partial class ProjectSessionRegistry
             {
                 if (!job.EnterCommitting()) throw new OperationCanceledException(job.Cancellation);
             }
-            SemaphoreSlim gate = _authorDraftLocks.GetOrAdd(work.Input.DraftId, static _ => new(1, 1));
-            await gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-            try
+            var locked = await LockAuthorDraftAsync(clientId, work.Input.DraftId, CancellationToken.None).ConfigureAwait(false);
+            using (locked.Lease)
             {
-                if (TryReadAuthorDraft(clientId, work.Input.DraftId, out AuthorDraftDocument? current, out _))
+                if (locked.Draft is { } current)
                 {
-                    response = response with { Stale = response.SourceRevision != current!.CurrentSourceRevision };
+                    response = response with { Stale = response.SourceRevision != current.CurrentSourceRevision };
                     AuthorCompilationSummaryDto summary = new(response.SourceRevision, response.Succeeded, response.Stale, response.ArtifactHash,
                         response.Diagnostics.Length, ServerTimeUtc);
                     bool sameDraft = current.DraftRevision == work.Input.DraftRevision;
@@ -450,7 +448,6 @@ public sealed partial class ProjectSessionRegistry
                     finally { _authorStorageGate.Release(); }
                 }
             }
-            finally { gate.Release(); }
             lock (_jobGate)
             {
                 BackendJobReportReferenceDto reference = _authorCompilationResults.Publish(job.Id, response);
@@ -597,17 +594,12 @@ public sealed partial class ProjectSessionRegistry
         CancellationToken linked = _authorStop?.Token ?? CancellationToken.None;
         return await Receipts.ExecuteAsync(clientId, metadata, operation + ":" + draftId, request, async () =>
         {
-            if (!TryReadAuthorDraft(clientId, draftId, out AuthorDraftDocument? document, out BackendErrorResponse? error))
-                return BackendOperationResult<T>.Rejected(error!);
-            SemaphoreSlim gate = _authorDraftLocks.GetOrAdd(draftId, static _ => new(1, 1));
-            bool entered = false;
             try
             {
-                await gate.WaitAsync(linked).ConfigureAwait(false);
-                entered = true;
-                linked.ThrowIfCancellationRequested();
-                if (!TryReadAuthorDraft(clientId, draftId, out document, out error)) return BackendOperationResult<T>.Rejected(error!);
-                return await action(document!).ConfigureAwait(false);
+                var locked = await LockAuthorDraftAsync(clientId, draftId, linked).ConfigureAwait(false);
+                using var lease = locked.Lease;
+                if (locked.Error is { } draftError) return BackendOperationResult<T>.Rejected(draftError);
+                return await action(locked.Draft!).ConfigureAwait(false);
             }
             catch (EffectPackageException packageError)
             { return AuthorReject<T>(BackendErrorCode.CommandRejected, packageError.Message, packageError.Path, packageError.Code); }
@@ -619,7 +611,6 @@ public sealed partial class ProjectSessionRegistry
             { return AuthorReject<T>(BackendErrorCode.ProjectLoadFailed, "作者源码历史无法读取。", "sourceRevisions", "AuthorSourceHistoryInvalid"); }
             catch (Exception storageError) when (storageError is IOException or UnauthorizedAccessException)
             { return AuthorReject<T>(BackendErrorCode.ProjectLoadFailed, "作者草稿持久化或读取失败。", "draftId", "AuthorDraftStorageFailed"); }
-            finally { if (entered) gate.Release(); }
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -628,6 +619,27 @@ public sealed partial class ProjectSessionRegistry
         error = _authorRoot is null ? new(BackendErrorCode.TaskUnavailable, "作者工作流尚未配置。", "authorWorkflows")
             : Volatile.Read(ref _authorStopping) != 0 ? new(BackendErrorCode.SessionClosing, "作者工作流正在停止。", "authorWorkflows") : null;
         return error is null;
+    }
+
+    private async Task<(IDisposable? Lease, AuthorDraftDocument? Draft, BackendErrorResponse? Error)> LockAuthorDraftAsync(
+        string? clientId, string draftId, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!TryReadAuthorDraft(clientId, draftId, out _, out var error)) return (null, null, error);
+        IDisposable lease = await _authorDraftLocks.AcquireAsync(draftId, token).ConfigureAwait(false);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (TryReadAuthorDraft(clientId, draftId, out var draft, out error))
+                return (lease, draft, null);
+            lease.Dispose();
+            return (null, null, error);
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
     }
 
     private bool TryReadAuthorDraft(string? clientId, string draftId, out AuthorDraftDocument? document, out BackendErrorResponse? error)

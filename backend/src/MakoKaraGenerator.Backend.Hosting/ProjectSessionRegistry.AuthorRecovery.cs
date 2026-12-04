@@ -59,15 +59,13 @@ public sealed partial class ProjectSessionRegistry
             if (!ValidDraftId(draftId)) return AuthorReject<AuthorDraftClaimResponse>(BackendErrorCode.InvalidRequest, "草稿身份无效。", "draftId");
             if (!ValidRevision(request.ExpectedDraftRevision)) return AuthorReject<AuthorDraftClaimResponse>(BackendErrorCode.InvalidRequest, "草稿修订无效。", "expectedDraftRevision");
             if (!ValidRevision(request.ExpectedOwnershipRevision)) return AuthorReject<AuthorDraftClaimResponse>(BackendErrorCode.InvalidRequest, "所有权修订无效。", "expectedOwnershipRevision");
-            SemaphoreSlim gate = _authorDraftLocks.GetOrAdd(draftId, _ => new SemaphoreSlim(1, 1));
-            bool entered = false;
             try
             {
-                await gate.WaitAsync(_authorStop?.Token ?? CancellationToken.None).ConfigureAwait(false);
-                entered = true;
-                if (!TryReadAuthorDraft(null, draftId, out AuthorDraftDocument? document, out BackendErrorResponse? error))
-                    return BackendOperationResult<AuthorDraftClaimResponse>.Rejected(error!);
-                if (document!.DraftRevision != request.ExpectedDraftRevision)
+                var locked = await LockAuthorDraftAsync(null, draftId, _authorStop?.Token ?? CancellationToken.None).ConfigureAwait(false);
+                using var lease = locked.Lease;
+                if (locked.Error is { } draftError) return BackendOperationResult<AuthorDraftClaimResponse>.Rejected(draftError);
+                var document = locked.Draft!;
+                if (document.DraftRevision != request.ExpectedDraftRevision)
                     return AuthorReject<AuthorDraftClaimResponse>(BackendErrorCode.RevisionConflict, "草稿修订已经改变。", "expectedDraftRevision");
                 if (OwnershipRevision(document) != request.ExpectedOwnershipRevision)
                     return AuthorReject<AuthorDraftClaimResponse>(BackendErrorCode.RevisionConflict, "草稿所有权已经改变。", "expectedOwnershipRevision");
@@ -112,7 +110,6 @@ public sealed partial class ProjectSessionRegistry
             { return AuthorReject<AuthorDraftClaimResponse>(BackendErrorCode.CommandRejected, packageError.Message, packageError.Path, packageError.Code); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or JsonException)
             { return AuthorReject<AuthorDraftClaimResponse>(BackendErrorCode.ProjectLoadFailed, "作者草稿无法读取或保存。", "draftId", "AuthorDraftStorageFailed"); }
-            finally { if (entered) gate.Release(); }
         }
     }
 }

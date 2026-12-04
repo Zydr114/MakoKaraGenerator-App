@@ -13,23 +13,20 @@ public sealed partial class ProjectSession
     internal sealed record EditCandidateCapture(Project Before, long Revision, ProjectSession Candidate);
 
     internal async Task<(EditCandidateCapture? Capture, BackendErrorResponse? Error)> CaptureEditCandidateAsync(
-        string client, string expectedRevision, bool mutation, Func<string, IRenderFrameSessionFactory>? captureFactory,
-        CancellationToken cancellationToken)
+        string client, string expectedRevision, CancellationToken cancellationToken)
     {
         await Writer.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (OwnerClientId != client) return (null, new(BackendErrorCode.SessionNotFound, "工程会话不存在。"));
             if (MutationBlocked) return (null, new(BackendErrorCode.SessionClosing, "工程会话正在关闭。"));
-            if (mutation && IsReadOnly) return (null, new(BackendErrorCode.ReadOnlySession, "只读工程不能修改。"));
+            if (IsReadOnly) return (null, new(BackendErrorCode.ReadOnlySession, "只读工程不能修改。"));
             if (!TryParseRevision(expectedRevision, out long revision))
                 return (null, new(BackendErrorCode.InvalidRequest, "expectedRevision 必须是非负十进制修订。", "expectedRevision"));
             if (revision != ProjectRevision) return (null, new(BackendErrorCode.RevisionConflict, "工程修订已经改变。", "expectedRevision"));
             ProjectSession detached = new(ProjectSessionId, HostInstanceId, OwnerClientId,
                 ProjectWorkspace.Adopt(Workspace.Project, Workspace.DirectoryPath), AudioAssetId, AudioDurationUs,
                 _timeProvider, new() { MaxReceiptBytes = _branchReceiptMaxBytes }, new(HostInstanceId, 1, _timeProvider));
-            // These references belong to the original session. The detached workspace never owns or disposes them.
-            _ = captureFactory?.Invoke(AudioAssetId);
             return (new(Workspace.Project, revision, detached), null);
         }
         finally { Writer.Release(); }

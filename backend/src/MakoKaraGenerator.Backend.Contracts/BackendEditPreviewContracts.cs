@@ -6,12 +6,6 @@ namespace MakoKaraGenerator.Backend.Contracts;
 [JsonConverter(typeof(ProjectCommandJsonConverter))]
 public sealed record ApplyProjectEditsCommandDto(ProjectCommandDto[]? Edits) : ProjectCommandDto("project.applyEdits");
 
-/// <summary>创建或替换同一预览会话中的固定编辑候选。</summary>
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record ProjectEditPreviewRequest(string ExpectedRevision, ProjectCommandDto[] Edits, PreviewSizeDto Size,
-    PreviewAlphaMode AlphaMode = PreviewAlphaMode.Opaque, string? PreviewId = null,
-    string? ExpectedPreviewGeneration = null, RequestMetadataDto? Metadata = null, string? RenderBackend = null);
-
 /// <summary>保留各编辑原有的目标、选择及领域反馈；不把候选内部历史当工程历史。</summary>
 public sealed record ProjectEditResultDto(int Index, string Type, bool Changed,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LyricTimingCommandResultDto? TimingResult = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LyricContentCommandFeedbackDto? Feedback = null,

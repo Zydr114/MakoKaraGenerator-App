@@ -19,16 +19,14 @@ public sealed partial class ProjectSessionRegistry
         int count = limit ?? 100;
         if (count is < 1 or > 100) return AuthorReject<AuthorSourceRevisionsResponse>(BackendErrorCode.InvalidRequest, "历史页大小必须在1至100之间。", "limit");
         if (!BeginTemplateOperation()) return TemplateClosing<AuthorSourceRevisionsResponse>();
-        SemaphoreSlim gate = _authorDraftLocks.GetOrAdd(draftId, static _ => new(1, 1));
-        bool entered = false;
         try
         {
             using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _authorStop?.Token ?? CancellationToken.None);
-            await gate.WaitAsync(lifetime.Token).ConfigureAwait(false);
-            entered = true;
-            if (!TryReadAuthorDraft(clientId, draftId, out AuthorDraftDocument? draft, out BackendErrorResponse? error))
-                return BackendOperationResult<AuthorSourceRevisionsResponse>.Rejected(error!);
-            if (draft!.DraftRevision != expectedDraftRevision)
+            var locked = await LockAuthorDraftAsync(clientId, draftId, lifetime.Token).ConfigureAwait(false);
+            using var lease = locked.Lease;
+            if (locked.Error is { } draftError) return BackendOperationResult<AuthorSourceRevisionsResponse>.Rejected(draftError);
+            var draft = locked.Draft!;
+            if (draft.DraftRevision != expectedDraftRevision)
                 return AuthorReject<AuthorSourceRevisionsResponse>(BackendErrorCode.RevisionConflict, "作者草稿修订已经改变，请重新读取草稿。", "expectedDraftRevision");
             AuthorSourceRevisionDto[] retained = ReadAuthorSourceHistory(draft).Revisions;
             if (afterSourceRevision is not null && !retained.Any(item => item.SourceRevision == afterSourceRevision))
@@ -40,7 +38,7 @@ public sealed partial class ProjectSessionRegistry
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         { return AuthorReject<AuthorSourceRevisionsResponse>(BackendErrorCode.ProjectLoadFailed, "作者源码历史无法读取。", "sourceRevisions", "AuthorSourceHistoryInvalid"); }
-        finally { if (entered) gate.Release(); EndTemplateOperation(); }
+        finally { EndTemplateOperation(); }
     }
 
     private string AuthorSourceHistoryPath(string draftId) => Path.Combine(_authorRoot!, draftId, "source-history.json");

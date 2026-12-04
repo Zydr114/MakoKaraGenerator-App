@@ -518,7 +518,7 @@
     "src/MakoKaraGenerator.Core/Validation/ProjectValidator.Presets.cs": "4b668fdda83a99cc0861745080fa08af22b5ebd6ebf3c3c8fc97def1c93396fc",
     "src/MakoKaraGenerator.Core/Validation/ProjectValidator.cs": "1abd6b02cc31c5fba7312536726c9ee6bbe8201671ebb0eb276108e3ceead1fa",
     "src/MakoKaraGenerator.Export/FfmpegCommandLine.cs": "8ac8c7c3d5e8d3473204d2ce8941eb03b806a65d112ce5540da27037457d6b59",
-    "src/MakoKaraGenerator.Export/FfmpegMediaEncoder.cs": "b717718fff1edc9c23e1fd641a1c7f9189b93d93e9726eea5e0902ed8f5f409e",
+    "src/MakoKaraGenerator.Export/FfmpegMediaEncoder.cs": "9e0ed7eaa1babfb3a3d9892998ff19587e28a8a9ecaf5b7b9a5af6fc1898240e",
     "src/MakoKaraGenerator.Export/IMediaEncoder.cs": "ef5185b2637ed9fcb8d4203c6295ed3e89b295d251879dbccc3449722f50ed04",
     "src/MakoKaraGenerator.Export/VideoExportOptions.cs": "887450e7a3c1ab6d7f8af4cf68a8520a4d54755824f609684de7ee3d3302e455",
     "src/MakoKaraGenerator.Export/VideoExporter.cs": "e2c29ed75ddc35e8ef5d7c5c657093e9d51e6aac330fe9787c290eab6aa39e17",

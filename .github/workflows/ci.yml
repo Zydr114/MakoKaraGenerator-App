@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  push:
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
@@ -64,6 +66,17 @@ jobs:
             libfontconfig1 \
             libfreetype6
 
+      - name: Verify native media-envelope CTests (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          build_dir=.local/ci-media-envelope-ctest
+          trap 'rm -rf "$build_dir"' EXIT
+          cmake -S backend/native/media-envelope -B "$build_dir" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build "$build_dir" --parallel
+          ctest --test-dir "$build_dir" --output-on-failure
+
       - name: Cache Noto Sans CJK SC font (Windows)
         if: runner.os == 'Windows'
         uses: actions/cache@v5
@@ -121,7 +134,7 @@ jobs:
         run: dotnet restore MakoKaraGenerator.slnx
 
       # Headless CI runners do not run a systemd --user session for the Linux media envelope,
-      # so disable mkg-presentation here (native CTests and bundled LGPL FFmpeg 9.0.2 are verified in package.yml).
+      # so disable mkg-presentation here (its native CTests and bundled LGPL FFmpeg are verified in package.yml).
       - name: Build (Linux)
         if: runner.os == 'Linux'
         working-directory: backend
@@ -189,6 +202,9 @@ jobs:
       - name: Unit tests
         run: pnpm --dir frontend run test:unit
 
+      - name: Build
+        run: pnpm --dir frontend run build
+
   root-and-tools:
     name: Root JS & Host Tools (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -219,6 +235,25 @@ jobs:
 
       - name: Run root Node tests
         run: pnpm run test:root
+
+      - name: Run desktop and script Node tests
+        shell: bash
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const { spawnSync } = require('node:child_process');
+          const collect = (dir, suffix) =>
+            fs.readdirSync(dir).filter((f) => f.endsWith(suffix)).sort().map((f) => path.join(dir, f));
+          const files = [
+            ...collect('desktop/gpu-preview', '.test.cjs'),
+            ...collect('desktop/runtime', '.test.cjs'),
+            ...collect('scripts', '.test.mjs'),
+          ];
+          if (files.length === 0) throw new Error('No desktop or script tests found');
+          const result = spawnSync(process.execPath, ['--experimental-test-module-mocks', '--test', ...files], { stdio: 'inherit' });
+          process.exit(result.status ?? 1);
+          NODE
 
       - name: Run backend-web-host Python tests (Linux)
         if: runner.os == 'Linux'

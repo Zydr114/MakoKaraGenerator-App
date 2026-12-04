@@ -11,6 +11,7 @@ internal sealed class FrameSessionFactory
     private readonly ImmutableArray<CompiledFrameEffect> _effects;
     private readonly string _fingerprint;
     private readonly Func<ILineGeometryProvider> _geometryFactory;
+    private readonly Func<ILineGeometryProvider>? _sourceGeometryFactory;
     private readonly AudioFeatures _audio;
     private readonly VisualOutputBudget _visualBudget;
     private readonly PreparedSourceMaterials? _sourceMaterials;
@@ -18,7 +19,8 @@ internal sealed class FrameSessionFactory
     private readonly ProjectMediaFeatureBinding? _mediaBinding;
     public FrameSessionFactory(ImmutableArray<CompiledFrameEffect> effects, string fingerprint,
         Func<ILineGeometryProvider> geometryFactory, AudioFeatures? audio, VisualOutputBudget? visualBudget = null,
-        PreparedSourceMaterials? sourceMaterials = null, V2RuntimeBudgetOptions? v2Budgets = null, ProjectMediaFeatureBinding? mediaBinding = null)
+        PreparedSourceMaterials? sourceMaterials = null, V2RuntimeBudgetOptions? v2Budgets = null, ProjectMediaFeatureBinding? mediaBinding = null,
+        Func<ILineGeometryProvider>? sourceGeometryFactory = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fingerprint); ArgumentNullException.ThrowIfNull(geometryFactory);
         if (effects.IsDefault || effects.IsEmpty && sourceMaterials is null || effects.Any(static item => item is null || !item.Id.IsValid || !HasExecutable(item)
@@ -27,6 +29,7 @@ internal sealed class FrameSessionFactory
             || effects.Select(static item => item.Id).Distinct().Count() != effects.Length)
             throw new ArgumentException("帧输入须有唯一有效实例与成功的固定控制器产物或真实直接图声明。", nameof(effects));
         _effects = effects; _fingerprint = fingerprint; _geometryFactory = geometryFactory;
+        _sourceGeometryFactory = sourceGeometryFactory;
         _audio = audio ?? AudioFeatures.NotAnalyzed;
         _visualBudget = visualBudget ?? VisualOutputBudget.Default;
         _sourceMaterials = sourceMaterials;
@@ -51,23 +54,36 @@ internal sealed class FrameSessionFactory
             new(snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight), snapshot.Composition.OutputDurationUs, _audio);
         foreach (var effect in _effects) ResolvedSourceSubscription.ValidateBinding(project.Content, project.Scene, effect.Binding);
         var subscriptions = _effects.Select(effect => ResolvedSourceSubscription.Create(timeline, effect.Binding, effect.Subscription)).ToImmutableArray();
-        ILineGeometryProvider geometry = _geometryFactory() ?? throw new InvalidOperationException("几何后端工厂返回 null。");
-        if (!_effects.IsEmpty) geometry = new FixedInputGeometryProvider(snapshot, geometry);
+        ILineGeometryProvider? geometry = null, sourceGeometry = null;
         FrameEffectHost? host = null;
         try
         {
-            host = new(snapshot, project, geometry, _effects, subscriptions, _visualBudget, _sourceMaterials, timeline, _mediaBinding, cancellationToken)
+            geometry = _geometryFactory() ?? throw new InvalidOperationException("几何后端工厂返回 null。");
+            if (_sourceGeometryFactory is not null)
+                sourceGeometry = _sourceGeometryFactory() ?? throw new InvalidOperationException("源几何后端工厂返回 null。");
+            bool shared = ReferenceEquals(geometry, sourceGeometry);
+            if (!_effects.IsEmpty || shared) geometry = new FixedInputGeometryProvider(snapshot, geometry);
+            if (shared) sourceGeometry = geometry;
+            else if (sourceGeometry is not null) sourceGeometry = new FixedInputGeometryProvider(snapshot, sourceGeometry);
+
+            host = new(snapshot, project, geometry, _effects, subscriptions, _visualBudget, _sourceMaterials, timeline, _mediaBinding,
+                sourceGeometry, cancellationToken)
             { V2Budgets = _v2Budgets };
             host.Load(cancellationToken);
             return ValueTask.FromResult<IEvaluatedFrameSource>(new FrameSession(host));
         }
         catch
         {
-            try
+            if (host is not null)
             {
-                if (host is not null) host.Dispose(); else (geometry as IDisposable)?.Dispose();
+                try { host.Dispose(); } catch { /* 不覆盖原始初始化失败。 */ }
             }
-            catch { /* 不覆盖原始初始化失败。 */ }
+            else
+            {
+                try { (geometry as IDisposable)?.Dispose(); } catch { /* 仍需释放源几何。 */ }
+                if (!ReferenceEquals(sourceGeometry, geometry))
+                    try { (sourceGeometry as IDisposable)?.Dispose(); } catch { /* 不覆盖原始初始化失败。 */ }
+            }
             throw;
         }
     }

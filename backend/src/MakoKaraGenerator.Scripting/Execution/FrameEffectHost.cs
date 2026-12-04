@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.ExceptionServices;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Rendering.Abstractions;
@@ -24,7 +25,9 @@ internal sealed partial class FrameEffectHost : IDisposable
     private readonly ProjectMediaFeatureBinding? _mediaBinding;
     private readonly string? _runtimeInputsFingerprint;
     private readonly HostProjectInputs _project;
-    private readonly ILineGeometryProvider _geometry;
+    private readonly ILineGeometryProvider _frameGeometry;
+    private readonly ILineGeometryProvider _sourceGeometry;
+    private readonly bool _syntheticFrame;
     private readonly ImmutableArray<CompiledFrameEffect> _definitions;
     private readonly ImmutableArray<ResolvedSourceSubscription> _subscriptions;
     private readonly ImmutableDictionary<TokenId, Core.Projects.LyricStyle> _sourceStyles;
@@ -40,10 +43,19 @@ internal sealed partial class FrameEffectHost : IDisposable
         ImmutableArray<CompiledFrameEffect> definitions, ImmutableArray<ResolvedSourceSubscription> subscriptions, VisualOutputBudget visualBudget,
         PreparedSourceMaterials? sourceMaterials = null, TimelineProjection? timeline = null,
         ProjectMediaFeatureBinding? mediaBinding = null, CancellationToken cancellationToken = default)
+        : this(snapshot, project, geometry, definitions, subscriptions, visualBudget, sourceMaterials, timeline, mediaBinding,
+            sourceGeometry: null, cancellationToken) { }
+
+    internal FrameEffectHost(ProjectSnapshot snapshot, HostProjectInputs project, ILineGeometryProvider geometry,
+        ImmutableArray<CompiledFrameEffect> definitions, ImmutableArray<ResolvedSourceSubscription> subscriptions, VisualOutputBudget visualBudget,
+        PreparedSourceMaterials? sourceMaterials, TimelineProjection? timeline,
+        ProjectMediaFeatureBinding? mediaBinding, ILineGeometryProvider? sourceGeometry, CancellationToken cancellationToken)
     {
         ProjectMediaFeatureAdmission.Validate(snapshot, definitions, sourceMaterials, mediaBinding, cancellationToken);
         _mediaBinding = mediaBinding; _runtimeInputsFingerprint = ProjectRuntimeEffectInputs.Fingerprint(snapshot);
-        _snapshot = snapshot; _project = project; _geometry = geometry; _definitions = definitions; _subscriptions = subscriptions;
+        _snapshot = snapshot; _project = project; _frameGeometry = geometry; _definitions = definitions; _subscriptions = subscriptions;
+        _sourceGeometry = sourceGeometry ?? geometry;
+        _syntheticFrame = sourceGeometry is not null;
         _visualBudget = visualBudget; _timeline = timeline;
         _sourceStyles = StaticStyleProjection.SourceStyles(snapshot);
         _sourceMarkStyles = StaticStyleProjection.MarkStyles(snapshot);
@@ -97,8 +109,10 @@ internal sealed partial class FrameEffectHost : IDisposable
         V2AnchorQueryBudget? anchorBudget = null)
     {
         ValidateMediaOutput(outputMode);
-        SceneFrame scene = _geometry.GetSceneFrame(_snapshot, timeUs);
-        scene = ExtendExitReplicas(scene, cancellationToken);
+        bool synthetic = _syntheticFrame && anchorBudget is null;
+        var scene = (synthetic ? _frameGeometry : _sourceGeometry).GetSceneFrame(_snapshot, timeUs);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!synthetic) scene = ExtendExitReplicas(scene, cancellationToken);
         FrameBindingScope scope = new(scene);
         bool hasExits = scene.Lines.Any(static line => line.ExitReplica is not null);
         bool sessionStyles = _snapshot.PresetApplications.Items.IsEmpty && !hasExits;
@@ -312,8 +326,10 @@ internal sealed partial class FrameEffectHost : IDisposable
     {
         List<Exception> failures = [];
         try { Unload(); } catch (Exception error) { failures.Add(error); }
-        try { (_geometry as IDisposable)?.Dispose(); } catch (Exception error) { failures.Add(error); }
-        if (failures.Count == 1) throw failures[0];
+        try { (_frameGeometry as IDisposable)?.Dispose(); } catch (Exception error) { failures.Add(error); }
+        if (!ReferenceEquals(_sourceGeometry, _frameGeometry))
+            try { (_sourceGeometry as IDisposable)?.Dispose(); } catch (Exception error) { failures.Add(error); }
+        if (failures.Count == 1) ExceptionDispatchInfo.Throw(failures[0]);
         if (failures.Count > 1)
         {
             var aggregate = new AggregateException("会话释放失败。", failures);

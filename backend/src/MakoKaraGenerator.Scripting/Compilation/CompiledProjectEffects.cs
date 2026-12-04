@@ -138,13 +138,19 @@ public sealed class CompiledProjectEffects
     /// <summary>为固定闭包和分析创建独立纯外观帧工厂，使用工程真实视觉预算。</summary>
     public PureFrameSourceFactory CreateFactory(Func<ILineGeometryProvider> geometryFactory,
         MakoKaraGenerator.Rendering.Abstractions.ProjectMediaFeatureBinding? mediaBinding = null)
+        => CreateFactory(geometryFactory, mediaBinding, sourceGeometryFactory: null);
+
+    /// <summary>合成测量可提供独立的真实时间线几何，用于源索引、粒子锚点及退场冻结。</summary>
+    public PureFrameSourceFactory CreateFactory(Func<ILineGeometryProvider> geometryFactory,
+        MakoKaraGenerator.Rendering.Abstractions.ProjectMediaFeatureBinding? mediaBinding,
+        Func<ILineGeometryProvider>? sourceGeometryFactory)
     {
         if (!Succeeded) throw new EffectPackageException("ProjectEffectsCompilationFailed", "effects.instances", "工程效果编译失败；不能使用旧 DLL 导出。");
         if (Effects.IsEmpty && SourceMaterials is null) throw new EffectPackageException("ProjectEffectsNotEnabled", "effects.instances", "没有启用实例或源材质，无需创建准备会话。");
         if (_snapshot is { } snapshot) ProjectMediaFeatureAdmission.Validate(snapshot, Effects, SourceMaterials, mediaBinding, default);
         else if (mediaBinding is not null) throw new EffectOutputException("MediaFeatureBindingMismatch", "独立效果源编译未固定完整媒体快照。");
         return new(Effects, _fingerprint ?? Source.InputsFingerprint!, geometryFactory, audio: _audio, visualBudget: new(Source.Budgets.DrawCommands),
-            sourceMaterials: SourceMaterials, mediaBinding: mediaBinding);
+            sourceMaterials: SourceMaterials, mediaBinding: mediaBinding, sourceGeometryFactory: sourceGeometryFactory);
     }
     /// <summary>中间表面执行使用工程持久限额；其余图限制沿用已接受固定默认值。</summary>
     public GraphExecutionBudget GraphBudget => new() { MaximumBytes = Source.Budgets.SurfaceMemoryBytes };

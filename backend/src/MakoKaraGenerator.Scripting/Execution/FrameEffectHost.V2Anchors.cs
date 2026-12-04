@@ -44,7 +44,7 @@ internal sealed partial class FrameEffectHost
         V2AnchorRequest query, RuntimeDiagnosticBuffer diagnostics, CancellationToken token)
     {
         query.Budget.Endpoint(source, timeUs, query.Request.TimeUs);
-        var scene = _geometry.GetSceneFrame(_snapshot, timeUs);
+        var scene = _sourceGeometry.GetSceneFrame(_snapshot, timeUs);
         V2AnchorWriters writers = new(this, source, scene);
         var (continuous, start, end) = V2AnchorRegionCore(owner, source, timeUs, scene, writers, token);
         if (!continuous) return At(timeUs, timeUs, timeUs);

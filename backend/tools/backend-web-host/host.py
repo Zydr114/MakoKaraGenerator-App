@@ -79,12 +79,19 @@ def default_publish_lock_path():
     return Path(LINUX_LOCK)
 
 
+def _windows_system32_exe(name):
+    system_root = os.environ.get('SystemRoot') or os.environ.get('WINDIR')
+    if system_root and Path(system_root).is_absolute():
+        return str(Path(system_root) / 'System32' / name)
+    return name
+
+
 def _current_user_sid():
     global _CACHED_USER_SID
     if _CACHED_USER_SID:
         return _CACHED_USER_SID
     out = subprocess.run(
-        ['whoami.exe', '/user', '/fo', 'csv', '/nh'],
+        [_windows_system32_exe('whoami.exe'), '/user', '/fo', 'csv', '/nh'],
         check=True,
         capture_output=True,
         text=True,

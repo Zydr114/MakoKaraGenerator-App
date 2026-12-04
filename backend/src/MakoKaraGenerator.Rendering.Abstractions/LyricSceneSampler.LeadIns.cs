@@ -111,7 +111,8 @@ public static partial class LyricSceneSampler
         var active = LyricDisplayScheduleBuilder.Build(branch, program, snapshot.LyricPresentation).Where(item => item.Contains(timeUs)).ToArray();
         var preparing = active.FirstOrDefault(item => item.Preparation is { } range && range.Contains(timeUs));
         if (preparing is not null) active = [preparing];
-        else if (active.Length > 0 && active.All(item => item.SlotIndex < 0))
+        else if (active.Length > 0 && active.All(item => item.SlotIndex < 0)
+            && !AllowsConcurrentStaticLines(branch, snapshot.LyricPresentation.ResolveDisplay(branch.Id, active[0].Segment.ContainerId(program))))
             active = [active.OrderBy(item => item.Line.Time!.Value.StartUs).ThenBy(item => item.SourceIndex).Last()];
         return [.. active.Select(occurrence =>
         {

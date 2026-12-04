@@ -79,6 +79,39 @@ public sealed class PureSourceIndexesTests
     }
 
     [Fact]
+    public void 静态角标只投影显示生命周期且与演唱行并存时没有行级播放头()
+    {
+        var snapshot = TimelineProjectionTests.Source();
+        var overlay = LyricLine.Create("watermark", "Credit", new(0, 9000), TimingStatus.Edited, [LyricToken.Create("credit", "Credit")]);
+        var timed = CursorTransitionProjectionTests.Row("timed", 6000, 7000);
+        var branch = LyricBranch.Create("metadata", "角标", LyricBranchRole.Custom, [overlay, timed]);
+        snapshot = snapshot with { Lyrics = snapshot.Lyrics with { Branches = snapshot.Lyrics.Branches.Add(branch) } };
+        var timeline = TimelineProjection.Create(snapshot, ReplayReason.Initial);
+        var entered = Assert.Single(timeline.Events.OfType<BindingEntered>(), evt => evt.Binding.LineId.Value == overlay.Id);
+        var left = Assert.Single(timeline.Events.OfType<BindingLeft>(), evt => evt.Binding.LineId.Value == overlay.Id);
+        Assert.Equal(0, entered.TimeUs);
+        Assert.Equal(9000, left.TimeUs);
+        Assert.Equal(entered.Binding.BindingId, left.Binding.BindingId);
+        Assert.Contains(timeline.Events.OfType<ElementVisible>(), evt => evt.TimeUs == 0
+            && evt.Element is SceneElementIdentity.Lyric lyric && lyric.Binding.BindingId == entered.Binding.BindingId);
+        Assert.Contains(timeline.Events.OfType<ElementHidden>(), evt => evt.TimeUs == 9000
+            && evt.Element is SceneElementIdentity.Lyric lyric && lyric.Binding.BindingId == entered.Binding.BindingId);
+        Assert.DoesNotContain(timeline.Events.OfType<LinePerformanceEvent>(), evt => evt.LineId.Value == overlay.Id);
+        Assert.Contains(timeline.Events.OfType<LinePerformanceStarted>(), evt => evt.LineId.Value == timed.Id && evt.ProgressSource == ProgressSource.Token);
+        Assert.Contains(timeline.Events.OfType<LinePerformanceCompleted>(), evt => evt.LineId.Value == timed.Id && evt.ProgressSource == ProgressSource.Token);
+
+        var geometry = new Geometry();
+        var scene = geometry.GetSceneFrame(snapshot, 6500);
+        var playback = PlaybackProjection.Create(snapshot, scene, scene.TokenGeometries);
+        Assert.Equal(["fallback", "timed"], playback.Cursors.Select(cursor => cursor.Identity.LineId.Value));
+        var indexes = Create(snapshot, timeline, geometry);
+        var track = StableIdentities.CursorTrack(entered.Binding.BranchId, entered.Binding.ProgramId);
+        var cursor = Assert.Single(indexes.Cursors.GetSegments(track, new(0, 9000)));
+        Assert.Equal(timed.Id, cursor.Identity.LineId.Value);
+        Assert.Equal(ProgressSource.Token, cursor.Identity.ProgressSource);
+    }
+
+    [Fact]
     public void 播放头区段按真实轨道身份半开且保留缺时间间隙和整行回退()
     {
         var snapshot = TimelineProjectionTests.Source(); var timeline = TimelineProjection.Create(snapshot, ReplayReason.Initial);

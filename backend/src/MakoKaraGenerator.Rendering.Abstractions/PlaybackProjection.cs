@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using MakoKaraGenerator.Core.Lyrics;
 using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering;
@@ -61,6 +62,7 @@ public static class PlaybackProjection
                     Fx.LineId lineId = new(line.Id); Fx.BindingId bindingId = new(visible.BindingId!);
                     if (!line.Tokens.Any(static token => token.Time is not null))
                     {
+                        if (branch.Role == LyricBranchRole.Custom && visible.AnimationPolicy == LyricBranchAnimationPolicy.Static) continue;
                         if (line.Time is not { IsValid: true } range || !range.Contains(scene.TimeUs)) continue;
                         yield return (track, new(branchId, lineId, bindingId, new(range.StartUs, range.EndUs), Fx.ProgressSource.Line), performance.LineProgress);
                         continue;

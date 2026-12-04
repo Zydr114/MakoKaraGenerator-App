@@ -1,6 +1,7 @@
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Time;
+using MakoKaraGenerator.Core.Validation;
 using MakoKaraGenerator.Rendering.Skia;
 
 namespace MakoKaraGenerator.Rendering.Tests;
@@ -224,6 +225,173 @@ public sealed class LyricSceneIntegrationTests
         using var before = pipeline.Render(RenderRequest.At(baseline, 1_500_000) with { TransparentBackground = true });
         using var after = pipeline.Render(RenderRequest.At(moved, 1_500_000) with { TransparentBackground = true });
         Assert.True(Difference(before, after, 0, 359) > 100);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void 静态片头按文档顺序装载且提前退场不改变其余行身份(bool scheduledClip)
+    {
+        var snapshot = ProjectSnapshot.FromProject(Metadata());
+        if (scheduledClip)
+        {
+            var tree = snapshot.LyricPresentation;
+            var program = tree.FindProgram("intro")!;
+            var clip = new LyricDisplayClip { Id = "opening", ContainerId = "opening-layout", LineIds = ["title", "singers", "album"],
+                ScheduleContext = new() { LineIds = ["title", "singers", "album"] } };
+            snapshot = snapshot with { LyricPresentation = tree with {
+                Nodes = tree.Nodes.Add(new() { Id = clip.ContainerId, ParentId = program.RootContainerId, Layout = new() }),
+                Programs = tree.Programs.Replace(program, program with { Clips = [clip] }) } };
+        }
+
+        SceneLineSample[] At(long time) => LyricSceneSampler.SampleFrame(snapshot, time).Lines.Where(row => row.Branch.Id == "intro").ToArray();
+        var initial = At(0);
+        Assert.Equal(["title", "singers", "album"], initial.Select(row => row.Frame.Line!.Id));
+        Assert.Equal([0, 1, 2], initial.Select(row => row.Frame.LineIndex));
+        Assert.All(initial, row => Assert.False(string.IsNullOrEmpty(row.BindingId)));
+        Assert.Equal(3, initial.Select(row => row.BindingId).Distinct().Count());
+        Assert.Equal(initial.Select(row => row.BindingId), At(7_999_999).Select(row => row.BindingId));
+        Assert.Empty(At(8_000_000));
+
+        var intro = snapshot.Lyrics.Branches.Single(branch => branch.Id == "intro");
+        var title = intro.Lines[0] with { Time = new(0, 5_000_000) };
+        snapshot = snapshot with { Lyrics = snapshot.Lyrics.ReplaceBranch(intro with { Lines = intro.Lines.SetItem(0, title) }) };
+        var before = At(4_999_999);
+        Assert.Equal(["title", "singers", "album"], before.Select(row => row.Frame.Line!.Id));
+        Assert.Equal(before.Skip(1).Select(row => (row.Frame.Line!.Id, row.BindingId)),
+            At(5_000_000).Select(row => (row.Frame.Line!.Id, row.BindingId)));
+    }
+
+    [Fact]
+    public void 独立翻译重叠时仍选最新起点的最后一行()
+    {
+        var snapshot = ProjectSnapshot.FromProject(Metadata());
+        var intro = snapshot.Lyrics.Branches.Single(branch => branch.Id == "intro");
+        snapshot = snapshot with { Lyrics = snapshot.Lyrics.ReplaceBranch(intro with { Role = LyricBranchRole.Translation,
+            Lines = intro.Lines.SetItem(2, intro.Lines[2] with { Time = new(2_000_000, 6_000_000) }) }) };
+        string At(long time) => Assert.Single(LyricSceneSampler.SampleFrame(snapshot, time).Lines, row => row.Branch.Id == "intro").Frame.Line!.Id;
+        Assert.Equal("singers", At(0));
+        Assert.Equal("album", At(2_000_000));
+        Assert.Equal("singers", At(6_000_000));
+    }
+
+    [Fact]
+    public void 居中片头按字号留距并重排且角标在片头退场时保持原位()
+    {
+        using SkiaRenderPipeline pipeline = new();
+        var snapshot = ProjectSnapshot.FromProject(Metadata());
+        var before = pipeline.GetSceneFrame(snapshot, 7_999_999);
+        LineRenderGeometry[] Intro(SceneFrame scene) => [.. scene.Lines.Where(row => row.Branch.Id == "intro").Select(row => row.Geometry!)];
+        var rows = Intro(before);
+        Assert.True(rows[0].BottomRight.Y < rows[1].TopLeft.Y && rows[1].BottomRight.Y < rows[2].TopLeft.Y);
+        Assert.Equal(.5 * snapshot.Composition.CanvasHeight, (rows[0].TopLeft.Y + rows[2].BottomRight.Y) / 2, 8);
+        var intro = snapshot.Lyrics.Branches.Single(branch => branch.Id == "intro");
+        var larger = intro.Lines[1] with { StyleOverride = new() { FontSizePx = 56 } };
+        var resized = Intro(pipeline.GetSceneFrame(snapshot with { Lyrics = snapshot.Lyrics.ReplaceBranch(intro with {
+            Lines = intro.Lines.SetItem(1, larger) }) }, 7_999_999));
+        double Gap(LineRenderGeometry[] group) => group[1].TopLeft.Y - group[0].BottomRight.Y;
+        Assert.Equal(5, Gap(resized) - Gap(rows), 8); // 相邻较小字号从 36 到 56，行距从 9 到 14。
+        Assert.True(resized[0].TopLeft.Y < rows[0].TopLeft.Y && resized[2].BottomRight.Y > rows[2].BottomRight.Y);
+
+        var after = pipeline.GetSceneFrame(snapshot, 8_000_000);
+        Assert.Empty(Intro(after));
+        foreach (var row in before.Lines.Where(row => row.Branch.Id == "corner"))
+        {
+            var sameRow = Assert.Single(after.Lines, other => other.Frame.Line!.Id == row.Frame.Line!.Id);
+            Assert.Equal(row.Geometry!.Corners(), sameRow.Geometry!.Corners());
+        }
+        using var earlier = pipeline.Render(RenderRequest.At(snapshot, 7_999_999) with { TransparentBackground = true });
+        using var later = pipeline.Render(RenderRequest.At(snapshot, 8_000_000) with { TransparentBackground = true });
+        Assert.True(HasAlpha(earlier, 10, 65));
+        Assert.Equal(0, Difference(earlier, later, 10, 65));
+    }
+
+    [Theory]
+    [InlineData(ScenePlacementAnchor.TopLeft, .04)]
+    [InlineData(ScenePlacementAnchor.TopCenter, .04)]
+    [InlineData(ScenePlacementAnchor.BottomRight, .94)]
+    public void 角标两行整块对齐锚点且首行放大时固定边不移动(ScenePlacementAnchor anchor, double y)
+    {
+        using SkiaRenderPipeline pipeline = new();
+        var snapshot = Configure(ProjectSnapshot.FromProject(Metadata()), "corner", definition => definition with
+            { DefaultPlacement = ScenePlacement.Create(new(.5, y), anchor) });
+        var corner = snapshot.Lyrics.Branches.Single(branch => branch.Id == "corner");
+        foreach (int font in new[] { 24, 48 })
+        {
+            var first = corner.Lines[0] with { StyleOverride = new() { FontSizePx = font } };
+            var resized = snapshot with { Lyrics = snapshot.Lyrics.ReplaceBranch(corner with { Lines = corner.Lines.SetItem(0, first) }) };
+            var rows = pipeline.GetSceneFrame(resized, 0).Lines.Where(row => row.Branch.Id == "corner").ToArray();
+            Assert.True(rows[0].Geometry!.BottomRight.Y < rows[1].Geometry!.TopLeft.Y);
+            // 无描边和阴影时，排版在墨迹外沿保留 2px。
+            double edge = anchor == ScenePlacementAnchor.BottomRight ? rows[1].Geometry!.BottomRight.Y + 2 : rows[0].Geometry!.TopLeft.Y - 2;
+            Assert.Equal(y * snapshot.Composition.CanvasHeight, edge, 8);
+        }
+    }
+
+    [Fact]
+    public void 静态片头单句微调与实播使用同一竖排位置()
+    {
+        using SkiaRenderPipeline pipeline = new();
+        var snapshot = ProjectSnapshot.FromProject(Metadata());
+        var intro = snapshot.Lyrics.Branches.Single(branch => branch.Id == "intro");
+        var later = LyricLine.Create("credits", "Credits", new(8_000_000, 9_000_000), TimingStatus.Edited);
+        snapshot = snapshot with { Lyrics = snapshot.Lyrics.ReplaceBranch(intro with { Lines = intro.Lines.Add(later) }) };
+        snapshot = Configure(snapshot, intro.Id, definition => definition with { Lines = [new() { LineId = "singers",
+            LocalTransform = new() { OffsetXRatio = .03, OffsetYRatio = .02 } }] });
+        var scene = pipeline.GetSceneFrame(snapshot, 4_000_000);
+        foreach (var row in scene.Lines.Where(row => row.Branch.Id == intro.Id))
+        {
+            var edit = pipeline.GetLocalTransformGeometry(snapshot, row.Frame.Line!.Id)!;
+            Assert.Equal(row.Geometry!.Pivot, edit.Pivot);
+            Assert.Equal(row.Geometry.Corners(), edit.Corners());
+        }
+    }
+
+    [Fact]
+    public void 无时间歌手词元在各自区域绘出未唱色并通过导出校验()
+    {
+        using SkiaRenderPipeline pipeline = new();
+        var project = Metadata();
+        var report = ProjectValidator.Validate(project, ValidationContext.Export);
+        Assert.False(report.HasErrors, report.ToSummary());
+        var snapshot = ProjectSnapshot.FromProject(project);
+        var scene = pipeline.GetSceneFrame(snapshot, 4_000_000);
+        using var frame = pipeline.Render(RenderRequest.At(snapshot, 4_000_000) with { TransparentBackground = true });
+        foreach (var (id, color) in new[] { ("alice", new RgbaColor(255, 0, 0)), ("bob", new RgbaColor(0, 0, 255)) })
+        {
+            var token = Assert.Single(scene.TokenGeometries, item => item.WithRuby.TokenId.Value == id);
+            var geometry = token.BaseGeometry;
+            var bounds = geometry.AdvanceBounds;
+            var start = geometry.BaseWorldMatrix.Map(new(bounds.Left, bounds.Top));
+            var end = geometry.BaseWorldMatrix.Map(new(bounds.Right, bounds.Bottom));
+            int colored = 0;
+            for (int y = (int)Math.Ceiling(start.Y); y < end.Y; y++)
+                for (int x = (int)Math.Ceiling(start.X); x < end.X; x++)
+                {
+                    var pixel = frame.PixelMemory.Span.Slice(y * frame.Stride + x * 4, 4);
+                    if (pixel[0] == color.Blue && pixel[1] == color.Green && pixel[2] == color.Red && pixel[3] == 255) colored++;
+                }
+            Assert.True(colored > 0, id);
+        }
+    }
+
+    private static Project Metadata()
+    {
+        LyricLine Row(string id, string text, int font, long end = 8_000_000) =>
+            LyricLine.Create(id, text, new(0, end), TimingStatus.Edited) with { StyleOverride = new() { FontSizePx = font } };
+        var singers = Row("singers", "Alice / Bob", 36) with { Tokens = [
+            LyricToken.Create("alice", "Alice") with { StyleOverride = new() { UnsungColor = new(255, 0, 0) } },
+            LyricToken.Create("divider", " / "),
+            LyricToken.Create("bob", "Bob") with { StyleOverride = new() { UnsungColor = new(0, 0, 255) } }] };
+        var intro = LyricBranch.Create("intro", "片头", LyricBranchRole.Custom, [Row("title", "Title", 64), singers, Row("album", "Album", 28)]);
+        var corner = LyricBranch.Create("corner", "角标", LyricBranchRole.Custom,
+            [Row("credit", "Credit", 24, 90_000_000), Row("source", "Source", 20, 90_000_000)]);
+        var lyrics = LyricsDocument.Create([Timed("verse", 8_000_000, 10_000_000)]);
+        return Project.Create("片头与角标", composition: new() { CanvasWidth = 640, CanvasHeight = 360, OutputDurationUs = 90_000_000 },
+            lyrics: lyrics with { Branches = [lyrics.PrimaryBranch!, intro, corner] }) with {
+            LyricPresentation = LyricPresentationDefinition.FromBranches([
+                new() { BranchId = intro.Id, DefaultPlacement = ScenePlacement.Create(new(.5, .5)) },
+                new() { BranchId = corner.Id, DefaultPlacement = ScenePlacement.Create(new(.04, .04), ScenePlacementAnchor.TopLeft) }]) };
     }
 
     private static ProjectSnapshot Example()

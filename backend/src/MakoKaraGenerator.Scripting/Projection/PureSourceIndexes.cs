@@ -270,6 +270,7 @@ public static class PureSourceIndexes
         private ImmutableArray<SourceCursorSegment> BuildCursors(ImmutableArray<SourcePresentationLoad> loads)
         {
             var result = ImmutableArray.CreateBuilder<SourceCursorSegment>();
+            var staticCustom = TimelineProjection.StaticCustomBranches(_snapshot);
             foreach (var load in loads)
             {
                 _token.ThrowIfCancellationRequested();
@@ -278,6 +279,7 @@ public static class PureSourceIndexes
                 var track = StableIdentities.CursorTrack(line.BranchId, load.Binding.ProgramId);
                 if (timed.Length == 0)
                 {
+                    if (staticCustom.Contains(line.BranchId)) continue;
                     if (line.TimeRange is { } range) Add(new(line.BranchId, line.Id, load.Binding.BindingId, range, ProgressSource.Line), track, load);
                 }
                 else if (string.Concat(line.TokenIds.Select(id => _timeline.Content.GetToken(id).Text)) == line.Text)

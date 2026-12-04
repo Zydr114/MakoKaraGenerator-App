@@ -117,20 +117,28 @@ public static partial class LyricSceneSampler
         var segment = LyricDisplaySegmentResolver.Resolve(branch, program, timeUs);
         string containerId = segment.ContainerId(program);
         var presentation = snapshot.LyricPresentation.ResolveDisplay(branch.Id, containerId);
-        string Binding(string parentId, string lineId) => Uri.EscapeDataString(program.Id) + "/binding/"
-            + Uri.EscapeDataString(segment.Identity) + "/" + Uri.EscapeDataString(parentId) + "/" + Uri.EscapeDataString(lineId);
         if (presentation.PolicyFor(branch) == LyricBranchAnimationPolicy.Karaoke && presentation.SlotSequenceProfile is { IsValid: true } profile)
             return [.. SlotSequenceAnimationScheduler.Sample(segment.Lines, timeUs, profile)
                 .Select(entry => CreateSlotSample(snapshot, branch, segment, presentation, profile, entry, timeUs))];
-        LyricFrameSample frame = LyricSampler.Sample(new LyricsDocument { Lines = segment.Lines }, timeUs);
+        if (AllowsConcurrentStaticLines(branch, presentation))
+            return [.. segment.Lines.Where(line => LyricSampler.TryGetUsableRange(line.Time, out long start, out long end)
+                && start <= timeUs && timeUs < end).Select(line => RegularSample(LyricSampler.SampleLine(line, timeUs,
+                    LyricDisplaySegmentResolver.IndexOf(branch, line.Id))))];
+
+        var frame = LyricSampler.Sample(new LyricsDocument { Lines = segment.Lines }, timeUs);
         if (!frame.HasLine) return [];
-        frame = frame with { LineIndex = LyricDisplaySegmentResolver.IndexOf(branch, frame.Line!.Id) };
-        SceneLineSample sample = CreateSample(snapshot, branch, frame) with
-        { DisplayContainerId = containerId, Presentation = presentation, DisplayClipId = segment.Clip?.Id,
-            Placement = presentation.DefaultPlacement,
-            BindingId = Binding(containerId, frame.Line!.Id) };
-        return [sample];
+        return [RegularSample(frame with { LineIndex = LyricDisplaySegmentResolver.IndexOf(branch, frame.Line!.Id) })];
+
+        SceneLineSample RegularSample(LyricFrameSample frame) => CreateSample(snapshot, branch, frame) with
+        {
+            DisplayContainerId = containerId, Presentation = presentation, DisplayClipId = segment.Clip?.Id,
+            Placement = presentation.DefaultPlacement, BindingId = BindingId(program, segment, containerId, frame.Line!.Id),
+        };
     }
+
+    private static bool AllowsConcurrentStaticLines(LyricBranch branch, LyricBranchPresentation presentation) =>
+        branch.Role == LyricBranchRole.Custom && branch.TimingMode == LyricBranchTimingMode.Independent
+        && presentation.PolicyFor(branch) == LyricBranchAnimationPolicy.Static && presentation.SlotSequenceProfile is null;
 
     private static SceneLineSample CreateSample(ProjectSnapshot snapshot, LyricBranch branch, LyricFrameSample frame)
     {

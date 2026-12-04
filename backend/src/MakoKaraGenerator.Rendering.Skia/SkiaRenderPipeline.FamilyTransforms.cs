@@ -236,7 +236,7 @@ public sealed partial class SkiaRenderPipeline
             }
             _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, style, antialias, partitions[index].DrawUnitIndices, capture);
             using (WipePartition wipe = BuildWipe(tokenSample, shaped, origin, canvas.LocalClipBounds, WipeEdges(style, capture),
-                item => item.Index == index ? style.Wipe.FeatherRatio : FeatherRatio(lineStyle, line, item), options.FontSizePx))
+                item => item.Index == index ? style.Wipe.FeatherRatio : FeatherRatio(lineStyle, line, item), options.FontSizePx, isolatedToken: true))
             {
                 _wipe.DrawWiped(canvas, wipe, () => WipeStatesDiffer(style, capture), capture, sung =>
                 {

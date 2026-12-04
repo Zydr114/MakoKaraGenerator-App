@@ -106,6 +106,80 @@ public sealed class StateAppearanceRenderingTests
         }
     }
 
+    private static Project IsolatedStrokeProject(double featherRatio)
+    {
+        const string text = "模板预览";
+        var tokens = text.Select((c, i) => LyricToken.Create($"t{i}", c.ToString(),
+            new(i * 1_000_000L, (i + 1) * 1_000_000L), TimingStatus.Edited)).ToArray();
+        var line = LyricLine.Create("line", text, new(0, 5_000_000), TimingStatus.Edited, tokens);
+        var unsung = new TextAppearance { Strokes = StrokeLayers.FromStroke(StrokeSpec.Create(new(255, 0, 0), 20)) };
+        var sung = unsung with { Strokes = StrokeLayers.FromStroke(StrokeSpec.Create(new(0, 0, 255), 20)) };
+        var style = LyricStyle.Default with
+        {
+            FontFamilyName = TestFonts.Cjk, FontSizePx = 64, Wipe = new() { FeatherRatio = featherRatio },
+            Unsung = unsung, Sung = SungAppearance.Explicit(sung),
+        };
+        return Core.Projects.Project.Create("isolated-stroke", Composition.Create(640, 360, Core.Time.FrameRate.Fps30,
+            outputDurationUs: 5_000_000), LyricsDocument.Create([line]), lyricStyle: style);
+    }
+
+    private static (int Red, int Blue) StrokePixels(RenderFrame frame, int left, int right)
+    {
+        var pixels = frame.PixelMemory.Span;
+        int red = 0, blue = 0;
+        for (int y = 0; y < frame.Height; y++)
+        for (int x = left; x < right; x++)
+        {
+            int i = y * frame.Stride + x * 4;
+            if (pixels[i + 2] > pixels[i]) red++;
+            if (pixels[i] > pixels[i + 2]) blue++;
+        }
+        return (red, blue);
+    }
+
+    [Theory]
+    [InlineData(0d, 4_200_000L, false)]
+    [InlineData(.24d, 4_500_000L, false)]
+    [InlineData(.24d, 4_500_000L, true)]
+    public void 缩放元素唱完后整帧没有未唱描边(double featherRatio, long time, bool baseOnly)
+    {
+        using var pipeline = new SkiaRenderPipeline();
+        var request = Request(IsolatedStrokeProject(featherRatio), time);
+        var scene = pipeline.GetSceneFrame(request.Project, time);
+        Assert.Equal(4, scene.TokenGeometries.Length);
+        var prepared = new PreparedRenderFrame(request.Project, time, Fx.OutputMode.Transparent, request.ResolveTarget(), scene,
+            baseOnly ? [] : [.. scene.TokenGeometries.Select(t => new Fx.TokenFamilyTransform(t.WithRuby, Scale(t)))]);
+        if (baseOnly)
+            prepared = prepared.WithTextPartitions([.. scene.TokenGeometries.Select(t => new Fx.V2.BaseTokenTransform(t.BaseOnly, Scale(t)))], [], []);
+
+        using var frame = pipeline.Render(request with { PreparedFrame = prepared });
+        var strokes = StrokePixels(frame, 0, frame.Width);
+        Assert.True(strokes.Blue > 0);
+        Assert.Equal(0, strokes.Red);
+
+        static Fx.Affine2 Scale(Fx.TokenGeometrySample token) => Fx.Affine2.ScaleAt(1.2, token.BaseGeometry.AdvanceBounds.Center);
+    }
+
+    [Fact]
+    public void 中间元素唱到一半时左侧伸出字框的描边已唱()
+    {
+        using var pipeline = new SkiaRenderPipeline();
+        var request = Request(IsolatedStrokeProject(0), 1_500_000);
+        var scene = pipeline.GetSceneFrame(request.Project, request.TimeUs);
+        var token = scene.TokenGeometries.Single(t => t.WithRuby.TokenId.Value == "t1");
+        var bounds = token.BaseGeometry.AdvanceBounds;
+        var scale = Fx.Affine2.ScaleAt(1.2, bounds.Center);
+        var prepared = new PreparedRenderFrame(request.Project, request.TimeUs, Fx.OutputMode.Transparent, request.ResolveTarget(),
+            scene, [new(token.WithRuby, scale)]);
+        using var frame = pipeline.Render(request with { PreparedFrame = prepared });
+        var geometry = prepared.FinalGeometry.Single(t => t.WithRuby == token.WithRuby).BaseGeometry;
+        int leftEdge = (int)Math.Floor(geometry.MapPoint(new(bounds.Left, bounds.Center.Y)).X);
+        int split = (int)Math.Floor(geometry.MapPoint(token.ProgressPath!.At(.5, Fx.CursorAnchorMode.Baseline)).X);
+        Assert.True(StrokePixels(frame, leftEdge - 8, leftEdge).Blue > 0);
+        Assert.Equal(0, StrokePixels(frame, 0, split).Red);
+        Assert.True(StrokePixels(frame, split + 1, (int)geometry.MapPoint(new(bounds.Right, bounds.Center.Y)).X).Red > 0);
+    }
+
     [Theory]
     [InlineData(Split.Decorations)] [InlineData(Split.Glow)]
     public void 两态装饰的八部件重组与整体捕获一致(Split split)

@@ -54,6 +54,7 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
     /// <param name="lineEdges">按扫字线延到行两端之外（见 <see cref="BuildSungRegions"/>）。</param>
     /// <param name="featherRatio">元素解析后的羽化比例。</param>
     /// <param name="fontSizePx">行字号；带宽 = 比例 × 行字号。</param>
+    /// <param name="isolatedToken">启用 <paramref name="lineEdges"/> 且仅绘制单个元素的字形时，将其两端的遮罩延伸到剪裁边界。</param>
     /// <returns>由调用方释放的分区。</returns>
     /// <remarks>
     /// 演唱位置不夹值：x(t) = L + (R − L)(t − s)/(e − s)，遮罩 m(x) = clamp(0.5 + d(x(t) − x)/W, 0, 1)，只作用在元素自己的横向区间内；
@@ -61,13 +62,13 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
     /// 未定时、零宽、零长或时间与进度对不上的元素照硬切换处理。
     /// </remarks>
     internal static WipePartition BuildWipe(LyricFrameSample sample, ShapedLine shaped, float originX, SKRect bounds, bool lineEdges,
-        Func<TokenSample, double> featherRatio, float fontSizePx)
+        Func<TokenSample, double> featherRatio, float fontSizePx, bool isolatedToken = false)
     {
         if (!sample.HasTokens || !sample.TokensMatchLineText
             || !sample.Tokens.Any(token =>
                 token.Source == ProgressSource.FromToken && featherRatio(token) > 0d
                 || token.Bridge is { } bridge && featherRatio(BridgeSourceToken(bridge)) > 0d))
-            return new(BuildSungRegions(sample, shaped, originX, bounds, lineEdges));
+            return new(BuildSungRegions(sample, shaped, originX, bounds, lineEdges, isolatedToken));
 
         WipePartition wipe = new(new SKPath());
         foreach (TokenSample token in sample.Tokens)
@@ -78,7 +79,8 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
                 float bridgeLeft = originX + shaped.XAt(token.Utf16Start);
                 float bridgeRight = originX + shaped.XAt(token.Utf16End);
                 float low = MathF.Min(bridgeLeft, bridgeRight), high = MathF.Max(bridgeLeft, bridgeRight);
-                bool bridgeFirst = lineEdges && token.Utf16Start == 0, bridgeLast = lineEdges && token.Utf16End == shaped.Text.Length;
+                bool bridgeFirst = lineEdges && (isolatedToken || token.Utf16Start == 0);
+                bool bridgeLast = lineEdges && (isolatedToken || token.Utf16End == shaped.Text.Length);
                 if (bridgeFirst) low = Math.Min(low, bounds.Left);
                 if (bridgeLast) high = Math.Max(high, bounds.Right);
                 TokenSample sourceToken = BridgeSourceToken(bridge);
@@ -102,7 +104,8 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
             SkiaSceneGeometry.TokenWipeSpan span = SkiaSceneGeometry.ResolveTokenWipeSpan(shaped, token.Utf16Start, token.Utf16End);
             float advLeft = originX + span.AdvanceLeft, advRight = originX + span.AdvanceRight;
             float inkLeft = originX + span.InkLeft, inkRight = originX + span.InkRight;
-            bool first = lineEdges && token.Utf16Start == 0, last = lineEdges && token.Utf16End == shaped.Text.Length;
+            bool first = lineEdges && (isolatedToken || token.Utf16Start == 0);
+            bool last = lineEdges && (isolatedToken || token.Utf16End == shaped.Text.Length);
             float width = (float)(featherRatio(token) * fontSizePx);
             if (TokenSungPosition(token, sample.TimeUs, inkLeft, inkRight, width) is not { } position)
             {
@@ -345,6 +348,7 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
     /// <param name="originX">整行左端横坐标。</param>
     /// <param name="bounds">当前画布剪裁边界。</param>
     /// <param name="lineEdges">按扫字线延到行的两端之外：行首元素开唱后向左延到边界，行尾元素唱完后向右延到边界。</param>
+    /// <param name="isolatedToken">启用 <paramref name="lineEdges"/> 且仅绘制单个元素的字形时，开唱后向左延到剪裁边界，唱完后向右延到剪裁边界。</param>
     /// <returns>由调用方释放的已唱区域路径。</returns>
     /// <remarks>
     /// 未定时元素没有来源可靠的进度，即使后面的元素开始演唱，也不能用连续的
@@ -354,7 +358,7 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
     /// 不在字框边被竖直切开（P3 设计 §4）；两态装饰相同时不延，行两端字框外的填充溢出保持原样。
     /// </remarks>
     private static SKPath BuildSungRegions(
-        LyricFrameSample sample, ShapedLine shaped, float originX, SKRect bounds, bool lineEdges = false)
+        LyricFrameSample sample, ShapedLine shaped, float originX, SKRect bounds, bool lineEdges = false, bool isolatedToken = false)
     {
         SKPath regions = new();
         if (!sample.HasTokens || !sample.TokensMatchLineText)
@@ -372,8 +376,8 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
                     float bridgeRight = originX + shaped.XAt(token.Utf16End);
                     float low = MathF.Min(bridgeLeft, bridgeRight);
                     float high = MathF.Max(bridgeLeft, bridgeRight);
-                    if (lineEdges && token.Utf16Start == 0) low = Math.Min(low, bounds.Left);
-                    if (lineEdges && token.Utf16End == shaped.Text.Length) high = Math.Max(high, bounds.Right);
+                    if (lineEdges && (isolatedToken || token.Utf16Start == 0)) low = Math.Min(low, bounds.Left);
+                    if (lineEdges && (isolatedToken || token.Utf16End == shaped.Text.Length)) high = Math.Max(high, bounds.Right);
                     if (high > low)
                         regions.AddRect(new SKRect(low, bounds.Top, high, bounds.Bottom));
                 }
@@ -394,8 +398,8 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
             float reached = token.IsSung
                 ? advRight
                 : MakoKaraGenerator.Scripting.TextProgressPath.XAt(inkLeft, inkRight, token.Progress);
-            if (lineEdges && token.Utf16Start == 0) advLeft = Math.Min(advLeft, bounds.Left);
-            if (lineEdges && token.IsSung && token.Utf16End == shaped.Text.Length) reached = Math.Max(reached, bounds.Right);
+            if (lineEdges && (isolatedToken || token.Utf16Start == 0)) advLeft = Math.Min(advLeft, bounds.Left);
+            if (lineEdges && token.IsSung && (isolatedToken || token.Utf16End == shaped.Text.Length)) reached = Math.Max(reached, bounds.Right);
             if (reached > advLeft)
                 regions.AddRect(new SKRect(advLeft, bounds.Top, reached, bounds.Bottom));
         }

@@ -16,6 +16,8 @@ import { ImportLyricsDialog, PasteLyricsDialog, type ImportedReport } from './Ad
 import { ImportReportDialog } from './ImportReportDialog';
 import { lineActionItems, type LineAction, type LineActions } from './line-actions';
 import { LineList, statusCounts, type LineNote } from './LineList';
+import type { TemplateLibraryStore } from '../library/template-library-store';
+import { MetadataCreatorDialog } from './MetadataCreatorDialog';
 import { ResplitBranchDialog } from './ResplitDialogs';
 import { SourcesSheet } from './SourcesSheet';
 import { lineHasAnyTiming } from './timing-keymap';
@@ -29,6 +31,7 @@ const SHOW_TRANSLATIONS_KEY = 'mako.editor.showTranslationsInLineList';
  * 单行的操作（插入、复制、删除、重切、关联）在行编辑区标题栏的“行操作”里；右键一行在指针处弹出同样的菜单。
  */
 export function LinePane(props: {
+  library: TemplateLibraryStore;
   session: EditorSession;
   state: EditorState;
   onUndo: () => void;
@@ -45,7 +48,7 @@ export function LinePane(props: {
   const [resplitBranchOpen, setResplitBranchOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [menu, setMenu] = useState<{ lineId: string; at: { x: number; y: number } } | null>(null);
-  const [adding, setAdding] = useState<'import' | 'paste' | null>(null);
+  const [adding, setAdding] = useState<'import' | 'paste' | 'metadata' | null>(null);
   const [lastImport, setLastImport] = useState<ImportedReport | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [showTranslations, setShowTranslations] = useState(() => localStorage.getItem(SHOW_TRANSLATIONS_KEY) !== '0');
@@ -97,6 +100,8 @@ export function LinePane(props: {
   const notes = useLineNotes(state, isPrimary && showTranslations);
   const canImport = !!state.branches && session.supportsCommand('lyrics.importAsset');
   const canPaste = !!state.branches && session.supportsCommand('lyrics.appendText');
+  const canMetadata = !state.summary.isReadOnly && !!state.branches && session.supportsCommand('lyrics.addTranslationBranch')
+    && session.supportsCommand('lyrics.configureBranch') && session.supportsCommand('lyrics.applyTextDiff') && session.supportsCommand('lyrics.setTimeRange');
   const canAddLine = session.supportsCommand('lyrics.addLine');
   const counts = useMemo(() => statusCounts(state.lines), [state.lines]);
   const bulk = multi || marked.size > 1;
@@ -131,14 +136,15 @@ export function LinePane(props: {
         </MenuTrigger>
         <span className="spacer" />
         <MenuTrigger>
-          <IconButton icon="add" label="添加歌词" size="sm" isDisabled={!canImport && !canPaste && !lastImport} />
-          <Menu label="添加歌词" placement="bottom end" onAction={(id) => (id === 'report' ? setReportOpen(true) : setAdding(id as 'import' | 'paste'))}>
+          <IconButton icon="add" label="添加歌词" size="sm" isDisabled={!canImport && !canPaste && !canMetadata && !lastImport} />
+          <Menu label="添加歌词" placement="bottom end" onAction={(id) => (id === 'report' ? setReportOpen(true) : setAdding(id as 'import' | 'paste' | 'metadata'))}>
             <MenuItem id="import" icon="upload_file" disabled={!canImport}>
               导入文件…
             </MenuItem>
             <MenuItem id="paste" icon="content_paste" disabled={!canPaste}>
               粘贴文本…
             </MenuItem>
+            <MenuItem id="metadata" icon="text_fields" disabled={!canMetadata}>创建静态元数据…</MenuItem>
             <MenuItem id="report" icon="description" disabled={!lastImport}>
               查看上次导入报告
             </MenuItem>
@@ -322,6 +328,13 @@ export function LinePane(props: {
           actions.openLink(branchId);
         }}
       />
+      {adding === 'metadata' && <MetadataCreatorDialog session={session} state={state} library={props.library}
+        onClose={() => setAdding(null)} onOpenPage={(page, branchId) => {
+          if (page === 'orchestration') props.orchestration?.setBranch(branchId);
+          else props.appearance?.setTargets([{ kind: 'branch', branchId }]);
+          setAdding(null);
+          props.onOpenPage?.(page);
+        }} />}
       <ImportLyricsDialog
         session={session}
         state={state}

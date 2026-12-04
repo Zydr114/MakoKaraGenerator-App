@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Scripting;
+using static MakoKaraGenerator.Rendering.Skia.SkiaColors;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
@@ -44,7 +45,7 @@ public sealed partial class SkiaRenderPipeline
                     }
                     else if (source is GraphInputSource.BackgroundColor or GraphInputSource.BackgroundMedia)
                     {
-                        if (BackgroundInput(input, source, Background) is { } background) inputs.Add(input.Id, background);
+                        if (SkiaBackgroundFrameController.BackgroundInput(input, source, Background) is { } background) inputs.Add(input.Id, background);
                     }
                     else if (source == GraphInputSource.ResourceImage && images.TryGetValue(input.Id, out var image)) inputs.Add(input.Id, image);
                 }

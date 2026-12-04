@@ -5,6 +5,9 @@ using MakoKaraGenerator.Text;
 using SkiaSharp;
 using Fx = MakoKaraGenerator.Scripting;
 using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
+using static MakoKaraGenerator.Rendering.Skia.SkiaGradientFactory;
+using static MakoKaraGenerator.Rendering.Skia.SkiaWipeRenderer;
+using static MakoKaraGenerator.Rendering.Skia.SkiaTextWarpRenderer;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
@@ -13,7 +16,7 @@ public sealed partial class SkiaRenderPipeline
     private void ValidateNativePreparedFrame(PreparedRenderFrame? prepared)
     {
         if (prepared is null) return;
-        ValidateNativeOverlays(prepared);
+        _overlays.ValidateNativeOverlays(prepared);
         foreach (var transform in prepared.TokenTransforms) Matrix(transform.LocalMatrix);
         foreach (var transform in prepared.BaseTransforms) Matrix(transform.LocalMatrix);
         foreach (var transform in prepared.ClusterTransforms) Matrix(transform.LocalMatrix);
@@ -176,12 +179,12 @@ public sealed partial class SkiaRenderPipeline
         if (capture?.TokenId is null) using (WipePartition wipe = BuildWipe(sample, shaped, origin, canvas.LocalClipBounds, WipeEdges(lineStyle, capture),
             token => FeatherRatio(lineStyle, line, token), options.FontSizePx))
         {
-            DrawLineGlow(canvas, shaped, options, origin, baseline, lineStyle, antialias, remaining, capture);
-            DrawWiped(canvas, wipe, () => WipeStatesDiffer(lineStyle, capture) || line.Tokens.Any(token => token.StyleOverride is { } overlay
+            _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, lineStyle, antialias, remaining, capture);
+            _wipe.DrawWiped(canvas, wipe, () => WipeStatesDiffer(lineStyle, capture) || line.Tokens.Any(token => token.StyleOverride is { } overlay
                 && WipeStatesDiffer(ResolveElementStyle(lineStyle, overlay), capture)), capture, DrawRemaining);
             void DrawRemaining(bool sung)
             {
-                DrawLineGlow(canvas, shaped, options, origin, baseline, lineStyle, antialias, remaining, capture, state: sung);
+                _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, lineStyle, antialias, remaining, capture, state: sung);
                 canvas.Save();
                 foreach (TokenSample token in sample.Tokens)
                 {
@@ -231,13 +234,13 @@ public sealed partial class SkiaRenderPipeline
             {
                 canvas.Restore(); continue;
             }
-            DrawLineGlow(canvas, shaped, options, origin, baseline, style, antialias, partitions[index].DrawUnitIndices, capture);
+            _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, style, antialias, partitions[index].DrawUnitIndices, capture);
             using (WipePartition wipe = BuildWipe(tokenSample, shaped, origin, canvas.LocalClipBounds, WipeEdges(style, capture),
                 item => item.Index == index ? style.Wipe.FeatherRatio : FeatherRatio(lineStyle, line, item), options.FontSizePx))
             {
-                DrawWiped(canvas, wipe, () => WipeStatesDiffer(style, capture), capture, sung =>
+                _wipe.DrawWiped(canvas, wipe, () => WipeStatesDiffer(style, capture), capture, sung =>
                 {
-                    DrawLineGlow(canvas, shaped, options, origin, baseline, style, antialias, partitions[index].DrawUnitIndices, capture, state: sung);
+                    _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, style, antialias, partitions[index].DrawUnitIndices, capture, state: sung);
                     DrawStyledLine(canvas, shaped, options, origin, baseline,
                         sung ? style.SungColor : style.UnsungColor,
                         sung ? style.SungFill.Gradient : style.UnsungFill.Gradient,

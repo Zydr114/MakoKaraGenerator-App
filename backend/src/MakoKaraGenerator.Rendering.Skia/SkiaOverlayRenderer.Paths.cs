@@ -4,9 +4,9 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-public sealed partial class SkiaRenderPipeline
+internal sealed partial class SkiaOverlayRenderer
 {
-    private SvgVectorProgram VectorProgram(Fx.VectorVisual visual) => _svgEffects?.GetVector(visual.Vector, _device)
+    private SvgVectorProgram VectorProgram(Fx.VectorVisual visual) => svgEffects?.GetVector(visual.Vector, device)
         ?? throw new PreparedFrameException("SvgResourcesRequired", "SVG 图元需要当前场景的固定包资源。");
 
     private void ValidateNativeVector(Fx.VectorVisual visual)
@@ -18,7 +18,7 @@ public sealed partial class SkiaRenderPipeline
         foreach (var point in SvgCorners(bounds)) NativePoint(visual.UnitToWorld.Map(point), 0, positive: false);
     }
 
-    private OverlayImageLeases BorrowSvgInputs(RenderRequest request, ImageSurfaceBudgetFrame frameResources)
+    internal IDisposable BorrowSvgInputs(RenderRequest request, ImageSurfaceBudgetFrame frameResources)
     {
         List<IDisposable> leases = [];
         try
@@ -33,19 +33,19 @@ public sealed partial class SkiaRenderPipeline
                             foreach (var vector in paths.Paths.Select(path => path.Vector).Distinct())
                             {
                                 request.CancellationToken.ThrowIfCancellationRequested();
-                                leases.Add(OverlayOperation(frame, batch, "SvgVector", () => _svgEffects!.BorrowVectorInputs(vector, frameResources, _device)));
+                                leases.Add(OverlayOperation(frame, batch, "SvgVector", () => svgEffects!.BorrowVectorInputs(vector, frameResources, device)));
                             }
                             break;
                         case Fx.AtlasSpriteBatch atlas:
                             foreach (var sprite in atlas.Sprites.Select(item => item.Sprite).Distinct())
                             {
                                 request.CancellationToken.ThrowIfCancellationRequested();
-                                leases.Add(OverlayOperation(frame, batch, "SvgAtlas", () => _svgEffects!.GetSprite(sprite, _device).Borrow(frameResources)));
+                                leases.Add(OverlayOperation(frame, batch, "SvgAtlas", () => svgEffects!.GetSprite(sprite, device).Borrow(frameResources)));
                             }
                             break;
                     }
                 }
-            return new(leases);
+            return new OverlayImageLeases(leases);
         }
         catch { foreach (var lease in leases.AsEnumerable().Reverse()) lease.Dispose(); throw; }
     }
@@ -59,7 +59,7 @@ public sealed partial class SkiaRenderPipeline
             var program = VectorProgram(visual);
             Fx.Affine2 physical = SvgPhysicalMatrix(canvas.TotalMatrix, visual.UnitToWorld);
             SKRect bounds = SvgPhysicalBounds(program.Bounds, physical);
-            var limits = _surfaceBudget.Limits;
+
             if (bounds.Width > limits.MaximumPixelDimension || bounds.Height > limits.MaximumPixelDimension)
                 throw new PreparedFrameException("SvgRenderBudgetExceeded", "SVG 完整物理绘制区域超过固定边长预算。");
             double density = SvgMaximumScale(physical.A / program.Inspection.Viewport.Width,
@@ -150,7 +150,7 @@ public sealed partial class SkiaRenderPipeline
         (float)tint.Red, 0, 0, 0, 0, 0, (float)tint.Green, 0, 0, 0,
         0, 0, (float)tint.Blue, 0, 0, 0, 0, 0, (float)tint.Alpha, 0]);
 
-    private sealed class SvgRenderWorkBudget(long maximumOperations, long maximumFilterBytes)
+    internal sealed class SvgRenderWorkBudget(long maximumOperations, long maximumFilterBytes)
     {
         private long _operations, _filterBytes;
         internal void Charge(long operations, long filterBytes)

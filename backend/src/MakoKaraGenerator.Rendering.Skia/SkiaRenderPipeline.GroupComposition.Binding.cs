@@ -21,7 +21,7 @@ public sealed partial class SkiaRenderPipeline
         var external = _imageEffects!.GetImages(program.Handle);
         try
         {
-            foreach (var declaration in program.Graph.ActiveInputs(context, () => BackgroundMediaAvailable(request)))
+            foreach (var declaration in program.Graph.ActiveInputs(context, () => _backgroundFrames.BackgroundMediaAvailable(request)))
             {
                 request.CancellationToken.ThrowIfCancellationRequested();
                 var source = declaration.ChoiceParameter is { } choice ? declaration.Choices[binding.Binding.Parameters.GetEnum(choice)] : declaration.Source;
@@ -65,7 +65,7 @@ public sealed partial class SkiaRenderPipeline
                 }
                 else if (source is GraphInputSource.BackgroundColor or GraphInputSource.BackgroundMedia)
                 {
-                    if (BackgroundInput(declaration, source, Background) is { } background) inputs.Add(declaration.Id, background);
+                    if (SkiaBackgroundFrameController.BackgroundInput(declaration, source, Background) is { } background) inputs.Add(declaration.Id, background);
                 }
                 else if (source == GraphInputSource.ResourceImage && external.TryGetValue(declaration.Id, out var image)) inputs.Add(declaration.Id, image);
             }

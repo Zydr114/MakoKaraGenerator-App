@@ -1,6 +1,8 @@
 using MakoKaraGenerator.Core.Projects;
 using SkiaSharp;
 using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
+using static MakoKaraGenerator.Rendering.Skia.SkiaColors;
+using static MakoKaraGenerator.Rendering.Skia.SkiaTextWarpRenderer;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
@@ -48,7 +50,7 @@ public sealed partial class SkiaRenderPipeline
                     Math.Max(geometry.TopLeft.X + 1d, geometry.BottomRight.X),
                     Math.Max(geometry.TopLeft.Y + 1d, geometry.BottomRight.Y));
             var bounds = PreparedRenderFrame.WarpDecoratedBounds(sourceBounds, style);
-            DrawWarpedTextLayer(canvas, request, new MakoKaraGenerator.Scripting.V2.TextTarget.Mark(target), warpMapping,
+            _textWarp.DrawWarpedTextLayer(_device, _surfaceBudget, canvas, request, new MakoKaraGenerator.Scripting.V2.TextTarget.Mark(target), warpMapping,
                 bounds, resources ?? capture?.Budget, capture, Draw);
         }
         else Draw(canvas, capture);
@@ -117,7 +119,7 @@ public sealed partial class SkiaRenderPipeline
             if (isTextShape)
             {
                 var stateStyle = sungPass ? elapsedStyle : pendingStyle;
-                DrawLineGlow(source, shaped!, options, (float)geometry.OriginX, (float)geometry.BaselineY,
+                _overlays.DrawLineGlow(source, shaped!, options, (float)geometry.OriginX, (float)geometry.BaselineY,
                     stateStyle, request.Quality != RenderQuality.Draft, capture: sourceCapture);
                 var fill = sungPass ? stateStyle.SungFill : stateStyle.UnsungFill;
                 DrawStyledLine(source, shaped!, options, (float)geometry.OriginX, (float)geometry.BaselineY,

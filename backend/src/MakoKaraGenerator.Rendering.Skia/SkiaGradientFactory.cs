@@ -1,11 +1,12 @@
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
 using SkiaSharp;
+using static MakoKaraGenerator.Rendering.Skia.SkiaColors;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
 // 渐变着色（P3 设计 §5、§7.2）：参考框、硬边取样与按单字着色器。
-public sealed partial class SkiaRenderPipeline
+internal static class SkiaGradientFactory
 {
     /// <summary>采样渐变时的均匀取样点数；没有硬边的渐变照旧按这个数取样。</summary>
     private const int GradientSampleCount = 65;
@@ -13,12 +14,12 @@ public sealed partial class SkiaRenderPipeline
     /// <summary>整行坐标的横向范围；注音取所属底字整行的范围（P3 设计 §7.2），其余为自身整形宽度。</summary>
     /// <param name="Left">左端横坐标。</param>
     /// <param name="Width">宽度。</param>
-    private readonly record struct LineSpan(float Left, float Width);
+    internal readonly record struct LineSpan(float Left, float Width);
 
     /// <summary>
     /// 一次绘制的渐变着色：画布、整行坐标共用一个着色器；按单字坐标时每个绘制单元按自己的字框各建一个，随本对象释放。
     /// </summary>
-    private sealed class TextShading : IDisposable
+    internal sealed class TextShading : IDisposable
     {
         private readonly Func<ShapedDrawUnit, SKShader?>? _create;
         private Dictionary<ShapedDrawUnit, SKShader?>? _units;
@@ -74,7 +75,7 @@ public sealed partial class SkiaRenderPipeline
     /// 按单字为每个绘制单元的字框（字簇宽度 × 字体上升部到下降部）。
     /// </para>
     /// </remarks>
-    private static TextShading CreateTextShading(GradientSpec? gradient, ShapedLine shaped, float originX, float baselineY,
+    internal static TextShading CreateTextShading(GradientSpec? gradient, ShapedLine shaped, float originX, float baselineY,
         LyricStyle style, Composition composition, SKMatrix device, LineSpan? span = null, float? opacityOverride = null)
     {
         if (gradient is null || !GradientSupport.IsSupported(gradient)) return TextShading.None;
@@ -119,7 +120,7 @@ public sealed partial class SkiaRenderPipeline
         return descent > ascent ? (ascent, descent) : (-style.FontSizePx * 0.85f, style.FontSizePx * 0.15f);
     }
 
-    private static SKShader? CreateGradientShader(GradientSpec gradient, (float Left, float Top, float Width, float Height) box,
+    internal static SKShader? CreateGradientShader(GradientSpec gradient, (float Left, float Top, float Width, float Height) box,
         float opacity, SKMatrix device)
     {
         var (rectLeft, rectTop, width, height) = box;
@@ -248,7 +249,7 @@ public sealed partial class SkiaRenderPipeline
     }
 
     /// <summary>径向渐变的实际中心与半径须是有限 float 且半径不过小；超出时明确拒绝，不夹值。</summary>
-    private static void ValidateNativeGradient(GradientSpec gradient, ShapedLine shaped, LyricStyle style, Composition composition, LineSpan? span = null)
+    internal static void ValidateNativeGradient(GradientSpec gradient, ShapedLine shaped, LyricStyle style, Composition composition, LineSpan? span = null)
     {
         if (!float.IsFinite((float)(gradient.AngleDegrees * Math.PI / 180)))
             throw new PreparedFrameException("UnsupportedNativeStyleValues", "渐变角度超出后端有限精度范围。");

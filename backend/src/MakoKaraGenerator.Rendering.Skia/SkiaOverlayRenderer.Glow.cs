@@ -3,16 +3,17 @@ using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
 using SkiaSharp;
 using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
+using static MakoKaraGenerator.Rendering.Skia.SkiaColors;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-public sealed partial class SkiaRenderPipeline
+internal sealed partial class SkiaOverlayRenderer
 {
     // 外发光先聚合整体轮廓（字形加本态全部描边，D-P3-9），再过滤一次；与填充、材质 alpha 和唱词切分无关。
     // 遮罩是轮廓再外扩扩张量，最后减去轮廓本身：辉光从描边外缘起算，半透明描边下也不透出辉光。
     // 两态辉光相同（含已唱跟随）时，调用方在两遍之前整段画一次（state 为 null）；
     // 不同时改在每一遍的演唱裁剪内各画本态一次（state 为该遍的态），整段那一次不画（P3 设计 §4）。
-    private void DrawLineGlow(SKCanvas canvas, ShapedLine shaped, TextLayoutOptions options,
+    internal void DrawLineGlow(SKCanvas canvas, ShapedLine shaped, TextLayoutOptions options,
         float origin, float baseline, LyricStyle style, bool antialias,
         ImmutableArray<int> units = default, CapturePaint? capture = null, bool ruby = false, bool? state = null)
     {
@@ -45,8 +46,8 @@ public sealed partial class SkiaRenderPipeline
         {
             canvas.Save();
             bool spread = expanded && glow.SpreadPx > 0;
-            DrawOutline(canvas, shaped, options, origin, baseline, reach + (spread ? glow.SpreadPx : 0f),
-                spread ? SKStrokeJoin.Round : ToSkStrokeJoin(outline.OuterJoin), SKColors.White, antialias, units,
+            layoutEngine.DrawOutline(canvas, shaped, options, origin, baseline, reach + (spread ? glow.SpreadPx : 0f),
+                spread ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin), SKColors.White, antialias, units,
                 expanded ? SKBlendMode.SrcOver : SKBlendMode.DstOut);
             canvas.Restore();
         }

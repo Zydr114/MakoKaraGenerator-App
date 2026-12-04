@@ -6,15 +6,15 @@ using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-public sealed partial class SkiaRenderPipeline
+internal sealed partial class SkiaWipeRenderer
 {
     /// <summary>扫字线高亮的一个峰（P3 设计 §10.3）：中心相对绘制原点的横向偏移、半宽与所属元素的高亮参数。</summary>
-    private readonly record struct HighlightPeak(float Offset, float HalfWidth, WipeHighlightSpec Spec);
+    internal readonly record struct HighlightPeak(float Offset, float HalfWidth, WipeHighlightSpec Spec);
 
     // 正文与注音当前要叠的高亮峰。DrawSceneLine 为整行设置正文的峰、DrawRuby 为每段注音设置注音的峰，结束时恢复；
     // DrawStyledLine 按是否注音取用。渲染与捕获都在设备锁内串行，字段不会被并发改写。
-    private IReadOnlyList<HighlightPeak> _baseHighlight = [];
-    private IReadOnlyList<HighlightPeak> _rubyHighlight = [];
+    internal IReadOnlyList<HighlightPeak> BaseHighlight { get; set; } = [];
+    internal IReadOnlyList<HighlightPeak> RubyHighlight { get; set; } = [];
 
     // 高亮另画一遍：峰着色器只输出强度 h（放在 α），混合器按未预乘颜色把目标与高亮色混合并保持目标 α，
     // 0 普通、1 滤色、2 相加（与 WipeHighlightBlend 取值相同）。不改原有绘制，峰外像素不受影响。
@@ -50,12 +50,12 @@ public sealed partial class SkiaRenderPipeline
             ?? throw new PreparedFrameException("WipeHighlightShaderUnavailable", "扫字线高亮混合器无法编译：" + error));
 
     /// <summary>元素解析后的扫字样式：元素覆盖写了就叠到行样式上。</summary>
-    private static WipeSpec ElementWipe(LyricStyle lineStyle, LyricLine line, TokenSample token) =>
+    internal static WipeSpec ElementWipe(LyricStyle lineStyle, LyricLine line, TokenSample token) =>
         token.Index < line.Tokens.Length && line.Tokens[token.Index].StyleOverride?.Wipe is { } overlay
             ? overlay.Apply(lineStyle.Wipe) : lineStyle.Wipe;
 
     /// <summary>本装载里有脚本样式输出的元素准备后的扫字样式，按源元素 ID；底字输出优先于元素族。没有输出时为 null。</summary>
-    private static Dictionary<string, WipeSpec>? PreparedWipes(PreparedRenderFrame? prepared, string? binding)
+    internal static Dictionary<string, WipeSpec>? PreparedWipes(PreparedRenderFrame? prepared, string? binding)
     {
         if (prepared is null || binding is null || prepared.TokenStyles.IsEmpty && prepared.BaseStyles.IsEmpty) return null;
         Dictionary<string, WipeSpec>? wipes = null;
@@ -74,7 +74,7 @@ public sealed partial class SkiaRenderPipeline
     /// <param name="wipe">元素解析后的扫字样式。</param>
     /// <param name="fontSizePx">行字号；峰宽 = 比例 × 字号。</param>
     /// <returns>有元素正在演唱时只有它的峰；没有时取按时间外推后仍压到自己区间的元素的峰（滑入、滑出）。</returns>
-    private static IReadOnlyList<HighlightPeak> BuildHighlights(LyricFrameSample sample, ShapedLine shaped,
+    internal static IReadOnlyList<HighlightPeak> BuildHighlights(LyricFrameSample sample, ShapedLine shaped,
         Func<TokenSample, WipeSpec> wipe, float fontSizePx)
     {
         if (!sample.HasTokens || !sample.TokensMatchLineText) return Array.Empty<HighlightPeak>();
@@ -107,7 +107,7 @@ public sealed partial class SkiaRenderPipeline
     }
 
     /// <summary>一段注音的高亮峰，偏移相对注音左端；分段各按自己的进度，宽度按注音字号。</summary>
-    private static IReadOnlyList<HighlightPeak> BuildRubyHighlights(RubyLayout entry, LyricFrameSample sample, WipeHighlightSpec? spec)
+    internal static IReadOnlyList<HighlightPeak> BuildRubyHighlights(RubyLayout entry, LyricFrameSample sample, WipeHighlightSpec? spec)
     {
         if (spec is null) return Array.Empty<HighlightPeak>();
         List<HighlightPeak>? current = null, moving = null;
@@ -135,9 +135,9 @@ public sealed partial class SkiaRenderPipeline
     }
 
     /// <summary>本次绘制要叠的峰：只叠在填充与描边的颜色上，覆盖、材质基础外观、阴影与辉光部件不叠。</summary>
-    private IReadOnlyList<HighlightPeak> HighlightPeaks(bool ruby, CapturePaint? capture) =>
+    internal IReadOnlyList<HighlightPeak> HighlightPeaks(bool ruby, CapturePaint? capture) =>
         capture is { IsCoverage: true } or { MaterialFallback: not null } or { ShadowOnly: true } or { GlowOnly: true } ? []
-            : ruby ? _rubyHighlight : _baseHighlight;
+            : ruby ? RubyHighlight : BaseHighlight;
 
     /// <summary>
     /// 在已画好的一笔上叠高亮（P3 设计 §10.3）：每个峰裁到自己的横向范围，用峰着色器与混合器再画一遍同一形状。
@@ -146,7 +146,7 @@ public sealed partial class SkiaRenderPipeline
     /// <param name="peaks">要叠的峰；为空时什么也不画。</param>
     /// <param name="originX">峰偏移的基准（绘制原点）。</param>
     /// <param name="draw">用给定着色器与混合器重画形状；描边层里直接画矩形即可（混合器保持目标 α）。</param>
-    private static void ApplyHighlight(SKCanvas canvas, IReadOnlyList<HighlightPeak> peaks, float originX, Action<SKShader, SKBlender> draw)
+    internal static void ApplyHighlight(SKCanvas canvas, IReadOnlyList<HighlightPeak> peaks, float originX, Action<SKShader, SKBlender> draw)
     {
         if (peaks.Count == 0) return;
         SKRuntimeEffect peakEffect = HighlightPeakEffect.Value, blendEffect = HighlightBlendEffect.Value;

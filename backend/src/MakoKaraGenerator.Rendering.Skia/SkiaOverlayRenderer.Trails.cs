@@ -3,7 +3,7 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-public sealed partial class SkiaRenderPipeline
+internal sealed partial class SkiaOverlayRenderer
 {
     private static void DrawTrail(SKCanvas canvas, Fx.Trail trail, SKPaint paint, CancellationToken cancellationToken)
     {

@@ -14,14 +14,14 @@ public sealed partial class SkiaRenderPipeline
         private readonly RenderRequest _request;
         private readonly PreparedRenderFrame _prepared;
         private readonly ImageSurfaceBudgetFrame _resources;
-        private readonly SvgRenderWorkBudget _svgWork;
+        private readonly SkiaOverlayRenderer.SvgRenderWorkBudget _svgWork;
         private readonly SkiaGraphSurface _background;
         private readonly IDisposable _passLease;
         internal GroupCompositionBudget Work { get; }
         internal SceneEffectOwner Owner { get; }
 
         internal SceneBackdropFrame(SkiaRenderPipeline pipeline, RenderRequest request, ImageSurfaceBudgetFrame resources,
-            SvgRenderWorkBudget svgWork, SkiaGraphSurface background, GroupCompositionBudget work, SceneEffectOwner owner, IDisposable passLease)
+            SkiaOverlayRenderer.SvgRenderWorkBudget svgWork, SkiaGraphSurface background, GroupCompositionBudget work, SceneEffectOwner owner, IDisposable passLease)
         { _pipeline = pipeline; _request = request; _prepared = request.PreparedFrame!; _resources = resources;
             _svgWork = svgWork; _background = background; Work = work; Owner = owner; _passLease = passLease; }
 
@@ -50,10 +50,10 @@ public sealed partial class SkiaRenderPipeline
                         if (batch.ItemCount == 0) continue;
                         // A -> B -> A remains in original order. Charge actual
                         // replay primitives/points for all six closed kinds.
-                        OverlayOperation(_prepared, batch, "BackdropReplay", () =>
+                        SkiaOverlayRenderer.OverlayOperation(_prepared, batch, "BackdropReplay", () =>
                         {
                             work.Replay(batch); work.Pass();
-                            _pipeline.DrawOverlayBatch(canvas, _request, _prepared, batch, paint, _resources, _svgWork);
+                            _pipeline._overlays.DrawOverlayBatch(canvas, _request, _prepared, batch, paint, _resources, _svgWork);
                             return true;
                         });
                     }
@@ -68,7 +68,7 @@ public sealed partial class SkiaRenderPipeline
     }
 
     private SceneBackdropFrame? CaptureSceneBackdrop(SKSurface main, RenderRequest request,
-        ImageSurfaceBudgetFrame resources, SvgRenderWorkBudget svgWork)
+        ImageSurfaceBudgetFrame resources, SkiaOverlayRenderer.SvgRenderWorkBudget svgWork)
     {
         SceneEffectOwner? owner = FindSceneBackdropOwner(request);
         if (owner is null) return null;

@@ -3,9 +3,9 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-public sealed partial class SkiaRenderPipeline
+internal sealed partial class SkiaOverlayRenderer
 {
-    private SvgAtlasPage AtlasPage(Fx.AtlasSprite sprite) => _svgEffects?.GetSprite(sprite.Sprite, _device)
+    private SvgAtlasPage AtlasPage(Fx.AtlasSprite sprite) => svgEffects?.GetSprite(sprite.Sprite, device)
         ?? throw new PreparedFrameException("SvgResourcesRequired", "SVG atlas 需要当前场景的固定包资源。");
     private void ValidateNativeAtlasSprite(Fx.AtlasSprite sprite)
     {
@@ -14,7 +14,7 @@ public sealed partial class SkiaRenderPipeline
         if (!FiniteSvgBounds(content) || content.Left < 1 || content.Top < 1 || content.Right > page.Image.Width - 1
             || content.Bottom > page.Image.Height - 1 || page.PaddingPx < 1 || page.Image.Handle == nint.Zero)
             throw new PreparedFrameException("SvgAtlasInvalid", "固定 SVG atlas 必须具备完整页、真实内容区域及透明 padding。");
-        if (_device is not CpuSkiaRenderDevice && (!page.MipmapsRequested || !page.IsTextureBacked || !ReferenceEquals(page.Device, _device)))
+        if (device is not CpuSkiaRenderDevice && (!page.MipmapsRequested || !page.IsTextureBacked || !ReferenceEquals(page.Device, device)))
             throw new PreparedFrameException("SvgAtlasMipUnavailable", "当前 GPU 设备缺少真实上传的 mip atlas，不能降成普通图片。");
         foreach (var point in SvgCorners(AtlasPageInUnit(page))) NativePoint(sprite.UnitToWorld.Map(point), 0, positive: false);
     }

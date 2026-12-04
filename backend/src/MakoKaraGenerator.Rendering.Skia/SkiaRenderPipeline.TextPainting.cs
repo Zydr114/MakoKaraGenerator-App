@@ -3,6 +3,9 @@ using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
 using SkiaSharp;
 using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
+using static MakoKaraGenerator.Rendering.Skia.SkiaGradientFactory;
+using static MakoKaraGenerator.Rendering.Skia.SkiaColors;
+using static MakoKaraGenerator.Rendering.Skia.SkiaWipeRenderer;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
@@ -63,14 +66,14 @@ public sealed partial class SkiaRenderPipeline
             if (shadow is not null)
             {
                 capture?.MarkDrawn(canvas);
-                DrawOutline(canvas, shaped, options, originX, baselineY, outline.TotalWidthPx, ToSkStrokeJoin(outline.OuterJoin),
+                _geometry.LayoutEngine.DrawOutline(canvas, shaped, options, originX, baselineY, outline.TotalWidthPx, SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin),
                     SKColors.White, antialias, drawUnitIndices, SKBlendMode.SrcOver, shadow);
             }
             if (capture?.ShadowOnly == true) return;
         }
 
         // 扫字线高亮在本态填充与各圈描边画完后各叠一遍（P3 设计 §10.3）；没有峰时绘制与之前完全相同。
-        var peaks = HighlightPeaks(rubyGlyph, capture);
+        var peaks = _wipe.HighlightPeaks(rubyGlyph, capture);
         if (style.Unsung.Strokes is { IsEnabled: true } strokes)
             DrawStrokes(canvas, shaped, options, originX, baselineY, strokes, style, composition, device, antialias, drawUnitIndices, capture, lineSpan, peaks);
 
@@ -156,7 +159,7 @@ public sealed partial class SkiaRenderPipeline
                     regionColored || !shading.IsEmpty ? SKColors.White : ToSkColorWithOpacity(spec.Color ?? RgbaColor.Transparent, style.Opacity), antialias,
                     SKPaintStyle.Stroke, reach[index] * 2f,
                     shader: regionColored ? null : shading.Shared,
-                    strokeJoin: ToSkStrokeJoin(spec.Join),
+                    strokeJoin: SkiaTextLayoutEngine.ToSkStrokeJoin(spec.Join),
                     blendMode: index == strokes.Count - 1 ? SKBlendMode.SrcOver : SKBlendMode.Src,
                     drawUnitIndices: drawUnitIndices, unitShader: shading.UnitShader);
             }
@@ -167,7 +170,7 @@ public sealed partial class SkiaRenderPipeline
                 _geometry.LayoutEngine.DrawLine(canvas, shaped, options, originX, baselineY, cut, antialias,
                     blendMode: SKBlendMode.DstOut, drawUnitIndices: drawUnitIndices);
             else
-                DrawOutline(canvas, shaped, options, originX, baselineY, strokes[0].WidthPx, ToSkStrokeJoin(strokes[0].Join),
+                _geometry.LayoutEngine.DrawOutline(canvas, shaped, options, originX, baselineY, strokes[0].WidthPx, SkiaTextLayoutEngine.ToSkStrokeJoin(strokes[0].Join),
                     cut, antialias, drawUnitIndices, SKBlendMode.DstOut);
             // 描边层里只有描边：高亮直接画满峰的范围，混合器保持目标 α，没有描边的地方不变（P3 设计 §10.3）。
             if (!regionColored)
@@ -202,7 +205,7 @@ public sealed partial class SkiaRenderPipeline
         float radius = (outline.IsEnabled ? outline.TotalWidthPx : 0f) + (spread ? shadowSpec.SpreadPx : 0f);
         if (!float.IsFinite(radius) || !float.IsFinite(radius * 2f))
             throw new PreparedFrameException("UnsupportedNativeStyleValues", "阴影外扩张超出后端有限像素范围，不能夹值。");
-        SKStrokeJoin join = spread ? SKStrokeJoin.Round : ToSkStrokeJoin(outline.OuterJoin);
+        SKStrokeJoin join = spread ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin);
 
         using var blur = shadowSpec.BlurRadiusPx > 0f ? SKImageFilter.CreateBlur(shadowSpec.BlurRadiusPx, shadowSpec.BlurRadiusPx) : null;
         if (shadowSpec.BlurRadiusPx > 0f && blur is null)
@@ -227,7 +230,7 @@ public sealed partial class SkiaRenderPipeline
                 using var layerPaint = new SKPaint { ImageFilter = blur, Color = SKColors.White.WithAlpha(alphaByte) };
                 int layer = canvas.SaveLayer(layerPaint);
                 canvas.Translate(shadowSpec.OffsetXPx, shadowSpec.OffsetYPx);
-                DrawOutline(canvas, shaped, options, originX, baselineY, radius, join, SKColors.White, antialias,
+                _geometry.LayoutEngine.DrawOutline(canvas, shaped, options, originX, baselineY, radius, join, SKColors.White, antialias,
                     drawUnitIndices, SKBlendMode.SrcOver, shader: shading.Shared, unitShader: shading.UnitShader);
                 canvas.RestoreToCount(layer);
             }
@@ -235,7 +238,7 @@ public sealed partial class SkiaRenderPipeline
             {
                 int saved = canvas.Save();
                 canvas.Translate(shadowSpec.OffsetXPx, shadowSpec.OffsetYPx);
-                DrawOutline(canvas, shaped, options, originX, baselineY, radius, join, SKColors.White, antialias,
+                _geometry.LayoutEngine.DrawOutline(canvas, shaped, options, originX, baselineY, radius, join, SKColors.White, antialias,
                     drawUnitIndices, SKBlendMode.SrcOver, shader: shading.Shared, unitShader: shading.UnitShader);
                 canvas.RestoreToCount(saved);
             }
@@ -253,7 +256,7 @@ public sealed partial class SkiaRenderPipeline
             using var layerPaint = new SKPaint { ImageFilter = blur, ColorFilter = tint };
             int layer = canvas.SaveLayer(layerPaint);
             canvas.Translate(shadowSpec.OffsetXPx, shadowSpec.OffsetYPx);
-            DrawOutline(canvas, shaped, options, originX, baselineY, radius, join, SKColors.White, antialias,
+            _geometry.LayoutEngine.DrawOutline(canvas, shaped, options, originX, baselineY, radius, join, SKColors.White, antialias,
                 drawUnitIndices, SKBlendMode.SrcOver);
             canvas.RestoreToCount(layer);
         }
@@ -261,26 +264,11 @@ public sealed partial class SkiaRenderPipeline
         {
             int saved = canvas.Save();
             canvas.Translate(shadowSpec.OffsetXPx, shadowSpec.OffsetYPx);
-            DrawOutline(canvas, shaped, options, originX, baselineY, radius, join, solidColor, antialias,
+            _geometry.LayoutEngine.DrawOutline(canvas, shaped, options, originX, baselineY, radius, join, solidColor, antialias,
                 drawUnitIndices, SKBlendMode.SrcOver);
             canvas.RestoreToCount(saved);
         }
     }
-
-    /// <summary>画字形向外扩 <paramref name="radius"/> 的实心轮廓（整体轮廓或某一圈的外缘）；半径为 0 时就是字形本身。</summary>
-    private void DrawOutline(SKCanvas canvas, ShapedLine shaped, TextLayoutOptions options, float originX, float baselineY,
-        float radius, SKStrokeJoin join, SKColor color, bool antialias, ImmutableArray<int> drawUnitIndices,
-        SKBlendMode blendMode, SKImageFilter? imageFilter = null, SKShader? shader = null, Func<ShapedDrawUnit, SKShader?>? unitShader = null)
-        => _geometry.LayoutEngine.DrawLine(canvas, shaped, options, originX, baselineY, color, antialias,
-            radius > 0f ? SKPaintStyle.StrokeAndFill : SKPaintStyle.Fill, radius * 2f, shader: shader, imageFilter: imageFilter,
-            strokeJoin: join, blendMode: blendMode, drawUnitIndices: drawUnitIndices, unitShader: unitShader);
-
-    private static SKStrokeJoin ToSkStrokeJoin(StrokeJoin join) => join switch
-    {
-        StrokeJoin.Miter => SKStrokeJoin.Miter,
-        StrokeJoin.Bevel => SKStrokeJoin.Bevel,
-        _ => SKStrokeJoin.Round,
-    };
 
     private static SKImageFilter? CreateTextShadow(ShadowSpec? spec, float styleOpacity, bool shadowOnly)
     {

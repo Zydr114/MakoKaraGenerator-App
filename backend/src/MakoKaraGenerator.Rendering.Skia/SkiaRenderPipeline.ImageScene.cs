@@ -127,7 +127,7 @@ public sealed partial class SkiaRenderPipeline
     private GraphRect IncludeOriginalGlowBounds(RenderRequest request, SceneDrawItem item, GraphRect bounds, ImageSurfaceBudgetFrame resources)
     {
         var prepared = request.PreparedFrame!;
-        var projection = _warpProjectionBudgets.GetValue(resources, static _ => new());
+        var projection = _textWarp.ProjectionBudget(resources);
         if (item.Line is { } line)
         {
             var sources = StaticStyleProjection.LoadedSourceStyles(request.Project, prepared.HierarchyScene);
@@ -188,10 +188,6 @@ public sealed partial class SkiaRenderPipeline
         _ => throw new PreparedFrameException("InvalidPreparedImageEffectTarget", "没有此目标的真实字形部件。"),
     };
     private static GraphRect Union(GraphRect a, GraphRect b) => new(Math.Min(a.Left, b.Left), Math.Min(a.Top, b.Top), Math.Max(a.Right, b.Right), Math.Max(a.Bottom, b.Bottom));
-    private static PreparedFrameException GroupImageEffectUnsupported() => new("GroupImageEffectUnsupported",
-        "R3 Core 当前不执行父组图像效果；请将组图绑定留到 R3.1 父级合成阶段。");
-    private static bool IsRuby(SceneColorPart part) => part is SceneColorPart.RubyStroke or SceneColorPart.RubyOuterStroke
-        or SceneColorPart.RubyShadow or SceneColorPart.RubyFill or SceneColorPart.RubyGlow;
     private static bool IsStrokePart(SceneColorPart part) => part is SceneColorPart.BaseStroke or SceneColorPart.RubyStroke
         or SceneColorPart.BaseOuterStroke or SceneColorPart.RubyOuterStroke;
     private unsafe bool IsEmptyOriginalSurface(SkiaGraphSurface surface, ImageObjectState state, CancellationToken cancellationToken)

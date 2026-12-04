@@ -8,18 +8,19 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-public sealed partial class SkiaRenderPipeline
+internal sealed class SkiaTextWarpRenderer
 {
     private readonly ConditionalWeakTable<ImageSurfaceBudgetFrame, TextGeometryProjectionBudget> _warpProjectionBudgets = new();
 
-    private static bool HasEffectiveWarp(TextGeometryMapping? mapping)
+    internal static bool HasEffectiveWarp(TextGeometryMapping? mapping)
         => mapping?.Steps.OfType<TextGeometryMapping.Grid>().Any(static grid => !grid.Warp.IsIdentity) == true;
 
     /// <summary>
     /// 将一次文字绘制先在源坐标中光栅化，再用带源坐标的精确三角网格绘制到目标画布。
     /// 纹理坐标使用局部表面的像素坐标；表面外沿留出透明 gutter，避免线性采样把边缘颜色带入邻接三角。
     /// </summary>
-    private void DrawWarpedTextLayer(SKCanvas target, RenderRequest request, TextTarget textTarget,
+    internal void DrawWarpedTextLayer(ISkiaRenderDevice device, ImageSurfaceBudgetSession surfaceBudget,
+        SKCanvas target, RenderRequest request, TextTarget textTarget,
         TextGeometryMapping mapping, Rect2 sourceBounds, ImageSurfaceBudgetFrame? resources, CapturePaint? capture, Action<SKCanvas, CapturePaint?> drawSource)
     {
         request.CancellationToken.ThrowIfCancellationRequested();
@@ -57,9 +58,9 @@ public sealed partial class SkiaRenderPipeline
                 finally { target.Restore(); }
                 return;
             }
-            using var ownFrame = resources is null ? _surfaceBudget.BeginFrame() : null;
+            using var ownFrame = resources is null ? surfaceBudget.BeginFrame() : null;
             var budget = resources ?? ownFrame!;
-            var mesh = mapping.ProjectRectangle(sourceBounds, _warpProjectionBudgets.GetValue(budget, static _ => new()),
+            var mesh = mapping.ProjectRectangle(sourceBounds, ProjectionBudget(budget),
                 request.CancellationToken);
             if (mesh.TriangleCount == 0) return;
 
@@ -70,12 +71,12 @@ public sealed partial class SkiaRenderPipeline
             double left = pixelLeft / density, top = pixelTop / density;
             double width = Math.Ceiling(sourceBounds.Right * density) + gutter - pixelLeft;
             double height = Math.Ceiling(sourceBounds.Bottom * density) + gutter - pixelTop;
-            if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0 || width > _surfaceBudget.Limits.MaximumPixelDimension
-                || height > _surfaceBudget.Limits.MaximumPixelDimension)
+            if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0 || width > surfaceBudget.Limits.MaximumPixelDimension
+                || height > surfaceBudget.Limits.MaximumPixelDimension)
                 throw new PreparedFrameException("WarpSurfaceBudgetExceeded", "文字网格源表面尺寸超过固定上限。");
             long bytes = checked((long)width * (long)height * 4);
             using var reservation = budget.Reserve(1, bytes, "WarpTextSource");
-            using var surface = _device.CreateSurface(new SKImageInfo((int)width, (int)height, SKColorType.Bgra8888, SKAlphaType.Premul));
+            using var surface = device.CreateSurface(new SKImageInfo((int)width, (int)height, SKColorType.Bgra8888, SKAlphaType.Premul));
             request.CancellationToken.ThrowIfCancellationRequested();
             surface.Canvas.ClipRect(new(0, 0, (float)width, (float)height));
             surface.Canvas.Clear(SKColors.Transparent);
@@ -85,7 +86,7 @@ public sealed partial class SkiaRenderPipeline
                 new(true, true, true, false, SceneCaptureRegion.FillAndStroke), null);
             drawSource(surface.Canvas, sourceCapture with { Budget = budget, PixelBytes = bytes });
             request.CancellationToken.ThrowIfCancellationRequested();
-            _device.FlushAndSubmit(surface);
+            device.FlushAndSubmit(surface);
             request.CancellationToken.ThrowIfCancellationRequested();
             using var image = surface.Snapshot()
                 ?? throw new PreparedFrameException("WarpSurfaceSnapshotFailed", "文字网格源表面无法建立纹理快照。");
@@ -168,7 +169,7 @@ public sealed partial class SkiaRenderPipeline
     }
 
     /// <summary>准备帧映射最后一步固定为原始 world matrix；主画布已应用该矩阵时只保留局部步骤。</summary>
-    private static TextGeometryMapping WithoutWorld(TextGeometryMapping mapping)
+    internal static TextGeometryMapping WithoutWorld(TextGeometryMapping mapping)
     {
         if (mapping.Steps.IsEmpty) return mapping;
         var last = mapping.Steps[^1];
@@ -177,7 +178,7 @@ public sealed partial class SkiaRenderPipeline
             : mapping;
     }
 
-    private static Rect2 TextSourceBounds(ShapedLine shaped, float origin, float baseline,
+    internal static Rect2 TextSourceBounds(ShapedLine shaped, float origin, float baseline,
         ImmutableArray<int> drawUnitIndices)
     {
         IEnumerable<ShapedDrawUnit> units = drawUnitIndices.IsDefault
@@ -208,5 +209,29 @@ public sealed partial class SkiaRenderPipeline
             top = baseline + selected.Min(static unit => unit.Ascent); bottom = baseline + selected.Max(static unit => unit.Descent);
         }
         return new(left, top, Math.Max(right, left), Math.Max(bottom, top));
+    }
+
+    internal TextGeometryProjectionBudget ProjectionBudget(ImageSurfaceBudgetFrame frame)
+        => _warpProjectionBudgets.GetValue(frame, static _ => new());
+
+    internal static bool HasOnlyRubyWarp(TokenGeometrySample? geometry)
+        => geometry is not null && geometry.Clusters.Any(static cluster => cluster.Target.RubyId is not null
+            && HasEffectiveWarp(cluster.Geometry.Mapping))
+            && geometry.Clusters.Where(static cluster => cluster.Target.RubyId is null)
+                .All(static cluster => cluster.Geometry.Mapping is { } mapping && WithoutWorld(mapping).IsIdentity);
+
+    internal static IEnumerable<ImmutableArray<TextClusterGeometrySample>> MappingRuns(IEnumerable<TextClusterGeometrySample> clusters)
+    {
+        var run = ImmutableArray.CreateBuilder<TextClusterGeometrySample>();
+        foreach (var cluster in clusters.OrderBy(static item => item.Target.UnitIndex))
+        {
+            if (run.Count > 0 && run[0].Geometry.Mapping != cluster.Geometry.Mapping)
+            {
+                yield return run.ToImmutable();
+                run.Clear();
+            }
+            run.Add(cluster);
+        }
+        if (run.Count > 0) yield return run.ToImmutable();
     }
 }

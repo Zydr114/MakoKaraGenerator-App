@@ -3,27 +3,24 @@ using MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-public sealed partial class SkiaRenderPipeline
+internal sealed class SkiaImageEffectsFactory(ISceneImageCapture capture, Action<RenderRequest> validateRequest)
 {
-    /// <summary>合成本帧一个真实目标的完整有序实例链，保留之前的替换范围；不调用脚本，不写主画布。</summary>
-    /// <remarks>调用者负责依次执行各图、提供前一 TargetColor 及保留其产物；正式父子调度后续接入。</remarks>
-    public SkiaGraphSurface CompositeSceneImageEffectChain(RenderRequest request, IReadOnlyList<SceneImageEffectResult> results,
-        SceneImageGraphProgram lastProgram, SkiaGraphSurface below, ImageSurfaceBudgetFrame? surfaceBudget = null, double opacity = 1)
+    internal SkiaGraphSurface CompositeSceneImageEffectChain(RenderRequest request, IReadOnlyList<SceneImageEffectResult> results,
+        SceneImageGraphProgram lastProgram, SkiaGraphSurface below, ImageSurfaceBudgetSession session,
+        ImageSurfaceBudgetFrame? surfaceBudget, double opacity)
     {
-        ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(results); ArgumentNullException.ThrowIfNull(lastProgram);
-        ArgumentNullException.ThrowIfNull(below); ObjectDisposedException.ThrowIf(_disposed, this);
         request.CancellationToken.ThrowIfCancellationRequested();
         if (results.Count == 0 || results.Any(result => result is null)) throw new PreparedFrameException("ImageEffectChainEmpty", "合成需要本帧完整实例链。");
         var owner = results[^1].Binding;
         try
         {
-            ValidateRequestOnce(request);
+            validateRequest(request);
             if (request.PreparedFrame is not { } prepared || !prepared.ImageEffects.Where(binding => binding.Binding.Target == owner.Binding.Target)
                 .SequenceEqual(results.Select(result => result.Binding)))
                 throw new PreparedFrameException("ImageEffectChainBindingMismatch", "合成链必须按本帧实际顺序包含该目标所有实例。");
             if (owner.Binding.Graph != lastProgram.Handle)
                 throw new PreparedFrameException("ImageEffectResourceMismatch", "最后图不是绑定的固定修订和导出。");
-            using var ownFrame = surfaceBudget is null ? _surfaceBudget.BeginFrame() : null;
+            using var ownFrame = surfaceBudget is null ? session.BeginFrame() : null;
             return lastProgram.Graph.CompositeChain(results.Select(result => result.GraphResult).ToArray(), below,
                 surfaceBudget ?? ownFrame!, opacity, request.CancellationToken);
         }
@@ -36,26 +33,15 @@ public sealed partial class SkiaRenderPipeline
         }
     }
 
-    /// <summary>执行本帧真实绑定，产出调用方拥有的图结果；不向主画布自动合成，不调用作者代码。</summary>
-    /// <param name="request">匹配的固定准备帧和输出密度。</param><param name="binding">本准备帧的真实实例请求。</param>
-    /// <param name="program">帧外固定资源／已编译图及显式捕获配方。</param>
-    /// <param name="externalInputs">由调用者提供的下层／包图片及显式外部媒体；未提供媒体／底色时捕获真实工程背景，不补缺失默认。</param>
-    /// <param name="previousTarget">同目标上一实例产物；null 表示捕获处理前目标，借用不释放。</param>
-    /// <param name="surfaceBudget">本帧共享活动账；null 时自建本次调用的帧账，产物仍保留会话计费。</param>
-    public SceneImageEffectResult ExecuteSceneImageEffect(RenderRequest request, PreparedImageEffectBinding binding,
+    internal SceneImageEffectResult ExecuteSceneImageEffect(RenderRequest request, PreparedImageEffectBinding binding,
         SceneImageGraphProgram program, IReadOnlyDictionary<string, SkiaGraphInput> externalInputs, SkiaGraphSurface? previousTarget,
-        ImageSurfaceBudgetFrame? surfaceBudget = null)
+        ImageSurfaceBudgetFrame resources, SkiaBackgroundFrameController backgrounds)
     {
-        ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(binding); ArgumentNullException.ThrowIfNull(program);
-        ArgumentNullException.ThrowIfNull(externalInputs); ObjectDisposedException.ThrowIf(_disposed, this);
-        using var ownFrame = surfaceBudget is null ? _surfaceBudget.BeginFrame() : null;
-        using var backgroundScope = BeginBackgroundFrameScope(request); // 可用性判断与捕获共用本帧背景，不重复取帧
-        var resources = surfaceBudget ?? ownFrame!;
         ImageSurfaceReservations? externalReservations = null;
         List<SkiaGraphSurface> captures = []; bool transferred = false;
         try
         {
-            request.CancellationToken.ThrowIfCancellationRequested(); ValidateRequestOnce(request);
+            request.CancellationToken.ThrowIfCancellationRequested(); validateRequest(request);
             if (request.PreparedFrame is not { } prepared || !prepared.ImageEffects.Contains(binding))
                 throw new PreparedFrameException("ImageEffectBindingUnavailable", "执行请求必须属于本帧实际脚本输出。");
             if (binding.Binding.Graph != program.Handle)
@@ -74,7 +60,7 @@ public sealed partial class SkiaRenderPipeline
                 dx, dy, binding.Binding.Parameters, request.TransparentBackground)
                 { Uniforms = binding.Binding.Uniforms, Transforms = binding.Binding.Transforms };
             program.Graph.ValidateFrameBindings(context, request.CancellationToken);
-            var declarations = program.Graph.ActiveInputs(context, () => BackgroundMediaAvailable(request), externalInputs);
+            var declarations = program.Graph.ActiveInputs(context, () => backgrounds.BackgroundMediaAvailable(request), externalInputs);
             if (previousTarget is not null && program.HasPerInputRecipes && declarations.Any(input =>
                 (input.ChoiceParameter is { } parameter ? input.Choices[binding.Binding.Parameters.GetEnum(parameter)] : input.Source) == GraphInputSource.TargetColor))
                 throw new PreparedFrameException("ImageEffectCaptureReassemblyPending", "逐输入配方须从真实部件重新组装，不能将上一张整体产物替代全部输入；混合配方协调器尚未接入。");
@@ -106,7 +92,7 @@ public sealed partial class SkiaRenderPipeline
                 if (source is GraphInputSource.BackgroundMedia or GraphInputSource.BackgroundColor)
                 {
                     // 必需背景媒体缺失时留空，由唯一图执行器旁路并报告；可选的以工程底色代替。
-                    if (BackgroundInput(declaration, source, Background) is not { } background) continue;
+                    if (SkiaBackgroundFrameController.BackgroundInput(declaration, source, Background) is not { } background) continue;
                     inputs.Add(declaration.Id, background); Charge(background.Surface);
                 }
             }
@@ -125,7 +111,7 @@ public sealed partial class SkiaRenderPipeline
                         double width = Math.Ceiling(program.Bounds.Right * dx) - Math.Floor(program.Bounds.Left * dx);
                         double height = Math.Ceiling(program.Bounds.Bottom * dy) - Math.Floor(program.Bounds.Top * dy);
                         CheckBudget(handles.Count + 1, bytes + width * height * 4);
-                        surface = CaptureSceneTarget(request, target, recipe, source, program.Bounds, program.Graph.Plan.Budget, resources);
+                        surface = capture.CaptureSceneTarget(request, target, recipe, source, program.Bounds, program.Graph.Plan.Budget, resources);
                         captures.Add(surface);
                     }
                     Charge(surface); reusedCaptures.Add((source, recipe), surface);
@@ -138,7 +124,7 @@ public sealed partial class SkiaRenderPipeline
             {
                 if (!reused.TryGetValue(kind, out var background))
                 {
-                    background = CaptureSceneBackground(request, kind, program.Bounds, program.Graph.Plan.Budget, resources);
+                    background = capture.CaptureSceneBackground(request, kind, program.Bounds, program.Graph.Plan.Budget, resources);
                     reused.Add(kind, background); if (background is not null) captures.Add(background);
                 }
                 return background;
@@ -165,4 +151,16 @@ public sealed partial class SkiaRenderPipeline
         }
         finally { externalReservations?.Dispose(); if (!transferred) foreach (var capture in captures) capture.Dispose(); }
     }
+
+    private static PreparedFrameException GroupImageEffectUnsupported() => new("GroupImageEffectUnsupported",
+        "R3 Core 当前不执行父组图像效果；请将组图绑定留到 R3.1 父级合成阶段。");
+}
+
+internal interface ISceneImageCapture
+{
+    SkiaGraphSurface CaptureSceneTarget(RenderRequest request, SceneCaptureTarget target, SceneCaptureRecipe recipe,
+        GraphInputSource source, GraphRect bounds, GraphExecutionBudget budget, ImageSurfaceBudgetFrame? surfaceBudget);
+
+    SkiaGraphSurface? CaptureSceneBackground(RenderRequest request, GraphInputSource source, GraphRect bounds,
+        GraphExecutionBudget budget, ImageSurfaceBudgetFrame? surfaceBudget);
 }

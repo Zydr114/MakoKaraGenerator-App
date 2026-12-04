@@ -1,10 +1,11 @@
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
 using SkiaSharp;
+using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-public sealed partial class SkiaRenderPipeline
+internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
 {
     /// <summary>
     /// 仅供测试：两态画出来相同时也走过渡带合成（P3 设计 §10.1 互补测试点）。默认关闭，两态相同时按硬切换只分两块。
@@ -15,7 +16,7 @@ public sealed partial class SkiaRenderPipeline
     /// 一组绘制的扫字分区（P3 设计 §10.1）：已唱硬区、过渡带，以及过渡带内的遮罩 m（1 为已唱，0 为未唱）。
     /// 羽化为 0 时只有硬区，与 <see cref="BuildSungRegions"/> 的结果相同。
     /// </summary>
-    private sealed class WipePartition(SKPath sung) : IDisposable
+    internal sealed class WipePartition(SKPath sung) : IDisposable
     {
         /// <summary>已唱硬区（m = 1）。</summary>
         public SKPath Sung { get; } = sung;
@@ -33,7 +34,7 @@ public sealed partial class SkiaRenderPipeline
     /// 遮罩的一段：<see cref="Constant"/> 为空时在 <see cref="Rect"/> 内沿横向线性，<see cref="Full"/> 处 m = 1、<see cref="Empty"/> 处 m = 0，
     /// 两端之外夹到 0～1；否则整段取该常数。
     /// </summary>
-    private readonly record struct WipePiece(SKRect Rect, float Full, float Empty, float? Constant = null);
+    internal readonly record struct WipePiece(SKRect Rect, float Full, float Empty, float? Constant = null);
 
     private static TokenSample BridgeSourceToken(TokenUntimedBridge bridge) =>
         new(bridge.SourceTokenIndex, bridge.SourceUtf16Start, bridge.SourceUtf16Length,
@@ -59,7 +60,7 @@ public sealed partial class SkiaRenderPipeline
     /// 行首元素之前、行尾元素之后的延伸部分取区间端点处的 m（P3 设计 §10.1 第 1～5 条）。
     /// 未定时、零宽、零长或时间与进度对不上的元素照硬切换处理。
     /// </remarks>
-    private static WipePartition BuildWipe(LyricFrameSample sample, ShapedLine shaped, float originX, SKRect bounds, bool lineEdges,
+    internal static WipePartition BuildWipe(LyricFrameSample sample, ShapedLine shaped, float originX, SKRect bounds, bool lineEdges,
         Func<TokenSample, double> featherRatio, float fontSizePx)
     {
         if (!sample.HasTokens || !sample.TokensMatchLineText
@@ -201,7 +202,7 @@ public sealed partial class SkiaRenderPipeline
     /// 两侧的材质不同而绘制描述里的种子描边相同，不延伸时字框外的描边总归未唱一侧。
     /// 拆侧填充照旧只看装饰，保持已有填充材质的输出。
     /// </remarks>
-    private static bool WipeEdges(LyricStyle style, CapturePaint? capture) => style.DecorationsDifferByState
+    internal static bool WipeEdges(LyricStyle style, CapturePaint? capture) => style.DecorationsDifferByState
         || capture is { Part: SceneColorPart.BaseStroke or SceneColorPart.RubyStroke } && (capture.RequestedSungPass is not null || capture.SungOnly);
 
     /// <summary>
@@ -211,7 +212,7 @@ public sealed partial class SkiaRenderPipeline
     /// 拆侧部件的两侧总按不同处理：两侧一边是材质、一边是原样或另一材质，外观相同也不能只按已唱硬区切开，两侧都要画到过渡带。
     /// 只取已唱覆盖时两遍总是不同（带内为字形覆盖 × m）；其他覆盖两遍都画白色，只有两态装饰的形状不同时才不同。
     /// </remarks>
-    private static bool WipeStatesDiffer(LyricStyle style, CapturePaint? capture) => capture switch
+    internal static bool WipeStatesDiffer(LyricStyle style, CapturePaint? capture) => capture switch
     {
         { RequestedSungPass: not null } => true,
         { SungOnly: true } => true,
@@ -232,7 +233,7 @@ public sealed partial class SkiaRenderPipeline
     /// 过渡带沿横向各外扩 1 个设备像素后从两块硬区里扣掉，外扩进来的像素 m 正好是 0 或 1，三块互补，没有缝也没有重叠。
     /// 拆侧部件（<see cref="CapturePaint.RequestedSungPass"/>）只画本侧：本侧硬区 ∪ 过渡带，带内按全覆盖处理（P3 设计 §10.2 第 1 条）。
     /// </remarks>
-    private void DrawWiped(SKCanvas canvas, WipePartition wipe, Func<bool> statesDiffer, CapturePaint? capture, Action<bool> pass)
+    internal void DrawWiped(SKCanvas canvas, WipePartition wipe, Func<bool> statesDiffer, CapturePaint? capture, Action<bool> pass)
     {
         if (wipe.Band.Count == 0 || !ForceWipeBand && !statesDiffer())
         {
@@ -334,5 +335,116 @@ public sealed partial class SkiaRenderPipeline
             }
             canvas.RestoreToCount(maskLayer);
         }
+    }
+
+    /// <summary>
+    /// 按每个已定时元素的实际进度建立已唱区域。
+    /// </summary>
+    /// <param name="sample">时刻采样结果。</param>
+    /// <param name="shaped">整行布局结果。</param>
+    /// <param name="originX">整行左端横坐标。</param>
+    /// <param name="bounds">当前画布剪裁边界。</param>
+    /// <param name="lineEdges">按扫字线延到行的两端之外：行首元素开唱后向左延到边界，行尾元素唱完后向右延到边界。</param>
+    /// <returns>由调用方释放的已唱区域路径。</returns>
+    /// <remarks>
+    /// 未定时元素没有来源可靠的进度，即使后面的元素开始演唱，也不能用连续的
+    /// 整行裁切区域把它填成已唱色。各元素仍共享同一次整行整形的坐标。
+    /// 元素文本拼不回行文本时不推算逐字高亮。
+    /// 两态装饰不同时调用方传 <paramref name="lineEdges"/>：字框外的描边、阴影、辉光在行首、行尾随扫字线切换，
+    /// 不在字框边被竖直切开（P3 设计 §4）；两态装饰相同时不延，行两端字框外的填充溢出保持原样。
+    /// </remarks>
+    private static SKPath BuildSungRegions(
+        LyricFrameSample sample, ShapedLine shaped, float originX, SKRect bounds, bool lineEdges = false)
+    {
+        SKPath regions = new();
+        if (!sample.HasTokens || !sample.TokensMatchLineText)
+        {
+            return regions;
+        }
+
+        foreach (TokenSample token in sample.Tokens)
+        {
+            if (token.Source != ProgressSource.FromToken)
+            {
+                if (token.Bridge is { IsHardSung: true })
+                {
+                    float bridgeLeft = originX + shaped.XAt(token.Utf16Start);
+                    float bridgeRight = originX + shaped.XAt(token.Utf16End);
+                    float low = MathF.Min(bridgeLeft, bridgeRight);
+                    float high = MathF.Max(bridgeLeft, bridgeRight);
+                    if (lineEdges && token.Utf16Start == 0) low = Math.Min(low, bounds.Left);
+                    if (lineEdges && token.Utf16End == shaped.Text.Length) high = Math.Max(high, bounds.Right);
+                    if (high > low)
+                        regions.AddRect(new SKRect(low, bounds.Top, high, bounds.Bottom));
+                }
+
+                continue;
+            }
+
+            if (token.Progress <= 0d)
+            {
+                continue;
+            }
+
+            TokenWipeSpan span = ResolveTokenWipeSpan(shaped, token.Utf16Start, token.Utf16End);
+            float advLeft = originX + span.AdvanceLeft;
+            float advRight = originX + span.AdvanceRight;
+            float inkLeft = originX + span.InkLeft;
+            float inkRight = originX + span.InkRight;
+            float reached = token.IsSung
+                ? advRight
+                : MakoKaraGenerator.Scripting.TextProgressPath.XAt(inkLeft, inkRight, token.Progress);
+            if (lineEdges && token.Utf16Start == 0) advLeft = Math.Min(advLeft, bounds.Left);
+            if (lineEdges && token.IsSung && token.Utf16End == shaped.Text.Length) reached = Math.Max(reached, bounds.Right);
+            if (reached > advLeft)
+                regions.AddRect(new SKRect(advLeft, bounds.Top, reached, bounds.Bottom));
+        }
+
+        return regions;
+    }
+
+    private void ClipSungRegions(SKCanvas canvas, SKPath regions, bool sung)
+    {
+        var operation = sung ? SKClipOperation.Intersect : SKClipOperation.Difference;
+        if (!usesVulkanClip())
+        {
+            canvas.ClipPath(regions, operation, antialias: false);
+            return;
+        }
+        // Ganesh can round analytic intersect and difference edges in opposite
+        // directions. Both passes must use the same integer set of device pixels.
+        using var devicePath = new SKPath(regions);
+        devicePath.Transform(canvas.TotalMatrix);
+        using var clipBounds = new SKRegion(canvas.DeviceClipBounds);
+        using var pixels = new SKRegion();
+        pixels.SetPath(devicePath, clipBounds);
+        canvas.ClipRegion(pixels, operation);
+    }
+
+    /// <summary>
+    /// 注音分段的扫字分区（P3 设计 §10.1 第 6 条）；没有过渡带时为空，照原来的硬切换绘制。
+    /// </summary>
+    /// <param name="state">分段采样：分段有时间时用分段时间，跟随元素时用元素时间。</param>
+    /// <param name="timeUs">帧时刻。</param>
+    /// <param name="start">分段区间的起点（进度 0）。</param>
+    /// <param name="end">分段区间的终点（进度 1）。</param>
+    /// <param name="width">带宽。</param>
+    /// <param name="bounds">分段的裁剪框（首段左延、末段右延到画布边界）。</param>
+    /// <param name="before">首段：起点之前取起点处的 m。</param>
+    /// <param name="after">末段且两态装饰不同：终点之后取终点处的 m；否则终点之后是未唱。</param>
+    internal static WipePartition? FeatheredSegment(RubyTextSegmentSample state, long timeUs, float start, float end, float width,
+        SKRect bounds, bool before, bool after)
+    {
+        if (state.Source == ProgressSource.Unavailable
+            || SungPosition(state.Time, state.Progress, timeUs, start, end, width) is not { } position)
+            return null;
+        WipePartition wipe = new(new SKPath());
+        AddRamp(wipe, bounds, start, end, position, width);
+        if (before) AddConstant(wipe, new(bounds.Left, bounds.Top, start, bounds.Bottom), Mask(start));
+        if (after) AddConstant(wipe, new(end, bounds.Top, bounds.Right, bounds.Bottom), Mask(end));
+        if (wipe.Band.Count != 0) return wipe;
+        wipe.Dispose();
+        return null;
+        float Mask(float x) => Math.Clamp(.5f + (position - x) / width, 0f, 1f);
     }
 }

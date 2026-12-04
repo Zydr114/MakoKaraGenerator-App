@@ -17,7 +17,7 @@ public sealed partial class SkiaRenderPipeline
     private readonly record struct KnownEmptyParts(bool Ruby, bool Stroke, bool Shadow, bool OuterStroke)
     {
         /// <summary>注音部件（含注音材质）一律可跳；描边只跳原样部件，描边材质仍按自身区域执行。</summary>
-        internal bool Contains(SceneColorPart part, bool material) => Ruby && IsRuby(part)
+        internal bool Contains(SceneColorPart part, bool material) => Ruby && CapturePaint.IsRuby(part)
             || Stroke && !material && part is SceneColorPart.BaseStroke or SceneColorPart.RubyStroke
             || (Stroke || OuterStroke) && part is SceneColorPart.BaseOuterStroke or SceneColorPart.RubyOuterStroke
             || Shadow && part is SceneColorPart.BaseShadow or SceneColorPart.RubyShadow;

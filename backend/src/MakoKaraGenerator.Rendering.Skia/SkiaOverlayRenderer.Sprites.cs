@@ -4,9 +4,9 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-public sealed partial class SkiaRenderPipeline
+internal sealed partial class SkiaOverlayRenderer
 {
-    private SkiaGraphSurface SpriteImage(Fx.Sprite sprite) => _imageEffects?.GetSpriteImage(sprite.Image)
+    private SkiaGraphSurface SpriteImage(Fx.Sprite sprite) => imageEffects?.GetSpriteImage(sprite.Image)
         ?? throw new PreparedFrameException("SpriteResourcesRequired", "精灵需要帧外固定图片集合，不能在帧内读文件或忽略输出。");
     private static SKMatrix SpriteMatrix(Fx.Sprite sprite) => new((float)sprite.UnitToWorld.A, (float)sprite.UnitToWorld.C, (float)sprite.UnitToWorld.Tx,
         (float)sprite.UnitToWorld.B, (float)sprite.UnitToWorld.D, (float)sprite.UnitToWorld.Ty, 0, 0, 1);
@@ -23,7 +23,7 @@ public sealed partial class SkiaRenderPipeline
         if ((float)source.Right <= (float)source.Left || (float)source.Bottom <= (float)source.Top)
             throw new PreparedFrameException("UnsupportedNativeOverlay", "精灵裁片低于后端精度，不能静默绘制空图。");
     }
-    private static T OverlayOperation<T>(PreparedRenderFrame frame, Fx.OverlayBatch batch, string operation, Func<T> action)
+    internal static T OverlayOperation<T>(PreparedRenderFrame frame, Fx.OverlayBatch batch, string operation, Func<T> action)
     {
         try { return action(); }
         catch (OperationCanceledException) { throw; }
@@ -37,7 +37,7 @@ public sealed partial class SkiaRenderPipeline
             throw owner.Failure(frame.TimeUs, code, error);
         }
     }
-    private OverlayImageLeases BorrowSpriteImages(RenderRequest request, ImageSurfaceBudgetFrame resources)
+    internal IDisposable BorrowSpriteImages(RenderRequest request, ImageSurfaceBudgetFrame resources)
     {
         List<IDisposable> leases = [];
         try
@@ -58,7 +58,7 @@ public sealed partial class SkiaRenderPipeline
         foreach (var sprite in batch.Sprites)
         {
             request.CancellationToken.ThrowIfCancellationRequested();
-            var image = SpriteImage(sprite).ImageForDevice(_device, out var raster); var tint = sprite.Tint;
+            var image = SpriteImage(sprite).ImageForDevice(device, out var raster); var tint = sprite.Tint;
             try
             {
                 using var shader = _spriteProgram!.CreateShader(image, sprite.Source, request.CancellationToken);

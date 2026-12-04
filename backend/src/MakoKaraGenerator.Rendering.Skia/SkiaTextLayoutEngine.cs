@@ -4,6 +4,7 @@ using MakoKaraGenerator.Core.Text;
 using MakoKaraGenerator.Text;
 using SkiaSharp;
 using SkiaSharp.HarfBuzz;
+using MakoKaraGenerator.Core.Projects;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
@@ -747,4 +748,19 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
 
         public override string ToString() => Typeface.FamilyName;
     }
+
+    /// <summary>画字形向外扩 <paramref name="radius"/> 的实心轮廓（整体轮廓或某一圈的外缘）；半径为 0 时就是字形本身。</summary>
+    internal void DrawOutline(SKCanvas canvas, ShapedLine shaped, TextLayoutOptions options, float originX, float baselineY,
+        float radius, SKStrokeJoin join, SKColor color, bool antialias, ImmutableArray<int> drawUnitIndices,
+        SKBlendMode blendMode, SKImageFilter? imageFilter = null, SKShader? shader = null, Func<ShapedDrawUnit, SKShader?>? unitShader = null)
+        => DrawLine(canvas, shaped, options, originX, baselineY, color, antialias,
+            radius > 0f ? SKPaintStyle.StrokeAndFill : SKPaintStyle.Fill, radius * 2f, shader: shader, imageFilter: imageFilter,
+            strokeJoin: join, blendMode: blendMode, drawUnitIndices: drawUnitIndices, unitShader: unitShader);
+
+    internal static SKStrokeJoin ToSkStrokeJoin(StrokeJoin join) => join switch
+    {
+        StrokeJoin.Miter => SKStrokeJoin.Miter,
+        StrokeJoin.Bevel => SKStrokeJoin.Bevel,
+        _ => SKStrokeJoin.Round,
+    };
 }

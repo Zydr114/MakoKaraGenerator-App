@@ -1,11 +1,20 @@
 using SkiaSharp;
 using Fx = MakoKaraGenerator.Scripting;
+using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-public sealed partial class SkiaRenderPipeline
+internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device, SkiaTextLayoutEngine layoutEngine,
+    SceneImageEffectResources? imageEffects, SceneSvgEffectResources? svgEffects, GraphExecutionBudget limits) : IDisposable
 {
-    private void ValidateNativeOverlays(PreparedRenderFrame prepared)
+    private readonly SceneSpriteProgram? _spriteProgram = imageEffects is { HasSpriteImages: true } ? new() : null;
+
+    public void Dispose() => _spriteProgram?.Dispose();
+
+    internal SvgRenderWorkBudget BeginSvgWork() => new(svgEffects?.MaximumFrameOperations ?? 200_000,
+        svgEffects?.MaximumFrameFilterBytes ?? 128L * 1024 * 1024);
+
+    internal void ValidateNativeOverlays(PreparedRenderFrame prepared)
     {
         foreach (var batch in prepared.OverlayBatches)
             OverlayOperation(prepared, batch, batch is Fx.SpriteBatch ? "Sprite" : "Overlay", () =>
@@ -51,7 +60,7 @@ public sealed partial class SkiaRenderPipeline
     }
     private static SKColor OverlayColor(Fx.ColorRgba color) => new(OverlayByte(color.Red), OverlayByte(color.Green), OverlayByte(color.Blue), OverlayByte(color.Alpha));
     private static byte OverlayByte(double value) => checked((byte)Math.Round(value * 255));
-    private void DrawOverlays(SKCanvas canvas, RenderRequest request, Fx.OverlayLayer layer,
+    internal void DrawOverlays(SKCanvas canvas, RenderRequest request, Fx.OverlayLayer layer,
         ImageSurfaceBudgetFrame resources, SvgRenderWorkBudget svgWork)
     {
         if (request.PreparedFrame is not { } frame) return;
@@ -62,7 +71,7 @@ public sealed partial class SkiaRenderPipeline
             DrawOverlayBatch(canvas, request, frame, batch, paint, resources, svgWork);
         }
     }
-    private void DrawOverlayBatch(SKCanvas canvas, RenderRequest request, PreparedRenderFrame frame, Fx.OverlayBatch batch,
+    internal void DrawOverlayBatch(SKCanvas canvas, RenderRequest request, PreparedRenderFrame frame, Fx.OverlayBatch batch,
         SKPaint paint, ImageSurfaceBudgetFrame resources, SvgRenderWorkBudget svgWork)
     {
         request.CancellationToken.ThrowIfCancellationRequested();

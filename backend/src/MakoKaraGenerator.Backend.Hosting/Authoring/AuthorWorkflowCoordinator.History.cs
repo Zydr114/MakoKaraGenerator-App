@@ -4,12 +4,12 @@ using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
-public sealed partial class ProjectSessionRegistry
+internal sealed partial class AuthorWorkflowCoordinator
 {
     private sealed record AuthorSourceHistoryDocument(int SchemaVersion, AuthorSourceRevisionDto[] Revisions);
 
     /// <summary>在所有权和精确草稿修订锁内读取保留源码历史；游标必须仍然保留。</summary>
-    public async Task<BackendOperationResult<AuthorSourceRevisionsResponse>> ReadAuthorSourceRevisionsAsync(
+    internal async Task<BackendOperationResult<AuthorSourceRevisionsResponse>> ReadAuthorSourceRevisionsAsync(
         string clientId, string draftId, string expectedDraftRevision, string? afterSourceRevision = null,
         int? limit = null, CancellationToken cancellationToken = default)
     {
@@ -18,10 +18,10 @@ public sealed partial class ProjectSessionRegistry
         if (afterSourceRevision is not null && !ValidRevision(afterSourceRevision)) return AuthorReject<AuthorSourceRevisionsResponse>(BackendErrorCode.InvalidRequest, "源码历史游标无效。", "afterSourceRevision");
         int count = limit ?? 100;
         if (count is < 1 or > 100) return AuthorReject<AuthorSourceRevisionsResponse>(BackendErrorCode.InvalidRequest, "历史页大小必须在1至100之间。", "limit");
-        if (!TemplateLibrary.BeginTemplateOperation()) return TemplateLibraryCoordinator.TemplateClosing<AuthorSourceRevisionsResponse>();
+        if (!BeginOperation()) return Closing<AuthorSourceRevisionsResponse>();
         try
         {
-            using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _authorStop?.Token ?? CancellationToken.None);
+            using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _authorStop.Token);
             var locked = await LockAuthorDraftAsync(clientId, draftId, lifetime.Token).ConfigureAwait(false);
             using var lease = locked.Lease;
             if (locked.Error is { } draftError) return BackendOperationResult<AuthorSourceRevisionsResponse>.Rejected(draftError);
@@ -38,7 +38,7 @@ public sealed partial class ProjectSessionRegistry
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         { return AuthorReject<AuthorSourceRevisionsResponse>(BackendErrorCode.ProjectLoadFailed, "作者源码历史无法读取。", "sourceRevisions", "AuthorSourceHistoryInvalid"); }
-        finally { TemplateLibrary.EndTemplateOperation(); }
+        finally { EndOperation(); }
     }
 
     private string AuthorSourceHistoryPath(string draftId) => Path.Combine(_authorRoot!, draftId, "source-history.json");
@@ -72,7 +72,7 @@ public sealed partial class ProjectSessionRegistry
     {
         Dictionary<string, AuthorSourceRevisionDto> revisions = ReadAuthorSourceHistory(document).Revisions.ToDictionary(item => item.SourceRevision, StringComparer.Ordinal);
         if (package is not null && !revisions.ContainsKey(package.Revision))
-            revisions.Add(package.Revision, new(package.Revision, packageExisted ? null : ServerTimeUtc));
+            revisions.Add(package.Revision, new(package.Revision, packageExisted ? null : timeProvider.GetUtcNow()));
         AuthorCompilationSummaryDto? summary = compilation ?? document.LastCompilation;
         if (summary is not null && revisions.TryGetValue(summary.SourceRevision, out AuthorSourceRevisionDto? revision)
             && (revision.Compilation is null || revision.Compilation.CompletedAtUtc <= summary.CompletedAtUtc))

@@ -308,8 +308,8 @@ public sealed partial class ProjectSessionRegistry
                 throw new IOException("报告固定来源合同无效。");
             if (input.SourceKind == "authorDraft" && (response.ProjectSessionId is not null
                 || response.AuthorValidationInput is not { } author || author.DraftId != input.SourceId
-                || author.SourceRevision != input.SourceRevision || !ValidDraftId(author.DraftId)
-                || !ValidRevision(author.DraftRevision) || !ValidRevision(author.SourceRevision)
+                || author.SourceRevision != input.SourceRevision || !AuthorWorkflowCoordinator.ValidDraftId(author.DraftId)
+                || !AuthorWorkflowCoordinator.ValidRevision(author.DraftRevision) || !AuthorWorkflowCoordinator.ValidRevision(author.SourceRevision)
                 || author.SampleId is not (TemplatePreviewLimits.SingleLineSampleId or TemplatePreviewLimits.MultiLineSampleId)
                 || string.IsNullOrWhiteSpace(author.TargetKey) || input.FramesPerOutput != ScriptSampleValidator.FramesPerOutput
                 || input.CanvasWidth != 640 || input.CanvasHeight != 360 || input.FrameRateNumerator != 30
@@ -370,7 +370,7 @@ public sealed partial class ProjectSessionRegistry
         }
     }
 
-    private sealed class InlineValidationProgress(BackendJob job) : IProgress<BackendJobProgressDto>
+    internal sealed class InlineValidationProgress(BackendJob job) : IProgress<BackendJobProgressDto>
     { public void Report(BackendJobProgressDto value) => job.ReportProgress(value); }
 
     private sealed class ValidationWork(ProjectSnapshot snapshot, string profile, int framesPerOutput, IDisposable? audio,

@@ -14,7 +14,7 @@ public sealed partial class ProjectSessionRegistry
         _renderBackends = configuration;
     }
 
-    private sealed record TaskRenderSelection<TExecutor>(TExecutor Executor, string? RenderBackend);
+    internal sealed record TaskRenderSelection<TExecutor>(TExecutor Executor, string? RenderBackend);
 
     private async Task<BackendOperationResult<TaskRenderSelection<TExecutor>>> SelectTaskRenderBackendAsync<TExecutor>(
         TExecutor executor, string? requested, CancellationToken cancellationToken = default) where TExecutor : class
@@ -35,7 +35,7 @@ public sealed partial class ProjectSessionRegistry
         return BackendOperationResult<TaskRenderSelection<TExecutor>>.Success(new(selectable.WithRenderBackend(backend), backend));
     }
 
-    private static BackendErrorResponse InvalidRenderBackend() =>
+    internal static BackendErrorResponse InvalidRenderBackend() =>
         new(BackendErrorCode.InvalidRequest, "renderBackend必须为cpu、gpu或null。", "renderBackend");
 
     private static BackendErrorResponse RenderBackendUnavailable() =>

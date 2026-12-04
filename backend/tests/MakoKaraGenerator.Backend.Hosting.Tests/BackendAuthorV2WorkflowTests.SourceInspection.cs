@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MakoKaraGenerator.Backend.Contracts;
@@ -101,7 +100,7 @@ public sealed partial class BackendAuthorV2WorkflowTests
                 current.DraftRevision, current.CurrentSourceRevision, cancellation.Token);
             cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await pending);
-            Assert.Equal(0, fixture.Registry.TemplateLibrary.ActiveOperationCount);
+            Assert.Equal(0, fixture.Registry.AuthorWorkflows.ActiveOperationCount);
         }
         finally { gate.Dispose(); }
         Assert.True((await InspectAsync(fixture, initial.CurrentSourceRevision)).Accepted);
@@ -112,10 +111,10 @@ public sealed partial class BackendAuthorV2WorkflowTests
         {
             Task<BackendOperationResult<AuthorSourceInspectionResponse>> pending = stopping.Registry.InspectAuthorSourceAsync(
                 "client", stoppingDraft.DraftId, stoppingDraft.DraftRevision, stoppingDraft.CurrentSourceRevision);
-            PrivateField<CancellationTokenSource>(stopping.Registry, "_authorStop").Cancel();
+            stopping.Registry.AuthorWorkflows.StopAccepting();
             var stopped = await pending;
             Assert.Equal(BackendErrorCode.SessionClosing, stopped.Error!.Code);
-            Assert.Equal(0, stopping.Registry.TemplateLibrary.ActiveOperationCount);
+            Assert.Equal(0, stopping.Registry.AuthorWorkflows.ActiveOperationCount);
         }
         finally { stoppingGate.Dispose(); }
     }
@@ -343,9 +342,8 @@ public sealed partial class BackendAuthorV2WorkflowTests
         Assert.Equal(snapshot.Draft, File.ReadAllBytes(Path.Combine(DraftDirectory(fixture), "draft.json")));
         Assert.Equal(snapshot.History, File.ReadAllBytes(Path.Combine(DraftDirectory(fixture), "source-history.json")));
     }
-    private static string DraftDirectory(Fixture fixture) => Path.Combine(PrivateField<string>(fixture.Registry, "_authorRoot"), fixture.DraftId);
+    private static string DraftDirectory(Fixture fixture) => Path.Combine(fixture.Registry.AuthorWorkflows.RootPath!, fixture.DraftId);
     private static string[] AllResourceFiles(Fixture fixture) => Directory.GetFiles(Path.Combine(Path.GetDirectoryName(
-        PrivateField<string>(fixture.Registry, "_authorRoot"))!, "..", "resources"), "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
-    private static KeyedAsyncLockTable AuthorGates(Fixture fixture) => PrivateField<KeyedAsyncLockTable>(fixture.Registry, "_authorDraftLocks");
-    private static T PrivateField<T>(object value, string field) => (T)value.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(value)!;
+        fixture.Registry.AuthorWorkflows.RootPath!)!, "..", "resources"), "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
+    private static KeyedAsyncLockTable AuthorGates(Fixture fixture) => fixture.Registry.AuthorWorkflows.DraftLocks;
 }

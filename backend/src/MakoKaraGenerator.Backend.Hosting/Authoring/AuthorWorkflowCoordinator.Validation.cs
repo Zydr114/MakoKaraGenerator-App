@@ -8,10 +8,10 @@ using MakoKaraGenerator.Runtime.Hosting.Authoring;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
-public sealed partial class ProjectSessionRegistry
+internal sealed partial class AuthorWorkflowCoordinator
 {
-    public const string AuthorValidationProfile = "author-script-sample-v1";
-    public Task<BackendOperationResult<JobResponse>> StartAuthorValidationAsync(string clientId, string draftId,
+    internal const string AuthorValidationProfile = "author-script-sample-v1";
+    internal Task<BackendOperationResult<JobResponse>> StartAuthorValidationAsync(string clientId, string draftId,
         AuthorValidationJobRequest request, CancellationToken cancellationToken = default) =>
         RunAuthorMutationAsync(clientId, draftId, request.Metadata, "POST /api/v1/drafts/validation-jobs",
             request with { Metadata = null }, document => StartAuthorValidationCoreAsync(clientId, document, request, cancellationToken), cancellationToken);
@@ -20,15 +20,16 @@ public sealed partial class ProjectSessionRegistry
         AuthorValidationJobRequest request, CancellationToken cancellationToken)
     {
         if (request.RenderBackend is not (null or "cpu" or "gpu"))
-            return BackendOperationResult<JobResponse>.Rejected(InvalidRenderBackend());
-        if (_validationExecutor is null)
+            return BackendOperationResult<JobResponse>.Rejected(ProjectSessionRegistry.InvalidRenderBackend());
+        var services = jobs.ValidationServices();
+        if (services.Executor is null)
             return AuthorReject<JobResponse>(BackendErrorCode.TaskUnavailable, "作者验证Worker未部署固定Runtime验证能力。", "worker");
-        var selection = await SelectTaskRenderBackendAsync(_validationExecutor, request.RenderBackend, cancellationToken).ConfigureAwait(false);
+        var selection = await jobs.SelectBackend(services.Executor, request.RenderBackend, cancellationToken).ConfigureAwait(false);
         if (!selection.Accepted) return BackendOperationResult<JobResponse>.Rejected(selection.Error!);
         if (selection.Response!.Executor is not IBackendRuntimeValidationExecutor { RuntimeValidationAvailable: true } runtimeExecutor)
             return AuthorReject<JobResponse>(BackendErrorCode.TaskUnavailable, "作者验证Worker未部署固定Runtime验证能力。", "worker");
         request = request with { RenderBackend = selection.Response.RenderBackend };
-        if (_validationOptions is null || _validationReports is null || _taskScheduler is null)
+        if (services.Reports is null || services.Scheduler is null)
             return AuthorReject<JobResponse>(BackendErrorCode.TaskUnavailable, "正式验证任务尚未配置。", "validation");
         if (!string.Equals(document.DraftRevision, request.ExpectedDraftRevision, StringComparison.Ordinal))
             return AuthorReject<JobResponse>(BackendErrorCode.RevisionConflict, "作者草稿修订已经改变，请重新读取草稿。", "expectedDraftRevision");
@@ -38,7 +39,7 @@ public sealed partial class ProjectSessionRegistry
         {
             AuthorDraftConfigurationDocument saved = document.Configuration ?? DefaultConfiguration(document);
             EffectPackageContents package = await LoadPackageAsync(document.DraftId, saved.SourceRevision,
-                _authorStop?.Token ?? CancellationToken.None).ConfigureAwait(false);
+                _authorStop.Token).ConfigureAwait(false);
             ScriptConfiguration configuration = BuildConfiguration(package, saved);
             if (request.RenderBackend != "gpu")
                 return AuthorReject<JobResponse>(BackendErrorCode.CommandNotSupported,
@@ -51,15 +52,15 @@ public sealed partial class ProjectSessionRegistry
             if (target is null) return AuthorReject<JobResponse>(BackendErrorCode.InvalidRequest, "作者验证目标不属于固定样本。", "targetKey");
             AuthorValidationJobInputDto authorInput = new(document.DraftId, document.DraftRevision,
                 saved.SourceRevision, request.SampleId, target.Key, request.MaterialSlot, request.RenderBackend);
-            BackendTaskScheduler.Reservation? reservation = _taskScheduler.TryReserve(clientId, "author-draft:" + document.DraftId);
+            BackendTaskScheduler.Reservation? reservation = services.Scheduler.TryReserve(clientId, "author-draft:" + document.DraftId);
             if (reservation is null) return AuthorReject<JobResponse>(BackendErrorCode.RequestQuotaExceeded, "验证任务排队配额已满。", "draftId");
             AuthorValidationWork? work = null;
             try
             {
                 work = await AuthorValidationWork.PrepareAsync(runtimeExecutor, new(configuration, target, slot, multiLine),
-                    MediaFeatures, reservation, _authorStop?.Token ?? CancellationToken.None).ConfigureAwait(false);
+                    mediaFeatures(), reservation, _authorStop.Token).ConfigureAwait(false);
                 ProjectSnapshot sampleSnapshot = work.Input.Snapshot;
-                ValidateValidationPlan(sampleSnapshot, ScriptSampleValidator.FramesPerOutput);
+                jobs.ValidatePlan(sampleSnapshot, ScriptSampleValidator.FramesPerOutput);
                 if (work.Input.SourceBytes.Length > RuntimeValidationWorkerContract.MaximumInputBytes)
                     return AuthorReject<JobResponse>(BackendErrorCode.ResourceTooLarge, "作者固定输入超过正式验证封包预算。", "source");
                 BackendJobInputDto input = new("authorDraft", document.DraftId, saved.SourceRevision, AuthorValidationProfile,
@@ -67,11 +68,10 @@ public sealed partial class ProjectSessionRegistry
                     sampleSnapshot.Composition.CanvasWidth, sampleSnapshot.Composition.CanvasHeight,
                     sampleSnapshot.Composition.FrameRate.Numerator, sampleSnapshot.Composition.FrameRate.Denominator,
                     sampleSnapshot.Composition.OutputDurationUs!.Value.ToString(CultureInfo.InvariantCulture), RenderBackend: request.RenderBackend);
-                PruneValidationReports();
+                jobs.PruneReports();
                 AuthorValidationWork captured = work;
-                BackendOperationResult<JobResponse> accepted = StartJob(clientId, "validation", null,
-                    job => RunAuthorValidationAsync(captured, job), input: input, failureMapper: ValidationFailure,
-                    cancelOnShutdown: true, deferRunning: true, authorValidationInput: authorInput);
+                BackendOperationResult<JobResponse> accepted = StartTrackedJob(clientId,
+                    job => RunAuthorValidationAsync(captured, job, services.Reports), input: input, validation: authorInput);
                 if (accepted.Accepted) { reservation = null; work = null; }
                 return accepted;
             }
@@ -101,28 +101,28 @@ public sealed partial class ProjectSessionRegistry
         };
     }
 
-    private async Task RunAuthorValidationAsync(AuthorValidationWork work, BackendJob job)
+    private async Task RunAuthorValidationAsync(AuthorValidationWork work, BackendJob job, BackendValidationReportStore reports)
     {
         try
         {
             await work.Reservation!.WaitAsync(job.Cancellation).ConfigureAwait(false);
-            lock (_jobGate)
+            lock (jobs.Gate)
             {
                 job.Cancellation.ThrowIfCancellationRequested();
                 job.SetState("running", true);
                 job.ReportProgress(new("validating", 0, ScriptSampleValidator.TotalFrames));
             }
-            ValidationReportDto report = await work.ValidateAsync(new InlineValidationProgress(job), job.Cancellation).ConfigureAwait(false);
+            ValidationReportDto report = await work.ValidateAsync(new ProjectSessionRegistry.InlineValidationProgress(job), job.Cancellation).ConfigureAwait(false);
             string? backend = job.Read().Input?.RenderBackend;
             if (report.RenderBackend is not null && report.RenderBackend != backend)
                 throw new ValidationTaskException("ValidationReportInvalid", "作者验证报告渲染后端与固定任务不一致。");
             report = report with { RenderBackend = backend };
-            byte[] bytes = _validationReports!.Encode(report, ScriptSampleValidator.FramesPerOutput);
+            byte[] bytes = reports.Encode(report, ScriptSampleValidator.FramesPerOutput);
             job.Cancellation.ThrowIfCancellationRequested();
-            lock (_jobGate)
+            lock (jobs.Gate)
             {
                 if (!job.EnterCommitting()) throw new OperationCanceledException(job.Cancellation);
-                BackendJobReportReferenceDto reference = _validationReports.Publish(job.Id, bytes);
+                BackendJobReportReferenceDto reference = reports.Publish(job.Id, bytes);
                 job.Finish(null, report.Succeeded ? null : new(BackendErrorCode.ValidationFailed, "作者固定试样正式验证未通过。"),
                     validationResult: new(report.Succeeded, report.OpaqueFrames, report.TransparentFrames, reference),
                     failureCode: report.Succeeded ? null : "ValidationFailed");

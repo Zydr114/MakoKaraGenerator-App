@@ -5,12 +5,12 @@ using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
-public sealed partial class ProjectSessionRegistry
+internal sealed partial class AuthorWorkflowCoordinator
 {
     private readonly SemaphoreSlim _packageDownloadSlots = new(2, 2);
 
     /// <summary>固定当前所有者精确草稿修订中的完整包；读取名额保持到内容租约关闭。</summary>
-    public Task<BackendOperationResult<EffectPackageDownloadLease>> OpenAuthorPackageAsync(string clientId,
+    internal Task<BackendOperationResult<EffectPackageDownloadLease>> OpenAuthorPackageAsync(string clientId,
         string draftId, string expectedDraftRevision, string sourceRevision, CancellationToken cancellationToken = default)
         => OpenEffectPackageDownloadAsync(async token =>
         {
@@ -28,7 +28,7 @@ public sealed partial class ProjectSessionRegistry
         }, cancellationToken);
 
     /// <summary>固定精确个人配置库修订中组件原有的完整包，不改变导出或参数。</summary>
-    public Task<BackendOperationResult<EffectPackageDownloadLease>> OpenScriptConfigurationPackageAsync(
+    internal Task<BackendOperationResult<EffectPackageDownloadLease>> OpenScriptConfigurationPackageAsync(
         string configurationId, string expectedRevision, CancellationToken cancellationToken = default)
         => OpenEffectPackageDownloadAsync(async token =>
         {
@@ -52,19 +52,19 @@ public sealed partial class ProjectSessionRegistry
     private async Task<BackendOperationResult<EffectPackageDownloadLease>> OpenEffectPackageDownloadAsync(
         Func<CancellationToken, Task<BackendOperationResult<EffectPackageContents>>> capture, CancellationToken cancellationToken)
     {
-        if (!TemplateLibrary.BeginTemplateOperation()) return TemplateLibraryCoordinator.TemplateClosing<EffectPackageDownloadLease>();
+        if (!BeginOperation()) return Closing<EffectPackageDownloadLease>();
         bool slot = false, leased = false;
         DirectoryInfo? directory = null;
         FileStream? stream = null;
         try
         {
-            using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _authorStop?.Token ?? CancellationToken.None);
+            using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _authorStop.Token);
             slot = await _packageDownloadSlots.WaitAsync(0, lifetime.Token).ConfigureAwait(false);
             if (!slot) return AuthorReject<EffectPackageDownloadLease>(BackendErrorCode.RequestQuotaExceeded, "效果包同时下载数量达到2个上限。", "package");
             BackendOperationResult<EffectPackageContents> captured = await capture(lifetime.Token).ConfigureAwait(false);
             if (!captured.Accepted) return BackendOperationResult<EffectPackageDownloadLease>.Rejected(captured.Error!);
             EffectPackageContents package = captured.Response!;
-            directory = TemplateLibrary.CreateTemplateTransferDirectory();
+            directory = templateLibrary.CreateTemplateTransferDirectory();
             string path = Path.Combine(directory.FullName, "package.mkfx");
             await EffectPackageTransfer.WriteArchiveAsync(path, package, lifetime.Token).ConfigureAwait(false);
             // Re-read the generated archive through the same closure validator used for import.
@@ -78,8 +78,8 @@ public sealed partial class ProjectSessionRegistry
             EffectPackageDownloadLease lease = new(stream, package.PackageId, package.Revision, sha256, () =>
             {
                 try { if (ownedDirectory.Exists) ownedDirectory.Delete(recursive: true); }
-                finally { _packageDownloadSlots.Release(); TemplateLibrary.EndTemplateOperation(); }
-            }, _authorStop?.Token ?? CancellationToken.None);
+                finally { _packageDownloadSlots.Release(); EndOperation(); }
+            }, _authorStop.Token);
             leased = true;
             return BackendOperationResult<EffectPackageDownloadLease>.Success(lease);
         }
@@ -92,7 +92,7 @@ public sealed partial class ProjectSessionRegistry
             if (!leased)
             {
                 try { stream?.Dispose(); if (directory?.Exists == true) directory.Delete(recursive: true); }
-                finally { if (slot) _packageDownloadSlots.Release(); TemplateLibrary.EndTemplateOperation(); }
+                finally { if (slot) _packageDownloadSlots.Release(); EndOperation(); }
             }
         }
     }

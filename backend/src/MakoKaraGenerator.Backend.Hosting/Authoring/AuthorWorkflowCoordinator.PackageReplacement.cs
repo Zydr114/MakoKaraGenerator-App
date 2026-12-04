@@ -6,13 +6,13 @@ using MakoKaraGenerator.Runtime.Hosting.Authoring;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
-public sealed partial class ProjectSessionRegistry
+internal sealed partial class AuthorWorkflowCoordinator
 {
     /// <summary>
     /// 只读检查：草稿保留修订里的一个图片或字体换成本客户端上传的资源时，原文件和新文件的格式、尺寸或家族名，
     /// 以及给作者的提醒。与保存走同一套校验；不改变草稿。
     /// </summary>
-    public async Task<BackendOperationResult<AuthorPackageFileReplacementInspectionResponse>> InspectAuthorPackageFileReplacementAsync(
+    internal async Task<BackendOperationResult<AuthorPackageFileReplacementInspectionResponse>> InspectAuthorPackageFileReplacementAsync(
         string clientId, string draftId, AuthorPackageFileReplacementInspectionRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -23,10 +23,10 @@ public sealed partial class ProjectSessionRegistry
         if (string.IsNullOrWhiteSpace(request.AssetId)) return ReplacementReject(BackendErrorCode.InvalidRequest, "必须给出新文件的资源。", "assetId");
         if (!AuthorReady(out BackendErrorResponse? unavailable))
             return BackendOperationResult<AuthorPackageFileReplacementInspectionResponse>.Rejected(unavailable!);
-        if (!TemplateLibrary.BeginTemplateOperation()) return TemplateLibraryCoordinator.TemplateClosing<AuthorPackageFileReplacementInspectionResponse>();
+        if (!BeginOperation()) return Closing<AuthorPackageFileReplacementInspectionResponse>();
         try
         {
-            using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _authorStop?.Token ?? CancellationToken.None);
+            using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _authorStop.Token);
             var locked = await LockAuthorDraftAsync(clientId, draftId, lifetime.Token).ConfigureAwait(false);
             using var lease = locked.Lease;
             if (locked.Error is { } draftError) return BackendOperationResult<AuthorPackageFileReplacementInspectionResponse>.Rejected(draftError);
@@ -56,11 +56,11 @@ public sealed partial class ProjectSessionRegistry
         { return ReplacementReject(BackendErrorCode.ResourceNotFound, "源码修订不存在。", "sourceRevision"); }
         catch (EffectPackageException error)
         { return ReplacementReject(BackendErrorCode.InvalidRequest, error.Message, ReplacementField(error.Code, "path", "assetId"), error.Code); }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && _authorStop?.IsCancellationRequested == true)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && _authorStop.IsCancellationRequested)
         { return ReplacementReject(BackendErrorCode.SessionClosing, "作者工作流正在停止。", null); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         { return ReplacementReject(BackendErrorCode.ProjectLoadFailed, "作者草稿固定包或历史无法读取。", "sourceRevision", "AuthorDraftStorageFailed"); }
-        finally { TemplateLibrary.EndTemplateOperation(); }
+        finally { EndOperation(); }
     }
 
     /// <summary>
@@ -102,8 +102,8 @@ public sealed partial class ProjectSessionRegistry
     /// <summary>读出本客户端一个未过期资源的完整字节，先按包单文件预算拒绝过大的资源，再核对上传时的大小和摘要。</summary>
     private async Task<byte[]> ReadAuthorReplacementAssetAsync(string clientId, string assetId, string targetPath, CancellationToken token)
     {
-        using IDisposable lease = _resources.AcquireReference(clientId, assetId);
-        StoredAsset asset = _resources.GetAuthorized(clientId, assetId);
+        using IDisposable lease = resources.AcquireReference(clientId, assetId);
+        StoredAsset asset = resources.GetAuthorized(clientId, assetId);
         long limit = EffectPackageContentBudget.Default.MaximumFileBytes;
         if (asset.Size > limit)
             throw new EffectPackageException("PackageFileBudgetExceeded", targetPath, $"新文件 {asset.Size} 字节，单文件限制 {limit}。");

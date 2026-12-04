@@ -19,14 +19,7 @@ public sealed partial class ProjectSessionRegistry
             && reference.PackageAssetId is null && reference.LibraryId is null && reference.LibraryRevision is null
             && reference.TemplateId is null && reference.TemplateRevision is null)
         {
-            if (_scriptConfigurations is null) return PackageReject<EffectPackageContents>(BackendErrorCode.TaskUnavailable, "脚本配置库尚未配置。", "reference.configurationId");
-            var library = _scriptConfigurations.Read();
-            if (library.Issues.Count != 0) return PackageReject<EffectPackageContents>(BackendErrorCode.ProjectLoadFailed, "脚本配置库无效。", "reference.configurationId");
-            if (RevisionText(library.Revision) != reference.ConfigurationRevision)
-                return PackageReject<EffectPackageContents>(BackendErrorCode.RevisionConflict, "配置库修订已经改变。", "reference.configurationRevision");
-            var config = library.Configurations.FirstOrDefault(item => item.Id == reference.ConfigurationId);
-            if (config is null) return PackageReject<EffectPackageContents>(BackendErrorCode.ResourceNotFound, "配置不存在。", "reference.configurationId");
-            return CheckPackageIdentity(config.Package, reference);
+            return AuthorWorkflows.ResolveConfigurationPackage(reference);
         }
         if (reference.Kind == "asset" && !string.IsNullOrWhiteSpace(reference.PackageAssetId)
             && reference.LibraryId is null && reference.LibraryRevision is null && reference.TemplateId is null && reference.TemplateRevision is null
@@ -86,7 +79,7 @@ public sealed partial class ProjectSessionRegistry
         finally { TemplateLibrary.EndTemplateOperation(); }
     }
 
-    private static BackendOperationResult<EffectPackageContents> CheckPackageIdentity(EffectPackageContents package, EffectPackageReferenceDto reference) =>
+    internal static BackendOperationResult<EffectPackageContents> CheckPackageIdentity(EffectPackageContents package, EffectPackageReferenceDto reference) =>
         package.PackageId != reference.PackageId || package.Revision != reference.PackageRevision
             ? PackageReject<EffectPackageContents>(BackendErrorCode.RevisionConflict, "包身份或内容修订不匹配。", "reference.packageRevision")
             : BackendOperationResult<EffectPackageContents>.Success(package);

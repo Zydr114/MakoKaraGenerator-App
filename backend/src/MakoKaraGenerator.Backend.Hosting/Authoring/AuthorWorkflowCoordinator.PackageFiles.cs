@@ -7,7 +7,7 @@ using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
-public sealed partial class ProjectSessionRegistry
+internal sealed partial class AuthorWorkflowCoordinator
 {
     private const int MaximumAuthorTextFileBytes = 4 * 1024 * 1024;
     private const int MaximumAuthorTextBytes = 16 * 1024 * 1024;
@@ -15,9 +15,11 @@ public sealed partial class ProjectSessionRegistry
     private static readonly UTF8Encoding AuthorPackageUtf8 = new(false, true);
 
     /// <summary>读取精确草稿修订下完整包清单和全部文件描述；非文本原字节不经此接口返回。</summary>
-    public async Task<BackendOperationResult<AuthorPackageFilesResponse>> ReadAuthorPackageFilesAsync(string clientId, string draftId,
+    internal async Task<BackendOperationResult<AuthorPackageFilesResponse>> ReadAuthorPackageFilesAsync(string clientId, string draftId,
         string expectedDraftRevision, string sourceRevision, CancellationToken cancellationToken = default)
     {
+        using var operationLease = TryEnterOperation();
+        if (operationLease is null) return Closing<AuthorPackageFilesResponse>();
         using CancellationTokenSource? linked = CreateAuthorReadTokenSource(cancellationToken, out CancellationToken token);
         try
         {
@@ -26,7 +28,7 @@ public sealed partial class ProjectSessionRegistry
             if (locked.Error is { } draftError) return BackendOperationResult<AuthorPackageFilesResponse>.Rejected(draftError);
             return await ReadAuthorPackageFilesLockedAsync(locked.Draft!, expectedDraftRevision, sourceRevision, token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (_authorStop?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (_authorStop.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         { return AuthorReject<AuthorPackageFilesResponse>(BackendErrorCode.SessionClosing, "作者工作流正在停止。"); }
     }
 
@@ -81,7 +83,7 @@ public sealed partial class ProjectSessionRegistry
     /// 不可编辑文件取自 baseSourceRevision（省略时为最新修订）；replacedFiles 列出的图片或字体整份换成新字节，
     /// 清单里仍写基准修订的 sha256，由服务重算。
     /// </summary>
-    public Task<BackendOperationResult<AuthorDraftResponse>> SaveAuthorPackageFilesAsync(string clientId, string draftId,
+    internal Task<BackendOperationResult<AuthorDraftResponse>> SaveAuthorPackageFilesAsync(string clientId, string draftId,
         AuthorPackageFilesRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -99,7 +101,7 @@ public sealed partial class ProjectSessionRegistry
                 return AuthorReject<AuthorDraftResponse>(BackendErrorCode.InvalidRequest, "必须提供清单和完整文本文件集合。", "textFiles");
             if (snapshot.TextFiles.Length > MaximumAuthorTextFiles)
                 return AuthorReject<AuthorDraftResponse>(BackendErrorCode.ResourceTooLarge, "文本文件数量超过256。", "textFiles");
-            CancellationToken lifetime = _authorStop?.Token ?? CancellationToken.None;
+            CancellationToken lifetime = _authorStop.Token;
             try
             {
                 byte[] manifestBytes = AuthorPackageUtf8.GetBytes(snapshot.ManifestJson);

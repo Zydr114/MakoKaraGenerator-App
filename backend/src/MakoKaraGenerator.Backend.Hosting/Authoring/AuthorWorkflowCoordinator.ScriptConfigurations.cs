@@ -7,21 +7,21 @@ using MakoKaraGenerator.Core.Persistence;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
-public sealed partial class ProjectSessionRegistry
+internal sealed partial class AuthorWorkflowCoordinator
 {
     private ScriptConfigurationRepository? _scriptConfigurations;
     private readonly SemaphoreSlim _scriptConfigurationIo = new(1, 1);
 
-    public void ConfigureScriptConfigurations()
+    internal void ConfigureScriptConfigurations()
     {
         if (_scriptConfigurations is not null) throw new InvalidOperationException("脚本配置库已经配置。");
-        if (_persistence is null) throw new InvalidOperationException("脚本配置库需要先配置持久profile。");
-        _scriptConfigurations = new(ScriptConfigurationLibrary.ResolvePath(_persistence.StateRoot));
+        string root = stateRoot() ?? throw new InvalidOperationException("脚本配置库需要先配置持久profile。");
+        _scriptConfigurations = new(ScriptConfigurationLibrary.ResolvePath(root));
     }
 
-    public BackendOperationResult<ScriptConfigurationListResponse> ReadScriptConfigurations(string? expectedRevision = null)
+    internal BackendOperationResult<ScriptConfigurationListResponse> ReadScriptConfigurations(string? expectedRevision = null)
     {
-        if (!TemplateLibrary.BeginTemplateOperation()) return TemplateLibraryCoordinator.TemplateClosing<ScriptConfigurationListResponse>();
+        if (!BeginOperation()) return Closing<ScriptConfigurationListResponse>();
         try
         {
         if (!TryReadScriptLibrary(out var library, out var error)) return BackendOperationResult<ScriptConfigurationListResponse>.Rejected(error!);
@@ -29,12 +29,12 @@ public sealed partial class ProjectSessionRegistry
             return ScriptConfigurationReject<ScriptConfigurationListResponse>(BackendErrorCode.RevisionConflict, "配置库修订已经改变。", "expectedRevision");
         return BackendOperationResult<ScriptConfigurationListResponse>.Success(new(RevisionText(library.Revision), [.. library.Configurations.Select(Summary)]));
         }
-        finally { TemplateLibrary.EndTemplateOperation(); }
+        finally { EndOperation(); }
     }
 
-    public BackendOperationResult<ScriptConfigurationDetailResponse> ReadScriptConfiguration(string id, string expectedRevision)
+    internal BackendOperationResult<ScriptConfigurationDetailResponse> ReadScriptConfiguration(string id, string expectedRevision)
     {
-        if (!TemplateLibrary.BeginTemplateOperation()) return TemplateLibraryCoordinator.TemplateClosing<ScriptConfigurationDetailResponse>();
+        if (!BeginOperation()) return Closing<ScriptConfigurationDetailResponse>();
         try
         {
         if (!TryReadScriptLibrary(out var library, out var error)) return BackendOperationResult<ScriptConfigurationDetailResponse>.Rejected(error!);
@@ -43,13 +43,13 @@ public sealed partial class ProjectSessionRegistry
         var item = library.Configurations.FirstOrDefault(x => x.Id == id);
         if (item is null) return ScriptConfigurationReject<ScriptConfigurationDetailResponse>(BackendErrorCode.ResourceNotFound, "配置不存在。", "configurationId");
         return BackendOperationResult<ScriptConfigurationDetailResponse>.Success(new(RevisionText(library.Revision), ToDto(item),
-            CreateEffectPackageInspection(item.Package, new("configuration", item.Package.PackageId, item.Package.Revision,
+            EffectPackageProjection.CreateEffectPackageInspection(item.Package, new("configuration", item.Package.PackageId, item.Package.Revision,
                 ConfigurationId: item.Id, ConfigurationRevision: RevisionText(library.Revision)))));
         }
-        finally { TemplateLibrary.EndTemplateOperation(); }
+        finally { EndOperation(); }
     }
 
-    public async Task<BackendOperationResult<ScriptConfigurationCommandResponse>> ExecuteScriptConfigurationCommandAsync(
+    internal async Task<BackendOperationResult<ScriptConfigurationCommandResponse>> ExecuteScriptConfigurationCommandAsync(
         string clientId, ScriptConfigurationCommandRequest request, CancellationToken cancellationToken = default)
     {
         if (_scriptConfigurations is null) return ScriptConfigurationReject<ScriptConfigurationCommandResponse>(BackendErrorCode.TaskUnavailable, "脚本配置库尚未配置。", "scriptConfigurations");
@@ -61,10 +61,10 @@ public sealed partial class ProjectSessionRegistry
         }
         catch (Exception error) when (error is JsonException or ArgumentException)
         { return ScriptConfigurationReject<ScriptConfigurationCommandResponse>(BackendErrorCode.InvalidRequest, "配置库命令形状非法。", "command"); }
-        return await Receipts.ExecuteAsync(clientId, request.Metadata, "POST /api/v1/script-configurations/commands",
+        return await receipts.ExecuteAsync(clientId, request.Metadata, "POST /api/v1/script-configurations/commands",
             new { request.ExpectedRevision, request.Command }, async () =>
         {
-            if (!TemplateLibrary.BeginTemplateOperation()) return TemplateLibraryCoordinator.TemplateClosing<ScriptConfigurationCommandResponse>();
+            if (!BeginOperation()) return Closing<ScriptConfigurationCommandResponse>();
             await _scriptConfigurationIo.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
@@ -108,7 +108,7 @@ public sealed partial class ProjectSessionRegistry
             catch (OverflowException ex) { return ScriptConfigurationReject<ScriptConfigurationCommandResponse>(BackendErrorCode.InvalidRequest, ex.Message, "configuration.fixedSeed"); }
             catch (JsonException ex) { return ScriptConfigurationReject<ScriptConfigurationCommandResponse>(BackendErrorCode.InvalidRequest, ex.Message, "configuration.parametersJson"); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ScriptConfigurationReject<ScriptConfigurationCommandResponse>(BackendErrorCode.ProjectLoadFailed, "配置来源或配置库无法读取或保存。", "configuration"); }
-            finally { _scriptConfigurationIo.Release(); TemplateLibrary.EndTemplateOperation(); }
+            finally { _scriptConfigurationIo.Release(); EndOperation(); }
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -150,7 +150,7 @@ public sealed partial class ProjectSessionRegistry
         {
             if (input.Source.ExpectedConfigurationRevision is not null || input.Source.ExpectedDraftRevision is not null || input.Source.SourceRevision is not null)
                 throw new ArgumentException("包来源不接受草稿或配置修订字段。");
-            var resolved = await ResolveEffectPackageReferenceAsync(clientId, input.Source.Package, token).ConfigureAwait(false);
+            var resolved = await resolvePackage(clientId, input.Source.Package, token).ConfigureAwait(false);
             if (!resolved.Accepted) throw new ScriptConfigurationSourceException(resolved.Error!);
             package = resolved.Response!; sourceRevision = package.Revision;
         }
@@ -158,6 +158,18 @@ public sealed partial class ProjectSessionRegistry
         ulong? seed = input.FixedSeed is null ? null : ulong.Parse(input.FixedSeed, NumberStyles.None, CultureInfo.InvariantCulture);
         return ScriptConfiguration.Create(id, input.Name, package, input.ExportId, EffectParameterOverrides.Parse(input.ParametersJson),
             Enum.Parse<ScriptRelativeTarget>(input.RelativeTarget.ToString()), Enum.Parse<ScriptReadScope>(input.ReadScope.ToString()), input.BranchInput, seed, Enum.Parse<EffectOverlayLayer>(input.OverlayLayer.ToString()));
+    }
+
+    internal BackendOperationResult<EffectPackageContents> ResolveConfigurationPackage(EffectPackageReferenceDto reference)
+    {
+        if (_scriptConfigurations is null) return ScriptConfigurationReject<EffectPackageContents>(BackendErrorCode.TaskUnavailable, "脚本配置库尚未配置。", "reference.configurationId");
+        var library = _scriptConfigurations.Read();
+        if (library.Issues.Count != 0) return ScriptConfigurationReject<EffectPackageContents>(BackendErrorCode.ProjectLoadFailed, "脚本配置库无效。", "reference.configurationId");
+        if (RevisionText(library.Revision) != reference.ConfigurationRevision)
+            return ScriptConfigurationReject<EffectPackageContents>(BackendErrorCode.RevisionConflict, "配置库修订已经改变。", "reference.configurationRevision");
+        var config = library.Configurations.FirstOrDefault(item => item.Id == reference.ConfigurationId);
+        if (config is null) return ScriptConfigurationReject<EffectPackageContents>(BackendErrorCode.ResourceNotFound, "配置不存在。", "reference.configurationId");
+        return ProjectSessionRegistry.CheckPackageIdentity(config.Package, reference);
     }
 
     private bool TryReadScriptLibrary(out ScriptConfigurationLibraryLoadResult result, out BackendErrorResponse? error)

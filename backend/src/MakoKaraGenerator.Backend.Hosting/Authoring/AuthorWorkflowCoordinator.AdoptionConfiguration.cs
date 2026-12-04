@@ -5,7 +5,7 @@ using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
-public sealed partial class ProjectSessionRegistry
+internal sealed partial class AuthorWorkflowCoordinator
 {
     private sealed class AuthorAdoptionConfigurationException(string field, string message,
         string failureCode = "AuthorConfigurationInvalid", BackendErrorCode errorCode = BackendErrorCode.InvalidRequest) : ArgumentException(message)

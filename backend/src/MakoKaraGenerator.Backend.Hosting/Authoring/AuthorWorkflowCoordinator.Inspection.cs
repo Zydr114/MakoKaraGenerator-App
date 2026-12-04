@@ -4,7 +4,7 @@ using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
-public sealed partial class ProjectSessionRegistry
+internal sealed partial class AuthorWorkflowCoordinator
 {
     private const long MaximumAuthorInspectionResponseBytes = 8L * 1024 * 1024;
     // Matches the HTTP JSON shape for this declaration-only DTO (no enum-valued fields).
@@ -17,17 +17,17 @@ public sealed partial class ProjectSessionRegistry
     };
 
     /// <summary>只检查当前owner草稿保留的精确源码声明，不创建可分发reference或执行作者。</summary>
-    public async Task<BackendOperationResult<AuthorSourceInspectionResponse>> InspectAuthorSourceAsync(string clientId,
+    internal async Task<BackendOperationResult<AuthorSourceInspectionResponse>> InspectAuthorSourceAsync(string clientId,
         string draftId, string expectedDraftRevision, string sourceRevision, CancellationToken cancellationToken = default)
     {
         if (!ValidDraftId(draftId)) return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.InvalidRequest, "草稿身份无效。", "draftId");
         if (!ValidRevision(expectedDraftRevision)) return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.InvalidRequest, "草稿修订无效。", "expectedDraftRevision");
         if (!ValidRevision(sourceRevision)) return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.InvalidRequest, "源码修订无效。", "sourceRevision");
         if (!AuthorReady(out BackendErrorResponse? unavailable)) return BackendOperationResult<AuthorSourceInspectionResponse>.Rejected(unavailable!);
-        if (!TemplateLibrary.BeginTemplateOperation()) return TemplateLibraryCoordinator.TemplateClosing<AuthorSourceInspectionResponse>();
+        if (!BeginOperation()) return Closing<AuthorSourceInspectionResponse>();
         try
         {
-            using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _authorStop?.Token ?? CancellationToken.None);
+            using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _authorStop.Token);
             var locked = await LockAuthorDraftAsync(clientId, draftId, lifetime.Token).ConfigureAwait(false);
             using var lease = locked.Lease;
             if (locked.Error is { } draftError) return BackendOperationResult<AuthorSourceInspectionResponse>.Rejected(draftError);
@@ -55,11 +55,11 @@ public sealed partial class ProjectSessionRegistry
         { return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.ResourceNotFound, "源码修订不存在。", "sourceRevision"); }
         catch (EffectPackageException error)
         { return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.CommandRejected, error.Message, error.Path, error.Code); }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && _authorStop?.IsCancellationRequested == true)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && _authorStop.IsCancellationRequested)
         { return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.SessionClosing, "作者工作流正在停止。"); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         { return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.ProjectLoadFailed, "作者草稿固定源码或历史无法读取。", "sourceRevision", "AuthorSourceInspectionReadFailed"); }
-        finally { TemplateLibrary.EndTemplateOperation(); }
+        finally { EndOperation(); }
     }
 
     private sealed class AuthorInspectionBudgetException : Exception { }

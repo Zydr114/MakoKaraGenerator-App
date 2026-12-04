@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Reflection;
 using System.Text.Json;
 using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Backend.Contracts;
@@ -123,8 +122,7 @@ public sealed class WorkerConcurrencyAndCapabilityCacheTests
         Assert.True(created.Accepted, created.Error?.Message);
         AuthorDraftResponse draft = created.Response!;
 
-        KeyedAsyncLockTable locks = (KeyedAsyncLockTable)typeof(ProjectSessionRegistry)
-            .GetField("_authorDraftLocks", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(registry)!;
+        KeyedAsyncLockTable locks = registry.AuthorWorkflows.DraftLocks;
         IDisposable gate = await locks.AcquireAsync(draft.DraftId, CancellationToken.None);
         try
         {

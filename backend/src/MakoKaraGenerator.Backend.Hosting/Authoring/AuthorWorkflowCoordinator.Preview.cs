@@ -9,14 +9,14 @@ namespace MakoKaraGenerator.Backend.Hosting;
 public sealed record AuthorPreviewCapture(PreviewSourceDto Source, ProjectSnapshot Snapshot,
     BackendPreparedProjectRuntimeInput PreparedInput);
 
-public sealed partial class ProjectSessionRegistry
+internal sealed partial class AuthorWorkflowCoordinator
 {
-    public Task<BackendOperationResult<AuthorPreviewCapture>> CaptureAuthorPreviewAsync(
+    internal Task<BackendOperationResult<AuthorPreviewCapture>> CaptureAuthorPreviewAsync(
         string clientId, PreviewSourceDto source, CancellationToken cancellationToken = default) =>
         CaptureAuthorPreviewAsync(clientId, source, null, cancellationToken);
 
     /// <summary>按可信组合根已解析的设备选择，在作者输入准备前核验 SDK 后端要求。</summary>
-    public Task<BackendOperationResult<AuthorPreviewCapture>> CaptureAuthorPreviewAsync(
+    internal Task<BackendOperationResult<AuthorPreviewCapture>> CaptureAuthorPreviewAsync(
         string clientId, PreviewSourceDto source, string? renderBackend, CancellationToken cancellationToken = default) =>
         CaptureAuthorPreviewAsync(clientId, source, renderBackend, transparentOutput: false, cancellationToken);
 
@@ -24,15 +24,15 @@ public sealed partial class ProjectSessionRegistry
     /// 同上，并按预览的 alpha 模式固定媒体输入：透明预览不读背景，媒体依赖固定为透明无媒体输入；
     /// 不透明预览经宿主分析试样背景，最多等待试样上限后退回分析中输入。
     /// </summary>
-    public Task<BackendOperationResult<AuthorPreviewCapture>> CaptureAuthorPreviewAsync(string clientId, PreviewSourceDto source,
+    internal Task<BackendOperationResult<AuthorPreviewCapture>> CaptureAuthorPreviewAsync(string clientId, PreviewSourceDto source,
         string? renderBackend, bool transparentOutput, CancellationToken cancellationToken = default)
     {
         if (source is null || source.Kind != "authorDraft")
             return Task.FromResult(BackendOperationResult<AuthorPreviewCapture>.Rejected(
                 new(BackendErrorCode.InvalidRequest, "作者预览来源必须是authorDraft。", "source.kind")));
-        string backend = renderBackend ?? _renderBackends?.DefaultBackend ?? "cpu";
+        string backend = renderBackend ?? defaultRenderBackend();
         if (backend is not ("cpu" or "gpu"))
-            return Task.FromResult(BackendOperationResult<AuthorPreviewCapture>.Rejected(InvalidRenderBackend()));
+            return Task.FromResult(BackendOperationResult<AuthorPreviewCapture>.Rejected(ProjectSessionRegistry.InvalidRenderBackend()));
         return WithAuthorPreviewDraftAsync(clientId, source.SourceId,
             document => CaptureAuthorPreviewCoreAsync(document, source, backend, transparentOutput), cancellationToken);
     }
@@ -40,9 +40,11 @@ public sealed partial class ProjectSessionRegistry
     private async Task<BackendOperationResult<T>> WithAuthorPreviewDraftAsync<T>(string clientId, string draftId,
         Func<AuthorDraftDocument, Task<BackendOperationResult<T>>> action, CancellationToken cancellationToken = default)
     {
+        using var operationLease = TryEnterOperation();
+        if (operationLease is null) return Closing<T>();
         if (!AuthorReady(out BackendErrorResponse? unavailable)) return BackendOperationResult<T>.Rejected(unavailable!);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken,
-            _authorStop?.Token ?? CancellationToken.None);
+            _authorStop.Token);
         try
         {
             var locked = await LockAuthorDraftAsync(clientId, draftId, linked.Token).ConfigureAwait(false);
@@ -50,13 +52,13 @@ public sealed partial class ProjectSessionRegistry
             if (locked.Error is { } draftError) return BackendOperationResult<T>.Rejected(draftError);
             return await action(locked.Draft!).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (_authorStop?.IsCancellationRequested == true)
+        catch (OperationCanceledException) when (_authorStop.IsCancellationRequested)
         { return AuthorReject<T>(BackendErrorCode.SessionClosing, "作者工作流正在停止。"); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         { return AuthorReject<T>(BackendErrorCode.ProjectLoadFailed, "作者草稿或固定闭包无法读取。", "source", "AuthorDraftStorageFailed"); }
     }
 
-    private async Task<BackendPreviewSessionResult> RegisterPreparedAuthorPreviewAsync(string clientId,
+    internal async Task<BackendPreviewSessionResult> RegisterPreparedAuthorPreviewAsync(string clientId,
         BackendPreviewPinnedInput input, Func<BackendPreviewSessionResult> register)
     {
         BackendOperationResult<BackendPreviewSessionResult> result = await WithAuthorPreviewDraftAsync(clientId,
@@ -72,7 +74,7 @@ public sealed partial class ProjectSessionRegistry
         return result.Accepted ? result.Response! : new(null, result.Error!);
     }
 
-    private Task<BackendOperationResult<T>> RegisterPreparedAuthorInputAsync<T>(string clientId,
+    internal Task<BackendOperationResult<T>> RegisterPreparedAuthorInputAsync<T>(string clientId,
         BackendPreviewPinnedInput input, Func<BackendOperationResult<T>> register) =>
         WithAuthorPreviewDraftAsync(clientId, input.Source.SourceId, document =>
         {
@@ -105,7 +107,7 @@ public sealed partial class ProjectSessionRegistry
                 return AuthorReject<AuthorPreviewCapture>(BackendErrorCode.RevisionConflict,
                     "作者配置源码修订已经改变，请重新读取草稿。", "source.authorSourceRevision");
             EffectPackageContents package = await LoadPackageAsync(document.DraftId, saved.SourceRevision,
-                _authorStop?.Token ?? CancellationToken.None).ConfigureAwait(false);
+                _authorStop.Token).ConfigureAwait(false);
             ScriptConfiguration configuration = BuildConfiguration(package, saved);
             if (renderBackend != "gpu")
                 return AuthorReject<AuthorPreviewCapture>(BackendErrorCode.CommandNotSupported,
@@ -118,8 +120,8 @@ public sealed partial class ProjectSessionRegistry
                 return AuthorReject<AuthorPreviewCapture>(BackendErrorCode.InvalidRequest,
                     "作者预览目标不属于固定样本。", "source.templateSample.targetKey");
             ScriptSampleRequest request = new(configuration, target, slot, multiLine);
-            BackendPreparedProjectRuntimeInput prepared = await AuthorSampleRuntimeInput.PrepareAsync(request, MediaFeatures,
-                transparentOutput, waitForCompletion: false, _authorStop?.Token ?? CancellationToken.None).ConfigureAwait(false);
+            BackendPreparedProjectRuntimeInput prepared = await AuthorSampleRuntimeInput.PrepareAsync(request, mediaFeatures(),
+                transparentOutput, waitForCompletion: false, _authorStop.Token).ConfigureAwait(false);
             return BackendOperationResult<AuthorPreviewCapture>.Success(new(source, prepared.Snapshot, prepared));
         }
         catch (DirectoryNotFoundException)

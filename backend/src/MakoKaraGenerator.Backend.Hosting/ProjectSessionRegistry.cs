@@ -70,6 +70,7 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
     // publish a new session while shutdown is releasing the existing graph.
     private int _stopping;
     private int _disposed;
+    internal AuthorWorkflowCoordinator AuthorWorkflows { get; }
     internal TemplateLibraryCoordinator TemplateLibrary { get; }
 
     /// <summary>HTTP组合根的凭证注册表；可信进程内调用可省略。</summary>
@@ -100,6 +101,10 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
         Receipts = new(_hostInstanceId, _commandRetention, _timeProvider, clients);
         TemplateLibrary = new(resources, Receipts, _timeProvider, () => _persistence?.StateRoot,
             () => Volatile.Read(ref _stopping) != 0, ResolveEffectPackageReferenceAsync);
+        AuthorWorkflows = new(resources, Receipts, clients, TemplateLibrary, _timeProvider,
+            () => _persistence?.StateRoot, () => Volatile.Read(ref _stopping) != 0,
+            () => _renderBackends?.DefaultBackend ?? "cpu", () => MediaFeatures,
+            ResolveEffectPackageReferenceAsync, CreateAuthorJobServices());
     }
 
     /// <summary>当前后端进程身份。</summary>
@@ -500,7 +505,7 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
             pendingCreates = _createReservations.Count == 0 ? Task.CompletedTask
                 : (_createsDrained = new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
         }
-        StopAuthorWorkflows();
+        AuthorWorkflows.StopAccepting();
         Receipts.StopAccepting();
         TemplateLibrary.StopAccepting();
         try
@@ -514,7 +519,8 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
         }
         finally
         {
-            _authorDraftLocks.Dispose();
+            await AuthorWorkflows.DrainAsync().ConfigureAwait(false);
+            AuthorWorkflows.Dispose();
             TemplateLibrary.Dispose();
             ClearLyricsExports();
             foreach (ProjectSession session in _sessions.Values)

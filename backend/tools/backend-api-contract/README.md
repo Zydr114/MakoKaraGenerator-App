@@ -5,8 +5,8 @@
 - 同步清理已下线的 12 条历史路由（5 条无版本兼容别名、5 条 `/api/v1/recovery-jobs*`、`POST /api/v1/project-sessions/{id}/edit-previews`、`POST /api/v1/project-sessions/{id}/resources/package-asset`）与已清退的独立 `project-image-*` 来源 profile（`project-image-preview-v1`、`project-image-validation-v1`、`project-image-export-v1`）；
 - 移除 5 个未导入孤立脚本、28,126 行历史语料归档 `style_v2_legacy_cases.json` 以及向历史版本倒推还原的 SHA-256 门禁；
 - `freeze.py` 保留纯正向模块化 fixture 刷新、CLR 反射核对、Server 路由 100% 双向匹配及 `backend/web/` 产物指纹；
-- `validate.py` 直接对当前 `1.60.0` 契约执行严格校验：OpenAPI 3.1 结构校验、全量内部 `$ref` 完整性、全量 Draft 2020-12 schema 合法性、全部正反例（3,984 例／2,862 反例）、`contract-manifest.json` 版本与产物 SHA-256 一致性，以及可选 `--http-log`／`--report`。
-- 当前合同规模：**103 个路径／115 个显式方法／686 个 schemas／106 种工程命令**。合同生成与静态校验不替代匹配发布、fresh HTTP 与运行回归验收。
+- `validate.py` 校验当前冻结的 OpenAPI 3.1 结构、全部内部 `$ref`、全部 Draft 2020-12 schema、全部示例（3,908 例，其中 2,780 个反例），以及 `contract-manifest.json` 的版本与产物 SHA-256。工具支持 `--http-log` 和 `--report`。
+- 当前合同包含 **103 个路径、115 个显式方法、688 个 schema 和 104 种工程命令**。工程命令数取自 `ProjectCommandDtoInput.oneOf`，生成时核对 `discriminator.mapping` 的条目数。
 
 ## 检查当前合同
 
@@ -31,7 +31,7 @@ python3 backend/tools/backend-api-contract/validate.py \
 
 - 编译 `MakoKaraGenerator.Backend.Contracts` 后通过 `ContractMetadata.csproj` 反射真实属性类型、可空性、枚举、构造默认值与严格未知字段标记，再按显式公共路由图递归生成 schema，排除私有 Worker 协议。
 - 将 `ServerEndpoints*.cs` 中全部 `MapGet`/`MapPost`/`MapPut`/`MapDelete`/`MapMethods` 与 `freeze.py` 路由表做 100% 双向比较，未识别或遗漏的路由直接失败。
-- 核对重生成的 `backend/web/{openapi.json, api-index.md, examples.json, contract-manifest.json}` 与磁盘文件逐字节一致，并覆盖 `api-contract.md`、`frontend-workflows.md` 及相关后端源码指纹。
+- 将重新生成的 OpenAPI、路由清单、示例和 manifest 与磁盘文件逐字节比较。manifest 的 SHA-256 仅覆盖 `backend/web/` 下的 `openapi.json`、`api-index.md`、`examples.json`、`api-contract.md` 和 `frontend-workflows.md`。
 
 ## 更新合同
 

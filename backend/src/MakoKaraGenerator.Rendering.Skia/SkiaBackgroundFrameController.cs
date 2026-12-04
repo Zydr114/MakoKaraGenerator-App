@@ -98,7 +98,7 @@ internal sealed class SkiaBackgroundFrameController(IBackgroundFrameSourceResolv
     /// <summary>本次渲染内每个请求只向来源取一次背景帧（来源接口约定「每帧只问一次」）。</summary>
     /// <remarks>
     /// 可变位图（视频每帧复用的那张）每次 DrawBitmap 都会复制像素并以新身份上传纹理；
-    /// 这里固定一份不可变副本，本帧所有背景绘制共享同一像素引用，GPU 纹理缓存可以命中。
+    /// 多次采样的帧固定一份不可变副本，本帧所有背景绘制共享同一像素引用，GPU 纹理缓存可以命中。
     /// 图片来源解码后即不可变，直接共享，且跨帧命中。
     /// </remarks>
     internal BackgroundFrame? ResolveBackgroundFrame(RenderRequest request)
@@ -107,7 +107,9 @@ internal sealed class SkiaBackgroundFrameController(IBackgroundFrameSourceResolv
         if (_backgroundScope is not { } scope || !ReferenceEquals(scope.Request, request)) return ResolveBackgroundFrameCore(request);
         if (scope.Resolved) return scope.Frame;
         var frame = ResolveBackgroundFrameCore(request);
-        if (frame is { Bitmap.IsImmutable: false })
+        if (frame is { Bitmap.IsImmutable: false } && request.PreparedFrame is { } prepared
+            && (!prepared.Materials.IsEmpty || !prepared.BaseMaterials.IsEmpty
+                || !prepared.ImageEffects.IsEmpty || !prepared.GroupOpacities.IsEmpty))
         {
             using var copying = PerformanceTelemetry.Measure(PerformancePhase.BackgroundCopy);
             var copy = CreateBackgroundSnapshot(frame.Bitmap);

@@ -64,6 +64,8 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     // 关闭时（正式预览／导出）图、材质与空原始部件判定都不为检查同步提交或读回中间产物。
     private readonly bool _graphPixelChecks;
     private readonly SkiaBackgroundFrameController _backgroundFrames;
+    private SKSurface? _reusableOutputSurface;
+    private (int Width, int Height, bool HasSrgb) _outputSurfaceKey;
     private bool _disposed;
 
     /// <summary>创建一个渲染管线。</summary>
@@ -243,6 +245,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         RuntimeDiagnosticSnapshot sceneDiagnostics = request.PreparedFrame?.DiagnosticSnapshot ?? RuntimeDiagnosticSnapshot.Empty;
 
         SKCanvas canvas = surface.Canvas;
+        using var canvasState = new SKAutoCanvasRestore(canvas, true);
         canvas.ClipRect(new(0, 0, target.PixelWidth, target.PixelHeight));
 
         // 透明输出（EXPORT-07）：从全透明开始，并且下面不画背景层。
@@ -254,7 +257,6 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         double scaleX = target.ScaleXOf(composition);
         double scaleY = target.ScaleYOf(composition);
 
-        canvas.Save();
         canvas.Scale((float)scaleX, (float)scaleY);
 
         // 先背景后歌词：背景色已在 Clear 时铺满画布，背景图是它上面的一层。
@@ -280,8 +282,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         else DrawLyrics(canvas, request, composition, measuredScene, frameResources);
         _overlays.DrawOverlays(canvas, request, Scripting.OverlayLayer.AboveText, frameResources, svgWork);
 
-        canvas.Restore();
-        drawing.Dispose();
+
         return new(materialDiagnostics, imageDiagnostics, sceneDiagnostics);
     }
 
@@ -292,10 +293,26 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         using var srgb = NeedsSrgbColorSpace(request.PreparedFrame) ? SKColorSpace.CreateSrgb() : null;
         SKImageInfo info = new(target.PixelWidth, target.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul, srgb);
         using var backgroundScope = _backgroundFrames.BeginBackgroundFrameScope(request);
-        using (SKSurface surface = _device.CreateSurface(info))
+        var key = (target.PixelWidth, target.PixelHeight, srgb is not null);
+        if (_outputSurfaceKey != key)
+            ReleaseOutputSurface();
+
+        SKSurface surface = _reusableOutputSurface ?? _device.CreateSurface(info);
+        // A resolver can re-enter Render under the same device lock.
+        _reusableOutputSurface = null;
+        try
         {
             DrawDiagnostics diagnostics = DrawSceneToSurface(surface, request, composition, target, measuredScene);
-            return output(surface, info, target, diagnostics);
+            T result = output(surface, info, target, diagnostics);
+            ReleaseOutputSurface();
+            _outputSurfaceKey = key;
+            _reusableOutputSurface = surface;
+            return result;
+        }
+        catch
+        {
+            surface.Dispose();
+            throw;
         }
     }
 
@@ -326,6 +343,12 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         GC.SuppressFinalize(this);
     }
 
+    private void ReleaseOutputSurface()
+    {
+        _reusableOutputSurface?.Dispose();
+        _reusableOutputSurface = null;
+    }
+
     private void DisposeCore()
     {
         if (_disposed)
@@ -335,6 +358,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
 
         _disposed = true;
         Exception? error = SkiaNativeResourceCleanup.Run(null,
+            ReleaseOutputSurface,
             _compositionProgram.Dispose,
             () => { if (_isolationResources.IsValueCreated) _isolationResources.Value.Dispose(); },
             _overlays.Dispose,

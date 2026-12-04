@@ -430,4 +430,22 @@ public sealed class SkiaTextLayoutEngineTests
         Assert.Equal(0, line.MissingGlyphCount);
         Assert.All(line.DrawUnits, unit => Assert.Equal(MakoKaraGenerator.TestSupport.PackageFontFixture.Family, unit.FamilyName));
     }
+
+    [Fact]
+    public void FixedCatalogRemainsUsableAfterRepeatedMissesAndDisposesItsData()
+    {
+        byte[] bytes = MakoKaraGenerator.TestSupport.PackageFontFixture.FontBytes();
+        var options = new TextLayoutOptions { FamilyName = MakoKaraGenerator.TestSupport.PackageFontFixture.Family };
+        using var engine = new SkiaTextLayoutEngine([bytes]);
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object catalog = typeof(SkiaTextLayoutEngine).GetField("_fixedFonts", flags)!.GetValue(engine)!;
+        var buffers = (List<SkiaSharp.SKData>)catalog.GetType().GetField("_buffers", flags)!.GetValue(catalog)!;
+        var data = Assert.Single(buffers);
+        for (int i = 0; i < 32; i++)
+            Assert.True(engine.Shape(char.ConvertFromUtf32(0x10FFFF - i), options).HasMissingGlyphs);
+        Assert.False(engine.Shape("歌词", options).HasMissingGlyphs);
+        engine.Dispose();
+        Assert.Equal(IntPtr.Zero, data.Handle);
+        Assert.Throws<ObjectDisposedException>(() => engine.Shape("歌词", options));
+    }
 }

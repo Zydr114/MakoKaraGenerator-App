@@ -137,136 +137,34 @@
 
 ### 4.2 纯领域草稿模型与校验
 
-新增纯函数模块：`frontend/src/editor/model/metadata-creator.ts`（零 React 依赖，便于 Vitest 单测）。
+`frontend/src/editor/model/metadata-creator.ts` 的 `MetadataBlockDraft` 保存区块标识、启用状态、名称、目标分支、位置预设与 `OrchestrationPlacement`、时间策略与起止微秒。每块用 `text` 保存多行原文，用 `template` 保存一个可选模板。默认值 `null` 表示继承外观。选中的 `MetadataTemplate` 记录作用范围（`branch` 或 `line`）、库 ID、模板 ID、选择时的库修订以及显示名称。
 
-**核心数据结构**：
+`parseMetadataLines(text)` 按输入顺序解析正文，忽略纯空白行，保留其余行的首尾空格。普通行直接写入；带 `|` 的行复用 `token-segments.ts` 的 `SEPARATOR` 和 `parseSegments`，丢弃零长度片段，保留空格片段。去掉分隔符后正文须有非空白字符，相邻片段须在 Unicode 字素边界分开。错误标出文本域内的原始行号。两个及以上有效片段触发切词。
 
-```ts
-export type MetadataPositionPreset =
-  | 'introCenterTop'   // { x: 0.5, y: 0.35 }, anchor: 'Center'
-  | 'center'           // { x: 0.5, y: 0.50 }, anchor: 'Center'
-  | 'topLeft'          // { x: 0.04, y: 0.04 }, anchor: 'TopLeft'
-  | 'topCenter'        // { x: 0.5, y: 0.04 }, anchor: 'TopCenter'
-  | 'bottomRight'      // { x: 0.96, y: 0.94 }, anchor: 'BottomRight'
-  | 'custom';
+- `createIntroAndWatermarkPreset(context)` 默认生成两个继承外观的区块。片头居中偏上，三行依次为工程名（为空时用「歌曲标题」）、`演唱：|歌手甲| ／ |歌手乙`、`专辑名`。左上角常驻角标为一行 `歌手甲・歌手乙 / 标题`，其中标题与片头首行相同。
+- 两块均从 0 开始。片头取第一条已定时主歌词的正起点，缺失或为 0 时取 8 秒。角标依次取正的成片时长、音频时长、最后一条已定时主歌词终点，均不可用时取 90 秒并标记 `fullDurationSource: 'fallback'`。
+- `createIntroOnlyPreset` 只生成片头，`createBlankBlockPreset` 生成居中、使用自定义时段、名称与正文待填写的区块。
 
-export type MetadataTimeKind = 'intro' | 'fullDuration' | 'custom';
-
-export type MetadataStyleChoice =
-  | { kind: 'inherit' }
-  | { kind: 'template'; libraryId: TemplateLibraryId; templateId: string; templateRevision: string; name: string }
-  | { kind: 'solidColor'; color: StyleColor }; // 仅用于 Token 快速分色
-
-export interface MetadataSegmentDraft {
-  id: string;            // 仅前端草稿 React key
-  text: string;
-  style: MetadataStyleChoice;
-}
-
-export interface MetadataLineDraft {
-  id: string;
-  mode: 'plain' | 'segmented';
-  /** mode === 'plain' 时的整行文本 */
-  text: string;
-  /** mode === 'segmented' 时的有序片段；提交时直接拼接为整行正文并 resplitLine */
-  segments: MetadataSegmentDraft[];
-  /** 行级模板（仅 line/composite 且不含冲突目标） */
-  lineTemplate: Extract<MetadataStyleChoice, { kind: 'inherit' | 'template' }>;
-  /** 可选快速字号覆盖（px，通过 styles.patch 写入 typography.fontSizePx）；null 表示继承 */
-  fontSizePx: number | null;
-}
-
-export interface MetadataBlockDraft {
-  id: string;
-  enabled: boolean;
-  /** 分支名称，如「片头信息」「常驻角标」 */
-  name: string;
-  /** 新建分支，或追加/替换到已有 custom 分支 */
-  targetBranchId: string | null;
-  positionPreset: MetadataPositionPreset;
-  placement: OrchestrationPlacement;
-  timeKind: MetadataTimeKind;
-  startUs: number;
-  endUs: number;
-  lines: MetadataLineDraft[];
-}
-```
-
-**内置起步场景工厂（纯函数）**：
-1. `createIntroAndWatermarkPreset(context)`（默认选中）：
-   - 自动推导建议时间：
-     - `introEndUs`：取主歌词中**第一句已定时行的起点**（若 `> 0`），否则默认 `8_000_000`（8 秒）；
-     - `fullEndUs`：取 `settings.outputDurationUs ?? settings.audioDurationUs`（若无则取主歌词末行终点，再无则回退 `90_000_000` 并在界面给出明确提示）。
-   - 生成两个默认区块：
-     - **区块 1「片头信息」**：`introCenterTop`，`0 ~ introEndUs`，包含 3 行：
-       1. 普通行：歌曲标题（占位提示或工程名 `settings.name`，快速字号可设如 `64` 或选模板）；
-       2. 分色行：`["演唱：", "歌手甲", " ／ ", "歌手乙"]`（`歌手甲`、`歌手乙` 预置不同区分色，支持一键增删歌手、改前缀/分隔符、切换为 Token 模板）；
-       3. 普通行：专辑名 / 制作信息（可选，支持删除或继续加行）。
-     - **区块 2「常驻角标」**：`topLeft`，`0 ~ fullEndUs`，包含 1 行（可切换普通/分色或再加第 2 行，快速字号如 `28` 或选角标模板）。
-2. `createIntroOnlyPreset(context)`：仅生成区块 1（片头多行）。
-3. `createBlankBlockPreset(context)`：单个空白静态区域块。
-
-**纯校验函数 `validateMetadataDraft(blocks)`**：
-- 至少启用 1 个区块；
-- 每个启用区块：`name.trim()` 非空；`startUs >= 0` 且 `endUs > startUs`；`placement` 坐标有限且 `scale > 0`；至少包含 1 行；
-- 每一行：实际拼接正文非空；若为 `segmented` 模式，至少 1 个非空片段，丢弃空片段前提示或拒绝空片段（避免 `ProjectValidator` 报 `EmptyText`）；
-- 返回逐字段错误表，供表单就地展示，提交前拦截一切非法输入。
+`validateMetadataDraft(blocks)` 返回逐字段错误。至少启用一个区块；启用区块须有名称及有效正文，起止时间为安全整数微秒且满足 `0 <= startUs < endUs`，位置坐标、旋转角、锚点和正缩放须有效。
 
 ### 4.3 基于现有命令的提交流水线
 
-新增模块：`frontend/src/editor/lyrics/metadata-creator-submit.ts`。
+`frontend/src/editor/lyrics/metadata-creator-submit.ts` 校验草稿后，按启用区块顺序执行三阶段。同一分支只有一个默认位置，因此一次提交中每个追加目标只能使用一次。
 
-**样式分层依据**：经核查 [PresetStyleResolver.cs#L87-L105](../../backend/src/MakoKaraGenerator.Core/Projects/PresetStyleResolver.cs#L87-L105)，解析顺序为：
-`工程基线 → 分支覆盖 → 分支模板 → 节点模板 → 行覆盖 → 行模板 → Token 覆盖 → Token 模板`。
-因此：
-- 行级套用模板（`presetApplications.apply`）或快速字号（`styles.patch` `typography.fontSizePx`）+ 歌手名套用 Token 模板（`presetApplications.apply`）或快速颜色（`styles.patch` `unsung.fill`）**完全正交、无冲突**；
-- 若用户后续去外观页给歌手 Token 另选模板，Token 模板会直接覆盖先前的 `token.StyleOverride`，无缝衔接。
+1. **建分支**。对 `targetBranchId === null` 的区块顺序执行 `lyrics.addTranslationBranch`，从回执 `branchResult.selectedBranchId` 取得正式分支 ID。
+2. **写分支、正文、位置与分支模板**。读取当前修订，单次 `session.applyEdits` 合并所有区块的 `lyrics.configureBranch`（`custom / independent`）、`lyrics.applyTextDiff`、`orchestration.setLayoutDefaultPlacement`。追加到已有自定义分支时，按原序保留旧行的 `sourceLineId` 和正文，再追加解析所得的新行。容器 ID 为 `"branch/" + encodeURIComponent(branchId) + "/display/regular"`。若所选模板作用于分支，在同一批次执行 `presetApplications.apply`，目标为 `{ kind: 'branch', branchId }`，其外观覆盖整个目标分支。
+3. **写行时间、切词与行模板**。同步至最新修订，根据旧行数量定位新增行，逐行核对正文并读取权威 `lineId`。单次 `session.applyEdits` 为每条新行写 `lyrics.setTimeRange`，起止时间用 `toMicros` 转换。只对两个及以上有效片段追加 `lyrics.resplitLine`，保留片段原文并设置 `estimateTimes: false`。按行模板以该区块本次新增的全部 `{ kind: 'line', branchId, lineId }` 为目标批量应用。两类模板命令的 `templateRevision` 均取选择时的**库修订**。
 
-**精确命令编排（最小请求数，零新后端 API）**：
-
-对用户确认提交的所有启用区块 `blocks`：
-
-1. **阶段 1 — 创建缺失分支**：
-   - 对每个 `targetBranchId === null` 的区块，顺序调用：
-     `session.command({ type: 'lyrics.addTranslationBranch', name: block.name.trim(), language: null })`
-   - 从响应 `branchResult.selectedBranchId` 收集正式 `branchId`。
-2. **阶段 2 — 一次 `project.applyEdits` 完成分支配置、整块建行与容器定位**：
-   - 合并所有区块的以下编辑为单次 `session.applyEdits(stage2Edits)`：
-     - `lyrics.configureBranch`：`{ branchId, name, language: null, role: 'custom', timingMode: 'independent' }`
-     - `lyrics.applyTextDiff`：`{ branchId, lines: block.lines.map(l => ({ text: resolveLineText(l) })) }`（若写入已有分支且选择“追加”，则保留已有行并追加新行）
-     - `orchestration.setLayoutDefaultPlacement`：`{ containerId: "branch/" + encodeURIComponent(branchId) + "/display/regular", placement: block.placement }`（后端 `TrySetLayoutDefaultPlacement` 会调用 `WithDefaultPrograms`，新建分支立即可用）
-3. **阶段 3 — 读取新建 `lineId`，一次 `project.applyEdits` 写入时间、分词、行字号与行模板**：
-   - 等待 `session` 同步至最新修订，从 `session.state.linesByBranch[branchId]` 按顺序取出本次新建行的权威 `lineId`；
-   - 合并为单次 `session.applyEdits(stage3Edits)`：
-     - 每行 `lyrics.setTimeRange`：`{ target: { branchId, lineId }, startUs: toMicros(block.startUs), endUs: toMicros(block.endUs) }`
-     - 分色行 `lyrics.resplitLine`：`{ target: { branchId, lineId }, segments: nonEmptySegmentTexts, estimateTimes: false }`
-     - 行快速字号（仅当未选行模板且 `fontSizePx != null` 且后端支持 `styles.patch`）：
-       `{ type: 'styles.patch', targets: [{ kind: 'line', branchId, lineId }], changes: [{ property: 'typography.fontSizePx', value: line.fontSizePx }] }`
-     - 行模板（若已选且后端支持 `presetApplications.apply`）：按同一模板分组批量发 `presetApplications.apply`（`targets: [{ kind: 'line', branchId, lineId }, ...]`）
-4. **阶段 4（按需）— 读取切分后的 `tokenId`，一次 `project.applyEdits` 写入歌手 Token 分色/模板**：
-   - 仅当存在带 `solidColor` 或 `template` 的分色片段时执行；
-   - 等待 `session` 同步至阶段 3 修订，按行内下标取出权威 `tokenId`（核对 `token.text === segment.text` 防错位）；
-   - 合并为单次 `session.applyEdits(stage4Edits)`：
-     - `solidColor`：`{ type: 'styles.patch', targets: [{ kind: 'token', branchId, lineId, tokenId }], changes: [{ property: 'unsung.fill', value: { material: { kind: 'solid', color } } }] }`
-     - `template`：`presetApplications.apply`（`targets: [{ kind: 'token', branchId, lineId, tokenId }]`）
-5. **收尾**：刷新 `orchestration` / `appearance`（利用现有修订监听自动失效），保持或切换选中到首个新建的静态区块分支，弹出成功提示并附「前往编排页微调」「前往外观页精调」快捷引导。
-
-**错误处理原则**：
-- 若某一阶段被后端拒绝（如修订冲突 409 或模板修订失效），立即中止后续阶段、**保留弹窗草稿不丢失**，并明确告知用户“已完成哪些步骤、哪一步失败”，便于调整或撤销。
+任一步失败即停止，返回已完成的操作、失败阶段和错误信息，供用户核对或撤销；弹窗保留草稿。成功后选中首个写入分支。切好的词元可在外观页分别应用模板或调整样式。
 
 ### 4.4 创建器弹窗 UI 设计
 
-新增组件：`frontend/src/editor/lyrics/MetadataCreatorDialog.tsx`（及配套精简样式）。
+`MetadataCreatorDialog.tsx` 复用 `FormDialog`，宽度上限为 680px。顶部提供「片头 + 常驻角标」「仅片头信息」「空白区块」三种起步场景和新增空白区块按钮。检测到常驻候选时显示角标终点同步条。
 
-- **布局结构**：沿用现有 `FormDialog`（左/主区为区块与行编辑器，顶部提供「起步模板」切换条：`片头 + 常驻角标` / `仅片头信息` / `空白区块`）。
-- **区块卡片**：
-  - 头部：启用开关、区块名称、删除区块按钮；
-  - 位置与时间行：位置预设下拉（片头居中 / 居中 / 左上角 / 顶部居中 / 右下角 / 自定义 X/Y/锚点）+ 时间策略（片头至首句主歌词 / 全片时长 / 自定义起止时间，使用现有 `formatTime` / `parseTime`）；
-  - 行列表：每行支持：
-    - 切换「普通文本」与「分色片段」（在分色模式下提供紧凑的“前缀 + 歌手芯片列表 + 分隔符”编辑体验，每个歌手芯片可一键选色板/自定义色或从 `TemplateLibraryStore` 选择适用于 `token` 的模板）；
-    - 行级外观：下拉选择适用行模板（按 `applicability(summary, 'line')` 过滤），或填写快速字号；
-    - 行序上移/下移/增删。
-- **底部实时摘要**：显示将创建的分支数、总行数、若存在“成片时长未确定”时的清晰提示。
+- 每块顶部一行排列启用开关、名称输入和删除按钮。下方紧凑排列写入目标、位置、显示时段和模板，窄屏使用两列。预设时间范围紧随时段选择，仅自定义位置或时段展开坐标、锚点或起止输入。
+- 模板默认「继承外观」。从内置和个人库筛出无需额外分支输入的模板，按后端返回的目标键判断适用范围。优先选择适用于 `branch` 的模板，其次选择适用于 `line` 的非词元模板，后者标注「（按行）」。
+- 正文直接在多行文本域内编辑。其下显示切分说明、行数和按需出现的单行词元芯片预览。表单就地显示错误，底部汇总启用区块与行数；使用回退时提示成片时长未确定。
+- 写入成功后可「留在歌词页」「前往外观页应用模板」或「前往编排页调整位置」。
 
 ### 4.5 辅助体验打磨
 

@@ -1,10 +1,9 @@
 import type { LineTarget, PresetApplicationCommand, ProjectEditCommand, StyleTarget } from '../../protocol';
-import { resolveLineText, validateMetadataDraft, type MetadataBlockDraft, type MetadataLineDraft, type MetadataStyleChoice } from '../model/metadata-creator';
+import { parseMetadataLines, validateMetadataDraft, type MetadataBlockDraft, type MetadataTemplate, type ParsedMetadataLine } from '../model/metadata-creator';
 import { toMicros } from '../model/time';
 import { errorText, type EditorSession } from '../session/editor-session';
 
-type Session = Pick<EditorSession, 'state' | 'command' | 'applyEdits' | 'refresh' | 'latestRevision' | 'supportsCommand' | 'selectBranch'>;
-type Template = Extract<MetadataStyleChoice, { kind: 'template' }>;
+type Session = Pick<EditorSession, 'state' | 'command' | 'applyEdits' | 'refresh' | 'latestRevision' | 'selectBranch'>;
 type ApplyTemplate = Extract<PresetApplicationCommand, { type: 'presetApplications.apply' }>;
 
 export type MetadataSubmitResult =
@@ -23,12 +22,9 @@ async function readCurrent(session: Session) {
     throw new Error('工程修订已变化或歌词读取失败，请核对已写入的内容。');
 }
 
-function groupTemplate(groups: ApplyTemplate[], template: Template, target: StyleTarget) {
-  const group = groups.find(item => item.templateLibraryId === template.libraryId
-    && item.templateId === template.templateId && item.templateRevision === template.templateRevision);
-  if (group) group.targets.push(target);
-  else groups.push({ type: 'presetApplications.apply', templateLibraryId: template.libraryId,
-    templateId: template.templateId, templateRevision: template.templateRevision, targets: [target] });
+function applyTemplate(template: MetadataTemplate, targets: StyleTarget[]): ApplyTemplate {
+  return { type: 'presetApplications.apply', templateLibraryId: template.libraryId,
+    templateId: template.templateId, templateRevision: template.libraryRevision, targets };
 }
 
 export async function submitMetadataDraft(session: Session, blocks: readonly MetadataBlockDraft[]): Promise<MetadataSubmitResult> {
@@ -42,7 +38,7 @@ export async function submitMetadataDraft(session: Session, blocks: readonly Met
     if (new Set(existing).size !== existing.length) throw new Error('同一分支只有一个布局位置，请将写入该分支的行放在同一区块。');
 
     stage = '创建分支';
-    const destinations: { block: MetadataBlockDraft; branchId: string; offset: number }[] = [];
+    const destinations: { block: MetadataBlockDraft; branchId: string; lines: ParsedMetadataLine[]; offset: number }[] = [];
     for (const block of enabled) {
       let branchId = block.targetBranchId;
       if (branchId === null) {
@@ -52,7 +48,7 @@ export async function submitMetadataDraft(session: Session, blocks: readonly Met
         branchId = id;
         completed.push('已创建「' + block.name.trim() + '」');
       }
-      destinations.push({ block, branchId, offset: 0 });
+      destinations.push({ block, branchId, lines: parseMetadataLines(block.text), offset: 0 });
     }
 
     stage = '写入正文和布局';
@@ -68,55 +64,31 @@ export async function submitMetadataDraft(session: Session, blocks: readonly Met
       layout.push(
         { type: 'lyrics.configureBranch', branchId, name: block.name.trim(), language: null, role: 'custom', timingMode: 'independent' },
         { type: 'lyrics.applyTextDiff', branchId, lines: [
-          ...previous.map(line => ({ sourceLineId: line.id, text: line.text })), ...block.lines.map(line => ({ text: resolveLineText(line) })),
+          ...previous.map(line => ({ sourceLineId: line.id, text: line.text })), ...destination.lines.map(line => ({ text: line.text })),
         ] },
         { type: 'orchestration.setLayoutDefaultPlacement', containerId: 'branch/' + encodeURIComponent(branchId) + '/display/regular', placement: block.placement },
       );
+      if (block.template?.scope === 'branch') layout.push(applyTemplate(block.template, [{ kind: 'branch', branchId }]));
     }
     await apply(session, layout);
     completed.push(stage);
 
-    stage = '写入行时间、分词和外观';
+    stage = '写入行时间、分词和行模板';
     await readCurrent(session);
     const rows: ProjectEditCommand[] = [];
-    const rowTemplates: ApplyTemplate[] = [];
-    const colored: { target: LineTarget; segments: MetadataLineDraft['segments'] }[] = [];
-    for (const { branchId, block, offset } of destinations) {
-      for (const [index, draft] of block.lines.entries()) {
+    for (const { branchId, block, lines, offset } of destinations) {
+      const targets: StyleTarget[] = [];
+      for (const [index, draft] of lines.entries()) {
         const line = session.state.linesByBranch[branchId]?.[offset + index];
-        if (!line || line.text !== resolveLineText(draft)) throw new Error('新增行与草稿不一致。');
+        if (!line || line.text !== draft.text) throw new Error('新增行与草稿不一致。');
         const target = { branchId, lineId: line.id };
         rows.push({ type: 'lyrics.setTimeRange', target, startUs: toMicros(block.startUs), endUs: toMicros(block.endUs) });
-        if (draft.mode === 'segmented') {
-          rows.push({ type: 'lyrics.resplitLine', target, segments: draft.segments.map(s => s.text), estimateTimes: false });
-          if (draft.segments.some(s => s.style.kind !== 'inherit')) colored.push({ target, segments: draft.segments });
-        }
-        if (draft.lineTemplate.kind === 'template') groupTemplate(rowTemplates, draft.lineTemplate, { kind: 'line', ...target });
-        else if (draft.fontSizePx !== null && session.supportsCommand('styles.patch'))
-          rows.push({ type: 'styles.patch', targets: [{ kind: 'line', ...target }], changes: [{ property: 'typography.fontSizePx', value: draft.fontSizePx }] });
+        if (draft.segments.length > 1) rows.push({ type: 'lyrics.resplitLine', target, segments: draft.segments, estimateTimes: false });
+        if (block.template?.scope === 'line') targets.push({ kind: 'line', ...target });
       }
+      if (block.template?.scope === 'line') rows.push(applyTemplate(block.template, targets));
     }
-    await apply(session, [...rows, ...rowTemplates]);
-    completed.push(stage);
-
-    if (colored.length) {
-      stage = '写入词元颜色和模板';
-      await readCurrent(session);
-      const edits: ProjectEditCommand[] = [];
-      const templates: ApplyTemplate[] = [];
-      for (const { target, segments } of colored) {
-        const tokens = session.state.linesByBranch[target.branchId]?.find(line => line.id === target.lineId)?.tokens;
-        if (tokens?.length !== segments.length || !segments.every((s, i) => tokens[i]?.text === s.text))
-          throw new Error('切分后的词元与草稿不一致。');
-        segments.forEach(({ style }, i) => {
-          const token = { kind: 'token' as const, ...target, tokenId: tokens[i]!.id };
-          if (style.kind === 'template') groupTemplate(templates, style, token);
-          if (style.kind === 'solidColor') edits.push({ type: 'styles.patch', targets: [token],
-            changes: [{ property: 'unsung.fill', value: { kind: 'solid', color: style.color } }] });
-        });
-      }
-      await apply(session, [...edits, ...templates]);
-    }
+    await apply(session, rows);
     const branchId = destinations[0]!.branchId;
     session.selectBranch(branchId);
     return { ok: true, branchId };

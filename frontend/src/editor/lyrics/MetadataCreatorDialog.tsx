@@ -1,20 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { microsToNumber, PLACEMENT_ANCHORS, type StyleColor } from '../../protocol';
+import { microsToNumber, PLACEMENT_ANCHORS } from '../../protocol';
 import { templateFacts } from '../connection';
 import type { TemplateLibraryStore } from '../library/template-library-store';
 import { applicability } from '../model/appearance-targets';
 import { createBlankBlockPreset, createIntroAndWatermarkPreset, createIntroOnlyPreset, findFullDurationCustomLines,
-  METADATA_PLACEMENTS, resolveLineText, validateMetadataDraft, type MetadataBlockDraft, type MetadataLineDraft,
-  type MetadataPositionPreset, type MetadataSegmentDraft, type MetadataStyleChoice, type MetadataTimeKind } from '../model/metadata-creator';
+  METADATA_PLACEMENTS, parseMetadataLines, validateMetadataDraft, type MetadataBlockDraft,
+  type MetadataPositionPreset, type MetadataTemplate, type MetadataTimeKind } from '../model/metadata-creator';
 import { anchorText } from '../model/orchestration';
-import { formatColor } from '../model/settings';
 import { formatTime, parseTime } from '../model/time';
 import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
 import { Segmented, Switch } from '../ui/choices';
 import { Dialog } from '../ui/Dialog';
 import { confirmAction } from '../ui/dialogs';
-import { ColorField, Select, TextField } from '../ui/fields';
+import { Select, TextField } from '../ui/fields';
 import { toast } from '../ui/feedback';
 import { FormDialog } from '../ui/FormDialog';
 import { useObservable } from '../ui/hooks';
@@ -31,24 +30,19 @@ const positions: Record<MetadataPositionPreset, string> = {
 const timeOptions = [
   { value: 'intro', label: '片头至首句主歌词' }, { value: 'fullDuration', label: '全片时长' }, { value: 'custom', label: '自定义区间' },
 ] as const;
-type Template = Extract<MetadataStyleChoice, { kind: 'template' }>;
-const templateKey = (t: Template) => JSON.stringify([t.libraryId, t.templateId, t.templateRevision]);
-const palette: StyleColor[] = [
-  { red: 255, green: 170, blue: 110, alpha: 255 }, { red: 118, green: 205, blue: 255, alpha: 255 },
-  { red: 255, green: 255, blue: 255, alpha: 255 },
-];
+const templateKey = (t: MetadataTemplate) => JSON.stringify([t.libraryId, t.templateId, t.libraryRevision]);
 
-function TemplateField(props: {
-  label: string; choices: Template[]; value: MetadataStyleChoice; disabled: boolean;
-  onChange: (choice: MetadataLineDraft['lineTemplate']) => void;
+function TemplateField({ choices, value, disabled, onChange }: {
+  choices: MetadataTemplate[]; value: MetadataTemplate | null; disabled: boolean;
+  onChange: (template: MetadataTemplate | null) => void;
 }) {
-  const value = props.value.kind === 'template' ? templateKey(props.value) : '';
-  const options = [{ value: '', label: props.value.kind === 'solidColor' ? '直接分色' : '继承外观' },
-    ...props.choices.map(t => ({ value: templateKey(t), label: (t.libraryId === 'builtin' ? '内置 · ' : '个人 · ') + t.name }))];
-  if (props.value.kind === 'template' && !options.some(o => o.value === value))
-    options.push({ value, label: props.value.name + '（原修订）' });
-  return <Select size="sm" label={props.label} value={value} options={options} disabled={props.disabled}
-    onChange={key => props.onChange(props.choices.find(t => templateKey(t) === key) ?? { kind: 'inherit' })} />;
+  const options = [{ value: '', label: '继承外观' }, ...choices.map(t => ({
+    value: templateKey(t), label: (t.libraryId === 'builtin' ? '内置 · ' : '个人 · ') + t.name + (t.scope === 'line' ? '（按行）' : ''),
+  }))];
+  if (value && !options.some(option => option.value === templateKey(value)))
+    options.push({ value: templateKey(value), label: value.name + '（原修订）' });
+  return <Select size="sm" label="模板" value={value ? templateKey(value) : ''} options={options} disabled={disabled}
+    onChange={key => onChange(choices.find(t => templateKey(t) === key) ?? null)} />;
 }
 
 /** 保留输入中的冒号、小数点和空串，同时将无效输入交给草稿校验。 */
@@ -56,61 +50,6 @@ function TimeInput(props: { label: string; value: number; error?: string | undef
   const [text, setText] = useState(() => Number.isFinite(props.value) ? formatTime(props.value) : '');
   return <TextField size="sm" label={props.label} value={text} error={props.error}
     onChange={next => { setText(next); props.onChange(parseTime(next) ?? NaN); }} />;
-}
-
-function RowEditor({ line, index, count, path, errors, patch, move, remove, nextId, choices, canStyle, canTemplate, canSplit }: {
-  line: MetadataLineDraft; index: number; count: number; path: string; errors: Record<string, string>;
-  patch: (changes: Partial<MetadataLineDraft>) => void; move: (direction: number) => void; remove: () => void;
-  nextId: () => string; choices: { line: Template[]; token: Template[] }; canStyle: boolean; canTemplate: boolean; canSplit: boolean;
-}) {
-  const segment = (text: string): MetadataSegmentDraft => ({ id: nextId(), text, style: { kind: 'inherit' } });
-  const updateSegment = (index: number, changes: Partial<MetadataSegmentDraft>) =>
-    patch({ segments: line.segments.map((s, i) => i === index ? { ...s, ...changes } : s) });
-  const changeMode = (mode: MetadataLineDraft['mode']) => {
-    if (mode === 'plain') patch({ mode, text: resolveLineText(line) });
-    else patch({ mode, segments: line.segments.length && line.segments.map(s => s.text).join('') === line.text
-      ? line.segments : [segment(line.text)] });
-  };
-  return <section className="metadata-row" aria-label={`第 ${index + 1} 行`}>
-    <div className="metadata-bar">
-      <strong>第 {index + 1} 行</strong>
-      <Segmented size="sm" label="行模式" value={line.mode} onChange={changeMode}
-        options={[{ value: 'plain', label: '普通文本' }, { value: 'segmented', label: '分色片段', disabled: !canSplit }]} />
-      <span className="spacer" />
-      <IconButton size="sm" icon="arrow_upward" label="上移行" isDisabled={!index} onPress={() => move(-1)} />
-      <IconButton size="sm" icon="arrow_downward" label="下移行" isDisabled={index === count - 1} onPress={() => move(1)} />
-      <IconButton size="sm" icon="delete" label="删除行" onPress={remove} />
-    </div>
-    {line.mode === 'plain'
-      ? <TextField label="正文" value={line.text} onChange={text => patch({ text })} error={errors[path + '.text']} />
-      : <>
-        {line.segments.map((s, i) => <div className="metadata-segment" key={s.id}>
-          <TextField size="sm" label={`片段 ${i + 1}`} value={s.text} onChange={text => updateSegment(i, { text })}
-            error={errors[path + '.segments.' + i + '.text']} />
-          <TemplateField label="词元模板" choices={choices.token} value={s.style} disabled={!canTemplate} onChange={style => updateSegment(i, { style })} />
-          {canStyle && <div className="metadata-bar">
-            {palette.map(color => <button type="button" className="metadata-swatch" key={formatColor(color)} style={{ backgroundColor: formatColor(color) }}
-              aria-label={`片段 ${i + 1} 使用 ${formatColor(color)}`} onClick={() => updateSegment(i, { style: { kind: 'solidColor', color } })} />)}
-            <ColorField label="未唱色" size="sm" value={s.style.kind === 'solidColor' ? s.style.color : palette[2]!}
-              onCommit={color => updateSegment(i, { style: { kind: 'solidColor', color } })} />
-          </div>}
-          {s.style.kind === 'solidColor' && <Button size="sm" variant="text" onPress={() => updateSegment(i, { style: { kind: 'inherit' } })}>清除分色</Button>}
-          <IconButton size="sm" icon="close" label={`删除片段 ${i + 1}`} onPress={() => patch({ segments: line.segments.filter(item => item.id !== s.id) })} />
-        </div>)}
-        {errors[path + '.segments'] && <span className="help err">{errors[path + '.segments']}</span>}
-        <div className="metadata-bar">
-          <Button size="sm" onPress={() => patch({ segments: [...line.segments, segment('歌手')] })}>添加歌手</Button>
-          <Button size="sm" onPress={() => patch({ segments: [...line.segments, segment(' ／ ')] })}>添加分隔符</Button>
-        </div>
-      </>}
-    <div className="metadata-grid">
-      <TemplateField label="行模板" choices={choices.line} value={line.lineTemplate} disabled={!canTemplate} onChange={lineTemplate => patch({ lineTemplate })} />
-      <label className="metadata-number">快速字号（px）<input type="number" step="any" placeholder="继承字号"
-        disabled={!canStyle || line.lineTemplate.kind === 'template'} value={line.fontSizePx ?? ''}
-        onChange={e => patch({ fontSizePx: e.target.value === '' ? null : e.target.valueAsNumber })} />
-        {errors[path + '.fontSizePx'] && <span className="help err">{errors[path + '.fontSizePx']}</span>}</label>
-    </div>
-  </section>;
 }
 
 export function MetadataCreatorDialog({ session, state, library, onClose, onOpenPage }: {
@@ -130,26 +69,23 @@ export function MetadataCreatorDialog({ session, state, library, onClose, onOpen
   useObservable(templateFacts.version$);
   useEffect(() => { void library.load(); }, [library]);
   const canTemplate = session.supportsCommand('presetApplications.apply');
-  const canStyle = session.supportsCommand('styles.patch');
   const canSplit = session.supportsCommand('lyrics.resplitLine');
-  const choices: { line: Template[]; token: Template[] } = { line: [], token: [] };
+  const choices: MetadataTemplate[] = [];
   for (const libraryId of ['builtin', 'personal'] as const) {
     const list = lib[libraryId];
     if (!canTemplate || !list) continue;
     for (const summary of list.templates) {
-      const advanced = summary.hasEffectRecipes;
       const inputs = templateFacts.branchInputs(libraryId, list.revision, summary);
       if (inputs.status !== 'ready' || inputs.value.length) continue;
-      const targets = advanced ? templateFacts.targetKeys(libraryId, list.revision, summary) : undefined;
-      if (targets && targets.status !== 'ready') continue;
-      for (const kind of ['line', 'token'] as const) {
-        if ((kind === 'line' && summary.kind === 'token') || applicability(summary, kind, targets?.value)) continue;
-        // 与外观页一致，presetApplications.apply 用库修订固定本次分配的模板快照。
-        choices[kind].push({ kind: 'template', libraryId, templateId: summary.templateId, templateRevision: list.revision, name: summary.name });
-      }
+      const targets = templateFacts.targetKeys(libraryId, list.revision, summary);
+      if (targets.status !== 'ready') continue;
+      const scope = !applicability(summary, 'branch', targets.value) ? 'branch'
+        : summary.kind !== 'token' && !applicability(summary, 'line', targets.value) ? 'line' : null;
+      if (scope) choices.push({ scope, libraryId, templateId: summary.templateId, libraryRevision: list.revision, name: summary.name });
     }
   }
 
+  const parsed = blocks.map(b => parseMetadataLines(b.text));
   const errors = validateMetadataDraft(blocks);
   const usedBranches = new Set<string>();
   blocks.forEach((b, i) => {
@@ -158,12 +94,8 @@ export function MetadataCreatorDialog({ session, state, library, onClose, onOpen
       if (usedBranches.has(b.targetBranchId)) errors['blocks.' + i + '.targetBranchId'] = '该分支已用于另一区块。';
       usedBranches.add(b.targetBranchId);
     }
-    b.lines.forEach((line, j) => {
-      const path = `blocks.${i}.lines.${j}.segments`;
-      if (line.mode === 'segmented' && !canSplit) errors[path] = '当前后端不支持分词，请使用普通文本。';
-      if (line.mode === 'segmented' && !canStyle && line.segments.some(s => s.style.kind === 'solidColor'))
-        errors[path] = '当前后端不支持直接分色，请清除分色或改用模板。';
-    });
+    if (!canSplit && parsed[i]!.some(line => line.segments.length > 1))
+      errors['blocks.' + i + '.text'] = '当前后端不支持切词，请移除切分符。';
   });
   const enabled = blocks.filter(b => b.enabled);
   const duration = state.settings?.outputDurationUs === undefined ? undefined : microsToNumber(state.settings.outputDurationUs);
@@ -191,8 +123,8 @@ export function MetadataCreatorDialog({ session, state, library, onClose, onOpen
   };
   if (result?.ok) return <Dialog open onClose={onClose} title="静态元数据已写入" actions={<>
     <Button variant="text" onPress={onClose}>留在歌词页</Button>
-    <Button onPress={() => onOpenPage('appearance', result.branchId)}>前往外观页精调</Button>
-    <Button variant="filled" onPress={() => onOpenPage('orchestration', result.branchId)}>前往编排页微调</Button>
+    <Button variant="filled" onPress={() => onOpenPage('appearance', result.branchId)}>前往外观页应用模板</Button>
+    <Button onPress={() => onOpenPage('orchestration', result.branchId)}>前往编排页调整位置</Button>
   </>}>已选中「{enabled[0]?.name}」。</Dialog>;
 
   function patchBlock(id: string, changes: Partial<MetadataBlockDraft>) {
@@ -200,11 +132,11 @@ export function MetadataCreatorDialog({ session, state, library, onClose, onOpen
   }
   return <FormDialog open headline="创建静态元数据" className="metadata-dialog" onClose={onClose} busy={busy}
     submitText="写入工程" submitDisabled={Object.keys(errors).length > 0 || state.summary.isReadOnly} onSubmit={() => void submit()}
-    footerNote={<>{enabled.length} 个区块 · {enabled.reduce((n, b) => n + b.lines.length, 0)} 行
+    footerNote={<>{enabled.length} 个区块 · {blocks.reduce((n, b, i) => b.enabled ? n + parsed[i]!.length : n, 0)} 行
       {defaults.fullDurationSource === 'fallback' && <small className="metadata-duration-note">成片时长未确定，全片区块暂用 90 秒。</small>}</>}>
     <fieldset className="metadata-body" disabled={busy}>
       <div className="metadata-bar">
-        <Segmented label="起步模板" value={starter} options={starterOptions} onChange={next => {
+        <Segmented size="sm" label="起步模板" value={starter} options={starterOptions} onChange={next => {
           setStarter(next); setBlocks(starters[next](context).blocks);
         }} />
         <Button size="sm" icon="add" onPress={() => setBlocks([...blocks, { ...createBlankBlockPreset(context).blocks[0]!, id: nextId() }])}>新增空白区块</Button>
@@ -218,43 +150,53 @@ export function MetadataCreatorDialog({ session, state, library, onClose, onOpen
       {lib.personalError && <p className="help err">{lib.personalError}</p>}
       {blocks.map((b, i) => {
         const path = 'blocks.' + i;
+        const lines = parsed[i]!;
+        const splits = lines.filter(line => line.segments.length > 1);
         const patch = (changes: Partial<MetadataBlockDraft>) => patchBlock(b.id, changes);
         const setTimeKind = (timeKind: MetadataTimeKind) => patch(timeKind === 'custom' ? { timeKind } :
           { timeKind, startUs: 0, endUs: defaults.blocks[timeKind === 'intro' ? 0 : 1]!.endUs });
         return <section className="metadata-block" key={b.id}>
-          <div className="metadata-bar">
-            <Switch label="启用区块" checked={b.enabled} onChange={enabled => patch({ enabled })} />
-            <TextField size="sm" label="区块名称" labelPlacement="inside" value={b.name} error={errors[path + '.name']} onChange={name => patch({ name })} />
-            <span className="spacer" /><IconButton icon="delete" label="删除区块" onPress={() => setBlocks(blocks.filter(item => item.id !== b.id))} />
+          <div className="metadata-heading">
+            <Switch hideLabel label={'启用区块 ' + b.name} checked={b.enabled} onChange={enabled => patch({ enabled })} />
+            <TextField size="sm" label="区块名称" labelPlacement="none" placeholder="区块名称" value={b.name} error={errors[path + '.name']} onChange={name => patch({ name })} />
+            <IconButton size="sm" icon="delete" label="删除区块" onPress={() => setBlocks(blocks.filter(item => item.id !== b.id))} />
           </div>
           <div className="metadata-grid">
-            <Select label="写入来源" value={b.targetBranchId ?? ''} options={[{ value: '', label: '新建分支' },
+            <Select size="sm" label="写入目标" value={b.targetBranchId ?? ''} options={[{ value: '', label: '新建分支' },
               ...(state.branches ?? []).filter(branch => branch.role === 'custom').map(branch => ({ value: branch.id, label: '追加到 ' + branch.name }))]}
               onChange={target => patch({ targetBranchId: target || null, ...(target ? { name: state.branches!.find(branch => branch.id === target)!.name } : {}) })} />
-            <Select label="位置" value={b.positionPreset} options={Object.entries(positions).map(([value, label]) => ({ value: value as MetadataPositionPreset, label }))}
+            <Select size="sm" label="位置" value={b.positionPreset} options={Object.entries(positions).map(([value, label]) => ({ value: value as MetadataPositionPreset, label }))}
               onChange={positionPreset => patch({ positionPreset, placement: positionPreset === 'custom' ? b.placement : { ...METADATA_PLACEMENTS[positionPreset] } })} />
-            <Select label="显示时段" value={b.timeKind} options={timeOptions} onChange={setTimeKind} />
+            <div className="metadata-time">
+              <Select size="sm" label="显示时段" value={b.timeKind} options={timeOptions} onChange={setTimeKind} />
+              {b.timeKind !== 'custom' && <small>{formatTime(b.startUs)} – {formatTime(b.endUs)}</small>}
+            </div>
+            <TemplateField choices={choices} value={b.template} disabled={!canTemplate} onChange={template => patch({ template })} />
           </div>
           {errors[path + '.targetBranchId'] && <p className="help err">{errors[path + '.targetBranchId']}</p>}
-          {b.positionPreset === 'custom' && <div className="metadata-grid">
+          {b.positionPreset === 'custom' && <div className="metadata-custom">
             {(['x', 'y'] as const).map(axis => <label key={axis} className="metadata-number">{axis.toUpperCase()} 比例
               <input type="number" step="any" value={Number.isFinite(b.placement[axis]) ? b.placement[axis] : ''}
                 onChange={e => patch({ placement: { ...b.placement, [axis]: e.target.valueAsNumber } })} />
               {errors[path + '.placement.' + axis] && <span className="help err">{errors[path + '.placement.' + axis]}</span>}</label>)}
-            <Select label="锚点" value={b.placement.anchor} options={PLACEMENT_ANCHORS.map(value => ({ value, label: anchorText(value) }))}
+            <Select size="sm" label="锚点" value={b.placement.anchor} options={PLACEMENT_ANCHORS.map(value => ({ value, label: anchorText(value) }))}
               onChange={anchor => patch({ placement: { ...b.placement, anchor } })} />
           </div>}
-          {b.timeKind === 'custom' ? <div className="metadata-grid">
+          {b.timeKind === 'custom' && <div className="metadata-custom">
             <TimeInput label="起点" value={b.startUs} error={errors[path + '.startUs']} onChange={startUs => patch({ startUs })} />
             <TimeInput label="终点" value={b.endUs} error={errors[path + '.endUs']} onChange={endUs => patch({ endUs })} />
-          </div> : <p className="help">{formatTime(b.startUs)} – {formatTime(b.endUs)}</p>}
-          {b.lines.map((line, j) => <RowEditor key={line.id} line={line} index={j} count={b.lines.length} nextId={nextId}
-            path={path + '.lines.' + j} errors={errors} choices={choices} canTemplate={canTemplate} canStyle={canStyle} canSplit={canSplit}
-            patch={changes => patch({ lines: b.lines.map(l => l.id === line.id ? { ...l, ...changes } : l) })}
-            remove={() => patch({ lines: b.lines.filter(l => l.id !== line.id) })}
-            move={direction => { const lines = [...b.lines]; lines.splice(j + direction, 0, ...lines.splice(j, 1)); patch({ lines }); }} />)}
-          {errors[path + '.lines'] && <p className="help err">{errors[path + '.lines']}</p>}
-          <Button size="sm" icon="add" onPress={() => patch({ lines: [...b.lines, { ...createBlankBlockPreset(context).blocks[0]!.lines[0]!, id: nextId() }] })}>添加行</Button>
+          </div>}
+          <TextField label={b.name + '正文'} labelPlacement="none" rows={Math.min(4, Math.max(2, b.text.split('\n').length))}
+            className="metadata-text" value={b.text} onChange={text => patch({ text })} error={errors[path + '.text']} />
+          <div className="metadata-help">
+            <span>每行一条文字；需按词元套模板时用 | 切分（如 演唱：|歌手甲| ／ |歌手乙）</span>
+            <span>{lines.length} 行</span>
+          </div>
+          {splits.length > 0 && <div className="metadata-preview" aria-label="切词预览">
+            {splits.map((line, j) => <div className="metadata-tokens" key={j}>
+              {line.segments.map((segment, k) => <span key={k}>{segment}</span>)}
+            </div>)}
+          </div>}
         </section>;
       })}
       {errors.blocks && <p className="help err">{errors.blocks}</p>}

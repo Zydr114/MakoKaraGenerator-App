@@ -8,22 +8,18 @@ import type { EditorState } from '../../src/editor/session/editor-session';
 const branch = '旧/角标';
 const newId = 'new-intro';
 const oldLine: EditorLine = { branchId: branch, id: 'old', text: '同名行', tokens: [], ruby: [] };
-const template = { kind: 'template', libraryId: 'personal', templateId: '标题', templateRevision: 'personal-library-revision', name: '标题' } as const;
-const tokenTemplate = { ...template, templateId: '乙' };
-const red = { red: 255, green: 0, blue: 0, alpha: 160 };
+const template = { libraryId: 'personal', templateId: '标题', libraryRevision: 'personal-library-revision', name: '标题' } as const;
 function draft() {
   const blocks = createIntroAndWatermarkPreset({ primaryLines: [] }).blocks;
   const [intro, corner] = blocks;
-  intro!.lines[0]!.lineTemplate = template;
-  intro!.lines[1]!.segments[1]!.style = { kind: 'solidColor', color: red };
-  intro!.lines[1]!.segments[3]!.style = tokenTemplate;
+  intro!.template = { ...template, scope: 'branch' };
   corner!.targetBranchId = branch;
-  corner!.lines[0]!.lineTemplate = template;
-  corner!.lines[0]!.text = oldLine.text;
+  corner!.template = { ...template, scope: 'line' };
+  corner!.text = oldLine.text + '\n\n||署名||';
   return blocks;
 }
 
-function mockSession(options: { rejectBatch?: number; wrongToken?: boolean; staleRead?: boolean } = {}) {
+function mockSession(options: { rejectBatch?: number; staleRead?: boolean } = {}) {
   let rev = 1;
   let batch = 0;
   const state: EditorState = {
@@ -37,7 +33,6 @@ function mockSession(options: { rejectBatch?: number; wrongToken?: boolean; stal
   const session = {
     state,
     get latestRevision() { return revision(String(rev)); },
-    supportsCommand: () => true,
     selectBranch: vi.fn(),
     refresh: vi.fn(async () => {
       calls.push('refresh');
@@ -64,12 +59,6 @@ function mockSession(options: { rejectBatch?: number; wrongToken?: boolean; stal
             l.sourceLineId ? serverLines[edit.branchId]!.find(row => row.id === l.sourceLineId)! :
               { branchId: edit.branchId, id: edit.branchId + '-' + index, text: l.text, tokens: [], ruby: [] }) };
         }
-        if (edit.type === 'lyrics.resplitLine') {
-          const { branchId, lineId } = edit.target;
-          serverLines = { ...serverLines, [branchId]: serverLines[branchId]!.map(line => line.id !== lineId ? line : {
-            ...line, tokens: edit.segments.map((text, i) => ({ lineId, id: 't' + i, text: options.wrongToken && i === 1 ? '其他歌手' : text })),
-          }) };
-        }
       }
       rev++;
       return { applied: edits.length, batches: 1, total: 1 };
@@ -79,42 +68,39 @@ function mockSession(options: { rejectBatch?: number; wrongToken?: boolean; stal
 }
 
 describe('静态元数据提交', () => {
-  it('按修订读取新增行与词元，旧行按 ID 保留，同一行模板跨分支合批', async () => {
+  it('按修订取得新行，仅对多片段行重切，分别套用分支模板和新增行模板', async () => {
     const { session, calls } = mockSession();
     const blocks = draft();
     const [intro, corner] = blocks;
     const result = await submitMetadataDraft(session, blocks);
     expect(result).toEqual({ ok: true, branchId: newId });
-    expect(calls).toEqual(['add', 'refresh', 'batch', 'refresh', 'batch', 'refresh', 'batch']);
+    expect(calls).toEqual(['add', 'refresh', 'batch', 'refresh', 'batch']);
     expect(session.command).toHaveBeenCalledExactlyOnceWith({ type: 'lyrics.addTranslationBranch', name: '片头信息', language: null });
     const batches = session.applyEdits.mock.calls.map(([edits]) => edits);
     expect(batches[0]).toEqual([
       { type: 'lyrics.configureBranch', branchId: newId, name: '片头信息', language: null, role: 'custom', timingMode: 'independent' },
       { type: 'lyrics.applyTextDiff', branchId: newId, lines: [{ text: '歌曲标题' }, { text: '演唱：歌手甲 ／ 歌手乙' }, { text: '专辑名' }] },
       { type: 'orchestration.setLayoutDefaultPlacement', containerId: 'branch/new-intro/display/regular', placement: intro!.placement },
+      { type: 'presetApplications.apply', templateLibraryId: 'personal', templateId: '标题', templateRevision: 'personal-library-revision',
+        targets: [{ kind: 'branch', branchId: newId }] },
       { type: 'lyrics.configureBranch', branchId: branch, name: '常驻角标', language: null, role: 'custom', timingMode: 'independent' },
-      { type: 'lyrics.applyTextDiff', branchId: branch, lines: [{ sourceLineId: 'old', text: '同名行' }, { text: '同名行' }] },
+      { type: 'lyrics.applyTextDiff', branchId: branch, lines: [{ sourceLineId: 'old', text: '同名行' }, { text: '同名行' }, { text: '署名' }] },
       { type: 'orchestration.setLayoutDefaultPlacement', containerId: 'branch/%E6%97%A7%2F%E8%A7%92%E6%A0%87/display/regular', placement: corner!.placement },
     ]);
     const a = { branchId: newId, lineId: 'new-intro-0' };
     const b = { branchId: newId, lineId: 'new-intro-1' };
     const c = { branchId: newId, lineId: 'new-intro-2' };
     const d = { branchId: branch, lineId: branch + '-1' };
+    const e = { branchId: branch, lineId: branch + '-2' };
     expect(batches[1]).toEqual([
       { type: 'lyrics.setTimeRange', target: a, startUs: '0', endUs: '8000000' },
       { type: 'lyrics.setTimeRange', target: b, startUs: '0', endUs: '8000000' },
       { type: 'lyrics.resplitLine', target: b, segments: ['演唱：', '歌手甲', ' ／ ', '歌手乙'], estimateTimes: false },
-      { type: 'styles.patch', targets: [{ kind: 'line', ...b }], changes: [{ property: 'typography.fontSizePx', value: 36 }] },
       { type: 'lyrics.setTimeRange', target: c, startUs: '0', endUs: '8000000' },
-      { type: 'styles.patch', targets: [{ kind: 'line', ...c }], changes: [{ property: 'typography.fontSizePx', value: 28 }] },
       { type: 'lyrics.setTimeRange', target: d, startUs: '0', endUs: '90000000' },
+      { type: 'lyrics.setTimeRange', target: e, startUs: '0', endUs: '90000000' },
       { type: 'presetApplications.apply', templateLibraryId: 'personal', templateId: '标题', templateRevision: 'personal-library-revision',
-        targets: [{ kind: 'line', ...a }, { kind: 'line', ...d }] },
-    ]);
-    expect(batches[2]).toEqual([
-      { type: 'styles.patch', targets: [{ kind: 'token', ...b, tokenId: 't1' }], changes: [{ property: 'unsung.fill', value: { kind: 'solid', color: red } }] },
-      { type: 'presetApplications.apply', templateLibraryId: 'personal', templateId: '乙', templateRevision: 'personal-library-revision',
-        targets: [{ kind: 'token', ...b, tokenId: 't3' }] },
+        targets: [{ kind: 'line', ...d }, { kind: 'line', ...e }] },
     ]);
     expect(session.selectBranch).toHaveBeenCalledExactlyOnceWith(newId);
   });
@@ -131,30 +117,43 @@ describe('静态元数据提交', () => {
     expect(session.applyEdits).not.toHaveBeenCalled();
   });
 
-  it('词元均继承外观时省略第四阶段，未启用的区块不创建分支', async () => {
+  it('继承外观时省略模板命令，未启用的区块不写入', async () => {
     const { session } = mockSession();
     const blocks = draft();
     blocks[1]!.enabled = false;
-    blocks[0]!.lines[1]!.segments.forEach(s => { s.style = { kind: 'inherit' }; });
+    blocks[0]!.template = null;
     expect((await submitMetadataDraft(session, blocks)).ok).toBe(true);
-    expect(session.applyEdits).toHaveBeenCalledTimes(2);
+    const edits = session.applyEdits.mock.calls.flatMap(([batch]) => batch);
+    expect(edits.filter(edit => edit.type === 'lyrics.configureBranch').map(edit => edit.branchId)).toEqual([newId]);
+    expect(edits.some(edit => edit.type === 'presetApplications.apply')).toBe(false);
   });
 
   it('批次拒绝后返回已完成与失败阶段，草稿保留', async () => {
     const { session } = mockSession({ rejectBatch: 2 });
     const blocks = draft();
     const result = await submitMetadataDraft(session, blocks);
-    expect(result).toEqual({ ok: false, completed: ['已创建「片头信息」', '写入正文和布局'], failed: '写入行时间、分词和外观',
+    expect(result).toEqual({ ok: false, completed: ['已创建「片头信息」', '写入正文和布局'], failed: '写入行时间、分词和行模板',
       message: expect.stringContaining('测试拒绝') });
     expect(session.applyEdits).toHaveBeenCalledTimes(2);
     expect(session.selectBranch).not.toHaveBeenCalled();
     expect(blocks).toEqual(draft());
   });
 
-  it('实际词元文本不匹配时不发送第四阶段', async () => {
-    const { session } = mockSession({ wrongToken: true });
-    expect(await submitMetadataDraft(session, draft())).toMatchObject({ ok: false, failed: '写入词元颜色和模板' });
-    expect(session.applyEdits).toHaveBeenCalledTimes(2);
+  it('正文批次被拒后停止，不继续设置行时间', async () => {
+    const { session } = mockSession({ rejectBatch: 1 });
+    expect(await submitMetadataDraft(session, draft())).toMatchObject({
+      ok: false, completed: ['已创建「片头信息」'], failed: '写入正文和布局', message: expect.stringContaining('测试拒绝'),
+    });
+    expect(session.applyEdits).toHaveBeenCalledTimes(1);
+  });
+
+  it('提交前拦截割裂字素的切分，保留草稿且不创建分支', async () => {
+    const { session } = mockSession();
+    const blocks = draft();
+    blocks[0]!.text = '👩|‍🎤';
+    expect(await submitMetadataDraft(session, blocks)).toMatchObject({ ok: false, failed: '校验草稿', completed: [] });
+    expect(session.command).not.toHaveBeenCalled();
+    expect(session.applyEdits).not.toHaveBeenCalled();
   });
 
   it('刷新没有取得目标修订时停止，已有分支不会被过期正文覆盖', async () => {

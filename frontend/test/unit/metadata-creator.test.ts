@@ -3,7 +3,7 @@ import { micros, type LyricBranchSummary } from '../../src/protocol';
 import type { EditorLine } from '../../src/editor/model/lyrics';
 import {
   createBlankBlockPreset, createIntroAndWatermarkPreset, createIntroOnlyPreset, findFullDurationCustomLines,
-  METADATA_PLACEMENTS, nonEmptySegments, resolveLineText, validateMetadataDraft, type MetadataPresetContext,
+  METADATA_PLACEMENTS, parseMetadataLines, validateMetadataDraft, type MetadataPresetContext,
 } from '../../src/editor/model/metadata-creator';
 
 function line(id: string, startUs?: number, endUs?: number): EditorLine {
@@ -17,19 +17,16 @@ const context: MetadataPresetContext = {
 };
 
 describe('静态元数据草稿', () => {
-  it('从首句起点推导片头，角标优先取成片时长，并分别设置字号、锚点和未唱色', () => {
+  it('从首句起点推导片头，角标优先取成片时长，并初始化两块正文与位置', () => {
     const draft = createIntroAndWatermarkPreset(context);
     const [intro, corner] = draft.blocks;
     expect(draft.fullDurationSource).toBe('output');
     expect(draft.blocks.map(b => [b.timeKind, b.startUs, b.endUs])).toEqual([['intro', 0, 6_000_000], ['fullDuration', 0, 120_000_000]]);
     expect(intro!.placement).toMatchObject({ x: .5, y: .35, anchor: 'Center' });
     expect(corner!.placement).toMatchObject({ x: .04, y: .04, anchor: 'TopLeft' });
-    expect(intro!.lines.map(l => [resolveLineText(l), l.fontSizePx])).toEqual([
-      ['夜空', 64], ['演唱：歌手甲 ／ 歌手乙', 36], ['专辑名', 28],
-    ]);
-    const segments = intro!.lines[1]!.segments;
-    expect(segments.map(s => s.style.kind)).toEqual(['inherit', 'solidColor', 'inherit', 'solidColor']);
-    expect(segments[1]!.style).not.toEqual(segments[3]!.style);
+    expect(intro!.text).toBe('夜空\n演唱：|歌手甲| ／ |歌手乙\n专辑名');
+    expect(corner!.text).toBe('歌手甲・歌手乙 / 夜空');
+    expect(draft.blocks.map(block => block.template)).toEqual([null, null]);
     expect(createIntroOnlyPreset(context).blocks).toEqual([intro]);
     expect(validateMetadataDraft(draft.blocks)).toEqual({});
   });
@@ -47,42 +44,42 @@ describe('静态元数据草稿', () => {
     expect(immediate.blocks[0]!.endUs).toBe(8_000_000);
   });
 
-  it('空白区块只有一行待填写正文，预设位置使用协议坐标和锚点', () => {
+  it('空白区块的正文待填写，预设位置使用协议坐标和锚点', () => {
     const { blocks } = createBlankBlockPreset(context);
     expect(blocks).toHaveLength(1);
-    expect(blocks[0]!.lines.map(resolveLineText)).toEqual(['']);
-    expect(validateMetadataDraft(blocks)).toHaveProperty(['blocks.0.lines.0.text']);
+    expect(blocks[0]!.text).toBe('');
+    expect(validateMetadataDraft(blocks)).toHaveProperty(['blocks.0.text']);
     expect(Object.values(METADATA_PLACEMENTS).map(p => [p.anchor, p.x, p.y, p.rotationDegrees, p.scale])).toEqual([
       ['Center', .5, .35, 0, 1], ['Center', .5, .5, 0, 1], ['TopLeft', .04, .04, 0, 1],
       ['TopCenter', .5, .04, 0, 1], ['BottomRight', .96, .94, 0, 1],
     ]);
   });
 
-  it('分色拼接保留空格分隔词元；空片段独立报错，可定位后修正', () => {
-    const [block] = createIntroOnlyPreset(context).blocks;
-    const row = block!.lines[1]!;
-    row.segments[2]!.text = ' ';
-    row.segments.push({ id: 'empty', text: '', style: { kind: 'inherit' } });
-    expect(resolveLineText(row)).toBe('演唱：歌手甲 歌手乙');
-    expect(nonEmptySegments(row.segments).map(s => s.text)).toEqual(['演唱：', '歌手甲', ' ', '歌手乙']);
-    expect(Object.keys(validateMetadataDraft([block!]))).toEqual(['blocks.0.lines.1.segments.4.text']);
-    row.segments = nonEmptySegments(row.segments);
-    expect(validateMetadataDraft([block!])).toEqual({});
-    row.segments = [];
-    expect(Object.keys(validateMetadataDraft([block!]))).toEqual(['blocks.0.lines.1.segments']);
+  it('按行解析正文，保留空格词元与首尾空格，忽略空行和空片段', () => {
+    expect(parseMetadataLines('  标题  \r\n\t\n|甲|| |乙|\r||👩‍🎤||')).toEqual([
+      { text: '  标题  ', segments: [] },
+      { text: '甲 乙', segments: ['甲', ' ', '乙'] },
+      { text: '👩‍🎤', segments: ['👩‍🎤'] },
+    ]);
+    expect(parseMetadataLines('👩‍🎤|e\u0301')).toEqual([{ text: '👩‍🎤e\u0301', segments: ['👩‍🎤', 'e\u0301'] }]);
   });
 
-  it('按字段标出非法时间、位置、字号、空块名、空正文和空行列表，仅检查启用区块', () => {
+  it.each(['|||', ' | | ', 'e|\u0301', '👩|‍🎤'])('在正文原始行号标出非法切分 %s', raw => {
+    const [block] = createIntroOnlyPreset(context).blocks;
+    const errors = validateMetadataDraft([{ ...block!, text: '标题\n\n' + raw }]);
+    expect(errors['blocks.0.text']).toContain('第 3 行');
+  });
+
+  it('按字段标出非法时间、位置、空块名与空正文，仅检查启用区块', () => {
     const blank = createBlankBlockPreset(context).blocks[0]!;
-    blank.lines[0]!.fontSizePx = 0;
     blank.startUs = -1;
     blank.endUs = -1;
     blank.placement = { ...blank.placement, x: NaN, y: Infinity, scale: 0 };
     expect(Object.keys(validateMetadataDraft([blank])).sort()).toEqual([
-      'endUs', 'lines.0.fontSizePx', 'lines.0.text', 'name', 'placement.scale', 'placement.x', 'placement.y', 'startUs',
+      'endUs', 'name', 'placement.scale', 'placement.x', 'placement.y', 'startUs', 'text',
     ].map(key => 'blocks.0.' + key));
     const valid = createIntroOnlyPreset(context).blocks[0]!;
-    expect(Object.keys(validateMetadataDraft([{ ...valid, lines: [], endUs: .5 }])).sort()).toEqual(['blocks.0.endUs', 'blocks.0.lines']);
+    expect(Object.keys(validateMetadataDraft([{ ...valid, text: '  ', endUs: .5 }])).sort()).toEqual(['blocks.0.endUs', 'blocks.0.text']);
     expect(validateMetadataDraft([valid, { ...blank, enabled: false }])).toEqual({});
     expect(Object.keys(validateMetadataDraft([{ ...valid, enabled: false }]))).toEqual(['blocks']);
   });

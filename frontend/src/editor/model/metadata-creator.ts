@@ -1,30 +1,19 @@
 import {
   microsToNumber, PLACEMENT_ANCHORS,
   type LineTarget, type LyricBranchSummary, type OrchestrationPlacement, type PlacementAnchor,
-  type ProjectSettings, type StyleColor, type TemplateLibraryId,
+  type ProjectSettings, type TemplateLibraryId,
 } from '../../protocol';
 import { isTimed, type EditorLine } from './lyrics';
+import { parseSegments, SEPARATOR } from './token-segments';
 
 export type MetadataPositionPreset = 'introCenterTop' | 'center' | 'topLeft' | 'topCenter' | 'bottomRight' | 'custom';
 export type MetadataTimeKind = 'intro' | 'fullDuration' | 'custom';
-export type MetadataStyleChoice =
-  | { kind: 'inherit' }
-  | { kind: 'template'; libraryId: TemplateLibraryId; templateId: string; templateRevision: string; name: string }
-  | { kind: 'solidColor'; color: StyleColor };
-
-export interface MetadataSegmentDraft {
-  id: string;
-  text: string;
-  style: MetadataStyleChoice;
-}
-
-export interface MetadataLineDraft {
-  id: string;
-  mode: 'plain' | 'segmented';
-  text: string;
-  segments: MetadataSegmentDraft[];
-  lineTemplate: Extract<MetadataStyleChoice, { kind: 'inherit' | 'template' }>;
-  fontSizePx: number | null;
+export interface MetadataTemplate {
+  scope: 'branch' | 'line';
+  libraryId: TemplateLibraryId;
+  templateId: string;
+  libraryRevision: string;
+  name: string;
 }
 
 export interface MetadataBlockDraft {
@@ -37,7 +26,8 @@ export interface MetadataBlockDraft {
   timeKind: MetadataTimeKind;
   startUs: number;
   endUs: number;
-  lines: MetadataLineDraft[];
+  text: string;
+  template: MetadataTemplate | null;
 }
 
 export interface MetadataPresetContext {
@@ -75,25 +65,12 @@ function presetTimes({ settings, primaryLines }: MetadataPresetContext) {
   return { introEnd, fullEnd: 90_000_000, source: 'fallback' as const };
 }
 
-function plainLine(id: string, text: string, fontSizePx: number | null): MetadataLineDraft {
-  return { id, mode: 'plain', text, segments: [], lineTemplate: { kind: 'inherit' }, fontSizePx };
-}
-
 function introBlock(title: string, endUs: number): MetadataBlockDraft {
   return {
     id: 'intro', enabled: true, targetBranchId: null, name: '片头信息',
     positionPreset: 'introCenterTop', placement: { ...METADATA_PLACEMENTS.introCenterTop },
     timeKind: 'intro', startUs: 0, endUs,
-    lines: [
-      plainLine('title', title, 64),
-      { ...plainLine('singers', '', 36), mode: 'segmented', segments: [
-        { id: 'prefix', text: '演唱：', style: { kind: 'inherit' } },
-        { id: 'singer-a', text: '歌手甲', style: { kind: 'solidColor', color: { red: 255, green: 170, blue: 110, alpha: 255 } } },
-        { id: 'separator', text: ' ／ ', style: { kind: 'inherit' } },
-        { id: 'singer-b', text: '歌手乙', style: { kind: 'solidColor', color: { red: 118, green: 205, blue: 255, alpha: 255 } } },
-      ] },
-      plainLine('album', '专辑名', 28),
-    ],
+    text: [title, '演唱：|歌手甲| ／ |歌手乙', '专辑名'].join('\n'), template: null,
   };
 }
 
@@ -105,7 +82,7 @@ export function createIntroAndWatermarkPreset(context: MetadataPresetContext): M
     { id: 'watermark', enabled: true, targetBranchId: null, name: '常驻角标',
       positionPreset: 'topLeft', placement: { ...METADATA_PLACEMENTS.topLeft },
       timeKind: 'fullDuration', startUs: 0, endUs: times.fullEnd,
-      lines: [plainLine('credit', '歌手甲・歌手乙 / ' + title, 28)] },
+      text: '歌手甲・歌手乙 / ' + title, template: null },
   ] };
 }
 
@@ -119,20 +96,36 @@ export function createBlankBlockPreset(context: MetadataPresetContext): Metadata
   return { fullDurationSource: times.source, blocks: [
     { id: 'blank', enabled: true, targetBranchId: null, name: '',
       positionPreset: 'center', placement: { ...METADATA_PLACEMENTS.center },
-      timeKind: 'custom', startUs: 0, endUs: times.introEnd, lines: [plainLine('line', '', null)] },
+      timeKind: 'custom', startUs: 0, endUs: times.introEnd, text: '', template: null },
   ] };
 }
 
-export function resolveLineText(line: MetadataLineDraft): string {
-  return line.mode === 'plain' ? line.text : line.segments.map(segment => segment.text).join('');
+export interface ParsedMetadataLine {
+  text: string;
+  segments: string[];
+  error?: string;
 }
 
-/** 纯空格可以是两个歌手之间的分隔词元，重切时须原样保留。 */
-export function nonEmptySegments(segments: readonly MetadataSegmentDraft[]): MetadataSegmentDraft[] {
-  return segments.filter(segment => segment.text.length > 0);
+export function parseMetadataLines(input: string): ParsedMetadataLine[] {
+  const lines: ParsedMetadataLine[] = [];
+  input.split(/\r\n|[\r\n]/).forEach((raw, i) => {
+    if (!raw.trim()) return;
+    if (!raw.includes(SEPARATOR)) {
+      lines.push({ text: raw, segments: [] });
+      return;
+    }
+    const text = raw.replaceAll(SEPARATOR, '');
+    const split = parseSegments(raw, text);
+    if (!text.trim() || !split.ok) {
+      const reason = split.ok ? '去掉切分符后正文为空' : split.error;
+      lines.push({ text, segments: [], error: `第 ${i + 1} 行：${reason}。` });
+    } else {
+      lines.push({ text, segments: split.segments });
+    }
+  });
+  return lines;
 }
 
-/** 键为当前草稿的字段路径，例如 blocks.0.lines.1.segments.2.text。 */
 export function validateMetadataDraft(blocks: readonly MetadataBlockDraft[]): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!blocks.some(block => block.enabled)) errors.blocks = '至少启用一个区块。';
@@ -147,15 +140,10 @@ export function validateMetadataDraft(blocks: readonly MetadataBlockDraft[]): Re
     }
     if (!PLACEMENT_ANCHORS.some(anchor => anchor === block.placement.anchor)) errors[path + '.placement.anchor'] = '请选择有效锚点。';
     if (!Number.isFinite(block.placement.scale) || block.placement.scale <= 0) errors[path + '.placement.scale'] = '缩放必须大于零。';
-    if (!block.lines.length) errors[path + '.lines'] = '至少添加一行。';
-    block.lines.forEach((line, j) => {
-      const row = path + '.lines.' + j;
-      if (!resolveLineText(line).trim()) errors[row + (line.mode === 'plain' ? '.text' : '.segments')] = '请输入行正文。';
-      if (line.fontSizePx !== null && (!Number.isFinite(line.fontSizePx) || line.fontSizePx <= 0)) errors[row + '.fontSizePx'] = '字号必须大于零。';
-      if (line.mode === 'segmented') line.segments.forEach((segment, k) => {
-        if (!segment.text.length) errors[row + '.segments.' + k + '.text'] = '请填写或删除空片段。';
-      });
-    });
+    const lines = parseMetadataLines(block.text);
+    const textErrors = lines.flatMap(line => line.error ? [line.error] : []);
+    if (!lines.length) errors[path + '.text'] = '请至少输入一行正文。';
+    else if (textErrors.length) errors[path + '.text'] = textErrors.join(' ');
   });
   return errors;
 }

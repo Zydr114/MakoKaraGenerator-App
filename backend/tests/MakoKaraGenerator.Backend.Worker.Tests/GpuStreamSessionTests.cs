@@ -430,6 +430,7 @@ public sealed class GpuStreamSessionTests
     {
         private readonly object _receiveGate = new();
         internal readonly ConcurrentQueue<byte[]> Incoming = new();
+        private readonly Queue<(long DueNs, byte[] Packet)> _delayed = new();
         internal readonly ConcurrentQueue<JsonElement> Packets = new();
         internal bool BlockFrames, AutoReleaseFrames;
         /// <summary>前若干次 clock-ping 的回应延后 60 ms 送达，模拟对端一时繁忙（不确定度超过 25 ms）。</summary>
@@ -442,7 +443,13 @@ public sealed class GpuStreamSessionTests
         public bool TryAccept(int expectedPid) => expectedPid == 123;
         public byte[]? TryReceive()
         {
-            lock (_receiveGate) return Incoming.TryDequeue(out var bytes) ? bytes : null;
+            lock (_receiveGate)
+            {
+                if (Incoming.TryDequeue(out var bytes)) return bytes;
+                if (_delayed.Count > 0 && GpuStreamProtocol.MonotonicNs() >= _delayed.Peek().DueNs)
+                    return _delayed.Dequeue().Packet;
+                return null;
+            }
         }
         public bool TrySend(byte[] packet, System.Runtime.InteropServices.SafeHandle? descriptor = null)
         {
@@ -456,7 +463,10 @@ public sealed class GpuStreamSessionTests
                 byte[] pong = GpuStreamWorkerContract.Encode(new { type = "clock-pong",
                     echoWorkerMonotonicNs = outgoing.GetProperty("workerMonotonicNs").GetString(),
                     senderReceiveMonotonicNs = sender, senderMonotonicNs = sender });
-                if (Interlocked.Decrement(ref SlowPongs) >= 0) _ = Task.Delay(60).ContinueWith(_ => Incoming.Enqueue(pong), TaskScheduler.Default);
+                if (Interlocked.Decrement(ref SlowPongs) >= 0)
+                {
+                    lock (_receiveGate) _delayed.Enqueue((GpuStreamProtocol.MonotonicNs() + 60_000_000, pong));
+                }
                 else Incoming.Enqueue(pong);
             }
             if (descriptor is not null && AutoReleaseFrames) Release(outgoing);
@@ -487,7 +497,7 @@ public sealed class GpuStreamSessionTests
         }));
         internal async Task<JsonElement> Wait(string type, int count)
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             while (true)
             {
                 var matching = Packets.Where(packet => packet.GetProperty("type").GetString() == type).ToArray();

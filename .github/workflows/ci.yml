@@ -233,12 +233,8 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Run root Node tests
+      - name: Run all Node tests
         run: pnpm run test:root
-
-      - name: Run desktop and script Node tests
-        run: >-
-          node -e "const fs=require('node:fs'),path=require('node:path'),{spawnSync}=require('node:child_process');const c=(d,s)=>fs.readdirSync(d).filter(f=>f.endsWith(s)).sort().map(f=>path.join(d,f));const files=[...c('desktop/gpu-preview','.test.cjs'),...c('desktop/runtime','.test.cjs'),...c('scripts','.test.mjs')];if(files.length===0)throw new Error('No desktop or script tests found');process.exit(spawnSync(process.execPath,['--experimental-test-module-mocks','--test',...files],{stdio:'inherit'}).status??1);"
 
       - name: Run backend-web-host Python tests (Linux)
         if: runner.os == 'Linux'

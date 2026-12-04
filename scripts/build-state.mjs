@@ -26,14 +26,16 @@ export function webInputs(root) {
   return trackedInputs(join(root, 'frontend'), ['src', 'assets', 'index.html', 'console.html', 'vite.config.ts', 'scripts/vite-bootstrap-plugin.ts', 'tsconfig.json', 'package.json', 'pnpm-lock.yaml']);
 }
 
-/** 后端发布的输入，规则同 backend/tools/backend-web-host/host.py 的 source_inputs。 */
+/** 后端发布的输入，规则同 backend/tools/backend-web-host/host.py 的 source_input_paths。 */
+export const BACKEND_INPUT_PATHS = Object.freeze([
+  'src', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props',
+  'global.json', 'NuGet.Config', 'NuGet.config',
+  'build/MakoMediaPresentation.Native.targets', 'native/media-presentation',
+  'build/MakoMediaEnvelope.Native.targets', 'native/media-envelope',
+]);
+
 export function backendInputs(root) {
-  const paths = [
-    'src', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props',
-    'global.json', 'NuGet.Config', 'NuGet.config',
-    'build/MakoMediaPresentation.Native.targets', 'native/media-presentation',
-  ];
-  return trackedInputs(join(root, 'backend'), paths);
+  return trackedInputs(join(root, 'backend'), BACKEND_INPUT_PATHS);
 }
 
 const WEB_STAMP = (root) => join(root, '.local/web-build.json');

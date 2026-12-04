@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { computeGhostMap } from '../../src/editor/lyrics/LyricsStageCanvas';
+import type { LyricBranchSummary } from '../../src/protocol';
 import type { EditorLine } from '../../src/editor/model/lyrics';
 import { toMicros } from '../../src/editor/model/time';
 import {
@@ -336,5 +338,33 @@ describe('Phase 3: 全文快编 LCS Diff 与内联注音', () => {
       { start: 0, length: 2, baseText: '二人', segments: ['ふ', 'た', 'り'] },
       { start: 3, length: 1, baseText: '歩', segments: ['あ', 'る'] },
     ]);
+  });
+});
+
+describe('打轴画布伴随行', () => {
+  it('片头和常驻角标不参与时间重叠匹配，显式关联及独立翻译仍可见', () => {
+    const branches: LyricBranchSummary[] = [
+      { id: 'main', name: '主歌词', role: 'primary', timingMode: 'independent', lineCount: 2 },
+      { id: 'info', name: '元数据', role: 'custom', timingMode: 'independent', lineCount: 3 },
+      { id: 'trans', name: '译文', role: 'translation', timingMode: 'independent', lineCount: 2 },
+    ];
+    const lines = [
+      makeLine({ branchId: 'main', id: 'a', text: 'A', startUs: 0, endUs: 8_000_000 }),
+      makeLine({ branchId: 'main', id: 'b', text: 'B', startUs: 8_000_000, endUs: 15_000_000 }),
+    ];
+    const map = computeGhostMap({ branches, branchId: 'main', primaryBranchId: 'main', lines, linesByBranch: {
+      main: lines,
+      info: [
+        makeLine({ branchId: 'info', id: 'intro', text: '片头', startUs: 0, endUs: 8_000_000 }),
+        makeLine({ branchId: 'info', id: 'watermark', text: '角标', startUs: 0, endUs: 90_000_000 }),
+        makeLine({ branchId: 'info', id: 'link', text: '仅关联 A', primaryLineId: 'a', startUs: 0, endUs: 90_000_000 }),
+      ],
+      trans: [
+        makeLine({ branchId: 'trans', id: 'linked-trans', text: '译 A', primaryLineId: 'a' }),
+        makeLine({ branchId: 'trans', id: 'timed-trans', text: '译 B', startUs: 8_000_000, endUs: 15_000_000 }),
+      ],
+    } });
+    expect(map.get('a')?.map(item => item.lineId)).toEqual(['link', 'linked-trans']);
+    expect(map.get('b')?.map(item => item.lineId)).toEqual(['timed-trans']);
   });
 });

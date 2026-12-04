@@ -46,7 +46,7 @@ export interface GhostCompanion {
 }
 
 /** 计算当前分支每一行对应的其他分支伴随 Ghost 行（直接关联 primaryLineId 或时间重叠）。 */
-function computeGhostMap(state: EditorState): Map<string, GhostCompanion[]> {
+export function computeGhostMap(state: Pick<EditorState, 'branches' | 'branchId' | 'lines' | 'linesByBranch' | 'primaryBranchId'>): Map<string, GhostCompanion[]> {
   const result = new Map<string, GhostCompanion[]>();
   const branches = state.branches ?? [];
   if (branches.length < 2) return result;
@@ -60,7 +60,7 @@ function computeGhostMap(state: EditorState): Map<string, GhostCompanion[]> {
 
   for (const b of otherBranches) {
     const bLines = state.linesByBranch[b.id] ?? [];
-    otherLinesByBranch.push({ branchId: b.id, branchName: b.name, lines: bLines });
+    if (b.role !== 'custom') otherLinesByBranch.push({ branchId: b.id, branchName: b.name, lines: bLines });
     for (const ol of bLines) {
       if (!ol.primaryLineId || !ol.text) continue;
       const list = linkedToActive.get(ol.primaryLineId);
@@ -95,7 +95,7 @@ function computeGhostMap(state: EditorState): Map<string, GhostCompanion[]> {
       }
     }
 
-    // 3) Any other branch's timed line overlapping this timed line.
+    // 3) Timed companions; Custom overlays appear only through explicit links.
     if (isTimed(line)) {
       for (const ob of otherLinesByBranch) {
         for (const ol of ob.lines) {

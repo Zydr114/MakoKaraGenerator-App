@@ -1,18 +1,18 @@
 {
   "contractVersion": "1.62.0",
   "httpProtocolVersion": "1",
-  "productVersion": "0.120.3",
+  "productVersion": "0.120.4",
   "sourceBaselineCommit": "b5d4d71464a142cbc0e49806870526a5adb77e77",
   "frozenOn": "2026-12-04",
   "status": "frozen",
   "behaviorSource": "docs/architecture/backend-api.md",
-  "scope": "Implemented public HTTP API. Product 0.120.3 / Contract 1.62.0. Retains all 104 project commands, two-state static styles with ruby layout, explicit CPU/GPU selection, continuous preview streams with transport negotiation and quarantine listing, SDK v2 authoring, template libraries, and runtime-project-input-v1 media/package closures.",
+  "scope": "Implemented public HTTP API. Product 0.120.4 / Contract 1.62.0. Retains all 104 project commands, two-state static styles with ruby layout, explicit CPU/GPU selection, continuous preview streams with transport negotiation and quarantine listing, SDK v2 authoring, template libraries, and runtime-project-input-v1 media/package closures.",
   "artifacts": {
     "web/api-contract.md": "fe8791b625ffe8084fb97488c6fdd6ca05b928fa1b0e2f84abd097357b783132",
-    "web/api-index.md": "86677a4023e47a698dbf1f064800de76bfcf74f543f2bc137fdcb130fe71b136",
+    "web/api-index.md": "25a492f591b58d23d0018141bc5532dc84e121de0f276cbf18ad737a13dd7169",
     "web/examples.json": "cc1682624c55b25617933c155b91868636d51a109f2badecd8ea54dde654c745",
-    "web/frontend-workflows.md": "30551dd9f427eedfc944f798a57e04ce75b5b369be01a40a365e7baacbfbdf2c",
-    "web/openapi.json": "2af0ced8ea024cbc5790093a12b1bf25190bdbe4d72add4c34b78ffc2df786c9"
+    "web/frontend-workflows.md": "1a3be36a58efe86b00c35d9d11732037c0e223690829d4e26a3347e753b731d9",
+    "web/openapi.json": "424e5a36de54b3bfc5042bc167b4b6afffe2e27f1d112936574299b7f77687da"
   },
   "guards": "Freeze checks public HTTP route mappings against the operation inventory and generates OpenAPI from reflected CLR Contracts metadata. SHA-256 fingerprints cover only the five frozen contract artifacts under backend/web/. Backend implementation behavior is covered by its regression tests."
 }

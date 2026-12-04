@@ -76,14 +76,9 @@ public sealed partial class ProjectSessionRegistry
         StyleTemplate? template = null;
         if (input.Command is ApplyPresetApplicationCommandDto or UpdatePresetApplicationCommandDto)
         {
-            if (!BeginTemplateOperation()) return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.SessionClosing, "模板库正在关闭。"));
-            try
-            {
-                await _templateIo.WaitAsync().ConfigureAwait(false);
-                try { template = CaptureAssignmentTemplate(input.Command); }
-                finally { _templateIo.Release(); }
-            }
-            finally { EndTemplateOperation(); }
+            var captured = await TemplateLibrary.CaptureAssignmentTemplateAsync(input.Command).ConfigureAwait(false);
+            if (!captured.Accepted) return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.SessionClosing, "模板库正在关闭。"));
+            template = captured.Template;
         }
         return await candidate.ExecuteCommandAsync(input, CancellationToken.None, resolveTemplate: _ => template).ConfigureAwait(false);
     }

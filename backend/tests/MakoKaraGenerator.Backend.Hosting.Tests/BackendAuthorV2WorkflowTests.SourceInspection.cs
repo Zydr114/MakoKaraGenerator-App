@@ -101,7 +101,7 @@ public sealed partial class BackendAuthorV2WorkflowTests
                 current.DraftRevision, current.CurrentSourceRevision, cancellation.Token);
             cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await pending);
-            Assert.Equal(0, PrivateField<int>(fixture.Registry, "_templateOperations"));
+            Assert.Equal(0, fixture.Registry.TemplateLibrary.ActiveOperationCount);
         }
         finally { gate.Dispose(); }
         Assert.True((await InspectAsync(fixture, initial.CurrentSourceRevision)).Accepted);
@@ -115,7 +115,7 @@ public sealed partial class BackendAuthorV2WorkflowTests
             PrivateField<CancellationTokenSource>(stopping.Registry, "_authorStop").Cancel();
             var stopped = await pending;
             Assert.Equal(BackendErrorCode.SessionClosing, stopped.Error!.Code);
-            Assert.Equal(0, PrivateField<int>(stopping.Registry, "_templateOperations"));
+            Assert.Equal(0, stopping.Registry.TemplateLibrary.ActiveOperationCount);
         }
         finally { stoppingGate.Dispose(); }
     }

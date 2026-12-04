@@ -10,13 +10,15 @@ using MakoKaraGenerator.Core.Projects;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
-public sealed partial class ProjectSessionRegistry
+internal sealed partial class TemplateLibraryCoordinator
 {
     private readonly object _transferGate = new();
     private readonly Dictionary<string, RetainedTemplateImport> _templateImports = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RetainedTemplateExport> _templateExports = new(StringComparer.Ordinal);
     private readonly HashSet<string> _templateTransferPending = new(StringComparer.Ordinal);
     private readonly string _templateTransferTempPrefix = "makokara-transfer-" + Guid.NewGuid().ToString("N") + "-";
+    internal string TransferTempPrefix => _templateTransferTempPrefix;
+
     private static readonly JsonSerializerOptions TransferJson = new(JsonSerializerDefaults.Web);
     private static readonly EffectPackageContentBudget TransferBudget = new()
     {
@@ -30,9 +32,9 @@ public sealed partial class ProjectSessionRegistry
     { internal int ActiveReads { get; set; } }
 
     /// <summary>固定授权上传内容并完整验证原.mktpl闭包；不执行或编译作者。</summary>
-    public Task<BackendOperationResult<TemplateImportPreflightResponse>> PreflightTemplateImportAsync(string clientId,
+    internal Task<BackendOperationResult<TemplateImportPreflightResponse>> PreflightTemplateImportAsync(string clientId,
         string libraryId, TemplateImportPreflightRequest request, CancellationToken cancellationToken = default) =>
-        Receipts.ExecuteAsync(clientId, request.Metadata, $"template-libraries:{libraryId}:imports:preflight",
+        _receipts.ExecuteAsync(clientId, request.Metadata, $"template-libraries:{libraryId}:imports:preflight",
             request with { Metadata = null }, () => RunTemplateTransferAsync(clientId, true,
                 async () =>
                 {
@@ -70,9 +72,9 @@ public sealed partial class ProjectSessionRegistry
                 }), cancellationToken);
 
     /// <summary>预检对象只能成功消费一次；回执重放保留一次CAS与同一新身份映射。</summary>
-    public Task<BackendOperationResult<TemplateImportResponse>> ImportTemplatesAsync(string clientId, string libraryId,
+    internal Task<BackendOperationResult<TemplateImportResponse>> ImportTemplatesAsync(string clientId, string libraryId,
         TemplateImportRequest request, CancellationToken cancellationToken = default) =>
-        Receipts.ExecuteAsync(clientId, request.Metadata, $"template-libraries:{libraryId}:imports", request with { Metadata = null },
+        _receipts.ExecuteAsync(clientId, request.Metadata, $"template-libraries:{libraryId}:imports", request with { Metadata = null },
             () => RunTemplateTransferAsync(clientId, false, async () =>
             {
                 if (libraryId != "personal") return TransferDestinationError<TemplateImportResponse>(libraryId);
@@ -104,12 +106,12 @@ public sealed partial class ProjectSessionRegistry
             }), cancellationToken);
 
     /// <summary>从精确库修订捕获完整选中定义，发布原格式固定归档bytes。</summary>
-    public Task<BackendOperationResult<TemplateArchiveExportResponse>> ExportTemplatesAsync(string clientId, string libraryId,
+    internal Task<BackendOperationResult<TemplateArchiveExportResponse>> ExportTemplatesAsync(string clientId, string libraryId,
         TemplateArchiveExportRequest request, CancellationToken cancellationToken = default)
     {
         // Capture the caller's mutable array before the receipt owner computes the intent.
         request = request with { TemplateIds = request.TemplateIds is null ? null! : [.. request.TemplateIds] };
-        return Receipts.ExecuteAsync(clientId, request.Metadata, $"template-libraries:{libraryId}:exports", request with { Metadata = null },
+        return _receipts.ExecuteAsync(clientId, request.Metadata, $"template-libraries:{libraryId}:exports", request with { Metadata = null },
             () => RunTemplateTransferAsync(clientId, true, async () =>
             {
                 if (string.IsNullOrWhiteSpace(request.ExpectedRevision)) return TemplateReject<TemplateArchiveExportResponse>(BackendErrorCode.InvalidRequest, "必须提供精确库修订。", "expectedRevision");
@@ -151,11 +153,11 @@ public sealed partial class ProjectSessionRegistry
     }
 
     /// <summary>已认证读者拥有固定字节引用，TTL或shutdown清理不截断在途读取。</summary>
-    public BackendOperationResult<TemplateArchiveContentLease> AcquireTemplateArchive(string clientId, string exportId)
+    internal BackendOperationResult<TemplateArchiveContentLease> AcquireTemplateArchive(string clientId, string exportId)
     {
         lock (_transferGate)
         {
-            if (Volatile.Read(ref _stopping) != 0) return TemplateClosing<TemplateArchiveContentLease>();
+            if (_isHostStopping()) return TemplateClosing<TemplateArchiveContentLease>();
             if (!_templateExports.TryGetValue(exportId, out var retained) || retained.Owner != clientId)
                 return TemplateReject<TemplateArchiveContentLease>(BackendErrorCode.ResourceNotFound, "模板归档不存在。", "exportId");
             if (retained.Response.ExpiresAtUtc <= _timeProvider.GetUtcNow())
@@ -211,7 +213,7 @@ public sealed partial class ProjectSessionRegistry
         }
         return expanded;
     }
-    private DirectoryInfo CreateTemplateTransferDirectory()
+    internal DirectoryInfo CreateTemplateTransferDirectory()
     {
         // CreateTempSubdirectory creates a fresh private directory atomically. Keep
         // the mode explicit on Unix; Windows retains the current user's inherited ACL.
@@ -230,7 +232,7 @@ public sealed partial class ProjectSessionRegistry
     private void CheckTransferReceipt<T>(T response)
     {
         CheckTransferReport(response);
-        TemplateLibraryResponseBudget.Check(BackendOperationResult<T>.Success(response), Receipts.MaxReceiptBytes,
+        TemplateLibraryResponseBudget.Check(BackendOperationResult<T>.Success(response), _receipts.MaxReceiptBytes,
             countValues: false, options: JsonSerializerOptions.Default);
     }
     private static BackendOperationResult<T> TransferTooLarge<T>() => TemplateReject<T>(BackendErrorCode.ResourceTooLarge, "模板归档超过压缩、解压、文件、模板或完整报告预算。", "archive");
@@ -244,7 +246,7 @@ public sealed partial class ProjectSessionRegistry
         foreach (var item in _templateImports.Where(item => item.Value.Response.ExpiresAtUtc <= now).ToArray()) _templateImports.Remove(item.Key);
         foreach (var item in _templateExports.Where(item => item.Value.Response.ExpiresAtUtc <= now && item.Value.ActiveReads == 0).ToArray()) _templateExports.Remove(item.Key);
     }
-    private bool HasTemplateTransfer(string clientId)
+    internal bool HasTemplateTransfer(string clientId)
     { lock (_transferGate) { PruneTemplateTransfers(); return _templateTransferPending.Contains(clientId) || _templateImports.Values.Any(item => item.Owner == clientId) || _templateExports.Values.Any(item => item.Owner == clientId); } }
     private void ClearTemplateTransfers()
     { lock (_transferGate) { _templateImports.Clear(); _templateExports.Clear(); } }

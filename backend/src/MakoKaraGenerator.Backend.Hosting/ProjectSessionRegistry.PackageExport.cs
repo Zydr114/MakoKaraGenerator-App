@@ -52,7 +52,7 @@ public sealed partial class ProjectSessionRegistry
     private async Task<BackendOperationResult<EffectPackageDownloadLease>> OpenEffectPackageDownloadAsync(
         Func<CancellationToken, Task<BackendOperationResult<EffectPackageContents>>> capture, CancellationToken cancellationToken)
     {
-        if (!BeginTemplateOperation()) return TemplateClosing<EffectPackageDownloadLease>();
+        if (!TemplateLibrary.BeginTemplateOperation()) return TemplateLibraryCoordinator.TemplateClosing<EffectPackageDownloadLease>();
         bool slot = false, leased = false;
         DirectoryInfo? directory = null;
         FileStream? stream = null;
@@ -64,7 +64,7 @@ public sealed partial class ProjectSessionRegistry
             BackendOperationResult<EffectPackageContents> captured = await capture(lifetime.Token).ConfigureAwait(false);
             if (!captured.Accepted) return BackendOperationResult<EffectPackageDownloadLease>.Rejected(captured.Error!);
             EffectPackageContents package = captured.Response!;
-            directory = CreateTemplateTransferDirectory();
+            directory = TemplateLibrary.CreateTemplateTransferDirectory();
             string path = Path.Combine(directory.FullName, "package.mkfx");
             await EffectPackageTransfer.WriteArchiveAsync(path, package, lifetime.Token).ConfigureAwait(false);
             // Re-read the generated archive through the same closure validator used for import.
@@ -78,7 +78,7 @@ public sealed partial class ProjectSessionRegistry
             EffectPackageDownloadLease lease = new(stream, package.PackageId, package.Revision, sha256, () =>
             {
                 try { if (ownedDirectory.Exists) ownedDirectory.Delete(recursive: true); }
-                finally { _packageDownloadSlots.Release(); EndTemplateOperation(); }
+                finally { _packageDownloadSlots.Release(); TemplateLibrary.EndTemplateOperation(); }
             }, _authorStop?.Token ?? CancellationToken.None);
             leased = true;
             return BackendOperationResult<EffectPackageDownloadLease>.Success(lease);
@@ -92,7 +92,7 @@ public sealed partial class ProjectSessionRegistry
             if (!leased)
             {
                 try { stream?.Dispose(); if (directory?.Exists == true) directory.Delete(recursive: true); }
-                finally { if (slot) _packageDownloadSlots.Release(); EndTemplateOperation(); }
+                finally { if (slot) _packageDownloadSlots.Release(); TemplateLibrary.EndTemplateOperation(); }
             }
         }
     }

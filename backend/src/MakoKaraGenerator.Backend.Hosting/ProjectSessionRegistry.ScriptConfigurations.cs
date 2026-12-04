@@ -21,7 +21,7 @@ public sealed partial class ProjectSessionRegistry
 
     public BackendOperationResult<ScriptConfigurationListResponse> ReadScriptConfigurations(string? expectedRevision = null)
     {
-        if (!BeginTemplateOperation()) return TemplateClosing<ScriptConfigurationListResponse>();
+        if (!TemplateLibrary.BeginTemplateOperation()) return TemplateLibraryCoordinator.TemplateClosing<ScriptConfigurationListResponse>();
         try
         {
         if (!TryReadScriptLibrary(out var library, out var error)) return BackendOperationResult<ScriptConfigurationListResponse>.Rejected(error!);
@@ -29,12 +29,12 @@ public sealed partial class ProjectSessionRegistry
             return ScriptConfigurationReject<ScriptConfigurationListResponse>(BackendErrorCode.RevisionConflict, "配置库修订已经改变。", "expectedRevision");
         return BackendOperationResult<ScriptConfigurationListResponse>.Success(new(RevisionText(library.Revision), [.. library.Configurations.Select(Summary)]));
         }
-        finally { EndTemplateOperation(); }
+        finally { TemplateLibrary.EndTemplateOperation(); }
     }
 
     public BackendOperationResult<ScriptConfigurationDetailResponse> ReadScriptConfiguration(string id, string expectedRevision)
     {
-        if (!BeginTemplateOperation()) return TemplateClosing<ScriptConfigurationDetailResponse>();
+        if (!TemplateLibrary.BeginTemplateOperation()) return TemplateLibraryCoordinator.TemplateClosing<ScriptConfigurationDetailResponse>();
         try
         {
         if (!TryReadScriptLibrary(out var library, out var error)) return BackendOperationResult<ScriptConfigurationDetailResponse>.Rejected(error!);
@@ -46,7 +46,7 @@ public sealed partial class ProjectSessionRegistry
             CreateEffectPackageInspection(item.Package, new("configuration", item.Package.PackageId, item.Package.Revision,
                 ConfigurationId: item.Id, ConfigurationRevision: RevisionText(library.Revision)))));
         }
-        finally { EndTemplateOperation(); }
+        finally { TemplateLibrary.EndTemplateOperation(); }
     }
 
     public async Task<BackendOperationResult<ScriptConfigurationCommandResponse>> ExecuteScriptConfigurationCommandAsync(
@@ -64,7 +64,7 @@ public sealed partial class ProjectSessionRegistry
         return await Receipts.ExecuteAsync(clientId, request.Metadata, "POST /api/v1/script-configurations/commands",
             new { request.ExpectedRevision, request.Command }, async () =>
         {
-            if (!BeginTemplateOperation()) return TemplateClosing<ScriptConfigurationCommandResponse>();
+            if (!TemplateLibrary.BeginTemplateOperation()) return TemplateLibraryCoordinator.TemplateClosing<ScriptConfigurationCommandResponse>();
             await _scriptConfigurationIo.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
@@ -108,7 +108,7 @@ public sealed partial class ProjectSessionRegistry
             catch (OverflowException ex) { return ScriptConfigurationReject<ScriptConfigurationCommandResponse>(BackendErrorCode.InvalidRequest, ex.Message, "configuration.fixedSeed"); }
             catch (JsonException ex) { return ScriptConfigurationReject<ScriptConfigurationCommandResponse>(BackendErrorCode.InvalidRequest, ex.Message, "configuration.parametersJson"); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ScriptConfigurationReject<ScriptConfigurationCommandResponse>(BackendErrorCode.ProjectLoadFailed, "配置来源或配置库无法读取或保存。", "configuration"); }
-            finally { _scriptConfigurationIo.Release(); EndTemplateOperation(); }
+            finally { _scriptConfigurationIo.Release(); TemplateLibrary.EndTemplateOperation(); }
         }, cancellationToken).ConfigureAwait(false);
     }
 

@@ -18,7 +18,7 @@ public sealed partial class ProjectSessionRegistry
         if (afterSourceRevision is not null && !ValidRevision(afterSourceRevision)) return AuthorReject<AuthorSourceRevisionsResponse>(BackendErrorCode.InvalidRequest, "源码历史游标无效。", "afterSourceRevision");
         int count = limit ?? 100;
         if (count is < 1 or > 100) return AuthorReject<AuthorSourceRevisionsResponse>(BackendErrorCode.InvalidRequest, "历史页大小必须在1至100之间。", "limit");
-        if (!BeginTemplateOperation()) return TemplateClosing<AuthorSourceRevisionsResponse>();
+        if (!TemplateLibrary.BeginTemplateOperation()) return TemplateLibraryCoordinator.TemplateClosing<AuthorSourceRevisionsResponse>();
         try
         {
             using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _authorStop?.Token ?? CancellationToken.None);
@@ -38,7 +38,7 @@ public sealed partial class ProjectSessionRegistry
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         { return AuthorReject<AuthorSourceRevisionsResponse>(BackendErrorCode.ProjectLoadFailed, "作者源码历史无法读取。", "sourceRevisions", "AuthorSourceHistoryInvalid"); }
-        finally { EndTemplateOperation(); }
+        finally { TemplateLibrary.EndTemplateOperation(); }
     }
 
     private string AuthorSourceHistoryPath(string draftId) => Path.Combine(_authorRoot!, draftId, "source-history.json");

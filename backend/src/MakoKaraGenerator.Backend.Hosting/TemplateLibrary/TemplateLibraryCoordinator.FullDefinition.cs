@@ -7,17 +7,17 @@ using MakoKaraGenerator.Core.Projects;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
-public sealed partial class ProjectSessionRegistry
+internal sealed partial class TemplateLibraryCoordinator
 {
     /// <summary>完整试样样式，包括未选材质参数；不读取或修改个人库。</summary>
-    public static CanonicalStyleDto ExportFullTemplateStyleForPreview(StyleTemplate template)
+    internal static CanonicalStyleDto ExportFullTemplateStyleForPreview(StyleTemplate template)
     {
         ArgumentNullException.ThrowIfNull(template);
         return ProjectSession.ExportTemplateLibraryStyle(template.Style, fullTemplate: true);
     }
 
     /// <summary>固定完整草稿闭包并经原模板工厂验证，不写库或工程。</summary>
-    public async Task<BackendOperationResult<StyleTemplate>> CreateFullDraftTemplateForPreviewAsync(string clientId,
+    internal async Task<BackendOperationResult<StyleTemplate>> CreateFullDraftTemplateForPreviewAsync(string clientId,
         string draftRevision, FullTemplateDefinitionDto definition, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(draftRevision) || draftRevision.Length > TemplatePreviewLimits.MaxDraftRevisionLength)
@@ -39,9 +39,9 @@ public sealed partial class ProjectSessionRegistry
                 full.Kind, full.Style, full.Properties, full.EffectRecipes, full.Packages));
         }
         catch (EffectPackageException error)
-        { return PackageReject<StyleTemplate>(BackendErrorCode.CommandRejected, error.Message, error.Path, error.Code); }
+        { return TemplateReject<StyleTemplate>(BackendErrorCode.CommandRejected, error.Message, error.Path, error.Code); }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException)
-        { return PackageReject<StyleTemplate>(BackendErrorCode.CommandRejected, error.Message, "definition", "InvalidDefinition"); }
+        { return TemplateReject<StyleTemplate>(BackendErrorCode.CommandRejected, error.Message, "definition", "InvalidDefinition"); }
     }
 
     private async Task<BackendOperationResult<FullTemplateDefinition>> ResolveFullTemplateDefinitionAsync(string clientId,
@@ -53,7 +53,7 @@ public sealed partial class ProjectSessionRegistry
         List<EffectPackageContents> packages = [];
         foreach (var reference in definition.Packages)
         {
-            var resolved = await ResolveEffectPackageReferenceAsync(clientId, reference, token).ConfigureAwait(false);
+            var resolved = await _resolveEffectPackage(clientId, reference, token).ConfigureAwait(false);
             if (!resolved.Accepted) return BackendOperationResult<FullTemplateDefinition>.Rejected(resolved.Error!);
             packages.Add(resolved.Response!);
         }
@@ -78,11 +78,11 @@ public sealed partial class ProjectSessionRegistry
             return BackendOperationResult<FullTemplateDefinition>.Success(full);
         }
         catch (EffectPackageException error)
-        { return PackageReject<FullTemplateDefinition>(BackendErrorCode.CommandRejected, error.Message, error.Path, error.Code); }
+        { return TemplateReject<FullTemplateDefinition>(BackendErrorCode.CommandRejected, error.Message, error.Path, error.Code); }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or JsonException)
         {
             var location = full is null ? (field, error.Message) : FullTemplateValidationLocation(full, error);
-            return PackageReject<FullTemplateDefinition>(BackendErrorCode.CommandRejected, location.Item2,
+            return TemplateReject<FullTemplateDefinition>(BackendErrorCode.CommandRejected, location.Item2,
                 location.Item1, "InvalidDefinition");
         }
     }
@@ -129,15 +129,35 @@ public sealed partial class ProjectSessionRegistry
         recipe.Enabled, (TemplateScriptReadScopeDto)recipe.ReadScope, recipe.BranchInput,
         recipe.FixedSeed?.ToString(CultureInfo.InvariantCulture), recipe.ConfigurationId);
 
+    internal async Task<BackendOperationResult<EffectPackageContents>> ResolveLibraryPackageAsync(
+        EffectPackageReferenceDto reference, CancellationToken cancellationToken)
+    {
+        if (reference.Kind != "library" || reference.PackageAssetId is not null || reference.ConfigurationId is not null || reference.ConfigurationRevision is not null || string.IsNullOrWhiteSpace(reference.LibraryId)
+            || string.IsNullOrWhiteSpace(reference.LibraryRevision) || string.IsNullOrWhiteSpace(reference.TemplateId)
+            || string.IsNullOrWhiteSpace(reference.TemplateRevision))
+            return TemplateReject<EffectPackageContents>(BackendErrorCode.InvalidRequest, "包引用来源字段必须与kind一致。", "reference");
+        return await ReadTemplateLibraryAsync(reference.LibraryId, reference.LibraryRevision, snapshot =>
+        {
+            var template = snapshot.Templates.FirstOrDefault(value => value.Id == reference.TemplateId);
+            if (template is null) return TemplateReject<EffectPackageContents>(BackendErrorCode.ResourceNotFound, "模板不存在。", "reference.templateId");
+            if (TemplateSummary(template).TemplateRevision != reference.TemplateRevision)
+                return TemplateReject<EffectPackageContents>(BackendErrorCode.RevisionConflict, "模板内容修订已经改变。", "reference.templateRevision");
+            var package = template.Packages.FirstOrDefault(value => value.PackageId == reference.PackageId && value.Revision == reference.PackageRevision);
+            return package is null
+                ? TemplateReject<EffectPackageContents>(BackendErrorCode.ResourceNotFound, "模板中没有所引用的固定包。", "reference.packageId")
+                : BackendOperationResult<EffectPackageContents>.Success(package);
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     private static TemplateDetailResponse FullTemplateDetail(string libraryId, string libraryRevision, StyleTemplate template)
     {
         var summary = TemplateSummary(template);
-        var references = template.Packages.Select(package => CreateLibraryEffectPackageReference(libraryId,
+        var references = template.Packages.Select(package => EffectPackageProjection.CreateLibraryEffectPackageReference(libraryId,
             libraryRevision, template.Id, summary.TemplateRevision, package)).ToArray();
         var definition = new FullTemplateDefinitionDto(template.Name, (TemplateKind)template.Kind,
             ExportFullTemplateStyleForPreview(template), TemplateProperties(template),
             [.. template.EffectRecipes.Select(ExportTemplateRecipe)], references);
         return new(libraryId, libraryRevision, summary, "fullAvailable", definition, DefinitionFormat: "full",
-            PackageClosureDetails: [.. template.Packages.Zip(references, (package, reference) => CreateEffectPackageInspection(package, reference))]);
+            PackageClosureDetails: [.. template.Packages.Zip(references, (package, reference) => EffectPackageProjection.CreateEffectPackageInspection(package, reference))]);
     }
 }

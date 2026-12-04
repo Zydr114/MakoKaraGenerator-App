@@ -9,7 +9,7 @@ public sealed partial class ProjectSessionRegistry
         try
         {
             if (_sessions.Values.Any(session => session.OwnerClientId == clientId && !session.IsClosed)
-                || Receipts.HasProtectedClient(clientId) || HasSceneMeasurement(clientId) || HasLyricsExport(clientId) || HasTemplateTransfer(clientId)
+                || Receipts.HasProtectedClient(clientId) || HasSceneMeasurement(clientId) || HasLyricsExport(clientId) || TemplateLibrary.HasTemplateTransfer(clientId)
                 || HasAuthorDraft(clientId)) return false;
             lock (_jobGate)
             {

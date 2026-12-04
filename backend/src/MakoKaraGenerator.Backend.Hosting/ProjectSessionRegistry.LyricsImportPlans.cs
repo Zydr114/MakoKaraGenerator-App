@@ -13,7 +13,7 @@ public sealed partial class ProjectSessionRegistry
     {
         if (string.IsNullOrWhiteSpace(request?.AssetId) || request.Options is { } invalid && !Enum.IsDefined(invalid.SplitRule))
             return BackendOperationResult<LyricsImportPlanResponse>.Rejected(new(BackendErrorCode.InvalidRequest, "assetId 或导入选项无效。", "assetId"));
-        if (!BeginTemplateOperation())
+        if (!TemplateLibrary.BeginTemplateOperation())
             return BackendOperationResult<LyricsImportPlanResponse>.Rejected(new(BackendErrorCode.SessionClosing, "服务正在关闭。"));
         try
         {
@@ -25,7 +25,7 @@ public sealed partial class ProjectSessionRegistry
         { return BackendOperationResult<LyricsImportPlanResponse>.Rejected(new(error.Code, error.Message, "assetId")); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         { return BackendOperationResult<LyricsImportPlanResponse>.Rejected(new(BackendErrorCode.LyricsImportFailed, "固定歌词资源不可用、损坏或无法完成读取释放。", "assetId")); }
-        finally { EndTemplateOperation(); }
+        finally { TemplateLibrary.EndTemplateOperation(); }
     }
 
     private static LyricsImportPlanResponse BuildLyricsImportPlan(LyricsImportPlanRequest request, LyricsImportSource source)

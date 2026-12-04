@@ -70,6 +70,8 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
     // publish a new session while shutdown is releasing the existing graph.
     private int _stopping;
     private int _disposed;
+    internal TemplateLibraryCoordinator TemplateLibrary { get; }
+
     /// <summary>HTTP组合根的凭证注册表；可信进程内调用可省略。</summary>
     public ClientRegistry? Clients { get; }
     /// <summary>所有具名B2副作用共用的client级有限回执。</summary>
@@ -96,6 +98,8 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
         _events = new(_hostInstanceId, _lifecycleOptions.MaxEventsPerClient, _timeProvider,
             clients is null ? null : clients.IsClientActive);
         Receipts = new(_hostInstanceId, _commandRetention, _timeProvider, clients);
+        TemplateLibrary = new(resources, Receipts, _timeProvider, () => _persistence?.StateRoot,
+            () => Volatile.Read(ref _stopping) != 0, ResolveEffectPackageReferenceAsync);
     }
 
     /// <summary>当前后端进程身份。</summary>
@@ -394,15 +398,10 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
                 StyleTemplate? assignmentSnapshot = null;
                 if (canonicalRequest.Command is ApplyPresetApplicationCommandDto or UpdatePresetApplicationCommandDto)
                 {
-                    if (!BeginTemplateOperation())
+                    var captured = await TemplateLibrary.CaptureAssignmentTemplateAsync(canonicalRequest.Command).ConfigureAwait(false);
+                    if (!captured.Accepted)
                         return BackendOperationResult<ProjectCommandResponse>.Rejected(new(BackendErrorCode.SessionClosing, "模板库服务正在停止。", "command"));
-                    try
-                    {
-                        await _templateIo.WaitAsync().ConfigureAwait(false);
-                        try { assignmentSnapshot = CaptureAssignmentTemplate(canonicalRequest.Command); }
-                        finally { _templateIo.Release(); }
-                    }
-                    finally { EndTemplateOperation(); }
+                    assignmentSnapshot = captured.Template;
                 }
                 ProjectCommandExecutionResult command = await session.ExecuteCommandAsync(canonicalRequest, CancellationToken.None,
                     (current, jobId) => PrepareAnalysisAdoption(clientId, current, jobId),
@@ -443,41 +442,6 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
         if (command is SetLeadInAttachmentCommandDto attachmentIntent && ProjectSession.CheckLeadInAttachmentIntent(attachmentIntent) is { } attachmentError)
             return attachmentError;
         return null;
-    }
-
-    private StyleTemplate? CaptureAssignmentTemplate(ProjectCommandDto command)
-    {
-        string? library = command switch
-        {
-            ApplyPresetApplicationCommandDto value => value.TemplateLibraryId,
-            UpdatePresetApplicationCommandDto value => value.TemplateLibraryId,
-            _ => null,
-        };
-        string? id = command switch
-        {
-            ApplyPresetApplicationCommandDto value => value.TemplateId,
-            UpdatePresetApplicationCommandDto value => value.TemplateId,
-            _ => null,
-        };
-        string? revision = command switch
-        {
-            ApplyPresetApplicationCommandDto value => value.TemplateRevision,
-            UpdatePresetApplicationCommandDto value => value.TemplateRevision,
-            _ => null,
-        };
-        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(revision)) return null;
-        if (library is not ("builtin" or "personal")) return null;
-        TemplateLibraryCatalog catalog = library == "builtin" ? TemplateLibraryCatalog.BuiltIn : TemplateLibraryCatalog.Personal;
-        {
-            TemplateLibrarySnapshot snapshot;
-            try { snapshot = _templateLibrary?.Read(catalog) ?? throw new InvalidOperationException(); }
-            catch { return null; }
-            string actual = snapshot.Revision.Sha256 ?? "missing";
-            if (!string.Equals(actual, revision, StringComparison.Ordinal)) return null;
-            var template = snapshot.Templates.FirstOrDefault(item => item.Id == id);
-            if (template is null || !TemplateRuntimeSupported(template)) return null;
-            return template;
-        }
     }
 
     /// <summary>读取和命令提交处于同一写者闸门内的原子摘要。</summary>
@@ -538,20 +502,20 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
         }
         StopAuthorWorkflows();
         Receipts.StopAccepting();
-        StopTemplateLibraryAccepting();
+        TemplateLibrary.StopAccepting();
         try
         {
             await StopSceneMeasurementsAsync().ConfigureAwait(false);
             await StopAudioPreparationAsync().ConfigureAwait(false);
             await pendingCreates.ConfigureAwait(false);
             await Receipts.DrainAsync().ConfigureAwait(false);
-            await DrainTemplateLibraryAsync().ConfigureAwait(false);
-            ClearTemplateTransfers();
+            await TemplateLibrary.DrainAsync().ConfigureAwait(false);
             await DisposePersistenceAsync().ConfigureAwait(false);
         }
         finally
         {
             _authorDraftLocks.Dispose();
+            TemplateLibrary.Dispose();
             ClearLyricsExports();
             foreach (ProjectSession session in _sessions.Values)
                 session.DisposeResources();

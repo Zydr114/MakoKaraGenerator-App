@@ -24,7 +24,7 @@ public sealed partial class ProjectSessionRegistry
         if (!ValidRevision(expectedDraftRevision)) return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.InvalidRequest, "草稿修订无效。", "expectedDraftRevision");
         if (!ValidRevision(sourceRevision)) return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.InvalidRequest, "源码修订无效。", "sourceRevision");
         if (!AuthorReady(out BackendErrorResponse? unavailable)) return BackendOperationResult<AuthorSourceInspectionResponse>.Rejected(unavailable!);
-        if (!BeginTemplateOperation()) return TemplateClosing<AuthorSourceInspectionResponse>();
+        if (!TemplateLibrary.BeginTemplateOperation()) return TemplateLibraryCoordinator.TemplateClosing<AuthorSourceInspectionResponse>();
         try
         {
             using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _authorStop?.Token ?? CancellationToken.None);
@@ -39,7 +39,7 @@ public sealed partial class ProjectSessionRegistry
             EffectPackageContents package = await LoadPackageAsync(draftId, sourceRevision, lifetime.Token).ConfigureAwait(false);
             if (package.PackageId != draft.PackageId || package.Revision != sourceRevision)
                 return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.ProjectLoadFailed, "固定源码包身份不一致。", "sourceRevision", "AuthorSourceIdentityMismatch");
-            EffectPackageInspectionProjection projection = ProjectEffectPackageDeclarations(package, lifetime.Token);
+            var projection = EffectPackageProjection.ProjectEffectPackageDeclarations(package, lifetime.Token);
             AuthorSourceInspectionResponse response = new(draftId, draft.DraftRevision, sourceRevision, package.PackageId,
                 package.Revision, package.Name, package.Version, package.Profile.PackageVersion, package.Profile.SdkVersion,
                 package.Profile.ShaderProfile, projection.StructureValid, projection.Parameters, projection.Exports,
@@ -59,7 +59,7 @@ public sealed partial class ProjectSessionRegistry
         { return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.SessionClosing, "作者工作流正在停止。"); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         { return AuthorReject<AuthorSourceInspectionResponse>(BackendErrorCode.ProjectLoadFailed, "作者草稿固定源码或历史无法读取。", "sourceRevision", "AuthorSourceInspectionReadFailed"); }
-        finally { EndTemplateOperation(); }
+        finally { TemplateLibrary.EndTemplateOperation(); }
     }
 
     private sealed class AuthorInspectionBudgetException : Exception { }

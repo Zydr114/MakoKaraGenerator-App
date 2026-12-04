@@ -23,7 +23,7 @@ public sealed partial class ProjectSessionRegistry
         if (string.IsNullOrWhiteSpace(request.AssetId)) return ReplacementReject(BackendErrorCode.InvalidRequest, "必须给出新文件的资源。", "assetId");
         if (!AuthorReady(out BackendErrorResponse? unavailable))
             return BackendOperationResult<AuthorPackageFileReplacementInspectionResponse>.Rejected(unavailable!);
-        if (!BeginTemplateOperation()) return TemplateClosing<AuthorPackageFileReplacementInspectionResponse>();
+        if (!TemplateLibrary.BeginTemplateOperation()) return TemplateLibraryCoordinator.TemplateClosing<AuthorPackageFileReplacementInspectionResponse>();
         try
         {
             using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _authorStop?.Token ?? CancellationToken.None);
@@ -60,7 +60,7 @@ public sealed partial class ProjectSessionRegistry
         { return ReplacementReject(BackendErrorCode.SessionClosing, "作者工作流正在停止。", null); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         { return ReplacementReject(BackendErrorCode.ProjectLoadFailed, "作者草稿固定包或历史无法读取。", "sourceRevision", "AuthorDraftStorageFailed"); }
-        finally { EndTemplateOperation(); }
+        finally { TemplateLibrary.EndTemplateOperation(); }
     }
 
     /// <summary>

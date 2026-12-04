@@ -4,14 +4,14 @@ using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
-public sealed partial class ProjectSessionRegistry
+internal static class EffectPackageProjection
 {
-    private sealed record EffectPackageInspectionProjection(JsonElement Manifest, bool StructureValid,
+    internal sealed record EffectPackageInspectionProjection(JsonElement Manifest, bool StructureValid,
         EffectPackageParameterSchemaDto[] Parameters, EffectPackageExportSchemaDto[] Exports, string[] BindingKinds,
         EffectPackageInputsDto[] Inputs, EffectPackageFileSummaryDto[] Files, EffectPackageStructureDiagnosticDto[] Diagnostics);
 
     // Reference-free declaration projection. No compiler, native SVG or asset publication.
-    private static EffectPackageInspectionProjection ProjectEffectPackageDeclarations(EffectPackageContents package,
+    internal static EffectPackageInspectionProjection ProjectEffectPackageDeclarations(EffectPackageContents package,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -48,4 +48,18 @@ public sealed partial class ProjectSessionRegistry
             [.. exports.SelectMany(value => value.BindingKinds).Distinct(StringComparer.Ordinal)], [.. inputs],
             [.. package.Files.Select(file => new EffectPackageFileSummaryDto(file.Path, file.Role, file.Content.Length, file.Sha256))], diagnostics);
     }
+
+    internal static EffectPackageInspectResponse CreateEffectPackageInspection(EffectPackageContents package,
+        EffectPackageReferenceDto reference, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(package); ArgumentNullException.ThrowIfNull(reference);
+        EffectPackageInspectionProjection projection = ProjectEffectPackageDeclarations(package, cancellationToken);
+        return new(reference, package.PackageId, package.Revision, package.Name, package.Version,
+            projection.Manifest, projection.Manifest.GetRawText(), projection.StructureValid, projection.Parameters,
+            projection.Exports, projection.BindingKinds, projection.Inputs, projection.Files, projection.Diagnostics);
+    }
+
+    internal static EffectPackageReferenceDto CreateLibraryEffectPackageReference(string libraryId, string libraryRevision,
+        string templateId, string templateRevision, EffectPackageContents package) => new("library", package.PackageId,
+            package.Revision, LibraryId: libraryId, LibraryRevision: libraryRevision, TemplateId: templateId, TemplateRevision: templateRevision);
 }

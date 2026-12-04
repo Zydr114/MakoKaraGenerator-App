@@ -1,14 +1,14 @@
 {
   "contractVersion": "1.62.0",
   "httpProtocolVersion": "1",
-  "productVersion": "0.120.2",
+  "productVersion": "0.120.3",
   "sourceBaselineCommit": "b5d4d71464a142cbc0e49806870526a5adb77e77",
-  "frozenOn": "2026-11-26",
+  "frozenOn": "2026-12-04",
   "status": "frozen",
   "behaviorSource": "docs/architecture/backend-api.md",
-  "scope": "Implemented public HTTP API. Product 0.120.2 / Contract 1.62.0 removes 12 decommissioned routes (5 unversioned aliases, 5 recovery-jobs routes, POST /api/v1/project-sessions/{id}/edit-previews, POST /api/v1/project-sessions/{id}/resources/package-asset) and retired standalone project-image-* profiles (project-image-preview-v1, project-image-validation-v1, project-image-export-v1), consolidates frozen contract artifacts under backend/web/ as the single source of truth, and validates the current 1.62.0 contract directly without historical rollback gates. Retains all 106 project commands, two-state static styles with ruby layout, explicit CPU/GPU selection, continuous preview streams with transport negotiation and quarantine listing, SDK v2 authoring, template libraries, and runtime-project-input-v1 media/package closures.",
+  "scope": "Implemented public HTTP API. Product 0.120.3 / Contract 1.62.0 removes 12 decommissioned routes (5 unversioned aliases, 5 recovery-jobs routes, POST /api/v1/project-sessions/{id}/edit-previews, POST /api/v1/project-sessions/{id}/resources/package-asset) and retired standalone project-image-* profiles (project-image-preview-v1, project-image-validation-v1, project-image-export-v1), consolidates frozen contract artifacts under backend/web/ as the single source of truth, and validates the current 1.62.0 contract directly without historical rollback gates. Retains all 106 project commands, two-state static styles with ruby layout, explicit CPU/GPU selection, continuous preview streams with transport negotiation and quarantine listing, SDK v2 authoring, template libraries, and runtime-project-input-v1 media/package closures.",
   "files": {
-    "Directory.Build.props": "be5369ed10c704d38d28caf0b4086c8073acec3563f1bb96ea299a46b41eadf7",
+    "Directory.Build.props": "ee6dcb84c7d9fcf33b4a8c7cfa22e9278e34db2485bc6eb5d3e5b4723cdc987b",
     "Directory.Packages.props": "90f016ba693bd9528952a9b08bcfce831dd19bb1289a55ebeb2c88953ee56eb2",
     "docs/architecture/backend-api.md": "f6b6609460369622ca8e3d1d7dee94a1156551b59962073fba35563f8898190b",
     "docs/runtime-validation-and-layout-contract.md": "013e717a43550a7a0472273dda180fdd77f32ae38fb57b68700d0259c1625117",
@@ -790,7 +790,7 @@
     "src/MakoKaraGenerator.Text/ShapedLine.cs": "26e27be9b816c4b877f0cb2e4c2e8ff020427887b3bc509dc0c86b43f030ca9f",
     "tools/backend-api-contract/ContractMetadata.csproj": "f1b0c2924cd2f9a979deffada49a2096d6345ffe6e53f06dc0954c781c92cc0e",
     "tools/backend-api-contract/Program.cs": "97bb06e2252c936456c137927b79095ee0a8abde7cbf6408525135d88ad447b6",
-    "tools/backend-api-contract/README.md": "b01cd8c84f0ade6ff3127cd633677bca3afbe57094ca403620aaf5b406a6903d",
+    "tools/backend-api-contract/README.md": "7298ccf7a7da9088c87befb6a313747969f6946e4ce200306b992e4b2366f1f5",
     "tools/backend-api-contract/author_metadata_fixtures.py": "c764a8e7a01da7019da73ad0442e405de3542f8bfc283423cc3cff1cbe1b1896",
     "tools/backend-api-contract/author_metadata_schema.py": "e7b14e47d3f4ffee9d919f0494622ddc80edd933eed5e37947831455f2139efe",
     "tools/backend-api-contract/author_replacement_fixtures.py": "a97631f957dc485ed6a0c0579c6737af0fe30031da67b565f1419b9ed9945d88",
@@ -801,7 +801,7 @@
     "tools/backend-api-contract/editing_completion_schema.py": "c2a2eda629faab6498b65a59c2c2cd86515c5ac080509ab582e235db986b15b8",
     "tools/backend-api-contract/export_fallback_fixtures.py": "fe6160e65c9faa93fcb39a471f3bf4830f2fce7bb8a818311eafe5ab1e8d6aaa",
     "tools/backend-api-contract/export_fallback_schema.py": "e1b21f068cce7ba1807a88ad8c503066ed120e6293e1eb4a524af41736f24c15",
-    "tools/backend-api-contract/freeze.py": "051c33f58b9d580c01c05f8d84dd70373e668d9c254f9b72c63cbbe26dab9fb8",
+    "tools/backend-api-contract/freeze.py": "fd350ad7caef5b59d1f4cf9d5d657fb6c6491106062dab498f5f01188221684d",
     "tools/backend-api-contract/glow_style_fixtures.py": "5b5129df74194da6fbc853d62f27976c3a1ce937f74664a568460dbe298d9e77",
     "tools/backend-api-contract/gpu_stream_fixtures.py": "8b7b832aa4e1efbd5ce97434ee5e6ed45865016552e08d92cdf0f79bc804fda0",
     "tools/backend-api-contract/gpu_stream_recovery_fixtures.py": "4fc21398ca056f313e291275b7c70ffc20d38892a330b02c92330658a04f4f41",
@@ -842,10 +842,10 @@
   },
   "artifacts": {
     "web/api-contract.md": "dac4853c9e12a39400a1ed869bb9e761ba6ea01dfb4629c14dcb9698ee4c914b",
-    "web/api-index.md": "7c2aac8977cb5e2686e38a90d488cb7074cd2e0199a94f680ce19ba3cf88e713",
+    "web/api-index.md": "86677a4023e47a698dbf1f064800de76bfcf74f543f2bc137fdcb130fe71b136",
     "web/examples.json": "cc1682624c55b25617933c155b91868636d51a109f2badecd8ea54dde654c745",
-    "web/frontend-workflows.md": "aaf996333dce34dc8aeda84aa36bf036ed768640a14feb220449899c2dbd28e8",
-    "web/openapi.json": "d868319f8b18687ddb315d475cd363841f73034bc4d2bdcdf3c74449404ac8e5"
+    "web/frontend-workflows.md": "a201a8a4b9c8ab9a757a73f744d4bb4eb1bc860f4ec1d6b25a2acaffa8fe2cf8",
+    "web/openapi.json": "2af0ced8ea024cbc5790093a12b1bf25190bdbe4d72add4c34b78ffc2df786c9"
   },
   "guards": "Source hashes require review even for behavior-preserving changes. They are drift alarms, not semantic proofs. Runtime/Media behavior still requires existing regression tests."
 }

@@ -8,6 +8,7 @@ public sealed partial class ProjectSession
     internal bool ClosePending { get; set; }
     internal bool SaveOutstanding { get; set; }
     internal ProjectSaveCoordinator? Saves { get; set; }
+    internal ProjectSessionSaveStorage? SaveStorage { get; set; }
     internal string? PersistenceStateRoot { get; set; }
     internal string? PinnedInputDirectory { get; set; }
 }

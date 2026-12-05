@@ -68,26 +68,25 @@ public sealed class ClipScheduleContextTests
     }
 
     [Fact]
-    public void 当前格式拒绝未知上下文字段而旧程序和格式门禁不改原文件()
+    public void 未知上下文字段和旧格式都被拒绝且不改原文件()
     {
         using TemporaryDirectory directory = new();
         var source = ExclusiveDisplayFixture.Create();
         ProjectStore.Save(source, directory.Path);
         string path = Path.Combine(directory.Path, ProjectJson.ProjectFileName);
         string original = File.ReadAllText(path);
-        foreach (string defect in new[] { "unknown", "application", "schema" })
+        foreach (string defect in new[] { "unknown", "schema" })
         {
             var json = JsonNode.Parse(original)!;
             if (defect == "unknown") json["lyricPresentation"]!["programs"]![0]!["clips"]![0]!["scheduleContext"] = new JsonObject
                 { ["lineIds"] = new JsonArray("line-2"), ["slotOffset"] = 1 };
-            else if (defect == "application") json["applicationVersion"] = "0.42.2";
             else json["schemaVersion"] = Project.CurrentSchemaVersion - 1;
             string edited = json.ToJsonString(); File.WriteAllText(path, edited);
             var loaded = ProjectStore.Load(directory.Path);
             Assert.Null(loaded.Project);
             Assert.True(loaded.Report.HasErrors);
             Assert.Equal(edited, File.ReadAllText(path));
-            if (defect == "unknown") Assert.True(loaded.Report.Contains(DiagnosticCode.MalformedJson));
+            Assert.True(loaded.Report.Contains(defect == "unknown" ? DiagnosticCode.MalformedJson : DiagnosticCode.UnsupportedSchemaVersion));
         }
     }
 }

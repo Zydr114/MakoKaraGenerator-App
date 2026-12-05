@@ -49,7 +49,8 @@ internal static partial class ServerEndpoints
                 bool privateGpuConsumer = context.Request.Method == "POST" && pathParts.Length == 4 &&
                     pathParts[0] == "internal" && pathParts[1] == "gpu-preview-streams" && pathParts[3] is "claim" or "consumer-failed" &&
                     context.RequestServices.GetRequiredService<PreviewBackendService>().GpuStreamsConfigured;
-                if (!publicEndpoint && !privateGpuConsumer)
+                bool desktopProjectGrant = context.Request.Method == "POST" && context.Request.Path == DesktopProjectGrantsPath;
+                if (!publicEndpoint && !privateGpuConsumer && !desktopProjectGrant)
                 {
                     ClientRegistry clients = context.RequestServices.GetRequiredService<ClientRegistry>();
                     string? client = context.Request.Headers["X-Mako-Client-Id"].Count == 1 ? context.Request.Headers["X-Mako-Client-Id"][0] : null;
@@ -132,7 +133,7 @@ internal static partial class ServerEndpoints
         ["effect-packages.inspect", "template-libraries.read", "template-libraries.templates.read", "template-libraries.templates.detail",
             "template-libraries.commands.create", "template-libraries.commands.replace", "template-libraries.commands.copy",
             "template-libraries.commands.rename", "template-libraries.commands.delete",
-            "file-roots.entries", "project-sessions.lyrics-export-plans", "project-sessions.lyrics-exports", "lyrics-exports.content.range",
+            "file-roots.entries", "recent-projects", "project-sessions.lyrics-export-plans", "project-sessions.lyrics-exports", "lyrics-exports.content.range",
             "template-libraries.imports.preflight", "template-libraries.imports", "template-libraries.exports", "template-transfers.archive.range",
             "project-sessions.resolved-style.read", "project-sessions.commands.orchestration.setClipMembers",
             "project-sessions.commands.orchestration.splitClip", "project-sessions.commands.orchestration.mergeClips",

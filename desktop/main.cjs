@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Menu, MessageChannelMain, dialog, ipcMain, net, screen, sharedTexture } = require('electron');
+const { app, BrowserWindow, Menu, MessageChannelMain, dialog, ipcMain, net, screen, sharedTexture, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomBytes } = require('node:crypto');
@@ -19,6 +19,7 @@ const {
   validateDesktopDeploymentAsync,
 } = require('./runtime/backend-host.cjs');
 const { startStaticWebServer } = require('./runtime/web-server.cjs');
+const { createDesktopProjectFiles } = require('./runtime/project-files.cjs');
 const { createWindowLifecycle } = require('./runtime/window-lifecycle.cjs');
 const { createSplashController } = require('./splash/controller.cjs');
 
@@ -235,6 +236,29 @@ function failStop(code='desktopUnhandledFailure') {
 function authorize(event) {
   if(!window || window.isDestroyed() || event.sender!==window.webContents || event.senderFrame!==window.webContents.mainFrame || new URL(event.senderFrame.url).origin!==new URL(config.pageUrl).origin) throw new Error('Unexpected desktop caller');
 }
+
+const projectFiles = createDesktopProjectFiles({
+  dialog,
+  shell,
+  getWindow: () => window,
+  getConfig: () => config,
+  getDefaultDirectory: () => app.getPath('documents'),
+});
+for (const [channel, handler] of Object.entries({
+  'mako-files:pick-open-project': projectFiles.pickOpenProject,
+  'mako-files:pick-open-project-directory': projectFiles.pickOpenProjectDirectory,
+  'mako-files:pick-save-project': projectFiles.pickSaveProject,
+  'mako-files:suggest-save-location': projectFiles.suggestSaveLocation,
+  'mako-files:grant-authorized-save': projectFiles.grantInAuthorizedDirectory,
+  'mako-files:grant-dropped-path': projectFiles.grantDroppedPath,
+  'mako-files:reveal-in-folder': projectFiles.revealInFolder,
+})) {
+  ipcMain.handle(channel, (event, options) => {
+    authorize(event);
+    return handler(options);
+  });
+}
+
 function send(s,message) {
   if(lost || !s.connection)throw new Error('Desktop stream disconnected');
   if(s.transport==='shm')s.connection.send(message);

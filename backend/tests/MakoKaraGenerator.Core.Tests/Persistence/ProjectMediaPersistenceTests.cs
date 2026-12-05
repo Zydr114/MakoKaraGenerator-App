@@ -70,7 +70,7 @@ public sealed class ProjectMediaPersistenceTests
     }
 
     [Fact]
-    public void 无程序版本的旧工程被拒绝且不改写()
+    public void 旧格式工程被拒绝且不改写()
     {
         using TemporaryDirectory directory = new();
 
@@ -92,7 +92,7 @@ public sealed class ProjectMediaPersistenceTests
         ProjectLoadResult result = ProjectStore.Load(directory.Path);
 
         Assert.False(result.Loaded);
-        Assert.True(result.Report.Contains(DiagnosticCode.ApplicationVersionMismatch));
+        Assert.True(result.Report.Contains(DiagnosticCode.UnsupportedSchemaVersion));
 
         // 读取不得改写用户的文件。
         Assert.Contains("\"schemaVersion\": 2", File.ReadAllText(Path.Combine(directory.Path, "project.json")), StringComparison.Ordinal);

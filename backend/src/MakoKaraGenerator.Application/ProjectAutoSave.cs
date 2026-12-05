@@ -51,7 +51,7 @@ public sealed class ProjectAutoSave
             return null;
         }
 
-        string root = AutoSaveStore.ResolveRoot(snapshot.DirectoryPath, _stateRoot);
+        string root = ResolveBackupRoot(snapshot.DirectoryPath, _stateRoot);
         string backupDirectory = AutoSaveStore.Save(snapshot.Project, root, now);
 
         AutoSaveSession.Write(
@@ -87,7 +87,7 @@ public sealed class ProjectAutoSave
         }
 
         if (session.ProjectDirectoryPath is { } projectDirectory
-            && !AutoSaveStore.IsNewerThanProject(session.BackupDirectoryPath, projectDirectory))
+            && !IsNewerThanProject(session.BackupDirectoryPath, projectDirectory))
         {
             return null;
         }
@@ -99,6 +99,17 @@ public sealed class ProjectAutoSave
 
     /// <summary>用户已经处理过这份现场（恢复或丢弃），清掉标记。</summary>
     public void ClearSession() => AutoSaveSession.Clear(_stateRoot);
+
+    internal static string ResolveBackupRoot(string? projectPath, string stateRoot) =>
+        AutoSaveStore.ResolveRoot(Directory.Exists(projectPath) ? projectPath : null, stateRoot);
+
+    private static bool IsNewerThanProject(string backupDirectory, string projectPath)
+    {
+        if (!File.Exists(projectPath)) return AutoSaveStore.IsNewerThanProject(backupDirectory, projectPath);
+
+        string backupFile = Path.Combine(backupDirectory, ProjectJson.ProjectFileName);
+        return File.Exists(backupFile) && File.GetLastWriteTimeUtc(backupFile) > File.GetLastWriteTimeUtc(projectPath);
+    }
 }
 
 /// <summary>一份可恢复的未保存现场。</summary>

@@ -17,9 +17,9 @@ public sealed class ProjectRevisionWorkspaceTests
         string copy = directory.FilePath("copy.mkgproj");
         string moved = directory.FilePath("moved.mkgproj");
         ProjectWorkspace workspace = ProjectWorkspace.Adopt(Source());
-        workspace.SaveAs(source);
+        workspace.SaveAs(source, ProjectStorageKind.Directory);
         byte[] bytes = File.ReadAllBytes(ProjectFileFixture.LyricsPath(source));
-        workspace.SaveAs(copy);
+        workspace.SaveAs(copy, ProjectStorageKind.Directory);
         Directory.Move(copy, moved);
         Directory.Move(source, directory.FilePath("source-unavailable.mkgproj"));
         Assert.Equal(Source(), ProjectStore.Load(moved).Project);
@@ -34,7 +34,7 @@ public sealed class ProjectRevisionWorkspaceTests
         string source = directory.FilePath("source.mkgproj");
         string detached = directory.FilePath("backup.mkgproj");
         ProjectWorkspace workspace = ProjectWorkspace.Adopt(Source());
-        workspace.SaveAs(source);
+        workspace.SaveAs(source, ProjectStorageKind.Directory);
         Project edited = Source("改后歌词");
         workspace.Replace(edited);
         ProjectAutoSave autoSave = new(directory.FilePath("state"));
@@ -59,7 +59,7 @@ public sealed class ProjectRevisionWorkspaceTests
         string original = directory.FilePath("original.mkgproj");
         string target = directory.FilePath("target.mkgproj");
         ProjectWorkspace workspace = ProjectWorkspace.Adopt(Source());
-        workspace.SaveAs(original);
+        workspace.SaveAs(original, ProjectStorageKind.Directory);
         ProjectStore.Save(Source(), target);
         Project edited = Source("未保存的歌词");
         workspace.Replace(edited);
@@ -67,7 +67,7 @@ public sealed class ProjectRevisionWorkspaceTests
         try
         {
             File.SetUnixFileMode(target, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-            Assert.Throws<UnauthorizedAccessException>(() => workspace.SaveAs(target));
+            Assert.Throws<UnauthorizedAccessException>(() => workspace.SaveAs(target, ProjectStorageKind.Directory));
             Assert.Same(edited, workspace.Project);
             Assert.Equal(original, workspace.DirectoryPath);
             Assert.True(workspace.IsDirty);

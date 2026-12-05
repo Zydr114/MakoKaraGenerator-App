@@ -89,6 +89,8 @@ export interface ProjectAudioAnalysisSummary {
   pointCount?: number;
 }
 
+export type ProjectStorageKind = 'archive' | 'directory';
+
 export interface ProjectSessionSummary {
   projectSessionId: string;
   hostInstanceId: string;
@@ -107,6 +109,9 @@ export interface ProjectSessionSummary {
   savedProjectRevision?: Revision;
   isReadOnly: boolean;
   audioAnalysis?: ProjectAudioAnalysisSummary;
+  schemaVersion?: number;
+  storageKind?: ProjectStorageKind;
+  displayPath?: string;
 }
 
 export interface ProjectHistoryResponse {

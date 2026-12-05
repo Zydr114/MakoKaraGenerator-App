@@ -398,18 +398,20 @@ public sealed class ProjectStylePersistenceTests : IDisposable
     }
 
     [Fact]
-    public void 旧版本项目没有程序版本时被拒绝()
+    public void 未记录程序版本的旧格式项目被拒绝()
     {
         WriteVersionOneProject();
 
         ProjectLoadResult result = ProjectStore.Load(_directory.Path);
 
         Assert.Null(result.Project);
-        Assert.True(result.Report.Contains(DiagnosticCode.ApplicationVersionMismatch));
+        Assert.True(result.Report.Contains(DiagnosticCode.UnsupportedSchemaVersion));
+        Assert.Equal(1, result.StoredSchemaVersion);
+        Assert.Null(result.StoredApplicationVersion);
     }
 
     [Fact]
-    public void 迁移不改写磁盘上的原文件()
+    public void 拒绝旧格式时不改写磁盘上的原文件()
     {
         WriteVersionOneProject();
         string before = File.ReadAllText(Path.Combine(_directory.Path, ProjectJson.ProjectFileName));
@@ -432,7 +434,7 @@ public sealed class ProjectStylePersistenceTests : IDisposable
         Assert.True(result.Report.HasErrors);
         Assert.Contains(
             result.Report.Issues,
-            static issue => issue.Message.Contains("更新的版本", StringComparison.Ordinal));
+            static issue => issue.Message.Contains("太新", StringComparison.Ordinal));
     }
 
     [Fact]

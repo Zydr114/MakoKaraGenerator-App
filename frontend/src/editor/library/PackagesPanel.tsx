@@ -3,17 +3,21 @@
 
 import { useState } from 'react';
 import type { EffectPackageInspectResponse, EffectPackageReference, FullTemplateDefinition } from '../../protocol';
-import { EXPORT_KIND_TEXT, packageKey, packageUsers, referenceKey, shortRevision, usedPackageKeys } from '../model/full-template';
-import { errorText } from '../session/editor-session';
+import { EXPORT_KIND_TEXT, packageUsers, referenceKey, shortRevision, usedPackageKeys } from '../model/full-template';
 import { Button, IconButton } from '../ui/Button';
 import { toast } from '../ui/feedback';
-import { FileButton } from '../ui/fields';
+import { MultiFileButton } from '../ui/fields';
 import { Icon } from '../ui/Icon';
-import { ProgressBar } from '../ui/indicators';
 import { Group, Note } from '../workspace/panel';
+import { classifyTemplatePackage } from './batch-mkfx-import';
+import { PackageDiagnostics, PackageInspectionProblem, PackageInspectionProgress, PackageInspectionTitle, packageDropHandlers, usePackageInspection } from './package-import';
 import type { TemplateDraft, TemplateLibraryStore } from './template-library-store';
 
-type Pending = { status: 'inspecting'; fileName: string } | { status: 'ready'; pkg: EffectPackageInspectResponse } | { status: 'failed'; fileName: string; message: string };
+const STATUS_TEXT = {
+  present: '已在模板里（跳过）',
+  replace: '替换为新版本',
+  add: '可加入',
+};
 
 export function PackagesPanel(props: {
   store: TemplateLibraryStore;
@@ -24,26 +28,33 @@ export function PackagesPanel(props: {
   disabled: boolean;
 }) {
   const { store, definition, draft, catalog } = props;
-  const [pending, setPending] = useState<Pending | null>(null);
+  const selection = store.state.selection;
+  const { pending, pick, close } = usePackageInspection((file) => store.inspectPackageFile(file), selection);
   const [notice, setNotice] = useState<string | null>(null);
   const editable = !!draft && !props.disabled;
   const references = listed(definition, draft);
   const used = new Set(usedPackageKeys(definition));
+  const importDisabled = !editable || pending?.status === 'inspecting';
+  const rows = pending?.status === 'ready' ? pending.results.map((result) => ({ result, status: classifyTemplatePackage(result, references, used) })) : [];
+  const actionable = rows.flatMap(({ result, status }) =>
+    result.status === 'inspected' && (status === 'add' || status === 'replace') ? [{ pkg: result.pkg, status }] : [],
+  );
 
-  const pick = async (file: File) => {
+  const selectFiles = (files: File[]) => {
+    if (importDisabled || files.length === 0) return;
     setNotice(null);
-    setPending({ status: 'inspecting', fileName: file.name });
-    try {
-      const pkg = await store.inspectPackageFile(file);
-      setPending({ status: 'ready', pkg });
-    } catch (error) {
-      setPending({ status: 'failed', fileName: file.name, message: errorText(error) });
-    }
+    pick(files);
   };
-  const add = (pkg: EffectPackageInspectResponse) => {
-    const replaced = store.addPackage(pkg);
-    setPending(null);
-    toast(replaced.length > 0 ? `已把“${pkg.name}”换成新版本 ${pkg.version}` : `已加入“${pkg.name}”，在材质或效果里选用它`);
+  const add = () => {
+    const [first] = actionable;
+    if (!first || !editable || store.state.busy || store.state.selection !== selection) return;
+    for (const { pkg } of actionable) store.addPackage(pkg);
+    close();
+    const skipped = rows.length - actionable.length;
+    const summary = actionable.length > 1
+      ? `已加入模板 ${actionable.length} 个效果包`
+      : first.status === 'replace' ? `已把“${first.pkg.name}”换成新版本` : `已加入“${first.pkg.name}”`;
+    toast(skipped > 0 ? `${summary}（${skipped} 个包已跳过）` : summary);
   };
   const remove = (reference: EffectPackageReference) => {
     const users = store.removePackage(referenceKey(reference));
@@ -55,16 +66,17 @@ export function PackagesPanel(props: {
       title="效果包"
       hint={references.length > 0 ? `${references.length} 个` : undefined}
       className="package-panel"
+      {...packageDropHandlers(importDisabled, selectFiles)}
       extra={
         draft && (
-          <FileButton
+          <MultiFileButton
             label="导入效果包…"
             accept=".mkfx"
             variant="ghost"
             size="sm"
             icon="upload"
-            onPick={(file) => void pick(file)}
-            disabled={!editable || pending?.status === 'inspecting'}
+            onPick={selectFiles}
+            disabled={importDisabled}
           />
         )
       }
@@ -104,80 +116,48 @@ export function PackagesPanel(props: {
           {notice}
         </Note>
       )}
-      {pending && <PendingCard pending={pending} definition={definition} references={references} disabled={!editable} onAdd={add} onClose={() => setPending(null)} />}
-    </Group>
-  );
-}
-
-/** 检查结果：包的信息和诊断，确认后再加入。 */
-function PendingCard(props: {
-  pending: Pending;
-  definition: FullTemplateDefinition;
-  references: readonly EffectPackageReference[];
-  disabled: boolean;
-  onAdd: (pkg: EffectPackageInspectResponse) => void;
-  onClose: () => void;
-}) {
-  const { pending } = props;
-  if (pending.status === 'inspecting') {
-    return (
-      <div className="package-pending" data-status="inspecting">
-        <ProgressBar label={`正在上传并检查 ${pending.fileName}…`} showLabel />
-      </div>
-    );
-  }
-  if (pending.status === 'failed') {
-    return (
-      <div className="package-pending" data-status="failed">
-        <Note error>
-          读不出 {pending.fileName}：{pending.message}
-        </Note>
-        <div className="package-pending-actions">
-          <Button variant="text" size="sm" onPress={props.onClose}>
-            关闭
-          </Button>
+      {pending?.status === 'inspecting' && (
+        <div className="package-pending" data-status="inspecting">
+          <PackageInspectionProgress done={pending.done} total={pending.total} />
+          <div className="package-pending-actions">
+            <Button variant="text" size="sm" onPress={close}>取消</Button>
+          </div>
         </div>
-      </div>
-    );
-  }
-  const { pkg } = pending;
-  const key = packageKey(pkg.packageId, pkg.packageRevision);
-  const present = props.references.some((r) => referenceKey(r) === key);
-  const older = usedPackageKeys(props.definition).some((k) => k.startsWith(`${pkg.packageId}\u0000`) && k !== key);
-  return (
-    <div className="package-pending" data-status="ready" data-valid={pkg.structureValid}>
-      <div className="package-pending-title">
-        <b>{pkg.name}</b> {pkg.version} · 修订 {shortRevision(pkg.packageRevision)} · {pkg.files.length} 个文件
-      </div>
-      <ul className="package-exports">
-        {pkg.exports.map((e) => (
-          <li key={e.id}>
-            {e.name}（{EXPORT_KIND_TEXT[e.kind]}，{e.parameterIds.length} 个参数）
-          </li>
-        ))}
-      </ul>
-      {pkg.diagnostics.length > 0 && (
-        <ul className="package-diagnostics">
-          {pkg.diagnostics.map((d, i) => (
-            <li key={i}>
-              <code>{d.code}</code> {d.path && <span className="faint">{d.path}</span>} {d.message}
-            </li>
-          ))}
-        </ul>
       )}
-      {!pkg.structureValid && <Note error>包的结构无效，不能加入。</Note>}
-      {pkg.structureValid && older && !present && <Note>模板正在用这个包的另一个修订。替换后，用到它的材质和效果都改用新修订；新版本没有的参数会标出来。</Note>}
-      <div className="package-pending-actions">
-        <Button variant="text" size="sm" onPress={props.onClose}>
-          {present || !pkg.structureValid ? '关闭' : '取消'}
-        </Button>
-        {pkg.structureValid && (
-          <Button variant="tonal" size="sm" isDisabled={props.disabled || present} onPress={() => props.onAdd(pkg)}>
-            {present ? '已在模板里' : older ? '替换为新版本' : '加入模板'}
-          </Button>
-        )}
-      </div>
-    </div>
+      {pending?.status === 'ready' && (
+        <div className="package-pending" data-status="ready">
+          {rows.map(({ result, status }, index) => (
+            <div key={index} className="package-inspection">
+              {status === 'invalid' || result.status === 'failed' ? (
+                <PackageInspectionProblem result={result} />
+              ) : (
+                <>
+                  <PackageInspectionTitle pkg={result.pkg} />
+                  <Note>{STATUS_TEXT[status]}</Note>
+                  <ul className="package-exports">
+                    {result.pkg.exports.map((e) => (
+                      <li key={e.id}>{e.name}（{EXPORT_KIND_TEXT[e.kind]}，{e.parameterIds.length} 个参数）</li>
+                    ))}
+                  </ul>
+                  <PackageDiagnostics pkg={result.pkg} />
+                </>
+              )}
+            </div>
+          ))}
+          {actionable.some(({ status }) => status === 'replace') && (
+            <Note>用到旧版本的材质和效果会改用新版本。新版本缺少的参数会标出来。</Note>
+          )}
+          <div className="package-pending-actions">
+            <Button variant="text" size="sm" onPress={close}>{actionable.length > 0 ? '取消' : '关闭'}</Button>
+            {actionable.length > 0 && (
+              <Button variant="tonal" size="sm" isDisabled={!editable} onPress={add}>
+                {actionable.length > 1 ? `全部加入（${actionable.length} 个）` : actionable[0]?.status === 'replace' ? '替换为新版本' : '加入模板'}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+    </Group>
   );
 }
 

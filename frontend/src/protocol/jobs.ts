@@ -3,10 +3,10 @@
 // analysis 的进度与结果摘要（规范 §12）W2 起有类型；validation／export 的专用字段（§10、§11）W5 起有类型，见 render-jobs.ts。
 
 import type { AuthorCompilationJobInput, AuthorValidationJobInput } from './author';
-import type { BackendDiagnostic, IsoDateTime } from './common';
+import type { BackendDiagnostic, IsoDateTime, RequestMetadata } from './common';
 import type { BackendErrorResponse } from './errors';
 import type { Micros, Revision } from './int64';
-import type { ProjectSessionSummary } from './project';
+import type { ProjectSessionSummary, ProjectStorageKind } from './project';
 import type { ExportJobInputSnapshot, ExportJobResult, JobReportReference, RenderJobInput, ValidationJobResult } from './render-jobs';
 
 export interface FileRootsResponse {
@@ -15,6 +15,49 @@ export interface FileRootsResponse {
 }
 
 export type FileAccess = 'read' | 'readWrite';
+
+export interface ProjectContainerPeekDto {
+  exists: boolean;
+  storageKind: ProjectStorageKind | 'unknown';
+  name?: string;
+  projectSchemaVersion?: number;
+  lyricsSchemaVersion?: number;
+  applicationVersion?: string;
+  savedAtUtc?: IsoDateTime;
+  requiredProjectSchemaVersion: number;
+  requiredLyricsSchemaVersion: number;
+  compatibility: 'compatible' | 'tooOld' | 'tooNew' | 'missingVersion' | 'invalidFormat';
+  message: string;
+}
+
+export interface RecentProjectEntryDto {
+  entryId: string;
+  name: string;
+  displayPath: string;
+  lastOpenedAtUtc: IsoDateTime;
+  peek: ProjectContainerPeekDto;
+}
+
+export interface RecentProjectsResponse {
+  requiredProjectSchemaVersion: number;
+  requiredLyricsSchemaVersion: number;
+  currentApplicationVersion: string;
+  entries: RecentProjectEntryDto[];
+  protocolVersion: '1';
+}
+
+export interface RecentProjectOpenGrantRequest {
+  access?: FileAccess;
+  metadata?: RequestMetadata | null;
+}
+
+export interface ProjectPathGrantResponse {
+  handleId: string;
+  canWrite: boolean;
+  displayPath: string;
+  peek: ProjectContainerPeekDto;
+  protocolVersion: '1';
+}
 
 /**
  * 授权根下一层目录的一页（规范 §17.1，合同 1.25.0）。只列直接子目录，按名称 Ordinal 排序；

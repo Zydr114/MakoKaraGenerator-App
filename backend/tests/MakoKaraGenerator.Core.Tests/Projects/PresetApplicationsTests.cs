@@ -201,12 +201,13 @@ public sealed class PresetApplicationsTests
     }
 
     [Fact]
-    public void 旧程序版本先于坏预设解析被拒绝()
+    public void 旧工程格式先于坏预设解析被拒绝()
     {
         using TemporaryDirectory directory = new(); ProjectStore.Save(Source(), directory.Path); string path = directory.FilePath("project.json");
         var root = JsonNode.Parse(File.ReadAllText(path))!; root["applicationVersion"] = "0.41.1"; root["schemaVersion"] = Project.CurrentSchemaVersion - 1; root["presetApplications"] = "bad";
         File.WriteAllText(path, root.ToJsonString()); byte[] bytes = File.ReadAllBytes(path); var result = ProjectStore.Load(directory.Path);
-        Assert.Null(result.Project); Assert.True(result.Report.Contains(DiagnosticCode.ApplicationVersionMismatch));
+        Assert.Null(result.Project); Assert.True(result.Report.Contains(DiagnosticCode.UnsupportedSchemaVersion));
+        Assert.Equal("0.41.1", result.StoredApplicationVersion);
         Assert.DoesNotContain("presetApplications", result.Report.ToSummary(), StringComparison.Ordinal); Assert.Equal(bytes, File.ReadAllBytes(path));
     }
 

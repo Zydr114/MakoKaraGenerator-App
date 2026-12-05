@@ -1,10 +1,10 @@
 // 样式库的“效果组件”页签（W8 设计 §2.2、§2.3）：左栏是本标签页的草稿和组件库，右侧是选中组件的摘要与试样（草稿见 DraftDetail）；
 // 导入 .mkfx、编辑（新建草稿）、改名、复制、删除。试样用内置“经典整行”做底临时拼一个完整模板，走 W7 的工坊试样，不写库。
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AUTHOR_DRAFT_LIMIT, type EffectPackageExport, type EffectPackageInspectResponse, type FullTemplateDefinition, type ScriptConfigurationFields } from '../../protocol';
 import { OVERLAY_LABEL, READ_SCOPE_LABEL, RECIPE_TARGET_LABEL } from '../model/effect-recipes';
-import { EXPORT_KIND_TEXT, shortRevision } from '../model/full-template';
+import { EXPORT_KIND_TEXT, referenceKey, shortRevision } from '../model/full-template';
 import { checkComponentName, componentKindText, componentSample, filterByName, importableExports, importedName, parameterSummary } from '../model/script-components';
 import { errorText } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
@@ -20,6 +20,7 @@ import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
 import { Group, Note, ReadError } from '../workspace/panel';
 import { DRAFT_LIMIT_TEXT, draftSaveState, type AuthorDraftStore, type DraftSaveState, type DraftsState } from './author-draft-store';
 import { selectedComponent, type ComponentLibraryStore, type ComponentState } from './component-library-store';
+import { PackageDiagnostics, PackageInspectionProblem, PackageInspectionProgress, PackageInspectionTitle, usePackageInspection } from './package-import';
 import type { TemplateLibraryStore } from './template-library-store';
 import { SampleArea } from './TemplateThumb';
 import type { TemplateWorkshop } from './template-workshop';
@@ -362,94 +363,107 @@ export function ComponentNameDialog(props: { dialog: NameDialog | null; busy: bo
   );
 }
 
-type Pending = { status: 'inspecting'; fileName: string } | { status: 'ready'; pkg: EffectPackageInspectResponse } | { status: 'failed'; fileName: string; message: string };
-
 /** 导入效果包：选文件后上传并检查，在对话框里勾选导出（默认全选），每个勾选的导出新建一个组件。 */
-export function useComponentImport(store: ComponentLibraryStore, busy: boolean): { pick: (file: File) => void; importing: boolean; dialog: ReactNode } {
-  const [pending, setPending] = useState<Pending | null>(null);
-  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
-  // 每次选文件或关闭加一：关掉对话框后晚到的检查结果不再打开它。
-  const seq = useRef(0);
-  const close = () => {
-    seq.current++;
-    setPending(null);
-  };
-  const pick = (file: File) => {
-    const mine = ++seq.current;
-    setPending({ status: 'inspecting', fileName: file.name });
-    store.inspectPackageFile(file).then(
-      (pkg) => {
-        if (mine !== seq.current) return;
-        setChecked(new Set(importableExports(pkg).map((e) => e.id)));
-        setPending({ status: 'ready', pkg });
-      },
-      (error: unknown) => mine === seq.current && setPending({ status: 'failed', fileName: file.name, message: errorText(error) }),
-    );
-  };
-  const pkg = pending?.status === 'ready' ? pending.pkg : undefined;
-  const exports = pkg ? importableExports(pkg) : [];
-  const selected = exports.filter((e) => checked.has(e.id));
+export function useComponentImport(store: ComponentLibraryStore, busy: boolean): { pick: (files: File[]) => void; importing: boolean; dialog: ReactNode } {
+  const { pending, pick, close } = usePackageInspection((file) => store.inspectPackageFile(file), store);
+  const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(new Set());
+  const [submitting, setSubmitting] = useState(false);
+  const rows = pending?.status === 'ready' ? pending.results.map((result) => {
+    const pkg = result.status === 'inspected' && result.pkg.structureValid ? result.pkg : undefined;
+    const exports = pkg ? importableExports(pkg) : [];
+    const selected = pkg ? exports.filter((e) => !unchecked.has(exportKey(pkg, e.id))) : [];
+    return { result, pkg, exports, selected };
+  }) : [];
+  const selectedCount = rows.reduce((total, row) => total + row.selected.length, 0);
+  const toggle = (key: string) => setUnchecked((current) => {
+    const next = new Set(current);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  });
   const submit = async () => {
-    if (!pkg || selected.length === 0) return;
-    const count = await store.importPackage(pkg, selected);
-    if (count === 0) return;
-    close();
-    toast(count === 1 ? `已导入“${importedName(pkg, selected[0]!)}”` : `已导入 ${count} 个效果组件`);
+    if (selectedCount === 0 || busy || submitting) return;
+    setSubmitting(true);
+    try {
+      let count = 0;
+      let imported = 0;
+      let skipped = 0;
+      for (const { pkg, selected } of rows) {
+        if (!pkg || selected.length === 0) {
+          skipped++;
+          continue;
+        }
+        const added = await store.importPackage(pkg, selected);
+        count += added;
+        if (added > 0) imported++;
+      }
+      close();
+      const summary = imported > 1 ? `已从 ${imported} 个包导入 ${count} 个效果组件` : count > 0 ? `已导入 ${count} 个效果组件` : '没有导入效果组件';
+      const missed = selectedCount - count;
+      const details = [skipped && `${skipped} 个包已跳过`, missed && `${missed} 个组件未导入`].filter(Boolean).join('，');
+      toast(details ? `${summary}（${details}）` : summary);
+    } finally {
+      setSubmitting(false);
+    }
   };
   const dialog = (
     <FormDialog
       open={!!pending}
       headline="导入效果包"
-      submitText={selected.length > 1 ? `导入 ${selected.length} 个` : '导入'}
-      submitDisabled={!pkg || !pkg.structureValid || selected.length === 0}
-      busy={busy}
+      submitText={selectedCount > 1 ? `导入 ${selectedCount} 个` : '导入'}
+      submitDisabled={selectedCount === 0}
+      busy={busy || submitting}
       onSubmit={() => void submit()}
       onClose={close}
       className="component-import"
     >
       {pending?.status === 'inspecting' && (
         <div className="package-pending" data-status="inspecting">
-          <ProgressBar label={`正在上传并检查 ${pending.fileName}…`} showLabel />
+          <PackageInspectionProgress done={pending.done} total={pending.total} />
         </div>
       )}
-      {pending?.status === 'failed' && (
-        <Note error>
-          读不出 {pending.fileName}：{pending.message}
-        </Note>
-      )}
-      {pkg && <ImportChoices pkg={pkg} exports={exports} checked={checked} onChange={setChecked} disabled={busy} />}
+      {rows.map(({ result, pkg, exports, selected }, index) => pkg ? (
+        <ImportChoices key={referenceKey(pkg.reference)} pkg={pkg} exports={exports} selected={selected} onToggle={(id) => toggle(exportKey(pkg, id))} disabled={busy || submitting} />
+      ) : (
+        <div key={index} className="package-pending">
+          <PackageInspectionProblem result={result} />
+        </div>
+      ))}
     </FormDialog>
   );
-  return { pick, importing: pending?.status === 'inspecting', dialog };
+  return {
+    pick: (files) => {
+      if (busy || submitting || pending || files.length === 0) return;
+      setUnchecked(new Set());
+      pick(files);
+    },
+    importing: !!pending || submitting,
+    dialog,
+  };
+}
+
+function exportKey(pkg: EffectPackageInspectResponse, exportId: string) {
+  return `${referenceKey(pkg.reference)}\u0000${exportId}`;
 }
 
 function ImportChoices(props: {
   pkg: EffectPackageInspectResponse;
   exports: readonly EffectPackageExport[];
-  checked: ReadonlySet<string>;
-  onChange: (checked: ReadonlySet<string>) => void;
+  selected: readonly EffectPackageExport[];
+  onToggle: (id: string) => void;
   disabled: boolean;
 }) {
-  const { pkg, exports, checked } = props;
-  const toggle = (id: string) => {
-    const next = new Set(checked);
-    if (!next.delete(id)) next.add(id);
-    props.onChange(next);
-  };
+  const { pkg, exports, selected } = props;
   return (
-    <div className="import-choices" data-status="ready" data-valid={pkg.structureValid}>
-      <div className="package-pending-title">
-        <b>{pkg.name}</b> {pkg.version} · 修订 {shortRevision(pkg.packageRevision)} · {pkg.files.length} 个文件
-      </div>
-      {pkg.structureValid && exports.length > 0 && <Note>每个勾选的导出在组件库里新建一个组件，参数全部默认。</Note>}
+    <div className="package-pending import-choices" data-status="ready" data-valid={pkg.structureValid}>
+      <PackageInspectionTitle pkg={pkg} />
       <div className="transfer-list" role="list">
         {exports.map((e) => (
           <div key={e.id} role="listitem" className="transfer-row" data-export-id={e.id}>
             <Checkbox
               label={<span className="transfer-name">{importedName(pkg, e)}</span>}
-              checked={checked.has(e.id)}
-              onChange={() => toggle(e.id)}
-              disabled={props.disabled || !pkg.structureValid}
+              checked={selected.includes(e)}
+              onChange={() => props.onToggle(e.id)}
+              disabled={props.disabled}
             />
             <span className="transfer-meta">
               {EXPORT_KIND_TEXT[e.kind]} · {e.parameterIds.length} 个参数
@@ -458,16 +472,7 @@ function ImportChoices(props: {
         ))}
       </div>
       {exports.length === 0 && <Note error>包里没有能导入的导出。</Note>}
-      {pkg.diagnostics.length > 0 && (
-        <ul className="package-diagnostics">
-          {pkg.diagnostics.map((d, i) => (
-            <li key={i}>
-              <code>{d.code}</code> {d.path && <span className="faint">{d.path}</span>} {d.message}
-            </li>
-          ))}
-        </ul>
-      )}
-      {!pkg.structureValid && <Note error>包的结构无效，不能导入。</Note>}
+      <PackageDiagnostics pkg={pkg} />
     </div>
   );
 }

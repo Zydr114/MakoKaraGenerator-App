@@ -1,7 +1,8 @@
-/* 首页与工程生命周期（界面改版 §2.7、批 3）：左边一块面板找工程，右边幕后区看详情；目录浏览、新建、恢复、保存位置。 */
+/* 首页与工程生命周期：左边台前悬浮面板（最近打开与活跃会话），右边幕后区悬浮卡片（详情），完全以表面色阶和圆角卡片区分层级。 */
 
 .home {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 400px;
@@ -15,6 +16,7 @@
 }
 
 .home-main {
+  position: relative;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -22,7 +24,21 @@
   border-radius: var(--radius-panel);
   background: var(--panel);
   overflow: hidden;
+  transition: background-color 120ms ease;
 }
+.home.is-dragging .home-main {
+  background: color-mix(in srgb, var(--primary) 6%, var(--panel));
+}
+.home.is-dragging .home-main::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  z-index: 1;
+  border: 2px dashed var(--primary);
+  border-radius: calc(var(--radius-panel) - 4px);
+  pointer-events: none;
+}
+
 .home-head {
   height: 60px;
   flex: none;
@@ -35,6 +51,7 @@
   margin: 0;
   font-size: var(--fs-title);
   font-weight: 600;
+  white-space: nowrap;
 }
 .home-head .grow {
   flex: 1;
@@ -42,6 +59,23 @@
 .home-search {
   width: 220px;
 }
+.home-open {
+  display: inline-flex;
+  gap: 2px;
+}
+.home-open > .btn:first-child {
+  border-start-end-radius: 4px;
+  border-end-end-radius: 4px;
+}
+.home-open > .btn:last-child {
+  border-start-start-radius: 4px;
+  border-end-start-radius: 4px;
+}
+.home-open > .btn:focus-visible,
+.home-open > .btn[data-focus-visible] {
+  z-index: 1;
+}
+
 .home-busy {
   display: flex;
   flex-direction: column;
@@ -65,11 +99,10 @@
   scrollbar-color: var(--outline-variant) transparent;
 }
 .home-body > section + section {
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
-
-/* 正在编辑：后端里还开着的会话 */
+/* 正在编辑：后端里还开着的会话（悬浮圆角卡片网格） */
 .sessions {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
@@ -85,8 +118,11 @@
   border-radius: var(--radius-row);
   background: var(--surface-low);
 }
+.session-row:hover {
+  background-image: var(--hover);
+}
 .session-row.is-sel {
-  background: var(--sel);
+  background-color: var(--sel);
   color: var(--on-sel);
 }
 .session-main {
@@ -128,6 +164,7 @@
 }
 .session-text {
   min-width: 0;
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -147,154 +184,161 @@
 }
 .session-row.is-sel .session-meta {
   color: inherit;
-  opacity: 0.8;
+  opacity: 0.85;
 }
 
-.recent-projects {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 0 20px 4px;
-}
-.home-directory .directory-browser {
-  padding: 0 6px;
-}
-
-/* ———— 目录浏览（首页、保存位置共用） ———— */
-.directory-browser {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.directory-toolbar {
-  min-height: 32px;
+/* 最近打开：表面色阶抬升的悬浮卡片列表 */
+.home-group-bar {
   display: flex;
   align-items: center;
-  gap: 4px;
+  padding-right: 12px;
 }
-.breadcrumb {
+.home-group-bar .grouphead {
   flex: 1;
+}
+.home-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0 12px;
+  list-style: none;
+}
+.home-row {
   min-width: 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-}
-.breadcrumb-part {
-  display: inline-flex;
-  align-items: center;
-}
-.breadcrumb .ic.breadcrumb-sep {
-  width: 16px;
-  height: 16px;
-  color: var(--on-surface-variant);
-}
-/* 当前所在的那一段不能点，但要看得清 */
-.breadcrumb .btn[data-disabled] {
-  opacity: 1;
-  color: var(--on-surface);
-  font-weight: 600;
-}
-.directory-count {
-  padding: 0 6px;
-  font-size: 12px;
-  color: var(--on-surface-variant);
-  white-space: nowrap;
-}
-.directory-search {
-  width: 200px;
-}
-.directory-progress {
-  margin: 0 10px;
-}
-.directory-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.directory-row {
-  min-height: 40px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding-right: 6px;
+  gap: 6px;
+  padding: 4px 8px 4px 4px;
   border-radius: var(--radius-row);
+  background: var(--surface-low);
 }
-.directory-row:hover {
+.home-row:hover {
   background-image: var(--hover);
 }
-.directory-row.is-highlight {
+.home-row.is-missing {
+  opacity: 0.78;
+}
+.home-row.is-incompatible {
+  background: color-mix(in srgb, var(--error-container) 32%, var(--surface-low));
+}
+.home-row.is-selected {
   background-color: var(--sel);
   color: var(--on-sel);
+  opacity: 1;
 }
-.directory-main {
-  flex: 1;
+.home-row-main {
   min-width: 0;
-  align-self: stretch;
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 10px;
+  padding: 4px 6px;
   border: 0;
-  border-radius: var(--radius-row);
+  border-radius: var(--radius-field);
   background: none;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   outline: none;
 }
-.directory-main:focus-visible {
+.home-row-main:focus-visible {
   outline: 2px solid var(--primary);
-  outline-offset: -2px;
 }
-.directory-main:disabled {
-  cursor: default;
-}
-.directory-main > .ic {
-  width: 18px;
-  height: 18px;
+.home-row-icon {
+  width: 38px;
+  height: 38px;
   flex: none;
-  color: var(--on-surface-variant);
-}
-.directory-row.is-project .directory-icon {
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--surface-high);
   color: var(--primary);
 }
-.directory-row.is-highlight .directory-main > .ic {
+.home-row.is-incompatible .home-row-icon {
+  background: var(--error-container);
+  color: var(--on-error-container);
+}
+.home-row.is-missing .home-row-icon {
+  color: var(--on-surface-variant);
+}
+.home-row.is-selected .home-row-icon {
+  background: color-mix(in srgb, currentColor 12%, transparent);
   color: inherit;
 }
-.directory-name {
-  flex: 1;
+.home-row-text {
   min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.home-row-heading,
+.home-row-meta {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.home-row-heading strong,
+.home-path {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.directory-row.is-project .directory-name {
-  font-weight: 500;
+.home-row-heading strong {
+  font-weight: 600;
 }
-.directory-actions {
+.home-row-heading .tag {
+  flex: none;
+}
+.home-row-meta {
+  color: var(--on-surface-variant);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.home-row-meta time {
+  flex: none;
+}
+.home-row.is-selected .home-row-meta {
+  color: inherit;
+  opacity: 0.85;
+}
+.home-row-actions {
   display: flex;
+  flex: none;
   align-items: center;
+  gap: 2px;
 }
-.directory-actions .btn.ghost {
+.home-row-actions .btn.ghost {
   color: var(--primary);
 }
-.directory-row.is-highlight .directory-actions .btn.ghost {
+.home-row.is-selected .home-row-actions .btn.ghost {
   color: inherit;
 }
-.directory-empty {
-  margin: 8px 16px;
-  font-size: var(--fs-sm);
+.home-empty {
+  margin: 0 12px;
+  padding: 28px 16px;
+  border-radius: var(--radius-row);
+  background: var(--surface-low);
   color: var(--on-surface-variant);
+  text-align: center;
+}
+.home-empty p {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
 }
 
-/* ———— 详情：幕后区 ———— */
+/* ———— 详情：右侧独立幕后区悬浮卡片 ———— */
 .home-detail {
   min-width: 0;
   min-height: 0;
   border-radius: var(--radius-panel);
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-variant) transparent;
 }
 .detail {
   padding: 16px;
@@ -330,7 +374,10 @@
   white-space: nowrap;
 }
 .detail-facts {
-  grid-template-columns: 64px minmax(0, 1fr);
+  grid-template-columns: 68px minmax(0, 1fr);
+}
+.detail-facts dd {
+  overflow-wrap: anywhere;
 }
 .detail-note {
   margin: 0;
@@ -340,10 +387,27 @@
 }
 .detail-actions {
   display: flex;
+  align-items: center;
   gap: 8px;
 }
 .detail-actions .grow {
   flex: 1;
+}
+
+@media (max-width: 820px) {
+  .home {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .home-head {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 12px 12px 8px 16px;
+  }
+  .home-search {
+    width: 100%;
+    order: 10;
+  }
 }
 
 /* ———— 新建工程：左边填写，右边幕后区检查文件 ———— */
@@ -484,45 +548,4 @@
 .recovery-empty {
   margin: 0;
   color: var(--on-surface-variant);
-}
-
-/* ———— 保存到…：上面浏览目录，下面填目录名并写明目标 ———— */
-.dialog.save-location-dialog {
-  width: min(640px, 100%);
-}
-.save-browser .directory-list {
-  height: 260px;
-  overflow: auto;
-  padding: 4px;
-  border-radius: var(--radius-row);
-  background: var(--dialog-field);
-  scrollbar-width: thin;
-  scrollbar-color: var(--outline-variant) transparent;
-}
-.save-target {
-  margin: 0;
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-  color: var(--on-surface-variant);
-}
-.save-target .ic {
-  width: 18px;
-  height: 18px;
-  flex: none;
-}
-.save-target-new .ic,
-.save-target-current .ic {
-  color: var(--ok);
-}
-.save-target-project {
-  color: var(--on-surface);
-}
-.save-target-project .ic {
-  color: var(--warn);
-}
-.save-target-invalid {
-  color: var(--error);
 }

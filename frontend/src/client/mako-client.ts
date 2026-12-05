@@ -38,6 +38,7 @@ import {
   type ExportCapabilities,
   type ExportJobInput,
   type ExportResultReport,
+  type FileAccess,
   type FileHandleInput,
   type FileHandleResponse,
   type FileRootsResponse,
@@ -73,6 +74,7 @@ import {
   type ProjectDirectoryEntriesResponse,
   type ProjectDirectoryEntry,
   type ProjectHistoryResponse,
+  type ProjectPathGrantResponse,
   type ProjectResource,
   type ProjectResourcesResponse,
   type ProjectSessionSummary,
@@ -83,6 +85,8 @@ import {
   type ProjectLinePresentationResponse,
   type ProjectOrchestrationResponse,
   type ProjectStyleResponse,
+  type RecentProjectOpenGrantRequest,
+  type RecentProjectsResponse,
   type RecoverProjectInput,
   type RecoveryCandidatesResponse,
   type StyleTarget,
@@ -1053,6 +1057,41 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       );
       return data;
     },
+  };
+
+  // ── 最近工程 ──────────────────────────────────────────
+
+  readonly recentProjects = {
+    list: async (): Promise<RecentProjectsResponse> =>
+      (await this.send<RecentProjectsResponse>({
+        method: 'GET', path: '/api/v1/recent-projects', auth: 'access', label: 'recentProjects.list',
+      })).data,
+
+    openGrant: async (entryId: string, request: { access?: FileAccess } = {}): Promise<ProjectPathGrantResponse> => {
+      const receipt = this.requireConn().receipts.create('recent-open-grant');
+      const json: RecentProjectOpenGrantRequest = { ...request, metadata: toMetadata(receipt) };
+      const { data } = await this.send<ProjectPathGrantResponse>(
+        {
+          method: 'POST',
+          path: `/api/v1/recent-projects/${enc(entryId)}/open-grant`,
+          json,
+          auth: 'access',
+          label: 'recentProjects.openGrant',
+        },
+        receipt,
+      );
+      return data;
+    },
+
+    remove: async (entryId: string): Promise<RecentProjectsResponse> =>
+      (await this.send<RecentProjectsResponse>({
+        method: 'DELETE', path: `/api/v1/recent-projects/${enc(entryId)}`, auth: 'access', label: 'recentProjects.remove',
+      })).data,
+
+    clear: async (): Promise<RecentProjectsResponse> =>
+      (await this.send<RecentProjectsResponse>({
+        method: 'DELETE', path: '/api/v1/recent-projects', auth: 'access', label: 'recentProjects.clear',
+      })).data,
   };
 
   // ── 任务 ──────────────────────────────────────────────

@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.63.0",
-    "description": "冻结合同1.63.0；HTTP协议1，产品0.121.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.64.0",
+    "description": "冻结合同1.64.0；HTTP协议1，产品0.121.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.121.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "0e5285f42e3ccb3f01088a2f17bb92721c9512b1",
+  "x-source-baseline": "7b9992c2de687068c4f1fc3465e382a7dff70b5a",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -7647,6 +7647,194 @@
           "maxWindowBuckets": 8192
         },
         "x-receipt-location": "none"
+      }
+    },
+    "/api/v1/recent-projects": {
+      "get": {
+        "operationId": "listRecentProjects",
+        "summary": "读取最近工程及格式兼容性",
+        "tags": [
+          "section-7"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §7。",
+        "x-behavior-section": "7",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "成功；任务state及失败报告仍须检查。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecentProjectsResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-receipt-location": "none",
+        "x-capability": "recent-projects"
+      },
+      "delete": {
+        "operationId": "clearRecentProjects",
+        "summary": "清空最近工程记录",
+        "tags": [
+          "section-7"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §7。",
+        "x-behavior-section": "7",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "成功；任务state及失败报告仍须检查。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecentProjectsResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-receipt-location": "none",
+        "x-capability": "recent-projects"
+      }
+    },
+    "/api/v1/recent-projects/{entryId}": {
+      "delete": {
+        "operationId": "removeRecentProject",
+        "summary": "移除一条最近工程记录",
+        "tags": [
+          "section-7"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §7。",
+        "x-behavior-section": "7",
+        "parameters": [
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "成功；任务state及失败报告仍须检查。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecentProjectsResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-receipt-location": "none",
+        "x-capability": "recent-projects"
+      }
+    },
+    "/api/v1/recent-projects/{entryId}/open-grant": {
+      "post": {
+        "operationId": "createRecentProjectOpenGrant",
+        "summary": "为最近工程申请打开句柄",
+        "tags": [
+          "section-7"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §7。 metadata可选；提供时启用请求回执。句柄可用于提交打开工程任务。",
+        "x-behavior-section": "7",
+        "parameters": [
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "成功；任务state及失败报告仍须检查。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectPathGrantResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecentProjectOpenGrantRequest"
+              }
+            }
+          }
+        },
+        "x-receipt-location": "metadata",
+        "x-capability": "recent-projects"
       }
     },
     "/api/v1/recovery-candidates": {
@@ -26786,6 +26974,78 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectCommandResponse"
       },
+      "ProjectContainerPeekDto": {
+        "type": "object",
+        "properties": {
+          "exists": {
+            "type": "boolean"
+          },
+          "storageKind": {
+            "type": "string",
+            "enum": [
+              "archive",
+              "directory",
+              "unknown"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "projectSchemaVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          },
+          "lyricsSchemaVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          },
+          "applicationVersion": {
+            "type": "string"
+          },
+          "savedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requiredProjectSchemaVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          },
+          "requiredLyricsSchemaVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          },
+          "compatibility": {
+            "type": "string",
+            "enum": [
+              "compatible",
+              "tooOld",
+              "tooNew",
+              "missingVersion",
+              "invalidFormat"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "exists",
+          "storageKind",
+          "requiredProjectSchemaVersion",
+          "requiredLyricsSchemaVersion",
+          "compatibility",
+          "message"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectContainerPeekDto"
+      },
       "ProjectDirectoryEntriesQuery": {
         "type": "object",
         "properties": {
@@ -28592,6 +28852,38 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectPackageClosureSummaryDto"
       },
+      "ProjectPathGrantResponse": {
+        "type": "object",
+        "properties": {
+          "handleId": {
+            "type": "string"
+          },
+          "canWrite": {
+            "type": "boolean"
+          },
+          "displayPath": {
+            "type": "string"
+          },
+          "peek": {
+            "$ref": "#/components/schemas/ProjectContainerPeekDto"
+          },
+          "protocolVersion": {
+            "type": "string",
+            "enum": [
+              "1"
+            ],
+            "const": "1"
+          }
+        },
+        "required": [
+          "handleId",
+          "canWrite",
+          "displayPath",
+          "peek",
+          "protocolVersion"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectPathGrantResponse"
+      },
       "ProjectPresetApplicationDto": {
         "type": "object",
         "properties": {
@@ -29893,6 +30185,22 @@
           },
           "audioAnalysis": {
             "$ref": "#/components/schemas/ProjectAudioAnalysisSummaryDto"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          },
+          "storageKind": {
+            "type": "string",
+            "enum": [
+              "archive",
+              "directory"
+            ]
+          },
+          "displayPath": {
+            "type": "string"
           }
         },
         "required": [
@@ -30271,6 +30579,102 @@
           "reason"
         ],
         "additionalProperties": false
+      },
+      "RecentProjectEntryDto": {
+        "type": "object",
+        "properties": {
+          "entryId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "displayPath": {
+            "type": "string"
+          },
+          "lastOpenedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "peek": {
+            "$ref": "#/components/schemas/ProjectContainerPeekDto"
+          }
+        },
+        "required": [
+          "entryId",
+          "name",
+          "displayPath",
+          "lastOpenedAtUtc",
+          "peek"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.RecentProjectEntryDto"
+      },
+      "RecentProjectOpenGrantRequest": {
+        "type": "object",
+        "properties": {
+          "access": {
+            "type": "string",
+            "default": "readWrite",
+            "enum": [
+              "read",
+              "readWrite"
+            ]
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequestMetadataDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.RecentProjectOpenGrantRequest",
+        "additionalProperties": false
+      },
+      "RecentProjectsResponse": {
+        "type": "object",
+        "properties": {
+          "requiredProjectSchemaVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          },
+          "requiredLyricsSchemaVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          },
+          "currentApplicationVersion": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecentProjectEntryDto"
+            }
+          },
+          "protocolVersion": {
+            "type": "string",
+            "enum": [
+              "1"
+            ],
+            "const": "1"
+          }
+        },
+        "required": [
+          "requiredProjectSchemaVersion",
+          "requiredLyricsSchemaVersion",
+          "currentApplicationVersion",
+          "entries",
+          "protocolVersion"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.RecentProjectsResponse"
       },
       "RecoverProjectSessionRequest": {
         "type": "object",

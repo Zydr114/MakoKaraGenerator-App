@@ -31,10 +31,10 @@ from static_style_schema import extend_static_style_schemas, style_query_paramet
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.63.0"
-BASELINE = "0e5285f42e3ccb3f01088a2f17bb92721c9512b1"
+CONTRACT = "1.64.0"
+BASELINE = "7b9992c2de687068c4f1fc3465e382a7dff70b5a"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
-FREEZE_DATE = "2026-12-05"
+FREEZE_DATE = "2026-12-06"
 BEHAVIOR = "docs/architecture/backend-api.md"
 TOOL = Path(__file__).resolve().parent
 
@@ -86,6 +86,10 @@ POST|/api/v1/template-libraries/{id}/exports|exportTemplateArchive|TemplateArchi
 GET,HEAD|/api/v1/template-transfers/{id}/archive|templateTransferArchive|-|templateArchive|200|17|读取短期授权模板归档
 GET|/api/v1/file-roots|fileRoots|-|FileRootsResponse|200|7|读取受信启动器授权目录根ID
 POST|/api/v1/file-handles|createFileHandle|FileHandleRequest|FileHandleResponse|201|7|申请相对目录句柄
+GET|/api/v1/recent-projects|listRecentProjects|-|RecentProjectsResponse|200|7|读取最近工程及格式兼容性
+POST|/api/v1/recent-projects/{entryId}/open-grant|createRecentProjectOpenGrant|RecentProjectOpenGrantRequest|ProjectPathGrantResponse|201|7|为最近工程申请打开句柄
+DELETE|/api/v1/recent-projects/{entryId}|removeRecentProject|-|RecentProjectsResponse|200|7|移除一条最近工程记录
+DELETE|/api/v1/recent-projects|clearRecentProjects|-|RecentProjectsResponse|200|7|清空最近工程记录
 POST|/api/v1/project-sessions/open-jobs|openProject|OpenProjectSessionRequest|JobResponse|202|7|接受打开工程任务
 POST|/api/v1/project-sessions/recover-jobs|recoverProject|RecoverProjectSessionRequest|JobResponse|202|7|接受恢复工程任务
 POST|/api/v1/project-sessions/{id}/save-jobs|saveProject|SaveProjectRequest|JobResponse|202|7|接受保存任务
@@ -427,6 +431,10 @@ def generate(metadata):
             op["x-receipt-location"] = "none" if request in ("ClientRegistrationRequest", "SceneMeasurementRequest", "LyricsImportPlanRequest", "FontInspectRequest", "EffectPackageInspectRequest", "TemplatePreviewOptionsRequest", "AuthorPackageFileReplacementInspectionRequest") else "body" if request in ("ProjectCommandRequest", "RequestMetadataDto") else "metadata"
         else:
             op["x-receipt-location"] = "none"
+        if path == "/api/v1/recent-projects" or path.startswith("/api/v1/recent-projects/"):
+            op["x-capability"] = "recent-projects"
+        if request == "RecentProjectOpenGrantRequest":
+            op["description"] += " metadata可选；提供时启用请求回执。句柄可用于提交打开工程任务。"
         paths.setdefault(path, {})[method.lower()] = op
 
     # The nullable DTO is a wire discriminated response, not a partially populated audio payload.
@@ -465,8 +473,9 @@ def generate(metadata):
             item["properties"][prop] = item["properties"][prop]["anyOf"][0]
 
     for name, value in list(schemas.items()):
-        if name.endswith("Request") and "metadata" in value.get("properties", {}):
+        if name.endswith("Request") and name != "RecentProjectOpenGrantRequest" and "metadata" in value.get("properties", {}):
             required_property(name, "metadata", ref("RequestMetadataDtoInput"))
+    schemas["RecentProjectOpenGrantRequest"]["additionalProperties"] = False
     # The configuration command envelope is a closed wire object; its
     # discriminated command union owns all variant fields.
     if "ScriptConfigurationCommandRequest" in schemas:
@@ -867,10 +876,17 @@ def generate(metadata):
     font["description"] = "八字段均必填；family/fallbackFamilies/sessionId/expectedRevision允许null。检查真实Worker环境，不修改样式；sessionId非null时须提供匹配expectedRevision。UTF-16长度及字体闭包能力由服务验证。"
     schemas["ProjectCommandDtoInput"] = {"oneOf": variants, "discriminator": {"propertyName": "type", "mapping": {schemas[v["$ref"].split("/")[-1]]["properties"]["type"]["const"]: v["$ref"] for v in variants}}}
     schemas["PresetApplicationTargetDtoInput"] = preset_target_union()
+    project_storage_kinds = ["archive", "directory"]
     enums = {
         ("ClientRegistrationRequest", "protocolVersion"): ["1"],
         ("FileHandleRequest", "access"): ["read", "readWrite"],
         ("OpenProjectSessionRequest", "access"): ["read", "readWrite"],
+        ("RecentProjectOpenGrantRequest", "access"): ["read", "readWrite"],
+        ("ProjectSessionSummaryResponse", "storageKind"): project_storage_kinds,
+        ("ProjectContainerPeekDto", "storageKind"): [*project_storage_kinds, "unknown"],
+        ("ProjectContainerPeekDto", "compatibility"): ["compatible", "tooOld", "tooNew", "missingVersion", "invalidFormat"],
+        ("RecentProjectsResponse", "protocolVersion"): ["1"],
+        ("ProjectPathGrantResponse", "protocolVersion"): ["1"],
         ("CloseProjectRequest", "policy"): ["requireClean", "save", "discard"],
         ("CloseProjectRequest", "activeJobs"): ["reject", "wait", "cancelAndWait"],
         ("PreviewSourceDtoInput", "kind"): ["project", "authorDraft"],
@@ -1040,15 +1056,21 @@ def source_orchestration_capabilities(command_union):
 
 def source_routes():
     result = set()
+    private_routes = {
+        ("POST", "/internal/gpu-preview-streams/{id}/claim"),
+        ("POST", "/internal/gpu-preview-streams/{id}/consumer-failed"),
+        ("POST", "/internal/desktop/project-grants"),
+    }
     for file in sorted((ROOT / "src/MakoKaraGenerator.Backend.Server").glob("*.cs")):
         text = file.read_text(encoding="utf-8")
+        constants = dict(re.findall(r'\bconst string (\w+)\s*=\s*"([^"]+)";', text))
+        text = re.sub(r'(app\.Map(?:Get|Post|Put|Delete|Methods)\()(\w+)(?=,)',
+                      lambda match: match[1] + (f'"{constants[match[2]]}"' if match[2] in constants else match[2]), text)
         mappings = re.findall(r'app\.(Map\w+)\(', text)
         if any(m not in ("MapGet", "MapPost", "MapPut", "MapDelete", "MapMethods") for m in mappings):
             raise ValueError(f"Unreviewed route mapping method: {file}")
         for method, path in re.findall(r'app\.Map(Get|Post|Put|Delete)\("([^"]+)"', text):
-            if (method.upper(), path) not in {
-                    ("POST", "/internal/gpu-preview-streams/{id}/claim"),
-                    ("POST", "/internal/gpu-preview-streams/{id}/consumer-failed")}:
+            if (method.upper(), path) not in private_routes:
                 result.add((method.upper(), path))
         for path, methods in re.findall(r'app\.MapMethods\("([^"]+)",\s*\[([^\]]+)\]', text):
             for method in re.findall(r'"([A-Z]+)"', methods):
@@ -1160,7 +1182,7 @@ def manifest(outputs, spec):
             f"Implemented public HTTP API. Product {PRODUCT} / Contract {CONTRACT}. "
             f"Includes {command_count} project commands, schema v36 inline lead-ins, two-state static styles with ruby layout, "
             "explicit CPU/GPU selection, continuous preview streams with transport negotiation "
-            "and quarantine listing, SDK v2 authoring, template libraries, and "
+            "and quarantine listing, SDK v2 authoring, template libraries, recent projects, and "
             "runtime-project-input-v1 media/package closures."
         ),
         "artifacts": {name: sha(data) for name, data in sorted(outputs.items())},
@@ -1269,13 +1291,14 @@ def refresh_examples(existing_examples):
     from gpu_stream_recovery_fixtures import fixtures as gpu_stream_recovery_fixtures, PREFIX as GPU_STREAM_RECOVERY_PREFIX
     from lyrics_refactor_fixtures import fixtures as lyrics_refactor_fixtures, PREFIX as LYRICS_REFACTOR_PREFIX
     from shadow_style_fixtures import migrate_cases as migrate_shadow_style, fixtures as shadow_style_fixtures, PREFIX as SHADOW_STYLE_PREFIX
+    from recent_project_fixtures import fixtures as recent_project_fixtures, PREFIX as RECENT_PROJECT_PREFIX
 
     refresh_prefixes = (
         "editing-completion-", "p1p2-", "p3-workshop-", "p4-author-", RENDER_PREFIX, W8_PREFIX, "gpu-stream-", "glow-",
         AUTHOR_METADATA_PREFIX, PREVIEW_INSPECTION_PREFIX, AUTHOR_REPLACEMENT_PREFIX,
         STYLE_V2_PREFIX, FALLBACK_PREFIX, SOURCE_MATERIAL_FAILURE_PREFIX, SDK_V1_REMOVAL_PREFIX,
         LEAD_IN_PRESENTATION_PREFIX, TTML_IMPORT_PREFIX, RUBY_STYLE_PREFIX, PREVIEW_TRANSPORT_PREFIX,
-        GPU_STREAM_RECOVERY_PREFIX, LYRICS_REFACTOR_PREFIX, SHADOW_STYLE_PREFIX,
+        GPU_STREAM_RECOVERY_PREFIX, LYRICS_REFACTOR_PREFIX, SHADOW_STYLE_PREFIX, RECENT_PROJECT_PREFIX,
     )
     base_cases = [
         strip_removed_layout_animation_fields(copy.deepcopy(case)) for case in existing_examples["cases"]
@@ -1303,6 +1326,7 @@ def refresh_examples(existing_examples):
     modular += gpu_stream_recovery_fixtures() + lyrics_refactor_fixtures()
     base_cases = migrate_shadow_style(base_cases)
     modular = migrate_shadow_style(modular) + shadow_style_fixtures()
+    modular += recent_project_fixtures()
 
     return {**existing_examples, "contractVersion": CONTRACT, "cases": base_cases + modular}
 

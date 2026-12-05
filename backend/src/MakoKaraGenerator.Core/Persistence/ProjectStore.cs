@@ -9,13 +9,11 @@ using static MakoKaraGenerator.Core.Diagnostics.DiagnosticList;
 namespace MakoKaraGenerator.Core.Persistence;
 
 /// <summary>
-/// 项目目录的读写（roadmap CORE-04）。
+/// 项目目录和 ZIP 文件的读写。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 首期使用可读的目录形式（<c>song.mkgproj/</c>）而不是私有二进制格式，
-/// 结构见 docs/development.md §6.1：先发布媒体、分析、效果包和内容地址歌词，
-/// 再原子替换唯一入口；中途失败不混批、不覆写历史资源。
+/// 保存时先写入媒体、分析、效果包和歌词，再原子替换项目入口。
 /// </para>
 /// <para>
 /// 读取<b>从不修改</b>磁盘上的文件：schema 版本不支持时只报告，不尝试就地转换，
@@ -26,7 +24,7 @@ namespace MakoKaraGenerator.Core.Persistence;
 /// 打开项目、导入歌词与导出运行完整校验；保存收集展示诊断，但保留非法草稿原值。
 /// </para>
 /// </remarks>
-public static class ProjectStore
+public static partial class ProjectStore
 {
     /// <summary>把项目写入指定目录。目录不存在时会被创建。</summary>
     /// <param name="project">待保存的项目。</param>
@@ -47,8 +45,7 @@ public static class ProjectStore
         if (!limits.IsValid) throw new ArgumentException("持久IO限额必须为正。", nameof(limits));
 
         // 格式保护先于创建目录或发布任何资源；禁止把 v2 数据写入旧 schema。
-        if (project.SchemaVersion != Project.CurrentSchemaVersion)
-            throw new EffectPackageException("ProjectSchemaVersionUnsupported", "project.json.schemaVersion", "只允许保存当前工程格式；旧工程未更改。");
+        RequireCurrentProjectSchema(project);
         foreach (var package in project.Effects.Packages) EffectPackageProfiles.RequireSupported(package.Profile);
 
         SourceMaterialCatalog.RequireResources(project);
@@ -86,6 +83,15 @@ public static class ProjectStore
         foreach (var instance in stored.Effects.Instances) _ = stored.Effects.GetPackage(instance.PackageId, instance.Revision);
         dto.LyricsFile = LyricRevisionStore.Publish(directoryPath, ProjectDtoMapper.ToDto(project.Lyrics));
         WriteAtomically(Path.Combine(directoryPath, ProjectJson.ProjectFileName), dto);
+        WriteAtomically(Path.Combine(directoryPath, ProjectManifest.ManifestFileName), new ProjectManifestDto(
+            ProjectManifest.FormatId, ProjectManifest.CurrentContainerVersion, project.SchemaVersion,
+            project.Lyrics.SchemaVersion, ProductVersion.Current, project.Name, DateTimeOffset.UtcNow));
+    }
+
+    private static void RequireCurrentProjectSchema(Project project)
+    {
+        if (project.SchemaVersion != Project.CurrentSchemaVersion)
+            throw new EffectPackageException("ProjectSchemaVersionUnsupported", "project.json.schemaVersion", "只能保存当前支持的项目格式。");
     }
 
     /// <summary>从指定目录读取项目，并立即按"打开项目"上下文做一次校验。</summary>
@@ -100,6 +106,8 @@ public static class ProjectStore
         if (!limits.IsValid) throw new ArgumentException("持久IO限额必须为正。", nameof(limits));
 
         List<ProjectIssue> issues = [];
+        int? storedSchemaVersion = null;
+        string? storedApplicationVersion = null;
 
         string projectPath = Path.Combine(directoryPath, ProjectJson.ProjectFileName);
 
@@ -112,28 +120,28 @@ public static class ProjectStore
                 $"项目目录中找不到 {ProjectJson.ProjectFileName}。",
                 projectPath);
 
-            return Failure(issues);
+            return BuildResult();
         }
 
-        // 原子入口只读一次：门禁、schema 和歌词引用来自同一批字节。
+        // 项目入口只读一次，版本信息和歌词引用来自同一份文件内容。
         byte[]? projectBytes = ProjectJsonReader.ReadBytes(projectPath, issues);
-        if (projectBytes is null || !CheckApplicationVersion(projectBytes, issues))
+        if (projectBytes is null)
         {
-            return Failure(issues);
+            return BuildResult();
         }
 
         ProjectFileDto? projectDto = ProjectJsonReader.Deserialize<ProjectFileDto>(
             projectBytes, projectPath,
             Project.CurrentSchemaVersion,
-            issues);
+            issues, out storedSchemaVersion, out storedApplicationVersion);
 
         if (projectDto is null)
         {
-            return Failure(issues);
+            return BuildResult();
         }
 
         ProjectEffects? effects = LoadEffects(directoryPath, projectDto.Effects, issues);
-        if (effects is null) return Failure(issues);
+        if (effects is null) return BuildResult();
         PresetApplications applications;
         try
         {
@@ -143,7 +151,7 @@ public static class ProjectStore
         catch (Exception error) when (ResourceError(error))
         {
             Add(issues, DiagnosticCode.InvalidEffectData, IssueSeverity.Error, $"工程预设应用读取失败：{error.Message}", "project.json.presetApplications");
-            return Failure(issues);
+            return BuildResult();
         }
 
         MediaFileRevision? audioMedia, backgroundMedia;
@@ -155,20 +163,20 @@ public static class ProjectStore
         }
         catch (Exception error) when (ResourceError(error))
         {
-            Add(issues, DiagnosticCode.InvalidMediaResource, IssueSeverity.Error, $"媒体闭包无效：{error.Message}", "project.json.media"); return Failure(issues);
+            Add(issues, DiagnosticCode.InvalidMediaResource, IssueSeverity.Error, $"媒体闭包无效：{error.Message}", "project.json.media"); return BuildResult();
         }
         ProjectAudioAnalysis? analysis;
         try { analysis = ProjectResourceJson.ReadAnalysis(projectDto.AudioAnalysis, audioMedia, directoryPath, limits); }
         catch (Exception error) when (ResourceError(error))
         {
-            Add(issues, DiagnosticCode.InvalidAudioAnalysis, IssueSeverity.Error, $"音频分析无效：{error.Message}", "project.json.audioAnalysis"); return Failure(issues);
+            Add(issues, DiagnosticCode.InvalidAudioAnalysis, IssueSeverity.Error, $"音频分析无效：{error.Message}", "project.json.audioAnalysis"); return BuildResult();
         }
 
         Composition composition = ProjectDtoMapper.MapComposition(projectDto.Composition, issues);
         LyricsDocument? lyrics = LoadLyrics(directoryPath, projectDto.LyricsFile, issues);
         if (lyrics is null)
         {
-            return Failure(issues);
+            return BuildResult();
         }
 
         Project project;
@@ -198,23 +206,34 @@ public static class ProjectStore
         {
             Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, $"样式读取失败：{error.Message}",
                 error is EffectPackageException package ? package.Path : "lyricStyle");
-            return Failure(issues);
+            return BuildResult();
         }
 
         try { SourceMaterialCatalog.RequireResources(project); }
         catch (EffectPackageException error)
         {
-            Add(issues, DiagnosticCode.InvalidEffectData, IssueSeverity.Error, error.Message, error.Path); return Failure(issues);
+            Add(issues, DiagnosticCode.InvalidEffectData, IssueSeverity.Error, error.Message, error.Path); return BuildResult();
         }
 
-        project = RemoveLegacyDefaultProgram(project, issues);
+        return BuildResult(RemoveLegacyDefaultProgram(project, issues));
 
-        // 结构诊断在前、语义诊断在后：先让用户看到"文件哪里不对"，再看"数据哪里不对"。
-        ValidationReport report = ValidationReport
-            .From(issues)
-            .Merge(ProjectValidator.Validate(project, ValidationContext.Open));
+        ProjectLoadResult BuildResult(Project? loadedProject = null)
+        {
+            // 结构诊断在前，语义诊断在后。
+            ValidationReport report = ValidationReport.From(issues);
+            if (loadedProject is not null)
+            {
+                report = report.Merge(ProjectValidator.Validate(loadedProject, ValidationContext.Open));
+            }
 
-        return new ProjectLoadResult { Project = project, Report = report };
+            return new ProjectLoadResult
+            {
+                Project = loadedProject,
+                Report = report,
+                StoredSchemaVersion = storedSchemaVersion,
+                StoredApplicationVersion = storedApplicationVersion,
+            };
+        }
     }
 
     private static Project RemoveLegacyDefaultProgram(Project project, List<ProjectIssue> issues)
@@ -253,47 +272,6 @@ public static class ProjectStore
             Add(issues, DiagnosticCode.InvalidEffectData, IssueSeverity.Error,
                 $"工程效果数据读取失败：{error.Message}", error is EffectPackageException package ? package.Path : "project.json.effects");
             return null;
-        }
-    }
-
-    private static bool CheckApplicationVersion(byte[] projectBytes, List<ProjectIssue> issues)
-    {
-        const string location = "project.json.applicationVersion";
-        try
-        {
-            using JsonDocument document = JsonDocument.Parse(
-                ProjectJsonReader.JsonBytes(projectBytes), ProjectJsonReader.DocumentOptions());
-
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                Add(issues, DiagnosticCode.MalformedJson, IssueSeverity.Error,
-                    "project.json 的顶层不是一个 JSON 对象。", ProjectJson.ProjectFileName);
-                return false;
-            }
-
-            string? stored = document.RootElement.TryGetProperty("applicationVersion", out JsonElement value)
-                && value.ValueKind == JsonValueKind.String
-                ? value.GetString()
-                : null;
-            bool valid = Version.TryParse(stored, out Version? parsed)
-                && parsed.Build >= 0
-                && parsed.ToString(3) == stored;
-
-            if (!valid || stored != ProductVersion.Current)
-            {
-                Add(issues, DiagnosticCode.ApplicationVersionMismatch, IssueSeverity.Error,
-                    $"工程版本：{stored ?? "未标注程序版本"}；当前程序版本：{ProductVersion.Current}。"
-                    + "版本不一致，已取消打开，原文件未更改。", location);
-                return false;
-            }
-
-            return true;
-        }
-        catch (JsonException exception)
-        {
-            Add(issues, DiagnosticCode.MalformedJson, IssueSeverity.Error,
-                $"project.json 不是合法的 JSON：{exception.Message}", ProjectJson.ProjectFileName);
-            return false;
         }
     }
 
@@ -338,7 +316,7 @@ public static class ProjectStore
         byte[]? bytes = LyricRevisionStore.Read(directoryPath, reference, issues);
         if (bytes is null) { return null; }
         LyricsFileDto? dto = ProjectJsonReader.Deserialize<LyricsFileDto>(
-            bytes, reference!, LyricsDocument.CurrentSchemaVersion, issues);
+            bytes, reference!, LyricsDocument.CurrentSchemaVersion, issues, out _, out _);
         try { return dto is null ? null : ProjectDtoMapper.MapLyrics(dto, LyricsDocument.CurrentSchemaVersion, issues); }
         catch (Exception error) when (ResourceError(error))
         {
@@ -412,7 +390,4 @@ public static class ProjectStore
             }
         }
     }
-
-    private static ProjectLoadResult Failure(List<ProjectIssue> issues) =>
-        new() { Project = null, Report = ValidationReport.From(issues) };
 }

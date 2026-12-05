@@ -3,9 +3,10 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
-internal sealed class ProjectDirectoryHandles(ProjectPersistenceOptions options)
+internal sealed class ProjectDirectoryHandles(ProjectPersistenceOptions options, RecentProjectStore recent)
 {
     internal sealed record Handle(string Owner, FileHandleResponse Response, string Root, string Path);
+    internal static StringComparer PathComparer { get; } = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     private readonly object _gate = new();
     private readonly Dictionary<string, Handle> _handles = new(StringComparer.Ordinal);
     private readonly IReadOnlyDictionary<string, string> _roots = options.AllowedProjectRoots.ToDictionary(
@@ -19,14 +20,39 @@ internal sealed class ProjectDirectoryHandles(ProjectPersistenceOptions options)
         try { path = Resolve(root, request.RelativePath); }
         catch (Exception error) when (error is IOException or ArgumentException or NotSupportedException)
         { return Reject<FileHandleResponse>("工程目录包含非法路径或链接。"); }
+        BackendOperationResult<Handle> result = Register(clientId, request.RootGrantId,
+            request.RelativePath.Replace('\\', '/'), request.Access, root, path);
+        return result.Accepted ? BackendOperationResult<FileHandleResponse>.Success(result.Response!.Response)
+            : BackendOperationResult<FileHandleResponse>.Rejected(result.Error!);
+    }
+
+    internal BackendOperationResult<Handle> CreateDirectGrant(string clientId, string absolutePath, string access)
+    {
+        if (access is not ("read" or "readWrite"))
+            return BackendOperationResult<Handle>.Rejected(new(BackendErrorCode.InvalidRequest, "访问模式请选择只读或读写。", "access"));
+        try
+        {
+            string path = ResolveDirectPath(absolutePath);
+            return Register(clientId, "desktop", "", access, "", path);
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or NotSupportedException or UnauthorizedAccessException)
+        {
+            return Reject<Handle>("请选择一个有效的工程文件或目录，路径不能经过链接。");
+        }
+    }
+
+    private BackendOperationResult<Handle> Register(string clientId, string rootGrantId, string relativePath, string access,
+        string root, string path)
+    {
         lock (_gate)
         {
             if (_handles.Values.Count(handle => handle.Owner == clientId) >= options.MaxHandlesPerClient)
-                return BackendOperationResult<FileHandleResponse>.Rejected(new(BackendErrorCode.ResourceQuotaExceeded, "目录句柄已达到上限。"));
-            var response = new FileHandleResponse("handle-" + Guid.NewGuid().ToString("N"), request.RootGrantId,
-                request.RelativePath.Replace('\\', '/'), request.Access == "readWrite");
-            _handles.Add(response.HandleId, new(clientId, response, root, path));
-            return BackendOperationResult<FileHandleResponse>.Success(response);
+                return BackendOperationResult<Handle>.Rejected(new(BackendErrorCode.ResourceQuotaExceeded, "工程路径授权已达到上限。"));
+            var response = new FileHandleResponse("handle-" + Guid.NewGuid().ToString("N"), rootGrantId,
+                relativePath, access == "readWrite");
+            var handle = new Handle(clientId, response, root, path);
+            _handles.Add(response.HandleId, handle);
+            return BackendOperationResult<Handle>.Success(handle);
         }
     }
 
@@ -46,20 +72,40 @@ internal sealed class ProjectDirectoryHandles(ProjectPersistenceOptions options)
                 throw new ResourceStoreException(BackendErrorCode.ResourceUnauthorized, "工程目录句柄不属于当前客户端。");
         }
         if (write && !handle.Response.CanWrite) throw new ResourceStoreException(BackendErrorCode.ReadOnlySession, "工程目录句柄只读。");
-        string path = Resolve(handle.Root, handle.Response.RelativePath);
+        string path = handle.Root.Length == 0 ? ResolveDirectPath(handle.Path) : Resolve(handle.Root, handle.Response.RelativePath);
         if (path != handle.Path) throw new ResourceStoreException(BackendErrorCode.PathNotAllowed, "工程目录身份已改变。");
         return handle;
     }
 
     internal bool IsAuthorized(string path)
     {
+        try { path = ResolveDirectPath(path); }
+        catch (Exception error) when (error is IOException or ArgumentException or NotSupportedException or UnauthorizedAccessException)
+        { return false; }
+
         foreach (string root in _roots.Values)
         {
             string relative = Path.GetRelativePath(root, path);
-            try { if (Resolve(root, relative) == Path.GetFullPath(path)) return true; }
-            catch (Exception error) when (error is IOException or ArgumentException or NotSupportedException) { }
+            if (relative is not ("." or "..") && !Path.IsPathRooted(relative)
+                && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                return true;
         }
-        return false;
+        lock (_gate)
+            if (_handles.Values.Any(handle => PathComparer.Equals(handle.Path, path))) return true;
+        return recent.ContainsPath(path);
+    }
+
+    internal static string NormalizePath(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    private static string ResolveDirectPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
+            throw new IOException("工程路径必须是完整路径。");
+        string full = NormalizePath(path);
+        if (PathComparer.Equals(Path.GetPathRoot(full), full))
+            throw new IOException("不能选择文件系统根目录。");
+        EnsurePathHasNoLinks(full);
+        return full;
     }
 
     internal static string Resolve(string root, string relative)
@@ -86,11 +132,12 @@ internal sealed class ProjectDirectoryHandles(ProjectPersistenceOptions options)
                 throw new IOException("固定资源路径不能经过文件或目录链接。");
     }
 
-    internal static void EnsureNoLinks(string directory)
+    internal static void EnsureNoLinks(string path)
     {
-        if (!Directory.Exists(directory)) return;
+        EnsurePathHasNoLinks(path);
+        if (!Directory.Exists(path)) return;
         int entries = 0;
-        var pending = new Stack<string>(); pending.Push(directory);
+        var pending = new Stack<string>(); pending.Push(path);
         while (pending.Count > 0)
         {
             foreach (string entry in Directory.EnumerateFileSystemEntries(pending.Pop()))

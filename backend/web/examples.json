@@ -165183,7 +165183,167 @@
         "value": -0.5
       },
       "valid": false
+    },
+    {
+      "name": "recent-project-list",
+      "schema": "RecentProjectsResponse",
+      "value": {
+        "requiredProjectSchemaVersion": 36,
+        "requiredLyricsSchemaVersion": 21,
+        "currentApplicationVersion": "0.121.0",
+        "entries": [
+          {
+            "entryId": "0123456789abcdef",
+            "name": "示例歌曲",
+            "displayPath": "/projects/song.mkgproj",
+            "lastOpenedAtUtc": "2026-12-06T04:00:00Z",
+            "peek": {
+              "requiredProjectSchemaVersion": 36,
+              "requiredLyricsSchemaVersion": 21,
+              "exists": true,
+              "storageKind": "archive",
+              "name": "示例歌曲",
+              "projectSchemaVersion": 36,
+              "lyricsSchemaVersion": 21,
+              "applicationVersion": "0.121.0",
+              "savedAtUtc": "2026-12-06T04:00:00Z",
+              "compatibility": "compatible",
+              "message": "工程格式兼容。"
+            }
+          }
+        ],
+        "protocolVersion": "1"
+      },
+      "valid": true
+    },
+    {
+      "name": "recent-project-empty-list",
+      "schema": "RecentProjectsResponse",
+      "value": {
+        "requiredProjectSchemaVersion": 36,
+        "requiredLyricsSchemaVersion": 21,
+        "currentApplicationVersion": "0.121.0",
+        "entries": [],
+        "protocolVersion": "1"
+      },
+      "valid": true
+    },
+    {
+      "name": "recent-project-missing-peek",
+      "schema": "ProjectContainerPeekDto",
+      "value": {
+        "requiredProjectSchemaVersion": 36,
+        "requiredLyricsSchemaVersion": 21,
+        "exists": false,
+        "storageKind": "unknown",
+        "compatibility": "invalidFormat",
+        "message": "工程路径不存在。"
+      },
+      "valid": true
+    },
+    {
+      "name": "recent-project-open-grant-default",
+      "schema": "RecentProjectOpenGrantRequest",
+      "value": {},
+      "valid": true
+    },
+    {
+      "name": "recent-project-open-grant-read",
+      "schema": "RecentProjectOpenGrantRequest",
+      "value": {
+        "access": "read",
+        "metadata": {
+          "requestId": "recent-open-1",
+          "hostInstanceId": "host-H",
+          "validUntilUtc": "2026-12-06T04:01:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "recent-project-open-grant-invalid-access",
+      "schema": "RecentProjectOpenGrantRequest",
+      "value": {
+        "access": "write"
+      },
+      "valid": false
+    },
+    {
+      "name": "recent-project-open-grant-extra-path",
+      "schema": "RecentProjectOpenGrantRequest",
+      "value": {
+        "path": "/projects/song.mkgproj"
+      },
+      "valid": false
+    },
+    {
+      "name": "recent-project-open-grant-response",
+      "schema": "ProjectPathGrantResponse",
+      "value": {
+        "handleId": "handle-H",
+        "canWrite": false,
+        "displayPath": "/projects/song.mkgproj",
+        "peek": {
+          "requiredProjectSchemaVersion": 36,
+          "requiredLyricsSchemaVersion": 21,
+          "exists": true,
+          "storageKind": "archive",
+          "name": "示例歌曲",
+          "projectSchemaVersion": 36,
+          "lyricsSchemaVersion": 21,
+          "applicationVersion": "0.121.0",
+          "savedAtUtc": "2026-12-06T04:00:00Z",
+          "compatibility": "compatible",
+          "message": "工程格式兼容。"
+        },
+        "protocolVersion": "1"
+      },
+      "valid": true
+    },
+    {
+      "name": "recent-project-summary",
+      "schema": "ProjectSessionSummaryResponse",
+      "value": {
+        "projectSessionId": "project-P",
+        "hostInstanceId": "host-H",
+        "projectRevision": "1",
+        "name": "示例歌曲",
+        "audioAssetId": "",
+        "lyricsLineCount": 0,
+        "isDirty": false,
+        "canUndo": false,
+        "canRedo": false,
+        "protocolVersion": "1",
+        "hasPath": true,
+        "isReadOnly": true,
+        "schemaVersion": 36,
+        "storageKind": "archive",
+        "displayPath": "/projects/song.mkgproj"
+      },
+      "valid": true
+    },
+    {
+      "name": "recent-project-summary-unknown-storage",
+      "schema": "ProjectSessionSummaryResponse",
+      "value": {
+        "projectSessionId": "project-P",
+        "hostInstanceId": "host-H",
+        "projectRevision": "1",
+        "name": "示例歌曲",
+        "audioAssetId": "",
+        "lyricsLineCount": 0,
+        "isDirty": false,
+        "canUndo": false,
+        "canRedo": false,
+        "protocolVersion": "1",
+        "hasPath": true,
+        "isReadOnly": true,
+        "schemaVersion": 36,
+        "storageKind": "unknown",
+        "displayPath": "/projects/song.mkgproj"
+      },
+      "valid": false
     }
   ],
-  "contractVersion": "1.63.0"
+  "contractVersion": "1.64.0"
 }

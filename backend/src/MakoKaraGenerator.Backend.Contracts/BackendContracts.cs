@@ -196,6 +196,10 @@ public sealed record CompositionDto(
     long? OutputDurationUs = null);
 
 /// <summary>创建后的最小工程会话摘要。</summary>
+/// <remarks>
+/// SchemaVersion 是当前工程的格式版本。已保存工程的 StorageKind 为 archive 或 directory，
+/// DisplayPath 是显示给用户的工程文件或目录路径。
+/// </remarks>
 public sealed record ProjectSessionSummaryResponse(
     string ProjectSessionId,
     string HostInstanceId,
@@ -212,7 +216,10 @@ public sealed record ProjectSessionSummaryResponse(
     bool HasPath = false,
     string? SavedProjectRevision = null,
     bool IsReadOnly = false,
-    ProjectAudioAnalysisSummaryDto? AudioAnalysis = null);
+    ProjectAudioAnalysisSummaryDto? AudioAnalysis = null,
+    int? SchemaVersion = null,
+    string? StorageKind = null,
+    string? DisplayPath = null);
 
 /// <summary>稳定歌词时间目标；TokenId 为空表示整行。</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

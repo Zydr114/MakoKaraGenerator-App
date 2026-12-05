@@ -1,6 +1,6 @@
 // 各页检查器与侧栏共用的小组件：检查器的标题与分组、只读信息、说明、小图标按钮、读取失败。
 
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 import { Button, IconButton } from '../ui/Button';
 import { cls } from '../ui/cls';
 import { Icon, type IconName } from '../ui/Icon';
@@ -48,11 +48,13 @@ export function InspectorHead(props: { crumbs: readonly string[]; title: string;
 
 /** 检查器的一组：标题（主色）、紧跟标题的浅色说明、标题右边的控件、内容。 */
 export function Group(
-  props: { title: string; hint?: string | undefined; extra?: ReactNode; className?: string; children?: ReactNode } & { [data: `data-${string}`]: string | boolean | undefined },
+  props: { title: string; hint?: string | undefined; extra?: ReactNode; className?: string; children?: ReactNode }
+    & Pick<HTMLAttributes<HTMLElement>, 'onDragOver' | 'onDrop'>
+    & { [data: `data-${string}`]: string | boolean | undefined },
 ) {
-  const { title, hint, extra, className, children, ...data } = props;
+  const { title, hint, extra, className, children, ...attributes } = props;
   return (
-    <section className={cls('grp', className)} aria-label={title} {...data}>
+    <section className={cls('grp', className)} aria-label={title} {...attributes}>
       <h4>
         <span className="grp-title">
           {title}

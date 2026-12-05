@@ -155,6 +155,11 @@
   width: 18px;
   height: 18px;
 }
+.btn.icon.lg {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
 .btn.icon[data-selected] {
   background-color: var(--sel);
   color: var(--on-sel);

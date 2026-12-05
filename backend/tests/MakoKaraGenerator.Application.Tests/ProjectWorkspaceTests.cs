@@ -70,10 +70,10 @@ public sealed class ProjectWorkspaceTests
         ProjectWorkspace workspace = ProjectWorkspace.Adopt(BuildProject());
         workspace.SaveAs(path);
 
-        Assert.True(File.Exists(Path.Combine(path, "project.json")));
-        Assert.True(File.Exists(ProjectFileFixture.LyricsPath(path)));
+        Assert.True(File.Exists(path));
 
-        ProjectLoadResult result = ProjectWorkspace.CreateNew("别的东西").Open(path);
+        using ProjectWorkspace reopened = ProjectWorkspace.CreateNew("别的东西");
+        ProjectLoadResult result = reopened.Open(path);
 
         Assert.True(result.Loaded);
         Assert.False(result.Report.HasErrors);
@@ -127,14 +127,14 @@ public sealed class ProjectWorkspaceTests
         using TemporaryDirectory directory = new();
         string path = Path.Combine(directory.Path, "覆盖.mkgproj");
 
-        ProjectWorkspace.Adopt(BuildProject()).SaveAs(path);
+        ProjectWorkspace.Adopt(BuildProject()).SaveAs(path, ProjectStorageKind.Directory);
 
         ProjectWorkspace second = ProjectWorkspace.Adopt(BuildProject() with { Name = "第二版" });
-        second.SaveAs(path);
+        second.SaveAs(path, ProjectStorageKind.Directory);
 
         string[] files = [.. Directory.GetFiles(path).Select(Path.GetFileName).OfType<string>().Order()];
 
-        Assert.Equal(["project.json"], files);
+        Assert.Equal([ProjectManifest.ManifestFileName, ProjectJson.ProjectFileName], files);
         Assert.Single(Directory.GetFiles(Path.Combine(path, ProjectJson.LyricsDirectoryName)));
 
         ProjectLoadResult result = ProjectWorkspace.CreateNew("x").Open(path);
@@ -174,7 +174,7 @@ public sealed class ProjectWorkspaceTests
         using TemporaryDirectory directory = new();
         string path = Path.Combine(directory.Path, "坏样式.mkgproj");
 
-        ProjectWorkspace.Adopt(BuildProject()).SaveAs(path);
+        ProjectWorkspace.Adopt(BuildProject()).SaveAs(path, ProjectStorageKind.Directory);
 
         // 直接改 JSON：领域模型不允许构造非法值，但文件可能是手工改过或旧版本写的。
         string projectJson = File.ReadAllText(Path.Combine(path, "project.json"));

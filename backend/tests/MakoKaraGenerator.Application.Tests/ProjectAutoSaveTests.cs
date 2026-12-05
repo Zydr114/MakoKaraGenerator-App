@@ -127,8 +127,10 @@ public sealed class ProjectAutoSaveTests : IDisposable
         Assert.False(recovery.Report.HasErrors);
     }
 
-    [Fact]
-    public void 异版备份保留诊断且不能恢复()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void 旧程序保存的备份按工程格式决定能否恢复(bool compatibleSchema)
     {
         ProjectAutoSave autoSave = new(StateRoot);
         ProjectWorkspace workspace = Workspace(directoryPath: null);
@@ -137,12 +139,24 @@ public sealed class ProjectAutoSaveTests : IDisposable
         string projectPath = Path.Combine(backupDirectory, ProjectJson.ProjectFileName);
         JsonNode project = JsonNode.Parse(File.ReadAllText(projectPath))!;
         project["applicationVersion"] = "0.1.0";
+        if (!compatibleSchema)
+        {
+            project["schemaVersion"] = Project.CurrentSchemaVersion - 1;
+        }
         File.WriteAllText(projectPath, project.ToJsonString());
 
         AutoSaveInspection inspection = Assert.IsType<AutoSaveInspection>(autoSave.InspectRecovery());
-        Assert.Null(inspection.Project);
-        Assert.True(inspection.Report.Contains(DiagnosticCode.ApplicationVersionMismatch));
-        Assert.Null(autoSave.FindRecovery());
+        if (compatibleSchema)
+        {
+            Assert.Equal("改过的", inspection.Project?.Name);
+            Assert.Equal("改过的", autoSave.FindRecovery()?.Project.Name);
+        }
+        else
+        {
+            Assert.Null(inspection.Project);
+            Assert.True(inspection.Report.Contains(DiagnosticCode.UnsupportedSchemaVersion));
+            Assert.Null(autoSave.FindRecovery());
+        }
         Assert.NotNull(AutoSaveSession.Read(StateRoot));
     }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { AnalysisCapabilities, AnalysisProgress, ProjectCommand, ProjectResource, ProjectSettings } from '../../protocol';
+import type { AnalysisCapabilities, AnalysisProgress, ProjectCommand, ProjectResource, ProjectSessionSummary, ProjectSettings } from '../../protocol';
 import { client } from '../connection';
 import {
   BACKGROUND_FILE_ACCEPT,
@@ -69,9 +69,9 @@ export function SettingsDrawer(props: { session: EditorSession; open: boolean; f
     >
       <FocusGroup focus={props.open ? props.focus : undefined} />
       <p className="settings-intro">{state.summary.isReadOnly ? '工程以只读方式打开，不能修改设置。' : '每次修改立即生效，记一条历史，可以撤销。'}</p>
+      <ProjectGroup session={session} summary={state.summary} />
       {settings ? (
         <>
-          <ProjectGroup session={session} name={state.summary.name} readOnly={state.summary.isReadOnly} />
           <CanvasGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} />
           <BackgroundGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} resources={resources} />
           <AudioGroup session={session} state={state} settings={settings} open={props.open} resources={resources} />
@@ -144,8 +144,15 @@ async function send(session: EditorSession, command: ProjectCommand, message: st
   return !!response?.changed;
 }
 
-function ProjectGroup({ session, name, readOnly }: { session: EditorSession; name: string; readOnly: boolean }) {
-  const can = !readOnly && session.supportsCommand('project.rename');
+function ProjectGroup({ session, summary }: { session: EditorSession; summary: ProjectSessionSummary }) {
+  const { displayPath, isReadOnly, name, schemaVersion, storageKind } = summary;
+  const can = !isReadOnly && session.supportsCommand('project.rename');
+  const desktopFiles = window.makoDesktopFiles;
+  const reveal = async () => {
+    if (!desktopFiles || !displayPath) return;
+    const shown = await desktopFiles.revealInFolder({ displayPath }).catch(() => false);
+    if (!shown) session.notify({ level: 'error', message: '无法在文件夹中显示这个工程。' });
+  };
   return (
     <Group title="工程" id="project">
       <CommitField
@@ -155,7 +162,26 @@ function ProjectGroup({ session, name, readOnly }: { session: EditorSession; nam
         validate={checkProjectName}
         onCommit={(v) => void send(session, { type: 'project.rename', name: v }, `工程名已改为“${v.trim()}”`)}
       />
-      <p>只改显示名称，不移动保存目录。</p>
+      <p>改名后仍保存在原来的位置。</p>
+      <dl className="dl settings-facts">
+        <div>
+          <dt>格式版本</dt>
+          <dd>Schema {schemaVersion ?? 36}</dd>
+        </div>
+        <div>
+          <dt>保存形式</dt>
+          <dd>{storageKind === 'directory' ? '工程文件夹（兼容模式）' : '单文件 .mkgproj'}</dd>
+        </div>
+        <div>
+          <dt>保存位置</dt>
+          <dd title={displayPath}>{displayPath ?? '尚未保存'}</dd>
+        </div>
+      </dl>
+      {displayPath && desktopFiles && (
+        <div className="btnrow">
+          <Button variant="text" size="sm" onPress={() => void reveal()}>在文件夹中显示</Button>
+        </div>
+      )}
     </Group>
   );
 }

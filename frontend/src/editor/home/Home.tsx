@@ -1,35 +1,36 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import type { FileAccess, ProjectDirectoryEntry, ProjectSessionSummary } from '../../protocol';
+import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
+import type { FileAccess, ProjectContainerPeekDto, ProjectPathGrantResponse, ProjectSessionSummary, RecentProjectEntryDto, RecentProjectsResponse } from '../../protocol';
 import { client } from '../connection';
+import { formatSavedAt } from '../model/recovery';
 import { formatTime } from '../model/time';
-import { EditorSession } from '../session/editor-session';
-import { openProject, recentProjects, rememberProject } from '../session/project-files';
+import { EditorSession, errorText } from '../session/editor-session';
+import { currentClientId, openProjectByHandle, UnsupportedProjectSchemaError } from '../session/project-files';
 import { logoIcon } from '../theme/logo/logo';
 import { Button, IconButton } from '../ui/Button';
 import { cls } from '../ui/cls';
+import { confirmAction } from '../ui/dialogs';
 import { TextField } from '../ui/fields';
-import { Icon } from '../ui/Icon';
+import { Icon, type IconName } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
 import { Menu, MenuItem, MenuTrigger } from '../ui/Menu';
-import { DirectoryBrowser, useDirectoryListing } from './DirectoryBrowser';
 import { NewProjectDialog } from './NewProjectDialog';
+import { ProjectCompatibilityDialog, type ProjectCompatibilityInfo } from './ProjectCompatibilityDialog';
 import { RecoveryDialog } from './RecoveryDialog';
 import './home.css';
 
-type Selection = { kind: 'session'; id: string } | { kind: 'project'; entry: ProjectDirectoryEntry };
+type Selection = { kind: 'session' | 'recent'; id: string };
 
-const sessionState = (s: ProjectSessionSummary) => (s.isReadOnly ? '只读' : s.isDirty ? '未保存' : '已保存');
+const sessionState = (session: ProjectSessionSummary) => (session.isReadOnly ? '只读' : session.isDirty ? '未保存' : '已保存');
+const schemaLabel = (version: number | null | undefined) => (version == null ? '未知' : `Schema ${version}`);
+const storageLabel = (kind: ProjectContainerPeekDto['storageKind'] | undefined) => {
+  if (kind === 'directory') return '工程文件夹';
+  if (kind === 'archive') return '单文件 .mkgproj';
+  return '未知';
+};
 
-/**
- * 首页（整体设计 §5.1，W5 设计 §2.6，界面改版 §2.7）：左边找工程（正在编辑的会话、最近打开、工程目录），
- * 右边幕后区显示选中项的信息。单击选中，双击或按钮打开；普通目录单击进入。
- * 右边只写已有的数据：会话摘要里的修订、保存状态、歌词行数和音频，工程目录里的工程只有名称和位置（用户决定 6）。
- * 打开失败的原因留在页面上，直到下一次操作或手动关闭。
- */
 export function Home(props: {
   ready: boolean;
   current: EditorSession | null;
-  /** 页面顶部的说明（例如连接重置后请重新打开工程）。 */
   notice?: string | null;
   onEnter: (session: EditorSession) => void;
   onResume: () => void;
@@ -37,94 +38,173 @@ export function Home(props: {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openSessions, setOpenSessions] = useState<ProjectSessionSummary[]>([]);
+  const [recentData, setRecentData] = useState<RecentProjectsResponse | null>();
   const [selection, setSelection] = useState<Selection | null>(null);
   const [dialog, setDialog] = useState<'new' | 'recover' | null>(null);
-
-  const [path, setPath] = useState('');
+  const [compatibility, setCompatibility] = useState<ProjectCompatibilityInfo | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [query, setQuery] = useState('');
-  const listing = useDirectoryListing(props.ready, path);
-  const [recent, setRecent] = useState(recentProjects);
+
+  const desktop = window.makoDesktopFiles;
+  const currentSessionId = props.current?.projectSessionId;
+  const disabled = !props.ready || busy !== null;
+  const pickerDisabled = disabled || !desktop;
 
   useEffect(() => {
     if (!props.ready) return;
-    client
-      .clientState()
-      .then((state) => setOpenSessions(state.sessions))
-      .catch(() => setOpenSessions([]));
-  }, [props.ready]);
+    let active = true;
+    client.clientState().then(
+      (state) => active && setOpenSessions(state.sessions),
+      () => active && setOpenSessions([]),
+    );
+    client.recentProjects.list().then(
+      (data) => active && setRecentData(data),
+      () => active && setRecentData(null),
+    );
+    return () => {
+      active = false;
+    };
+  }, [props.ready, currentSessionId]);
 
-  const run = useCallback(
-    async (task: (progress: (step: string) => void) => Promise<EditorSession>) => {
-      setError(null);
-      setBusy('请稍候');
-      try {
-        props.onEnter(await task(setBusy));
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-      } finally {
-        setBusy(null);
-      }
-    },
-    [props],
-  );
+  const run = async (task: () => Promise<void>, message = '请稍候') => {
+    if (disabled) return;
+    setError(null);
+    setBusy(message);
+    try {
+      await task();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const openGranted = async (grant: ProjectPathGrantResponse, access: FileAccess) => {
+    const { displayPath, peek } = grant;
+    if (!peek.exists) {
+      setError('找不到这个工程文件。');
+      return;
+    }
+
+    const showCompatibility = (details: ProjectContainerPeekDto) =>
+      setCompatibility({
+        displayPath,
+        ...(peek.name != null ? { name: peek.name } : {}),
+        peek: details,
+        ...(recentData ? { currentApplicationVersion: recentData.currentApplicationVersion } : {}),
+      });
+
+    if (peek.compatibility !== 'compatible') {
+      showCompatibility(peek);
+      return;
+    }
+
+    let summary: ProjectSessionSummary;
+    try {
+      summary = await openProjectByHandle(client, grant.handleId, displayPath, setBusy, access);
+    } catch (e) {
+      if (!(e instanceof UnsupportedProjectSchemaError)) throw e;
+      showCompatibility({ ...peek, compatibility: 'invalidFormat', message: e.message });
+      return;
+    }
+
+    setBusy('正在读取工程');
+    props.onEnter(await EditorSession.attach(client, summary.projectSessionId));
+  };
+
+  const pickOpen = (kind: 'archive' | 'directory', access: FileAccess) => {
+    if (!desktop) return;
+    return run(async () => {
+      const options = { clientId: currentClientId(client), access };
+      const grant = kind === 'archive' ? await desktop.pickOpenProject(options) : await desktop.pickOpenProjectDirectory(options);
+      if (grant) await openGranted(grant, access);
+    }, '正在选择工程');
+  };
+
+  const openRecent = (entry: RecentProjectEntryDto, access: FileAccess = 'readWrite') => {
+    if (!entry.peek.exists) return;
+    return run(async () => {
+      const grant = await client.recentProjects.openGrant(entry.entryId, { access });
+      await openGranted(grant, access);
+    });
+  };
+
+  const revealRecent = (entry: RecentProjectEntryDto) => {
+    if (!desktop || !entry.peek.exists) return;
+    return run(async () => {
+      if (!(await desktop.revealInFolder({ displayPath: entry.displayPath }))) setError('找不到这个工程文件。');
+    });
+  };
+
+  const clearRecent = async () => {
+    if (!(await confirmAction({
+      headline: '清空最近打开的记录？',
+      description: `共 ${recentData?.entries.length ?? 0} 条记录。`,
+      confirmText: '清空',
+    }))) return;
+    await run(async () => {
+      setRecentData(await client.recentProjects.clear());
+    });
+  };
+
+  const onDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = pickerDisabled ? 'none' : 'copy';
+    setDragging(!pickerDisabled);
+  };
+
+  const onDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDragging(false);
+  };
+
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    setDragging(false);
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    const file = event.dataTransfer.files[0];
+    if (pickerDisabled || !desktop || !file) return;
+
+    void run(async () => {
+      const grant = await desktop.grantDroppedProject(file, { clientId: currentClientId(client), access: 'readWrite' });
+      await openGranted(grant, 'readWrite');
+    });
+  };
+
+  const attach = (id: string) => {
+    if (disabled) return;
+    if (id === currentSessionId) {
+      props.onResume();
+      return;
+    }
+    return run(async () => props.onEnter(await EditorSession.attach(client, id)), '正在读取工程');
+  };
 
   const enterFromDialog = (session: EditorSession) => {
     setDialog(null);
     props.onEnter(session);
   };
 
-  const disabled = !props.ready || busy !== null;
-
-  const open = (relativePath: string, access: FileAccess = 'readWrite') =>
-    run(async (progress) => {
-      const summary = await openProject(client, relativePath, progress, access);
-      rememberProject(relativePath);
-      setRecent(recentProjects());
-      progress('正在读取歌词');
-      return EditorSession.attach(client, summary.projectSessionId);
-    });
-
-  const attach = (id: string) => (id === props.current?.projectSessionId ? props.onResume() : run(() => EditorSession.attach(client, id)));
-
-  const navigate = (next: string) => {
-    setPath(next);
-    setQuery('');
-  };
-
-  // 没选时默认看正在编辑的工程，其次是第一个还开着的会话。
-  const fallback = props.current?.projectSessionId ?? openSessions[0]?.projectSessionId;
-  const shown: Selection | null = selection ?? (fallback ? { kind: 'session', id: fallback } : null);
-  const shownSession = shown?.kind === 'session' ? openSessions.find((s) => s.projectSessionId === shown.id) : undefined;
-  const selectedName = shown?.kind === 'project' ? shown.entry.name : undefined;
-
-  const projectActions = (entry: ProjectDirectoryEntry) => (
-    <span className="directory-actions">
-      <Button variant="ghost" size="sm" isDisabled={disabled} onPress={() => void open(entry.relativePath)}>
-        打开
-      </Button>
-      <MenuTrigger>
-        <IconButton icon="more_vert" size="sm" label={`${entry.name} 的更多操作`} isDisabled={disabled} />
-        <Menu label={`${entry.name} 的更多操作`} placement="bottom end" onAction={() => void open(entry.relativePath, 'read')}>
-          <MenuItem id="read" icon="lock">
-            只读打开
-          </MenuItem>
-        </Menu>
-      </MenuTrigger>
-    </span>
-  );
+  const recent = recentData?.entries ?? [];
+  const search = query.trim().toLowerCase();
+  const shownRecent = recent.filter((entry) => entry.name.toLowerCase().includes(search) || entry.displayPath.toLowerCase().includes(search));
+  const selectedSession = selection?.kind === 'session' ? openSessions.find((session) => session.projectSessionId === selection.id) : undefined;
+  const selectedRecent = selection?.kind === 'recent' ? shownRecent.find((entry) => entry.entryId === selection.id) : undefined;
+  const detailSession = selectedSession ?? (selectedRecent ? undefined : openSessions.find((session) => session.projectSessionId === currentSessionId) ?? openSessions[0]);
+  const detailRecent = detailSession ? undefined : selectedRecent ?? shownRecent[0];
 
   return (
-    <div className="home">
+    <div className={cls('home', dragging && !pickerDisabled && 'is-dragging')} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <main className="home-main" aria-label="工程">
         <header className="home-head">
           <h2>工程</h2>
           <span className="grow" />
           <TextField
-            label="搜索这一层"
+            label="搜索最近打开"
             labelPlacement="none"
             size="sm"
             icon="search"
-            placeholder="搜索这一层"
+            placeholder="搜索最近打开"
             value={query}
             className="home-search"
             disabled={!props.ready}
@@ -134,18 +214,39 @@ export function Home(props: {
           <Button variant="ghost" icon="settings_backup_restore" isDisabled={disabled} onPress={() => setDialog('recover')}>
             从备份恢复…
           </Button>
-          <Button variant="filled" icon="add" isDisabled={disabled} onPress={() => setDialog('new')}>
+          <div className="home-open">
+            <Button variant="tonal" icon="folder_open" isDisabled={pickerDisabled} onPress={() => void pickOpen('archive', 'readWrite')}>
+              打开工程…
+            </Button>
+            <MenuTrigger>
+              <IconButton icon="keyboard_arrow_down" variant="tonal" label="更多打开方式" isDisabled={pickerDisabled} />
+              <Menu label="更多打开方式" placement="bottom end">
+                <MenuItem id="directory" icon="folder" onAction={() => void pickOpen('directory', 'readWrite')}>打开工程文件夹…</MenuItem>
+                <MenuItem id="read-file" icon="lock" onAction={() => void pickOpen('archive', 'read')}>只读打开工程…</MenuItem>
+                <MenuItem id="read-directory" icon="lock" onAction={() => void pickOpen('directory', 'read')}>只读打开工程文件夹…</MenuItem>
+              </Menu>
+            </MenuTrigger>
+          </div>
+          <Button variant="filled" icon="add" isDisabled={pickerDisabled} onPress={() => setDialog('new')}>
             新建工程
           </Button>
         </header>
+
         {busy && (
           <div className="home-busy">
             <ProgressBar label={busy} />
-            <span>{busy}</span>
+            <span role="status">{busy}</span>
           </div>
         )}
-        {(props.notice || error) && (
+
+        {(!desktop || props.notice || error) && (
           <div className="home-banners">
+            {!desktop && (
+              <div className="banner" role="status">
+                <Icon name="info" />
+                <span>打开和保存本地工程请在桌面应用中使用。</span>
+              </div>
+            )}
             {props.notice && (
               <div className="banner" role="status">
                 <Icon name="info" />
@@ -153,7 +254,7 @@ export function Home(props: {
               </div>
             )}
             {error && (
-              <div className="banner error home-error" role="alert">
+              <div className="banner error" role="alert">
                 <Icon name="error" />
                 <span>{error}</span>
                 <IconButton icon="close" size="sm" label="关闭提示" onPress={() => setError(null)} />
@@ -169,31 +270,35 @@ export function Home(props: {
                 正在编辑<span>后端里还开着的会话</span>
               </h3>
               <div className="sessions" role="list">
-                {openSessions.map((s) => {
-                  const editing = s.projectSessionId === props.current?.projectSessionId;
-                  const selected = shown?.kind === 'session' && shown.id === s.projectSessionId;
+                {openSessions.map((session) => {
+                  const id = session.projectSessionId;
+                  const editing = id === currentSessionId;
+                  const selected = id === detailSession?.projectSessionId;
                   return (
-                    <div key={s.projectSessionId} role="listitem" className={cls('session-row', selected && 'is-sel')} data-session-id={s.projectSessionId}>
+                    <div key={id} role="listitem" className={cls('session-row', selected && 'is-sel')} data-session-id={id}>
                       <button
                         type="button"
                         className="session-main"
                         disabled={!props.ready}
-                        {...(selected ? { 'aria-current': true } : {})}
-                        onClick={() => setSelection({ kind: 'session', id: s.projectSessionId })}
-                        onDoubleClick={() => !disabled && void attach(s.projectSessionId)}
+                        aria-pressed={selected}
+                        onClick={() => setSelection({ kind: 'session', id })}
+                        onDoubleClick={() => void attach(id)}
                       >
                         <span className="session-icon">
                           <Icon name={editing ? 'edit' : 'music_note'} />
                         </span>
                         <span className="session-text">
-                          <b className="session-name">{s.name}</b>
+                          <span className="home-row-heading">
+                            <b className="session-name" title={session.name}>{session.name}</b>
+                            <Tag>{schemaLabel(session.schemaVersion ?? recentData?.requiredProjectSchemaVersion)}</Tag>
+                          </span>
                           <span className="session-meta">
-                            修订 {s.projectRevision}，{sessionState(s)}
-                            {!s.hasPath && '，还没有保存位置'}
+                            {session.displayPath && <span className="home-path" title={session.displayPath}>{session.displayPath} · </span>}
+                            修订 {session.projectRevision}，{sessionState(session)}
                           </span>
                         </span>
                       </button>
-                      <Button variant={editing ? 'tonal' : 'outlined'} size="sm" isDisabled={disabled} onPress={() => void attach(s.projectSessionId)}>
+                      <Button variant={editing ? 'tonal' : 'ghost'} size="sm" isDisabled={disabled} onPress={() => void attach(id)}>
                         {editing ? '继续编辑' : '接回'}
                       </Button>
                     </div>
@@ -203,109 +308,183 @@ export function Home(props: {
             </section>
           )}
 
-          {recent.length > 0 && (
-            <section aria-label="最近打开">
+          <section aria-label="最近打开" className="home-recent-section">
+            <div className="home-group-bar">
               <h3 className="grouphead">
-                最近打开<span>点击直接打开</span>
+                最近打开
+                <span>{recentData ? `${recent.length} 项 · 单击看详情，双击打开` : '正在读取…'}</span>
               </h3>
-              <div className="recent-projects">
-                {recent.map((p) => (
-                  <Button key={p} variant="tonal" size="sm" icon="history" isDisabled={disabled} onPress={() => void open(p)}>
-                    {p}
-                  </Button>
+              {recent.length > 0 && (
+                <Button variant="ghost" size="sm" isDisabled={disabled} onPress={() => void clearRecent()}>
+                  清空
+                </Button>
+              )}
+            </div>
+            {shownRecent.length > 0 ? (
+              <ul className="home-rows">
+                {shownRecent.map((entry) => (
+                  <ProjectRow
+                    key={entry.entryId}
+                    name={entry.name}
+                    icon={entry.peek.storageKind === 'directory' ? 'folder' : 'description'}
+                    tag={<RecentTag peek={entry.peek} />}
+                    missing={!entry.peek.exists}
+                    incompatible={entry.peek.exists && entry.peek.compatibility !== 'compatible'}
+                    selected={entry.entryId === detailRecent?.entryId}
+                    onSelect={() => setSelection({ kind: 'recent', id: entry.entryId })}
+                    onOpen={() => void openRecent(entry)}
+                    actions={
+                      <>
+                        <Button variant="ghost" size="sm" isDisabled={disabled || !entry.peek.exists} onPress={() => void openRecent(entry)}>打开</Button>
+                        <MenuTrigger>
+                          <IconButton icon="more_vert" size="sm" label={`${entry.name} 的更多操作`} isDisabled={disabled} />
+                          <Menu label={`${entry.name} 的更多操作`} placement="bottom end">
+                            <MenuItem id="read" icon="lock" disabled={!entry.peek.exists} onAction={() => void openRecent(entry, 'read')}>只读打开</MenuItem>
+                            <MenuItem id="reveal" icon="folder_open" disabled={!desktop || !entry.peek.exists} onAction={() => void revealRecent(entry)}>在文件夹中显示</MenuItem>
+                            <MenuItem id="remove" icon="close" onAction={() => void run(async () => {
+                              setRecentData(await client.recentProjects.remove(entry.entryId));
+                            })}>从列表移除</MenuItem>
+                          </Menu>
+                        </MenuTrigger>
+                      </>
+                    }
+                  >
+                    <span className="home-path" title={entry.displayPath}>{entry.displayPath}</span>
+                    <time dateTime={entry.lastOpenedAtUtc}>{formatSavedAt(entry.lastOpenedAtUtc)}</time>
+                  </ProjectRow>
                 ))}
+              </ul>
+            ) : (
+              <div className="home-empty">
+                <p>
+                  {recentData === null ? '读取最近工程失败。'
+                    : props.ready && !recentData ? '正在读取最近工程…'
+                    : recent.length > 0 ? '没有找到匹配的工程。'
+                    : '还没有最近打开的工程。可以新建工程、点击“打开工程…”，或直接把 .mkgproj 文件拖到这里。'}
+                </p>
               </div>
-            </section>
-          )}
-
-          <section aria-label="工程目录" className="home-directory">
-            <h3 className="grouphead">
-              工程目录<span>单击看详情，双击打开</span>
-            </h3>
-            <DirectoryBrowser
-              path={path}
-              listing={listing}
-              query={query}
-              onNavigate={navigate}
-              disabled={disabled}
-              highlight={selectedName}
-              onProject={(entry) => setSelection({ kind: 'project', entry })}
-              onProjectDoubleClick={(entry) => !disabled && void open(entry.relativePath)}
-              projectActions={projectActions}
-            />
+            )}
           </section>
         </div>
       </main>
 
       <aside className="home-detail stage-zone" aria-label="详情">
-        {shownSession ? (
+        {detailSession ? (
           <Detail
-            title={shownSession.name}
-            tag={
-              shownSession.projectSessionId === props.current?.projectSessionId ? (
-                <Tag tone="accent">正在编辑</Tag>
-              ) : (
-                <Tag>{shownSession.isReadOnly ? '只读会话' : '还开着'}</Tag>
-              )
-            }
+            name={detailSession.name}
+            tag={detailSession.projectSessionId === currentSessionId ? <Tag tone="accent">正在编辑</Tag> : <Tag>{sessionState(detailSession)}</Tag>}
             facts={[
-              ['会话', `修订 ${shownSession.projectRevision}，${sessionState(shownSession)}`],
-              ['保存位置', shownSession.hasPath ? '已有' : '还没有，第一次保存时选择'],
-              ['歌词', shownSession.lyricsLineCount > 0 ? `${shownSession.lyricsLineCount} 行` : '没有歌词'],
-              ['音频', shownSession.audioAssetId ? (shownSession.audioDurationUs ? formatTime(shownSession.audioDurationUs) : '有，时长未知') : '没有音频'],
-              ['音频分析', shownSession.audioAnalysis?.status === 'available' ? '已采用' : '未分析'],
+              ['格式版本', schemaLabel(detailSession.schemaVersion ?? recentData?.requiredProjectSchemaVersion)],
+              ['保存形式', detailSession.hasPath ? storageLabel(detailSession.storageKind) : '还未保存'],
+              ['保存位置', detailSession.displayPath ?? (detailSession.hasPath ? '未知' : '还未保存')],
+              ['会话状态', `修订 ${detailSession.projectRevision}，${sessionState(detailSession)}`],
+              ['歌词', detailSession.lyricsLineCount > 0 ? `${detailSession.lyricsLineCount} 行` : '没有歌词'],
+              ['音频', !detailSession.audioAssetId ? '没有音频' : detailSession.audioDurationUs == null ? '时长未知' : formatTime(detailSession.audioDurationUs)],
             ]}
             actions={
-              <Button variant="filled" size="lg" className="grow" isDisabled={disabled} onPress={() => void attach(shownSession.projectSessionId)}>
-                {shownSession.projectSessionId === props.current?.projectSessionId ? '继续编辑' : '接回'}
+              <Button variant="filled" size="lg" className="grow" isDisabled={disabled} onPress={() => void attach(detailSession.projectSessionId)}>
+                {detailSession.projectSessionId === currentSessionId ? '继续编辑' : '接回'}
               </Button>
             }
           />
-        ) : shown?.kind === 'project' ? (
+        ) : detailRecent ? (
           <Detail
-            title={shown.entry.name}
-            tag={<Tag>工程目录</Tag>}
-            facts={[['位置', shown.entry.relativePath]]}
-            note="打开后可以看到画面、歌词和音频。"
+            name={detailRecent.name}
+            tag={<RecentTag peek={detailRecent.peek} detail />}
+            facts={[
+              ['位置', detailRecent.displayPath],
+              ['格式版本', schemaLabel(detailRecent.peek.projectSchemaVersion)],
+              ...(detailRecent.peek.applicationVersion ? [['保存程序', detailRecent.peek.applicationVersion] as const] : []),
+              ['上次打开', formatSavedAt(detailRecent.lastOpenedAtUtc)],
+            ]}
+            note={detailRecent.peek.exists ? detailRecent.peek.message : '找不到这个工程文件，可能已被移动或删除。'}
             actions={
               <>
-                <Button variant="filled" size="lg" className="grow" isDisabled={disabled} onPress={() => void open(shown.entry.relativePath)}>
+                <Button variant="filled" size="lg" className="grow" isDisabled={disabled || !detailRecent.peek.exists} onPress={() => void openRecent(detailRecent)}>
                   打开
                 </Button>
-                <Button size="lg" icon="lock" isDisabled={disabled} onPress={() => void open(shown.entry.relativePath, 'read')}>
-                  只读打开
+                <Button size="lg" icon="lock" isDisabled={disabled || !detailRecent.peek.exists} onPress={() => void openRecent(detailRecent, 'read')}>
+                  只读
                 </Button>
+                <IconButton
+                  icon="folder_open"
+                  size="lg"
+                  variant="tonal"
+                  label="在文件夹中显示"
+                  isDisabled={disabled || !desktop || !detailRecent.peek.exists}
+                  onPress={() => void revealRecent(detailRecent)}
+                />
               </>
             }
           />
         ) : (
-          <Detail title="还没有选中工程" note="在左边单击一个工程看它的信息，双击直接打开；也可以新建工程或从备份恢复。" />
+          <Detail
+            name="还没有选中工程"
+            note="在左边单击一个最近工程查看详情，双击直接打开；也可以新建工程、打开本地 .mkgproj 文件或直接拖进来。"
+          />
         )}
       </aside>
 
       <NewProjectDialog open={dialog === 'new'} onClose={() => setDialog(null)} onCreated={enterFromDialog} />
       <RecoveryDialog open={dialog === 'recover'} onClose={() => setDialog(null)} onRecovered={enterFromDialog} />
+      <ProjectCompatibilityDialog info={compatibility} onClose={() => setCompatibility(null)} />
     </div>
   );
 }
 
-/** 右边的详情：画面位置放标志占位（没有不打开工程就能取的画面），下面是标题、信息和操作。 */
-function Detail(props: { title: string; tag?: ReactNode; facts?: readonly (readonly [string, string])[]; note?: string; actions?: ReactNode }) {
+function RecentTag({ peek, detail = false }: { peek: ProjectContainerPeekDto; detail?: boolean }) {
+  if (!peek.exists) return <Tag tone="warn">文件已不存在</Tag>;
+  if (peek.compatibility !== 'compatible') {
+    return <Tag tone="error">{detail ? '不兼容' : peek.projectSchemaVersion == null ? '格式不兼容' : `不兼容 · ${schemaLabel(peek.projectSchemaVersion)}`}</Tag>;
+  }
+  return <Tag>{detail ? storageLabel(peek.storageKind) : schemaLabel(peek.projectSchemaVersion ?? 36)}</Tag>;
+}
+
+function ProjectRow(props: {
+  name: string;
+  icon: IconName;
+  tag: ReactNode;
+  missing?: boolean;
+  incompatible?: boolean;
+  selected: boolean;
+  onSelect: () => void;
+  onOpen: () => void;
+  actions: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <li className={cls('home-row', props.selected && 'is-selected', props.missing && 'is-missing', props.incompatible && 'is-incompatible')}>
+      <button type="button" className="home-row-main" aria-pressed={props.selected} onClick={props.onSelect} onDoubleClick={props.onOpen}>
+        <span className="home-row-icon"><Icon name={props.icon} /></span>
+        <span className="home-row-text">
+          <span className="home-row-heading">
+            <strong title={props.name}>{props.name}</strong>
+            {props.tag}
+          </span>
+          <span className="home-row-meta">{props.children}</span>
+        </span>
+      </button>
+      <div className="home-row-actions">{props.actions}</div>
+    </li>
+  );
+}
+
+function Detail(props: { name: string; tag?: ReactNode; facts?: readonly (readonly [string, string])[]; note?: string; actions?: ReactNode }) {
   return (
     <div className="detail">
       <div className="detail-frame" aria-hidden>
         <img src={logoIcon} alt="" />
       </div>
       <div className="detail-title">
-        <h2>{props.title}</h2>
+        <h2>{props.name}</h2>
         {props.tag}
       </div>
       {props.facts && (
         <dl className="dl detail-facts">
-          {props.facts.map(([k, v]) => (
-            <div key={k}>
-              <dt>{k}</dt>
-              <dd>{v}</dd>
+          {props.facts.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
             </div>
           ))}
         </dl>

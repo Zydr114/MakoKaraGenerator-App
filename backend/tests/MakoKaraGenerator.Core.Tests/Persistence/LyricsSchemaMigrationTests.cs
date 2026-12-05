@@ -17,13 +17,13 @@ public sealed class LyricsSchemaMigrationTests : IDisposable
     [Theory]
     [InlineData(-1)]
     [InlineData(1)]
-    public void 非当前歌词schemaVersion被拒绝并报告UnsupportedSchemaVersion(int delta)
+    [InlineData(null)]
+    public void 非当前歌词schemaVersion被拒绝且不改写文件(int? versionOffset)
     {
         WriteProject();
 
         JsonObject lyrics = new()
         {
-            ["schemaVersion"] = LyricsDocument.CurrentSchemaVersion + delta,
             ["primaryBranchId"] = "primary",
             ["branches"] = new JsonArray
             {
@@ -37,16 +37,28 @@ public sealed class LyricsSchemaMigrationTests : IDisposable
                 },
             },
         };
+        if (versionOffset is int offset)
+        {
+            lyrics["schemaVersion"] = LyricsDocument.CurrentSchemaVersion + offset;
+        }
         string reference = ProjectFileFixture.PublishLyrics(_directory.Path, lyrics.ToJsonString(ProjectJson.Options));
         JsonObject project = JsonNode.Parse(_directory.ReadFile(ProjectJson.ProjectFileName))!.AsObject();
         project["lyricsFile"] = reference;
         _directory.WriteFile(ProjectJson.ProjectFileName, project.ToJsonString(ProjectJson.Options));
+        string projectPath = _directory.FilePath(ProjectJson.ProjectFileName);
+        string lyricsPath = _directory.FilePath(reference);
+        byte[] beforeProject = File.ReadAllBytes(projectPath);
+        byte[] beforeLyrics = File.ReadAllBytes(lyricsPath);
 
         ProjectLoadResult result = ProjectStore.Load(_directory.Path);
 
         Assert.Null(result.Project);
         Assert.True(result.Report.HasErrors, result.Report.ToSummary());
         Assert.Contains(result.Report.Issues, static issue => issue.Code == DiagnosticCode.UnsupportedSchemaVersion);
+        Assert.Equal(Project.CurrentSchemaVersion, result.StoredSchemaVersion);
+        Assert.Equal(ProductVersion.Current, result.StoredApplicationVersion);
+        Assert.Equal(beforeProject, File.ReadAllBytes(projectPath));
+        Assert.Equal(beforeLyrics, File.ReadAllBytes(lyricsPath));
     }
 
     [Fact]

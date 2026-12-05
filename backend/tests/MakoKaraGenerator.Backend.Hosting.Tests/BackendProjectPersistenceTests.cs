@@ -4,6 +4,7 @@ using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Core.Diagnostics;
 using MakoKaraGenerator.Core.Persistence;
+using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Media;
 using MakoKaraGenerator.TestSupport;
 
@@ -46,7 +47,7 @@ public sealed class BackendProjectPersistenceTests
     }
 
     [Fact]
-    public async Task 保存真实闭包关闭搬移删除上传后重开仍保留完整音频与严格版本门禁()
+    public async Task 搬移后可用相同格式重开工程并保留音频而旧格式被拒绝()
     {
         using Fixture fixture = await Fixture.CreateAsync();
         string target = Path.Combine(fixture.Root, "saved.mkgproj");
@@ -61,6 +62,10 @@ public sealed class BackendProjectPersistenceTests
         Assert.Equal("succeeded", closed.State); Assert.Null(await fixture.Registry.ReadSummaryAsync("client", fixture.SessionId));
         Directory.Delete(fixture.UploadRoot, true);
         string moved = Path.Combine(fixture.Root, "moved.mkgproj"); Directory.Move(target, moved);
+        string movedPath = Path.Combine(moved, ProjectJson.ProjectFileName);
+        JsonNode movedProject = JsonNode.Parse(await File.ReadAllTextAsync(movedPath))!;
+        movedProject["applicationVersion"] = "0.0.0";
+        await File.WriteAllTextAsync(movedPath, movedProject.ToJsonString());
         string movedHandle = await fixture.HandleAsync("moved.mkgproj");
         JobResponse opened = await fixture.WaitAsync((await fixture.Registry.StartOpenAsync("client", new(movedHandle, Metadata: fixture.Meta()))).Response!);
         Assert.Equal("succeeded", opened.State); Assert.False(opened.IsDirty); Assert.True(opened.Result!.HasPath);
@@ -74,7 +79,7 @@ public sealed class BackendProjectPersistenceTests
         await fixture.WaitAsync((await fixture.Registry.StartCloseAsync("client", opened.ProjectSessionId!,
             new("0", Metadata: fixture.Meta()))).Response!);
         JsonObject json = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "copy.mkgproj", "project.json")))!.AsObject();
-        json["applicationVersion"] = "0.0.0";
+        json["schemaVersion"] = Project.CurrentSchemaVersion - 1;
         await File.WriteAllTextAsync(Path.Combine(fixture.Root, "copy.mkgproj", "project.json"), json.ToJsonString());
         JobResponse rejected = await fixture.WaitAsync((await fixture.Registry.StartOpenAsync("client", new(copyHandle, Metadata: fixture.Meta()))).Response!);
         Assert.Equal("failed", rejected.State); Assert.Equal(BackendErrorCode.ProjectLoadFailed, rejected.Error!.Code);

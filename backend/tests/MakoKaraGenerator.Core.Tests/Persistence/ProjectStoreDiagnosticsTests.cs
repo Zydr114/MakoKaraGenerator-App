@@ -104,46 +104,45 @@ public sealed class ProjectStoreDiagnosticsTests : IDisposable
         Assert.True(result.Report.Contains(DiagnosticCode.MalformedJson));
     }
 
-    [Fact]
-    public void 缺少_schemaVersion_被报告()
+    [Theory]
+    [InlineData(-1, "太旧")]
+    [InlineData(1, "太新")]
+    [InlineData(null, "没有标明格式版本")]
+    public void 不支持的项目格式被拒绝且不改写文件(int? versionOffset, string message)
     {
-        WriteProject("""{ "name": "无版本" }""");
+        int? storedSchemaVersion = Project.CurrentSchemaVersion + versionOffset;
+        JsonObject project = JsonNode.Parse(ValidProjectJson)!.AsObject();
+        if (storedSchemaVersion is int version)
+        {
+            project["schemaVersion"] = version;
+        }
+        else
+        {
+            project.Remove("schemaVersion");
+        }
         WriteLyrics(ValidLyricsJson);
+        WriteProject(project.ToJsonString());
+
+        string projectPath = _directory.FilePath(ProjectJson.ProjectFileName);
+        string lyricsPath = ProjectFileFixture.LyricsPath(_directory.Path);
+        byte[] beforeProject = File.ReadAllBytes(projectPath);
+        byte[] beforeLyrics = File.ReadAllBytes(lyricsPath);
 
         ProjectLoadResult result = ProjectStore.Load(_directory.Path);
 
         Assert.False(result.Loaded);
-        Assert.True(result.Report.Contains(DiagnosticCode.UnsupportedSchemaVersion));
-    }
-
-    [Fact]
-    public void 来自更新版本的项目被拒绝且不尝试解析()
-    {
-        WriteProject(
-            ValidProjectJson.Replace($"\"schemaVersion\": {Project.CurrentSchemaVersion}", "\"schemaVersion\": 99", StringComparison.Ordinal));
-        WriteLyrics(ValidLyricsJson);
-
-        ProjectLoadResult result = ProjectStore.Load(_directory.Path);
-
-        Assert.False(result.Loaded);
-        Assert.True(result.Report.Contains(DiagnosticCode.UnsupportedSchemaVersion));
-    }
-
-    [Fact]
-    public void 读取不会修改磁盘上的原文件()
-    {
-        // docs/development.md §6.4：迁移失败时保留原文件。
-        WriteProject(
-            ValidProjectJson.Replace($"\"schemaVersion\": {Project.CurrentSchemaVersion}", "\"schemaVersion\": 42", StringComparison.Ordinal));
-        WriteLyrics(ValidLyricsJson);
-
-        string beforeProject = _directory.ReadFile(ProjectJson.ProjectFileName);
-        string beforeLyrics = ProjectFileFixture.ReadLyrics(_directory.Path);
-
-        ProjectStore.Load(_directory.Path);
-
-        Assert.Equal(beforeProject, _directory.ReadFile(ProjectJson.ProjectFileName));
-        Assert.Equal(beforeLyrics, ProjectFileFixture.ReadLyrics(_directory.Path));
+        Assert.Equal(storedSchemaVersion, result.StoredSchemaVersion);
+        Assert.Equal(ProductVersion.Current, result.StoredApplicationVersion);
+        ProjectIssue issue = Assert.Single(result.Report.Issues);
+        Assert.Equal(DiagnosticCode.UnsupportedSchemaVersion, issue.Code);
+        Assert.Contains(message, issue.Message, StringComparison.Ordinal);
+        Assert.Contains($"版本 {Project.CurrentSchemaVersion}", issue.Message, StringComparison.Ordinal);
+        if (storedSchemaVersion.HasValue)
+        {
+            Assert.Contains($"版本 {storedSchemaVersion.Value}", issue.Message, StringComparison.Ordinal);
+        }
+        Assert.Equal(beforeProject, File.ReadAllBytes(projectPath));
+        Assert.Equal(beforeLyrics, File.ReadAllBytes(lyricsPath));
     }
 
     [Fact]

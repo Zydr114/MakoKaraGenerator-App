@@ -32,15 +32,21 @@ internal static class ProjectJsonReader
     /// <param name="path">文件路径。</param>
     /// <param name="targetVersion">该文件当前支持的 schema 版本。</param>
     /// <param name="issues">诊断收集器。</param>
+    /// <param name="storedSchemaVersion">文件记录的格式版本。</param>
+    /// <param name="storedApplicationVersion">文件记录的程序版本。</param>
     /// <returns>DTO；结构或版本层面失败时为 <see langword="null"/>（失败原因已进 <paramref name="issues"/>）。</returns>
     /// <remarks>两份文件各有 schema 版本；不兼容时只报告，不改写源文件。</remarks>
     internal static T? Deserialize<T>(
         byte[] bytes,
         string path,
         int targetVersion,
-        List<ProjectIssue> issues)
+        List<ProjectIssue> issues,
+        out int? storedSchemaVersion,
+        out string? storedApplicationVersion)
         where T : class
     {
+        storedSchemaVersion = null;
+        storedApplicationVersion = null;
         string displayName = Path.GetFileName(path);
         string location = $"{displayName}.schemaVersion";
 
@@ -58,15 +64,31 @@ internal static class ProjectJsonReader
                 return null;
             }
 
-            if (!TryReadSchemaVersion(document, targetVersion, location, issues, out int version))
+            if (document["applicationVersion"] is JsonValue applicationVersion)
             {
+                applicationVersion.TryGetValue(out storedApplicationVersion);
+            }
+
+            if (!document.TryGetPropertyValue("schemaVersion", out JsonNode? schemaVersion))
+            {
+                Add(issues, DiagnosticCode.UnsupportedSchemaVersion, IssueSeverity.Error,
+                    $"文件没有标明格式版本，当前程序需要版本 {targetVersion}。", location);
                 return null;
             }
 
-            if (version != targetVersion)
+            if (schemaVersion is not JsonValue value || !value.TryGetValue(out int version))
             {
                 Add(issues, DiagnosticCode.UnsupportedSchemaVersion, IssueSeverity.Error,
-                    $"schema 版本 {version} 与当前要求的 {targetVersion} 不一致，文件未更改。", location);
+                    "文件的格式版本必须是整数。", location);
+                return null;
+            }
+
+            storedSchemaVersion = version;
+            if (version != targetVersion)
+            {
+                string age = version < targetVersion ? "太旧" : "太新";
+                Add(issues, DiagnosticCode.UnsupportedSchemaVersion, IssueSeverity.Error,
+                    $"文件格式{age}（版本 {version}），当前程序只支持版本 {targetVersion}。", location);
                 return null;
             }
 
@@ -85,60 +107,15 @@ internal static class ProjectJsonReader
         }
     }
 
-    /// <summary>读取 <c>schemaVersion</c> 并判断当前程序能否处理它。</summary>
-    /// <param name="document">文档。</param>
-    /// <param name="supportedVersion">该文件当前支持的版本（两份文件各自的版本线）。</param>
-    /// <param name="location">诊断位置。</param>
-    /// <param name="issues">诊断收集器。</param>
-    /// <param name="version">读到的版本。</param>
-    /// <returns>能处理时为 <see langword="true"/>。</returns>
-    private static bool TryReadSchemaVersion(
-        JsonObject document,
-        int supportedVersion,
-        string location,
-        List<ProjectIssue> issues,
-        out int version)
-    {
-        version = 0;
-
-        if (document["schemaVersion"] is not JsonValue value || !value.TryGetValue(out int parsed))
-        {
-            Add(
-                issues,
-                DiagnosticCode.UnsupportedSchemaVersion,
-                IssueSeverity.Error,
-                "缺少 schemaVersion，无法判断文件版本。",
-                location);
-
-            return false;
-        }
-
-        if (parsed > supportedVersion)
-        {
-            Add(
-                issues,
-                DiagnosticCode.UnsupportedSchemaVersion,
-                IssueSeverity.Error,
-                $"schema 版本 {parsed} 高于当前支持的 {supportedVersion}："
-                + "该文件由更新的版本创建，当前程序无法读取。",
-                location);
-
-            return false;
-        }
-
-        version = parsed;
-        return true;
-    }
-
     /// <summary>与 <see cref="ProjectJson.Options"/> 一致的手工编辑容忍度（注释与尾随逗号）。</summary>
-    internal static JsonDocumentOptions DocumentOptions() => new()
+    private static JsonDocumentOptions DocumentOptions() => new()
     {
         CommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
     };
 
     // UTF-8 BOM 是编码标记，内容hash仍包含它；解析时沿用原ReadAllText的容忍度。
-    internal static ReadOnlyMemory<byte> JsonBytes(byte[] bytes) =>
+    private static ReadOnlyMemory<byte> JsonBytes(byte[] bytes) =>
         bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF
             ? bytes.AsMemory(3) : bytes;
 

@@ -171,18 +171,18 @@ public sealed class LyricRevisionStoreTests
     }
 
     [Fact]
-    public void 版本门禁先于歌词引用和内容检查()
+    public void 工程格式检查先于歌词引用和内容检查()
     {
         using TemporaryDirectory directory = new();
         ProjectStore.Save(Source(), directory.Path);
         File.Delete(ProjectFileFixture.LyricsPath(directory.Path));
         JsonNode entry = Entry(directory.Path);
-        entry["applicationVersion"] = "0.13.3";
+        entry["schemaVersion"] = Project.CurrentSchemaVersion - 1;
         entry.AsObject().Remove("lyricsFile");
         File.WriteAllText(directory.FilePath("project.json"), entry.ToJsonString());
         ProjectLoadResult result = ProjectStore.Load(directory.Path);
         Assert.Null(result.Project);
-        Assert.Equal(DiagnosticCode.ApplicationVersionMismatch, Assert.Single(result.Report.Issues).Code);
+        Assert.Equal(DiagnosticCode.UnsupportedSchemaVersion, Assert.Single(result.Report.Issues).Code);
     }
 
     [Fact]

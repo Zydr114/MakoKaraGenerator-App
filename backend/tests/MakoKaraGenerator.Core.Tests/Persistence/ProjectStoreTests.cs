@@ -133,7 +133,7 @@ public sealed class ProjectStoreTests : IDisposable
     [InlineData("999.0.0")]
     [InlineData("0.2")]
     [InlineData("0.2.0.0")]
-    public void 异版或未标注版本拒绝打开且保持源文件(string? storedVersion)
+    public void 程序版本不同或缺失时仍可打开且保持源文件(string? storedVersion)
     {
         ProjectStore.Save(SampleProject(), _directory.Path);
         string projectPath = _directory.FilePath(ProjectJson.ProjectFileName);
@@ -154,8 +154,9 @@ public sealed class ProjectStoreTests : IDisposable
 
         ProjectLoadResult result = ProjectStore.Load(_directory.Path);
 
-        Assert.False(result.Loaded);
-        Assert.True(result.Report.Contains(DiagnosticCode.ApplicationVersionMismatch));
+        Assert.True(result.Loaded, result.Report.ToSummary());
+        Assert.Equal(Project.CurrentSchemaVersion, result.StoredSchemaVersion);
+        Assert.Equal(storedVersion, result.StoredApplicationVersion);
         Assert.Equal(beforeProject, File.ReadAllText(projectPath));
         Assert.Equal(beforeLyrics, File.ReadAllText(lyricsPath));
     }

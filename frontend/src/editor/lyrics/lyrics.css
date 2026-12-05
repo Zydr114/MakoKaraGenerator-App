@@ -565,7 +565,7 @@
 }
 .source-view {
   position: relative;
-  font-family: ui-monospace, 'Cascadia Mono', 'Noto Sans Mono CJK SC', monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 20px;
 }

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,6 +83,41 @@ function excludeKuromojiIpadicPlugin(): Plugin {
   };
 }
 
+/**
+ * SIL OFL-1.1 合规分发：构建时将 docs/third-party/fonts/ 中的版权声明与许可证原文
+ * 同步输出至 dist/licenses/fonts/，确保 Web 构建产物、AppImage 与 Windows 便携包均随包附带许可文本。
+ */
+function bundleThirdPartyFontLicensesPlugin(): Plugin {
+  const sourceDir = fileURLToPath(new URL('../docs/third-party/fonts', import.meta.url));
+  const REQUIRED_FILES = [
+    'README.md',
+    'RobotoFlex-OFL.txt',
+    'NotoSansSC-OFL.txt',
+    'NotoSansJP-OFL.txt',
+    'MapleMono-OFL.txt',
+  ];
+  let outDir = fileURLToPath(new URL('./dist', import.meta.url));
+
+  return {
+    name: 'mako-bundle-font-licenses',
+    apply: 'build',
+    configResolved(config) {
+      outDir = join(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      const targetDir = join(outDir, 'licenses', 'fonts');
+      mkdirSync(targetDir, { recursive: true });
+      for (const file of REQUIRED_FILES) {
+        const src = join(sourceDir, file);
+        if (!existsSync(src)) {
+          throw new Error(`缺少必需的内置字体许可证文件：${src}`);
+        }
+        copyFileSync(src, join(targetDir, file));
+      }
+    },
+  };
+}
+
 // 开发服务器固定为 localhost:5173：dev-backend 会把这个 origin（及 127.0.0.1:5173）交给 Server 的 Origin 白名单。
 // 页面直接跨源访问 Server，不使用 Vite proxy：开发期间就走真实的 CORS 预检与 Origin 校验，SSE 也不受代理缓冲影响。
 // 开发用 bootstrap 插件只在 vite dev 中启用，见 docs/web-client-w0-design.md §4.2。
@@ -93,6 +128,7 @@ export default defineConfig({
   plugins: [
     react(),
     excludeKuromojiIpadicPlugin(),
+    bundleThirdPartyFontLicensesPlugin(),
     makoBootstrapPlugin({
       file: process.env.MAKO_APP_BOOTSTRAP_FILE ?? fileURLToPath(new URL('./.dev/backend.json', import.meta.url)),
       allowedHosts: DEV_HOSTS,

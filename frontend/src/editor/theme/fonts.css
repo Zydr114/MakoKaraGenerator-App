@@ -1,0 +1,54 @@
+/* 内置跨平台 UI 字体（SIL OFL-1.1）：确保 Windows 与 Linux 在常规 UI、打轴舞台与源码视图保持一致观感。
+   完整第三方许可与版本说明见 docs/third-party/fonts/README.md（构建时同步输出至 dist/licenses/fonts/）。 */
+
+@import '@fontsource-variable/noto-sans-sc';
+@import '@fontsource-variable/noto-sans-jp';
+
+/* Roboto Flex 子集：拉丁字母、数字与常用标点。 */
+@font-face {
+  font-family: 'Roboto Flex';
+  src: url('./fonts/RobotoFlex-ui.woff2') format('woff2');
+  font-weight: 100 1000;
+  font-display: block;
+}
+
+/* Maple Mono（未修改的官方 WOFF2）：仅打入界面实际用到的 400/500/600/700 正体与 400 斜体（注释高亮）。 */
+@font-face {
+  font-family: 'Maple Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/maple-mono/files/maple-mono-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Maple Mono';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/maple-mono/files/maple-mono-latin-400-italic.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Maple Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/maple-mono/files/maple-mono-latin-500-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Maple Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/maple-mono/files/maple-mono-latin-600-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Maple Mono';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('@fontsource/maple-mono/files/maple-mono-latin-700-normal.woff2') format('woff2');
+}

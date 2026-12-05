@@ -281,14 +281,25 @@ export function Timeline(props: {
   useEffect(() => resize.current(), [height]);
 
   // 明暗主题或主题色变化时重读颜色：主题引擎把颜色写在 <html> 的 style 上，明暗写在 data-mode。
+  // 同时监听内置 Webfont 分片加载完成，确保 Canvas 文本及时从回退字体刷新为内置字体。
   useEffect(() => {
-    palette.current = readPalette();
-    const observer = new MutationObserver(() => {
+    let active = true;
+    const refreshTypography = () => {
+      if (!active) return;
       palette.current = readPalette();
       dirty.current = true;
-    });
+    };
+    palette.current = readPalette();
+    const observer = new MutationObserver(refreshTypography);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'data-mode'] });
-    return () => observer.disconnect();
+    const fontSet = document.fonts;
+    fontSet?.addEventListener?.('loadingdone', refreshTypography);
+    void fontSet?.ready?.then(refreshTypography);
+    return () => {
+      active = false;
+      observer.disconnect();
+      fontSet?.removeEventListener?.('loadingdone', refreshTypography);
+    };
   }, []);
 
   // 选中元素变化（键盘、打点后前进）且不在播放时，把它滚进视口。

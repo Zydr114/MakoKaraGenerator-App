@@ -1,5 +1,23 @@
 /* 协议控制台：朴素、信息密集的调试界面。 */
 
+@import '@fontsource-variable/noto-sans-sc';
+
+@font-face {
+  font-family: 'Maple Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/maple-mono/files/maple-mono-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Maple Mono';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('@fontsource/maple-mono/files/maple-mono-latin-700-normal.woff2') format('woff2');
+}
+
 :root {
   --bg: #f4f5f7;
   --panel: #ffffff;
@@ -10,8 +28,8 @@
   --ok: #1d8a4e;
   --warn: #b7791f;
   --err: #c53030;
-  --mono: ui-monospace, 'JetBrains Mono', 'Cascadia Code', 'Sarasa Mono SC', Menlo, monospace;
-  font: 13px/1.5 system-ui, -apple-system, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif;
+  --mono: 'Maple Mono', 'Noto Sans SC Variable', 'Noto Sans CJK SC', ui-monospace, monospace;
+  font: 13px/1.5 'Noto Sans SC Variable', 'Noto Sans CJK SC', 'Source Han Sans CN', system-ui, -apple-system, 'Microsoft YaHei', sans-serif;
   color: var(--text);
   background: var(--bg);
 }

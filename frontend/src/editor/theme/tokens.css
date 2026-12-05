@@ -1,13 +1,7 @@
 /* 设计令牌（界面改版 §2.3）。颜色角色由 theme-store 写到 <html> 上（见 scheme.ts），这里只放与颜色无关的令牌，
    以及由颜色角色组合出的语义变量。台前用主色系；幕后（.stage-zone：预览、时间轴、逐字填充）用第三色。 */
 
-/* Roboto Flex 子集：只含拉丁字母、数字和常用标点，中日文走系统字体。许可见 fonts/RobotoFlex-OFL.txt。 */
-@font-face {
-  font-family: 'Roboto Flex';
-  src: url('./fonts/RobotoFlex-ui.woff2') format('woff2');
-  font-weight: 100 1000;
-  font-display: block;
-}
+@import './fonts.css';
 
 :root {
   color-scheme: light;
@@ -25,9 +19,9 @@
   --fs-sm: 12.5px;
   --fs-lg: 14px;
   --fs-title: 18px;
-  --font: 'Roboto Flex', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
-  --font-ja: 'Roboto Flex', 'Noto Sans CJK JP', 'Hiragino Sans', 'Yu Gothic UI', sans-serif;
-  --font-mono: ui-monospace, 'Cascadia Mono', 'JetBrains Mono', 'Noto Sans Mono', 'DejaVu Sans Mono', monospace;
+  --font: 'Roboto Flex', 'Noto Sans SC Variable', 'Noto Sans JP Variable', 'Noto Sans CJK SC', 'Source Han Sans CN', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  --font-ja: 'Roboto Flex', 'Noto Sans JP Variable', 'Noto Sans SC Variable', 'Noto Sans CJK JP', 'Source Han Sans JP', 'Hiragino Sans', 'Yu Gothic UI', sans-serif;
+  --font-mono: 'Maple Mono', 'Noto Sans SC Variable', 'Noto Sans JP Variable', 'Noto Sans CJK SC', 'Cascadia Mono', 'JetBrains Mono', ui-monospace, monospace;
 
   /* 选中、强调、输入框底色：幕后作用域里改写 */
   --sel: var(--secondary-container);

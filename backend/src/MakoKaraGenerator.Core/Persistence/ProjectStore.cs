@@ -9,13 +9,11 @@ using static MakoKaraGenerator.Core.Diagnostics.DiagnosticList;
 namespace MakoKaraGenerator.Core.Persistence;
 
 /// <summary>
-/// 项目目录的读写（roadmap CORE-04）。
+/// 项目目录和 ZIP 文件的读写。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 首期使用可读的目录形式（<c>song.mkgproj/</c>）而不是私有二进制格式，
-/// 结构见 docs/development.md §6.1：先发布媒体、分析、效果包和内容地址歌词，
-/// 再原子替换唯一入口；中途失败不混批、不覆写历史资源。
+/// 保存时先写入媒体、分析、效果包和歌词，再原子替换项目入口。
 /// </para>
 /// <para>
 /// 读取<b>从不修改</b>磁盘上的文件：schema 版本不支持时只报告，不尝试就地转换，
@@ -26,7 +24,7 @@ namespace MakoKaraGenerator.Core.Persistence;
 /// 打开项目、导入歌词与导出运行完整校验；保存收集展示诊断，但保留非法草稿原值。
 /// </para>
 /// </remarks>
-public static class ProjectStore
+public static partial class ProjectStore
 {
     /// <summary>把项目写入指定目录。目录不存在时会被创建。</summary>
     /// <param name="project">待保存的项目。</param>
@@ -47,8 +45,7 @@ public static class ProjectStore
         if (!limits.IsValid) throw new ArgumentException("持久IO限额必须为正。", nameof(limits));
 
         // 格式保护先于创建目录或发布任何资源；禁止把 v2 数据写入旧 schema。
-        if (project.SchemaVersion != Project.CurrentSchemaVersion)
-            throw new EffectPackageException("ProjectSchemaVersionUnsupported", "project.json.schemaVersion", "只允许保存当前工程格式；旧工程未更改。");
+        RequireCurrentProjectSchema(project);
         foreach (var package in project.Effects.Packages) EffectPackageProfiles.RequireSupported(package.Profile);
 
         SourceMaterialCatalog.RequireResources(project);
@@ -86,6 +83,15 @@ public static class ProjectStore
         foreach (var instance in stored.Effects.Instances) _ = stored.Effects.GetPackage(instance.PackageId, instance.Revision);
         dto.LyricsFile = LyricRevisionStore.Publish(directoryPath, ProjectDtoMapper.ToDto(project.Lyrics));
         WriteAtomically(Path.Combine(directoryPath, ProjectJson.ProjectFileName), dto);
+        WriteAtomically(Path.Combine(directoryPath, ProjectManifest.ManifestFileName), new ProjectManifestDto(
+            ProjectManifest.FormatId, ProjectManifest.CurrentContainerVersion, project.SchemaVersion,
+            project.Lyrics.SchemaVersion, ProductVersion.Current, project.Name, DateTimeOffset.UtcNow));
+    }
+
+    private static void RequireCurrentProjectSchema(Project project)
+    {
+        if (project.SchemaVersion != Project.CurrentSchemaVersion)
+            throw new EffectPackageException("ProjectSchemaVersionUnsupported", "project.json.schemaVersion", "只能保存当前支持的项目格式。");
     }
 
     /// <summary>从指定目录读取项目，并立即按"打开项目"上下文做一次校验。</summary>

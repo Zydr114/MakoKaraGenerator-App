@@ -227,7 +227,7 @@ public sealed class ProjectAudioAnalysisEditUseCaseTests
         Assert.True(accepted.Accepted);
         byte[] canonical = AudioAnalysisJson.Encode(analysis.Data!);
         string saved = directory.FilePath("saved.mkgproj");
-        workspace.SaveAs(saved);
+        workspace.SaveAs(saved, ProjectStorageKind.Directory);
         Assert.False(workspace.IsDirty);
         Assert.Equal(canonical, File.ReadAllBytes(Path.Combine(saved, analysis.Data!.RelativePath)));
         File.Delete(audioPath);
@@ -247,7 +247,7 @@ public sealed class ProjectAudioAnalysisEditUseCaseTests
         Assert.False(reopened.IsDirty);
         Assert.Same(cleared.Project, reopened.Redo());
         string copy = directory.FilePath("cleared.mkgproj");
-        reopened.SaveAs(copy);
+        reopened.SaveAs(copy, ProjectStorageKind.Directory);
         Assert.False(reopened.IsDirty);
         Assert.Null(ProjectStore.Load(copy).Project!.AudioAnalysis);
         Assert.False(Directory.Exists(Path.Combine(copy, "data/analysis")));

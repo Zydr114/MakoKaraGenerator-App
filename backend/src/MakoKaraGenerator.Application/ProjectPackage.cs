@@ -3,7 +3,7 @@ using MakoKaraGenerator.Core.Persistence;
 namespace MakoKaraGenerator.Application;
 
 /// <summary>
-/// 项目包（一个目录）的命名与定位规则。
+/// 目录和单文件项目包的命名与定位规则。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -18,7 +18,7 @@ namespace MakoKaraGenerator.Application;
 /// </remarks>
 public static class ProjectPackage
 {
-    /// <summary>项目包目录的推荐后缀。</summary>
+    /// <summary>项目包的推荐后缀。</summary>
     /// <remarks>
     /// 只是<b>推荐</b>：打开时不检查后缀，用户选中任何含 <c>project.json</c> 的目录都算项目。
     /// 后缀的作用是让文件管理器里一眼看出"这是一整个项目，不是零散文件"。
@@ -85,15 +85,28 @@ public static class ProjectPackage
         return Path.Combine(parentDirectory, name.Trim() + DirectoryExtension);
     }
 
-    /// <summary>判断目录里是否已经有一个项目包。</summary>
-    /// <param name="directoryPath">待检查的目录。</param>
-    /// <returns>存在 <c>project.json</c> 时为 <see langword="true"/>。</returns>
-    public static bool Exists(string directoryPath)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath);
+    /// <summary>把父目录和工程名拼成单文件项目包路径。</summary>
+    /// <param name="parentDirectory">父目录。</param>
+    /// <param name="name">工程名。</param>
+    /// <returns>带 <c>.mkgproj</c> 后缀的文件路径。</returns>
+    public static string ResolveArchivePath(string parentDirectory, string name) => ResolveDirectory(parentDirectory, name);
 
-        return File.Exists(Path.Combine(directoryPath, ProjectJson.ProjectFileName));
+    /// <summary>按路径识别已有文件或包含 <c>project.json</c> 的目录。</summary>
+    /// <param name="path">待检查的项目包路径。</param>
+    /// <returns>文件按归档处理，其内容在打开时校验。</returns>
+    public static ProjectStorageKind DetectKind(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+
+        if (File.Exists(path)) return ProjectStorageKind.Archive;
+        return Directory.Exists(path) && File.Exists(Path.Combine(path, ProjectJson.ProjectFileName))
+            ? ProjectStorageKind.Directory : ProjectStorageKind.Unknown;
     }
+
+    /// <summary>判断路径上是否已有项目包文件或目录。</summary>
+    /// <param name="directoryPath">待检查的项目包路径。</param>
+    /// <returns>路径已有项目包时为 <see langword="true"/>。</returns>
+    public static bool Exists(string directoryPath) => DetectKind(directoryPath) != ProjectStorageKind.Unknown;
 
     /// <summary>从项目包目录推出工程显示名（去掉推荐后缀）。</summary>
     /// <param name="directoryPath">项目包目录。</param>

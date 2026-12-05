@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MakoKaraGenerator.Core.Commands;
 using MakoKaraGenerator.Application.Editing;
 using MakoKaraGenerator.Core.Diagnostics;
@@ -8,7 +9,7 @@ using MakoKaraGenerator.Core.Time;
 namespace MakoKaraGenerator.Application;
 
 /// <summary>
-/// 一个打开着的工程：当前数据、所在目录、以及"有没有未保存改动"。
+/// 一个打开着的工程：当前数据、落盘路径、以及"有没有未保存改动"。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,13 +27,14 @@ namespace MakoKaraGenerator.Application;
 /// （docs/development.md §6.3 把校验时机限定在打开、导入与导出；保存不做拦截）。
 /// </para>
 /// </remarks>
-public sealed class ProjectWorkspace
+public sealed class ProjectWorkspace : IDisposable
 {
     private Project? _saved;
     private bool _ownsWriteLease;
     private ProjectWriteLease? _writeLease;
+    private string? _managedUnpackDirectory;
 
-    /// <summary>由桌面或后端生命周期所有者启用目录租约；旧非参与者不在此合同内。</summary>
+    /// <summary>由工作区所有者启用工程写租约。</summary>
     public void EnableWriteLeaseOwnership() => _ownsWriteLease = true;
 
     /// <summary>打开候选在发布前将同一媒体内容固定到宿主闭包；保留原保存基线及恢复脏状态。</summary>
@@ -56,8 +58,26 @@ public sealed class ProjectWorkspace
             current ? _writeLease!.Retain() : null, current ? _writeLease : null);
     }
 
-    /// <summary>仅在保存事务已排空、工作区关闭或成功换工程后释放。</summary>
-    public void ReleaseWriteLease() { _writeLease?.Dispose(); _writeLease = null; }
+    /// <summary>保存事务排空后，释放写租约并清理工作区管理的解包目录。</summary>
+    public void ReleaseWriteLease()
+    {
+        _writeLease?.Dispose();
+        _writeLease = null;
+        DeleteUnpackDirectory(_managedUnpackDirectory);
+        _managedUnpackDirectory = null;
+    }
+
+    /// <summary>关闭工作区，释放写租约和临时解包目录。</summary>
+    public void Dispose() => ReleaseWriteLease();
+
+    private static void DeleteUnpackDirectory(string? path)
+    {
+        if (path is null) return;
+        try { Directory.Delete(path, recursive: true); }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { Trace.TraceWarning("无法清理解包目录 {0}：{1}", path, error.Message); }
+    }
 
     private void AdoptWriteLease(ProjectWriteLease? lease)
     {
@@ -71,6 +91,7 @@ public sealed class ProjectWorkspace
     {
         Project = project;
         DirectoryPath = directoryPath;
+        StorageKind = directoryPath is null ? ProjectStorageKind.Archive : ProjectPackage.DetectKind(directoryPath);
         _saved = asSaved ? project : null;
     }
 
@@ -96,7 +117,9 @@ public sealed class ProjectWorkspace
                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return false;
             AdoptWriteLease(reservation.Take());
         }
-        DirectoryPath = Path.GetFullPath(directoryPath); _saved = snapshot.Project; LastSaveIssues = issues;
+        DirectoryPath = Path.GetFullPath(directoryPath);
+        StorageKind = ProjectPackage.DetectKind(DirectoryPath);
+        _saved = snapshot.Project; LastSaveIssues = issues;
         return true;
     }
 
@@ -107,8 +130,11 @@ public sealed class ProjectWorkspace
     /// </remarks>
     public IReadOnlyList<ProjectIssue> LastSaveIssues { get; private set; } = [];
 
-    /// <summary>工程所在目录；从未落盘时为 <see langword="null"/>。</summary>
+    /// <summary>工程文件或目录的路径。从未落盘时为 <see langword="null"/>。</summary>
     public string? DirectoryPath { get; private set; }
+
+    /// <summary>工程的存储形式。新工程默认使用单文件归档。</summary>
+    public ProjectStorageKind StorageKind { get; private set; }
 
     /// <summary>是否有未保存的改动。</summary>
     public bool IsDirty => !ReferenceEquals(Project, _saved);
@@ -151,7 +177,7 @@ public sealed class ProjectWorkspace
 
     /// <summary>接管一个已经存在的工程实例。</summary>
     /// <param name="project">工程数据。</param>
-    /// <param name="directoryPath">工程所在目录；不落盘时留空。</param>
+    /// <param name="directoryPath">工程文件或目录的路径。不落盘时留空。</param>
     /// <param name="isSaved">是否视为"已经落盘、没有改动"。</param>
     /// <returns>工程会话。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="project"/> 为 <see langword="null"/> 时抛出。</exception>
@@ -202,6 +228,7 @@ public sealed class ProjectWorkspace
         Generation++;
         Project = project;
         DirectoryPath = null;
+        StorageKind = ProjectStorageKind.Archive;
         _saved = isSaved ? project : null;
         LastSaveIssues = [];
         History.Clear();
@@ -234,12 +261,21 @@ public sealed class ProjectWorkspace
         ArgumentNullException.ThrowIfNull(project);
         using ProjectWriteLeaseReservation? reservation = !string.IsNullOrWhiteSpace(directoryPath)
             ? PrepareSaveLease(directoryPath) : null;
-        if (reservation?.Lease is { }) AdoptWriteLease(reservation.Take());
-        else if (reservation is null) ReleaseWriteLease();
+        if (reservation is null) ReleaseWriteLease();
+        else
+        {
+            AdoptWriteLease(reservation.Take());
+            if (!ReferenceEquals(Project, project))
+            {
+                DeleteUnpackDirectory(_managedUnpackDirectory);
+                _managedUnpackDirectory = null;
+            }
+        }
 
         Generation++;
         Project = project;
         DirectoryPath = string.IsNullOrWhiteSpace(directoryPath) ? null : Path.GetFullPath(directoryPath);
+        StorageKind = DirectoryPath is null ? ProjectStorageKind.Archive : ProjectPackage.DetectKind(DirectoryPath);
         _saved = null;
 
         History.Clear();
@@ -297,35 +333,57 @@ public sealed class ProjectWorkspace
     /// <returns>结束该组时释放。</returns>
     public IDisposable BeginGroup(string name) => History.BeginGroup(name);
 
-    /// <summary>打开指定目录里的工程；成功时替换当前数据。</summary>
-    /// <param name="directoryPath">项目包目录。</param>
+    /// <summary>打开项目包目录或归档文件，成功时替换当前工程。</summary>
+    /// <param name="directoryPath">项目包路径。</param>
     /// <returns>读取与校验结果。</returns>
-    /// <exception cref="ArgumentException"><paramref name="directoryPath"/> 为空白时抛出。</exception>
+    public ProjectLoadResult Open(string directoryPath) => Open(directoryPath, unpackDirectory: null);
+
+    /// <summary>打开项目包目录或归档文件，成功时替换当前工程。</summary>
+    /// <param name="path">项目包路径。</param>
+    /// <param name="unpackDirectory">归档的空解包目录。留空时由工作区创建和清理。</param>
+    /// <returns>读取与校验结果。</returns>
+    /// <exception cref="ArgumentException"><paramref name="path"/> 为空白时抛出。</exception>
     /// <remarks>
     /// 读取失败（结构层面）时<b>不动</b>当前工程：用户的现有工作不该因为点错目录就消失。
     /// 读到了工程但带校验错误时照常打开，让用户看到并修正问题（docs/development.md §6.3）。
     /// </remarks>
-    public ProjectLoadResult Open(string directoryPath)
+    public ProjectLoadResult Open(string path, string? unpackDirectory = null)
     {
-        using ProjectWriteLeaseReservation reservation = PrepareSaveLease(directoryPath);
-        ProjectLoadResult result = ProjectStore.Load(directoryPath);
-
-        if (result.Project is { } loaded)
+        using ProjectWriteLeaseReservation reservation = PrepareSaveLease(path);
+        string physicalPath = reservation.DirectoryPath;
+        bool isArchive = File.Exists(physicalPath);
+        string? managedDirectory = null;
+        try
         {
+            if (isArchive && unpackDirectory is null)
+            {
+                managedDirectory = Directory.CreateTempSubdirectory("makokara-project-").FullName;
+                unpackDirectory = Path.Combine(ProjectWriteLease.ResolvePhysicalPath(managedDirectory), "project");
+            }
+
+            ProjectLoadResult result = isArchive
+                ? ProjectStore.LoadContainer(physicalPath, unpackDirectory!)
+                : ProjectStore.Load(physicalPath);
+            if (result.Project is not { } loaded) return result;
+
             Generation++;
             AdoptWriteLease(reservation.Take());
+            DeleteUnpackDirectory(_managedUnpackDirectory);
+            _managedUnpackDirectory = managedDirectory;
+            managedDirectory = null;
             Project = loaded;
-            DirectoryPath = Path.GetFullPath(directoryPath);
+            DirectoryPath = Path.GetFullPath(path);
+            StorageKind = isArchive ? ProjectStorageKind.Archive : ProjectStorageKind.Directory;
             _saved = loaded;
 
             // 历史属于上一个工程，不能跨工程回溯。
             History.Clear();
+            return result;
         }
-
-        return result;
+        finally { DeleteUnpackDirectory(managedDirectory); }
     }
 
-    /// <summary>把当前工程写回原目录。</summary>
+    /// <summary>把当前工程按原存储形式写回原路径。</summary>
     /// <exception cref="InvalidOperationException">工程还没有落盘位置时抛出。</exception>
     public void Save()
     {
@@ -334,25 +392,23 @@ public sealed class ProjectWorkspace
             throw new InvalidOperationException("这个工程还没有保存位置，请先用「另存为」。");
         }
 
-        SaveAs(directoryPath);
+        SaveAs(directoryPath, StorageKind);
     }
 
-    /// <summary>把当前工程写到指定目录，并把该目录记为新的落盘位置。</summary>
-    /// <param name="directoryPath">目标项目包目录。</param>
-    /// <exception cref="ArgumentException"><paramref name="directoryPath"/> 为空白时抛出。</exception>
-    /// <remarks>
-    /// 写盘由 <see cref="ProjectStore.Save" /> 负责：目录不存在会创建，
-    /// 歌词内容地址先发布，根入口最后原子替换；成功之后才更新路径及保存引用。
-    /// </remarks>
-    public void SaveAs(string directoryPath)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath);
+    /// <summary>把工程写到指定路径。已有目标沿用存储形式，新路径默认写为归档。</summary>
+    /// <param name="directoryPath">目标项目包路径。</param>
+    public void SaveAs(string directoryPath) => SaveAs(directoryPath, ProjectStorageKind.Archive);
 
+    /// <summary>保存到指定路径，并在写入成功后更新当前工程的保存位置。</summary>
+    /// <param name="path">目标项目包路径。</param>
+    /// <param name="preferredKind">目标尚不存在时使用的存储形式。</param>
+    public void SaveAs(string path, ProjectStorageKind preferredKind)
+    {
         // 所有保存发布完整媒体／分析／包闭包；成功后才更新保存引用。
         List<ProjectIssue> diagnostics = [];
         ProjectSaveSnapshot snapshot = CaptureSave(DateTimeOffset.UtcNow);
-        using ProjectWriteLeaseReservation reservation = PrepareSaveLease(directoryPath);
-        ProjectStore.Save(snapshot.Project, directoryPath, diagnostics);
-        AcceptSave(snapshot, directoryPath, diagnostics.ToArray(), reservation);
+        using ProjectWriteLeaseReservation reservation = PrepareSaveLease(path);
+        ProjectStore.SaveContainer(snapshot.Project, reservation.DirectoryPath, preferredKind, diagnostics);
+        AcceptSave(snapshot, path, diagnostics.ToArray(), reservation);
     }
 }

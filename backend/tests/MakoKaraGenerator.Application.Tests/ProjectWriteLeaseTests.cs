@@ -35,7 +35,7 @@ public sealed class ProjectWriteLeaseTests
     {
         using TemporaryDirectory directory = new();
         string path = directory.FilePath("old.mkgproj");
-        ProjectWorkspace workspace = ProjectWorkspace.CreateNew("旧工程"); workspace.EnableWriteLeaseOwnership(); workspace.SaveAs(path);
+        ProjectWorkspace workspace = ProjectWorkspace.CreateNew("旧工程"); workspace.EnableWriteLeaseOwnership(); workspace.SaveAs(path, ProjectStorageKind.Directory);
         using BlockingBackup storage = new(directory.FilePath("state"));
         ProjectSaveCoordinator saves = new(storage);
         workspace.Replace(workspace.Project with { Name = "脏旧工程" });

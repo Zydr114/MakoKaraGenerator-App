@@ -3,7 +3,7 @@ using System.Text;
 
 namespace MakoKaraGenerator.Application;
 
-/// <summary>参与本合同的桌面与后端对同一物理工程目录只能持有一个写租约。</summary>
+/// <summary>参与本合同的桌面与后端对同一物理工程路径只能持有一个写租约。</summary>
 public sealed class ProjectWriteLease : IDisposable
 {
     private static readonly object Gate = new();
@@ -12,7 +12,7 @@ public sealed class ProjectWriteLease : IDisposable
     private int _references = 1;
     private bool _ownerReleased;
     private ProjectWriteLease(string directory, FileStream stream) => (DirectoryPath, _lock) = (directory, stream);
-    /// <summary>规范化后的物理工程目录。</summary>
+    /// <summary>规范化后的物理工程文件或目录路径。</summary>
     public string DirectoryPath { get; }
 
     /// <summary>取得进程内和跨进程的唯一写锁；锁文件可留存，进程结束后操作系统释放锁。</summary>
@@ -43,7 +43,7 @@ public sealed class ProjectWriteLease : IDisposable
         }
     }
 
-    /// <summary>解析已有祖先的链接，未创建的工程目录保持其物理父目录身份。</summary>
+    /// <summary>解析工程文件、目录及其祖先的链接。新路径使用其物理父目录。</summary>
     public static string ResolvePhysicalPath(string directoryPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath);
@@ -53,9 +53,11 @@ public sealed class ProjectWriteLease : IDisposable
         foreach (string part in full[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
         {
             current = Path.Combine(current, part);
-            var info = new DirectoryInfo(current);
+            FileSystemInfo info = File.Exists(current) ? new FileInfo(current) : new DirectoryInfo(current);
+            if (info is DirectoryInfo && info.LinkTarget is null && !Directory.Exists(current))
+                info = new FileInfo(current);
             if (info.LinkTarget is not null)
-                current = info.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? throw new IOException("工程目录链接无法解析。");
+                current = info.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? throw new IOException("工程路径链接无法解析。");
         }
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(current));
     }
@@ -97,12 +99,12 @@ public sealed class ProjectWriteLease : IDisposable
     }
 }
 
-/// <summary>另一参与租约合同的会话已经拥有该工程目录。</summary>
+/// <summary>另一参与租约合同的会话已经拥有该工程路径。</summary>
 public sealed class ProjectWriteLeaseConflictException : IOException
 {
-    /// <summary>建立明确的目录写冲突诊断。</summary>
+    /// <summary>建立明确的工程写冲突诊断。</summary>
     public ProjectWriteLeaseConflictException(string directoryPath, Exception? inner = null)
-        : base($"工程目录已由另一个会话持有写租约：{directoryPath}", inner) { }
+        : base($"工程路径已由另一个会话持有写租约：{directoryPath}", inner) { }
 }
 
 /// <summary>保存期间持有候选目标，实际发布成功后才能转交工作区。</summary>

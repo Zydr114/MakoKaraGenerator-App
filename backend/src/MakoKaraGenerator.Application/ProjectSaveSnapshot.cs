@@ -31,11 +31,12 @@ public interface IProjectSaveStorage
 internal sealed class ProjectSaveStorage(string stateRoot) : IProjectSaveStorage
 {
     public string WriteBackup(ProjectSaveSnapshot snapshot) => AutoSaveStore.Save(snapshot.Project,
-        AutoSaveStore.ResolveRoot(snapshot.DirectoryPath, stateRoot), snapshot.CapturedAtUtc);
+        ProjectAutoSave.ResolveBackupRoot(snapshot.DirectoryPath, stateRoot), snapshot.CapturedAtUtc);
     public IReadOnlyList<ProjectIssue> WriteProject(ProjectSaveSnapshot snapshot, string directoryPath)
     {
         List<ProjectIssue> issues = [];
-        ProjectStore.Save(snapshot.Project, directoryPath, issues);
+        ProjectStore.SaveContainer(snapshot.Project, ProjectWriteLease.ResolvePhysicalPath(directoryPath),
+            ProjectStorageKind.Archive, issues);
         return issues.ToArray();
     }
     public void PublishRecovery(AutoSaveSession session) => AutoSaveSession.Write(stateRoot, session);

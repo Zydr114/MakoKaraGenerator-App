@@ -1,5 +1,5 @@
 'use strict';
-const { contextBridge, ipcRenderer, sharedTexture } = require('electron');
+const { contextBridge, ipcRenderer, sharedTexture, webUtils } = require('electron');
 let config;
 let detached = false;
 let attachment;
@@ -389,6 +389,21 @@ ipcRenderer.on('mako-gpu:shm-port', (event, info) => {
     ipcRenderer.send('mako-gpu:error', String(error.stack || error));
   }
 });
+
+contextBridge.exposeInMainWorld('makoDesktopFiles', Object.freeze({
+  pickOpenProject: options => ipcRenderer.invoke('mako-files:pick-open-project', options),
+  pickOpenProjectDirectory: options => ipcRenderer.invoke('mako-files:pick-open-project-directory', options),
+  pickSaveProject: options => ipcRenderer.invoke('mako-files:pick-save-project', options),
+  suggestSaveLocation: options => ipcRenderer.invoke('mako-files:suggest-save-location', options),
+  grantInAuthorizedDirectory: options => ipcRenderer.invoke('mako-files:grant-authorized-save', options),
+  async grantDroppedProject(file, { clientId, access }) {
+    let droppedPath;
+    try { droppedPath = webUtils?.getPathForFile(file); } catch {}
+    if (!droppedPath) throw new Error('无法读取拖入文件的路径。');
+    return ipcRenderer.invoke('mako-files:grant-dropped-path', { clientId, access, droppedPath });
+  },
+  revealInFolder: options => ipcRenderer.invoke('mako-files:reveal-in-folder', options),
+}));
 
 contextBridge.exposeInMainWorld('makoDesktopPreview', Object.freeze({
   previewConfig: () => ipcRenderer.invoke('mako-gpu:config'),

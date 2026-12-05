@@ -7,8 +7,9 @@ const vm=require('node:vm');
 const {EventEmitter}=require('node:events');
 const turn=()=>new Promise(done=>setImmediate(done));
 async function fixture(options={}){
-  const ipc=new EventEmitter(),pending=[],barrierTimeouts=[];let api,boot,receiver,draws=0,releases=0;
+  const ipc=new EventEmitter(),pending=[],barrierTimeouts=[];let api,files,boot,receiver,draws=0,releases=0;
   ipc.invoke=async(name,...args)=>{
+    if(name.startsWith('mako-files:'))return options.fileInvoke?.(name,...args);
     if(name==='mako-gpu:config')return {mode:'production',performanceDiagnostics:!!options.diagnostics};
     if(name==='mako-gpu:attach')return options.attachResponse?.(...args);
     if(name==='mako-gpu:clock')return {mainMonotonicNs:BigInt(Math.round(performance.now()*1e6)).toString()};
@@ -18,7 +19,7 @@ async function fixture(options={}){
   ipc.send=()=>{};
   const canvas={width:64,height:64,getContext:()=>({clearRect(){},drawImage(){draws++;const end=performance.now()+(options.drawDelayMs??0);while(performance.now()<end){}}})};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'preload.cjs'),'utf8'),{
-    require:name=>{assert.equal(name,'electron');return {contextBridge:{exposeInMainWorld(_name,value){api=value;}},ipcRenderer:ipc,sharedTexture:{setSharedTextureReceiver(value){receiver=value;}}};},
+    require:name=>{assert.equal(name,'electron');return {contextBridge:{exposeInMainWorld(name,value){if(name==='makoDesktopPreview')api=value;if(name==='makoDesktopFiles')files=value;}},ipcRenderer:ipc,sharedTexture:{setSharedTextureReceiver(value){receiver=value;}},webUtils:options.webUtils};},
     window:{addEventListener(_name,callback){boot=callback;}},document:{getElementById:()=>canvas},performance,process:{sandboxed:true,contextIsolated:true,versions:{}},setTimeout:(callback,ms)=>{if(options.manualBarrierTimeout&&ms===1000){barrierTimeouts.push(callback);return 0;}return setTimeout(callback,ms);},clearTimeout,setInterval:()=>0,requestAnimationFrame:callback=>setImmediate(callback),
   });
   await boot();
@@ -28,8 +29,34 @@ async function fixture(options={}){
   const control=(mode='paused')=>({mode,mediaTimeUs:0,rate:1,targetFps:24,timelineResetId:'reset',samplePerformanceMs:performance.now()});
   const barrier=seq=>emit('barrier',{...identity,timelineEpoch:'1',timelineResetId:'reset',minControlSeq:seq});
   const frame=async (seq,extra={})=>receiver({importedSharedTexture:{getVideoFrame:()=>({timestamp:seq,displayWidth:64,displayHeight:64,close(){}}),release(){releases++;}}},{...identity,timelineEpoch:'1',timelineResetId:'reset',controlSeq:seq,frameSeq:seq,slotId:0,slotEpoch:String(seq),timeUs:seq,width:64,height:64,...extra});
-  return {api,pending,emit,control,barrier,frame,identity,expireBarrierWait:()=>barrierTimeouts.splice(0).forEach(callback=>callback()),get draws(){return draws;},get releases(){return releases;}};
+  return {api,files,pending,emit,control,barrier,frame,identity,expireBarrierWait:()=>barrierTimeouts.splice(0).forEach(callback=>callback()),get draws(){return draws;},get releases(){return releases;}};
 }
+
+test('desktop file bridge resolves drops through webUtils and forwards file IPC', async () => {
+  const file = new File([], 'song.mkgproj');
+  const droppedPath = path.resolve(file.name);
+  const grant = { handleId: 'handle-1' };
+  const calls = [];
+  const { files } = await fixture({
+    webUtils: { getPathForFile: (input) => input === file ? droppedPath : '' },
+    fileInvoke: (name, options) => {
+      calls.push([name, { ...options }]);
+      return grant;
+    },
+  });
+  const options = { clientId: 'client-1', access: 'read' };
+
+  assert.equal(await files.pickOpenProject(options), grant);
+  assert.equal(await files.grantDroppedProject(file, { ...options, droppedPath: 'ignored' }), grant);
+  await assert.rejects(files.grantDroppedProject(new File([], 'memory.mkgproj'), options), /拖入文件的路径/);
+  assert.deepEqual(calls, [
+    ['mako-files:pick-open-project', options],
+    ['mako-files:grant-dropped-path', { ...options, droppedPath }],
+  ]);
+  const withoutWebUtils = await fixture();
+  await assert.rejects(withoutWebUtils.files.grantDroppedProject(file, options), /拖入文件的路径/);
+});
+
 test('unknown hard barrier stays blocked across old applied events and same-reset mode changes',async()=>{
   const f=await fixture();
   const first=f.api.setPlaybackState(f.control());await turn();f.pending.shift().resolve({controlSeq:1});await first;f.barrier(1);await f.frame(1);assert.equal(f.draws,1);

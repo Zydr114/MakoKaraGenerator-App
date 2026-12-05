@@ -42,11 +42,14 @@ public static class SourceMaterialCatalog
                 foreach (var token in line.Tokens) Add(token.StyleOverride, linePath + ".tokens." + token.Id + ".styleOverride");
             }
         }
-        foreach (var node in presentation.Nodes)
+        foreach (var program in presentation.Programs)
         {
-            string path = "lyricPresentation.nodes." + node.Id + ".content";
-            if (node.Content is CountdownSequenceContent sequence) values.AddRange(Collect(sequence.Appearance.ToLyricStyle(), path + ".appearance", scene: true));
-            if (node.Content is TextMarkContent mark) Add(mark.AppearanceOverride?.ToStyleOverride(), path + ".appearanceOverride", scene: true);
+            string path = "lyricPresentation.programs." + program.Id;
+            if (program.LeadInStyle?.Appearance?.Custom is { } appearance)
+                values.AddRange(Collect(appearance.ToLyricStyle(), path + ".leadInStyle.appearance.custom", scene: true));
+            foreach (var cue in program.LeadIns)
+                if (cue.StyleOverride?.Appearance?.Custom is { } custom)
+                    values.AddRange(Collect(custom.ToLyricStyle(), path + ".leadIns." + cue.Id + ".styleOverride.appearance.custom", scene: true));
         }
         if (applications is not null)
             foreach (var application in applications.Items)

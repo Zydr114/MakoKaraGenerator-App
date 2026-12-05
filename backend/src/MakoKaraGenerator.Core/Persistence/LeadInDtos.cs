@@ -1,32 +1,71 @@
 namespace MakoKaraGenerator.Core.Persistence;
 
-internal sealed class SceneContentDto
+internal sealed class LeadInStyleDto
 {
-    public string? Kind { get; set; }
-    public List<string>? MarkNodeIds { get; set; }
-    public string? StepMode { get; set; }
-    public SceneTextAppearanceDto? Appearance { get; set; }
-    public CountdownShapeSpecDto? Shape { get; set; }
-    public CountdownAnimationSpecDto? Animation { get; set; }
-    public string? Text { get; set; }
-    public SceneTextAppearanceOverrideDto? AppearanceOverride { get; set; }
+    public required LeadInPlacementDto Placement { get; set; }
+    public required string Retention { get; set; }
+    public required LeadInShapeDto Shape { get; set; }
+    public required LeadInAnimationDto Animation { get; set; }
+    public required LeadInAppearanceDto Appearance { get; set; }
+    public required LeadInEffectPolicyDto Effects { get; set; }
 }
-internal sealed class CountdownShapeSpecDto
+
+internal sealed class LeadInPlacementDto
 {
-    public string? Kind { get; set; }
+    public required string Position { get; set; }
+    public required string GapMode { get; set; }
+    public required double GapPx { get; set; }
+    public required double OffsetXPx { get; set; }
+    public required double OffsetYPx { get; set; }
+}
+
+internal sealed class LeadInShapeDto
+{
+    public required string Kind { get; set; }
+    public required int Count { get; set; }
+    public required string SizeMode { get; set; }
+    public required double SizeRatio { get; set; }
+    public required double FixedSizePx { get; set; }
+    public required double SpacingRatio { get; set; }
+    public required double HeightRatio { get; set; }
+    public required double ColumnWidthRatio { get; set; }
+    public required string VerticalAlign { get; set; }
+    public required double CornerRadiusRatio { get; set; }
+    public required List<string> MarkTexts { get; set; }
     public string? SvgXml { get; set; }
-    public string? SvgColorMode { get; set; }
-    public double BarMinHeightRatio { get; set; } = 0.45;
+    public required string SvgColorMode { get; set; }
 }
-internal sealed class CountdownAnimationSpecDto
+
+internal sealed class LeadInAnimationDto
 {
-    public string? Mode { get; set; }
-    public double BlinkRatio { get; set; } = 0.35;
-    public int BlinkCount { get; set; } = 2;
-    public double FeatherRatio { get; set; } = 0.06;
+    public required string Mode { get; set; }
+    public required string Direction { get; set; }
+    public required int FlashCount { get; set; }
+    public required double FlashDurationRatio { get; set; }
+    public required double FlashMinOpacity { get; set; }
+    public required double FlashTransitionRatio { get; set; }
+    public required double FeatherRatio { get; set; }
+    public required double ExtinguishTransitionRatio { get; set; }
+    public required double SlideAngleDeg { get; set; }
+    public required double SlideDistancePx { get; set; }
+    public required long WaitingTimeUs { get; set; }
+    public required long TimeOffsetUs { get; set; }
 }
-internal sealed class SceneAttachmentDto { public string? Mode { get; set; } }
-/// <summary>场景标记外观（schema v31 起）：字形、待唱外观、已过外观与不透明度。</summary>
+
+internal sealed class LeadInAppearanceDto
+{
+    public required string Mode { get; set; }
+    public SceneTextAppearanceDto? Custom { get; set; }
+    public required float Opacity { get; set; }
+}
+
+internal sealed class LeadInEffectPolicyDto
+{
+    public required bool ParticipateInTextEffects { get; set; }
+    public required bool SyncSingingEmphasis { get; set; }
+}
+
+/// <summary>前奏自定义外观：字形、待唱外观、已过外观与不透明度。</summary>
 internal sealed class SceneTextAppearanceDto
 {
     public TypographySpecDto? Typography { get; set; }
@@ -34,21 +73,14 @@ internal sealed class SceneTextAppearanceDto
     public SungAppearanceDto? Elapsed { get; set; }
     public float? Opacity { get; set; }
 }
-/// <summary>文字标记的部分外观覆盖（schema v31 起）。</summary>
-internal sealed class SceneTextAppearanceOverrideDto
-{
-    public TypographySpecOverrideDto? Typography { get; set; }
-    public TextAppearanceOverrideDto? Pending { get; set; }
-    public SungAppearanceOverrideDto? Elapsed { get; set; }
-    public float? Opacity { get; set; }
-}
+
 internal sealed class LyricLeadInDto
 {
     public string? Id { get; set; }
     public string? Name { get; set; }
     public bool Enabled { get; set; } = true;
     public string? TargetLineId { get; set; }
-    public string? IndicatorContainerId { get; set; }
+    public LeadInStyleDto? StyleOverride { get; set; }
     public long DurationUs { get; set; }
     public string? Origin { get; set; }
 }
@@ -58,6 +90,5 @@ internal sealed class LeadInGenerationDto
     public bool IncludeLongGaps { get; set; } = true;
     public long GapThresholdUs { get; set; }
     public long DurationUs { get; set; }
-    public string? IndicatorContainerId { get; set; }
     public List<string>? ExcludedLineIds { get; set; }
 }

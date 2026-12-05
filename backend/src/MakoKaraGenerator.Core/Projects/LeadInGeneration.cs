@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Diagnostics;
 using MakoKaraGenerator.Core.Lyrics;
+using MakoKaraGenerator.Core.Internal;
 using MakoKaraGenerator.Core.Time;
 
 namespace MakoKaraGenerator.Core.Projects;
@@ -38,7 +39,7 @@ public enum LeadInCandidateReason
     Disabled,
     /// <summary>用户明确排除。</summary>
     Excluded,
-    /// <summary>与其他演唱或提示区间冲突。</summary>
+    /// <summary>提示区间或槽位调度冲突。</summary>
     TimingConflict,
 }
 /// <summary>一条只读候选，不直接写工程。</summary>
@@ -62,22 +63,34 @@ public sealed record LeadInCandidate
 /// <summary>纯分析结果及输入错误。</summary>
 /// <param name="Candidates">按源顺序排列的差异。</param>
 /// <param name="Report">参数和程序的校验报告。</param>
-public sealed record LeadInAnalysis(ImmutableArray<LeadInCandidate> Candidates, ValidationReport Report);
+public sealed record LeadInAnalysis(ImmutableArray<LeadInCandidate> Candidates, ValidationReport Report)
+{
+    /// <summary>按候选内容与诊断比较分析结果。</summary>
+    public bool Equals(LeadInAnalysis? other) => other is not null && Report == other.Report
+        && SequenceEquality.ContentEquals(Candidates, other.Candidates);
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        HashCode hash = new();
+        hash.Add(Report);
+        SequenceEquality.AddContentHash(ref hash, Candidates);
+        return hash.ToHashCode();
+    }
+}
 
 /// <summary>按源演唱空档分析和明确应用候选，不使用音量猜测间奏。</summary>
 public static class LeadInGeneration
 {
-    /// <summary>分析整个显示程序；源歌词、提示容器与工程均不改变。</summary>
+    /// <summary>分析整个显示程序；不修改工程或源歌词。</summary>
     public static LeadInAnalysis Analyze(Project project, string programId, LeadInGenerationSettings settings)
     {
         var program = project.LyricPresentation.Programs.FirstOrDefault(item => item.Id == programId);
         var branch = project.Lyrics.Branches.FirstOrDefault(item => item.Id == program?.BranchId);
-        var node = settings.IndicatorContainerId is null ? null : project.LyricPresentation.FindNode(settings.IndicatorContainerId);
         var policy = program?.AnimationPolicy ?? (branch?.Role == LyricBranchRole.Primary ? LyricBranchAnimationPolicy.Karaoke : LyricBranchAnimationPolicy.Static);
         if (program is null || branch is null || branch.TimingMode != LyricBranchTimingMode.Independent || policy != LyricBranchAnimationPolicy.Karaoke
-            || settings.DurationUs <= 0 || settings.GapThresholdUs < 0 || node?.Content is not CountdownSequenceContent sequence
-            || sequence.MarkNodeIds.IsEmpty || settings.DurationUs < sequence.MarkNodeIds.Length)
-            return new([], Error("自动前奏需要独立逐字显示程序、提示容器和有效的时长／阈值。"));
+            || settings.DurationUs <= 0 || settings.GapThresholdUs < 0)
+            return new([], Error("自动前奏需要独立逐字显示程序和有效的时长／阈值。"));
         var configured = project with { LyricPresentation = project.LyricPresentation with { Programs = project.LyricPresentation.Programs.Replace(program, program with { LeadInGeneration = settings }) } };
         var inputReport = Validation.PresentationValidator.Validate(configured);
         if (inputReport.HasErrors) return new([], inputReport);
@@ -94,13 +107,12 @@ public static class LeadInGeneration
                 : !hasKnown ? (settings.IncludeOpening ? LeadInCandidateReason.None : LeadInCandidateReason.NotEligible)
                 : settings.IncludeLongGaps && anchor.Value.TimeUs >= previousEnd && anchor.Value.TimeUs - previousEnd >= settings.GapThresholdUs
                     ? LeadInCandidateReason.None : LeadInCandidateReason.NotEligible;
-            var range = LeadInTiming.Range(line, settings.DurationUs);
-            if (reason == LeadInCandidateReason.None && range is null) reason = LeadInCandidateReason.TooShort;
+            var range = LeadInTiming.ActiveRange(line, settings.DurationUs, program.LeadInStyle.Animation);
+            if (reason == LeadInCandidateReason.None && (range is null || range.Value.DurationUs < program.LeadInStyle.Shape.Count)) reason = LeadInCandidateReason.TooShort;
             if (reason == LeadInCandidateReason.None && range is { } interval
-                && (branch.Lines.Any(other => other.Id != line.Id && LeadInTiming.Occupancy(other) is { } occupied && Intersects(interval, occupied))
-                    || program.LeadIns.Any(cue => cue.Enabled && cue.TargetLineId != line.Id
+                && program.LeadIns.Any(cue => cue.Enabled && cue.TargetLineId != line.Id
                         && branch.Lines.FirstOrDefault(other => other.Id == cue.TargetLineId) is { } target
-                        && LeadInTiming.Range(target, cue.DurationUs) is { } otherRange && Intersects(interval, otherRange))))
+                        && LeadInTiming.ActiveRange(target, cue.DurationUs, cue.ResolveStyle(program).Animation) is { } otherRange && Intersects(interval, otherRange)))
                 reason = LeadInCandidateReason.TimingConflict;
             if (settings.ExcludedLineIds.Contains(line.Id)) reason = LeadInCandidateReason.Excluded;
             if (existing is { Enabled: false }) reason = LeadInCandidateReason.Disabled;
@@ -108,10 +120,10 @@ public static class LeadInGeneration
             LyricLeadIn? proposed = reason != LeadInCandidateReason.None ? null : new()
             {
                 Id = existing?.Id ?? "lead-in/" + Uri.EscapeDataString(program.Id) + "/" + Uri.EscapeDataString(line.Id),
-                Name = existing?.Name, TargetLineId = line.Id, IndicatorContainerId = node.Id,
+                Name = existing?.Name, TargetLineId = line.Id,
                 DurationUs = settings.DurationUs, Origin = LeadInOrigin.Generated,
             };
-            if (proposed is not null && !LeadInEditor.TrySetLeadIn(configured,program.Id,proposed,out _,out _,manualEdit:false))
+            if (proposed is not null && !LeadInEditor.TrySetLeadIn(configured, program.Id, proposed, out _, out _, manualEdit: false))
             {
                 reason = LeadInCandidateReason.TimingConflict;
                 proposed = null;
@@ -127,7 +139,7 @@ public static class LeadInGeneration
         return new([.. candidates], ValidationReport.Empty);
     }
 
-    /// <summary>重新验证并一次应用明确选择的差异；不覆盖手工条目或重建提示内容。</summary>
+    /// <summary>重新验证并一次应用明确选择的差异；不覆盖手工条目。</summary>
     public static bool TryApply(Project project, string programId, LeadInGenerationSettings settings,
         IReadOnlyCollection<string> selectedLineIds, out Project result, out ValidationReport report)
     {

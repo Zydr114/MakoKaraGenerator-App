@@ -1,5 +1,6 @@
 using System.Text;
 using System.Xml;
+using System.Text.RegularExpressions;
 using MakoKaraGenerator.Core.Diagnostics;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
@@ -9,95 +10,55 @@ namespace MakoKaraGenerator.Core.Validation;
 
 public static partial class PresentationValidator
 {
-    private static ValidationReport ValidateLeadIns(Project project)
+    private static ValidationReport ValidateLeadIns(Project project, bool canBuildSchedule)
     {
         List<ProjectIssue> issues = [];
         var tree = project.LyricPresentation;
-        var nodes = tree.Nodes.GroupBy(node => node.Id, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         void Error(string text, string path, DiagnosticCode code = DiagnosticCode.InvalidDisplayProgram) =>
             DiagnosticList.Add(issues, code, IssueSeverity.Error, text, "project.lyricPresentation." + path);
-        bool Under(string id, string root)
-        {
-            HashSet<string> visited = [];
-            while (nodes.TryGetValue(id, out var node) && visited.Add(id))
-            { if (id == root) return true; if (node.ParentId is null) return false; id = node.ParentId; }
-            return false;
-        }
-        foreach (var node in tree.Nodes)
-        {
-            string path = "nodes[" + node.Id + "]";
-            if (node.Content is not null && node.Layout is not null) Error("内容节点不能同时持有歌词布局。", path);
-            if (node.Attachment is { } attachment && (node.Content is not CountdownSequenceContent || !Enum.IsDefined(attachment.Mode)))
-                Error("附着只用于前奏提示组，定位方式必须有效。", path + ".attachment");
-            switch (node.Content)
-            {
-                case CountdownSequenceContent sequence:
-                    var children = tree.Nodes.Where(child => child.ParentId == node.Id).ToArray();
-                    if (sequence.MarkNodeIds.IsEmpty || sequence.MarkNodeIds.Distinct(StringComparer.Ordinal).Count() != sequence.MarkNodeIds.Length
-                        || children.Length != sequence.MarkNodeIds.Length
-                        || sequence.MarkNodeIds.Any(id => !nodes.TryGetValue(id, out var mark) || mark.ParentId != node.Id || mark.Content is not TextMarkContent))
-                        Error("提示组必须包含一个或多个唯一、有序的直接文字标记子节点。", path + ".content.markNodeIds");
-                    if (!sequence.Appearance.IsValid) Error("提示默认外观无效。", path + ".content.appearance", DiagnosticCode.InvalidStyleValue);
-                    ValidateCountdownShape(sequence.Shape, path + ".content.shape", Error);
-                    ValidateCountdownAnimation(sequence.Animation, path + ".content.animation", Error);
-                    break;
-                case TextMarkContent mark:
-                    if (string.IsNullOrWhiteSpace(mark.Text) || tree.Nodes.Any(child => child.ParentId == node.Id)
-                        || node.ParentId is null || !nodes.TryGetValue(node.ParentId, out var parent)
-                        || parent.Content is not CountdownSequenceContent owner || !owner.MarkNodeIds.Contains(node.Id))
-                    { Error("标记必须是提示组内有文字的叶节点。", path + ".content"); break; }
-                    try { _ = owner.Appearance.Resolve(mark.AppearanceOverride); }
-                    catch (ArgumentException exception) { Error(exception.Message, path + ".content.appearanceOverride", DiagnosticCode.InvalidStyleValue); }
-                    break;
-                case null: break;
-                default: Error("未知场景内容类型。", path + ".content"); break;
-            }
-        }
-        HashSet<string> cueIds = [], usedIndicators = [];
+
+        HashSet<string> cueIds = [];
         foreach (var program in tree.Programs)
         {
             string path = "programs[" + program.Id + "]";
+            ValidateLeadInStyle(program.LeadInStyle, path + ".leadInStyle", Error);
             var branch = project.Lyrics.Branches.FirstOrDefault(item => item.Id == program.BranchId);
             if (branch is null) continue;
             var policy = program.AnimationPolicy ?? (branch.Role == LyricBranchRole.Primary ? LyricBranchAnimationPolicy.Karaoke : LyricBranchAnimationPolicy.Static);
-            HashSet<string> targetIds = [], programIndicators = [];
-            List<(LyricLeadIn Cue, TimeRange Range)> ranges = [];
+            HashSet<string> targetIds = [];
+            List<TimeRange> ranges = [];
             foreach (var cue in program.LeadIns)
             {
                 string cuePath = path + ".leadIns[" + cue.Id + "]";
+                if (cue.StyleOverride is { } custom)
+                    ValidateLeadInStyle(custom, cuePath + ".styleOverride", Error);
                 var line = branch.Lines.FirstOrDefault(item => item.Id == cue.TargetLineId);
                 if (string.IsNullOrWhiteSpace(cue.Id) || !cueIds.Add(cue.Id) || !targetIds.Add(cue.TargetLineId)
                     || line?.Time is not { IsValid: true } || cue.DurationUs <= 0 || !Enum.IsDefined(cue.Origin)
-                    || branch.TimingMode != LyricBranchTimingMode.Independent || policy != LyricBranchAnimationPolicy.Karaoke
-                    || !Under(cue.IndicatorContainerId, program.RootContainerId)
-                    || !nodes.TryGetValue(cue.IndicatorContainerId, out var indicator) || indicator.Content is not CountdownSequenceContent sequence)
-                { Error("前奏需要唯一身份、有效目标行、正时长及同程序根下的提示容器。", cuePath); continue; }
-                programIndicators.Add(indicator.Id);
-                if (!cue.Enabled) continue;
-                if (cue.DurationUs < sequence.MarkNodeIds.Length) Error("提示时长不足以形成严格递增的步骤。", cuePath);
-                if (LeadInTiming.Range(line, cue.DurationUs) is not { } range)
-                { Error("起唱前没有足够时间放入完整前奏，请明确修改时长或禁用。", cuePath, DiagnosticCode.PresentationTimeConflict); continue; }
-                ranges.Add((cue, range));
-                foreach (var other in branch.Lines.Where(other => other.Id != line.Id))
-                    if (LeadInTiming.Occupancy(other) is { } occupied && Intersects(range, occupied))
-                        Error("前奏会隐藏仍在演唱的歌词：" + other.Id, cuePath, DiagnosticCode.PresentationTimeConflict);
+                    || branch.TimingMode != LyricBranchTimingMode.Independent || policy != LyricBranchAnimationPolicy.Karaoke)
+                {
+                    Error("前奏需要唯一身份、有效目标行、正时长及独立逐字显示程序。", cuePath);
+                    continue;
+                }
+                var style = cue.ResolveStyle(program);
+                if (!cue.Enabled || style?.Animation is null || style.Shape is null) continue;
+                if (LeadInTiming.ActiveRange(line, cue.DurationUs, style.Animation) is not { } range
+                    || range.DurationUs < style.Shape.Count)
+                {
+                    Error("活动区间不足以放入完整前奏步骤。", cuePath, DiagnosticCode.PresentationTimeConflict);
+                    continue;
+                }
+                if (ranges.Any(other => Intersects(range, other)))
+                    Error("同程序前奏活动区间重叠。", cuePath, DiagnosticCode.PresentationTimeConflict);
+                ranges.Add(range);
             }
-            foreach (var id in programIndicators)
-                if (!usedIndicators.Add(id)) Error("同一个提示容器不能跨显示程序共用，请复制容器。", path);
-            for (int i = 0; i < ranges.Count; i++)
-                for (int j = i + 1; j < ranges.Count; j++)
-                    if (Intersects(ranges[i].Range, ranges[j].Range)) Error("同程序前奏准备区间重叠。", path, DiagnosticCode.PresentationTimeConflict);
-            if (program.LeadInGeneration is { } settings)
-            {
-                if (settings.DurationUs <= 0 || settings.GapThresholdUs < 0
-                    || settings.ExcludedLineIds.Distinct(StringComparer.Ordinal).Count() != settings.ExcludedLineIds.Length
-                    || settings.ExcludedLineIds.Any(id => !branch.Lines.Any(line => line.Id == id))
-                    || settings.IndicatorContainerId is { } id && (!Under(id, program.RootContainerId)
-                        || !nodes.TryGetValue(id, out var indicator) || indicator.Content is not CountdownSequenceContent))
-                    Error("自动前奏的时长、阈值、排除项或提示容器无效。", path + ".leadInGeneration");
-            }
+            if (program.LeadInGeneration is { } settings &&
+                (settings.DurationUs <= 0 || settings.GapThresholdUs < 0
+                || settings.ExcludedLineIds.Distinct(StringComparer.Ordinal).Count() != settings.ExcludedLineIds.Length
+                || settings.ExcludedLineIds.Any(id => !branch.Lines.Any(line => line.Id == id))))
+                Error("自动前奏的时长、阈值或排除项无效。", path + ".leadInGeneration");
         }
-        if (!issues.Any(issue => issue.Severity == IssueSeverity.Error))
+        if (canBuildSchedule && issues.Count == 0)
             foreach (var program in tree.Programs.Where(program => program.LeadIns.Any(cue => cue.Enabled)))
             {
                 var branch = project.Lyrics.Branches.FirstOrDefault(branch => branch.Id == program.BranchId);
@@ -119,52 +80,78 @@ public static partial class PresentationValidator
         return ValidationReport.From(issues);
     }
 
-    private static void ValidateCountdownShape(CountdownShapeSpec? shape, string path,
-        Action<string, string, DiagnosticCode> error)
+    private static void ValidateLeadInStyle(LeadInStyleSpec? style, string path, Action<string, string, DiagnosticCode> error)
     {
-        if (shape is null || !Enum.IsDefined(shape.Kind) || !Enum.IsDefined(shape.SvgColorMode))
+        if (style?.Placement is null || style.Shape is null || style.Animation is null
+            || style.Appearance is null || style.Effects is null)
         {
-            error("提示图形配置类型无效。", path, DiagnosticCode.InvalidDisplayProgram);
+            error("前奏样式缺少必需配置。", path, DiagnosticCode.InvalidDisplayProgram);
             return;
         }
-        if (!double.IsFinite(shape.BarMinHeightRatio) || shape.BarMinHeightRatio is < 0.15 or > 1.0)
-            error("阶梯竖条最矮高度比例必须在 0.15 到 1.0 之间。", path + ".barMinHeightRatio", DiagnosticCode.InvalidDisplayProgram);
-        if (shape.Kind == CountdownShapeKind.CustomSvg)
+        void CheckEnum<T>(T value, string field) where T : struct, Enum
         {
-            if (string.IsNullOrWhiteSpace(shape.SvgXml))
-            {
-                error("自定义 SVG 图形必须提供 SVG 源码。", path + ".svgXml", DiagnosticCode.InvalidDisplayProgram);
-                return;
-            }
-            if (Encoding.UTF8.GetByteCount(shape.SvgXml) > CountdownShapeSpec.MaximumSvgBytes)
-            {
-                error("自定义 SVG 源码超过 64KiB 大小限制。", path + ".svgXml", DiagnosticCode.InvalidDisplayProgram);
-                return;
-            }
-            if (!IsSafeStaticSvgXml(shape.SvgXml, out string? reason))
-                error(reason!, path + ".svgXml", DiagnosticCode.InvalidDisplayProgram);
+            if (!Enum.IsDefined(value))
+                error("未知的前奏选项。", path + "." + field, DiagnosticCode.InvalidDisplayProgram);
+        }
+        void CheckRange(double value, double min, double max, string field)
+        {
+            if (!double.IsFinite(value) || value < min || value > max)
+                error($"前奏参数必须在 {min} 到 {max} 之间。", path + "." + field, DiagnosticCode.InvalidDisplayProgram);
+        }
+
+        CheckEnum(style.Retention, "retention");
+        var placement = style.Placement;
+        CheckEnum(placement.Position, "placement.position");
+        CheckEnum(placement.GapMode, "placement.gapMode");
+        CheckRange(placement.GapPx, 0, 512, "placement.gapPx");
+        CheckRange(placement.OffsetXPx, -2_000, 2_000, "placement.offsetXPx");
+        CheckRange(placement.OffsetYPx, -2_000, 2_000, "placement.offsetYPx");
+
+        var shape = style.Shape;
+        CheckEnum(shape.Kind, "shape.kind");
+        CheckRange(shape.Count, LeadInShapeSpec.MinCount, LeadInShapeSpec.MaxCount, "shape.count");
+        CheckEnum(shape.SizeMode, "shape.sizeMode");
+        CheckRange(shape.SizeRatio, 0.15, 2, "shape.sizeRatio");
+        CheckRange(shape.FixedSizePx, 4, 512, "shape.fixedSizePx");
+        CheckRange(shape.SpacingRatio, 0, 2, "shape.spacingRatio");
+        CheckRange(shape.HeightRatio, 1, 6, "shape.heightRatio");
+        CheckRange(shape.ColumnWidthRatio, 0.08, 1, "shape.columnWidthRatio");
+        CheckEnum(shape.VerticalAlign, "shape.verticalAlign");
+        CheckRange(shape.CornerRadiusRatio, 0, 0.5, "shape.cornerRadiusRatio");
+        CheckEnum(shape.SvgColorMode, "shape.svgColorMode");
+        if (shape.Kind == LeadInShapeKind.Text
+            ? shape.MarkTexts.Length != shape.Count || shape.MarkTexts.Any(text => string.IsNullOrWhiteSpace(text) || text.Length > 64)
+            : !shape.MarkTexts.IsEmpty)
+            error("文字图形的每个单元需要 1 至 64 字符的非空白文字，其他图形不得携带文字。", path + ".shape.markTexts", DiagnosticCode.InvalidDisplayProgram);
+        if (shape.Kind == LeadInShapeKind.CustomSvg)
+        {
+            if (string.IsNullOrWhiteSpace(shape.SvgXml) || Encoding.UTF8.GetByteCount(shape.SvgXml) > LeadInShapeSpec.MaximumSvgBytes)
+                error("自定义 SVG 必须提供最多 64 KiB 的源码。", path + ".shape.svgXml", DiagnosticCode.InvalidDisplayProgram);
+            else if (!IsSafeStaticSvgXml(shape.SvgXml, out string? reason))
+                error(reason!, path + ".shape.svgXml", DiagnosticCode.InvalidDisplayProgram);
         }
         else if (shape.SvgXml is not null)
-        {
-            error("非自定义 SVG 图形不得携带 svgXml。", path + ".svgXml", DiagnosticCode.InvalidDisplayProgram);
-        }
-    }
+            error("非自定义 SVG 图形不得携带源码。", path + ".shape.svgXml", DiagnosticCode.InvalidDisplayProgram);
 
-    private static void ValidateCountdownAnimation(CountdownAnimationSpec? animation, string path,
-        Action<string, string, DiagnosticCode> error)
-    {
-        if (animation is null || !Enum.IsDefined(animation.Mode))
-        {
-            error("前奏提示动画模式无效。", path, DiagnosticCode.InvalidDisplayProgram);
-            return;
-        }
-        if (!double.IsFinite(animation.BlinkRatio) || animation.BlinkRatio is < 0 or > 0.85)
-            error("闪烁阶段占比必须在 0 到 0.85 之间。", path + ".blinkRatio", DiagnosticCode.InvalidDisplayProgram);
-        if (animation.BlinkCount is < 0 or > 16
-            || (animation.Mode != CountdownAnimationMode.DiscreteSteps && animation.BlinkRatio > 0 && animation.BlinkCount < 1))
-            error("闪烁次数必须在有效范围内（非离散模式开启闪烁时至少 1 次）。", path + ".blinkCount", DiagnosticCode.InvalidDisplayProgram);
-        if (!double.IsFinite(animation.FeatherRatio) || animation.FeatherRatio is < 0 or > 0.5)
-            error("扫色边缘羽化比例必须在 0 到 0.5 之间。", path + ".featherRatio", DiagnosticCode.InvalidDisplayProgram);
+        var animation = style.Animation;
+        CheckEnum(animation.Mode, "animation.mode");
+        CheckEnum(animation.Direction, "animation.direction");
+        CheckRange(animation.FlashCount, 0, 16, "animation.flashCount");
+        CheckRange(animation.FlashDurationRatio, 0, 4, "animation.flashDurationRatio");
+        CheckRange(animation.FlashMinOpacity, 0, 1, "animation.flashMinOpacity");
+        CheckRange(animation.FlashTransitionRatio, 0, 1, "animation.flashTransitionRatio");
+        CheckRange(animation.FeatherRatio, 0, 0.5, "animation.featherRatio");
+        CheckRange(animation.ExtinguishTransitionRatio, 0, 1, "animation.extinguishTransitionRatio");
+        CheckRange(animation.SlideAngleDeg, -360, 360, "animation.slideAngleDeg");
+        CheckRange(animation.SlideDistancePx, 0, 512, "animation.slideDistancePx");
+        CheckRange(animation.WaitingTimeUs, 0, 60_000_000, "animation.waitingTimeUs");
+        CheckRange(animation.TimeOffsetUs, -10_000_000, 10_000_000, "animation.timeOffsetUs");
+
+        var appearance = style.Appearance;
+        CheckEnum(appearance.Mode, "appearance.mode");
+        CheckRange(appearance.Opacity, 0, 1, "appearance.opacity");
+        if (appearance.Mode == LeadInAppearanceMode.Custom ? appearance.Custom is not { IsValid: true } : appearance.Custom is not null)
+            error("自定义模式需要有效的独立外观，自动模式不得携带独立外观。", path + ".appearance.custom", DiagnosticCode.InvalidStyleValue);
     }
 
     private static bool IsSafeStaticSvgXml(string svgXml, out string? reason)
@@ -174,7 +161,7 @@ public static partial class PresentationValidator
             DtdProcessing = DtdProcessing.Prohibit,
             XmlResolver = null,
             ConformanceLevel = ConformanceLevel.Document,
-            MaxCharactersInDocument = CountdownShapeSpec.MaximumSvgBytes,
+            MaxCharactersInDocument = LeadInShapeSpec.MaximumSvgBytes,
             MaxCharactersFromEntities = 1,
         };
         try
@@ -210,30 +197,23 @@ public static partial class PresentationValidator
                         reason = "自定义 SVG 不支持嵌套 <svg>。";
                         return false;
                     }
-                    if (reader.LocalName.Equals("script", StringComparison.OrdinalIgnoreCase)
-                        || reader.LocalName.Equals("foreignObject", StringComparison.OrdinalIgnoreCase)
-                        || reader.LocalName.Equals("image", StringComparison.OrdinalIgnoreCase))
+                    if (reader.LocalName is not ("svg" or "g" or "defs" or "symbol" or "use" or "path"
+                        or "rect" or "circle" or "ellipse" or "line" or "polyline" or "polygon" or "linearGradient"
+                        or "radialGradient" or "stop" or "clipPath" or "mask" or "pattern" or "marker"
+                        or "text" or "tspan" or "title" or "desc" or "filter" or "feGaussianBlur"
+                        or "feOffset" or "feColorMatrix" or "feMerge" or "feMergeNode"))
                     {
-                        reason = $"自定义 SVG 禁止包含不安全或外部图像元素 <{reader.LocalName}>。";
+                        reason = $"自定义 SVG 不支持元素 <{reader.LocalName}>。";
                         return false;
                     }
                     if (reader.MoveToFirstAttribute())
                     {
                         do
                         {
-                            if (reader.LocalName.StartsWith("on", StringComparison.OrdinalIgnoreCase))
+                            if (!IsSafeSvgAttribute(reader))
                             {
-                                reason = $"自定义 SVG 禁止包含事件属性 {reader.LocalName}。";
+                                reason = $"自定义 SVG 属性 {reader.Name} 包含不支持的样式、命名空间或资源引用。";
                                 return false;
-                            }
-                            if (string.Equals(reader.LocalName, "href", StringComparison.Ordinal))
-                            {
-                                string href = reader.Value.Trim();
-                                if (!href.StartsWith('#'))
-                                {
-                                    reason = "自定义 SVG 禁止外部或非锚点资源引用。";
-                                    return false;
-                                }
                             }
                         } while (reader.MoveToNextAttribute());
                         reader.MoveToElement();
@@ -254,6 +234,48 @@ public static partial class PresentationValidator
             return false;
         }
     }
+
+    private static bool IsSafeSvgAttribute(XmlReader reader)
+    {
+        if (reader.NamespaceURI == "http://www.w3.org/2000/xmlns/") return true;
+        if (reader.NamespaceURI.Length > 0 && !(reader.NamespaceURI == "http://www.w3.org/1999/xlink" && reader.LocalName == "href"))
+            return false;
+        string value = reader.Value.Trim();
+        if (reader.LocalName == "href") return value.StartsWith('#') && value.Length > 1;
+        if (reader.LocalName.StartsWith("on", StringComparison.OrdinalIgnoreCase)) return false;
+        if (reader.LocalName == "style")
+        {
+            foreach (string declaration in value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                int colon = declaration.IndexOf(':');
+                if (colon < 1 || !IsSvgPaintProperty(declaration[..colon].Trim())
+                    || !IsSafePaintValue(declaration[(colon + 1)..].Trim())) return false;
+            }
+            return true;
+        }
+        return IsSvgPaintProperty(reader.LocalName) ? IsSafePaintValue(value)
+            : reader.LocalName is "id" or "class" or "viewBox" or "preserveAspectRatio" or "transform"
+            or "x" or "y" or "width" or "height" or "rx" or "ry" or "cx" or "cy" or "r"
+            or "x1" or "x2" or "y1" or "y2" or "fx" or "fy" or "dx" or "dy" or "points" or "d"
+            or "gradientUnits" or "gradientTransform" or "spreadMethod" or "offset" or "clipPathUnits"
+            or "maskUnits" or "maskContentUnits" or "patternUnits" or "patternContentUnits" or "patternTransform"
+            or "markerUnits" or "markerWidth" or "markerHeight" or "refX" or "refY" or "orient"
+            or "filterUnits" or "primitiveUnits" or "in" or "result" or "stdDeviation" or "type" or "values";
+    }
+
+    private static bool IsSvgPaintProperty(string name) => name is "fill" or "stroke" or "fill-rule" or "clip-rule"
+        or "stroke-width" or "stroke-linecap" or "stroke-linejoin" or "stroke-miterlimit" or "stroke-dasharray"
+        or "stroke-dashoffset" or "opacity" or "fill-opacity" or "stroke-opacity" or "stop-color" or "stop-opacity"
+        or "color" or "clip-path" or "filter" or "mask" or "marker-start" or "marker-mid" or "marker-end"
+        or "font-family" or "font-size" or "font-weight" or "text-anchor" or "display" or "visibility";
+
+    // 静态属性值允许普通颜色、数值、颜色函数及本地片段，排除 CSS 转义与外部资源函数。
+    private static bool IsSafePaintValue(string value) => StaticPaintValue().IsMatch(value);
+
+    [GeneratedRegex(
+        """^(?:[\w#.,% +\-]+|(?:rgb|rgba|hsl|hsla)\([\d.,% /+\-]+\)|url\(\s*['"]?#[\w.:-]+['"]?\s*\))$""",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex StaticPaintValue();
 
     private static bool Intersects(TimeRange first, TimeRange second) => first.StartUs < second.EndUs && second.StartUs < first.EndUs;
 }

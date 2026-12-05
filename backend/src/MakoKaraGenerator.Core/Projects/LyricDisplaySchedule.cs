@@ -37,9 +37,8 @@ public static class LyricDisplayScheduleBuilder
         var prepared = program.LeadIns.Where(cue => cue.Enabled).Select(cue =>
         {
             var line = branch.Lines.First(source => source.Id == cue.TargetLineId);
-            return (Cue: cue, Range: LeadInTiming.Range(line, cue.DurationUs)
-                ?? throw new InvalidOperationException("前奏区间无效：" + cue.Id),
-                Index: LyricDisplaySegmentResolver.IndexOf(branch, line.Id));
+            return (Cue: cue, Range: LeadInTiming.ActiveRange(line, cue.DurationUs, cue.ResolveStyle(program).Animation)
+                ?? throw new InvalidOperationException("前奏区间无效：" + cue.Id));
         }).ToArray();
         List<LyricDisplayOccurrence> schedule = [];
         foreach (var segment in segments)
@@ -53,7 +52,7 @@ public static class LyricDisplayScheduleBuilder
                 ? SlotSequenceAnimationScheduler.Build(members, layout.SlotAnimation!.ToProfile(layout.SlotIds.Select(id => tree.FindNode(id)!)), preparations)
                 : [.. members.Select((line, index) => (Line: line, Index: index)).Where(item => item.Line.Time is { IsValid: true })
                     .Select(item => new SlotSequenceSample(item.Index, item.Line.Id, -1, 0,
-                        preparations.TryGetValue(item.Line.Id, out var range) ? range.StartUs : item.Line.Time!.Value.StartUs, item.Line.Time!.Value.EndUs))];
+                        preparations.TryGetValue(item.Line.Id, out var range) ? Math.Min(item.Line.Time!.Value.StartUs, range.StartUs) : item.Line.Time!.Value.StartUs, item.Line.Time!.Value.EndUs))];
             var clock = LyricDisplaySegmentResolver.ScheduleRange(branch, segment);
             foreach (var occurrence in raw)
             {
@@ -67,15 +66,6 @@ public static class LyricDisplayScheduleBuilder
                     Preparation = cue.Cue is null ? null : cue.Range });
             }
         }
-        foreach (var preparation in prepared)
-            for (int index = 0; index < schedule.Count; index++)
-            {
-                var occurrence = schedule[index];
-                if (occurrence.SourceIndex < preparation.Index)
-                    schedule[index] = occurrence with { HideTimeUs = Math.Min(occurrence.HideTimeUs, preparation.Range.StartUs) };
-                else if (occurrence.SourceIndex > preparation.Index)
-                    schedule[index] = occurrence with { RevealTimeUs = Math.Max(occurrence.RevealTimeUs, preparation.Range.EndUs) };
-            }
         return [.. schedule.Where(item => item.RevealTimeUs < item.HideTimeUs).OrderBy(item => item.SourceIndex)];
     }
 }

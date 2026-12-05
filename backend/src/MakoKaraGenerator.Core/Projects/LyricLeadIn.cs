@@ -24,12 +24,14 @@ public sealed record LyricLeadIn
     public bool Enabled { get; init; } = true;
     /// <summary>本显示程序中的目标源行。</summary>
     public required string TargetLineId { get; init; }
-    /// <summary>使用的提示容器。</summary>
-    public required string IndicatorContainerId { get; init; }
     /// <summary>完整提示时长，整数微秒。</summary>
-    public long DurationUs { get; init; } = 3_000_000;
+    public long DurationUs { get; init; } = 4_000_000;
     /// <summary>手工或自动来源。</summary>
     public LeadInOrigin Origin { get; init; }
+    /// <summary>单条前奏的独立样式；为空时继承程序样式。</summary>
+    public LeadInStyleSpec? StyleOverride { get; init; }
+    /// <summary>解析本条前奏的实际样式。</summary>
+    public LeadInStyleSpec ResolveStyle(LyricDisplayProgram program) => StyleOverride ?? program.LeadInStyle;
 }
 
 /// <summary>一个显示程序的自动生成参数和明确排除项。</summary>
@@ -43,20 +45,18 @@ public sealed record LeadInGenerationSettings
     /// <summary>长演唱空档阈值，等于阈值也纳入候选。</summary>
     public long GapThresholdUs { get; init; } = 8_000_000;
     /// <summary>建议提示时长。</summary>
-    public long DurationUs { get; init; } = 3_000_000;
-    /// <summary>明确选择的提示容器。</summary>
-    public string? IndicatorContainerId { get; init; }
+    public long DurationUs { get; init; } = 4_000_000;
     /// <summary>用户明确排除的源行。</summary>
     public ImmutableArray<string> ExcludedLineIds { get => _excludedLineIds.IsDefault ? [] : _excludedLineIds; init => _excludedLineIds = value; }
     /// <summary>按内容比较生成设置。</summary>
     public bool Equals(LeadInGenerationSettings? other) => other is not null && IncludeOpening == other.IncludeOpening
         && IncludeLongGaps == other.IncludeLongGaps && GapThresholdUs == other.GapThresholdUs && DurationUs == other.DurationUs
-        && IndicatorContainerId == other.IndicatorContainerId && ExcludedLineIds.SequenceEqual(other.ExcludedLineIds);
+        && ExcludedLineIds.SequenceEqual(other.ExcludedLineIds);
     /// <inheritdoc/>
     public override int GetHashCode()
     {
         HashCode hash = new(); hash.Add(IncludeOpening); hash.Add(IncludeLongGaps); hash.Add(GapThresholdUs);
-        hash.Add(DurationUs); hash.Add(IndicatorContainerId); foreach (var id in ExcludedLineIds) hash.Add(id); return hash.ToHashCode();
+        hash.Add(DurationUs); foreach (var id in ExcludedLineIds) hash.Add(id); return hash.ToHashCode();
     }
 }
 
@@ -80,11 +80,19 @@ public static class LeadInTiming
         return new(range.StartUs, line.TimingStatus, true, false);
     }
     /// <summary>计算完整半开准备区间；不足时不缩短。</summary>
-    public static TimeRange? Range(LyricLine line, long durationUs)
+    public static TimeRange? Range(LyricLine line, long durationUs) => ActiveRange(line, durationUs);
+
+    /// <summary>按等待时长与起唱偏移计算半开活动区间。</summary>
+    public static TimeRange? ActiveRange(LyricLine line, long durationUs, LeadInAnimationSpec? animation = null)
     {
         var anchor = Anchor(line);
-        return anchor is { } value && durationUs > 0 && value.TimeUs >= durationUs
-            ? new(value.TimeUs - durationUs, value.TimeUs) : null;
+        if (anchor is not { } value || durationUs <= 0) return null;
+        long waiting = Math.Max(0L, animation?.WaitingTimeUs ?? 0L);
+        long activeDuration = durationUs - waiting;
+        if (activeDuration <= 0) return null;
+        long endUs = value.TimeUs + (animation?.TimeOffsetUs ?? 0L);
+        long startUs = endUs - activeDuration;
+        return startUs >= 0 && endUs > startUs ? new TimeRange(startUs, endUs) : null;
     }
     /// <summary>保守演唱占用：完整定时取首末元素，部分缺时取整行。</summary>
     public static TimeRange? Occupancy(LyricLine line)

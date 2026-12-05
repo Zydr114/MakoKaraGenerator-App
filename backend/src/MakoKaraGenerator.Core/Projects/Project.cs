@@ -30,9 +30,10 @@ public sealed record Project
     /// v23 保存效果闭包，v24 增加完整媒体与分析修订，v25 增加模板来源与图元层；
     /// v26 统一源材质，v27 保存固定组合预设应用，v28 保存片段调度上下文，v29 增加辉光，
     /// v30 以效果合同 2 明确保存开发期 v1／v2 包身份；v31 样式改为两态外观（已唱可跟随未唱）、多重描边与扫字样式，
-    /// 文字标记外观同样两态；v33 对应歌词 schema v21（PhraseEndHint）；v34 移除布局级进出场动画（SlotAnimation 仅保留调度，移除 EnterAnimation）。仅支持当前程序版本，不转换旧工程。
+    /// 文字标记外观同样两态；v33 对应歌词 schema v21（PhraseEndHint）；v34 移除布局级进出场动画（SlotAnimation 仅保留调度，移除 EnterAnimation）。
+    /// v35 增加渐变阴影与外扩张；v36 将前奏样式保存于显示程序和单条前奏，移除倒计时容器与附着。仅支持当前程序版本，不转换旧工程。
     /// </remarks>
-    public const int CurrentSchemaVersion = 35;
+    public const int CurrentSchemaVersion = 36;
 
     /// <summary>项目的 schema 版本。当前只接受当前程序版本和结构，不转换旧工程。</summary>
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;

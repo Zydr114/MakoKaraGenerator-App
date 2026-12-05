@@ -42,7 +42,7 @@ public static partial class PresentationValidator
             if (layout.Kind == LyricContainerLayoutKind.SlotSequence)
             {
                 if (slots.Length != layout.SlotIds.Length || slots.Length < 1 || layout.SlotIds.Distinct(StringComparer.Ordinal).Count() != slots.Length
-                    || slots.Any(slot => slot.ParentId != node.Id || slot.Layout is not null || slot.Content is not null)
+                    || slots.Any(slot => slot.ParentId != node.Id || slot.Layout is not null)
                     || layout.SlotAnimation is null || !layout.SlotAnimation.ToProfile(slots).IsValid)
                     Error("槽位必须是有序、唯一的直接子容器，并具有有效调度参数。", path + ".layout.slotIds");
             }
@@ -95,6 +95,6 @@ public static partial class PresentationValidator
             if (!overrides.Add(line.LineId) || !project.Lyrics.Branches.Any(branch => branch.Id == line.BranchId && branch.Lines.Any(source => source.Id == line.LineId))
                 || line.LocalTransform is { IsValid: false })
                 Error("行覆盖的源关联或位置无效。", "lineOverrides[" + line.LineId + "]", DiagnosticCode.InvalidLinePlacement);
-        return ValidationReport.From(issues).Merge(ValidateLeadIns(project));
+        return ValidationReport.From(issues).Merge(ValidateLeadIns(project, canBuildSchedule: issues.Count == 0));
     }
 }

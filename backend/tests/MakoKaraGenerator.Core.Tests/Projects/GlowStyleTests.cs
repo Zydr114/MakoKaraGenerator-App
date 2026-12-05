@@ -80,7 +80,7 @@ public sealed class GlowStyleTests
     }
 
     [Fact]
-    public void 场景外观和效果开关保留静态辉光值及三态()
+    public void 场景外观和效果开关保留静态辉光值()
     {
         var enabled = LyricStyleEffects.Enable(LyricStyle.Default, LyricStyleEffectKind.Glow);
         Assert.True(LyricStyleEffects.IsEnabled(enabled, LyricStyleEffectKind.Glow));
@@ -88,10 +88,6 @@ public sealed class GlowStyleTests
         Assert.Null(LyricStyleEffects.Disable(enabled, LyricStyleEffectKind.Glow).Glow);
         var appearance = SceneTextAppearance.FromStyle(enabled);
         Assert.Equal(enabled.Glow, appearance.ToLyricStyle().Glow);
-        Assert.Same(appearance, appearance.Resolve(new() { Pending = new() { Glow = OptionalValue.Set<GlowSpecOverride?>(new()) } }));
-        var patch = new LyricStyleOverride { Glow = OptionalValue.Set<GlowSpecOverride?>(new() { SpreadPx = 4 }) };
-        Assert.Equal(patch.Glow, SceneTextAppearanceOverride.FromStyleOverride(patch).ToStyleOverride().Glow);
-        Assert.Equal(4, appearance.Resolve(SceneTextAppearanceOverride.FromStyleOverride(patch)).Glow!.SpreadPx);
-        Assert.Null(appearance.Resolve(new() { Pending = new() { Glow = OptionalValue.Set<GlowSpecOverride?>(null) } }).Glow);
+        Assert.Null((appearance with { Glow = null }).ToLyricStyle().Glow);
     }
 }

@@ -38,13 +38,14 @@
 
 ### 2.2 分支模型与版本发布流程
 
-本仓库采用**主线集成 + Tag 发版（GitHub Flow）**流程：
+本仓库采用**主线集成 + Nightly 滚动构建 + 手动 Draft 发版（GitHub Flow）**流程：
 
-- **`main` 为随时可构建通过的最新开发主线**，不等同于正式对外发布版本；正式版本以 `main` 上的 `vX.Y.Z` Git Tag 为准。
+- **`main` 为随时可构建通过的最新开发主线**，不等同于正式对外发布版本；正式版本以手动发布的 `vX.Y.Z` GitHub Release / Tag 为准。
 - **短生命周期功能/修复分支**：每个新功能或缺陷修复均从最新 `main` 切出独立分支（如 `feat/<topic>`、`fix/<topic>`、`refactor/<topic>`、`chore/<topic>`），只承载单一主题改动；完成后通过 PR 合并回 `main` 并删除已合入分支，避免在单一主题分支上持续堆叠无关功能。
-- **产品版本号与功能开发解耦**：
+- **自动化 Nightly 构建（`push` 至 `main`）**：每次 `main` 有新提交时，`.github/workflows/package.yml` 会自动完成双端打包（产物命名含 `<version>-<short_sha>`），并滚动更新标签为 `nightly` 的 Pre-release（供用户随时下载最新非稳定版，不占用 `Latest` 标记）。
+- **产品版本号与手动正式发布**：
   - 普通 `feat/*`、`fix/*` 分支开发期间**不提前递增对外产品版本号**（如 `0.121.0`），避免版本尚未封板却已升号导致后续功能无处安放。
-  - 待目标版本计划的全部功能合入 `main` 并验证通过后，再通过独立的发版收尾提交/PR（如 `chore(release): bump version to X.Y.Z`）统一更新产品版本号、同步发布文档与合同校验，合并至 `main` 后打 `vX.Y.Z` Tag 触发正式发布。
+  - 待目标版本计划的全部功能合入 `main` 并验证通过后，再通过独立的发版收尾提交/PR（如 `chore(release): bump version to X.Y.Z`）统一更新产品版本号、同步发布文档与合同校验；合并至 `main` 后，手动触发 `Package` 工作流（`workflow_dispatch` 且勾选 `create_release: true`、`platform: all`）生成 `vX.Y.Z` **Draft Release**，在 GitHub 页面完善 Release Note 后再手动点击 Publish 正式发布并落地 `vX.Y.Z` Tag。
   - 注：`Project.CurrentSchemaVersion` 与 API Contract 版本仍按架构守则随对应数据结构或协议改动及时递增与冻结，与对外产品版本号独立演进。
 
 ### 2.3 核心架构边界

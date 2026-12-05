@@ -295,7 +295,10 @@ pnpm package:windows --build
 | [wanakana](https://wanakana.com/) (`^5.3.1`) | 原地注音浮窗罗马音实时转平/片假名预览（[第三方声明](docs/third-party/phonetics/README.md)） | MIT |
 | [@patdx/kuromoji](https://github.com/patdx/kuromoji) (`^1.0.4`) | 日语形态素分词引擎（构建时剔除内置词典，[第三方声明](docs/third-party/phonetics/README.md)） | Apache-2.0（内嵌 `doublearray` 为 MIT） |
 | `NAIST-jdic` (`0.6.3b`) | 按需下载或本地导入的裁剪日语词典资产（未打入安装包，[第三方声明](docs/third-party/phonetics/README.md)） | BSD-3-Clause |
-| [Roboto Flex](https://github.com/TypeNetwork/Roboto-Flex) | 界面拉丁字母与数字展示字体（[许可原文](frontend/src/editor/theme/fonts/RobotoFlex-OFL.txt)） | OFL-1.1 |
+| [Roboto Flex](https://github.com/TypeNetwork/Roboto-Flex) | 界面拉丁字母、数字与常用标点内置字体（[第三方声明](docs/third-party/fonts/README.md)） | OFL-1.1 |
+| [Noto Sans SC](https://github.com/google/fonts)（`@fontsource-variable/noto-sans-sc` `^5.3.1`） | 界面中文内置可变字体（`100–900`，按 `unicode-range` 切片打包，[第三方声明](docs/third-party/fonts/README.md)） | OFL-1.1 |
+| [Noto Sans JP](https://github.com/google/fonts)（`@fontsource-variable/noto-sans-jp` `^5.3.1`） | 打轴舞台、Ruby 注音与日文歌词区内置可变字体（`100–900`，[第三方声明](docs/third-party/fonts/README.md)） | OFL-1.1 |
+| [Maple Mono](https://github.com/subframe7536/maple-font)（`@fontsource/maple-mono` `^5.3.0`） | 源码编辑器、时间码与等宽视图内置字体（[第三方声明](docs/third-party/fonts/README.md)） | OFL-1.1 |
 | [TypeScript](https://www.typescriptlang.org/) / [Vite](https://vite.dev/) / [Vitest](https://vitest.dev/) | 前端类型检查、构建打包与单元测试 | Apache-2.0 / MIT |
 
 ### 图形渲染、文字排版与脚本编译（后端）

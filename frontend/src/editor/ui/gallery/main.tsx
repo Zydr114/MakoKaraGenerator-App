@@ -44,7 +44,7 @@ const TREE = [
     children: [
       { id: 'main', name: '主歌词', children: [{ id: 'slot1', name: '上行' }, { id: 'slot2', name: '下行' }] },
       { id: 'trans', name: '翻译：中文' },
-      { id: 'leadin', name: '前奏提示组' },
+      { id: 'leadin', name: '前奏提示' },
     ],
   },
 ];

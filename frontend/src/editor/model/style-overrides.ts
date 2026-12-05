@@ -1,5 +1,5 @@
 // 外观检查器里只读显示的“本层直接覆盖”（GET .../style 的 local，合同 §6.11），
-// 以及前奏提示组自己的完整外观（编排读模型，W7 设计 §2.8）。
+// 以及前奏独立外观的静态材质转换。
 // 属性路径是 45 项闭合集合（合同 1.50.0）；取值只做显示，不回写。认不出的属性或取值原样显示 JSON。
 
 import type {
@@ -102,7 +102,7 @@ export function overrideRows(local: readonly StyleChange[]): OverrideRow[] {
 
 const FALLBACK_WHITE_COLOR: StyleColor = { red: 255, green: 255, blue: 255, alpha: 255 };
 
-/** 前奏提示组的标准默认外观（可编辑静态材质，对应后端 Core 默认）。 */
+/** 前奏独立外观的默认值（可编辑静态材质，对应后端 Core 默认）。 */
 export const DEFAULT_SCENE_TEXT_APPEARANCE: SceneTextAppearance<StaticMaterial> = {
   typography: {
     fontFamilyName: null,
@@ -198,8 +198,8 @@ export function toStaticSceneAppearance(appearance: SceneTextAppearance): SceneT
   };
 }
 
-/** 将歌词（主样式）外观转换为前奏提示组的独立外观，保留提示组原有的字号与字距（若有）。 */
-export function lyricStyleToCountdownAppearance(
+/** 将歌词外观转换为前奏独立外观，保留已有前奏字号与字距。 */
+export function lyricStyleToLeadInAppearance(
   style: CanonicalStyle,
   current?: SceneTextAppearance | null,
 ): SceneTextAppearance<StaticMaterial> {
@@ -217,31 +217,6 @@ export function lyricStyleToCountdownAppearance(
     elapsed: style.sung,
     opacity: style.opacity,
   });
-}
-
-/** 前奏提示组的完整外观（未到／已过两态）；回退字体为空时不列。 */
-export function sceneAppearanceRows(appearance: SceneTextAppearance): OverrideRow[] {
-  const t = appearance.typography;
-  const { pending, elapsed } = appearance;
-  const rows: Array<[property: string, value: unknown, label?: string]> = [
-    ['typography.fontFamilyName', t.fontFamilyName],
-    ...(t.fallbackFamilyNames.length > 0 ? [['typography.fallbackFamilyNames', t.fallbackFamilyNames] as [string, unknown]] : []),
-    ['typography.fontSizePx', t.fontSizePx],
-    ['typography.fontWeight', t.fontWeight],
-    ['typography.isBold', t.isBold],
-    ['typography.isItalic', t.isItalic],
-    ['typography.letterSpacingPx', t.letterSpacingPx],
-    ['unsung.fill', pending.fill, '未到填充'],
-    ['sung.fill', elapsed.fill, '已过填充'],
-    ['unsung.strokes', pending.strokes, '未到描边'],
-    ['sung.strokes', elapsed.strokes, '已过描边'],
-    ['unsung.shadow', pending.shadow, '未到阴影'],
-    ['sung.shadow', elapsed.shadow, '已过阴影'],
-    ['unsung.glow', pending.glow, '未到辉光'],
-    ['sung.glow', elapsed.glow, '已过辉光'],
-    ['opacity', appearance.opacity],
-  ];
-  return rows.map(([property, value, text]) => ({ property, label: text ?? label(property), ...describe(property, value) }));
 }
 
 /** 一个属性取值的显示：属性名用属性路径（例如 typography.fontSizePx、unsung.strokes）。 */

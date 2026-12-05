@@ -168,15 +168,13 @@ describe('画布几何', () => {
     expect(ratioDelta(reference(0, 0, 10, 10, { a: 0, b: 0, c: 0, d: 0, tx: 0, ty: 0 }), 1, 1)).toBeUndefined();
   });
 
-  // 结构：来源的根（整画布）→ 默认容器 regular（整画布）与轮换 k（中间 960×540）→ 槽位 s1、s2；提示组 cue 下的标记 m1。
+  // 结构：来源的根（整画布）→ 默认容器 regular（整画布）与轮换 k（中间 960×540）→ 槽位 s1、s2。
   const nodes = [
     node('root'),
     node('regular', { parentId: 'root', layout }),
     node('k', { parentId: 'root', layout: { ...layout, kind: 'SlotSequence', slotIds: ['s1', 's2'] } }),
     node('s1', { parentId: 'k' }),
     node('s2', { parentId: 'k' }),
-    node('cue', { parentId: 'root', contentKind: 'countdownSequence', content: { markNodeIds: ['m1'] } }),
-    node('m1', { parentId: 'cue', contentKind: 'textMark', content: { text: '●' } }),
   ];
   const m = model(nodes);
   const lineInk = rectCorners(100, 900, 400, 60);
@@ -190,15 +188,14 @@ describe('画布几何', () => {
     element('text/l1/ruby', 'ruby', { parentId: 'text/l1', worldCorners: rectCorners(100, 870, 100, 20) }),
     element('text/l2', 'line', { parentId: 's1', lineId: 'l2', slotId: 's1', worldCorners: rectCorners(700, 400, 200, 50) }),
     element('text/l3', 'line', { parentId: 'k', lineId: 'l3', visible: false, geometryStatus: 'notVisible', worldMatrix: null }),
-    element('m1', 'mark', { parentId: 'cue', worldCorners: rectCorners(60, 900, 30, 30), fixedReference: reference(60, 900, 30, 30), editReference: CANVAS }),
     element('internal', 'container', { fixedReference: reference(0, 0, 50, 50) }),
   ]);
 
-  it('点选顺序：句子的墨迹选它所在的容器或槽位，注音沿父级找到容器，标记选自己；否则选包含这一点、面积最小的参考框；铺满画布的不算；都没有时不选', () => {
+  it('点选顺序：句子的墨迹选它所在的容器或槽位，注音沿父级找到容器；否则选包含这一点、面积最小的参考框；铺满画布的不算；都没有时不选', () => {
     expect(hitNode(scene, m, { x: 200, y: 930 })).toBe('regular');
     expect(hitNode(scene, m, { x: 150, y: 880 })).toBe('regular');
     expect(hitNode(scene, m, { x: 800, y: 420 })).toBe('s1');
-    expect(hitNode(scene, m, { x: 70, y: 910 })).toBe('m1');
+    expect(hitNode(scene, m, { x: 70, y: 910 })).toBeUndefined();
     expect(hitNode(scene, m, { x: 960, y: 700 })).toBe('s2');
     expect(hitNode(scene, m, { x: 500, y: 300 })).toBe('s1');
     expect(hitNode(scene, m, { x: 1500, y: 100 })).toBeUndefined();
@@ -217,7 +214,7 @@ describe('画布几何', () => {
   it('叠加层：结构里的容器和槽位画参考框，可见的墨迹都画；选中的节点给出参考框和全部后代墨迹', () => {
     const shapes = overlayShapes(scene, m, 'root');
     expect(shapes.frames.map((f) => f.id)).toEqual(['root', 'regular', 'k', 's1', 's2']);
-    expect(shapes.inks.map((i) => i.id)).toEqual(['text/l1', 'text/l1/ruby', 'text/l2', 'm1']);
+    expect(shapes.inks.map((i) => i.id)).toEqual(['text/l1', 'text/l1/ruby', 'text/l2']);
     expect(shapes.selectedFrame).toEqual(quads(CANVAS.worldCorners)[0]);
     expect(shapes.selectedInks).toHaveLength(2);
     expect(overlayShapes(scene, m, 's2').selectedInks).toEqual([]);
@@ -225,7 +222,7 @@ describe('画布几何', () => {
     expect(overlayShapes(scene, m, undefined).selectedFrame).toBeUndefined();
   });
 
-  it('句子（§14.8）：双击命中句子或注音的墨迹给出来源和句子，标记、代表文字不算；拖动要按在句子的墨迹上；焦点句可见时叠加层只画它的墨迹', () => {
+  it('句子（§14.8）：双击命中句子或注音的墨迹给出来源和句子，代表文字不算；拖动要按在句子的墨迹上；焦点句可见时叠加层只画它的墨迹', () => {
     const ms = model(nodes, [program({ rootContainerId: 'root' })]);
     expect(hitLine(scene, ms, { x: 200, y: 930 })).toEqual({ branchId: 'p', lineId: 'l1' });
     expect(hitLine(scene, ms, { x: 150, y: 880 })).toEqual({ branchId: 'p', lineId: 'l1' });
@@ -309,7 +306,6 @@ describe('属性的换算与命令', () => {
       node('old1', { parentId: 'c' }),
       node('nested', { parentId: 'c', layout }),
       node('old2', { parentId: 'c' }),
-      node('mark', { parentId: 'c', contentKind: 'textMark' }),
     ]);
     expect(reusableSlotChildren(m, 'c').map((n) => n.id)).toEqual(['old1', 'old2']);
     expect(slotSequenceCommand(m, 'c', 3)).toEqual({ type: 'orchestration.setLayoutKind', containerId: 'c', kind: 'SlotSequence', slotIds: ['old1', 'old2'], newSlotCount: 1 });
@@ -349,6 +345,8 @@ describe('属性的换算与命令', () => {
     // 按来源角色：主歌词是逐字，可以；其他来源是静态，不行
     expect(animationPolicyBlock(plain, withClip, true, 'role')).toBeUndefined();
     expect(animationPolicyBlock(plain, withClip, false, 'role')).toBeDefined();
+    const withCue = program({ leadIns: [{ id: 'lead-in/1', enabled: true, targetLineId: 'l1', durationUs: '4000000', origin: 'Manual', styleOverride: null }] });
+    expect(animationPolicyBlock(plain, withCue, true, 'Static')).toBe(karaokeOnlyReason(plain, withCue));
     const slots = model([node('root', { parentId: null }), node('regular', { parentId: 'root', layout: { ...layout, kind: 'SlotSequence', slotIds: [] } })]);
     expect(karaokeOnlyReason(slots, program())).toContain('默认容器是轮换');
     expect(animationPolicyOptions(slots, program(), true).filter((o) => o.disabled).map((o) => o.value)).toEqual(['Static', 'FollowPrimary']);

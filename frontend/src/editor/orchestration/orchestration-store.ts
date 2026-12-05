@@ -1,7 +1,7 @@
 // 编排页状态（W4 设计 §2.4、§9.3、§10）：按最新修订读取编排结构，选中节点、片段、句子与歌词分配条的来源，
 // 设置默认容器，快速布局的预演与应用（G18，范围模式 G19），片段的新建、改名、改目标容器、删除（G19-B，§11），
 // 结构编辑：新建、复制、改名、移动、排序、删除、槽位增删（G20，§12），属性编辑与画布拖动（G21，§13），
-// 前奏提示、提示组与标记、自动生成（G23，§14.2～§14.6），句子焦点、单句展示、本句微调与进入动画（G24，§14.7、§14.8），
+// 前奏样式与自动生成（G23，§14.2～§14.6），句子焦点、单句展示、本句微调与进入动画（G24，§14.7、§14.8），
 // 片段的调整句子、拆分与合并（§15）。
 // 不依赖 React。每个工程一个，切换页面时选择保留。
 
@@ -10,9 +10,10 @@ import { isNewerRevision } from '../../protocol';
 import type {
   BasicLayoutCommandResult,
   CreateNodeKind,
-  LeadInAttachmentMode,
   LeadInGenerationCommandResult,
   LeadInGenerationSettings,
+  LeadInStyleSpec,
+  StaticMaterial,
   LineLocalTransform,
   OrchestrationClipMembersCommand,
   OrchestrationLeadIn,
@@ -22,7 +23,6 @@ import type {
   ProjectLinePresentationResponse,
   Revision,
 } from '../../protocol';
-import type { CountdownAnimationSpec, CountdownShapeSpec } from '../../protocol';
 import {
   basicLayoutFields,
   buildOrchestration,
@@ -41,13 +41,15 @@ import {
 } from '../model/orchestration';
 import { clipMembersFailureText, type ClipMembersOperation } from '../model/orchestration-clip-members';
 import {
+  createLeadInCommand,
   leadInFailureText,
-  MODERN_COUNTDOWN_ANIMATION,
-  MODERN_COUNTDOWN_SHAPE,
+  setProgramLeadInStyleCommand,
   updateLeadInCommand,
   type LeadInPatch,
+  type NewLeadIn,
 } from '../model/orchestration-lead-ins';
 import { propertyFailureText } from '../model/orchestration-properties';
+import { lyricStyleToLeadInAppearance } from '../model/style-overrides';
 import type { EditorSession } from '../session/editor-session';
 
 export const ORCHESTRATION_READ = 'project-sessions.orchestration.read';
@@ -71,8 +73,9 @@ export interface OrchestrationState {
   lineAnchor?: string;
   /** 选中的片段：这时 lineIds 是它的句子，selectedId 是它的目标容器。 */
   selectedClipId?: string;
-  /** 选中的前奏（分配条来源里的）：这时 lineIds 是它的目标句，selectedId 是它的提示组。 */
+  /** 选中的前奏（分配条来源里的）：这时 lineIds 是它的目标句。 */
   selectedLeadInId?: string;
+  leadInStyleFocus?: boolean;
   /** 句子焦点：在时间轴上点选、框选句子，或在画布上双击句子；属性区显示句子（§14.7）。 */
   lineFocus?: boolean;
   /** 歌词分配下面显示的列表：片段或前奏提示，缺省是片段（切换页面时保留）。 */
@@ -128,14 +131,6 @@ export interface NewClip {
   name?: string;
 }
 
-/** 新建前奏的输入（§14.4）：名称空白等于不命名。 */
-export interface NewLeadIn {
-  targetLineId: string;
-  indicatorContainerId: string;
-  durationUs: string;
-  name?: string;
-}
-
 /** 片段成员命令（§15）的结果：失败时带原因，由对话框就地显示。 */
 export type ClipMembersResult = { result: 'applied' | 'unchanged' } | { result: 'failed'; error: string };
 
@@ -160,7 +155,7 @@ const CLIP_OPTIONS = { failureText: clipFailureText };
 const STRUCTURE_OPTIONS = { failureText: structureFailureText };
 /** 属性命令的失败原因（W4 设计 §13）。 */
 const PROPERTY_OPTIONS = { failureText: propertyFailureText };
-/** 前奏、附着与自动生成的失败原因（§14.3）。 */
+/** 前奏样式与自动生成的失败原因（§14.3）。 */
 const LEAD_IN_OPTIONS = { failureText: leadInFailureText };
 /** 句子命令的失败原因（§14.7）。 */
 const LINE_FAILURE_TEXT: Record<string, string> = {
@@ -170,9 +165,9 @@ const LINE_FAILURE_TEXT: Record<string, string> = {
 const LINE_OPTIONS = { failureText: (code: string) => LINE_FAILURE_TEXT[code] };
 
 /** 清空句子、片段、前奏的选择和句子焦点。 */
-const NO_LINES = { lineIds: undefined, lineAnchor: undefined, selectedClipId: undefined, selectedLeadInId: undefined, lineFocus: undefined };
+const NO_LINES = { lineIds: undefined, lineAnchor: undefined, selectedClipId: undefined, selectedLeadInId: undefined, leadInStyleFocus: undefined, lineFocus: undefined };
 /** 选节点、片段、前奏时结束句子焦点。 */
-const NO_FOCUS = { selectedClipId: undefined, selectedLeadInId: undefined, lineFocus: undefined };
+const NO_FOCUS = { selectedClipId: undefined, selectedLeadInId: undefined, leadInStyleFocus: undefined, lineFocus: undefined };
 
 export class OrchestrationStore {
   readonly state$: ObservableValue<OrchestrationState>;
@@ -245,7 +240,12 @@ export class OrchestrationStore {
 
   /** 歌词分配下面改显示片段列表或前奏列表。 */
   showPanel(panel: 'clips' | 'leadIns'): void {
-    this.patch({ panel });
+    this.patch({ panel, ...(panel === 'clips' ? { leadInStyleFocus: undefined } : {}) });
+  }
+
+  /** 在属性区打开当前来源的默认前奏样式。 */
+  selectLeadInStyle(): void {
+    this.patch({ ...NO_LINES, panel: 'leadIns', leadInStyleFocus: true });
   }
 
   /** 清空选中的句子、片段与前奏。 */
@@ -261,12 +261,12 @@ export class OrchestrationStore {
     this.patch({ ...NO_FOCUS, selectedClipId: clip.id, selectedId: clip.containerId, lineIds: ids, lineAnchor: ids?.[0] });
   }
 
-  /** 选中分配条来源的一个前奏（§14.2）：时间轴高亮它的目标句，结构树选中它的提示组。 */
+  /** 选中分配条来源的一个前奏（§14.2）：时间轴高亮它的目标句。 */
   selectLeadIn(leadInId: string): void {
     const leadIn = this.leadIn(this.state.branchId, leadInId);
     if (!leadIn) return;
     const ids = lineRange(this.session.linesOf(this.state.branchId), [leadIn.targetLineId])?.lineIds;
-    this.patch({ ...NO_FOCUS, selectedLeadInId: leadIn.id, selectedId: leadIn.indicatorContainerId, lineIds: ids, lineAnchor: ids?.[0] });
+    this.patch({ ...NO_FOCUS, panel: 'leadIns', selectedLeadInId: leadIn.id, lineIds: ids, lineAnchor: ids?.[0] });
   }
 
   /** 改来源的默认容器：一条历史；与当前相同时后端是 no-op。 */
@@ -427,34 +427,28 @@ export class OrchestrationStore {
     return response.changed ? 'applied' : 'unchanged';
   }
 
-  /**
-   * 新建提示组（G23，§14.4、§14.6）：在普通组 parentId 下新建有 count 个标记的倒计时容器，一条历史。
-   * select 时读到新修订后在结构树里选中它。失败时返回原因（结构的对照表）。
-   */
-  async createCountdown(
-    parentId: string,
-    name: string,
-    count: number,
-    options?: { select?: boolean; modernDefaults?: boolean },
-  ): Promise<{ result: 'applied'; containerId: string } | { result: 'failed'; error: string }> {
-    const response = await this.structureCommand({ type: 'orchestration.createCountdown', parentId, name: name.trim() || null, count });
-    const containerId = response?.leadInResult?.indicatorContainerId;
-    if (!response || !containerId) return { result: 'failed', error: this.session.state.notice?.message ?? '新建提示组没有成功。' };
-    let revision = response.projectRevision;
-    if (options?.modernDefaults) {
-      const presentation = await this.structureCommand(
-        {
-          type: 'orchestration.setCountdownPresentation',
-          containerId,
-          shape: MODERN_COUNTDOWN_SHAPE,
-          animation: MODERN_COUNTDOWN_ANIMATION,
-        },
-        LEAD_IN_OPTIONS,
-      );
-      if (presentation) revision = presentation.projectRevision;
-    }
-    if (options?.select) this.selectAfter(revision, containerId);
-    return { result: 'applied', containerId };
+  async setProgramLeadInStyle(branchId: string, style: LeadInStyleSpec<StaticMaterial>, done?: string): Promise<OrchestrationResult> {
+    const result = this.outcome(await this.structureCommand(setProgramLeadInStyleCommand(branchId, style), LEAD_IN_OPTIONS));
+    if (result === 'applied' && done) this.session.notify({ level: 'info', message: done });
+    return result;
+  }
+
+  get canReadLeadInLyricAppearance(): boolean {
+    return this.session.supports('project-sessions.style.read') || this.session.supports('project-sessions.resolved-style.read');
+  }
+
+  async readLeadInLyricAppearance(branchId: string, lineId: string | undefined, current: NonNullable<LeadInStyleSpec['appearance']['custom']>) {
+    const revision = this.session.latestRevision;
+    const sessionId = this.session.projectSessionId;
+    const resolved = lineId && this.session.supports('project-sessions.resolved-style.read')
+      ? await this.client.projects.resolvedStyle(sessionId, revision, { branchId, lineId }).catch(() => undefined)
+      : undefined;
+    const style = resolved?.style ?? (this.session.supports('project-sessions.style.read')
+      ? (await this.client.projects.style(sessionId, lineId ? { kind: 'line', branchId, lineId } : { kind: 'branch', branchId }, revision)).staticHierarchy
+      : undefined);
+    if (!style) throw new Error('无法读取当前歌词的配色。');
+    if (revision !== this.session.latestRevision) throw new Error('工程已更新，请重新同步歌词配色。');
+    return lyricStyleToLeadInAppearance(style, current);
   }
 
   /**
@@ -463,19 +457,7 @@ export class OrchestrationStore {
    */
   async createLeadIn(branchId: string, leadIn: NewLeadIn): Promise<{ result: 'applied'; leadInId: string } | { result: 'failed'; error: string }> {
     const leadInId = `lead-in/${this.randomId()}`;
-    const response = await this.structureCommand(
-      {
-        type: 'orchestration.createLeadIn',
-        branchId,
-        leadInId,
-        name: leadIn.name?.trim() || null,
-        targetLineId: leadIn.targetLineId,
-        indicatorContainerId: leadIn.indicatorContainerId,
-        durationUs: leadIn.durationUs,
-        enabled: true,
-      },
-      LEAD_IN_OPTIONS,
-    );
+    const response = await this.structureCommand(createLeadInCommand(branchId, leadInId, leadIn), LEAD_IN_OPTIONS);
     if (!response) return { result: 'failed', error: this.session.state.notice?.message ?? '添加前奏没有成功。' };
     const id = response.leadInResult?.leadInId ?? leadInId;
     this.whenRead(response.projectRevision, () => {
@@ -490,50 +472,12 @@ export class OrchestrationStore {
     return this.outcome(await this.structureCommand(updateLeadInCommand(branchId, leadIn, patch), LEAD_IN_OPTIONS));
   }
 
-  /** 删除前奏，提示组保留；exclude 时目标句写进自动生成的排除列表。成功后取消前奏选中，选中的句子保留。 */
+  /** 删除前奏；exclude 时目标句写进自动生成的排除列表。成功后取消前奏选中，选中的句子保留。 */
   async deleteLeadIn(branchId: string, leadInId: string, exclude = false): Promise<OrchestrationResult> {
     const type = exclude ? 'orchestration.deleteLeadInAndExclude' : 'orchestration.deleteLeadIn';
     const result = this.outcome(await this.structureCommand({ type, branchId, leadInId }, LEAD_IN_OPTIONS));
     if (result === 'applied' && this.state.selectedLeadInId === leadInId) this.patch({ selectedLeadInId: undefined });
     return result;
-  }
-
-  /** 改提示组的附着方式（§14.3）：带一个用这个提示组的前奏；同方式是 no-op。 */
-  async setLeadInAttachment(branchId: string, leadInId: string, containerId: string, mode: LeadInAttachmentMode): Promise<OrchestrationResult> {
-    return this.outcome(await this.structureCommand({ type: 'orchestration.setLeadInAttachment', branchId, leadInId, containerId, mode }, LEAD_IN_OPTIONS));
-  }
-
-  /** 设置提示组的图形形状与动画方式（1.54.0）：至少提供 shape 或 animation 其一，缺省一侧传 null 保持不变。 */
-  async setCountdownPresentation(
-    containerId: string,
-    presentation: { shape?: CountdownShapeSpec | null; animation?: CountdownAnimationSpec | null },
-  ): Promise<OrchestrationResult> {
-    return this.outcome(
-      await this.structureCommand(
-        {
-          type: 'orchestration.setCountdownPresentation',
-          containerId,
-          shape: presentation.shape ?? null,
-          animation: presentation.animation ?? null,
-        },
-        LEAD_IN_OPTIONS,
-      ),
-    );
-  }
-
-  /** 给提示组加一个标记（§14.6）：一条历史。 */
-  async addMark(containerId: string, text: string): Promise<OrchestrationResult> {
-    return this.outcome(await this.structureCommand({ type: 'orchestration.addMark', containerId, text }));
-  }
-
-  /** 改标记的字：一条历史；同字是 no-op。 */
-  async setMarkText(nodeId: string, text: string): Promise<OrchestrationResult> {
-    return this.outcome(await this.structureCommand({ type: 'orchestration.setMarkText', nodeId, text }));
-  }
-
-  /** 均匀排列提示组的标记：已经均匀时后端是 no-op。 */
-  async spaceMarks(containerId: string): Promise<OrchestrationResult> {
-    return this.outcome(await this.structureCommand({ type: 'orchestration.spaceMarks', containerId }));
   }
 
   /**

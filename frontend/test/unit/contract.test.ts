@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   BACKEND_ERROR_CODES,
   CONTRACT_PRODUCT_VERSION,
@@ -17,9 +17,6 @@ import {
   TOKEN_TEMPLATE_PROPERTIES,
   COMPOSITE_TEMPLATE_PROPERTIES,
   generation,
-  type CountdownAnimationSpec,
-  type CountdownShapeSpec,
-  type LeadInAttachmentMode,
   type LyricBranchRole,
   type LyricBranchTimingMode,
   type ProjectCommandType,
@@ -29,6 +26,23 @@ import {
   type RubyAlignment,
   type TimingStatus,
 } from '../../src/protocol';
+import {
+  LEAD_IN_ANIMATION_OPTIONS,
+  LEAD_IN_APPEARANCE_OPTIONS,
+  LEAD_IN_DIRECTION_OPTIONS,
+  LEAD_IN_POSITION_OPTIONS,
+  LEAD_IN_RETENTION_OPTIONS,
+  LEAD_IN_SHAPE_OPTIONS,
+  LEAD_IN_SIZE_OPTIONS,
+  LEAD_IN_STYLE_PRESETS,
+  LEAD_IN_SVG_COLOR_OPTIONS,
+  LEAD_IN_VERTICAL_ALIGN_OPTIONS,
+  DEFAULT_LEAD_IN_STYLE,
+  createLeadInCommand,
+  normalizeLeadInStylePatch,
+  setProgramLeadInStyleCommand,
+  updateLeadInCommand,
+} from '../../src/editor/model/orchestration-lead-ins';
 import { OPENAPI_PATH, OpenApiContract } from '../support/openapi';
 
 const contract = OpenApiContract.load();
@@ -108,9 +122,9 @@ describe('手写协议类型与 OpenAPI 一致', () => {
     expect([...JOB_STATES].sort()).toEqual([...job.state!.enum].sort());
   });
 
-  it('97 种工程命令与 ProjectCommandDtoInput 的 oneOf 分支一致', () => {
+  it('96 种工程命令与 ProjectCommandDtoInput 的 oneOf 分支一致', () => {
     const types = commandTypes('ProjectCommandDtoInput');
-    const expected: ProjectCommandType[] = [
+    const expected = [
       'lyrics.setTimeRange',
       'history.undo',
       'history.redo',
@@ -162,7 +176,7 @@ describe('手写协议类型与 OpenAPI 一致', () => {
       'orchestration.setLayoutSettings',
       'orchestration.setSlotAnimation',
       'orchestration.setProgramAnimationPolicy',
-      'orchestration.createCountdown',
+      'orchestration.setProgramLeadInStyle',
       'orchestration.createLeadIn',
       'orchestration.updateLeadIn',
       'orchestration.deleteLeadIn',
@@ -180,14 +194,6 @@ describe('手写协议类型与 OpenAPI 一致', () => {
       'orchestration.previewLeadInGeneration',
       'orchestration.applyLeadInGeneration',
       'orchestration.deleteLeadInAndExclude',
-      'orchestration.setLeadInAttachment',
-      'orchestration.addMark',
-      'orchestration.setMarkText',
-      'orchestration.reorderMarks',
-      'orchestration.spaceMarks',
-      'orchestration.setCountdownAppearance',
-      'orchestration.setCountdownPresentation',
-      'orchestration.setMarkAppearance',
       'audio.replaceAsset',
       'audio.clear',
       'composition.setBackgroundAsset',
@@ -215,8 +221,10 @@ describe('手写协议类型与 OpenAPI 一致', () => {
       'orchestration.setClipMembers',
       'orchestration.splitClip',
       'orchestration.mergeClips',
-    ];
-    expect(types.sort()).toEqual(expected.sort());
+    ] as const satisfies readonly ProjectCommandType[];
+    expectTypeOf<(typeof expected)[number]>().toEqualTypeOf<ProjectCommandType>();
+    expect(types).toHaveLength(96);
+    expect(types.sort()).toEqual([...expected].sort());
   });
 
   it('project.applyEdits 能放的修改与 ProjectEditDtoInput 一致', () => {
@@ -295,46 +303,59 @@ describe('测试用 schema 校验器', () => {
   });
 });
 
-describe('前奏图形、SVG 与附着（1.54.0）', () => {
-  it('手写图形与动画类型及新增 CueTargetAboveStart 枚举与 OpenAPI 一致', () => {
-    const attachEnum = (contract.schema('SetLeadInAttachmentCommandDtoInput').properties as Record<string, { enum: string[] }>).mode!.enum;
-    const expectedModes: LeadInAttachmentMode[] = ['FixedParent', 'CueTargetText', 'CueTargetAboveStart'];
-    expect([...attachEnum].sort()).toEqual([...expectedModes].sort());
+describe('内联前奏合同（1.63.0）', () => {
+  it('读写样式的枚举与编辑器选项一致', () => {
+    const enums = [
+      ['LeadInStyleSpecDto', 'retention', LEAD_IN_RETENTION_OPTIONS],
+      ['LeadInPlacementSpecDto', 'position', LEAD_IN_POSITION_OPTIONS],
+      ['LeadInPlacementSpecDto', 'gapMode', LEAD_IN_SIZE_OPTIONS],
+      ['LeadInShapeSpecDto', 'kind', LEAD_IN_SHAPE_OPTIONS],
+      ['LeadInShapeSpecDto', 'sizeMode', LEAD_IN_SIZE_OPTIONS],
+      ['LeadInShapeSpecDto', 'verticalAlign', LEAD_IN_VERTICAL_ALIGN_OPTIONS],
+      ['LeadInShapeSpecDto', 'svgColorMode', LEAD_IN_SVG_COLOR_OPTIONS],
+      ['LeadInAnimationSpecDto', 'mode', LEAD_IN_ANIMATION_OPTIONS],
+      ['LeadInAnimationSpecDto', 'direction', LEAD_IN_DIRECTION_OPTIONS],
+      ['LeadInAppearanceSpecDto', 'mode', LEAD_IN_APPEARANCE_OPTIONS],
+    ] as const;
+    for (const [name, property, options] of enums) {
+      for (const suffix of ['', 'Input']) {
+        const properties = contract.schema(name + suffix).properties as Record<string, { enum: string[] }>;
+        expect(properties[property]?.enum).toEqual(options.map((option) => option.value));
+      }
+    }
+    const elements = contract.schema('SceneMeasurementElementDto').properties as Record<string, { enum: string[] }>;
+    expect(elements.kind?.enum).toEqual(['container', 'slot', 'line', 'ruby']);
+  });
 
-    const circle: CountdownShapeSpec = { kind: 'Circle', barMinHeightRatio: 0.45, svgXml: null, svgColorMode: 'SilhouetteStyle' };
-    const customSvg: CountdownShapeSpec = {
-      kind: 'CustomSvg',
-      barMinHeightRatio: 0.45,
-      svgXml: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>',
-      svgColorMode: 'OriginalColor',
-    };
-    const wipeAnim: CountdownAnimationSpec = { mode: 'BlinkThenWipeFill', blinkRatio: 0.35, blinkCount: 2, featherRatio: 0.06 };
-    const discreteAnim: CountdownAnimationSpec = { mode: 'DiscreteSteps', blinkRatio: 0, blinkCount: 0, featherRatio: 0 };
+  it.each(LEAD_IN_STYLE_PRESETS)('$label 符合完整读写样式', ({ style }) => {
+    expect(contract.validateNamed('LeadInStyleSpecDto', style)).toEqual([]);
+    expect(contract.validateNamed('LeadInStyleSpecDtoInput', style)).toEqual([]);
+  });
 
-    expect(contract.validateNamed('CountdownShapeSpecDtoInput', circle)).toEqual([]);
-    expect(contract.validateNamed('CountdownShapeSpecDtoInput', customSvg)).toEqual([]);
-    expect(contract.validateNamed('CountdownShapeSpecDtoInput', { ...customSvg, svgXml: '   ' }).length).toBeGreaterThan(0);
-    expect(contract.validateNamed('CountdownShapeSpecDtoInput', { ...circle, svgXml: '<svg/>' }).length).toBeGreaterThan(0);
-
-    expect(contract.validateNamed('CountdownAnimationSpecDtoInput', wipeAnim)).toEqual([]);
-    expect(contract.validateNamed('CountdownAnimationSpecDtoInput', discreteAnim)).toEqual([]);
-    expect(contract.validateNamed('CountdownAnimationSpecDtoInput', { ...wipeAnim, blinkCount: 0 }).length).toBeGreaterThan(0);
-
-    expect(
-      contract.validateNamed('SetCountdownPresentationCommandDtoInput', {
-        type: 'orchestration.setCountdownPresentation',
-        containerId: 'node/cd',
-        shape: circle,
-        animation: wipeAnim,
-      }),
-    ).toEqual([]);
-    expect(
-      contract.validateNamed('SetCountdownPresentationCommandDtoInput', {
-        type: 'orchestration.setCountdownPresentation',
-        containerId: 'node/cd',
-        shape: null,
-        animation: null,
-      }).length,
-    ).toBeGreaterThan(0);
+  it('写入使用显式 null 或完整静态样式，前奏命令能力与输入判别符一致', () => {
+    const style = normalizeLeadInStylePatch(DEFAULT_LEAD_IN_STYLE, {
+      shape: { kind: 'CustomSvg' }, appearance: { mode: 'Custom' }, animation: { timeOffsetUs: '-200000' },
+    });
+    const input = { targetLineId: 'line/1', durationUs: '4000000' };
+    const create = createLeadInCommand('primary', 'lead-in/1', input);
+    const update = updateLeadInCommand('primary', {
+      id: create.leadInId, targetLineId: input.targetLineId, durationUs: input.durationUs,
+      enabled: true, origin: 'Manual', styleOverride: null,
+    }, { styleOverride: style });
+    for (const [schema, command] of [
+      ['SetProgramLeadInStyleCommandDtoInput', setProgramLeadInStyleCommand('primary', style)],
+      ['CreateOrchestrationLeadInCommandDtoInput', create],
+      ['UpdateOrchestrationLeadInCommandDtoInput', update],
+    ] as const) {
+      expect(contract.schema(schema)['x-capability']).toBe(`project-sessions.commands.${command.type}`);
+      expect(contract.validateNamed(schema, command)).toEqual([]);
+    }
+    const { styleOverride: _override, ...omitted } = create;
+    expect(contract.validateNamed('CreateOrchestrationLeadInCommandDtoInput', omitted).length).toBeGreaterThan(0);
+    const packageFill = { kind: 'package', packageId: 'pkg', revision: '1', exportId: 'fill' };
+    const custom = style.appearance.custom!;
+    const packageStyle = { ...style, appearance: { ...style.appearance, custom: { ...custom, pending: { ...custom.pending, fill: packageFill } } } };
+    expect(contract.validateNamed('LeadInStyleSpecDto', packageStyle)).toEqual([]);
+    expect(contract.validateNamed('LeadInStyleSpecDtoInput', packageStyle).length).toBeGreaterThan(0);
   });
 });

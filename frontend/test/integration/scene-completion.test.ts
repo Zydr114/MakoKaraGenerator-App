@@ -1,11 +1,12 @@
 // 连真实 Server 的编排补齐（合同 1.24.0，规范 §13.18～§13.21）：布局类型切换、工程与单句进入动画、单句展示读取；
-// 前奏自动生成（设置、预演、选择应用、删除并排除）、标记增改排、倒计时与标记外观、附着方式；节点模板目标；
+// 内联前奏样式和自动生成（设置、预演、选择应用、删除并排除）；节点模板目标；
 // 真实 Worker 同帧测量。用例按顺序共享一个工程。
 
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BackendError, MakoClient, MemoryIdentityStore } from '../../src/client';
 import { buildOrchestration } from '../../src/editor/model/orchestration';
+import { DEFAULT_LEAD_IN_STYLE, LEAD_IN_STYLE_PRESETS, normalizeLeadInStylePatch, updateLeadInCommand } from '../../src/editor/model/orchestration-lead-ins';
 import {
   micros,
   type LeadInGenerationCandidate,
@@ -87,16 +88,13 @@ async function noop(c: ProjectCommand) {
 const byLine = (candidates: LeadInGenerationCandidate[]) => new Map(candidates.map((c) => [c.targetLineId, c]));
 
 let switched = '';
-let indicator = '';
-let generated = '';
 
 describe('编排补齐（真实 Server，1.24.0）', () => {
-  it('能力列表有 12 种新命令、单句展示读取与同帧测量', async () => {
+  it('能力列表包含前奏与布局命令、单句展示读取与同帧测量', async () => {
     const { features } = await client.capabilities();
     const commands = [
-      'setLayoutKind', 'setLeadInGeneration', 'previewLeadInGeneration',
-      'applyLeadInGeneration', 'deleteLeadInAndExclude', 'setLeadInAttachment', 'addMark', 'setMarkText', 'reorderMarks',
-      'spaceMarks', 'setCountdownAppearance', 'setMarkAppearance',
+      'setLayoutKind', 'setProgramLeadInStyle', 'createLeadIn', 'updateLeadIn', 'deleteLeadIn',
+      'setLeadInGeneration', 'previewLeadInGeneration', 'applyLeadInGeneration', 'deleteLeadInAndExclude',
     ];
     for (const type of commands) expect(features).toContain(`project-sessions.commands.orchestration.${type}`);
     expect(features).toContain('project-sessions.orchestration.line-presentation.read');
@@ -106,6 +104,11 @@ describe('编排补齐（真实 Server，1.24.0）', () => {
   it('读模型：来源的前奏生成设置总是出现，起初是 null', async () => {
     const raw = await client.projects.orchestration(id(), current());
     expect(raw.programs.map((p) => p.leadInGeneration)).toEqual([null]);
+    expect(raw.programs[0]?.leadInStyle).toMatchObject({
+      placement: DEFAULT_LEAD_IN_STYLE.placement,
+      shape: { kind: 'VolumeBars', count: 4 },
+      animation: DEFAULT_LEAD_IN_STYLE.animation,
+    });
   });
 
   it('setLayoutKind：自动布局↔轮换，新槽位由后端生成，切回自动时槽位节点保留；同类型 no-op；拒绝不改工程', async () => {
@@ -146,9 +149,7 @@ describe('编排补齐（真实 Server，1.24.0）', () => {
   it('前奏生成：保存设置不生成；预演只读；只应用选中的句子；空选择 no-op；删除并排除写进排除列表，撤销回来', async () => {
     // 第二句改成 5.5～7.0 秒，第三句前留出 7 秒间奏。
     await client.projects.setTimeRange(id(), { branchId: primary, lineId: lineIds[1]! }, micros(5_500_000), micros(7_000_000));
-    const p = await program();
-    indicator = (await command({ type: 'orchestration.createCountdown', parentId: p.rootContainerId, name: null, count: 3 })).leadInResult!.indicatorContainerId!;
-    const settings: LeadInGenerationSettings = { includeOpening: true, includeLongGaps: true, gapThresholdUs: '3000000', durationUs: '2000000', indicatorContainerId: indicator, excludedLineIds: [] };
+    const settings: LeadInGenerationSettings = { includeOpening: true, includeLongGaps: true, gapThresholdUs: '3000000', durationUs: '2000000', excludedLineIds: [] };
 
     const saved = await changes({ type: 'orchestration.setLeadInGeneration', branchId: primary, settings });
     expect(saved.leadInGenerationResult).toMatchObject({ operation: 'setLeadInGeneration', branchId: primary, settings, candidates: [], changed: true });
@@ -163,15 +164,11 @@ describe('编排补齐（真实 Server，1.24.0）', () => {
       reason: 'None',
       startUs: '2000000',
       endUs: '4000000',
-      proposed: { targetLineId: lineIds[0], indicatorContainerId: indicator, durationUs: '2000000', origin: 'Generated' },
+      proposed: { targetLineId: lineIds[0], styleOverride: null, durationUs: '2000000', origin: 'Generated' },
       anchor: { timeUs: '4000000', usesLineTime: true },
     });
     expect(candidates.get(lineIds[1]!)).toMatchObject({ status: 'Skipped', reason: 'NotEligible' });
     expect(candidates.get(lineIds[2]!)).toMatchObject({ status: 'New', startUs: '12000000', endUs: '14000000' });
-
-    const missing = (await noop({ type: 'orchestration.previewLeadInGeneration', branchId: primary, settings: { ...settings, indicatorContainerId: null } })).leadInGenerationResult!;
-    expect(missing.candidates).toEqual([]);
-    expect(missing.diagnostics[0]).toMatchObject({ severity: 'Error' });
 
     await noop({ type: 'orchestration.applyLeadInGeneration', branchId: primary, settings, selectedLineIds: [] });
     const applied = await changes({ type: 'orchestration.applyLeadInGeneration', branchId: primary, settings, selectedLineIds: [lineIds[0]!] });
@@ -179,7 +176,7 @@ describe('编排补齐（真实 Server，1.24.0）', () => {
     const leadIns = (await program()).leadIns!;
     expect(leadIns).toHaveLength(1);
     expect(leadIns[0]).toMatchObject({ targetLineId: lineIds[0], origin: 'Generated', startUs: '2000000', endUs: '4000000' });
-    generated = leadIns[0]!.id;
+    const generated = leadIns[0]!.id;
 
     candidates = byLine((await noop({ type: 'orchestration.previewLeadInGeneration', branchId: primary, settings })).leadInGenerationResult!.candidates);
     expect(candidates.get(lineIds[0]!)).toMatchObject({ status: 'Preserved', existing: { id: generated } });
@@ -194,72 +191,25 @@ describe('编排补齐（真实 Server，1.24.0）', () => {
     expect(await program()).toMatchObject({ leadIns: [{ id: generated }], leadInGeneration: settings });
   });
 
-  it('标记：增加（后端给 ID）、改字、完整排序、均匀排列；外观覆盖与倒计时外观；拒绝不改工程', async () => {
-    const box = await node(indicator);
-    expect(box.content).toMatchObject({ attachmentMode: 'CueTargetText', appearance: { opacity: 1, pending: { strokes: [], shadow: null } } });
-    const added = await changes({ type: 'orchestration.addMark', containerId: indicator, text: '★' });
-    expect(added.leadInResult).toMatchObject({ operation: 'addMark', indicatorContainerId: indicator, changed: true });
-    const mark = added.leadInResult!.markNodeIds![0]!;
-    let marks = (await node(indicator)).content!.markNodeIds!;
-    expect(marks).toHaveLength(4);
-    expect(marks[3]).toBe(mark);
-    expect((await node(mark)).content).toEqual({ text: '★', appearanceOverride: [] });
+  it('默认样式更新、单条整体覆写、清除覆写，且样式操作保持原结构', async () => {
+    const nodes = [...(await read()).byId.keys()];
+    const style = LEAD_IN_STYLE_PRESETS[3].style;
+    const setStyle = { type: 'orchestration.setProgramLeadInStyle', branchId: primary, style } as const;
+    expect((await changes(setStyle)).leadInResult).toEqual({ operation: 'setProgramLeadInStyle', branchId: primary, changed: true });
+    expect((await program()).leadInStyle).toEqual(style);
+    await noop(setStyle);
 
-    await changes({ type: 'orchestration.setMarkText', nodeId: marks[0]!, text: '３' });
-    expect((await node(marks[0]!)).content!.text).toBe('３');
-    const reversed = [...marks].reverse();
-    expect((await changes({ type: 'orchestration.reorderMarks', containerId: indicator, orderedIds: reversed })).leadInResult!.markNodeIds).toEqual(reversed);
-    await noop({ type: 'orchestration.reorderMarks', containerId: indicator, orderedIds: reversed });
-    await changes({ type: 'orchestration.spaceMarks', containerId: indicator });
-    await noop({ type: 'orchestration.spaceMarks', containerId: indicator });
-    const model = await read();
-    expect(reversed.map((m) => model.byId.get(m)!.placement.x)).toEqual([0.125, 0.375, 0.625, 0.875]);
-    expect(reversed.map((m) => model.byId.get(m)!.referenceRect.widthRatio)).toEqual([0.25, 0.25, 0.25, 0.25]);
-
-    await changes({ type: 'orchestration.setMarkAppearance', nodeId: mark, changes: [{ property: 'opacity', value: 0.5 }] });
-    expect((await node(mark)).content!.appearanceOverride).toEqual([{ property: 'opacity', value: 0.5 }]);
-    await changes({ type: 'orchestration.setMarkAppearance', nodeId: mark, changes: [] });
-    expect((await node(mark)).content!.appearanceOverride).toEqual([]);
-    const appearance = { ...(await node(indicator)).content!.appearance!, opacity: 0.6 };
-    await changes({ type: 'orchestration.setCountdownAppearance', containerId: indicator, appearance: appearance as never });
-    expect((await node(indicator)).content!.appearance).toEqual(appearance);
-    await noop({ type: 'orchestration.setCountdownAppearance', containerId: indicator, appearance: appearance as never });
-
-    const before = current();
-    expect(await rejected({ type: 'orchestration.setMarkText', nodeId: mark, text: '  ' })).toMatchObject({ status: 400 });
-    expect(await rejected({ type: 'orchestration.reorderMarks', containerId: indicator, orderedIds: reversed.slice(1) })).toMatchObject({ status: 422, failureCode: 'PresentationInvalid' });
-    expect(await rejected({ type: 'orchestration.setMarkAppearance', nodeId: mark, changes: [{ property: 'scale', value: 2 }] })).toMatchObject({ status: 400 });
-    expect(current()).toBe(before);
-    // 删除标记用 removeNode。
-    await changes({ type: 'orchestration.removeNode', nodeId: mark });
-    marks = (await node(indicator)).content!.markNodeIds!;
-    expect(marks).toEqual(reversed.slice(1));
-  });
-
-  it('附着方式：跟着文字↔固定在父级（后端换算位置）；同方式 no-op；不是这个前奏的提示组 422', async () => {
-    const cue = await node(indicator);
-    const fixed = await changes({ type: 'orchestration.setLeadInAttachment', branchId: primary, leadInId: generated, containerId: indicator, mode: 'FixedParent' });
-    expect(fixed.propertiesResult).toEqual({ operation: 'setLeadInAttachment', nodeId: indicator, branchId: primary, changed: true });
-    const parented = await node(indicator);
-    expect(parented.content!.attachmentMode).toBe('FixedParent');
-    // 换成固定在父级时，位置按真实文字参考换算成父级里的坐标（画面上不动）。
-    expect(parented.placement).toMatchObject({ anchor: cue.placement.anchor, y: 0.5 });
-    expect(parented.placement.x).toBeGreaterThan(0);
-    await noop({ type: 'orchestration.setLeadInAttachment', branchId: primary, leadInId: generated, containerId: indicator, mode: 'FixedParent' });
-    await changes({ type: 'orchestration.setLeadInAttachment', branchId: primary, leadInId: generated, containerId: indicator, mode: 'CueTargetText' });
-    expect(await node(indicator)).toMatchObject({ placement: cue.placement, content: { attachmentMode: 'CueTargetText' } });
-    const p = await program();
-    // R8 已在 1.24.1 修复：容器不是这个前奏的提示组时带 ContainerInvalid 与字段；前奏不存在是 TargetStale。
-    expect(await rejected({ type: 'orchestration.setLeadInAttachment', branchId: primary, leadInId: generated, containerId: p.defaultContainerId, mode: 'FixedParent' })).toMatchObject({
-      status: 422,
-      failureCode: 'ContainerInvalid',
-      field: 'command.containerId',
-    });
-    expect(await rejected({ type: 'orchestration.setLeadInAttachment', branchId: primary, leadInId: 'lead-in/missing', containerId: indicator, mode: 'FixedParent' })).toMatchObject({
-      status: 422,
-      failureCode: 'TargetStale',
-      field: 'command.leadInId',
-    });
+    const cue = (await program()).leadIns![0]!;
+    expect(cue.styleOverride).toBeNull();
+    const override = normalizeLeadInStylePatch(style, { shape: { kind: 'Text', markTexts: ['三', '二', '一'] }, appearance: { mode: 'Custom' } });
+    await changes(updateLeadInCommand(primary, cue, { styleOverride: override }));
+    const overridden = (await program()).leadIns![0]!;
+    expect(overridden).toMatchObject({ origin: 'Manual', styleOverride: override });
+    await noop(updateLeadInCommand(primary, overridden, { styleOverride: override }));
+    await changes(updateLeadInCommand(primary, overridden, { styleOverride: null }));
+    expect((await program()).leadIns![0]?.styleOverride).toBeNull();
+    expect((await program()).leadInStyle).toEqual(style);
+    expect([...(await read()).byId.keys()]).toEqual(nodes);
   });
 
   it('节点模板目标：静态模板可以用于编排节点（含后代）；文本单元类模板不行；撤销移除分配', async () => {

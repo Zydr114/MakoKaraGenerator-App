@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { LyricBranchSummary, OrchestrationClip, OrchestrationLeadIn, OrchestrationNode, OrchestrationProgram } from '../../protocol';
+import type { LyricBranchSummary, OrchestrationClip, OrchestrationLeadIn, OrchestrationNode, OrchestrationProgram, ProjectCommandType } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
@@ -26,7 +26,7 @@ import {
   type OrchestrationModel,
 } from '../model/orchestration';
 import { clipLabel, mergedRangeText, splitParts } from '../model/orchestration-clip-members';
-import { appliedText, DEFAULT_MARK_COUNT, DEFAULT_MARK_TEXT, leadInEditBlock, leadInsOf, leadInSpan, lineNumberText } from '../model/orchestration-lead-ins';
+import { appliedText, leadInEditBlock, leadInsOf, leadInSpan, lineNumberText } from '../model/orchestration-lead-ins';
 import { slotSequenceBlock, toSeconds } from '../model/orchestration-properties';
 import { formatTime } from '../model/time';
 import type { EditorSession } from '../session/editor-session';
@@ -42,16 +42,7 @@ import { Group, InspectorHead, Note, Row, ToolButton } from '../workspace/panel'
 import type { OrchestrationState, OrchestrationStore } from './orchestration-store';
 import { clipBands, clipColors } from './clip-bands';
 import { ClipMemberButtons, ClipMembersDialog, SplitClipDialog, type ClipMemberActions } from './ClipMemberViews';
-import {
-  AddLeadInDialog,
-  CountdownSections,
-  GenerateLeadInsDialog,
-  LeadInInspector,
-  MarkSection,
-  type LeadInActions,
-  type MarkActions,
-  type PresentationActions,
-} from './LeadInViews';
+import { AddLeadInDialog, GenerateLeadInsDialog, LeadInInspector, ProgramLeadInInspector, type LeadInActions } from './LeadInViews';
 import { LineInspector, LinesSummary, type LineActions } from './LineInspector';
 import { NewClipDialog } from './NewClipDialog';
 import { QuickLayoutDialog } from './QuickLayoutDialog';
@@ -82,16 +73,7 @@ const PROPERTY_COMMANDS = [
   'orchestration.setSlotAnimation',
   'orchestration.setProgramAnimationPolicy',
 ] as const;
-const LEAD_IN_COMMANDS = [
-  'orchestration.createCountdown',
-  'orchestration.createLeadIn',
-  'orchestration.updateLeadIn',
-  'orchestration.deleteLeadIn',
-  'orchestration.deleteLeadInAndExclude',
-  'orchestration.previewLeadInGeneration',
-  'orchestration.applyLeadInGeneration',
-] as const;
-const MARK_COMMANDS = ['orchestration.addMark', 'orchestration.setMarkText', 'orchestration.reorderMarks', 'orchestration.spaceMarks'] as const;
+const GENERATION_COMMANDS = ['orchestration.setLeadInGeneration', 'orchestration.previewLeadInGeneration', 'orchestration.applyLeadInGeneration'] as const;
 const LINE_COMMANDS = ['orchestration.setLineLocalTransform'] as const;
 const TIMELINE_HELP = '点选句子（Shift／Ctrl 扩展成连续几句）· 行轨空白处拖动框选 · 点片段轨、前奏轨选片段、前奏';
 
@@ -225,102 +207,52 @@ export function OrchestrationPage(props: {
       return result;
     },
   };
-  // 前奏提示（G23）：工程只读、后端没开放、来源不支持时不可用，写明原因。
   const readOnly = state.summary.isReadOnly;
   const [addLeadIn, setAddLeadIn] = useState<{ lineId?: string } | undefined>();
   const [generateOpen, setGenerateOpen] = useState(false);
+  const leadInBranchBlock = !program ? NO_PROGRAM : leadInEditBlock(branch, program);
+  const leadInReadOnly = readOnly ? '工程只读，不能编辑前奏。' : undefined;
+  const leadInBusy = !!view.busy || view.status !== 'ready' || state.pendingCommands > 0;
+  const leadInDialogBlock = view.status === 'error'
+    ? view.error ?? '无法读取编排结构。'
+    : leadInBusy && !view.busy ? '正在更新编排结构…' : undefined;
+  const leadInBlock = (type: ProjectCommandType, unavailable: string) =>
+    leadInReadOnly ?? leadInBranchBlock ?? (session.supportsCommand(type) ? undefined : unavailable);
   const leadInActions: LeadInActions = {
-    block: !program
-      ? NO_PROGRAM
-      : readOnly
-        ? '工程只读，不能编辑前奏提示。'
-        : !LEAD_IN_COMMANDS.every((type) => session.supportsCommand(type))
-          ? '后端没有开放前奏提示。'
-          : leadInEditBlock(branch, program),
-    busy: !!view.busy,
+    createBlock: leadInBlock('orchestration.createLeadIn', '后端没有开放前奏创建。'),
+    updateBlock: leadInBlock('orchestration.updateLeadIn', '后端没有开放前奏修改。'),
+    deleteBlock: leadInBlock('orchestration.deleteLeadIn', '后端没有开放前奏删除。'),
+    excludeBlock: leadInBlock('orchestration.deleteLeadInAndExclude', '后端没有开放删除并排除。'),
+    generationBlock: leadInReadOnly ?? leadInBranchBlock ?? (GENERATION_COMMANDS.every((type) => session.supportsCommand(type)) ? undefined : '后端没有开放自动生成。'),
+    styleBlock: leadInReadOnly ?? (!program ? NO_PROGRAM : session.supportsCommand('orchestration.setProgramLeadInStyle') ? undefined : '后端没有开放前奏样式编辑。'),
+    busy: leadInBusy,
     onAdd: (lineId) => setAddLeadIn(lineId ? { lineId } : {}),
     onGenerate: () => setGenerateOpen(true),
+    onShowStyle: () => store.selectLeadInStyle(),
     onUpdate: async (leadIn, patch, done) => {
       const result = await store.updateLeadIn(view.branchId, leadIn, patch);
       if (result === 'applied') toast(done, undo);
-      return result;
     },
     onDelete: async (leadIn, exclude) => {
       const text = lineNumberText(lines, leadIn.targetLineId);
-      if ((await store.deleteLeadIn(view.branchId, leadIn.id, exclude)) === 'applied') toast(exclude ? `已删除${text}的前奏，自动生成不会再加这一句` : `已删除${text}的前奏`, undo);
-    },
-    onAttachment: async (branchId, leadIn, mode) => {
-      const result = await store.setLeadInAttachment(branchId, leadIn.id, leadIn.indicatorContainerId, mode);
-      if (result === 'applied') {
-        toast(
-          mode === 'CueTargetAboveStart'
-            ? '提示组已改为放在目标句首字上方'
-            : mode === 'FixedParent'
-              ? '提示组已改为固定在父级'
-              : '提示组已改为跟着目标句的文字',
-          undo,
-        );
-        return undefined;
+      if ((await store.deleteLeadIn(view.branchId, leadIn.id, exclude)) === 'applied') {
+        toast(exclude ? `已删除并排除${text}的前奏` : `已删除${text}的前奏`, undo);
       }
-      if (result === 'failed') return session.state.notice?.message ?? '附着方式没有修改成功。';
-      return undefined;
-    },
-    onSelect: (branchId, id) => {
-      if (branchId !== view.branchId) store.setBranch(branchId);
-      store.selectLeadIn(id);
-    },
-    onSelectNode: (id) => store.select(id),
-  };
-  const attachmentBlock = readOnly ? '工程只读，不能切换附着方式。' : !session.supportsCommand('orchestration.setLeadInAttachment') ? '后端没有开放附着方式。' : undefined;
-  const countdownBlock = readOnly ? '工程只读，不能新建提示组。' : !session.supportsCommand('orchestration.createCountdown') ? '后端没有开放前奏提示组。' : undefined;
-  const modernDefaults = session.supportsCommand('orchestration.setCountdownPresentation');
-  const countdownPresentation: PresentationActions = {
-    block: readOnly ? '工程只读，不能修改提示组图形与动画。' : !modernDefaults ? '后端没有开放提示组图形与动画。' : undefined,
-    busy: !!view.busy,
-    onShape: async (containerId, shape, done) => {
-      const result = await store.setCountdownPresentation(containerId, { shape });
-      if (result === 'applied') toast(done, undo);
-      return result;
-    },
-    onAnimation: async (containerId, animation, done) => {
-      const result = await store.setCountdownPresentation(containerId, { animation });
-      if (result === 'applied') toast(done, undo);
-      return result;
     },
   };
-  const createCountdown = async (): Promise<{ containerId: string } | { error: string }> => {
-    if (!program) return { error: NO_PROGRAM };
-    const outcome = await store.createCountdown(program.rootContainerId, '', DEFAULT_MARK_COUNT, { modernDefaults });
-    if (outcome.result === 'failed') return { error: outcome.error };
-    toast('已新建提示组“前奏提示”', undo);
-    return { containerId: outcome.containerId };
-  };
-  const previewGeneration = useCallback((settings: Parameters<OrchestrationStore['previewGeneration']>[1]) => void store.previewGeneration(view.branchId, settings), [store, view.branchId]);
+  const previewGeneration = useCallback((settings: Parameters<OrchestrationStore['previewGeneration']>[1]) => void store.previewGeneration(view.branchId, settings), [store, view.branchId, view.revision]);
   const closeGenerate = () => {
     setGenerateOpen(false);
     store.endGenerationPreview();
   };
-  const marks: MarkActions = {
-    block: readOnly ? '工程只读，不能编辑标记。' : !MARK_COMMANDS.every((type) => session.supportsCommand(type)) ? '后端没有开放标记编辑。' : undefined,
-    busy: !!view.busy,
-    onText: async (id, text) => {
-      if ((await store.setMarkText(id, text)) === 'applied') toast(`标记已改为“${text}”`, undo);
-    },
-    onAdd: async (containerId) => {
-      if ((await store.addMark(containerId, DEFAULT_MARK_TEXT)) === 'applied') toast('已加标记', undo);
-    },
-    onSpace: async (containerId) => {
-      const result = await store.spaceMarks(containerId);
-      if (result === 'applied') toast('已均匀排列标记', undo);
-      else if (result === 'unchanged') toast('已经是均匀排列');
-    },
-    structureBlock: structure.block,
-    blocks: structure.blocks,
-    onReorder: structure.onReorder,
-    onRemove: structure.onRemove,
-  };
-  const linesOf = (branchId: string) => state.linesByBranch[branchId] ?? [];
   const selectedLeadIn = view.selectedLeadInId ? program?.leadIns?.find((l) => l.id === view.selectedLeadInId) : undefined;
+  const syncLineId = selectedLeadIn?.targetLineId
+    ?? (state.branchId === view.branchId ? state.selection?.lineId : undefined)
+    ?? lines.find(isTimed)?.id
+    ?? lines[0]?.id;
+  const readLyricAppearance = store.canReadLeadInLyricAppearance
+    ? (current: Parameters<OrchestrationStore['readLeadInLyricAppearance']>[2]) => store.readLeadInLyricAppearance(view.branchId, syncLineId, current)
+    : undefined;
 
   // 句子（G24）：本句微调与进入动画。有句子焦点、只选了一句时属性区显示这一句，画布上可以拖动它。
   const lineActions: LineActions = {
@@ -460,15 +392,28 @@ export function OrchestrationPage(props: {
         label: '属性',
         content: (
           <div className="orch-insp">
-            {selectedLeadIn && view.model && program ? (
+            {view.leadInStyleFocus && program ? (
+              <ProgramLeadInInspector
+                key={program.branchId}
+                program={program}
+                branchName={branchName}
+                block={leadInActions.styleBlock}
+                busy={leadInActions.busy}
+                readLyricAppearance={readLyricAppearance}
+                onChange={async (style) => {
+                  const result = await store.setProgramLeadInStyle(program.branchId, style);
+                  if (result === 'applied') toast('已修改默认前奏样式', undo);
+                }}
+              />
+            ) : selectedLeadIn && program ? (
               <LeadInInspector
-                model={view.model}
+                key={selectedLeadIn.id}
                 program={program}
                 leadIn={selectedLeadIn}
                 lines={lines}
                 branchName={branchName}
                 actions={leadInActions}
-                attachmentBlock={attachmentBlock}
+                readLyricAppearance={readLyricAppearance}
               />
             ) : view.selectedClipId && view.model && program && clips.some((c) => c.id === view.selectedClipId) ? (
               <ClipInspector
@@ -495,7 +440,7 @@ export function OrchestrationPage(props: {
                 actions={lineActions}
                 leadIns={
                   program && !leadInEditBlock(branch, program)
-                    ? { block: leadInActions.block, onAdd: (lineId) => leadInActions.onAdd(lineId), onSelect: (leadIn) => store.selectLeadIn(leadIn.id) }
+                    ? { block: leadInActions.createBlock, busy: leadInActions.busy, onAdd: (lineId) => leadInActions.onAdd(lineId), onSelect: (leadIn) => store.selectLeadIn(leadIn.id) }
                     : undefined
                 }
                 onSeek={(us) => audio?.seek(us)}
@@ -508,11 +453,6 @@ export function OrchestrationPage(props: {
                 branches={branches}
                 actions={structure}
                 properties={properties}
-                leadIns={leadInActions}
-                attachmentBlock={attachmentBlock}
-                presentation={countdownPresentation}
-                marks={marks}
-                linesOf={linesOf}
                 onSelect={(id) => store.select(id)}
               />
             )}
@@ -572,13 +512,11 @@ export function OrchestrationPage(props: {
       />
       <AddLeadInDialog
         open={!!addLeadIn}
-        model={view.model}
         program={program}
         lines={lines}
         selected={addLeadIn?.lineId ? [addLeadIn.lineId] : view.lineIds}
         busy={!!view.busy}
-        createBlock={countdownBlock}
-        onCreateCountdown={createCountdown}
+        block={leadInActions.createBlock ?? leadInDialogBlock}
         onCreate={async (leadIn) => {
           const outcome = await store.createLeadIn(view.branchId, leadIn);
           if (outcome.result === 'failed') return outcome.error;
@@ -590,13 +528,11 @@ export function OrchestrationPage(props: {
       />
       <GenerateLeadInsDialog
         open={generateOpen}
-        model={view.model}
         program={program}
         lines={lines}
-        preview={view.generationPreview?.branchId === view.branchId ? view.generationPreview : undefined}
+        preview={view.generationPreview?.branchId === view.branchId && view.generationPreview.revision === view.revision ? view.generationPreview : undefined}
         busy={!!view.busy}
-        createBlock={countdownBlock}
-        onCreateCountdown={createCountdown}
+        block={leadInActions.generationBlock ?? leadInDialogBlock}
         onPreview={previewGeneration}
         onApply={async (settings, selected, result) => {
           const outcome = await store.applyGeneration(view.branchId, settings, selected);
@@ -668,16 +604,7 @@ export function OrchestrationPage(props: {
         selectedId={view.selectedId}
         branchName={branchNameOf}
         busy={!!view.busy}
-        countdown={session.supportsCommand('orchestration.createCountdown')}
         onCreate={async (node) => {
-          if (node.kind === 'countdown') {
-            const created = await store.createCountdown(node.parentId, node.name, node.count, { select: true, modernDefaults });
-            if (created.result === 'failed') return created.error;
-            setNewNodeOpen(false);
-            const name = node.name.trim();
-            toast(`已新建前奏提示组${name ? `“${name}”` : ''}（${node.count} 个标记）`, undo);
-            return undefined;
-          }
           const outcome = await store.createNode(node);
           if (outcome.result === 'failed') return outcome.error;
           setNewNodeOpen(false);
@@ -711,17 +638,12 @@ export function OrchestrationPage(props: {
 
 // ── 属性 ──
 
-/** 节点的属性（W4 设计 §12、§13、§14.6）：名称、位置与变换、参考框、内部布局与槽位、调度与动画、提示组与标记、来源。 */
+/** 节点的属性（W4 设计 §12、§13、§14.6）：名称、位置与变换、参考框、内部布局与槽位、调度与动画、来源。 */
 function NodeInspector(props: {
   view: OrchestrationState;
   branches: LyricBranchSummary[];
   actions: StructureActions;
   properties: PropertyActions;
-  leadIns: LeadInActions;
-  attachmentBlock: string | undefined;
-  presentation: PresentationActions;
-  marks: MarkActions;
-  linesOf: (branchId: string) => readonly EditorLine[];
   onSelect: (id: string) => void;
 }) {
   const { view, actions, properties } = props;
@@ -785,21 +707,6 @@ function NodeInspector(props: {
         />
       )}
       {layout?.slotAnimation && <SlotAnimationSection key={`slots-${node.id}`} node={node} animation={layout.slotAnimation} actions={properties} />}
-      {node.contentKind === 'countdownSequence' && (
-        <CountdownSections
-          model={model}
-          node={node}
-          lines={props.linesOf}
-          branchName={sourceName}
-          actions={props.leadIns}
-          attachmentBlock={props.attachmentBlock}
-          presentation={props.presentation}
-          marks={props.marks}
-          onSelectNode={props.onSelect}
-        />
-      )}
-      {model.markOf.has(node.id) && <MarkSection model={model} node={node} marks={props.marks} />}
-
       {program && (
         <Group title="来源">
           <dl className="dl info-list">

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
-import type { LyricBranchSummary, OrchestrationNode, PresetApplication, SceneTextAppearance, StaticMaterial, TemplateLibraryId } from '../../protocol';
+import type { LyricBranchSummary, PresetApplication, TemplateLibraryId } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import { templateFacts } from '../connection';
 import { NoAudioBar } from '../audio/NoAudioBar';
@@ -28,7 +28,7 @@ import { BRANCH_ROLE_TEXT } from '../model/branches';
 import { isTimed, stepToken, type EditorLine, type Selection } from '../model/lyrics';
 import { clipName, clipsOf, lineRange, lineRangeText, nodeName, programOfNode, roleText, structureSections, type OrchestrationModel } from '../model/orchestration';
 import { applicationNames, type ApplicationIndex, applicationsOn, nodeScopeOf, updateSource } from '../model/preset-applications';
-import { overrideRows, sceneAppearanceRows, type OverrideRow } from '../model/style-overrides';
+import { overrideRows, type OverrideRow } from '../model/style-overrides';
 import { sourceGroups, sourceTarget, sourceText, STYLE_PROPERTY_TEXT, type SourceContext } from '../model/style-sources';
 import { clipBands, clipColors } from '../orchestration/clip-bands';
 import type { OrchestrationState, OrchestrationStore } from '../orchestration/orchestration-store';
@@ -51,7 +51,6 @@ import { WorkLayout } from '../workspace/WorkLayout';
 import { isEditing } from '../workspace/Workspace';
 import { ApplicationsPanel, type ApplicationActions } from './ApplicationsPanel';
 import type { AppearanceState, AppearanceStore } from './appearance-store';
-import { CountdownAppearanceEditor } from './CountdownAppearanceEditor';
 import { TemplatePicker, type TemplateChoice } from './TemplatePicker';
 import './appearance.css';
 
@@ -116,8 +115,6 @@ export function AppearancePage(props: {
   /** 选择器打开时先选中的模板（从样式库返回时）。 */
   const [pickInitial, setPickInitial] = useState<TemplateChoice | null>(null);
   const canApply = session.supportsCommand('presetApplications.apply') && !state.summary.isReadOnly;
-  const canEditCountdown = session.supportsCommand('orchestration.setCountdownAppearance') && !state.summary.isReadOnly;
-  const canSyncCountdown = session.supports('project-sessions.style.read') || store.canReadSources;
   const canvasWidth = state.settings?.canvasWidth;
   const canvasHeight = state.settings?.canvasHeight;
   const previewSize = useMemo(() => fitPreviewSize(canvasWidth, canvasHeight), [canvasWidth, canvasHeight]);
@@ -316,18 +313,6 @@ export function AppearancePage(props: {
               onSourcesOpen={(open) => store.setSourcesOpen(open)}
               onRetrySources={() => store.reloadResolved()}
               onPickSource={(target) => store.setTargets([target])}
-              countdownEdit={{
-                enabled: canEditCountdown,
-                canSyncLyric: canSyncCountdown,
-                onChange: async (containerId, appearance) => {
-                  const result = await store.setCountdownAppearance(containerId, appearance);
-                  if (result === 'applied') toast('已更新提示组外观', { label: '撤销', run: props.onUndo });
-                },
-                onSyncLyric: async (containerId) => {
-                  const result = await store.syncCountdownWithLyricStyle(containerId);
-                  if (result === 'applied') toast('已同步当前歌词配色到提示组', { label: '撤销', run: props.onUndo });
-                },
-              }}
               copy={copySource && { blocked: copySource.blocked, busy: copying || libraries.busy || !copySource.libraryId, copying, run: () => void editCopy() }}
             />
           </div>
@@ -366,7 +351,7 @@ export function AppearancePage(props: {
       <TemplatePicker
         open={picking}
         initialChoice={pickInitial}
-        targetKind={sampleKeyOf(view.targets[0], model)}
+        targetKind={sampleKeyOf(view.targets[0])}
         countText={targetCountText(view.targets, model)}
         targetPath={describeTargets(view.targets, state.branches, state.linesByBranch, model)}
         branches={branches}
@@ -545,7 +530,7 @@ function toggled(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
 type ObjectView = 'structure' | 'clips';
 
 /**
- * 编排对象（W7 设计 §2.7）：按来源分节（只有一个来源时不写来源行），“结构”是结构树形状的容器、组、槽位、前奏提示组和标记，
+ * 编排对象（W7 设计 §2.7）：按来源分节（只有一个来源时不写来源行），“结构”是结构树形状的容器、组、槽位，
  * “片段”是片段的名称和句子范围。节点一次只选一个；片段可以在同一来源里加选、连选。
  */
 function ObjectSections(props: {
@@ -621,7 +606,6 @@ function ObjectSections(props: {
                         icon={nodeIcon(model, node)}
                         label={nodeName(model, node)}
                         title={roleText(model, node)}
-                        sub={node.contentKind === 'textMark' ? node.content?.text || undefined : undefined}
                         rowClass="object-row"
                         assigned={assigned}
                         target={target}
@@ -827,12 +811,6 @@ function Inspector(props: {
   onSourcesOpen: (open: boolean) => void;
   onRetrySources: () => void;
   onPickSource: (target: AppearanceTarget) => void;
-  countdownEdit: {
-    enabled: boolean;
-    canSyncLyric: boolean;
-    onChange: (containerId: string, appearance: SceneTextAppearance<StaticMaterial>) => Promise<void>;
-    onSyncLyric: (containerId: string) => Promise<void>;
-  };
   /** “在样式库中编辑副本”；目标上没有直接分配时没有。 */
   copy: { blocked: string | undefined; busy: boolean; copying: boolean; run: () => void } | undefined;
 }) {
@@ -859,8 +837,8 @@ function Inspector(props: {
           actions={props.actions}
           onRetry={props.onRetryApplications}
         />
-        {first?.kind === 'node' && node && node.contentKind !== 'textMark' && (
-          <ScopeSwitch node={node} includeDescendants={first.includeDescendants} disabled={busy} onChange={props.onIncludeDescendants} />
+        {first?.kind === 'node' && node && (
+          <ScopeSwitch includeDescendants={first.includeDescendants} disabled={busy} onChange={props.onIncludeDescendants} />
         )}
         <div className="btnrow">
           <Button variant="tonal" size="sm" icon={direct.length > 0 ? 'swap_horiz' : 'style'} isDisabled={busy} onPress={props.onPick}>
@@ -888,13 +866,7 @@ function Inspector(props: {
       </Group>
 
       {kind === 'clip' || kind === 'node' ? (
-        <ObjectAppearance
-          node={node}
-          kind={kind}
-          multiple={targets.length > 1}
-          busy={!!view.applying}
-          countdownEdit={props.countdownEdit}
-        />
+        <ObjectAppearance kind={kind} />
       ) : (
         <DirectOverrides kind={kind} multiple={targets.length > 1} inspect={view.inspect} onRetry={props.onRetry} />
       )}
@@ -989,15 +961,14 @@ function StyleSources(props: {
 }
 
 /**
- * 节点的应用范围（W7 设计 §2.7）：默认包括里面的句子（提示组是里面的标记）；关掉时分配只作用于节点本身。
+ * 节点的应用范围（W7 设计 §2.7）：默认包括里面的句子；关掉时分配只作用于节点本身。
  * 只影响下一次试看和应用，已有的分配在上面写明它的范围。
  */
-function ScopeSwitch(props: { node: OrchestrationNode; includeDescendants: boolean; disabled: boolean; onChange: (value: boolean) => void }) {
-  const countdown = props.node.contentKind === 'countdownSequence';
+function ScopeSwitch(props: { includeDescendants: boolean; disabled: boolean; onChange: (value: boolean) => void }) {
   return (
     <div className="scope-switch">
-      <Switch label={countdown ? '包括里面的标记' : '包括里面的句子'} checked={props.includeDescendants} disabled={props.disabled} onChange={props.onChange} />
-      {!props.includeDescendants && <Note>{countdown ? '只作用于提示组本身，不影响里面的标记。' : '只作用于容器本身，不影响里面的歌词文字。'}</Note>}
+      <Switch label="包括里面的句子" checked={props.includeDescendants} disabled={props.disabled} onChange={props.onChange} />
+      {!props.includeDescendants && <Note>只作用于容器本身，不影响里面的歌词文字。</Note>}
     </div>
   );
 }
@@ -1028,50 +999,10 @@ function DirectOverrides(props: { kind: AppearanceTarget['kind']; multiple: bool
   );
 }
 
-/**
- * 编排对象自己的外观（W7 设计 §2.8）：前奏提示组的完整外观和标记的覆盖只读显示；要改它们，把模板分配到提示组或标记上。
- * 片段、容器和组没有自己的外观。
- */
-function ObjectAppearance(props: {
-  node: OrchestrationNode | undefined;
-  kind: 'clip' | 'node';
-  multiple: boolean;
-  busy: boolean;
-  countdownEdit: {
-    enabled: boolean;
-    canSyncLyric: boolean;
-    onChange: (containerId: string, appearance: SceneTextAppearance<StaticMaterial>) => Promise<void>;
-    onSyncLyric: (containerId: string) => Promise<void>;
-  };
-}) {
-  const { node } = props;
-  if (props.kind === 'clip' || !node || (node.contentKind !== 'countdownSequence' && node.contentKind !== 'textMark')) {
-    return (
-      <Group title="自己的外观" className="direct-overrides">
-        <Note>{props.multiple ? '选中一个目标时显示。' : props.kind === 'clip' ? '片段没有自己的外观，里面的句子按分配和上一层显示。' : '容器和组没有自己的外观，外观全部来自模板分配。'}</Note>
-      </Group>
-    );
-  }
-  const countdown = node.contentKind === 'countdownSequence';
-  if (countdown && !props.multiple && props.countdownEdit.enabled) {
-    return (
-      <CountdownAppearanceEditor
-        key={node.id}
-        containerId={node.id}
-        appearance={node.content?.appearance}
-        disabled={!props.countdownEdit.enabled}
-        busy={props.busy}
-        canSyncLyric={props.countdownEdit.canSyncLyric}
-        onChange={(appearance) => void props.countdownEdit.onChange(node.id, appearance)}
-        onSyncLyric={() => void props.countdownEdit.onSyncLyric(node.id)}
-      />
-    );
-  }
-  const rows = countdown ? (node.content?.appearance ? sceneAppearanceRows(node.content.appearance) : []) : overrideRows(node.content?.appearanceOverride ?? []);
+function ObjectAppearance({ kind }: { kind: 'clip' | 'node' }) {
   return (
-    <Group title={countdown ? '提示组外观 · 只读' : '标记的覆盖 · 只读'} className="direct-overrides">
-      {rows.length > 0 ? <OverrideList rows={rows} /> : <Note>{countdown ? '读模型里没有提示组外观。' : '没有覆盖：外观来自提示组和模板分配。'}</Note>}
-      <Note>{countdown ? '提示组当前只读（工程只读或后端未开放直接修改）；也可通过上方模板分配覆盖。' : '单个标记可在“编排”页改文字，这里显示只读覆盖；要批量改外观请选中所属提示组。'}</Note>
+    <Group title="外观来源" className="direct-overrides">
+      <Note>{kind === 'clip' ? '片段内的歌词按模板分配与上层样式显示。' : '编排节点的外观由模板分配决定。'}</Note>
     </Group>
   );
 }

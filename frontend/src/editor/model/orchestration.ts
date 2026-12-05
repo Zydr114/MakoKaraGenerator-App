@@ -8,7 +8,6 @@ import type {
   CreateNodeKind,
   LyricBranchTimingMode,
   OrchestrationClip,
-  OrchestrationLeadInCommand,
   OrchestrationNode,
   OrchestrationProgram,
   OrchestrationStructureCommand,
@@ -16,7 +15,7 @@ import type {
   Revision,
 } from '../../protocol';
 
-export type NodeRole = 'group' | 'container' | 'slot' | 'content';
+export type NodeRole = 'group' | 'container' | 'slot';
 
 export interface OrchestrationModel {
   revision: Revision;
@@ -27,8 +26,6 @@ export interface OrchestrationModel {
   programByBranch: ReadonlyMap<string, OrchestrationProgram>;
   /** 槽位 ID → 所属容器与序号（从 1 开始，按轮换顺序）。 */
   slotOf: ReadonlyMap<string, { containerId: string; index: number }>;
-  /** 前奏标记 ID → 所属提示组与序号（从 1 开始，按标记顺序，G23）。 */
-  markOf: ReadonlyMap<string, { containerId: string; index: number }>;
   /** 从任何来源的根都走不到的节点里，最上层的那些（它们的子树一并显示）。 */
   orphans: readonly OrchestrationNode[];
 }
@@ -42,8 +39,6 @@ export function buildOrchestration(response: ProjectOrchestrationResponse): Orch
   }
   const slotOf = new Map<string, { containerId: string; index: number }>();
   for (const node of response.nodes) node.layout?.slotIds.forEach((id, i) => slotOf.set(id, { containerId: node.id, index: i + 1 }));
-  const markOf = new Map<string, { containerId: string; index: number }>();
-  for (const node of response.nodes) node.content?.markNodeIds?.forEach((id, i) => markOf.set(id, { containerId: node.id, index: i + 1 }));
 
   // 从各来源的根往下走；父子关系有环时靠 reachable 截断。
   const reachable = new Set<string>();
@@ -73,7 +68,6 @@ export function buildOrchestration(response: ProjectOrchestrationResponse): Orch
     programs: response.programs,
     programByBranch: new Map(response.programs.map((p) => [p.branchId, p])),
     slotOf,
-    markOf,
     orphans,
   };
 }
@@ -81,20 +75,16 @@ export function buildOrchestration(response: ProjectOrchestrationResponse): Orch
 export function nodeRole(model: OrchestrationModel, node: OrchestrationNode): NodeRole {
   if (model.slotOf.has(node.id)) return 'slot';
   if (node.layout) return 'container';
-  if (node.contentKind) return 'content';
   return 'group';
 }
 
 const LAYOUT_TEXT: Record<string, string> = { Auto: '自动布局', SlotSequence: '轮换' };
 
-/** 角色徽标：组、自动布局、轮换·N、槽位；前奏提示组写“前奏·N”，标记写“标记”，其他内容节点写它的类型；未知的布局类型原样显示。 */
+/** 角色徽标：组、自动布局、轮换·N、槽位；未知的布局类型原样显示。 */
 export function roleText(model: OrchestrationModel, node: OrchestrationNode): string {
   switch (nodeRole(model, node)) {
     case 'slot':
       return '槽位';
-    case 'content':
-      if (node.contentKind === 'countdownSequence') return `前奏·${node.content?.markNodeIds?.length ?? 0}`;
-      return node.contentKind === 'textMark' ? '标记' : node.contentKind!;
     case 'group':
       return '组';
     case 'container': {
@@ -118,9 +108,7 @@ export function nodeName(model: OrchestrationModel, node: OrchestrationNode): st
   if (model.programs.some((p) => p.defaultContainerId === node.id || `${p.rootContainerId}/regular` === node.id)) return '常规';
   const slot = model.slotOf.get(node.id);
   if (slot) return `槽位 ${slot.index}`;
-  const mark = model.markOf.get(node.id);
-  if (mark) return `标记 ${mark.index}`;
-  return { group: '未命名组', container: '未命名容器', content: '未命名内容', slot: '槽位' }[nodeRole(model, node)];
+  return { group: '未命名组', container: '未命名容器', slot: '槽位' }[nodeRole(model, node)];
 }
 
 /** 节点所在的来源程序：沿父级走到顶，顶上是哪个程序的根。 */
@@ -163,13 +151,13 @@ export function containersOf(model: OrchestrationModel, program: OrchestrationPr
 }
 
 /**
- * 结构树里的子节点顺序：轮换容器的槽位按轮换顺序、提示组的标记按标记顺序排在前面，其余子节点按读模型顺序在后（W4 设计 §12.4）。
+ * 结构树里的子节点顺序：轮换容器的槽位按轮换顺序排在前面，其余子节点按读模型顺序在后（W4 设计 §12.4）。
  * 命令里的同级清单仍用读模型的原顺序（model.children）。
  */
 export function orderedChildren(model: OrchestrationModel, id: string): OrchestrationNode[] {
   const raw = model.children.get(id) ?? [];
   const node = model.byId.get(id);
-  const first = node?.layout?.slotIds ?? node?.content?.markNodeIds ?? [];
+  const first = node?.layout?.slotIds ?? [];
   if (first.length === 0) return [...raw];
   const ordered = first.flatMap((child) => raw.filter((n) => n.id === child));
   return [...ordered, ...raw.filter((n) => !first.includes(n.id))];
@@ -562,7 +550,7 @@ export function defaultClipContainer(model: OrchestrationModel, program: Orchest
 
 /** 普通组：没有布局、没有内容、不是槽位。新建和移动只放进普通组或画布根层。 */
 export function isPlainGroup(model: OrchestrationModel, node: OrchestrationNode): boolean {
-  return !node.layout && !node.contentKind && !model.slotOf.has(node.id);
+  return !node.layout && !model.slotOf.has(node.id);
 }
 
 export function isProgramRoot(model: OrchestrationModel, id: string): boolean {
@@ -583,11 +571,11 @@ export function subtreeIds(model: OrchestrationModel, id: string): string[] {
   return result;
 }
 
-/** 节点被谁用着：来源的根、默认容器、片段的目标容器、前奏的提示容器。 */
+/** 节点被谁用着：来源的根、默认容器、片段的目标容器。 */
 export interface NodeReference {
-  kind: 'root' | 'default' | 'clips' | 'leadIns';
+  kind: 'root' | 'default' | 'clips';
   program: OrchestrationProgram;
-  /** clips／leadIns 的个数。 */
+  /** clips 的个数。 */
   count?: number;
 }
 
@@ -598,8 +586,6 @@ export function referencesOf(model: OrchestrationModel, id: string): NodeReferen
     if (program.defaultContainerId === id) refs.push({ kind: 'default', program });
     const clips = (program.clips ?? []).filter((c) => c.containerId === id).length;
     if (clips > 0) refs.push({ kind: 'clips', program, count: clips });
-    const leadIns = (program.leadIns ?? []).filter((l) => l.indicatorContainerId === id).length;
-    if (leadIns > 0) refs.push({ kind: 'leadIns', program, count: leadIns });
   }
   return refs;
 }
@@ -615,8 +601,6 @@ function referenceText(ref: NodeReference, branchName: BranchName): string {
       return `${source}的默认容器`;
     case 'clips':
       return `${source}的 ${ref.count} 个片段的目标容器`;
-    case 'leadIns':
-      return `${source}的 ${ref.count} 个前奏的提示容器`;
   }
 }
 
@@ -629,7 +613,6 @@ export function removeBlock(model: OrchestrationModel, id: string, branchName: B
     const source = branchName(ref.program.branchId) ?? ref.program.branchId;
     if (ref.kind === 'default') return `它是${source}的默认容器：先把默认容器改到别的容器。`;
     if (ref.kind === 'clips') return `有 ${ref.count} 个片段以它为目标容器：先删除这些片段或改目标容器。`;
-    if (ref.kind === 'leadIns') return `有 ${ref.count} 个前奏用它提示：先删除这些前奏。`;
   }
   for (const descendant of subtreeIds(model, id).slice(1)) {
     const ref = referencesOf(model, descendant)[0];
@@ -637,8 +620,6 @@ export function removeBlock(model: OrchestrationModel, id: string, branchName: B
   }
   const slot = model.slotOf.get(id);
   if (slot && model.byId.get(slot.containerId)?.layout?.slotIds.length === 1) return '轮换至少要有一个槽位。';
-  const mark = model.markOf.get(id);
-  if (mark && model.byId.get(mark.containerId)?.content?.markNodeIds?.length === 1) return '提示组至少要有一个标记。';
   return undefined;
 }
 
@@ -648,10 +629,10 @@ export function copyBlock(model: OrchestrationModel, id: string): string | undef
   return isProgramRoot(model, id) ? '来源的根不能复制：副本会成为不属于任何来源的节点。' : undefined;
 }
 
-/** 副本的名称：“原名 副本”；没有名称的槽位和标记仍不命名（按序号显示）。 */
+/** 副本的名称：“原名 副本”；没有名称的槽位仍不命名（按序号显示）。 */
 export function copyName(model: OrchestrationModel, node: OrchestrationNode): string | null {
   if (node.name) return `${node.name} 副本`;
-  if (model.slotOf.has(node.id) || model.markOf.has(node.id)) return null;
+  if (model.slotOf.has(node.id)) return null;
   return `${nodeName(model, node)} 副本`;
 }
 
@@ -660,7 +641,6 @@ export function moveBlock(model: OrchestrationModel, id: string): string | undef
   if (!model.byId.has(id)) return '这个节点已经不在了。';
   if (isProgramRoot(model, id)) return '来源的根固定在画布根层。';
   if (model.slotOf.has(id)) return '槽位只能在它的轮换里调整顺序。';
-  if (model.markOf.has(id)) return '标记只能留在它的提示组里。';
   return undefined;
 }
 
@@ -680,7 +660,7 @@ export function moveTargets(model: OrchestrationModel, id: string, candidates: r
 }
 
 /**
- * 上移、下移（W4 设计 §12.4、§14.6）：槽位按轮换顺序（reorderSlots），标记按提示组里的顺序（reorderMarks），
+ * 上移、下移（W4 设计 §12.4、§14.6）：槽位按轮换顺序（reorderSlots），
  * 其他节点在同级里（reorderChildren，完整的同级清单）。轮换容器下的非槽位子节点只和非槽位的兄弟交换；
  * 画布根层只和其他不属于来源的节点交换。不能移动时返回原因。
  */
@@ -688,7 +668,7 @@ export function reorderPlan(
   model: OrchestrationModel,
   id: string,
   delta: -1 | 1,
-): { command: OrchestrationStructureCommand | OrchestrationLeadInCommand } | { block: string } {
+): { command: OrchestrationStructureCommand } | { block: string } {
   const node = model.byId.get(id);
   if (!node) return { block: '这个节点已经不在了。' };
   if (isProgramRoot(model, id)) return { block: '来源之间的上下层次不在这里调整。' };
@@ -704,16 +684,10 @@ export function reorderPlan(
     const next = swap(slotIds, slotIds);
     return next ? { command: { type: 'orchestration.reorderSlots', containerId: slot.containerId, orderedIds: next } } : { block: delta < 0 ? '已经是第一个槽位。' : '已经是最后一个槽位。' };
   }
-  const mark = model.markOf.get(id);
-  if (mark) {
-    const markIds = model.byId.get(mark.containerId)?.content?.markNodeIds ?? [];
-    const next = swap(markIds, markIds);
-    return next ? { command: { type: 'orchestration.reorderMarks', containerId: mark.containerId, orderedIds: next } } : { block: delta < 0 ? '已经是第一个标记。' : '已经是最后一个标记。' };
-  }
   const parent = node.parentId ? model.byId.get(node.parentId) : undefined;
   const siblings = parent ? (model.children.get(parent.id) ?? []).map((n) => n.id) : [...model.byId.values()].filter((n) => !n.parentId).map((n) => n.id);
   const subset = parent
-    ? siblings.filter((x) => !model.slotOf.has(x) && !model.markOf.has(x))
+    ? siblings.filter((x) => !model.slotOf.has(x))
     : siblings.filter((x) => !isProgramRoot(model, x));
   const next = swap(siblings, subset);
   return next ? { command: { type: 'orchestration.reorderChildren', parentId: parent?.id ?? null, orderedIds: next } } : { block: delta < 0 ? '已经在最前。' : '已经在最后。' };

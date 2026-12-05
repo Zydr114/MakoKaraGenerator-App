@@ -8,7 +8,6 @@ import {
   type StyleStroke,
   type StyleTypography,
 } from '../../protocol';
-import { DEFAULT_SCENE_TEXT_APPEARANCE, toStaticSceneAppearance } from '../model/style-overrides';
 import {
   DEFAULT_GLOW,
   DEFAULT_SHADOW,
@@ -61,19 +60,17 @@ const FOLLOW_OPTIONS = [
 
 const percent = (value: number) => `${Math.round(value * 100)}%`;
 
-/** 前奏提示组独立双态外观编辑器（字形排版、待唱未到与已过两态、透明度，以及一键同步歌词配色）。 */
+/** 前奏独立双态外观编辑器。 */
 export function CountdownAppearanceEditor(props: {
-  containerId: string;
-  appearance: SceneTextAppearance | null | undefined;
+  appearance: SceneTextAppearance<StaticMaterial>;
   disabled: boolean;
-  busy: boolean;
+  syncing: boolean;
+  syncError: string | undefined;
   canSyncLyric: boolean;
   onChange: (next: SceneTextAppearance<StaticMaterial>) => void;
   onSyncLyric: () => void;
 }) {
-  const { containerId, disabled, busy } = props;
-  const locked = disabled || busy;
-  const current = props.appearance ? toStaticSceneAppearance(props.appearance) : DEFAULT_SCENE_TEXT_APPEARANCE;
+  const { disabled: locked, appearance: current } = props;
   const t = current.typography;
   const weights = [...new Set([100, 200, 300, 400, 500, 600, 700, 800, 900, t.fontWeight])].sort((a, b) => a - b);
 
@@ -95,20 +92,20 @@ export function CountdownAppearanceEditor(props: {
   const elapsedGlow = current.elapsed.glow.kind === 'set' ? current.elapsed.glow.value : null;
 
   return (
-    <div className="countdown-appearance" data-container-id={containerId}>
-      <Group title="提示组外观" className="countdown-appearance-group">
-        <div className="countdown-appearance-bar">
-          <Button variant="tonal" size="sm" icon="autorenew" isDisabled={locked || !props.canSyncLyric} onPress={props.onSyncLyric}>
+    <div className="lead-in-appearance">
+      <Group title="独立外观" className="lead-in-appearance-group">
+        <div className="lead-in-appearance-bar">
+          <Button variant="tonal" size="sm" icon="autorenew" isDisabled={!props.canSyncLyric || (locked && !props.syncing)} isPending={props.syncing} onPress={props.onSyncLyric}>
             同步当前歌词配色
           </Button>
         </div>
-        <Note>提示组拥有独立的待唱/已过配色、描边与字体，不会隐式继承主歌词预设；需要一致配色时可随时同步。</Note>
+        {props.syncError && <Note error>{props.syncError}</Note>}
       </Group>
 
-      <Group title="字体与透明" className="countdown-appearance-group">
+      <Group title="字体与透明" className="lead-in-appearance-group">
         <AppearanceRow label="字体">
           <FontPicker
-            label="提示组字体"
+            label="前奏字体"
             className="font-family"
             value={t.fontFamilyName}
             placeholder="后端默认字体"
@@ -160,12 +157,12 @@ export function CountdownAppearanceEditor(props: {
         </div>
         <div className="ctl-row">
           <span className="sub-lbl">整体透明度</span>
-          <InlineSlider label="提示组透明度" value={current.opacity} min={0} max={1} step={0.01} format={percent} disabled={locked} onCommit={(opacity) => commit({ opacity })} />
+          <InlineSlider label="独立外观不透明度" value={current.opacity} min={0} max={1} step={0.01} format={percent} disabled={locked} onCommit={(opacity) => commit({ opacity })} />
         </div>
         <FontCheck typography={t} />
       </Group>
 
-      <Group title="未到（待唱状态）" className="countdown-appearance-group">
+      <Group title="未到（待唱状态）" className="lead-in-appearance-group">
         <MaterialRow label="未到填充" material={current.pending.fill} disabled={locked} onChange={(fill) => commitPending({ fill })} />
         <AppearanceRow label="未到描边">
           <Select<'on' | 'off'>
@@ -205,7 +202,7 @@ export function CountdownAppearanceEditor(props: {
         />
       </Group>
 
-      <Group title="已过（点亮 / 填充状态）" className="countdown-appearance-group">
+      <Group title="已过（点亮 / 填充状态）" className="lead-in-appearance-group">
         <MaterialRow label="已过填充" material={current.elapsed.fill} disabled={locked} onChange={(fill) => commitElapsed({ fill })} />
         <AppearanceRow label="已过描边">
           <Select<'follow' | 'on' | 'off'>
@@ -271,9 +268,9 @@ export function CountdownAppearanceEditor(props: {
 
 function AppearanceRow(props: { label: string; children: ReactNode }) {
   return (
-    <div className="countdown-field">
+    <div className="lead-in-field">
       <span className="sub-lbl">{props.label}</span>
-      <div className="countdown-field-body">{props.children}</div>
+      <div className="lead-in-field-body">{props.children}</div>
     </div>
   );
 }
@@ -282,7 +279,7 @@ function MaterialRow(props: { label: string; material: StaticMaterial; disabled:
   const { label, material, disabled, onChange } = props;
   return (
     <AppearanceRow label={label}>
-      <div className="countdown-ctl-line">
+      <div className="lead-in-ctl-line">
         <Select
           label={`${label}类型`}
           labelPlacement="none"
@@ -404,7 +401,7 @@ function ShadowEditor(props: {
   };
   return (
     <AppearanceRow label={props.label}>
-      <div className="countdown-ctl-line">
+      <div className="lead-in-ctl-line">
         <Select
           label={`${props.label}开关`}
           labelPlacement="none"
@@ -478,7 +475,7 @@ function GlowEditor(props: {
   const editable = value === 'on' ? props.glow : null;
   return (
     <AppearanceRow label={props.label}>
-      <div className="countdown-ctl-line">
+      <div className="lead-in-ctl-line">
         <Select
           label={`${props.label}开关`}
           labelPlacement="none"

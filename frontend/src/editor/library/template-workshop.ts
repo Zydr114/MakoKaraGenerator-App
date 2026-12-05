@@ -60,7 +60,6 @@ const TARGET_LABEL: Record<string, string> = {
   branch: '来源',
   clip: '片段',
   group: '组',
-  mark: '标记',
   token: '文本单元',
 };
 

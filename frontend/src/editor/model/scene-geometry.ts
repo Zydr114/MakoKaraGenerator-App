@@ -68,7 +68,7 @@ export function ratioDelta(reference: GeometryReference, dx: number, dy: number)
   return { dx: localX / reference.width, dy: localY / reference.height };
 }
 
-const INK_KINDS = new Set(['line', 'ruby', 'mark']);
+const INK_KINDS = new Set(['line', 'ruby']);
 const FRAME_KINDS = new Set(['container', 'slot']);
 
 function hasInk(e: SceneMeasurementElement): boolean {
@@ -84,7 +84,6 @@ function frameOf(e: SceneMeasurementElement | undefined): Quad | undefined {
  * 墨迹属于哪个节点：标记就是它自己；句子和注音沿测量的父级往上，找到第一个在结构里的节点（句子所在的容器或槽位）。
  */
 function inkOwner(e: SceneMeasurementElement, byId: ReadonlyMap<string, SceneMeasurementElement>, model: OrchestrationModel): string | undefined {
-  if (e.kind === 'mark') return model.byId.has(e.id) ? e.id : undefined;
   const seen = new Set<string>();
   for (let parentId = e.parentId; parentId && !seen.has(parentId); parentId = byId.get(parentId)?.parentId) {
     if (model.byId.has(parentId)) return parentId;
@@ -156,13 +155,13 @@ function lineElement(measurement: SceneMeasurement, model: OrchestrationModel, l
 }
 
 /**
- * 双击选中句子（W4 设计 §14.8）：命中句子或它的注音的墨迹（后画的在上面，先查）；标记和布局参考的代表文字不算。
+ * 双击选中句子（W4 设计 §14.8）：命中句子或它的注音的墨迹（后画的在上面，先查）；布局参考的代表文字不算。
  */
 export function hitLine(measurement: SceneMeasurement, model: OrchestrationModel, point: GeometryPoint): LineRef | undefined {
   const byId = new Map(measurement.elements.map((e) => [e.id, e]));
   for (let i = measurement.elements.length - 1; i >= 0; i--) {
     let e: SceneMeasurementElement | undefined = measurement.elements[i]!;
-    if (!hasInk(e) || e.kind === 'mark' || !quads(e.worldCorners).some((q) => pointInQuad(point, q))) continue;
+    if (!hasInk(e) || !quads(e.worldCorners).some((q) => pointInQuad(point, q))) continue;
     // 注音沿父级找到它的句子。
     const seen = new Set<string>();
     while (e && e.kind !== 'line' && e.parentId && !seen.has(e.id)) {

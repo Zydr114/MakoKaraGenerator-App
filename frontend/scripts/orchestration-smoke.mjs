@@ -16,16 +16,14 @@
 // → 属性（G21）：改 Y 和参考框的宽，安全区不合法写明原因，动画改成静态（这时默认容器不能改成轮换）再改回，改成轮换（3 个槽位），
 //   同时最多显示 1、出现时机，改回自动布局（槽位留作子节点），再改成轮换时复用，默认容器是轮换时动画不能改静态，
 //   布局参考模式每个槽位一句代表文字、点文字选中槽位，连续撤销回到原样
-// → 前奏提示（G23）：新建提示组，添加前奏（放不下时写明原因），时长、停用、启用、改名，附着方式切换再切回（画面不动），删除，
-//   自动生成（预演不改工程、改设置重新预演、只应用勾选的句子、设置保存、删除并不再自动生成后是“已排除”），
-//   标记改字、加、上移、均匀排列、删到只剩一个
+// → 内联前奏：默认样式与预设、添加前奏、单条覆写与恢复、自动生成预演与应用、删除并排除
 // → 句子（G24）：时间轴上点一句，改 X 偏移→清除；开启工程默认进入动画（句子开头的帧变化），本句单独设置再关掉；
 //   画布上单击文字仍选中容器、双击选中这一句、拖动改本句偏移；连续撤销回到原样
 // → 片段成员（第八批）：第 2～3 句的片段调整成第 2～4 句（相同时不能调整），从第 3 句拆开（预填播放头所在句），
 //   拆出的片段扩到原段外时写明原因，选中第 3～4 句的片段与前一个合并，和没有调度上下文的片段不能合并；连续撤销回到原样
 // → 加一个翻译来源后编排结构按新修订重读，新来源有自己的程序（R4 已修复），它的快速布局和片段编辑不可用并写明原因（R7）→ 撤销后新来源消失。
 //
-// 控件按 ARIA 角色和可访问名称找（scripts/ui-query.mjs）；结构树的行、片段与前奏列表、槽位与标记按 data-* 找，检查器的路径在 .ihead 的 data-path 上。
+// 控件按 ARIA 角色和可访问名称找（scripts/ui-query.mjs）；结构树的行、片段与前奏列表、槽位按 data-* 找，检查器的路径在 .ihead 的 data-path 上。
 // 前提：pnpm dev:backend 与 pnpm dev 都在运行。
 // 用法：node scripts/orchestration-smoke.mjs [--url http://localhost:5173] [--screenshot out.png] [--headed]
 
@@ -113,7 +111,7 @@ const PRELUDE = `
   const field = (label, scope = '.orch-insp') => __ui.find('textbox', label, false, scope);
   const fieldValue = (label, scope) => field(label, scope)?.value;
   const help = (el) => el?.closest('.tf')?.querySelector('.help')?.textContent ?? '';
-  const selectText = (label, scope = '.orch-insp') => __ui.find('select', label, false, scope)?.querySelector('.select-value')?.textContent.trim();
+  const selectText = (label, scope = '.orch-insp') => __ui.find('select', label, false, scope)?.querySelector('.select-value')?.innerText.trim();
   const selectEnabled = (label, scope = '.orch-insp') => { const el = __ui.find('select', label, false, scope); return !!el && !__ui.disabled(el); };
   const button = (name, scope) => __ui.find('button', name, false, scope);
   const enabled = (name, scope) => { const b = button(name, scope); return !!b && !__ui.disabled(b); };
@@ -139,7 +137,6 @@ const PRELUDE = `
   });
   const leadInRows = () => [...document.querySelectorAll('.lead-in-list [role=row]')].filter((r) => r.querySelector('.lead-in')).map((r) => ({ id: r.querySelector('.lead-in')?.dataset.leadInId, text: sq(r.textContent), off: r.classList.contains('is-off') }));
   const slotRows = () => [...(insp()?.querySelectorAll('.slot[data-slot-id]') ?? [])].map((r) => ({ id: r.dataset.slotId, name: r.querySelector('.slot-name').textContent }));
-  const markIds = () => [...(insp()?.querySelectorAll('.mark-row') ?? [])].map((r) => r.dataset.markId);
   const effective = () => insp()?.querySelector('.line-animation-effective')?.textContent ?? '';
   const reasons = () => [...(insp()?.querySelectorAll('.clip-member-reasons li') ?? [])].map((li) => li.textContent);
   const toast = () => document.querySelector('.toast-region .toast-text')?.textContent ?? '';
@@ -1001,12 +998,7 @@ try {
   const restored = await page.eval(js(`return [fieldValue('Y', '.node-placement'), fieldValue('宽'), fieldValue('最大宽度')].join('/');`));
   check(frameAfterProperties === canvasFrame && restored === '50/100/90', `Ctrl+Z ${propertySteps} 次：属性回到原样（Y/宽/最大宽度 ${restored}），帧与开始时相同`);
 
-  // 7f. 前奏提示（G23）与句子（G24），第七批 §14.10
-  //     新建提示组→添加前奏（3 秒放不下写明原因、修订不变；0.4 秒成功，列表与前奏轨出现，帧变化）→时长、停用、启用、改名
-  //     →附着方式改成固定在父级再改回（画面不动）→删除→自动生成（默认 3 秒第 1 句跳过；改成 0.4 秒后新增；应用；设置保存）
-  //     →删除并不再自动生成，再预演是“已排除”→标记：改字、加、上移、均匀排列、删到只剩一个
-  //     →本句微调：时间轴上点第 2 句，改 X 偏移、清除→进入动画：开启工程默认，本句单独设置再关掉
-  //     →画布：单击文字选中容器，双击选中这一句，拖动改本句偏移→连续撤销回到原样
+  // 7f. 内联前奏与本句微调、画布选择及拖动
   const timeLabel = (t) => `0:${t.toFixed(3).padStart(6, '0')}`;
   const frameAt = async (t) => {
     if (!(await page.eval(js(`return previewTitle().includes('· ${timeLabel(t)}');`)))) {
@@ -1018,40 +1010,18 @@ try {
   const leadStart = rev;
   const frameLeadBefore = await frameAt(0.3);
 
-  // 新建前奏提示组（新建对话框）
-  await clickRow(page, '画面');
-  await page.waitFor(js(`return path() === '主歌词 / 画面';`), '选中画面');
-  await ui.click(page, 'button', '新建…');
-  await ui.waitDialog(page, '新建');
-  await ui.choose(page, '种类', '前奏提示组', { scope: '@dialog' });
-  await page.waitFor(js(`return !!field('标记数', '@dialog') && fieldValue('名称', '@dialog') === '前奏提示';`), '换成前奏提示组');
-  const countdownPrefill = await page.eval(js(`return { parent: selectText('放在', '@dialog'), marks: fieldValue('标记数', '@dialog') };`));
-  await ui.clickInDialog(page, '新建');
-  rev++;
-  await page.waitFor(atRevision(`rows().find((r) => r.name === '前奏提示')?.selected === true`), '新建提示组并选中', 10_000);
-  const countdown = await page.eval(
-    js(`const all = rows(); const i = all.findIndex((r) => r.name === '前奏提示'); const marks = [];
-      for (let j = i + 1; j < all.length && all[j].level > all[i].level; j++) marks.push(all[j].name);
-      return { role: all[i].role, marks, path: path(), titles: groupTitles(), snack: snack('已新建前奏提示组“前奏提示”（3 个标记）') };`),
-  );
-  check(
-    countdownPrefill.parent === '主歌词 / 画面' &&
-      countdownPrefill.marks === '3' &&
-      countdown.marks.length === 3 &&
-      countdown.path === '主歌词 / 画面 / 前奏提示' &&
-      countdown.titles.includes('前奏 · 0 个') &&
-      countdown.titles.includes('标记 · 3 个') &&
-      countdown.snack,
-    `新建前奏提示组：放在“${countdownPrefill.parent}”、标记数预填 3，一条历史；结构树出现“前奏提示”（${countdown.role}）和三个标记（${countdown.marks.join('、')}），属性区有“前奏”“标记 · 3 个”两组`,
-  );
-
-  // 添加前奏：歌词分配下面换成前奏列表→添加前奏；3 秒放不下（第 1 句 0.5 秒起唱），0.4 秒可以
+  // 默认样式入口与预设立即生效。
+  const nodeIds = await page.eval(js(`return rows().map((row) => row.id);`));
   await ui.click(page, 'button', '前奏 0', { scope: '.assign-panels' });
   await page.waitFor(`!!document.querySelector('.lead-in-list') && !document.querySelector('.clip-list')`, '前奏列表展开');
-  const leadPanel = await page.eval(js(`return { panels: panels(), empty: document.querySelector('.lead-in-list .list-empty')?.textContent ?? '' };`));
+  await ui.click(page, 'button', '默认前奏样式', { scope: '.lead-in-list' });
+  await page.waitFor(js(`return path() === '主歌词 / 前奏 / 默认前奏样式' && selectText('图形') === '音量柱' && fieldValue('单元数量') === '4';`), '显示默认前奏样式');
+  await ui.click(page, 'button', '渐进音量柱', { scope: '.lead-in-style' });
+  rev++;
+  await page.waitFor(atRevision(`selectText('动画模式') === '闪烁后连续扫色' && !!field('羽化比例')`), '应用渐进音量柱预设');
   await ui.click(page, 'button', '添加前奏', { scope: '.lead-in-list' });
   await ui.waitDialog(page, '添加前奏');
-  const leadPrefill = await page.eval(js(`return { target: selectText('目标句', '@dialog'), indicator: selectText('提示组', '@dialog'), seconds: fieldValue('时长', '@dialog') };`));
+  const leadPrefill = await page.eval(js(`return { target: selectText('目标句', '@dialog'), seconds: fieldValue('时长', '@dialog') };`));
   if (!leadPrefill.target?.startsWith('第 1 句')) {
     const first = (await selectOptions(page, '目标句', '@dialog')).find((o) => o.text.startsWith('第 1 句'));
     await ui.choose(page, '目标句', first.text, { scope: '@dialog' });
@@ -1059,25 +1029,22 @@ try {
   await ui.clickInDialog(page, '添加前奏');
   await page.waitFor(js(`return dialogError() !== '';`), '放不下时写明原因', 10_000);
   const conflict = await page.eval(js(`return { error: dialogError(), open: !!dlg(), revision: Number(revision()) };`));
-  check(
-    leadPanel.panels[1]?.text === '前奏 0' && leadPanel.panels[1].checked && leadPanel.empty.includes('还没有前奏提示') && leadPrefill.indicator === '前奏提示' && leadPrefill.seconds === '3',
-    `前奏列表：为空，与片段列表只显示一个；添加前奏对话框预填“${leadPrefill.target}”、提示组“${leadPrefill.indicator}”、${leadPrefill.seconds} 秒`,
-  );
-  check(conflict.open && conflict.error.includes('放不下') && conflict.revision === rev, `3 秒放不下：对话框不关，写明原因（${conflict.error}），修订不变`);
+  check(leadPrefill.seconds === '4' && conflict.open && conflict.error.includes('放不下') && conflict.revision === rev,
+    `添加前奏默认 4 秒，时长放不下时保留对话框与工程修订（${conflict.error}）`);
   await ui.fill(page, '时长', '0.4', { scope: '@dialog' });
   await ui.clickInDialog(page, '添加前奏');
   rev++;
-  await page.waitFor(atRevision(`leadInRows().length === 1 && snack('已为第 1 句添加前奏') && path() === '主歌词 / 前奏提示 / 第 1 句'`), '添加前奏', 10_000);
+  await page.waitFor(atRevision(`leadInRows().length === 1 && snack('已为第 1 句添加前奏') && path() === '主歌词 / 前奏 / 第 1 句'`), '添加前奏', 10_000);
   const addedLeadIn = await page.eval(js(`return { row: leadInRows()[0], panel: panels()[1]?.text };`));
   const frameLeadAfter = await frameAt(0.3);
   // 前奏轨：先选别的，再点前奏轨上的这一段
   await clickRow(page, '画面');
   await page.waitFor(js(`return path() === '主歌词 / 画面';`), '选中画面');
   await clickTimeline(page, 0.3, 'leadIns');
-  await page.waitFor(js(`return path() === '主歌词 / 前奏提示 / 第 1 句';`), '点前奏轨选中前奏', 10_000);
+  await page.waitFor(js(`return path() === '主歌词 / 前奏 / 第 1 句';`), '点前奏轨选中前奏', 10_000);
   check(
     addedLeadIn.row.text.includes('第 1 句') &&
-      addedLeadIn.row.text.includes('0:00.100～0:00.500') &&
+      addedLeadIn.row.text.includes('0:00.100–0:00.500') &&
       addedLeadIn.row.text.includes('0.4 秒') &&
       addedLeadIn.row.text.includes('手工') &&
       addedLeadIn.panel === '前奏 1' &&
@@ -1088,7 +1055,7 @@ try {
   // 前奏属性：时长、停用、启用、改名
   await commit(page, '时长', '0.3', '.lead-in-inspector');
   rev++;
-  await page.waitFor(atRevision(`snack('已调整前奏') && leadInRows()[0]?.text.includes('0.3 秒') && leadInRows()[0].text.includes('0:00.200～0:00.500')`), '改前奏时长', 10_000);
+  await page.waitFor(atRevision(`snack('已调整前奏时长') && leadInRows()[0]?.text.includes('0.3 秒') && leadInRows()[0].text.includes('0:00.200–0:00.500')`), '改前奏时长', 10_000);
   await ui.setChecked(page, 'switch', '启用', false, { scope: '.lead-in-inspector' });
   rev++;
   await page.waitFor(atRevision(`snack('已停用前奏') && leadInRows()[0]?.off && leadInRows()[0].text.includes('已停用')`), '停用前奏', 10_000);
@@ -1097,36 +1064,34 @@ try {
   await page.waitFor(atRevision(`snack('已启用前奏') && leadInRows()[0] && !leadInRows()[0].off`), '启用前奏', 10_000);
   await commit(page, '名称', '开场', '.lead-in-inspector');
   rev++;
-  await page.waitFor(atRevision(`snack('前奏已改名为“开场”') && leadInRows()[0]?.text.includes('“开场”')`), '前奏改名', 10_000);
-  check(true, '前奏属性：时长改成 0.3 秒（时间 0:00.200～0:00.500）、停用（列表标“已停用”）、启用、改名“开场”，各一条历史');
+  await page.waitFor(atRevision(`snack('前奏已改名为“开场”') && leadInRows()[0]?.text.includes('开场')`), '前奏改名', 10_000);
+  check(true, '前奏属性：时长改成 0.3 秒（时间 0:00.200–0:00.500）、停用（列表标“已停用”）、启用、改名“开场”，各一条历史');
 
-  // 附着方式：固定在父级，再改回跟着文字；画面不动
-  const frameAttached = await frameAt(0.3);
-  await ui.choose(page, '提示组放在哪里', '固定在父级', { scope: '.lead-in-inspector' });
+  await ui.choose(page, '样式来源', '此条单独覆盖', { scope: '.lead-in-inspector' });
   rev++;
-  await page.waitFor(atRevision(`snack('提示组已改为固定在父级') && selectText('提示组放在哪里') === '固定在父级'`), '改成固定在父级', 10_000);
-  const frameFixed = await frameAt(0.3);
-  await ui.choose(page, '提示组放在哪里', '跟着目标句的文字', { scope: '.lead-in-inspector' });
+  await page.waitFor(atRevision(`leadInRows()[0]?.text.includes('独立样式') && selectText('动画模式') === '闪烁后连续扫色'`), '复制默认样式到单条前奏');
+  await ui.click(page, 'button', '倒数数字', { scope: '.lead-in-style' });
   rev++;
-  await page.waitFor(atRevision(`snack('提示组已改为跟着目标句的文字') && selectText('提示组放在哪里') === '跟着目标句的文字'`), '改回跟着文字', 10_000);
-  const frameReattached = await frameAt(0.3);
-  check(frameFixed === frameAttached && frameReattached === frameAttached, `附着方式：改成“固定在父级”再改回，各一条历史；位置由后端换算，0.3 秒处的帧都不变（${frameAttached}）`);
+  await page.waitFor(atRevision(`fieldValue('单元 1 文字') === '3' && fieldValue('单元 3 文字') === '1' && !field('柱高比')`), '文字预设显示相关控件');
+  await snapshot(page, 'lead-in-style');
+  await ui.choose(page, '样式来源', '跟随默认样式', { scope: '.lead-in-inspector' });
+  rev++;
+  await page.waitFor(atRevision(`!leadInRows()[0]?.text.includes('独立样式') && !document.querySelector('.lead-in-style')`), '清除前奏样式覆写');
 
-  // 删除（手工前奏没有“删除并不再自动生成”）
-  const noExclude = !(await ui.exists(page, 'button', '删除并不再自动生成', { scope: '.orch-insp' }));
   await ui.click(page, 'button', '删除前奏', { scope: '.orch-insp' });
   rev++;
-  await page.waitFor(atRevision(`snack('已删除第 1 句的前奏') && leadInRows().length === 0 && rows().some((r) => r.name === '前奏提示')`), '删除前奏', 10_000);
-  check(noExclude, '删除前奏：一条历史，提示组保留；手工前奏没有“删除并不再自动生成”');
+  await page.waitFor(atRevision(`snack('已删除第 1 句的前奏') && leadInRows().length === 0`), '删除前奏', 10_000);
+  const nodesAfter = await page.eval(js(`return rows().map((row) => row.id);`));
+  check(JSON.stringify(nodesAfter) === JSON.stringify(nodeIds), '添加、编辑和删除内联前奏时结构保持原样');
 
-  // 自动生成：默认 3 秒时第 1 句起唱前不够；改成 0.4 秒后新增
+  // 自动生成：默认 4 秒时第 1 句起唱前不够；改成 0.4 秒后新增
   const previewDone = js(`return !!dlg() && genSummary() !== '' && !genSummary().includes('正在');`);
   await ui.click(page, 'button', '自动生成…', { scope: '.lead-in-list' });
   await ui.waitDialog(page, '自动生成前奏');
   await page.waitFor(previewDone, '自动生成的预演', 15_000);
   const gen1 = await page.eval(js(`return { summary: genSummary(), rows: genRows(), gap: fieldValue('间奏阈值', '@dialog'), duration: fieldValue('提示时长', '@dialog'), revision: Number(revision()) };`));
   check(
-    gen1.gap === '8' && gen1.duration === '3' && gen1.summary === '跳过 4' && gen1.rows[0]?.text.includes('起唱前的时间不够一个提示时长') && gen1.rows[1]?.text.includes('不是开头') && gen1.revision === rev,
+    gen1.gap === '8' && gen1.duration === '4' && gen1.summary === '跳过 4' && gen1.rows[0]?.text.includes('起唱前的时间不够一个提示时长') && gen1.rows[1]?.text.includes('不是开头') && gen1.revision === rev,
     `自动生成：打开即预演（默认阈值 ${gen1.gap} 秒、时长 ${gen1.duration} 秒），${gen1.summary}；第 1 句起唱前不够、其余不是开头也没有长间奏；修订不变`,
   );
   await ui.fill(page, '提示时长', '0.4', { scope: '@dialog', enter: true });
@@ -1151,12 +1116,12 @@ try {
     `应用：一条历史，只加勾选的第 1 句（${generated.text}）；再打开时提示时长是保存下来的 ${saved} 秒`,
   );
 
-  // 删除并不再自动生成：再预演这一句是“已排除”
+  // 删除并排除：再预演这一句是“已排除”
   await ui.click(page, '.lead-in-list .lead-in', null);
-  await ui.wait(page, 'button', '删除并不再自动生成', { scope: '.orch-insp' });
-  await ui.click(page, 'button', '删除并不再自动生成', { scope: '.orch-insp' });
+  await ui.wait(page, 'button', '删除并排除', { scope: '.orch-insp' });
+  await ui.click(page, 'button', '删除并排除', { scope: '.orch-insp' });
   rev++;
-  await page.waitFor(atRevision(`snack('已删除第 1 句的前奏，自动生成不会再加这一句') && leadInRows().length === 0`), '删除并不再自动生成', 10_000);
+  await page.waitFor(atRevision(`snack('已删除并排除第 1 句的前奏') && leadInRows().length === 0`), '删除并排除', 10_000);
   await ui.click(page, 'button', '自动生成…', { scope: '.lead-in-list' });
   await ui.waitDialog(page, '自动生成前奏');
   await page.waitFor(previewDone, '排除后再预演', 15_000);
@@ -1165,39 +1130,9 @@ try {
   await ui.waitDialogClosed(page, '自动生成前奏');
   check(
     gen3.rows[0]?.text.includes('已排除') && gen3.excluded.includes('已排除 1 句') && gen3.unexclude && gen3.revision === rev,
-    `删除并不再自动生成：一条历史；再预演第 1 句是“已排除”（有“取消排除”），设置里写“已排除 1 句”`,
+    `删除并排除：一条历史；再预演第 1 句是“已排除”（有“取消排除”），设置里写“已排除 1 句”`,
   );
   await snapshot(page, 'lead-ins');
-
-  // 标记：改字、加、上移、均匀排列、删到只剩一个
-  await clickRow(page, '前奏提示');
-  await page.waitFor(js(`return path() === '主歌词 / 画面 / 前奏提示' && markIds().length === 3;`), '选中提示组');
-  await commit(page, '标记 1', '3');
-  rev++;
-  await page.waitFor(atRevision(`snack('标记已改为“3”')`), '改标记的字', 10_000);
-  await ui.click(page, 'button', '加标记', { scope: '.orch-insp' });
-  rev++;
-  await page.waitFor(atRevision(`snack('已加标记') && markIds().length === 4 && groupTitles().includes('标记 · 4 个')`), '加标记', 10_000);
-  const marksBefore = await page.eval(js(`return markIds();`));
-  await ui.click(page, 'button', '上移标记 2', { scope: '.orch-insp' });
-  rev++;
-  await page.waitFor(atRevision(`markIds()[0] === '${marksBefore[1]}' && markIds()[1] === '${marksBefore[0]}'`), '上移标记', 10_000);
-  await dismissToast(page);
-  await ui.click(page, 'button', '均匀排列', { scope: '.orch-insp' });
-  await page.waitFor(js(`return snack('已均匀排列标记') || snack('已经是均匀排列');`), '均匀排列', 10_000);
-  const spaced = await page.eval(js(`return snack('已均匀排列标记');`));
-  if (spaced) rev++;
-  await page.waitFor(js(`return Number(revision()) === ${rev};`), '均匀排列后的修订');
-  for (let n = 4; n > 1; n--) {
-    await ui.click(page, 'button', `删除标记 ${n}`, { scope: '.orch-insp' });
-    rev++;
-    await page.waitFor(atRevision(`markIds().length === ${n - 1}`), `删除标记（剩 ${n - 1} 个）`, 10_000);
-  }
-  const lastMark = await page.eval(js(`return { disabled: !enabled('删除标记 1', '.orch-insp'), title: toolTitle('删除标记 1'), titles: groupTitles() };`));
-  check(
-    spaced && lastMark.disabled && lastMark.title.includes('提示组至少要有一个标记') && lastMark.titles.includes('标记 · 1 个'),
-    `标记：改字、加标记、上移（顺序跟着变）、均匀排列、删除，各一条历史；只剩一个时不能删（${lastMark.title}）`,
-  );
 
   // 本句微调：时间轴上点第 2 句
   const frameLine = await frameAt(4.5);
@@ -1270,7 +1205,7 @@ try {
   await page.waitFor(js(`return rows().length === 2 && panels()[1]?.text === '前奏 0';`), '第七批回到原样', 10_000);
   const frameLeadUndone = await frameAt(0.3);
   const frameLineUndone = await frameAt(4.5);
-  check(frameLeadUndone === frameLeadBefore && frameLineUndone === frameLine, `Ctrl+Z ${leadSteps} 次：提示组、前奏与句子的改动都撤销，0.3 秒与 4.5 秒的帧与开始时相同`);
+  check(frameLeadUndone === frameLeadBefore && frameLineUndone === frameLine, `Ctrl+Z ${leadSteps} 次：前奏样式、前奏与句子的改动都撤销，0.3 秒与 4.5 秒的帧与开始时相同`);
   // 后面的步骤按第一批的选择与片段列表检查
   await clickRow(page, '常规');
   await page.waitFor(js(`return path() === '主歌词 / 画面 / 常规';`), '选中常规');

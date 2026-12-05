@@ -106,15 +106,13 @@ function nest(rows: StructureSection['rows']): TreeNode[] {
   return roots;
 }
 
-/** 节点图标：组、自动布局、轮换、槽位、前奏提示组、标记（稿件的结构树）。 */
+/** 节点图标：组、自动布局、轮换、槽位（稿件的结构树）。 */
 export function nodeIcon(model: OrchestrationModel, node: OrchestrationNode): IconName {
   switch (nodeRole(model, node)) {
     case 'slot':
       return 'crop_16_9';
     case 'container':
       return node.layout?.kind === 'SlotSequence' ? 'autorenew' : 'crop_free';
-    case 'content':
-      return node.contentKind === 'countdownSequence' ? 'pending' : 'radio_button_unchecked';
     case 'group':
       return 'layers';
   }
@@ -408,7 +406,7 @@ export function AssignmentSection(props: {
       {model && program && panel === 'clips' && (
         <ClipList model={model} clips={props.clips} lines={props.lines} colors={props.colors} selectedId={view.selectedClipId} actions={clipActions} onSelect={(id) => store.selectClip(id)} />
       )}
-      {model && program && panel === 'leadIns' && <LeadInList model={model} leadIns={props.leadIns} lines={props.lines} selectedId={view.selectedLeadInId} actions={props.leadInActions} onSelect={(id) => store.selectLeadIn(id)} />}
+      {model && program && panel === 'leadIns' && <LeadInList leadIns={props.leadIns} lines={props.lines} selectedId={view.selectedLeadInId} styleFocused={!!view.leadInStyleFocus} actions={props.leadInActions} onSelect={(id) => store.selectLeadIn(id)} />}
     </section>
   );
 }

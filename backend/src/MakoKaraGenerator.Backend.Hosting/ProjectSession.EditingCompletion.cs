@@ -62,10 +62,10 @@ public sealed partial class ProjectSession
         var tree = before.LyricPresentation.WithDefaultPrograms(before.Lyrics);
         var node = tree.FindNode(command.ContainerId!);
         if (node is null) { error = PropertiesStale("布局容器不存在。", "command.containerId"); return; }
-        if (node is not { Layout: { } layout, Content: null })
+        if (node is not { Layout: { } layout })
         { error = new(BackendErrorCode.CommandRejected, "目标必须是已有歌词布局容器。", "command.containerId", FailureCode: "ContainerInvalid"); return; }
         var selected = command.SlotIds!;
-        if (selected.Any(id => tree.FindNode(id) is not { Layout: null, Content: null, Attachment: null } child || child.ParentId != node.Id))
+        if (selected.Any(id => tree.FindNode(id) is not { Layout: null } child || child.ParentId != node.Id))
         { error = new(BackendErrorCode.CommandRejected, "槽位必须是该容器的已有直接普通子节点。", "command.slotIds", FailureCode: "ContainerInvalid"); return; }
         int addedCount = command.NewSlotCount!.Value;
         if (tree.Nodes.Length + addedCount > OrchestrationNodeCreationLimits.MaxNodes) throw new ReadModelBudgetExceededException();

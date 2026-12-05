@@ -10,7 +10,7 @@ public sealed class GlowSnapshotTests
     private static readonly GlowSpec Glow = new() { Color = new(10, 170, 250, 180), Opacity = .7f, BlurRadiusPx = 9, SpreadPx = 3 };
 
     [Fact]
-    public void 辉光完整值局部覆盖显式关闭与标记外观跨Worker源无损()
+    public void 辉光完整值局部覆盖显式关闭与前奏外观跨Worker源无损()
     {
         var source = Source();
         byte[] bytes = StaticProjectSnapshotCodec.Encode(source);
@@ -71,15 +71,21 @@ public sealed class GlowSnapshotTests
             Lyrics = source.Lyrics.ReplaceBranch(branch with { Lines = branch.Lines.SetItem(0, line) }),
             LyricPresentation = source.LyricPresentation with
             {
-                Nodes = [.. source.LyricPresentation.Nodes.Select(node => node with
+                Programs = [.. source.LyricPresentation.Programs.Select(program => program with
                 {
-                    Content = node.Content switch
+                    LeadInStyle = program.LeadInStyle with
                     {
-                        CountdownSequenceContent sequence => sequence with { Appearance = sequence.Appearance with { Glow = Glow } },
-                        TextMarkContent mark => mark with { AppearanceOverride = new() { Pending = new() { Glow = OptionalValue.Set<GlowSpecOverride?>(new() { Opacity = .4f }) } } },
-                        _ => node.Content,
-                    }
-                })]
+                        Appearance = new() { Mode = LeadInAppearanceMode.Custom, Custom = SceneTextAppearance.Default with { Glow = Glow } },
+                    },
+                    LeadIns = [.. program.LeadIns.Select(cue => cue with
+                    {
+                        StyleOverride = (cue.StyleOverride ?? program.LeadInStyle) with
+                        {
+                            Appearance = new() { Mode = LeadInAppearanceMode.Custom,
+                                Custom = SceneTextAppearance.Default with { Glow = Glow with { Opacity = .4f } } },
+                        },
+                    })],
+                })],
             }
         };
     }

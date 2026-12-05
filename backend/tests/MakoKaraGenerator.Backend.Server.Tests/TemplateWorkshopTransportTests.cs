@@ -22,11 +22,7 @@ public sealed partial class PreviewTransportTests
         var multi = Assert.Single(options.Samples, item => item.MultiLine);
         Assert.All(options.Samples, sample => Assert.Equal("12000000", sample.DurationUs));
         Assert.DoesNotContain(single.Targets, target => target.Key == "mark");
-        var mark = Assert.Single(multi.Targets, target => target.Key == "mark");
-        Assert.Equal("node", mark.Binding.Kind);
-        Assert.Equal("sample-mark", mark.Binding.Id);
-        Assert.Empty(mark.Binding.Ids);
-        Assert.False(mark.Binding.IncludeDescendants);
+        Assert.DoesNotContain(multi.Targets, target => target.Key == "mark");
         Assert.DoesNotContain(single.Targets, target => target.Key == "token");
         Assert.Collection(options.MaterialSlots,
             slot => Assert.Equal("unsungFill", slot.Slot),

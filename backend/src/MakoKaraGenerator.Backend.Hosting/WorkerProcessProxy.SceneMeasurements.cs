@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
+using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Backend.Hosting;
@@ -64,16 +65,20 @@ public sealed partial class WorkerProcessProxy
         var persistentIds = projected.Nodes.Select(node => node.Id).ToHashSet(StringComparer.Ordinal);
         var slotIds = projected.Nodes.Where(node => node.Layout is not null).SelectMany(node => node.Layout!.SlotIds).ToHashSet(StringComparer.Ordinal);
         string ExpectedKind(MakoKaraGenerator.Rendering.SceneElementDefinition definition) => persistentIds.Contains(definition.Id)
-            ? definition.Content is MakoKaraGenerator.Core.Projects.TextMarkContent ? "mark" : slotIds.Contains(definition.Id) ? "slot" : "container"
+            ? slotIds.Contains(definition.Id) ? "slot" : "container"
             : definition.SourceBinding.RubyId is null ? "line" : "ruby";
         string expectedSampling = input.Request.Mode == "layout" ? SceneMeasurementContract.LayoutProfile
             : input.EditingLineId is null ? SceneMeasurementContract.TimedProfile : "line-reference-v1";
         string? expectedTime = input.Request.TimeUs;
-        if (input.EditingLineId is { } selected && input.EditingCueId is { } cueId)
+        if (input.Request.Mode == "time" && input.EditingLineId is { } selected)
         {
-            var cue = snapshot.LyricPresentation.Programs.SelectMany(program => program.LeadIns).Single(cue => cue.Id == cueId);
-            var line = snapshot.Lyrics.AllLines.Single(line => line.Id == selected);
-            expectedTime = MakoKaraGenerator.Core.Projects.LeadInTiming.Range(line, cue.DurationUs)?.StartUs.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var branch = snapshot.Lyrics.Branches.FirstOrDefault(branch => branch.Lines.Any(line => line.Id == selected));
+            var program = branch is null ? null : projected.FindProgram(branch.Id);
+            var cue = program?.LeadIns.FirstOrDefault(cue => cue.Enabled && cue.TargetLineId == selected
+                && (input.EditingCueId is null || cue.Id == input.EditingCueId));
+            var range = cue is null ? null : LeadInTiming.ActiveRange(branch!.Lines.First(line => line.Id == selected),
+                cue.DurationUs, cue.ResolveStyle(program!).Animation);
+            expectedTime = (range?.StartUs ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
         static bool Point(ProjectGeometryPointDto? point) => point is not null && double.IsFinite(point.X) && double.IsFinite(point.Y);
         static bool Matrix(ProjectGeometryMatrixDto? matrix) => matrix is not null
@@ -101,10 +106,6 @@ public sealed partial class WorkerProcessProxy
                 || element.GeometryStatus == "measuredInk" && element.WorldCorners.Length < 4)
             || !SceneMeasurementContract.IsValidPng(data.Png, data.Width, data.Height))
             throw new WorkerProtocolException("测量回执几何、身份或PNG内容无效。");
-        if (result.Attachment is { } attachment && (attachment.ContainerId != input.AttachmentContainerId || attachment.LineId != input.EditingLineId
-            || attachment.Previous is null || attachment.FixedParent is null || attachment.TargetText is null || attachment.TargetAboveStart is null
-            || !Reference(attachment.Previous) || !Reference(attachment.FixedParent) || !Reference(attachment.TargetText) || !Reference(attachment.TargetAboveStart)))
-            throw new WorkerProtocolException("附着测量回执不属于当前输入。");
         return result;
     }
     private static T? DecodeMeasurement<T>(byte[] payload)

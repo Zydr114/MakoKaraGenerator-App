@@ -30,6 +30,7 @@ public sealed partial class ProjectSessionRegistry
             if (edit.Type is "project.applyEdits" or "history.undo" or "history.redo" or "audio.replaceAsset" or "audio.clear"
                 or "audio.analysis.apply" or "lyrics.importAsset" or "composition.setBackgroundAsset")
                 return (null, new(BackendErrorCode.CommandNotSupported, "编辑草稿不接受资源导入、外部任务、历史或嵌套批处理。", "edits"));
+        if (ValidateLeadInEditIntents(edits) is { } leadInError) return (null, leadInError);
         edits = edits.Select(edit => ProjectSession.CanonicalCommand(new("0", edit)).Command).ToArray();
         var captured = await session.CaptureEditCandidateAsync(clientId, expectedRevision, cancellationToken).ConfigureAwait(false);
         if (captured.Error is { } captureError) return (null, captureError);
@@ -43,7 +44,7 @@ public sealed partial class ProjectSessionRegistry
             ProjectCommandDto edit = edits[index];
             if (ValidateCommandIntent(edit) is { } intentError) return (null, intentError with { Field = "edits[" + index + "]." + intentError.Field });
             ProjectCommandRequest input = new(capture.Candidate.ProjectRevision.ToString(CultureInfo.InvariantCulture), edit);
-            var result = await ExecuteDetachedEditAsync(clientId, capture.Candidate, input, session, capture.Revision).ConfigureAwait(false);
+            var result = await ExecuteDetachedEditAsync(clientId, capture.Candidate, input, session).ConfigureAwait(false);
             if (!result.Accepted) return (null, result.Error! with { Field = "edits[" + index + "]." + result.Error!.Field });
             var response = result.Response!;
             changes.Add(response.ChangeSet);
@@ -55,12 +56,22 @@ public sealed partial class ProjectSessionRegistry
         return (new(capture, merged, [.. results]), null);
     }
 
+    private static BackendErrorResponse? ValidateLeadInEditIntents(ProjectCommandDto[] edits)
+    {
+        // Lead-in canonicalization reparses the strict DTO before hashing a batch or preparing a candidate.
+        for (int index = 0; index < edits.Length; index++)
+        {
+            if (edits[index] is { } edit
+                && (ProjectSession.CheckLeadInIntent(edit) ?? ProjectSession.CheckLeadInEditingIntent(edit)) is { } error)
+                return error with { Field = "edits[" + index + "]." + error.Field };
+        }
+        return null;
+    }
+
     private async Task<ProjectCommandExecutionResult> ExecuteDetachedEditAsync(string clientId, ProjectSession candidate, ProjectCommandRequest input,
-        ProjectSession sourceSession, long sourceRevision)
+        ProjectSession sourceSession)
     {
         if (input.Command is AppendTextCommandDto) return await ExecuteImportCommandAsync(clientId, candidate, input).ConfigureAwait(false);
-        if (input.Command is SetLeadInAttachmentCommandDto)
-            return await ExecuteLeadInAttachmentAsync(clientId, candidate, input, sourceSession, sourceRevision).ConfigureAwait(false);
         if (input.Command is ClearBackgroundCommandDto or SetBackgroundFitCommandDto or SetBackgroundPlaybackCommandDto)
         {
             var captured = await candidate.CaptureBackgroundCommandAsync(input).ConfigureAwait(false);

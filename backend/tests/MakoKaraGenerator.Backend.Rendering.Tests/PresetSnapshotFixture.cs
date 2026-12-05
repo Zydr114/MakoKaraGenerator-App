@@ -11,7 +11,6 @@ internal static class PresetSnapshotFixture
         var source = StaticSnapshotFixture.Create();
         var program = source.LyricPresentation.FindProgram("primary")!;
         var slot = program.RootContainerId;
-        var mark = source.LyricPresentation.Nodes.First(node => node.Content is TextMarkContent);
         PresetApplication App(string id, ProjectEffectBinding binding, LyricStyle style, params LyricStyleProperty[] properties)
             => new(id, binding, StyleTemplate.Create("template-" + id, "完整固定🎵 " + id, StyleTemplateKind.Line, style, properties));
         var style = source.LyricStyle;
@@ -23,7 +22,7 @@ internal static class PresetSnapshotFixture
             App("token", new(ProjectEffectBindingKind.Tokens, ids: ["first-a"]), style with { SungColor = new(20, 100, 240, 170) }, LyricStyleProperty.SungFill),
             App("clip", new(ProjectEffectBindingKind.Clips, ids: ["chorus-clip"]), style with { FontSizePx = 64 }, LyricStyleProperty.FontSizePx),
             App("node", new(ProjectEffectBindingKind.Node, slot, includeDescendants: true), style with { Opacity = .3f }, LyricStyleProperty.Opacity),
-            App("mark", new(ProjectEffectBindingKind.Node, mark.Id), style with { Opacity = .35f }, LyricStyleProperty.Opacity),
+            App("lead-in-line", new(ProjectEffectBindingKind.Lines, ids: ["chorus"]), style with { Opacity = .35f }, LyricStyleProperty.Opacity),
             App("disabled-stale", new(ProjectEffectBindingKind.Lines, ids: ["missing-row"]), style with { FontSizePx = 100 }, LyricStyleProperty.FontSizePx) with { Enabled = false },
         ];
         source = source with { PresetApplications = new(items) };

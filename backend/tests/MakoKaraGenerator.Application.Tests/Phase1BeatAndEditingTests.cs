@@ -446,19 +446,11 @@ public sealed class Phase1BeatAndEditingTests
         // Add a Clip and a LeadIn referencing l1 & l2 to verify presentation stays valid
         var tree = ws.Project.LyricPresentation.WithDefaultPrograms(ws.Project.Lyrics);
         var prog = tree.FindProgram(b)!;
-        var markNode = new SceneContainerDefinition { Id = "mark-1", ParentId = "cd-1", Content = new TextMarkContent { Text = "●" } };
-        var cdNode = new SceneContainerDefinition
-        {
-            Id = "cd-1",
-            ParentId = prog.RootContainerId,
-            Content = new CountdownSequenceContent { MarkNodeIds = ["mark-1"] },
-        };
         var clip = new LyricDisplayClip { Id = "clip-1", Name = "C1", ContainerId = prog.DefaultContainerId, LineIds = ["l1", "l2"] };
-        var leadIn = new LyricLeadIn { Id = "cue-1", TargetLineId = "l1", DurationUs = 2_000_000, IndicatorContainerId = "cd-1" };
+        var leadIn = new LyricLeadIn { Id = "cue-1", TargetLineId = "l1", DurationUs = 2_000_000 };
         var progWithClip = prog with { Clips = [clip], LeadIns = [leadIn] };
         var treeWithClip = tree with
         {
-            Nodes = tree.Nodes.Add(cdNode).Add(markNode),
             Programs = tree.Programs.SetItem(tree.Programs.IndexOf(prog), progWithClip),
         };
         Assert.True(PresentationEditor.TrySetTree(ws.Project, treeWithClip, out Project projectWithClip, out _));

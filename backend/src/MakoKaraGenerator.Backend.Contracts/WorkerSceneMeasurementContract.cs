@@ -6,11 +6,8 @@ using System.Text.Json.Nodes;
 namespace MakoKaraGenerator.Backend.Contracts;
 
 public sealed record WorkerSceneMeasurementInput(SceneMeasurementRequest Request, string SourceSha256,
-    string SampleInputFingerprint, string? EditingLineId = null, string? EditingCueId = null, string? AttachmentContainerId = null);
-public sealed record WorkerAttachmentGeometryDto(string ContainerId, string LineId,
-    ProjectGeometryReferenceDto Previous, ProjectGeometryReferenceDto FixedParent,
-    ProjectGeometryReferenceDto TargetText, ProjectGeometryReferenceDto TargetAboveStart);
-public sealed record WorkerSceneMeasurementOutput(SceneMeasurementDataDto Measurement, WorkerAttachmentGeometryDto? Attachment = null);
+    string SampleInputFingerprint, string? EditingLineId = null, string? EditingCueId = null);
+public sealed record WorkerSceneMeasurementOutput(SceneMeasurementDataDto Measurement);
 public sealed record WorkerSceneMeasurementCapabilities(string Profile, string EngineIdentity, string[] SourceProfiles);
 
 /// <summary>独立执行能力；仍消费三个既有静态snapshot源profile。</summary>
@@ -24,7 +21,7 @@ public static class WorkerSceneMeasurementContract
         JsonObject descriptor = JsonSerializer.SerializeToNode(new { profile = SceneMeasurementContract.Profile,
             sampling = input.Request.Mode == "layout" ? SceneMeasurementContract.LayoutProfile : SceneMeasurementContract.TimedProfile,
             input.Request.Mode, input.Request.TimeUs, input.Request.Width, input.Request.Height, input.Request.AlphaMode,
-            input.EditingLineId, input.EditingCueId, input.AttachmentContainerId }, SceneMeasurementContract.JsonOptions)!.AsObject();
+            input.EditingLineId, input.EditingCueId }, SceneMeasurementContract.JsonOptions)!.AsObject();
         if (input.Request.RenderBackend is not null) descriptor["renderBackend"] = input.Request.RenderBackend;
         return WorkerProtocol.ComputeSha256([.. source, .. JsonSerializer.SerializeToUtf8Bytes(descriptor, SceneMeasurementContract.JsonOptions)]);
     }

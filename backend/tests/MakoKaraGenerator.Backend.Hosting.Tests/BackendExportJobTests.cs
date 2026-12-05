@@ -153,6 +153,10 @@ public sealed partial class BackendExportJobTests
         JobResponse completed = await f.Terminal("a", first.JobId);
         BackendExportReadLease active = f.Registry.AcquireExportRead("a", first.JobId).Response!;
         f.Clock.Advance(3601);
+        // A terminal result is visible while the job still releases its execution resources.
+        using CancellationTokenSource expiry = new(TimeSpan.FromSeconds(8));
+        while (f.Registry.ReadJob("a", first.JobId).Accepted)
+            await Task.Delay(10, expiry.Token);
         Assert.Equal(BackendErrorCode.ExportArtifactNotFound, f.Registry.AcquireExportRead("a", first.JobId).Error!.Code);
         Assert.Equal(BackendErrorCode.ResourceQuotaExceeded, (await f.Registry.StartExportAsync("a", id, new("0", Metadata: f.Meta()))).Error!.Code);
         Assert.True(await active.VerifyHashAsync()); active.Dispose();

@@ -39,6 +39,28 @@ public sealed class WorkerSceneMeasurementTests(ITestOutputHelper output)
         output.WriteLine($"Real measured Worker PID={pid} mode={mode} alpha={alpha}; geometry={result.Measurement.Elements.Length}, PNG={result.Measurement.Png.Length}; exited.");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 真实Worker参考行响应按前奏活动时钟校验(bool explicitCue)
+    {
+        var style = LeadInStyleSpec.AboveDots with
+        {
+            Animation = LeadInStyleSpec.AboveDots.Animation with { WaitingTimeUs = 250_000, TimeOffsetUs = -100_000 },
+        };
+        var snapshot = ProjectSnapshot.FromProject(LeadInFixture.Create(style: style));
+        byte[] source = StaticProjectSnapshotCodec.Encode(snapshot);
+        var request = new SceneMeasurementRequest("0", "time", "9000000", 320, 180, "transparent");
+        var input = new WorkerSceneMeasurementInput(request, WorkerProtocol.ComputeSha256(source), "",
+            "first", explicitCue ? "cue-first" : null);
+        input = input with { SampleInputFingerprint = WorkerSceneMeasurementContract.Fingerprint(source, input) };
+
+        await using var worker = new WorkerProcessProxy(Options());
+        var result = await worker.MeasureSceneAsync(input, source, CancellationToken.None);
+        Assert.Equal("9150000", result.Measurement.TimeUs);
+        Assert.Contains(result.Measurement.Elements, element => element.Kind == "line" && element.LineId == "first" && element.Visible);
+    }
+
     [Fact]
     public async Task 默认隐式树和已保存槽位均按投影节点身份分类()
     {

@@ -96,7 +96,6 @@ public sealed class EffectSceneMeasurementTests
         string? lineId = layout ? null : EditingLineId;
         string? cueId = layout ? null : CueId;
         var snapshot = Snapshot(firstStartUs, editing: !layout);
-        var cue = layout ? null : snapshot.LyricPresentation.FindProgram("primary")!.LeadIns.Single();
         long timeUs = layout ? 0 : CueStartUs;
         using TemporaryDirectory temp = new();
         using FfmpegVideoFrameProvider videos = new();
@@ -114,7 +113,7 @@ public sealed class EffectSceneMeasurementTests
         string? time = layout ? null : timeUs.ToString(CultureInfo.InvariantCulture);
         var workerRequest = new SceneMeasurementRequest("0", mode, time, 320, 180, "transparent") { RenderBackend = "gpu" };
         var input = new WorkerSceneMeasurementInput(workerRequest, WorkerProtocol.ComputeSha256(bytes), string.Empty,
-            lineId, cueId, cue?.IndicatorContainerId);
+            lineId, cueId);
         input = input with { SampleInputFingerprint = WorkerSceneMeasurementContract.Fingerprint(bytes, input) };
         await using WorkerProcessProxy worker = new(new(PackageWorkerRuntimeFixture.WorkerApphost()) { RenderBackend = "gpu" });
         var result = await worker.MeasureSceneAsync(input, bytes);
@@ -123,7 +122,7 @@ public sealed class EffectSceneMeasurementTests
         var lineElement = Assert.Single(result.Measurement.Elements, item => item.Kind == "line" && item.Visible);
         Assert.Equal(layout, lineElement.Representative);
         if (layout) Assert.StartsWith("__layout_reference__/", lineElement.LineId);
-        else Assert.Equal((EditingLineId, cue!.IndicatorContainerId), (result.Attachment!.LineId, result.Attachment.ContainerId));
+        else Assert.Equal(EditingLineId, lineElement.LineId);
     }
 
     [Theory]
@@ -204,10 +203,8 @@ public sealed class EffectSceneMeasurementTests
             project = PresentationEditor.SetBranch(project, new() { BranchId = "secondary", AnimationPolicy = LyricBranchAnimationPolicy.Karaoke,
                 DefaultPlacement = ScenePlacement.Create(new(.5, .3)) });
             var program = project.LyricPresentation.FindProgram("primary")!;
-            Assert.True(LeadInEditor.TryCreateCountdown(project, program.RootContainerId, "Countdown", 1,
-                out string containerId, out project, out var report), report.ToSummary());
             Assert.True(LeadInEditor.TrySetLeadIn(project, program.Id, new() { Id = CueId, TargetLineId = EditingLineId,
-                IndicatorContainerId = containerId, DurationUs = 1_000_000 }, out project, out report), report.ToSummary());
+                DurationUs = 1_000_000 }, out project, out var report), report.ToSummary());
         }
         var package = ParticlePackage();
         project = project with { Effects = new([package], [new()

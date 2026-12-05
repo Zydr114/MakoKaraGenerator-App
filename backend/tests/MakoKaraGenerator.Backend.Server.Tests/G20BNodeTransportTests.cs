@@ -29,7 +29,7 @@ public sealed partial class PreviewTransportTests
         OrchestrationStructureCommandResultDto sequence = NodeResult(await http.Send(new CreateOrchestrationNodeCommandDto("slotSequence", root.NodeId, "三槽", 3)), "createNode", 4);
         ProjectOrchestrationResponse beforeCopy = await http.Read();
         ProjectOrchestrationNodeDto rootNode = beforeCopy.Nodes.Single(n => n.Id == root.NodeId);
-        Assert.Null(rootNode.ParentId); Assert.Null(rootNode.Layout); Assert.Null(rootNode.Content);
+        Assert.Null(rootNode.ParentId); Assert.Null(rootNode.Layout);
         Assert.Equal(new ProjectOrchestrationPlacementDto(.5, .5, "Center", 0, 1), rootNode.Placement);
         Assert.Equal(new ProjectOrchestrationReferenceRectDto(1, 1), rootNode.ReferenceRect);
         ProjectOrchestrationLayoutDto autoLayout = beforeCopy.Nodes.Single(n => n.Id == auto.NodeId).Layout!;
@@ -89,7 +89,7 @@ public sealed partial class PreviewTransportTests
     }
 
     [Fact]
-    public async Task G20B真实HTTP复制槽位标记更新外部序列而完整树复制不复制歌词绑定()
+    public async Task G20B真实HTTP复制槽位更新外部序列而完整树复制不复制歌词绑定()
     {
         await using Fixture f = await Fixture.Create();
         NodeHttpHarness http = new(f);
@@ -103,27 +103,12 @@ public sealed partial class PreviewTransportTests
         Assert.Equal(new[] { firstSlot, slotCopy.NodeId! }, afterSlot.Nodes.Single(n => n.Id == sequence.NodeId).Layout!.SlotIds);
         Assert.Equal(1, afterSlot.Nodes.Single(n => n.Id == sequence.NodeId).Layout!.SlotAnimation!.MaxVisibleLines);
 
-        ProjectCommandResponse countdown = await http.Send(new CreateOrchestrationCountdownCommandDto(program.RootContainerId, "倒计时", 2));
-        string indicator = countdown.LeadInResult!.IndicatorContainerId!;
-        string[] marks = countdown.LeadInResult.MarkNodeIds!;
-        OrchestrationStructureCommandResultDto markCopy = NodeResult(await http.Send(new CopyOrchestrationSubtreeCommandDto(marks[0], "复制标记")), "copySubtree", 1);
-        Assert.Equal(indicator, markCopy.ParentId);
-        Assert.Equal(marks.Append(markCopy.NodeId!), (await http.Read()).Nodes.Single(n => n.Id == indicator).Content!.MarkNodeIds);
-        await http.Send(new ProjectCommandDto("history.undo"));
-        Assert.Equal(marks, (await http.Read()).Nodes.Single(n => n.Id == indicator).Content!.MarkNodeIds);
-        await http.Send(new ProjectCommandDto("history.redo"));
-
         ProjectLyricsWindowResponse lyrics = (await f.Http.GetFromJsonAsync<ProjectLyricsWindowResponse>(http.Path + "/lyrics/window?branchId=primary&expectedRevision=" + http.Revision, Json))!;
         var line = Assert.Single(lyrics.Lines);
         await http.Send(new ProjectCommandDto("lyrics.setTimeRange", new("primary", line.Id), "2000000", "3000000"));
         foreach (var token in line.Tokens) await http.Send(new ClearTokenTimeCommandDto(new("primary", line.Id, token.Id)));
-        await http.Send(new CreateOrchestrationLeadInCommandDto("primary", "cue/g20b", "保留原绑定", line.Id, indicator, "2000000", true));
+        await http.Send(new CreateOrchestrationLeadInCommandDto("primary", "cue/g20b", "保留原绑定", line.Id, "2000000", true, InlineLeadInStyle));
         await http.Send(new CreateOrchestrationClipCommandDto("primary", "clip/g20b", "原片段", [line.Id], sequence.NodeId));
-        await http.Send(new UpdateOrchestrationLeadInCommandDto("primary", "cue/g20b", "最短合法提示", line.Id, indicator, "3", true));
-        ProjectOrchestrationResponse beforeRejectedCopy = await http.Read();
-        // Copying a mark also extends its old sequence; its existing cue must remain valid.
-        await http.Reject(new CopyOrchestrationSubtreeCommandDto(marks[0], null), HttpStatusCode.UnprocessableEntity, BackendErrorCode.CommandRejected, "PresentationInvalid");
-        Assert.Equal(JsonSerializer.Serialize(beforeRejectedCopy, Json), JsonSerializer.Serialize(await http.Read(), Json));
         ProjectOrchestrationResponse beforeCopy = await http.Read();
         OrchestrationStructureCommandResultDto treeCopy = NodeResult(await http.Send(new CopyOrchestrationSubtreeCommandDto(program.RootContainerId, "无绑定副本")), "copySubtree", NodeSubtree(beforeCopy, program.RootContainerId).Count);
         ProjectOrchestrationResponse afterCopy = await http.Read();
@@ -133,15 +118,13 @@ public sealed partial class PreviewTransportTests
             Assert.DoesNotContain(p.RootContainerId, treeCopy.CreatedNodeIds!);
             Assert.DoesNotContain(p.DefaultContainerId, treeCopy.CreatedNodeIds!);
             Assert.All(p.Clips ?? [], clip => Assert.DoesNotContain(clip.ContainerId, treeCopy.CreatedNodeIds!));
-            Assert.All(p.LeadIns ?? [], cue => Assert.DoesNotContain(cue.IndicatorContainerId, treeCopy.CreatedNodeIds!));
         });
-        ProjectOrchestrationNodeDto copiedCountdown = Assert.Single(afterCopy.Nodes, n => treeCopy.CreatedNodeIds!.Contains(n.Id) && n.ContentKind == "countdownSequence");
-        Assert.Equal(3, copiedCountdown.Content!.MarkNodeIds!.Length);
-        Assert.All(copiedCountdown.Content.MarkNodeIds, id =>
+        var copiedSequence = Assert.Single(afterCopy.Nodes, n => treeCopy.CreatedNodeIds!.Contains(n.Id) && n.Layout?.Kind == "SlotSequence");
+        Assert.Equal(2, copiedSequence.Layout!.SlotIds.Length);
+        Assert.All(copiedSequence.Layout.SlotIds, id =>
         {
             Assert.Contains(id, treeCopy.CreatedNodeIds!);
-            ProjectOrchestrationNodeDto mark = afterCopy.Nodes.Single(n => n.Id == id);
-            Assert.Equal(copiedCountdown.Id, mark.ParentId); Assert.Equal("●", mark.Content!.Text);
+            Assert.Equal(copiedSequence.Id, afterCopy.Nodes.Single(n => n.Id == id).ParentId);
         });
         ProjectLyricsWindowResponse afterLyrics = (await f.Http.GetFromJsonAsync<ProjectLyricsWindowResponse>(http.Path + "/lyrics/window?branchId=primary&expectedRevision=" + http.Revision, Json))!;
         Assert.Equal(line.Id, Assert.Single(afterLyrics.Lines).Id);

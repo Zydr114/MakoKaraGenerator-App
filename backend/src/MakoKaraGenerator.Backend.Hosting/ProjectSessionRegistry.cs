@@ -394,12 +394,6 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
                     return imported.Accepted ? BackendOperationResult<ProjectCommandResponse>.Success(imported.Response!)
                         : BackendOperationResult<ProjectCommandResponse>.Rejected(imported.Error!);
                 }
-                if (canonicalRequest.Command is SetLeadInAttachmentCommandDto)
-                {
-                    ProjectCommandExecutionResult attached = await ExecuteLeadInAttachmentAsync(clientId, session, canonicalRequest).ConfigureAwait(false);
-                    return attached.Accepted ? BackendOperationResult<ProjectCommandResponse>.Success(attached.Response!)
-                        : BackendOperationResult<ProjectCommandResponse>.Rejected(attached.Error!);
-                }
                 StyleTemplate? assignmentSnapshot = null;
                 if (canonicalRequest.Command is ApplyPresetApplicationCommandDto or UpdatePresetApplicationCommandDto)
                 {
@@ -420,6 +414,8 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
 
     private static BackendErrorResponse? ValidateCommandIntent(ProjectCommandDto? command)
     {
+        if (command is ApplyProjectEditsCommandDto { Edits: { } edits } && ValidateLeadInEditIntents(edits) is { } editError)
+            return editError;
         if (command is { } refactorIntent && ProjectSession.CheckLyricRefactorIntent(refactorIntent) is { } refactorError)
             return refactorError;
         if (command is { } rubyIntent && ProjectSession.CheckRubyIntent(rubyIntent) is { } rubyError)
@@ -436,6 +432,8 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
         // Bind the receipt and queued execution to one detached payload before awaiting the writer.
         if (command is { } nodeIntent && ProjectSession.CheckNodeCreationIntent(nodeIntent) is { } nodeError)
             return nodeError;
+        if (command is { } leadInIntent && ProjectSession.CheckLeadInIntent(leadInIntent) is { } leadInError)
+            return leadInError;
         if (command is { } leadInEditingIntent && ProjectSession.CheckLeadInEditingIntent(leadInEditingIntent) is { } leadInEditingError)
             return leadInEditingError;
         if (command is { } completionIntent && ProjectSession.CheckLayoutAndLineAnimationIntent(completionIntent) is { } completionError)
@@ -444,8 +442,6 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
             return presetError;
         if (command is { } clipMembersIntent && ProjectSession.CheckClipMembersIntent(clipMembersIntent) is { } clipMembersError)
             return clipMembersError;
-        if (command is SetLeadInAttachmentCommandDto attachmentIntent && ProjectSession.CheckLeadInAttachmentIntent(attachmentIntent) is { } attachmentError)
-            return attachmentError;
         return null;
     }
 

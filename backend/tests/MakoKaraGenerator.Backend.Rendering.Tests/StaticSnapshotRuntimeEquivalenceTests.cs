@@ -60,23 +60,25 @@ public sealed class StaticSnapshotRuntimeEquivalenceTests
             Lyrics = snapshot.Lyrics.ReplaceBranch(primary with
             { Lines = primary.Lines.SetItem(0, primary.Lines[0] with { RubyAnnotations = [] }) }),
         };
-        ProjectSnapshot hiddenMarks = snapshot with
+        ProjectSnapshot hiddenLeadIns = snapshot with
         {
             LyricPresentation = snapshot.LyricPresentation with
             {
-                Nodes = [.. snapshot.LyricPresentation.Nodes.Select(node => node.Content is CountdownSequenceContent countdown
-                    ? node with { Content = countdown with { Appearance = countdown.Appearance with { Opacity = 0 } } } : node)],
+                Programs = [.. snapshot.LyricPresentation.Programs.Select(program => program with
+                {
+                    LeadInStyle = program.LeadInStyle with { Appearance = program.LeadInStyle.Appearance with { Opacity = 0 } },
+                })],
             },
         };
         await using IRenderFrameSession full = await factory.CreateAsync(snapshot);
         await using IRenderFrameSession withoutRuby = await factory.CreateAsync(noRuby);
-        await using IRenderFrameSession withoutMarks = await factory.CreateAsync(hiddenMarks);
+        await using IRenderFrameSession withoutLeadIns = await factory.CreateAsync(hiddenLeadIns);
         using RenderFrame expectedRuby = await full.RenderAsync(Request(snapshot, 12_500_000, true));
         using RenderFrame removedRuby = await withoutRuby.RenderAsync(Request(noRuby, 12_500_000, true));
         Assert.False(expectedRuby.PixelMemory.Span.SequenceEqual(removedRuby.PixelMemory.Span));
-        using RenderFrame expectedMarks = await full.RenderAsync(Request(snapshot, 10_000_000, true));
-        using RenderFrame removedMarks = await withoutMarks.RenderAsync(Request(hiddenMarks, 10_000_000, true));
-        Assert.False(expectedMarks.PixelMemory.Span.SequenceEqual(removedMarks.PixelMemory.Span));
+        using RenderFrame expectedLeadIns = await full.RenderAsync(Request(snapshot, 10_000_000, true));
+        using RenderFrame removedLeadIns = await withoutLeadIns.RenderAsync(Request(hiddenLeadIns, 10_000_000, true));
+        Assert.False(expectedLeadIns.PixelMemory.Span.SequenceEqual(removedLeadIns.PixelMemory.Span));
     }
 
     private static ProjectRenderSessionFactory Factory(TemporaryDirectory temp, FfmpegVideoFrameProvider videos) => new(new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"), temp.FilePath("cache")), videos);

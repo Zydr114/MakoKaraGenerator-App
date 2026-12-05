@@ -235,7 +235,7 @@ public sealed class PackageProjectSnapshotCodecTests
     [InlineData("line")]
     [InlineData("token")]
     [InlineData("branch")]
-    [InlineData("mark")]
+    [InlineData("lead-in")]
     public void 包材质原引用与参数不依赖控制器实例且参与指纹(string owner)
     {
         ProjectSnapshot basis = PackageSnapshotContractFixture.Create();
@@ -252,10 +252,14 @@ public sealed class PackageProjectSnapshotCodecTests
             case "token":
                 var line = primary.Lines[0];
                 source = source with { Lyrics = source.Lyrics.ReplaceBranch(primary with { Lines = primary.Lines.SetItem(0, line with { Tokens = line.Tokens.SetItem(0, line.Tokens[0] with { StyleOverride = new() { UnsungFill = OptionalValue.Set<FillSpecOverride?>(new() { Material = material }) } }) }) }) }; break;
-            case "mark":
-                var node = source.LyricPresentation.Nodes.First(item => item.Content is TextMarkContent);
-                var mark = (TextMarkContent)node.Content!;
-                source = source with { LyricPresentation = source.LyricPresentation with { Nodes = source.LyricPresentation.Nodes.Replace(node, node with { Content = mark with { AppearanceOverride = new() { PendingFill = OptionalValue.Set<FillSpecOverride?>(new() { Material = material }) } } }) } }; break;
+            case "lead-in":
+                var tree = source.LyricPresentation;
+                var program = tree.FindProgram("primary")!;
+                var appearance = SceneTextAppearance.Default with { PendingFill = new() { Material = material } };
+                var style = program.LeadInStyle with { Appearance = new() { Mode = LeadInAppearanceMode.Custom, Custom = appearance } };
+                source = source with { LyricPresentation = tree with
+                { Programs = tree.Programs.Replace(program, program with { LeadInStyle = style }) } };
+                break;
         }
         source = PackageSnapshotContractFixture.Fingerprint(source);
         Assert.NotNull(source.EffectInputsFingerprint);

@@ -16,7 +16,7 @@ public static class BasicLayoutOperation
     {
         var node = tree.FindNode(containerId);
         if (node?.Layout is not { Kind: LyricContainerLayoutKind.SlotSequence } layout || layout.SlotIds.Length is < 1 or > 3
-            || node.Placement != ScenePlacement.Default || node.ReferenceRect != SceneReferenceRect.Canvas || node.Content is not null || node.Attachment is not null
+            || node.Placement != ScenePlacement.Default || node.ReferenceRect != SceneReferenceRect.Canvas
             || tree.Nodes.Count(child => child.ParentId == node.Id) != layout.SlotIds.Length
             || layout != new LyricContainerLayout { Kind = LyricContainerLayoutKind.SlotSequence, SlotIds = layout.SlotIds, SlotAnimation = new() { MaxVisibleLines = layout.SlotIds.Length } }) return null;
         foreach (var preset in Enum.GetValues<BasicLayoutPreset>())
@@ -24,7 +24,7 @@ public static class BasicLayoutOperation
             var placements = BasicLayoutPresets.Placements(preset);
             if (placements.Length != layout.SlotIds.Length) continue;
             if (layout.SlotIds.Select((id, index) => (Slot: tree.FindNode(id), Index: index)).All(item =>
-                item.Slot?.ParentId == node.Id && item.Slot.Layout is null && item.Slot.Content is null && item.Slot.Attachment is null
+                item.Slot?.ParentId == node.Id && item.Slot.Layout is null
                 && item.Slot.ReferenceRect == SceneReferenceRect.Canvas && item.Slot.Placement == placements[item.Index])) return preset;
         }
         return null;

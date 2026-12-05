@@ -58,7 +58,7 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
         }
         if (root.TryGetProperty("type", out var leadInEditingType) && leadInEditingType.ValueKind == JsonValueKind.String && LeadInEditingCommandJson.IsType(leadInEditingType.GetString()))
         {
-            var leadInEditing = LeadInEditingCommandJson.Read(root, leadInEditingType.GetString()!, options);
+            var leadInEditing = LeadInEditingCommandJson.Read(root, leadInEditingType.GetString()!);
             if (!typeToConvert.IsInstanceOfType(leadInEditing)) throw new JsonException("命令type与指定DTO类型不一致。");
             return leadInEditing;
         }
@@ -88,7 +88,7 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
         }
         if (root.TryGetProperty("type", out var leadInType) && leadInType.ValueKind == JsonValueKind.String && LeadInCommandJson.IsType(leadInType.GetString()))
         {
-            var leadIn = LeadInCommandJson.Read(root, leadInType.GetString()!, options);
+            var leadIn = LeadInCommandJson.Read(root, leadInType.GetString()!);
             if (!typeToConvert.IsInstanceOfType(leadIn)) throw new JsonException("命令 type 与指定 DTO 类型不一致。");
             return leadIn;
         }
@@ -470,7 +470,7 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
         { OrchestrationPropertiesCommandJson.Write(writer, value, options); return; }
         if (value is SetLineLocalTransformCommandDto local)
         { LineLocalTransformCommandJson.Write(writer, local); return; }
-        if (value is CreateOrchestrationCountdownCommandDto or CreateOrchestrationLeadInCommandDto or UpdateOrchestrationLeadInCommandDto or DeleteOrchestrationLeadInCommandDto)
+        if (value is SetProgramLeadInStyleCommandDto or CreateOrchestrationLeadInCommandDto or UpdateOrchestrationLeadInCommandDto or DeleteOrchestrationLeadInCommandDto)
         { LeadInCommandJson.Write(writer, value, options); return; }
         if (value is PatchStylesCommandDto or RestoreStylesCommandDto)
         { StyleCommandJson.Write(writer, value, options); return; }

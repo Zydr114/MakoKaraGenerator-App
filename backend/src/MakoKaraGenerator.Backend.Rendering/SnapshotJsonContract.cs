@@ -53,26 +53,25 @@ internal static class SnapshotJsonContract
         [typeof(TimeRange)] = ["StartUs", "EndUs"],
         [typeof(BackgroundSource)] = ["Kind", "Path", "Media", "Fit", "Playback"],
         [typeof(LyricPresentationDefinition)] = ["Nodes", "Programs", "LineOverrides"],
-        [typeof(SceneContainerDefinition)] = ["Id", "Name", "ParentId", "Placement", "ReferenceRect", "Layout", "Content", "Attachment"],
+        [typeof(SceneContainerDefinition)] = ["Id", "Name", "ParentId", "Placement", "ReferenceRect", "Layout"],
         [typeof(ScenePlacement)] = ["Position", "Anchor", "RotationDegrees", "Scale"],
         [typeof(NormalizedPosition)] = ["X", "Y"],
         [typeof(SceneReferenceRect)] = ["WidthRatio", "HeightRatio"],
         [typeof(LyricContainerLayout)] = ["Kind", "DefaultPlacement", "SafeArea", "MaxWidthRatio", "SlotIds", "SlotAnimation"],
         [typeof(NormalizedSafeArea)] = ["Left", "Top", "Right", "Bottom"],
         [typeof(SlotAnimationSpec)] = ["RevealMode", "RevealProgress", "RevealDelayUs", "RevealLeadUs", "MaxVisibleLines", "ConflictPolicy", "RetentionPolicy"],
-        [typeof(SceneContent)] = [],
-        [typeof(CountdownSequenceContent)] = ["MarkNodeIds", "Appearance", "Shape", "Animation"],
-        [typeof(CountdownShapeSpec)] = ["Kind", "SvgXml", "SvgColorMode", "BarMinHeightRatio"],
-        [typeof(CountdownAnimationSpec)] = ["Mode", "BlinkRatio", "BlinkCount", "FeatherRatio"],
-        [typeof(TextMarkContent)] = ["Text", "AppearanceOverride"],
         [typeof(SceneTextAppearance)] = ["Typography", "Pending", "Elapsed", "Opacity"],
-        [typeof(SceneTextAppearanceOverride)] = ["Typography", "Pending", "Elapsed", "Opacity"],
-        [typeof(SceneAttachment)] = ["Mode"],
-        [typeof(LyricDisplayProgram)] = ["Id", "BranchId", "RootContainerId", "DefaultContainerId", "AnimationPolicy", "Clips", "LeadIns", "LeadInGeneration"],
+        [typeof(LyricDisplayProgram)] = ["Id", "BranchId", "RootContainerId", "DefaultContainerId", "AnimationPolicy", "Clips", "LeadInStyle", "LeadIns", "LeadInGeneration"],
         [typeof(LyricDisplayClip)] = ["Id", "Name", "LineIds", "ContainerId", "ScheduleContext"],
         [typeof(LyricClipScheduleContext)] = ["LineIds", "IsDefaultSegment", "PreviousLineId", "NextLineId"],
-        [typeof(LyricLeadIn)] = ["Id", "Name", "Enabled", "TargetLineId", "IndicatorContainerId", "DurationUs", "Origin"],
-        [typeof(LeadInGenerationSettings)] = ["IncludeOpening", "IncludeLongGaps", "GapThresholdUs", "DurationUs", "IndicatorContainerId", "ExcludedLineIds"],
+        [typeof(LyricLeadIn)] = ["Id", "Name", "Enabled", "TargetLineId", "DurationUs", "Origin", "StyleOverride"],
+        [typeof(LeadInStyleSpec)] = ["Placement", "Retention", "Shape", "Animation", "Appearance", "Effects"],
+        [typeof(LeadInPlacementSpec)] = ["Position", "GapMode", "GapPx", "OffsetXPx", "OffsetYPx"],
+        [typeof(LeadInShapeSpec)] = ["Kind", "Count", "SizeMode", "SizeRatio", "FixedSizePx", "SpacingRatio", "HeightRatio", "ColumnWidthRatio", "VerticalAlign", "CornerRadiusRatio", "MarkTexts", "SvgXml", "SvgColorMode"],
+        [typeof(LeadInAnimationSpec)] = ["Mode", "Direction", "FlashCount", "FlashDurationRatio", "FlashMinOpacity", "FlashTransitionRatio", "FeatherRatio", "ExtinguishTransitionRatio", "SlideAngleDeg", "SlideDistancePx", "WaitingTimeUs", "TimeOffsetUs"],
+        [typeof(LeadInAppearanceSpec)] = ["Mode", "Custom", "Opacity"],
+        [typeof(LeadInEffectPolicy)] = ["ParticipateInTextEffects", "SyncSingingEmphasis"],
+        [typeof(LeadInGenerationSettings)] = ["IncludeOpening", "IncludeLongGaps", "GapThresholdUs", "DurationUs", "ExcludedLineIds"],
         [typeof(LyricLinePresentation)] = ["BranchId", "LineId", "LocalTransform"],
         [typeof(LyricLocalTransform)] = ["OffsetXRatio", "OffsetYRatio", "RotationDegrees", "Scale"],
     };
@@ -87,7 +86,6 @@ internal static class SnapshotJsonContract
         [typeof(LyricStyle)] = [.. TypographyFacades, .. FillFacades, "Stroke", "Shadow", "Glow"],
         [typeof(LyricStyleOverride)] = [.. TypographyFacades, .. FillFacades, "UnsungStrokes", "Stroke", "Shadow", "Glow", "ShadowSpec"],
         [typeof(SceneTextAppearance)] = ["PendingFill", "ElapsedFill", "Stroke", "Shadow", "Glow"],
-        [typeof(SceneTextAppearanceOverride)] = ["PendingFill", "ElapsedFill"],
         [typeof(FillSpec)] = ["Color", "Gradient"],
         [typeof(FillSpecOverride)] = ["Color", "Gradient"],
         [typeof(StrokeSpec)] = ["Color", "Gradient"],
@@ -144,8 +142,6 @@ internal static class SnapshotJsonContract
         if (info.Kind != JsonTypeInfoKind.Object) return;
         if (info.Type == typeof(MaterialSpec))
             info.PolymorphismOptions = Polymorphism(new(typeof(MaterialSpec.Solid), "solid"), new(typeof(MaterialSpec.Gradient), "gradient"));
-        else if (info.Type == typeof(SceneContent))
-            info.PolymorphismOptions = Polymorphism(new(typeof(CountdownSequenceContent), "countdownSequence"), new(typeof(TextMarkContent), "textMark"));
 
         if (Members.TryGetValue(info.Type, out string[]? members))
         {

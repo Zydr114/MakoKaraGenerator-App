@@ -42,7 +42,7 @@ export interface IconButtonProps extends BaseProps {
   /** 可访问名称，也是提示文字。 */
   label: string;
   variant?: 'standard' | 'filled' | 'tonal' | 'outlined';
-  size?: 'sm' | 'md';
+  size?: ButtonSize;
   /** 给出时是开关按钮（例如循环播放）。 */
   selected?: boolean;
   onSelectedChange?: (selected: boolean) => void;
@@ -53,7 +53,7 @@ export interface IconButtonProps extends BaseProps {
 }
 
 export function IconButton({ icon, label, variant = 'standard', size = 'md', selected, onSelectedChange, fillWhenSelected, tooltip, className, ...rest }: IconButtonProps) {
-  const classes = cls('btn', 'icon', variant !== 'standard' && variant, size === 'sm' && 'sm', className);
+  const classes = cls('btn', 'icon', variant !== 'standard' && variant, size !== 'md' && size, className);
   const button =
     selected === undefined ? (
       <AriaButton {...rest} aria-label={label} className={classes}>

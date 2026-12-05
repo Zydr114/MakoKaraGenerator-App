@@ -408,7 +408,7 @@ export function Home(props: {
                 </Button>
                 <IconButton
                   icon="folder_open"
-                  size="md"
+                  size="lg"
                   variant="tonal"
                   label="在文件夹中显示"
                   isDisabled={disabled || !desktop || !detailRecent.peek.exists}

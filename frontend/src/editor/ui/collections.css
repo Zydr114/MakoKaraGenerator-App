@@ -11,6 +11,16 @@
   scrollbar-width: thin;
   scrollbar-color: var(--outline-variant) transparent;
 }
+/* 虚拟滚动时子元素是 Virtualizer 的绝对定位画布；若保留 flex-direction: column，画布会被默认 flex-shrink: 1 压成视口高度，导致 scrollHeight 随挂载项变化。同时上下内边距已由 ListLayout 给出，横向也不应出滚动条。 */
+.list.list-virtualized {
+  display: block;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.list.list-virtualized > [role='presentation'] {
+  flex: none;
+}
 .list[data-focus-visible] {
   box-shadow: inset 0 0 0 2px var(--primary);
 }

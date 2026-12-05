@@ -71,6 +71,7 @@ export function List<T extends { id: Key }>(props: ListProps<T>) {
         }
       : {}),
   });
+  const isVirtualized = props.rowSize !== undefined || props.estimatedRowSize !== undefined;
   const list = (
     <GridList
       aria-label={props.label}
@@ -79,7 +80,7 @@ export function List<T extends { id: Key }>(props: ListProps<T>) {
       selectionBehavior={props.selectionBehavior ?? 'replace'}
       // 行里没有拖动柄时左右方向键留给页面（例如歌词页的上一个、下一个文本单元）
       keyboardNavigationBehavior={props.onReorder ? 'arrow' : 'tab'}
-      className={cls('list', props.className)}
+      className={cls('list', isVirtualized && 'list-virtualized', props.className)}
       {...defined({ style: props.style })}
       renderEmptyState={() => (props.emptyText ? <div className="list-empty">{props.emptyText}</div> : null)}
       {...(props.selectedKeys ? { selectedKeys: props.selectedKeys } : {})}
@@ -104,7 +105,7 @@ export function List<T extends { id: Key }>(props: ListProps<T>) {
       )}
     </GridList>
   );
-  if (props.rowSize === undefined && props.estimatedRowSize === undefined) return list;
+  if (!isVirtualized) return list;
   return (
     // 虚拟滚动时行是绝对定位的，CSS 的 gap 和 padding 不起作用，改由布局给出（与 collections.css 的 .list 一致）
     <Virtualizer layout={ListLayout} layoutOptions={{ ...(props.rowSize !== undefined ? { rowSize: props.rowSize } : { estimatedRowSize: props.estimatedRowSize! }), gap: 2, padding: 4 }}>

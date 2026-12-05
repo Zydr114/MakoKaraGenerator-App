@@ -68,9 +68,6 @@ CHANGES = [
 PROPERTIES = [p for p, *_ in CHANGES]
 TOKEN_PROPERTIES = [p for p in PROPERTIES if not p.startswith("typography.")
                     and p not in ("verticalCenterRatio", "horizontalAlignment", "scale")]
-# Lead-in marks carry no wipe style and no line layout.
-MARK_PROPERTIES = [p for p in PROPERTIES if not p.startswith(("wipe.", "ruby."))
-                   and p not in ("verticalCenterRatio", "horizontalAlignment", "scale")]
 # Whole members whose leaves cannot be written in the same batch.
 PARENTS = ("unsung.shadow", "sung.shadow", "unsung.glow", "sung.glow", "wipe.highlight")
 MAX_STROKES = 4
@@ -84,7 +81,7 @@ ENUMS = {
     "StyleFollowKind": ["follow", "set"],
     "StyleWipeHighlightBlend": ["normal", "screen", "add"],
 }
-assert len(CHANGES) == 49 and len(TOKEN_PROPERTIES) == 39 and len(MARK_PROPERTIES) == 38
+assert len(CHANGES) == 49 and len(TOKEN_PROPERTIES) == 39
 TARGETS = [("project", "ProjectStyleTargetDto", []), ("branch", "BranchStyleTargetDto", ["branchId"]),
            ("line", "LineStyleTargetDto", ["branchId", "lineId"]),
            ("token", "TokenStyleTargetDto", ["branchId", "lineId", "tokenId"])]

@@ -1,7 +1,7 @@
 """Contract 1.50.0+ two-state style: forward migration of pre-1.50 slices and new fixtures."""
 import copy
 
-from static_style_schema import MARK_PROPERTIES, PROPERTIES as CURRENT_PROPERTIES, TOKEN_PROPERTIES as CURRENT_TOKEN_PROPERTIES
+from static_style_schema import PROPERTIES as CURRENT_PROPERTIES, TOKEN_PROPERTIES as CURRENT_TOKEN_PROPERTIES
 
 # Ruby layout properties were added in 1.56 and upgraded in ruby_style_fixtures.
 # Extended shadow properties (gradient, spreadPx) were added in 1.62 and upgraded in shadow_style_fixtures.
@@ -237,8 +237,6 @@ def fixtures():
         add("change-" + prop, "StyleChangeDtoInput", change)
         add("token-" + prop, "ProjectCommandDtoInput", {"type": "styles.patch", "targets": token, "changes": [change]}, prop in TOKEN_PROPERTIES)
         add("null-" + prop, "StyleChangeDtoInput", {"property": prop, "value": None}, prop in nullable)
-        add("mark-" + prop, "SetMarkAppearanceCommandDtoInput", {"type": "orchestration.setMarkAppearance", "nodeId": "mark", "changes": [change]},
-            prop in MARK_PROPERTIES)
     for old in ("unsungFill.material", "sungFill.material", "stroke", "stroke.widthPx", "stroke.position", "shadow", "glow.color"):
         add("legacy-path-" + old, "StyleChangeDtoInput", {"property": old, "value": None}, False)
         add("legacy-restore-" + old, "ProjectCommandDtoInput", {"type": "styles.restore", "targets": line, "properties": [old]}, False)
@@ -335,12 +333,6 @@ def fixtures():
     add("appearance-package-fill", "SceneTextAppearanceDtoInput", {**appearance, "pending": {**style["unsung"], "fill": package}}, False)
     add("appearance-legacy", "SceneTextAppearanceDtoInput", {"typography": typography, "pendingFill": {"material": solid},
         "elapsedFill": {"material": solid}, "stroke": None, "shadow": None, "glow": None, "opacity": 1}, False)
-    mark = {"type": "orchestration.setMarkAppearance", "nodeId": "mark"}
-    add("mark-all-leaves", "SetMarkAppearanceCommandDtoInput", {**mark, "changes": [{"property": p, "value": values[p]} for p in MARK_PROPERTIES if p in leaves_only]})
-    add("mark-duplicate", "SetMarkAppearanceCommandDtoInput", {**mark, "changes": [{"property": "opacity", "value": .5}] * 2}, False)
-    add("mark-conflict", "SetMarkAppearanceCommandDtoInput", {**mark, "changes": [{"property": "sung.glow", "value": dict(FOLLOW)},
-        {"property": "sung.glow.color", "value": color}]}, False)
-
     # Template properties are the same paths; kinds keep their restrictions.
     static_style = {**style, "sung": {**style["sung"], "strokes": dict(FOLLOW)}}
     definition = {"name": "两态", "kind": "line", "style": static_style, "properties": ["unsung.fill", "sung.strokes", "wipe.highlight"]}

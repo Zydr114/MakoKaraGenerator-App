@@ -1,6 +1,8 @@
-"""Synthetic strict wire examples for 1.24.0; no HTTP/Worker acceptance claim."""
+"""Synthetic examples for editing commands and read models."""
 import copy
 import json
+
+from lead_in_presentation_fixtures import custom_scene_appearance, volume_bars_style
 
 
 def cases():
@@ -10,27 +12,20 @@ def cases():
         out.append(dict(name="editing-completion-" + name, schema=schema, value=copy.deepcopy(value), valid=valid))
 
     settings = dict(includeOpening=True, includeLongGaps=True, gapThresholdUs="5000000", durationUs="3000000",
-                    indicatorContainerId=None, excludedLineIds=[])
-    color = dict(red=255, green=255, blue=255, alpha=255)
-    fill = dict(kind="solid", color=color)
-    typography = dict(fontFamilyName=None, fallbackFamilyNames=[], fontSizePx=32, fontWeight=400,
-                      isBold=False, isItalic=False, letterSpacingPx=0)
-    appearance = dict(typography=typography, pending=dict(fill=fill, strokes=[], shadow=None, glow=None),
-                      elapsed=dict(fill=fill, strokes=dict(kind="follow"), shadow=dict(kind="follow"), glow=dict(kind="follow")),
-                      opacity=1)
+                    excludedLineIds=[])
+    override = volume_bars_style()
+    override["placement"]["position"] = "AboveStart"
+    cue_fields = dict(branchId="branch", leadInId="cue", name=None, targetLineId="line", durationUs="3000000",
+                      enabled=True, styleOverride=None)
     commands = [
         ("SetOrchestrationLayoutKindCommandDtoInput", dict(type="orchestration.setLayoutKind", containerId="container", kind="Auto", slotIds=[], newSlotCount=0)),
         ("SetLeadInGenerationCommandDtoInput", dict(type="orchestration.setLeadInGeneration", branchId="branch", settings=settings)),
         ("PreviewLeadInGenerationCommandDtoInput", dict(type="orchestration.previewLeadInGeneration", branchId="branch", settings=settings)),
         ("ApplyLeadInGenerationCommandDtoInput", dict(type="orchestration.applyLeadInGeneration", branchId="branch", settings=settings, selectedLineIds=["line"])),
         ("DeleteLeadInAndExcludeCommandDtoInput", dict(type="orchestration.deleteLeadInAndExclude", branchId="branch", leadInId="leadIn")),
-        ("SetLeadInAttachmentCommandDtoInput", dict(type="orchestration.setLeadInAttachment", branchId="branch", leadInId="leadIn", containerId="countdown", mode="CueTargetText")),
-        ("AddOrchestrationMarkCommandDtoInput", dict(type="orchestration.addMark", containerId="countdown", text="3")),
-        ("SetOrchestrationMarkTextCommandDtoInput", dict(type="orchestration.setMarkText", nodeId="mark", text="3")),
-        ("ReorderOrchestrationMarksCommandDtoInput", dict(type="orchestration.reorderMarks", containerId="countdown", orderedIds=["mark"])),
-        ("SpaceOrchestrationMarksCommandDtoInput", dict(type="orchestration.spaceMarks", containerId="countdown")),
-        ("SetCountdownAppearanceCommandDtoInput", dict(type="orchestration.setCountdownAppearance", containerId="countdown", appearance=appearance)),
-        ("SetMarkAppearanceCommandDtoInput", dict(type="orchestration.setMarkAppearance", nodeId="mark", changes=[dict(property="opacity", value=.5)])),
+        ("CreateOrchestrationLeadInCommandDtoInput", dict(type="orchestration.createLeadIn", **cue_fields)),
+        ("UpdateOrchestrationLeadInCommandDtoInput", dict(type="orchestration.updateLeadIn", **cue_fields)),
+        ("DeleteOrchestrationLeadInCommandDtoInput", dict(type="orchestration.deleteLeadIn", branchId="branch", leadInId="cue")),
     ]
     by_op = {value["type"].split(".")[-1]: (schema, value) for schema, value in commands}
     metadata = dict(expectedRevision="0", requestId="fixture", hostInstanceId="host", validUntilUtc="2026-10-18T10:00:00Z")
@@ -45,19 +40,43 @@ def cases():
         for field, extra in (("unknown", True), ("target", None), ("analysisJobId", None), ("startUs", None), ("endUs", None)):
             add(operation + "-extra-" + field, schema, {**value, field: extra}, False)
         add(operation + "-wrong-type", schema, {**value, "type": "Orchestration." + operation}, False)
-        for field in ("branchId", "lineId", "leadInId", "containerId", "nodeId"):
+        for field in ("branchId", "targetLineId", "leadInId", "containerId"):
             if field in value:
-                for suffix, bad in (("blank", " \t"), ("long", "x" * (4097 if field == "leadInId" else 129)), ("null", None), ("number", 1)):
+                limit = 4096 if field == "leadInId" and operation != "createLeadIn" else 128
+                for suffix, bad in (("blank", " \t"), ("long", "x" * (limit + 1)), ("null", None), ("number", 1)):
                     add(operation + "-" + field + "-" + suffix, schema, {**value, field: bad}, False)
-    for mode, valid in (("FixedParent", True), ("CueTargetText", True), ("fixedParent", False), (None, False)):
-        add("attachment-mode-" + str(mode), by_op["setLeadInAttachment"][0], {**by_op["setLeadInAttachment"][1], "mode": mode}, valid)
+    for operation in ("createLeadIn", "updateLeadIn"):
+        schema, command = by_op[operation]
+        add(operation + "-with-override", schema, {**command, "styleOverride": override})
+        add(operation + "-legacy-indicator", schema, {**command, "indicatorContainerId": "legacy-container"}, False)
+        for value in ("0", "-1", "9223372036854775808", 3000000):
+            add(operation + "-invalid-duration-" + str(value), schema, {**command, "durationUs": value}, False)
+        add(operation + "-signed-duration", schema, {**command, "durationUs": "+03000000"})
+    for operation in ("updateLeadIn", "deleteLeadIn", "deleteLeadInAndExclude"):
+        schema, command = by_op[operation]
+        add(operation + "-generated-identity", schema, {**command, "leadInId": "x" * 4096})
+    for operation, fields in (
+        ("createCountdown", dict(parentId="root", name=None, count=4)),
+        ("setLeadInAttachment", dict(branchId="branch", leadInId="cue", containerId="legacy", mode="FixedParent")),
+        ("addMark", dict(containerId="legacy", text="3")),
+        ("setMarkText", dict(nodeId="legacy-mark", text="3")),
+        ("reorderMarks", dict(containerId="legacy", orderedIds=["legacy-mark"])),
+        ("spaceMarks", dict(containerId="legacy")),
+        ("setCountdownAppearance", dict(containerId="legacy", appearance=custom_scene_appearance())),
+        ("setCountdownPresentation", dict(containerId="legacy", animation=None,
+            shape=dict(kind="Circle", barMinHeightRatio=.45, svgXml=None, svgColorMode="SilhouetteStyle"))),
+        ("setMarkAppearance", dict(nodeId="legacy-mark", changes=[])),
+    ):
+        add("retired-" + operation, "ProjectCommandDtoInput", dict(type="orchestration." + operation, **fields), False)
     add("set-generation-clear", by_op["setLeadInGeneration"][0], {**by_op["setLeadInGeneration"][1], "settings": None})
     for op in ("previewLeadInGeneration", "applyLeadInGeneration"):
         schema, command = by_op[op]
         add(command["type"] + "-null-settings", schema, {**command, "settings": None}, False)
     for field, bad in (("includeOpening", None), ("durationUs", "0"), ("gapThresholdUs", "-1"),
-                       ("indicatorContainerId", " "), ("excludedLineIds", ["line", "line"])):
+                       ("indicatorContainerId", None), ("excludedLineIds", ["line", "line"])):
         add("settings-invalid-" + field, "LeadInGenerationSettingsDtoInput", {**settings, field: bad}, False)
+    add("settings-response", "LeadInGenerationSettingsDto", settings)
+    add("settings-response-legacy-indicator", "LeadInGenerationSettingsDto", {**settings, "indicatorContainerId": None}, False)
     for field in settings:
         bad = copy.deepcopy(settings); del bad[field]
         add("settings-missing-" + field, "LeadInGenerationSettingsDtoInput", bad, False)
@@ -71,17 +90,6 @@ def cases():
         ("sequence-too-many-new", dict(kind="SlotSequence", newSlotCount=65), False),
         ("wrong-case", dict(kind="auto"), False)):
         add("layout-" + name, layout_schema, {**layout, **changes}, valid)
-    for name, command in (("mark", by_op["addMark"]), ("mark-text", by_op["setMarkText"])):
-        add(name + "-text-max", command[0], {**command[1], "text": "x" * 4096})
-        add(name + "-text-over", command[0], {**command[1], "text": "x" * 4097}, False)
-    for prop in ("scale", "verticalCenterRatio", "horizontalAlignment"):
-        add("mark-disallowed-" + prop, by_op["setMarkAppearance"][0], {**by_op["setMarkAppearance"][1], "changes": [dict(property=prop, value=1)]}, False)
-    add("mark-clear-override", by_op["setMarkAppearance"][0], {**by_op["setMarkAppearance"][1], "changes": []})
-    for field in appearance:
-        bad = copy.deepcopy(appearance); del bad[field]
-        add("appearance-missing-" + field, "SceneTextAppearanceDtoInput", bad, False)
-    for field, extra in (("scale", 1), ("verticalCenterRatio", .5), ("horizontalAlignment", "center")):
-        add("appearance-extra-" + field, "SceneTextAppearanceDtoInput", {**appearance, field: extra}, False)
     for descendants in (False, True):
         add("node-preset-" + str(descendants), "PresetApplicationTargetDtoInput", dict(kind="node", nodeId="node", includeDescendants=descendants))
     node = dict(kind="node", nodeId="node", includeDescendants=True)
@@ -118,14 +126,30 @@ def cases():
         bad = copy.deepcopy(query); del bad[field]
         add("line-presentation-query-missing-" + field, "ProjectLinePresentationQuery", bad, False)
     add("line-presentation-query-extra", "ProjectLinePresentationQuery", {**query, "unknown": "x"}, False)
-    program = dict(id="program", branchId="branch", rootContainerId="root", defaultContainerId="container", leadIns=[], leadInGeneration=None)
-    orchestration = dict(projectSessionId="session", projectRevision="0", nodes=[], programs=[program], protocolVersion="1")
+    cue = dict(id="cue", enabled=True, targetLineId="line", durationUs="3000000", origin="Generated", styleOverride=None)
+    program = dict(id="program", branchId="branch", rootContainerId="root", defaultContainerId="container",
+                   clips=[], leadIns=[cue], leadInGeneration=None, leadInStyle=volume_bars_style())
+    node = dict(id="root", placement=dict(x=-2, y=3, anchor="RightCenter", rotationDegrees=-45, scale=1.5),
+                referenceRect=dict(widthRatio=1, heightRatio=1))
+    orchestration = dict(projectSessionId="session", projectRevision="0", nodes=[node], programs=[program], protocolVersion="1")
     add("orchestration-projection", "ProjectOrchestrationResponse", orchestration)
     add("orchestration-empty", "ProjectOrchestrationResponse", {**orchestration, "programs": []})
-    bad = copy.deepcopy(program); del bad["leadInGeneration"]
-    add("program-missing-generation", "ProjectOrchestrationProgramDto", bad, False)
-    cue = dict(id="cue", enabled=True, targetLineId="line", indicatorContainerId="countdown", durationUs="3000000", origin="Generated")
+    add("program-null-style", "ProjectOrchestrationProgramDto", {**program, "leadInStyle": None})
+    for field in ("leadInGeneration", "leadInStyle"):
+        add("program-missing-" + field, "ProjectOrchestrationProgramDto",
+            {key: value for key, value in program.items() if key != field}, False)
+    add("cue-inherited-style", "ProjectOrchestrationLeadInDto", cue)
+    add("cue-explicit-style", "ProjectOrchestrationLeadInDto",
+        {**cue, "origin": "Manual", "styleOverride": override, "startUs": "0", "endUs": "3000000"})
+    add("cue-missing-override", "ProjectOrchestrationLeadInDto",
+        {key: value for key, value in cue.items() if key != "styleOverride"}, False)
     generation = dict(operation="previewLeadInGeneration", branchId="branch", settings=settings, candidates=[], diagnostics=[], selectedLineIds=[], changed=False)
+    cleared = {key: value for key, value in generation.items() if key != "settings"}
+    add("generation-result-cleared", "LeadInGenerationCommandResultDto",
+        {**cleared, "operation": "setLeadInGeneration", "changed": True})
+    add("generation-preview-result-missing-settings", "LeadInGenerationCommandResultDto", cleared, False)
+    add("generation-apply-result", "LeadInGenerationCommandResultDto",
+        {**generation, "operation": "applyLeadInGeneration", "selectedLineIds": ["line"], "changed": True})
     for status, reason in (("New", "None"), ("Update", "None"), ("Remove", "NotEligible"), ("Preserved", "ExistingManual"), ("Skipped", "MissingLineTime")):
         candidate = dict(targetLineId="line", status=status, reason=reason)
         if status in ("New", "Update"):
@@ -140,8 +164,18 @@ def cases():
     for field in ("candidates", "diagnostics", "selectedLineIds", "changed"):
         bad = copy.deepcopy(generation); del bad[field]
         add("generation-result-missing-" + field, "LeadInGenerationCommandResultDto", bad, False)
-    for operation in ("setLayoutKind", "setLeadInAttachment"):
-        add("properties-result-" + operation, "OrchestrationPropertiesCommandResultDto", dict(operation=operation, changed=False))
+    add("properties-result-setLayoutKind", "OrchestrationPropertiesCommandResultDto", dict(operation="setLayoutKind", changed=False))
+    add("properties-result-retired-operation", "OrchestrationPropertiesCommandResultDto",
+        dict(operation="setLeadInAttachment", changed=True), False)
+    result_schema = "OrchestrationLeadInCommandResultDto"
+    set_style_result = dict(operation="setProgramLeadInStyle", branchId="branch", changed=True)
+    add("lead-in-result-program-style", result_schema, set_style_result)
+    add("lead-in-result-program-unexpected-cue", result_schema, {**set_style_result, "leadInId": "cue"}, False)
+    for operation in ("createLeadIn", "updateLeadIn", "deleteLeadIn", "deleteLeadInAndExclude"):
+        result = dict(operation=operation, branchId="branch", leadInId="cue", changed=True)
+        add("lead-in-result-" + operation, result_schema, result)
+        add("lead-in-result-missing-cue-" + operation, result_schema, {**set_style_result, "operation": operation}, False)
+    add("lead-in-result-retired-operation", result_schema, {**set_style_result, "operation": "createCountdown"}, False)
     element = dict(id="container", kind="container", representative=False, visible=False, opacity=1, geometryStatus="notVisible",
                    worldMatrix=None, pivot=None, worldCorners=[], fixedReference=None, editReference=None)
     measurement = dict(sourceSha256="a" * 64, sampleInputFingerprint="b" * 64, sourceProfile="static-lyrics-scene-v1",
@@ -159,6 +193,7 @@ def cases():
         add("measurement-element-missing-" + field, "SceneMeasurementElementDto", bad, False)
     for field, bad in (("kind", "token"), ("geometryStatus", "estimated")):
         add("measurement-element-invalid-" + field, "SceneMeasurementElementDto", {**element, field: bad}, False)
+    add("measurement-element-retired-mark", "SceneMeasurementElementDto", {**element, "kind": "mark"}, False)
     return out
 
 

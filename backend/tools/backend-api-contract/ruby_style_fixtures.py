@@ -54,5 +54,4 @@ def fixtures():
     add("zero-scale", "StyleChangeDtoInput", {"property": "ruby.relativeScale", "value": 0}, False)
     add("zero-gap", "StyleChangeDtoInput", {"property": "ruby.gapPx", "value": 0})
     add("huge-scale", "StyleChangeDtoInput", {"property": "ruby.relativeScale", "value": 3.5e38}, False)
-    add("mark-ruby-invalid", "SetMarkAppearanceCommandDtoInput", {"type": "orchestration.setMarkAppearance", "nodeId": "mark", "changes": [{"property": "ruby.gapPx", "value": 2}]}, False)
     return cases

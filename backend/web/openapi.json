@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.62.0",
-    "description": "冻结合同1.62.0；HTTP协议1，产品0.120.4。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.63.0",
+    "description": "冻结合同1.63.0；HTTP协议1，产品0.121.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -18,9 +18,9 @@
       }
     }
   ],
-  "x-product-version": "0.120.4",
+  "x-product-version": "0.121.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "b5d4d71464a142cbc0e49806870526a5adb77e77",
+  "x-source-baseline": "0e5285f42e3ccb3f01088a2f17bb92721c9512b1",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -9181,48 +9181,6 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.AddLineCommandDto"
       },
-      "AddOrchestrationMarkCommandDtoInput": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "orchestration.addMark"
-          },
-          "containerId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
-          },
-          "text": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096,
-            "pattern": "\\S"
-          }
-        },
-        "required": [
-          "type",
-          "containerId",
-          "text"
-        ],
-        "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.AddOrchestrationMarkCommandDto",
-        "x-capability": "project-sessions.commands.orchestration.addMark",
-        "x-completion-limits": {
-          "maxIntentBytes": 65536,
-          "maxNodes": 2000,
-          "maxDepth": 64,
-          "maxInputItems": 20000,
-          "maxInputCharacters": 1048576,
-          "maxReadBytes": 1048576,
-          "maxReadItems": 20000,
-          "maxAnalyzedLines": 1000,
-          "maxMarks": 64,
-          "maxTextUtf16Units": 4096,
-          "receipt": "完整回执提交前按实际配置验证，默认64KiB；无截断。"
-        }
-      },
       "AddOrchestrationSlotCommandDtoInput": {
         "type": "object",
         "properties": {
@@ -9780,17 +9738,15 @@
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ApplyLeadInGenerationCommandDto",
         "x-capability": "project-sessions.commands.orchestration.applyLeadInGeneration",
         "x-completion-limits": {
+          "maxReadBytes": 1048576,
+          "maxReadItems": 20000,
+          "receipt": "完整回执提交前按实际配置验证，默认64KiB。",
           "maxIntentBytes": 65536,
           "maxNodes": 2000,
           "maxDepth": 64,
           "maxInputItems": 20000,
           "maxInputCharacters": 1048576,
-          "maxReadBytes": 1048576,
-          "maxReadItems": 20000,
-          "maxAnalyzedLines": 1000,
-          "maxMarks": 64,
-          "maxTextUtf16Units": 4096,
-          "receipt": "完整回执提交前按实际配置验证，默认64KiB；无截断。"
+          "maxAnalyzedLines": 1000
         }
       },
       "ApplyPresetApplicationCommandDtoInput": {
@@ -12057,7 +12013,42 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "x-orchestration-command-capabilities": [
+              "project-sessions.commands.orchestration.addSlot",
+              "project-sessions.commands.orchestration.applyBasicLayout",
+              "project-sessions.commands.orchestration.applyLeadInGeneration",
+              "project-sessions.commands.orchestration.copySubtree",
+              "project-sessions.commands.orchestration.createClip",
+              "project-sessions.commands.orchestration.createLeadIn",
+              "project-sessions.commands.orchestration.createNode",
+              "project-sessions.commands.orchestration.deleteClip",
+              "project-sessions.commands.orchestration.deleteLeadIn",
+              "project-sessions.commands.orchestration.deleteLeadInAndExclude",
+              "project-sessions.commands.orchestration.mergeClips",
+              "project-sessions.commands.orchestration.previewBasicLayout",
+              "project-sessions.commands.orchestration.previewLeadInGeneration",
+              "project-sessions.commands.orchestration.removeNode",
+              "project-sessions.commands.orchestration.renameClip",
+              "project-sessions.commands.orchestration.reorderChildren",
+              "project-sessions.commands.orchestration.reorderSlots",
+              "project-sessions.commands.orchestration.reparent",
+              "project-sessions.commands.orchestration.setClipContainer",
+              "project-sessions.commands.orchestration.setClipMembers",
+              "project-sessions.commands.orchestration.setDefaultContainer",
+              "project-sessions.commands.orchestration.setLayoutDefaultPlacement",
+              "project-sessions.commands.orchestration.setLayoutKind",
+              "project-sessions.commands.orchestration.setLayoutSettings",
+              "project-sessions.commands.orchestration.setLeadInGeneration",
+              "project-sessions.commands.orchestration.setLineLocalTransform",
+              "project-sessions.commands.orchestration.setNode",
+              "project-sessions.commands.orchestration.setNodeGeometry",
+              "project-sessions.commands.orchestration.setProgramAnimationPolicy",
+              "project-sessions.commands.orchestration.setProgramLeadInStyle",
+              "project-sessions.commands.orchestration.setSlotAnimation",
+              "project-sessions.commands.orchestration.splitClip",
+              "project-sessions.commands.orchestration.updateLeadIn"
+            ]
           },
           "serverTimeUtc": {
             "type": "string",
@@ -15434,234 +15425,6 @@
           "description": "完整command canonical JSON不含metadata；完整响应/回执提交前预算。新定义限额不套旧模板复制/改名/删除。索引原16MiB、包原256MiB/1024文件/单64MiB；分页只约束响应，不承诺全库IO被分页限制。"
         }
       },
-      "CountdownAnimationSpecDto": {
-        "type": "object",
-        "properties": {
-          "mode": {
-            "type": "string",
-            "enum": [
-              "DiscreteSteps",
-              "BlinkThenWipeFill",
-              "BlinkThenErase"
-            ]
-          },
-          "blinkRatio": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 0.85
-          },
-          "blinkCount": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 16
-          },
-          "featherRatio": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 0.5
-          }
-        },
-        "required": [
-          "mode",
-          "blinkRatio",
-          "blinkCount",
-          "featherRatio"
-        ],
-        "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.CountdownAnimationSpecDto",
-        "description": "前奏提示容器动画响应。"
-      },
-      "CountdownAnimationSpecDtoInput": {
-        "type": "object",
-        "properties": {
-          "mode": {
-            "type": "string",
-            "enum": [
-              "DiscreteSteps",
-              "BlinkThenWipeFill",
-              "BlinkThenErase"
-            ]
-          },
-          "blinkRatio": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 0.85
-          },
-          "blinkCount": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 16
-          },
-          "featherRatio": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 0.5
-          }
-        },
-        "required": [
-          "mode",
-          "blinkRatio",
-          "blinkCount",
-          "featherRatio"
-        ],
-        "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.CountdownAnimationSpecDto",
-        "allOf": [
-          {
-            "if": {
-              "properties": {
-                "mode": {
-                  "enum": [
-                    "BlinkThenWipeFill",
-                    "BlinkThenErase"
-                  ]
-                },
-                "blinkRatio": {
-                  "exclusiveMinimum": 0
-                }
-              },
-              "required": [
-                "mode",
-                "blinkRatio"
-              ]
-            },
-            "then": {
-              "properties": {
-                "blinkCount": {
-                  "minimum": 1
-                }
-              }
-            }
-          }
-        ],
-        "description": "前奏提示容器动画定义；开启闪烁（mode!=DiscreteSteps 且 blinkRatio>0）时 blinkCount 须>=1。"
-      },
-      "CountdownShapeSpecDto": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "Text",
-              "Circle",
-              "SteppedBars",
-              "Capsule",
-              "Diamond",
-              "Star",
-              "CustomSvg"
-            ]
-          },
-          "barMinHeightRatio": {
-            "type": "number",
-            "minimum": 0.15,
-            "maximum": 1
-          },
-          "svgXml": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "svgColorMode": {
-            "type": "string",
-            "enum": [
-              "SilhouetteStyle",
-              "OriginalColor"
-            ]
-          }
-        },
-        "required": [
-          "kind",
-          "barMinHeightRatio",
-          "svgXml",
-          "svgColorMode"
-        ],
-        "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.CountdownShapeSpecDto",
-        "description": "前奏提示标记图形响应；svgXml仅CustomSvg非null，其余形状固定返回null。"
-      },
-      "CountdownShapeSpecDtoInput": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "Text",
-              "Circle",
-              "SteppedBars",
-              "Capsule",
-              "Diamond",
-              "Star",
-              "CustomSvg"
-            ]
-          },
-          "barMinHeightRatio": {
-            "type": "number",
-            "minimum": 0.15,
-            "maximum": 1
-          },
-          "svgXml": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 65536,
-                "pattern": "\\S"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "svgColorMode": {
-            "type": "string",
-            "enum": [
-              "SilhouetteStyle",
-              "OriginalColor"
-            ]
-          }
-        },
-        "required": [
-          "kind",
-          "barMinHeightRatio",
-          "svgXml",
-          "svgColorMode"
-        ],
-        "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.CountdownShapeSpecDto",
-        "if": {
-          "properties": {
-            "kind": {
-              "const": "CustomSvg"
-            }
-          },
-          "required": [
-            "kind"
-          ]
-        },
-        "then": {
-          "properties": {
-            "svgXml": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 65536,
-              "pattern": "\\S"
-            }
-          }
-        },
-        "else": {
-          "properties": {
-            "svgXml": {
-              "type": "null"
-            }
-          }
-        },
-        "description": "前奏提示标记图形定义；仅CustomSvg须提供非空白静态内联SVG（<=64KiB UTF-8），其余形状svgXml必须为null。"
-      },
       "CreateOrchestrationClipCommandDtoInput": {
         "type": "object",
         "properties": {
@@ -15721,45 +15484,6 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.CreateOrchestrationClipCommandDto"
       },
-      "CreateOrchestrationCountdownCommandDtoInput": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "orchestration.createCountdown"
-          },
-          "parentId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "count": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 64
-          }
-        },
-        "required": [
-          "type",
-          "parentId",
-          "name",
-          "count"
-        ],
-        "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.CreateOrchestrationCountdownCommandDto",
-        "x-capability": "project-sessions.commands.orchestration.createCountdown"
-      },
       "CreateOrchestrationLeadInCommandDtoInput": {
         "type": "object",
         "properties": {
@@ -15795,20 +15519,23 @@
             "maxLength": 128,
             "pattern": "\\S"
           },
-          "indicatorContainerId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
-          },
           "durationUs": {
             "type": "string",
-            "pattern": "^(?=.*[1-9])0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
-            "x-int64-string": true,
-            "description": "非负Int64十进制微秒字符串；可带前导零，服务canonical化。"
+            "pattern": "^[+]?(?=.*[1-9])0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+            "x-int64-string": true
           },
           "enabled": {
             "type": "boolean"
+          },
+          "styleOverride": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LeadInStyleSpecDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -15817,13 +15544,23 @@
           "leadInId",
           "name",
           "targetLineId",
-          "indicatorContainerId",
           "durationUs",
-          "enabled"
+          "enabled",
+          "styleOverride"
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.CreateOrchestrationLeadInCommandDto",
-        "x-capability": "project-sessions.commands.orchestration.createLeadIn"
+        "x-capability": "project-sessions.commands.orchestration.createLeadIn",
+        "x-completion-limits": {
+          "maxReadBytes": 1048576,
+          "maxReadItems": 20000,
+          "receipt": "完整回执提交前按实际配置验证，默认64KiB。",
+          "maxIntentBytes": 65536,
+          "maxCustomSvgIntentBytes": 262144,
+          "maxSvgUtf8Bytes": 65536,
+          "maxIntentBytesWithoutStyle": 16384
+        },
+        "description": "完整样式的命令意图限64KiB，CustomSvg样式限256KiB，SVG源码独立限64KiB UTF-8。 styleOverride必填；null继承程序样式且命令意图限16KiB，对象整体覆写。"
       },
       "CreateOrchestrationNodeCommandDtoInput": {
         "type": "object",
@@ -16124,17 +15861,14 @@
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.DeleteLeadInAndExcludeCommandDto",
         "x-capability": "project-sessions.commands.orchestration.deleteLeadInAndExclude",
         "x-completion-limits": {
+          "maxReadBytes": 1048576,
+          "maxReadItems": 20000,
+          "receipt": "完整回执提交前按实际配置验证，默认64KiB。",
           "maxIntentBytes": 65536,
           "maxNodes": 2000,
           "maxDepth": 64,
           "maxInputItems": 20000,
-          "maxInputCharacters": 1048576,
-          "maxReadBytes": 1048576,
-          "maxReadItems": 20000,
-          "maxAnalyzedLines": 1000,
-          "maxMarks": 64,
-          "maxTextUtf16Units": 4096,
-          "receipt": "完整回执提交前按实际配置验证，默认64KiB；无截断。"
+          "maxInputCharacters": 1048576
         }
       },
       "DeleteOrchestrationClipCommandDtoInput": {
@@ -16181,7 +15915,7 @@
           "leadInId": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 128,
+            "maxLength": 4096,
             "pattern": "\\S"
           }
         },
@@ -16192,7 +15926,13 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.DeleteOrchestrationLeadInCommandDto",
-        "x-capability": "project-sessions.commands.orchestration.deleteLeadIn"
+        "x-capability": "project-sessions.commands.orchestration.deleteLeadIn",
+        "x-completion-limits": {
+          "maxReadBytes": 1048576,
+          "maxReadItems": 20000,
+          "receipt": "完整回执提交前按实际配置验证，默认64KiB。",
+          "maxIntentBytes": 16384
+        }
       },
       "DeleteTemplateCommandDtoInput": {
         "type": "object",
@@ -19241,6 +18981,332 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.JobSummaryDto"
       },
+      "LeadInAnimationSpecDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "BlinkThenStepFill",
+              "BlinkThenWipeFill",
+              "ExtinguishFade",
+              "ExtinguishSlide",
+              "BlinkThenErase",
+              "DiscreteSteps"
+            ]
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "LeftToRight",
+              "RightToLeft"
+            ]
+          },
+          "flashCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16
+          },
+          "flashDurationRatio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "flashMinOpacity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "flashTransitionRatio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "featherRatio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.5
+          },
+          "extinguishTransitionRatio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "slideAngleDeg": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360
+          },
+          "slideDistancePx": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 512
+          },
+          "waitingTimeUs": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,6}|[1-5][0-9]{7}|60000000)$",
+            "x-int64-string": true,
+            "description": "整数微秒字符串，范围 0..60000000。"
+          },
+          "timeOffsetUs": {
+            "type": "string",
+            "pattern": "^(?:0|-?(?:[1-9][0-9]{0,6}|10000000))$",
+            "x-int64-string": true,
+            "description": "整数微秒字符串，范围 -10000000..10000000。"
+          }
+        },
+        "required": [
+          "mode",
+          "direction",
+          "flashCount",
+          "flashDurationRatio",
+          "flashMinOpacity",
+          "flashTransitionRatio",
+          "featherRatio",
+          "extinguishTransitionRatio",
+          "slideAngleDeg",
+          "slideDistancePx",
+          "waitingTimeUs",
+          "timeOffsetUs"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LeadInAnimationSpecDto"
+      },
+      "LeadInAnimationSpecDtoInput": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "BlinkThenStepFill",
+              "BlinkThenWipeFill",
+              "ExtinguishFade",
+              "ExtinguishSlide",
+              "BlinkThenErase",
+              "DiscreteSteps"
+            ]
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "LeftToRight",
+              "RightToLeft"
+            ]
+          },
+          "flashCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16
+          },
+          "flashDurationRatio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "flashMinOpacity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "flashTransitionRatio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "featherRatio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.5
+          },
+          "extinguishTransitionRatio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "slideAngleDeg": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360
+          },
+          "slideDistancePx": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 512
+          },
+          "waitingTimeUs": {
+            "type": "string",
+            "pattern": "^(?:[+]?0*(?:[0-9]{1,7}|[1-5][0-9]{7}|60000000)|-0+)$",
+            "x-int64-string": true,
+            "description": "整数微秒字符串，范围 0..60000000。"
+          },
+          "timeOffsetUs": {
+            "type": "string",
+            "pattern": "^[+-]?0*(?:[0-9]{1,7}|10000000)$",
+            "x-int64-string": true,
+            "description": "整数微秒字符串，范围 -10000000..10000000。"
+          }
+        },
+        "required": [
+          "mode",
+          "direction",
+          "flashCount",
+          "flashDurationRatio",
+          "flashMinOpacity",
+          "flashTransitionRatio",
+          "featherRatio",
+          "extinguishTransitionRatio",
+          "slideAngleDeg",
+          "slideDistancePx",
+          "waitingTimeUs",
+          "timeOffsetUs"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LeadInAnimationSpecDto"
+      },
+      "LeadInAppearanceSpecDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "Auto",
+              "Custom"
+            ]
+          },
+          "custom": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneTextAppearanceDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "opacity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "mode",
+          "custom",
+          "opacity"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LeadInAppearanceSpecDto",
+        "if": {
+          "properties": {
+            "mode": {
+              "const": "Custom"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "custom": {
+              "$ref": "#/components/schemas/SceneTextAppearanceDto"
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "custom": {
+              "type": "null"
+            }
+          }
+        }
+      },
+      "LeadInAppearanceSpecDtoInput": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "Auto",
+              "Custom"
+            ]
+          },
+          "custom": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneTextAppearanceDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "opacity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "mode",
+          "custom",
+          "opacity"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LeadInAppearanceSpecDto",
+        "if": {
+          "properties": {
+            "mode": {
+              "const": "Custom"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "custom": {
+              "$ref": "#/components/schemas/SceneTextAppearanceDtoInput"
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "custom": {
+              "type": "null"
+            }
+          }
+        }
+      },
+      "LeadInEffectPolicyDto": {
+        "type": "object",
+        "properties": {
+          "participateInTextEffects": {
+            "type": "boolean"
+          },
+          "syncSingingEmphasis": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "participateInTextEffects",
+          "syncSingingEmphasis"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LeadInEffectPolicyDto"
+      },
+      "LeadInEffectPolicyDtoInput": {
+        "type": "object",
+        "properties": {
+          "participateInTextEffects": {
+            "type": "boolean"
+          },
+          "syncSingingEmphasis": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "participateInTextEffects",
+          "syncSingingEmphasis"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LeadInEffectPolicyDto"
+      },
       "LeadInGenerationAnchorDto": {
         "type": "object",
         "properties": {
@@ -19350,14 +19416,7 @@
             "type": "string"
           },
           "settings": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/LeadInGenerationSettingsDto"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/LeadInGenerationSettingsDto"
           },
           "candidates": {
             "type": "array",
@@ -19389,7 +19448,23 @@
           "selectedLineIds",
           "changed"
         ],
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LeadInGenerationCommandResultDto"
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LeadInGenerationCommandResultDto",
+        "description": "清除生成设置时省略settings；预览与应用返回设置及分析结果。",
+        "if": {
+          "properties": {
+            "operation": {
+              "enum": [
+                "previewLeadInGeneration",
+                "applyLeadInGeneration"
+              ]
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "settings"
+          ]
+        }
       },
       "LeadInGenerationDiagnosticDto": {
         "type": "object",
@@ -19425,36 +19500,22 @@
           },
           "gapThresholdUs": {
             "type": "string",
-            "pattern": "^[+]?0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$|^-0+$",
-            "x-int64-string": true
+            "pattern": "^(?=0$|[1-9])0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+            "x-int64-string": true,
+            "description": "canonical非负Int64字符串，不接受符号或前导零；Int64上限由服务验证。"
           },
           "durationUs": {
             "type": "string",
-            "pattern": "^[+]?(?=.*[1-9])0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
-            "x-int64-string": true
-          },
-          "indicatorContainerId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 128,
-                "pattern": "\\S"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "pattern": "^(?=[1-9])0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+            "x-int64-string": true,
+            "description": "canonical非负Int64字符串，不接受符号或前导零；Int64上限由服务验证。"
           },
           "excludedLineIds": {
             "type": "array",
             "items": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
               "pattern": "\\S"
             },
-            "maxItems": 1000,
             "uniqueItems": true
           }
         },
@@ -19463,7 +19524,6 @@
           "includeLongGaps",
           "gapThresholdUs",
           "durationUs",
-          "indicatorContainerId",
           "excludedLineIds"
         ],
         "additionalProperties": false,
@@ -19480,26 +19540,13 @@
           },
           "gapThresholdUs": {
             "type": "string",
-            "pattern": "^[+]?0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$|^-0+$",
+            "pattern": "^(?:[+]?0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)|-0+)$",
             "x-int64-string": true
           },
           "durationUs": {
             "type": "string",
             "pattern": "^[+]?(?=.*[1-9])0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
             "x-int64-string": true
-          },
-          "indicatorContainerId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 128,
-                "pattern": "\\S"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "excludedLineIds": {
             "type": "array",
@@ -19518,11 +19565,860 @@
           "includeLongGaps",
           "gapThresholdUs",
           "durationUs",
-          "indicatorContainerId",
           "excludedLineIds"
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LeadInGenerationSettingsDto"
+      },
+      "LeadInPlacementSpecDto": {
+        "type": "object",
+        "properties": {
+          "position": {
+            "type": "string",
+            "enum": [
+              "InlinePrefix",
+              "AboveStart",
+              "AboveCenter"
+            ]
+          },
+          "gapMode": {
+            "type": "string",
+            "enum": [
+              "Auto",
+              "FixedPx"
+            ]
+          },
+          "gapPx": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 512
+          },
+          "offsetXPx": {
+            "type": "number",
+            "minimum": -2000,
+            "maximum": 2000
+          },
+          "offsetYPx": {
+            "type": "number",
+            "minimum": -2000,
+            "maximum": 2000
+          }
+        },
+        "required": [
+          "position",
+          "gapMode",
+          "gapPx",
+          "offsetXPx",
+          "offsetYPx"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LeadInPlacementSpecDto"
+      },
+      "LeadInPlacementSpecDtoInput": {
+        "type": "object",
+        "properties": {
+          "position": {
+            "type": "string",
+            "enum": [
+              "InlinePrefix",
+              "AboveStart",
+              "AboveCenter"
+            ]
+          },
+          "gapMode": {
+            "type": "string",
+            "enum": [
+              "Auto",
+              "FixedPx"
+            ]
+          },
+          "gapPx": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 512
+          },
+          "offsetXPx": {
+            "type": "number",
+            "minimum": -2000,
+            "maximum": 2000
+          },
+          "offsetYPx": {
+            "type": "number",
+            "minimum": -2000,
+            "maximum": 2000
+          }
+        },
+        "required": [
+          "position",
+          "gapMode",
+          "gapPx",
+          "offsetXPx",
+          "offsetYPx"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LeadInPlacementSpecDto"
+      },
+      "LeadInShapeSpecDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "VolumeBars",
+              "Circle",
+              "RoundedRect",
+              "Capsule",
+              "Diamond",
+              "Star",
+              "MusicNote",
+              "Text",
+              "CustomSvg"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16
+          },
+          "sizeMode": {
+            "type": "string",
+            "enum": [
+              "Auto",
+              "FixedPx"
+            ]
+          },
+          "sizeRatio": {
+            "type": "number",
+            "minimum": 0.15,
+            "maximum": 2
+          },
+          "fixedSizePx": {
+            "type": "number",
+            "minimum": 4,
+            "maximum": 512
+          },
+          "spacingRatio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "heightRatio": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "columnWidthRatio": {
+            "type": "number",
+            "minimum": 0.08,
+            "maximum": 1
+          },
+          "verticalAlign": {
+            "type": "string",
+            "enum": [
+              "Top",
+              "Center",
+              "Bottom"
+            ]
+          },
+          "cornerRadiusRatio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.5
+          },
+          "markTexts": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "pattern": "\\S",
+              "minLength": 1,
+              "maxLength": 64,
+              "x-max-utf16-code-units": 64
+            }
+          },
+          "svgXml": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 65536,
+                "pattern": "\\S",
+                "x-max-utf8-bytes": 65536
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "svgColorMode": {
+            "type": "string",
+            "enum": [
+              "SilhouetteStyle",
+              "OriginalColor"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "count",
+          "sizeMode",
+          "sizeRatio",
+          "fixedSizePx",
+          "spacingRatio",
+          "heightRatio",
+          "columnWidthRatio",
+          "verticalAlign",
+          "cornerRadiusRatio",
+          "markTexts",
+          "svgXml",
+          "svgColorMode"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LeadInShapeSpecDto",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "CustomSvg"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "svgXml": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536,
+                  "pattern": "\\S",
+                  "x-max-utf8-bytes": 65536
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "svgXml": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "Text"
+                }
+              }
+            },
+            "then": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "count": {
+                      "const": 1
+                    },
+                    "markTexts": {
+                      "minItems": 1,
+                      "maxItems": 1
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 2
+                    },
+                    "markTexts": {
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 3
+                    },
+                    "markTexts": {
+                      "minItems": 3,
+                      "maxItems": 3
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 4
+                    },
+                    "markTexts": {
+                      "minItems": 4,
+                      "maxItems": 4
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 5
+                    },
+                    "markTexts": {
+                      "minItems": 5,
+                      "maxItems": 5
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 6
+                    },
+                    "markTexts": {
+                      "minItems": 6,
+                      "maxItems": 6
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 7
+                    },
+                    "markTexts": {
+                      "minItems": 7,
+                      "maxItems": 7
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 8
+                    },
+                    "markTexts": {
+                      "minItems": 8,
+                      "maxItems": 8
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 9
+                    },
+                    "markTexts": {
+                      "minItems": 9,
+                      "maxItems": 9
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 10
+                    },
+                    "markTexts": {
+                      "minItems": 10,
+                      "maxItems": 10
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 11
+                    },
+                    "markTexts": {
+                      "minItems": 11,
+                      "maxItems": 11
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 12
+                    },
+                    "markTexts": {
+                      "minItems": 12,
+                      "maxItems": 12
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 13
+                    },
+                    "markTexts": {
+                      "minItems": 13,
+                      "maxItems": 13
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 14
+                    },
+                    "markTexts": {
+                      "minItems": 14,
+                      "maxItems": 14
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 15
+                    },
+                    "markTexts": {
+                      "minItems": 15,
+                      "maxItems": 15
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 16
+                    },
+                    "markTexts": {
+                      "minItems": 16,
+                      "maxItems": 16
+                    }
+                  }
+                }
+              ]
+            },
+            "else": {
+              "properties": {
+                "markTexts": {
+                  "maxItems": 0
+                }
+              }
+            }
+          }
+        ],
+        "description": "Text需要与count等量的非空白文字，每项最多64个UTF-16代码单元。CustomSvg需要静态内联SVG，源码最多64KiB UTF-8，静态XML规则由服务校验。"
+      },
+      "LeadInShapeSpecDtoInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "VolumeBars",
+              "Circle",
+              "RoundedRect",
+              "Capsule",
+              "Diamond",
+              "Star",
+              "MusicNote",
+              "Text",
+              "CustomSvg"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16
+          },
+          "sizeMode": {
+            "type": "string",
+            "enum": [
+              "Auto",
+              "FixedPx"
+            ]
+          },
+          "sizeRatio": {
+            "type": "number",
+            "minimum": 0.15,
+            "maximum": 2
+          },
+          "fixedSizePx": {
+            "type": "number",
+            "minimum": 4,
+            "maximum": 512
+          },
+          "spacingRatio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "heightRatio": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "columnWidthRatio": {
+            "type": "number",
+            "minimum": 0.08,
+            "maximum": 1
+          },
+          "verticalAlign": {
+            "type": "string",
+            "enum": [
+              "Top",
+              "Center",
+              "Bottom"
+            ]
+          },
+          "cornerRadiusRatio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.5
+          },
+          "markTexts": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "pattern": "\\S",
+              "minLength": 1,
+              "maxLength": 64,
+              "x-max-utf16-code-units": 64
+            }
+          },
+          "svgXml": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 65536,
+                "pattern": "\\S",
+                "x-max-utf8-bytes": 65536
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "svgColorMode": {
+            "type": "string",
+            "enum": [
+              "SilhouetteStyle",
+              "OriginalColor"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "count",
+          "sizeMode",
+          "sizeRatio",
+          "fixedSizePx",
+          "spacingRatio",
+          "heightRatio",
+          "columnWidthRatio",
+          "verticalAlign",
+          "cornerRadiusRatio",
+          "markTexts",
+          "svgXml",
+          "svgColorMode"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LeadInShapeSpecDto",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "CustomSvg"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "svgXml": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536,
+                  "pattern": "\\S",
+                  "x-max-utf8-bytes": 65536
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "svgXml": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "Text"
+                }
+              }
+            },
+            "then": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "count": {
+                      "const": 1
+                    },
+                    "markTexts": {
+                      "minItems": 1,
+                      "maxItems": 1
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 2
+                    },
+                    "markTexts": {
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 3
+                    },
+                    "markTexts": {
+                      "minItems": 3,
+                      "maxItems": 3
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 4
+                    },
+                    "markTexts": {
+                      "minItems": 4,
+                      "maxItems": 4
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 5
+                    },
+                    "markTexts": {
+                      "minItems": 5,
+                      "maxItems": 5
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 6
+                    },
+                    "markTexts": {
+                      "minItems": 6,
+                      "maxItems": 6
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 7
+                    },
+                    "markTexts": {
+                      "minItems": 7,
+                      "maxItems": 7
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 8
+                    },
+                    "markTexts": {
+                      "minItems": 8,
+                      "maxItems": 8
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 9
+                    },
+                    "markTexts": {
+                      "minItems": 9,
+                      "maxItems": 9
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 10
+                    },
+                    "markTexts": {
+                      "minItems": 10,
+                      "maxItems": 10
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 11
+                    },
+                    "markTexts": {
+                      "minItems": 11,
+                      "maxItems": 11
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 12
+                    },
+                    "markTexts": {
+                      "minItems": 12,
+                      "maxItems": 12
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 13
+                    },
+                    "markTexts": {
+                      "minItems": 13,
+                      "maxItems": 13
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 14
+                    },
+                    "markTexts": {
+                      "minItems": 14,
+                      "maxItems": 14
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 15
+                    },
+                    "markTexts": {
+                      "minItems": 15,
+                      "maxItems": 15
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "count": {
+                      "const": 16
+                    },
+                    "markTexts": {
+                      "minItems": 16,
+                      "maxItems": 16
+                    }
+                  }
+                }
+              ]
+            },
+            "else": {
+              "properties": {
+                "markTexts": {
+                  "maxItems": 0
+                }
+              }
+            }
+          }
+        ],
+        "description": "Text需要与count等量的非空白文字，每项最多64个UTF-16代码单元。CustomSvg需要静态内联SVG，源码最多64KiB UTF-8，静态XML规则由服务校验。"
+      },
+      "LeadInStyleSpecDto": {
+        "type": "object",
+        "properties": {
+          "placement": {
+            "$ref": "#/components/schemas/LeadInPlacementSpecDto"
+          },
+          "retention": {
+            "type": "string",
+            "enum": [
+              "StayWithLine",
+              "DismissAtStart"
+            ]
+          },
+          "shape": {
+            "$ref": "#/components/schemas/LeadInShapeSpecDto"
+          },
+          "animation": {
+            "$ref": "#/components/schemas/LeadInAnimationSpecDto"
+          },
+          "appearance": {
+            "$ref": "#/components/schemas/LeadInAppearanceSpecDto"
+          },
+          "effects": {
+            "$ref": "#/components/schemas/LeadInEffectPolicyDto"
+          }
+        },
+        "required": [
+          "placement",
+          "retention",
+          "shape",
+          "animation",
+          "appearance",
+          "effects"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LeadInStyleSpecDto"
+      },
+      "LeadInStyleSpecDtoInput": {
+        "type": "object",
+        "properties": {
+          "placement": {
+            "$ref": "#/components/schemas/LeadInPlacementSpecDtoInput"
+          },
+          "retention": {
+            "type": "string",
+            "enum": [
+              "StayWithLine",
+              "DismissAtStart"
+            ]
+          },
+          "shape": {
+            "$ref": "#/components/schemas/LeadInShapeSpecDtoInput"
+          },
+          "animation": {
+            "$ref": "#/components/schemas/LeadInAnimationSpecDtoInput"
+          },
+          "appearance": {
+            "$ref": "#/components/schemas/LeadInAppearanceSpecDtoInput"
+          },
+          "effects": {
+            "$ref": "#/components/schemas/LeadInEffectPolicyDtoInput"
+          }
+        },
+        "required": [
+          "placement",
+          "retention",
+          "shape",
+          "animation",
+          "appearance",
+          "effects"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LeadInStyleSpecDto"
       },
       "LineLocalTransformCommandResultDto": {
         "type": "object",
@@ -21272,242 +22168,6 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LyricsLinesResponse"
       },
-      "MarkAppearanceChange": {
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/StyleFontFamilyChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleFallbackFamiliesChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleFontSizeChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleFontWeightChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleBoldChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleItalicChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleLetterSpacingChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungFillChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungFillChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungStrokesChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungStrokesChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowColorChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowGradientChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowOpacityChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowAngleChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowDistanceChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowBlurChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowSpreadChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowColorChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowGradientChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowOpacityChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowAngleChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowDistanceChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowBlurChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowSpreadChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungGlowChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungGlowColorChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungGlowOpacityChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungGlowBlurChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungGlowSpreadChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungGlowChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungGlowColorChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungGlowOpacityChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungGlowBlurChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungGlowSpreadChangeDto"
-          },
-          {
-            "$ref": "#/components/schemas/StyleOpacityChangeDto"
-          }
-        ]
-      },
-      "MarkAppearanceChangeInput": {
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/StyleFontFamilyChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleFallbackFamiliesChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleFontSizeChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleFontWeightChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleBoldChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleItalicChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleLetterSpacingChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungFillChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungFillChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungStrokesChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungStrokesChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowColorChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowGradientChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowOpacityChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowAngleChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowDistanceChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowBlurChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungShadowSpreadChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowColorChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowGradientChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowOpacityChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowAngleChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowDistanceChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowBlurChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungShadowSpreadChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungGlowChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungGlowColorChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungGlowOpacityChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungGlowBlurChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleUnsungGlowSpreadChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungGlowChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungGlowColorChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungGlowOpacityChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungGlowBlurChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleSungGlowSpreadChangeDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/StyleOpacityChangeDtoInput"
-          }
-        ]
-      },
       "MergeLinesCommandDtoInput": {
         "type": "object",
         "properties": {
@@ -21851,18 +22511,11 @@
           "operation": {
             "type": "string",
             "enum": [
-              "createCountdown",
+              "setProgramLeadInStyle",
               "createLeadIn",
               "updateLeadIn",
               "deleteLeadIn",
-              "deleteLeadInAndExclude",
-              "addMark",
-              "setMarkText",
-              "reorderMarks",
-              "spaceMarks",
-              "setCountdownAppearance",
-              "setCountdownPresentation",
-              "setMarkAppearance"
+              "deleteLeadInAndExclude"
             ]
           },
           "branchId": {
@@ -21871,24 +22524,35 @@
           "leadInId": {
             "type": "string"
           },
-          "indicatorContainerId": {
-            "type": "string"
-          },
-          "markNodeIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "changed": {
             "type": "boolean"
           }
         },
         "required": [
           "operation",
-          "changed"
+          "changed",
+          "branchId"
         ],
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.OrchestrationLeadInCommandResultDto"
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.OrchestrationLeadInCommandResultDto",
+        "if": {
+          "properties": {
+            "operation": {
+              "const": "setProgramLeadInStyle"
+            }
+          }
+        },
+        "then": {
+          "not": {
+            "required": [
+              "leadInId"
+            ]
+          }
+        },
+        "else": {
+          "required": [
+            "leadInId"
+          ]
+        }
       },
       "OrchestrationPropertiesCommandResultDto": {
         "type": "object",
@@ -21900,8 +22564,7 @@
               "setLayoutSettings",
               "setSlotAnimation",
               "setProgramAnimationPolicy",
-              "setLayoutKind",
-              "setLeadInAttachment"
+              "setLayoutKind"
             ]
           },
           "nodeId": {
@@ -24613,17 +25276,15 @@
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.PreviewLeadInGenerationCommandDto",
         "x-capability": "project-sessions.commands.orchestration.previewLeadInGeneration",
         "x-completion-limits": {
+          "maxReadBytes": 1048576,
+          "maxReadItems": 20000,
+          "receipt": "完整回执提交前按实际配置验证，默认64KiB。",
           "maxIntentBytes": 65536,
           "maxNodes": 2000,
           "maxDepth": 64,
           "maxInputItems": 20000,
           "maxInputCharacters": 1048576,
-          "maxReadBytes": 1048576,
-          "maxReadItems": 20000,
-          "maxAnalyzedLines": 1000,
-          "maxMarks": 64,
-          "maxTextUtf16Units": 4096,
-          "receipt": "完整回执提交前按实际配置验证，默认64KiB；无截断。"
+          "maxAnalyzedLines": 1000
         }
       },
       "PreviewLimitsDto": {
@@ -25732,18 +26393,6 @@
             "$ref": "#/components/schemas/SetOrchestrationProgramAnimationPolicyCommandDtoInput"
           },
           {
-            "$ref": "#/components/schemas/CreateOrchestrationCountdownCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/CreateOrchestrationLeadInCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/UpdateOrchestrationLeadInCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/DeleteOrchestrationLeadInCommandDtoInput"
-          },
-          {
             "$ref": "#/components/schemas/SetLineLocalTransformCommandDtoInput"
           },
           {
@@ -25762,6 +26411,18 @@
             "$ref": "#/components/schemas/SetOrchestrationLayoutKindCommandDtoInput"
           },
           {
+            "$ref": "#/components/schemas/SetProgramLeadInStyleCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/CreateOrchestrationLeadInCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/UpdateOrchestrationLeadInCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/DeleteOrchestrationLeadInCommandDtoInput"
+          },
+          {
             "$ref": "#/components/schemas/SetLeadInGenerationCommandDtoInput"
           },
           {
@@ -25772,30 +26433,6 @@
           },
           {
             "$ref": "#/components/schemas/DeleteLeadInAndExcludeCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/SetLeadInAttachmentCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/AddOrchestrationMarkCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/SetOrchestrationMarkTextCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/ReorderOrchestrationMarksCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/SpaceOrchestrationMarksCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/SetCountdownAppearanceCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/SetCountdownPresentationCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/SetMarkAppearanceCommandDtoInput"
           },
           {
             "$ref": "#/components/schemas/SetOrchestrationClipMembersCommandDtoInput"
@@ -25937,28 +26574,20 @@
             "orchestration.setLayoutSettings": "#/components/schemas/SetOrchestrationLayoutSettingsCommandDtoInput",
             "orchestration.setSlotAnimation": "#/components/schemas/SetOrchestrationSlotAnimationCommandDtoInput",
             "orchestration.setProgramAnimationPolicy": "#/components/schemas/SetOrchestrationProgramAnimationPolicyCommandDtoInput",
-            "orchestration.createCountdown": "#/components/schemas/CreateOrchestrationCountdownCommandDtoInput",
-            "orchestration.createLeadIn": "#/components/schemas/CreateOrchestrationLeadInCommandDtoInput",
-            "orchestration.updateLeadIn": "#/components/schemas/UpdateOrchestrationLeadInCommandDtoInput",
-            "orchestration.deleteLeadIn": "#/components/schemas/DeleteOrchestrationLeadInCommandDtoInput",
             "orchestration.setLineLocalTransform": "#/components/schemas/SetLineLocalTransformCommandDtoInput",
             "orchestration.createNode": "#/components/schemas/CreateOrchestrationNodeCommandDtoInput",
             "orchestration.copySubtree": "#/components/schemas/CopyOrchestrationSubtreeCommandDtoInput",
             "styles.patch": "#/components/schemas/PatchStylesCommandDtoInput",
             "styles.restore": "#/components/schemas/RestoreStylesCommandDtoInput",
             "orchestration.setLayoutKind": "#/components/schemas/SetOrchestrationLayoutKindCommandDtoInput",
+            "orchestration.setProgramLeadInStyle": "#/components/schemas/SetProgramLeadInStyleCommandDtoInput",
+            "orchestration.createLeadIn": "#/components/schemas/CreateOrchestrationLeadInCommandDtoInput",
+            "orchestration.updateLeadIn": "#/components/schemas/UpdateOrchestrationLeadInCommandDtoInput",
+            "orchestration.deleteLeadIn": "#/components/schemas/DeleteOrchestrationLeadInCommandDtoInput",
             "orchestration.setLeadInGeneration": "#/components/schemas/SetLeadInGenerationCommandDtoInput",
             "orchestration.previewLeadInGeneration": "#/components/schemas/PreviewLeadInGenerationCommandDtoInput",
             "orchestration.applyLeadInGeneration": "#/components/schemas/ApplyLeadInGenerationCommandDtoInput",
             "orchestration.deleteLeadInAndExclude": "#/components/schemas/DeleteLeadInAndExcludeCommandDtoInput",
-            "orchestration.setLeadInAttachment": "#/components/schemas/SetLeadInAttachmentCommandDtoInput",
-            "orchestration.addMark": "#/components/schemas/AddOrchestrationMarkCommandDtoInput",
-            "orchestration.setMarkText": "#/components/schemas/SetOrchestrationMarkTextCommandDtoInput",
-            "orchestration.reorderMarks": "#/components/schemas/ReorderOrchestrationMarksCommandDtoInput",
-            "orchestration.spaceMarks": "#/components/schemas/SpaceOrchestrationMarksCommandDtoInput",
-            "orchestration.setCountdownAppearance": "#/components/schemas/SetCountdownAppearanceCommandDtoInput",
-            "orchestration.setCountdownPresentation": "#/components/schemas/SetCountdownPresentationCommandDtoInput",
-            "orchestration.setMarkAppearance": "#/components/schemas/SetMarkAppearanceCommandDtoInput",
             "orchestration.setClipMembers": "#/components/schemas/SetOrchestrationClipMembersCommandDtoInput",
             "orchestration.splitClip": "#/components/schemas/SplitOrchestrationClipCommandDtoInput",
             "orchestration.mergeClips": "#/components/schemas/MergeOrchestrationClipsCommandDtoInput",
@@ -26117,7 +26746,7 @@
           },
           "leadInResult": {
             "$ref": "#/components/schemas/OrchestrationLeadInCommandResultDto",
-            "description": "手工前奏、附着、mark与提示组外观操作的真实反馈。"
+            "description": "程序前奏样式、单条前奏与删除并排除操作的反馈。"
           },
           "lineLocalTransformResult": {
             "$ref": "#/components/schemas/LineLocalTransformCommandResultDto",
@@ -26439,18 +27068,6 @@
             "$ref": "#/components/schemas/SetOrchestrationProgramAnimationPolicyCommandDtoInput"
           },
           {
-            "$ref": "#/components/schemas/CreateOrchestrationCountdownCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/CreateOrchestrationLeadInCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/UpdateOrchestrationLeadInCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/DeleteOrchestrationLeadInCommandDtoInput"
-          },
-          {
             "$ref": "#/components/schemas/SetLineLocalTransformCommandDtoInput"
           },
           {
@@ -26469,6 +27086,18 @@
             "$ref": "#/components/schemas/SetOrchestrationLayoutKindCommandDtoInput"
           },
           {
+            "$ref": "#/components/schemas/SetProgramLeadInStyleCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/CreateOrchestrationLeadInCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/UpdateOrchestrationLeadInCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/DeleteOrchestrationLeadInCommandDtoInput"
+          },
+          {
             "$ref": "#/components/schemas/SetLeadInGenerationCommandDtoInput"
           },
           {
@@ -26479,30 +27108,6 @@
           },
           {
             "$ref": "#/components/schemas/DeleteLeadInAndExcludeCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/SetLeadInAttachmentCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/AddOrchestrationMarkCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/SetOrchestrationMarkTextCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/ReorderOrchestrationMarksCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/SpaceOrchestrationMarksCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/SetCountdownAppearanceCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/SetCountdownPresentationCommandDtoInput"
-          },
-          {
-            "$ref": "#/components/schemas/SetMarkAppearanceCommandDtoInput"
           },
           {
             "$ref": "#/components/schemas/SetOrchestrationClipMembersCommandDtoInput"
@@ -27382,41 +27987,6 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectOrchestrationClipScheduleContextDto"
       },
-      "ProjectOrchestrationContentDto": {
-        "type": "object",
-        "properties": {
-          "markNodeIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "text": {
-            "type": "string"
-          },
-          "attachmentMode": {
-            "type": "string"
-          },
-          "appearance": {
-            "$ref": "#/components/schemas/SceneTextAppearanceDto"
-          },
-          "appearanceOverride": {
-            "type": "array",
-            "maxItems": 38,
-            "items": {
-              "$ref": "#/components/schemas/MarkAppearanceChange"
-            }
-          },
-          "shape": {
-            "$ref": "#/components/schemas/CountdownShapeSpecDto"
-          },
-          "animation": {
-            "$ref": "#/components/schemas/CountdownAnimationSpecDto"
-          }
-        },
-        "required": [],
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectOrchestrationContentDto"
-      },
       "ProjectOrchestrationLayoutDto": {
         "type": "object",
         "properties": {
@@ -27474,40 +28044,59 @@
           "targetLineId": {
             "type": "string"
           },
-          "indicatorContainerId": {
-            "type": "string"
-          },
           "durationUs": {
             "type": "string",
-            "pattern": "^[0-9]+$",
+            "pattern": "^(?=[1-9])0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
             "x-int64-string": true,
-            "description": "十进制Int64字符串；范围与领域关系由服务校验。前端保留字符串/BigInt。"
+            "description": "canonical非负Int64字符串，不接受符号或前导零；Int64上限由服务验证。"
           },
           "origin": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "Manual",
+              "Generated"
+            ]
           },
           "startUs": {
             "type": "string",
-            "pattern": "^-?[0-9]+$",
+            "pattern": "^(?=0$|[1-9])0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
             "x-int64-string": true,
-            "description": "十进制Int64字符串；范围与领域关系由服务校验。前端保留字符串/BigInt。"
+            "description": "canonical非负Int64字符串，不接受符号或前导零；Int64上限由服务验证。"
           },
           "endUs": {
             "type": "string",
-            "pattern": "^-?[0-9]+$",
+            "pattern": "^(?=0$|[1-9])0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
             "x-int64-string": true,
-            "description": "十进制Int64字符串；范围与领域关系由服务校验。前端保留字符串/BigInt。"
+            "description": "canonical非负Int64字符串，不接受符号或前导零；Int64上限由服务验证。"
+          },
+          "styleOverride": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LeadInStyleSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "id",
           "enabled",
           "targetLineId",
-          "indicatorContainerId",
           "durationUs",
-          "origin"
+          "origin",
+          "styleOverride"
         ],
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectOrchestrationLeadInDto"
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectOrchestrationLeadInDto",
+        "dependentRequired": {
+          "startUs": [
+            "endUs"
+          ],
+          "endUs": [
+            "startUs"
+          ]
+        }
       },
       "ProjectOrchestrationNodeDto": {
         "type": "object",
@@ -27529,12 +28118,6 @@
           },
           "layout": {
             "$ref": "#/components/schemas/ProjectOrchestrationLayoutDto"
-          },
-          "contentKind": {
-            "type": "string"
-          },
-          "content": {
-            "$ref": "#/components/schemas/ProjectOrchestrationContentDto"
           }
         },
         "required": [
@@ -27660,6 +28243,16 @@
                 "type": "null"
               }
             ]
+          },
+          "leadInStyle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LeadInStyleSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -27668,7 +28261,8 @@
           "rootContainerId",
           "defaultContainerId",
           "leadIns",
-          "leadInGeneration"
+          "leadInGeneration",
+          "leadInStyle"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectOrchestrationProgramDto"
       },
@@ -30190,53 +30784,6 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ReorderOrchestrationChildrenCommandDto"
       },
-      "ReorderOrchestrationMarksCommandDtoInput": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "orchestration.reorderMarks"
-          },
-          "containerId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
-          },
-          "orderedIds": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "\\S"
-            },
-            "maxItems": 64,
-            "uniqueItems": true
-          }
-        },
-        "required": [
-          "type",
-          "containerId",
-          "orderedIds"
-        ],
-        "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ReorderOrchestrationMarksCommandDto",
-        "x-capability": "project-sessions.commands.orchestration.reorderMarks",
-        "x-completion-limits": {
-          "maxIntentBytes": 65536,
-          "maxNodes": 2000,
-          "maxDepth": 64,
-          "maxInputItems": 20000,
-          "maxInputCharacters": 1048576,
-          "maxReadBytes": 1048576,
-          "maxReadItems": 20000,
-          "maxAnalyzedLines": 1000,
-          "maxMarks": 64,
-          "maxTextUtf16Units": 4096,
-          "receipt": "完整回执提交前按实际配置验证，默认64KiB；无截断。"
-        }
-      },
       "ReorderOrchestrationSlotsCommandDtoInput": {
         "type": "object",
         "properties": {
@@ -31296,8 +31843,7 @@
               "container",
               "slot",
               "line",
-              "ruby",
-              "mark"
+              "ruby"
             ]
           },
           "branchId": {
@@ -31612,7 +32158,7 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SceneTextAppearanceDto",
-        "description": "文字标记完整外观：字形、待唱/已过两态外观与不透明度；不含扫字样式与布局，材质只接受静态solid/gradient。"
+        "description": "前奏独立外观：字形、待唱与已过两态外观及不透明度；写入材质接受静态solid/gradient。"
       },
       "SceneTextAppearanceDtoInput": {
         "type": "object",
@@ -31696,7 +32242,7 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SceneTextAppearanceDto",
-        "description": "文字标记完整外观：字形、待唱/已过两态外观与不透明度；不含扫字样式与布局，材质只接受静态solid/gradient。"
+        "description": "前奏独立外观：字形、待唱与已过两态外观及不透明度；写入材质接受静态solid/gradient。"
       },
       "ScriptConfigurationCommandDtoInput": {
         "oneOf": [
@@ -32406,120 +32952,6 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetCanvasSizeCommandDto"
       },
-      "SetCountdownAppearanceCommandDtoInput": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "orchestration.setCountdownAppearance"
-          },
-          "containerId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
-          },
-          "appearance": {
-            "$ref": "#/components/schemas/SceneTextAppearanceDtoInput"
-          }
-        },
-        "required": [
-          "type",
-          "containerId",
-          "appearance"
-        ],
-        "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetCountdownAppearanceCommandDto",
-        "x-capability": "project-sessions.commands.orchestration.setCountdownAppearance",
-        "x-completion-limits": {
-          "maxIntentBytes": 65536,
-          "maxNodes": 2000,
-          "maxDepth": 64,
-          "maxInputItems": 20000,
-          "maxInputCharacters": 1048576,
-          "maxReadBytes": 1048576,
-          "maxReadItems": 20000,
-          "maxAnalyzedLines": 1000,
-          "maxMarks": 64,
-          "maxTextUtf16Units": 4096,
-          "receipt": "完整回执提交前按实际配置验证，默认64KiB；无截断。"
-        }
-      },
-      "SetCountdownPresentationCommandDtoInput": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "orchestration.setCountdownPresentation"
-          },
-          "containerId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
-          },
-          "shape": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CountdownShapeSpecDtoInput"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "animation": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CountdownAnimationSpecDtoInput"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "type",
-          "containerId",
-          "shape",
-          "animation"
-        ],
-        "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetCountdownPresentationCommandDto",
-        "x-capability": "project-sessions.commands.orchestration.setCountdownPresentation",
-        "x-completion-limits": {
-          "maxIntentBytes": 131072,
-          "maxNodes": 2000,
-          "maxDepth": 64,
-          "maxInputItems": 20000,
-          "maxInputCharacters": 1048576,
-          "maxReadBytes": 1048576,
-          "maxReadItems": 20000,
-          "maxAnalyzedLines": 1000,
-          "maxMarks": 64,
-          "maxTextUtf16Units": 4096,
-          "receipt": "完整回执提交前按实际配置验证，默认64KiB；无截断。",
-          "maxSvgUtf8Bytes": 65536
-        },
-        "anyOf": [
-          {
-            "properties": {
-              "shape": {
-                "type": "object"
-              }
-            }
-          },
-          {
-            "properties": {
-              "animation": {
-                "type": "object"
-              }
-            }
-          }
-        ],
-        "description": "设置倒计时提示组图形/SVG 与闪烁擦除动画；shape 与 animation 至少一项非 null，CustomSvg 的 svgXml 限 64KiB UTF-8 静态安全矢量。"
-      },
       "SetFrameRateCommandDtoInput": {
         "type": "object",
         "properties": {
@@ -32547,64 +32979,6 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetFrameRateCommandDto"
-      },
-      "SetLeadInAttachmentCommandDtoInput": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "orchestration.setLeadInAttachment"
-          },
-          "branchId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
-          },
-          "leadInId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096,
-            "pattern": "\\S"
-          },
-          "containerId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
-          },
-          "mode": {
-            "type": "string",
-            "enum": [
-              "FixedParent",
-              "CueTargetText",
-              "CueTargetAboveStart"
-            ]
-          }
-        },
-        "required": [
-          "type",
-          "branchId",
-          "leadInId",
-          "containerId",
-          "mode"
-        ],
-        "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetLeadInAttachmentCommandDto",
-        "x-capability": "project-sessions.commands.orchestration.setLeadInAttachment",
-        "x-completion-limits": {
-          "maxIntentBytes": 65536,
-          "maxNodes": 2000,
-          "maxDepth": 64,
-          "maxInputItems": 20000,
-          "maxInputCharacters": 1048576,
-          "maxReadBytes": 1048576,
-          "maxReadItems": 20000,
-          "maxAnalyzedLines": 1000,
-          "maxMarks": 64,
-          "maxTextUtf16Units": 4096,
-          "receipt": "完整回执提交前按实际配置验证，默认64KiB；无截断。"
-        }
       },
       "SetLeadInGenerationCommandDtoInput": {
         "type": "object",
@@ -32639,17 +33013,14 @@
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetLeadInGenerationCommandDto",
         "x-capability": "project-sessions.commands.orchestration.setLeadInGeneration",
         "x-completion-limits": {
+          "maxReadBytes": 1048576,
+          "maxReadItems": 20000,
+          "receipt": "完整回执提交前按实际配置验证，默认64KiB。",
           "maxIntentBytes": 65536,
           "maxNodes": 2000,
           "maxDepth": 64,
           "maxInputItems": 20000,
-          "maxInputCharacters": 1048576,
-          "maxReadBytes": 1048576,
-          "maxReadItems": 20000,
-          "maxAnalyzedLines": 1000,
-          "maxMarks": 64,
-          "maxTextUtf16Units": 4096,
-          "receipt": "完整回执提交前按实际配置验证，默认64KiB；无截断。"
+          "maxInputCharacters": 1048576
         }
       },
       "SetLineLocalTransformCommandDtoInput": {
@@ -32713,730 +33084,6 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetLineTextCommandDto"
-      },
-      "SetMarkAppearanceCommandDtoInput": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "orchestration.setMarkAppearance"
-          },
-          "nodeId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
-          },
-          "changes": {
-            "type": "array",
-            "maxItems": 38,
-            "items": {
-              "$ref": "#/components/schemas/MarkAppearanceChangeInput"
-            },
-            "description": "完整本层override；空数组清除，property不得重复，整体项与其分量不能同批出现。",
-            "allOf": [
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "typography.fontFamilyName"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "typography.fallbackFamilyNames"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "typography.fontSizePx"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "typography.fontWeight"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "typography.isBold"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "typography.isItalic"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "typography.letterSpacingPx"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "unsung.fill"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "sung.fill"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "unsung.strokes"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "sung.strokes"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "unsung.shadow"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "unsung.shadow.color"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "unsung.shadow.gradient"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "unsung.shadow.opacity"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "unsung.shadow.angleDegrees"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "unsung.shadow.distancePx"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "unsung.shadow.blurRadiusPx"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "unsung.shadow.spreadPx"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "sung.shadow"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "sung.shadow.color"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "sung.shadow.gradient"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "sung.shadow.opacity"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "sung.shadow.angleDegrees"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "sung.shadow.distancePx"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "sung.shadow.blurRadiusPx"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "sung.shadow.spreadPx"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "unsung.glow"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "unsung.glow.color"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "unsung.glow.opacity"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "unsung.glow.blurRadiusPx"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "unsung.glow.spreadPx"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "sung.glow"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "sung.glow.color"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "sung.glow.opacity"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "sung.glow.blurRadiusPx"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "sung.glow.spreadPx"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "property": {
-                      "const": "opacity"
-                    }
-                  },
-                  "required": [
-                    "property"
-                  ]
-                },
-                "minContains": 0,
-                "maxContains": 1
-              },
-              {
-                "not": {
-                  "allOf": [
-                    {
-                      "contains": {
-                        "properties": {
-                          "property": {
-                            "const": "unsung.shadow"
-                          }
-                        },
-                        "required": [
-                          "property"
-                        ]
-                      }
-                    },
-                    {
-                      "contains": {
-                        "properties": {
-                          "property": {
-                            "enum": [
-                              "unsung.shadow.color",
-                              "unsung.shadow.gradient",
-                              "unsung.shadow.opacity",
-                              "unsung.shadow.angleDegrees",
-                              "unsung.shadow.distancePx",
-                              "unsung.shadow.blurRadiusPx",
-                              "unsung.shadow.spreadPx"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "property"
-                        ]
-                      }
-                    }
-                  ]
-                }
-              },
-              {
-                "not": {
-                  "allOf": [
-                    {
-                      "contains": {
-                        "properties": {
-                          "property": {
-                            "const": "sung.shadow"
-                          }
-                        },
-                        "required": [
-                          "property"
-                        ]
-                      }
-                    },
-                    {
-                      "contains": {
-                        "properties": {
-                          "property": {
-                            "enum": [
-                              "sung.shadow.color",
-                              "sung.shadow.gradient",
-                              "sung.shadow.opacity",
-                              "sung.shadow.angleDegrees",
-                              "sung.shadow.distancePx",
-                              "sung.shadow.blurRadiusPx",
-                              "sung.shadow.spreadPx"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "property"
-                        ]
-                      }
-                    }
-                  ]
-                }
-              },
-              {
-                "not": {
-                  "allOf": [
-                    {
-                      "contains": {
-                        "properties": {
-                          "property": {
-                            "const": "unsung.glow"
-                          }
-                        },
-                        "required": [
-                          "property"
-                        ]
-                      }
-                    },
-                    {
-                      "contains": {
-                        "properties": {
-                          "property": {
-                            "enum": [
-                              "unsung.glow.color",
-                              "unsung.glow.opacity",
-                              "unsung.glow.blurRadiusPx",
-                              "unsung.glow.spreadPx"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "property"
-                        ]
-                      }
-                    }
-                  ]
-                }
-              },
-              {
-                "not": {
-                  "allOf": [
-                    {
-                      "contains": {
-                        "properties": {
-                          "property": {
-                            "const": "sung.glow"
-                          }
-                        },
-                        "required": [
-                          "property"
-                        ]
-                      }
-                    },
-                    {
-                      "contains": {
-                        "properties": {
-                          "property": {
-                            "enum": [
-                              "sung.glow.color",
-                              "sung.glow.opacity",
-                              "sung.glow.blurRadiusPx",
-                              "sung.glow.spreadPx"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "property"
-                        ]
-                      }
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        },
-        "required": [
-          "type",
-          "nodeId",
-          "changes"
-        ],
-        "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetMarkAppearanceCommandDto",
-        "x-capability": "project-sessions.commands.orchestration.setMarkAppearance",
-        "x-completion-limits": {
-          "maxIntentBytes": 65536,
-          "maxNodes": 2000,
-          "maxDepth": 64,
-          "maxInputItems": 20000,
-          "maxInputCharacters": 1048576,
-          "maxReadBytes": 1048576,
-          "maxReadItems": 20000,
-          "maxAnalyzedLines": 1000,
-          "maxMarks": 64,
-          "maxTextUtf16Units": 4096,
-          "receipt": "完整回执提交前按实际配置验证，默认64KiB；无截断。"
-        }
       },
       "SetOrchestrationClipContainerCommandDtoInput": {
         "type": "object",
@@ -33634,17 +33281,14 @@
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetOrchestrationLayoutKindCommandDto",
         "x-capability": "project-sessions.commands.orchestration.setLayoutKind",
         "x-completion-limits": {
+          "maxReadBytes": 1048576,
+          "maxReadItems": 20000,
+          "receipt": "完整回执提交前按实际配置验证，默认64KiB。",
           "maxIntentBytes": 16384,
           "maxNodes": 2000,
           "maxDepth": 64,
           "maxInputItems": 20000,
-          "maxInputCharacters": 1048576,
-          "maxReadBytes": 1048576,
-          "maxReadItems": 20000,
-          "maxAnalyzedLines": 1000,
-          "maxMarks": 64,
-          "maxTextUtf16Units": 4096,
-          "receipt": "完整回执提交前按实际配置验证，默认64KiB；无截断。"
+          "maxInputCharacters": 1048576
         },
         "oneOf": [
           {
@@ -33717,48 +33361,6 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetOrchestrationLayoutSettingsCommandDto",
         "x-capability": "project-sessions.commands.orchestration.setLayoutSettings"
-      },
-      "SetOrchestrationMarkTextCommandDtoInput": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "orchestration.setMarkText"
-          },
-          "nodeId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
-          },
-          "text": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096,
-            "pattern": "\\S"
-          }
-        },
-        "required": [
-          "type",
-          "nodeId",
-          "text"
-        ],
-        "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetOrchestrationMarkTextCommandDto",
-        "x-capability": "project-sessions.commands.orchestration.setMarkText",
-        "x-completion-limits": {
-          "maxIntentBytes": 65536,
-          "maxNodes": 2000,
-          "maxDepth": 64,
-          "maxInputItems": 20000,
-          "maxInputCharacters": 1048576,
-          "maxReadBytes": 1048576,
-          "maxReadItems": 20000,
-          "maxAnalyzedLines": 1000,
-          "maxMarks": 64,
-          "maxTextUtf16Units": 4096,
-          "receipt": "完整回执提交前按实际配置验证，默认64KiB；无截断。"
-        }
       },
       "SetOrchestrationNodeCommandDtoInput": {
         "type": "object",
@@ -33984,6 +33586,41 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetPresetApplicationEnabledCommandDto"
+      },
+      "SetProgramLeadInStyleCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "orchestration.setProgramLeadInStyle"
+          },
+          "branchId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "style": {
+            "$ref": "#/components/schemas/LeadInStyleSpecDtoInput"
+          }
+        },
+        "required": [
+          "type",
+          "branchId",
+          "style"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetProgramLeadInStyleCommandDto",
+        "x-capability": "project-sessions.commands.orchestration.setProgramLeadInStyle",
+        "x-completion-limits": {
+          "maxReadBytes": 1048576,
+          "maxReadItems": 20000,
+          "receipt": "完整回执提交前按实际配置验证，默认64KiB。",
+          "maxIntentBytes": 65536,
+          "maxCustomSvgIntentBytes": 262144,
+          "maxSvgUtf8Bytes": 65536
+        },
+        "description": "完整样式的命令意图限64KiB，CustomSvg样式限256KiB，SVG源码独立限64KiB UTF-8。"
       },
       "SetRubySegmentTextCommandDtoInput": {
         "type": "object",
@@ -34285,41 +33922,6 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SolidStyleMaterialDto"
-      },
-      "SpaceOrchestrationMarksCommandDtoInput": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "orchestration.spaceMarks"
-          },
-          "containerId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
-          }
-        },
-        "required": [
-          "type",
-          "containerId"
-        ],
-        "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SpaceOrchestrationMarksCommandDto",
-        "x-capability": "project-sessions.commands.orchestration.spaceMarks",
-        "x-completion-limits": {
-          "maxIntentBytes": 65536,
-          "maxNodes": 2000,
-          "maxDepth": 64,
-          "maxInputItems": 20000,
-          "maxInputCharacters": 1048576,
-          "maxReadBytes": 1048576,
-          "maxReadItems": 20000,
-          "maxAnalyzedLines": 1000,
-          "maxMarks": 64,
-          "maxTextUtf16Units": 4096,
-          "receipt": "完整回执提交前按实际配置验证，默认64KiB；无截断。"
-        }
       },
       "SplitLineCommandDtoInput": {
         "type": "object",
@@ -41044,7 +40646,7 @@
           "leadInId": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 128,
+            "maxLength": 4096,
             "pattern": "\\S"
           },
           "name": {
@@ -41063,20 +40665,23 @@
             "maxLength": 128,
             "pattern": "\\S"
           },
-          "indicatorContainerId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
-          },
           "durationUs": {
             "type": "string",
-            "pattern": "^(?=.*[1-9])0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
-            "x-int64-string": true,
-            "description": "非负Int64十进制微秒字符串；可带前导零，服务canonical化。"
+            "pattern": "^[+]?(?=.*[1-9])0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+            "x-int64-string": true
           },
           "enabled": {
             "type": "boolean"
+          },
+          "styleOverride": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LeadInStyleSpecDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -41085,13 +40690,23 @@
           "leadInId",
           "name",
           "targetLineId",
-          "indicatorContainerId",
           "durationUs",
-          "enabled"
+          "enabled",
+          "styleOverride"
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.UpdateOrchestrationLeadInCommandDto",
-        "x-capability": "project-sessions.commands.orchestration.updateLeadIn"
+        "x-capability": "project-sessions.commands.orchestration.updateLeadIn",
+        "x-completion-limits": {
+          "maxReadBytes": 1048576,
+          "maxReadItems": 20000,
+          "receipt": "完整回执提交前按实际配置验证，默认64KiB。",
+          "maxIntentBytes": 65536,
+          "maxCustomSvgIntentBytes": 262144,
+          "maxSvgUtf8Bytes": 65536,
+          "maxIntentBytesWithoutStyle": 16384
+        },
+        "description": "完整样式的命令意图限64KiB，CustomSvg样式限256KiB，SVG源码独立限64KiB UTF-8。 styleOverride必填；null继承程序样式且命令意图限16KiB，对象整体覆写。"
       },
       "UpdatePresetApplicationCommandDtoInput": {
         "type": "object",

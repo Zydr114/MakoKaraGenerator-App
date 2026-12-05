@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.120.4**、API 合同 **1.62.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 103 个路径、115 个显式方法、104 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.121.0**、API 合同 **1.63.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 103 个路径、115 个显式方法、96 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -90,10 +90,18 @@
 - `project.applyEdits` 原子候选编辑；
 - `styles.patch`/`styles.restore`；
 - `presetApplications.apply/update/setEnabled/remove`；
-- 编排节点、槽位、片段、前奏、mark、布局、动画和快速布局；
+- 编排节点、槽位、片段、内联前奏、布局、动画和快速布局；
 - `audio.replaceAsset`/`audio.clear`、`project.rename`、分析 apply/clear。
 
 命令成功回执带新修订和 changeSet；完整 changeSet 超过预算时返回 `requiresFullRefresh:true`，前端必须重新 GET 相关读模型。错误响应解析 `code`、可选 `failureCode` 和 `field`，不要按 `message` 分支。
+
+### 4.1 制作与批量生成前奏
+
+1. 用 `GET /api/v1/project-sessions/{id}/orchestration?expectedRevision=…` 读取分支程序的 `leadInStyle`、`leadInGeneration` 和 `leadIns`。选取有有效歌词时间的独立计时 Karaoke 来源，按精确修订发送命令。
+2. 用 `orchestration.setProgramLeadInStyle` 发送 `branchId` 和完整 `style`。产品默认样式是行首音量柱。样式预设作为完整对象发送，可采用 [冻结示例](examples.json) 中的 VolumeBars、AboveDots、AboveStars 或 InlineCountdownText。
+3. 用 `orchestration.createLeadIn` 或 `orchestration.updateLeadIn` 保存目标行、正微秒时长、启用状态和样式覆写。显式传 `styleOverride: null` 继承程序，或传完整样式对象。成功后用回执修订重新读取编排。
+4. 批量生成先发送 `orchestration.previewLeadInGeneration`，设置包括 `includeOpening`、`includeLongGaps`、`gapThresholdUs`、`durationUs`、`excludedLineIds`。从 `leadInGenerationResult.candidates` 核对候选和原因。确认后在适用的精确修订发送 `orchestration.applyLeadInGeneration`，带完整设置和实际选中的 `selectedLineIds`。
+5. 用 `orchestration.deleteLeadIn` 删除单条前奏，或用 `orchestration.deleteLeadInAndExclude` 同时把目标行写入生成排除。读回编排后，按工程预览换输入流程应用新修订。
 
 ## 5. 预览、候选与同帧测量
 
@@ -115,7 +123,7 @@ HTTP seek 会创建新 generation，旧 generation 的迟到帧不会发布。�
 
 - 预设候选：`POST /api/v1/project-sessions/{id}/preset-application-previews`，固定模板/草稿来源和目标；正式写入仍由工程 command 完成。
 - 模板固定试样：`POST /api/v1/template-preview-options` → `POST /api/v1/template-preview-sessions`，试样不创建工程。
-- 同帧测量：`POST /api/v1/project-sessions/{id}/orchestration/measurements`，读取真实 Worker 的 geometry/layout union 和 PNG；候选测量同时带 previewId、expectedPreviewGeneration、candidateRevision。
+- 同帧测量：`POST /api/v1/project-sessions/{id}/orchestration/measurements`，读取真实 Worker 的 time/layout union、几何与 PNG，元素 kind 为 container、slot、line 或 ruby；候选测量同时带 previewId、expectedPreviewGeneration、candidateRevision。
 
 所有候选/试样都复用 preview 帧、SSE、诊断和 close 生命周期；候选结果不能直接当作工程已应用。
 

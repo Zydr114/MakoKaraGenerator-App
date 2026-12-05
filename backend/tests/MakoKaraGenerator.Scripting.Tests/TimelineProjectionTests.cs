@@ -60,13 +60,13 @@ public sealed class TimelineProjectionTests
         var snapshot = ProjectSnapshot.FromProject(LeadInFixture.Create(slots, crossClip));
         var timeline = TimelineProjection.Create(snapshot, ReplayReason.Initial);
         var first = timeline.Events.OfType<LeadInStarted>().Single(evt => evt.CueId.Value == "cue-first");
-        Assert.Equal(9_000_000, first.TimeUs); Assert.Equal(3, first.Target.MarkCount);
+        Assert.Equal(9_000_000, first.TimeUs); Assert.Equal(4, first.Target.MarkCount);
         Assert.Equal(DisplayPhase.Preparing, first.Target.Target.DisplayPhase);
         var steps = timeline.Events.OfType<LeadInStepChanged>().Where(evt => evt.CueId == first.CueId).ToArray();
-        Assert.Equal([10_000_000L, 11_000_000L], steps.Select(evt => evt.TimeUs));
-        Assert.Equal([1, 2], steps.Select(evt => evt.ElapsedMarks));
+        Assert.Equal([9_750_000L, 10_500_000L, 11_250_000L], steps.Select(evt => evt.TimeUs));
+        Assert.Equal([1, 2, 3], steps.Select(evt => evt.ElapsedMarks));
         var complete = timeline.Events.OfType<LeadInCompleted>().Single(evt => evt.CueId == first.CueId);
-        Assert.Equal(12_000_000, complete.TimeUs); Assert.Equal(3, complete.ElapsedMarks);
+        Assert.Equal(12_000_000, complete.TimeUs); Assert.Equal(4, complete.ElapsedMarks);
         Assert.Equal(1, timeline.Events.OfType<BindingEntered>().Count(evt => evt.Binding.LineId.Value == "first"));
         Assert.Single(timeline.Events.OfType<TokenStarted>(), evt => evt.TokenId.Value == "first-a");
         Assert.Equal(12_000_000, timeline.Events.OfType<TokenStarted>().Single(evt => evt.TokenId.Value == "first-a").TimeUs);
@@ -76,13 +76,7 @@ public sealed class TimelineProjectionTests
         Assert.Contains(timeline.Events.OfType<BindingEntered>(), evt => evt.Binding.LineId.Value == "translation-first" && evt.TimeUs == 9_000_000);
         Assert.Equal(12, timeline.Events.OfType<TokenStarted>().Count());
         var marks = timeline.Events.OfType<ElementVisible>().Where(evt => evt.TimeUs == 9_000_000 && evt.Element is SceneElementIdentity.Mark).ToArray();
-        Assert.Equal(3, marks.Length);
-        foreach (var evt in marks)
-        {
-            var mark = Assert.IsType<SceneElementIdentity.Mark>(evt.Element);
-            Assert.Equal(first.CueId, mark.CueId); Assert.Equal(first.Target.Target.BindingId, mark.Target.BindingId);
-            Assert.Null(timeline.Scene.GetNode(mark.NodeId).LineId);
-        }
+        Assert.Empty(marks);
         // 在精确边界及不同帧率附近重建事件可见集合，与生产采样器直接对照。
         HashSet<long> times = [0, 57_000_000];
         foreach (long boundary in timeline.Events.Select(evt => evt.TimeUs).Distinct())

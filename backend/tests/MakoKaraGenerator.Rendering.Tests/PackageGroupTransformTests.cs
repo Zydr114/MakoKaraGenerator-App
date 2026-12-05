@@ -62,7 +62,7 @@ public sealed class PackageGroupTransformTests
     public async Task 真实包节点绑定仅在允许运行后代时可单独写提示组(bool descendants)
     {
         var snapshot = Snapshot(); var program = snapshot.LyricPresentation.FindProgram("primary")!;
-        var effect = Effect(await Package.Value, new Fx.EffectBinding.Node(new(Root(snapshot)), descendants), program.LeadIns[0].IndicatorContainerId);
+        var effect = Effect(await Package.Value, new Fx.EffectBinding.Node(new(Root(snapshot)), descendants), program.DefaultContainerId);
         await using var source = await Factory(effect).CreateAsync(snapshot); var target = RenderTarget.FromComposition(snapshot.Composition);
         if (descendants) Assert.Single((await source.PrepareAsync(10_000_000, Fx.OutputMode.Transparent, target)).GroupTransforms);
         else Assert.Equal("TargetOutsideBinding", (await Assert.ThrowsAsync<EffectFailureException>(async () => await source.PrepareAsync(10_000_000,

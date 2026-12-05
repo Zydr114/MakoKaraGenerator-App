@@ -105,10 +105,8 @@ public sealed partial class PreparedGroupTransformTests
     private static ProjectSnapshot Snapshot(bool slots = true, bool fixedParent = false)
     {
         var project = LeadInFixture.Create(slots); var tree = project.LyricPresentation; var program = tree.FindProgram("primary")!;
-        var root = tree.FindNode(program.RootContainerId)!; var indicator = tree.FindNode(program.LeadIns[0].IndicatorContainerId)!;
-        tree = tree with { Nodes = tree.Nodes.Replace(root, root with { Placement = ScenePlacement.Create(new(.57, .44), rotationDegrees: 18, scale: .85) })
-            .Replace(indicator, indicator with { Attachment = new() { Mode = fixedParent ? SceneAttachmentMode.FixedParent : SceneAttachmentMode.CueTargetText },
-                Placement = fixedParent ? ScenePlacement.Create(new(.3, .2)) : indicator.Placement }) };
+        var root = tree.FindNode(program.RootContainerId)!;
+        tree = tree with { Nodes = tree.Nodes.Replace(root, root with { Placement = ScenePlacement.Create(new(.57, .44), rotationDegrees: 18, scale: .85) }) };
         return ProjectSnapshot.FromProject(project with { LyricPresentation = tree }) with { EffectInputsFingerprint = Fingerprint };
     }
     private static string Root(ProjectSnapshot snapshot) => snapshot.LyricPresentation.FindProgram("primary")!.RootContainerId;
@@ -185,7 +183,7 @@ public sealed partial class PreparedGroupTransformTests
     public async Task 显式节点只授权自身或运行后代提示组包括动态附着(bool fixedParent)
     {
         var snapshot = Snapshot(fixedParent: fixedParent); var program = snapshot.LyricPresentation.FindProgram("primary")!;
-        string indicator = program.LeadIns[0].IndicatorContainerId;
+        string indicator = program.DefaultContainerId;
         using SkiaRenderPipeline renderer = new(); var scene = renderer.GetSceneFrame(snapshot, 10_000_000);
         string textNode = scene.Lines.Single(item => item.Frame.Line!.Id == "first").ElementId;
         await using var own = await Factory(await Effects(snapshot, ["move"], new Fx.EffectBinding.Node(new(Root(snapshot)), false))).CreateAsync(snapshot);
@@ -193,7 +191,7 @@ public sealed partial class PreparedGroupTransformTests
         await using var blocked = await Factory(await Effects(snapshot, ["move"], new Fx.EffectBinding.Node(new(Root(snapshot)), false), indicator)).CreateAsync(snapshot);
         Assert.Equal("TargetOutsideBinding", (await Assert.ThrowsAsync<EffectFailureException>(async () => await blocked.PrepareAsync(scene.TimeUs, Fx.OutputMode.Transparent,
             RenderTarget.FromComposition(snapshot.Composition)))).Code);
-        await using var runtime = await Factory(await Effects(snapshot, ["move"], new Fx.EffectBinding.Node(new(textNode), true), indicator)).CreateAsync(snapshot);
+        await using var runtime = await Factory(await Effects(snapshot, ["move"], new Fx.EffectBinding.Node(new(fixedParent ? textNode : Root(snapshot)), true), indicator)).CreateAsync(snapshot);
         if (fixedParent) Assert.Equal("TargetOutsideBinding", (await Assert.ThrowsAsync<EffectFailureException>(async () => await runtime.PrepareAsync(scene.TimeUs,
             Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition)))).Code);
         else Assert.Single((await runtime.PrepareAsync(scene.TimeUs, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition))).GroupTransforms);
@@ -280,7 +278,11 @@ public sealed partial class PreparedGroupTransformTests
     [InlineData("native")] [InlineData("tiny")]
     public async Task 隐藏空组的原生越限或退化也明确失败(string mode)
     {
-        var snapshot = Snapshot(); var indicator = snapshot.LyricPresentation.FindProgram("primary")!.LeadIns[0].IndicatorContainerId;
+        var snapshot = Snapshot();
+        const string indicator = "empty-group";
+        var tree = snapshot.LyricPresentation;
+        snapshot = snapshot with { LyricPresentation = tree with { Nodes = tree.Nodes.Add(new() { Id = indicator,
+            ParentId = tree.FindProgram("primary")!.RootContainerId }) } };
         await using var source = await Factory(await Effects(snapshot, [mode], new Fx.EffectBinding.Project(), indicator)).CreateAsync(snapshot);
         var prepared = await source.PrepareAsync(20_000_000, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
         Assert.Empty(prepared.FinalGroupGeometry.Single(item => item.Target.NodeId.Value == indicator).WorldInkCorners);

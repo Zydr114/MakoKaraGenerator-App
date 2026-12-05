@@ -263,8 +263,7 @@ public sealed class PresetApplicationRenderTests
             var projectOnlyFrame = await projectOnlySession.PrepareAsync(time, Fx.OutputMode.Transparent, new RenderTarget { PixelWidth = 640, PixelHeight = 360 });
             Assert.DoesNotContain(projectOnlyFrame.Materials, binding => binding.Target is Fx.ImageEffectTarget.Mark);
         }
-        string indicatorId = source.LyricPresentation.FindProgram("primary")!.LeadIns[0].IndicatorContainerId;
-        var actual = Apply(projectOnly, preset, new(ProjectEffectBindingKind.Node, id: indicatorId, includeDescendants: true));
+        var actual = projectOnly;
         var compiled = await SourceMaterialRuntimeTests.Compile(actual);
         var expectedCompiled = await SourceMaterialRuntimeTests.Compile(expected);
         Assert.True(compiled.Succeeded); Assert.True(expectedCompiled.Succeeded); Assert.Empty(compiled.Effects);
@@ -276,7 +275,7 @@ public sealed class PresetApplicationRenderTests
         var frame = await session.PrepareAsync(time, mode, target);
         var expectedFrame = await expectedSession.PrepareAsync(time, mode, target);
         Assert.All(frame.Materials, binding => Assert.StartsWith("presetApplications.", Assert.IsType<PreparedMaterialOwner.Source>(binding.Owner).Reference.Path));
-        if (time == 10_000_000) Assert.Contains(frame.Materials, binding => binding.Target is Fx.ImageEffectTarget.Mark);
+        Assert.Contains(frame.Materials, binding => binding.Target is Fx.ImageEffectTarget.Token t && LeadInSyntheticTokenId.IsSynthetic(t.Target.TokenId.Value));
         using var native = CompiledPackageGraphExports.Compile(Assert.Single(compiled.Packages).Definition);
         using var resources = SourceMaterialRuntimeTests.Resources(native, Assert.Single(compiled.Packages));
         using var a = new SkiaRenderPipeline(null, null, null, resources); using var b = new SkiaRenderPipeline(null, null, null, resources);

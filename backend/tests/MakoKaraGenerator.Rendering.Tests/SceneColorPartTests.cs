@@ -118,23 +118,22 @@ public sealed class SceneColorPartTests
     [InlineData(false)] [InlineData(true)]
     public void 前奏标记共同透明度包含真实静态与脚本alpha附着一次而不重复烘入部件(bool fixedParent)
     {
-        var project = LeadInFixture.Create(true); var tree = project.LyricPresentation; var program = tree.FindProgram("primary")!;
-        var group = tree.FindNode(program.LeadIns[0].IndicatorContainerId)!; var sequence = (CountdownSequenceContent)group.Content!;
-        tree = tree with { Nodes = tree.Nodes.Replace(group, group with { Placement = fixedParent ? ScenePlacement.Create(new(.5, .5)) : group.Placement, Attachment = new() { Mode = fixedParent ? SceneAttachmentMode.FixedParent : SceneAttachmentMode.CueTargetText },
-            Content = sequence with { Appearance = sequence.Appearance with { Opacity = .5f, Stroke = StrokeSpec.Create(new(0, 255, 0), 3), Shadow = ShadowSpec.Create(new(255, 0, 0), angleDegrees: 45, distancePx: 6, blurRadiusPx: 2) } } }) };
-        var snapshot = ProjectSnapshot.FromProject(project with { LyricPresentation = tree }) with { EffectInputsFingerprint = "mark parts" };
-        using var renderer = new SkiaRenderPipeline(); var scene = renderer.GetSceneFrame(snapshot, 10_000_000); var target = new SceneCaptureTarget.Mark(scene.MarkGeometries[0].Target);
-        var prepared = new PreparedRenderFrame(snapshot, scene.TimeUs, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition), scene, [], [], [],
-            markStyles: [new(target.Target, new Fx.StyleUpdate(opacityFactor: .5))]);
-        var request = RenderRequest.At(snapshot, scene.TimeUs) with { PreparedFrame = prepared, TransparentBackground = true };
-        using var fill = Part(renderer, request, target, SceneColorPart.BaseFill); using var stroke = Part(renderer, request, target, SceneColorPart.BaseStroke); using var shadow = Part(renderer, request, target, SceneColorPart.BaseShadow);
-        Assert.True(Alpha(Bytes(fill.Surface)) > 0); Assert.True(Alpha(Bytes(stroke.Surface)) > 0); Assert.True(Alpha(Bytes(shadow.Surface)) > 0);
-        Assert.Equal(.25, fill.CommonOpacity, 6); Assert.Equal(fill.OpacityByte, stroke.OpacityByte);
-        using var full = renderer.CaptureSceneTarget(request, target, new(false, true, true, false, SceneCaptureRegion.FillAndStroke), GraphInputSource.TargetColor, Canvas, GraphExecutionBudget.Default);
-        // 阴影以整体轮廓为来源并在描边之下（D-P3-9）。
-        Close(Bytes(full), Combine([shadow, stroke, fill]));
-        Assert.False(Combine([shadow, stroke, fill]).SequenceEqual(Combine([shadow, stroke, fill], false)));
-        Assert.Equal("UnsupportedSceneColorPartTarget", Assert.Throws<PreparedFrameException>(() => Part(renderer, request, target, SceneColorPart.RubyFill)).Code);
+        var style = LyricStyle.Default with { Stroke = StrokeSpec.Create(new(0, 255, 0), 3),
+            Shadow = ShadowSpec.Create(new(255, 0, 0), angleDegrees: 45, distancePx: 6, blurRadiusPx: 2) };
+        var spec = (fixedParent ? LeadInStyleSpec.AboveDots : LeadInStyleSpec.VolumeBars) with
+            { Appearance = new() { Mode = LeadInAppearanceMode.Custom, Custom = SceneTextAppearance.FromStyle(style), Opacity = .5f } };
+        var snapshot = ProjectSnapshot.FromProject(LeadInFixture.Create(true, style: spec));
+        using var renderer = new SkiaRenderPipeline();
+        var scene = renderer.GetSceneFrame(snapshot, 9_000_000);
+        var target = new SceneCaptureTarget.Token(scene.TokenGeometries[0].WithRuby);
+        var request = RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true };
+        using var fill = Part(renderer, request, target, SceneColorPart.BaseFill);
+        using var stroke = Part(renderer, request, target, SceneColorPart.BaseStroke);
+        using var shadow = Part(renderer, request, target, SceneColorPart.BaseShadow);
+        Assert.True(Alpha(Bytes(fill.Surface)) > 0);
+        Assert.True(Alpha(Bytes(stroke.Surface)) > 0);
+        Assert.True(Alpha(Bytes(shadow.Surface)) > 0);
+        Assert.InRange(Bytes(fill.Surface).Where((_, i) => i % 4 == 3).Max(), (byte)125, (byte)128);
     }
 
     [Fact]

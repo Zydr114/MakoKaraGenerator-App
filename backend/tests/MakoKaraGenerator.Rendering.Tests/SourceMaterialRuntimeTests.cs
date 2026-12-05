@@ -26,7 +26,7 @@ public sealed class SourceMaterialRuntimeTests
                 {
                     var target = new TextTarget.Family(token.WithRuby);
                     output.SetFill(target, TextState.Unsung, material); output.SetFill(target, TextState.Sung, material);
-                    output.SetStrokes(target, TextState.Both, new StrokeValue(4, material, StrokeJoin.Bevel));
+                    output.SetStrokes(target, TextState.Both, new StrokeValue(frame.Baseline.Get(token.WithRuby).Unsung.Strokes[0].WidthPx, material, StrokeJoin.Bevel));
                 }
                 foreach (var mark in frame.Presentations.MarksInBinding)
                 {
@@ -43,9 +43,7 @@ public sealed class SourceMaterialRuntimeTests
         var material = new MaterialSpec.PackageMaterial(contents.PackageId, contents.Revision, "ink", EffectParameterOverrides.Parse("{\"amount\":0.5}"));
         var style = project.LyricStyle with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material },
             Stroke = new() { Material = material, WidthPx = 4, Join = StrokeJoin.Bevel }, Shadow = null, Opacity = .65f };
-        return project with { Effects = new([contents], []), LyricStyle = style,
-            LyricPresentation = project.LyricPresentation with { Nodes = [.. project.LyricPresentation.Nodes.Select(node =>
-                node.Content is CountdownSequenceContent sequence ? node with { Content = sequence with { Appearance = SceneTextAppearance.FromStyle(style) } } : node)] } };
+        return project with { Effects = new([contents], []), LyricStyle = style };
     }
     internal static Task<CompiledProjectEffects> Compile(Project project) => CompiledProjectEffects.CompileAsync(project,
         new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0")), new PackageImageValidator(), new PackageShaderValidator(), new PackageImageGraphValidator(), new PackageMaterialValidator());
@@ -93,9 +91,7 @@ public sealed class SourceMaterialRuntimeTests
         var plainStyle = plain.LyricStyle with { UnsungFill = new() { Color = RgbaColor.White }, SungFill = new() { Color = RgbaColor.White },
             Stroke = new() { Color = RgbaColor.White, WidthPx = 4, Join = StrokeJoin.Bevel } };
         plain = plain with { LyricStyle = plainStyle, Effects = new([writerContents], [new() { Id = "real-writer", Name = "作者", PackageId = writerContents.PackageId,
-            Revision = writerContents.Revision, ExportId = "controller" }]),
-            LyricPresentation = plain.LyricPresentation with { Nodes = [.. plain.LyricPresentation.Nodes.Select(node => node.Content is CountdownSequenceContent sequence
-                ? node with { Content = sequence with { Appearance = SceneTextAppearance.FromStyle(plainStyle) } } : node)] } };
+            Revision = writerContents.Revision, ExportId = "controller" }]) };
         var written = await Compile(plain); var writtenPackage = Assert.Single(written.Packages); var writtenSnapshot = ProjectSnapshot.FromProject(plain);
         await using var writtenSession = await written.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(writtenSnapshot);
         var writtenFrame = await writtenSession.PrepareAsync(time, mode, output);
@@ -281,20 +277,16 @@ public sealed class SourceMaterialRuntimeTests
     public async Task 前奏源覆盖保留真实JSON路径且透明缓存与预算失败不丢失来源()
     {
         var project = SourceProject(MixedEffectPackageFixture.Contents(pure: true, background: true));
-        var node = project.LyricPresentation.Nodes.First(node => node.Content is TextMarkContent);
-        var mark = (TextMarkContent)node.Content!;
-        node = node with { Content = mark with { AppearanceOverride = new() {
-            PendingFill = OptionalValue.Set<FillSpecOverride?>(new() { Material = OptionalValue.Set<MaterialSpec?>(project.LyricStyle.UnsungFill.Material) }) } } };
-        project = project with { LyricPresentation = project.LyricPresentation with { Nodes = project.LyricPresentation.Nodes.Replace(project.LyricPresentation.FindNode(node.Id)!, node) } };
+        var spec = LeadInStyleSpec.VolumeBars with { Appearance = new() { Mode = LeadInAppearanceMode.Custom,
+            Custom = SceneTextAppearance.FromStyle(project.LyricStyle) } };
+        project = LeadInFixture.WithStyle(project, spec);
         var compiled = await Compile(project); var snapshot = ProjectSnapshot.FromProject(project); var package = Assert.Single(compiled.Packages);
         await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
         var prepared = await session.PrepareAsync(10_000_000, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
-        var bindings = prepared.Materials.Where(binding => binding.Target is Fx.ImageEffectTarget.Mark target && target.Target.NodeId.Value == node.Id).ToArray();
+        var bindings = prepared.Materials.Where(binding => binding.Target is Fx.ImageEffectTarget.Token target && target.Target.TokenId.Value == LeadInSyntheticTokenId.Create("cue-first", 0)).ToArray();
         Assert.Equal(4, bindings.Length);
         Assert.Contains(bindings, binding => binding.Slot == PreparedMaterialSlot.SungStroke);
-        Assert.Equal("lyricPresentation.nodes." + node.Id + ".content.appearanceOverride.pending.fill",
-            ((PreparedMaterialOwner.Source)bindings.Single(binding => binding.Slot == PreparedMaterialSlot.UnsungFill).Owner).Reference.Path);
-        Assert.EndsWith(".content.appearance.elapsed.fill", ((PreparedMaterialOwner.Source)bindings.Single(binding => binding.Slot == PreparedMaterialSlot.SungFill).Owner).Reference.Path);
+        Assert.All(bindings, binding => Assert.Contains("leadInStyle", ((PreparedMaterialOwner.Source)binding.Owner).Reference.Path));
         using var native = CompiledPackageGraphExports.Compile(package.Definition); using var resources = Resources(native, package);
         using var renderer = new SkiaRenderPipeline(null, null, null, resources); var cached = new CachedRenderPipeline(renderer);
         var request = RenderRequest.At(snapshot, prepared.TimeUs) with { PreparedFrame = prepared, TransparentBackground = true };

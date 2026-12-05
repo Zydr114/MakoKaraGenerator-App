@@ -68,7 +68,7 @@ public sealed class V2GraphControllerPackageTests
         {
             var frame = await Prepare(session, snapshot, time); var binding = Assert.Single(frame.ImageEffects);
             Assert.Equal(compiled.Effects[0].PackageIdentity, binding.PackageIdentity); Assert.Equal(compiled.Effects[0].RuntimeHash, binding.ArtifactHash);
-            Assert.Equal(target, binding.Binding.Target switch { ImageEffectTarget.Token => 0, ImageEffectTarget.Line => 1, ImageEffectTarget.Mark => 2, _ => -1 });
+            Assert.Equal(target == 2 ? 0 : target, binding.Binding.Target switch { ImageEffectTarget.Token => 0, ImageEffectTarget.Line => 1, ImageEffectTarget.Mark => 2, _ => -1 });
             Assert.Single(binding.Binding.Uniforms.Values); Assert.Single(binding.Binding.Transforms.Values); frames.Add(frame);
         }
         using var exports = CompiledPackageGraphExports.Compile(EffectPackageDefinition.Read(package));
@@ -179,7 +179,7 @@ public sealed class V2GraphControllerPackageTests
                 var d = (Data)state; TextTarget? target = null;
                 if (d.Target == 0) foreach (var token in frame.Geometry) { target = new TextTarget.Family(token.WithRuby); break; }
                 if (d.Target == 1) foreach (var line in frame.LineLoads) { target = new TextTarget.Line(line.Target); break; }
-                if (d.Target == 2) foreach (var mark in frame.MarkGeometry) { target = new TextTarget.Mark(mark.Target); break; }
+                if (d.Target == 2) foreach (var token in frame.Geometry) { target = new TextTarget.Family(token.WithRuby); break; }
                 if (target is null) return;
                 double value = d.Vary > 0 ? .25 + (frame.TimeUs % 1000000) / 2000000d : d.Value;
                 var parameters = new ParameterValues(new[] { KeyValuePair.Create<string, ParameterValue>("amount", new ParameterValue.Number(d.Bad == 4 ? 2 : 1)) });

@@ -162,14 +162,14 @@ public sealed class GlowRenderingTests
     public void 前奏标记辉光使用统一节点透明度且透明填充可见()
     {
         var p = LeadInFixture.Create(true); var style = Project().LyricStyle with { Opacity = .5f };
-        p = p with { LyricPresentation = p.LyricPresentation with { Nodes = [.. p.LyricPresentation.Nodes.Select(node =>
-            node.Content is CountdownSequenceContent sequence ? node with { Content = sequence with { Appearance = SceneTextAppearance.FromStyle(style) } } : node)] } };
-        using var r = new SkiaRenderPipeline(); var q = Request(p, 10_000_000); var scene = r.GetSceneFrame(q.Project, q.TimeUs);
-        var target = new SceneCaptureTarget.Mark(scene.MarkGeometries[0].Target);
+        p = LeadInFixture.WithStyle(p, LeadInStyleSpec.VolumeBars with { Appearance = new() { Mode = LeadInAppearanceMode.Custom,
+            Custom = SceneTextAppearance.FromStyle(style) } });
+        using var r = new SkiaRenderPipeline(); var q = Request(p, 9_000_000); var scene = r.GetSceneFrame(q.Project, q.TimeUs);
+        var target = new SceneCaptureTarget.Token(scene.TokenGeometries[0].WithRuby);
         using var part = r.CaptureSceneColorPart(q, target, SceneColorPart.BaseGlow, Canvas, GraphExecutionBudget.Default);
-        Assert.True(Alpha(Pixels(part.Surface)) > 1000); Assert.Equal(.5, part.CommonOpacity);
+        Assert.True(Alpha(Pixels(part.Surface)) > 1000); Assert.Equal(1, part.CommonOpacity);
         using var full = r.CaptureSceneTarget(q, target, new(false, true, true, false, SceneCaptureRegion.FillAndStroke), GraphInputSource.TargetColor, Canvas, GraphExecutionBudget.Default);
-        Assert.InRange(Alpha(Pixels(full)) / (double)Alpha(Pixels(part.Surface)), .46, .54);
+        Close(Pixels(part.Surface), Pixels(full));
     }
 
     [Fact]

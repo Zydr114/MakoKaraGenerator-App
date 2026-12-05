@@ -26,7 +26,7 @@ public sealed class V2WarpPackageTests
     [InlineData(0)] // token family
     [InlineData(1)] // base token
     [InlineData(2)] // base cluster
-    [InlineData(3)] // text mark
+    [InlineData(3)] // inline lead-in family
     public async Task 真实v3包经Declare与SetWarp后任意时刻重复乱序和重开保持几何及像素(int target)
     {
         var package = Package();
@@ -37,7 +37,7 @@ public sealed class V2WarpPackageTests
         var factory = Factory(snapshot, compiled);
         await using var session = await factory.CreateAsync(snapshot);
         long[] times = target == 3
-            ? [10_000_000, 9_250_000, 10_250_000, 10_000_000, 9_500_000, 10_250_000, 10_000_000, 9_250_000]
+            ? [9_000_000, 9_250_000, 10_250_000, 9_000_000, 9_500_000, 10_250_000, 9_000_000, 9_250_000]
             : [TimeUs, 180_250_000, 600_250_000, TimeUs, 2_750_000, 600_250_000, TimeUs, 180_250_000];
         List<PreparedRenderFrame> frames = [];
         foreach (long time in times)
@@ -46,7 +46,7 @@ public sealed class V2WarpPackageTests
             var binding = Assert.Single(frame.TextWarps);
             AssertOwner(binding, compiled, "warp");
             Assert.NotNull(binding.Value);
-            Assert.Equal(target, binding.Target switch
+            Assert.Equal(target == 3 ? 0 : target, binding.Target switch
             {
                 TextTarget.Family => 0, TextTarget.Base => 1, TextTarget.Cluster => 2, TextTarget.Mark => 3, _ => -1,
             });
@@ -407,10 +407,10 @@ public sealed class V2WarpPackageTests
                 Rect2 domain = default;
                 if (d.Target == 3)
                 {
-                    foreach (var mark in frame.MarkGeometry)
+                    foreach (var mark in frame.Geometry)
                     {
-                        target = new TextTarget.Mark(mark.Target);
-                        domain = Domain(mark.Geometry);
+                        target = new TextTarget.Family(mark.WithRuby);
+                        domain = FamilyDomain(mark);
                         break;
                     }
                 }

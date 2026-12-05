@@ -67,14 +67,7 @@ public sealed class GroupImageEffectHostTests
     }
     private static ProjectSnapshot Snapshot(bool fixedParent = false)
     {
-        var project = LeadInFixture.Create(true, true);
-        if (fixedParent)
-        {
-            var tree = project.LyricPresentation; var program = tree.FindProgram("primary")!;
-            var indicator = tree.FindNode(program.LeadIns[0].IndicatorContainerId)!;
-            project = project with { LyricPresentation = tree with { Nodes = tree.Nodes.Replace(indicator,
-                indicator with { Attachment = new() { Mode = SceneAttachmentMode.FixedParent } }) } };
-        }
+        var project = LeadInFixture.Create(true, true, fixedParent ? LeadInStyleSpec.AboveDots : LeadInStyleSpec.VolumeBars);
         return ProjectSnapshot.FromProject(project) with { EffectInputsFingerprint = Fingerprint };
     }
     private static string Root(ProjectSnapshot snapshot) => snapshot.LyricPresentation.FindProgram("primary")!.RootContainerId;
@@ -132,8 +125,8 @@ public sealed class GroupImageEffectHostTests
         var snapshot = Snapshot(fixedParent); using var renderer = new SkiaRenderPipeline();
         var scene = renderer.GetSceneFrame(snapshot, 10_000_000);
         string text = scene.Lines.Single(item => item.Frame.Line!.Id == "first").ElementId;
-        string indicator = snapshot.LyricPresentation.FindProgram("primary")!.LeadIns[0].IndicatorContainerId;
-        await using var source = await Factory(Effect(await Package.Value, "attached", new Fx.EffectBinding.Node(new(text), true), indicator)).CreateAsync(snapshot);
+        string indicator = scene.Lines.Single(item => item.Frame.Line!.Id == "first").ParentId;
+        await using var source = await Factory(Effect(await Package.Value, "attached", new Fx.EffectBinding.Node(new(fixedParent ? text : snapshot.LyricPresentation.FindProgram("primary")!.RootContainerId), true), indicator)).CreateAsync(snapshot);
         if (fixedParent)
         {
             var failure = await Assert.ThrowsAsync<EffectFailureException>(async () => await source.PrepareAsync(scene.TimeUs,
@@ -160,7 +153,7 @@ public sealed class GroupImageEffectHostTests
     public async Task 隐藏真实组保持最后完整参数跨实例顺序及重放副本()
     {
         var snapshot = Snapshot(); var package = await Package.Value; var target = RenderTarget.FromComposition(snapshot.Composition);
-        string hidden = snapshot.LyricPresentation.FindProgram("primary")!.LeadIns[0].IndicatorContainerId;
+        string hidden = "center";
         var binding = new Fx.EffectBinding.Project();
         await using var source = await Factory(Effect(package, "first", binding, hidden, .2), Effect(package, "last", binding, hidden, .8)).CreateAsync(snapshot);
         var frame = await source.PrepareAsync(20_000_000, Fx.OutputMode.Transparent, target);
@@ -188,7 +181,7 @@ public sealed class GroupImageEffectHostTests
         var resources = new Fx.ResourceCatalog("group", "sha256:" + new string('a', 64), [], ["graph"], []);
         PreparedImageEffectBinding Output(string node) => new(new("instance"), "artifact",
             new(new Fx.ImageEffectTarget.Group(new(new(node))), resources.GetGraph("graph"), Fx.ParameterValues.Empty));
-        foreach (string node in new[] { "missing", scene.Lines[0].ElementId, scene.TextMarks[0].NodeId })
+        foreach (string node in new[] { "missing", scene.Lines[0].ElementId, scene.TokenGeometries[0].WithRuby.TokenId.Value })
             Assert.Equal("InvalidPreparedImageEffectTarget", Assert.Throws<PreparedFrameException>(() => frame.WithImageEffects([Output(node)])).Code);
         var output = Output(Root(snapshot));
         Assert.Equal("InvalidPreparedImageEffect", Assert.Throws<PreparedFrameException>(() => frame.WithImageEffects([output, output])).Code);

@@ -361,15 +361,13 @@ public sealed partial class WarpPixelRenderingTests
     public void 前奏标记网格平移实际改变透明像素()
     {
         var snapshot = ProjectSnapshot.FromProject(MakoKaraGenerator.TestSupport.LeadInFixture.Create());
-        const long timeUs = 10_000_000;
+        const long timeUs = 9_000_000;
         using SkiaRenderPipeline renderer = TestRenderer();
         var scene = renderer.GetSceneFrame(snapshot, timeUs);
-        Assert.NotEmpty(scene.MarkGeometries);
-        var mark = scene.MarkGeometries[0];
-        var markStyle = scene.TextMarks.Single(item => item.NodeId == mark.Target.NodeId.Value
-            && item.CueId == mark.Target.CueId.Value).Appearance.ToLyricStyle();
+        var mark = scene.TokenGeometries.First();
+        var markStyle = scene.Lines.First(l => l.LeadIn is not null).LeadIn!.ResolvedStyle!;
         var prepared = Prepared(snapshot, scene).WithTextWarps([Binding(
-            new V2.TextTarget.Mark(mark.Target), TranslationWarp(DomainFor(mark.Geometry, markStyle), 14, 8))]);
+            new V2.TextTarget.Family(mark.WithRuby), TranslationWarp(DomainFor(mark.BaseGeometry, markStyle), 14, 8))]);
 
         using var plain = Render(renderer, snapshot, timeUs);
         using var actual = Render(renderer, snapshot, timeUs, prepared);
@@ -384,20 +382,19 @@ public sealed partial class WarpPixelRenderingTests
     public void 标记网格与局部仿射保持一次合成且恒等网格像素不变(bool identity)
     {
         var snapshot = ProjectSnapshot.FromProject(MakoKaraGenerator.TestSupport.LeadInFixture.Create());
-        const long time = 10_000_000;
+        const long time = 9_000_000;
         using var renderer = TestRenderer();
         var scene = renderer.GetSceneFrame(snapshot, time);
-        var mark = scene.MarkGeometries[0];
-        var style = scene.TextMarks.Single(item => item.NodeId == mark.Target.NodeId.Value
-            && item.CueId == mark.Target.CueId.Value && item.Geometry.BindingId == mark.Target.BindingId.Value).Appearance.ToLyricStyle();
+        var mark = scene.TokenGeometries.First();
+        var style = scene.Lines.First(l => l.LeadIn is not null).LeadIn!.ResolvedStyle!;
         var transform = Fx.Affine2.Translation(8, -5);
         var shift = identity ? Fx.Affine2.Identity : Fx.Affine2.Translation(14, 8);
         var frame = new PreparedRenderFrame(snapshot, time, Fx.OutputMode.Transparent,
-            RenderTarget.FromComposition(snapshot.Composition), scene, [], [], [], [new(mark.Target, transform)])
-            .WithTextWarps([Binding(new V2.TextTarget.Mark(mark.Target),
-                TranslationWarp(DomainFor(mark.Geometry, style), shift.Tx, shift.Ty))]);
+            RenderTarget.FromComposition(snapshot.Composition), scene, [new(mark.WithRuby, transform)])
+            .WithTextWarps([Binding(new V2.TextTarget.Family(mark.WithRuby),
+                TranslationWarp(DomainFor(mark.BaseGeometry, style), shift.Tx, shift.Ty))]);
         var expectedFrame = new PreparedRenderFrame(snapshot, time, Fx.OutputMode.Transparent,
-            RenderTarget.FromComposition(snapshot.Composition), scene, [], [], [], [new(mark.Target, transform.Compose(shift))]);
+            RenderTarget.FromComposition(snapshot.Composition), scene, [new(mark.WithRuby, transform.Compose(shift))]);
         using var actual = Render(renderer, snapshot, time, frame);
         using var expected = Render(renderer, snapshot, time, expectedFrame);
         if (identity) Assert.Equal(expected.PixelMemory.ToArray(), actual.PixelMemory.ToArray());
@@ -410,9 +407,9 @@ public sealed partial class WarpPixelRenderingTests
             Assert.True(difference.DifferentPixels <= Math.Max(48, moved.DifferentPixels / 2),
                 $"标记网格与仿射差异：{difference.DifferentPixels}/{moved.DifferentPixels}。");
         }
-        var point = mark.Geometry.AdvanceBounds.Center;
-        var mapped = frame.FinalMarkGeometry.Single(item => item.Target == mark.Target).Geometry.MapPoint(point);
-        var expectedPoint = mark.Geometry.BaseWorldMatrix.Map(transform.Map(shift.Map(point)));
+        var point = mark.BaseGeometry.AdvanceBounds.Center;
+        var mapped = frame.FinalGeometry.Single(item => item.WithRuby == mark.WithRuby).BaseGeometry.MapPoint(point);
+        var expectedPoint = mark.BaseGeometry.BaseWorldMatrix.Map(transform.Map(shift.Map(point)));
         Assert.InRange(mapped.X, expectedPoint.X - .0001, expectedPoint.X + .0001);
         Assert.InRange(mapped.Y, expectedPoint.Y - .0001, expectedPoint.Y + .0001);
     }

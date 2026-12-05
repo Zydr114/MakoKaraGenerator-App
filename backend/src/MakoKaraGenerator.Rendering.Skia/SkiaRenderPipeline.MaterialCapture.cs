@@ -48,7 +48,6 @@ public sealed partial class SkiaRenderPipeline
                 var paint = new CapturePaint(source, recipe, CaptureTokenId(target),
                     resources, bytes, part, MaterialFallback: appearance, RequestedSungPass: sungPass, MaterialOperation: true, WipeBand: wipeBand);
                 if (item.Line is { } line) DrawSceneLine(canvas, request, request.Project.Composition, line, paint);
-                else DrawTextMark(canvas, request, request.Project.Composition, item.Mark!, paint);
             });
     }
 }

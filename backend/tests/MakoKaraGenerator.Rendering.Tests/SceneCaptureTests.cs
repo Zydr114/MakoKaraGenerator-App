@@ -65,15 +65,12 @@ public sealed class SceneCaptureTests
     [InlineData(false)] [InlineData(true)]
     public void 真实父组捕获含附着与固定前奏保持源绘制顺序以及单次入场alpha(bool fixedParent)
     {
-        var project = LeadInFixture.Create(true, true); project = project with { Lyrics = project.Lyrics with { Branches = [project.Lyrics.Branches[0]] } };
+        var project = LeadInFixture.Create(true, true, fixedParent ? LeadInStyleSpec.AboveDots : LeadInStyleSpec.VolumeBars); project = project with { Lyrics = project.Lyrics with { Branches = [project.Lyrics.Branches[0]] } };
         var tree = project.LyricPresentation; var program = tree.FindProgram("primary")!;
-        var indicator = tree.FindNode(program.LeadIns[0].IndicatorContainerId)!;
-        tree = tree with { Nodes = tree.Nodes.Replace(indicator, indicator with { Attachment = new()
-            { Mode = fixedParent ? SceneAttachmentMode.FixedParent : SceneAttachmentMode.CueTargetText } }) };
         var snapshot = ProjectSnapshot.FromProject(project with { LyricPresentation = tree }); using SkiaRenderPipeline pipeline = new();
         var request = RenderRequest.At(snapshot, 10_000_000) with { TransparentBackground = true };
         using var expected = pipeline.Render(request); using var group = Capture(pipeline, request, new SceneCaptureTarget.Group(new(new(program.RootContainerId))));
-        Assert.Equal(expected.PixelMemory.ToArray(), Bytes(group)); Assert.Equal(3, pipeline.GetSceneFrame(snapshot, request.TimeUs).TextMarks.Length);
+        Assert.Equal(expected.PixelMemory.ToArray(), Bytes(group)); Assert.Single(pipeline.GetSceneFrame(snapshot, request.TimeUs).LeadIns);
         using var direct = Capture(pipeline, request, new SceneCaptureTarget.Group(new(new(program.RootContainerId))), recipe: Full with { IncludeDescendantGroups = false });
         Assert.Equal(0, Alpha(Bytes(direct)));
     }
@@ -132,13 +129,14 @@ public sealed class SceneCaptureTests
     {
         var snapshot = ProjectSnapshot.FromProject(LeadInFixture.Create()); using SkiaRenderPipeline pipeline = new();
         var request = RenderRequest.At(snapshot, 10_500_000) with { TransparentBackground = true }; var scene = pipeline.GetSceneFrame(snapshot, request.TimeUs);
-        Assert.Contains(scene.TextMarks, mark => mark.IsElapsed); Assert.Contains(scene.TextMarks, mark => !mark.IsElapsed);
-        foreach (var mark in scene.MarkGeometries)
+        var lead = scene.Lines.Single(l => l.CueId == "cue-first").LeadIn!;
+        foreach (var unit in lead.Units)
         {
-            using var captured = Capture(pipeline, request, new SceneCaptureTarget.Mark(mark.Target), GraphInputSource.SungCoverage);
-            Assert.Equal(scene.TextMarks.Single(m => m.NodeId == mark.Target.NodeId.Value).IsElapsed, Alpha(Bytes(captured)) > 0);
+            var geometry = scene.TokenGeometries.Single(g => g.WithRuby.TokenId.Value == unit.SyntheticTokenId);
+            using var captured = Capture(pipeline, request, new SceneCaptureTarget.Token(geometry.WithRuby), GraphInputSource.SungCoverage);
+            Assert.Equal(unit.IsElapsed, Alpha(Bytes(captured)) > 0);
         }
-        var old = scene.MarkGeometries[0].Target with { CueId = new("old") };
+        Fx.TextMarkTarget old = new(new("former-mark"), new("old"), new("old-binding"));
         Assert.Equal("CaptureTargetUnavailable", Assert.Throws<PreparedFrameException>(() => Capture(pipeline, request, new SceneCaptureTarget.Mark(old))).Code);
     }
 

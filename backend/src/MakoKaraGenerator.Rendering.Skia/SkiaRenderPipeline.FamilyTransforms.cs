@@ -102,14 +102,16 @@ public sealed partial class SkiaRenderPipeline
         ShapedLine shaped, TextLayoutOptions options, IReadOnlyList<RubyLayout> ruby,
         LyricStyle lineStyle, Composition composition, float origin, float baseline, bool antialias,
         ImmutableArray<Fx.TokenFamilyTransform> transforms, ImmutableArray<Fx.TokenFamilyStyle> styles, CapturePaint? capture = null,
-        IReadOnlyDictionary<string, Fx.TokenGeometrySample>? warpedFamilies = null, ImageSurfaceBudgetFrame? resources = null)
+        IReadOnlyDictionary<string, Fx.TokenGeometrySample>? warpedFamilies = null, ImageSurfaceBudgetFrame? resources = null, bool drawLeadIn = true)
     {
         var sample = scene.Frame; var line = sample.Line!;
+        var span = SharedGradientSpan(scene);
         Dictionary<string, Fx.TokenFamilyTransform> byToken = transforms.ToDictionary(static item => item.Target.TokenId.Value, StringComparer.Ordinal);
         var byStyle = styles.ToDictionary(static item => item.Target.TokenId.Value, StringComparer.Ordinal);
+        if (drawLeadIn) DrawLeadIn(canvas, request, scene, capture, byToken, byStyle, warpedFamilies, resources);
         // 有辉光时按与图像协调器一致的部件顺序绘制整域，避免后画族的 halo 覆盖邻族填充。
         // 没有辉光的历史路径保持原有工作量和像素顺序。
-        bool hasGlow = capture?.Recipe.IncludeGlow != false && (HasGlow(lineStyle)
+        bool hasGlow = capture?.Recipe.IncludeGlow != false && (HasGlow(lineStyle) || scene.LeadIn?.ResolvedStyle is { } hintStyle && HasGlow(hintStyle)
             || line.Tokens.Any(token => token.StyleOverride is { } overlay && HasGlow(ResolveElementStyle(lineStyle, overlay)))
             || prepared is not null && prepared.TokenStyles.Any(output => output.Target.BindingId.Value == scene.BindingId
                 && HasGlow(prepared.GetTokenDrawingStyle(output.Target)))
@@ -130,7 +132,7 @@ public sealed partial class SkiaRenderPipeline
                     IncludeGlow = part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow,
                 };
                 DrawChangedFamilies(canvas, request, prepared, scene, shaped, options, ruby, lineStyle, composition, origin, baseline,
-                    antialias, transforms, styles, original with { Part = part, Recipe = recipe }, warpedFamilies, resources);
+                    antialias, transforms, styles, original with { Part = part, Recipe = recipe }, warpedFamilies, resources, drawLeadIn: false);
             }
             return;
         }
@@ -195,13 +197,13 @@ public sealed partial class SkiaRenderPipeline
                 DrawStyledLine(canvas, shaped, options, origin, baseline,
                     sung ? lineStyle.SungColor : lineStyle.UnsungColor,
                     sung ? lineStyle.SungFill.Gradient : lineStyle.UnsungFill.Gradient,
-                    lineStyle, composition, antialias, remaining, capture, sung);
+                    lineStyle, composition, antialias, remaining, capture, sung, lineSpan: span);
                 canvas.Restore();
-                DrawTokenOverrides(canvas, shaped, options, sample, line, origin, baseline, antialias, lineStyle, composition, sung, remaining, changedBaseTokens, capture);
+                DrawTokenOverrides(canvas, shaped, options, sample, line, origin, baseline, antialias, lineStyle, composition, sung, remaining, changedBaseTokens, capture, span);
             }
         }
         if (capture?.TokenId is null) DrawRuby(canvas, ruby.Where(entry => !changedTokens.Contains(entry.TokenIndex)).ToArray(), sample,
-            line, lineStyle, composition, origin, baseline, antialias, capture: capture);
+            line, lineStyle, composition, origin, baseline, antialias, capture: capture, lineSpan: span);
         // 每个变化族只画自己的固定单元和注音；已有行／父组矩阵仍只乘一次。
         foreach (int index in changedTokens.Order())
         {
@@ -244,11 +246,11 @@ public sealed partial class SkiaRenderPipeline
                     DrawStyledLine(canvas, shaped, options, origin, baseline,
                         sung ? style.SungColor : style.UnsungColor,
                         sung ? style.SungFill.Gradient : style.UnsungFill.Gradient,
-                        style, composition, antialias, partitions[index].DrawUnitIndices, capture, sung);
+                        style, composition, antialias, partitions[index].DrawUnitIndices, capture, sung, lineSpan: span);
                 });
             }
             DrawRuby(canvas, ruby.Where(entry => entry.TokenIndex == index).ToArray(), sample,
-                line, lineStyle, composition, origin, baseline, antialias, style, capture);
+                line, lineStyle, composition, origin, baseline, antialias, style, capture, lineSpan: span);
             canvas.Restore();
         }
     }

@@ -32,7 +32,11 @@ public sealed class V2D8EvidencePixelTests
                     foreach (var token in frame.Geometry)
                         output.SetShadow(token.WithRuby, TextState.Both, new ShadowValue(new ColorRgba(1, 0, 0, 1), .8, 60, 6, 4));
                 else if (probe.Mode == "mark")
-                    foreach (var mark in frame.MarkGeometry) output.AppendTransform(mark.Target, Affine2.Translation(8, -4));
+                    {
+                    foreach (var token in frame.Geometry)
+                        if (token.LineId.Value == "first" && token.WithRuby.TokenId.Value != "first-a" && token.WithRuby.TokenId.Value != "first-b")
+                            output.AppendTransform(token.WithRuby, Affine2.Translation(8, -4));
+                    }
                 else
                     foreach (var group in frame.GroupGeometry)
                         if (group.Target.NodeId.Value == probe.Node) output.MultiplyOpacity(group.Target, .5);
@@ -64,7 +68,7 @@ public sealed class V2D8EvidencePixelTests
         long time = mode == "mark" ? MarkTimeUs : TextTimeUs;
         var prepared = await session.PrepareAsync(time, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
         Assert.Equal(mode == "shadow" ? 1 : 0, prepared.TokenStyles.Length);
-        Assert.Equal(mode == "mark" ? 3 : 0, prepared.MarkTransforms.Length);
+        Assert.Equal(mode == "mark" ? 4 : 0, prepared.TokenTransforms.Length);
         Assert.Equal(mode == "group" ? .5 : null, prepared.GroupOpacities.SingleOrDefault()?.Opacity.Factor);
 
         using var renderer = gpu ? new SkiaRenderPipeline(null, null, null, null, false, BaseMaterialRuntimeTests.Device(true), false) : new SkiaRenderPipeline();
@@ -91,17 +95,8 @@ public sealed class V2D8EvidencePixelTests
     {
         if (mode == "shadow")
             return project with { LyricStyle = project.LyricStyle with { Shadow = ShadowSpec.Create(new(255, 0, 0, 255), .8f, 60, 6, 4) } };
-        // 标记局部空间平移 (8,-4)：按标记自身旋转缩放映射到父组参考框里的位置比例（同 PreparedMarkFrameTests 仿射对照）。
-        var tree = project.LyricPresentation; var group = tree.FindNode(tree.FindProgram("primary")!.LeadIns[0].IndicatorContainerId)!;
-        var sequence = (CountdownSequenceContent)group.Content!;
-        var reference = prepared.Scene.GroupGeometries.Single(item => item.Target.NodeId.Value == group.Id).ReferenceBounds;
-        return project with { LyricPresentation = tree with { Nodes = [.. tree.Nodes.Select(node =>
-        {
-            if (!sequence.MarkNodeIds.Contains(node.Id)) return node;
-            var offset = SceneMatrix.RotateScale(node.Placement.RotationDegrees, node.Placement.Scale).Map(new(8, -4));
-            return node with { Placement = node.Placement with { Position = new(node.Placement.Position.X + offset.X / reference.Width,
-                node.Placement.Position.Y + offset.Y / reference.Height) } };
-        })] } };
+        var spec = project.LyricPresentation.FindProgram("primary")!.LeadInStyle;
+        return LeadInFixture.WithStyle(project, spec with { Placement = spec.Placement with { OffsetXPx = 8, OffsetYPx = -4 } });
     }
 
     private static Project TextProject() => Project.Create("D8 v2 证据", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 3_000_000),
@@ -113,10 +108,7 @@ public sealed class V2D8EvidencePixelTests
     // 前奏标记带自身旋转与缩放，局部平移才能区分局部与父空间。
     private static Project MarkProject()
     {
-        var project = LeadInFixture.Create(true, true); var tree = project.LyricPresentation;
-        var sequence = (CountdownSequenceContent)tree.FindNode(tree.FindProgram("primary")!.LeadIns[0].IndicatorContainerId)!.Content!;
-        return project with { LyricPresentation = tree with { Nodes = [.. tree.Nodes.Select(node => sequence.MarkNodeIds.Contains(node.Id)
-            ? node with { Placement = node.Placement with { RotationDegrees = 7, Scale = .9 } } : node)] } };
+        return LeadInFixture.Create(true, true, LeadInStyleSpec.AboveDots);
     }
 
     private static EffectPackageContents Package()
@@ -125,7 +117,7 @@ public sealed class V2D8EvidencePixelTests
         var manifest = EffectPackageFixture.Manifest(files);
         manifest["packageVersion"] = EffectPackageProfiles.V2.PackageVersion; manifest["sdkVersion"] = EffectPackageProfiles.V2.SdkVersion;
         manifest["shaderProfile"] = EffectPackageProfiles.V2.ShaderProfile; manifest["packageId"] = "makokara.m13.d8-evidence";
-        manifest["requires"] = new JsonArray("style.shadow", "mark.affine", "group.opacity");
+        manifest["requires"] = new JsonArray("style.shadow", "token.affine", "group.opacity");
         manifest["lineExit"] = new JsonObject { ["durationUs"] = 0 }; manifest["emitters"] = new JsonArray();
         manifest["parameters"] = new JsonArray(
             new JsonObject { ["id"] = "mode", ["type"] = "enum", ["label"] = "模式", ["default"] = "shadow", ["values"] = new JsonArray(
@@ -134,7 +126,7 @@ public sealed class V2D8EvidencePixelTests
             new JsonObject { ["id"] = "node", ["type"] = "text", ["label"] = "目标组", ["default"] = "" });
         var export = manifest["exports"]![0]!; export["id"] = "probe"; export["parameters"] = new JsonArray("mode", "node");
         export["bindingKinds"] = new JsonArray("project");
-        export["outputs"] = new JsonArray(Output("shadow", "StyleModulation", "tokenFamily"), Output("mark", "VisualTransform", "textMark"),
+        export["outputs"] = new JsonArray(Output("shadow", "StyleModulation", "tokenFamily"), Output("mark", "VisualTransform", "tokenFamily"),
             Output("group", "StyleModulation", "group"));
         return EffectPackageContents.CreateSupported(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files));
     }

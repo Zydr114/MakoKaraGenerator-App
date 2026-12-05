@@ -42,7 +42,7 @@ public sealed class SourceSubscriptionTests
         var timeline = TimelineProjection.Create(ProjectSnapshot.FromProject(LeadInFixture.Create(true, true)), ReplayReason.Initial);
         var selected = ResolvedSourceSubscription.Create(timeline, new EffectBinding.Clips([new("chorus-clip")]), new SourceSubscription.BoundSources());
         Assert.Equal([new LineId("chorus")], selected.LineIds.ToArray());
-        Assert.Equal([new TokenId("chorus-a"), new TokenId("chorus-b")], selected.TokenIds.ToArray());
+        Assert.Equal([.. Enumerable.Range(0, 4).Select(i => new TokenId(LeadInSyntheticTokenId.Create("cue-chorus", i))), new TokenId("chorus-a"), new TokenId("chorus-b")], selected.TokenIds.ToArray());
         var entered = Assert.Single(timeline.Events.OfType<BindingEntered>(), selected.Matches);
         Assert.Equal(new ClipId("chorus-clip"), entered.Binding.ClipId);
         Assert.Equal(37_000_000, entered.TimeUs);
@@ -82,20 +82,15 @@ public sealed class SourceSubscriptionTests
     }
 
     [Fact]
-    public void 纯前奏组与文字标记没有虚构歌词但有真实可见和前奏事件()
+    public void 前奏所在容器订阅目标行合成元素与前奏事件()
     {
         var timeline = TimelineProjection.Create(ProjectSnapshot.FromProject(LeadInFixture.Create()), ReplayReason.Initial);
         var cue = timeline.Scene.LeadIns[0];
         var indicator = ResolvedSourceSubscription.Create(timeline, new EffectBinding.Node(cue.ContainerId, true), new SourceSubscription.BoundSources());
-        Assert.Empty(indicator.LineIds); Assert.Empty(indicator.TokenIds);
-        Assert.DoesNotContain(timeline.Events.OfType<TokenStarted>(), indicator.Matches);
+        Assert.Contains(new LineId("first"), indicator.LineIds);
+        Assert.Contains(new TokenId(LeadInSyntheticTokenId.Create("cue-first", 0)), indicator.TokenIds);
         Assert.Equal(2, timeline.Events.OfType<LeadInStarted>().Count(indicator.Matches));
-        var mark = Assert.IsType<SceneElementIdentity.Mark>(timeline.Events.OfType<ElementVisible>().First(evt => evt.Element is SceneElementIdentity.Mark).Element);
-        var markOnly = ResolvedSourceSubscription.Create(timeline, new EffectBinding.Node(mark.NodeId, false), new SourceSubscription.BoundSources());
-        Assert.Empty(markOnly.TokenIds);
-        Assert.Contains(timeline.Events.OfType<ElementVisible>(), evt => evt.Element.NodeId == mark.NodeId && markOnly.Matches(evt));
-        Assert.Equal(2, timeline.Events.OfType<LeadInStarted>().Count(markOnly.Matches));
-        Assert.DoesNotContain(timeline.Events.OfType<BindingEntered>(), markOnly.Matches);
+        Assert.DoesNotContain(timeline.Events.OfType<ElementVisible>(), e => e.Element is SceneElementIdentity.Mark);
     }
 
     [Fact]

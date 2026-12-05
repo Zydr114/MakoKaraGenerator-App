@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Effects;
+using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering.Skia;
 using SkiaSharp;
@@ -114,20 +115,39 @@ public sealed partial class MainCanvasImageEffectsTests
         Assert.Equal(0, budget.Usage.ActiveSurfaces);
     }
 
+    private static RenderRequest ThreeIndependentLines()
+    {
+        var project = LeadInFixture.Create();
+        var source = project.Lyrics.Lines[0];
+        var lyrics = LyricsDocument.Create([source]);
+        foreach (string id in new[] { "middle", "last" })
+            lyrics = lyrics with { Branches = lyrics.Branches.Add(LyricBranch.Create(id, id, LyricBranchRole.Custom,
+                [LyricLine.Create(id + "-line", "O", source.Time, TimingStatus.Edited)], timingMode: LyricBranchTimingMode.Independent)) };
+        project = Project.Create("sibling layers", project.Composition, lyrics, lyricStyle: project.LyricStyle with
+            { FontSizePx = 24, Stroke = null, Glow = null, Shadow = null });
+        double x = .32;
+        foreach (var branch in lyrics.Branches)
+        {
+            project = PresentationEditor.SetBranch(project, new() { BranchId = branch.Id, DefaultPlacement = ScenePlacement.Create(new(x, .5)) });
+            x += .09;
+        }
+        return Request(ProjectSnapshot.FromProject(project), false, time: 12_500_000);
+    }
+
     [Fact]
     public void B3_前序根leaf完整独立擦除经异处Below保留而不能退化为颜色截图()
     {
-        var request = Request(ProjectSnapshot.FromProject(LeadInFixture.Create(true, true)), false, time: 9_500_000);
-        var frame = request.PreparedFrame!; Assert.True(frame.FinalMarkGeometry.Length >= 3);
-        Assert.All(frame.HierarchyScene.TextMarks, mark => Assert.Equal(1, mark.Opacity));
-        var first = new Fx.ImageEffectTarget.Mark(frame.FinalMarkGeometry[0].Target);
-        var second = new Fx.ImageEffectTarget.Mark(frame.FinalMarkGeometry[1].Target);
-        var last = new Fx.ImageEffectTarget.Mark(frame.FinalMarkGeometry[2].Target);
+        var request = ThreeIndependentLines();
+        var frame = request.PreparedFrame!; var siblings = frame.FinalLineGeometry;
+        Assert.Equal(3, siblings.Length);
+        var first = new Fx.ImageEffectTarget.Line(siblings[0].Target);
+        var second = new Fx.ImageEffectTarget.Line(siblings[1].Target);
+        var last = new Fx.ImageEffectTarget.Line(siblings[2].Target);
         // 两次擦除各外扩 24 px，在前两个标记之间重叠；采样点取两者墨迹之间（第 12 条）。
-        var ink0 = frame.FinalMarkGeometry[0].Geometry.WorldInkCorners; var ink1 = frame.FinalMarkGeometry[1].Geometry.WorldInkCorners;
+        var ink0 = siblings[0].BaseGeometry.WorldInkCorners; var ink1 = siblings[1].BaseGeometry.WorldInkCorners;
         int sx = (int)Math.Round((ink0.Max(point => point.X) + ink1.Min(point => point.X)) / 2);
         int sy = (int)Math.Round((ink0.Min(point => point.Y) + ink0.Max(point => point.Y)) / 2);
-        var spot = OwnedSpot(frame.FinalMarkGeometry[2].Geometry);
+        var spot = OwnedSpot(siblings[2].BaseGeometry);
         using var erase = Transparent80(24); using var probe = OwnedProbe("probe", spot, sx, sy);
         using var resources = new SceneImageEffectResources([OwnedProgram("a", erase), OwnedProgram("b", probe)]);
         using var renderer = new SkiaRenderPipeline(null, null, null, resources);
@@ -148,20 +168,19 @@ public sealed partial class MainCanvasImageEffectsTests
     [Fact]
     public void B4_普通前序leaf也进入前缀且自身目标从Below排除()
     {
-        var request = Request(ProjectSnapshot.FromProject(LeadInFixture.Create(true, true)), false, time: 9_500_000);
-        var frame = request.PreparedFrame!; Assert.True(frame.FinalMarkGeometry.Length >= 2);
-        Assert.All(frame.HierarchyScene.TextMarks, mark => Assert.Equal(1, mark.Opacity));
-        var last = new Fx.ImageEffectTarget.Mark(frame.FinalMarkGeometry[^1].Target);
-        var hidden = new PreparedRenderFrame(request.Project, request.TimeUs, frame.OutputMode, frame.Target, frame.Scene, [], [], [], [],
-            [new(last.Target, new(opacityFactor: 0))]);
+        var request = ThreeIndependentLines();
+        var frame = request.PreparedFrame!; var siblings = frame.FinalLineGeometry;
+        Assert.Equal(3, siblings.Length);
+        var last = new Fx.ImageEffectTarget.Line(siblings[^1].Target);
+        var hidden = new PreparedRenderFrame(request.Project, request.TimeUs, frame.OutputMode, frame.Target, frame.Scene, [], [], [], lineTransforms: [new(last.Target, Fx.Affine2.Translation(900, 0))]);
         using var original = new SkiaRenderPipeline(); using var expected = original.Render(request with { PreparedFrame = hidden });
         // Select an actual bright pixel of a preceding ordinary mark. This must
         // differ from the black background; a vacant sample would be vacuous.
-        using var earlier = OwnedInkRegion(frame.FinalMarkGeometry[0].Geometry);
+        using var earlier = OwnedInkRegion(siblings[0].BaseGeometry);
         var candidates = (from y in Enumerable.Range(30, 300) from x in Enumerable.Range(40, 560)
             where earlier.Contains(x + .5f, y + .5f) && OwnedPixel(expected, x, y)[2] > 80 select (X: x, Y: y)).ToArray();
         Assert.NotEmpty(candidates); var sample = candidates[0];
-        var spot = OwnedSpot(frame.FinalMarkGeometry[^1].Geometry);
+        var spot = OwnedSpot(siblings[^1].BaseGeometry);
         using var probe = OwnedProbe("probe", spot, sample.X, sample.Y);
         using var resources = new SceneImageEffectResources([OwnedProgram("a", probe)]);
         using var renderer = new SkiaRenderPipeline(null, null, null, resources);
@@ -208,12 +227,13 @@ public sealed partial class MainCanvasImageEffectsTests
     [Fact]
     public void B10_组内孩子读取前序兄弟完整Color而同owner蓝色图元被排除()
     {
-        var request = Request(ProjectSnapshot.FromProject(LeadInFixture.Create(true, true)), true, time: 9_500_000);
-        var frame = request.PreparedFrame!; Assert.True(frame.FinalMarkGeometry.Length >= 2);
-        var first = new Fx.ImageEffectTarget.Mark(frame.FinalMarkGeometry[0].Target);
-        var second = new Fx.ImageEffectTarget.Mark(frame.FinalMarkGeometry[1].Target);
+        var request = Request(ProjectSnapshot.FromProject(LeadInFixture.Create(true, true)), true, time: 15_000_000);
+        var frame = request.PreparedFrame!; var siblings = frame.FinalLineGeometry.Where(l => l.BranchId.Value == "primary").ToArray();
+        Assert.Equal(2, siblings.Length);
+        var first = new Fx.ImageEffectTarget.Line(siblings[0].Target);
+        var second = new Fx.ImageEffectTarget.Line(siblings[1].Target);
         // 采样点放在前一兄弟的区域内：它的常量红只画满自身区域（第 12 条）。
-        var sample = OwnedSpot(frame.FinalMarkGeometry[0].Geometry); var spot = OwnedSpot(frame.FinalMarkGeometry[1].Geometry);
+        var sample = OwnedSpot(siblings[0].BaseGeometry); var spot = OwnedSpot(siblings[1].BaseGeometry);
         using var red = Tint("red", "half4(.8,0,0,.8)"); using var probe = OwnedProbe("probe", spot, sample.X, sample.Y); using var identity = GroupIdentity();
         using var resources = new SceneImageEffectResources([OwnedProgram("a", red), OwnedProgram("b", probe),
             new(OwnedCatalog.GetGraph("c"), identity, GroupWhole, Bounds)]);

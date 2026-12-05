@@ -187,23 +187,23 @@ public sealed partial class MixedEffectPackageTests
     [Fact]
     public async Task 真实前奏标记消费材质且共同alpha只应用一次()
     {
-        string source=MixedEffectPackageFixture.MaterialSource.Replace("TokensInBinding","MarksInBinding").Replace("token.WithRuby","token.Target");
-        var package=await Compile(MixedEffectPackageFixture.MaterialContents(manifest=>manifest["exports"]![0]!["outputs"]![0]!["target"]="textMark",controllerSource:source));
+        string source=MixedEffectPackageFixture.MaterialSource;
+        var package=await Compile(MixedEffectPackageFixture.MaterialContents(manifest=>manifest["exports"]![0]!["outputs"]![0]!["target"]="tokenFamily",controllerSource:source));
         var project=LeadInFixture.Create(true,true);var snapshot=ProjectSnapshot.FromProject(project) with {EffectInputsFingerprint=Fingerprint};
         await using var session=await new PureFrameSourceFactory([package.CreateEffect("controller",new("mark-material"),new Fx.EffectBinding.Project(),1)],
             Fingerprint,static()=>new SkiaRenderPipeline()).CreateAsync(snapshot);
-        var prepared=await session.PrepareAsync(10_000_000,Fx.OutputMode.Transparent,RenderTarget.FromComposition(snapshot.Composition));
-        Assert.Equal(6,prepared.Materials.Length);
+        var prepared=await session.PrepareAsync(9_187_500,Fx.OutputMode.Transparent,RenderTarget.FromComposition(snapshot.Composition));
+        Assert.Equal(8,prepared.Materials.Count(m => m.Target is Fx.ImageEffectTarget.Token t && LeadInSyntheticTokenId.IsSynthetic(t.Target.TokenId.Value)));
         using var native=CompiledPackageGraphExports.Compile(package.Definition);
         using var resources=MaterialResources(native,package,new(0,0,snapshot.Composition.CanvasWidth,snapshot.Composition.CanvasHeight));
         using var renderer=new SkiaRenderPipeline(null,null,null,resources);
         var request=RenderRequest.At(snapshot,prepared.TimeUs) with {PreparedFrame=prepared,TransparentBackground=true};
         using var actual=renderer.Render(request);Assert.Contains(actual.PixelMemory.ToArray().Where((_,i)=>i%4==3),a=>a>0);
-        var mark=prepared.FinalMarkGeometry[0];Assert.IsType<Fx.MaterialValue.PackageMaterial>(prepared.GetMarkAppearance(mark.Target).Unsung.Fill);
-        using var capture=renderer.CaptureSceneMaterialRegion(request,new SceneCaptureTarget.Mark(mark.Target),SceneColorPart.BaseFill,
+        var mark=prepared.FinalGeometry[0];Assert.IsType<Fx.MaterialValue.PackageMaterial>(prepared.GetTokenAppearance(mark.WithRuby).Unsung.Fill);
+        using var capture=renderer.CaptureSceneMaterialRegion(request,new SceneCaptureTarget.Token(mark.WithRuby),SceneColorPart.BaseFill,
             package.Definition.GetMaterial("ink").Fallback,null,new(0,0,snapshot.Composition.CanvasWidth,snapshot.Composition.CanvasHeight),GraphExecutionBudget.Default);
         var pixels=Bytes(capture.TargetColor);int checkedPixels=0;var actualPixels=actual.PixelMemory.ToArray();
-        for(int i=3;i<pixels.Length;i+=4)if(pixels[i]>100) { Assert.InRange(Math.Abs(pixels[i]-actualPixels[i]),0,2);checkedPixels++; }
+        for(int i=3;i<pixels.Length;i+=4)if(pixels[i]>100) { Assert.InRange(Math.Abs(pixels[i]*project.LyricStyle.Opacity*prepared.Scene.Lines.First(l => l.CueId != null).LeadIn!.GroupBlinkOpacity-actualPixels[i]),0,2);checkedPixels++; }
         Assert.True(checkedPixels>10);
     }
 

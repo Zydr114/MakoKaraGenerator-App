@@ -205,23 +205,23 @@ public sealed class StateAppearanceRenderingTests
     [Fact]
     public void 标记按待唱已过整体取本态装饰()
     {
-        var project = LeadInFixture.Create(); var tree = project.LyricPresentation;
-        var group = tree.FindNode(tree.FindProgram("primary")!.LeadIns[0].IndicatorContainerId)!;
-        var sequence = (CountdownSequenceContent)group.Content!;
-        var appearance = sequence.Appearance with
+        var source = SceneTextAppearance.FromStyle(LyricStyle.Default);
+        var appearance = source with
         {
-            Pending = sequence.Appearance.Pending with { Strokes = StrokeLayers.FromStroke(StrokeSpec.Create(new(255, 0, 0), 4)) },
-            Elapsed = sequence.Appearance.Elapsed with
+            Pending = source.Pending with { Strokes = StrokeLayers.FromStroke(StrokeSpec.Create(new(255, 0, 0), 4)) },
+            Elapsed = source.Elapsed with
             {
                 Strokes = Followable.Set(StrokeLayers.FromStroke(StrokeSpec.Create(new(0, 0, 255), 4))),
                 Glow = Followable.Set<GlowSpec?>(GlowSpec.Create(new(0, 255, 0), 1, 3, 4)),
             },
         };
-        tree = tree with { Nodes = tree.Nodes.Replace(group, group with { Content = sequence with { Appearance = appearance } }) };
-        var snapshot = ProjectSnapshot.FromProject(project with { LyricPresentation = tree });
+        var style = LeadInStyleSpec.VolumeBars with { Shape = new() { Kind = LeadInShapeKind.Circle, Count = 3 },
+            Animation = new() { Mode = LeadInAnimationMode.DiscreteSteps },
+            Appearance = new() { Mode = LeadInAppearanceMode.Custom, Custom = appearance } };
+        var snapshot = ProjectSnapshot.FromProject(LeadInFixture.Create(style: style));
         using SkiaRenderPipeline pipeline = new();
-        Assert.All(pipeline.GetSceneFrame(snapshot, 9_500_000).TextMarks, mark => Assert.False(mark.IsElapsed));
-        var marks = pipeline.GetSceneFrame(snapshot, 10_000_000).TextMarks;
+        Assert.All(pipeline.GetSceneFrame(snapshot, 9_500_000).Lines.First(l => l.CueId != null).LeadIn!.Units, mark => Assert.False(mark.IsElapsed));
+        var marks = pipeline.GetSceneFrame(snapshot, 10_000_000).Lines.First(l => l.CueId != null).LeadIn!.Units;
         Assert.True(marks[0].IsElapsed); Assert.All(marks.Skip(1), mark => Assert.False(mark.IsElapsed));
         // 三个标记相邻、装饰会越过各自的框，所以按整帧计数：第一个变为已过后红色描边减少，出现蓝色描边与绿色辉光。
         var pending = Count(9_500_000); var elapsed = Count(10_000_000);

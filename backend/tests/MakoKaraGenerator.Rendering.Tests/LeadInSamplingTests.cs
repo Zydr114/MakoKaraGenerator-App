@@ -14,18 +14,18 @@ public sealed class LeadInSamplingTests
         var snapshot = ProjectSnapshot.FromProject(project);
         Assert.DoesNotContain(LyricSceneSampler.SampleFrame(snapshot,8_999_999).Lines,l => l.Branch.Id=="primary");
         var start = LyricSceneSampler.SampleFrame(snapshot,9_000_000);
-        var ready = start.Lines.Single(l => l.Branch.Id=="primary");
+        var ready = start.Lines.Single(l => l.Frame.Line!.Id == "first");
         Assert.Equal(SceneDisplayPhase.Preparation,ready.DisplayPhase);
         Assert.Single(start.LeadIns); Assert.Equal(0,start.LeadIns[0].ElapsedMarks);
         var before = LyricSceneSampler.SampleFrame(snapshot,11_999_999);
         var singing = LyricSceneSampler.SampleFrame(snapshot,12_000_000);
-        var after = singing.Lines.Single(l => l.Branch.Id=="primary");
+        var after = singing.Lines.Single(l => l.Frame.Line!.Id == "first");
         Assert.Equal(ready.BindingId,after.BindingId); Assert.Equal(ready.ParentId,after.ParentId);
-        Assert.Equal(SceneDisplayPhase.Performance,after.DisplayPhase); Assert.Empty(singing.LeadIns);
-        Assert.All(before.Lines.Single(l => l.Branch.Id=="primary").Frame.Tokens,t => Assert.Equal(0,t.Progress));
-        Assert.Equal(0,before.Lines.Single(l => l.Branch.Id=="primary").Frame.LineProgress);
-        Assert.Equal(2,before.LeadIns[0].ElapsedMarks);
-        Assert.Equal(SceneDisplayPhase.Preparation,before.Lines.Single(l => l.Branch.Id=="translation").DisplayPhase);
+        Assert.Equal(SceneDisplayPhase.Performance,after.DisplayPhase); Assert.Equal(4, Assert.Single(singing.LeadIns).ElapsedMarks);
+        Assert.All(before.Lines.Single(l => l.Frame.Line!.Id == "first").Frame.Tokens,t => Assert.Equal(0,t.Progress));
+        Assert.Equal(SceneDisplayPhase.Performance, before.Lines.Single(l => l.Frame.Line!.Id == "first").DisplayPhase);
+        Assert.Equal(4,before.LeadIns[0].ElapsedMarks);
+        Assert.Equal(SceneDisplayPhase.Performance,before.Lines.Single(l => l.Frame.Line!.Id == "translation-first").DisplayPhase);
         AssertSameScene(singing, LyricSceneSampler.SampleFrame(snapshot,12_000_000));
     }
 
@@ -34,14 +34,14 @@ public sealed class LeadInSamplingTests
     {
         var project = LeadInFixture.Create(true); var snapshot = ProjectSnapshot.FromProject(project);
         var before = LyricSceneSampler.SampleFrame(snapshot,36_999_999);
-        Assert.DoesNotContain(before.Lines,l => l.Frame.Line!.Id=="chorus");
+        Assert.Contains(before.Lines,l => l.Frame.Line!.Id=="chorus");
         var ready = LyricSceneSampler.SampleFrame(snapshot,37_000_000);
-        var line = ready.Lines.Single(l => l.Branch.Id=="primary");
+        var line = ready.Lines.Single(l => l.Frame.Line!.Id=="chorus");
         Assert.Equal("chorus",line.Frame.Line!.Id);
         Assert.Equal(project.LyricPresentation.FindNode(line.ContainerId)!.Layout!.SlotIds[2],line.ParentId);
         var after = LyricSceneSampler.SampleFrame(snapshot,40_000_000);
         Assert.Contains(after.Lines,l => l.BindingId==line.BindingId);
-        Assert.DoesNotContain(after.Lines,l => l.Frame.Line!.Id is "first" or "second");
+        Assert.Equal(4, line.LeadIn!.Units.Length);
         Assert.Equal(project.Lyrics, snapshot.Lyrics);
     }
 
@@ -76,6 +76,20 @@ public sealed class LeadInSamplingTests
             AssertSameScene(a,b);
         }
         Assert.False(PresentationValidator.Validate(project).HasErrors);
+    }
+
+    [Fact]
+    public void TwoSlotsCanShowTheNextLineDuringLeadInPreparation()
+    {
+        var project = LeadInFixture.Create(slots: true);
+        var slots = SlotSequenceAnimationProfile.Default with { RevealMode = SlotRevealMode.LeadBeforeNextStart, RevealLeadUs = 7_000_000 };
+        project = PresentationEditor.SetBranch(project, new() { BranchId = "primary", SlotSequenceProfile = slots });
+        var scene = LyricSceneSampler.SampleFrame(ProjectSnapshot.FromProject(project), 10_500_000);
+        var primary = scene.Lines.Where(l => l.Branch.Id == "primary").ToArray();
+        Assert.Equal(["first", "second"], primary.Select(l => l.Frame.Line!.Id));
+        Assert.NotEqual(primary[0].SlotId, primary[1].SlotId);
+        Assert.Equal(SceneDisplayPhase.Preparation, primary[0].DisplayPhase);
+        Assert.NotNull(primary[0].LeadIn);
     }
 
     private static void AssertSameScene(SceneFrame expected, SceneFrame actual)

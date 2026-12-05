@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Core.Projects;
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Scripting;
@@ -118,7 +119,8 @@ public sealed partial class SkiaRenderPipeline
             ? (ImageEffectTarget)new ImageEffectTarget.Line(new(new(line.Frame.Line!.Id), new(line.BindingId!)))
             : new ImageEffectTarget.Mark(new(new(item.Mark!.NodeId), new(item.Mark.CueId), new(item.Mark.Geometry.BindingId!)));
         var tokenTargets = bindings.Select(binding => binding.Binding.Target).Concat(materials.Select(binding => binding.Target)).OfType<ImageEffectTarget.Token>()
-            .Distinct().OrderBy(token => Array.FindIndex(item.Line!.Frame.Line!.Tokens.ToArray(), source => source.Id == token.Target.TokenId.Value)).ToImmutableArray();
+            .Distinct().OrderBy(token => LeadInSyntheticTokenId.TryParse(token.Target.TokenId.Value, out _, out int index)
+                ? index - LeadInShapeSpec.MaxCount : Array.FindIndex(item.Line!.Frame.Line!.Tokens.ToArray(), source => source.Id == token.Target.TokenId.Value)).ToImmutableArray();
         HashSet<string> excluded = tokenTargets.Select(token => token.Target.TokenId.Value).ToHashSet(StringComparer.Ordinal);
         // 实际执行顺序：各元素族的图在前（按行内顺序），整行或标记的图在后；每个目标内保留工程实例顺序。
         var sequence = tokenTargets.SelectMany(token => bindings.Where(binding => binding.Binding.Target == token))
@@ -163,7 +165,8 @@ public sealed partial class SkiaRenderPipeline
     {
         var request = run.Request; var composition = request.Project.Composition;
         bool hasMaterials = plan.Materials.Length > 0;
-        bool wholeObject = export is not null && ObjectInkCoversWholeObject(request, plan.Item);
+        bool needsLineBounds = export is not null || !plan.TokenTargets.IsEmpty;
+        bool wholeObject = needsLineBounds && ObjectInkCoversWholeObject(request, plan.Item);
         // 对象的墨迹范围只算一次：材质区域按画布裁剪，组合导出的对象范围按调度器的框裁剪。
         var ink = hasMaterials || wholeObject ? ObjectInkRegion(request, plan.Item, run.Resources, projectWarp: hasMaterials) : null;
         var region = hasMaterials ? ClampObjectRegion(ink, new(0, 0, composition.CanvasWidth, composition.CanvasHeight)) : null;
@@ -174,7 +177,14 @@ public sealed partial class SkiaRenderPipeline
         if (export is null)
         {
             // 独立对象至少有一个图或材质；收紧后的目标框都在程序框内，相交结果不会为空。
-            var sampled = Intersect(SampledWorkBounds(graphs, plan.Materials, region).Aggregate(Union), whole);
+            var work = SampledWorkBounds(graphs, plan.Materials, region).Aggregate(Union);
+            if (!plan.TokenTargets.IsEmpty)
+            {
+                // The token graph runs in its own bounds. Assembly also paints the remaining lyrics and prefix.
+                if (!wholeObject || ClampObjectRegion(ink, whole) is not { } lineBounds) return plan;
+                work = Union(work, lineBounds);
+            }
+            var sampled = Intersect(work, whole);
             return sampled.IsValid ? plan with { WorkBounds = sampled } : plan;
         }
         if (!wholeObject || ClampObjectRegion(ink, export.Bounds) is not { } own) return plan;
@@ -289,9 +299,11 @@ public sealed partial class SkiaRenderPipeline
         var geometry = request.PreparedFrame!.FinalGeometry.Where(token => token.WithRuby.BindingId.Value == plan.Item.Line?.BindingId).ToArray();
         bool noOriginalBase = plan.Item.Line is { Frame: { TokensMatchLineText: true, Line: { } source } }
             && !source.Tokens.IsEmpty && source.Tokens.All(token => plan.ExcludedTokens.Contains(token.Id))
-            && geometry.Length == source.Tokens.Length
+            && (plan.Item.Line.LeadIn is null || plan.Item.Line.LeadIn.Style.Effects.ParticipateInTextEffects
+                && plan.Item.Line.LeadIn.Units.All(unit => plan.ExcludedTokens.Contains(unit.SyntheticTokenId)))
+            && geometry.Count(token => !LeadInSyntheticTokenId.IsSynthetic(token.WithRuby.TokenId.Value)) == source.Tokens.Length
             && geometry.All(token => token.BaseGeometry.CanTransformIndependently)
-            && geometry.Select(token => token.WithRuby.TokenId.Value).ToHashSet(StringComparer.Ordinal)
+            && geometry.Select(token => token.WithRuby.TokenId.Value).Where(id => !LeadInSyntheticTokenId.IsSynthetic(id)).ToHashSet(StringComparer.Ordinal)
                 .SetEquals(source.Tokens.Select(token => token.Id));
         return plan with { Parts = [.. plan.Parts.Select(step =>
         {

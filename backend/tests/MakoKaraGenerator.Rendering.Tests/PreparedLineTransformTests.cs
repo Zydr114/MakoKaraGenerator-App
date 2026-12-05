@@ -83,10 +83,8 @@ public sealed class PreparedLineTransformTests
     private static ProjectSnapshot Snapshot(bool slots = true, bool fixedParent = false)
     {
         var project = LeadInFixture.Create(slots); var tree = project.LyricPresentation; var program = tree.FindProgram("primary")!;
-        var root = tree.FindNode(program.RootContainerId)!; var group = tree.FindNode(program.LeadIns[0].IndicatorContainerId)!;
-        tree = tree with { Nodes = tree.Nodes.Replace(root, root with { Placement = ScenePlacement.Create(new(.57, .44), rotationDegrees: 18, scale: .85) })
-            .Replace(group, group with { Attachment = new() { Mode = fixedParent ? SceneAttachmentMode.FixedParent : SceneAttachmentMode.CueTargetText },
-                Placement = fixedParent ? ScenePlacement.Create(new(.3, .2)) : group.Placement }),
+        var root = tree.FindNode(program.RootContainerId)!;
+        tree = tree with { Nodes = tree.Nodes.Replace(root, root with { Placement = ScenePlacement.Create(new(.57, .44), rotationDegrees: 18, scale: .85) }),
             LineOverrides = tree.LineOverrides.Add(new() { BranchId = "primary", LineId = "first", LocalTransform = new()
                 { OffsetXRatio = .035, OffsetYRatio = -.02, RotationDegrees = 9, Scale = .9 } }) };
         return ProjectSnapshot.FromProject(project with { LyricPresentation = tree, LyricStyle = project.LyricStyle with
@@ -100,15 +98,6 @@ public sealed class PreparedLineTransformTests
         tree = tree with { Nodes = tree.Nodes.Replace(root, root with { Placement = root.Placement with
             { Position = new(root.Placement.Position.X + 30d / snapshot.Composition.CanvasWidth,
                 root.Placement.Position.Y - 16d / snapshot.Composition.CanvasHeight) } }) };
-        var group = tree.FindNode(program.LeadIns[0].IndicatorContainerId)!;
-        if (group.Attachment?.Mode == SceneAttachmentMode.FixedParent)
-        {
-            var reference = scene.Elements.Single(item => item.Id == group.Id).PlacementReference!;
-            var from = reference.WorldMatrix.Unmap(new(0, 0)); var to = reference.WorldMatrix.Unmap(new(30, -16));
-            tree = tree with { Nodes = tree.Nodes.Replace(group, group with { Placement = group.Placement with
-                { Position = new(group.Placement.Position.X - (to.X - from.X) / reference.Width,
-                    group.Placement.Position.Y - (to.Y - from.Y) / reference.Height) } }) };
-        }
         return snapshot with { EffectInputsFingerprint = null, LyricPresentation = tree };
     }
     [Theory]
@@ -209,7 +198,7 @@ public sealed class PreparedLineTransformTests
         snapshot = snapshot with { Lyrics = snapshot.Lyrics.ReplaceBranch(branch with { Lines = branch.Lines.SetItem(0, line) }) };
         await using var session = await Factory(await Effects(["shift"])).CreateAsync(snapshot);
         var prepared = await session.PrepareAsync(12_500_000, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
-        Assert.Single(prepared.LineTransforms); Assert.All(prepared.FinalGeometry.Where(item => item.LineId.Value == "first"), token => Assert.False(token.BaseGeometry.CanTransformIndependently));
+        Assert.Single(prepared.LineTransforms); Assert.All(prepared.FinalGeometry.Where(item => item.LineId.Value == "first"), token => Assert.Equal(LeadInSyntheticTokenId.IsSynthetic(token.WithRuby.TokenId.Value), token.BaseGeometry.CanTransformIndependently));
         Assert.Equal(prepared.Scene.LineGeometries[0].BaseGeometry.DrawUnits, prepared.FinalLineGeometry[0].BaseGeometry.DrawUnits);
         using SkiaRenderPipeline renderer = new(); using var actual = renderer.Render(RenderRequest.At(snapshot, prepared.TimeUs) with { PreparedFrame = prepared, TransparentBackground = true });
         using var expected = renderer.Render(RenderRequest.At(StaticShift(snapshot, prepared.Scene), prepared.TimeUs) with { TransparentBackground = true });

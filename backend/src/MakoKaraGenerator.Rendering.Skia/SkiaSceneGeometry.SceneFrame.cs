@@ -6,14 +6,13 @@ public sealed partial class SkiaSceneGeometry
 {
     private SceneFrame MeasureFrameElements(ProjectSnapshot snapshot, SceneFrame frame)
     {
-        frame = MeasureTextMarks(snapshot, frame, out var groups, out var references);
+        var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
+        var groups = SceneTreeGeometryResolver.Resolve(tree.Nodes, snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight);
         List<SceneElementFrame> elements = [];
         // 定义层父关系按不可变定义缓存（含全曲每行），本帧装载与提示附着放在小覆盖层，不再逐帧复制整表。
         var definitionParents = SceneDefinitionBuilder.ElementParents(frame.Definition);
         Dictionary<string, string?> runtimeParents = new(StringComparer.Ordinal);
         foreach (var line in frame.Lines) runtimeParents[line.ElementId] = line.ParentId;
-        foreach (var cue in frame.LeadIns)
-            if (references.ContainsKey(cue.ContainerId)) runtimeParents[cue.ContainerId] = cue.TargetElementId;
         string? Parent(string id) => runtimeParents.TryGetValue(id, out var parent) ? parent : definitionParents[id];
         bool Inside(string? current, string id)
         {
@@ -31,35 +30,19 @@ public sealed partial class SkiaSceneGeometry
         {
             var container = groups[definition.Id];
             var bound = frame.Lines.Where(sample => Inside(sample.ParentId, definition.Id)).ToArray();
-            var marks = frame.TextMarks.Where(mark => Inside(mark.NodeId, definition.Id)).ToArray();
-            var reference = references.GetValueOrDefault(definition.Id)
-                ?? (definition.ParentId is { } parentId ? groups[parentId]
-                    : new SceneTreeGeometry(snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight, SceneMatrix.Identity, new(0, 0)));
+            var reference = definition.ParentId is { } parentId ? groups[parentId]
+                    : new SceneTreeGeometry(snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight, SceneMatrix.Identity, new(0, 0));
             return new() { Id = definition.Id, ParentId = Parent(definition.Id), SourceBinding = definition.SourceBinding,
-                Kind = definition.Kind, IsVisible = bound.Length > 0 || marks.Length > 0, Pivot = container.Pivot, WorldMatrix = container.WorldMatrix,
+                Kind = definition.Kind, IsVisible = bound.Length > 0, Pivot = container.Pivot, WorldMatrix = container.WorldMatrix,
                 PlacementReference = reference,
-                WorldCorners = [.. bound.Where(sample => sample.Geometry is not null).SelectMany(sample => sample.Geometry!.Corners()),
-                    .. marks.SelectMany(mark => mark.Geometry.Corners())] };
-        }
-        SceneElementFrame? Mark(SceneElementDefinition definition)
-        {
-            var mark = frame.TextMarks.FirstOrDefault(item => item.NodeId == definition.Id);
-            return mark is null ? null : new() { Id = definition.Id, ParentId = definition.ParentId, SourceBinding = definition.SourceBinding,
-                Kind = SceneElementKind.Text, BindingId = mark.Geometry.BindingId, WorldMatrix = mark.Geometry.WorldMatrix!.Value,
-                Pivot = mark.Geometry.Pivot, IsVisible = true, Opacity = mark.Opacity,
-                PlacementReference = groups[mark.ContainerId], WorldCorners = [.. mark.Geometry.Corners()] };
+                WorldCorners = [.. bound.Where(sample => sample.Geometry is not null).SelectMany(LineCorners)] };
         }
         foreach (var definition in frame.Definition.Elements)
         {
             if (definition.Kind == SceneElementKind.Group) { elements.Add(Group(definition)); continue; }
-            if (definition.Content is TextMarkContent)
-            {
-                if (Mark(definition) is { } mark) elements.Add(mark);
-                continue;
-            }
             var sample = present.GetValueOrDefault((definition.SourceBinding.BranchId, definition.SourceBinding.LineId));
             if (sample?.Geometry is not { } geometry) continue;
-            var corners = definition.SourceBinding.RubyId is { } rubyId ? RubyCorners(snapshot, sample, geometry, rubyId) : geometry.Corners();
+            var corners = definition.SourceBinding.RubyId is { } rubyId ? RubyCorners(snapshot, sample, geometry, rubyId) : LineCorners(sample);
             if (corners is null) continue;
             elements.Add(new() { Id = definition.Id, ParentId = definition.LocalLayout == SceneLocalLayout.Ruby ? sample.ElementId : sample.ParentId,
                 SourceBinding = definition.SourceBinding, Kind = definition.Kind, BindingId = sample.BindingId,

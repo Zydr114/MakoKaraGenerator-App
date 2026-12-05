@@ -56,6 +56,16 @@ public sealed partial class SkiaRenderPipeline
                 SceneCaptureTarget.Token token => request.PreparedFrame!.GetTokenDrawingStyle(token.Target).Opacity,
                 _ => 1,
             };
+            var synthetic = binding.CaptureTarget switch
+            {
+                SceneCaptureTarget.Base basic => basic.Target,
+                SceneCaptureTarget.Token token => new BaseTokenTarget(token.Target.TokenId, token.Target.BindingId),
+                _ => null,
+            };
+            if (synthetic is not null && LeadInSyntheticTokenId.TryParse(synthetic.TokenId.Value, out var cue, out int index)
+                && request.PreparedFrame!.HierarchyScene.Lines.FirstOrDefault(line => line.BindingId == synthetic.BindingId.Value)?.LeadIn is { } lead
+                && lead.CueId == cue && index < lead.Units.Length)
+                opacity *= lead.GroupBlinkOpacity * lead.Units[index].UnitOpacity;
             return program.Package.ExecuteMaterialShared(binding.Material.Handle, regionKind, context, captured.Region, captured.TargetColor,
                 inputs, opacity, state.Resources, state.AuthorGraphs, request.CancellationToken);
         }

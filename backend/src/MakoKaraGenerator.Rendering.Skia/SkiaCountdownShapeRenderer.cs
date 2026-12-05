@@ -105,24 +105,26 @@ public sealed partial class SkiaRenderPipeline
         return lease;
     }
 
-    private static void DrawCountdownShapeState(SKCanvas canvas, RenderRequest request,
-        SceneTextMarkSample mark, LyricStyle effectiveStyle, bool sungPass, CapturePaint? capture)
+    private static void DrawLeadInShapeState(SKCanvas canvas, RenderRequest request,
+        SceneLineLeadIn lead, LeadInUnitRect rect, LyricStyle effectiveStyle, bool sungPass, CapturePaint? capture)
     {
-        var geometry = mark.Geometry;
-        float left = (float)geometry.TopLeft.X;
-        float top = (float)geometry.TopLeft.Y;
-        float right = (float)geometry.BottomRight.X;
-        float bottom = (float)geometry.BottomRight.Y;
+        var shape = lead.Style.Shape;
+        if (capture?.IncludesGlyph(false) == false) return;
+        float left = (float)rect.Left;
+        float top = (float)rect.Top;
+        float right = (float)rect.Right;
+        float bottom = (float)rect.Bottom;
         bool antialias = request.Quality != RenderQuality.Draft;
 
         LyricStyle style = effectiveStyle.ForState(sungPass) with { Opacity = 1 };
+        var outline = style.Unsung.Strokes;
         if (capture is not null) style = capture.Style(style);
         FillSpec fill = sungPass ? style.SungFill : style.UnsungFill;
         StrokeLayers strokes = style.Unsung.Strokes;
-        float outlineReach = strokes.IsEnabled ? MathF.Max(strokes.TotalWidthPx, 0f) : 0f;
+        float outlineReach = outline.TotalWidthPx;
 
-        using InlineSvgLease? svgLease = mark.Shape.Kind == CountdownShapeKind.CustomSvg && !string.IsNullOrWhiteSpace(mark.Shape.SvgXml)
-            ? ResolveInlineSvg(mark.Shape.SvgXml)
+        using InlineSvgLease? svgLease = shape.Kind == LeadInShapeKind.CustomSvg && !string.IsNullOrWhiteSpace(shape.SvgXml)
+            ? ResolveInlineSvg(shape.SvgXml)
             : null;
         CachedInlineSvg? svg = svgLease?.Entry;
 
@@ -137,12 +139,12 @@ public sealed partial class SkiaRenderPipeline
             svgBox = (left + (boxW - drawW) * 0.5f, top + (boxH - drawH) * 0.5f, drawW, drawH);
         }
 
-        using SKPath path = BuildCountdownShapePath(mark.Shape, left, top, right, bottom, svg, svgBox);
-        if (path.IsEmpty && (svg is null || mark.Shape.SvgColorMode != CountdownSvgColorMode.OriginalColor))
+        using SKPath path = BuildLeadInShapePath(shape, left, top, right, bottom, svg, svgBox);
+        if (path.IsEmpty && (svg is null || shape.SvgColorMode != LeadInSvgColorMode.OriginalColor))
             return;
 
         if (!path.IsEmpty && capture?.IncludesGlyph(false) != false && capture is not { Part: not null, GlowOnly: false }
-            && capture?.RequestedSungPass != true && style.Glow is { IsEnabled: true } glow)
+            && style.Glow is { IsEnabled: true } glow)
         {
             SkiaSceneGeometry.ValidateGlow(glow);
             using var outerReservation = capture?.Layer("CaptureGlowExteriorLayer");
@@ -156,33 +158,44 @@ public sealed partial class SkiaRenderPipeline
             using var glowLayerPaint = new SKPaint { ImageFilter = blur, ColorFilter = tint };
             int maskLayer = canvas.SaveLayer(glowLayerPaint);
             DrawOutlinePath(canvas, path, outlineReach + (glow.SpreadPx > 0 ? glow.SpreadPx : 0f),
-                glow.SpreadPx > 0 ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(strokes.OuterJoin), SKColors.White, antialias, SKBlendMode.SrcOver);
+                glow.SpreadPx > 0 ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin), SKColors.White, antialias, SKBlendMode.SrcOver);
             canvas.RestoreToCount(maskLayer);
-            DrawOutlinePath(canvas, path, outlineReach, SkiaTextLayoutEngine.ToSkStrokeJoin(strokes.OuterJoin), SKColors.White, antialias, SKBlendMode.DstOut);
+            DrawOutlinePath(canvas, path, outlineReach, SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin), SKColors.White, antialias, SKBlendMode.DstOut);
             canvas.RestoreToCount(exterior);
         }
         if (capture?.GlowOnly == true) return;
 
         SKMatrix device = canvas.TotalMatrix;
-        var gradientBox = (Left: left, Top: top, Width: Math.Max(1f, right - left), Height: Math.Max(1f, bottom - top));
+        (float, float, float, float) GradientBox(GradientSpec gradient)
+        {
+            var g = lead.Geometry!;
+            double start = g.SharedHorizontalGradientLeft ?? g.GroupLeft, end = g.SharedHorizontalGradientRight ?? g.GroupRight;
+            return gradient.CoordinateSpace switch
+            {
+                GradientCoordinateSpace.Canvas => (0, 0, request.Project.Composition.CanvasWidth, request.Project.Composition.CanvasHeight),
+                GradientCoordinateSpace.Line => ((float)start, (float)g.GroupTop, (float)Math.Max(1, end - start), (float)Math.Max(1, g.GroupBottom - g.GroupTop)),
+                _ => (left, top, Math.Max(1, right - left), Math.Max(1, bottom - top)),
+            };
+        }
 
         ShadowSpec? shadowSpec = SkiaSceneGeometry.EffectiveShadow(style);
         if (!path.IsEmpty && shadowSpec is { IsEnabled: true }
-            && capture?.StrokeOnly != true && capture?.OuterStrokeOnly != true && capture?.RequestedSungPass != true
+            && capture?.StrokeOnly != true && capture?.OuterStrokeOnly != true
             && (capture?.ShadowOnly == true || capture?.Part is null))
         {
             bool customShadow = shadowSpec.Gradient is not null || shadowSpec.SpreadPx > 0f || shadowSpec.BlurRadiusPx == 0f;
+            capture?.MarkDrawn(canvas);
             if (!customShadow)
             {
                 using var shadowFilter = CreateTextShadow(shadowSpec, 1f, shadowOnly: true)
                     ?? throw new PreparedFrameException("CaptureShadowFilterUnavailable", "无法创建真实 shadow-only 滤镜，不能当作没有阴影。");
-                DrawOutlinePath(canvas, path, outlineReach, SkiaTextLayoutEngine.ToSkStrokeJoin(strokes.OuterJoin), SKColors.White, antialias, SKBlendMode.SrcOver, shadowFilter);
+                DrawOutlinePath(canvas, path, outlineReach, SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin), SKColors.White, antialias, SKBlendMode.SrcOver, shadowFilter);
             }
             else
             {
                 bool spread = shadowSpec.SpreadPx > 0f;
                 float radius = outlineReach + (spread ? shadowSpec.SpreadPx : 0f);
-                SKStrokeJoin join = spread ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(strokes.OuterJoin);
+                SKStrokeJoin join = spread ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin);
                 using var blur = shadowSpec.BlurRadiusPx > 0f ? SKImageFilter.CreateBlur(shadowSpec.BlurRadiusPx, shadowSpec.BlurRadiusPx) : null;
                 if (shadowSpec.BlurRadiusPx > 0f && blur is null)
                     throw new PreparedFrameException("CaptureShadowFilterUnavailable", "无法创建阴影模糊滤镜，不能当作没有阴影。");
@@ -193,7 +206,7 @@ public sealed partial class SkiaRenderPipeline
                         throw new PreparedFrameException("UnsupportedEffectGradient", "阴影渐变尚未接入后端：" + GradientSupport.UnsupportedReason(shadowGradient));
                     byte alphaByte = ToOpacityByte(shadowSpec.Opacity);
                     bool needsLayer = blur is not null || alphaByte < 255;
-                    using SKShader? shader = SkiaGradientFactory.CreateGradientShader(shadowGradient, gradientBox, needsLayer ? 1f : shadowSpec.Opacity, device);
+                    using SKShader? shader = SkiaGradientFactory.CreateGradientShader(shadowGradient, GradientBox(shadowGradient), needsLayer ? 1f : shadowSpec.Opacity, device);
                     if (shader is null)
                         throw new PreparedFrameException("GradientShaderUnavailable", "无法创建实际阴影渐变，不能改用纯色或隐藏阴影。");
                     if (needsLayer)
@@ -241,9 +254,10 @@ public sealed partial class SkiaRenderPipeline
         }
         if (capture?.ShadowOnly == true) return;
 
-        if (svg is not null && mark.Shape.SvgColorMode == CountdownSvgColorMode.OriginalColor)
+        if (svg is not null && shape.SvgColorMode == LeadInSvgColorMode.OriginalColor && capture?.IsCoverage != true && capture?.MaterialFallback is null)
         {
             if (capture?.StrokeOnly == true || capture?.OuterStrokeOnly == true || capture?.IncludesGlyph(false) == false) return;
+            capture?.MarkDrawn(canvas);
             byte alpha = ToOpacityByte(sungPass ? 1f : 0.38f);
             canvas.Save();
             if (alpha < 255)
@@ -275,7 +289,7 @@ public sealed partial class SkiaRenderPipeline
                 {
                     var stroke = strokes[i];
                     using SKShader? shader = stroke.Gradient is { } sg
-                        ? SkiaGradientFactory.CreateGradientShader(sg, gradientBox, style.Opacity, device)
+                        ? SkiaGradientFactory.CreateGradientShader(sg, GradientBox(sg), style.Opacity, device)
                         : null;
                     using var strokePaint = new SKPaint
                     {
@@ -300,8 +314,9 @@ public sealed partial class SkiaRenderPipeline
         }
         if (capture?.StrokeOnly == true || capture?.IncludesGlyph(false) == false) return;
 
+        capture?.MarkDrawn(canvas);
         using SKShader? fillShader = fill.Gradient is { } fg
-            ? SkiaGradientFactory.CreateGradientShader(fg, gradientBox, style.Opacity, device)
+            ? SkiaGradientFactory.CreateGradientShader(fg, GradientBox(fg), style.Opacity, device)
             : null;
         using var fillPaint = new SKPaint
         {
@@ -313,7 +328,7 @@ public sealed partial class SkiaRenderPipeline
         canvas.DrawPath(path, fillPaint);
     }
 
-    private static SKPath BuildCountdownShapePath(CountdownShapeSpec shape, float left, float top, float right, float bottom,
+    private static SKPath BuildLeadInShapePath(LeadInShapeSpec shape, float left, float top, float right, float bottom,
         CachedInlineSvg? svg, (float Left, float Top, float Width, float Height) svgBox)
     {
         var path = new SKPath();
@@ -323,24 +338,25 @@ public sealed partial class SkiaRenderPipeline
         float cy = (top + bottom) * 0.5f;
         switch (shape.Kind)
         {
-            case CountdownShapeKind.Circle:
+            case LeadInShapeKind.Circle:
                 path.AddOval(SKRect.Create(left, top, width, height));
                 break;
-            case CountdownShapeKind.SteppedBars:
-            case CountdownShapeKind.Capsule:
-                float radius = shape.Kind == CountdownShapeKind.Capsule
+            case LeadInShapeKind.VolumeBars:
+            case LeadInShapeKind.RoundedRect:
+            case LeadInShapeKind.Capsule:
+                float radius = shape.Kind == LeadInShapeKind.Capsule
                     ? Math.Min(width, height) * 0.5f
-                    : Math.Min(width * 0.35f, height * 0.35f);
+                    : Math.Min(width, height) * Math.Clamp((float)shape.CornerRadiusRatio, 0, .5f);
                 path.AddRoundRect(SKRect.Create(left, top, width, height), radius, radius);
                 break;
-            case CountdownShapeKind.Diamond:
+            case LeadInShapeKind.Diamond:
                 path.MoveTo(cx, top);
                 path.LineTo(right, cy);
                 path.LineTo(cx, bottom);
                 path.LineTo(left, cy);
                 path.Close();
                 break;
-            case CountdownShapeKind.Star:
+            case LeadInShapeKind.Star:
                 float outerR = Math.Min(width, height) * 0.5f;
                 float innerR = outerR * 0.42f;
                 for (int i = 0; i < 10; i++)
@@ -354,7 +370,26 @@ public sealed partial class SkiaRenderPipeline
                 }
                 path.Close();
                 break;
-            case CountdownShapeKind.CustomSvg when svg is not null && !svg.SilhouettePath.IsEmpty:
+            case LeadInShapeKind.MusicNote:
+                using (var head = new SKPath())
+                {
+                    head.AddOval(SKRect.Create(left + width * .10f, top + height * .61f, width * .48f, height * .34f));
+                    head.Transform(SKMatrix.CreateRotationDegrees(-24, left + width * .34f, top + height * .78f));
+                    float stem = left + width * .54f;
+                    float stemWidth = Math.Min(width * .2f, Math.Max(1.5f, width * .11f));
+                    path.MoveTo(stem - stemWidth, top + height * .75f);
+                    path.LineTo(stem - stemWidth, top + height * .1f);
+                    path.LineTo(stem, top + height * .1f);
+                    path.CubicTo(stem + width * .04f, top + height * .29f, right, top + height * .25f,
+                        left + width * .92f, top + height * .56f);
+                    path.QuadTo(left + width * .79f, top + height * .39f, stem, top + height * .34f);
+                    path.LineTo(stem, top + height * .75f);
+                    path.Close();
+                    using var united = path.Op(head, SKPathOp.Union);
+                    if (united is not null) { path.Reset(); path.AddPath(united); }
+                }
+                break;
+            case LeadInShapeKind.CustomSvg when svg is not null && !svg.SilhouettePath.IsEmpty:
                 path.AddPath(svg.SilhouettePath, SKMatrix.CreateScaleTranslation(svgBox.Width, svgBox.Height, svgBox.Left, svgBox.Top));
                 path.FillType = svg.SilhouettePath.FillType;
                 break;

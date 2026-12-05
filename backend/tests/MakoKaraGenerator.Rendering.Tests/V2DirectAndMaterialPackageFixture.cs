@@ -83,8 +83,13 @@ internal static class V2DirectAndMaterialPackageFixture
             public void Evaluate(in TextFrame f, PreparedEffect prepared, TextOutput o)
             {
                 var d = (Data)prepared; TextTarget? t = null;
-                if (d.Mark > 0) { foreach (var item in f.MarkGeometry) { t = new TextTarget.Mark(item.Target); break; } }
-                else { foreach (var item in f.Geometry) { t = new TextTarget.Family(item.WithRuby); break; } }
+                foreach (var item in f.Geometry)
+                {
+                    bool prefix = item.WithRuby.TokenId.Value.StartsWith("__mako_leadin__/", StringComparison.Ordinal);
+                    if (prefix != (d.Mark > 0)) continue;
+                    t = new TextTarget.Family(item.WithRuby);
+                    break;
+                }
                 if (t is null) return;
                 var a = f.Resources.GetMaterial("ink"); var b = f.Resources.GetMaterial("other");
                 var parameters = new ParameterValues(new[] { KeyValuePair.Create<string, ParameterValue>("amount", new ParameterValue.Number(d.Amount)) });

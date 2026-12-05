@@ -38,11 +38,10 @@ public sealed partial class SkiaSceneGeometry
         SceneFrame frame = layoutReference ? LayoutReferenceScene.Sample(snapshot)
             : editingLineId is null ? LyricSceneSampler.SampleFrame(snapshot, timeUs) : SampleEditingFrame(snapshot, editingLineId, editingCueId);
         frame = PresetSceneStyleProjection.ApplyLines(snapshot, frame);
-        var arranged = ArrangeStaticRows(snapshot, frame.Lines, snapshot.Composition);
-        frame = MeasureFrameElements(snapshot, frame with { Lines = [.. arranged.Select(sample => sample with
-            { Geometry = MeasureSceneGeometry(snapshot, sample, snapshot.Composition, includeWorld: true) })] });
+        var arranged = ArrangeStaticRows(snapshot, frame, snapshot.Composition);
+        frame = MeasureFrameElements(snapshot, frame with { Lines = [.. arranged.Select(sample => MeasureSceneGeometry(snapshot, frame, sample, snapshot.Composition, includeWorld: true))] });
         frame = frame with { TokenGeometries = MeasureTokenGeometries(snapshot, frame), LineGeometries = MeasureLineGeometries(snapshot, frame),
-            MarkGeometries = MeasureMarkGeometries(frame) };
+            MarkGeometries = [], TextMarks = [] };
         return frame with { GroupGeometries = MeasureGroupInk(frame) };
     }
 
@@ -98,14 +97,16 @@ public sealed partial class SkiaSceneGeometry
         var definition = SceneDefinitionBuilder.Build(snapshot);
         var bound = SceneDefinitionBuilder.BindFrame(new() { Definition = definition,
             Lines = [.. lines.Select(line => line with { BindingId = "layout/" + line.ElementId })] }, snapshot.Composition);
-        var cue = program.LeadIns.FirstOrDefault(item => item.TargetLineId == lineId && (editingCueId is null || item.Id == editingCueId));
-        if (cue is null || LeadInTiming.Range(selected, cue.DurationUs) is not { } range) return bound;
-        var updatedLines = bound.Lines.Select(line => line.Frame.Line?.Id == lineId ? line with { CueId = cue.Id } : line).ToImmutableArray();
+        var cue = program.LeadIns.FirstOrDefault(item => item.Enabled && item.TargetLineId == lineId && (editingCueId is null || item.Id == editingCueId));
+        if (cue is null || LeadInTiming.ActiveRange(selected, cue.DurationUs, cue.ResolveStyle(program).Animation) is not { } range) return bound;
+        var leadIn = LeadInAnimationEvaluator.Evaluate(program, cue, selected, range, range.StartUs);
+        var updatedLines = bound.Lines.Select(line => line.Frame.Line?.Id == lineId ? line with { CueId = cue.Id, LeadIn = leadIn } : line).ToImmutableArray();
         bound = bound with { Lines = updatedLines };
         var target = bound.Lines.Single(line => line.Frame.Line!.Id == lineId);
         return bound with { TimeUs = range.StartUs, LeadIns = [new() { CueId = cue.Id, ProgramId = program.Id,
-            ContainerId = cue.IndicatorContainerId, TargetElementId = target.ElementId, TargetBindingId = target.BindingId!,
-            BranchId = branch.Id, TargetLineId = lineId, Range = range, NormalizedProgress = 0, BlinkOpacity = 1 }] };
+            ContainerId = target.DisplayContainerId ?? target.ContainerId, TargetElementId = target.ElementId, TargetBindingId = target.BindingId!,
+            BranchId = branch.Id, TargetLineId = lineId, Range = range, ElapsedMarks = leadIn.Units.Count(unit => unit.IsElapsed),
+            NormalizedProgress = leadIn.NormalizedProgress, BlinkOpacity = leadIn.GroupBlinkOpacity }] };
     }
 
     /// <inheritdoc/>

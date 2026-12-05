@@ -93,10 +93,7 @@ public sealed class SceneTargetContractTests
             { LeadIns = [.. program.LeadIns.Select(cue => cue with { Enabled = false })] }) } };
         var snapshot = ProjectSnapshot.FromProject(project); var baseline = StaticStyleProjection.CreateBaseline(snapshot);
         Assert.Equal(StaticStyleProjection.View(StaticStyleProjection.LineStyles(snapshot)[new("chorus")]), baseline.Get(new LineId("chorus")));
-        var cue = program.LeadIns[0]; var node = tree.FindNode(cue.IndicatorContainerId)!;
-        var marks = ((CountdownSequenceContent)node.Content!).MarkNodeIds;
-        Assert.All(marks, mark => Assert.Equal(StaticStyleProjection.View(StaticStyleProjection.MarkStyles(snapshot)[new(mark)]),
-            baseline.Get(new TextMarkTarget(new(mark), new(cue.Id), new("not-a-current-binding")))));
+        Assert.Empty(StaticStyleProjection.MarkStyles(snapshot));
         Assert.Empty(FrameProjection.Marks(LyricSceneSampler.SampleFrame(snapshot, 9_500_000), SceneProjection.Create(snapshot, ContentProjection.Create(snapshot))));
         Assert.Same(project.Lyrics, snapshot.Lyrics); Assert.Same(project.LyricPresentation, snapshot.LyricPresentation);
     }

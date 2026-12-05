@@ -14,7 +14,11 @@ internal static class SkiaGradientFactory
     /// <summary>整行坐标的横向范围；注音取所属底字整行的范围（P3 设计 §7.2），其余为自身整形宽度。</summary>
     /// <param name="Left">左端横坐标。</param>
     /// <param name="Width">宽度。</param>
-    internal readonly record struct LineSpan(float Left, float Width);
+    internal readonly record struct LineSpan(float Left, float Width)
+    {
+        public LeadInUnitRect? GroupBox { get; init; }
+        public LeadInUnitRect? GlyphBox { get; init; }
+    }
 
     /// <summary>
     /// 一次绘制的渐变着色：画布、整行坐标共用一个着色器；按单字坐标时每个绘制单元按自己的字框各建一个，随本对象释放。
@@ -82,6 +86,9 @@ internal static class SkiaGradientFactory
         float opacity = opacityOverride ?? style.Opacity;
         if (gradient.CoordinateSpace == GradientCoordinateSpace.Glyph)
         {
+            if (span?.GlyphBox is { } cell)
+                return TextShading.Of(CreateGradientShader(gradient, ((float)cell.Left, (float)cell.Top,
+                    (float)cell.Width, (float)cell.Height), opacity, device));
             var (ascent, descent) = LineMetrics(shaped, style);
             return TextShading.PerUnit(unit => CreateGradientShader(gradient, GlyphBox(unit, originX, baselineY, ascent, descent), opacity, device));
         }
@@ -94,6 +101,8 @@ internal static class SkiaGradientFactory
     {
         if (gradient.CoordinateSpace == GradientCoordinateSpace.Canvas)
             return (0f, 0f, Math.Max(1f, composition.CanvasWidth), Math.Max(1f, composition.CanvasHeight));
+        if (span?.GroupBox is { } group)
+            return (span.Value.Left, (float)group.Top, Math.Max(1, span.Value.Width), (float)Math.Max(1, group.Height));
         var (ascent, descent) = LineMetrics(shaped, style);
         return (span?.Left ?? originX, baselineY + ascent, Math.Max(1f, span?.Width ?? shaped.Width), Math.Max(1f, descent - ascent));
     }

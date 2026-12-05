@@ -47,7 +47,8 @@ public sealed class TokenFamilyGeometryTests
         using SkiaRenderPipeline pipeline = new();
         var prepared = pipeline.GetSceneFrame(snapshot, 9_500_000);
         var singing = pipeline.GetSceneFrame(snapshot, 12_500_000);
-        Assert.Equal(3, prepared.TextMarks.Length);
+        Assert.Empty(prepared.TextMarks);
+        Assert.Equal(4, prepared.TokenGeometries.Count(t => LeadInSyntheticTokenId.IsSynthetic(t.WithRuby.TokenId.Value)));
         var before = FrameProjection.Tokens(prepared).Single(item => item.TokenId.Value == "first-a");
         var after = FrameProjection.Tokens(singing).Single(item => item.TokenId.Value == "first-a");
         Assert.Equal(before.BindingId, after.BindingId);

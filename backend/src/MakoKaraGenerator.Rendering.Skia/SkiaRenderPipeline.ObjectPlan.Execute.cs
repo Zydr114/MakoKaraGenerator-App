@@ -62,7 +62,6 @@ public sealed partial class SkiaRenderPipeline
         CapturePaint? paint = ReferenceEquals(main, run.SceneSurface) ? null : new(GraphInputSource.TargetColor,
             new(true, true, true, false, SceneCaptureRegion.FillAndStroke), null, resources, checked((long)output.PixelWidth * output.PixelHeight * 4));
         if (item.Line is { } line) DrawSceneLine(main.Canvas, request, request.Project.Composition, line, paint, resources);
-        else DrawTextMark(main.Canvas, request, request.Project.Composition, item.Mark!, paint, resources);
     }
 
     /// <summary>照计划分配、捕获、执行并合成一个对象；不再做任何「画什么、多大、什么顺序」的决定。</summary>
@@ -256,7 +255,6 @@ public sealed partial class SkiaRenderPipeline
                 {
                     var paint = new CapturePaint(source, recipe, CaptureTokenId(target), resources, bytes, step.Part, excluded, InnermostStroke: recipe.IncludeStroke);
                     if (item.Line is { } line) DrawSceneLine(canvas, request, request.Project.Composition, line, paint);
-                    else DrawTextMark(canvas, request, request.Project.Composition, item.Mark!, paint);
                 });
         }
     }

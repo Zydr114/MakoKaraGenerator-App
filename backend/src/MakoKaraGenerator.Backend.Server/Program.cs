@@ -145,7 +145,9 @@ PreviewBackendService previewService = new(sessions, previewSessions, resources,
         new WorkerRenderFrameSessionFactory(previewWorker.Options with { RenderBackend = renderBackends.DefaultBackend }),
         new WorkerPackageRenderFrameSessionFactory(previewWorker.Options with { RenderBackend = renderBackends.DefaultBackend })),
     previewWorker.Info with { FrameLeaseLifetimeSeconds = frameLeaseSeconds }, renderBackends);
-previewService.ConfigureGpuStreams(DesktopConsumerIdentity.FromEnvironment(), previewWorker.Options);
+DesktopConsumerIdentity? desktopConsumer = DesktopConsumerIdentity.FromEnvironment();
+previewService.ConfigureGpuStreams(desktopConsumer, previewWorker.Options);
+if (desktopConsumer is not null) builder.Services.AddSingleton(desktopConsumer);
 builder.Services.AddSingleton(resources);
 builder.Services.AddSingleton(sessions);
 builder.Services.AddSingleton(hostOptions);

@@ -4,6 +4,7 @@ using System.Text.Json;
 using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Application.Editing;
 using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Commands;
 using MakoKaraGenerator.Core.Effects;
@@ -88,7 +89,10 @@ public sealed partial class ProjectSession
         HasPath: Workspace.HasPath,
         SavedProjectRevision: SavedRevision?.ToString(CultureInfo.InvariantCulture),
         IsReadOnly: IsReadOnly,
-        AudioAnalysis: SummarizeAcceptedAnalysis(Workspace.Project.AudioAnalysis));
+        AudioAnalysis: SummarizeAcceptedAnalysis(Workspace.Project.AudioAnalysis),
+        SchemaVersion: Workspace.Project.SchemaVersion,
+        StorageKind: Workspace.HasPath ? (Workspace.StorageKind == ProjectStorageKind.Directory ? "directory" : "archive") : null,
+        DisplayPath: Workspace.DirectoryPath);
 
     private static ProjectAudioAnalysisSummaryDto? SummarizeAcceptedAnalysis(ProjectAudioAnalysis? analysis)
     {

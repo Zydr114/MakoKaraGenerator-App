@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Core.Diagnostics;
 using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Media;
@@ -12,6 +13,7 @@ public sealed partial class ProjectSessionRegistry
 {
     private ProjectPersistenceOptions? _persistence;
     private ProjectDirectoryHandles? _handles;
+    private RecentProjectStore? _recentProjects;
     private BackendJobLedger? _ledger;
     private Func<string, IProjectSaveStorage>? _storageFactory;
     private Func<string, CancellationToken, Task<LoadedWaveform?>>? _loadAudio;
@@ -34,7 +36,8 @@ public sealed partial class ProjectSessionRegistry
         Directory.CreateDirectory(_persistence.StateRoot);
         _profileLease = ProjectWriteLease.Acquire(Path.Combine(_persistence.StateRoot, ".backend-profile"));
         RemoveStalePinnedInputs();
-        _handles = new(_persistence); _storageFactory = storageFactory;
+        _recentProjects = new(_persistence.StateRoot);
+        _handles = new(_persistence, _recentProjects); _storageFactory = storageFactory;
         _ledger = new(_hostInstanceId, _persistence, _timeProvider);
         AudioWaveformLoader loader = AudioWaveformLoader.CreateForSelfContainedFiles();
         _loadAudio = loadAudio ?? ((path, token) => loader.LoadAsync(path, cancellationToken: token));
@@ -88,44 +91,56 @@ public sealed partial class ProjectSessionRegistry
                 }
             }, cancellationToken);
 
-    private async Task OpenCoreAsync(string clientId, string directory, bool readOnly, RecoveryEntry? recovery, BackendJob job)
+    private async Task OpenCoreAsync(string clientId, string path, bool readOnly, RecoveryEntry? recovery, BackendJob job)
     {
         ProjectWorkspace workspace = ProjectWorkspace.CreateNew("打开候选");
         workspace.EnableWriteLeaseOwnership();
         ProjectSession? published = null; ProjectSession? candidateSession = null; Exception? primary = null;
         IDisposable? audioReference = null; IDisposable? backgroundReference = null;
         string candidateId = "project-" + Guid.NewGuid().ToString("N");
-        string fixedDirectory = Path.Combine(_persistence!.StateRoot, "sessions", candidateId, "loaded-input");
+        string sessionDirectory = Path.Combine(_persistence!.StateRoot, "sessions", candidateId);
+        string fixedDirectory = Path.Combine(sessionDirectory, "loaded-input");
+        string unpackDirectory = Path.Combine(sessionDirectory, "unpacked");
         try
         {
             job.Cancellation.ThrowIfCancellationRequested();
-            ProjectDirectoryHandles.EnsureNoLinks(directory);
+            ProjectDirectoryHandles.EnsureNoLinks(path);
             ProjectLoadResult loaded;
-            if (recovery is not null)
+            try
             {
-                loaded = await Task.Run(() => ProjectStore.Load(directory), job.Cancellation).ConfigureAwait(false);
-                if (loaded.Project is { } recovered)
+                loaded = await Task.Run(() => recovery is not null || readOnly
+                    ? ProjectStore.LoadContainer(path, unpackDirectory)
+                    : workspace.Open(path, unpackDirectory), job.Cancellation).ConfigureAwait(false);
+                if (loaded.Project is { } project)
                 {
-                    string? original = recovery.Inspection.Session.ProjectDirectoryPath;
-                    if (original is not null && !Handles.IsAuthorized(original))
-                        throw new ResourceStoreException(BackendErrorCode.PathNotAllowed, "恢复原目录不在启动授权范围内。");
-                    workspace.Recover(recovered, original);
+                    if (recovery is not null)
+                    {
+                        string? original = recovery.Inspection.Session.ProjectDirectoryPath;
+                        if (original is not null && !Handles.IsAuthorized(original))
+                            throw new ResourceStoreException(BackendErrorCode.PathNotAllowed, "恢复工程的原路径没有授权。");
+                        workspace.Recover(project, original);
+                    }
+                    else if (readOnly) workspace = ProjectWorkspace.Adopt(project, path);
+
+                    job.Cancellation.ThrowIfCancellationRequested();
+                    string sourceDirectory = Directory.Exists(unpackDirectory) ? unpackDirectory : path;
+                    Project fixedProject = await PinInputAsync(project, sourceDirectory, fixedDirectory).ConfigureAwait(false);
+                    if (!workspace.PinPreparedMediaPaths(project, fixedProject.AudioPath, fixedProject.Background.Path))
+                        throw new IOException("固定媒体时工程内容已改变，请重新打开。");
                 }
             }
-            else if (readOnly)
+            finally
             {
-                loaded = await Task.Run(() => ProjectStore.Load(directory), job.Cancellation).ConfigureAwait(false);
-                if (loaded.Project is { } project) workspace = ProjectWorkspace.Adopt(project, directory);
+                if (Directory.Exists(unpackDirectory)) Directory.Delete(unpackDirectory, recursive: true);
             }
-            else loaded = await Task.Run(() => workspace.Open(directory), job.Cancellation).ConfigureAwait(false);
             if (loaded.Project is null)
-            { job.Finish(null, new(BackendErrorCode.ProjectLoadFailed, "工程版本或闭包无效，未创建会话。")); return; }
-            job.Cancellation.ThrowIfCancellationRequested();
+            {
+                string message = loaded.Report.Issues.FirstOrDefault(issue => issue.Severity == IssueSeverity.Error)?.Message
+                    ?? "无法读取工程。";
+                job.Finish(null, new(BackendErrorCode.ProjectLoadFailed, message), diagnostics: ToDiagnostics(loaded.Report.Issues));
+                return;
+            }
             Project projectInput = workspace.Project;
-            Project fixedProject = await PinInputAsync(projectInput, directory, fixedDirectory).ConfigureAwait(false);
-            if (!workspace.PinPreparedMediaPaths(projectInput, fixedProject.AudioPath, fixedProject.Background.Path))
-                throw new IOException("打开候选身份已经改变。");
-            projectInput = workspace.Project;
             job.Cancellation.ThrowIfCancellationRequested();
             string audioId = string.Empty; long duration = 0;
             LoadedWaveform? preparedWaveform = null;
@@ -184,7 +199,8 @@ public sealed partial class ProjectSessionRegistry
             if (!await RegisterSessionAsync(session).ConfigureAwait(false))
             { throw new ResourceStoreException(BackendErrorCode.SessionConflict, "工程会话配额已满或注册失败。"); }
             published = session;
-            if (recovery is not null && AutoSaveSession.Read(recovery.StateRoot) == recovery.Inspection.Session)
+            if (recovery is null) RecordRecentProject(path, projectInput.Name);
+            else if (AutoSaveSession.Read(recovery.StateRoot) == recovery.Inspection.Session)
             {
                 try { AutoSaveSession.Clear(recovery.StateRoot); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -239,24 +255,24 @@ public sealed partial class ProjectSessionRegistry
     private async Task<BackendOperationResult<JobResponse>> StartSaveCoreAsync(string clientId, string sessionId, SaveProjectRequest request)
     {
         if (!TryGet(clientId, sessionId, out ProjectSession session)) return Reject<JobResponse>(BackendErrorCode.SessionNotFound, "工程会话不存在。");
-        string target; ProjectSaveSnapshot snapshot; ProjectWriteLeaseReservation reservation; long revision;
+        SaveTarget target; ProjectSaveSnapshot snapshot; ProjectWriteLeaseReservation reservation; long revision;
         await session.Writer.WaitAsync().ConfigureAwait(false);
         try
         {
             if (CheckPersistenceMutation(session, request.ExpectedRevision) is { } error) return BackendOperationResult<JobResponse>.Rejected(error);
             if (session.SaveOutstanding) return Reject<JobResponse>(BackendErrorCode.ActiveJobs, "工程已有保存任务。");
             target = ResolveSaveTarget(clientId, session, request.TargetHandleId);
-            ProjectDirectoryHandles.EnsureNoLinks(target);
+            ProjectDirectoryHandles.EnsureNoLinks(target.Path);
             InitializeSessionPersistence(session);
             snapshot = session.Workspace.CaptureSave(_timeProvider.GetUtcNow());
-            reservation = session.Workspace.PrepareSaveLease(target);
+            reservation = session.Workspace.PrepareSaveLease(target.Path);
             revision = session.ProjectRevision;
             session.SaveOutstanding = true;
         }
         catch (Exception error) { return PersistenceFailure<JobResponse>(error); }
         finally { session.Writer.Release(); }
         BackendOperationResult<JobResponse> accepted = StartJob(clientId, "save", sessionId,
-            job => SaveCoreAsync(session, snapshot, revision, target, reservation, job), target);
+            job => SaveCoreAsync(session, snapshot, revision, target, reservation, job), target.Path);
         if (!accepted.Accepted)
         {
             reservation.Dispose();
@@ -267,7 +283,7 @@ public sealed partial class ProjectSessionRegistry
         return accepted;
     }
 
-    private static async Task SaveCoreAsync(ProjectSession session, ProjectSaveSnapshot snapshot, long revision, string target,
+    private async Task SaveCoreAsync(ProjectSession session, ProjectSaveSnapshot snapshot, long revision, SaveTarget target,
         ProjectWriteLeaseReservation reservation, BackendJob job)
     {
         using (reservation)
@@ -276,13 +292,13 @@ public sealed partial class ProjectSessionRegistry
             {
                 if (!job.EnterCommitting()) throw new OperationCanceledException(job.Cancellation);
                 // Capture happened inside Writer. IO is owned by the coordinator and never holds Writer.
-                ProjectSaveResult saved = await session.Saves!.SaveAsync(snapshot, target, reservation).ConfigureAwait(false);
+                ProjectSaveResult saved = await SaveToTargetAsync(session, snapshot, target, reservation).ConfigureAwait(false);
                 ProjectSessionSummaryResponse? summary = null; BackendErrorResponse? failure = null;
                 await session.Writer.WaitAsync().ConfigureAwait(false);
                 try
                 {
                     if (saved.Error is not null) failure = new(BackendErrorCode.ProjectLoadFailed, "保存失败，原工程入口保持。");
-                    else if (!session.Workspace.AcceptSave(snapshot, target, saved.Issues, reservation))
+                    else if (!session.Workspace.AcceptSave(snapshot, target.Path, saved.Issues, reservation))
                         failure = new(BackendErrorCode.SessionConflict, "保存已落盘，但工作区身份已经改变。");
                     else
                     {
@@ -292,6 +308,7 @@ public sealed partial class ProjectSessionRegistry
                     }
                 }
                 finally { session.Writer.Release(); }
+                if (summary is not null) RecordRecentProject(target.Path, snapshot.Project.Name);
                 job.Finish(summary, failure, savedRevision: summary is not null ? Revision(revision) : null,
                     diagnostics: ToDiagnostics(saved.Issues));
             }
@@ -314,7 +331,7 @@ public sealed partial class ProjectSessionRegistry
         if (request.Policy is not ("requireClean" or "save" or "discard") || request.ActiveJobs is not ("reject" or "wait" or "cancelAndWait"))
             return Reject<JobResponse>(BackendErrorCode.InvalidRequest, "关闭策略或活动任务处置无效。");
         if (!TryGet(clientId, sessionId, out ProjectSession session)) return Reject<JobResponse>(BackendErrorCode.SessionNotFound, "工程会话不存在。");
-        BackendJob[] active; string? target;
+        BackendJob[] active; SaveTarget? target;
         await session.Writer.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -331,7 +348,7 @@ public sealed partial class ProjectSessionRegistry
         catch (Exception error) { return PersistenceFailure<JobResponse>(error); }
         finally { session.Writer.Release(); }
         BackendOperationResult<JobResponse> result = StartJob(clientId, "close", sessionId,
-            job => CloseCoreAsync(session, request, target, active, job), target);
+            job => CloseCoreAsync(session, request, target, active, job), target?.Path);
         if (!result.Accepted)
         {
             await session.Writer.WaitAsync().ConfigureAwait(false);
@@ -341,7 +358,7 @@ public sealed partial class ProjectSessionRegistry
         return result;
     }
 
-    private async Task CloseCoreAsync(ProjectSession session, CloseProjectRequest request, string? target,
+    private async Task CloseCoreAsync(ProjectSession session, CloseProjectRequest request, SaveTarget? target,
         BackendJob[] active, BackendJob job)
     {
         bool closed = false;
@@ -360,29 +377,30 @@ public sealed partial class ProjectSessionRegistry
                 if (request.Policy == "requireClean" && session.Workspace.IsDirty)
                 { job.Finish(null, new(BackendErrorCode.DirtySession, "工程尚有未保存改动，关闭未完成。")); return; }
                 InitializeSessionPersistence(session);
-                if (target is not null)
+                if (target is { } saveTarget)
                 {
-                    ProjectDirectoryHandles.EnsureNoLinks(target);
+                    ProjectDirectoryHandles.EnsureNoLinks(saveTarget.Path);
                     snapshot = session.Workspace.CaptureSave(_timeProvider.GetUtcNow());
-                    reservation = session.Workspace.PrepareSaveLease(target);
+                    reservation = session.Workspace.PrepareSaveLease(saveTarget.Path);
                 }
             }
             finally { session.Writer.Release(); }
             using (reservation)
             {
                 if (!job.EnterCommitting()) throw new OperationCanceledException(job.Cancellation);
-                if (snapshot is not null)
+                if (snapshot is not null && target is { } saveTarget)
                 {
-                    ProjectSaveResult saved = await session.Saves!.SaveAsync(snapshot, target!, reservation).ConfigureAwait(false);
+                    ProjectSaveResult saved = await SaveToTargetAsync(session, snapshot, saveTarget, reservation!).ConfigureAwait(false);
                     if (saved.Error is not null) { job.Finish(null, new(BackendErrorCode.ProjectLoadFailed, "关闭前保存失败，会话保留。")); return; }
                     await session.Writer.WaitAsync().ConfigureAwait(false);
                     try
                     {
-                        if (!session.Workspace.AcceptSave(snapshot, target!, saved.Issues, reservation))
+                        if (!session.Workspace.AcceptSave(snapshot, saveTarget.Path, saved.Issues, reservation))
                             throw new IOException("关闭保存工作区身份失效。");
                         session.SavedRevision = revision;
                     }
                     finally { session.Writer.Release(); }
+                    RecordRecentProject(saveTarget.Path, snapshot.Project.Name);
                 }
                 await session.Saves!.StopAsync(clearRecovery: true).ConfigureAwait(false);
                 await session.DrainPinnedInputReadsAsync().ConfigureAwait(false);
@@ -431,9 +449,26 @@ public sealed partial class ProjectSessionRegistry
     { ArgumentException.ThrowIfNullOrWhiteSpace(clientId); return _ledger?.ReadRecovered() ?? []; }
 
     private ProjectDirectoryHandles Handles => _handles ?? throw new ResourceStoreException(BackendErrorCode.CommandNotSupported, "工程根未配置。");
-    private string ResolveSaveTarget(string clientId, ProjectSession session, string? handleId) => handleId is not null
-        ? Handles.Get(clientId, handleId, write: true).Path
-        : session.Workspace.DirectoryPath ?? throw new ResourceStoreException(BackendErrorCode.InvalidRequest, "未保存工程需要目标目录句柄。");
+    private readonly record struct SaveTarget(string Path, ProjectStorageKind PreferredKind);
+
+    private SaveTarget ResolveSaveTarget(string clientId, ProjectSession session, string? handleId)
+    {
+        if (handleId is not null)
+        {
+            ProjectDirectoryHandles.Handle handle = Handles.Get(clientId, handleId, write: true);
+            return new(handle.Path, handle.Root.Length == 0 ? ProjectStorageKind.Archive : ProjectStorageKind.Directory);
+        }
+        string path = session.Workspace.DirectoryPath
+            ?? throw new ResourceStoreException(BackendErrorCode.InvalidRequest, "请先选择工程的保存位置。");
+        return new(path, session.Workspace.StorageKind);
+    }
+
+    private static Task<ProjectSaveResult> SaveToTargetAsync(ProjectSession session, ProjectSaveSnapshot snapshot,
+        SaveTarget target, ProjectWriteLeaseReservation reservation)
+    {
+        if (session.SaveStorage is { } storage) storage.PreferredKind = target.PreferredKind;
+        return session.Saves!.SaveAsync(snapshot, target.Path, reservation);
+    }
     private BackendErrorResponse? CheckPersistenceMutation(ProjectSession session, string expectedRevision, bool allowReadOnly = false)
     {
         if (_persistenceStopping || session.ClosePending || session.IsClosing || session.IsClosed) return new(BackendErrorCode.SessionClosing, "工程会话正在关闭。");
@@ -447,7 +482,7 @@ public sealed partial class ProjectSessionRegistry
         if (session.Saves is not null || _persistence is null) return;
         string root = Path.Combine(_persistence.StateRoot, "sessions", session.ProjectSessionId);
         session.PersistenceStateRoot = root;
-        session.Saves = _storageFactory is null ? new(root) : new(_storageFactory(root));
+        session.Saves = new(_storageFactory?.Invoke(root) ?? (session.SaveStorage = new(root)));
         if (!session.IsReadOnly) session.Workspace.EnableWriteLeaseOwnership();
     }
     private async Task RunAutoSaveAsync(CancellationToken token)
@@ -529,9 +564,10 @@ public sealed partial class ProjectSessionRegistry
         }
     }
     private static string Revision(long value) => value.ToString(CultureInfo.InvariantCulture);
-    private static BackendDiagnosticDto[] ToDiagnostics(IEnumerable<Core.Diagnostics.ProjectIssue> issues) =>
+    private static BackendDiagnosticDto[] ToDiagnostics(IEnumerable<ProjectIssue> issues) =>
         [.. issues.Select(issue => new BackendDiagnosticDto(issue.Code.ToString(), issue.Severity.ToString(),
-            $"工程持久诊断：{issue.Code}", issue.Location is { } location && !Path.IsPathRooted(location) ? location : null))];
+            issue.Code == DiagnosticCode.UnsupportedSchemaVersion ? issue.Message : $"工程持久诊断：{issue.Code}",
+            issue.Location is { } location && !Path.IsPathRooted(location) ? location : null))];
     private static BackendOperationResult<T> Reject<T>(BackendErrorCode code, string message) => BackendOperationResult<T>.Rejected(new(code, message));
     private static BackendOperationResult<T> PersistenceFailure<T>(Exception error) => error switch
     {

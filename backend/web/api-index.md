@@ -1,10 +1,10 @@
 # 冻结 API 清单
 
-合同 **1.63.0** · HTTP **1** · 产品 **0.121.0** · 基线 `0e5285f42e3ccb3f01088a2f17bb92721c9512b1` · 2026-12-05。
+合同 **1.64.0** · HTTP **1** · 产品 **0.121.0** · 基线 `7b9992c2de687068c4f1fc3465e382a7dff70b5a` · 2026-12-06。
 
 执行入口：[行为合同](api-contract.md)；机器规范：[openapi.json](openapi.json)；指纹：[contract-manifest.json](contract-manifest.json)。本表由核对过的路由定义生成，不能手工单独扩表。
 
-共 **103 个路径、115 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
+共 **106 个路径、119 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
 
 | 方法 | 路径 | 认证 | 请求 | 成功响应 | 行为源章节 |
 |---|---|---|---|---|---|
@@ -56,6 +56,10 @@
 | HEAD | `/api/v1/template-transfers/{id}/archive` | access + clientId | - | 200 · templateArchive（无body）<br>206 · templateArchive（无body） | §17 |
 | GET | `/api/v1/file-roots` | access + clientId | - | 200 · FileRootsResponse | §7 |
 | POST | `/api/v1/file-handles` | access + clientId | FileHandleRequest | 201 · FileHandleResponse | §7 |
+| GET | `/api/v1/recent-projects` | access + clientId | - | 200 · RecentProjectsResponse | §7 |
+| POST | `/api/v1/recent-projects/{entryId}/open-grant` | access + clientId | RecentProjectOpenGrantRequest | 201 · ProjectPathGrantResponse | §7 |
+| DELETE | `/api/v1/recent-projects/{entryId}` | access + clientId | - | 200 · RecentProjectsResponse | §7 |
+| DELETE | `/api/v1/recent-projects` | access + clientId | - | 200 · RecentProjectsResponse | §7 |
 | POST | `/api/v1/project-sessions/open-jobs` | access + clientId | OpenProjectSessionRequest | 202 · JobResponse | §7 |
 | POST | `/api/v1/project-sessions/recover-jobs` | access + clientId | RecoverProjectSessionRequest | 202 · JobResponse | §7 |
 | POST | `/api/v1/project-sessions/{id}/save-jobs` | access + clientId | SaveProjectRequest | 202 · JobResponse | §7 |

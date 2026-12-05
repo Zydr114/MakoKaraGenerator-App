@@ -20,9 +20,11 @@ public sealed partial class ProjectSessionRegistry
             string name = Path.GetFileName(session);
             if (!name.StartsWith("project-", StringComparison.Ordinal) || !Guid.TryParseExact(name.AsSpan(8), "N", out _)) continue;
             string input = Path.Combine(session, "loaded-input");
-            if (!Directory.Exists(input)) continue;
+            string unpacked = Path.Combine(session, "unpacked");
+            if (!Directory.Exists(input) && !Directory.Exists(unpacked)) continue;
             ProjectDirectoryHandles.EnsureNoLinks(session);
-            Directory.Delete(input, recursive: true);
+            if (Directory.Exists(input)) Directory.Delete(input, recursive: true);
+            if (Directory.Exists(unpacked)) Directory.Delete(unpacked, recursive: true);
         }
     }
 

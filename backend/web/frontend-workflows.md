@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.121.0**、API 合同 **1.63.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 103 个路径、115 个显式方法、96 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.121.0**、API 合同 **1.64.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 106 个路径、119 个显式方法、96 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -61,6 +61,8 @@
 3. 已保存工程使用目录授权：`GET /api/v1/file-roots` → `POST /api/v1/file-handles` → `POST /api/v1/project-sessions/open-jobs`。恢复 profile 中登记的自动备份工程使用 `POST /api/v1/project-sessions/recover-jobs`；请求只提交服务返回的 `recoveryId`，不提交任意路径。
 4. `open-jobs`、`recover-jobs`、`save-jobs`、`close` 均返回 `202 JobResponse`。轮询 `GET /api/v1/jobs/{id}` 或接收 SSE，只有 `state:"succeeded"` 才进入下一步。
 5. 保存 → 关闭 → 重开必须按顺序等待成功。`failed`、`cancelled`、`unknown` 都不能当作成功；unknown 不自动重跑写入。
+
+最近工程可用 `GET /api/v1/recent-projects` 读取。用列表中的 `entryId` 申请 `open-grant`，再用返回的 `handleId` 作为 `open-jobs` 的 `projectDirectoryHandleId`。移除或清空记录后直接使用返回的新列表。
 
 工程查询使用 `GET /api/v1/project-sessions/{id}`、`history`、`lyrics/branches`、`lyrics/window`、`settings`、`style`、`resources` 和 `orchestration`。精确读模型必须带唯一 `expectedRevision`；分页窗口不能拼接不同修订。
 

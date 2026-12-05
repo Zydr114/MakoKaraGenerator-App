@@ -1,5 +1,14 @@
 # 前后端 API 执行合同
 
+## 最近工程和存储信息
+
+合同 **1.64.0**（2026-12-06，产品 **0.121.0**，HTTP 协议 **1**）增加 `recent-projects` 能力。
+
+- `GET /api/v1/recent-projects` 返回按最近打开或保存时间倒序排列的条目。每条包含稳定的 `entryId`、显示路径和当前格式兼容性。
+- `POST /api/v1/recent-projects/{entryId}/open-grant` 返回 `201` 和工程路径句柄。JSON 请求可省略 `access` 以使用 `readWrite`，也可指定 `read`。提供 `metadata` 时使用请求回执。通过 `open-jobs` 提交句柄以打开工程。
+- `DELETE /api/v1/recent-projects/{entryId}` 移除单条记录，`DELETE /api/v1/recent-projects` 清空记录。两者返回更新后的列表，操作范围仅限最近记录。
+- 工程摘要可返回 `schemaVersion`、`storageKind`（`archive` 或 `directory`）和 `displayPath`。
+
 ## Schema v36 内联前奏
 
 合同 **1.63.0**（2026-12-05，产品 **0.121.0**，HTTP 协议 **1**）冻结 Schema v36 的显示程序前奏。编排接口数量见 [当前清单](api-index.md)。

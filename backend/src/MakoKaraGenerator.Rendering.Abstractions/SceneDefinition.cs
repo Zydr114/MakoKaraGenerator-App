@@ -55,10 +55,6 @@ public sealed record SceneElementDefinition
     public SceneLocalLayout LocalLayout { get; init; }
     /// <summary>稳定绘制顺序。</summary>
     public int Order { get; init; }
-    /// <summary>节点自有内容；源歌词和注音使用 SourceBinding。</summary>
-    public SceneContent? Content { get; init; }
-    /// <summary>运行时位置参考声明。</summary>
-    public SceneAttachment? Attachment { get; init; }
 }
 
 /// <summary>可从工程重建的场景树，不写入工程。</summary>
@@ -114,9 +110,9 @@ public static class SceneDefinitionBuilder
             var layout = node.Layout?.Kind == LyricContainerLayoutKind.SlotSequence ? SceneLocalLayout.SlotSequence
                 : node.Layout is null ? SceneLocalLayout.None
                 : branch is not null && tree.Resolve(branch.Id).PolicyFor(branch) == LyricBranchAnimationPolicy.Static ? SceneLocalLayout.TranslationFlow : SceneLocalLayout.FreeLine;
-            elements.Add(new() { Id = node.Id, ParentId = node.ParentId, Kind = node.Content is TextMarkContent ? SceneElementKind.Text : SceneElementKind.Group,
+            elements.Add(new() { Id = node.Id, ParentId = node.ParentId, Kind = SceneElementKind.Group,
                 SourceBinding = new(program?.BranchId), Placement = node.Placement, ReferenceRect = node.ReferenceRect,
-                LocalLayout = layout, Order = elements.Count, Content = node.Content, Attachment = node.Attachment });
+                LocalLayout = layout, Order = elements.Count });
         }
         foreach (var branch in lyrics.Branches)
         {
@@ -189,7 +185,7 @@ public sealed record SceneFrame
     public long TimeUs { get; init; }
     /// <summary>可见文本及其绑定、动画、逐字状态和测量几何。</summary>
     public ImmutableArray<SceneLineSample> Lines { get; init; } = [];
-    /// <summary>当前准备阶段的提示容器装载。</summary>
+    /// <summary>当前可见的行前奏装载。</summary>
     public ImmutableArray<SceneLeadInSample> LeadIns { get; init; } = [];
     /// <summary>已整形测量的场景文字标记，不伪造源歌词身份。</summary>
     public ImmutableArray<SceneTextMarkSample> TextMarks { get; init; } = [];
@@ -230,6 +226,6 @@ public sealed record SceneElementFrame
     public double Opacity { get; init; } = 1;
     /// <summary>测量得到的世界边界角点。</summary>
     public ImmutableArray<CanvasPoint> WorldCorners { get; init; } = [];
-    /// <summary>节点编辑时的位置参考基底；附着节点使用目标文字局部锚点。</summary>
+    /// <summary>节点编辑时的位置参考基底。</summary>
     public SceneTreeGeometry? PlacementReference { get; init; }
 }

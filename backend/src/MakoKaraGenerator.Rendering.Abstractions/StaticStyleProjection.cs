@@ -43,6 +43,8 @@ public static class StaticStyleProjection
             foreach (var token in line.Tokens)
                 tokens.Add(new(new(token.Id), View(PresetSceneStyleProjection.Lyrics(snapshot, line.Id, token.Id, scene, resolver).Style, materials)));
         }
+        foreach (var pair in LeadInSourceStyles(snapshot, scene, resolver, present))
+            tokens.Add(new(pair.Key, View(pair.Value, materials)));
         return session.WithSources(tokens, lines, (marks ?? MarkStyles(snapshot, scene))
                 .Select(pair => new KeyValuePair<Fx.NodeId, Fx.StyleView>(pair.Key, View(pair.Value, materials))))
             .WithLoaded((loadedTokens ?? LoadedSourceStyles(snapshot, scene))
@@ -58,15 +60,11 @@ public static class StaticStyleProjection
         return snapshot.Lyrics.AllLines.Select(line => new KeyValuePair<Fx.LineId, LyricStyle>(new(line.Id),
             PresetSceneStyleProjection.Lyrics(snapshot, line.Id, frame: scene, resolver: resolver).Style)).ToImmutableDictionary();
     }
-    /// <summary>全部真实标记的提示组基线＋自身覆盖，不受当前 Cue 可见性限制。</summary>
+    /// <summary>行内前奏使用文字族样式，独立标记目录为空。</summary>
     public static ImmutableDictionary<Fx.NodeId, LyricStyle> MarkStyles(ProjectSnapshot snapshot, SceneFrame? scene = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        var resolver = PresetSceneStyleProjection.Resolver(snapshot);
-        var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
-        return tree.Nodes.Where(static node => node.Content is TextMarkContent).Select(node =>
-            new KeyValuePair<Fx.NodeId, LyricStyle>(new(node.Id),
-                PresetSceneStyleProjection.Mark(snapshot, node.Id, scene, resolver).Style)).ToImmutableDictionary();
+        return ImmutableDictionary<Fx.NodeId, LyricStyle>.Empty;
     }
 
     /// <summary>按工程、分支、行、元素的顺序解析完整源外观。</summary>
@@ -76,7 +74,42 @@ public static class StaticStyleProjection
         var resolver = PresetSceneStyleProjection.Resolver(snapshot);
         return snapshot.Lyrics.AllLines.SelectMany(line => line.Tokens.Select(token =>
             new KeyValuePair<Fx.TokenId, LyricStyle>(new(token.Id),
-                PresetSceneStyleProjection.Lyrics(snapshot, line.Id, token.Id, scene, resolver).Style))).ToImmutableDictionary();
+                PresetSceneStyleProjection.Lyrics(snapshot, line.Id, token.Id, scene, resolver).Style)))
+            .Concat(LeadInSourceStyles(snapshot, scene, resolver)).ToImmutableDictionary();
+    }
+
+    private static IEnumerable<KeyValuePair<Fx.TokenId, LyricStyle>> LeadInSourceStyles(ProjectSnapshot snapshot,
+        SceneFrame? scene, PresetStyleResolver resolver, HashSet<string>? present = null)
+    {
+        Dictionary<string, Core.Lyrics.LyricLine>? sources = null;
+        var loaded = scene?.Lines.GroupBy(sample => sample.Frame.Line!.Id, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.FirstOrDefault(sample => sample.ExitReplica is null) ?? group.First(),
+                StringComparer.Ordinal);
+        foreach (var program in snapshot.LyricPresentation.Programs)
+        {
+            if (program.LeadIns.IsEmpty) continue;
+            foreach (var cue in program.LeadIns)
+            {
+                var spec = cue.ResolveStyle(program);
+                if (!cue.Enabled || !spec.Effects.ParticipateInTextEffects || present?.Contains(cue.TargetLineId) == false) continue;
+                var sample = loaded?.GetValueOrDefault(cue.TargetLineId);
+                LyricStyle style;
+                if (sample?.LeadIn?.CueId == cue.Id)
+                    style = LeadInStyleResolver.ResolveForBinding(snapshot, sample, scene!, resolver);
+                else
+                {
+                    var line = sample?.Frame.Line;
+                    if (line is null)
+                    {
+                        sources ??= snapshot.Lyrics.AllLines.ToDictionary(source => source.Id, StringComparer.Ordinal);
+                        line = sources[cue.TargetLineId];
+                    }
+                    style = LeadInStyleResolver.ResolveForLine(snapshot, line, program, cue, sample, scene, resolver);
+                }
+                for (int i = 0; i < spec.Shape.Count; i++)
+                    yield return new(new(LeadInSyntheticTokenId.Create(cue.Id, i)), style);
+            }
+        }
     }
 
     /// <summary>按真实字族装载取得外观；同一源元素的并行退出与新装载可以保留不同父路径基线。</summary>
@@ -84,9 +117,18 @@ public static class StaticStyleProjection
     {
         ArgumentNullException.ThrowIfNull(snapshot); ArgumentNullException.ThrowIfNull(scene);
         var resolver = PresetSceneStyleProjection.Resolver(snapshot);
-        return scene.Lines.SelectMany(line => line.Frame.Line!.Tokens.Select(token =>
-            new KeyValuePair<Fx.TokenFamilyTarget, LyricStyle>(new(new(token.Id), new(line.BindingId!)),
-                PresetSceneStyleProjection.LyricsForBinding(snapshot, line, token.Id, scene, resolver).Style))).ToImmutableDictionary();
+        var styles = ImmutableDictionary.CreateBuilder<Fx.TokenFamilyTarget, LyricStyle>();
+        foreach (var line in scene.Lines)
+        {
+            Fx.BindingId binding = new(line.BindingId!);
+            foreach (var token in line.Frame.Line!.Tokens)
+                styles.Add(new(new(token.Id), binding), PresetSceneStyleProjection.LyricsForBinding(snapshot, line, token.Id, scene, resolver).Style);
+            if (line.LeadIn is not { Style.Effects.ParticipateInTextEffects: true } leadIn) continue;
+            var style = LeadInStyleResolver.ResolveForBinding(snapshot, line, scene, resolver);
+            foreach (var unit in leadIn.Units)
+                styles.Add(new(new(unit.SyntheticTokenId), binding), style);
+        }
+        return styles.ToImmutable();
     }
 
     /// <summary>按真实行装载取得冻结或当前源行外观。</summary>

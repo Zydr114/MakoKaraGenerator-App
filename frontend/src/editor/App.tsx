@@ -7,7 +7,6 @@ import { client, renderDevice, useConnection } from './connection';
 import { ExportPage } from './export/ExportPage';
 import { ExportStore } from './export/export-store';
 import { Home } from './home/Home';
-import { askSaveLocation, SaveLocationHost } from './home/SaveLocationDialog';
 import { confirmDiscardTemplate, LibraryPage } from './library/LibraryPage';
 import { AuthorDraftStore } from './library/author-draft-store';
 import { ComponentLibraryStore } from './library/component-library-store';
@@ -21,8 +20,7 @@ import { AboutDialog } from './shell/AboutDialog';
 import { AppBar, type EditPage, type Page } from './shell/AppBar';
 import { AppSettings } from './shell/AppSettings';
 import type { CheckFix, SettingsGroup } from './model/export-readiness';
-import { parentPath, suggestDirectoryName } from './model/project-directory';
-import { closeProject, projectLocation, rememberProject, saveProject } from './session/project-files';
+import { closeProject, currentClientId, saveProjectByHandle } from './session/project-files';
 import { flushDesktopPreviewOperations, suspendProjectPreviewForClose } from './preview/gpu-preview-controller';
 import { askCloseUnsaved, DialogHost } from './ui/dialogs';
 import { ToastHost } from './ui/feedback';
@@ -268,7 +266,6 @@ export function App() {
       )}
       <AppSettings open={appSettingsOpen} onClose={() => setAppSettingsOpen(false)} onAbout={() => setAboutOpen(true)} />
       <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
-      <SaveLocationHost />
       <DialogHost />
       <ToastHost />
     </div>
@@ -315,32 +312,30 @@ const createOrchestration = (s: EditorSession) => new OrchestrationStore(client,
 const createAppearance = (s: EditorSession) => new AppearanceStore(client, s, renderDevice);
 const createExport = (s: EditorSession) => new ExportStore(client, s, renderDevice);
 
-/**
- * 保存：已有保存位置直接保存；新工程第一次保存和“另存为…”打开“保存到…”对话框（W5 设计 §1）。返回是否保存成功。
- * 另存为之后，工程的保存位置就是新目录。
- */
 async function save(session: EditorSession, saveAs = false): Promise<boolean> {
-  const summary = session.state.summary;
-  if (summary.hasPath && !saveAs) {
-    try {
-      await saveProject(client, session.projectSessionId);
-      await session.refresh();
-      return true;
-    } catch (error) {
-      session.notify({ level: 'error', message: `保存失败：${errorText(error)}` });
-      return false;
-    }
+  const desktopFiles = window.makoDesktopFiles;
+  if (!desktopFiles) {
+    session.notify({ level: 'error', message: '请在桌面应用中保存工程。' });
+    return false;
   }
-  const current = projectLocation(session.projectSessionId);
-  return askSaveLocation({
-    headline: saveAs ? '另存为' : '保存到',
-    parent: current ? parentPath(current) : '',
-    name: suggestDirectoryName(summary.name),
-    ...(current ? { current } : {}),
-    save: async (path, progress) => {
-      await saveProject(client, session.projectSessionId, path, progress);
-      rememberProject(path);
-      await session.refresh();
-    },
-  });
+  const summary = session.state.summary;
+  try {
+    let targetHandleId: string | undefined;
+    if (!summary.hasPath || saveAs) {
+      const grant = await desktopFiles.pickSaveProject({
+        clientId: currentClientId(client),
+        defaultName: summary.name,
+        ...(summary.displayPath ? { currentPath: summary.displayPath } : {}),
+        title: saveAs ? '工程另存为' : '保存工程',
+      });
+      if (!grant) return false;
+      targetHandleId = grant.handleId;
+    }
+    await saveProjectByHandle(client, session.projectSessionId, targetHandleId);
+    await session.refresh();
+    return true;
+  } catch (error) {
+    session.notify({ level: 'error', message: `保存失败：${errorText(error)}` });
+    return false;
+  }
 }

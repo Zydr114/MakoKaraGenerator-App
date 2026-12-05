@@ -442,6 +442,8 @@ double unit = frame.Random.GetUnitDouble("spark", 10UL);
 
 `FramePresentations` 提供 `LinesInBinding`、`TokensInBinding`、`MarksInBinding`，以及真实组目录 `Groups`。
 
+从工程 Schema v36（0.121.0）起，开启 `ParticipateInTextEffects` 的内联前奏单元以合成字词 `__mako_leadin__/{cueId}/{unitIndex}` 出现在 `TokensInBinding` 中，排在同一行的歌词字词之前。遍历字词的现有文字过渡、强调和材质 `.mkfx` 可直接作用于这些单元。开启 `SyncSingingEmphasis` 时，强调效果可读取各单元推进区间的演唱进度，默认进度来源为 `Missing`。SDK 为二进制兼容保留 `MarksInBinding` 和 `TextMarkTarget`，内联前奏在 `MarksInBinding` 中没有条目。
+
 `FrameLine` 包括 `LineId`、`BranchId`、`BindingId`、`NodeId`、`ParentId`、`ProgramId`、可空的 `ClipId` / `CueId`、`DisplayPhase`、`EnterProgress` 和 `Target`。`DisplayPhase` 为 `Preparing`、`Performing`、`Retained`。
 
 `FrameToken` 包括 `TokenId`、`BranchId`、`LineId`、`BindingId`、可空的 `OccurrenceId`、`SourceText`、`Performance`、`WithRuby`、`BaseOnly`。

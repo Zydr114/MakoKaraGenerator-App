@@ -479,8 +479,6 @@ internal sealed class SceneContainerDto
     public double ReferenceWidthRatio { get; set; } = 1;
     public double ReferenceHeightRatio { get; set; } = 1;
     public LyricContainerLayoutDto? Layout { get; set; }
-    public SceneContentDto? Content { get; set; }
-    public SceneAttachmentDto? Attachment { get; set; }
 }
 internal sealed class LyricContainerLayoutDto
 {
@@ -499,6 +497,7 @@ internal sealed class LyricDisplayProgramDto
     public string? DefaultContainerId { get; set; }
     public string? AnimationPolicy { get; set; }
     public List<LyricDisplayClipDto>? Clips { get; set; }
+    public LeadInStyleDto? LeadInStyle { get; set; }
     public List<LyricLeadInDto>? LeadIns { get; set; }
     public LeadInGenerationDto? LeadInGeneration { get; set; }
 }

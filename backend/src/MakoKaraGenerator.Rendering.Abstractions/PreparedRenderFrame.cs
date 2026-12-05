@@ -102,7 +102,7 @@ public sealed partial class PreparedRenderFrame
                 throw new PreparedFrameException("UnsupportedGlyphPartition", "准备帧不能变形共享字簇。");
             if (!transform.LocalMatrix.TryInverse(out _)) throw new PreparedFrameException("InvalidTransform", "准备帧矩阵不可逆。");
             // FinalGeometry 必须保持有限，先完成验证再创建任何像素。
-            var world = geometry.BaseGeometry.BaseWorldMatrix.Compose(transform.LocalMatrix);
+            var world = geometry.FamilyGeometry.BaseWorldMatrix.Compose(transform.LocalMatrix);
             _ = (geometry.FamilyGeometry with { BaseWorldMatrix = world }).WorldInkCorners;
         }
         if (styles.IsDefault) throw new ArgumentException("外观集合不能是 default。", nameof(styles));

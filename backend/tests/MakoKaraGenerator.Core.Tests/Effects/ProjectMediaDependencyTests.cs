@@ -30,7 +30,7 @@ public sealed class ProjectMediaDependencyTests
     [Fact]
     public void OrphanedPresetSkipsControllerAndMaterialQueriesButRetainsSourceAndUndoIdentity()
     {
-        var source = LeadInFixture.Create(); var node = new SceneContainerDefinition { Id = "media-preset-target" };
+        var source = Project.Create("媒体预设"); var node = new SceneContainerDefinition { Id = "media-preset-target" };
         Assert.True(SceneTreeEditor.TryAddNodes(source, [node], out source, out var report), report.ToSummary());
         var controller = MediaQueryPackageFixture.Controller(manifest => Export(manifest)["bindingKinds"] = new JsonArray("node"));
         var material = MediaQueryPackageFixture.PureMaterial();

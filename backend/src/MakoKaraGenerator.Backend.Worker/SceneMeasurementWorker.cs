@@ -67,7 +67,7 @@ internal static class SceneMeasurementWorker
             var persistent = measured.Nodes.GetValueOrDefault(definition.Id);
             var parent = element?.PlacementReference ?? (line is not null ? measured.Nodes.GetValueOrDefault(line.ParentId) : null);
             return new SceneMeasurementElementDto(definition.Id, element?.ParentId ?? definition.ParentId,
-                persistent is not null ? definition.Content is TextMarkContent ? "mark" : projectedTree.Nodes.Any(node => node.Layout?.SlotIds.Contains(definition.Id) == true) ? "slot" : "container"
+                persistent is not null ? projectedTree.Nodes.Any(node => node.Layout?.SlotIds.Contains(definition.Id) == true) ? "slot" : "container"
                     : definition.SourceBinding.RubyId is not null ? "ruby" : "line",
                 definition.SourceBinding.BranchId, definition.SourceBinding.LineId, definition.SourceBinding.TokenId, definition.SourceBinding.RubyId,
                 element?.BindingId,
@@ -84,22 +84,7 @@ internal static class SceneMeasurementWorker
             request.Mode, request.Mode == "layout" ? null : scene.TimeUs.ToString(CultureInfo.InvariantCulture), snapshot.Composition.CanvasWidth,
             snapshot.Composition.CanvasHeight, request.Width, request.Height, request.AlphaMode, output, WorkerProtocol.ComputeSha256(png), png,
             FallbackDiagnostics: fallback.ToArray());
-        WorkerAttachmentGeometryDto? attachment = null;
-        if (input.AttachmentContainerId is { } container)
-        {
-            if (input.EditingLineId is not { } lineId || !measured.Nodes.TryGetValue(container, out var previous)
-                || !SceneAttachmentReferences.Resolve(snapshot, scene, includeFixed: true, modeOverride: SceneAttachmentMode.CueTargetText).TryGetValue(container, out var targetText)
-                || !SceneAttachmentReferences.Resolve(snapshot, scene, includeFixed: true, modeOverride: SceneAttachmentMode.CueTargetAboveStart).TryGetValue(container, out var targetAboveStart)
-                || !scene.Lines.Any(line => line.Frame.Line!.Id == lineId && line.Geometry is { } geometry
-                    && geometry.BottomRight.X > geometry.TopLeft.X && geometry.BottomRight.Y > geometry.TopLeft.Y))
-                throw new WorkerProtocolException("所选前奏目标没有可用的真实文字参考。", "SceneAttachmentReferenceUnavailable");
-            var node = projectedTree.FindNode(container)!;
-            var fixedNodes = SceneTreeGeometryResolver.Resolve(projectedTree.Nodes, snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight);
-            var parent = node.ParentId is { } parentId ? fixedNodes[parentId]
-                : new SceneTreeGeometry(snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight, SceneMatrix.Identity, new(0, 0));
-            attachment = new(container, lineId, Reference(previous), Reference(parent), Reference(targetText), Reference(targetAboveStart));
-        }
-        return SceneMeasurementContract.EncodeBounded(new WorkerSceneMeasurementOutput(data, attachment));
+        return SceneMeasurementContract.EncodeBounded(new WorkerSceneMeasurementOutput(data));
     }
     private static ProjectGeometryPointDto Point(CanvasPoint point) => new(point.X, point.Y);
     private static ProjectGeometryMatrixDto Matrix(SceneMatrix matrix) => new(matrix.A, matrix.B, matrix.C, matrix.D, matrix.Tx, matrix.Ty);

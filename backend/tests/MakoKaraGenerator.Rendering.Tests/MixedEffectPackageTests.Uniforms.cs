@@ -151,12 +151,11 @@ public sealed partial class MixedEffectPackageTests
     [Fact]
     public async Task 前奏标记使用真实部位覆盖且重新求值不保留前一帧值()
     {
-        string source = UniformSource("output.SetMaterialUniform(token.WithRuby,MaterialSlot.UnsungFill,frame.Resources.GetMaterial(\"ink\"),\"probe\",\"amount\",UniformValue.Float(frame.TimeUs/20000000d));")
-            .Replace("TokensInBinding", "MarksInBinding").Replace("token.WithRuby", "token.Target");
+        string source = UniformSource("output.SetMaterialUniform(token.WithRuby,MaterialSlot.UnsungFill,frame.Resources.GetMaterial(\"ink\"),\"probe\",\"amount\",UniformValue.Float(frame.TimeUs/20000000d));");
         var package = await Compile(MixedEffectPackageFixture.MaterialContents(manifest =>
         {
             RequireCapabilities(manifest, "material.uniform");
-            manifest["exports"]![0]!["outputs"]![0]!["target"] = "textMark";
+            manifest["exports"]![0]!["outputs"]![0]!["target"] = "tokenFamily";
         }, controllerSource: source));
         var snapshot = ProjectSnapshot.FromProject(LeadInFixture.Create(true, true)) with { EffectInputsFingerprint = Fingerprint };
         await using var frames = await new PureFrameSourceFactory([package.CreateEffect("controller", new("mark"), new Fx.EffectBinding.Project(), 1)],
@@ -167,7 +166,7 @@ public sealed partial class MixedEffectPackageTests
         var repeated = await frames.PrepareAsync(10_000_000, Fx.OutputMode.Transparent, target);
         Assert.All(first.Materials.Where(binding => binding.Slot == PreparedMaterialSlot.UnsungFill), binding => Assert.Equal(.5, Assert.Single(binding.Material.Uniforms.Values).Value.Numbers[0]));
         Assert.All(next.Materials.Where(binding => binding.Slot == PreparedMaterialSlot.UnsungFill), binding => Assert.Equal(.525, Assert.Single(binding.Material.Uniforms.Values).Value.Numbers[0]));
-        Assert.NotEmpty(first.Materials);
+        Assert.Contains(first.Materials, m => m.Target is Fx.ImageEffectTarget.Token t && LeadInSyntheticTokenId.IsSynthetic(t.Target.TokenId.Value));
         Assert.Equal(first.Materials.Length, repeated.Materials.Length);
         foreach (var binding in first.Materials)
         {

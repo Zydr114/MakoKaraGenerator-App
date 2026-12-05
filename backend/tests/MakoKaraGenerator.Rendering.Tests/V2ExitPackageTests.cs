@@ -250,6 +250,26 @@ public sealed class V2ExitPackageTests
         Assert.True(withExitAlpha > liveOnlyAlpha + 10_000, $"Expected visible exit replica pixels in SlotSequence layout, got withExit={withExitAlpha}, liveOnly={liveOnlyAlpha}.");
     }
 
+    [Fact]
+    public async Task StayWithLinePrefixSharesExitReplicaAndClusterAnimation()
+    {
+        var package = await Package();
+        var project = LeadInFixture.Create();
+        var snapshot = ProjectSnapshot.FromProject(project with { Effects = new([package], [Instance(package, "exit", "first")]) });
+        var compiled = await Compile(snapshot, Compiler());
+        await using var session = await Factory(snapshot, compiled).CreateAsync(snapshot);
+        var frame = await Prepare(session, snapshot, 16_800_000);
+        var replica = frame.Scene.Lines.Single(line => line.ExitReplica is not null && line.Frame.Line!.Id == "first");
+        Assert.All(replica.LeadIn!.Units, unit => Assert.True(unit.IsElapsed));
+        foreach (var unit in replica.LeadIn.Units)
+        {
+            var token = frame.FinalGeometry.Single(t => t.WithRuby.BindingId.Value == replica.BindingId && t.WithRuby.TokenId.Value == unit.SyntheticTokenId);
+            Assert.Contains(frame.ClusterTransforms, t => t.Target == token.Clusters[0].Target);
+            Assert.InRange(frame.GetTokenStyle(token.WithRuby).Opacity, .49f, .51f);
+        }
+        Assert.Contains(Pixels(snapshot, frame), b => b > 0);
+    }
+
     private static async Task<EffectPackageContents> Package(long durationUs = 600_000)
     {
         var package = await EffectPackageStorage.ReadSupportedDirectoryAsync(Path.Combine(AppContext.BaseDirectory, "effect-packages-v2", "ClusterExit"));

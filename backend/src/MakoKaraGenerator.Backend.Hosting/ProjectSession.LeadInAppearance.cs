@@ -1,10 +1,112 @@
+using System.Text;
 using System.Text.Json;
-using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Application.Editing;
+using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Core.Projects;
+
 namespace MakoKaraGenerator.Backend.Hosting;
+
 public sealed partial class ProjectSession
 {
+    private static LeadInStyleSpec CoreLeadInStyle(LeadInStyleSpecDto value)
+    {
+        var placement = value.Placement;
+        var shape = value.Shape;
+        var animation = value.Animation;
+        var appearance = value.Appearance;
+        var effects = value.Effects;
+        return new()
+        {
+            Retention = Enum.Parse<LeadInRetentionMode>(value.Retention),
+            Placement = new()
+            {
+                Position = Enum.Parse<LeadInPosition>(placement.Position),
+                GapMode = Enum.Parse<LeadInSizeMode>(placement.GapMode),
+                GapPx = placement.GapPx,
+                OffsetXPx = placement.OffsetXPx,
+                OffsetYPx = placement.OffsetYPx,
+            },
+            Shape = new()
+            {
+                Kind = Enum.Parse<LeadInShapeKind>(shape.Kind),
+                Count = shape.Count,
+                SizeMode = Enum.Parse<LeadInSizeMode>(shape.SizeMode),
+                SizeRatio = shape.SizeRatio,
+                FixedSizePx = shape.FixedSizePx,
+                SpacingRatio = shape.SpacingRatio,
+                HeightRatio = shape.HeightRatio,
+                ColumnWidthRatio = shape.ColumnWidthRatio,
+                VerticalAlign = Enum.Parse<LeadInVerticalAlign>(shape.VerticalAlign),
+                CornerRadiusRatio = shape.CornerRadiusRatio,
+                MarkTexts = [.. shape.MarkTexts],
+                SvgXml = shape.SvgXml,
+                SvgColorMode = Enum.Parse<LeadInSvgColorMode>(shape.SvgColorMode),
+            },
+            Animation = new()
+            {
+                Mode = Enum.Parse<LeadInAnimationMode>(animation.Mode),
+                Direction = Enum.Parse<LeadInDirection>(animation.Direction),
+                FlashCount = animation.FlashCount,
+                FlashDurationRatio = animation.FlashDurationRatio,
+                FlashMinOpacity = animation.FlashMinOpacity,
+                FlashTransitionRatio = animation.FlashTransitionRatio,
+                FeatherRatio = animation.FeatherRatio,
+                ExtinguishTransitionRatio = animation.ExtinguishTransitionRatio,
+                SlideAngleDeg = animation.SlideAngleDeg,
+                SlideDistancePx = animation.SlideDistancePx,
+                WaitingTimeUs = ParseTime(animation.WaitingTimeUs),
+                TimeOffsetUs = ParseTime(animation.TimeOffsetUs),
+            },
+            Appearance = new()
+            {
+                Mode = Enum.Parse<LeadInAppearanceMode>(appearance.Mode),
+                Custom = appearance.Custom is null ? null : CoreSceneAppearance(appearance.Custom),
+                Opacity = appearance.Opacity,
+            },
+            Effects = new()
+            {
+                ParticipateInTextEffects = effects.ParticipateInTextEffects,
+                SyncSingingEmphasis = effects.SyncSingingEmphasis,
+            },
+        };
+
+        static long ParseTime(string value) => TryParseMicroseconds(value, out long time) ? time : throw new JsonException();
+    }
+
+    private static LeadInStyleSpecDto ProjectLeadInStyle(LeadInStyleSpec value, ReadModelBudget budget)
+    {
+        var placement = value.Placement;
+        var shape = value.Shape;
+        var animation = value.Animation;
+        var appearance = value.Appearance;
+        var effects = value.Effects;
+        if (shape.SvgXml is { } svg && Encoding.UTF8.GetByteCount(svg) > LeadInShapeSpec.MaximumSvgBytes)
+            throw new ReadModelBudgetExceededException();
+        budget.Item(6 + shape.MarkTexts.Length);
+        budget.Text(shape.SvgXml);
+        foreach (string text in shape.MarkTexts) budget.Text(text);
+        return new(
+            new(
+                placement.Position.ToString(), placement.GapMode.ToString(), placement.GapPx, placement.OffsetXPx,
+                placement.OffsetYPx),
+            value.Retention.ToString(),
+            new(
+                shape.Kind.ToString(), shape.Count, shape.SizeMode.ToString(), shape.SizeRatio, shape.FixedSizePx,
+                shape.SpacingRatio, shape.HeightRatio, shape.ColumnWidthRatio, shape.VerticalAlign.ToString(),
+                shape.CornerRadiusRatio, shape.MarkTexts.ToArray(), shape.SvgXml, shape.SvgColorMode.ToString()),
+            new(
+                animation.Mode.ToString(), animation.Direction.ToString(), animation.FlashCount,
+                animation.FlashDurationRatio, animation.FlashMinOpacity, animation.FlashTransitionRatio,
+                animation.FeatherRatio, animation.ExtinguishTransitionRatio, animation.SlideAngleDeg,
+                animation.SlideDistancePx, Us(animation.WaitingTimeUs), Us(animation.TimeOffsetUs)),
+            new(
+                appearance.Mode.ToString(),
+                appearance.Custom is { } custom ? ProjectSceneAppearance(custom, budget) : null,
+                appearance.Opacity),
+            new(
+                effects.ParticipateInTextEffects, effects.SyncSingingEmphasis));
+    }
+
     private static SceneTextAppearanceDto ProjectSceneAppearance(SceneTextAppearance appearance, ReadModelBudget budget)
         => new(ProjectTypography(appearance.Typography, budget), ProjectAppearance(appearance.Pending, budget),
             ProjectSungAppearance(appearance.Elapsed, budget), appearance.Opacity);
@@ -29,49 +131,5 @@ public sealed partial class ProjectSession
     {
         if (value is GradientStyleMaterialDto { Gradient: { } gradient }) CheckSceneGradient(gradient);
         else if (value is not SolidStyleMaterialDto { Color: not null }) throw new JsonException("新外观材质仅接受静态solid/gradient。");
-    }
-    /// <param name="changes">标记外观的成员值；按 38 条可用路径依次写入空覆盖。</param>
-    private static SceneTextAppearanceOverride? CoreMarkAppearance(StyleChangeDto[]? changes)
-    {
-        if (changes is null || changes.Length > LeadInMarkPropertyCount) throw new JsonException();
-        HashSet<string> names = new(StringComparer.Ordinal);
-        List<StyleEditChange> values = [];
-        foreach (var change in changes)
-        {
-            if (change is null || !names.Add(change.Property) || !IsMarkProperty(change.Property)) throw new JsonException();
-            switch (change)
-            {
-                case StyleFontFamilyChangeDto font when font.Value?.Length > StyleEditingLimits.MaxFontLength: throw new JsonException();
-                case StyleFallbackFamiliesChangeDto fallback when fallback.Value is null || fallback.Value.Length > StyleEditingLimits.MaxFallbacks
-                    || fallback.Value.Any(n => n is null || n.Length > StyleEditingLimits.MaxFontLength): throw new JsonException();
-                case StyleUnsungFillChangeDto material: CheckSceneMaterial(material.Value); break;
-                case StyleSungFillChangeDto material: CheckSceneMaterial(material.Value); break;
-                case StyleUnsungStrokesChangeDto strokes: CheckSceneStrokes(strokes.Value); break;
-                case StyleSungStrokesChangeDto { Value.Value: { } strokes }: CheckSceneStrokes(strokes); break;
-                case StyleUnsungShadowChangeDto shadow: CheckSceneGradient(shadow.Value?.Gradient); break;
-                case StyleSungShadowChangeDto { Value.Value: { } shadow }: CheckSceneGradient(shadow.Gradient); break;
-                case StyleUnsungShadowGradientChangeDto gradient: CheckSceneGradient(gradient.Value); break;
-                case StyleSungShadowGradientChangeDto gradient: CheckSceneGradient(gradient.Value); break;
-            }
-            values.Add(CoreStyleChange(change));
-        }
-        // 整体项与其分量不能同批出现。
-        if (names.Any(a => names.Any(b => b.StartsWith(a + ".", StringComparison.Ordinal)))) throw new JsonException();
-        LyricStyleOverride overlay = ProjectStyleEditUseCase.ApplyChanges(LyricStyleOverride.Empty, values);
-        // Resolve the complete overlay independently, including fields that would be hidden
-        // by another override, before admitting it to a persistent mark.
-        if (!LyricStyleResolver.Resolve(LyricStyle.Default, lineOverride: overlay).Style.IsValid) throw new JsonException();
-        return overlay.IsEmpty ? null : SceneTextAppearanceOverride.FromStyleOverride(overlay);
-    }
-    // 文字标记外观不含扫字样式与 verticalCenterRatio、horizontalAlignment、scale、ruby.*，共 38 条路径。
-    private const int LeadInMarkPropertyCount = 38;
-    private static bool IsMarkProperty(string property) => LyricStylePropertyExtensions.TryParseJsonName(property, out LyricStyleProperty value)
-        && value is not (LyricStyleProperty.VerticalCenterRatio or LyricStyleProperty.HorizontalAlignment or LyricStyleProperty.Scale
-            or LyricStyleProperty.RubyRelativeScale or LyricStyleProperty.RubyGapPx)
-        && value is < LyricStyleProperty.WipeFeatherRatio or > LyricStyleProperty.WipeHighlightBlend;
-    private static void CheckSceneStrokes(StyleStrokeDto[]? strokes)
-    {
-        if (strokes is null || strokes.Length > StyleEditingLimits.MaxStrokes) throw new JsonException();
-        foreach (var stroke in strokes) CheckSceneMaterial(stroke?.Material);
     }
 }

@@ -30,7 +30,7 @@ public sealed partial class ProjectSession
                 return new ProjectOrchestrationProgramDto(program.Id, program.BranchId, program.RootContainerId,
                     program.DefaultContainerId, program.AnimationPolicy?.ToString(),
                     recognized, clips, [.. program.LeadIns.Select(cue => ProjectLeadIn(project, program, cue, budget))],
-                    ProjectGenerationSettings(program.LeadInGeneration, budget));
+                    ProjectGenerationSettings(program.LeadInGeneration, budget), ProjectLeadInStyle(program.LeadInStyle, budget));
             })];
             budget.Item();
             return BoundedReadModel(new ProjectOrchestrationResponse(ProjectSessionId, revision, nodes, programs));
@@ -52,32 +52,19 @@ public sealed partial class ProjectSession
                 new(value.SafeArea.Left, value.SafeArea.Top, value.SafeArea.Right, value.SafeArea.Bottom), value.MaxWidthRatio,
                 value.SlotIds.ToArray(), value.SlotAnimation is null ? null : ProjectSlotAnimation(value.SlotAnimation));
         }
-        ProjectOrchestrationContentDto? content = null;
-        if (node.Content is CountdownSequenceContent sequence)
-        {
-            budget.Item(sequence.MarkNodeIds.Length + 2);
-            foreach (string id in sequence.MarkNodeIds) budget.Text(id);
-            budget.Text(node.Attachment?.Mode.ToString(), sequence.Shape.Kind.ToString(), sequence.Shape.SvgXml,
-                sequence.Shape.SvgColorMode.ToString(), sequence.Animation.Mode.ToString());
-            content = new(sequence.MarkNodeIds.ToArray(), null, node.Attachment?.Mode.ToString(),
-                ProjectSceneAppearance(sequence.Appearance, budget),
-                Shape: new(sequence.Shape.Kind.ToString(), sequence.Shape.BarMinHeightRatio, sequence.Shape.SvgXml, sequence.Shape.SvgColorMode.ToString()),
-                Animation: new(sequence.Animation.Mode.ToString(), sequence.Animation.BlinkRatio, sequence.Animation.BlinkCount, sequence.Animation.FeatherRatio));
-        }
-        else if (node.Content is TextMarkContent mark) { budget.Text(mark.Text); content = new(null, mark.Text, null, null, ProjectLocalStyle(mark.AppearanceOverride?.ToStyleOverride(), budget)); }
         return new(node.Id, node.Name, node.ParentId, Placement(node.Placement),
-            new(node.ReferenceRect.WidthRatio, node.ReferenceRect.HeightRatio), layout,
-            node.Content switch { CountdownSequenceContent => "countdownSequence", TextMarkContent => "textMark", null => null, _ => "unknown" }, content);
+            new(node.ReferenceRect.WidthRatio, node.ReferenceRect.HeightRatio), layout);
     }
 
     private static ProjectOrchestrationLeadInDto ProjectLeadIn(Project project, LyricDisplayProgram program, LyricLeadIn cue, ReadModelBudget budget)
     {
-        budget.Item(); budget.Text(cue.Id, cue.Name, cue.TargetLineId, cue.IndicatorContainerId);
+        budget.Item(); budget.Text(cue.Id, cue.Name, cue.TargetLineId);
         var line = project.Lyrics.Branches.FirstOrDefault(branch => branch.Id == program.BranchId)?.Lines.FirstOrDefault(line => line.Id == cue.TargetLineId);
-        var range = line is null ? null : LeadInTiming.Range(line, cue.DurationUs);
-        return new(cue.Id, cue.Name, cue.Enabled, cue.TargetLineId, cue.IndicatorContainerId,
-            cue.DurationUs.ToString(System.Globalization.CultureInfo.InvariantCulture), cue.Origin.ToString(),
-            range?.StartUs.ToString(System.Globalization.CultureInfo.InvariantCulture), range?.EndUs.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var range = line is null ? null : LeadInTiming.ActiveRange(line, cue.DurationUs, cue.ResolveStyle(program).Animation);
+        return new(cue.Id, cue.Name, cue.Enabled, cue.TargetLineId,
+            Us(cue.DurationUs), cue.Origin.ToString(),
+            range is { } start ? Us(start.StartUs) : null, range is { } active ? Us(active.EndUs) : null,
+            cue.StyleOverride is { } style ? ProjectLeadInStyle(style, budget) : null);
     }
 
     private static ProjectOrchestrationPlacementDto Placement(ScenePlacement value) =>

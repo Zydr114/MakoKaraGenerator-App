@@ -23,8 +23,7 @@ public sealed class SourceMaterialRenderTests
         var fill = new FillSpec { Material = new MaterialSpec.Gradient(gradient) };
         var stroke = new StrokeSpec { Material = new MaterialSpec.Gradient(gradient), WidthPx = 4, Join = StrokeJoin.Bevel };
         var style = project.LyricStyle with { UnsungFill = fill, SungFill = fill, Stroke = stroke, Opacity = .65f };
-        project = project with { LyricStyle = style, LyricPresentation = project.LyricPresentation with { Nodes = [.. project.LyricPresentation.Nodes.Select(node =>
-            node.Content is CountdownSequenceContent sequence ? node with { Content = sequence with { Appearance = SceneTextAppearance.FromStyle(style) } } : node)] } };
+        project = project with { LyricStyle = style };
         ProjectStore.Save(project, temp.Path); var reopened = ProjectStore.Load(temp.Path); Assert.NotNull(reopened.Project);
         using SkiaRenderPipeline renderer = new();
         using var expected = renderer.Render(RenderRequest.At(ProjectSnapshot.FromProject(project), time) with { TransparentBackground = transparent });

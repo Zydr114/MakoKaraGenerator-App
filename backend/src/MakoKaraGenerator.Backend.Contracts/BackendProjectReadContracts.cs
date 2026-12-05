@@ -136,7 +136,7 @@ public sealed record ProjectOrchestrationResponse(string ProjectSessionId, strin
     ProjectOrchestrationNodeDto[] Nodes, ProjectOrchestrationProgramDto[] Programs, string ProtocolVersion = BackendProtocol.Version);
 public sealed record ProjectOrchestrationNodeDto(string Id, string? Name, string? ParentId,
     ProjectOrchestrationPlacementDto Placement, ProjectOrchestrationReferenceRectDto ReferenceRect,
-    ProjectOrchestrationLayoutDto? Layout, string? ContentKind, ProjectOrchestrationContentDto? Content = null);
+    ProjectOrchestrationLayoutDto? Layout);
 public sealed record ProjectOrchestrationPlacementDto(double X, double Y, string Anchor, double RotationDegrees, double Scale);
 public sealed record ProjectOrchestrationReferenceRectDto(double WidthRatio, double HeightRatio);
 public sealed record ProjectOrchestrationLayoutDto(string Kind, ProjectOrchestrationPlacementDto? DefaultPlacement,
@@ -150,4 +150,5 @@ public sealed record ProjectOrchestrationClipDto(string Id, string? Name, string
 public sealed record ProjectOrchestrationProgramDto(string Id, string BranchId, string RootContainerId, string DefaultContainerId, string? AnimationPolicy,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecognizedLayoutPreset = null,
     ProjectOrchestrationClipDto[]? Clips = null, ProjectOrchestrationLeadInDto[]? LeadIns = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] LeadInGenerationSettingsDto? LeadInGeneration = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] LeadInGenerationSettingsDto? LeadInGeneration = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] LeadInStyleSpecDto? LeadInStyle = null);

@@ -20,12 +20,13 @@ internal sealed partial class FrameEffectHost
         bool CursorInBinding(CursorGeometry cursor) => cursor.Identity.TokenId is { } token
             ? tokenTargets.Contains(new(token, cursor.Identity.BindingId))
             : binding is not EffectBinding.Tokens && lineTargets.Contains(new(cursor.Identity.LineId, cursor.Identity.BindingId));
+        var playback = LeadInCursorProjection.Playback(frame);
         return new() { TimeUs = frame.TimeUs,
             Presentations = new() { TokensInBinding = tokens, LinesInBinding = lines, MarksInBinding = marks, Groups = FrameProjection.Groups(scene) },
             Tokens = [.. frame.FinalGeometry.Where(token => tokenTargets.Contains(token.WithRuby))],
             Lines = [.. frame.FinalLineGeometry.Where(line => lineTargets.Contains(line.Target))],
             Marks = [.. frame.FinalMarkGeometry.Where(mark => markTargets.Contains(mark.Target))],
             Groups = groups,
-            Playback = frame.Playback.IsAvailable ? new([.. frame.Playback.Cursors.Where(CursorInBinding)]) : PlaybackFrame.Unavailable };
+            Playback = playback.IsAvailable ? new([.. playback.Cursors.Where(CursorInBinding)]) : PlaybackFrame.Unavailable };
     }
 }

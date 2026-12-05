@@ -93,7 +93,9 @@ public sealed partial class WipeFeatherRenderingTests
         var marked = V2DirectAndMaterialPackageFixture.Snapshot(package, [V2DirectAndMaterialPackageFixture.Instance(package, mode: 15, mark: 1)], mark: true);
         var markCompiled = await V2DirectAndMaterialPackageFixture.Compile(marked);
         await using var markSession = await V2DirectAndMaterialPackageFixture.Factory(marked, markCompiled).CreateAsync(marked);
-        var error = await Assert.ThrowsAsync<EffectFailureException>(async () => await V2DirectAndMaterialPackageFixture.Prepare(markSession, marked, 10_000_000));
-        Assert.Equal("PropertyTargetUnsupported", error.Code);
+        var inline = await V2DirectAndMaterialPackageFixture.Prepare(markSession, marked, 10_000_000);
+        var output = Assert.Single(inline.TokenStyles);
+        Assert.True(LeadInSyntheticTokenId.IsSynthetic(output.Target.TokenId.Value));
+        Assert.Equal(SourceWipe, inline.GetTokenDrawingStyle(output.Target).Wipe);
     }
 }

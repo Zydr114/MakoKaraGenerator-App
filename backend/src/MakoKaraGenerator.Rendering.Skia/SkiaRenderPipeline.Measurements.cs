@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Projects;
+using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
@@ -11,6 +13,10 @@ public sealed partial class SkiaRenderPipeline
             return MeasureAndRenderCore(request, layoutReference, editingLineId, editingCueId);
     }
 
+    private static ImmutableArray<Fx.Point2> FixedPrefixCorners(SceneLineSample line)
+        => [.. SkiaSceneGeometry.RectCorners(line.LeadIn!.Geometry!).Select(line.Geometry!.Transform)
+            .Select(p => new Fx.Point2(p.X, p.Y))];
+
     private MeasuredRenderFrame MeasureAndRenderCore(RenderRequest request, bool layoutReference, string? editingLineId, string? editingCueId)
     {
         if (request.PreparedFrame is { } prepared)
@@ -18,7 +24,12 @@ public sealed partial class SkiaRenderPipeline
             var actual = prepared.HierarchyScene with { TokenGeometries = prepared.FinalGeometry,
                 LineGeometries = prepared.FinalLineGeometry, MarkGeometries = prepared.FinalMarkGeometry,
                 GroupGeometries = prepared.FinalGroupGeometry };
-            var groups = prepared.FinalGroupGeometry.ToDictionary(item => item.Target.NodeId.Value, StringComparer.Ordinal);
+            // Fixed prefix units have no token family. Keep their corners when final token
+            // geometry replaces the measured line corners in the inspector (GroupInkProjection
+            // already preserves them in FinalGroupGeometry).
+            var fixedPrefixes = actual.Lines.Where(line => line.LeadIn is { Style.Effects.ParticipateInTextEffects: false, Geometry: not null })
+                .ToDictionary(line => line.ElementId, FixedPrefixCorners, StringComparer.Ordinal);
+            var groups = actual.GroupGeometries.ToDictionary(item => item.Target.NodeId.Value, StringComparer.Ordinal);
             var marks = prepared.FinalMarkGeometry.ToDictionary(item => item.Target.NodeId.Value, StringComparer.Ordinal);
             var byBinding = actual.Lines.ToDictionary(item => item.BindingId!, StringComparer.Ordinal);
             actual = actual with { Elements = [.. actual.Elements.Select(element =>
@@ -41,13 +52,16 @@ public sealed partial class SkiaRenderPipeline
                     var units = tokens.SelectMany(token => token.BaseGeometry.DrawUnits).ToHashSet();
                     // Match GroupInkProjection: a partial token partition cannot
                     // replace the complete fixed line's unpartitioned glyphs.
-                    return fullLine.BaseGeometry.DrawUnits.All(units.Contains)
-                        ? tokens.SelectMany(token => token.FamilyGeometry.WorldInkCorners)
-                        : fullLine.BaseGeometry.WorldInkCorners.Concat(tokens.SelectMany(token => token.Ruby)
+                    if (fullLine.BaseGeometry.DrawUnits.All(units.Contains))
+                    {
+                        var families = tokens.SelectMany(token => token.FamilyGeometry.WorldInkCorners);
+                        return fixedPrefixes.TryGetValue(line.ElementId, out var prefix) ? families.Concat(prefix) : families;
+                    }
+                    return fullLine.BaseGeometry.WorldInkCorners.Concat(tokens.SelectMany(token => token.Ruby)
                             .SelectMany(ruby => ruby.Geometry.WorldInkCorners));
                 }
             })] };
-            var actualReferences = SceneAttachmentReferences.Resolve(request.Project, actual);
+            Dictionary<string, SceneTreeGeometry> actualReferences = [];
             var actualNodes = SceneTreeGeometryResolver.Resolve(request.Project.LyricPresentation.WithDefaultPrograms(request.Project.Lyrics).Nodes,
                 request.Project.Composition.CanvasWidth, request.Project.Composition.CanvasHeight, actualReferences).ToDictionary();
             foreach (var element in actual.Elements)
@@ -58,7 +72,7 @@ public sealed partial class SkiaRenderPipeline
             throw new PreparedFrameException("SceneMeasurementUnsupported", "效果测量需要同一 Runtime 准备帧。");
         var snapshot = layoutReference ? LayoutReferenceScene.CreateSnapshot(request.Project) : request.Project;
         var scene = _geometry.MeasureSceneFrame(snapshot, request.TimeUs, editingLineId, layoutReference, editingCueId);
-        var references = SceneAttachmentReferences.Resolve(snapshot, scene);
+        Dictionary<string, SceneTreeGeometry> references = [];
         var nodes = SceneTreeGeometryResolver.Resolve(snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics).Nodes,
             snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight, references);
         return new(RenderCore(request with { Project = snapshot }, scene), scene, nodes, references);

@@ -71,28 +71,24 @@ public sealed class BackendNodeCreationCommandTests
         Assert.All(fixedIds, id => Assert.NotNull(f.Workspace.Project.LyricPresentation.FindNode(id)));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task 槽位或标记叶副本追加外部拥有者引用且提示组复制重映射(bool mark)
+    [Fact]
+    public async Task 槽位叶副本追加外部拥有者引用且布局复制重映射()
     {
         await using Fixture f = await Fixture.Create();
-        string owner;
-        if (mark) owner = Accepted(await f.Command("0", new CreateOrchestrationCountdownCommandDto(f.Root, "提示", 3))).LeadInResult!.IndicatorContainerId!;
-        else owner = Accepted(await f.Command("0", new CreateOrchestrationNodeCommandDto("slotSequence", f.Root, "序列", 3))).StructureResult!.NodeId!;
+        string owner = Accepted(await f.Command("0", new CreateOrchestrationNodeCommandDto("slotSequence", f.Root, "序列", 3))).StructureResult!.NodeId!;
         var before = f.Workspace.Project;
         var originalOwner = before.LyricPresentation.FindNode(owner)!;
-        string child = mark ? ((CountdownSequenceContent)originalOwner.Content!).MarkNodeIds[0] : originalOwner.Layout!.SlotIds[0];
+        string child = originalOwner.Layout!.SlotIds[0];
         var leaf = Accepted(await f.Command("1", new CopyOrchestrationSubtreeCommandDto(child, "叶副本"))).StructureResult!;
         var tree = f.Workspace.Project.LyricPresentation;
         var changedOwner = tree.FindNode(owner)!;
-        var ownerIds = mark ? ((CountdownSequenceContent)changedOwner.Content!).MarkNodeIds : changedOwner.Layout!.SlotIds;
+        var ownerIds = changedOwner.Layout!.SlotIds;
         Assert.Equal(4, ownerIds.Length); Assert.Equal(leaf.NodeId, ownerIds[^1]);
         Assert.Equal(owner, tree.FindNode(leaf.NodeId!)!.ParentId);
-        Assert.Equal(tree.FindNode(child)!.Content, tree.FindNode(leaf.NodeId!)!.Content);
+        Assert.Equal(tree.FindNode(child)!.Placement, tree.FindNode(leaf.NodeId!)!.Placement);
         var copied = Accepted(await f.Command("2", new CopyOrchestrationSubtreeCommandDto(owner, "完整副本"))).StructureResult!;
         var copyOwner = f.Workspace.Project.LyricPresentation.FindNode(copied.NodeId!)!;
-        var internalIds = mark ? ((CountdownSequenceContent)copyOwner.Content!).MarkNodeIds : copyOwner.Layout!.SlotIds;
+        var internalIds = copyOwner.Layout!.SlotIds;
         Assert.Equal(5, copied.CreatedNodeIds!.Length); Assert.Empty(ownerIds.Intersect(internalIds));
         Assert.All(internalIds, id => Assert.Equal(copyOwner.Id, f.Workspace.Project.LyricPresentation.FindNode(id)!.ParentId));
         Assert.Equal(before.LyricPresentation.Programs, f.Workspace.Project.LyricPresentation.Programs);
@@ -103,8 +99,7 @@ public sealed class BackendNodeCreationCommandTests
     [InlineData("cycle")]
     [InlineData("parent")]
     [InlineData("slot")]
-    [InlineData("mark")]
-    [InlineData("unknown")]
+    [InlineData("leadInStyle")]
     public async Task 坏源树明确拒绝不泄露异常或产生历史(string defect)
     {
         await using Fixture f = await Fixture.Create();
@@ -117,9 +112,8 @@ public sealed class BackendNodeCreationCommandTests
             "parent" => tree with { Nodes = tree.Nodes.SetItem(tree.Nodes.IndexOf(root), root with { ParentId = "absent" }) },
             "slot" => tree with { Nodes = tree.Nodes.Add(new() { Id = "broken", ParentId = root.Id,
                 Layout = new() { Kind = LyricContainerLayoutKind.SlotSequence, SlotIds = ["absent"], SlotAnimation = new() } }) },
-            "mark" => tree with { Nodes = tree.Nodes.Add(new() { Id = "broken", ParentId = root.Id,
-                Content = new CountdownSequenceContent { MarkNodeIds = ["absent"] } }) },
-            _ => tree with { Nodes = tree.Nodes.Add(new() { Id = "broken", Content = new UnknownContent() }) },
+            _ => tree with { Programs = [.. tree.Programs.Select(program => program with
+            { LeadInStyle = program.LeadInStyle with { Shape = new() { Count = 0 } } })] },
         };
         f.Workspace.Replace(project with { LyricPresentation = broken });
         Project before = f.Workspace.Project;
@@ -215,7 +209,6 @@ public sealed class BackendNodeCreationCommandTests
         Assert.DoesNotContain("createdNodeIds", JsonSerializer.Serialize(old, JsonSerializerOptions.Web), StringComparison.Ordinal);
     }
 
-    private sealed record UnknownContent : SceneContent;
     private static ProjectCommandResponse Accepted(ProjectCommandExecutionResult result)
     { Assert.True(result.Accepted, result.Error?.ToString()); return result.Response!; }
     private sealed class Fixture : IAsyncDisposable

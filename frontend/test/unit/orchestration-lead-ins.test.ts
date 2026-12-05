@@ -1,4 +1,3 @@
-// 前奏提示与句子属性的模型（W4 设计 §14）：前奏列表、提示组、命令组装、自动生成的初值与候选，本句微调与进入动画。
 import { describe, expect, it } from 'vitest';
 import { buildOrchestration } from '../../src/editor/model/orchestration';
 import {
@@ -6,34 +5,35 @@ import {
   candidateReasonText,
   candidateSelectable,
   candidateSummary,
-  countdownAnimationOf,
-  countdownShapeOf,
-  countdownsOf,
-  DEFAULT_COUNTDOWN_ANIMATION,
-  DEFAULT_COUNTDOWN_SHAPE,
   DEFAULT_CUSTOM_SVG,
+  DEFAULT_LEAD_IN_SECONDS,
+  DEFAULT_LEAD_IN_STYLE,
+  LEAD_IN_STYLE_PRESETS,
+  MAX_LEAD_IN_SVG_BYTES,
+  createLeadInCommand,
+  leadInInputUs,
+  leadInSecondsBlock,
+  leadInSecondsInput,
+  leadInStyleOf,
+  leadInTextBlock,
+  normalizeLeadInStylePatch,
+  setProgramLeadInStyleCommand,
   defaultLeadInTarget,
   defaultSelection,
   generationSettingsBlock,
   initialGenerationSettings,
   inlineSvgBlock,
   leadInEditBlock,
-  leadInFailureText,
   leadInsOf,
   leadInSpan,
-  leadInsUsing,
   lineContainerText,
   lineDragTransform,
   lineLabel,
   lineTransformCommand,
-  MODERN_COUNTDOWN_ANIMATION,
-  MODERN_COUNTDOWN_SHAPE,
-  MAX_COUNTDOWN_SVG_BYTES,
-  markTextBlock,
   newLeadInBlock,
-  preferredAttachmentLeadIn,
   updateLeadInCommand,
 } from '../../src/editor/model/orchestration-lead-ins';
+import { DEFAULT_SCENE_TEXT_APPEARANCE } from '../../src/editor/model/style-overrides';
 import type { GeometryReference, LeadInGenerationCandidate, OrchestrationLeadIn, OrchestrationNode, OrchestrationProgram, ProjectOrchestrationResponse } from '../../src/protocol';
 import { revision } from '../../src/protocol';
 
@@ -48,7 +48,7 @@ const leadIn = (id: string, targetLineId: string, extra: Partial<OrchestrationLe
   id,
   enabled: true,
   targetLineId,
-  indicatorContainerId: 'node/cd',
+  styleOverride: null,
   durationUs: '2000000',
   origin: 'Manual',
   ...extra,
@@ -62,10 +62,6 @@ function scene(program: Partial<OrchestrationProgram> = {}): ProjectOrchestratio
       node('root'),
       node('root/regular', { parentId: 'root', layout }),
       node('node/center', { parentId: 'root', name: '居中', layout }),
-      node('node/cd', { parentId: 'root', name: '三点', contentKind: 'countdownSequence', content: { markNodeIds: ['node/m1'], attachmentMode: 'CueTargetText' } }),
-      node('node/m1', { parentId: 'node/cd', contentKind: 'textMark', content: { text: '●' } }),
-      node('node/cd2', { parentId: 'root', contentKind: 'countdownSequence', content: { markNodeIds: [] } }),
-      node('free/cd', { contentKind: 'countdownSequence', content: { markNodeIds: [] } }),
     ],
     programs: [{ id: 'program/primary', branchId: 'primary', rootContainerId: 'root', defaultContainerId: 'root/regular', clips: [], leadIns: [], leadInGeneration: null, ...program }],
     protocolVersion: '1',
@@ -80,13 +76,10 @@ const lines: { id: string; text: string; startUs?: number; endUs?: number }[] = 
 ];
 
 describe('前奏（W4 设计 §14.2～§14.4）', () => {
-  it('列表按目标句的顺序，不在来源里的排最后；提示组只取来源根下的；用某个提示组的前奏；时间与句子标签', () => {
+  it('列表按目标句的顺序，不在来源里的排最后；时间与句子标签', () => {
     const model = buildOrchestration(scene({ leadIns: [leadIn('a', 'gone'), leadIn('b', 'l4'), leadIn('c', 'l1', { startUs: '2000000', endUs: '4000000' })] }));
     const program = model.programs[0]!;
     expect(leadInsOf(program, lines).map((l) => l.id)).toEqual(['c', 'b', 'a']);
-    expect(countdownsOf(model, program).map((n) => n.id)).toEqual(['node/cd', 'node/cd2']);
-    expect(leadInsUsing(model, 'node/cd').map((x) => x.leadIn.id)).toEqual(['a', 'b', 'c']);
-    expect(leadInsUsing(model, 'node/cd2')).toEqual([]);
     expect([leadInSpan(program.leadIns![2]!), leadInSpan(program.leadIns![1]!)]).toEqual([{ startUs: 2_000_000, endUs: 4_000_000 }, undefined]);
     expect([lineLabel(lines, 'l1'), lineLabel(lines, 'l2'), lineLabel(lines, 'l3'), lineLabel(lines, 'x')]).toEqual([
       '第 1 句 · 一行目のとても長い歌詞で…',
@@ -98,9 +91,11 @@ describe('前奏（W4 设计 §14.2～§14.4）', () => {
 
   it('来源不支持时写明原因：跟随主歌词的计时，或明确设成非逐字的动画', () => {
     const program = buildOrchestration(scene()).programs[0]!;
-    expect(leadInEditBlock({ timingMode: 'independent' }, program)).toBeUndefined();
-    expect(leadInEditBlock({ timingMode: 'followPrimary' }, program)).toContain('前奏提示只支持');
-    expect(leadInEditBlock({ timingMode: 'independent' }, { ...program, animationPolicy: 'Static' })).toContain('前奏提示只支持');
+    expect(leadInEditBlock({ role: 'primary', timingMode: 'independent' }, program)).toBeUndefined();
+    expect(leadInEditBlock({ role: 'translation', timingMode: 'followPrimary' }, program)).toContain('前奏提示只支持');
+    expect(leadInEditBlock({ role: 'custom', timingMode: 'independent' }, program)).toContain('前奏提示只支持');
+    expect(leadInEditBlock({ role: 'custom', timingMode: 'independent' }, { ...program, animationPolicy: 'Karaoke' })).toBeUndefined();
+    expect(leadInEditBlock({ role: 'primary', timingMode: 'independent' }, { ...program, animationPolicy: 'Static' })).toContain('前奏提示只支持');
   });
 
   it('修改前奏带完整字段，只换改动的项；名称空白等于不命名', () => {
@@ -111,7 +106,7 @@ describe('前奏（W4 设计 §14.2～§14.4）', () => {
       leadInId: 'a',
       name: '开头',
       targetLineId: 'l1',
-      indicatorContainerId: 'node/cd',
+      styleOverride: null,
       durationUs: '1500000',
       enabled: true,
     });
@@ -125,56 +120,54 @@ describe('前奏（W4 设计 §14.2～§14.4）', () => {
     expect(defaultLeadInTarget(program, lines, ['l1'])).toBe('l2');
     expect(defaultLeadInTarget(program, lines, ['l2', 'l4'])).toBe('l2');
     expect(defaultLeadInTarget(program, lines.slice(0, 1), undefined)).toBeUndefined();
-    expect([
-      newLeadInBlock(program, undefined, 'node/cd', 2),
-      newLeadInBlock(program, 'l1', 'node/cd', 2),
-      newLeadInBlock(program, 'l2', undefined, 2),
-      newLeadInBlock(program, 'l2', 'node/cd', 0),
-      newLeadInBlock(program, 'l2', 'node/cd', 2),
-    ]).toEqual(['请选择目标句。', '这一句已经有前奏。', '请选择提示组，或新建一个。', '时长要大于 0 秒。', undefined]);
-    expect([markTextBlock(' '), markTextBlock('３')]).toEqual(['标记不能是空白。', undefined]);
+    expect(defaultLeadInTarget(program, lines, ['l3'])).toBe('l2');
+    expect(newLeadInBlock(program, undefined, '4')).toBe('请选择目标句。');
+    expect(newLeadInBlock(program, 'l1', '4')).toBe('这一句已经有前奏。');
+    expect(newLeadInBlock(program, 'l2', '0')).toBeTruthy();
+    expect(newLeadInBlock(program, 'l2', '4')).toBeUndefined();
   });
 
-  it('preferredAttachmentLeadIn 优先挑选启用且时间有效的前奏，并补全附着测量失败文案', () => {
-    const untimed = { leadIn: leadIn('a', 'l3', { enabled: true }) };
-    const disabledTimed = { leadIn: leadIn('b', 'l1', { enabled: false, startUs: '2000000', endUs: '4000000' }) };
-    const enabledTimed = { leadIn: leadIn('c', 'l2', { enabled: true, startUs: '4000000', endUs: '6000000' }) };
-    expect(preferredAttachmentLeadIn([])).toBeUndefined();
-    expect(preferredAttachmentLeadIn([untimed, disabledTimed, enabledTimed])).toBe(enabledTimed);
-    expect(preferredAttachmentLeadIn([untimed, disabledTimed])).toBe(disabledTimed);
-    expect(preferredAttachmentLeadIn([untimed])).toBe(untimed);
-    expect(leadInFailureText('PackageBackendUnsupported')).toContain('GPU');
-    expect(leadInFailureText('PreparedTimeMismatch')).toBeTruthy();
-    expect(leadInFailureText('MediaFeatureOutputMismatch')).toBeTruthy();
-    expect(leadInFailureText('SceneMeasurementWorkerFailed')).toBeTruthy();
-    expect(leadInFailureText('RenderBackendUnavailable')).toBeTruthy();
+  it('创建、更新和设置默认样式构造完整命令，省略覆写与明确清除有各自语义', () => {
+    const style = normalizeLeadInStylePatch(DEFAULT_LEAD_IN_STYLE, { shape: { kind: 'Circle' } });
+    const input = { targetLineId: 'l1', durationUs: '4000000', name: ' 开头 ' };
+    expect(createLeadInCommand('primary', 'lead-in/1', input)).toEqual({
+      type: 'orchestration.createLeadIn', branchId: 'primary', leadInId: 'lead-in/1', ...input,
+      name: '开头', enabled: true, styleOverride: null,
+    });
+    expect(createLeadInCommand('primary', 'lead-in/1', { ...input, styleOverride: style }).styleOverride).toBe(style);
+    const current = leadIn('lead-in/1', 'l1', { styleOverride: style });
+    expect(updateLeadInCommand('primary', current, { enabled: false }).styleOverride).toEqual(style);
+    expect(updateLeadInCommand('primary', current, { styleOverride: null }).styleOverride).toBeNull();
+    expect(setProgramLeadInStyleCommand('primary', style)).toEqual({ type: 'orchestration.setProgramLeadInStyle', branchId: 'primary', style });
   });
 });
 
 describe('自动生成（§14.5）', () => {
   const candidate = (targetLineId: string, status: string, reason = 'None'): LeadInGenerationCandidate => ({ targetLineId, status, reason });
 
-  it('初值：来源已有设置时用它，否则用后端默认值、第一个提示组；没有提示组时不能预演', () => {
-    const fresh = buildOrchestration(scene());
-    expect(initialGenerationSettings(fresh, fresh.programs[0]!)).toEqual({
-      includeOpening: true,
-      includeLongGaps: true,
-      gapThresholdUs: '8000000',
-      durationUs: '3000000',
-      indicatorContainerId: 'node/cd',
-      excludedLineIds: [],
+  it('默认时长 4 秒，保留已保存的设置及排除项；微秒范围与符号验证', () => {
+    const fresh = scene().programs[0]!;
+    expect(DEFAULT_LEAD_IN_SECONDS).toBe(4);
+    expect(initialGenerationSettings(fresh)).toEqual({
+      includeOpening: true, includeLongGaps: true, gapThresholdUs: '8000000', durationUs: '4000000', excludedLineIds: [],
     });
-    const savedSettings = { includeOpening: false, includeLongGaps: true, gapThresholdUs: '3000000', durationUs: '2000000', indicatorContainerId: 'node/cd2', excludedLineIds: ['l2'] };
-    const saved = buildOrchestration(scene({ leadInGeneration: savedSettings }));
-    expect(initialGenerationSettings(saved, saved.programs[0]!)).toEqual(savedSettings);
-    const staleSaved = buildOrchestration(scene({ leadInGeneration: { ...savedSettings, indicatorContainerId: 'node/deleted' } }));
-    expect(initialGenerationSettings(staleSaved, staleSaved.programs[0]!)).toEqual({ ...savedSettings, indicatorContainerId: 'node/cd' });
-    const clearedSaved = buildOrchestration(scene({ leadInGeneration: { ...savedSettings, indicatorContainerId: null } }));
-    expect(initialGenerationSettings(clearedSaved, clearedSaved.programs[0]!)).toEqual({ ...savedSettings, indicatorContainerId: 'node/cd' });
-    const baseNoCd = scene({ leadInGeneration: { ...savedSettings, indicatorContainerId: 'node/deleted' } });
-    const noCd = buildOrchestration({ ...baseNoCd, nodes: baseNoCd.nodes.filter((n) => n.contentKind !== 'countdownSequence') });
-    expect(initialGenerationSettings(noCd, noCd.programs[0]!)).toEqual({ ...savedSettings, indicatorContainerId: null });
-    expect([generationSettingsBlock(savedSettings), generationSettingsBlock({ ...savedSettings, indicatorContainerId: null })]).toEqual([undefined, '请选择提示组，或新建一个。']);
+    const saved = { ...initialGenerationSettings(fresh), includeOpening: false, durationUs: '2000000', excludedLineIds: ['l2'] };
+    const settings = initialGenerationSettings({ ...fresh, leadInGeneration: saved });
+    expect(settings).toEqual(saved);
+    expect(settings.excludedLineIds).not.toBe(saved.excludedLineIds);
+    expect(generationSettingsBlock(settings)).toBeUndefined();
+    expect(generationSettingsBlock({ ...settings, gapThresholdUs: '-1' })).toBeTruthy();
+    expect(generationSettingsBlock({ ...settings, gapThresholdUs: '0', durationUs: '0' })).toBeTruthy();
+    expect(generationSettingsBlock({ ...settings, durationUs: '9223372036854775808' })).toBeTruthy();
+    expect(generationSettingsBlock({ ...settings, gapThresholdUs: '0', durationUs: '9223372036854775807' })).toBeUndefined();
+    expect(leadInSecondsBlock('0', true)).toBeUndefined();
+    expect(leadInSecondsBlock('0.0000001')).toBeTruthy();
+    expect(leadInSecondsBlock('0.000001')).toBeUndefined();
+    expect(leadInSecondsBlock('Infinity')).toBeTruthy();
+    expect(leadInInputUs('0.0000005')).toBe('1');
+    expect(leadInInputUs('9223372036854.775808')).toBeUndefined();
+    expect(leadInInputUs(leadInSecondsInput('9223372036854775807'))).toBe('9223372036854775807');
+    expect(leadInSecondsInput('4100001')).toBe('4.100001');
   });
 
   it('候选：新增、更新、移除能勾，默认勾新增和更新；汇总只写有的；应用后的提示只数勾选的', () => {
@@ -219,32 +212,72 @@ describe('句子：本句微调与进入动画（§14.7、§14.8）', () => {
     expect([lineContainerText(model, program, 'l1'), lineContainerText(model, program, 'l2')]).toEqual(['常规（默认容器）', '居中（片段“副歌”的目标容器）']);
   });
 
-  it('提示组图形与动画读取回落默认值，现代默认值使用 Circle + BlinkThenWipeFill', () => {
-    expect(countdownShapeOf(undefined)).toEqual(DEFAULT_COUNTDOWN_SHAPE);
-    expect(countdownAnimationOf(undefined)).toEqual(DEFAULT_COUNTDOWN_ANIMATION);
-    expect(MODERN_COUNTDOWN_SHAPE.kind).toBe('Circle');
-    expect(MODERN_COUNTDOWN_ANIMATION.mode).toBe('BlinkThenWipeFill');
-    expect(
-      countdownShapeOf({
-        shape: { kind: 'SteppedBars', barMinHeightRatio: 0.3, svgXml: null, svgColorMode: 'OriginalColor' },
-      }),
-    ).toEqual({ kind: 'SteppedBars', barMinHeightRatio: 0.3, svgXml: null, svgColorMode: 'OriginalColor' });
-    expect(
-      countdownAnimationOf({
-        animation: { mode: 'BlinkThenErase', blinkRatio: 0.25, blinkCount: 3, featherRatio: 0.1 },
-      }),
-    ).toEqual({ mode: 'BlinkThenErase', blinkRatio: 0.25, blinkCount: 3, featherRatio: 0.1 });
+});
+
+describe('内联前奏样式', () => {
+  it('默认值与预设保持独立，并包含对应的定位、图形与动画', () => {
+    expect(DEFAULT_LEAD_IN_STYLE).toMatchObject({
+      placement: { position: 'InlinePrefix' }, retention: 'StayWithLine',
+      shape: { kind: 'VolumeBars', count: 4, heightRatio: 3, columnWidthRatio: 0.24, verticalAlign: 'Center' },
+      animation: { mode: 'BlinkThenStepFill', flashCount: 3, flashDurationRatio: 1, flashMinOpacity: 0 },
+      appearance: { mode: 'Auto', custom: null }, effects: { participateInTextEffects: true, syncSingingEmphasis: false },
+    });
+    expect(LEAD_IN_STYLE_PRESETS.map(({ id, style }) => [id, style.placement.position, style.shape.kind, style.shape.count, style.animation.mode])).toEqual([
+      ['volumeBars', 'InlinePrefix', 'VolumeBars', 4, 'BlinkThenStepFill'],
+      ['volumeBarsWipe', 'InlinePrefix', 'VolumeBars', 4, 'BlinkThenWipeFill'],
+      ['aboveDots', 'AboveStart', 'Circle', 4, 'ExtinguishFade'],
+      ['aboveStars', 'AboveStart', 'Star', 3, 'ExtinguishSlide'],
+      ['inlineCountdownText', 'InlinePrefix', 'Text', 3, 'ExtinguishFade'],
+      ['musicNotes', 'InlinePrefix', 'MusicNote', 4, 'BlinkThenStepFill'],
+    ]);
+    for (const preset of LEAD_IN_STYLE_PRESETS.slice(2, 4)) {
+      expect(preset.style).toMatchObject({ retention: 'DismissAtStart', animation: { direction: 'RightToLeft' } });
+    }
+    const program = scene().programs[0]!;
+    expect(leadInStyleOf(program)).toEqual(DEFAULT_LEAD_IN_STYLE);
+    const textStyle = LEAD_IN_STYLE_PRESETS[4].style;
+    const copy = leadInStyleOf({ ...program, leadInStyle: textStyle });
+    copy.shape.markTexts[0] = '★';
+    expect(textStyle.shape.markTexts).toEqual(['3', '2', '1']);
   });
 
-  it('inlineSvgBlock 接收合法静态 SVG 并拦截空串、超限、危险声明与外链', () => {
+  it('切换文字与数量时生成倒数文本，并保留已有自定义文字', () => {
+    const text = normalizeLeadInStylePatch(DEFAULT_LEAD_IN_STYLE, { shape: { kind: 'Text' } });
+    expect(text.shape.markTexts).toEqual(['4', '3', '2', '1']);
+    const three = normalizeLeadInStylePatch(text, { shape: { count: 3 } });
+    expect(three.shape.markTexts).toEqual(['3', '2', '1']);
+    const stars = normalizeLeadInStylePatch(three, { shape: { count: 4, markTexts: ['★', '●', '◆'] } });
+    expect(stars.shape.markTexts).toEqual(['★', '●', '◆', '1']);
+    expect(normalizeLeadInStylePatch(stars, { shape: { kind: 'Circle' } }).shape.markTexts).toEqual([]);
+    expect(leadInTextBlock('　')).toBeTruthy();
+    expect(leadInTextBlock('🎵'.repeat(33))).toBeTruthy();
+    expect(leadInTextBlock('🎵'.repeat(32))).toBeUndefined();
+  });
+
+  it('SVG 与独立外观在切换时补齐有效默认值，并在退出时清空', () => {
+    const set = normalizeLeadInStylePatch(DEFAULT_LEAD_IN_STYLE, { shape: { kind: 'CustomSvg' }, appearance: { mode: 'Custom' } });
+    expect(set.shape.svgXml).toBe(DEFAULT_CUSTOM_SVG);
+    expect(set.appearance.custom).toEqual(DEFAULT_SCENE_TEXT_APPEARANCE);
+    const customSvg = '<svg><circle r="4"/></svg>';
+    const tuned = normalizeLeadInStylePatch(set, { shape: { svgXml: customSvg }, appearance: { opacity: 0.4 } });
+    expect(tuned.shape.svgXml).toBe(customSvg);
+    expect(normalizeLeadInStylePatch(tuned, { shape: { kind: 'Diamond' }, appearance: { mode: 'Auto' } })).toMatchObject({
+      shape: { svgXml: null }, appearance: { mode: 'Auto', custom: null, opacity: 0.4 },
+    });
+    const customDefault = { ...DEFAULT_SCENE_TEXT_APPEARANCE, opacity: 0.8 };
+    expect(normalizeLeadInStylePatch(DEFAULT_LEAD_IN_STYLE, { appearance: { mode: 'Custom' } }, customDefault).appearance.custom).toEqual(customDefault);
+  });
+
+  it('静态 SVG 校验支持内部引用，拦截超限、非 SVG 根节点、脚本与外部引用', () => {
     expect(inlineSvgBlock(DEFAULT_CUSTOM_SVG)).toBeUndefined();
-    expect(inlineSvgBlock('   ')).toBeTruthy();
-    expect(inlineSvgBlock(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${'M0 0'.repeat(MAX_COUNTDOWN_SVG_BYTES)}"/></svg>`)).toContain('64 KiB');
-    expect(inlineSvgBlock('<!DOCTYPE svg><svg></svg>')).toBeTruthy();
-    expect(inlineSvgBlock('<svg><script>alert(1)</script></svg>')).toBeTruthy();
-    expect(inlineSvgBlock('<svg><image href="#x"/></svg>')).toBeTruthy();
-    expect(inlineSvgBlock('<svg><use href="https://example.com/a.svg#x"/></svg>')).toBeTruthy();
-    expect(inlineSvgBlock('<svg><rect fill="url(https://example.com/g)"/></svg>')).toBeTruthy();
-    expect(inlineSvgBlock('<div/>')).toBeTruthy();
+    expect(inlineSvgBlock('<svg/>')).toBeUndefined();
+    expect(inlineSvgBlock(`<svg><use href="#dot" fill="url('#paint')"/></svg>`)).toBeUndefined();
+    expect(inlineSvgBlock(`<svg><title>${'前'.repeat(MAX_LEAD_IN_SVG_BYTES / 2)}</title></svg>`)).toContain('64 KiB');
+    for (const xml of [
+      '', '<div/>', '<!DOCTYPE svg><svg/>', '<svg><?external test?></svg>',
+      '<svg><script>alert(1)</script></svg>', '<svg><image href="#x"/></svg>',
+      '<svg><g onclick="go()"/></svg>', '<svg><use href="https://example.com/a.svg#x"/></svg>',
+      '<svg><rect fill="url(https://example.com/g)"/></svg>',
+    ]) expect(inlineSvgBlock(xml), xml).toBeTruthy();
   });
 });

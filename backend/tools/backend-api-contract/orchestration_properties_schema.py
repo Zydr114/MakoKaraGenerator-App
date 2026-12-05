@@ -1,4 +1,4 @@
-"""Reviewed G21-B/G22-A/G23/G24 wire overlays after current CLR reflection."""
+"""Reviewed G21-B/G22-A/G24 wire overlays after current CLR reflection."""
 import copy
 
 
@@ -33,7 +33,6 @@ def extend_orchestration_schemas(schemas, metadata, schema_for, variants, base_c
     stable = {"type": "string", "minLength": 1, "maxLength": 128, "pattern": r"\S"}
     time = {"type": "string", "pattern": int64_pattern(), "x-int64-string": True,
             "description": "非负Int64十进制微秒字符串；可带前导零，服务canonical化。"}
-    duration = {**time, "pattern": int64_pattern(True)}
     placement = copy.deepcopy(schemas["ProjectOrchestrationPlacementDtoInput"])
     definitions = {
         "ProjectOrchestrationReferenceRectDto": {"widthRatio": positive, "heightRatio": positive},
@@ -67,10 +66,6 @@ def extend_orchestration_schemas(schemas, metadata, schema_for, variants, base_c
         ("setLayoutSettings", "SetOrchestrationLayoutSettingsCommandDto", {"containerId": stable, "safeArea": ref("ProjectOrchestrationSafeAreaDtoInput"), "maxWidthRatio": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}}),
         ("setSlotAnimation", "SetOrchestrationSlotAnimationCommandDto", {"containerId": stable, "slotAnimation": nullable(ref("ProjectOrchestrationSlotAnimationDtoInput"))}),
         ("setProgramAnimationPolicy", "SetOrchestrationProgramAnimationPolicyCommandDto", {"branchId": stable, "animationPolicy": nullable({"type": "string", "enum": ["Karaoke", "Static", "FollowPrimary"]})}),
-        ("createCountdown", "CreateOrchestrationCountdownCommandDto", {"parentId": stable, "name": nullable({"type": "string"}), "count": {"type": "integer", "minimum": 1, "maximum": 64}}),
-        ("createLeadIn", "CreateOrchestrationLeadInCommandDto", {"branchId": stable, "leadInId": stable, "name": nullable({"type": "string"}), "targetLineId": stable, "indicatorContainerId": stable, "durationUs": duration, "enabled": {"type": "boolean"}}),
-        ("updateLeadIn", "UpdateOrchestrationLeadInCommandDto", {"branchId": stable, "leadInId": stable, "name": nullable({"type": "string"}), "targetLineId": stable, "indicatorContainerId": stable, "durationUs": duration, "enabled": {"type": "boolean"}}),
-        ("deleteLeadIn", "DeleteOrchestrationLeadInCommandDto", {"branchId": stable, "leadInId": stable}),
         ("setLineLocalTransform", "SetLineLocalTransformCommandDto", {"branchId": stable, "lineId": stable, "transform": nullable(ref("ProjectLineLocalTransformDtoInput"))}),
     ]
     for operation, clr, fields in commands:
@@ -94,7 +89,6 @@ def extend_orchestration_schemas(schemas, metadata, schema_for, variants, base_c
     layout = schemas["ProjectOrchestrationLayoutDto"]
     layout["properties"]["slotAnimation"] = nullable(ref("ProjectOrchestrationSlotAnimationDto"))
     layout["required"].append("slotAnimation")
-    schemas["ProjectOrchestrationProgramDto"]["required"].append("leadIns")
     for name, ids in (("ProjectGeometryReferenceQuery", ["nodeId"]), ("ProjectLineLocalTransformQuery", ["branchId", "lineId"])):
         schemas[name] = obj({"expectedRevision": {"type": "string", "pattern": int64_pattern(), "x-int64-string": True},
             **{field: {"type": "string", "minLength": 1, "maxLength": 1024 if field == "nodeId" else 128, "pattern": r"\S"} for field in ids}}, strict=True)
@@ -107,7 +101,6 @@ def extend_orchestration_schemas(schemas, metadata, schema_for, variants, base_c
         schemas["ProjectGeometryReferenceDto"]["properties"][field]["exclusiveMinimum"] = 0
     schemas["ProjectGeometryReferenceDto"]["properties"]["worldCorners"].update(minItems=4, maxItems=4)
     schemas["OrchestrationPropertiesCommandResultDto"]["properties"]["operation"]["enum"] = ["setNodeGeometry", "setLayoutSettings", "setSlotAnimation", "setProgramAnimationPolicy"]
-    schemas["OrchestrationLeadInCommandResultDto"]["properties"]["operation"]["enum"] = ["createCountdown", "createLeadIn", "updateLeadIn", "deleteLeadIn"]
     for component in ("ProjectOrchestrationSlotAnimationDto",):
         for field, value in definitions[component].items():
             schemas[component]["properties"][field] = copy.deepcopy(value)
@@ -118,6 +111,5 @@ def extend_orchestration_schemas(schemas, metadata, schema_for, variants, base_c
             schemas[component]["properties"][field] = copy.deepcopy(value)
     for field, description in {
         "propertiesResult": "仅G21-B四种属性/动画命令提供；可空nodeId/branchId省略，canonical值通过orchestration读取。",
-        "leadInResult": "仅G23四种命令提供；createCountdown返回真实生成容器/标记身份，空身份字段省略。",
         "lineLocalTransformResult": "仅G24命令提供；transform始终出现，显式null表示清除。"}.items():
         schemas["ProjectCommandResponse"]["properties"][field]["description"] = description

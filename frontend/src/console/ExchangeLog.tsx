@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ExchangeRecord } from '../client';
 import { exchanges } from './console-store';
-import { clockTime } from './format';
+import { clockTime, formatOperation } from './format';
 import { useObservable } from './hooks';
 
 /** 最近的 HTTP 往返（凭证已在客户端库内打码）。默认展开最新一条。 */
@@ -41,7 +41,7 @@ export function ExchangeLog() {
 function ExchangeDetail({ record }: { record: ExchangeRecord }) {
   return (
     <div className="exchange-detail">
-      {record.label && <div className="muted">操作：{record.label}</div>}
+      {record.label && <div className="muted">操作：{formatOperation(record.label)}</div>}
       {record.error && <div className="error-text">{record.error}</div>}
       <h3>请求头</h3>
       <pre>{JSON.stringify(record.requestHeaders, null, 2)}</pre>

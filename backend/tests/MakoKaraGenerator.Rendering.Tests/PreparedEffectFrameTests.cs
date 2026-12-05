@@ -72,7 +72,7 @@ public sealed class PreparedEffectFrameTests
         await using var source = await factory.CreateAsync(snapshot);
         var target = RenderTarget.FromComposition(snapshot.Composition);
         var before = await source.PrepareAsync(9_500_000, Fx.OutputMode.Transparent, target);
-        Assert.Empty(before.TokenTransforms); Assert.Equal(3, before.Scene.TextMarks.Length);
+        Assert.Empty(before.TokenTransforms); Assert.Equal(4, before.Scene.TokenGeometries.Count(t => LeadInSyntheticTokenId.IsSynthetic(t.WithRuby.TokenId.Value)));
         var singing = await source.PrepareAsync(12_500_000, Fx.OutputMode.Transparent, target);
         var transform = Assert.Single(singing.TokenTransforms);
         Assert.Equal(1 + .35 * .875, transform.LocalMatrix.A, 12);
@@ -260,11 +260,11 @@ public sealed class PreparedEffectFrameTests
         var target = RenderTarget.FromComposition(snapshot.Composition);
         var cases = new (Fx.EffectBinding Binding, long Time, int Count)[]
         {
-            (new Fx.EffectBinding.Project(), 12_500_000, 2), (new Fx.EffectBinding.Branch(new("primary")), 12_500_000, 2),
-            (new Fx.EffectBinding.Lines([new("first")]), 12_500_000, 2), (new Fx.EffectBinding.Tokens([new("first-a")]), 12_500_000, 1),
-            (new Fx.EffectBinding.Clips([new("chorus-clip")]), 12_500_000, 0), (new Fx.EffectBinding.Clips([new("chorus-clip")]), 40_500_000, 2),
-            (new Fx.EffectBinding.Node(new(root), true), 12_500_000, 2), (new Fx.EffectBinding.Node(new(root), false), 12_500_000, 0),
-            (new Fx.EffectBinding.Node(new(SceneDefinitionBuilder.TextId("primary", "first")), false), 12_500_000, 2),
+            (new Fx.EffectBinding.Project(), 12_500_000, 6), (new Fx.EffectBinding.Branch(new("primary")), 12_500_000, 6),
+            (new Fx.EffectBinding.Lines([new("first")]), 12_500_000, 6), (new Fx.EffectBinding.Tokens([new("first-a")]), 12_500_000, 1),
+            (new Fx.EffectBinding.Clips([new("chorus-clip")]), 12_500_000, 0), (new Fx.EffectBinding.Clips([new("chorus-clip")]), 40_500_000, 6),
+            (new Fx.EffectBinding.Node(new(root), true), 12_500_000, 6), (new Fx.EffectBinding.Node(new(root), false), 12_500_000, 0),
+            (new Fx.EffectBinding.Node(new(SceneDefinitionBuilder.TextId("primary", "first")), false), 12_500_000, 6),
         };
         foreach (var item in cases)
         {

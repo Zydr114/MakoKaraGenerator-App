@@ -14,7 +14,7 @@ public static class SceneContainerGeometryResolver
 {
     /// <summary>计算全部容器，编辑与渲染使用相同的纯矩阵规则。</summary>
     public static IReadOnlyDictionary<string, SceneContainerGeometry> Resolve(SceneDefinition definition, Composition composition)
-        => SceneTreeGeometryResolver.Resolve(definition.Elements.Where(node => node.Kind == SceneElementKind.Group || node.Content is TextMarkContent)
+        => SceneTreeGeometryResolver.Resolve(definition.Elements.Where(node => node.Kind == SceneElementKind.Group)
             .Select(node => new SceneContainerDefinition { Id = node.Id, ParentId = node.ParentId,
                 Placement = node.Placement!, ReferenceRect = node.ReferenceRect }), composition.CanvasWidth, composition.CanvasHeight)
             .ToDictionary(pair => pair.Key, pair => new SceneContainerGeometry(pair.Value.Width, pair.Value.Height,

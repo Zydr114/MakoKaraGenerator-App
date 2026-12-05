@@ -1,5 +1,5 @@
 // 外观页的目标选择（W3 设计 §2.6，W7 设计 §2.7）：工程默认、来源、行、文本单元四类与分配命令的目标同形；
-// W7 加了编排对象：片段（同一来源的多选合成一个 clips 目标）和节点（容器、组、槽位、前奏提示组、标记）。
+// W7 加了编排对象：片段（同一来源的多选合成一个 clips 目标）和节点（容器、组、槽位）。
 // 多选只在同一层级内进行；工程默认和节点一次只选一个。
 
 import {
@@ -150,11 +150,9 @@ export function branchName(branchId: string, branches: readonly LyricBranchSumma
   return branches?.find((b) => b.id === branchId)?.name || branchId;
 }
 
-/** 编排节点是什么：前奏提示组、标记、槽位、容器、组；其他内容节点写“内容”。 */
+/** 编排节点是什么：槽位、容器、组。 */
 export function nodeKindText(model: OrchestrationModel, node: OrchestrationNode): string {
-  if (node.contentKind === 'countdownSequence') return '前奏提示组';
-  if (node.contentKind === 'textMark') return '标记';
-  return { slot: '槽位', container: '容器', group: '组', content: '内容' }[nodeRole(model, node)];
+  return { slot: '槽位', container: '容器', group: '组' }[nodeRole(model, node)];
 }
 
 /** 来源里片段的显示名（按 clipsOf 的序号命名没有名称的片段）。 */
@@ -227,7 +225,7 @@ export function compressNumbers(numbers: readonly number[]): string {
   return parts.join('、');
 }
 
-/** 应用按钮上的目标数量：“工程默认”“2 行”“3 个文本单元”“2 个片段”“这个前奏提示组”。 */
+/** 应用按钮上的目标数量：“工程默认”“2 行”“3 个文本单元”“2 个片段”“这个容器”。 */
 export function targetCountText(targets: readonly AppearanceTarget[], model?: OrchestrationModel): string {
   const n = targets.length;
   const first = targets[0];
@@ -250,15 +248,15 @@ export function targetCountText(targets: readonly AppearanceTarget[], model?: Or
   }
 }
 
-/** 试样选项里的目标键（W7 设计 §2.7）：节点分成容器或组（group）和标记（mark）。 */
-export type SampleTargetKey = 'project' | 'branch' | 'line' | 'token' | 'clip' | 'group' | 'mark';
+/** 试样选项里的目标键（W7 设计 §2.7）：节点使用 group。 */
+export type SampleTargetKey = 'project' | 'branch' | 'line' | 'token' | 'clip' | 'group';
 
-export const SAMPLE_KEY_TEXT: Record<SampleTargetKey, string> = { project: '工程默认', branch: '来源', line: '行', token: '文本单元', clip: '片段', group: '容器或组', mark: '标记' };
+export const SAMPLE_KEY_TEXT: Record<SampleTargetKey, string> = { project: '工程默认', branch: '来源', line: '行', token: '文本单元', clip: '片段', group: '容器或组' };
 
-/** 目标在试样选项里对应的目标键；节点要看编排结构，还没读到时按容器或组。 */
-export function sampleKeyOf(target: AppearanceTarget | undefined, model?: OrchestrationModel): SampleTargetKey {
+/** 目标在试样选项里对应的目标键。 */
+export function sampleKeyOf(target: AppearanceTarget | undefined): SampleTargetKey {
   if (!target) return 'project';
-  if (target.kind === 'node') return model?.byId.get(target.nodeId)?.contentKind === 'textMark' ? 'mark' : 'group';
+  if (target.kind === 'node') return 'group';
   return target.kind;
 }
 

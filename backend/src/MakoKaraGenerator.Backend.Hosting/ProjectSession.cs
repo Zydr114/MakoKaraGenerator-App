@@ -400,13 +400,6 @@ public sealed partial class ProjectSession
                 case "orchestration.previewLeadInGeneration":
                 case "orchestration.applyLeadInGeneration":
                 case "orchestration.deleteLeadInAndExclude":
-                case "orchestration.addMark":
-                case "orchestration.setMarkText":
-                case "orchestration.reorderMarks":
-                case "orchestration.spaceMarks":
-                case "orchestration.setCountdownAppearance":
-                case "orchestration.setCountdownPresentation":
-                case "orchestration.setMarkAppearance":
                     TryPrepareLeadInEditing(before, request.Command, out after, out leadInResult,
                         out leadInGenerationResult, out BackendErrorResponse? leadInEditingError);
                     if (leadInEditingError is not null) return Finish(ProjectCommandExecutionResult.Rejected(leadInEditingError));
@@ -423,7 +416,7 @@ public sealed partial class ProjectSession
                     else { contentChangeSet = new([], [], [], [], false); changes = ProjectTimingChangeSet.None; }
                     break;
 
-                case "orchestration.createCountdown":
+                case "orchestration.setProgramLeadInStyle":
                 case "orchestration.createLeadIn":
                 case "orchestration.updateLeadIn":
                 case "orchestration.deleteLeadIn":

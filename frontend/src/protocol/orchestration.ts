@@ -6,16 +6,16 @@
 // 节点创建与同父复制（G20-B，合同 1.23.0，规范 §13.17）：组、自动布局容器、轮换容器；回执带 createdNodeIds。
 // 内部布局默认位置（G21-A，合同 1.21.0，规范 §13.12）与外层几何、布局设置、槽位动画、来源动画策略（G21-B，合同 1.22.0，规范 §13.13）。
 // 固定容器参考几何（G22-A，合同 1.22.0，规范 §13.14）：只读 GET，不是最终像素。
-// 倒计时容器与手工前奏（G23，合同 1.22.0，规范 §13.15）；单句局部变换（G24，合同 1.22.0，规范 §13.16）。
+// 单句局部变换（G24，合同 1.22.0，规范 §13.16）；程序与单条前奏的内联样式（合同 1.63.0）。
 // G20～G24 整体补齐（合同 1.24.0，规范 §13.18～§13.21）：布局类型切换、工程与单句进入动画、单句展示读取；
-// 前奏自动生成（设置、预演、选择应用、删除并排除）、标记增改排、倒计时与标记外观、附着方式；真实 Worker 同帧测量。
+// 前奏自动生成（设置、预演、选择应用、删除并排除）；真实 Worker 同帧测量。
 // 读模型不含最终外观或画布像素矩形；节点身份只用稳定 ID，不用数组位置。
 // 1.17.0 起每个歌词来源都有程序（R4）：还没写进工程的来源返回确定的隐含程序。
 
 import type { BackendDiagnostic } from './common';
 import type { Revision } from './int64';
 import type { RenderBackend } from './preview';
-import type { StaticMaterial, StyleAppearance, StyleChange, StyleMaterial, StyleSungAppearance, StyleTypography } from './style';
+import type { StaticMaterial, StyleAppearance, StyleMaterial, StyleSungAppearance, StyleTypography } from './style';
 
 /**
  * 锚点（后端枚举名）。写入只接受这六个（大小写不敏感，回读是标准名）；读模型按字符串处理，未知值原样显示。
@@ -75,53 +75,7 @@ export interface OrchestrationLayout {
   slotAnimation?: SlotAnimation | null;
 }
 
-/** 前奏提示容器图形种类（1.54.0）。 */
-export type CountdownShapeKind = 'Text' | 'Circle' | 'SteppedBars' | 'Capsule' | 'Diamond' | 'Star' | 'CustomSvg';
-
-/** 自定义内联 SVG 着色模式（1.54.0）。 */
-export type CountdownSvgColorMode = 'SilhouetteStyle' | 'OriginalColor';
-
-/** 前奏提示标记图形定义（1.54.0）；仅当 kind 为 CustomSvg 时 svgXml 为非 null 静态内联 SVG。 */
-export interface CountdownShapeSpec {
-  kind: CountdownShapeKind;
-  barMinHeightRatio: number;
-  svgXml: string | null;
-  svgColorMode: CountdownSvgColorMode;
-}
-
-/** 前奏提示容器动画曲线与时间切换方式（1.54.0）。 */
-export type CountdownAnimationMode = 'DiscreteSteps' | 'BlinkThenWipeFill' | 'BlinkThenErase';
-
-/** 前奏提示组动画配置（1.54.0）。 */
-export interface CountdownAnimationSpec {
-  mode: CountdownAnimationMode;
-  blinkRatio: number;
-  blinkCount: number;
-  featherRatio: number;
-}
-
-/**
- * 内容节点的有限投影（1.22.0）：倒计时容器（contentKind=countdownSequence）给 markNodeIds、attachmentMode、
- * appearance、shape、animation；文字标记（contentKind=textMark）给 text 与 appearanceOverride。不开放任意内容。
- */
-export interface OrchestrationContent {
-  markNodeIds?: string[];
-  text?: string | null;
-  attachmentMode?: string | null;
-  /** 倒计时容器的完整外观（1.24.0）。 */
-  appearance?: SceneTextAppearance | null;
-  /** 标记本层的外观覆盖（1.24.0）：与静态样式的属性修改同形，空数组表示没有覆盖。 */
-  appearanceOverride?: StyleChange[];
-  /** 倒计时容器的图形与内联 SVG 配置（1.54.0）。 */
-  shape?: CountdownShapeSpec | null;
-  /** 倒计时容器的闪烁与渐进动画配置（1.54.0）。 */
-  animation?: CountdownAnimationSpec | null;
-}
-
-/**
- * 倒计时容器的外观（1.24.0，1.50.0 起两态）：待唱（pending）与已过（elapsed，描边、阴影、辉光可跟随待唱）、不透明度。
- * 写入时不能用包材质（M = StaticMaterial）。
- */
+/** 前奏的独立双态外观。写入时只接受静态材质。 */
 export interface SceneTextAppearance<M = StyleMaterial> {
   typography: StyleTypography;
   pending: StyleAppearance<M>;
@@ -130,8 +84,74 @@ export interface SceneTextAppearance<M = StyleMaterial> {
   opacity: number;
 }
 
-/** 前奏提示组的附着方式（1.24.0；1.54.0 新增首字上方附着）：固定在父级、跟着目标句文字，或置于目标句首字上方（避让注音）。 */
-export type LeadInAttachmentMode = 'FixedParent' | 'CueTargetText' | 'CueTargetAboveStart';
+export type LeadInPosition = 'InlinePrefix' | 'AboveStart' | 'AboveCenter';
+export type LeadInSizeMode = 'Auto' | 'FixedPx';
+export type LeadInRetentionMode = 'StayWithLine' | 'DismissAtStart';
+export type LeadInShapeKind = 'VolumeBars' | 'Circle' | 'RoundedRect' | 'Capsule' | 'Diamond' | 'Star' | 'MusicNote' | 'Text' | 'CustomSvg';
+export type LeadInSvgColorMode = 'SilhouetteStyle' | 'OriginalColor';
+export type LeadInVerticalAlign = 'Top' | 'Center' | 'Bottom';
+export type LeadInAnimationMode = 'BlinkThenStepFill' | 'BlinkThenWipeFill' | 'ExtinguishFade' | 'ExtinguishSlide' | 'BlinkThenErase' | 'DiscreteSteps';
+export type LeadInDirection = 'LeftToRight' | 'RightToLeft';
+export type LeadInAppearanceMode = 'Auto' | 'Custom';
+
+export interface LeadInPlacementSpec {
+  position: LeadInPosition;
+  gapMode: LeadInSizeMode;
+  gapPx: number;
+  offsetXPx: number;
+  offsetYPx: number;
+}
+
+export interface LeadInShapeSpec {
+  kind: LeadInShapeKind;
+  count: number;
+  sizeMode: LeadInSizeMode;
+  sizeRatio: number;
+  fixedSizePx: number;
+  spacingRatio: number;
+  heightRatio: number;
+  columnWidthRatio: number;
+  verticalAlign: LeadInVerticalAlign;
+  cornerRadiusRatio: number;
+  markTexts: string[];
+  svgXml: string | null;
+  svgColorMode: LeadInSvgColorMode;
+}
+
+export interface LeadInAnimationSpec {
+  mode: LeadInAnimationMode;
+  direction: LeadInDirection;
+  flashCount: number;
+  flashDurationRatio: number;
+  flashMinOpacity: number;
+  flashTransitionRatio: number;
+  featherRatio: number;
+  extinguishTransitionRatio: number;
+  slideAngleDeg: number;
+  slideDistancePx: number;
+  waitingTimeUs: string;
+  timeOffsetUs: string;
+}
+
+export interface LeadInAppearanceSpec<M = StyleMaterial> {
+  mode: LeadInAppearanceMode;
+  custom: SceneTextAppearance<M> | null;
+  opacity: number;
+}
+
+export interface LeadInEffectPolicy {
+  participateInTextEffects: boolean;
+  syncSingingEmphasis: boolean;
+}
+
+export interface LeadInStyleSpec<M = StyleMaterial> {
+  placement: LeadInPlacementSpec;
+  retention: LeadInRetentionMode;
+  shape: LeadInShapeSpec;
+  animation: LeadInAnimationSpec;
+  appearance: LeadInAppearanceSpec<M>;
+  effects: LeadInEffectPolicy;
+}
 
 export interface OrchestrationNode {
   id: string;
@@ -142,8 +162,6 @@ export interface OrchestrationNode {
   referenceRect: OrchestrationReferenceRect;
   /** 只有歌词容器有内部布局。 */
   layout?: OrchestrationLayout | null;
-  contentKind?: string | null;
-  content?: OrchestrationContent | null;
 }
 
 /**
@@ -168,7 +186,7 @@ export interface OrchestrationClip {
 }
 
 /**
- * 前奏提示（G23，1.22.0）：目标句之前 durationUs 微秒，用 indicatorContainerId 指向的倒计时容器提示。
+ * 目标句的前奏提示，时长以 Int64 微秒字符串表示。
  * origin 是后端枚举名（手工建的是 Manual）；能算出时间时带 startUs／endUs。
  */
 export interface OrchestrationLeadIn {
@@ -176,11 +194,11 @@ export interface OrchestrationLeadIn {
   name?: string | null;
   enabled: boolean;
   targetLineId: string;
-  indicatorContainerId: string;
   durationUs: string;
   origin: string;
   startUs?: string;
   endUs?: string;
+  styleOverride?: LeadInStyleSpec | null;
 }
 
 /** 来源的动画策略（后端枚举名）；null 表示按来源角色解释。 */
@@ -188,14 +206,13 @@ export type ProgramAnimationPolicy = 'Karaoke' | 'Static' | 'FollowPrimary';
 
 /**
  * 前奏自动生成的设置（1.24.0）：开头、长间奏两类，间奏阈值与提示时长是 Int64 微秒字符串（时长为正），
- * indicatorContainerId 必须出现（可为 null），excludedLineIds 最多 1000 个、属于这个来源。
+ * excludedLineIds 最多 1000 个、属于这个来源。
  */
 export interface LeadInGenerationSettings {
   includeOpening: boolean;
   includeLongGaps: boolean;
   gapThresholdUs: string;
   durationUs: string;
-  indicatorContainerId: string | null;
   excludedLineIds: string[];
 }
 
@@ -214,6 +231,8 @@ export interface OrchestrationProgram {
   leadIns?: OrchestrationLeadIn[];
   /** 前奏自动生成的设置（1.24.0 起总是出现，null 是没有设置）。 */
   leadInGeneration?: LeadInGenerationSettings | null;
+  /** 1.63.0 始终返回该字段。 */
+  leadInStyle?: LeadInStyleSpec | null;
 }
 
 export interface ProjectOrchestrationResponse {
@@ -293,7 +312,7 @@ export type CreateNodeKind = 'group' | 'auto' | 'slotSequence';
  * setNode：只改名，null 清除。reparent：parentId null 是根层，后端保持世界外观。
  * reorderChildren：orderedIds 必须是该父级全部直接子节点各一次；parentId null 是根层。
  * addSlot：给轮换容器追加空槽位，slotId 由前端给出（重复 IdentityConflict）。
- * removeNode：删除节点与子树；仍被程序根、默认容器、片段或前奏引用时拒绝，不隐式改绑。
+ * removeNode：删除节点与子树；仍被程序根、默认容器或片段引用时拒绝，不隐式改绑。
  * reorderSlots：轮换容器的全部槽位各一次。
  * createNode：parentId null 是画布根层，否则必须是普通组；group／auto 的 slotCount 是 null，slotSequence 是 1～64。
  * copySubtree：同父复制整个子树，name null 清除副本根的名称；不复制歌词、程序、默认归属、片段、前奏、预设分配。
@@ -328,44 +347,25 @@ export type OrchestrationPropertiesCommand =
    * 1.24.0：切换布局类型。Auto 要求 slotIds 为空、newSlotCount 为 0（槽位节点保留，只去掉布局引用和槽位动画）；
    * SlotSequence 的 slotIds 是现有的直属普通子节点，加上 newSlotCount 个由后端新建的槽位，合计 1～64。
    */
-  | { type: 'orchestration.setLayoutKind'; containerId: string; kind: LayoutKind; slotIds: string[]; newSlotCount: number }
-  /** 1.24.0：前奏提示组的附着方式；containerId 必须是这个前奏的提示组。改成跟随文字时后端用真实 Worker 测量；同方式是 no-op。 */
-  | { type: 'orchestration.setLeadInAttachment'; branchId: string; leadInId: string; containerId: string; mode: LeadInAttachmentMode };
+  | { type: 'orchestration.setLayoutKind'; containerId: string; kind: LayoutKind; slotIds: string[]; newSlotCount: number };
 
-/** 前奏的可编辑字段：全部必填，name 可为 null；durationUs 是正 Int64 微秒字符串。 */
+/** 前奏的完整可编辑字段。styleOverride 为 null 时继承程序样式。 */
 export interface LeadInFields {
   branchId: string;
   leadInId: string;
   name: string | null;
   targetLineId: string;
-  indicatorContainerId: string;
   durationUs: string;
   enabled: boolean;
+  styleOverride: LeadInStyleSpec<StaticMaterial> | null;
 }
 
-/**
- * 前奏命令（G23）。createCountdown：在普通组 parentId 下新建倒计时容器（count 为 1～64 个标记），name null 用默认名。
- * createLeadIn：leadInId 由前端给出；目标是这个来源的真实歌词行，提示容器是同一程序根下的倒计时容器。新建的 origin 是 Manual。
- * updateLeadIn：完整替换；真实变化按后端规则转为 Manual。deleteLeadIn：只删前奏，保留提示容器。
- * 失败：SourceMissing、IdentityConflict、TargetStale、ContainerInvalid、LeadInTimeConflict、PresentationInvalid。
- */
 export type OrchestrationLeadInCommand =
-  | { type: 'orchestration.createCountdown'; parentId: string; name: string | null; count: number }
+  | { type: 'orchestration.setProgramLeadInStyle'; branchId: string; style: LeadInStyleSpec<StaticMaterial> }
   | ({ type: 'orchestration.createLeadIn' } & LeadInFields)
   | ({ type: 'orchestration.updateLeadIn' } & LeadInFields)
   | { type: 'orchestration.deleteLeadIn'; branchId: string; leadInId: string }
-  /** 1.24.0：删除前奏，并把目标句加进自动生成的排除列表。 */
-  | { type: 'orchestration.deleteLeadInAndExclude'; branchId: string; leadInId: string }
-  /** 1.24.0：标记。text 非空白、最多 4096 个 UTF-16 单元；新标记的 ID 由后端生成。删除标记用 removeNode。 */
-  | { type: 'orchestration.addMark'; containerId: string; text: string }
-  | { type: 'orchestration.setMarkText'; nodeId: string; text: string }
-  /** 1.24.0：完整的标记顺序（最多 64 个）；spaceMarks 按后端规则均匀排列。 */
-  | { type: 'orchestration.reorderMarks'; containerId: string; orderedIds: string[] }
-  | { type: 'orchestration.spaceMarks'; containerId: string }
-  /** 1.24.0：倒计时容器的完整外观；标记本层的完整覆盖（最多 34 项，不能改擦除、缩放、垂直中心、水平对齐，空数组清除）。1.54.0：设置倒计时提示组图形／SVG 与动画。 */
-  | { type: 'orchestration.setCountdownAppearance'; containerId: string; appearance: SceneTextAppearance<StaticMaterial> }
-  | { type: 'orchestration.setCountdownPresentation'; containerId: string; shape: CountdownShapeSpec | null; animation: CountdownAnimationSpec | null }
-  | { type: 'orchestration.setMarkAppearance'; nodeId: string; changes: StyleChange[] };
+  | { type: 'orchestration.deleteLeadInAndExclude'; branchId: string; leadInId: string };
 
 /**
  * 前奏自动生成（1.24.0，规范 §13.19）。setLeadInGeneration：保存设置（null 清除），不会自动生成。
@@ -466,13 +466,11 @@ export interface OrchestrationPropertiesCommandResult {
   changed: boolean;
 }
 
-/** 前奏命令的结果（G23）：createCountdown 给 indicatorContainerId 与 markNodeIds；前奏操作给 branchId／leadInId／indicatorContainerId。 */
+/** 程序样式的回执仅标记来源，单条前奏操作同时标记前奏 ID。 */
 export interface OrchestrationLeadInCommandResult {
   operation: string;
   branchId?: string;
   leadInId?: string;
-  indicatorContainerId?: string;
-  markNodeIds?: string[];
   changed: boolean;
 }
 
@@ -519,7 +517,7 @@ export interface LeadInGenerationDiagnostic {
 export interface LeadInGenerationCommandResult {
   operation: string;
   branchId: string;
-  settings?: LeadInGenerationSettings | null;
+  settings?: LeadInGenerationSettings;
   candidates: LeadInGenerationCandidate[];
   diagnostics: LeadInGenerationDiagnostic[];
   selectedLineIds: string[];
@@ -617,13 +615,13 @@ export interface SceneMeasurementRequest {
 }
 
 /**
- * 一个测量元素：容器、槽位、行、注音或标记。worldCorners 是实际墨迹的角点（容器可含多组后代四角，没有墨迹时为空）；
+ * 一个测量元素：容器、槽位、行或注音。worldCorners 是实际墨迹的角点（容器可含多组后代四角，没有墨迹时为空）；
  * fixedReference 是持久的固定参考框，editReference 是编辑用的父参考。representative 表示 layout 模式合成的代表行。
  */
 export interface SceneMeasurementElement {
   id: string;
   parentId?: string;
-  kind: 'container' | 'slot' | 'line' | 'ruby' | 'mark' | (string & {});
+  kind: 'container' | 'slot' | 'line' | 'ruby' | (string & {});
   branchId?: string;
   lineId?: string;
   tokenId?: string;

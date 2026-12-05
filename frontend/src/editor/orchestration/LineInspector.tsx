@@ -41,7 +41,7 @@ export function LineInspector(props: {
   session: EditorSession;
   actions: LineActions;
   /** 来源不支持前奏时是 undefined（不显示前奏一项）。 */
-  leadIns: { block: string | undefined; onAdd: (lineId: string) => void; onSelect: (leadIn: OrchestrationLeadIn) => void } | undefined;
+  leadIns: { block: string | undefined; busy: boolean; onAdd: (lineId: string) => void; onSelect: (leadIn: OrchestrationLeadIn) => void } | undefined;
   onSeek: (us: number) => void;
 }) {
   const { model, program, line, lines, actions, presentation } = props;
@@ -93,6 +93,7 @@ export function LineInspector(props: {
               <span>
                 有前奏：{secondsText(leadIn.durationUs)}
                 {leadIn.enabled ? '' : '（已停用）'}
+                {leadIn.styleOverride ? ' · 独立样式' : ''}
               </span>
               <Button variant="text" size="sm" onPress={() => props.leadIns!.onSelect(leadIn)}>
                 查看前奏
@@ -101,7 +102,7 @@ export function LineInspector(props: {
           ) : (
             <>
               <div className="row-actions">
-                <Button variant="text" size="sm" icon="add" isDisabled={!!leadInBlock} onPress={() => props.leadIns!.onAdd(line.id)}>
+                <Button variant="text" size="sm" icon="add" isDisabled={!!leadInBlock || props.leadIns.busy} onPress={() => props.leadIns!.onAdd(line.id)}>
                   为这一句添加前奏…
                 </Button>
               </div>

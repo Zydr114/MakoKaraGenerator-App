@@ -14,8 +14,8 @@ public sealed class PresetSnapshotRuntimeEquivalenceTests
     [Theory]
     [InlineData("node", 13_000_000L, false)] [InlineData("node", 13_000_000L, true)]
     [InlineData("clip", 40_500_000L, false)] [InlineData("clip", 40_500_000L, true)]
-    [InlineData("mark", 10_000_000L, false)] [InlineData("mark", 10_000_000L, true)]
-    public async Task 真实Runtime固定预设解码保节点片段标记上下文及反事实像素(string applicationId, long time, bool transparent)
+    [InlineData("lead-in-line", 38_500_000L, false)] [InlineData("lead-in-line", 38_500_000L, true)]
+    public async Task 真实Runtime固定预设解码保节点片段前奏上下文及反事实像素(string applicationId, long time, bool transparent)
     {
         AssertFixedFont();
         using TemporaryDirectory temp = new(); using FfmpegVideoFrameProvider videos = new();
@@ -46,7 +46,7 @@ public sealed class PresetSnapshotRuntimeEquivalenceTests
             var id = decoded.PresetApplications.Items.Single(item => item.Id == "node").Target.Id!;
             Assert.Contains(scene.Lines, line => PresetSceneStyleProjection.NodePath(decoded, line.ElementId, scene).Contains(id));
         }
-        if (applicationId == "mark") Assert.NotEmpty(scene.LeadIns);
+        if (applicationId == "lead-in-line") Assert.NotEmpty(scene.LeadIns);
     }
 
     private static void AssertFixedFont()

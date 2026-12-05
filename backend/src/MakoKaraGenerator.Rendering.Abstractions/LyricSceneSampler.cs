@@ -57,6 +57,8 @@ public sealed record SceneLineSample
     public SceneDisplayPhase DisplayPhase { get; init; }
     /// <summary>本句装载关联的前奏身份，起唱后继续保留。</summary>
     public string? CueId { get; init; }
+    /// <summary>当前可见的行内前奏。</summary>
+    public SceneLineLeadIn? LeadIn { get; init; }
 }
 
 /// <summary>分支与动态布局的纯时间重建；预览和导出调用同一入口。</summary>

@@ -285,7 +285,8 @@ public sealed class PreparedStyleFrameTests
     [InlineData(true)]
     public async Task 前奏父组槽位和入场alpha下基字注音共用外观而邻句保持原样(bool slots)
     {
-        var project = LeadInFixture.Create(slots); var tree = project.LyricPresentation;
+        var project = LeadInFixture.Create(slots, style: LeadInStyleSpec.VolumeBars with { Appearance = new()
+            { Mode = LeadInAppearanceMode.Custom, Custom = SceneTextAppearance.FromStyle(LyricStyle.Default) } }); var tree = project.LyricPresentation;
         var root = tree.FindNode(tree.FindProgram("primary")!.RootContainerId)!;
         tree = tree with { Nodes = tree.Nodes.Replace(root, root with { Placement = ScenePlacement.Create(new(.54, .43), rotationDegrees: 17, scale: .9) }),
             LineOverrides = tree.LineOverrides.Add(new() { BranchId = "primary", LineId = "first", LocalTransform = new() { OffsetXRatio = .02, OffsetYRatio = -.03, RotationDegrees = 9, Scale = .85 } }) };

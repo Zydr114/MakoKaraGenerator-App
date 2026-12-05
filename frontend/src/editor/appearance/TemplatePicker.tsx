@@ -49,7 +49,7 @@ export function TemplatePicker(props: {
   open: boolean;
   /** 目标在试样选项里的键：按它判断模板适不适用。 */
   targetKind: SampleTargetKey;
-  /** “2 行”“这个前奏提示组”。 */
+  /** “2 行”“这个容器”。 */
   countText: string;
   targetPath: string;
   /** 工程里的来源：来源输入从这里选。 */

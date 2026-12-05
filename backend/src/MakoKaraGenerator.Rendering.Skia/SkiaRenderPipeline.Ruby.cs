@@ -13,7 +13,7 @@ public sealed partial class SkiaRenderPipeline
 {
     private void DrawRuby(SKCanvas canvas, IReadOnlyList<RubyLayout> ruby, LyricFrameSample sample,
         LyricLine line, LyricStyle lineStyle, Composition composition, float origin, float baseline, bool antialias, LyricStyle? familyStyle = null,
-        CapturePaint? capture = null, ImmutableArray<int> drawUnitIndices = default)
+        CapturePaint? capture = null, ImmutableArray<int> drawUnitIndices = default, LineSpan? lineSpan = null)
     {
         if (familyStyle is not null && HasGlow(familyStyle) || familyStyle is null && (HasGlow(lineStyle)
             || ruby.Any(entry => line.Tokens[entry.TokenIndex].StyleOverride is { Glow.IsSet: true } or { Sung.Glow.IsSet: true })))
@@ -100,7 +100,7 @@ public sealed partial class SkiaRenderPipeline
                             sung ? style.SungFill.Color : style.UnsungFill.Color,
                             sung ? style.SungFill.Gradient : style.UnsungFill.Gradient,
                             style, composition, antialias, drawUnitIndices, capture, sungPass: sung, rubyGlyph: true,
-                            lineSpan: new LineSpan(origin, entry.BaseWidth));
+                            lineSpan: lineSpan ?? new LineSpan(origin, entry.BaseWidth));
                 }
             }
         }

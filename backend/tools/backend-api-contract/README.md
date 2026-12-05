@@ -1,12 +1,11 @@
 # 冻结 API 合同生成与校验
 
-当前工具目标为 **合同 1.62.0／产品 0.120.4／HTTP 协议 1**（2026-12-04），生产源码基线 `b5d4d71464a142cbc0e49806870526a5adb77e77`，单一真值源产物位于 `backend/web/`：
+当前工具目标为 **合同 1.63.0／产品 0.121.0／HTTP 协议 1**（2026-12-05）。生产源码基线为 `0e5285f42e3ccb3f01088a2f17bb92721c9512b1`，冻结产物位于 [backend/web](../../web/api-index.md)。
 
-- 同步清理已下线的 12 条历史路由（5 条无版本兼容别名、5 条 `/api/v1/recovery-jobs*`、`POST /api/v1/project-sessions/{id}/edit-previews`、`POST /api/v1/project-sessions/{id}/resources/package-asset`）与已清退的独立 `project-image-*` 来源 profile（`project-image-preview-v1`、`project-image-validation-v1`、`project-image-export-v1`）；
-- 移除 5 个未导入孤立脚本、28,126 行历史语料归档 `style_v2_legacy_cases.json` 以及向历史版本倒推还原的 SHA-256 门禁；
-- `freeze.py` 保留纯正向模块化 fixture 刷新、CLR 反射核对、Server 路由 100% 双向匹配及 `backend/web/` 产物指纹；
-- `validate.py` 校验当前冻结的 OpenAPI 3.1 结构、全部内部 `$ref`、全部 Draft 2020-12 schema、全部示例（3,908 例，其中 2,780 个反例），以及 `contract-manifest.json` 的版本与产物 SHA-256。工具支持 `--http-log` 和 `--report`。
-- 当前合同包含 **103 个路径、115 个显式方法、688 个 schema 和 104 种工程命令**。工程命令数取自 `ProjectCommandDtoInput.oneOf`，生成时核对 `discriminator.mapping` 的条目数。
+- Schema v36 将前奏保存在歌词显示程序中。`orchestration.setProgramLeadInStyle` 更新完整程序样式，创建和修改前奏时必须显式提供可空的 `styleOverride`。`leadInStyle` 与 `styleOverride` 始终出现在对应的读模型上。
+- 九种容器倒计时、附着和标记命令随旧 DTO 退役。生成设置通过 `excludedLineIds` 控制排除，同帧测量只返回 `container`、`slot`、`line`、`ruby`。
+- 当前合同包含 **103 个路径、115 个显式方法、685 个 schema 和 96 种工程命令**。命令计数由 `ProjectCommandDtoInput.oneOf` 和 `discriminator.mapping` 核对。编排命令另外与 `ServerEndpoints.cs` 发布的能力双向匹配。
+- `validate.py` 校验 OpenAPI 3.1、全部内部 `$ref`、Draft 2020-12 schema、全量正反例和五个产物 SHA-256。工具支持 `--http-log` 和 `--report`。
 
 ## 检查当前合同
 
@@ -29,7 +28,7 @@ python3 backend/tools/backend-api-contract/validate.py \
 
 `freeze.py` 默认处于 `--check` 只读检查模式，不修改任何冻结文件。检查内容：
 
-- 编译 `MakoKaraGenerator.Backend.Contracts` 后通过 `ContractMetadata.csproj` 反射真实属性类型、可空性、枚举、构造默认值与严格未知字段标记，再按显式公共路由图递归生成 schema，排除私有 Worker 协议。
+- 编译 `MakoKaraGenerator.Backend.Contracts` 后通过 `ContractMetadata.csproj` 反射属性类型、可空性、枚举、构造默认值、null 序列化标记和严格未知字段标记，再按显式公共路由图递归生成 schema，排除私有 Worker 协议。
 - 将 `ServerEndpoints*.cs` 中全部 `MapGet`/`MapPost`/`MapPut`/`MapDelete`/`MapMethods` 与 `freeze.py` 路由表做 100% 双向比较，未识别或遗漏的路由直接失败。
 - 将重新生成的 OpenAPI、路由清单、示例和 manifest 与磁盘文件逐字节比较。manifest 的 SHA-256 仅覆盖 `backend/web/` 下的 `openapi.json`、`api-index.md`、`examples.json`、`api-contract.md` 和 `frontend-workflows.md`。
 
@@ -91,7 +90,7 @@ manifest精确固定库Application用例、原repository/commit lease、Core索�
 
 ## 基础编排后续切片（0.92 / 合同1.22）
 
-`orchestration_properties_schema.py` 在当前Contracts反射之后审阅G21-B四种属性/动画命令、G23四种手工前奏/提示容器命令、G24单句微调命令，并剔除所有继承自ProjectCommandDto的无关wire槽。每种命令独立strict字段集合；名称/配置的显式null与缺失分离。三动画通道及十四个SlotAnimation字段完整替换，Int64字符串边界/前导零经独立schema覆盖，通用时间overlay保留已审阅的精确规则。
+该历史批次在 Contracts 反射后审阅 G21-B 四种属性/动画命令、当时的 G23 前奏命令与 G24 单句微调命令，并剔除所有继承自ProjectCommandDto的无关wire槽。每种命令独立strict字段集合；名称/配置的显式null与缺失分离。三动画通道及十四个SlotAnimation字段完整替换，Int64字符串边界/前导零经独立schema覆盖，通用时间overlay保留已审阅的精确规则。
 
 新增两个GET为geometry与line-local-transform；查询唯一必填、未知项拒绝、预算与read capability固定在操作上。geometry固定referenceKind与finalPixelGeometry，四角恰好四项；line transform及layout.slotAnimation的JsonIgnore(Never)字段在响应中required且可null。`orchestration_properties_fixtures.py`生成独立正反例，覆盖九命令/外层envelope、继承槽拒绝、完整动画/通道、Int64、所有六anchor、两GET query/response、leadIns/content与required-null。validate额外校验62命令discriminator、两GET required query/capability、const和required-null，不用反射替代行为审阅。
 

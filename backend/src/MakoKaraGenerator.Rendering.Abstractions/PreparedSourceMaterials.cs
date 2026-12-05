@@ -73,7 +73,7 @@ public sealed class PreparedSourceMaterials
         var loaded = scene.Lines.ToDictionary(static line => line.BindingId!, StringComparer.Ordinal);
         foreach (var geometry in scene.TokenGeometries)
             Add(new ImageEffectTarget.Token(geometry.WithRuby),
-                PresetSceneStyleProjection.LyricsForBinding(_snapshot, loaded[geometry.WithRuby.BindingId.Value], geometry.WithRuby.TokenId.Value, scene, _resolver));
+                TokenSource(loaded[geometry.WithRuby.BindingId.Value], geometry.WithRuby.TokenId, scene));
         foreach (var geometry in scene.MarkGeometries)
             Add(new ImageEffectTarget.Mark(geometry.Target),
                 PresetSceneStyleProjection.Mark(_snapshot, geometry.Target.NodeId.Value, scene, _resolver));
@@ -93,14 +93,30 @@ public sealed class PreparedSourceMaterials
         if (binding.Owner is not PreparedMaterialOwner.Source source) return false;
         PresetStyleResolution? resolution = binding.Target switch
         {
-            ImageEffectTarget.Token token when scene.TokenGeometries.FirstOrDefault(item => item.WithRuby == token.Target) is { } geometry
-                => PresetSceneStyleProjection.LyricsForBinding(_snapshot, scene.Lines.Single(line => line.BindingId == token.Target.BindingId.Value), token.Target.TokenId.Value, scene, _resolver),
+            ImageEffectTarget.Token token when scene.TokenGeometries.Any(item => item.WithRuby == token.Target)
+                => TokenSource(scene.Lines.Single(line => line.BindingId == token.Target.BindingId.Value), token.Target.TokenId, scene),
             ImageEffectTarget.Mark mark when scene.MarkGeometries.Any(item => item.Target == mark.Target)
                 => PresetSceneStyleProjection.Mark(_snapshot, mark.Target.NodeId.Value, scene, _resolver),
             _ => null,
         };
         var reference = resolution is null ? null : Reference(resolution, binding.Slot);
         return reference == source.Reference && reference is not null && Resolve(reference.Material) == binding.Material;
+    }
+
+    private PresetStyleResolution TokenSource(SceneLineSample line, TokenId tokenId, SceneFrame scene)
+    {
+        if (line.LeadIn is not { } leadIn || !LeadInSyntheticTokenId.IsSynthetic(tokenId.Value)
+            || !leadIn.Units.Any(unit => unit.SyntheticTokenId == tokenId.Value))
+            return PresetSceneStyleProjection.LyricsForBinding(_snapshot, line, tokenId.Value, scene, _resolver);
+
+        if (leadIn.Style.Appearance.Mode == LeadInAppearanceMode.Auto)
+            return LeadInStyleResolver.InheritedAppearance(_snapshot, line.Frame.Line!, line, scene, _resolver);
+
+        var program = _snapshot.LyricPresentation.FindProgram(leadIn.BranchId)!;
+        var cue = program.LeadIns.First(item => item.Id == leadIn.CueId);
+        string path = "lyricPresentation.programs." + program.Id + (cue.StyleOverride is null ? ".leadInStyle"
+            : ".leadIns." + cue.Id + ".styleOverride") + ".appearance.custom";
+        return _resolver.ResolveMark(leadIn.Style.Appearance.Custom!.ToLyricStyle(), path, null, path, []);
     }
 
     private SourceMaterialReference? Reference(PresetStyleResolution resolution, PreparedMaterialSlot slot)

@@ -17,9 +17,13 @@ internal static class CursorTransitionProjection
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var tokens = line.TokenIds.Select(content.GetToken).Where(static token => token.TimeRange is not null).ToArray();
-                Segment[] segments = tokens.Length == 0
-                    ? line.TimeRange is { } range ? [new(line, range, null)] : []
-                    : [.. tokens.Select(token => new Segment(line, token.TimeRange!.Value, token.Id))];
+                var lyrics = tokens.Where(static token => !LeadInSyntheticTokenId.IsSynthetic(token.Id.Value)).ToArray();
+                // Source order is visual order. In a right-to-left cue the cursor visits the prefix in reverse.
+                var prefix = tokens.Where(static token => LeadInSyntheticTokenId.IsSynthetic(token.Id.Value))
+                    .OrderBy(static token => token.TimeRange!.Value.StartUs);
+                Segment[] segments = [.. prefix.Concat(lyrics).Select(token => new Segment(line, token.TimeRange!.Value, token.Id))];
+                if (lyrics.Length == 0 && line.TimeRange is { } range)
+                    segments = [.. segments, new Segment(line, range, null)];
                 if (segments.Length == 0) { FlushGroup(); previousGroup = []; continue; }
                 if (group.Count != 0 && group[0][0].Range.StartUs != segments[0].Range.StartUs) FlushGroup();
                 group.Add(segments);
@@ -51,7 +55,12 @@ internal static class CursorTransitionProjection
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!sources.TryGetValue(timeUs, out var result))
-                sources.Add(timeUs, result = [.. PlaybackProjection.GetSources(snapshot, LyricSceneSampler.SampleFrame(snapshot, timeUs, cancellationToken))]);
+            {
+                var scene = LyricSceneSampler.SampleFrame(snapshot, timeUs, cancellationToken);
+                result = [.. PlaybackProjection.GetSources(snapshot, scene),
+                    .. LeadInCursorProjection.Current(scene).Select(cursor => (cursor.TrackId, cursor.Identity))];
+                sources.Add(timeUs, result);
+            }
             return result;
         }
     }

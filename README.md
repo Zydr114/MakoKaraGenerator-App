@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/.mkfx_Samples-24_官方特效包-7C5CFF?style=flat-square&logo=sparkles&logoColor=white" alt="官方 MKFX 示例仓库" />
   </a>
   <a href="https://github.com/Zydr114/MakoKaraGenerator-App/releases">
-    <img src="https://img.shields.io/badge/Version-v0.120.4-1F6FEB?style=flat-square" alt="当前版本 v0.120.4" />
+    <img src="https://img.shields.io/badge/Version-v0.121.0-1F6FEB?style=flat-square" alt="当前版本 v0.121.0" />
   </a>
   <img src="https://img.shields.io/badge/Platform-Windows_x64_%7C_Linux_x64_%7C_Web-2DA44E?style=flat-square" alt="支持平台" />
   <a href="LICENSE">
@@ -64,7 +64,7 @@
 | --- | --- | --- |
 | **1. 工程与导入** | 独立 `.mkgproj` 工程目录与备份恢复；导入音频与 ASS / TTML（兼容 AMLL）/ ELRC / LRC / SRT / VTT / UltraStar 时即时波形与注音预检 | [新建工程与素材导入](https://mako.talium.site/getting-started/first-project/) |
 | **2. 逐字打轴** | 微秒级时间轴、`J`/`K` 轮指连打、`Q`/`W` 保调变速、字素级无损 Diff 全文快编、日语自动注音与 `F2` 原地注音浮窗 | [歌词工作区与三种模式](https://mako.talium.site/lyrics/workspace-and-modes/) |
-| **3. 画面编排** | 层级化场景结构树、经典卡拉 OK 双行轮换槽位状态机、片段（Clip）分轨上下文保持、自动前奏倒计时提示（支持自定义 SVG） | [画面编排系统](https://mako.talium.site/orchestration/concepts/) |
+| **3. 画面编排** | 层级化场景结构树、经典卡拉 OK 双行轮换、片段（Clip）分轨上下文保持、Schema v36 行首内联前奏模块（默认音量柱，支持 9 种图形、6 种动画模式及文字特效联动） | [画面编排系统](https://mako.talium.site/orchestration/concepts/) |
 | **4. 样式与特效** | 未唱 / 已唱双态、4 层渐变描边、硬边/渐变阴影与静态外辉光、开关式五层模板继承（`.mktpl`）及 C# 14 + ImageGraph + SkSL 特效引擎（`.mkfx`） | [样式继承](https://mako.talium.site/styling/inheritance/) · [`.mkfx` 入门](https://mako.talium.site/authoring/mkfx-overview/) |
 | **5. 预览与导出** | Skia + Vulkan GPU 实时预览；导出带音轨 **MP4（H.264）** 或完整半透明通道 **MOV（ProRes 4444）**，支持导出前自动检查与 600 帧正式验证 | [视频导出与透明通道指南](https://mako.talium.site/reference/video-export/) |
 
@@ -106,7 +106,7 @@
 ### 3. 可视化画面结构与多槽位卡拉 OK 编排（编排页）
 
 - **层级化画面结构树**（详见文档：[编排核心概念与画面结构树](https://mako.talium.site/orchestration/concepts/)）：自由构建普通组、自动布局容器与**卡拉 OK 轮换槽位容器（`SlotSequence`）**，自定义槽位数量、排列方向、间距与调度策略（揭示时机、可见行数上限、冲突处理与滞留策略），让连续演唱的两行歌词自然交替预显。
-- **片段（Clip）分轨与前奏提示**：可将副歌、合唱或过场段落划为独立**片段**并指派到指定容器，同时自动保持前后句轮换节奏上下文；支持按开场与长间奏阈值**自动生成前奏倒计时提示**，内置圆点、阶梯柱、胶囊、菱形、星形、文字及**自定义内联 SVG** 等 7 种图形与首字上方自动避让注音附着模式。
+- **片段（Clip）分轨与前奏提示**：可将副歌、合唱或过场段落划为独立**片段**并指派到指定容器，同时保持前后句的轮换节奏。Schema v36 的前奏模块可按开场与长间奏阈值自动生成提示，默认在行首内联显示音量柱。支持音量柱、圆点、圆角矩形、胶囊、菱形、星形、音符、文字和自定义 SVG 共 9 种图形，以及 6 种动画模式。提示可自动继承歌词外观并联动文字特效，放在首字上方或整行上方居中时会自动避让注音。
 - **所见即所得画布与快速布局**：内置 4 套**快速布局**预设一键套用；开启**布局参考**后，直接在预览画布上叠加真实墨迹角点、字簇边界与参考框，配合右侧检查器精调坐标、锚点、旋转与缩放。
 
 <p align="center">

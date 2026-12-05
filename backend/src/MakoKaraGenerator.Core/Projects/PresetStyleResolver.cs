@@ -19,6 +19,13 @@ public sealed record PresetStyleResolution
         Sources = sources.ToImmutableDictionary();
     }
 
+    /// <summary>保留逐属性源路径并替换有效样式（用于前奏按比例缩放装饰后的冻结外观）。</summary>
+    public PresetStyleResolution WithStyle(LyricStyle style)
+    {
+        ArgumentNullException.ThrowIfNull(style);
+        return ReferenceEquals(style, Style) ? this : new(style, Sources);
+    }
+
     /// <summary>包材质的真实源引用；普通材质返回空。</summary>
     /// <param name="property">填充或描边属性：<c>unsung.fill</c>、<c>sung.fill</c>、<c>unsung.strokes</c>、<c>sung.strokes</c>。</param>
     /// <returns>引用；路径与 <see cref="SourceMaterialCatalog"/> 收集的一致。</returns>

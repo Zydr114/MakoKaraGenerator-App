@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using MakoKaraGenerator.Core.Projects;
 using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering;
@@ -32,11 +33,24 @@ public static class GroupInkProjection
         }
         foreach (var line in frame.LineGeometries)
         {
-            string id = lines[line.Target.BindingId.Value].ElementId;
+            var sample = lines[line.Target.BindingId.Value];
+            string id = sample.ElementId;
             var families = tokens.Where(token => token.WithRuby.BindingId == line.Target.BindingId).ToArray();
             var units = families.SelectMany(static token => token.BaseGeometry.DrawUnits).ToHashSet();
             if (!finalTokens.IsDefault && families.Length > 0 && line.BaseGeometry.DrawUnits.All(units.Contains))
+            {
                 foreach (var family in families) Add(id, family.FamilyGeometry.WorldInkCorners);
+                if (sample.LeadIn is { Style.Effects.ParticipateInTextEffects: false, Geometry: { } lead } && sample.Geometry is { } geometry)
+                {
+                    Add(id, [.. new[]
+                    {
+                        new CanvasPoint(lead.GroupLeft, lead.GroupTop),
+                        new(lead.GroupRight, lead.GroupTop),
+                        new(lead.GroupRight, lead.GroupBottom),
+                        new(lead.GroupLeft, lead.GroupBottom),
+                    }.Select(point => { var mapped = geometry.Transform(point); return new Fx.Point2(mapped.X, mapped.Y); })]);
+                }
+            }
             else
             {
                 Add(id, line.BaseGeometry.WorldInkCorners);

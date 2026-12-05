@@ -160,7 +160,7 @@ public sealed partial class WipeFeatherRenderingTests
         // 前奏准备阶段整行按未唱显示；元素时间清空，过渡带不会在首个元素开唱前 W/(2v) 提前出现。
         var project = TestFonts.WithCjkFont(LeadInFixture.Create());
         Project Feather(double ratio) => project with { LyricStyle = project.LyricStyle with { Wipe = new WipeSpec { FeatherRatio = ratio } } };
-        const long t = 11_900_000;
+        const long t = 11_400_000;
         var line = LyricSceneSampler.SampleFrame(ProjectSnapshot.FromProject(Feather(.5)), t).Lines.Single(static line => line.Branch.Id == "primary");
         Assert.Equal(SceneDisplayPhase.Preparation, line.DisplayPhase);
         Assert.All(line.Frame.Tokens, static token => Assert.Null(token.Time));

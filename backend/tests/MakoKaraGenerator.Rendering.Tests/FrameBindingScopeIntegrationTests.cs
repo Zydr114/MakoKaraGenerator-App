@@ -81,14 +81,7 @@ public sealed class FrameBindingScopeIntegrationTests
         packageId: "demo.binding.scope.v2"));
     private static ProjectSnapshot Snapshot(bool fixedParent = false)
     {
-        var project = LeadInFixture.Create(true, true);
-        if (fixedParent)
-        {
-            var tree = project.LyricPresentation; var program = tree.FindProgram("primary")!;
-            var indicator = tree.FindNode(program.LeadIns[0].IndicatorContainerId)!;
-            project = project with { LyricPresentation = tree with { Nodes = tree.Nodes.Replace(indicator,
-                indicator with { Attachment = new() { Mode = SceneAttachmentMode.FixedParent } }) } };
-        }
+        var project = LeadInFixture.Create(true, true, fixedParent ? LeadInStyleSpec.AboveDots : LeadInStyleSpec.VolumeBars);
         return ProjectSnapshot.FromProject(project) with { EffectInputsFingerprint = Fingerprint };
     }
     private static async Task<PureFrameSourceFactory> Factory(Fx.EffectBinding binding, string mode = "all", string group = "", string mark = "")
@@ -120,7 +113,7 @@ public sealed class FrameBindingScopeIntegrationTests
             var scope = new FrameBindingScope(scene);
             var tokens = FrameProjection.Tokens(scene).Where(token => scope.ContainsToken(binding, token)).ToArray();
             var lines = FrameProjection.Lines(scene, catalog).Where(line => scope.ContainsLine(binding, line)).ToArray();
-            Assert.Single(lines); Assert.Equal(2, tokens.Length);
+            Assert.Single(lines); Assert.Equal(scene == first ? 6 : 2, tokens.Length);
             var prepared = await source.PrepareAsync(scene.TimeUs, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
             Assert.Equal(tokens.Select(token => token.WithRuby), prepared.TokenTransforms.Select(item => item.Target));
             Assert.Equal(lines.Select(line => line.Target), prepared.LineTransforms.Select(item => item.Target));
@@ -139,8 +132,7 @@ public sealed class FrameBindingScopeIntegrationTests
         var snapshot = Snapshot(); var binding = new Fx.EffectBinding.Tokens([new("first-a")]);
         string root = snapshot.LyricPresentation.FindProgram("primary")!.RootContainerId;
         var program = snapshot.LyricPresentation.FindProgram("primary")!;
-        var indicator = snapshot.LyricPresentation.FindNode(program.LeadIns[0].IndicatorContainerId)!;
-        string mark = ((CountdownSequenceContent)indicator.Content!).MarkNodeIds[0];
+        string mark = "absent-mark";
         await using var observed = await (await Factory(binding, "observe")).CreateAsync(snapshot);
         var current = await observed.PrepareAsync(10_000_000, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
         Assert.Equal(11, VisualSeenCount(current));
@@ -156,26 +148,16 @@ public sealed class FrameBindingScopeIntegrationTests
     {
         var snapshot = Snapshot(fixedParent); using SkiaRenderPipeline renderer = new(); var scene = renderer.GetSceneFrame(snapshot, 10_000_000);
         var first = FrameProjection.Lines(scene, Catalog(snapshot)).Single(line => line.LineId.Value == "first");
-        string indicator = snapshot.LyricPresentation.FindProgram("primary")!.LeadIns[0].IndicatorContainerId;
-        var binding = new Fx.EffectBinding.Node(first.NodeId, true); var scope = new FrameBindingScope(scene);
-        var marks = FrameProjection.Marks(scene, Catalog(snapshot)).Where(mark => scope.ContainsMark(binding, mark)).ToArray();
-        Assert.Equal(fixedParent ? 0 : 3, marks.Length); Assert.Equal(!fixedParent, scope.ContainsGroup(binding, new(new(indicator))));
-        Assert.False(new FrameBindingScope(scene).ContainsGroup(new Fx.EffectBinding.Node(first.NodeId, false), new(new(indicator))));
-        var runtime = scene.Elements.Single(node => node.Id == indicator);
-        var persistent = scene.Definition.Elements.Single(node => node.Id == indicator);
-        Assert.Equal(fixedParent ? persistent.ParentId : first.NodeId.Value, runtime.ParentId);
+        string indicator = first.ParentId.Value;
+        var binding = new Fx.EffectBinding.Node(first.NodeId, true);
+        Assert.Empty(FrameProjection.Marks(scene, Catalog(snapshot)));
         await using var source = await (await Factory(binding)).CreateAsync(snapshot);
         var prepared = await source.PrepareAsync(scene.TimeUs, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
-        Assert.Equal(marks.Select(mark => mark.Target), prepared.MarkTransforms.Select(item => item.Target));
-        Assert.Equal(2 + 10 + marks.Length * 100, VisualSeenCount(prepared));
+        Assert.Empty(prepared.MarkTransforms);
+        Assert.Equal(16, VisualSeenCount(prepared));
         await using var groupSource = await (await Factory(binding, "groupWrite", indicator)).CreateAsync(snapshot);
-        if (fixedParent)
-        {
-            var failure = await Assert.ThrowsAsync<EffectFailureException>(async () => await groupSource.PrepareAsync(scene.TimeUs,
-                Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition)));
-            Assert.Equal("TargetOutsideBinding", failure.Code); return;
-        }
-        var groupFrame = await groupSource.PrepareAsync(scene.TimeUs, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
-        Assert.Equal(indicator, Assert.Single(groupFrame.GroupTransforms).Target.NodeId.Value);
+        var failure = await Assert.ThrowsAsync<EffectFailureException>(async () => await groupSource.PrepareAsync(scene.TimeUs,
+            Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition)));
+        Assert.Equal("TargetOutsideBinding", failure.Code);
     }
 }

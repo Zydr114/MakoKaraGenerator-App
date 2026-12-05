@@ -32,21 +32,15 @@ public static partial class TemplateSampleScene
         var project = Project.Create("template-preview", Composition.Create(640, 360, FrameRate.Fps30,
             backgroundColor: new(24, 31, 48), outputDurationUs: DurationUs), LyricsDocument.Create(lines));
         var tree = project.LyricPresentation.WithDefaultPrograms(project.Lyrics);
-        string root = tree.Programs[0].RootContainerId;
         tree = tree with { Programs = [tree.Programs[0] with
         { Clips = [new LyricDisplayClip { Id = "sample-clip", ContainerId = tree.Programs[0].DefaultContainerId,
             LineIds = [.. lines.Select(line => line.Id)] }] }] };
         if (multiLine)
         {
-            tree = tree with { Nodes = [.. tree.Nodes,
-                new SceneContainerDefinition { Id = "sample-countdown", ParentId = root,
-                    Placement = new() { Position = new(.5, .23) },
-                    Content = new CountdownSequenceContent { MarkNodeIds = ["sample-mark", "sample-mark2", "sample-mark3"] } },
-                .. Enumerable.Range(0, 3).Select(index => new SceneContainerDefinition
-                { Id = index == 0 ? "sample-mark" : "sample-mark" + (index + 1), ParentId = "sample-countdown",
-                    Placement = new() { Position = new(.4 + index * .1, .5) }, Content = new TextMarkContent() })],
-                Programs = [tree.Programs[0] with { LeadIns = [new LyricLeadIn { Id = "sample-cue", TargetLineId = "repeat",
-                    IndicatorContainerId = "sample-countdown", DurationUs = 2_000_000 }] }] };
+            tree = tree with { Programs = [tree.Programs[0] with
+            {
+                LeadIns = [new LyricLeadIn { Id = "sample-cue", TargetLineId = "repeat", DurationUs = 2_000_000 }],
+            }] };
         }
         return project with { LyricPresentation = tree, AudioPath = resources?.AudioPath, AudioAnalysis = resources?.AudioAnalysis,
             Background = resources is null ? BackgroundSource.Color : BackgroundSource.ForImage(resources.BackgroundPath, BackgroundFit.Cover) };
@@ -63,10 +57,8 @@ public static partial class TemplateSampleScene
             new("token", new(ProjectEffectBindingKind.Tokens, ids: ["s1"])),
             new("clip", new(ProjectEffectBindingKind.Clips, ids: ["sample-clip"])),
             new("group", new(ProjectEffectBindingKind.Node, scene.LyricPresentation.Programs[0].RootContainerId, includeDescendants: true)),
-            new("mark", new(ProjectEffectBindingKind.Node, "sample-mark")),
         ];
-        return [.. candidates.Where(target => target.Key != "mark" || scene.LyricPresentation.FindNode("sample-mark") is not null)
-            .Where(target => PresetApplicationTargets.CanApply(scene, template, target.Binding, out _))];
+        return [.. candidates.Where(target => PresetApplicationTargets.CanApply(scene, template, target.Binding, out _))];
     }
 
     /// <summary>正式应用投影，重应用保留试样身份及种子。</summary>

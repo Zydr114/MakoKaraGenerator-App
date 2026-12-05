@@ -1,10 +1,11 @@
 // 连真实 Server 的编排编辑（W4 设计 §12 起）：G20 结构命令（合同 1.20.0，规范 §13.11）、G20-B 节点创建与同父复制（1.23.0，§13.17）、
-// G21 属性与动画（1.21.0／1.22.0，§13.12／§13.13）、G22-A 固定容器参考几何（1.22.0，§13.14）、G23 倒计时容器与手工前奏（§13.15）、
+// G21 属性与动画（1.21.0／1.22.0，§13.12／§13.13）、G22-A 固定容器参考几何（1.22.0，§13.14）、内联手工前奏（1.63.0）、
 // G24 单句局部变换（§13.16）。用例按顺序共享一个工程。
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BackendError, MakoClient, MemoryIdentityStore } from '../../src/client';
 import { buildOrchestration } from '../../src/editor/model/orchestration';
+import { LEAD_IN_STYLE_PRESETS } from '../../src/editor/model/orchestration-lead-ins';
 import { micros, type ProjectCommand, type ProjectSessionSummary } from '../../src/protocol';
 import { ContractRecorder, startTestBackend, type TestBackend } from '../support/backend';
 import { makeWav } from '../support/fixtures';
@@ -84,7 +85,7 @@ describe('编排编辑（真实 Server）', () => {
     const commands = [
       'setNode', 'reparent', 'reorderChildren', 'addSlot', 'removeNode', 'reorderSlots', 'createNode', 'copySubtree',
       'setLayoutDefaultPlacement', 'setNodeGeometry', 'setLayoutSettings', 'setSlotAnimation', 'setProgramAnimationPolicy',
-      'createCountdown', 'createLeadIn', 'updateLeadIn', 'deleteLeadIn', 'setLineLocalTransform',
+      'setProgramLeadInStyle', 'createLeadIn', 'updateLeadIn', 'deleteLeadIn', 'setLineLocalTransform',
     ];
     for (const type of commands) expect(features).toContain(`project-sessions.commands.orchestration.${type}`);
     expect(features).toContain('project-sessions.orchestration.geometry-reference.read');
@@ -253,36 +254,27 @@ describe('编排编辑（真实 Server）', () => {
     await noop({ type: 'orchestration.setProgramAnimationPolicy', branchId: primary, animationPolicy: null });
   });
 
-  it('G23 倒计时容器与手工前奏：新建、读模型时间、帧变化；时间冲突 LeadInTimeConflict；同值 no-op；删除保留提示容器', async () => {
-    const p = await program();
-    const c = await changes({ type: 'orchestration.createCountdown', parentId: p.rootContainerId, name: null, count: 3 });
-    const indicator = c.leadInResult!.indicatorContainerId!;
-    expect(c.leadInResult).toMatchObject({ operation: 'createCountdown', changed: true });
-    expect(c.leadInResult!.markNodeIds).toHaveLength(3);
-    const model = await read();
-    expect(model.byId.get(indicator)).toMatchObject({ name: '前奏提示', contentKind: 'countdownSequence', content: { markNodeIds: c.leadInResult!.markNodeIds } });
-    expect(model.byId.get(c.leadInResult!.markNodeIds![0]!)).toMatchObject({ contentKind: 'textMark', content: { text: '●' } });
+  it('内联前奏：新建、读回时间、帧变化；冲突拒绝；同值返回 no-op；删除并撤销', async () => {
+    const beforeNodes = [...(await read()).byId.keys()];
     const frame = await still(500_000);
-    const fields = { branchId: primary, leadInId: 'leadin/集成测试', name: null, targetLineId: lineIds[0]!, indicatorContainerId: indicator, durationUs: '900000', enabled: true };
+    const fields = { branchId: primary, leadInId: 'lead-in/集成测试', name: null, targetLineId: lineIds[0]!, durationUs: '900000', enabled: true, styleOverride: null };
     const created = await changes({ type: 'orchestration.createLeadIn', ...fields });
-    expect(created.leadInResult).toEqual({ operation: 'createLeadIn', branchId: primary, leadInId: fields.leadInId, indicatorContainerId: indicator, changed: true });
-    expect((await program()).leadIns).toEqual([{ id: fields.leadInId, enabled: true, targetLineId: lineIds[0], indicatorContainerId: indicator, durationUs: '900000', origin: 'Manual', startUs: '100000', endUs: '1000000' }]);
+    expect(created.leadInResult).toEqual({ operation: 'createLeadIn', branchId: primary, leadInId: fields.leadInId, changed: true });
+    expect((await program()).leadIns).toEqual([{ id: fields.leadInId, enabled: true, targetLineId: lineIds[0], durationUs: '900000', origin: 'Manual', startUs: '100000', endUs: '1000000', styleOverride: null }]);
     expect(await still(500_000)).not.toBe(frame);
     await noop({ type: 'orchestration.updateLeadIn', ...fields });
-    await changes({ type: 'orchestration.updateLeadIn', ...fields, name: '第一句', durationUs: '600000' });
-    expect((await program()).leadIns![0]).toMatchObject({ name: '第一句', startUs: '400000' });
+    const styleOverride = LEAD_IN_STYLE_PRESETS[2].style;
+    await changes({ type: 'orchestration.updateLeadIn', ...fields, name: '第一句', durationUs: '600000', styleOverride });
+    expect((await program()).leadIns![0]).toMatchObject({ name: '第一句', startUs: '400000', styleOverride });
     expect(await rejected({ type: 'orchestration.createLeadIn', ...fields })).toMatchObject({ status: 422, failureCode: 'IdentityConflict' });
-    const conflict = { ...fields, leadInId: 'leadin/冲突', targetLineId: lineIds[1]!, durationUs: '1000000' };
+    const conflict = { ...fields, leadInId: 'lead-in/冲突', targetLineId: lineIds[1]!, durationUs: '2000000' };
     expect(await rejected({ type: 'orchestration.createLeadIn', ...conflict })).toMatchObject({ status: 422, failureCode: 'LeadInTimeConflict' });
-    expect(await rejected({ type: 'orchestration.createLeadIn', ...conflict, indicatorContainerId: p.defaultContainerId, durationUs: '100000' })).toMatchObject({ status: 422, failureCode: 'ContainerInvalid' });
     expect(await rejected({ type: 'orchestration.setProgramAnimationPolicy', branchId: primary, animationPolicy: 'Static' })).toMatchObject({ status: 422, failureCode: 'PresentationInvalid' });
-    // 有前奏引用的提示容器不能删。
-    expect(await rejected({ type: 'orchestration.removeNode', nodeId: indicator })).toMatchObject({ status: 422 });
     await changes({ type: 'orchestration.deleteLeadIn', branchId: primary, leadInId: fields.leadInId });
     expect((await program()).leadIns).toEqual([]);
-    expect((await read()).byId.has(indicator)).toBe(true);
+    expect([...(await read()).byId.keys()]).toEqual(beforeNodes);
     await command({ type: 'history.undo' });
-    expect((await program()).leadIns).toHaveLength(1);
+    expect((await program()).leadIns).toMatchObject([{ id: fields.leadInId, styleOverride }]);
   });
 
   it('G24 单句局部变换：读到 null；设置一条历史、帧变化、读回；同值 no-op；null 清除', async () => {

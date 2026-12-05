@@ -1,5 +1,4 @@
-// 前奏提示（W4 设计 §14.2～§14.6）与句子属性（§14.7、§14.8）：前奏列表、提示组、命令的组装与失败原因，
-// 自动生成的设置、候选的显示与默认勾选；本句微调与进入动画的命令、句子拖动的换算。无 DOM。
+// 前奏样式、命令、自动生成候选与单句属性。
 
 import type {
   GeometryReference,
@@ -9,22 +8,29 @@ import type {
   LeadInGenerationCandidate,
   LeadInGenerationSettings,
   LineLocalTransform,
+  LyricBranchRole,
   LyricBranchTimingMode,
   OrchestrationLeadIn,
   OrchestrationLeadInCommand,
-  OrchestrationNode,
   OrchestrationProgram,
   ProjectCommand,
+  SceneTextAppearance,
+  StaticMaterial,
+  LeadInAppearanceMode,
+  LeadInAnimationMode,
+  LeadInDirection,
+  LeadInPosition,
+  LeadInRetentionMode,
+  LeadInShapeKind,
+  LeadInSizeMode,
+  LeadInStyleSpec,
+  LeadInSvgColorMode,
+  LeadInVerticalAlign,
 } from '../../protocol';
-import type {
-  CountdownAnimationMode,
-  CountdownAnimationSpec,
-  CountdownShapeKind,
-  CountdownShapeSpec,
-  CountdownSvgColorMode,
-} from '../../protocol';
-import { clipByLine, nodeName, quickLayoutBlock, subtreeIds, type OrchestrationModel } from './orchestration';
-import { fromSeconds, roundTo, toSeconds, type Option } from './orchestration-properties';
+import { isTimed } from './lyrics';
+import { clipByLine, nodeName, type OrchestrationModel } from './orchestration';
+import { DEFAULT_SCENE_TEXT_APPEARANCE, toStaticSceneAppearance } from './style-overrides';
+import { effectivePolicy, fromSeconds, roundTo, toSeconds, type Option } from './orchestration-properties';
 import { ratioDelta } from './scene-geometry';
 
 interface LineLike {
@@ -38,9 +44,11 @@ interface LineLike {
 
 export const LEAD_IN_UNSUPPORTED = '前奏提示只支持独立计时、逐字（卡拉 OK）动画的歌词来源；翻译这类跟随主歌词的来源不能加前奏。';
 
-/** 来源能不能加前奏：与快速布局、片段的判断相同（后端要求独立计时、逐字动画）。不能时返回原因。 */
-export function leadInEditBlock(branch: { timingMode: LyricBranchTimingMode } | undefined, program: OrchestrationProgram): string | undefined {
-  return quickLayoutBlock(branch, program) ? LEAD_IN_UNSUPPORTED : undefined;
+/** 前奏只支持独立计时且实际采用逐字动画的来源。 */
+export function leadInEditBlock(branch: { timingMode: LyricBranchTimingMode; role: LyricBranchRole } | undefined, program: OrchestrationProgram): string | undefined {
+  if (branch && branch.timingMode !== 'independent') return LEAD_IN_UNSUPPORTED;
+  const policy = branch ? effectivePolicy(program.animationPolicy, branch.role === 'primary') : program.animationPolicy;
+  return policy && policy !== 'Karaoke' ? LEAD_IN_UNSUPPORTED : undefined;
 }
 
 /** 来源的前奏，按目标句的来源顺序；目标句不在来源里的排在最后（保持读模型顺序）。 */
@@ -53,23 +61,6 @@ export function leadInsOf(program: OrchestrationProgram | undefined, lines: read
 /** 目标句是 lineId 的前奏。 */
 export function leadInOfLine(program: OrchestrationProgram | undefined, lineId: string): OrchestrationLeadIn | undefined {
   return program?.leadIns?.find((l) => l.targetLineId === lineId);
-}
-
-/** 来源根下的提示组（倒计时容器），按结构树顺序。 */
-export function countdownsOf(model: OrchestrationModel, program: OrchestrationProgram): OrchestrationNode[] {
-  return subtreeIds(model, program.rootContainerId)
-    .map((id) => model.byId.get(id)!)
-    .filter((n) => n.contentKind === 'countdownSequence');
-}
-
-/** 用这个提示组的前奏（各个来源里的），按来源与读模型顺序。 */
-export function leadInsUsing(model: OrchestrationModel, containerId: string): { program: OrchestrationProgram; leadIn: OrchestrationLeadIn }[] {
-  return model.programs.flatMap((program) => (program.leadIns ?? []).filter((l) => l.indicatorContainerId === containerId).map((leadIn) => ({ program, leadIn })));
-}
-
-/** 为提示组切换附着方式挑选最可靠的参考前奏：优先启用且有有效区间，其次有有效区间，最后退回首条。 */
-export function preferredAttachmentLeadIn<T extends { leadIn: OrchestrationLeadIn }>(users: readonly T[]): T | undefined {
-  return users.find((u) => u.leadIn.enabled && leadInSpan(u.leadIn)) ?? users.find((u) => leadInSpan(u.leadIn)) ?? users[0];
 }
 
 /** 前奏的时间（微秒）；后端算不出时（目标句没有时间、起唱前不够一个时长）是 undefined。 */
@@ -102,24 +93,13 @@ export function lineLabel(lines: readonly LineLike[], lineId: string, max = 12):
 export const ORIGIN_TEXT: Record<string, string> = { Manual: '手工', Generated: '自动' };
 export const originText = (origin: string): string => ORIGIN_TEXT[origin] ?? origin;
 
-/** 前奏与附着命令失败的原因（§14.3）。 */
+/** 前奏命令失败的原因。 */
 const LEAD_IN_FAILURE_TEXT: Record<string, string> = {
   SourceMissing: '歌词来源已失效。',
   UnsupportedSource: LEAD_IN_UNSUPPORTED,
   IdentityConflict: '前奏编号重复，请重试。',
   TargetStale: '这个前奏或目标句已经不在了，请重新选择。',
-  ContainerInvalid: '提示组必须是这个来源根下的前奏提示组。',
-  LeadInTimeConflict: '前奏放不下：起唱前的时间不够这么长，或和别的句子、前奏的时间重叠。缩短时长，或换一句。',
-  SceneAttachmentReferenceUnavailable: '目标句的文字测不到（例如没有时间或在画面外），不能切换附着方式。',
-  SceneMeasurementUnavailable: '后端没有启用画面测量组件，不能切换附着方式。',
-  SceneMeasurementWorkerFailed: '画面测量没有完成，不能切换附着方式。',
-  SceneMeasurementDeadlineExceeded: '画面测量超时，请稍后再试。',
-  SceneMeasurementBudgetExceeded: '当前画面元素过多，超出测量预算，不能切换附着方式。',
-  PackageBackendUnsupported: '当前工程启用了需要 GPU 的效果包，无法在 CPU 后端测量附着位置。',
-  RenderBackendUnavailable: '当前渲染设备不可用，不能测量附着位置。',
-  RenderBackendUnsupported: '当前渲染设备不支持工程中的效果包，不能测量附着位置。',
-  PreparedTimeMismatch: '前奏测量时刻与场景帧不一致，请重试。',
-  MediaFeatureOutputMismatch: '前奏测量输出模式与背景媒体特征输入不匹配。',
+  LeadInTimeConflict: '前奏放不下：请检查时长、等待时间和偏移，或选择其他目标句。',
   PresentationInvalid: '结果没有通过画面结构校验，没有修改。',
   PackageSvgBudgetExceeded: 'SVG 内容或复杂度超过后端预算限制。',
   PackageSvgXmlUnsafe: 'SVG 包含不安全的 XML 声明或禁止的标签/属性。',
@@ -131,112 +111,199 @@ export function leadInFailureText(failureCode: string): string | undefined {
   return LEAD_IN_FAILURE_TEXT[failureCode];
 }
 
-export type LeadInPatch = Partial<Pick<LeadInFields, 'name' | 'targetLineId' | 'indicatorContainerId' | 'durationUs' | 'enabled'>>;
+export type LeadInPatch = Partial<Omit<LeadInFields, 'branchId' | 'leadInId'>>;
 
-/** 修改前奏（updateLeadIn）：完整字段，只换改动的项；名称空白等于不命名。 */
-export function updateLeadInCommand(branchId: string, leadIn: OrchestrationLeadIn, patch: LeadInPatch): OrchestrationLeadInCommand {
-  const name = patch.name !== undefined ? patch.name : (leadIn.name ?? null);
+export interface NewLeadIn {
+  targetLineId: string;
+  durationUs: string;
+  name?: string;
+  styleOverride?: LeadInStyleSpec<StaticMaterial> | null;
+}
+
+export function createLeadInCommand(branchId: string, leadInId: string, input: NewLeadIn): Extract<OrchestrationLeadInCommand, { type: 'orchestration.createLeadIn' }> {
+  return {
+    type: 'orchestration.createLeadIn',
+    branchId,
+    leadInId,
+    name: input.name?.trim() || null,
+    targetLineId: input.targetLineId,
+    durationUs: input.durationUs,
+    enabled: true,
+    styleOverride: input.styleOverride ?? null,
+  };
+}
+
+/** 修改前奏时发送完整字段，显式 null 清除覆写。 */
+export function updateLeadInCommand(branchId: string, leadIn: OrchestrationLeadIn, patch: LeadInPatch): Extract<OrchestrationLeadInCommand, { type: 'orchestration.updateLeadIn' }> {
+  const name = patch.name !== undefined ? patch.name : leadIn.name;
   return {
     type: 'orchestration.updateLeadIn',
     branchId,
     leadInId: leadIn.id,
     name: name?.trim() || null,
     targetLineId: patch.targetLineId ?? leadIn.targetLineId,
-    indicatorContainerId: patch.indicatorContainerId ?? leadIn.indicatorContainerId,
     durationUs: patch.durationUs ?? leadIn.durationUs,
     enabled: patch.enabled ?? leadIn.enabled,
+    styleOverride: patch.styleOverride !== undefined
+      ? patch.styleOverride
+      : leadIn.styleOverride ? toStaticLeadInStyle(leadIn.styleOverride) : null,
   };
 }
 
-/** 新建前奏和新建提示组的默认值（后端 Core 的默认）。 */
-export const DEFAULT_LEAD_IN_SECONDS = 3;
-export const DEFAULT_MARK_COUNT = 3;
-export const DEFAULT_MARK_TEXT = '●';
-export const MAX_MARKS = 64;
-export const MAX_COUNTDOWN_SVG_BYTES = 64 * 1024;
+export function setProgramLeadInStyleCommand(branchId: string, style: LeadInStyleSpec<StaticMaterial>): Extract<OrchestrationLeadInCommand, { type: 'orchestration.setProgramLeadInStyle' }> {
+  return { type: 'orchestration.setProgramLeadInStyle', branchId, style };
+}
 
-/** 后端 Core 的前奏提示图形与动画默认值（保持旧项目向后兼容）。 */
-export const DEFAULT_COUNTDOWN_SHAPE: CountdownShapeSpec = {
-  kind: 'Text',
-  barMinHeightRatio: 0.45,
-  svgXml: null,
-  svgColorMode: 'SilhouetteStyle',
-};
-
-export const DEFAULT_COUNTDOWN_ANIMATION: CountdownAnimationSpec = {
-  mode: 'DiscreteSteps',
-  blinkRatio: 0.35,
-  blinkCount: 2,
-  featherRatio: 0.06,
-};
-
-/** 前端新建提示组时应用的现代默认图形与经典“先闪烁再填充”动画。 */
-export const MODERN_COUNTDOWN_SHAPE: CountdownShapeSpec = {
-  kind: 'Circle',
-  barMinHeightRatio: 0.45,
-  svgXml: null,
-  svgColorMode: 'SilhouetteStyle',
-};
-
-export const MODERN_COUNTDOWN_ANIMATION: CountdownAnimationSpec = {
-  mode: 'BlinkThenWipeFill',
-  blinkRatio: 0.35,
-  blinkCount: 2,
-  featherRatio: 0.06,
-};
-
+export const DEFAULT_LEAD_IN_SECONDS = 4;
+export const MAX_LEAD_IN_SVG_BYTES = 64 * 1024;
 export const DEFAULT_CUSTOM_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="currentColor"/></svg>';
 
-export interface CountdownChoiceOption<T extends string> {
-  value: T;
-  label: string;
-  note: string;
-}
+export const DEFAULT_LEAD_IN_STYLE: LeadInStyleSpec<StaticMaterial> = {
+  placement: { position: 'InlinePrefix', gapMode: 'Auto', gapPx: 10, offsetXPx: 0, offsetYPx: 0 },
+  retention: 'StayWithLine',
+  shape: {
+    kind: 'VolumeBars', count: 4, sizeMode: 'Auto', sizeRatio: 0.72, fixedSizePx: 48,
+    spacingRatio: 0.22, heightRatio: 3, columnWidthRatio: 0.24, verticalAlign: 'Center',
+    cornerRadiusRatio: 0.38, markTexts: [], svgXml: null, svgColorMode: 'SilhouetteStyle',
+  },
+  animation: {
+    mode: 'BlinkThenStepFill', direction: 'LeftToRight', flashCount: 3, flashDurationRatio: 1, flashMinOpacity: 0,
+    flashTransitionRatio: 0.67, featherRatio: 0.06, extinguishTransitionRatio: 0.67, slideAngleDeg: 0, slideDistancePx: 18,
+    waitingTimeUs: '0', timeOffsetUs: '0',
+  },
+  appearance: { mode: 'Auto', custom: null, opacity: 1 },
+  effects: { participateInTextEffects: true, syncSingingEmphasis: false },
+};
 
-export const COUNTDOWN_SHAPE_OPTIONS: readonly CountdownChoiceOption<CountdownShapeKind>[] = [
-  { value: 'Text', label: '文字标记', note: '渲染每个标记节点自身的文字内容（例如 ●）。' },
-  { value: 'Circle', label: '圆点', note: '几何圆形指示器，适配提示组双态填充与描边。' },
-  { value: 'SteppedBars', label: '阶梯竖条', note: '按倒计时序列高度递减的圆角竖条。' },
-  { value: 'Capsule', label: '胶囊', note: '圆角胶囊形指示器。' },
-  { value: 'Diamond', label: '菱形', note: '几何菱形指示器。' },
-  { value: 'Star', label: '五角星', note: '五角星形指示器。' },
-  { value: 'CustomSvg', label: '自定义 SVG', note: '静态内联矢量 SVG，支持适配配色或保留原色。' },
-];
+type StaticLeadInStyle = LeadInStyleSpec<StaticMaterial>;
+export type LeadInStylePatch = { [K in keyof StaticLeadInStyle]?: Partial<StaticLeadInStyle[K]> };
 
-export const COUNTDOWN_SVG_COLOR_OPTIONS: readonly CountdownChoiceOption<CountdownSvgColorMode>[] = [
-  { value: 'SilhouetteStyle', label: '使用提示组配色', note: '提取 SVG 轮廓并应用提示组的未到/已过填充、描边与渐变擦除。' },
-  { value: 'OriginalColor', label: '保留 SVG 原色', note: '按 SVG 自身颜色渲染，仅随序列进度做透明度与闪烁/擦除过渡。' },
-];
-
-export const COUNTDOWN_ANIMATION_OPTIONS: readonly CountdownChoiceOption<CountdownAnimationMode>[] = [
-  { value: 'BlinkThenWipeFill', label: '先闪烁再渐进填充', note: '经典卡拉 OK 效果：先按拍点闪烁预备，再沿序列逐步填充。' },
-  { value: 'BlinkThenErase', label: '先闪烁再渐进消除', note: '先按拍点闪烁预备，再沿序列逐步消除填充。' },
-  { value: 'DiscreteSteps', label: '逐格跳变', note: '按标记时间逐个切换点亮状态，无闪烁和连续擦除。' },
-];
-
-/** 读取提示组当前的图形配置（缺失时回落到 Core 默认）。 */
-export function countdownShapeOf(content: { shape?: CountdownShapeSpec | null } | null | undefined): CountdownShapeSpec {
-  const shape = content?.shape;
-  if (!shape) return DEFAULT_COUNTDOWN_SHAPE;
+export function toStaticLeadInStyle(style: LeadInStyleSpec): StaticLeadInStyle {
   return {
-    kind: shape.kind,
-    barMinHeightRatio: shape.barMinHeightRatio,
-    svgXml: shape.svgXml ?? null,
-    svgColorMode: shape.svgColorMode ?? 'SilhouetteStyle',
+    ...style,
+    placement: { ...style.placement },
+    shape: { ...style.shape, markTexts: [...style.shape.markTexts] },
+    animation: { ...style.animation },
+    appearance: { ...style.appearance, custom: style.appearance.custom ? toStaticSceneAppearance(style.appearance.custom) : null },
+    effects: { ...style.effects },
   };
 }
 
-/** 读取提示组当前的动画配置（缺失时回落到 Core 默认）。 */
-export function countdownAnimationOf(content: { animation?: CountdownAnimationSpec | null } | null | undefined): CountdownAnimationSpec {
-  const animation = content?.animation;
-  if (!animation) return DEFAULT_COUNTDOWN_ANIMATION;
+export function leadInStyleOf(program: OrchestrationProgram): StaticLeadInStyle {
+  return toStaticLeadInStyle(program.leadInStyle ?? DEFAULT_LEAD_IN_STYLE);
+}
+
+export function normalizeLeadInStylePatch(
+  style: StaticLeadInStyle,
+  patch: LeadInStylePatch,
+  customDefault: SceneTextAppearance<StaticMaterial> = DEFAULT_SCENE_TEXT_APPEARANCE,
+): StaticLeadInStyle {
+  const shape = { ...style.shape, ...patch.shape };
+  if (shape.kind === 'Text') {
+    const oldTexts = shape.markTexts;
+    const useCountdown = patch.shape?.markTexts === undefined
+      && oldTexts.every((text, index) => text === String(oldTexts.length - index));
+    shape.markTexts = Array.from({ length: shape.count }, (_, index) =>
+      (useCountdown ? undefined : oldTexts[index]) ?? String(shape.count - index));
+  } else {
+    shape.markTexts = [];
+  }
+  shape.svgXml = shape.kind === 'CustomSvg' ? shape.svgXml ?? DEFAULT_CUSTOM_SVG : null;
+  const appearance = { ...style.appearance, ...patch.appearance };
+  appearance.custom = appearance.mode === 'Custom' ? appearance.custom ?? toStaticSceneAppearance(customDefault) : null;
   return {
-    mode: animation.mode,
-    blinkRatio: animation.blinkRatio,
-    blinkCount: animation.blinkCount,
-    featherRatio: animation.featherRatio,
+    placement: { ...style.placement, ...patch.placement },
+    retention: patch.retention ?? style.retention,
+    shape,
+    animation: { ...style.animation, ...patch.animation },
+    appearance,
+    effects: { ...style.effects, ...patch.effects },
   };
+}
+
+const aboveDots = normalizeLeadInStylePatch(DEFAULT_LEAD_IN_STYLE, {
+  placement: { position: 'AboveStart' },
+  retention: 'DismissAtStart',
+  shape: { kind: 'Circle' },
+  animation: { mode: 'ExtinguishFade', direction: 'RightToLeft' },
+});
+
+export const LEAD_IN_STYLE_PRESETS = [
+  { id: 'volumeBars', label: '行前音量柱', note: '闪烁后逐柱点亮，起唱后随行保留。', style: DEFAULT_LEAD_IN_STYLE },
+  { id: 'volumeBarsWipe', label: '渐进音量柱', note: '闪烁后连续扫色，起唱后随行保留。', style: normalizeLeadInStylePatch(DEFAULT_LEAD_IN_STYLE, {
+    animation: { mode: 'BlinkThenWipeFill' },
+  }) },
+  { id: 'aboveDots', label: '顶置圆点', note: '首字上方避让注音，从右向左逐个淡出。', style: aboveDots },
+  { id: 'aboveStars', label: '顶置星标', note: '首字上方三颗星，从右向左逐个滑出。', style: normalizeLeadInStylePatch(aboveDots, {
+    shape: { kind: 'Star', count: 3 }, animation: { mode: 'ExtinguishSlide' },
+  }) },
+  { id: 'inlineCountdownText', label: '倒数数字', note: '在行首依次淡出 3、2、1。', style: normalizeLeadInStylePatch(DEFAULT_LEAD_IN_STYLE, {
+    retention: 'DismissAtStart', shape: { kind: 'Text', count: 3 }, animation: { mode: 'ExtinguishFade' },
+  }) },
+  { id: 'musicNotes', label: '音符', note: '行首四个音符，闪烁后逐个点亮。', style: normalizeLeadInStylePatch(DEFAULT_LEAD_IN_STYLE, {
+    shape: { kind: 'MusicNote' },
+  }) },
+] as const;
+
+interface LeadInOption<T extends string> extends Option<T> {
+  description: string;
+}
+
+export const LEAD_IN_POSITION_OPTIONS: readonly LeadInOption<LeadInPosition>[] = [
+  { value: 'InlinePrefix', label: '行首内联', description: '与歌词排在同一行，随文字布局。' },
+  { value: 'AboveStart', label: '首字上方', description: '对齐首字并避让注音。' },
+  { value: 'AboveCenter', label: '整行上方居中', description: '以整行居中并避让注音。' },
+];
+export const LEAD_IN_RETENTION_OPTIONS: readonly LeadInOption<LeadInRetentionMode>[] = [
+  { value: 'StayWithLine', label: '随歌词保留', description: '起唱后仍显示，与歌词一同退场。' },
+  { value: 'DismissAtStart', label: '起唱时消失', description: '目标句开始演唱时收起。' },
+];
+export const LEAD_IN_SIZE_OPTIONS: readonly LeadInOption<LeadInSizeMode>[] = [
+  { value: 'Auto', label: '自动', description: '随歌词字号调整。' },
+  { value: 'FixedPx', label: '固定像素', description: '以画布像素指定。' },
+];
+export const LEAD_IN_SHAPE_OPTIONS: readonly LeadInOption<LeadInShapeKind>[] = [
+  { value: 'VolumeBars', label: '音量柱', description: '由高到低排列的竖柱。' },
+  { value: 'Circle', label: '圆点', description: '等大的实心圆。' },
+  { value: 'RoundedRect', label: '圆角矩形', description: '可调整圆角半径。' },
+  { value: 'Capsule', label: '胶囊', description: '两端为半圆的单元。' },
+  { value: 'Diamond', label: '菱形', description: '尖角朝上下左右。' },
+  { value: 'Star', label: '星形', description: '五角星图形。' },
+  { value: 'MusicNote', label: '音符', description: '重复排列的音符。' },
+  { value: 'Text', label: '自定义文字', description: '为每个单元编辑文字。' },
+  { value: 'CustomSvg', label: '自定义 SVG', description: '每个单元使用同一个静态矢量图。' },
+];
+export const LEAD_IN_VERTICAL_ALIGN_OPTIONS: readonly LeadInOption<LeadInVerticalAlign>[] = [
+  { value: 'Top', label: '顶端', description: '各柱顶端对齐。' },
+  { value: 'Center', label: '居中', description: '各柱中心对齐。' },
+  { value: 'Bottom', label: '底端', description: '各柱底端对齐。' },
+];
+export const LEAD_IN_SVG_COLOR_OPTIONS: readonly LeadInOption<LeadInSvgColorMode>[] = [
+  { value: 'SilhouetteStyle', label: '按前奏样式着色', description: '使用 SVG 轮廓和前奏配色。' },
+  { value: 'OriginalColor', label: '保留 SVG 原色', description: '使用文件内的颜色。' },
+];
+export const LEAD_IN_ANIMATION_OPTIONS: readonly LeadInOption<LeadInAnimationMode>[] = [
+  { value: 'BlinkThenStepFill', label: '闪烁后逐个点亮', description: '闪烁结束后依次点亮各单元。' },
+  { value: 'BlinkThenWipeFill', label: '闪烁后连续扫色', description: '沿推进方向连续填充颜色。' },
+  { value: 'ExtinguishFade', label: '逐个淡出', description: '各单元依次降低透明度。' },
+  { value: 'ExtinguishSlide', label: '逐个滑出', description: '各单元依次滑动并淡出。' },
+  { value: 'BlinkThenErase', label: '闪烁后连续擦除', description: '沿推进方向逐渐擦除各单元。' },
+  { value: 'DiscreteSteps', label: '等分步进', description: '将时长等分，按步切换状态。' },
+];
+export const LEAD_IN_DIRECTION_OPTIONS: readonly LeadInOption<LeadInDirection>[] = [
+  { value: 'LeftToRight', label: '从左向右', description: '从最左侧单元开始。' },
+  { value: 'RightToLeft', label: '从右向左', description: '从最右侧单元开始。' },
+];
+export const LEAD_IN_APPEARANCE_OPTIONS: readonly LeadInOption<LeadInAppearanceMode>[] = [
+  { value: 'Auto', label: '继承歌词外观', description: '继承当前行的字体、填充、描边、阴影与辉光。行首内联时共享渐变。' },
+  { value: 'Custom', label: '独立外观', description: '分别设置待唱和已过两态。' },
+];
+
+export function leadInTextBlock(text: string): string | undefined {
+  if (!text.trim()) return '请输入单元文字。';
+  if (text.length > 64) return '每个单元最多 64 个 UTF-16 字符。';
+  return undefined;
 }
 
 /**
@@ -246,26 +313,34 @@ export function countdownAnimationOf(content: { animation?: CountdownAnimationSp
 export function inlineSvgBlock(svgXml: string | null | undefined): string | undefined {
   const trimmed = svgXml?.trim() ?? '';
   if (!trimmed) return '请输入包含 <svg> 根节点的静态矢量 SVG 代码。';
-  if (new TextEncoder().encode(trimmed).length > MAX_COUNTDOWN_SVG_BYTES) return 'SVG 内容超过 64 KiB 限制。';
-  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(trimmed)) return '静态内联 SVG 不允许包含 DOCTYPE 或实体声明。';
-  if (/<(?:script|foreignObject|iframe|object|embed|audio|video|animate|animateTransform|animateMotion|animateColor|set)\b/i.test(trimmed)) {
-    return '静态内联 SVG 不允许包含脚本、外部对象或动画元素。';
+  if (new TextEncoder().encode(svgXml ?? '').length > MAX_LEAD_IN_SVG_BYTES) return 'SVG 内容超过 64 KiB 限制。';
+  const source = trimmed.replace(/^<\?xml\s[^?]*\?>/, '').replace(/<!--[\s\S]*?-->/g, '').trim();
+  if (/<!(?:DOCTYPE|ENTITY)\b|<\?/i.test(source)) return '静态内联 SVG 不允许包含 DOCTYPE、实体声明或处理指令。';
+  if (/<(?:[\w.-]+:)?(?:script|style|foreignObject|iframe|object|embed|audio|video|animate|animateTransform|animateMotion|animateColor|set|image)\b/i.test(source)) {
+    return '静态内联 SVG 仅支持静态矢量图形。';
   }
-  if (/<image\b/i.test(trimmed)) return '前奏内联 SVG 仅支持纯矢量，不允许 <image> 元素。';
-  if (/\bon[a-z]+\s*=|\bjavascript\s*:/i.test(trimmed)) return '静态内联 SVG 不允许包含事件处理属性或脚本链接。';
-  if (/\b(?:xlink:)?href\s*=\s*['"]\s*(?!#)/i.test(trimmed) || /\burl\(\s*['"]?(?!#)/i.test(trimmed)) {
-    return '静态内联 SVG 不允许引用外部 URI，只支持文档内部 #id。';
-  }
+  const externalReference = (value: string) =>
+    !/^#[^\s]+$/.test(value.trim());
+  const unsafePaint = (value: string) =>
+    /\\|@import/i.test(value) || [...value.matchAll(/\burl\(([^)]*)\)/gi)].some(([, ref]) => externalReference(ref!.trim().replace(/^(['"])(.*)\1$/, '$2')));
+  const unsafeReferenceText = '静态内联 SVG 只支持文档内部 #id 引用。';
   if (typeof DOMParser !== 'undefined') {
     const doc = new DOMParser().parseFromString(trimmed, 'image/svg+xml');
     if (doc.getElementsByTagName('parsererror').length > 0) return 'SVG XML 语法无效，请检查标签与引号是否闭合。';
     const root = doc.documentElement;
-    if (!root || root.localName.toLowerCase() !== 'svg') return 'SVG 根节点必须是 <svg>。';
-  } else {
-    const stripped = trimmed.replace(/^\s*(?:<\?xml[\s\S]*?\?>|<!--[\s\S]*?-->|\s)+/i, '');
-    if (!/^<svg(?:\s|>)/i.test(stripped) || !/<\/svg>\s*$/i.test(trimmed)) {
-      return 'SVG 必须以 <svg> 开头并以 </svg> 结尾。';
+    if (root.localName !== 'svg') return 'SVG 根节点必须是 <svg>。';
+    for (const element of [root, ...root.querySelectorAll('*')]) {
+      if (element.namespaceURI !== null && element.namespaceURI !== 'http://www.w3.org/2000/svg') return '请使用标准 SVG 命名空间。';
+      if (element !== root && element.localName === 'svg') return '静态内联 SVG 仅支持一个 <svg> 根节点。';
+      for (const attribute of element.attributes) {
+        if (/^on/i.test(attribute.localName)) return '静态内联 SVG 不允许包含事件处理属性。';
+        if ((attribute.localName === 'href' && externalReference(attribute.value)) || unsafePaint(attribute.value)) return unsafeReferenceText;
+      }
     }
+  } else {
+    if (!/^<svg(?:\s|\/?>)/.test(source) || !/(?:\/>|<\/svg>)$/.test(source)) return 'SVG 根节点必须是 <svg>。';
+    if (/\bon[a-z]+\s*=/i.test(source)) return '静态内联 SVG 不允许包含事件处理属性。';
+    if ([...source.matchAll(/\bhref\s*=\s*(['"])(.*?)\1/gis)].some(([, , ref]) => externalReference(ref!)) || unsafePaint(source)) return unsafeReferenceText;
   }
   return undefined;
 }
@@ -274,56 +349,63 @@ export function inlineSvgBlock(svgXml: string | null | undefined): string | unde
 export function defaultLeadInTarget(program: OrchestrationProgram, lines: readonly LineLike[], selected: readonly string[] | undefined): string | undefined {
   const taken = new Set((program.leadIns ?? []).map((l) => l.targetLineId));
   const pick = selected?.length === 1 ? selected[0]! : undefined;
-  if (pick && !taken.has(pick) && lines.some((l) => l.id === pick)) return pick;
-  return lines.find((l) => l.startUs !== undefined && !taken.has(l.id))?.id;
+  if (pick && !taken.has(pick) && lines.some((l) => l.id === pick && isTimed(l))) return pick;
+  return lines.find((l) => isTimed(l) && !taken.has(l.id))?.id;
 }
 
-/** 添加前奏前的检查：目标句、提示组、时长（秒）。只是提前提示，结果以后端为准。 */
-export function newLeadInBlock(program: OrchestrationProgram, targetLineId: string | undefined, indicatorContainerId: string | undefined, seconds: number): string | undefined {
+const INT64_MAX = 9223372036854775807n;
+
+/** 精确显示可编辑的非负时间，保留每一位微秒。 */
+export function leadInSecondsInput(us: string): string {
+  const time = BigInt(us);
+  const whole = time / 1_000_000n;
+  const fraction = String(time % 1_000_000n).padStart(6, '0').replace(/0+$/, '');
+  return fraction ? `${whole}.${fraction}` : String(whole);
+}
+
+/** 小数秒转换为非负 Int64，四舍五入到微秒。 */
+export function leadInInputUs(seconds: string): string | undefined {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(seconds.trim());
+  if (!match) return undefined;
+  const whole = match[1]!.replace(/^0+/, '');
+  if (whole.length > 13) return undefined;
+  const decimals = match[2] ?? '';
+  const micros = BigInt(whole + decimals.slice(0, 6).padEnd(6, '0')) + (decimals.charAt(6) >= '5' ? 1n : 0n);
+  return micros <= INT64_MAX ? String(micros) : undefined;
+}
+
+export function leadInSecondsBlock(seconds: string, allowZero = false): string | undefined {
+  const micros = leadInInputUs(seconds);
+  if (micros === undefined) return '请输入有效的非负秒数。';
+  if (micros === '0' && !allowZero) return '时长至少为 1 微秒。';
+  return undefined;
+}
+
+export function newLeadInBlock(program: OrchestrationProgram, targetLineId: string | undefined, seconds: string): string | undefined {
   if (!targetLineId) return '请选择目标句。';
   if ((program.leadIns ?? []).some((l) => l.targetLineId === targetLineId)) return '这一句已经有前奏。';
-  if (!indicatorContainerId) return '请选择提示组，或新建一个。';
-  if (!(seconds > 0)) return '时长要大于 0 秒。';
-  return undefined;
+  return leadInSecondsBlock(seconds);
 }
 
-/** 标记的字：不能是空白，最多 4096 个 UTF-16 单元。 */
-export function markTextBlock(text: string): string | undefined {
-  if (!text.trim()) return '标记不能是空白。';
-  if (text.length > 4096) return '标记太长了。';
-  return undefined;
-}
+export const GENERATION_DEFAULTS = {
+  includeOpening: true,
+  includeLongGaps: true,
+  gapThresholdUs: '8000000',
+  durationUs: fromSeconds(DEFAULT_LEAD_IN_SECONDS),
+} as const;
 
-// ── 自动生成（§14.5） ──
-
-/** 后端 Core 的默认设置：开头与长间奏都生成，间奏阈值 8 秒，提示时长 3 秒。 */
-export const GENERATION_DEFAULTS = { includeOpening: true, includeLongGaps: true, gapThresholdUs: '8000000', durationUs: '3000000' } as const;
-
-/** 对话框的初值：来源已有设置时用它，否则用默认值，提示组取第一个提示组。 */
-export function initialGenerationSettings(model: OrchestrationModel, program: OrchestrationProgram): LeadInGenerationSettings {
-  const countdowns = countdownsOf(model, program);
-  const fallbackId = countdowns[0]?.id ?? null;
+export function initialGenerationSettings(program: OrchestrationProgram): LeadInGenerationSettings {
   const saved = program.leadInGeneration;
-  if (saved) {
-    const indicatorContainerId =
-      saved.indicatorContainerId && countdowns.some((c) => c.id === saved.indicatorContainerId)
-        ? saved.indicatorContainerId
-        : fallbackId;
-    return {
-      includeOpening: saved.includeOpening,
-      includeLongGaps: saved.includeLongGaps,
-      gapThresholdUs: saved.gapThresholdUs,
-      durationUs: saved.durationUs,
-      indicatorContainerId,
-      excludedLineIds: [...saved.excludedLineIds],
-    };
-  }
-  return { ...GENERATION_DEFAULTS, indicatorContainerId: fallbackId, excludedLineIds: [] };
+  return saved ? { ...saved, excludedLineIds: [...saved.excludedLineIds] } : { ...GENERATION_DEFAULTS, excludedLineIds: [] };
 }
 
-/** 设置能不能预演：要有提示组。时长、阈值的范围由输入框检查。 */
 export function generationSettingsBlock(settings: LeadInGenerationSettings): string | undefined {
-  return settings.indicatorContainerId ? undefined : '请选择提示组，或新建一个。';
+  const time = /^[+]?\d+$/;
+  const threshold = settings.gapThresholdUs;
+  const duration = settings.durationUs;
+  if ((!time.test(threshold) && !/^-0+$/.test(threshold)) || BigInt(threshold) > INT64_MAX) return '间奏阈值必须是有效的非负时间。';
+  if (!time.test(duration) || BigInt(duration) <= 0n || BigInt(duration) > INT64_MAX) return '前奏时长必须是有效的正时间。';
+  return undefined;
 }
 
 export const CANDIDATE_STATUS_TEXT: Record<LeadInCandidateStatus, string> = { New: '新增', Update: '更新', Remove: '移除', Preserved: '保留', Skipped: '跳过' };

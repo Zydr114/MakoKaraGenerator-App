@@ -22,18 +22,10 @@ public sealed partial class ProjectSession
         SplitOrchestrationClipCommandDto => command.Type == "orchestration.splitClip",
         MergeOrchestrationClipsCommandDto => command.Type == "orchestration.mergeClips",
         SetOrchestrationLayoutKindCommandDto => command.Type == "orchestration.setLayoutKind",
-        SetLeadInAttachmentCommandDto => command.Type == "orchestration.setLeadInAttachment",
         SetLeadInGenerationCommandDto => command.Type == "orchestration.setLeadInGeneration",
         PreviewLeadInGenerationCommandDto => command.Type == "orchestration.previewLeadInGeneration",
         ApplyLeadInGenerationCommandDto => command.Type == "orchestration.applyLeadInGeneration",
         DeleteLeadInAndExcludeCommandDto => command.Type == "orchestration.deleteLeadInAndExclude",
-        AddOrchestrationMarkCommandDto => command.Type == "orchestration.addMark",
-        SetOrchestrationMarkTextCommandDto => command.Type == "orchestration.setMarkText",
-        ReorderOrchestrationMarksCommandDto => command.Type == "orchestration.reorderMarks",
-        SpaceOrchestrationMarksCommandDto => command.Type == "orchestration.spaceMarks",
-        SetCountdownAppearanceCommandDto => command.Type == "orchestration.setCountdownAppearance",
-        SetCountdownPresentationCommandDto => command.Type == "orchestration.setCountdownPresentation",
-        SetMarkAppearanceCommandDto => command.Type == "orchestration.setMarkAppearance",
         PatchStylesCommandDto => command.Type == "styles.patch",
         RestoreStylesCommandDto => command.Type == "styles.restore",
         SetRubySegmentTimeCommandDto => command.Type == "lyrics.setRubySegmentTime",
@@ -79,7 +71,7 @@ public sealed partial class ProjectSession
         UpdatePresetApplicationCommandDto => command.Type == "presetApplications.update",
         SetPresetApplicationEnabledCommandDto => command.Type == "presetApplications.setEnabled",
         RemovePresetApplicationCommandDto => command.Type == "presetApplications.remove",
-        CreateOrchestrationCountdownCommandDto => command.Type == "orchestration.createCountdown",
+        SetProgramLeadInStyleCommandDto => command.Type == "orchestration.setProgramLeadInStyle",
         CreateOrchestrationLeadInCommandDto => command.Type == "orchestration.createLeadIn",
         UpdateOrchestrationLeadInCommandDto => command.Type == "orchestration.updateLeadIn",
         DeleteOrchestrationLeadInCommandDto => command.Type == "orchestration.deleteLeadIn",
@@ -233,6 +225,7 @@ public sealed partial class ProjectSession
             ? value.ToString(CultureInfo.InvariantCulture) : text;
         if (IsLyricRefactorCommand(command)) return CanonicalLyricRefactorCommand(command);
         if (IsRubyCommand(command)) return CanonicalRubyCommand(command);
+        if (IsLeadInCommand(command)) return CanonicalLeadInCommand(command);
         if (IsLeadInEditing(command)) return CanonicalLeadInEditingCommand(command);
         return command switch
         {
@@ -246,8 +239,6 @@ public sealed partial class ProjectSession
             SetFrameRateCommandDto { Numerator: > 0, Denominator: > 0 } rate => CanonicalFrameRate(rate),
             StampTokenStartCommandDto start => start with { PlayheadUs = CanonicalTime(start.PlayheadUs) },
             StampTokenEndCommandDto end => end with { PlayheadUs = CanonicalTime(end.PlayheadUs) },
-            CreateOrchestrationLeadInCommandDto cue => cue with { DurationUs = CanonicalTime(cue.DurationUs) },
-            UpdateOrchestrationLeadInCommandDto cue => cue with { DurationUs = CanonicalTime(cue.DurationUs) },
             ShiftLineCommandDto shift => shift with { DeltaUs = CanonicalTime(shift.DeltaUs) },
             SetTokenTimesCommandDto batch => batch with { Changes = batch.Changes?.Select(item => item is null ? null!
                 : item with { StartUs = CanonicalTime(item.StartUs), EndUs = CanonicalTime(item.EndUs) }).ToArray() },

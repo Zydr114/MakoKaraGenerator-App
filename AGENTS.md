@@ -36,7 +36,19 @@
   - 严禁把多个不相关的开发步骤堆到最后不提交或混成一个巨型提交。
   - 除非用户明确要求，否则不要自行 `git push` 或修改远程分支历史。
 
-### 2.2 核心架构边界
+### 2.2 分支模型与版本发布流程
+
+本仓库采用**主线集成 + Nightly 滚动构建 + 手动 Draft 发版（GitHub Flow）**流程：
+
+- **`main` 为随时可构建通过的最新开发主线**，不等同于正式对外发布版本；正式版本以手动发布的 `vX.Y.Z` GitHub Release / Tag 为准。
+- **短生命周期功能/修复分支**：每个新功能或缺陷修复均从最新 `main` 切出独立分支（如 `feat/<topic>`、`fix/<topic>`、`refactor/<topic>`、`chore/<topic>`），只承载单一主题改动；完成后通过 PR 合并回 `main` 并删除已合入分支，避免在单一主题分支上持续堆叠无关功能。
+- **自动化 Nightly 构建（`push` 至 `main`）**：每次 `main` 有新提交时，`.github/workflows/package.yml` 会自动完成双端打包（产物命名含 `<version>-<short_sha>`），并滚动更新标签为 `nightly` 的 Pre-release（供用户随时下载最新非稳定版，不占用 `Latest` 标记）。
+- **产品版本号与手动正式发布**：
+  - 普通 `feat/*`、`fix/*` 分支开发期间**不提前递增对外产品版本号**（如 `0.121.0`），避免版本尚未封板却已升号导致后续功能无处安放。
+  - 待目标版本计划的全部功能合入 `main` 并验证通过后，再通过独立的发版收尾提交/PR（如 `chore(release): bump version to X.Y.Z`）统一更新产品版本号、同步发布文档与合同校验；合并至 `main` 后，手动触发 `Package` 工作流（`workflow_dispatch` 且勾选 `create_release: true`、`platform: all`）生成 `vX.Y.Z` **Draft Release**，在 GitHub 页面完善 Release Note 后再手动点击 Publish 正式发布并落地 `vX.Y.Z` Tag。
+  - 注：`Project.CurrentSchemaVersion` 与 API Contract 版本仍按架构守则随对应数据结构或协议改动及时递增与冻结，与对外产品版本号独立演进。
+
+### 2.3 核心架构边界
 
 - **布局与动画解耦**：布局容器与槽位（如 `Auto`、`SlotSequence`）仅负责几何排布与显示/隐藏调度（`RevealMode`、`MaxVisibleLines`、`ConflictPolicy`、`RetentionPolicy` 等），**不内置任何入场/退场动画或透明度插值**；所有行/逐字/字簇出入场与视觉动效一律由 SDK v2 效果组件与模板实现。
 - **严格持久化与 Schema 版本**：修改工程持久化结构或删除字段时，必须递增 `Project.CurrentSchemaVersion`（位于 `backend/src/MakoKaraGenerator.Core/Projects/Project.cs`），并保持 `JsonUnmappedMemberHandling.Disallow` 的严格拒绝策略，不静默吞掉非法或已废弃字段。
@@ -46,7 +58,7 @@
   - 完成后运行 `python3 backend/tools/backend-api-contract/freeze.py --write` 重新冻结 `backend/web/`，并用 `freeze.py --check`、`validate.py`（若环境已装 `jsonschema`）以及 `pnpm --dir frontend run test:unit`（`contract.test.ts`）校验零漂移。
 - **桌面构建隔离**：`scripts/app.mjs` 禁止引用外部 `MAKO_BACKEND_REPO`，构建与运行产物统一收敛在 `.local/` 下，不得污染源码树。
 
-### 2.3 验证与变更原则
+### 2.4 验证与变更原则
 
 - 修改代码后，必须运行受影响范围的编译与自动化测试；涉及跨层或合同改动时，应同时验证后端测试、前端类型检查/单元测试、根测试及 API 合同检查。
 - 新增或修复缺陷时，优先补充针对性的自动化回归测试。

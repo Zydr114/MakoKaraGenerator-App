@@ -9,6 +9,7 @@ using MakoKaraGenerator.Text;
 using SkiaSharp;
 using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
 using static MakoKaraGenerator.Rendering.Skia.SkiaColors;
+using static MakoKaraGenerator.Rendering.Skia.SkiaGradientFactory;
 using static MakoKaraGenerator.Rendering.Skia.SkiaWipeRenderer;
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Core.Effects;
@@ -399,7 +400,6 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         foreach (var item in DrawItems(frame))
         {
             if (item.Line is { } line) DrawSceneLine(canvas, request, composition, line, resources: resources);
-            else DrawTextMark(canvas, request, composition, item.Mark!, resources: resources);
         }
     }
 
@@ -444,11 +444,10 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     {
         ShapedLine shaped = layout.Shaped;
         ImmutableArray<RubyLayout> ruby = capture?.Recipe.IncludeRuby == false ? [] : layout.Ruby;
-        TextInkBounds? groupInk = GroupInk(shaped.InkBounds, ruby);
+        var span = SharedGradientSpan(scene);
         LineRenderGeometry geometry = scene.Geometry!;
         float originX = (float)geometry.OriginX;
         float baselineY = (float)geometry.BaselineY;
-        float pivotX = (float)geometry.Pivot.X, pivotY = (float)geometry.Pivot.Y;
 
         canvas.Save();
         var matrix = geometry.WorldMatrix!.Value;
@@ -476,6 +475,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             return;
         }
 
+        DrawLeadIn(canvas, request, scene, capture);
         _overlays.DrawLineGlow(canvas, shaped, options, originX, baselineY, lineStyle, antialias, capture: capture);
 
         // 每个区域只绘制一次最终样式。已唱区域由每个有时间的元素各自贡献，
@@ -503,15 +503,19 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             DrawStyledLine(canvas, shaped, options, originX, baselineY,
                 sung ? lineStyle.SungFill.Color : lineStyle.UnsungFill.Color,
                 sung ? lineStyle.SungFill.Gradient : lineStyle.UnsungFill.Gradient,
-                lineStyle, composition, antialias, capture: capture, sungPass: sung);
+                lineStyle, composition, antialias, capture: capture, sungPass: sung, lineSpan: span);
             canvas.Restore();
             DrawTokenOverrides(canvas, shaped, options, sample, line, originX, baselineY,
-                antialias, lineStyle, composition, sung, capture: capture);
+                antialias, lineStyle, composition, sung, capture: capture, lineSpan: span);
         }
 
-        DrawRuby(canvas, ruby, sample, line, lineStyle, composition, originX, baselineY, antialias, capture: capture);
+        DrawRuby(canvas, ruby, sample, line, lineStyle, composition, originX, baselineY, antialias, capture: capture, lineSpan: span);
         canvas.Restore();
     }
+
+    private static LineSpan? SharedGradientSpan(SceneLineSample scene) =>
+        scene.LeadIn?.Geometry is { SharedHorizontalGradientLeft: { } left, SharedHorizontalGradientRight: { } right }
+            ? new((float)left, (float)(right - left)) : null;
 
     /// <summary>
     /// 把有元素级覆盖的元素按它们自己的样式重画一遍（颜色族、描边、阴影、不透明度）。
@@ -530,6 +534,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     /// <param name="drawUnitIndices">要绘制的固定单元；default 为整行，空数组不画。</param>
     /// <param name="excludedTokens">已经按独立固定单元绘制的源覆盖。</param>
     /// <param name="capture">显式捕获通道；null 保持常规颜色绘制。</param>
+    /// <param name="lineSpan">自动行内前奏与歌词共用的渐变横向范围。</param>
     private void DrawTokenOverrides(
         SKCanvas canvas,
         ShapedLine shaped,
@@ -542,7 +547,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         LyricStyle lineStyle,
         Composition composition,
         bool isSungPass,
-        ImmutableArray<int> drawUnitIndices = default, HashSet<int>? excludedTokens = null, CapturePaint? capture = null)
+        ImmutableArray<int> drawUnitIndices = default, HashSet<int>? excludedTokens = null, CapturePaint? capture = null, LineSpan? lineSpan = null)
     {
         foreach (TokenSample token in sample.Tokens)
         {
@@ -581,7 +586,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
                 tokenStyle,
                 composition,
                 antialias,
-                drawUnitIndices, capture, isSungPass);
+                drawUnitIndices, capture, isSungPass, lineSpan: lineSpan);
             canvas.Restore();
         }
     }

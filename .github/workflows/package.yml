@@ -1,12 +1,8 @@
 name: Package
 
 on:
-  pull_request:
-    branches: [main]
-    types: [closed]
   push:
-    tags:
-      - 'v*'
+    branches: [main]
   workflow_dispatch:
     inputs:
       platform:
@@ -19,12 +15,7 @@ on:
           - linux
           - windows
       create_release:
-        description: 'Create or update a GitHub Release with packaged assets'
-        required: false
-        default: false
-        type: boolean
-      draft_release:
-        description: 'Publish manual release as Draft instead of public release'
+        description: 'Create or update a Draft GitHub Release (v<version>) for manual review and publish'
         required: false
         default: false
         type: boolean
@@ -33,57 +24,64 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-merge-{0}', github.event.pull_request.number) || github.ref }}
-  cancel-in-progress: false
+  group: >-
+    ${{
+      github.event_name == 'push'
+      && format('{0}-nightly', github.workflow)
+      || format('{0}-manual-{1}', github.workflow, github.run_id)
+    }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   prepare:
     name: Validate package and release inputs
-    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
       commit_sha: ${{ steps.commit.outputs.commit_sha }}
+      short_sha: ${{ steps.commit.outputs.short_sha }}
       version: ${{ steps.version.outputs.version }}
-      tag: ${{ steps.version.outputs.tag }}
-      should_release: ${{ steps.commit.outputs.should_release }}
+      artifact_version: ${{ steps.version.outputs.artifact_version }}
+      release_mode: ${{ steps.commit.outputs.release_mode }}
+      release_tag: ${{ steps.version.outputs.release_tag }}
 
     steps:
-      - name: Resolve package commit and release intent
+      - name: Resolve package commit and release mode
         id: commit
         env:
-          MERGE_COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
           CREATE_RELEASE: ${{ inputs.create_release }}
           PLATFORM: ${{ inputs.platform }}
         run: |
           set -euo pipefail
           commit_sha="$GITHUB_SHA"
-          should_release=false
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            commit_sha="$MERGE_COMMIT"
-            should_release=true
-          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* ]]; then
-            should_release=true
+          release_mode="none"
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            release_mode="nightly"
           elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$CREATE_RELEASE" == true ]]; then
             if [[ "$PLATFORM" != all ]]; then
-              echo "Creating a release requires platform=all." >&2
+              echo "Creating a draft release requires platform=all." >&2
               exit 1
             fi
-            should_release=true
+            release_mode="draft"
           fi
           [[ "$commit_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "Missing or invalid package commit SHA." >&2; exit 1; }
+          short_sha="${commit_sha:0:7}"
           echo "commit_sha=$commit_sha" >> "$GITHUB_OUTPUT"
-          echo "should_release=$should_release" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+          echo "release_mode=$release_mode" >> "$GITHUB_OUTPUT"
 
       - name: Check out repository
         uses: actions/checkout@v6
         with:
           ref: ${{ steps.commit.outputs.commit_sha }}
 
-      - name: Validate product version and tag
+      - name: Validate product version and resolve artifact naming
         id: version
+        env:
+          RELEASE_MODE: ${{ steps.commit.outputs.release_mode }}
+          SHORT_SHA: ${{ steps.commit.outputs.short_sha }}
         run: |
           python3 - <<'PYTHON'
           import json
@@ -96,20 +94,47 @@ jobs:
           prefixes = ET.parse("backend/Directory.Build.props").findall("./PropertyGroup/VersionPrefix")
           if [node.text for node in prefixes] != [version] or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
               raise SystemExit(f"Invalid or inconsistent productVersion / VersionPrefix: {version!r}")
-          tag = f"v{version}"
-          if os.environ["GITHUB_REF"].startswith("refs/tags/v") and os.environ["GITHUB_REF_NAME"] != tag:
-              raise SystemExit(f"Event tag {os.environ['GITHUB_REF_NAME']} must match {tag}")
+
+          release_mode = os.environ["RELEASE_MODE"]
+          short_sha = os.environ["SHORT_SHA"]
+          if release_mode == "draft":
+              artifact_version = version
+              release_tag = f"v{version}"
+          elif release_mode == "nightly":
+              artifact_version = f"{version}-{short_sha}"
+              release_tag = "nightly"
+          else:
+              artifact_version = f"{version}-{short_sha}"
+              release_tag = ""
+
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              print(f"version={version}", f"tag={tag}", sep="\n", file=output)
+              print(
+                  f"version={version}",
+                  f"artifact_version={artifact_version}",
+                  f"release_tag={release_tag}",
+                  sep="\n",
+                  file=output,
+              )
           PYTHON
 
-      - name: Check for published release before packaging
-        if: steps.commit.outputs.should_release == 'true'
+      - name: Check draft release target and publish state before packaging
+        if: steps.commit.outputs.release_mode == 'draft'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.version.outputs.tag }}
+          COMMIT_SHA: ${{ steps.commit.outputs.commit_sha }}
+          TAG: ${{ steps.version.outputs.release_tag }}
         run: |
           set -euo pipefail
+          ref="refs/tags/$TAG"
+          refs=$(git ls-remote origin "$ref" "$ref^{}")
+          if [[ -n "$refs" ]]; then
+            tagged_sha=$(awk 'NR == 1 { sha = $1 } /\^\{\}$/ { sha = $1 } END { print sha }' <<< "$refs")
+            if [[ "$tagged_sha" != "$COMMIT_SHA" ]]; then
+              echo "Remote tag $TAG points to $tagged_sha, expected $COMMIT_SHA." >&2
+              exit 1
+            fi
+          fi
+
           error_file="$RUNNER_TEMP/release-view.err"
           if draft=$(gh release view "$TAG" --json isDraft -q .isDraft 2>"$error_file"); then
             if [[ "$draft" != true ]]; then
@@ -309,12 +334,15 @@ jobs:
         env:
           COMMIT_SHA: ${{ needs.prepare.outputs.commit_sha }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          ARTIFACT_VERSION: ${{ needs.prepare.outputs.artifact_version }}
         run: |
           set -euo pipefail
-          node scripts/package-appimage.mjs --tool "$PWD/.local/tools/appimagetool-x86_64.AppImage"
           mkdir -p .local/package-out
-          asset="MakoKaraGenerator-$VERSION-x86_64.AppImage"
-          cp ".local/release/$asset" .local/package-out/
+          asset="MakoKaraGenerator-$ARTIFACT_VERSION-x86_64.AppImage"
+          rm -f ".local/package-out/$asset"
+          node scripts/package-appimage.mjs \
+            --tool "$PWD/.local/tools/appimagetool-x86_64.AppImage" \
+            --out "$PWD/.local/package-out/$asset"
           cd .local/package-out
           sha256sum "$asset" > SHA256SUMS-linux-x64.txt
           read -r hash _ < SHA256SUMS-linux-x64.txt
@@ -327,7 +355,7 @@ jobs:
         with:
           name: package-linux-x64
           path: |
-            .local/package-out/MakoKaraGenerator-${{ needs.prepare.outputs.version }}-x86_64.AppImage
+            .local/package-out/MakoKaraGenerator-${{ needs.prepare.outputs.artifact_version }}-x86_64.AppImage
             .local/package-out/SHA256SUMS-linux-x64.txt
             .local/package-out/provenance-linux-x64.json
           include-hidden-files: true
@@ -428,16 +456,17 @@ jobs:
         env:
           COMMIT_SHA: ${{ needs.prepare.outputs.commit_sha }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          ARTIFACT_VERSION: ${{ needs.prepare.outputs.artifact_version }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          node scripts/package-windows.mjs --build
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $outDir = Join-Path $PWD '.local/package-out'
           $null = New-Item -ItemType Directory -Path $outDir -Force
-          $asset = "MakoKaraGenerator-$env:VERSION-windows-x64.zip"
+          $asset = "MakoKaraGenerator-$env:ARTIFACT_VERSION-windows-x64.zip"
           $dest = Join-Path $outDir $asset
-          Copy-Item -LiteralPath (Join-Path $PWD ".local/release/$asset") -Destination $dest -Force
+          if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Force }
+          node scripts/package-windows.mjs --build --out ".local/package-out/$asset"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $hash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $asset" | Set-Content -LiteralPath (Join-Path $outDir 'SHA256SUMS-windows-x64.txt') -Encoding utf8
           @{
@@ -453,7 +482,7 @@ jobs:
         with:
           name: package-windows-x64
           path: |
-            .local/package-out/MakoKaraGenerator-${{ needs.prepare.outputs.version }}-windows-x64.zip
+            .local/package-out/MakoKaraGenerator-${{ needs.prepare.outputs.artifact_version }}-windows-x64.zip
             .local/package-out/SHA256SUMS-windows-x64.txt
             .local/package-out/provenance-windows-x64.json
           include-hidden-files: true
@@ -461,14 +490,14 @@ jobs:
           retention-days: 14
 
   release:
-    name: Publish GitHub Release
+    name: Publish GitHub Release (Nightly / Draft)
     needs: [prepare, package-linux, package-windows]
     if: >-
-      needs.prepare.outputs.should_release == 'true' &&
+      needs.prepare.outputs.release_mode != 'none' &&
       needs.package-linux.result == 'success' &&
       needs.package-windows.result == 'success'
     concurrency:
-      group: package-release-${{ needs.prepare.outputs.tag }}
+      group: package-release-${{ needs.prepare.outputs.release_tag }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -488,18 +517,20 @@ jobs:
           pattern: package-*-x64
           merge-multiple: true
 
-      - name: Assemble checksums and publish GitHub Release
+      - name: Assemble checksums and update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COMMIT_SHA: ${{ needs.prepare.outputs.commit_sha }}
+          SHORT_SHA: ${{ needs.prepare.outputs.short_sha }}
           VERSION: ${{ needs.prepare.outputs.version }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-          IS_DRAFT: ${{ github.event_name == 'workflow_dispatch' && inputs.draft_release == true && 'true' || 'false' }}
+          ARTIFACT_VERSION: ${{ needs.prepare.outputs.artifact_version }}
+          RELEASE_MODE: ${{ needs.prepare.outputs.release_mode }}
+          TAG: ${{ needs.prepare.outputs.release_tag }}
         run: |
           set -euo pipefail
           cd release-assets
-          linux="MakoKaraGenerator-$VERSION-x86_64.AppImage"
-          windows="MakoKaraGenerator-$VERSION-windows-x64.zip"
+          linux="MakoKaraGenerator-$ARTIFACT_VERSION-x86_64.AppImage"
+          windows="MakoKaraGenerator-$ARTIFACT_VERSION-windows-x64.zip"
           assets=("$linux" "$windows" SHA256SUMS.txt)
 
           verify_asset() {
@@ -516,45 +547,91 @@ jobs:
           sha256sum --check --strict SHA256SUMS.txt
           rm -f SHA256SUMS-*.txt provenance-*.json
 
-          # Editing a release target cannot move an existing Git tag. Peel annotated tags.
-          ref="refs/tags/$TAG"
-          refs=$(git ls-remote origin "$ref" "$ref^{}")
-          if [[ -n "$refs" ]]; then
-            tagged_sha=$(awk 'NR == 1 { sha = $1 } /\^\{\}$/ { sha = $1 } END { print sha }' <<< "$refs")
-            if [[ "$tagged_sha" != "$COMMIT_SHA" ]]; then
-              echo "Remote tag $TAG points to $tagged_sha, expected $COMMIT_SHA." >&2
-              exit 1
-            fi
-          fi
+          if [[ "$RELEASE_MODE" == nightly ]]; then
+            git tag -f "$TAG" "$COMMIT_SHA"
+            git push --force origin "refs/tags/$TAG"
 
-          error_file="$RUNNER_TEMP/release-view.err"
-          if release=$(gh release view "$TAG" --json isDraft,targetCommitish,assets 2>"$error_file"); then
-            if [[ "$(jq -r .isDraft <<< "$release")" != true ]]; then
-              echo "Release $TAG has already been published." >&2
+            built_utc=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
+            notes_file="$RUNNER_TEMP/nightly-release-notes.md"
+            printf '%s\n' \
+              'Automated unstable development build from `main`.' \
+              '' \
+              "- **Commit**: \`$COMMIT_SHA\` (\`$SHORT_SHA\`)" \
+              "- **Base Version**: \`$VERSION\`" \
+              "- **Built**: $built_utc" \
+              '' \
+              '> This is a rolling pre-release overwritten on each push to `main`. For stable releases, use the latest versioned release.' \
+              > "$notes_file"
+
+            error_file="$RUNNER_TEMP/release-view.err"
+            if release=$(gh release view "$TAG" --json assets 2>"$error_file"); then
+              gh release upload "$TAG" "${assets[@]}" --clobber
+              stale=$(jq -r --arg linux "$linux" --arg windows "$windows" '
+                .assets[].name | select(. != $linux and . != $windows and . != "SHA256SUMS.txt")
+              ' <<< "$release")
+              while IFS= read -r asset; do
+                if [[ -n "$asset" ]]; then
+                  gh release delete-asset "$TAG" --yes -- "$asset"
+                fi
+              done <<< "$stale"
+              gh release edit "$TAG" \
+                --title "Nightly Build (main)" \
+                --notes-file "$notes_file" \
+                --prerelease \
+                --latest=false \
+                --draft=false
+            elif grep -Fqi "release not found" "$error_file"; then
+              gh release create "$TAG" "${assets[@]}" \
+                --target "$COMMIT_SHA" \
+                --title "Nightly Build (main)" \
+                --notes-file "$notes_file" \
+                --prerelease \
+                --latest=false
+            else
+              cat "$error_file" >&2
               exit 1
             fi
-            if [[ "$(jq -r .targetCommitish <<< "$release")" != "$COMMIT_SHA" ]]; then
-              gh release edit "$TAG" --target "$COMMIT_SHA"
-            fi
-            stale=$(jq -r --arg linux "$linux" --arg windows "$windows" '
-              .assets[].name | select(. != $linux and . != $windows and . != "SHA256SUMS.txt")
-            ' <<< "$release")
-            while IFS= read -r asset; do
-              if [[ -n "$asset" ]]; then
-                gh release delete-asset "$TAG" --yes -- "$asset"
+          elif [[ "$RELEASE_MODE" == draft ]]; then
+            # Editing a release target cannot move an existing Git tag. Peel annotated tags.
+            ref="refs/tags/$TAG"
+            refs=$(git ls-remote origin "$ref" "$ref^{}")
+            if [[ -n "$refs" ]]; then
+              tagged_sha=$(awk 'NR == 1 { sha = $1 } /\^\{\}$/ { sha = $1 } END { print sha }' <<< "$refs")
+              if [[ "$tagged_sha" != "$COMMIT_SHA" ]]; then
+                echo "Remote tag $TAG points to $tagged_sha, expected $COMMIT_SHA." >&2
+                exit 1
               fi
-            done <<< "$stale"
-            gh release upload "$TAG" "${assets[@]}" --clobber
-            if [[ "$IS_DRAFT" != true ]]; then
-              gh release edit "$TAG" --target "$COMMIT_SHA" --draft=false
             fi
-          elif grep -Fqi "release not found" "$error_file"; then
-            flags=(--target "$COMMIT_SHA" --title "MakoKara Generator $TAG" --generate-notes)
-            if [[ "$IS_DRAFT" == true ]]; then
-              flags+=(--draft)
+
+            error_file="$RUNNER_TEMP/release-view.err"
+            if release=$(gh release view "$TAG" --json isDraft,targetCommitish,assets 2>"$error_file"); then
+              if [[ "$(jq -r .isDraft <<< "$release")" != true ]]; then
+                echo "Release $TAG has already been published." >&2
+                exit 1
+              fi
+              if [[ "$(jq -r .targetCommitish <<< "$release")" != "$COMMIT_SHA" ]]; then
+                gh release edit "$TAG" --target "$COMMIT_SHA"
+              fi
+              gh release upload "$TAG" "${assets[@]}" --clobber
+              stale=$(jq -r --arg linux "$linux" --arg windows "$windows" '
+                .assets[].name | select(. != $linux and . != $windows and . != "SHA256SUMS.txt")
+              ' <<< "$release")
+              while IFS= read -r asset; do
+                if [[ -n "$asset" ]]; then
+                  gh release delete-asset "$TAG" --yes -- "$asset"
+                fi
+              done <<< "$stale"
+            elif grep -Fqi "release not found" "$error_file"; then
+              gh release create "$TAG" "${assets[@]}" \
+                --target "$COMMIT_SHA" \
+                --title "MakoKara Generator $TAG" \
+                --generate-notes \
+                --draft
+            else
+              cat "$error_file" >&2
+              exit 1
             fi
-            gh release create "$TAG" "${assets[@]}" "${flags[@]}"
           else
-            cat "$error_file" >&2
+            echo "Unsupported RELEASE_MODE: $RELEASE_MODE" >&2
             exit 1
           fi

@@ -144,9 +144,12 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
                     SvgResourceBudget.Default, device, budget, natives[index].Images, token));
             }
             if (svgOwners.Count != 0) svgResources = new(svgOwners, device);
-            source = await compiled.CreateFactory(() => layoutReference || editingLineId is not null
-                ? new MeasurementGeometryProvider(Geometry(), layoutReference, editingLineId, editingCueId)
-                : Geometry(), mediaBinding).CreateAsync(snapshot, token).ConfigureAwait(false);
+            Func<ILineGeometryProvider> geometryFactory = Geometry;
+            var frameFactory = layoutReference || editingLineId is not null
+                ? compiled.CreateFactory(() => new MeasurementGeometryProvider(Geometry(), layoutReference, editingLineId, editingCueId),
+                    mediaBinding, sourceGeometryFactory: geometryFactory)
+                : compiled.CreateFactory(geometryFactory, mediaBinding);
+            source = await frameFactory.CreateAsync(snapshot, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             renderer = Renderer(resolver, budget, resources);
             token.ThrowIfCancellationRequested();

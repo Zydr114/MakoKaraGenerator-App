@@ -11,23 +11,21 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 public sealed partial class SkiaSceneGeometry
 {
-    private ImmutableArray<Fx.TextMarkGeometrySample> MeasureMarkGeometries(SceneFrame frame)
-        => [.. frame.TextMarks.Select(mark =>
-        {
-            var style = mark.Appearance.ToLyricStyle(); ShapedLine shaped = GetLayout(mark.Text, LayoutOptionsFor(style));
-            var matrix = mark.Geometry.WorldMatrix!.Value;
-            Fx.Affine2 world = new(matrix.A, matrix.B, matrix.C, matrix.D, matrix.Tx, matrix.Ty);
-            Fx.TextMarkTarget target = new(new(mark.NodeId), new(mark.CueId), new(mark.Geometry.BindingId!));
-            var geometry = MeasureUnits(shaped, [.. Enumerable.Range(0, shaped.DrawUnits.Length)], mark.Geometry.OriginX,
-                mark.Geometry.BaselineY, world, mark.Geometry.BindingId!, "mark/" + mark.NodeId, true);
-            return new Fx.TextMarkGeometrySample(target, geometry);
-        })];
-
-    // 整行与逐字／字簇几何只由行对象、行基础样式（按行对象记忆，引用稳定）、装载身份与本帧行原点、基线、世界矩阵决定。
+    // 整行与逐字／字簇几何只由行对象、行基础样式（按行对象记忆，引用稳定）、装载身份与本帧行原点、基线、世界矩阵及前奏几何决定。
     // 行静止时各次锚点补算得到相同输入：按行对象记忆最近一次结果（每个管线各自一份，排版引擎不跨管线共享），
     // 命中即复用不可变测量结果，不再逐次重排字簇、重建绘制单元身份字符串。
     private readonly record struct LineMeasureKey(LyricStyle Style, string BranchId, string? BindingId, bool TokensMatchLineText,
-        double OriginX, double BaselineY, SceneMatrix World);
+        double OriginX, double BaselineY, SceneMatrix World, bool Participates, string? Cue, LeadInGeometry? Lead)
+    {
+        public bool Equals(LineMeasureKey other) => Style == other.Style && BranchId == other.BranchId && BindingId == other.BindingId
+            && TokensMatchLineText == other.TokensMatchLineText && OriginX == other.OriginX && BaselineY == other.BaselineY
+            && World == other.World && Participates == other.Participates && Cue == other.Cue
+            && (ReferenceEquals(Lead, other.Lead) || Lead is not null && other.Lead is not null
+                && Lead.GroupLeft == other.Lead.GroupLeft && Lead.GroupRight == other.Lead.GroupRight
+                && Lead.GroupTop == other.Lead.GroupTop && Lead.GroupBottom == other.Lead.GroupBottom
+                && Lead.UnitRects.AsSpan().SequenceEqual(other.Lead.UnitRects.AsSpan()));
+        public override int GetHashCode() => HashCode.Combine(Style, BindingId, OriginX, BaselineY, World, Participates, Cue);
+    }
     private sealed class LineMeasure<T>(LineMeasureKey key, T value)
     {
         internal LineMeasureKey Key { get; } = key;
@@ -40,7 +38,7 @@ public sealed partial class SkiaSceneGeometry
     {
         var geometry = sample.Geometry!;
         return new(style, sample.Branch.Id, sample.BindingId, sample.Frame.TokensMatchLineText, geometry.OriginX, geometry.BaselineY,
-            geometry.WorldMatrix!.Value);
+            geometry.WorldMatrix!.Value, sample.LeadIn?.Style.Effects.ParticipateInTextEffects == true, sample.LeadIn?.CueId, sample.LeadIn?.Geometry);
     }
 
     private static T Remember<T>(ConditionalWeakTable<LyricLine, LineMeasure<T>> table, LyricLine line, LineMeasureKey key, Func<T> measure)
@@ -64,8 +62,16 @@ public sealed partial class SkiaSceneGeometry
                 Fx.Affine2 world = new(matrix.A, matrix.B, matrix.C, matrix.D, matrix.Tx, matrix.Ty);
                 var basis = MeasureUnits(shaped, [.. Enumerable.Range(0, shaped.DrawUnits.Length)], geometry.OriginX,
                     geometry.BaselineY, world, sample.BindingId!, "base", true);
+                var progress = ProgressPath(shaped, 0, line.Text.Length, geometry, basis);
+                if (sample.LeadIn is { Geometry: { } lead } hint)
+                {
+                    Fx.Rect2 bounds = new(lead.GroupLeft, lead.GroupTop, lead.GroupRight, lead.GroupBottom);
+                    basis = basis with { AdvanceBounds = Union(basis.AdvanceBounds, [bounds])!.Value,
+                        InkBounds = Union(basis.InkBounds, [bounds]), DrawUnits = hint.Style.Effects.ParticipateInTextEffects
+                            ? [.. hint.Units.Select(u => LeadInDrawUnit(sample.BindingId!, hint.CueId, u.Index)), .. basis.DrawUnits] : basis.DrawUnits };
+                }
                 return new Fx.LineGeometrySample { BranchId = new(sample.Branch.Id), Target = new(new(line.Id), new(sample.BindingId!)),
-                    BaseGeometry = basis, ProgressPath = ProgressPath(shaped, 0, line.Text.Length, geometry, basis) };
+                    BaseGeometry = basis, ProgressPath = progress };
             });
         })];
     }
@@ -89,7 +95,7 @@ public sealed partial class SkiaSceneGeometry
         foreach (SceneLineSample sample in frame.Lines)
         {
             var line = sample.Frame.Line!;
-            if (line.Tokens.IsEmpty) continue;
+            if (line.Tokens.IsEmpty && sample.LeadIn is not { Style.Effects.ParticipateInTextEffects: true, Geometry: not null }) continue;
             var style = LineBaseStyle(snapshot.LyricStyle, line, sample.Branch);
             result.AddRange(Remember(_tokenMeasures, line, MeasureKey(style, sample), () => MeasureLineTokens(sample, line, style)));
         }
@@ -104,6 +110,23 @@ public sealed partial class SkiaSceneGeometry
         var lineGeometry = sample.Geometry!;
         SceneMatrix matrix = lineGeometry.WorldMatrix!.Value;
         Fx.Affine2 world = new(matrix.A, matrix.B, matrix.C, matrix.D, matrix.Tx, matrix.Ty);
+        if (sample.LeadIn is { Style.Effects.ParticipateInTextEffects: true, Geometry: { } lead } hint)
+        {
+            Fx.BindingId binding = new(sample.BindingId!);
+            foreach (var unit in hint.Units)
+            {
+                var rect = lead.UnitRects[unit.Index];
+                Fx.Rect2 bounds = new(rect.Left, rect.Top, rect.Right, rect.Bottom);
+                Fx.TokenId id = new(unit.SyntheticTokenId);
+                var draw = LeadInDrawUnit(binding.Value, hint.CueId, unit.Index);
+                Fx.GeometrySample basis = new() { AdvanceBounds = bounds, InkBounds = bounds, Baseline = new(rect.Left, rect.Bottom),
+                    BaseWorldMatrix = world, DrawUnits = [draw], CanTransformIndependently = true };
+                result.Add(new() { BranchId = new(sample.Branch.Id), LineId = new(line.Id), WithRuby = new(id, binding),
+                    BaseOnly = new(id, binding), BaseGeometry = basis, FamilyGeometry = basis,
+                    Clusters = [new(new(id, binding, draw, 0), [id], 0, 1, basis)],
+                    ProgressPath = new((float)rect.Left, (float)rect.Right, (float)rect.Bottom, (float)rect.CenterY) });
+            }
+        }
         var annotations = layout.Ruby;
         int offset = 0;
         TextSpan[] spans = [.. line.Tokens.Select(token =>
@@ -165,6 +188,9 @@ public sealed partial class SkiaSceneGeometry
         }
         return [.. result];
     }
+
+    private static Fx.DrawUnitId LeadInDrawUnit(string binding, string cue, int unit)
+        => new(FormattableString.Invariant($"{binding.Length}:{binding}/leadin/{Uri.EscapeDataString(cue)}/{unit}"));
 
     private static Fx.GeometrySample MeasureUnits(ShapedLine shaped, ImmutableArray<int> indices,
         double origin, double baseline, Fx.Affine2 world, string bindingId, string kind, bool independent)

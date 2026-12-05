@@ -163,19 +163,27 @@ public sealed class SourceMaterialTests
     }
 
     [Fact]
-    public void 源材质参数身份和包注销同时考虑不可见元素与标记()
+    public void 源材质参数身份和包注销同时考虑不可见元素与程序及单条前奏外观()
     {
-        var package = MixedEffectPackageFixture.Contents(); var project = LeadInFixture.Create(); var branch = project.Lyrics.PrimaryBranch!;
+        var package = MixedEffectPackageFixture.Contents(); var project = LeadInTests.Create(); var branch = project.Lyrics.PrimaryBranch!;
         var line = branch.Lines[0]; var token = line.Tokens[0]; var material = Material(package);
         var overlay = new LyricStyleOverride { UnsungFill = new FillSpecOverride { Material = material } };
         project = project with { Effects = new([package], []), Lyrics = project.Lyrics with { Branches = project.Lyrics.Branches.Replace(branch,
             branch with { StyleOverride = overlay, Lines = branch.Lines.Replace(line, line with { StyleOverride = overlay,
                 Tokens = line.Tokens.Replace(token, token with { StyleOverride = overlay }) }) }) } };
-        var sequence = project.LyricPresentation.Nodes.First(n => n.Content is CountdownSequenceContent);
-        var mark = project.LyricPresentation.Nodes.First(n => n.Content is TextMarkContent);
-        project = project with { LyricPresentation = project.LyricPresentation with { Nodes = project.LyricPresentation.Nodes
-            .Replace(sequence, sequence with { Content = ((CountdownSequenceContent)sequence.Content!) with { Appearance = SceneTextAppearance.Default with { PendingFill = new() { Material = material } } } })
-            .Replace(mark, mark with { Content = ((TextMarkContent)mark.Content!) with { AppearanceOverride = SceneTextAppearanceOverride.FromStyleOverride(overlay) } }) } };
+        var program = project.LyricPresentation.Programs[0];
+        var custom = LeadInStyleSpec.Default with { Appearance = new()
+        {
+            Mode = LeadInAppearanceMode.Custom,
+            Custom = SceneTextAppearance.Default with { PendingFill = new() { Material = material } },
+        } };
+        Assert.True(LeadInEditor.TrySetProgramLeadInStyle(project, program.Id, custom, out project, out var report), report.ToSummary());
+        Assert.True(LeadInEditor.TrySetLeadIn(project, program.Id, new()
+        {
+            Id = "cue", TargetLineId = line.Id, Enabled = false, StyleOverride = custom,
+        }, out project, out report), report.ToSummary());
+        Assert.Contains(SourceMaterialCatalog.Collect(project), r => r.Path == $"lyricPresentation.programs.{program.Id}.leadInStyle.appearance.custom.pending.fill");
+        Assert.Contains(SourceMaterialCatalog.Collect(project), r => r.Path == $"lyricPresentation.programs.{program.Id}.leadIns.cue.styleOverride.appearance.custom.pending.fill");
         Assert.Equal(5, SourceMaterialCatalog.Collect(project).Length); SourceMaterialCatalog.RequireResources(project);
         Assert.All(SourceMaterialCatalog.Collect(project), r => SourceMaterialCatalog.Validate(r, EffectPackageDefinition.Read(package)));
         Assert.NotNull(ProjectEffectInputs.Fingerprint(project));

@@ -31,6 +31,7 @@
   -->
   <ItemGroup>
     <ProjectReference Include="../../src/MakoKaraGenerator.Core/MakoKaraGenerator.Core.csproj" />
+    <ProjectReference Include="../../src/MakoKaraGenerator.Backend.Rendering/MakoKaraGenerator.Backend.Rendering.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Text/MakoKaraGenerator.Text.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Rendering.Abstractions/MakoKaraGenerator.Rendering.Abstractions.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Rendering.Skia/MakoKaraGenerator.Rendering.Skia.csproj" />

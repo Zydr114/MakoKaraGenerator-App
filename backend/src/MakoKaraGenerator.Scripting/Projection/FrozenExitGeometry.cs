@@ -101,7 +101,11 @@ public sealed class FrozenExitGeometry
         LineTarget target = new(occurrence.Binding.LineId, occurrence.Binding.BindingId);
         var lineGeometry = source.LineGeometries.SingleOrDefault(value => value.Target == target)
             ?? throw new PreparedFrameException("ExitReplicaGeometryUnavailable", "隐藏左极限缺少原装载的整行路径。");
-        var tokenGeometry = source.TokenGeometries.Where(value => value.WithRuby.BindingId == target.BindingId).ToImmutableArray();
+        if (line.LeadIn?.Style.Retention != LeadInRetentionMode.StayWithLine)
+            line = line with { LeadIn = null };
+        var tokenGeometry = source.TokenGeometries.Where(value => value.WithRuby.BindingId == target.BindingId
+            && (line.LeadIn is { Style.Effects.ParticipateInTextEffects: true } || !LeadInSyntheticTokenId.IsSynthetic(value.WithRuby.TokenId.Value)))
+            .ToImmutableArray();
         var nodes = source.Elements.ToDictionary(static value => value.Id, StringComparer.Ordinal);
         HashSet<string> selected = new(StringComparer.Ordinal);
         string? current = line.ElementId;
@@ -126,6 +130,32 @@ public sealed class FrozenExitGeometry
         var resolver = PresetSceneStyleProjection.Resolver(_snapshot);
         var frozenStyles = line.Frame.Line.Tokens.ToImmutableDictionary(tokenValue => new TokenId(tokenValue.Id), tokenValue =>
             PresetSceneStyleProjection.LyricsForBinding(_snapshot, line, tokenValue.Id, source, resolver));
+        if (line.LeadIn is { } stayLeadIn)
+        {
+            var program = _snapshot.LyricPresentation.FindProgram(line.Branch.Id)!;
+            var cue = program.LeadIns.Single(item => item.Id == stayLeadIn.CueId);
+            var style = stayLeadIn.ResolvedStyle ?? LeadInStyleResolver.ResolveForLine(_snapshot, line.Frame.Line,
+                program, cue, line, source, resolver, stayLeadIn.Geometry?.UnitSizePx);
+            line = line with { LeadIn = stayLeadIn with { ResolvedStyle = style } };
+            if (stayLeadIn.Style.Effects.ParticipateInTextEffects)
+            {
+                PresetStyleResolution resolution;
+                if (stayLeadIn.Style.Appearance.Mode == LeadInAppearanceMode.Auto)
+                {
+                    var first = line.Frame.Line.Tokens.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.Text));
+                    var inherited = PresetSceneStyleProjection.LyricsForBinding(_snapshot, line, first?.Id, source, resolver);
+                    resolution = inherited.WithStyle(style);
+                }
+                else
+                {
+                    string path = "lyricPresentation.programs." + program.Id + (cue.StyleOverride is null ? ".leadInStyle"
+                        : ".leadIns." + cue.Id + ".styleOverride") + ".appearance.custom";
+                    resolution = resolver.ResolveMark(style, path, null, path, []);
+                }
+                frozenStyles = frozenStyles.AddRange(stayLeadIn.Units.Select(unit =>
+                    KeyValuePair.Create(new TokenId(unit.SyntheticTokenId), resolution)));
+            }
+        }
         var metadata = new ExitReplicaMetadata(occurrence.HideTimeUs, occurrence.LoadOrdinal,
             PresetSceneStyleProjection.NodePath(_snapshot, line.ElementId, source),
             PresetSceneStyleProjection.LyricsForBinding(_snapshot, line, null, source, resolver), frozenStyles);

@@ -237,7 +237,7 @@ public static class SlotSequenceAnimationScheduler
         => [.. Build(lines, profile).Where(entry => entry.RevealTimeUs <= timeUs && timeUs < entry.HideTimeUs)
             .Select(entry => entry with { LineProgress = lines[entry.LineIndex].Time!.Value.ProgressAt(timeUs) })];
 
-    /// <summary>重建完整槽位显示计划，准备区间覆盖揭示起点并终止前序保留，不改源时间。</summary>
+    /// <summary>重建完整槽位显示计划，准备区间可提前揭示目标行，不改源时间。</summary>
     /// <param name="lines">按源顺序排列的行。</param>
     /// <param name="profile">槽位配置。</param>
     /// <param name="preparations">可选前奏目标及完整准备区间。</param>
@@ -261,7 +261,7 @@ public static class SlotSequenceAnimationScheduler
 
         List<SlotSequenceSample> schedule = [];
         int ordinal = 0;
-        long afterPreparation = 0;
+        long latestReveal = 0;
         for (int index = 0; index < lines.Count; index++)
         {
             LyricLine line = lines[index];
@@ -277,18 +277,22 @@ public static class SlotSequenceAnimationScheduler
             }
             if (preparations is not null && preparations.TryGetValue(line.Id, out var preparation))
             {
-                reveal = preparation.StartUs;
-                for (int oldIndex = 0; oldIndex < schedule.Count; oldIndex++)
-                    schedule[oldIndex] = schedule[oldIndex] with { HideTimeUs = Math.Min(schedule[oldIndex].HideTimeUs, reveal) };
-                afterPreparation = preparation.EndUs;
+                reveal = Math.Min(reveal, preparation.StartUs);
             }
-            else reveal = Math.Max(reveal, afterPreparation);
-            while (true)
+            while (reveal < current.EndUs && settings.ConflictPolicy != SlotConflictPolicy.AllowOverflow)
             {
-                var occupied = schedule.Where(entry => entry.RevealTimeUs <= reveal && entry.HideTimeUs > reveal).ToArray();
+                var occupied = OccupiedAt(reveal);
+                if (!Conflicts(occupied))
+                {
+                    if (reveal >= latestReveal) break;
+                    // 提前揭示可能越过已排定的入场；同屏容量只在某行入场时增加。
+                    var laterStarts = schedule.Where(entry => entry.RevealTimeUs > reveal && entry.RevealTimeUs < current.EndUs)
+                        .Select(entry => entry.RevealTimeUs).Distinct().Order();
+                    var laterConflict = laterStarts.Select(OccupiedAt).FirstOrDefault(Conflicts);
+                    if (laterConflict is null) break;
+                    occupied = laterConflict;
+                }
                 var sameSlot = occupied.Where(entry => entry.SlotIndex == slot).ToArray();
-                bool conflict = sameSlot.Length > 0 || occupied.Length >= settings.MaxVisibleLines;
-                if (!conflict || settings.ConflictPolicy == SlotConflictPolicy.AllowOverflow) break;
                 if (settings.ConflictPolicy == SlotConflictPolicy.Skip) { reveal = current.EndUs; break; }
                 if (settings.ConflictPolicy == SlotConflictPolicy.ReplacePrevious)
                 {
@@ -310,6 +314,12 @@ public static class SlotSequenceAnimationScheduler
                 schedule[^1] = previous with { HideTimeUs = Math.Min(previous.HideTimeUs, reveal) };
             }
             schedule.Add(new SlotSequenceSample(index, line.Id, slot, 0, reveal, current.EndUs));
+            latestReveal = Math.Max(latestReveal, reveal);
+
+            SlotSequenceSample[] OccupiedAt(long timeUs) =>
+                schedule.Where(entry => entry.RevealTimeUs <= timeUs && timeUs < entry.HideTimeUs).ToArray();
+            bool Conflicts(SlotSequenceSample[] occupied) =>
+                occupied.Length >= settings.MaxVisibleLines || occupied.Any(entry => entry.SlotIndex == slot);
         }
         return [.. schedule.Where(entry => entry.RevealTimeUs < entry.HideTimeUs)];
     }

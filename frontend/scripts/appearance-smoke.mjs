@@ -5,9 +5,9 @@
 //   撤销后帧与应用前相同）、重做
 // → 分配管理（G15）：目标浏览器标模板名、停用／启用、库里改模板工程不变、按库里当前版本更新、移除后撤销恢复
 // → 文本单元应用逐字强调 → 删除库里的模板后工程里的分配照常（不能再更新）
-// → 含效果的模板（W7 设计 §5 第 5～8 条）：样式库里做“波纹”（包材质）和“读来源”（读取输入“翻译”）两个模板，新建工程并造出片段和前奏提示组；
+// → 含效果的模板（W7 设计 §5 第 5～8 条）：样式库里做“波纹”（包材质）和“读来源”（读取输入“翻译”）两个模板，新建工程并造出片段；
 //   行上试看与应用、撤销后帧不变；文本单元上灰显；没选来源不能应用，选好后分配写明映射；
-//   应用到默认容器（包括里面的句子）、片段（片段外的句子不变）、前奏提示组；时间轴片段轨点选同步；
+//   应用到默认容器（包括里面的句子）、片段（片段外的句子不变）；时间轴片段轨点选同步；
 //   外观来源写明分配和目标，点来源选中那个目标；在样式库中编辑副本，保存并返回试看，应用后撤销 → 删除本次的模板。
 //
 // 控件按 ARIA 角色和可访问名称找（scripts/ui-query.mjs）；外观目标树的行按 data-target-key 点，检查器的路径在 .ihead 的 data-path 上。
@@ -544,7 +544,7 @@ try {
     const listed = await page.eval(listText);
     check(listed.includes(waveName) && listed.includes(inputName), `样式库：“${waveName}”的未唱填充用包材质，“${inputName}”的逐字强调读取输入“翻译”，都已保存`);
 
-    // 8b. 新工程：第 2～3 句套单行居中（得到片段“歌词段布局”），画面下建前奏提示组，给第 1 句加 0.4 秒前奏。
+    // 8b. 新工程：第 2～3 句套单行居中（得到片段“歌词段布局”）。
     // 这些编排操作已由 smoke:orchestration 走过界面，这里直接用页面里的客户端造出来。
     await closeProject(page);
     await newProject(page);
@@ -553,14 +553,10 @@ try {
       const { client } = await import(url);
       const id = (await client.clientState()).sessions.at(-1).projectSessionId;
       const lines = (await client.projects.lyrics(id)).lines.map((l) => l.id);
-      let r = await client.projects.command(id, { type: 'orchestration.applyBasicLayout', branchId: 'primary', preset: 'SingleCentered', selectedLineIds: [lines[1], lines[2]], layoutName: '单行居中', slotNames: ['槽位 1'], selectedSegmentName: '歌词段布局', retainedSegmentName: '保留原布局的歌词段' });
-      const root = (await client.projects.orchestration(id, r.projectRevision)).programs.find((p) => p.branchId === 'primary').rootContainerId;
-      r = await client.projects.command(id, { type: 'orchestration.createCountdown', parentId: root, name: null, count: 3 });
-      const group = (await client.projects.orchestration(id, r.projectRevision)).nodes.find((n) => n.contentKind === 'countdownSequence');
-      r = await client.projects.command(id, { type: 'orchestration.createLeadIn', branchId: 'primary', leadInId: 'lead-smoke', name: null, targetLineId: lines[0], indicatorContainerId: group.id, durationUs: '400000', enabled: true });
+      const r = await client.projects.command(id, { type: 'orchestration.applyBasicLayout', branchId: 'primary', preset: 'SingleCentered', selectedLineIds: [lines[1], lines[2]], layoutName: '单行居中', slotNames: ['槽位 1'], selectedSegmentName: '歌词段布局', retainedSegmentName: '保留原布局的歌词段' });
       return r.projectRevision;
     })()`);
-    await gotoPage(page, 'appearance', `document.querySelectorAll('.appearance-targets .at.line-row').length === 4 && ${revision} === ${JSON.stringify(seeded)} && !!${targetRow('前奏提示')}`);
+    await gotoPage(page, 'appearance', `document.querySelectorAll('.appearance-targets .at.line-row').length === 4 && ${revision} === ${JSON.stringify(seeded)}`);
     await ui.click(page, 'button', '全曲', { scope: '.appearance .timeline-toolbar' });
     await sleep(200);
 
@@ -618,7 +614,7 @@ try {
     check(unmapped.blocked && unmapped.text.includes('需要读取：翻译'), `需要来源输入的模板：没选来源前不能应用（${unmapped.text.slice(0, 40)}…），选好后应用，分配写明“${mapping.trim()}”`);
     await undo(page);
 
-    // 8f. 编排对象：默认容器（包括里面的句子）、片段、前奏提示组；时间轴片段轨点选同步
+    // 8f. 编排对象：默认容器（包括里面的句子）、片段；时间轴片段轨点选同步
     await selectRow(page, '常规', '常规', 'structure');
     await seek(page, 1.5);
     await applyTemplate(page, waveName, '这个容器');
@@ -647,12 +643,6 @@ try {
     await page.waitFor(`${targetRow('歌词段布局')}?.classList.contains('sel')`, '片段轨点选同步', 10_000);
     check(true, '在时间轴片段轨上点选片段，目标浏览器同步选中');
 
-    await selectRow(page, '前奏提示', '前奏提示', 'structure');
-    await seek(page, 0.3);
-    const g0 = await frameHash(page, '前奏 0.3 秒');
-    await applyTemplate(page, waveName, '这个前奏提示组');
-    const g1 = await frameHash(page, '应用到前奏提示组后');
-    check(g1 !== g0 && (await page.eval(`document.querySelector('.appearance-inspector')?.innerText.includes('提示组外观 · 只读')`)), `应用到前奏提示组：标记外观变化（${g0} → ${g1}）；提示组自己的外观只读`);
     await snapshot(page, 'objects');
 
     // 8g. 在样式库中编辑副本：改描边，保存并返回试看，应用后撤销

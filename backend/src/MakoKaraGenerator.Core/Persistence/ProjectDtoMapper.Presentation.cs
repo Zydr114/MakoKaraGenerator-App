@@ -12,15 +12,14 @@ internal static partial class ProjectDtoMapper
             Placement = ToDto(node.Placement), ReferenceWidthRatio = node.ReferenceRect.WidthRatio,
             ReferenceHeightRatio = node.ReferenceRect.HeightRatio, Layout = node.Layout is not { } layout ? null : new()
             { Kind = layout.Kind.ToString(), DefaultPlacement = ToDto(layout.DefaultPlacement), SafeArea = ToDto(layout.SafeArea),
-                MaxWidthRatio = layout.MaxWidthRatio, SlotIds = [.. layout.SlotIds], SlotAnimation = ToDto(layout.SlotAnimation) },
-            Content = ToDto(node.Content), Attachment = node.Attachment is null ? null : new() { Mode = node.Attachment.Mode.ToString() } })],
+                MaxWidthRatio = layout.MaxWidthRatio, SlotIds = [.. layout.SlotIds], SlotAnimation = ToDto(layout.SlotAnimation) } })],
         Programs = [.. tree.Programs.Select(program => new LyricDisplayProgramDto { Id = program.Id, BranchId = program.BranchId,
             RootContainerId = program.RootContainerId, DefaultContainerId = program.DefaultContainerId,
             AnimationPolicy = program.AnimationPolicy?.ToString(), Clips = [.. program.Clips.Select(clip => new LyricDisplayClipDto
             { Id = clip.Id, Name = clip.Name, LineIds = [.. clip.LineIds], ContainerId = clip.ContainerId,
                 ScheduleContext = clip.ScheduleContext is null ? null : new() { LineIds = [.. clip.ScheduleContext.LineIds], IsDefaultSegment = clip.ScheduleContext.IsDefaultSegment,
                     PreviousLineId = clip.ScheduleContext.PreviousLineId, NextLineId = clip.ScheduleContext.NextLineId } })],
-            LeadIns = [.. program.LeadIns.Select(ToDto)], LeadInGeneration = ToDto(program.LeadInGeneration) })],
+            LeadInStyle = ToDto(program.LeadInStyle), LeadIns = [.. program.LeadIns.Select(ToDto)], LeadInGeneration = ToDto(program.LeadInGeneration) })],
         LineOverrides = [.. tree.LineOverrides.Select(line => new LinePresentationDto { BranchId = line.BranchId, LineId = line.LineId,
             LocalTransform = line.LocalTransform is not { } local ? null : new() { OffsetXRatio = local.OffsetXRatio,
                 OffsetYRatio = local.OffsetYRatio, RotationDegrees = local.RotationDegrees, Scale = local.Scale } })],
@@ -41,9 +40,7 @@ internal static partial class ProjectDtoMapper
                 ReferenceRect = new(node.ReferenceWidthRatio, node.ReferenceHeightRatio), Layout = node.Layout is not { } layout ? null : new()
                 { Kind = ParseBranchEnum<LyricContainerLayoutKind>(layout.Kind), DefaultPlacement = MapPlacement(layout.DefaultPlacement, "project.lyricPresentation.nodes.layout.defaultPlacement", issues),
                     SafeArea = MapSafeArea(layout.SafeArea), MaxWidthRatio = layout.MaxWidthRatio, SlotIds = layout.SlotIds is null ? [] : [.. layout.SlotIds],
-                    SlotAnimation = MapSlotAnimation(layout.SlotAnimation) },
-                Content = MapContent(node.Content, $"project.lyricPresentation.nodes[{index}].content", issues),
-                Attachment = node.Attachment is null ? null : new() { Mode = ParseBranchEnum<SceneAttachmentMode>(node.Attachment.Mode) } })],
+                    SlotAnimation = MapSlotAnimation(layout.SlotAnimation) } })],
             Programs = [.. dto.Programs.Select(program => new LyricDisplayProgram { Id = program.Id ?? string.Empty, BranchId = program.BranchId ?? string.Empty,
                 RootContainerId = program.RootContainerId ?? string.Empty, DefaultContainerId = program.DefaultContainerId ?? string.Empty,
                 AnimationPolicy = program.AnimationPolicy is null ? null : ParseBranchEnum<LyricBranchAnimationPolicy>(program.AnimationPolicy),
@@ -51,7 +48,10 @@ internal static partial class ProjectDtoMapper
                 { Id = clip.Id ?? string.Empty, Name = clip.Name, LineIds = clip.LineIds is null ? [] : [.. clip.LineIds], ContainerId = clip.ContainerId ?? string.Empty,
                     ScheduleContext = clip.ScheduleContext is null ? null : new() { LineIds = clip.ScheduleContext.LineIds is null ? [] : [.. clip.ScheduleContext.LineIds],
                         IsDefaultSegment = clip.ScheduleContext.IsDefaultSegment, PreviousLineId = clip.ScheduleContext.PreviousLineId, NextLineId = clip.ScheduleContext.NextLineId } })],
-                LeadIns = program.LeadIns is null ? [] : [.. program.LeadIns.Select(MapLeadIn)],
+                LeadInStyle = program.LeadInStyle is { } style
+                    ? MapLeadInStyle(style, $"project.lyricPresentation.programs[{program.Id}].leadInStyle", issues)
+                    : LeadInStyleSpec.Default,
+                LeadIns = program.LeadIns is null ? [] : [.. program.LeadIns.Select(cue => MapLeadIn(cue, program.Id ?? string.Empty, issues))],
                 LeadInGeneration = MapGeneration(program.LeadInGeneration) })],
             LineOverrides = [.. dto.LineOverrides.Select(line => new LyricLinePresentation { BranchId = line.BranchId ?? string.Empty, LineId = line.LineId ?? string.Empty,
                 LocalTransform = line.LocalTransform is not { } local ? null : new() { OffsetXRatio = local.OffsetXRatio,

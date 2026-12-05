@@ -74,9 +74,5 @@ def fixtures():
         add("restore-" + g_path, "ProjectCommandDtoInput", {"type": "styles.restore", "targets": line, "properties": [g_path]})
         add("restore-" + s_path, "ProjectCommandDtoInput", {"type": "styles.restore", "targets": line, "properties": [s_path]})
         add("negative-" + s_path, "StyleChangeDtoInput", {"property": s_path, "value": -0.5}, False)
-        add("mark-" + g_path, "SetMarkAppearanceCommandDtoInput",
-            {"type": "orchestration.setMarkAppearance", "nodeId": "mark", "changes": [{"property": g_path, "value": gradient}]})
-        add("mark-" + s_path, "SetMarkAppearanceCommandDtoInput",
-            {"type": "orchestration.setMarkAppearance", "nodeId": "mark", "changes": [{"property": s_path, "value": 2}]})
 
     return cases

@@ -124,7 +124,7 @@ public sealed partial class ProjectSession
         // Only this serializer admission boundary maps CLR values that cannot be represented in JSON.
         catch (ArgumentException) { return InvalidStyle("command"); }
     }
-    private sealed class StyleIntentStream : Stream
+    private sealed class StyleIntentStream(int maxBytes = StyleEditingLimits.MaxIntentBytes) : Stream
     {
         private long _length;
         public override bool CanRead => false;
@@ -136,7 +136,7 @@ public sealed partial class ProjectSession
         public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
         public override void Write(ReadOnlySpan<byte> buffer)
         {
-            if (buffer.Length > StyleEditingLimits.MaxIntentBytes - _length) throw new StyleCommandBudgetExceededException();
+            if (buffer.Length > maxBytes - _length) throw new StyleCommandBudgetExceededException();
             _length += buffer.Length;
         }
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();

@@ -256,21 +256,21 @@ public sealed partial class MainCanvasImageEffectsTests
     }
 
     [Fact]
-    public void 标记图也由主Render处理且不伪造注音部件()
+    public void 前奏单元图保留同行其他单元歌词与注音()
     {
-        var request = Request(ProjectSnapshot.FromProject(LeadInFixture.Create(true, true)), time: 10_000_000);
-        var mark = request.PreparedFrame!.FinalMarkGeometry[^1].Target;
+        var request = Request(ProjectSnapshot.FromProject(LeadInFixture.Create(true, true)), time: 9_000_000);
+        var mark = request.PreparedFrame!.FinalGeometry.First().WithRuby;
         using var first = Tint("first");
         using var resources = new SceneImageEffectResources([new(Catalog.GetGraph("first"), first, Fill, Bounds)]);
         using var renderer = new SkiaRenderPipeline(null, null, null, resources); using var original = new SkiaRenderPipeline();
-        using var actual = renderer.Render(Bindings(request, Bind("mark", new Fx.ImageEffectTarget.Mark(mark))));
+        using var actual = renderer.Render(Bindings(request, Bind("mark", new Fx.ImageEffectTarget.Token(mark))));
         using var expected = original.Render(request);
         Assert.False(expected.Pixels.SequenceEqual(actual.Pixels));
         var source = request.PreparedFrame;
-        var hidden = new PreparedRenderFrame(request.Project, request.TimeUs, source.OutputMode, source.Target, source.Scene, [], [], [], [],
+        var hidden = new PreparedRenderFrame(request.Project, request.TimeUs, source.OutputMode, source.Target, source.Scene, [],
             [new(mark, new(opacityFactor: 0))]);
         using var below = original.Render(request with { PreparedFrame = hidden });
-        var captureTarget = new SceneCaptureTarget.Mark(mark);
+        var captureTarget = new SceneCaptureTarget.Token(mark);
         using var stroke = original.CaptureSceneColorPart(request, captureTarget, SceneColorPart.BaseStroke, Bounds, first.Plan.Budget);
         using var shadow = original.CaptureSceneColorPart(request, captureTarget, SceneColorPart.BaseShadow, Bounds, first.Plan.Budget);
         using var fill = original.CaptureSceneColorPart(request, captureTarget, SceneColorPart.BaseFill, Bounds, first.Plan.Budget);
@@ -282,7 +282,8 @@ public sealed partial class MainCanvasImageEffectsTests
         surface.Canvas.ClipRect(new(0, 0, 640, 360)); surface.Canvas.Clear(SKColors.Transparent); surface.Canvas.DrawBitmap(background, 0, 0);
         using var opacity = new SKPaint { Color = SKColors.White.WithAlpha(fill.OpacityByte) }; surface.Canvas.SaveLayer(opacity);
         surface.Canvas.DrawImage(stroke.Surface.Image, 0, 0); surface.Canvas.DrawImage(shadow.Surface.Image, 0, 0); surface.Canvas.DrawImage(result.Output.Image, 0, 0);
-        surface.Canvas.Restore(); using var image = surface.Snapshot(); Close(Pixels(image), actual.Pixels.ToArray());
+        surface.Canvas.Restore(); using var image = surface.Snapshot();
+        Close(Pixels(image), actual.Pixels.ToArray());
     }
 
     [Fact]
@@ -314,17 +315,17 @@ public sealed partial class MainCanvasImageEffectsTests
     [Fact]
     public void 真实下层保留已合成歌词及前一标记并排除当前标记()
     {
-        var request = Request(ProjectSnapshot.FromProject(LeadInFixture.Create(true, true)), transparent: false, time: 10_000_000);
-        var source = request.PreparedFrame!; var mark = source.FinalMarkGeometry[1].Target;
+        var request = Request(ProjectSnapshot.FromProject(LeadInFixture.Create(true, true)), transparent: false, time: 15_000_000);
+        var source = request.PreparedFrame!; var second = source.FinalLineGeometry.Single(l => l.Target.LineId.Value == "second").Target;
         var definition = new ImageGraphDefinition("below", ImageGraphDefinition.CurrentVersion,
             [new("below", GraphInputSource.BackdropBelow, ShaderSurfaceKind.Color, true, GraphBackgroundRequirement.None, GraphCoordinateSpace.Canvas)], [], [],
             GraphReference.Input("below"), GraphCoordinateSpace.Canvas, 0, GraphAnchorMode.ColorOnly, GraphCompositeMode.SourceOver);
         using var graph = CompiledImageGraph.Compile(ImageGraphCompiler.Compile(definition, [], []));
         using var resources = new SceneImageEffectResources([new(Catalog.GetGraph("first"), graph, Whole, Bounds)]);
         using var renderer = new SkiaRenderPipeline(null, null, null, resources); using var original = new SkiaRenderPipeline();
-        using var actual = renderer.Render(Bindings(request, Bind("below", new Fx.ImageEffectTarget.Mark(mark))));
-        var hidden = new PreparedRenderFrame(request.Project, request.TimeUs, source.OutputMode, source.Target, source.Scene, [], [], [], [],
-            [new(mark, new(opacityFactor: 0))]);
+        using var actual = renderer.Render(Bindings(request, Bind("below", new Fx.ImageEffectTarget.Line(second))));
+        var hidden = new PreparedRenderFrame(request.Project, request.TimeUs, source.OutputMode, source.Target, source.Scene, [],
+            [.. source.FinalGeometry.Where(t => t.WithRuby.BindingId == second.BindingId).Select(t => new Fx.TokenFamilyStyle(t.WithRuby, new(opacityFactor: 0)))]);
         using var expected = original.Render(request with { PreparedFrame = hidden });
         Close(expected.Pixels.ToArray(), actual.Pixels.ToArray());
     }

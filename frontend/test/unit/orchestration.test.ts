@@ -64,7 +64,7 @@ import type {
   ProjectOrchestrationResponse,
 } from '../../src/protocol';
 import { revision } from '../../src/protocol';
-import { leadInFailureText } from '../../src/editor/model/orchestration-lead-ins';
+import { DEFAULT_LEAD_IN_STYLE, LEAD_IN_STYLE_PRESETS, leadInFailureText } from '../../src/editor/model/orchestration-lead-ins';
 import {
   clipMembersFailureText,
   defaultSplitPoint,
@@ -96,7 +96,7 @@ function response(rev = '3'): ProjectOrchestrationResponse {
       node('node/s2', { parentId: 'node/double' }),
       node('node/lost', { parentId: 'node/gone', layout: layout('Auto') }),
       node('node/a', { parentId: 'node/b' }),
-      node('node/b', { parentId: 'node/a', contentKind: 'Image' }),
+      node('node/b', { parentId: 'node/a' }),
     ],
     programs: [{ id: 'program/primary', branchId: 'primary', rootContainerId: 'branch/primary/display', defaultContainerId: 'node/double' }],
     protocolVersion: '1',
@@ -113,7 +113,7 @@ describe('编排模型', () => {
       '自动布局',
       '轮换·2',
       '槽位',
-      'Image',
+      '组',
     ]);
     expect(['branch/primary/display', 'branch/primary/display/regular', 'node/double', 'node/s1', 'node/s2', 'node/lost'].map((id) => nodeName(model, by(id)))).toEqual([
       '画面',
@@ -672,7 +672,7 @@ describe('片段编辑（G19-B）', () => {
 
 describe('结构编辑（G20）', () => {
   /**
-   * 在 response() 上加：普通组“角落”（下有片段的目标容器和只有一个槽位的轮换），前奏提示组（两个标记，按标记顺序 m2、m1），
+   * 在 response() 上加：普通组“角落”（下有片段的目标容器和只有一个槽位的轮换），
    * 两个画布根层的普通组；轮换“双行”的槽位顺序改成 s2、s1。
    */
   function scene(): ProjectOrchestrationResponse {
@@ -683,19 +683,15 @@ describe('结构编辑（G20）', () => {
       node('node/c', { parentId: 'node/g', layout: layout('Auto') }),
       node('node/one', { parentId: 'node/g', layout: layout('SlotSequence', ['node/only']) }),
       node('node/only', { parentId: 'node/one' }),
-      node('node/cd', { parentId: 'branch/primary/display', contentKind: 'countdownSequence', content: { markNodeIds: ['node/m2', 'node/m1'] } }),
-      node('node/m1', { parentId: 'node/cd', contentKind: 'textMark', content: { text: '●' } }),
-      node('node/m2', { parentId: 'node/cd', contentKind: 'textMark', content: { text: '●' } }),
       node('node/free'),
       node('node/free2'),
     );
     r.programs[0]!.clips = [{ id: 'clip/a', lineIds: ['l1'], containerId: 'node/c' }];
-    r.programs[0]!.leadIns = [{ id: 'lead/a', enabled: true, targetLineId: 'l1', indicatorContainerId: 'node/cd', durationUs: '3000000', origin: 'Manual' }];
     return r;
   }
   const branchName = (id: string) => (id === 'primary' ? '主歌词' : undefined);
 
-  it('结构树：槽位按轮换顺序、标记按标记顺序排在前面；前奏提示组与标记的徽标和名称', () => {
+  it('结构树：槽位按轮换顺序排列，序号和徽标一致', () => {
     const model = buildOrchestration(scene());
     const rows = structureSections(model, [{ id: 'primary', name: '主歌词' }])[0]!.rows.map((row) => `${row.depth}:${row.node.id}`);
     expect(rows).toEqual([
@@ -708,18 +704,10 @@ describe('结构编辑（G20）', () => {
       '2:node/c',
       '2:node/one',
       '3:node/only',
-      '1:node/cd',
-      '2:node/m2',
-      '2:node/m1',
     ]);
     const by = (id: string) => model.byId.get(id)!;
-    expect([roleText(model, by('node/cd')), roleText(model, by('node/m1')), nodeName(model, by('node/m1')), nodeName(model, by('node/m2')), nodeName(model, by('node/s2'))]).toEqual([
-      '前奏·2',
-      '标记',
-      '标记 2',
-      '标记 1',
-      '槽位 1',
-    ]);
+    expect(roleText(model, by('node/s2'))).toBe('槽位');
+    expect(nodeName(model, by('node/s2'))).toBe('槽位 1');
     // 轮换容器下的非槽位子节点排在槽位后面，只和非槽位的兄弟交换。
     const r = scene();
     r.nodes.push(node('node/x', { parentId: 'node/double' }));
@@ -728,80 +716,71 @@ describe('结构编辑（G20）', () => {
     expect(reorderPlan(withExtra, 'node/x', -1)).toEqual({ block: '已经在最前。' });
   });
 
-  it('引用与删除前的检查：根、默认容器、片段目标、前奏提示容器、子树里的引用、最后一个槽位', () => {
+  it('引用与删除前的检查：根、默认容器、片段目标、子树里的引用、最后一个槽位', () => {
     const model = buildOrchestration(scene());
-    expect(['branch/primary/display', 'node/double', 'node/c', 'node/cd', 'node/g'].map((id) => referencesOf(model, id).map((ref) => `${ref.kind}${ref.count ?? ''}`))).toEqual([
+    expect(['branch/primary/display', 'node/double', 'node/c', 'node/g'].map((id) => referencesOf(model, id).map((ref) => `${ref.kind}${ref.count ?? ''}`))).toEqual([
       ['root'],
       ['default'],
       ['clips1'],
-      ['leadIns1'],
       [],
     ]);
     expect(subtreeIds(model, 'node/g')).toEqual(['node/g', 'node/c', 'node/one', 'node/only']);
     expect(subtreeIds(model, 'node/a')).toEqual(['node/a', 'node/b']);
-    expect(['branch/primary/display', 'node/double', 'node/c', 'node/cd', 'node/g', 'node/only', 'node/gone'].map((id) => removeBlock(model, id, branchName))).toEqual([
+    expect(['branch/primary/display', 'node/double', 'node/c', 'node/g', 'node/only', 'node/gone'].map((id) => removeBlock(model, id, branchName))).toEqual([
       '来源的根不能删除。',
       '它是主歌词的默认容器：先把默认容器改到别的容器。',
       '有 1 个片段以它为目标容器：先删除这些片段或改目标容器。',
-      '有 1 个前奏用它提示：先删除这些前奏。',
       '子树里的“未命名容器”是主歌词的 1 个片段的目标容器，不能删除。',
       '轮换至少要有一个槽位。',
       '这个节点已经不在了。',
     ]);
-    expect(['node/s1', 'node/m1', 'branch/primary/display/regular', 'node/free'].map((id) => removeBlock(model, id, branchName))).toEqual([undefined, undefined, undefined, undefined]);
+    expect(['node/s1', 'branch/primary/display/regular', 'node/free'].map((id) => removeBlock(model, id, branchName))).toEqual([undefined, undefined, undefined]);
   });
 
-  it('复制：根不能复制；副本名称“原名 副本”，没有名称的槽位和标记仍按序号显示', () => {
+  it('复制：根不能复制；副本名称“原名 副本”，没有名称的槽位仍按序号显示', () => {
     const model = buildOrchestration(scene());
     const by = (id: string) => model.byId.get(id)!;
     expect(copyBlock(model, 'branch/primary/display')).toContain('来源的根不能复制');
     expect(copyBlock(model, 'node/double')).toBeUndefined();
-    expect(['node/double', 'node/s1', 'node/s2', 'branch/primary/display/regular', 'node/cd', 'node/m1'].map((id) => copyName(model, by(id)))).toEqual([
+    expect(['node/double', 'node/s1', 'node/s2', 'branch/primary/display/regular'].map((id) => copyName(model, by(id)))).toEqual([
       '双行 副本',
       '上行 副本',
       null,
       '常规 副本',
-      '未命名内容 副本',
-      null,
     ]);
   });
 
-  it('移动：根、槽位、标记不能移动；目标只取普通组，去掉自己、后代和当前父级；子树里有被来源引用的节点时只能留在那个来源的根下', () => {
+  it('移动：根、槽位不能移动；目标只取普通组，去掉自己、后代和当前父级；子树里有被来源引用的节点时只能留在那个来源的根下', () => {
     const model = buildOrchestration(scene());
-    expect(['branch/primary/display', 'node/s1', 'node/m1', 'branch/primary/display/regular'].map((id) => moveBlock(model, id))).toEqual([
+    expect(['branch/primary/display', 'node/s1', 'branch/primary/display/regular'].map((id) => moveBlock(model, id))).toEqual([
       '来源的根固定在画布根层。',
       '槽位只能在它的轮换里调整顺序。',
-      '标记只能留在它的提示组里。',
       undefined,
     ]);
     const all = [...model.byId.values()];
-    expect(all.filter((n) => isPlainGroup(model, n)).map((n) => n.id)).toEqual(['branch/primary/display', 'node/a', 'node/g', 'node/free', 'node/free2']);
+    expect(all.filter((n) => isPlainGroup(model, n)).map((n) => n.id)).toEqual(['branch/primary/display', 'node/a', 'node/b', 'node/g', 'node/free', 'node/free2']);
     const targets = (id: string) => {
       const { groups, canvas } = moveTargets(model, id, all);
       return [groups.map((n) => n.id), canvas];
     };
-    expect(targets('branch/primary/display/regular')).toEqual([['node/a', 'node/g', 'node/free', 'node/free2'], true]);
+    expect(targets('branch/primary/display/regular')).toEqual([['node/a', 'node/b', 'node/g', 'node/free', 'node/free2'], true]);
     // 默认容器：只能留在主歌词的根下，不能去画布根层。
     expect(targets('node/double')).toEqual([['node/g'], false]);
     // 子树里有片段的目标容器；当前父级就是根，没有别的去处。
     expect(targets('node/g')).toEqual([[], false]);
     // 已经在画布根层。
-    expect(targets('node/free')).toEqual([['branch/primary/display', 'node/a', 'node/g', 'node/free2'], false]);
+    expect(targets('node/free')).toEqual([['branch/primary/display', 'node/a', 'node/b', 'node/g', 'node/free2'], false]);
     expect(targets('node/s1')).toEqual([[], false]);
   });
 
-  it('上移下移：槽位用 reorderSlots，标记用 reorderMarks，其他用 reorderChildren 的完整同级清单；画布根层不动来源的根；到头时给出原因', () => {
+  it('上移下移：槽位用 reorderSlots，其他用 reorderChildren 的完整同级清单；画布根层不动来源的根；到头时给出原因', () => {
     const model = buildOrchestration(scene());
     expect(reorderPlan(model, 'node/s2', 1)).toEqual({ command: { type: 'orchestration.reorderSlots', containerId: 'node/double', orderedIds: ['node/s1', 'node/s2'] } });
     expect(reorderPlan(model, 'node/s2', -1)).toEqual({ block: '已经是第一个槽位。' });
     expect(reorderPlan(model, 'node/s1', 1)).toEqual({ block: '已经是最后一个槽位。' });
     expect(reorderPlan(model, 'branch/primary/display/regular', 1)).toEqual({
-      command: { type: 'orchestration.reorderChildren', parentId: 'branch/primary/display', orderedIds: ['node/double', 'branch/primary/display/regular', 'node/g', 'node/cd'] },
+      command: { type: 'orchestration.reorderChildren', parentId: 'branch/primary/display', orderedIds: ['node/double', 'branch/primary/display/regular', 'node/g'] },
     });
-    expect(reorderPlan(model, 'node/cd', 1)).toEqual({ block: '已经在最后。' });
-    // 标记按提示组里的顺序（m2、m1），用 reorderMarks 的完整顺序。
-    expect(reorderPlan(model, 'node/m1', -1)).toEqual({ command: { type: 'orchestration.reorderMarks', containerId: 'node/cd', orderedIds: ['node/m1', 'node/m2'] } });
-    expect(reorderPlan(model, 'node/m1', 1)).toEqual({ block: '已经是最后一个标记。' });
     expect(reorderPlan(model, 'branch/primary/display', 1)).toEqual({ block: '来源之间的上下层次不在这里调整。' });
     expect(reorderPlan(model, 'node/free', 1)).toEqual({
       command: { type: 'orchestration.reorderChildren', parentId: null, orderedIds: ['branch/primary/display', 'node/free2', 'node/free'] },
@@ -812,11 +791,10 @@ describe('结构编辑（G20）', () => {
   it('新建的预填父级：选中节点所在最近的普通组，没有时用来源的根，再没有时是画布根层；失败原因', () => {
     const model = buildOrchestration(scene());
     const program = model.programs[0]!;
-    expect(['node/s1', 'node/g', 'node/only', 'node/m1', 'node/free', 'node/lost'].map((id) => insertionParent(model, id, program))).toEqual([
+    expect(['node/s1', 'node/g', 'node/only', 'node/free', 'node/lost'].map((id) => insertionParent(model, id, program))).toEqual([
       'branch/primary/display',
       'node/g',
       'node/g',
-      'branch/primary/display',
       'node/free',
       'branch/primary/display',
     ]);
@@ -898,14 +876,13 @@ describe('前奏与句子（G23、G24）', () => {
   const leadIn = (id: string, targetLineId: string, extra: Partial<OrchestrationLeadIn> = {}): OrchestrationLeadIn => ({
     id,
     targetLineId,
-    indicatorContainerId: 'node/s1',
     durationUs: '2000000',
     enabled: true,
     origin: 'Manual',
     ...extra,
   });
 
-  it('选择：点句子取得句子焦点；选前奏高亮目标句并选中提示组；选节点、片段时焦点结束；前奏不在了取消选中；两个列表一次只展开一个', async () => {
+  it('选择：点句子取得句子焦点；选前奏高亮目标句并保留结构选择；选节点、片段时焦点结束；前奏不在了取消选中；两个列表一次只展开一个', async () => {
     const { store, control } = setup();
     control.leadIns = [leadIn('lead-in/a', 'l2')];
     control.clips = [{ id: 'clip/a', lineIds: ['l4'], containerId: 'node/double' }];
@@ -915,7 +892,7 @@ describe('前奏与句子（G23、G24）', () => {
     store.clickLine('l1', false);
     expect(store.state).toMatchObject({ lineIds: ['l1'], lineFocus: true });
     store.selectLeadIn('lead-in/a');
-    expect(store.state).toMatchObject({ selectedLeadInId: 'lead-in/a', selectedId: 'node/s1', lineIds: ['l2'], lineAnchor: 'l2' });
+    expect(store.state).toMatchObject({ selectedLeadInId: 'lead-in/a', selectedId: 'node/double', lineIds: ['l2'], lineAnchor: 'l2' });
     expect(store.state.lineFocus).toBeUndefined();
     store.selectLines(['l1', 'l2'], false);
     expect(store.state).toMatchObject({ lineIds: ['l1', 'l2'], lineFocus: true });
@@ -941,10 +918,14 @@ describe('前奏与句子（G23、G24）', () => {
     expect(store.state.selectedLeadInId).toBeUndefined();
     expect(store.state.lineIds).toEqual(['l2']);
 
-    store.showPanel('leadIns');
-    expect(store.state.panel).toBe('leadIns');
+    store.selectLeadInStyle();
+    expect(store.state).toMatchObject({ panel: 'leadIns', leadInStyleFocus: true });
     store.showPanel('clips');
     expect(store.state.panel).toBe('clips');
+    expect(store.state.leadInStyleFocus).toBeUndefined();
+    store.selectLeadInStyle();
+    store.clickLine('l1', false);
+    expect(store.state.leadInStyleFocus).toBeUndefined();
     store.dispose();
   });
 
@@ -985,54 +966,37 @@ describe('前奏与句子（G23、G24）', () => {
     store.dispose();
   });
 
-  it('前奏命令：添加（ID、读到新修订后选中）、修改、删除并排除、附着；被拒绝时用前奏的原因；新建提示组可以选中', async () => {
+  it('前奏命令：创建一条并选中，更新覆写，删除并排除；后端拒绝时保留原因', async () => {
     const { store, commands, control } = setup();
     await tick();
     control.leadIns = [leadIn('lead-in/fixed', 'l1', { name: '开头' })];
-    const created = await store.createLeadIn('primary', { targetLineId: 'l1', indicatorContainerId: 'node/s1', durationUs: '2000000', name: ' 开头 ' });
-    expect(created).toEqual({ result: 'applied', leadInId: 'lead-in/fixed' });
-    expect(commands[0]).toEqual({
-      type: 'orchestration.createLeadIn',
-      branchId: 'primary',
-      leadInId: 'lead-in/fixed',
-      name: '开头',
-      targetLineId: 'l1',
-      indicatorContainerId: 'node/s1',
-      durationUs: '2000000',
-      enabled: true,
+    expect(await store.createLeadIn('primary', { targetLineId: 'l1', durationUs: '4000000', name: ' 开头 ' })).toEqual({
+      result: 'applied', leadInId: 'lead-in/fixed',
     });
+    expect(commands).toEqual([{
+      type: 'orchestration.createLeadIn', branchId: 'primary', leadInId: 'lead-in/fixed', name: '开头',
+      targetLineId: 'l1', durationUs: '4000000', enabled: true, styleOverride: null,
+    }]);
     await tick();
-    expect(store.state).toMatchObject({ selectedLeadInId: 'lead-in/fixed', selectedId: 'node/s1', lineIds: ['l1'] });
+    expect(store.state).toMatchObject({ selectedLeadInId: 'lead-in/fixed', selectedId: 'node/double', lineIds: ['l1'] });
 
-    expect(await store.updateLeadIn('primary', control.leadIns[0]!, { enabled: false })).toBe('applied');
-    expect(commands[1]).toMatchObject({ type: 'orchestration.updateLeadIn', leadInId: 'lead-in/fixed', name: '开头', enabled: false, durationUs: '2000000' });
-    expect(await store.setLeadInAttachment('primary', 'lead-in/fixed', 'node/s1', 'FixedParent')).toBe('applied');
-    expect(commands[2]).toEqual({ type: 'orchestration.setLeadInAttachment', branchId: 'primary', leadInId: 'lead-in/fixed', containerId: 'node/s1', mode: 'FixedParent' });
+    expect(await store.updateLeadIn('primary', control.leadIns[0]!, { styleOverride: DEFAULT_LEAD_IN_STYLE })).toBe('applied');
+    expect(commands[1]).toMatchObject({ type: 'orchestration.updateLeadIn', leadInId: 'lead-in/fixed', styleOverride: DEFAULT_LEAD_IN_STYLE });
     expect(await store.deleteLeadIn('primary', 'lead-in/fixed', true)).toBe('applied');
-    expect(commands[3]).toEqual({ type: 'orchestration.deleteLeadInAndExclude', branchId: 'primary', leadInId: 'lead-in/fixed' });
+    expect(commands[2]).toEqual({ type: 'orchestration.deleteLeadInAndExclude', branchId: 'primary', leadInId: 'lead-in/fixed' });
     expect(store.state.selectedLeadInId).toBeUndefined();
     expect(store.state.lineIds).toEqual(['l1']);
 
-    control.result = { leadInResult: { operation: 'createCountdown', indicatorContainerId: 'node/cd', markNodeIds: ['node/m1'], changed: true } };
-    control.nodes = [node('node/cd', { parentId: 'branch/primary/display', contentKind: 'countdownSequence' })];
-    expect(await store.createCountdown('branch/primary/display', '  ', 3, { select: true })).toEqual({ result: 'applied', containerId: 'node/cd' });
-    expect(commands[4]).toEqual({ type: 'orchestration.createCountdown', parentId: 'branch/primary/display', name: null, count: 3 });
-    await tick();
-    expect(store.state.selectedId).toBe('node/cd');
-
     control.reject = 'LeadInTimeConflict';
-    const failed = await store.createLeadIn('primary', { targetLineId: 'l2', indicatorContainerId: 'node/cd', durationUs: '9000000' });
+    const failed = await store.createLeadIn('primary', { targetLineId: 'l2', durationUs: '9000000' });
     expect(failed).toEqual({ result: 'failed', error: `操作被拒绝：${leadInFailureText('LeadInTimeConflict')}` });
-    control.reject = 'TargetStale';
-    expect(await store.setLineTransform('primary', 'l9', null)).toBe('failed');
-    expect(store.state.busy).toBeUndefined();
     store.dispose();
   });
 
   it('自动生成：预演直接经客户端、只留最新一次，失败写原因；应用只带勾选的句子，成功后展开前奏列表', async () => {
     const { store, commands, control, previews } = setup();
     await tick();
-    const settings = { includeOpening: true, includeLongGaps: true, gapThresholdUs: '8000000', durationUs: '3000000', indicatorContainerId: 'node/s1', excludedLineIds: [] };
+    const settings = { includeOpening: true, includeLongGaps: true, gapThresholdUs: '8000000', durationUs: '4000000', excludedLineIds: [] };
     const result: LeadInGenerationCommandResult = {
       operation: 'previewLeadInGeneration',
       branchId: 'primary',
@@ -1051,11 +1015,11 @@ describe('前奏与句子（G23、G24）', () => {
     release!();
     await slow;
     expect(previews.map((c) => c.type)).toEqual(['orchestration.previewLeadInGeneration', 'orchestration.previewLeadInGeneration']);
-    expect(store.state.generationPreview).toMatchObject({ status: 'ready', settings: { durationUs: '3000000' }, result: { candidates: [{ targetLineId: 'l1' }] } });
+    expect(store.state.generationPreview).toMatchObject({ status: 'ready', settings: { durationUs: '4000000' }, result: { candidates: [{ targetLineId: 'l1' }] } });
 
-    control.preview = () => Promise.reject(new BackendError(422, { code: 'commandRejected', message: 'x', failureCode: 'ContainerInvalid', protocolVersion: '1' }));
+    control.preview = () => Promise.reject(new BackendError(422, { code: 'commandRejected', message: 'x', failureCode: 'LeadInTimeConflict', protocolVersion: '1' }));
     await store.previewGeneration('primary', settings);
-    expect(store.state.generationPreview).toMatchObject({ status: 'error', error: `预演失败：${leadInFailureText('ContainerInvalid')}` });
+    expect(store.state.generationPreview).toMatchObject({ status: 'error', error: `预演失败：${leadInFailureText('LeadInTimeConflict')}` });
     store.endGenerationPreview();
     expect(store.state.generationPreview).toBeUndefined();
 
@@ -1067,64 +1031,22 @@ describe('前奏与句子（G23、G24）', () => {
     store.dispose();
   });
 
-  it('句子命令：本句微调；标记命令', async () => {
-    const { store, commands } = setup();
-    await tick();
-    const transform = { offsetXRatio: 0.1, offsetYRatio: 0, rotationDegrees: 0, scale: 1 };
-    await store.setLineTransform('primary', 'l1', transform);
-    await store.addMark('node/cd', '●');
-    await store.setMarkText('node/m1', '3');
-    await store.spaceMarks('node/cd');
-    expect(commands).toEqual([
-      { type: 'orchestration.setLineLocalTransform', branchId: 'primary', lineId: 'l1', transform },
-      { type: 'orchestration.addMark', containerId: 'node/cd', text: '●' },
-      { type: 'orchestration.setMarkText', nodeId: 'node/m1', text: '3' },
-      { type: 'orchestration.spaceMarks', containerId: 'node/cd' },
-    ]);
-    store.dispose();
-  });
-
-  it('setCountdownPresentation、createCountdown(modernDefaults) 与 CueTargetAboveStart 附着命令组装正确', async () => {
+  it('设置程序默认样式与本句微调各提交一条命令', async () => {
     const { store, commands, control } = setup();
     await tick();
-
-    control.result = { leadInResult: { operation: 'createCountdown', indicatorContainerId: 'node/cd-new', markNodeIds: ['node/m1'], changed: true } };
-    control.nodes = [node('node/cd-new', { parentId: 'branch/primary/display', contentKind: 'countdownSequence' })];
-    const created = await store.createCountdown('branch/primary/display', '圆点倒计时', 3, { select: true, modernDefaults: true });
-    expect(created).toEqual({ result: 'applied', containerId: 'node/cd-new' });
-    expect(commands.slice(0, 2)).toEqual([
-      { type: 'orchestration.createCountdown', parentId: 'branch/primary/display', name: '圆点倒计时', count: 3 },
-      {
-        type: 'orchestration.setCountdownPresentation',
-        containerId: 'node/cd-new',
-        shape: { kind: 'Circle', barMinHeightRatio: 0.45, svgXml: null, svgColorMode: 'SilhouetteStyle' },
-        animation: { mode: 'BlinkThenWipeFill', blinkRatio: 0.35, blinkCount: 2, featherRatio: 0.06 },
-      },
+    const style = LEAD_IN_STYLE_PRESETS[2].style;
+    expect(await store.setProgramLeadInStyle('primary', style)).toBe('applied');
+    const transform = { offsetXRatio: 0.1, offsetYRatio: 0, rotationDegrees: 0, scale: 1 };
+    expect(await store.setLineTransform('primary', 'l1', transform)).toBe('applied');
+    expect(commands).toEqual([
+      { type: 'orchestration.setProgramLeadInStyle', branchId: 'primary', style },
+      { type: 'orchestration.setLineLocalTransform', branchId: 'primary', lineId: 'l1', transform },
     ]);
-    await tick();
-    expect(store.state.selectedId).toBe('node/cd-new');
-
-    delete control.result;
-    const onlyAnim = await store.setCountdownPresentation('node/cd-new', {
-      animation: { mode: 'BlinkThenErase', blinkRatio: 0.4, blinkCount: 3, featherRatio: 0.08 },
-    });
-    expect(onlyAnim).toBe('applied');
-    expect(commands.at(-1)).toEqual({
-      type: 'orchestration.setCountdownPresentation',
-      containerId: 'node/cd-new',
-      shape: null,
-      animation: { mode: 'BlinkThenErase', blinkRatio: 0.4, blinkCount: 3, featherRatio: 0.08 },
-    });
-
-    const attachResult = await store.setLeadInAttachment('primary', 'lead/1', 'node/cd-new', 'CueTargetAboveStart');
-    expect(attachResult).toBe('applied');
-    expect(commands.at(-1)).toEqual({
-      type: 'orchestration.setLeadInAttachment',
-      branchId: 'primary',
-      leadInId: 'lead/1',
-      containerId: 'node/cd-new',
-      mode: 'CueTargetAboveStart',
-    });
+    control.changed = false;
+    expect(await store.setProgramLeadInStyle('primary', style)).toBe('unchanged');
+    control.reject = 'TargetStale';
+    expect(await store.setLineTransform('primary', 'l9', null)).toBe('failed');
+    expect(store.state.busy).toBeUndefined();
     store.dispose();
   });
 });

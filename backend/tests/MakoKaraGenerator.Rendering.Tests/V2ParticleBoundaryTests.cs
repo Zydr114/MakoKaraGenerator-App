@@ -41,6 +41,12 @@ public sealed partial class V2ParticleBoundaryTests
         await using var plain = await Factory(baseline, plainCompiled).CreateAsync(baseline);
         long requestUs = mode == "mark" ? 9_500_000 : 2_250_000;
         var frame = await Prepare(session, snapshot, requestUs);
+        if (mode == "mark")
+        {
+            Assert.Empty(frame.V2ParticleSnapshots.SelectMany(s => s.Births.Births));
+            Assert.Empty(frame.OverlayBatches);
+            return;
+        }
         var births = Assert.Single(frame.V2ParticleSnapshots, item => item.InstanceId.Value == "burst").Births.Births;
         Assert.NotEmpty(births);
         var events = TimelineProjection.Create(snapshot, ReplayReason.Initial).Events.ToDictionary(item => item.EventId);
@@ -91,6 +97,12 @@ public sealed partial class V2ParticleBoundaryTests
         var initial = mode == "mark" ? LeadInFixture.Create() : BoundaryProject();
         var snapshot = ProjectSnapshot.FromProject(initial with { Effects = new([package], [Instance(package, "missing-anchor")]) });
         var compiled = await Compile(snapshot);
+        if (mode == "mark")
+        {
+            await using var empty = await Factory(snapshot, compiled).CreateAsync(snapshot);
+            Assert.Empty((await Prepare(empty, snapshot, 12_000_000)).V2ParticleSnapshots.SelectMany(s => s.Births.Births));
+            return;
+        }
         var error = await Assert.ThrowsAsync<EffectFailureException>(async () =>
         {
             await using var session = await Factory(snapshot, compiled).CreateAsync(snapshot);

@@ -4,7 +4,6 @@ using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Core.Commands;
 using MakoKaraGenerator.Core.Projects;
-using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
@@ -28,20 +27,6 @@ public sealed partial class ProjectSession
                 ProjectWorkspace.Adopt(Workspace.Project, Workspace.DirectoryPath), AudioAssetId, AudioDurationUs,
                 _timeProvider, new() { MaxReceiptBytes = _branchReceiptMaxBytes }, new(HostInstanceId, 1, _timeProvider));
             return (new(Workspace.Project, revision, detached), null);
-        }
-        finally { Writer.Release(); }
-    }
-
-    internal async Task<(BackendProjectRuntimeInputLease? Lease, BackendErrorResponse? Error)> CaptureCandidateRuntimeInputAsync(
-        string clientId, long revision, ProjectSnapshot snapshot, Func<bool> registered, CancellationToken token)
-    {
-        await Writer.WaitAsync(token).ConfigureAwait(false);
-        try
-        {
-            if (OwnerClientId != clientId || !registered()) return (null, new(BackendErrorCode.SessionNotFound, "工程会话已经关闭。"));
-            if (MutationBlocked) return (null, new(BackendErrorCode.SessionClosing, "工程会话正在关闭。"));
-            if (ProjectRevision != revision) return (null, new(BackendErrorCode.RevisionConflict, "候选准备期间工程修订已经改变。", "expectedRevision"));
-            return (AcquireProjectRuntimeInput(snapshot), null);
         }
         finally { Writer.Release(); }
     }

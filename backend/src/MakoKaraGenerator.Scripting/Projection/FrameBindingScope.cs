@@ -35,7 +35,9 @@ public sealed class FrameBindingScope
         ArgumentNullException.ThrowIfNull(binding); ArgumentNullException.ThrowIfNull(token);
         if (!_lines.TryGetValue(token.BindingId.Value, out var line)
             || line.Frame.Line is not { } source || line.Branch.Id != token.BranchId.Value || source.Id != token.LineId.Value
-            || !source.Tokens.Any(item => item.Id == token.TokenId.Value)) return false;
+            || !(source.Tokens.Any(item => item.Id == token.TokenId.Value)
+                || line.LeadIn is { Style.Effects.ParticipateInTextEffects: true } leadIn
+                    && leadIn.Units.Any(unit => unit.SyntheticTokenId == token.TokenId.Value))) return false;
         return binding switch
         {
             EffectBinding.Project => true,
@@ -58,7 +60,9 @@ public sealed class FrameBindingScope
             EffectBinding.Project => true,
             EffectBinding.Branch branch => branch.Id == line.BranchId,
             EffectBinding.Lines lines => lines.Ids.Contains(line.LineId),
-            EffectBinding.Tokens tokens => sample!.Frame.Line!.Tokens.Any(token => tokens.Ids.Contains(new(token.Id))),
+            EffectBinding.Tokens tokens => sample!.Frame.Line!.Tokens.Any(token => tokens.Ids.Contains(new(token.Id)))
+                || sample.LeadIn is { Style.Effects.ParticipateInTextEffects: true } leadIn
+                    && leadIn.Units.Any(unit => tokens.Ids.Contains(new(unit.SyntheticTokenId))),
             EffectBinding.Clips clips => line.ClipId is { } id && clips.Ids.Contains(id),
             EffectBinding.Node node => Inside(node, sample!.ElementId, sample.ParentId),
             _ => false,

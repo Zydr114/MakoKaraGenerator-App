@@ -70,20 +70,14 @@ public sealed class VisualOverlayRenderingTests
     [InlineData(false)] [InlineData(true)]
     public async Task 视觉圆点读取三槽前奏的最终附着或固定标记矩阵且不重复乘父组(bool fixedParent)
     {
-        var project = LeadInFixture.Create(true); var tree = project.LyricPresentation; var program = tree.FindProgram("primary")!;
-        var root = tree.FindNode(program.RootContainerId)!; var group = tree.FindNode(program.LeadIns[0].IndicatorContainerId)!;
-        tree = tree with { Nodes = tree.Nodes.Replace(root, root with { Placement = ScenePlacement.Create(new(.57, .44), rotationDegrees: 18, scale: .85) })
-            .Replace(group, group with { Attachment = new() { Mode = fixedParent ? SceneAttachmentMode.FixedParent : SceneAttachmentMode.CueTargetText } }) };
-        var snapshot = ProjectSnapshot.FromProject(project with { LyricPresentation = tree }) with { EffectInputsFingerprint = VisualTestFixture.Fingerprint };
+        var snapshot = ProjectSnapshot.FromProject(LeadInFixture.Create(true, style: fixedParent ? LeadInStyleSpec.AboveDots : LeadInStyleSpec.VolumeBars))
+            with { EffectInputsFingerprint = VisualTestFixture.Fingerprint };
         await using var session = await VisualTestFixture.Pure([await VisualTestFixture.Definition("mark", "PureDots")]).CreateAsync(snapshot);
         var frame = await session.PrepareAsync(10_000_000, Fx.OutputMode.Transparent, VisualTestFixture.Target(snapshot));
-        var mark = frame.FinalMarkGeometry[0].Geometry; var dot = Assert.Single(Assert.Single(frame.DotBatches).Dots);
-        Assert.Equal(mark.BaseWorldMatrix.Map(mark.AdvanceBounds.Center), dot.Position);
-        using SkiaRenderPipeline renderer = new();
-        using var text = renderer.Render(RenderRequest.At(snapshot, frame.TimeUs) with
-            { PreparedFrame = frame.WithVisualOutput([], frame.Diagnostics), TransparentBackground = true });
-        using var actual = renderer.Render(RenderRequest.At(snapshot, frame.TimeUs) with { PreparedFrame = frame, TransparentBackground = true });
-        Assert.Equal(OverlayGolden(text, dot, 1, 1), actual.PixelMemory.ToArray());
+        var token = frame.FinalGeometry[0];
+        Assert.True(LeadInSyntheticTokenId.IsSynthetic(token.WithRuby.TokenId.Value));
+        var dot = Assert.Single(Assert.Single(frame.DotBatches).Dots);
+        Assert.Equal(token.FamilyGeometry.BaseWorldMatrix.Map(token.FamilyGeometry.AdvanceBounds.Center), dot.Position);
     }
     [Fact]
     public async Task 全实例预算与声明能力明确失败不会静默削减()

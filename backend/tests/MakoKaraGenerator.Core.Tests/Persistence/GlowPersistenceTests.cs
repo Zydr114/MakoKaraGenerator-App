@@ -94,18 +94,20 @@ public sealed class GlowPersistenceTests
     }
 
     [Fact]
-    public void 倒计时完整辉光及文字标记部分与关闭覆盖往返()
+    public void 程序自定义前奏辉光与单条关闭辉光的外观往返()
     {
         using TemporaryDirectory directory = new();
-        var project = LeadInTests.Create(out string id);
-        var group = project.LyricPresentation.FindNode(id)!; var sequence = (CountdownSequenceContent)group.Content!;
-        Assert.True(SceneTreeEditor.TrySetNode(project, group with { Content = sequence with { Appearance = sequence.Appearance with { Glow = Glow } } }, out project, out _));
-        foreach (var entry in sequence.MarkNodeIds.Select((nodeId, index) => (nodeId, index)))
+        var project = LeadInTests.Create();
+        var program = project.LyricPresentation.Programs[0];
+        var style = LeadInStyleSpec.Default with { Appearance = new()
         {
-            var node = project.LyricPresentation.FindNode(entry.nodeId)!; var mark = (TextMarkContent)node.Content!;
-            GlowSpecOverride? patch = entry.index == 0 ? null : new() { SpreadPx = 5 };
-            Assert.True(SceneTreeEditor.TrySetNode(project, node with { Content = mark with { AppearanceOverride = new() { Pending = new() { Glow = OptionalValue.Set<GlowSpecOverride?>(patch) } } } }, out project, out _));
-        }
+            Mode = LeadInAppearanceMode.Custom,
+            Custom = SceneTextAppearance.Default with { Glow = Glow },
+        } };
+        Assert.True(LeadInEditor.TrySetProgramLeadInStyle(project, program.Id, style, out project, out var report), report.ToSummary());
+        var cue = new LyricLeadIn { Id = "cue", TargetLineId = "first",
+            StyleOverride = style with { Appearance = style.Appearance with { Custom = style.Appearance.Custom! with { Glow = null } } } };
+        Assert.True(LeadInEditor.TrySetLeadIn(project, program.Id, cue, out project, out report), report.ToSummary());
         Assert.Equal(project, RoundTrip(project, directory.Path));
     }
 

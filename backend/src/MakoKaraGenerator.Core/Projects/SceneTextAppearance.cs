@@ -4,7 +4,7 @@ namespace MakoKaraGenerator.Core.Projects;
 /// <remarks>已过一侧的描边、阴影、辉光同样可以跟随待唱一侧（P3 设计 §10.5）。</remarks>
 public sealed record SceneTextAppearance
 {
-    /// <summary>三点创建预设的外观。</summary>
+    /// <summary>独立前奏提示的默认外观。</summary>
     public static SceneTextAppearance Default { get; } = new();
     /// <summary>字体及排版。</summary>
     public TypographySpec Typography { get; init; } = TypographySpec.Default with { FontSizePx = 32 };
@@ -33,39 +33,4 @@ public sealed record SceneTextAppearance
     {
         Typography = style.Typography, Pending = style.Unsung, Elapsed = style.Sung, Opacity = style.Opacity,
     };
-    /// <summary>应用部分覆盖；相同结果保留原实例。</summary>
-    public SceneTextAppearance Resolve(SceneTextAppearanceOverride? overlay)
-    {
-        if (overlay is null) return this;
-        var result = FromStyle(LyricStyleResolver.Resolve(ToLyricStyle(), lineOverride: overlay.ToStyleOverride()).Style);
-        return result == this ? this : result;
-    }
-}
-
-/// <summary>文字标记的部分外观覆盖，未写继承，显式空关闭描边、阴影或辉光。</summary>
-public sealed record SceneTextAppearanceOverride
-{
-    /// <summary>字体的部分覆盖。</summary>
-    public TypographySpecOverride? Typography { get => _typography; init => _typography = value is { IsEmpty: false } ? value : null; }
-    private readonly TypographySpecOverride? _typography;
-    /// <summary>待唱外观的部分覆盖。</summary>
-    public TextAppearanceOverride? Pending { get => _pending; init => _pending = value is { IsEmpty: false } ? value : null; }
-    private readonly TextAppearanceOverride? _pending;
-    /// <summary>已过外观的部分覆盖。</summary>
-    public SungAppearanceOverride? Elapsed { get => _elapsed; init => _elapsed = value is { IsEmpty: false } ? value : null; }
-    private readonly SungAppearanceOverride? _elapsed;
-    /// <summary>透明度覆盖。</summary>
-    public float? Opacity { get; init; }
-    /// <summary>待唱填充覆盖的源码访问外观。</summary>
-    public OptionalValue<FillSpecOverride?> PendingFill { get => Pending?.Fill ?? default; init => Pending = (Pending ?? new()) with { Fill = value }; }
-    /// <summary>已过填充覆盖的源码访问外观。</summary>
-    public OptionalValue<FillSpecOverride?> ElapsedFill { get => Elapsed?.Fill ?? default; init => Elapsed = (Elapsed ?? new()) with { Fill = value }; }
-    /// <summary>复用现有覆盖解析器，不向其中传入布局字段。</summary>
-    public LyricStyleOverride ToStyleOverride() => new() { Typography = Typography, Unsung = Pending, Sung = Elapsed, Opacity = Opacity };
-    /// <summary>提取现有样式覆盖的外观字段，丢弃扫字样式与布局。</summary>
-    public static SceneTextAppearanceOverride FromStyleOverride(LyricStyleOverride style)
-    {
-        ArgumentNullException.ThrowIfNull(style);
-        return new() { Typography = style.Typography, Pending = style.Unsung, Elapsed = style.Sung, Opacity = style.Opacity };
-    }
 }

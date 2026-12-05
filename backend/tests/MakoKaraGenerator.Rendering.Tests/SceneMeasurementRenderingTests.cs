@@ -30,6 +30,25 @@ public sealed class SceneMeasurementRenderingTests
     }
 
     [Fact]
+    public void PreparedInspectorIncludesNonParticipatingPrefixAlongsideTransformedLyricTokens()
+    {
+        var style = LeadInStyleSpec.AboveDots with { Effects = new() { ParticipateInTextEffects = false } };
+        var snapshot = ProjectSnapshot.FromProject(LeadInFixture.Create(style: style));
+        using var pipeline = new SkiaRenderPipeline();
+        var scene = pipeline.GetSceneFrame(snapshot, 9_000_000);
+        var line = scene.Lines.Single(l => l.CueId == "cue-first");
+        var token = scene.TokenGeometries.First(t => t.WithRuby.BindingId.Value == line.BindingId);
+        var prepared = new PreparedRenderFrame(snapshot, scene.TimeUs, MakoKaraGenerator.Scripting.OutputMode.Transparent,
+            RenderTarget.FromComposition(snapshot.Composition), scene, [new(token.WithRuby, MakoKaraGenerator.Scripting.Affine2.Translation(20, 12))]);
+        using var measured = pipeline.MeasureAndRender(RenderRequest.At(snapshot, scene.TimeUs) with
+            { TransparentBackground = true, PreparedFrame = prepared }, false);
+        var lead = line.LeadIn!.Geometry!;
+        var topLeft = line.Geometry!.Transform(new(lead.GroupLeft, lead.GroupTop));
+        Assert.Contains(topLeft, measured.Scene.Elements.Single(e => e.Id == line.ElementId).WorldCorners);
+        Assert.Contains(topLeft, measured.Scene.Elements.Single(e => e.Id == line.ParentId).WorldCorners);
+    }
+
+    [Fact]
     public void 同帧时间测量使用原绘制场景且普通透明几何一致()
     {
         var snapshot = ProjectSnapshot.FromProject(LeadInFixture.Create(true));
@@ -40,7 +59,7 @@ public sealed class SceneMeasurementRenderingTests
         using var opaque = pipeline.MeasureAndRender(RenderRequest.At(snapshot, 10_000_000), false);
         Assert.Equal(measured.Scene.Lines.Select(line => line.Geometry!.WorldMatrix), opaque.Scene.Lines.Select(line => line.Geometry!.WorldMatrix));
         Assert.Equal(measured.Scene.Elements.SelectMany(element => element.WorldCorners), opaque.Scene.Elements.SelectMany(element => element.WorldCorners));
-        Assert.NotEmpty(measured.Scene.TextMarks);
+        Assert.NotNull(measured.Scene.Lines.First(line => line.CueId != null).LeadIn!.Geometry);
     }
 
     [Fact]
@@ -60,7 +79,7 @@ public sealed class SceneMeasurementRenderingTests
             foreach (string parent in node.Layout!.Kind == LyricContainerLayoutKind.SlotSequence ? node.Layout.SlotIds : [node.Id])
                 Assert.Contains(first.Scene.Lines, line => line.ParentId == parent && line.Geometry is not null);
         Assert.All(first.Scene.Lines, line => Assert.Equal(LayoutReferenceScene.Text, line.Frame.Line!.Text));
-        Assert.Equal(tree.Nodes.Count(node => node.Content is TextMarkContent), first.Scene.TextMarks.Length);
+        Assert.Empty(first.Scene.TextMarks);
         Assert.Same(snapshot.Lyrics, project.Lyrics);
         int count = 0;
         for (int y = 0; y < first.Frame.Height; y++) for (int x = 0; x < first.Frame.Width; x++)
@@ -74,22 +93,17 @@ public sealed class SceneMeasurementRenderingTests
     }
 
     [Fact]
-    public void 真实参考切换附着模式保持固定矩形世界外观不使用文字ink尺寸()
+    public void 编辑前奏使用真实目标装载和活动起点()
     {
         var project = LeadInFixture.Create(true); var tree = project.LyricPresentation;
         var program = tree.FindProgram("primary")!; var cue = program.LeadIns[0];
         var snapshot = ProjectSnapshot.FromProject(project);
         using SkiaRenderPipeline pipeline = new();
         using var measured = pipeline.MeasureAndRender(RenderRequest.At(snapshot, 0), false, cue.TargetLineId, cue.Id);
-        var node = tree.FindNode(cue.IndicatorContainerId)!;
-        var previous = measured.Nodes[node.Id];
-        var fixedNodes = SceneTreeGeometryResolver.Resolve(tree.Nodes,640,360);
-        var reference = fixedNodes[node.ParentId!];
-        Assert.True(LeadInEditor.TrySetAttachment(project,node.Id,SceneAttachmentMode.FixedParent,previous,reference,out var changed,out _));
-        using var updated = pipeline.MeasureAndRender(RenderRequest.At(ProjectSnapshot.FromProject(changed),0),false,cue.TargetLineId,cue.Id);
-        var actual = updated.Nodes[node.Id];
-        Assert.Equal(previous.Width,actual.Width,8); Assert.Equal(previous.Height,actual.Height,8);
-        Assert.Equal(previous.WorldMatrix.A,actual.WorldMatrix.A,8); Assert.Equal(previous.WorldMatrix.B,actual.WorldMatrix.B,8);
-        Assert.Equal(previous.WorldMatrix.Tx,actual.WorldMatrix.Tx,8); Assert.Equal(previous.WorldMatrix.Ty,actual.WorldMatrix.Ty,8);
+        var target = measured.Scene.Lines.Single(line => line.CueId == cue.Id);
+        Assert.Equal(target.BindingId, Assert.Single(measured.Scene.LeadIns).TargetBindingId);
+        Assert.Equal(target.LeadIn!.ActiveRange.StartUs, measured.Scene.TimeUs);
+        Assert.Equal(4, target.LeadIn.Geometry!.UnitRects.Length);
+        Assert.Empty(measured.Scene.MarkGeometries);
     }
 }

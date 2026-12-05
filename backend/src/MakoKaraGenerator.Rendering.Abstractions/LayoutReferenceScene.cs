@@ -84,22 +84,7 @@ public static class LayoutReferenceScene
                     Placement = parent == node.Id ? presentation.DefaultPlacement : SceneDefinitionBuilder.SlotTextPlacement(tree.FindNode(parent)!.Placement) });
             }
         }
-        var frame = SceneDefinitionBuilder.BindFrame(new() { Definition = SceneDefinitionBuilder.Build(snapshot), Lines = [.. samples] }, snapshot.Composition);
-        List<SceneLeadInSample> cues = [];
-        foreach (var node in tree.Nodes.Where(node => node.Content is CountdownSequenceContent))
-        {
-            var actual = tree.Programs.SelectMany(program => program.LeadIns.Select(cue => (program, cue)))
-                .FirstOrDefault(pair => pair.cue.IndicatorContainerId == node.Id);
-            string? targetContainer = actual.cue is null ? null : actual.program.Clips.FirstOrDefault(clip => clip.LineIds.Contains(actual.cue.TargetLineId))?.ContainerId
-                ?? actual.program?.DefaultContainerId;
-            var target = samples.FirstOrDefault(sample => sample.ContainerId == targetContainer) ?? samples.FirstOrDefault();
-            if (target is null) continue;
-            cues.Add(new() { CueId = actual.cue?.Id ?? Profile + "/cue/" + Uri.EscapeDataString(node.Id),
-                ProgramId = actual.program?.Id ?? tree.FindProgram(target.Branch.Id)!.Id, ContainerId = node.Id,
-                BranchId = target.Branch.Id, TargetLineId = target.Frame.Line!.Id,
-                TargetElementId = target.ElementId, TargetBindingId = target.BindingId!, Range = new TimeRange(0, 1_000_000) });
-        }
-        return frame with { LeadIns = [.. cues] };
+        return SceneDefinitionBuilder.BindFrame(new() { Definition = SceneDefinitionBuilder.Build(snapshot), Lines = [.. samples] }, snapshot.Composition);
     }
 
     private static string Id(string container, string parent) => "__layout_reference__/" + Uri.EscapeDataString(container) + "/" + Uri.EscapeDataString(parent);

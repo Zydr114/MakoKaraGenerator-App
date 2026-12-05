@@ -117,6 +117,7 @@ public sealed partial class SkiaRenderPipeline
             return (prepared.MarkStyles.Any(output => output.Target == target) ? prepared.GetMarkDrawingStyle(target) : mark.Appearance.ToLyricStyle())
                 .ForState(mark.IsElapsed).Glow is { IsEnabled: true };
         }
+        if (item.Line?.LeadIn?.ResolvedStyle is { } hintStyle && HasGlow(hintStyle)) return true;
         var source = StaticStyleProjection.LoadedSourceStyles(request.Project, prepared.HierarchyScene);
         return prepared.FinalGeometry.Where(token => token.WithRuby.BindingId.Value == item.Line!.BindingId).Any(token =>
             HasGlow(FamilyStyle(token)) || prepared.BaseAppearances.ContainsKey(token.BaseOnly)
@@ -130,6 +131,8 @@ public sealed partial class SkiaRenderPipeline
         var projection = _textWarp.ProjectionBudget(resources);
         if (item.Line is { } line)
         {
+            if (line.LeadIn is not null && ObjectInkRegion(request, item, resources) is { } decorated)
+                bounds = Union(bounds, decorated);
             var sources = StaticStyleProjection.LoadedSourceStyles(request.Project, prepared.HierarchyScene);
             foreach (var token in prepared.FinalGeometry.Where(token => token.WithRuby.BindingId.Value == line.BindingId))
             {

@@ -55,12 +55,12 @@ public sealed partial class SkiaRenderPipeline
         {
             var selected = transforms.Where(item => item.Target.RubyId?.Value == annotation.Id).ToDictionary(static item => item.Target.UnitIndex);
             DrawRuby(canvas, [annotation], scene.Frame, scene.Frame.Line!, lineStyle, composition, origin, baseline, antialias,
-                familyStyle, capture, [.. Enumerable.Range(0, annotation.Shaped.DrawUnits.Length).Where(index => !selected.ContainsKey(index))]);
+                familyStyle, capture, [.. Enumerable.Range(0, annotation.Shaped.DrawUnits.Length).Where(index => !selected.ContainsKey(index))], SharedGradientSpan(scene));
             foreach (var (index, transform) in selected.OrderBy(static item => item.Key))
             {
                 canvas.Save(); Concat(transform.LocalMatrix);
                 DrawRuby(canvas, [annotation], scene.Frame, scene.Frame.Line!, lineStyle, composition, origin, baseline, antialias,
-                    familyStyle, capture, [index]);
+                    familyStyle, capture, [index], SharedGradientSpan(scene));
                 canvas.Restore();
             }
         }
@@ -77,7 +77,7 @@ public sealed partial class SkiaRenderPipeline
                 _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, style, antialias, indices, capture, state: sung);
                 DrawStyledLine(canvas, shaped, options, origin, baseline,
                     sung ? style.SungColor : style.UnsungColor, sung ? style.SungFill.Gradient : style.UnsungFill.Gradient,
-                    style, composition, antialias, indices, capture, sung);
+                    style, composition, antialias, indices, capture, sung, lineSpan: SharedGradientSpan(scene));
             });
         }
         void Concat(Fx.Affine2 matrix) => canvas.Concat(new SKMatrix((float)matrix.A, (float)matrix.C, (float)matrix.Tx,
@@ -111,7 +111,7 @@ public sealed partial class SkiaRenderPipeline
                         DrawStyledLine(source, shaped, options, origin, baseline,
                             sung ? style.SungColor : style.UnsungColor,
                             sung ? style.SungFill.Gradient : style.UnsungFill.Gradient,
-                            style, composition, antialias, indices, sourceCapture, sung);
+                            style, composition, antialias, indices, sourceCapture, sung, lineSpan: SharedGradientSpan(scene));
                     });
                 });
         }
@@ -124,7 +124,7 @@ public sealed partial class SkiaRenderPipeline
             _textWarp.DrawWarpedTextLayer(_device, _surfaceBudget, canvas, request, new TextTarget.Cluster(group.First().Target), WithoutWorld(group[0].Geometry.Mapping!),
                 bounds, resources ?? capture?.Budget, capture, (source, sourceCapture) =>
                     DrawRuby(source, [annotation], scene.Frame, scene.Frame.Line!, lineStyle, composition, origin, baseline,
-                        antialias, familyStyle, sourceCapture, indices));
+                        antialias, familyStyle, sourceCapture, indices, SharedGradientSpan(scene)));
         }
     }
 }

@@ -236,13 +236,14 @@ public sealed class PresetApplicationsTests
     }
 
     [Fact]
-    public void 前奏提示组与标记不继承工程分支根容器预设仅响应直接节点绑定()
+    public void 标记解析器仅响应直接父节点与自身绑定()
     {
         var source = Source();
         var root = source.LyricPresentation.Programs[0].RootContainerId;
-        Assert.True(LeadInEditor.TryCreateCountdown(source, root, "前奏", 3, out string indicator, out source, out var report), report.ToSummary());
-        var sequence = Assert.IsType<CountdownSequenceContent>(source.LyricPresentation.FindNode(indicator)!.Content);
-        string markId = sequence.MarkNodeIds[0];
+        const string indicator = "parent", markId = "child";
+        Assert.True(SceneTreeEditor.TryAddNodes(source,
+            [new() { Id = indicator, ParentId = root }, new() { Id = markId, ParentId = indicator }],
+            out source, out var report), report.ToSummary());
 
         var white = new RgbaColor(255, 255, 255, 255);
         var red = new RgbaColor(220, 30, 30, 255);

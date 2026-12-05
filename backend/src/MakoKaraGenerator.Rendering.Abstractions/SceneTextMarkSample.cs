@@ -21,10 +21,6 @@ public sealed record SceneTextMarkSample
     public int MarkIndex { get; init; }
     /// <summary>容器中的总标记数量。</summary>
     public int MarkCount { get; init; } = 1;
-    /// <summary>所属提示容器的图形配置。</summary>
-    public CountdownShapeSpec Shape { get; init; } = CountdownShapeSpec.Default;
-    /// <summary>所属提示容器的动画配置。</summary>
-    public CountdownAnimationSpec Animation { get; init; } = CountdownAnimationSpec.Default;
     /// <summary>当前标记在擦除阶段的局部进度（0..1）。</summary>
     public double WipeProgress { get; init; }
     /// <summary>附着继承的动画透明度；外观透明度在绘制链上只乘一次。</summary>

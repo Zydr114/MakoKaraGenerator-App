@@ -44,7 +44,13 @@ public sealed class PureFrameSourceFactory : IEvaluatedFrameSourceFactory
     /// <summary>固定输入和后端；指纹须包含参数／绑定／订阅／代次／资源／种子／音频修订与 required 声明／视觉预算。</summary>
     public PureFrameSourceFactory(ImmutableArray<CompiledFrameEffect> effects, string inputsFingerprint,
         Func<ILineGeometryProvider> geometryFactory, AudioFeatures? audio = null, VisualOutputBudget? visualBudget = null, PreparedSourceMaterials? sourceMaterials = null, ProjectMediaFeatureBinding? mediaBinding = null)
-        => _factory = new(effects, inputsFingerprint, geometryFactory, audio, visualBudget, sourceMaterials: sourceMaterials, mediaBinding: mediaBinding);
+        : this(effects, inputsFingerprint, geometryFactory, audio, visualBudget, sourceMaterials, mediaBinding, sourceGeometryFactory: null) { }
+    /// <summary>提供真实源几何工厂时，主帧按合成测量采样，源索引及回溯仍按真实时间线采样。</summary>
+    public PureFrameSourceFactory(ImmutableArray<CompiledFrameEffect> effects, string inputsFingerprint,
+        Func<ILineGeometryProvider> geometryFactory, AudioFeatures? audio, VisualOutputBudget? visualBudget,
+        PreparedSourceMaterials? sourceMaterials, ProjectMediaFeatureBinding? mediaBinding, Func<ILineGeometryProvider>? sourceGeometryFactory)
+        => _factory = new(effects, inputsFingerprint, geometryFactory, audio, visualBudget,
+            sourceMaterials: sourceMaterials, mediaBinding: mediaBinding, sourceGeometryFactory: sourceGeometryFactory);
     /// <inheritdoc/>
     public ValueTask<IEvaluatedFrameSource> CreateAsync(ProjectSnapshot snapshot, CancellationToken cancellationToken = default)
         => _factory.CreateAsync(snapshot, cancellationToken);

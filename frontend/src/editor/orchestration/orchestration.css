@@ -274,7 +274,7 @@
   font-size: var(--fs-sm);
 }
 
-/* 槽位、标记、用提示组的前奏：一行一块浅底 */
+/* 槽位：一行一块浅底 */
 .slot-block {
   display: flex;
   flex-direction: column;
@@ -329,13 +329,6 @@
   color: var(--on-surface-variant);
   cursor: default;
 }
-.mark-row {
-  padding: 0 2px 0 0;
-  background: none;
-}
-.mark-row .tf {
-  flex: 1;
-}
 .slot-poses summary {
   font-size: 12px;
   color: var(--on-surface-variant);
@@ -366,11 +359,6 @@
 }
 .clip-range .faint {
   font-size: var(--fs-sm);
-}
-.lead-in-indicator-empty {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 .generate-kinds {
   display: flex;
@@ -457,14 +445,73 @@
 .layout-impact.err {
   color: var(--error);
 }
-.countdown-svg-actions {
+.lead-in-svg-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
-.countdown-svg-editor textarea {
+.lead-in-svg-editor textarea {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
   line-height: 1.45;
+}
+
+.lead-in-style .lead-in-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lead-in-style .select-value .menu-desc {
+  display: none;
+}
+.lead-in-details summary {
+  color: var(--on-surface-variant);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.lead-in-details[open] summary {
+  margin-bottom: 8px;
+}
+.lead-in-details .note {
+  margin-top: 6px;
+}
+.lead-in-list .assign-tools {
+  flex-wrap: wrap;
+}
+.lead-in-list-meta {
+  font-size: 11.5px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+}
+
+.lead-in-appearance {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lead-in-appearance-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.lead-in-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lead-in-field-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lead-in-ctl-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }

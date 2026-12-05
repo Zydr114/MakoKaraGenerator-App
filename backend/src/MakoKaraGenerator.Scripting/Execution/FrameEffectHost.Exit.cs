@@ -20,7 +20,7 @@ internal sealed partial class FrameEffectHost
         {
             if (timeline is null) throw new PreparedFrameException("PureSourceIndexRequired", "退场副本需要固定装载索引。");
             _presentationIndex = new(timeline, token);
-            _frozenExits = new(_snapshot, _geometry);
+            _frozenExits = new(_snapshot, _sourceGeometry);
             var scopes = declarations.Select(definition => (Scope: ResolvedSourceSubscription.Create(timeline,
                 definition.Binding, new SourceSubscription.BoundSources()), Duration: definition.PackageDefinition!.Contents.LineExitDurationUs,
                 Owner: definition)).ToArray();
@@ -45,7 +45,6 @@ internal sealed partial class FrameEffectHost
 
     private SceneFrame ExtendExitReplicas(SceneFrame scene, CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
         if (_presentationIndex is null || _maximumExitDurationUs == 0) return scene;
         // 每个装载只由实际作用于它的声明延寿；其他分支的长退场不能延长本装载。
         try

@@ -45,7 +45,7 @@ public static class PresetSceneStyleProjection
         return Resolvers.GetValue(snapshot, static source => new(source.LyricStyle, source.Lyrics, source.PresetApplications));
     }
 
-    /// <summary>实际文本节点的完整根到对象链，包含动态槽位及附着后的父关系。</summary>
+    /// <summary>实际文本节点的完整根到对象链，包含动态槽位。</summary>
     public static ImmutableArray<string> NodePath(ProjectSnapshot snapshot, string nodeId, SceneFrame? frame = null)
         => Parents(snapshot, frame).Path(nodeId);
 
@@ -84,26 +84,21 @@ public static class PresetSceneStyleProjection
     /// <summary>真实提示组／标记来源及其节点自身样式应用；与歌词工程／分支／槽位预设解耦。</summary>
     public static PresetStyleResolution Mark(ProjectSnapshot snapshot, string nodeId,
         SceneFrame? frame = null, PresetStyleResolver? resolver = null)
-    {
-        _ = frame;
-        var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
-        var node = tree.FindNode(nodeId);
-        if (node?.Content is not TextMarkContent mark || tree.FindNode(node.ParentId!) is not { Content: CountdownSequenceContent sequence } parent)
-            throw new PreparedFrameException("InvalidMarkParent", "标记缺少真实提示组外观。");
-        return (resolver ?? Resolver(snapshot)).ResolveMark(sequence.Appearance.ToLyricStyle(),
-            "lyricPresentation.nodes." + parent.Id + ".content.appearance", mark.AppearanceOverride?.ToStyleOverride(),
-            "lyricPresentation.nodes." + nodeId + ".content.appearanceOverride", [parent.Id, nodeId]);
-    }
+        => throw new PreparedFrameException("InvalidMarkParent", "行内前奏没有独立标记节点。");
 
     /// <summary>将生效外观写到只读帧副本，保持所有源ID／时间／文字与正式装载身份。</summary>
     public static SceneFrame ApplyLines(ProjectSnapshot snapshot, SceneFrame frame)
     {
-        if (snapshot.PresetApplications.Items.IsEmpty) return frame;
+        bool applyPresets = !snapshot.PresetApplications.Items.IsEmpty;
+        if (!applyPresets && frame.Lines.All(line => line.LeadIn is not { ResolvedStyle: null })) return frame;
         var resolver = Resolver(snapshot);
         var memo = AppliedLines.GetValue(resolver, static _ => new());
         ParentIndex? parents = null;
         return frame with { Lines = [.. frame.Lines.Select(sample =>
         {
+            if (sample.LeadIn is { ResolvedStyle: null } leadIn)
+                sample = sample with { LeadIn = leadIn with { ResolvedStyle = LeadInStyleResolver.ResolveForBinding(snapshot, sample, frame, resolver) } };
+            if (!applyPresets) return sample;
             var source = sample.Frame.Line!;
             if (sample.ExitReplica is { } exit)
                 return sample with { Frame = sample.Frame with { Line = Project(source, tokenId => ExitStyle(exit, tokenId)) } };
@@ -138,7 +133,7 @@ public static class PresetSceneStyleProjection
             : throw new PreparedFrameException("MissingBaselineTarget", "退出副本缺少隐藏左极限的元素外观。");
 
     /// <summary>
-    /// 实际父关系的分层视图，后层覆盖前层：展示树节点 → 场景定义元素 → 本帧装载行、提示附着与已测量元素。
+    /// 实际父关系的分层视图，后层覆盖前层：展示树节点 → 场景定义元素 → 本帧装载行与已测量元素。
     /// 前两层只依赖不可变输入并按引用缓存；帧层只含本帧对象，不随全曲行数增长。
     /// </summary>
     private sealed class ParentIndex
@@ -163,9 +158,6 @@ public static class PresetSceneStyleProjection
             });
             _frame = new(StringComparer.Ordinal);
             foreach (var line in frame.Lines) _frame[line.ElementId] = line.ParentId;
-            foreach (var cue in frame.LeadIns)
-                if (snapshot.LyricPresentation.FindNode(cue.ContainerId)?.Attachment?.Mode is SceneAttachmentMode.CueTargetText or SceneAttachmentMode.CueTargetAboveStart)
-                    _frame[cue.ContainerId] = cue.TargetElementId;
             foreach (var node in frame.Elements) _frame[node.Id] = node.ParentId;
         }
 

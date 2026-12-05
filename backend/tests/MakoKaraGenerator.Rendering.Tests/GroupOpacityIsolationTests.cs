@@ -57,7 +57,7 @@ public sealed class GroupOpacityIsolationTests
     {
         var project = LeadInFixture.Create(true); project = project with { Composition = project.Composition with { BackgroundColor = new(25, 40, 60) } };
         var request = Request(ProjectSnapshot.FromProject(project), transparent: transparent, width: width, height: height);
-        Assert.NotEmpty(request.PreparedFrame!.Scene.TextMarks); Assert.Contains(request.PreparedFrame.Scene.Lines, item => item.Branch.Id == "translation");
+        Assert.NotEmpty(request.PreparedFrame!.Scene.LeadIns); Assert.Contains(request.PreparedFrame.Scene.Lines, item => item.Branch.Id == "translation");
         using var budget = new ImageSurfaceBudgetSession(); using var renderer = new SkiaRenderPipeline(surfaceBudget: budget);
         using var actual = renderer.Render(Apply(request, Opacity(Root(request.Project), .5)));
         Close(CapturedReference(request, .5), actual.Pixels.ToArray());

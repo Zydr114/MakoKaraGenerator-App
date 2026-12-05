@@ -23,7 +23,7 @@ import { lineAppearance, linePlacement } from '../../src/editor/model/line-place
 import type { EditorLine } from '../../src/editor/model/lyrics';
 import { buildOrchestration } from '../../src/editor/model/orchestration';
 import { applicationNames, applicationsOn, indexApplications, nodeScopeOf, orphanTargetText, scopeText, updateSource } from '../../src/editor/model/preset-applications';
-import { DEFAULT_SCENE_TEXT_APPEARANCE, lyricStyleToCountdownAppearance, overrideRows, sceneAppearanceRows, toStaticSceneAppearance } from '../../src/editor/model/style-overrides';
+import { DEFAULT_SCENE_TEXT_APPEARANCE, lyricStyleToLeadInAppearance, overrideRows, toStaticSceneAppearance } from '../../src/editor/model/style-overrides';
 import { parseSourcePath, sourceGroups, sourceTarget, sourceText, STYLE_PROPERTY_TEXT, type SourceContext } from '../../src/editor/model/style-sources';
 import { TEMPLATE_GROUPS } from '../../src/editor/model/template-groups';
 import { fitPreviewSize } from '../../src/editor/preview/preview-controller';
@@ -348,23 +348,22 @@ describe('工程里的分配', () => {
 const placement = { x: 0.5, y: 0.5, anchor: 'Center', rotationDegrees: 0, scale: 1 };
 const rect = { widthRatio: 1, heightRatio: 1 };
 const onode = (id: string, extra: Partial<OrchestrationNode> = {}): OrchestrationNode => ({ id, placement, referenceRect: rect, ...extra });
-const COUNTDOWN: SceneTextAppearance = {
+const GROUP_APPEARANCE: SceneTextAppearance = {
   typography: { fontFamilyName: null, fallbackFamilyNames: [], fontSizePx: 48, fontWeight: 400, isBold: false, isItalic: false, letterSpacingPx: 0 },
   pending: { fill: { kind: 'solid', color: { red: 255, green: 255, blue: 255, alpha: 255 } }, strokes: [], shadow: null, glow: null },
   elapsed: { fill: { kind: 'solid', color: { red: 255, green: 0, blue: 0, alpha: 255 } }, strokes: { kind: 'follow' }, shadow: { kind: 'follow' }, glow: { kind: 'follow' } },
   opacity: 1,
 };
 
-/** 主歌词：画面 → 常规（自动）＋ 前奏提示（两个标记）；两个片段，读模型里“c2”在前。 */
+/** 主歌词：画面 → 常规（自动）与副歌组；两个片段，读模型里“c2”在前。 */
 const MODEL = buildOrchestration({
   projectSessionId: 's1',
   projectRevision: revision('3'),
   nodes: [
     onode('main/display'),
     onode('main/display/regular', { parentId: 'main/display', layout: { kind: 'Auto', safeArea: { left: 0, top: 0, right: 1, bottom: 1 }, maxWidthRatio: 0.9, slotIds: [] } }),
-    onode('cd', { name: '前奏提示', parentId: 'main/display', contentKind: 'countdownSequence', content: { markNodeIds: ['m1', 'm2'], attachmentMode: 'FixedParent', appearance: COUNTDOWN } }),
-    onode('m1', { parentId: 'cd', contentKind: 'textMark', content: { text: '3', appearanceOverride: [{ property: 'typography.fontSizePx', value: 40 }] } }),
-    onode('m2', { parentId: 'cd', contentKind: 'textMark', content: { text: '2', appearanceOverride: [] } }),
+    onode('chorus', { name: '副歌组', parentId: 'main/display' }),
+    onode('backing', { name: '和声组', parentId: 'chorus' }),
   ],
   programs: [
     {
@@ -385,30 +384,29 @@ const nodeTarget = (nodeId: string, includeDescendants = true): NodeTarget => ({
 describe('编排对象目标', () => {
   it('点选：节点只选一个；片段只和同一来源的片段加选；同一来源的片段合成一个 clips 目标', () => {
     const [c1, c2] = [clipTarget('main', 'c1'), clipTarget('main', 'c2')];
-    expect(pickTarget([nodeTarget('cd')], nodeTarget('m1'), true)).toEqual([nodeTarget('m1')]);
+    expect(pickTarget([nodeTarget('chorus')], nodeTarget('backing'), true)).toEqual([nodeTarget('backing')]);
     expect(pickTarget([c1], c2, true)).toEqual([c1, c2]);
     expect(pickTarget([c1], clipTarget('zh', 'c9'), true)).toEqual([clipTarget('zh', 'c9')]);
-    expect(pickTarget([c1], nodeTarget('cd'), true)).toEqual([nodeTarget('cd')]);
-    expect(commandTargets([c2, nodeTarget('cd', false), c1, clipTarget('zh', 'c9')])).toEqual([
+    expect(pickTarget([c1], nodeTarget('chorus'), true)).toEqual([nodeTarget('chorus')]);
+    expect(commandTargets([c2, nodeTarget('chorus', false), c1, clipTarget('zh', 'c9')])).toEqual([
       { kind: 'clips', branchId: 'main', clipIds: ['c2', 'c1'] },
-      { kind: 'node', nodeId: 'cd', includeDescendants: false },
+      { kind: 'node', nodeId: 'chorus', includeDescendants: false },
       { kind: 'clips', branchId: 'zh', clipIds: ['c9'] },
     ]);
     // 应用范围不属于目标身份，但换了范围是另一次试看。
-    expect(targetKey(nodeTarget('cd', false))).toBe(targetKey(nodeTarget('cd')));
-    expect(targetsSignature([nodeTarget('cd', false)])).not.toBe(targetsSignature([nodeTarget('cd')]));
+    expect(targetKey(nodeTarget('chorus', false))).toBe(targetKey(nodeTarget('chorus')));
+    expect(targetsSignature([nodeTarget('chorus', false)])).not.toBe(targetsSignature([nodeTarget('chorus')]));
   });
 
   it('路径、数量、试样键与适用规则', () => {
-    expect(describeTargets([nodeTarget('m1')], BRANCHES, BY_BRANCH, MODEL)).toBe('主歌词 / 画面 / 前奏提示 / 标记 1');
-    expect(describeTargets([nodeTarget('m1')], BRANCHES, BY_BRANCH)).toBe('编排对象');
+    expect(describeTargets([nodeTarget('backing')], BRANCHES, BY_BRANCH, MODEL)).toBe('主歌词 / 画面 / 副歌组 / 和声组');
+    expect(describeTargets([nodeTarget('backing')], BRANCHES, BY_BRANCH)).toBe('编排对象');
     // 没有名称的片段按来源里的顺序编号：c1 从第 1 句开始，排在前面。
     expect(describeTargets([clipTarget('main', 'c2'), clipTarget('main', 'c1')], BRANCHES, BY_BRANCH, MODEL)).toBe('主歌词 / 片段 2、主歌');
-    expect(['main/display', 'main/display/regular', 'cd', 'm1'].map((id) => targetCountText([nodeTarget(id)], MODEL))).toEqual(['这个组', '这个容器', '这个前奏提示组', '这个标记']);
+    expect(['main/display', 'main/display/regular', 'chorus', 'backing'].map((id) => targetCountText([nodeTarget(id)], MODEL))).toEqual(['这个组', '这个容器', '这个组', '这个组']);
     expect(targetCountText([clipTarget('main', 'c1'), clipTarget('main', 'c2')])).toBe('2 个片段');
-    expect([nodeTarget('m1'), nodeTarget('cd'), clipTarget('main', 'c1'), PROJECT_TARGET].map((t) => sampleKeyOf(t, MODEL))).toEqual(['mark', 'group', 'clip', 'project']);
-    expect(sampleKeyOf(nodeTarget('m1'))).toBe('group');
-    expect(applicability(TEMPLATE, 'mark', ['line', 'group'])).toBe('这个模板不能用于标记');
+    expect([nodeTarget('backing'), nodeTarget('chorus'), clipTarget('main', 'c1'), PROJECT_TARGET].map((t) => sampleKeyOf(t))).toEqual(['group', 'group', 'clip', 'project']);
+    expect(sampleKeyOf(nodeTarget('backing'))).toBe('group');
     expect(applicability(TEMPLATE, 'clip', ['line', 'clip'])).toBeUndefined();
     expect(applicability({ ...TEMPLATE, kind: 'token' }, 'group')).toMatch('只能用于文本单元');
   });
@@ -434,45 +432,20 @@ describe('编排对象目标', () => {
     const index = indexApplications([
       app('a1', { kind: 'clips', branchId: 'main', clipIds: ['c1'] }),
       app('a2', { kind: 'clips', branchId: 'main', clipIds: ['c1', 'c2'] }),
-      app('a3', { kind: 'node', nodeId: 'cd', includeDescendants: false }),
+      app('a3', { kind: 'node', nodeId: 'chorus', includeDescendants: false }),
       app('a4', { kind: 'node', nodeId: 'gone' }, false),
       app('a5', { kind: 'clips', clipIds: ['gone'] }, false),
       app('a6', { kind: 'future' }),
     ]);
     expect(index.byTarget.get('clip:c1')?.map((a) => a.applicationId)).toEqual(['a1', 'a2']);
     expect(applicationsOn(index, [clipTarget('main', 'c1'), clipTarget('main', 'c2')]).map((a) => a.applicationId)).toEqual(['a1', 'a2']);
-    expect(nodeScopeOf(index, 'cd')).toBe(false);
-    expect(nodeScopeOf(index, 'm1')).toBeUndefined();
-    expect(index.byTarget.get('node:cd')!.map(scopeText)).toEqual(['只作用于对象本身']);
+    expect(nodeScopeOf(index, 'chorus')).toBe(false);
+    expect(nodeScopeOf(index, 'backing')).toBeUndefined();
+    expect(index.byTarget.get('node:chorus')!.map(scopeText)).toEqual(['只作用于对象本身']);
     expect(scopeText(app('x', { kind: 'node', nodeId: 'n', includeDescendants: true }))).toBe('包括里面的内容');
     expect(scopeText(app('x', { kind: 'project' }))).toBeUndefined();
     expect(index.invalid.map(orphanTargetText)).toEqual(['已删除的编排对象', '已删除的片段']);
     expect(index.other.map(orphanTargetText)).toEqual(['认不出的目标（future）']);
-  });
-
-  it('提示组的完整外观与标记的覆盖', () => {
-    expect(sceneAppearanceRows(COUNTDOWN).map((r) => `${r.label}=${r.text}`)).toEqual([
-      '字体=后端默认字体',
-      '字号=48 px',
-      '字重=400',
-      '粗体=否',
-      '斜体=否',
-      '字距=0 px',
-      '未到填充=#ffffff',
-      '已过填充=#ff0000',
-      '未到描边=关',
-      '已过描边=跟随未唱',
-      '未到阴影=关',
-      '已过阴影=跟随未唱',
-      '未到辉光=关',
-      '已过辉光=跟随未唱',
-      '透明度=100%',
-    ]);
-    expect(overrideRows(MODEL.byId.get('m1')!.content!.appearanceOverride!).map((r) => r.text)).toEqual(['40 px']);
-    const glow = { color: { red: 255, green: 0, blue: 0, alpha: 255 }, opacity: 0.5, spreadPx: 2, blurRadiusPx: 8 };
-    const rows = sceneAppearanceRows({ ...COUNTDOWN, pending: { ...COUNTDOWN.pending, glow }, elapsed: { ...COUNTDOWN.elapsed, glow: { kind: 'set', value: null } } });
-    expect(rows.find((row) => row.property === 'unsung.glow')?.text).toBe('#ff0000 · 不透明度 50% · 扩张 2 px · 模糊 8 px');
-    expect(rows.find((row) => row.property === 'sung.glow')?.text).toBe('关');
   });
 
   it('外观状态：片段合成一个目标应用；节点的应用范围可以改，不读样式；编排结构更新后去掉失效目标', async () => {
@@ -487,12 +460,12 @@ describe('编排对象目标', () => {
     expect(commands.at(-1)).toMatchObject({ targets: [{ kind: 'clips', branchId: 'main', clipIds: ['c1', 'c2'] }] });
     expect(store.state.lastApplied?.targetText).toBe('2 个片段');
 
-    store.setTargets([nodeTarget('cd')]);
+    store.setTargets([nodeTarget('chorus')]);
     store.setIncludeDescendants(false);
-    expect(store.state.targets).toEqual([nodeTarget('cd', false)]);
+    expect(store.state.targets).toEqual([nodeTarget('chorus', false)]);
     await store.apply('builtin', 'lib-r1', TEMPLATE);
-    expect(commands.at(-1)).toMatchObject({ targets: [{ kind: 'node', nodeId: 'cd', includeDescendants: false }] });
-    expect(store.state.lastApplied?.targetText).toBe('这个前奏提示组');
+    expect(commands.at(-1)).toMatchObject({ targets: [{ kind: 'node', nodeId: 'chorus', includeDescendants: false }] });
+    expect(store.state.lastApplied?.targetText).toBe('这个组');
     expect(reads).toEqual([]);
     expect(store.state.inspect).toBeUndefined();
 
@@ -502,7 +475,7 @@ describe('编排对象目标', () => {
 });
 
 const STYLE: CanonicalStyle = {
-  typography: { ...COUNTDOWN.typography, fontFamilyName: 'Noto Sans CJK JP', fallbackFamilyNames: ['Arial'] },
+  typography: { ...GROUP_APPEARANCE.typography, fontFamilyName: 'Noto Sans CJK JP', fallbackFamilyNames: ['Arial'] },
   ruby: { relativeScale: null, gapPx: null },
   unsung: { fill: { kind: 'solid', color: { red: 255, green: 255, blue: 255, alpha: 255 } }, strokes: [], shadow: null, glow: null },
   sung: { fill: { kind: 'solid', color: { red: 255, green: 0, blue: 0, alpha: 255 } }, strokes: { kind: 'follow' }, shadow: { kind: 'follow' }, glow: { kind: 'follow' } },
@@ -671,7 +644,7 @@ describe('歌词页的“外观”和“显示在”（界面改版批 4）', ()
     expect(lineAppearance(indexApplications([]), MODEL, l3, lines, '主歌词')).toEqual({ source: '没有分配模板，用默认样式' });
   });
 
-  it('前奏提示组外观转换：静态收敛 package 材质、默认空描边、同步歌词配色保留提示组字号字距', async () => {
+  it('前奏独立外观转换：静态收敛包材质，同步配色时保留前奏字号和字距', () => {
     expect(DEFAULT_SCENE_TEXT_APPEARANCE.pending.strokes).toEqual([]);
     expect(DEFAULT_SCENE_TEXT_APPEARANCE.typography.fontSizePx).toBe(32);
 
@@ -704,85 +677,11 @@ describe('歌词页的“外观”和“显示在”（界面改版批 4）', ()
       opacity: 0.9,
       scale: 1,
     };
-    const synced = lyricStyleToCountdownAppearance(lyricStyle, { ...DEFAULT_SCENE_TEXT_APPEARANCE, typography: { ...DEFAULT_SCENE_TEXT_APPEARANCE.typography, fontSizePx: 28, letterSpacingPx: 1 } });
+    const synced = lyricStyleToLeadInAppearance(lyricStyle, { ...DEFAULT_SCENE_TEXT_APPEARANCE, typography: { ...DEFAULT_SCENE_TEXT_APPEARANCE.typography, fontSizePx: 28, letterSpacingPx: 1 } });
     expect(synced.typography).toMatchObject({ fontFamilyName: 'Noto Sans JP', fontSizePx: 28, letterSpacingPx: 1, fontWeight: 700, isBold: true });
     expect(synced.pending.fill).toEqual(lyricStyle.unsung.fill);
     expect(synced.elapsed.fill).toEqual(lyricStyle.sung.fill);
     expect(synced.opacity).toBe(0.9);
 
-    // 通过 AppearanceStore 直接设置外观 + 按 resolvedStyle / fallback staticHierarchy 同步歌词配色。
-    const { store, commands } = fakeSession({
-      supports: (f) => f === RESOLVED_STYLE_READ,
-      projects: {
-        resolvedStyle: async () => ({
-          projectSessionId: 's1',
-          projectRevision: revision('0'),
-          context: {
-            branchId: 'main',
-            lineId: 'l1',
-            tokenId: null,
-            clipId: null,
-            containerId: 'main/display/regular',
-            nodeId: 't1',
-            textNodeId: 't1',
-            nodePath: [],
-            contextKind: 'container',
-          },
-          style: lyricStyle,
-          sources: [],
-          resolution: 'staticPresetHierarchy',
-          finalPixelAppearance: false,
-          protocolVersion: '1',
-        }),
-        style: async () => ({
-          projectSessionId: 's1',
-          projectRevision: revision('0'),
-          target: { kind: 'branch', branchId: 'main' },
-          baseline: lyricStyle,
-          local: [],
-          staticHierarchy: { ...lyricStyle, opacity: 0.7 },
-          hasPresetApplications: false,
-          resolution: 'staticHierarchy',
-          protocolVersion: '1',
-        }),
-      },
-    });
-    store.setOrchestration(MODEL);
-
-    expect(await store.setCountdownAppearance('main/display/regular', staticConverted)).toBe('applied');
-    expect(commands.at(-1)).toEqual({ type: 'orchestration.setCountdownAppearance', containerId: 'main/display/regular', appearance: staticConverted });
-
-    expect(await store.syncCountdownWithLyricStyle('main/display/regular')).toBe('applied');
-    expect(commands.at(-1)).toMatchObject({
-      type: 'orchestration.setCountdownAppearance',
-      containerId: 'main/display/regular',
-      appearance: { opacity: 0.9, elapsed: { fill: lyricStyle.sung.fill } },
-    });
-
-    // 无 resolvedStyle 能力时回落到 projects.style。
-    const fallback = fakeSession({
-      supports: () => false,
-      projects: {
-        style: async () => ({
-          projectSessionId: 's1',
-          projectRevision: revision('0'),
-          target: { kind: 'branch', branchId: 'main' },
-          baseline: lyricStyle,
-          local: [],
-          staticHierarchy: { ...lyricStyle, opacity: 0.75 },
-          hasPresetApplications: false,
-          resolution: 'staticHierarchy',
-          protocolVersion: '1',
-        }),
-      },
-    });
-    expect(await fallback.store.syncCountdownWithLyricStyle('main/display/regular')).toBe('applied');
-    expect(fallback.commands.at(-1)).toMatchObject({
-      type: 'orchestration.setCountdownAppearance',
-      containerId: 'main/display/regular',
-      appearance: { opacity: 0.75 },
-    });
-    store.dispose();
-    fallback.store.dispose();
   });
 });

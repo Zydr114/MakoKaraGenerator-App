@@ -97,8 +97,8 @@ internal static class VisualTestFixture
                         if (!found || !basis.TryInverse(out inverse)) throw new InvalidOperationException("invertible base required");
                         output.AppendTransform(new TextTarget.Line(line.Target), inverse.Compose(Affine2.Translation(30, -16)).Compose(basis));
                     }
-                    foreach (var mark in frame.Presentations.MarksInBinding)
-                        output.AppendTransform(new TextTarget.Mark(mark.Target), Affine2.Translation(5, -3));
+                    foreach (var token in frame.Presentations.TokensInBinding)
+                        if (token.WithRuby.TokenId.Value.StartsWith("__mako_leadin__/")) output.AppendTransform(token.WithRuby, Affine2.Translation(5, -3));
                 }
                 public void EvaluateVisuals(in VisualFrame frame, PreparedEffect data, VisualOutput output)
                 {
@@ -107,7 +107,7 @@ internal static class VisualTestFixture
                     Point2 point;
                     if (mode == "mark")
                     {
-                        var mark = frame.FinalGeometry.Marks[0].Geometry;
+                        var mark = frame.FinalGeometry.Tokens[0].BaseGeometry;
                         point = mark.BaseWorldMatrix.Map(mark.AdvanceBounds.Center);
                     }
                     else if (mode == "cursor")
@@ -160,7 +160,7 @@ internal static class VisualTestFixture
                     ["bindingKinds"] = JsonNode.Parse(bindings.ToJsonString()),
                     ["outputs"] = new JsonArray(
                         V2RenderPackageHelper.Output("line", "VisualTransform", "line", Fx.V2.CapabilityNames.LineAffine),
-                        V2RenderPackageHelper.Output("mark", "VisualTransform", "textMark", Fx.V2.CapabilityNames.MarkAffine),
+                        V2RenderPackageHelper.Output("token", "VisualTransform", "tokenFamily", Fx.V2.CapabilityNames.TokenAffine),
                         V2RenderPackageHelper.Output("dot", "Overlay", "canvas", Fx.V2.CapabilityNames.VisualsDots)),
                 });
                 exports.Add(new JsonObject

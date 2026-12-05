@@ -111,6 +111,10 @@ export class OpenApiContract {
       if (typeof schema.pattern === 'string' && !new RegExp(schema.pattern, 'u').test(value)) push(`不匹配 ${schema.pattern}`);
       if (typeof schema.minLength === 'number' && [...value].length < schema.minLength) push(`长度小于 ${schema.minLength}`);
       if (typeof schema.maxLength === 'number' && [...value].length > schema.maxLength) push(`长度大于 ${schema.maxLength}`);
+      const maxBytes = schema['x-max-utf8-bytes'];
+      const maxCodeUnits = schema['x-max-utf16-code-units'];
+      if (typeof maxBytes === 'number' && Buffer.byteLength(value, 'utf8') > maxBytes) push(`UTF-8 字节数大于 ${maxBytes}`);
+      if (typeof maxCodeUnits === 'number' && value.length > maxCodeUnits) push(`UTF-16 单元数大于 ${maxCodeUnits}`);
       if (schema.format === 'date-time' && !Number.isFinite(Date.parse(value))) push('不是合法的 date-time');
     }
     if (typeof value === 'number') {

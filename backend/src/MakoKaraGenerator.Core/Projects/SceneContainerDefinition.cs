@@ -26,10 +26,6 @@ public sealed record SceneContainerDefinition
     public SceneReferenceRect ReferenceRect { get; init; } = SceneReferenceRect.Canvas;
     /// <summary>内部歌词布局；空值为纯组。</summary>
     public LyricContainerLayout? Layout { get; init; }
-    /// <summary>节点自有内容；为空时仍是原有容器。</summary>
-    public SceneContent? Content { get; init; }
-    /// <summary>运行附着参考；位置只保存于 Placement。</summary>
-    public SceneAttachment? Attachment { get; init; }
 }
 
 /// <summary>自动歌词布局配置；槽位位置仅存在于节点。</summary>
@@ -116,6 +112,8 @@ public sealed record LyricDisplayProgram
     public Lyrics.LyricBranchAnimationPolicy? AnimationPolicy { get; init; }
     /// <summary>显式展示片段；成员不再进入默认调度。</summary>
     public ImmutableArray<LyricDisplayClip> Clips { get; init; } = [];
+    /// <summary>程序默认前奏样式。</summary>
+    public LeadInStyleSpec LeadInStyle { get; init; } = LeadInStyleSpec.Default;
     /// <summary>目标句的前奏准备条目。</summary>
     public ImmutableArray<LyricLeadIn> LeadIns { get; init; } = [];
     /// <summary>自动生成参数及明确排除项。</summary>
@@ -124,12 +122,12 @@ public sealed record LyricDisplayProgram
     public bool Equals(LyricDisplayProgram? other) => other is not null && Id == other.Id && BranchId == other.BranchId
         && RootContainerId == other.RootContainerId && DefaultContainerId == other.DefaultContainerId
         && AnimationPolicy == other.AnimationPolicy && Clips.SequenceEqual(other.Clips)
-        && LeadIns.SequenceEqual(other.LeadIns) && LeadInGeneration == other.LeadInGeneration;
+        && LeadInStyle == other.LeadInStyle && LeadIns.SequenceEqual(other.LeadIns) && LeadInGeneration == other.LeadInGeneration;
     /// <inheritdoc/>
     public override int GetHashCode()
     {
         HashCode hash = new(); hash.Add(Id); hash.Add(BranchId); hash.Add(RootContainerId); hash.Add(DefaultContainerId);
-        hash.Add(AnimationPolicy); foreach (var clip in Clips) hash.Add(clip);
+        hash.Add(LeadInStyle); hash.Add(AnimationPolicy); foreach (var clip in Clips) hash.Add(clip);
         foreach (var cue in LeadIns) hash.Add(cue); hash.Add(LeadInGeneration); return hash.ToHashCode();
     }
 }

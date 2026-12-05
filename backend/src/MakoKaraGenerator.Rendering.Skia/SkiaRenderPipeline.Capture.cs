@@ -12,16 +12,7 @@ public sealed partial class SkiaRenderPipeline
     internal sealed record SceneDrawItem(string NodeId, SceneLineSample? Line, SceneTextMarkSample? Mark);
     private static IEnumerable<SceneDrawItem> DrawItems(SceneFrame frame)
     {
-        Dictionary<string, int> last = new(StringComparer.Ordinal);
-        for (int i = 0; i < frame.Lines.Length; i++) last[frame.Lines[i].Branch.Id] = i;
-        for (int i = 0; i < frame.Lines.Length; i++)
-        {
-            var line = frame.Lines[i];
-            yield return new(line.ElementId, line, null);
-            if (last[line.Branch.Id] != i) continue;
-            foreach (var mark in frame.TextMarks.Where(mark => frame.LeadIns.Any(cue => cue.CueId == mark.CueId && cue.BranchId == line.Branch.Id)))
-                yield return new(mark.NodeId, null, mark);
-        }
+        foreach (var line in frame.Lines) yield return new(line.ElementId, line, null);
     }
     /// <summary>使用生产固定字形／最终变换捕获真实目标；源数据只读，返回图像由调用方释放。</summary>
     /// <remarks>框为显式 Canvas 逻辑框；Coverage 不包含外观或入场 alpha。产物和显式 SaveLayer 接入固定会话／可共享帧账。</remarks>
@@ -72,7 +63,6 @@ public sealed partial class SkiaRenderPipeline
                 {
                     request.CancellationToken.ThrowIfCancellationRequested();
                     if (item.Line is { } line) DrawSceneLine(canvas, request, request.Project.Composition, line, paint);
-                    else DrawTextMark(canvas, request, request.Project.Composition, item.Mark!, paint);
                 }
             });
     }

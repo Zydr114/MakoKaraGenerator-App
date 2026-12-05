@@ -1,5 +1,4 @@
 using System.Text.Json;
-using MakoKaraGenerator.Core.Commands;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Media;
@@ -60,28 +59,45 @@ public sealed class ProjectEditCandidatesTests
     }
 
     [Fact]
-    public async Task 图片背景附着候选和批量应用沿原会话授权真实测量并释放固定资源()
+    public async Task 批量前奏拒绝畸形样式并保留源工程()
     {
         using var f = await Fixture.Create();
-        using TemporaryDirectory directory = new();
-        using SKBitmap bitmap = new(8, 8); bitmap.Erase(new SKColor(30, 90, 180, 255));
-        using SKImage image = SKImage.FromBitmap(bitmap); using SKData encoded = image.Encode(SKEncodedImageFormat.Png, 100);
-        byte[] bytes = encoded.ToArray();
-        MediaFileRevision media = new(WorkerProtocol.ComputeSha256(bytes), bytes.Length, "attachment.png");
-        string path = Path.Combine(directory.Path, media.RelativePath); Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        await File.WriteAllBytesAsync(path, bytes);
-        Project source = LeadInFixture.Create() with { Background = new() { Kind = BackgroundKind.Image, Path = path, Media = media } };
-        f.Session.Workspace.Execute(ProjectCommand.Create("fixture", _ => source));
-        f.Session.Workspace.History.Clear(); f.Session.PinnedInputDirectory = directory.Path;
-        f.Registry.ConfigureSceneMeasurements(ProjectRuntimePreviewInputTests.Options());
+        var source = f.Session.Workspace.Project;
+        var rejected = await f.Command("0", new ApplyProjectEditsCommandDto(
+            [new RenameProjectCommandDto("candidate"), new SetProgramLeadInStyleCommandDto("primary", null)]));
+        Assert.False(rejected.Accepted);
+        Assert.Equal(BackendErrorCode.InvalidRequest, rejected.Error!.Code);
+        Assert.Equal("edits[1].command", rejected.Error.Field);
+        Assert.Same(source, f.Session.Workspace.Project);
+        Assert.Equal(0, f.Session.Workspace.History.UndoCount);
+    }
+
+    [Fact]
+    public async Task 批量前奏样式和覆盖使用候选程序且一次应用撤销()
+    {
+        using var f = await Fixture.Create();
+        Project source = LeadInFixture.Create();
+        f.Session.Workspace.Replace(source);
+        var style = BackendLeadInCommandTests.Style;
+        var programStyle = style with { Placement = style.Placement with { Position = "AboveStart" } };
         var cue = source.LyricPresentation.FindProgram("primary")!.LeadIns.Single(cue => cue.Id == "cue-first");
-        var attachment = new SetLeadInAttachmentCommandDto("primary", cue.Id, cue.IndicatorContainerId, "FixedParent");
-        var applied = Accept(await f.Command("0", new ApplyProjectEditsCommandDto([attachment])));
-        Assert.Equal("1", applied.ProjectRevision); Assert.True(applied.Changed);
-        Assert.Equal(SceneAttachmentMode.FixedParent, f.Session.Workspace.Project.LyricPresentation.FindNode(cue.IndicatorContainerId)!.Attachment!.Mode);
+        ProjectCommandDto[] edits =
+        [
+            new SetProgramLeadInStyleCommandDto("primary", programStyle),
+            new UpdateOrchestrationLeadInCommandDto("primary", cue.Id, cue.Name, cue.TargetLineId, "3000000", true, style),
+        ];
+        var applied = Accept(await f.Command("0", new ApplyProjectEditsCommandDto(edits)));
+        Assert.Equal("1", applied.ProjectRevision);
+        Assert.True(applied.Changed);
+        Assert.Collection(applied.EditResults!,
+            edit => Assert.Equal("setProgramLeadInStyle", edit.LeadInResult!.Operation),
+            edit => Assert.Equal(cue.Id, edit.LeadInResult!.LeadInId));
+        var updated = f.Session.Workspace.Project.LyricPresentation.FindProgram("primary")!;
+        Assert.Equal(LeadInPosition.AboveStart, updated.LeadInStyle.Placement.Position);
+        Assert.Equal(LeadInStyleSpec.Default, updated.LeadIns.Single(item => item.Id == cue.Id).StyleOverride);
         Assert.Equal(1, f.Session.Workspace.History.UndoCount);
-        Assert.True(f.Session.DrainPinnedInputReadsAsync().IsCompleted);
-        Accept(await f.Command("1", new("history.undo"))); Assert.Same(source, f.Session.Workspace.Project);
+        Accept(await f.Command("1", new("history.undo")));
+        Assert.Same(source, f.Session.Workspace.Project);
     }
 
     [Fact]

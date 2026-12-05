@@ -41,24 +41,24 @@ public sealed partial class BackendPresetApplicationCommandTests
     }
 
     [Fact]
-    public async Task Node和mark静态分配读模型更新撤销无变化保redo及过期目标拒绝原子()
+    public async Task 普通Node静态分配读模型更新撤销无变化保redo及过期目标拒绝原子()
     {
         await using Fixture f = await Fixture.CreateAsync();
         string root = f.SessionProject.LyricPresentation.FindProgram("primary")!.RootContainerId;
-        ProjectCommandResponse countdown = AssertAccepted(await f.Command("0", new CreateOrchestrationCountdownCommandDto(root, null, 3)));
-        string mark = countdown.LeadInResult!.MarkNodeIds![0];
+        ProjectCommandResponse created = AssertAccepted(await f.Command("0", new CreateOrchestrationNodeCommandDto("group", root, null, null)));
+        string node = created.StructureResult!.NodeId!;
         TemplateListResponse builtin = (await f.Registry.ReadTemplatesAsync("builtin", null)).Response!;
         TemplateSummaryDto template = builtin.Templates.First(item => item.Kind != TemplateKind.Token);
         ApplyPresetApplicationCommandDto apply = new("builtin", template.TemplateId, builtin.Revision,
-            [new("node", NodeId: mark, IncludeDescendants: false)], null);
+            [new("node", NodeId: node, IncludeDescendants: false)], null);
         ProjectCommandResponse applied = AssertAccepted(await f.Command("1", apply));
         var assignment = Assert.Single(f.SessionProject.PresetApplications.Items);
         Assert.Equal(ProjectEffectBindingKind.Node, assignment.Target.Kind);
-        Assert.Equal(mark, assignment.Target.Id);
+        Assert.Equal(node, assignment.Target.Id);
         var model = (await f.Registry.ReadPresetApplicationsAsync("client", f.Session.ProjectSessionId, "2")).Response!;
         var projection = Assert.Single(model.Applications);
         Assert.True(projection.TargetValid);
-        Assert.Equal("node", projection.Target.Kind); Assert.Equal(mark, projection.Target.NodeId);
+        Assert.Equal("node", projection.Target.Kind); Assert.Equal(node, projection.Target.NodeId);
         Assert.False(projection.Target.IncludeDescendants);
         Assert.Equal(applied.PresetApplicationResult!.ApplicationIds[0], projection.ApplicationId);
 
@@ -69,7 +69,7 @@ public sealed partial class BackendPresetApplicationCommandTests
         Assert.False(noop.Changed); Assert.True(noop.CanRedo);
         Assert.Equal(assignment.Id, Assert.Single(f.SessionProject.PresetApplications.Items).Id);
 
-        var rejected = await f.Command(noop.ProjectRevision, apply with { Targets = [new("node", NodeId: mark, IncludeDescendants: false), new("node", NodeId: "stale-mark", IncludeDescendants: false)] });
+        var rejected = await f.Command(noop.ProjectRevision, apply with { Targets = [new("node", NodeId: node, IncludeDescendants: false), new("node", NodeId: "stale-node", IncludeDescendants: false)] });
         Assert.Equal(BackendErrorCode.CommandRejected, rejected.Error!.Code);
         Assert.Equal(noop.ProjectRevision, f.SessionRevision);
         Assert.Single(f.SessionProject.PresetApplications.Items);

@@ -84,7 +84,14 @@ public static class SceneAffineProjection
                 { WorldMatrix = Matrix(transform.World), Pivot = Map(transform.Delta, geometry.Pivot) };
         }
         Fx.GeometrySample Glyph(string id, Fx.GeometrySample geometry)
-            => Resolve(id).Delta == Fx.Affine2.Identity ? geometry : geometry with { BaseWorldMatrix = Resolve(id).World };
+        {
+            var transform = Resolve(id);
+            if (transform.Delta == Fx.Affine2.Identity) return geometry;
+            // 字族可拥有相对于行的局部基底（例如前奏单元）；叠加父变换时保留它。
+            var world = geometry.BaseWorldMatrix == Matrix(nodes[id].WorldMatrix) ? transform.World
+                : transform.Delta.Compose(geometry.BaseWorldMatrix);
+            return geometry with { BaseWorldMatrix = world };
+        }
         var byBinding = scene.Lines.ToDictionary(static line => line.BindingId!, StringComparer.Ordinal);
         var frame = scene with
         {

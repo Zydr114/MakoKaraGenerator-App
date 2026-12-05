@@ -77,10 +77,7 @@ public sealed partial class PreviewTransportTests
         ProjectGeometryReferenceDto reference = transformed.Elements.Single(item => item.Id == sequence.NodeId).FixedReference!;
         AssertWorkflowReference(reference);
 
-        var countdown = await http.Send(new CreateOrchestrationCountdownCommandDto(group.NodeId, "生成前奏", 3));
-        string indicator = countdown.LeadInResult!.IndicatorContainerId!;
-        string[] marks = countdown.LeadInResult.MarkNodeIds!;
-        LeadInGenerationSettingsDto settings = new(true, false, "8000000", "1000000", indicator, []);
+        LeadInGenerationSettingsDto settings = new(true, false, "8000000", "1000000", []);
         string beforePreview = http.Revision;
         ProjectCommandResponse analysis = await http.Send(new PreviewLeadInGenerationCommandDto("primary", settings));
         Assert.False(analysis.Changed); Assert.Equal(beforePreview, http.Revision);
@@ -89,20 +86,19 @@ public sealed partial class PreviewTransportTests
         ProjectOrchestrationLeadInDto cue = Assert.Single((await http.Read()).Programs.Single(p => p.BranchId == "primary").LeadIns!);
         Assert.Equal(first, cue.TargetLineId); Assert.Equal("1000000", cue.StartUs); Assert.Equal("2000000", cue.EndUs);
         Assert.False((await http.Send(new ApplyLeadInGenerationCommandDto("primary", settings, [first]))).Changed);
-        await http.Send(new SetOrchestrationMarkTextCommandDto(marks[0], "GO"));
-        await http.Send(new AddOrchestrationMarkCommandDto(indicator, "!"));
-        marks = (await http.Read()).Nodes.Single(n => n.Id == indicator).Content!.MarkNodeIds!.Reverse().ToArray();
-        await http.Send(new ReorderOrchestrationMarksCommandDto(indicator, marks));
-        await http.Send(new SpaceOrchestrationMarksCommandDto(indicator));
-        await http.Send(new SetLeadInAttachmentCommandDto("primary", cue.Id, indicator, "FixedParent"));
-        await http.Send(new SetOrchestrationNodeGeometryCommandDto(indicator, new(.5, .2, "Center", -5, 1), new(.5, .25)));
-        SceneMeasurementDataDto markBaseline = await WorkflowMeasure(f, http, "time", "1500000");
-        await http.Send(new SetOrchestrationMarkTextCommandDto(marks[0], "READY"));
-        SceneMeasurementDataDto editedMark = await WorkflowMeasure(f, http, "time", "1500000");
-        AssertWorkflowPixelsDiffer(markBaseline.Png, editedMark.Png);
-        Assert.Contains(editedMark.Elements, item => item.Id == marks[0] && item.Visible);
+        SceneMeasurementDataDto leadInBaseline = await WorkflowMeasure(f, http, "time", "1500000");
+        var editedStyle = InlineLeadInStyle with
+        {
+            Placement = InlineLeadInStyle.Placement with { Position = "AboveStart" },
+            Shape = InlineLeadInStyle.Shape with { Kind = "Text", Count = 3, MarkTexts = ["READY", "SET", "GO"] },
+        };
+        var editCue = new UpdateOrchestrationLeadInCommandDto("primary", cue.Id, cue.Name, first, cue.DurationUs, true, editedStyle);
+        await http.Send(editCue);
+        SceneMeasurementDataDto editedLeadIn = await WorkflowMeasure(f, http, "time", "1500000");
+        AssertWorkflowPixelsDiffer(leadInBaseline.Png, editedLeadIn.Png);
+        Assert.True(WorkflowLine(editedLeadIn, first).Visible);
         f.Projects.ConfigureTemplateLibrary();
-        string definition = TemplateLibraryWireTests.Definition("跨任务静态标记模板")
+        string definition = TemplateLibraryWireTests.Definition("跨任务静态前奏模板")
             .Replace("\"opacity\":1", "\"opacity\":0.3", StringComparison.Ordinal)
             .Replace("\"properties\":[\"typography.fontSizePx\"]", "\"properties\":[\"opacity\"]", StringComparison.Ordinal);
         using (HttpResponseMessage templateCreated = await TemplatePost(f, "missing", "{\"type\":\"create\",\"definition\":" + definition + "}"))
@@ -110,14 +106,14 @@ public sealed partial class PreviewTransportTests
         var library = (await f.Http.GetFromJsonAsync<TemplateListResponse>("/api/v1/template-libraries/personal/templates", Json))!;
         var template = Assert.Single(library.Templates);
         await http.Send(new ApplyPresetApplicationCommandDto("personal", template.TemplateId, library.Revision,
-            [new("node", NodeId: indicator, IncludeDescendants: true)], null));
+            [new("line", BranchId: "primary", LineId: first)], null));
         SceneMeasurementDataDto final = await WorkflowMeasure(f, http, "time", "1500000");
-        AssertWorkflowPixelsDiffer(editedMark.Png, final.Png);
+        AssertWorkflowPixelsDiffer(editedLeadIn.Png, final.Png);
         Assert.Equal(BackendSnapshotProfiles.StaticLyricsScenePresets, final.SourceProfile);
         AssertWorkflowPixelsEqual(final.Png, await WorkflowPreviewPng(f, project.ProjectSessionId, http.Revision, "1500000"));
         await http.Send(new ProjectCommandDto("history.undo"));
-        AssertWorkflowPixelsEqual(editedMark.Png, (await WorkflowMeasure(f, http, "time", "1500000")).Png);
-        var noop = await http.Send(new SetOrchestrationMarkTextCommandDto(marks[0], "READY"));
+        AssertWorkflowPixelsEqual(editedLeadIn.Png, (await WorkflowMeasure(f, http, "time", "1500000")).Png);
+        var noop = await http.Send(editCue);
         Assert.False(noop.Changed); Assert.True(noop.CanRedo);
         await http.Send(new ProjectCommandDto("history.redo"));
         AssertWorkflowPixelsEqual(final.Png, (await WorkflowMeasure(f, http, "time", "1500000")).Png);
@@ -167,20 +163,17 @@ public sealed partial class PreviewTransportTests
         await http.Send(new SetFrameRateCommandDto(5, 1));
         await http.Send(new SetOutputDurationCommandDto("2000000"));
         string line = await WorkflowAddLine(f, http, "GO", "1000000", "2000000");
-        var program = (await http.Read()).Programs.Single(p => p.BranchId == "primary");
         await http.Send(new SetLineLocalTransformCommandDto("primary", line, new(.05, .05, 8, 1.1)));
-        var countdown = await http.Send(new CreateOrchestrationCountdownCommandDto(program.RootContainerId, "导出三点", 3));
-        string indicator = countdown.LeadInResult!.IndicatorContainerId!;
-        string mark = countdown.LeadInResult.MarkNodeIds![0];
-        await http.Send(new ApplyLeadInGenerationCommandDto("primary", new(true, false, "8000000", "1000000", indicator, []), [line]));
-        var cue = Assert.Single((await http.Read()).Programs.Single(p => p.BranchId == "primary").LeadIns!);
-        await http.Send(new SetLeadInAttachmentCommandDto("primary", cue.Id, indicator, "FixedParent"));
-        await http.Send(new SetOrchestrationNodeGeometryCommandDto(indicator, new(.5, .2, "Center", 0, 1), new(.5, .25)));
-        await http.Send(new SetOrchestrationMarkTextCommandDto(mark, "!"));
-        await http.Send(new SetMarkAppearanceCommandDto(mark, [new StyleOpacityChangeDto(.45f)]));
+        var style = InlineLeadInStyle with
+        {
+            Placement = InlineLeadInStyle.Placement with { Position = "AboveCenter" },
+            Appearance = InlineLeadInStyle.Appearance with { Opacity = .45f },
+        };
+        await http.Send(new SetProgramLeadInStyleCommandDto("primary", style));
+        await http.Send(new ApplyLeadInGenerationCommandDto("primary", new(true, false, "8000000", "1000000", []), [line]));
         SceneMeasurementDataDto cueFrame = await WorkflowMeasure(f, http, "time", "600000");
         SceneMeasurementDataDto lineFrame = await WorkflowMeasure(f, http, "time", "1400000");
-        Assert.Contains(cueFrame.Elements, element => element.Id == mark && element.Visible);
+        Assert.True(WorkflowLine(cueFrame, line).Visible);
         AssertWorkflowPixelsDiffer(cueFrame.Png, lineFrame.Png);
         AssertWorkflowPixelsEqual(cueFrame.Png, await WorkflowPreviewPng(f, project.ProjectSessionId, http.Revision, "600000"));
         using HttpResponseMessage accepted = await f.Http.PostAsJsonAsync(http.Path + "/export-jobs",

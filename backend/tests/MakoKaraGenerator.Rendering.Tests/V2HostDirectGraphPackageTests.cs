@@ -17,10 +17,10 @@ public sealed class V2HostDirectGraphPackageTests
         { Calls++; throw new InvalidOperationException("resource-only graph must never compile a DLL"); }
     }
     [Theory]
-    [InlineData("tokenFamily")] [InlineData("line")] [InlineData("textMark")]
+    [InlineData("tokenFamily")] [InlineData("line")] [InlineData("prefix")]
     public async Task 纯资源v3直接图无DLL无作者入口且真实目标重复乱序和重开一致(string target)
     {
-        bool mark = target == "textMark"; var package = V2DirectAndMaterialPackageFixture.Package(true, target);
+        bool mark = target == "prefix"; var package = V2DirectAndMaterialPackageFixture.Package(true, mark ? "tokenFamily" : target);
         Assert.DoesNotContain(package.Files, file => file.Role == "csharp");
         var snapshot = V2DirectAndMaterialPackageFixture.Snapshot(package, [V2DirectAndMaterialPackageFixture.Instance(package, direct: true)], mark);
         var compiler = new ResourceOnlyCompiler(); var compiled = await V2DirectAndMaterialPackageFixture.Compile(snapshot, compiler);

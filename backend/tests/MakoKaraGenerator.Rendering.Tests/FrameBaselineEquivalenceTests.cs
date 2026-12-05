@@ -22,10 +22,7 @@ public sealed class FrameBaselineEquivalenceTests
             [new(ProjectEffectBindingKind.Clips, ids: ["chorus-clip"])], null, out applied, out reason), reason);
         var snapshot = ProjectSnapshot.FromProject(applied);
         var session = StaticStyleProjection.CreateBaseline(snapshot);
-        var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
-        var marks = tree.Nodes.Where(static node => node.Content is TextMarkContent).Select(static node => node.Id).ToArray();
         var groups = SceneDefinitionBuilder.Build(snapshot).Elements.Where(static node => node.Kind == SceneElementKind.Group).Select(static node => node.Id).ToArray();
-        Assert.NotEmpty(marks);
         using var pipeline = new SkiaRenderPipeline();
         int differing = 0;
         foreach (long time in new long[] { 0, 11_000_000, 13_000_000, 18_000_000, 40_500_000, 51_000_000 })
@@ -41,11 +38,8 @@ public sealed class FrameBaselineEquivalenceTests
                     Assert.Equal(expected.Get(new Fx.LineId(line.Id)), actual.Get(new Fx.LineId(line.Id)));
                     foreach (var token in line.Tokens) Assert.Equal(expected.Get(new Fx.TokenId(token.Id)), actual.Get(new Fx.TokenId(token.Id)));
                 }
-                foreach (var mark in marks)
-                {
-                    Fx.TextMarkTarget target = new(new(mark), new("cue"), new("binding"));
-                    Assert.Equal(expected.Get(target), actual.Get(target));
-                }
+                foreach (var prefix in scene.TokenGeometries.Where(t => LeadInSyntheticTokenId.IsSynthetic(t.WithRuby.TokenId.Value)))
+                    Assert.Equal(expected.Get(prefix.WithRuby), actual.Get(prefix.WithRuby));
                 foreach (var group in groups) Assert.Equal(expected.Get(new Fx.GroupTarget(new(group))), actual.Get(new Fx.GroupTarget(new(group))));
                 foreach (var sample in scene.Lines)
                 {

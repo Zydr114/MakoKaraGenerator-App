@@ -43,8 +43,9 @@ public sealed class BoundSceneImageEffectTests
                     { output.BindGraph(new TextTarget.Line(line.Target), empty); output.BindGraph(new TextTarget.Line(line.Target), amount); }
                     if (mode == "token") foreach (var token in frame.Presentations.TokensInBinding)
                     { output.BindGraph(new TextTarget.Family(token.WithRuby), empty); output.BindGraph(new TextTarget.Family(token.WithRuby), amount); }
-                    if (mode == "mark") foreach (var mark in frame.Presentations.MarksInBinding)
-                    { output.BindGraph(new TextTarget.Mark(mark.Target), empty); output.BindGraph(new TextTarget.Mark(mark.Target), amount); }
+                    if (mode == "leadIn") foreach (var token in frame.Presentations.TokensInBinding)
+                        if (token.LineId.Value == "first" && token.TokenId.Value != "first-a" && token.TokenId.Value != "first-b")
+                        { output.BindGraph(new TextTarget.Family(token.WithRuby), empty); output.BindGraph(new TextTarget.Family(token.WithRuby), amount); }
                 }
                 public void EvaluateVisuals(in VisualFrame frame, PreparedEffect data, VisualOutput output)
                     => output.DrawDots(new("proof"), [new(new(2, 2), 1, new(1, 0, 0, 1))], OverlayLayer.AboveText);
@@ -55,7 +56,7 @@ public sealed class BoundSceneImageEffectTests
             manifest["packageId"] = "demo.bound.scene.image.v2";
             manifest["parameters"] = new System.Text.Json.Nodes.JsonArray(
                 V2RenderPackageHelper.NumberParameter("amount", 1, -100, 100),
-                V2RenderPackageHelper.EnumParameter("target", "line", "line", "token", "mark"));
+                V2RenderPackageHelper.EnumParameter("target", "line", "line", "token", "leadIn"));
             var bindings = new System.Text.Json.Nodes.JsonArray("project", "node", "branch", "lines", "tokens", "clips");
             manifest["exports"] = new System.Text.Json.Nodes.JsonArray(
                 new System.Text.Json.Nodes.JsonObject
@@ -233,13 +234,13 @@ public sealed class BoundSceneImageEffectTests
     }
 
     [Theory]
-    [InlineData("line")] [InlineData("token")] [InlineData("mark")]
+    [InlineData("line")] [InlineData("token")] [InlineData("leadIn")]
     public async Task 实际Roslyn重复绑定最后生效跨实例顺序保留并执行真实目标捕获(string target)
     {
-        var snapshot = Snapshot(target == "mark"); await using var session = await (await Factory(target, [1, .5])).CreateAsync(snapshot);
-        long time = target == "mark" ? 10_000_000 : 1_000_000;
+        var snapshot = Snapshot(target == "leadIn"); await using var session = await (await Factory(target, [1, .5])).CreateAsync(snapshot);
+        long time = target == "leadIn" ? 9_000_000 : 1_000_000;
         var prepared = await session.PrepareAsync(time, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
-        Assert.Equal(target == "mark" ? 6 : 2, prepared.ImageEffects.Length); Assert.Equal(2, prepared.DotBatches.Length);
+        Assert.Equal(target == "leadIn" ? 8 : 2, prepared.ImageEffects.Length); Assert.Equal(2, prepared.DotBatches.Length);
         Assert.All(prepared.ImageEffects, output => { Assert.Equal(Resources.GetGraph("image"), output.Binding.Graph); Assert.Equal(prepared.ImageEffects[0].ArtifactHash, output.ArtifactHash); });
         var first = prepared.ImageEffects[0]; var last = prepared.ImageEffects.Single(item => item.InstanceId.Value == "image-1" && item.Binding.Target == first.Binding.Target);
         Assert.Equal(1, first.Binding.Parameters.GetNumber("amount")); Assert.Equal(.5, last.Binding.Parameters.GetNumber("amount"));

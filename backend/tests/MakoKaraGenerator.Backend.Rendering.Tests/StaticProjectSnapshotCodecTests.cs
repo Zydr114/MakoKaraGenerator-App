@@ -28,8 +28,7 @@ public sealed class StaticProjectSnapshotCodecTests
         Assert.Equal(input, StaticProjectSnapshotCodec.Encode(copy));
         Assert.Equal(2, copy.Lyrics.Branches.Length);
         Assert.NotEmpty(copy.Lyrics.Lines[0].RubyAnnotations);
-        Assert.Contains(copy.LyricPresentation.Nodes, node => node.Content is CountdownSequenceContent);
-        Assert.Contains(copy.LyricPresentation.Nodes, node => node.Content is TextMarkContent);
+        Assert.Equal(2, copy.LyricPresentation.FindProgram("primary")!.LeadIns.Length);
         LyricStyleOverride style = copy.Lyrics.Lines[0].StyleOverride!;
         Assert.True(style.Shadow.IsSet);
         Assert.Null(style.Shadow.Value);
@@ -162,7 +161,7 @@ public sealed class StaticProjectSnapshotCodecTests
     [InlineData("frameRate")]
     [InlineData("unreducedFrameRate")]
     [InlineData("materialKind")]
-    [InlineData("sceneKind")]
+    [InlineData("leadInShapeKind")]
     public void 非法领域值和判别类型拒绝(string where)
     {
         JsonObject root = Root();
@@ -178,7 +177,7 @@ public sealed class StaticProjectSnapshotCodecTests
             case "frameRate": source["composition"]!["frameRate"]!["denominator"] = 0; break;
             case "unreducedFrameRate": source["composition"]!["frameRate"]!["numerator"] = 60000; source["composition"]!["frameRate"]!["denominator"] = 2002; break;
             case "materialKind": source["lyricStyle"]!["unsung"]!["fill"]!["material"]!["kind"] = "future"; break;
-            case "sceneKind": source["lyricPresentation"]!["nodes"]!.AsArray().First(node => node!["content"] is not null)!["content"]!["kind"] = "future"; break;
+            case "leadInShapeKind": source["lyricPresentation"]!["programs"]![0]!["leadInStyle"]!["shape"]!["kind"] = "future"; break;
         }
         AssertCode(where == "schema" ? "SnapshotVersionMismatch" : "SnapshotInvalid", root);
     }
@@ -264,58 +263,49 @@ public sealed class StaticProjectSnapshotCodecTests
     }
 
     [Fact]
-    public void 前奏图形动画与首字上方附着在静态快照往返保留并校验()
+    public void 前奏图形动画和首字上方定位在静态快照往返保留并校验()
     {
         ProjectSnapshot source = StaticSnapshotFixture.Create();
-        SceneContainerDefinition countdown = Assert.Single(source.LyricPresentation.Nodes, node => node.Content is CountdownSequenceContent);
-        CountdownSequenceContent sequence = (CountdownSequenceContent)countdown.Content!;
-        var updatedShape = new CountdownShapeSpec
+        var program = source.LyricPresentation.FindProgram("primary")!;
+        var style = LeadInStyleSpec.AboveDots with
         {
-            Kind = CountdownShapeKind.CustomSvg,
-            SvgXml = "<svg viewBox=\"0 0 24 24\"><path d=\"M12 2L22 22H2Z\"/></svg>",
-            SvgColorMode = CountdownSvgColorMode.SilhouetteStyle,
-            BarMinHeightRatio = 0.55,
+            Shape = new()
+            {
+                Kind = LeadInShapeKind.CustomSvg,
+                SvgXml = """<svg viewBox="0 0 24 24"><path d="M12 2L22 22H2Z"/></svg>""",
+                SvgColorMode = LeadInSvgColorMode.OriginalColor,
+            },
+            Animation = new() { Mode = LeadInAnimationMode.BlinkThenWipeFill, WaitingTimeUs = 100_000, TimeOffsetUs = -50_000 },
         };
-        var updatedAnimation = new CountdownAnimationSpec
-        {
-            Mode = CountdownAnimationMode.BlinkThenWipeFill,
-            BlinkRatio = 0.35,
-            BlinkCount = 2,
-            FeatherRatio = 0.06,
-        };
-        SceneContainerDefinition updatedCountdown = countdown with
-        {
-            Attachment = new() { Mode = SceneAttachmentMode.CueTargetAboveStart },
-            Content = sequence with { Shape = updatedShape, Animation = updatedAnimation },
-        };
-        ProjectSnapshot updated = source with
+        ProjectSnapshot WithStyle(LeadInStyleSpec value) => source with
         {
             LyricPresentation = source.LyricPresentation with
             {
-                Nodes = source.LyricPresentation.Nodes.Replace(countdown, updatedCountdown),
+                Programs = source.LyricPresentation.Programs.Replace(program, program with { LeadInStyle = value }),
             },
         };
+        var updated = WithStyle(style);
+        var copy = StaticProjectSnapshotCodec.Decode(StaticProjectSnapshotCodec.Encode(updated));
+        Assert.Equal(style, copy.LyricPresentation.FindProgram("primary")!.LeadInStyle);
+        AssertInvalid(WithStyle(style with { Shape = style.Shape with { SvgXml = "<svg><script/></svg>" } }));
+    }
 
-        ProjectSnapshot roundtripped = StaticProjectSnapshotCodec.Decode(StaticProjectSnapshotCodec.Encode(updated));
-        SceneContainerDefinition roundtrippedNode = Assert.Single(roundtripped.LyricPresentation.Nodes, node => node.Id == countdown.Id);
-        CountdownSequenceContent roundtrippedSequence = Assert.IsType<CountdownSequenceContent>(roundtrippedNode.Content);
-        Assert.Equal(SceneAttachmentMode.CueTargetAboveStart, roundtrippedNode.Attachment?.Mode);
-        Assert.Equal(updatedShape, roundtrippedSequence.Shape);
-        Assert.Equal(updatedAnimation, roundtrippedSequence.Animation);
-
-        AssertInvalid(source with
-        {
-            LyricPresentation = source.LyricPresentation with
-            {
-                Nodes = source.LyricPresentation.Nodes.Replace(countdown, countdown with
-                {
-                    Content = sequence with
-                    {
-                        Shape = new() { Kind = CountdownShapeKind.CustomSvg, SvgXml = "<svg><script/></svg>" },
-                    },
-                }),
-            },
-        });
+    [Theory]
+    [InlineData("content")]
+    [InlineData("attachment")]
+    [InlineData("indicatorContainerId")]
+    [InlineData("leadInStyle")]
+    [InlineData("styleOverride")]
+    public void 静态快照拒绝旧字段和省略的前奏样式字段(string field)
+    {
+        var root = Root();
+        var tree = root["snapshot"]!["lyricPresentation"]!;
+        var program = tree["programs"]![0]!.AsObject();
+        if (field is "content" or "attachment") tree["nodes"]![0]![field] = null;
+        else if (field == "indicatorContainerId") program["leadIns"]![0]![field] = "legacy";
+        else if (field == "leadInStyle") Assert.True(program.Remove(field));
+        else Assert.True(program["leadIns"]![0]!.AsObject().Remove(field));
+        AssertCode("SnapshotInvalid", root);
     }
 
     private static JsonObject Root() => JsonNode.Parse(StaticProjectSnapshotCodec.Encode(StaticSnapshotFixture.Create()))!.AsObject();

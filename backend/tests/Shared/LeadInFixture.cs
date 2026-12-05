@@ -6,7 +6,15 @@ namespace MakoKaraGenerator.TestSupport;
 
 internal static class LeadInFixture
 {
-    public static Project Create(bool slots = false, bool crossClip = false)
+    public static Project WithStyle(Project project, LeadInStyleSpec style)
+    {
+        if (!LeadInEditor.TrySetProgramLeadInStyle(project, project.LyricPresentation.FindProgram("primary")!.Id,
+            style, out var result, out var report) && report.HasErrors)
+            throw new InvalidOperationException(report.ToSummary());
+        return result;
+    }
+
+    public static Project Create(bool slots = false, bool crossClip = false, LeadInStyleSpec? style = null, long durationUs = 3_000_000)
     {
         LyricLine Line(string id, long start, long end, long singStart, long singEnd) => LyricLine.Create(id,"歌詞",
             new(start,end),TimingStatus.Edited,[LyricToken.Create(id+"-a","歌",new(singStart,singStart+1_000_000),TimingStatus.Edited),
@@ -34,10 +42,10 @@ internal static class LeadInFixture
             tree = tree with { Nodes=tree.Nodes.Add(new() { Id="center",ParentId=program.RootContainerId,Layout=new() }),
                 Programs=tree.Programs.Replace(program,program with { Clips=[new() { Id="chorus-clip",LineIds=["chorus"],ContainerId="center" }] }) };
         project = project with { LyricPresentation=tree };
-        if (!LeadInEditor.TryCreateCountdown(project,program.RootContainerId,"三点",3,out string id,out project,out var report))
+        if (!LeadInEditor.TrySetProgramLeadInStyle(project, program.Id, style ?? LeadInStyleSpec.VolumeBars, out project, out var report) && report.HasErrors)
             throw new InvalidOperationException(report.ToSummary());
         foreach (string target in new[] {"first","chorus"})
-            if (!LeadInEditor.TrySetLeadIn(project,program.Id,new() { Id="cue-"+target,TargetLineId=target,IndicatorContainerId=id },out project,out report))
+            if (!LeadInEditor.TrySetLeadIn(project,program.Id,new() { Id="cue-"+target,TargetLineId=target,DurationUs=durationUs },out project,out report))
                 throw new InvalidOperationException(report.ToSummary());
         return project;
     }

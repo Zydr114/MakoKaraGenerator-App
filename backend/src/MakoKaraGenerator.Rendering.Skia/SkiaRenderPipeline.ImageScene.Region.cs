@@ -40,6 +40,17 @@ public sealed partial class SkiaRenderPipeline
         bool abandoned = false;
         if (item.Line is { } line)
         {
+            if (family is null && line.LeadIn is { Style.Effects.ParticipateInTextEffects: false, Geometry: { } lg } lead)
+            {
+                var world = line.Geometry!.WorldMatrix!.Value;
+                foreach (var unit in lead.Units)
+                {
+                    var rect = lg.UnitRects[unit.Index];
+                    Rect2 bounds = new(rect.Left, rect.Top, rect.Right, rect.Bottom);
+                    Add(lead.ResolvedStyle!, new GeometrySample { AdvanceBounds = bounds, InkBounds = bounds, Baseline = bounds.Center,
+                        BaseWorldMatrix = new(world.A, world.B, world.C, world.D, world.Tx, world.Ty) }, unit);
+                }
+            }
             var sources = StaticStyleProjection.LoadedSourceStyles(request.Project, prepared.HierarchyScene);
             foreach (var token in prepared.FinalGeometry.Where(sample => sample.WithRuby.BindingId.Value == line.BindingId
                 && (family is null || sample.WithRuby == family)))
@@ -48,9 +59,11 @@ public sealed partial class SkiaRenderPipeline
                 var familyStyle = prepared.TokenStyles.Any(output => output.Target == token.WithRuby)
                     ? prepared.GetTokenDrawingStyle(token.WithRuby) : sources[token.WithRuby];
                 var basic = prepared.BaseAppearances.ContainsKey(token.BaseOnly) ? prepared.GetBaseDrawingStyle(token.BaseOnly) : familyStyle;
-                Add(basic, token.BaseGeometry);
+                SceneLeadInUnitSample? unit = line.LeadIn is { } hint && LeadInSyntheticTokenId.TryParse(token.WithRuby.TokenId.Value, out _, out int index)
+                    ? hint.Units[index] : null;
+                Add(basic, token.BaseGeometry, unit);
                 foreach (var ruby in token.Ruby) Add(RubyStyle(familyStyle, line, ruby.RubyId), ruby.Geometry);
-                foreach (var cluster in token.Clusters) Add(cluster.Target.RubyId is { } rubyId ? RubyStyle(familyStyle, line, rubyId) : basic, cluster.Geometry);
+                foreach (var cluster in token.Clusters) Add(cluster.Target.RubyId is { } rubyId ? RubyStyle(familyStyle, line, rubyId) : basic, cluster.Geometry, unit);
             }
         }
         else
@@ -64,11 +77,14 @@ public sealed partial class SkiaRenderPipeline
         }
         return abandoned ? null : region;
 
-        void Add(LyricStyle style, GeometrySample geometry)
+        void Add(LyricStyle style, GeometrySample geometry, SceneLeadInUnitSample? unit = null)
         {
             if (abandoned) return;
             if (!projectWarp && geometry.Mapping is not null) { abandoned = true; return; }
             var source = geometry.InkBounds is { } ink ? UnionRect(ink, geometry.AdvanceBounds) : geometry.AdvanceBounds;
+            if (unit is not null)
+                source = UnionRect(source, new(source.Left + unit.OffsetXPx, source.Top + unit.OffsetYPx,
+                    source.Right + unit.OffsetXPx, source.Bottom + unit.OffsetYPx));
             double extent = RegionDecorationExtent(style);
             Rect2 decorated = new(source.Left - extent, source.Top - extent, source.Right + extent, source.Bottom + extent);
             var corners = geometry.Mapping is { } mapping ? mapping.MapRectangle(decorated, projection)

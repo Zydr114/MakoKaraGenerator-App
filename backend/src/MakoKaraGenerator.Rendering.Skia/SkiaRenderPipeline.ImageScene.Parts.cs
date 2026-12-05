@@ -56,6 +56,8 @@ public sealed partial class SkiaRenderPipeline
         string binding = scene.BindingId!;
         var lineStyle = StaticStyleProjection.DrawingSeed(LineBaseStyle(request.Project.LyricStyle, line, scene.Branch));
         yield return lineStyle;
+        if (scene.LeadIn is { ResolvedStyle: { } hintStyle } lead && lead.Units.Any(unit => Includes(unit.SyntheticTokenId)))
+            yield return hintStyle;
         foreach (var token in line.Tokens)
             if (Includes(token.Id) && token.StyleOverride is { } overlay) yield return ResolveElementStyle(lineStyle, overlay);
         foreach (var output in prepared.TokenStyles)

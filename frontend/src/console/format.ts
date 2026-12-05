@@ -7,7 +7,7 @@ import {
   UploadRejectedError,
   describeErrorCategory,
 } from '../client';
-import { microsToNumber, type LyricTime, type Micros } from '../protocol';
+import { microsToNumber, type LyricTime, type Micros, type ProjectCommandType } from '../protocol';
 
 const CATEGORY_LABEL: Record<string, string> = {
   recoverable: '可恢复',
@@ -43,6 +43,17 @@ export function describeError(error: unknown): DisplayError {
   if (error instanceof ConnectionUnavailableError) return { category, title: `连接状态 ${error.state}`, detail: error.message };
   if (error instanceof NetworkError) return { category, title: '网络请求失败', detail: error.message };
   return { category, title: error instanceof Error ? error.name : '错误', detail: error instanceof Error ? error.message : String(error) };
+}
+
+const PROJECT_COMMAND_LABELS: Readonly<Partial<Record<ProjectCommandType, string>>> = {
+  'orchestration.setProgramLeadInStyle': '修改默认前奏样式',
+};
+
+export function formatOperation(label: string): string {
+  const prefix = 'projects.command:';
+  if (!label.startsWith(prefix)) return label;
+  const type = label.slice(prefix.length) as ProjectCommandType;
+  return PROJECT_COMMAND_LABELS[type] ?? label;
 }
 
 export function formatMicros(value: Micros | undefined): string {

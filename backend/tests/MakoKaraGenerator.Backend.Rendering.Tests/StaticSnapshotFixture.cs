@@ -24,11 +24,15 @@ internal static class StaticSnapshotFixture
         };
         var tree = project.LyricPresentation;
         var program = tree.FindProgram("primary")!;
-        var countdown = tree.Nodes.Single(node => node.Content is CountdownSequenceContent);
         program = program with
         {
             Clips = [.. program.Clips.Select(clip => clip with { ScheduleContext = new() { LineIds = clip.LineIds } })],
-            LeadInGeneration = new() { IndicatorContainerId = countdown.Id, ExcludedLineIds = ["first"] },
+            LeadInStyle = program.LeadInStyle with
+            {
+                Animation = program.LeadInStyle.Animation with { Mode = LeadInAnimationMode.DiscreteSteps },
+            },
+            LeadIns = program.LeadIns.SetItem(1, program.LeadIns[1] with { StyleOverride = LeadInStyleSpec.AboveDots }),
+            LeadInGeneration = new() { ExcludedLineIds = ["first"] },
         };
         project = project with
         {

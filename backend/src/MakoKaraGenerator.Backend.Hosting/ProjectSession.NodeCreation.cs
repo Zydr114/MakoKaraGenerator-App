@@ -64,7 +64,7 @@ public sealed partial class ProjectSession
                 {
                     var parent = tree.FindNode(parentId);
                     if (parent is null) { error = StructureRejected("父节点不存在。", "command.parentId", "TargetStale"); return; }
-                    if (parent is not { Layout: null, Content: null })
+                    if (parent is not { Layout: null })
                     { error = StructureRejected("创建父节点必须是已有普通组。", "command.parentId", "ContainerInvalid"); return; }
                 }
                 int slots = create.SlotCount ?? 0;
@@ -149,11 +149,6 @@ public sealed partial class ProjectSession
             if (string.IsNullOrWhiteSpace(node.Id) || !nodes.TryAdd(node.Id, node)) throw new InvalidNodeCreationTreeException();
             if (node.Layout is { } layout)
             { budget.Item(layout.SlotIds.Length); foreach (string id in layout.SlotIds) budget.Text(id); }
-            if (node.Content is CountdownSequenceContent sequence)
-            { budget.Item(sequence.MarkNodeIds.Length); foreach (string id in sequence.MarkNodeIds) budget.Text(id);
-                _ = ProjectSceneAppearance(sequence.Appearance, budget); }
-            else if (node.Content is TextMarkContent mark) { budget.Text(mark.Text); _ = ProjectLocalStyle(mark.AppearanceOverride?.ToStyleOverride(), budget); }
-            else if (node.Content is not null) throw new InvalidNodeCreationTreeException();
         }
         foreach (var node in tree.Nodes)
         {
@@ -168,13 +163,11 @@ public sealed partial class ProjectSession
             }
             if (node.Layout is { } layout && layout.SlotIds.Any(id => id is null || !nodes.TryGetValue(id, out var slot) || slot.ParentId != node.Id))
                 throw new InvalidNodeCreationTreeException();
-            if (node.Content is CountdownSequenceContent sequence && sequence.MarkNodeIds.Any(id => id is null
-                || !nodes.TryGetValue(id, out var mark) || mark.ParentId != node.Id || mark.Content is not TextMarkContent))
-                throw new InvalidNodeCreationTreeException();
         }
         foreach (var program in tree.Programs)
         {
             budget.Text(program.Id, program.BranchId, program.RootContainerId, program.DefaultContainerId);
+            _ = ProjectLeadInStyle(program.LeadInStyle, budget);
             budget.Item(program.Clips.Length + program.LeadIns.Length);
             foreach (var clip in program.Clips)
             {
@@ -186,10 +179,14 @@ public sealed partial class ProjectSession
                     foreach (string id in context.LineIds) budget.Text(id);
                 }
             }
-            foreach (var cue in program.LeadIns) budget.Text(cue.Id, cue.Name, cue.TargetLineId, cue.IndicatorContainerId);
+            foreach (var cue in program.LeadIns)
+            {
+                budget.Text(cue.Id, cue.Name, cue.TargetLineId);
+                if (cue.StyleOverride is { } style) _ = ProjectLeadInStyle(style, budget);
+            }
             if (program.LeadInGeneration is { } generation)
             {
-                budget.Item(generation.ExcludedLineIds.Length); budget.Text(generation.IndicatorContainerId);
+                budget.Item(generation.ExcludedLineIds.Length);
                 foreach (string id in generation.ExcludedLineIds) budget.Text(id);
             }
         }

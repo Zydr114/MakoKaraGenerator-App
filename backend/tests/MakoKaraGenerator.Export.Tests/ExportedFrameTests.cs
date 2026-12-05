@@ -184,9 +184,16 @@ public sealed class ExportedFrameTests : IDisposable
     [Theory]
     [InlineData(24)]
     [InlineData(30)]
-    public async Task 前奏完整案例不同帧率成片与同帧预览包含相同标记和歌词(int fps)
+    public async Task 前奏完整案例不同帧率成片与同帧预览包含相同行内提示和歌词(int fps)
     {
-        var original=LeadInFixture.Create(true,true);
+        var leadInStyle = LeadInStyleSpec.VolumeBars with
+        {
+            Shape = LeadInShapeSpec.Default with { SizeMode = LeadInSizeMode.FixedPx, FixedSizePx = 16 },
+            // Keep the narrow bars neutral so H.264 chroma subsampling does not dominate the geometry comparison.
+            Appearance = new() { Mode = LeadInAppearanceMode.Custom, Custom = SceneTextAppearance.Default },
+            Animation = LeadInAnimationSpec.Default with { Mode = LeadInAnimationMode.DiscreteSteps },
+        };
+        var original = LeadInFixture.Create(true, true, style: leadInStyle);
         TimeRange? ScaleTime(TimeRange? time) => time is { } range ? new(range.StartUs/10,range.EndUs/10) : null;
         var lyrics=original.Lyrics with { Branches=[..original.Lyrics.Branches.Select(branch => branch with
         { Lines=[..branch.Lines.Select(line => line with { Time=ScaleTime(line.Time),
@@ -195,14 +202,17 @@ public sealed class ExportedFrameTests : IDisposable
         var project=original with { Lyrics=lyrics,Composition=original.Composition with
             { CanvasWidth=Width,CanvasHeight=Height,FrameRate=new(fps,1),OutputDurationUs=5_700_000 },
             LyricStyle=original.LyricStyle with { FontSizePx=22 },LyricPresentation=tree with
-            { Programs=[..tree.Programs.Select(program => program with { LeadIns=[..program.LeadIns.Select(cue => cue with { DurationUs=cue.DurationUs/10 })] })],
-              Nodes=[..tree.Nodes.Select(node => node.Content is CountdownSequenceContent sequence ? node with
-                { Content=sequence with { Appearance=sequence.Appearance with { Typography=sequence.Appearance.Typography with { FontSizePx=16 } } } } : node)] } };
+            {
+                Programs = [.. tree.Programs.Select(program => program with
+                { LeadIns = [.. program.LeadIns.Select(cue => cue with { DurationUs = cue.DurationUs / 10 })] })],
+            }
+        };
         using SkiaRenderPipeline pipeline=new();
         var exporter=new VideoExporter(pipeline,new FfmpegMediaProbe(),new FfmpegMediaEncoder());
         string output=Path.Combine(_directory.Path,"lead-in-"+fps+".mp4");
         await exporter.ExportAsync(project,new VideoExportOptions { OutputPath=output,IncludeAudio=false });
         var snapshot=ProjectSnapshot.FromProject(project);
+        int checkedLeadInUnits = 0;
         foreach (double seconds in new double[] {.95,1.0,1.15,1.21,3.72,3.81,4.01,4.65})
         {
             int index=(int)Math.Round(seconds*fps); long at=index*1_000_000L/fps;
@@ -218,19 +228,31 @@ public sealed class ExportedFrameTests : IDisposable
                 if (Math.Abs(actual.Red-bytes[offset+2])+Math.Abs(actual.Green-bytes[offset+1])+Math.Abs(actual.Blue-bytes[offset])<100) matching++;
             }
             Assert.True(expected>40); Assert.True(matching>expected*.9,$"{fps}fps 帧 {index}: {matching}/{expected}");
-            foreach (var mark in scene.TextMarks)
+            foreach (var line in scene.Lines.Where(line => line.LeadIn?.Geometry is not null))
             {
-                int markExpected=0,markMatching=0;
-                for (int y=0;y<Height;y++) for (int x=0;x<Width;x++)
+                Assert.True(line.Geometry!.WorldMatrix!.Value.TryInverse(out var inverse));
+                foreach (var rect in line.LeadIn!.Geometry!.UnitRects)
                 {
-                    int offset=y*preview.Stride+x*4; var bytes=preview.PixelMemory.Span;
-                    if (bytes[offset+2]<70 || !mark.Geometry.Contains(new(x+.5,y+.5))) continue;
-                    markExpected++; var actual=bitmap.GetPixel(x,y);
-                    if (Math.Abs(actual.Red-bytes[offset+2])+Math.Abs(actual.Green-bytes[offset+1])+Math.Abs(actual.Blue-bytes[offset])<100) markMatching++;
+                    int unitExpected = 0, unitMatching = 0;
+                    for (int y = 0; y < Height; y++) for (int x = 0; x < Width; x++)
+                    {
+                        int offset = y * preview.Stride + x * 4;
+                        var bytes = preview.PixelMemory.Span;
+                        var local = inverse.Map(new(x + .5, y + .5));
+                        if (bytes[offset + 2] < 70 || local.X < rect.Left || local.X > rect.Right
+                            || local.Y < rect.Top || local.Y > rect.Bottom) continue;
+                        unitExpected++;
+                        var actual = bitmap.GetPixel(x, y);
+                        if (Math.Abs(actual.Red - bytes[offset + 2]) + Math.Abs(actual.Green - bytes[offset + 1])
+                            + Math.Abs(actual.Blue - bytes[offset]) < 100) unitMatching++;
+                    }
+                    Assert.True(unitExpected > 10);
+                    Assert.True(unitMatching > unitExpected * .9, $"{line.LeadIn.CueId} at frame {index}, {fps} fps: {unitMatching}/{unitExpected}");
+                    checkedLeadInUnits++;
                 }
-                Assert.True(markExpected>10); Assert.True(markMatching>markExpected*.9,$"标记 {mark.NodeId} 没有进入 {fps}fps 成片");
             }
         }
+        Assert.True(checkedLeadInUnits > 0);
     }
 
     /// <summary>用 FFmpeg 抽出指定帧。</summary>

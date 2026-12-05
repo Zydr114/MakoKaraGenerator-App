@@ -32,7 +32,7 @@ public sealed class DirectGraphEffectTests
     }
 
     private static readonly string[] SingleChorusTokenIds = ["chorus-a"];
-    private static readonly string[] ChorusTokenIds = ["chorus-a", "chorus-b"];
+    private static readonly string[] ChorusTokenIds = [.. Enumerable.Range(0, 4).Select(i => LeadInSyntheticTokenId.Create("cue-chorus", i)), "chorus-a", "chorus-b"];
     private static readonly string[] RotatedInstanceIds = ["a", "a", "b", "b"];
     private static readonly string[] RotatedTokenIds = ["tail-a-a", "tail-a-b", "tail-a-a", "tail-a-b"];
     private const string GraphPath = "graphs/direct.graph.json";
@@ -204,29 +204,12 @@ public sealed class DirectGraphEffectTests
             var scene = LyricSceneSampler.SampleFrame(snapshot, timeUs);
             var catalog = SceneProjection.Create(snapshot, ContentProjection.Create(snapshot));
             var tokens = FrameProjection.Tokens(scene); var lines = FrameProjection.Lines(scene, catalog);
-            List<SceneTextMarkSample> marks = [];
-            foreach (var cue in scene.LeadIns)
-            {
-                var sequence = (CountdownSequenceContent)snapshot.LyricPresentation.FindNode(cue.ContainerId)!.Content!;
-                foreach (string id in sequence.MarkNodeIds)
-                {
-                    var content = (TextMarkContent)snapshot.LyricPresentation.FindNode(id)!.Content!;
-                    marks.Add(new()
-                    {
-                        NodeId = id, ContainerId = cue.ContainerId, CueId = cue.CueId, Text = content.Text,
-                        Appearance = sequence.Appearance.Resolve(content.AppearanceOverride),
-                        Geometry = new() { ElementId = id, ContainerId = cue.ContainerId, BindingId = cue.TargetBindingId,
-                            LineId = id, Placement = ScenePlacement.Default, WorldMatrix = SceneMatrix.Identity },
-                    });
-                }
-            }
             return scene with
             {
                 Elements = [.. scene.Definition.Elements.Select(node => new SceneElementFrame
                 {
                     Id = node.Id,
-                    ParentId = scene.LeadIns.FirstOrDefault(cue => cue.ContainerId == node.Id)?.TargetElementId
-                        ?? scene.Lines.FirstOrDefault(line => line.ElementId == node.Id)?.ParentId ?? node.ParentId,
+                    ParentId = scene.Lines.FirstOrDefault(line => line.ElementId == node.Id)?.ParentId ?? node.ParentId,
                     Kind = node.Kind, SourceBinding = node.SourceBinding,
                 })],
                 TokenGeometries = [.. tokens.Select(token => new TokenGeometrySample
@@ -239,9 +222,6 @@ public sealed class DirectGraphEffectTests
                     BranchId = line.BranchId, Target = new(line.LineId, line.BindingId), BaseGeometry = Geometry(),
                     ProgressPath = new(0, 20, 15, 10),
                 })],
-                TextMarks = [.. marks],
-                MarkGeometries = [.. marks.Select(mark => new TextMarkGeometrySample(
-                    new(new(mark.NodeId), new(mark.CueId), new(mark.Geometry.BindingId!)), Geometry()))],
             };
         }
     }
@@ -285,7 +265,7 @@ public sealed class DirectGraphEffectTests
     }
 
     [Fact]
-    public async Task 直接行图和真实前奏标记分别绑定声明目标而元素范围不获得行图写权()
+    public async Task 行图只绑定目标行且旧标记图不会绑定行内前奏单元()
     {
         var snapshot = Snapshot(); var target = RenderTarget.FromComposition(snapshot.Composition);
         var linePackage = await Compile(Definition("line"));
@@ -307,10 +287,9 @@ public sealed class DirectGraphEffectTests
             static () => new RuntimeGeometry()).CreateAsync(snapshot))
         {
             var prepared = await session.PrepareAsync(10_000_000, OutputMode.Opaque, target);
-            Assert.Equal(3, prepared.ImageEffects.Length);
-            Assert.All(prepared.ImageEffects, item => Assert.Equal("cue-first", Assert.IsType<ImageEffectTarget.Mark>(item.Binding.Target).Target.CueId.Value));
-            Assert.Equal(prepared.FinalMarkGeometry.Select(mark => mark.Target),
-                prepared.ImageEffects.Select(item => Assert.IsType<ImageEffectTarget.Mark>(item.Binding.Target).Target));
+            Assert.Empty(prepared.ImageEffects);
+            Assert.Empty(prepared.FinalMarkGeometry);
+            Assert.Contains(prepared.FinalGeometry, token => LeadInSyntheticTokenId.IsSynthetic(token.WithRuby.TokenId.Value));
         }
     }
 

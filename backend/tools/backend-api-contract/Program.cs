@@ -44,6 +44,7 @@ foreach (Type type in typeof(HealthResponse).Assembly.GetExportedTypes().OrderBy
             optional = parameter.HasDefaultValue,
             defaultValue,
             omitNull = property.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition == JsonIgnoreCondition.WhenWritingNull,
+            writeNull = property.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition == JsonIgnoreCondition.Never,
         };
     }).ToArray();
     result.Add(type.Name, new

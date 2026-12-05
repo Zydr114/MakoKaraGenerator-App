@@ -36,7 +36,7 @@ export function usePackageInspection(inspect: (file: File) => Promise<EffectPack
     setPending({ status: 'inspecting', done: 0, total });
     const previous = inFlight.current;
     inFlight.current = (async () => {
-      // 等上一批已发出的检查结束，关闭后重选也最多同时检查三个文件。
+      // 等上一批已发出的检查结束，关闭后重选也不超过单客户端上传并发上限。
       await previous;
       if (!isCurrent()) return;
       const results = await inspectPackageBatch(packages, inspect, (done) => setPending({ status: 'inspecting', done, total }), isCurrent);

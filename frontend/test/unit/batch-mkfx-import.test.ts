@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BackendError } from '../../src/client';
 import type { EffectPackageInspectResponse } from '../../src/protocol';
 import { classifyTemplatePackage, inspectPackageBatch } from '../../src/editor/library/batch-mkfx-import';
 import { referenceKey } from '../../src/editor/model/full-template';
@@ -26,7 +27,7 @@ function pkg(packageId: string, packageRevision = 'r1', structureValid = true): 
 const files = (...names: string[]) => names.map((name) => new File([], `${name}.mkfx`));
 
 describe('batch .mkfx import', () => {
-  it('keeps inspecting after a read failure and an invalid package, with at most three checks in flight', async () => {
+  it('keeps inspecting after a read failure and an invalid package, with at most two checks in flight', async () => {
     const progress: number[] = [];
     const failed = new Error('Unreadable archive');
     const invalid = pkg('invalid', 'r1', false);
@@ -41,7 +42,7 @@ describe('batch .mkfx import', () => {
       return pkg(file.name);
     }, (done) => progress.push(done));
 
-    expect(peak).toBe(3);
+    expect(peak).toBe(2);
     expect(progress).toEqual([1, 2, 3, 4, 5]);
     expect(results).toEqual([
       { status: 'inspected', fileName: 'first.mkfx', pkg: pkg('first.mkfx') },
@@ -78,8 +79,32 @@ describe('batch .mkfx import', () => {
     current = false;
     await batch;
 
-    expect(inspected).toEqual(['one.mkfx', 'two.mkfx', 'three.mkfx']);
+    expect(inspected).toEqual(['one.mkfx', 'two.mkfx']);
     expect(progress).toEqual([]);
+  });
+
+  it('retries transient requestQuotaExceeded errors before succeeding', async () => {
+    let attempts = 0;
+    const delays: number[] = [];
+    const results = await inspectPackageBatch(
+      files('busy'),
+      async () => {
+        attempts++;
+        if (attempts < 3) {
+          throw new BackendError(429, { code: 'requestQuotaExceeded', message: '上传准备并发已达到上限。', protocolVersion: '1' });
+        }
+        return pkg('busy');
+      },
+      () => {},
+      () => true,
+      async (ms) => {
+        delays.push(ms);
+      },
+    );
+
+    expect(attempts).toBe(3);
+    expect(delays).toEqual([120, 240]);
+    expect(results).toEqual([{ status: 'inspected', fileName: 'busy.mkfx', pkg: pkg('busy') }]);
   });
 
   it('classifies existing, replacing, new, and invalid packages for the template', () => {

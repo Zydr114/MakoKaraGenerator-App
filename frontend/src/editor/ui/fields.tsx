@@ -428,6 +428,30 @@ export function FileButton(props: { label: string; accept: string; onPick: (file
   );
 }
 
+export function MultiFileButton(props: { label: string; accept: string; onPick: (files: File[]) => void; disabled?: boolean; variant?: ButtonVariant; icon?: IconName; size?: 'sm' | 'md' }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        accept={props.accept}
+        hidden
+        aria-label={props.label}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = '';
+          if (files.length > 0) props.onPick(files);
+        }}
+      />
+      <Button variant={props.variant ?? 'tonal'} size={props.size ?? 'md'} isDisabled={!!props.disabled} onPress={() => input.current?.click()} {...(props.icon ? { icon: props.icon } : {})}>
+        {props.label}
+      </Button>
+    </>
+  );
+}
+
 function HiddenFileInput(props: { ref: React.Ref<HTMLInputElement>; label: string; accept: string; onPick: (file: File | null) => void }) {
   return (
     <input

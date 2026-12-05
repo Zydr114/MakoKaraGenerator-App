@@ -13,7 +13,7 @@ import { cls } from '../ui/cls';
 import { List } from '../ui/collections';
 import { confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
-import { FileButton, Select, TextField } from '../ui/fields';
+import { MultiFileButton, Select, TextField } from '../ui/fields';
 import { FormDialog } from '../ui/FormDialog';
 import { Icon } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
@@ -31,6 +31,7 @@ import { useObservable } from '../ui/hooks';
 import { isEditing } from '../workspace/Workspace';
 import { EffectsTab } from './EffectsTab';
 import { MaterialTab } from './MaterialTab';
+import { packageDropHandlers } from './package-import';
 import { TemplateEditor } from './TemplateEditor';
 import type { TransferFeatures } from './template-transfers';
 import { ExportTemplatesDialog, ImportTemplatesDialog } from './TransferDialogs';
@@ -181,6 +182,7 @@ export function LibraryPage(props: {
   const selectedDraft = section === 'components' && componentState.selection?.kind === 'draft' ? componentState.selection.draftId : undefined;
   const wide = selectedDraft !== undefined && drafts.tab(selectedDraft) === 'source';
   const notice = section === 'components' ? (draftsState.notice ?? componentState.notice) : state.notice;
+  const componentImportDisabled = componentState.status !== 'ready' || componentState.busy || componentImport.importing;
 
   const list =
     section === 'components' ? (
@@ -190,13 +192,13 @@ export function LibraryPage(props: {
         </div>
         <ComponentList store={components} state={componentState} drafts={drafts} draftsState={draftsState} query={componentQuery} />
         <div className="listfoot">
-          <FileButton
+          <MultiFileButton
             label="导入效果包…"
             accept=".mkfx"
             size="sm"
             icon="upload"
             onPick={componentImport.pick}
-            disabled={componentState.status !== 'ready' || componentState.busy || componentImport.importing}
+            disabled={componentImportDisabled}
           />
         </div>
       </>
@@ -243,7 +245,7 @@ export function LibraryPage(props: {
         left={{
           label: '样式库',
           content: (
-            <div className="library-list">
+            <div className="library-list" {...(section === 'components' ? packageDropHandlers(componentImportDisabled, componentImport.pick) : {})}>
               {componentsAvailable && (
                 <div className="lseg">
                   <Segmented label="样式库内容" size="sm" stretch value={section} options={SECTIONS} onChange={(next) => void switchSection(next)} className="library-sections" />

@@ -5,6 +5,7 @@ import { formatSavedAt } from '../model/recovery';
 import { formatTime } from '../model/time';
 import { EditorSession, errorText } from '../session/editor-session';
 import { currentClientId, openProjectByHandle, UnsupportedProjectSchemaError } from '../session/project-files';
+import { logoIcon } from '../theme/logo/logo';
 import { Button, IconButton } from '../ui/Button';
 import { cls } from '../ui/cls';
 import { confirmAction } from '../ui/dialogs';
@@ -194,30 +195,31 @@ export function Home(props: {
 
   return (
     <div className={cls('home', dragging && !pickerDisabled && 'is-dragging')} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-      <header className="home-head">
-        <h2>工程</h2>
-        <TextField
-          label="搜索最近打开"
-          labelPlacement="none"
-          size="sm"
-          icon="search"
-          placeholder="搜索最近打开"
-          value={query}
-          className="home-search"
-          disabled={!props.ready}
-          onChange={setQuery}
-          onEscape={() => setQuery('')}
-        />
-        <div className="home-actions">
+      <main className="home-main" aria-label="工程">
+        <header className="home-head">
+          <h2>工程</h2>
+          <span className="grow" />
+          <TextField
+            label="搜索最近打开"
+            labelPlacement="none"
+            size="sm"
+            icon="search"
+            placeholder="搜索最近打开"
+            value={query}
+            className="home-search"
+            disabled={!props.ready}
+            onChange={setQuery}
+            onEscape={() => setQuery('')}
+          />
           <Button variant="ghost" icon="settings_backup_restore" isDisabled={disabled} onPress={() => setDialog('recover')}>
             从备份恢复…
           </Button>
           <div className="home-open">
-            <Button icon="folder_open" isDisabled={pickerDisabled} onPress={() => void pickOpen('archive', 'readWrite')}>
+            <Button variant="tonal" icon="folder_open" isDisabled={pickerDisabled} onPress={() => void pickOpen('archive', 'readWrite')}>
               打开工程…
             </Button>
             <MenuTrigger>
-              <IconButton icon="keyboard_arrow_down" variant="outlined" label="更多打开方式" isDisabled={pickerDisabled} />
+              <IconButton icon="keyboard_arrow_down" variant="tonal" label="更多打开方式" isDisabled={pickerDisabled} />
               <Menu label="更多打开方式" placement="bottom end">
                 <MenuItem id="directory" icon="folder" onAction={() => void pickOpen('directory', 'readWrite')}>打开工程文件夹…</MenuItem>
                 <MenuItem id="read-file" icon="lock" onAction={() => void pickOpen('archive', 'read')}>只读打开工程…</MenuItem>
@@ -228,67 +230,95 @@ export function Home(props: {
           <Button variant="filled" icon="add" isDisabled={pickerDisabled} onPress={() => setDialog('new')}>
             新建工程
           </Button>
-        </div>
-      </header>
+        </header>
 
-      {(!desktop || props.notice || error || busy) && (
-        <div className="home-status">
-          {!desktop && <div className="banner" role="status">打开和保存本地工程请在桌面应用中使用。</div>}
-          {props.notice && <div className="banner" role="status">{props.notice}</div>}
-          {error && (
-            <div className="banner error" role="alert">
-              <Icon name="error" />
-              <span>{error}</span>
-              <IconButton icon="close" size="sm" label="关闭提示" onPress={() => setError(null)} />
-            </div>
-          )}
-          {busy && (
-            <div className="home-busy">
-              <ProgressBar label={busy} />
-              <span role="status">{busy}</span>
-            </div>
-          )}
-        </div>
-      )}
+        {busy && (
+          <div className="home-busy">
+            <ProgressBar label={busy} />
+            <span role="status">{busy}</span>
+          </div>
+        )}
 
-      <div className={cls('home-body', (detailSession || detailRecent) && 'with-detail')}>
-        <div className="home-list">
+        {(!desktop || props.notice || error) && (
+          <div className="home-banners">
+            {!desktop && (
+              <div className="banner" role="status">
+                <Icon name="info" />
+                <span>打开和保存本地工程请在桌面应用中使用。</span>
+              </div>
+            )}
+            {props.notice && (
+              <div className="banner" role="status">
+                <Icon name="info" />
+                <span>{props.notice}</span>
+              </div>
+            )}
+            {error && (
+              <div className="banner error" role="alert">
+                <Icon name="error" />
+                <span>{error}</span>
+                <IconButton icon="close" size="sm" label="关闭提示" onPress={() => setError(null)} />
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="home-body">
           {openSessions.length > 0 && (
             <section aria-label="正在编辑">
-              <div className="home-group"><h3>正在编辑</h3></div>
-              <ul className="home-rows">
+              <h3 className="grouphead">
+                正在编辑<span>后端里还开着的会话</span>
+              </h3>
+              <div className="sessions" role="list">
                 {openSessions.map((session) => {
                   const id = session.projectSessionId;
                   const editing = id === currentSessionId;
+                  const selected = id === detailSession?.projectSessionId;
                   return (
-                    <ProjectRow
-                      key={id}
-                      name={session.name}
-                      icon="edit"
-                      tag={<Tag>{schemaLabel(session.schemaVersion ?? recentData?.requiredProjectSchemaVersion)}</Tag>}
-                      selected={id === detailSession?.projectSessionId}
-                      onSelect={() => setSelection({ kind: 'session', id })}
-                      onOpen={() => void attach(id)}
-                      actions={
-                        <Button variant={editing ? 'tonal' : 'ghost'} size="sm" isDisabled={disabled} onPress={() => void attach(id)}>
-                          {editing ? '继续编辑' : '接回'}
-                        </Button>
-                      }
-                    >
-                      {session.displayPath && <span className="home-path" title={session.displayPath}>{session.displayPath}</span>}
-                      <span>修订 {session.projectRevision}，{sessionState(session)}</span>
-                    </ProjectRow>
+                    <div key={id} role="listitem" className={cls('session-row', selected && 'is-sel')} data-session-id={id}>
+                      <button
+                        type="button"
+                        className="session-main"
+                        disabled={!props.ready}
+                        aria-pressed={selected}
+                        onClick={() => setSelection({ kind: 'session', id })}
+                        onDoubleClick={() => void attach(id)}
+                      >
+                        <span className="session-icon">
+                          <Icon name={editing ? 'edit' : 'music_note'} />
+                        </span>
+                        <span className="session-text">
+                          <span className="home-row-heading">
+                            <b className="session-name" title={session.name}>{session.name}</b>
+                            <Tag>{schemaLabel(session.schemaVersion ?? recentData?.requiredProjectSchemaVersion)}</Tag>
+                          </span>
+                          <span className="session-meta">
+                            {session.displayPath && <span className="home-path" title={session.displayPath}>{session.displayPath} · </span>}
+                            修订 {session.projectRevision}，{sessionState(session)}
+                          </span>
+                        </span>
+                      </button>
+                      <Button variant={editing ? 'tonal' : 'ghost'} size="sm" isDisabled={disabled} onPress={() => void attach(id)}>
+                        {editing ? '继续编辑' : '接回'}
+                      </Button>
+                    </div>
                   );
                 })}
-              </ul>
+              </div>
             </section>
           )}
 
-          <section aria-label="最近打开">
-            <div className="home-group">
-              <h3>最近打开</h3>
-              {recentData && <span>{recent.length} 项</span>}
-              {recent.length > 0 && <Button variant="ghost" size="sm" isDisabled={disabled} onPress={() => void clearRecent()}>清空</Button>}
+          <section aria-label="最近打开" className="home-recent-section">
+            <div className="home-group-bar">
+              <h3 className="grouphead">
+                最近打开
+                <span>{recentData ? `${recent.length} 项 · 单击看详情，双击打开` : '正在读取…'}</span>
+              </h3>
+              {recent.length > 0 && (
+                <Button variant="ghost" size="sm" isDisabled={disabled} onPress={() => void clearRecent()}>
+                  清空
+                </Button>
+              )}
             </div>
             {shownRecent.length > 0 ? (
               <ul className="home-rows">
@@ -298,6 +328,8 @@ export function Home(props: {
                     name={entry.name}
                     icon={entry.peek.storageKind === 'directory' ? 'folder' : 'description'}
                     tag={<RecentTag peek={entry.peek} />}
+                    missing={!entry.peek.exists}
+                    incompatible={entry.peek.exists && entry.peek.compatibility !== 'compatible'}
                     selected={entry.entryId === detailRecent?.entryId}
                     onSelect={() => setSelection({ kind: 'recent', id: entry.entryId })}
                     onOpen={() => void openRecent(entry)}
@@ -323,17 +355,21 @@ export function Home(props: {
                 ))}
               </ul>
             ) : (
-              <p className="home-empty">
-                {recentData === null ? '读取最近工程失败。'
-                  : props.ready && !recentData ? '正在读取最近工程…'
-                  : recent.length > 0 ? '没有找到匹配的工程。'
-                  : '可新建工程、选择“打开工程…”或拖入 .mkgproj 文件。'}
-              </p>
+              <div className="home-empty">
+                <p>
+                  {recentData === null ? '读取最近工程失败。'
+                    : props.ready && !recentData ? '正在读取最近工程…'
+                    : recent.length > 0 ? '没有找到匹配的工程。'
+                    : '还没有最近打开的工程。可以新建工程、点击“打开工程…”，或直接把 .mkgproj 文件拖到这里。'}
+                </p>
+              </div>
             )}
           </section>
         </div>
+      </main>
 
-        {detailSession && (
+      <aside className="home-detail stage-zone" aria-label="详情">
+        {detailSession ? (
           <Detail
             name={detailSession.name}
             tag={detailSession.projectSessionId === currentSessionId ? <Tag tone="accent">正在编辑</Tag> : <Tag>{sessionState(detailSession)}</Tag>}
@@ -346,13 +382,12 @@ export function Home(props: {
               ['音频', !detailSession.audioAssetId ? '没有音频' : detailSession.audioDurationUs == null ? '时长未知' : formatTime(detailSession.audioDurationUs)],
             ]}
             actions={
-              <Button variant="filled" isDisabled={disabled} onPress={() => void attach(detailSession.projectSessionId)}>
+              <Button variant="filled" size="lg" className="grow" isDisabled={disabled} onPress={() => void attach(detailSession.projectSessionId)}>
                 {detailSession.projectSessionId === currentSessionId ? '继续编辑' : '接回'}
               </Button>
             }
           />
-        )}
-        {detailRecent && (
+        ) : detailRecent ? (
           <Detail
             name={detailRecent.name}
             tag={<RecentTag peek={detailRecent.peek} detail />}
@@ -360,19 +395,35 @@ export function Home(props: {
               ['位置', detailRecent.displayPath],
               ['格式版本', schemaLabel(detailRecent.peek.projectSchemaVersion)],
               ...(detailRecent.peek.applicationVersion ? [['保存程序', detailRecent.peek.applicationVersion] as const] : []),
-              ['上次打开时间', formatSavedAt(detailRecent.lastOpenedAtUtc)],
-              ['兼容性说明', detailRecent.peek.exists ? detailRecent.peek.message : '找不到这个工程文件。'],
+              ['上次打开', formatSavedAt(detailRecent.lastOpenedAtUtc)],
             ]}
+            note={detailRecent.peek.exists ? detailRecent.peek.message : '找不到这个工程文件，可能已被移动或删除。'}
             actions={
               <>
-                <Button variant="filled" isDisabled={disabled || !detailRecent.peek.exists} onPress={() => void openRecent(detailRecent)}>打开</Button>
-                <Button isDisabled={disabled || !detailRecent.peek.exists} onPress={() => void openRecent(detailRecent, 'read')}>只读打开</Button>
-                <Button variant="ghost" icon="folder_open" isDisabled={disabled || !desktop || !detailRecent.peek.exists} onPress={() => void revealRecent(detailRecent)}>在文件夹中显示</Button>
+                <Button variant="filled" size="lg" className="grow" isDisabled={disabled || !detailRecent.peek.exists} onPress={() => void openRecent(detailRecent)}>
+                  打开
+                </Button>
+                <Button size="lg" icon="lock" isDisabled={disabled || !detailRecent.peek.exists} onPress={() => void openRecent(detailRecent, 'read')}>
+                  只读
+                </Button>
+                <IconButton
+                  icon="folder_open"
+                  size="md"
+                  variant="tonal"
+                  label="在文件夹中显示"
+                  isDisabled={disabled || !desktop || !detailRecent.peek.exists}
+                  onPress={() => void revealRecent(detailRecent)}
+                />
               </>
             }
           />
+        ) : (
+          <Detail
+            name="还没有选中工程"
+            note="在左边单击一个最近工程查看详情，双击直接打开；也可以新建工程、打开本地 .mkgproj 文件或直接拖进来。"
+          />
         )}
-      </div>
+      </aside>
 
       <NewProjectDialog open={dialog === 'new'} onClose={() => setDialog(null)} onCreated={enterFromDialog} />
       <RecoveryDialog open={dialog === 'recover'} onClose={() => setDialog(null)} onRecovered={enterFromDialog} />
@@ -393,6 +444,8 @@ function ProjectRow(props: {
   name: string;
   icon: IconName;
   tag: ReactNode;
+  missing?: boolean;
+  incompatible?: boolean;
   selected: boolean;
   onSelect: () => void;
   onOpen: () => void;
@@ -400,7 +453,7 @@ function ProjectRow(props: {
   children: ReactNode;
 }) {
   return (
-    <li className={cls('home-row', props.selected && 'is-selected')}>
+    <li className={cls('home-row', props.selected && 'is-selected', props.missing && 'is-missing', props.incompatible && 'is-incompatible')}>
       <button type="button" className="home-row-main" aria-pressed={props.selected} onClick={props.onSelect} onDoubleClick={props.onOpen}>
         <span className="home-row-icon"><Icon name={props.icon} /></span>
         <span className="home-row-text">
@@ -416,22 +469,28 @@ function ProjectRow(props: {
   );
 }
 
-function Detail(props: { name: string; tag: ReactNode; facts: readonly (readonly [string, string])[]; actions: ReactNode }) {
+function Detail(props: { name: string; tag?: ReactNode; facts?: readonly (readonly [string, string])[]; note?: string; actions?: ReactNode }) {
   return (
-    <aside className="home-detail" aria-label="工程详情">
-      <div className="home-detail-title">
-        <h3>{props.name}</h3>
+    <div className="detail">
+      <div className="detail-frame" aria-hidden>
+        <img src={logoIcon} alt="" />
+      </div>
+      <div className="detail-title">
+        <h2>{props.name}</h2>
         {props.tag}
       </div>
-      <dl className="dl home-detail-facts">
-        {props.facts.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <div className="home-actions">{props.actions}</div>
-    </aside>
+      {props.facts && (
+        <dl className="dl detail-facts">
+          {props.facts.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {props.note && <p className="detail-note">{props.note}</p>}
+      {props.actions && <div className="detail-actions">{props.actions}</div>}
+    </div>
   );
 }

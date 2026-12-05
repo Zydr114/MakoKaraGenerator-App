@@ -114,8 +114,8 @@ internal sealed partial class FrameEffectHost : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (!synthetic) scene = ExtendExitReplicas(scene, cancellationToken);
         FrameBindingScope scope = new(scene);
-        bool hasExits = scene.Lines.Any(static line => line.ExitReplica is not null);
-        bool sessionStyles = _snapshot.PresetApplications.Items.IsEmpty && !hasExits;
+        bool sessionStyles = _snapshot.PresetApplications.Items.IsEmpty && !scene.Lines.Any(static line =>
+            line.ExitReplica is not null || line.LeadIn is { Style.Effects.ParticipateInTextEffects: true });
         var loadedStyles = sessionStyles ? null : StaticStyleProjection.LoadedSourceStyles(_snapshot, scene);
         var sourceMarkStyles = _snapshot.PresetApplications.Items.IsEmpty ? _sourceMarkStyles : StaticStyleProjection.MarkStyles(_snapshot, scene);
         // 本帧基线由会话基线派生：不在场行与场景无关、原样共享，只重算在场行与标记，并复用上面已解析的标记与装载外观。

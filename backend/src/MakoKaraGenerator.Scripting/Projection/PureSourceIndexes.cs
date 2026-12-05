@@ -260,8 +260,9 @@ public static class PureSourceIndexes
                         break;
                     }
                 }
-                TimeRange? preparation = hasSchedule && plan.Occurrence.Preparation is { } range
-                    ? Clip(range.StartUs, range.EndUs, entered.TimeUs, hide) : null;
+                // DisplayPhase follows the loaded lyric's start, even when the cue clock is offset.
+                TimeRange? preparation = hasSchedule && plan.Occurrence.LeadIn is not null && plan.Occurrence.Line.Time is { } lyricRange
+                    ? Clip(entered.TimeUs, lyricRange.StartUs, entered.TimeUs, hide) : null;
                 result.Add(new(entered.Binding, entered.TimeUs, hide, raw.Ordinal, preparation, null));
             }
             return result.ToImmutable();
@@ -275,22 +276,21 @@ public static class PureSourceIndexes
             {
                 _token.ThrowIfCancellationRequested();
                 var line = _timeline.Content.GetLine(load.Binding.LineId);
-                var timed = line.TokenIds.Select(_timeline.Content.GetToken).Where(static token => token.TimeRange is not null).ToArray();
+                var tokens = line.TokenIds.Select(_timeline.Content.GetToken).ToArray();
+                var lyrics = tokens.Where(static token => !LeadInSyntheticTokenId.IsSynthetic(token.Id.Value));
                 var track = StableIdentities.CursorTrack(line.BranchId, load.Binding.ProgramId);
-                if (timed.Length == 0)
+                bool matchesLine = string.Concat(lyrics.Select(static token => token.Text)) == line.Text;
+                foreach (var token in tokens)
                 {
-                    if (staticCustom.Contains(line.BranchId)) continue;
-                    if (line.TimeRange is { } range) Add(new(line.BranchId, line.Id, load.Binding.BindingId, range, ProgressSource.Line), track, load);
+                    _token.ThrowIfCancellationRequested();
+                    if (token.TimeRange is not { } range || !_tokens.Contains(token.Id)
+                        || !matchesLine && !LeadInSyntheticTokenId.IsSynthetic(token.Id.Value)) continue;
+                    Add(new(line.BranchId, line.Id, load.Binding.BindingId, range, ProgressSource.Token, token.Id,
+                        StableIdentities.Occurrence(line.BranchId, line.Id, token.Id, range)), track, load);
                 }
-                else if (string.Concat(line.TokenIds.Select(id => _timeline.Content.GetToken(id).Text)) == line.Text)
-                    foreach (var token in timed)
-                    {
-                        _token.ThrowIfCancellationRequested();
-                        if (!_tokens.Contains(token.Id)) continue;
-                        var range = token.TimeRange!.Value;
-                        Add(new(line.BranchId, line.Id, load.Binding.BindingId, range, ProgressSource.Token, token.Id,
-                            StableIdentities.Occurrence(line.BranchId, line.Id, token.Id, range)), track, load);
-                    }
+                if (!lyrics.Any(static token => token.TimeRange is not null) && !staticCustom.Contains(line.BranchId)
+                    && line.TimeRange is { } lineRange)
+                    Add(new(line.BranchId, line.Id, load.Binding.BindingId, lineRange, ProgressSource.Line), track, load);
             }
             return result.ToImmutable();
 

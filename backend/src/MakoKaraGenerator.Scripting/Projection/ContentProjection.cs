@@ -1,4 +1,5 @@
 using MakoKaraGenerator.Core.Lyrics;
+using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Scripting.Projection;
@@ -12,19 +13,40 @@ public static class ContentProjection
         ArgumentNullException.ThrowIfNull(snapshot);
         List<SourceBranch> branches = []; List<SourceLine> lines = [];
         List<SourceToken> tokens = []; List<SourceRuby> ruby = [];
+        var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
         foreach (var (branch, branchIndex) in snapshot.Lyrics.Branches.Select((branch, index) => (branch, index)))
         {
             BranchId branchId = new(branch.Id);
             branches.Add(new(branchId, branch.Name, branch.Role.ToString(), branchIndex,
                 [.. branch.Lines.Select(static line => new LineId(line.Id))]));
+            var program = tree.FindProgram(branch.Id)!;
+            var cues = program.LeadIns.Where(cue => cue.Enabled && cue.ResolveStyle(program).Effects.ParticipateInTextEffects)
+                .ToDictionary(cue => cue.TargetLineId, StringComparer.Ordinal);
             foreach (var (line, lineIndex) in branch.Lines.Select((line, index) => (line, index)))
             {
                 LineId lineId = new(line.Id);
+                List<TokenId> tokenIds = [];
+                if (cues.TryGetValue(line.Id, out var cue)
+                    && LeadInTiming.ActiveRange(line, cue.DurationUs, cue.ResolveStyle(program).Animation) is { } activeRange)
+                {
+                    var leadIn = LeadInAnimationEvaluator.Evaluate(program, cue, line, activeRange, activeRange.StartUs);
+                    foreach (var unit in leadIn.Units)
+                    {
+                        var time = leadIn.Style.Effects.SyncSingingEmphasis ? Range(unit.ActiveSlice) : null;
+                        AddToken(new(unit.SyntheticTokenId), unit.Text ?? string.Empty, time,
+                            time is null ? SourceTimingStatus.Missing : SourceTimingStatus.Edited);
+                    }
+                }
+                foreach (var token in line.Tokens)
+                    AddToken(new(token.Id), token.Text, Range(token.Time), Status(token.TimingStatus));
                 lines.Add(new(lineId, branchId, line.Text, Range(line.Time), Status(line.TimingStatus), lineIndex,
-                    [.. line.Tokens.Select(static token => new TokenId(token.Id))],
-                    [.. line.RubyAnnotations.Select(static annotation => new RubyId(annotation.Id))]));
-                foreach (var (token, tokenIndex) in line.Tokens.Select((token, index) => (token, index)))
-                    tokens.Add(new(new(token.Id), branchId, lineId, token.Text, Range(token.Time), Status(token.TimingStatus), tokenIndex));
+                    [.. tokenIds], [.. line.RubyAnnotations.Select(static annotation => new RubyId(annotation.Id))]));
+
+                void AddToken(TokenId id, string text, TimeRange? time, SourceTimingStatus status)
+                {
+                    tokens.Add(new(id, branchId, lineId, text, time, status, tokenIds.Count));
+                    tokenIds.Add(id);
+                }
                 foreach (RubyAnnotation annotation in line.RubyAnnotations)
                     ruby.Add(new SourceRuby(new(annotation.Id), lineId, new(annotation.BaseTokenId), annotation.Text, annotation.Language)
                     { Segments = [.. annotation.EffectiveSegments.Select(segment => new SourceRubySegment(segment.Id, segment.Text,

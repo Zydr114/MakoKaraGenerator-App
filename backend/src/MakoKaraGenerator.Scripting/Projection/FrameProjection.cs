@@ -31,7 +31,7 @@ public static class FrameProjection
                 : line.Frame.Line.Time is { } range && scene.TimeUs >= range.EndUs ? DisplayPhase.Retained : DisplayPhase.Performing,
             1d))];
     }
-    /// <summary>本帧所有真实源元素；输出绑定由实例再筛选，提示标记无假源元素。</summary>
+    /// <summary>按源顺序投影本帧的前奏与歌词元素；输出绑定由实例再筛选。</summary>
     public static ImmutableArray<FrameToken> Tokens(SceneFrame scene)
     {
         ArgumentNullException.ThrowIfNull(scene);
@@ -41,6 +41,26 @@ public static class FrameProjection
             var source = line.Frame.Line!;
             BranchId branchId = new(line.Branch.Id); LineId lineId = new(source.Id);
             BindingId bindingId = new(line.BindingId!);
+            if (line.LeadIn is { Style.Effects.ParticipateInTextEffects: true } leadIn)
+            {
+                foreach (var unit in leadIn.Units)
+                {
+                    TokenId tokenId = new(unit.SyntheticTokenId);
+                    PerformanceSample performance;
+                    OccurrenceId? occurrence = null;
+                    if (leadIn.Style.Effects.SyncSingingEmphasis && unit.ActiveSlice is { } slice)
+                    {
+                        TimeRange range = new(slice.StartUs, slice.EndUs);
+                        performance = new(range, range.DurationUs, scene.TimeUs - slice.StartUs, slice.ProgressAt(scene.TimeUs),
+                            slice.Contains(scene.TimeUs), scene.TimeUs >= slice.EndUs, ProgressSource.Token);
+                        occurrence = StableIdentities.Occurrence(branchId, lineId, tokenId, range);
+                    }
+                    else performance = new(null, null, null, null, false, false, ProgressSource.Missing);
+                    tokens.Add(new() { TokenId = tokenId, BranchId = branchId, LineId = lineId, BindingId = bindingId,
+                        SourceText = unit.Text ?? string.Empty, Performance = performance, OccurrenceId = occurrence,
+                        WithRuby = new(tokenId, bindingId), BaseOnly = new(tokenId, bindingId) });
+                }
+            }
             // 演唱输入来自同一个 LyricSampler；Static／FollowPrimary 的绘制状态可能刻意清零。
             // 该视觉策略不能抹去源区间或将静态对象假装为未定时。
             LyricFrameSample performanceFrame = LyricSampler.SampleLine(source, scene.TimeUs);

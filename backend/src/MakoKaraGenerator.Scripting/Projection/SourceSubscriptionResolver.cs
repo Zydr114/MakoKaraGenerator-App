@@ -66,7 +66,7 @@ public sealed class ResolvedSourceSubscription
             ElementTimelineEvent { Element: SceneElementIdentity.Mark mark } => _binding is EffectBinding.Node
                 ? ContainsNode(mark.NodeId) : ContainsBinding(mark.Target),
             ElementTimelineEvent { Element: SceneElementIdentity.Group group } => ContainsGroup(group),
-            LeadInTimelineEvent cue => ContainsAssociatedBinding(cue.Target.Target) || ContainsIndicator(cue.Target.Cue.ContainerId),
+            LeadInTimelineEvent cue => ContainsAssociatedBinding(cue.Target.Target) || ContainsNode(cue.Target.Cue.ContainerId),
             CursorTransitionEvent transition => ContainsCursor(transition.From) && ContainsCursor(transition.To),
             _ => false,
         };
@@ -125,19 +125,6 @@ public sealed class ResolvedSourceSubscription
         return ContainsBinding(lyric.Binding);
     }
     private bool ContainsNode(NodeId id) => _binding is EffectBinding.Node ? _nodes.Contains(id) : false;
-    private bool ContainsIndicator(NodeId container)
-    {
-        foreach (var selected in _nodes)
-        {
-            NodeId? current = selected;
-            while (current is { } id)
-            {
-                if (id == container) return true;
-                current = _timeline.Scene.GetNode(id).ParentId;
-            }
-        }
-        return false;
-    }
     private bool ContainsGroup(SceneElementIdentity.Group group) => _binding switch
     {
         EffectBinding.Project => true,

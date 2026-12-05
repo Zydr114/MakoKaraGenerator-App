@@ -24,8 +24,9 @@ public static class SceneProjection
             foreach (var cue in program.LeadIns)
             {
                 var line = branch.Lines.Single(item => item.Id == cue.TargetLineId);
-                var range = LeadInTiming.Range(line, cue.DurationUs);
-                cues.Add(new(new(cue.Id), new(program.Id), new(cue.TargetLineId), new(cue.IndicatorContainerId), cue.Enabled,
+                var range = LeadInTiming.ActiveRange(line, cue.DurationUs, cue.ResolveStyle(program).Animation);
+                string containerId = program.Clips.FirstOrDefault(clip => clip.LineIds.Contains(line.Id))?.ContainerId ?? program.DefaultContainerId;
+                cues.Add(new(new(cue.Id), new(program.Id), new(cue.TargetLineId), new(containerId), cue.Enabled,
                     range is { } known ? new TimeRange(known.StartUs, known.EndUs) : null));
             }
         }

@@ -55,16 +55,17 @@ public sealed class TimelineProjection
             cancellationToken.ThrowIfCancellationRequested();
             int branchOrder = content.GetBranch(line.BranchId).SourceOrder;
             var timed = line.TokenIds.Select(content.GetToken).Where(static token => token.TimeRange is not null).ToArray();
-            if (timed.Length == 0 && staticCustom.Contains(line.BranchId)) continue;
             foreach (var token in timed)
             {
                 EventSourceOrder order = new(branchOrder, line.SourceOrder, token.SourceOrder);
                 events.Add(new TokenStarted(token, order, reason)); events.Add(new TokenCompleted(token, order, reason));
             }
-            TimeRange? range = timed.Length == 0 ? line.TimeRange
-                : new(timed.Min(static token => token.TimeRange!.Value.StartUs), timed.Max(static token => token.TimeRange!.Value.EndUs));
+            var lyrics = timed.Where(static token => !LeadInSyntheticTokenId.IsSynthetic(token.Id.Value)).ToArray();
+            if (lyrics.Length == 0 && staticCustom.Contains(line.BranchId)) continue;
+            TimeRange? range = lyrics.Length == 0 ? line.TimeRange
+                : new(lyrics.Min(static token => token.TimeRange!.Value.StartUs), lyrics.Max(static token => token.TimeRange!.Value.EndUs));
             if (range is not { } performance) continue;
-            var source = timed.Length == 0 ? ProgressSource.Line : ProgressSource.Token;
+            var source = lyrics.Length == 0 ? ProgressSource.Line : ProgressSource.Token;
             EventSourceOrder rowOrder = new(branchOrder, line.SourceOrder);
             events.Add(new LinePerformanceStarted(line, performance, source, rowOrder, reason));
             events.Add(new LinePerformanceCompleted(line, performance, source, rowOrder, reason));
@@ -96,18 +97,20 @@ public sealed class TimelineProjection
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (cue.TimeRange is not { } range) throw new PreparedFrameException("InvalidLeadInTimeline", "启用前奏缺少有效准备区间：" + cue.Id.Value);
-            var contentNode = (CountdownSequenceContent)tree.FindNode(cue.ContainerId.Value)!.Content!;
+            var program = tree.FindProgram(content.GetLine(cue.TargetLineId).BranchId.Value)!;
+            var coreCue = program.LeadIns.Single(item => item.Id == cue.Id.Value);
+            int unitCount = coreCue.ResolveStyle(program).Shape.Count;
             var coreRange = new Core.Time.TimeRange(range.StartUs, range.EndUs);
-            for (int step = 0; step <= contentNode.MarkNodeIds.Length; step++)
-                boundaries.Add(LeadInTiming.StepBoundary(coreRange, contentNode.MarkNodeIds.Length, step));
+            for (int step = 0; step <= unitCount; step++)
+                boundaries.Add(LeadInTiming.StepBoundary(coreRange, unitCount, step));
             var frame = LyricSceneSampler.SampleFrame(snapshot, range.StartUs, cancellationToken);
             var target = FrameProjection.Lines(frame, scene).SingleOrDefault(line => line.LineId == cue.TargetLineId && line.CueId == cue.Id)
                 ?? throw new PreparedFrameException("InvalidLeadInTimeline", "前奏开始时共享场景没有目标装载：" + cue.Id.Value);
-            var association = new LeadInEventTarget(cue, target, contentNode.MarkNodeIds.Length);
+            var association = new LeadInEventTarget(cue, target, unitCount);
             var order = Order(content, target);
             events.Add(new LeadInStarted(association, order, reason));
-            for (int step = 1; step < contentNode.MarkNodeIds.Length; step++)
-                events.Add(new LeadInStepChanged(association, LeadInTiming.StepBoundary(coreRange, contentNode.MarkNodeIds.Length, step), step, order, reason));
+            for (int step = 1; step < unitCount; step++)
+                events.Add(new LeadInStepChanged(association, LeadInTiming.StepBoundary(coreRange, unitCount, step), step, order, reason));
             events.Add(new LeadInCompleted(association, order, reason));
         }
         // 候选边界由源／片段／槽位／准备计划产生；可见变化只认共享采样器的真实左右状态。
@@ -116,10 +119,10 @@ public sealed class TimelineProjection
             cancellationToken.ThrowIfCancellationRequested();
             var after = LyricSceneSampler.SampleFrame(snapshot, boundary, cancellationToken);
             var nextLines = FrameProjection.Lines(after, scene).ToDictionary(static line => line.BindingId);
-            var nextElements = Elements(after, scene, content, tree);
+            var nextElements = Elements(after, scene, content);
             var before = boundary == 0 ? null : LyricSceneSampler.SampleFrame(snapshot, boundary - 1, cancellationToken);
             var previousLines = before is null ? [] : FrameProjection.Lines(before, scene).ToDictionary(static line => line.BindingId);
-            var previousElements = before is null ? [] : Elements(before, scene, content, tree);
+            var previousElements = before is null ? [] : Elements(before, scene, content);
             foreach (var pair in previousLines)
                 if (!nextLines.ContainsKey(pair.Key)) events.Add(new BindingLeft(pair.Value, boundary, Order(content, pair.Value), reason));
             foreach (var pair in nextLines)
@@ -132,7 +135,7 @@ public sealed class TimelineProjection
     }
     private static EventSourceOrder Order(ContentCatalog content, FrameLine line) => new(content.GetBranch(line.BranchId).SourceOrder, content.GetLine(line.LineId).SourceOrder);
     private sealed record VisibleElement(SceneElementIdentity Element, EventSourceOrder Order);
-    private static Dictionary<string, VisibleElement> Elements(SceneFrame frame, SceneCatalog scene, ContentCatalog content, LyricPresentationDefinition tree)
+    private static Dictionary<string, VisibleElement> Elements(SceneFrame frame, SceneCatalog scene, ContentCatalog content)
     {
         Dictionary<string, VisibleElement> elements = new(StringComparer.Ordinal);
         var lines = FrameProjection.Lines(frame, scene);
@@ -142,7 +145,6 @@ public sealed class TimelineProjection
             string owner = element switch
             {
                 SceneElementIdentity.Lyric lyric => StableIdentities.ElementOwner(lyric.NodeId, lyric.Binding.BindingId),
-                SceneElementIdentity.Mark mark => StableIdentities.ElementOwner(mark.NodeId, cue: mark.CueId),
                 SceneElementIdentity.Group group => StableIdentities.ElementOwner(group.NodeId),
                 _ => throw new InvalidOperationException("未知节点身份。"),
             };
@@ -171,13 +173,6 @@ public sealed class TimelineProjection
                 Add(new SceneElementIdentity.Lyric(node.Id, line, ruby), order);
             }
             Ancestors(line.ParentId);
-        }
-        foreach (var cue in frame.LeadIns)
-        {
-            var target = lines.Single(line => line.BindingId.Value == cue.TargetBindingId);
-            var indicator = (CountdownSequenceContent)tree.FindNode(cue.ContainerId)!.Content!;
-            foreach (string mark in indicator.MarkNodeIds) Add(new SceneElementIdentity.Mark(new(mark), new(cue.CueId), target), Order(content, target));
-            Ancestors(new(cue.ContainerId));
         }
         return elements;
     }

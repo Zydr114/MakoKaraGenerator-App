@@ -88,7 +88,7 @@ internal sealed partial class FrameEffectHost
         switch (source)
         {
             case ParticleSource.Cursor cursor:
-                var actual = text.Playback.GetCursors(anchor).SingleOrDefault(item => item.TrackId == cursor.Track && item.Identity == cursor.Identity);
+                var actual = LeadInCursorProjection.Playback(text).GetCursors(anchor).SingleOrDefault(item => item.TrackId == cursor.Track && item.Identity == cursor.Identity);
                 if (actual is not null) return actual.Position;
                 break;
             case ParticleSource.Token token:

@@ -69,6 +69,54 @@ public sealed class FfmpegCommandLineTests
         Assert.Contains("1280x720", arguments);
     }
 
+    /// <summary>硬件编码参数使用各自的质量档位，VAAPI 在裸帧输入前绑定设备。</summary>
+    [Theory]
+    [InlineData(ExportVideoEncoder.Nvenc, ExportQuality.Draft, "-c:v h264_nvenc -pix_fmt yuv420p -rc vbr -cq 26 -b:v 0 -preset p3")]
+    [InlineData(ExportVideoEncoder.Nvenc, ExportQuality.Standard, "-c:v h264_nvenc -pix_fmt yuv420p -rc vbr -cq 20 -b:v 0 -preset p5")]
+    [InlineData(ExportVideoEncoder.Nvenc, ExportQuality.High, "-c:v h264_nvenc -pix_fmt yuv420p -rc vbr -cq 16 -b:v 0 -preset p6")]
+    [InlineData(ExportVideoEncoder.Vaapi, ExportQuality.Draft, "-vf format=nv12,hwupload -c:v h264_vaapi -qp 26")]
+    [InlineData(ExportVideoEncoder.Vaapi, ExportQuality.Standard, "-vf format=nv12,hwupload -c:v h264_vaapi -qp 20")]
+    [InlineData(ExportVideoEncoder.Vaapi, ExportQuality.High, "-vf format=nv12,hwupload -c:v h264_vaapi -qp 16")]
+    [InlineData(ExportVideoEncoder.Qsv, ExportQuality.Draft, "-c:v h264_qsv -pix_fmt nv12 -global_quality 26 -preset veryfast")]
+    [InlineData(ExportVideoEncoder.Qsv, ExportQuality.Standard, "-c:v h264_qsv -pix_fmt nv12 -global_quality 20 -preset medium")]
+    [InlineData(ExportVideoEncoder.Qsv, ExportQuality.High, "-c:v h264_qsv -pix_fmt nv12 -global_quality 16 -preset slower")]
+    [InlineData(ExportVideoEncoder.Amf, ExportQuality.Draft, "-c:v h264_amf -pix_fmt yuv420p -rc cqp -qp_i 26 -qp_p 26 -quality speed")]
+    [InlineData(ExportVideoEncoder.Amf, ExportQuality.Standard, "-c:v h264_amf -pix_fmt yuv420p -rc cqp -qp_i 20 -qp_p 20 -quality balanced")]
+    [InlineData(ExportVideoEncoder.Amf, ExportQuality.High, "-c:v h264_amf -pix_fmt yuv420p -rc cqp -qp_i 16 -qp_p 16 -quality quality")]
+    public void 硬件编码使用映射的视频流(ExportVideoEncoder encoder, ExportQuality quality, string expected)
+    {
+        const string device = "/dev/dri/renderD129";
+        string[] args = [.. FfmpegCommandLine.BuildVideoEncoding(CreateRequest(quality) with
+        {
+            VideoEncoder = encoder,
+            VaapiDevicePath = device,
+        })];
+
+        int map = Array.IndexOf(args, "-map");
+        Assert.Equal("0:v:0", args[map + 1]);
+        Assert.Equal(expected.Split(' '), args[(map + 2)..Array.IndexOf(args, "-movflags")]);
+        if (encoder == ExportVideoEncoder.Vaapi)
+        {
+            int input = Array.IndexOf(args, "rawvideo");
+            Assert.Equal("-vaapi_device", args[input - 3]);
+            Assert.Equal(device, args[input - 2]);
+            Assert.Equal("-f", args[input - 1]);
+        }
+        else
+        {
+            Assert.DoesNotContain("-vaapi_device", args);
+        }
+    }
+
+    /// <summary>透明导出忽略 H.264 编码器及设备设置。</summary>
+    [Fact]
+    public void 透明导出保留完整的_ProRes_参数()
+    {
+        var request = CreateRequest() with { Format = ExportVideoFormat.TransparentProRes4444 };
+        Assert.Equal(FfmpegCommandLine.BuildVideoEncoding(request),
+            FfmpegCommandLine.BuildVideoEncoding(request with { VideoEncoder = ExportVideoEncoder.Vaapi }));
+    }
+
     [Fact]
     public void 可复制的音频编码直接复制()
     {

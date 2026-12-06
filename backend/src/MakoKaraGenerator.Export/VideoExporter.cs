@@ -122,6 +122,7 @@ public sealed class VideoExporter
                 OutputPath = options.OutputPath, Width = target.PixelWidth, Height = target.PixelHeight,
                 FrameRate = frameRate, TotalFrames = totalFrames,
                 Quality = ExportQualityPreset.For(options.Quality), Format = options.Format,
+                VideoEncoder = options.Format.SupportsAlpha() ? ExportVideoEncoder.Software : options.VideoEncoder,
                 AudioPath = audioPath, AudioPlan = audioPlan, NormalizeAudioDuration = options.NormalizeAudioDuration, Overwrite = options.Overwrite, Timeout = options.Timeout,
             };
             session = await _encoder.StartAsync(request, cancellationToken).ConfigureAwait(false);
@@ -557,7 +558,7 @@ public sealed class VideoExporter
             Quality = options.Quality,
             EncoderSettings = request.Format.SupportsAlpha()
                 ? "prores_ks / profile 4444 / yuva444p10le / vendor apl0"
-                : string.Create(
+                : encoding.HardwareEncoderSettings ?? string.Create(
                     CultureInfo.InvariantCulture,
                     $"libx264 CRF {request.Quality.Crf} / preset {request.Quality.EncoderPreset}"),
             AudioCopied = !request.Format.SupportsAlpha() && (audioPlan?.Copy ?? false),

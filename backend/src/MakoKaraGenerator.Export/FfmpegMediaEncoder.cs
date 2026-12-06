@@ -53,6 +53,21 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder
         ArgumentNullException.ThrowIfNull(request);
         Validate(request);
 
+        if (!request.Format.SupportsAlpha())
+        {
+            if (request.VideoEncoder == ExportVideoEncoder.Auto)
+            {
+                // 硬件编码器普遍存在最小分辨率门槛（如 AMD VCN/NVENC 要求 ≥128–145px），极小画布直接走软编更稳更快。
+                var encoder = request.Width >= 256 && request.Height >= 144
+                    ? await HardwareEncoderProbe.ResolveBestAsync(_executablePath, request.VideoEncoder, cancellationToken)
+                        .ConfigureAwait(false)
+                    : ExportVideoEncoder.Software;
+                request = request with { VideoEncoder = encoder };
+            }
+            if (request.VideoEncoder == ExportVideoEncoder.Vaapi && request.VaapiDevicePath is null)
+                request = request with { VaapiDevicePath = HardwareEncoderProbe.TryFindLinuxVaapiDevice() };
+        }
+
         FfmpegEncodingSession session = new(_executablePath, request);
         try
         {
@@ -381,7 +396,12 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
             DroppedFrames,
             size,
             LogSnapshot(),
-            artifact);
+            artifact)
+        {
+            HardwareEncoderSettings = !_request.Format.SupportsAlpha() && _request.VideoEncoder != ExportVideoEncoder.Software
+                ? string.Join(' ', FfmpegCommandLine.HardwareEncodingArguments(_request.VideoEncoder, _request.Quality.Quality))
+                : null,
+        };
     }
 
     /// <inheritdoc/>

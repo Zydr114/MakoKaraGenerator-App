@@ -30,6 +30,9 @@ public sealed record VideoExportOptions
     /// </remarks>
     public ExportVideoFormat Format { get; init; } = ExportVideoFormat.OpaqueMp4;
 
+    /// <summary>不透明 MP4 的 H.264 编码器，默认自动选择本机可用的硬件编码器。</summary>
+    public ExportVideoEncoder VideoEncoder { get; init; } = ExportVideoEncoder.Auto;
+
     /// <summary>是否合并音轨；为 <see langword="false"/> 时只输出画面。</summary>
     public bool IncludeAudio { get; init; } = true;
 

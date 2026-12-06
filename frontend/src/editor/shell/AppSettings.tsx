@@ -1,16 +1,21 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
+import { marketSourcesStore } from '../market/market-sources';
+import { errorText } from '../session/editor-session';
 import { buildScheme, DEFAULT_SEED, normalizeSeed } from '../theme/scheme';
 import { logoIcon } from '../theme/logo/logo';
 import { themeStore, type ThemeMode } from '../theme/theme-store';
-import { Button } from '../ui/Button';
+import { Button, IconButton } from '../ui/Button';
 import { Segmented } from '../ui/choices';
 import { Sheet } from '../ui/Dialog';
-import { CommitField } from '../ui/fields';
+import { toast } from '../ui/feedback';
+import { CommitField, TextField } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
+import { ProgressBar, Tag } from '../ui/indicators';
 import { Tabs } from '../ui/Tabs';
 import { cls } from '../ui/cls';
+import { Note } from '../workspace/panel';
 import './shell.css';
 
 /** 主题色色板：第一个是从标志取的默认色，其余取自标志的另外几种颜色，再加绿、橙。 */
@@ -49,17 +54,21 @@ const SHORTCUTS: readonly { keys: string[][]; action: string; scope: string }[] 
   { keys: [['Esc']], action: '撤回输入、取消拖动、关闭弹层', scope: '全局' },
 ];
 
-type Tab = 'appearance' | 'shortcuts';
+export type AppSettingsTab = 'appearance' | 'market' | 'shortcuts';
 
 /**
- * 应用设置（界面改版 §2.5）：右侧面板，外观与快捷键两页，另有“关于”。改动立即生效，记在本机，不需要工程。
+ * 应用设置（界面改版 §2.5）：右侧面板，另有“关于”。改动立即生效，记在本机，不需要工程。
  * 外观：主题模式、主题色（色板、自定义）、色彩强度，以及各颜色用在哪里。
  */
-export function AppSettings(props: { open: boolean; onClose: () => void; onAbout: () => void }) {
-  const [tab, setTab] = useState<Tab>('appearance');
+export function AppSettings(props: { open: boolean; initialTab?: AppSettingsTab | undefined; onClose: () => void; onAbout: () => void }) {
+  const { open, initialTab } = props;
+  const [tab, setTab] = useState<AppSettingsTab>('appearance');
+  useEffect(() => {
+    if (open && initialTab) setTab(initialTab);
+  }, [open, initialTab]);
   return (
     <Sheet
-      open={props.open}
+      open={open}
       onClose={props.onClose}
       title="设置"
       className="app-settings"
@@ -72,6 +81,7 @@ export function AppSettings(props: { open: boolean; onClose: () => void; onAbout
             onChange={setTab}
             options={[
               { value: 'appearance', label: '外观', icon: 'palette' },
+              { value: 'market', label: '市场', icon: 'deployed_code' },
               { value: 'shortcuts', label: '快捷键', icon: 'keyboard' },
             ]}
           />
@@ -81,8 +91,105 @@ export function AppSettings(props: { open: boolean; onClose: () => void; onAbout
         </div>
       }
     >
-      {tab === 'appearance' ? <AppearanceSettings /> : <Shortcuts />}
+      {tab === 'appearance' ? <AppearanceSettings /> : tab === 'market' ? <MarketSettings /> : <Shortcuts />}
     </Sheet>
+  );
+}
+
+function MarketSettings() {
+  const store = marketSourcesStore();
+  const sources = useObservable(store.state$);
+  const [name, setName] = useState('');
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState<string>();
+  const bridge = window.makoDesktopMarket;
+  return (
+    <>
+      <section className="sset">
+        <h4>市场源</h4>
+        <ul className="market-source-settings">
+          {sources.map((source) => (
+            <li key={source.id}>
+              <div className="market-source-info">
+                <div>
+                  <b>{source.name}</b>
+                  {source.official && <Tag tone="accent">官方</Tag>}
+                </div>
+                <span className="faint">{source.catalogUrl}</span>
+              </div>
+              {!source.official && <IconButton icon="delete" size="sm" label={`删除市场源 ${source.name}`} onPress={() => store.remove(source.id)} />}
+            </li>
+          ))}
+        </ul>
+        <form className="market-source-form" onSubmit={(event) => {
+          event.preventDefault();
+          try {
+            store.add(url, name);
+            setName('');
+            setUrl('');
+            setError(undefined);
+          } catch (error) {
+            setError(errorText(error));
+          }
+        }}>
+          <TextField label="名称（可选）" size="sm" value={name} onChange={setName} />
+          <TextField label="市场地址" size="sm" value={url} placeholder="https://…" onChange={(value) => { setUrl(value); setError(undefined); }} />
+          {error && <Note error>{error}</Note>}
+          <Button type="submit" size="sm" variant="tonal" icon="add" isDisabled={!url.trim()}>添加</Button>
+        </form>
+      </section>
+      {bridge && <MarketProtocolSettings bridge={bridge} />}
+    </>
+  );
+}
+
+type MarketBridge = NonNullable<Window['makoDesktopMarket']>;
+type ProtocolStatus = Awaited<ReturnType<MarketBridge['getProtocolStatus']>>;
+
+function MarketProtocolSettings({ bridge }: { bridge: MarketBridge }) {
+  const [status, setStatus] = useState<ProtocolStatus>();
+  const [operation, setOperation] = useState<'detect' | 'register' | null>(null);
+  const [error, setError] = useState<string>();
+  const updateStatus = useCallback(async (operation: 'detect' | 'register') => {
+    setOperation(operation);
+    setError(undefined);
+    try {
+      const next = await (operation === 'register' ? bridge.registerProtocol() : bridge.getProtocolStatus());
+      setStatus(next);
+      if (operation === 'register') toast(next.registered ? '已注册 makokara:// 协议' : next.detail);
+    } catch (error) {
+      const message = operation === 'register' ? `注册协议失败：${errorText(error)}` : `检测协议失败：${errorText(error)}`;
+      setError(message);
+      if (operation === 'register') toast(message);
+    } finally {
+      setOperation(null);
+    }
+  }, [bridge]);
+
+  useEffect(() => { void updateStatus('detect'); }, [updateStatus]);
+
+  return (
+    <section className="sset">
+      <h4>浏览器唤起协议（makokara://）</h4>
+      {status ? (
+        <div className="market-protocol-status">
+          <Tag tone={status.registered ? 'ok' : 'warn'}>{status.registered ? '已注册' : '未注册'}</Tag>
+          <Note>{status.detail}</Note>
+          {status.targetPath && <Note>目标路径 <code>{status.targetPath}</code></Note>}
+        </div>
+      ) : operation === 'detect' && <ProgressBar label="正在检测协议" showLabel />}
+      {error && <Note error>{error}</Note>}
+      <div className="market-protocol-actions">
+        <Button variant="tonal" size="sm" icon="link" isDisabled={!status?.canRegister || operation === 'detect'} isPending={operation === 'register'}
+          onPress={() => void updateStatus('register')}>
+          {status?.registered ? '重新注册' : '注册协议'}
+        </Button>
+        <Button variant="ghost" size="sm" icon="refresh" isDisabled={operation === 'register'} isPending={operation === 'detect'}
+          onPress={() => void updateStatus('detect')}>
+          重新检测
+        </Button>
+      </div>
+    </section>
   );
 }
 

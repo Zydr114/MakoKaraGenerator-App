@@ -1,8 +1,8 @@
 import type { ScriptConfigurationSummary } from '../../protocol';
 import { selectedComponent, type ComponentLibraryStore } from '../library/component-library-store';
 import { importableExports } from '../model/script-components';
-import { downloadVerifiedArchive, type MarketRequestOptions } from './market-client';
-import type { MarketCatalogV1, MarketPackageSummary } from './market-types';
+import { downloadVerifiedArchive, fetchMarketCatalog, type MarketRequestOptions } from './market-client';
+import type { MarketCatalogV1, MarketDeepLinkInstallRequest, MarketPackageSummary } from './market-types';
 
 export interface MarketInstallResult {
   createdCount: number;
@@ -16,6 +16,13 @@ export function findPackageInCatalog(
   const pkg = catalog.packages.find((entry) => entry.packageId === target.packageId);
   if (pkg) return target.slug === undefined || pkg.slug === target.slug ? pkg : undefined;
   return target.slug === undefined ? undefined : catalog.packages.find((entry) => entry.slug === target.slug);
+}
+
+export async function loadDeepLinkPackage(request: MarketDeepLinkInstallRequest, options?: MarketRequestOptions): Promise<MarketPackageSummary> {
+  const catalog = await fetchMarketCatalog(request.catalogUrl, options);
+  const pkg = findPackageInCatalog(catalog, request);
+  if (!pkg) throw new Error(`市场目录中找不到效果包“${request.packageId}”（${request.slug}）。`);
+  return pkg;
 }
 
 export async function installMarketPackage(

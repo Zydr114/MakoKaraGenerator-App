@@ -26,7 +26,7 @@ type SessionStorage = Pick<Storage, 'getItem' | 'setItem'>;
 export class MarketStore {
   readonly state$: ObservableValue<MarketState>;
   private readonly storage: SessionStorage | undefined;
-  private readonly unsubscribeSources: () => void;
+  private unsubscribeSources: (() => void) | undefined;
   private catalogSeq = 0;
   private detailSeq = 0;
   private loading: Promise<void> | undefined;
@@ -46,10 +46,6 @@ export class MarketStore {
       detailLoading: false,
       installingSlugs: new Set(),
     });
-    this.unsubscribeSources = this.sources.state$.subscribe(() => {
-      const source = this.sourceFor(this.state.sourceId);
-      if (source.id !== this.state.sourceId) void this.selectSource(source.id);
-    });
   }
 
   get state(): MarketState {
@@ -57,13 +53,20 @@ export class MarketStore {
   }
 
   dispose(): void {
-    this.unsubscribeSources();
+    this.unsubscribeSources?.();
+    this.unsubscribeSources = undefined;
   }
 
   load(force = false): Promise<void> {
+    // 首次打开市场时开始订阅，构造状态时不留下监听器。
+    this.unsubscribeSources ??= this.sources.state$.subscribe(() => {
+      const source = this.sourceFor(this.state.sourceId);
+      if (source.id !== this.state.sourceId) void this.selectSource(source.id);
+    });
+    const source = this.sourceFor(this.state.sourceId);
+    if (source.id !== this.state.sourceId) return this.selectSource(source.id);
     if (!force && this.loading) return this.loading;
     if (!force && this.state.status === 'ready') return Promise.resolve();
-    const source = this.sourceFor(this.state.sourceId);
     const seq = ++this.catalogSeq;
     this.loading = this.loadCatalog(source, seq).finally(() => {
       if (seq === this.catalogSeq) this.loading = undefined;

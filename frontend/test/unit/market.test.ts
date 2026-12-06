@@ -1,13 +1,16 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MakoClient } from '../../src/client';
 import { ComponentLibraryStore } from '../../src/editor/library/component-library-store';
+import { filterMarketPackages, MarketPreviewStage } from '../../src/editor/market/MarketPane';
 import { downloadVerifiedArchive, fetchMarketCatalog, openMarketExternalUrl } from '../../src/editor/market/market-client';
-import { findPackageInCatalog, installedPackagesMap, installMarketPackage } from '../../src/editor/market/market-installer';
+import { findPackageInCatalog, installedPackagesMap, installMarketPackage, loadDeepLinkPackage } from '../../src/editor/market/market-installer';
 import {
   isOfficialCatalogUrl, MarketSourcesStore, normalizeCatalogUrl, OFFICIAL_MARKET_CATALOG_URL, OFFICIAL_MARKET_SOURCE,
 } from '../../src/editor/market/market-sources';
 import { MarketStore } from '../../src/editor/market/market-store';
-import type { MarketCatalogV1, MarketPackageDetailV1, MarketPackageSummary } from '../../src/editor/market/market-types';
+import type { MarketCatalogV1, MarketDeepLinkInstallRequest, MarketPackageDetailV1, MarketPackageSummary } from '../../src/editor/market/market-types';
 import type { EffectPackageExport, EffectPackageInspectResponse, ScriptConfigurationSummary } from '../../src/protocol';
 
 const SHA256_ABC = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
@@ -193,6 +196,28 @@ describe('市场安装', () => {
     expect(installedPackagesMap(undefined).size).toBe(0);
   });
 
+  it('深链目录请求失败后可重试，确认前只读取目录，确认后才下载归档', async () => {
+    const pkg = samplePackage();
+    const request: MarketDeepLinkInstallRequest = {
+      kind: 'market-install', catalogUrl: OFFICIAL_MARKET_CATALOG_URL, packageId: pkg.packageId, slug: pkg.slug,
+    };
+    const fetchImpl = proxyFetch({
+      [request.catalogUrl]: () => Response.json(catalog(pkg)),
+      [pkg.archive.url]: () => new Response('abc'),
+    }).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const { components, inspect } = componentLibrary(pkg);
+    await expect(loadDeepLinkPackage(request, { fetchImpl })).rejects.toThrow(/HTTP 503/);
+    await expect(loadDeepLinkPackage({ ...request, slug: 'missing' }, { fetchImpl })).rejects.toThrow(/找不到效果包/);
+    const { signal } = new AbortController();
+    const selected = await loadDeepLinkPackage(request, { fetchImpl, signal });
+    expect(selected).toEqual(pkg);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(fetchImpl).toHaveBeenLastCalledWith(`/__mako/market-proxy?url=${encodeURIComponent(request.catalogUrl)}`, { signal });
+    expect(inspect).not.toHaveBeenCalled();
+    await expect(installMarketPackage(selected, components, { fetchImpl })).resolves.toMatchObject({ firstConfigurationId: 'new-component' });
+    expect(inspect).toHaveBeenCalledTimes(1);
+  });
+
   it('文件校验和结构检查都通过后才导入，并返回选中的新组件', async () => {
     const pkg = samplePackage();
     const { components, inspect, inspected, importPackage, exp } = componentLibrary(pkg);
@@ -220,6 +245,44 @@ describe('市场安装', () => {
     inspect.mockResolvedValueOnce({ ...inspected, exports: [] });
     await expect(installMarketPackage(pkg, components, { fetchImpl })).rejects.toThrow(/没有可导入的导出项/);
     expect(importPackage).not.toHaveBeenCalled();
+  });
+});
+
+describe('市场面板', () => {
+  it('搜索覆盖包的展示字段与标识，并与分类筛选一起生效', () => {
+    const pkg = {
+      ...samplePackage(),
+      name: 'Fireworks', subtitle: 'Fire trails', summary: '逐字火花', tags: ['Particle'],
+    };
+    const material: MarketPackageSummary = { ...samplePackage('mist'), summary: pkg.summary, category: 'material' };
+    const packages = [pkg, material];
+    for (const query of [' FIREWORKS ', 'trails', '逐字火花', 'particle', 'test.spark', 'spark']) {
+      expect(filterMarketPackages(packages, query, 'controller')).toEqual([pkg]);
+    }
+    expect(filterMarketPackages(packages, pkg.summary, 'all')).toEqual(packages);
+    expect(filterMarketPackages(packages, 'trails', 'material')).toEqual([]);
+  });
+
+  it('舞台使用原始媒体地址，支持透明通道和封面回退', () => {
+    const pkg = samplePackage();
+    const coverUrl = 'https://example.com/spark.webp';
+    const previewVideoUrl = 'https://example.com/spark.mp4';
+    const transparentPreviewVideoUrl = 'https://example.com/spark-alpha.webm';
+    const render = (media: MarketPackageSummary['media']) => renderToStaticMarkup(createElement(MarketPreviewStage, { pkg: { ...pkg, media } }));
+    const both = render({ coverUrl, previewVideoUrl, transparentPreviewVideoUrl });
+    expect(both).toContain(`src="${previewVideoUrl}"`);
+    expect(both).toContain(`poster="${coverUrl}"`);
+    expect(both).toContain('透明通道');
+    expect(both).not.toContain('/__mako/market-proxy');
+
+    const transparent = render({ coverUrl, previewVideoUrl: null, transparentPreviewVideoUrl });
+    expect(transparent).toContain(`src="${transparentPreviewVideoUrl}"`);
+    expect(transparent).toContain('data-transparent="true"');
+    expect(transparent).not.toContain('深色舞台');
+
+    const cover = render({ coverUrl, previewVideoUrl: null, transparentPreviewVideoUrl: null });
+    expect(cover).toContain(`<img src="${coverUrl}"`);
+    expect(cover).not.toContain('<video');
   });
 });
 
@@ -275,6 +338,21 @@ describe('MarketStore', () => {
     expect(market.state).toMatchObject({ sourceId: 'official', status: 'loading', selectedSlug: null, detail: undefined });
     await market.load();
     expect(market.state).toMatchObject({ catalog: catalog(first), detail: detail(first) });
+  });
+
+  it('第一次加载前删除会话记录的市场源，打开市场时回到官方源', async () => {
+    const sources = new MarketSourcesStore();
+    const custom = sources.add('market.example');
+    const storage = memoryStorage();
+    storage.setItem('mako.market.selected-source.v1', custom.id);
+    const fetchImpl = proxyFetch({ [OFFICIAL_MARKET_CATALOG_URL]: () => Response.json(catalog()) });
+    const market = new MarketStore(sources, { fetchImpl, storage });
+    sources.remove(custom.id);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await market.load();
+    expect(market.state).toMatchObject({ status: 'ready', sourceId: 'official' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    market.dispose();
   });
 
   it('丢弃晚到的旧详情，详情请求失败后可重试', async () => {

@@ -5,6 +5,7 @@ namespace MakoKaraGenerator.Rendering.Skia;
 /// <summary>将既有 Linux Vulkan DMA-BUF 零拷贝池封装为双阶段 IPreviewPort 实现。</summary>
 internal sealed class DmaBufPreviewPort : IPreviewPort
 {
+    private readonly PreviewSurfaceCache _surfaces = new();
     private readonly VulkanGpuFramePool _pool;
     private readonly GRContext _context;
     private readonly uint _queueFamily;
@@ -46,8 +47,11 @@ internal sealed class DmaBufPreviewPort : IPreviewPort
     {
         get
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            return _pool.HasFreeSlot;
+            lock (_pool.SynchronizationRoot)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return _pool.HasFreeSlot;
+            }
         }
     }
 
@@ -55,8 +59,11 @@ internal sealed class DmaBufPreviewPort : IPreviewPort
     {
         get
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            return _pool.IsDrained;
+            lock (_pool.SynchronizationRoot)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return _pool.IsDrained;
+            }
         }
     }
 
@@ -64,7 +71,6 @@ internal sealed class DmaBufPreviewPort : IPreviewPort
     {
         ArgumentNullException.ThrowIfNull(device);
         ArgumentNullException.ThrowIfNull(renderTarget);
-        ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (device is not VulkanSkiaRenderDevice)
             throw new GpuPreviewException("PreviewTransportUnsupported", "DMA-BUF preview port requires a Vulkan Skia render device.");
@@ -74,26 +80,34 @@ internal sealed class DmaBufPreviewPort : IPreviewPort
         if (surfaceInfo.ColorType != SKColorType.Bgra8888 || surfaceInfo.AlphaType != SKAlphaType.Premul)
             throw new GpuPreviewException("PreviewUnsupportedPixelFormat", "DMA-BUF preview port requires Bgra8888 Premul surface.");
 
-        GpuPreviewNative.Lease reserved = _pool.AcquireReserved(_nextSequence());
-        SKSurface? surface = null;
-        try
+        lock (_pool.SynchronizationRoot)
         {
-            surface = device.CreateSurface(surfaceInfo);
-            return new FrameTarget(this, surface, reserved);
-        }
-        catch
-        {
-            surface?.Dispose();
-            _pool.CancelReserved(reserved);
-            throw;
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            GpuPreviewNative.Lease reserved = _pool.AcquireReserved(_nextSequence());
+            SKSurface? surface = null;
+            try
+            {
+                surface = _surfaces.Take(device, surfaceInfo);
+                return new FrameTarget(this, surface, surfaceInfo, reserved);
+            }
+            catch
+            {
+                surface?.Dispose();
+                _pool.CancelReserved(reserved);
+                throw;
+            }
         }
     }
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        _pool.Dispose();
+        lock (_pool.SynchronizationRoot)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _surfaces.Dispose();
+            _pool.Dispose();
+        }
     }
 
     internal static PreviewFrameLease AdaptGpuLease(GpuFrameLease gpuLease) => new LeaseAdapter(gpuLease);
@@ -101,35 +115,61 @@ internal sealed class DmaBufPreviewPort : IPreviewPort
     private sealed class FrameTarget(
         DmaBufPreviewPort owner,
         SKSurface surface,
+        SKImageInfo surfaceInfo,
         GpuPreviewNative.Lease reserved) : IPreviewFrameTarget
     {
         private bool _committed;
         private bool _disposed;
 
-        public SKSurface Surface => _disposed || _committed
-            ? throw new ObjectDisposedException(nameof(FrameTarget))
-            : surface;
+        public SKSurface Surface
+        {
+            get
+            {
+                lock (owner._pool.SynchronizationRoot)
+                {
+                    ObjectDisposedException.ThrowIf(_disposed || _committed, this);
+                    return surface;
+                }
+            }
+        }
 
         public ulong FrameSequence => reserved.Token.FrameSequence;
 
         public PreviewFrameLease Commit()
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_committed) throw new InvalidOperationException("DMA-BUF frame target has already been committed.");
-            GpuFrameLease gpuLease = owner._pool.CommitReserved(reserved, surface, owner._context, owner._queueFamily);
-            _committed = true;
-            surface.Dispose();
-            return new LeaseAdapter(gpuLease);
+            lock (owner._pool.SynchronizationRoot)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_committed) throw new InvalidOperationException("DMA-BUF frame target has already been committed.");
+                GpuFrameLease gpuLease;
+                try
+                {
+                    gpuLease = owner._pool.CommitReserved(reserved, surface, owner._context, owner._queueFamily);
+                }
+                catch
+                {
+                    // CommitReserved has already released the reservation.
+                    _disposed = true;
+                    surface.Dispose();
+                    throw;
+                }
+                _committed = true;
+                return new LeaseAdapter(gpuLease);
+            }
         }
 
         public void Dispose()
         {
-            if (_disposed) return;
-            _disposed = true;
-            surface.Dispose();
-            if (!_committed)
+            lock (owner._pool.SynchronizationRoot)
             {
-                owner._pool.CancelReserved(reserved);
+                if (_disposed) return;
+                _disposed = true;
+                if (_committed && !owner._disposed)
+                    owner._surfaces.Return(surface, surfaceInfo);
+                else
+                    surface.Dispose();
+                if (!_committed)
+                    owner._pool.CancelReserved(reserved);
             }
         }
     }

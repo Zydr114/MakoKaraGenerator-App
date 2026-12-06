@@ -31,6 +31,7 @@ internal sealed class VulkanGpuFramePool : IDisposable
             new(info.DeviceName, info.VendorId, info.DeviceId, info.DrmRenderMajor, info.DrmRenderMinor, Convert.ToHexStringLower(info.DeviceUuid)));
     }
 
+    internal object SynchronizationRoot => _gate;
     internal RenderTarget Target { get; }
     internal GpuFramePoolInfo Info { get; }
     internal ulong AllocationBytes => _info.AllocationBytes;

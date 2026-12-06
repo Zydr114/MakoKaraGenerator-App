@@ -21,6 +21,7 @@ internal sealed class ShmPreviewPort : IPreviewPort
     }
 
     private readonly object _gate;
+    private readonly PreviewSurfaceCache _surfaces = new();
     private readonly Action _failStream;
     private readonly Func<ulong> _nextSequence;
     private readonly Slot[] _slots = [new(), new(), new()];
@@ -178,7 +179,7 @@ internal sealed class ShmPreviewPort : IPreviewPort
                 throw new GpuPreviewException("GpuPreviewPoolQuarantined", "SHM slot epoch exhausted.");
             }
 
-            SKSurface surface = device.CreateSurface(surfaceInfo);
+            SKSurface surface = _surfaces.Take(device, surfaceInfo);
             try
             {
                 ulong frameSeq = _nextSequence();
@@ -204,53 +205,47 @@ internal sealed class ShmPreviewPort : IPreviewPort
 
     private Lease CommitSlot(ISkiaRenderDevice device, SKSurface surface, SKImageInfo surfaceInfo, PreviewFrameToken token)
     {
-        lock (_gate)
+        EnsureOpen();
+        EnsureNotQuarantined();
+        Slot slot = FindMatchingSlot(token, SlotState.Writing);
+        ulong byteOffset = checked((ulong)token.SlotId * _slotSizeBytes);
+        IntPtr destination = checked((IntPtr)((long)_backing!.BasePointer + (long)byteOffset));
+
+        // 严禁前置调用 device.FlushAndSubmit(surface)：
+        // Skia Ganesh 的 surface.ReadPixels 内部已自动合并 Flush、Staging 拷贝与单次 Fence 等待。
+        // 在 _gate 锁内完成 ReadPixels，防止并发 Dispose 提前 munmap(_backing) 导致写入已释放内存（UAF）。
+        bool ok;
+        try
         {
-            EnsureOpen();
-            EnsureNotQuarantined();
-            Slot slot = FindMatchingSlot(token, SlotState.Writing);
-            ulong byteOffset = checked((ulong)token.SlotId * _slotSizeBytes);
-            IntPtr destination = checked((IntPtr)((long)_backing!.BasePointer + (long)byteOffset));
-
-            // 严禁前置调用 device.FlushAndSubmit(surface)：
-            // Skia Ganesh 的 surface.ReadPixels 内部已自动合并 Flush、Staging 拷贝与单次 Fence 等待。
-            // 在 _gate 锁内完成 ReadPixels，防止并发 Dispose 提前 munmap(_backing) 导致写入已释放内存（UAF）。
-            bool ok;
-            try
-            {
-                ok = device.ReadPixels(surface, surfaceInfo, destination, checked((int)PoolInfo.StrideBytes));
-            }
-            catch (Exception error)
-            {
-                QuarantineCore();
-                throw new GpuPreviewException("PreviewReadbackFailed", $"SHM 端口单次 ReadPixels 异常：{error.Message}", innerException: error);
-            }
-
-            if (!ok)
-            {
-                QuarantineCore();
-                throw new GpuPreviewException("PreviewReadbackFailed", $"Skia {device.Info.Backend} 表面向 SHM 槽位 ReadPixels 返回失败。");
-            }
-
-            // 确保像素写入对其他进程只读视图全局可见后再发布 FrameReady 消息。
-            Thread.MemoryBarrier();
-
-            slot.State = SlotState.Ready;
-            return new Lease(this, token);
+            ok = device.ReadPixels(surface, surfaceInfo, destination, checked((int)PoolInfo.StrideBytes));
         }
+        catch (Exception error)
+        {
+            QuarantineCore();
+            throw new GpuPreviewException("PreviewReadbackFailed", $"SHM 端口单次 ReadPixels 异常：{error.Message}", innerException: error);
+        }
+
+        if (!ok)
+        {
+            QuarantineCore();
+            throw new GpuPreviewException("PreviewReadbackFailed", $"Skia {device.Info.Backend} 表面向 SHM 槽位 ReadPixels 返回失败。");
+        }
+
+        // 确保像素写入对其他进程只读视图全局可见后再发布 FrameReady 消息。
+        Thread.MemoryBarrier();
+
+        slot.State = SlotState.Ready;
+        return new Lease(this, token);
     }
 
     private void CancelUncommittedSlot(PreviewFrameToken token)
     {
-        lock (_gate)
+        if (_backing is null || _quarantined) return;
+        Slot slot = _slots[token.SlotId];
+        if (slot.State == SlotState.Writing && slot.CurrentToken == token)
         {
-            if (_backing is null || _quarantined) return;
-            Slot slot = _slots[token.SlotId];
-            if (slot.State == SlotState.Writing && slot.CurrentToken == token)
-            {
-                slot.State = SlotState.Free;
-                slot.CurrentToken = null;
-            }
+            slot.State = SlotState.Free;
+            slot.CurrentToken = null;
         }
     }
 
@@ -353,6 +348,7 @@ internal sealed class ShmPreviewPort : IPreviewPort
             bool drained = IsDrainedCore();
             IShmPoolBacking backing = _backing;
             _backing = null;
+            _surfaces.Dispose();
             backing.Dispose();
             if (!drained)
             {
@@ -372,30 +368,44 @@ internal sealed class ShmPreviewPort : IPreviewPort
         private bool _committed;
         private bool _disposed;
 
-        public SKSurface Surface => _disposed || _committed
-            ? throw new ObjectDisposedException(nameof(FrameTarget))
-            : surface;
+        public SKSurface Surface
+        {
+            get
+            {
+                lock (owner._gate)
+                {
+                    ObjectDisposedException.ThrowIf(_disposed || _committed, this);
+                    return surface;
+                }
+            }
+        }
 
         public ulong FrameSequence => token.FrameSequence;
 
         public PreviewFrameLease Commit()
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_committed) throw new InvalidOperationException("Preview frame target has already been committed.");
-            PreviewFrameLease lease = owner.CommitSlot(device, surface, surfaceInfo, token);
-            _committed = true;
-            surface.Dispose();
-            return lease;
+            lock (owner._gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_committed) throw new InvalidOperationException("Preview frame target has already been committed.");
+                PreviewFrameLease lease = owner.CommitSlot(device, surface, surfaceInfo, token);
+                _committed = true;
+                return lease;
+            }
         }
 
         public void Dispose()
         {
-            if (_disposed) return;
-            _disposed = true;
-            surface.Dispose();
-            if (!_committed)
+            lock (owner._gate)
             {
-                owner.CancelUncommittedSlot(token);
+                if (_disposed) return;
+                _disposed = true;
+                if (_committed && owner._backing is not null && !owner._quarantined)
+                    owner._surfaces.Return(surface, surfaceInfo);
+                else
+                    surface.Dispose();
+                if (!_committed)
+                    owner.CancelUncommittedSlot(token);
             }
         }
     }

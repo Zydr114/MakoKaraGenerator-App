@@ -92,7 +92,7 @@ internal sealed class VulkanGpuFramePool : IDisposable
                     image.SampleCount != 1 || image.ImageLayout != 6 || image.CurrentQueueFamily != queueFamily ||
                     image.Format != 44 || image.ImageTiling != 0 || (image.ImageUsageFlags & 1) == 0)
                     throw new GpuPreviewException("GpuPreviewSourceStateInvalid", "Skia GPU source is not a single-sample BGRA transfer source on this graphics queue.");
-                if (!SkiaGpuBridge.Submit(context.Handle, true))
+                if (!SkiaGpuBridge.Submit(context.Handle, false))
                     throw new GpuPreviewException("GpuPreviewSubmitFailed", "Skia backend image query submission did not complete.");
                 GpuPreviewNative.Source source = new()
                 {

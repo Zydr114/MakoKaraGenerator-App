@@ -28,7 +28,7 @@ internal sealed class GpuPlaybackControl
         ArgumentNullException.ThrowIfNull(state);
         if (state.ControlSeq is < 1 or > MaxSafeInteger || state.Mode is not ("paused" or "playing") ||
             state.MediaTimeUs < 0 || state.ClockMediaTimeUs < 0 || !double.IsFinite(state.Rate) ||
-            state.Rate <= 0 || state.Rate > 4 || state.TargetFps is < 1 or > 30 ||
+            state.Rate <= 0 || state.Rate > 4 || state.TargetFps is < 1 or > 120 ||
             string.IsNullOrEmpty(state.TimelineResetId) || state.TimelineResetId.Length > 128 ||
             !ulong.TryParse(state.SenderMonotonicNs, NumberStyles.None, CultureInfo.InvariantCulture, out ulong ns) ||
             ns.ToString(CultureInfo.InvariantCulture) != state.SenderMonotonicNs)

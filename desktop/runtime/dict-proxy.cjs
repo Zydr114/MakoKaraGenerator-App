@@ -93,7 +93,7 @@ function resolveProxyUrl(targetUrl) {
   return null;
 }
 
-function openConnectTunnel(proxyUrl, targetHost, targetPort, signal) {
+function openConnectTunnel(proxyUrl, targetHost, targetPort, signal, timeout) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new Error('请求已取消。'));
@@ -111,7 +111,7 @@ function openConnectTunnel(proxyUrl, targetHost, targetPort, signal) {
       method: 'CONNECT',
       path: `${targetHost}:${targetPort}`,
       headers,
-      timeout: REQUEST_TIMEOUT_MS,
+      timeout,
     });
     const onAbort = () => {
       req.destroy();
@@ -140,73 +140,53 @@ function openConnectTunnel(proxyUrl, targetHost, targetPort, signal) {
   });
 }
 
-function nodeRequestOnce(targetUrl, signal) {
+function nodeRequestOnce(targetUrl, signal, {
+  method = 'GET', timeout = REQUEST_TIMEOUT_MS, userAgent = USER_AGENT,
+} = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new Error('请求已取消。'));
       return;
     }
     const proxyUrl = resolveProxyUrl(targetUrl);
-    const headers = {
-      'User-Agent': USER_AGENT,
-      Accept: '*/*',
-    };
+    const headers = { 'User-Agent': userAgent, Accept: '*/*' };
+    const requestOptions = { method, headers, timeout, signal };
 
     const launch = async () => {
       let req;
       if (proxyUrl && targetUrl.protocol === 'https:') {
         const targetPort = Number(targetUrl.port) || 443;
-        const tunnelSocket = await openConnectTunnel(proxyUrl, targetUrl.hostname, targetPort, signal);
+        const tunnelSocket = await openConnectTunnel(proxyUrl, targetUrl.hostname, targetPort, signal, timeout);
         const tlsSocket = tls.connect({
           socket: tunnelSocket,
           servername: targetUrl.hostname,
         });
         req = https.request({
+          ...requestOptions,
           hostname: targetUrl.hostname,
           port: targetPort,
           path: `${targetUrl.pathname}${targetUrl.search}`,
-          method: 'GET',
-          headers,
           createConnection: () => tlsSocket,
-          timeout: REQUEST_TIMEOUT_MS,
         });
       } else if (proxyUrl && targetUrl.protocol === 'http:') {
         const proxyClient = proxyUrl.protocol === 'https:' ? https : http;
         req = proxyClient.request({
+          ...requestOptions,
           hostname: proxyUrl.hostname,
           port: proxyUrl.port || (proxyUrl.protocol === 'https:' ? 443 : 80),
           path: targetUrl.toString(),
-          method: 'GET',
           headers: { ...headers, Host: targetUrl.host },
-          timeout: REQUEST_TIMEOUT_MS,
         });
       } else {
         const client = targetUrl.protocol === 'https:' ? https : http;
-        req = client.request(targetUrl, {
-          method: 'GET',
-          headers,
-          timeout: REQUEST_TIMEOUT_MS,
-        });
+        req = client.request(targetUrl, requestOptions);
       }
 
-      const onAbort = () => {
-        req.destroy();
-        reject(new Error('请求已取消。'));
-      };
-      signal?.addEventListener('abort', onAbort, { once: true });
-      req.on('response', (upstreamRes) => {
-        signal?.removeEventListener('abort', onAbort);
-        resolve(upstreamRes);
-      });
+      req.on('response', resolve);
       req.on('timeout', () => {
-        signal?.removeEventListener('abort', onAbort);
-        req.destroy();
-        reject(new Error('下载请求超时。'));
+        req.destroy(new Error('下载请求超时。'));
       });
-      req.on('error', (err) => {
-        signal?.removeEventListener('abort', onAbort);
-        reject(err);
-      });
+      req.on('error', reject);
       req.end();
     };
 
@@ -347,6 +327,7 @@ async function handleDictProxyRequest(req, res, options = {}) {
 
 module.exports = {
   ALLOWED_FILENAMES,
+  nodeRequestOnce,
   validateDictProxyUrl,
   handleDictProxyRequest,
 };

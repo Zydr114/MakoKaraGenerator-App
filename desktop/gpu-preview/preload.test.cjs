@@ -7,9 +7,10 @@ const vm=require('node:vm');
 const {EventEmitter}=require('node:events');
 const turn=()=>new Promise(done=>setImmediate(done));
 async function fixture(options={}){
-  const ipc=new EventEmitter(),pending=[],barrierTimeouts=[];let api,files,boot,receiver,draws=0,releases=0;
+  const ipc=new EventEmitter(),pending=[],barrierTimeouts=[];let api,files,market,boot,receiver,draws=0,releases=0;
   ipc.invoke=async(name,...args)=>{
     if(name.startsWith('mako-files:'))return options.fileInvoke?.(name,...args);
+    if(name.startsWith('mako-market:'))return options.marketInvoke?.(name,...args);
     if(name==='mako-gpu:config')return {mode:'production',performanceDiagnostics:!!options.diagnostics};
     if(name==='mako-gpu:attach')return options.attachResponse?.(...args);
     if(name==='mako-gpu:clock')return {mainMonotonicNs:BigInt(Math.round(performance.now()*1e6)).toString()};
@@ -19,7 +20,7 @@ async function fixture(options={}){
   ipc.send=()=>{};
   const canvas={width:64,height:64,getContext:()=>({clearRect(){},drawImage(){draws++;const end=performance.now()+(options.drawDelayMs??0);while(performance.now()<end){}}})};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'preload.cjs'),'utf8'),{
-    require:name=>{assert.equal(name,'electron');return {contextBridge:{exposeInMainWorld(name,value){if(name==='makoDesktopPreview')api=value;if(name==='makoDesktopFiles')files=value;}},ipcRenderer:ipc,sharedTexture:{setSharedTextureReceiver(value){receiver=value;}},webUtils:options.webUtils};},
+    require:name=>{assert.equal(name,'electron');return {contextBridge:{exposeInMainWorld(name,value){if(name==='makoDesktopPreview')api=value;if(name==='makoDesktopFiles')files=value;if(name==='makoDesktopMarket')market=value;}},ipcRenderer:ipc,sharedTexture:{setSharedTextureReceiver(value){receiver=value;}},webUtils:options.webUtils};},
     window:{addEventListener(_name,callback){boot=callback;}},document:{getElementById:()=>canvas},performance,process:{sandboxed:true,contextIsolated:true,versions:{}},setTimeout:(callback,ms)=>{if(options.manualBarrierTimeout&&ms===1000){barrierTimeouts.push(callback);return 0;}return setTimeout(callback,ms);},clearTimeout,setInterval:()=>0,requestAnimationFrame:callback=>setImmediate(callback),
   });
   await boot();
@@ -29,7 +30,7 @@ async function fixture(options={}){
   const control=(mode='paused')=>({mode,mediaTimeUs:0,rate:1,targetFps:24,timelineResetId:'reset',samplePerformanceMs:performance.now()});
   const barrier=seq=>emit('barrier',{...identity,timelineEpoch:'1',timelineResetId:'reset',minControlSeq:seq});
   const frame=async (seq,extra={})=>receiver({importedSharedTexture:{getVideoFrame:()=>({timestamp:seq,displayWidth:64,displayHeight:64,close(){}}),release(){releases++;}}},{...identity,timelineEpoch:'1',timelineResetId:'reset',controlSeq:seq,frameSeq:seq,slotId:0,slotEpoch:String(seq),timeUs:seq,width:64,height:64,...extra});
-  return {api,files,pending,emit,control,barrier,frame,identity,expireBarrierWait:()=>barrierTimeouts.splice(0).forEach(callback=>callback()),get draws(){return draws;},get releases(){return releases;}};
+  return {api,files,market,ipc,pending,emit,control,barrier,frame,identity,expireBarrierWait:()=>barrierTimeouts.splice(0).forEach(callback=>callback()),get draws(){return draws;},get releases(){return releases;}};
 }
 
 test('desktop file bridge resolves drops through webUtils and forwards file IPC', async () => {
@@ -55,6 +56,36 @@ test('desktop file bridge resolves drops through webUtils and forwards file IPC'
   ]);
   const withoutWebUtils = await fixture();
   await assert.rejects(withoutWebUtils.files.grantDroppedProject(file, options), /拖入文件的路径/);
+});
+
+test('desktop market bridge forwards IPC and subscribes to deep links without exposing the IPC event', async () => {
+  const calls = [];
+  const link = { kind: 'market-install', catalogUrl: 'https://example.com/catalog.json', packageId: 'sparkle', slug: 'sparkle' };
+  const status = { scheme: 'makokara', registered: true };
+  const { market, ipc } = await fixture({
+    marketInvoke: (channel, ...args) => {
+      calls.push([channel, ...args]);
+      return channel === 'mako-market:consume-pending-deep-link' ? link : status;
+    },
+  });
+  assert.ok(Object.isFrozen(market));
+  assert.equal(await market.consumePendingDeepLink(), link);
+  assert.equal(await market.getProtocolStatus(), status);
+  assert.equal(await market.registerProtocol(), status);
+  await market.openExternal(link.catalogUrl);
+  assert.deepEqual(calls, [
+    ['mako-market:consume-pending-deep-link'],
+    ['mako-market:protocol-status'],
+    ['mako-market:register-protocol'],
+    ['mako-market:open-external', link.catalogUrl],
+  ]);
+
+  const received = [];
+  const unsubscribe = market.onDeepLink((...args) => received.push(args));
+  ipc.emit('mako-market:deep-link', { sender: ipc }, link);
+  unsubscribe();
+  ipc.emit('mako-market:deep-link', {}, link);
+  assert.deepEqual(received, [[link]]);
 });
 
 test('unknown hard barrier stays blocked across old applied events and same-reset mode changes',async()=>{
@@ -211,7 +242,7 @@ test('SHM WebGL2 receiver enforces RGBA8+sRGB, deletes immutable texture on resi
   };
   const canvas={width:64,height:64,getContext(kind,attrs){assert.equal(kind,'webgl2');assert.equal(attrs.premultipliedAlpha,true);return fakeGl;},addEventListener(){}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'preload.cjs'),'utf8'),{
-    require:name=>{assert.equal(name,'electron');return {contextBridge:{exposeInMainWorld(_n,v){api=v;}},ipcRenderer:ipc,sharedTexture:undefined};},
+    require:name=>{assert.equal(name,'electron');return {contextBridge:{exposeInMainWorld(name,value){if(name==='makoDesktopPreview')api=value;}},ipcRenderer:ipc,sharedTexture:undefined};},
     window:{addEventListener(_n,cb){boot=cb;}},document:{getElementById:()=>canvas},Uint8Array,performance,process:{sandboxed:true,contextIsolated:true,versions:{}},setTimeout,clearTimeout,setInterval:()=>0,requestAnimationFrame:cb=>setImmediate(cb),
   });
   await boot();
@@ -276,7 +307,7 @@ test('SHM receiver keeps active port open across mako-gpu:detach so queued/pause
   ipc.send=(channel,payload)=>{if(channel==='mako-gpu:error')throw new Error(`Unexpected preload error: ${payload}`);};
   const canvas={width:64,height:64,getContext:()=>null,addEventListener(){}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'preload.cjs'),'utf8'),{
-    require:name=>{assert.equal(name,'electron');return {contextBridge:{exposeInMainWorld(_n,v){api=v;}},ipcRenderer:ipc,sharedTexture:undefined};},
+    require:name=>{assert.equal(name,'electron');return {contextBridge:{exposeInMainWorld(name,value){if(name==='makoDesktopPreview')api=value;}},ipcRenderer:ipc,sharedTexture:undefined};},
     window:{addEventListener(_n,cb){boot=cb;}},document:{getElementById:()=>canvas},Uint8Array,performance,process:{sandboxed:true,contextIsolated:true,versions:{}},setTimeout,clearTimeout,setInterval:()=>0,requestAnimationFrame:cb=>setImmediate(cb),
   });
   await boot();

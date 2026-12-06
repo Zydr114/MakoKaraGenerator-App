@@ -89,6 +89,7 @@ function writeDesktopMetadata(appDir) {
     'GenericName=Karaoke Generator',
     'Comment=Karaoke lyric synchronization, visual styling, and video generator',
     `Exec=${APP_ID} %U`,
+    'MimeType=x-scheme-handler/makokara;',
     `Icon=${APP_ID}`,
     'Terminal=false',
     'Categories=AudioVideo;Audio;Video;',

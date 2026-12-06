@@ -405,6 +405,19 @@ contextBridge.exposeInMainWorld('makoDesktopFiles', Object.freeze({
   revealInFolder: options => ipcRenderer.invoke('mako-files:reveal-in-folder', options),
 }));
 
+contextBridge.exposeInMainWorld('makoDesktopMarket', Object.freeze({
+  consumePendingDeepLink: () => ipcRenderer.invoke('mako-market:consume-pending-deep-link'),
+  onDeepLink: listener => {
+    if (typeof listener !== 'function') throw new TypeError('listener required');
+    const handler = (_event, link) => listener(link);
+    ipcRenderer.on('mako-market:deep-link', handler);
+    return () => ipcRenderer.removeListener('mako-market:deep-link', handler);
+  },
+  getProtocolStatus: () => ipcRenderer.invoke('mako-market:protocol-status'),
+  registerProtocol: () => ipcRenderer.invoke('mako-market:register-protocol'),
+  openExternal: url => ipcRenderer.invoke('mako-market:open-external', url),
+}));
+
 contextBridge.exposeInMainWorld('makoDesktopPreview', Object.freeze({
   previewConfig: () => ipcRenderer.invoke('mako-gpu:config'),
   consumerId: () => ipcRenderer.invoke('mako-gpu:consumer-id'),

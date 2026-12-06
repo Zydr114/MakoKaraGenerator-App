@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import type { ExportFormat, ExportQuality, ProjectSettings } from '../../protocol';
+import type { ExportFormat, ExportQuality, ExportVideoEncoder, ProjectSettings } from '../../protocol';
 import { renderDevice } from '../connection';
 import {
   FORMAT_OPTIONS,
   QUALITY_OPTIONS,
+  VIDEO_ENCODER_OPTIONS,
   blocked,
   readinessChecks,
   timingProblems,
@@ -212,6 +213,7 @@ function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasA
   const caps = exportState.capabilities;
   const formats = FORMAT_OPTIONS.map((o) => ({ value: o.value, label: o.label, description: FORMAT_TEXT[o.value], disabled: !!caps && !caps.formats.includes(o.value) }));
   const qualities = QUALITY_OPTIONS.map((o) => ({ value: o.value, label: o.label, disabled: !!caps?.qualities && !caps.qualities.includes(o.value) }));
+  const encoders = VIDEO_ENCODER_OPTIONS.filter(({ value }) => !caps?.videoEncoders || value === 'auto' || value === 'software' || caps.videoEncoders.includes(value));
   return (
     <Group title="格式">
       <RadioGroup<ExportFormat> label="格式" hideLabel variant="card" value={exportState.format} options={formats} onChange={(v) => store.setFormat(v)} />
@@ -226,6 +228,15 @@ function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasA
         />
         <Switch label="含音轨" checked={props.hasAudio && exportState.includeAudio} disabled={!props.hasAudio} onChange={(v) => store.setIncludeAudio(v)} />
       </div>
+      {exportState.format === 'opaqueMp4' && (
+        <Select<ExportVideoEncoder>
+          label="编码器"
+          labelPlacement="side"
+          value={exportState.videoEncoder ?? 'auto'}
+          options={encoders}
+          onChange={(v) => store.setVideoEncoder(v)}
+        />
+      )}
     </Group>
   );
 }

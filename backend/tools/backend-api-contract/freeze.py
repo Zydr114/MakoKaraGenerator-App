@@ -951,6 +951,11 @@ def generate(metadata):
     extend_package_preview_schemas(schemas, metadata)
     extend_validation_package_schemas(schemas)
 
+    video_encoders = ["auto", "software", "nvenc", "vaapi", "qsv", "amf"]
+    schemas["ExportJobRequest"]["properties"]["videoEncoder"]["anyOf"][0]["enum"] = video_encoders
+    for component in ("BackendExportInputDto", "BackendExportInputDtoRaw"):
+        schemas[component]["properties"]["videoEncoder"]["enum"] = video_encoders
+
     quality_values = ["draft", "standard", "high"]
     for component, field in (("ExportJobRequest", "quality"), ("BackendExportInputDto", "quality"),
                              ("BackendExportInputDtoRaw", "quality"), ("ExportReportDtoRaw", "requestedQuality"),

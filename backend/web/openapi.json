@@ -13549,6 +13549,17 @@
               }
             ],
             "description": "固定执行选择；历史记录缺失/null为未知，禁止推定CPU或GPU；读取旧记录不重跑。"
+          },
+          "videoEncoder": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "software",
+              "nvenc",
+              "vaapi",
+              "qsv",
+              "amf"
+            ]
           }
         },
         "required": [
@@ -13608,6 +13619,17 @@
               }
             ],
             "description": "固定执行选择；历史记录缺失/null为未知，禁止推定CPU或GPU；读取旧记录不重跑。"
+          },
+          "videoEncoder": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "software",
+              "nvenc",
+              "vaapi",
+              "qsv",
+              "amf"
+            ]
           }
         },
         "required": [
@@ -16978,6 +17000,24 @@
               }
             ],
             "description": "严格cpu/gpu；省略/null使用启动时固定默认。GPU失败明确失败，不回退CPU。"
+          },
+          "videoEncoder": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "software",
+                  "nvenc",
+                  "vaapi",
+                  "qsv",
+                  "amf"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -17477,6 +17517,12 @@
             "minimum": -9223372036854775808,
             "maximum": 9223372036854775807,
             "description": "宿主资源策略的可选限额；未施加该维度限额时响应省略此字段，客户端不得补成固定短片门槛。"
+          },
+          "videoEncoders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [

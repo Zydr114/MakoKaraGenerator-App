@@ -60,9 +60,14 @@ public static class WorkerExportContract
         byte[] snapshot = bytes[(HeaderBytes + metaLength)..].ToArray();
         return new(id, metadata, snapshot, WorkerProtocol.ComputeSha256(snapshot));
     }
+    /// <summary>验证导出请求及 Worker 元数据共用的视频编码器选项。</summary>
+    public static bool IsValidVideoEncoder(string? value) =>
+        value is null or "auto" or "software" or "nvenc" or "vaapi" or "qsv" or "amf";
+
     public static void ValidateMetadata(WorkerExportMetadata metadata, bool capabilities)
     {
         if (metadata is null || metadata.Quality is not ("draft" or "standard" or "high") || !BackendSnapshotProfiles.IsExportSupported(metadata.CodecProfile)
+            || !IsValidVideoEncoder(metadata.VideoEncoder)
             || !PathValue(metadata.FfmpegPath) || !PathValue(metadata.FfprobePath) || metadata.Format is not ("opaqueMp4" or "transparentProRes4444")
             || capabilities && (metadata.CandidatePath is not null || metadata.Audio is not null || metadata.IncludeAudio || metadata.ExecutionProfile != ExecutionProfile)
             || !capabilities && (!PathValue(metadata.CandidatePath) || metadata.IncludeAudio != (metadata.Audio is not null))
@@ -233,7 +238,8 @@ public static class WorkerExportContract
 }
 public sealed record WorkerExportMetadata(string ExecutionProfile, string CodecProfile, string Format, bool IncludeAudio,
     string? CandidatePath, WorkerExportAudioGrant? Audio, string FfmpegPath, string FfprobePath, string Quality = "standard",
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkerExportResourcePolicy? ResourcePolicy = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkerExportResourcePolicy? ResourcePolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoEncoder = null);
 public sealed record WorkerExportAudioGrant(string Path, long Size, string Sha256,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AudioProfile = null);
 public sealed record WorkerExportInput(Guid TaskId, WorkerExportMetadata Metadata, byte[] SnapshotBytes, string SourceSha256);
@@ -241,4 +247,5 @@ public sealed record WorkerExportReportExpectation(string Format, bool IncludeAu
     int FrameRateNumerator, int FrameRateDenominator, int TotalFrames, long VideoDurationUs, string? AudioProfile = null,
     string Quality = "standard", WorkerExportResourcePolicy? ResourcePolicy = null);
 public sealed record WorkerExportCapabilitiesDto(bool GuardAvailable, bool OpaqueMp4, bool TransparentProRes4444, string? FailureCode = null,
-    string? EngineIdentity = null, string[]? SourceProfiles = null, string[]? AudioProfiles = null, string[]? ExecutionProfiles = null);
+    string? EngineIdentity = null, string[]? SourceProfiles = null, string[]? AudioProfiles = null, string[]? ExecutionProfiles = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? VideoEncoders = null);

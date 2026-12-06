@@ -109,6 +109,7 @@ internal static class StaticExportTask
             ExportReport original = await new VideoExporter(new NoFallbackPipeline(), probe, encoder, strict).ExportAsync(project,
                 new() { OutputPath = metadata.CandidatePath!, IncludeAudio = metadata.IncludeAudio, Overwrite = false,
                     Format = metadata.Format == "opaqueMp4" ? ExportVideoFormat.OpaqueMp4 : ExportVideoFormat.TransparentProRes4444,
+                    VideoEncoder = ParseVideoEncoder(metadata.VideoEncoder),
                     Quality = Quality(metadata.Quality), RenderQuality = RenderQuality.Final, Timeout = metadata.ResourcePolicy?.OperationTimeoutSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : Timeout.InfiniteTimeSpan,
                     AudioEncodingPlanOverride = compressedAudio ? CompressedAudioEncodingPlan(metadata.Format) : null,
                     NormalizeAudioDuration = metadata.IncludeAudio, FallbackWarnings = false },
@@ -283,6 +284,17 @@ internal static class StaticExportTask
     private static ExportQuality Quality(string quality) => quality switch
     {
         "draft" => ExportQuality.Draft, "standard" => ExportQuality.Standard, "high" => ExportQuality.High,
+        _ => throw Fail("WorkerExportInputRejected"),
+    };
+
+    private static ExportVideoEncoder ParseVideoEncoder(string? encoder) => encoder switch
+    {
+        null or "auto" => ExportVideoEncoder.Auto,
+        "software" => ExportVideoEncoder.Software,
+        "nvenc" => ExportVideoEncoder.Nvenc,
+        "vaapi" => ExportVideoEncoder.Vaapi,
+        "qsv" => ExportVideoEncoder.Qsv,
+        "amf" => ExportVideoEncoder.Amf,
         _ => throw Fail("WorkerExportInputRejected"),
     };
 
@@ -618,13 +630,16 @@ internal static class StaticExportTask
             StaticAudioAnalysisTask.RequireTools(await ToolAsync(metadata.FfmpegPath, ["-hide_banner", "-decoders"], token).ConfigureAwait(false), ["pcm_s16le", "mp3", "flac", "aac", "vorbis", "opus"], decoders: true);
             StaticAudioAnalysisTask.RequireTools(await ToolAsync(metadata.FfprobePath, ["-hide_banner", "-demuxers"], token).ConfigureAwait(false), ["wav", "mp3", "flac", "aac", "mov", "ogg"]);
             bool pcm = encoders.Contains("pcm_s16le", StringComparison.Ordinal);
-            return new(true, pcm && encoders.Contains("libx264", StringComparison.Ordinal) && encoders.Contains(" aac ", StringComparison.Ordinal),
+            bool libx264 = encoders.Contains("libx264", StringComparison.Ordinal);
+            var working = await HardwareEncoderProbe.ProbeWorkingAsync(metadata.FfmpegPath, token).ConfigureAwait(false);
+            return new(true, pcm && libx264 && encoders.Contains(" aac ", StringComparison.Ordinal),
                 pcm && encoders.Contains("prores_ks", StringComparison.Ordinal), EngineIdentity: StaticProjectSnapshotCodec.EngineIdentity,
                 SourceProfiles: [BackendSnapshotProfiles.StaticLyricsScene, BackendSnapshotProfiles.StaticLyricsSceneAnalysis, BackendSnapshotProfiles.StaticLyricsScenePresets,
                     BackendSnapshotProfiles.PackageLyricsScene, BackendSnapshotProfiles.PackageLyricsScenePresets, ProjectRuntimeInputCodec.Profile],
                 AudioProfiles: [BackendAudioInputProfiles.Pcm16Wave, BackendAudioInputProfiles.Mp3, BackendAudioInputProfiles.Flac,
                     BackendAudioInputProfiles.Aac, BackendAudioInputProfiles.Mov, BackendAudioInputProfiles.Ogg],
-                ExecutionProfiles: [WorkerExportContract.ExecutionProfile, WorkerExportContract.CompressedExecutionProfile]);
+                ExecutionProfiles: [WorkerExportContract.ExecutionProfile, WorkerExportContract.CompressedExecutionProfile],
+                VideoEncoders: working.Count == 0 && libx264 ? ["software"] : [.. working.Select(encoder => encoder.ToString().ToLowerInvariant())]);
         }
         catch (Exception failure) when (failure is IOException or System.ComponentModel.Win32Exception)
         { return new(true, false, false, "WorkerExportToolUnavailable", StaticProjectSnapshotCodec.EngineIdentity,

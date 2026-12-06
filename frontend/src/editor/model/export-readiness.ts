@@ -1,7 +1,7 @@
 // 导出准备检查（W5 设计 §2.3）：由设置、摘要、资源、歌词和导出能力算出每一项检查，以及总帧数与正式验证的默认帧数。
 // 纯函数，不依赖 React。歌词时间按后端的导出领域检查重算（G29：后端拒绝时不说是哪句），规则见 ProjectValidator。
 
-import type { ExportCapabilities, ExportFormat, ExportQuality, LyricBranchRole, LyricBranchTimingMode, ProjectResource } from '../../protocol';
+import type { ExportCapabilities, ExportFormat, ExportQuality, ExportVideoEncoder, LyricBranchRole, LyricBranchTimingMode, ProjectResource } from '../../protocol';
 import type { EditorLine } from './lyrics';
 import { formatBytes, resourceStatusText, resourceUsable } from './media';
 import { formatFrameRate } from './settings';
@@ -32,6 +32,15 @@ export const QUALITY_OPTIONS: { value: ExportQuality; label: string }[] = [
   { value: 'draft', label: '草稿' },
   { value: 'standard', label: '标准' },
   { value: 'high', label: '高' },
+];
+
+export const VIDEO_ENCODER_OPTIONS: { value: ExportVideoEncoder; label: string }[] = [
+  { value: 'auto', label: '自动（优先硬件）' },
+  { value: 'nvenc', label: 'NVIDIA NVENC' },
+  { value: 'vaapi', label: 'AMD/Intel VAAPI' },
+  { value: 'amf', label: 'AMD AMF' },
+  { value: 'qsv', label: 'Intel QSV' },
+  { value: 'software', label: '软件编码（x264）' },
 ];
 
 export function formatLabel(format: string): string {

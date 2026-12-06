@@ -8,10 +8,10 @@ public sealed record BackendExportAudioGrant(string Path, long Size, string Sha2
     string AudioProfile = BackendAudioInputProfiles.Pcm16Wave);
 /// <summary>一个Host拥有的独有候选输出；不能作为已公开提交的文件。</summary>
 public sealed record BackendExportExecutionInput(string Format, bool IncludeAudio, string CandidatePath, BackendExportAudioGrant? Audio, string Quality = "standard", WorkerExportResourcePolicy? ResourcePolicy = null,
-    ReadOnlyMemory<byte> RuntimeSource = default);
+    ReadOnlyMemory<byte> RuntimeSource = default, string? VideoEncoder = null);
 /// <summary>来自真实独立Worker及固定工具的部署能力，不由HTTP指定。</summary>
 public sealed record BackendExportCapabilities(bool GuardAvailable, bool OpaqueMp4, bool TransparentProRes4444, string? FailureCode = null,
-    string[]? AudioProfiles = null, string[]? ExecutionProfiles = null, string[]? SourceProfiles = null);
+    string[]? AudioProfiles = null, string[]? ExecutionProfiles = null, string[]? SourceProfiles = null, string[]? VideoEncoders = null);
 /// <summary>独立Worker导出的中立接口；返回前所有运行资源及进程均已排水。</summary>
 public interface IBackendExportExecutor
 {

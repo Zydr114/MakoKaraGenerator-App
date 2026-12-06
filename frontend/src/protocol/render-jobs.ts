@@ -39,6 +39,9 @@ export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 export const EXPORT_QUALITIES = ['draft', 'standard', 'high'] as const;
 export type ExportQuality = (typeof EXPORT_QUALITIES)[number];
 
+export const EXPORT_VIDEO_ENCODERS = ['auto', 'software', 'nvenc', 'vaapi', 'qsv', 'amf'] as const;
+export type ExportVideoEncoder = (typeof EXPORT_VIDEO_ENCODERS)[number];
+
 /**
  * GET /api/v1/export-capabilities。限制类字段省略（或 null）表示部署没有施加这一维度的限制。
  * 支持一种格式不代表另一种也可用；以 formats 为准。
@@ -52,6 +55,7 @@ export interface ExportCapabilities {
   /** 省略 quality 时的默认档位。 */
   quality: string;
   qualities?: string[];
+  videoEncoders?: string[];
   renderQuality: string;
   maxFrames?: number | null;
   maxDurationUs?: Micros | null;
@@ -94,6 +98,7 @@ export interface ExportJobInput {
   format?: ExportFormat;
   /** 省略为 standard。 */
   quality?: ExportQuality;
+  videoEncoder?: ExportVideoEncoder | null;
   /** 省略为 true；工程没有音频时必须为 false。 */
   includeAudio?: boolean;
   /** 省略或 null 用启动默认；任务登记时固定。 */
@@ -123,6 +128,7 @@ export interface ExportJobInputSnapshot {
   format: string;
   includeAudio: boolean;
   quality: ExportQuality;
+  videoEncoder?: ExportVideoEncoder | null;
   audio?: { assetId: string; sizeBytes: number; sha256: string; audioProfile?: string } | null;
   executionProfile?: string;
   taskProfile?: string;

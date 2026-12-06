@@ -12,6 +12,7 @@ import {
   type ExportFormat,
   type ExportQuality,
   type ExportReport,
+  type ExportVideoEncoder,
   type JobResponse,
   type JobSummary,
   type PreviewSize,
@@ -59,6 +60,7 @@ export interface ExportState {
   capabilitiesError?: string;
   format: ExportFormat;
   quality?: ExportQuality;
+  videoEncoder?: ExportVideoEncoder;
   includeAudio: boolean;
   /** 编排里各来源的动画策略（按修订读；后端没有编排读取时为空）。 */
   policies?: { revision: Revision; byBranch: Record<string, string | null | undefined> };
@@ -76,7 +78,7 @@ export interface ExportState {
 export const ORCHESTRATION_READ = 'project-sessions.orchestration.read';
 
 export class ExportStore {
-  readonly state$ = new ObservableValue<ExportState>({ format: 'opaqueMp4', includeAudio: true });
+  readonly state$ = new ObservableValue<ExportState>({ format: 'opaqueMp4', videoEncoder: 'auto', includeAudio: true });
   private readonly abort = new AbortController();
   private thumbnailAbort: AbortController | undefined;
   private policiesRevision: Revision | undefined;
@@ -117,6 +119,10 @@ export class ExportStore {
     });
     const caps = exportCaps.status === 'fulfilled' ? exportCaps.value : undefined;
     if (caps && this.state.quality === undefined) this.patch({ quality: isQuality(caps.quality) ? caps.quality : 'standard' });
+    const { videoEncoder } = this.state;
+    if (caps?.videoEncoders && videoEncoder && videoEncoder !== 'auto' && videoEncoder !== 'software' && !caps.videoEncoders.includes(videoEncoder)) {
+      this.setVideoEncoder('auto');
+    }
   }
 
   setFormat(format: ExportFormat): void {
@@ -125,6 +131,10 @@ export class ExportStore {
 
   setQuality(quality: ExportQuality): void {
     this.patch({ quality });
+  }
+
+  setVideoEncoder(videoEncoder: ExportVideoEncoder): void {
+    this.patch({ videoEncoder });
   }
 
   setIncludeAudio(includeAudio: boolean): void {
@@ -207,9 +217,15 @@ export class ExportStore {
   }
 
   async startExport(includeAudio: boolean): Promise<void> {
-    const { format, quality } = this.state;
+    const { format, quality, videoEncoder } = this.state;
     await this.start('export', () =>
-      this.client.projects.exportVideo(this.session.projectSessionId, { format, includeAudio, ...(quality ? { quality } : {}), ...renderBackendField(this.device) }),
+      this.client.projects.exportVideo(this.session.projectSessionId, {
+        format,
+        includeAudio,
+        ...(quality ? { quality } : {}),
+        ...(format === 'opaqueMp4' && videoEncoder ? { videoEncoder } : {}),
+        ...renderBackendField(this.device),
+      }),
     );
   }
 

@@ -79,7 +79,8 @@ public sealed class WorkerBackendExportExecutor : IBackendExportExecutor,
         string profile = BackendSnapshotProfiles.StaticLyricsScene) => new(WorkerExportContract.GetExecutionProfile(capabilities ? null : input.Audio?.AudioProfile),
         profile, input.Format, capabilities ? false : input.IncludeAudio, capabilities ? null : input.CandidatePath,
         capabilities || input.Audio is null ? null : new(input.Audio.Path, input.Audio.Size, input.Audio.Sha256,
-            input.Audio.AudioProfile == BackendAudioInputProfiles.Pcm16Wave ? null : input.Audio.AudioProfile), _ffmpeg, _ffprobe, input.Quality, input.ResourcePolicy ?? _resourcePolicy);
+            input.Audio.AudioProfile == BackendAudioInputProfiles.Pcm16Wave ? null : input.Audio.AudioProfile), _ffmpeg, _ffprobe,
+        input.Quality, input.ResourcePolicy ?? _resourcePolicy, input.VideoEncoder);
     public Task<BackendExportCapabilities> ProbeAsync(CancellationToken cancellationToken = default)
         => ProbeAsync(null, cancellationToken);
 
@@ -109,7 +110,7 @@ public sealed class WorkerBackendExportExecutor : IBackendExportExecutor,
                 return new(false, false, false, "WorkerExportProfileMismatch", [], []);
             Volatile.Write(ref _sourceProfiles, [.. value.SourceProfiles]);
             return new(value.GuardAvailable, value.OpaqueMp4, value.TransparentProRes4444, value.FailureCode,
-                value.AudioProfiles, value.ExecutionProfiles, [.. value.SourceProfiles]);
+                value.AudioProfiles, value.ExecutionProfiles, [.. value.SourceProfiles], value.VideoEncoders);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (RenderSessionFailureException failure) when (cancellationToken.IsCancellationRequested)

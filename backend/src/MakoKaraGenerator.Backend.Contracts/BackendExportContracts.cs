@@ -4,7 +4,8 @@ namespace MakoKaraGenerator.Backend.Contracts;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ExportJobRequest(string ExpectedRevision, string Format = "opaqueMp4", bool IncludeAudio = true,
-    RequestMetadataDto? Metadata = null, string Quality = "standard", string? RenderBackend = null);
+    RequestMetadataDto? Metadata = null, string Quality = "standard", string? RenderBackend = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoEncoder = null);
 
 public sealed record ExportReportDto(string Format, bool AudioIncluded, int ExpectedFrames, int DecodedFrames,
     int FramesWritten, int DroppedFrames, int FailedFrames, int Width, int Height,
@@ -26,7 +27,8 @@ public sealed record BackendExportInputDto(string Format, bool IncludeAudio, Bac
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TaskProfile = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BaseSourceProfile = null,
     string Quality = "standard",
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RenderBackend = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RenderBackend = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoEncoder = null);
 public sealed record BackendExportArtifactReferenceDto(string ArtifactId, string ContentType, long SizeBytes, string Sha256);
 public sealed record ExportJobResultDto(BackendExportArtifactReferenceDto Artifact, BackendJobReportReferenceDto Report,
     int FallbackDiagnosticCount = 0);
@@ -45,7 +47,8 @@ public sealed record ExportTaskCapabilitiesDto(bool Enabled, string SourceProfil
     string? MaxCompressedAudioDurationUs = null,
     string CompressedAudioDurationBasis = WorkerExportContract.CompressedAudioDurationBasis,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ImageTaskProfile = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? ImageBaseProfiles = null, string[]? Qualities = null, long? MaxAudioBytes = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? ImageBaseProfiles = null, string[]? Qualities = null, long? MaxAudioBytes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? VideoEncoders = null);
 
 public sealed record ExportFailureReportDto(string Kind, string FailureCode, BackendJobInputDto Source,
     BackendExportInputDto Input, BackendDiagnosticDto[] Diagnostics);

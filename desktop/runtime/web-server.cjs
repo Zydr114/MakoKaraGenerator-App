@@ -6,6 +6,7 @@ const fsp = require('node:fs/promises');
 const { createServer } = require('node:http');
 const path = require('node:path');
 const { handleDictProxyRequest } = require('./dict-proxy.cjs');
+const { handleMarketProxyRequest } = require('./market-proxy.cjs');
 const privateFs = require('./private-fs.cjs');
 
 const MIME_TYPES = Object.freeze({
@@ -32,6 +33,7 @@ async function startStaticWebServer(options) {
   const allowFallbackPort = options.allowFallbackPort ?? false;
   const getBootstrap = options.getBootstrap;
   const dictFetch = options.dictFetch;
+  const marketFetch = options.marketFetch ?? dictFetch;
 
   let actualPort = requestedPort;
   let allowedHosts = new Set([`127.0.0.1:${actualPort}`, `localhost:${actualPort}`]);
@@ -65,14 +67,17 @@ async function startStaticWebServer(options) {
         }));
         return;
       }
-      if (pathname === '/__mako/dict-proxy') {
+      if (pathname === '/__mako/dict-proxy' || pathname === '/__mako/market-proxy') {
+        const market = pathname === '/__mako/market-proxy';
         res.setHeader('Cache-Control', 'no-store');
         const sameOrigin = req.headers.origin === undefined || req.headers.origin === `http://${req.headers.host}`;
-        if (req.method !== 'GET' || req.headers['sec-fetch-site'] !== 'same-origin' || !sameOrigin) {
+        const allowedMethod = req.method === 'GET' || (market && req.method === 'HEAD');
+        if (!allowedMethod || req.headers['sec-fetch-site'] !== 'same-origin' || !sameOrigin) {
           res.writeHead(403).end();
           return;
         }
-        await handleDictProxyRequest(req, res, { fetchImpl: dictFetch });
+        if (market) await handleMarketProxyRequest(req, res, { fetchImpl: marketFetch });
+        else await handleDictProxyRequest(req, res, { fetchImpl: dictFetch });
         return;
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') {

@@ -1,8 +1,7 @@
-// 样式库页（整体设计 §5.5.1，W3 设计 §2.4、§2.5，W7 设计 §2.3，界面改版 §3.6）：左栏是模板或效果组件列表，
-// 中栏（幕后区）是固定样本上的试样画布（G17，W4 设计 §9.2），草稿改动后跟着变；右栏是选中项的编辑。
+// 样式库页：左栏切换模板、效果组件和在线市场；中栏显示固定样本的试样或市场预览，右栏显示选中项的编辑与详情。
 // 内置模板只读，“复制并编辑”到我的模板；我的模板按完整定义编辑，含效果的也可以。
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EffectPackageInspectResponse, FullTemplateDefinition, ScriptConfigurationSummary, TemplateKind, TemplateLibraryId, TemplateMaterialSlot, TemplateSummary } from '../../protocol';
 import { definitionIssues, issueWhereText, shortRevision, staticDefinition } from '../model/full-template';
 import { resolveChoice } from '../model/render-device';
@@ -22,7 +21,10 @@ import { Tabs } from '../ui/Tabs';
 import { client, renderDevice, templateTransfers } from '../connection';
 import { Group, Note, ReadError } from '../workspace/panel';
 import { WorkLayout } from '../workspace/WorkLayout';
-import { COMPONENT_LIBRARY_FEATURE, type ComponentLibraryStore } from './component-library-store';
+import { installedPackagesMap } from '../market/market-installer';
+import { MarketDetailPane, MarketListPane, MarketPreviewStage } from '../market/MarketPane';
+import type { MarketStore } from '../market/market-store';
+import type { ComponentLibraryStore } from './component-library-store';
 import type { AuthorDraftStore } from './author-draft-store';
 import type { DraftConfigEditor } from './draft-config-editor';
 import { ComponentDetail, ComponentList, useComponentImport, type DetailProps } from './ComponentsPane';
@@ -61,16 +63,23 @@ export async function confirmDiscardTemplate(store: TemplateLibraryStore): Promi
 type NameDialog = { action: 'copy'; libraryId: TemplateLibraryId; templateId: string; initial: string } | { action: 'rename'; templateId: string; initial: string };
 
 /** 左栏页签（W8 设计 §2.2）：只是界面状态，在本标签页里记住上次选的。 */
-type Section = 'templates' | 'components';
-const SECTIONS: readonly { value: Section; label: string }[] = [
+export type LibrarySection = 'templates' | 'components' | 'market';
+export interface LibrarySectionRequest {
+  section: LibrarySection;
+  seq: number;
+}
+const SECTIONS: readonly { value: LibrarySection; label: string }[] = [
   { value: 'templates', label: '模板' },
   { value: 'components', label: '效果组件' },
+  { value: 'market', label: '在线市场' },
 ];
+const SECTIONS_WITHOUT_COMPONENTS = SECTIONS.filter(({ value }) => value !== 'components');
 const SECTION_KEY = 'mako.library-section';
 
-function storedSection(): Section {
+function storedSection(): LibrarySection {
   try {
-    return sessionStorage.getItem(SECTION_KEY) === 'components' ? 'components' : 'templates';
+    const saved = sessionStorage.getItem(SECTION_KEY);
+    return SECTIONS.find(({ value }) => value === saved)?.value ?? 'templates';
   } catch {
     return 'templates';
   }
@@ -87,18 +96,24 @@ export interface LibraryReturnBar {
 export function LibraryPage(props: {
   store: TemplateLibraryStore;
   components: ComponentLibraryStore;
+  componentsAvailable: boolean;
   drafts: AuthorDraftStore;
   thumbnails: TemplateThumbnails;
+  market: MarketStore;
+  requestedSection?: LibrarySectionRequest | undefined;
+  onSectionRequestHandled?: (seq: number) => void;
+  onManageMarketSources?: () => void;
   returnBar?: LibraryReturnBar | undefined;
 }) {
-  const { store, components, drafts, thumbnails } = props;
+  const { store, components, componentsAvailable, drafts, thumbnails, market, requestedSection, onSectionRequestHandled } = props;
   const workshop = useTemplateWorkshop();
   const state = useObservable(store.state$);
   const componentState = useObservable(components.state$);
   const draftsState = useObservable(drafts.state$);
-  const [componentsAvailable, setComponentsAvailable] = useState<boolean>();
+  const marketState = useObservable(market.state$);
   const [chosenSection, setChosenSection] = useState(storedSection);
-  const section: Section = componentsAvailable ? chosenSection : 'templates';
+  const section = chosenSection === 'components' && !componentsAvailable ? 'templates' : chosenSection;
+  const handledSectionRequest = useRef<number>(undefined);
   const componentImport = useComponentImport(components, componentState.busy);
   const [query, setQuery] = useState('');
   const [componentQuery, setComponentQuery] = useState('');
@@ -112,10 +127,6 @@ export function LibraryPage(props: {
   useEffect(() => {
     void store.load();
     templateTransfers.features().then(setFeatures, () => setFeatures({ canExport: false, canImport: false }));
-    client.capabilities().then(
-      ({ features }) => setComponentsAvailable(features.includes(COMPONENT_LIBRARY_FEATURE)),
-      () => setComponentsAvailable(false),
-    );
   }, [store]);
   useEffect(() => {
     // 模板效果来源名称与选择器也消费组件库，不必先打开“效果组件”页签。
@@ -134,9 +145,13 @@ export function LibraryPage(props: {
     if (components.state.status === 'idle') void components.load();
     if (drafts.state.status === 'idle') void drafts.load();
   }, [section, components, drafts]);
+  useEffect(() => {
+    if (section === 'market' && market.state.status === 'idle') void market.load();
+  }, [section, market]);
   // 效果组件页签里，撤销与重做归选中草稿的配置页签。
   useLibraryKeys(store, () => {
-    if (section !== 'components') return undefined;
+    if (section === 'templates') return undefined;
+    if (section === 'market') return null;
     const selection = componentState.selection;
     // 撤销与重做只交给配置页签；源码页签的撤销在编辑器里。
     return selection?.kind === 'draft' && drafts.tab(selection.draftId) === 'config' ? (drafts.configEditor(selection.draftId) ?? null) : null;
@@ -155,9 +170,9 @@ export function LibraryPage(props: {
   };
 
   /** 离开模板页签时，模板草稿的未保存修改沿用 W7 的确认（确认后放弃）。 */
-  const switchSection = async (next: Section) => {
+  const switchSection = useCallback(async (next: LibrarySection) => {
     if (next === section) return;
-    if (next === 'components') {
+    if (section === 'templates') {
       if (!(await confirmDiscardTemplate(store))) return;
       store.discardDraft();
     }
@@ -167,7 +182,15 @@ export function LibraryPage(props: {
     } catch {
       // 存不下时只是下次不记得。
     }
-  };
+  }, [section, store]);
+
+  useEffect(() => {
+    if (!requestedSection || handledSectionRequest.current === requestedSection.seq) return;
+    handledSectionRequest.current = requestedSection.seq;
+    onSectionRequestHandled?.(requestedSection.seq);
+    if (requestedSection.section === 'components') setComponentQuery('');
+    void switchSection(requestedSection.section);
+  }, [requestedSection, onSectionRequestHandled, switchSection]);
 
   const remove = async (summary: TemplateSummary) => {
     const ok = await confirmAction({
@@ -181,11 +204,15 @@ export function LibraryPage(props: {
 
   const selectedDraft = section === 'components' && componentState.selection?.kind === 'draft' ? componentState.selection.draftId : undefined;
   const wide = selectedDraft !== undefined && drafts.tab(selectedDraft) === 'source';
-  const notice = section === 'components' ? (draftsState.notice ?? componentState.notice) : state.notice;
+  const notice = section === 'market' ? marketState.notice : section === 'components' ? (draftsState.notice ?? componentState.notice) : state.notice;
   const componentImportDisabled = componentState.status !== 'ready' || componentState.busy || componentImport.importing;
+  const installed = useMemo(() => installedPackagesMap(componentState.configurations), [componentState.configurations]);
+  const marketPackage = marketState.catalog?.packages.find(({ slug }) => slug === marketState.selectedSlug);
 
   const list =
-    section === 'components' ? (
+    section === 'market' ? (
+      <MarketListPane market={market} state={marketState} installed={installed} onManageSources={props.onManageMarketSources} />
+    ) : section === 'components' ? (
       <>
         <div className="ltools">
           <TextField label="搜索效果组件" labelPlacement="none" size="sm" icon="search" placeholder="搜索效果组件" value={componentQuery} onChange={setComponentQuery} className="library-search" />
@@ -246,27 +273,38 @@ export function LibraryPage(props: {
           label: '样式库',
           content: (
             <div className="library-list" {...(section === 'components' ? packageDropHandlers(componentImportDisabled, componentImport.pick) : {})}>
-              {componentsAvailable && (
-                <div className="lseg">
-                  <Segmented label="样式库内容" size="sm" stretch value={section} options={SECTIONS} onChange={(next) => void switchSection(next)} className="library-sections" />
-                </div>
-              )}
+              <div className="lseg">
+                <Segmented label="样式库内容" size="sm" stretch value={section} options={componentsAvailable ? SECTIONS : SECTIONS_WITHOUT_COMPONENTS}
+                  onChange={(next) => void switchSection(next)} className="library-sections" />
+              </div>
               {list}
             </div>
           ),
         }}
-        center={
+        center={section === 'market' ? (
+          <MarketPreviewStage key={`${marketState.sourceId}/${marketPackage?.slug ?? ''}`} pkg={marketPackage} />
+        ) : (
           <section className="stage-canvas library-canvas">
             <div className="library-stage" ref={setStage} />
             <p className="library-stage-empty">{section === 'components' ? '选中效果组件或草稿后，在这里看固定样本上的试样。' : '选中模板后，在这里看固定样本上的试样。'}</p>
           </section>
-        }
+        )}
         right={{
-          label: section === 'components' ? '组件详情' : '模板编辑',
+          label: section === 'market' ? '市场详情' : section === 'components' ? '组件详情' : '模板编辑',
           width: wide ? SOURCE_PANEL_WIDTH : undefined,
           content: (
             <div className="library-detail">
-              {section === 'components' ? (
+              {section === 'market' ? (
+                <MarketDetailPane market={market} state={marketState} pkg={marketPackage} components={components}
+                  componentsAvailable={componentsAvailable && componentState.status !== 'failed'}
+                  componentsBusy={componentState.status !== 'ready' || componentState.busy || componentImport.importing}
+                  installedId={marketPackage && installed.get(marketPackage.packageId)?.[0]?.configurationId}
+                  onViewInstalled={(id) => {
+                    setComponentQuery('');
+                    void components.select(id);
+                    void switchSection('components');
+                  }} />
+              ) : section === 'components' ? (
                 <ComponentPane store={components} state={componentState} drafts={drafts} draftsState={draftsState} templates={store} workshop={workshop} />
               ) : (
                 <TemplateDetail
@@ -287,7 +325,9 @@ export function LibraryPage(props: {
           <footer className="status-bar">
             <span className={`notice notice-${notice?.level ?? 'none'}`}>{notice?.message ?? '就绪'}</span>
             <span className="status-facts">
-              {section === 'components'
+              {section === 'market'
+                ? `市场效果包 ${marketState.catalog?.totalCount ?? 0} 个`
+                : section === 'components'
                 ? componentState.busy
                   ? '正在写入组件库…'
                   : `效果组件 ${componentState.configurations?.length ?? 0} 个`

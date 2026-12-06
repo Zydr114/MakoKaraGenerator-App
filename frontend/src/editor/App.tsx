@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ObservableValue } from '../client';
 import { AppearancePage, type EditCopyRequest, type ReturnTrial } from './appearance/AppearancePage';
 import { AppearanceStore } from './appearance/appearance-store';
@@ -7,23 +7,26 @@ import { client, renderDevice, useConnection } from './connection';
 import { ExportPage } from './export/ExportPage';
 import { ExportStore } from './export/export-store';
 import { Home } from './home/Home';
-import { confirmDiscardTemplate, LibraryPage } from './library/LibraryPage';
+import { confirmDiscardTemplate, LibraryPage, type LibrarySection, type LibrarySectionRequest } from './library/LibraryPage';
 import { AuthorDraftStore } from './library/author-draft-store';
-import { ComponentLibraryStore } from './library/component-library-store';
+import { COMPONENT_LIBRARY_FEATURE, ComponentLibraryStore, selectedComponent } from './library/component-library-store';
 import { TemplateLibraryStore } from './library/template-library-store';
 import { TemplateThumbnails } from './library/template-thumbnails';
+import { DeepLinkInstallDialog } from './market/DeepLinkInstallDialog';
+import { MarketStore } from './market/market-store';
+import type { MarketDeepLinkInstallRequest } from './market/market-types';
 import { OrchestrationPage } from './orchestration/OrchestrationPage';
 import { OrchestrationStore } from './orchestration/orchestration-store';
 import { EditorSession, errorText, type EditorState } from './session/editor-session';
 import { SettingsDrawer } from './settings/SettingsDrawer';
 import { AboutDialog } from './shell/AboutDialog';
 import { AppBar, type EditPage, type Page } from './shell/AppBar';
-import { AppSettings } from './shell/AppSettings';
+import { AppSettings, type AppSettingsTab } from './shell/AppSettings';
 import type { CheckFix, SettingsGroup } from './model/export-readiness';
 import { closeProject, currentClientId, saveProjectByHandle } from './session/project-files';
 import { flushDesktopPreviewOperations, suspendProjectPreviewForClose } from './preview/gpu-preview-controller';
 import { askCloseUnsaved, DialogHost } from './ui/dialogs';
-import { ToastHost } from './ui/feedback';
+import { toast, ToastHost } from './ui/feedback';
 import { useObservableSelector } from './ui/hooks';
 import { Workspace } from './workspace/Workspace';
 
@@ -40,6 +43,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsFocus, setSettingsFocus] = useState<SettingsGroup>();
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
+  const [appSettingsTab, setAppSettingsTab] = useState<AppSettingsTab>();
   const [aboutOpen, setAboutOpen] = useState(false);
   /** 进导出页之前的编辑页，“返回编辑”回到这里。 */
   const [editPage, setEditPage] = useState<EditPage>('lyrics');
@@ -50,11 +54,64 @@ export function App() {
   const [library] = useState(() => new TemplateLibraryStore(client));
   const [components] = useState(() => new ComponentLibraryStore(client));
   const [drafts] = useState(() => new AuthorDraftStore(client, components, renderDevice));
+  const [market] = useState(() => new MarketStore());
+  const marketInstalling = useObservableSelector(market.state$, (state) => state.installingSlugs.size > 0);
+  const [deepLinks, setDeepLinks] = useState<{ seq: number; request: MarketDeepLinkInstallRequest }[]>([]);
+  const pendingDeepLink = deepLinks[0];
+  const deepLinkSeq = useRef(0);
+  const startupDeepLink = useRef<Promise<MarketDeepLinkInstallRequest | null>>(undefined);
+  const [componentsSupported, setComponentsSupported] = useState<boolean>();
+  const connectionReady = snapshot.state === 'ready';
+  const componentsAvailable = connectionReady ? componentsSupported : undefined;
+  const needsComponents = page === 'library' || !!pendingDeepLink;
+  const [requestedSection, setRequestedSection] = useState<LibrarySectionRequest>();
+  const librarySectionSeq = useRef(0);
   /** 从外观页进样式库编辑副本时的返回栏（只是界面状态，W7 设计 §2.7）；离开样式库或换工程时清掉。 */
   const [libraryReturn, setLibraryReturn] = useState<(EditCopyRequest & { projectSessionId: string }) | null>(null);
   const [returnTrial, setReturnTrial] = useState<ReturnTrial | null>(null);
   const endReturnTrial = useCallback(() => setReturnTrial(null), []);
   const [thumbnails] = useState(() => new TemplateThumbnails(client, renderDevice));
+
+  useEffect(() => () => market.dispose(), [market]);
+
+  useEffect(() => {
+    const bridge = window.makoDesktopMarket;
+    if (!bridge) return;
+    let active = true;
+    const enqueue = (request: MarketDeepLinkInstallRequest) => {
+      const item = { seq: ++deepLinkSeq.current, request };
+      setDeepLinks((current) => [...current, item]);
+    };
+    const unsubscribe = bridge.onDeepLink(enqueue);
+    // 冷启动链接只能消费一次，StrictMode 重挂载时继续等同一个 IPC 回执。
+    startupDeepLink.current ??= bridge.consumePendingDeepLink();
+    startupDeepLink.current.then(
+      (request) => { if (active && request) enqueue(request); },
+      (error: unknown) => { if (active) toast(`读取市场安装链接失败：${errorText(error)}`); },
+    );
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!connectionReady) {
+      setComponentsSupported(undefined);
+      return;
+    }
+    if (!needsComponents || componentsSupported !== undefined) return;
+    let active = true;
+    client.capabilities().then(
+      ({ features }) => { if (active) setComponentsSupported(features.includes(COMPONENT_LIBRARY_FEATURE)); },
+      () => { if (active) setComponentsSupported(false); },
+    );
+    return () => { active = false; };
+  }, [connectionReady, needsComponents, componentsSupported]);
+
+  useEffect(() => {
+    if (pendingDeepLink && componentsAvailable && components.state.status === 'idle') void components.load();
+  }, [components, componentsAvailable, pendingDeepLink]);
 
   // 连接身份作废（Server 重启等）：所有工程 ID 失效，回到首页。
   useEffect(
@@ -154,6 +211,20 @@ export function App() {
     setSettingsOpen(true);
   };
 
+  const openAppSettings = (tab?: AppSettingsTab) => {
+    setAppSettingsTab(tab);
+    setAppSettingsOpen(true);
+  };
+
+  const showLibrarySection = (section: LibrarySection) => {
+    setRequestedSection({ section, seq: ++librarySectionSeq.current });
+    setPage('library');
+  };
+
+  const sectionRequestHandled = useCallback((seq: number) => {
+    setRequestedSection((current) => current?.seq === seq ? undefined : current);
+  }, []);
+
   /** 关闭工程：有未保存的修改先问（保存后关闭、不保存、取消）。 */
   const close = async () => {
     if (!session) return;
@@ -200,7 +271,7 @@ export function App() {
         onSave={(saveAs) => (session ? save(session, saveAs) : Promise.resolve(false))}
         onClose={close}
         onProjectSettings={() => openSettings()}
-        onAppSettings={() => setAppSettingsOpen(true)}
+        onAppSettings={() => openAppSettings()}
         onAbout={() => setAboutOpen(true)}
       />
       <main className="app-main">
@@ -238,7 +309,7 @@ export function App() {
             onSave={() => void save(session)}
             onEditCopy={(request) => {
               setLibraryReturn({ ...request, projectSessionId: session.projectSessionId });
-              setPage('library');
+              showLibrarySection('templates');
             }}
             returnTrial={returnTrial}
             onReturnTrialDone={endReturnTrial}
@@ -249,8 +320,13 @@ export function App() {
           <LibraryPage
             store={library}
             components={components}
+            componentsAvailable={componentsAvailable === true}
             drafts={drafts}
             thumbnails={thumbnails}
+            market={market}
+            requestedSection={requestedSection}
+            onSectionRequestHandled={sectionRequestHandled}
+            onManageMarketSources={() => openAppSettings('market')}
             returnBar={
               libraryReturn && session?.projectSessionId === libraryReturn.projectSessionId
                 ? { text: `来自 外观 · ${libraryReturn.targetText}`, onReturn: returnToAppearance, onDismiss: () => setLibraryReturn(null) }
@@ -264,8 +340,17 @@ export function App() {
       {session && (
         <SettingsDrawer key={session.projectSessionId} session={session} open={settingsOpen} focus={settingsFocus} onClose={() => setSettingsOpen(false)} />
       )}
-      <AppSettings open={appSettingsOpen} onClose={() => setAppSettingsOpen(false)} onAbout={() => setAboutOpen(true)} />
+      <AppSettings open={appSettingsOpen} initialTab={appSettingsTab} onClose={() => setAppSettingsOpen(false)} onAbout={() => setAboutOpen(true)} />
       <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      {pendingDeepLink && (
+        <DeepLinkInstallDialog key={pendingDeepLink.seq} request={pendingDeepLink.request}
+          components={components} componentsAvailable={componentsAvailable} marketInstalling={marketInstalling}
+          onClose={() => setDeepLinks((current) => current.slice(1))}
+          onInstalled={({ firstConfigurationId }) => {
+            if (firstConfigurationId && selectedComponent(components.state) !== firstConfigurationId) void components.select(firstConfigurationId);
+            showLibrarySection('components');
+          }} />
+      )}
       <DialogHost />
       <ToastHost />
     </div>

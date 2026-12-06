@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
@@ -8,24 +9,28 @@ import react from '@vitejs/plugin-react';
 import { checkBootstrapRequest, makoBootstrapPlugin } from './scripts/vite-bootstrap-plugin.ts';
 
 const requireFromConfig = createRequire(import.meta.url);
+type ProxyHandler = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 const dictProxy = requireFromConfig('../desktop/runtime/dict-proxy.cjs') as {
-  handleDictProxyRequest: (req: unknown, res: unknown) => Promise<void>;
+  handleDictProxyRequest: ProxyHandler;
+};
+const marketProxy = requireFromConfig('../desktop/runtime/market-proxy.cjs') as {
+  handleMarketProxyRequest: ProxyHandler;
 };
 
-/** 开发服务器同源词典下载代理：与生产 web-server.cjs 保持一致，避免开发期拉取 GitHub Releases 触发浏览器 CORS 拦截。 */
-function makoDictProxyPlugin(allowedHosts: readonly string[]): Plugin {
+/** 开发服务器同源下载代理，与生产 web-server.cjs 使用同一套代理处理器。 */
+function makoProxyPlugin(kind: 'dict' | 'market', allowedHosts: readonly string[], handle: ProxyHandler): Plugin {
   return {
-    name: 'mako-dev-dict-proxy',
+    name: `mako-dev-${kind}-proxy`,
     apply: 'serve',
     configureServer(server) {
-      server.middlewares.use('/__mako/dict-proxy', (req, res) => {
+      server.middlewares.use(`/__mako/${kind}-proxy`, (req, res) => {
         const header = (name: string) => {
           const v = req.headers[name];
           return Array.isArray(v) ? v[0] : v;
         };
         const rejected = checkBootstrapRequest(
           {
-            method: req.method,
+            method: kind === 'market' && req.method === 'HEAD' ? 'GET' : req.method,
             remoteAddress: req.socket.remoteAddress,
             host: header('host'),
             origin: header('origin'),
@@ -39,7 +44,7 @@ function makoDictProxyPlugin(allowedHosts: readonly string[]): Plugin {
           res.end(JSON.stringify({ error: rejected.reason }));
           return;
         }
-        void dictProxy.handleDictProxyRequest(req, res);
+        void handle(req, res);
       });
     },
   };
@@ -133,7 +138,8 @@ export default defineConfig({
       file: process.env.MAKO_APP_BOOTSTRAP_FILE ?? fileURLToPath(new URL('./.dev/backend.json', import.meta.url)),
       allowedHosts: DEV_HOSTS,
     }),
-    makoDictProxyPlugin(DEV_HOSTS),
+    makoProxyPlugin('dict', DEV_HOSTS, dictProxy.handleDictProxyRequest),
+    makoProxyPlugin('market', DEV_HOSTS, marketProxy.handleMarketProxyRequest),
   ],
   optimizeDeps: {
     exclude: ['@patdx/kuromoji/dict'],

@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import backendHost from '../desktop/runtime/backend-host.cjs';
 import { stageWindowsMedia, windowsMediaInputs } from './package-windows-media.mjs';
+import { embedWindowsExeIcon } from './windows-exe-icon.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const ELECTRON_VERSION = '45.2.1';
@@ -126,6 +127,7 @@ function stageApp(stage, root, productVersion, exeName) {
   for (const [input, output] of [
     [CONTRACT, 'contract-manifest.json'],
     ['desktop/main.cjs', 'main.cjs'],
+    ['desktop/assets/icon.ico', 'assets/icon.ico'],
     ['desktop/assets/icon-128.png', 'assets/icon-128.png'],
     ['desktop/assets/logo-wide.webp', 'assets/logo-wide.webp'],
     ['desktop/assets/splash-bg.webp', 'assets/splash-bg.webp'],
@@ -295,6 +297,9 @@ async function main() {
     const stage = join(scratch, APP_NAME);
     console.log(`[package:windows] Staging Windows x64 ${productVersion}`);
     stageWindowsApp({ stage, root: ROOT, electronDist, backendDist: state.dist, productVersion, exeName });
+    const stagedExe = join(stage, exeName);
+    embedWindowsExeIcon(stagedExe, join(ROOT, 'desktop/assets/icon.ico'), runEncodedPowerShell);
+    assertWindowsX64Pe(stagedExe);
     stageWindowsMedia(mediaInputs, join(stage, 'resources'));
     for (const tool of ['ffmpeg.exe', 'ffprobe.exe']) assertWindowsX64Pe(join(stage, 'resources', 'media-tools', tool));
     createWindowsZip(scratch, output);

@@ -19,6 +19,8 @@ const {
   validateDesktopDeploymentAsync,
 } = require('./runtime/backend-host.cjs');
 const { startStaticWebServer } = require('./runtime/web-server.cjs');
+const { createDesktopMarketController } = require('./runtime/market-protocol.cjs');
+const { fetchMarketWithElectron } = require('./runtime/market-proxy.cjs');
 const { createDesktopProjectFiles } = require('./runtime/project-files.cjs');
 const { createWindowLifecycle } = require('./runtime/window-lifecycle.cjs');
 const { createSplashController } = require('./splash/controller.cjs');
@@ -244,6 +246,7 @@ const projectFiles = createDesktopProjectFiles({
   getConfig: () => config,
   getDefaultDirectory: () => app.getPath('documents'),
 });
+const marketController = createDesktopMarketController({ app, shell, getWindow: () => window });
 for (const [channel, handler] of Object.entries({
   'mako-files:pick-open-project': projectFiles.pickOpenProject,
   'mako-files:pick-open-project-directory': projectFiles.pickOpenProjectDirectory,
@@ -252,6 +255,10 @@ for (const [channel, handler] of Object.entries({
   'mako-files:grant-authorized-save': projectFiles.grantInAuthorizedDirectory,
   'mako-files:grant-dropped-path': projectFiles.grantDroppedPath,
   'mako-files:reveal-in-folder': projectFiles.revealInFolder,
+  'mako-market:consume-pending-deep-link': marketController.consumePendingDeepLink,
+  'mako-market:protocol-status': marketController.getProtocolStatus,
+  'mako-market:register-protocol': marketController.registerProtocol,
+  'mako-market:open-external': marketController.openExternal,
 })) {
   ipcMain.handle(channel, (event, options) => {
     authorize(event);
@@ -579,8 +586,15 @@ for(const signal of ['SIGINT','SIGTERM','SIGHUP'])process.on(signal,()=>void clo
 app.on('before-quit', lifecycle.onBeforeQuit);
 app.on('window-all-closed',()=>{if(!ending&&!closingProcess&&!splash?.isHandingOff())void close();});
 app.on('child-process-gone',(_event,details)=>{if(details.type==='GPU')isolatePreview('gpuProcessLost');});
+if(singleInstanceGranted){
+  marketController.handleArgv(process.argv);
+  app.on('open-url', (event, url) => {
+    event.preventDefault();
+    marketController.handleUrl(url);
+  });
+}
 if(standaloneMode&&singleInstanceGranted){
-  app.on('second-instance',()=>{
+  app.on('second-instance',(_event, commandLine)=>{
     if(ending||closingProcess)return;
     if(window&&!window.isDestroyed()){
       if(window.isMinimized())window.restore();
@@ -589,6 +603,7 @@ if(standaloneMode&&singleInstanceGranted){
     }else{
       splash?.focus();
     }
+    marketController.handleArgv(commandLine);
   });
 }
 process.on('uncaughtException',()=>failStop('desktopUnhandledFailure'));
@@ -596,9 +611,14 @@ process.on('unhandledRejection',()=>failStop('desktopUnhandledFailure'));
 const startupCancelled = () => ending || closingProcess || Boolean(splash?.isAborted()) || startupAbortController.signal.aborted;
 if(singleInstanceGranted)(async()=>{
   await app.whenReady();
+  marketController.registerStartupProtocol();
   // 编辑器自带顶栏，不要 Electron 默认菜单；先居中展示启动画面，再异步完成部署校验与后端拉起。
   Menu.setApplicationMenu(null);
-  const iconPng = fs.existsSync(path.join(__dirname, 'assets/icon.png')) ? path.join(__dirname, 'assets/icon.png') : path.join(__dirname, 'assets/icon-128.png');
+  const iconCandidates = process.platform === 'win32'
+    ? ['assets/icon.ico', 'assets/icon.png', 'assets/icon-128.png']
+    : ['assets/icon.png', 'assets/icon-128.png'];
+  const iconPng = iconCandidates.map((rel) => path.join(__dirname, rel)).find((file) => fs.existsSync(file))
+    ?? path.join(__dirname, 'assets/icon-128.png');
   splash = createSplashController({
     BrowserWindow,
     screen,
@@ -630,6 +650,7 @@ if(singleInstanceGranted)(async()=>{
       allowFallbackPort: true,
       getBootstrap: () => backendProcess?.info,
       dictFetch: (url, init) => net.fetch(url, init),
+      marketFetch: (url, init) => fetchMarketWithElectron(net, url, init),
     });
     if (startupCancelled()) return;
     splash.update('backend');
@@ -698,7 +719,13 @@ if(singleInstanceGranted)(async()=>{
   window.webContents.on('will-navigate', lifecycle.onWillNavigate);
   window.webContents.on('will-frame-navigate',event=>event.preventDefault());
   window.webContents.on('before-input-event',(event,input)=>{if(input.key==='F5'||((input.control||input.meta)&&input.key.toLowerCase()==='r'))event.preventDefault();});
-  window.webContents.on('render-process-gone', (_event, details) => void lifecycle.onRenderProcessGone(details));
+  window.webContents.on('did-start-navigation', event => {
+    if (event.isMainFrame && !event.isSameDocument) marketController.resetRendererReady();
+  });
+  window.webContents.on('render-process-gone', (_event, details) => {
+    marketController.resetRendererReady();
+    void lifecycle.onRenderProcessGone(details);
+  });
   window.webContents.on('will-prevent-unload',event=>{if(ending||closingProcess)event.preventDefault();});
   window.on('close',event=>{event.preventDefault();void lifecycle.requestClose();});
   window.on('hide',()=>{if(!ending&&!closingProcess&&stream)void detach().catch(()=>{});});

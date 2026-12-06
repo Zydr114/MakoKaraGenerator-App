@@ -11,6 +11,7 @@ import portable from '../desktop/runtime/windows-portable.cjs';
 import {
   assertWindowsX64Pe, createWindowsZip, stageWindowsApp, validateExeName, validateZipPath, verifyWindowsDeployment,
 } from '../scripts/package-windows.mjs';
+import { buildGroupIconResource, parseIcoImages } from '../scripts/windows-exe-icon.mjs';
 
 const windowsOnly = { skip: process.platform !== 'win32' || process.arch !== 'x64' };
 const version = backendHost.EXPECTED_PRODUCT_VERSION;
@@ -91,6 +92,18 @@ test('PE headers reject mismatched or missing inputs', (context) => {
   assert.throws(() => assertWindowsX64Pe(put(root, 'text.exe', 'not a PE')), /x64 PE/);
 });
 
+test('Windows desktop icon.ico contains crisp multi-size frames and builds a valid RT_GROUP_ICON', () => {
+  const ico = readFileSync(new URL('../desktop/assets/icon.ico', import.meta.url));
+  const images = parseIcoImages(ico);
+  assert.deepEqual(images.map((image) => image.width), [16, 24, 32, 48, 64, 128, 256]);
+  assert.ok(images.every((image) => image.width === image.height && image.bitCount === 32));
+  const group = buildGroupIconResource(images, 1);
+  assert.equal(group.length, 6 + images.length * 14);
+  assert.equal(group.readUInt16LE(2), 1);
+  assert.equal(group.readUInt16LE(4), images.length);
+  assert.equal(group.readUInt16LE(6 + (images.length - 1) * 14 + 12), images.length);
+});
+
 test('verified deployment must include its helper and dependency notices', windowsOnly, (context) => {
   const root = fixtureRoot(context);
   verifyWindowsDeployment(deploymentFixture(join(root, 'verified')), version);
@@ -114,6 +127,7 @@ test('Windows ZIP stages a renamed runtime, matched deployment, and only product
   put(root, 'frontend/dist/index.html', '<html></html>');
   put(root, 'backend/web/contract-manifest.json', JSON.stringify({ productVersion: version }));
   put(root, 'desktop/main.cjs', '');
+  put(root, 'desktop/assets/icon.ico', 'ico');
   put(root, 'desktop/assets/icon-128.png', 'icon');
   put(root, 'desktop/assets/logo-wide.webp', 'logo');
   put(root, 'desktop/assets/splash-bg.webp', 'splash-bg');
@@ -136,6 +150,7 @@ test('Windows ZIP stages a renamed runtime, matched deployment, and only product
   assert.equal(existsSync(join(stage, 'resources/default_app.asar')), false);
   assert.equal(existsSync(join(stage, 'resources/app/runtime/unused.test.cjs')), false);
   assert.equal(existsSync(join(stage, 'resources/app/runtime/validate-worker.cjs')), true);
+  assert.equal(existsSync(join(stage, 'resources/app/assets/icon.ico')), true);
   assert.equal(existsSync(join(stage, 'resources/app/assets/logo-wide.webp')), true);
   assert.equal(existsSync(join(stage, 'resources/app/assets/splash-bg.webp')), true);
   assert.equal(existsSync(join(stage, 'resources/app/splash/splash.html')), true);

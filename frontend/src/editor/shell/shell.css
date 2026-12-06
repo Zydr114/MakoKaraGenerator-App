@@ -243,6 +243,55 @@
   padding: 6px 20px 8px;
 }
 
+.market-source-settings {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.market-source-settings > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-field);
+  background: var(--field);
+}
+.market-source-info {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.market-source-info > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 2px;
+}
+.market-source-info b {
+  font-weight: 600;
+}
+.market-source-form,
+.market-protocol-status {
+  display: grid;
+  gap: 8px;
+}
+.market-source-form > .btn,
+.market-protocol-status > .tag {
+  justify-self: start;
+}
+.market-protocol-status {
+  overflow-wrap: anywhere;
+}
+.market-protocol-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .swatches {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

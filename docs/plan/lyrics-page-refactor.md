@@ -1,6 +1,6 @@
 # 歌词编辑与注音打轴页面重构计划（技术细化定稿）
 
-> 状态：**技术细化与改动面已对齐定稿（Ready for Implementation）**  
+> 状态：**历史归档（核心重构与 NAIST-jdic 自动注音已落地合入 `main`，正文保留供追溯）**  
 > 目标仓库与分支：`MakoKaraGenerator-App` · `dev/lyrics-page-refactor`（基于 `main` `00f7c97`）  
 > 核心参考：`StrangeUtaGame`（动态滚动打轴画布、字下节奏点、语境化空格与拍数规则）、`MakoLrcStudio`（罗马音预览转换、离线日语分词自动注音）
 

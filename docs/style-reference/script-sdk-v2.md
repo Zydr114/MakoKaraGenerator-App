@@ -1,6 +1,6 @@
 # 脚本 SDK v2 完整 API 参考
 
-适用版本：SDK `2.0.x`，包格式 `3`。源码核对日期：2026-11-17；项目版本 `0.115.0`，HTTP 合同 `1.56.0`。
+适用版本：SDK `2.0.x`，包格式 `3`。源码核对日期：2026-12-06；项目版本 `0.121.0`，HTTP 合同 `1.64.0`。
 
 这份文档面向编写歌词动画、粒子、画布图元和材质的开发者。正文说明写法、参数和使用规则；文末提供完整类型与成员速查。示例使用 C# 14，以及应用随附的 .NET 10 脚本参考库。脚本效果使用 Vulkan GPU 执行。
 
@@ -4509,25 +4509,27 @@ SourceSubscription.Branch(BranchId id)
 
 ## 21. 示例与源码索引
 
-### 21.1 可直接参考的完整效果包
+### 21.1 可直接参考的官方效果包与开发工具链
 
-官方效果包（`.mkfx`）示例已迁移至独立 GitHub 仓库维护：[Zydr114/MakoKaraGenerator-OfficialMkfxSamples](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples)。以下主题分类可对照查阅对应效果模式：
+- **官方 MKFX 在线效果市场**：[mkfx.talium.site](https://mkfx.talium.site/)（源码与静态 API 仓库：[Zydr114/MakoKaraGenerator-OfficialMkfxSamples](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples)），所有上架包均通过 720 帧（360 普通 + 360 透明）工坊严苛验收，并支持在软件「样式库 → 在线市场」或通过 `makokara://` 深链一键安装。
+- **独立开发者工具链与 AI Skill**：[Zydr114/MakoKaraGenerator-MkfxDevKit](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit) 提供跨平台单文件无头 CLI `mkfx`（`doctor` / `init` / `check --compile --strict` / `verify --workshop` / `preview` / `pack` / `inspect`）及面向 AI Agent 的 `mkfx-v2-authoring` Skill。
 
-| 包 | 编写参考 |
-| --- | --- |
-| WordEmphasis | 逐字进度、字族缩放、唱完回落 |
-| RepeatEmphasis | 同文本演唱次数、范围选择、已唱填充 |
-| ClusterExit | 基础字和注音字簇错峰退场、整行变换 |
-| WaveWarp | 按当前进度生成局部网格、确定 Warp 范围 |
-| CursorTrail | 连续发射、分段速率、Bridge、自动圆点 |
-| EventBurst | 真实事件、Burst 计划与四类锚点 |
-| VectorTrail | 自定义粒子、圆点、线段、带状拖尾与图片精灵 |
-| SpriteTrail | 图片参数、粒子旋转与拖尾淡出 |
-| StarSweep | 最终播放头、SVG 矢量和跟随图元 |
-| AdaptiveStroke | 背景媒体特征、亮度和纹理自适应描边 |
-| CustomInk | JSON 与 SkSL 材质包 |
-| LineGlitch | 图效果、图输入、整行图像处理 |
-| GlassInk | 背景媒体、真实下层、区域覆盖与旁路 |
+官方市场仓库 `packages/` 下的核心参考效果包：
+
+| 包目录 | 类型 | 编写参考 |
+| --- | --- | --- |
+| `ClusterScaleEmphasis` | controller | 真实字簇级逐字缩放强调，主字与注音彻底解耦、独立缓动与支点 |
+| `TokenScaleEmphasis` | controller | 词元（Token）级逐词缩放，分段/整块注音独立缩放 |
+| `NoteCursorDrift` | controller | 扫字线连续粒子发射、SVG 音符精灵与前后层级控制 |
+| `SparkleCursorTrail` | controller | 扫字线字形高度内星芒轨迹、尾迹与闪烁控制 |
+| `DirectionalFadeTransition` | controller | 原地与四向滑入滑出整行入退场、`line.exit` 续播 |
+| `ClusterFlipTransition` | controller | 字簇级三轴投影 3D 翻转波浪出入场 |
+| `WindParticleTransition` | hybrid | 控制器 + 粒子 + 图像图混合的风蚀聚散出入场 |
+| `LiquidGlassMaterial` | material | 纯 SkSL 3D 凸面法线折射、RGB 色散与菲涅尔亮边材质 |
+| `FrostedGlassMaterial` | material | 亚克力柔焦磨砂与微晶粒立体倒角材质 |
+| `HalftoneDotsMaterial` | material | 解析抗锯齿波普半色调网点材质（透明安全） |
+| `MetallicFoilMaterial` | hybrid | `media.features` 环境光感知 + 3D 烫金拉丝混合材质 |
+| `HolographicPrismMaterial` | material | 物理薄膜干涉彩虹色散与斜向衍射光栅材质 |
 
 ### 21.2 维护与进阶阅读
 
@@ -4541,4 +4543,4 @@ SourceSubscription.Branch(BranchId id)
 - [图文件格式](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageImageGraphs.cs)、[程序格式](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageShaderPrograms.cs)、[SVG 格式](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageSvgResources.Parser.cs)
 - [媒体查询](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/MediaFeatures.cs)、[音频特征](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/AudioFeatures.cs)
 - [公开签名核对文件](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)
-- [HTTP 作者接口参考](../../backend/docs/style-reference/http-authoring.md)
+- [冻结 HTTP API 清单](../../backend/web/api-index.md)与[行为合同](../../backend/web/api-contract.md)

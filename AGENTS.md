@@ -18,10 +18,13 @@
   - `backend/web/`：冻结 HTTP API 合同的唯一真值源（`openapi.json`、`examples.json`、`contract-manifest.json`、`api-index.md`、`api-contract.md`、`frontend-workflows.md`）。
   - `backend/tools/backend-api-contract/`：合同生成与校验工具（`freeze.py`、`validate.py`、`ContractMetadata.csproj`）。
   - `frontend/src/protocol/`：手写 TypeScript 协议类型，必须与 `backend/web/` 严格一致。
-  - `frontend/src/editor/`：歌词打轴、画面编排、样式库、外观、预览与导出 UI。
-  - `desktop/`、`scripts/`、`tests/`：Electron 桌面壳、统一构建启动入口 `scripts/app.mjs` 与根级启动器测试。
+  - `frontend/src/editor/`：歌词打轴、画面编排、样式库、在线市场、外观、预览与导出 UI。
+  - `desktop/`、`scripts/`、`tests/`：Electron 桌面壳（含 `makokara://` 深链唤起、协议注册与同源市场代理）、统一构建启动入口 `scripts/app.mjs`、双端打包脚本与根级启动器测试。
   - `docs/`：架构文档、SDK v2 参考文档与第三方声明。
-- **关联仓库**：官方 `.mkfx` 效果包示例位于独立仓库 `MakoKaraGenerator-OfficialMkfxSamples`。
+- **关联仓库与配套站点**：
+  - 官方 MKFX 在线效果市场：**[https://mkfx.talium.site](https://mkfx.talium.site)**（仓库 `MakoKaraGenerator-OfficialMkfxSamples`，同时提供面向 App 的 `/api/v1/catalog.json` 静态市场源）。
+  - `.mkfx` 开发者工具链与 AI Skill：**`MakoKaraGenerator-MkfxDevKit`**（自包含无头 `mkfx` CLI 与 `mkfx-v2-authoring` Skill）。
+  - 官方使用文档站：**[https://mako.talium.site](https://mako.talium.site)**（仓库 `MakoKaraGenerator-Page`）。
 
 ---
 

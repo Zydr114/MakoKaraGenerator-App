@@ -1,10 +1,10 @@
 # 冻结 API 合同生成与校验
 
-当前工具目标为 **合同 1.64.0／产品 0.121.0／HTTP 协议 1**（2026-12-06）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
+当前工具目标为 **合同 1.65.0／产品 0.121.1／HTTP 协议 1**（2026-12-06）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
 
 - Schema v36 将前奏保存在歌词显示程序中。`orchestration.setProgramLeadInStyle` 更新完整程序样式，创建和修改前奏时必须显式提供可空的 `styleOverride`。`leadInStyle` 与 `styleOverride` 始终出现在对应的读模型上。
 - 九种容器倒计时、附着和标记命令随旧 DTO 退役。生成设置通过 `excludedLineIds` 控制排除，同帧测量只返回 `container`、`slot`、`line`、`ruby`。
-- 当前合同包含 **106 个路径、119 个显式方法、690 个 schema 和 96 种工程命令**。命令计数由 `ProjectCommandDtoInput.oneOf` 和 `discriminator.mapping` 核对。编排命令另外与 `ServerEndpoints.cs` 发布的能力双向匹配。
+- 当前合同包含 **107 个路径、120 个显式方法、691 个 schema 和 96 种工程命令**。命令计数由 `ProjectCommandDtoInput.oneOf` 和 `discriminator.mapping` 核对。编排命令另外与 `ServerEndpoints.cs` 发布的能力双向匹配。
 - `validate.py` 校验 OpenAPI 3.1、全部内部 `$ref`、Draft 2020-12 schema、全量正反例和五个产物 SHA-256。工具支持 `--http-log` 和 `--report`。
 
 ## 检查当前合同

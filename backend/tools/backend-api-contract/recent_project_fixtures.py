@@ -8,11 +8,11 @@ def fixtures():
     display_path = "/projects/song.mkgproj"
     opened_at = "2026-12-06T04:00:00Z"
     peek = {**versions, "exists": True, "storageKind": "archive", "name": "示例歌曲",
-            "projectSchemaVersion": 36, "lyricsSchemaVersion": 21, "applicationVersion": "0.121.0",
+            "projectSchemaVersion": 36, "lyricsSchemaVersion": 21, "applicationVersion": "0.121.1",
             "savedAtUtc": opened_at, "compatibility": "compatible", "message": "工程格式兼容。"}
     entry = {"entryId": "0123456789abcdef", "name": "示例歌曲", "displayPath": display_path,
              "lastOpenedAtUtc": opened_at, "peek": peek}
-    response = {**versions, "currentApplicationVersion": "0.121.0", "entries": [entry], "protocolVersion": "1"}
+    response = {**versions, "currentApplicationVersion": "0.121.1", "entries": [entry], "protocolVersion": "1"}
     metadata = {"requestId": "recent-open-1", "hostInstanceId": "host-H", "validUntilUtc": "2026-12-06T04:01:00Z"}
     grant = {"handleId": "handle-H", "canWrite": False, "displayPath": display_path, "peek": peek, "protocolVersion": "1"}
     summary = {"projectSessionId": "project-P", "hostInstanceId": "host-H", "projectRevision": "1",

@@ -194,6 +194,22 @@ public sealed class PreparedScriptInputTests
         Assert.Empty(Directory.EnumerateFileSystemEntries(root.Path));
     }
 
+    [Fact]
+    public void 单文件部署缺少AssemblyLocation时回退至参考目录旁sdk目录()
+    {
+        using TemporaryDirectory root = new();
+        string refsDir = Path.Combine(root.Path, "net10.0");
+        string sdkDir = Path.Combine(root.Path, "sdk");
+        Directory.CreateDirectory(refsDir);
+        Assert.Throws<FileNotFoundException>(() => ScriptReferenceIdentity.ResolveSdkAssemblyPath(refsDir, string.Empty));
+
+        Directory.CreateDirectory(sdkDir);
+        string sdkPath = Path.Combine(sdkDir, "MakoKaraGenerator.Scripting.Abstractions.dll");
+        File.WriteAllBytes(sdkPath, "stub"u8.ToArray());
+        Assert.Equal(sdkPath, ScriptReferenceIdentity.ResolveSdkAssemblyPath(refsDir, string.Empty));
+        Assert.Equal("/explicit/sdk.dll", ScriptReferenceIdentity.ResolveSdkAssemblyPath(refsDir, "/explicit/sdk.dll"));
+    }
+
     private static JsonObject Metadata(byte[] bytes) => JsonNode.Parse(bytes.AsSpan(8))!.AsObject();
     private static byte[] Encode(JsonObject metadata) => Encode(metadata.ToJsonString());
     private static byte[] Encode(string text) => [.. "MKSI1\0\0\0"u8, .. Encoding.UTF8.GetBytes(text)];

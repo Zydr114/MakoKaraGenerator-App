@@ -78,7 +78,31 @@ public sealed record ScriptReferenceIdentity(string Identity, int Count, string 
         string[] paths = [.. Directory.EnumerateFiles(referenceDirectory, "*.dll").Order(StringComparer.Ordinal)];
         if (paths.Length == 0 || !paths.Any(static p => Path.GetFileName(p) == "System.Runtime.dll"))
             throw new ArgumentException("脚本参考程序集集合不完整。", nameof(referenceDirectory));
-        return [.. paths, typeof(TokenId).Assembly.Location];
+        return [.. paths, ResolveSdkAssemblyPath(referenceDirectory, typeof(TokenId).Assembly.Location)];
+    }
+
+    internal static string ResolveSdkAssemblyPath(string referenceDirectory, string? assemblyLocation)
+    {
+        if (!string.IsNullOrWhiteSpace(assemblyLocation))
+            return assemblyLocation;
+
+        string sdkFileName = (typeof(TokenId).Assembly.GetName().Name ?? "MakoKaraGenerator.Scripting.Abstractions") + ".dll";
+        string fullRefDir = Path.GetFullPath(referenceDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string? parent = Path.GetDirectoryName(fullRefDir);
+        if (!string.IsNullOrWhiteSpace(parent))
+        {
+            string siblingSdk = Path.Combine(parent, "sdk", sdkFileName);
+            if (File.Exists(siblingSdk))
+                return siblingSdk;
+        }
+
+        string appBaseSdk = Path.Combine(AppContext.BaseDirectory, "script-refs", "sdk", sdkFileName);
+        if (File.Exists(appBaseSdk))
+            return appBaseSdk;
+
+        throw new FileNotFoundException(
+            $"单文件部署缺少脚本 SDK 参考程序集：{sdkFileName}（已检查参考目录旁 sdk/ 与应用目录 script-refs/sdk/）。",
+            sdkFileName);
     }
 }
 

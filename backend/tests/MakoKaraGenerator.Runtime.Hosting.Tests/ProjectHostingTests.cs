@@ -55,6 +55,28 @@ public sealed class ProjectHostingTests
         Assert.Contains(actual.PixelMemory.ToArray(), value => value != 0);
     }
 
+    [Fact]
+    public async Task 会话工厂支持通过extraFonts注入内存字体且与固定字体引擎像素一致()
+    {
+        using TemporaryDirectory temp = new();
+        using FfmpegVideoFrameProvider videos = new();
+        var font = PackageFontFixture.Contents().Files.Single(file => file.Role == "font").Content.AsMemory();
+        var source = Snapshot() with { LyricStyle = Snapshot().LyricStyle with { FontFamilyName = PackageFontFixture.Family } };
+        var factory = new ProjectRenderSessionFactory(
+            new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"), temp.FilePath("cache")),
+            videos,
+            renderBackend: "cpu",
+            extraFonts: [font]);
+        await using var session = await factory.CreateAsync(source);
+        using var fixedFonts = new SkiaTextLayoutEngine([font]);
+        using var expectedRenderer = new SkiaRenderPipeline(fixedFonts);
+        var request = RenderRequest.At(source, 300_000);
+        using var expected = expectedRenderer.Render(request);
+        using var actual = await session.RenderAsync(request);
+        Assert.Equal(expected.PixelMemory.ToArray(), actual.PixelMemory.ToArray());
+        Assert.Contains(actual.PixelMemory.ToArray(), value => value != 0);
+    }
+
     [Theory]
     [Trait("Category", "RequiresVulkan")]
     [InlineData(false)] [InlineData(true)]

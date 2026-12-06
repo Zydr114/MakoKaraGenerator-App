@@ -13,13 +13,15 @@ namespace MakoKaraGenerator.Runtime.Hosting;
 /// <remarks>
 /// <paramref name="graphPixelChecks"/> 控制图／材质逐像素检查（颜色预乘、材质区域越界）：作者草稿、包验证与测试开启（默认），
 /// 已采用包的正式预览与导出关闭；关闭时节点之间不为检查同步提交或读回，像素与开启时相同。
+/// <paramref name="extraFonts"/> 允许无头工具注入额外的内存字体（优先级低于包内自带字体、高于系统字体回退）。
 /// </remarks>
 public sealed class ProjectRenderSessionFactory(IScriptCompilationService compiler, IVideoFrameProvider videos,
     Func<IBackgroundFrameSourceResolver>? backgroundResolverFactory = null,
     bool layoutReference = false, string? editingLineId = null, string? editingCueId = null,
     string? renderBackend = null, bool enableGpuPreview = false, bool enableGpuPreviewBenchmark = false, RuntimeGpuPreparation? gpuPreparation = null,
     ProjectMediaFeatureBinding? mediaBinding = null, bool graphPixelChecks = true,
-    PreviewTransportKind? previewTransport = null)
+    PreviewTransportKind? previewTransport = null,
+    IReadOnlyList<ReadOnlyMemory<byte>>? extraFonts = null)
     : IRenderFrameSessionFactory
 {
     private readonly SkiaRenderBackendOptions? _renderBackendOptions = renderBackend is null ? null : SkiaRenderBackendOptions.Parse(renderBackend);
@@ -60,8 +62,11 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
                 device is not VulkanSkiaRenderDevice { SupportsDmaBufExport: true })
                 throw new GpuPreviewException("GpuPreviewGpuBackendRequired", "Shared DMA-BUF preview requires an explicitly selected Vulkan backend with export support.");
             ScriptBackendRequirement.RequireSupported(snapshot, device is VulkanSkiaRenderDevice);
-            ReadOnlyMemory<byte>[] fonts = [.. snapshot.Effects.Packages.SelectMany(package => package.Files)
-                .Where(file => file.Role == "font").Select(file => file.Content.AsMemory())];
+            ReadOnlyMemory<byte>[] fonts = [
+                .. snapshot.Effects.Packages.SelectMany(package => package.Files)
+                    .Where(file => file.Role == "font").Select(file => file.Content.AsMemory()),
+                .. extraFonts ?? [],
+            ];
             SkiaSceneGeometry.LayoutCache layouts = new();
             SkiaTextLayoutEngine? LayoutEngine() => fonts.Length == 0 ? null : new SkiaTextLayoutEngine(fonts);
             // 一个会话只有一个绘制管线。脚本宿主每次要几何时拿到的是只含排版引擎的几何实例（由宿主释放），

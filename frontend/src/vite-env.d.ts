@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { FileAccess, ProjectPathGrantResponse } from './protocol/jobs';
+import type { MarketDeepLinkInstallRequest } from './editor/market/market-types';
 
 interface DesktopProjectOpenOptions {
   clientId: string;
@@ -26,8 +27,28 @@ interface DesktopProjectFiles {
   revealInFolder(options: { displayPath: string }): Promise<boolean>;
 }
 
+export interface DesktopMarketDeepLink extends MarketDeepLinkInstallRequest {}
+
+export interface DesktopMarketProtocolStatus {
+  scheme: 'makokara';
+  platform: string;
+  registered: boolean;
+  canRegister: boolean;
+  targetPath: string | null;
+  detail: string;
+}
+
+export interface DesktopMarketBridge {
+  consumePendingDeepLink(): Promise<DesktopMarketDeepLink | null>;
+  onDeepLink(listener: (link: DesktopMarketDeepLink) => void): () => void;
+  getProtocolStatus(): Promise<DesktopMarketProtocolStatus>;
+  registerProtocol(): Promise<DesktopMarketProtocolStatus>;
+  openExternal(url: string): Promise<void>;
+}
+
 declare global {
   interface Window {
     makoDesktopFiles?: DesktopProjectFiles;
+    makoDesktopMarket?: DesktopMarketBridge;
   }
 }

@@ -1,0 +1,361 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { MakoClient } from '../../src/client';
+import { ComponentLibraryStore } from '../../src/editor/library/component-library-store';
+import { downloadVerifiedArchive, fetchMarketCatalog, openMarketExternalUrl } from '../../src/editor/market/market-client';
+import { findPackageInCatalog, installedPackagesMap, installMarketPackage } from '../../src/editor/market/market-installer';
+import {
+  isOfficialCatalogUrl, MarketSourcesStore, normalizeCatalogUrl, OFFICIAL_MARKET_CATALOG_URL, OFFICIAL_MARKET_SOURCE,
+} from '../../src/editor/market/market-sources';
+import { MarketStore } from '../../src/editor/market/market-store';
+import type { MarketCatalogV1, MarketPackageDetailV1, MarketPackageSummary } from '../../src/editor/market/market-types';
+import type { EffectPackageExport, EffectPackageInspectResponse, ScriptConfigurationSummary } from '../../src/protocol';
+
+const SHA256_ABC = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+
+function memoryStorage() {
+  const values = new Map<string, string>();
+  return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => void values.set(key, value) };
+}
+
+function samplePackage(slug = 'spark', site = 'https://mkfx.talium.site'): MarketPackageSummary {
+  return {
+    slug, packageId: `test.${slug}`, name: slug, summary: '效果简介', version: '1.0.0', revision: 'rev1',
+    packageVersion: 2, sdkVersion: '2.0.0', shaderProfile: 'none', category: 'controller', tags: [], author: { name: 'Test' },
+    license: 'MIT', verified: true, transparentSafe: true, requires: [], exportKinds: ['controller'], parameterCount: 0,
+    media: { coverUrl: null, previewVideoUrl: null, transparentPreviewVideoUrl: null },
+    archive: { fileName: `${slug}.mkfx`, url: `${site}/archive/${slug}.mkfx`, sizeBytes: 3, sha256: SHA256_ABC },
+    links: { detailPageUrl: `${site}/packages/${slug}`, detailApiUrl: `${site}/api/v1/packages/${slug}.json`, sourceUrl: site, installUri: 'makokara://market/install' },
+  };
+}
+
+function catalog(...packages: MarketPackageSummary[]): MarketCatalogV1 {
+  return {
+    schemaVersion: 1, marketId: 'test', name: '测试市场', description: '', generatedAt: '2026-12-06T00:00:00Z',
+    siteUrl: 'https://example.com', apiBaseUrl: 'https://example.com/api/v1', repositoryUrl: 'https://example.com/repo',
+    sdkCompatibility: { packageVersion: 2, minSdkVersion: '2.0.0' },
+    categories: [], totalCount: packages.length, packages,
+  };
+}
+
+function detail(pkg: MarketPackageSummary): MarketPackageDetailV1 {
+  return {
+    ...pkg, schemaVersion: 1, description: '效果包详情', previewNotes: null,
+    emitters: [], exports: [], parameters: [], files: [], readmeMarkdown: null,
+  };
+}
+
+function proxyFetch(responses: Record<string, () => Response | Promise<Response>>) {
+  return vi.fn<typeof fetch>(async (request) => {
+    const url = new URL(String(request), 'http://localhost');
+    expect(url.pathname).toBe('/__mako/market-proxy');
+    const target = url.searchParams.get('url') ?? '';
+    const respond = responses[target];
+    if (!respond) throw new Error(`未知的市场请求 ${target}`);
+    return respond();
+  });
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+function componentLibrary(pkg: MarketPackageSummary) {
+  const exp: EffectPackageExport = {
+    id: 'spark', name: '闪光', kind: 'controller', parameterIds: [], bindingKinds: [], declaration: {},
+  };
+  const inspected: EffectPackageInspectResponse = {
+    packageId: pkg.packageId, packageRevision: pkg.revision, name: pkg.name, version: pkg.version,
+    reference: { kind: 'asset', packageId: pkg.packageId, packageRevision: pkg.revision, packageAssetId: 'uploaded' },
+    manifest: {}, manifestJson: '{}', structureValid: true, parameters: [], exports: [exp],
+    bindingKinds: [], inputs: [], files: [], diagnostics: [], protocolVersion: '1',
+  };
+  const components = new ComponentLibraryStore({} as MakoClient);
+  const inspect = vi.spyOn(components, 'inspectPackageFile').mockResolvedValue(inspected);
+  const importPackage = vi.spyOn(components, 'importPackage').mockImplementation(async () => {
+    components.state$.update((state) => ({ ...state, selection: { kind: 'component', configurationId: 'new-component' } }));
+    return 1;
+  });
+  return { components, inspect, inspected, importPackage, exp };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('市场源', () => {
+  it.each([
+    [' mkfx.talium.site ', OFFICIAL_MARKET_CATALOG_URL],
+    ['https://example.com/market/', 'https://example.com/market/api/v1/catalog.json'],
+    ['https://example.com/custom.json?version=1', 'https://example.com/custom.json?version=1'],
+    ['https://example.com/folder/catalog.json', 'https://example.com/folder/catalog.json'],
+    ['example.com:8443', 'https://example.com:8443/api/v1/catalog.json'],
+    ['localhost:4100', 'http://localhost:4100/api/v1/catalog.json'],
+    ['http://127.0.0.1:4100/index.json', 'http://127.0.0.1:4100/index.json'],
+    ['http://[::1]:4100', 'http://[::1]:4100/api/v1/catalog.json'],
+  ])('规范化地址 %s', (input, expected) => {
+    expect(normalizeCatalogUrl(input)).toBe(expected);
+  });
+
+  it.each(['http://example.com', 'ftp://example.com/catalog.json', 'file:///catalog.json', 'ftp:21'])('拒绝地址 %s', (input) => {
+    expect(() => normalizeCatalogUrl(input)).toThrow(/HTTPS/);
+  });
+
+  it('按规范化地址识别官方源', () => {
+    expect(isOfficialCatalogUrl(' MKFX.talium.site/ ')).toBe(true);
+    expect(isOfficialCatalogUrl('https://mkfx.talium.site/custom.json')).toBe(false);
+    expect(isOfficialCatalogUrl('')).toBe(false);
+  });
+
+  it('官方源常驻首位，自定义源去重并持久化添加和删除', () => {
+    const storage = memoryStorage();
+    const sources = new MarketSourcesStore(storage);
+    const listener = vi.fn();
+    sources.state$.subscribe(listener);
+    expect(sources.state).toEqual([OFFICIAL_MARKET_SOURCE]);
+    sources.remove('official');
+    expect(listener).not.toHaveBeenCalled();
+
+    const source = sources.add('example.com/market');
+    const named = sources.add('localhost:4100', ' 测试源 ');
+    expect(source).toMatchObject({ name: 'example.com', official: false });
+    expect(named.name).toBe('测试源');
+    expect(listener).toHaveBeenLastCalledWith([OFFICIAL_MARKET_SOURCE, source, named]);
+    expect(() => sources.add('https://example.com/market/api/v1/catalog.json')).toThrow(/已存在/);
+    expect(() => sources.add('mkfx.talium.site')).toThrow(/已存在/);
+    expect(JSON.parse(storage.getItem('mako.market.sources.v1')!)).toEqual([source, named]);
+
+    const restored = new MarketSourcesStore(storage);
+    expect(restored.state).toEqual([OFFICIAL_MARKET_SOURCE, source, named]);
+    restored.remove(source.id);
+    expect(new MarketSourcesStore(storage).state).toEqual([OFFICIAL_MARKET_SOURCE, named]);
+  });
+});
+
+describe('市场请求', () => {
+  it.each([{ schemaVersion: 2, packages: [] }, { schemaVersion: 1, packages: {} }, null])('拒绝无效目录 %j', async (body) => {
+    const fetchImpl = proxyFetch({ [OFFICIAL_MARKET_CATALOG_URL]: () => Response.json(body) });
+    await expect(fetchMarketCatalog(OFFICIAL_MARKET_CATALOG_URL, { fetchImpl })).rejects.toThrow(/目录格式/);
+  });
+
+  it('通过代理下载并校验归档，保留字节和备用文件名', async () => {
+    const pkg = samplePackage();
+    pkg.archive = { ...pkg.archive, fileName: '', sha256: SHA256_ABC.toUpperCase() };
+    const fetchImpl = proxyFetch({ [pkg.archive.url]: () => new Response('abc') });
+    const { signal } = new AbortController();
+    const file = await downloadVerifiedArchive(pkg, { fetchImpl, signal });
+    expect(fetchImpl).toHaveBeenCalledWith(`/__mako/market-proxy?url=${encodeURIComponent(pkg.archive.url)}`, { signal });
+    expect(file).toBeInstanceOf(File);
+    expect(file).toMatchObject({ name: 'spark.mkfx', type: 'application/octet-stream', size: 3 });
+    expect(await file.text()).toBe('abc');
+  });
+
+  it('报告 HTTP 状态并拒绝 SHA-256 不匹配的字节', async () => {
+    const pkg = samplePackage();
+    const fetchImpl = proxyFetch({ [pkg.archive.url]: () => new Response('abd') });
+    await expect(downloadVerifiedArchive(pkg, { fetchImpl })).rejects.toThrow(/SHA-256 校验失败/);
+    fetchImpl.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await expect(downloadVerifiedArchive(pkg, { fetchImpl })).rejects.toThrow(/HTTP 404/);
+  });
+
+  it('桌面端通过桥接打开外链，浏览器用新标签页打开', () => {
+    const open = vi.fn();
+    const openExternal = vi.fn().mockResolvedValue(undefined);
+    const url = 'https://example.com/details';
+    vi.stubGlobal('window', { makoDesktopMarket: { openExternal }, open });
+    openMarketExternalUrl(url);
+    expect(openExternal).toHaveBeenCalledWith(url);
+    expect(open).not.toHaveBeenCalled();
+    vi.stubGlobal('window', { open });
+    openMarketExternalUrl(url);
+    expect(open).toHaveBeenCalledWith(url, '_blank', 'noopener,noreferrer');
+  });
+});
+
+describe('市场安装', () => {
+  it('优先按包 ID 查找，命中时核对 slug，ID 未命中时按 slug 查找', () => {
+    const pkg = samplePackage();
+    const market = catalog(pkg, samplePackage('mist'));
+    expect(findPackageInCatalog(market, { packageId: pkg.packageId })).toBe(pkg);
+    expect(findPackageInCatalog(market, { packageId: pkg.packageId, slug: pkg.slug })).toBe(pkg);
+    expect(findPackageInCatalog(market, { packageId: pkg.packageId, slug: 'mist' })).toBeUndefined();
+    expect(findPackageInCatalog(market, { packageId: 'missing', slug: pkg.slug })).toBe(pkg);
+    expect(findPackageInCatalog(market, { packageId: 'missing' })).toBeUndefined();
+  });
+
+  it('按包 ID 汇总已安装的组件', () => {
+    const first: ScriptConfigurationSummary = {
+      configurationId: 'a', name: '闪光', kind: 'Effect', packageId: 'test.spark', packageRevision: 'rev1',
+      sourceRevision: 'rev1', exportId: 'spark', bindingKinds: [],
+    };
+    const second = { ...first, configurationId: 'b', packageRevision: 'rev2' };
+    const third = { ...first, configurationId: 'c', packageId: 'test.mist' };
+    expect(installedPackagesMap([first, third, second])).toEqual(new Map([[first.packageId, [first, second]], [third.packageId, [third]]]));
+    expect(installedPackagesMap(undefined).size).toBe(0);
+  });
+
+  it('文件校验和结构检查都通过后才导入，并返回选中的新组件', async () => {
+    const pkg = samplePackage();
+    const { components, inspect, inspected, importPackage, exp } = componentLibrary(pkg);
+    const fetchImpl = proxyFetch({ [pkg.archive.url]: () => new Response('abc') });
+    await expect(installMarketPackage(pkg, components, { fetchImpl })).resolves.toEqual({
+      createdCount: 1, firstConfigurationId: 'new-component',
+    });
+    const file = inspect.mock.calls[0]![0];
+    expect(file.name).toBe(pkg.archive.fileName);
+    expect(await file.text()).toBe('abc');
+    expect(importPackage).toHaveBeenCalledWith(inspected, [exp]);
+  });
+
+  it('篡改的归档、结构无效或没有导出的包均不进入导入流程', async () => {
+    const pkg = samplePackage();
+    const { components, inspect, inspected, importPackage } = componentLibrary(pkg);
+    const fetchImpl = proxyFetch({ [pkg.archive.url]: () => new Response('abc') });
+    fetchImpl.mockResolvedValueOnce(new Response('tampered'));
+    await expect(installMarketPackage(pkg, components, { fetchImpl })).rejects.toThrow(/SHA-256/);
+    expect(inspect).not.toHaveBeenCalled();
+    inspect.mockResolvedValueOnce({
+      ...inspected, structureValid: false, diagnostics: [{ code: 'invalid', path: 'manifest', message: '清单无效' }],
+    });
+    await expect(installMarketPackage(pkg, components, { fetchImpl })).rejects.toThrow(/清单无效/);
+    inspect.mockResolvedValueOnce({ ...inspected, exports: [] });
+    await expect(installMarketPackage(pkg, components, { fetchImpl })).rejects.toThrow(/没有可导入的导出项/);
+    expect(importPackage).not.toHaveBeenCalled();
+  });
+});
+
+describe('MarketStore', () => {
+  it('加载目录、自动选首包，重读时保留选择并按详情 URL 复用缓存', async () => {
+    const first = samplePackage();
+    const second = samplePackage('mist');
+    const fetchImpl = proxyFetch({
+      [OFFICIAL_MARKET_CATALOG_URL]: () => Response.json(catalog(first, second)),
+      [first.links.detailApiUrl]: () => Response.json(detail(first)),
+      [second.links.detailApiUrl]: () => Response.json(detail(second)),
+    });
+    const market = new MarketStore(new MarketSourcesStore(), { fetchImpl });
+    const loading = market.load();
+    expect(market.state.status).toBe('loading');
+    expect(market.load()).toBe(loading);
+    await loading;
+    expect(market.state).toMatchObject({ status: 'ready', selectedSlug: first.slug, detail: detail(first), detailLoading: false });
+    await market.selectPackage(second.slug);
+    await market.load(true);
+    expect(market.state).toMatchObject({ selectedSlug: second.slug, detail: detail(second) });
+    await market.selectPackage(first.slug);
+    expect(market.state.detail).toEqual(detail(first));
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    await market.selectPackage(null);
+    expect(market.state).toMatchObject({ selectedSlug: null, detail: undefined, detailLoading: false });
+  });
+
+  it('切源忽略旧目录，恢复本会话的源，被删除时自动重读官方源', async () => {
+    const sources = new MarketSourcesStore();
+    const custom = sources.add('market.example');
+    const storage = memoryStorage();
+    const slow = deferred<Response>();
+    const first = samplePackage();
+    const sameSlug = samplePackage(first.slug, 'https://market.example');
+    const fetchImpl = proxyFetch({
+      [OFFICIAL_MARKET_CATALOG_URL]: () => Response.json(catalog(first)),
+      [custom.catalogUrl]: () => Response.json(catalog(sameSlug)),
+      [first.links.detailApiUrl]: () => Response.json(detail(first)),
+      [sameSlug.links.detailApiUrl]: () => Response.json(detail(sameSlug)),
+    }).mockReturnValueOnce(slow.promise);
+    const market = new MarketStore(sources, { fetchImpl, storage });
+    const oldLoad = market.load();
+    await market.selectSource(custom.id);
+    slow.resolve(Response.json(catalog(first)));
+    await oldLoad;
+    expect(market.state).toMatchObject({ sourceId: custom.id, catalog: catalog(sameSlug), detail: detail(sameSlug) });
+    const restored = new MarketStore(sources, { fetchImpl, storage });
+    expect(restored.state.sourceId).toBe(custom.id);
+    restored.dispose();
+
+    sources.remove(custom.id);
+    expect(market.state).toMatchObject({ sourceId: 'official', status: 'loading', selectedSlug: null, detail: undefined });
+    await market.load();
+    expect(market.state).toMatchObject({ catalog: catalog(first), detail: detail(first) });
+  });
+
+  it('丢弃晚到的旧详情，详情请求失败后可重试', async () => {
+    const first = samplePackage();
+    const second = samplePackage('mist');
+    const slow = deferred<Response>();
+    const firstRequested = deferred<void>();
+    const fetchImpl = proxyFetch({
+      [OFFICIAL_MARKET_CATALOG_URL]: () => Response.json(catalog(first, second)),
+      [first.links.detailApiUrl]: () => {
+        firstRequested.resolve();
+        return slow.promise;
+      },
+      [second.links.detailApiUrl]: vi.fn()
+        .mockReturnValueOnce(new Response(null, { status: 503 }))
+        .mockImplementation(() => Response.json(detail(second))),
+    });
+    const market = new MarketStore(new MarketSourcesStore(), { fetchImpl });
+    const loading = market.load();
+    await firstRequested.promise;
+    expect(market.state.detailLoading).toBe(true);
+    await market.selectPackage(second.slug);
+    expect(market.state.detailError).toMatch(/HTTP 503/);
+    await market.selectPackage(second.slug);
+    slow.resolve(Response.json(detail(first)));
+    await loading;
+    expect(market.state).toMatchObject({ selectedSlug: second.slug, detail: detail(second), detailError: undefined });
+  });
+
+  it('目录中的包修订变更后刷新同一 URL 的详情', async () => {
+    const first = samplePackage();
+    let current = first;
+    const fetchImpl = proxyFetch({
+      [OFFICIAL_MARKET_CATALOG_URL]: () => Response.json(catalog(current)),
+      [first.links.detailApiUrl]: () => Response.json(detail(current)),
+    });
+    const market = new MarketStore(new MarketSourcesStore(), { fetchImpl });
+    await market.load();
+    current = { ...first, revision: 'rev2' };
+    await market.load(true);
+    expect(market.state.detail).toEqual(detail(current));
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
+  it('维护安装状态，合并同一包的重复点击并在校验失败时显示错误', async () => {
+    const pkg = samplePackage();
+    const fetchImpl = proxyFetch({ [pkg.archive.url]: () => new Response('abc') });
+    const market = new MarketStore(new MarketSourcesStore(), { fetchImpl });
+    const { components, inspect, importPackage } = componentLibrary(pkg);
+    const installing = market.install(pkg, components);
+    expect(market.state.installingSlugs.has(pkg.slug)).toBe(true);
+    await expect(market.install(pkg, components)).resolves.toBeUndefined();
+    await expect(installing).resolves.toEqual({ createdCount: 1, firstConfigurationId: 'new-component' });
+    expect(market.state).toMatchObject({ installingSlugs: new Set(), notice: { level: 'info', message: expect.stringContaining('导入 1 个') } });
+
+    fetchImpl.mockResolvedValueOnce(new Response('modified'));
+    await expect(market.install(pkg, components)).resolves.toBeUndefined();
+    expect(market.state).toMatchObject({ installingSlugs: new Set(), notice: { level: 'error', message: expect.stringContaining('SHA-256') } });
+    expect(inspect).toHaveBeenCalledTimes(1);
+    expect(importPackage).toHaveBeenCalledTimes(1);
+  });
+
+  it('不同包的安装依次导入组件库，前一项失败后继续', async () => {
+    const first = samplePackage();
+    const second = samplePackage('mist');
+    const slow = deferred<Response>();
+    const fetchImpl = proxyFetch({
+      [first.archive.url]: () => slow.promise,
+      [second.archive.url]: () => new Response('abc'),
+    });
+    const market = new MarketStore(new MarketSourcesStore(), { fetchImpl });
+    const { components, importPackage } = componentLibrary(second);
+    const installingFirst = market.install(first, components);
+    const installingSecond = market.install(second, components);
+    expect(market.state.installingSlugs).toEqual(new Set([first.slug, second.slug]));
+    await Promise.resolve();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    slow.resolve(new Response('modified'));
+    await expect(installingFirst).resolves.toBeUndefined();
+    await expect(installingSecond).resolves.toMatchObject({ createdCount: 1 });
+    expect(market.state.installingSlugs.size).toBe(0);
+    expect(importPackage).toHaveBeenCalledTimes(1);
+  });
+});

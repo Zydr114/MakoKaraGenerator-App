@@ -21,19 +21,20 @@ public sealed class BoundedEncoderOutputTests
             raise SystemExit(17)
             """);
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(60));
+        int frameCount = FfmpegEncodingSession.FrameQueueCapacity + 2;
         IVideoEncodingSession session = await new FfmpegMediaEncoder(executable).StartAsync(new()
         {
             OutputPath = directory.FilePath("candidate.mp4"), Width = 1024, Height = 1024,
-            FrameRate = FrameRate.Fps30, TotalFrames = 4,
+            FrameRate = FrameRate.Fps30, TotalFrames = frameCount,
         }, deadline.Token);
         var target = new RenderTarget { PixelWidth = 1024, PixelHeight = 1024 };
         List<RenderFrame> frames = [];
         try
         {
-            for (int i = 0; i < 4; i++) frames.Add(new RenderFrame(new byte[1024 * 1024 * 4], target, PixelFormat.Bgra8888Premultiplied, i));
-            for (int i = 0; i < 3; i++) await session.WriteFrameAsync(frames[i], deadline.Token);
+            for (int i = 0; i < frameCount; i++) frames.Add(new RenderFrame(new byte[1024 * 1024 * 4], target, PixelFormat.Bgra8888Premultiplied, i));
+            for (int i = 0; i < frameCount - 1; i++) await session.WriteFrameAsync(frames[i], deadline.Token);
             using CancellationTokenSource writeCancellation = new();
-            Task waiting = session.WriteFrameAsync(frames[3], writeCancellation.Token);
+            Task waiting = session.WriteFrameAsync(frames[^1], writeCancellation.Token);
             Assert.NotSame(waiting, await Task.WhenAny(waiting, Task.Delay(200, deadline.Token)));
             if (cancel)
             {

@@ -1,27 +1,45 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Threading.Channels;
 using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Runtime.Hosting;
 
-internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderPipeline renderer, IEvaluatedFrameSource? source,
-    SceneImageEffectResources? resources, IReadOnlyList<CompiledPackageGraphExports> natives, IReadOnlyList<SkiaGraphSurface> inputs,
-    ImageSurfaceBudgetSession? budget, IDisposable? fixedImages, ISkiaRenderDevice? device = null, bool enableGpuPreviewBenchmark = false,
-    SceneSvgEffectResources? svgResources = null, IReadOnlyList<PackageSvgResources>? svgOwners = null,
-    bool? enablePreviewStream = null) : IPreviewRenderSession, ISceneMeasurementSession
+internal sealed record RenderLane(SkiaRenderPipeline Renderer, SceneImageEffectResources? Resources,
+    IReadOnlyList<CompiledPackageGraphExports> Natives, IReadOnlyList<SkiaGraphSurface> Inputs,
+    ImageSurfaceBudgetSession? Budget, IDisposable? FixedImages, ISkiaRenderDevice? Device,
+    SceneSvgEffectResources? SvgResources = null, IReadOnlyList<PackageSvgResources>? SvgOwners = null);
+
+internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyList<RenderLane> lanes, IEvaluatedFrameSource? source,
+    IDisposable? sharedVideo, bool enableGpuPreviewBenchmark, bool enablePreviewStream)
+    : IPreviewRenderSession, ISceneMeasurementSession, IConcurrentRenderFrameSession
 {
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    internal ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderPipeline renderer, IEvaluatedFrameSource? source,
+        SceneImageEffectResources? resources, IReadOnlyList<CompiledPackageGraphExports> natives, IReadOnlyList<SkiaGraphSurface> inputs,
+        ImageSurfaceBudgetSession? budget, IDisposable? fixedImages)
+        : this(snapshot, [new(renderer, resources, natives, inputs, budget, fixedImages, null)], source, null, false, false) { }
+
+    private readonly Channel<RenderLane> _lanes = CreateLanePool(lanes);
+    private readonly SemaphoreSlim _prepareGate = new(1, 1);
     private readonly string _telemetrySession = Guid.NewGuid().ToString("N");
     private readonly PreviewPortSessionManager? _previewPorts =
-        (enablePreviewStream ?? (device is VulkanSkiaRenderDevice { SupportsGpuFrames: true })) && device is not null
-            ? new PreviewPortSessionManager(device)
-            : null;
+        enablePreviewStream && lanes[0].Device is { } previewDevice ? new PreviewPortSessionManager(previewDevice) : null;
+
+    private static Channel<RenderLane> CreateLanePool(IReadOnlyList<RenderLane> lanes)
+    {
+        var pool = Channel.CreateBounded<RenderLane>(lanes.Count);
+        foreach (var lane in lanes) pool.Writer.TryWrite(lane);
+        return pool;
+    }
+
+    public int MaxConcurrency => lanes.Count;
     private long _telemetrySequence;
     private bool _disposed;
 
     public bool SupportsPreviewFrames => !_disposed && _previewPorts is { IsHealthy: true };
-    public string BackendApi => device?.Info.Backend ?? PreviewWireConventions.ApiCpu;
+    public string BackendApi => lanes[0].Device?.Info.Backend ?? PreviewWireConventions.ApiCpu;
 
     public async ValueTask<PreviewPoolInfo> InitializePreviewOutputAsync(
         RenderTarget target,
@@ -30,7 +48,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderP
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(target);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _prepareGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -38,50 +56,83 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderP
                 throw new GpuPreviewException("GpuPreviewUnavailable", "This session did not enable continuous preview output.");
             return _previewPorts.InitializeOutput(target, maximumAllocationBytes, options);
         }
-        finally { _gate.Release(); }
+        finally { _prepareGate.Release(); }
     }
 
     public ValueTask<RenderFrame> RenderAsync(RenderRequest request, CancellationToken cancellationToken = default)
-        => new(Task.Run(() => RenderCoreAsync(request, cancellationToken), cancellationToken));
+        => new(Task.Run(async () =>
+        {
+            var draw = await BeginRenderAsync(request, cancellationToken).ConfigureAwait(false);
+            return await draw.ConfigureAwait(false);
+        }, cancellationToken));
 
-    private async Task<RenderFrame> RenderCoreAsync(RenderRequest request, CancellationToken token)
+    public async ValueTask<Task<RenderFrame>> BeginRenderAsync(RenderRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, request.CancellationToken);
-        await _gate.WaitAsync(linked.Token).ConfigureAwait(false);
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, request.CancellationToken);
+        RenderLane? acquired = null;
+        PerformanceTelemetry.FrameScope scope = default;
+        bool gateHeld = false;
         try
         {
+            await _prepareGate.WaitAsync(linked.Token).ConfigureAwait(false);
+            gateHeld = true;
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!ReferenceEquals(request.Project, snapshot)) throw new PreparedFrameException("RenderSessionInputsMismatch", "像素会话不属于当前快照。");
+            if (!ReferenceEquals(request.Project, snapshot))
+                throw new PreparedFrameException("RenderSessionInputsMismatch", "像素会话不属于当前快照。");
+            var lane = acquired = await _lanes.Reader.ReadAsync(linked.Token).ConfigureAwait(false);
             var target = request.ResolveTarget();
-            using var frameScope = PerformanceTelemetry.BeginFrame(_telemetrySession,
-                device?.Info.Backend == "vulkan" ? "gpu" : "cpu", Interlocked.Increment(ref _telemetrySequence), target.PixelWidth, target.PixelHeight,
-                capture: request.Inspect);
-            try
-            {
-                PreparedRenderFrame? prepared;
-                using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
-                    prepared = source is null ? null : await source.PrepareAsync(request.TimeUs,
-                        request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
-                RenderFrame frame = renderer.Render(request with { PreparedFrame = prepared, CancellationToken = linked.Token });
-                frameScope.SetOutcome("ok");
-                if (request.Inspect) Inspect(frame, prepared, frameScope.Capture());
-                return frame;
-            }
-            catch (OperationCanceledException) { frameScope.SetOutcome("cancelled"); throw; }
-        }
-        finally { _gate.Release(); }
-    }
+            scope = PerformanceTelemetry.BeginFrame(_telemetrySession, lane.Device?.Info.Backend == "vulkan" ? "gpu" : "cpu",
+                Interlocked.Increment(ref _telemetrySequence), target.PixelWidth, target.PixelHeight, capture: request.Inspect);
+            PreparedRenderFrame? prepared;
+            using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
+                prepared = source is null ? null : await source.PrepareAsync(request.TimeUs,
+                    request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
 
-    // 检查投影只服务调试显示：生成失败时不附加，像素帧照常返回。
-    private void Inspect(RenderFrame frame, PreparedRenderFrame? prepared, PerformanceEvent? cost)
-    {
-        try
-        {
-            var effects = (source as IEvaluatedFrameInspectionSource)?.DescribeEffects() ?? [];
-            frame.AttachInspection(RenderFrameInspection.Build(snapshot, prepared, effects, cost, sessionOpenMs: null));
+            ImmutableArray<RenderEffectInstanceInfo> effects = [];
+            if (request.Inspect && source is IEvaluatedFrameInspectionSource inspection)
+            {
+                try { effects = inspection.DescribeEffects(); }
+                catch (Exception error) when (error is not OperationCanceledException) { }
+            }
+            // The draw owns the lane and linked token even if cancellation arrives before it starts.
+            var draw = Task.Run(() =>
+            {
+                try
+                {
+                    linked.Token.ThrowIfCancellationRequested();
+                    var frame = lane.Renderer.Render(request with { PreparedFrame = prepared, CancellationToken = linked.Token });
+                    scope.SetOutcome("ok");
+                    if (request.Inspect)
+                    {
+                        try { frame.AttachInspection(RenderFrameInspection.Build(snapshot, prepared, effects, scope.Capture(), sessionOpenMs: null)); }
+                        catch (Exception error) when (error is not OperationCanceledException) { }
+                        catch { frame.Dispose(); throw; }
+                    }
+                    return frame;
+                }
+                catch (OperationCanceledException) { scope.SetOutcome("cancelled"); throw; }
+                finally
+                {
+                    scope.Dispose();
+                    linked.Dispose();
+                    _lanes.Writer.TryWrite(lane);
+                    if (MaxConcurrency == 1) _prepareGate.Release();
+                }
+            });
+            // Single-lane preview and measurement share the gate through the end of drawing.
+            if (MaxConcurrency > 1) _prepareGate.Release();
+            return draw;
         }
-        catch (Exception error) when (error is not OperationCanceledException) { }
+        catch (Exception error)
+        {
+            if (error is OperationCanceledException) scope.SetOutcome("cancelled");
+            scope.Dispose();
+            linked.Dispose();
+            if (acquired is not null) _lanes.Writer.TryWrite(acquired);
+            if (gateHeld) _prepareGate.Release();
+            throw;
+        }
     }
 
     public ValueTask<PreviewRenderFrame> RenderPreviewAsync(RenderRequest request, CancellationToken cancellationToken = default)
@@ -91,7 +142,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderP
     {
         ArgumentNullException.ThrowIfNull(request);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, request.CancellationToken);
-        await _gate.WaitAsync(linked.Token).ConfigureAwait(false);
+        await _prepareGate.WaitAsync(linked.Token).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -102,7 +153,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderP
             var target = request.ResolveTarget();
             IPreviewPort port = _previewPorts.RequireCurrentPort(target);
             using var frameScope = PerformanceTelemetry.BeginFrame(_telemetrySession,
-                device?.Info.Backend == "vulkan" ? "gpu" : "cpu", Interlocked.Increment(ref _telemetrySequence), target.PixelWidth, target.PixelHeight);
+                lanes[0].Device?.Info.Backend == "vulkan" ? "gpu" : "cpu", Interlocked.Increment(ref _telemetrySequence), target.PixelWidth, target.PixelHeight);
             try
             {
                 long prepareStart = Stopwatch.GetTimestamp();
@@ -110,7 +161,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderP
                 using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
                     prepared = source is null ? null : await source.PrepareAsync(request.TimeUs,
                         request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
-                PreviewRenderFrame frame = renderer.RenderToPreview(
+                PreviewRenderFrame frame = lanes[0].Renderer.RenderToPreview(
                     request with { PreparedFrame = prepared, CancellationToken = linked.Token },
                     port,
                     prepareStart);
@@ -119,7 +170,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderP
             }
             catch (OperationCanceledException) { frameScope.SetOutcome("cancelled"); throw; }
         }
-        finally { _gate.Release(); }
+        finally { _prepareGate.Release(); }
     }
 
     public ValueTask<PreviewRenderFrame> RenderSyntheticPreviewAsync(
@@ -131,7 +182,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderP
         => new(Task.Run(async () =>
         {
             ArgumentNullException.ThrowIfNull(target);
-            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await _prepareGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
@@ -142,49 +193,75 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderP
                 cancellationToken.ThrowIfCancellationRequested();
                 IPreviewPort port = _previewPorts.RequireCurrentPort(target);
                 _ = sequence;
-                return renderer.RenderSyntheticToPreview(target, timeUs, port, pixelFormat);
+                return lanes[0].Renderer.RenderSyntheticToPreview(target, timeUs, port, pixelFormat);
             }
-            finally { _gate.Release(); }
+            finally { _prepareGate.Release(); }
         }, cancellationToken));
 
     public async ValueTask<MeasuredRenderFrame> MeasureAsync(RenderRequest request, bool layoutReference,
         string? editingLineId = null, string? editingCueId = null, CancellationToken cancellationToken = default)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, request.CancellationToken);
-        await _gate.WaitAsync(linked.Token).ConfigureAwait(false);
+        await _prepareGate.WaitAsync(linked.Token).ConfigureAwait(false);
+        RenderLane? acquired = null;
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!ReferenceEquals(request.Project, snapshot))
                 throw new PreparedFrameException("SceneMeasurementUnsupported", "测量需要同一固定源会话。");
+            var lane = acquired = await _lanes.Reader.ReadAsync(linked.Token).ConfigureAwait(false);
             var target = request.ResolveTarget();
             using var frameScope = PerformanceTelemetry.BeginFrame(_telemetrySession,
-                device?.Info.Backend == "vulkan" ? "gpu" : "cpu", Interlocked.Increment(ref _telemetrySequence), target.PixelWidth, target.PixelHeight);
+                lanes[0].Device?.Info.Backend == "vulkan" ? "gpu" : "cpu", Interlocked.Increment(ref _telemetrySequence), target.PixelWidth, target.PixelHeight);
             try
             {
                 PreparedRenderFrame? prepared;
                 using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
                     prepared = source is null ? null : await source.PrepareAsync(request.TimeUs,
                         request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
-                MeasuredRenderFrame measured = await Task.Run(() => renderer.MeasureAndRender(request with { PreparedFrame = prepared, CancellationToken = linked.Token },
+                MeasuredRenderFrame measured = await Task.Run(() => lane.Renderer.MeasureAndRender(request with { PreparedFrame = prepared, CancellationToken = linked.Token },
                     layoutReference, editingLineId, editingCueId), linked.Token).ConfigureAwait(false);
                 frameScope.SetOutcome("ok");
                 return measured;
             }
             catch (OperationCanceledException) { frameScope.SetOutcome("cancelled"); throw; }
         }
-        finally { _gate.Release(); }
+        finally
+        {
+            if (acquired is not null) _lanes.Writer.TryWrite(acquired);
+            _prepareGate.Release();
+        }
     }
 
     public async ValueTask DisposeAsync()
     {
-        await _gate.WaitAsync().ConfigureAwait(false);
+        await _prepareGate.WaitAsync().ConfigureAwait(false);
         try
         {
             if (_disposed) return; _disposed = true;
-            await ReleaseAsync(source, renderer, resources, fixedImages, inputs, natives, budget, device, svgResources, svgOwners, _previewPorts).ConfigureAwait(false);
+            for (int i = 0; i < MaxConcurrency; i++)
+                await _lanes.Reader.ReadAsync().ConfigureAwait(false);
+            _lanes.Writer.Complete();
+            await ReleaseLanesAsync(source, lanes, sharedVideo, _previewPorts).ConfigureAwait(false);
         }
-        finally { _gate.Release(); }
+        finally { _prepareGate.Release(); }
+    }
+
+    internal static async ValueTask ReleaseLanesAsync(IEvaluatedFrameSource? source, IReadOnlyList<RenderLane> lanes,
+        IDisposable? sharedVideo, IDisposable? previewPorts = null)
+    {
+        List<Exception> failures = [];
+        try { if (source is not null) await source.DisposeAsync().ConfigureAwait(false); }
+        catch (Exception error) { failures.Add(error); }
+        foreach (var lane in lanes)
+        {
+            ReleaseLane(failures, lane.Renderer, lane.Resources, lane.FixedImages, lane.Inputs, lane.Natives,
+                lane.Budget, lane.Device, lane.SvgResources, lane.SvgOwners, previewPorts);
+            previewPorts = null;
+        }
+        try { sharedVideo?.Dispose(); }
+        catch (Exception error) { failures.Add(error); }
+        ThrowCleanupFailures(failures);
     }
 
     internal static async ValueTask ReleaseAsync(IEvaluatedFrameSource? source, SkiaRenderPipeline? renderer,
@@ -196,6 +273,15 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderP
         List<Exception> failures = [];
         try { if (source is not null) await source.DisposeAsync().ConfigureAwait(false); }
         catch (Exception error) { failures.Add(error); }
+        ReleaseLane(failures, renderer, resources, fixedImages, inputs, natives, budget, device, svgResources, svgOwners, previewPorts);
+        ThrowCleanupFailures(failures);
+    }
+
+    private static void ReleaseLane(List<Exception> failures, SkiaRenderPipeline? renderer, SceneImageEffectResources? resources,
+        IDisposable? fixedImages, IReadOnlyList<SkiaGraphSurface> inputs, IReadOnlyList<CompiledPackageGraphExports> natives,
+        ImageSurfaceBudgetSession? budget, ISkiaRenderDevice? device, SceneSvgEffectResources? svgResources,
+        IReadOnlyList<PackageSvgResources>? svgOwners, IDisposable? previewPorts)
+    {
         // External lease delivery/completion can run outside the session gate.
         // Every synchronous shared-device owner is retired under its same gate.
         lock (device?.SynchronizationRoot ?? new object())
@@ -209,15 +295,17 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderP
             Release(budget);
             Release(device);
         }
-        if (failures.Count > 0)
-        {
-            failures[0].Data["RuntimeCleanupFailures"] = failures.ToArray();
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
-        }
         void Release(IDisposable? value)
         {
             try { value?.Dispose(); }
             catch (Exception error) { failures.Add(error); }
         }
+    }
+
+    private static void ThrowCleanupFailures(List<Exception> failures)
+    {
+        if (failures.Count == 0) return;
+        failures[0].Data["RuntimeCleanupFailures"] = failures.ToArray();
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
     }
 }

@@ -40,6 +40,9 @@ public sealed record VideoExportOptions
     /// <remarks>导出默认用终稿画质：预览的草稿档位只是省时间的开关，不该影响成片。</remarks>
     public RenderQuality RenderQuality { get; init; } = RenderQuality.Final;
 
+    /// <summary>最大并行绘制帧数。0 按处理器数量自动选择，1 使用串行导出。</summary>
+    public int MaxRenderParallelism { get; init; }
+
     /// <summary>整个导出任务的超时；为 <see langword="null"/> 时用 <see cref="DefaultTimeout"/>。</summary>
     public TimeSpan? Timeout { get; init; }
 

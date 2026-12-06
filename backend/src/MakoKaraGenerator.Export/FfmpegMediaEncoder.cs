@@ -125,6 +125,9 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
     /// <summary>保留的日志行上限：够定位问题，又不会被长片刷爆内存。</summary>
     private const int MaxLogLines = 200;
 
+    /// <summary>有界编码帧队列容量：在并行渲染窗口与内存占用之间取得平衡。</summary>
+    internal const int FrameQueueCapacity = 12;
+
     private readonly string _executablePath;
     private readonly VideoEncodingRequest _request;
     private readonly string _temporaryOutputPath;
@@ -160,10 +163,9 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
         _temporaryOutputPath = Path.Combine(Path.GetDirectoryName(fullOutput)!,
             "." + Path.GetFileNameWithoutExtension(fullOutput) + "." + Guid.NewGuid().ToString("N") + ".encoding" + Path.GetExtension(fullOutput));
 
-        // 容量 2：让渲染与编码真正重叠（渲染一帧的同时编码器在吃上一帧），
-        // 又不会把整部片子堆在内存里。
+        // 吸收并行绘制的短时突发，编码较慢时仍对导出施加背压。
         _frames = Channel.CreateBounded<RenderFrame>(
-            new BoundedChannelOptions(2)
+            new BoundedChannelOptions(FrameQueueCapacity)
             {
                 FullMode = BoundedChannelFullMode.Wait,
                 SingleReader = true,

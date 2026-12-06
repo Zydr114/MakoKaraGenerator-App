@@ -514,9 +514,12 @@ internal static class StaticExportTask
 
     private sealed class StrictFactory(IRenderFrameSessionFactory inner, WorkerExportMetadata metadata,
         MakoKaraGenerator.Core.Media.MediaFeatureInput? media, BackendFallbackDiagnosticCollector fallback,
-        ExportRuntimeDiagnosticCollector runtimeDiagnostics) : IRenderFrameSessionFactory
+        ExportRuntimeDiagnosticCollector runtimeDiagnostics) : IParallelRenderFrameSessionFactory
     {
-        public async ValueTask<IRenderFrameSession> CreateAsync(ProjectSnapshot snapshot, CancellationToken cancellationToken = default)
+        public ValueTask<IRenderFrameSession> CreateAsync(ProjectSnapshot snapshot, CancellationToken cancellationToken = default)
+            => CreateParallelAsync(snapshot, 1, cancellationToken);
+
+        public async ValueTask<IRenderFrameSession> CreateParallelAsync(ProjectSnapshot snapshot, int maxConcurrency, CancellationToken cancellationToken = default)
         {
             // 原导出器从 Project 重建快照，固定媒体输入只存在于运行输入快照；按同一固定输入补回，
             // 不同输入仍由会话准入按宿主绑定拒绝。逐帧请求携带原导出器快照，同样换成补回后的实例。
@@ -524,7 +527,10 @@ internal static class StaticExportTask
             if (media is not null && snapshot.MediaFeatureInput is null) snapshot = snapshot with { MediaFeatureInput = media };
             try
             {
-                return new Session(await inner.CreateAsync(snapshot, cancellationToken).ConfigureAwait(false), metadata, exporter, snapshot, fallback, runtimeDiagnostics);
+                var session = maxConcurrency > 1 && inner is IParallelRenderFrameSessionFactory parallel
+                    ? await parallel.CreateParallelAsync(snapshot, maxConcurrency, cancellationToken).ConfigureAwait(false)
+                    : await inner.CreateAsync(snapshot, cancellationToken).ConfigureAwait(false);
+                return new Session(session, metadata, exporter, snapshot, fallback, runtimeDiagnostics);
             }
             catch (Exception failure) when (failure is not OperationCanceledException and not RenderSessionFailureException)
             {
@@ -536,15 +542,44 @@ internal static class StaticExportTask
         }
         private sealed class Session(IRenderFrameSession inner, WorkerExportMetadata metadata,
             ProjectSnapshot exporter, ProjectSnapshot fixedInput, BackendFallbackDiagnosticCollector fallback,
-            ExportRuntimeDiagnosticCollector runtimeDiagnostics) : IRenderFrameSession
+            ExportRuntimeDiagnosticCollector runtimeDiagnostics) : IConcurrentRenderFrameSession
         {
+            // Export submits sequentially. Chain only validation so the cursors see frames in that order.
+            private Task _lastValidation = Task.CompletedTask;
+            public int MaxConcurrency => (inner as IConcurrentRenderFrameSession)?.MaxConcurrency ?? 1;
+
             public async ValueTask<RenderFrame> RenderAsync(RenderRequest request, CancellationToken cancellationToken = default)
             {
+                var draw = await BeginRenderAsync(request, cancellationToken).ConfigureAwait(false);
+                return await draw.ConfigureAwait(false);
+            }
+
+            public async ValueTask<Task<RenderFrame>> BeginRenderAsync(RenderRequest request, CancellationToken cancellationToken = default)
+            {
+                if (!ReferenceEquals(exporter, fixedInput) && ReferenceEquals(request.Project, exporter))
+                    request = request with { Project = fixedInput };
+                try
+                {
+                    var draw = inner is IConcurrentRenderFrameSession concurrent && concurrent.MaxConcurrency > 1
+                        ? await concurrent.BeginRenderAsync(request, cancellationToken).ConfigureAwait(false)
+                        : inner.RenderAsync(request, cancellationToken).AsTask();
+                    var validated = ValidateAsync(_lastValidation, draw, request);
+                    _lastValidation = validated;
+                    return validated;
+                }
+                catch (Exception failure) when (failure is not OperationCanceledException and not RenderSessionFailureException)
+                {
+                    throw RenderFailure(failure);
+                }
+            }
+
+            private async Task<RenderFrame> ValidateAsync(Task previous, Task<RenderFrame> draw, RenderRequest request)
+            {
+                await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 RenderFrame? frame = null;
                 try
                 {
-                    if (!ReferenceEquals(exporter, fixedInput) && ReferenceEquals(request.Project, exporter)) request = request with { Project = fixedInput };
-                    frame = await inner.RenderAsync(request, cancellationToken).ConfigureAwait(false);
+                    frame = await draw.ConfigureAwait(false);
                     if (frame.DiagnosticSnapshot.HasError) throw new RenderSessionFailureException("WorkerRuntimeDiagnosticError", "实际Error禁止导出。", frame.DiagnosticSnapshot);
                     // 非 Error 诊断（Info/Warning，如逐帧编排提示）跨帧去重并封顶，不因长视频帧数超过 512 而中断导出。
                     runtimeDiagnostics.Add(frame.DiagnosticSnapshot);
@@ -560,12 +595,17 @@ internal static class StaticExportTask
                 {
                     frame?.Dispose();
                     if (failure is OperationCanceledException or RenderSessionFailureException) throw;
-                    var (code, diagnostics, source) = ClassifyFailure(failure, "WorkerExportRenderFailed");
-                    throw new RenderSessionFailureException(code, source is not null ? "固定源材质未能完成导出。" : "固定静态导出渲染失败。",
-                        diagnostics, failure)
-                    { SourceMaterialFailure = source };
+                    throw RenderFailure(failure);
                 }
             }
+
+            private static RenderSessionFailureException RenderFailure(Exception failure)
+            {
+                var (code, diagnostics, source) = ClassifyFailure(failure, "WorkerExportRenderFailed");
+                return new RenderSessionFailureException(code, source is not null ? "固定源材质未能完成导出。" : "固定静态导出渲染失败。",
+                    diagnostics, failure) { SourceMaterialFailure = source };
+            }
+
             public ValueTask DisposeAsync() => inner.DisposeAsync();
         }
     }

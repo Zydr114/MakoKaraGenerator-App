@@ -97,15 +97,18 @@ public sealed class VideoExporter
 
         (long durationUs, FrameRate frameRate) = ResolveTiming(composition, audioInfo);
         RenderTarget target = RenderTarget.FromComposition(composition);
-        var renderSession = _sessionFactory is null ? null : await _sessionFactory.CreateAsync(snapshot, cancellationToken).ConfigureAwait(false);
+        int totalFrames = ResolveTotalFrames(durationUs, frameRate);
+        int desiredParallelism = options.MaxRenderParallelism == 0
+            ? Math.Clamp(Environment.ProcessorCount / 3, 2, 6) : options.MaxRenderParallelism;
+        var renderSession = totalFrames >= 4 && desiredParallelism != 1 && _sessionFactory is IParallelRenderFrameSessionFactory parallelFactory
+            ? await parallelFactory.CreateParallelAsync(snapshot, desiredParallelism, cancellationToken).ConfigureAwait(false)
+            : _sessionFactory is null ? null : await _sessionFactory.CreateAsync(snapshot, cancellationToken).ConfigureAwait(false);
         await using var renderLifetime = new RenderFrameSessionScope(renderSession);
-        int totalFrames;
         AudioEncodingPlan? audioPlan;
         VideoEncodingRequest request;
         IVideoEncodingSession session;
         try
         {
-            totalFrames = ResolveTotalFrames(durationUs, frameRate);
             if (!options.Overwrite && File.Exists(options.OutputPath))
                 throw new IOException($"输出文件已存在：{options.OutputPath}");
             audioPlan = audioPath is null ? null
@@ -135,32 +138,58 @@ public sealed class VideoExporter
         RuntimeDiagnosticCursor sceneCursor = new();
         List<RuntimeDiagnosticOccurrence> sceneOccurrences = [];
 
+        var concurrent = renderSession as IConcurrentRenderFrameSession;
+        using var renderCancellation = totalFrames >= 4 && desiredParallelism != 1 && concurrent is { MaxConcurrency: > 1 }
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
+        Queue<(int Index, long TimeUs, Task<RenderFrame> Task)> window = new();
+        RenderRequest FrameRequest(long timeUs, CancellationToken token) => new()
+        {
+            Project = snapshot, TimeUs = timeUs, Target = target, Quality = options.RenderQuality,
+            TransparentBackground = options.Format.SupportsAlpha(), CancellationToken = token,
+        };
+
         try
         {
             int reportEvery = Math.Max(1, totalFrames / 200);
-
-            for (int index = 0; index < totalFrames; index++)
+            int nextFrame = 0;
+            int failedAdmission = -1;
+            for (int written = 0; written < totalFrames; written++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-
-                long timeUs = FrameTimeUs(index, frameRate);
+                int index = written;
+                long timeUs;
+                Task<RenderFrame>? draw = null;
+                if (renderCancellation is not null && concurrent is not null)
+                {
+                    while (nextFrame < totalFrames && window.Count < concurrent.MaxConcurrency && failedAdmission < index)
+                    {
+                        var token = renderCancellation.Token;
+                        token.ThrowIfCancellationRequested();
+                        long nextTime = FrameTimeUs(nextFrame, frameRate);
+                        Task<RenderFrame> task;
+                        try { task = await concurrent.BeginRenderAsync(FrameRequest(nextTime, token), token).ConfigureAwait(false); }
+                        catch (Exception error)
+                        {
+                            // A preparation failure belongs to its own frame, after earlier pending writes.
+                            task = Task.FromException<RenderFrame>(error);
+                            failedAdmission = nextFrame;
+                        }
+                        window.Enqueue((nextFrame++, nextTime, task));
+                    }
+                    (index, timeUs, draw) = window.Dequeue();
+                }
+                else timeUs = FrameTimeUs(index, frameRate);
 
                 RenderFrame frame;
-
                 try
                 {
-                    var frameRequest = new RenderRequest
+                    if (draw is not null) frame = await draw.ConfigureAwait(false);
+                    else
                     {
-                        Project = snapshot,
-                        TimeUs = timeUs,
-                        Target = target,
-                        Quality = options.RenderQuality,
-
-                        // 透明输出：画布从全透明开始且不画背景层（EXPORT-07）。
-                        TransparentBackground = options.Format.SupportsAlpha(),
-                        CancellationToken = cancellationToken,
-                    };
-                    frame = renderSession is null ? _pipeline.Render(frameRequest) : await renderSession.RenderAsync(frameRequest, cancellationToken).ConfigureAwait(false);
+                        var frameRequest = FrameRequest(timeUs, cancellationToken);
+                        frame = renderSession is null ? _pipeline.Render(frameRequest)
+                            : await renderSession.RenderAsync(frameRequest, cancellationToken).ConfigureAwait(false);
+                    }
                 }
                 catch (Exception exception) when (snapshot.EffectInputsFingerprint is null && exception is not OperationCanceledException
                     and not EffectFailureException and not PreparedFrameException and not SourceMaterialFailureException
@@ -178,19 +207,23 @@ public sealed class VideoExporter
                     }
                 }
 
-                if (options.FallbackWarnings)
+                try
                 {
-                    foreach (var diagnostic in frame.ImageEffectDiagnostics)
-                        if (imageWarnings.Add(diagnostic)) warnings.Add($"效果 {diagnostic.InstanceId.Value} 的图 {diagnostic.Graph.Identity.ExportId} 已跳过背景依赖输入 {diagnostic.InputId}（{diagnostic.Code}），使用原输入。");
-                    foreach (var diagnostic in frame.MaterialDiagnostics)
-                        if (materialWarnings.Add(diagnostic)) warnings.Add($"{diagnostic.OwnerDescription} 的材质 {diagnostic.Material.Identity.ExportId} 已跳过背景依赖输入 {diagnostic.InputId}（{diagnostic.Code}），使用包内基础外观。");
+                    if (options.FallbackWarnings)
+                    {
+                        foreach (var diagnostic in frame.ImageEffectDiagnostics)
+                            if (imageWarnings.Add(diagnostic)) warnings.Add($"效果 {diagnostic.InstanceId.Value} 的图 {diagnostic.Graph.Identity.ExportId} 已跳过背景依赖输入 {diagnostic.InputId}（{diagnostic.Code}），使用原输入。");
+                        foreach (var diagnostic in frame.MaterialDiagnostics)
+                            if (materialWarnings.Add(diagnostic)) warnings.Add($"{diagnostic.OwnerDescription} 的材质 {diagnostic.Material.Identity.ExportId} 已跳过背景依赖输入 {diagnostic.InputId}（{diagnostic.Code}），使用包内基础外观。");
+                    }
+                    foreach (var occurrence in sceneCursor.ReadNew(frame.DiagnosticSnapshot))
+                    {
+                        sceneOccurrences.Add(occurrence); var diagnostic = occurrence.Diagnostic;
+                        if (sceneWarnings.Add((diagnostic.InstanceId, diagnostic.ArtifactHash, diagnostic.Diagnostic.Code, diagnostic.Diagnostic.Message)))
+                            warnings.Add($"效果 {diagnostic.InstanceId.Value}（{diagnostic.Diagnostic.Code}）：{diagnostic.Diagnostic.Message}");
+                    }
                 }
-                foreach (var occurrence in sceneCursor.ReadNew(frame.DiagnosticSnapshot))
-                {
-                    sceneOccurrences.Add(occurrence); var diagnostic = occurrence.Diagnostic;
-                    if (sceneWarnings.Add((diagnostic.InstanceId, diagnostic.ArtifactHash, diagnostic.Diagnostic.Code, diagnostic.Diagnostic.Message)))
-                        warnings.Add($"效果 {diagnostic.InstanceId.Value}（{diagnostic.Diagnostic.Code}）：{diagnostic.Diagnostic.Message}");
-                }
+                catch { frame.Dispose(); throw; }
 
                 // 预乘 → 直乘的换算在编码器写管道那一步做（见 AlphaFrameConverter）：
                 // 那里本来就要拷一遍像素，顺手换算不额外花钱。
@@ -268,10 +301,17 @@ public sealed class VideoExporter
         {
             primaryFailure = error;
             renderLifetime.PrimaryFailure = error;
+            try { renderCancellation?.Cancel(); }
+            catch (AggregateException cleanup) { error.Data["RenderCancellationFailure"] = cleanup; }
             throw;
         }
         finally
         {
+            while (window.TryDequeue(out var pending))
+            {
+                try { (await pending.Task.ConfigureAwait(false)).Dispose(); }
+                catch (Exception) when (primaryFailure is not null) { /* Preserve the ordered export failure. */ }
+            }
             try
             {
                 if (!encodingDisposed) await session.DisposeAsync().ConfigureAwait(false);

@@ -87,7 +87,8 @@ test('Linux market registration writes a launcher and checks the xdg-mime defaul
   assert.equal(typeof detail, 'string');
   assert.deepEqual(after, { scheme: 'makokara', platform: 'linux', registered: true, canRegister: true, targetPath });
   const content = fs.readFileSync(launcher, 'utf8');
-  assert.ok(content.includes(`Exec="${targetPath}" %U\n`));
+  const expectedExec = targetPath.replace(/\\/g, '\\\\\\\\');
+  assert.ok(content.includes(`Exec="${expectedExec}" %U\n`));
   assert.ok(content.includes(`MimeType=${mime};\n`));
   assert.ok(content.includes('NoDisplay=false\n'));
   assert.deepEqual(calls, [

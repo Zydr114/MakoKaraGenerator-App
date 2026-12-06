@@ -1,3 +1,4 @@
+using System.Globalization;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Hosting;
 
@@ -5,7 +6,7 @@ namespace MakoKaraGenerator.Backend.Server;
 
 internal static partial class ServerEndpoints
 {
-    private static readonly string[] EnabledExportCapabilities = ["project-sessions.export-jobs", "jobs.export-result", "jobs.export-content", "jobs.export-diagnostics"];
+    private static readonly string[] EnabledExportCapabilities = ["project-sessions.export-jobs", "jobs.export-result", "jobs.export-content", "jobs.export-diagnostics", "jobs.export-preview"];
     private static void ConfigureExportEndpoints(WebApplication app)
     {
         app.MapGet("/api/v1/export-capabilities", (ProjectSessionRegistry registry) => Results.Json(registry.ExportCapabilities));
@@ -15,6 +16,7 @@ internal static partial class ServerEndpoints
         app.MapMethods("/api/v1/jobs/{id}/export-content", ["GET", "HEAD"],
             (string id, HttpRequest request, HttpResponse response, ProjectSessionRegistry registry) => ReadExportAsync(id, request, response, registry, false));
         app.MapGet("/api/v1/jobs/{id}/export-diagnostics", ExportDiagnostics);
+        app.MapGet("/api/v1/jobs/{id}/export-preview", ReadExportPreviewAsync);
     }
     private static async Task<IResult> ExportAsync(string id, HttpRequest request, ProjectSessionRegistry registry, AcceptedOperationTracker tracker)
     {
@@ -27,6 +29,19 @@ internal static partial class ServerEndpoints
     {
         if (!TryReadDiagnosticsPage(request, out int? limit, out IResult? error)) return error!;
         return Result(registry.ReadExportDiagnostics(Client(request), id, request.Query["cursor"].FirstOrDefault(), limit));
+    }
+    private static Task ReadExportPreviewAsync(string id, HttpContext context, ProjectSessionRegistry registry)
+    {
+        var preview = registry.ReadExportPreview(Client(context.Request), id);
+        if (preview.Error is { } error) return WriteError(context, error, StatusCode(error.Code));
+        var headers = context.Response.Headers;
+        headers.CacheControl = "no-store";
+        if (preview.Response is not { } frame) return Results.NoContent().ExecuteAsync(context);
+        headers["X-Mako-Preview-Seq"] = frame.Sequence.ToString(CultureInfo.InvariantCulture);
+        headers["X-Mako-Frame-Index"] = frame.FrameIndex.ToString(CultureInfo.InvariantCulture);
+        headers["X-Mako-Time-Us"] = frame.TimeUs.ToString(CultureInfo.InvariantCulture);
+        headers.AccessControlExposeHeaders = "X-Mako-Preview-Seq, X-Mako-Frame-Index, X-Mako-Time-Us";
+        return Results.Bytes(frame.JpegBytes, "image/jpeg").ExecuteAsync(context);
     }
     private static async Task ReadExportAsync(string id, HttpRequest request, HttpResponse response, ProjectSessionRegistry registry, bool recovered)
     {

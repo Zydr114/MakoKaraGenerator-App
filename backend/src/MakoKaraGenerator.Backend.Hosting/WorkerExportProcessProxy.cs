@@ -7,7 +7,7 @@ namespace MakoKaraGenerator.Backend.Hosting;
 public sealed partial class WorkerProcessProxy
 {
     internal async Task<WorkerMessage> InvokeExportTaskAsync(WorkerMessage request, int totalFrames, TimeSpan timeout,
-        IProgress<BackendJobProgressDto>? progress, CancellationToken cancellationToken)
+        IProgress<BackendJobProgressDto>? progress, CancellationToken cancellationToken, Action<BackendExportPreviewFrame>? onPreviewFrame = null)
     {
         if (timeout != Timeout.InfiniteTimeSpan && timeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(timeout));
         WorkerProtocol.Validate(request);
@@ -112,6 +112,22 @@ public sealed partial class WorkerProcessProxy
                 {
                     WorkerMessage message = await ReadRequiredFromStreamAsync(invocationOutput!, CancellationToken.None).ConfigureAwait(false);
                     WorkerExportContract.ValidateCorrelation(request, message);
+                    if (message.Kind == WorkerExportContract.PreviewFrameKind)
+                    {
+                        if (request.Kind != WorkerExportContract.RequestKind
+                            || message.Payload.Length is < 2 or > WorkerExportContract.MaximumPreviewBytes
+                            || message.Payload[0] != 0xff || message.Payload[1] != 0xd8
+                            || message.FrameSequence is not long previewSequence || previewSequence < 1
+                            || message.ProgressSequence is not long frameIndex || frameIndex < 0 || frameIndex >= totalFrames
+                            || message.FrameTimeUs is not long timeUs || timeUs < 0
+                            || message.FrameWidth is not int width || width <= 0 || message.FrameHeight is not int height || height <= 0
+                            || message.Cancelled || message.Error is not null || message.ErrorCode is not null
+                            || message.Diagnostics is not null || message.ExportProgress is not null)
+                            throw new WorkerProtocolException("导出预览帧的元数据或 JPEG 无效。", "WorkerExportProtocolInvalid");
+                        if (!call.IsCancellationRequested)
+                            onPreviewFrame?.Invoke(new(previewSequence, (int)frameIndex, timeUs, width, height, message.Payload));
+                        continue;
+                    }
                     if (message.Kind == WorkerExportContract.ProgressKind)
                     {
                         BackendJobProgressDto? value = message.ExportProgress;

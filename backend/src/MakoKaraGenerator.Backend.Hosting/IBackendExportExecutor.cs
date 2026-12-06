@@ -19,4 +19,8 @@ public interface IBackendExportExecutor
     void ValidateInput(ProjectSnapshot snapshot, BackendExportExecutionInput input);
     Task<ExportReportDto> ExecuteAsync(ProjectSnapshot snapshot, BackendExportExecutionInput input,
         IProgress<BackendJobProgressDto>? progress = null, CancellationToken cancellationToken = default);
+    Task<ExportReportDto> ExecuteAsync(ProjectSnapshot snapshot, BackendExportExecutionInput input,
+        IProgress<BackendJobProgressDto>? progress, Action<BackendExportPreviewFrame>? onPreviewFrame,
+        CancellationToken cancellationToken = default)
+        => ExecuteAsync(snapshot, input, progress, cancellationToken);
 }

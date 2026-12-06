@@ -7,6 +7,9 @@ internal sealed class BackendJob : IDisposable
 {
     private readonly object _gate;
     private JobResponse _response;
+    private volatile BackendExportPreviewFrame? _latestExportPreview;
+    internal BackendExportPreviewFrame? LatestExportPreview => _latestExportPreview;
+    internal void UpdateExportPreview(BackendExportPreviewFrame frame) => _latestExportPreview = frame;
     private readonly CancellationTokenSource _cancel = new();
     private Task _execution = Task.CompletedTask;
     private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);

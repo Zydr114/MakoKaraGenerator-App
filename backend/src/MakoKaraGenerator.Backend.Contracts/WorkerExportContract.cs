@@ -16,6 +16,10 @@ public static class WorkerExportContract
     public const string RequestKind = "task-export-v1";
     public const string CapabilitiesKind = "task-export-capabilities-v1";
     public const string ProgressKind = "task-export-progress-v1";
+    /// <summary>导出期间发送的独立 JPEG 预览帧。</summary>
+    public const string PreviewFrameKind = "task-export-preview-v1";
+    /// <summary>单张导出预览 JPEG 的字节上限。</summary>
+    public const int MaximumPreviewBytes = 256 * 1024;
     public const string ResultKind = "task-export-result-v1";
     public const string CapabilitiesResultKind = "task-export-capabilities-result-v1";
     public const int HeaderBytes = 32;
@@ -89,10 +93,11 @@ public static class WorkerExportContract
     {
         if (response.RequestId != request.RequestId || response.TaskId != request.TaskId || response.InputSha256 != request.InputSha256
             || response.SourceSha256 != request.SourceSha256 || response.ExportFormat != request.ExportFormat || response.ExportIncludeAudio != request.ExportIncludeAudio
-            || response.SessionId is not null || response.FrameSequence is not null || response.ValidationProgress is not null
-            || response.ValidationFramesPerOutput is not null || response.FrameWidth is not null || response.FrameHeight is not null
+            || response.SessionId is not null || response.ValidationProgress is not null || response.ValidationFramesPerOutput is not null
+            || (response.Kind != PreviewFrameKind && (response.FrameSequence is not null || response.FrameWidth is not null
+                || response.FrameHeight is not null || response.FrameTimeUs is not null))
             || response.FrameStride is not null || response.FrameFormat is not null || response.FrameQuality is not null
-            || response.FrameTransparentBackground is not null || response.FrameTimeUs is not null || response.ProcessGroupId is not null
+            || response.FrameTransparentBackground is not null || response.ProcessGroupId is not null
             || response.MediaFileSizeLimitBytes is not null || response.DelayMilliseconds != 0)
             throw Invalid("导出回执不属于当前固定来源及选项。");
     }

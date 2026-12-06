@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.64.0",
-    "description": "冻结合同1.64.0；HTTP协议1，产品0.121.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.65.0",
+    "description": "冻结合同1.65.0；HTTP协议1，产品0.121.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -3719,6 +3719,96 @@
           "maximumJsonBytes": 65536,
           "runtimeOccurrence": false,
           "budgetCode": "ImageSurfaceBudgetExceeded"
+        },
+        "x-receipt-location": "none"
+      }
+    },
+    "/api/v1/jobs/{id}/export-preview": {
+      "get": {
+        "operationId": "exportPreview",
+        "summary": "读取导出任务最新的 JPEG 预览帧",
+        "tags": [
+          "section-11"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §11。",
+        "x-behavior-section": "11",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "任务尚无预览帧。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "最新导出预览帧。",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Mako-Preview-Seq": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 1
+                }
+              },
+              "X-Mako-Frame-Index": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              },
+              "X-Mako-Time-Us": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                }
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
         },
         "x-receipt-location": "none"
       }
@@ -13640,6 +13730,84 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.BackendExportInputDto"
       },
+      "BackendExportMetricsDto": {
+        "type": "object",
+        "properties": {
+          "instantFps": {
+            "type": "number",
+            "format": "double"
+          },
+          "averageFps": {
+            "type": "number",
+            "format": "double"
+          },
+          "peakFps": {
+            "type": "number",
+            "format": "double"
+          },
+          "minFps": {
+            "type": "number",
+            "format": "double"
+          },
+          "elapsedSeconds": {
+            "type": "number",
+            "format": "double"
+          },
+          "etaSeconds": {
+            "type": "number",
+            "format": "double"
+          },
+          "currentOutputBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": -9223372036854775808,
+            "maximum": 9223372036854775807
+          },
+          "estimatedOutputBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": -9223372036854775808,
+            "maximum": 9223372036854775807
+          },
+          "cpuUtilizationPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "gpuUtilizationPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "renderDeviceName": {
+            "type": "string"
+          },
+          "actualVideoEncoder": {
+            "type": "string"
+          },
+          "renderLanes": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          },
+          "previewFrameIndex": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          },
+          "previewSequence": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": -9223372036854775808,
+            "maximum": 9223372036854775807
+          },
+          "previewTimeUs": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.BackendExportMetricsDto"
+      },
       "BackendFallbackDiagnostic": {
         "allOf": [
           {
@@ -14262,6 +14430,9 @@
           },
           "transparent": {
             "type": "boolean"
+          },
+          "exportMetrics": {
+            "$ref": "#/components/schemas/BackendExportMetricsDto"
           }
         },
         "required": [

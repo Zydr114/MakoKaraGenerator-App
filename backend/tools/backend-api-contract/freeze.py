@@ -31,7 +31,7 @@ from static_style_schema import extend_static_style_schemas, style_query_paramet
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.64.0"
+CONTRACT = "1.65.0"
 BASELINE = "7b9992c2de687068c4f1fc3465e382a7dff70b5a"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
 FREEZE_DATE = "2026-12-06"
@@ -127,6 +127,7 @@ POST|/api/v1/project-sessions/{id}/export-jobs|exportProject|ExportJobRequest|Jo
 GET|/api/v1/jobs/{id}/export-result|exportResult|-|ExportResultReport|200|11|读取导出成功或分型失败报告
 GET,HEAD|/api/v1/jobs/{id}/export-content|exportContent|-|video|200|11|读取已发布成片
 GET|/api/v1/jobs/{id}/export-diagnostics|exportDiagnostics|-|ExportDiagnosticsPageDto|200|11|分页读取导出实际诊断
+GET|/api/v1/jobs/{id}/export-preview|exportPreview|-|jpeg|200|11|读取导出任务最新的 JPEG 预览帧
 GET|/api/v1/analysis-capabilities|analysisCapabilities|-|AnalysisTaskCapabilitiesDto|200|12|读取离线音频分析能力
 POST|/api/v1/project-sessions/{id}/analysis-jobs|analyzeProject|AnalysisJobRequest|JobResponse|202|12|接受独立分析而不自动采用
 GET,HEAD|/api/v1/jobs/{id}/analysis-result|analysisResult|-|analysis|200|12|读取原Core规范完整分析JSON
@@ -367,6 +368,15 @@ def generate(metadata):
             op["parameters"] += [{"name": "after", "in": "query", "schema": {"type": "string"}}, {"name": "Last-Event-ID", "in": "header", "schema": {"type": "string"}, "description": "优先于after；保留eventCursor或eventSeq。"}]
             success = {"description": "SSE流。正常data=BackendEventResponse，resync.required=ClientEventsResponse，client.expired=BackendErrorResponse。心跳注释不续租。", "content": {"text/event-stream": {"schema": {"type": "string"}}}}
             op["x-sse-data-schemas"] = {"event": ref("BackendEventResponse"), "resync.required": ref("ClientEventsResponse"), "client.expired": ref("BackendErrorResponse")}
+        elif response == "jpeg":
+            cache = {"schema": {"type": "string", "const": "no-store"}}
+            success = {"description": "最新导出预览帧。",
+                "headers": {"Cache-Control": cache,
+                    "X-Mako-Preview-Seq": {"schema": {"type": "integer", "format": "int64", "minimum": 1}},
+                    "X-Mako-Frame-Index": {"schema": {"type": "integer", "format": "int32", "minimum": 0}},
+                    "X-Mako-Time-Us": {"schema": {"type": "integer", "format": "int64", "minimum": 0}}},
+                "content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}}
+            op["responses"]["204"] = {"description": "任务尚无预览帧。", "headers": {"Cache-Control": cache}}
         elif response == "packageArchive":
             success = {"description": "认证读取精确修订的完整.mkfx包；下载结束或断开释放临时流与并发名额。",
                 "headers": {"Content-Disposition": {"schema": {"type": "string"}}, "Content-Length": {"schema": {"type": "integer", "minimum": 1}}},

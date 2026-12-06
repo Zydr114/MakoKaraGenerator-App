@@ -375,7 +375,8 @@ public sealed partial class ProjectSessionRegistry
                     throw new RenderSessionFailureException(code, "固定运行来源与实际任务封包不满足导出合同。", innerException: error);
                 }
             }
-            ExportReportDto report = await work.Executor.ExecuteAsync(work.Snapshot!, work.Execution!, new InlineValidationProgress(job), job.Cancellation).ConfigureAwait(false);
+            ExportReportDto report = await work.Executor.ExecuteAsync(work.Snapshot!, work.Execution!, new InlineValidationProgress(job),
+                job.UpdateExportPreview, job.Cancellation).ConfigureAwait(false);
             string? backend = job.Read().Input?.RenderBackend;
             if (report.RenderBackend is not null && report.RenderBackend != backend)
                 throw new ExportTaskException("ExportReportInvalid", "导出报告渲染后端与固定任务不一致。");
@@ -436,6 +437,16 @@ public sealed partial class ProjectSessionRegistry
     private JobResponse? FindExportJob(string clientId, string jobId, bool recovered) => recovered
         ? ReadRecoveredJobs(clientId).FirstOrDefault(value => value.Job.JobId == jobId)?.Job
         : TryFindJob(clientId, jobId, out BackendJob job) ? job.Read() : null;
+
+    /// <summary>读取当前客户端导出任务最新的 JPEG 预览帧。</summary>
+    public BackendOperationResult<BackendExportPreviewFrame?> ReadExportPreview(string clientId, string jobId)
+    {
+        if (string.IsNullOrWhiteSpace(clientId) || Clients?.IsClientActive(clientId) == false)
+            return Reject<BackendExportPreviewFrame?>(BackendErrorCode.UnauthorizedClient, "客户端未登记或已失效。");
+        if (!TryFindJob(clientId, jobId, out BackendJob job) || job.Read().Kind != "export")
+            return Reject<BackendExportPreviewFrame?>(BackendErrorCode.JobNotFound, "导出任务不存在或保留期已经结束。");
+        return BackendOperationResult<BackendExportPreviewFrame?>.Success(job.LatestExportPreview);
+    }
 
     public BackendOperationResult<byte[]> ReadExportResult(string clientId, string jobId, bool recovered = false)
     {

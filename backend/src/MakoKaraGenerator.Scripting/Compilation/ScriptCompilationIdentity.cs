@@ -78,7 +78,10 @@ public sealed record ScriptReferenceIdentity(string Identity, int Count, string 
         string[] paths = [.. Directory.EnumerateFiles(referenceDirectory, "*.dll").Order(StringComparer.Ordinal)];
         if (paths.Length == 0 || !paths.Any(static p => Path.GetFileName(p) == "System.Runtime.dll"))
             throw new ArgumentException("脚本参考程序集集合不完整。", nameof(referenceDirectory));
-        return [.. paths, ResolveSdkAssemblyPath(referenceDirectory, typeof(TokenId).Assembly.Location)];
+#pragma warning disable IL3000 // 单文件部署下 Assembly.Location 为空时由 ResolveSdkAssemblyPath 回退至 sdk/ 目录
+        string assemblyLocation = typeof(TokenId).Assembly.Location;
+#pragma warning restore IL3000
+        return [.. paths, ResolveSdkAssemblyPath(referenceDirectory, assemblyLocation)];
     }
 
     internal static string ResolveSdkAssemblyPath(string referenceDirectory, string? assemblyLocation)

@@ -14,6 +14,16 @@ public interface IRenderFrameSession : IAsyncDisposable
     ValueTask<RenderFrame> RenderAsync(RenderRequest request, CancellationToken cancellationToken = default);
 }
 
+/// <summary>像素会话实际使用的渲染设备和绘制通道。</summary>
+public interface IRenderSessionDiagnostics
+{
+    /// <summary>渲染设备名称；后端未提供时为 null。</summary>
+    string? RenderDeviceName { get; }
+
+    /// <summary>会话已建立的绘制通道数。</summary>
+    int RenderLaneCount { get; }
+}
+
 /// <summary>为固定快照建立具有独立绘制通道的像素会话。</summary>
 public interface IParallelRenderFrameSessionFactory : IRenderFrameSessionFactory
 {

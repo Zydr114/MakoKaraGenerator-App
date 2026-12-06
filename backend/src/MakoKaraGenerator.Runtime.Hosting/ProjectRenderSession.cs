@@ -14,7 +14,7 @@ internal sealed record RenderLane(SkiaRenderPipeline Renderer, SceneImageEffectR
 
 internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyList<RenderLane> lanes, IEvaluatedFrameSource? source,
     IDisposable? sharedVideo, bool enableGpuPreviewBenchmark, bool enablePreviewStream)
-    : IPreviewRenderSession, ISceneMeasurementSession, IConcurrentRenderFrameSession
+    : IPreviewRenderSession, ISceneMeasurementSession, IConcurrentRenderFrameSession, IRenderSessionDiagnostics
 {
     internal ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderPipeline renderer, IEvaluatedFrameSource? source,
         SceneImageEffectResources? resources, IReadOnlyList<CompiledPackageGraphExports> natives, IReadOnlyList<SkiaGraphSurface> inputs,
@@ -33,6 +33,12 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         foreach (var lane in lanes) pool.Writer.TryWrite(lane);
         return pool;
     }
+
+    /// <inheritdoc/>
+    public string? RenderDeviceName => lanes[0].Device?.Info.Device;
+
+    /// <inheritdoc/>
+    public int RenderLaneCount => lanes.Count;
 
     public int MaxConcurrency => lanes.Count;
     private long _telemetrySequence;

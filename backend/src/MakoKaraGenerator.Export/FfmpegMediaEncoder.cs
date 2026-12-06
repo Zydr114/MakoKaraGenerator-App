@@ -164,6 +164,8 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
     private CancellationTokenSource? _monitorLinked;
     private int _framesWritten;
     private long _exceededActualBytes;
+    private long _nextOutputSizeRead;
+    private long _cachedOutputBytes;
     private readonly string _telemetrySession = Guid.NewGuid().ToString("N");
     private long _telemetrySequence;
     private int _droppedFrames;
@@ -190,6 +192,24 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
 
     /// <inheritdoc/>
     public int FramesWritten => Volatile.Read(ref _framesWritten);
+
+    /// <inheritdoc/>
+    public string ActualVideoEncoder => _request.Format.SupportsAlpha() ? "prores_ks"
+        : _request.VideoEncoder == ExportVideoEncoder.Software ? "libx264"
+        : FfmpegCommandLine.HardwareCodecName(_request.VideoEncoder);
+
+    /// <inheritdoc/>
+    public long CurrentOutputBytes
+    {
+        get
+        {
+            long now = Stopwatch.GetTimestamp();
+            long next = Volatile.Read(ref _nextOutputSizeRead);
+            if (now >= next && Interlocked.CompareExchange(ref _nextOutputSizeRead, now + Stopwatch.Frequency / 5, next) == next)
+                Volatile.Write(ref _cachedOutputBytes, TryReadActualFileLength(_temporaryOutputPath));
+            return Volatile.Read(ref _cachedOutputBytes);
+        }
+    }
 
     /// <summary>编码器报告的丢帧数。</summary>
     internal int DroppedFrames => Volatile.Read(ref _droppedFrames);

@@ -40,6 +40,51 @@ public sealed record ExportProgress(
     int TotalFrames,
     TimeSpan Elapsed)
 {
+    /// <summary>最近一秒写入编码会话的帧率。</summary>
+    public double? InstantFps { get; init; }
+
+    /// <summary>自开始渲染以来的平均帧率。</summary>
+    public double? AverageFps { get; init; }
+
+    /// <summary>渲染预热后观测到的最高瞬时帧率。</summary>
+    public double? PeakFps { get; init; }
+
+    /// <summary>渲染预热后观测到的最低瞬时帧率。</summary>
+    public double? MinFps { get; init; }
+
+    /// <summary>按平均帧率估算的剩余渲染秒数。</summary>
+    public double? EtaSeconds { get; init; }
+
+    /// <summary>系统 CPU 使用率（0 至 100）。</summary>
+    public double? CpuUtilizationPercent { get; init; }
+
+    /// <summary>可采样 GPU 中最高的使用率（0 至 100）。</summary>
+    public double? GpuUtilizationPercent { get; init; }
+
+    /// <summary>暂存输出文件的当前字节数。</summary>
+    public long? CurrentOutputBytes { get; init; }
+
+    /// <summary>按已写帧数估算的成片字节数。</summary>
+    public long? EstimatedOutputBytes { get; init; }
+
+    /// <summary>渲染会话的实际绘制通道数。</summary>
+    public int? RenderLanes { get; init; }
+
+    /// <summary>渲染会话使用的设备名称。</summary>
+    public string? RenderDeviceName { get; init; }
+
+    /// <summary>实际选用的视频编码器名称。</summary>
+    public string? ActualVideoEncoder { get; init; }
+
+    /// <summary>最近已交付的预览采样序号。</summary>
+    public long? PreviewSequence { get; init; }
+
+    /// <summary>最近已交付的预览帧索引，从零开始。</summary>
+    public int? PreviewFrameIndex { get; init; }
+
+    /// <summary>最近已交付的预览帧对应的时间（微秒）。</summary>
+    public long? PreviewTimeUs { get; init; }
+
     /// <summary>完成比例，范围 0 到 1。</summary>
     /// <remarks>
     /// 只有渲染阶段按帧数算；合并、校验与完成视为已经走完整条流程——

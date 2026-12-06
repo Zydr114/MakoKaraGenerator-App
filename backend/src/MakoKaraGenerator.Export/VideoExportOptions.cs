@@ -46,6 +46,9 @@ public sealed record VideoExportOptions
     /// <summary>最大并行绘制帧数。0 按处理器数量自动选择，1 使用串行导出。</summary>
     public int MaxRenderParallelism { get; init; }
 
+    /// <summary>在后台接收预览采样；像素缓冲区仅在此同步回调期间有效。</summary>
+    public Action<ExportPreviewSample>? OnPreviewSample { get; init; }
+
     /// <summary>整个导出任务的超时；为 <see langword="null"/> 时用 <see cref="DefaultTimeout"/>。</summary>
     public TimeSpan? Timeout { get; init; }
 

@@ -160,6 +160,12 @@ public interface IMediaEncoder
 /// </remarks>
 public interface IVideoEncodingSession : IAsyncDisposable
 {
+    /// <summary>实际选用的视频编码器名称；未提供时为 null。</summary>
+    string? ActualVideoEncoder => null;
+
+    /// <summary>暂存输出文件的当前字节数；未提供时为零。</summary>
+    long CurrentOutputBytes => 0L;
+
     /// <summary>已写入的帧数。</summary>
     int FramesWritten { get; }
 

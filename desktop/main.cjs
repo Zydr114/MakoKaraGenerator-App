@@ -614,7 +614,11 @@ if(singleInstanceGranted)(async()=>{
   marketController.registerStartupProtocol();
   // 编辑器自带顶栏，不要 Electron 默认菜单；先居中展示启动画面，再异步完成部署校验与后端拉起。
   Menu.setApplicationMenu(null);
-  const iconPng = fs.existsSync(path.join(__dirname, 'assets/icon.png')) ? path.join(__dirname, 'assets/icon.png') : path.join(__dirname, 'assets/icon-128.png');
+  const iconCandidates = process.platform === 'win32'
+    ? ['assets/icon.ico', 'assets/icon.png', 'assets/icon-128.png']
+    : ['assets/icon.png', 'assets/icon-128.png'];
+  const iconPng = iconCandidates.map((rel) => path.join(__dirname, rel)).find((file) => fs.existsSync(file))
+    ?? path.join(__dirname, 'assets/icon-128.png');
   splash = createSplashController({
     BrowserWindow,
     screen,

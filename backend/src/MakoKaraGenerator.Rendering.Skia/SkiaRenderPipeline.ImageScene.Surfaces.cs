@@ -35,8 +35,9 @@ public sealed partial class SkiaRenderPipeline
             {
                 int end = index;
                 while (end < ordered.Length && !Composited(ordered[end])) end++;
-                var run = ordered[index..end].Where(layer => !ReferenceEquals(layer.Surface, state.Empty)).ToArray();
-                if (current is null || run.Length > 0)
+                int first = index;
+                while (first < end && ReferenceEquals(ordered[first].Surface, state.Empty)) first++;
+                if (current is null || first < end)
                 {
                     var previous = current;
                     var source = previous ?? below;
@@ -44,8 +45,10 @@ public sealed partial class SkiaRenderPipeline
                         previous is null ? "SceneLayerBase" : "SceneLayerAssembly", (canvas, _, _) =>
                         {
                             if (source is not null) DrawGraphSurface(canvas, source, SKBlendMode.Src);
-                            foreach (var layer in run)
+                            for (int i = first; i < end; i++)
                             {
+                                var layer = ordered[i];
+                                if (ReferenceEquals(layer.Surface, state.Empty)) continue;
                                 request.CancellationToken.ThrowIfCancellationRequested();
                                 DrawGraphSurface(canvas, layer.Surface, SKBlendMode.SrcOver);
                             }

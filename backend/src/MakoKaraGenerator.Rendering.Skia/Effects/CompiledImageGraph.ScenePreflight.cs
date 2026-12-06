@@ -36,16 +36,15 @@ public sealed partial class CompiledImageGraph
                     throw Error("GraphRequiredInputUnavailable", "inputs." + declaration.Id, "固定资源输入缺失或代次身份不符。");
                 ValidateSurface(input.Surface, declaration.Kind, "inputs." + declaration.Id, cancellationToken);
             }
-            ValidateSceneBudget(frame, resourceImages, captureRecipe, nodes, shapes, transforms, cancellationToken);
+            ValidateSceneBudget(frame, resourceImages, captureRecipe, shapes, transforms, cancellationToken);
         }
     }
 
     private void ValidateSceneBudget(ImageGraphFrameContext frame,
         IReadOnlyDictionary<string, SkiaGraphInput> resourceImages, Func<string, SceneCaptureRecipe> captureRecipe,
-        ImageGraphNode[] nodes, Dictionary<string, GraphRect> shapes,
+        Dictionary<string, GraphRect> shapes,
         Dictionary<string, ResolvedGraphTransform> transforms, CancellationToken cancellationToken)
     {
-        var active = ActiveReferences(Plan.Definition.Output, Plan.Definition.CompositeCoverage);
         var declarations = ActiveInputs(frame);
         Dictionary<GraphReference, BudgetInput> inputs = [];
         foreach (var declaration in declarations)
@@ -71,14 +70,13 @@ public sealed partial class CompiledImageGraph
         }
         // Transparent dependency bypass borrows exactly one original input and
         // never allocates the author's nodes. Keep that same budget semantics.
-        bool bypass = frame.Transparent && Plan.Definition.Inputs.Any(input =>
-            active.Contains(GraphReference.Input(input.Id)) && input.BackgroundRequirement != GraphBackgroundRequirement.None);
+        bool bypass = frame.Transparent && _backgroundInputs.Length != 0;
         if (bypass)
         {
             var input = inputs.Single().Value; CheckBudget(1, input.Bytes); return;
         }
-        var ordered = nodes.Where(node => active.Contains(GraphReference.Node(node.Id))).ToArray();
+        var ordered = _activeNodes;
         _ = PreflightLayout(frame, inputs, ordered, shapes,
-            Uses(ordered, Plan.Definition.Output, Plan.Definition.CompositeCoverage), transforms, cancellationToken);
+            _useCounts, transforms, cancellationToken);
     }
 }

@@ -51,13 +51,11 @@ public sealed partial class SkiaRenderPipeline
                         BaseWorldMatrix = new(world.A, world.B, world.C, world.D, world.Tx, world.Ty) }, unit);
                 }
             }
-            var sources = StaticStyleProjection.LoadedSourceStyles(request.Project, prepared.HierarchyScene);
-            foreach (var token in prepared.FinalGeometry.Where(sample => sample.WithRuby.BindingId.Value == line.BindingId
-                && (family is null || sample.WithRuby == family)))
+            foreach (var token in prepared.FinalGeometry)
             {
+                if (token.WithRuby.BindingId.Value != line.BindingId || family is not null && token.WithRuby != family) continue;
                 request.CancellationToken.ThrowIfCancellationRequested();
-                var familyStyle = prepared.TokenStyles.Any(output => output.Target == token.WithRuby)
-                    ? prepared.GetTokenDrawingStyle(token.WithRuby) : sources[token.WithRuby];
+                var familyStyle = prepared.GetEffectiveTokenDrawingStyle(token.WithRuby);
                 var basic = prepared.BaseAppearances.ContainsKey(token.BaseOnly) ? prepared.GetBaseDrawingStyle(token.BaseOnly) : familyStyle;
                 SceneLeadInUnitSample? unit = line.LeadIn is { } hint && LeadInSyntheticTokenId.TryParse(token.WithRuby.TokenId.Value, out _, out int index)
                     ? hint.Units[index] : null;
@@ -87,13 +85,27 @@ public sealed partial class SkiaRenderPipeline
                     source.Right + unit.OffsetXPx, source.Bottom + unit.OffsetYPx));
             double extent = RegionDecorationExtent(style);
             Rect2 decorated = new(source.Left - extent, source.Top - extent, source.Right + extent, source.Bottom + extent);
-            var corners = geometry.Mapping is { } mapping ? mapping.MapRectangle(decorated, projection)
-                : new[] { new Point2(decorated.Left, decorated.Top), new(decorated.Right, decorated.Top), new(decorated.Right, decorated.Bottom), new(decorated.Left, decorated.Bottom) }
-                    .Select(geometry.BaseWorldMatrix.Map).ToImmutableArray();
-            var mapped = new GraphRect(corners.Min(point => point.X), corners.Min(point => point.Y), corners.Max(point => point.X), corners.Max(point => point.Y));
+            var mapped = MappedBounds(geometry, decorated, projection);
             if (!mapped.IsValid) return;
             region = region is { } current ? Union(current, mapped) : mapped;
         }
+    }
+
+    private static GraphRect MappedBounds(GeometrySample geometry, Rect2 rect, TextGeometryProjectionBudget projection)
+    {
+        if (geometry.Mapping is { } mapping)
+        {
+            var points = mapping.MapRectangle(rect, projection);
+            // Min/Max also reject an empty projection.
+            return new(points.Min(p => p.X), points.Min(p => p.Y), points.Max(p => p.X), points.Max(p => p.Y));
+        }
+        var matrix = geometry.BaseWorldMatrix;
+        var a = matrix.Map(new(rect.Left, rect.Top));
+        var b = matrix.Map(new(rect.Right, rect.Top));
+        var c = matrix.Map(new(rect.Right, rect.Bottom));
+        var d = matrix.Map(new(rect.Left, rect.Bottom));
+        return new(Math.Min(Math.Min(a.X, b.X), Math.Min(c.X, d.X)), Math.Min(Math.Min(a.Y, b.Y), Math.Min(c.Y, d.Y)),
+            Math.Max(Math.Max(a.X, b.X), Math.Max(c.X, d.X)), Math.Max(Math.Max(a.Y, b.Y), Math.Max(c.Y, d.Y)));
     }
 
     /// <summary>墨迹范围加抗锯齿余量后与界限相交；完全落在界限外时为 null（调用方沿用原框，行为与收紧前相同）。</summary>

@@ -39,7 +39,7 @@ public sealed partial class PreparedRenderFrame
         seen.Clear();
         // 主构造已校验同一 HierarchyScene；仅基础字外观输出需要再次读取源外观。
         var sourceStyles = baseStyles.IsEmpty ? ImmutableDictionary<TokenFamilyTarget, LyricStyle>.Empty
-            : StaticStyleProjection.LoadedSourceStyles(Snapshot, HierarchyScene);
+            : LoadedSourceStyles;
         var drawing = ImmutableDictionary.CreateBuilder<BaseTokenTarget, LyricStyle>();
         var appearances = ImmutableDictionary.CreateBuilder<BaseTokenTarget, StyleView>();
         foreach (var output in baseStyles)

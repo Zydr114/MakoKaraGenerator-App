@@ -120,7 +120,7 @@ public sealed partial class SkiaRenderPipeline
             : new ImageEffectTarget.Mark(new(new(item.Mark!.NodeId), new(item.Mark.CueId), new(item.Mark.Geometry.BindingId!)));
         var tokenTargets = bindings.Select(binding => binding.Binding.Target).Concat(materials.Select(binding => binding.Target)).OfType<ImageEffectTarget.Token>()
             .Distinct().OrderBy(token => LeadInSyntheticTokenId.TryParse(token.Target.TokenId.Value, out _, out int index)
-                ? index - LeadInShapeSpec.MaxCount : Array.FindIndex(item.Line!.Frame.Line!.Tokens.ToArray(), source => source.Id == token.Target.TokenId.Value)).ToImmutableArray();
+                ? index - LeadInShapeSpec.MaxCount : TokenIndex(token.Target.TokenId.Value)).ToImmutableArray();
         HashSet<string> excluded = tokenTargets.Select(token => token.Target.TokenId.Value).ToHashSet(StringComparer.Ordinal);
         // 实际执行顺序：各元素族的图在前（按行内顺序），整行或标记的图在后；每个目标内保留工程实例顺序。
         var sequence = tokenTargets.SelectMany(token => bindings.Where(binding => binding.Binding.Target == token))
@@ -132,6 +132,13 @@ public sealed partial class SkiaRenderPipeline
             sequence.ToDictionary(step => step.Binding, step => step.TargetBounds), ObjectWorkBounds(sequence, materialSet, null, export),
             false, run.Backdrop is null ? ObjectBelowSource.DestinationSnapshot : ObjectBelowSource.CompositionPrefix,
             export is not null, ObjectLayerAssembly.PerLayer, owner.Value);
+
+        int TokenIndex(string id)
+        {
+            var tokens = item.Line!.Frame.Line!.Tokens;
+            for (int i = 0; i < tokens.Length; i++) if (tokens[i].Id == id) return i;
+            return -1;
+        }
     }
 
     /// <summary>收紧前的工作框：各图程序框加声明外扩、各材质程序框的并集；组合导出取调度器给定的框。收紧见 <see cref="TightenObjectRegions" />。</summary>
@@ -288,22 +295,21 @@ public sealed partial class SkiaRenderPipeline
         // 同一成员的样式只枚举一次；两侧只在这个小集合上分别判定，不按部件重新扫描整行。
         var members = plan.Parts.Select(step => step.Member).Distinct().ToDictionary(member => member, member =>
         {
-            var styles = ObjectPartStyles(request, plan.Item, member, plan.ExcludedTokens).ToArray();
+            var styles = ObjectPartStyles(request, plan.Item, member, plan.ExcludedTokens);
             var line = plan.Item.Line?.Frame.Line;
             bool ruby = line is not null && !line.RubyAnnotations.Any(annotation => member is ImageEffectTarget.Token token
                 ? annotation.BaseTokenId == token.Target.TokenId.Value : !plan.ExcludedTokens.Contains(annotation.BaseTokenId));
-            return (Both: MemberKnownEmptyParts(styles, ruby, null), Unsung: MemberKnownEmptyParts(styles, ruby, false),
-                Sung: MemberKnownEmptyParts(styles, ruby, true));
+            return MemberKnownEmptyParts(styles, ruby);
         });
         // 整行文字完全由独立成员接管时，原样成员已没有基础字；保留不能独立分区时原捕获的明确错误。
-        var geometry = request.PreparedFrame!.FinalGeometry.Where(token => token.WithRuby.BindingId.Value == plan.Item.Line?.BindingId).ToArray();
+        var geometry = request.PreparedFrame!.FinalGeometry;
         bool noOriginalBase = plan.Item.Line is { Frame: { TokensMatchLineText: true, Line: { } source } }
             && !source.Tokens.IsEmpty && source.Tokens.All(token => plan.ExcludedTokens.Contains(token.Id))
             && (plan.Item.Line.LeadIn is null || plan.Item.Line.LeadIn.Style.Effects.ParticipateInTextEffects
                 && plan.Item.Line.LeadIn.Units.All(unit => plan.ExcludedTokens.Contains(unit.SyntheticTokenId)))
-            && geometry.Count(token => !LeadInSyntheticTokenId.IsSynthetic(token.WithRuby.TokenId.Value)) == source.Tokens.Length
-            && geometry.All(token => token.BaseGeometry.CanTransformIndependently)
-            && geometry.Select(token => token.WithRuby.TokenId.Value).Where(id => !LeadInSyntheticTokenId.IsSynthetic(id)).ToHashSet(StringComparer.Ordinal)
+            && geometry.Count(token => token.WithRuby.BindingId.Value == plan.Item.Line.BindingId && !LeadInSyntheticTokenId.IsSynthetic(token.WithRuby.TokenId.Value)) == source.Tokens.Length
+            && geometry.All(token => token.WithRuby.BindingId.Value != plan.Item.Line.BindingId || token.BaseGeometry.CanTransformIndependently)
+            && geometry.Where(token => token.WithRuby.BindingId.Value == plan.Item.Line.BindingId).Select(token => token.WithRuby.TokenId.Value).Where(id => !LeadInSyntheticTokenId.IsSynthetic(id)).ToHashSet(StringComparer.Ordinal)
                 .SetEquals(source.Tokens.Select(token => token.Id));
         return plan with { Parts = [.. plan.Parts.Select(step =>
         {

@@ -82,26 +82,29 @@ public sealed partial class SkiaRenderPipeline
         // 先处理整行／标记自身部件（保持层准入序），再按独立元素族流式执行「部件捕获／材质 → 该元素族图执行并立即释放旧层」，
         // 最后执行整行／标记级图；避免把所有元素族的原始部件同时留在内存里。
         AddMemberParts(plan.Target);
+        int graphIndex = 0;
         foreach (var token in plan.TokenTargets)
         {
-            var tokenGraphs = plan.Graphs.Where(graph => graph.Binding.Binding.Target == token).ToArray();
-            if (tokenGraphs.Length > 0) owner.Value = new(tokenGraphs[0].Binding);
-            else if (plan.Parts.FirstOrDefault(step => step.Member == token && step.Kind == ObjectPartKind.Material) is { Material: { } material })
-                owner.Value = new(material.Owner, "RenderMaterials", material.TextTarget);
+            if (graphIndex < plan.Graphs.Length && plan.Graphs[graphIndex].Binding.Binding.Target == token)
+                owner.Value = new(plan.Graphs[graphIndex].Binding);
+            else
+                foreach (var step in plan.Parts)
+                {
+                    if (step.Member != token || step.Kind != ObjectPartKind.Material || step.Material is not { } material) continue;
+                    owner.Value = new(material.Owner, "RenderMaterials", material.TextTarget);
+                    break;
+                }
             AddMemberParts(token);
-            foreach (var graph in tokenGraphs)
-            {
-                owner.Value = new(graph.Binding);
-                state.ScopeBudget?.Result();
-                ApplyImageObjectBinding(request, graph.Binding, graph.Program, state, below, run.Diagnostics);
-            }
+            while (graphIndex < plan.Graphs.Length && plan.Graphs[graphIndex].Binding.Binding.Target == token)
+                ApplyGraph(plan.Graphs[graphIndex++]);
         }
         state.Backgrounds.Dispose();
 
         // 子元素全部完成后，再把真实产物交给整行／标记级图；目标内保留工程实例顺序。
-        foreach (var graph in plan.Graphs)
+        while (graphIndex < plan.Graphs.Length) ApplyGraph(plan.Graphs[graphIndex++]);
+
+        void ApplyGraph(ObjectGraphStep graph)
         {
-            if (graph.Binding.Binding.Target != plan.Target) continue;
             owner.Value = new(graph.Binding);
             state.ScopeBudget?.Result();
             ApplyImageObjectBinding(request, graph.Binding, graph.Program, state, below, run.Diagnostics);
@@ -147,8 +150,8 @@ public sealed partial class SkiaRenderPipeline
             state.SetLayerBudget(checked(state.Layers.Count + 1));
             state.ScopeBudget?.Result();
             var result = state.Own(ExecuteObjectMaterial(request, binding, step.MaterialProgram!, step.Part, step.Sung, state, below, band));
-            run.MaterialWarnings.AddRange(result.Diagnostics.Select(diagnostic => new RenderMaterialDiagnostic(binding.Owner,
-                binding.Material.Handle, diagnostic.InputId, diagnostic.Reason)));
+            foreach (var diagnostic in result.Diagnostics)
+                run.MaterialWarnings.Add(new(binding.Owner, binding.Material.Handle, diagnostic.InputId, diagnostic.Reason));
             SetOpacity(MaterialCommonOpacity(request, step.Member));
             state.Layers.Add(new(step.Order, [new(step.Member, step.Part)], result.Output, [result], step.MaterialProgram!.Graph, owner.Value));
             state.Changed = true;
@@ -170,7 +173,7 @@ public sealed partial class SkiaRenderPipeline
             bool empty = CapturePaint.IsRuby(step.Part) && item.Line?.Frame.Line?.RubyAnnotations.IsEmpty == true;
             if (!empty && probe is null)
             {
-                empty = IsEmptyOriginalSurface(surface, state, request.CancellationToken);
+                empty = IsEmptyOriginalSurface(surface, request.CancellationToken);
             }
             else
             {

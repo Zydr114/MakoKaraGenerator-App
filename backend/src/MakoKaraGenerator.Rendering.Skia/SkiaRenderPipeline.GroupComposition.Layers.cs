@@ -27,7 +27,7 @@ public sealed partial class SkiaRenderPipeline
         for (int index = leaf.Owned.Count - 1; index >= 0; index--)
             if (!retained.Contains(leaf.Owned[index])) leaf.Owned[index].Dispose();
         leaf.Owned.RemoveAll(value => !retained.Contains(value));
-        leaf.AlphaReadback.Dispose(); leaf.ResolvedBelow.Clear(); leaf.Empty = null;
+        leaf.ResolvedBelow.Clear(); leaf.Empty = null;
         // Preserve one complete result with common alpha applied only after
         // source-order composition. Effective members remain available to partial
         // recipes; they are not the numerical oracle for a whole capture.

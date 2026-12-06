@@ -10,6 +10,14 @@ namespace MakoKaraGenerator.Rendering.Skia;
 public sealed partial class SkiaRenderPipeline
 {
     internal sealed record SceneDrawItem(string NodeId, SceneLineSample? Line, SceneTextMarkSample? Mark);
+    // Each part capture selects from the same immutable scene tree.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SceneFrame, CaptureSceneIndex> CaptureIndices = new();
+    private sealed class CaptureSceneIndex(SceneFrame frame)
+    {
+        internal readonly SceneDrawItem[] Items = DrawItems(frame).ToArray();
+        internal readonly Dictionary<string, SceneElementFrame> Nodes = frame.Elements.ToDictionary(item => item.Id, StringComparer.Ordinal);
+    }
+
     private static IEnumerable<SceneDrawItem> DrawItems(SceneFrame frame)
     {
         foreach (var line in frame.Lines) yield return new(line.ElementId, line, null);
@@ -68,7 +76,8 @@ public sealed partial class SkiaRenderPipeline
     }
     private static ImmutableArray<SceneDrawItem> SelectCaptureItems(SceneFrame frame, SceneCaptureTarget target, SceneCaptureRecipe recipe)
     {
-        var items = DrawItems(frame).ToArray(); var nodes = frame.Elements.ToDictionary(item => item.Id, StringComparer.Ordinal);
+        var index = CaptureIndices.GetValue(frame, static scene => new(scene));
+        var items = index.Items; var nodes = index.Nodes;
         bool Inside(string id, string ancestor)
         {
             HashSet<string> seen = new(StringComparer.Ordinal); string? current = id;
@@ -86,6 +95,7 @@ public sealed partial class SkiaRenderPipeline
         {
             var item = items.SingleOrDefault(item => item.Line?.Frame.Line?.Id == line.LineId.Value && item.Line.BindingId == line.BindingId.Value)
                 ?? throw Missing();
+            if (!recipe.IncludeDescendantGroups) return [item];
             return [.. items.Where(candidate => candidate == item || recipe.IncludeDescendantGroups && Inside(candidate.NodeId, item.NodeId))];
         }
         if (target is SceneCaptureTarget.Token { Target: { } token } && token.TokenId.IsValid && token.BindingId.IsValid)

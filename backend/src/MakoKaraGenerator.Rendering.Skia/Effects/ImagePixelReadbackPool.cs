@@ -17,10 +17,10 @@ internal static class ImagePixelReadbackPool
         if (length > MaximumBufferBytes) return new(new byte[length], length, false);
         lock (Gate)
         {
-            int index = Buffers.FindIndex(buffer => buffer.Length >= length);
-            if (index >= 0)
+            for (int index = 0; index < Buffers.Count; index++)
             {
                 var buffer = Buffers[index];
+                if (buffer.Length < length) continue;
                 Buffers.RemoveAt(index);
                 _pooledBytes -= buffer.Length;
                 return new(buffer, length, true);

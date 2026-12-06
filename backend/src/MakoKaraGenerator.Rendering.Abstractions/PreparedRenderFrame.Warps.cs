@@ -31,7 +31,7 @@ public sealed partial class PreparedRenderFrame
         if (values.Values.All(static binding => binding.Value is null))
             return new(this, OverlayBatches, DiagnosticSnapshot, VisualBudget) { TextWarps = warps };
         var budget = new TextGeometryProjectionBudget();
-        var sourceStyles = StaticStyleProjection.LoadedSourceStyles(Snapshot, HierarchyScene);
+        var sourceStyles = LoadedSourceStyles;
         var markStyles = StaticStyleProjection.MarkStyles(Snapshot, HierarchyScene);
         var final = HierarchyScene.TokenGeometries.Select(ProjectToken).ToImmutableArray();
         var marks = HierarchyScene.MarkGeometries.Select(mark =>

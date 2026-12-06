@@ -15,9 +15,11 @@ public sealed partial class SkiaRenderPipeline
 {
     private static bool HasTextPartitions(PreparedRenderFrame? prepared, string binding, string? token = null)
     {
-        return prepared is not null && (prepared.BaseTransforms.Any(item => Matches(item.Target.TokenId, item.Target.BindingId))
-            || prepared.BaseStyles.Any(item => Matches(item.Target.TokenId, item.Target.BindingId))
-            || prepared.ClusterTransforms.Any(item => Matches(item.Target.TokenId, item.Target.BindingId)));
+        if (prepared is null) return false;
+        foreach (var item in prepared.BaseTransforms) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
+        foreach (var item in prepared.BaseStyles) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
+        foreach (var item in prepared.ClusterTransforms) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
+        return false;
         bool Matches(Fx.TokenId source, Fx.BindingId load) => load.Value == binding && (token is null || source.Value == token);
     }
 

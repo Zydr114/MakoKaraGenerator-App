@@ -98,16 +98,33 @@ public sealed partial class SkiaRenderPipeline
                 throw new PreparedFrameException("UnsupportedNativeCoordinates", "效果矩阵转换到后端精度后不可逆，不能静默丢失文字。");
         }
     }
+    private sealed record LinePartitions(LyricLine Line, ShapedLine Shaped, ImmutableArray<DrawUnitPartition> Partitions);
+    private LinePartitions? _lastPartitions;
+
+    private ImmutableArray<DrawUnitPartition> GetDrawPartitions(LyricLine line, ShapedLine shaped)
+    {
+        if (_lastPartitions is { } cached && ReferenceEquals(cached.Line, line) && ReferenceEquals(cached.Shaped, shaped))
+            return cached.Partitions;
+        var spans = new TextSpan[line.Tokens.Length];
+        int offset = 0;
+        for (int i = 0; i < spans.Length; i++)
+        {
+            spans[i] = new(offset, line.Tokens[i].Text.Length);
+            offset = spans[i].End;
+        }
+        var partitions = GlyphPartitioner.Partition(shaped, spans);
+        _lastPartitions = new(line, shaped, partitions);
+        return partitions;
+    }
+
     private void DrawChangedFamilies(SKCanvas canvas, RenderRequest request, PreparedRenderFrame? prepared, SceneLineSample scene,
         ShapedLine shaped, TextLayoutOptions options, IReadOnlyList<RubyLayout> ruby,
         LyricStyle lineStyle, Composition composition, float origin, float baseline, bool antialias,
-        ImmutableArray<Fx.TokenFamilyTransform> transforms, ImmutableArray<Fx.TokenFamilyStyle> styles, CapturePaint? capture = null,
+        Dictionary<string, Fx.TokenFamilyTransform>? byToken, Dictionary<string, Fx.TokenFamilyStyle>? byStyle, CapturePaint? capture = null,
         IReadOnlyDictionary<string, Fx.TokenGeometrySample>? warpedFamilies = null, ImageSurfaceBudgetFrame? resources = null, bool drawLeadIn = true)
     {
         var sample = scene.Frame; var line = sample.Line!;
         var span = SharedGradientSpan(scene);
-        Dictionary<string, Fx.TokenFamilyTransform> byToken = transforms.ToDictionary(static item => item.Target.TokenId.Value, StringComparer.Ordinal);
-        var byStyle = styles.ToDictionary(static item => item.Target.TokenId.Value, StringComparer.Ordinal);
         if (drawLeadIn) DrawLeadIn(canvas, request, scene, capture, byToken, byStyle, warpedFamilies, resources);
         // 有辉光时按与图像协调器一致的部件顺序绘制整域，避免后画族的 halo 覆盖邻族填充。
         // 没有辉光的历史路径保持原有工作量和像素顺序。
@@ -132,13 +149,11 @@ public sealed partial class SkiaRenderPipeline
                     IncludeGlow = part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow,
                 };
                 DrawChangedFamilies(canvas, request, prepared, scene, shaped, options, ruby, lineStyle, composition, origin, baseline,
-                    antialias, transforms, styles, original with { Part = part, Recipe = recipe }, warpedFamilies, resources, drawLeadIn: false);
+                    antialias, byToken, byStyle, original with { Part = part, Recipe = recipe }, warpedFamilies, resources, drawLeadIn: false);
             }
             return;
         }
-        int offset = 0;
-        TextSpan[] spans = [.. line.Tokens.Select(token => { var span = new TextSpan(offset, token.Text.Length); offset = span.End; return span; })];
-        var partitions = GlyphPartitioner.Partition(shaped, spans);
+        var partitions = GetDrawPartitions(line, shaped);
         HashSet<int> excludedUnits = [];
         HashSet<int> changedTokens = [];
         HashSet<int> rubyOnlyTokens = [];
@@ -151,7 +166,7 @@ public sealed partial class SkiaRenderPipeline
                 changedTokens.Add(i); excludedUnits.UnionWith(partitions[i].DrawUnitIndices); continue;
             }
             if (capture?.TokenId is { } selected && line.Tokens[i].Id != selected) continue;
-            bool effect = capture?.TokenId == line.Tokens[i].Id || byToken.ContainsKey(line.Tokens[i].Id) || byStyle.ContainsKey(line.Tokens[i].Id)
+            bool effect = capture?.TokenId == line.Tokens[i].Id || byToken?.ContainsKey(line.Tokens[i].Id) == true || byStyle?.ContainsKey(line.Tokens[i].Id) == true
                 || HasTextPartitions(prepared, scene.BindingId!, line.Tokens[i].Id)
                 || warpedFamilies?.ContainsKey(line.Tokens[i].Id) == true;
             if (!partitions[i].CanTransformIndependently && line.Tokens[i].StyleOverride is { } overlay
@@ -161,7 +176,7 @@ public sealed partial class SkiaRenderPipeline
                 throw new PreparedFrameException("UnsupportedGlyphPartition", "共享字簇不能独立应用元素外发光，不能将邻字纳入辉光蒙版。");
             bool source = TokenStyleSupport.HasDrawableOverride(line.Tokens[i].StyleOverride) && partitions[i].CanTransformIndependently;
             if (!effect && !source) continue;
-            if (!byToken.ContainsKey(line.Tokens[i].Id) && !byStyle.ContainsKey(line.Tokens[i].Id)
+            if (byToken?.ContainsKey(line.Tokens[i].Id) != true && byStyle?.ContainsKey(line.Tokens[i].Id) != true
                 && capture?.TokenId is null
                 && prepared?.BaseStyles.Any(item => item.Target.BindingId.Value == scene.BindingId
                     && item.Target.TokenId.Value == line.Tokens[i].Id) != true
@@ -205,12 +220,14 @@ public sealed partial class SkiaRenderPipeline
         if (capture?.TokenId is null) DrawRuby(canvas, ruby.Where(entry => !changedTokens.Contains(entry.TokenIndex)).ToArray(), sample,
             line, lineStyle, composition, origin, baseline, antialias, capture: capture, lineSpan: span);
         // 每个变化族只画自己的固定单元和注音；已有行／父组矩阵仍只乘一次。
-        foreach (int index in changedTokens.Order())
+        for (int i = 0; i < line.Tokens.Length; i++)
         {
+            if (!changedTokens.Contains(i)) continue;
+            int index = i;
             var id = line.Tokens[index].Id;
             if (capture?.ExcludedTokens?.Contains(id) == true) continue;
-            var transform = byToken.GetValueOrDefault(id);
-            var styleOutput = byStyle.GetValueOrDefault(id);
+            var transform = byToken?.GetValueOrDefault(id);
+            var styleOutput = byStyle?.GetValueOrDefault(id);
             var warped = warpedFamilies?.GetValueOrDefault(id);
             var target = transform?.Target ?? styleOutput?.Target;
             if (target is not null && !prepared!.Scene.TokenGeometries.Single(item => item.WithRuby == target).BaseGeometry.CanTransformIndependently)

@@ -235,8 +235,14 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         }
     }
 
-    private static bool NeedsSrgbColorSpace(PreparedRenderFrame? colorFrame) =>
-        colorFrame is not null && (!colorFrame.Materials.IsEmpty || !colorFrame.BaseMaterials.IsEmpty || !colorFrame.ImageEffects.IsEmpty || !colorFrame.GroupOpacities.IsEmpty || colorFrame.OverlayBatches.Any(batch => batch.ItemCount > 0 && (batch is Scripting.SpriteBatch or Scripting.PathBatch or Scripting.AtlasSpriteBatch)));
+    private static bool NeedsSrgbColorSpace(PreparedRenderFrame? frame)
+    {
+        if (frame is null) return false;
+        if (!frame.Materials.IsEmpty || !frame.BaseMaterials.IsEmpty || !frame.ImageEffects.IsEmpty || !frame.GroupOpacities.IsEmpty) return true;
+        foreach (var batch in frame.OverlayBatches)
+            if (batch.ItemCount > 0 && batch is SpriteBatch or PathBatch or AtlasSpriteBatch) return true;
+        return false;
+    }
 
     private DrawDiagnostics DrawSceneToSurface(SKSurface surface, RenderRequest request, Composition composition, RenderTarget target, SceneFrame? measuredScene)
     {
@@ -357,8 +363,11 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         }
 
         _disposed = true;
+        _lastFamilies = null;
+        _lastPartitions = null;
         Exception? error = SkiaNativeResourceCleanup.Run(null,
             ReleaseOutputSurface,
+            _alphaReadback.Dispose,
             _compositionProgram.Dispose,
             () => { if (_isolationResources.IsValueCreated) _isolationResources.Value.Dispose(); },
             _overlays.Dispose,
@@ -438,6 +447,37 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         }
     }
 
+    private sealed record LineFamilies(PreparedRenderFrame Frame, string? Binding,
+        Dictionary<string, TokenFamilyTransform>? Transforms, Dictionary<string, TokenFamilyStyle>? Styles,
+        Dictionary<string, TokenGeometrySample>? Warps);
+    private LineFamilies? _lastFamilies;
+
+    private LineFamilies? GetLineFamilies(PreparedRenderFrame? prepared, string? binding)
+    {
+        if (prepared is null) return null;
+        if (_lastFamilies is { } cached && ReferenceEquals(cached.Frame, prepared) && cached.Binding == binding) return cached;
+        Dictionary<string, TokenFamilyTransform>? familyTransforms = null;
+        Dictionary<string, TokenFamilyStyle>? familyStyles = null;
+        Dictionary<string, TokenGeometrySample>? warpedFamilies = null;
+        foreach (var transform in prepared.TokenTransforms)
+            if (transform.Target.BindingId.Value == binding)
+                (familyTransforms ??= new(StringComparer.Ordinal)).Add(transform.Target.TokenId.Value, transform);
+        foreach (var style in prepared.TokenStyles)
+            if (style.Target.BindingId.Value == binding)
+                (familyStyles ??= new(StringComparer.Ordinal)).Add(style.Target.TokenId.Value, style);
+        foreach (var token in prepared.FinalGeometry)
+        {
+            if (token.WithRuby.BindingId.Value != binding) continue;
+            foreach (var cluster in token.Clusters)
+            {
+                if (!HasEffectiveWarp(cluster.Geometry.Mapping)) continue;
+                (warpedFamilies ??= new(StringComparer.Ordinal)).Add(token.WithRuby.TokenId.Value, token);
+                break;
+            }
+        }
+        return _lastFamilies = new(prepared, binding, familyTransforms, familyStyles, warpedFamilies);
+    }
+
     private void DrawSceneLineContent(SKCanvas canvas, RenderRequest request, Composition composition, SceneLineSample scene, CapturePaint? capture,
         ImageSurfaceBudgetFrame? resources, LyricFrameSample sample, LyricLine line, LyricStyle lineStyle, TextLayoutOptions options, LineLayout layout)
     {
@@ -456,20 +496,13 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         // 草稿档位关掉抗锯齿：只影响画质成本，不影响几何（roadmap RENDER-04 的底线）。
         bool antialias = request.Quality != RenderQuality.Draft;
 
-        var familyTransforms = request.PreparedFrame?.TokenTransforms
-            .Where(item => item.Target.BindingId.Value == scene.BindingId).ToImmutableArray() ?? [];
-        var familyStyles = request.PreparedFrame?.TokenStyles
-            .Where(item => item.Target.BindingId.Value == scene.BindingId).ToImmutableArray() ?? [];
-        var warpedFamilies = request.PreparedFrame?.FinalGeometry
-            .Where(item => item.WithRuby.BindingId.Value == scene.BindingId
-                && item.Clusters.Any(static cluster => HasEffectiveWarp(cluster.Geometry.Mapping)))
-            .ToDictionary(static item => item.WithRuby.TokenId.Value, StringComparer.Ordinal) ?? [];
-        if (capture?.TokenId is not null || capture?.ExcludedTokens is { Count: > 0 } || !familyTransforms.IsEmpty || !familyStyles.IsEmpty
-            || warpedFamilies.Count != 0 || HasTextPartitions(request.PreparedFrame, scene.BindingId!)
+        var families = GetLineFamilies(request.PreparedFrame, scene.BindingId);
+        if (capture?.TokenId is not null || capture?.ExcludedTokens is { Count: > 0 } || families?.Transforms is not null || families?.Styles is not null
+            || families?.Warps is not null || HasTextPartitions(request.PreparedFrame, scene.BindingId!)
             || sample.TokensMatchLineText && line.Tokens.Any(static token => TokenStyleSupport.HasDrawableOverride(token.StyleOverride)))
         {
             DrawChangedFamilies(canvas, request, request.PreparedFrame, scene, shaped, options, ruby,
-                lineStyle, composition, originX, baselineY, antialias, familyTransforms, familyStyles, capture, warpedFamilies, resources ?? capture?.Budget);
+                lineStyle, composition, originX, baselineY, antialias, families?.Transforms, families?.Styles, capture, families?.Warps, resources ?? capture?.Budget);
             canvas.Restore();
             return;
         }

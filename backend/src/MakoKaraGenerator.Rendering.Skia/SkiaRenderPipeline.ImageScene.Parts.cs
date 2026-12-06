@@ -23,19 +23,24 @@ public sealed partial class SkiaRenderPipeline
             || Shadow && part is SceneColorPart.BaseShadow or SceneColorPart.RubyShadow;
     }
 
-    private static KnownEmptyParts MemberKnownEmptyParts(LyricStyle[] styles, bool ruby, bool? sung)
+    private static (KnownEmptyParts Both, KnownEmptyParts Unsung, KnownEmptyParts Sung) MemberKnownEmptyParts(
+        IEnumerable<LyricStyle> styles, bool ruby)
     {
-        bool stroke = false, shadow = false, outer = false;
+        KnownEmptyParts unsung = new(ruby, true, true, true), sung = unsung;
         foreach (var style in styles)
         {
-            stroke |= Enabled(style, static state => state.Unsung.Strokes.IsEnabled);
-            outer |= Enabled(style, static state => state.Unsung.Strokes.Skip(1).Any(static layer => layer.IsEnabled));
-            shadow |= Enabled(style, static state => state.Shadow is { IsEnabled: true });
-            if (stroke && shadow && outer) break;
+            unsung = Include(unsung, style.Unsung.Strokes, style.Unsung.Shadow);
+            sung = Include(sung, style.Sung.Strokes.FollowsUnsung ? style.Unsung.Strokes : style.Sung.Strokes.Value!,
+                style.Sung.Shadow.FollowsUnsung ? style.Unsung.Shadow : style.Sung.Shadow.Value);
         }
-        return new(ruby, !stroke, !shadow, !outer);
-        bool Enabled(LyricStyle style, Func<LyricStyle, bool> enabled)
-            => sung is { } side ? enabled(style.ForState(side)) : EitherState(style, enabled);
+        return (new(ruby, unsung.Stroke && sung.Stroke, unsung.Shadow && sung.Shadow, unsung.OuterStroke && sung.OuterStroke), unsung, sung);
+
+        static KnownEmptyParts Include(KnownEmptyParts empty, StrokeLayers strokes, ShadowSpec? shadow)
+        {
+            bool outerEmpty = empty.OuterStroke;
+            for (int i = 1; outerEmpty && i < strokes.Count; i++) outerEmpty = !strokes[i].IsEnabled;
+            return new(empty.Ruby, empty.Stroke && !strokes.IsEnabled, empty.Shadow && shadow is not { IsEnabled: true }, outerEmpty);
+        }
     }
 
     /// <summary>对象绘制时可能用到的全部样式，保守取并集：任一来源启用描边／阴影就照常捕获。</summary>
@@ -66,9 +71,9 @@ public sealed partial class SkiaRenderPipeline
             if (output.Target.BindingId.Value == binding && Includes(output.Target.TokenId.Value)) yield return prepared.GetBaseDrawingStyle(output.Target);
         foreach (var target in prepared.BaseAppearances.Keys)
             if (target.BindingId.Value == binding && Includes(target.TokenId.Value)) yield return prepared.GetBaseDrawingStyle(target);
-        var resolver = PresetSceneStyleProjection.Resolver(request.Project);
+        BindingId load = new(binding);
         foreach (var token in line.Tokens)
-            if (Includes(token.Id)) yield return PresetSceneStyleProjection.LyricsForBinding(request.Project, scene, token.Id, prepared.HierarchyScene, resolver).Style;
+            if (Includes(token.Id)) yield return prepared.LoadedSourceStyles[new(new(token.Id), load)];
         bool Includes(string id) => member is ImageEffectTarget.Token token ? token.Target.TokenId.Value == id : !excluded.Contains(id);
     }
 }

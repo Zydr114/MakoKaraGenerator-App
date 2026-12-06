@@ -78,7 +78,7 @@ public sealed partial class PreparedRenderFrame
         Scene = source.Scene; HierarchyScene = source.HierarchyScene; LineTransforms = source.LineTransforms;
         GroupTransforms = source.GroupTransforms;
         GroupOpacities = source.GroupOpacities;
-        TokenTransforms = source.TokenTransforms; TokenStyles = source.TokenStyles; _styles = source._styles;
+        TokenTransforms = source.TokenTransforms; TokenStyles = source.TokenStyles; _styles = source._styles; LoadedSourceStyles = source.LoadedSourceStyles;
         BaseTransforms = source.BaseTransforms; BaseStyles = source.BaseStyles; ClusterTransforms = source.ClusterTransforms;
         BaseDrawingStyles = source.BaseDrawingStyles; BaseAppearances = source.BaseAppearances; BaseMaterials = source.BaseMaterials;
         TextWarps = source.TextWarps;

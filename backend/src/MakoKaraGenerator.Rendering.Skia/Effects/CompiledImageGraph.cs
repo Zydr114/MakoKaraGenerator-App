@@ -19,11 +19,26 @@ public sealed partial class CompiledImageGraph : IDisposable
     // 逐像素检查（颜色预乘、材质区域越界）只在作者草稿、包验证与测试中开启；
     // 关闭时节点之间不为检查同步提交或读回，产物留在设备上。
     private readonly bool _pixelChecks;
+    private readonly Dictionary<string, GraphInputDefinition> _declarations;
+    private readonly ImageGraphNode[] _activeNodes;
+    private readonly GraphReference[] _activeInputReferences;
+    private readonly ImmutableArray<GraphInputDefinition> _activeInputs;
+    private readonly GraphInputDefinition[] _backgroundInputs;
+    private readonly Dictionary<GraphReference, int> _useCounts;
     private bool _disposed;
     private CompiledImageGraph(CompiledImageGraphDefinition plan, CompiledRuntimeShader mask, CompiledRuntimeShader replace,
         CompiledRuntimeShader coverageUnion, CompiledRuntimeShader chainReplace, CompositionPayloadPrograms payloadPrograms,
         ISkiaRenderDevice device, bool ownsDevice, bool pixelChecks)
-    { Plan = plan; _mask = mask; _replace = replace; _coverageUnion = coverageUnion; _chainReplace = chainReplace; _payloadPrograms = payloadPrograms; _surfaceBudget = new(); _device = device; _deviceLifetime = ownsDevice ? new(device) : null; _pixelChecks = pixelChecks; }
+    {
+        Plan = plan; _mask = mask; _replace = replace; _coverageUnion = coverageUnion; _chainReplace = chainReplace; _payloadPrograms = payloadPrograms; _surfaceBudget = new(); _device = device; _deviceLifetime = ownsDevice ? new(device) : null; _pixelChecks = pixelChecks;
+        var active = ActiveReferences(plan.Definition.Output, plan.Definition.CompositeCoverage);
+        _declarations = plan.Definition.Inputs.ToDictionary(input => input.Id, StringComparer.Ordinal);
+        _activeNodes = plan.Nodes.Where(node => active.Contains(GraphReference.Node(node.Id))).ToArray();
+        _activeInputReferences = active.Where(reference => reference.IsInput).ToArray();
+        _activeInputs = [.. plan.Definition.Inputs.Where(input => active.Contains(GraphReference.Input(input.Id)))];
+        _backgroundInputs = _activeInputs.Where(input => input.BackgroundRequirement != GraphBackgroundRequirement.None).ToArray();
+        _useCounts = Uses(_activeNodes, plan.Definition.Output, plan.Definition.CompositeCoverage);
+    }
     /// <summary>固定中立图计划。</summary>
     public CompiledImageGraphDefinition Plan { get; }
     /// <summary>验证全部节点的 native 程序，包括透明模式不执行的源码。</summary>
@@ -76,13 +91,12 @@ public sealed partial class CompiledImageGraph : IDisposable
             var resources = surfaceBudget ?? ownFrame!;
             ValidateFrame(frame); ImageGraphBindings.ValidateParameters(Plan, frame.Parameters);
             MaterialUniformValidation.Validate(Plan, frame.Uniforms);
-            var active = ActiveReferences(Plan.Definition.Output, Plan.Definition.CompositeCoverage);
-            var ordered = Plan.Nodes.Where(node => active.Contains(GraphReference.Node(node.Id))).ToArray();
+            var ordered = _activeNodes;
             var transforms = ResolveTransforms(frame, ordered, cancellationToken);
             var shapes = Shapes(frame, ordered, transforms, cancellationToken);
-            var declarations = Plan.Definition.Inputs.ToDictionary(input => input.Id, StringComparer.Ordinal);
+            var declarations = _declarations;
             foreach (string key in inputs.Keys) if (!declarations.ContainsKey(key)) throw Error("GraphInputUnknown", "inputs." + key, "输入未声明。");
-            var backgrounds = declarations.Values.Where(input => active.Contains(GraphReference.Input(input.Id)) && input.BackgroundRequirement != GraphBackgroundRequirement.None).ToArray();
+            var backgrounds = _backgroundInputs;
             if (frame.Transparent && backgrounds.Length > 0) return Bypass(backgrounds, "TransparentBackgroundDependency");
             // 不透明却缺必需背景媒体（未设置、文件丢失、该时刻无帧）：与透明输出同走旁路，不让整帧失败。
             var missingMedia = MissingRequiredMedia(frame, backgrounds, inputs);
@@ -96,8 +110,8 @@ public sealed partial class CompiledImageGraph : IDisposable
                 var borrowed = resources.BorrowInputs([original]);
                 return new(Plan, original, null, false, false, frame, [.. skipped.Select(input => new ImageGraphBypassDiagnostic(Plan.Definition.Id, input.Id, reason))], 1, Bytes(original), borrowed, AcquireDeviceLease());
             }
-            foreach (var reference in active.Where(reference => reference.IsInput)) surfaces.Add(reference, ResolveInput(declarations[reference.Id], frame, inputs, cancellationToken));
-            var uses = Uses(ordered, Plan.Definition.Output, Plan.Definition.CompositeCoverage);
+            foreach (var reference in _activeInputReferences) surfaces.Add(reference, ResolveInput(declarations[reference.Id], frame, inputs, cancellationToken));
+            var uses = new Dictionary<GraphReference, int>(_useCounts);
             var peaks = Preflight(frame, surfaces, ordered, shapes, uses, transforms, cancellationToken);
             ImageSurfaceReservations? inputReservations = resources.BorrowInputs(surfaces.Values);
             var owned = new HashSet<SkiaGraphSurface>();
@@ -207,13 +221,12 @@ public sealed partial class CompiledImageGraph : IDisposable
     }
     internal ImmutableArray<GraphInputDefinition> ActiveInputs(ImageGraphFrameContext frame)
     {
-        var active = ActiveReferences(Plan.Definition.Output, Plan.Definition.CompositeCoverage);
-        if (frame.Transparent && Plan.Definition.Inputs.Any(input => active.Contains(GraphReference.Input(input.Id)) && input.BackgroundRequirement != GraphBackgroundRequirement.None))
+        if (frame.Transparent && _backgroundInputs.Length != 0)
         {
             if (Plan.Definition.BypassInput is not { } bypass) throw Error("GraphBackgroundBypassMissing", "bypassInput", "透明背景依赖须明确旁路。");
             return [Plan.Definition.Inputs.Single(input => input.Id == bypass.Id)];
         }
-        return [.. Plan.Definition.Inputs.Where(input => active.Contains(GraphReference.Input(input.Id)))];
+        return _activeInputs;
     }
     /// <summary>宿主据本帧背景媒体是否可用决定要捕获的输入：不透明却缺必需背景媒体时，与透明输出一样只需旁路输入。</summary>
     /// <remarks><paramref name="backgroundMediaAvailable"/> 仅在仍需宿主捕获必需背景媒体时求值，免得无关图解码背景；

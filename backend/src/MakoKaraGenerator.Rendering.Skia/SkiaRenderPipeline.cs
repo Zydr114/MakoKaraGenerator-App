@@ -146,7 +146,6 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
                 byte[] buffer = ArrayPool<byte>.Shared.Rent(checked(stride * target.PixelHeight));
                 try
                 {
-                    _device.FlushAndSubmit(surface);
                     unsafe
                     {
                         fixed (byte* pixels = buffer)

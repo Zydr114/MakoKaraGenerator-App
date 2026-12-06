@@ -86,7 +86,7 @@ internal sealed class SkiaTextWarpRenderer
                 new(true, true, true, false, SceneCaptureRegion.FillAndStroke), null);
             drawSource(surface.Canvas, sourceCapture with { Budget = budget, PixelBytes = bytes });
             request.CancellationToken.ThrowIfCancellationRequested();
-            device.FlushAndSubmit(surface);
+            device.SubmitWithoutWait(surface);
             request.CancellationToken.ThrowIfCancellationRequested();
             using var image = surface.Snapshot()
                 ?? throw new PreparedFrameException("WarpSurfaceSnapshotFailed", "文字网格源表面无法建立纹理快照。");

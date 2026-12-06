@@ -110,7 +110,7 @@ public sealed partial class SkiaRenderPipeline
             surface.Canvas.Scale((float)target.ScaleXOf(composition), (float)target.ScaleYOf(composition));
             DrawGraphSurface(surface.Canvas, below, SKBlendMode.Src);
             draw(surface); request.CancellationToken.ThrowIfCancellationRequested();
-            _device.FlushAndSubmit(surface);
+            _device.SubmitWithoutWait(surface);
             var image = surface.Snapshot();
             try
             {

@@ -47,7 +47,7 @@ internal interface ISkiaRenderDevice : IDisposable
     PreviewDeviceIdentity PreviewIdentity => new(Info.Backend, Info.Device ?? Info.Backend);
     SKSurface CreateSurface(SKImageInfo imageInfo);
     void FlushAndSubmit(SKSurface surface);
-    /// <summary>提交本表面已记录的绘制，不等待 GPU 完成。同设备后续绘制按提交顺序执行，读回函数各自先同步再读。</summary>
+    /// <summary>准备同设备后续快照采样；Vulkan 由 Ganesh 跟踪绘制依赖，直至读回或交付时提交。</summary>
     /// <remarks>未覆盖的实现（如测试包装）保守地退回 <see cref="FlushAndSubmit"/>。</remarks>
     void SubmitWithoutWait(SKSurface surface) => FlushAndSubmit(surface);
     SKImage? RasterizeImage(SKImage image);
@@ -383,10 +383,6 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
     {
         ArgumentNullException.ThrowIfNull(surface);
         ObjectDisposedException.ThrowIf(_disposed, this);
-        using var submission = PerformanceTelemetry.Measure(PerformancePhase.GpuSubmit);
-        surface.Flush();
-        _context.Flush();
-        _context.Submit(false);
     }
 
     public SKImage? RasterizeImage(SKImage image)

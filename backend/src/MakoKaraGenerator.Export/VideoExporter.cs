@@ -98,8 +98,12 @@ public sealed class VideoExporter
         (long durationUs, FrameRate frameRate) = ResolveTiming(composition, audioInfo);
         RenderTarget target = RenderTarget.FromComposition(composition);
         int totalFrames = ResolveTotalFrames(durationUs, frameRate);
-        int desiredParallelism = options.MaxRenderParallelism == 0
-            ? Math.Clamp(Environment.ProcessorCount / 3, 2, 6) : options.MaxRenderParallelism;
+        int desiredParallelism = options.MaxRenderParallelism;
+        if (desiredParallelism == 0)
+        {
+            int autoMax = Math.Clamp(Environment.ProcessorCount / 3, 2, 6);
+            desiredParallelism = Math.Min(autoMax, Math.Max(2, totalFrames / 24));
+        }
         var renderSession = totalFrames >= 4 && desiredParallelism != 1 && _sessionFactory is IParallelRenderFrameSessionFactory parallelFactory
             ? await parallelFactory.CreateParallelAsync(snapshot, desiredParallelism, cancellationToken).ConfigureAwait(false)
             : _sessionFactory is null ? null : await _sessionFactory.CreateAsync(snapshot, cancellationToken).ConfigureAwait(false);

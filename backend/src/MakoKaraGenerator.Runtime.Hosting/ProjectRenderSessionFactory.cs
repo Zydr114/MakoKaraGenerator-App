@@ -63,13 +63,18 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         bool hasEffects = ProjectRuntimeEffectInputs.Fingerprint(snapshot) is not null;
         var sharedVideo = laneCount > 1 && snapshot.Background.HasVideo && backgroundResolverFactory is null
             ? new SharedVideoFrameProvider(videos) : null;
-        List<RenderLane> lanes = new(laneCount);
+        var lanes = new RenderLane[laneCount];
         CompiledProjectEffects? compiled = null;
         IEvaluatedFrameSource? source = null;
         try
         {
-            for (int index = 0; index < laneCount; index++)
-                lanes.Add(await CreateLaneAsync().ConfigureAwait(false));
+            await CreateLaneAsync(0).ConfigureAwait(false);
+            if (laneCount > 1)
+            {
+                // Device and native resource creation are synchronous within each lane.
+                await Task.WhenAll(Enumerable.Range(1, laneCount - 1)
+                    .Select(index => Task.Run(() => CreateLaneAsync(index), token))).ConfigureAwait(false);
+            }
 
             if (compiled is not null)
             {
@@ -86,12 +91,12 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         }
         catch (Exception error)
         {
-            try { await ProjectRenderSession.ReleaseLanesAsync(source, lanes, sharedVideo).ConfigureAwait(false); }
+            try { await ProjectRenderSession.ReleaseLanesAsync(source, lanes.OfType<RenderLane>().ToArray(), sharedVideo).ConfigureAwait(false); }
             catch (Exception cleanup) { error.Data["RuntimeCleanupFailures"] = cleanup.Data["RuntimeCleanupFailures"]; }
             throw;
         }
 
-        async Task<RenderLane> CreateLaneAsync()
+        async Task CreateLaneAsync(int laneIndex)
         {
             List<CompiledPackageGraphExports> natives = []; List<SkiaGraphSurface> inputs = [];
             List<PackageSvgResources> svgOwners = []; SceneSvgEffectResources? svgResources = null;
@@ -110,18 +115,18 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
                 resolver = backgroundResolverFactory is null ? new BackgroundFrameSourceResolver(sharedVideo ?? videos)
                     : backgroundResolverFactory() ?? throw new InvalidOperationException("背景解析器工厂不能返回空值。");
                 token.ThrowIfCancellationRequested();
-                if (hasEffects)
+                if (laneIndex == 0 && hasEffects)
                 {
-                    compiled ??= await CompiledProjectEffects.CompileAsync(snapshot, compiler, new PackageImageValidator(), new PackageShaderValidator(),
+                    compiled = await CompiledProjectEffects.CompileAsync(snapshot, compiler, new PackageImageValidator(), new PackageShaderValidator(),
                         new PackageImageGraphValidator(), new PackageMaterialValidator(), new PackageSvgValidator(), token).ConfigureAwait(false);
                     if (!compiled.Succeeded) throw new ProjectEffectCompilationException(compiled);
-                    LoadResources(compiled, device);
                 }
+                if (compiled is not null) LoadResources(compiled, device);
                 renderer = new SkiaRenderPipeline(LayoutEngine(), resolver, budget, resources, ownsLayoutEngine: fonts.Length != 0,
                     device, ownsDevice: false, laneCount == 1 ? sourceLayouts : new SkiaSceneGeometry.LayoutCache(), svgResources, graphPixelChecks,
                     ownsBackgroundResolver: true);
                 token.ThrowIfCancellationRequested();
-                return new RenderLane(renderer, resources, natives, inputs, budget, fixedImages, device, svgResources, svgOwners);
+                lanes[laneIndex] = new RenderLane(renderer, resources, natives, inputs, budget, fixedImages, device, svgResources, svgOwners);
             }
             catch (Exception error)
             {

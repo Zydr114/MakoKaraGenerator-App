@@ -3,6 +3,7 @@
   <PropertyGroup>
     <RootNamespace>MakoKaraGenerator.Export</RootNamespace>
     <AssemblyName>MakoKaraGenerator.Export</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <!--

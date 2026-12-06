@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OutcomeUnknownError, type MakoClient } from '../../src/client';
 import { ExportStore } from '../../src/editor/export/export-store';
 import type { EditorSession } from '../../src/editor/session/editor-session';
-import { micros, revision, type ExportReport, type IsoDateTime, type JobResponse } from '../../src/protocol';
+import { micros, type ExportReport, type IsoDateTime, type JobResponse } from '../../src/protocol';
 
 const PROJECT_ID = 'session-arcadia';
 const EXPIRES = '2026-11-26T15:00:00Z' as IsoDateTime;
@@ -75,14 +75,14 @@ function makeClient(overrides: {
   readJob?: ReturnType<typeof vi.fn>;
   waitForTerminal?: ReturnType<typeof vi.fn>;
   exportResult?: ReturnType<typeof vi.fn>;
-  renderStills?: ReturnType<typeof vi.fn>;
+  exportPreview?: ReturnType<typeof vi.fn>;
 } = {}) {
   const exportVideo = overrides.exportVideo ?? vi.fn();
   const clientState = overrides.clientState ?? vi.fn();
   const readJob = overrides.readJob ?? vi.fn();
   const waitForTerminal = overrides.waitForTerminal ?? vi.fn();
   const exportResult = overrides.exportResult ?? vi.fn();
-  const renderStills = overrides.renderStills ?? vi.fn();
+  const exportPreview = overrides.exportPreview ?? vi.fn().mockResolvedValue(null);
   const client = {
     exportCapabilities: vi.fn().mockResolvedValue({ enabled: true, formats: ['opaqueMp4'], qualities: ['standard'] }),
     validationCapabilities: vi.fn().mockResolvedValue({ enabled: true, maxFramesPerOutput: 30 }),
@@ -95,15 +95,13 @@ function makeClient(overrides: {
       get: readJob,
       waitForTerminal,
       exportResult,
+      exportPreview,
       validationResult: vi.fn(),
       cancel: vi.fn(),
       exportContent: vi.fn(),
     },
-    preview: {
-      renderStills,
-    },
   } as unknown as MakoClient;
-  return { client, exportVideo, clientState, readJob, waitForTerminal, exportResult, renderStills };
+  return { client, exportVideo, clientState, readJob, waitForTerminal, exportResult, exportPreview };
 }
 
 afterEach(() => {
@@ -230,27 +228,171 @@ describe('ExportStore 提交反馈与结果未知核对', () => {
     store.dispose();
   });
 
-  it('首末帧缩略图通过单次 renderStills 复用预览会话而不是并发创建两个会话', async () => {
-    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValueOnce('blob:first').mockReturnValueOnce('blob:last');
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-    const { client, renderStills } = makeClient({
-      renderStills: vi.fn().mockResolvedValue([{ blob: new Blob(['a']) }, { blob: new Blob(['b']) }]),
+  it('记录实时导出性能采样、忽略乱序回退并在终态后保留最新指标', async () => {
+    const terminalGate = deferred<JobResponse>();
+    let emitProgress: ((job: JobResponse) => void) | undefined;
+    const { client } = makeClient({
+      exportVideo: vi.fn().mockResolvedValue(makeJob({ jobId: 'job-metrics-1', state: 'running' })),
+      waitForTerminal: vi.fn((_jobId: string, options?: { onProgress?: (job: JobResponse) => void }) => {
+        emitProgress = options?.onProgress;
+        return terminalGate.promise;
+      }),
+      exportResult: vi.fn().mockResolvedValue(makeExportReport()),
     });
     const store = new ExportStore(client, makeSession());
 
-    store.loadThumbnails(revision('3'), { width: 384, height: 216 }, 5_000_000);
-    await vi.waitFor(() => expect(store.state.thumbnails?.loading).toBe(false));
+    const run = store.startExport(true);
+    await vi.waitFor(() => expect(emitProgress).toBeDefined());
 
-    expect(renderStills).toHaveBeenCalledTimes(1);
-    expect(renderStills).toHaveBeenCalledWith(expect.objectContaining({
-      projectSessionId: PROJECT_ID,
-      sourceRevision: revision('3'),
-      timesUs: [micros(0), micros(5_000_000)],
-      size: { width: 384, height: 216 },
+    emitProgress?.(makeJob({
+      jobId: 'job-metrics-1',
+      progress: {
+        stage: 'rendering',
+        completedFrames: 60,
+        totalFrames: 300,
+        exportMetrics: {
+          elapsedSeconds: 0.5,
+          instantFps: 120,
+          averageFps: 120,
+          peakFps: 120,
+          minFps: 120,
+          etaSeconds: 2.0,
+          currentOutputBytes: 1_000_000,
+          estimatedOutputBytes: 5_000_000,
+          cpuUtilizationPercent: 48,
+          gpuUtilizationPercent: 72,
+          renderDeviceName: 'AMD Radeon 880M (Vulkan)',
+          actualVideoEncoder: 'h264_vaapi',
+          renderLanes: 2,
+        },
+      },
     }));
-    expect(createObjectURL).toHaveBeenCalledTimes(2);
-    expect(store.state.thumbnails?.first).toBe('blob:first');
-    expect(store.state.thumbnails?.last).toBe('blob:last');
+
+    // 乱序抵达的更旧快照不得倒退曲线或覆盖最新读数
+    emitProgress?.(makeJob({
+      jobId: 'job-metrics-1',
+      progress: {
+        stage: 'rendering',
+        completedFrames: 30,
+        totalFrames: 300,
+        exportMetrics: {
+          elapsedSeconds: 0.25,
+          instantFps: 90,
+          averageFps: 90,
+        },
+      },
+    }));
+
+    emitProgress?.(makeJob({
+      jobId: 'job-metrics-1',
+      progress: {
+        stage: 'rendering',
+        completedFrames: 180,
+        totalFrames: 300,
+        exportMetrics: {
+          elapsedSeconds: 1.2,
+          instantFps: 171.4,
+          averageFps: 150,
+          peakFps: 171.4,
+          minFps: 120,
+          etaSeconds: 0.8,
+          currentOutputBytes: 3_200_000,
+          estimatedOutputBytes: 5_333_333,
+          cpuUtilizationPercent: 55,
+          gpuUtilizationPercent: 84,
+          renderDeviceName: 'AMD Radeon 880M (Vulkan)',
+          actualVideoEncoder: 'h264_vaapi',
+          renderLanes: 2,
+        },
+      },
+    }));
+
+    expect(store.state.exportTelemetry?.samples).toHaveLength(2);
+    expect(store.state.exportTelemetry?.samples.map((s) => s.completedFrames)).toEqual([60, 180]);
+    expect(store.state.exportTelemetry?.latest?.peakFps).toBe(171.4);
+
+    // 终态响应不含 progress.exportMetrics 时仍保留最后一次指标
+    terminalGate.resolve(makeJob({ jobId: 'job-metrics-1', state: 'succeeded' }));
+    await run;
+
+    expect(store.state.exportTelemetry?.latest?.averageFps).toBe(150);
+    expect(store.state.exportTelemetry?.latest?.renderDeviceName).toBe('AMD Radeon 880M (Vulkan)');
+    expect(store.state.exportTelemetry?.samples).toHaveLength(2);
     store.dispose();
+  });
+
+  it('实时抽帧按 previewSequence 单飞合并拉取、释放旧 URL 且支持开关与 204 不自旋', async () => {
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL')
+      .mockReturnValueOnce('blob:frame-1')
+      .mockReturnValueOnce('blob:frame-3');
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    const firstFetch = deferred<{ blob: Blob; sequence: number; frameIndex: number; timeUs: number } | null>();
+    const secondFetch = deferred<{ blob: Blob; sequence: number; frameIndex: number; timeUs: number } | null>();
+    const exportPreview = vi.fn()
+      .mockImplementationOnce(() => firstFetch.promise)
+      .mockImplementationOnce(() => secondFetch.promise)
+      .mockResolvedValueOnce(null); // 204 无新帧时不得自旋
+
+    const terminalGate = deferred<JobResponse>();
+    let emitProgress: ((job: JobResponse) => void) | undefined;
+    const { client } = makeClient({
+      exportVideo: vi.fn().mockResolvedValue(makeJob({ jobId: 'job-preview-1', state: 'running' })),
+      waitForTerminal: vi.fn((_jobId: string, options?: { onProgress?: (job: JobResponse) => void }) => {
+        emitProgress = options?.onProgress;
+        return terminalGate.promise;
+      }),
+      exportResult: vi.fn().mockResolvedValue(makeExportReport()),
+      exportPreview,
+    });
+    const store = new ExportStore(client, makeSession());
+
+    const run = store.startExport(true);
+    await vi.waitFor(() => expect(emitProgress).toBeDefined());
+
+    // 第一次触发抽帧，在途期间连续收到 sequence 2、3 应只合并成一次后续拉取
+    emitProgress?.(makeJob({
+      jobId: 'job-preview-1',
+      progress: { stage: 'rendering', completedFrames: 20, totalFrames: 200, exportMetrics: { elapsedSeconds: 0.2, previewSequence: 1 } },
+    }));
+    emitProgress?.(makeJob({
+      jobId: 'job-preview-1',
+      progress: { stage: 'rendering', completedFrames: 40, totalFrames: 200, exportMetrics: { elapsedSeconds: 0.4, previewSequence: 2 } },
+    }));
+    emitProgress?.(makeJob({
+      jobId: 'job-preview-1',
+      progress: { stage: 'rendering', completedFrames: 60, totalFrames: 200, exportMetrics: { elapsedSeconds: 0.6, previewSequence: 3 } },
+    }));
+
+    expect(exportPreview).toHaveBeenCalledTimes(1);
+
+    firstFetch.resolve({ blob: new Blob(['f1']), sequence: 1, frameIndex: 20, timeUs: 333_333 });
+    await vi.waitFor(() => expect(exportPreview).toHaveBeenCalledTimes(2));
+    expect(store.state.livePreview).toMatchObject({ jobId: 'job-preview-1', url: 'blob:frame-1', sequence: 1, frameIndex: 20, timeUs: 333_333 });
+
+    secondFetch.resolve({ blob: new Blob(['f3']), sequence: 3, frameIndex: 60, timeUs: 1_000_000 });
+    await vi.waitFor(() => expect(store.state.livePreview?.sequence).toBe(3));
+    expect(store.state.livePreview?.url).toBe('blob:frame-3');
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:frame-1');
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
+
+    // 关闭实时抽帧后收到新序号不再拉取；重新开启后拉取一次，返回 null(204) 后停止不自旋
+    store.setLivePreviewEnabled(false);
+    emitProgress?.(makeJob({
+      jobId: 'job-preview-1',
+      progress: { stage: 'rendering', completedFrames: 80, totalFrames: 200, exportMetrics: { elapsedSeconds: 0.8, previewSequence: 4 } },
+    }));
+    expect(exportPreview).toHaveBeenCalledTimes(2);
+
+    store.setLivePreviewEnabled(true);
+    await vi.waitFor(() => expect(exportPreview).toHaveBeenCalledTimes(3));
+    await Promise.resolve();
+    expect(exportPreview).toHaveBeenCalledTimes(3);
+
+    terminalGate.resolve(makeJob({ jobId: 'job-preview-1', state: 'succeeded' }));
+    await run;
+
+    store.dispose();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:frame-3');
   });
 });

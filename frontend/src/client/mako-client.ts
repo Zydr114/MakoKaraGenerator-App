@@ -220,6 +220,20 @@ interface Connection {
   disposers: Unsubscribe[];
 }
 
+export interface ExportPreviewResult {
+  blob: Blob;
+  sequence: number;
+  frameIndex?: number;
+  timeUs?: number;
+}
+
+function previewInteger(headers: Headers, name: string): number | undefined {
+  const raw = headers.get(name);
+  if (raw === null || !/^\d+$/.test(raw)) return undefined;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) ? value : undefined;
+}
+
 export interface StillFrameResult {
   frame: PreviewFrameMetadata;
   blob: Blob;
@@ -1151,6 +1165,23 @@ export class MakoClient extends Emitter<MakoClientEvents> {
         label: 'jobs.exportDiagnostics',
       });
       return data;
+    },
+
+    exportPreview: async (jobId: string, options?: { signal?: AbortSignal }): Promise<ExportPreviewResult | null> => {
+      const { status, data, headers } = await this.sender<Blob | null>({
+        method: 'GET',
+        path: `/api/v1/jobs/${enc(jobId)}/export-preview`,
+        auth: 'access',
+        response: 'blob',
+        label: 'jobs.exportPreview',
+        ...options,
+      });
+      if (status === 204) return null;
+      const sequence = previewInteger(headers, 'X-Mako-Preview-Seq');
+      if (status !== 200 || !data || !sequence) throw new Error('导出预览帧缺少图像或有效序号。');
+      const frameIndex = previewInteger(headers, 'X-Mako-Frame-Index');
+      const timeUs = previewInteger(headers, 'X-Mako-Time-Us');
+      return { blob: data, sequence, ...(frameIndex !== undefined && { frameIndex }), ...(timeUs !== undefined && { timeUs }) };
     },
 
     /** 导出成片（认证读取，成片可能很大，超时放宽到 10 分钟）。 */

@@ -1,4 +1,4 @@
-// 导出页状态（W5 设计 §2.4）：能力、格式选择、编排里各来源的动画策略（歌词时间检查用）、首末帧缩略图，
+// 导出页状态（W5 设计 §2.4）：能力、格式选择、编排里各来源的动画策略（歌词时间检查用）、实时抽帧与导出性能，
 // 正式验证与导出任务各一个（进度、取消、终态后的报告与诊断、成片下载）。
 // 不依赖 React。每个工程一个，由 App 持有；离开导出页时任务不停，回来仍能看到。
 
@@ -10,19 +10,18 @@ import {
   type ExportCapabilities,
   type ExportFailureReport,
   type ExportFormat,
+  type ExportMetrics,
   type ExportQuality,
   type ExportReport,
   type ExportVideoEncoder,
   type JobResponse,
   type JobSummary,
-  type PreviewSize,
   type Revision,
   type ValidationCapabilities,
   type ValidationReport,
 } from '../../protocol';
 import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '../model/render-device';
 import { failureText, isTerminal, jobFailureText } from '../model/render-job';
-import { toMicros } from '../model/time';
 import { renderBackendErrorText } from '../preview/render-device';
 import { errorText, type EditorSession } from '../session/editor-session';
 
@@ -45,12 +44,15 @@ export interface JobTrack {
   error?: string;
 }
 
-export interface Thumbnails {
-  key: string;
-  first?: string;
-  last?: string;
-  loading: boolean;
-  error?: string;
+export interface ExportSample {
+  completedFrames: number;
+  totalFrames: number;
+  elapsedSeconds: number;
+  instantFps?: number;
+  averageFps?: number;
+  cpuPercent?: number;
+  gpuPercent?: number;
+  outputBytes?: number;
 }
 
 export interface ExportState {
@@ -64,7 +66,9 @@ export interface ExportState {
   includeAudio: boolean;
   /** 编排里各来源的动画策略（按修订读；后端没有编排读取时为空）。 */
   policies?: { revision: Revision; byBranch: Record<string, string | null | undefined> };
-  thumbnails?: Thumbnails;
+  livePreviewEnabled: boolean;
+  livePreview?: { jobId: string; url?: string; sequence: number; frameIndex?: number; timeUs?: number };
+  exportTelemetry?: { jobId: string; latest?: ExportMetrics; samples: ExportSample[] };
   /** 正式验证每种输出检查的帧数；未改时用默认值。 */
   validationFrames?: number;
   validation?: JobTrack;
@@ -78,15 +82,16 @@ export interface ExportState {
 export const ORCHESTRATION_READ = 'project-sessions.orchestration.read';
 
 export class ExportStore {
-  readonly state$ = new ObservableValue<ExportState>({ format: 'opaqueMp4', videoEncoder: 'auto', includeAudio: true });
+  readonly state$ = new ObservableValue<ExportState>({ format: 'opaqueMp4', videoEncoder: 'auto', includeAudio: true, livePreviewEnabled: true });
   private readonly abort = new AbortController();
-  private thumbnailAbort: AbortController | undefined;
+  private previewRequest: AbortController | undefined;
+  private wantedSequence = 0;
   private policiesRevision: Revision | undefined;
 
   constructor(
     private readonly client: MakoClient,
     private readonly session: EditorSession,
-    /** 渲染设备偏好：缩略图、正式验证、导出都按它传 renderBackend（渲染设备设计 §2.2）。 */
+    /** 渲染设备偏好：正式验证、导出都按它传 renderBackend（渲染设备设计 §2.2）。 */
     private readonly device: RenderBackendRequest = FOLLOW_DEFAULT,
   ) {
     void this.loadCapabilities();
@@ -103,8 +108,7 @@ export class ExportStore {
 
   dispose(): void {
     this.abort.abort();
-    this.thumbnailAbort?.abort();
-    this.revokeThumbnails(this.state.thumbnails);
+    this.clearPreview();
   }
 
   // ── 能力与选择 ──
@@ -161,43 +165,45 @@ export class ExportStore {
     }
   }
 
-  // ── 首帧与末帧缩略图 ──
-
-  /** 按修订、尺寸、末帧时刻和渲染设备渲染两张静态帧；同一个 key 不重复渲染，换 key 时取消上一次。 */
-  loadThumbnails(revision: Revision, size: PreviewSize, lastFrameUs: number): void {
-    const backend = renderBackendField(this.device);
-    const key = `${revision}|${size.width}x${size.height}|${lastFrameUs}|${backend.renderBackend ?? 'default'}`;
-    if (this.state.thumbnails?.key === key) return;
-    this.thumbnailAbort?.abort();
-    const abort = new AbortController();
-    this.thumbnailAbort = abort;
-    const previous = this.state.thumbnails;
-    this.patch({ thumbnails: { ...(previous?.first ? { first: previous.first } : {}), ...(previous?.last ? { last: previous.last } : {}), key, loading: true } });
-    void this.client.preview
-      .renderStills({
-        projectSessionId: this.session.projectSessionId,
-        sourceRevision: revision,
-        timesUs: [toMicros(0), toMicros(lastFrameUs)],
-        size,
-        ...backend,
-        signal: abort.signal,
-      })
-      .then(
-        ([first, last]) => {
-          if (abort.signal.aborted || !first || !last) return;
-          this.revokeThumbnails(this.state.thumbnails);
-          this.patch({ thumbnails: { key, first: URL.createObjectURL(first.blob), last: URL.createObjectURL(last.blob), loading: false } });
-        },
-        (error: unknown) => {
-          if (abort.signal.aborted) return;
-          this.patch({ thumbnails: { ...this.state.thumbnails!, loading: false, error: `缩略图没有渲染出来：${errorText(error)}` } });
-        },
-      );
+  setLivePreviewEnabled(enabled: boolean): void {
+    if (enabled === this.state.livePreviewEnabled) return;
+    if (!enabled) {
+      this.previewRequest?.abort();
+      this.previewRequest = undefined;
+    }
+    this.patch({ livePreviewEnabled: enabled });
+    if (enabled) void this.fetchPreview();
   }
 
-  private revokeThumbnails(thumbnails: Thumbnails | undefined): void {
-    if (thumbnails?.first) URL.revokeObjectURL(thumbnails.first);
-    if (thumbnails?.last) URL.revokeObjectURL(thumbnails.last);
+  private clearPreview(): void {
+    this.previewRequest?.abort();
+    this.previewRequest = undefined;
+    this.wantedSequence = 0;
+    if (this.state.livePreview?.url) URL.revokeObjectURL(this.state.livePreview.url);
+  }
+
+  private async fetchPreview(): Promise<void> {
+    const { livePreview: preview, livePreviewEnabled } = this.state;
+    const wanted = this.wantedSequence;
+    if (!preview || !livePreviewEnabled || this.abort.signal.aborted || this.previewRequest || wanted <= preview.sequence) return;
+    const request = new AbortController();
+    this.previewRequest = request;
+    try {
+      const result = await this.client.jobs.exportPreview(preview.jobId, { signal: request.signal });
+      const current = this.state.livePreview;
+      if (request.signal.aborted || current?.jobId !== preview.jobId || !result || result.sequence <= current.sequence) return;
+      const { blob, ...metadata } = result;
+      this.patch({ livePreview: { jobId: preview.jobId, url: URL.createObjectURL(blob), ...metadata } });
+      if (current.url) URL.revokeObjectURL(current.url);
+    } catch {
+      // 抽帧读取失败时保留已显示的画面，下一次进度更新可以重试。
+    } finally {
+      if (this.previewRequest === request) {
+        this.previewRequest = undefined;
+        // 请求期间只记最新序号；204 不自旋，等下一次进度通知。
+        if (this.wantedSequence > wanted) void this.fetchPreview();
+      }
+    }
   }
 
   // ── 正式验证与导出任务 ──
@@ -302,7 +308,51 @@ export class ExportStore {
   }
 
   private setTrack(kind: RenderKind, track: JobTrack): void {
-    this.patch(kind === 'validation' ? { validation: track } : { exportJob: track });
+    if (kind === 'validation') {
+      this.patch({ validation: track });
+      return;
+    }
+    const { job } = track;
+    const previous = this.state.exportJob?.job;
+    if (previous === job) {
+      this.patch({ exportJob: track });
+      return;
+    }
+
+    const isNewJob = previous?.jobId !== job.jobId;
+    if (isNewJob) this.clearPreview();
+    const telemetry = isNewJob ? undefined : this.state.exportTelemetry;
+    let samples = telemetry?.samples ?? [];
+    let latest = telemetry?.latest;
+    const progress = job.progress;
+    const metrics = progress?.exportMetrics;
+    if (progress && metrics) {
+      const last = samples.at(-1);
+      const elapsedSeconds = metrics.elapsedSeconds ?? last?.elapsedSeconds ?? 0;
+      // SSE 与轮询可交错抵达。较早的快照不能倒退曲线或覆盖最新读数。
+      if (!last || (elapsedSeconds >= last.elapsedSeconds && progress.completedFrames >= last.completedFrames)) {
+        latest = metrics;
+        if (last?.elapsedSeconds !== elapsedSeconds || last.completedFrames !== progress.completedFrames) {
+          samples = [...samples.slice(-179), {
+            completedFrames: progress.completedFrames,
+            totalFrames: progress.totalFrames,
+            elapsedSeconds,
+            ...(metrics.instantFps !== undefined && { instantFps: metrics.instantFps }),
+            ...(metrics.averageFps !== undefined && { averageFps: metrics.averageFps }),
+            ...(metrics.cpuUtilizationPercent !== undefined && { cpuPercent: metrics.cpuUtilizationPercent }),
+            ...(metrics.gpuUtilizationPercent !== undefined && { gpuPercent: metrics.gpuUtilizationPercent }),
+            ...(metrics.currentOutputBytes !== undefined && { outputBytes: metrics.currentOutputBytes }),
+          }];
+        }
+      }
+      this.wantedSequence = Math.max(this.wantedSequence, metrics.previewSequence ?? 0);
+    }
+    this.patch({
+      exportJob: track,
+      ...(isNewJob && { livePreview: { jobId: job.jobId, sequence: 0 } }),
+      exportTelemetry: { jobId: job.jobId, samples, ...(latest && { latest }) },
+    });
+    if (metrics?.previewSequence) void this.fetchPreview();
   }
 
   private update(kind: RenderKind, jobId: string, patch: (track: JobTrack) => JobTrack): void {

@@ -1,4 +1,4 @@
-/* 导出页（界面改版 §4 批 7，草图 #export）：左边一块表单，右边幕后区看首帧与末帧；任务卡片作者验证页签也用。 */
+/* 导出页（界面改版 §4 批 7，草图 #export）：左边一块表单，右边查看导出抽帧与性能；任务卡片作者验证页签也用。 */
 
 .export-page {
   flex: 1;
@@ -206,58 +206,269 @@
   color: var(--on-surface-variant);
 }
 
-/* ———— 右边：首帧与末帧 ———— */
-.export-frames {
-  flex: 1;
-  min-height: 0;
-  padding: 0 28px 14px;
+/* ———— 实时导出画面与性能 ———— */
+.export-stage {
+  container-type: inline-size;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.export-toolbar {
+  height: auto;
+  min-height: 46px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 16px;
+}
+.export-toolbar-group,
+.export-hardware {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.export-status,
+.export-live-frame figcaption {
+  padding: 4px 10px;
+  border-radius: 100px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.export-status {
+  background: var(--sel);
+  color: var(--on-sel);
+}
+.export-status[data-state='succeeded'] {
+  background: color-mix(in srgb, var(--ok) 12%, var(--panel));
+  color: var(--ok);
+}
+.export-status[data-state='failed'] {
+  background: var(--error-container);
+  color: var(--on-error-container);
+}
+.export-position {
+  font-size: 12px;
+  color: var(--stage-ink2);
+}
+.export-viewport {
+  flex: 1 1 46%;
+  min-height: 152px;
   container-type: size;
   display: grid;
   place-items: center;
+  padding: 4px 16px 12px;
 }
-.export-thumbnail {
+.export-live-frame {
   position: relative;
-  margin: 0;
-  width: min(100cqw, calc(100cqh * var(--rw) / var(--rh)));
-  aspect-ratio: var(--rw) / var(--rh);
+  display: grid;
+  place-items: center;
+  width: min(100cqw, calc(100cqh * 16 / 9));
+  aspect-ratio: 16 / 9;
   overflow: hidden;
-  border-radius: 8px;
+  margin: 0;
   background: var(--stage-high);
+  border-radius: var(--radius-field);
 }
-.export-thumbnail[hidden] {
-  display: none;
-}
-.export-thumbnail img {
+.export-live-frame img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
-.export-thumbnail .spinner {
+.export-live-frame figcaption {
   position: absolute;
-  inset: 0;
-  width: 28px;
-  height: 28px;
-  margin: auto;
+  bottom: 8px;
+  left: 8px;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  color: var(--on-surface);
+}
+.export-frame-placeholder {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  text-align: center;
   color: var(--stage-ink2);
-}
-.export-frames-empty {
-  margin: 0;
-  font-size: 13px;
-  color: var(--stage-ink2);
-}
-.export-frames-error {
-  padding: 0 28px 8px;
-}
-.export-caption {
-  flex: none;
-  margin: 0;
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 28px 20px;
   font-size: 12px;
-  color: var(--stage-ink2);
+}
+.export-frame-placeholder strong {
+  color: var(--stage-ink);
+  font-size: var(--fs-lg);
+  font-weight: 550;
+}
+.export-performance {
+  flex: 1 1 54%;
+  min-height: 190px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-variant) transparent;
+  padding: 12px 16px 16px;
+  background: var(--panel);
+  color: var(--on-surface);
+  border-top: 1px solid var(--line);
+}
+.export-hardware {
+  color: var(--on-surface-variant);
+  font-size: 12px;
+}
+.export-hardware span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-field);
+  padding: 3px 8px;
+}
+.export-hardware b {
+  font-weight: 550;
+  color: var(--on-surface);
+}
+.export-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.export-kpi {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-row);
+  background: var(--surface-low);
+}
+.export-kpi span,
+.export-kpi small,
+.export-chart figcaption span,
+.export-chart-axis {
+  font-size: 12px;
+  color: var(--on-surface-variant);
+}
+.export-kpi strong {
+  font-size: clamp(16px, 2.3cqw, 23px);
+  font-weight: 550;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.export-kpi:last-child strong {
+  font-size: clamp(14px, 1.65cqw, 18px);
+}
+.export-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(140px, 1fr);
+  gap: 16px;
+}
+.export-performance h3 {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.export-chart {
+  margin: 0;
+  min-width: 0;
+}
+.export-chart figcaption,
+.export-chart-axis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.export-chart svg {
+  display: block;
+  width: 100%;
+  height: 84px;
+  margin: 4px 0;
+  color: var(--primary);
+  border-bottom: 1px solid var(--line);
+}
+.export-chart p {
+  display: grid;
+  place-items: center;
+  min-height: 84px;
+  margin: 4px 0;
+  border-block: 1px solid var(--line);
+  color: var(--on-surface-variant);
+  font-size: var(--fs-sm);
+}
+.export-utilization {
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--line);
+}
+.export-util-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+.export-util-row b {
+  font-weight: 500;
+}
+.export-meter {
+  display: inline-block;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--surface-container-high, var(--surface-low));
+}
+.export-meter i {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+  border-radius: inherit;
+}
+.export-util-row .export-meter {
+  grid-column: 1 / -1;
+}
+.export-data-table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: var(--fs-sm);
+}
+.export-data-table th,
+.export-data-table td {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.export-data-table th {
+  text-align: start;
+  font-weight: 500;
+}
+.export-data-table thead th {
+  background: var(--surface-low);
+  color: var(--on-surface-variant);
+  font-weight: 600;
+}
+.export-data-table thead th:first-child {
+  border-start-start-radius: var(--radius-row);
+}
+.export-data-table thead th:last-child {
+  border-start-end-radius: var(--radius-row);
+}
+.export-data-table td,
+.export-data-table thead th:last-child {
+  text-align: end;
+}
+.export-data-table .export-meter {
+  width: clamp(24px, 9cqw, 84px);
+  margin-inline-end: 8px;
+  vertical-align: middle;
+}
+@container (max-width: 680px) {
+  .export-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 390px) {
+  .export-overview { grid-template-columns: minmax(0, 1fr); }
+  .export-utilization { padding: 0; border: 0; }
+}
+@media (max-width: 760px) {
+  .export-page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(320px, 55%) minmax(540px, 1fr);
+    overflow-y: auto;
+  }
 }
 
 /* ———— 导出歌词文件（对话框） ———— */

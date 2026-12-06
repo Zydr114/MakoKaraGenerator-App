@@ -10,6 +10,7 @@ export * from './errors';
 export * from './event-stream';
 export * from './identity-store';
 export * from './job-watcher';
+export type { ExportPreviewResult } from './mako-client';
 export * from './mako-client';
 export * from './observable';
 export * from './redact';

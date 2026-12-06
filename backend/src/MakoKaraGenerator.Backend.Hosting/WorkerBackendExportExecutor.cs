@@ -79,7 +79,8 @@ public sealed class WorkerBackendExportExecutor : IBackendExportExecutor,
         string profile = BackendSnapshotProfiles.StaticLyricsScene) => new(WorkerExportContract.GetExecutionProfile(capabilities ? null : input.Audio?.AudioProfile),
         profile, input.Format, capabilities ? false : input.IncludeAudio, capabilities ? null : input.CandidatePath,
         capabilities || input.Audio is null ? null : new(input.Audio.Path, input.Audio.Size, input.Audio.Sha256,
-            input.Audio.AudioProfile == BackendAudioInputProfiles.Pcm16Wave ? null : input.Audio.AudioProfile), _ffmpeg, _ffprobe, input.Quality, input.ResourcePolicy ?? _resourcePolicy);
+            input.Audio.AudioProfile == BackendAudioInputProfiles.Pcm16Wave ? null : input.Audio.AudioProfile), _ffmpeg, _ffprobe,
+        input.Quality, input.ResourcePolicy ?? _resourcePolicy, input.VideoEncoder);
     public Task<BackendExportCapabilities> ProbeAsync(CancellationToken cancellationToken = default)
         => ProbeAsync(null, cancellationToken);
 
@@ -109,7 +110,7 @@ public sealed class WorkerBackendExportExecutor : IBackendExportExecutor,
                 return new(false, false, false, "WorkerExportProfileMismatch", [], []);
             Volatile.Write(ref _sourceProfiles, [.. value.SourceProfiles]);
             return new(value.GuardAvailable, value.OpaqueMp4, value.TransparentProRes4444, value.FailureCode,
-                value.AudioProfiles, value.ExecutionProfiles, [.. value.SourceProfiles]);
+                value.AudioProfiles, value.ExecutionProfiles, [.. value.SourceProfiles], value.VideoEncoders);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (RenderSessionFailureException failure) when (cancellationToken.IsCancellationRequested)
@@ -117,26 +118,30 @@ public sealed class WorkerBackendExportExecutor : IBackendExportExecutor,
         catch (RenderSessionFailureException failure) { return new(false, false, false, failure.Code); }
         catch (WorkerProtocolException failure) { return new(false, false, false, failure.Code); }
     }
-    public async Task<ExportReportDto> ExecuteAsync(ProjectSnapshot snapshot, BackendExportExecutionInput input,
+    public Task<ExportReportDto> ExecuteAsync(ProjectSnapshot snapshot, BackendExportExecutionInput input,
         IProgress<BackendJobProgressDto>? progress = null, CancellationToken cancellationToken = default)
+        => ExecuteAsync(snapshot, input, progress, null, cancellationToken);
+    public async Task<ExportReportDto> ExecuteAsync(ProjectSnapshot snapshot, BackendExportExecutionInput input,
+        IProgress<BackendJobProgressDto>? progress, Action<BackendExportPreviewFrame>? onPreviewFrame,
+        CancellationToken cancellationToken = default)
     {
         byte[] payload = EncodeInput(snapshot, input);
         var plan = CompositionFramePlan.Create(snapshot.Composition.OutputDurationUs!.Value, snapshot.Composition.FrameRate);
-        WorkerMessage result = await InvokeAsync(payload, false, plan.TotalFrames, progress, cancellationToken, snapshot).ConfigureAwait(false);
+        WorkerMessage result = await InvokeAsync(payload, false, plan.TotalFrames, progress, cancellationToken, snapshot, onPreviewFrame: onPreviewFrame).ConfigureAwait(false);
         return WorkerExportContract.DecodeReport(result.Payload, new(input.Format, input.IncludeAudio,
             snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight, snapshot.Composition.FrameRate.Numerator,
             snapshot.Composition.FrameRate.Denominator, plan.TotalFrames, plan.VideoDurationUs, input.Audio?.AudioProfile, input.Quality,
             input.ResourcePolicy ?? _resourcePolicy));
     }
     private async Task<WorkerMessage> InvokeAsync(byte[] payload, bool capabilities, int frames, IProgress<BackendJobProgressDto>? progress, CancellationToken token,
-        ProjectSnapshot? snapshot = null, WorkerProcessProxy? sharedProxy = null)
+        ProjectSnapshot? snapshot = null, WorkerProcessProxy? sharedProxy = null, Action<BackendExportPreviewFrame>? onPreviewFrame = null)
     {
         var input = WorkerExportContract.DecodeInput(payload, capabilities);
         WorkerMessage request = new(capabilities ? WorkerExportContract.CapabilitiesKind : WorkerExportContract.RequestKind,
             Guid.NewGuid().ToString("N"), WorkerProtocol.ComputeSha256(payload), payload, sourceSha256: input.SourceSha256,
             taskId: input.TaskId.ToString("N"), exportFormat: input.Metadata.Format, exportIncludeAudio: input.Metadata.IncludeAudio);
         var proxy = sharedProxy ?? new WorkerProcessProxy(_options); Exception? primary = null;
-        try { return await proxy.InvokeExportTaskAsync(request, frames, _timeout, progress, token).ConfigureAwait(false); }
+        try { return await proxy.InvokeExportTaskAsync(request, frames, _timeout, progress, token, onPreviewFrame).ConfigureAwait(false); }
         catch (Exception failure)
         {
             primary = failure;

@@ -28,8 +28,9 @@ public sealed partial class SkiaRenderPipeline
         ImmutableArray<RuntimeDiagnostic>.Builder diagnostics)
     {
         var prepared = request.PreparedFrame!;
-        var frame = prepared.HierarchyScene; var items = DrawItems(frame).ToArray();
-        var nodes = frame.Elements.ToDictionary(node => node.Id, StringComparer.Ordinal);
+        var frame = prepared.HierarchyScene;
+        var sceneIndex = CaptureIndices.GetValue(frame, static scene => new(scene));
+        var items = sceneIndex.Items; var nodes = sceneIndex.Nodes;
         var limits = backdropFrame.Work;
         var groups = prepared.ImageEffects.Where(binding => binding.Binding.Target is ImageEffectTarget.Group)
             .GroupBy(binding => ((ImageEffectTarget.Group)binding.Binding.Target).Target.NodeId.Value)

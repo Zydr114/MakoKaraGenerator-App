@@ -30,6 +30,9 @@ public sealed record VideoExportOptions
     /// </remarks>
     public ExportVideoFormat Format { get; init; } = ExportVideoFormat.OpaqueMp4;
 
+    /// <summary>不透明 MP4 的 H.264 编码器，默认自动选择本机可用的硬件编码器。</summary>
+    public ExportVideoEncoder VideoEncoder { get; init; } = ExportVideoEncoder.Auto;
+
     /// <summary>是否合并音轨；为 <see langword="false"/> 时只输出画面。</summary>
     public bool IncludeAudio { get; init; } = true;
 
@@ -39,6 +42,12 @@ public sealed record VideoExportOptions
     /// <summary>单帧渲染质量。</summary>
     /// <remarks>导出默认用终稿画质：预览的草稿档位只是省时间的开关，不该影响成片。</remarks>
     public RenderQuality RenderQuality { get; init; } = RenderQuality.Final;
+
+    /// <summary>最大并行绘制帧数。0 按处理器数量自动选择，1 使用串行导出。</summary>
+    public int MaxRenderParallelism { get; init; }
+
+    /// <summary>在后台接收预览采样；像素缓冲区仅在此同步回调期间有效。</summary>
+    public Action<ExportPreviewSample>? OnPreviewSample { get; init; }
 
     /// <summary>整个导出任务的超时；为 <see langword="null"/> 时用 <see cref="DefaultTimeout"/>。</summary>
     public TimeSpan? Timeout { get; init; }

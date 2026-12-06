@@ -47,6 +47,15 @@ public sealed class GpuPlaybackControlTests
     }
 
     [Fact]
+    public void PlaybackAccepts60And120FpsAndRejects121()
+    {
+        var control = new GpuPlaybackControl();
+        Assert.True(control.Offer(State(1) with { TargetFps = 60 }));
+        Assert.True(control.Offer(State(2) with { TargetFps = 120 }));
+        Assert.Throws<ArgumentException>(() => control.Offer(State(3) with { TargetFps = 121 }));
+    }
+
+    [Fact]
     public void InvalidSequenceAndNoncanonicalClockAreRejected()
     {
         var control = new GpuPlaybackControl();

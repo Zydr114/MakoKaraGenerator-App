@@ -169,7 +169,14 @@ function StaticPreviewPanel(props: {
 
 const IDLE = new ObservableValue<PreviewViewState>({ status: 'idle' });
 const GPU_IDLE = new ObservableValue<GpuPreviewViewState>({ status:'idle' });
-const GPU_QUALITIES = [{ value:'720p24', label:'720p · 24 fps' }, { value:'1440p30', label:'1440p · 30 fps' }] as const;
+const GPU_QUALITIES = [
+  { value: '720p24', label: '720p · 24 fps', width: 1280, height: 720, fps: 24 },
+  { value: '720p60', label: '720p · 60 fps', width: 1280, height: 720, fps: 60 },
+  { value: '1080p60', label: '1080p · 60 fps', width: 1920, height: 1080, fps: 60 },
+  { value: '1440p30', label: '1440p · 30 fps', width: 2560, height: 1440, fps: 30 },
+  { value: '1440p60', label: '1440p · 60 fps', width: 2560, height: 1440, fps: 60 },
+  { value: '1080p120', label: '1080p · 120 fps', width: 1920, height: 1080, fps: 120 },
+] as const;
 
 function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
   const state=useObservable(props.session.state$);
@@ -186,14 +193,13 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
     }).catch(() => {});
     return () => { active = false; };
   }, []);
-  const [quality,setQuality]=useState<'720p24'|'1440p30'>('720p24');
-  const targetFps=quality==='1440p30'?30:24;
+  const [quality, setQuality] = useState<(typeof GPU_QUALITIES)[number]['value']>('1080p60');
+  const { width: maxWidth, height: maxHeight, fps: targetFps } = GPU_QUALITIES.find(preset => preset.value === quality)!;
   const size=useMemo(()=>{
-    const max=quality==='1440p30'?{width:2560,height:1440}:{width:1280,height:720};
     const width=state.settings?.canvasWidth??1920,height=state.settings?.canvasHeight??1080;
-    const scale=Math.min(max.width/width,max.height/height);
+    const scale=Math.min(maxWidth/width,maxHeight/height);
     return {width:Math.max(64,Math.floor(width*scale/2)*2),height:Math.max(64,Math.floor(height*scale/2)*2)};
-  },[state.settings?.canvasWidth,state.settings?.canvasHeight,quality]);
+  },[state.settings?.canvasWidth,state.settings?.canvasHeight,maxWidth,maxHeight]);
   const [controller,setController]=useState<GpuPreviewController|null>(null);
   const [visible,setVisible]=useState(!document.hidden);
   useEffect(()=>{

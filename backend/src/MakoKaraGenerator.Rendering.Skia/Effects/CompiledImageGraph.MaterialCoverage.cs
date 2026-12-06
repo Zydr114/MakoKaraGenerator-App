@@ -18,11 +18,10 @@ public sealed partial class CompiledImageGraph
                 return false;
             ValidateFrame(frame); ImageGraphBindings.ValidateParameters(Plan, frame.Parameters);
             MaterialUniformValidation.Validate(Plan, frame.Uniforms);
-            var active = ActiveReferences(Plan.Definition.Output, null);
-            var ordered = Plan.Nodes.Where(node => active.Contains(GraphReference.Node(node.Id))).ToArray();
+            var ordered = _activeNodes;
             var transforms = ResolveTransforms(frame, ordered, cancellationToken);
             var shapes = Shapes(frame, ordered, transforms, cancellationToken);
-            var peaks = Preflight(frame, [], ordered, shapes, Uses(ordered, Plan.Definition.Output, null), transforms, cancellationToken);
+            var peaks = Preflight(frame, [], ordered, shapes, _useCounts, transforms, cancellationToken);
             try { resources.CheckAdditional(peaks.Surfaces, peaks.Bytes, "ExecuteImageGraphPeak"); }
             catch (ImageSurfaceBudgetException) { return false; }
             return true;

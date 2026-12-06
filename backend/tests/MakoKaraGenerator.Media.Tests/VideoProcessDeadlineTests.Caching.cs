@@ -52,9 +52,36 @@ public sealed partial class VideoProcessDeadlineTests
         using var child = new MediaChild("normal"); using var provider = Bounded();
         using var first = provider.Open(child.Input, out _)!; using var second = provider.Open(child.Input, out _)!;
         Assert.True(first.TryGetFrame(0, out var borrowed)); byte[] copied = [.. borrowed!.Pixels];
-        Assert.True(first.TryGetFrame(50_000, out var next)); Assert.Same(borrowed, next); Assert.Equal(1, borrowed.Pixels[0]); Assert.Equal(0, copied[0]);
+        Assert.True(first.TryGetFrame(50_000, out var next)); Assert.Equal(1, next!.Pixels[0]); Assert.Equal(0, copied[0]);
         Assert.True(second.TryGetFrame(100_000, out var other)); Assert.NotSame(next!.Pixels, other!.Pixels); Assert.Equal(3, other.Pixels[0]);
-        Assert.True(first.TryGetFrame(50_000, out var retained)); Assert.Equal(1, retained!.Pixels[0]);
+        Assert.True(first.TryGetFrame(50_000, out var retained)); Assert.Same(next, retained); Assert.Equal(1, retained!.Pixels[0]);
         Assert.Equal(2, File.ReadAllLines(child.Input + ".decoder.starts").Length);
+    }
+
+    [Fact]
+    public void 共享导出来源复用跳过的帧且淘汰不覆盖其他通道借用的像素()
+    {
+        using var child = new MediaChild("normal");
+        using var provider = new SharedVideoFrameProvider(Bounded());
+        using var ahead = provider.Open(child.Input, out _)!;
+        using var behind = provider.Open(child.Input, out _)!;
+
+        Assert.True(ahead.TryGetFrame(0, out _));
+        Assert.True(ahead.TryGetFrame(100_000, out var third));
+        Assert.True(behind.TryGetFrame(100_001, out var same));
+        Assert.Same(third, same);
+        Assert.True(behind.TryGetFrame(50_000, out var pinned));
+        Assert.Equal(1, pinned!.Pixels[0]);
+        for (int index = 4; index < 24; index++)
+        {
+            Assert.True(ahead.TryGetFrame((index * 1_000_000L + 29) / 30, out var frame));
+            Assert.Equal(index, frame!.Pixels[0]);
+        }
+        Assert.Equal(1, pinned.Pixels[0]);
+        behind.Dispose();
+        Assert.True(ahead.TryGetFrame(800_000, out _));
+        Assert.Single(File.ReadAllLines(child.Input + ".decoder.starts"));
+        provider.Dispose();
+        Assert.False(ahead.TryGetFrame(800_000, out _));
     }
 }

@@ -13,6 +13,7 @@ public sealed partial class SkiaRenderPipeline
         SceneColorPart.BaseStroke, SceneColorPart.BaseFill,
         SceneColorPart.RubyGlow, SceneColorPart.RubyShadow, SceneColorPart.RubyOuterStroke, SceneColorPart.RubyStroke, SceneColorPart.RubyFill];
     private const int MaxRetainedAlphaReadbackBytes = 16 * 1024 * 1024;
+    private readonly OriginalAlphaReadbackBuffer _alphaReadback = new();
     private sealed record PartSource(ImageEffectTarget Member, SceneColorPart Part);
     internal sealed record SceneEffectOwner(PreparedMaterialOwner Origin, string Stage = "RenderImageEffects", Scripting.V2.TextTarget? TextTarget = null)
     {
@@ -54,7 +55,6 @@ public sealed partial class SkiaRenderPipeline
         private int _accountedLayers;
         internal void SetLayerBudget(int count) => ScopeBudget?.ActiveLayers(ref _accountedLayers, count);
         internal SkiaGraphSurface? Empty { get; set; }
-        internal OriginalAlphaReadbackBuffer AlphaReadback { get; } = new();
         internal MaterialAuthorGraphCache AuthorGraphs { get; } = new(resources);
         internal ObjectBackgroundCache Backgrounds { get; } = new(resources);
         internal T Own<T>(T value) where T : IDisposable { Owned.Add(value); return value; }
@@ -65,7 +65,7 @@ public sealed partial class SkiaRenderPipeline
             var captured = Owned.OfType<SceneColorPartResult>().FirstOrDefault(value => ReferenceEquals(value.Surface, surface));
             if (captured is not null) Release(captured);
         }
-        public void Dispose() { try { Backgrounds.Dispose(); AuthorGraphs.Dispose(); AlphaReadback.Dispose(); for (int i = Owned.Count - 1; i >= 0; i--) Owned[i].Dispose(); } finally { SetLayerBudget(0); } }
+        public void Dispose() { try { Backgrounds.Dispose(); AuthorGraphs.Dispose(); for (int i = Owned.Count - 1; i >= 0; i--) Owned[i].Dispose(); } finally { SetLayerBudget(0); } }
     }
 
     internal sealed class OriginalAlphaReadbackBuffer : IDisposable
@@ -89,7 +89,10 @@ public sealed partial class SkiaRenderPipeline
     private ImmutableArray<RenderImageEffectDiagnostic> DrawImageEffectScene(SKSurface main, RenderRequest request, ImageSurfaceBudgetFrame resources, SceneBackdropFrame? backdropFrame, out ImmutableArray<RuntimeDiagnostic> sceneDiagnostics, out ImmutableArray<RenderMaterialDiagnostic> materialDiagnostics)
     {
         var prepared = request.PreparedFrame!;
-        var allMaterials = prepared.Materials.Select(ObjectMaterialBinding.From).Concat(prepared.BaseMaterials.Select(ObjectMaterialBinding.From)).ToArray();
+        var allMaterials = new ObjectMaterialBinding[prepared.Materials.Length + prepared.BaseMaterials.Length];
+        int index = 0;
+        foreach (var binding in prepared.Materials) allMaterials[index++] = ObjectMaterialBinding.From(binding);
+        foreach (var binding in prepared.BaseMaterials) allMaterials[index++] = ObjectMaterialBinding.From(binding);
         var run = new ImageSceneRun(request, resources, backdropFrame, main, allMaterials);
         var sceneWarnings = ImmutableArray.CreateBuilder<RuntimeDiagnostic>();
         // 两个调度器只决定对象的先后、隔离与下层来源；每个对象怎么画由 DrawSceneObject 建计划并执行（见 ObjectPlan）。
@@ -98,12 +101,14 @@ public sealed partial class SkiaRenderPipeline
                 run.Consumed, run.Diagnostics, sceneWarnings);
         else DrawIsolatedScene(main, request, resources, (surface, item) => DrawSceneObject(run, surface, item), sceneWarnings);
         sceneDiagnostics = sceneWarnings.ToImmutable();
-        materialDiagnostics = run.MaterialWarnings.Distinct().ToImmutableArray();
-        if (allMaterials.FirstOrDefault(binding => !run.MaterialConsumed.Contains(binding)) is { } missingMaterial)
-            throw missingMaterial.Owner.Failure("RenderMaterials", request.TimeUs,
+        materialDiagnostics = run.MaterialWarnings.Count <= 1 ? run.MaterialWarnings.ToImmutable() : run.MaterialWarnings.Distinct().ToImmutableArray();
+        foreach (var missingMaterial in allMaterials)
+            if (!run.MaterialConsumed.Contains(missingMaterial))
+                throw missingMaterial.Owner.Failure("RenderMaterials", request.TimeUs,
                 "MaterialSceneTargetUnavailable", MaterialTargetError(new PreparedFrameException("MaterialSceneTargetUnavailable", "材质目标未参与实际绘制。"), missingMaterial.TextTarget, "MaterialSceneTargetUnavailable"));
-        if (prepared.ImageEffects.FirstOrDefault(binding => !run.Consumed.Contains(binding)) is { } unavailable)
-            throw new EffectFailureException(unavailable.InstanceId, unavailable.ArtifactHash, "RenderImageEffects", request.TimeUs,
+        foreach (var unavailable in prepared.ImageEffects)
+            if (!run.Consumed.Contains(unavailable))
+                throw new EffectFailureException(unavailable.InstanceId, unavailable.ArtifactHash, "RenderImageEffects", request.TimeUs,
                 "ImageEffectSceneTargetUnavailable", new PreparedFrameException("ImageEffectSceneTargetUnavailable", "图目标未参与本帧绘制，不能悄悄丢弃绑定。"), unavailable.PackageIdentity);
         return run.Diagnostics.ToImmutable();
     }
@@ -118,12 +123,13 @@ public sealed partial class SkiaRenderPipeline
                 .ForState(mark.IsElapsed).Glow is { IsEnabled: true };
         }
         if (item.Line?.LeadIn?.ResolvedStyle is { } hintStyle && HasGlow(hintStyle)) return true;
-        var source = StaticStyleProjection.LoadedSourceStyles(request.Project, prepared.HierarchyScene);
-        return prepared.FinalGeometry.Where(token => token.WithRuby.BindingId.Value == item.Line!.BindingId).Any(token =>
-            HasGlow(FamilyStyle(token)) || prepared.BaseAppearances.ContainsKey(token.BaseOnly)
-                && HasGlow(prepared.GetBaseDrawingStyle(token.BaseOnly)));
-        MakoKaraGenerator.Core.Projects.LyricStyle FamilyStyle(TokenGeometrySample token)
-            => prepared.TokenStyles.Any(output => output.Target == token.WithRuby) ? prepared.GetTokenDrawingStyle(token.WithRuby) : source[token.WithRuby];
+        foreach (var token in prepared.FinalGeometry)
+        {
+            if (token.WithRuby.BindingId.Value != item.Line!.BindingId) continue;
+            if (HasGlow(prepared.GetEffectiveTokenDrawingStyle(token.WithRuby)) || prepared.BaseAppearances.ContainsKey(token.BaseOnly)
+                && HasGlow(prepared.GetBaseDrawingStyle(token.BaseOnly))) return true;
+        }
+        return false;
     }
     private GraphRect IncludeOriginalGlowBounds(RenderRequest request, SceneDrawItem item, GraphRect bounds, ImageSurfaceBudgetFrame resources)
     {
@@ -133,12 +139,11 @@ public sealed partial class SkiaRenderPipeline
         {
             if (line.LeadIn is not null && ObjectInkRegion(request, item, resources) is { } decorated)
                 bounds = Union(bounds, decorated);
-            var sources = StaticStyleProjection.LoadedSourceStyles(request.Project, prepared.HierarchyScene);
-            foreach (var token in prepared.FinalGeometry.Where(token => token.WithRuby.BindingId.Value == line.BindingId))
+            foreach (var token in prepared.FinalGeometry)
             {
+                if (token.WithRuby.BindingId.Value != line.BindingId) continue;
                 request.CancellationToken.ThrowIfCancellationRequested();
-                var family = prepared.TokenStyles.Any(output => output.Target == token.WithRuby)
-                    ? prepared.GetTokenDrawingStyle(token.WithRuby) : sources[token.WithRuby];
+                var family = prepared.GetEffectiveTokenDrawingStyle(token.WithRuby);
                 var basic = prepared.BaseAppearances.ContainsKey(token.BaseOnly) ? prepared.GetBaseDrawingStyle(token.BaseOnly) : family;
                 if (token.Clusters.IsEmpty)
                 {
@@ -166,10 +171,7 @@ public sealed partial class SkiaRenderPipeline
             if (unsung is null && sung is null || geometry.InkBounds is not { } ink) return;
             double extent = Math.Max(unsung ?? 0, sung ?? 0);
             Rect2 decorated = new(ink.Left - extent, ink.Top - extent, ink.Right + extent, ink.Bottom + extent);
-            var corners = geometry.Mapping is { } mapping ? mapping.MapRectangle(decorated, projection)
-                : new[] { new Point2(decorated.Left, decorated.Top), new(decorated.Right, decorated.Top), new(decorated.Right, decorated.Bottom), new(decorated.Left, decorated.Bottom) }
-                    .Select(geometry.BaseWorldMatrix.Map).ToImmutableArray();
-            bounds = Union(bounds, new(corners.Min(point => point.X), corners.Min(point => point.Y), corners.Max(point => point.X), corners.Max(point => point.Y)));
+            bounds = Union(bounds, MappedBounds(geometry, decorated, projection));
         }
         // 辉光从整体轮廓起算（D-P3-9）。
         static double? GlowExtent(MakoKaraGenerator.Core.Projects.LyricStyle style) => style.Glow is { IsEnabled: true } glow
@@ -193,12 +195,12 @@ public sealed partial class SkiaRenderPipeline
     private static GraphRect Union(GraphRect a, GraphRect b) => new(Math.Min(a.Left, b.Left), Math.Min(a.Top, b.Top), Math.Max(a.Right, b.Right), Math.Max(a.Bottom, b.Bottom));
     private static bool IsStrokePart(SceneColorPart part) => part is SceneColorPart.BaseStroke or SceneColorPart.RubyStroke
         or SceneColorPart.BaseOuterStroke or SceneColorPart.RubyOuterStroke;
-    private unsafe bool IsEmptyOriginalSurface(SkiaGraphSurface surface, ImageObjectState state, CancellationToken cancellationToken)
+    private unsafe bool IsEmptyOriginalSurface(SkiaGraphSurface surface, CancellationToken cancellationToken)
     {
         var image = surface.Image;
         int rowBytes = checked(image.Width * 4);
         int length = checked(rowBytes * image.Height);
-        byte[] pixels = state.AlphaReadback.Get(length);
+        byte[] pixels = _alphaReadback.Get(length);
         var device = surface.Device ?? _device;
         fixed (byte* destination = pixels)
         {

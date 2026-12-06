@@ -4,7 +4,43 @@ namespace MakoKaraGenerator.Backend.Contracts;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ExportJobRequest(string ExpectedRevision, string Format = "opaqueMp4", bool IncludeAudio = true,
-    RequestMetadataDto? Metadata = null, string Quality = "standard", string? RenderBackend = null);
+    RequestMetadataDto? Metadata = null, string Quality = "standard", string? RenderBackend = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoEncoder = null);
+
+/// <summary>导出进度采样时可用的运行指标。</summary>
+/// <param name="InstantFps">最近采样的帧率。</param>
+/// <param name="AverageFps">平均渲染帧率。</param>
+/// <param name="PeakFps">预热后的最高帧率。</param>
+/// <param name="MinFps">预热后的最低帧率。</param>
+/// <param name="ElapsedSeconds">任务已用秒数。</param>
+/// <param name="EtaSeconds">预计剩余渲染秒数。</param>
+/// <param name="CurrentOutputBytes">当前输出文件字节数。</param>
+/// <param name="EstimatedOutputBytes">预计成片字节数。</param>
+/// <param name="CpuUtilizationPercent">系统 CPU 使用率。</param>
+/// <param name="GpuUtilizationPercent">可采样 GPU 的最高使用率。</param>
+/// <param name="RenderDeviceName">实际渲染设备。</param>
+/// <param name="ActualVideoEncoder">实际使用的视频编码器。</param>
+/// <param name="RenderLanes">渲染通道数。</param>
+/// <param name="PreviewFrameIndex">最近预览采样的帧索引，从零开始。</param>
+/// <param name="PreviewSequence">最近预览采样的序号，从一开始。</param>
+/// <param name="PreviewTimeUs">最近预览采样的时间，以十进制微秒表示。</param>
+public sealed record BackendExportMetricsDto(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? InstantFps = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? AverageFps = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? PeakFps = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? MinFps = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? ElapsedSeconds = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? EtaSeconds = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? CurrentOutputBytes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? EstimatedOutputBytes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? CpuUtilizationPercent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? GpuUtilizationPercent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RenderDeviceName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ActualVideoEncoder = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RenderLanes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? PreviewFrameIndex = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PreviewSequence = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PreviewTimeUs = null);
 
 public sealed record ExportReportDto(string Format, bool AudioIncluded, int ExpectedFrames, int DecodedFrames,
     int FramesWritten, int DroppedFrames, int FailedFrames, int Width, int Height,
@@ -26,7 +62,8 @@ public sealed record BackendExportInputDto(string Format, bool IncludeAudio, Bac
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TaskProfile = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BaseSourceProfile = null,
     string Quality = "standard",
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RenderBackend = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RenderBackend = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoEncoder = null);
 public sealed record BackendExportArtifactReferenceDto(string ArtifactId, string ContentType, long SizeBytes, string Sha256);
 public sealed record ExportJobResultDto(BackendExportArtifactReferenceDto Artifact, BackendJobReportReferenceDto Report,
     int FallbackDiagnosticCount = 0);
@@ -45,7 +82,10 @@ public sealed record ExportTaskCapabilitiesDto(bool Enabled, string SourceProfil
     string? MaxCompressedAudioDurationUs = null,
     string CompressedAudioDurationBasis = WorkerExportContract.CompressedAudioDurationBasis,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ImageTaskProfile = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? ImageBaseProfiles = null, string[]? Qualities = null, long? MaxAudioBytes = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? ImageBaseProfiles = null, string[]? Qualities = null, long? MaxAudioBytes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? VideoEncoders = null);
 
 public sealed record ExportFailureReportDto(string Kind, string FailureCode, BackendJobInputDto Source,
     BackendExportInputDto Input, BackendDiagnosticDto[] Diagnostics);
+
+public sealed record BackendExportPreviewFrame(long Sequence, int FrameIndex, long TimeUs, int Width, int Height, byte[] JpegBytes);

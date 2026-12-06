@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import type { ExportFormat, ExportQuality, ProjectSettings } from '../../protocol';
+import { useEffect, useMemo, useState } from 'react';
+import type { ExportFormat, ExportQuality, JobResponse, ExportVideoEncoder, ProjectSettings } from '../../protocol';
 import { renderDevice } from '../connection';
 import {
   FORMAT_OPTIONS,
   QUALITY_OPTIONS,
+  VIDEO_ENCODER_OPTIONS,
   blocked,
   readinessChecks,
   timingProblems,
@@ -12,12 +13,11 @@ import {
   type ReadinessCheck,
   type ReadinessInput,
 } from '../model/export-readiness';
-import { BACKGROUND_KIND_TEXT, audioResource, backgroundResource } from '../model/media';
-import { RENDER_BACKEND_LABEL, resolveChoice } from '../model/render-device';
+import { BACKGROUND_KIND_TEXT, audioResource, backgroundResource, formatBytes } from '../model/media';
+import { RENDER_BACKEND_LABEL, recordedBackendText, resolveChoice } from '../model/render-device';
 import { formatFrameRate } from '../model/settings';
-import { downloadName, exportFooterMode } from '../model/render-job';
+import { downloadName, exportFooterMode, isTerminal, jobStateText } from '../model/render-job';
 import { formatTime, frameStartUs, type FrameRate } from '../model/time';
-import { fitPreviewSize } from '../preview/preview-controller';
 import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
 import { useProjectResources } from '../settings/project-resources';
 import { Button } from '../ui/Button';
@@ -26,13 +26,11 @@ import { saveBlob } from '../ui/download';
 import { Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { Icon, type IconName } from '../ui/Icon';
-import { Spinner } from '../ui/indicators';
 import { Group, Note } from '../workspace/panel';
-import type { ExportState, ExportStore } from './export-store';
+import type { ExportSample, ExportState, ExportStore } from './export-store';
 import { ExportJobCard, ValidationCard, jobRunning } from './RenderJobCards';
 import './export.css';
 
-const THUMBNAIL_MAX = { width: 384, height: 216 };
 const NO_BRANCHES: NonNullable<EditorState['branches']> = [];
 
 const FORMAT_TEXT: Record<ExportFormat, string> = {
@@ -42,7 +40,7 @@ const FORMAT_TEXT: Record<ExportFormat, string> = {
 
 /**
  * 导出页（整体设计 §5.7、W5 设计 §1、界面改版 §4 批 7）：左边一块是准备检查、格式、正式验证、任务和开始导出，
- * 右边幕后区看首帧与末帧。从顶栏“导出视频”进入，“返回编辑”回到原来的页面。离开时任务不停（ExportStore 由 App 持有）。
+ * 右边查看实时抽帧与导出性能。从顶栏“导出视频”进入，“返回编辑”回到原来的页面。离开时任务不停（ExportStore 由 App 持有）。
  */
 export function ExportPage(props: { session: EditorSession; store: ExportStore; onFix: (fix: CheckFix) => void }) {
   const { session, store } = props;
@@ -111,14 +109,7 @@ function ExportWork(props: WorkProps) {
   const checks = readinessChecks(input);
   const isBlocked = blocked(checks);
 
-  // 首帧与末帧：按修订、尺寸和渲染设备偏好渲染，修订（回来时）或偏好变了重渲。
-  const lastFrameUs = frames !== undefined ? frameStartUs(frames - 1, rate) : undefined;
   const device = useObservable(renderDevice.state$);
-  useEffect(() => {
-    if (lastFrameUs === undefined) return;
-    store.loadThumbnails(revision, fitPreviewSize(settings.canvasWidth, settings.canvasHeight, THUMBNAIL_MAX), lastFrameUs);
-  }, [store, revision, settings.canvasWidth, settings.canvasHeight, lastFrameUs, device.preference]);
-
   const target = resolveChoice(device.preference, device.backends).target;
   const summary = [
     `${settings.canvasWidth} × ${settings.canvasHeight}`,
@@ -159,7 +150,7 @@ function ExportWork(props: WorkProps) {
         settings={settings}
         rate={rate}
         frames={frames}
-        lastFrameUs={lastFrameUs}
+        store={store}
         backgroundText={BACKGROUND_KIND_TEXT[settings.background?.kind ?? 'color']}
       />
     </div>
@@ -212,6 +203,7 @@ function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasA
   const caps = exportState.capabilities;
   const formats = FORMAT_OPTIONS.map((o) => ({ value: o.value, label: o.label, description: FORMAT_TEXT[o.value], disabled: !!caps && !caps.formats.includes(o.value) }));
   const qualities = QUALITY_OPTIONS.map((o) => ({ value: o.value, label: o.label, disabled: !!caps?.qualities && !caps.qualities.includes(o.value) }));
+  const encoders = VIDEO_ENCODER_OPTIONS.filter(({ value }) => !caps?.videoEncoders || value === 'auto' || value === 'software' || caps.videoEncoders.includes(value));
   return (
     <Group title="格式">
       <RadioGroup<ExportFormat> label="格式" hideLabel variant="card" value={exportState.format} options={formats} onChange={(v) => store.setFormat(v)} />
@@ -226,6 +218,15 @@ function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasA
         />
         <Switch label="含音轨" checked={props.hasAudio && exportState.includeAudio} disabled={!props.hasAudio} onChange={(v) => store.setIncludeAudio(v)} />
       </div>
+      {exportState.format === 'opaqueMp4' && (
+        <Select<ExportVideoEncoder>
+          label="编码器"
+          labelPlacement="side"
+          value={exportState.videoEncoder ?? 'auto'}
+          options={encoders}
+          onChange={(v) => store.setVideoEncoder(v)}
+        />
+      )}
     </Group>
   );
 }
@@ -337,72 +338,218 @@ function ExportActions(props: {
   );
 }
 
-type Which = 'first' | 'last';
+type DashboardView = 'overview' | 'table';
+const EMPTY = '—';
 
-/** 幕后区：首帧与末帧（两张都留在页面里，只显示选中的一张），下面写输出的画布和范围。 */
+function stageLabel(job: JobResponse | undefined): string {
+  if (!job || job.state === 'queued') return '待命';
+  if (job.state === 'failed') return '导出失败';
+  if (isTerminal(job.state)) return jobStateText(job.state);
+  if (job.state === 'committing') return '校验产物';
+  switch (job.progress?.stage) {
+    case 'probing': return '探测媒体';
+    case 'rendering': return '渲染编码';
+    case 'muxing': return '封装中';
+    case 'verifying':
+    case 'preparing-result':
+    case 'prepared':
+    case 'disposing':
+    case 'committing':
+    case 'completed': return '校验产物';
+    default: return '校验中';
+  }
+}
+
+function encoderLabel(encoder: string | undefined): string {
+  if (!encoder) return EMPTY;
+  if (encoder === 'libx264') return encoder + ' · 软件';
+  if (['h264_nvenc', 'h264_vaapi', 'h264_qsv', 'h264_amf'].includes(encoder)) return encoder + ' · 硬件';
+  return encoder;
+}
+
+function reading(value: number | undefined, decimals = 1, unit = ''): string {
+  return value === undefined ? EMPTY : value.toFixed(decimals) + unit;
+}
+
+function duration(seconds: number | undefined): string {
+  return seconds === undefined ? EMPTY : formatTime(seconds * 1_000_000, { millis: false });
+}
+
 function ExportStage(props: {
+  store: ExportStore;
   exportState: ExportState;
   settings: ProjectSettings;
   rate: FrameRate;
   frames: number | undefined;
-  lastFrameUs: number | undefined;
   backgroundText: string;
 }) {
-  const { settings, frames, lastFrameUs } = props;
-  const [which, setWhich] = useState<Which>('first');
-  const thumbnails = props.exportState.thumbnails;
-  const loading = !!thumbnails?.loading;
-  const ratio = { '--rw': settings.canvasWidth, '--rh': settings.canvasHeight } as CSSProperties;
+  const { exportJob, livePreviewEnabled, livePreview, exportTelemetry } = props.exportState;
+  const [view, setView] = useState<DashboardView>('overview');
+  const job = exportJob?.job;
+  const input = job?.input;
+  const rate = input ? { numerator: input.frameRateNumerator, denominator: input.frameRateDenominator } : props.rate;
+  const sample = exportTelemetry?.samples.at(-1);
+  const completed = exportJob?.exportReport?.framesWritten ?? Math.max(job?.progress?.completedFrames ?? 0, sample?.completedFrames ?? 0);
+  const total = input?.framesPerOutput ?? (job?.progress?.totalFrames || sample?.totalFrames || props.frames);
+  const time = job?.progress?.timeUs !== undefined ? Number(job.progress.timeUs) : frameStartUs(Math.max(0, completed - 1), rate);
+  const frameText = livePreview?.frameIndex === undefined ? '抽帧' : `第 ${livePreview.frameIndex + 1} 帧`;
+  const terminal = job && isTerminal(job.state);
   return (
-    <section className="export-stage stage-zone" aria-label="首帧与末帧">
-      <div className="canvasbar">
-        <Segmented<Which>
-          label="看哪一帧"
-          size="sm"
-          value={which}
-          options={[
-            { value: 'first', label: '首帧' },
-            { value: 'last', label: '末帧' },
-          ]}
-          onChange={setWhich}
-          disabled={lastFrameUs === undefined}
-        />
-        {lastFrameUs !== undefined && (
-          <span className="canvas-hint tnum">{which === 'first' ? `${formatTime(0)}，第 1 帧` : `${formatTime(lastFrameUs)}，第 ${frames} 帧`}</span>
-        )}
-        <span className="spacer" />
-        <span className="canvas-hint">背景：{props.backgroundText}</span>
+    <section className="export-stage stage-zone" aria-label="实时导出预览与性能">
+      <div className="canvasbar export-toolbar">
+        <div className="export-toolbar-group">
+          <span className="export-status" data-state={job?.state} role="status">{stageLabel(job)}</span>
+          <span className="export-position tnum">{completed} / {total ?? EMPTY} 帧 · {formatTime(time)}</span>
+        </div>
+        <div className="export-toolbar-group">
+          <Switch label="实时抽帧" checked={livePreviewEnabled} onChange={(enabled) => props.store.setLivePreviewEnabled(enabled)} />
+          <Segmented<DashboardView>
+            label="导出性能视图" size="sm" value={view}
+            options={[{ value: 'overview', label: '实时视图' }, { value: 'table', label: '性能明细表' }]}
+            onChange={setView}
+          />
+        </div>
       </div>
-      <div className="export-frames" style={ratio}>
-        {lastFrameUs === undefined ? (
-          <p className="export-frames-empty">输出时长确定后显示首帧和末帧。</p>
-        ) : (
-          <>
-            <Thumbnail label={`首帧 · ${formatTime(0)}`} url={thumbnails?.first} loading={loading} hidden={which !== 'first'} />
-            <Thumbnail label={`末帧 · ${formatTime(lastFrameUs)}`} url={thumbnails?.last} loading={loading} hidden={which !== 'last'} />
-          </>
-        )}
+      <div className="export-viewport">
+        <figure className="export-live-frame">
+          {livePreviewEnabled && livePreview?.url ? (
+            <>
+              <img src={livePreview.url} alt="当前导出抽帧" />
+              <figcaption className="tnum">{frameText}{livePreview.timeUs !== undefined && ` · ${formatTime(livePreview.timeUs)}`}</figcaption>
+            </>
+          ) : (
+            <div className="export-frame-placeholder">
+              <Icon name="movie" />
+              <strong>{!livePreviewEnabled ? '实时抽帧已关闭' : !job ? '导出帧预览' : terminal ? '暂无抽帧画面' : '等待导出帧'}</strong>
+              <span className="tnum">{input?.canvasWidth ?? props.settings.canvasWidth} × {input?.canvasHeight ?? props.settings.canvasHeight} · {formatFrameRate(rate)}</span>
+              <span>{total !== undefined ? `共 ${total} 帧` : '时长未定'} · 背景：{props.backgroundText}</span>
+            </div>
+          )}
+        </figure>
       </div>
-      {thumbnails?.error && (
-        <Note error className="export-frames-error">
-          {thumbnails.error}
-        </Note>
-      )}
-      <p className="export-caption tnum">
-        <span>
-          画布 {settings.canvasWidth} × {settings.canvasHeight}，{formatFrameRate(props.rate)}
-        </span>
-        <span>{lastFrameUs !== undefined && frames !== undefined ? `${formatTime(0)} – ${formatTime(Number(settings.outputDurationUs))}，${frames} 帧` : '输出时长未定'}</span>
-      </p>
+      <PerformanceDashboard state={props.exportState} view={view} rate={rate} total={total} />
     </section>
   );
 }
 
-function Thumbnail(props: { label: string; url: string | undefined; loading: boolean; hidden: boolean }) {
+function PerformanceDashboard({ state, view, rate, total }: {
+  state: ExportState;
+  view: DashboardView;
+  rate: FrameRate;
+  total: number | undefined;
+}) {
+  const metrics = state.exportTelemetry?.latest;
+  const samples = state.exportTelemetry?.samples ?? [];
+  const job = state.exportJob?.job;
+  const report = state.exportJob?.exportReport;
+  const device = metrics?.renderDeviceName ?? recordedBackendText(report?.renderBackend ?? job?.exportInput?.renderBackend ?? job?.input?.renderBackend);
+  const encoder = encoderLabel(metrics?.actualVideoEncoder);
+  const lanes = metrics?.renderLanes === undefined ? EMPTY : `${metrics.renderLanes} 通道并行`;
+  const liveFps = metrics?.instantFps ?? metrics?.averageFps;
+  const average = reading(metrics?.averageFps);
+  const extrema = `${reading(metrics?.peakFps)} / ${reading(metrics?.minFps)}`;
+  const multiplier = reading(liveFps === undefined ? undefined : liveFps * rate.denominator / rate.numerator, 2, '×');
+  const bytes = report?.mediaSize ?? metrics?.currentOutputBytes;
+  const size = formatBytes(bytes) ?? EMPTY;
+  const estimate = formatBytes(metrics?.estimatedOutputBytes);
+  const completed = samples.at(-1)?.completedFrames ?? 0;
+  const mediaSeconds = report ? Number(report.actualVideoDurationUs ?? report.derivedVideoDurationUs) / 1_000_000 : completed * rate.denominator / rate.numerator;
+  const bitrate = reading(bytes !== undefined && mediaSeconds > 0 ? bytes * 8 / mediaSeconds / 1_000_000 : undefined, 2, ' Mbps');
+  const elapsed = duration(metrics?.elapsedSeconds);
+  const finished = job && isTerminal(job.state);
+  const eta = finished ? EMPTY : duration(metrics?.etaSeconds);
+  const cpu = metrics?.cpuUtilizationPercent;
+  const gpu = metrics?.gpuUtilizationPercent;
+  const previewIndex = metrics?.previewFrameIndex ?? state.livePreview?.frameIndex;
+  const previewCount = previewIndex === undefined ? undefined : previewIndex + 1;
+
   return (
-    <figure className="export-thumbnail" hidden={props.hidden} aria-label={props.label}>
-      {props.url && <img src={props.url} alt={props.label} />}
-      {props.loading && <Spinner label={`正在渲染${props.label}`} />}
+    <section className="export-performance" aria-label="导出性能">
+      <div className="export-hardware">
+        <span>渲染设备 <b>{device}</b></span>
+        <span>编码器 <b>{encoder}</b></span>
+        <span>{lanes === EMPTY ? '并行通道 —' : lanes}</span>
+      </div>
+      <div className="export-kpis tnum">
+        <Kpi label="实时速度" value={reading(liveFps, 1, ' FPS')} detail={`${multiplier} 实时`} />
+        <Kpi label="峰值 / 最低 FPS" value={extrema} detail={`平均 ${average} FPS`} />
+        <Kpi label="文件体积" value={size} detail={`预估 ${estimate ? '~' + estimate : EMPTY}`} />
+        <Kpi label="硬件占用" value={`CPU ${reading(cpu, 0, '%')} · GPU ${reading(gpu, 0, '%')}`} detail={finished ? `总用时 ${elapsed}` : `预计剩余 ${eta}`} />
+      </div>
+      {view === 'overview' ? (
+        <div className="export-overview">
+          <FpsChart samples={samples} average={metrics?.averageFps} />
+          <div className="export-utilization">
+            <h3>硬件占用率</h3>
+            {([['CPU', cpu], ['GPU', gpu]] as const).map(([label, percent]) => (
+              <div className="export-util-row" key={label}>
+                <span>{label}</span><b className="tnum">{reading(percent, 0, '%')}</b>
+                <Meter percent={percent} />
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <table className="export-data-table tnum" aria-label="性能明细表">
+          <thead><tr><th scope="col">性能指标</th><th scope="col">当前读数</th></tr></thead>
+          <tbody>
+            {([
+              ['渲染硬件', device], ['并行通道', lanes], ['实际编码器', encoder],
+              ['实时 / 平均 FPS', `${reading(metrics?.instantFps)} / ${average}`], ['峰值 / 最低 FPS', extrema],
+              ['实时倍率', multiplier], ['已用时间 / 预计剩余', `${elapsed} / ${eta}`],
+              ['实时体积 / 预估体积', `${size} / ${estimate ?? EMPTY}`], ['等效码率', bitrate],
+              ['CPU 占用率', reading(cpu, 1, '%'), cpu], ['GPU 占用率', reading(gpu, 1, '%'), gpu],
+              ['抽帧预览进度', `${previewCount ?? EMPTY} / ${total ?? EMPTY} 帧`, total && previewCount !== undefined ? previewCount / total * 100 : undefined],
+            ] satisfies [string, string, (number | undefined)?][]).map(([label, value, percent]) => (
+              <tr key={label}>
+                <th scope="row">{label}</th>
+                <td>{percent !== undefined && <Meter percent={percent} />}{value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+function Kpi({ label, value, detail }: { label: string; value: string; detail: string }) {
+  return <div className="export-kpi"><span>{label}</span><strong>{value}</strong><small>{detail}</small></div>;
+}
+
+function Meter({ percent }: { percent: number | undefined }) {
+  return <span className="export-meter" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(100, percent ?? 0))}%` }} /></span>;
+}
+
+function FpsChart({ samples, average }: { samples: ExportSample[]; average: number | undefined }) {
+  const points = samples.flatMap((sample) => {
+    const fps = sample.instantFps ?? sample.averageFps;
+    return fps === undefined ? [] : [{ fps, time: sample.elapsedSeconds }];
+  });
+  const first = points.at(0);
+  const last = points.at(-1);
+  const rates = points.map((point) => point.fps);
+  const peak = first ? Math.max(...rates) : undefined;
+  const low = first ? Math.min(...rates) : undefined;
+  const ceiling = Math.max(peak ?? 0, average ?? 0, 1);
+  const y = (fps: number) => 84 - fps / ceiling * 78;
+  const span = first && last ? last.time - first.time : 0;
+  const x = (time: number) => first && span > 0 ? 2 + (time - first.time) / span * 396 : 2;
+  const line = points.map(({ time, fps }) => `${x(time)},${y(fps)}`).join(' ');
+  return (
+    <figure className="export-chart">
+      <figcaption><h3>FPS 趋势</h3><span className="tnum">峰值 {reading(peak)} · 最低 {reading(low)}</span></figcaption>
+      {first && last ? (
+        <>
+          <svg viewBox="0 0 400 88" preserveAspectRatio="none" role="img" aria-label={`FPS 趋势，峰值 ${reading(peak)}，最低 ${reading(low)}，平均 ${reading(average)}`}>
+            <polygon points={`${x(first.time)},84 ${line} ${x(last.time)},84`} fill="currentColor" opacity=".1" />
+            {average !== undefined && <line x1="0" x2="400" y1={y(average)} y2={y(average)} stroke="currentColor" strokeDasharray="4 4" opacity=".55" vectorEffect="non-scaling-stroke" />}
+            <polyline points={line} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            <circle cx={x(last.time)} cy={y(last.fps)} r="2.5" fill="currentColor" />
+          </svg>
+          <div className="export-chart-axis tnum"><span>{duration(first.time)}</span><span>平均 {reading(average)} FPS</span><span>{duration(last.time)}</span></div>
+        </>
+      ) : <p>等待 FPS 采样</p>}
     </figure>
   );
 }

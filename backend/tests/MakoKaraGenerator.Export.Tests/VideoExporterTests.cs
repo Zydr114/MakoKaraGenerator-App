@@ -46,7 +46,7 @@ public sealed class VideoExporterTests : IDisposable
         List<ExportProgress> progress = [];
         ExportReport report = await exporter.ExportAsync(
             project,
-            new VideoExportOptions { OutputPath = output, IncludeAudio = true },
+            new VideoExportOptions { OutputPath = output, IncludeAudio = true, VideoEncoder = ExportVideoEncoder.Software },
             new SynchronousProgress(progress.Add));
 
         Assert.True(File.Exists(output), "没有写出文件。");

@@ -53,6 +53,21 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder
         ArgumentNullException.ThrowIfNull(request);
         Validate(request);
 
+        if (!request.Format.SupportsAlpha())
+        {
+            if (request.VideoEncoder == ExportVideoEncoder.Auto)
+            {
+                // 硬件编码器普遍存在最小分辨率门槛（如 AMD VCN/NVENC 要求 ≥128–145px），极小画布直接走软编更稳更快。
+                var encoder = request.Width >= 256 && request.Height >= 144
+                    ? await HardwareEncoderProbe.ResolveBestAsync(_executablePath, request.VideoEncoder, cancellationToken)
+                        .ConfigureAwait(false)
+                    : ExportVideoEncoder.Software;
+                request = request with { VideoEncoder = encoder };
+            }
+            if (request.VideoEncoder == ExportVideoEncoder.Vaapi && request.VaapiDevicePath is null)
+                request = request with { VaapiDevicePath = HardwareEncoderProbe.TryFindLinuxVaapiDevice() };
+        }
+
         FfmpegEncodingSession session = new(_executablePath, request);
         try
         {
@@ -125,6 +140,9 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
     /// <summary>保留的日志行上限：够定位问题，又不会被长片刷爆内存。</summary>
     private const int MaxLogLines = 200;
 
+    /// <summary>有界编码帧队列容量：在并行渲染窗口与内存占用之间取得平衡。</summary>
+    internal const int FrameQueueCapacity = 12;
+
     private readonly string _executablePath;
     private readonly VideoEncodingRequest _request;
     private readonly string _temporaryOutputPath;
@@ -146,6 +164,8 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
     private CancellationTokenSource? _monitorLinked;
     private int _framesWritten;
     private long _exceededActualBytes;
+    private long _nextOutputSizeRead;
+    private long _cachedOutputBytes;
     private readonly string _telemetrySession = Guid.NewGuid().ToString("N");
     private long _telemetrySequence;
     private int _droppedFrames;
@@ -160,10 +180,9 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
         _temporaryOutputPath = Path.Combine(Path.GetDirectoryName(fullOutput)!,
             "." + Path.GetFileNameWithoutExtension(fullOutput) + "." + Guid.NewGuid().ToString("N") + ".encoding" + Path.GetExtension(fullOutput));
 
-        // 容量 2：让渲染与编码真正重叠（渲染一帧的同时编码器在吃上一帧），
-        // 又不会把整部片子堆在内存里。
+        // 吸收并行绘制的短时突发，编码较慢时仍对导出施加背压。
         _frames = Channel.CreateBounded<RenderFrame>(
-            new BoundedChannelOptions(2)
+            new BoundedChannelOptions(FrameQueueCapacity)
             {
                 FullMode = BoundedChannelFullMode.Wait,
                 SingleReader = true,
@@ -173,6 +192,24 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
 
     /// <inheritdoc/>
     public int FramesWritten => Volatile.Read(ref _framesWritten);
+
+    /// <inheritdoc/>
+    public string ActualVideoEncoder => _request.Format.SupportsAlpha() ? "prores_ks"
+        : _request.VideoEncoder == ExportVideoEncoder.Software ? "libx264"
+        : FfmpegCommandLine.HardwareCodecName(_request.VideoEncoder);
+
+    /// <inheritdoc/>
+    public long CurrentOutputBytes
+    {
+        get
+        {
+            long now = Stopwatch.GetTimestamp();
+            long next = Volatile.Read(ref _nextOutputSizeRead);
+            if (now >= next && Interlocked.CompareExchange(ref _nextOutputSizeRead, now + Stopwatch.Frequency / 5, next) == next)
+                Volatile.Write(ref _cachedOutputBytes, TryReadActualFileLength(_temporaryOutputPath));
+            return Volatile.Read(ref _cachedOutputBytes);
+        }
+    }
 
     /// <summary>编码器报告的丢帧数。</summary>
     internal int DroppedFrames => Volatile.Read(ref _droppedFrames);
@@ -379,7 +416,12 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
             DroppedFrames,
             size,
             LogSnapshot(),
-            artifact);
+            artifact)
+        {
+            HardwareEncoderSettings = !_request.Format.SupportsAlpha() && _request.VideoEncoder != ExportVideoEncoder.Software
+                ? string.Join(' ', FfmpegCommandLine.HardwareEncodingArguments(_request.VideoEncoder, _request.Quality.Quality))
+                : null,
+        };
     }
 
     /// <inheritdoc/>

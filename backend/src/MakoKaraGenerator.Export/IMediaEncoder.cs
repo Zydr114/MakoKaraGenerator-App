@@ -80,6 +80,12 @@ public sealed record VideoEncodingRequest
     /// <summary>输出格式（决定编码器、容器，以及喂进去的像素是不是直乘 Alpha）。</summary>
     public ExportVideoFormat Format { get; init; } = ExportVideoFormat.OpaqueMp4;
 
+    /// <summary>不透明 MP4 的 H.264 编码器。</summary>
+    public ExportVideoEncoder VideoEncoder { get; init; } = ExportVideoEncoder.Software;
+
+    /// <summary>VAAPI 使用的 Linux DRM 渲染设备路径。</summary>
+    public string? VaapiDevicePath { get; init; }
+
     /// <summary>音频源路径；为 <see langword="null"/> 时只输出画面。</summary>
     public string? AudioPath { get; init; }
 
@@ -115,7 +121,10 @@ public sealed record VideoEncodingResult(
     int DroppedFrames,
     long OutputByteSize,
     ImmutableArray<string> Log,
-    VideoEncodingArtifact Artifact);
+    VideoEncodingArtifact Artifact)
+{
+    internal string? HardwareEncoderSettings { get; init; }
+}
 
 /// <summary>把裸像素帧写成视频文件的编码器抽象（docs/roadmap.md §10 的 <c>EXPORT-01</c>）。</summary>
 /// <remarks>
@@ -151,6 +160,12 @@ public interface IMediaEncoder
 /// </remarks>
 public interface IVideoEncodingSession : IAsyncDisposable
 {
+    /// <summary>实际选用的视频编码器名称；未提供时为 null。</summary>
+    string? ActualVideoEncoder => null;
+
+    /// <summary>暂存输出文件的当前字节数；未提供时为零。</summary>
+    long CurrentOutputBytes => 0L;
+
     /// <summary>已写入的帧数。</summary>
     int FramesWritten { get; }
 

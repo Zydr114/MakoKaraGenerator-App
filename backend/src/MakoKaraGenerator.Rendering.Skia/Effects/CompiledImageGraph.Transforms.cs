@@ -20,8 +20,7 @@ public sealed partial class CompiledImageGraph
             ObjectDisposedException.ThrowIf(_disposed, this); cancellationToken.ThrowIfCancellationRequested();
             ValidateFrame(frame); ImageGraphBindings.ValidateParameters(Plan, frame.Parameters);
             MaterialUniformValidation.Validate(Plan, frame.Uniforms);
-            var active = ActiveReferences(Plan.Definition.Output, Plan.Definition.CompositeCoverage);
-            var ordered = Plan.Nodes.Where(node => active.Contains(GraphReference.Node(node.Id))).ToArray();
+            var ordered = _activeNodes;
             var transforms = ResolveTransforms(frame, ordered, cancellationToken);
             _ = Shapes(frame, ordered, transforms, cancellationToken);
         }

@@ -45,7 +45,12 @@ internal static class FfmpegCommandLine
             "-nostdin",
             "-loglevel",
             "warning",
+        ];
 
+        if (!request.Format.SupportsAlpha() && request.VideoEncoder == ExportVideoEncoder.Vaapi)
+            arguments.AddRange(["-vaapi_device", request.VaapiDevicePath ?? HardwareEncoderProbe.TryFindLinuxVaapiDevice()]);
+
+        arguments.AddRange([
             // EXPORT-03：固定帧率的裸帧输入。
             "-f",
             "rawvideo",
@@ -57,7 +62,7 @@ internal static class FfmpegCommandLine
             request.FrameRate.ToString(),
             "-i",
             "pipe:0",
-        ];
+        ]);
 
         if (withAudio && request.AudioInputFormat is "mp3" or "flac") arguments.Insert(0, "-xerror");
 
@@ -96,7 +101,7 @@ internal static class FfmpegCommandLine
             arguments.Add("-vendor");
             arguments.Add("apl0");
         }
-        else
+        else if (request.VideoEncoder == ExportVideoEncoder.Software)
         {
             // EXPORT-06：不透明 MP4。yuv420p 是兼容性最好的像素格式，
             // 代价是宽高必须是偶数（调用方在开始前就会拒绝奇数尺寸）。
@@ -108,6 +113,10 @@ internal static class FfmpegCommandLine
             arguments.Add(preset.Crf.ToString(CultureInfo.InvariantCulture));
             arguments.Add("-preset");
             arguments.Add(preset.EncoderPreset);
+        }
+        else
+        {
+            arguments.AddRange(HardwareEncodingArguments(request.VideoEncoder, preset.Quality));
         }
 
         if (withAudio)
@@ -168,6 +177,35 @@ internal static class FfmpegCommandLine
         arguments.Add(request.OutputPath);
 
         return arguments;
+    }
+
+    internal static string HardwareCodecName(ExportVideoEncoder encoder) => encoder switch
+    {
+        ExportVideoEncoder.Nvenc => "h264_nvenc",
+        ExportVideoEncoder.Vaapi => "h264_vaapi",
+        ExportVideoEncoder.Qsv => "h264_qsv",
+        ExportVideoEncoder.Amf => "h264_amf",
+        _ => throw new ArgumentOutOfRangeException(nameof(encoder), encoder, "需要已选定的硬件编码器。"),
+    };
+
+    internal static string[] HardwareEncodingArguments(ExportVideoEncoder encoder, ExportQuality quality)
+    {
+        (string qp, string nvencPreset, string qsvPreset, string amfQuality) = quality switch
+        {
+            ExportQuality.Draft => ("26", "p3", "veryfast", "speed"),
+            ExportQuality.Standard => ("20", "p5", "medium", "balanced"),
+            ExportQuality.High => ("16", "p6", "slower", "quality"),
+            _ => throw new ArgumentOutOfRangeException(nameof(quality), quality, "未知的导出质量档位。"),
+        };
+        string codec = HardwareCodecName(encoder);
+        return encoder switch
+        {
+            ExportVideoEncoder.Nvenc => ["-c:v", codec, "-pix_fmt", "yuv420p", "-rc", "vbr", "-cq", qp, "-b:v", "0", "-preset", nvencPreset],
+            ExportVideoEncoder.Vaapi => ["-vf", "format=nv12,hwupload", "-c:v", codec, "-qp", qp],
+            ExportVideoEncoder.Qsv => ["-c:v", codec, "-pix_fmt", "nv12", "-global_quality", qp, "-preset", qsvPreset],
+            ExportVideoEncoder.Amf => ["-c:v", codec, "-pix_fmt", "yuv420p", "-rc", "cqp", "-qp_i", qp, "-qp_p", qp, "-quality", amfQuality],
+            _ => throw new ArgumentOutOfRangeException(nameof(encoder), encoder, "需要已选定的硬件编码器。"),
+        };
     }
 
     /// <summary>把参数表拼成一行可读文本，用于日志。</summary>

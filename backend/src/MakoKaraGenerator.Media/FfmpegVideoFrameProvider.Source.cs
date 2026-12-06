@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Threading.Channels;
 using MakoKaraGenerator.Rendering.Abstractions;
 
 namespace MakoKaraGenerator.Media;
@@ -8,8 +9,15 @@ public sealed partial class FfmpegVideoFrameProvider
     private sealed class FfmpegVideoFrameSource : IVideoFrameSource
     {
         private readonly string _ffmpegPath, _path;
-        private byte[] _buffer;
-        private VideoFrame _frame;
+        private const int PrefetchCapacity = 6;
+        private readonly Stack<byte[]> _buffers = new(PrefetchCapacity + 2);
+        private readonly Lock _sourceGate = new();
+        private VideoFrame? _frame;
+        private int _outputWidth, _outputHeight, _frameBytes;
+        private Channel<PrefetchedFrame>? _frames;
+        private CancellationTokenSource? _prefetchCancellation;
+        private Task<ReaderEnd>? _reader;
+
         private OwnedMediaProcess? _process;
         private bool _disposed;
         private long _nextFrameIndex;
@@ -18,6 +26,10 @@ public sealed partial class FfmpegVideoFrameProvider
         private bool _scaledOutputUnavailable;
         private readonly TimeSpan _operationTimeout;
         private readonly string? _demuxer;
+
+        private readonly record struct PrefetchedFrame(long FrameIndex, byte[] Buffer);
+        private readonly record struct ReaderEnd(int PartialBytes, IOException? Error);
+
         internal FfmpegVideoFrameSource(string ffmpegPath, string path, VideoMetadata metadata, TimeSpan operationTimeout, string? demuxer)
         {
             _ffmpegPath = ffmpegPath; _path = path; _operationTimeout = operationTimeout;
@@ -26,8 +38,7 @@ public sealed partial class FfmpegVideoFrameProvider
             FrameRate = metadata.FrameRate > 0 ? metadata.FrameRate : 25;
             DurationUs = metadata.DurationUs;
             _scaledOutputUnavailable = metadata.HasDisplayTransform;
-            _buffer = new byte[checked(Width * 4 * Height)];
-            _frame = new(Width, Height, Width * 4, _buffer);
+            SetFrameSize(Width, Height);
         }
         public long DurationUs { get; }
         public double FrameRate { get; }
@@ -41,9 +52,11 @@ public sealed partial class FfmpegVideoFrameProvider
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-            frame = null;
-            frame = GetFrameAsync(sourceTimeUs, width, height, cancellationToken).GetAwaiter().GetResult();
-            return frame is not null;
+            lock (_sourceGate)
+            {
+                frame = GetFrameAsync(sourceTimeUs, width, height, cancellationToken).GetAwaiter().GetResult();
+                return frame is not null;
+            }
         }
         private async Task<VideoFrame?> GetFrameAsync(long sourceTimeUs, int width, int height, CancellationToken caller)
         {
@@ -54,7 +67,7 @@ public sealed partial class FfmpegVideoFrameProvider
                 deadline.ThrowIfExpired();
                 if (_disposed) { LastError = "视频来源已经释放。"; return null; }
                 if (_scaledOutputUnavailable) { width = Width; height = Height; }
-                if (_frame.Width != width || _frame.Height != height)
+                if (_outputWidth != width || _outputHeight != height)
                 {
                     await DisposeProcessAsync().ConfigureAwait(false);
                     deadline.ThrowIfExpired();
@@ -67,38 +80,48 @@ public sealed partial class FfmpegVideoFrameProvider
                     LastError = null;
                     return _frame;
                 }
-                // The borrowed buffer will now be overwritten, including on a partial read.
                 _hasCachedFrame = false;
                 if (_process is null || target < _nextFrameIndex || target > _nextFrameIndex + MaxSequentialSkipFrames)
                     await RestartAsync(target, deadline.Token).ConfigureAwait(false);
                 deadline.ThrowIfExpired();
                 while (_nextFrameIndex <= target)
                 {
-                    int total = 0;
-                    while (total < _buffer.Length)
+                    var frames = _frames!.Reader;
+                    if (!frames.TryRead(out var next))
                     {
-                        int read = await _process!.Output.ReadAsync(_buffer.AsMemory(total), deadline.Token).ConfigureAwait(false);
+                        if (await frames.WaitToReadAsync(deadline.Token).ConfigureAwait(false))
+                            continue;
+
+                        ReaderEnd end = await _reader!.ConfigureAwait(false);
+                        var errors = _process!.Errors;
+                        await DisposeProcessAsync().ConfigureAwait(false);
                         deadline.ThrowIfExpired();
-                        if (read == 0)
+                        if (end.Error is not null)
                         {
-                            var ended = _process;
-                            await DisposeProcessAsync().ConfigureAwait(false);
-                            deadline.ThrowIfExpired();
-                            string errors = ended is null ? string.Empty : await ended.Errors.ConfigureAwait(false);
-                            if (!_scaledOutputUnavailable && (_frame.Width != Width || _frame.Height != Height)
-                                && total == 0 && _nextFrameIndex == target)
-                            {
-                                _scaledOutputUnavailable = true;
-                                SetFrameSize(Width, Height);
-                                await RestartAsync(target, deadline.Token).ConfigureAwait(false);
-                                continue;
-                            }
-                            LastError = $"背景视频「{Path.GetFileName(_path)}」在这一帧提前结束。{errors.Trim()}";
+                            LastError = end.Error.Message;
                             return null;
                         }
-                        total += read;
+                        if (!_scaledOutputUnavailable && (_outputWidth != Width || _outputHeight != Height)
+                            && end.PartialBytes == 0 && _nextFrameIndex == target)
+                        {
+                            _scaledOutputUnavailable = true;
+                            SetFrameSize(Width, Height);
+                            await RestartAsync(target, deadline.Token).ConfigureAwait(false);
+                            continue;
+                        }
+                        string stderr = await errors.ConfigureAwait(false);
+                        LastError = $"背景视频「{Path.GetFileName(_path)}」在这一帧提前结束。{stderr.Trim()}";
+                        return null;
                     }
-                    _nextFrameIndex++;
+
+                    _nextFrameIndex = next.FrameIndex + 1;
+                    if (next.FrameIndex == target)
+                    {
+                        if (_frame is not null) ReturnBuffer(_frame.Pixels);
+                        _frame = new VideoFrame(_outputWidth, _outputHeight, _outputWidth * 4, next.Buffer);
+                    }
+                    else ReturnBuffer(next.Buffer);
+                    deadline.ThrowIfExpired();
                 }
                 deadline.ThrowIfExpired();
                 _cachedFrameIndex = target;
@@ -123,10 +146,55 @@ public sealed partial class FfmpegVideoFrameProvider
         }
         private void SetFrameSize(int width, int height)
         {
-            var buffer = new byte[checked(width * 4 * height)];
-            _frame = new VideoFrame(width, height, checked(width * 4), buffer);
-            _buffer = buffer;
+            _frameBytes = checked(width * 4 * height);
+            _outputWidth = width;
+            _outputHeight = height;
+            _frame = null;
+            _buffers.Clear(); // The old reader has stopped. Its buffers have the old dimensions.
         }
+
+        private byte[] RentBuffer(int length)
+        {
+            lock (_buffers) return _buffers.TryPop(out var buffer) ? buffer : new byte[length];
+        }
+
+        private void ReturnBuffer(byte[] buffer)
+        {
+            lock (_buffers) _buffers.Push(buffer);
+        }
+
+        private async Task<ReaderEnd> PrefetchAsync(Stream output, ChannelWriter<PrefetchedFrame> writer,
+            long index, int length, CancellationToken token)
+        {
+            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            byte[]? buffer = null;
+            try
+            {
+                while (await writer.WaitToWriteAsync(token).ConfigureAwait(false))
+                {
+                    buffer = RentBuffer(length);
+                    int total = 0;
+                    while (total < length)
+                    {
+                        int read = await output.ReadAsync(buffer.AsMemory(total), token).ConfigureAwait(false);
+                        if (read == 0) return new(total, null);
+                        total += read;
+                    }
+                    await writer.WriteAsync(new(index++, buffer), token).ConfigureAwait(false);
+                    buffer = null; // Ownership passed to the consumer.
+                }
+                return default;
+            }
+            catch (IOException error) { return new(0, error); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return default; }
+            catch (ObjectDisposedException) when (token.IsCancellationRequested) { return default; }
+            finally
+            {
+                if (buffer is not null) ReturnBuffer(buffer);
+                writer.TryComplete();
+            }
+        }
+
         private async Task RestartAsync(long target, CancellationToken token)
         {
             await DisposeProcessAsync().ConfigureAwait(false);
@@ -135,20 +203,28 @@ public sealed partial class FfmpegVideoFrameProvider
             if (target > 0)
             { args.Add("-ss"); args.Add((target / FrameRate).ToString("0.######", CultureInfo.InvariantCulture)); }
             args.AddRange(["-i", _path, "-an", "-sn"]);
-            if (_frame.Width != Width || _frame.Height != Height)
+            if (_outputWidth != Width || _outputHeight != Height)
             {
-                if (Width % _frame.Width == 0 && Height % _frame.Height == 0
-                    && Width / _frame.Width == Height / _frame.Height)
+                if (Width % _outputWidth == 0 && Height % _outputHeight == 0
+                    && Width / _outputWidth == Height / _outputHeight)
                 {
-                    int factor = Width / _frame.Width;
+                    int factor = Width / _outputWidth;
                     string shift = factor % 2 == 0 ? $",pad={Width + 1}:{Height + 1}:1:1,crop={Width}:{Height}:0:0" : string.Empty;
-                    args.AddRange(["-vf", $"format=bgra,format=gbrap{shift},zscale={_frame.Width}:{_frame.Height}:filter=point,format=bgra"]);
+                    args.AddRange(["-vf", $"format=bgra,format=gbrap{shift},zscale={_outputWidth}:{_outputHeight}:filter=point,format=bgra"]);
                 }
-                else args.AddRange(["-vf", $"format=bgra,scale={_frame.Width}:{_frame.Height}:flags=neighbor"]);
+                else args.AddRange(["-vf", $"format=bgra,scale={_outputWidth}:{_outputHeight}:flags=neighbor"]);
             }
             args.AddRange(["-f", "rawvideo", "-pix_fmt", "bgra", "-"]);
             token.ThrowIfCancellationRequested();
             _process = OwnedMediaProcess.Start(_ffmpegPath, args);
+            _prefetchCancellation = new CancellationTokenSource();
+            _frames = Channel.CreateBounded<PrefetchedFrame>(new BoundedChannelOptions(PrefetchCapacity)
+            {
+                SingleReader = true,
+                SingleWriter = true,
+                FullMode = BoundedChannelFullMode.Wait
+            });
+            _reader = PrefetchAsync(_process.Output, _frames.Writer, target, _frameBytes, _prefetchCancellation.Token);
             _nextFrameIndex = target;
             LastError = null;
         }
@@ -156,13 +232,35 @@ public sealed partial class FfmpegVideoFrameProvider
         {
             _hasCachedFrame = false;
             var process = Interlocked.Exchange(ref _process, null);
-            if (process is not null) await process.CloseAsync().ConfigureAwait(false);
+            if (process is null) return;
+            _prefetchCancellation!.Cancel();
+            try { await process.CloseAsync().ConfigureAwait(false); }
+            finally
+            {
+                try { await _reader!.ConfigureAwait(false); }
+                finally
+                {
+                    while (_frames!.Reader.TryRead(out var queued)) ReturnBuffer(queued.Buffer);
+                    _prefetchCancellation.Dispose();
+                    _prefetchCancellation = null;
+                    _reader = null;
+                    _frames = null;
+                }
+            }
         }
         public void Dispose()
         {
-            if (_disposed) return;
-            _disposed = true;
-            DisposeProcessAsync().GetAwaiter().GetResult();
+            lock (_sourceGate)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                try { DisposeProcessAsync().GetAwaiter().GetResult(); }
+                finally
+                {
+                    _frame = null;
+                    _buffers.Clear();
+                }
+            }
         }
     }
 }

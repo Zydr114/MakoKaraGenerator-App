@@ -1,3 +1,6 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+
 namespace MakoKaraGenerator.Export;
 
 /// <summary>把渲染帧从预乘 Alpha 换成直乘（straight）Alpha，就地改字节。</summary>
@@ -42,7 +45,16 @@ internal static class AlphaFrameConverter
         }
 
         int end = source.Length & ~3;
-        if (source.Overlaps(destination, out int distance) && distance > 0)
+        destination = destination[..source.Length];
+        if (!source.Overlaps(destination, out int distance))
+        {
+            if (end >= 524_288 && Environment.ProcessorCount > 1)
+                ConvertParallel(source[..end], destination[..end]);
+            else
+                ConvertSlice(source[..end], destination[..end]);
+            source[end..].CopyTo(destination[end..]);
+        }
+        else if (distance > 0)
         {
             source[end..].CopyTo(destination[end..]);
             for (int offset = end - 4; offset >= 0; offset -= 4)
@@ -50,10 +62,68 @@ internal static class AlphaFrameConverter
         }
         else
         {
-            for (int offset = 0; offset < end; offset += 4)
-                ConvertPixel(source[offset..], destination[offset..]);
+            ConvertPixels(source[..end], destination[..end]);
             source[end..].CopyTo(destination[end..]);
         }
+    }
+
+    private static unsafe void ConvertParallel(ReadOnlySpan<byte> source, Span<byte> destination)
+    {
+        const int sliceBytes = 64 * 1024;
+        int fullSlices = source.Length / sliceBytes;
+        fixed (byte* sourcePointer = source)
+        fixed (byte* destinationPointer = destination)
+        {
+            nint sourceAddress = (nint)sourcePointer;
+            nint destinationAddress = (nint)destinationPointer;
+            Parallel.For(0, fullSlices, index =>
+            {
+                int offset = index * sliceBytes;
+                ConvertSlice(new ReadOnlySpan<byte>((byte*)sourceAddress + offset, sliceBytes),
+                    new Span<byte>((byte*)destinationAddress + offset, sliceBytes));
+            });
+        }
+        int remainder = fullSlices * sliceBytes;
+        ConvertSlice(source[remainder..], destination[remainder..]);
+    }
+
+    private static void ConvertSlice(ReadOnlySpan<byte> source, Span<byte> destination)
+    {
+        ref byte input = ref MemoryMarshal.GetReference(source);
+        ref byte output = ref MemoryMarshal.GetReference(destination);
+        int offset = 0;
+        if (Vector256.IsHardwareAccelerated)
+        {
+            for (; offset <= source.Length - Vector256<byte>.Count; offset += Vector256<byte>.Count)
+            {
+                var pixels = Vector256.LoadUnsafe(ref input, (nuint)offset);
+                var endpoints = Vector256.Equals(pixels, Vector256<byte>.Zero) | Vector256.Equals(pixels, Vector256.Create(byte.MaxValue));
+                // Each fourth bit represents a BGRA alpha byte.
+                if ((endpoints.ExtractMostSignificantBits() & 0x88888888u) == 0x88888888u)
+                    pixels.StoreUnsafe(ref output, (nuint)offset);
+                else
+                    ConvertPixels(source.Slice(offset, Vector256<byte>.Count), destination[offset..]);
+            }
+        }
+        else if (Vector128.IsHardwareAccelerated)
+        {
+            for (; offset <= source.Length - Vector128<byte>.Count; offset += Vector128<byte>.Count)
+            {
+                var pixels = Vector128.LoadUnsafe(ref input, (nuint)offset);
+                var endpoints = Vector128.Equals(pixels, Vector128<byte>.Zero) | Vector128.Equals(pixels, Vector128.Create(byte.MaxValue));
+                if ((endpoints.ExtractMostSignificantBits() & 0x8888u) == 0x8888u)
+                    pixels.StoreUnsafe(ref output, (nuint)offset);
+                else
+                    ConvertPixels(source.Slice(offset, Vector128<byte>.Count), destination[offset..]);
+            }
+        }
+        ConvertPixels(source[offset..], destination[offset..]);
+    }
+
+    private static void ConvertPixels(ReadOnlySpan<byte> source, Span<byte> destination)
+    {
+        for (int offset = 0; offset < source.Length; offset += 4)
+            ConvertPixel(source[offset..], destination[offset..]);
     }
 
     private static void ConvertPixel(ReadOnlySpan<byte> source, Span<byte> destination)

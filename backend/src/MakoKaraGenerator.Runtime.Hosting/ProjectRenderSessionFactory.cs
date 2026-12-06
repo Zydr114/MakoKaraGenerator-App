@@ -22,7 +22,7 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
     ProjectMediaFeatureBinding? mediaBinding = null, bool graphPixelChecks = true,
     PreviewTransportKind? previewTransport = null,
     IReadOnlyList<ReadOnlyMemory<byte>>? extraFonts = null)
-    : IRenderFrameSessionFactory
+    : IParallelRenderFrameSessionFactory
 {
     private readonly SkiaRenderBackendOptions? _renderBackendOptions = renderBackend is null ? null : SkiaRenderBackendOptions.Parse(renderBackend);
 
@@ -31,150 +31,181 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
 
     /// <inheritdoc/>
     public ValueTask<IRenderFrameSession> CreateAsync(ProjectSnapshot snapshot, CancellationToken cancellationToken = default)
+        => CreateParallelAsync(snapshot, 1, cancellationToken);
+
+    /// <inheritdoc/>
+    public ValueTask<IRenderFrameSession> CreateParallelAsync(ProjectSnapshot snapshot, int maxConcurrency, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        return new(Task.Run(() => CreateCoreAsync(snapshot, cancellationToken), cancellationToken));
+        return new(Task.Run(() => CreateCoreAsync(snapshot, maxConcurrency, cancellationToken), cancellationToken));
     }
-    private async Task<IRenderFrameSession> CreateCoreAsync(ProjectSnapshot snapshot, CancellationToken token)
+
+    private async Task<IRenderFrameSession> CreateCoreAsync(ProjectSnapshot snapshot, int maxConcurrency, CancellationToken token)
     {
-        List<CompiledPackageGraphExports> natives = []; List<SkiaGraphSurface> inputs = [];
-        List<PackageSvgResources> svgOwners = []; SceneSvgEffectResources? svgResources = null;
-        SceneImageEffectResources? resources = null; IEvaluatedFrameSource? source = null;
-        IBackgroundFrameSourceResolver? resolver = null; SkiaRenderPipeline? renderer = null;
-        ImageSurfaceBudgetSession? budget = null; IDisposable? fixedImages = null;
-        ISkiaRenderDevice? device = null;
+        token.ThrowIfCancellationRequested();
+        var backend = _renderBackendOptions ?? SkiaRenderBackendOptions.FromEnvironment();
+        bool vulkan = backend.Backend == SkiaRenderBackend.Vulkan;
+        int laneCount = enableGpuPreview ? 1 : Math.Clamp(maxConcurrency, 1, vulkan ? 6 : 8);
+        if (gpuPreparation is not null && (!enableGpuPreview || !vulkan))
+            throw new InvalidOperationException("GPU 预热只能转移给显式 Vulkan shared preview 会话。");
+        PreviewTransportKind? transport = enableGpuPreview
+            ? PreviewTransportSelector.Resolve(vulkan ? PreviewWireConventions.ApiVulkan : PreviewWireConventions.ApiCpu, previewTransport)
+            : null;
+        if (enableGpuPreview) backend = backend with { EnableGpuPreview = true, PreviewTransport = transport };
+
+        ReadOnlyMemory<byte>[] fonts = [
+            .. snapshot.Effects.Packages.SelectMany(package => package.Files)
+                .Where(file => file.Role == "font").Select(file => file.Content.AsMemory()),
+            .. extraFonts ?? [],
+        ];
+        SkiaTextLayoutEngine? LayoutEngine() => fonts.Length == 0 ? null : new SkiaTextLayoutEngine(fonts);
+        SkiaSceneGeometry.LayoutCache sourceLayouts = new();
+        bool hasEffects = ProjectRuntimeEffectInputs.Fingerprint(snapshot) is not null;
+        var sharedVideo = laneCount > 1 && snapshot.Background.HasVideo && backgroundResolverFactory is null
+            ? new SharedVideoFrameProvider(videos) : null;
+        var lanes = new RenderLane[laneCount];
+        CompiledProjectEffects? compiled = null;
+        IEvaluatedFrameSource? source = null;
         try
         {
-            token.ThrowIfCancellationRequested();
-            var selectedBackend = _renderBackendOptions ?? SkiaRenderBackendOptions.FromEnvironment();
-            string backendApi = selectedBackend.Backend == SkiaRenderBackend.Vulkan
-                ? PreviewWireConventions.ApiVulkan
-                : PreviewWireConventions.ApiCpu;
-            PreviewTransportKind? resolvedTransport = enableGpuPreview
-                ? PreviewTransportSelector.Resolve(backendApi, previewTransport)
-                : null;
-            if (gpuPreparation is not null && (!enableGpuPreview || selectedBackend.Backend != SkiaRenderBackend.Vulkan))
-                throw new InvalidOperationException("GPU 预热只能转移给显式 Vulkan shared preview 会话。");
-            device = gpuPreparation?.TakeDevice() ?? SkiaRenderDeviceFactory.Create(enableGpuPreview
-                ? selectedBackend with { EnableGpuPreview = true, PreviewTransport = resolvedTransport }
-                : _renderBackendOptions);
-            if (enableGpuPreview && resolvedTransport == PreviewTransportKind.DmaBuf &&
-                device is not VulkanSkiaRenderDevice { SupportsDmaBufExport: true })
-                throw new GpuPreviewException("GpuPreviewGpuBackendRequired", "Shared DMA-BUF preview requires an explicitly selected Vulkan backend with export support.");
-            ScriptBackendRequirement.RequireSupported(snapshot, device is VulkanSkiaRenderDevice);
-            ReadOnlyMemory<byte>[] fonts = [
-                .. snapshot.Effects.Packages.SelectMany(package => package.Files)
-                    .Where(file => file.Role == "font").Select(file => file.Content.AsMemory()),
-                .. extraFonts ?? [],
-            ];
-            SkiaSceneGeometry.LayoutCache layouts = new();
-            SkiaTextLayoutEngine? LayoutEngine() => fonts.Length == 0 ? null : new SkiaTextLayoutEngine(fonts);
-            // 一个会话只有一个绘制管线。脚本宿主每次要几何时拿到的是只含排版引擎的几何实例（由宿主释放），
-            // 与绘制管线共用布局缓存和渲染设备的同步对象，各自持有排版引擎。
-            SkiaRenderPipeline Renderer(IBackgroundFrameSourceResolver? background = null, ImageSurfaceBudgetSession? surfaces = null,
-                SceneImageEffectResources? images = null) => new(LayoutEngine(),
-                    background, surfaces, images, ownsLayoutEngine: fonts.Length != 0, device, ownsDevice: false, layouts, svgResources, graphPixelChecks,
-                    ownsBackgroundResolver: true);
-            SkiaSceneGeometry Geometry() => new(LayoutEngine(), ownsLayoutEngine: fonts.Length != 0, layouts, device.SynchronizationRoot);
-            resolver = backgroundResolverFactory is null ? new BackgroundFrameSourceResolver(videos)
-                : backgroundResolverFactory() ?? throw new InvalidOperationException("背景解析器工厂不能返回空值。");
-            token.ThrowIfCancellationRequested();
-            if (ProjectRuntimeEffectInputs.Fingerprint(snapshot) is null)
+            await CreateLaneAsync(0).ConfigureAwait(false);
+            if (laneCount > 1)
             {
-                renderer = Renderer(resolver);
-                token.ThrowIfCancellationRequested();
-                return new ProjectRenderSession(snapshot, renderer, null, null, [], [], null, null, device, enableGpuPreviewBenchmark,
-                    enablePreviewStream: enableGpuPreview);
+                // Device and native resource creation are synchronous within each lane.
+                await Task.WhenAll(Enumerable.Range(1, laneCount - 1)
+                    .Select(index => Task.Run(() => CreateLaneAsync(index), token))).ConfigureAwait(false);
             }
-            var compiled = await CompiledProjectEffects.CompileAsync(snapshot, compiler, new PackageImageValidator(), new PackageShaderValidator(),
-                new PackageImageGraphValidator(), new PackageMaterialValidator(), new PackageSvgValidator(), token).ConfigureAwait(false);
-            if (!compiled.Succeeded)
-                throw new ProjectEffectCompilationException(compiled);
-            budget = new(compiled.GraphBudget);
-            List<SceneImageGraphProgram> graphs = []; List<SceneMaterialProgram> materials = [];
-            List<KeyValuePair<ImageHandle, SkiaGraphSurface>> spriteImages = [];
-            List<KeyValuePair<GraphHandle, IReadOnlyDictionary<string, SkiaGraphInput>>> images = [];
-            List<KeyValuePair<MaterialHandle, IReadOnlyDictionary<string, SkiaGraphInput>>> materialImages = [];
-            var bounds = new GraphRect(0, 0, snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight);
-            long imageBytes = 0; int imageCount = 0;
-            foreach (var package in compiled.Packages)
+
+            if (compiled is not null)
             {
-                token.ThrowIfCancellationRequested();
-                if (package.Definition.ImagePaths.Length > compiled.GraphBudget.MaximumSurfaces - imageCount)
-                    throw new EffectPackageException("PackageImageBudgetExceeded", "files", "工程固定图片超过总表面预算。");
-                var native = CompiledPackageGraphExports.CompileWithDevice(package.Definition,
-                    compiled.GraphBudget with { MaximumBytes = compiled.GraphBudget.MaximumBytes - imageBytes }, device, graphPixelChecks, token);
-                natives.Add(native);
-                foreach (var path in package.Definition.ImagePaths)
-                {
-                    var size = native.GetImagePixelSize(path);
-                    imageBytes = checked(imageBytes + (long)size.Width * size.Height * 4); imageCount++;
-                    var input = new GraphInputDefinition("fixed", GraphInputSource.ResourceImage, ShaderSurfaceKind.Color, true,
-                        GraphBackgroundRequirement.None, GraphCoordinateSpace.Canvas, resourceId: path);
-                    var surface = native.GetImageInput(input, new(new(0, 0, size.Width, size.Height), input.Space, SceneMatrix.Identity, 1, 1)).Surface;
-                    inputs.Add(surface); spriteImages.Add(KeyValuePair.Create(native.Resources.GetImage(path), surface));
-                }
-                foreach (var graph in package.Definition.Graphs)
-                {
-                    var handle = native.Resources.GetGraph(graph.Id); graphs.Add(native.CreateProgram(handle, bounds));
-                    images.Add(KeyValuePair.Create(handle, Images(package.Definition.ImageGraphs[graph.GraphPath])));
-                }
-                foreach (var material in package.Definition.Materials)
-                {
-                    var handle = native.Resources.GetMaterial(material.Id); materials.Add(native.CreateMaterialProgram(handle, bounds));
-                    materialImages.Add(KeyValuePair.Create(handle, Images(package.Definition.ImageGraphs[material.GraphPath])));
-                }
-                IReadOnlyDictionary<string, SkiaGraphInput> Images(EffectPackageImageGraph graph)
-                {
-                    Dictionary<string, SkiaGraphInput> result = [];
-                    foreach (var input in graph.Plan.Definition.Inputs.Where(input => input.Source == GraphInputSource.ResourceImage || input.Choices.ContainsValue(GraphInputSource.ResourceImage)))
-                    {
-                        token.ThrowIfCancellationRequested(); var size = native.GetImagePixelSize(input.ResourceId!);
-                        var value = native.GetImageInput(input, new(new(0, 0, size.Width, size.Height), input.Space, SceneMatrix.Identity, 1, 1));
-                        inputs.Add(value.Surface); result.Add(input.Id, value);
-                    }
-                    return result;
-                }
+                object geometryGate = laneCount == 1 ? lanes[0].Device!.SynchronizationRoot : new object();
+                SkiaSceneGeometry Geometry() => new(LayoutEngine(), fonts.Length != 0, sourceLayouts, geometryGate);
+                var frameFactory = layoutReference || editingLineId is not null
+                    ? compiled.CreateFactory(() => new MeasurementGeometryProvider(Geometry(), layoutReference, editingLineId, editingCueId),
+                        mediaBinding, sourceGeometryFactory: Geometry)
+                    : compiled.CreateFactory(Geometry, mediaBinding);
+                source = await frameFactory.CreateAsync(snapshot, token).ConfigureAwait(false);
             }
-            resources = new(graphs, images, materials, materialImages, spriteImages);
-            fixedImages = budget.HoldFixedImages(inputs);
-            // Existing role:image storage is registered first. SVG borrows the exact
-            // same decoded image and session allocation; data images remain SVG-owned.
-            for (int index = 0; index < compiled.Packages.Length; index++)
-            {
-                token.ThrowIfCancellationRequested();
-                var definition = compiled.Packages[index].Definition;
-                if (definition.SvgResources.ById.IsEmpty) continue;
-                svgOwners.Add(PackageSvgResources.LoadWithDevice(definition.Contents, definition.SvgResources,
-                    SvgResourceBudget.Default, device, budget, natives[index].Images, token));
-            }
-            if (svgOwners.Count != 0) svgResources = new(svgOwners, device);
-            Func<ILineGeometryProvider> geometryFactory = Geometry;
-            var frameFactory = layoutReference || editingLineId is not null
-                ? compiled.CreateFactory(() => new MeasurementGeometryProvider(Geometry(), layoutReference, editingLineId, editingCueId),
-                    mediaBinding, sourceGeometryFactory: geometryFactory)
-                : compiled.CreateFactory(geometryFactory, mediaBinding);
-            source = await frameFactory.CreateAsync(snapshot, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            renderer = Renderer(resolver, budget, resources);
-            token.ThrowIfCancellationRequested();
-            return new ProjectRenderSession(snapshot, renderer, source, resources, natives, inputs, budget, fixedImages, device, enableGpuPreviewBenchmark, svgResources, svgOwners,
-                enablePreviewStream: enableGpuPreview);
+            return new ProjectRenderSession(snapshot, lanes, source, sharedVideo, enableGpuPreviewBenchmark, enableGpuPreview);
         }
         catch (Exception error)
         {
-            List<Exception> cleanupFailures = [];
-            try { await ProjectRenderSession.ReleaseAsync(source, renderer, resources, fixedImages, inputs, natives, budget, device, svgResources, svgOwners).ConfigureAwait(false); }
-            catch (Exception cleanup) { cleanupFailures.Add(cleanup); }
-            // A successfully created pipeline owns its resolver. Before that transfer,
-            // including compiler failure and cancellation, this method owns it.
-            if (renderer is null)
-            {
-                try { resolver?.Dispose(); }
-                catch (Exception cleanup) { cleanupFailures.Add(cleanup); }
-            }
-            if (cleanupFailures.Count > 0) error.Data["RuntimeCleanupFailures"] = cleanupFailures.ToArray();
+            try { await ProjectRenderSession.ReleaseLanesAsync(source, lanes.OfType<RenderLane>().ToArray(), sharedVideo).ConfigureAwait(false); }
+            catch (Exception cleanup) { error.Data["RuntimeCleanupFailures"] = cleanup.Data["RuntimeCleanupFailures"]; }
             throw;
+        }
+
+        async Task CreateLaneAsync(int laneIndex)
+        {
+            List<CompiledPackageGraphExports> natives = []; List<SkiaGraphSurface> inputs = [];
+            List<PackageSvgResources> svgOwners = []; SceneSvgEffectResources? svgResources = null;
+            SceneImageEffectResources? resources = null;
+            IBackgroundFrameSourceResolver? resolver = null; SkiaRenderPipeline? renderer = null;
+            ImageSurfaceBudgetSession? budget = null; IDisposable? fixedImages = null;
+            ISkiaRenderDevice? device = null;
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                device = gpuPreparation?.TakeDevice() ?? SkiaRenderDeviceFactory.Create(backend);
+                if (enableGpuPreview && transport == PreviewTransportKind.DmaBuf &&
+                    device is not VulkanSkiaRenderDevice { SupportsDmaBufExport: true })
+                    throw new GpuPreviewException("GpuPreviewGpuBackendRequired", "Shared DMA-BUF preview requires an explicitly selected Vulkan backend with export support.");
+                ScriptBackendRequirement.RequireSupported(snapshot, device is VulkanSkiaRenderDevice);
+                resolver = backgroundResolverFactory is null ? new BackgroundFrameSourceResolver(sharedVideo ?? videos)
+                    : backgroundResolverFactory() ?? throw new InvalidOperationException("背景解析器工厂不能返回空值。");
+                token.ThrowIfCancellationRequested();
+                if (laneIndex == 0 && hasEffects)
+                {
+                    compiled = await CompiledProjectEffects.CompileAsync(snapshot, compiler, new PackageImageValidator(), new PackageShaderValidator(),
+                        new PackageImageGraphValidator(), new PackageMaterialValidator(), new PackageSvgValidator(), token).ConfigureAwait(false);
+                    if (!compiled.Succeeded) throw new ProjectEffectCompilationException(compiled);
+                }
+                if (compiled is not null) LoadResources(compiled, device);
+                renderer = new SkiaRenderPipeline(LayoutEngine(), resolver, budget, resources, ownsLayoutEngine: fonts.Length != 0,
+                    device, ownsDevice: false, laneCount == 1 ? sourceLayouts : new SkiaSceneGeometry.LayoutCache(), svgResources, graphPixelChecks,
+                    ownsBackgroundResolver: true);
+                token.ThrowIfCancellationRequested();
+                lanes[laneIndex] = new RenderLane(renderer, resources, natives, inputs, budget, fixedImages, device, svgResources, svgOwners);
+            }
+            catch (Exception error)
+            {
+                List<Exception> cleanupFailures = [];
+                try { await ProjectRenderSession.ReleaseAsync(null, renderer, resources, fixedImages, inputs, natives, budget, device, svgResources, svgOwners).ConfigureAwait(false); }
+                catch (Exception cleanup) { cleanupFailures.Add(cleanup); }
+                // A successfully created pipeline owns its resolver. Before that transfer,
+                // including compiler failure and cancellation, this method owns it.
+                if (renderer is null)
+                {
+                    try { resolver?.Dispose(); }
+                    catch (Exception cleanup) { cleanupFailures.Add(cleanup); }
+                }
+                if (cleanupFailures.Count > 0) error.Data["RuntimeCleanupFailures"] = cleanupFailures.ToArray();
+                throw;
+            }
+
+            void LoadResources(CompiledProjectEffects compiled, ISkiaRenderDevice device)
+            {
+                budget = new(compiled.GraphBudget);
+                List<SceneImageGraphProgram> graphs = []; List<SceneMaterialProgram> materials = [];
+                List<KeyValuePair<ImageHandle, SkiaGraphSurface>> spriteImages = [];
+                List<KeyValuePair<GraphHandle, IReadOnlyDictionary<string, SkiaGraphInput>>> images = [];
+                List<KeyValuePair<MaterialHandle, IReadOnlyDictionary<string, SkiaGraphInput>>> materialImages = [];
+                var bounds = new GraphRect(0, 0, snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight);
+                long imageBytes = 0; int imageCount = 0;
+                foreach (var package in compiled.Packages)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (package.Definition.ImagePaths.Length > compiled.GraphBudget.MaximumSurfaces - imageCount)
+                        throw new EffectPackageException("PackageImageBudgetExceeded", "files", "工程固定图片超过总表面预算。");
+                    var native = CompiledPackageGraphExports.CompileWithDevice(package.Definition,
+                        compiled.GraphBudget with { MaximumBytes = compiled.GraphBudget.MaximumBytes - imageBytes }, device, graphPixelChecks, token);
+                    natives.Add(native);
+                    foreach (var path in package.Definition.ImagePaths)
+                    {
+                        var size = native.GetImagePixelSize(path);
+                        imageBytes = checked(imageBytes + (long)size.Width * size.Height * 4); imageCount++;
+                        var input = new GraphInputDefinition("fixed", GraphInputSource.ResourceImage, ShaderSurfaceKind.Color, true,
+                            GraphBackgroundRequirement.None, GraphCoordinateSpace.Canvas, resourceId: path);
+                        var surface = native.GetImageInput(input, new(new(0, 0, size.Width, size.Height), input.Space, SceneMatrix.Identity, 1, 1)).Surface;
+                        inputs.Add(surface); spriteImages.Add(KeyValuePair.Create(native.Resources.GetImage(path), surface));
+                    }
+                    foreach (var graph in package.Definition.Graphs)
+                    {
+                        var handle = native.Resources.GetGraph(graph.Id); graphs.Add(native.CreateProgram(handle, bounds));
+                        images.Add(KeyValuePair.Create(handle, Images(package.Definition.ImageGraphs[graph.GraphPath])));
+                    }
+                    foreach (var material in package.Definition.Materials)
+                    {
+                        var handle = native.Resources.GetMaterial(material.Id); materials.Add(native.CreateMaterialProgram(handle, bounds));
+                        materialImages.Add(KeyValuePair.Create(handle, Images(package.Definition.ImageGraphs[material.GraphPath])));
+                    }
+                    IReadOnlyDictionary<string, SkiaGraphInput> Images(EffectPackageImageGraph graph)
+                    {
+                        Dictionary<string, SkiaGraphInput> result = [];
+                        foreach (var input in graph.Plan.Definition.Inputs.Where(input => input.Source == GraphInputSource.ResourceImage || input.Choices.ContainsValue(GraphInputSource.ResourceImage)))
+                        {
+                            token.ThrowIfCancellationRequested(); var size = native.GetImagePixelSize(input.ResourceId!);
+                            var value = native.GetImageInput(input, new(new(0, 0, size.Width, size.Height), input.Space, SceneMatrix.Identity, 1, 1));
+                            inputs.Add(value.Surface); result.Add(input.Id, value);
+                        }
+                        return result;
+                    }
+                }
+                resources = new(graphs, images, materials, materialImages, spriteImages);
+                fixedImages = budget.HoldFixedImages(inputs);
+                // Existing role:image storage is registered first. SVG borrows the exact
+                // same decoded image and session allocation; data images remain SVG-owned.
+                for (int index = 0; index < compiled.Packages.Length; index++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var definition = compiled.Packages[index].Definition;
+                    if (definition.SvgResources.ById.IsEmpty) continue;
+                    svgOwners.Add(PackageSvgResources.LoadWithDevice(definition.Contents, definition.SvgResources,
+                        SvgResourceBudget.Default, device, budget, natives[index].Images, token));
+                }
+                if (svgOwners.Count != 0) svgResources = new(svgOwners, device);
+            }
         }
     }
 

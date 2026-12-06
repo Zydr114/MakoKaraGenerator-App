@@ -181,10 +181,12 @@ internal sealed class GpuStreamSession : IAsyncDisposable
             while (true)
             {
                 _lifetime.Token.ThrowIfCancellationRequested();
+                bool didWork = false;
                 for (int count = 0; count < 32; count++)
                 {
                     byte[]? packet = _channel.TryReceive();
                     if (packet is null) break;
+                    didWork = true;
                     Process(packet, rendering is not null, pausedDirty);
                 }
                 long now = GpuStreamProtocol.MonotonicNs();
@@ -202,9 +204,11 @@ internal sealed class GpuStreamSession : IAsyncDisposable
                     pausedDirty = latest.Mode == "paused";
                     ObservePendingRenderTarget(pausedDirty);
                     SendApplied(now);
+                    didWork = true;
                 }
                 if (rendering is { IsCompleted: true })
                 {
+                    didWork = true;
                     Rendered? result = null;
                     try { result = await rendering.ConfigureAwait(false); }
                     catch (GpuPreviewException failure) when (failure.Code == "GpuPreviewNoFreeSlot")
@@ -261,6 +265,7 @@ internal sealed class GpuStreamSession : IAsyncDisposable
                 {
                     delivery.Exported.Dispose(); delivery.Exported = null;
                     delivery.SentNs = now; _framesSent++; delivery = null;
+                    didWork = true;
                 }
                 if (stopping && rendering is null && _published.Count == 0)
                 {
@@ -298,9 +303,22 @@ internal sealed class GpuStreamSession : IAsyncDisposable
                             return new Rendered(frame, started, GpuStreamProtocol.MonotonicNs(), capturedControl, capturedTimeline, capturedReset);
                         });
                         _peakExecutingRender = Math.Max(_peakExecutingRender, rendering is null ? 0 : 1);
+                        didWork = true;
                     }
                 }
-                await Task.Delay(2, _lifetime.Token).ConfigureAwait(false);
+                if (didWork) continue;
+                if (rendering is not null)
+                    await Task.WhenAny(rendering, Task.Delay(2, _lifetime.Token)).ConfigureAwait(false);
+                else if (!stopping && _applied?.Mode == "playing" && nextDeadline > now)
+                {
+                    long remainingMs = (nextDeadline - now) / 1_000_000;
+                    if (remainingMs >= 1)
+                        await Task.Delay((int)Math.Min(remainingMs, 2), _lifetime.Token).ConfigureAwait(false);
+                    else
+                        await Task.Yield();
+                }
+                else
+                    await Task.Delay(2, _lifetime.Token).ConfigureAwait(false);
             }
         }
         catch (Exception failure)

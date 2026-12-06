@@ -16,6 +16,7 @@ using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Runtime.Hosting;
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Scripting.Compilation;
+using SkiaSharp;
 
 namespace MakoKaraGenerator.Backend.Worker;
 
@@ -99,20 +100,30 @@ internal static class StaticExportTask
         var strict = new StrictFactory(factory, metadata, snapshot.MediaFeatureInput, fallback, runtimeDiagnostics);
         var probe = new StrictProbe(new FfmpegMediaProbe(metadata.FfprobePath), metadata, plan, snapshot.Composition, decodedAudio);
         var encoder = new StrictEncoder(new FfmpegMediaEncoder(metadata.FfmpegPath), metadata, plan, effectiveMaxMediaBytes);
-        var channel = Channel.CreateBounded<(long Sequence, ExportProgress Progress)>(new BoundedChannelOptions(1)
-        { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest });
+        var channelOptions = new BoundedChannelOptions(1)
+        { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest };
+        var progressChannel = Channel.CreateBounded<WorkerMessage>(channelOptions);
+        var previewChannel = Channel.CreateBounded<WorkerMessage>(channelOptions);
+        using var sendGate = new SemaphoreSlim(1, 1);
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token);
         long sequence = 0; bool budgetExceeded = false;
-        Task pump = PumpAsync(); Task monitor = MonitorAsync(); Exception? primary = null;
+        Task pump = Task.WhenAll(PumpAsync(progressChannel.Reader), PumpAsync(previewChannel.Reader));
+        Task monitor = MonitorAsync(); Exception? primary = null;
         try
         {
             ExportReport original = await new VideoExporter(new NoFallbackPipeline(), probe, encoder, strict).ExportAsync(project,
                 new() { OutputPath = metadata.CandidatePath!, IncludeAudio = metadata.IncludeAudio, Overwrite = false,
                     Format = metadata.Format == "opaqueMp4" ? ExportVideoFormat.OpaqueMp4 : ExportVideoFormat.TransparentProRes4444,
+                    VideoEncoder = ParseVideoEncoder(metadata.VideoEncoder),
+                    OnPreviewSample = EnqueuePreview,
                     Quality = Quality(metadata.Quality), RenderQuality = RenderQuality.Final, Timeout = metadata.ResourcePolicy?.OperationTimeoutSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : Timeout.InfiniteTimeSpan,
                     AudioEncodingPlanOverride = compressedAudio ? CompressedAudioEncodingPlan(metadata.Format) : null,
                     NormalizeAudioDuration = metadata.IncludeAudio, FallbackWarnings = false },
-                new InlineProgress(value => channel.Writer.TryWrite((++sequence, value))), operation.Token).ConfigureAwait(false);
+                new InlineProgress(value => progressChannel.Writer.TryWrite(new(WorkerExportContract.ProgressKind,
+                    request.RequestId, request.InputSha256, sourceSha256: request.SourceSha256, taskId: request.TaskId,
+                    exportFormat: request.ExportFormat, exportIncludeAudio: request.ExportIncludeAudio, progressSequence: ++sequence,
+                    exportProgress: new(Stage(value.Stage), value.FramesWritten, value.TotalFrames, ExportMetrics: Metrics(value))))),
+                operation.Token).ConfigureAwait(false);
             if (metadata.Audio is { } pinned) await ValidateAudioAsync(pinned, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             MediaFileInfo produced = probe.Produced ?? throw Fail("WorkerExportMediaVerificationFailed");
@@ -133,7 +144,8 @@ internal static class StaticExportTask
                 FallbackDiagnostics: fallback.ToArray(), FallbackFrameCount: fallback.FrameCount, FallbackDiagnosticsTruncated: fallback.Truncated);
             dto = FitReportBudget(dto);
             byte[] payload = WorkerExportContract.EncodeReport(dto, Expectation(snapshot, metadata.Format, metadata.IncludeAudio, plan, metadata.Audio?.AudioProfile, metadata.Quality, metadata.ResourcePolicy));
-            channel.Writer.TryComplete(); await pump.ConfigureAwait(false);
+            CompleteChannels();
+            await pump.ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             return Result(WorkerExportContract.ResultKind, payload, sequence);
         }
@@ -145,7 +157,7 @@ internal static class StaticExportTask
         }
         finally
         {
-            operation.Cancel(); channel.Writer.TryComplete();
+            operation.Cancel(); CompleteChannels();
             try { await Task.WhenAll(pump, monitor).ConfigureAwait(false); }
             catch (Exception cleanup) when (primary is not null) { primary.Data["WorkerExportPumpCleanupFailure"] = cleanup; }
         }
@@ -153,15 +165,39 @@ internal static class StaticExportTask
         WorkerMessage Result(string kind, byte[] payload, long finalSequence) => new(kind, request.RequestId, request.InputSha256, payload,
             outputSha256: WorkerProtocol.ComputeSha256(payload), sourceSha256: request.SourceSha256, taskId: request.TaskId,
             exportFormat: request.ExportFormat, exportIncludeAudio: request.ExportIncludeAudio, progressSequence: finalSequence);
-        async Task PumpAsync()
+        void EnqueuePreview(ExportPreviewSample sample)
+        {
+            double scale = Math.Min(1d, Math.Min(640d / sample.Width, 360d / sample.Height));
+            int width = Math.Max(2, (int)Math.Round(sample.Width * scale));
+            int height = Math.Max(2, (int)Math.Round(sample.Height * scale));
+            var info = new SKImageInfo(sample.Width, sample.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using var source = SKImage.FromPixelCopy(info, sample.BgraPixels.Span, info.RowBytes);
+            using var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque));
+            surface.Canvas.Clear(SKColors.Black);
+            surface.Canvas.DrawImage(source, new SKRect(0, 0, width, height), new SKSamplingOptions(SKFilterMode.Linear));
+            using var image = surface.Snapshot();
+            using var jpeg = image.Encode(SKEncodedImageFormat.Jpeg, 76);
+            if (jpeg is not { Size: > 0 and <= WorkerExportContract.MaximumPreviewBytes }) return;
+            previewChannel.Writer.TryWrite(new(WorkerExportContract.PreviewFrameKind, request.RequestId, request.InputSha256,
+                jpeg.ToArray(), frameWidth: width, frameHeight: height, frameTimeUs: sample.TimeUs, frameSequence: sample.Sequence,
+                progressSequence: sample.FrameIndex, sourceSha256: request.SourceSha256, taskId: request.TaskId,
+                exportFormat: request.ExportFormat, exportIncludeAudio: request.ExportIncludeAudio));
+        }
+        void CompleteChannels()
+        {
+            progressChannel.Writer.TryComplete();
+            previewChannel.Writer.TryComplete();
+        }
+        async Task PumpAsync(ChannelReader<WorkerMessage> reader)
         {
             try
             {
-                await foreach (var item in channel.Reader.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
-                    await send(new(WorkerExportContract.ProgressKind, request.RequestId, request.InputSha256,
-                        sourceSha256: request.SourceSha256, taskId: request.TaskId, exportFormat: request.ExportFormat,
-                        exportIncludeAudio: request.ExportIncludeAudio, progressSequence: item.Sequence,
-                        exportProgress: new(Stage(item.Progress.Stage), item.Progress.FramesWritten, item.Progress.TotalFrames))).ConfigureAwait(false);
+                await foreach (var message in reader.ReadAllAsync().ConfigureAwait(false))
+                {
+                    await sendGate.WaitAsync().ConfigureAwait(false);
+                    try { await send(message).ConfigureAwait(false); }
+                    finally { sendGate.Release(); }
+                }
             }
             catch { operation.Cancel(); throw; }
         }
@@ -283,6 +319,17 @@ internal static class StaticExportTask
     private static ExportQuality Quality(string quality) => quality switch
     {
         "draft" => ExportQuality.Draft, "standard" => ExportQuality.Standard, "high" => ExportQuality.High,
+        _ => throw Fail("WorkerExportInputRejected"),
+    };
+
+    private static ExportVideoEncoder ParseVideoEncoder(string? encoder) => encoder switch
+    {
+        null or "auto" => ExportVideoEncoder.Auto,
+        "software" => ExportVideoEncoder.Software,
+        "nvenc" => ExportVideoEncoder.Nvenc,
+        "vaapi" => ExportVideoEncoder.Vaapi,
+        "qsv" => ExportVideoEncoder.Qsv,
+        "amf" => ExportVideoEncoder.Amf,
         _ => throw Fail("WorkerExportInputRejected"),
     };
 
@@ -411,6 +458,17 @@ internal static class StaticExportTask
         if (!mayBeMissing && !(isDirectory ? Directory.Exists(full) : File.Exists(full))) throw Fail("WorkerExportPathRejected");
     }
     private static string Text(long value) => value.ToString(CultureInfo.InvariantCulture);
+    private static BackendExportMetricsDto? Metrics(ExportProgress value)
+    {
+        if (value is { InstantFps: null, AverageFps: null, PeakFps: null, MinFps: null, EtaSeconds: null,
+            CurrentOutputBytes: null, EstimatedOutputBytes: null, CpuUtilizationPercent: null, GpuUtilizationPercent: null,
+            RenderDeviceName: null, ActualVideoEncoder: null, RenderLanes: null, PreviewFrameIndex: null,
+            PreviewSequence: null, PreviewTimeUs: null }) return null;
+        return new(value.InstantFps, value.AverageFps, value.PeakFps, value.MinFps, value.Elapsed.TotalSeconds, value.EtaSeconds,
+            value.CurrentOutputBytes, value.EstimatedOutputBytes, value.CpuUtilizationPercent, value.GpuUtilizationPercent,
+            value.RenderDeviceName, value.ActualVideoEncoder, value.RenderLanes, value.PreviewFrameIndex, value.PreviewSequence,
+            value.PreviewTimeUs is long timeUs ? Text(timeUs) : null);
+    }
     private static string Stage(ExportStage value) => value switch
     { ExportStage.Committing => "preparing-result", ExportStage.Completed => "prepared", _ => value.ToString().ToLowerInvariant() };
     private static RenderSessionFailureException Fail(string code, Exception? inner = null) => new(code, "固定静态导出执行或能力校验失败。", innerException: inner);
@@ -514,9 +572,12 @@ internal static class StaticExportTask
 
     private sealed class StrictFactory(IRenderFrameSessionFactory inner, WorkerExportMetadata metadata,
         MakoKaraGenerator.Core.Media.MediaFeatureInput? media, BackendFallbackDiagnosticCollector fallback,
-        ExportRuntimeDiagnosticCollector runtimeDiagnostics) : IRenderFrameSessionFactory
+        ExportRuntimeDiagnosticCollector runtimeDiagnostics) : IParallelRenderFrameSessionFactory
     {
-        public async ValueTask<IRenderFrameSession> CreateAsync(ProjectSnapshot snapshot, CancellationToken cancellationToken = default)
+        public ValueTask<IRenderFrameSession> CreateAsync(ProjectSnapshot snapshot, CancellationToken cancellationToken = default)
+            => CreateParallelAsync(snapshot, 1, cancellationToken);
+
+        public async ValueTask<IRenderFrameSession> CreateParallelAsync(ProjectSnapshot snapshot, int maxConcurrency, CancellationToken cancellationToken = default)
         {
             // 原导出器从 Project 重建快照，固定媒体输入只存在于运行输入快照；按同一固定输入补回，
             // 不同输入仍由会话准入按宿主绑定拒绝。逐帧请求携带原导出器快照，同样换成补回后的实例。
@@ -524,7 +585,10 @@ internal static class StaticExportTask
             if (media is not null && snapshot.MediaFeatureInput is null) snapshot = snapshot with { MediaFeatureInput = media };
             try
             {
-                return new Session(await inner.CreateAsync(snapshot, cancellationToken).ConfigureAwait(false), metadata, exporter, snapshot, fallback, runtimeDiagnostics);
+                var session = maxConcurrency > 1 && inner is IParallelRenderFrameSessionFactory parallel
+                    ? await parallel.CreateParallelAsync(snapshot, maxConcurrency, cancellationToken).ConfigureAwait(false)
+                    : await inner.CreateAsync(snapshot, cancellationToken).ConfigureAwait(false);
+                return new Session(session, metadata, exporter, snapshot, fallback, runtimeDiagnostics);
             }
             catch (Exception failure) when (failure is not OperationCanceledException and not RenderSessionFailureException)
             {
@@ -536,15 +600,46 @@ internal static class StaticExportTask
         }
         private sealed class Session(IRenderFrameSession inner, WorkerExportMetadata metadata,
             ProjectSnapshot exporter, ProjectSnapshot fixedInput, BackendFallbackDiagnosticCollector fallback,
-            ExportRuntimeDiagnosticCollector runtimeDiagnostics) : IRenderFrameSession
+            ExportRuntimeDiagnosticCollector runtimeDiagnostics) : IConcurrentRenderFrameSession, IRenderSessionDiagnostics
         {
+            // Export submits sequentially. Chain only validation so the cursors see frames in that order.
+            private Task _lastValidation = Task.CompletedTask;
+            public int MaxConcurrency => (inner as IConcurrentRenderFrameSession)?.MaxConcurrency ?? 1;
+            public string? RenderDeviceName => (inner as IRenderSessionDiagnostics)?.RenderDeviceName;
+            public int RenderLaneCount => (inner as IRenderSessionDiagnostics)?.RenderLaneCount ?? MaxConcurrency;
+
             public async ValueTask<RenderFrame> RenderAsync(RenderRequest request, CancellationToken cancellationToken = default)
             {
+                var draw = await BeginRenderAsync(request, cancellationToken).ConfigureAwait(false);
+                return await draw.ConfigureAwait(false);
+            }
+
+            public async ValueTask<Task<RenderFrame>> BeginRenderAsync(RenderRequest request, CancellationToken cancellationToken = default)
+            {
+                if (!ReferenceEquals(exporter, fixedInput) && ReferenceEquals(request.Project, exporter))
+                    request = request with { Project = fixedInput };
+                try
+                {
+                    var draw = inner is IConcurrentRenderFrameSession concurrent && concurrent.MaxConcurrency > 1
+                        ? await concurrent.BeginRenderAsync(request, cancellationToken).ConfigureAwait(false)
+                        : inner.RenderAsync(request, cancellationToken).AsTask();
+                    var validated = ValidateAsync(_lastValidation, draw, request);
+                    _lastValidation = validated;
+                    return validated;
+                }
+                catch (Exception failure) when (failure is not OperationCanceledException and not RenderSessionFailureException)
+                {
+                    throw RenderFailure(failure);
+                }
+            }
+
+            private async Task<RenderFrame> ValidateAsync(Task previous, Task<RenderFrame> draw, RenderRequest request)
+            {
+                await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 RenderFrame? frame = null;
                 try
                 {
-                    if (!ReferenceEquals(exporter, fixedInput) && ReferenceEquals(request.Project, exporter)) request = request with { Project = fixedInput };
-                    frame = await inner.RenderAsync(request, cancellationToken).ConfigureAwait(false);
+                    frame = await draw.ConfigureAwait(false);
                     if (frame.DiagnosticSnapshot.HasError) throw new RenderSessionFailureException("WorkerRuntimeDiagnosticError", "实际Error禁止导出。", frame.DiagnosticSnapshot);
                     // 非 Error 诊断（Info/Warning，如逐帧编排提示）跨帧去重并封顶，不因长视频帧数超过 512 而中断导出。
                     runtimeDiagnostics.Add(frame.DiagnosticSnapshot);
@@ -560,12 +655,17 @@ internal static class StaticExportTask
                 {
                     frame?.Dispose();
                     if (failure is OperationCanceledException or RenderSessionFailureException) throw;
-                    var (code, diagnostics, source) = ClassifyFailure(failure, "WorkerExportRenderFailed");
-                    throw new RenderSessionFailureException(code, source is not null ? "固定源材质未能完成导出。" : "固定静态导出渲染失败。",
-                        diagnostics, failure)
-                    { SourceMaterialFailure = source };
+                    throw RenderFailure(failure);
                 }
             }
+
+            private static RenderSessionFailureException RenderFailure(Exception failure)
+            {
+                var (code, diagnostics, source) = ClassifyFailure(failure, "WorkerExportRenderFailed");
+                return new RenderSessionFailureException(code, source is not null ? "固定源材质未能完成导出。" : "固定静态导出渲染失败。",
+                    diagnostics, failure) { SourceMaterialFailure = source };
+            }
+
             public ValueTask DisposeAsync() => inner.DisposeAsync();
         }
     }
@@ -578,13 +678,16 @@ internal static class StaticExportTask
             StaticAudioAnalysisTask.RequireTools(await ToolAsync(metadata.FfmpegPath, ["-hide_banner", "-decoders"], token).ConfigureAwait(false), ["pcm_s16le", "mp3", "flac", "aac", "vorbis", "opus"], decoders: true);
             StaticAudioAnalysisTask.RequireTools(await ToolAsync(metadata.FfprobePath, ["-hide_banner", "-demuxers"], token).ConfigureAwait(false), ["wav", "mp3", "flac", "aac", "mov", "ogg"]);
             bool pcm = encoders.Contains("pcm_s16le", StringComparison.Ordinal);
-            return new(true, pcm && encoders.Contains("libx264", StringComparison.Ordinal) && encoders.Contains(" aac ", StringComparison.Ordinal),
+            bool libx264 = encoders.Contains("libx264", StringComparison.Ordinal);
+            var working = await HardwareEncoderProbe.ProbeWorkingAsync(metadata.FfmpegPath, token).ConfigureAwait(false);
+            return new(true, pcm && libx264 && encoders.Contains(" aac ", StringComparison.Ordinal),
                 pcm && encoders.Contains("prores_ks", StringComparison.Ordinal), EngineIdentity: StaticProjectSnapshotCodec.EngineIdentity,
                 SourceProfiles: [BackendSnapshotProfiles.StaticLyricsScene, BackendSnapshotProfiles.StaticLyricsSceneAnalysis, BackendSnapshotProfiles.StaticLyricsScenePresets,
                     BackendSnapshotProfiles.PackageLyricsScene, BackendSnapshotProfiles.PackageLyricsScenePresets, ProjectRuntimeInputCodec.Profile],
                 AudioProfiles: [BackendAudioInputProfiles.Pcm16Wave, BackendAudioInputProfiles.Mp3, BackendAudioInputProfiles.Flac,
                     BackendAudioInputProfiles.Aac, BackendAudioInputProfiles.Mov, BackendAudioInputProfiles.Ogg],
-                ExecutionProfiles: [WorkerExportContract.ExecutionProfile, WorkerExportContract.CompressedExecutionProfile]);
+                ExecutionProfiles: [WorkerExportContract.ExecutionProfile, WorkerExportContract.CompressedExecutionProfile],
+                VideoEncoders: working.Count == 0 && libx264 ? ["software"] : [.. working.Select(encoder => encoder.ToString().ToLowerInvariant())]);
         }
         catch (Exception failure) when (failure is IOException or System.ComponentModel.Win32Exception)
         { return new(true, false, false, "WorkerExportToolUnavailable", StaticProjectSnapshotCodec.EngineIdentity,

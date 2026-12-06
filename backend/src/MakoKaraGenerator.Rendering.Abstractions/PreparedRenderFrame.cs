@@ -106,7 +106,7 @@ public sealed partial class PreparedRenderFrame
             _ = (geometry.FamilyGeometry with { BaseWorldMatrix = world }).WorldInkCorners;
         }
         if (styles.IsDefault) throw new ArgumentException("外观集合不能是 default。", nameof(styles));
-        var sourceStyles = StaticStyleProjection.LoadedSourceStyles(snapshot, HierarchyScene);
+        LoadedSourceStyles = StaticStyleProjection.LoadedSourceStyles(snapshot, HierarchyScene);
         var resolved = ImmutableDictionary.CreateBuilder<TokenFamilyTarget, LyricStyle>();
         var effective = ImmutableArray.CreateBuilder<TokenFamilyStyle>();
         var appearances = ImmutableDictionary.CreateBuilder<TokenFamilyTarget, StyleView>();
@@ -114,7 +114,7 @@ public sealed partial class PreparedRenderFrame
         foreach (var style in styles)
         {
             if (style is null || style.Target is null || style.Update is null || !seen.Add(style.Target) || !geometries.TryGetValue(style.Target, out var geometry)
-                || !sourceStyles.TryGetValue(style.Target, out var basis))
+                || !LoadedSourceStyles.TryGetValue(style.Target, out var basis))
                 throw new PreparedFrameException("InvalidPreparedStyleTarget", "准备帧外观目标重复或不存在。");
             LyricStyle result;
             try { result = StaticStyleProjection.ApplyDrawingStyle(basis, style.Update, sourceMaterials); }
@@ -143,6 +143,13 @@ public sealed partial class PreparedRenderFrame
         ValidateMaterials();
         FinalGroupGeometry = GroupInkProjection.Create(HierarchyScene, transforms.IsEmpty ? default : FinalGeometry, FinalMarkGeometry);
     }
+    /// <summary>按本帧真实装载解析的源外观，派生帧共享同一不可变投影。</summary>
+    public ImmutableDictionary<TokenFamilyTarget, LyricStyle> LoadedSourceStyles { get; }
+
+    /// <summary>取得最终字族绘制外观；没有有效脚本修改时沿用本次装载的源外观。</summary>
+    public LyricStyle GetEffectiveTokenDrawingStyle(TokenFamilyTarget target) =>
+        _styles.TryGetValue(target, out var style) ? style : LoadedSourceStyles[target];
+
     /// <summary>精确固定快照；引用身份和效果输入指纹均属于渲染门禁。</summary>
     public ProjectSnapshot Snapshot { get; }
     /// <summary>固定源和媒体输入共用的派生运行身份。</summary>

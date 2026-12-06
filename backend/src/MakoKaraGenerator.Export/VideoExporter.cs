@@ -1,6 +1,8 @@
+using System.Buffers;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
+using System.Threading.Channels;
 using MakoKaraGenerator.Core.Diagnostics;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
@@ -79,6 +81,7 @@ public sealed class VideoExporter
         ImmutableArray<string>.Builder missing = ImmutableArray.CreateBuilder<string>();
 
         cancellationToken.ThrowIfCancellationRequested();
+        await using var hardware = progress is null ? null : new ExportHardwareMonitor();
         progress?.Report(new ExportProgress(ExportStage.Validating, 0, 0, stopwatch.Elapsed));
 
         EnsureExportable(project);
@@ -97,15 +100,22 @@ public sealed class VideoExporter
 
         (long durationUs, FrameRate frameRate) = ResolveTiming(composition, audioInfo);
         RenderTarget target = RenderTarget.FromComposition(composition);
-        var renderSession = _sessionFactory is null ? null : await _sessionFactory.CreateAsync(snapshot, cancellationToken).ConfigureAwait(false);
+        int totalFrames = ResolveTotalFrames(durationUs, frameRate);
+        int desiredParallelism = options.MaxRenderParallelism;
+        if (desiredParallelism == 0)
+        {
+            int autoMax = Math.Clamp(Environment.ProcessorCount / 3, 2, 6);
+            desiredParallelism = Math.Min(autoMax, Math.Max(2, totalFrames / 24));
+        }
+        var renderSession = totalFrames >= 4 && desiredParallelism != 1 && _sessionFactory is IParallelRenderFrameSessionFactory parallelFactory
+            ? await parallelFactory.CreateParallelAsync(snapshot, desiredParallelism, cancellationToken).ConfigureAwait(false)
+            : _sessionFactory is null ? null : await _sessionFactory.CreateAsync(snapshot, cancellationToken).ConfigureAwait(false);
         await using var renderLifetime = new RenderFrameSessionScope(renderSession);
-        int totalFrames;
         AudioEncodingPlan? audioPlan;
         VideoEncodingRequest request;
         IVideoEncodingSession session;
         try
         {
-            totalFrames = ResolveTotalFrames(durationUs, frameRate);
             if (!options.Overwrite && File.Exists(options.OutputPath))
                 throw new IOException($"输出文件已存在：{options.OutputPath}");
             audioPlan = audioPath is null ? null
@@ -115,6 +125,7 @@ public sealed class VideoExporter
                 OutputPath = options.OutputPath, Width = target.PixelWidth, Height = target.PixelHeight,
                 FrameRate = frameRate, TotalFrames = totalFrames,
                 Quality = ExportQualityPreset.For(options.Quality), Format = options.Format,
+                VideoEncoder = options.Format.SupportsAlpha() ? ExportVideoEncoder.Software : options.VideoEncoder,
                 AudioPath = audioPath, AudioPlan = audioPlan, NormalizeAudioDuration = options.NormalizeAudioDuration, Overwrite = options.Overwrite, Timeout = options.Timeout,
             };
             session = await _encoder.StartAsync(request, cancellationToken).ConfigureAwait(false);
@@ -135,32 +146,64 @@ public sealed class VideoExporter
         RuntimeDiagnosticCursor sceneCursor = new();
         List<RuntimeDiagnosticOccurrence> sceneOccurrences = [];
 
+        var concurrent = renderSession as IConcurrentRenderFrameSession;
+        using var renderCancellation = totalFrames >= 4 && desiredParallelism != 1 && concurrent is { MaxConcurrency: > 1 }
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
+        Queue<(int Index, long TimeUs, Task<RenderFrame> Task)> window = new();
+        RenderRequest FrameRequest(long timeUs, CancellationToken token) => new()
+        {
+            Project = snapshot, TimeUs = timeUs, Target = target, Quality = options.RenderQuality,
+            TransparentBackground = options.Format.SupportsAlpha(), CancellationToken = token,
+        };
+
+        PreviewSampler? preview = null;
         try
         {
+            if (options.OnPreviewSample is { } callback) preview = new PreviewSampler(callback);
+            var diagnostics = renderSession as IRenderSessionDiagnostics;
+            var rates = progress is null ? null : new RenderFrameRates(stopwatch.Elapsed);
+            ExportProgress? lastReport = null;
+            TimeSpan lastReportAt = TimeSpan.Zero;
             int reportEvery = Math.Max(1, totalFrames / 200);
-
-            for (int index = 0; index < totalFrames; index++)
+            int nextFrame = 0;
+            int failedAdmission = -1;
+            for (int written = 0; written < totalFrames; written++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-
-                long timeUs = FrameTimeUs(index, frameRate);
+                int index = written;
+                long timeUs;
+                Task<RenderFrame>? draw = null;
+                if (renderCancellation is not null && concurrent is not null)
+                {
+                    while (nextFrame < totalFrames && window.Count < concurrent.MaxConcurrency && failedAdmission < index)
+                    {
+                        var token = renderCancellation.Token;
+                        token.ThrowIfCancellationRequested();
+                        long nextTime = FrameTimeUs(nextFrame, frameRate);
+                        Task<RenderFrame> task;
+                        try { task = await concurrent.BeginRenderAsync(FrameRequest(nextTime, token), token).ConfigureAwait(false); }
+                        catch (Exception error)
+                        {
+                            // A preparation failure belongs to its own frame, after earlier pending writes.
+                            task = Task.FromException<RenderFrame>(error);
+                            failedAdmission = nextFrame;
+                        }
+                        window.Enqueue((nextFrame++, nextTime, task));
+                    }
+                    (index, timeUs, draw) = window.Dequeue();
+                }
+                else timeUs = FrameTimeUs(index, frameRate);
 
                 RenderFrame frame;
-
                 try
                 {
-                    var frameRequest = new RenderRequest
+                    if (draw is not null) frame = await draw.ConfigureAwait(false);
+                    else
                     {
-                        Project = snapshot,
-                        TimeUs = timeUs,
-                        Target = target,
-                        Quality = options.RenderQuality,
-
-                        // 透明输出：画布从全透明开始且不画背景层（EXPORT-07）。
-                        TransparentBackground = options.Format.SupportsAlpha(),
-                        CancellationToken = cancellationToken,
-                    };
-                    frame = renderSession is null ? _pipeline.Render(frameRequest) : await renderSession.RenderAsync(frameRequest, cancellationToken).ConfigureAwait(false);
+                        var frameRequest = FrameRequest(timeUs, cancellationToken);
+                        frame = renderSession is null ? _pipeline.Render(frameRequest)
+                            : await renderSession.RenderAsync(frameRequest, cancellationToken).ConfigureAwait(false);
+                    }
                 }
                 catch (Exception exception) when (snapshot.EffectInputsFingerprint is null && exception is not OperationCanceledException
                     and not EffectFailureException and not PreparedFrameException and not SourceMaterialFailureException
@@ -178,39 +221,81 @@ public sealed class VideoExporter
                     }
                 }
 
-                if (options.FallbackWarnings)
+                try
                 {
-                    foreach (var diagnostic in frame.ImageEffectDiagnostics)
-                        if (imageWarnings.Add(diagnostic)) warnings.Add($"效果 {diagnostic.InstanceId.Value} 的图 {diagnostic.Graph.Identity.ExportId} 已跳过背景依赖输入 {diagnostic.InputId}（{diagnostic.Code}），使用原输入。");
-                    foreach (var diagnostic in frame.MaterialDiagnostics)
-                        if (materialWarnings.Add(diagnostic)) warnings.Add($"{diagnostic.OwnerDescription} 的材质 {diagnostic.Material.Identity.ExportId} 已跳过背景依赖输入 {diagnostic.InputId}（{diagnostic.Code}），使用包内基础外观。");
+                    preview?.Sample(frame, index, stopwatch.Elapsed);
+                    if (options.FallbackWarnings)
+                    {
+                        foreach (var diagnostic in frame.ImageEffectDiagnostics)
+                            if (imageWarnings.Add(diagnostic)) warnings.Add($"效果 {diagnostic.InstanceId.Value} 的图 {diagnostic.Graph.Identity.ExportId} 已跳过背景依赖输入 {diagnostic.InputId}（{diagnostic.Code}），使用原输入。");
+                        foreach (var diagnostic in frame.MaterialDiagnostics)
+                            if (materialWarnings.Add(diagnostic)) warnings.Add($"{diagnostic.OwnerDescription} 的材质 {diagnostic.Material.Identity.ExportId} 已跳过背景依赖输入 {diagnostic.InputId}（{diagnostic.Code}），使用包内基础外观。");
+                    }
+                    foreach (var occurrence in sceneCursor.ReadNew(frame.DiagnosticSnapshot))
+                    {
+                        sceneOccurrences.Add(occurrence); var diagnostic = occurrence.Diagnostic;
+                        if (sceneWarnings.Add((diagnostic.InstanceId, diagnostic.ArtifactHash, diagnostic.Diagnostic.Code, diagnostic.Diagnostic.Message)))
+                            warnings.Add($"效果 {diagnostic.InstanceId.Value}（{diagnostic.Diagnostic.Code}）：{diagnostic.Diagnostic.Message}");
+                    }
                 }
-                foreach (var occurrence in sceneCursor.ReadNew(frame.DiagnosticSnapshot))
-                {
-                    sceneOccurrences.Add(occurrence); var diagnostic = occurrence.Diagnostic;
-                    if (sceneWarnings.Add((diagnostic.InstanceId, diagnostic.ArtifactHash, diagnostic.Diagnostic.Code, diagnostic.Diagnostic.Message)))
-                        warnings.Add($"效果 {diagnostic.InstanceId.Value}（{diagnostic.Diagnostic.Code}）：{diagnostic.Diagnostic.Message}");
-                }
+                catch { frame.Dispose(); throw; }
 
                 // 预乘 → 直乘的换算在编码器写管道那一步做（见 AlphaFrameConverter）：
                 // 那里本来就要拷一遍像素，顺手换算不额外花钱。
                 await session.WriteFrameAsync(frame, cancellationToken).ConfigureAwait(false);
 
-                if (index % reportEvery == 0 || index == totalFrames - 1)
+                if (rates is null) continue;
+                int framesWritten = index + 1;
+                TimeSpan elapsed = stopwatch.Elapsed;
+                rates.Record(elapsed, framesWritten);
+                if (index % reportEvery == 0 || elapsed - lastReportAt >= TimeSpan.FromMilliseconds(250) || index == totalFrames - 1)
                 {
-                    progress?.Report(new ExportProgress(
-                        ExportStage.Rendering,
-                        index + 1,
-                        totalFrames,
-                        stopwatch.Elapsed));
+                    long bytes = session.CurrentOutputBytes;
+                    var delivered = preview?.LastDelivered;
+                    lastReport = new ExportProgress(ExportStage.Rendering, framesWritten, totalFrames, elapsed)
+                    {
+                        InstantFps = rates.Instant,
+                        AverageFps = rates.Average,
+                        MinFps = rates.Minimum,
+                        PeakFps = rates.Peak,
+                        EtaSeconds = rates.Average is > 0 ? (totalFrames - framesWritten) / rates.Average : null,
+                        CurrentOutputBytes = bytes,
+                        EstimatedOutputBytes = framesWritten >= 10 && bytes > 0
+                            ? (long)Math.Min(long.MaxValue, (decimal)bytes * totalFrames / framesWritten) : null,
+                        CpuUtilizationPercent = hardware?.CpuUtilizationPercent,
+                        GpuUtilizationPercent = hardware?.GpuUtilizationPercent,
+                        RenderDeviceName = diagnostics?.RenderDeviceName,
+                        RenderLanes = diagnostics?.RenderLaneCount,
+                        ActualVideoEncoder = session.ActualVideoEncoder,
+                        PreviewSequence = delivered?.Sequence,
+                        PreviewFrameIndex = delivered?.FrameIndex,
+                        PreviewTimeUs = delivered?.TimeUs,
+                    };
+                    progress!.Report(lastReport);
+                    lastReportAt = elapsed;
                 }
             }
 
-            progress?.Report(new ExportProgress(
-                ExportStage.Muxing,
-                totalFrames,
-                totalFrames,
-                stopwatch.Elapsed));
+            void ReportStage(ExportStage stage, long? finalBytes = null)
+            {
+                if (lastReport is null) return;
+                var delivered = preview?.LastDelivered;
+                lastReport = lastReport with
+                {
+                    Stage = stage, Elapsed = stopwatch.Elapsed,
+                    CpuUtilizationPercent = hardware?.CpuUtilizationPercent,
+                    GpuUtilizationPercent = hardware?.GpuUtilizationPercent,
+                    CurrentOutputBytes = finalBytes ?? lastReport.CurrentOutputBytes,
+                    EstimatedOutputBytes = lastReport.FramesWritten >= 10 && finalBytes is > 0
+                        ? finalBytes : lastReport.EstimatedOutputBytes,
+                    PreviewSequence = delivered?.Sequence,
+                    PreviewFrameIndex = delivered?.FrameIndex,
+                    PreviewTimeUs = delivered?.TimeUs,
+                };
+                progress!.Report(lastReport);
+            }
+
+            ReportStage(ExportStage.Muxing);
 
             VideoEncodingResult encoding = await session
                 .CompleteAsync(cancellationToken)
@@ -224,11 +309,7 @@ public sealed class VideoExporter
                     : audioPlan.Reason);
             }
 
-            progress?.Report(new ExportProgress(
-                ExportStage.Verifying,
-                totalFrames,
-                totalFrames,
-                stopwatch.Elapsed));
+            ReportStage(ExportStage.Verifying, encoding.OutputByteSize);
 
             ExportReport report = await BuildReportAsync(
                 options,
@@ -250,16 +331,17 @@ public sealed class VideoExporter
             report = report with { DiagnosticOccurrences = [.. sceneOccurrences] };
 
             // 任何可能失败的运行资源释放也属于提交前事务。
+            if (preview is not null) await preview.FinishAsync().ConfigureAwait(false);
             await renderLifetime.DisposeAsync().ConfigureAwait(false);
             encodingDisposed = true;
             await session.DisposeAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
-            progress?.Report(new ExportProgress(ExportStage.Committing, totalFrames, totalFrames, stopwatch.Elapsed));
+            ReportStage(ExportStage.Committing);
             artifact.Publish(options.OutputPath, options.Overwrite);
 
             // 发布后仅通知；通知异常或迟到取消不能把已发生的提交改报为失败。
-            try { progress?.Report(new ExportProgress(ExportStage.Completed, totalFrames, totalFrames, stopwatch.Elapsed)); }
+            try { ReportStage(ExportStage.Completed); }
             catch (Exception notificationError) { Console.Error.WriteLine("[VideoExporter] 成片已发布，完成通知失败：" + notificationError); }
 
             return report;
@@ -268,10 +350,18 @@ public sealed class VideoExporter
         {
             primaryFailure = error;
             renderLifetime.PrimaryFailure = error;
+            try { renderCancellation?.Cancel(); }
+            catch (AggregateException cleanup) { error.Data["RenderCancellationFailure"] = cleanup; }
             throw;
         }
         finally
         {
+            if (preview is not null) await preview.FinishAsync().ConfigureAwait(false);
+            while (window.TryDequeue(out var pending))
+            {
+                try { (await pending.Task.ConfigureAwait(false)).Dispose(); }
+                catch (Exception) when (primaryFailure is not null) { /* Preserve the ordered export failure. */ }
+            }
             try
             {
                 if (!encodingDisposed) await session.DisposeAsync().ConfigureAwait(false);
@@ -288,6 +378,91 @@ public sealed class VideoExporter
                     primaryFailure.Data["EncodingArtifactCleanupFailure"] = cleanupError;
                 }
             }
+        }
+    }
+
+    private sealed class RenderFrameRates(TimeSpan started)
+    {
+        private readonly Queue<(TimeSpan Time, int Frames)> _window = new();
+        private int _framesBeforeWindow;
+        internal double? Instant { get; private set; }
+        internal double? Average { get; private set; }
+        internal double? Minimum { get; private set; }
+        internal double? Peak { get; private set; }
+
+        internal void Record(TimeSpan now, int framesWritten)
+        {
+            double seconds = (now - started).TotalSeconds;
+            if (seconds <= 0) return;
+            TimeSpan cutoff = now - TimeSpan.FromSeconds(1);
+            while (_window.TryPeek(out var oldest) && oldest.Time <= cutoff)
+                _framesBeforeWindow = _window.Dequeue().Frames;
+            _window.Enqueue((now, framesWritten));
+
+            double instant = (framesWritten - _framesBeforeWindow) / Math.Min(seconds, 1d);
+            Instant = instant;
+            Average = framesWritten / seconds;
+            if (seconds >= 0.35 && framesWritten >= 8)
+            {
+                Minimum = Math.Min(Minimum ?? instant, instant);
+                Peak = Math.Max(Peak ?? instant, instant);
+            }
+        }
+    }
+
+    private sealed record PreviewPosition(long Sequence, int FrameIndex, long TimeUs);
+
+    private sealed class PreviewSampler
+    {
+        private readonly Channel<(ExportPreviewSample Sample, byte[] Buffer)> _queue =
+            Channel.CreateBounded<(ExportPreviewSample Sample, byte[] Buffer)>(
+                new BoundedChannelOptions(1) { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest },
+                static dropped => ArrayPool<byte>.Shared.Return(dropped.Buffer));
+        private readonly Task _worker;
+        private long _sequence;
+        private TimeSpan _lastSampleAt;
+        private PreviewPosition? _lastDelivered;
+        private bool _disabled;
+
+        internal PreviewSampler(Action<ExportPreviewSample> callback) => _worker = Task.Run(() => DeliverAsync(callback));
+
+        internal PreviewPosition? LastDelivered => Volatile.Read(ref _lastDelivered);
+
+        internal void Sample(RenderFrame frame, int index, TimeSpan elapsed)
+        {
+            if (Volatile.Read(ref _disabled) || (_sequence > 0 && elapsed - _lastSampleAt < TimeSpan.FromMilliseconds(350))) return;
+            _lastSampleAt = elapsed;
+            var pixels = frame.PixelMemory;
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(pixels.Length);
+            pixels.CopyTo(buffer);
+            var sample = new ExportPreviewSample(++_sequence, index, frame.TimeUs, frame.Width, frame.Height,
+                buffer.AsMemory(0, pixels.Length));
+            if (!_queue.Writer.TryWrite((sample, buffer))) ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        private async Task DeliverAsync(Action<ExportPreviewSample> callback)
+        {
+            await foreach (var (sample, buffer) in _queue.Reader.ReadAllAsync().ConfigureAwait(false))
+            {
+                try
+                {
+                    if (_disabled) continue;
+                    callback(sample);
+                    Volatile.Write(ref _lastDelivered, new PreviewPosition(sample.Sequence, sample.FrameIndex, sample.TimeUs));
+                }
+                catch (Exception error)
+                {
+                    Volatile.Write(ref _disabled, true);
+                    Console.Error.WriteLine("[VideoExporter] 预览回调失败，已停止预览采样：" + error);
+                }
+                finally { ArrayPool<byte>.Shared.Return(buffer); }
+            }
+        }
+
+        internal Task FinishAsync()
+        {
+            _queue.Writer.TryComplete();
+            return _worker;
         }
     }
 
@@ -513,7 +688,7 @@ public sealed class VideoExporter
             Quality = options.Quality,
             EncoderSettings = request.Format.SupportsAlpha()
                 ? "prores_ks / profile 4444 / yuva444p10le / vendor apl0"
-                : string.Create(
+                : encoding.HardwareEncoderSettings ?? string.Create(
                     CultureInfo.InvariantCulture,
                     $"libx264 CRF {request.Quality.Crf} / preset {request.Quality.EncoderPreset}"),
             AudioCopied = !request.Format.SupportsAlpha() && (audioPlan?.Copy ?? false),

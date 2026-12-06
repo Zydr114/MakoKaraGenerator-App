@@ -149,12 +149,32 @@ export function isTerminalJobState(state: string): state is JobState {
   return TERMINAL_JOB_STATES.has(state as JobState);
 }
 
+export interface ExportMetrics {
+  instantFps?: number;
+  averageFps?: number;
+  peakFps?: number;
+  minFps?: number;
+  elapsedSeconds?: number;
+  etaSeconds?: number;
+  currentOutputBytes?: number;
+  estimatedOutputBytes?: number;
+  cpuUtilizationPercent?: number;
+  gpuUtilizationPercent?: number;
+  renderDeviceName?: string;
+  actualVideoEncoder?: string;
+  renderLanes?: number;
+  previewFrameIndex?: number;
+  previewSequence?: number;
+  previewTimeUs?: string;
+}
+
 export interface JobProgress {
   stage: string;
   completedFrames: number;
   totalFrames: number;
   timeUs?: string;
   transparent?: boolean;
+  exportMetrics?: ExportMetrics;
 }
 
 /** client state 与事件里的任务摘要。 */

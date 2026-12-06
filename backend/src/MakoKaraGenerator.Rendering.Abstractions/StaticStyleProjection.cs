@@ -255,15 +255,23 @@ public static class StaticStyleProjection
         _ => throw new PreparedFrameException("InvalidSourceMaterial", "源材质类型无效。"),
     };
     /// <summary>仅供固定字形几何／区域绘制的源种子；不提供最终颜色或材质回退。</summary>
-    public static LyricStyle DrawingSeed(LyricStyle style) => style with
+    public static LyricStyle DrawingSeed(LyricStyle style)
     {
-        Unsung = style.Unsung with { Fill = SeedFill(style.Unsung.Fill), Strokes = SeedStrokes(style.Unsung.Strokes) },
-        Sung = style.Sung with
+        var unsung = style.Unsung;
+        var sung = style.Sung;
+        if (unsung.Fill.Material is not MaterialSpec.PackageMaterial && sung.Fill.Material is not MaterialSpec.PackageMaterial
+            && unsung.Strokes.Innermost?.Material is not MaterialSpec.PackageMaterial
+            && sung.Strokes.Value?.Innermost?.Material is not MaterialSpec.PackageMaterial) return style;
+        return style with
         {
-            Fill = SeedFill(style.Sung.Fill),
-            Strokes = style.Sung.Strokes is { FollowsUnsung: false, Value: { } strokes } ? Followable.Set(SeedStrokes(strokes)) : style.Sung.Strokes,
-        },
-    };
+            Unsung = unsung with { Fill = SeedFill(unsung.Fill), Strokes = SeedStrokes(unsung.Strokes) },
+            Sung = sung with
+            {
+                Fill = SeedFill(sung.Fill),
+                Strokes = sung.Strokes is { FollowsUnsung: false, Value: { } strokes } ? Followable.Set(SeedStrokes(strokes)) : sung.Strokes,
+            },
+        };
+    }
     private static FillSpec SeedFill(FillSpec fill) => fill.Material is MaterialSpec.PackageMaterial ? new() { Color = RgbaColor.White } : fill;
     // 包材质只允许用在最内层（P3 设计 §10.5），其余层原样保留。
     private static StrokeLayers SeedStrokes(StrokeLayers strokes) => strokes.Innermost is { Material: MaterialSpec.PackageMaterial } innermost

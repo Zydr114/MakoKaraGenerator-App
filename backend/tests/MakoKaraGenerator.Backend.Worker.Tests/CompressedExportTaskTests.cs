@@ -45,7 +45,7 @@ public sealed class CompressedExportTaskTests
         if (output == "transparentProRes4444") Assert.DoesNotContain(report.Warnings, value => value.Contains("aac", StringComparison.Ordinal));
         Assert.Equal(6, report.DecodedFrames); Assert.Equal(6, factory.Frames); Assert.Equal(1, factory.Created); Assert.Equal(1, factory.Disposed);
         Assert.Equal(grant.Path, factory.Snapshot!.AudioPath); Assert.Equal(request.SourceSha256, result.SourceSha256);
-        Assert.Equal("prepared", progress[^1].ExportProgress!.Stage);
+        Assert.Equal("prepared", progress.Last(message => message.Kind == WorkerExportContract.ProgressKind).ExportProgress!.Stage);
     }
 
     [Theory]

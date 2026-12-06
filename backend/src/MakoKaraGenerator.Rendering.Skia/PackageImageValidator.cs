@@ -30,8 +30,7 @@ public sealed class PackageImageValidator : IPackageImageValidator
             || (long)width * height > _budget.MaximumBytes / 4)
             throw new EffectPackageException("PackageImageBudgetExceeded", logicalPath, "图片尺寸或完整解码字节超过明确预算。");
         cancellationToken.ThrowIfCancellationRequested();
-        using var srgb = SKColorSpace.CreateSrgb();
-        using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul, srgb));
+        using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul, SkiaColorSpaces.Srgb));
         if (bitmap.GetPixels() == IntPtr.Zero || codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success)
             throw new EffectPackageException("PackageImageDecodeFailed", logicalPath, "图片像素解码不完整或失败。");
         cancellationToken.ThrowIfCancellationRequested();
@@ -50,8 +49,7 @@ public sealed class PackageImageValidator : IPackageImageValidator
             || (long)width * height > _budget.MaximumBytes / 4)
             throw new EffectPackageException("PackageImageBudgetExceeded", file.Path, "图片尺寸或完整解码字节超过明确预算。");
         cancellationToken.ThrowIfCancellationRequested();
-        using var srgb = SKColorSpace.CreateSrgb();
-        using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul, srgb));
+        using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul, SkiaColorSpaces.Srgb));
         if (bitmap.GetPixels() == IntPtr.Zero || codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success)
             throw new EffectPackageException("PackageImageDecodeFailed", file.Path, "图片像素解码不完整或失败。");
         cancellationToken.ThrowIfCancellationRequested();

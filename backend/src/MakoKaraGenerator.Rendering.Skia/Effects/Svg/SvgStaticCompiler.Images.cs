@@ -89,8 +89,7 @@ internal sealed partial class SvgStaticCompiler
         _usage.DecodedImage(_sourcePath, decoded, nativeDecoded);
         _decodedBytes = checked(_decodedBytes + decoded); _nativeDecodedBytes = checked(_nativeDecodedBytes + nativeDecoded);
         _token.ThrowIfCancellationRequested();
-        using var srgb = SKColorSpace.CreateSrgb();
-        using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul, srgb));
+        using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul, SkiaColorSpaces.Srgb));
         Check(bitmap.GetPixels() != IntPtr.Zero && codec.GetPixels(bitmap.Info, bitmap.GetPixels()) == SKCodecResult.Success,
             "图片像素解码不完整或失败。", node, "PackageSvgImageDecodeFailed");
         _token.ThrowIfCancellationRequested();

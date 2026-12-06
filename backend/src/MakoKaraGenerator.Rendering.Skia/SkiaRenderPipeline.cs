@@ -168,7 +168,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         lock (_device.SynchronizationRoot)
         {
             ValidateRenderPreconditions(request, out Composition composition, out RenderTarget target);
-            using var srgb = NeedsSrgbColorSpace(request.PreparedFrame) ? SKColorSpace.CreateSrgb() : null;
+            var srgb = NeedsSrgbColorSpace(request.PreparedFrame) ? SkiaColorSpaces.Srgb : null;
             SKColorType colorType = PreviewTransportSelector.ToSkColorType(port.PoolInfo.PixelFormat);
             SKImageInfo info = new(target.PixelWidth, target.PixelHeight, colorType, SKAlphaType.Premul, srgb);
             using var backgroundScope = _backgroundFrames.BeginBackgroundFrameScope(request);
@@ -290,7 +290,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         Func<SKSurface, SKImageInfo, RenderTarget, DrawDiagnostics, T> output)
     {
         ValidateRenderPreconditions(request, out Composition composition, out RenderTarget target);
-        using var srgb = NeedsSrgbColorSpace(request.PreparedFrame) ? SKColorSpace.CreateSrgb() : null;
+        var srgb = NeedsSrgbColorSpace(request.PreparedFrame) ? SkiaColorSpaces.Srgb : null;
         SKImageInfo info = new(target.PixelWidth, target.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul, srgb);
         using var backgroundScope = _backgroundFrames.BeginBackgroundFrameScope(request);
         var key = (target.PixelWidth, target.PixelHeight, srgb is not null);

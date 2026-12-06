@@ -131,15 +131,14 @@ internal sealed class PackageSvgResources : IDisposable
         long filterBytes = PhysicalFilterBytes(inspection, definition, variant);
         using var filterReservation = filterBytes > 0
             ? _fixed.Reserve(Math.Max(1, inspection.FilterPasses + 2), filterBytes, "PrepareSvgAtlasFilterScratch") : null;
-        using var srgb = SKColorSpace.CreateSrgb();
-        using var contentSurface = SKSurface.Create(new SKImageInfo(variant.Width, variant.Height, SKColorType.Bgra8888, SKAlphaType.Premul, srgb))
+        using var contentSurface = SKSurface.Create(new SKImageInfo(variant.Width, variant.Height, SKColorType.Bgra8888, SKAlphaType.Premul, SkiaColorSpaces.Srgb))
             ?? throw new EffectPackageException("PackageSvgAtlasCreationFailed", definition.SourcePath, "atlas 原点内容表面创建失败。");
         var contentCanvas = contentSurface.Canvas; contentCanvas.Clear(SKColors.Transparent);
         contentCanvas.Scale(variant.Width, variant.Height); contentCanvas.DrawPicture(picture); contentCanvas.Flush();
         token.ThrowIfCancellationRequested();
         using var contentImage = contentSurface.Snapshot()
             ?? throw new EffectPackageException("PackageSvgAtlasCreationFailed", definition.SourcePath, "atlas 原点内容快照失败。");
-        using var surface = SKSurface.Create(new SKImageInfo(level.Width, level.Height, SKColorType.Bgra8888, SKAlphaType.Premul, srgb))
+        using var surface = SKSurface.Create(new SKImageInfo(level.Width, level.Height, SKColorType.Bgra8888, SKAlphaType.Premul, SkiaColorSpaces.Srgb))
             ?? throw new EffectPackageException("PackageSvgAtlasCreationFailed", definition.SourcePath, "atlas 参考表面创建失败。");
         var content = new SKRect(definition.PaddingPx, definition.PaddingPx, definition.PaddingPx + variant.Width, definition.PaddingPx + variant.Height);
         // Integer padding must not perturb geometry/clip AA through a different affine

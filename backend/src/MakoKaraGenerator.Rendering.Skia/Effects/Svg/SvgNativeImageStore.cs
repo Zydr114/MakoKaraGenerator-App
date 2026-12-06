@@ -37,8 +37,7 @@ internal sealed class SvgNativeImageStore(ImageSurfaceBudgetFrame fixedBudget, I
         try
         {
             using var data = SKData.CreateCopy(bytes); using var codec = SKCodec.Create(data) ?? throw Fail("已验证图片无法再次完整解码。");
-            using var srgb = SKColorSpace.CreateSrgb();
-            using var bitmap = new SKBitmap(new SKImageInfo(validated.Width, validated.Height, SKColorType.Bgra8888, SKAlphaType.Premul, srgb));
+            using var bitmap = new SKBitmap(new SKImageInfo(validated.Width, validated.Height, SKColorType.Bgra8888, SKAlphaType.Premul, SkiaColorSpaces.Srgb));
             if (bitmap.GetPixels() == IntPtr.Zero || codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success)
                 throw Fail("native 图片完整解码失败。");
             token.ThrowIfCancellationRequested(); bitmap.SetImmutable(); image = SKImage.FromBitmap(bitmap) ?? throw Fail("图片 native 创建失败。");

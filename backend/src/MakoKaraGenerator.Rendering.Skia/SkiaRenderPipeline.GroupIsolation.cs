@@ -104,8 +104,7 @@ public sealed partial class SkiaRenderPipeline
         ImageSurfaceReservation? reservation = state.Resources.Reserve(1, bytes, "SceneGroupChildren");
         try
         {
-            using var srgb = SKColorSpace.CreateSrgb();
-            using var surface = _device.CreateSurface(new SKImageInfo(target.PixelWidth, target.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul, srgb));
+            using var surface = _device.CreateSurface(new SKImageInfo(target.PixelWidth, target.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul, SkiaColorSpaces.Srgb));
             surface.Canvas.ClipRect(new(0, 0, target.PixelWidth, target.PixelHeight)); surface.Canvas.Clear(SKColors.Transparent);
             surface.Canvas.Scale((float)target.ScaleXOf(composition), (float)target.ScaleYOf(composition));
             DrawGraphSurface(surface.Canvas, below, SKBlendMode.Src);

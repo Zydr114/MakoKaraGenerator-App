@@ -118,7 +118,10 @@ public static class MakoPeIconUpdater
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool EndUpdateResourceW(IntPtr hUpdate, bool fDiscard);
 
-    private static bool IsIntResource(IntPtr value) => ((ulong)value.ToInt64() >> 16) == 0;
+    private static bool IsIntResource(IntPtr value)
+    {
+        return ((ulong)value.ToInt64() >> 16) == 0;
+    }
 
     private sealed class ResRef
     {

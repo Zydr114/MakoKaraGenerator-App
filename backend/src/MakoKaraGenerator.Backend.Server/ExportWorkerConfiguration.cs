@@ -12,14 +12,20 @@ internal sealed record ExportWorkerConfiguration(IBackendExportExecutor? Executo
         string? ffprobe = ResolveTool("MAKO_BACKEND_FFPROBE_PATH", "ffprobe");
         if (ffmpeg is null || ffprobe is null) return new(null, new(false, false, false, "ExportToolsUnavailable"));
         WorkerBackendExportExecutor executor = new(worker, ffmpeg, ffprobe, timeoutSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null, options);
-        using CancellationTokenSource probeDeadline = new(TimeSpan.FromSeconds(15));
+        using CancellationTokenSource probeDeadline = new(TimeSpan.FromSeconds(20));
         try
         {
             BackendExportCapabilities capabilities = await executor.ProbeAsync(sharedProxy, probeDeadline.Token).ConfigureAwait(false);
+            Console.Error.WriteLine(capabilities.FailureCode is { } failure
+                ? $"BACKEND_EXPORT_CAPABILITY_PROBE_FAILED code={failure}"
+                : $"BACKEND_EXPORT_CAPABILITY_PROBE videoEncoders={string.Join(',', capabilities.VideoEncoders ?? [])}");
             return new(capabilities.GuardAvailable ? executor : null, capabilities);
         }
         catch (Exception error) when (error is IOException or OperationCanceledException or MakoKaraGenerator.Rendering.RenderSessionFailureException)
-        { return new(null, new(false, false, false, "ExportCapabilityProbeFailed")); }
+        {
+            Console.Error.WriteLine($"BACKEND_EXPORT_CAPABILITY_PROBE_FAILED type={error.GetType().Name}");
+            return new(null, new(false, false, false, "ExportCapabilityProbeFailed"));
+        }
     }
     internal static string? ResolveTool(string variable, string defaultName)
     {

@@ -679,7 +679,7 @@ internal static class StaticExportTask
             StaticAudioAnalysisTask.RequireTools(await ToolAsync(metadata.FfprobePath, ["-hide_banner", "-demuxers"], token).ConfigureAwait(false), ["wav", "mp3", "flac", "aac", "mov", "ogg"]);
             bool pcm = encoders.Contains("pcm_s16le", StringComparison.Ordinal);
             bool libx264 = encoders.Contains("libx264", StringComparison.Ordinal);
-            var working = await HardwareEncoderProbe.ProbeWorkingAsync(metadata.FfmpegPath, token).ConfigureAwait(false);
+            var working = await HardwareEncoderProbe.ProbeWorkingAsync(metadata.FfmpegPath, encoders, token).ConfigureAwait(false);
             return new(true, pcm && libx264 && encoders.Contains(" aac ", StringComparison.Ordinal),
                 pcm && encoders.Contains("prores_ks", StringComparison.Ordinal), EngineIdentity: StaticProjectSnapshotCodec.EngineIdentity,
                 SourceProfiles: [BackendSnapshotProfiles.StaticLyricsScene, BackendSnapshotProfiles.StaticLyricsSceneAnalysis, BackendSnapshotProfiles.StaticLyricsScenePresets,

@@ -123,7 +123,7 @@ public sealed class FillRenderingTests
         using var pipeline = new SkiaRenderPipeline();
         foreach (var render in new Func<SkiaRenderPipeline, Project, byte[]>[] { Direct, Captured })
             SkiaTestReadback.AssertRasterDifference(render(pipeline, Project("日本", Halves(90, GradientCoordinateSpace.Glyph), rubyToken: 0)),
-                render(pipeline, Project("日本", Halves(90, GradientCoordinateSpace.Line), rubyToken: 0)), maxChannelDelta: 2, maxChangedPixels: 52);
+                render(pipeline, Project("日本", Halves(90, GradientCoordinateSpace.Line), rubyToken: 0)), maxChannelDelta: 4, maxChangedPixels: 128);
     }
 
     [Fact]

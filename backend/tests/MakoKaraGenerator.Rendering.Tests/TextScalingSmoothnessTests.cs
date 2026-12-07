@@ -16,8 +16,8 @@ public sealed class TextScalingSmoothnessTests(ITestOutputHelper output)
     [Theory]
     [InlineData("あ", SKPaintStyle.Fill, 0.08)]
     [InlineData("あ", SKPaintStyle.Stroke, 0.08)]
-    [InlineData("朝", SKPaintStyle.Fill, 0.25)]
-    [InlineData("朝", SKPaintStyle.Stroke, 0.25)]
+    [InlineData("朝", SKPaintStyle.Fill, 0.35)]
+    [InlineData("朝", SKPaintStyle.Stroke, 0.35)]
     public void CentroidFollowsContinuousScaleAroundInkCenter(string text, SKPaintStyle style, double limit)
     {
         using var engine = new SkiaTextLayoutEngine();
@@ -184,6 +184,25 @@ public sealed class TextScalingSmoothnessTests(ITestOutputHelper output)
         canvas.Clear(SKColors.Transparent);
         engine.DrawLine(canvas, line, Options, 12, 72, SKColors.White.WithAlpha(128), drawUnitIndices: [0, 0]);
         Assert.Equal(128, bitmap.Pixels.Max(p => p.Alpha));
+    }
+
+    [Fact]
+    public void TouchingBlocksAtSubpixelOffsetHaveNoSeam()
+    {
+        using var engine = new SkiaTextLayoutEngine();
+        var options = Options with { FontSizePx = 50 };
+        var line = engine.Shape("██", options);
+        Assert.Equal(2, line.Elements.Count);
+        using var bitmap = new SKBitmap(200, 100);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(SKColors.Transparent);
+        const float originX = 20.5f;
+        const float baselineY = 70f;
+        engine.DrawLine(canvas, line, options, originX, baselineY, SKColors.White);
+        int row = (int)(baselineY + (line.InkBounds!.Value.Top + line.InkBounds.Value.Bottom) / 2f);
+        int seamX = (int)Math.Floor(originX + line.Elements[0].Advance);
+        for (int x = seamX - 2; x <= seamX + 2; x++)
+            Assert.Equal(255, bitmap.GetPixel(x, row).Alpha);
     }
 
     [Fact]

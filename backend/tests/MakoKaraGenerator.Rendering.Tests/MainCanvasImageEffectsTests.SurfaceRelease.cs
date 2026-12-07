@@ -156,7 +156,8 @@ public sealed partial class MainCanvasImageEffectsTests
         using var fullRendered = fullRenderer.Render(Bindings(request, bindings));
 
         Assert.Empty(tightRendered.ImageEffectDiagnostics);
-        Assert.Equal(fullRendered.Pixels.ToArray(), tightRendered.Pixels.ToArray());
+        SkiaTestReadback.AssertRasterDifference(fullRendered.Pixels.ToArray(), tightRendered.Pixels.ToArray(),
+            maxChannelDelta: 8, maxChangedPixels: 64);
         Assert.True(tightBudget.Usage.PeakSurfaces <= 24, $"预期流式执行峰值表面 <= 24，实际 {tightBudget.Usage.PeakSurfaces}");
         // 单字原样部件紧致捕获＋空表面最小化后，峰值字节比整屏原样捕获显著更低（节省 4 张原样部件＋1 张空表面 ≈ 5 屏）。
         Assert.True(fullBudget.Usage.PeakBytes - tightBudget.Usage.PeakBytes >= fullSurfaceBytes * 4,

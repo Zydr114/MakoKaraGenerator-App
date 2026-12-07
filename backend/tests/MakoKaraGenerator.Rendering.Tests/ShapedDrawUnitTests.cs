@@ -30,13 +30,57 @@ public sealed class ShapedDrawUnitTests
         using SKPaint paint = new() { Color = SKColors.White, IsAntialias = true };
         canvas.Clear(SKColors.Transparent);
         var shaped = shaper.Shape(text, font);
+        using SKPath merged = new();
+        SKPath? pending = null;
+        float pendingX = 0f, pendingY = 0f;
+        SKRect pendingBounds = default;
+        void FlushExpected()
+        {
+            if (!merged.IsEmpty)
+            {
+                canvas.DrawPath(merged, paint);
+                merged.Rewind();
+            }
+            else if (pending is not null)
+            {
+                using var restore = new SKAutoCanvasRestore(canvas);
+                canvas.Translate(pendingX, pendingY);
+                canvas.DrawPath(pending, paint);
+            }
+            pending?.Dispose();
+            pending = null;
+        }
         for (int i = 0; i < shaped.Codepoints.Length; i++)
         {
-            using var path = font.GetGlyphPath((ushort)shaped.Codepoints[i]);
-            using var restore = new SKAutoCanvasRestore(canvas);
-            canvas.Translate(20 + shaped.Points[i].X, 95 + shaped.Points[i].Y);
-            canvas.DrawPath(path, paint);
+            var path = font.GetGlyphPath((ushort)shaped.Codepoints[i]);
+            if (path is null || path.IsEmpty) { path?.Dispose(); continue; }
+            float x = 20 + shaped.Points[i].X, y = 95 + shaped.Points[i].Y;
+            var bounds = path.Bounds;
+            bounds.Offset(x, y);
+            if (pending is null && merged.IsEmpty)
+            {
+                pending = path; pendingX = x; pendingY = y; pendingBounds = bounds;
+            }
+            else if (pendingBounds.Right + 0.05f >= bounds.Left && bounds.Right + 0.05f >= pendingBounds.Left
+                && pendingBounds.Bottom + 0.05f >= bounds.Top && bounds.Bottom + 0.05f >= pendingBounds.Top)
+            {
+                if (pending is not null)
+                {
+                    merged.AddPath(pending, pendingX, pendingY);
+                    pending.Dispose();
+                    pending = null;
+                }
+                merged.AddPath(path, x, y);
+                path.Dispose();
+                pendingBounds = SKRect.Union(pendingBounds, bounds);
+            }
+            else
+            {
+                FlushExpected();
+                pending = path; pendingX = x; pendingY = y; pendingBounds = bounds;
+            }
         }
+        FlushExpected();
         Assert.Equal(expected.Bytes, actual.Bytes);
         Assert.True(line.MappingIsExact);
         Assert.Equal(text.Length, line.DrawUnits.Sum(unit => unit.Utf16Length));

@@ -344,10 +344,38 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
         bool directFill = !perUnit && shader is null && blender is null && blendMode == SKBlendMode.SrcOver
             && color.Alpha == 255 && style == SKPaintStyle.Fill;
         using SKPath? combined = directFill ? null : new();
+        // Streaming cluster for directFill: draw isolated glyphs directly (preserving Analytic AA
+        // and Vulkan fast path), but merge adjacent glyphs whose bounds touch or overlap to prevent
+        // SrcOver subpixel seams (e.g. block chars or connected scripts). Copying into directMerged
+        // immediately on merge also prevents borrowed cached paths from ever being evicted mid-batch.
+        SKPath? pendingDirectPath = null;
+        float pendingDirectX = 0f, pendingDirectY = 0f;
+        SKRect pendingDirectBounds = default;
+        using SKPath? directMerged = directFill ? new() : null;
         List<(SKFont Font, ShapedGlyph Glyph)>? fallback = null;
 
         void FlushPaths()
         {
+            if (directFill)
+            {
+                if (directMerged is { IsEmpty: false })
+                {
+                    canvas.DrawPath(directMerged, paint);
+                    directMerged.Rewind();
+                }
+                else if (pendingDirectPath is not null)
+                {
+                    canvas.Save();
+                    try
+                    {
+                        canvas.Translate(pendingDirectX, pendingDirectY);
+                        canvas.DrawPath(pendingDirectPath, paint);
+                    }
+                    finally { canvas.Restore(); }
+                }
+                pendingDirectPath = null;
+                return;
+            }
             if (combined is not { IsEmpty: false }) return;
             canvas.DrawPath(combined, paint);
             combined.Rewind();
@@ -372,7 +400,9 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
             var entry = fonts.GetDrawEntry(line, unit);
             foreach (var glyph in unit.Glyphs)
             {
-                if (!entry.TryGetGlyphPath(glyph.GlyphId, out var path))
+                // Flush a single pending borrowed path before the next lookup can evict it if
+                // it cannot possibly touch (or materialize it when a cluster merges).
+                if (!entry.TryGetGlyphPath(glyph.GlyphId, out var path, pendingDirectPath))
                 {
                     FlushPaths();
                     (fallback ??= []).Add((entry.Font, glyph));
@@ -382,20 +412,40 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
                 FlushFallback();
                 float x = originX + glyph.X;
                 float y = baselineY + glyph.Y;
-                if (combined is null)
+                if (directFill)
                 {
-                    canvas.Save();
-                    try
+                    var bounds = path.Bounds;
+                    bounds.Offset(x, y);
+                    if (pendingDirectPath is null && directMerged!.IsEmpty)
                     {
-                        canvas.Translate(x, y);
-                        canvas.DrawPath(path, paint);
+                        pendingDirectPath = path;
+                        pendingDirectX = x;
+                        pendingDirectY = y;
+                        pendingDirectBounds = bounds;
                     }
-                    finally { canvas.Restore(); }
+                    else if (BoundsTouch(pendingDirectBounds, bounds))
+                    {
+                        if (pendingDirectPath is not null)
+                        {
+                            directMerged!.AddPath(pendingDirectPath, pendingDirectX, pendingDirectY);
+                            pendingDirectPath = null;
+                        }
+                        directMerged!.AddPath(path, x, y);
+                        pendingDirectBounds = SKRect.Union(pendingDirectBounds, bounds);
+                    }
+                    else
+                    {
+                        FlushPaths();
+                        pendingDirectPath = path;
+                        pendingDirectX = x;
+                        pendingDirectY = y;
+                        pendingDirectBounds = bounds;
+                    }
                 }
                 else
                 {
                     // Preserve paint coordinates and composite overlapping contours once.
-                    combined.AddPath(path, x, y);
+                    combined!.AddPath(path, x, y);
                 }
             }
             if (perUnit)
@@ -407,6 +457,10 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
         FlushPaths();
         FlushFallback();
     }
+
+    private static bool BoundsTouch(SKRect a, SKRect b) =>
+        a.Right + 0.05f >= b.Left && b.Right + 0.05f >= a.Left
+        && a.Bottom + 0.05f >= b.Top && b.Bottom + 0.05f >= a.Top;
 
     private static void DrawFallbackText(SKCanvas canvas, List<(SKFont Font, ShapedGlyph Glyph)> glyphs,
         float originX, float baselineY, SKPaint paint)
@@ -876,7 +930,7 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
 
         // False uses the blob renderer. True with a null path denotes an empty outline.
         // The borrowed path is valid until eviction or disposal of this entry.
-        public bool TryGetGlyphPath(ushort glyphId, out SKPath? path)
+        public bool TryGetGlyphPath(ushort glyphId, out SKPath? path, SKPath? pinned = null)
         {
             path = null;
             if (!SupportsVectorPaths) return false;
@@ -891,7 +945,13 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
                 }
                 if (_paths.Count == PathCapacity)
                 {
-                    _paths.Remove(_pathOrder.Dequeue(), out var oldest);
+                    ushort oldestId = _pathOrder.Dequeue();
+                    if (pinned is not null && _paths.TryGetValue(oldestId, out var candidate) && ReferenceEquals(candidate.Path, pinned))
+                    {
+                        _pathOrder.Enqueue(oldestId);
+                        oldestId = _pathOrder.Dequeue();
+                    }
+                    _paths.Remove(oldestId, out var oldest);
                     oldest.Path?.Dispose();
                 }
                 _paths.Add(glyphId, cached);

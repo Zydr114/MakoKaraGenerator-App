@@ -72,7 +72,7 @@
 | **2. 逐字打轴** | 微秒级时间轴、`J`/`K` 轮指连打、`Q`/`W` 保调变速、字素级无损 Diff 全文快编、日语自动注音与 `F2` 原地注音浮窗 | [歌词工作区与三种模式](https://mako.talium.site/lyrics/workspace-and-modes/) |
 | **3. 画面编排** | 层级化场景结构树、经典卡拉 OK 双行轮换、片段（Clip）分轨上下文保持、Schema v36 行首内联前奏模块（默认音量柱，支持 9 种图形、6 种动画模式及文字特效联动） | [画面编排系统](https://mako.talium.site/orchestration/concepts/) |
 | **4. 样式、特效与市场** | 未唱 / 已唱双态、4 层渐变描边、硬边/渐变阴影与静态外辉光、五层模板继承（`.mktpl`）、C# 14 + ImageGraph + SkSL 特效引擎（`.mkfx`），以及内置**在线效果市场**、`makokara://` 浏览器一键安装与 `.mkfx` 批量拖拽导入 | [样式继承](https://mako.talium.site/styling/inheritance/) · [在线市场](https://mkfx.talium.site/) · [`.mkfx` 开发](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit) |
-| **5. 预览与导出** | Skia + Vulkan GPU 实时预览；导出带音轨 **MP4（H.264）** 或完整半透明通道 **MOV（ProRes 4444）**，支持导出前自动检查与 600 帧正式验证 | [视频导出与透明通道指南](https://mako.talium.site/reference/video-export/) |
+| **5. 预览与导出** | Skia + Vulkan GPU 低延迟实时预览（支持 60 / 120fps 预设）；多通道并行渲染、硬件编码（NVENC / VAAPI / QSV / AMF）直出 **MP4（H.264）** 或半透明通道 **MOV（ProRes 4444）**，内置导出实时抽帧与性能仪表盘 | [视频导出与透明通道指南](https://mako.talium.site/reference/video-export/) |
 
 ---
 
@@ -195,14 +195,22 @@
 
 ---
 
-### 5. 实时预览、透明通道直出与个性化界面
+### 5. 实时预览、硬件加速导出与个性化界面
 
-- **GPU 硬件加速实时预览与背景合成**：支持设置纯色、图片或视频作为背景媒体（可配置适配模式与播放同步）；桌面端采用原生共享纹理 / 共享内存管线实现低延迟连续帧预览，同时保留跨平台浏览器入口。
-- **双格式视频直出与自动降级兜底**（详见文档：[视频导出与透明通道指南](https://mako.talium.site/reference/video-export/)）：
-  - **MP4（H.264）**：输出带背景与音轨的常规成片，方便直接播放或上传视频平台。
-  - **MOV 透明（ProRes 4444）**：保留完整的 Alpha 半透明通道（包含描边、阴影、外辉光与半透明粒子细节），可直接拖入 DaVinci Resolve、Premiere Pro、After Effects 等非编软件叠在 MV 画面上；导出透明通道时，依赖背景像素的材质与图效果会自动触发声明式渐变 / 旁路兜底，确保画面干净无黑块。
+- **GPU 硬件加速实时预览与背景合成**：支持设置纯色、图片或视频作为背景媒体（支持异步帧预取、适配模式与播放同步）；桌面端采用原生共享纹理 / 共享内存管线并支持 **60 / 120fps** 预览预设，同时保留跨平台浏览器入口。
+- **多通道并行渲染、硬件编码与双格式视频直出**（详见文档：[视频导出与透明通道指南](https://mako.talium.site/reference/video-export/)）：
+  - **MP4（H.264）硬件 / 软件编码**：启动导出前自动并行探测本机可用硬件编码器，支持 **NVIDIA NVENC**、**Linux VAAPI**、**Intel QSV** 与 **AMD AMF**（Windows 便携包随附 FFmpeg 原生启用 NVENC 与 AMF），可在界面按需切换并在不可用时自动回退至 `libx264`。
+  - **MOV 透明（ProRes 4444）**：保留完整的 Alpha 半透明通道（含 SIMD 向量化反预乘加速，覆盖描边、阴影、外辉光与半透明粒子细节），可直接拖入 DaVinci Resolve、Premiere Pro、After Effects 等非编软件叠在 MV 画面上；导出透明通道时，依赖背景像素的材质与图效果会自动触发声明式渐变 / 旁路兜底，确保画面干净无黑块。
+  - **实时抽帧预览与性能仪表盘**：导出采用多通道并行帧渲染与共享视频解码缓存；导出期间右侧实时展示渲染抽帧、渲染设备 / 实际编码器 / 并行通道数、实时与峰值 FPS 趋势曲线、文件体积预估、预计剩余时间及 CPU / GPU 占用率，并可切换「性能明细表」查看详细指标。
   - **导出前预检与正式验证**：自动校验画布尺寸、帧率、歌词时间完整性、音轨与背景媒体，并支持在正式输出前对开头片段（最多 600 帧）分别执行普通与透明双通道逐帧验证。
 - **Material 3 动态主题、跨平台内置字体与快捷键**：内置跟随系统 / 浅色 / 深色外观模式，默认从应用标志自动提取配色方案，亦提供精选色板、自定义取色与柔和 / 鲜明色彩强度切换；随包内置 `Roboto Flex`、`Noto Sans SC`、`Noto Sans JP` 与 `Maple Mono`（OFL-1.1）UI 字体，保障 Windows / Linux / 浏览器一致的中文、日文与等宽代码排版。
+
+<p align="center">
+  <img src="docs/images/workspace-export.png" alt="视频导出工作区：准备检查、硬件编码器选择、实时抽帧预览与导出性能仪表盘" width="100%" />
+</p>
+<p align="center">
+  <sub>视频导出工作区：左侧集成准备检查、MP4 / ProRes 4444 格式与硬件编码器选择；右侧实时展示导出抽帧、FPS 趋势与硬件占用仪表盘</sub>
+</p>
 
 <p align="center">
   <img src="docs/images/export-alpha-preview.png" alt="ProRes 4444 透明通道导出实机预览（保留火焰与半透明光晕 Alpha 细节）" width="92%" />
@@ -211,18 +219,12 @@
   <sub>透明通道直出预览（棋盘格背景）：完整保留动态灼烧、外辉光与半透明边缘 Alpha，直接叠加至任意 MV 轨道</sub>
 </p>
 
-<table>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/images/panel-export.png" alt="视频导出准备检查、格式选择与正式验证" height="520" /><br />
-      <sub>视频导出：支持 MP4 与 ProRes 4444 透明通道，附带导出前检查与 600 帧正式验证</sub>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/images/panel-theme-settings.png" alt="界面外观设置、主题色与色彩强度" height="520" /><br />
-      <sub>界面外观：支持深浅切换、软件标志自动取色与多种 Material 3 色板</sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/images/panel-theme-settings.png" alt="界面外观设置、主题色与色彩强度" width="360" />
+</p>
+<p align="center">
+  <sub>界面外观：支持深浅切换、软件标志自动取色与多种 Material 3 色板</sub>
+</p>
 
 ---
 

@@ -446,9 +446,14 @@ public sealed class WorkerPackageSessionFactoryTests(ITestOutputHelper output)
             await File.WriteAllTextAsync(probe._temp.FilePath("package-diagnostics.json"), JsonSerializer.Serialize(packageDiagnostics ?? new(1, [], [], []), Json));
             return probe;
         }
-        public WorkerProcessOptions Options() => OperatingSystem.IsWindows()
-            ? HostingTestPlatformHelpers.PythonOptions(_temp.FilePath("worker.py"), [_mode, _temp.Path], TimeSpan.FromMilliseconds(80))
-            : new(_temp.FilePath("worker"), [_mode, _temp.Path], TimeSpan.FromMilliseconds(80));
+        public WorkerProcessOptions Options()
+        {
+            TimeSpan grace = _mode is "cooperative-cancel" or "cooperative-invalid" or "cooperative-stale"
+                ? TimeSpan.FromSeconds(2) : TimeSpan.FromMilliseconds(80);
+            return OperatingSystem.IsWindows()
+                ? HostingTestPlatformHelpers.PythonOptions(_temp.FilePath("worker.py"), [_mode, _temp.Path], grace)
+                : new(_temp.FilePath("worker"), [_mode, _temp.Path], grace);
+        }
         public WorkerPackageRenderFrameSessionFactory Factory(TimeSpan? timeout = null) => new(Options(), timeout);
         public async Task WaitForRenderAsync()
         {

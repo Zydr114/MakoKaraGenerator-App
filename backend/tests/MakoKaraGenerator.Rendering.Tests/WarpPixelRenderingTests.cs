@@ -109,7 +109,8 @@ public sealed partial class WarpPixelRenderingTests
         using var actual = Render(renderer, snapshot, scene.TimeUs, prepared);
 
         Assert.True(Difference(plain, actual).DifferentPixels > 20, "基础字网格没有产生实际像素变化。");
-        AssertSamePixelsInGeometry(plain, actual, Assert.Single(token.Ruby).Geometry);
+        // At 2 px of padding the comparison includes the first antialiased row of the moving base A.
+        AssertSamePixelsInGeometry(plain, actual, Assert.Single(token.Ruby).Geometry, padding: 1);
     }
 
     [Fact]

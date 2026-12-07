@@ -284,7 +284,7 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
     /// <remarks>
     /// <para>
     /// 按固定字簇使用实际字体绘制；字形 ID 和位置来自整行唯一的 SKShaper.Shape。
-    /// DrawShapedText 的缓存字形入口使用与上游相同的 positioned text blob 绘制流程，
+    /// 普通字形使用缓存轮廓，彩色字体或无轮廓字形使用 positioned text blob，
     /// 不再次调用子串整形，也不使用 DrawText(string) 猜测字形。
     /// </para>
     /// <para>
@@ -339,64 +339,147 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
         ShapedDrawUnit UnitAt(int i) => line.DrawUnits[drawUnitIndices.IsDefault ? i : drawUnitIndices[i]];
         if (count == 0) return;
 
-        // An image filter operates on each draw's coverage. Combining those draws
-        // changes the source image for filters such as blur on adjacent glyphs.
-        if (unitShader is not null || imageFilter is not null)
+        FontSet fonts = GetOrAddFontSet(options);
+        bool perUnit = unitShader is not null || imageFilter is not null;
+        bool directFill = !perUnit && shader is null && blender is null && blendMode == SKBlendMode.SrcOver
+            && color.Alpha == 255 && style == SKPaintStyle.Fill;
+        using SKPath? combined = directFill ? null : new();
+        // Streaming cluster for directFill: draw isolated glyphs directly (preserving Analytic AA
+        // and Vulkan fast path), but merge adjacent glyphs whose bounds touch or overlap to prevent
+        // SrcOver subpixel seams (e.g. block chars or connected scripts). Copying into directMerged
+        // immediately on merge also prevents borrowed cached paths from ever being evicted mid-batch.
+        SKPath? pendingDirectPath = null;
+        float pendingDirectX = 0f, pendingDirectY = 0f;
+        SKRect pendingDirectBounds = default;
+        using SKPath? directMerged = directFill ? new() : null;
+        List<(SKFont Font, ShapedGlyph Glyph)>? fallback = null;
+
+        void FlushPaths()
         {
-            for (int i = 0; i < count; i++)
+            if (directFill)
             {
-                var unit = UnitAt(i);
-                if (unitShader is not null) paint.Shader = unitShader(unit);
-                var font = GetOrAddFontSet(options).GetDrawFont(line, unit);
-                DrawShapedText(canvas, unit.Glyphs, font, originX, baselineY, paint);
+                if (directMerged is { IsEmpty: false })
+                {
+                    canvas.DrawPath(directMerged, paint);
+                    directMerged.Rewind();
+                }
+                else if (pendingDirectPath is not null)
+                {
+                    canvas.Save();
+                    try
+                    {
+                        canvas.Translate(pendingDirectX, pendingDirectY);
+                        canvas.DrawPath(pendingDirectPath, paint);
+                    }
+                    finally { canvas.Restore(); }
+                }
+                pendingDirectPath = null;
+                return;
             }
-            return;
+            if (combined is not { IsEmpty: false }) return;
+            canvas.DrawPath(combined, paint);
+            combined.Rewind();
         }
 
-        FontSet fonts = GetOrAddFontSet(options);
-        using SKTextBlobBuilder builder = new();
-        bool hasGlyphs = false;
-        for (int start = 0; start < count;)
+        void FlushFallback()
         {
-            var first = UnitAt(start);
-            int end = start + 1;
-            int glyphCount = first.Glyphs.Length;
-            while (end < count && UnitAt(end).FamilyName == first.FamilyName)
-                glyphCount += UnitAt(end++).Glyphs.Length;
-            if (glyphCount > 0)
+            if (fallback is not { Count: > 0 }) return;
+            DrawFallbackText(canvas, fallback, originX, baselineY, paint);
+            fallback.Clear();
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            var unit = UnitAt(i);
+            if (unitShader is not null)
             {
-                var run = builder.AllocateRawPositionedRun(fonts.GetDrawFont(line, first), glyphCount, null);
-                int offset = 0;
-                for (int i = start; i < end; i++)
+                paint.Shader = unitShader(unit);
+                // A caller can shape other text inside the callback and evict this set.
+                fonts = GetOrAddFontSet(options);
+            }
+            var entry = fonts.GetDrawEntry(line, unit);
+            foreach (var glyph in unit.Glyphs)
+            {
+                // Flush a single pending borrowed path before the next lookup can evict it if
+                // it cannot possibly touch (or materialize it when a cluster merges).
+                if (!entry.TryGetGlyphPath(glyph.GlyphId, out var path, pendingDirectPath))
                 {
-                    foreach (var glyph in UnitAt(i).Glyphs)
+                    FlushPaths();
+                    (fallback ??= []).Add((entry.Font, glyph));
+                    continue;
+                }
+                if (path is null) continue; // Empty outline, e.g. a space.
+                FlushFallback();
+                float x = originX + glyph.X;
+                float y = baselineY + glyph.Y;
+                if (directFill)
+                {
+                    var bounds = path.Bounds;
+                    bounds.Offset(x, y);
+                    if (pendingDirectPath is null && directMerged!.IsEmpty)
                     {
-                        run.Glyphs[offset] = glyph.GlyphId;
-                        run.Positions[offset++] = new(glyph.X, glyph.Y);
+                        pendingDirectPath = path;
+                        pendingDirectX = x;
+                        pendingDirectY = y;
+                        pendingDirectBounds = bounds;
+                    }
+                    else if (BoundsTouch(pendingDirectBounds, bounds))
+                    {
+                        if (pendingDirectPath is not null)
+                        {
+                            directMerged!.AddPath(pendingDirectPath, pendingDirectX, pendingDirectY);
+                            pendingDirectPath = null;
+                        }
+                        directMerged!.AddPath(path, x, y);
+                        pendingDirectBounds = SKRect.Union(pendingDirectBounds, bounds);
+                    }
+                    else
+                    {
+                        FlushPaths();
+                        pendingDirectPath = path;
+                        pendingDirectX = x;
+                        pendingDirectY = y;
+                        pendingDirectBounds = bounds;
                     }
                 }
-                hasGlyphs = true;
+                else
+                {
+                    // Preserve paint coordinates and composite overlapping contours once.
+                    combined!.AddPath(path, x, y);
+                }
             }
-            start = end;
+            if (perUnit)
+            {
+                FlushPaths();
+                FlushFallback();
+            }
         }
-        if (hasGlyphs)
-        {
-            using var blob = builder.Build() ?? throw new InvalidOperationException("固定字形绘制单元无法构造文本图元。");
-            canvas.DrawText(blob, originX, baselineY, paint);
-        }
+        FlushPaths();
+        FlushFallback();
     }
 
-    // 与 SkiaSharp.HarfBuzz CanvasExtensions 的最终路径一致；使用已有 Result 的 ID／位置。
-    private static void DrawShapedText(SKCanvas canvas, ImmutableArray<ShapedGlyph> glyphs,
-        SKFont font, float originX, float baselineY, SKPaint paint)
+    private static bool BoundsTouch(SKRect a, SKRect b) =>
+        a.Right + 0.05f >= b.Left && b.Right + 0.05f >= a.Left
+        && a.Bottom + 0.05f >= b.Top && b.Bottom + 0.05f >= a.Top;
+
+    private static void DrawFallbackText(SKCanvas canvas, List<(SKFont Font, ShapedGlyph Glyph)> glyphs,
+        float originX, float baselineY, SKPaint paint)
     {
-        if (glyphs.IsEmpty) return;
         using SKTextBlobBuilder builder = new();
-        var run = builder.AllocateRawPositionedRun(font, glyphs.Length, null);
-        for (int i = 0; i < glyphs.Length; i++)
+        for (int start = 0; start < glyphs.Count;)
         {
-            run.Glyphs[i] = glyphs[i].GlyphId;
-            run.Positions[i] = new(glyphs[i].X, glyphs[i].Y);
+            var font = glyphs[start].Font;
+            int end = start + 1;
+            while (end < glyphs.Count && ReferenceEquals(glyphs[end].Font, font)) end++;
+
+            var run = builder.AllocateRawPositionedRun(font, end - start, null);
+            for (int i = start; i < end; i++)
+            {
+                var glyph = glyphs[i].Glyph;
+                run.Glyphs[i - start] = glyph.GlyphId;
+                run.Positions[i - start] = new(glyph.X, glyph.Y);
+            }
+            start = end;
         }
         using SKTextBlob blob = builder.Build() ?? throw new InvalidOperationException("固定字形绘制单元无法构造文本图元。");
         canvas.DrawText(blob, originX, baselineY, paint);
@@ -674,7 +757,7 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
             _createFallbackTypeface = createFallbackTypeface;
             RequestedStyle = new SKFontStyle(isBold ? Math.Max(700, fontWeight) : fontWeight,
                 SKFontStyle.Normal.Width, isItalic ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright);
-            PrimaryEntry = new FontEntry(primary, new SKFont(primary, fontSize), new SKShaper(primary));
+            PrimaryEntry = new FontEntry(primary, fontSize);
             PrimaryFamilyName = primary.FamilyName;
             _fontsByFamily = new Dictionary<string, FontEntry>(StringComparer.Ordinal)
             {
@@ -692,7 +775,7 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
                 SKTypeface? fallback = _createFallbackTypeface(familyName, RequestedStyle);
                 if (HasFontData(fallback) && !_fontsByFamily.ContainsKey(fallback!.FamilyName))
                 {
-                    FontEntry entry = new(fallback!, new SKFont(fallback!, fontSize), new SKShaper(fallback!));
+                    FontEntry entry = new(fallback!, fontSize);
                     _fontsByFamily[fallback.FamilyName] = entry;
                     fallbackEntries.Add(entry);
                 }
@@ -780,11 +863,11 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
             return entry;
         }
 
-        public SKFont GetDrawFont(ShapedLine line, ShapedDrawUnit unit)
+        public FontEntry GetDrawEntry(ShapedLine line, ShapedDrawUnit unit)
         {
-            if (_fontsByFamily.TryGetValue(unit.FamilyName, out var entry)) return entry.Font;
+            if (_fontsByFamily.TryGetValue(unit.FamilyName, out var entry)) return entry;
             // The shaped line survived eviction. Repeat automatic fallback selection.
-            return ResolveFontEntry(line.Text.Substring(unit.Utf16Start, unit.Utf16Length)).Font;
+            return ResolveFontEntry(line.Text.Substring(unit.Utf16Start, unit.Utf16Length));
         }
 
         public void Dispose()
@@ -810,20 +893,72 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
                 return existing;
             }
 
-            FontEntry created = new(typeface, new SKFont(typeface, PrimaryEntry.Font.Size), new SKShaper(typeface));
+            FontEntry created = new(typeface, PrimaryEntry.Font.Size);
             _fontsByFamily[familyName] = created;
             return created;
         }
     }
 
-    /// <summary>一个字体及其配套的 <see cref="SKFont" /> 与 <see cref="SKShaper" />。</summary>
-    private sealed class FontEntry : IDisposable
+    private static SKFont CreateFont(SKTypeface typeface, float fontSize) => new(typeface, fontSize)
     {
-        public FontEntry(SKTypeface typeface, SKFont font, SKShaper shaper)
+        Subpixel = true,
+        Hinting = SKFontHinting.None,
+        BaselineSnap = false,
+        LinearMetrics = true,
+    };
+
+    /// <summary>一个字体及其配套的整形器和有界字形轮廓缓存。</summary>
+    internal sealed class FontEntry : IDisposable
+    {
+        private const int PathCapacity = 1024;
+        private readonly Dictionary<ushort, (bool HasOutline, SKPath? Path)> _paths = [];
+        private readonly Queue<ushort> _pathOrder = [];
+
+        public FontEntry(SKTypeface typeface, float fontSize)
         {
             Typeface = typeface;
-            Font = font;
-            Shaper = shaper;
+            Font = CreateFont(typeface, fontSize);
+            Shaper = new SKShaper(typeface);
+            SupportsVectorPaths = typeface.GetTableTags()?.Any(tag => tag is
+                0x434F4C52 or // COLR
+                0x43424454 or // CBDT
+                0x73626978 or // sbix
+                0x53564720) != true; // SVG (space)
+        }
+
+        public bool SupportsVectorPaths { get; }
+
+        // False uses the blob renderer. True with a null path denotes an empty outline.
+        // The borrowed path is valid until eviction or disposal of this entry.
+        public bool TryGetGlyphPath(ushort glyphId, out SKPath? path, SKPath? pinned = null)
+        {
+            path = null;
+            if (!SupportsVectorPaths) return false;
+            if (!_paths.TryGetValue(glyphId, out var cached))
+            {
+                var outline = Font.GetGlyphPath(glyphId);
+                cached = (outline is not null, outline);
+                if (outline is { IsEmpty: true })
+                {
+                    outline.Dispose();
+                    cached = (true, null);
+                }
+                if (_paths.Count == PathCapacity)
+                {
+                    ushort oldestId = _pathOrder.Dequeue();
+                    if (pinned is not null && _paths.TryGetValue(oldestId, out var candidate) && ReferenceEquals(candidate.Path, pinned))
+                    {
+                        _pathOrder.Enqueue(oldestId);
+                        oldestId = _pathOrder.Dequeue();
+                    }
+                    _paths.Remove(oldestId, out var oldest);
+                    oldest.Path?.Dispose();
+                }
+                _paths.Add(glyphId, cached);
+                _pathOrder.Enqueue(glyphId);
+            }
+            path = cached.Path;
+            return cached.HasOutline;
         }
 
         public SKTypeface Typeface { get; }
@@ -834,6 +969,9 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
 
         public void Dispose()
         {
+            foreach (var cached in _paths.Values) cached.Path?.Dispose();
+            _paths.Clear();
+            _pathOrder.Clear();
             Shaper.Dispose();
             Font.Dispose();
             Typeface.Dispose();

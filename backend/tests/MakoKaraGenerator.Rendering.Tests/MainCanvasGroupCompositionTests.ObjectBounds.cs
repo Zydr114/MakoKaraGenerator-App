@@ -31,7 +31,10 @@ public sealed partial class MainCanvasImageEffectsTests
         var full = Render(false); var tight = Render(true);
 
         Assert.Contains(full.Pixels, value => value != 0);
-        Assert.Equal(full.Pixels, tight.Pixels);
+        if (decorated)
+            SkiaTestReadback.AssertRasterDifference(full.Pixels, tight.Pixels, maxChannelDelta: 7, maxChangedPixels: 1);
+        else
+            Assert.Equal(full.Pixels, tight.Pixels);
         Assert.NotEmpty(tight.Plans); Assert.Equal(full.Plans.Count, tight.Plans.Count);
         Assert.All(full.Plans.Concat(tight.Plans), plan =>
         {

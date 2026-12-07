@@ -26,6 +26,21 @@ internal static class SkiaTestReadback
         return result;
     }
 
+    // Bound both the magnitude and the number of pixels affected by path edge rounding.
+    public static void AssertRasterDifference(byte[] expected, byte[] actual, int maxChannelDelta, int maxChangedPixels)
+    {
+        Assert.Equal(expected.Length, actual.Length);
+        int changed = 0;
+        for (int i = 0; i < expected.Length; i += 4)
+        {
+            if (expected.AsSpan(i, 4).SequenceEqual(actual.AsSpan(i, 4))) continue;
+            changed++;
+            for (int channel = 0; channel < 4; channel++)
+                Assert.InRange(Math.Abs(actual[i + channel] - expected[i + channel]), 0, maxChannelDelta);
+        }
+        Assert.InRange(changed, 0, maxChangedPixels);
+    }
+
     public static byte[] Pixel(SKImage image, int x, int y)
     {
         if ((uint)x >= (uint)image.Width || (uint)y >= (uint)image.Height)

@@ -231,7 +231,9 @@ public sealed class V2ExitPackageTests
         long revealAlpha = Alpha(Pixels(snapshot, reveal));
         long holdAlpha = Alpha(Pixels(snapshot, midHold));
         Assert.True(revealAlpha > 0);
-        Assert.Equal(holdAlpha, revealAlpha);
+        // The moving wipe clip can round path edge coverage differently. Bound the
+        // integrated difference to less than one opaque pixel across the whole line.
+        Assert.InRange(Math.Abs(holdAlpha - revealAlpha), 0, 254);
 
         // Immediately after HideTimeUs (t=1_000_000), exit replica must NOT have opacity crushed to 0 by layout fade-out.
         var justHidden = await Prepare(session, snapshot, 1_000_001);

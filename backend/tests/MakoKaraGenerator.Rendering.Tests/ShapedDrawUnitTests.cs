@@ -13,7 +13,7 @@ public sealed class ShapedDrawUnitTests
     [InlineData("office")]
     [InlineData("cafe\u0301")]
     [InlineData("سلام")]
-    public void 固定字形绘制与上游整行结果像素一致(string text)
+    public void 固定字形绘制与上游整行整形的轮廓像素一致(string text)
     {
         using SkiaTextLayoutEngine engine = new();
         TextLayoutOptions options = new() { FamilyName = TestFonts.LigatureLatinAndArabic, FontSizePx = 56 };
@@ -22,11 +22,21 @@ public sealed class ShapedDrawUnitTests
         using SKBitmap expected = NewBitmap();
         using SKCanvas canvas = new(expected);
         using SKTypeface face = SKTypeface.FromFamilyName(engine.ResolveFamilyName(options.FamilyName));
-        using SKFont font = new(face, options.FontSizePx);
+        using SKFont font = new(face, options.FontSizePx)
+        {
+            Hinting = SKFontHinting.None, Subpixel = true, BaselineSnap = false, LinearMetrics = true,
+        };
         using SKShaper shaper = new(face);
         using SKPaint paint = new() { Color = SKColors.White, IsAntialias = true };
         canvas.Clear(SKColors.Transparent);
-        canvas.DrawShapedText(shaper, text, 20, 95, SKTextAlign.Left, font, paint);
+        var shaped = shaper.Shape(text, font);
+        for (int i = 0; i < shaped.Codepoints.Length; i++)
+        {
+            using var path = font.GetGlyphPath((ushort)shaped.Codepoints[i]);
+            using var restore = new SKAutoCanvasRestore(canvas);
+            canvas.Translate(20 + shaped.Points[i].X, 95 + shaped.Points[i].Y);
+            canvas.DrawPath(path, paint);
+        }
         Assert.Equal(expected.Bytes, actual.Bytes);
         Assert.True(line.MappingIsExact);
         Assert.Equal(text.Length, line.DrawUnits.Sum(unit => unit.Utf16Length));
@@ -121,7 +131,7 @@ public sealed class ShapedDrawUnitTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void MixedFontRunsMatchIndependentUnitDraws(bool filtered)
+    public void MixedFontRunsRespectBatchAndFilterBoundaries(bool filtered)
     {
         using var engine = new SkiaTextLayoutEngine();
         var options = new TextLayoutOptions { FamilyName = TestFonts.LigatureLatinAndArabic, FontSizePx = 48 };
@@ -137,7 +147,29 @@ public sealed class ShapedDrawUnitTests
         using var blur = filtered ? SKImageFilter.CreateBlur(3, 3) : null;
         var color = new SKColor(95, 180, 32, 125);
         engine.DrawLine(canvas, line, options, 20, 95, color, imageFilter: blur, drawUnitIndices: indices);
-        engine.DrawLine(reference, line, options, 20, 95, color, imageFilter: blur, drawUnitIndices: indices, unitShader: _ => null);
+        if (filtered)
+        {
+            foreach (int i in indices)
+                engine.DrawLine(reference, line, options, 20, 95, color, imageFilter: blur, drawUnitIndices: [i]);
+        }
+        else
+        {
+            // One translucent source even when the selection repeats a glyph.
+            using SKPath combined = new();
+            foreach (int i in indices)
+            {
+                var unit = line.DrawUnits[i];
+                using var face = SKTypeface.FromFamilyName(unit.FamilyName);
+                using var font = new SKFont(face, options.FontSizePx) { Hinting = SKFontHinting.None };
+                foreach (var glyph in unit.Glyphs)
+                {
+                    using var path = font.GetGlyphPath(glyph.GlyphId);
+                    combined.AddPath(path, 20 + glyph.X, 95 + glyph.Y);
+                }
+            }
+            using var paint = new SKPaint { Color = color, IsAntialias = true };
+            reference.DrawPath(combined, paint);
+        }
         Assert.Equal(expected.Bytes, actual.Bytes);
     }
 

@@ -69,6 +69,16 @@ public sealed class StateAppearanceRenderingTests
         return true;
     }
 
+    // Match the two-state clip in the reference renders. Changing only the other side's
+    // color preserves this side's geometry and forces the same decoration/glow passes.
+    private static TextAppearance Recolored(TextAppearance appearance)
+    {
+        if (appearance.Glow is { } glow)
+            return appearance with { Glow = glow with { Color = new(255, 0, 255, glow.Color.Alpha) } };
+        var stroke = Assert.Single(appearance.Strokes);
+        return appearance with { Strokes = StrokeLayers.FromStroke(stroke with { Color = new(255, 0, 255) }) };
+    }
+
     [Theory]
     [InlineData(Split.Decorations, false, false)] [InlineData(Split.Decorations, true, false)] [InlineData(Split.Decorations, false, true)]
     [InlineData(Split.Glow, false, false)] [InlineData(Split.Glow, true, false)] [InlineData(Split.Glow, true, true)]
@@ -76,8 +86,8 @@ public sealed class StateAppearanceRenderingTests
     {
         var (unsung, sung) = Appearances(split);
         var both = Project(unsung, SungAppearance.Explicit(sung), ruby, element);
-        var unsungOnly = Project(unsung, SungAppearance.Following(new()), ruby, element);
-        var sungOnly = Project(sung, SungAppearance.Following(new()), ruby, element);
+        var unsungOnly = Project(unsung, SungAppearance.Explicit(Recolored(unsung)), ruby, element);
+        var sungOnly = Project(Recolored(sung), SungAppearance.Explicit(sung), ruby, element);
         using var r = new SkiaRenderPipeline();
         AssertEachPixelFromOneState(Direct(r, both), Direct(r, unsungOnly), Direct(r, sungOnly), "直接绘制");
         AssertEachPixelFromOneState(Captured(r, both), Captured(r, unsungOnly), Captured(r, sungOnly), "目标捕获");
@@ -92,10 +102,9 @@ public sealed class StateAppearanceRenderingTests
         int both = Left(Direct(r, Project(unsung, SungAppearance.Explicit(sung))));
         int thick = Left(Direct(r, Project(sung, SungAppearance.Following(new())))), thin = Left(Direct(r, Project(unsung, SungAppearance.Following(new()))));
         Assert.True(thick < thin, $"{thick} / {thin}"); Assert.Equal(thick, both);
-        // 整行唱完后，行尾字框外（含注音末段之外）也全是已唱一态。两态填充取同色：对照样式两态装饰相同、不延边界，
-        // 行尾字框外的填充溢出仍按未唱色画，与这里要比较的装饰无关。
+        // 整行唱完后，换掉未唱描边颜色应不再影响画面，包括行尾字框外和注音末段外。两态填充取同色。
         foreach (bool ruby in new[] { false, true })
-            Assert.Equal(Direct(r, SameFill(Project(sung, SungAppearance.Following(new()), ruby)), 4_200_000),
+            Assert.Equal(Direct(r, SameFill(Project(Recolored(sung), SungAppearance.Explicit(sung), ruby)), 4_200_000),
                 Direct(r, SameFill(Project(unsung, SungAppearance.Explicit(sung), ruby)), 4_200_000));
 
         static Project SameFill(Project p) => p with { LyricStyle = p.LyricStyle with { SungFill = p.LyricStyle.UnsungFill } };

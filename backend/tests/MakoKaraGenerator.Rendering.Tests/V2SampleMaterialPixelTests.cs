@@ -56,7 +56,6 @@ public sealed class V2SampleMaterialPixelTests
         Assert.True(checkedPixels > 500, "字形内部像素太少，无法比较。");
 
         // 透明输出跳过整个背景依赖图，改用包内 fallback 纯色 #3380CCBF 乘字形覆盖（白字静态渲染的 alpha）。
-        // 注：直接用该色画静态字时 Skia 的字形抗锯齿随文字颜色变化，边缘与此不同，所以不拿同色静态填充逐字节对照。
         byte[] transparent = await RenderAsync(package, "glass-backdrop", TimeUs, transparent: true, gpu);
         using var renderer = Renderer(null, gpu);
         using var white = renderer.Render(RenderRequest.At(ProjectSnapshot.FromProject(TextProject()), TimeUs) with { TransparentBackground = true });
@@ -65,7 +64,7 @@ public sealed class V2SampleMaterialPixelTests
         for (int i = 0; i < coverage.Length; i++)
         {
             double expected = premultiplied[i % 4] * (0xBF / 255d) * (coverage[i - i % 4 + 3] / 255d);
-            Assert.True(Math.Abs(transparent[i] - expected) <= 1, $"字节{i}：实际 {transparent[i]}，兜底 {expected:F1}");
+            Assert.True(Math.Abs(transparent[i] - Math.Round(expected)) <= 1, $"字节{i}：实际 {transparent[i]}，兜底 {expected:F1}");
             if (i % 4 == 3 && coverage[i] > 0) covered++;
         }
         Assert.True(covered > 1000, "字形覆盖像素太少，无法比较。");

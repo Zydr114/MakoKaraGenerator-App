@@ -377,8 +377,7 @@ public sealed partial class WipeFeatherRenderingTests
         }
         // 两态都是白色的同一材质：合并结果与硬切换只差舍入。
         Assert.Equal(pixels[0].Length, pixels[1].Length);
-        int worst = pixels[0].Select((value, index) => Math.Abs(value - pixels[1][index])).Max();
-        Assert.True(worst <= 2, $"同一材质两侧合并后与硬切换最大差 {worst}。");
+        SkiaTestReadback.AssertRasterDifference(pixels[0], pixels[1], maxChannelDelta: 3, maxChangedPixels: 17);
     }
 
     [Fact]

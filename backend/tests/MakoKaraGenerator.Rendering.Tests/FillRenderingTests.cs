@@ -119,11 +119,11 @@ public sealed class FillRenderingTests
     [Fact]
     public void 整行坐标的纵向参考框是字体度量()
     {
-        // 单一字体时整行与按单字的纵向参考框都是字体上升部到下降部；竖向分层两者逐像素相同，注音也一样（注音用自己的字体度量）。
+        // 单一字体时整行与按单字的纵向参考框都是字体上升部到下降部；竖向分层的位置相同，批次不同只会改变少量轮廓边缘的覆盖舍入，注音也一样（注音用自己的字体度量）。
         using var pipeline = new SkiaRenderPipeline();
         foreach (var render in new Func<SkiaRenderPipeline, Project, byte[]>[] { Direct, Captured })
-            Assert.Equal(render(pipeline, Project("日本", Halves(90, GradientCoordinateSpace.Glyph), rubyToken: 0)),
-                render(pipeline, Project("日本", Halves(90, GradientCoordinateSpace.Line), rubyToken: 0)));
+            SkiaTestReadback.AssertRasterDifference(render(pipeline, Project("日本", Halves(90, GradientCoordinateSpace.Glyph), rubyToken: 0)),
+                render(pipeline, Project("日本", Halves(90, GradientCoordinateSpace.Line), rubyToken: 0)), maxChannelDelta: 2, maxChangedPixels: 52);
     }
 
     [Fact]

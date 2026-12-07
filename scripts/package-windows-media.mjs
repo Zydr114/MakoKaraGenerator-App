@@ -8,16 +8,16 @@ const PINNED_FILES = Object.freeze({
   'ffmpeg-946fcce07b.tar.gz': '86f82e82456005881d1b97e9ce02f8a40bf2d181c8c958f8ae736886fdba2a34',
   'x264-31e19f92.tar.gz': 'd053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9',
   'zlib-1.4.tar.gz': '02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584',
+  'nv-codec-headers-12.1.14.1.tar.gz': '043e46265517855f13bcb98b3a225b2761b2a83983b1645fa1d05876f1c3a781',
+  'AMF-headers-v1.5.3.tar.gz': '0f521ad98041f8001147cded4a660127f18b1c27a801a5cd691bda1fa48381be',
   'FFmpeg-LICENSE.txt': '2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af',
   'FFmpeg-COPYING.GPLv2.txt': '8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643',
   'x264-COPYING.txt': '32b1062f7da84967e7019d01ab805935caa7ab7321a7ced0e30ebe75e5df1670',
   'zlib-LICENSE.txt': 'e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2',
   'LLVM-LICENSE.txt': '8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee',
   'MinGW-w64-runtime-LICENSE.txt': '1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f',
-  'ffmpeg.exe': 'fbda9ad54687b5f041eb9db75b3f8f066b7e6b240e36b130b3aac01077356974',
-  'ffprobe.exe': 'b9630651a2b7cd852da88708a2c4efe167e50461a75e39e2294e6cb3c3fea4aa',
 });
-const PAYLOAD = [RECIPE, 'FFmpeg-Provenance.txt', ...Object.keys(PINNED_FILES)];
+const PAYLOAD = [RECIPE, 'FFmpeg-Provenance.txt', ...Object.keys(PINNED_FILES), 'ffmpeg.exe', 'ffprobe.exe'];
 
 function requireMediaFile(input) {
   if (!lstatSync(input, { throwIfNoEntry: false })?.isFile() || !backendHost.isSamePath(realpathSync(input), input)) {

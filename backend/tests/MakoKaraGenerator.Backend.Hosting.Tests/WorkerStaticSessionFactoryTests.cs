@@ -317,7 +317,8 @@ public sealed class WorkerStaticSessionFactoryTests(ITestOutputHelper output)
             return probe;
         }
         public WorkerRenderFrameSessionFactory Factory(TimeSpan? timeout = null) => new(HostingTestPlatformHelpers.PythonOptions(
-            _temp.FilePath("probe.py"), [_mode, _temp.FilePath("diagnostics.json"), _temp.FilePath("pid"), _temp.FilePath("attempt")], TimeSpan.FromMilliseconds(80)), timeout);
+            _temp.FilePath("probe.py"), [_mode, _temp.FilePath("diagnostics.json"), _temp.FilePath("pid"), _temp.FilePath("attempt")],
+            _mode is "cooperative-cancel" or "cooperative-invalid" ? TimeSpan.FromSeconds(2) : TimeSpan.FromMilliseconds(80)), timeout);
         public async Task<int> PidAsync() => int.Parse(await File.ReadAllTextAsync(_temp.FilePath("pid")), System.Globalization.CultureInfo.InvariantCulture);
         public async Task WaitForAttemptAsync()
         {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -11,6 +11,7 @@ const MANIFEST = 'media-bundle.json';
 const FILES = [
   'ffmpeg.exe', 'ffprobe.exe', 'FFmpeg-Provenance.txt', 'build-windows-export-tools.ps1',
   'ffmpeg-946fcce07b.tar.gz', 'x264-31e19f92.tar.gz', 'zlib-1.4.tar.gz',
+  'nv-codec-headers-12.1.14.1.tar.gz', 'AMF-headers-v1.5.3.tar.gz',
   'FFmpeg-LICENSE.txt', 'FFmpeg-COPYING.GPLv2.txt', 'x264-COPYING.txt', 'zlib-LICENSE.txt',
   'LLVM-LICENSE.txt', 'MinGW-w64-runtime-LICENSE.txt',
 ];
@@ -67,6 +68,8 @@ test('native bundle stages exact payload and supplies app export and audio tools
   for (const name of ['pcm_s16le', 'pcm_f32le', 'mp3', 'flac', 'aac', 'alac', 'vorbis', 'opus']) {
     assert.ok(decoders.has(name), `decoder: ${name}`);
   }
+  const encoders = inventory('ffmpeg', 'encoders', /^\s*V[.A-Z]{5}\s+(\S+)/);
+  for (const name of ['libx264', 'h264_nvenc', 'h264_amf']) assert.ok(encoders.has(name), `encoder: ${name}`);
   const encode = (args, input) => run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { input });
   const probe = (file) => JSON.parse(run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,pix_fmt', '-of', 'json', file], {
     encoding: 'utf8',
@@ -99,9 +102,9 @@ test('native bundle stages exact payload and supplies app export and audio tools
 
   const manifestPath = join(staged, MANIFEST);
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  writeFileSync(manifestPath, JSON.stringify({ ...manifest, files: { ...manifest.files, 'ffmpeg.exe': hash('substituted') } }));
-  assert.throws(() => windowsMediaInputs(root, { 'ffmpeg-dir': staged }), /pin mismatch.*ffmpeg\.exe/);
-  writeFileSync(manifestPath, JSON.stringify(manifest));
+  writeFileSync(join(staged, 'ffmpeg.exe'), 'substituted');
+  assert.throws(() => windowsMediaInputs(root, { 'ffmpeg-dir': staged }), /SHA-256 mismatch.*ffmpeg\.exe/);
+  copyFileSync(join(inputs.directory, 'ffmpeg.exe'), join(staged, 'ffmpeg.exe'));
   const source = 'x264-31e19f92.tar.gz';
   writeFileSync(join(staged, source), 'substituted source');
   assert.throws(() => windowsMediaInputs(root, { 'ffmpeg-dir': staged }), /SHA-256 mismatch.*x264/);

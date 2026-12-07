@@ -16,6 +16,8 @@ $pins = [ordered]@{
     'ffmpeg-946fcce07b.tar.gz' = @('86f82e82456005881d1b97e9ce02f8a40bf2d181c8c958f8ae736886fdba2a34', 'https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/946fcce07b')
     'x264-31e19f92.tar.gz' = @('d053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9', 'https://code.videolan.org/videolan/x264/-/archive/31e19f92f00c7003fa115047ce50978bc98c3a0d/x264-31e19f92f00c7003fa115047ce50978bc98c3a0d.tar.gz')
     'zlib-1.4.tar.gz' = @('02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584', 'https://zlib.net/fossils/zlib-1.4.tar.gz')
+    'nv-codec-headers-12.1.14.1.tar.gz' = @('043e46265517855f13bcb98b3a225b2761b2a83983b1645fa1d05876f1c3a781', 'https://github.com/FFmpeg/nv-codec-headers/releases/download/n12.1.14.1/nv-codec-headers-12.1.14.1.tar.gz')
+    'AMF-headers-v1.5.3.tar.gz' = @('0f521ad98041f8001147cded4a660127f18b1c27a801a5cd691bda1fa48381be', 'https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v1.5.3/AMF-headers-v1.5.3.tar.gz')
     'llvm-mingw-20261117-ucrt-x86_64.zip' = @('4d002e330a0f703625aa5ccbc37e96f8f824413e163bfc7336774aabd2c3a412', 'https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-x86_64.zip')
     'msys2-base-x86_64-20260927.tar.xz' = @('ea2f31a0b6ade63914ce441ffb022f0f6aa96982bfefa2326460a26d5fb01322', 'https://repo.msys2.org/distrib/x86_64/msys2-base-x86_64-20260927.tar.xz')
     'make.tar.zst' = @('af0bdba17f06fe037f0194069adaa31a8fe45f1a11381501896aea1fae37bd5d', 'https://repo.msys2.org/msys/x86_64/make-4.4.1-3-x86_64.pkg.tar.zst')
@@ -87,6 +89,10 @@ make -j"$jobs"
 make install-lib-static
 cd ..
 
+mkdir -p x264-install/include/ffnvcodec
+cp nv-codec-headers-12.1.14.1/include/ffnvcodec/*.h x264-install/include/ffnvcodec/
+sed 's|@@PREFIX@@|../x264-install|g' nv-codec-headers-12.1.14.1/ffnvcodec.pc.in > x264-install/lib/pkgconfig/ffnvcodec.pc
+
 printf '%s\n' '[windows-export-tools] Configuring GPL FFmpeg and FFprobe'
 cd FFmpeg-946fcce07b
 export PKG_CONFIG_LIBDIR=../x264-install/lib/pkgconfig
@@ -95,8 +101,9 @@ export PKG_CONFIG_LIBDIR=../x264-install/lib/pkgconfig
     --ranlib=llvm-ranlib --strip=llvm-strip --windres="$target-windres" \
     --disable-autodetect --enable-static --disable-shared --disable-pthreads \
     --enable-w32threads --enable-gpl --enable-libx264 --enable-zlib --disable-ffplay \
+    --enable-ffnvcodec --enable-nvenc --enable-amf \
     --disable-avdevice --disable-network --disable-doc --disable-debug \
-    --pkg-config-flags=--static --extra-cflags=-I../zlib-1.4 \
+    --pkg-config-flags=--static --extra-cflags='-I../zlib-1.4 -I../amf-headers-v1.5.3' \
     --extra-ldflags='-L../zlib-1.4 -static -Wl,--no-insert-timestamp'
 printf '%s\n' '[windows-export-tools] Compiling FFmpeg and FFprobe'
 make -j"$jobs" ffmpeg.exe ffprobe.exe
@@ -128,6 +135,12 @@ $evidence = foreach ($tool in 'ffmpeg', 'ffprobe') {
         ($version -join "`n") -notmatch '(?:^| )--enable-libx264(?: |$)') {
         throw "Expected a GPL libx264 build of $tool"
     }
+    if ($tool -eq 'ffmpeg') {
+        $encoders = (Invoke-Checked $binary @('-hide_banner', '-encoders')) -join "`n"
+        foreach ($encoder in 'h264_nvenc', 'h264_amf') {
+            if ($encoders -notmatch "(?m)^\s*V[.A-Z]{5}\s+$encoder\s") { throw "Missing encoder: $encoder" }
+        }
+    }
     Copy-Item -LiteralPath $binary -Destination $stage.FullName
     "$tool.exe Windows imports: $($imports -join ', ')"
     $version
@@ -146,7 +159,7 @@ foreach ($name in $notices.Keys) {
     Copy-Item -LiteralPath $notices[$name] -Destination (Join-Path $stage.FullName $name)
 }
 
-$sources = @('ffmpeg-946fcce07b.tar.gz', 'x264-31e19f92.tar.gz', 'zlib-1.4.tar.gz')
+$sources = @('ffmpeg-946fcce07b.tar.gz', 'x264-31e19f92.tar.gz', 'zlib-1.4.tar.gz', 'nv-codec-headers-12.1.14.1.tar.gz', 'AMF-headers-v1.5.3.tar.gz')
 foreach ($name in $sources) {
     $target = Join-Path $stage.FullName $name
     Copy-Item -LiteralPath (Join-Path $cache $name) -Destination $target
@@ -159,14 +172,15 @@ $provenance = @(
     ''
     'The application launches these executables as separate processes; it does not link to them.'
     'FFmpeg (946fcce07b6dcd0331c8cc609192aeff5e1924f8) with x264 (31e19f92f00c7003fa115047ce50978bc98c3a0d) is GPL version 2 or later.'
+    'NVENC uses nv-codec-headers 12.1.14.1 (MIT) and requires NVIDIA driver >= 531.61 on Windows. AMF uses AMF headers v1.5.3 (MIT).'
     'See FFmpeg-LICENSE.txt, FFmpeg-COPYING.GPLv2.txt, x264-COPYING.txt, and zlib-LICENSE.txt.'
     'LLVM-LICENSE.txt and MinGW-w64-runtime-LICENSE.txt cover the toolchain runtime components.'
     'The backend media-presentation helper is a separate build with its own notices.'
     ''
-    'The exact, unmodified corresponding source archives for FFmpeg, x264, and zlib are in this directory.'
+    'The exact, unmodified corresponding source archives for FFmpeg, x264, zlib, nv-codec-headers, and AMF headers are in this directory.'
     'Build on x64 Windows with PowerShell 7 using this directory and the pinned build inputs below:'
     '  pwsh -NoProfile -File .\build-windows-export-tools.ps1 -CacheDirectory <cache> -OutputDirectory <new-output-dir>'
-    'Put all eight archives (including the three supplied source archives) in <cache> using the listed names.'
+    'Put all ten archives (including the five supplied source archives) in <cache> using the listed names.'
     'The recipe contains the compiler, linker and configure settings and does not need WSL or network access.'
     ''
     'Pinned build inputs (SHA-256, filename, origin):'

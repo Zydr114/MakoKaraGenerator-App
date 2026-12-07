@@ -25,21 +25,40 @@ public enum ExportVideoEncoder
 /// <summary>用单帧 H.264 编码探测 FFmpeg 和当前驱动支持的硬件编码器。</summary>
 public static class HardwareEncoderProbe
 {
+    private static readonly byte[] ProbeFrame = new byte[256 * 256 * 4];
+    internal static readonly TimeSpan DefaultProbeTimeout = TimeSpan.FromSeconds(8);
     private static readonly ConcurrentDictionary<string, IReadOnlyList<ExportVideoEncoder>> Cache =
         new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
     /// <summary>按平台优先级返回通过实测的硬件编码器，末尾附上已编入 FFmpeg 的 libx264。</summary>
-    public static async Task<IReadOnlyList<ExportVideoEncoder>> ProbeWorkingAsync(string ffmpegPath, CancellationToken ct)
+    public static Task<IReadOnlyList<ExportVideoEncoder>> ProbeWorkingAsync(string ffmpegPath, CancellationToken ct)
+        => ProbeWorkingAsync(ffmpegPath, null, ct);
+
+    /// <summary>复用已有的 FFmpeg 编码器列表探测硬件支持。</summary>
+    public static Task<IReadOnlyList<ExportVideoEncoder>> ProbeWorkingAsync(string ffmpegPath, string? encodersOutput, CancellationToken ct)
+    {
+        ExportVideoEncoder[] candidates = OperatingSystem.IsWindows()
+            ? [ExportVideoEncoder.Nvenc, ExportVideoEncoder.Amf, ExportVideoEncoder.Qsv]
+            : OperatingSystem.IsLinux() ? [ExportVideoEncoder.Nvenc, ExportVideoEncoder.Vaapi, ExportVideoEncoder.Qsv] : [];
+        return ProbeWorkingAsync(ffmpegPath, encodersOutput, candidates, DefaultProbeTimeout, ct);
+    }
+
+    internal static async Task<IReadOnlyList<ExportVideoEncoder>> ProbeWorkingAsync(string ffmpegPath, string? encodersOutput,
+        ExportVideoEncoder[] candidates, TimeSpan probeTimeout, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ffmpegPath);
         ct.ThrowIfCancellationRequested();
         if (Cache.TryGetValue(ffmpegPath, out var cached)) return cached;
 
-        var listing = await RunProbeAsync(ffmpegPath, ["-hide_banner", "-encoders"], ct).ConfigureAwait(false);
-        if (listing is not { ExitCode: 0 }) return [];
+        if (encodersOutput is null)
+        {
+            var (listing, _) = await RunProbeAsync(ffmpegPath, ["-hide_banner", "-encoders"], probeTimeout, ct).ConfigureAwait(false);
+            if (listing is not { ExitCode: 0 }) return [];
+            encodersOutput = listing.StandardOutput;
+        }
 
         HashSet<string> compiled = new(StringComparer.Ordinal);
-        using var reader = new StringReader(listing.StandardOutput);
+        using var reader = new StringReader(encodersOutput);
         while (reader.ReadLine() is { } line)
         {
             if (line.Split((char[]?)null, 3, StringSplitOptions.RemoveEmptyEntries) is [var flags, var name, ..]
@@ -47,26 +66,30 @@ public static class HardwareEncoderProbe
                 compiled.Add(name);
         }
 
-        ExportVideoEncoder[] candidates = OperatingSystem.IsWindows()
-            ? [ExportVideoEncoder.Nvenc, ExportVideoEncoder.Amf, ExportVideoEncoder.Qsv]
-            : OperatingSystem.IsLinux() ? [ExportVideoEncoder.Nvenc, ExportVideoEncoder.Vaapi, ExportVideoEncoder.Qsv] : [];
-        List<ExportVideoEncoder> working = [];
-        foreach (var encoder in candidates)
-        {
-            if (!compiled.Contains(FfmpegCommandLine.HardwareCodecName(encoder))) continue;
-            List<string> args = ["-hide_banner", "-nostdin", "-loglevel", "error"];
-            if (encoder == ExportVideoEncoder.Vaapi)
-                args.AddRange(["-vaapi_device", TryFindLinuxVaapiDevice()]);
-            args.AddRange(["-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.04:r=25", "-frames:v", "1"]);
-            args.AddRange(FfmpegCommandLine.HardwareEncodingArguments(encoder, ExportQuality.Standard));
-            args.AddRange(["-f", "null", "-"]);
-
-            var result = await RunProbeAsync(ffmpegPath, args, ct).ConfigureAwait(false);
-            if (result is { ExitCode: 0 }) working.Add(encoder);
-        }
+        var probes = candidates.Where(encoder => compiled.Contains(FfmpegCommandLine.HardwareCodecName(encoder)))
+            .Select(async encoder =>
+            {
+                var (result, timedOut) = await RunProbeAsync(ffmpegPath, BuildProbeArguments(encoder), probeTimeout, ct, ProbeFrame)
+                    .ConfigureAwait(false);
+                return (Encoder: encoder, Working: result is { ExitCode: 0 }, TimedOut: timedOut);
+            });
+        var results = await Task.WhenAll(probes).ConfigureAwait(false);
+        List<ExportVideoEncoder> working = [.. results.Where(result => result.Working).Select(result => result.Encoder)];
         if (compiled.Contains("libx264")) working.Add(ExportVideoEncoder.Software);
         ct.ThrowIfCancellationRequested();
-        return Cache.GetOrAdd(ffmpegPath, working.AsReadOnly());
+        var available = working.AsReadOnly();
+        return results.Any(result => result.TimedOut) ? available : Cache.GetOrAdd(ffmpegPath, available);
+    }
+
+    internal static IReadOnlyList<string> BuildProbeArguments(ExportVideoEncoder encoder, string? vaapiDevicePath = null)
+    {
+        List<string> args = ["-hide_banner", "-nostdin", "-loglevel", "error"];
+        if (encoder == ExportVideoEncoder.Vaapi)
+            args.AddRange(["-vaapi_device", vaapiDevicePath ?? TryFindLinuxVaapiDevice()]);
+        args.AddRange(["-f", "rawvideo", "-pix_fmt", FfmpegCommandLine.RawPixelFormat, "-s", "256x256", "-r", "25",
+            "-i", "pipe:0", "-frames:v", "1", .. FfmpegCommandLine.HardwareEncodingArguments(encoder, ExportQuality.Standard),
+            "-f", "null", "-"]);
+        return args;
     }
 
     /// <summary>保留显式选择，自动模式下优先使用通过探测的硬件编码器。</summary>
@@ -87,22 +110,35 @@ public static class HardwareEncoderProbe
             .Order(StringComparer.Ordinal).FirstOrDefault() ?? defaultDevice;
     }
 
-    private static async Task<BufferedCommandResult?> RunProbeAsync(string ffmpegPath, IReadOnlyList<string> args, CancellationToken ct)
+    private static async Task<(BufferedCommandResult? Result, bool TimedOut)> RunProbeAsync(string ffmpegPath,
+        IReadOnlyList<string> args, TimeSpan probeTimeout, CancellationToken ct, byte[]? frame = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(3));
+        timeout.CancelAfter(probeTimeout);
         try
         {
-            return await Cli.Wrap(ffmpegPath).WithArguments(args).WithValidation(CommandResultValidation.None)
-                .ExecuteBufferedAsync(timeout.Token).ConfigureAwait(false);
+            var command = Cli.Wrap(ffmpegPath).WithArguments(args).WithValidation(CommandResultValidation.None);
+            if (frame is not null)
+            {
+                command = command.WithStandardInputPipe(PipeSource.Create(async (stream, token) =>
+                {
+                    try
+                    {
+                        await stream.WriteAsync(frame, token).ConfigureAwait(false);
+                        await stream.FlushAsync(token).ConfigureAwait(false);
+                    }
+                    catch (IOException) { /* 编码器可能在读取输入前退出，以退出码为准。 */ }
+                }));
+            }
+            return (await command.ExecuteBufferedAsync(timeout.Token).ConfigureAwait(false), false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return null;
+            return (null, true);
         }
         catch (Win32Exception)
         {
-            return null;
+            return (null, false);
         }
     }
 }

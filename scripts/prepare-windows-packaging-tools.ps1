@@ -45,6 +45,14 @@ $Pins = [ordered]@{
             'https://zlib.net/fossils/zlib-1.4.tar.gz'
         )
     }
+    'nv-codec-headers-12.1.14.1.tar.gz' = @{
+        Sha256 = '043e46265517855f13bcb98b3a225b2761b2a83983b1645fa1d05876f1c3a781'
+        Urls   = @('https://github.com/FFmpeg/nv-codec-headers/releases/download/n12.1.14.1/nv-codec-headers-12.1.14.1.tar.gz')
+    }
+    'AMF-headers-v1.5.3.tar.gz' = @{
+        Sha256 = '0f521ad98041f8001147cded4a660127f18b1c27a801a5cd691bda1fa48381be'
+        Urls   = @('https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v1.5.3/AMF-headers-v1.5.3.tar.gz')
+    }
     'llvm-mingw-20261117-ucrt-x86_64.zip' = @{
         Sha256 = '4d002e330a0f703625aa5ccbc37e96f8f824413e163bfc7336774aabd2c3a412'
         Urls   = @('https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-x86_64.zip')
@@ -202,6 +210,8 @@ if (Test-ExportToolsValid) {
         'ffmpeg-946fcce07b.tar.gz',
         'x264-31e19f92.tar.gz',
         'zlib-1.4.tar.gz',
+        'nv-codec-headers-12.1.14.1.tar.gz',
+        'AMF-headers-v1.5.3.tar.gz',
         'llvm-mingw-20261117-ucrt-x86_64.zip',
         'msys2-base-x86_64-20260927.tar.xz',
         'make.tar.zst',

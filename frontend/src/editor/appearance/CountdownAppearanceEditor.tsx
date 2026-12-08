@@ -108,7 +108,7 @@ export function CountdownAppearanceEditor(props: {
             label="前奏字体"
             className="font-family"
             value={t.fontFamilyName}
-            placeholder="后端默认字体"
+            placeholder="默认字体"
             disabled={locked}
             onCommit={(fontFamilyName) => commitType({ fontFamilyName })}
           />

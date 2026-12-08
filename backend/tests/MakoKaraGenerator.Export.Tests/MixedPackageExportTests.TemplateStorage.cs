@@ -15,7 +15,7 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Export.Tests;
 
-public sealed partial class MixedPackageExportTests
+public sealed class MixedPackageExportTemplateStorageTests : MixedPackageExportTestBase
 {
     [Fact]
     public async Task 保存重开模板控制器中途Error阻止编码并保留旧产物()

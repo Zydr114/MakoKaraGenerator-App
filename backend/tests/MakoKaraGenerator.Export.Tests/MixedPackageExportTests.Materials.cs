@@ -13,15 +13,8 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Export.Tests;
 
-public sealed partial class MixedPackageExportTests
+public sealed class MixedPackageExportMaterialsTests : MixedPackageExportTestBase
 {
-    private static Project MaterialProject() => Project.Create("材质成片",Composition.Create(320,180,FrameRate.Fps30,outputDurationUs:700_000),
-        LyricsDocument.Create([LyricLine.Create("row","歌词",new(0,700_000),TimingStatus.Edited,
-            [LyricToken.Create("token","歌词",new(0,700_000),TimingStatus.Edited)])]),
-        lyricStyle:LyricStyle.Default with {FontFamilyName="Noto Sans CJK SC",FontSizePx=40,Stroke=null,Shadow=null,Opacity=.7f});
-    private static Task<CompiledEffectPackage> CompileMaterial(EffectPackageContents contents) => CompiledEffectPackage.CompileAsync(
-        EffectPackageDefinition.Read(contents),new ScriptCompiler(Path.Combine(AppContext.BaseDirectory,"script-refs","net10.0")),
-        new PackageImageValidator(),new PackageShaderValidator(),new PackageImageGraphValidator(),new PackageMaterialValidator());
 
     [Theory]
     [InlineData(false)] [InlineData(true)]

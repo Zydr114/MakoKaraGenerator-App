@@ -18,7 +18,7 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Export.Tests;
 
-public sealed partial class MixedPackageExportTests
+public sealed class MixedPackageExportAudioStorageTests : MixedPackageExportTestBase
 {
     private static EffectPackageContents StoredAudioPackage(bool failAfter200ms = false)
     {

@@ -13,7 +13,7 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Export.Tests;
 
-public sealed partial class MixedPackageExportTests
+public sealed class MixedPackageExportProjectStorageTests : MixedPackageExportTestBase
 {
     [Theory]
     [InlineData(false)] [InlineData(true)]

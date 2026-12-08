@@ -95,7 +95,7 @@ export function MetadataCreatorDialog({ session, state, library, onClose, onOpen
       usedBranches.add(b.targetBranchId);
     }
     if (!canSplit && parsed[i]!.some(line => line.segments.length > 1))
-      errors['blocks.' + i + '.text'] = '当前后端不支持切词，请移除切分符。';
+      errors['blocks.' + i + '.text'] = '当前版本不支持切词，请去掉 |。';
   });
   const enabled = blocks.filter(b => b.enabled);
   const duration = state.settings?.outputDurationUs === undefined ? undefined : microsToNumber(state.settings.outputDurationUs);
@@ -112,7 +112,7 @@ export function MetadataCreatorDialog({ session, state, library, onClose, onOpen
   };
   const submit = async () => {
     if (result && !result.ok && result.completed.length && !(await confirmAction({
-      headline: '重新提交草稿？', description: '此前写入的区块可能仍在工程中。请先核对或撤销，重新提交会再次追加。', confirmText: '重新提交',
+      headline: '重新提交草稿？', description: '上次已写入的区块仍在工程中，重新提交会再追加一份。', confirmText: '重新提交',
     }))) return;
     setBusy(true);
     try {
@@ -189,7 +189,7 @@ export function MetadataCreatorDialog({ session, state, library, onClose, onOpen
           <TextField label={b.name + '正文'} labelPlacement="none" rows={Math.min(4, Math.max(2, b.text.split('\n').length))}
             className="metadata-text" value={b.text} onChange={text => patch({ text })} error={errors[path + '.text']} />
           <div className="metadata-help">
-            <span>每行一条文字；需按词元套模板时用 | 切分（如 演唱：|歌手甲| ／ |歌手乙）</span>
+            <span>每行一条；要按词元套模板时用 | 切分，如 演唱：|歌手甲|</span>
             <span>{lines.length} 行</span>
           </div>
           {splits.length > 0 && <div className="metadata-preview" aria-label="切词预览">

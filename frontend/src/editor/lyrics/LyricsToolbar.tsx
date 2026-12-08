@@ -157,7 +157,7 @@ export function LyricsToolbar(props: {
           </MenuItem>
           <MenuSeparator />
           <MenuSection selectionMode="multiple" selectedKeys={prefs.mergeLongAndNasalInKanji ? ['mergeOpt'] : []}>
-            <MenuItem id="mergeOpt" description="开启后 郷=きょう、感=かん 合为 1 拍">
+            <MenuItem id="mergeOpt" description="如 郷=きょう、感=かん 各算 1 拍">
               合并汉字内长音／拨音
             </MenuItem>
           </MenuSection>
@@ -165,14 +165,14 @@ export function LyricsToolbar(props: {
           <MenuItem
             id="dict"
             icon="library_books"
-            description={dictStatus.installed ? 'NAIST-jdic 0.6.3b 已离线缓存' : '未缓存 · 首次按需下载约 14~16 MB'}
+            description={dictStatus.installed ? '词典已就绪' : '需先下载词典（约 14~16 MB）'}
           >
-            词典与用户读音管理…
+            管理词典与自定义读音…
           </MenuItem>
         </Menu>
       </MenuTrigger>
 
-      <IconButton icon="library_books" label="词典与用户读音管理" size="sm" onPress={onOpenDictManager} />
+      <IconButton icon="library_books" label="管理词典与自定义读音" size="sm" onPress={onOpenDictManager} />
 
       {/* 时间戳与切分工具 */}
       <MenuTrigger>
@@ -180,7 +180,7 @@ export function LyricsToolbar(props: {
           时间工具
         </Button>
         <Menu
-          label="时间戳工具"
+          label="时间工具"
           onAction={(id) => {
             if (id === 'resplitLine') props.onResplitLine();
             else if (id === 'resplitBranch') props.onResplitBranch();
@@ -205,9 +205,9 @@ export function LyricsToolbar(props: {
             id="fillMissing"
             icon="autorenew"
             disabled={!selectedLine || !isTimed(selectedLine) || !session.supportsCommand('lyrics.setTokenTimes')}
-            description="按字数均分补齐本行未定时实义词元"
+            description="按字数为本行未打轴的词元分配时间"
           >
-            补全本行缺失词元时间
+            补全本行词元时间
           </MenuItem>
           <MenuSeparator />
           <MenuItem
@@ -218,9 +218,9 @@ export function LyricsToolbar(props: {
               !lineHasChildTiming(selectedLine) ||
               (!session.supportsCommand('lyrics.clearLineTiming') && !session.supportsCommand('lyrics.clearTokenTime'))
             }
-            description="清除本行词元与注音拍时间，保留行起止区间"
+            description="保留行的起止时间"
           >
-            仅清除本行逐字时间（保留行时间）
+            清除本行逐字时间
           </MenuItem>
           <MenuItem
             id="clearLineFull"
@@ -231,9 +231,9 @@ export function LyricsToolbar(props: {
               !lineHasAnyTiming(selectedLine) ||
               (!session.supportsCommand('lyrics.clearLineTiming') && !session.supportsCommand('lyrics.clearTokenTime'))
             }
-            description="清除本行起止、词元与注音拍时间，光标复位行首"
+            description="包括行时间，回到行首重打"
           >
-            清除本行全部时间（含行与逐字）
+            清除本行全部时间
           </MenuItem>
           <MenuItem
             id="clearBranchFull"
@@ -244,9 +244,9 @@ export function LyricsToolbar(props: {
               !state.lines.some(lineHasAnyTiming) ||
               !session.supportsCommand('lyrics.clearBranchTiming')
             }
-            description="清空当前来源全部行与逐字时间，保留文本、分段与注音"
+            description="文本、分段与注音保留"
           >
-            清除全部时间戳（保留文本与分段）…
+            清除全部时间…
           </MenuItem>
         </Menu>
       </MenuTrigger>
@@ -270,10 +270,10 @@ export function LyricsToolbar(props: {
         }
       >
         <TextField
-          label="偏移毫秒数（可为负）"
+          label="偏移量"
           value={shiftText}
           error={shiftErr}
-          helper="正数延后、负数提前，例如 -120"
+          helper="正数延后，负数提前"
           onChange={setShiftText}
           onEnter={() => void applyShift()}
           autoFocus
@@ -296,11 +296,11 @@ export function LyricsToolbar(props: {
 
       {/* 打轴偏好与延迟补偿弹窗 */}
       <DialogTrigger isOpen={prefsOpen} onOpenChange={setPrefsOpen}>
-        <Button variant="ghost" size="sm" icon="tune" className="lt-offset-btn" aria-label="打轴延迟补偿与偏好设置">
+        <Button variant="ghost" size="sm" icon="tune" className="lt-offset-btn" aria-label="打轴设置">
           {prefs.tagOffsetMs !== 0 ? `补偿 ${prefs.tagOffsetMs > 0 ? '+' : ''}${prefs.tagOffsetMs}ms` : '打轴设置'}
         </Button>
         <Popover className="popover lt-prefs-pop" offset={6} placement="bottom start">
-          <AriaDialog className="lt-prefs-dialog" aria-label="打轴偏好设置">
+          <AriaDialog className="lt-prefs-dialog" aria-label="打轴设置">
             <Heading slot="title" className="shift-title">
               打轴与画布偏好
             </Heading>
@@ -313,7 +313,7 @@ export function LyricsToolbar(props: {
                 min={28}
                 max={60}
                 value={prefs.stageFontSize}
-                helper="上下文行与注音字号随此值等比缩放"
+                helper="其他行和注音按比例缩放"
                 onCommit={(stageFontSize) => onUpdatePrefs({ stageFontSize })}
               />
               <div className="lt-fs-presets" role="group" aria-label="画布字号预设">
@@ -337,11 +337,11 @@ export function LyricsToolbar(props: {
               min={-500}
               max={500}
               value={prefs.tagOffsetMs}
-              helper="落点时间自动减去此值（消除人体反应/蓝牙延迟）"
+              helper="打点时间减去此值，抵消反应或蓝牙延迟"
               onCommit={(tagOffsetMs) => onUpdatePrefs({ tagOffsetMs })}
             />
             <Switch
-              label="按 F2 弹出注音框时自动暂停播放"
+              label="打开注音框（F2）时暂停播放"
               checked={prefs.pauseOnRubyPopover}
               onChange={(pauseOnRubyPopover) => onUpdatePrefs({ pauseOnRubyPopover })}
             />

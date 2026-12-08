@@ -177,7 +177,7 @@ export function LinePane(props: {
                   !session.supportsCommand('lyrics.clearBranchTiming')
                 }
               >
-                清除全部时间戳（保留文本与分段）…
+                清除全部时间…
               </MenuItem>
             )}
             {isPrimary ? (

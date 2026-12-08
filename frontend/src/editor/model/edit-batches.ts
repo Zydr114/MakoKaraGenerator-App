@@ -11,8 +11,8 @@ export function editBatches<T>(edits: readonly T[], size = EDIT_BATCH_SIZE): T[]
   return batches;
 }
 
-/** 确认框里的历史说明：一批时“记一条历史，可以一次撤销”，多批时写明批数。 */
+/** 确认框里的撤销说明：一批时“可一次撤销”，多批时写明批数与逐批撤销。 */
 export function batchHistoryText(count: number, size = EDIT_BATCH_SIZE): string {
   const batches = Math.ceil(count / size);
-  return batches <= 1 ? '记一条历史，可以一次撤销' : `超过 ${size} 条，将分 ${batches} 批提交，每批一条历史`;
+  return batches <= 1 ? '可一次撤销' : `超过 ${size} 条，将分 ${batches} 批提交，需逐批撤销`;
 }

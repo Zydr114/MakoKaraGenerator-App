@@ -101,9 +101,9 @@ function AddBranchForm(props: { session: EditorSession; onDone: (branchId?: stri
     <div className="branch-add" role="group" aria-label="添加翻译来源">
       <div className="g2">
         <TextField label="新来源名称" value={name} error={name.trim() ? undefined : '名称不能为空'} onChange={setName} onEnter={() => void submit()} autoFocus />
-        <TextField label="新来源语言（可留空）" value={language} helper="例如 zh-Hans、en" onChange={setLanguage} onEnter={() => void submit()} />
+        <TextField label="新来源语言（选填）" value={language} helper="例如 zh-Hans、en" onChange={setLanguage} onEnter={() => void submit()} />
       </div>
-      <p className="hint">新来源是空的，时间策略为“跟随主歌词”。添加后可以导入或粘贴歌词，再关联到主歌词。</p>
+      <p className="hint">新来源默认跟随主歌词显示，添加后导入或粘贴歌词即可。</p>
       <div className="btnrow">
         <span className="spacer" />
         <Button variant="text" size="sm" isDisabled={busy} onPress={() => props.onDone()}>
@@ -147,7 +147,7 @@ function BranchForm(props: { session: EditorSession; branch: LyricBranchSummary;
   const remove = async () => {
     const ok = await confirmAction({
       headline: `删除来源「${branch.name}」？`,
-      description: branch.lineCount > 0 ? `它的 ${branch.lineCount} 行歌词会一起删除。可以撤销。` : '这个来源是空的。可以撤销。',
+      description: branch.lineCount > 0 ? `其中的 ${branch.lineCount} 行歌词会一起删除，可撤销。` : '这个来源没有歌词，可撤销。',
       confirmText: '删除',
       danger: true,
     });
@@ -162,7 +162,7 @@ function BranchForm(props: { session: EditorSession; branch: LyricBranchSummary;
       <h4>来源设置</h4>
       <div className="g2">
         <TextField label="名称" value={name} error={name.trim() ? undefined : '名称不能为空'} disabled={!canConfigure} onChange={setName} onEnter={() => void save()} />
-        <TextField label="语言（可留空）" value={language} helper="例如 ja、zh-Hans、en" disabled={!canConfigure} onChange={setLanguage} onEnter={() => void save()} />
+        <TextField label="语言（选填）" value={language} helper="例如 ja、zh-Hans、en" disabled={!canConfigure} onChange={setLanguage} onEnter={() => void save()} />
       </div>
       <Select
         label="角色"
@@ -201,6 +201,6 @@ function BranchForm(props: { session: EditorSession; branch: LyricBranchSummary;
 
 const TIMING_MODE_HINT: Record<LyricBranchTimingMode, string> = {
   independent: '每行用自己的时间显示。',
-  followPrimary: '关联了主歌词的行跟随那一句显示；没有关联的行用自己的时间。',
-  none: '没有时间，由画面编排决定是否显示。',
+  followPrimary: '已关联的行随主歌词显示，未关联的行用自己的时间。',
+  none: '不使用时间，由画面编排决定何时显示。',
 };

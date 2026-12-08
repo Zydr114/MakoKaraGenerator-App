@@ -125,7 +125,7 @@ export function FullTextQuickEdit(props: {
 
       const parts: string[] = [];
       if (diff.stats.hasTextChanges) {
-        parts.push(`已应用全文修改（保留 ${preservedCount} 个词元时间，重置 ${resetCount} 个）`);
+        parts.push(`已应用修改，保留 ${preservedCount} 个词元时间，重置 ${resetCount} 个`);
       }
       if (rubyUpdates > 0) {
         parts.push(`同步 ${rubyUpdates} 处注音`);
@@ -197,7 +197,7 @@ export function FullTextQuickEdit(props: {
             spellCheck={false}
             wrap="off"
             aria-label="全文歌词编辑器"
-            placeholder="每行一句歌词，应用后自动对齐 LCS 保留未改动词元的时间戳与注音…"
+            placeholder="每行一句歌词，未改动的部分会保留时间和注音"
             onChange={(e) => setDraft(e.target.value)}
             onScroll={syncScroll}
             onKeyDown={onKeyDown}
@@ -205,14 +205,14 @@ export function FullTextQuickEdit(props: {
         </div>
 
         {showDiffPanel && (
-          <aside className="qe-diff-side" aria-label="Diff 变更预览">
+          <aside className="qe-diff-side" aria-label="变更预览">
             <div className="qe-diff-head">
-              <strong>LCS 对齐变更预览</strong>
-              <span className="faint small">未改动行与词元将无损保留时间戳与注音</span>
+              <strong>变更预览</strong>
+              <span className="faint small">未改动的部分保留时间和注音</span>
             </div>
             <div className="qe-diff-list">
               {changedRows.length === 0 && diff.removedLines.length === 0 ? (
-                <p className="faint small qe-diff-empty">正文尚未改动。直接编辑左侧文本，按 Ctrl+Enter 或点击右上角应用。</p>
+                <p className="faint small qe-diff-empty">还没有改动。编辑左侧文本后按 Ctrl+Enter 应用。</p>
               ) : (
                 <>
                   {changedRows.map((row) => (

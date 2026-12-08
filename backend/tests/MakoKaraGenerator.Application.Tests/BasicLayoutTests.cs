@@ -3,7 +3,6 @@ using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.Rendering;
-using MakoKaraGenerator.Rendering.Skia;
 
 namespace MakoKaraGenerator.Application.Tests;
 
@@ -66,14 +65,6 @@ public sealed class BasicLayoutTests
             if (selected.Contains(clip.LineIds[0]))
                 Assert.Equal(BasicLayoutPreset.KaraokeDouble, BasicLayoutOperation.Recognize(preview.Result.LyricPresentation, clip.ContainerId));
             else Assert.Equal(ExclusiveDisplayFixture.CenterId, clip.ContainerId);
-        }
-        using var renderer = new SkiaRenderPipeline();
-        foreach (var line in source.Lyrics.Lines.Where(line => !selected.Contains(line.Id)))
-        {
-            long time = line.Time!.Value.StartUs + 1_000_000;
-            using var before = renderer.Render(RenderRequest.At(ProjectSnapshot.FromProject(source), time));
-            using var after = renderer.Render(RenderRequest.At(ProjectSnapshot.FromProject(preview.Result), time));
-            Assert.True(before.PixelMemory.Span.SequenceEqual(after.PixelMemory.Span));
         }
         workspace.Execute(ProjectCommand.Create("scene.preset", _ => preview.Result));
         Assert.Equal(1, workspace.History.UndoCount);
@@ -230,19 +221,6 @@ public sealed class BasicLayoutTests
         var before = LyricDisplayScheduleBuilder.Build(source.Lyrics.PrimaryBranch!, sourceProgram, source.LyricPresentation);
         var after = LyricDisplayScheduleBuilder.Build(source.Lyrics.PrimaryBranch!, resultProgram, preview.Result.LyricPresentation);
         Assert.Equal(sourceProgram.Clips.Single().LineIds, resultProgram.Clips.First().ScheduleContext!.LineIds);
-        using var renderer = new SkiaRenderPipeline();
-        foreach (long time in new long[] { 0, 500_000, 1_000_000, 3_500_000, 4_500_000, 5_100_000, 5_900_000, 6_000_000, 8_500_000, 9_999_999 })
-        {
-            var oldFrame = renderer.GetSceneFrame(ProjectSnapshot.FromProject(source), time);
-            var newFrame = renderer.GetSceneFrame(ProjectSnapshot.FromProject(preview.Result), time);
-            foreach (var sample in oldFrame.Lines.Where(item => item.Branch.Id == "primary" && item.Frame.Line!.Id != "line-2"))
-            {
-                var current = newFrame.Lines.Single(item => item.Frame.Line!.Id == sample.Frame.Line!.Id);
-                Assert.Equal(sample.ParentNodeId, current.ParentNodeId);
-                Assert.Equal(sample.Placement, current.Placement);
-                Assert.Equal(sample.Geometry!.Corners(), current.Geometry!.Corners());
-            }
-        }
         foreach (var occurrence in before.Where(item => item.Line.Id != "line-2"))
         {
             var current = after.Single(item => item.Line.Id == occurrence.Line.Id);
@@ -280,14 +258,6 @@ public sealed class BasicLayoutTests
         var newSchedule = LyricDisplayScheduleBuilder.Build(source.Lyrics.PrimaryBranch!, preview.Result.LyricPresentation.FindProgram("primary")!, preview.Result.LyricPresentation);
         Assert.Equal(oldSchedule.Where(item => item.Line.Id != "line-1").Select(item => (item.Line.Id, item.SlotIndex, item.RevealTimeUs, item.HideTimeUs)),
             newSchedule.Where(item => item.Line.Id != "line-1").Select(item => (item.Line.Id, item.SlotIndex, item.RevealTimeUs, item.HideTimeUs)));
-        using var renderer = new SkiaRenderPipeline();
-        foreach (long time in new long[] { 0, 1_000_000, 2_500_000, 3_800_000, 4_000_000, 6_500_000, 9_500_000 })
-        {
-            var before = renderer.GetSceneFrame(ProjectSnapshot.FromProject(source), time).Lines.Where(item => item.Branch.Id == "primary" && item.Frame.Line!.Id != "line-1").ToArray();
-            var after = renderer.GetSceneFrame(ProjectSnapshot.FromProject(preview.Result), time).Lines.Where(item => item.Branch.Id == "primary" && item.Frame.Line!.Id != "line-1").ToArray();
-            Assert.Equal(before.Select(item => item.Frame.Line!.Id), after.Select(item => item.Frame.Line!.Id));
-            Assert.Equal(before.Select(item => item.Geometry!.Corners()), after.Select(item => item.Geometry!.Corners()));
-        }
         using TemporaryDirectory directory = new();
         ProjectStore.Save(preview.Result, directory.Path);
         Assert.Equal(preview.Result, ProjectStore.Load(directory.Path).Project);

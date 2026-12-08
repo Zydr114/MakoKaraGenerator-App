@@ -10,6 +10,8 @@ using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
+// Mutates process-wide PATH and MAKO_BACKEND_FFMPEG_PATH; shares the process-environment collection.
+[Collection("ProcessEnvironment")]
 public sealed class BackendServerControlTests
 {
     [Fact]

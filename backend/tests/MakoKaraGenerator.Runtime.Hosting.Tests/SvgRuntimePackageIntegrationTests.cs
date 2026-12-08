@@ -12,7 +12,7 @@ namespace MakoKaraGenerator.Runtime.Hosting.Tests;
 
 public sealed class SvgRuntimePackageIntegrationTests
 {
-    [Theory]
+    [SkippableTheory]
     [Trait("Category", "GpuSmoke")]
     [InlineData("path", false)] [InlineData("path", true)]
     [InlineData("gradient-clip-use", false)] [InlineData("gradient-clip-use", true)]
@@ -20,7 +20,7 @@ public sealed class SvgRuntimePackageIntegrationTests
     [InlineData("filter", false)] [InlineData("filter", true)]
     public async Task 四类真实v3SVG包由Declare到RuntimeFactory及Vulkan产生有限像素(string kind, bool atlas)
     {
-        if (!SvgRuntimePackageFixture.GpuRequested) return;
+        Skip.If(!SvgRuntimePackageFixture.GpuRequested, SvgRuntimePackageFixture.GpuSkipReason);
         using TemporaryDirectory temp = new(); using FfmpegVideoFrameProvider videos = new();
         var package = SvgRuntimePackageFixture.Package(kind, atlas);
         var snapshot = SvgRuntimePackageFixture.Snapshot(package);
@@ -33,12 +33,12 @@ public sealed class SvgRuntimePackageIntegrationTests
         Assert.DoesNotContain(frame.DiagnosticSnapshot.ReadAll(), entry => entry.Diagnostic.Diagnostic.Severity == DiagnosticSeverity.Error);
     }
 
-    [Theory]
+    [SkippableTheory]
     [Trait("Category", "GpuSmoke")]
     [InlineData(false)] [InlineData(true)]
     public async Task 真实固定SVG在乱序重复导出重开和取消恢复后逐字节一致(bool atlas)
     {
-        if (!SvgRuntimePackageFixture.GpuRequested) return;
+        Skip.If(!SvgRuntimePackageFixture.GpuRequested, SvgRuntimePackageFixture.GpuSkipReason);
         using TemporaryDirectory temp = new(); using FfmpegVideoFrameProvider videos = new();
         var snapshot = SvgRuntimePackageFixture.Snapshot(SvgRuntimePackageFixture.Package("gradient-clip-use", atlas));
         var compiler = Compiler(temp.FilePath("cache")); var factory = Factory(compiler, videos);
@@ -72,12 +72,12 @@ public sealed class SvgRuntimePackageIntegrationTests
         Assert.Equal(expected[1_250_000], surviving.PixelMemory.ToArray());
     }
 
-    [Theory]
+    [SkippableTheory]
     [Trait("Category", "GpuSmoke")]
     [InlineData(false)] [InlineData(true)]
     public async Task 相同包逻辑身份的SVG字节修订各自持有资源关闭旧会话不破坏新会话(bool atlas)
     {
-        if (!SvgRuntimePackageFixture.GpuRequested) return;
+        Skip.If(!SvgRuntimePackageFixture.GpuRequested, SvgRuntimePackageFixture.GpuSkipReason);
         using TemporaryDirectory temp = new(); using FfmpegVideoFrameProvider videos = new();
         var oldPackage = SvgRuntimePackageFixture.Package("path", atlas);
         var newPackage = SvgRuntimePackageFixture.Package("path", atlas,
@@ -98,12 +98,12 @@ public sealed class SvgRuntimePackageIntegrationTests
         Assert.Equal(current.PixelMemory.ToArray(), surviving.PixelMemory.ToArray());
     }
 
-    [Theory]
+    [SkippableTheory]
     [Trait("Category", "GpuSmoke")]
     [InlineData(false)] [InlineData(true)]
     public async Task 生产整体Tint只乘一次且native失败属于真实作者并可恢复同会话(bool atlas)
     {
-        if (!SvgRuntimePackageFixture.GpuRequested) return;
+        Skip.If(!SvgRuntimePackageFixture.GpuRequested, SvgRuntimePackageFixture.GpuSkipReason);
         using TemporaryDirectory temp = new(); using FfmpegVideoFrameProvider videos = new();
         var package = SvgRuntimePackageFixture.Package("overlap", atlas);
         var snapshot = SvgRuntimePackageFixture.Snapshot(package, new { alpha = .5, red = .5, failAtUs = SvgRuntimePackageFixture.FailureTimeUs });
@@ -142,12 +142,12 @@ public sealed class SvgRuntimePackageIntegrationTests
         Assert.All(frame.PixelMemory.ToArray(), value => Assert.Equal(0, value)); Assert.Equal(0, compiler.CompilationCount);
     }
 
-    [Theory]
+    [SkippableTheory]
     [Trait("Category", "GpuSmoke")]
     [InlineData(false)] [InlineData(true)]
     public async Task 固定SVG准备像素超预算失败后同组合根可打开健康新会话(bool atlas)
     {
-        if (!SvgRuntimePackageFixture.GpuRequested) return;
+        Skip.If(!SvgRuntimePackageFixture.GpuRequested, SvgRuntimePackageFixture.GpuSkipReason);
         using TemporaryDirectory temp = new(); using FfmpegVideoFrameProvider videos = new();
         string kind = atlas ? "path" : "image";
         var package = SvgRuntimePackageFixture.Package(kind, atlas);

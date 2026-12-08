@@ -22,6 +22,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../MakoKaraGenerator.TestSupport/MakoKaraGenerator.TestSupport.csproj" />
+    <ProjectReference Include="../MakoKaraGenerator.TestSupport.Rendering/MakoKaraGenerator.TestSupport.Rendering.csproj" />
     <None Include="../MakoKaraGenerator.Backend.Worker.Tests/Fixtures/AudioPreparationBaseline/m4a*.input;../MakoKaraGenerator.Backend.Worker.Tests/Fixtures/AudioPreparationBaseline/ogg*.input"
           Link="Fixtures/AudioPreparationBaseline/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

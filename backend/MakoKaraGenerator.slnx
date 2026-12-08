@@ -1,8 +1,4 @@
 <Solution>
-  <Folder Name="/samples/" />
-  <Folder Name="/samples/TechnicalSpike/">
-    <Project Path="samples/TechnicalSpike/MakoKaraGenerator.Spike.csproj" />
-  </Folder>
   <Folder Name="/src/">
     <Project Path="src/MakoKaraGenerator.Application/MakoKaraGenerator.Application.csproj" />
     <Project Path="src/MakoKaraGenerator.Backend.Hosting/MakoKaraGenerator.Backend.Hosting.csproj" />

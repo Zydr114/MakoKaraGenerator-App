@@ -29,12 +29,12 @@
     因此一个测试项目覆盖这三者。
   -->
   <ItemGroup>
+    <ProjectReference Include="../../src/MakoKaraGenerator.Application/MakoKaraGenerator.Application.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Core/MakoKaraGenerator.Core.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Backend.Rendering/MakoKaraGenerator.Backend.Rendering.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Text/MakoKaraGenerator.Text.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Rendering.Abstractions/MakoKaraGenerator.Rendering.Abstractions.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Rendering.Skia/MakoKaraGenerator.Rendering.Skia.csproj" />
-    <ProjectReference Include="../../samples/TechnicalSpike/MakoKaraGenerator.Spike.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Scripting/MakoKaraGenerator.Scripting.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Scripting.Compiler/MakoKaraGenerator.Scripting.Compiler.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Media/MakoKaraGenerator.Media.csproj" />

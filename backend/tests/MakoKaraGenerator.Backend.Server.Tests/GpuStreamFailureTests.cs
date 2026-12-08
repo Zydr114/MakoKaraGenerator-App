@@ -4,8 +4,8 @@ using MakoKaraGenerator.Backend.Hosting;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-// Mutates process-wide MAKO_PREVIEW_TRANSPORT; must not race other transport tests.
-[Collection("Env-MAKO_PREVIEW_TRANSPORT")]
+// Mutates process-wide MAKO_PREVIEW_TRANSPORT; shares the process-environment collection.
+[Collection("ProcessEnvironment")]
 public sealed class GpuStreamFailureTests : PreviewTransportTestBase
 {
     [Fact]

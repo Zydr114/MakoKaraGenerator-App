@@ -18,6 +18,7 @@ internal static class SvgRuntimePackageFixture
     internal const string InstanceId = "svg-runtime";
     internal const string ExportId = "svg";
     internal const long FailureTimeUs = 750_000;
+    internal const string GpuSkipReason = "GPU smoke tests require MAKO_GPU_SMOKE=1.";
     internal static bool GpuRequested => string.Equals(Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE"), "1", StringComparison.Ordinal);
 
     internal static Affine2 Placement(long timeUs)

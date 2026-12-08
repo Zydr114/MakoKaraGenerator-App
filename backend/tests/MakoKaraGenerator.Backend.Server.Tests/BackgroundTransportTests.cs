@@ -7,7 +7,7 @@ using MakoKaraGenerator.Core.Projects;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class BackgroundTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task HTTP背景上传编辑撤销重做未保存图片读取和保存重开资源授权一致()

@@ -8,7 +8,7 @@ using MakoKaraGenerator.Core.Persistence;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class AnalysisTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task 分析HTTP回执断连任务继续且规范数字结果RangeHEAD缓存跨client拒绝()
@@ -51,23 +51,5 @@ public sealed partial class PreviewTransportTests
         using HttpResponseMessage stale = await f.Http.PostAsJsonAsync(route, new AnalysisJobRequest("1", f.Metadata()), Json); await Error(stale, HttpStatusCode.Conflict, BackendErrorCode.RevisionConflict);
         using HttpResponseMessage path = await f.Http.PostAsJsonAsync(route, new { expectedRevision = "0", path = "/tmp/audio.wav", metadata = f.Metadata() }, Json); await Error(path, HttpStatusCode.BadRequest, BackendErrorCode.InvalidRequest);
         Assert.Equal(0, f.Analyzer.Calls);
-    }
-    private static byte[] AnalysisWave()
-    {
-        using MemoryStream stream = new(); using BinaryWriter writer = new(stream);
-        writer.Write("RIFF"u8); writer.Write(164); writer.Write("WAVEfmt "u8); writer.Write(16); writer.Write((short)1); writer.Write((short)1);
-        writer.Write(8000); writer.Write(16000); writer.Write((short)2); writer.Write((short)16); writer.Write("data"u8); writer.Write(128); writer.Write(new byte[128]); return stream.ToArray();
-    }
-    private sealed class AnalysisExecutor : IBackendAnalysisExecutor
-    {
-        internal readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously); internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal CancellationToken Token; internal int Calls; internal byte[]? Canonical; internal string? Path; internal string? AudioProfile;
-        public void ValidateInput(BackendAudioAnalysisGrant grant) { }
-        public Task<BackendAnalysisCapabilities> ProbeAsync(CancellationToken cancellationToken = default) => Task.FromResult(new BackendAnalysisCapabilities(true, true));
-        public async Task<byte[]> ExecuteAsync(BackendAudioAnalysisGrant grant, IProgress<BackendAnalysisProgressDto>? progress = null, CancellationToken cancellationToken = default)
-        {
-            Calls++; Token = cancellationToken; Path = grant.Path; AudioProfile = grant.AudioProfile; Entered.TrySetResult(); progress?.Report(new("decoding", "384", null, "8000")); await Release.Task.WaitAsync(cancellationToken);
-            Canonical = AudioAnalysisJson.Encode(new(grant.Sha256, new string('b', 64), 384, [new(0, .1234567890123456, .5, .25, .8)])); return Canonical;
-        }
     }
 }

@@ -10,7 +10,7 @@ using MakoKaraGenerator.Core.Projects;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class G20BNodeTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task G20B真实HTTP创建三类节点复制闭包单步历史并保存关闭重开()
@@ -267,62 +267,6 @@ public sealed partial class PreviewTransportTests
             foreach (ProjectOrchestrationNodeDto node in model.Nodes)
                 if (node.ParentId is not null && ids.Contains(node.ParentId)) ids.Add(node.Id);
             if (ids.Count == before) return ids;
-        }
-    }
-
-    private static OrchestrationStructureCommandResultDto NodeResult(ProjectCommandResponse result, string operation, int count)
-    {
-        Assert.True(result.Changed); Assert.NotNull(result.StructureResult);
-        OrchestrationStructureCommandResultDto structure = result.StructureResult;
-        Assert.Equal(operation, structure.Operation); Assert.True(structure.Changed);
-        Assert.NotNull(structure.NodeId); Assert.NotNull(structure.CreatedNodeIds);
-        Assert.Equal(count, structure.CreatedNodeIds.Length);
-        Assert.Equal(structure.NodeId, structure.CreatedNodeIds[0]);
-        Assert.Equal(count, structure.CreatedNodeIds.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(["orchestration", "renderInputs"], result.ChangeSet.Areas);
-        return structure;
-    }
-
-    private static async Task<JobResponse> NodeTerminal(Fixture f, HttpResponseMessage response)
-    {
-        Assert.True(response.StatusCode == HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
-        JobResponse accepted = (await response.Content.ReadFromJsonAsync<JobResponse>(Json))!;
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(45));
-        while (true)
-        {
-            JobResponse current = (await f.Http.GetFromJsonAsync<JobResponse>("/api/v1/jobs/" + accepted.JobId, Json, timeout.Token))!;
-            if (current.State is "succeeded" or "failed" or "cancelled")
-            { Assert.True(current.State == "succeeded", current.Error?.ToString()); return current; }
-            await Task.Delay(10, timeout.Token);
-        }
-    }
-
-    private sealed class NodeHttpHarness(Fixture fixture, string? sessionId = null)
-    {
-        internal string Path { get; } = "/api/v1/project-sessions/" + (sessionId ?? fixture.Project.ProjectSessionId);
-        internal string Revision { get; set; } = "0";
-        internal async Task<ProjectOrchestrationResponse> Read() => await ReadAt(Revision);
-        internal async Task<ProjectOrchestrationResponse> ReadAt(string revision) => (await fixture.Http.GetFromJsonAsync<ProjectOrchestrationResponse>(Path + "/orchestration?expectedRevision=" + revision, Json))!;
-        internal Task<HttpResponseMessage> Post(ProjectCommandDto command, string revision, RequestMetadataDto? metadata = null)
-        {
-            metadata ??= fixture.Metadata();
-            return fixture.Http.PostAsJsonAsync(Path + "/commands", new ProjectCommandRequest(revision, command, metadata.RequestId, metadata.HostInstanceId, metadata.ValidUntilUtc), Json);
-        }
-        internal async Task<ProjectCommandResponse> Send(ProjectCommandDto command)
-        {
-            using HttpResponseMessage response = await Post(command, Revision);
-            Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-            ProjectCommandResponse result = (await response.Content.ReadFromJsonAsync<ProjectCommandResponse>(Json))!;
-            Assert.Equal(Revision, result.PreviousRevision);
-            if (result.Changed) Assert.Equal((int.Parse(Revision, CultureInfo.InvariantCulture) + 1).ToString(CultureInfo.InvariantCulture), result.ProjectRevision);
-            Revision = result.ProjectRevision; return result;
-        }
-        internal async Task Reject(ProjectCommandDto command, HttpStatusCode status, BackendErrorCode code, string? failureCode = null)
-        {
-            using HttpResponseMessage response = await Post(command, Revision);
-            Assert.True(response.StatusCode == status, await response.Content.ReadAsStringAsync());
-            BackendErrorResponse error = (await response.Content.ReadFromJsonAsync<BackendErrorResponse>(Json))!;
-            Assert.Equal(code, error.Code); Assert.Equal(failureCode, error.FailureCode);
         }
     }
 }

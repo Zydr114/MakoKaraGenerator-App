@@ -11,7 +11,7 @@ using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class BasicMediaTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task 真HTTP真实Worker替换坏源无音轨原子失败且双音轨只准备首轨()
@@ -223,81 +223,5 @@ public sealed partial class PreviewTransportTests
         Assert.Equal(original, f.Project.AudioAssetId);
         ProjectHistoryResponse history = (await f.Http.GetFromJsonAsync<ProjectHistoryResponse>(route + "/history", Json))!;
         Assert.Equal("0", history.ProjectRevision); Assert.Equal(0, history.UndoCount);
-    }
-
-    private static ProjectCommandRequest BasicMediaRequest(Fixture f, string revision, ProjectCommandDto command)
-    {
-        RequestMetadataDto metadata = f.Metadata();
-        return new(revision, command, metadata.RequestId, metadata.HostInstanceId, metadata.ValidUntilUtc);
-    }
-    private static async Task<ProjectCommandResponse> BasicMediaCommand(Fixture f, string revision, ProjectCommandDto command)
-    {
-        using HttpResponseMessage response = await f.Http.PostAsJsonAsync("/api/v1/project-sessions/" + f.Project.ProjectSessionId + "/commands", BasicMediaRequest(f, revision, command), Json);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ProjectCommandResponse>(Json))!;
-    }
-    private static async Task<StoredAsset> BasicUpload(Fixture f, string name, byte[] bytes)
-    {
-        using ByteArrayContent content = new(bytes); content.Headers.ContentType = new("audio/wav");
-        using HttpRequestMessage request = new(HttpMethod.Post, "/api/v1/assets"); request.Content = content;
-        RequestMetadataDto metadata = f.Metadata();
-        request.Headers.Add("X-Mako-Asset-Name", name);
-        request.Headers.Add("X-Mako-Request-Id", metadata.RequestId);
-        request.Headers.Add("X-Mako-Host-Instance-Id", metadata.HostInstanceId);
-        request.Headers.Add("X-Mako-Valid-Until-Utc", metadata.ValidUntilUtc!.Value.ToString("O", CultureInfo.InvariantCulture));
-        using HttpResponseMessage response = await f.Http.SendAsync(request);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        AssetResponse asset = (await response.Content.ReadFromJsonAsync<AssetResponse>(Json))!;
-        return f.Resources.GetAuthorized(f.Client.ClientId, asset.AssetId);
-    }
-    private static async Task<JobResponse> BasicMediaTerminal(Fixture f, JobResponse job)
-    {
-        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
-        do
-        {
-            job = (await f.Http.GetFromJsonAsync<JobResponse>("/api/v1/jobs/" + job.JobId, Json, deadline.Token))!;
-            if (job.State is "succeeded" or "failed" or "cancelled") { Assert.Equal("succeeded", job.State); return job; }
-            await Task.Delay(10, deadline.Token);
-        } while (true);
-    }
-    private static async Task<ProjectWaveformResponse> AssertBasicWaveform(Fixture f, string route, LoadedWaveform expected)
-    {
-        ProjectWaveformResponse metadata = (await f.Http.GetFromJsonAsync<ProjectWaveformResponse>(route + "/waveform", Json))!;
-        Assert.True(metadata.Available); Assert.Equal(expected.Peaks.SampleCount.ToString(CultureInfo.InvariantCulture), metadata.SampleCount);
-        Assert.Equal(expected.Peaks.LevelCount, metadata.Levels!.Length);
-        foreach (WaveformLevelDto level in metadata.Levels)
-        {
-            byte[] bytes = await f.Http.GetByteArrayAsync(route + "/waveform/peaks?waveformId=" + metadata.WaveformId + "&level=" + level.Level + "&start=0&count=" + level.BucketCount);
-            Assert.Equal(level.BucketCount * 8, bytes.Length);
-            for (int index = 0; index < level.BucketCount; index++)
-            {
-                PeakRange peak = expected.Peaks.GetBucketPeak(level.Level, index);
-                Assert.Equal(BitConverter.SingleToInt32Bits(peak.Min), BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(index * 8)));
-                Assert.Equal(BitConverter.SingleToInt32Bits(peak.Max), BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(index * 8 + 4)));
-            }
-        }
-        return metadata;
-    }
-    private static (byte[] Bytes, LoadedWaveform Waveform) BasicWave(int rate, int sampleCount, int frequency)
-    {
-        short[] pcm = [.. Enumerable.Range(0, sampleCount).Select(index => (short)(Math.Sin(index * frequency * 2d * Math.PI / rate) * 20000))];
-        using MemoryStream stream = new(); using BinaryWriter writer = new(stream);
-        writer.Write("RIFF"u8); writer.Write(36 + sampleCount * 2); writer.Write("WAVEfmt "u8); writer.Write(16); writer.Write((short)1); writer.Write((short)1);
-        writer.Write(rate); writer.Write(rate * 2); writer.Write((short)2); writer.Write((short)16); writer.Write("data"u8); writer.Write(sampleCount * 2);
-        foreach (short value in pcm) writer.Write(value);
-        var peaks = WaveformPeakPyramid.Build(pcm.Select(value => value / 32768f).ToArray(), rate);
-        return (stream.ToArray(), new(new(peaks.DurationUs, rate, 1, "pcm_s16le", "wav"), peaks));
-    }
-    private static async Task BasicFfmpeg(string[] arguments)
-    {
-        ProcessStartInfo start = new(TestMediaToolPaths.Ffmpeg) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
-        foreach (string argument in arguments) start.ArgumentList.Add(argument);
-        using Process process = Process.Start(start)!;
-        Task<string> error = process.StandardError.ReadToEndAsync();
-        Task<string> output = process.StandardOutput.ReadToEndAsync();
-        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
-        try { await process.WaitForExitAsync(deadline.Token); }
-        finally { if (!process.HasExited) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync(CancellationToken.None); } }
-        Assert.True(process.ExitCode == 0, await error); _ = await output;
     }
 }

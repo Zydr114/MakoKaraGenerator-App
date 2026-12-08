@@ -9,7 +9,7 @@ using MakoKaraGenerator.Core.Lyrics;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class BranchCommandsTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task HTTP来源新增配置删除返回真实选择且语言显式空清除()

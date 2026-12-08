@@ -5,7 +5,7 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class PreviewTransportReclamationTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task 同一Server四十次真正新登记按过期配额回收旧access与resume均拒绝()

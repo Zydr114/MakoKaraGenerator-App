@@ -12,7 +12,7 @@ using MakoKaraGenerator.Core.Time;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class BasicStyleClipTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task 真实HTTP完整片段成员扩缩拆合回执重试单次历史及静态解释()

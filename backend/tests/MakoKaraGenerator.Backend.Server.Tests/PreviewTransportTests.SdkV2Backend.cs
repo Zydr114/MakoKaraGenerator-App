@@ -16,7 +16,7 @@ using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class PreviewTransportSdkV2BackendTests : PreviewTransportTestBase
 {
     [Theory]
     [InlineData(false)]
@@ -214,13 +214,6 @@ public sealed partial class PreviewTransportTests
     {
         // Record equality compares closure arrays by reference; compare every wire field and nested value.
         Assert.Equal(JsonSerializer.Serialize(expected, Json), JsonSerializer.Serialize(actual, Json));
-    }
-
-    private static BackendRenderBackendConfiguration SdkV2GpuDevices()
-    {
-        BackendRenderBackendConfiguration configuration = new(new WorkerProcessOptions("missing-worker"), "vulkan");
-        configuration.ConfigureGpuStreamDevice(_ => Task.FromResult(new RenderBackendDeviceInfoDto("fixture", "device", "driver", "1.3")));
-        return configuration;
     }
 
     private static async Task<PreviewSourceDto> SdkV2AuthorSourceAsync(Fixture fixture)

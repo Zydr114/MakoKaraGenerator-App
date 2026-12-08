@@ -5,7 +5,7 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class PresetApplicationPreviewTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task G16候选试看严格拒绝过期工程修订和重复目标且不创建会话()

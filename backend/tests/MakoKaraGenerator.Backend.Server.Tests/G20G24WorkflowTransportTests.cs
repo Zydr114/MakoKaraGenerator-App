@@ -11,7 +11,7 @@ using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class G20G24WorkflowTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task G20G24真实HTTP完整编排编辑实际Worker动画几何像素及保存重开闭环()

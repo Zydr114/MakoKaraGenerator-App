@@ -4,7 +4,9 @@ using MakoKaraGenerator.Backend.Hosting;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+// Mutates process-wide MAKO_PREVIEW_TRANSPORT; must not race other transport tests.
+[Collection("Env-MAKO_PREVIEW_TRANSPORT")]
+public sealed class GpuStreamFailureTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task Consumer_failure_requires_claimed_exact_identity_and_terminates_only_owned_worker_without_reopening_quota()

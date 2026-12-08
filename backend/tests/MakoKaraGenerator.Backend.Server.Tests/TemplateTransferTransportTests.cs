@@ -13,7 +13,7 @@ using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class TemplateTransferTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task HTTP完整字体包归档采用原包内容预算并保持导入导出全部字体字节()
@@ -41,26 +41,6 @@ public sealed partial class PreviewTransportTests
         var restored = Assert.Single(await StyleTemplateTransfer.ReadArchiveAsync(archive));
         Assert.Equal(package.Revision, Assert.Single(restored.Packages).Revision);
         Assert.Equal(font, restored.Packages[0].Files.Single(file => file.Role == "font").Content.ToArray());
-    }
-
-    private static async Task<TemplateImportPreflightResponse> TransferPreflight(Fixture f, byte[] bytes)
-    {
-        var asset = await f.Resources.UploadAsync(f.Client.ClientId, "templates.mktpl", "application/octet-stream", new MemoryStream(bytes));
-        using var response = await f.Http.PostAsJsonAsync(TemplateRoot + "/personal/imports/preflight", new TemplateImportPreflightRequest(asset.AssetId, f.Metadata()), Json);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<TemplateImportPreflightResponse>(Json))!;
-    }
-    private static async Task<byte[]> TransferBytes(IEnumerable<StyleTemplate> templates)
-    {
-        using TemporaryDirectory temporary = new(); string path = temporary.FilePath("source.mktpl");
-        await StyleTemplateTransfer.WriteArchiveAsync(path, templates);
-        return await File.ReadAllBytesAsync(path);
-    }
-    private static async Task<TemplateArchiveExportResponse> TransferExport(Fixture f, string revision, string[] ids)
-    {
-        using var response = await f.Http.PostAsJsonAsync(TemplateRoot + "/personal/exports", new TemplateArchiveExportRequest(revision, ids, f.Metadata()), Json);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<TemplateArchiveExportResponse>(Json))!;
     }
 
     [Fact]

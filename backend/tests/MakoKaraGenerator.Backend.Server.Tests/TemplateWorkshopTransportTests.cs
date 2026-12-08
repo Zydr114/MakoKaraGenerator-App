@@ -4,7 +4,7 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class TemplateWorkshopTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task P3工坊选项提供原单双行目标绑定和三材质槽且不创建会话()

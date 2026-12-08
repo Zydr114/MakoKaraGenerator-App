@@ -6,7 +6,7 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class LeadInCommandsTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task 真实HTTP行内前奏编辑投影撤销重做与引用保护()

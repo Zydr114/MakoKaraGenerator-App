@@ -7,7 +7,7 @@ using MakoKaraGenerator.Backend.Hosting;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class LeadInEditingTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task 真实HTTP自动前奏预览应用保护内联样式与撤销重做()
@@ -72,12 +72,6 @@ public sealed partial class PreviewTransportTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("0", (await f.Projects.ReadSummaryAsync(f.Client.ClientId, f.Project.ProjectSessionId))!.ProjectRevision);
     }
-
-    private static LeadInStyleSpecDto InlineLeadInStyle { get; } = new(
-        new("InlinePrefix", "Auto", 10, 0, 0), "StayWithLine",
-        new("VolumeBars", 4, "Auto", .72, 48, .22, 3, .24, "Center", .38, [], null, "SilhouetteStyle"),
-        new("DiscreteSteps", "LeftToRight", 0, 1, 0, .67, .06, .67, 0, 18, "0", "0"),
-        new("Auto", null, 1), new(true, false));
 
     [Fact]
     public async Task 真实HTTP能力声明与接近64KiB内联SVG往返及413拒绝()

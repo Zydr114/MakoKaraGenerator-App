@@ -6,7 +6,7 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class ContentCommandsTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task HTTP十一内容设置命令真实读模型反馈及撤销重做保持一致()

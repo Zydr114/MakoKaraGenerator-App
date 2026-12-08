@@ -11,7 +11,7 @@ using MakoKaraGenerator.Core.Time;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class FileLyricsTransportTests : PreviewTransportTestBase
 {
     [Theory]
     [InlineData("lrc.plain", false)]

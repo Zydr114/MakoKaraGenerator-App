@@ -10,7 +10,7 @@ using MakoKaraGenerator.Core.Projects;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class ClipCommandsTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task 真实HTTP片段命令链精确推进修订并投影撤销重做()

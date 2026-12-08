@@ -10,7 +10,7 @@ using MakoKaraGenerator.Backend.Server;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class TemplatePreviewTransportTests : PreviewTransportTestBase
 {
     [Theory]
     [Trait("Category", "RequiresVulkan")]

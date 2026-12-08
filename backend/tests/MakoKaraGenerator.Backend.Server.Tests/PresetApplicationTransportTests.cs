@@ -10,7 +10,7 @@ using MakoKaraGenerator.Backend.Hosting;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class PresetApplicationTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task HTTP静态预设工程可创建公共预览并在实际PNG中反映分配与移除()
@@ -42,21 +42,6 @@ public sealed partial class PreviewTransportTests
         { Assert.Equal(HttpStatusCode.OK, removed.StatusCode); }
         byte[] restored = await CapturePreviewPng(f, "2");
         Assert.Equal(SHA256.HashData(baseline), SHA256.HashData(restored));
-    }
-
-    private static async Task<byte[]> CapturePreviewPng(Fixture f, string revision)
-    {
-        PreviewSessionRequest request = new(new("project", f.Project.ProjectSessionId, revision), new(320, 180), Metadata: f.Metadata());
-        using HttpResponseMessage createdResponse = await f.Http.PostAsJsonAsync("/api/v1/preview-sessions", request, Json);
-        Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
-        PreviewSessionResponse created = (await createdResponse.Content.ReadFromJsonAsync<PreviewSessionResponse>(Json))!;
-        using HttpResponseMessage accepted = await f.Http.PostAsJsonAsync(
-            $"/api/v1/preview-sessions/{created.PreviewId}/frame-requests", f.FrameRequest(created, 1, 0), Json);
-        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
-        PreviewSessionStateResponse ready = await f.WaitReady(created.PreviewId);
-        using HttpResponseMessage content = await f.Http.GetAsync(ready.Session.LatestFrame!.Content.ContentUrl);
-        Assert.Equal(HttpStatusCode.OK, content.StatusCode);
-        return await content.Content.ReadAsByteArrayAsync();
     }
 
     [Fact]

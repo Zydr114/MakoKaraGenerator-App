@@ -6,7 +6,7 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class OrchestrationPropertiesTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task 真实HTTP基础编排属性完整读回撤销无变化重做保存重开与拒绝()

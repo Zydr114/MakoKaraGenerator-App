@@ -7,7 +7,7 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class CompressedAnalysisTransportTests : PreviewTransportTestBase
 {
     [Theory]
     [InlineData(BackendAudioInputProfiles.Mp3)]
@@ -51,14 +51,5 @@ public sealed partial class PreviewTransportTests
         Assert.Equal([BackendAudioInputProfiles.Pcm16Wave], cap.AudioProfiles); Assert.Equal([BackendAudioInputProfiles.LegacyAnalysisSource], cap.SourceProfiles!);
         using HttpResponseMessage rejected = await f.Http.PostAsJsonAsync($"/api/v1/project-sessions/{f.Project.ProjectSessionId}/analysis-jobs", new AnalysisJobRequest("0", f.Metadata()), Json);
         await Error(rejected, HttpStatusCode.ServiceUnavailable, BackendErrorCode.TaskUnavailable); Assert.Equal(0, f.Analyzer.Calls);
-    }
-
-    private static byte[] CompressedCandidate(string profile)
-    {
-        if (profile == BackendAudioInputProfiles.Mp3)
-        { byte[] frame = new byte[417]; frame[0] = 255; frame[1] = 251; frame[2] = 144; return frame; }
-        byte[] flac = new byte[43]; "fLaC"u8.CopyTo(flac); flac[4] = 128; flac[7] = 34;
-        BinaryPrimitives.WriteUInt16BigEndian(flac.AsSpan(8), 16); BinaryPrimitives.WriteUInt16BigEndian(flac.AsSpan(10), 4096);
-        BinaryPrimitives.WriteUInt64BigEndian(flac.AsSpan(18), 48000UL << 44 | 1UL << 41 | 15UL << 36); return flac;
     }
 }

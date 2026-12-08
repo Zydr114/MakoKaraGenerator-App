@@ -8,7 +8,7 @@ using MakoKaraGenerator.Media;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class PreviewTransportWaveformTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task WaveformHTTP完整窗口保持峰值位模式且HEAD与条件读取沿安全响应头()

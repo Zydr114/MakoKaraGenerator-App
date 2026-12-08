@@ -9,7 +9,7 @@ using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class AnalysisAdoptionTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task HTTP显式采用查询历史清除与新分析profile接入且清除恢复旧profile()
@@ -133,16 +133,5 @@ public sealed partial class PreviewTransportTests
         using HttpResponseMessage same = await f.Http.PostAsJsonAsync(command, AnalysisCommand(f, "1", new("audio.analysis.apply", AnalysisJobId: job.JobId)), Json);
         Assert.Equal(HttpStatusCode.OK, same.StatusCode); Assert.False((await same.Content.ReadFromJsonAsync<ProjectCommandResponse>(Json))!.Changed);
         Assert.Equal(before, await f.Projects.ReadSummaryAsync(f.Client.ClientId, f.Project.ProjectSessionId));
-    }
-
-    private static ProjectCommandRequest AnalysisCommand(Fixture fixture, string revision, ProjectCommandDto command)
-    { RequestMetadataDto metadata = fixture.Metadata(); return new(revision, command, metadata.RequestId, metadata.HostInstanceId, metadata.ValidUntilUtc); }
-    private static async Task<JobResponse> CompleteAnalysis(Fixture fixture)
-    {
-        using HttpResponseMessage accepted = await fixture.Http.PostAsJsonAsync($"/api/v1/project-sessions/{fixture.Project.ProjectSessionId}/analysis-jobs", new AnalysisJobRequest("0", fixture.Metadata()), Json);
-        JobResponse job = (await accepted.Content.ReadFromJsonAsync<JobResponse>(Json))!;
-        await fixture.Analyzer.Entered.Task.WaitAsync(TimeSpan.FromSeconds(8)); fixture.Analyzer.Release.TrySetResult();
-        await WaitUntil(() => fixture.Projects.ReadJob(fixture.Client.ClientId, job.JobId).Response!.State == "succeeded");
-        return fixture.Projects.ReadJob(fixture.Client.ClientId, job.JobId).Response!;
     }
 }

@@ -16,12 +16,12 @@ public sealed class SkiaTelemetryGroup { }
 [Collection("Skia telemetry")]
 public sealed class SkiaPerformanceTelemetryTests
 {
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ActualGraphReadbacksKeepPixelsAndDiagnosticsAndReportEachRequest(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var backend = gpu ? SkiaRenderBackend.Vulkan : SkiaRenderBackend.Cpu;
         PerformanceTelemetry.Configure(null);
         var baseline = Render(backend);
@@ -53,12 +53,12 @@ public sealed class SkiaPerformanceTelemetryTests
         Assert.Equal(0, record.Errors);
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task InvalidGraphOutputKeepsTheSameFailureWithTelemetryEnabled(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var backend = gpu ? SkiaRenderBackend.Vulkan : SkiaRenderBackend.Cpu;
         PerformanceTelemetry.Configure(null);
         var baseline = InvalidGraph(backend);

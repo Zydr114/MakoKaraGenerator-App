@@ -27,11 +27,11 @@ public sealed class BaseMaterialPixelOracleTests
         Assert.Equal(80, once[(8 * 24 + 4) * 4 + 3]);
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)] [InlineData(true)]
     public async Task 两态材质分别着色且半唱完整图像匹配raw几何加CPU颜色oracle(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var package = BaseMaterialPackageFixture.Package(); var snapshot = BaseMaterialPackageFixture.Snapshot(package,
             [BaseMaterialPackageFixture.Instance(package, mode: 11), BaseMaterialPackageFixture.Instance(package, "opacity", 2)]);
         var compiled = await BaseMaterialPackageFixture.Compile(snapshot); Assert.True(compiled.Succeeded);
@@ -62,11 +62,11 @@ public sealed class BaseMaterialPixelOracleTests
         }
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)] [InlineData(true)]
     public async Task 真正Warp的raw覆盖与独立整数平移参考一致(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var package = BaseMaterialPackageFixture.Package(); var snapshot = BaseMaterialPackageFixture.Snapshot(package,
             [BaseMaterialPackageFixture.Instance(package, mode: 11)]);
         var compiled = await BaseMaterialPackageFixture.Compile(snapshot);

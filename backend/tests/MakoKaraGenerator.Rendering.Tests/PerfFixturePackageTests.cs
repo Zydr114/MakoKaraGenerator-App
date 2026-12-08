@@ -62,11 +62,11 @@ public sealed class PerfFixturePackageTests : PerfFixturePackageTestBase
         Assert.DoesNotContain(((byte)255, (byte)255, (byte)255, (byte)255), pixels);
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)] [InlineData(true)]
     public async Task 关闭像素检查时材质帧的场景表面只提交不逐张等待GPU(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var package = await Read("MaterialConstant");
         var material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "constant", EffectParameterOverrides.Parse("{}"));
         var project = Plain(package, []);

@@ -11,14 +11,14 @@ namespace MakoKaraGenerator.Rendering.Tests;
 public sealed class PerfFixturePackageRegionsTests : PerfFixturePackageTestBase
 {
     /// <remarks>常量色走独立对象路径；读下层（σ8）走组合调度路径，工作框沿用调度器的整屏框，只收紧材质图本身。</remarks>
-    [Theory]
+    [SkippableTheory]
     [InlineData(false, "constant", false)] [InlineData(false, "constant", true)]
     [InlineData(false, "backdrop", false)] [InlineData(false, "backdrop", true)]
     [InlineData(true, "constant", false)] [InlineData(true, "constant", true)]
     [InlineData(true, "backdrop", false)] [InlineData(true, "backdrop", true)]
     public async Task 收紧材质区域与整屏框像素一致(bool gpu, string kind, bool decorated)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var (full, _) = await RenderRegion(kind, decorated, gpu, false, null);
         var (tight, _) = await RenderRegion(kind, decorated, gpu, true, null);
         Assert.Contains(full, value => value != 0);

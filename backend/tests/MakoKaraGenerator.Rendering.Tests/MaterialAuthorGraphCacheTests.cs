@@ -50,11 +50,11 @@ public sealed class MaterialAuthorGraphCacheTests
     private static void Empty(ImageSurfaceBudgetSession budget)
     { Assert.Equal(0, budget.Usage.ActiveSurfaces); Assert.Equal(0, budget.Usage.EstimatedBytes); }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)] [InlineData(true)]
     public void SixteenTargetsShareOneAuthorRasterAndKeepFullPixelsDiagnosticsAndOpacity(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = new CountingDevice(gpu);
         using var package = CompiledPackageGraphExports.CompileWithDevice(Definition(), null, device);
         using var region = Surface(device, 173); using var fallback = Surface(device, coverage: false);
@@ -81,11 +81,11 @@ public sealed class MaterialAuthorGraphCacheTests
         nextCache.Dispose(); Empty(budget);
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)] [InlineData(true)]
     public void TightSurfaceAndExactByteBoundariesPreserveBaselineFirstFailureAndRelease(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = new CountingDevice(gpu);
         using var package = CompiledPackageGraphExports.CompileWithDevice(Definition(), null, device);
         using var region = Surface(device, 173); using var fallback = Surface(device, coverage: false);
@@ -148,11 +148,11 @@ public sealed class MaterialAuthorGraphCacheTests
             Uniforms = new([new(("probe", "amount"), UniformValue.Float(0))]) }));
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)] [InlineData(true)]
     public void CancellationCoverageFailureFrameCloseAndGraphDisposeCannotLeaveReusableResult(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = new CountingDevice(gpu);
         using var package = CompiledPackageGraphExports.CompileWithDevice(Definition(masked: true), null, device);
         using var region = Surface(device); using var wrongRegion = Surface(device, 0); using var fallback = Surface(device, coverage: false);
@@ -189,13 +189,13 @@ public sealed class MaterialAuthorGraphCacheTests
 
 
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false, "cancel")] [InlineData(true, "cancel")]
     [InlineData(false, "readback")] [InlineData(true, "readback")]
     [InlineData(false, "store")] [InlineData(true, "store")]
     public void FailureAfterCacheHitReleasesAuthorAppliedOutputAndReservation(bool gpu, string failure)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = new CountingDevice(gpu);
         using var package = CompiledPackageGraphExports.CompileWithDevice(Definition(), null, device);
         using var region = Surface(device); using var fallback = Surface(device, coverage: false);
@@ -217,11 +217,11 @@ public sealed class MaterialAuthorGraphCacheTests
         }
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)] [InlineData(true)]
     public void ChangedUniformMustExecuteAndRejectInvalidAuthorPixelsEvenAtZeroOpacity(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = new CountingDevice(gpu);
         using var package = CompiledPackageGraphExports.CompileWithDevice(Definition(source: "uniform float amount; half4 main(float2 p) { return half4(amount,0,0,.25); }"), null, device);
         using var region = Surface(device); using var fallback = Surface(device, coverage: false);
@@ -234,11 +234,11 @@ public sealed class MaterialAuthorGraphCacheTests
     }
 
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)] [InlineData(true)]
     public void SharedMultiNodeAuthorMustRecheckOriginalScratchPeakAndFirstError(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = new CountingDevice(gpu);
         using var package = CompiledPackageGraphExports.CompileWithDevice(Definition(blur: true), null, device);
         using var region = Surface(device); using var fallback = Surface(device, coverage: false);
@@ -267,11 +267,11 @@ public sealed class MaterialAuthorGraphCacheTests
         }
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)] [InlineData(true)]
     public void MainRenderSharesAcrossEightTokensAndReleasesBetweenFrames(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = new CountingDevice(gpu);
         var expected = Render(true, null); var actual = Render(false, null);
         Assert.Null(expected.Failure); Assert.Null(actual.Failure); Assert.Equal(expected.Pixels, actual.Pixels);

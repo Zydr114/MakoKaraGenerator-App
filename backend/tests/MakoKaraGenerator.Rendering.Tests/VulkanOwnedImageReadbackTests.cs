@@ -56,10 +56,10 @@ public sealed class VulkanOwnedImageReadbackTests
         Assert.False(liveAlias.HasOwnedImageOn(device));
     }
 
-    [Fact]
+    [SkippableFact]
     public void OwnedSrgbSnapshotMatchesRasterReadbackAfterSurfaceRelease()
     {
-        if (!GpuTestsEnabled()) return;
+        Skip.If(!GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = SkiaRenderDeviceFactory.Create(new(SkiaRenderBackend.Vulkan));
         using var srgb = SKColorSpace.CreateSrgb();
         using var image = Snapshot(device, srgb);
@@ -77,10 +77,10 @@ public sealed class VulkanOwnedImageReadbackTests
             Read(device, image, info, info.RowBytes - 1, owned: true, expectedSuccess: false));
     }
 
-    [Fact]
+    [SkippableFact]
     public void UnsupportedInputsRetainRequestedConversionAndRasterBehavior()
     {
-        if (!GpuTestsEnabled()) return;
+        Skip.If(!GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = SkiaRenderDeviceFactory.Create(new(SkiaRenderBackend.Vulkan));
         using var srgb = SKColorSpace.CreateSrgb();
         using var linear = SKColorSpace.CreateSrgbLinear();
@@ -106,10 +106,10 @@ public sealed class VulkanOwnedImageReadbackTests
 
     }
 
-    [Fact]
+    [SkippableFact]
     public void DisposedDeviceRejectsReadWithoutLiveGpuResources()
     {
-        if (!GpuTestsEnabled()) return;
+        Skip.If(!GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = SkiaRenderDeviceFactory.Create(new(SkiaRenderBackend.Vulkan));
         using var cpu = SkiaRenderDeviceFactory.Create(new(SkiaRenderBackend.Cpu));
         using var srgb = SKColorSpace.CreateSrgb();
@@ -119,10 +119,10 @@ public sealed class VulkanOwnedImageReadbackTests
         Assert.Throws<ObjectDisposedException>(() => Read(device, image, info, info.RowBytes, true, true));
     }
 
-    [Fact]
+    [SkippableFact]
     public void DeviceLeaseKeepsGpuSnapshotAliveUntilOwnerReleasesIt()
     {
-        if (!GpuTestsEnabled()) return;
+        Skip.If(!GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = SkiaRenderDeviceFactory.Create(new(SkiaRenderBackend.Vulkan));
         using var lifetime = new SkiaRenderDeviceLifetime(device);
         using var srgb = SKColorSpace.CreateSrgb();
@@ -171,8 +171,6 @@ public sealed class VulkanOwnedImageReadbackTests
         }
         finally { pinned.Free(); }
     }
-
-    private static bool GpuTestsEnabled() => Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") == "1";
 
     private sealed class RecordingDevice : ISkiaRenderDevice
     {

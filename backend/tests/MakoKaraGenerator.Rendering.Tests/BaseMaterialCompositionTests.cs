@@ -8,11 +8,11 @@ namespace MakoKaraGenerator.Rendering.Tests;
 
 public sealed class BaseMaterialCompositionTests
 {
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)] [InlineData(true)]
     public async Task Base材质经Family再Line图读取已处理的完整Base及Ruby颜色(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var package = BaseMaterialPackageFixture.Package(); var snapshot = BaseMaterialPackageFixture.Snapshot(package,
             [BaseMaterialPackageFixture.Instance(package,mode:0)]);
         var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
@@ -42,11 +42,11 @@ public sealed class BaseMaterialCompositionTests
         Assert.False(plain.PixelMemory.Span.SequenceEqual(actual.PixelMemory.Span));
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)] [InlineData(true)]
     public async Task Base材质沿FamilyBaseCluster仿射与Warp仅投影一次且Ruby保持父族(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var package = BaseMaterialPackageFixture.Package(); var snapshot = BaseMaterialPackageFixture.Snapshot(package,
             [BaseMaterialPackageFixture.Instance(package,mode:11)]);
         var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
@@ -79,11 +79,11 @@ public sealed class BaseMaterialCompositionTests
         Assert.InRange(mapped.MapPoint(point).Y,expectedPoint.Y-.0001,expectedPoint.Y+.0001);
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)] [InlineData(true)]
     public async Task Base材质Warp捕获中取消及原生失败保留真实owner并在同会话恢复完整像素(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var package = BaseMaterialPackageFixture.Package(); var snapshot = BaseMaterialPackageFixture.Snapshot(package,
             [BaseMaterialPackageFixture.Instance(package,mode:11)]);
         var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
@@ -118,11 +118,11 @@ public sealed class BaseMaterialCompositionTests
         Assert.Equal(0,budget.Usage.ActiveSurfaces); Assert.Equal(0,budget.Usage.EstimatedBytes);
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)] [InlineData(true)]
     public async Task Base材质共享预算精确峰值准入少一字节失败且归实际材质实例(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var package = BaseMaterialPackageFixture.Package(); var snapshot = BaseMaterialPackageFixture.Snapshot(package,
             [BaseMaterialPackageFixture.Instance(package,"actual-material",11)]);
         var compiled = await BaseMaterialPackageFixture.Compile(snapshot);

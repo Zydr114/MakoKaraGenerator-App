@@ -9,12 +9,12 @@ namespace MakoKaraGenerator.Rendering.Tests;
 /// <summary>F4：相邻的无历史层在同一张表面上依次绘制，共享空层跳过；像素逐字节不变，表面减少。</summary>
 public sealed class PerfFixturePackageAssemblyTests : PerfFixturePackageTestBase
 {
-    [Theory]
+    [SkippableTheory]
     [InlineData(false, false)] [InlineData(false, true)]
     [InlineData(true, false)] [InlineData(true, true)]
     public async Task 层组装单遍绘制与逐层复制像素一致且表面减少(bool gpu, bool decorated)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var (perLayer, perLayerSurfaces) = await RenderAssembly(decorated, gpu, false);
         var (single, singleSurfaces) = await RenderAssembly(decorated, gpu, true);
         Assert.Contains(perLayer, value => value != 0);

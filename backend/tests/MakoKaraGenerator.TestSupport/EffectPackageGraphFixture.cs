@@ -3,7 +3,7 @@ using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.TestSupport;
 
-internal static class EffectPackageGraphFixture
+public static class EffectPackageGraphFixture
 {
     public const string GraphPath = "graphs/probe.graph.json";
     public static JsonObject Capture(bool ruby = true, string region = "fillAndStroke") => new()

@@ -10,7 +10,7 @@ namespace MakoKaraGenerator.TestSupport;
 /// 一是避免 lavfi 过滤串在不同 shell/转义规则下的差异，
 /// 二是这样能精确控制每段的振幅，"波形峰值对不对"才有确定的期望值。
 /// </remarks>
-internal static class WavWriter
+public static class WavWriter
 {
     /// <summary>把一个浮点采样序列写成 WAV 文件。</summary>
     public static void Write(string path, ReadOnlySpan<float> samples, int sampleRate)

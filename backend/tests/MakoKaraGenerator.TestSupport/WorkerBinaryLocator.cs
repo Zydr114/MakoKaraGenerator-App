@@ -6,11 +6,11 @@ namespace MakoKaraGenerator.TestSupport;
 /// <summary>
 /// 根据当前测试程序集输出目录推导编译配置与目标框架，统一定位同配置构建产物。
 /// </summary>
-internal static class WorkerBinaryLocator
+public static class WorkerBinaryLocator
 {
-    internal const string WorkerPathEnvironmentVariable = "MAKO_TEST_WORKER_PATH";
+    public const string WorkerPathEnvironmentVariable = "MAKO_TEST_WORKER_PATH";
 
-    internal static string LocateBackendWorker()
+    public static string LocateBackendWorker()
     {
         string? overridePath = Environment.GetEnvironmentVariable(WorkerPathEnvironmentVariable);
         if (!string.IsNullOrWhiteSpace(overridePath))
@@ -58,7 +58,7 @@ internal static class WorkerBinaryLocator
             candidate);
     }
 
-    internal static string LocateBackendWorkerDll()
+    public static string LocateBackendWorkerDll()
     {
         string? overridePath = Environment.GetEnvironmentVariable(WorkerPathEnvironmentVariable);
         if (!string.IsNullOrWhiteSpace(overridePath))
@@ -105,7 +105,7 @@ internal static class WorkerBinaryLocator
             candidate);
     }
 
-    internal static string LocateBackendWorkerScriptReferences()
+    public static string LocateBackendWorkerScriptReferences()
     {
         string? overridePath = Environment.GetEnvironmentVariable(WorkerPathEnvironmentVariable);
         (string configuration, string targetFramework) = ResolveBuildLayout();
@@ -143,7 +143,7 @@ internal static class WorkerBinaryLocator
             $"Build the solution for this configuration first (e.g. `dotnet build MakoKaraGenerator.slnx --configuration {configuration}`) or set {WorkerPathEnvironmentVariable}.");
     }
 
-    internal static string LocateBackendServerDll()
+    public static string LocateBackendServerDll()
     {
         (string configuration, string targetFramework) = ResolveBuildLayout();
         string backendRoot = FindBackendRoot();
@@ -165,7 +165,7 @@ internal static class WorkerBinaryLocator
             candidate);
     }
 
-    internal static string FindBackendRoot()
+    public static string FindBackendRoot()
     {
         DirectoryInfo? current = new(AppContext.BaseDirectory);
         while (current is not null && !File.Exists(Path.Combine(current.FullName, "MakoKaraGenerator.slnx")))
@@ -176,7 +176,7 @@ internal static class WorkerBinaryLocator
                 $"Unable to locate backend root containing MakoKaraGenerator.slnx from '{AppContext.BaseDirectory}'.");
     }
 
-    internal static (string Configuration, string TargetFramework) ResolveBuildLayout()
+    public static (string Configuration, string TargetFramework) ResolveBuildLayout()
     {
         string baseDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppContext.BaseDirectory));
         string? configuration = null;

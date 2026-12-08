@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>MakoKaraGenerator.TestSupport</RootNamespace>
+    <AssemblyName>MakoKaraGenerator.TestSupport.Rendering</AssemblyName>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- tests/Directory.Build.props 为测试项目注入 Xunit；本库没有断言包。 -->
+    <Using Remove="Xunit" />
+  </ItemGroup>
+
+  <!--
+    渲染夹具库：只引用渲染抽象，不引用 Rendering.Skia。
+    RubyLegacyBaselineProbe 依赖 internal SkiaRenderDeviceFactory，留在 Rendering.Tests 内编译。
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../../src/MakoKaraGenerator.Core/MakoKaraGenerator.Core.csproj" />
+    <ProjectReference Include="../../src/MakoKaraGenerator.Rendering.Abstractions/MakoKaraGenerator.Rendering.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

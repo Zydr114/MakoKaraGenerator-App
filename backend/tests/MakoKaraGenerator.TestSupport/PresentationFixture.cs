@@ -3,7 +3,7 @@ using MakoKaraGenerator.Core.Lyrics;
 
 namespace MakoKaraGenerator.TestSupport;
 
-internal static class PresentationFixture
+public static class PresentationFixture
 {
     public static Project WithLinePresentation(this Project project, string lineId,
         ScenePlacement? placement = null)

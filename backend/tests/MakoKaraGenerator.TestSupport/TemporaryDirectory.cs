@@ -3,7 +3,7 @@ namespace MakoKaraGenerator.TestSupport;
 /// <summary>
 /// 测试用的临时目录，测试结束自动删除。
 /// </summary>
-internal sealed class TemporaryDirectory : IDisposable
+public sealed class TemporaryDirectory : IDisposable
 {
     public TemporaryDirectory()
     {

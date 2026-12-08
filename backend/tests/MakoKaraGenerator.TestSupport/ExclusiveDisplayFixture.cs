@@ -4,7 +4,7 @@ using MakoKaraGenerator.Core.Time;
 
 namespace MakoKaraGenerator.TestSupport;
 
-internal static class ExclusiveDisplayFixture
+public static class ExclusiveDisplayFixture
 {
     public const string CenterId = "chorus-container";
     public const string ClipId = "chorus-clip";

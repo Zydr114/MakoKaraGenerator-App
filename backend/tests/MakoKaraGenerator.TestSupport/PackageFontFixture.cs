@@ -3,7 +3,7 @@ using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.TestSupport;
 
-internal static class PackageFontFixture
+public static class PackageFontFixture
 {
     private static readonly string[] LinuxNotoCandidates =
     [
@@ -11,7 +11,7 @@ internal static class PackageFontFixture
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     ];
 
-    internal static string? FindLinuxNotoCjkTtc()
+    public static string? FindLinuxNotoCjkTtc()
     {
         foreach (string candidate in LinuxNotoCandidates)
             if (File.Exists(candidate))
@@ -28,7 +28,7 @@ internal static class PackageFontFixture
         return null;
     }
 
-    internal static readonly string Family = OperatingSystem.IsLinux() ? "Mako Sans CJK SC" : ResolveWindowsFamily();
+    public static readonly string Family = OperatingSystem.IsLinux() ? "Mako Sans CJK SC" : ResolveWindowsFamily();
 
     private static string ResolveWindowsFamily()
     {
@@ -38,7 +38,7 @@ internal static class PackageFontFixture
         return "MakoSn";
     }
 
-    internal static byte[] FontBytes()
+    public static byte[] FontBytes()
     {
         string? linuxNotoPath = FindLinuxNotoCjkTtc();
         if (linuxNotoPath is not null)
@@ -70,7 +70,7 @@ internal static class PackageFontFixture
         return bytes;
     }
 
-    internal static EffectPackageContents Contents()
+    public static EffectPackageContents Contents()
     {
         var files = EffectPackageFixture.Files(); files.Add("fonts/fixed-cjk.ttc", FontBytes());
         var manifest = EffectPackageFixture.Manifest(files);

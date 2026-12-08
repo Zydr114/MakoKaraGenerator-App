@@ -4,7 +4,7 @@ using MakoKaraGenerator.Core.Time;
 
 namespace MakoKaraGenerator.TestSupport;
 
-internal static class LeadInFixture
+public static class LeadInFixture
 {
     public static Project WithStyle(Project project, LeadInStyleSpec style)
     {

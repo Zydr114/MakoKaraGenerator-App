@@ -8,8 +8,6 @@
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <PackageReference Include="coverlet.collector" PrivateAssets="all" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Backend.Rendering.Skia/MakoKaraGenerator.Backend.Rendering.Skia.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <Compile Include="../Shared/*.cs" LinkBase="Shared" />
+    <ProjectReference Include="../MakoKaraGenerator.TestSupport/MakoKaraGenerator.TestSupport.csproj" />
   </ItemGroup>
 </Project>

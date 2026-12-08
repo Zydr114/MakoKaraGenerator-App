@@ -4,7 +4,7 @@ using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.TestSupport;
 
-internal static class MixedEffectPackageFixture
+public static class MixedEffectPackageFixture
 {
     public const string Source = """
         using MakoKaraGenerator.Scripting;

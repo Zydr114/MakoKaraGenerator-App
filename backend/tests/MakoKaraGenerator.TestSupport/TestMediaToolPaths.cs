@@ -1,18 +1,16 @@
 using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
 
 namespace MakoKaraGenerator.TestSupport;
 
-internal static class TestMediaToolPaths
+public static class TestMediaToolPaths
 {
     private static readonly ConcurrentDictionary<string, string> Cache = new(StringComparer.Ordinal);
 
-    internal static string Ffmpeg => ResolveMediaTool("MAKO_BACKEND_FFMPEG_PATH", "ffmpeg");
-    internal static string Ffprobe => ResolveMediaTool("MAKO_BACKEND_FFPROBE_PATH", "ffprobe");
-    internal static string Python => Cache.GetOrAdd("python", static _ => ResolvePython());
+    public static string Ffmpeg => ResolveMediaTool("MAKO_BACKEND_FFMPEG_PATH", "ffmpeg");
+    public static string Ffprobe => ResolveMediaTool("MAKO_BACKEND_FFPROBE_PATH", "ffprobe");
+    public static string Python => Cache.GetOrAdd("python", static _ => ResolvePython());
 
-    [ModuleInitializer]
-    internal static void Initialize()
+    public static void Initialize()
     {
         if (!OperatingSystem.IsWindows())
             return;
@@ -21,7 +19,7 @@ internal static class TestMediaToolPaths
         PrependToolDirectoryToPath("MAKO_BACKEND_FFPROBE_PATH", "ffprobe");
     }
 
-    internal static string ResolveMediaTool(string envVariable, string toolName)
+    public static string ResolveMediaTool(string envVariable, string toolName)
         => Cache.GetOrAdd(envVariable + ":" + toolName, _ => ResolveMediaToolCore(envVariable, toolName));
 
     private static void PrependToolDirectoryToPath(string envVariable, string toolName)

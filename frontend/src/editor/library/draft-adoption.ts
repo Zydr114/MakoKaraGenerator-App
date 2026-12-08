@@ -45,18 +45,18 @@ export interface DraftAdoptionPort {
 export function adoptionIssues(value: EditableConfiguration, pkg: AuthorSourceInspectionResponse): ConfigIssue[] {
   const exp = pkg.exports.find((item) => item.id === value.exportId);
   const issues = configurationIssues(value, exp?.kind === 'material' ? 'Material' : 'Effect', pkg);
-  if (!pkg.structureValid) issues.push({ message: '目标包结构无效，请先修正包文本并保存。' });
+  if (!pkg.structureValid) issues.push({ message: '效果包结构有误，请先修正文件并保存。' });
   if (exp && exp.kind !== 'material' && exp.kind !== 'controller' && exp.kind !== 'graph')
-    issues.push({ field: 'exportId', message: '请选择目标包的效果或材质导出。' });
+    issues.push({ field: 'exportId', message: '请选择效果包中的效果或材质。' });
   if (exp?.kind !== 'material' && value.readScope !== 'branchInput' && value.branchInput !== null)
-    issues.push({ field: 'branchInput', message: '当前读取范围不能保留输入名，请清空。' });
+    issues.push({ field: 'branchInput', message: '当前读取范围不使用输入名，请清空。' });
   // 候选不自动修正跨类别配置；让每个不兼容字段可见并由用户选择。
   if (exp?.kind === 'material') {
-    if (value.relativeTarget !== 'application') issues.push({ field: 'relativeTarget', message: '材质的作用于须选择“整个分配”。' });
-    if (value.readScope !== 'boundSources') issues.push({ field: 'readScope', message: '材质的读取范围须选择“绑定的来源”。' });
-    if (value.branchInput !== null) issues.push({ field: 'branchInput', message: '材质不能保留指定输入名，请清空。' });
-    if (value.fixedSeed !== null) issues.push({ field: 'fixedSeed', message: '材质不能保留固定随机种子，请清空。' });
-    if (value.overlayLayer !== 'package') issues.push({ field: 'overlayLayer', message: '材质的叠放层须选择“随包”。' });
+    if (value.relativeTarget !== 'application') issues.push({ field: 'relativeTarget', message: '材质的作用于需选择“整个分配”。' });
+    if (value.readScope !== 'boundSources') issues.push({ field: 'readScope', message: '材质的读取范围需选择“绑定的来源”。' });
+    if (value.branchInput !== null) issues.push({ field: 'branchInput', message: '材质不使用输入名，请清空。' });
+    if (value.fixedSeed !== null) issues.push({ field: 'fixedSeed', message: '材质不使用固定随机种子，请清空。' });
+    if (value.overlayLayer !== 'package') issues.push({ field: 'overlayLayer', message: '材质的叠放层需选择“随包”。' });
   }
   return issues;
 }
@@ -106,7 +106,7 @@ export class DraftAdoptionModel {
     }
     this.set({ ...this.state, open: true, preparing: true, error: undefined });
     try {
-      if (!(await this.port.settleConfiguration())) throw new Error('在用配置还有未提交或被拒绝的改动，请先修正。');
+      if (!(await this.port.settleConfiguration())) throw new Error('配置还有未保存或有误的改动，请先修正。');
       const draft = this.port.current();
       if (!draft || this.disposed) throw new Error('草稿已关闭。');
       this.undoValues = []; this.redoValues = [];
@@ -140,14 +140,14 @@ export class DraftAdoptionModel {
 
   undo(): void {
     if (this.state.preparing || this.state.candidate?.status === 'submitting' || !this.state.candidate) return;
-    if (this.hasInputDrafts) { this.update({ ...this.state.candidate, error: '输入框还有未提交原文；请先按 Enter 提交或按 Esc 撤回，再撤销候选配置。' }); return; }
+    if (this.hasInputDrafts) { this.update({ ...this.state.candidate, error: '输入框还有未确认的内容，请先按 Enter 确认或按 Esc 撤回，再撤销。' }); return; }
     const value = this.undoValues.pop();
     if (value) { this.redoValues.push({ ...this.state.candidate.value }); this.setValue(value); }
   }
 
   redo(): void {
     if (this.state.preparing || this.state.candidate?.status === 'submitting' || !this.state.candidate) return;
-    if (this.hasInputDrafts) { this.update({ ...this.state.candidate, error: '输入框还有未提交原文；请先按 Enter 提交或按 Esc 撤回，再重做候选配置。' }); return; }
+    if (this.hasInputDrafts) { this.update({ ...this.state.candidate, error: '输入框还有未确认的内容，请先按 Enter 确认或按 Esc 撤回，再重做。' }); return; }
     const value = this.redoValues.pop();
     if (value) { this.undoValues.push({ ...this.state.candidate.value }); this.setValue(value); }
   }
@@ -158,7 +158,7 @@ export class DraftAdoptionModel {
     if (candidate.identity !== this.port.identity() || candidate.draftId !== draft.draftId
       || candidate.packageId !== draft.packageId || candidate.baseDraftRevision !== draft.draftRevision
       || !sameConfiguration(candidate.before, draft.configuration))
-      this.update({ ...candidate, status: 'stale', error: '准备后草稿已变化；输入已保留，请重新读取并比较。' });
+      this.update({ ...candidate, status: 'stale', error: '草稿已被其他操作修改，你的输入仍保留，请重新读取。' });
   }
 
   async retryMetadata(): Promise<void> {
@@ -173,10 +173,10 @@ export class DraftAdoptionModel {
     this.set({ ...this.state, preparing: true, error: undefined });
     try {
       await this.port.refresh();
-      if (!(await this.port.settleConfiguration())) throw new Error('在用配置仍未提交，请先修正。');
+      if (!(await this.port.settleConfiguration())) throw new Error('配置还有未保存或有误的改动，请先修正。');
       const draft = this.port.current();
       if (!draft || this.disposed || previous.identity !== this.port.identity() || previous.packageId !== draft.packageId)
-        throw new Error('连接或包身份已变化，此候选不能转移到另一个身份。');
+        throw new Error('连接或效果包已变化，无法继续采用，请重新准备。');
       const latest = this.state.candidate ?? previous;
       const candidate = { ...this.create(draft, previous.targetSourceRevision, latest.value), inputDrafts: { ...latest.inputDrafts } };
       this.set({ open: true, preparing: false, candidate });
@@ -192,12 +192,12 @@ export class DraftAdoptionModel {
     const draft = this.port.current();
     if (!draft || candidate.identity !== this.port.identity() || draft.draftRevision !== candidate.baseDraftRevision
       || draft.packageId !== candidate.packageId || !sameConfiguration(candidate.before, draft.configuration)) {
-      this.update({ ...candidate, status: 'stale', error: '草稿已变化；输入已保留，请重新读取并比较。' });
-      return { kind: 'failed', message: '候选的草稿基准已过期。' };
+      this.update({ ...candidate, status: 'stale', error: '草稿已被其他操作修改，你的输入仍保留，请重新读取。' });
+      return { kind: 'failed', message: '草稿已被其他操作修改，请重新读取。' };
     }
-    if (this.hasInputDrafts) return { kind: 'failed', message: '输入框还有未提交原文，请先按 Enter 提交或按 Esc 撤回。' };
+    if (this.hasInputDrafts) return { kind: 'failed', message: '输入框还有未确认的内容，请先按 Enter 确认或按 Esc 撤回。' };
     if (candidate.status !== 'ready' || candidate.rejected || candidate.issues.length || !candidate.metadata || !this.compiled(candidate))
-      return { kind: 'failed', message: '请先读取此修订的配置声明、修正配置，并确认编译通过。' };
+      return { kind: 'failed', message: '请等配置项读取完成、修正配置，并确认编译通过。' };
     this.update({ ...candidate, status: 'submitting', error: undefined, rejected: undefined });
     try {
       const result = await this.port.adopt(candidate);
@@ -229,7 +229,7 @@ export class DraftAdoptionModel {
     this.update(candidate);
     const draft = this.port.current();
     if (!draft || draft.draftRevision !== candidate.baseDraftRevision) {
-      this.update({ ...candidate, status: 'stale', error: '草稿已变化，请重新读取并比较。' });
+      this.update({ ...candidate, status: 'stale', error: '草稿已被其他操作修改，请重新读取。' });
       return;
     }
     try {
@@ -239,13 +239,13 @@ export class DraftAdoptionModel {
       if (this.disposed || !local || local.requestGeneration !== candidate.requestGeneration) return;
       if (!current || candidate.identity !== this.port.identity() || current.draftRevision !== candidate.baseDraftRevision
         || !sameConfiguration(candidate.before, current.configuration)) {
-        this.update({ ...local, status: 'stale', error: '草稿已变化；输入已保留，请重新读取并比较。' });
+        this.update({ ...local, status: 'stale', error: '草稿已被其他操作修改，你的输入仍保留，请重新读取。' });
         return;
       }
       if (metadata.draftId !== candidate.draftId || metadata.draftRevision !== candidate.baseDraftRevision
         || metadata.packageId !== candidate.packageId || metadata.sourceRevision !== candidate.targetSourceRevision
         || metadata.packageRevision !== candidate.targetSourceRevision)
-        throw new Error('返回的配置声明不属于所选修订，未用于配置。');
+        throw new Error('读取到的配置项与所选修订不符。');
       this.update({ ...local, metadata, status: 'ready', issues: adoptionIssues(local.value, metadata), error: undefined });
     } catch (error) {
       const local = this.state.candidate;

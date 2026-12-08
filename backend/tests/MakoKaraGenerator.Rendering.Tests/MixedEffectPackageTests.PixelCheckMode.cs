@@ -5,7 +5,7 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MixedEffectPackageTests
+public sealed class MixedEffectPackagePixelCheckModeTests : MixedEffectPackageTestBase
 {
     // H3：同一准备帧经材质图、区域约束与场景合成，关闭逐像素检查后不为检查读回或同步提交，主画面逐字节相同。
     [Theory]

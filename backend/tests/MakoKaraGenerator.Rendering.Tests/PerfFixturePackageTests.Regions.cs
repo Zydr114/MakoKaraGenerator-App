@@ -8,7 +8,7 @@ using MakoKaraGenerator.Scripting.Execution;
 namespace MakoKaraGenerator.Rendering.Tests;
 
 /// <summary>O7：材质框按本帧对象实际区域收紧，像素与整屏框一致，独立对象的表面只占本行区域。</summary>
-public sealed partial class PerfFixturePackageTests
+public sealed class PerfFixturePackageRegionsTests : PerfFixturePackageTestBase
 {
     /// <remarks>常量色走独立对象路径；读下层（σ8）走组合调度路径，工作框沿用调度器的整屏框，只收紧材质图本身。</remarks>
     [Theory]

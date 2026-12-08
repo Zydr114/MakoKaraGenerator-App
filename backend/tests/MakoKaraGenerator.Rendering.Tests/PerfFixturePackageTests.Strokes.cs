@@ -7,7 +7,7 @@ using MakoKaraGenerator.Scripting.Execution;
 namespace MakoKaraGenerator.Rendering.Tests;
 
 /// <summary>P3 第 4 步：描边包材质只占最内层一圈，外圈由外圈描边部件原样绘制（P3 设计 §6.3）。</summary>
-public sealed partial class PerfFixturePackageTests
+public sealed class PerfFixturePackageStrokesTests : PerfFixturePackageTestBase
 {
     [Fact]
     public async Task 描边包材质只占最内层外圈原样绘制()

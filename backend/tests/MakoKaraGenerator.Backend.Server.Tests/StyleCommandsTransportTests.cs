@@ -12,7 +12,7 @@ using MakoKaraGenerator.Core.Projects;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class StyleCommandsTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task HTTP辉光叶值显式关闭和继承可往返()

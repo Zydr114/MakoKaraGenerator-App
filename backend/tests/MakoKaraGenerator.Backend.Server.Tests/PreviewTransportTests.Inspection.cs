@@ -6,7 +6,7 @@ using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class PreviewTransportInspectionTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task 按帧开启检查时帧元数据带投影地址且未开启的帧返回不可用()
@@ -54,7 +54,4 @@ public sealed partial class PreviewTransportTests
         }
         throw new TimeoutException("预览帧没有按时发布。");
     }
-
-    private static RenderFrameInspection InspectionSample() => new(new(1920, 1080), false, [], [], [], [], [],
-        new(1, 0.5, 0, 0, 0, 0, 0.25, 0, 0, 0, 0, 0, 0, 0, 0, [], 0, new(0, 0, 0, 0, 0), 40.125), new(0, 0, 0, 0, 0));
 }

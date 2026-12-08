@@ -4,7 +4,7 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class PreviewTransportDiagnosticsQueryTests : PreviewTransportTestBase
 {
     [Theory]
     [InlineData("cursor=a&cursor=b&limit=invalid", null, "分页参数只能出现一次。")]

@@ -8,7 +8,7 @@ using MakoKaraGenerator.Backend.Hosting;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class PreviewTransportRenderBackendsTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task 切换同设备保持帧代次且回执重放不重新创建资源改变后端则冲突()

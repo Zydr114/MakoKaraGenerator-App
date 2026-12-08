@@ -6,7 +6,7 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class LineLocalTransformTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task 真实HTTP本句微调读取清除撤销重做精确修订与严格数值()

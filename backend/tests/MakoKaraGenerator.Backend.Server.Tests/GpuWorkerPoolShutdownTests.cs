@@ -5,7 +5,7 @@ using MakoKaraGenerator.Backend.Hosting;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class GpuWorkerPoolShutdownTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task Service_dispose_retries_a_pool_quarantined_by_the_first_drain_failure()

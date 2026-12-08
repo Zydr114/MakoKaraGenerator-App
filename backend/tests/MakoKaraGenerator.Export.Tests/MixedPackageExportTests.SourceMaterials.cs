@@ -12,7 +12,7 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Export.Tests;
 
-public sealed partial class MixedPackageExportTests
+public sealed class MixedPackageExportSourceMaterialsTests : MixedPackageExportTestBase
 {
     private static Project SourceMaterialProject(EffectPackageContents contents)
     {

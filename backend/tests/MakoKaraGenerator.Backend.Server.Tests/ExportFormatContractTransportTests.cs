@@ -4,7 +4,7 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class ExportFormatContractTransportTests : PreviewTransportTestBase
 {
     [Theory]
     [InlineData("draft")] [InlineData("standard")] [InlineData("high")]

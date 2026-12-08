@@ -11,7 +11,7 @@ using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class FullTemplateDefinitionTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task HTTP完整高级定义导入读取编辑创建与归档再导入保真()

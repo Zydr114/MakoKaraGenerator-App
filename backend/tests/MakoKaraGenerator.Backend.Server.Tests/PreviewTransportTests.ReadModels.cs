@@ -11,7 +11,7 @@ using MakoKaraGenerator.Core.Projects;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class PreviewTransportReadModelsTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task 真实HTTP默认容器一次历史并可撤销重做()
@@ -179,10 +179,8 @@ public sealed partial class PreviewTransportTests
         var summary = (await f.Http.GetFromJsonAsync<ProjectSessionSummaryResponse>(path, Json))!;
         Assert.Equal("0", summary.ProjectRevision); Assert.False(summary.CanUndo);
     }
-}
 
-public sealed partial class PreviewTransportTests
-{
+
     [Fact]
     public async Task 真实HTTP编排读模型返回结构树并拒绝旧修订()
     {
@@ -195,10 +193,8 @@ public sealed partial class PreviewTransportTests
         using HttpResponseMessage stale = await f.Http.GetAsync(path + "?expectedRevision=1");
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
     }
-}
 
-public sealed partial class PreviewTransportTests
-{
+
     [Fact]
     public async Task 真实HTTP编排默认容器命令返回结果并支持无变化()
     {

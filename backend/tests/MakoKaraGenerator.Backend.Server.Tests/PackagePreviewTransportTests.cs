@@ -13,7 +13,7 @@ using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class PackagePreviewTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task 包预览租约到期跨客户端ACL与恢复重建保持项目和包输入()
@@ -308,13 +308,6 @@ public sealed partial class PreviewTransportTests
         Assert.NotNull(await f.Projects.ReadSummaryAsync(f.Client.ClientId, f.Project.ProjectSessionId));
     }
 
-    private static Project PackageProject()
-    {
-        Project project = ProjectWorkspace.CreateNew("package-preview").Project;
-        var contents = MakoKaraGenerator.TestSupport.EffectPackageFixture.Contents();
-        return project with { Effects = new([contents]) };
-    }
-
     private static async Task<PreviewSessionResponse> CreatePackagePreview(Fixture f, ProjectSession source,
         PreviewSizeDto size)
     {
@@ -325,14 +318,6 @@ public sealed partial class PreviewTransportTests
         return (await response.Content.ReadFromJsonAsync<PreviewSessionResponse>(Json))!;
     }
 
-    private static async Task RequestRouteFrame(Fixture f, PreviewSessionResponse preview, long sequence)
-    {
-        using HttpResponseMessage accepted = await f.Http.PostAsJsonAsync($"/api/v1/preview-sessions/{preview.PreviewId}/frame-requests",
-            f.FrameRequest(preview, sequence, sequence), Json);
-        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
-        Assert.NotNull((await f.WaitReady(preview.PreviewId)).Session.LatestFrame);
-    }
-
     private sealed class NoCapabilityFactory : IRenderFrameSessionFactory
     {
         internal bool Called;
@@ -340,41 +325,4 @@ public sealed partial class PreviewTransportTests
         { Called = true; throw new InvalidOperationException("Must not execute without capability verification."); }
     }
 
-    private sealed class PreviewRouteFactory : IRenderFrameSessionFactory, IBackendPreviewProfileCapability
-    {
-        internal int Created;
-        internal int Disposed;
-        internal List<string> Profiles { get; } = [];
-        internal List<(int Width, int Height, bool Transparent, long TimeUs)> Frames { get; } = [];
-        internal bool BlockRender;
-        internal bool IgnoreRenderCancellation;
-        internal Channel<PackageRenderCall> BlockedRenders { get; } = Channel.CreateUnbounded<PackageRenderCall>();
-        internal ProjectSnapshot? Snapshot;
-        internal Task<PackageRenderCall> NextRender() => BlockedRenders.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
-        public ValueTask<BackendErrorResponse?> EnsureProfileAsync(string profile, CancellationToken cancellationToken = default)
-        { Profiles.Add(profile); return ValueTask.FromResult<BackendErrorResponse?>(null); }
-        public ValueTask<IRenderFrameSession> CreateAsync(ProjectSnapshot snapshot, CancellationToken cancellationToken = default)
-        { Created++; Snapshot = snapshot; return ValueTask.FromResult<IRenderFrameSession>(new Session(this)); }
-        private sealed class Session(PreviewRouteFactory owner) : IRenderFrameSession
-        {
-            public async ValueTask<RenderFrame> RenderAsync(RenderRequest request, CancellationToken cancellationToken = default)
-            {
-                RenderTarget target = request.ResolveTarget();
-                lock (owner.Frames)
-                    owner.Frames.Add((target.PixelWidth, target.PixelHeight, request.TransparentBackground, request.TimeUs));
-                if (owner.BlockRender)
-                {
-                    TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                    owner.BlockedRenders.Writer.TryWrite(new(release));
-                    if (owner.IgnoreRenderCancellation) await release.Task.ConfigureAwait(false);
-                    else await release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-                }
-                byte[] pixels = new byte[target.PixelWidth * target.PixelHeight * 4];
-                return new RenderFrame(pixels, target, PixelFormat.Bgra8888Premultiplied, request.TimeUs);
-            }
-            public ValueTask DisposeAsync() { Interlocked.Increment(ref owner.Disposed); return ValueTask.CompletedTask; }
-        }
-    }
-
-    private sealed record PackageRenderCall(TaskCompletionSource Release);
 }

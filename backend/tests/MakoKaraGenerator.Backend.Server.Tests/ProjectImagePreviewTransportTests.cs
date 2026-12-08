@@ -10,7 +10,7 @@ using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class ProjectImagePreviewTransportTests : PreviewTransportTestBase
 {
     [Theory]
     [InlineData(false)] [InlineData(true)]

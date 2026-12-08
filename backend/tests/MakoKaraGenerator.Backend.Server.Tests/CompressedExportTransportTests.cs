@@ -5,7 +5,7 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class CompressedExportTransportTests : PreviewTransportTestBase
 {
     [Theory]
     [InlineData(BackendAudioInputProfiles.Mp3)]

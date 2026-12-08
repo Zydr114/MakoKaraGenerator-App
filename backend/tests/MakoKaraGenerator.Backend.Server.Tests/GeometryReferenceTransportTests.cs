@@ -10,7 +10,7 @@ using MakoKaraGenerator.Core.Projects;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class GeometryReferenceTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task G22真实HTTP固定几何参考精确修订认证与只读历史()

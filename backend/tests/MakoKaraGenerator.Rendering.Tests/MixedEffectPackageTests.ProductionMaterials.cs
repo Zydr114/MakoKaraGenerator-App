@@ -8,11 +8,8 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MixedEffectPackageTests
+public sealed class MixedEffectPackageProductionMaterialsTests : MixedEffectPackageTestBase
 {
-    private static SceneImageEffectResources MaterialResources(CompiledPackageGraphExports native, CompiledEffectPackage package, GraphRect bounds)
-        => new([native.CreateProgram(package.Resources.GetGraph("tint"), bounds)], null,
-            [native.CreateMaterialProgram(package.Resources.GetMaterial("ink"), bounds)]);
 
     [Theory]
     [InlineData("masked", false, 1)] [InlineData("masked", true, 2)]

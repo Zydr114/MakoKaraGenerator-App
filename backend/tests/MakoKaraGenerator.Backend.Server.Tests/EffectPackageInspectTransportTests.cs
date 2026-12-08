@@ -7,7 +7,7 @@ using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class EffectPackageInspectTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task HTTP效果包只读检查授权资源固定引用及严格形状()

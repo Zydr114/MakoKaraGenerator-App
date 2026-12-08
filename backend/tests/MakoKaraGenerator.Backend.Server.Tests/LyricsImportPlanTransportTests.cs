@@ -6,7 +6,7 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class LyricsImportPlanTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task HTTP导入信息检测歧义保完整报告预览且现有导入无需计划票据()

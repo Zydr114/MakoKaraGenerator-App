@@ -9,7 +9,7 @@ using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class PreviewTransportAuthorSourceTests : PreviewTransportTestBase
 {
     [Theory]
     [InlineData(false)]

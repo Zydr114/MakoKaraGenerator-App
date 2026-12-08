@@ -6,7 +6,7 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class EditingCommandsTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task HTTP六个时间命令按严格wire执行并查询撤销重做保持精确微秒()
@@ -133,14 +133,5 @@ public sealed partial class PreviewTransportTests
             Assert.Equal(field, actual.Field);
             Assert.NotEqual(actual.FailureCode, actual.Field);
         }
-    }
-
-    private static Task<HttpResponseMessage> PostRawEditing(Fixture f, string revision, string command, string? requestId = null)
-    {
-        RequestMetadataDto metadata = f.Metadata();
-        using JsonDocument parsed = JsonDocument.Parse(command);
-        string body = JsonSerializer.Serialize(new { expectedRevision = revision, command = parsed.RootElement,
-            requestId = requestId ?? metadata.RequestId, hostInstanceId = metadata.HostInstanceId, validUntilUtc = metadata.ValidUntilUtc }, Json);
-        return f.Http.PostAsync($"/api/v1/project-sessions/{f.Project.ProjectSessionId}/commands", new StringContent(body, Encoding.UTF8, "application/json"));
     }
 }

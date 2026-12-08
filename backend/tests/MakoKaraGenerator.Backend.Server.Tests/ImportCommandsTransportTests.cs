@@ -9,7 +9,7 @@ using MakoKaraGenerator.Core.Time;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class ImportCommandsTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task HTTP全部来源导入一次撤销保存重开且旧单来源请求仍可用()

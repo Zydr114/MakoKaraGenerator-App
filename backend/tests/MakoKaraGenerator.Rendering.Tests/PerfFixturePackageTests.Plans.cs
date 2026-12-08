@@ -10,10 +10,8 @@ using ObjectRenderPlan = MakoKaraGenerator.Rendering.Skia.SkiaRenderPipeline.Obj
 namespace MakoKaraGenerator.Rendering.Tests;
 
 /// <summary>对象计划：区域收紧、判空与层组装各是计划上的一步，只改各自的字段，部件的成员、层序与两态不变。</summary>
-public sealed partial class PerfFixturePackageTests
+public sealed class PerfFixturePackagePlansTests : PerfFixturePackageTestBase
 {
-    private static bool IsRubyPart(SceneColorPart part)
-        => part is SceneColorPart.RubyGlow or SceneColorPart.RubyStroke or SceneColorPart.RubyShadow or SceneColorPart.RubyFill;
 
     [Theory]
     [InlineData(false)] [InlineData(true)]

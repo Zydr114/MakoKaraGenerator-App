@@ -5,7 +5,7 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class EditingCompletionTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task G21C与G24真实HTTP布局切换进入动画继承清除撤销并保存重开()

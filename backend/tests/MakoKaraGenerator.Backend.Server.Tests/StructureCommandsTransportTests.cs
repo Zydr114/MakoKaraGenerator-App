@@ -9,7 +9,7 @@ using MakoKaraGenerator.Core.Projects;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class StructureCommandsTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task G21真实HTTP内部布局默认位置读回修订与严格字段()

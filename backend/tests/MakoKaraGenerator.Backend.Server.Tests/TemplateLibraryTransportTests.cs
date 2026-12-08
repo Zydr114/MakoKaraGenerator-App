@@ -10,19 +10,8 @@ using MakoKaraGenerator.Core.Persistence;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class TemplateLibraryTransportTests : PreviewTransportTestBase
 {
-    private const string TemplateRoot = "/api/v1/template-libraries";
-    private static async Task<Fixture> TemplateFixture()
-    { var fixture = await Fixture.Create(); fixture.Projects.ConfigureTemplateLibrary(); return fixture; }
-    private static string TemplateRequest(Fixture f, string revision, string command, RequestMetadataDto? metadata = null) =>
-        "{\"expectedRevision\":" + JsonSerializer.Serialize(revision) + ",\"metadata\":" + JsonSerializer.Serialize(metadata ?? f.Metadata(), Json) + ",\"command\":" + command + "}";
-    private static Task<HttpResponseMessage> TemplatePost(Fixture f, string revision, string command, RequestMetadataDto? metadata = null, string library = "personal") =>
-        f.Http.PostAsync(TemplateRoot + "/" + library + "/commands", new StringContent(TemplateRequest(f, revision, command, metadata), Encoding.UTF8, "application/json"));
-    private static async Task<TemplateLibraryCommandResponse> TemplateSuccess(HttpResponseMessage response)
-    { Assert.Equal(HttpStatusCode.OK, response.StatusCode); return (await response.Content.ReadFromJsonAsync<TemplateLibraryCommandResponse>(Json))!; }
-    private static async Task<TemplateListResponse> TemplateList(Fixture f, string library = "personal") =>
-        (await f.Http.GetFromJsonAsync<TemplateListResponse>(TemplateRoot + "/" + library + "/templates", Json))!;
 
     [Fact]
     public async Task HTTP模板库五命令真实往返历史隔离与成功回执在删除后重放()

@@ -11,7 +11,7 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Export.Tests;
 
-public sealed partial class MixedPackageExportTests
+public sealed class MixedPackageExportGradientsTests : MixedPackageExportTestBase
 {
     private const string GradientSource = """
         using MakoKaraGenerator.Scripting;

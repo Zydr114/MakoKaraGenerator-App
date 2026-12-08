@@ -7,7 +7,7 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MixedEffectPackageTests
+public sealed class MixedEffectPackageMaterialsTests : MixedEffectPackageTestBase
 {
     [Theory]
     [InlineData("solid")] [InlineData("linear")] [InlineData("radial")] [InlineData("glyph")]

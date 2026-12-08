@@ -9,7 +9,7 @@ using ObjectRenderPlan = MakoKaraGenerator.Rendering.Skia.SkiaRenderPipeline.Obj
 namespace MakoKaraGenerator.Rendering.Tests;
 
 /// <summary>独立对象（遗留调度，目标快照作下层）的工作框并入图与材质声明的取样偏移，收紧后仍能读到目标框之外的下层。</summary>
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasImageEffectsSampleReachTests : MainCanvasImageEffectsTestBase
 {
     [Theory]
     [InlineData("graph")] [InlineData("material")]
@@ -99,8 +99,4 @@ public sealed partial class MainCanvasImageEffectsTests
         return (request, resources, new Owned(resources, native), (new GraphRect(left - 150, top, left - 149, top + 1), [.. pixels], 50));
     }
 
-    private sealed class Owned(params IDisposable[] values) : IDisposable
-    {
-        public void Dispose() { foreach (var value in values) value.Dispose(); }
-    }
 }

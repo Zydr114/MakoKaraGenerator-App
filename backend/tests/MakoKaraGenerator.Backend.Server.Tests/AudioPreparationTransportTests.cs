@@ -8,7 +8,7 @@ using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class AudioPreparationTransportTests : PreviewTransportTestBase
 {
     [Theory]
     [InlineData(false)]
@@ -95,21 +95,5 @@ public sealed partial class PreviewTransportTests
     {
         StoredAsset lyrics = await f.Resources.UploadAsync(f.Client.ClientId, "managed.lrc", "text/plain", new MemoryStream("[00:00.00]managed\n"u8.ToArray()));
         return new("managed", f.Project.AudioAssetId, lyrics.AssetId, Metadata: f.Metadata());
-    }
-    private sealed class PreparationExecutor : IBackendAudioPreparationExecutor
-    {
-        internal int Calls; internal bool Block; internal bool RejectInput; internal bool NoStream;
-        internal CancellationToken Token; internal RenderSessionFailureException? Failure;
-        internal readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public void ValidateInput(BackendAudioPreparationGrant grant) { }
-        public async Task<LoadedWaveform?> ExecuteAsync(BackendAudioPreparationGrant grant, CancellationToken cancellationToken = default)
-        {
-            Calls++; Token = cancellationToken; Entered.TrySetResult(); if (Failure is not null) throw Failure;
-            if (RejectInput) throw new IOException("/private/audio ffmpeg raw arguments");
-            if (NoStream) return null;
-            if (Block) await Release.Task.WaitAsync(cancellationToken);
-            WaveformPeakBuilder builder = new(); builder.Append(new float[24000]); return new(new(9_000_000, 8000, 1, "pcm", "wav"), builder.Build(8000));
-        }
     }
 }

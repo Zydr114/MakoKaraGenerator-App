@@ -6,7 +6,7 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasImageEffectsSurfaceReleaseTests : MainCanvasImageEffectsTestBase
 {
     private static CompiledImageGraph FullCanvasTransformGraph(string id, string expression = "half4(c.rgb*.9,c.a)",
         GraphCompositeMode composite = GraphCompositeMode.SourceOver, bool requireMedia = false)

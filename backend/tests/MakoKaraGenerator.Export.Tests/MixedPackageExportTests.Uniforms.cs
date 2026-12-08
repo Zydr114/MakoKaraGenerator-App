@@ -9,7 +9,7 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Export.Tests;
 
-public sealed partial class MixedPackageExportTests
+public sealed class MixedPackageExportUniformsTests : MixedPackageExportTestBase
 {
     private static string ExportUniformSource(string value) => $$"""
         using MakoKaraGenerator.Scripting;

@@ -4,7 +4,7 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasImageEffectsVectorOverlaysTests : MainCanvasImageEffectsTestBase
 {
     [Theory]
     [InlineData(false)] [InlineData(true)]

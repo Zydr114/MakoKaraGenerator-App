@@ -7,7 +7,7 @@ using MakoKaraGenerator.Scripting.Execution;
 namespace MakoKaraGenerator.Rendering.Tests;
 
 /// <summary>F6：门禁按请求实例只校验一次；已通过的实例不能让内容不同的新实例跳过校验。</summary>
-public sealed partial class PerfFixturePackageTests
+public sealed class PerfFixturePackageValidationTests : PerfFixturePackageTestBase
 {
     [Fact]
     public async Task 已校验请求之外的新请求仍完整校验()

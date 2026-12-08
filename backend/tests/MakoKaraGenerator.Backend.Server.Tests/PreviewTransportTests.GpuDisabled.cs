@@ -4,7 +4,7 @@ using MakoKaraGenerator.Backend.Contracts;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class PreviewTransportGpuDisabledTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task Gpu_stream_capability_and_private_claim_are_absent_without_desktop_configuration()

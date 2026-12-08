@@ -11,67 +11,10 @@ namespace MakoKaraGenerator.Rendering.Tests;
 // Probe output is far from every test overlay, so final
 // real BehindText cannot hide an incorrectly sampled/self-containing input.
 // 图按绑定目标的实际区域执行（第 12 条）：探针条画在目标墨迹框内（OwnedSpot），采样点仍在远处的叠加图元上。
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasImageEffectsOwnedBelowTests : MainCanvasImageEffectsTestBase
 {
-    private static readonly Fx.ResourceCatalog OwnedCatalog = new("owned-below-test", "sha256:" + new string('c', 64), [], ["a", "b", "c"], []);
-    private static RenderRequest OwnedRequest(bool transparent = true)
-    {
-        var snapshot = Snapshot(false) with { LyricStyle = Snapshot(false).LyricStyle with { Opacity = 1 } };
-        return Request(snapshot, transparent, time: 3_000_000);
-    }
-    private static PreparedImageEffectBinding OwnedBind(string owner, Fx.ImageEffectTarget target, string graph)
-        => new(new(owner), "artifact-" + owner, new(target, OwnedCatalog.GetGraph(graph), Fx.ParameterValues.Empty));
-    private static SceneImageGraphProgram OwnedProgram(string id, CompiledImageGraph graph)
-        => new(OwnedCatalog.GetGraph(id), graph, Whole, Bounds);
-    private static Fx.DotBatch OwnedDot(string owner, string output, Fx.ColorRgba color, double x = 30, double y = 20)
-        => new(new(owner), new(output), Fx.OverlayLayer.BehindText, [new(new(x, y), 8, color)]);
 
     /// <summary>探针条位置：目标墨迹框内左上部第 index 条（每条宽 12、高 16，横向间隔 16）。</summary>
-    private static (int X, int Y) OwnedSpot(Fx.GeometrySample geometry, int index = 0)
-    {
-        var corners = geometry.WorldInkCorners;
-        return ((int)Math.Ceiling(corners.Min(point => point.X)) + 2 + 16 * index, (int)Math.Ceiling(corners.Min(point => point.Y)) + 2);
-    }
-    private static (int X, int Y) OwnedLineSpot(RenderRequest request, int index = 0)
-        => OwnedSpot(Assert.Single(request.PreparedFrame!.FinalGeometry).BaseGeometry, index);
-    private static byte[] OwnedStripe(RenderFrame frame, (int X, int Y) spot) => OwnedPixel(frame, spot.X + 4, spot.Y + 8);
-    private static void OwnedStripeNear(RenderFrame frame, (int X, int Y) spot, byte blue, byte green, byte red, byte alpha)
-        => OwnedPixelNear(frame, spot.X + 4, spot.Y + 8, blue, green, red, alpha);
-    private static CompiledImageGraph OwnedProbe(string id, int stripe, int sampleX = 30, int sampleY = 20, ISkiaRenderDevice? device = null)
-        => OwnedProbe(id, (stripe, 12), sampleX, sampleY, device);
-    private static CompiledImageGraph OwnedProbe(string id, (int X, int Y) stripe, int sampleX = 30, int sampleY = 20, ISkiaRenderDevice? device = null)
-    {
-        string region = $"p.x>={stripe.X} && p.x<{stripe.X + 12} && p.y>={stripe.Y} && p.y<{stripe.Y + 16}";
-        var color = new ShaderProgramDefinition(id + ".sksl", "uniform shader color; uniform shader below; half4 main(float2 p) { return " + region
-            + $" ? below.eval(float2({sampleX}.5,{sampleY}.5)) : color.eval(p); }}", ShaderProgramDefinition.RasterProfile, [],
-            [new("color", ShaderSurfaceKind.Color), new("below", ShaderSurfaceKind.Color)]);
-        var coverage = new ShaderProgramDefinition(id + "-mask.sksl", "half4 main(float2 p) { return half4(0,0,0,(" + region + ") ? 1 : 0); }",
-            ShaderProgramDefinition.RasterProfile, [], []);
-        var nodeBounds = new GraphNodeBounds(new GraphExpansion.Literal(0), 0, 1024, GraphEdgeMode.Transparent);
-        var definition = new ImageGraphDefinition(id, ImageGraphDefinition.CurrentVersion,
-            [new("color", GraphInputSource.TargetColor, ShaderSurfaceKind.Color, true, GraphBackgroundRequirement.None, GraphCoordinateSpace.Canvas),
-                new("below", GraphInputSource.BackdropBelow, ShaderSurfaceKind.Color, true, GraphBackgroundRequirement.None, GraphCoordinateSpace.Canvas)], [],
-            [new ImageGraphNode.RuntimeShader("out", "color", ShaderSurfaceKind.Color, [], [new("color", GraphReference.Input("color")), new("below", GraphReference.Input("below"))], nodeBounds),
-                new ImageGraphNode.RuntimeShader("mask", "mask", ShaderSurfaceKind.Coverage, [], [], nodeBounds)],
-            GraphReference.Node("out"), GraphCoordinateSpace.Canvas, 0, GraphAnchorMode.ColorOnly, GraphCompositeMode.ReplaceCoveredBackdrop, GraphReference.Node("mask"));
-        var compiled = ImageGraphCompiler.Compile(definition, [], [new("color", color), new("mask", coverage)], new GraphExecutionBudget { MaximumExpandPx = 1024 });
-        return device is null ? CompiledImageGraph.Compile(compiled) : CompiledImageGraph.Compile(compiled, device);
-    }
-    private static SKPath OwnedInkRegion(Fx.GeometrySample geometry)
-    {
-        Assert.Null(geometry.Mapping); // These fixtures use affine geometry only.
-        var corners = geometry.WorldInkCorners; Assert.Equal(4, corners.Length);
-        SKPath path = new(); path.MoveTo((float)corners[0].X, (float)corners[0].Y);
-        foreach (var corner in corners.Skip(1)) path.LineTo((float)corner.X, (float)corner.Y);
-        path.Close(); return path;
-    }
-    private static byte[] OwnedPixel(RenderFrame frame, int x, int y)
-    {
-        int offset = checked((y * frame.Target.PixelWidth + x) * 4);
-        return frame.Pixels.Slice(offset, 4).ToArray();
-    }
-    private static void OwnedPixelNear(RenderFrame frame, int x, int y, byte blue, byte green, byte red, byte alpha, int tolerance = 2)
-        => Close([blue, green, red, alpha], OwnedPixel(frame, x, y), tolerance);
 
     [Fact]
     public void B1_异处输出验证A到B到A原序过滤不同owner且同leaf固定进入前缀()

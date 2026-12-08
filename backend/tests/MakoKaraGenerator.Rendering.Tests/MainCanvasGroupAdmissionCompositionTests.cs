@@ -8,7 +8,7 @@ using Fx = MakoKaraGenerator.Scripting;
 namespace MakoKaraGenerator.Rendering.Tests;
 
 // Direct renderer protocol fixtures, separate from actual package/host admission.
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasGroupAdmissionCompositionTests : MainCanvasImageEffectsTestBase
 {
     [Fact]
     public void 父组配方不能部分读取已融合的孩子颜色且异常保留父owner与表面回收()

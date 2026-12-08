@@ -10,7 +10,7 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasImageEffectsOwnedBelowOverlaysTests : MainCanvasImageEffectsTestBase
 {
     [Theory]
     [InlineData("dot")] [InlineData("segment")] [InlineData("trail")]

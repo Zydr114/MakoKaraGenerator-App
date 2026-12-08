@@ -7,29 +7,8 @@ using Fx = MakoKaraGenerator.Scripting;
 namespace MakoKaraGenerator.Rendering.Tests;
 
 // Real main-canvas fixtures supplement the independent C/E arithmetic checks.
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasGroupCompositionTests : MainCanvasImageEffectsTestBase
 {
-    private static SceneCaptureRecipe GroupWhole => new(true, true, true, true, SceneCaptureRegion.FillAndStroke, true);
-    private static Fx.ImageEffectTarget.Group GroupRoot(RenderRequest request)
-        => new(new(new(request.Project.LyricPresentation.FindProgram("primary")!.RootContainerId)));
-    private static SkiaRenderPipeline GroupRenderer(SceneImageEffectResources resources, ImageSurfaceBudgetSession budget)
-        => new(null, null, budget, resources);
-    private static CompiledImageGraph GroupIdentity()
-        => CompiledImageGraph.Compile(ImageGraphCompiler.Compile(new("identity", ImageGraphDefinition.CurrentVersion,
-            [new("color", GraphInputSource.TargetColor, ShaderSurfaceKind.Color, true, GraphBackgroundRequirement.None, GraphCoordinateSpace.Canvas)],
-            [], [], GraphReference.Input("color"), GraphCoordinateSpace.Canvas, 0, GraphAnchorMode.ColorOnly, GraphCompositeMode.SourceOver), [], []));
-    /// <param name="expandPx">声明外扩。图按目标实际区域执行（第 12 条），擦除只覆盖目标区域加此外扩。</param>
-    private static CompiledImageGraph Transparent80(double expandPx = 0)
-    {
-        var nodeBounds = new GraphNodeBounds(new GraphExpansion.Literal(expandPx), expandPx, 0, GraphEdgeMode.Transparent);
-        var color = new ShaderProgramDefinition("transparent.sksl", "half4 main(float2 p) { return half4(0); }", ShaderProgramDefinition.RasterProfile, [], []);
-        var mask = new ShaderProgramDefinition("eighty.sksl", "half4 main(float2 p) { return half4(0,0,0,.8); }", ShaderProgramDefinition.RasterProfile, [], []);
-        return CompiledImageGraph.Compile(ImageGraphCompiler.Compile(new("transparent80", ImageGraphDefinition.CurrentVersion, [], [],
-            [new ImageGraphNode.RuntimeShader("color", "color", ShaderSurfaceKind.Color, [], [], nodeBounds),
-                new ImageGraphNode.RuntimeShader("mask", "mask", ShaderSurfaceKind.Coverage, [], [], nodeBounds)],
-            GraphReference.Node("color"), GraphCoordinateSpace.Canvas, expandPx, GraphAnchorMode.ColorOnly, GraphCompositeMode.ReplaceCoveredBackdrop,
-            GraphReference.Node("mask")), [], [new("color", color), new("mask", mask)]));
-    }
 
     [Theory]
     [InlineData(false, 640, 360)] [InlineData(true, 480, 180)]

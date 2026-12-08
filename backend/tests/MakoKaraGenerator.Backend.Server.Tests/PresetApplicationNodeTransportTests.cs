@@ -7,7 +7,7 @@ using MakoKaraGenerator.Backend.Hosting;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class PresetApplicationNodeTransportTests : PreviewTransportTestBase
 {
     [Fact]
     public async Task G23真实HTTP节点模板候选实际Worker像素历史及保存重开闭环()

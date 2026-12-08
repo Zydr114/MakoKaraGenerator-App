@@ -10,7 +10,7 @@ using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Backend.Server.Tests;
 
-public sealed partial class PreviewTransportTests
+public sealed class G31FullTemplateValidationTransportTests : PreviewTransportTestBase
 {
     [Theory]
     [InlineData("duplicate-package", "definition.packages[1]", "InvalidDefinition")]

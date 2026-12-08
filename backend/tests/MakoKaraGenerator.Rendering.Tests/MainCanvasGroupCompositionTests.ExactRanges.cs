@@ -7,7 +7,7 @@ namespace MakoKaraGenerator.Rendering.Tests;
 
 // Main-canvas regressions for complete and partial group ranges, Below,
 // independent erasure and failure recovery.
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasGroupCompositionExactRangesTests : MainCanvasImageEffectsTestBase
 {
     [Theory]
     [InlineData(true, 480, 180)] [InlineData(false, 640, 360)]

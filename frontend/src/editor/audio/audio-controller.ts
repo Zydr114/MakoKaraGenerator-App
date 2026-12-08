@@ -243,6 +243,8 @@ export class AudioController {
 
   playheadUs(): number { return secondsToUs(this.engine?.currentTime() ?? this.audio.currentTime); }
   get playing(): boolean { return this.engine?.playing ?? (!this.audio.paused && !this.audio.ended); }
+  /** GPU extrapolation follows the rate at the device, including preroll before the first sample. */
+  get audibleRate(): number { return this.engine?.audibleRate ?? (this.playing ? this.state.rate : 0); }
   get state(): AudioState { return this.state$.get(); }
 
   async play(): Promise<void> {

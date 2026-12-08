@@ -18,6 +18,8 @@ export class BufferPlayback {
   private segments: Segment[] = [];
   private position = 0;
   private lastHeard = 0;
+  private nextTimestampMs = 0;
+  private deviceTimeOffset: number | undefined;
   private rate = 1;
   private preserve = true;
   private source?: AudioBufferSourceNode | undefined;
@@ -42,18 +44,35 @@ export class BufferPlayback {
   get duration(): number { return this.buffer.duration; }
   resume(): Promise<void> { return this.context.resume(); }
 
-  private at(output: number): number {
+  private segmentAt(output: number): Segment | undefined {
     for (let i = this.segments.length - 1; i >= 0; --i) {
       const segment = this.segments[i]!;
-      if (output >= segment.output) return Math.min(this.duration, segment.input + (output - segment.output) * segment.rate);
+      if (output >= segment.output) return segment;
     }
-    return this.position;
+    return undefined;
+  }
+
+  private at(output: number): number {
+    const segment = this.segmentAt(output);
+    return segment ? Math.min(this.duration, segment.input + (output - segment.output) * segment.rate) : this.position;
+  }
+
+  get audibleRate(): number {
+    return this.playing ? this.segmentAt(this.outputTime())?.rate ?? 0 : 0;
   }
 
   private outputTime(): number {
-    const stamp = this.context.getOutputTimestamp?.();
-    if (this.context.state === 'running' && stamp?.performanceTime && stamp.contextTime !== undefined) {
-      return Math.min(this.context.currentTime, stamp.contextTime + (performance.now() - stamp.performanceTime) / 1000);
+    if (this.context.state === 'running') {
+      const now = performance.now();
+      // Several editor surfaces sample the clock every frame. Cache the device
+      // timestamp pair and interpolate without allocating a new pair on each read.
+      if (now >= this.nextTimestampMs) {
+        const stamp = this.context.getOutputTimestamp?.();
+        this.deviceTimeOffset = stamp?.performanceTime && stamp.contextTime !== undefined
+          ? stamp.contextTime - stamp.performanceTime / 1000 : undefined;
+        this.nextTimestampMs = now + 50;
+      }
+      if (this.deviceTimeOffset !== undefined) return Math.min(this.context.currentTime, now / 1000 + this.deviceTimeOffset);
     }
     return this.context.currentTime - (this.context.baseLatency || 0) - (this.context.outputLatency || 0);
   }
@@ -83,6 +102,7 @@ export class BufferPlayback {
     };
     this.source = source;
     this.lastHeard = this.position;
+    this.nextTimestampMs = 0;
     const when = this.context.currentTime + (this.stretching ? this.latency : FADE);
     this.schedule(when, this.position);
     source.start(when, this.position);

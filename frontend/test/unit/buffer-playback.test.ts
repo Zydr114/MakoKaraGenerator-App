@@ -21,6 +21,7 @@ describe('buffered audio output clock', () => {
     const { engine, stretch, context, source } = fixture();
     engine.seek(2);
     engine.play();
+    expect(engine.audibleRate).toBe(0);
     expect(stretch.schedule).not.toHaveBeenCalled();
     expect(source.start).toHaveBeenCalledWith(1.008, 2);
     context.currentTime = 2;
@@ -29,10 +30,12 @@ describe('buffered audio output clock', () => {
     engine.configure(0.5, true);
     engine.configure(0.25, true);
     expect(engine.currentTime()).toBe(before);
+    expect(engine.audibleRate).toBe(1);
     expect(stretch.schedule).toHaveBeenLastCalledWith({ active: true, output: 2.12, input: 3.112, rate: 0.25, semitones: 0 });
     context.currentTime = 2.15;
     expect(engine.currentTime()).toBeCloseTo(3.112, 6);
     context.currentTime = 3.15;
+    expect(engine.audibleRate).toBe(0.25);
     expect(engine.currentTime()).toBeCloseTo(3.362, 6);
     engine.configure(0.25, false);
     vi.advanceTimersByTime(30);

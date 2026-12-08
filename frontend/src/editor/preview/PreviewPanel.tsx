@@ -224,12 +224,17 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
     if(!controller)return;
     const audio=props.audio;
     let lastImmediate='';
+    let handoffFrame: number | undefined;
     const update=(clockCorrection=false)=>{
       if(audio&&audio.state.status!=='ready')return;
       const mediaTimeUs=previewTimeUs(audio);
       const samplePerformanceMs=performance.now();
-      const mode=audio?.playing?'playing':'paused';
-      const rate=audio?.state.rate??1;
+      const audibleRate=audio?.audibleRate??0;
+      const mode=audibleRate>0?'playing':'paused';
+      const rate=audibleRate||(audio?.state.rate??1);
+      if(audio?.playing && audibleRate!==audio.state.rate && handoffFrame===undefined){
+        handoffFrame=requestAnimationFrame(()=>{handoffFrame=undefined;update();});
+      }
       const timelineResetId=`${props.session.projectSessionId}:${audio?.timelineReset$.get()??0}`;
       const revision=props.session.latestRevision;
       const signature=`${revision}/${mode}/${rate}/${targetFps}/${timelineResetId}/${mode==='paused'?mediaTimeUs:''}`;
@@ -244,7 +249,11 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
     const offAudio=audio?.state$.subscribe(()=>update());
     const offTimeline=audio?.timelineReset$.subscribe(()=>update());
     const offProject=props.session.state$.subscribe(()=>update());
-    return()=>{clearInterval(timer);offAudio?.();offTimeline?.();offProject();};
+    return()=>{
+      clearInterval(timer);
+      if(handoffFrame!==undefined)cancelAnimationFrame(handoffFrame);
+      offAudio?.();offTimeline?.();offProject();
+    };
   },[controller,props.audio,props.session,targetFps,visible]);
   const view=useObservable(controller?.state$??GPU_IDLE);
   const effectiveApi: PreviewStreamApi = view.api ?? api;

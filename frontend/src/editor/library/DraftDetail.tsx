@@ -59,7 +59,7 @@ export function DraftDetail(props: { state: ComponentState; drafts: AuthorDraftS
   };
   const close = async () => {
     if (saveState !== 'saved' || editor?.unsettled || source?.dirty || adoption?.hasUnsaved) {
-      const ok = await confirmAction({ headline: `关闭草稿“${configuration.name}”？`, description: '草稿里的修改没有保存到组件库，关闭后找不回来。', confirmText: '关闭', danger: true });
+      const ok = await confirmAction({ headline: `关闭草稿“${configuration.name}”？`, description: '草稿中的修改尚未保存到组件库，关闭后将无法恢复。', confirmText: '关闭', danger: true });
       if (!ok) return;
     }
     setClosing(true);
@@ -81,7 +81,7 @@ export function DraftDetail(props: { state: ComponentState; drafts: AuthorDraftS
         </div>
         <div className="phead-row template-actions">
           <span className="meta draft-package" title={`${pkg ? `${pkg.name} ${pkg.version} · ` : ''}${configuration.packageId}`}>
-            SDK 2 · {componentKindText(configuration.kind)}，在用修订 {shortRevision(configuration.sourceRevision)}
+            SDK 2 · {componentKindText(configuration.kind)}，正在使用修订 {shortRevision(configuration.sourceRevision)}
             {configuration.sourceRevision === draft.baseSourceRevision ? '（原包）' : ''}
           </span>
           <span className="spacer" />
@@ -102,13 +102,13 @@ export function DraftDetail(props: { state: ComponentState; drafts: AuthorDraftS
         </div>
       </header>
       <Note className="phead-note draft-scope">
-        {originConfig ? `保存会更新组件“${originConfig.name}”。` : ''}草稿保存在本机，Server 重启或换标签页后可在“可恢复的草稿”里认领；仍请及时保存到组件库。
+        {originConfig ? `保存会更新组件“${originConfig.name}”。` : ''}草稿保存在本机，程序重启或切换标签页后，可在“可恢复的草稿”中恢复。仍建议及时保存到组件库。
       </Note>
-      {saveState === 'orphan' && <Note className="phead-note">{origin ? '来源组件已经不在组件库里了' : '不知道这个草稿来自哪个组件'}，只能另存为新组件。</Note>}
+      {saveState === 'orphan' && <Note className="phead-note">{origin ? '来源组件已不在组件库中' : '无法确定此草稿来自哪个组件'}，只能另存为新组件。</Note>}
       <Note className="phead-note">
-        最新源码 {shortRevision(draft.currentSourceRevision)}；试样请求与保存使用在用修订 {shortRevision(configuration.sourceRevision)}。
-        {draft.currentSourceRevision !== configuration.sourceRevision ? ' 新源码须编译通过并采用后才用于试样。' : ''}
-        {' SDK 2 试样和验证需要 Vulkan，请在顶栏明确选择 GPU。'}
+        最新修订 {shortRevision(draft.currentSourceRevision)}，试样和保存使用的是正在使用的修订 {shortRevision(configuration.sourceRevision)}。
+        {draft.currentSourceRevision !== configuration.sourceRevision ? ' 新修订需编译通过并采用后，才会用于试样。' : ''}
+        {' SDK 2 的试样和验证需要 Vulkan，请在顶栏将渲染设备设为 GPU。'}
       </Note>
       {workshop && (
         <SampleArea
@@ -126,13 +126,13 @@ export function DraftDetail(props: { state: ComponentState; drafts: AuthorDraftS
       </div>
       <div className="pbody" data-tab={tab}>
         {tab === 'config' && metadata?.status === 'failed' && <Note error>
-          读取在用修订的配置声明失败：{metadata.error}
+          读取配置项失败：{metadata.error}
           <Button variant="text" size="sm" onPress={() => drafts.retrySourceMetadata(draft.draftId)}>重试读取</Button>
         </Note>}
         {tab === 'config' && editor && <DraftConfigTab draft={draft} editor={editor} pkg={schema} checking={metadata?.status === 'loading'} disabled={busy} onCompareAdoption={() => void drafts.readAdoptionComparison(draft.draftId).catch((error) => toast(error instanceof Error ? error.message : String(error)))} />}
         {tab === 'source' && source && <DraftSourceTab key={draft.draftId} draft={draft} model={source} disabled={busy} onPrepareAdoption={async (revision) => {
           const existing = adoption?.state.candidate;
-          if (existing && existing.targetSourceRevision !== revision && !(await confirmAction({ headline: '准备另一个修订？', description: '当前采用候选的本地输入将由新候选替换。', confirmText: '准备新候选' }))) return;
+          if (existing && existing.targetSourceRevision !== revision && !(await confirmAction({ headline: '准备另一个修订？', description: '当前准备采用的配置将被替换为新修订的配置。', confirmText: '替换' }))) return;
           await adoption?.prepare(revision);
         }} />}
         {tab === 'validation' && validation && (
@@ -179,7 +179,7 @@ function ConfigUndo(props: { editor: DraftConfigEditor; disabled: boolean }) {
 /** 保存到组件库之前，把配置页签里还没提交的改动先提交；有问题时写明原因并停下。 */
 async function settle(editor: DraftConfigEditor | undefined): Promise<boolean> {
   if (!editor || (await editor.flush())) return true;
-  toast(editor.state.rejected?.message ?? '配置里还有问题，改好后再保存。');
+  toast(editor.state.rejected?.message ?? '配置中还有问题，请修正后再保存。');
   return false;
 }
 
@@ -187,8 +187,8 @@ async function settle(editor: DraftConfigEditor | undefined): Promise<boolean> {
 async function confirmSourceEdits(source: DraftSourceModel | undefined): Promise<boolean> {
   if (!source?.dirty) return true;
   return confirmAction({
-    headline: '源码还有改动没保存成修订',
-    description: '保存到组件库的是在用修订，源码页签里没保存的改动不在里面。仍要保存吗？',
+    headline: '源码还有未保存的改动',
+    description: '保存到组件库的是正在使用的修订，不包含源码页签中未保存的改动。仍要保存吗？',
     confirmText: '仍然保存',
   });
 }
@@ -200,8 +200,8 @@ async function confirmSourceEdits(source: DraftSourceModel | undefined): Promise
 async function confirmUncompiled(draft: FullDraft): Promise<boolean> {
   if (draft.configuration.sourceRevision === draft.baseSourceRevision || compiledOk(draft)) return true;
   return confirmAction({
-    headline: '在用修订还没有编译通过',
-    description: '这个修订还没有编译通过，用到它的模板可能出不了画面。仍要保存吗？',
+    headline: '正在使用的修订尚未编译通过',
+    description: '使用此修订的模板可能无法正常显示。仍要保存吗？',
     confirmText: '仍然保存',
   });
 }

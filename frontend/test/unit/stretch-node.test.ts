@@ -32,7 +32,7 @@ it('registers the ES module and transfers private PCM copies using the upstream 
       if (!registered) throw new Error('not yet registered');
       expect(ctx).toBe(context);
       expect(name).toBe('signalsmith-stretch');
-      expect(options).toEqual({ numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+      expect(options).toEqual({ numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { skipInactiveProcessing: true } });
       queueMicrotask(() => this.port.onmessage({ data: ['ready', { addBuffers: 1, latency: 1 }] }));
     }
   }

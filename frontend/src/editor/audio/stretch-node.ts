@@ -1,4 +1,4 @@
-// Vite publishes the upstream ES module verbatim. Its WASM is embedded, and the
+// Vite publishes the installed ES module verbatim. Its WASM is embedded, and the
 // same module registers the processor when evaluated inside AudioWorkletGlobalScope.
 import moduleUrl from 'signalsmith-stretch?url';
 
@@ -18,7 +18,12 @@ export async function prepareStretch(context: AudioContext, buffer: AudioBuffer,
   signal.throwIfAborted();
   create.moduleUrl = moduleUrl;
   // Leave one unconnected input: upstream accesses inputs[0] even in buffer mode.
-  const node = await create(context, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [buffer.numberOfChannels] });
+  const node = await create(context, {
+    numberOfInputs: 1,
+    numberOfOutputs: 1,
+    outputChannelCount: [buffer.numberOfChannels],
+    processorOptions: { skipInactiveProcessing: true },
+  });
   try {
     signal.throwIfAborted();
     // Transfer private copies. The AudioBuffer remains usable for bypass and peaks.

@@ -152,8 +152,8 @@ export function TemplatePicker(props: {
         chosen
           ? blocked
             ? `“${chosen.name}”不能用于${countText}：${blocked}。`
-            : `将把“${chosen.name}”的固定副本写入工程；${countText}原有的分配会被替换。`
-          : '选择一个模板，在右边试看它用在目标上的样子。'
+            : `将“${chosen.name}”应用到${countText}，替换原有分配。`
+          : '选择模板后可在右侧试看。'
       }
       side={
         <div className="picker-side">
@@ -163,7 +163,7 @@ export function TemplatePicker(props: {
             active={!!trialKey}
             size={props.previewSize}
             name={chosen && !blocked ? chosen.name : undefined}
-            idleText={chosen && !blocked && inputsFact.status !== 'loading' && !inputsReady ? '为这个模板选好要读取的来源后再试看。' : undefined}
+            idleText={chosen && !blocked && inputsFact.status !== 'loading' && !inputsReady ? '选好来源后即可试看。' : undefined}
           />
           {choice && chosen && !blocked && (
             <BranchInputs
@@ -192,7 +192,7 @@ export function TemplatePicker(props: {
                   <dd>{choice?.libraryId === 'builtin' ? '内置模板' : '我的模板'}</dd>
                 </div>
               </dl>
-              <span className="small">之后在样式库里改这个模板，不会影响已经应用的副本。</span>
+              <span className="small">应用后与样式库互不影响，之后修改模板不会改变这里。</span>
             </div>
           )}
         </div>
@@ -228,14 +228,14 @@ function BranchInputs(props: {
   if (fact.status === 'loading') {
     return (
       <div className="dsec picker-inputs">
-        <span className="small">正在读取这个模板需要读取的来源……</span>
+        <span className="small">正在读取模板所需的来源……</span>
       </div>
     );
   }
   if (fact.status === 'failed') {
     return (
       <div className="dsec picker-inputs">
-        <ReadError error={`读不到这个模板需要读取的来源：${fact.error}`} onRetry={props.onRetry} />
+        <ReadError error={`无法读取模板所需的来源：${fact.error}`} onRetry={props.onRetry} />
       </div>
     );
   }
@@ -253,7 +253,7 @@ function BranchInputs(props: {
         </div>
       ))}
       <span className={props.missing.length > 0 ? 'small warn' : 'small'}>
-        这个模板需要读取：{names.join('、')}。{props.missing.length > 0 ? '选好来源之前不能试看和应用。' : '应用后，分配记住这里选的来源。'}
+        此模板需要读取：{names.join('、')}。{props.missing.length > 0 ? '选好来源后才能试看和应用。' : '应用后会记住所选来源。'}
       </span>
     </section>
   );
@@ -272,20 +272,20 @@ function TrialView(props: { trial: TrialState | undefined; canTrial: boolean; ac
         {shown && <Tag tone="accent">{shown.status === 'loading' ? '渲染中' : '没有写入工程'}</Tag>}
       </div>
       {!props.canTrial ? (
-        <p className="pvnote">后端没有开放试看，或预览不支持模板分配：选中后直接应用，不满意就撤销。</p>
+        <p className="pvnote">暂不支持试看，可直接应用。</p>
       ) : (
         <>
           <div className="pvf">
             <div className="preview-frame" style={{ aspectRatio: `${props.size.width} / ${props.size.height}` }}>
               {url && shown?.status === 'ready' && <img src={url} alt="试看画面" data-sha={shown.sha256} />}
-              {!shown && <span className="preview-overlay">{props.idleText ?? '点选一个模板，在这里看它用在目标上的样子。'}</span>}
+              {!shown && <span className="preview-overlay">{props.idleText ?? '选择模板后在这里试看。'}</span>}
               {shown?.status === 'loading' && !url && <span className="preview-overlay">正在生成试看……</span>}
               {shown?.status === 'error' && <span className="preview-overlay err">{shown.error}</span>}
             </div>
           </div>
           {shown && (
             <p className="pvcap">
-              {shown.targetText}，{formatTime(shown.timeUs)}，修订 {shown.revision}
+              {shown.targetText}，{formatTime(shown.timeUs)}
             </p>
           )}
         </>

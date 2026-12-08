@@ -62,6 +62,7 @@ const PHONETICS_PACKAGES = (target: string, file: string) =>
 const EDITOR_PACKAGES = (target: string, file: string) =>
   UI_PACKAGES(target) ||
   PHONETICS_PACKAGES(target, file) ||
+  (file === 'editor/audio/stretch-node.ts' && target === 'signalsmith-stretch?url') ||
   (file === CODE_EDITOR && /^(@codemirror\/(state|view|commands|language|legacy-modes|lint)|@lezer\/highlight)(\/|$)/.test(target));
 
 describe('依赖边界', () => {

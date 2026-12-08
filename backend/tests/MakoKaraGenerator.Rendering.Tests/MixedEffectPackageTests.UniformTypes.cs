@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MixedEffectPackageTests
+public sealed class MixedEffectPackageUniformTypesTests : MixedEffectPackageTestBase
 {
     [Theory]
     [InlineData("float", 0)] [InlineData("float2", 0)] [InlineData("float3", 0)] [InlineData("float4", 0)]

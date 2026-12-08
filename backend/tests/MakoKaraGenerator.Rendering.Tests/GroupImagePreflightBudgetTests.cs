@@ -67,7 +67,7 @@ public sealed class GroupImagePreflightBudgetTests
     }
 }
 
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasImageEffectsGroupPreflightPeakTests : MainCanvasImageEffectsTestBase
 {
     [Theory]
     [InlineData(false, "count")] [InlineData(false, "bytes")] [InlineData(true, "count")] [InlineData(true, "bytes")]

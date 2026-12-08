@@ -7,29 +7,8 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MixedEffectPackageTests
+public sealed class MixedEffectPackageUniformsTests : MixedEffectPackageTestBase
 {
-    private static void RequireCapabilities(JsonObject manifest, params string[] capabilities)
-    {
-        var requires = manifest["requires"]!.AsArray();
-        foreach (string capability in capabilities)
-            if (!requires.Any(node => node?.GetValue<string>() == capability)) requires.Add(capability);
-    }
-    private static string UniformSource(string calls) => MixedEffectPackageFixture.MaterialSource.Replace(
-        "output.SetFill(token.WithRuby, TextState.Both, material);", "{\noutput.SetFill(token.WithRuby, TextState.Both, material);\n" + calls + "\n}");
-    private static async Task<(byte[] Pixels, PreparedRenderFrame Frame)> RenderUniform(CompiledEffectPackage package,
-        long timeUs = 1_000_000, int density = 1)
-    {
-        var snapshot = Snapshot(); var output = new RenderTarget { PixelWidth = 640 * density, PixelHeight = 360 * density };
-        await using var source = await new PureFrameSourceFactory([package.CreateEffect("controller", new("uniform"), new Fx.EffectBinding.Project(), 1)],
-            Fingerprint, static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
-        var frame = await source.PrepareAsync(timeUs, Fx.OutputMode.Transparent, output);
-        using var native = CompiledPackageGraphExports.Compile(package.Definition);
-        using var resources = MaterialResources(native, package, new(0, 0, 640, 360));
-        using var renderer = new SkiaRenderPipeline(null, null, null, resources);
-        using var rendered = renderer.Render(RenderRequest.At(snapshot, timeUs) with { PreparedFrame = frame, Target = output, TransparentBackground = true });
-        return (rendered.PixelMemory.ToArray(), frame);
-    }
 
     [Theory]
     [InlineData("UnsungFill", 1)] [InlineData("SungFill", 2)] [InlineData("Stroke", 1)]

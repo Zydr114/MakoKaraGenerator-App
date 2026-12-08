@@ -6,7 +6,7 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MixedEffectPackageTests
+public sealed class MixedEffectPackageRegionExecutionTests : MixedEffectPackageTestBase
 {
     private static (RenderRequest Request, SceneCaptureTarget Target) RegionRequest(SkiaRenderPipeline renderer, int density = 1, bool splitStroke = false)
     {

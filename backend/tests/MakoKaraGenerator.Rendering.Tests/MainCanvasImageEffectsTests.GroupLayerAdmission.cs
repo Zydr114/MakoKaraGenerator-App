@@ -7,7 +7,7 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasImageEffectsGroupLayerAdmissionTests : MainCanvasImageEffectsTestBase
 {
     [Fact]
     public void G12_真实Base两态拆层在第513来源输入前拒绝并归实际Base材质owner()

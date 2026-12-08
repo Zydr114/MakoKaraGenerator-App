@@ -8,7 +8,7 @@ using MakoKaraGenerator.Scripting.Execution;
 namespace MakoKaraGenerator.Rendering.Tests;
 
 /// <summary>第 12 条：图导出按绑定目标的实际区域执行，像素与整屏框一致，高分辨率下表面只占本行区域。</summary>
-public sealed partial class PerfFixturePackageTests
+public sealed class PerfFixturePackageGraphRegionsTests : PerfFixturePackageTestBase
 {
     /// <remarks>「blur+passthrough」：模糊图外扩 24 px 后再接不外扩的直通图，直通图的目标框须计入前序外扩，否则会裁掉模糊边缘。</remarks>
     [Theory]

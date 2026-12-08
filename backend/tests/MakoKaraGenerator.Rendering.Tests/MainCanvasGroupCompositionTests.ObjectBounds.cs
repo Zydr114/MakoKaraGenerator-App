@@ -5,7 +5,7 @@ using ObjectRenderPlan = MakoKaraGenerator.Rendering.Skia.SkiaRenderPipeline.Obj
 namespace MakoKaraGenerator.Rendering.Tests;
 
 /// <summary>对象级计划第 3 刀：组合调度下对象的工作框按自身范围收紧，像素与沿用调度器整框时一致。</summary>
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasGroupCompositionObjectBoundsTests : MainCanvasImageEffectsTestBase
 {
     [Theory]
     [InlineData(false, false)] [InlineData(false, true)]

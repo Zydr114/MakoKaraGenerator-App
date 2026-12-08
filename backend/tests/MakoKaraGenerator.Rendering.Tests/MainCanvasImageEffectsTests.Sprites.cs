@@ -6,7 +6,7 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasImageEffectsSpritesTests : MainCanvasImageEffectsTestBase
 {
     [Fact]
     public void 精灵与正式图效果同时占用同一帧表面预算失败释放全部借用()

@@ -8,7 +8,7 @@ using MakoKaraGenerator.Scripting.Execution;
 namespace MakoKaraGenerator.Rendering.Tests;
 
 /// <summary>F3：必然为空的部件先判空再分配，像素不变，表面与材质执行减少。</summary>
-public sealed partial class PerfFixturePackageTests
+public sealed class PerfFixturePackagePartsTests : PerfFixturePackageTestBase
 {
     /// <summary>夹具的装饰：无、两态都有、只有已唱一态有。</summary>
     public enum PartDecoration { None, Both, SungOnly }

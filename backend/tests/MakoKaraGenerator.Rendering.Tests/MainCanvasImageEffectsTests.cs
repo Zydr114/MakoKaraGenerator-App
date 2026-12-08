@@ -8,72 +8,8 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasImageEffectsTests : MainCanvasImageEffectsTestBase
 {
-    private static readonly GraphRect Bounds = new(0, 0, 640, 360);
-    private static readonly Fx.ResourceCatalog Catalog = new("canvas-test", "sha256:" + new string('b', 64), [], ["first", "last"], []);
-    private static readonly SceneCaptureRecipe Fill = new(false, false, false, false, SceneCaptureRegion.Fill);
-    private static readonly SceneCaptureRecipe Whole = new(true, true, true, false, SceneCaptureRegion.FillAndStroke);
-    private static readonly SceneColorPart[] Order = [SceneColorPart.BaseShadow, SceneColorPart.BaseStroke, SceneColorPart.BaseFill, SceneColorPart.RubyShadow, SceneColorPart.RubyStroke, SceneColorPart.RubyFill];
-    private static ProjectSnapshot Snapshot(bool decorated = true, bool secondToken = false) => ProjectSnapshot.FromProject(Project.Create("主画布", Composition.Create(640, 360, Core.Time.FrameRate.Fps30, new(25, 40, 60), 5_000_000),
-        LyricsDocument.Create([LyricLine.Create("line", secondToken ? "歌詞" : "歌", new(0, 5_000_000), TimingStatus.Edited,
-            secondToken ? [LyricToken.Create("token", "歌", new(0, 2_000_000), TimingStatus.Edited), LyricToken.Create("token-2", "詞", new(2_000_000, 4_000_000), TimingStatus.Edited)]
-                : [LyricToken.Create("token", "歌", new(0, 4_000_000), TimingStatus.Edited)]) with { RubyAnnotations = [RubyAnnotation.Create("ruby", "token", "か")] }]),
-        lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64, UnsungColor = new(0, 0, 240, 180), SungColor = new(0, 0, 255, 200), Opacity = .7f,
-            Stroke = decorated ? StrokeSpec.Create(new(0, 240, 0, 180), 4) : null, Shadow = decorated ? ShadowSpec.Create(new(240, 0, 0, 160), angleDegrees: 36.86989765, distancePx: 10, blurRadiusPx: 2) : null }));
-    private static RenderRequest Request(ProjectSnapshot snapshot, bool transparent = true, int width = 640, int height = 360, long time = 1_000_000)
-    {
-        using var measure = new SkiaRenderPipeline(); var scene = measure.GetSceneFrame(snapshot, time);
-        var target = new RenderTarget { PixelWidth = width, PixelHeight = height };
-        var prepared = new PreparedRenderFrame(snapshot, time, transparent ? Fx.OutputMode.Transparent : Fx.OutputMode.Opaque, target, scene, []);
-        return RenderRequest.At(snapshot, time) with { PreparedFrame = prepared, Target = target, TransparentBackground = transparent };
-    }
-    private static Fx.ImageEffectTarget.Line Line(RenderRequest request) => new(Assert.Single(request.PreparedFrame!.FinalLineGeometry).Target);
-    private static PreparedImageEffectBinding Bind(string id, Fx.ImageEffectTarget target, string graph = "first")
-        => new(new(id), "artifact-" + id, new(target, Catalog.GetGraph(graph), Fx.ParameterValues.Empty));
-    private static SceneImageGraphProgram Program(string graph, CompiledImageGraph compiled, SceneCaptureRecipe? recipe = null)
-        => new(Catalog.GetGraph(graph), compiled, recipe ?? Whole, Bounds);
-    private static RenderRequest Bindings(RenderRequest request, params PreparedImageEffectBinding[] bindings)
-        => request with { PreparedFrame = request.PreparedFrame!.WithImageEffects([.. bindings]) };
-    private static CompiledImageGraph Tint(string id, string expression = "half4(c.rgb*.5,c.a)")
-    {
-        var shader = new ShaderProgramDefinition(id + ".sksl", "uniform shader color; half4 main(float2 p) { half4 c=color.eval(p); return " + expression + "; }",
-            ShaderProgramDefinition.RasterProfile, [], [new("color", ShaderSurfaceKind.Color)]);
-        var graph = new ImageGraphDefinition(id, ImageGraphDefinition.CurrentVersion,
-            [new("color", GraphInputSource.TargetColor, ShaderSurfaceKind.Color, true, GraphBackgroundRequirement.None, GraphCoordinateSpace.Canvas)], [],
-            [new ImageGraphNode.RuntimeShader("out", id, ShaderSurfaceKind.Color, [], [new("color", GraphReference.Input("color"))], new(new GraphExpansion.Literal(0), 0, 0, GraphEdgeMode.Transparent))],
-            GraphReference.Node("out"), GraphCoordinateSpace.Canvas, 0, GraphAnchorMode.ColorOnly, GraphCompositeMode.SourceOver);
-        return CompiledImageGraph.Compile(ImageGraphCompiler.Compile(graph, [], [new(id, shader)]));
-    }
-    private static byte[] Pixels(SKImage image) { using var bitmap = SKBitmap.FromImage(image); return bitmap.Bytes; }
-    private static void Close(byte[] expected, byte[] actual, int tolerance = 2)
-    { Assert.Equal(expected.Length, actual.Length); for (int i = 0; i < actual.Length; i++) Assert.True(Math.Abs(expected[i] - actual[i]) <= tolerance, $"字节 {i}: {expected[i]} != {actual[i]}"); }
-
-    private static byte[] ExpectedParts(RenderRequest request, SceneCaptureRecipe recipe, CompiledImageGraph graph)
-    {
-        using var capture = new SkiaRenderPipeline(); var line = new SceneCaptureTarget.Line(Line(request).Target);
-        List<SceneColorPartResult> parts = [];
-        try
-        {
-            foreach (var part in Order) parts.Add(capture.CaptureSceneColorPart(request, line, part, Bounds, graph.Plan.Budget));
-            var selected = parts.Where(part => (part.Part is SceneColorPart.BaseFill || recipe.IncludeRuby && part.Part == SceneColorPart.RubyFill)
-                || recipe.IncludeStroke && (part.Part == SceneColorPart.BaseStroke || recipe.IncludeRuby && part.Part == SceneColorPart.RubyStroke)
-                || recipe.IncludeShadow && (part.Part == SceneColorPart.BaseShadow || recipe.IncludeRuby && part.Part == SceneColorPart.RubyShadow)).ToArray();
-            using var input = capture.AssembleSceneColorParts(request, selected, Bounds, graph.Plan.Budget);
-            using var result = graph.Execute(new(request.TimeUs, 640, 360, Bounds, request.ResolveTarget().PixelWidth / 640d, request.ResolveTarget().PixelHeight / 360d, Fx.ParameterValues.Empty, request.TransparentBackground),
-                new Dictionary<string, SkiaGraphInput> { ["color"] = new(input.Surface, GraphInputSource.TargetColor) });
-            using var srgb = SKColorSpace.CreateSrgb(); var output = request.ResolveTarget();
-            using var surface = SKSurface.Create(new SKImageInfo(output.PixelWidth, output.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul, srgb));
-            surface.Canvas.ClipRect(new(0, 0, output.PixelWidth, output.PixelHeight)); surface.Canvas.Clear(SKColors.Transparent);
-            using var opacity = new SKPaint { Color = SKColors.White.WithAlpha(parts[0].OpacityByte) };
-            surface.Canvas.SaveLayer(opacity);
-            foreach (var part in parts)
-                if (part == selected[^1]) surface.Canvas.DrawImage(result.Output.Image, 0, 0);
-                else if (!selected.Contains(part)) surface.Canvas.DrawImage(part.Surface.Image, 0, 0);
-            surface.Canvas.Restore(); using var image = surface.Snapshot(); return Pixels(image);
-        }
-        finally { foreach (var part in parts) part.Dispose(); }
-    }
 
     [Theory]
     [InlineData(false, false, 640, 360)] [InlineData(true, false, 640, 360)]

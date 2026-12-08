@@ -4,7 +4,7 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasImageEffectsCoverageChainingTests : MainCanvasImageEffectsTestBase
 {
     private static CompiledImageGraph TintWithCoverage(string id, GraphInputSource coverageSource, bool coverageFirst = false)
     {

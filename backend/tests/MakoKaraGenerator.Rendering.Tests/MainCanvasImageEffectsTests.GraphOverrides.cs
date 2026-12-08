@@ -6,7 +6,7 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasImageEffectsGraphOverridesTests : MainCanvasImageEffectsTestBase
 {
     private static CompiledImageGraph OverrideGraph(SceneMatrix? fixedMatrix = null, double literalAmount = 1)
     {

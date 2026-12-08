@@ -9,7 +9,7 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasImageEffectsOwnedBelowMaterialsTests : MainCanvasImageEffectsTestBase
 {
     [Theory]
     [InlineData(false, false)] [InlineData(true, false)] [InlineData(false, true)] [InlineData(true, true)]
@@ -88,25 +88,4 @@ public sealed partial class MainCanvasImageEffectsTests
         Assert.Equal(0, budget.Usage.ActiveSurfaces); Assert.Equal(0, budget.Usage.EstimatedBytes);
     }
 
-    private static EffectPackageContents OwnedMaterialPackage()
-    {
-        var original = MixedEffectPackageFixture.Contents(pure: true,
-            manifestChange: manifest => manifest["exports"]![0]!["coverageMode"] = "unmasked",
-            graphChange: graph =>
-            {
-                var below = EffectPackageGraphFixture.Input("below", "BackdropBelow"); below.Remove("capture");
-                graph["inputs"]!.AsArray().Add(below);
-                graph["nodes"]![0]!["children"]!["below"] = "input:below";
-                graph["nodes"]![0]!["bounds"]!["maxSampleOffsetPx"] = 160;
-            },
-            programChange: program => program["children"]!.AsArray().Add(new JsonObject { ["name"] = "below", ["type"] = "color" }),
-            shaderSource: "uniform float amount; uniform shader original; uniform shader below; half4 main(float2 p) { return below.eval(p-float2(160,0)); }");
-        var manifest = JsonNode.Parse(original.Manifest.AsSpan())!.AsObject();
-        manifest["packageVersion"] = EffectPackageProfiles.V2.PackageVersion; manifest["sdkVersion"] = EffectPackageProfiles.V2.SdkVersion;
-        manifest["shaderProfile"] = EffectPackageProfiles.V2.ShaderProfile;
-        manifest["requires"] = new JsonArray("style.fill", "image.graph");
-        manifest["lineExit"] = new JsonObject { ["durationUs"] = 0 }; manifest["emitters"] = new JsonArray();
-        return EffectPackageContents.CreateSupported(EffectPackageFixture.Bytes(manifest), original.Files.Select(file =>
-            KeyValuePair.Create(file.Path, (ReadOnlyMemory<byte>)file.Content.ToArray())));
-    }
 }

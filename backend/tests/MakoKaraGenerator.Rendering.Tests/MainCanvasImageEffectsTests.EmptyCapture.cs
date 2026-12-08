@@ -4,16 +4,8 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasImageEffectsEmptyCaptureTests : MainCanvasImageEffectsTestBase
 {
-    private static ProjectSnapshot WithoutRuby(ProjectSnapshot snapshot)
-    {
-        var branch = snapshot.Lyrics.Branches[0];
-        return snapshot with { Lyrics = snapshot.Lyrics.ReplaceBranch(branch with
-        {
-            Lines = [.. branch.Lines.Select(line => line with { RubyAnnotations = [] })],
-        }) };
-    }
 
     [Theory]
     [InlineData(false, false)] [InlineData(false, true)]

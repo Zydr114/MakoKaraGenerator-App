@@ -11,19 +11,8 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MixedEffectPackageTests
+public sealed class MixedEffectPackageTests : MixedEffectPackageTestBase
 {
-    private const string Fingerprint = "mixed-package";
-    private static ScriptCompiler Compiler() => new(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
-    private static Task<CompiledEffectPackage> Compile(EffectPackageContents contents)
-        => CompiledEffectPackage.CompileAsync(EffectPackageDefinition.Read(contents), Compiler(), new PackageImageValidator(),
-            new PackageShaderValidator(), new PackageImageGraphValidator(), new PackageMaterialValidator());
-    private static ProjectSnapshot Snapshot() => ProjectSnapshot.FromProject(Project.Create("混合包", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 5_000_000),
-        LyricsDocument.Create([LyricLine.Create("row", "歌", new(0, 5_000_000), TimingStatus.Edited,
-            [LyricToken.Create("token", "歌", new(0, 4_000_000), TimingStatus.Edited)]) with { RubyAnnotations = [RubyAnnotation.Create("ruby", "token", "か")] }]),
-        lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64, Stroke = null, Shadow = null, Opacity = .7f }))
-        with { EffectInputsFingerprint = Fingerprint };
-    private static byte[] Bytes(SkiaGraphSurface surface) { using var bitmap = SKBitmap.FromImage(surface.Image); return bitmap.Bytes; }
 
     [Fact]
     public async Task 全部资源验证后纯包无DLL且真实材质与图句柄严格分开()

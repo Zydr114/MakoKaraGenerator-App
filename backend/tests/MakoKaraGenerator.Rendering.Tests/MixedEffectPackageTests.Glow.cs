@@ -7,7 +7,7 @@ using Fx = MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MixedEffectPackageTests
+public sealed class MixedEffectPackageGlowTests : MixedEffectPackageTestBase
 {
     [Theory]
     [InlineData(false)]

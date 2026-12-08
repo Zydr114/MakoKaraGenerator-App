@@ -7,7 +7,7 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed partial class MainCanvasImageEffectsTests
+public sealed class MainCanvasImageEffectsGroupWorkBudgetTests : MainCanvasImageEffectsTestBase
 {
     [Fact]
     public void G8_材质两张输入及额外raw捕获背景作者图宿主合成逐真实pass且不重复收费()

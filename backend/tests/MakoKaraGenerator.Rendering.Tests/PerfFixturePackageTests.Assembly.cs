@@ -7,7 +7,7 @@ using MakoKaraGenerator.Scripting.Execution;
 namespace MakoKaraGenerator.Rendering.Tests;
 
 /// <summary>F4：相邻的无历史层在同一张表面上依次绘制，共享空层跳过；像素逐字节不变，表面减少。</summary>
-public sealed partial class PerfFixturePackageTests
+public sealed class PerfFixturePackageAssemblyTests : PerfFixturePackageTestBase
 {
     [Theory]
     [InlineData(false, false)] [InlineData(false, true)]

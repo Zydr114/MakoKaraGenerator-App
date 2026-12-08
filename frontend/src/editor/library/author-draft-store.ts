@@ -18,7 +18,7 @@ import type { LibraryNotice } from './template-library-store';
 const REPLACE_FEATURE = 'author.drafts.package-files.replace';
 
 export const DRAFT_ORIGINS_KEY = 'mako.author-draft-origins';
-export const DRAFT_LIMIT_TEXT = `草稿已有 ${AUTHOR_DRAFT_LIMIT} 个，先关闭不用的草稿。`;
+export const DRAFT_LIMIT_TEXT = `草稿已达 ${AUTHOR_DRAFT_LIMIT} 个上限，请先关闭不用的草稿。`;
 /** 完整修订历史最多读的页数。 */
 const HISTORY_PAGE_LIMIT = 20;
 /** 可恢复草稿最多读的页数（每页 100 个）。 */
@@ -157,7 +157,7 @@ export class AuthorDraftStore {
           const current = this.draft(draftId) ?? draft;
           const pkg = this.state.sourceMetadata[draftId]?.status === 'ready' ? exactDraftPackage(current, this.state.packages[draftId]) : undefined;
           const issues = configurationIssues(value, current.configuration.kind, pkg);
-          if (!pkg) issues.push({ message: '正在读取当前在用修订的配置声明；配置原值已保留。' });
+          if (!pkg) issues.push({ message: '正在读取配置项，读取完成前暂不能提交修改。' });
           return issues;
         },
         put: async (current, input) => {
@@ -189,7 +189,7 @@ export class AuthorDraftStore {
         return next;
       },
       uploadAsset: async (file, fileName) => {
-        if (!(await this.client.capabilities()).features.includes(REPLACE_FEATURE)) throw new Error('当前后端不支持替换包内素材。');
+        if (!(await this.client.capabilities()).features.includes(REPLACE_FEATURE)) throw new Error('暂不支持替换效果包内的素材。');
         return (await this.client.assets.upload(file, { fileName })).assetId;
       },
       inspectReplacement: (draft, input) => this.client.drafts.inspectPackageFileReplacement(draftId, draft.draftRevision, input),
@@ -199,7 +199,7 @@ export class AuthorDraftStore {
         const response = await this.client.drafts.adopt(draftId, draft.draftRevision, revision, configuration);
         if (response.draftId !== draftId || response.packageId !== draft.packageId || response.adoptedSourceRevision !== revision
           || response.previousSourceRevision !== draft.configuration.sourceRevision || !response.draftRevision)
-          throw new Error('采用回执身份不匹配，未更新页面；请重新读取并比较。');
+          throw new Error('采用结果与草稿不符，请重新读取草稿确认。');
         return response;
       },
       lockConfiguration: () => this.configEditor(draftId)?.lockForAdoption() ?? (() => {}),
@@ -271,7 +271,7 @@ export class AuthorDraftStore {
     const current = this.draft(draftId);
     if (identity !== this.connectionIdentity() || !current || current.draftRevision !== fresh.draftRevision
       || this.state.sourceMetadata[draftId]?.status !== 'ready')
-      throw new Error('尚未读到当前草稿修订的配置声明；配置暂时不能修改，请重试。');
+      throw new Error('配置项还没读取完成，暂时不能修改，请重试。');
     const editor = this.editors.get(draftId);
     if (editor?.state.adoptionUncertain) {
       editor.confirmAdoptionComparison(current);
@@ -294,8 +294,8 @@ export class AuthorDraftStore {
       refresh: () => this.refreshDraft(draftId),
       prepare: async () => {
         const editor = this.editors.get(draftId);
-        if (editor && !(await editor.flush())) throw new Error(editor.state.rejected?.message ?? '配置里还有问题，改好后再验证。');
-        if (this.sources.get(draftId)?.state.busy) throw new Error('源码修订正在修改，请稍后再验证。');
+        if (editor && !(await editor.flush())) throw new Error(editor.state.rejected?.message ?? '配置有误，修正后再验证。');
+        if (this.sources.get(draftId)?.state.busy) throw new Error('源码正在保存或采用，请稍后再验证。');
       },
       validate: (draft, input) => this.client.drafts.validate(draftId, draft.draftRevision, input),
       job: (jobId) => this.client.jobs.get(jobId),
@@ -415,7 +415,7 @@ export class AuthorDraftStore {
           draft = await this.full(await this.client.drafts.setConfiguration(draftId, draft.draftRevision, { ...draftConfigurationInput(draft.configuration), name: trimmed }));
           this.replace(draft);
         } catch (error) {
-          this.patch({ notice: { level: 'error', message: `改草稿名称失败：${errorText(error)}` } });
+          this.patch({ notice: { level: 'error', message: `重命名草稿失败：${errorText(error)}` } });
           return false;
         }
       }
@@ -454,7 +454,7 @@ export class AuthorDraftStore {
     this.setOrigins({});
     // 回到 idle：新身份就绪后重读草稿列表和可恢复的草稿。
     this.patch({ status: 'idle', drafts: [], originConfigs: {}, packages: {}, sourceMetadata: {}, tabs: {}, busy: false, notice: undefined, recoverable: [], claiming: undefined,
-      lost: had ? `${reason}，原来的草稿可在“可恢复的草稿”里认领；已保存组件仍可用。` : undefined });
+      lost: had ? `${reason}，原来的草稿可在“可恢复的草稿”中认领。` : undefined });
   }
 
   /** 读 profile 里别的客户端留下的草稿；失败时保持旧列表，不影响本客户端的草稿。 */
@@ -499,7 +499,7 @@ export class AuthorDraftStore {
     } catch (error) {
       const changed = error instanceof BackendError && error.status === 409;
       this.patch({ notice: { level: 'warning', message: changed
-        ? '这个草稿已被修改或已被别的客户端认领，已重新读取可恢复的草稿。'
+        ? '此草稿已被修改或被其他客户端认领，列表已刷新。'
         : `认领草稿失败：${errorText(error)}` } });
       if (changed) void this.loadRecoverable();
       return false;
@@ -515,14 +515,14 @@ export class AuthorDraftStore {
     const fresh = await this.full(await this.client.drafts.get(draftId));
     const current = this.draft(draftId);
     if (identity !== this.connectionIdentity() || !previous || !current || fresh.draftId !== draftId || fresh.packageId !== previous.packageId)
-      throw new Error('草稿或连接身份已变化，迟到的读取未写入页面。');
+      throw new Error('草稿或连接已变化，本次读取结果已丢弃。');
     if (current.draftRevision !== previous.draftRevision && current.draftRevision !== fresh.draftRevision)
-      throw new Error('读取期间草稿已更新，迟到的读取未覆盖新修订；请重新比较。');
+      throw new Error('读取期间草稿已更新，本次读取结果已丢弃，请重新读取。');
     if (expectedAdoption && (fresh.draftId !== expectedAdoption.draftId || fresh.packageId !== expectedAdoption.packageId
       || fresh.configuration.sourceRevision !== expectedAdoption.sourceRevision || fresh.configuration.packageRevision !== expectedAdoption.sourceRevision
       || (expectedAdoption.draftRevision !== undefined && fresh.draftRevision !== expectedAdoption.draftRevision)
       || !sameEditableExact(editableOf(fresh.configuration), expectedAdoption.configuration)))
-      throw new Error('采用后的读取与固定目标不一致，未替换在用配置；请重新读取并比较。');
+      throw new Error('采用后读取的配置与预期不一致，请重新读取。');
     this.replace(fresh);
     return fresh;
   }
@@ -531,7 +531,7 @@ export class AuthorDraftStore {
   private async full(draft: AuthorDraft): Promise<FullDraft> {
     if (draft.configuration && draft.sampleOptions) return draft as FullDraft;
     const fresh = await this.client.drafts.get(draft.draftId);
-    if (!fresh.configuration || !fresh.sampleOptions) throw new Error('后端没有给出草稿配置或试样选项。');
+    if (!fresh.configuration || !fresh.sampleOptions) throw new Error('无法读取草稿配置或试样选项。');
     return fresh as FullDraft;
   }
 
@@ -644,7 +644,7 @@ export class AuthorDraftStore {
       }
       if (pkg.draftId !== draftId || pkg.draftRevision !== draft.draftRevision || pkg.sourceRevision !== sourceRevision
         || pkg.packageId !== draft.packageId || pkg.packageRevision !== sourceRevision)
-        throw new Error('返回的配置声明不属于当前在用修订。');
+        throw new Error('读取到的配置项与当前修订不符。');
       this.metadataCache.set(cacheKey, pkg);
       this.patch({ packages: { ...this.state.packages, [draftId]: pkg }, sourceMetadata: { ...this.state.sourceMetadata,
         [draftId]: { status: 'ready', expectedDraftRevision: draft.draftRevision, sourceRevision, identity } } });

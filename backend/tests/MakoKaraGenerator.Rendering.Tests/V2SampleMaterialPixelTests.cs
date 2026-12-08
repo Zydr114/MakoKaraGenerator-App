@@ -16,11 +16,11 @@ public sealed class V2SampleMaterialPixelTests
     private const int Width = 640, Height = 360, Tolerance = 3;
     private const long TimeUs = 300_000;
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(300_000L, false)] [InlineData(425_000L, false)] [InlineData(300_000L, true)]
     public async Task CustomInk字形内部等于双色波纹公式且随歌曲时间变化(long time, bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var package = await Read("CustomInk");
         byte[] pixels = await RenderAsync(package, "custom-ink", time, transparent: true, gpu);
         double phase = 2 * Math.PI * 2 * time / 1_000_000d;
@@ -35,11 +35,11 @@ public sealed class V2SampleMaterialPixelTests
         Assert.True(checkedPixels > 500, "字形内部像素太少，无法比较。");
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)] [InlineData(true)]
     public async Task GlassInk真实下层玻璃在不透明纯色底上等于公式而透明输出改用包内底色(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var package = await Read("GlassInk");
         byte[] opaque = await RenderAsync(package, "glass-backdrop", TimeUs, transparent: false, gpu);
         double phase = 2 * Math.PI * 2 * TimeUs / 1_000_000d;

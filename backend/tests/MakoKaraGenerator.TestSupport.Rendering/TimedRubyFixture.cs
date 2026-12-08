@@ -4,9 +4,11 @@ using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Time;
 using MakoKaraGenerator.Rendering;
 
-internal static class TimedRubyFixture
+namespace MakoKaraGenerator.TestSupport;
+
+public static class TimedRubyFixture
 {
-    internal static ProjectSnapshot Create(ImmutableArray<RubyTextSegment> segments = default)
+    public static ProjectSnapshot Create(ImmutableArray<RubyTextSegment> segments = default)
     {
         if (segments.IsDefault) segments =
         [RubyTextSegment.Create("early", "せ", new(100_000, 300_000), TimingStatus.Imported),

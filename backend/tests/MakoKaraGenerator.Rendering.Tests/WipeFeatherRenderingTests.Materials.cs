@@ -174,12 +174,12 @@ public sealed partial class WipeFeatherRenderingTests
         Assert.True(worst <= 1, $"前缀调度与逐对象调度最大差 {worst}。");
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false, false)]
     [InlineData(true, true)]
     public void GPU上拆侧填充在过渡带内按m交叉淡化(bool replace, bool prefix)
     {
-        if (Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(!GpuSmoke.Enabled, GpuSmoke.Reason);
         var project = SideProject(.5, SideUnsung, SideSung);
         using var rig = new SideRig(replace, gpu: true);
         using var measure = new SkiaRenderPipeline();

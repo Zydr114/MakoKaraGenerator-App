@@ -79,10 +79,10 @@ public sealed partial class WipeFeatherRenderingTests
         Assert.NotEqual(Render(MaterialSides.Unsung, 500_000), Render(MaterialSides.Unsung, 3_000_000));
     }
 
-    [Fact]
+    [SkippableFact]
     public void GPU上两态描边材质在过渡带内按m交叉淡化()
     {
-        if (Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(!GpuSmoke.Enabled, GpuSmoke.Reason);
         var project = StrokeProject(.5);
         using var rig = new SideRig(replace: false, gpu: true);
         using var measure = new SkiaRenderPipeline();

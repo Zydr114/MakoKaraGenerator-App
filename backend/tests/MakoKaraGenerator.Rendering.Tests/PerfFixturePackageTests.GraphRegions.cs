@@ -11,7 +11,7 @@ namespace MakoKaraGenerator.Rendering.Tests;
 public sealed class PerfFixturePackageGraphRegionsTests : PerfFixturePackageTestBase
 {
     /// <remarks>「blur+passthrough」：模糊图外扩 24 px 后再接不外扩的直通图，直通图的目标框须计入前序外扩，否则会裁掉模糊边缘。</remarks>
-    [Theory]
+    [SkippableTheory]
     [InlineData(false, "passthrough", false)] [InlineData(false, "passthrough", true)]
     [InlineData(false, "blur", false)] [InlineData(false, "blur", true)]
     [InlineData(false, "blur+passthrough", false)] [InlineData(false, "blur+passthrough", true)]
@@ -20,7 +20,7 @@ public sealed class PerfFixturePackageGraphRegionsTests : PerfFixturePackageTest
     [InlineData(true, "blur+passthrough", false)] [InlineData(true, "blur+passthrough", true)]
     public async Task 收紧图目标框与整屏框像素一致(bool gpu, string kind, bool decorated)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var (full, _) = await RenderGraphRegion(kind, decorated, gpu, false, null);
         var (tight, _) = await RenderGraphRegion(kind, decorated, gpu, true, null);
         Assert.Contains(full, value => value != 0);

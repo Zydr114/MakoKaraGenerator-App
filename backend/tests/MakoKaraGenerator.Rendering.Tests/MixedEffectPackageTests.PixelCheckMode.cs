@@ -8,12 +8,12 @@ namespace MakoKaraGenerator.Rendering.Tests;
 public sealed class MixedEffectPackagePixelCheckModeTests : MixedEffectPackageTestBase
 {
     // H3：同一准备帧经材质图、区域约束与场景合成，关闭逐像素检查后不为检查读回或同步提交，主画面逐字节相同。
-    [Theory]
+    [SkippableTheory]
     [InlineData("masked", false)] [InlineData("unmasked", false)]
     [InlineData("masked", true)] [InlineData("unmasked", true)]
     public async Task 关闭图材质逐像素检查后不读回中间产物_主画面与开启时逐字节相同(string mode, bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         string? shader = mode == "unmasked" ? "uniform float amount; uniform shader original; half4 main(float2 p) { return half4(amount,0,original.eval(p).a*.001,1); }" : null;
         var package = await Compile(MixedEffectPackageFixture.MaterialContents(manifest => manifest["exports"]![1]!["coverageMode"] = mode, shaderSource: shader));
         Assert.True(package.Succeeded, string.Join('\n', package.Artifact.Diagnostics));

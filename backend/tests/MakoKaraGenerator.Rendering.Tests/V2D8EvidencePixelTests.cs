@@ -44,13 +44,13 @@ public sealed class V2D8EvidencePixelTests
         }
         """;
 
-    [Theory]
+    [SkippableTheory]
     [InlineData("shadow", false)] [InlineData("shadow", true)]
     [InlineData("mark", false)] [InlineData("mark", true)]
     [InlineData("group", false)] [InlineData("group", true)]
     public async Task 纯求值写入的阴影标记仿射与组透明度在CPU和Vulkan上等于静态对照(string mode, bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var source = mode == "mark" ? MarkProject() : TextProject();
         string root = source.LyricPresentation.FindProgram("primary")!.RootContainerId;
         var package = Package();

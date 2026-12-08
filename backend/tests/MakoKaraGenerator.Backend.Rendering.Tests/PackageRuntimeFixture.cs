@@ -26,7 +26,7 @@ internal static class PackageRuntimeFixture
         var project = Project.Create("固定包Runtime", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 700_000),
             LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with
             {
-                FontFamilyName = SkiaTextLayoutEngine.DefaultFamilyName, FontSizePx = 40, Stroke = null, Shadow = null,
+                FontFamilyName = OperatingSystem.IsLinux() ? PackageFontFixture.Family : SkiaTextLayoutEngine.DefaultFamilyName, FontSizePx = 40, Stroke = null, Shadow = null,
                 UnsungFill = new() { Color = new(230, 90, 50, 210) }, SungFill = new() { Color = new(50, 170, 240, 190) },
             });
         if (kind == "material")
@@ -101,13 +101,5 @@ internal static class PackageRuntimeFixture
         return EffectPackageContents.Create(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files), EffectPackageFixture.Profile);
     }
 
-    internal static void AssertFixedFont()
-    {
-        string family = SkiaTextLayoutEngine.DefaultFamilyName;
-        using SKTypeface typeface = SKFontManager.Default.MatchFamily(family, SKFontStyle.Normal);
-        Assert.NotNull(typeface); Assert.Equal(family, typeface.FamilyName);
-        using SKStreamAsset stream = typeface.OpenStream(); Assert.NotNull(stream); Assert.True(stream.Length > 0);
-        Assert.True(typeface.GetGlyph('歌') != 0);
-        Assert.True(typeface.GetGlyph('詞') != 0);
-    }
+    internal static void AssertFixedFont() => BundledCjkFontAssert.AssertCoverage();
 }

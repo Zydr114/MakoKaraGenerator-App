@@ -14,10 +14,8 @@
     <ProjectReference Include="../../src/MakoKaraGenerator.Application/MakoKaraGenerator.Application.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Shared/TemporaryDirectory.cs" Link="Shared/TemporaryDirectory.cs" />
-    <Compile Include="../Shared/Rendering/TimedRubyFixture.cs" Link="Shared/TimedRubyFixture.cs" />
-    <Compile Include="../Shared/LeadInFixture.cs" Link="Shared/LeadInFixture.cs" />
-    <Compile Include="../Shared/EffectPackageFixture.cs" Link="Shared/EffectPackageFixture.cs" />
+    <ProjectReference Include="../MakoKaraGenerator.TestSupport/MakoKaraGenerator.TestSupport.csproj" />
+    <ProjectReference Include="../MakoKaraGenerator.TestSupport.Rendering/MakoKaraGenerator.TestSupport.Rendering.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../Fixtures/ScriptEffectsV2/**/*" Link="effect-packages-v2/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

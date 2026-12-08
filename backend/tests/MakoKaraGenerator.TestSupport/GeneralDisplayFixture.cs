@@ -4,7 +4,7 @@ using MakoKaraGenerator.Core.Time;
 
 namespace MakoKaraGenerator.TestSupport;
 
-internal static class GeneralDisplayFixture
+public static class GeneralDisplayFixture
 {
     public const string DualId = "generic-dual", CenterId = "generic-center", TripleId = "generic-triple";
     public static Project Source()

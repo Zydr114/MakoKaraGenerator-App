@@ -7,6 +7,6 @@
     <PackageReference Include="coverlet.collector" PrivateAssets="all" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Backend.Server/MakoKaraGenerator.Backend.Server.csproj" />
-    <Compile Include="../Shared/*.cs" LinkBase="Shared" />
+    <ProjectReference Include="../MakoKaraGenerator.TestSupport/MakoKaraGenerator.TestSupport.csproj" />
   </ItemGroup>
 </Project>

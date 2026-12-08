@@ -162,10 +162,10 @@ public sealed class SvgOverlayRenderingTests
         Assert.Equal(0, fixture.Budget.Usage.EstimatedBytes);
     }
 
-    [Fact]
+    [SkippableFact]
     public void Vulkan真实mipAtlas经生产仿射overlay缩小细纹且邻页不串色()
     {
-        if (!string.Equals(Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE"), "1", StringComparison.Ordinal)) return;
+        Skip.If(!GpuSmoke.Enabled, GpuSmoke.Reason);
         string stripes = string.Concat(Enumerable.Range(0, 100).Select(x => $"<rect x='{x}' width='1' height='100' fill='{(x % 2 == 0 ? "white" : "black")}'/>"));
         var contents = Package(stripes, neighbor: true);
         using var fixture = new Fixture(contents, gpu: true);

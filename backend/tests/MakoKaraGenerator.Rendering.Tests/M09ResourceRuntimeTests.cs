@@ -23,13 +23,12 @@ namespace MakoKaraGenerator.Rendering.Tests;
 public sealed class M09ResourceRuntimeTests
 {
     private static readonly string FontFamily = PackageFontFixture.Family.Replace("Mako", "M09X", StringComparison.Ordinal);
-    private static bool GpuRequested => Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") == "1";
 
-    [Theory]
+    [SkippableTheory]
     [InlineData("cpu")] [InlineData("vulkan")]
     public async Task 当前v3固定字体实际用于歌词和Ruby且包外同名字体不存在(string backend)
     {
-        if (backend == "vulkan" && !GpuRequested) return;
+        Skip.If(backend == "vulkan" && !GpuSmoke.Enabled, GpuSmoke.Reason);
         using TemporaryDirectory temp = new(); using FfmpegVideoFrameProvider videos = new();
         byte[] bytes = PackageFontFixture.FontBytes();
         byte[] oldName = Encoding.BigEndianUnicode.GetBytes("Mako"), newName = Encoding.BigEndianUnicode.GetBytes("M09X");
@@ -77,12 +76,12 @@ public sealed class M09ResourceRuntimeTests
         Assert.Equal(actual.PixelMemory.ToArray(), replay.PixelMemory.ToArray());
     }
 
-    [Theory]
+    [SkippableTheory]
     [Trait("Category", "GpuSmoke")]
     [InlineData(320, 180)] [InlineData(640, 360)] [InlineData(640, 180)]
     public async Task 普通ImageHandle经真实v3声明上传裁片完整仿射Tint与独立CPU多边形一致(int width, int height)
     {
-        if (!GpuRequested) return;
+        Skip.If(!GpuSmoke.Enabled, GpuSmoke.Reason);
         using TemporaryDirectory temp = new(); using FfmpegVideoFrameProvider videos = new();
         var package = SpritePackage();
         var snapshot = EmptySnapshot(package);
@@ -121,11 +120,11 @@ public sealed class M09ResourceRuntimeTests
         Assert.Equal(actual.PixelMemory.ToArray(), repeat.PixelMemory.ToArray());
     }
 
-    [Fact]
+    [SkippableFact]
     [Trait("Category", "GpuSmoke")]
     public async Task 当前v3主画布BackgroundMedia与Below分别响应媒体与下层且透明回退带真实诊断()
     {
-        if (!GpuRequested) return;
+        Skip.If(!GpuSmoke.Enabled, GpuSmoke.Reason);
         using TemporaryDirectory temp = new(); using FfmpegVideoFrameProvider videos = new();
         string red = WritePng(temp.FilePath("red.png"), SKColors.Red), blue = WritePng(temp.FilePath("blue.png"), SKColors.Blue);
         // A different real v3 controller owns the full-canvas BehindText sprite.

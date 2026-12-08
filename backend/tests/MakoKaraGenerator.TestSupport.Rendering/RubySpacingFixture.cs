@@ -4,9 +4,11 @@ using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Time;
 using MakoKaraGenerator.Rendering;
 
-internal static class RubySpacingFixture
+namespace MakoKaraGenerator.TestSupport;
+
+public static class RubySpacingFixture
 {
-    internal static ProjectSnapshot Create(bool timed = true, RubyAlignment alignment = RubyAlignment.Center, int width = 640)
+    public static ProjectSnapshot Create(bool timed = true, RubyAlignment alignment = RubyAlignment.Center, int width = 640)
     {
         string[] readings = ["ながいよみかた", "となりのよみ", "さいごのよみ"];
         var tokens = Enumerable.Range(0, 3).Select(i => LyricToken.Create("token-" + i, "歌", new(400_000 + i * 100_000, 500_000 + i * 100_000), TimingStatus.Imported)).ToImmutableArray();

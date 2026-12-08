@@ -7,13 +7,12 @@ namespace MakoKaraGenerator.Rendering.Tests;
 
 public sealed class VulkanRenderDeviceSmokeTests
 {
-    [Fact]
+    [SkippableFact]
     public void VulkanDeviceCreatesSurfaceFlushesAndReadsPixelsWhenEnabled()
     {
         // GPU smoke is opt-in because the normal rendering test suite must remain
         // runnable on hosts without a Vulkan loader or graphics queue.
-        if (!string.Equals(Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE"), "1", StringComparison.Ordinal))
-            return;
+        Skip.If(!GpuSmoke.Enabled, GpuSmoke.Reason);
 
         using var device = SkiaRenderDeviceFactory.Create(new(SkiaRenderBackend.Vulkan));
         Assert.Equal("vulkan", device.Info.Backend);

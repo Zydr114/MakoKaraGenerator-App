@@ -9,7 +9,7 @@ namespace MakoKaraGenerator.Rendering.Tests;
 public sealed class BaseMaterialRuntimeTests
 {
     private static readonly string[] MaterialIds = ["ink", "other"];
-    [Theory]
+    [SkippableTheory]
     [InlineData(false, 0)] [InlineData(true, 0)]
     [InlineData(false, 3)] [InlineData(true, 3)]
     [InlineData(false, 8)] [InlineData(true, 8)]
@@ -18,7 +18,7 @@ public sealed class BaseMaterialRuntimeTests
     [InlineData(false, 13)] [InlineData(true, 13)]
     public async Task 真实包Base两态描边及父族Ruby按部件执行并匹配独立像素参考(bool gpu, int mode)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var package = BaseMaterialPackageFixture.Package(); var snapshot = BaseMaterialPackageFixture.Snapshot(package,
             [BaseMaterialPackageFixture.Instance(package, mode: mode), BaseMaterialPackageFixture.Instance(package, "opacity", 2)]);
         var compiled = await BaseMaterialPackageFixture.Compile(snapshot); Assert.True(compiled.Succeeded);
@@ -61,11 +61,11 @@ public sealed class BaseMaterialRuntimeTests
         using var a = Render(renderer, snapshot, first); using var b = Render(renderer, snapshot, repeated); Assert.Equal(a.PixelMemory.ToArray(), b.PixelMemory.ToArray());
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)] [InlineData(true)]
     public async Task Base捕获即使IncludeRuby仍只含Base而Family完整包含Base及Ruby(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var package = BaseMaterialPackageFixture.Package(); var snapshot = BaseMaterialPackageFixture.Snapshot(package,
             [BaseMaterialPackageFixture.Instance(package, mode: 11)]);
         var compiled = await BaseMaterialPackageFixture.Compile(snapshot);

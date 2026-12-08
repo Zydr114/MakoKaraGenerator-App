@@ -16,12 +16,12 @@ public sealed class PerfFixturePackagePartsTests : PerfFixturePackageTestBase
     /// <remarks>夹具行没有注音：注音部件与注音填充材质一律跳过；无装饰时描边、阴影部件也跳过。
     /// 只有已唱一态有装饰时描边、阴影部件照常捕获（判空看两态）。
     /// 关闭像素检查（生产配置），否则检查模式会照常捕获来核对判空。</remarks>
-    [Theory]
+    [SkippableTheory]
     [InlineData(false, PartDecoration.None)] [InlineData(false, PartDecoration.Both)] [InlineData(false, PartDecoration.SungOnly)]
     [InlineData(true, PartDecoration.None)] [InlineData(true, PartDecoration.Both)] [InlineData(true, PartDecoration.SungOnly)]
     public async Task 必然为空的部件不捕获不执行材质且像素不变(bool gpu, PartDecoration decoration)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var (full, fullSurfaces) = await RenderParts(decoration, gpu, false);
         var (skipped, skippedSurfaces) = await RenderParts(decoration, gpu, true);
         Assert.Contains(full, value => value != 0);

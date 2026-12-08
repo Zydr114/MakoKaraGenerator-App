@@ -5,17 +5,17 @@ using System.Text.Json.Nodes;
 namespace MakoKaraGenerator.TestSupport;
 
 /// <summary>独立构造内容地址测试数据，不调用生产歌词发布逻辑。</summary>
-internal static class ProjectFileFixture
+public static class ProjectFileFixture
 {
-    internal static string LyricsPath(string directory)
+    public static string LyricsPath(string directory)
     {
         JsonNode entry = JsonNode.Parse(File.ReadAllText(Path.Combine(directory, "project.json")))!;
         return Path.Combine(directory, entry["lyricsFile"]!.GetValue<string>());
     }
 
-    internal static string ReadLyrics(string directory) => File.ReadAllText(LyricsPath(directory));
+    public static string ReadLyrics(string directory) => File.ReadAllText(LyricsPath(directory));
 
-    internal static string PublishLyrics(string directory, string json)
+    public static string PublishLyrics(string directory, string json)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(json);
         string reference = "data/lyrics/" + Convert.ToHexStringLower(SHA256.HashData(bytes)) + ".json";

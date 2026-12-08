@@ -12,10 +12,6 @@
     <PackageReference Include="coverlet.collector" PrivateAssets="all" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Compile Include="../Shared/*.cs" LinkBase="Shared" />
-  </ItemGroup>
-
   <!--
     导出测试需要真实的渲染管线：导出的画面必须来自与预览相同的那条管线
     （docs/development.md §3.2），所以这里引用 Skia 后端而不是造一个假的渲染器。
@@ -25,6 +21,7 @@
     <ProjectReference Include="../../src/MakoKaraGenerator.Scripting.Compiler/MakoKaraGenerator.Scripting.Compiler.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Application/MakoKaraGenerator.Application.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Core/MakoKaraGenerator.Core.csproj" />
+    <ProjectReference Include="../MakoKaraGenerator.TestSupport/MakoKaraGenerator.TestSupport.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Export/MakoKaraGenerator.Export.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Media/MakoKaraGenerator.Media.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Rendering.Abstractions/MakoKaraGenerator.Rendering.Abstractions.csproj" />

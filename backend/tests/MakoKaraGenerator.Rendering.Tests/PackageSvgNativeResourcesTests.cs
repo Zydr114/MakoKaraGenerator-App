@@ -160,10 +160,10 @@ public sealed class PackageSvgNativeResourcesTests(ITestOutputHelper output)
             EffectPackageSvgResources.Read(contents), token: cancellation.Token));
     }
 
-    [Fact]
+    [SkippableFact]
     public void Vulkan真实上传完整mip预算且缩小采样降低高频条纹混叠()
     {
-        if (!string.Equals(Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE"), "1", StringComparison.Ordinal)) return;
+        Skip.If(!GpuSmoke.Enabled, GpuSmoke.Reason);
         string stripes = string.Concat(Enumerable.Range(0, 100).Select(x =>
             $"<rect x='{x}' width='1' height='100' fill='{(x % 2 == 0 ? "white" : "black")}'/>"));
         var contents = Package(stripes);

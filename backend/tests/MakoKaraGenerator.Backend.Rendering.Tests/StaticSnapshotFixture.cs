@@ -6,7 +6,7 @@ namespace MakoKaraGenerator.Backend.Rendering.Tests;
 
 internal static class StaticSnapshotFixture
 {
-    internal const string Family = "Noto Sans CJK SC";
+    internal static string Family => OperatingSystem.IsLinux() ? PackageFontFixture.Family : "Noto Sans CJK SC";
 
     internal static ProjectSnapshot Create()
     {

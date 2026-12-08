@@ -1,0 +1,16 @@
+<Project>
+
+  <!--
+    ProjectReference 已在项目文件中声明后才导入本文件。
+    引用 TestSupport 的测试程序集编译进启动初始化器，使 Windows PATH 补齐仍在测试入口之前发生。
+  -->
+  <ItemGroup>
+    <_TestSupportReference Include="@(ProjectReference)"
+                          Condition="$([System.String]::Copy('%(Identity)').EndsWith('MakoKaraGenerator.TestSupport.csproj'))" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'@(_TestSupportReference)' != ''">
+    <Compile Include="$(MSBuildThisFileDirectory)TestSupportStartup.cs" Link="TestSupportStartup.cs" />
+  </ItemGroup>
+
+</Project>

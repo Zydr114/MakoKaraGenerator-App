@@ -4,7 +4,7 @@ using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.TestSupport;
 
-internal static class EffectPackageShaderFixture
+public static class EffectPackageShaderFixture
 {
     public const string ProgramPath = "shaders/probe.program.json";
     public const string SourcePath = "shaders/probe.sksl";

@@ -147,10 +147,10 @@ public sealed class SkiaRenderBackendTests(ITestOutputHelper output)
         Assert.Throws<ObjectDisposedException>(() => device.CreateSurface(new SKImageInfo(1, 1)));
     }
 
-    [Fact]
+    [SkippableFact]
     public void VulkanFactoryCreatesTextureBackedSurfacesAndReadsRepeatedFramesWhenEnabled()
     {
-        if (!GpuTestsEnabled()) return;
+        Skip.If(!GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = SkiaRenderDeviceFactory.Create(new(SkiaRenderBackend.Vulkan));
         Assert.Equal("vulkan", device.Info.Backend);
         Assert.StartsWith("raw:0x", device.Info.Driver, StringComparison.Ordinal);
@@ -160,10 +160,10 @@ public sealed class SkiaRenderBackendTests(ITestOutputHelper output)
         Assert.Throws<ObjectDisposedException>(() => device.CreateSurface(new SKImageInfo(1, 1)));
     }
 
-    [Fact]
+    [SkippableFact]
     public void ConcurrentVulkanDeviceCreationUsesIndependentTextureBackedContextsWhenEnabled()
     {
-        if (!GpuTestsEnabled()) return;
+        Skip.If(!GpuSmoke.Enabled, GpuSmoke.Reason);
         Parallel.For(0, 4, _ =>
         {
             using var device = SkiaRenderDeviceFactory.Create(new(SkiaRenderBackend.Vulkan));
@@ -230,7 +230,4 @@ public sealed class SkiaRenderBackendTests(ITestOutputHelper output)
         Assert.InRange((int)pixels[offset + 2], Math.Max(0, red - 1), Math.Min(255, red + 1));
         Assert.Equal(alpha, pixels[offset + 3]);
     }
-
-    private static bool GpuTestsEnabled() =>
-        string.Equals(Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE"), "1", StringComparison.Ordinal);
 }

@@ -39,5 +39,7 @@
     <Project Path="tests/MakoKaraGenerator.Rendering.Tests/MakoKaraGenerator.Rendering.Tests.csproj" />
     <Project Path="tests/MakoKaraGenerator.Runtime.Hosting.Tests/MakoKaraGenerator.Runtime.Hosting.Tests.csproj" />
     <Project Path="tests/MakoKaraGenerator.Scripting.Tests/MakoKaraGenerator.Scripting.Tests.csproj" />
+    <Project Path="tests/MakoKaraGenerator.TestSupport/MakoKaraGenerator.TestSupport.csproj" />
+    <Project Path="tests/MakoKaraGenerator.TestSupport.Rendering/MakoKaraGenerator.TestSupport.Rendering.csproj" />
   </Folder>
 </Solution>

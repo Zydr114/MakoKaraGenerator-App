@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>MakoKaraGenerator.TestSupport</RootNamespace>
+    <AssemblyName>MakoKaraGenerator.TestSupport</AssemblyName>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <!--
+    轻量测试支撑库：只允许引用 Core 与断言包。
+    禁止引用 Rendering.Abstractions / Rendering.Skia / Scripting / Application / Backend.*，
+    以免把 Skia、HarfBuzz 或宿主依赖带进 Core.Tests、Application.Tests、Media.Tests。
+  -->
+  <ItemGroup>
+    <PackageReference Include="xunit.assert" />
+    <ProjectReference Include="../../src/MakoKaraGenerator.Core/MakoKaraGenerator.Core.csproj" />
+    <EmbeddedResource Include="Fixtures/MakoTestSans.ttc" LogicalName="MakoKaraGenerator.TestSupport.Fixtures.MakoTestSans.ttc" />
+    <EmbeddedResource Include="Fixtures/MakoTestSans.otf" LogicalName="MakoKaraGenerator.TestSupport.Fixtures.MakoTestSans.otf" />
+  </ItemGroup>
+
+</Project>

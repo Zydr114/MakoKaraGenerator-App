@@ -246,12 +246,12 @@ public sealed partial class WipeFeatherRenderingTests
         Assert.True(checkedPixels > 200, "字形不透明像素太少，无法比较。");
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)]
     [InlineData(true)]
     public void 两态相同时过渡带合成与硬切换相差不超过一(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         TimeRange time = new(1_000_000, 2_000_000);
         RgbaColor color = new(200, 120, 40);
         using var pipeline = Pipeline(gpu);
@@ -266,12 +266,12 @@ public sealed partial class WipeFeatherRenderingTests
         Assert.Equal(hard, Direct(pipeline, Project(.5, [("█", time), ("█", new TimeRange(2_000_000, 3_000_000))], color, color), 1_950_000));
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(false)]
     [InlineData(true)]
     public void 不透明底上半透明两态带外像素与硬切换逐字节相同(bool gpu)
     {
-        if (gpu && Environment.GetEnvironmentVariable("MAKO_GPU_SMOKE") != "1") return;
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         TimeRange time = new(1_000_000, 2_000_000);
         RgbaColor unsung = new(255, 40, 40, 150), sung = new(40, 40, 255, 110), background = new(30, 90, 60);
         using var pipeline = Pipeline(gpu);

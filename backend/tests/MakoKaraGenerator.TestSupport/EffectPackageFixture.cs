@@ -5,7 +5,7 @@ using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.TestSupport;
 
-internal static class EffectPackageFixture
+public static class EffectPackageFixture
 {
     public static readonly EffectPackageProfile Profile = EffectPackageProfiles.V2;
     public const string EffectSource = """

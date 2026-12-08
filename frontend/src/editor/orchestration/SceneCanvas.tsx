@@ -392,4 +392,4 @@ function CanvasOverlay(props: {
 }
 
 const IDLE_MEASUREMENT = new ObservableValue<SceneMeasurementViewState>({ status: 'idle' });
-const IDLE_AUDIO = new ObservableValue<AudioState>({ status: 'loading', durationUs: 0, playing: false, rate: 1 });
+const IDLE_AUDIO = new ObservableValue<AudioState>({ status: 'loading', durationUs: 0, playing: false, rate: 1, preservePitch: true });

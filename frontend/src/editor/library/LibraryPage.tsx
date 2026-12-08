@@ -733,7 +733,7 @@ function DefinitionView(props: { definition: FullTemplateDefinition }) {
   const limit = KIND_LIMIT_TEXT[definition.kind];
   return (
     <div className="template-groups">
-      <p className="pintro">只读。模板包含的项显示取值，其余由目标继承。</p>
+      <p className="pintro">只读。模板包含的项显示取值，其余沿用目标设置。</p>
       <dl className="def-list">
         {TEMPLATE_GROUPS.filter((g) => groupAllowed(g, definition.kind)).map((g) => {
           const included = groupIncluded(g, definition.properties);
@@ -743,7 +743,7 @@ function DefinitionView(props: { definition: FullTemplateDefinition }) {
               <dt>{g.label}</dt>
               <dd className="template-group-value">
                 {swatch && <i className="def-swatch" style={{ background: swatch }} />}
-                <span>{included ? groupValueText(g.id, definition.style, definition.properties) : '由目标继承'}</span>
+                <span>{included ? groupValueText(g.id, definition.style, definition.properties) : '沿用目标设置'}</span>
               </dd>
             </div>
           );

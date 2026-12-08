@@ -114,8 +114,8 @@ export function DraftValidationTab(props: {
               )}
             </div>
             <Note>按固定规格逐帧检查：{AUTHOR_VALIDATION_SPEC}。渲染设备按顶栏的选择。</Note>
-            <Note>SDK 2 验证需要 Vulkan，请在顶栏明确选择 GPU。</Note>
-            {source?.dirty && <Note error>源码页签还有改动没保存成修订，本次验证只检查草稿的在用修订。</Note>}
+            <Note>SDK 2 的验证需要 Vulkan，请在顶栏将渲染设备设为 GPU。</Note>
+            {source?.dirty && <Note error>源码页签还有未保存的改动，本次验证只检查正在使用的修订。</Note>}
             <div className="row-actions">
               <Button
                 variant="filled"
@@ -136,7 +136,7 @@ export function DraftValidationTab(props: {
             </div>
           </>
         ) : (
-          <Note error>这个草稿没有可用的试样目标，不能验证。</Note>
+          <Note error>此草稿没有可用的试样，无法验证。</Note>
         )}
       </Group>
       <Group title="报告" hint={validated ? `修订 ${shortRevision(validated.sourceRevision)}，${conditionsText(validated)}` : undefined} className="validation-report">
@@ -169,7 +169,7 @@ function ValidationResult(props: { state: DraftValidationModel['state']; stale: 
   const [diagnosticCount, setDiagnosticCount] = useState(PAGE);
   return (
     <div className="job-result validation-result" data-outcome={report ? (report.succeeded ? 'passed' : 'failed') : undefined}>
-      {props.stale && <Note error className="validation-stale">草稿已经改过，结果对应旧版本，需要重新验证。</Note>}
+      {props.stale && <Note error className="validation-stale">草稿已修改，此结果对应旧版本，请重新验证。</Note>}
       {report ? (
         <>
           <div className="vsum">
@@ -242,7 +242,7 @@ function ValidationResult(props: { state: DraftValidationModel['state']; stale: 
 function MoreRows(props: { rest: number; unit: string; className: string; onMore: () => void }) {
   return (
     <div className={cls('row-actions', props.className)}>
-      <span className="note">还有 {props.rest} {props.unit}没有显示。</span>
+      <span className="note">还有 {props.rest} {props.unit}未显示。</span>
       <Button variant="text" size="sm" onPress={props.onMore}>
         再显示 {Math.min(PAGE, props.rest)} {props.unit}
       </Button>

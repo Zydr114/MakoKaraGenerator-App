@@ -4,6 +4,7 @@ import { buildPyramid, pyramidSource, type PeakSource } from '../model/peaks';
 import { secondsToUs, usToSeconds } from '../model/time';
 
 import { BufferPlayback } from './buffer-playback';
+import { loadPreservePitch, savePreservePitch } from './playback-preferences';
 import { prepareStretch } from './stretch-node';
 
 export interface AudioState {
@@ -92,7 +93,7 @@ function sharedDecoder(blob: Blob, duration: number, context: AudioContext | und
 
 export class AudioController {
   readonly state$ = new ObservableValue<AudioState>({
-    status: 'loading', durationUs: 0, playing: false, rate: 1, preservePitch: true,
+    status: 'loading', durationUs: 0, playing: false, rate: 1, preservePitch: loadPreservePitch(),
   });
   /** Explicit seek/loop boundary; GPU clocks must not infer it from time going backwards. */
   readonly timelineReset$ = new ObservableValue(0);
@@ -304,6 +305,7 @@ export class AudioController {
   stepRate(delta: number): number { return this.setRate(this.state.rate + delta); }
 
   setPreservePitch(preserve: boolean): boolean {
+    savePreservePitch(preserve);
     this.configureElement(this.state.rate, preserve);
     this.engine?.configure(this.state.rate, preserve);
     this.patch({ preservePitch: preserve });

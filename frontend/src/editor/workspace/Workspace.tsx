@@ -56,7 +56,7 @@ interface StrikeHistoryEntry {
  * 歌词页（Phase 3 重构）：
  * - 左侧常驻窄栏：LinePane（来源切换、导入/粘贴、行列表与状态统计、右键含外观/编排入口）；
  * - 右侧合并原中栏与原右栏全部宽度：LyricsToolbar + LyricsStageCanvas / FullTextQuickEdit + RubyInlinePopover；
- * - 底部多轨音频时间轴坞：0.25x~2.0x 保调变速 Transport + 波形/注音/词元/行轨，与画布连打即时联动。
+ * - 底部多轨音频时间轴坞：0.25x~2.0x 调速 Transport + 波形/注音/词元/行轨，与画布连打即时联动。
  */
 export function Workspace(props: {
   library: TemplateLibraryStore;
@@ -645,7 +645,7 @@ export function Workspace(props: {
                   loopLine={loopLine}
                   onLoopLine={setLoopLine}
                   loopAvailable={!!selectedLine && isTimed(selectedLine)}
-                  help="Space 播放/暂停 · Q/W 保调变速 · Z/X 快退/快进 · 滚轮缩放波形"
+                  help="Space 播放/暂停 · Q/W 调速 · Z/X 快退/快进 · 滚轮缩放波形"
                 />
               }
             />
@@ -663,7 +663,7 @@ export function Workspace(props: {
  * - Space 在捕获阶段接管全局播放/暂停；
  * - 打轴模式：J/K 双指轮指连打（lyrics.strikeBeat）、L 显式收尾（lyrics.closeBeat）、Backspace/G 撤回并自动回跳复听；
  * - 编辑模式：L 翻转停顿 ○、Enter 断行、Shift+Enter 合行、Ctrl+Enter 行内改词、Alt+方向键微调帧；
- * - 通用：Q/W 保调变速、Z/X 快退/快进、F2 原地注音浮窗、[ / ] 拆合注音拍点。
+ * - 通用：Q/W 调速、Z/X 快退/快进、F2 原地注音浮窗、[ / ] 拆合注音拍点。
  */
 function useLyricsKeymap(options: {
   session: EditorSession;

@@ -56,6 +56,11 @@ class MockContext {
 beforeEach(() => {
   vi.clearAllMocks();
   frame = undefined;
+  const stored = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+  });
   vi.stubGlobal('Audio', MockAudio);
   vi.stubGlobal('OfflineAudioContext', class { decodeAudioData = decode; });
   vi.stubGlobal('AudioWorkletNode', undefined);
@@ -114,6 +119,19 @@ describe('audio transport', () => {
     MockAudio.last.dispatchEvent(new Event('ended'));
     expect(audio.state.playing).toBe(false);
     expect(audio.playheadUs()).toBe(10_000_000);
+  });
+
+  it('remembers pitch across new project controllers', () => {
+    expect(audio.state.preservePitch).toBe(true);
+    audio.setPreservePitch(false);
+    const next = new AudioController();
+    expect(next.state.preservePitch).toBe(false);
+    expect(MockAudio.last.preservesPitch).toBe(false);
+    next.setPreservePitch(true);
+    next.dispose();
+    const reopened = new AudioController();
+    expect(reopened.state.preservePitch).toBe(true);
+    reopened.dispose();
   });
 
   function webAudio() {

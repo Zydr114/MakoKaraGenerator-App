@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Button as AriaButton } from 'react-aria-components';
+import { Button as AriaButton, ToggleButton } from 'react-aria-components';
 import { formatTime } from '../model/time';
 import { Switch } from '../ui/choices';
 import { Select } from '../ui/fields';
@@ -81,7 +81,7 @@ export function Transport(props: {
         <span ref={time}>0:00.000</span>
         <small>/ {formatTime(state.durationUs)}</small>
       </span>
-      <div className="transport-rate-group" title="保调变速（0.25× ~ 2.0×，快捷键 Q 减速 / W 加速，按住 Shift 微调 ±5%）">
+      <div className="transport-rate-group" title="播放速度（0.25× ~ 2.0×，快捷键 Q 减速 / W 加速，按住 Shift 微调 ±5%）">
         <AriaButton
           className="transport-rate-step"
           isDisabled={state.rate <= 0.25}
@@ -108,6 +108,11 @@ export function Transport(props: {
           +
         </AriaButton>
       </div>
+      <span className="transport-pitch" title="开启：高质量保调变速，音高保持不变。关闭：原味重采样，音高随速度变化，无时间拉伸拼接失真。">
+        <ToggleButton className="transport-pitch-button" isSelected={state.preservePitch} onChange={(on) => props.audio.setPreservePitch(on)}>
+          保调
+        </ToggleButton>
+      </span>
       <Switch label={props.loopLabel ?? '循环本行'} checked={props.loopLine} disabled={!props.loopAvailable} onChange={props.onLoopLine} />
       {props.onStampMode && <Switch label="打点模式" checked={!!props.stampMode} disabled={!props.stampAvailable} onChange={props.onStampMode} />}
       {/* 说明只显示一行，放不下时省略，完整文字在悬停提示里。 */}

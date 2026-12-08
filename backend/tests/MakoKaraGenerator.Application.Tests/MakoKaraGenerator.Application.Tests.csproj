@@ -17,8 +17,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Layout regression compares actual pixels; only this test project references Skia. -->
-    <ProjectReference Include="../../src/MakoKaraGenerator.Rendering.Skia/MakoKaraGenerator.Rendering.Skia.csproj" />
+    <!-- LyricSceneSampler lives in the Skia-free rendering contract. Pixel checks moved to Rendering.Tests. -->
+    <ProjectReference Include="../../src/MakoKaraGenerator.Rendering.Abstractions/MakoKaraGenerator.Rendering.Abstractions.csproj" />
     <ProjectReference Include="../../src/MakoKaraGenerator.Application/MakoKaraGenerator.Application.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.TestSupport/MakoKaraGenerator.TestSupport.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Library.Worker/MakoKaraGenerator.Library.Worker.csproj" ReferenceOutputAssembly="false" />

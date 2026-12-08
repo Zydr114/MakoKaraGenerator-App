@@ -134,7 +134,7 @@ async function saveSource(label, expectedText) {
 
 async function compileShown(label, source, succeeded) {
   const before = network.mark();
-  await ui.click(page, 'button', '编译查看的修订', { scope: '.srcbar' });
+  await ui.click(page, 'button', '编译当前修订', { scope: '.srcbar' });
   const accepted = await network.wait((record) => record.method === 'POST' && record.path === `/api/v1/drafts/${draftId}/compilation-jobs`
     && record.status === 202, label + ' 接受任务', before);
   const fixed = accepted.body.authorCompilationInput;
@@ -311,7 +311,7 @@ try {
   check(compiledB.lastCompilation?.sourceRevision === sourceB && compiledB.lastCompilation.succeeded,
     '成功编译 B 的真实摘要保持源码身份，在用来源仍为 A');
   const adoptMark = network.mark();
-  await ui.click(page, 'button', '采用编译通过的修订', { partial: true, scope: '.source-compile' });
+  await ui.click(page, 'button', '采用修订', { partial: true, scope: '.source-compile' });
   await ui.waitDialog(page, '采用修订并配置', { partial: true });
   await ui.clickInDialog(page, '采用源码与配置');
   const adopted = await network.wait((record) => record.method === 'POST' && record.path === `/api/v1/drafts/${draftId}/adopt-source-revision`

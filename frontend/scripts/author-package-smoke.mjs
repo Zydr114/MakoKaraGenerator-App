@@ -148,7 +148,7 @@ async function savePackage(label, expectedRevision, expectedManifest) {
 }
 async function compileShown(label, source, succeeded) {
   const before = network.mark();
-  await ui.click(page, 'button', '编译查看的修订', { scope: '.srcbar' });
+  await ui.click(page, 'button', '编译当前修订', { scope: '.srcbar' });
   const accepted = await network.wait((record) => record.method === 'POST' && record.path === `/api/v1/drafts/${draftId}/compilation-jobs`
     && record.status === 202, label + ' 接受编译任务', before);
   const fixed = accepted.body.authorCompilationInput;
@@ -337,7 +337,7 @@ try {
   await recordDraft('compiled-B-keeps-A', sourceA, sourceB);
   await displayedFrame('compiled-B-still-A', sourceA, savedB.draftRevision, fixture.initialColor);
   const adoptMark = network.mark();
-  await ui.click(page, 'button', '采用编译通过的修订', { partial: true, scope: '.source-compile' });
+  await ui.click(page, 'button', '采用修订', { partial: true, scope: '.source-compile' });
   await ui.waitDialog(page, '采用修订并配置', { partial: true });
   await ui.clickInDialog(page, '采用源码与配置');
   const adopted = await network.wait((record) => record.method === 'POST' && record.path === `/api/v1/drafts/${draftId}/adopt-source-revision`

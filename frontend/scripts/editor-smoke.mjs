@@ -435,7 +435,7 @@ try {
   await ui.waitDialog(page, '管理来源');
   await ui.click(page, 'button', '添加翻译来源', inSheet);
   await ui.fill(page, '新来源名称', '中文', inSheet);
-  await ui.fill(page, '新来源语言（可留空）', 'zh-Hans', inSheet);
+  await ui.fill(page, '新来源语言（选填）', 'zh-Hans', inSheet);
   await ui.click(page, 'button', '添加', inSheet);
   await page.waitFor(`${atRevision(before + 1)} && ${branchRows}.length === 2`, '添加翻译来源', 10_000);
   await page.waitFor(`document.querySelector('.lp-empty')?.textContent.includes('「中文」还没有歌词') && ${sheetField('名称')} === '中文'`, '切到新来源并在面板里编辑它', 10_000);

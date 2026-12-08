@@ -122,7 +122,7 @@ try {
   await page.waitFor(`!!document.querySelector('.cm-lintRange-error') && document.activeElement?.classList.contains('cm-content')`, '跳到诊断并显示标记');
   await source(`${original}\n// ${name}\n`);
   await page.waitFor(`document.querySelector('.source-compile')?.dataset.outcome === 'passed' && !document.querySelector('.source-compile[data-stale]')`, '修正后编译', 120_000);
-  await ui.click(page, 'button', '采用编译通过的修订', { partial: true, scope: '.source-compile' });
+  await ui.click(page, 'button', '采用修订', { partial: true, scope: '.source-compile' });
   await ui.waitDialog(page, '采用修订并配置', { partial: true });
   await ui.clickInDialog(page, '采用源码与配置');
   await ui.waitDialogClosed(page, '采用修订并配置', { partial: true });

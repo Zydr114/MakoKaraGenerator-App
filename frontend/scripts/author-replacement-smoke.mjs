@@ -107,10 +107,10 @@ try {
     '新修订里图片是新字节，待替换已清掉');
 
   stage = 'compile-adopt';
-  await ui.click(page, 'button', '编译查看的修订', { scope: '.srcbar' });
+  await ui.click(page, 'button', '编译当前修订', { scope: '.srcbar' });
   await page.waitFor(`document.querySelector('.source-compile')?.dataset.outcome === 'passed'`, '编译通过', 180_000);
   const adoptMark = network.mark();
-  await ui.click(page, 'button', '采用编译通过的修订', { partial: true, scope: '.source-compile' });
+  await ui.click(page, 'button', '采用修订', { partial: true, scope: '.source-compile' });
   await ui.waitDialog(page, '采用修订并配置', { partial: true });
   await ui.clickInDialog(page, '采用源码与配置');
   const adopted = await network.wait((record) => record.method === 'POST' && record.path === `/api/v1/drafts/${draftId}/adopt-source-revision`

@@ -20,7 +20,10 @@ public sealed class UserInterfacePurityTests
         Assert.DoesNotContain("samples/TechnicalSpike.App", solution, StringComparison.Ordinal);
         foreach (string root in BackendSourceDirectories.Select(name => Path.Combine(repositoryRoot, name)))
         {
-            foreach (string project in Directory.EnumerateFiles(root, "*.csproj", SearchOption.AllDirectories))
+            // One directory walk feeds both checks. Project files are still inspected
+            // everywhere, including build output; C# sources still skip bin and obj.
+            string[] files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).ToArray();
+            foreach (string project in files.Where(path => path.EndsWith(".csproj", StringComparison.Ordinal)))
             {
                 var references = XDocument.Load(project).Descendants()
                     .Where(element => element.Name.LocalName is "PackageReference" or "ProjectReference" or "Reference")
@@ -32,9 +35,9 @@ public sealed class UserInterfacePurityTests
                     || reference.Contains("SoundFlow", StringComparison.OrdinalIgnoreCase));
             }
 
-            foreach (string file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
-                .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
-                    && !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)))
+            foreach (string file in files.Where(path => path.EndsWith(".cs", StringComparison.Ordinal)
+                && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                && !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)))
             {
                 string text = File.ReadAllText(file);
                 Assert.False(Regex.IsMatch(text, @"^\s*(?:global\s+)?using\s+(?:Avalonia|SukiUI|SoundFlow)(?:\.|;)", RegexOptions.Multiline),

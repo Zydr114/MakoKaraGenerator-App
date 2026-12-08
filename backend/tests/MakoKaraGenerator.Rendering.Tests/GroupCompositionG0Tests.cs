@@ -4,9 +4,6 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-// The group contract inherits the complete selected child E.
-// Copy beside ImageGraphCompositionChainTests.cs when root integrates these
-// candidates. No production group renderer is exercised here.
 public sealed partial class ImageGraphCompositionChainTests
 {
     [Fact]

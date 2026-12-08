@@ -20,8 +20,8 @@ public static class PackageFontFixture
     public static byte[] FontBytes()
     {
         byte[] glyphs = ReadResource(CollectionResource);
-        // 包传输测试要求字体超过快照内联上限（4 MiB）。字形数据本身保持短小，尾部填充不参与 sfnt 表。
-        const int minimum = 4 * 1024 * 1024 + 1;
+        // 同时满足快照内联上限（4 MiB）与模板归档传输预算测试（> 8 MiB）。字形数据本身保持短小，尾部填充不参与 sfnt 表。
+        const int minimum = 8 * 1024 * 1024 + 1;
         if (glyphs.Length >= minimum)
             return glyphs;
         byte[] padded = new byte[minimum];

@@ -116,10 +116,9 @@ export function Transport(props: {
       <Switch label={props.loopLabel ?? '循环本行'} checked={props.loopLine} disabled={!props.loopAvailable} onChange={props.onLoopLine} />
       {props.onStampMode && <Switch label="打点模式" checked={!!props.stampMode} disabled={!props.stampAvailable} onChange={props.onStampMode} />}
       {/* 说明只显示一行，放不下时省略，完整文字在悬停提示里。 */}
-      <span className="transport-help" title={state.status === 'error' ? state.error : help}>
+      <span className="transport-help" title={state.error ?? help}>
         {state.status === 'loading' && '正在读取音频……'}
-        {state.status === 'error' && <span className="notice-error">{state.error}</span>}
-        {help}
+        {state.error ? <span className="notice-error">{state.error}</span> : help}
       </span>
     </div>
   );

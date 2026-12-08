@@ -138,7 +138,7 @@ describe('audio transport', () => {
     const context = new MockContext();
     vi.stubGlobal('AudioContext', vi.fn(function () { return context; }));
     vi.stubGlobal('AudioWorkletNode', class {});
-    const node = { connect: vi.fn(), disconnect: vi.fn(), schedule: vi.fn(), port: { close: vi.fn() } };
+    const node = { onprocessorerror: null as (() => void) | null, connect: vi.fn(), disconnect: vi.fn(), schedule: vi.fn(), port: { close: vi.fn() } };
     vi.mocked(prepareStretch).mockResolvedValue({ node: node as never, latency: 0.12 });
     return { context, node };
   }
@@ -180,6 +180,37 @@ describe('audio transport', () => {
     frame!(0);
     expect(audio.state.playing).toBe(false);
     expect(audio.playheadUs()).toBe(3_000_000);
+  });
+
+  it('continues at the audible position if the running processor fails', async () => {
+    const { context, node } = webAudio();
+    await audio.load(client, source);
+    audio.setRate(0.5);
+    await audio.play();
+    context.currentTime++;
+    const before = audio.playheadUs();
+    node.onprocessorerror!();
+    await Promise.resolve();
+    expect(audio.playheadUs()).toBe(before);
+    expect(audio.timelineReset$.get()).toBe(0);
+    expect(MockAudio.last).toMatchObject({ paused: false, playbackRate: 0.5 });
+    expect(context.close).toHaveBeenCalledOnce();
+    audio.dispose();
+    expect(audio.state.peaks).toBeUndefined();
+    expect(audio.state.playing).toBe(false);
+  });
+
+  it('reports a blocked resume and allows retry without replaying an abandoned range', async () => {
+    const { context } = webAudio();
+    context.resume.mockRejectedValueOnce(new Error('autoplay denied'));
+    await audio.load(client, source);
+    audio.playRange(0, 200_000);
+    await Promise.resolve();
+    expect(audio.state.error).toContain('autoplay denied');
+    await audio.play();
+    expect(audio.state.playing).toBe(true);
+    expect(audio.state.error).toBeUndefined();
+    expect(frame).toBeUndefined();
   });
 
   it.each(['decode', 'worklet', 'budget'])('falls back on %s failure with current preferences', async failure => {

@@ -263,7 +263,10 @@ export class AudioController {
       this.patch({ playing: this.playing, error: undefined });
       this.watchBoundary();
     } catch (error) {
-      if (id === this.playRequest) this.patch({ playing: false, error: `无法开始播放：${message(error)}` });
+      if (id === this.playRequest) {
+        this.rangeEnd = undefined;
+        this.patch({ playing: false, error: `无法开始播放：${message(error)}` });
+      }
     } finally {
       if (id === this.playRequest) this.playPending = false;
     }
@@ -399,8 +402,12 @@ export class AudioController {
   }
 
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
     this.release();
+    // A backend peak source retains its lazy decoder (and the full PCM buffer)
+    // for onLost. Drop the observable reference even if UI cleanup holds us briefly.
+    this.state$.set({ status: 'loading', durationUs: 0, playing: false, rate: this.state.rate, preservePitch: this.state.preservePitch });
   }
 
   private patch(partial: Partial<AudioState>): void {

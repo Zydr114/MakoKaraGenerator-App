@@ -5,7 +5,6 @@ using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Runtime.Hosting;
 using MakoKaraGenerator.Scripting;
-using SkiaSharp;
 
 namespace MakoKaraGenerator.Backend.Rendering.Tests;
 
@@ -86,23 +85,5 @@ public sealed class StaticSnapshotRuntimeEquivalenceTests
     private static RenderRequest Request(ProjectSnapshot snapshot, long time, bool transparent) =>
         RenderRequest.At(snapshot, time) with { Target = new() { PixelWidth = 320, PixelHeight = 180 }, TransparentBackground = transparent };
 
-    private static void AssertFixedFont()
-    {
-        string family = SkiaTextLayoutEngine.DefaultFamilyName;
-        using SKTypeface typeface = SKFontManager.Default.MatchFamily(family, SKFontStyle.Normal);
-        Assert.NotNull(typeface);
-        Assert.Equal(family, typeface.FamilyName);
-        using SKStreamAsset stream = typeface.OpenStream();
-        Assert.NotNull(stream);
-        Assert.True(stream.Length > 0);
-        using SkiaTextLayoutEngine engine = new();
-        var shape = engine.Shape("歌詞か●Translation", new() { FamilyName = family, FontSizePx = 32 });
-        Assert.NotEmpty(shape.Elements);
-        Assert.All(shape.Elements, element =>
-        {
-            Assert.False(element.HasMissingGlyph);
-            Assert.False(element.IsFallback);
-            Assert.Equal(family, element.FamilyName);
-        });
-    }
+    private static void AssertFixedFont() => BundledCjkFontAssert.AssertCoverage(shapeSample: "歌詞か●Translation");
 }

@@ -261,10 +261,15 @@ internal static class PackageWorkerRuntimeFixture
 
     internal static void AssertFixedFont()
     {
-        using SKTypeface typeface = SKFontManager.Default.MatchFamily(Family, SKFontStyle.Normal);
-        Assert.NotNull(typeface); Assert.Equal(Family, typeface.FamilyName);
-        using SKStreamAsset stream = typeface.OpenStream(); Assert.NotNull(stream); Assert.True(stream.Length > 0);
-        Assert.True(typeface.GetGlyph('歌') != 0);
-        Assert.True(typeface.GetGlyph('詞') != 0);
+        byte[] bytes = PackageFontFixture.FontBytes();
+        using SKData data = SKData.CreateCopy(bytes);
+        using SKTypeface typeface = SKTypeface.FromData(data);
+        Assert.NotNull(typeface);
+        Assert.Equal(PackageFontFixture.Family, typeface.FamilyName);
+        using SKStreamAsset stream = typeface.OpenStream();
+        Assert.NotNull(stream);
+        Assert.True(stream.Length > 0);
+        Assert.NotEqual(0, typeface.GetGlyph('歌'));
+        Assert.NotEqual(0, typeface.GetGlyph('詞'));
     }
 }

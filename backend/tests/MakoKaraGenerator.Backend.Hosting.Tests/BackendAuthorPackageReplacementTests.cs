@@ -133,11 +133,7 @@ public sealed class BackendAuthorPackageReplacementTests
         Assert.True(saved.Accepted, saved.Error?.Message);
         Assert.Equal(Sha(replacementTtc), (await fixture.FilesAsync(saved.Response!)).Files.Single(file => file.Path == FontPath).Sha256);
 
-        string ttfPath = new[] { "/usr/share/fonts", "/usr/local/share/fonts", Environment.GetFolderPath(Environment.SpecialFolder.Fonts) }
-            .Where(Directory.Exists)
-            .SelectMany(root => Directory.EnumerateFiles(root, "*.ttf", SearchOption.AllDirectories))
-            .First();
-        string ttf = await fixture.UploadAsync("plain.ttf", "application/octet-stream", File.ReadAllBytes(ttfPath));
+        string ttf = await fixture.UploadAsync("plain.otf", "application/octet-stream", PackageFontFixture.SingleFaceOpenType());
         BackendOperationResult<AuthorPackageFileReplacementInspectionResponse> mismatch = await fixture.InspectAsync(await fixture.FilesAsync(saved.Response), FontPath, ttf);
         Assert.Equal("AuthorReplacementFormatMismatch", mismatch.Error!.FailureCode);
         string garbage = await fixture.UploadAsync("bad.ttc", "application/octet-stream", Encoding.ASCII.GetBytes("ttcf-not-really-a-font"));
@@ -146,21 +142,7 @@ public sealed class BackendAuthorPackageReplacementTests
     }
 
     private static (byte[] Bytes, string Family) ReplacementCollectionFont()
-    {
-        string? linuxPath = PackageFontFixture.FindLinuxNotoCjkTtc();
-        if (linuxPath is not null)
-            return (File.ReadAllBytes(linuxPath), "Noto Sans CJK SC");
-        if (OperatingSystem.IsLinux())
-            throw new FileNotFoundException("未找到可用的 Linux Noto Sans CJK TTC 字体文件。");
-
-        string fontsDir = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
-        string msyh = Path.Combine(fontsDir, "msyh.ttc");
-        if (File.Exists(msyh))
-            return (File.ReadAllBytes(msyh), "Microsoft YaHei");
-
-        string simsun = Path.Combine(fontsDir, "simsun.ttc");
-        return (File.ReadAllBytes(simsun), "SimSun");
-    }
+        => (PackageFontFixture.AlternateCollection(), PackageFontFixture.AlternateFamily);
 
     private static byte[] Image(int width, int height, SKEncodedImageFormat format, SKColor color)
     {

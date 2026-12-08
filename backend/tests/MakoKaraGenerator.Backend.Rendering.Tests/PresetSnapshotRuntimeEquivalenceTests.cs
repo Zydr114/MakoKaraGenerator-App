@@ -5,7 +5,6 @@ using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Runtime.Hosting;
 using MakoKaraGenerator.Scripting;
-using SkiaSharp;
 
 namespace MakoKaraGenerator.Backend.Rendering.Tests;
 
@@ -49,14 +48,5 @@ public sealed class PresetSnapshotRuntimeEquivalenceTests
         if (applicationId == "lead-in-line") Assert.NotEmpty(scene.LeadIns);
     }
 
-    private static void AssertFixedFont()
-    {
-        string family = SkiaTextLayoutEngine.DefaultFamilyName;
-        using SKTypeface typeface = SKFontManager.Default.MatchFamily(family, SKFontStyle.Normal);
-        Assert.Equal(family, typeface.FamilyName);
-        using SKStreamAsset stream = typeface.OpenStream();
-        Assert.NotNull(stream); Assert.True(stream.Length > 0);
-        Assert.True(typeface.GetGlyph('歌') != 0);
-        Assert.True(typeface.GetGlyph('詞') != 0);
-    }
+    private static void AssertFixedFont() => BundledCjkFontAssert.AssertCoverage();
 }

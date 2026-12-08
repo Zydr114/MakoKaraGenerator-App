@@ -127,3 +127,45 @@
 .no-audio-bar .hint {
   margin: 0;
 }
+
+.transport-pitch {
+  flex: none;
+}
+
+.transport-pitch-button {
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--stage-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--stage-ink2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.transport-pitch-button[data-selected] {
+  background: var(--tertiary);
+  color: var(--on-tertiary);
+}
+
+.transport-pitch-button[data-hovered] {
+  background-image: var(--hover);
+}
+
+.transport-pitch-button[data-focus-visible] {
+  outline: 2px solid var(--tertiary);
+  outline-offset: 2px;
+}
+
+.timeline-toolbar .transport {
+  container-type: inline-size;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-block: 3px;
+}
+
+@container (max-width: 600px) {
+  .transport-time small { display: none; }
+  .transport .switch { margin-left: 2px; }
+  .transport .switch-btn { gap: 4px; }
+}

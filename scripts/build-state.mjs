@@ -23,7 +23,7 @@ async function trackedInputs(cwd, paths) {
 
 /** Web 构建（frontend/dist）的输入。 */
 export function webInputs(root) {
-  return trackedInputs(join(root, 'frontend'), ['src', 'assets', 'index.html', 'console.html', 'vite.config.ts', 'scripts/vite-bootstrap-plugin.ts', 'tsconfig.json', 'package.json', 'pnpm-lock.yaml']);
+  return trackedInputs(join(root, 'frontend'), ['src', 'assets', 'index.html', 'console.html', 'vite.config.ts', 'scripts/vite-bootstrap-plugin.ts', 'tsconfig.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches', '../docs/third-party/audio/signalsmith-stretch-MIT.txt']);
 }
 
 /** 后端发布的输入，规则同 backend/tools/backend-web-host/host.py 的 source_input_paths。 */

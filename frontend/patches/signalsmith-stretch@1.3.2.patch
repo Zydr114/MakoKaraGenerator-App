@@ -1,0 +1,29 @@
+diff --git a/SignalsmithStretch.mjs b/SignalsmithStretch.mjs
+index 7d5cae72e77a84143ed91ba12fc91b806dc4d9d1..b44ef3c8fd95569d332084a1fb8bd8a1177d0d9d 100644
+--- a/SignalsmithStretch.mjs
++++ b/SignalsmithStretch.mjs
+@@ -23,6 +23,8 @@ function registerWorkletProcessor(Module, audioNodeKey) {
+ 		constructor(options) {
+ 			super(options);
+ 			this.wasmReady = false;
++			this.skipInactiveProcessing = options.processorOptions?.skipInactiveProcessing;
++			this.resetOnIdle = false;
+ 			this.wasmModule = null;
+ 			this.channels = 0;
+ 			this.buffersIn = [];
+@@ -249,6 +251,15 @@ function registerWorkletProcessor(Module, audioNodeKey) {
+ 			}
+ 			let currentMapSegment = this.timeMap[0];
+ 
++			// A disconnected source worklet can still be pulled every render quantum.
++			// Buffered players may opt out of the live-mode tail once their fade has ended.
++			if (this.skipInactiveProcessing && !currentMapSegment.active) {
++				if (this.resetOnIdle) this.wasmModule._reset();
++				this.resetOnIdle = false;
++				return true; // Web Audio supplies zero-filled output channels.
++			}
++			this.resetOnIdle = true;
++
+ 			let wasmModule = this.wasmModule;
+ 			wasmModule._setTransposeSemitones(currentMapSegment.semitones, currentMapSegment.tonalityHz/sampleRate);
+ 			wasmModule._setFormantSemitones(currentMapSegment.formantSemitones, currentMapSegment.formantCompensation);

@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
@@ -134,6 +134,17 @@ export default defineConfig({
     react(),
     excludeKuromojiIpadicPlugin(),
     bundleThirdPartyFontLicensesPlugin(),
+    {
+      name: 'mako-bundle-stretch-license',
+      apply: 'build',
+      generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'licenses/audio/signalsmith-stretch-MIT.txt',
+          source: readFileSync(new URL('../docs/third-party/audio/signalsmith-stretch-MIT.txt', import.meta.url)),
+        });
+      },
+    },
     makoBootstrapPlugin({
       file: process.env.MAKO_APP_BOOTSTRAP_FILE ?? fileURLToPath(new URL('./.dev/backend.json', import.meta.url)),
       allowedHosts: DEV_HOSTS,

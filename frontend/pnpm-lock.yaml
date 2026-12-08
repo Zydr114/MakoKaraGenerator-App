@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  signalsmith-stretch@1.3.2: a102bcc11554f8536e8678367682476dd4edda0a1132f88fb2926f2d6fd6a4a4
+
 importers:
 
   .:
@@ -53,6 +56,9 @@ importers:
       react-dom:
         specifier: ^19.3.0
         version: 19.3.0(react@19.3.0)
+      signalsmith-stretch:
+        specifier: 1.3.2
+        version: 1.3.2(patch_hash=a102bcc11554f8536e8678367682476dd4edda0a1132f88fb2926f2d6fd6a4a4)
       wanakana:
         specifier: ^5.3.1
         version: 5.3.1
@@ -618,6 +624,9 @@ packages:
   scheduler@0.28.0:
     resolution: {integrity: sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw==}
 
+  signalsmith-stretch@1.3.2:
+    resolution: {integrity: sha512-tJqRbwPCoWLSHXwO29UQ75u72IwPsHns3RG+TKzuOAp7OduJiJMzEtz32JEFbPFQcTR7aiKCIVc+/Kzw8bMZUw==}
+
   source-map-js@1.2.2:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
     engines: {node: '>=0.10.0'}
@@ -1159,6 +1168,8 @@ snapshots:
       '@rolldown/binding-win32-x64-msvc': 1.2.13
 
   scheduler@0.28.0: {}
+
+  signalsmith-stretch@1.3.2(patch_hash=a102bcc11554f8536e8678367682476dd4edda0a1132f88fb2926f2d6fd6a4a4): {}
 
   source-map-js@1.2.2: {}
 

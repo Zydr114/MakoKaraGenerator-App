@@ -82,19 +82,19 @@ export function FontPicker(props: {
         error={error}
         disabled={props.disabled}
       />
-      {missing && <p className="font-missing">后端没有这个字体，会用回退字体或默认字体。</p>}
+      {missing && <p className="font-missing">找不到这个字体，将使用回退字体或默认字体。</p>}
       {open && !props.disabled && (
         <div className="font-options" role="listbox" aria-label={`${props.label}的候选`}>
-          {catalog.status === 'loading' && <p className="font-options-note">正在读取字体目录……</p>}
+          {catalog.status === 'loading' && <p className="font-options-note">正在读取字体列表……</p>}
           {catalog.status === 'failed' && (
             <p className="font-options-note err">
-              读不到字体目录：{catalog.error}
+              无法读取字体列表：{catalog.error}
               <Button variant="text" size="sm" onPress={() => fonts.retry()}>
                 重试
               </Button>
             </p>
           )}
-          {catalog.status === 'ready' && items.length === 0 && <p className="font-options-note">目录里没有“{text.trim()}”。按 Enter 仍然使用它。</p>}
+          {catalog.status === 'ready' && items.length === 0 && <p className="font-options-note">字体列表中没有“{text.trim()}”，按 Enter 仍可使用。</p>}
           {items.map((family) => (
             <div
               key={family}
@@ -125,7 +125,7 @@ export function FallbackFonts(props: { names: readonly string[]; onChange: (name
       {names.map((name) => {
         const missing = catalog.status === 'ready' && !hasFamily(catalog.families, name);
         return (
-          <span key={name} className={cls('chip', 'font-chip', missing && 'missing')} data-family={name} title={missing ? '后端没有这个字体' : '回退字体'}>
+          <span key={name} className={cls('chip', 'font-chip', missing && 'missing')} data-family={name} title={missing ? '找不到这个字体' : '回退字体'}>
             {missing && <Icon name="warning" />}
             {name}
             <IconButton icon="close" size="sm" label={`移除回退字体 ${name}`} isDisabled={props.disabled} onPress={() => props.onChange(names.filter((n) => n !== name))} tooltip={false} />
@@ -196,8 +196,8 @@ export function FontCheck(props: { typography: StyleTypography }) {
           检查
         </Button>
       </div>
-      <p className="font-check-help">用试样文字加上这一段，按当前字体设置检查实际用到的字体。</p>
-      {stale && <Note>字体设置或文字改过了，结果可能已经不对，再检查一次。</Note>}
+      <p className="font-check-help">用试样文字和这段文字，按当前字体设置检查实际使用的字体。</p>
+      {stale && <Note>字体设置或文字已修改，结果可能已过期，请重新检查。</Note>}
       {state.status === 'failed' && <Note error>字体检查失败：{state.message}</Note>}
       {state.status === 'done' && <FontCheckResult text={state.text} result={state.result} family={t.fontFamilyName} weight={t.fontWeight} />}
     </div>
@@ -215,9 +215,9 @@ function FontCheckResult(props: { text: string; result: FontInspectResponse; fam
       <p className={cls('font-check-summary', !result.requestedAvailable && 'err')}>
         {result.requestedAvailable
           ? `主字体：${result.resolvedFamily}`
-          : `后端没有字体“${props.family ?? ''}”，实际用的是 ${result.resolvedFamily}`}
+          : `找不到字体“${props.family ?? ''}”，实际使用 ${result.resolvedFamily}`}
         {' · '}可用字重 {result.availableWeights.join('、') || '无'}
-        {result.availableWeights.length > 0 && !result.availableWeights.includes(props.weight) ? `（没有 ${props.weight}，会用最接近的）` : ''}
+        {result.availableWeights.length > 0 && !result.availableWeights.includes(props.weight) ? `（没有 ${props.weight}，将使用最接近的字重）` : ''}
         {' · '}
         {result.supportsItalic ? '有斜体字形' : '没有斜体字形'}
       </p>

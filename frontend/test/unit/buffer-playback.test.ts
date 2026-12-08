@@ -4,21 +4,23 @@ import type { StretchNode } from '../../src/editor/audio/stretch-node';
 
 function fixture() {
   vi.useFakeTimers();
-  const param = () => ({ value: 0, cancelAndHoldAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), setValueAtTime: vi.fn() });
+  const param = () => ({ value: 0, cancelScheduledValues: vi.fn(), setTargetAtTime: vi.fn(), setValueAtTime: vi.fn() });
   const gain = () => ({ gain: param(), connect: vi.fn(), disconnect: vi.fn() });
   const source = { playbackRate: param(), start: vi.fn(), stop: vi.fn(), connect: vi.fn(), disconnect: vi.fn(), onended: () => {} };
-  const context = { currentTime: 1, baseLatency: 0.01, outputLatency: 0.02, createBufferSource: () => source, createGain: gain };
+  const dry = gain();
+  const wet = gain();
+  const context = { currentTime: 1, baseLatency: 0.01, outputLatency: 0.02, createBufferSource: () => source, createGain: vi.fn().mockReturnValueOnce(dry).mockReturnValueOnce(wet) };
   const stretch = { connect: vi.fn(), disconnect: vi.fn(), schedule: vi.fn(), port: { close: vi.fn() } };
   const ended = vi.fn();
   const engine = new BufferPlayback(context as unknown as AudioContext, { duration: 10 } as AudioBuffer,
     stretch as unknown as StretchNode, 0.12, ended);
-  return { context, stretch, engine, source, ended };
+  return { context, stretch, engine, source, ended, dry, wet };
 }
 afterEach(() => vi.useRealTimers());
 
 describe('buffered audio output clock', () => {
   it('uses compensated output segments across bypass, stretch and rapid rate changes', () => {
-    const { engine, stretch, context, source } = fixture();
+    const { engine, stretch, context, source, dry, wet } = fixture();
     engine.seek(2);
     engine.play();
     expect(engine.audibleRate).toBe(0);
@@ -31,6 +33,8 @@ describe('buffered audio output clock', () => {
     engine.configure(0.25, true);
     expect(engine.currentTime()).toBe(before);
     expect(engine.audibleRate).toBe(1);
+    expect(dry.gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 2.12, expect.any(Number));
+    expect(wet.gain.setTargetAtTime).toHaveBeenLastCalledWith(1, 2.12, expect.any(Number));
     expect(stretch.schedule).toHaveBeenLastCalledWith({ active: true, output: 2.12, input: 3.112, rate: 0.25, semitones: 0 });
     context.currentTime = 2.15;
     expect(engine.currentTime()).toBeCloseTo(3.112, 6);

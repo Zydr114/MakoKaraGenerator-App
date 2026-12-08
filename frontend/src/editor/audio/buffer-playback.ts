@@ -9,8 +9,11 @@ interface Segment {
 const FADE = 0.008;
 
 function fade(param: AudioParam, value: number, when: number): void {
-  param.cancelAndHoldAtTime(when);
-  param.linearRampToValueAtTime(value, when + FADE);
+  // A ramp ending at when + FADE can start at the previous event, seconds
+  // before the handoff. A target has an explicit start and inherits the live gain.
+  param.cancelScheduledValues(when);
+  param.setTargetAtTime(value, when, FADE / 6);
+  param.setValueAtTime(value, when + FADE);
 }
 
 /** All times are seconds. Both renderers and the editor use the same output-time segments. */
@@ -195,6 +198,7 @@ export class BufferPlayback {
     }
     this.sources.clear();
     this.stretch.disconnect();
+    this.stretch.onprocessorerror = null;
     this.stretch.port.close();
     this.dry.disconnect();
     this.wet.disconnect();

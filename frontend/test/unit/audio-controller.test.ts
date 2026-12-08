@@ -46,7 +46,7 @@ class MockContext {
   resume = vi.fn(async () => {});
   close = vi.fn(async () => {});
   createGain() {
-    return { gain: { cancelAndHoldAtTime() {}, linearRampToValueAtTime() {} }, connect() {}, disconnect() {} };
+    return { gain: { cancelScheduledValues() {}, setTargetAtTime() {}, setValueAtTime() {} }, connect() {}, disconnect() {} };
   }
   createBufferSource() {
     return { playbackRate: { setValueAtTime() {} }, connect() {}, disconnect() {}, start() {}, stop() {} };

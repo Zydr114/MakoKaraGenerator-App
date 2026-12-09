@@ -365,3 +365,4 @@ pnpm package:windows --build
 本项目在开发与重构过程中得到了以下 AI 编程助手的协作支持：
 
 - **Claude Code**（Anthropic）
+- **Codex**（OpenAI）

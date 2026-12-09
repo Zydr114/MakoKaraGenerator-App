@@ -366,3 +366,4 @@ pnpm package:windows --build
 
 - **Claude Code**（Anthropic）
 - **Codex**（OpenAI）
+- **Gemini / Antigravity**（Google）

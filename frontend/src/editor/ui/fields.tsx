@@ -20,6 +20,7 @@ import {
   Popover,
   Select as AriaSelect,
   SelectValue,
+  SliderTrack,
   Text,
   TextArea,
   TextField as AriaTextField,
@@ -298,19 +299,22 @@ export function ColorPickerPopover(props: {
             >
               <ColorThumb className="color-picker-area-thumb" />
             </ColorArea>
-            <ColorSlider channel="hue" colorSpace="hsb" aria-label="色相" className="color-picker-slider hue">
-              <Label>色相</Label>
-              <ColorThumb className="color-picker-slider-thumb" />
+            <ColorSlider channel="hue" colorSpace="hsb" className="color-picker-slider hue">
+              <Label className="lbl">色相</Label>
+              <SliderTrack>
+                <ColorThumb className="color-picker-slider-thumb" />
+              </SliderTrack>
             </ColorSlider>
             <ColorSlider
               channel="alpha"
               colorSpace="rgb"
-              aria-label="不透明度"
               className="color-picker-slider alpha"
               style={({ state }) => ({ '--alpha-color': state.value.toString('hex') } as CSSProperties)}
             >
-              <Label>不透明度</Label>
-              <ColorThumb className="color-picker-slider-thumb" />
+              <Label className="lbl">不透明度</Label>
+              <SliderTrack>
+                <ColorThumb className="color-picker-slider-thumb" />
+              </SliderTrack>
             </ColorSlider>
           </Dialog>
         </Popover>

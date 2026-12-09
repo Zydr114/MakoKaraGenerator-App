@@ -576,6 +576,7 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
 }
 .color-picker-slider-thumb {
+  top: 50%;
   z-index: 1;
 }
 @keyframes pop-in {

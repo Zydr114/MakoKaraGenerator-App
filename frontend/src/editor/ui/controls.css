@@ -321,36 +321,57 @@
   color: var(--on-surface-variant);
 }
 
-/* 颜色：色块在框内左边，点开系统取色器 */
-.color-input .swatch {
-  position: relative;
-  width: 20px;
-  height: 20px;
-  margin-left: -4px;
+/* 颜色：自绘色块触发器与 React Aria 颜色弹层 */
+.color-picker-trigger {
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
   flex: none;
+  padding: 0;
   border: 0;
-  border-radius: 4px;
-  background: var(--c);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
+  color: inherit;
   cursor: pointer;
 }
-.color-input .field.sm .swatch {
-  width: 18px;
-  height: 18px;
-}
-.color-input .swatch:focus-within {
+.color-picker-trigger:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
-.color-input .swatch input {
-  position: absolute;
-  inset: 0;
+.color-input .color-picker-trigger {
+  width: 20px;
+  height: 20px;
+  margin-left: -4px;
+  border-radius: 4px;
+  background: transparent;
+}
+.color-picker-swatch {
+  display: block;
   width: 100%;
   height: 100%;
-  padding: 0;
-  border: 0;
-  opacity: 0;
-  cursor: pointer;
+  border-radius: inherit;
+  background-color: var(--picker-color);
+  background-image: linear-gradient(45deg, color-mix(in srgb, var(--on-surface) 12%, transparent) 25%, transparent 25%),
+    linear-gradient(-45deg, color-mix(in srgb, var(--on-surface) 12%, transparent) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--on-surface) 12%, transparent) 75%),
+    linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--on-surface) 12%, transparent) 75%);
+  background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+  background-size: 8px 8px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
+}
+.color-input .field.sm .color-picker-trigger {
+  width: 18px;
+  height: 18px;
+}
+.color-input .color-picker-trigger:focus-visible {
+  outline-offset: 2px;
+}
+.color-input .color-picker-trigger:disabled {
+  cursor: default;
+}
+.color-input .color-picker-trigger:disabled .color-picker-swatch {
+  opacity: 0.6;
+}
+.color-input .color-picker-trigger .color-picker-swatch {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
 }
 
 .file-picker {
@@ -486,6 +507,74 @@
 }
 .popover[data-exiting] {
   animation: pop-in 90ms ease-in reverse;
+}
+.popover.color-popover {
+  width: 260px;
+  min-width: 0;
+  max-width: min(280px, calc(100vw - 24px));
+  max-height: min(420px, var(--visible-height, 420px));
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-panel);
+  background: var(--surface-high);
+  box-shadow: var(--shadow-menu);
+}
+.color-picker-dialog {
+  display: grid;
+  gap: 18px;
+  outline: none;
+}
+.color-picker-area {
+  position: relative;
+  width: 100%;
+  height: 156px;
+  border-radius: var(--radius-field);
+  background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--picker-hue) 100% 50%));
+  touch-action: none;
+}
+.color-picker-area-thumb,
+.color-picker-slider-thumb {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-surface) 55%, transparent), 0 1px 3px rgb(0 0 0 / 28%);
+  outline: none;
+}
+.color-picker-area-thumb[data-focus-visible],
+.color-picker-slider-thumb[data-focus-visible] {
+  box-shadow: 0 0 0 2px var(--primary), 0 1px 3px rgb(0 0 0 / 28%);
+}
+.color-picker-slider {
+  position: relative;
+  height: 10px;
+  margin-top: 12px;
+  border-radius: 999px;
+  outline: none;
+  touch-action: none;
+}
+.color-picker-slider > .lbl {
+  position: absolute;
+  top: -19px;
+  left: 0;
+  color: var(--on-surface-variant);
+  font-size: var(--fs-sm);
+  line-height: 1;
+}
+.color-picker-slider.hue {
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+.color-picker-slider.alpha {
+  background-color: var(--alpha-color);
+  background-image: linear-gradient(to right, transparent, var(--alpha-color));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
+}
+.color-picker-slider-thumb {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
 }
 @keyframes pop-in {
   from {

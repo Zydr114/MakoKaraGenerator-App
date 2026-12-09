@@ -6,6 +6,12 @@ import { useCommitDraftScope } from './commit-drafts';
 import { useEffect, useId, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
   Button as AriaButton,
+  ColorArea,
+  ColorPicker,
+  ColorSlider,
+  ColorThumb,
+  Dialog,
+  DialogTrigger,
   FieldError,
   Input,
   Label,
@@ -204,28 +210,9 @@ export function NumberField(
 }
 
 /**
- * 颜色：框内左边是色块（点开系统取色器），右边是十六进制。取色器拖动时连续发 input，只在关闭（change）时提交一次，
- * 取色器不管不透明度，提交时沿用原值；输入框接受 #RRGGBB 或 #RRGGBBAA。
+ * 颜色：框内左边是项目样式的色块弹层，右边是十六进制；弹层关闭时提交一次，输入框接受 #RRGGBB 或 #RRGGBBAA。
  */
 export function ColorField(props: FieldLayout & { label: string; value: Rgba; onCommit: (color: Rgba) => void; disabled?: boolean; helper?: string }) {
-  const picker = useRef<HTMLInputElement>(null);
-  const latest = useRef(props);
-  latest.current = props;
-  const hex = formatColor({ ...props.value, alpha: 255 });
-  // 取色器不受控：受控的 input 会在每次 input 后改回原值，拖动时跳回旧色。权威值变化时再写回。
-  useEffect(() => {
-    if (picker.current) picker.current.value = hex;
-  }, [hex]);
-  useEffect(() => {
-    const input = picker.current;
-    if (!input) return;
-    const onChange = () => {
-      const parsed = parseColor(input.value);
-      if (parsed.ok) latest.current.onCommit({ ...parsed.value, alpha: latest.current.value.alpha });
-    };
-    input.addEventListener('change', onChange);
-    return () => input.removeEventListener('change', onChange);
-  }, []);
   const { value, onCommit, ...rest } = props;
   return (
     <CommitField
@@ -233,9 +220,15 @@ export function ColorField(props: FieldLayout & { label: string; value: Rgba; on
       className={cls('color-input', rest.className)}
       value={formatColor(value)}
       lead={
-        <label className="swatch" style={{ '--c': formatColor(value) } as CSSProperties} title={`选择${props.label}`}>
-          <input ref={picker} type="color" aria-label={`选择${props.label}`} defaultValue={hex} disabled={!!props.disabled} />
-        </label>
+        <ColorPickerPopover
+          label={`选择${props.label}`}
+          value={formatColor(value)}
+          isDisabled={!!props.disabled}
+          onCommit={(text) => {
+            const parsed = parseColor(text);
+            if (parsed.ok) onCommit(parsed.value);
+          }}
+        />
       }
       validate={(text) => {
         const parsed = parseColor(text);
@@ -246,6 +239,83 @@ export function ColorField(props: FieldLayout & { label: string; value: Rgba; on
         if (parsed.ok) onCommit(parsed.value);
       }}
     />
+  );
+}
+
+/** 项目配色的颜色弹层，使用 React Aria 管理颜色状态、键盘交互和视口内定位。 */
+export function ColorPickerPopover(props: {
+  label: string;
+  value: string;
+  onChange?: (value: string) => void;
+  onCommit?: (value: string) => void;
+  isDisabled?: boolean;
+  className?: string;
+  children?: ReactNode;
+  outputFormat?: 'hex' | 'hexa';
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [draft, setDraft] = useState(props.value);
+  const outputFormat = props.outputFormat ?? 'hexa';
+
+  useEffect(() => {
+    if (!isOpen) setDraft(props.value);
+  }, [isOpen, props.value]);
+
+  return (
+    <ColorPicker
+      value={draft}
+      onChange={(color) => {
+        const next = color.toString(outputFormat);
+        setDraft(next);
+        props.onChange?.(next);
+      }}
+    >
+      <DialogTrigger
+        isOpen={isOpen}
+        onOpenChange={(open) => {
+          if (open) setDraft(props.value);
+          else props.onCommit?.(draft);
+          setIsOpen(open);
+        }}
+      >
+        <AriaButton
+          aria-label={props.label}
+          className={cls('color-picker-trigger', props.className)}
+          isDisabled={!!props.isDisabled}
+          style={{ '--picker-color': props.value } as CSSProperties}
+        >
+          {props.children ?? <span className="color-picker-swatch" aria-hidden />}
+        </AriaButton>
+        <Popover className="popover color-popover" offset={6} placement="bottom start">
+          <Dialog aria-label={props.label} className="color-picker-dialog">
+            <ColorArea
+              aria-label="饱和度和亮度"
+              colorSpace="hsb"
+              xChannel="saturation"
+              yChannel="brightness"
+              className="color-picker-area"
+              style={({ state }) => ({ '--picker-hue': `${state.value.getChannelValue('hue')}deg` } as CSSProperties)}
+            >
+              <ColorThumb className="color-picker-area-thumb" />
+            </ColorArea>
+            <ColorSlider channel="hue" colorSpace="hsb" aria-label="色相" className="color-picker-slider hue">
+              <Label>色相</Label>
+              <ColorThumb className="color-picker-slider-thumb" />
+            </ColorSlider>
+            <ColorSlider
+              channel="alpha"
+              colorSpace="rgb"
+              aria-label="不透明度"
+              className="color-picker-slider alpha"
+              style={({ state }) => ({ '--alpha-color': state.value.toString('hex') } as CSSProperties)}
+            >
+              <Label>不透明度</Label>
+              <ColorThumb className="color-picker-slider-thumb" />
+            </ColorSlider>
+          </Dialog>
+        </Popover>
+      </DialogTrigger>
+    </ColorPicker>
   );
 }
 

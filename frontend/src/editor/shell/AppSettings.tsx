@@ -9,7 +9,7 @@ import { Button, IconButton } from '../ui/Button';
 import { Segmented } from '../ui/choices';
 import { Sheet } from '../ui/Dialog';
 import { toast } from '../ui/feedback';
-import { CommitField, TextField } from '../ui/fields';
+import { ColorPickerPopover, CommitField, TextField } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
@@ -232,11 +232,16 @@ function AppearanceSettings() {
               <span className="swatch-dot" style={dots.get(hex)} />
             </ToggleButton>
           ))}
-          <label className={cls('sw', 'custom', !preset && 'on')} title="自定义">
+          <ColorPickerPopover
+            label="自定义主题色"
+            value={seed}
+            outputFormat="hex"
+            className={cls('sw', 'custom', !preset && 'on')}
+            onChange={(value) => theme.set({ seed: value })}
+          >
             <span className="swatch-dot" style={dots.get(seed)} />
             <Icon name="colorize" />
-            <input type="color" aria-label="自定义主题色" value={seed.toLowerCase()} onChange={(event) => theme.set({ seed: event.currentTarget.value })} />
-          </label>
+          </ColorPickerPopover>
         </ToggleButtonGroup>
         <CommitField
           label="当前"

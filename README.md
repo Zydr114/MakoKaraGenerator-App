@@ -357,3 +357,13 @@ pnpm package:windows --build
 ## 许可证
 
 本项目基于 **[GNU Affero General Public License v3.0（AGPL-3.0）](LICENSE)** 开源发布。上述所引用第三方组件的许可与声明文件均随仓库及打包产物一并保留。
+
+---
+
+## AI 协作开发
+
+本项目在开发与重构过程中得到了以下 AI 编程助手的协作支持：
+
+- **Claude Code**（Anthropic）
+- **Codex**（OpenAI）
+- **Gemini / Antigravity**（Google）

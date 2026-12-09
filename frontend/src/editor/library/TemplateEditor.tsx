@@ -136,7 +136,7 @@ export function TemplateEditor(props: {
   return (
     <div className="template-editor">
       <p className="pintro">
-        右边的开关打开时，这一项写进模板；关掉时由目标继承。{limit && `${limit}换用途时会去掉不允许的项。`}
+        右边的开关打开时，这一项保存到模板中；关闭时沿用目标设置。{limit && `${limit}更换用途时会去掉不允许的项。`}
       </p>
       <Group title="模板" className="template-basics">
         <CommitField
@@ -204,8 +204,8 @@ function PropRow(props: {
       <span className="prow-lbl" title={g.label}>
         {ROW_LABEL[g.id]}
       </span>
-      <div className="ctl">{row ? row.ctl : <span className="small inherit">由目标继承</span>}</div>
-      <Switch label={`${g.label}写进模板`} hideLabel checked={included} disabled={disabled} onChange={props.onInclude} className="include" />
+      <div className="ctl">{row ? row.ctl : <span className="small inherit">沿用目标设置</span>}</div>
+      <Switch label={`${g.label}保存到模板`} hideLabel checked={included} disabled={disabled} onChange={props.onInclude} className="include" />
       {row?.sub && <div className="prow-sub">{row.sub}</div>}
     </div>
   );
@@ -336,7 +336,7 @@ function rowFields(
             disabled={disabled}
           />
         ),
-        sub: <Note>过渡带宽度按字号的倍数，0 是硬边。</Note>,
+        sub: <Note>过渡宽度是字号的倍数，设为 0 时边缘不过渡。</Note>,
       };
     case 'opacity':
       return {
@@ -387,7 +387,7 @@ function materialRow(
 function PackageMaterialLink(props: { material: Extract<FullTemplateMaterial, { kind: 'package' }>; onOpen?: () => void }) {
   if (!props.onOpen) {
     return (
-      <span className="material-link" data-package-material title="已唱描边暂无工坊材质槽，不能在这里编辑">
+      <span className="material-link" data-package-material title="已唱描边暂不支持在这里编辑效果包材质">
         <Icon name="texture" />
         <span>{materialText(props.material)}</span>
       </span>
@@ -441,7 +441,7 @@ function strokeRow(
           }}
           disabled={disabled}
         />
-        <span className="small inherit">{mode === 'follow' ? '与未唱相同' : mode === 'off' ? '明确关闭，不是继承' : `共 ${layers.length} 层，由内到外`}</span>
+        <span className="small inherit">{mode === 'follow' ? '与未唱相同' : mode === 'off' ? '已关闭，不沿用目标设置' : `共 ${layers.length} 层，由内到外`}</span>
       </>
     ),
     ...(mode === 'on' ? { sub: <StrokeLayerList label={label} layers={layers} onChange={onChange} onOpenMaterial={options.onOpenMaterial} disabled={disabled} /> } : {}),
@@ -504,9 +504,9 @@ function StrokeLayerList(props: {
         <Button variant="text" size="sm" icon="add" isDisabled={disabled || layers.length >= MAX_STROKE_LAYERS} onPress={() => props.onChange(addStrokeLayer(layers))}>
           加一层外圈
         </Button>
-        <span className="faint small">由内到外，最多 {MAX_STROKE_LAYERS} 层</span>
+        <span className="faint small">从内到外排列，最多 {MAX_STROKE_LAYERS} 层</span>
       </div>
-      {packageInner && <Note>最内层用了效果包材质。{PACKAGE_INNER_TEXT}外圈只能用纯色与渐变。</Note>}
+      {packageInner && <Note>{PACKAGE_INNER_TEXT}外圈只能用纯色或渐变。</Note>}
     </div>
   );
 }
@@ -582,13 +582,13 @@ function effectRow(d: FullTemplateDefinition, group: EffectGroupId, onChange: (n
         ) : editable ? (
           <ColorField label={`${prefix}${text.name}颜色`} labelPlacement="none" size="sm" value={editable.color} onCommit={(color) => set({ ...editable, color }, 'color')} disabled={disabled} />
         ) : (
-          <span className="small inherit">{mode === 'follow' ? '与未唱相同' : '明确关闭，不是继承'}</span>
+          <span className="small inherit">{mode === 'follow' ? '与未唱相同' : '已关闭，不沿用目标设置'}</span>
         )}
       </>
     ),
     sub: editable && (
       <>
-        {mode === 'partial' && <Note>只覆盖模板包含的{text.name}属性，其余从目标继承。修改下方数值会将对应属性写进模板。</Note>}
+        {mode === 'partial' && <Note>模板只包含部分{text.name}属性，其余沿用目标设置。修改下方数值会把对应属性保存到模板中。</Note>}
         {kind === 'shadow' && shadowFields(prefix, editable as StyleShadow, set, disabled, mode !== 'partial')}
         {kind === 'glow' && glowFields(prefix, editable as StyleGlow, set, disabled, mode !== 'partial')}
         {kind === 'highlight' && highlightFields(editable as StyleWipeHighlight, set, disabled)}
@@ -638,7 +638,7 @@ function shadowFields(prefix: string, shadow: StyleShadow, set: EffectSetter, di
         <NumberField label="扩张" labelPlacement="inside" size="sm" suffix="px" value={shadow.spreadPx} min={0} onCommit={(spreadPx) => set({ ...shadow, spreadPx }, 'spreadPx')} disabled={disabled} />
         <NumberField label="模糊" labelPlacement="inside" size="sm" suffix="px" value={shadow.blurRadiusPx} min={0} onCommit={(blurRadiusPx) => set({ ...shadow, blurRadiusPx }, 'blurRadiusPx')} disabled={disabled} />
       </div>
-      <Note>模糊为 0 时绘制硬边阴影，扩张可增大轮廓厚度。{whole && '距离、扩张、模糊都为 0 时不显示阴影。'}</Note>
+      <Note>模糊为 0 时阴影边缘清晰，扩张可加粗阴影轮廓。{whole && '距离、扩张、模糊都为 0 时不显示阴影。'}</Note>
     </>
   );
 }
@@ -670,7 +670,7 @@ function highlightFields(highlight: StyleWipeHighlight, set: EffectSetter, disab
         <NumberField label="宽度" labelPlacement="inside" size="sm" suffix="×字号" value={highlight.widthRatio} greaterThan={0} max={2} onCommit={(widthRatio) => set({ ...highlight, widthRatio }, 'widthRatio')} disabled={disabled} />
         <Select label="混合" labelPlacement="inside" size="sm" value={highlight.blend} options={BLEND_OPTIONS} onChange={(blend) => set({ ...highlight, blend }, 'blend')} disabled={disabled} />
       </div>
-      <Note>擦除线上的一道亮带，叠在填充与描边上，羽化为 0 时也显示。</Note>
+      <Note>在擦除线上显示一道亮带，叠在填充与描边之上；羽化为 0 时也会显示。</Note>
     </>
   );
 }
@@ -801,8 +801,8 @@ export function GradientFields(props: { gradient: StyleGradient; onChange: (grad
           disabled={disabled || g.colorSpace === 'linearRgb'}
         />
       </div>
-      {g.kind === 'radial' && <Note>中心与半径是相对坐标空间的比例（0～1）。</Note>}
-      {renderPending(g) && <Note>渲染器还没实现这种组合，成片里暂按纯色绘制；模板会原样保存，渲染器支持后自动生效。</Note>}
+      {g.kind === 'radial' && <Note>中心与半径按所选“坐标”范围的比例填写（0～1）。</Note>}
+      {renderPending(g) && <Note>暂不支持渲染这种渐变组合，成片中会先按纯色绘制；设置会原样保存，支持后自动生效。</Note>}
       <div className="grad" style={{ background: materialCss(material) }} title={materialText(material)} aria-hidden>
         {g.stops.map((stop, i) => (
           <i key={i} style={{ '--x': `${stop.offset * 100}%`, '--c': materialCss({ kind: 'solid', color: stop.color }) } as CSSProperties} />

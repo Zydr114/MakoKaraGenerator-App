@@ -173,7 +173,7 @@ export function WorkLayout(props: WorkLayoutProps) {
       {narrow && (
         <div className="work-banner" role="status">
           <Icon name="aspect_ratio" />
-          请使用更宽的窗口：宽度不足 {NARROW_WIDTH} 像素，部分内容可能显示不全。
+          窗口宽度不足 {NARROW_WIDTH} 像素，部分内容会显示不全。
         </div>
       )}
       {props.top && <div className="work-top">{props.top}</div>}

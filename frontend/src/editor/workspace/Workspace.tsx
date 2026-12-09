@@ -223,14 +223,14 @@ export function Workspace(props: {
         setDictStatus(currentStatus);
         if (!currentStatus.installed) {
           setPendingFuriganaScope(scope);
-          setDictPromptReason('首次使用日语自动注音前，请先确认按需下载或从本地导入 NAIST-jdic 0.6.3b 离线词典（BSD-3-Clause，约 14~16 MB）。');
+          setDictPromptReason('日语自动注音需要离线词典 NAIST-jdic（约 14~16 MB），下载或从本地导入后即可使用。');
           setDictDialogOpen(true);
           return;
         }
 
         const nonEmpty = lines.filter((line) => (scope === 'branch' || line.id === selection?.lineId) && line.text.trim().length > 0);
         if (nonEmpty.length === 0) {
-          toast('没有需要注音的非空歌词行');
+          toast('没有可注音的歌词');
           return;
         }
 
@@ -279,12 +279,12 @@ export function Workspace(props: {
         const rubyEdits = buildFuriganaRubyEdits(plans, session.linesOf(branchId), rejectedResplits);
 
         if (rubyEdits.length === 0) {
-          if (rejectedResplits.size === 0) toast('当前歌词没有需要新增或更新的日语汉字注音');
+          if (rejectedResplits.size === 0) toast('注音已是最新');
         } else {
           const res = await session.applyEdits(rubyEdits);
           if (res.applied > 0) {
             const updatedLines = new Set(rubyEdits.slice(0, res.applied).map((edit) => edit.target.lineId));
-            toast(`已为 ${updatedLines.size} 行生成 ${res.applied} 处日语多拍注音`, { label: '撤销', run: props.onUndo });
+            toast(`已为 ${updatedLines.size} 行添加 ${res.applied} 处注音`, { label: '撤销', run: props.onUndo });
           }
         }
       } catch (err) {
@@ -340,7 +340,7 @@ export function Workspace(props: {
     }
 
     if (changes.length === 0) {
-      toast('本行所有实义词元均已具备时间');
+      toast('本行词元都已有时间');
       return;
     }
     const res = await session.command({ type: 'lyrics.setTokenTimes', changes });
@@ -363,7 +363,7 @@ export function Workspace(props: {
           session.select(firstBeatSelectionForLine(line));
           toast(
             keepLineTime
-              ? `已清除第 ${lineNum || ''} 行逐字时间（已保留行时间）`
+              ? `已清除第 ${lineNum || ''} 行逐字时间`
               : `已清除第 ${lineNum || ''} 行全部时间`,
             { label: '撤销', run: props.onUndo },
           );
@@ -400,11 +400,11 @@ export function Workspace(props: {
     if (clipCount > 0) extraNotes.push(`${clipCount} 个编排片段`);
     if (leadInCount > 0) extraNotes.push(`${leadInCount} 个前奏提示`);
     const presentationNote =
-      extraNotes.length > 0 ? `同时将自动解绑依赖行时间的 ${extraNotes.join('与')}（撤销时一并恢复）。` : '';
+      extraNotes.length > 0 ? `依赖行时间的${extraNotes.join('和')}也会解除绑定。` : '';
 
     const ok = await confirmAction({
       headline: `清除「${branchName}」全部时间戳？`,
-      description: `将清空共 ${timedCount} 行的所有行起止时间、词元时间与注音拍时间；歌词文本、分行分段、词元切分与注音将完整保留，可随时按 Ctrl+Z 撤销。${presentationNote}`,
+      description: `清除 ${timedCount} 行的行时间、逐字时间和注音拍时间，文本、分段与注音保留。${presentationNote}可一次撤销。`,
       confirmText: '清除全部时间',
       danger: true,
     });
@@ -415,7 +415,7 @@ export function Workspace(props: {
     const res = await session.command({ type: 'lyrics.clearBranchTiming', branchId });
     if (res?.changed) {
       if (lines[0]) session.select(firstBeatSelectionForLine(lines[0]));
-      toast(`已清除「${branchName}」全部时间戳（已保留文本与分段）`, { label: '撤销', run: props.onUndo });
+      toast(`已清除「${branchName}」全部时间`, { label: '撤销', run: props.onUndo });
     }
   }, [session, props.orchestration, clearOpenBeat, props.onUndo]);
 
@@ -791,7 +791,7 @@ function useLyricsKeymap(options: {
                   session.select(prevSelection ?? beat.selection);
                   const targetLine = session.state.lines.find((l) => l.id === beat.lineId);
                   if (targetLine && lineHasAnyTiming(targetLine)) {
-                    toast('当前行已有冲突的旧时间戳，无法直接覆盖', {
+                    toast('本行已有时间，不能直接覆盖', {
                       label: '清除本行并重打',
                       run: () => void latest.current.onClearLineTiming(targetLine, false),
                     });
@@ -799,7 +799,7 @@ function useLyricsKeymap(options: {
                   return;
                 }
                 if (res.timingResult?.closeGuardApplied) {
-                  toast('上一句触发跨间奏自动兜底收尾（虚线估算），可在波形微调');
+                  toast('上一句没有按 L 收尾，已自动截断（虚线），可在波形上微调');
                 }
               });
           } else if (session.supportsCommand('lyrics.stampTokenStart')) {

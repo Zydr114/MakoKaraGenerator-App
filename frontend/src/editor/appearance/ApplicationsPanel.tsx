@@ -40,7 +40,7 @@ export function ApplicationsPanel(props: {
 }) {
   const { view, targets, actions } = props;
   const applications = view.applications;
-  if (!applications) return <Note>后端没有开放模板分配的读取：只能应用，不满意可以撤销。</Note>;
+  if (!applications) return <Note>暂时无法读取模板分配，仍可直接应用。</Note>;
   if (!applications.index) {
     return applications.status === 'error' ? <ReadError error={applications.error} onRetry={props.onRetry} /> : <ProgressBar label="正在读取模板分配" />;
   }
@@ -113,7 +113,7 @@ function ApplicationCard(props: {
         <Button variant="ghost" size="sm" icon={app.enabled ? 'visibility_off' : 'visibility'} isDisabled={props.busy} onPress={() => actions.setEnabled(app, !app.enabled)}>
           {app.enabled ? '停用' : '启用'}
         </Button>
-        <span className="tool-wrap" title={blocked ?? '取库里这个模板的当前版本；内容相同时不产生历史'}>
+        <span className="tool-wrap" title={blocked ?? '改用库里这个模板的当前版本'}>
           <Button variant="ghost" size="sm" icon="update" isDisabled={props.busy || !!blocked} onPress={() => actions.update(app)}>
             更新
           </Button>
@@ -161,12 +161,12 @@ function Orphans(props: { invalid: readonly PresetApplication[]; other: readonly
               </li>
             ))}
           </ul>
-          <Note>这些分配完整保留在工程中，渲染时会跳过，不影响其他目标。可以移除；恢复原目标（例如撤销删除）后，启用的分配会自动生效。</Note>
+          <Note>渲染时会跳过这些分配。恢复原目标（例如撤销删除）后会重新生效，不需要时可以移除。</Note>
         </>
       )}
       {props.other.length > 0 && (
         <>
-          <div className="sub">认不出的目标上的分配 · 只读</div>
+          <div className="sub">无法识别目标的分配 · 只读</div>
           <ul className="orphan-list">
             {props.other.map((app) => (
               <li key={app.applicationId}>

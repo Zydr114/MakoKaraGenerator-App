@@ -262,14 +262,14 @@ export class DraftSourceModel {
       const retained = await this.withFreshDraft((draft) => read.call(this.port, draft));
       if (!this.disposed) this.patch({ retained, historyError: undefined });
     } catch (error) {
-      if (!this.disposed) this.patch({ historyError: `读取完整修订历史失败：${errorText(error)}` });
+      if (!this.disposed) this.patch({ historyError: `读取修订历史失败：${errorText(error)}` });
     }
   }
 
   /** 下载某个保留修订的完整包；不改变编辑器或草稿。 */
   async downloadPackage(revision: string): Promise<Blob> {
     const download = this.port.downloadPackage;
-    if (!download) throw new Error('当前连接不提供效果包下载。');
+    if (!download) throw new Error('暂不支持下载效果包。');
     return this.withFreshDraft((draft) => download.call(this.port, draft, revision));
   }
 
@@ -397,18 +397,18 @@ export class DraftSourceModel {
   private async savePackageRevision(): Promise<SourceResult> {
     const submitted = this.state.files.filter((file) => file.editable !== false).map((file) => ({ path: file.path, text: file.text }));
     const manifest = submitted.find((file) => file.path === 'manifest.json');
-    if (!manifest || !this.port.savePackage || !this.port.readPackage || !this.state.revision) return { kind: 'failed', message: '完整包编辑入口不可用。' };
+    if (!manifest || !this.port.savePackage || !this.port.readPackage || !this.state.revision) return { kind: 'failed', message: '暂不支持编辑效果包文件。' };
     const replacedFiles = this.state.files.flatMap((file) => (file.replacement ? [{ path: file.path, assetId: file.replacement.assetId }] : []));
     const input: AuthorPackageFilesInput = { manifestJson: manifest.text, textFiles: submitted.filter((file) => file.path !== 'manifest.json'),
       baseSourceRevision: this.state.revision, ...(replacedFiles.length > 0 ? { replacedFiles } : {}) };
     this.patch({ busy: 'saving', error: undefined });
     try {
       if (this.port.settleConfiguration && !(await this.port.settleConfiguration()))
-        throw new Error('配置还有未提交或被拒绝的改动，请先修正。');
+        throw new Error('配置还有未保存或有误的改动，请先修正。');
       let before = '';
       const response = await this.withFreshDraft((draft) => {
         if (draft.currentSourceRevision !== this.packageBaseLatest)
-          throw new Error('草稿最新源码已由其他操作改变，本地文本已保留；请先比较或重新读取修订。');
+          throw new Error('草稿最新源码已由其他操作改变，你的改动仍保留，请重新读取后再保存。');
         before = draft.draftRevision;
         return this.port.savePackage!(draft, input);
       });
@@ -437,11 +437,11 @@ export class DraftSourceModel {
         });
         this.patch({ files });
       } catch (error) {
-        this.patch({ error: `修订已保存，读取固定包内容失败：${errorText(error)}` });
+        this.patch({ error: `修订已保存，但重新读取文件失败：${errorText(error)}` });
       }
       return created ? { kind: 'saved', revision, created } : { kind: 'unchanged' };
     } catch (error) {
-      const message = `保存包修订失败：${errorText(error)}`;
+      const message = `保存修订失败：${errorText(error)}`;
       this.patch({ error: message });
       return { kind: 'failed', message };
     } finally {
@@ -489,14 +489,14 @@ export class DraftSourceModel {
     let confirmed = false;
     try {
       if (!expectedDraftRevision && this.port.settleConfiguration && !(await this.port.settleConfiguration()))
-        throw new Error('配置还有未提交或被拒绝的改动，请先修正。');
+        throw new Error('配置还有未保存或有误的改动，请先修正。');
       const draft = this.port.current();
       if (!draft || this.disposed) throw new Error('草稿已关闭。');
       if (expectedDraftRevision && draft.draftRevision !== expectedDraftRevision)
-        throw new Error('草稿已变化，候选输入已保留；请重新读取并比较。');
+        throw new Error('草稿已被其他操作修改，你的输入仍保留，请重新读取。');
       const before = snapshotConfiguration(draft.configuration);
       if (expected && !sameConfiguration(before, expected))
-        throw new Error('当前完整配置已改变，本次操作不会覆盖后来的改动。');
+        throw new Error('配置已被其他操作修改，本次操作已取消。');
       if (before.sourceRevision === revision && !configuration) return { kind: 'unchanged' };
       release = this.port.lockConfiguration?.();
       // 专用原子采用从不经 withFreshDraft。409 交回用户，保持所有候选与文本。
@@ -505,7 +505,7 @@ export class DraftSourceModel {
       if (this.disposed) throw new Error('草稿已关闭。');
       const adopted = receipt as Partial<AuthorAdoptResponse> | undefined;
       if (adopted?.draftId !== undefined && (adopted.draftId !== draft.draftId || adopted.packageId !== draft.packageId || adopted.adoptedSourceRevision !== revision))
-        throw new Error('采用回执身份不匹配，请重新读取草稿确认。');
+        throw new Error('采用结果与草稿不符，请重新读取草稿确认。');
       const target = configuration ?? editableOf(before);
       const fresh = await this.port.refresh({ draftId: draft.draftId, packageId: draft.packageId, sourceRevision: revision,
         configuration: target, ...(adopted?.draftRevision ? { draftRevision: adopted.draftRevision } : {}) });
@@ -513,7 +513,7 @@ export class DraftSourceModel {
         || fresh.configuration.sourceRevision !== revision || fresh.configuration.packageRevision !== revision || fresh.configuration.packageId !== draft.packageId
         || (adopted?.draftRevision !== undefined && fresh.draftRevision !== adopted.draftRevision)
         || !sameEditableExact(editableOf(fresh.configuration), target))
-        throw new Error('采用后的草稿与目标完整配置不一致，请重新读取并比较。');
+        throw new Error('采用后的配置与预期不一致，请重新读取。');
       confirmed = true;
       const after = snapshotConfiguration(fresh.configuration);
       this.port.adoptionBoundary?.(fresh);
@@ -546,7 +546,7 @@ export class DraftSourceModel {
   async compile(): Promise<SourceResult | undefined> {
     if (this.state.busy || this.state.compiling || this.state.status !== 'ready') return undefined;
     if (this.state.packageFiles && !this.port.current()?.canCompile) {
-      this.patch({ compileError: '这个固定包没有可编译的 C# 入口；包资源仍可编辑和保存。' });
+      this.patch({ compileError: '此效果包不需要编译。' });
       return undefined;
     }
     let saved: SourceResult | undefined;
@@ -573,7 +573,7 @@ export class DraftSourceModel {
         this.patch({ compilation: result });
         // 草稿的编译摘要（lastCompilation）跟着更新。
         await this.port.refresh().catch(() => undefined);
-      } else this.patch({ compileError: job.state === 'cancelled' ? '已取消编译。' : `编译没有完成：${job.error?.message ?? job.state}` });
+      } else this.patch({ compileError: job.state === 'cancelled' ? '已取消编译。' : `编译未完成：${job.error?.message ?? job.state}` });
     } catch (error) {
       if (!this.disposed) this.patch({ compileError: `编译失败：${errorText(error)}` });
     } finally {
@@ -590,7 +590,7 @@ export class DraftSourceModel {
       await this.port.cancelJob(compiling.jobId);
     } catch (error) {
       const current = this.state.compiling;
-      if (current) this.patch({ compiling: { ...current, cancelling: false }, compileError: `取消没有成功：${errorText(error)}` });
+      if (current) this.patch({ compiling: { ...current, cancelling: false }, compileError: `取消编译失败：${errorText(error)}` });
     }
   }
 
@@ -700,7 +700,7 @@ export function writeSavedRevisions(clientId: string | undefined, draftId: strin
 function packageSourceFiles(response: AuthorPackageFilesResponse): SourceFile[] {
   const files: SourceFile[] = [{ path: 'manifest.json', role: 'manifest', editable: true, saved: response.manifestJson, text: response.manifestJson }];
   for (const file of response.files) {
-    if (file.editable && typeof file.text !== 'string') throw new Error(`后端没有返回可编辑文件 ${file.path} 的文本。`);
+    if (file.editable && typeof file.text !== 'string') throw new Error(`无法读取文件 ${file.path} 的内容。`);
     files.push({ path: file.path, role: file.role, editable: file.editable, sizeBytes: file.sizeBytes, sha256: file.sha256,
       saved: file.editable ? file.text! : '', text: file.editable ? file.text! : '' });
   }

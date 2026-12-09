@@ -81,7 +81,7 @@ export function Transport(props: {
         <span ref={time}>0:00.000</span>
         <small>/ {formatTime(state.durationUs)}</small>
       </span>
-      <div className="transport-rate-group" title="播放速度（0.25× ~ 2.0×，快捷键 Q 减速 / W 加速，按住 Shift 微调 ±5%）">
+      <div className="transport-rate-group" title="播放速度 0.25×～2×：Q 减速、W 加速，按住 Shift 每次调 5%">
         <AriaButton
           className="transport-rate-step"
           isDisabled={state.rate <= 0.25}
@@ -108,7 +108,7 @@ export function Transport(props: {
           +
         </AriaButton>
       </div>
-      <span className="transport-pitch" title="开启：高质量保调变速，音高保持不变。关闭：原味重采样，音高随速度变化，无时间拉伸拼接失真。">
+      <span className="transport-pitch" title="开启：变速不变调。关闭：音高随速度变化，但音质无拉伸失真。">
         <ToggleButton className="transport-pitch-button" isSelected={state.preservePitch} onChange={(on) => props.audio.setPreservePitch(on)}>
           保调
         </ToggleButton>

@@ -143,7 +143,7 @@ export function ImportLyricsDialog(props: {
         return;
       }
       const branchName = allSources ? '全部来源' : isNew ? newName : (replaced?.name ?? '');
-      toast(allSources ? `已导入 ${result.lineCount} 行，全部来源记为一条撤销` : `已导入 ${result.lineCount} 行到「${branchName}」`);
+      toast(allSources ? `已导入全部来源，共 ${result.lineCount} 行` : `已导入 ${result.lineCount} 行到「${branchName}」`);
       props.onClose();
       if (result.report) props.onImported({ report: result.report, file, branchName });
     } finally {
@@ -155,7 +155,7 @@ export function ImportLyricsDialog(props: {
     <FormDialog
       open={props.open}
       headline="导入歌词文件"
-      description="支持 LRC、增强 LRC、纯文本、SRT、WebVTT、ASS、TTML、UltraStar。导入整体记一条历史，可以撤销。"
+      description="支持 LRC、增强 LRC、纯文本、SRT、WebVTT、ASS、TTML、UltraStar。"
       submitText="导入"
       submitDisabled={!ready}
       busy={!!progress}
@@ -203,7 +203,7 @@ export function ImportLyricsDialog(props: {
       </div>
       {allSources ? (
         <p className="hint import-replace">
-          文件里的 {plan?.sourceBranches.length ?? 0} 个来源会追加为新来源。已有来源保持不变，包括主歌词。这次导入只记一条历史，撤销会把它们一起拿掉。
+          文件里的 {plan?.sourceBranches.length ?? 0} 个来源会作为新来源添加，已有来源（含主歌词）不变。
         </p>
       ) : isNew ? (
         <TextField
@@ -221,9 +221,9 @@ export function ImportLyricsDialog(props: {
         replaced && (
           <p className="hint import-replace">
             {replaced.lineCount > 0
-              ? `「${replaced.name}」现有的 ${replaced.lineCount} 行会被全部替换；来源名称、角色和时间策略保留。`
-              : `导入到空的「${replaced.name}」；来源名称、角色和时间策略保留。`}
-            {replaced.id !== state.primaryBranchId && replaced.lineCount > 0 && ' 原有的主歌词关联会随旧行一起删除。'}
+              ? `「${replaced.name}」现有的 ${replaced.lineCount} 行会被替换，名称、角色和时间策略不变。`
+              : `导入到「${replaced.name}」，名称、角色和时间策略不变。`}
+            {replaced.id !== state.primaryBranchId && replaced.lineCount > 0 && ' 旧行的主歌词关联会一并删除。'}
           </p>
         )
       )}
@@ -243,7 +243,7 @@ export function ImportLyricsDialog(props: {
           if (value === 'none') setEstimate(false);
         }}
       />
-      <Switch label="按字数估算新单元的时间（结果标记为“估算”）" checked={estimate} disabled={!!progress || split === 'none'} onChange={setEstimate} />
+      <Switch label="按字数估算新单元的时间" checked={estimate} disabled={!!progress || split === 'none'} onChange={setEstimate} />
       {progress && (
         <div className="busyline">
           <ProgressBar label={progress} />
@@ -324,7 +324,7 @@ export function PasteLyricsDialog(props: {
     <FormDialog
       open={props.open}
       headline="粘贴歌词"
-      description="每个非空行成为一行歌词，没有时间。整次追加记一条历史，可以撤销。"
+      description="每个非空行成为一行歌词，不带时间。"
       submitText={count > 0 ? `追加 ${count} 行` : '追加'}
       submitDisabled={!ready}
       busy={busy}
@@ -332,12 +332,12 @@ export function PasteLyricsDialog(props: {
       onClose={props.onClose}
       className="paste-dialog"
     >
-      <TextField label="歌词" value={text} rows={10} helper={`将追加 ${count} 行；空白行跳过`} disabled={busy} onChange={setText} autoFocus className="paste-text" />
+      <TextField label="歌词" value={text} rows={10} helper={`将追加 ${count} 行，空行跳过`} disabled={busy} onChange={setText} autoFocus className="paste-text" />
       <div className="g2">
         <Select label="追加到" value={target} options={targetOptions} disabled={busy} onChange={setTarget} />
         {isNew && <TextField label="新来源名称" value={name} error={name.trim() ? undefined : '名称不能为空'} disabled={busy} onChange={setName} />}
       </div>
-      {secondary && <p className="hint">追加的行还没有关联主歌词，之后可以在“关联主歌词…”里按顺序配对。</p>}
+      {secondary && <p className="hint">追加的行可在“关联主歌词…”里与主歌词配对。</p>}
       {error && (
         <p className="errline" role="alert">
           {error}

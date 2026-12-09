@@ -54,7 +54,7 @@ import type { AppearanceState, AppearanceStore } from './appearance-store';
 import { TemplatePicker, type TemplateChoice } from './TemplatePicker';
 import './appearance.css';
 
-const PRESETS_WARNING = '后端预览不支持模板分配：工程里有分配时预览会失败。';
+const PRESETS_WARNING = '预览暂不支持模板分配，工程中有分配时预览会失败。';
 
 /** 在样式库中编辑副本（W7 设计 §2.7）：复制好之后跳到样式库，带上回来时要恢复的目标。 */
 export interface EditCopyRequest {
@@ -148,7 +148,7 @@ export function AppearancePage(props: {
           try {
             names = await templateFacts.loadBranchInputs(libraryId, list.revision, current);
           } catch (error) {
-            session.notify({ level: 'error', message: `读不到“${app.snapshot.name}”需要读取的来源：${errorText(error)}` });
+            session.notify({ level: 'error', message: `无法读取“${app.snapshot.name}”所需的来源：${errorText(error)}` });
             return;
           }
           if (!sameInputNames(names, Object.keys(app.branchInputs))) {
@@ -862,7 +862,7 @@ function Inspector(props: {
             </Button>
           </div>
         )}
-        {direct.some((a) => !a.source.comparable) && <Note>“更新”取库里这个模板的当前版本；后端还没记录分配来自哪个版本，暂时不能提示“库里有新版本”。</Note>}
+        {direct.some((a) => !a.source.comparable) && <Note>“更新”会改用库里的当前版本；暂时无法提示是否有新版本。</Note>}
       </Group>
 
       {kind === 'clip' || kind === 'node' ? (
@@ -919,7 +919,7 @@ function StyleSources(props: {
         (!only || (only.kind !== 'line' && only.kind !== 'token') ? (
           <Note>选中一行或一个文本单元后显示。</Note>
         ) : !props.canRead ? (
-          <Note>后端没有开放外观来源读取。</Note>
+          <Note>暂时无法读取外观来源。</Note>
         ) : resolved?.status === 'error' ? (
           <ReadError error={resolved.error} onRetry={props.onRetry} />
         ) : !resolved?.response ? (
@@ -953,7 +953,7 @@ function StyleSources(props: {
                 </div>
               ))}
             </dl>
-            <Note>只解析静态样式，不含动画和效果的像素。点来源选中那个目标。</Note>
+            <Note>只显示静态样式，不含动画和效果。点击来源可选中对应目标。</Note>
           </>
         ))}
     </Group>
@@ -984,17 +984,17 @@ function DirectOverrides(props: { kind: AppearanceTarget['kind']; multiple: bool
       ) : props.multiple ? (
         <Note>选中一个目标时显示。</Note>
       ) : !inspect ? (
-        <Note>后端没有开放样式读取。</Note>
+        <Note>暂时无法读取样式。</Note>
       ) : inspect.status === 'error' ? (
         <ReadError error={inspect.error} onRetry={props.onRetry} />
       ) : !inspect.response ? (
         <ProgressBar label="正在读取直接覆盖" />
       ) : rows.length === 0 ? (
-        <Note>没有直接覆盖：外观全部来自上一层和模板分配。</Note>
+        <Note>没有直接覆盖，外观来自上一层和模板分配。</Note>
       ) : (
         <OverrideList rows={rows} />
       )}
-      {kind !== 'project' && rows.length > 0 && <Note>直接覆盖写在歌词上（例如导入时带来的样式），外观页只显示、不编辑；它比模板分配更靠近目标。</Note>}
+      {kind !== 'project' && rows.length > 0 && <Note>直接覆盖来自歌词本身（如导入时带入的样式），优先于模板分配，这里只读。</Note>}
     </Group>
   );
 }

@@ -154,7 +154,7 @@ async function savePackage(label, expectedRevision, expectedManifest) {
 }
 async function compileShown(label, source, succeeded) {
   const before = network.mark();
-  await ui.click(page, 'button', '编译查看的修订', { scope: '.srcbar' });
+  await ui.click(page, 'button', '编译当前修订', { scope: '.srcbar' });
   const accepted = await network.wait((record) => record.method === 'POST' && record.path === `/api/v1/drafts/${draftId}/compilation-jobs`
     && record.status === 202, label + ' 接受编译任务', before);
   const fixed = accepted.body.authorCompilationInput;
@@ -277,7 +277,7 @@ async function openCandidate(source, replace = false) {
   await ui.click(page, `.source-revision[data-revision=${arg(source)}] .source-revision-adopt`, null);
   if (replace) {
     await ui.waitDialog(page, '准备另一个修订？');
-    await ui.clickInDialog(page, '准备新候选');
+    await ui.clickInDialog(page, '替换');
   }
   await page.waitFor(`document.querySelector(${arg(dialogScope + ' [data-source-revision]')})?.dataset.sourceRevision === ${arg(source)}`, '目标采用候选');
 }

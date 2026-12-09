@@ -381,7 +381,7 @@ export function LyricsStageCanvas(props: {
     async (ghost: GhostCompanion) => {
       const ok = await confirmAction({
         headline: `切换到「${ghost.branchName}」进行编辑？`,
-        description: `当前处于只读伴随预览层。确认后将切换当前激活分支至「${ghost.branchName}」并选中该行。`,
+        description: `这一行属于「${ghost.branchName}」，这里只能查看。切换后会选中这一行。`,
         confirmText: '切换分支',
       });
       if (!ok) return;
@@ -582,7 +582,7 @@ export function LyricsStageCanvas(props: {
           <div className="stage-empty">
             <Icon name="lyrics" className="stage-empty-ic" />
             <h3>当前来源还没有歌词</h3>
-            <p className="faint">从左栏导入歌词文件、粘贴文本，或切换右上角「全文快编」直接输入歌词。</p>
+            <p className="faint">从左栏导入或粘贴歌词，也可以在「全文快编」里直接输入。</p>
           </div>
         ) : (
           <div className="stage-track">
@@ -781,7 +781,7 @@ export function LyricsStageCanvas(props: {
                           <div
                             key={`${g.branchId}:${g.lineId}`}
                             className="stage-ghost"
-                            title={`伴随预览（${g.branchName}，只读）· 双击切换至该分支编辑`}
+                            title={`${g.branchName}（只读）· 双击切换过去编辑`}
                             onDoubleClick={(e) => {
                               e.stopPropagation();
                               void handleGhostDoubleClick(g);
@@ -849,7 +849,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
         data-li={lineIndex}
         data-ti={tokenIndex}
         data-kind="whitespace"
-        title={isPause ? '停顿空格（前字自动挂载 ○ 提示按 L 收尾）' : '切分空格'}
+        title={isPause ? '停顿：前一字需按 L 收尾' : '切分空格'}
         onMouseDown={props.onTokenMouseDown}
         onMouseEnter={props.onTokenMouseEnter}
         onClick={(e) => {
@@ -1011,23 +1011,23 @@ function BeatIndicatorDot(props: {
 }) {
   const { timed, status, isOpen, isPhraseEnd } = props;
   if (isOpen) {
-    return <span className="st-dot dot-live" title="正在演唱拍（按 J/K 连打下一拍，按 L 收尾）">●</span>;
+    return <span className="st-dot dot-live" title="正在打的拍：J/K 打下一拍，L 收尾">●</span>;
   }
   if (status === 'invalid') {
     return <span className="st-dot dot-invalid" title="时间无效">!</span>;
   }
   if (status === 'estimated') {
     return (
-      <span className="st-dot dot-estimated" title="估算／忘按 L 跨间奏自动兜底截断（可在波形微调）">
+      <span className="st-dot dot-estimated" title="估算的时间，可在波形上微调">
         ◌
       </span>
     );
   }
   if (isPhraseEnd) {
     if (timed && (status === 'edited' || status === 'confirmed')) {
-      return <span className="st-dot dot-closed" title="已显式收尾">●</span>;
+      return <span className="st-dot dot-closed" title="已收尾">●</span>;
     }
-    return <span className="st-dot dot-phrase-hint" title="句中停顿或行末提示：按 L 收尾">○</span>;
+    return <span className="st-dot dot-phrase-hint" title="此处按 L 收尾">○</span>;
   }
   if (!timed) {
     return <span className="st-dot dot-untimed" title="待打拍">▸</span>;
@@ -1138,9 +1138,9 @@ function StageFooterBar(props: {
       : undefined;
 
   return (
-    <footer className="stage-footer" role="group" aria-label="快捷反悔、时间微调与打轴状态">
+    <footer className="stage-footer" role="group" aria-label="时间微调与打轴状态">
       <div className="sf-timing">
-        <Tooltip label="清除本行全部时间（含行起止、词元与注音拍），光标复位行首，可 Ctrl+Z 撤销 · 打轴模式快捷键 Shift+Backspace">
+        <Tooltip label="清除本行所有时间，回到行首重打 · 打轴模式下按 Shift+Backspace">
           <Button
             variant="tonal"
             size="sm"
@@ -1155,7 +1155,7 @@ function StageFooterBar(props: {
         <span className="sf-divider" aria-hidden />
 
         {!line ? (
-          <span className="faint small">选择一行或词元后可在此精确微调时间。</span>
+          <span className="faint small">选中一行或词元后在此微调时间</span>
         ) : selectedSeg ? (
           <FooterSegmentTime session={session} audio={audio} line={line} ruby={selectedSeg.ruby} segment={selectedSeg.segment} />
         ) : token ? (
@@ -1189,7 +1189,7 @@ function StageFooterBar(props: {
 
       <span className="spacer" />
 
-      <div className="sf-hints" aria-label="当前打轴状态与快捷键提示">
+      <div className="sf-hints" aria-label="打轴状态与快捷键">
         {mode === 'timing' ? (
           <>
             {openBeatLabel ? (
@@ -1224,7 +1224,7 @@ function StageFooterBar(props: {
             <span><kbd>↵</kbd> 断行</span>
             <span><kbd>⇧↵</kbd> 合行</span>
             <span><kbd>Alt</kbd>+<kbd>←→</kbd> 微调帧</span>
-            <span>拖选/Shift多选合并</span>
+            <span>拖选或 Shift 多选后合并</span>
           </>
         )}
       </div>

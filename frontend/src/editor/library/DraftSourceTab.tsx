@@ -20,7 +20,7 @@ const loadEditor = () => lazy(() => import('./SourceEditor'));
 /** lazy 会记住失败的加载，重试时换一个新的。 */
 let SourceEditor = loadEditor();
 
-export const NO_SOURCE_TEXT = '这个包没有 C# 源码，当前连接使用旧源码接口；完整包文件入口不可用。';
+export const NO_SOURCE_TEXT = '这个效果包没有可编辑的源码。';
 
 export function DraftSourceTab(props: { draft: FullDraft; model: DraftSourceModel; disabled: boolean; onPrepareAdoption?: (revision: string) => void | Promise<void> }) {
   const { draft, model, disabled } = props;
@@ -77,7 +77,7 @@ export function DraftSourceTab(props: { draft: FullDraft; model: DraftSourceMode
   const replace = async (path: string, file: File) => {
     const target = state.files.find((f) => f.path === path);
     const svg = !!target && model.replaceKind(target) === 'svg';
-    if ((await model.replaceFile(path, file, file.name)) && svg) toast(`已把 ${file.name} 的内容放进编辑器，保存修订后生效。`);
+    if ((await model.replaceFile(path, file, file.name)) && svg) toast(`已载入 ${file.name}，保存后生效。`);
   };
   const undoAdoption = async () => reportResult(await model.undoAdoption());
   const redoAdoption = async () => reportResult(await model.redoAdoption());
@@ -93,7 +93,7 @@ export function DraftSourceTab(props: { draft: FullDraft; model: DraftSourceMode
       : [];
   const jump = async (row: CompileRow) => {
     if (!compilation || !row.path) return;
-    if (state.revision !== compilation.sourceRevision && model.dirty && !(await confirmLoseEdits('读进编译的修订'))) return;
+    if (state.revision !== compilation.sourceRevision && model.dirty && !(await confirmLoseEdits('打开编译的修订'))) return;
     if (!(await model.goTo(compilation.sourceRevision, { path: row.path, line: row.line, column: row.column }))) toast('编译的修订里没有这个文件。');
   };
 
@@ -156,7 +156,7 @@ export function DraftSourceTab(props: { draft: FullDraft; model: DraftSourceMode
                   icon="check_circle"
                   size="sm"
                   label={`采用修订 ${shortRevision(row.revision)}`}
-                  tooltip={draft.canCompile ? '采用此修订（须编译通过）' : '采用此固定资源修订'}
+                  tooltip={draft.canCompile ? '采用此修订（需编译通过）' : '采用此修订'}
                   className="source-revision-adopt"
                   isDisabled={busy || row.revision === inUse}
                   onPress={() => void adopt(row.revision)}
@@ -165,13 +165,13 @@ export function DraftSourceTab(props: { draft: FullDraft; model: DraftSourceMode
             </li>
           ))}
         </ul>
-        <Note className="srcside-note">这里列出草稿保留的全部修订，可查看、采用或下载为 .mkfx。</Note>
+        <Note className="srcside-note">可查看、采用任一修订，或下载为 .mkfx。</Note>
         {state.historyError && <Note error className="srcside-note">{state.historyError}
           <Button variant="text" size="sm" onPress={() => void model.loadHistory()}>重试</Button></Note>}
-        <Note className="srcside-note">保存不会改变在用修订。{draft.canCompile
-          ? '查看任一修订后可编译，编译通过再采用；撤销采用的目标也须先编译通过。'
-          : '纯资源修订可按包门禁显式采用，实际运行使用验证页签。'}</Note>
-        {state.packageFiles && <Note className="srcside-note">manifest 与可编辑文本一起保存；图片、字体可整份换成同一格式的文件，SVG 可用文件替换文本，其余二进制只读。保存会检查包结构，编译或资源运行结果另行显示。</Note>}
+        <Note className="srcside-note">保存会生成新修订，采用后才生效。{draft.canCompile
+          ? '修订需编译通过才能采用，撤销采用也一样。'
+          : '运行效果请在验证页签查看。'}</Note>
+        {state.packageFiles && <Note className="srcside-note">图片、字体可替换为同格式的文件，SVG 也可用文件替换，其余二进制文件只读。</Note>}
       </aside>
       <div className="srcmain draft-source-main">
         <div className="srcbar">
@@ -181,7 +181,7 @@ export function DraftSourceTab(props: { draft: FullDraft; model: DraftSourceMode
           <span className="small faint source-shown" title="Ctrl+S 保存为新修订">
             修订 {state.revision ? shortRevision(state.revision) : '?'}
             {shown && shown.labels.length > 0 ? `（${revisionLabelText(shown.labels)}）` : ''}
-            {dirty ? '，有改动没保存' : ''}
+            {dirty ? '，有未保存的改动' : ''}
           </span>
           <span className="spacer" />
           {active && model.replaceKind(active) === 'svg' && (
@@ -194,7 +194,7 @@ export function DraftSourceTab(props: { draft: FullDraft; model: DraftSourceMode
             保存修订
           </Button>
           <Button variant="tonal" size="sm" icon="build" className="source-compile-button" isPending={!!state.compiling} isDisabled={busy || !!state.compiling || !draft.canCompile} onPress={() => void compile()}>
-            {dirty ? '保存并编译' : '编译查看的修订'}
+            {dirty ? '保存并编译' : '编译当前修订'}
           </Button>
         </div>
         {state.error && <Note error>{state.error}</Note>}
@@ -222,10 +222,10 @@ export function DraftSourceTab(props: { draft: FullDraft; model: DraftSourceMode
               </Suspense>
             </EditorBoundary>
           ) : (
-            <Note className="pintro">这个修订没有可显示的文件。</Note>
+            <Note className="pintro">此修订没有可显示的文件。</Note>
           )}
         </div>
-        {!draft.canCompile && <Note>这个包没有可编译的 C# 入口，文件仍可编辑和保存；资源运行验证使用验证页签。</Note>}
+        {!draft.canCompile && <Note>此效果包不需要编译，运行效果请在验证页签查看。</Note>}
         <section
           ref={compileRef}
           className="diag source-compile"
@@ -238,13 +238,13 @@ export function DraftSourceTab(props: { draft: FullDraft; model: DraftSourceMode
             <span className="source-compile-outcome">
               {compilation ? `编译 · 修订 ${shortRevision(compilation.sourceRevision)} · ${compileOutcomeText(compilation)}` : '还没有编译过'}
             </span>
-            {stale && <span className="diag-stale">此结果属于旧修订，最新源码尚未由此结果验证</span>}
+            {stale && <span className="diag-stale">这是旧修订的结果，最新源码还没编译</span>}
             <span className="faint">
               {state.compiling
                 ? state.compiling.cancelling
                   ? '正在取消…'
                   : '正在编译…'
-                : `编译目标 ${shortRevision(state.revision ?? latest)}；在用 ${shortRevision(inUse)}`}
+                : `当前 ${shortRevision(state.revision ?? latest)} · 已采用 ${shortRevision(inUse)}`}
             </span>
             {state.compiling && (
               <Button variant="text" size="sm" isDisabled={!state.compiling.canCancel || state.compiling.cancelling} onPress={() => void model.cancelCompile()}>
@@ -255,7 +255,7 @@ export function DraftSourceTab(props: { draft: FullDraft; model: DraftSourceMode
           {state.compileError && <Note error>{state.compileError}</Note>}
           {compilation?.succeeded && compilation.sourceRevision !== inUse && (
             <Button variant="tonal" size="sm" isDisabled={busy || !!state.compiling} onPress={() => void adopt(compilation.sourceRevision)}>
-              采用编译通过的修订 {shortRevision(compilation.sourceRevision)}
+              采用修订 {shortRevision(compilation.sourceRevision)}
             </Button>
           )}
           {rowsOf.length > 0 && (
@@ -306,13 +306,13 @@ class EditorBoundary extends Component<{ children: ReactNode }, { error?: unknow
 function report(result: SourceResult): void {
   switch (result.kind) {
     case 'saved':
-      toast(`已保存修订 ${shortRevision(result.revision)}；在用修订保持，采用后才用于试样`);
+      toast(`已保存修订 ${shortRevision(result.revision)}，采用后生效`);
       break;
     case 'unchanged':
       toast('内容没有变化');
       break;
     case 'adopted':
-      toast(`已采用修订 ${shortRevision(result.revision)}，试样跟着换了`);
+      toast(`已采用修订 ${shortRevision(result.revision)}，试样已更新`);
       break;
     case 'failed':
       toast(result.message);
@@ -338,8 +338,8 @@ function BinaryPane(props: { file: SourceFile; model: DraftSourceModel; replacin
   return (
     <div className="source-binary" aria-label={replaceable ? '包资源' : '只读包资源'} data-replaced={pending ? '' : undefined}>
       <Note>{replaceable
-        ? '可以整份换成同一格式的本机文件（不能改格式、改名或删除），保存修订时与文本一起提交。'
-        : '这个文件以固定原始字节保留，当前包文本入口只读。'}</Note>
+        ? '可替换为同格式的文件，保存时一并提交。'
+        : '此文件只读。'}</Note>
       <dl><dt>路径</dt><dd>{file.path}</dd><dt>角色</dt><dd>{file.role}</dd>
         <dt>大小</dt><dd>{file.sizeBytes} 字节</dd><dt>SHA-256</dt><dd>{file.sha256}</dd></dl>
       {replaceable && (
@@ -369,7 +369,7 @@ function ReplacementSummary(props: { pending: NonNullable<SourceFile['replacemen
   ];
   return (
     <section className="source-replace-summary" aria-label="待保存的替换">
-      <h6>待保存：换成 {fileName}</h6>
+      <h6>待保存：替换为 {fileName}</h6>
       <table>
         <thead><tr><th /><th>原文件</th><th>新文件</th></tr></thead>
         <tbody>{rows.map(([label, before, after]) => (
@@ -399,5 +399,5 @@ function packageFileName(name: string, revision: string): string {
 
 /** 编辑器里有没保存成修订的改动时先确认。 */
 export function confirmLoseEdits(action: string): Promise<boolean> {
-  return confirmAction({ headline: `${action}？`, description: '源码页签里有改动还没保存成修订，继续的话这些改动会丢掉。', confirmText: '继续' });
+  return confirmAction({ headline: `${action}？`, description: '有未保存的改动，继续会丢弃这些改动。', confirmText: '继续' });
 }

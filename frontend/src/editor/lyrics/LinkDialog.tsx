@@ -51,7 +51,7 @@ export function LinkDialog(props: { session: EditorSession; branchId: string | n
     const { applied, batches } = result;
     if (applied === 0) return;
     if (applied < changes.length) toast(`已修改 ${applied} 行关联，其余 ${changes.length - applied} 行未修改`);
-    else toast(batches > 1 ? `已修改 ${applied} 行关联（${batches} 条历史）` : `已修改 ${applied} 行关联，可以一次撤销`);
+    else toast(batches > 1 ? `已修改 ${applied} 行关联，分 ${batches} 批提交` : `已修改 ${applied} 行关联`);
     if (applied === changes.length) props.onClose();
   };
 
@@ -60,7 +60,7 @@ export function LinkDialog(props: { session: EditorSession; branchId: string | n
     <FormDialog
       open={open}
       headline={`关联主歌词：${branch?.name ?? ''}`}
-      description={`左边是「${branch?.name ?? ''}」的行，右边选它对应的主歌词行。只发送有变化的行，${batchHistoryText(Math.max(1, changes.length))}。`}
+      description={`为「${branch?.name ?? ''}」的每一行选择对应的主歌词行。${batchHistoryText(Math.max(1, changes.length))}。`}
       submitText={changes.length > 0 ? `应用 ${changes.length} 处修改` : '应用'}
       submitDisabled={changes.length === 0}
       busy={progress !== null}
@@ -70,7 +70,7 @@ export function LinkDialog(props: { session: EditorSession; branchId: string | n
     >
       {!follows && branch && (
         <p className="hint link-note">
-          这个来源的时间策略是“{TIMING_MODE_TEXT[branch.timingMode]}”，关联只用于对照显示。要让翻译跟随主歌词显示，在“管理来源”里把时间策略改为“跟随主歌词”。
+          时间策略为“{TIMING_MODE_TEXT[branch.timingMode]}”时，关联只用于对照。要跟随主歌词显示，在“管理来源”里改为“跟随主歌词”。
         </p>
       )}
       <div className="link-toolbar" role="toolbar" aria-label="批量修改">

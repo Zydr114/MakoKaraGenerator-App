@@ -140,7 +140,7 @@ export function DictionaryManagerDialog(props: {
       await defaultJapaneseFuriganaService.reset();
       setStatus(next);
       props.onStatusChange?.(next);
-      toast('日语词典 NAIST-jdic 0.6.3b 已就绪，可永久离线使用');
+      toast('日语词典已就绪');
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         setError('已取消词典下载。');
@@ -173,7 +173,7 @@ export function DictionaryManagerDialog(props: {
       await defaultJapaneseFuriganaService.reset();
       setStatus(next);
       props.onStatusChange?.(next);
-      toast('本地日语词典导入并校验成功');
+      toast('已导入日语词典');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -185,7 +185,7 @@ export function DictionaryManagerDialog(props: {
   const clearCache = async () => {
     const ok = await confirmAction({
       headline: '清理本地日语词典缓存？',
-      description: '将删除缓存在本地的 NAIST-jdic 词典文件（不影响本地用户读音词典）。下次使用日语自动注音时需要重新下载或本地导入。',
+      description: '删除已下载的日语词典，自定义读音不受影响。之后使用自动注音需重新下载或导入。',
       confirmText: '清理缓存',
       danger: true,
     });
@@ -239,21 +239,21 @@ export function DictionaryManagerDialog(props: {
       const text = await file.text();
       const parsed = parseExternalUserDictionary(text, { mergeLongAndNasalInKanji: mergeOpt });
       if (parsed.length === 0) {
-        toast('文件里没有解析到有效的词条');
+        toast('文件里没有有效的词条');
         return;
       }
       const merged = saveUserDictionary([...userEntries, ...parsed]);
       setUserEntries(merged);
-      toast(`已导入 ${parsed.length} 条用户读音词条（当前共 ${merged.length} 条）`);
+      toast(`已导入 ${parsed.length} 条读音，共 ${merged.length} 条`);
     } catch (err) {
-      toast(`导入用户词典失败：${err instanceof Error ? err.message : String(err)}`);
+      toast(`导入失败：${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
   const exportUserDict = () => {
     const text = exportUserDictionaryText(userEntries);
     saveBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), 'mako-user-phonetics.txt');
-    toast(`已导出 ${userEntries.length} 条用户读音词典`);
+    toast(`已导出 ${userEntries.length} 条读音`);
   };
 
   const filteredUserEntries = userSearch.trim()
@@ -273,7 +273,7 @@ export function DictionaryManagerDialog(props: {
       }}
       dismissable={!busy}
       title="日语注音词典管理"
-      description={props.promptReason ?? '管理按需下载的离线日语分词词典（NAIST-jdic 0.6.3b）与本地用户读音词典。'}
+      description={props.promptReason ?? '管理日语自动注音使用的离线词典和自定义读音。'}
       className="dict-manager-dialog"
       actions={
         status.installed && props.onReadyAction ? (
@@ -362,7 +362,7 @@ export function DictionaryManagerDialog(props: {
                 <div className="dict-card installed">
                   <div className="dict-card-head">
                     <Tag tone="ok" icon="check_circle">
-                      词典已就绪 · 永久离线可用
+                      词典已就绪
                     </Tag>
                     <span className="spacer" />
                     <span className="faint small tnum">{formatBytes(status.totalBytes)}</span>
@@ -374,7 +374,7 @@ export function DictionaryManagerDialog(props: {
                     </div>
                     <div>
                       <dt>开源许可</dt>
-                      <dd>{status.license ?? NAIST_JDIC_INFO.license}（零 IPADIC 资产）</dd>
+                      <dd>{status.license ?? NAIST_JDIC_INFO.license}</dd>
                     </div>
                     <div>
                       <dt>缓存位置</dt>
@@ -404,19 +404,19 @@ export function DictionaryManagerDialog(props: {
                 <div className="dict-card">
                   <div className="dict-card-head">
                     <Icon name="info" className="dict-lead-ic" />
-                    <strong>首次使用需按需获取日语分词词典</strong>
+                    <strong>日语自动注音需要先获取词典</strong>
                   </div>
                   <p className="dict-notice-text">
-                    为保持基础安装包零体积增重，日语自动注音采用按需下载机制。下载校验完成后将永久缓存在本地（OPFS／IndexedDB），后续全程离线运行，并可随时在此清理缓存。
+                    只需下载一次，之后保存在本地，无需联网。可随时在此清理。
                   </p>
                   <dl className="dict-meta">
                     <div>
                       <dt>词典名称</dt>
-                      <dd>{NAIST_JDIC_INFO.name}（裁剪版，仅保留注音必需列）</dd>
+                      <dd>{NAIST_JDIC_INFO.name}</dd>
                     </div>
                     <div>
                       <dt>开源许可</dt>
-                      <dd>{NAIST_JDIC_INFO.license}（兼容 AGPL v3，绝不含 IPADIC）</dd>
+                      <dd>{NAIST_JDIC_INFO.license}</dd>
                     </div>
                     <div>
                       <dt>预估体积</dt>
@@ -481,16 +481,16 @@ export function DictionaryManagerDialog(props: {
 
               <div className="dict-mirror-row">
                 <Button variant="text" size="sm" onPress={() => setShowMirror((v) => !v)}>
-                  {showMirror ? '隐藏镜像源设置' : '自定义词典镜像地址（网络受限时使用）'}
+                  {showMirror ? '隐藏镜像地址' : '下载失败？使用镜像地址'}
                 </Button>
                 {showMirror && (
                   <TextField
-                    label="词典静态镜像基地址（留空使用默认 Release 地址）"
+                    label="镜像地址（留空使用默认地址）"
                     placeholder={NAIST_JDIC_INFO.defaultBaseUrl}
                     value={mirrorUrl}
                     onChange={setMirrorUrl}
                     disabled={busy}
-                    helper="目录下需包含 manifest.json 与 12 个 .dat.gz 文件，下载时自动执行 SHA-256 校验。"
+                    helper="目录下需包含 manifest.json 和 12 个 .dat.gz 文件。"
                   />
                 )}
               </div>
@@ -498,7 +498,7 @@ export function DictionaryManagerDialog(props: {
           ) : (
             <div className="dict-tab-body">
               <p className="faint small dict-user-hint">
-                用户读音词典具有最高优先级，会在日语自动注音前按最长词条优先匹配覆盖（如人名、生僻熟字训、动画专有名词）。支持使用「・」或「,」手动指定分拍，也支持罗马音输入。
+                自定义读音优先于词典，适合人名、特殊读法和专有名词。用「・」或「,」分拍，也可输入罗马音。
               </p>
               <div className="dict-user-form">
                 <TextField
@@ -562,7 +562,7 @@ export function DictionaryManagerDialog(props: {
               <div className="dict-user-list" role="region" aria-label="用户读音词典列表">
                 {filteredUserEntries.length === 0 ? (
                   <p className="faint small dict-user-empty">
-                    {userEntries.length === 0 ? '还没有自定义读音词条。在上方添加后将自动优先覆盖词典注音。' : '没有匹配的词条。'}
+                    {userEntries.length === 0 ? '还没有自定义读音。' : '没有匹配的词条。'}
                   </p>
                 ) : (
                   filteredUserEntries.map((entry) => (

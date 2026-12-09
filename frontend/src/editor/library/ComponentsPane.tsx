@@ -48,7 +48,7 @@ export function ComponentList(props: { store: ComponentLibraryStore; state: Comp
           <h3 className="grouphead">
             草稿
             <span>
-              本客户端 · {draftsState.drafts.length}/{AUTHOR_DRAFT_LIMIT}
+              本机 · {draftsState.drafts.length}/{AUTHOR_DRAFT_LIMIT}
             </span>
           </h3>
           {draftsState.lost && (
@@ -152,7 +152,7 @@ export function ComponentList(props: { store: ComponentLibraryStore; state: Comp
           </List>
         )}
         {configurations.length === 0 ? (
-          <Note className="list-note component-empty">还没有效果组件。用下面的“导入效果包…”导入。</Note>
+          <Note className="list-note component-empty">还没有效果组件，可点击下方的“导入效果包…”添加。</Note>
         ) : (
           shown.length === 0 && <Note className="list-note">没有符合条件的组件。</Note>
         )}
@@ -190,7 +190,7 @@ export function ComponentDetail(props: DetailProps) {
   const existing = drafts.draftFor(configuration.configurationId);
   const full = !existing && draftsState.drafts.length >= AUTHOR_DRAFT_LIMIT;
   const remove = async () => {
-    const ok = await confirmAction({ headline: `删除“${configuration.name}”？`, description: '只从效果组件库中删除；已经用在模板里的不受影响。', confirmText: '删除', danger: true });
+    const ok = await confirmAction({ headline: `删除“${configuration.name}”？`, description: '只会从效果组件库中删除，不影响已用在模板中的组件。', confirmText: '删除', danger: true });
     if (ok && (await store.remove(configuration.configurationId))) toast(`已删除“${configuration.name}”`);
   };
   const menu = (id: unknown) => {
@@ -242,7 +242,7 @@ export function ComponentDetail(props: DetailProps) {
       {workshop &&
         (starter.error ? (
           <Note error className="phead-note">
-            读不到试样用的内置模板：{starter.error}
+            无法读取试样所用的内置模板：{starter.error}
           </Note>
         ) : (
           <SampleArea
@@ -254,7 +254,7 @@ export function ComponentDetail(props: DetailProps) {
           />
         ))}
       <div className="pbody">
-        <p className="pintro">编辑会在本标签页新建草稿；用到模板里后，可在外观页看成片预览。</p>
+        <p className="pintro">编辑时会在此标签页新建草稿。用到模板中后，可在外观页预览成片。</p>
         <Group title="配置">
           <ConfigurationFacts configuration={configuration} pkg={pkg} />
         </Group>
@@ -291,7 +291,7 @@ export function ConfigurationFacts(props: { configuration: ScriptConfigurationFi
       </Fact>
       <Fact label="导出">
         {exp ? `${exp.name}（${EXPORT_KIND_TEXT[exp.kind]}）` : configuration.exportId}
-        {pkg && !exp && <span className="err"> 包里没有这个导出</span>}
+        {pkg && !exp && <span className="err"> 效果包中找不到此项</span>}
       </Fact>
       {!material && <Fact label="作用于">{RECIPE_TARGET_LABEL[configuration.relativeTarget]}</Fact>}
       <Fact label="读取范围">
@@ -471,7 +471,7 @@ function ImportChoices(props: {
           </div>
         ))}
       </div>
-      {exports.length === 0 && <Note error>包里没有能导入的导出。</Note>}
+      {exports.length === 0 && <Note error>效果包中没有可导入的内容。</Note>}
       <PackageDiagnostics pkg={pkg} />
     </div>
   );

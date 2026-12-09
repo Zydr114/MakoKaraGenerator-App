@@ -883,8 +883,8 @@ describe('批量修改分批（W6 设计 §2.2）', () => {
     expect(editBatches([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
     expect(editBatches([])).toEqual([]);
     expect(editBatches(Array.from({ length: 401 })).map((b) => b.length)).toEqual([200, 200, 1]);
-    expect(batchHistoryText(3)).toBe('记一条历史，可以一次撤销');
-    expect(batchHistoryText(200)).toBe('记一条历史，可以一次撤销');
-    expect(batchHistoryText(401)).toBe('超过 200 条，将分 3 批提交，每批一条历史');
+    expect(batchHistoryText(3)).toBe('可一次撤销');
+    expect(batchHistoryText(200)).toBe('可一次撤销');
+    expect(batchHistoryText(401)).toBe('超过 200 条，将分 3 批提交，需逐批撤销');
   });
 });

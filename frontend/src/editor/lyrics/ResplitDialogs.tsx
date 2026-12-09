@@ -46,7 +46,7 @@ export function ResplitLineDialog(props: { session: EditorSession; line: EditorL
     <FormDialog
       open={props.open && !!line}
       headline="按规则重切本行"
-      description="用“|”标出切分位置。去掉“|”后必须与正文完全一致。"
+      description="用“|”标出切分位置，其余文字须与正文一致。"
       submitText="重切"
       submitDisabled={!parsed?.ok}
       busy={busy}
@@ -71,7 +71,7 @@ export function ResplitLineDialog(props: { session: EditorSession; line: EditorL
           {parsed && !parsed.ok && <span className="faint">修正上面的切分后显示。</span>}
         </div>
       </div>
-      <Switch label="按字数估算新单元的时间（结果标记为“估算”）" checked={estimate} onChange={setEstimate} />
+      <Switch label="按字数估算新单元的时间" checked={estimate} onChange={setEstimate} />
     </FormDialog>
   );
 }
@@ -101,7 +101,7 @@ export function ResplitBranchDialog(props: { session: EditorSession; branchId: s
     <FormDialog
       open={props.open}
       headline="按规则重切整个来源"
-      description={`按所选规则重切「${branch?.name ?? '当前来源'}」的全部 ${lineCount} 行。整个来源记一条历史，可以撤销。`}
+      description={`按所选规则重切「${branch?.name ?? '当前来源'}」的全部 ${lineCount} 行。`}
       submitText="重切"
       submitDisabled={rule === 'none' || lineCount === 0}
       busy={busy}
@@ -115,7 +115,7 @@ export function ResplitBranchDialog(props: { session: EditorSession; branchId: s
         options={SPLIT_RULES.filter((r) => r.name !== 'none').map((r) => ({ value: r.name, label: r.label }))}
         onChange={setRule}
       />
-      <Switch label="按字数估算新单元的时间（结果标记为“估算”）" checked={estimate} onChange={setEstimate} />
+      <Switch label="按字数估算新单元的时间" checked={estimate} onChange={setEstimate} />
     </FormDialog>
   );
 }

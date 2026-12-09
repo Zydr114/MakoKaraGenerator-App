@@ -57,7 +57,7 @@ const SOURCE_PANEL_WIDTH = 680;
 /** 离开有未保存草稿的模板前确认（切换模板、离开页面共用）。 */
 export async function confirmDiscardTemplate(store: TemplateLibraryStore): Promise<boolean> {
   if (!store.isDirty) return true;
-  return confirmAction({ headline: '放弃未保存的模板修改？', description: '草稿只在本页，离开后不会保留。', confirmText: '放弃修改', danger: true });
+  return confirmAction({ headline: '放弃未保存的模板修改？', description: '离开后，未保存的修改会丢失。', confirmText: '放弃修改', danger: true });
 }
 
 type NameDialog = { action: 'copy'; libraryId: TemplateLibraryId; templateId: string; initial: string } | { action: 'rename'; templateId: string; initial: string };
@@ -195,7 +195,7 @@ export function LibraryPage(props: {
   const remove = async (summary: TemplateSummary) => {
     const ok = await confirmAction({
       headline: `删除“${summary.name}”？`,
-      description: '只从我的模板中删除；已经应用到工程里的模板不受影响。',
+      description: '已应用到工程的模板不受影响。',
       confirmText: '删除',
       danger: true,
     });
@@ -286,7 +286,7 @@ export function LibraryPage(props: {
         ) : (
           <section className="stage-canvas library-canvas">
             <div className="library-stage" ref={setStage} />
-            <p className="library-stage-empty">{section === 'components' ? '选中效果组件或草稿后，在这里看固定样本上的试样。' : '选中模板后，在这里看固定样本上的试样。'}</p>
+            <p className="library-stage-empty">{section === 'components' ? '选中效果组件或草稿后，在这里查看试样。' : '选中模板后，在这里查看试样。'}</p>
           </section>
         )}
         right={{
@@ -389,7 +389,7 @@ function ReturnBar(props: { bar: LibraryReturnBar; store: TemplateLibraryStore; 
   return (
     <div className="retbar library-return" role="region" aria-label="返回外观">
       <Icon name="arrow_back" />
-      <span className="library-return-text">{bar.text}。保存后回到外观页，用这个模板继续试看。</span>
+      <span className="library-return-text">{bar.text}。保存后返回外观页继续试看。</span>
       {problem && <span className="retbar-problem">不能保存：{problem}</span>}
       <span className="spacer" />
       <Button variant="filled" size="sm" isPending={returning} isDisabled={!!problem || state.busy || returning} onPress={() => void run()}>
@@ -572,7 +572,7 @@ function TemplateDetail(props: {
         <div className="phead-row template-actions">
           {builtin ? (
             <>
-              <span className="meta">内置模板只读，复制到我的模板后才能改。</span>
+              <span className="meta">内置模板只读，复制后可编辑。</span>
               <span className="spacer" />
               <Button variant="tonal" size="sm" icon="content_copy" isDisabled={state.busy || !state.personal || state.refreshing} onPress={() => props.onCopy('builtin', summary!)}>
                 复制并编辑
@@ -609,7 +609,7 @@ function TemplateDetail(props: {
         </Note>
       )}
       {workshop && (
-        <SampleArea workshop={workshop} source={problem ? undefined : sampleSource} scope={sampleScope} blocked={problem ? '草稿不完整，改好后再生成试样。' : undefined} />
+        <SampleArea workshop={workshop} source={problem ? undefined : sampleSource} scope={sampleScope} blocked={problem ? '草稿不完整，补全后才能生成试样。' : undefined} />
       )}
       <Tabs label="模板编辑" value={tab} options={tabs} onChange={setTab} className="ptabs template-tabs" />
       <div className="pbody" data-tab={tab}>
@@ -683,7 +683,7 @@ function AdvancedView(props: { definition: FullTemplateDefinition; closure: read
   const copy = () =>
     navigator.clipboard.writeText(json).then(
       () => toast('已复制完整定义'),
-      () => toast('复制失败：浏览器没有允许写剪贴板。'),
+      () => toast('复制失败：浏览器未允许访问剪贴板。'),
     );
   const files = closure.reduce((n, p) => n + p.files.length, 0);
   return (
@@ -699,7 +699,7 @@ function AdvancedView(props: { definition: FullTemplateDefinition; closure: read
         <pre className="template-json code">{json}</pre>
       </Group>
       <Group title={`效果包 · ${definition.packages.length} 个`} hint={files > 0 ? `${files} 个文件` : undefined}>
-        {definition.packages.length === 0 && <Note>这个模板没有用到效果包。</Note>}
+        {definition.packages.length === 0 && <Note>此模板未使用效果包。</Note>}
         {closure.map((p) => (
           <section key={`${p.packageId}|${p.packageRevision}`} className="package-closure" data-package-id={p.packageId} aria-label={p.name}>
             <h5>
@@ -733,7 +733,7 @@ function DefinitionView(props: { definition: FullTemplateDefinition }) {
   const limit = KIND_LIMIT_TEXT[definition.kind];
   return (
     <div className="template-groups">
-      <p className="pintro">只读：写进模板的项列出取值，其余由目标继承。</p>
+      <p className="pintro">只读。模板包含的项显示取值，其余沿用目标设置。</p>
       <dl className="def-list">
         {TEMPLATE_GROUPS.filter((g) => groupAllowed(g, definition.kind)).map((g) => {
           const included = groupIncluded(g, definition.properties);
@@ -743,7 +743,7 @@ function DefinitionView(props: { definition: FullTemplateDefinition }) {
               <dt>{g.label}</dt>
               <dd className="template-group-value">
                 {swatch && <i className="def-swatch" style={{ background: swatch }} />}
-                <span>{included ? groupValueText(g.id, definition.style, definition.properties) : '由目标继承'}</span>
+                <span>{included ? groupValueText(g.id, definition.style, definition.properties) : '沿用目标设置'}</span>
               </dd>
             </div>
           );

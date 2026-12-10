@@ -152,7 +152,9 @@ function ExportResult(props: { track: JobTrack; store: ExportStore; revision: st
       <StaleNote revision={props.revision} sourceRevision={job.input?.sourceRevision} />
       {report ? (
         <>
-          <OkLine>导出完成，成片在后端保留 1 小时，请及时下载。</OkLine>
+          <OkLine>{report.audioMatrix?.fileSet === 'files-v1'
+            ? `已生成 ${report.audioMatrix.files.length} 个独立视频。`
+            : '导出完成，成片在后端保留 1 小时，请及时下载。'}</OkLine>
           <dl className="dl export-facts">
             {exportReportFacts(report).map((fact) => (
               <div key={fact.label}>

@@ -105,7 +105,7 @@ public sealed class AudioExportTools(string ffmpegPath, string ffprobePath)
             "-c:a", alpha ? "pcm_s16le" : "aac", "-b:a", "256k", "-n", target], token);
 
     /// <summary>Copy the encoded video and audio streams into a final container.</summary>
-    public Task RemuxAsync(string video, IReadOnlyList<(string Path, string Title)> tracks, string target, CancellationToken token)
+    public Task RemuxAsync(string video, IReadOnlyList<(string Path, string Title)> tracks, string target, CancellationToken token, int defaultTrack = 0)
     {
         // Relative names keep a full matrix within Windows' command-line limit.
         string workingDirectory = Path.GetDirectoryName(Path.GetFullPath(video))!;
@@ -114,7 +114,7 @@ public sealed class AudioExportTools(string ffmpegPath, string ffprobePath)
         args.AddRange(["-map", "0:v:0"]);
         for (int i = 0; i < tracks.Count; i++)
             args.AddRange(["-map", $"{i + 1}:a:0", $"-metadata:s:a:{i}", $"title={tracks[i].Title}",
-                $"-metadata:s:a:{i}", $"handler_name={tracks[i].Title}", $"-disposition:a:{i}", i == 0 ? "default" : "0"]);
+                $"-metadata:s:a:{i}", $"handler_name={tracks[i].Title}", $"-disposition:a:{i}", i == defaultTrack ? "default" : "0"]);
         args.AddRange(["-c:v", "copy", "-c:a", "copy", "-movflags", "+faststart", "-n", Path.GetFullPath(target)]);
         return RunAsync(ffmpegPath, args, token, workingDirectory);
     }

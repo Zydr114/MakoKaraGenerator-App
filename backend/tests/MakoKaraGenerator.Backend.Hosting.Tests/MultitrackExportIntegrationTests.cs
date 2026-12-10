@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Security.Cryptography;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Hosting;
@@ -31,7 +30,10 @@ public sealed class MultitrackExportIntegrationTests
             TestMediaToolPaths.Ffmpeg, TestMediaToolPaths.Ffprobe);
         var counted = new CountedVideo(actual);
         var service = new MultitrackAudioExport(new(temp.Path), temp.Path, TestMediaToolPaths.Ffmpeg, TestMediaToolPaths.Ffprobe, true);
-        string target = temp.FilePath(mode == "separateFiles" ? "output.zip" : format == "opaqueMp4" ? "output.mp4" : "output.mov");
+        var artifacts = new BackendJobArtifactStore(temp.Path, new());
+        using var reservation = artifacts.TryReserve()!;
+        string jobId = "job-" + Guid.NewGuid().ToString("N");
+        string target = artifacts.CreateCandidate(reservation, jobId, format);
         var matrix = new AudioMatrixDto(mode, [new("original", 0), new("original", 0)]);
         var input = new BackendExportExecutionInput(format, true, target, new(audio, new FileInfo(audio).Length, hash), AudioMatrix: matrix);
         var report = await service.ExecuteAsync(counted, snapshot, input, null, null, CancellationToken.None);
@@ -40,15 +42,15 @@ public sealed class MultitrackExportIntegrationTests
         Assert.Equal(30, report.DecodedFrames);
         Assert.Single(report.AudioMatrix!.Tracks);
         Assert.Equal(1, report.AudioMatrix.Plan.AudioEncodeCount);
-        WorkerExportContract.ValidateReport(report, new(format, true, 64, 64, 30, 1, 30, 1_000_000, AudioMatrix: matrix));
+        var expectation = new WorkerExportReportExpectation(format, true, 64, 64, 30, 1, 30, 1_000_000, AudioMatrix: matrix);
+        await artifacts.PrepareAsync(reservation, jobId, report, WorkerExportContract.EncodeReport(report, expectation), CancellationToken.None);
+        var result = artifacts.Publish(reservation);
         if (mode == "separateFiles")
         {
-            using var zip = ZipFile.OpenRead(target);
-            var entry = Assert.Single(zip.Entries);
-            Assert.Equal(report.AudioMatrix.Files[0].FileName, entry.Name);
-            string extracted = temp.FilePath("extracted" + Path.GetExtension(entry.Name));
-            entry.ExtractToFile(extracted);
-            await new AudioExportTools(TestMediaToolPaths.Ffmpeg, TestMediaToolPaths.Ffprobe).VerifyAsync(extracted, CancellationToken.None);
+            Assert.Equal(AudioExportFileSet.ContentType, result.Artifact.ContentType);
+            using var lease = artifacts.AcquireRead(jobId, result, Assert.Single(report.AudioMatrix.Files));
+            Assert.True(await lease.VerifyHashAsync());
+            Assert.Equal(report.MediaSize, lease.Stream.Length);
         }
         Assert.Empty(Directory.GetDirectories(temp.FilePath("audio-export"), "task-*"));
     }

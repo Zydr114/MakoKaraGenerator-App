@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.66.0",
-    "description": "冻结合同1.66.0；HTTP协议1，产品0.121.1。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.67.0",
+    "description": "冻结合同1.67.0；HTTP协议1，产品0.121.1。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -3554,7 +3554,7 @@
     "/api/v1/jobs/{id}/export-content": {
       "get": {
         "operationId": "exportContent",
-        "summary": "读取已发布成片",
+        "summary": "读取已发布单文件成片",
         "tags": [
           "section-11"
         ],
@@ -3760,7 +3760,7 @@
       },
       "head": {
         "operationId": "exportContentHead",
-        "summary": "读取已发布成片",
+        "summary": "读取已发布单文件成片",
         "tags": [
           "section-11"
         ],
@@ -3975,6 +3975,381 @@
           "maximumJsonBytes": 65536,
           "runtimeOccurrence": false,
           "budgetCode": "ImageSurfaceBudgetExceeded"
+        },
+        "x-receipt-location": "none"
+      }
+    },
+    "/api/v1/jobs/{id}/export-files/{fileName}": {
+      "get": {
+        "operationId": "exportFile",
+        "summary": "读取输出清单中的单个视频",
+        "tags": [
+          "section-11"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §11。",
+        "x-behavior-section": "11",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "name": "fileName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          },
+          {
+            "$ref": "#/components/parameters/Range"
+          },
+          {
+            "$ref": "#/components/parameters/If-None-Match"
+          },
+          {
+            "$ref": "#/components/parameters/If-Range"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "单段部分字节；analysis片段不保证是完整JSON。HEAD无body。",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/quicktime": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "If-None-Match命中，无body。",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "无效/多段Range，无body；Content-Range: bytes */size。",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "完整不可变内容；必须认证。HEAD无body。",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/quicktime": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "x-receipt-location": "none"
+      },
+      "head": {
+        "operationId": "exportFileHead",
+        "summary": "读取输出清单中的单个视频",
+        "tags": [
+          "section-11"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §11。",
+        "x-behavior-section": "11",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "name": "fileName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          },
+          {
+            "$ref": "#/components/parameters/Range"
+          },
+          {
+            "$ref": "#/components/parameters/If-None-Match"
+          },
+          {
+            "$ref": "#/components/parameters/If-Range"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "错误状态沿GET，但HEAD传输没有响应body。"
+          },
+          "206": {
+            "description": "单段部分字节；analysis片段不保证是完整JSON。HEAD无body。",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "If-None-Match命中，无body。",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "无效/多段Range，无body；Content-Range: bytes */size。",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "完整不可变内容；必须认证。HEAD无body。",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
         },
         "x-receipt-location": "none"
       }
@@ -10715,6 +11090,9 @@
             "format": "double",
             "minimum": -60,
             "maximum": 0
+          },
+          "defaultTrack": {
+            "$ref": "#/components/schemas/AudioMatrixTrackDto"
           }
         },
         "required": [
@@ -10766,6 +11144,16 @@
             "default": -18,
             "minimum": -60,
             "maximum": 0
+          },
+          "defaultTrack": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioMatrixTrackDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -10810,6 +11198,9 @@
             "format": "double",
             "minimum": -60,
             "maximum": 0
+          },
+          "defaultTrack": {
+            "$ref": "#/components/schemas/AudioMatrixTrackDtoRaw"
           }
         },
         "required": [
@@ -10842,6 +11233,12 @@
             "items": {
               "$ref": "#/components/schemas/AudioExportFileDtoRaw"
             }
+          },
+          "defaultTrack": {
+            "$ref": "#/components/schemas/AudioMatrixTrackDtoRaw"
+          },
+          "fileSet": {
+            "type": "string"
           }
         },
         "required": [

@@ -187,8 +187,7 @@ public sealed partial class ProjectSessionRegistry
                         ? WorkerExportContract.CompressedExecutionProfile : null, Quality: request.Quality, RenderBackend: request.RenderBackend,
                     VideoEncoder: request.VideoEncoder, AudioMatrix: request.AudioMatrix), beforeRegistration: job =>
                 {
-                    string candidate = _exportArtifacts.CreateCandidate(work.Disk!, job.Id, request.Format,
-                        request.AudioMatrix?.OutputMode == "separateFiles");
+                    string candidate = _exportArtifacts.CreateCandidate(work.Disk!, job.Id, request.Format);
                     work.Execution = new(request.Format, request.IncludeAudio, candidate, grant, request.Quality,
                         _exportOptions!.ResourcePolicy(work.Disk!.MaximumMediaBytes, _exportTimeoutSeconds), VideoEncoder: request.VideoEncoder,
                         AudioMatrix: request.AudioMatrix);
@@ -291,8 +290,7 @@ public sealed partial class ProjectSessionRegistry
                     VideoEncoder: request.VideoEncoder, AudioMatrix: request.AudioMatrix),
                 beforeRegistration: job =>
                 {
-                    work.CandidatePath = _exportArtifacts.CreateCandidate(work.Disk!, job.Id, request.Format,
-                        request.AudioMatrix?.OutputMode == "separateFiles");
+                    work.CandidatePath = _exportArtifacts.CreateCandidate(work.Disk!, job.Id, request.Format);
                     return null;
                 });
             if (accepted.Accepted) { inputLease = null; audioPin = null; slot = null; disk = null; }
@@ -539,13 +537,21 @@ public sealed partial class ProjectSessionRegistry
     private static bool ValidHash(string? hash) => hash is { Length: 64 }
         && hash.All(value => value is >= '0' and <= '9' or >= 'a' and <= 'f');
 
-    public BackendOperationResult<BackendExportReadLease> AcquireExportRead(string clientId, string jobId, bool recovered = false)
+    public BackendOperationResult<BackendExportReadLease> AcquireExportRead(string clientId, string jobId, bool recovered = false, string? fileName = null)
     {
         BackendOperationResult<byte[]> report = ReadExportResult(clientId, jobId, recovered);
         if (!report.Accepted) return BackendOperationResult<BackendExportReadLease>.Rejected(report.Error!);
         JobResponse? job = FindExportJob(clientId, jobId, recovered);
         if (job?.ExportResult is null) return Reject<BackendExportReadLease>(BackendErrorCode.ExportArtifactNotFound, "产物已到期。");
-        try { return BackendOperationResult<BackendExportReadLease>.Success(_exportArtifacts!.AcquireRead(jobId, job.ExportResult)); }
+        AudioExportFileDto? file = null;
+        if (fileName is not null || job.ExportResult.Artifact.ContentType == AudioExportFileSet.ContentType)
+        {
+            var matrix = WorkerExportContract.DecodeReport(report.Response!, ReportExpectation(job)).AudioMatrix;
+            if (matrix?.FileSet != AudioExportFileSet.Version || fileName is null
+                || (file = matrix.Files.SingleOrDefault(item => item.FileName == fileName)) is null)
+                return Reject<BackendExportReadLease>(BackendErrorCode.ExportArtifactNotFound, "请选择该任务输出清单中的视频文件。");
+        }
+        try { return BackendOperationResult<BackendExportReadLease>.Success(_exportArtifacts!.AcquireRead(jobId, job.ExportResult, file)); }
         catch (IOException) { return Reject<BackendExportReadLease>(BackendErrorCode.TaskExecutionFailed, "已登记媒体长度或类型校验失败。"); }
     }
 

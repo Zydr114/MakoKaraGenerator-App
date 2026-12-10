@@ -1,10 +1,10 @@
 # 冻结 API 清单
 
-合同 **1.66.0** · HTTP **1** · 产品 **0.121.1** · 基线 `7b9992c2de687068c4f1fc3465e382a7dff70b5a` · 2026-12-06。
+合同 **1.67.0** · HTTP **1** · 产品 **0.121.1** · 基线 `7b9992c2de687068c4f1fc3465e382a7dff70b5a` · 2026-12-06。
 
 执行入口：[行为合同](api-contract.md)；机器规范：[openapi.json](openapi.json)；指纹：[contract-manifest.json](contract-manifest.json)。本表由核对过的路由定义生成，不能手工单独扩表。
 
-共 **111 个路径、125 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
+共 **112 个路径、127 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
 
 | 方法 | 路径 | 认证 | 请求 | 成功响应 | 行为源章节 |
 |---|---|---|---|---|---|
@@ -103,6 +103,8 @@
 | GET | `/api/v1/jobs/{id}/export-result` | access + clientId | - | 200 · ExportResultReport | §11 |
 | GET | `/api/v1/jobs/{id}/export-content` | access + clientId | - | 200 · video<br>206 · video | §11 |
 | HEAD | `/api/v1/jobs/{id}/export-content` | access + clientId | - | 200 · video（无body）<br>206 · video（无body） | §11 |
+| GET | `/api/v1/jobs/{id}/export-files/{fileName}` | access + clientId | - | 200 · videoFile<br>206 · videoFile | §11 |
+| HEAD | `/api/v1/jobs/{id}/export-files/{fileName}` | access + clientId | - | 200 · videoFile（无body）<br>206 · videoFile（无body） | §11 |
 | GET | `/api/v1/jobs/{id}/export-diagnostics` | access + clientId | - | 200 · ExportDiagnosticsPageDto | §11 |
 | GET | `/api/v1/jobs/{id}/export-preview` | access + clientId | - | 200 · jpeg<br>204 · jpeg | §11 |
 | GET | `/api/v1/analysis-capabilities` | access + clientId | - | 200 · AnalysisTaskCapabilitiesDto | §12 |

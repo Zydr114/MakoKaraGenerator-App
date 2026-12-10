@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using System.Globalization;
+using System.Text;
 
 namespace MakoKaraGenerator.Backend.Contracts;
 
@@ -9,7 +10,8 @@ public sealed record AudioMatrixTrackDto(string Recipe, int Semitones);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AudioMatrixDto(string OutputMode, AudioMatrixTrackDto[] Tracks,
     string Stage1ModelId = "uvr-inst-hq3", string Stage2ModelId = "uvr-kara2",
-    double BackingGainDb = 0, double GuideGainDb = -18);
+    double BackingGainDb = 0, double GuideGainDb = -18,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AudioMatrixTrackDto? DefaultTrack = null);
 
 public sealed record AudioStemShiftDto(string Stem, int Semitones);
 public sealed record AudioExportPlanDto(AudioMatrixTrackDto[] Tracks, string[] SeparationStages,
@@ -17,7 +19,18 @@ public sealed record AudioExportPlanDto(AudioMatrixTrackDto[] Tracks, string[] S
 public sealed record AudioExportTrackReportDto(string Recipe, int Semitones, string Title, double MixGain);
 public sealed record AudioExportFileDto(string FileName, long SizeBytes, string Sha256);
 public sealed record AudioMatrixReportDto(string OutputMode, AudioExportPlanDto Plan,
-    AudioExportTrackReportDto[] Tracks, AudioExportFileDto[] Files);
+    AudioExportTrackReportDto[] Tracks, AudioExportFileDto[] Files,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AudioMatrixTrackDto? DefaultTrack = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FileSet = null);
+
+public static class AudioExportFileSet
+{
+    public const string ContentType = "application/vnd.makokara.video-set+json";
+    public const string Version = "files-v1";
+
+    public static string Hash(IEnumerable<AudioExportFileDto> files) => WorkerProtocol.ComputeSha256(Encoding.UTF8.GetBytes(
+        string.Join('\n', files.Select(file => FormattableString.Invariant($"{file.FileName}\t{file.SizeBytes}\t{file.Sha256}")))));
+}
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record MdxModelDto(string Id, string Name, string Sha256, int Nfft, int DimF, int DimT,
@@ -41,6 +54,8 @@ public static class AudioExportPlanner
                 || track.Semitones is < -12 or > 12))
             throw new ArgumentException("音轨矩阵需选择配方，调性为 -12 至 +12，和声增益为 -60 至 +6 dB，导唱增益为 -60 至 0 dB。");
         var tracks = matrix.Tracks.Distinct().ToArray();
+        if (matrix.DefaultTrack is { } selected && (matrix.OutputMode != "multitrack" || !tracks.Contains(selected)))
+            throw new ArgumentException("默认播放轨必须是单文件模式中已选中的音轨。");
         var dependencies = tracks.SelectMany(track => Stems(matrix, track, legacy).Select(stem => new AudioStemShiftDto(stem.Stem, track.Semitones))).Distinct().ToArray();
         bool stage2 = dependencies.Any(item => item.Stem is "backing" or "lead");
         bool stage1 = dependencies.Any(item => item.Stem == "inst");

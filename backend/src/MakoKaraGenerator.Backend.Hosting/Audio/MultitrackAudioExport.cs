@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -100,44 +99,35 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
             var videoProgress = progress is null ? null : new VideoProgress(progress);
             ExportReportDto rendered = await video.ExecuteAsync(snapshot, silentInput, videoProgress, preview, token).ConfigureAwait(false);
             List<AudioExportFileDto> files = [];
+            bool fileSet = matrix.OutputMode == "separateFiles";
+            int defaultTrack = matrix.DefaultTrack is { } selectedDefault ? Array.IndexOf(plan.Tracks, selectedDefault) : 0;
+            long size = 0;
             string? actualAudioDuration = null;
             for (int index = 0; index < plan.OutputFileCount; index++)
             {
                 token.ThrowIfCancellationRequested();
-                string name = matrix.OutputMode == "multitrack" ? "multitrack" : $"{index + 1:D2}-{plan.Tracks[index].Recipe}-{plan.Tracks[index].Semitones:+0;-0;0}";
+                string name = fileSet ? FormattableString.Invariant($"{index + 1:D2}-{plan.Tracks[index].Recipe}-{plan.Tracks[index].Semitones:+0;-0;0}") : "multitrack";
                 name += alpha ? ".mov" : ".mp4";
-                string target = matrix.OutputMode == "multitrack" ? input.CandidatePath : Path.Combine(work, name);
-                var selected = matrix.OutputMode == "multitrack" ? tracks : [tracks[index]];
+                string target = fileSet ? Path.Combine(Path.GetDirectoryName(input.CandidatePath)!, name) : input.CandidatePath;
+                var selected = fileSet ? [tracks[index]] : tracks;
                 progress?.Report(new("remuxing", framePlan.TotalFrames, framePlan.TotalFrames,
                     PhaseCompletedUnits: index, PhaseTotalUnits: plan.OutputFileCount));
-                await _tools.RemuxAsync(silent, selected, target, token).ConfigureAwait(false);
-                actualAudioDuration = await VerifyOutputAsync(target, selected.Count, rendered, seconds, token).ConfigureAwait(false);
+                int defaultIndex = fileSet ? 0 : defaultTrack;
+                await _tools.RemuxAsync(silent, selected, target, token, defaultIndex).ConfigureAwait(false);
+                actualAudioDuration = await VerifyOutputAsync(target, selected.Count, defaultIndex, rendered, seconds, token).ConfigureAwait(false);
                 files.Add(new(name, new FileInfo(target).Length, await HashAsync(target, token).ConfigureAwait(false)));
-                CheckBudget(files.Sum(file => file.SizeBytes), input.ResourcePolicy);
+                size = checked(size + files[^1].SizeBytes);
+                CheckBudget(size, input.ResourcePolicy);
             }
-            if (matrix.OutputMode == "separateFiles")
-            {
-                await using FileStream output = new(input.CandidatePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
-                foreach (var file in files)
-                {
-                    var entry = zip.CreateEntry(file.FileName, CompressionLevel.NoCompression);
-                    await using Stream entryStream = entry.Open();
-                    await using FileStream source = File.OpenRead(Path.Combine(work, file.FileName));
-                    await source.CopyToAsync(entryStream, token).ConfigureAwait(false);
-                    CheckBudget(output.Length, input.ResourcePolicy);
-                }
-            }
-            long size = new FileInfo(input.CandidatePath).Length;
-            CheckBudget(size, input.ResourcePolicy);
             progress?.Report(new("prepared", framePlan.TotalFrames, framePlan.TotalFrames));
             return rendered with
             {
                 AudioIncluded = true, AudioCodec = alpha ? "pcm_s16le" : "aac",
                 AudioDurationUs = (new FileInfo(sourceStems["mix"]).Length / 8 * (Int128)1_000_000 / 44100).ToString(CultureInfo.InvariantCulture),
                 ActualAudioDurationUs = actualAudioDuration, MediaSize = size,
-                Sha256 = await HashAsync(input.CandidatePath, token).ConfigureAwait(false),
-                AudioMatrix = new(matrix.OutputMode, plan, trackReports.ToArray(), files.ToArray()),
+                Sha256 = fileSet ? AudioExportFileSet.Hash(files) : files[0].Sha256,
+                AudioMatrix = new(matrix.OutputMode, plan, trackReports.ToArray(), files.ToArray(), matrix.DefaultTrack,
+                    fileSet ? AudioExportFileSet.Version : null),
             };
         }
         catch (Exception error) when (!caller.IsCancellationRequested && deadline.IsCancellationRequested)
@@ -243,7 +233,7 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
         return true;
     }
 
-    private async Task<string> VerifyOutputAsync(string path, int trackCount, ExportReportDto video, decimal seconds, CancellationToken token)
+    private async Task<string> VerifyOutputAsync(string path, int trackCount, int defaultTrack, ExportReportDto video, decimal seconds, CancellationToken token)
     {
         using var json = JsonDocument.Parse(await _tools.ProbeAsync(path, token).ConfigureAwait(false));
         var streams = json.RootElement.GetProperty("streams").EnumerateArray().ToArray();
@@ -254,12 +244,14 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
             || picture.GetProperty("nb_read_packets").GetString() != video.DecodedFrames.ToString(CultureInfo.InvariantCulture))
             throw new IOException("封装后视频帧计划或音轨数量不匹配。");
         decimal duration = 0;
-        foreach (var track in tracks)
+        for (int index = 0; index < tracks.Length; index++)
         {
+            var track = tracks[index];
             duration = decimal.Parse(track.GetProperty("duration").GetString()!, CultureInfo.InvariantCulture);
             if (Math.Abs(duration - seconds) > 0.05m
-                || track.GetProperty("codec_name").GetString() != (video.HasAlpha ? "pcm_s16le" : "aac"))
-                throw new IOException("封装后音轨编码或时长不符合帧计划。");
+                || track.GetProperty("codec_name").GetString() != (video.HasAlpha ? "pcm_s16le" : "aac")
+                || track.GetProperty("disposition").GetProperty("default").GetInt32() != (index == defaultTrack ? 1 : 0))
+                throw new IOException("封装后音轨编码、时长或默认播放标记不符合导出计划。");
         }
         return ((long)(duration * 1_000_000)).ToString(CultureInfo.InvariantCulture);
     }

@@ -165369,6 +165369,30 @@
       "valid": true
     },
     {
+      "name": "audio-matrix-default-track-request",
+      "schema": "AudioMatrixDtoInput",
+      "value": {
+        "outputMode": "multitrack",
+        "tracks": [
+          {
+            "recipe": "original",
+            "semitones": 0
+          },
+          {
+            "recipe": "guide",
+            "semitones": 2
+          }
+        ],
+        "backingGainDb": -3,
+        "guideGainDb": -18,
+        "defaultTrack": {
+          "recipe": "guide",
+          "semitones": 2
+        }
+      },
+      "valid": true
+    },
+    {
       "name": "audio-matrix-empty-tracks",
       "schema": "AudioMatrixDtoInput",
       "value": {
@@ -165675,6 +165699,126 @@
       "valid": true
     },
     {
+      "name": "audio-matrix-export-file-set",
+      "schema": "ExportJobResultDto",
+      "value": {
+        "artifact": {
+          "artifactId": "artifact-job",
+          "contentType": "application/vnd.makokara.video-set+json",
+          "sizeBytes": 1000,
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "report": {
+          "reportId": "report-job",
+          "sizeBytes": 2048,
+          "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        "fallbackDiagnosticCount": 0
+      },
+      "valid": true
+    },
+    {
+      "name": "audio-matrix-export-file-set-report",
+      "schema": "ExportResultReport",
+      "value": {
+        "format": "opaqueMp4",
+        "audioIncluded": true,
+        "expectedFrames": 3,
+        "decodedFrames": 3,
+        "framesWritten": 3,
+        "droppedFrames": 0,
+        "failedFrames": 0,
+        "width": 320,
+        "height": 180,
+        "frameRateNumerator": 30,
+        "frameRateDenominator": 1,
+        "derivedVideoDurationUs": "100000",
+        "actualVideoDurationUs": "100000",
+        "audioDurationUs": "100000",
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "pixelFormat": "yuv420p",
+        "hasAlpha": false,
+        "mediaSize": 1000,
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "warnings": [],
+        "diagnostics": [],
+        "isVerified": true,
+        "actualAudioDurationUs": "100000",
+        "strictlyVerified": true,
+        "requestedQuality": "standard",
+        "actualQuality": "standard",
+        "renderBackend": "gpu",
+        "fallbackDiagnostics": [],
+        "fallbackFrameCount": 0,
+        "fallbackDiagnosticsTruncated": false,
+        "audioMatrix": {
+          "outputMode": "separateFiles",
+          "plan": {
+            "tracks": [
+              {
+                "recipe": "original",
+                "semitones": 0
+              },
+              {
+                "recipe": "guide",
+                "semitones": 2
+              }
+            ],
+            "separationStages": [
+              "stage1",
+              "stage2"
+            ],
+            "stemShifts": [
+              {
+                "stem": "inst",
+                "semitones": 2
+              },
+              {
+                "stem": "backing",
+                "semitones": 2
+              },
+              {
+                "stem": "lead",
+                "semitones": 2
+              }
+            ],
+            "videoRenderCount": 1,
+            "audioEncodeCount": 2,
+            "outputFileCount": 2
+          },
+          "tracks": [
+            {
+              "recipe": "original",
+              "semitones": 0,
+              "title": "原唱 原调",
+              "mixGain": 1
+            },
+            {
+              "recipe": "guide",
+              "semitones": 2,
+              "title": "弱导唱 +2",
+              "mixGain": 1
+            }
+          ],
+          "files": [
+            {
+              "fileName": "01-original-0.mp4",
+              "sizeBytes": 400,
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            {
+              "fileName": "02-guide-+2.mp4",
+              "sizeBytes": 400,
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "fileSet": "files-v1"
+        }
+      },
+      "valid": true
+    },
+    {
       "name": "audio-matrix-phase-progress",
       "schema": "BackendJobProgressDto",
       "value": {
@@ -165687,5 +165831,5 @@
       "valid": true
     }
   ],
-  "contractVersion": "1.66.0"
+  "contractVersion": "1.67.0"
 }

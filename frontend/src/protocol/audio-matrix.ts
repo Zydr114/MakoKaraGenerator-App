@@ -7,6 +7,7 @@ export interface AudioMatrix {
   stage2ModelId: string;
   backingGainDb: number;
   guideGainDb: number;
+  defaultTrack?: AudioMatrixTrack;
 }
 export interface AudioExportPlan {
   tracks: AudioMatrixTrack[];
@@ -32,6 +33,8 @@ export interface AudioModelState { model: MdxModel; available: boolean; sizeByte
 export interface AudioModelsResponse { models: AudioModelState[] }
 export interface AudioMatrixReport {
   outputMode: AudioMatrix['outputMode'];
+  defaultTrack?: AudioMatrixTrack;
+  fileSet?: 'files-v1';
   plan: AudioExportPlan;
   tracks: { recipe: AudioRecipe; semitones: number; title: string; mixGain: number }[];
   files: { fileName: string; sizeBytes: number; sha256: string }[];

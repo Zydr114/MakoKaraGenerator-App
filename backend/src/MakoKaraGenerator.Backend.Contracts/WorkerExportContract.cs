@@ -198,6 +198,9 @@ public static class WorkerExportContract
         var plan = AudioExportPlanner.Create(expected.AudioMatrix);
         var matrix = report?.AudioMatrix;
         if (!expected.IncludeAudio || matrix is null || matrix.OutputMode != expected.AudioMatrix.OutputMode
+            || matrix.DefaultTrack != expected.AudioMatrix.DefaultTrack
+            || matrix.FileSet is not (null or AudioExportFileSet.Version)
+            || matrix.FileSet is not null && matrix.OutputMode != "separateFiles"
             || !MatchesPlan(matrix.Plan, plan) && !MatchesPlan(matrix.Plan, AudioExportPlanner.Create(expected.AudioMatrix, legacy: true))
             || matrix.Tracks?.Length != plan.Tracks.Length
             || matrix.Files?.Length != plan.OutputFileCount)
@@ -211,10 +214,12 @@ public static class WorkerExportContract
         }
         string extension = expected.Format == "opaqueMp4" ? ".mp4" : ".mov";
         if (matrix.Files.Any(file => file is null || string.IsNullOrEmpty(file.FileName)
-                || file.FileName.IndexOfAny(['/', '\\']) >= 0 || !file.FileName.EndsWith(extension, StringComparison.Ordinal)
+                || file.FileName.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('.' or '-' or '+'))
+                || !file.FileName.EndsWith(extension, StringComparison.Ordinal)
                 || file.SizeBytes <= 0 || !Hash(file.Sha256))
             || matrix.Files.Select(file => file.FileName).Distinct(StringComparer.Ordinal).Count() != matrix.Files.Length
-            || matrix.OutputMode == "multitrack" && (matrix.Files[0].Sha256 != report!.Sha256 || matrix.Files[0].SizeBytes != report.MediaSize))
+            || matrix.OutputMode == "multitrack" && (matrix.Files[0].Sha256 != report!.Sha256 || matrix.Files[0].SizeBytes != report.MediaSize)
+            || matrix.FileSet is not null && (matrix.Files.Sum(file => file.SizeBytes) != report!.MediaSize || AudioExportFileSet.Hash(matrix.Files) != report.Sha256))
             throw Invalid("音轨输出文件清单无效。");
     }
 

@@ -15,6 +15,7 @@ def fixtures():
               "tracks": [{**track, "title": title, "mixGain": 1} for track, title in zip(tracks, ["原唱 原调", "弱导唱 +2"])],
               "files": [{"fileName": name, "sizeBytes": 400, "sha256": "b" * 64}
                         for name in ["01-original-0.mp4", "02-guide-+2.mp4"]]}
+    selected_default = {**matrix, "outputMode": "multitrack", "defaultTrack": tracks[1]}
     model = {"id": "local-mdx", "name": "Local MDX", "sha256": "a" * 64, "nfft": 5120, "dimF": 2048,
              "dimT": 256, "compensation": 1.065, "primaryStem": "Instrumental", "stage": "stage2"}
     metadata = {"requestId": "matrix-export-1", "hostInstanceId": "host-H", "validUntilUtc": "2026-12-10T12:00:00Z"}
@@ -22,6 +23,7 @@ def fixtures():
         {"name": PREFIX + name, "schema": schema, "value": value, "valid": valid}
         for name, schema, value, valid in (
             ("plan-request", "AudioMatrixDtoInput", matrix, True),
+            ("default-track-request", "AudioMatrixDtoInput", selected_default, True),
             ("empty-tracks", "AudioMatrixDtoInput", {**matrix, "tracks": []}, False),
             ("pitch-out-of-range", "AudioMatrixDtoInput", {**matrix, "tracks": [{"recipe": "guide", "semitones": 13}]}, False),
             ("guide-gain-out-of-range", "AudioMatrixDtoInput", {**matrix, "guideGainDb": 1}, False),
@@ -35,6 +37,10 @@ def fixtures():
             ("export-report", "ExportResultReport", {**REPORT, "audioIncluded": True, "audioDurationUs": "100000",
                  "audioCodec": "aac", "actualAudioDurationUs": "100000", "audioMatrix": report}, True),
             ("export-archive", "ExportJobResultDto", {**RESULT, "artifact": {**RESULT["artifact"], "contentType": "application/zip"}}, True),
+            ("export-file-set", "ExportJobResultDto", {**RESULT, "artifact": {**RESULT["artifact"],
+                 "contentType": "application/vnd.makokara.video-set+json"}}, True),
+            ("export-file-set-report", "ExportResultReport", {**REPORT, "audioIncluded": True, "audioDurationUs": "100000",
+                 "audioCodec": "aac", "actualAudioDurationUs": "100000", "audioMatrix": {**report, "fileSet": "files-v1"}}, True),
             ("phase-progress", "BackendJobProgressDto", {"stage": "separating-vocals", "completedFrames": 0,
                  "totalFrames": 90, "phaseCompletedUnits": 400, "phaseTotalUnits": 1000}, True),
         )

@@ -31,7 +31,7 @@ from static_style_schema import extend_static_style_schemas, style_query_paramet
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.66.0"
+CONTRACT = "1.67.0"
 BASELINE = "7b9992c2de687068c4f1fc3465e382a7dff70b5a"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
 FREEZE_DATE = "2026-12-06"
@@ -130,7 +130,8 @@ POST|/api/v1/audio-models/{id}/download|downloadAudioModel|-|AudioModelStateDto|
 POST|/api/v1/audio-export-plan|audioExportPlan|AudioMatrixDto|AudioExportPlanDto|200|11|计算音轨最小执行计划
 POST|/api/v1/project-sessions/{id}/export-jobs|exportProject|ExportJobRequest|JobResponse|202|11|接受静态短片导出
 GET|/api/v1/jobs/{id}/export-result|exportResult|-|ExportResultReport|200|11|读取导出成功或分型失败报告
-GET,HEAD|/api/v1/jobs/{id}/export-content|exportContent|-|video|200|11|读取已发布成片
+GET,HEAD|/api/v1/jobs/{id}/export-content|exportContent|-|video|200|11|读取已发布单文件成片
+GET,HEAD|/api/v1/jobs/{id}/export-files/{fileName}|exportFile|-|videoFile|200|11|读取输出清单中的单个视频
 GET|/api/v1/jobs/{id}/export-diagnostics|exportDiagnostics|-|ExportDiagnosticsPageDto|200|11|分页读取导出实际诊断
 GET|/api/v1/jobs/{id}/export-preview|exportPreview|-|jpeg|200|11|读取导出任务最新的 JPEG 预览帧
 GET|/api/v1/analysis-capabilities|analysisCapabilities|-|AnalysisTaskCapabilitiesDto|200|12|读取离线音频分析能力
@@ -399,14 +400,14 @@ def generate(metadata):
                 op["responses"][status] = copy.deepcopy(error_response) if method != "HEAD" else {"description": "错误状态沿GET；HEAD没有响应body。"}
             if method == "HEAD":
                 op["responses"]["default"] = {"description": "所有错误状态沿GET，HEAD均无响应body。"}
-        elif response in ("asset", "png", "video", "analysis", "lyricsContent", "templateArchive"):
+        elif response in ("asset", "png", "video", "videoFile", "analysis", "lyricsContent", "templateArchive"):
             op["parameters"] += [{"$ref": "#/components/parameters/" + h} for h in ("Range", "If-None-Match", "If-Range")]
             headers = copy.deepcopy(response_headers)
             if response == "png":
                 headers["X-Mako-Preview-Expires-At"] = {"schema": {"type": "string", "format": "date-time"}}
-            if response in ("video", "analysis", "lyricsContent", "templateArchive"):
+            if response in ("video", "videoFile", "analysis", "lyricsContent", "templateArchive"):
                 headers["Content-Disposition"] = {"schema": {"type": "string"}}
-            media = {"asset": ["*/*"], "png": ["image/png"], "video": ["video/mp4", "video/quicktime", "application/zip"], "analysis": ["application/json"], "lyricsContent": ["text/plain"], "templateArchive": ["application/octet-stream"]}[response]
+            media = {"asset": ["*/*"], "png": ["image/png"], "video": ["video/mp4", "video/quicktime", "application/zip"], "videoFile": ["video/mp4", "video/quicktime"], "analysis": ["application/json"], "lyricsContent": ["text/plain"], "templateArchive": ["application/octet-stream"]}[response]
             content = {m: {"schema": ref("AudioAnalysisCanonical") if response == "analysis" else {"type": "string", "format": "binary"}} for m in media}
             success = {"description": "完整不可变内容；必须认证。HEAD无body。", "headers": headers}
             if method != "HEAD":

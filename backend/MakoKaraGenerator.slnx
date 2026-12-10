@@ -10,6 +10,7 @@
     <Project Path="src/MakoKaraGenerator.Core/MakoKaraGenerator.Core.csproj" />
     <Project Path="src/MakoKaraGenerator.Export/MakoKaraGenerator.Export.csproj" />
     <Project Path="src/MakoKaraGenerator.Media/MakoKaraGenerator.Media.csproj" />
+    <Project Path="src/MakoKaraGenerator.Media.Mdx/MakoKaraGenerator.Media.Mdx.csproj" />
     <Project Path="src/MakoKaraGenerator.Processes/MakoKaraGenerator.Processes.csproj" />
     <Project Path="src/MakoKaraGenerator.Rendering.Abstractions/MakoKaraGenerator.Rendering.Abstractions.csproj" />
     <Project Path="src/MakoKaraGenerator.Rendering.Skia/MakoKaraGenerator.Rendering.Skia.csproj" />

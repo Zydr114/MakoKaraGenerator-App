@@ -13,6 +13,7 @@ import type {
 } from '../protocol/author-package-files';
 import type { AuthorDraftClaimResponse, AuthorSourceRevisionsResponse, ProfileAuthorDraftListResponse } from '../protocol/author-history';
 import type { GpuPreviewCreateInput, GpuPreviewStreamListResponse, GpuPreviewStreamState } from '../protocol';
+import type { AudioExportPlan, AudioMatrix, AudioModelsResponse, AudioModelState, MdxModel } from '../protocol';
 
 import {
   DIRECTORY_PAGE_MAX,
@@ -440,6 +441,34 @@ export class MakoClient extends Emitter<MakoClientEvents> {
   /** 导出能力（规范 §11.1）：可用的格式与质量；限制字段省略表示部署没有施加。 */
   async exportCapabilities(): Promise<ExportCapabilities> {
     const { data } = await this.send<ExportCapabilities>({ method: 'GET', path: '/api/v1/export-capabilities', auth: 'access', label: 'exportCapabilities' });
+    return data;
+  }
+
+  readonly audioModels = {
+    list: async (): Promise<AudioModelsResponse> => {
+      const { data } = await this.send<AudioModelsResponse>({ method: 'GET', path: '/api/v1/audio-models', auth: 'access', label: 'audioModels.list' });
+      return data;
+    },
+    register: async (model: MdxModel): Promise<AudioModelState> => {
+      const { data } = await this.send<AudioModelState>({ method: 'POST', path: '/api/v1/audio-models', json: model, auth: 'access', label: 'audioModels.register' });
+      return data;
+    },
+    import: async (id: string, file: Blob, signal?: AbortSignal): Promise<AudioModelState> => {
+      const { data } = await this.send<AudioModelState>({ method: 'POST', path: `/api/v1/audio-models/${enc(id)}/content`,
+        body: file, contentType: 'application/octet-stream', auth: 'access', label: 'audioModels.import', timeoutMs: 1_800_000,
+        ...(signal ? { signal } : {}) });
+      return data;
+    },
+    download: async (id: string, signal?: AbortSignal): Promise<AudioModelState> => {
+      const { data } = await this.send<AudioModelState>({ method: 'POST', path: `/api/v1/audio-models/${enc(id)}/download`,
+        auth: 'access', label: 'audioModels.download', timeoutMs: 1_800_000, ...(signal ? { signal } : {}) });
+      return data;
+    },
+  };
+
+  async audioExportPlan(matrix: AudioMatrix, signal?: AbortSignal): Promise<AudioExportPlan> {
+    const { data } = await this.send<AudioExportPlan>({ method: 'POST', path: '/api/v1/audio-export-plan', json: matrix,
+      auth: 'access', label: 'audioExportPlan', ...(signal ? { signal } : {}) });
     return data;
   }
 
@@ -2089,6 +2118,15 @@ export class MakoClient extends Emitter<MakoClientEvents> {
     } finally {
       await this.preview.closeBestEffort(preview.previewId, { expectedPreviewGeneration: preview.previewGeneration, expectedSourceRevision: sourceRevision });
     }
+  }
+
+  /** Stream authorized export files through the Electron main process to a selected directory. */
+  writeExportFiles(jobId: string, directoryId: string, projectName: string): Promise<{ displayPath: string; fileCount: number }> {
+    const session = this.requireConn().session;
+    const authorization = session.authHeaders('access').Authorization;
+    const desktop = window.makoDesktopFiles;
+    if (!desktop || !authorization) throw new Error('保存独立视频需要已连接的桌面应用。');
+    return desktop.writeExportFiles({ directoryId, jobId, projectName, clientId: session.identity.clientId, authorization });
   }
 
   /** 鉴权读取任意二进制端点（相对路径用 baseUrl 拼接）。 */

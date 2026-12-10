@@ -18,10 +18,11 @@ internal sealed class OwnedMediaProcess : IDisposable
     { _process = process; _errors = ReadTextAsync(process.StandardError, RetainedErrorCharacters, false, CancellationToken.None); }
     internal Task<string> Errors => _errors;
     internal Stream Output => _process.StandardOutput.BaseStream;
-    internal static OwnedMediaProcess Start(string executable, IEnumerable<string> arguments)
+    internal static OwnedMediaProcess Start(string executable, IEnumerable<string> arguments, string? workingDirectory = null)
     {
         var info = new ProcessStartInfo(executable)
         { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        if (workingDirectory is not null) info.WorkingDirectory = workingDirectory;
         foreach (string argument in arguments) info.ArgumentList.Add(argument);
         var process = new Process { StartInfo = info };
         try { process.Start(); return new(process); }

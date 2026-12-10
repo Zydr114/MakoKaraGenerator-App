@@ -7,6 +7,8 @@ const MANIFEST = 'media-bundle.json';
 const PINNED_FILES = Object.freeze({
   'ffmpeg-946fcce07b.tar.gz': '86f82e82456005881d1b97e9ce02f8a40bf2d181c8c958f8ae736886fdba2a34',
   'x264-31e19f92.tar.gz': 'd053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9',
+  'rubberband-3.3.0.tar.gz': '2bb837fe00932442ca90e185af8a468f7591df0c002b4a9e27a1bced1563ac84',
+  'RubberBand-COPYING.txt': 'cedd4c1885d75991bf1077cc6e33359103cf04fbc996f20d30ab043d5fc5fcc5',
   'zlib-1.4.tar.gz': '02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584',
   'nv-codec-headers-12.1.14.1.tar.gz': '043e46265517855f13bcb98b3a225b2761b2a83983b1645fa1d05876f1c3a781',
   'AMF-headers-v1.5.3.tar.gz': '0f521ad98041f8001147cded4a660127f18b1c27a801a5cd691bda1fa48381be',

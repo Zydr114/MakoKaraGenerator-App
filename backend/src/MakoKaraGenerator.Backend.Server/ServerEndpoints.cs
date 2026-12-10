@@ -108,6 +108,7 @@ internal static partial class ServerEndpoints
         if (app.Services.GetRequiredService<PreviewBackendService>().GpuStreamsConfigured) ConfigureGpuStreamEndpoints(app);
         ConfigureValidationEndpoints(app);
         ConfigureExportEndpoints(app);
+        ConfigureAudioModelEndpoints(app);
         ConfigureAnalysisEndpoints(app);
         ConfigureReadModelEndpoints(app);
         ConfigureFontEndpoints(app);

@@ -10,9 +10,9 @@ import { stageWindowsMedia, verifyMediaPin, windowsMediaInputs } from '../script
 const MANIFEST = 'media-bundle.json';
 const FILES = [
   'ffmpeg.exe', 'ffprobe.exe', 'FFmpeg-Provenance.txt', 'build-windows-export-tools.ps1',
-  'ffmpeg-946fcce07b.tar.gz', 'x264-31e19f92.tar.gz', 'zlib-1.4.tar.gz',
+  'ffmpeg-946fcce07b.tar.gz', 'x264-31e19f92.tar.gz', 'rubberband-3.3.0.tar.gz', 'zlib-1.4.tar.gz',
   'nv-codec-headers-12.1.14.1.tar.gz', 'AMF-headers-v1.5.3.tar.gz',
-  'FFmpeg-LICENSE.txt', 'FFmpeg-COPYING.GPLv2.txt', 'x264-COPYING.txt', 'zlib-LICENSE.txt',
+  'FFmpeg-LICENSE.txt', 'FFmpeg-COPYING.GPLv2.txt', 'x264-COPYING.txt', 'RubberBand-COPYING.txt', 'zlib-LICENSE.txt',
   'LLVM-LICENSE.txt', 'MinGW-w64-runtime-LICENSE.txt',
 ];
 const hash = (content) => createHash('sha256').update(content).digest('hex');
@@ -71,6 +71,8 @@ test('native bundle stages exact payload and supplies app export and audio tools
   const encoders = inventory('ffmpeg', 'encoders', /^\s*V[.A-Z]{5}\s+(\S+)/);
   for (const name of ['libx264', 'h264_nvenc', 'h264_amf']) assert.ok(encoders.has(name), `encoder: ${name}`);
   const encode = (args, input) => run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { input });
+  const filters = inventory('ffmpeg', 'filters', /^\s*[.A-Z]+\s+(\S+)/);
+  assert.ok(filters.has('rubberband'));
   const probe = (file) => JSON.parse(run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,pix_fmt', '-of', 'json', file], {
     encoding: 'utf8',
   })).streams;
@@ -81,6 +83,11 @@ test('native bundle stages exact payload and supplies app export and audio tools
   const silentMp3Frame = Buffer.alloc(104);
   silentMp3Frame.writeUInt32BE(0xfffb10c0);
   writeFileSync(join(root, 'source.mp3'), Buffer.concat(Array(8).fill(silentMp3Frame)));
+  for (const formant of ['preserved', 'shifted']) {
+    const shifted = encode(['-i', 'source.wav', '-af', `rubberband=pitch=1.122462048:formant=${formant}`,
+      '-c:a', 'pcm_f32le', '-f', 'f32le', 'pipe:1']);
+    assert.ok(shifted.length > 0 && shifted.length % 4 === 0);
+  }
   for (const [file, codec, extra] of [
     ['source.flac', 'flac', []], ['source.aac', 'aac', []], ['source.mov', 'alac', []],
     ['vorbis.ogg', 'vorbis', ['-ac', '2', '-strict', 'experimental']],

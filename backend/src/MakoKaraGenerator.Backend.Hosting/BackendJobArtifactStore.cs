@@ -75,23 +75,30 @@ internal sealed class BackendJobArtifactStore
         string stage;
         lock (_gate) { CheckReservation(reservation); stage = reservation.Stage ?? throw new IOException("任务候选目录不存在。"); }
         RejectLink(stage);
-        string mediaPath = Path.Combine(stage, MediaFile(report.Format)); FileInfo media = new(mediaPath);
-        if (media.LinkTarget is not null || media.Length <= 0 || media.Length > reservation.MaximumMediaBytes || media.Length != report.MediaSize
+        bool fileSet = report.AudioMatrix?.FileSet == AudioExportFileSet.Version;
+        AudioExportFileDto[] expected = fileSet ? report.AudioMatrix!.Files : [new(MediaFile(report.Format), report.MediaSize, report.Sha256)];
+        if (report.MediaSize <= 0 || report.MediaSize > reservation.MaximumMediaBytes
             || reportBytes.Length is <= 0 || reportBytes.Length > _options.MaxReportBytes)
             throw new ExportTaskException("ExportArtifactInvalid", "候选产物长度或类型无效。");
-        string[] files = Directory.GetFiles(stage);
-        if (files.Length != 1 || files[0] != mediaPath || Directory.EnumerateDirectories(stage).Any())
+        if (Directory.GetFiles(stage).Length != expected.Length || Directory.EnumerateDirectories(stage).Any())
             throw new ExportTaskException("ExportArtifactInvalid", "候选包含额外文件。");
-        await using (FileStream input = new(mediaPath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024,
-            FileOptions.Asynchronous | FileOptions.SequentialScan))
-            if (Convert.ToHexStringLower(await SHA256.HashDataAsync(input, cancellationToken).ConfigureAwait(false)) != report.Sha256)
+        foreach (var file in expected)
+        {
+            string mediaPath = Path.Combine(stage, file.FileName);
+            FileInfo media = new(mediaPath);
+            if (!media.Exists || media.LinkTarget is not null || media.Length != file.SizeBytes)
+                throw new ExportTaskException("ExportArtifactInvalid", "候选视频身份不一致。");
+            await using FileStream input = new(mediaPath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (Convert.ToHexStringLower(await SHA256.HashDataAsync(input, cancellationToken).ConfigureAwait(false)) != file.Sha256)
                 throw new ExportTaskException("ExportArtifactInvalid", "候选媒体哈希不一致。");
+        }
         cancellationToken.ThrowIfCancellationRequested();
         string reportPath = Path.Combine(stage, "report.json");
         using (FileStream output = new(reportPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         { output.Write(reportBytes); output.Flush(flushToDisk: true); }
         string id = "artifact-" + ValidateJobId(jobId);
-        string mime = report.Format == "opaqueMp4" ? "video/mp4" : "video/quicktime";
+        string mime = fileSet ? AudioExportFileSet.ContentType : report.Format == "opaqueMp4" ? "video/mp4" : "video/quicktime";
         reservation.PreparedResult = new(new(id, mime, report.MediaSize, report.Sha256),
             new("report-" + ValidateJobId(jobId), reportBytes.LongLength, WorkerProtocol.ComputeSha256(reportBytes)),
             report.FallbackDiagnostics.Length);
@@ -105,7 +112,7 @@ internal sealed class BackendJobArtifactStore
             string stage = reservation.Stage ?? throw new IOException("任务候选目录不存在。");
             ExportJobResultDto result = reservation.PreparedResult ?? throw new IOException("任务完整报告尚未准备。");
             string target = Path.Combine(_root, result.Artifact.ArtifactId);
-            // Both files become one immutable bundle in a single same-filesystem rename.
+            // Publish all videos and their report with one same-filesystem rename.
             Directory.Move(stage, target);
             long actual = checked(result.Artifact.SizeBytes + result.Report.SizeBytes);
             _bundles.Add(result.Artifact.ArtifactId, new(target, actual)); _retainedBytes += actual;
@@ -176,18 +183,30 @@ internal sealed class BackendJobArtifactStore
         }
     }
 
-    internal BackendExportReadLease AcquireRead(string jobId, ExportJobResultDto result)
+    internal BackendExportReadLease AcquireRead(string jobId, ExportJobResultDto result, AudioExportFileDto? item = null)
     {
         lock (_gate)
         {
             Bundle bundle = FindBundle(jobId, result);
-            string media = result.Artifact.ContentType switch { "video/mp4" => "media.mp4", "video/quicktime" => "media.mov", _ => throw new IOException("产物媒体类型无效。") };
+            string media = result.Artifact.ContentType switch
+            {
+                AudioExportFileSet.ContentType when item is not null => item.FileName,
+                "video/mp4" when item is null => "media.mp4",
+                "video/quicktime" when item is null => "media.mov",
+                "application/zip" when item is null => "media.zip",
+                _ => throw new IOException("产物媒体类型无效。"),
+            };
+            var artifact = item is null ? result.Artifact : result.Artifact with
+            {
+                ContentType = media.EndsWith(".mov", StringComparison.Ordinal) ? "video/quicktime" : "video/mp4",
+                SizeBytes = item.SizeBytes, Sha256 = item.Sha256,
+            };
             string path = Path.Combine(bundle.Path, media); FileInfo file = new(path);
-            if (file.LinkTarget is not null || file.Length <= 0 || file.Length > _options.MaxMediaBytes || file.Length != result.Artifact.SizeBytes)
+            if (!file.Exists || file.LinkTarget is not null || file.Length <= 0 || file.Length > _options.MaxMediaBytes || file.Length != artifact.SizeBytes)
                 throw new IOException("产物长度或类型不一致。");
             FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
             bundle.Readers++;
-            return new(input, result.Artifact, () => ReleaseReader(result.Artifact.ArtifactId));
+            return new(input, artifact, () => ReleaseReader(result.Artifact.ArtifactId));
         }
     }
 

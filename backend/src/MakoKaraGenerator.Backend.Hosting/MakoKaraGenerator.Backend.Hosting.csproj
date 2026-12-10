@@ -10,10 +10,14 @@
     <ProjectReference Include="../MakoKaraGenerator.Application/MakoKaraGenerator.Application.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Core/MakoKaraGenerator.Core.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Media/MakoKaraGenerator.Media.csproj" />
+    <ProjectReference Include="../MakoKaraGenerator.Media.Mdx/MakoKaraGenerator.Media.Mdx.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Processes/MakoKaraGenerator.Processes.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Rendering.Abstractions/MakoKaraGenerator.Rendering.Abstractions.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Runtime.Hosting/MakoKaraGenerator.Runtime.Hosting.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Scripting/MakoKaraGenerator.Scripting.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Scripting.Compiler/MakoKaraGenerator.Scripting.Compiler.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Audio/audio-models.json" />
   </ItemGroup>
 </Project>

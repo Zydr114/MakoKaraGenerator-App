@@ -16,7 +16,7 @@ import {
 import { BACKGROUND_KIND_TEXT, audioResource, backgroundResource, formatBytes } from '../model/media';
 import { RENDER_BACKEND_LABEL, recordedBackendText, resolveChoice } from '../model/render-device';
 import { formatFrameRate } from '../model/settings';
-import { downloadName, exportFooterMode, isTerminal, jobStateText } from '../model/render-job';
+import { downloadName, exportFooterMode, isTerminal, jobStateText, stageText } from '../model/render-job';
 import { formatTime, frameStartUs, type FrameRate } from '../model/time';
 import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
 import { useProjectResources } from '../settings/project-resources';
@@ -30,6 +30,7 @@ import { Group, Note } from '../workspace/panel';
 import type { ExportSample, ExportState, ExportStore } from './export-store';
 import { ExportJobCard, ValidationCard, jobRunning } from './RenderJobCards';
 import './export.css';
+import { AudioMatrixGroup, audioMatrixError } from './AudioMatrixGroup';
 
 const NO_BRANCHES: NonNullable<EditorState['branches']> = [];
 
@@ -107,7 +108,9 @@ function ExportWork(props: WorkProps) {
     validation: validationStatus(exportState, revision),
   };
   const checks = readinessChecks(input);
-  const isBlocked = blocked(checks);
+  const desktop = !!window.makoDesktopFiles?.pickExportDirectory;
+  const matrixError = includeAudio ? audioMatrixError(exportState, desktop) : undefined;
+  const isBlocked = blocked(checks) || !!matrixError;
 
   const device = useObservable(renderDevice.state$);
   const target = resolveChoice(device.preference, device.backends).target;
@@ -136,12 +139,13 @@ function ExportWork(props: WorkProps) {
             <ReadinessList checks={checks} onFix={props.onFix} />
           </Group>
           <FormatGroup store={store} exportState={exportState} hasAudio={hasAudio} />
+          <AudioMatrixGroup store={store} state={exportState} hasAudio={hasAudio} projectName={state.summary.name} desktop={desktop} />
           <ValidationCard store={store} exportState={exportState} revision={revision} frames={frames} />
           <ExportJobCard store={store} exportState={exportState} revision={revision} />
         </div>
         <div className="export-go">
           <span className="export-sum">{summary}</span>
-          {isBlocked && <Note>准备检查里还有阻断项，处理之后才能开始导出。</Note>}
+          {isBlocked && <Note>{matrixError ?? '准备检查里还有阻断项，处理之后才能开始导出。'}</Note>}
           <ExportActions store={store} exportState={exportState} revision={revision} projectName={state.summary.name} blocked={isBlocked} includeAudio={includeAudio} />
         </div>
       </aside>
@@ -246,8 +250,11 @@ function ExportActions(props: {
   const running = jobRunning(track) || !!submitting;
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string>();
+  const [output, setOutput] = useState<{ jobId: string; displayPath: string; fileCount: number }>();
   const jobId = track?.job.jobId;
   useEffect(() => setDownloadError(undefined), [jobId]);
+  const fileSet = track?.exportReport?.audioMatrix?.fileSet === 'files-v1';
+  const saved = output?.jobId === jobId ? output : undefined;
 
   const mode = exportFooterMode({
     hasTrack: !!track,
@@ -261,6 +268,11 @@ function ExportActions(props: {
     setDownloading(true);
     setDownloadError(undefined);
     try {
+      if (fileSet && jobId) {
+        const directory = await window.makoDesktopFiles?.pickExportDirectory();
+        if (directory) setOutput({ jobId, ...await store.writeExportFiles(directory.id, props.projectName) });
+        return;
+      }
       const content = await store.download();
       saveBlob(content.blob, downloadName(content.fileName, props.projectName, content.contentType));
     } catch (error) {
@@ -270,19 +282,23 @@ function ExportActions(props: {
     }
   };
 
+  const start = async () => {
+    await store.startExport(props.includeAudio);
+  };
+
   if (mode === 'download' || mode === 'staleDownload') {
     const downloadPrimary = mode === 'download';
     const downloadButton = (
       <Button
         variant={downloadPrimary ? 'filled' : 'outlined'}
         size="lg"
-        icon="download"
+        icon={fileSet ? 'folder_open' : 'download'}
         className={downloadPrimary ? 'export-primary' : 'export-secondary'}
         isPending={downloading}
         isDisabled={downloading}
-        onPress={() => void download()}
+        onPress={() => saved ? void window.makoDesktopFiles?.revealInFolder(saved) : void download()}
       >
-        {downloadPrimary ? '下载成片' : '下载旧成片'}
+        {fileSet ? (saved ? '在文件夹中显示' : '选择目录并保存') : downloadPrimary ? '下载成片' : '下载旧成片'}
       </Button>
     );
     const reexportButton = (
@@ -292,7 +308,7 @@ function ExportActions(props: {
         icon="refresh"
         className={downloadPrimary ? 'export-secondary' : 'export-primary'}
         isDisabled={!canExport}
-        onPress={() => void store.startExport(props.includeAudio)}
+        onPress={() => void start()}
       >
         重新导出
       </Button>
@@ -313,11 +329,13 @@ function ExportActions(props: {
           )}
         </div>
         {downloadError && <Note error>{downloadError}</Note>}
+        {saved && <Note>已将 {saved.fileCount} 个视频写入 {saved.displayPath}</Note>}
       </>
     );
   }
 
-  return (
+  return (<>
+    {downloadError && <Note error>{downloadError}</Note>}
     <Button
       variant="filled"
       size="lg"
@@ -325,7 +343,7 @@ function ExportActions(props: {
       className="export-start"
       isPending={!!submitting}
       isDisabled={!canExport}
-      onPress={() => void store.startExport(props.includeAudio)}
+      onPress={() => void start()}
     >
       {submitting === 'reconciling'
         ? '正在核对导出状态……'
@@ -335,7 +353,7 @@ function ExportActions(props: {
             ? '重新导出'
             : '开始导出'}
     </Button>
-  );
+  </>);
 }
 
 type DashboardView = 'overview' | 'table';
@@ -346,8 +364,15 @@ function stageLabel(job: JobResponse | undefined): string {
   if (job.state === 'failed') return '导出失败';
   if (isTerminal(job.state)) return jobStateText(job.state);
   if (job.state === 'committing') return '校验产物';
-  switch (job.progress?.stage) {
+  const stage = job.progress?.stage;
+  switch (stage) {
     case 'probing': return '探测媒体';
+    case 'preparing-audio':
+    case 'separating-vocals':
+    case 'separating-lead':
+    case 'pitching-audio':
+    case 'mixing-audio':
+    case 'remuxing': return stageText(stage);
     case 'rendering': return '渲染编码';
     case 'muxing': return '封装中';
     case 'verifying':
@@ -443,6 +468,7 @@ function PerformanceDashboard({ state, view, rate, total }: {
   const job = state.exportJob?.job;
   const report = state.exportJob?.exportReport;
   const device = metrics?.renderDeviceName ?? recordedBackendText(report?.renderBackend ?? job?.exportInput?.renderBackend ?? job?.input?.renderBackend);
+  const separationDevice = report?.audioMatrix?.separationDevice ?? job?.progress?.phaseDevice ?? state.exportJob?.separationDevice;
   const encoder = encoderLabel(metrics?.actualVideoEncoder);
   const lanes = metrics?.renderLanes === undefined ? EMPTY : `${metrics.renderLanes} 通道并行`;
   const liveFps = metrics?.instantFps ?? metrics?.averageFps;
@@ -457,7 +483,7 @@ function PerformanceDashboard({ state, view, rate, total }: {
   const bitrate = reading(bytes !== undefined && mediaSeconds > 0 ? bytes * 8 / mediaSeconds / 1_000_000 : undefined, 2, ' Mbps');
   const elapsed = duration(metrics?.elapsedSeconds);
   const finished = job && isTerminal(job.state);
-  const eta = finished ? EMPTY : duration(metrics?.etaSeconds);
+  const eta = finished ? EMPTY : duration(metrics?.etaSeconds ?? job?.progress?.phaseEtaSeconds);
   const cpu = metrics?.cpuUtilizationPercent;
   const gpu = metrics?.gpuUtilizationPercent;
   const previewIndex = metrics?.previewFrameIndex ?? state.livePreview?.frameIndex;
@@ -467,6 +493,7 @@ function PerformanceDashboard({ state, view, rate, total }: {
     <section className="export-performance" aria-label="导出性能">
       <div className="export-hardware">
         <span>渲染设备 <b>{device}</b></span>
+        {separationDevice && <span>分离设备 <b>{separationDevice}</b></span>}
         <span>编码器 <b>{encoder}</b></span>
         <span>{lanes === EMPTY ? '并行通道 —' : lanes}</span>
       </div>

@@ -13,7 +13,13 @@ public sealed record BackendJobInputDto(string SourceKind, string SourceId, stri
 
 public sealed record BackendJobProgressDto(string Stage, int CompletedFrames, int TotalFrames,
     string? TimeUs = null, bool? Transparent = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BackendExportMetricsDto? ExportMetrics = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BackendExportMetricsDto? ExportMetrics = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? PhaseCompletedUnits = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? PhaseTotalUnits = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PhaseDevice = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? PhaseStep = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? PhaseTotalSteps = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? PhaseEtaSeconds = null);
 
 public sealed record ValidationIssueDto(bool Transparent, string TimeUs, string Code, string? Message, bool IsError,
     BackendDiagnosticLocationDto? Location = null, string? SampleFailureCode = null,

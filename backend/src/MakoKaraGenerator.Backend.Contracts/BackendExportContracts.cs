@@ -5,7 +5,8 @@ namespace MakoKaraGenerator.Backend.Contracts;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ExportJobRequest(string ExpectedRevision, string Format = "opaqueMp4", bool IncludeAudio = true,
     RequestMetadataDto? Metadata = null, string Quality = "standard", string? RenderBackend = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoEncoder = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoEncoder = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AudioMatrixDto? AudioMatrix = null);
 
 /// <summary>导出进度采样时可用的运行指标。</summary>
 /// <param name="InstantFps">最近采样的帧率。</param>
@@ -49,7 +50,8 @@ public sealed record ExportReportDto(string Format, bool AudioIncluded, int Expe
     long MediaSize, string Sha256, string[] Warnings, BackendDiagnosticDto[] Diagnostics, bool IsVerified, string? ActualAudioDurationUs = null, bool StrictlyVerified = false,
     string RequestedQuality = "standard", string ActualQuality = "standard",
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RenderBackend = null,
-    BackendDiagnosticDto[] FallbackDiagnostics = null!, int FallbackFrameCount = 0, bool FallbackDiagnosticsTruncated = false)
+    BackendDiagnosticDto[] FallbackDiagnostics = null!, int FallbackFrameCount = 0, bool FallbackDiagnosticsTruncated = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AudioMatrixReportDto? AudioMatrix = null)
 {
     /// <summary>去重后的兜底诊断。0.112.86 之前登记的报告没有兜底三项，读取时按空数组、0 与 false，旧产物升级后仍可读取。</summary>
     public BackendDiagnosticDto[] FallbackDiagnostics { get; init; } = FallbackDiagnostics ?? [];
@@ -63,7 +65,8 @@ public sealed record BackendExportInputDto(string Format, bool IncludeAudio, Bac
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BaseSourceProfile = null,
     string Quality = "standard",
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RenderBackend = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoEncoder = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoEncoder = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AudioMatrixDto? AudioMatrix = null);
 public sealed record BackendExportArtifactReferenceDto(string ArtifactId, string ContentType, long SizeBytes, string Sha256);
 public sealed record ExportJobResultDto(BackendExportArtifactReferenceDto Artifact, BackendJobReportReferenceDto Report,
     int FallbackDiagnosticCount = 0);
@@ -83,7 +86,8 @@ public sealed record ExportTaskCapabilitiesDto(bool Enabled, string SourceProfil
     string CompressedAudioDurationBasis = WorkerExportContract.CompressedAudioDurationBasis,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ImageTaskProfile = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? ImageBaseProfiles = null, string[]? Qualities = null, long? MaxAudioBytes = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? VideoEncoders = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? VideoEncoders = null,
+    bool AudioMatrixAvailable = false, bool RubberBandAvailable = false, string? AudioMatrixMessage = null);
 
 public sealed record ExportFailureReportDto(string Kind, string FailureCode, BackendJobInputDto Source,
     BackendExportInputDto Input, BackendDiagnosticDto[] Diagnostics);

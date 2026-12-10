@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Condition="'$(RuntimeIdentifier)' == 'win-x64' or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows')))" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Condition="'$(RuntimeIdentifier)' != 'win-x64' and ('$(RuntimeIdentifier)' != '' or !$([MSBuild]::IsOSPlatform('Windows')))" />
+    <PackageReference Include="MathNet.Numerics" />
+    <InternalsVisibleTo Include="MakoKaraGenerator.Media.Tests" />
+  </ItemGroup>
+  <Choose>
+    <When Condition="'$(RuntimeIdentifier)' == 'linux-x64' or '$(RuntimeIdentifier)' == 'linux-arm64' or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux')))">
+      <PropertyGroup>
+        <DefineConstants>$(DefineConstants);MAKO_ORT_WEBGPU</DefineConstants>
+      </PropertyGroup>
+      <ItemGroup>
+        <PackageReference Include="Microsoft.ML.OnnxRuntime.EP.WebGpu" />
+      </ItemGroup>
+    </When>
+  </Choose>
+</Project>

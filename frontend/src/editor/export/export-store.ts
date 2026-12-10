@@ -19,6 +19,9 @@ import {
   type Revision,
   type ValidationCapabilities,
   type ValidationReport,
+  type AudioMatrix,
+  type AudioModelsResponse,
+  type AudioExportPlan,
 } from '../../protocol';
 import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '../model/render-device';
 import { failureText, isTerminal, jobFailureText } from '../model/render-job';
@@ -33,6 +36,7 @@ export interface JobTrack {
   kind: RenderKind;
   /** 最近一次读到的任务（事件摘要合并进来）。 */
   job: JobResponse;
+  separationDevice?: string;
   cancelling: boolean;
   /** 终态后的报告已读完（或读取失败）。事件摘要可能先带来终态，这之前报告还没读。 */
   settled: boolean;
@@ -64,6 +68,11 @@ export interface ExportState {
   quality?: ExportQuality;
   videoEncoder?: ExportVideoEncoder;
   includeAudio: boolean;
+  audioMatrix?: AudioMatrix | undefined;
+  audioModels?: AudioModelsResponse;
+  audioModelsError?: string | undefined;
+  audioModelBusy?: string | undefined;
+  audioPlan?: AudioExportPlan | undefined;
   /** 编排里各来源的动画策略（按修订读；后端没有编排读取时为空）。 */
   policies?: { revision: Revision; byBranch: Record<string, string | null | undefined> };
   livePreviewEnabled: boolean;
@@ -145,6 +154,52 @@ export class ExportStore {
     this.patch({ includeAudio });
   }
 
+  planAudioMatrix(matrix: AudioMatrix, signal: AbortSignal): Promise<AudioExportPlan> {
+    return this.client.audioExportPlan(matrix, signal);
+  }
+
+  applyAudioMatrix(matrix: AudioMatrix, plan: AudioExportPlan): void {
+    this.patch({ audioMatrix: matrix, audioPlan: plan });
+  }
+
+  clearAudioMatrix(): void {
+    this.patch({ audioMatrix: undefined, audioPlan: undefined });
+  }
+
+  async writeExportFiles(directoryId: string, projectName: string) {
+    const track = this.state.exportJob;
+    if (!track?.exportReport || track.exportReport.audioMatrix?.fileSet !== 'files-v1')
+      throw new Error('还没有可以写入目录的独立视频。');
+    return this.client.writeExportFiles(track.job.jobId, directoryId, projectName);
+  }
+
+  async loadAudioModels(): Promise<void> {
+    try { this.patch({ audioModels: await this.client.audioModels.list(), audioModelsError: undefined }); }
+    catch (error) { this.patch({ audioModelsError: errorText(error) }); }
+  }
+
+  async prepareAudioModel(id: string, file?: File): Promise<void> {
+    if (this.state.audioModelBusy) return;
+    this.patch({ audioModelBusy: id, audioModelsError: undefined });
+    try {
+      if (file) await this.client.audioModels.import(id, file, this.abort.signal);
+      else await this.client.audioModels.download(id, this.abort.signal);
+      await this.loadAudioModels();
+    } catch (error) { this.patch({ audioModelsError: errorText(error) }); }
+    finally { this.patch({ audioModelBusy: undefined }); }
+  }
+
+  async registerAudioModel(file: File) {
+    if (this.state.audioModelBusy) return;
+    this.patch({ audioModelBusy: 'register', audioModelsError: undefined });
+    try {
+      const result = await this.client.audioModels.register(JSON.parse(await file.text()));
+      await this.loadAudioModels();
+      return result.model;
+    } catch (error) { this.patch({ audioModelsError: errorText(error) }); }
+    finally { this.patch({ audioModelBusy: undefined }); }
+  }
+
   setValidationFrames(frames: number): void {
     this.patch({ validationFrames: frames });
   }
@@ -223,11 +278,12 @@ export class ExportStore {
   }
 
   async startExport(includeAudio: boolean): Promise<void> {
-    const { format, quality, videoEncoder } = this.state;
+    const { format, quality, videoEncoder, audioMatrix } = this.state;
     await this.start('export', () =>
       this.client.projects.exportVideo(this.session.projectSessionId, {
         format,
         includeAudio,
+        ...(includeAudio && audioMatrix ? { audioMatrix } : {}),
         ...(quality ? { quality } : {}),
         ...(format === 'opaqueMp4' && videoEncoder ? { videoEncoder } : {}),
         ...renderBackendField(this.device),
@@ -313,18 +369,22 @@ export class ExportStore {
       return;
     }
     const { job } = track;
-    const previous = this.state.exportJob?.job;
-    if (previous === job) {
-      this.patch({ exportJob: track });
+    const previous = this.state.exportJob;
+    const isNewJob = previous?.job.jobId !== job.jobId;
+    const progress = job.progress;
+    const separationDevice = progress?.phaseDevice ?? (isNewJob ? undefined : previous?.separationDevice);
+    const exportJob = { ...track };
+    if (separationDevice === undefined) delete exportJob.separationDevice;
+    else exportJob.separationDevice = separationDevice;
+    if (previous?.job === job) {
+      this.patch({ exportJob });
       return;
     }
 
-    const isNewJob = previous?.jobId !== job.jobId;
     if (isNewJob) this.clearPreview();
     const telemetry = isNewJob ? undefined : this.state.exportTelemetry;
     let samples = telemetry?.samples ?? [];
     let latest = telemetry?.latest;
-    const progress = job.progress;
     const metrics = progress?.exportMetrics;
     if (progress && metrics) {
       const last = samples.at(-1);
@@ -348,7 +408,7 @@ export class ExportStore {
       this.wantedSequence = Math.max(this.wantedSequence, metrics.previewSequence ?? 0);
     }
     this.patch({
-      exportJob: track,
+      exportJob,
       ...(isNewJob && { livePreview: { jobId: job.jobId, sequence: 0 } }),
       exportTelemetry: { jobId: job.jobId, samples, ...(latest && { latest }) },
     });

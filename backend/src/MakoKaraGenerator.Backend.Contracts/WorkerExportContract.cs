@@ -133,6 +133,7 @@ public static class WorkerExportContract
     public static void ValidateReport(ExportReportDto report, WorkerExportReportExpectation expected)
     {
         if (expected is null || expected.Quality is not ("draft" or "standard" or "high")) throw Invalid("导出报告缺少固定计划或质量无效。");
+        ValidateAudioMatrixReport(report, expected);
         if (!BackendAudioInputProfiles.TryResolveExportAudioProfile(expected.AudioProfile, out string audioProfile)
             || !expected.IncludeAudio && audioProfile != BackendAudioInputProfiles.Pcm16Wave)
             throw Invalid("导出报告来源格式与固定音轨计划不匹配。");
@@ -186,6 +187,48 @@ public static class WorkerExportContract
             sequences[occurrence.Epoch] = sequence;
         }
     }
+
+    private static void ValidateAudioMatrixReport(ExportReportDto report, WorkerExportReportExpectation expected)
+    {
+        if (expected.AudioMatrix is null)
+        {
+            if (report?.AudioMatrix is not null) throw Invalid("普通导出报告含未请求的音轨矩阵。");
+            return;
+        }
+        var plan = AudioExportPlanner.Create(expected.AudioMatrix);
+        var matrix = report?.AudioMatrix;
+        if (!expected.IncludeAudio || matrix is null || matrix.OutputMode != expected.AudioMatrix.OutputMode
+            || matrix.DefaultTrack != expected.AudioMatrix.DefaultTrack
+            || matrix.FileSet is not (null or AudioExportFileSet.Version)
+            || matrix.FileSet is not null && matrix.OutputMode != "separateFiles"
+            || !MatchesPlan(matrix.Plan, plan) && !MatchesPlan(matrix.Plan, AudioExportPlanner.Create(expected.AudioMatrix, legacy: true))
+            || matrix.Tracks?.Length != plan.Tracks.Length
+            || matrix.Files?.Length != plan.OutputFileCount)
+            throw Invalid("音轨矩阵报告与固定最小执行计划不一致。");
+        for (int i = 0; i < plan.Tracks.Length; i++)
+        {
+            var track = matrix.Tracks[i];
+            if (track is null || track.Recipe != plan.Tracks[i].Recipe || track.Semitones != plan.Tracks[i].Semitones
+                || string.IsNullOrWhiteSpace(track.Title) || !double.IsFinite(track.MixGain) || track.MixGain is <= 0 or > 1)
+                throw Invalid("音轨配方或削波保护增益无效。");
+        }
+        string extension = expected.Format == "opaqueMp4" ? ".mp4" : ".mov";
+        if (matrix.Files.Any(file => file is null || string.IsNullOrEmpty(file.FileName)
+                || file.FileName.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('.' or '-' or '+'))
+                || !file.FileName.EndsWith(extension, StringComparison.Ordinal)
+                || file.SizeBytes <= 0 || !Hash(file.Sha256))
+            || matrix.Files.Select(file => file.FileName).Distinct(StringComparer.Ordinal).Count() != matrix.Files.Length
+            || matrix.OutputMode == "multitrack" && (matrix.Files[0].Sha256 != report!.Sha256 || matrix.Files[0].SizeBytes != report.MediaSize)
+            || matrix.FileSet is not null && (matrix.Files.Sum(file => file.SizeBytes) != report!.MediaSize || AudioExportFileSet.Hash(matrix.Files) != report.Sha256))
+            throw Invalid("音轨输出文件清单无效。");
+    }
+
+    private static bool MatchesPlan(AudioExportPlanDto? actual, AudioExportPlanDto plan) =>
+        actual?.Tracks is { } tracks && tracks.SequenceEqual(plan.Tracks)
+        && actual.SeparationStages is { } stages && stages.SequenceEqual(plan.SeparationStages)
+        && actual.StemShifts is { } shifts && shifts.SequenceEqual(plan.StemShifts)
+        && actual.VideoRenderCount == plan.VideoRenderCount && actual.AudioEncodeCount == plan.AudioEncodeCount
+        && actual.OutputFileCount == plan.OutputFileCount;
     public static void ValidatePlanLimits(int width, int height, int numerator, int denominator, int frames, long videoDuration, string format, WorkerExportResourcePolicy? policy = null)
     {
         policy?.Validate();
@@ -250,7 +293,7 @@ public sealed record WorkerExportAudioGrant(string Path, long Size, string Sha25
 public sealed record WorkerExportInput(Guid TaskId, WorkerExportMetadata Metadata, byte[] SnapshotBytes, string SourceSha256);
 public sealed record WorkerExportReportExpectation(string Format, bool IncludeAudio, int Width, int Height,
     int FrameRateNumerator, int FrameRateDenominator, int TotalFrames, long VideoDurationUs, string? AudioProfile = null,
-    string Quality = "standard", WorkerExportResourcePolicy? ResourcePolicy = null);
+    string Quality = "standard", WorkerExportResourcePolicy? ResourcePolicy = null, AudioMatrixDto? AudioMatrix = null);
 public sealed record WorkerExportCapabilitiesDto(bool GuardAvailable, bool OpaqueMp4, bool TransparentProRes4444, string? FailureCode = null,
     string? EngineIdentity = null, string[]? SourceProfiles = null, string[]? AudioProfiles = null, string[]? ExecutionProfiles = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? VideoEncoders = null);

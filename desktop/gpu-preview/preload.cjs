@@ -402,6 +402,8 @@ contextBridge.exposeInMainWorld('makoDesktopFiles', Object.freeze({
     if (!droppedPath) throw new Error('无法读取拖入文件的路径。');
     return ipcRenderer.invoke('mako-files:grant-dropped-path', { clientId, access, droppedPath });
   },
+  pickExportDirectory: () => ipcRenderer.invoke('mako-files:pick-export-directory'),
+  writeExportFiles: options => ipcRenderer.invoke('mako-files:write-export-files', options),
   revealInFolder: options => ipcRenderer.invoke('mako-files:reveal-in-folder', options),
 }));
 

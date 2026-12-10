@@ -1,0 +1,133 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+
+namespace MakoKaraGenerator.Media;
+
+/// <summary>Audio-export FFmpeg operations sharing the existing owned-process lifecycle.</summary>
+public sealed class AudioExportTools(string ffmpegPath, string ffprobePath)
+{
+    /// <summary>Probe the actual configured binary for librubberband support.</summary>
+    public async Task<bool> HasRubberBandAsync(CancellationToken token)
+    {
+        string filters = await RunAsync(ffmpegPath, ["-hide_banner", "-filters"], token).ConfigureAwait(false);
+        return filters.Split('\n').Any(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(1) == "rubberband");
+    }
+
+    /// <summary>Execute an argument list and retain bounded diagnostics.</summary>
+    public static async Task<string> RunAsync(string executable, IEnumerable<string> arguments, CancellationToken token,
+        string? workingDirectory = null)
+    {
+        using var process = OwnedMediaProcess.Start(executable, arguments, workingDirectory);
+        using var cancellation = token.Register(process.Terminate);
+        try { return await process.ReadMetadataAsync(token).ConfigureAwait(false); }
+        finally { await process.CloseAsync().ConfigureAwait(false); }
+    }
+
+    /// <summary>Decode the same first audio stream used by the existing exporter.</summary>
+    public async Task DecodeAsync(string source, string format, string target, CancellationToken token)
+    {
+        AudioStreamInfo? info = await new FfmpegMediaProbe(ffprobePath).ProbeAsync(source, format, token).ConfigureAwait(false);
+        if (info is null || info.Channels is not (1 or 2) || info.SampleRate is < 1 or > 192000)
+            throw new IOException("音频采样率或声道不符合导出能力。");
+        List<string> args = ["-v", "error", "-nostdin", "-xerror", "-err_detect", "explode"];
+        SelfContainedAudioInput.AddPolicy(args);
+        if (format == "mov") SelfContainedAudioInput.AddMovPolicy(args);
+        args.AddRange(["-f", format, "-i", source, "-map", "0:a:0", "-ac", "2", "-ar", "44100",
+            "-c:a", "pcm_f32le", "-f", "f32le", "-n", target]);
+        await RunAsync(ffmpegPath, args, token).ConfigureAwait(false);
+    }
+
+    /// <summary>Process an entire stem continuously, retaining its original sample count.</summary>
+    public async Task PitchAsync(string source, string target, int semitones, bool vocal, CancellationToken token)
+    {
+        if (semitones == 0) { File.Copy(source, target); return; }
+        long frames = new FileInfo(source).Length / 8;
+        string ratio = Math.Pow(2, semitones / 12d).ToString("G17", CultureInfo.InvariantCulture);
+        string filter = $"rubberband=pitch={ratio}:formant={(vocal ? "preserved" : "shifted")},apad,atrim=end_sample={frames}";
+        await RunAsync(ffmpegPath, ["-v", "error", "-nostdin", "-f", "f32le", "-ar", "44100", "-ac", "2", "-i", source,
+            "-af", filter, "-c:a", "pcm_f32le", "-f", "f32le", "-n", target], token).ConfigureAwait(false);
+    }
+
+    /// <summary>Mix stems in float PCM, then apply a single whole-track gain for 1 dB of peak headroom.</summary>
+    public static double Mix(IReadOnlyList<(string Path, double Gain)> stems, string target, CancellationToken token)
+    {
+        using FileStream output = new(target, FileMode.CreateNew, FileAccess.ReadWrite);
+        List<FileStream> sources = [];
+        try
+        {
+            foreach (var stem in stems) sources.Add(File.OpenRead(stem.Path));
+            if (sources.Count == 0 || sources.Any(file => file.Length != sources[0].Length || file.Length % 8 != 0))
+                throw new IOException("混音分轨采样数不一致。");
+            float[] sum = new float[16384];
+            float[] buffer = new float[sum.Length];
+            double peak = 0;
+            while (sources[0].Position < sources[0].Length)
+            {
+                token.ThrowIfCancellationRequested();
+                Array.Clear(sum);
+                int count = (int)Math.Min(sum.Length, (sources[0].Length - sources[0].Position) / 4);
+                for (int stem = 0; stem < sources.Count; stem++)
+                {
+                    sources[stem].ReadExactly(MemoryMarshal.AsBytes(buffer.AsSpan(0, count)));
+                    for (int i = 0; i < count; i++) sum[i] += (float)(buffer[i] * stems[stem].Gain);
+                }
+                foreach (float value in sum.AsSpan(0, count))
+                {
+                    if (!float.IsFinite(value)) throw new IOException("混音产生了非有限采样。");
+                    peak = Math.Max(peak, Math.Abs(value));
+                }
+                output.Write(MemoryMarshal.AsBytes(sum.AsSpan(0, count)));
+            }
+            double gain = peak > Math.Pow(10, -1d / 20) ? Math.Pow(10, -1d / 20) / peak : 1;
+            if (gain < 1)
+            {
+                output.Position = 0;
+                while (output.Position < output.Length)
+                {
+                    token.ThrowIfCancellationRequested();
+                    long start = output.Position;
+                    int count = (int)Math.Min(sum.Length, (output.Length - start) / 4);
+                    output.ReadExactly(MemoryMarshal.AsBytes(sum.AsSpan(0, count)));
+                    for (int i = 0; i < count; i++) sum[i] *= (float)gain;
+                    output.Position = start;
+                    output.Write(MemoryMarshal.AsBytes(sum.AsSpan(0, count)));
+                }
+            }
+            return gain;
+        }
+        finally { foreach (var source in sources) source.Dispose(); }
+    }
+
+    /// <summary>Encode one reusable audio stream to the exact rational video duration.</summary>
+    public Task EncodeAsync(string source, string target, bool alpha, decimal durationSeconds, CancellationToken token) =>
+        RunAsync(ffmpegPath, ["-v", "error", "-nostdin", "-f", "f32le", "-ar", "44100", "-ac", "2", "-i", source,
+            "-af", "apad", "-t", durationSeconds.ToString("0.#########", CultureInfo.InvariantCulture),
+            "-c:a", alpha ? "pcm_s16le" : "aac", "-b:a", "256k", "-n", target], token);
+
+    /// <summary>Copy the encoded video and audio streams into a final container.</summary>
+    public Task RemuxAsync(string video, IReadOnlyList<(string Path, string Title)> tracks, string target, CancellationToken token, int defaultTrack = 0)
+    {
+        // Relative names keep a full matrix within Windows' command-line limit.
+        string workingDirectory = Path.GetDirectoryName(Path.GetFullPath(video))!;
+        List<string> args = ["-v", "error", "-nostdin", "-i", Path.GetFileName(video)];
+        foreach (var track in tracks) args.AddRange(["-i", Path.GetRelativePath(workingDirectory, Path.GetFullPath(track.Path))]);
+        args.AddRange(["-map", "0:v:0"]);
+        for (int i = 0; i < tracks.Count; i++)
+            args.AddRange(["-map", $"{i + 1}:a:0", $"-metadata:s:a:{i}", $"title={tracks[i].Title}",
+                $"-metadata:s:a:{i}", $"handler_name={tracks[i].Title}", $"-disposition:a:{i}", i == defaultTrack ? "default" : "0"]);
+        args.AddRange(["-c:v", "copy", "-c:a", "copy", "-movflags", "+faststart", "-n", Path.GetFullPath(target)]);
+        return RunAsync(ffmpegPath, args, token, workingDirectory);
+    }
+
+    /// <summary>Inspect remuxed streams and their packet counts without decoding the verified video again.</summary>
+    public Task<string> ProbeAsync(string path, CancellationToken token) => RunAsync(ffprobePath,
+        ["-v", "error", "-count_packets", "-show_streams", "-of", "json", path], token);
+
+    /// <summary>Decode one encoded audio stream before reusing it in remuxes.</summary>
+    public Task VerifyAudioAsync(string path, CancellationToken token) => RunAsync(ffmpegPath,
+        ["-v", "error", "-nostdin", "-xerror", "-i", path, "-map", "0:a:0", "-f", "null", "-"], token);
+
+    /// <summary>Require all output streams to decode fully.</summary>
+    public Task VerifyAsync(string path, CancellationToken token) => RunAsync(ffmpegPath,
+        ["-v", "error", "-nostdin", "-xerror", "-i", path, "-map", "0", "-f", "null", "-"], token);
+}

@@ -15,6 +15,9 @@ internal static partial class ServerEndpoints
             ValidationReportResult(registry.ReadExportResult(Client(request), id)));
         app.MapMethods("/api/v1/jobs/{id}/export-content", ["GET", "HEAD"],
             (string id, HttpRequest request, HttpResponse response, ProjectSessionRegistry registry) => ReadExportAsync(id, request, response, registry, false));
+        app.MapMethods("/api/v1/jobs/{id}/export-files/{fileName}", ["GET", "HEAD"],
+            (string id, string fileName, HttpRequest request, HttpResponse response, ProjectSessionRegistry registry) =>
+                ReadExportAsync(id, request, response, registry, false, fileName));
         app.MapGet("/api/v1/jobs/{id}/export-diagnostics", ExportDiagnostics);
         app.MapGet("/api/v1/jobs/{id}/export-preview", ReadExportPreviewAsync);
     }
@@ -43,15 +46,15 @@ internal static partial class ServerEndpoints
         headers.AccessControlExposeHeaders = "X-Mako-Preview-Seq, X-Mako-Frame-Index, X-Mako-Time-Us";
         return Results.Bytes(frame.JpegBytes, "image/jpeg").ExecuteAsync(context);
     }
-    private static async Task ReadExportAsync(string id, HttpRequest request, HttpResponse response, ProjectSessionRegistry registry, bool recovered)
+    private static async Task ReadExportAsync(string id, HttpRequest request, HttpResponse response, ProjectSessionRegistry registry, bool recovered, string? fileName = null)
     {
-        BackendOperationResult<BackendExportReadLease> acquired = registry.AcquireExportRead(Client(request), id, recovered);
+        BackendOperationResult<BackendExportReadLease> acquired = registry.AcquireExportRead(Client(request), id, recovered, fileName);
         if (!acquired.Accepted) { await WriteError(request.HttpContext, acquired.Error!, StatusCode(acquired.Error!.Code)); return; }
         using BackendExportReadLease lease = acquired.Response!;
         if (!await lease.VerifyHashAsync(request.HttpContext.RequestAborted))
         { await WriteError(request.HttpContext, new(BackendErrorCode.TaskExecutionFailed, "已登记成片完整性校验失败。"), 500); return; }
-        string extension = lease.Artifact.ContentType == "video/mp4" ? ".mp4" : ".mov";
-        response.Headers.ContentDisposition = "attachment; filename=\"MakoKara-" + id[4..] + extension + "\"";
+        string extension = lease.Artifact.ContentType switch { "video/mp4" => ".mp4", "application/zip" => ".zip", _ => ".mov" };
+        response.Headers.ContentDisposition = "attachment; filename=\"" + (fileName ?? "MakoKara-" + id[4..] + extension) + "\"";
         await ReadImmutableContentAsync(request, response, lease.Stream, lease.Artifact.SizeBytes, lease.Artifact.ContentType, lease.Artifact.Sha256, "Content-Disposition");
     }
 }

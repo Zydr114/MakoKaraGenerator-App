@@ -2,6 +2,7 @@
 // 对应 BackendContracts.cs（ValidationTaskCapabilitiesDto、ExportTaskCapabilitiesDto、ValidationJobRequest、ExportJobRequest、
 // BackendJobInputDto、BackendExportInputDto、ValidationJobResultDto、ExportJobResultDto、ValidationReportDto、ExportReportDto、ExportFailureReportDto）。
 
+import type { AudioMatrix, AudioMatrixReport } from './audio-matrix';
 import type { BackendDiagnostic } from './common';
 import type { BackendErrorResponse } from './errors';
 import type { Micros, Revision } from './int64';
@@ -56,6 +57,9 @@ export interface ExportCapabilities {
   quality: string;
   qualities?: string[];
   videoEncoders?: string[];
+  audioMatrixAvailable?: boolean;
+  rubberBandAvailable?: boolean;
+  audioMatrixMessage?: string;
   renderQuality: string;
   maxFrames?: number | null;
   maxDurationUs?: Micros | null;
@@ -94,6 +98,7 @@ export interface ValidationJobInput {
 }
 
 export interface ExportJobInput {
+  audioMatrix?: AudioMatrix | null;
   /** 省略为 opaqueMp4。 */
   format?: ExportFormat;
   /** 省略为 standard。 */
@@ -125,6 +130,7 @@ export interface RenderJobInput {
 }
 
 export interface ExportJobInputSnapshot {
+  audioMatrix?: AudioMatrix | null;
   format: string;
   includeAudio: boolean;
   quality: ExportQuality;
@@ -195,6 +201,7 @@ export interface ValidationDiagnostic {
 
 /** 导出成功的完整报告。发布要求 strictlyVerified 为 true；isVerified 是原导出器按名义时长的旧标记。 */
 export interface ExportReport {
+  audioMatrix?: AudioMatrixReport | null;
   format: string;
   audioIncluded: boolean;
   expectedFrames: number;

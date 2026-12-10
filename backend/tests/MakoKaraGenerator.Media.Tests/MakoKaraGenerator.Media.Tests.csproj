@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/MakoKaraGenerator.Media/MakoKaraGenerator.Media.csproj" />
+    <ProjectReference Include="../../src/MakoKaraGenerator.Media.Mdx/MakoKaraGenerator.Media.Mdx.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.TestSupport/MakoKaraGenerator.TestSupport.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Media.Worker/MakoKaraGenerator.Media.Worker.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>

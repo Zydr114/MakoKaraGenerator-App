@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OutcomeUnknownError, type MakoClient } from '../../src/client';
 import { ExportStore } from '../../src/editor/export/export-store';
+import { audioMatrixError } from '../../src/editor/export/AudioMatrixGroup';
 import type { EditorSession } from '../../src/editor/session/editor-session';
-import { micros, type ExportReport, type IsoDateTime, type JobResponse } from '../../src/protocol';
+import { micros, type AudioExportPlan, type AudioMatrix, type ExportReport, type IsoDateTime, type JobResponse } from '../../src/protocol';
 
 const PROJECT_ID = 'session-arcadia';
 const EXPIRES = '2026-11-26T15:00:00Z' as IsoDateTime;
@@ -76,6 +77,7 @@ function makeClient(overrides: {
   waitForTerminal?: ReturnType<typeof vi.fn>;
   exportResult?: ReturnType<typeof vi.fn>;
   exportPreview?: ReturnType<typeof vi.fn>;
+  audioExportPlan?: ReturnType<typeof vi.fn>;
 } = {}) {
   const exportVideo = overrides.exportVideo ?? vi.fn();
   const clientState = overrides.clientState ?? vi.fn();
@@ -84,9 +86,12 @@ function makeClient(overrides: {
   const exportResult = overrides.exportResult ?? vi.fn();
   const exportPreview = overrides.exportPreview ?? vi.fn().mockResolvedValue(null);
   const client = {
-    exportCapabilities: vi.fn().mockResolvedValue({ enabled: true, formats: ['opaqueMp4'], qualities: ['standard'] }),
+    exportCapabilities: vi.fn().mockResolvedValue({ enabled: true, formats: ['opaqueMp4'], qualities: ['standard'],
+      audioMatrixAvailable: true, rubberBandAvailable: true }),
     validationCapabilities: vi.fn().mockResolvedValue({ enabled: true, maxFramesPerOutput: 30 }),
     clientState,
+    audioExportPlan: overrides.audioExportPlan ?? vi.fn(),
+    audioModels: { list: vi.fn().mockResolvedValue({ models: [] }) },
     projects: {
       exportVideo,
       validate: vi.fn(),
@@ -106,6 +111,52 @@ function makeClient(overrides: {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe('ExportStore 音轨矩阵', () => {
+  it('固定执行计划对应的矩阵，并在关闭音轨时省略矩阵', async () => {
+    const plan = (matrix: AudioMatrix): AudioExportPlan => ({
+      tracks: matrix.tracks, separationStages: [], stemShifts: [],
+      videoRenderCount: 1, audioEncodeCount: matrix.tracks.length, outputFileCount: matrix.tracks.length,
+    });
+    const terminal = makeJob({ state: 'succeeded' });
+    const { client, exportVideo } = makeClient({
+      audioExportPlan: vi.fn(async (matrix: AudioMatrix) => plan(matrix)),
+      exportVideo: vi.fn().mockResolvedValue(terminal),
+      waitForTerminal: vi.fn().mockResolvedValue(terminal),
+      exportResult: vi.fn().mockResolvedValue(makeExportReport()),
+    });
+    const store = new ExportStore(client, makeSession());
+    await store.setAudioMatrixEnabled(true);
+    store.setAudioMatrix({ outputMode: 'separateFiles', backingGainDb: -3, guideGainDb: -20 });
+    expect(store.state.audioPlan).toBeUndefined();
+    await vi.waitFor(() => expect(store.state.audioPlan).toBeDefined());
+    expect(audioMatrixError(store.state)).toBeUndefined();
+    await store.startExport(true);
+    expect(exportVideo).toHaveBeenLastCalledWith(PROJECT_ID, expect.objectContaining({
+      audioMatrix: { outputMode: 'separateFiles', tracks: [{ recipe: 'original', semitones: 0 }],
+        stage1ModelId: 'uvr-inst-hq3', stage2ModelId: 'uvr-kara2', backingGainDb: -3, guideGainDb: -20 },
+    }));
+    await store.startExport(false);
+    expect(exportVideo.mock.lastCall?.[1]).not.toHaveProperty('audioMatrix');
+    store.dispose();
+  });
+
+  it('新选择清空后忽略先前未完成的规划响应', async () => {
+    const previous = deferred<AudioExportPlan>();
+    const audioExportPlan = vi.fn(() => previous.promise);
+    const { client } = makeClient({ audioExportPlan });
+    const store = new ExportStore(client, makeSession());
+    const enabling = store.setAudioMatrixEnabled(true);
+    store.toggleAudioTrack({ recipe: 'original', semitones: 0 }, false);
+    previous.resolve({ tracks: [{ recipe: 'original', semitones: 0 }], separationStages: [], stemShifts: [],
+      videoRenderCount: 1, audioEncodeCount: 1, outputFileCount: 1 });
+    await enabling;
+    expect(audioExportPlan).toHaveBeenCalledTimes(1);
+    expect(store.state.audioPlan).toBeUndefined();
+    expect(audioMatrixError(store.state)).toBe('请至少选择一条音轨。');
+    store.dispose();
+  });
 });
 
 describe('ExportStore 提交反馈与结果未知核对', () => {

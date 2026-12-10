@@ -30,6 +30,7 @@ import { Group, Note } from '../workspace/panel';
 import type { ExportSample, ExportState, ExportStore } from './export-store';
 import { ExportJobCard, ValidationCard, jobRunning } from './RenderJobCards';
 import './export.css';
+import { AudioMatrixGroup, audioMatrixError } from './AudioMatrixGroup';
 
 const NO_BRANCHES: NonNullable<EditorState['branches']> = [];
 
@@ -107,7 +108,7 @@ function ExportWork(props: WorkProps) {
     validation: validationStatus(exportState, revision),
   };
   const checks = readinessChecks(input);
-  const isBlocked = blocked(checks);
+  const isBlocked = blocked(checks) || (includeAudio && !!audioMatrixError(exportState));
 
   const device = useObservable(renderDevice.state$);
   const target = resolveChoice(device.preference, device.backends).target;
@@ -136,6 +137,7 @@ function ExportWork(props: WorkProps) {
             <ReadinessList checks={checks} onFix={props.onFix} />
           </Group>
           <FormatGroup store={store} exportState={exportState} hasAudio={hasAudio} />
+          <AudioMatrixGroup store={store} state={exportState} hasAudio={hasAudio} />
           <ValidationCard store={store} exportState={exportState} revision={revision} frames={frames} />
           <ExportJobCard store={store} exportState={exportState} revision={revision} />
         </div>

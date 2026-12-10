@@ -20,6 +20,12 @@ import { knownRenderFailureText } from './render-failure-text';
 const STAGE_TEXT: Record<string, string> = {
   validating: '验证输入',
   probing: '读取音频',
+  'preparing-audio': '准备音轨',
+  'separating-vocals': '分离伴奏与人声',
+  'separating-lead': '分离主唱与和声',
+  'pitching-audio': '处理调性',
+  'mixing-audio': '生成音轨配方',
+  remuxing: '封装音轨',
   rendering: '渲染',
   muxing: '合成',
   verifying: '校验成片',
@@ -53,13 +59,15 @@ export function progressText(job: Pick<JobResponse, 'state' | 'progress' | 'canc
   const progress = job.progress;
   if (!progress) return jobStateText(job.state);
   const stage = STAGE_TEXT[progress.stage] ?? progress.stage;
-  const frames = progress.totalFrames > 0 ? ` · ${progress.completedFrames}/${progress.totalFrames} 帧` : '';
+  const frames = progress.phaseTotalUnits ? ` · ${Math.round((progress.phaseCompletedUnits ?? 0) / progress.phaseTotalUnits * 100)}%`
+    : progress.totalFrames > 0 ? ` · ${progress.completedFrames}/${progress.totalFrames} 帧` : '';
   const layer = progress.transparent === undefined ? '' : progress.transparent ? '（透明）' : '（普通）';
   return `${stage}${layer}${frames}`;
 }
 
 /** 0～1；没有帧数时为 undefined（不定进度）。 */
 export function progressFraction(progress: JobProgress | undefined): number | undefined {
+  if (progress?.phaseTotalUnits) return Math.min(1, (progress.phaseCompletedUnits ?? 0) / progress.phaseTotalUnits);
   if (!progress || progress.totalFrames <= 0) return undefined;
   return Math.min(1, progress.completedFrames / progress.totalFrames);
 }
@@ -188,6 +196,6 @@ export function validationIssueText(issue: ValidationIssue): string {
 export function downloadName(headerName: string | null, projectName: string, contentType: string): string {
   const safe = projectName.trim().replace(/[\\/:*?"<>|]+/g, '-');
   if (!safe && headerName) return headerName;
-  const extension = headerName?.match(/\.(mp4|mov)$/i)?.[1]?.toLowerCase() ?? (contentType === 'video/quicktime' ? 'mov' : 'mp4');
+  const extension = headerName?.match(/\.(mp4|mov|zip)$/i)?.[1]?.toLowerCase() ?? (contentType === 'application/zip' ? 'zip' : contentType === 'video/quicktime' ? 'mov' : 'mp4');
   return `${safe || 'export'}.${extension}`;
 }

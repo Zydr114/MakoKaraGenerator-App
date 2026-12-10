@@ -509,3 +509,48 @@
   font-weight: 600;
   color: var(--primary);
 }
+.audio-matrix-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+.audio-matrix-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-field);
+  scrollbar-width: thin;
+}
+.audio-matrix {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max-content;
+  min-width: 100%;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.audio-matrix th,
+.audio-matrix td {
+  height: 36px;
+  min-width: 38px;
+  text-align: center;
+  padding: 2px 4px;
+}
+.audio-matrix th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+  text-align: left;
+  min-width: 96px;
+  padding-inline: 10px;
+}
+.audio-matrix td[data-original='true'] { background: var(--surface-high); }
+.audio-matrix .checkbox-btn { justify-content: center; padding: 4px; }
+.audio-matrix .checkbox-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.audio-plan { margin: 0; color: var(--on-surface-variant); line-height: 1.6; }
+.audio-models summary { cursor: pointer; padding-block: 4px; }
+.audio-model { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding-block: 10px; }
+.audio-model > .field { grid-column: 1 / -1; }
+.audio-model-actions { display: flex; gap: 4px; }

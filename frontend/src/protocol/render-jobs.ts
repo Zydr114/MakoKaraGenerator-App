@@ -2,6 +2,7 @@
 // 对应 BackendContracts.cs（ValidationTaskCapabilitiesDto、ExportTaskCapabilitiesDto、ValidationJobRequest、ExportJobRequest、
 // BackendJobInputDto、BackendExportInputDto、ValidationJobResultDto、ExportJobResultDto、ValidationReportDto、ExportReportDto、ExportFailureReportDto）。
 
+import type { AudioMatrix, AudioMatrixReport } from './audio-matrix';
 import type { BackendDiagnostic } from './common';
 import type { BackendErrorResponse } from './errors';
 import type { Micros, Revision } from './int64';
@@ -267,4 +268,3 @@ export interface JobDiagnosticsPage<T> {
   cursor?: string;
   nextCursor?: string;
 }
-import type { AudioMatrix, AudioMatrixReport } from './audio-matrix';

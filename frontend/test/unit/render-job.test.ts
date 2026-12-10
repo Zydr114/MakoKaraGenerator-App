@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diagnosticText, exportFooterMode, exportReportFacts, failureText, jobFailureText } from '../../src/editor/model/render-job';
+import { diagnosticText, downloadName, exportFooterMode, exportReportFacts, failureText, jobFailureText, progressFraction, progressText } from '../../src/editor/model/render-job';
 import { micros, type ExportReport } from '../../src/protocol';
 
 const report = (overrides: Partial<ExportReport> = {}): ExportReport => ({
@@ -13,6 +13,12 @@ const report = (overrides: Partial<ExportReport> = {}): ExportReport => ({
 });
 
 describe('导出音轨报告', () => {
+  it('显示分离阶段进度并从产物 MIME 确定 ZIP 下载名', () => {
+    const progress = { stage: 'separating-lead', completedFrames: 0, totalFrames: 90, phaseCompletedUnits: 2, phaseTotalUnits: 5 };
+    expect(progressFraction(progress)).toBe(0.4);
+    expect(progressText({ state: 'running', progress, cancellationRequested: false })).toBe('分离主唱与和声 · 40%');
+    expect(downloadName(null, '示例工程', 'application/zip')).toBe('示例工程.zip');
+  });
   it('区分原始音轨和成片音轨的实际时长；纯画面不显示源音频', () => {
     const facts = exportReportFacts(report());
     expect(facts.find((fact) => fact.label === '音轨')?.value).toContain('0:03.000');

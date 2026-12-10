@@ -21,7 +21,8 @@ public sealed record AudioExportFileDto(string FileName, long SizeBytes, string 
 public sealed record AudioMatrixReportDto(string OutputMode, AudioExportPlanDto Plan,
     AudioExportTrackReportDto[] Tracks, AudioExportFileDto[] Files,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AudioMatrixTrackDto? DefaultTrack = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FileSet = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FileSet = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SeparationDevice = null);
 
 public static class AudioExportFileSet
 {

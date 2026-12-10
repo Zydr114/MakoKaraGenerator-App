@@ -165829,7 +165829,23 @@
         "phaseTotalUnits": 1000
       },
       "valid": true
+    },
+    {
+      "name": "audio-matrix-phase-progress-device",
+      "schema": "BackendJobProgressDto",
+      "value": {
+        "stage": "separating-vocals",
+        "completedFrames": 0,
+        "totalFrames": 90,
+        "phaseCompletedUnits": 400,
+        "phaseTotalUnits": 1000,
+        "phaseDevice": "CPU",
+        "phaseStep": 1,
+        "phaseTotalSteps": 2,
+        "phaseEtaSeconds": 12.5
+      },
+      "valid": true
     }
   ],
-  "contractVersion": "1.67.0"
+  "contractVersion": "1.68.0"
 }

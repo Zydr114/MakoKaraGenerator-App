@@ -43,5 +43,8 @@ def fixtures():
                  "audioCodec": "aac", "actualAudioDurationUs": "100000", "audioMatrix": {**report, "fileSet": "files-v1"}}, True),
             ("phase-progress", "BackendJobProgressDto", {"stage": "separating-vocals", "completedFrames": 0,
                  "totalFrames": 90, "phaseCompletedUnits": 400, "phaseTotalUnits": 1000}, True),
+            ("phase-progress-device", "BackendJobProgressDto", {"stage": "separating-vocals", "completedFrames": 0,
+                 "totalFrames": 90, "phaseCompletedUnits": 400, "phaseTotalUnits": 1000, "phaseDevice": "CPU",
+                 "phaseStep": 1, "phaseTotalSteps": 2, "phaseEtaSeconds": 12.5}, True),
         )
     ]

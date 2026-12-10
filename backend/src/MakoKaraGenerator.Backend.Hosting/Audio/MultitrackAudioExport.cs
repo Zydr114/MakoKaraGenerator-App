@@ -54,7 +54,7 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
         {
             progress?.Report(new("preparing-audio", 0, framePlan.TotalFrames));
             await VerifySourceAsync(audio, token).ConfigureAwait(false);
-            var sourceStems = await PrepareStemsAsync(audio, matrix, plan, root, progress, framePlan.TotalFrames,
+            var (sourceStems, separationDevice) = await PrepareStemsAsync(audio, matrix, plan, root, progress, framePlan.TotalFrames,
                 input.ResourcePolicy?.MaxCompressedAudioDurationUs, token).ConfigureAwait(false);
             Dictionary<AudioStemShiftDto, string> stems = [];
             foreach (var (stem, path) in sourceStems) stems.Add(new(stem, 0), path);
@@ -127,7 +127,7 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
                 ActualAudioDurationUs = actualAudioDuration, MediaSize = size,
                 Sha256 = fileSet ? AudioExportFileSet.Hash(files) : files[0].Sha256,
                 AudioMatrix = new(matrix.OutputMode, plan, trackReports.ToArray(), files.ToArray(), matrix.DefaultTrack,
-                    fileSet ? AudioExportFileSet.Version : null),
+                    fileSet ? AudioExportFileSet.Version : null, SeparationDevice: separationDevice),
             };
         }
         catch (Exception error) when (!caller.IsCancellationRequested && deadline.IsCancellationRequested)
@@ -147,7 +147,7 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
         }
     }
 
-    private async Task<Dictionary<string, string>> PrepareStemsAsync(BackendExportAudioGrant audio, AudioMatrixDto matrix, AudioExportPlanDto plan,
+    private async Task<(Dictionary<string, string> Stems, string? SeparationDevice)> PrepareStemsAsync(BackendExportAudioGrant audio, AudioMatrixDto matrix, AudioExportPlanDto plan,
         string root, IProgress<BackendJobProgressDto>? progress, int frames, long? maximumDurationUs, CancellationToken token)
     {
         MdxModelDto[] required = plan.SeparationStages.Select(stage => models.Get(
@@ -156,6 +156,7 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
         // Stage prefixes are cached independently so later recipes can reuse a completed first stage.
         string basis = audio.Sha256 + "/mdx-stft-ola-v3";
         Dictionary<string, string> stems = new(StringComparer.Ordinal);
+        List<string> devices = [];
         for (int stage = -1; stage < required.Length; stage++)
         {
             var model = stage < 0 ? null : required[stage];
@@ -184,8 +185,14 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
                             string source = stems[stage == 0 ? "mix" : "vocals"];
                             await Task.Run(() => MdxSeparator.Separate(source, models.ModelPath(model), AudioModelStore.Definition(model),
                                 Path.Combine(staging, names[primary] + ".pcm"), Path.Combine(staging, names[1 - primary] + ".pcm"),
-                                value => progress?.Report(new(stage == 0 ? "separating-vocals" : "separating-lead", 0, frames,
-                                    PhaseCompletedUnits: (int)(value * 1000), PhaseTotalUnits: 1000)), Console.Error.WriteLine, token), token).ConfigureAwait(false);
+                                (MdxSeparationProgress update) =>
+                                {
+                                    if (!devices.Contains(update.Device)) devices.Add(update.Device);
+                                    progress?.Report(new(stage == 0 ? "separating-vocals" : "separating-lead", 0, frames,
+                                        PhaseCompletedUnits: (int)(update.Fraction * 1000), PhaseTotalUnits: 1000,
+                                        PhaseDevice: update.Device, PhaseStep: stage + 1, PhaseTotalSteps: required.Length,
+                                        PhaseEtaSeconds: update.EtaSeconds));
+                                }, Console.Error.WriteLine, token), token).ConfigureAwait(false);
                         }
                         var lengths = Directory.EnumerateFiles(staging, "*.pcm").Select(path => new FileInfo(path).Length).ToArray();
                         if (lengths.Length == 0 || lengths[0] == 0 || lengths[0] % 8 != 0 || lengths.Any(length => length != lengths[0]))
@@ -210,7 +217,7 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
             finally { gate.Release(); }
         }
         progress?.Report(new("preparing-audio", 0, frames));
-        return stems;
+        return (stems, required.Length == 0 ? null : devices.Count == 0 ? "缓存复用" : string.Join(" / ", devices));
     }
 
     private static async Task<bool> ValidCacheAsync(string directory, string[] names, CancellationToken token)

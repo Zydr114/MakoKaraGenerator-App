@@ -169,6 +169,8 @@ export interface ExportMetrics {
 }
 
 export interface JobProgress {
+  phaseCompletedUnits?: number;
+  phaseTotalUnits?: number;
   stage: string;
   completedFrames: number;
   totalFrames: number;

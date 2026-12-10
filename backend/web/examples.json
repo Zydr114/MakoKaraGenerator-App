@@ -106352,6 +106352,8 @@
         "executionProfile": "static-export-pcmwav-v1",
         "maxCompressedAudioDurationUs": "300000000",
         "compressedAudioDurationBasis": "strict-source-rate-decoded-sample-frames",
+        "audioMatrixAvailable": false,
+        "rubberBandAvailable": false,
         "sourceProfiles": [
           "static-lyrics-scene-v1",
           "static-lyrics-scene-analysis-v1",
@@ -106402,6 +106404,8 @@
         "executionProfile": "static-export-pcmwav-v1",
         "maxCompressedAudioDurationUs": "300000000",
         "compressedAudioDurationBasis": "strict-source-rate-decoded-sample-frames",
+        "audioMatrixAvailable": false,
+        "rubberBandAvailable": false,
         "sourceProfiles": [
           "static-lyrics-scene-v1",
           "static-lyrics-scene-analysis-v1",
@@ -165343,7 +165347,345 @@
         "displayPath": "/projects/song.mkgproj"
       },
       "valid": false
+    },
+    {
+      "name": "audio-matrix-plan-request",
+      "schema": "AudioMatrixDtoInput",
+      "value": {
+        "outputMode": "separateFiles",
+        "tracks": [
+          {
+            "recipe": "original",
+            "semitones": 0
+          },
+          {
+            "recipe": "guide",
+            "semitones": 2
+          }
+        ],
+        "backingGainDb": -3,
+        "guideGainDb": -18
+      },
+      "valid": true
+    },
+    {
+      "name": "audio-matrix-empty-tracks",
+      "schema": "AudioMatrixDtoInput",
+      "value": {
+        "outputMode": "separateFiles",
+        "tracks": [],
+        "backingGainDb": -3,
+        "guideGainDb": -18
+      },
+      "valid": false
+    },
+    {
+      "name": "audio-matrix-pitch-out-of-range",
+      "schema": "AudioMatrixDtoInput",
+      "value": {
+        "outputMode": "separateFiles",
+        "tracks": [
+          {
+            "recipe": "guide",
+            "semitones": 13
+          }
+        ],
+        "backingGainDb": -3,
+        "guideGainDb": -18
+      },
+      "valid": false
+    },
+    {
+      "name": "audio-matrix-guide-gain-out-of-range",
+      "schema": "AudioMatrixDtoInput",
+      "value": {
+        "outputMode": "separateFiles",
+        "tracks": [
+          {
+            "recipe": "original",
+            "semitones": 0
+          },
+          {
+            "recipe": "guide",
+            "semitones": 2
+          }
+        ],
+        "backingGainDb": -3,
+        "guideGainDb": 1
+      },
+      "valid": false
+    },
+    {
+      "name": "audio-matrix-plan-response",
+      "schema": "AudioExportPlanDto",
+      "value": {
+        "tracks": [
+          {
+            "recipe": "original",
+            "semitones": 0
+          },
+          {
+            "recipe": "guide",
+            "semitones": 2
+          }
+        ],
+        "separationStages": [
+          "stage1",
+          "stage2"
+        ],
+        "stemShifts": [
+          {
+            "stem": "inst",
+            "semitones": 2
+          },
+          {
+            "stem": "backing",
+            "semitones": 2
+          },
+          {
+            "stem": "lead",
+            "semitones": 2
+          }
+        ],
+        "videoRenderCount": 1,
+        "audioEncodeCount": 2,
+        "outputFileCount": 2
+      },
+      "valid": true
+    },
+    {
+      "name": "audio-matrix-model-register",
+      "schema": "MdxModelDtoInput",
+      "value": {
+        "id": "local-mdx",
+        "name": "Local MDX",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "nfft": 5120,
+        "dimF": 2048,
+        "dimT": 256,
+        "compensation": 1.065,
+        "primaryStem": "Instrumental",
+        "stage": "stage2"
+      },
+      "valid": true
+    },
+    {
+      "name": "audio-matrix-model-invalid-hash",
+      "schema": "MdxModelDtoInput",
+      "value": {
+        "id": "local-mdx",
+        "name": "Local MDX",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "nfft": 5120,
+        "dimF": 2048,
+        "dimT": 256,
+        "compensation": 1.065,
+        "primaryStem": "Instrumental",
+        "stage": "stage2"
+      },
+      "valid": false
+    },
+    {
+      "name": "audio-matrix-model-external-download",
+      "schema": "MdxModelDtoInput",
+      "value": {
+        "id": "local-mdx",
+        "name": "Local MDX",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "nfft": 5120,
+        "dimF": 2048,
+        "dimT": 256,
+        "compensation": 1.065,
+        "primaryStem": "Instrumental",
+        "stage": "stage2",
+        "downloadUrl": "https://example.com/model.onnx"
+      },
+      "valid": false
+    },
+    {
+      "name": "audio-matrix-model-catalog",
+      "schema": "AudioModelsResponse",
+      "value": {
+        "models": [
+          {
+            "model": {
+              "id": "local-mdx",
+              "name": "Local MDX",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "nfft": 5120,
+              "dimF": 2048,
+              "dimT": 256,
+              "compensation": 1.065,
+              "primaryStem": "Instrumental",
+              "stage": "stage2"
+            },
+            "available": true,
+            "sizeBytes": 52786726
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "audio-matrix-export-request",
+      "schema": "ExportJobRequest",
+      "value": {
+        "expectedRevision": "1",
+        "includeAudio": true,
+        "audioMatrix": {
+          "outputMode": "separateFiles",
+          "tracks": [
+            {
+              "recipe": "original",
+              "semitones": 0
+            },
+            {
+              "recipe": "guide",
+              "semitones": 2
+            }
+          ],
+          "backingGainDb": -3,
+          "guideGainDb": -18
+        },
+        "metadata": {
+          "requestId": "matrix-export-1",
+          "hostInstanceId": "host-H",
+          "validUntilUtc": "2026-12-10T12:00:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "audio-matrix-export-report",
+      "schema": "ExportResultReport",
+      "value": {
+        "format": "opaqueMp4",
+        "audioIncluded": true,
+        "expectedFrames": 3,
+        "decodedFrames": 3,
+        "framesWritten": 3,
+        "droppedFrames": 0,
+        "failedFrames": 0,
+        "width": 320,
+        "height": 180,
+        "frameRateNumerator": 30,
+        "frameRateDenominator": 1,
+        "derivedVideoDurationUs": "100000",
+        "actualVideoDurationUs": "100000",
+        "audioDurationUs": "100000",
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "pixelFormat": "yuv420p",
+        "hasAlpha": false,
+        "mediaSize": 1000,
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "warnings": [],
+        "diagnostics": [],
+        "isVerified": true,
+        "actualAudioDurationUs": "100000",
+        "strictlyVerified": true,
+        "requestedQuality": "standard",
+        "actualQuality": "standard",
+        "renderBackend": "gpu",
+        "fallbackDiagnostics": [],
+        "fallbackFrameCount": 0,
+        "fallbackDiagnosticsTruncated": false,
+        "audioMatrix": {
+          "outputMode": "separateFiles",
+          "plan": {
+            "tracks": [
+              {
+                "recipe": "original",
+                "semitones": 0
+              },
+              {
+                "recipe": "guide",
+                "semitones": 2
+              }
+            ],
+            "separationStages": [
+              "stage1",
+              "stage2"
+            ],
+            "stemShifts": [
+              {
+                "stem": "inst",
+                "semitones": 2
+              },
+              {
+                "stem": "backing",
+                "semitones": 2
+              },
+              {
+                "stem": "lead",
+                "semitones": 2
+              }
+            ],
+            "videoRenderCount": 1,
+            "audioEncodeCount": 2,
+            "outputFileCount": 2
+          },
+          "tracks": [
+            {
+              "recipe": "original",
+              "semitones": 0,
+              "title": "原唱 原调",
+              "mixGain": 1
+            },
+            {
+              "recipe": "guide",
+              "semitones": 2,
+              "title": "弱导唱 +2",
+              "mixGain": 1
+            }
+          ],
+          "files": [
+            {
+              "fileName": "01-original-0.mp4",
+              "sizeBytes": 400,
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            {
+              "fileName": "02-guide-+2.mp4",
+              "sizeBytes": 400,
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ]
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "audio-matrix-export-archive",
+      "schema": "ExportJobResultDto",
+      "value": {
+        "artifact": {
+          "artifactId": "artifact-job",
+          "contentType": "application/zip",
+          "sizeBytes": 1000,
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "report": {
+          "reportId": "report-job",
+          "sizeBytes": 2048,
+          "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        "fallbackDiagnosticCount": 0
+      },
+      "valid": true
+    },
+    {
+      "name": "audio-matrix-phase-progress",
+      "schema": "BackendJobProgressDto",
+      "value": {
+        "stage": "separating-vocals",
+        "completedFrames": 0,
+        "totalFrames": 90,
+        "phaseCompletedUnits": 400,
+        "phaseTotalUnits": 1000
+      },
+      "valid": true
     }
   ],
-  "contractVersion": "1.65.0"
+  "contractVersion": "1.66.0"
 }

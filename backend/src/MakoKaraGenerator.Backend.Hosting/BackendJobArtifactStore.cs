@@ -56,7 +56,7 @@ internal sealed class BackendJobArtifactStore
         }
     }
 
-    internal string CreateCandidate(Reservation reservation, string jobId, string format)
+    internal string CreateCandidate(Reservation reservation, string jobId, string format, bool archive = false)
     {
         lock (_gate)
         {
@@ -65,7 +65,7 @@ internal sealed class BackendJobArtifactStore
             string stage = Path.Combine(_staging, ValidateJobId(jobId));
             if (Directory.Exists(stage)) throw new IOException("任务候选目录已存在。");
             Directory.CreateDirectory(stage); RejectLink(stage); reservation.Stage = stage;
-            return Path.Combine(stage, MediaFile(format));
+            return Path.Combine(stage, archive ? "media.zip" : MediaFile(format));
         }
     }
 
@@ -75,7 +75,8 @@ internal sealed class BackendJobArtifactStore
         string stage;
         lock (_gate) { CheckReservation(reservation); stage = reservation.Stage ?? throw new IOException("任务候选目录不存在。"); }
         RejectLink(stage);
-        string mediaPath = Path.Combine(stage, MediaFile(report.Format)); FileInfo media = new(mediaPath);
+        bool archive = report.AudioMatrix?.OutputMode == "separateFiles";
+        string mediaPath = Path.Combine(stage, archive ? "media.zip" : MediaFile(report.Format)); FileInfo media = new(mediaPath);
         if (media.LinkTarget is not null || media.Length <= 0 || media.Length > reservation.MaximumMediaBytes || media.Length != report.MediaSize
             || reportBytes.Length is <= 0 || reportBytes.Length > _options.MaxReportBytes)
             throw new ExportTaskException("ExportArtifactInvalid", "候选产物长度或类型无效。");
@@ -91,7 +92,7 @@ internal sealed class BackendJobArtifactStore
         using (FileStream output = new(reportPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         { output.Write(reportBytes); output.Flush(flushToDisk: true); }
         string id = "artifact-" + ValidateJobId(jobId);
-        string mime = report.Format == "opaqueMp4" ? "video/mp4" : "video/quicktime";
+        string mime = archive ? "application/zip" : report.Format == "opaqueMp4" ? "video/mp4" : "video/quicktime";
         reservation.PreparedResult = new(new(id, mime, report.MediaSize, report.Sha256),
             new("report-" + ValidateJobId(jobId), reportBytes.LongLength, WorkerProtocol.ComputeSha256(reportBytes)),
             report.FallbackDiagnostics.Length);
@@ -181,7 +182,7 @@ internal sealed class BackendJobArtifactStore
         lock (_gate)
         {
             Bundle bundle = FindBundle(jobId, result);
-            string media = result.Artifact.ContentType switch { "video/mp4" => "media.mp4", "video/quicktime" => "media.mov", _ => throw new IOException("产物媒体类型无效。") };
+            string media = result.Artifact.ContentType switch { "video/mp4" => "media.mp4", "video/quicktime" => "media.mov", "application/zip" => "media.zip", _ => throw new IOException("产物媒体类型无效。") };
             string path = Path.Combine(bundle.Path, media); FileInfo file = new(path);
             if (file.LinkTarget is not null || file.Length <= 0 || file.Length > _options.MaxMediaBytes || file.Length != result.Artifact.SizeBytes)
                 throw new IOException("产物长度或类型不一致。");

@@ -85,7 +85,7 @@ def fixtures():
     for schema, profiles, base in (
         ("PreviewRuntimeInfoResponse", PREVIEW, preview_runtime),
         ("ValidationTaskCapabilitiesDto", VALIDATION, validation_caps),
-        ("ExportTaskCapabilitiesDto", EXPORT, export_caps),
+        ("ExportTaskCapabilitiesDto", EXPORT, {**export_caps, "audioMatrixAvailable": False, "rubberBandAvailable": False}),
     ):
         add(schema + "-runtime-profiles", schema, {**base, "sourceProfiles": profiles})
         add(schema + "-runtime-duplicate", schema, {**base, "sourceProfiles": profiles + [RUNTIME]}, False)

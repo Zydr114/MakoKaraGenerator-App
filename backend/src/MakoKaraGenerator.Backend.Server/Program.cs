@@ -54,6 +54,8 @@ ProjectPersistenceOptions persistenceOptions = new()
     AutoSaveInterval = TimeSpan.FromSeconds(ServerEndpoints.ResolveInt("MAKO_BACKEND_AUTOSAVE_SECONDS", 30)),
 };
 sessions.ConfigurePersistence(persistenceOptions);
+AudioModelStore audioModels = new(persistenceOptions.StateRoot);
+builder.Services.AddSingleton(audioModels);
 BackendMediaFeatureService? mediaFeatures = null;
 try { mediaFeatures = BackendMediaFeatureService.TryCreate(persistenceOptions.StateRoot); }
 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -124,6 +126,20 @@ BackendRenderBackendConfiguration renderBackends;
         previewWorker.Options, exportTimeoutSeconds, exportOptions,
         exportOptions.MaxMediaBytes is null ? startupProbeProxy : null).ConfigureAwait(false);
     sessions.ConfigureExportTasks(exportWorker.Executor, exportWorker.Capabilities, exportOptions, operationTimeoutSeconds: exportTimeoutSeconds);
+    string? audioFfmpeg = ExportWorkerConfiguration.ResolveTool("MAKO_BACKEND_FFMPEG_PATH", "ffmpeg");
+    string? audioFfprobe = ExportWorkerConfiguration.ResolveTool("MAKO_BACKEND_FFPROBE_PATH", "ffprobe");
+    if (audioFfmpeg is not null && audioFfprobe is not null)
+    {
+        bool rubberBand = false;
+        try
+        {
+            using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(10));
+            rubberBand = await new MakoKaraGenerator.Media.AudioExportTools(audioFfmpeg, audioFfprobe).HasRubberBandAsync(deadline.Token);
+        }
+        catch (Exception error) when (error is IOException or OperationCanceledException)
+        { Console.Error.WriteLine($"BACKEND_RUBBERBAND_PROBE_FAILED type={error.GetType().Name}"); }
+        sessions.ConfigureMultitrackAudio(new(audioModels, persistenceOptions.StateRoot, audioFfmpeg, audioFfprobe, rubberBand));
+    }
     int analysisTimeoutSeconds = 60;
     string? configuredAnalysisTimeout = Environment.GetEnvironmentVariable("MAKO_BACKEND_ANALYSIS_TIMEOUT_SECONDS");
     if (configuredAnalysisTimeout is not null && (!int.TryParse(configuredAnalysisTimeout, NumberStyles.None,

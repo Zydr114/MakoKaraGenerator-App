@@ -1,0 +1,26 @@
+[
+  {
+    "id": "uvr-inst-hq3",
+    "name": "UVR-MDX-NET Inst HQ 3",
+    "sha256": "317554b07fe1ea5279a77f2b1520a41ea4b93432560c4ffd08792c30fddf9adc",
+    "nfft": 6144,
+    "dimF": 3072,
+    "dimT": 256,
+    "compensation": 1.022,
+    "primaryStem": "Instrumental",
+    "stage": "stage1",
+    "downloadUrl": "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx"
+  },
+  {
+    "id": "uvr-kara2",
+    "name": "UVR MDXNET KARA 2",
+    "sha256": "bf32e15105a09c0f7dddd2b67346146334d6f3ecb399ed7638eba2ab07cbf5f4",
+    "nfft": 5120,
+    "dimF": 2048,
+    "dimT": 256,
+    "compensation": 1.065,
+    "primaryStem": "Instrumental",
+    "stage": "stage2",
+    "downloadUrl": "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_KARA_2.onnx"
+  }
+]

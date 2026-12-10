@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.121.1**、API 合同 **1.65.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 107 个路径、120 个显式方法、96 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.121.1**、API 合同 **1.66.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 111 个路径、125 个显式方法、96 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -156,6 +156,13 @@ HTTP seek 会创建新 generation，旧 generation 的迟到帧不会发布。�
 ### 6.1 重启后的读取
 
 当前 live job 只属于当前 client/host。服务重启后重新 bootstrap/登记；不能用旧 access 或旧 client 读取 live job。工程恢复候选使用 `GET /api/v1/recovery-candidates` 发现，再经 `POST /api/v1/project-sessions/recover-jobs` 显式恢复。
+
+### 6.2 多音轨批量导出
+
+1. 读取导出能力。 `audioMatrixAvailable` 开启时显示矩阵，`rubberBandAvailable` 关闭时保留原调选择并显示 `audioMatrixMessage`。
+2. 提交矩阵到 `POST /api/v1/audio-export-plan`，按 `separationStages` 提示准备模型。读取模型目录后选择下载或本地 ONNX 导入，等接口返回 `available: true`。
+3. 向现有 `export-jobs` 发送 `includeAudio: true`、完整 `audioMatrix` 和正常的请求回执。按已接受的固定矩阵展示任务，阶段工作优先采用 `phaseCompletedUnits / phaseTotalUnits`，渲染采用帧进度。
+4. 成功后读取 `export-result` 核对 `audioMatrix`，从 `export-content` 下载 MP4、MOV 或 `application/zip`。ZIP 中每个文件包含一条所选音轨。
 
 ## 7. 完整模板和预设工坊
 

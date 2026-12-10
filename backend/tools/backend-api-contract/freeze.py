@@ -31,7 +31,7 @@ from static_style_schema import extend_static_style_schemas, style_query_paramet
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.65.0"
+CONTRACT = "1.66.0"
 BASELINE = "7b9992c2de687068c4f1fc3465e382a7dff70b5a"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
 FREEZE_DATE = "2026-12-06"
@@ -123,6 +123,11 @@ POST|/api/v1/project-sessions/{id}/validation-jobs|validateProject|ValidationJob
 GET|/api/v1/jobs/{id}/validation-result|validationResult|-|ValidationReportDtoRaw|200|10|读取登记完整验证报告
 GET|/api/v1/jobs/{id}/validation-diagnostics|validationDiagnostics|-|ValidationDiagnosticsPageDto|200|10|分页读取验证实际诊断
 GET|/api/v1/export-capabilities|exportCapabilities|-|ExportTaskCapabilitiesDto|200|11|读取短片导出能力
+GET|/api/v1/audio-models|audioModels|-|AudioModelsResponse|200|11|读取 MDX-Net 模型状态
+POST|/api/v1/audio-models|registerAudioModel|MdxModelDto|AudioModelStateDto|200|11|登记模型参数 JSON
+POST|/api/v1/audio-models/{id}/content|importAudioModel|audio-model-bytes|AudioModelStateDto|200|11|导入并校验本地 ONNX 模型
+POST|/api/v1/audio-models/{id}/download|downloadAudioModel|-|AudioModelStateDto|200|11|按需下载并校验模型
+POST|/api/v1/audio-export-plan|audioExportPlan|AudioMatrixDto|AudioExportPlanDto|200|11|计算音轨最小执行计划
 POST|/api/v1/project-sessions/{id}/export-jobs|exportProject|ExportJobRequest|JobResponse|202|11|接受静态短片导出
 GET|/api/v1/jobs/{id}/export-result|exportResult|-|ExportResultReport|200|11|读取导出成功或分型失败报告
 GET,HEAD|/api/v1/jobs/{id}/export-content|exportContent|-|video|200|11|读取已发布成片
@@ -401,7 +406,7 @@ def generate(metadata):
                 headers["X-Mako-Preview-Expires-At"] = {"schema": {"type": "string", "format": "date-time"}}
             if response in ("video", "analysis", "lyricsContent", "templateArchive"):
                 headers["Content-Disposition"] = {"schema": {"type": "string"}}
-            media = {"asset": ["*/*"], "png": ["image/png"], "video": ["video/mp4", "video/quicktime"], "analysis": ["application/json"], "lyricsContent": ["text/plain"], "templateArchive": ["application/octet-stream"]}[response]
+            media = {"asset": ["*/*"], "png": ["image/png"], "video": ["video/mp4", "video/quicktime", "application/zip"], "analysis": ["application/json"], "lyricsContent": ["text/plain"], "templateArchive": ["application/octet-stream"]}[response]
             content = {m: {"schema": ref("AudioAnalysisCanonical") if response == "analysis" else {"type": "string", "format": "binary"}} for m in media}
             success = {"description": "完整不可变内容；必须认证。HEAD无body。", "headers": headers}
             if method != "HEAD":
@@ -435,10 +440,13 @@ def generate(metadata):
             content["multipart/form-data"] = {"schema": {"type": "object", "additionalProperties": {"type": "string", "format": "binary"}}, "encoding": {}}
             op["requestBody"] = {"required": True, "description": "原始非空bytes须提供fileName或X-Mako-Asset-Name；multipart必须恰好一个文件，字段名任意（推荐file），filename优先query、其次header、最后文件part。该跨header/query/part门禁不由JSON Schema单独表达。实际MIME与字节配额读取capabilities。", "content": content}
             op["x-receipt-location"] = "headers"
+        elif request == "audio-model-bytes":
+            op["requestBody"] = {"required": True, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}
+            op["x-receipt-location"] = "none"
         elif request != "-":
             body_schema = schema_for(request, "request")
             op["requestBody"] = {"required": True, "content": {"application/json": {"schema": body_schema}}}
-            op["x-receipt-location"] = "none" if request in ("ClientRegistrationRequest", "SceneMeasurementRequest", "LyricsImportPlanRequest", "FontInspectRequest", "EffectPackageInspectRequest", "TemplatePreviewOptionsRequest", "AuthorPackageFileReplacementInspectionRequest") else "body" if request in ("ProjectCommandRequest", "RequestMetadataDto") else "metadata"
+            op["x-receipt-location"] = "none" if request in ("ClientRegistrationRequest", "SceneMeasurementRequest", "LyricsImportPlanRequest", "FontInspectRequest", "EffectPackageInspectRequest", "TemplatePreviewOptionsRequest", "AuthorPackageFileReplacementInspectionRequest", "MdxModelDto", "AudioMatrixDto") else "body" if request in ("ProjectCommandRequest", "RequestMetadataDto") else "metadata"
         else:
             op["x-receipt-location"] = "none"
         if path == "/api/v1/recent-projects" or path.startswith("/api/v1/recent-projects/"):
@@ -967,6 +975,29 @@ def generate(metadata):
         schemas[component]["properties"]["videoEncoder"]["enum"] = video_encoders
 
     quality_values = ["draft", "standard", "high"]
+    for component, schema in list(schemas.items()):
+        clr_type = schema.get("x-clr-type", "").split(".")[-1]
+        props = schema.get("properties", {})
+        if clr_type == "AudioMatrixTrackDto":
+            props["recipe"].update(enum=["original", "backing", "instrumental", "guide"])
+            props["semitones"].update(minimum=-12, maximum=12)
+        if clr_type == "AudioMatrixDto":
+            props["outputMode"].update(enum=["multitrack", "separateFiles"])
+            props["tracks"].update(minItems=1, maxItems=100)
+            props["backingGainDb"].update(minimum=-60, maximum=6)
+            props["guideGainDb"].update(minimum=-60, maximum=0)
+        if clr_type == "MdxModelDto":
+            props["id"].update(pattern="^[A-Za-z0-9-]{1,80}$")
+            props["name"].update(minLength=1, maxLength=160)
+            props["sha256"].update(pattern="^[a-f0-9]{64}$")
+            props["primaryStem"].update(enum=["Instrumental", "Vocals"])
+            props["stage"].update(enum=["stage1", "stage2"])
+            props["nfft"].update(minimum=1024, maximum=16384, multipleOf=2)
+            props["dimF"].update(minimum=4, maximum=8193)
+            props["dimT"].update(minimum=64, maximum=512)
+            props["compensation"].update(exclusiveMinimum=0, maximum=2)
+            if component.endswith("Input"):
+                props["downloadUrl"] = {"type": "null", "description": "自定义模型使用本地 ONNX 导入。"}
     for component, field in (("ExportJobRequest", "quality"), ("BackendExportInputDto", "quality"),
                              ("BackendExportInputDtoRaw", "quality"), ("ExportReportDtoRaw", "requestedQuality"),
                              ("ExportReportDtoRaw", "actualQuality")):
@@ -1307,13 +1338,14 @@ def refresh_examples(existing_examples):
     from lyrics_refactor_fixtures import fixtures as lyrics_refactor_fixtures, PREFIX as LYRICS_REFACTOR_PREFIX
     from shadow_style_fixtures import migrate_cases as migrate_shadow_style, fixtures as shadow_style_fixtures, PREFIX as SHADOW_STYLE_PREFIX
     from recent_project_fixtures import fixtures as recent_project_fixtures, PREFIX as RECENT_PROJECT_PREFIX
+    from audio_matrix_fixtures import fixtures as audio_matrix_fixtures, PREFIX as AUDIO_MATRIX_PREFIX
 
     refresh_prefixes = (
         "editing-completion-", "p1p2-", "p3-workshop-", "p4-author-", RENDER_PREFIX, W8_PREFIX, "gpu-stream-", "glow-",
         AUTHOR_METADATA_PREFIX, PREVIEW_INSPECTION_PREFIX, AUTHOR_REPLACEMENT_PREFIX,
         STYLE_V2_PREFIX, FALLBACK_PREFIX, SOURCE_MATERIAL_FAILURE_PREFIX, SDK_V1_REMOVAL_PREFIX,
         LEAD_IN_PRESENTATION_PREFIX, TTML_IMPORT_PREFIX, RUBY_STYLE_PREFIX, PREVIEW_TRANSPORT_PREFIX,
-        GPU_STREAM_RECOVERY_PREFIX, LYRICS_REFACTOR_PREFIX, SHADOW_STYLE_PREFIX, RECENT_PROJECT_PREFIX,
+        GPU_STREAM_RECOVERY_PREFIX, LYRICS_REFACTOR_PREFIX, SHADOW_STYLE_PREFIX, RECENT_PROJECT_PREFIX, AUDIO_MATRIX_PREFIX,
     )
     base_cases = [
         strip_removed_layout_animation_fields(copy.deepcopy(case)) for case in existing_examples["cases"]
@@ -1341,7 +1373,7 @@ def refresh_examples(existing_examples):
     modular += gpu_stream_recovery_fixtures() + lyrics_refactor_fixtures()
     base_cases = migrate_shadow_style(base_cases)
     modular = migrate_shadow_style(modular) + shadow_style_fixtures()
-    modular += recent_project_fixtures()
+    modular += recent_project_fixtures() + audio_matrix_fixtures()
 
     return {**existing_examples, "contractVersion": CONTRACT, "cases": base_cases + modular}
 

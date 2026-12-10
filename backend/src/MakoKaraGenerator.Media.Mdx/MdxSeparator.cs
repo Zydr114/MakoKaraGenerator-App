@@ -87,13 +87,12 @@ public static class MdxSeparator
                     gpu.ExecutionMode = ExecutionMode.ORT_SEQUENTIAL;
                     gpu.AppendExecutionProvider_DML(0);
                 }
-                else gpu.AppendExecutionProvider("CoreML", new Dictionary<string, string>());
+                else gpu.AppendExecutionProvider_CoreML(CoreMLFlags.COREML_FLAG_USE_NONE);
                 var session = new InferenceSession(path, gpu);
                 log?.Invoke(OperatingSystem.IsWindows() ? "MDX_PROVIDER DirectML" : "MDX_PROVIDER CoreML");
                 return session;
             }
-            catch (Exception error) when (error is OnnxRuntimeException or DllNotFoundException or EntryPointNotFoundException
-                or BadImageFormatException or NotSupportedException or ArgumentException)
+            catch (Exception error)
             { log?.Invoke($"MDX_PROVIDER_FALLBACK CPU reason={error.GetType().Name}"); }
         }
         using var cpu = Options();

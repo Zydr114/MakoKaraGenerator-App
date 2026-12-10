@@ -114,6 +114,41 @@ afterEach(() => {
 });
 
 describe('ExportStore 音轨矩阵', () => {
+  it('进入渲染阶段后保留分离设备，新任务开始时重置', async () => {
+    const firstTerminal = deferred<JobResponse>();
+    const nextTerminal = deferred<JobResponse>();
+    const nextJob = makeJob({ jobId: 'job-2', state: 'queued' });
+    let emitProgress: ((job: JobResponse) => void) | undefined;
+    const { client } = makeClient({
+      exportVideo: vi.fn().mockResolvedValueOnce(makeJob()).mockResolvedValueOnce(nextJob),
+      waitForTerminal: vi.fn()
+        .mockImplementationOnce((_jobId: string, options: { onProgress: (job: JobResponse) => void }) => {
+          emitProgress = options.onProgress;
+          return firstTerminal.promise;
+        })
+        .mockReturnValueOnce(nextTerminal.promise),
+      exportResult: vi.fn().mockResolvedValue(makeExportReport()),
+    });
+    const store = new ExportStore(client, makeSession());
+
+    const firstRun = store.startExport(true);
+    await vi.waitFor(() => expect(emitProgress).toBeDefined());
+    emitProgress?.(makeJob({ progress: { stage: 'separating-vocals', completedFrames: 0, totalFrames: 30, phaseDevice: 'CUDA' } }));
+    expect(store.state.exportJob?.separationDevice).toBe('CUDA');
+    emitProgress?.(makeJob({ progress: { stage: 'rendering', completedFrames: 1, totalFrames: 30 } }));
+    expect(store.state.exportJob?.job.progress?.stage).toBe('rendering');
+    expect(store.state.exportJob?.separationDevice).toBe('CUDA');
+    firstTerminal.resolve(makeJob({ state: 'succeeded' }));
+    await firstRun;
+
+    const nextRun = store.startExport(true);
+    await vi.waitFor(() => expect(store.state.exportJob?.job.jobId).toBe(nextJob.jobId));
+    expect(store.state.exportJob?.separationDevice).toBeUndefined();
+    nextTerminal.resolve({ ...nextJob, state: 'succeeded' });
+    await nextRun;
+    store.dispose();
+  });
+
   it('固定执行计划对应的矩阵，并在关闭音轨时省略矩阵', async () => {
     const plan = (matrix: AudioMatrix): AudioExportPlan => ({
       tracks: matrix.tracks, separationStages: [], stemShifts: [],

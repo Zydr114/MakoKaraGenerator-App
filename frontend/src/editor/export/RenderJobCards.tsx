@@ -217,8 +217,9 @@ function OkLine(props: { children: ReactNode }) {
 }
 
 /** 任务在接受时固定的渲染设备（渲染设备设计 §2.4）；之后改偏好不影响它。没有记录时写“未记录”。 */
-function JobDevice(props: { track: JobTrack }) {
-  return <p className="job-device">渲染设备：{recordedBackendText(props.track.job.input?.renderBackend)}</p>;
+function JobDevice({ track }: { track: JobTrack }) {
+  const sepDevice = track.exportReport?.audioMatrix?.separationDevice ?? track.job.progress?.phaseDevice ?? track.separationDevice;
+  return <p className="job-device">渲染设备：{recordedBackendText(track.job.input?.renderBackend)}{sepDevice && ` · 分离设备：${sepDevice}`}</p>;
 }
 
 /** 任务固定在接受时的修订上：之后又改了就写明。 */

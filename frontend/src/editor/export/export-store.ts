@@ -36,6 +36,7 @@ export interface JobTrack {
   kind: RenderKind;
   /** 最近一次读到的任务（事件摘要合并进来）。 */
   job: JobResponse;
+  separationDevice?: string;
   cancelling: boolean;
   /** 终态后的报告已读完（或读取失败）。事件摘要可能先带来终态，这之前报告还没读。 */
   settled: boolean;
@@ -368,18 +369,22 @@ export class ExportStore {
       return;
     }
     const { job } = track;
-    const previous = this.state.exportJob?.job;
-    if (previous === job) {
-      this.patch({ exportJob: track });
+    const previous = this.state.exportJob;
+    const isNewJob = previous?.job.jobId !== job.jobId;
+    const progress = job.progress;
+    const separationDevice = progress?.phaseDevice ?? (isNewJob ? undefined : previous?.separationDevice);
+    const exportJob = { ...track };
+    if (separationDevice === undefined) delete exportJob.separationDevice;
+    else exportJob.separationDevice = separationDevice;
+    if (previous?.job === job) {
+      this.patch({ exportJob });
       return;
     }
 
-    const isNewJob = previous?.jobId !== job.jobId;
     if (isNewJob) this.clearPreview();
     const telemetry = isNewJob ? undefined : this.state.exportTelemetry;
     let samples = telemetry?.samples ?? [];
     let latest = telemetry?.latest;
-    const progress = job.progress;
     const metrics = progress?.exportMetrics;
     if (progress && metrics) {
       const last = samples.at(-1);
@@ -403,7 +408,7 @@ export class ExportStore {
       this.wantedSequence = Math.max(this.wantedSequence, metrics.previewSequence ?? 0);
     }
     this.patch({
-      exportJob: track,
+      exportJob,
       ...(isNewJob && { livePreview: { jobId: job.jobId, sequence: 0 } }),
       exportTelemetry: { jobId: job.jobId, samples, ...(latest && { latest }) },
     });

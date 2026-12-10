@@ -33,6 +33,7 @@ export interface AudioModelState { model: MdxModel; available: boolean; sizeByte
 export interface AudioModelsResponse { models: AudioModelState[] }
 export interface AudioMatrixReport {
   outputMode: AudioMatrix['outputMode'];
+  separationDevice?: string;
   defaultTrack?: AudioMatrixTrack;
   fileSet?: 'files-v1';
   plan: AudioExportPlan;

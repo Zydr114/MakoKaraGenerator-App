@@ -16,7 +16,7 @@ import {
 import { BACKGROUND_KIND_TEXT, audioResource, backgroundResource, formatBytes } from '../model/media';
 import { RENDER_BACKEND_LABEL, recordedBackendText, resolveChoice } from '../model/render-device';
 import { formatFrameRate } from '../model/settings';
-import { downloadName, exportFooterMode, isTerminal, jobStateText } from '../model/render-job';
+import { downloadName, exportFooterMode, isTerminal, jobStateText, stageText } from '../model/render-job';
 import { formatTime, frameStartUs, type FrameRate } from '../model/time';
 import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
 import { useProjectResources } from '../settings/project-resources';
@@ -364,8 +364,15 @@ function stageLabel(job: JobResponse | undefined): string {
   if (job.state === 'failed') return '导出失败';
   if (isTerminal(job.state)) return jobStateText(job.state);
   if (job.state === 'committing') return '校验产物';
-  switch (job.progress?.stage) {
+  const stage = job.progress?.stage;
+  switch (stage) {
     case 'probing': return '探测媒体';
+    case 'preparing-audio':
+    case 'separating-vocals':
+    case 'separating-lead':
+    case 'pitching-audio':
+    case 'mixing-audio':
+    case 'remuxing': return stageText(stage);
     case 'rendering': return '渲染编码';
     case 'muxing': return '封装中';
     case 'verifying':
@@ -461,6 +468,7 @@ function PerformanceDashboard({ state, view, rate, total }: {
   const job = state.exportJob?.job;
   const report = state.exportJob?.exportReport;
   const device = metrics?.renderDeviceName ?? recordedBackendText(report?.renderBackend ?? job?.exportInput?.renderBackend ?? job?.input?.renderBackend);
+  const separationDevice = report?.audioMatrix?.separationDevice ?? job?.progress?.phaseDevice ?? state.exportJob?.separationDevice;
   const encoder = encoderLabel(metrics?.actualVideoEncoder);
   const lanes = metrics?.renderLanes === undefined ? EMPTY : `${metrics.renderLanes} 通道并行`;
   const liveFps = metrics?.instantFps ?? metrics?.averageFps;
@@ -475,7 +483,7 @@ function PerformanceDashboard({ state, view, rate, total }: {
   const bitrate = reading(bytes !== undefined && mediaSeconds > 0 ? bytes * 8 / mediaSeconds / 1_000_000 : undefined, 2, ' Mbps');
   const elapsed = duration(metrics?.elapsedSeconds);
   const finished = job && isTerminal(job.state);
-  const eta = finished ? EMPTY : duration(metrics?.etaSeconds);
+  const eta = finished ? EMPTY : duration(metrics?.etaSeconds ?? job?.progress?.phaseEtaSeconds);
   const cpu = metrics?.cpuUtilizationPercent;
   const gpu = metrics?.gpuUtilizationPercent;
   const previewIndex = metrics?.previewFrameIndex ?? state.livePreview?.frameIndex;
@@ -485,6 +493,7 @@ function PerformanceDashboard({ state, view, rate, total }: {
     <section className="export-performance" aria-label="导出性能">
       <div className="export-hardware">
         <span>渲染设备 <b>{device}</b></span>
+        {separationDevice && <span>分离设备 <b>{separationDevice}</b></span>}
         <span>编码器 <b>{encoder}</b></span>
         <span>{lanes === EMPTY ? '并行通道 —' : lanes}</span>
       </div>

@@ -19,6 +19,26 @@ describe('导出音轨报告', () => {
     expect(progressText({ state: 'running', progress, cancellationRequested: false })).toBe('分离主唱与和声 · 40%');
     expect(downloadName(null, '示例工程', 'application/zip')).toBe('示例工程.zip');
   });
+  it('显示分离步骤和预计剩余时间，结束后隐藏预计剩余时间', () => {
+    const progress = {
+      stage: 'separating-lead', completedFrames: 0, totalFrames: 90, transparent: false,
+      phaseCompletedUnits: 2, phaseTotalUnits: 5, phaseStep: 2, phaseTotalSteps: 3, phaseEtaSeconds: 65,
+    };
+    expect(progressText({ state: 'running', progress, cancellationRequested: false }))
+      .toBe('分离主唱与和声（普通）（第 2/3 步） · 40% · 预计剩余 1:05');
+    expect(progressText({ state: 'cancelled', progress, cancellationRequested: true }))
+      .toBe('分离主唱与和声（普通）（第 2/3 步） · 40%');
+  });
+  it('在渲染设备后显示报告记录的分离设备', () => {
+    const facts = exportReportFacts(report({
+      audioMatrix: {
+        outputMode: 'multitrack', separationDevice: 'CUDA', tracks: [], files: [],
+        plan: { tracks: [], separationStages: [], stemShifts: [], videoRenderCount: 1, audioEncodeCount: 1, outputFileCount: 1 },
+      },
+    }));
+    expect(facts.slice(-2).map((fact) => fact.label)).toEqual(['设备', '分离设备']);
+    expect(facts.at(-1)?.value).toBe('CUDA');
+  });
   it('区分原始音轨和成片音轨的实际时长；纯画面不显示源音频', () => {
     const facts = exportReportFacts(report());
     expect(facts.find((fact) => fact.label === '音轨')?.value).toContain('0:03.000');

@@ -52,17 +52,26 @@ export function jobStateText(state: string): string {
   return STATE_TEXT[state] ?? state;
 }
 
+export function stageText(stage: string): string {
+  return STAGE_TEXT[stage] ?? stage;
+}
+
 /** 进度的一行：“渲染 · 30/90 帧”；排队时“排队中”。 */
 export function progressText(job: Pick<JobResponse, 'state' | 'progress' | 'cancellationRequested'>): string {
   if (job.cancellationRequested && !isTerminal(job.state)) return '正在取消……';
   if (job.state === 'queued') return '排队中（同一时间只跑一个任务，正在等前一个）';
   const progress = job.progress;
   if (!progress) return jobStateText(job.state);
-  const stage = STAGE_TEXT[progress.stage] ?? progress.stage;
+  const stage = stageText(progress.stage);
   const frames = progress.phaseTotalUnits ? ` · ${Math.round((progress.phaseCompletedUnits ?? 0) / progress.phaseTotalUnits * 100)}%`
     : progress.totalFrames > 0 ? ` · ${progress.completedFrames}/${progress.totalFrames} 帧` : '';
   const layer = progress.transparent === undefined ? '' : progress.transparent ? '（透明）' : '（普通）';
-  return `${stage}${layer}${frames}`;
+  const step = progress.phaseStep && progress.phaseTotalSteps ? `（第 ${progress.phaseStep}/${progress.phaseTotalSteps} 步）` : '';
+  const etaSeconds = progress.phaseEtaSeconds;
+  const eta = etaSeconds !== undefined && Number.isFinite(etaSeconds) && !isTerminal(job.state)
+    ? ` · 预计剩余 ${formatTime(etaSeconds * 1_000_000, { millis: false })}`
+    : '';
+  return `${stage}${layer}${step}${frames}${eta}`;
 }
 
 /** 0～1；没有帧数时为 undefined（不定进度）。 */
@@ -151,6 +160,7 @@ export function jobFailureText(
 /** 导出报告的摘要：尺寸、帧率、帧数、时长、音轨、编码、大小。 */
 export function exportReportFacts(report: ExportReport): { label: string; value: string }[] {
   const duration = report.actualVideoDurationUs ?? report.derivedVideoDurationUs;
+  const separationDevice = report.audioMatrix?.separationDevice;
   return [
     { label: '格式', value: `${formatLabel(report.format)}${report.videoCodec ? ` · ${report.videoCodec}` : ''}${report.pixelFormat ? ` · ${report.pixelFormat}` : ''}` },
     { label: '画面', value: `${report.width} × ${report.height}，${formatFrameRate({ numerator: report.frameRateNumerator, denominator: report.frameRateDenominator })}` },
@@ -162,6 +172,7 @@ export function exportReportFacts(report: ExportReport): { label: string; value:
     { label: '大小', value: formatBytes(report.mediaSize) ?? `${report.mediaSize} B` },
     { label: '校验', value: report.strictlyVerified ? '已逐帧校验' : '没有通过严格校验' },
     { label: '设备', value: recordedBackendText(report.renderBackend) },
+    ...(separationDevice ? [{ label: '分离设备', value: separationDevice }] : []),
   ];
 }
 

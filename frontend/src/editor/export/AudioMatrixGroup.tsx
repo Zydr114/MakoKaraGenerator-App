@@ -12,6 +12,7 @@ import {
   ORIGINAL_TRACK,
   RECIPES,
   defaultAudioMatrix,
+  expectedSeparationStages,
   gainText,
   isPlainOriginal,
   matchAudioPreset,
@@ -147,12 +148,23 @@ function AudioMatrixDialog({
 
   const result = planned?.input === draft ? planned : undefined;
   const plan = result?.plan;
+  const activeStages = (plan?.separationStages ?? expectedSeparationStages(draft)).filter(
+    (stage): stage is 'stage1' | 'stage2' => stage === 'stage1' || stage === 'stage2',
+  );
+  const effectivePlan: AudioExportPlan = plan ?? {
+    tracks: draft.tracks,
+    separationStages: activeStages,
+    stemShifts: [],
+    videoRenderCount: 1,
+    audioEncodeCount: draft.tracks.length,
+    outputFileCount: draft.outputMode === 'multitrack' ? 1 : draft.tracks.length,
+  };
   const rubberBand = !!state.capabilities?.rubberBandAvailable;
   const unavailablePitch = !rubberBand && draft.tracks.some((track) => track.semitones !== 0);
   const plainOriginal = isPlainOriginal(draft.tracks);
   const activePreset = matchAudioPreset(draft.tracks);
   const modelsLoaded = state.audioModels !== undefined;
-  const missingStages = !plainOriginal && modelsLoaded ? missingModelsForStages(state.audioModels, draft, plan) : [];
+  const missingStages = !plainOriginal && modelsLoaded ? missingModelsForStages(state.audioModels, draft, effectivePlan) : [];
   const effectiveDefault = draft.defaultTrack ?? draft.tracks[0];
   const maxSelectedTone = Math.max(0, ...draft.tracks.map((track) => Math.abs(track.semitones)));
   const extent = Math.max(range, maxSelectedTone);
@@ -192,7 +204,7 @@ function AudioMatrixDialog({
             ? '请先在右侧下载或导入所需分离模型。'
             : plan
               ? `分离 ${plan.separationStages.length} 阶段 · 变调 ${plan.stemShifts.length} 次 · 渲染 ${plan.videoRenderCount} 次 · ${plan.outputFileCount} 个视频`
-              : '正在计算执行计划…';
+              : `分离 ${activeStages.length} 阶段 · 渲染 1 次 · ${effectivePlan.outputFileCount} 个视频`;
 
   const canApply =
     plainOriginal || (!!plan && !unavailablePitch && (single || desktop) && missingStages.length === 0);
@@ -208,10 +220,6 @@ function AudioMatrixDialog({
       onClose();
     }
   };
-
-  const requiredStages = (plan?.separationStages ?? []).filter(
-    (stage): stage is 'stage1' | 'stage2' => stage === 'stage1' || stage === 'stage2',
-  );
 
   return (
     <Dialog
@@ -258,12 +266,9 @@ function AudioMatrixDialog({
               </ToggleButton>
             ))}
           </ToggleButtonGroup>
-          {!activePreset && !plainOriginal && <span className="audio-custom-pill">已自定义</span>}
-          {!plainOriginal && (
-            <Button size="sm" variant="text" onPress={() => setTracks([ORIGINAL_TRACK])}>
-              恢复仅原唱
-            </Button>
-          )}
+          <Button size="sm" variant="text" isDisabled={plainOriginal} onPress={() => setTracks([ORIGINAL_TRACK])}>
+            恢复仅原唱
+          </Button>
         </div>
         <div className="audio-toolbar-actions">
           <Segmented<AudioMatrix['outputMode']>
@@ -281,7 +286,7 @@ function AudioMatrixDialog({
           />
           <Button size="sm" variant="text" onPress={() => setModelsOpen(true)}>
             模型管理
-            {missingStages.length > 0 && <span className="audio-model-badge">待准备</span>}
+            <span className="audio-model-dot" data-missing={missingStages.length > 0} aria-hidden />
           </Button>
         </div>
       </div>
@@ -368,11 +373,15 @@ function AudioMatrixDialog({
               </tbody>
             </table>
           </div>
-          {range < extent && (
-            <Note>当前已选音轨含 ±{extent} 半音，已保留对应列；取消勾选后会自动收起。</Note>
-          )}
-          {!rubberBand && <Note>{state.capabilities?.audioMatrixMessage ?? '当前 FFmpeg 仅支持原调输出。'}</Note>}
-          {!desktop && <Note>「多个视频到目录」仅在桌面应用中可用。</Note>}
+          <Note className="audio-grid-foot-note">
+            {!rubberBand
+              ? (state.capabilities?.audioMatrixMessage ?? '当前 FFmpeg 仅支持原调输出。')
+              : range < extent
+                ? `已选音轨含 ±${extent} 半音，已保留对应列；取消勾选后收起。`
+                : !desktop
+                  ? '「多个视频到目录」仅在桌面应用中可用。'
+                  : '边框高亮格为单文件默认播放轨；点击行首或列头可批量切换。'}
+          </Note>
         </div>
 
         <div className="audio-matrix-side">
@@ -387,89 +396,85 @@ function AudioMatrixDialog({
               </h4>
               <p className="audio-side-desc">
                 {plainOriginal
-                  ? '当前仅原调原唱，将按普通单音轨视频导出。'
-                  : single && draft.tracks.length > 1
+                  ? '仅原调原唱，将按普通单音轨视频导出。'
+                  : single
                     ? '★ 设为默认播放轨，↑ ↓ 调整音轨顺序。'
-                    : !single
-                      ? `先渲染，结束后点击「选择目录并保存」写入子文件夹（${projectName}）。`
-                      : '当前将导出含该音轨的单个视频文件。'}
+                    : `先渲染，结束后选目录写入子文件夹（${projectName}）。`}
               </p>
             </div>
-            {!draft.tracks.length ? (
-              <Note>请在左侧勾选至少一条音轨。</Note>
-            ) : (
-              <ol className="audio-output-list">
-                {draft.tracks.map((track, index) => (
-                  <li key={trackLabel(track)}>
-                    <div className="audio-track-info">
-                      <span className="audio-track-title">{trackLabel(track)}</span>
-                      {!single && !plainOriginal && (
-                        <small className="audio-track-file">{outputFileName(track, index, state.format)}</small>
-                      )}
-                    </div>
-                    <div className="audio-track-actions">
-                      {single && !plainOriginal && draft.tracks.length > 1 && (
-                        <DefaultStar
-                          track={track}
-                          selected={sameTrack(effectiveDefault, track)}
-                          onPress={() => update({ defaultTrack: track })}
-                        />
-                      )}
-                      {draft.tracks.length > 1 && (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="text"
-                            aria-label={`上移 ${trackLabel(track)}`}
-                            isDisabled={index === 0}
-                            onPress={() => setTracks(moveMatrixTrack(draft.tracks, index, -1))}
-                          >
-                            ↑
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="text"
-                            aria-label={`下移 ${trackLabel(track)}`}
-                            isDisabled={index === draft.tracks.length - 1}
-                            onPress={() => setTracks(moveMatrixTrack(draft.tracks, index, 1))}
-                          >
-                            ↓
-                          </Button>
-                        </>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="text"
-                        aria-label={`移除 ${trackLabel(track)}`}
-                        isDisabled={draft.tracks.length <= 1}
-                        onPress={() => setTracks(toggleMatrixTrack(draft.tracks, track, false))}
-                      >
-                        ×
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            )}
+            <div className="audio-output-frame">
+              {!draft.tracks.length ? (
+                <Note>请在左侧勾选至少一条音轨。</Note>
+              ) : (
+                <ol className="audio-output-list">
+                  {draft.tracks.map((track, index) => (
+                    <li key={trackLabel(track)}>
+                      <div className="audio-track-info">
+                        <span className="audio-track-title">{trackLabel(track)}</span>
+                        {!single && !plainOriginal && (
+                          <small className="audio-track-file">{outputFileName(track, index, state.format)}</small>
+                        )}
+                      </div>
+                      <div className="audio-track-actions">
+                        {single && !plainOriginal && draft.tracks.length > 1 && (
+                          <DefaultStar
+                            track={track}
+                            selected={sameTrack(effectiveDefault, track)}
+                            onPress={() => update({ defaultTrack: track })}
+                          />
+                        )}
+                        {draft.tracks.length > 1 && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="text"
+                              aria-label={`上移 ${trackLabel(track)}`}
+                              isDisabled={index === 0}
+                              onPress={() => setTracks(moveMatrixTrack(draft.tracks, index, -1))}
+                            >
+                              ↑
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="text"
+                              aria-label={`下移 ${trackLabel(track)}`}
+                              isDisabled={index === draft.tracks.length - 1}
+                              onPress={() => setTracks(moveMatrixTrack(draft.tracks, index, 1))}
+                            >
+                              ↓
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="text"
+                          aria-label={`移除 ${trackLabel(track)}`}
+                          isDisabled={draft.tracks.length <= 1}
+                          onPress={() => setTracks(toggleMatrixTrack(draft.tracks, track, false))}
+                        >
+                          ×
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
           </section>
 
           <section className="audio-side-section audio-mix-section" aria-label="混音参数">
             <div className="audio-side-heading">
               <div className="audio-side-title-row">
                 <h4>混音参数</h4>
-                {gainsModified && (
-                  <Button
-                    size="sm"
-                    variant="text"
-                    onPress={() => update({ backingGainDb: defaults.backingGainDb, guideGainDb: defaults.guideGainDb })}
-                  >
-                    恢复默认
-                  </Button>
-                )}
+                <Button
+                  size="sm"
+                  variant="text"
+                  isDisabled={!gainsModified}
+                  onPress={() => update({ backingGainDb: defaults.backingGainDb, guideGainDb: defaults.guideGainDb })}
+                >
+                  恢复默认
+                </Button>
               </div>
-              {!usesBacking && (
-                <Note>当前未选中「留和声伴奏」或「弱导唱」，混音滑块暂不生效。</Note>
-              )}
             </div>
             <div className="audio-mix" data-inactive={!usesBacking}>
               <SliderField
@@ -482,7 +487,11 @@ function AudioMatrixDialog({
                 format={gainText}
                 onCommit={(percent) => update({ backingGainDb: toDb(percent) })}
               />
-              <Note>推荐 70%–90%，可减轻残响与串音。影响留和声伴奏和弱导唱。</Note>
+              <Note>
+                {usesBacking
+                  ? '推荐 70%–90%，可减轻残响与串音。'
+                  : '未选「留和声伴奏」或「弱导唱」，此项暂不生效。'}
+              </Note>
               <div className="audio-mix-sub" data-inactive={!usesGuide}>
                 <SliderField
                   label="导唱"
@@ -496,7 +505,7 @@ function AudioMatrixDialog({
                 />
                 <Note>
                   {usesGuide
-                    ? '仅影响弱导唱；0% 时效果同留和声伴奏。'
+                    ? '仅影响弱导唱；0% 时效果等同留和声伴奏。'
                     : '仅「弱导唱」生效；0% 时为静音。'}
                 </Note>
               </div>
@@ -507,64 +516,66 @@ function AudioMatrixDialog({
             <div className="audio-side-heading">
               <div className="audio-side-title-row">
                 <h4>分离模型</h4>
-                {requiredStages.length > 0 && (
-                  <Button size="sm" variant="text" onPress={() => setModelsOpen(true)}>
-                    切换 / 自定义
-                  </Button>
-                )}
+                <Button size="sm" variant="text" onPress={() => setModelsOpen(true)}>
+                  切换 / 自定义
+                </Button>
               </div>
             </div>
-            {plainOriginal || requiredStages.length === 0 ? (
-              <Note>当前组合无需 AI 人声分离模型，可直接导出。</Note>
-            ) : !modelsLoaded ? (
-              <Note>正在检查本地模型状态…</Note>
-            ) : (
-              <div className="audio-inline-model-list">
-                {requiredStages.map((stage) => {
-                  const id = stage === 'stage1' ? draft.stage1ModelId : draft.stage2ModelId;
-                  const model = state.audioModels?.models.find((item) => item.model.id === id);
-                  const busy = state.audioModelBusy === id;
-                  const stageTitle = stage === 'stage1' ? '阶段 1 · 伴奏 / 人声' : '阶段 2 · 主唱 / 和声';
-                  return (
-                    <div className="audio-inline-model" key={stage} data-ready={!!model?.available}>
-                      <div className="audio-inline-model-meta">
-                        <strong>{stageTitle}</strong>
-                        <span>{model?.model.name ?? id}</span>
-                      </div>
-                      {model?.available ? (
-                        <span className="audio-model-ready">已就绪</span>
-                      ) : (
-                        <div className="audio-model-actions">
-                          {model?.model.downloadUrl && (
-                            <Button
-                              size="sm"
-                              variant="tonal"
-                              icon="download"
-                              isPending={busy}
-                              isDisabled={!!state.audioModelBusy}
-                              onPress={() => void store.prepareAudioModel(id)}
-                            >
-                              {busy ? '下载中…' : '下载'}
-                            </Button>
-                          )}
+            <div className="audio-inline-model-list">
+              {(['stage1', 'stage2'] as const).map((stage) => {
+                const needed = !plainOriginal && activeStages.includes(stage);
+                const id = stage === 'stage1' ? draft.stage1ModelId : draft.stage2ModelId;
+                const model = state.audioModels?.models.find((item) => item.model.id === id);
+                const busy = state.audioModelBusy === id;
+                const stageTitle = stage === 'stage1' ? '阶段 1 · 伴奏 / 人声' : '阶段 2 · 主唱 / 和声';
+                return (
+                  <div
+                    className="audio-inline-model"
+                    key={stage}
+                    data-needed={needed}
+                    data-ready={needed && !!model?.available}
+                  >
+                    <div className="audio-inline-model-meta">
+                      <strong>{stageTitle}</strong>
+                      <span>{model?.model.name ?? id}</span>
+                    </div>
+                    {!needed ? (
+                      <span className="audio-model-idle">本次无需</span>
+                    ) : !modelsLoaded ? (
+                      <span className="audio-model-idle">检查中…</span>
+                    ) : model?.available ? (
+                      <span className="audio-model-ready">已就绪</span>
+                    ) : (
+                      <div className="audio-model-actions">
+                        {model?.model.downloadUrl && (
                           <Button
                             size="sm"
-                            variant="outlined"
-                            isDisabled={!!state.audioModelBusy || !model}
-                            onPress={() => {
-                              importId.current = id;
-                              modelFile.current?.click();
-                            }}
+                            variant="tonal"
+                            icon="download"
+                            isPending={busy}
+                            isDisabled={!!state.audioModelBusy}
+                            onPress={() => void store.prepareAudioModel(id)}
                           >
-                            导入 ONNX
+                            {busy ? '下载中…' : '下载'}
                           </Button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                        )}
+                        <Button
+                          size="sm"
+                          variant="outlined"
+                          isDisabled={!!state.audioModelBusy || !model}
+                          onPress={() => {
+                            importId.current = id;
+                            modelFile.current?.click();
+                          }}
+                        >
+                          导入 ONNX
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
             {state.audioModelsError && (
               <div role="alert">
                 <Note error>{state.audioModelsError}</Note>

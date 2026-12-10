@@ -5,6 +5,7 @@ import {
   AUDIO_PRESETS,
   ORIGINAL_TRACK,
   defaultAudioMatrix,
+  expectedSeparationStages,
   isPlainOriginal,
   matchAudioPreset,
   missingModelsForStages,
@@ -145,6 +146,14 @@ describe('audio-matrix-model', () => {
     const twoStages: AudioExportPlan = { ...stage1Only, separationStages: ['stage1', 'stage2'] };
     expect(missingModelsForStages(MODELS, matrix, stage1Only)).toEqual([]);
     expect(missingModelsForStages(MODELS, matrix, twoStages)).toEqual(['stage2']);
+
+    expect(expectedSeparationStages({ ...matrix, tracks: [ORIGINAL_TRACK] })).toEqual([]);
+    expect(expectedSeparationStages({ ...matrix, tracks: [{ recipe: 'original', semitones: 3 }] })).toEqual(['stage1']);
+    expect(expectedSeparationStages({ ...matrix, tracks: [{ recipe: 'instrumental', semitones: 0 }] })).toEqual(['stage1']);
+    expect(expectedSeparationStages({ ...matrix, tracks: [{ recipe: 'backing', semitones: 0 }] })).toEqual(['stage1', 'stage2']);
+    expect(
+      expectedSeparationStages({ ...matrix, tracks: [{ recipe: 'guide', semitones: 0 }], backingGainDb: -6, guideGainDb: -6 }),
+    ).toEqual(['stage1']);
   });
 });
 

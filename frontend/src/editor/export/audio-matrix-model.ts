@@ -152,6 +152,24 @@ export function mixUsage(tracks: readonly AudioMatrixTrack[]): { usesBacking: bo
   };
 }
 
+export function expectedSeparationStages(matrix: AudioMatrix): ('stage1' | 'stage2')[] {
+  let stage1 = false;
+  let stage2 = false;
+  const gain = (db: number) => (db <= -60 ? 0 : Math.pow(10, db / 20));
+  for (const track of matrix.tracks) {
+    if (track.recipe === 'original') {
+      if (track.semitones !== 0) stage1 = true;
+      continue;
+    }
+    stage1 = true;
+    const backing = track.recipe === 'backing' || track.recipe === 'guide' ? gain(matrix.backingGainDb) : 0;
+    const guide = track.recipe === 'guide' ? gain(matrix.guideGainDb) : 0;
+    if (track.recipe === 'backing' && backing > 0) stage2 = true;
+    if (track.recipe === 'guide' && backing !== guide) stage2 = true;
+  }
+  return stage2 ? ['stage1', 'stage2'] : stage1 ? ['stage1'] : [];
+}
+
 export function missingModelsForStages(
   audioModels: { models: readonly { model: { id: string }; available: boolean }[] } | undefined,
   matrix: AudioMatrix,

@@ -153,7 +153,7 @@ function ExportResult(props: { track: JobTrack; store: ExportStore; revision: st
       {report ? (
         <>
           <OkLine>{report.audioMatrix?.fileSet === 'files-v1'
-            ? `已生成 ${report.audioMatrix.files.length} 个独立视频。`
+            ? `已生成 ${report.audioMatrix.files.length} 个独立视频（在后端保留 1 小时），请点击下方「选择目录并保存」。`
             : '导出完成，成片在后端保留 1 小时，请及时下载。'}</OkLine>
           <dl className="dl export-facts">
             {exportReportFacts(report).map((fact) => (

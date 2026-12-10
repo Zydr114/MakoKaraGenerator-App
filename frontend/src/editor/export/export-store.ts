@@ -67,7 +67,7 @@ export interface ExportState {
   quality?: ExportQuality;
   videoEncoder?: ExportVideoEncoder;
   includeAudio: boolean;
-  audioMatrix?: AudioMatrix;
+  audioMatrix?: AudioMatrix | undefined;
   audioModels?: AudioModelsResponse;
   audioModelsError?: string | undefined;
   audioModelBusy?: string | undefined;
@@ -159,6 +159,10 @@ export class ExportStore {
 
   applyAudioMatrix(matrix: AudioMatrix, plan: AudioExportPlan): void {
     this.patch({ audioMatrix: matrix, audioPlan: plan });
+  }
+
+  clearAudioMatrix(): void {
+    this.patch({ audioMatrix: undefined, audioPlan: undefined });
   }
 
   async writeExportFiles(directoryId: string, projectName: string) {

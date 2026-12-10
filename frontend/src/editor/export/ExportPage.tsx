@@ -283,24 +283,7 @@ function ExportActions(props: {
   };
 
   const start = async () => {
-    if (!props.includeAudio || exportState.audioMatrix?.outputMode !== 'separateFiles') {
-      await store.startExport(props.includeAudio);
-      return;
-    }
-    setDownloading(true);
-    setDownloadError(undefined);
-    try {
-      const directory = await window.makoDesktopFiles?.pickExportDirectory();
-      if (!directory) return;
-      await store.startExport(props.includeAudio);
-      const completed = store.state.exportJob;
-      if (completed?.job.state === 'succeeded' && completed.job.jobId !== jobId && completed.exportReport?.audioMatrix?.fileSet === 'files-v1')
-        setOutput({ jobId: completed.job.jobId, ...await store.writeExportFiles(directory.id, props.projectName) });
-    } catch (error) {
-      setDownloadError(errorText(error));
-    } finally {
-      setDownloading(false);
-    }
+    await store.startExport(props.includeAudio);
   };
 
   if (mode === 'download' || mode === 'staleDownload') {

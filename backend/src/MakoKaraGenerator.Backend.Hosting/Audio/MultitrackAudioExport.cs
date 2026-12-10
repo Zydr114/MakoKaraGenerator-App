@@ -83,6 +83,7 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
                     double gain = AudioExportTools.Mix(sources, mixed, token);
                     string encodedPath = Path.Combine(work, $"audio-{encoded.Count}{(alpha ? ".wav" : ".m4a")}");
                     await _tools.EncodeAsync(mixed, encodedPath, alpha, seconds, token).ConfigureAwait(false);
+                    await _tools.VerifyAudioAsync(encodedPath, token).ConfigureAwait(false);
                     File.Delete(mixed);
                     result = (encodedPath, gain);
                     encoded.Add(key, result);
@@ -163,7 +164,7 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
             stage == "stage1" ? matrix.Stage1ModelId : matrix.Stage2ModelId, stage)).ToArray();
         foreach (var model in required) await models.VerifyAsync(model, token).ConfigureAwait(false);
         // Stage prefixes are cached independently so later recipes can reuse a completed first stage.
-        string basis = audio.Sha256 + "/mdx-stft-ola-v2";
+        string basis = audio.Sha256 + "/mdx-stft-ola-v3";
         Dictionary<string, string> stems = new(StringComparer.Ordinal);
         for (int stage = -1; stage < required.Length; stage++)
         {
@@ -250,7 +251,7 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
         var tracks = streams.Where(stream => stream.GetProperty("codec_type").GetString() == "audio").ToArray();
         if (tracks.Length != trackCount || picture.GetProperty("codec_name").GetString() != video.VideoCodec
             || picture.GetProperty("width").GetInt32() != video.Width || picture.GetProperty("height").GetInt32() != video.Height
-            || picture.GetProperty("nb_read_frames").GetString() != video.DecodedFrames.ToString(CultureInfo.InvariantCulture))
+            || picture.GetProperty("nb_read_packets").GetString() != video.DecodedFrames.ToString(CultureInfo.InvariantCulture))
             throw new IOException("封装后视频帧计划或音轨数量不匹配。");
         decimal duration = 0;
         foreach (var track in tracks)
@@ -260,7 +261,6 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
                 || track.GetProperty("codec_name").GetString() != (video.HasAlpha ? "pcm_s16le" : "aac"))
                 throw new IOException("封装后音轨编码或时长不符合帧计划。");
         }
-        await _tools.VerifyAsync(path, token).ConfigureAwait(false);
         return ((long)(duration * 1_000_000)).ToString(CultureInfo.InvariantCulture);
     }
 

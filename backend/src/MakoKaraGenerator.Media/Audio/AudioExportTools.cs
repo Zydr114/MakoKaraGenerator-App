@@ -14,18 +14,28 @@ public sealed class AudioExportTools(string ffmpegPath, string ffprobePath)
     }
 
     /// <summary>Execute an argument list and retain bounded diagnostics.</summary>
-    public static async Task<string> RunAsync(string executable, IEnumerable<string> arguments, CancellationToken token)
+    public static async Task<string> RunAsync(string executable, IEnumerable<string> arguments, CancellationToken token,
+        string? workingDirectory = null)
     {
-        using var process = OwnedMediaProcess.Start(executable, arguments);
+        using var process = OwnedMediaProcess.Start(executable, arguments, workingDirectory);
         using var cancellation = token.Register(process.Terminate);
         try { return await process.ReadMetadataAsync(token).ConfigureAwait(false); }
         finally { await process.CloseAsync().ConfigureAwait(false); }
     }
 
     /// <summary>Decode the same first audio stream used by the existing exporter.</summary>
-    public Task DecodeAsync(string source, string format, string target, CancellationToken token) =>
-        RunAsync(ffmpegPath, ["-v", "error", "-nostdin", "-xerror", "-protocol_whitelist", "file,pipe", "-f", format,
-            "-i", source, "-map", "0:a:0", "-ac", "2", "-ar", "44100", "-c:a", "pcm_f32le", "-f", "f32le", "-n", target], token);
+    public async Task DecodeAsync(string source, string format, string target, CancellationToken token)
+    {
+        AudioStreamInfo? info = await new FfmpegMediaProbe(ffprobePath).ProbeAsync(source, format, token).ConfigureAwait(false);
+        if (info is null || info.Channels is not (1 or 2) || info.SampleRate is < 1 or > 192000)
+            throw new IOException("音频采样率或声道不符合导出能力。");
+        List<string> args = ["-v", "error", "-nostdin", "-xerror", "-err_detect", "explode"];
+        SelfContainedAudioInput.AddPolicy(args);
+        if (format == "mov") SelfContainedAudioInput.AddMovPolicy(args);
+        args.AddRange(["-f", format, "-i", source, "-map", "0:a:0", "-ac", "2", "-ar", "44100",
+            "-c:a", "pcm_f32le", "-f", "f32le", "-n", target]);
+        await RunAsync(ffmpegPath, args, token).ConfigureAwait(false);
+    }
 
     /// <summary>Process an entire stem continuously, retaining its original sample count.</summary>
     public async Task PitchAsync(string source, string target, int semitones, bool vocal, CancellationToken token)
@@ -97,19 +107,25 @@ public sealed class AudioExportTools(string ffmpegPath, string ffprobePath)
     /// <summary>Copy the encoded video and audio streams into a final container.</summary>
     public Task RemuxAsync(string video, IReadOnlyList<(string Path, string Title)> tracks, string target, CancellationToken token)
     {
-        List<string> args = ["-v", "error", "-nostdin", "-i", video];
-        foreach (var track in tracks) args.AddRange(["-i", track.Path]);
+        // Relative names keep a full matrix within Windows' command-line limit.
+        string workingDirectory = Path.GetDirectoryName(Path.GetFullPath(video))!;
+        List<string> args = ["-v", "error", "-nostdin", "-i", Path.GetFileName(video)];
+        foreach (var track in tracks) args.AddRange(["-i", Path.GetRelativePath(workingDirectory, Path.GetFullPath(track.Path))]);
         args.AddRange(["-map", "0:v:0"]);
         for (int i = 0; i < tracks.Count; i++)
             args.AddRange(["-map", $"{i + 1}:a:0", $"-metadata:s:a:{i}", $"title={tracks[i].Title}",
                 $"-metadata:s:a:{i}", $"handler_name={tracks[i].Title}", $"-disposition:a:{i}", i == 0 ? "default" : "0"]);
-        args.AddRange(["-c:v", "copy", "-c:a", "copy", "-movflags", "+faststart", "-n", target]);
-        return RunAsync(ffmpegPath, args, token);
+        args.AddRange(["-c:v", "copy", "-c:a", "copy", "-movflags", "+faststart", "-n", Path.GetFullPath(target)]);
+        return RunAsync(ffmpegPath, args, token, workingDirectory);
     }
 
-    /// <summary>Read every stream and its frame count from a completed file.</summary>
+    /// <summary>Inspect remuxed streams and their packet counts without decoding the verified video again.</summary>
     public Task<string> ProbeAsync(string path, CancellationToken token) => RunAsync(ffprobePath,
-        ["-v", "error", "-count_frames", "-show_streams", "-of", "json", path], token);
+        ["-v", "error", "-count_packets", "-show_streams", "-of", "json", path], token);
+
+    /// <summary>Decode one encoded audio stream before reusing it in remuxes.</summary>
+    public Task VerifyAudioAsync(string path, CancellationToken token) => RunAsync(ffmpegPath,
+        ["-v", "error", "-nostdin", "-xerror", "-i", path, "-map", "0:a:0", "-f", "null", "-"], token);
 
     /// <summary>Require all output streams to decode fully.</summary>
     public Task VerifyAsync(string path, CancellationToken token) => RunAsync(ffmpegPath,

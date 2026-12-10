@@ -336,6 +336,7 @@ pnpm package:windows --build
 | [Roslyn (`Microsoft.CodeAnalysis.CSharp`)](https://github.com/dotnet/roslyn) (`5.0.0`) | C# 14 脚本特效包受控动态编译 | MIT |
 | [CliWrap](https://github.com/Tyrrrz/CliWrap) (`3.10.5`) | 外部媒体进程封装与调度 | MIT |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) (`1.24.4`) | MDX-Net 推理，Windows DirectML 与 Linux/macOS CPU 原生运行库 | MIT |
+| [Rubber Band](https://breakfastquay.com/rubberband/) | 音轨升降调，Windows 便携 FFmpeg 使用 3.3.0 | GPL-2.0-or-later |
 | [MathNet.Numerics](https://github.com/mathnet/mathnet-numerics) (`5.0.0`) | MDX-Net 受管 FFT | MIT |
 | [xUnit.net](https://xunit.net/) | .NET 单元测试框架 | Apache-2.0 |
 

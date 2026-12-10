@@ -38,6 +38,10 @@ $Pins = [ordered]@{
         Sha256 = 'd053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9'
         Urls   = @('https://code.videolan.org/videolan/x264/-/archive/31e19f92f00c7003fa115047ce50978bc98c3a0d/x264-31e19f92f00c7003fa115047ce50978bc98c3a0d.tar.gz')
     }
+    'rubberband-3.3.0.tar.gz' = @{
+        Sha256 = '2bb837fe00932442ca90e185af8a468f7591df0c002b4a9e27a1bced1563ac84'
+        Urls   = @('https://codeload.github.com/breakfastquay/rubberband/tar.gz/refs/tags/v3.3.0')
+    }
     'zlib-1.4.tar.gz' = @{
         Sha256 = '02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584'
         Urls   = @(
@@ -209,6 +213,7 @@ if (Test-ExportToolsValid) {
     foreach ($name in @(
         'ffmpeg-946fcce07b.tar.gz',
         'x264-31e19f92.tar.gz',
+        'rubberband-3.3.0.tar.gz',
         'zlib-1.4.tar.gz',
         'nv-codec-headers-12.1.14.1.tar.gz',
         'AMF-headers-v1.5.3.tar.gz',

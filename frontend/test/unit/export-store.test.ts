@@ -160,6 +160,9 @@ describe('ExportStore 音轨矩阵', () => {
     expect(audioExportPlan).toHaveBeenCalledWith(expect.objectContaining({ backingGainDb: -8 }), abort.signal);
     expect(store.state.audioMatrix).toBe(initial);
     expect(store.state.audioPlan).toBe(plan);
+    store.clearAudioMatrix();
+    expect(store.state.audioMatrix).toBeUndefined();
+    expect(store.state.audioPlan).toBeUndefined();
     store.dispose();
   });
 });

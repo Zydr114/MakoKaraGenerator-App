@@ -14,6 +14,9 @@
   -->
   <ItemGroup>
     <PackageReference Include="CliWrap" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Condition="'$(RuntimeIdentifier)' == 'win-x64' or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows')))" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Condition="'$(RuntimeIdentifier)' != 'win-x64' and ('$(RuntimeIdentifier)' != '' or !$([MSBuild]::IsOSPlatform('Windows')))" />
+    <PackageReference Include="MathNet.Numerics" />
   </ItemGroup>
 
   <ItemGroup>

@@ -335,6 +335,8 @@ pnpm package:windows --build
 | [Svg.Skia](https://github.com/wieslawsoltes/Svg.Skia) (`4.9.1`) & [ExCSS](https://github.com/TylerBrinks/ExCSS) (`4.3.1`) | SVG 矢量图形解析与渲染（[第三方声明](backend/docs/third-party/svg-skia/README.md)） | MIT（其中 `Svg.Custom` 为 MS-PL） |
 | [Roslyn (`Microsoft.CodeAnalysis.CSharp`)](https://github.com/dotnet/roslyn) (`5.0.0`) | C# 14 脚本特效包受控动态编译 | MIT |
 | [CliWrap](https://github.com/Tyrrrz/CliWrap) (`3.10.5`) | 外部媒体进程封装与调度 | MIT |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) (`1.24.4`) | MDX-Net 推理，Windows DirectML 与 Linux/macOS CPU 原生运行库 | MIT |
+| [MathNet.Numerics](https://github.com/mathnet/mathnet-numerics) (`5.0.0`) | MDX-Net 受管 FFT | MIT |
 | [xUnit.net](https://xunit.net/) | .NET 单元测试框架 | Apache-2.0 |
 
 ### 媒体编解码与原生桥接

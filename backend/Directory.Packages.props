@@ -35,6 +35,9 @@
 
   <ItemGroup Label="进程与媒体">
     <PackageVersion Include="CliWrap" Version="3.10.5" />
+    <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.24.4" />
+    <PackageVersion Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" />
+    <PackageVersion Include="MathNet.Numerics" Version="5.0.0" />
   </ItemGroup>
 
   <ItemGroup Label="测试（跟随 .NET 10 官方 xunit 模板组合）">

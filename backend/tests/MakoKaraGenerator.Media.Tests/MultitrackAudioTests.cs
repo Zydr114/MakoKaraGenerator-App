@@ -1,11 +1,30 @@
 using System.Runtime.InteropServices;
 using MakoKaraGenerator.Media;
+using Microsoft.ML.OnnxRuntime;
 using Xunit;
 
 namespace MakoKaraGenerator.Media.Tests;
 
 public sealed class MultitrackAudioTests
 {
+    [Theory]
+    [InlineData(0x1002u, 0x150Eu, OrtHardwareDeviceType.GPU, "WebGPU · AMD GPU (0x1002:0x150E)")]
+    [InlineData(0x10DEu, 0x0001u, OrtHardwareDeviceType.GPU, "WebGPU · NVIDIA GPU (0x10DE:0x0001)")]
+    [InlineData(0x8086u, 0x0002u, OrtHardwareDeviceType.GPU, "WebGPU · Intel GPU (0x8086:0x0002)")]
+    [InlineData(0x1234u, 0x0003u, OrtHardwareDeviceType.GPU, "WebGPU · GPU (0x1234:0x0003)")]
+    [InlineData(0u, 0u, OrtHardwareDeviceType.CPU, "WebGPU · CPU")]
+    public void WebGpuDeviceNameUsesKnownVendorsAndHardwareIds(uint vendorId, uint deviceId, OrtHardwareDeviceType type, string expected)
+        => Assert.Equal(expected, MdxSeparator.FormatWebGpuDevice(vendorId, deviceId, type));
+
+    [Theory]
+    [InlineData(0.0, 2.0, null)]
+    [InlineData(0.019, 2.0, null)]
+    [InlineData(0.02, 2.0, 98.0)]
+    [InlineData(0.25, 2.0, 6.0)]
+    [InlineData(1.0, 2.0, null)]
+    public void EstimatesEtaFromElapsedTimeAndCompletedFraction(double fraction, double elapsedSeconds, double? expected)
+        => Assert.Equal(expected, MdxSeparator.EstimateEtaSeconds(fraction, elapsedSeconds));
+
     [Theory]
     [InlineData(5120)]
     [InlineData(6144)]

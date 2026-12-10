@@ -198,11 +198,8 @@ public static class WorkerExportContract
         var plan = AudioExportPlanner.Create(expected.AudioMatrix);
         var matrix = report?.AudioMatrix;
         if (!expected.IncludeAudio || matrix is null || matrix.OutputMode != expected.AudioMatrix.OutputMode
-            || matrix.Plan?.Tracks is not { } tracks || !tracks.SequenceEqual(plan.Tracks)
-            || matrix.Plan.SeparationStages is not { } stages || !stages.SequenceEqual(plan.SeparationStages)
-            || matrix.Plan.StemShifts is not { } shifts || !shifts.SequenceEqual(plan.StemShifts)
-            || matrix.Plan.VideoRenderCount != 1 || matrix.Plan.AudioEncodeCount != plan.AudioEncodeCount
-            || matrix.Plan.OutputFileCount != plan.OutputFileCount || matrix.Tracks?.Length != plan.Tracks.Length
+            || !MatchesPlan(matrix.Plan, plan) && !MatchesPlan(matrix.Plan, AudioExportPlanner.Create(expected.AudioMatrix, legacy: true))
+            || matrix.Tracks?.Length != plan.Tracks.Length
             || matrix.Files?.Length != plan.OutputFileCount)
             throw Invalid("音轨矩阵报告与固定最小执行计划不一致。");
         for (int i = 0; i < plan.Tracks.Length; i++)
@@ -220,6 +217,13 @@ public static class WorkerExportContract
             || matrix.OutputMode == "multitrack" && (matrix.Files[0].Sha256 != report!.Sha256 || matrix.Files[0].SizeBytes != report.MediaSize))
             throw Invalid("音轨输出文件清单无效。");
     }
+
+    private static bool MatchesPlan(AudioExportPlanDto? actual, AudioExportPlanDto plan) =>
+        actual?.Tracks is { } tracks && tracks.SequenceEqual(plan.Tracks)
+        && actual.SeparationStages is { } stages && stages.SequenceEqual(plan.SeparationStages)
+        && actual.StemShifts is { } shifts && shifts.SequenceEqual(plan.StemShifts)
+        && actual.VideoRenderCount == plan.VideoRenderCount && actual.AudioEncodeCount == plan.AudioEncodeCount
+        && actual.OutputFileCount == plan.OutputFileCount;
     public static void ValidatePlanLimits(int width, int height, int numerator, int denominator, int frames, long videoDuration, string format, WorkerExportResourcePolicy? policy = null)
     {
         policy?.Validate();

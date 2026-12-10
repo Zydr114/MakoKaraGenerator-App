@@ -28,7 +28,9 @@ public sealed record AudioModelsResponse(AudioModelStateDto[] Models);
 /// <summary>Pure dependency planning shared by admission, UI inspection and execution.</summary>
 public static class AudioExportPlanner
 {
-    public static AudioExportPlanDto Create(AudioMatrixDto matrix)
+    public static AudioExportPlanDto Create(AudioMatrixDto matrix) => Create(matrix, legacy: false);
+
+    internal static AudioExportPlanDto Create(AudioMatrixDto matrix, bool legacy)
     {
         ArgumentNullException.ThrowIfNull(matrix);
         if (matrix.OutputMode is not ("multitrack" or "separateFiles") || matrix.Tracks is not { Length: > 0 and <= 100 }
@@ -39,28 +41,36 @@ public static class AudioExportPlanner
                 || track.Semitones is < -12 or > 12))
             throw new ArgumentException("音轨矩阵需选择配方，调性为 -12 至 +12，和声增益为 -60 至 +6 dB，导唱增益为 -60 至 0 dB。");
         var tracks = matrix.Tracks.Distinct().ToArray();
-        var dependencies = tracks.SelectMany(track => Stems(matrix, track).Select(stem => new AudioStemShiftDto(stem.Stem, track.Semitones))).Distinct().ToArray();
+        var dependencies = tracks.SelectMany(track => Stems(matrix, track, legacy).Select(stem => new AudioStemShiftDto(stem.Stem, track.Semitones))).Distinct().ToArray();
         bool stage2 = dependencies.Any(item => item.Stem is "backing" or "lead");
         bool stage1 = dependencies.Any(item => item.Stem == "inst");
         return new(tracks, stage2 ? ["stage1", "stage2"] : stage1 ? ["stage1"] : [],
             dependencies.Where(item => item.Semitones != 0).ToArray(), 1,
-            tracks.Select(track => RecipeKey(matrix, track)).Distinct(StringComparer.Ordinal).Count(),
+            tracks.Select(track => RecipeKey(matrix, track, legacy)).Distinct(StringComparer.Ordinal).Count(),
             matrix.OutputMode == "multitrack" ? 1 : tracks.Length);
     }
 
-    public static IReadOnlyList<(string Stem, double Gain)> Stems(AudioMatrixDto matrix, AudioMatrixTrackDto track)
+    public static IReadOnlyList<(string Stem, double Gain)> Stems(AudioMatrixDto matrix, AudioMatrixTrackDto track, bool legacy = false)
     {
         if (track.Recipe == "original" && track.Semitones == 0) return [("mix", 1)];
-        if (track.Recipe == "original") return [("inst", 1), ("backing", 1), ("lead", 1)];
+        if (track.Recipe == "original")
+            return legacy ? [("inst", 1), ("backing", 1), ("lead", 1)] : [("inst", 1), ("vocals", 1)];
         List<(string Stem, double Gain)> result = [("inst", 1)];
-        if (track.Recipe is "backing" or "guide" && matrix.BackingGainDb > -60)
-            result.Add(("backing", Math.Pow(10, matrix.BackingGainDb / 20)));
-        if (track.Recipe == "guide" && matrix.GuideGainDb > -60)
-            result.Add(("lead", Math.Pow(10, matrix.GuideGainDb / 20)));
+        double backing = track.Recipe is "backing" or "guide" ? Gain(matrix.BackingGainDb) : 0;
+        double lead = track.Recipe == "guide" ? Gain(matrix.GuideGainDb) : 0;
+        if (!legacy && backing == lead)
+        {
+            if (backing > 0) result.Add(("vocals", backing));
+            return result;
+        }
+        if (backing > 0) result.Add(("backing", backing));
+        if (lead > 0) result.Add(("lead", lead));
         return result;
     }
 
-    public static string RecipeKey(AudioMatrixDto matrix, AudioMatrixTrackDto track) =>
+    private static double Gain(double db) => db <= -60 ? 0 : Math.Pow(10, db / 20);
+
+    public static string RecipeKey(AudioMatrixDto matrix, AudioMatrixTrackDto track, bool legacy = false) =>
         track.Semitones.ToString(CultureInfo.InvariantCulture) + "/" + string.Join('/',
-            Stems(matrix, track).Select(item => item.Stem + "=" + item.Gain.ToString("G17", CultureInfo.InvariantCulture)));
+            Stems(matrix, track, legacy).Select(item => item.Stem + "=" + item.Gain.ToString("G17", CultureInfo.InvariantCulture)));
 }

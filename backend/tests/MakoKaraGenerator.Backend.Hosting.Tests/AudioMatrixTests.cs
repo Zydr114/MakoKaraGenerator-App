@@ -20,13 +20,31 @@ public sealed class AudioMatrixTests
 
     [Theory]
     [InlineData("original", 0, 0)]
-    [InlineData("original", 1, 2)]
+    [InlineData("original", 1, 1)]
     [InlineData("instrumental", 0, 1)]
     [InlineData("backing", 0, 2)]
     public void PlannerOnlyIncludesRequiredSeparationStages(string recipe, int semitones, int stages)
     {
         var plan = AudioExportPlanner.Create(new("separateFiles", [new(recipe, semitones)]));
         Assert.Equal(stages, plan.SeparationStages.Length);
+    }
+
+    [Fact]
+    public void ShiftedOriginalAndUnshiftedAccompanimentShareStageOne()
+    {
+        var plan = AudioExportPlanner.Create(new("separateFiles", [new("original", -3), new("original", 0), new("instrumental", 0)]));
+        Assert.Equal(["stage1"], plan.SeparationStages);
+        Assert.Equal([new("inst", -3), new("vocals", -3)], plan.StemShifts);
+        Assert.Equal(3, plan.OutputFileCount);
+    }
+
+    [Fact]
+    public void EqualVocalGainsUseFullVocalsEvenWhenOtherRecipesNeedStageTwo()
+    {
+        var matrix = new AudioMatrixDto("multitrack", [new("guide", 2), new("backing", 0)], BackingGainDb: -6, GuideGainDb: -6);
+        var plan = AudioExportPlanner.Create(matrix);
+        Assert.Equal(["stage1", "stage2"], plan.SeparationStages);
+        Assert.Equal([new("inst", 2), new("vocals", 2)], plan.StemShifts);
     }
 
     [Fact]

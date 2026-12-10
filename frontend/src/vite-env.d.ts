@@ -24,6 +24,9 @@ interface DesktopProjectFiles {
     fileName: string;
   }): Promise<ProjectPathGrantResponse>;
   grantDroppedProject(file: File, options: DesktopProjectOpenOptions): Promise<ProjectPathGrantResponse>;
+  pickExportDirectory(): Promise<{ id: string; displayPath: string } | null>;
+  writeExportFiles(options: { directoryId: string; jobId: string; clientId: string; authorization: string; projectName: string }):
+    Promise<{ displayPath: string; fileCount: number }>;
   revealInFolder(options: { displayPath: string }): Promise<boolean>;
 }
 

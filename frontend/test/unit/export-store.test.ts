@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OutcomeUnknownError, type MakoClient } from '../../src/client';
 import { ExportStore } from '../../src/editor/export/export-store';
-import { audioMatrixError } from '../../src/editor/export/AudioMatrixGroup';
+import { audioMatrixError, defaultAudioMatrix } from '../../src/editor/export/AudioMatrixGroup';
 import type { EditorSession } from '../../src/editor/session/editor-session';
 import { micros, type AudioExportPlan, type AudioMatrix, type ExportReport, type IsoDateTime, type JobResponse } from '../../src/protocol';
 
@@ -127,11 +127,12 @@ describe('ExportStore 音轨矩阵', () => {
       exportResult: vi.fn().mockResolvedValue(makeExportReport()),
     });
     const store = new ExportStore(client, makeSession());
-    await store.setAudioMatrixEnabled(true);
-    store.setAudioMatrix({ outputMode: 'separateFiles', backingGainDb: -3, guideGainDb: -20 });
-    expect(store.state.audioPlan).toBeUndefined();
-    await vi.waitFor(() => expect(store.state.audioPlan).toBeDefined());
-    expect(audioMatrixError(store.state)).toBeUndefined();
+    const draft: AudioMatrix = { ...defaultAudioMatrix(), outputMode: 'separateFiles', backingGainDb: -3, guideGainDb: -20 };
+    const calculated = await store.planAudioMatrix(draft, new AbortController().signal);
+    expect(store.state.audioMatrix).toBeUndefined();
+    store.applyAudioMatrix(draft, calculated);
+    await vi.waitFor(() => expect(store.state.capabilities?.audioMatrixAvailable).toBe(true));
+    expect(audioMatrixError(store.state, true)).toBeUndefined();
     await store.startExport(true);
     expect(exportVideo).toHaveBeenLastCalledWith(PROJECT_ID, expect.objectContaining({
       audioMatrix: { outputMode: 'separateFiles', tracks: [{ recipe: 'original', semitones: 0 }],
@@ -142,19 +143,23 @@ describe('ExportStore 音轨矩阵', () => {
     store.dispose();
   });
 
-  it('新选择清空后忽略先前未完成的规划响应', async () => {
+  it('未应用的计划不会改动上一份导出配置', async () => {
     const previous = deferred<AudioExportPlan>();
     const audioExportPlan = vi.fn(() => previous.promise);
     const { client } = makeClient({ audioExportPlan });
     const store = new ExportStore(client, makeSession());
-    const enabling = store.setAudioMatrixEnabled(true);
-    store.toggleAudioTrack({ recipe: 'original', semitones: 0 }, false);
-    previous.resolve({ tracks: [{ recipe: 'original', semitones: 0 }], separationStages: [], stemShifts: [],
-      videoRenderCount: 1, audioEncodeCount: 1, outputFileCount: 1 });
-    await enabling;
-    expect(audioExportPlan).toHaveBeenCalledTimes(1);
-    expect(store.state.audioPlan).toBeUndefined();
-    expect(audioMatrixError(store.state)).toBe('请至少选择一条音轨。');
+    const initial = defaultAudioMatrix();
+    const plan = { tracks: initial.tracks, separationStages: [], stemShifts: [],
+      videoRenderCount: 1, audioEncodeCount: 1, outputFileCount: 1 };
+    store.applyAudioMatrix(initial, plan);
+    const abort = new AbortController();
+    const pending = store.planAudioMatrix({ ...initial, backingGainDb: -8 }, abort.signal);
+    abort.abort();
+    previous.resolve(plan);
+    await pending;
+    expect(audioExportPlan).toHaveBeenCalledWith(expect.objectContaining({ backingGainDb: -8 }), abort.signal);
+    expect(store.state.audioMatrix).toBe(initial);
+    expect(store.state.audioPlan).toBe(plan);
     store.dispose();
   });
 });

@@ -509,14 +509,56 @@
   font-weight: 600;
   color: var(--primary);
 }
-.audio-matrix-settings {
+/* Audio matrix configuration */
+.audio-summary { display: grid; gap: 10px; justify-items: start; }
+.audio-summary-tags, .audio-presets, .audio-toolbar-actions {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
+.audio-tag {
+  padding: 4px 9px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 8px;
+  color: var(--on-surface-variant);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.audio-preset { cursor: pointer; background: transparent; min-height: 32px; }
+.audio-preset[data-hovered] { background: var(--surface-high); }
+.audio-preset[data-selected] { background: var(--secondary-container); color: var(--on-secondary-container); }
+.audio-preset[data-disabled] { opacity: .5; cursor: default; }
+.audio-preset[data-focus-visible], .audio-star[data-focus-visible], .audio-matrix-scroll:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.audio-matrix-dialog { width: min(1008px, 100%); }
+.audio-dialog-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--outline-variant);
+}
+.audio-model-badge {
+  border-radius: 999px;
+  padding: 2px 7px;
+  background: var(--tertiary-container);
+  color: var(--on-tertiary-container);
+}
+.audio-dialog-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
+  gap: 16px;
+}
+.audio-grid-panel { min-width: 0; }
+.audio-grid-heading { display: flex; align-items: end; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.audio-grid-heading h3 { margin: 0 0 6px; font-size: var(--fs-md); font-weight: 600; }
+.audio-grid-heading .tf { width: 116px; }
 .audio-matrix-scroll {
-  max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--outline-variant);
   border-radius: var(--radius-field);
@@ -525,32 +567,72 @@
 .audio-matrix {
   border-collapse: separate;
   border-spacing: 0;
-  width: max-content;
-  min-width: 100%;
+  width: 100%;
+  table-layout: fixed;
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
-.audio-matrix th,
-.audio-matrix td {
-  height: 36px;
-  min-width: 38px;
-  text-align: center;
-  padding: 2px 4px;
-}
+.audio-matrix[data-wide='true'] { width: max-content; }
+.audio-matrix th, .audio-matrix td { height: 48px; padding: 0 2px; text-align: center; }
+.audio-matrix thead th { height: 34px; color: var(--on-surface-variant); }
+.audio-matrix tbody tr + tr > * { border-top: 1px solid var(--outline-variant); }
 .audio-matrix th:first-child {
   position: sticky;
   left: 0;
   z-index: 1;
-  background: var(--panel);
+  width: 88px;
+  padding-left: 9px;
+  background: var(--dialog);
   text-align: left;
-  min-width: 96px;
-  padding-inline: 10px;
 }
+.audio-matrix[data-wide='true'] td { min-width: 52px; }
 .audio-matrix td[data-original='true'] { background: var(--surface-high); }
-.audio-matrix .checkbox-btn { justify-content: center; padding: 4px; }
+.audio-cell { position: relative; display: grid; min-height: 40px; place-items: center; }
+.audio-cell .checkbox { display: flex; justify-content: center; }
+.audio-matrix .checkbox-btn { justify-content: center; padding: 3px; }
 .audio-matrix .checkbox-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.audio-plan { margin: 0; color: var(--on-surface-variant); line-height: 1.6; }
-.audio-models summary { cursor: pointer; padding-block: 4px; }
-.audio-model { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding-block: 10px; }
-.audio-model > .field { grid-column: 1 / -1; }
+.audio-star {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  color: var(--on-surface-variant);
+  background: transparent;
+  cursor: pointer;
+}
+.audio-star[data-selected] { color: var(--primary); }
+.audio-star[data-hovered] { background: var(--surface-high); }
+.audio-cell .audio-star { position: absolute; top: -2px; right: -1px; width: 19px; height: 19px; }
+.audio-matrix-hint { margin: 8px 0 0; color: var(--on-surface-variant); font-size: var(--fs-sm); }
+.audio-matrix-side {
+  min-width: 0;
+  border-left: 1px solid var(--outline-variant);
+  padding-left: 16px;
+}
+.audio-mix, .audio-output-list { display: grid; gap: 10px; padding-top: 12px; }
+.audio-mix .slider-field + .note { margin-top: -4px; }
+.audio-output-list > p { margin: 0; color: var(--on-surface-variant); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.audio-output-list ol { margin: 0; padding-inline-start: 24px; max-height: 290px; overflow: auto; }
+.audio-output-list li { min-height: 34px; padding-block: 4px; border-bottom: 1px solid var(--outline-variant); }
+.audio-output-list li > span { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.audio-track-actions { display: inline-flex; align-items: center; float: right; gap: 2px; }
+.audio-track-actions .btn { min-width: 26px; padding-inline: 5px; }
+.audio-models { display: grid; gap: 14px; }
+.audio-model { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.audio-model > .tf { grid-column: 1 / -1; }
 .audio-model-actions { display: flex; gap: 4px; }
+.audio-plan { font-variant-numeric: tabular-nums; }
+@media (max-width: 850px) {
+  .audio-dialog-columns { grid-template-columns: minmax(0, 1fr); }
+  .audio-matrix-side { border-left: 0; border-top: 1px solid var(--outline-variant); padding: 0; }
+}
+@media (max-width: 520px) {
+  .audio-matrix-dialog .dbody { padding-inline: 12px; }
+  .audio-matrix th:first-child { width: 70px; padding-left: 5px; }
+  .audio-matrix th, .audio-matrix td { font-size: 11px; }
+  .audio-matrix-dialog .dfoot { flex-wrap: wrap; }
+  .audio-matrix-dialog .dnote { width: 100%; }
+}

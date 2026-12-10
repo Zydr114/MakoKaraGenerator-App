@@ -108,7 +108,9 @@ function ExportWork(props: WorkProps) {
     validation: validationStatus(exportState, revision),
   };
   const checks = readinessChecks(input);
-  const isBlocked = blocked(checks) || (includeAudio && !!audioMatrixError(exportState));
+  const desktop = !!window.makoDesktopFiles?.pickExportDirectory;
+  const matrixError = includeAudio ? audioMatrixError(exportState, desktop) : undefined;
+  const isBlocked = blocked(checks) || !!matrixError;
 
   const device = useObservable(renderDevice.state$);
   const target = resolveChoice(device.preference, device.backends).target;
@@ -137,13 +139,13 @@ function ExportWork(props: WorkProps) {
             <ReadinessList checks={checks} onFix={props.onFix} />
           </Group>
           <FormatGroup store={store} exportState={exportState} hasAudio={hasAudio} />
-          <AudioMatrixGroup store={store} state={exportState} hasAudio={hasAudio} />
+          <AudioMatrixGroup store={store} state={exportState} hasAudio={hasAudio} projectName={state.summary.name} desktop={desktop} />
           <ValidationCard store={store} exportState={exportState} revision={revision} frames={frames} />
           <ExportJobCard store={store} exportState={exportState} revision={revision} />
         </div>
         <div className="export-go">
           <span className="export-sum">{summary}</span>
-          {isBlocked && <Note>准备检查里还有阻断项，处理之后才能开始导出。</Note>}
+          {isBlocked && <Note>{matrixError ?? '准备检查里还有阻断项，处理之后才能开始导出。'}</Note>}
           <ExportActions store={store} exportState={exportState} revision={revision} projectName={state.summary.name} blocked={isBlocked} includeAudio={includeAudio} />
         </div>
       </aside>
@@ -248,8 +250,11 @@ function ExportActions(props: {
   const running = jobRunning(track) || !!submitting;
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string>();
+  const [output, setOutput] = useState<{ jobId: string; displayPath: string; fileCount: number }>();
   const jobId = track?.job.jobId;
   useEffect(() => setDownloadError(undefined), [jobId]);
+  const fileSet = track?.exportReport?.audioMatrix?.fileSet === 'files-v1';
+  const saved = output?.jobId === jobId ? output : undefined;
 
   const mode = exportFooterMode({
     hasTrack: !!track,
@@ -263,8 +268,34 @@ function ExportActions(props: {
     setDownloading(true);
     setDownloadError(undefined);
     try {
+      if (fileSet && jobId) {
+        const directory = await window.makoDesktopFiles?.pickExportDirectory();
+        if (directory) setOutput({ jobId, ...await store.writeExportFiles(directory.id, props.projectName) });
+        return;
+      }
       const content = await store.download();
       saveBlob(content.blob, downloadName(content.fileName, props.projectName, content.contentType));
+    } catch (error) {
+      setDownloadError(errorText(error));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const start = async () => {
+    if (!props.includeAudio || exportState.audioMatrix?.outputMode !== 'separateFiles') {
+      await store.startExport(props.includeAudio);
+      return;
+    }
+    setDownloading(true);
+    setDownloadError(undefined);
+    try {
+      const directory = await window.makoDesktopFiles?.pickExportDirectory();
+      if (!directory) return;
+      await store.startExport(props.includeAudio);
+      const completed = store.state.exportJob;
+      if (completed?.job.state === 'succeeded' && completed.job.jobId !== jobId && completed.exportReport?.audioMatrix?.fileSet === 'files-v1')
+        setOutput({ jobId: completed.job.jobId, ...await store.writeExportFiles(directory.id, props.projectName) });
     } catch (error) {
       setDownloadError(errorText(error));
     } finally {
@@ -278,13 +309,13 @@ function ExportActions(props: {
       <Button
         variant={downloadPrimary ? 'filled' : 'outlined'}
         size="lg"
-        icon="download"
+        icon={fileSet ? 'folder_open' : 'download'}
         className={downloadPrimary ? 'export-primary' : 'export-secondary'}
         isPending={downloading}
         isDisabled={downloading}
-        onPress={() => void download()}
+        onPress={() => saved ? void window.makoDesktopFiles?.revealInFolder(saved) : void download()}
       >
-        {downloadPrimary ? '下载成片' : '下载旧成片'}
+        {fileSet ? (saved ? '在文件夹中显示' : '选择目录并保存') : downloadPrimary ? '下载成片' : '下载旧成片'}
       </Button>
     );
     const reexportButton = (
@@ -294,7 +325,7 @@ function ExportActions(props: {
         icon="refresh"
         className={downloadPrimary ? 'export-secondary' : 'export-primary'}
         isDisabled={!canExport}
-        onPress={() => void store.startExport(props.includeAudio)}
+        onPress={() => void start()}
       >
         重新导出
       </Button>
@@ -315,11 +346,13 @@ function ExportActions(props: {
           )}
         </div>
         {downloadError && <Note error>{downloadError}</Note>}
+        {saved && <Note>已将 {saved.fileCount} 个视频写入 {saved.displayPath}</Note>}
       </>
     );
   }
 
-  return (
+  return (<>
+    {downloadError && <Note error>{downloadError}</Note>}
     <Button
       variant="filled"
       size="lg"
@@ -327,7 +360,7 @@ function ExportActions(props: {
       className="export-start"
       isPending={!!submitting}
       isDisabled={!canExport}
-      onPress={() => void store.startExport(props.includeAudio)}
+      onPress={() => void start()}
     >
       {submitting === 'reconciling'
         ? '正在核对导出状态……'
@@ -337,7 +370,7 @@ function ExportActions(props: {
             ? '重新导出'
             : '开始导出'}
     </Button>
-  );
+  </>);
 }
 
 type DashboardView = 'overview' | 'table';

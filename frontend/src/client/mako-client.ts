@@ -466,9 +466,9 @@ export class MakoClient extends Emitter<MakoClientEvents> {
     },
   };
 
-  async audioExportPlan(matrix: AudioMatrix): Promise<AudioExportPlan> {
+  async audioExportPlan(matrix: AudioMatrix, signal?: AbortSignal): Promise<AudioExportPlan> {
     const { data } = await this.send<AudioExportPlan>({ method: 'POST', path: '/api/v1/audio-export-plan', json: matrix,
-      auth: 'access', label: 'audioExportPlan' });
+      auth: 'access', label: 'audioExportPlan', ...(signal ? { signal } : {}) });
     return data;
   }
 
@@ -2118,6 +2118,15 @@ export class MakoClient extends Emitter<MakoClientEvents> {
     } finally {
       await this.preview.closeBestEffort(preview.previewId, { expectedPreviewGeneration: preview.previewGeneration, expectedSourceRevision: sourceRevision });
     }
+  }
+
+  /** Stream authorized export files through the Electron main process to a selected directory. */
+  writeExportFiles(jobId: string, directoryId: string, projectName: string): Promise<{ displayPath: string; fileCount: number }> {
+    const session = this.requireConn().session;
+    const authorization = session.authHeaders('access').Authorization;
+    const desktop = window.makoDesktopFiles;
+    if (!desktop || !authorization) throw new Error('保存独立视频需要已连接的桌面应用。');
+    return desktop.writeExportFiles({ directoryId, jobId, projectName, clientId: session.identity.clientId, authorization });
   }
 
   /** 鉴权读取任意二进制端点（相对路径用 baseUrl 拼接）。 */

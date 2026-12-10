@@ -20,10 +20,8 @@ import {
   type ValidationCapabilities,
   type ValidationReport,
   type AudioMatrix,
-  type AudioMatrixTrack,
   type AudioModelsResponse,
   type AudioExportPlan,
-  type MdxModel,
 } from '../../protocol';
 import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '../model/render-device';
 import { failureText, isTerminal, jobFailureText } from '../model/render-job';
@@ -69,13 +67,11 @@ export interface ExportState {
   quality?: ExportQuality;
   videoEncoder?: ExportVideoEncoder;
   includeAudio: boolean;
-  audioMatrixEnabled?: boolean;
   audioMatrix?: AudioMatrix;
   audioModels?: AudioModelsResponse;
   audioModelsError?: string | undefined;
   audioModelBusy?: string | undefined;
   audioPlan?: AudioExportPlan | undefined;
-  audioPlanError?: string | undefined;
   /** 编排里各来源的动画策略（按修订读；后端没有编排读取时为空）。 */
   policies?: { revision: Revision; byBranch: Record<string, string | null | undefined> };
   livePreviewEnabled: boolean;
@@ -99,7 +95,6 @@ export class ExportStore {
   private previewRequest: AbortController | undefined;
   private wantedSequence = 0;
   private policiesRevision: Revision | undefined;
-  private audioPlanSequence = 0;
 
   constructor(
     private readonly client: MakoClient,
@@ -158,40 +153,19 @@ export class ExportStore {
     this.patch({ includeAudio });
   }
 
-  async setAudioMatrixEnabled(enabled: boolean): Promise<void> {
-    this.patch({ audioMatrixEnabled: enabled });
-    if (!enabled) return;
-    if (!this.state.audioMatrix) this.patch({ audioMatrix: {
-      outputMode: 'multitrack', tracks: [{ recipe: 'original', semitones: 0 }],
-      stage1ModelId: 'uvr-inst-hq3', stage2ModelId: 'uvr-kara2', backingGainDb: 0, guideGainDb: -18,
-    } });
-    await Promise.allSettled([this.loadAudioModels(), this.loadAudioPlan()]);
+  planAudioMatrix(matrix: AudioMatrix, signal: AbortSignal): Promise<AudioExportPlan> {
+    return this.client.audioExportPlan(matrix, signal);
   }
 
-  setAudioMatrix(update: Partial<AudioMatrix>): void {
-    const matrix = this.state.audioMatrix;
-    if (!matrix) return;
-    this.patch({ audioMatrix: { ...matrix, ...update }, audioPlan: undefined, audioPlanError: undefined });
-    void this.loadAudioPlan();
+  applyAudioMatrix(matrix: AudioMatrix, plan: AudioExportPlan): void {
+    this.patch({ audioMatrix: matrix, audioPlan: plan });
   }
 
-  toggleAudioTrack(track: AudioMatrixTrack, checked: boolean): void {
-    const matrix = this.state.audioMatrix;
-    if (!matrix) return;
-    const tracks = matrix.tracks.filter(item => item.recipe !== track.recipe || item.semitones !== track.semitones);
-    this.setAudioMatrix({ tracks: checked ? [...tracks, track] : tracks });
-  }
-
-  async loadAudioPlan(): Promise<void> {
-    const sequence = ++this.audioPlanSequence;
-    const matrix = this.state.audioMatrix;
-    if (!matrix?.tracks.length) return;
-    try {
-      const plan = await this.client.audioExportPlan(matrix);
-      if (sequence === this.audioPlanSequence) this.patch({ audioPlan: plan, audioPlanError: undefined });
-    } catch (error) {
-      if (sequence === this.audioPlanSequence) this.patch({ audioPlan: undefined, audioPlanError: errorText(error) });
-    }
+  async writeExportFiles(directoryId: string, projectName: string) {
+    const track = this.state.exportJob;
+    if (!track?.exportReport || track.exportReport.audioMatrix?.fileSet !== 'files-v1')
+      throw new Error('还没有可以写入目录的独立视频。');
+    return this.client.writeExportFiles(track.job.jobId, directoryId, projectName);
   }
 
   async loadAudioModels(): Promise<void> {
@@ -210,13 +184,15 @@ export class ExportStore {
     finally { this.patch({ audioModelBusy: undefined }); }
   }
 
-  async registerAudioModel(file: File): Promise<void> {
+  async registerAudioModel(file: File) {
+    if (this.state.audioModelBusy) return;
+    this.patch({ audioModelBusy: 'register', audioModelsError: undefined });
     try {
-      const model: MdxModel = JSON.parse(await file.text());
-      await this.client.audioModels.register(model);
+      const result = await this.client.audioModels.register(JSON.parse(await file.text()));
       await this.loadAudioModels();
-      this.setAudioMatrix(model.stage === 'stage1' ? { stage1ModelId: model.id } : { stage2ModelId: model.id });
+      return result.model;
     } catch (error) { this.patch({ audioModelsError: errorText(error) }); }
+    finally { this.patch({ audioModelBusy: undefined }); }
   }
 
   setValidationFrames(frames: number): void {
@@ -297,12 +273,12 @@ export class ExportStore {
   }
 
   async startExport(includeAudio: boolean): Promise<void> {
-    const { format, quality, videoEncoder, audioMatrixEnabled, audioMatrix } = this.state;
+    const { format, quality, videoEncoder, audioMatrix } = this.state;
     await this.start('export', () =>
       this.client.projects.exportVideo(this.session.projectSessionId, {
         format,
         includeAudio,
-        ...(includeAudio && audioMatrixEnabled && audioMatrix ? { audioMatrix } : {}),
+        ...(includeAudio && audioMatrix ? { audioMatrix } : {}),
         ...(quality ? { quality } : {}),
         ...(format === 'opaqueMp4' && videoEncoder ? { videoEncoder } : {}),
         ...renderBackendField(this.device),

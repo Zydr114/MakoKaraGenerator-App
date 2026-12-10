@@ -21,6 +21,7 @@ const {
 const { startStaticWebServer } = require('./runtime/web-server.cjs');
 const { createDesktopMarketController } = require('./runtime/market-protocol.cjs');
 const { fetchMarketWithElectron } = require('./runtime/market-proxy.cjs');
+const { createDesktopExportFiles } = require('./runtime/export-files.cjs');
 const { createDesktopProjectFiles } = require('./runtime/project-files.cjs');
 const { createWindowLifecycle } = require('./runtime/window-lifecycle.cjs');
 const { createSplashController } = require('./splash/controller.cjs');
@@ -246,6 +247,7 @@ const projectFiles = createDesktopProjectFiles({
   getConfig: () => config,
   getDefaultDirectory: () => app.getPath('documents'),
 });
+const exportFiles = createDesktopExportFiles({ dialog, getWindow: () => window, getConfig: () => config });
 const marketController = createDesktopMarketController({ app, shell, getWindow: () => window });
 for (const [channel, handler] of Object.entries({
   'mako-files:pick-open-project': projectFiles.pickOpenProject,
@@ -254,6 +256,8 @@ for (const [channel, handler] of Object.entries({
   'mako-files:suggest-save-location': projectFiles.suggestSaveLocation,
   'mako-files:grant-authorized-save': projectFiles.grantInAuthorizedDirectory,
   'mako-files:grant-dropped-path': projectFiles.grantDroppedPath,
+  'mako-files:pick-export-directory': exportFiles.pickDirectory,
+  'mako-files:write-export-files': exportFiles.writeFiles,
   'mako-files:reveal-in-folder': projectFiles.revealInFolder,
   'mako-market:consume-pending-deep-link': marketController.consumePendingDeepLink,
   'mako-market:protocol-status': marketController.getProtocolStatus,

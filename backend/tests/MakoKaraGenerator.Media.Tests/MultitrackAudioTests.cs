@@ -1,5 +1,7 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using MakoKaraGenerator.Media;
+using MathNet.Numerics.IntegralTransforms;
 using Microsoft.ML.OnnxRuntime;
 using Xunit;
 
@@ -26,6 +28,7 @@ public sealed class MultitrackAudioTests
         => Assert.Equal(expected, MdxSeparator.EstimateEtaSeconds(fraction, elapsedSeconds));
 
     [Theory]
+    [InlineData(2054)]
     [InlineData(5120)]
     [InlineData(6144)]
     [InlineData(7680)]
@@ -42,6 +45,41 @@ public sealed class MultitrackAudioTests
         float[] restored = stft.Inverse(stft.Forward(source, CancellationToken.None, removeLowBins: false), CancellationToken.None);
         Assert.Equal(source.Length, restored.Length);
         for (int i = 0; i < source.Length; i++) Assert.InRange(Math.Abs(source[i] - restored[i]), 0, 0.000002);
+    }
+
+    [Theory]
+    [InlineData(1024)]
+    [InlineData(2054)]
+    [InlineData(5120)]
+    [InlineData(6144)]
+    [InlineData(7680)]
+    [InlineData(16384)]
+    public void ForwardMatchesIndependentMathNetTransforms(int nfft)
+    {
+        var model = new MdxModelDefinition("test", "Test", new string('a', 64), nfft, nfft / 2 + 1, 16, 1, "Vocals", "stage1");
+        var stft = new MdxSpectrogram(model);
+        var random = new Random(41);
+        float[] source = Enumerable.Range(0, stft.SampleCount * 2).Select(_ => random.NextSingle() - 0.5f).ToArray();
+        float[] spectrum = stft.Forward(source, CancellationToken.None);
+        foreach (int frame in new[] { 0, model.DimT / 2, model.DimT - 1 })
+        for (int channel = 0; channel < 2; channel++)
+        {
+            var reference = new Complex[nfft];
+            for (int n = 0; n < nfft; n++)
+            {
+                int sample = Math.Abs(frame * MdxSpectrogram.Hop - nfft / 2 + n);
+                if (sample >= stft.SampleCount) sample = 2 * stft.SampleCount - 2 - sample;
+                reference[n] = source[sample * 2 + channel] * (0.5 - 0.5 * Math.Cos(2 * Math.PI * n / nfft));
+            }
+            Fourier.Forward(reference, FourierOptions.AsymmetricScaling);
+            for (int bin = 0; bin < model.DimF; bin++)
+            {
+                int index = (2 * channel * model.DimF + bin) * model.DimT + frame;
+                Complex expected = bin < 3 ? Complex.Zero : reference[bin];
+                Assert.InRange(Math.Abs(spectrum[index] - (float)expected.Real), 0, 2e-6f);
+                Assert.InRange(Math.Abs(spectrum[index + model.DimF * model.DimT] - (float)expected.Imaginary), 0, 2e-6f);
+            }
+        }
     }
 
     [Fact]

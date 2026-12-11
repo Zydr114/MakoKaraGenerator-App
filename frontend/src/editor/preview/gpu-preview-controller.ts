@@ -255,10 +255,12 @@ export class GpuPreviewController {
   }
   private async run(): Promise<void> {
     let autoRecovered=false;
+    let sourceRevision: Revision | undefined;
     try{
       for(;;){
         try{
           for(;;){
+            sourceRevision=undefined;
             if(this.quarantined)return;
             if(this.disposed||!this.enabled){
               if(this.needsReconcile){await this.reconcileAuthority();this.needsReconcile=false;this.needsRecreate=false;}
@@ -283,7 +285,9 @@ export class GpuPreviewController {
               if(this.disposed||!this.enabled||this.size!==size||this.want?.revision!==want.revision)continue;
               // This is the full composition preview. Straight alpha requests a
               // transparent lyrics layer and deliberately omits the project background.
+              sourceRevision=want.revision;
               this.stream=await this.client.gpuPreview.create({source:{kind:'project',sourceId:this.projectSessionId,sourceRevision:want.revision},size,alphaMode:'opaque',api:this.api,consumerId});
+              sourceRevision=undefined;
               this.inputEffective('create-response');
             }else if(this.stream.source.sourceRevision!==want.revision||this.inputStale||!sameSize(this.stream.size,size)){
               this.sent=undefined;
@@ -291,7 +295,9 @@ export class GpuPreviewController {
               if(this.disposed||!this.enabled||this.blocked||this.size!==size||this.want?.revision!==want.revision)continue;
               if(this.stream.source.sourceRevision!==want.revision||this.inputStale){
                 this.inputStale=false;
+                sourceRevision=want.revision;
                 this.stream=await this.client.gpuPreview.replaceInput(this.stream.streamId,{expectedStreamRevision:this.stream.streamRevision,source:{kind:'project',sourceId:this.projectSessionId,sourceRevision:want.revision}});
+                sourceRevision=undefined;
                 this.inputEffective('input-replacement-response');
               }else{
                 const { api, transport }=this.stream;
@@ -323,6 +329,20 @@ export class GpuPreviewController {
           if(error instanceof QuarantinedStreamError||(error instanceof BackendError&&error.failureCode&&QUARANTINED_FAILURE_CODES.has(error.failureCode))){
             this.blocked=true;this.quarantined=true;this.needsRecreate=false;this.needsReconcile=false;
             this.applyErrorState(error instanceof QuarantinedStreamError?error.message:new QuarantinedStreamError(error.failureCode).message);
+            return;
+          }
+          if(error instanceof BackendError&&error.code==='revisionConflict'&&error.field==='expectedRevision'&&sourceRevision!==undefined&&!this.disposed&&this.enabled){
+            // A replacement may have stopped the old generation before registration failed.
+            // Reconcile before using the latest project revision, including when it arrived
+            // while the rejected request was still in flight.
+            this.needsReconcile=true;
+            this.needsRecreate=true;
+            this.sent=undefined;
+            const {error: _error,...view}=this.state$.get();
+            this.state$.set({...view,status:'rendering'});
+            if(this.want?.revision!==sourceRevision)continue;
+            // Wait for the session's revision notification instead of retrying stale input.
+            this.blocked=true;
             return;
           }
           if(!this.disposed&&this.enabled&&!autoRecovered&&isAuthorityAmbiguousError(error)){

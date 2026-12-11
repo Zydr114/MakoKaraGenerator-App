@@ -2,7 +2,7 @@
 
 ## 多音轨批量导出
 
-合同 **1.67.0**（产品 **0.121.1**，HTTP 协议 **1**）扩展现有导出任务。读取 `GET /api/v1/export-capabilities` 的 `audioMatrixAvailable`、`rubberBandAvailable` 和可选 `audioMatrixMessage`。
+合同 **1.68.0**（产品 **0.122.0**，HTTP 协议 **1**）扩展现有导出任务。读取 `GET /api/v1/export-capabilities` 的 `audioMatrixAvailable`、`rubberBandAvailable` 和可选 `audioMatrixMessage`。
 
 - `POST /api/v1/audio-export-plan` 以 `AudioMatrixDto` 计算去重后的配方、分离阶段、变调依赖、编码次数与视频数。计划阶段无媒体处理。
 - `GET /api/v1/audio-models` 返回此宿主已知的模型与本地可用状态。使用 `POST /api/v1/audio-models/{id}/download` 获取目录中的模型，或以 `application/octet-stream` 调用 `POST /api/v1/audio-models/{id}/content` 导入已登记模型。自定义文件先通过 `POST /api/v1/audio-models` 登记参数和 SHA-256。模型路由与计划路由使用常规访问认证。

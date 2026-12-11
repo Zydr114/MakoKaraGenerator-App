@@ -165194,7 +165194,7 @@
       "value": {
         "requiredProjectSchemaVersion": 36,
         "requiredLyricsSchemaVersion": 21,
-        "currentApplicationVersion": "0.121.1",
+        "currentApplicationVersion": "0.122.0",
         "entries": [
           {
             "entryId": "0123456789abcdef",
@@ -165209,7 +165209,7 @@
               "name": "示例歌曲",
               "projectSchemaVersion": 36,
               "lyricsSchemaVersion": 21,
-              "applicationVersion": "0.121.1",
+              "applicationVersion": "0.122.0",
               "savedAtUtc": "2026-12-06T04:00:00Z",
               "compatibility": "compatible",
               "message": "工程格式兼容。"
@@ -165226,7 +165226,7 @@
       "value": {
         "requiredProjectSchemaVersion": 36,
         "requiredLyricsSchemaVersion": 21,
-        "currentApplicationVersion": "0.121.1",
+        "currentApplicationVersion": "0.122.0",
         "entries": [],
         "protocolVersion": "1"
       },
@@ -165295,7 +165295,7 @@
           "name": "示例歌曲",
           "projectSchemaVersion": 36,
           "lyricsSchemaVersion": 21,
-          "applicationVersion": "0.121.1",
+          "applicationVersion": "0.122.0",
           "savedAtUtc": "2026-12-06T04:00:00Z",
           "compatibility": "compatible",
           "message": "工程格式兼容。"

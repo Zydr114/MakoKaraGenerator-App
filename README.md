@@ -20,7 +20,7 @@
     <img src="https://img.shields.io/badge/MKFX_DevKit-CLI_%26_AI_Skill-0A7EA4?style=flat-square" alt="MKFX 开发者工具链" />
   </a>
   <a href="https://github.com/Zydr114/MakoKaraGenerator-App/releases">
-    <img src="https://img.shields.io/badge/Version-v0.121.1-1F6FEB?style=flat-square" alt="当前版本 v0.121.1" />
+    <img src="https://img.shields.io/badge/Version-v0.122.0-1F6FEB?style=flat-square" alt="当前版本 v0.122.0" />
   </a>
   <img src="https://img.shields.io/badge/Platform-Windows_x64_%7C_Linux_x64_%7C_Web-2DA44E?style=flat-square" alt="支持平台" />
   <a href="LICENSE">

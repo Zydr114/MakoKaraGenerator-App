@@ -25,6 +25,7 @@ import { AppSettings, type AppSettingsTab } from './shell/AppSettings';
 import type { CheckFix, SettingsGroup } from './model/export-readiness';
 import { closeProject, currentClientId, saveProjectByHandle } from './session/project-files';
 import { flushDesktopPreviewOperations, suspendProjectPreviewForClose } from './preview/gpu-preview-controller';
+import { SharedPreviewProvider } from './preview/PreviewPanel';
 import { askCloseUnsaved, DialogHost } from './ui/dialogs';
 import { toast, ToastHost } from './ui/feedback';
 import { useObservableSelector } from './ui/hooks';
@@ -275,6 +276,7 @@ export function App() {
         onAbout={() => setAboutOpen(true)}
       />
       <main className="app-main">
+        <SharedPreviewProvider key={session?.projectSessionId ?? 'no-project'} active={page === 'appearance' || page === 'orchestration'}>
         {page === 'lyrics' && session ? (
           <Workspace
             library={library}
@@ -336,6 +338,7 @@ export function App() {
         ) : (
           <Home ready={snapshot.state === 'ready'} current={session} notice={homeMessage} onEnter={enter} onResume={() => setPage('lyrics')} />
         )}
+        </SharedPreviewProvider>
       </main>
       {session && (
         <SettingsDrawer key={session.projectSessionId} session={session} open={settingsOpen} focus={settingsFocus} onClose={() => setSettingsOpen(false)} />

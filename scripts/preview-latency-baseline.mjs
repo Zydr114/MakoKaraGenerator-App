@@ -14,7 +14,7 @@ import { shell, ui } from '../frontend/scripts/ui-query.mjs';
 const root = resolve(import.meta.dirname, '..');
 const { values } = parseArgs({ options: {
   rounds: { type: 'string', default: '3' }, port: { type: 'string', default: '5197' },
-  'cdp-port': { type: 'string', default: '9257' }, project: { type: 'string' },
+  'cdp-port': { type: 'string', default: '9257' }, project: { type: 'string' }, 'verify-canvas': { type: 'boolean', default: false },
 } });
 const rounds = Number(values.rounds);
 if (!Number.isInteger(rounds) || rounds < 1 || rounds > 50) throw new Error('rounds must be 1..50');
@@ -109,18 +109,31 @@ try {
       if (target === 'edit') {
         revision = await page.eval(`(async () => { window.__latencyStart = performance.now(); return (await window.makoGpuPreviewAcceptance.setBackground(${i % 2 ? 48 : 24},16,32,255)).sourceRevision; })()`);
       } else {
+        if (values['verify-canvas']) await page.eval(`window.__latencyPixels = document.querySelector('#mako-gpu-preview').toDataURL()`);
+        await page.eval(`window.__latencyCanvas = document.querySelector('#mako-gpu-preview'); window.__latencyPresented = undefined;
+          (() => { const check = () => { const canvas = document.querySelector('.${target} #mako-gpu-preview');
+            if (window.__latencyStart !== undefined && canvas === window.__latencyCanvas && canvas?.isConnected && canvas.getBoundingClientRect().width > 0) {
+              window.__latencyPresented = performance.now(); return;
+            } requestAnimationFrame(check);
+          }; requestAnimationFrame(check); })()`);
         await page.eval(`document.querySelector('.app-bar').addEventListener('click', () => { window.__latencyStart = performance.now(); }, { once: true, capture: true })`);
         await shell.goto(page, target);
         revision = before.source.sourceRevision;
       }
       await page.waitFor(`(() => { const current = window.makoGpuPreviewAcceptance?.current();
         return current && current.source.sourceRevision === ${JSON.stringify(revision)} &&
-          (current.streamId !== ${JSON.stringify(before.streamId)} || current.inputGeneration !== ${JSON.stringify(before.inputGeneration)}) &&
-          window.__latencyEvents.some(x => x.event.streamId === current.streamId && x.event.producerEpoch === current.producerEpoch && x.event.inputGeneration === current.inputGeneration && x.time >= window.__latencyStart); })()`, `${target} matching frame`, 180000);
+          ((${JSON.stringify(target)} !== 'edit' && current.streamId === ${JSON.stringify(before.streamId)} && current.inputGeneration === ${JSON.stringify(before.inputGeneration)} && window.__latencyPresented !== undefined) ||
+          ((current.streamId !== ${JSON.stringify(before.streamId)} || current.inputGeneration !== ${JSON.stringify(before.inputGeneration)}) &&
+          window.__latencyEvents.some(x => x.event.streamId === current.streamId && x.event.producerEpoch === current.producerEpoch && x.event.inputGeneration === current.inputGeneration && x.time >= window.__latencyStart))); })()`, `${target} matching frame`, 180000);
       const sample = await page.eval(`(() => { const current = window.makoGpuPreviewAcceptance.current();
         const frame = window.__latencyEvents.find(x => x.event.streamId === current.streamId && x.event.producerEpoch === current.producerEpoch && x.event.inputGeneration === current.inputGeneration && x.time >= window.__latencyStart);
         const response = window.makoGpuPreviewAcceptance.timings().find(x => x.streamId === current.streamId && x.inputGeneration === current.inputGeneration);
-        return { start: window.__latencyStart, drawn: frame.time, frame: frame.event, current, response }; })()`);
+        const reused = ${JSON.stringify(target)} !== 'edit' && current.streamId === ${JSON.stringify(before.streamId)} && current.inputGeneration === ${JSON.stringify(before.inputGeneration)};
+        return { start: window.__latencyStart, drawn: reused ? window.__latencyPresented : frame.time, frame: frame?.event ?? null, current, response: reused ? null : response, reused }; })()`);
+      if (values['verify-canvas'] && sample.reused) {
+        sample.canvasPixelsMatch = await page.eval(`document.querySelector('#mako-gpu-preview').toDataURL() === window.__latencyPixels`);
+        if (!sample.canvasPixelsMatch) throw new Error(`${target} retained canvas pixels changed`);
+      }
       result.samples.push({ round: i + 1, target, revision, previous: before, ...sample,
         latencyMs: sample.drawn - sample.start, responseMs: sample.response ? sample.response.rendererPerformanceMs - sample.start : null });
       console.log(`${i + 1} ${target}: ${(sample.drawn - sample.start).toFixed(1)} ms`);

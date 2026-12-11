@@ -18,6 +18,112 @@ public sealed class MultitrackAudioTests
     public void WebGpuDeviceNameUsesKnownVendorsAndHardwareIds(uint vendorId, uint deviceId, OrtHardwareDeviceType type, string expected)
         => Assert.Equal(expected, MdxSeparator.FormatWebGpuDevice(vendorId, deviceId, type));
 
+    [Fact]
+    public void DirectMlSelectionPrioritizesHighPerformanceDiscreteGpuAndSkipsSoftware()
+    {
+        DirectMlAdapterCandidate[] adapters =
+        [
+            new(0, "AMD Radeon(TM) Graphics", 0x1002u, 0x150Eu, 512UL * 1024 * 1024, IsSoftware: false, IsHighPerformancePreferred: false),
+            new(1, "NVIDIA GeForce RTX 4060 Laptop GPU", 0x10DEu, 0x28E0u, 8UL * 1024 * 1024 * 1024, IsSoftware: false, IsHighPerformancePreferred: true),
+            new(2, "Microsoft Basic Render Driver", 0x1414u, 0x008Cu, 0, IsSoftware: true, IsHighPerformancePreferred: false),
+        ];
+
+        var ordered = GpuDeviceSelection.OrderDirectMlAdapters(adapters, overrideDeviceId: null);
+        Assert.Equal([1, 0], ordered.Select(a => a.AdapterIndex).ToArray());
+        Assert.Equal("DirectML · NVIDIA GeForce RTX 4060 Laptop GPU", GpuDeviceSelection.FormatDirectMlDeviceName(ordered[0]));
+    }
+
+    [Fact]
+    public void DirectMlSelectionFallsBackToLargestDedicatedVramAndSupportsOverride()
+    {
+        DirectMlAdapterCandidate[] adapters =
+        [
+            new(0, "Integrated GPU", 0x1002u, 0x150Eu, 512UL * 1024 * 1024, IsSoftware: false, IsHighPerformancePreferred: false),
+            new(1, "Discrete GPU", 0x10DEu, 0x28E0u, 8UL * 1024 * 1024 * 1024, IsSoftware: false, IsHighPerformancePreferred: false),
+        ];
+
+        Assert.Equal([1, 0], GpuDeviceSelection.OrderDirectMlAdapters(adapters, null).Select(a => a.AdapterIndex).ToArray());
+        Assert.Equal([0, 1], GpuDeviceSelection.OrderDirectMlAdapters(adapters, 0).Select(a => a.AdapterIndex).ToArray());
+        Assert.Equal([3, 1, 0], GpuDeviceSelection.OrderDirectMlAdapters(adapters, 3).Select(a => a.AdapterIndex).ToArray());
+        Assert.Equal([0], GpuDeviceSelection.OrderDirectMlAdapters([], null).Select(a => a.AdapterIndex).ToArray());
+    }
+
+    [Fact]
+    public void WebGpuSelectionPrioritizesDiscreteGpuFiltersSoftwareAndSupportsOverride()
+    {
+        WebGpuDeviceCandidate<string>[] devices =
+        [
+            new("igpu", 0, OrtHardwareDeviceType.GPU, 0x1002u, 0x150Eu, IsVirtual: false, GpuPhysicalKind.Integrated, "AMD Radeon 880M"),
+            new("llvmpipe", 1, OrtHardwareDeviceType.GPU, 0x10005u, 0x0000u, IsVirtual: false, GpuPhysicalKind.Cpu, "llvmpipe"),
+            new("virtual-meta", 2, OrtHardwareDeviceType.GPU, 0x1234u, 0x0001u, IsVirtual: true, GpuPhysicalKind.Unknown, null),
+            new("vgpu", 3, OrtHardwareDeviceType.GPU, 0x1AF4u, 0x1050u, IsVirtual: false, GpuPhysicalKind.Virtual, "VirtIO GPU"),
+            new("dgpu", 4, OrtHardwareDeviceType.GPU, 0x10DEu, 0x28E0u, IsVirtual: false, GpuPhysicalKind.Discrete, "NVIDIA GeForce RTX 4060"),
+        ];
+
+        var ordered = GpuDeviceSelection.OrderWebGpuDevices(devices, overrideIndex: null);
+        Assert.Equal(["dgpu", "igpu", "vgpu"], ordered.Select(d => d.Device).ToArray());
+
+        var overridden = GpuDeviceSelection.OrderWebGpuDevices(devices, overrideIndex: 2);
+        Assert.Equal(["virtual-meta", "dgpu", "igpu", "vgpu"], overridden.Select(d => d.Device).ToArray());
+    }
+
+    [Fact]
+    public void DeviceOverrideParserValidatesAndLogsInvalidValues()
+    {
+        List<string> logs = [];
+        Assert.Equal(1, GpuDeviceSelection.ParseDeviceOverride(" 1 ", "MAKO_DML_DEVICE_ID", logs.Add));
+        Assert.Empty(logs);
+
+        Assert.Null(GpuDeviceSelection.ParseDeviceOverride("-1", "MAKO_DML_DEVICE_ID", logs.Add));
+        Assert.Null(GpuDeviceSelection.ParseDeviceOverride("gpu0", "MAKO_DML_DEVICE_ID", logs.Add));
+        Assert.Equal(2, logs.Count);
+        Assert.All(logs, entry => Assert.StartsWith("MDX_DEVICE_OVERRIDE_IGNORED", entry));
+    }
+
+    [Fact]
+    public void TryOpenGpuCandidatesFallsBackToNextGpuAndThenCpu()
+    {
+        List<string> logs = [];
+        var fallbackResult = MdxSeparator.TryOpenGpuCandidates(
+            ["dgpu", "igpu"],
+            "DirectML",
+            candidate => candidate == "dgpu"
+                ? throw new InvalidOperationException("dGPU unavailable")
+                : ("igpu-session", "DirectML · Integrated", "deviceId=0"),
+            candidate => $"id={candidate}",
+            logs.Add);
+
+        Assert.NotNull(fallbackResult);
+        Assert.Equal("igpu-session", fallbackResult.Value.Session);
+        Assert.Equal("DirectML · Integrated", fallbackResult.Value.Device);
+        Assert.Equal(
+            ["MDX_PROVIDER_ATTEMPT_FAILED DirectML id=dgpu reason=InvalidOperationException", "MDX_PROVIDER DirectML deviceId=0"],
+            logs);
+
+        logs.Clear();
+        var cpuFallback = MdxSeparator.TryOpenGpuCandidates<string, string>(
+            ["dgpu", "igpu"],
+            "WebGPU",
+            _ => throw new DllNotFoundException("missing"),
+            candidate => $"id={candidate}",
+            logs.Add);
+
+        Assert.Null(cpuFallback);
+        Assert.Equal(3, logs.Count);
+        Assert.Equal("MDX_PROVIDER_FALLBACK CPU reason=DllNotFoundException", logs[^1]);
+    }
+
+    [Fact]
+    public void NativeDeviceProbesExecuteWithoutThrowing()
+    {
+        List<string> logs = [];
+        var dml = GpuDeviceSelection.EnumerateDirectMlAdapters(logs.Add);
+        var vulkan = GpuDeviceSelection.ProbeLinuxVulkanDevices(logs.Add);
+        if (!OperatingSystem.IsWindows()) Assert.Empty(dml);
+        Assert.Empty(logs);
+        Assert.NotNull(vulkan);
+    }
+
     [Theory]
     [InlineData(0.0, 2.0, null)]
     [InlineData(0.019, 2.0, null)]

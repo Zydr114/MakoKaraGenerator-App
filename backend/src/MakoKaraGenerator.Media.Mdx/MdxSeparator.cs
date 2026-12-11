@@ -164,20 +164,37 @@ public static class MdxSeparator
     {
         try
         {
-            if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            if (OperatingSystem.IsWindows())
+            {
+                int? deviceOverride = GpuDeviceSelection.ParseDeviceOverride(
+                    Environment.GetEnvironmentVariable(GpuDeviceSelection.DirectMlDeviceOverrideEnvVar),
+                    GpuDeviceSelection.DirectMlDeviceOverrideEnvVar, log);
+                var adapters = GpuDeviceSelection.EnumerateDirectMlAdapters(log);
+                var candidates = GpuDeviceSelection.OrderDirectMlAdapters(adapters, deviceOverride);
+                if (TryOpenGpuCandidates(
+                    candidates,
+                    "DirectML",
+                    candidate =>
+                    {
+                        using var gpu = Options();
+                        gpu.EnableMemoryPattern = false;
+                        gpu.ExecutionMode = ExecutionMode.ORT_SEQUENTIAL;
+                        gpu.AppendExecutionProvider_DML(candidate.AdapterIndex);
+                        var session = new InferenceSession(path, gpu);
+                        string deviceName = GpuDeviceSelection.FormatDirectMlDeviceName(candidate);
+                        return (session, deviceName, $"deviceId={candidate.AdapterIndex} name={deviceName}");
+                    },
+                    candidate => $"deviceId={candidate.AdapterIndex}",
+                    log) is { } directMl)
+                    return directMl;
+            }
+            else if (OperatingSystem.IsMacOS())
             {
                 using var gpu = Options();
-                bool isWindows = OperatingSystem.IsWindows();
-                if (isWindows)
-                {
-                    gpu.EnableMemoryPattern = false;
-                    gpu.ExecutionMode = ExecutionMode.ORT_SEQUENTIAL;
-                    gpu.AppendExecutionProvider_DML(0);
-                }
-                else gpu.AppendExecutionProvider_CoreML(CoreMLFlags.COREML_FLAG_USE_NONE);
+                gpu.AppendExecutionProvider_CoreML(CoreMLFlags.COREML_FLAG_USE_NONE);
                 var session = new InferenceSession(path, gpu);
-                log?.Invoke(isWindows ? "MDX_PROVIDER DirectML" : "MDX_PROVIDER CoreML");
-                return (session, isWindows ? "DirectML · GPU #0" : "CoreML");
+                log?.Invoke("MDX_PROVIDER CoreML");
+                return (session, "CoreML");
             }
 #if MAKO_ORT_WEBGPU
             if (OperatingSystem.IsLinux())
@@ -192,17 +209,50 @@ public static class MdxSeparator
                     }
                 }
                 string epName = WebGpuEp.GetEpName();
-                var device = env.GetEpDevices()
-                    .Where(candidate => candidate.EpName == epName)
-                    .OrderByDescending(candidate => candidate.HardwareDevice?.Type == OrtHardwareDeviceType.GPU)
-                    .FirstOrDefault() ?? throw new InvalidOperationException("No WebGPU device found.");
-                var hardware = device.HardwareDevice;
-                string name = hardware is null ? "WebGPU" : FormatWebGpuDevice(hardware.VendorId, hardware.DeviceId, hardware.Type);
-                using var sessionOptions = Options();
-                sessionOptions.AppendExecutionProvider(env, [device], new Dictionary<string, string>());
-                var session = new InferenceSession(path, sessionOptions);
-                log?.Invoke("MDX_PROVIDER WebGPU");
-                return (session, name);
+                int? deviceOverride = GpuDeviceSelection.ParseDeviceOverride(
+                    Environment.GetEnvironmentVariable(GpuDeviceSelection.WebGpuDeviceOverrideEnvVar),
+                    GpuDeviceSelection.WebGpuDeviceOverrideEnvVar, log);
+                var vulkanDevices = GpuDeviceSelection.ProbeLinuxVulkanDevices(log);
+                var epDevices = env.GetEpDevices().Where(candidate => candidate.EpName == epName).ToArray();
+                var rawCandidates = new List<WebGpuDeviceCandidate<OrtEpDevice>>(epDevices.Length);
+                for (int index = 0; index < epDevices.Length; index++)
+                {
+                    var epDevice = epDevices[index];
+                    var hardware = epDevice.HardwareDevice;
+                    uint vendorId = hardware?.VendorId ?? 0;
+                    uint deviceId = hardware?.DeviceId ?? 0;
+                    bool isVirtual = hardware?.Metadata.Entries.TryGetValue("is_virtual", out string? rawVirtual) == true
+                        && rawVirtual == "1";
+                    var vulkanMatch = GpuDeviceSelection.MatchVulkanDevice(vulkanDevices, vendorId, deviceId);
+                    rawCandidates.Add(new(
+                        epDevice,
+                        index,
+                        hardware?.Type ?? OrtHardwareDeviceType.CPU,
+                        vendorId,
+                        deviceId,
+                        isVirtual,
+                        vulkanMatch?.Kind ?? GpuPhysicalKind.Unknown,
+                        vulkanMatch?.Name));
+                }
+                var candidates = GpuDeviceSelection.OrderWebGpuDevices(rawCandidates, deviceOverride);
+                if (TryOpenGpuCandidates(
+                    candidates,
+                    "WebGPU",
+                    candidate =>
+                    {
+                        using var sessionOptions = Options();
+                        sessionOptions.AppendExecutionProvider(env, [candidate.Device],
+                            new Dictionary<string, string> { ["powerPreference"] = "high-performance" });
+                        var session = new InferenceSession(path, sessionOptions);
+                        var hardware = candidate.Device.HardwareDevice;
+                        string name = !string.IsNullOrWhiteSpace(candidate.VulkanName)
+                            ? $"WebGPU · {candidate.VulkanName}"
+                            : hardware is null ? "WebGPU" : FormatWebGpuDevice(hardware.VendorId, hardware.DeviceId, hardware.Type);
+                        return (session, name, $"index={candidate.EnumerationIndex} name={name}");
+                    },
+                    candidate => $"index={candidate.EnumerationIndex} vendor=0x{candidate.VendorId:X4} device=0x{candidate.DeviceId:X4}",
+                    log) is { } webGpu)
+                    return webGpu;
             }
 #endif
         }
@@ -211,6 +261,39 @@ public static class MdxSeparator
         using var cpu = Options();
         log?.Invoke("MDX_PROVIDER CPU");
         return (new InferenceSession(path, cpu), $"CPU ({IntraOpThreadCount} 线程)");
+    }
+
+    internal static (TResult Session, string Device)? TryOpenGpuCandidates<TCandidate, TResult>(
+        IReadOnlyList<TCandidate> candidates,
+        string providerName,
+        Func<TCandidate, (TResult Session, string Device, string Detail)> open,
+        Func<TCandidate, string> describeFailure,
+        Action<string>? log)
+    {
+        if (candidates.Count == 0)
+        {
+            log?.Invoke($"MDX_PROVIDER_FALLBACK CPU reason=No{providerName}Device");
+            return null;
+        }
+
+        Exception? lastError = null;
+        foreach (var candidate in candidates)
+        {
+            try
+            {
+                var opened = open(candidate);
+                log?.Invoke($"MDX_PROVIDER {providerName} {opened.Detail}");
+                return (opened.Session, opened.Device);
+            }
+            catch (Exception error)
+            {
+                lastError = error;
+                log?.Invoke($"MDX_PROVIDER_ATTEMPT_FAILED {providerName} {describeFailure(candidate)} reason={error.GetType().Name}");
+            }
+        }
+        if (lastError is not null)
+            log?.Invoke($"MDX_PROVIDER_FALLBACK CPU reason={lastError.GetType().Name}");
+        return null;
     }
 
     private static SessionOptions Options() => new()

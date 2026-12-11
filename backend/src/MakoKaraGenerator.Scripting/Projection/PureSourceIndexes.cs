@@ -14,26 +14,14 @@ public static class PureSourceIndexes
         EffectBinding binding, SourceSubscription subscription, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(snapshot); ArgumentNullException.ThrowIfNull(timeline); ArgumentNullException.ThrowIfNull(geometry);
-        ValidateBudget(timeline, token);
-        var scope = ResolvedSourceSubscription.Create(timeline, binding, subscription);
-        return Create(snapshot, timeline, geometry, scope, token);
-    }
-
-    internal static SourceIndexes Create(ProjectSnapshot snapshot, TimelineProjection timeline, ILineGeometryProvider geometry,
-        ResolvedSourceSubscription scope, CancellationToken token)
-    {
-        ValidateBudget(timeline, token);
-        var events = new TimelineIndex(timeline.Events.Where(scope.Matches), cancellationToken: token);
-        return new(events, new Queries(snapshot, timeline, geometry, scope, token));
-    }
-
-    private static void ValidateBudget(TimelineProjection timeline, CancellationToken token)
-    {
         token.ThrowIfCancellationRequested();
         long sourceValues = (long)timeline.Content.Branches.Length + timeline.Content.Lines.Length + timeline.Content.Tokens.Length
             + timeline.Content.Ruby.Length + timeline.Scene.Nodes.Length + timeline.Scene.Programs.Length + timeline.Scene.Clips.Length
             + timeline.Scene.LeadIns.Length + timeline.Events.Length;
         if (sourceValues > 200_000) throw new PreparedFrameException("SourceIndexBudgetExceeded", "固定源目录与事件超过二十万个源值。");
+        var scope = ResolvedSourceSubscription.Create(timeline, binding, subscription);
+        var events = new TimelineIndex(timeline.Events.Where(scope.Matches), cancellationToken: token);
+        return new(events, new Queries(snapshot, timeline, geometry, scope, token));
     }
 
     private sealed class Queries : ISourceIndexQuery

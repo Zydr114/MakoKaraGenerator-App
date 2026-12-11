@@ -15,9 +15,12 @@ const root = resolve(import.meta.dirname, '..');
 const { values } = parseArgs({ options: {
   rounds: { type: 'string', default: '3' }, port: { type: 'string', default: '5197' },
   'cdp-port': { type: 'string', default: '9257' }, project: { type: 'string' }, 'verify-canvas': { type: 'boolean', default: false },
+  'play-seconds': { type: 'string', default: '0' },
 } });
 const rounds = Number(values.rounds);
 if (!Number.isInteger(rounds) || rounds < 1 || rounds > 50) throw new Error('rounds must be 1..50');
+const playSeconds = Number(values['play-seconds']);
+if (!Number.isFinite(playSeconds) || playSeconds < 0 || playSeconds > 180) throw new Error('play-seconds must be 0..180');
 for (const port of [values.port, values['cdp-port']]) {
   if (!/^\d+$/.test(port) || Number(port) < 1024 || Number(port) > 65535) throw new Error('Invalid port');
 }
@@ -101,6 +104,16 @@ try {
     });
   })()`);
   await page.waitFor('window.__latencyEvents.length > 0', 'Initial drawn frame', 180000);
+  if (playSeconds > 0) {
+    await ui.click(page, 'button', '播放');
+    await page.waitFor(`window.__latencyEvents.some(x => x.event.timeUs >= ${Math.round(playSeconds * 1_000_000)})`,
+      'Playback target frame', (playSeconds + 60) * 1000);
+    await ui.click(page, 'button', '暂停');
+    await page.waitFor('!!document.querySelector(\'[aria-label="播放"]:not([disabled])\')', 'Playback paused', 10000);
+    await page.waitFor('performance.now() - window.__latencyEvents.at(-1).time >= 1000', 'Paused frame settled', 30000);
+  }
+  result.playback = { requestedSeconds: playSeconds,
+    lastDrawnTimeUs: await page.eval('window.__latencyEvents.at(-1)?.event.timeUs ?? null') };
   for (let i = 0; i < rounds; i++) {
     for (const target of ['appearance', 'orchestration', 'edit']) {
       const before = await page.eval('window.makoGpuPreviewAcceptance.current()');

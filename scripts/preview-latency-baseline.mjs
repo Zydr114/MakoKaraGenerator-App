@@ -1,0 +1,134 @@
+// Isolated production desktop preview latency probe. See docs/preview-latency-baseline.md.
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { join, resolve } from 'node:path';
+import { arch, platform, release } from 'node:os';
+import { parseArgs } from 'node:util';
+import { createServer } from 'node:net';
+import { connectPage, createProject } from './gpu-preview-p3.mjs';
+import { stopLauncherGracefully } from './process-identity.mjs';
+import { verifyDesktopDeployment } from './desktop-build.mjs';
+import { shell } from '../frontend/scripts/ui-query.mjs';
+
+const root = resolve(import.meta.dirname, '..');
+const { values } = parseArgs({ options: {
+  rounds: { type: 'string', default: '3' }, port: { type: 'string', default: '5197' },
+  'cdp-port': { type: 'string', default: '9257' },
+} });
+const rounds = Number(values.rounds);
+if (!Number.isInteger(rounds) || rounds < 1 || rounds > 50) throw new Error('rounds must be 1..50');
+for (const port of [values.port, values['cdp-port']]) {
+  if (!/^\d+$/.test(port) || Number(port) < 1024 || Number(port) > 65535) throw new Error('Invalid port');
+}
+const stamp = new Date().toISOString().replaceAll(/[^0-9TZ]/g, '').toLowerCase();
+const session = `latency-${stamp}-${process.pid}`;
+const out = join(root, '.local', 'preview-latency', session);
+await mkdir(out, { recursive: true, mode: 0o700 });
+const result = { schemaVersion: 1, startedAt: new Date().toISOString(), session, rounds,
+  gitHead: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
+  gitStatus: execFileSync('git', ['status', '--short'], { cwd: root, encoding: 'utf8' }).trim(),
+  environment: { platform: platform(), arch: arch(), kernel: release(), node: process.version,
+    transport: process.env.MAKO_PREVIEW_TRANSPORT ?? 'default', display: process.env.XDG_SESSION_TYPE ?? 'unknown' }, samples: [] };
+let launcher, cdp, log = '';
+try {
+  if (values.port === values['cdp-port']) throw new Error('Application and CDP ports must differ');
+  for (const port of [values.port, values['cdp-port']]) {
+    await new Promise((done, reject) => {
+      const server = createServer();
+      server.once('error', reject);
+      server.listen(Number(port), '127.0.0.1', () => server.close(done));
+    });
+  }
+  const deployment = JSON.parse(await readFile(join(root, '.local/backend-current.json'), 'utf8'));
+  await verifyDesktopDeployment(root, deployment.dist);
+  const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
+  result.deployment = { ...deployment, verified: true,
+    frontendIndexSha256: await hash(join(root, 'frontend/dist/index.html')) };
+  const rate = 16000, count = rate * 6, header = Buffer.alloc(44), body = Buffer.alloc(count * 2);
+  header.write('RIFF'); header.writeUInt32LE(36 + body.length, 4); header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(rate, 24); header.writeUInt32LE(rate * 2, 28); header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34); header.write('data', 36); header.writeUInt32LE(body.length, 40);
+  for (let i = 0; i < count; i++) body.writeInt16LE(Math.round(Math.sin(2 * Math.PI * 440 * i / rate) * 8000), i * 2);
+  const audio = join(out, 'tone.wav'), lyrics = join(out, 'lyrics.lrc');
+  await writeFile(audio, Buffer.concat([header, body]));
+  await writeFile(lyrics, '[00:00.00]预览基线\n[00:02.00]第二行歌词\n[00:04.00]第三行歌词\n');
+  launcher = spawn(process.execPath, [join(root, 'scripts/app.mjs'), 'desktop', '--session-name', session,
+    '--port', values.port, '--cdp-port', values['cdp-port']],
+  { cwd: root, env: { ...process.env, MAKO_APP_SHUTDOWN_STDIN: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
+  for (const stream of [launcher.stdout, launcher.stderr]) stream.on('data', chunk => { log += chunk; });
+  launcher.on('error', error => { log += String(error); });
+  const connection = await connectPage(Number(values['cdp-port']));
+  cdp = connection.cdp;
+  const page = connection.page;
+  await page.waitFor(shell.connected, 'Server connection', 120000);
+  await createProject(page, { audio, lyrics });
+  await page.waitFor('!!window.makoGpuPreviewAcceptance?.current()', 'Initial preview', 180000);
+  await page.eval(`(() => {
+    window.__latencyEvents = [];
+    window.makoDesktopPreview.onPreviewState(event => {
+      if (event.type === 'drawn') {
+        window.__latencyEvents.push({ event, time: performance.now() });
+        if (window.__latencyEvents.length > 4096) window.__latencyEvents.shift();
+      }
+    });
+  })()`);
+  await page.waitFor('window.__latencyEvents.length > 0', 'Initial drawn frame', 180000);
+  for (let i = 0; i < rounds; i++) {
+    for (const target of ['appearance', 'orchestration', 'edit']) {
+      const before = await page.eval('window.makoGpuPreviewAcceptance.current()');
+      await page.eval(`window.__latencyEvents = []; window.__latencyStart = undefined;`);
+      let revision;
+      if (target === 'edit') {
+        revision = await page.eval(`(async () => { window.__latencyStart = performance.now(); return (await window.makoGpuPreviewAcceptance.setBackground(${i % 2 ? 48 : 24},16,32,255)).sourceRevision; })()`);
+      } else {
+        await page.eval(`document.querySelector('.app-bar').addEventListener('click', () => { window.__latencyStart = performance.now(); }, { once: true, capture: true })`);
+        await shell.goto(page, target);
+        revision = before.source.sourceRevision;
+      }
+      await page.waitFor(`(() => { const current = window.makoGpuPreviewAcceptance?.current();
+        return current && current.source.sourceRevision === ${JSON.stringify(revision)} &&
+          (current.streamId !== ${JSON.stringify(before.streamId)} || current.inputGeneration !== ${JSON.stringify(before.inputGeneration)}) &&
+          window.__latencyEvents.some(x => x.event.streamId === current.streamId && x.event.producerEpoch === current.producerEpoch && x.event.inputGeneration === current.inputGeneration && x.time >= window.__latencyStart); })()`, `${target} matching frame`, 180000);
+      const sample = await page.eval(`(() => { const current = window.makoGpuPreviewAcceptance.current();
+        const frame = window.__latencyEvents.find(x => x.event.streamId === current.streamId && x.event.producerEpoch === current.producerEpoch && x.event.inputGeneration === current.inputGeneration && x.time >= window.__latencyStart);
+        const response = window.makoGpuPreviewAcceptance.timings().find(x => x.streamId === current.streamId && x.inputGeneration === current.inputGeneration);
+        return { start: window.__latencyStart, drawn: frame.time, frame: frame.event, current, response }; })()`);
+      result.samples.push({ round: i + 1, target, revision, previous: before, ...sample,
+        latencyMs: sample.drawn - sample.start, responseMs: sample.response ? sample.response.rendererPerformanceMs - sample.start : null });
+      console.log(`${i + 1} ${target}: ${(sample.drawn - sample.start).toFixed(1)} ms`);
+      await writeFile(join(out, 'result.json'), JSON.stringify(result, null, 2) + '\n');
+    }
+  }
+  result.summary = Object.fromEntries(['appearance', 'orchestration', 'edit'].map(target => {
+    const times = result.samples.filter(sample => sample.target === target).map(sample => sample.latencyMs).sort((a, b) => a - b);
+    const middle = Math.floor(times.length / 2);
+    const median = times.length % 2 ? times[middle] : (times[middle - 1] + times[middle]) / 2;
+    return [target, { count: times.length, minMs: times[0], medianMs: median, maxMs: times.at(-1) }];
+  }));
+  result.completed = true;
+} catch (error) {
+  result.error = error.stack ?? String(error);
+  console.error(result.error);
+  process.exitCode = 1;
+} finally {
+  if (cdp) cdp.ws.close();
+  if (launcher && launcher.exitCode === null) {
+    const exited = new Promise(done => launcher.once('exit', done));
+    stopLauncherGracefully(launcher);
+    let timeout;
+    await Promise.race([exited, new Promise(done => { timeout = setTimeout(done, 30000); })]);
+    clearTimeout(timeout);
+    result.launcherExitCode = launcher.exitCode;
+    if (launcher.exitCode !== 0) {
+      if (launcher.exitCode === null) launcher.kill('SIGTERM');
+      result.shutdownError = 'Owned launcher did not exit successfully within 30 seconds';
+      process.exitCode = 1;
+    }
+  }
+  result.finishedAt = new Date().toISOString();
+  await writeFile(join(out, 'launcher.log'), log);
+  await writeFile(join(out, 'result.json'), JSON.stringify(result, null, 2) + '\n');
+  console.log(`Results: ${out}`);
+}

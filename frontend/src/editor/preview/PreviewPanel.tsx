@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { ObservableValue } from '../../client';
 import type { PreviewStreamApi, PreviewStreamTransport, Revision } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
@@ -46,7 +47,34 @@ export interface PreviewReplacement {
  * overlay 画在画面上面（编排页的叠加层，W4 设计 §13.6），拿到正在显示的帧；replacement 换掉成片帧。
  * 桌面版按 usesGpuStream 换成 GPU 共享纹理的连续预览；浏览器里始终是静态预览。
  */
-export function PreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
+type PreviewProps = Parameters<typeof StaticPreviewPanel>[0];
+const SharedPreview = createContext<((host: HTMLElement, props: PreviewProps) => void) | null>(null);
+
+/** 保留预览组件和画布，切换编辑页面时将其移到新页面的容器。 */
+export function SharedPreviewProvider({children, active}: {children: ReactNode; active: boolean}) {
+  const [host] = useState(() => {
+    const element = document.createElement('div');
+    element.style.display = 'contents';
+    return element;
+  });
+  const [props, setProps] = useState<PreviewProps>();
+  const register = useMemo(() => (target: HTMLElement, next: PreviewProps) => {
+    if (host.parentElement !== target) target.appendChild(host);
+    setProps(next);
+  }, [host]);
+  return <SharedPreview.Provider value={register}>{children}{active && props && createPortal(<PreviewContent {...props}/>, host)}</SharedPreview.Provider>;
+}
+
+export function PreviewPanel(props: PreviewProps) {
+  const register = useContext(SharedPreview);
+  const target = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (register && target.current) register(target.current, props);
+  });
+  return register ? <div ref={target} style={{display:'contents'}}/> : <PreviewContent {...props}/>;
+}
+
+function PreviewContent(props: PreviewProps) {
   const device = useObservable(renderDevice.state$);
   useObservable(props.session.state$);
   const gpu = !!window.makoDesktopPreview && usesGpuStream(device.preference, device.backends, props.session.supports('preview.gpu-streams'));

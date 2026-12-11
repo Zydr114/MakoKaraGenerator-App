@@ -6,7 +6,7 @@ import {flushDesktopPreviewOperations, GpuPreviewController, suspendProjectPrevi
 const deferred=()=>{let resolve!:()=>void;const promise=new Promise<void>(done=>{resolve=done;});return {promise,resolve};};
 beforeEach(()=>vi.stubGlobal('window',{}));
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
-function fixture(options:{createGate?:Promise<void>;replaceGate?:Promise<void>;resizeGate?:Promise<void>;onCreate?:()=>void;onReplace?:()=>void;createError?:()=>Error|undefined;replaceFails?:()=>boolean;resizeUnknown?:boolean;resizeError?:BackendError;acceptanceEnabled?:boolean;transportFor?:(api:PreviewStreamApi)=>PreviewStreamTransport}={}){
+function fixture(options:{createGate?:Promise<void>;replaceGate?:Promise<void>;resizeGate?:Promise<void>;onCreate?:()=>void;onReplace?:()=>void;createError?:()=>Error|undefined;replaceError?:()=>Error|undefined;replaceFails?:()=>boolean;resizeUnknown?:boolean;resizeError?:BackendError;acceptanceEnabled?:boolean;transportFor?:(api:PreviewStreamApi)=>PreviewStreamTransport}={}){
   const calls:string[]=[];let nextId=0;let attached=false;
   const creates:GpuPreviewCreateInput[]=[];
   const resizes:{expectedStreamRevision:string;size:GpuPreviewStreamState['size']}[]=[];
@@ -17,7 +17,7 @@ function fixture(options:{createGate?:Promise<void>;replaceGate?:Promise<void>;r
   const state=(id:string,source:GpuPreviewStreamState['source'],generation='1',alphaMode:GpuPreviewStreamState['alphaMode']='opaque',api:PreviewStreamApi='vulkan'):GpuPreviewStreamState=>({streamId:id,streamRevision:generation,inputGeneration:generation,registrationState:'ready',source,size:{width:1280,height:720},alphaMode,textureAlphaMode:'premultiplied',api,transport:options.transportFor?.(api)??(api==='cpu'?'shm':'dma-buf'),producerEpoch:generation,poolGeneration:'1',slotCount:3,allocationBytes:4096,lastAppliedControlSeq:0});
   const client={gpuPreview:{
     create:async(input:GpuPreviewCreateInput)=>{calls.push(`create:${input.source.sourceId}`);creates.push(input);options.onCreate?.();await options.createGate;const err=options.createError?.();if(err)throw err;const next={...state(`s${++nextId}`,input.source,'1',input.alphaMode,input.api),size:input.size};streams.set(next.streamId,next);return next;},
-    replaceInput:async(id:string,input:{source:GpuPreviewStreamState['source']})=>{calls.push(`replace:${id}`);options.onReplace?.();await options.replaceGate;if(options.replaceFails?.())throw new Error('replace failed');const prev=streams.get(id)!;const next={...state(id,input.source,'2',prev.alphaMode,prev.api),size:prev.size};streams.set(id,next);return next;},
+    replaceInput:async(id:string,input:{source:GpuPreviewStreamState['source']})=>{calls.push(`replace:${id}`);options.onReplace?.();await options.replaceGate;const err=options.replaceError?.();if(err)throw err;if(options.replaceFails?.())throw new Error('replace failed');const prev=streams.get(id)!;const next={...state(id,input.source,'2',prev.alphaMode,prev.api),size:prev.size};streams.set(id,next);return next;},
     resize:async(id:string,input:typeof resizes[number])=>{
       calls.push(`resize:${id}`);resizes.push(input);await options.resizeGate;
       if(options.resizeError)throw options.resizeError;
@@ -43,6 +43,42 @@ function fixture(options:{createGate?:Promise<void>;replaceGate?:Promise<void>;r
   const samples:number[]=[];
   return {calls,creates,resizes,closes,streams,make,show,samples,playbackStates,emit:(event:DesktopPreviewEvent)=>listeners.forEach(listener=>listener(event))};
 }
+it.each(['create','replace'] as const)('converges to a revision received during a conflicting %s',async(operation)=>{
+  const gate=deferred();let fail=true;
+  const conflict=()=>fail?(fail=false,new BackendError(409,{code:'revisionConflict',field:operation==='create'?'expectedProjectRevision':'expectedRevision',message:'stale source',protocolVersion:'1'})):undefined;
+  const f=fixture(operation==='create'?{createGate:gate.promise,createError:conflict}:{replaceGate:gate.promise,replaceError:conflict});
+  const controller=f.make();
+  try{
+    f.show(controller,'1');
+    if(operation==='replace'){
+      await flushDesktopPreviewOperations();
+      f.show(controller,'2');
+    }
+    await vi.waitFor(()=>expect(f.calls).toContain(operation==='create'?'create:p1':'replace:s1'));
+    f.show(controller,'3');
+    gate.resolve();
+    await flushDesktopPreviewOperations();
+    expect([...f.streams.values()]).toHaveLength(1);
+    expect([...f.streams.values()][0]?.source.sourceRevision).toBe('3');
+    expect(f.calls).toContain('playback');
+    expect(controller.state$.get().status).not.toBe('error');
+  }finally{gate.resolve();controller.dispose();await flushDesktopPreviewOperations();}
+});
+it('waits for a newer revision after a source conflict without retrying stale input',async()=>{
+  let fail=true;
+  const f=fixture({createError:()=>fail?(fail=false,new BackendError(409,{code:'revisionConflict',field:'expectedRevision',message:'stale source',protocolVersion:'1'})):undefined});
+  const controller=f.make();
+  try{
+    f.show(controller,'1');await flushDesktopPreviewOperations();
+    expect(f.creates).toHaveLength(1);
+    expect(controller.state$.get().status).toBe('rendering');
+    f.show(controller,'1');await flushDesktopPreviewOperations();
+    expect(f.creates).toHaveLength(1);
+    f.show(controller,'2');await flushDesktopPreviewOperations();
+    expect(f.creates).toHaveLength(2);
+    expect(f.calls).toContain('playback');
+  }finally{controller.dispose();await flushDesktopPreviewOperations();}
+});
 it('requests opaque composition preview and retains mode across revision replacement and resize',async()=>{
   const f=fixture({acceptanceEnabled:true});const controller=f.make();f.show(controller);
   try{

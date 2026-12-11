@@ -54,6 +54,8 @@ public static class MdxSeparator
         int step = size / 2;
         float[] accumulation = new float[size * 2];
         double[] weights = new double[size];
+        double[] window = Enumerable.Range(0, size)
+            .Select(sample => 0.5 - 0.5 * Math.Cos(2 * Math.PI * sample / (size - 1))).ToArray();
         float[] chunk = new float[size * 2];
         float[] original = new float[step * 2];
         float[] output = new float[step * 2];
@@ -61,20 +63,59 @@ public static class MdxSeparator
         using RunOptions run = new();
         using var cancellation = token.Register(() => run.Terminate = true);
         var sw = Stopwatch.StartNew();
-        for (long start = -model.Nfft / 2; start < total; start += step)
+        long start = -model.Nfft / 2;
+        float[] spectrum = PrepareChunk(start);
+        float[]? previous = null;
+        for (; start < total; start += step)
         {
             token.ThrowIfCancellationRequested();
-            ReadSamples(mixture, start, chunk);
-            float[] spectrum = stft.Forward(chunk, token);
-            using var result = session.Run([NamedOnnxValue.CreateFromTensor(input.Key,
-                new DenseTensor<float>(spectrum, [1, 4, model.DimF, model.DimT]))], session.OutputNames, run);
-            var tensor = result[0].AsTensor<float>();
-            if (!tensor.Dimensions.SequenceEqual(new[] { 1, 4, model.DimF, model.DimT }))
-                throw new IOException("MDX-Net 输出 tensor 无效。");
-            float[] samples = stft.Inverse(tensor.ToArray(), token);
+            float[] current = spectrum;
+            Task<float[]> inference = Task.Run(() => Infer(current), token);
+            try
+            {
+                if (previous is not null) WriteChunk(start - step, previous);
+                if (start + step < total) spectrum = PrepareChunk(start + step);
+            }
+            finally
+            {
+                // Join before reusing or disposing the session, including on CPU or I/O failure.
+                previous = inference.GetAwaiter().GetResult();
+            }
+        }
+        WriteChunk(start - step, previous!);
+
+        float[] PrepareChunk(long position)
+        {
+            token.ThrowIfCancellationRequested();
+            ReadSamples(mixture, position, chunk);
+            return stft.Forward(chunk, token);
+        }
+
+        float[] Infer(float[] data)
+        {
+            int[] shape = [1, 4, model.DimF, model.DimT];
+            try
+            {
+                using var result = session.Run([NamedOnnxValue.CreateFromTensor(input.Key,
+                    new DenseTensor<float>(data, shape))], session.OutputNames, run);
+                token.ThrowIfCancellationRequested();
+                var tensor = result[0].AsTensor<float>();
+                if (!tensor.Dimensions.SequenceEqual(shape)) throw new IOException("MDX-Net 输出 tensor 无效。");
+                return tensor.ToArray();
+            }
+            catch (OnnxRuntimeException) when (token.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(token);
+            }
+        }
+
+        void WriteChunk(long start, float[] prediction)
+        {
+            token.ThrowIfCancellationRequested();
+            float[] samples = stft.Inverse(prediction, token);
             for (int sample = 0; sample < size; sample++)
             {
-                double weight = 0.5 - 0.5 * Math.Cos(2 * Math.PI * sample / (size - 1));
+                double weight = window[sample];
                 weights[sample] += weight;
                 accumulation[sample * 2] += (float)(samples[sample * 2] * weight * model.Compensation);
                 accumulation[sample * 2 + 1] += (float)(samples[sample * 2 + 1] * weight * model.Compensation);

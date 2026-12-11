@@ -1,6 +1,6 @@
 // Isolated production desktop preview latency probe. See docs/preview-latency-baseline.md.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { arch, platform, release } from 'node:os';
@@ -9,12 +9,12 @@ import { createServer } from 'node:net';
 import { connectPage, createProject } from './gpu-preview-p3.mjs';
 import { stopLauncherGracefully } from './process-identity.mjs';
 import { verifyDesktopDeployment } from './desktop-build.mjs';
-import { shell } from '../frontend/scripts/ui-query.mjs';
+import { shell, ui } from '../frontend/scripts/ui-query.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const { values } = parseArgs({ options: {
   rounds: { type: 'string', default: '3' }, port: { type: 'string', default: '5197' },
-  'cdp-port': { type: 'string', default: '9257' },
+  'cdp-port': { type: 'string', default: '9257' }, project: { type: 'string' },
 } });
 const rounds = Number(values.rounds);
 if (!Number.isInteger(rounds) || rounds < 1 || rounds > 50) throw new Error('rounds must be 1..50');
@@ -45,15 +45,26 @@ try {
   const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
   result.deployment = { ...deployment, verified: true,
     frontendIndexSha256: await hash(join(root, 'frontend/dist/index.html')) };
-  const rate = 16000, count = rate * 6, header = Buffer.alloc(44), body = Buffer.alloc(count * 2);
-  header.write('RIFF'); header.writeUInt32LE(36 + body.length, 4); header.write('WAVEfmt ', 8);
-  header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(rate, 24); header.writeUInt32LE(rate * 2, 28); header.writeUInt16LE(2, 32);
-  header.writeUInt16LE(16, 34); header.write('data', 36); header.writeUInt32LE(body.length, 40);
-  for (let i = 0; i < count; i++) body.writeInt16LE(Math.round(Math.sin(2 * Math.PI * 440 * i / rate) * 8000), i * 2);
-  const audio = join(out, 'tone.wav'), lyrics = join(out, 'lyrics.lrc');
-  await writeFile(audio, Buffer.concat([header, body]));
-  await writeFile(lyrics, '[00:00.00]预览基线\n[00:02.00]第二行歌词\n[00:04.00]第三行歌词\n');
+  let fixture, projectCopy;
+  if (values.project) {
+    const source = resolve(values.project);
+    projectCopy = join(out, 'project.mkgproj');
+    await copyFile(source, projectCopy);
+    const sourceSha256 = await hash(source), copySha256 = await hash(projectCopy);
+    if (sourceSha256 !== copySha256) throw new Error('Project copy differs from source');
+    result.project = { source, sourceSha256, copy: projectCopy, copySha256 };
+  } else {
+    const rate = 16000, count = rate * 6, header = Buffer.alloc(44), body = Buffer.alloc(count * 2);
+    header.write('RIFF'); header.writeUInt32LE(36 + body.length, 4); header.write('WAVEfmt ', 8);
+    header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);
+    header.writeUInt32LE(rate, 24); header.writeUInt32LE(rate * 2, 28); header.writeUInt16LE(2, 32);
+    header.writeUInt16LE(16, 34); header.write('data', 36); header.writeUInt32LE(body.length, 40);
+    for (let i = 0; i < count; i++) body.writeInt16LE(Math.round(Math.sin(2 * Math.PI * 440 * i / rate) * 8000), i * 2);
+    const audio = join(out, 'tone.wav'), lyrics = join(out, 'lyrics.lrc');
+    await writeFile(audio, Buffer.concat([header, body]));
+    await writeFile(lyrics, '[00:00.00]预览基线\n[00:02.00]第二行歌词\n[00:04.00]第三行歌词\n');
+    fixture = { audio, lyrics };
+  }
   launcher = spawn(process.execPath, [join(root, 'scripts/app.mjs'), 'desktop', '--session-name', session,
     '--port', values.port, '--cdp-port', values['cdp-port']],
   { cwd: root, env: { ...process.env, MAKO_APP_SHUTDOWN_STDIN: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -63,7 +74,22 @@ try {
   cdp = connection.cdp;
   const page = connection.page;
   await page.waitFor(shell.connected, 'Server connection', 120000);
-  await createProject(page, { audio, lyrics });
+  if (projectCopy) {
+    await page.waitFor('!!document.querySelector(".home")', 'Project home', 120000);
+    await page.eval(`(() => { const input = document.createElement('input'); input.type = 'file'; input.id = '__latencyProject'; document.body.append(input); })()`);
+    const { root: documentRoot } = await page.send('DOM.getDocument', { depth: -1 });
+    const { nodeId } = await page.send('DOM.querySelector', { nodeId: documentRoot.nodeId, selector: '#__latencyProject' });
+    await page.send('DOM.setFileInputFiles', { nodeId, files: [projectCopy] });
+    await page.eval(`(() => { const input = document.getElementById('__latencyProject'); const transfer = new DataTransfer(); transfer.items.add(input.files[0]); document.querySelector('.home').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: transfer })); input.remove(); })()`);
+    await page.waitFor(shell.projectOpen, 'Open project copy', 180000);
+    await shell.goto(page, 'orchestration');
+    await ui.click(page, 'button', '（渲染设备）', { partial: true, scope: '.app-bar' });
+    await ui.click(page, 'menuitem', 'GPU', { scope: '.render-device-menu', timeout: 120000 });
+    await ui.wait(page, 'select', 'GPU 预览规格', { what: 'Production GPU preview', timeout: 180000 });
+    await page.waitFor(`!!document.querySelector('[aria-label="播放"]:not([disabled])')`, 'Audio ready', 180000);
+  } else {
+    await createProject(page, fixture);
+  }
   await page.waitFor('!!window.makoGpuPreviewAcceptance?.current()', 'Initial preview', 180000);
   await page.eval(`(() => {
     window.__latencyEvents = [];

@@ -13,6 +13,12 @@ node scripts/preview-latency-baseline.mjs --rounds 5
 
 默认使用应用端口 5197 和 CDP 端口 9257。端口被占用时可指定 `--port 5198 --cdp-port 9258`，轮数可设为 1 至 50。脚本检查端口可用性，使用独立会话名、后端 profile 和 Electron profile，完成后请求关闭自己启动的进程。运行时不要操作测试窗口。脚本生成 6 秒单声道音频和三行歌词，每轮依次切到外观、切到编排、通过验收入口修改背景色。首次建工程与首次预览作为预热。
 
+也可指定已有的单文件工程，脚本复制工程到结果目录并校验原件与副本的 SHA-256，再通过桌面打开流程载入副本。编辑只作用于副本对应的会话，工程内容和预览规格应在分析结果时一并记录。
+
+```bash
+node scripts/preview-latency-baseline.mjs --rounds 5 --project '/path/to/project.mkgproj'
+```
+
 结果位于 `.local/preview-latency/<session>/result.json`，同目录有输入文件和 `launcher.log`。失败时仍会写入已完成样本和错误。`completed` 表示全部轮次完成，`launcherExitCode` 记录启动器退出状态，`summary` 给出各操作的样本数、最小值、中位数和最大值。结果包含 Git HEAD、工作区状态、系统信息、部署路径、GPU 部署清单和前端入口哈希。执行前桌面部署经过完整性校验。比较时应记录机器、显示会话、图形驱动、传输方式、并发负载及构建状态，并保持工程、规格和环境一致。
 
 ## 计时与判定

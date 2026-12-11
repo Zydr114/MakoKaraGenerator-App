@@ -45,7 +45,7 @@ function fixture(options:{createGate?:Promise<void>;replaceGate?:Promise<void>;r
 }
 it.each(['create','replace'] as const)('converges to a revision received during a conflicting %s',async(operation)=>{
   const gate=deferred();let fail=true;
-  const conflict=()=>fail?(fail=false,new BackendError(409,{code:'revisionConflict',field:'expectedRevision',message:'stale source',protocolVersion:'1'})):undefined;
+  const conflict=()=>fail?(fail=false,new BackendError(409,{code:'revisionConflict',field:operation==='create'?'expectedProjectRevision':'expectedRevision',message:'stale source',protocolVersion:'1'})):undefined;
   const f=fixture(operation==='create'?{createGate:gate.promise,createError:conflict}:{replaceGate:gate.promise,replaceError:conflict});
   const controller=f.make();
   try{

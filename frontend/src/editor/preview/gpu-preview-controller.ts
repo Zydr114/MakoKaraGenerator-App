@@ -331,7 +331,7 @@ export class GpuPreviewController {
             this.applyErrorState(error instanceof QuarantinedStreamError?error.message:new QuarantinedStreamError(error.failureCode).message);
             return;
           }
-          if(error instanceof BackendError&&error.code==='revisionConflict'&&error.field==='expectedRevision'&&sourceRevision!==undefined&&!this.disposed&&this.enabled){
+          if(error instanceof BackendError&&error.code==='revisionConflict'&&(error.field==='expectedRevision'||error.field==='expectedProjectRevision')&&sourceRevision!==undefined&&!this.disposed&&this.enabled){
             // A replacement may have stopped the old generation before registration failed.
             // Reconcile before using the latest project revision, including when it arrived
             // while the rejected request was still in flight.

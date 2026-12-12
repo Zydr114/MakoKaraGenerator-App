@@ -365,6 +365,14 @@
   cursor: pointer;
 }
 
+/* 相邻拉丁词元之间没有歌词空白时，音节共用一个词的外侧留白。 */
+.stage-tok.is-latin:has(+ .stage-tok.is-latin) {
+  padding-right: 0;
+  margin-right: -8px;
+}
+.stage-tok.is-latin + .stage-tok.is-latin { padding-left: 0; }
+.stage-tok.is-latin .st-base { letter-spacing: 0; }
+
 .stage-tok.kind-content:hover {
   background: color-mix(in srgb, var(--stage-ink) 7%, transparent);
 }

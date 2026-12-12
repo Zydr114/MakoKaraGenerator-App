@@ -47,6 +47,7 @@ import { StatusBar } from './StatusBar';
 import { WorkLayout } from './WorkLayout';
 
 import { BeatRecorder } from '../lyrics/beat-recorder';
+import { TapFeedback } from '../audio/tap-feedback';
 import { AnalysisRun, languageFor, type Language } from '../phonetics/singing';
 
 /**
@@ -91,6 +92,11 @@ export function Workspace(props: {
   const stageRootRef = useRef<HTMLDivElement | null>(null);
   const recorder = useMemo(() => new BeatRecorder(session, setOpenBeat), [session]);
   const clearOpenBeat = recorder.clear;
+  const feedback = useMemo(() => new TapFeedback(), []);
+  useEffect(() => {
+    if (prefs.sound) feedback.prepare();
+    return () => feedback.dispose();
+  }, [feedback, prefs.sound]);
   useEffect(() => {
     const unsubscribe = session.state$.subscribe(recorder.observe);
     return () => { unsubscribe(); recorder.reset(); };
@@ -399,6 +405,7 @@ export function Workspace(props: {
 
   // Mode M1 global keyboard state machine.
   useLyricsKeymap({
+    feedback,
     session,
     audio,
     mode,
@@ -512,6 +519,7 @@ export function Workspace(props: {
             selectedLine={selectedLine}
             dictStatus={dictStatus}
             furiganaBusy={furiganaBusy}
+            feedback={feedback}
             languages={languages}
             onLanguage={(key, value) => setLanguages(prev => ({ ...prev, [key]: value }))}
             onSplit={smartSplit}
@@ -647,6 +655,7 @@ export function Workspace(props: {
  * - 通用：Q/W 调速、Z/X 快退/快进、F2 原地注音浮窗、[ / ] 拆合注音拍点。
  */
 function useLyricsKeymap(options: {
+  feedback: TapFeedback;
   session: EditorSession;
   audio: AudioController | null;
   mode: LyricsWorkMode;
@@ -723,7 +732,8 @@ function useLyricsKeymap(options: {
             return;
           }
           const time = applyTagOffsetUs(audio.keyTimeUs(event.timeStamp), prefs.tagOffsetMs, audio.audibleRate || audio.state.rate);
-          recorder.tap(intent.kind === 'strikeBeat' ? 'strike' : 'close', time);
+          const kind = intent.kind === 'strikeBeat' ? 'strike' : 'close';
+          if (recorder.tap(kind, time) && prefs.sound) latest.current.feedback.play(prefs[kind], prefs.volume);
           return;
         }
         case 'undoBeat': {

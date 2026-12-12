@@ -11,7 +11,8 @@ import type { DictCacheStatus } from '../phonetics/dict-store';
 import type { ScrollMode, TimingPreferences } from '../phonetics/timing-preferences';
 import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
-import { Segmented, Switch } from '../ui/choices';
+import { Segmented, SliderField, Switch } from '../ui/choices';
+import { tones, type TapFeedback } from '../audio/tap-feedback';
 import { Dialog } from '../ui/Dialog';
 import { NumberField, Select, TextField } from '../ui/fields';
 import { useObservableSelector } from '../ui/hooks';
@@ -57,6 +58,7 @@ export function LyricsToolbar(props: {
   onLanguage: (key: string, value: Language) => void;
   onSplit: (scope: 'line' | 'branch') => void;
   prefs: TimingPreferences;
+  feedback: TapFeedback;
   onUpdatePrefs: (patch: Partial<TimingPreferences>) => void;
   onAutoFurigana: (scope: 'line' | 'branch') => void;
   onOpenDictManager: () => void;
@@ -360,6 +362,18 @@ export function LyricsToolbar(props: {
             <Button variant="tonal" icon="schedule" onPress={() => { setPrefsOpen(false); setCalibrating(true); }}>
               按键延迟校准 · {prefs.tagOffsetMs} ms
             </Button>
+            <Switch label="打轴按键音" checked={prefs.sound} onChange={sound => onUpdatePrefs({ sound })} />
+            {prefs.sound && <>
+              <SliderField label="音量" value={prefs.volume} min={0} max={100} step={1} format={v => `${v}%`} onCommit={volume => onUpdatePrefs({ volume })} />
+              {(['strike', 'close'] as const).map(kind => {
+                const label = kind === 'strike' ? '开拍' : '收尾';
+                return <div className="lt-fs-presets" key={kind}>
+                  <Select size="sm" label={label} labelPlacement="side" value={prefs[kind]} options={tones}
+                    onChange={tone => onUpdatePrefs({ [kind]:tone })} />
+                  <IconButton size="sm" icon="play_arrow" label={`试听${label}`} onPress={() => props.feedback.play(prefs[kind], prefs.volume)} />
+                </div>;
+              })}
+            </>}
             <Switch
               label="打开注音框（F2）时暂停播放"
               checked={prefs.pauseOnRubyPopover}

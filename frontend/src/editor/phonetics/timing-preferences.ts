@@ -1,6 +1,7 @@
 // 本地持久化的打轴与注音偏好设置：按键延迟补偿、画布字号、F2 暂停策略、长音/拨音合并与键位重绑。
 
 import { singingDefaults, type SingingRules } from './mora-splitter';
+import { tones, type Tone } from '../audio/tap-feedback';
 
 export type TimingActionId =
   | 'togglePlay'
@@ -23,6 +24,10 @@ export type TimingActionId =
 export type ScrollMode = 'follow' | 'lock' | 'free';
 
 export interface TimingPreferences {
+  sound: boolean;
+  volume: number;
+  strike: Tone;
+  close: Tone;
   offsets: { name: string; ms: number }[];
   groupKana: boolean;
   englishSyllables: boolean;
@@ -45,6 +50,7 @@ export interface TimingPreferences {
 }
 
 export const DEFAULT_TIMING_PREFERENCES: TimingPreferences = {
+  sound: false, volume: 45, strike: 'wood', close: 'bell',
   offsets: [],
   groupKana: true,
   englishSyllables: false,
@@ -102,6 +108,10 @@ function sanitize(raw: Partial<TimingPreferences>): TimingPreferences {
     offsets: Array.isArray(raw.offsets) ? raw.offsets.filter(p => typeof p?.name === 'string' && p.name.trim() && Number.isFinite(p.ms))
       .map(p => ({ name:p.name, ms:clampTagOffsetMs(p.ms) })) : [],
     englishSyllables: raw.englishSyllables === true,
+    sound: raw.sound === true,
+    volume: Number.isFinite(raw.volume) ? Math.min(100, Math.max(0, raw.volume!)) : 45,
+    strike: tones.find(t => t.value === raw.strike)?.value ?? 'wood',
+    close: tones.find(t => t.value === raw.close)?.value ?? 'bell',
     replayLeadMs: Number.isFinite(raw.replayLeadMs) ? Math.max(0, Math.min(10000, Math.round(raw.replayLeadMs!))) : 3000,
     tagOffsetMs: clampTagOffsetMs(typeof raw.tagOffsetMs === 'number' ? raw.tagOffsetMs : DEFAULT_TIMING_PREFERENCES.tagOffsetMs),
     stageFontSize: clampStageFontSize(

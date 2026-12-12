@@ -6,6 +6,8 @@
 // - 通过 Web Worker 懒加载 @patdx/kuromoji，主线程零阻塞。
 
 import type { ProjectEditCommand } from '../../protocol';
+import { alignReading, type Readings } from './reading';
+import { lineHasChildTiming } from '../lyrics/timing-keymap';
 import type { EditorLine } from '../model/lyrics';
 import { rubyOf } from '../model/ruby-segments';
 import { containsKanji } from '../model/token-semantics';
@@ -341,7 +343,7 @@ export function buildFuriganaRubyEdits(
   const edits: Extract<ProjectEditCommand, { type: 'lyrics.setRubySegments' }>[] = [];
   for (const { line, plan } of plans) {
     const fresh = freshById.get(line.id);
-    if (!fresh || rejectedResplits.has(line.id) || fresh.text !== line.text || !matchesFuriganaTokens(fresh, plan)) continue;
+    if (!fresh || lineHasChildTiming(fresh) || fresh.branchId !== line.branchId || rejectedResplits.has(line.id) || fresh.text !== line.text || !matchesFuriganaTokens(fresh, plan)) continue;
     for (const [index, segments] of plan.rubyByTokenIndex) {
       const token = fresh.tokens[index];
       if (!token || segments.length === 0) continue;
@@ -415,9 +417,11 @@ export class JapaneseFuriganaService {
     }
 
     let morphemeList: FuriganaWorkerMorpheme[][] = [];
+    let readings: Readings = {};
     if (textsToTokenize.length > 0) {
       const res = await this.request({ type: 'tokenize', texts: textsToTokenize });
       morphemeList = res.tokensList ?? [];
+      readings = res.readings ?? {};
     }
 
     let cursor = 0;
@@ -434,7 +438,9 @@ export class JapaneseFuriganaService {
         } else if (part.text) {
           const morphemes = morphemeList[cursor++] ?? [];
           for (const m of morphemes) {
-            spans.push(...stripOkurigana(m.surface_form, m.reading, options));
+            for (const span of stripOkurigana(m.surface_form, m.reading, options)) {
+              spans.push(...alignReading(span, readings, options));
+            }
           }
         }
       }

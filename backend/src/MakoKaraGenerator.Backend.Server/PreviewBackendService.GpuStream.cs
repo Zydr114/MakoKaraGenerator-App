@@ -121,10 +121,10 @@ internal sealed partial class PreviewBackendService
                 var backend = await PrepareRenderBackendAsync(renderBackend).ConfigureAwait(false);
                 if (!backend.Accepted) return BackendOperationResult<GpuPreviewStreamState>.Rejected(backend.Error!);
             }
-            var trace = PreviewStageTrace.Start();
+            var trace = PreviewStageTrace.Start("create");
             var capture = await CaptureAsync(client, request.Source, renderBackend,
                 request.AlphaMode == PreviewAlphaMode.Straight).ConfigureAwait(false);
-            trace?.Mark("capture");
+            trace?.Mark("capture", code: capture.Error?.FailureCode ?? capture.Error?.Code.ToString());
             if (capture.Error is not null) return BackendOperationResult<GpuPreviewStreamState>.Rejected(capture.Error);
             BackendPreviewPinnedInput input = capture.Input!;
             GpuStreamWorkerSession? worker = null;
@@ -154,6 +154,7 @@ internal sealed partial class PreviewBackendService
                     published = true;
                     return BackendOperationResult<GpuPreviewStreamState>.Success(state);
                 }).ConfigureAwait(false);
+                trace?.Mark("registration", code: result.Error?.FailureCode ?? result.Error?.Code.ToString());
                 return result;
             }
             catch (GpuStreamOpenCleanupException failure)
@@ -168,6 +169,7 @@ internal sealed partial class PreviewBackendService
             }
             catch (Exception error) when (TryMapGpuStreamException("CREATE", error, _shutdown.IsCancellationRequested, out BackendErrorResponse? mapped))
             {
+                trace?.Mark("failed", code: mapped?.FailureCode ?? error.GetType().Name);
                 return BackendOperationResult<GpuPreviewStreamState>.Rejected(mapped!);
             }
             finally
@@ -359,7 +361,7 @@ internal sealed partial class PreviewBackendService
             return BackendOperationResult<GpuPreviewStreamState>.Rejected(new(
                 BackendErrorCode.PreviewUnavailable, error.Message, "api", FailureCode: "GpuPreviewUnsupportedPlatform"));
         }
-        var trace = PreviewStageTrace.Start();
+        var trace = PreviewStageTrace.Start(source is null ? "resize" : "replace");
         var captured = await CaptureAsync(client, source ?? old.Source, renderBackend,
             old.AlphaMode == PreviewAlphaMode.Straight, source?.Kind == "project" && source.SourceId == old.Source.SourceId &&
                 Environment.GetEnvironmentVariable("MAKO_PREVIEW_FULL_INPUT") != "1"
@@ -450,6 +452,7 @@ internal sealed partial class PreviewBackendService
         catch (Exception error) when (TryMapGpuStreamException("CHANGE", error, _shutdown.IsCancellationRequested, out BackendErrorResponse? mapped))
         {
             changeFailureCode = mapped!.FailureCode ?? changeFailureCode;
+            trace?.Mark("failed", code: changeFailureCode);
             return BackendOperationResult<GpuPreviewStreamState>.Rejected(mapped!);
         }
         finally

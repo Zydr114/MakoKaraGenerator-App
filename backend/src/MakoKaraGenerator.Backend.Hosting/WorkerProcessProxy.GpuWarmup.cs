@@ -17,6 +17,17 @@ public sealed partial class WorkerProcessProxy
     {
         if (_options.RenderBackend != "gpu" || !_options.EnableGpuPreview)
             throw new InvalidOperationException("GPU 预热只允许显式 GPU preview Worker。");
+        var trace = PreviewStageTrace.Start("warmup");
+        try { return await WarmGpuCoreAsync(trace, token).ConfigureAwait(false); }
+        catch (Exception error)
+        {
+            trace?.Mark("failed", code: error is WorkerProtocolException failure ? failure.Code : error.GetType().Name);
+            throw;
+        }
+    }
+
+    private async Task<GpuWorkerWarmupResult> WarmGpuCoreAsync(PreviewStageTrace? trace, CancellationToken token)
+    {
         ScriptReferenceIdentity? references = null;
         await GetPackageCapabilitiesCoreAsync(TimeSpan.FromSeconds(20), validation: false,
             token, runtimeInput: true, verifiedReferences: value => references = value).ConfigureAwait(false);
@@ -35,6 +46,7 @@ public sealed partial class WorkerProcessProxy
         finally { _lifecycleGate.Release(); }
         if (references is null)
             throw new WorkerProtocolException("GPU 预热缺少当前参考集核验。", GpuWorkerWarmupContract.FailureCode);
+        trace?.Mark("capabilities", identity.ProcessId);
         var expected = new GpuWorkerWarmupIdentity(1, references.Identity, references.Count,
             references.SdkIdentity, ScriptCompilationIdentity.CurrentEngineIdentity);
         byte[] payload = GpuWorkerWarmupContract.EncodeRequest(expected);
@@ -60,6 +72,7 @@ public sealed partial class WorkerProcessProxy
             _gpuWarmupProcess = process; GpuWarmupProcessIdentity = identity; GpuWarmup = warmed;
         }
         finally { _lifecycleGate.Release(); }
+        trace?.Mark("ready", identity.ProcessId);
         return warmed!;
     }
 

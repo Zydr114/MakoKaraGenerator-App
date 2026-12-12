@@ -104,8 +104,14 @@ public sealed class AudioModelStore
             token.ThrowIfCancellationRequested();
             // Concurrent identical imports may safely converge on the same immutable content.
             ProjectDirectoryHandles.EnsurePathHasNoLinks(target);
-            try { File.Move(temporary, target, overwrite: true); }
-            catch (IOException) when (File.Exists(target)) { await VerifyAsync(model, token).ConfigureAwait(false); }
+            bool verifyExisting = false;
+            lock (_gate)
+            {
+                try { File.Move(temporary, target, overwrite: true); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException && File.Exists(target))
+                { verifyExisting = true; }
+            }
+            if (verifyExisting) await VerifyAsync(model, token).ConfigureAwait(false);
             return new(model, true, new FileInfo(target).Length);
         }
         finally { File.Delete(temporary); }

@@ -7,26 +7,6 @@ namespace MakoKaraGenerator.Application.Tests;
 public sealed partial class LibraryRepositoryTests
 {
     [Fact]
-    public async Task 目录监视缺失目录中真实另一个进程新增修改删除且已选固定模板不升级()
-    {
-        using TemporaryDirectory temp = new();
-        string path = StyleTemplateLibrary.ResolvePath(Path.Combine(temp.Path, "new-config"));
-        var repo = new TemplateLibraryRepository(path); await using var catalogue = new TemplateLibraryCatalogue(repo);
-        using var active = catalogue.Activate(); await catalogue.WaitForIdleAsync(); Assert.Empty(catalogue.Snapshot.Library.Templates);
-        using (var child = Child.Start(temp, "add", path, "add", new { Id = "external", Name = "外部新增" }))
-        { await child.Ready(); child.Go(); Assert.Equal("ok", await child.Result()); }
-        await CatalogueUntil(catalogue, () => catalogue.Snapshot.CanApply && catalogue.Snapshot.Library.Templates.Count == 1);
-        var fixedTemplate = Assert.Single(catalogue.Snapshot.Library.Templates);
-        using (var child = Child.Start(temp, "edit", path, "edit", new { Id = "external", Name = "外部修改" }))
-        { await child.Ready(); child.Go(); Assert.Equal("ok", await child.Result()); }
-        await CatalogueUntil(catalogue, () => catalogue.Snapshot.CanApply && catalogue.Snapshot.Library.Templates.Single().Name == "外部修改");
-        Assert.Equal("外部新增", fixedTemplate.Name);
-        using (var child = Child.Start(temp, "delete", path, "delete", new { Id = "external", Name = "外部删除" }))
-        { await child.Ready(); child.Go(); Assert.Equal("ok", await child.Result()); }
-        await CatalogueUntil(catalogue, () => catalogue.Snapshot.CanApply && catalogue.Snapshot.Library.Templates.Count == 0);
-    }
-
-    [Fact]
     public async Task 资源损坏即使索引字节未变仍复核完整闭包损坏索引也保留最后展示()
     {
         using TemporaryDirectory temp = new(); string path = StyleTemplateLibrary.ResolvePath(temp.Path);

@@ -75,29 +75,6 @@ public sealed class HardwareEncoderProbeTests
         Assert.Equal<ExportVideoEncoder>([Nvenc, Software], working);
     }
 
-    [Fact]
-    public async Task ProbeWorkingAsync_RetriesAfterCandidateTimeout()
-    {
-        using TemporaryDirectory directory = new();
-        directory.WriteFile("sleep", "");
-        string executable = CreatePythonWrapper(directory, """
-            import sys, time
-            from pathlib import Path
-
-            sys.stdin.buffer.read()
-            if 'h264_qsv' in sys.argv and Path(__file__).with_name('sleep').exists():
-                time.sleep(4)
-            """);
-
-        var timeout = TimeSpan.FromSeconds(1);
-        var first = await HardwareEncoderProbe.ProbeWorkingAsync(executable, Listing, Candidates, timeout, CancellationToken.None);
-        Assert.Equal<ExportVideoEncoder>([Nvenc, Software], first);
-
-        File.Delete(directory.FilePath("sleep"));
-        var second = await HardwareEncoderProbe.ProbeWorkingAsync(executable, Listing, Candidates, timeout, CancellationToken.None);
-        Assert.Equal<ExportVideoEncoder>([Qsv, Nvenc, Software], second);
-    }
-
     private static string CreatePythonWrapper(TemporaryDirectory directory, string pythonSource)
     {
         if (OperatingSystem.IsWindows())

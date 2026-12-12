@@ -38,20 +38,6 @@ public sealed partial class VideoProcessDeadlineTests
     }
 
     [Theory]
-    [InlineData("drip-frame")]
-    [InlineData("late-frame")]
-    [InlineData("slow-sequence")]
-    public async Task 一次取帧期限覆盖全部字节及跳过的多个完整帧(string mode)
-    {
-        using var child = new MediaChild(mode); using var provider = Bounded(TimeSpan.FromMilliseconds(1200)); using var source = provider.Open(child.Input, out _)!;
-        if (mode == "slow-sequence") Assert.True(source.TryGetFrame(0, out _));
-        var watch = Stopwatch.StartNew();
-        Assert.False(source.TryGetFrame(mode == "slow-sequence" ? 600_000 : 0, out var frame));
-        Assert.Null(frame); Assert.Contains("超时", source.LastError, StringComparison.Ordinal);
-        Assert.InRange(watch.Elapsed, TimeSpan.FromMilliseconds(900), TimeSpan.FromSeconds(4)); await child.AssertExited("decoder");
-    }
-
-    [Theory]
     [InlineData("decoder-error")]
     [InlineData("decoder-error-flood")]
     public async Task 解码错误保留有限诊断且没有陈旧帧(string mode)

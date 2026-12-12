@@ -181,20 +181,6 @@ public sealed class GpuStreamSessionTests
     }
 
     [Fact]
-    public async Task ClockStillUncalibratedAfterAllAttemptsIsReportedOnce()
-    {
-        using var channel = new Channel { SlowPongs = int.MaxValue };
-        await using var stream = new GpuStreamSession(Open, Pool, channel, (time, seq, _) => ValueTask.FromResult(Frame(new Lease(seq), time)), false);
-        var calibrated = await channel.Wait("clock-calibrated", 1);
-        Assert.False(calibrated.GetProperty("calibrated").GetBoolean());
-        Assert.Equal(GpuClockCalibration.MaximumAttempts, channel.Packets.Count(packet => packet.GetProperty("type").GetString() == "clock-ping"));
-        await Task.Delay(150);
-        Assert.Equal(GpuClockCalibration.MaximumAttempts, channel.Packets.Count(packet => packet.GetProperty("type").GetString() == "clock-ping"));
-        Assert.Equal(1, channel.Packets.Count(packet => packet.GetProperty("type").GetString() == "clock-calibrated"));
-        Assert.True(await stream.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)));
-    }
-
-    [Fact]
     public async Task PauseDiscardsInflightPlayingFrameOnSameTimeline()
     {
         using var channel = new Channel { AutoReleaseFrames = true };

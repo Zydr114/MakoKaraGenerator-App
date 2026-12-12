@@ -29,6 +29,25 @@ internal sealed class ProjectRuntimeInput : IDisposable
     internal ReadOnlyMemory<byte> Source { get; }
     internal IScriptCompilationService Compiler { get; }
 
+    internal sealed record PreviewBasis(ProjectSnapshot Snapshot, string Profile, ReadOnlyMemory<byte> Bytes,
+        IScriptCompilationService Compiler)
+    {
+        internal async Task<ProjectRuntimeInput> RecolorAsync(RgbaColor color, string? expectedHash, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var bytes = ProjectRuntimeInputCodec.RecolorPreview(Bytes.Span, color, out var media);
+            if (bytes == null || WorkerProtocol.ComputeSha256(bytes) != expectedHash)
+                throw new WorkerProtocolException("Preview delta source mismatch.", "ProjectRuntimeSourceMismatch");
+            var next = Snapshot with { Composition = Snapshot.Composition with { BackgroundColor = color }, MediaFeatureInput = media };
+            var binding = media == null ? null : await MediaBindingOwner.OpenAsync(next, media, null, token).ConfigureAwait(false);
+            return new(next, Profile, null, bytes, Compiler, binding);
+        }
+    }
+
+    internal PreviewBasis? CapturePreviewBasis() => _grant == null && Snapshot.Background == BackgroundSource.Color &&
+        !ProjectRuntimeInputCodec.RequiresPackagePreparation(Snapshot) && Snapshot.MediaFeatureInput is null or MediaFeatureInput.AvailableSolid
+        ? new(Snapshot, SourceProfile, Source, Compiler) : null;
+
     internal static async Task<ProjectRuntimeInput> OpenAsync(ReadOnlyMemory<byte> bytes, CancellationToken token,
         IScriptCompilationService? fixedCompiler = null)
     {

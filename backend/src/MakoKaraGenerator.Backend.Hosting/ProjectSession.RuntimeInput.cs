@@ -21,6 +21,7 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
     /// <summary>完整私有Worker输入。</summary>
     public ReadOnlyMemory<byte> SourceBytes { get; }
     internal string? PreviewBaseHash { get; init; }
+    public bool IsPreviewDelta => PreviewBaseHash != null;
     /// <summary>固定媒体私有授权，无背景时为空。</summary>
     public ProjectRuntimeBackgroundGrant? Grant { get; }
     /// <summary>

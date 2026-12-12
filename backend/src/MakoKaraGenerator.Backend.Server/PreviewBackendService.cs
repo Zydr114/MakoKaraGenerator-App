@@ -396,7 +396,8 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
             string profile = prepared.SourceProfile;
             if (RuntimeInfo.SourceProfiles is not null && !RuntimeInfo.SourceProfiles.Contains(profile, StringComparer.Ordinal))
                 return new(null, new(BackendErrorCode.PreviewUnavailable, "当前预览部署未公布所选来源能力。", "worker", FailureCode: "WorkerRuntimeInputProfileMismatch"));
-            if (captured.Input!.Factory is IBackendPreviewProfileCapability capability
+            // A delta has the same profile as its admitted basis. Recheck on the actual bound worker before open.
+            if (!prepared.IsPreviewDelta && captured.Input!.Factory is IBackendPreviewProfileCapability capability
                 && await capability.EnsureProfileAsync(profile).ConfigureAwait(false) is { } capabilityError)
                 return new(null, capabilityError);
             IRenderFrameSessionFactory fixedFactory = captured.Input.Factory;

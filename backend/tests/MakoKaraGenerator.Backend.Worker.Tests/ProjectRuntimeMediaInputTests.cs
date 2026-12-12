@@ -18,6 +18,36 @@ namespace MakoKaraGenerator.Backend.Worker.Tests;
 public sealed class ProjectRuntimeMediaInputTests
 {
     [Fact]
+    public async Task RecolorRebindsMediaAndMatchesFullPixels()
+    {
+        var (_, basis, input) = await SolidMediaInputAsync();
+        var compiler = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
+        var token = CancellationToken.None;
+        var original = ProjectRuntimeInputCodec.Encode(basis with { MediaFeatureInput = input }, null);
+        using var prior = await ProjectRuntimeInput.OpenAsync(original, token, compiler);
+        var cache = Assert.IsType<ProjectRuntimeInput.PreviewBasis>(prior.CapturePreviewBasis());
+        var color = new RgbaColor(18, 219, 76);
+        var solid = MediaFeatureInput.CreateAvailableSolid(input.Context, MediaFeatureSolidSource.Create(
+            input.Context.RequestedProfile, ProjectRuntimeMediaOutputs.Linear(color)));
+        var bytes = ProjectRuntimeInputCodec.Encode(basis with { MediaFeatureInput = solid,
+            Composition = basis.Composition with { BackgroundColor = color } }, null);
+        await Assert.ThrowsAsync<WorkerProtocolException>(() => cache.RecolorAsync(color, WorkerProtocol.ComputeSha256(original), token));
+        using var delta = await cache.RecolorAsync(color, WorkerProtocol.ComputeSha256(bytes), token);
+        using var full = await ProjectRuntimeInput.OpenAsync(bytes, token, compiler);
+        Assert.NotEqual(input.InputRevision, delta.Snapshot.MediaFeatureInput!.InputRevision);
+        Assert.Equal(solid.InputRevision, delta.Snapshot.MediaFeatureInput.InputRevision);
+        Assert.Equal(await Pixels(full), await Pixels(delta));
+
+        static async Task<byte[]> Pixels(ProjectRuntimeInput runtime)
+        {
+            await using var session = await runtime.CreateFactory(renderBackend: "vulkan").CreateAsync(runtime.Snapshot);
+            using var frame = await session.RenderAsync(RenderRequest.At(runtime.Snapshot, 200_000));
+            Assert.False(frame.DiagnosticSnapshot.HasError);
+            return frame.PixelMemory.ToArray();
+        }
+    }
+
+    [Fact]
     public async Task 运行输入携带纯色媒体输入时Worker创建绑定并求值()
     {
         var (_, basis, input) = await SolidMediaInputAsync();

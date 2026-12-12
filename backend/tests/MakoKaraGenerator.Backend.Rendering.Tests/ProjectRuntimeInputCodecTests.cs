@@ -9,6 +9,20 @@ namespace MakoKaraGenerator.Backend.Rendering.Tests;
 public sealed class ProjectRuntimeInputCodecTests
 {
     [Fact]
+    public void PreviewDeltaRequiresExactSessionSourceAndGeneration()
+    {
+        var session = Guid.NewGuid();
+        var hash = new string('a', 64);
+        var color = new RgbaColor(9, 33, 131, 75);
+        byte[] payload = PreviewColorDelta.Encode(session, hash, 17, color);
+        Assert.Equal(color, PreviewColorDelta.Decode(payload, session, hash, 17));
+        Assert.Throws<Contracts.WorkerProtocolException>(() => PreviewColorDelta.Decode(payload, Guid.NewGuid(), hash, 17));
+        Assert.Throws<Contracts.WorkerProtocolException>(() => PreviewColorDelta.Decode(payload, session, new string('b', 64), 17));
+        Assert.Throws<Contracts.WorkerProtocolException>(() => PreviewColorDelta.Decode(payload, session, hash, 18));
+        Assert.Throws<Contracts.WorkerProtocolException>(() => PreviewColorDelta.Decode(payload.AsSpan(0, 63), session, hash, 17));
+    }
+
+    [Fact]
     public void PreviewColorPatchMatchesFullEncodingIncludingUndo()
     {
         foreach (var snapshot in new[] { StaticSnapshotFixture.Create(), AdvancedPresetSnapshotCodecTests.Create() })

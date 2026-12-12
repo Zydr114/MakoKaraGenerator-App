@@ -1,9 +1,29 @@
 using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Backend.Rendering;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
 public sealed partial class WorkerProcessProxy
 {
+    internal async Task<StaticWorkerSessionHandle> OpenPreviewDeltaAsync(StaticWorkerSessionHandle previous,
+        BackendPreparedProjectRuntimeInput next, long generation, TimeSpan timeout, CancellationToken token)
+    {
+        var capabilities = await GetRuntimeInputCapabilitiesAsync(timeout, token).ConfigureAwait(false);
+        WorkerPackageProfileAdmission.RequireInput(capabilities, [.. next.Snapshot.Effects.Packages.Select(p => p.Profile).Distinct()]);
+        if (ProjectSnapshotSourceProfile.IsPackage(next.SourceProfile) &&
+            capabilities.SourceProfiles?.Contains(next.SourceProfile, StringComparer.Ordinal) != true)
+            throw new WorkerProtocolException("Unsupported preview profile.", "WorkerPackageProfileMismatch");
+        Guid id = Guid.NewGuid();
+        byte[] delta = PreviewColorDelta.Encode(previous.SessionId, previous.SourceSha256, generation, next.Snapshot.Composition.BackgroundColor);
+        byte[] payload = PackageRenderWorkerContract.EncodeOpen(id, delta);
+        string hash = WorkerProtocol.ComputeSha256(next.SourceBytes.Span);
+        WorkerMessage request = new(ProjectRuntimeInputWorkerContract.OpenKind, Guid.NewGuid().ToString("N"),
+            WorkerProtocol.ComputeSha256(payload), payload, sessionId: id.ToString("N"), sourceSha256: hash, frameSequence: 0);
+        await InvokeTimedMessageAsync(request, PackageRenderWorkerContract.SessionResultKind, timeout,
+            ValidateEmptyPackageSessionResult, token, requirePackageRuntimeGuards: true).ConfigureAwait(false);
+        return new(id, hash);
+    }
+
     public Task<PackageRenderWorkerCapabilities> GetRuntimeInputCapabilitiesAsync(TimeSpan timeout,
         CancellationToken cancellationToken = default) =>
         GetPackageCapabilitiesCoreAsync(timeout, false, cancellationToken, runtimeInput: true);

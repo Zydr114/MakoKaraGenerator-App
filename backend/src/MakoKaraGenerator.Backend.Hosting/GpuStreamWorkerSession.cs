@@ -205,9 +205,13 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
             BrokerPath = AllocateEndpointIdentifier(_directory, transport);
             Handshake = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             _shmToken = transport == PreviewTransportKind.Shm ? Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)) : null;
-            _session = await _proxy.OpenRuntimeInputSessionAsync(input.SourceBytes, TimeSpan.FromSeconds(45),
-                input.GraphPixelChecks, token).ConfigureAwait(false);
-            trace?.Mark("runtime");
+            bool delta = !transparent && !input.GraphPixelChecks && input.PreviewBaseHash == _session.SourceSha256;
+            _session = delta
+                ? await _proxy.OpenPreviewDeltaAsync(_session, input, long.Parse(generation, System.Globalization.CultureInfo.InvariantCulture),
+                    TimeSpan.FromSeconds(45), token).ConfigureAwait(false)
+                : await _proxy.OpenRuntimeInputSessionAsync(input.SourceBytes, TimeSpan.FromSeconds(45),
+                    input.GraphPixelChecks, token).ConfigureAwait(false);
+            trace?.Mark(delta ? "deltaRuntime" : "runtime");
             var request = new GpuStreamWorkerOpen(Opened.StreamId, hostInstanceId, generation, width, height,
                 transparent, 64UL * 1024 * 1024, mainPid, BrokerPath, Handshake, Transport: transport.ToWireName(),
                 BackendApi: api, PixelFormat: PreviewPixelFormat.Bgra8888.ToWireName(), ShmToken: _shmToken);

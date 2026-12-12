@@ -15,6 +15,8 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
     private IRenderFrameSession? _session;
     private ProjectSnapshot? _snapshot;
     private ProjectRuntimeInput? _runtimeInput;
+    private ProjectRuntimeInput.PreviewBasis? _basis;
+    private bool _allowContinuation;
     private PreviewTimings? _timings;
     private Scripting.Projection.PreviewProjectionCache? _projection;
     private Guid _id;
@@ -38,14 +40,23 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 long started = System.Diagnostics.Stopwatch.GetTimestamp();
                 var preparedGpu = _continuation is null ? gpuPreparation?.Bind() : gpuPreparation?.Prepared;
                 var input = PackageRenderWorkerContract.DecodeOpen(request.Payload);
-                var prepared = WorkerScriptInputs.Read(input.SnapshotBytes, token);
-                string sourceHash = WorkerProtocol.ComputeSha256(prepared.Source.Span);
+                var basis = _basis;
+                _basis = null;
+                bool pixelChecks = request.GraphPixelChecks == true;
+                bool delta = PreviewColorDelta.IsDelta(input.SnapshotBytes);
+                if (delta && (!enableGpuPreview || pixelChecks || request.Kind != ProjectRuntimeInputWorkerContract.OpenKind ||
+                    _continuation == null || basis == null || _id == input.SessionId)) throw GpuStreamProtocol.Invalid();
+                var prepared = delta ? (Source: basis!.Bytes, Compiler: basis.Compiler) : WorkerScriptInputs.Read(input.SnapshotBytes, token);
+                string sourceHash = delta ? request.SourceSha256 ?? throw GpuStreamProtocol.Invalid() : WorkerProtocol.ComputeSha256(prepared.Source.Span);
                 ValidateMetadata(request, input.SessionId, sourceHash, 0);
                 ProjectSnapshot snapshot;
                 ProjectRuntimeInput? runtimeInput = null;
                 if (request.Kind == ProjectRuntimeInputWorkerContract.OpenKind)
                 {
-                    runtimeInput = await ProjectRuntimeInput.OpenAsync(prepared.Source, token, prepared.Compiler).ConfigureAwait(false);
+                    runtimeInput = delta
+                        ? await basis!.RecolorAsync(PreviewColorDelta.Decode(input.SnapshotBytes, _id, _sourceHash!, _continuation!.Value.Generation),
+                            sourceHash, token).ConfigureAwait(false)
+                        : await ProjectRuntimeInput.OpenAsync(prepared.Source, token, prepared.Compiler).ConfigureAwait(false);
                     snapshot = runtimeInput.Snapshot;
                 }
                 else
@@ -55,7 +66,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                         throw new SnapshotContractException("SnapshotVersionMismatch", "包会话必须携带包来源。");
                 }
                 // 正式预览不为逐像素检查读回；Host 只对作者草稿请求开启。
-                bool pixelChecks = request.GraphPixelChecks == true;
+                _allowContinuation = enableGpuPreview && !pixelChecks;
                 var factory = runtimeInput?.CreateFactory(renderBackend: renderBackend,
                     enableGpuPreview: enableGpuPreview, enableGpuPreviewBenchmark: enableGpuPreviewBenchmark, gpuPreparation: preparedGpu,
                     graphPixelChecks: pixelChecks) ?? new ProjectRenderSessionFactory(prepared.Compiler,
@@ -65,7 +76,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 IRenderFrameSession session;
                 if (_continuation is null) _projection = null;
                 using var projection = enableGpuPreview && runtimeInput != null && !pixelChecks && snapshot.EffectInputsFingerprint != null
-                    ? (_projection ??= new()).Bind(snapshot, ProjectRuntimeInputCodec.PreviewProjectionKey(prepared.Source.Span)) : null;
+                    ? (_projection ??= new()).Bind(snapshot, ProjectRuntimeInputCodec.PreviewProjectionKey(runtimeInput.Source.Span)) : null;
                 long opened = System.Diagnostics.Stopwatch.GetTimestamp();
                 _inputMs = System.Diagnostics.Stopwatch.GetElapsedTime(started, opened).TotalMilliseconds;
                 using var timings = _timings = enableGpuPreview && Environment.GetEnvironmentVariable("MAKO_PREVIEW_STAGES") == "1" ? new PreviewTimings() : null;
@@ -207,10 +218,14 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 if (_gpuStream is not null) await _gpuStream.DisposeAsync().ConfigureAwait(false);
                 _gpuStream = null; _gpuOpen = null;
                 IRenderFrameSession session = _session!; _session = null; _snapshot = null;
+                var basis = _allowContinuation && _drained is { TransparentBackground: false } ? _runtimeInput?.CapturePreviewBasis() : null;
                 try { await session.DisposeAsync().ConfigureAwait(false); } finally { _runtimeInput?.Dispose(); _runtimeInput = null; }
                 if (_drained is { } prior && long.TryParse(prior.InputGeneration, System.Globalization.CultureInfo.InvariantCulture, out long generation)
                     && generation is > 0 and < long.MaxValue)
+                {
                     _continuation = (prior.StreamId, prior.HostInstanceId, generation + 1);
+                    _basis = basis;
+                }
                 _drained = null;
                 return SessionResult(request);
             }

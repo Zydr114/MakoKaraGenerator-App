@@ -1,6 +1,6 @@
 // Isolated production desktop preview latency probe. See docs/preview-latency-baseline.md.
 import { spawn, execFileSync } from 'node:child_process';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { arch, platform, release } from 'node:os';
@@ -18,10 +18,13 @@ const { values } = parseArgs({ options: {
   'play-seconds': { type: 'string', default: '0' },
   stages: { type: 'boolean', default: false },
   'verify-single-worker': { type: 'boolean', default: false },
+  stress: { type: 'boolean', default: false },
 } });
+if (values.stress) values['verify-single-worker'] = true;
 if (values['verify-single-worker']) values.stages = true;
 const rounds = Number(values.rounds);
-if (!Number.isInteger(rounds) || rounds < 1 || rounds > 50) throw new Error('rounds must be 1..50');
+const limit = values.stress ? 500 : 50;
+if (!Number.isInteger(rounds) || rounds < 1 || rounds > limit) throw new Error(`rounds must be 1..${limit}`);
 const playSeconds = Number(values['play-seconds']);
 if (!Number.isFinite(playSeconds) || playSeconds < 0 || playSeconds > 180) throw new Error('play-seconds must be 0..180');
 for (const port of [values.port, values['cdp-port']]) {
@@ -117,8 +120,9 @@ try {
   }
   result.playback = { requestedSeconds: playSeconds,
     lastDrawnTimeUs: await page.eval('window.__latencyEvents.at(-1)?.event.timeUs ?? null') };
+  const targets = values.stress ? ['edit'] : ['appearance', 'orchestration', 'edit'];
   for (let i = 0; i < rounds; i++) {
-    for (const target of ['appearance', 'orchestration', 'edit']) {
+    for (const target of targets) {
       const before = await page.eval('window.makoGpuPreviewAcceptance.current()');
       await page.eval(`window.__latencyEvents = []; window.__latencyStart = undefined;`);
       let revision;
@@ -150,13 +154,19 @@ try {
         sample.canvasPixelsMatch = await page.eval(`document.querySelector('#mako-gpu-preview').toDataURL() === window.__latencyPixels`);
         if (!sample.canvasPixelsMatch) throw new Error(`${target} retained canvas pixels changed`);
       }
+      if (values.stress && platform() === 'linux') {
+        const stage = [...log.matchAll(/PREVIEW_STAGES (\{.*\})/g)].map(m => JSON.parse(m[1]))
+          .find(s => s.streamId === sample.current.streamId && s.epoch === sample.current.producerEpoch);
+        if (!Number.isSafeInteger(stage?.pid) || stage.pid < 1) throw new Error('Missing worker process');
+        sample.resources = await workerResources(stage.pid);
+      }
       result.samples.push({ round: i + 1, target, revision, previous: before, ...sample,
         latencyMs: sample.drawn - sample.start, responseMs: sample.response ? sample.response.rendererPerformanceMs - sample.start : null });
       console.log(`${i + 1} ${target}: ${(sample.drawn - sample.start).toFixed(1)} ms`);
       await writeFile(join(out, 'result.json'), JSON.stringify(result, null, 2) + '\n');
     }
   }
-  result.summary = Object.fromEntries(['appearance', 'orchestration', 'edit'].map(target => {
+  result.summary = Object.fromEntries(targets.map(target => {
     const times = result.samples.filter(sample => sample.target === target).map(sample => sample.latencyMs).sort((a, b) => a - b);
     const middle = Math.floor(times.length / 2);
     const median = times.length % 2 ? times[middle] : (times[middle - 1] + times[middle]) / 2;
@@ -216,4 +226,22 @@ try {
   await writeFile(join(out, 'launcher.log'), log);
   await writeFile(join(out, 'result.json'), JSON.stringify(result, null, 2) + '\n');
   console.log(`Results: ${out}`);
+}
+
+async function workerResources(pid) {
+  const root = `/proc/${pid}`;
+  const status = await readFile(`${root}/status`, 'utf8');
+  const fds = await readdir(`${root}/fd`);
+  const clients = new Map();
+  for (const fd of fds) {
+    const info = await readFile(`${root}/fdinfo/${fd}`, 'utf8').catch(error => {
+      if (error.code === 'ENOENT') return '';
+      throw error;
+    });
+    const client = info.match(/^drm-client-id:\s*(\d+)/m);
+    const vram = info.match(/^drm-memory-vram:\s*(\d+) KiB/m);
+    if (client && vram) clients.set(client[1], Number(vram[1]));
+  }
+  return { pid, rssKiB: Number(status.match(/^VmRSS:\s*(\d+)/m)[1]), fds: fds.length,
+    vramKiB: clients.size ? [...clients.values()].reduce((a, b) => a + b, 0) : null };
 }

@@ -25,6 +25,8 @@ node scripts/preview-latency-baseline.mjs --rounds 5 --project '/path/to/project
 
 ## 计时与判定
 
+加 `--stages` 可记录创建、换源和调整尺寸的分段诊断。`result.stages` 按流、输入代次和 producer epoch 关联到非复用样本的 `stageIndex`。`pid` 来自宿主确认的 Worker；`ms` 依次为捕获、变更准入、旧代关闭、进程获取、Runtime 打开、输出池打开（首次创建没有准入与关闭两段）。计时截止于输出池打开，尚未发布。`workerMs.input` 和 `workerMs.factory` 是 Runtime 内部的解析与会话建立耗时，来自非权威 Worker 遥测，不与外层相加。`afterResponseMs` 是响应到绘制的差值。缺少对应诊断时脚本返回非零。正式性能比较关闭此开关。
+
 - `latencyMs` 是渲染进程 `performance.now()` 的差值。切页从顶栏点击事件捕获开始，编辑从调用背景色命令开始。输入更新或流重建以首个匹配 `drawn` 事件为终点。切页复用同一画布和流时，以画布连接到目标页面、具有非零宽度后的动画帧回调为终点，`reused` 为 `true`。CDP 轮询只负责等待结果，不参与差值。
 - `responseMs` 是相同起点到控制器收到创建或替换输入响应的时间。它包含此前的队列、关闭与请求等待，剩余时间包含附着、控制和首帧绘制等步骤。它不是单独的后端执行时间。
 - 每个样本要求源修订与目标一致。更新输入时，流 ID 或输入代次须发生变化，`drawn` 的流 ID、producer epoch 和输入代次须与当前流一致。切页复用时，脚本确认画布节点和流身份与切页前相同。`previous`、`current`、`frame` 和 `response` 保留原始身份与时间，便于检查。添加 `--verify-canvas` 可在切页前后读取画布并比较像素，此选项用于正确性检查，会引入额外读回开销。

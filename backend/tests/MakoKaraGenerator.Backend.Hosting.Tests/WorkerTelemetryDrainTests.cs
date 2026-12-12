@@ -12,6 +12,27 @@ public sealed class WorkerTelemetryDrainSerialTests;
 public sealed class WorkerTelemetryDrainTests
 {
     [Fact]
+    public async Task PreviewStagesAreOptInAndNumericOnly()
+    {
+        const string key = "MAKO_PREVIEW_STAGES";
+        string? saved = Environment.GetEnvironmentVariable(key);
+        try
+        {
+            foreach (bool enabled in new[] { false, true })
+            {
+                Environment.SetEnvironmentVariable(key, enabled ? "1" : "0");
+                List<string> output = [];
+                using StreamReader reader = new(new MemoryStream(Encoding.UTF8.GetBytes(
+                    "PREVIEW_RUNTIME 42 1.25 2.5\nPREVIEW_RUNTIME 42 -1 5\nPREVIEW_RUNTIME 42 5 unexpected\n")));
+                await WorkerTelemetryDrain.DrainAsync(reader, 123, output.Add);
+                Assert.Equal(enabled ? 1 : 0, output.Count(line => line.Contains("PREVIEW_RUNTIME", StringComparison.Ordinal)));
+                Assert.DoesNotContain(output, line => line.Contains("unexpected", StringComparison.Ordinal));
+            }
+        }
+        finally { Environment.SetEnvironmentVariable(key, saved); }
+    }
+
+    [Fact]
     public async Task EmptyStderrDoesNotProduceDrainLog()
     {
         List<string> output = [];

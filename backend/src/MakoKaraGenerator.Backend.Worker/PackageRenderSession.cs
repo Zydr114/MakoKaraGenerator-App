@@ -19,6 +19,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
     private string? _sourceHash;
     private long _sequence;
     private double _openMs;
+    private double _inputMs;
     private GpuStreamSession? _gpuStream;
     private GpuStreamWorkerOpen? _gpuOpen;
 
@@ -30,6 +31,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
             if (request.Kind is PackageRenderWorkerContract.OpenKind or ProjectRuntimeInputWorkerContract.OpenKind)
             {
                 if (_session is not null) throw new WorkerProtocolException("Worker 已持有固定会话。", "WorkerSessionAlreadyOpen");
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
                 var preparedGpu = gpuPreparation?.Bind();
                 var input = PackageRenderWorkerContract.DecodeOpen(request.Payload);
                 var prepared = WorkerScriptInputs.Read(input.SnapshotBytes, token);
@@ -58,6 +60,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                     graphPixelChecks: pixelChecks);
                 IRenderFrameSession session;
                 long opened = System.Diagnostics.Stopwatch.GetTimestamp();
+                _inputMs = System.Diagnostics.Stopwatch.GetElapsedTime(started, opened).TotalMilliseconds;
                 try { session = await factory.CreateAsync(snapshot, token).ConfigureAwait(false); }
                 catch (ProjectEffectCompilationException failure)
                 {
@@ -135,6 +138,8 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                     }
                     catch { channel.Dispose(); throw; }
                     _gpuOpen = open;
+                    if (Environment.GetEnvironmentVariable("MAKO_PREVIEW_STAGES") == "1")
+                        Console.Error.WriteLine(FormattableString.Invariant($"PREVIEW_RUNTIME {_gpuStream.Opened.ProducerEpoch} {_inputMs:F3} {_openMs:F3}"));
                     return GpuResult(request, GpuStreamWorkerContract.OpenResultKind, _gpuStream.Opened with
                     { WarmupBinding = pool.BackendApi == PreviewWireConventions.ApiVulkan ? gpuPreparation?.BindingProof() : null });
                 }

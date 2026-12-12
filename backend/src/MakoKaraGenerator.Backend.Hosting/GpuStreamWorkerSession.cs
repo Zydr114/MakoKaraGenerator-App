@@ -118,7 +118,7 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
         BackendPreparedProjectRuntimeInput input, string streamId, string hostInstanceId, string inputGeneration,
         int width, int height, bool transparent, int mainPid,
         PreviewTransportKind? transport, PreviewPixelFormat pixelFormat = PreviewPixelFormat.Bgra8888,
-        uint strideBytes = 0, string? backendApi = null, CancellationToken token = default)
+        uint strideBytes = 0, string? backendApi = null, PreviewStageTrace? trace = null, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(pool);
         ArgumentNullException.ThrowIfNull(input);
@@ -135,12 +135,14 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
             : null;
 
         var workerLease = await pool.AcquireStreamWorkerAsync(effectiveApi, token).ConfigureAwait(false);
+        trace?.Mark("acquire");
         WorkerProcessProxy proxy = workerLease.Worker;
         try
         {
             CreatePrivateDirectory(directory);
             var session = await proxy.OpenRuntimeInputSessionAsync(input.SourceBytes, TimeSpan.FromSeconds(45),
                 input.GraphPixelChecks, token).ConfigureAwait(false);
+            trace?.Mark("runtime");
             var request = new GpuStreamWorkerOpen(
                 streamId,
                 hostInstanceId,
@@ -159,6 +161,7 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
                 PreferredGpuDevice: null,
                 ShmToken: shmToken);
             var opened = await proxy.OpenGpuStreamAsync(session, request, TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
+            trace?.Mark("output");
             return new(proxy, workerLease, session, directory, inputGeneration, endpointPath, handshake, shmToken, opened);
         }
         catch (Exception openFailure)

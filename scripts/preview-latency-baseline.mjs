@@ -16,6 +16,7 @@ const { values } = parseArgs({ options: {
   rounds: { type: 'string', default: '3' }, port: { type: 'string', default: '5197' },
   'cdp-port': { type: 'string', default: '9257' }, project: { type: 'string' }, 'verify-canvas': { type: 'boolean', default: false },
   'play-seconds': { type: 'string', default: '0' },
+  stages: { type: 'boolean', default: false },
 } });
 const rounds = Number(values.rounds);
 if (!Number.isInteger(rounds) || rounds < 1 || rounds > 50) throw new Error('rounds must be 1..50');
@@ -70,7 +71,7 @@ try {
   }
   launcher = spawn(process.execPath, [join(root, 'scripts/app.mjs'), 'desktop', '--session-name', session,
     '--port', values.port, '--cdp-port', values['cdp-port']],
-  { cwd: root, env: { ...process.env, MAKO_APP_SHUTDOWN_STDIN: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
+  { cwd: root, env: { ...process.env, MAKO_PREVIEW_STAGES: values.stages ? '1' : '0', MAKO_APP_SHUTDOWN_STDIN: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
   for (const stream of [launcher.stdout, launcher.stderr]) stream.on('data', chunk => { log += chunk; });
   launcher.on('error', error => { log += String(error); });
   const connection = await connectPage(Number(values['cdp-port']));
@@ -180,6 +181,23 @@ try {
     }
   }
   result.finishedAt = new Date().toISOString();
+  if (values.stages) {
+    result.stages = [...log.matchAll(/PREVIEW_STAGES (\{.*\})/g)].map(match => JSON.parse(match[1]));
+    const reports = [...log.matchAll(/worker_telemetry_untrusted pid=(\d+) PREVIEW_RUNTIME (\d+) ([\d.]+) ([\d.]+)/g)];
+    for (const stage of result.stages) {
+      const hits = reports.filter(m => Number(m[1]) === stage.pid && m[2] === stage.epoch);
+      if (hits.length === 1) stage.workerMs = { input: Number(hits[0][3]), factory: Number(hits[0][4]) };
+    }
+    for (const sample of result.samples.filter(s => !s.reused)) {
+      sample.stageIndex = result.stages.findIndex(s => s.streamId === sample.current.streamId &&
+        s.generation === sample.current.inputGeneration && s.epoch === sample.current.producerEpoch);
+      sample.afterResponseMs = sample.latencyMs - sample.responseMs;
+      if (!result.stages[sample.stageIndex]?.workerMs) {
+        result.diagnosticError = 'Missing or ambiguous preview timing record';
+        process.exitCode = 1;
+      }
+    }
+  }
   await writeFile(join(out, 'launcher.log'), log);
   await writeFile(join(out, 'result.json'), JSON.stringify(result, null, 2) + '\n');
   console.log(`Results: ${out}`);

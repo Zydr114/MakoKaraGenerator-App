@@ -307,7 +307,7 @@ export function Timeline(props: {
     if (props.audio.playing || !props.selection) return;
     const { lineId, tokenId, segmentId } = props.selection;
     const line = props.lines.find((l) => l.id === lineId);
-    const segment = segmentId ? rubyRef.current.find((b) => b.id === segmentId) : undefined;
+    const segment = segmentId ? rubyRef.current.find(b => b.lineId === lineId && b.tokenId === tokenId && b.segmentId === segmentId) : undefined;
     const item = segment ?? (tokenId ? line?.tokens.find((t) => t.id === tokenId) : (props.followSpans?.get(lineId) ?? line));
     if (item?.startUs !== undefined) {
       const next = follow(viewport.current, item.startUs, 0.2);

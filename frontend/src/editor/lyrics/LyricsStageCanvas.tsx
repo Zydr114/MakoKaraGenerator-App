@@ -30,6 +30,7 @@ import { Tooltip } from '../ui/Tooltip';
 import { StatusIcon } from './LineList';
 import {
   beatKeyOf,
+  beatDisplayTime,
   computeRubySegmentWipeProgress,
   computeTokenWipeProgress,
   computeUntimedBridgeFill,
@@ -893,11 +894,11 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
   const phraseHint = hasPhraseEndHint(line.tokens, tokenIndex);
   const lastContent = isLastContentToken(line.tokens, tokenIndex);
   const isPhraseEnd = phraseHint || lastContent;
-  const multiBeatRuby = ruby && ruby.segments.length >= 2 ? ruby : undefined;
+  const beatRuby = ruby?.segments.length ? ruby : undefined;
   const tokenBeatKey = `${line.id}:${token.id}`;
   const isTokenOpenBeat = openBeatKey === tokenBeatKey;
-  const hasOpenRubySeg = !!multiBeatRuby && multiBeatRuby.segments.some((s) => openBeatKey === `${line.id}:${token.id}:${s.id}`);
-  const hasSegSel = isSelectedToken && !!multiBeatRuby && !!selection?.segmentId;
+  const hasOpenRubySeg = beatRuby?.segments.some((s) => openBeatKey === `${line.id}:${token.id}:${s.id}`);
+  const hasSegSel = isSelectedToken && !!beatRuby && !!selection?.segmentId;
 
   return (
     <span
@@ -916,11 +917,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
       onMouseEnter={props.onTokenMouseEnter}
       onClick={(e) => {
         e.stopPropagation();
-        if (multiBeatRuby && mode === 'timing') {
-          props.onSelect({ lineId: line.id, tokenId: token.id, segmentId: multiBeatRuby.segments[0]!.id });
-        } else {
-          props.onSelect({ lineId: line.id, tokenId: token.id });
-        }
+        props.onSelect({ lineId: line.id, tokenId: token.id });
       }}
       onDoubleClick={(e) => {
         e.stopPropagation();
@@ -935,7 +932,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
             const segKey = `${line.id}:${token.id}:${seg.id}`;
             const isSegSel = isSelectedToken && selection?.segmentId === seg.id;
             const isSegOpen = openBeatKey === segKey;
-            const isSegTimed = multiBeatRuby ? isTimed(fromLyricTime(seg.time)) : isTimed(token);
+            const isSegTimed = isTimed(beatDisplayTime(token, ruby, segIdx));
             return (
               <span
                 key={seg.id}
@@ -973,18 +970,18 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
 
       {/* Layer 3: Rhythm / beat & phrase-end indicators */}
       <span className="st-dots" aria-hidden>
-        {multiBeatRuby ? (
-          multiBeatRuby.segments.map((seg, segIdx) => {
-            const segTime = fromLyricTime(seg.time);
+        {beatRuby ? (
+          beatRuby.segments.map((seg, segIdx) => {
+            const segTime = beatDisplayTime(token, beatRuby, segIdx);
             const segTimed = isTimed(segTime);
             const segKey = `${line.id}:${token.id}:${seg.id}`;
             const isSegOpen = openBeatKey === segKey;
-            const isLastSeg = segIdx === multiBeatRuby.segments.length - 1;
+            const isLastSeg = segIdx === beatRuby.segments.length - 1;
             return (
               <BeatIndicatorDot
                 key={seg.id}
                 timed={segTimed}
-                status={seg.timingStatus}
+                status={segTime.status ?? seg.timingStatus}
                 isOpen={isSegOpen}
                 isPhraseEnd={isPhraseEnd && isLastSeg}
               />
@@ -1127,7 +1124,7 @@ function StageFooterBar(props: {
     session.command({ type: 'lyrics.setTimeRange', target, startUs: toMicros(startUs), endUs: toMicros(endUs) });
 
   const auditionUs = selectedSeg
-    ? fromLyricTime(selectedSeg.segment.time).startUs
+    ? beatDisplayTime(token!, selectedSeg.ruby, selectedSeg.index).startUs
     : token?.startUs ?? line?.startUs;
 
   const openBeatLabel = resolveBeatLabel(lines, openBeat);

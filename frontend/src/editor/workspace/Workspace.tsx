@@ -22,6 +22,7 @@ import {
   resolveTimingKeyAction,
   sameBeatTarget,
   stepBranchBeat,
+  timingSelection,
   stepContentToken,
   type BeatItem,
   type LyricsWorkMode,
@@ -155,8 +156,11 @@ export function Workspace(props: {
   useEffect(() => {
     if (!state.selection && state.lines[0]) {
       session.select(firstBeatSelectionForLine(state.lines[0]));
+    } else if (mode === 'timing' && state.selection && selectedLine) {
+      const beat = timingSelection(selectedLine, state.selection);
+      if (beat.segmentId !== state.selection.segmentId) session.select(beat);
     }
-  }, [session, state.selection, state.lines]);
+  }, [session, state.selection, state.lines, selectedLine, mode]);
 
   // Loop current line when toggle is enabled.
   useEffect(() => {
@@ -496,9 +500,10 @@ export function Workspace(props: {
   const select = useCallback(
     (selection: Selection) => {
       clearOpenBeat();
-      session.select(selection);
+      const line = session.state.lines.find(l => l.id === selection.lineId);
+      session.select(mode === 'timing' && line ? timingSelection(line, selection) : selection);
     },
-    [session, clearOpenBeat],
+    [session, clearOpenBeat, mode],
   );
 
   // Resolve popover target line & token.
@@ -884,7 +889,7 @@ function useLyricsKeymap(options: {
           const line = lines.find((l) => l.id === selection.lineId);
           if (!line) return;
           const seg = selection.segmentId ? selectedSegment(line, selection) : undefined;
-          if (seg && session.supportsCommand('lyrics.clearRubySegmentTime')) {
+          if (seg && (seg.ruby.segments.length > 1 || seg.segment.time.startUs !== undefined) && session.supportsCommand('lyrics.clearRubySegmentTime')) {
             void session.command({
               type: 'lyrics.clearRubySegmentTime',
               target: segmentTarget(line, seg.ruby, seg.segment.id),

@@ -1,5 +1,18 @@
 # 桌面预览首帧基线
 
+## 2026-12-12 单 Worker 复测
+
+同一真实工程 Imaginary Arcadia（下文 SHA-256）、Linux Vulkan / DMA-BUF 1920×1080，各五轮。正式样本未开启 `--stages` 或 `--verify-canvas`。端点为修改背景色到新代 drawn，单位毫秒。对照 `f54f3d83`，实验 `35e6f421`，实验部署 `20261212T054055440Z`。
+
+| 暂停位置 | 对照中位数 | 单 Worker 逐轮 | 单 Worker 中位数 | 对照 / 实验会话（.local/preview-latency/latency- 前缀） |
+| --- | ---: | --- | ---: | --- |
+| 0 秒 | 3324.6 | 2014.5、1400.9、1380.1、1211.0、1041.8 | 1380.1 | 20261212t051800812z-21768 / 20261212t054213636z-38772 |
+| 30 秒 | 3524.9 | 1574.7、1641.7、1462.8、1316.7、1428.5 | 1462.8 | 20261212t051848613z-25450 / 20261212t054241977z-39598 |
+
+30 秒组实际分别暂停在 30.318408 和 30.331644 秒。首次编辑与后续轮次均计入。结果不覆盖首次打开工程、连续拖动、长时间内存占用或 Windows。
+
+另行运行 `node scripts/preview-latency-baseline.mjs --verify-single-worker --verify-canvas --rounds 3 --project '<工程路径>'`。`--verify-single-worker` 自动开启分段诊断，逐次检查同一流的 PID、输入代次和输出 epoch。会话 `latency-20261212t053955520z-35300` 创建及三次换源均为 PID 35788，四个 epoch 不同。换代时 `retire` 表示关闭旧代，`admissionCheck` 和 `deploymentCheck` 为复用前后的部署校验。每一代仍重新加载固定输入和渲染会话；同一工程流保留进程和原 Vulkan 设备，不跨工程共享已绑定进程。
+
 `scripts/preview-latency-baseline.mjs` 在独立桌面会话中创建一个简单工程，反复切换外观与编排页，再修改背景色，记录每次操作到新输入首次绘制的耗时。它使用实际 Electron、Server、Worker 和 GPU 预览路径，便于在同一机器上比较后续改动。
 
 ## 运行

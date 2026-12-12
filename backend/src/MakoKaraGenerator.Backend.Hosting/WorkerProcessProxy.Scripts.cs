@@ -15,7 +15,7 @@ public sealed partial class WorkerProcessProxy
 {
     private async Task<StaticWorkerSessionHandle> OpenPreparedScriptSessionAsync(string kind, Guid id,
         ReadOnlyMemory<byte> source, TimeSpan timeout, PackageRenderWorkerCapabilities capabilities, CancellationToken token,
-        bool graphPixelChecks = false)
+        bool graphPixelChecks = false, ProjectSnapshot? captured = null)
     {
         if (timeout <= TimeSpan.Zero || timeout > TimeSpan.FromMinutes(1)) throw new ArgumentOutOfRangeException(nameof(timeout));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -24,7 +24,7 @@ public sealed partial class WorkerProcessProxy
         EffectPackageProfile[] requiredProfiles = [];
         try
         {
-            prepared = await PrepareScriptInputAsync(source, deadline.Token, captureProfiles: profiles =>
+            prepared = await PrepareScriptInputAsync(source, deadline.Token, captured, captureProfiles: profiles =>
             {
                 WorkerPackageProfileAdmission.RequireInput(capabilities, profiles);
                 requiredProfiles = profiles;

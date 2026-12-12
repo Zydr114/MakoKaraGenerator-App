@@ -156,11 +156,7 @@ internal static class Program
                             // Observe failed pipe writes and retain only active operations during playback.
                             _ = completed.Exception;
                             operations.TryRemove(message.RequestId, out _);
-                            lock (active)
-                            {
-                                active.TryRemove(message.RequestId, out CancellationTokenSource? removed);
-                                removed?.Dispose();
-                            }
+                            ReleaseActive(message.RequestId);
                         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                         break;
                     case "shutdown":
@@ -188,32 +184,32 @@ internal static class Program
 
         async Task RunGpuDeviceStateAsync(WorkerMessage request, CancellationToken token)
         {
-            try { await ReplyAsync(gpuPreparation.ReadDevice(request, token)).ConfigureAwait(false); }
+            try { await FinishAsync(gpuPreparation.ReadDevice(request, token)).ConfigureAwait(false); }
             catch (OperationCanceledException)
-            { await ReplyAsync(new(GpuWorkerWarmupContract.DeviceStateResultKind, request.RequestId, request.InputSha256, cancelled: true)).ConfigureAwait(false); }
+            { await FinishAsync(new(GpuWorkerWarmupContract.DeviceStateResultKind, request.RequestId, request.InputSha256, cancelled: true)).ConfigureAwait(false); }
             catch
-            { await ReplyAsync(new("error", request.RequestId, request.InputSha256, error: "GPU Worker 设备状态不可用。", errorCode: GpuWorkerWarmupContract.FailureCode)).ConfigureAwait(false); }
+            { await FinishAsync(new("error", request.RequestId, request.InputSha256, error: "GPU Worker 设备状态不可用。", errorCode: GpuWorkerWarmupContract.FailureCode)).ConfigureAwait(false); }
         }
 
         async Task RunGpuWarmupAsync(WorkerMessage request, CancellationToken token)
         {
-            try { await ReplyAsync(gpuPreparation.Warm(request, token)).ConfigureAwait(false); }
+            try { await FinishAsync(gpuPreparation.Warm(request, token)).ConfigureAwait(false); }
             catch (OperationCanceledException)
-            { await ReplyAsync(new(GpuWorkerWarmupContract.ResultKind, request.RequestId, request.InputSha256, cancelled: true)).ConfigureAwait(false); }
+            { await FinishAsync(new(GpuWorkerWarmupContract.ResultKind, request.RequestId, request.InputSha256, cancelled: true)).ConfigureAwait(false); }
             catch
-            { await ReplyAsync(new("error", request.RequestId, request.InputSha256, error: "GPU Worker 预热失败。", errorCode: GpuWorkerWarmupContract.FailureCode)).ConfigureAwait(false); }
+            { await FinishAsync(new("error", request.RequestId, request.InputSha256, error: "GPU Worker 预热失败。", errorCode: GpuWorkerWarmupContract.FailureCode)).ConfigureAwait(false); }
         }
 
         async Task RunRenderBackendVerificationAsync(WorkerMessage request, CancellationToken token)
         {
-            try { await ReplyAsync(RenderBackendVerificationTask.Execute(request, renderBackend, gpuPreparation, token)).ConfigureAwait(false); }
+            try { await FinishAsync(RenderBackendVerificationTask.Execute(request, renderBackend, gpuPreparation, token)).ConfigureAwait(false); }
             catch (OperationCanceledException)
-            { await ReplyAsync(new(WorkerRenderBackendContract.ResultKind, request.RequestId, request.InputSha256, cancelled: true)).ConfigureAwait(false); }
+            { await FinishAsync(new(WorkerRenderBackendContract.ResultKind, request.RequestId, request.InputSha256, cancelled: true)).ConfigureAwait(false); }
             catch (Exception error)
             {
                 string code = error is WorkerProtocolException protocol
                     ? WorkerRenderBackendContract.SafeFailureCode(protocol.Code) : WorkerRenderBackendContract.UnavailableCode;
-                await ReplyAsync(new("error", request.RequestId, request.InputSha256,
+                await FinishAsync(new("error", request.RequestId, request.InputSha256,
                     error: "所选渲染后端未通过实际设备检查。", errorCode: code)).ConfigureAwait(false);
             }
         }
@@ -226,8 +222,8 @@ internal static class Program
                 if (request.Kind == FontWorkerContract.ListKind)
                 { if (!request.Payload.AsSpan().SequenceEqual(FontWorkerContract.ListPayload())) throw new WorkerProtocolException("字体目录请求无效。","FontWorkerInvalid"); payload = JsonSerializer.SerializeToUtf8Bytes(new FontListResponse([.. SkiaFontInspector.AvailableFamilies()], "worker-skia"), FontJson); }
                 else { var input=FontWorkerContract.DecodeInspect(request.Payload); var inspection=SkiaFontInspector.Inspect(input.Text,new MakoKaraGenerator.Text.TextLayoutOptions { FamilyName=input.Family, FontSizePx=input.FontSizePx, FontWeight=input.FontWeight, IsItalic=input.Italic, FallbackFamilyNames=input.FallbackFamilies is null ? [] : [.. input.FallbackFamilies] }); payload=JsonSerializer.SerializeToUtf8Bytes(new FontInspectResponse(inspection.RequestedFamilyAvailable, inspection.ResolvedFamily,[.. inspection.AvailableWeights],inspection.SupportsItalic,[.. inspection.Elements.Select(x=>new FontElementDiagnosticDto(x.ElementIndex,x.Utf16Start,x.Text,x.ActualFamily,x.IsFallback,x.HasMissingGlyph))],"worker-skia"),FontJson); }
-                await ReplyAsync(new("result",request.RequestId,request.InputSha256,payload,outputSha256:WorkerProtocol.ComputeSha256(payload))).ConfigureAwait(false);
-            } catch(Exception error) { await ReplyAsync(new("error",request.RequestId,request.InputSha256,error:"字体 Worker 执行失败。",errorCode:error is WorkerProtocolException w ? w.Code : "FontWorkerFailed")).ConfigureAwait(false); }
+                await FinishAsync(new("result",request.RequestId,request.InputSha256,payload,outputSha256:WorkerProtocol.ComputeSha256(payload))).ConfigureAwait(false);
+            } catch(Exception error) { await FinishAsync(new("error",request.RequestId,request.InputSha256,error:"字体 Worker 执行失败。",errorCode:error is WorkerProtocolException w ? w.Code : "FontWorkerFailed")).ConfigureAwait(false); }
         }
 
         async Task RunSceneMeasurementAsync(WorkerMessage request, CancellationToken cancellationToken)
@@ -246,11 +242,11 @@ internal static class Program
                 }
                 else payload = await SceneMeasurementWorker.ExecuteAsync(request.Payload, cancellationToken, renderBackend).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                await ReplyAsync(new("result", request.RequestId, request.InputSha256, payload,
+                await FinishAsync(new("result", request.RequestId, request.InputSha256, payload,
                     outputSha256: WorkerProtocol.ComputeSha256(payload))).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
-            { await ReplyAsync(new("result", request.RequestId, request.InputSha256, cancelled: true)).ConfigureAwait(false); }
+            { await FinishAsync(new("result", request.RequestId, request.InputSha256, cancelled: true)).ConfigureAwait(false); }
             catch (Exception error)
             {
                 string code = error switch
@@ -263,7 +259,7 @@ internal static class Program
                     EffectFailureException failure => failure.Code,
                     _ => "SceneMeasurementWorkerFailed",
                 };
-                await ReplyAsync(new("error", request.RequestId, request.InputSha256, error: "静态同帧测量失败。", errorCode: code)).ConfigureAwait(false);
+                await FinishAsync(new("error", request.RequestId, request.InputSha256, error: "静态同帧测量失败。", errorCode: code)).ConfigureAwait(false);
             }
         }
 
@@ -271,12 +267,12 @@ internal static class Program
         {
             try
             {
-                await ReplyAsync(await ExecuteRenderSessionAsync(request, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+                await FinishAsync(await ExecuteRenderSessionAsync(request, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
                 string kind = request.Kind == StaticRenderWorkerContract.RenderKind ? StaticRenderWorkerContract.FrameResultKind : StaticRenderWorkerContract.SessionResultKind;
-                await ReplyAsync(new(kind, request.RequestId, request.InputSha256, cancelled: true,
+                await FinishAsync(new(kind, request.RequestId, request.InputSha256, cancelled: true,
                     sessionId: request.SessionId, sourceSha256: request.SourceSha256, frameSequence: request.FrameSequence)).ConfigureAwait(false);
             }
             catch (Exception error)
@@ -297,7 +293,7 @@ internal static class Program
                     PreparedFrameException rejected => rejected.Code,
                     _ => "WorkerRuntimeFailed",
                 };
-                await ReplyAsync(new("error", request.RequestId, request.InputSha256, error: failure.Message,
+                await FinishAsync(new("error", request.RequestId, request.InputSha256, error: failure.Message,
                     sessionId: request.SessionId, sourceSha256: request.SourceSha256, frameSequence: request.FrameSequence,
                     diagnostics: diagnostics, errorCode: code)).ConfigureAwait(false);
             }
@@ -314,17 +310,17 @@ internal static class Program
                     BackendSnapshotProfiles.StaticLyricsScene,
                     BackendSnapshotProfiles.StaticLyricsSceneAnalysis,
                     BackendSnapshotProfiles.StaticLyricsScenePresets]));
-                await ReplyAsync(new(StaticRenderWorkerContract.CapabilitiesResultKind, request.RequestId,
+                await FinishAsync(new(StaticRenderWorkerContract.CapabilitiesResultKind, request.RequestId,
                     request.InputSha256, payload, outputSha256: WorkerProtocol.ComputeSha256(payload))).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                await ReplyAsync(new(StaticRenderWorkerContract.CapabilitiesResultKind, request.RequestId,
+                await FinishAsync(new(StaticRenderWorkerContract.CapabilitiesResultKind, request.RequestId,
                     request.InputSha256, cancelled: true)).ConfigureAwait(false);
             }
             catch (Exception failure)
             {
-                await ReplyAsync(new("error", request.RequestId, request.InputSha256, error: failure.Message,
+                await FinishAsync(new("error", request.RequestId, request.InputSha256, error: failure.Message,
                     errorCode: failure is WorkerProtocolException protocol ? protocol.Code : "WorkerStaticProfileMismatch")).ConfigureAwait(false);
             }
         }
@@ -337,11 +333,11 @@ internal static class Program
                 WorkerMessage result;
                 try { result = await StaticValidationTask.ExecuteAsync(request, ReplyAsync, cancellationToken, renderBackend).ConfigureAwait(false); }
                 finally { validationGate.Release(); }
-                await ReplyAsync(result).ConfigureAwait(false);
+                await FinishAsync(result).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                await ReplyAsync(new(WorkerValidationContract.ResultKind, request.RequestId, request.InputSha256,
+                await FinishAsync(new(WorkerValidationContract.ResultKind, request.RequestId, request.InputSha256,
                     cancelled: true, taskId: request.TaskId, sourceSha256: request.SourceSha256,
                     validationFramesPerOutput: request.ValidationFramesPerOutput)).ConfigureAwait(false);
             }
@@ -355,7 +351,7 @@ internal static class Program
                     RenderSessionFailureException rejected => rejected.Code,
                     _ => "WorkerRuntimeFailed",
                 };
-                await ReplyAsync(new("error", request.RequestId, request.InputSha256, error: "固定静态正式验证失败。",
+                await FinishAsync(new("error", request.RequestId, request.InputSha256, error: "固定静态正式验证失败。",
                     errorCode: code, taskId: request.TaskId, sourceSha256: request.SourceSha256,
                     validationFramesPerOutput: request.ValidationFramesPerOutput)).ConfigureAwait(false);
             }
@@ -369,11 +365,11 @@ internal static class Program
                 WorkerMessage result;
                 try { result = await StaticValidationTask.ExecuteRuntimeAsync(request, ReplyAsync, cancellationToken, renderBackend).ConfigureAwait(false); }
                 finally { validationGate.Release(); }
-                await ReplyAsync(result).ConfigureAwait(false);
+                await FinishAsync(result).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                await ReplyAsync(new(RuntimeValidationWorkerContract.ResultKind, request.RequestId, request.InputSha256,
+                await FinishAsync(new(RuntimeValidationWorkerContract.ResultKind, request.RequestId, request.InputSha256,
                     cancelled: true, taskId: request.TaskId, sourceSha256: request.SourceSha256,
                     validationFramesPerOutput: request.ValidationFramesPerOutput)).ConfigureAwait(false);
             }
@@ -387,7 +383,7 @@ internal static class Program
                     RenderSessionFailureException rejected => rejected.Code,
                     _ => "WorkerRuntimeFailed",
                 };
-                await ReplyAsync(new("error", request.RequestId, request.InputSha256, error: "固定Runtime正式验证失败。",
+                await FinishAsync(new("error", request.RequestId, request.InputSha256, error: "固定Runtime正式验证失败。",
                     errorCode: code, taskId: request.TaskId, sourceSha256: request.SourceSha256,
                     validationFramesPerOutput: request.ValidationFramesPerOutput)).ConfigureAwait(false);
             }
@@ -402,11 +398,11 @@ internal static class Program
                 try { result = await StaticExportTask.ExecuteAsync(request, ownsGroup && fileSizeLimit != 0,
                     ReplyAsync, cancellationToken, renderBackend, enforcedMediaLimitBytes: fileSizeLimit > 0 ? fileSizeLimit : null).ConfigureAwait(false); }
                 finally { exportGate.Release(); }
-                await ReplyAsync(result).ConfigureAwait(false);
+                await FinishAsync(result).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                await ReplyAsync(new(WorkerExportContract.ResultKind, request.RequestId, request.InputSha256, cancelled: true,
+                await FinishAsync(new(WorkerExportContract.ResultKind, request.RequestId, request.InputSha256, cancelled: true,
                     taskId: request.TaskId, sourceSha256: request.SourceSha256, exportFormat: request.ExportFormat,
                     exportIncludeAudio: request.ExportIncludeAudio)).ConfigureAwait(false);
             }
@@ -427,7 +423,7 @@ internal static class Program
                     catch (WorkerProtocolException budget) when (budget.Code == "WorkerExportReportBudgetExceeded")
                     { diagnostics = null; diagnosticsFailure = budget.Code; }
                 }
-                await ReplyAsync(new("error", request.RequestId, request.InputSha256, error: "固定静态导出未能完成。", errorCode: code,
+                await FinishAsync(new("error", request.RequestId, request.InputSha256, error: "固定静态导出未能完成。", errorCode: code,
                     exportDiagnostics: diagnostics, exportDiagnosticsFailureCode: diagnosticsFailure,
                     exportSourceMaterialFailure: sourceMaterialFailure,
                     taskId: request.TaskId, sourceSha256: request.SourceSha256, exportFormat: request.ExportFormat,
@@ -443,17 +439,17 @@ internal static class Program
                 WorkerMessage result;
                 try { result = await StaticAudioAnalysisTask.ExecuteAsync(request, ownsGroup, ReplyAsync, cancellationToken).ConfigureAwait(false); }
                 finally { analysisGate.Release(); }
-                await ReplyAsync(result).ConfigureAwait(false);
+                await FinishAsync(result).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                await ReplyAsync(new(WorkerAnalysisContract.ResultKind, request.RequestId, request.InputSha256, cancelled: true,
+                await FinishAsync(new(WorkerAnalysisContract.ResultKind, request.RequestId, request.InputSha256, cancelled: true,
                     taskId: request.TaskId, sourceSha256: request.SourceSha256)).ConfigureAwait(false);
             }
             catch (Exception failure)
             {
                 string code = failure is WorkerProtocolException protocol ? protocol.Code : "WorkerAnalysisFailed";
-                await ReplyAsync(new("error", request.RequestId, request.InputSha256, error: "固定离线音频分析未能完成。", errorCode: code,
+                await FinishAsync(new("error", request.RequestId, request.InputSha256, error: "固定离线音频分析未能完成。", errorCode: code,
                     taskId: request.TaskId, sourceSha256: request.SourceSha256)).ConfigureAwait(false);
             }
         }
@@ -467,19 +463,19 @@ internal static class Program
                 WorkerMessage result;
                 try { result = await AudioPreparationTask.ExecuteAsync(request, ownsGroup, cancellationToken).ConfigureAwait(false); }
                 finally { preparationGate.Release(); }
-                await ReplyAsync(result).ConfigureAwait(false);
+                await FinishAsync(result).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
                 string kind = request.Kind == WorkerAudioPreparationContract.CapabilitiesKind
                     ? WorkerAudioPreparationContract.CapabilitiesResultKind : WorkerAudioPreparationContract.ResultKind;
-                await ReplyAsync(new(kind, request.RequestId, request.InputSha256,
+                await FinishAsync(new(kind, request.RequestId, request.InputSha256,
                     cancelled: true, taskId: request.TaskId, sourceSha256: request.SourceSha256)).ConfigureAwait(false);
             }
             catch (Exception failure)
             {
                 string code = failure is WorkerProtocolException protocol ? protocol.Code : "WorkerAudioPreparationFailed";
-                await ReplyAsync(new("error", request.RequestId, request.InputSha256, error: "固定音频准备未能完成。",
+                await FinishAsync(new("error", request.RequestId, request.InputSha256, error: "固定音频准备未能完成。",
                     errorCode: code, taskId: request.TaskId, sourceSha256: request.SourceSha256)).ConfigureAwait(false);
             }
         }
@@ -520,11 +516,11 @@ internal static class Program
                         : request.Kind == PackageRenderWorkerContract.ValidationCapabilitiesKind
                         ? PackageRenderWorkerContract.ValidationCapabilitiesResultKind
                         : PackageRenderWorkerContract.CapabilitiesResultKind;
-                    await ReplyAsync(new(resultKind, request.RequestId,
+                    await FinishAsync(new(resultKind, request.RequestId,
                         request.InputSha256, capabilityPayload, outputSha256: WorkerProtocol.ComputeSha256(capabilityPayload))).ConfigureAwait(false);
                     return;
                 }
-                await ReplyAsync(await ExecuteRenderSessionAsync(request, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+                await FinishAsync(await ExecuteRenderSessionAsync(request, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -540,7 +536,7 @@ internal static class Program
                     GpuStreamWorkerContract.ReadKind => GpuStreamWorkerContract.ReadResultKind,
                     _ => PackageRenderWorkerContract.SessionResultKind,
                 };
-                await ReplyAsync(new(kind, request.RequestId, request.InputSha256, cancelled: true,
+                await FinishAsync(new(kind, request.RequestId, request.InputSha256, cancelled: true,
                     sessionId: request.SessionId, sourceSha256: request.SourceSha256, frameSequence: request.FrameSequence)).ConfigureAwait(false);
             }
             catch (Exception failure)
@@ -558,7 +554,7 @@ internal static class Program
                     EffectFailureException value => value.Code, PreparedFrameException value => value.Code,
                     ImageBackgroundDecodeException value => value.Code, GpuPreviewException value => value.Code,
                     ProjectEffectCompilationException => "WorkerPackageCompilationFailed", _ => "WorkerPackageRuntimeFailed" };
-                await ReplyAsync(new("error", request.RequestId, request.InputSha256, error: "包 Worker Runtime 会话失败。", errorCode: code,
+                await FinishAsync(new("error", request.RequestId, request.InputSha256, error: "包 Worker Runtime 会话失败。", errorCode: code,
                     diagnostics: diagnostics, sessionId: request.SessionId, sourceSha256: request.SourceSha256, frameSequence: request.FrameSequence,
                     packageDiagnostics: primary is WorkerProtocolException package ? package.PackageDiagnostics : null)).ConfigureAwait(false);
             }
@@ -571,22 +567,22 @@ internal static class Program
                 if (request.Kind == PackageResourceWorkerContract.CapabilitiesKind)
                 {
                     byte[] payload = PackageResourceWorkerContract.EncodeCapabilities(PackageResourceTask.Capabilities());
-                    await ReplyAsync(new(PackageResourceWorkerContract.CapabilitiesResultKind, request.RequestId,
+                    await FinishAsync(new(PackageResourceWorkerContract.CapabilitiesResultKind, request.RequestId,
                         request.InputSha256, payload, outputSha256: WorkerProtocol.ComputeSha256(payload))).ConfigureAwait(false);
                     return;
                 }
                 PackageResourceWorkerGrant grant = PackageResourceWorkerContract.DecodeGrant(request.Payload);
                 PackageResourceInspection result = PackageResourceTask.Validate(grant, cancellationToken);
                 byte[] response = PackageResourceWorkerContract.EncodeInspection(result);
-                await ReplyAsync(new(PackageResourceWorkerContract.ValidateResultKind, request.RequestId,
+                await FinishAsync(new(PackageResourceWorkerContract.ValidateResultKind, request.RequestId,
                     request.InputSha256, response, outputSha256: WorkerProtocol.ComputeSha256(response))).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
-            { await ReplyAsync(new(PackageResourceWorkerContract.ValidateResultKind, request.RequestId, request.InputSha256, cancelled: true)).ConfigureAwait(false); }
+            { await FinishAsync(new(PackageResourceWorkerContract.ValidateResultKind, request.RequestId, request.InputSha256, cancelled: true)).ConfigureAwait(false); }
             catch (Exception error)
             {
                 string code = error is WorkerProtocolException protocol ? protocol.Code : "WorkerResourceValidationFailed";
-                await ReplyAsync(new("error", request.RequestId, request.InputSha256,
+                await FinishAsync(new("error", request.RequestId, request.InputSha256,
                     error: "包资源检查失败。", errorCode: code)).ConfigureAwait(false);
             }
         }
@@ -613,6 +609,22 @@ internal static class Program
                 return result;
             }
             finally { renderSessionGate.Release(); }
+        }
+
+        void ReleaseActive(string requestId)
+        {
+            lock (active)
+            {
+                if (active.TryRemove(requestId, out CancellationTokenSource? removed))
+                    removed.Dispose();
+            }
+        }
+
+        Task FinishAsync(WorkerMessage response)
+        {
+            // Release the active slot before flushing the terminal reply so fast sequential callers never hit WorkerBusy.
+            ReleaseActive(response.RequestId);
+            return ReplyAsync(response);
         }
 
         async Task ReplyAsync(WorkerMessage response)

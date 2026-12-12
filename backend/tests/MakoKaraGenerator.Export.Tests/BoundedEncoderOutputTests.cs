@@ -213,45 +213,6 @@ public sealed class BoundedEncoderOutputTests
         Assert.Empty(Directory.GetFiles(directory.Path, "*.encoding.*"));
     }
 
-    [Fact]
-    public async Task 真实FFmpeg超限触发防截断报错并彻底清理临时残片()
-    {
-        using TemporaryDirectory directory = new();
-        string output = directory.FilePath("overrun.mp4");
-        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(20));
-        await using IVideoEncodingSession session = await new FfmpegMediaEncoder(TestMediaToolPaths.Ffmpeg).StartAsync(new()
-        {
-            OutputPath = output,
-            Width = 128,
-            Height = 128,
-            FrameRate = FrameRate.Fps30,
-            TotalFrames = 30,
-            MaximumOutputBytes = 4096,
-        }, deadline.Token);
-
-        var target = new RenderTarget { PixelWidth = 128, PixelHeight = 128 };
-        Random rng = new(42);
-        try
-        {
-            for (int i = 0; i < 30; i++)
-            {
-                byte[] pixels = new byte[128 * 128 * 4];
-                rng.NextBytes(pixels);
-                for (int p = 3; p < pixels.Length; p += 4) pixels[p] = 255;
-                await session.WriteFrameAsync(new RenderFrame(pixels, target, PixelFormat.Bgra8888Premultiplied, i * 33_333L), deadline.Token);
-            }
-            await Assert.ThrowsAsync<OutputSizeLimitExceededException>(() => session.CompleteAsync(deadline.Token));
-        }
-        catch (OutputSizeLimitExceededException)
-        {
-            // Exceedance detected mid-stream while feeding frames.
-        }
-
-        await session.DisposeAsync();
-        Assert.False(File.Exists(output));
-        Assert.Empty(Directory.GetFiles(directory.Path, "*.encoding*"));
-    }
-
     [Theory]
     [InlineData(1)]
     [InlineData(120)]

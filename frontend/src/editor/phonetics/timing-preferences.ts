@@ -24,6 +24,7 @@ export type ScrollMode = 'follow' | 'lock' | 'free';
 
 export interface TimingPreferences {
   groupKana: boolean;
+  englishSyllables: boolean;
   singing: SingingRules;
   replayLeadMs: number;
   /** 按键延迟补偿（毫秒，落点自动减去该值；默认 0，范围 -500 ~ 500）。 */
@@ -44,6 +45,7 @@ export interface TimingPreferences {
 
 export const DEFAULT_TIMING_PREFERENCES: TimingPreferences = {
   groupKana: true,
+  englishSyllables: false,
   singing: singingDefaults,
   replayLeadMs: 3000,
   tagOffsetMs: 0,
@@ -95,6 +97,7 @@ function sanitize(raw: Partial<TimingPreferences>): TimingPreferences {
 
   return {
     singing, groupKana: raw.groupKana !== false,
+    englishSyllables: raw.englishSyllables === true,
     replayLeadMs: Number.isFinite(raw.replayLeadMs) ? Math.max(0, Math.min(10000, Math.round(raw.replayLeadMs!))) : 3000,
     tagOffsetMs: clampTagOffsetMs(typeof raw.tagOffsetMs === 'number' ? raw.tagOffsetMs : DEFAULT_TIMING_PREFERENCES.tagOffsetMs),
     stageFontSize: clampStageFontSize(

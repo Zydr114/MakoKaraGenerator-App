@@ -212,8 +212,12 @@ public sealed class WorkerValidationTests(ITestOutputHelper output)
         private const string Source = """
             import base64, hashlib, json, os, struct, subprocess, sys, time
             mode, pid_file, child_file, attempt, error_file = sys.argv[1:]
+            def write_atomic(path, text):
+                tmp=f"{path}.{os.getpid()}.tmp"
+                with open(tmp, 'w') as target: target.write(text)
+                os.replace(tmp, path)
             if mode=='package-handshake-timeout' and hasattr(os, 'setsid'): os.setsid()
-            with open(pid_file, 'w') as target: target.write(str(os.getpid()))
+            write_atomic(pid_file, str(os.getpid()))
             def send(value):
                 body=json.dumps(dict(protocolVersion='worker-1', delayMilliseconds=0, cancelled=False, **value)).encode()
                 sys.stdout.buffer.write(struct.pack('<i',len(body))+body); sys.stdout.buffer.flush()
@@ -229,7 +233,7 @@ public sealed class WorkerValidationTests(ITestOutputHelper output)
                 if kind=='shutdown': break
                 if kind=='cancel': continue
                 if mode=='package-handshake-timeout' and kind=='package-validation-capabilities-v1':
-                    with open(attempt, 'w') as target: target.write('handshake')
+                    write_atomic(attempt, 'handshake')
                     time.sleep(30); continue
                 frames=request['validationFramesPerOutput']
                 common=dict(requestId=request['requestId'],inputSha256=request['inputSha256'],taskId=request['taskId'],
@@ -249,12 +253,13 @@ public sealed class WorkerValidationTests(ITestOutputHelper output)
                     if mode=='completed': progress['completedFrames']=0
                     if mode=='mode': progress['transparent']=True
                     if mode=='time': progress['timeUs']='17'
-                    send(progress_message)
                     if mode=='timeout' and not os.path.exists(attempt):
-                        with open(attempt,'w') as target: target.write('owned')
+                        write_atomic(attempt, 'owned')
                         child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)'])
-                        with open(child_file,'w') as target: target.write(str(child.pid))
+                        write_atomic(child_file, str(child.pid))
+                        send(progress_message)
                         time.sleep(30)
+                    send(progress_message)
                     report=dict(succeeded=True,opaqueFrames=frames,transparentFrames=frames,issues=[],diagnostics=[])
                     sequence=2*((frames-1)//10+1+(1 if (frames-1)%10 else 0))
                     send(dict(kind='task-validation-progress-v1',progressSequence=sequence,validationProgress=dict(stage='rendering',

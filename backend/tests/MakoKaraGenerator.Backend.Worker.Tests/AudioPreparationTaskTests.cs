@@ -191,8 +191,10 @@ public sealed class AudioPreparationTaskTests
         using TemporaryDirectory temporary = new(); string input = temporary.FilePath("owned.input");
         await File.WriteAllBytesAsync(input, "owned"u8.ToArray());
         string pidFile = temporary.FilePath("native.pid");
-        string native = await ScriptAsync(temporary, "owned-native", "import os,time\nopen(" + JsonSerializer.Serialize(pidFile)
-            + ",'w').write(str(os.getpid()))\ntime.sleep(30)\n");
+        string pidLiteral = JsonSerializer.Serialize(pidFile);
+        string tmpLiteral = JsonSerializer.Serialize(pidFile + ".tmp");
+        string native = await ScriptAsync(temporary, "owned-native",
+            $"import os,time\nwith open({tmpLiteral},'w') as target:\n    target.write(str(os.getpid()))\nos.replace({tmpLiteral},{pidLiteral})\ntime.sleep(30)\n");
         var request = Request(capabilities ? null : await GrantAsync(input), native, native);
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(10));
         var outcome = await ExecuteRealWorkerAsync(request, deadline.Token, pidFile);

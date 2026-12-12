@@ -141,7 +141,8 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
         try
         {
             CreatePrivateDirectory(directory);
-            var session = await proxy.OpenPreviewInputAsync(input, TimeSpan.FromSeconds(45), token).ConfigureAwait(false);
+            var session = await proxy.OpenRuntimeInputSessionAsync(input.SourceBytes, TimeSpan.FromSeconds(45),
+                input.GraphPixelChecks, token).ConfigureAwait(false);
             trace?.Mark("runtime");
             var request = new GpuStreamWorkerOpen(
                 streamId,
@@ -204,7 +205,8 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
             BrokerPath = AllocateEndpointIdentifier(_directory, transport);
             Handshake = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             _shmToken = transport == PreviewTransportKind.Shm ? Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)) : null;
-            _session = await _proxy.OpenPreviewInputAsync(input, TimeSpan.FromSeconds(45), token).ConfigureAwait(false);
+            _session = await _proxy.OpenRuntimeInputSessionAsync(input.SourceBytes, TimeSpan.FromSeconds(45),
+                input.GraphPixelChecks, token).ConfigureAwait(false);
             trace?.Mark("runtime");
             var request = new GpuStreamWorkerOpen(Opened.StreamId, hostInstanceId, generation, width, height,
                 transparent, 64UL * 1024 * 1024, mainPid, BrokerPath, Handshake, Transport: transport.ToWireName(),

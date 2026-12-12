@@ -17,7 +17,9 @@ const { values } = parseArgs({ options: {
   'cdp-port': { type: 'string', default: '9257' }, project: { type: 'string' }, 'verify-canvas': { type: 'boolean', default: false },
   'play-seconds': { type: 'string', default: '0' },
   stages: { type: 'boolean', default: false },
+  'verify-single-worker': { type: 'boolean', default: false },
 } });
+if (values['verify-single-worker']) values.stages = true;
 const rounds = Number(values.rounds);
 if (!Number.isInteger(rounds) || rounds < 1 || rounds > 50) throw new Error('rounds must be 1..50');
 const playSeconds = Number(values['play-seconds']);
@@ -192,6 +194,15 @@ try {
       sample.stageIndex = result.stages.findIndex(s => s.streamId === sample.current.streamId &&
         s.generation === sample.current.inputGeneration && s.epoch === sample.current.producerEpoch);
       sample.afterResponseMs = sample.latencyMs - sample.responseMs;
+      if (values['verify-single-worker'] && sample.target === 'edit') {
+        const prior = result.stages.find(s => s.streamId === sample.previous.streamId && s.epoch === sample.previous.producerEpoch);
+        const next = result.stages[sample.stageIndex];
+        if (!prior || !next || next.pid !== prior.pid || next.streamId !== prior.streamId || next.epoch === prior.epoch ||
+            BigInt(next.generation) !== BigInt(prior.generation) + 1n || next.operation !== 'replace') {
+          result.diagnosticError = 'Expected one worker with a fresh output generation';
+          process.exitCode = 1;
+        }
+      }
       if (!result.stages[sample.stageIndex]?.workerMs) {
         result.diagnosticError = 'Missing or ambiguous preview timing record';
         process.exitCode = 1;

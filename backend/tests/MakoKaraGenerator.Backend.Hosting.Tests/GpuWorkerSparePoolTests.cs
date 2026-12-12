@@ -5,6 +5,21 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 public sealed class GpuWorkerSparePoolTests
 {
     [Fact]
+    public async Task IdleStandbyDoesNotReplaceAnActivePreview()
+    {
+        Fixture f = new();
+        await using var pool = f.Create(standbyOnlyWhenIdle: true);
+        await Until(() => pool.Read().Spare == 1);
+        var lease = await pool.AcquireAsync();
+        await pool.InvalidateAsync("deployment-B");
+        await Task.Delay(100);
+        Check(pool.Read() is { Bound: 1, Spare: 0, Total: 1 }, "active stream owns the only process");
+        await lease.DisposeAsync();
+        await Until(() => pool.Read().Spare == 1);
+        Check(!lease.Worker.Alive && f.MaximumLive == 1, "standby starts after process retirement");
+    }
+
+    [Fact]
     public async Task TwoActiveAndReplenishAsync()
     {
         var f = new Fixture(); await using var pool = f.Create();
@@ -226,7 +241,7 @@ public sealed class GpuWorkerSparePoolTests
         internal bool HoldWarmup;
         internal TaskCompletionSource? WarmupRelease;
         internal TaskCompletionSource? StopRelease;
-        internal GpuWorkerSparePool<Worker> Create() => new("deployment-A", () =>
+        internal GpuWorkerSparePool<Worker> Create(bool standbyOnlyWhenIdle = false) => new("deployment-A", () =>
         {
             lock (Workers)
             {
@@ -244,6 +259,6 @@ public sealed class GpuWorkerSparePoolTests
             if (StopRelease is not null) await StopRelease.Task;
             if (worker.StopFails) throw new IOException("exact owned exit unconfirmed");
             worker.Alive = false;
-        }, worker => worker.Alive, timeProvider: Time);
+        }, worker => worker.Alive, timeProvider: Time, standbyOnlyWhenIdle: standbyOnlyWhenIdle);
     }
 }

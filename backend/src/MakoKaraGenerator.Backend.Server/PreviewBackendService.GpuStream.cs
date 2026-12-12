@@ -387,24 +387,36 @@ internal sealed partial class PreviewBackendService
             var oldResources = _gpuStreams.GetForClose(client, id)!.Value;
             previous = oldResources.Worker;
             trace?.Mark("admission");
-            try
-            {
-                await previous.DisposeAsync().ConfigureAwait(false);
-            }
-            catch (Exception error) when (!_shutdown.IsCancellationRequested)
-            {
-                Console.Error.WriteLine(
-                    $"BACKEND_GPU_STREAM_CHANGE_FAILED stage=dispose_previous type={error.GetType().Name} inner={error.InnerException?.GetType().Name ?? "none"}");
-                changeFailureCode = "GpuStreamDrainFailed";
-                return BackendOperationResult<GpuPreviewStreamState>.Rejected(new(
-                    BackendErrorCode.PreviewUnavailable, "旧预览渲染进程尚未确认退出，请稍后重试。", FailureCode: changeFailureCode));
-            }
-            trace?.Mark("retire");
             string nextGeneration = (generation + 1).ToString(CultureInfo.InvariantCulture);
-            worker = await GpuStreamWorkerSession.OpenAsync(_gpuWorkerPool!, input.PreparedInput, id,
-                _clients.HostInstanceId, nextGeneration, size.Width, size.Height,
-                old.AlphaMode == PreviewAlphaMode.Straight, _desktopConsumer.MainPid,
-                transport: resolvedTransport, backendApi: old.Api, token: _shutdown.Token, trace: trace).ConfigureAwait(false);
+            if (old.Source.Kind == "project" && input.Source.Kind == "project" && old.Source.SourceId == input.Source.SourceId &&
+                old.Transport == resolvedTransport.ToWireName() && !input.PreparedInput.GraphPixelChecks)
+            {
+                // Rollback must own the live process even if reopening fails halfway through.
+                worker = previous;
+                await worker.ReplaceAsync(_gpuWorkerPool!, input.PreparedInput, _clients.HostInstanceId, nextGeneration,
+                    size.Width, size.Height, old.AlphaMode == PreviewAlphaMode.Straight, _desktopConsumer.MainPid,
+                    resolvedTransport, old.Api, trace, _shutdown.Token).ConfigureAwait(false);
+            }
+            else
+            {
+                try
+                {
+                    await previous.DisposeAsync().ConfigureAwait(false);
+                }
+                catch (Exception error) when (!_shutdown.IsCancellationRequested)
+                {
+                    Console.Error.WriteLine(
+                        $"BACKEND_GPU_STREAM_CHANGE_FAILED stage=dispose_previous type={error.GetType().Name} inner={error.InnerException?.GetType().Name ?? "none"}");
+                    changeFailureCode = "GpuStreamDrainFailed";
+                    return BackendOperationResult<GpuPreviewStreamState>.Rejected(new(
+                        BackendErrorCode.PreviewUnavailable, "旧预览渲染进程尚未确认退出，请稍后重试。", FailureCode: changeFailureCode));
+                }
+                trace?.Mark("retire");
+                worker = await GpuStreamWorkerSession.OpenAsync(_gpuWorkerPool!, input.PreparedInput, id,
+                    _clients.HostInstanceId, nextGeneration, size.Width, size.Height,
+                    old.AlphaMode == PreviewAlphaMode.Straight, _desktopConsumer.MainPid,
+                    transport: resolvedTransport, backendApi: old.Api, token: _shutdown.Token, trace: trace).ConfigureAwait(false);
+            }
             trace?.Report(worker.Opened, nextGeneration, source is null ? "resize" : "replace");
             var next = old with { StreamRevision = (revision + 1).ToString(CultureInfo.InvariantCulture),
                 InputGeneration = nextGeneration, RegistrationState = "ready", Source = input.Source, Size = size,

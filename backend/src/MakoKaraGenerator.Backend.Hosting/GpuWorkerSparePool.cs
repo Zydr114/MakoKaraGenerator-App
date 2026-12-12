@@ -23,14 +23,16 @@ public sealed class GpuWorkerSparePool<TWorker> : IAsyncDisposable where TWorker
     private TimeSpan _retryDelay;
     private bool _disposed;
     private Task? _disposeTask;
+    private readonly bool _standbyOnlyWhenIdle;
 
     public GpuWorkerSparePool(string configurationIdentity, Func<TWorker> create,
         Func<TWorker, CancellationToken, Task> warmAsync, Func<TWorker, Task> stopAsync,
         Func<TWorker, bool> isAlive, TimeSpan? spareTtl = null, TimeProvider? timeProvider = null,
-        TimeSpan? initialBackoff = null, TimeSpan? maximumBackoff = null)
+        TimeSpan? initialBackoff = null, TimeSpan? maximumBackoff = null, bool standbyOnlyWhenIdle = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configurationIdentity);
         _configurationIdentity = configurationIdentity;
+        _standbyOnlyWhenIdle = standbyOnlyWhenIdle;
         _create = create ?? throw new ArgumentNullException(nameof(create));
         _warm = warmAsync ?? throw new ArgumentNullException(nameof(warmAsync));
         _stop = stopAsync ?? throw new ArgumentNullException(nameof(stopAsync));
@@ -248,7 +250,7 @@ public sealed class GpuWorkerSparePool<TWorker> : IAsyncDisposable where TWorker
                     { spare.State = State.Retiring; _spare = null; }
                     retired = _slots.Where(s => s.State == State.Retiring || s.State == State.Quarantined &&
                         _time.GetElapsedTime(s.LastDrainFailureTimestamp, _time.GetTimestamp()) >= TimeSpan.FromSeconds(1)).ToArray();
-                    if (_spare is null && _slots.Count < 2 && !BackingOff()) start = Reserve(bound: false);
+                    if (_spare is null && _slots.Count < (_standbyOnlyWhenIdle ? 1 : 2) && !BackingOff()) start = Reserve(bound: false);
                 }
                 if (start is not null) Start(start);
                 foreach (var slot in retired) _ = ObserveRetirementAsync(slot);
@@ -351,6 +353,7 @@ public sealed class GpuWorkerSparePool<TWorker> : IAsyncDisposable where TWorker
         internal Lease(GpuWorkerSparePool<TWorker> owner, Slot slot, string admission)
         { _owner = owner; _slot = slot; Admission = admission; }
         public TWorker Worker => _slot.Worker;
+        internal string Configuration => _slot.Configuration;
         internal string Admission { get; }
         public ValueTask DisposeAsync() => new(_owner.RetireAsync(_slot));
         public Task RetryTerminationAsync() => _owner.RetireAsync(_slot);

@@ -329,6 +329,8 @@ export function LyricsToolbar(props: {
                 ))}
               </div>
             </div>
+            <NumberField label="撤回回听前导" size="sm" suffix="ms" integer min={0} max={10000}
+              value={prefs.replayLeadMs} helper="0 关闭回听" onCommit={replayLeadMs => onUpdatePrefs({ replayLeadMs })} />
             <NumberField
               label="按键延迟补偿"
               size="sm"

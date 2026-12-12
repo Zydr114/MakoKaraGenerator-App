@@ -21,6 +21,7 @@ export type TimingActionId =
 export type ScrollMode = 'follow' | 'lock' | 'free';
 
 export interface TimingPreferences {
+  replayLeadMs: number;
   /** 按键延迟补偿（毫秒，落点自动减去该值；默认 0，范围 -500 ~ 500）。 */
   tagOffsetMs: number;
   /** 动态打轴画布当前行正文字号（像素；默认 42，范围 28 ~ 60）。 */
@@ -38,6 +39,7 @@ export interface TimingPreferences {
 }
 
 export const DEFAULT_TIMING_PREFERENCES: TimingPreferences = {
+  replayLeadMs: 3000,
   tagOffsetMs: 0,
   stageFontSize: 42,
   pauseOnRubyPopover: true,
@@ -79,6 +81,7 @@ function sanitize(raw: Partial<TimingPreferences>): TimingPreferences {
       : DEFAULT_TIMING_PREFERENCES.scrollMode;
 
   return {
+    replayLeadMs: Number.isFinite(raw.replayLeadMs) ? Math.max(0, Math.min(10000, Math.round(raw.replayLeadMs!))) : 3000,
     tagOffsetMs: clampTagOffsetMs(typeof raw.tagOffsetMs === 'number' ? raw.tagOffsetMs : DEFAULT_TIMING_PREFERENCES.tagOffsetMs),
     stageFontSize: clampStageFontSize(
       typeof raw.stageFontSize === 'number' ? raw.stageFontSize : DEFAULT_TIMING_PREFERENCES.stageFontSize,

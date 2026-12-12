@@ -26,18 +26,24 @@ internal sealed partial class FrameEffectHost
             var mediaProjection = _mediaBinding is null ? null : ProjectMediaFeatureProjection.ResolveInstance(_mediaBinding, definition, token);
             var timeline = _timeline ?? throw new EffectOutputException("PureSourceIndexRequired", "纯求值需要固定源索引。");
             var scope = ResolvedSourceSubscription.Create(timeline, definition.Binding, definition.Subscription);
+            var timing = PreviewTimings.Current;
+            long start = PreviewTimings.Start(timing);
             indexes = PureSourceIndexes.Create(_snapshot, timeline, _sourceGeometry, definition.Binding, definition.Subscription, token);
+            if (timing != null) timing.Indexes += PreviewTimings.Elapsed(start);
             var source = new DeclareContext(_project.Content, _project.Scene, definition.Parameters, _project.Audio,
                 definition.Resources, definition.Seed, indexes.Timeline, _project.CanvasSize, definition.Id, indexes, mediaProjection?.Catalog ?? MediaQueryCatalog.Empty, _project.DurationUs);
             string? telemetry = PerformanceTelemetry.CreateScriptIdentity($"{definition.RuntimeHash}|{definition.Id}|{definition.PackageIdentity}");
             var active = new ActiveEffect(definition, module, new(definition.Seed, definition.Id), scope, telemetry);
             PreparedEffect? prepared = null;
+            start = PreviewTimings.Start(timing);
             Invoke(active, "Declare", 0, Diagnostics, () =>
             {
                 using var measured = MeasureAuthor(active, "Declare");
                 prepared = instance.Declare(source) ?? throw new EffectOutputException("PreparedEffectMissing", "Declare 必须返回递归只读准备结果。");
             });
             token.ThrowIfCancellationRequested();
+            if (timing != null) timing.Declare += PreviewTimings.Elapsed(start);
+            start = PreviewTimings.Start(timing);
             var pure = new PureEffectRuntime(instance, source, prepared!, MediaProjection: mediaProjection);
             Invoke(active, "PrepareParticles", 0, Diagnostics, () =>
             {
@@ -55,6 +61,7 @@ internal sealed partial class FrameEffectHost
                 pure = pure with { ParticleOwner = owner, ParticleSchedule = schedule, ParticleSources = sources };
             });
             token.ThrowIfCancellationRequested();
+            if (timing != null) timing.Particles += PreviewTimings.Elapsed(start);
             return active with { Pure = pure };
         }
         catch (OperationCanceledException) { indexes?.Invalidate(); module?.Dispose(); throw; }

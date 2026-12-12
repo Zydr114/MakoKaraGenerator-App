@@ -17,6 +17,7 @@ const { values } = parseArgs({ options: {
   'cdp-port': { type: 'string', default: '9257' }, project: { type: 'string' }, 'verify-canvas': { type: 'boolean', default: false },
   'play-seconds': { type: 'string', default: '0' },
   stages: { type: 'boolean', default: false },
+  'full-input': { type: 'boolean', default: false },
   'verify-single-worker': { type: 'boolean', default: false },
   stress: { type: 'boolean', default: false },
 } });
@@ -34,7 +35,7 @@ const stamp = new Date().toISOString().replaceAll(/[^0-9TZ]/g, '').toLowerCase()
 const session = `latency-${stamp}-${process.pid}`;
 const out = join(root, '.local', 'preview-latency', session);
 await mkdir(out, { recursive: true, mode: 0o700 });
-const result = { schemaVersion: 1, startedAt: new Date().toISOString(), session, rounds,
+const result = { schemaVersion: 1, startedAt: new Date().toISOString(), session, rounds, options: values,
   gitHead: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
   gitStatus: execFileSync('git', ['status', '--short'], { cwd: root, encoding: 'utf8' }).trim(),
   environment: { platform: platform(), arch: arch(), kernel: release(), node: process.version,
@@ -76,7 +77,8 @@ try {
   }
   launcher = spawn(process.execPath, [join(root, 'scripts/app.mjs'), 'desktop', '--session-name', session,
     '--port', values.port, '--cdp-port', values['cdp-port']],
-  { cwd: root, env: { ...process.env, MAKO_PREVIEW_STAGES: values.stages ? '1' : '0', MAKO_APP_SHUTDOWN_STDIN: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
+  { cwd: root, env: { ...process.env, MAKO_PREVIEW_STAGES: values.stages ? '1' : '0',
+    MAKO_PREVIEW_FULL_INPUT: values['full-input'] ? '1' : '0', MAKO_APP_SHUTDOWN_STDIN: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
   for (const stream of [launcher.stdout, launcher.stderr]) stream.on('data', chunk => { log += chunk; });
   launcher.on('error', error => { log += String(error); });
   const connection = await connectPage(Number(values['cdp-port']));
@@ -154,6 +156,24 @@ try {
         sample.canvasPixelsMatch = await page.eval(`document.querySelector('#mako-gpu-preview').toDataURL() === window.__latencyPixels`);
         if (!sample.canvasPixelsMatch) throw new Error(`${target} retained canvas pixels changed`);
       }
+      if (values['verify-canvas'] && target === 'edit') {
+        sample.canvasSha256 = await page.eval(`(async () => {
+          const canvas = document.querySelector('#mako-gpu-preview');
+          const pixels = document.createElement('canvas');
+          pixels.width = canvas.width; pixels.height = canvas.height;
+          const ctx = pixels.getContext('2d'); ctx.drawImage(canvas, 0, 0);
+          const bytes = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), x => x.toString(16).padStart(2, '0')).join('');
+        })()`);
+      }
+      if (values.stages) {
+        sample.pageState = await page.eval(`({visibility:document.visibilityState, focused:document.hasFocus()})`);
+        if (target === 'edit') {
+          const request = await page.eval(`performance.getEntriesByType('resource').findLast(e =>
+            e.startTime >= window.__latencyStart && e.name.endsWith('/gpu-preview-streams/${sample.current.streamId}/source'))?.startTime ?? null`);
+          if (request !== null) sample.beforeRequestMs = request - sample.start;
+        }
+      }
       if (values.stress && platform() === 'linux') {
         const stage = [...log.matchAll(/PREVIEW_STAGES (\{.*\})/g)].map(m => JSON.parse(m[1]))
           .find(s => s.streamId === sample.current.streamId && s.epoch === sample.current.producerEpoch);
@@ -195,13 +215,13 @@ try {
   result.finishedAt = new Date().toISOString();
   if (values.stages) {
     result.stages = [...log.matchAll(/PREVIEW_STAGES (\{.*\})/g)].map(match => JSON.parse(match[1]));
-    const fields = ['input', 'factory', 'compile', 'resources', 'timeline', 'subscriptions', 'load'];
+    const fields = ['input', 'factory', 'compile', 'resources', 'timeline', 'subscriptions', 'load', 'indexes', 'declare', 'particles'];
     const reports = [...log.matchAll(/worker_telemetry_untrusted pid=(\d+) PREVIEW_RUNTIME (\d+) ([\d. ]+)/g)];
     for (const stage of result.stages) {
       const hits = reports.filter(m => Number(m[1]) === stage.pid && m[2] === stage.epoch);
-      if (hits.length === 1) {
-        const times = hits[0][3].trim().split(' ').map(Number);
-        if (times.length === fields.length) stage.workerMs = Object.fromEntries(fields.map((key, i) => [key, times[i]]));
+      for (const keys of [fields, ['prepare', 'layout', 'evaluate', 'draw']]) {
+        const times = hits.map(m => m[3].trim().split(' ').map(Number)).filter(t => t.length === keys.length);
+        if (times.length === 1) stage[keys === fields ? 'workerMs' : 'firstFrameMs'] = Object.fromEntries(keys.map((key, i) => [key, times[0][i]]));
       }
     }
     for (const sample of result.samples.filter(s => !s.reused)) {

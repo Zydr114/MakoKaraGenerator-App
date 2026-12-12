@@ -151,18 +151,29 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                         : new GpuNativeChannel(open.BrokerPath);
                     try
                     {
-                        _gpuStream = new(open, pool, channel, (timeUs, attempt, lifetime) => enableGpuPreviewBenchmark
+                        bool measureFirst = _timings != null;
+                        ValueTask<PreviewRenderFrame> Render(long timeUs, ulong attempt, CancellationToken lifetime) => enableGpuPreviewBenchmark
                             ? previewSession.RenderSyntheticPreviewAsync(target, timeUs, attempt, requestedPixelFormat, lifetime)
                             : previewSession.RenderPreviewAsync(RenderRequest.At(snapshot, timeUs) with
                             {
                                 Target = target, TransparentBackground = open.TransparentBackground,
                                 Quality = RenderQuality.Standard, CancellationToken = lifetime,
-                            }, lifetime), enableGpuPreviewBenchmark);
+                            }, lifetime);
+                        async ValueTask<PreviewRenderFrame> Measure(long timeUs, ulong attempt, CancellationToken lifetime)
+                        {
+                            if (!measureFirst) return await Render(timeUs, attempt, lifetime).ConfigureAwait(false);
+                            measureFirst = false;
+                            using var first = new PreviewTimings();
+                            var frame = await Render(timeUs, attempt, lifetime).ConfigureAwait(false);
+                            Console.Error.WriteLine(FormattableString.Invariant($"PREVIEW_RUNTIME {_gpuStream!.Opened.ProducerEpoch} {first.Prepare:F3} {first.Layout:F3} {first.Evaluate:F3} {first.Draw:F3}"));
+                            return frame;
+                        }
+                        _gpuStream = new(open, pool, channel, measureFirst ? Measure : Render, enableGpuPreviewBenchmark);
                     }
                     catch { channel.Dispose(); throw; }
                     _gpuOpen = open;
                     if (_timings is { } t)
-                        Console.Error.WriteLine(FormattableString.Invariant($"PREVIEW_RUNTIME {_gpuStream.Opened.ProducerEpoch} {_inputMs:F3} {_openMs:F3} {t.Compile:F3} {t.Resources:F3} {t.Timeline:F3} {t.Subscriptions:F3} {t.Load:F3}"));
+                        Console.Error.WriteLine(FormattableString.Invariant($"PREVIEW_RUNTIME {_gpuStream.Opened.ProducerEpoch} {_inputMs:F3} {_openMs:F3} {t.Compile:F3} {t.Resources:F3} {t.Timeline:F3} {t.Subscriptions:F3} {t.Load:F3} {t.Indexes:F3} {t.Declare:F3} {t.Particles:F3}"));
                     return GpuResult(request, GpuStreamWorkerContract.OpenResultKind, _gpuStream.Opened with
                     { WarmupBinding = pool.BackendApi == PreviewWireConventions.ApiVulkan ? gpuPreparation?.BindingProof() : null });
                 }

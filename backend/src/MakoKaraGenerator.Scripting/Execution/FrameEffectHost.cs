@@ -110,7 +110,10 @@ internal sealed partial class FrameEffectHost : IDisposable
     {
         ValidateMediaOutput(outputMode);
         bool synthetic = _syntheticFrame && anchorBudget is null;
+        var timing = PreviewTimings.Current;
+        long start = PreviewTimings.Start(timing);
         var scene = (synthetic ? _frameGeometry : _sourceGeometry).GetSceneFrame(_snapshot, timeUs);
+        if (timing != null) timing.Layout += PreviewTimings.Elapsed(start);
         cancellationToken.ThrowIfCancellationRequested();
         if (!synthetic) scene = ExtendExitReplicas(scene, cancellationToken);
         FrameBindingScope scope = new(scene);
@@ -184,6 +187,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                 new() { TokensInBinding = tokens, LinesInBinding = lines, MarksInBinding = marks, Groups = FrameProjection.Groups(scene) },
                 scopedGeometry, scopedLines, scopedMarks, sourceGroups, definition.Binding, outputMode, cancellationToken);
             FrameOutput? output = null;
+            start = PreviewTimings.Start(timing);
             Invoke(active, "Evaluate", timeUs, diagnostics, () =>
             {
                 using (MeasureAuthor(active, "Evaluate"))
@@ -192,6 +196,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                     else output = EvaluatePure(active, frame, scene, writableGroups, cancellationToken);
                 }
             });
+            if (timing != null) timing.Evaluate += PreviewTimings.Elapsed(start);
             Invoke(active, "ComposeOutputs", timeUs, diagnostics, () =>
             {
                 ValidatePureGraphWrites(definition, output!, graphBudget, cancellationToken);

@@ -58,7 +58,7 @@ internal static class WorkerTelemetryDrain
                         string text = line.ToString().TrimEnd('\r');
                         if (text.StartsWith("PREVIEW_RUNTIME ", StringComparison.Ordinal) &&
                             Environment.GetEnvironmentVariable("MAKO_PREVIEW_STAGES") == "1" &&
-                            text.Split(' ') is [_, var epoch, .. var values] && values.Length is 2 or 7 &&
+                            text.Split(' ') is [_, var epoch, .. var values] && values.Length is 2 or 4 or 7 or 10 &&
                             ulong.TryParse(epoch, out var id) &&
                             values.All(v => decimal.TryParse(v, System.Globalization.NumberStyles.AllowDecimalPoint,
                                 System.Globalization.CultureInfo.InvariantCulture, out var n) && n is >= 0 and <= 90000))

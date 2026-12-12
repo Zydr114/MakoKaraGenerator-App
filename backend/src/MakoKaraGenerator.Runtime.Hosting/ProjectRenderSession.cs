@@ -168,10 +168,14 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
                     prepared = source is null ? null : await source.PrepareAsync(request.TimeUs,
                         request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
+                var timing = PreviewTimings.Current;
+                if (timing != null) timing.Prepare = PreviewTimings.Elapsed(prepareStart);
+                long drawStart = PreviewTimings.Start(timing);
                 PreviewRenderFrame frame = lanes[0].Renderer.RenderToPreview(
                     request with { PreparedFrame = prepared, CancellationToken = linked.Token },
                     port,
                     prepareStart);
+                if (timing != null) timing.Draw = PreviewTimings.Elapsed(drawStart);
                 frameScope.SetOutcome("ok");
                 return frame;
             }

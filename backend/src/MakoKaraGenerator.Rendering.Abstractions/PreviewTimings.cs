@@ -15,6 +15,15 @@ public sealed class PreviewTimings : IDisposable
     public double Timeline { get; set; }
     public double Subscriptions { get; set; }
     public double Load { get; set; }
+    public double Indexes { get; set; }
+    public double Declare { get; set; }
+    public double Particles { get; set; }
+    public double Layout { get; set; }
+    public double Evaluate { get; set; }
+    public double Prepare { get; set; }
+    public double Draw { get; set; }
+    public static long Start(PreviewTimings? timing) => timing == null ? 0 : Stopwatch.GetTimestamp();
+    public static double Elapsed(long start) => Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     public PreviewTimings() => Scope.Value = this;
     public void Dispose() => Scope.Value = _parent;
     public double Lap()

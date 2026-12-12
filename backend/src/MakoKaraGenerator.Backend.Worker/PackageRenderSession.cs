@@ -15,6 +15,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
     private IRenderFrameSession? _session;
     private ProjectSnapshot? _snapshot;
     private ProjectRuntimeInput? _runtimeInput;
+    private PreviewTimings? _timings;
     private Guid _id;
     private string? _sourceHash;
     private long _sequence;
@@ -63,6 +64,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 IRenderFrameSession session;
                 long opened = System.Diagnostics.Stopwatch.GetTimestamp();
                 _inputMs = System.Diagnostics.Stopwatch.GetElapsedTime(started, opened).TotalMilliseconds;
+                using var timings = _timings = enableGpuPreview && Environment.GetEnvironmentVariable("MAKO_PREVIEW_STAGES") == "1" ? new PreviewTimings() : null;
                 try { session = await factory.CreateAsync(snapshot, token).ConfigureAwait(false); }
                 catch (ProjectEffectCompilationException failure)
                 {
@@ -144,8 +146,8 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                     }
                     catch { channel.Dispose(); throw; }
                     _gpuOpen = open;
-                    if (Environment.GetEnvironmentVariable("MAKO_PREVIEW_STAGES") == "1")
-                        Console.Error.WriteLine(FormattableString.Invariant($"PREVIEW_RUNTIME {_gpuStream.Opened.ProducerEpoch} {_inputMs:F3} {_openMs:F3}"));
+                    if (_timings is { } t)
+                        Console.Error.WriteLine(FormattableString.Invariant($"PREVIEW_RUNTIME {_gpuStream.Opened.ProducerEpoch} {_inputMs:F3} {_openMs:F3} {t.Compile:F3} {t.Resources:F3} {t.Timeline:F3} {t.Subscriptions:F3} {t.Load:F3}"));
                     return GpuResult(request, GpuStreamWorkerContract.OpenResultKind, _gpuStream.Opened with
                     { WarmupBinding = pool.BackendApi == PreviewWireConventions.ApiVulkan ? gpuPreparation?.BindingProof() : null });
                 }

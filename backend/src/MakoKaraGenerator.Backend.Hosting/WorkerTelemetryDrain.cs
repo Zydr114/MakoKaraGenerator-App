@@ -58,12 +58,13 @@ internal static class WorkerTelemetryDrain
                         string text = line.ToString().TrimEnd('\r');
                         if (text.StartsWith("PREVIEW_RUNTIME ", StringComparison.Ordinal) &&
                             Environment.GetEnvironmentVariable("MAKO_PREVIEW_STAGES") == "1" &&
-                            text.Split(' ') is [_, var epoch, var input, var factory] &&
+                            text.Split(' ') is [_, var epoch, .. var values] && values.Length is 2 or 7 &&
                             ulong.TryParse(epoch, out var id) &&
-                            decimal.TryParse(input, System.Globalization.CultureInfo.InvariantCulture, out var a) && a is >= 0 and <= 90000 &&
-                            decimal.TryParse(factory, System.Globalization.CultureInfo.InvariantCulture, out var b) && b is >= 0 and <= 90000)
+                            values.All(v => decimal.TryParse(v, System.Globalization.NumberStyles.AllowDecimalPoint,
+                                System.Globalization.CultureInfo.InvariantCulture, out var n) && n is >= 0 and <= 90000))
                         {
-                            Enqueue(FormattableString.Invariant($"worker_telemetry_untrusted pid={processId} PREVIEW_RUNTIME {id} {a} {b}"));
+                            var numbers = values.Select(v => decimal.Parse(v, System.Globalization.CultureInfo.InvariantCulture).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                            Enqueue(FormattableString.Invariant($"worker_telemetry_untrusted pid={processId} PREVIEW_RUNTIME {id} {string.Join(' ', numbers)}"));
                             accepted++; valid = true;
                         }
                         else if (text.StartsWith(PerformanceTelemetry.Prefix, StringComparison.Ordinal))

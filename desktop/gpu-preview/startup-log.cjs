@@ -5,6 +5,7 @@ const path = require('node:path');
 const prefix = 'PREVIEW_DIAGNOSTIC ';
 const namePattern = /^preview-\d{13}-\d+\.jsonl$/;
 const codePattern = /^[A-Za-z0-9_]{1,80}$/;
+const diagnosticsEnabled = value => value === '1';
 
 // Only accept the fixed backend timing record. Never copy raw stderr or IPC payloads.
 function backendReceiver(write) {
@@ -90,4 +91,4 @@ function firstFrameWatch(write, snapshot) {
   };
 }
 
-module.exports = {createStartupLog, firstFrameWatch, backendReceiver};
+module.exports = {createStartupLog, firstFrameWatch, backendReceiver, diagnosticsEnabled};

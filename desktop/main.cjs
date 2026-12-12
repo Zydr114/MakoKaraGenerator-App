@@ -10,7 +10,8 @@ const { createShmStreamConsumer } = require('./gpu-preview/shm-consumer.cjs');
 const { isolateGpuPreviewStream } = require('./gpu-preview/failure-isolation.cjs');
 const { validateWorkerMessage, workerFailureSummary } = require('./gpu-preview/wire.cjs');
 const { prepareDesktopSession } = require('./gpu-preview/session-paths.cjs');
-const { createStartupLog, firstFrameWatch } = require('./gpu-preview/startup-log.cjs');
+const { createStartupLog, firstFrameWatch, diagnosticsEnabled } = require('./gpu-preview/startup-log.cjs');
+const { resolvePreviewTransport } = require('./runtime/preview-transport.cjs');
 const { prepareStandaloneSession } = require('./runtime/standalone-paths.cjs');
 const privateFs = require('./runtime/private-fs.cjs');
 const {
@@ -49,14 +50,8 @@ let splash = null;
 let singleInstanceGranted = true;
 const startupAbortController = new AbortController();
 
-function resolveDefaultTransport() {
-  const raw = process.env.MAKO_PREVIEW_TRANSPORT?.trim().toLowerCase();
-  if (raw) {
-    if (raw !== 'shm' && raw !== 'dma-buf') throw new Error(`Unsupported MAKO_PREVIEW_TRANSPORT: ${raw}`);
-    return raw;
-  }
-  return process.platform === 'linux' ? 'dma-buf' : 'shm';
-}
+let previewTransport = resolvePreviewTransport({platform:process.platform,envValue:process.env.MAKO_PREVIEW_TRANSPORT}).transport;
+const resolveDefaultTransport = () => config?.transport ?? previewTransport;
 
 async function resolveStandaloneResourcesAsync(options = {}) {
   const resourcesDir = process.resourcesPath;
@@ -174,7 +169,7 @@ const safeState = value => {
   if (window && !window.isDestroyed()) window.webContents.send('mako-gpu:state',value);
 };
 const streamOutstanding = s => !s ? 0 : (s.transport === 'shm' ? (s.shmConsumer?.getOutstandingCount() ?? 0) : s.imports.size);
-const startupLog = singleInstanceGranted && process.env.MAKO_PREVIEW_DIAGNOSTICS !== '0'
+const startupLog = singleInstanceGranted && diagnosticsEnabled(process.env.MAKO_PREVIEW_DIAGNOSTICS)
   ? createStartupLog(path.dirname(sessionPaths.profile)) : null;
 startupLog?.write('launch', {platform:process.platform, version:app.getVersion(), electron:process.versions.electron});
 const firstFrame = startupLog && firstFrameWatch(startupLog.write, () => {
@@ -679,6 +674,12 @@ if(singleInstanceGranted)(async()=>{
   splash.show('validating');
 
   if (standaloneMode) {
+    gpuInfo = await app.getGPUInfo('complete');
+    const selectedTransport = resolvePreviewTransport({platform:process.platform,
+      envValue:process.env.MAKO_PREVIEW_TRANSPORT,gpuDevices:gpuInfo.gpuDevice});
+    previewTransport = selectedTransport.transport;
+    startupLog?.write('graphics', {transport:previewTransport,transportReason:selectedTransport.reason,
+      devices:gpuInfo.gpuDevice?.map(({active,vendorId,deviceId})=>({active,vendorId,deviceId}))});
     let portableBackendOptions;
     if (windowsPortable) {
       const { resolveWindowsPortableResourcesAsync, windowsPortableBackendOptions } = require('./runtime/windows-portable.cjs');
@@ -715,6 +716,7 @@ if(singleInstanceGranted)(async()=>{
       signal: startupAbortController.signal,
       env: {
         ...portableBackendOptions?.env,
+        MAKO_PREVIEW_TRANSPORT: previewTransport,
         MAKO_PREVIEW_DIAGNOSTICS: startupLog ? '1' : '0',
         MAKO_DESKTOP_CONSUMER_ID: consumerId,
         MAKO_DESKTOP_CONSUMER_SECRET: consumerSecret,
@@ -736,6 +738,7 @@ if(singleInstanceGranted)(async()=>{
       pageUrl: webServer.origins[0],
       baseUrl: backendProcess.info.baseUrl,
       hostInstanceId: backendProcess.info.hostInstanceId,
+      transport:previewTransport,
       brokerAddon: standaloneResources.brokerAddon,
       brokerAddonSha256: standaloneResources.brokerAddonSha256,
       shmAddon: standaloneResources.shmAddon,
@@ -781,8 +784,9 @@ if(singleInstanceGranted)(async()=>{
   window.webContents.on('will-prevent-unload',event=>{if(ending||closingProcess)event.preventDefault();});
   window.on('close',event=>{event.preventDefault();void lifecycle.requestClose();});
   window.on('hide',()=>{if(!ending&&!closingProcess&&stream)void detach().catch(()=>{});});
-  gpuInfo=await app.getGPUInfo('complete');
-  startupLog?.write('graphics', {transport:resolveDefaultTransport(), devices:gpuInfo.gpuDevice?.map(({active,vendorId,deviceId})=>({active,vendorId,deviceId}))});
+  if (!gpuInfo) gpuInfo=await app.getGPUInfo('complete');
+  if (!standaloneMode) startupLog?.write('graphics', {transport:resolveDefaultTransport(),
+    devices:gpuInfo.gpuDevice?.map(({active,vendorId,deviceId})=>({active,vendorId,deviceId}))});
   if (startupCancelled()) return;
   splash.update('loading-ui');
   await window.loadURL(config.pageUrl);

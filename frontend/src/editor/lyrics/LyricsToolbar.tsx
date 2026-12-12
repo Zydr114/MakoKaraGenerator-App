@@ -16,7 +16,8 @@ import { Dialog } from '../ui/Dialog';
 import { NumberField, Select, TextField } from '../ui/fields';
 import { useObservableSelector } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
-import { Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger } from '../ui/Menu';
+import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
+import type { Language } from '../phonetics/singing';
 import { toMicros } from '../model/time';
 import { lineHasAnyTiming, lineHasChildTiming, type LyricsWorkMode } from './timing-keymap';
 
@@ -51,6 +52,9 @@ export function LyricsToolbar(props: {
   selectedLine: EditorLine | undefined;
   dictStatus: DictCacheStatus;
   furiganaBusy: boolean;
+  languages: Record<string, Language>;
+  onLanguage: (key: string, value: Language) => void;
+  onSplit: (scope: 'line' | 'branch') => void;
   prefs: TimingPreferences;
   onUpdatePrefs: (patch: Partial<TimingPreferences>) => void;
   onAutoFurigana: (scope: 'line' | 'branch') => void;
@@ -126,6 +130,32 @@ export function LyricsToolbar(props: {
 
       <span className="lt-divider" aria-hidden />
 
+      <DialogTrigger>
+        <Button variant="tonal" size="sm" icon="call_split" trailingIcon="arrow_drop_down"
+          isDisabled={mode === 'quickEdit' || furiganaBusy || !session.supportsCommand('lyrics.resplitLine')}>智能切分</Button>
+        <Popover className="popover lt-prefs-pop" offset={6} placement="bottom start">
+          <AriaDialog className="lt-prefs-dialog" aria-label="智能切分">
+            {({ close }) => <>
+              <div className="lt-fs-presets">
+                <Button size="sm" isDisabled={!selectedLine} onPress={() => { close(); props.onSplit('line'); }}>切分当前行</Button>
+                <Button size="sm" variant="tonal" isDisabled={!lines.length} onPress={() => { close(); props.onSplit('branch'); }}>切分整个来源</Button>
+              </div>
+              <details><summary>分析语言</summary>
+                {[[`line:${state.branchId}:${selectedLine?.id}`, '当前行'], [`branch:${state.branchId}`, '当前来源'], ['project', '工程']].map(([key, label]) =>
+                  <Select key={key} size="sm" label={label!} value={props.languages[key!] ?? 'auto'}
+                    options={[{ value: 'auto', label: '自动' }, { value: 'ja', label: '日语' }, { value: 'zh', label: '中文' }, { value: 'en', label: '英语' }]}
+                    onChange={v => props.onLanguage(key!, v)} />)}
+              </details>
+              <Switch label="假名正文按演唱规则分拍" checked={prefs.groupKana} onChange={groupKana => onUpdatePrefs({ groupKana })} />
+              <Heading className="shift-title">日语分拍</Heading>
+              {([['yoon','拗音'], ['small','其他小假名'], ['mark','长音符'], ['long','长音假名'], ['repeat','同元音延长'], ['stop','促音'], ['nasal','拨音']] as const).map(([key,label]) =>
+                <Switch key={key} label={`合并${label}`} checked={prefs.singing[key]}
+                  onChange={v => onUpdatePrefs({ singing: { ...prefs.singing, [key]: v } })} />)}
+            </>}
+          </AriaDialog>
+        </Popover>
+      </DialogTrigger>
+
       {/* 日语自动注音下拉菜单 + 词典状态徽标 */}
       <MenuTrigger>
         <Button
@@ -145,7 +175,6 @@ export function LyricsToolbar(props: {
           onAction={(id) => {
             if (id === 'line') onAutoFurigana('line');
             else if (id === 'branch') onAutoFurigana('branch');
-            else if (id === 'mergeOpt') onUpdatePrefs({ mergeLongAndNasalInKanji: !prefs.mergeLongAndNasalInKanji });
             else if (id === 'dict') onOpenDictManager();
           }}
         >
@@ -155,12 +184,6 @@ export function LyricsToolbar(props: {
           <MenuItem id="branch" icon="lyrics" disabled={state.lines.length === 0 || !session.supportsCommand('lyrics.setRubySegments')}>
             为整个来源生成日语注音（{state.lines.length} 行）
           </MenuItem>
-          <MenuSeparator />
-          <MenuSection selectionMode="multiple" selectedKeys={prefs.mergeLongAndNasalInKanji ? ['mergeOpt'] : []}>
-            <MenuItem id="mergeOpt" description="如 郷=きょう、感=かん 各算 1 拍">
-              合并汉字内长音／拨音
-            </MenuItem>
-          </MenuSection>
           <MenuSeparator />
           <MenuItem
             id="dict"
@@ -348,7 +371,7 @@ export function LyricsToolbar(props: {
               onChange={(pauseOnRubyPopover) => onUpdatePrefs({ pauseOnRubyPopover })}
             />
             <Switch
-              label="合并汉字内长音／拨音（郷=きょう）"
+              label="手工注音合并长音与拨音"
               checked={prefs.mergeLongAndNasalInKanji}
               onChange={(mergeLongAndNasalInKanji) => onUpdatePrefs({ mergeLongAndNasalInKanji })}
             />

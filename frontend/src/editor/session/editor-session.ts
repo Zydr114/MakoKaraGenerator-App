@@ -88,6 +88,7 @@ const FAILURE_TEXT: Record<string, string> = {
 };
 
 export interface CommandOptions {
+  onReceipt?: (receipt: ProjectCommandResponse) => void;
   /** 在 FIFO 队列实际发送前检查，不允许把旧目标套用到更新的修订。 */
   guard?: (revision: Revision) => boolean;
   /** 这条命令的 failureCode 说明；返回 undefined 时用通用说明。 */
@@ -518,6 +519,7 @@ export class EditorSession {
     for (const batch of batches) {
       const response = await this.command({ type: 'project.applyEdits', edits: batch }, options);
       if (!response) break;
+      options?.onReceipt?.(response);
       applied += batch.length;
       done++;
     }

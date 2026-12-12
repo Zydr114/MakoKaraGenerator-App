@@ -46,6 +46,7 @@ import { StatusBar } from './StatusBar';
 import { WorkLayout } from './WorkLayout';
 
 import { BeatRecorder } from '../lyrics/beat-recorder';
+import { AnalysisRun, type Language } from '../phonetics/singing';
 
 /**
  * 歌词页（Phase 3 重构）：
@@ -78,6 +79,7 @@ export function Workspace(props: {
   const [pendingFuriganaScope, setPendingFuriganaScope] = useState<'line' | 'branch' | null>(null);
   const [furiganaBusy, setFuriganaBusy] = useState(false);
   const furiganaLock = useRef(false);
+  const [languages, setLanguages] = useState<Record<string, Language>>({});
   const [rubyAnchor, setRubyAnchor] = useState<RubyPopoverAnchor | null>(null);
   const [inlineEditingLineId, setInlineEditingLineId] = useState<string | null>(null);
   const [tokenMenuOpen, setTokenMenuOpen] = useState(false);
@@ -204,6 +206,24 @@ export function Workspace(props: {
     },
     [rubyAnchor, session],
   );
+
+  async function smartSplit(scope: 'line' | 'branch') {
+    if (furiganaLock.current) return;
+    furiganaLock.current = true;
+    setFuriganaBusy(true);
+    try {
+      if (session.state.linesRevision !== session.latestRevision) await session.refresh();
+      const run = new AnalysisRun(session, scope);
+      const edits = run.split(prefs);
+      const done = await run.write(edits);
+      toast(`智能切分 ${done} 行，跳过已计时 ${run.skipped} 行${done < edits.length ? '，未完成部分请核对' : ''}`);
+    } catch (err) {
+      session.notify({ level: 'warning', message: String(err) });
+    } finally {
+      furiganaLock.current = false;
+      setFuriganaBusy(false);
+    }
+  }
 
   // Japanese Auto-Furigana pipeline (checks NAIST-jdic OPFS cache first; prompts download if absent).
   const runAutoFurigana = useCallback(
@@ -528,6 +548,9 @@ export function Workspace(props: {
             selectedLine={selectedLine}
             dictStatus={dictStatus}
             furiganaBusy={furiganaBusy}
+            languages={languages}
+            onLanguage={(key, value) => setLanguages(prev => ({ ...prev, [key]: value }))}
+            onSplit={smartSplit}
             prefs={prefs}
             onUpdatePrefs={handleUpdatePrefs}
             onAutoFurigana={(scope) => void runAutoFurigana(scope)}

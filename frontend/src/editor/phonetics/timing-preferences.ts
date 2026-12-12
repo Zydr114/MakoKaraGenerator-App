@@ -1,5 +1,7 @@
 // 本地持久化的打轴与注音偏好设置：按键延迟补偿、画布字号、F2 暂停策略、长音/拨音合并与键位重绑。
 
+import { singingDefaults, type SingingRules } from './mora-splitter';
+
 export type TimingActionId =
   | 'togglePlay'
   | 'strikeBeat'
@@ -21,6 +23,8 @@ export type TimingActionId =
 export type ScrollMode = 'follow' | 'lock' | 'free';
 
 export interface TimingPreferences {
+  groupKana: boolean;
+  singing: SingingRules;
   replayLeadMs: number;
   /** 按键延迟补偿（毫秒，落点自动减去该值；默认 0，范围 -500 ~ 500）。 */
   tagOffsetMs: number;
@@ -39,6 +43,8 @@ export interface TimingPreferences {
 }
 
 export const DEFAULT_TIMING_PREFERENCES: TimingPreferences = {
+  groupKana: true,
+  singing: singingDefaults,
   replayLeadMs: 3000,
   tagOffsetMs: 0,
   stageFontSize: 42,
@@ -75,12 +81,20 @@ export function clampStageFontSize(px: number): number {
 }
 
 function sanitize(raw: Partial<TimingPreferences>): TimingPreferences {
+  const singing = { ...singingDefaults };
+  if (!raw.singing && typeof raw.mergeLongAndNasalInKanji === 'boolean') {
+    singing.mark = singing.long = singing.nasal = raw.mergeLongAndNasalInKanji;
+  }
+  for (const key of Object.keys(singing) as (keyof SingingRules)[]) {
+    if (typeof raw.singing?.[key] === 'boolean') singing[key] = raw.singing[key];
+  }
   const scrollMode: ScrollMode =
     raw.scrollMode === 'follow' || raw.scrollMode === 'lock' || raw.scrollMode === 'free'
       ? raw.scrollMode
       : DEFAULT_TIMING_PREFERENCES.scrollMode;
 
   return {
+    singing, groupKana: raw.groupKana !== false,
     replayLeadMs: Number.isFinite(raw.replayLeadMs) ? Math.max(0, Math.min(10000, Math.round(raw.replayLeadMs!))) : 3000,
     tagOffsetMs: clampTagOffsetMs(typeof raw.tagOffsetMs === 'number' ? raw.tagOffsetMs : DEFAULT_TIMING_PREFERENCES.tagOffsetMs),
     stageFontSize: clampStageFontSize(

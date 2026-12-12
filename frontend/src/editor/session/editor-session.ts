@@ -88,6 +88,8 @@ const FAILURE_TEXT: Record<string, string> = {
 };
 
 export interface CommandOptions {
+  /** 在 FIFO 队列实际发送前检查，不允许把旧目标套用到更新的修订。 */
+  guard?: (revision: Revision) => boolean;
   /** 这条命令的 failureCode 说明；返回 undefined 时用通用说明。 */
   failureText?: (failureCode: string) => string | undefined;
 }
@@ -472,7 +474,8 @@ export class EditorSession {
     const selectionVersion = this.selectionVersion;
     this.patch({ pendingCommands: this.state.pendingCommands + 1 });
     try {
-      const response = await this.client.projects.command(this.projectSessionId, command);
+      const response = await this.client.projects.command(this.projectSessionId, command,
+        options?.guard ? rev => !this.disposed && options.guard!(rev) : undefined);
       this.writeSummary({
         ...this.state.summary,
         projectRevision: response.projectRevision,
@@ -539,8 +542,8 @@ export class EditorSession {
     return this.command({ type: 'audio.analysis.apply', analysisJobId: job.jobId });
   }
 
-  undo(): Promise<ProjectCommandResponse | undefined> {
-    return this.command({ type: 'history.undo' });
+  undo(options?: CommandOptions): Promise<ProjectCommandResponse | undefined> {
+    return this.command({ type: 'history.undo' }, options);
   }
 
   redo(): Promise<ProjectCommandResponse | undefined> {

@@ -16,15 +16,12 @@ import { RubyInlinePopover, type RubyPopoverAnchor } from '../lyrics/RubyInlineP
 import {
   collectBranchBeats,
   computeMonotonicStrikeUs,
-  findBeatIndexForSelection,
   firstBeatSelectionForLine,
   lineHasAnyTiming,
   resolveTimingKeyAction,
-  sameBeatTarget,
   stepBranchBeat,
   timingSelection,
   stepContentToken,
-  type BeatItem,
   type LyricsWorkMode,
 } from '../lyrics/timing-keymap';
 import '../lyrics/lyrics-stage.css';
@@ -48,10 +45,7 @@ import { useObservable } from '../ui/hooks';
 import { StatusBar } from './StatusBar';
 import { WorkLayout } from './WorkLayout';
 
-interface StrikeHistoryEntry {
-  struck: BeatItem;
-  prevOpen: LyricBeatTarget | null;
-}
+import { BeatRecorder } from '../lyrics/beat-recorder';
 
 /**
  * 歌词页（Phase 3 重构）：
@@ -89,18 +83,14 @@ export function Workspace(props: {
   const [tokenMenuOpen, setTokenMenuOpen] = useState(false);
   const [resplitBranchOpen, setResplitBranchOpen] = useState(false);
 
-  // Blind-tapping live beat state (mirrored to refs for zero-latency alternating J/K taps).
   const [openBeat, setOpenBeat] = useState<LyricBeatTarget | null>(null);
-  const openBeatRef = useRef<LyricBeatTarget | null>(null);
-  const lastStrikeUsRef = useRef<number | null>(null);
-  const strikeHistoryRef = useRef<StrikeHistoryEntry[]>([]);
   const stageRootRef = useRef<HTMLDivElement | null>(null);
-
-  const clearOpenBeat = useCallback(() => {
-    openBeatRef.current = null;
-    lastStrikeUsRef.current = null;
-    setOpenBeat(null);
-  }, []);
+  const recorder = useMemo(() => new BeatRecorder(session, setOpenBeat), [session]);
+  const clearOpenBeat = recorder.clear;
+  useEffect(() => {
+    const unsubscribe = session.state$.subscribe(recorder.observe);
+    return () => { unsubscribe(); recorder.reset(); };
+  }, [session, recorder]);
 
   const handleModeChange = useCallback(
     (next: LyricsWorkMode) => {
@@ -132,7 +122,7 @@ export function Workspace(props: {
   // Clear live tapping & popovers on branch switch.
   useEffect(() => {
     clearOpenBeat();
-    strikeHistoryRef.current = [];
+    recorder.reset();
     setRubyAnchor(null);
     setInlineEditingLineId(null);
     setTokenMenuOpen(false);
@@ -355,7 +345,7 @@ export function Workspace(props: {
     async (line: EditorLine, keepLineTime: boolean) => {
       const lineNum = session.state.lines.findIndex((l) => l.id === line.id) + 1;
       clearOpenBeat();
-      strikeHistoryRef.current = [];
+      recorder.reset();
 
       if (session.supportsCommand('lyrics.clearLineTiming')) {
         const res = await session.command({
@@ -415,7 +405,7 @@ export function Workspace(props: {
     if (!ok) return;
 
     clearOpenBeat();
-    strikeHistoryRef.current = [];
+    recorder.reset();
     const res = await session.command({ type: 'lyrics.clearBranchTiming', branchId });
     if (res?.changed) {
       if (lines[0]) session.select(firstBeatSelectionForLine(lines[0]));
@@ -429,10 +419,7 @@ export function Workspace(props: {
     audio,
     mode,
     prefs,
-    openBeatRef,
-    lastStrikeUsRef,
-    strikeHistoryRef,
-    setOpenBeat,
+    recorder,
     clearOpenBeat,
     openRubyPopover,
     onInlineEditLine: setInlineEditingLineId,
@@ -675,10 +662,7 @@ function useLyricsKeymap(options: {
   audio: AudioController | null;
   mode: LyricsWorkMode;
   prefs: TimingPreferences;
-  openBeatRef: React.MutableRefObject<LyricBeatTarget | null>;
-  lastStrikeUsRef: React.MutableRefObject<number | null>;
-  strikeHistoryRef: React.MutableRefObject<StrikeHistoryEntry[]>;
-  setOpenBeat: (target: LyricBeatTarget | null) => void;
+  recorder: BeatRecorder;
   clearOpenBeat: () => void;
   openRubyPopover: (lineId: string, tokenId: string, element: HTMLElement | null) => void;
   onInlineEditLine: (lineId: string | null) => void;
@@ -706,10 +690,7 @@ function useLyricsKeymap(options: {
         audio,
         mode,
         prefs,
-        openBeatRef,
-        lastStrikeUsRef,
-        strikeHistoryRef,
-        setOpenBeat,
+        recorder,
         clearOpenBeat,
         openRubyPopover,
         onInlineEditLine,
@@ -741,124 +722,23 @@ function useLyricsKeymap(options: {
       const intent = resolveTimingKeyAction(event, mode, prefs.keymapOverrides);
       if (!intent) return;
 
-      const { lines, selection, branchId } = session.state;
+      const { lines, selection } = session.state;
 
       switch (intent.kind) {
-        case 'strikeBeat': {
+        case 'strikeBeat':
+        case 'closeBeat': {
           event.preventDefault();
+          if (event.repeat) return;
           if (!audio) {
             session.notify({ level: 'warning', message: '请先加载音频后再打轴。' });
             return;
           }
-          const beats = collectBranchBeats(lines);
-          const idx = findBeatIndexForSelection(beats, selection);
-          const beat = idx >= 0 ? beats[idx] : undefined;
-          if (!beat) return;
-
-          const prevLastStrikeUs = lastStrikeUsRef.current;
-          const prevSelection = selection;
-          const playheadUs = computeMonotonicStrikeUs(audio.playheadUs(), prefs.tagOffsetMs, prevLastStrikeUs);
-          lastStrikeUsRef.current = playheadUs;
-
-          const prevOpen = openBeatRef.current;
-          const closeTarget = prevOpen && !sameBeatTarget(prevOpen, beat.target) ? prevOpen : null;
-
-          openBeatRef.current = beat.target;
-          setOpenBeat(beat.target);
-          strikeHistoryRef.current.push({ struck: beat, prevOpen });
-          if (strikeHistoryRef.current.length > 200) strikeHistoryRef.current.shift();
-
-          // Advance cursor synchronously to next beat so rapid alternating J/K taps never wait on network RTT.
-          const nextBeat = beats[idx + 1];
-          session.select(nextBeat ? nextBeat.selection : beat.selection);
-
-          if (session.supportsCommand('lyrics.strikeBeat')) {
-            void session
-              .command({
-                type: 'lyrics.strikeBeat',
-                branchId,
-                ...(closeTarget ? { closeTarget } : {}),
-                openTarget: beat.target,
-                playheadUs: toMicros(playheadUs),
-              })
-              .then((res) => {
-                if (!res) {
-                  // Roll back optimistic state when backend rejects (e.g. conflict with existing stale timestamps).
-                  if (openBeatRef.current && sameBeatTarget(openBeatRef.current, beat.target)) {
-                    openBeatRef.current = prevOpen;
-                    setOpenBeat(prevOpen);
-                    lastStrikeUsRef.current = prevLastStrikeUs;
-                  }
-                  const top = strikeHistoryRef.current[strikeHistoryRef.current.length - 1];
-                  if (top && sameBeatTarget(top.struck.target, beat.target)) {
-                    strikeHistoryRef.current.pop();
-                  }
-                  session.select(prevSelection ?? beat.selection);
-                  const targetLine = session.state.lines.find((l) => l.id === beat.lineId);
-                  if (targetLine && lineHasAnyTiming(targetLine)) {
-                    toast('本行已有时间，不能直接覆盖', {
-                      label: '清除本行并重打',
-                      run: () => void latest.current.onClearLineTiming(targetLine, false),
-                    });
-                  }
-                  return;
-                }
-                if (res.timingResult?.closeGuardApplied) {
-                  toast('上一句没有按 L 收尾，已自动截断（虚线），可在波形上微调');
-                }
-              });
-          } else if (session.supportsCommand('lyrics.stampTokenStart')) {
-            void session.command({
-              type: 'lyrics.stampTokenStart',
-              target: { branchId: beat.target.branchId, lineId: beat.target.lineId, tokenId: beat.target.tokenId },
-              playheadUs: toMicros(playheadUs),
-            });
-          }
+          recorder.tap(intent.kind === 'strikeBeat' ? 'strike' : 'close', computeMonotonicStrikeUs(audio.playheadUs(), prefs.tagOffsetMs, null));
           return;
         }
-
-        case 'closeBeat': {
-          event.preventDefault();
-          if (!audio) return;
-          const beats = collectBranchBeats(lines);
-          let target = openBeatRef.current;
-          if (!target) {
-            const idx = findBeatIndexForSelection(beats, selection);
-            target = idx >= 0 ? beats[idx]!.target : null;
-          }
-          if (!target) return;
-
-          const playheadUs = computeMonotonicStrikeUs(audio.playheadUs(), prefs.tagOffsetMs, lastStrikeUsRef.current);
-          clearOpenBeat();
-
-          if (session.supportsCommand('lyrics.closeBeat')) {
-            void session.command({
-              type: 'lyrics.closeBeat',
-              target,
-              playheadUs: toMicros(playheadUs),
-            });
-          } else if (session.supportsCommand('lyrics.stampTokenEnd')) {
-            void session.command({
-              type: 'lyrics.stampTokenEnd',
-              target: { branchId: target.branchId, lineId: target.lineId, tokenId: target.tokenId },
-              playheadUs: toMicros(playheadUs),
-            });
-          }
-          return;
-        }
-
         case 'undoBeat': {
           event.preventDefault();
-          const popped = strikeHistoryRef.current.pop();
-          clearOpenBeat();
-          latest.current.onUndo();
-          if (popped) {
-            session.select(popped.struck.selection);
-          } else {
-            const beats = collectBranchBeats(lines);
-            const prev = stepBranchBeat(beats, selection, -1);
-            if (prev) session.select(prev.selection);
-          }
+          if (!event.repeat) void recorder.undo(audio, prefs.replayLeadMs);
           return;
         }
 

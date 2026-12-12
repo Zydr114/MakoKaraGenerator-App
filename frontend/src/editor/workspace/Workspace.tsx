@@ -33,7 +33,8 @@ import { graphemes } from '../model/token-segments';
 import { isContentToken } from '../model/token-semantics';
 import type { OrchestrationStore } from '../orchestration/orchestration-store';
 import { defaultJapaneseDictStore, type DictCacheStatus } from '../phonetics/dict-store';
-import { buildFuriganaRubyEdits, buildLineFuriganaPlan, defaultJapaneseFuriganaService, matchesFuriganaTokens } from '../phonetics/japanese-furigana';
+import { defaultJapaneseFuriganaService } from '../phonetics/japanese-furigana';
+import { annotate } from '../phonetics/annotate';
 import { splitJapaneseMora } from '../phonetics/mora-splitter';
 import { loadTimingPreferences, updateTimingPreferences, type TimingPreferences } from '../phonetics/timing-preferences';
 import { loadUserDictionary } from '../phonetics/user-dictionary';
@@ -46,7 +47,7 @@ import { StatusBar } from './StatusBar';
 import { WorkLayout } from './WorkLayout';
 
 import { BeatRecorder } from '../lyrics/beat-recorder';
-import { AnalysisRun, type Language } from '../phonetics/singing';
+import { AnalysisRun, languageFor, type Language } from '../phonetics/singing';
 
 /**
  * 歌词页（Phase 3 重构）：
@@ -231,76 +232,30 @@ export function Workspace(props: {
       if (furiganaLock.current) return;
       furiganaLock.current = true;
       setFuriganaBusy(true);
-      const { branchId, lines, selection } = session.state;
       try {
-        const currentStatus = await defaultJapaneseDictStore.getStatus();
-        setDictStatus(currentStatus);
-        if (!currentStatus.installed) {
+        if (session.state.linesRevision !== session.latestRevision) await session.refresh();
+        const run = new AnalysisRun(session, scope);
+        const context = session.state.branches?.find(b => b.id === run.branch)?.language;
+        const dictionary = loadUserDictionary();
+        const texts = run.lines.map(line => {
+          const lang = languageFor(line.text, [languages[`line:${run.branch}:${line.id}`] ?? 'auto',
+            languages[`branch:${run.branch}`] ?? 'auto', languages.project ?? 'auto'], context);
+          return lang === 'ja' || dictionary.some(entry => line.text.includes(entry.surface)) ? line.text : '';
+        });
+        if (!texts.some(Boolean)) {
+          toast(`无可注音的日语歌词，跳过已计时 ${run.skipped} 行`);
+          return;
+        }
+        const status = await defaultJapaneseDictStore.getStatus();
+        setDictStatus(status);
+        if (!status.installed) {
           setPendingFuriganaScope(scope);
           setDictPromptReason('日语自动注音需要离线词典 NAIST-jdic（约 14~16 MB），下载或从本地导入后即可使用。');
           setDictDialogOpen(true);
           return;
         }
-
-        const nonEmpty = lines.filter((line) => (scope === 'branch' || line.id === selection?.lineId) && line.text.trim().length > 0);
-        if (nonEmpty.length === 0) {
-          toast('没有可注音的歌词');
-          return;
-        }
-
-        const currentPrefs = loadTimingPreferences();
-        const userDictionary = loadUserDictionary();
-        const spansPerLine = await defaultJapaneseFuriganaService.analyzeLines(
-          nonEmpty.map((l) => l.text),
-          {
-            mergeLongAndNasalInKanji: currentPrefs.mergeLongAndNasalInKanji,
-            userDictionary,
-          },
-        );
-
-        const plans = nonEmpty.map((line, i) => ({ line, plan: buildLineFuriganaPlan(spansPerLine[i] ?? []) }));
-
-        // Step 1: resplit any line whose compound kanji token boundaries changed (e.g. 二 + 人 -> 二人).
-        const resplitEdits: Extract<ProjectEditCommand, { type: 'lyrics.resplitLine' }>[] = [];
-        if (session.state.linesRevision !== session.latestRevision) await session.refresh();
-        if (session.state.linesRevision !== session.latestRevision) return;
-        if (session.supportsCommand('lyrics.resplitLine')) {
-          const currentById = new Map(session.linesOf(branchId).map((line) => [line.id, line]));
-          for (const { line, plan } of plans) {
-            if (plan.rubyByTokenIndex.size === 0) continue;
-            if (plan.tokenTexts.join('') !== line.text) continue;
-            const current = currentById.get(line.id);
-            if (current?.text === line.text && !matchesFuriganaTokens(current, plan)) {
-              resplitEdits.push({
-                type: 'lyrics.resplitLine',
-                target: { branchId, lineId: line.id },
-                segments: plan.tokenTexts,
-                estimateTimes: false,
-              });
-            }
-          }
-        }
-
-        const rejectedResplits = new Set<string>();
-        if (resplitEdits.length > 0) {
-          const { applied } = await session.applyEdits(resplitEdits);
-          for (const edit of resplitEdits.slice(applied)) rejectedResplits.add(edit.target.lineId);
-          await session.refresh();
-          if (session.state.linesRevision !== session.latestRevision) return;
-        }
-
-        // Step 2: apply non-destructive ruby segments in one undoable batch.
-        const rubyEdits = buildFuriganaRubyEdits(plans, session.linesOf(branchId), rejectedResplits);
-
-        if (rubyEdits.length === 0) {
-          if (rejectedResplits.size === 0) toast('注音已是最新');
-        } else {
-          const res = await session.applyEdits(rubyEdits);
-          if (res.applied > 0) {
-            const updatedLines = new Set(rubyEdits.slice(0, res.applied).map((edit) => edit.target.lineId));
-            toast(`已为 ${updatedLines.size} 行添加 ${res.applied} 处注音`, { label: '撤销', run: props.onUndo });
-          }
-        }
+        const spans = await defaultJapaneseFuriganaService.analyzeLines(texts, { singing: prefs.singing, userDictionary: dictionary });
+        toast(await annotate(run, spans));
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         session.notify({ level: 'error', message: `日语自动注音失败：${message}` });
@@ -309,7 +264,7 @@ export function Workspace(props: {
         setFuriganaBusy(false);
       }
     },
-    [session, props.onUndo],
+    [session, languages, prefs.singing],
   );
 
   // Fill missing content token times on selected line evenly within untimed gaps.

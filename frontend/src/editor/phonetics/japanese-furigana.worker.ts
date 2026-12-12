@@ -4,6 +4,7 @@
 
 import { TokenizerBuilder, type IpadicFeatures } from '@patdx/kuromoji';
 import { gunzipBytes, JapaneseDictStore } from './dict-store';
+import { indexReadings, type Readings } from './reading';
 
 export interface FuriganaWorkerRequest {
   id: number;
@@ -21,6 +22,7 @@ export interface FuriganaWorkerResponse {
   id: number;
   ok: boolean;
   tokensList?: FuriganaWorkerMorpheme[][];
+  readings?: Readings;
   error?: string;
 }
 
@@ -29,6 +31,7 @@ type KuromojiTokenizer = {
 };
 
 const store = new JapaneseDictStore();
+let readings: Readings = {};
 let tokenizerPromise: Promise<KuromojiTokenizer> | undefined;
 
 async function getTokenizer(): Promise<KuromojiTokenizer> {
@@ -46,7 +49,9 @@ async function getTokenizer(): Promise<KuromojiTokenizer> {
             if (!raw) {
               throw new Error(`本地词典缓存缺少文件：${cleanName}`);
             }
-            return gunzipBytes(raw);
+            const buffer = await gunzipBytes(raw);
+            if (cleanName === 'tid_pos.dat.gz') readings = indexReadings(new TextDecoder().decode(buffer));
+            return buffer;
           },
         },
       });
@@ -86,7 +91,9 @@ self.addEventListener('message', (event: MessageEvent<FuriganaWorkerRequest>) =>
             ...(item.pos ? { pos: item.pos } : {}),
           })),
         );
-        const response: FuriganaWorkerResponse = { id: req.id, ok: true, tokensList };
+        const subset: Readings = {};
+        for (const text of texts) for (const ch of text) if (readings[ch]) subset[ch] = readings[ch];
+        const response: FuriganaWorkerResponse = { id: req.id, ok: true, tokensList, readings: subset };
         self.postMessage(response);
       }
     } catch (error) {

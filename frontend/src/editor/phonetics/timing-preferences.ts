@@ -23,6 +23,7 @@ export type TimingActionId =
 export type ScrollMode = 'follow' | 'lock' | 'free';
 
 export interface TimingPreferences {
+  offsets: { name: string; ms: number }[];
   groupKana: boolean;
   englishSyllables: boolean;
   singing: SingingRules;
@@ -44,6 +45,7 @@ export interface TimingPreferences {
 }
 
 export const DEFAULT_TIMING_PREFERENCES: TimingPreferences = {
+  offsets: [],
   groupKana: true,
   englishSyllables: false,
   singing: singingDefaults,
@@ -97,6 +99,8 @@ function sanitize(raw: Partial<TimingPreferences>): TimingPreferences {
 
   return {
     singing, groupKana: raw.groupKana !== false,
+    offsets: Array.isArray(raw.offsets) ? raw.offsets.filter(p => typeof p?.name === 'string' && p.name.trim() && Number.isFinite(p.ms))
+      .map(p => ({ name:p.name, ms:clampTagOffsetMs(p.ms) })) : [],
     englishSyllables: raw.englishSyllables === true,
     replayLeadMs: Number.isFinite(raw.replayLeadMs) ? Math.max(0, Math.min(10000, Math.round(raw.replayLeadMs!))) : 3000,
     tagOffsetMs: clampTagOffsetMs(typeof raw.tagOffsetMs === 'number' ? raw.tagOffsetMs : DEFAULT_TIMING_PREFERENCES.tagOffsetMs),
@@ -147,6 +151,6 @@ export function updateTimingPreferences(patch: Partial<TimingPreferences>): Timi
 }
 
 /** 计算应用按键延迟补偿后的打轴落点微秒（不小于 0）。 */
-export function applyTagOffsetUs(rawPlayheadUs: number, tagOffsetMs: number): number {
-  return Math.max(0, Math.round(rawPlayheadUs - clampTagOffsetMs(tagOffsetMs) * 1000));
+export function applyTagOffsetUs(rawPlayheadUs: number, tagOffsetMs: number, rate = 1): number {
+  return Math.max(0, Math.round(rawPlayheadUs - clampTagOffsetMs(tagOffsetMs) * 1000 * rate));
 }

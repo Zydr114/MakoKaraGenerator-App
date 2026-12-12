@@ -17,6 +17,8 @@ function fade(param: AudioParam, value: number, when: number): void {
 }
 
 /** All times are seconds. Both renderers and the editor use the same output-time segments. */
+import { heardTime } from './tap-clock';
+
 export class BufferPlayback {
   private segments: Segment[] = [];
   private position = 0;
@@ -85,6 +87,10 @@ export class BufferPlayback {
     // Device timestamp estimates can fluctuate between render quanta.
     this.lastHeard = Math.max(this.lastHeard, this.at(this.outputTime()));
     return this.lastHeard;
+  }
+
+  atKey(eventMs: number): number {
+    return this.playing ? this.at(heardTime(this.context, eventMs)) : this.position;
   }
 
   play(): void {

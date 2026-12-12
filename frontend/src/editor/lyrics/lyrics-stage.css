@@ -57,6 +57,17 @@
   padding: 14px;
 }
 
+.timing-calibration, .timing-calibration details[open] {
+  display: grid;
+  gap: 12px;
+}
+.timing-calibration summary, .lt-prefs-dialog summary { cursor: pointer; }
+.timing-calibration progress { width: 100%; }
+.timing-calibration .lt-fs-presets { flex-wrap: wrap; }
+.calibration-meter { display: flex; gap: 8px; }
+.calibration-meter span { flex: 1; height: 12px; background: currentColor; opacity: .12; }
+.calibration-meter span[data-lit=true] { opacity: 1; background: var(--primary); }
+
 .lt-prefs-dialog {
   width: min(312px, calc(100vw - 56px));
   max-height: min(75vh, 620px);

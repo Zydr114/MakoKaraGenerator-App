@@ -12,7 +12,7 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Runtime.Hosting;
 
-/// <summary>未绑定作者输入的完整预热结果；原设备只允许向一个固定输入会话转移一次。</summary>
+/// <summary>单条流独占原设备，各输入代次串行借用。</summary>
 public sealed class RuntimeGpuPreparation : IDisposable
 {
     private readonly object _gate = new();
@@ -95,14 +95,13 @@ public sealed class RuntimeGpuPreparation : IDisposable
                 ?? throw new InvalidOperationException("运行依赖没有程序集身份。"), assembly.ManifestModule.ModuleVersionId.ToString("N")))];
     }
 
-    // Called only by ProjectRenderSessionFactory in this assembly. Returning the
-    // exact device transfers its disposal responsibility to ProjectRenderSession.
+    // A failed construction cannot return the device for another generation.
     internal ISkiaRenderDevice TakeDevice()
     {
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_consumed || _device is null) throw new InvalidOperationException("GPU 预热结果已绑定过业务输入。");
+            if (_device is null) throw new InvalidOperationException("GPU 设备仍由上一代持有。");
             var device = _device;
             if (((VulkanSkiaRenderDevice)device).InitializationId != _initializationId)
                 throw new InvalidOperationException("GPU 预热原设备身份已改变。");
@@ -114,7 +113,18 @@ public sealed class RuntimeGpuPreparation : IDisposable
         }
     }
 
-    /// <summary>只释放尚未转移的原设备；已经绑定的设备仍由业务会话负责。</summary>
+    internal void ReturnDevice(ISkiaRenderDevice device)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(device, _boundDevice)) throw new InvalidOperationException("Unexpected preview device.");
+            _boundDevice = null;
+            if (!_disposed) { _device = device; return; }
+        }
+        device.Dispose();
+    }
+
+    /// <summary>释放未借出的设备。</summary>
     public void Dispose()
     {
         ISkiaRenderDevice? device;

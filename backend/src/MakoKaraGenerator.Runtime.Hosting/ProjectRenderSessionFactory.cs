@@ -126,7 +126,7 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
                     device, ownsDevice: false, laneCount == 1 ? sourceLayouts : new SkiaSceneGeometry.LayoutCache(), svgResources, graphPixelChecks,
                     ownsBackgroundResolver: true);
                 token.ThrowIfCancellationRequested();
-                lanes[laneIndex] = new RenderLane(renderer, resources, natives, inputs, budget, fixedImages, device, svgResources, svgOwners);
+                lanes[laneIndex] = new RenderLane(renderer, resources, natives, inputs, budget, fixedImages, device, svgResources, svgOwners, gpuPreparation);
             }
             catch (Exception error)
             {

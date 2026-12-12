@@ -22,6 +22,8 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
     private double _inputMs;
     private GpuStreamSession? _gpuStream;
     private GpuStreamWorkerOpen? _gpuOpen;
+    private GpuStreamWorkerOpen? _drained;
+    private (string Stream, string Host, long Generation)? _continuation;
 
     public async Task<WorkerMessage> ExecuteAsync(WorkerMessage request, CancellationToken token)
     {
@@ -32,7 +34,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
             {
                 if (_session is not null) throw new WorkerProtocolException("Worker 已持有固定会话。", "WorkerSessionAlreadyOpen");
                 long started = System.Diagnostics.Stopwatch.GetTimestamp();
-                var preparedGpu = gpuPreparation?.Bind();
+                var preparedGpu = _continuation is null ? gpuPreparation?.Bind() : gpuPreparation?.Prepared;
                 var input = PackageRenderWorkerContract.DecodeOpen(request.Payload);
                 var prepared = WorkerScriptInputs.Read(input.SnapshotBytes, token);
                 string sourceHash = WorkerProtocol.ComputeSha256(prepared.Source.Span);
@@ -88,6 +90,10 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                         _session is not IPreviewRenderSession { SupportsPreviewFrames: true } previewSession)
                         throw new WorkerProtocolException("固定 Runtime 会话没有启用连续预览流。", "WorkerGpuStreamUnavailable");
                     var open = GpuStreamWorkerContract.Decode<GpuStreamWorkerOpen>(request.Payload);
+                    if (_continuation is { } next && (open.StreamId != next.Stream || open.HostInstanceId != next.Host ||
+                        open.InputGeneration != next.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+                        throw GpuStreamProtocol.Invalid();
+                    _continuation = null;
                     if (open.Width is < 1 or > 4096 || open.Height is < 1 or > 4096 ||
                         open.MaximumAllocationBytes is 0 or > 64UL * 1024 * 1024 || string.IsNullOrEmpty(open.BrokerPath))
                         throw GpuStreamProtocol.Invalid();
@@ -153,6 +159,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 var close = GpuStreamWorkerContract.Decode<GpuStreamWorkerClose>(request.Payload);
                 ValidateGpuIdentity(close.StreamId, close.ProducerEpoch, close.InputGeneration);
                 bool drained = await _gpuStream.StopAsync(token).ConfigureAwait(false);
+                _drained = drained ? _gpuOpen : null;
                 return GpuResult(request, GpuStreamWorkerContract.CloseResultKind,
                     new GpuStreamWorkerClosed(close.StreamId, close.ProducerEpoch, drained));
             }
@@ -195,6 +202,10 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 _gpuStream = null; _gpuOpen = null;
                 IRenderFrameSession session = _session!; _session = null; _snapshot = null;
                 try { await session.DisposeAsync().ConfigureAwait(false); } finally { _runtimeInput?.Dispose(); _runtimeInput = null; }
+                if (_drained is { } prior && long.TryParse(prior.InputGeneration, System.Globalization.CultureInfo.InvariantCulture, out long generation)
+                    && generation is > 0 and < long.MaxValue)
+                    _continuation = (prior.StreamId, prior.HostInstanceId, generation + 1);
+                _drained = null;
                 return SessionResult(request);
             }
             throw new WorkerProtocolException("包 Worker 收到未知会话操作。", "WorkerPackageProtocolInvalid");

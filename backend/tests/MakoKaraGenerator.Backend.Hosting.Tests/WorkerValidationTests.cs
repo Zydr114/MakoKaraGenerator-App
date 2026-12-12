@@ -137,7 +137,7 @@ public sealed class WorkerValidationTests(ITestOutputHelper output)
     public async Task 任务Deadline为稳定失败而非用户取消且杀树后原执行器可重用()
     {
         using Probe probe = await Probe.CreateAsync("timeout");
-        var executor = new WorkerBackendValidationExecutor(probe.Options(), TimeSpan.FromMilliseconds(1500));
+        var executor = new WorkerBackendValidationExecutor(probe.Options(), TimeSpan.FromSeconds(4));
         var failure = await Assert.ThrowsAsync<RenderSessionFailureException>(() => executor.ExecuteAsync(Snapshot(), 3));
         Assert.Equal("WorkerTaskTimedOut", failure.Code); Assert.Null(failure.DiagnosticSnapshot);
         int pid = await probe.PidAsync(); int child = await probe.ChildAsync();
@@ -154,10 +154,17 @@ public sealed class WorkerValidationTests(ITestOutputHelper output)
         using Probe probe = await Probe.CreateAsync("package-handshake-timeout");
         await using WorkerProcessProxy proxy = new(probe.Options());
         using CancellationTokenSource cancellation = new();
-        if (userCancel) cancellation.CancelAfter(TimeSpan.FromMilliseconds(1000));
         Task<ValidationReportDto> operation = proxy.ValidateProjectAsync(PackageProjectSnapshotCodec.Encode(Snapshot()), 1,
-            TimeSpan.FromMilliseconds(userCancel ? 5000 : 1500), null, PackageProjectSnapshotCodec.Profile, cancellation.Token);
-        if (userCancel) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
+            TimeSpan.FromSeconds(userCancel ? 15 : 4), null, PackageProjectSnapshotCodec.Profile, cancellation.Token);
+        if (userCancel)
+        {
+            var waitWatch = Stopwatch.StartNew();
+            while (!probe.HandshakeStarted && !operation.IsCompleted && waitWatch.Elapsed < TimeSpan.FromSeconds(10))
+                await Task.Delay(10);
+            Assert.True(probe.HandshakeStarted);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
+        }
         else
         {
             var failure = await Assert.ThrowsAsync<RenderSessionFailureException>(() => operation);

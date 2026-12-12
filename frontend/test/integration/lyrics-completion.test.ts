@@ -10,6 +10,11 @@ import { EditorSession } from '../../src/editor/session/editor-session';
 import { micros, type ProjectCommand, type ProjectCommandResponse, type ProjectEditCommand } from '../../src/protocol';
 import { ContractRecorder, startTestBackend, type TestBackend } from '../support/backend';
 import { makeWav } from '../support/fixtures';
+import { AnalysisRun } from '../../src/editor/phonetics/singing';
+import { DEFAULT_TIMING_PREFERENCES } from '../../src/editor/phonetics/timing-preferences';
+import { annotate } from '../../src/editor/phonetics/annotate';
+import { collectBranchBeats } from '../../src/editor/lyrics/timing-keymap';
+import { BeatRecorder } from '../../src/editor/lyrics/beat-recorder';
 
 let backend: TestBackend;
 let client: MakoClient;
@@ -256,6 +261,42 @@ describe('TTML（整个工程）：导出后新建、再导入选来源（W6 设
     await undo();
     expect(session.state.branches).toHaveLength(before);
   });
+});
+
+it('普通 LRC 混排：智能切分、单段注音、在途连打整拍撤回与时间保护', async () => {
+  const text = 'きょう世界beautiful（Yeah）';
+  const asset = await client.assets.upload(new Blob([`[00:00.20]${text}\n[00:06.00]次\n`]), { fileName:'mixed.lrc' });
+  const s = await createProject('混排打轴',asset.assetId);
+  const original = s.state.lines[0]!;
+  s.select({ lineId:original.id });
+  const split = new AnalysisRun(s,'line');
+  expect(split.skipped).toBe(0);
+  expect(await split.write(split.split(DEFAULT_TIMING_PREFERENCES, w => w === 'beautiful' ? ['beau','ti','ful'] : [w]))).toBe(1);
+  const reading = new AnalysisRun(s,'line');
+  expect(await annotate(reading, [[
+    { surface:'きょう', source:'none', isKanji:false },
+    { surface:'世', source:'kuromoji', isKanji:true, rubySegments:['せ'] },
+    { surface:'界', source:'kuromoji', isKanji:true, rubySegments:['か','い'] },
+    { surface:'beautiful（Yeah）', source:'none', isKanji:false },
+  ]])).toContain('完成 1');
+  const line = s.state.lines[0]!;
+  expect([line.startUs,line.endUs,line.status]).toEqual([original.startUs,original.endUs,original.status]);
+  const beats = collectBranchBeats([line]);
+  expect(beats.map(b => b.text)).toEqual(['きょう','せ','か','い','beau','ti','ful','Yeah']);
+  s.select(beats[0]!.selection);
+  const input = new BeatRecorder(s, () => {});
+  const off = s.state$.subscribe(input.observe);
+  const seeks: number[] = [];
+  try {
+    for (const time of [500000,1000000,1500000]) expect(input.tap('strike',time)).toBe(true);
+    input.tap('close',2000000);
+    await input.undo({ state:{rate:1}, seek:us => seeks.push(us) },300);
+    await settle(s);
+    expect(seeks, s.state.notice?.message).toEqual([1200000]);
+    expect(s.state.selection).toEqual(beats[2]!.selection);
+    expect(s.state.lines[0]!.ruby[0]!.segments[0]!.time.startUs).toBe('1000000');
+    expect(new AnalysisRun(s,'line').skipped).toBe(1);
+  } finally { off(); }
 });
 
 describe('契约', () => {

@@ -10,6 +10,25 @@ namespace MakoKaraGenerator.Scripting.Tests;
 public sealed class TimelineProjectionTests
 {
     [Fact]
+    public void SerialPreviewReusesOnlyMatchingProjectionWithinWorker()
+    {
+        var cache = new PreviewProjectionCache();
+        var snapshot = Source();
+        TimelineProjection Get() => PreviewProjectionCache.Timeline(snapshot, AudioFeatures.NotAnalyzed, default);
+        TimelineProjection first;
+        using (cache.Bind(snapshot, "a")) first = Get();
+        Assert.NotSame(first, Get());
+        snapshot = snapshot with { };
+        using (cache.Bind(snapshot, "a"))
+        {
+            Assert.Same(first, Get());
+            Assert.Throws<OperationCanceledException>(() => PreviewProjectionCache.Timeline(snapshot, AudioFeatures.NotAnalyzed, new(true)));
+        }
+        using (new PreviewProjectionCache().Bind(snapshot, "a")) Assert.NotSame(first, Get());
+        using (cache.Bind(snapshot, "b")) Assert.NotSame(first, Get());
+    }
+
+    [Fact]
     public void 起唱使用真实元素时间且缺时间字和提前可见均不增加次数()
     {
         var snapshot = Source(); var timeline = TimelineProjection.Create(snapshot, ReplayReason.Initial);

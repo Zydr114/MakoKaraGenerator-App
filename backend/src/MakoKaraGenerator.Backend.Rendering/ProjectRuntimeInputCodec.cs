@@ -36,6 +36,29 @@ public static class ProjectRuntimeInputCodec
     /// <summary>检查二进制固定运行输入标记。</summary>
     public static bool IsRuntimeInput(ReadOnlySpan<byte> bytes) => bytes.StartsWith(Magic);
 
+    /// <summary>Only for already decoded inputs. Grants are not timeline inputs; package revisions remain in the snapshot.</summary>
+    public static string PreviewProjectionKey(ReadOnlySpan<byte> bytes)
+    {
+        if (IsRuntimeInput(bytes)) bytes = bytes[(8 + BinaryPrimitives.ReadInt32LittleEndian(bytes[4..]))..];
+        var reader = new Utf8JsonReader(bytes);
+        bool snapshot = false, composition = false;
+        while (reader.Read())
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName) continue;
+            if (reader.CurrentDepth == 1) snapshot = reader.ValueTextEquals("snapshot"u8);
+            if (reader.CurrentDepth == 2) composition = snapshot && reader.ValueTextEquals("composition"u8);
+            if (reader.CurrentDepth != 3 || !composition || !reader.ValueTextEquals("backgroundColor"u8)) continue;
+            reader.Read();
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            hash.AppendData(bytes[..(int)reader.TokenStartIndex]);
+            hash.AppendData([0]);
+            reader.Skip();
+            hash.AppendData(bytes[(int)reader.BytesConsumed..]);
+            return Convert.ToHexStringLower(hash.GetHashAndReset());
+        }
+        return Convert.ToHexStringLower(SHA256.HashData(bytes));
+    }
+
     /// <summary>媒体与固定包二进制资源须经同一私有运行输入准备。</summary>
     public static bool RequiresPreparation(ProjectSnapshot snapshot) => snapshot.MediaFeatureInput is not null || snapshot.Background.Kind != BackgroundKind.Color
         || RequiresPackagePreparation(snapshot);

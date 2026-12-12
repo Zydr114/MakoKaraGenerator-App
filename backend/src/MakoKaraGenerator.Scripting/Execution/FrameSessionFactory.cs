@@ -50,7 +50,7 @@ internal sealed class FrameSessionFactory
         _sourceMaterials?.ValidateSnapshot(snapshot);
         var timings = PreviewTimings.Current;
         timings?.Lap();
-        var timeline = TimelineProjection.Create(snapshot, ReplayReason.Initial, _audio, cancellationToken);
+        var timeline = PreviewProjectionCache.Timeline(snapshot, _audio, cancellationToken);
         if (timings != null) timings.Timeline = timings.Lap();
         var content = timeline.Content;
         var project = new HostProjectInputs(content, timeline.Scene,

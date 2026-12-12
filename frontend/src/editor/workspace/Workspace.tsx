@@ -15,7 +15,6 @@ import { ResplitBranchDialog } from '../lyrics/ResplitDialogs';
 import { RubyInlinePopover, type RubyPopoverAnchor } from '../lyrics/RubyInlinePopover';
 import {
   collectBranchBeats,
-  computeMonotonicStrikeUs,
   firstBeatSelectionForLine,
   lineHasAnyTiming,
   resolveTimingKeyAction,
@@ -37,7 +36,7 @@ import { defaultJapaneseFuriganaService } from '../phonetics/japanese-furigana';
 import { annotate } from '../phonetics/annotate';
 import { getEnglish, splitPronunciation } from '../phonetics/english';
 import { splitJapaneseMora } from '../phonetics/mora-splitter';
-import { loadTimingPreferences, updateTimingPreferences, type TimingPreferences } from '../phonetics/timing-preferences';
+import { applyTagOffsetUs, loadTimingPreferences, updateTimingPreferences, type TimingPreferences } from '../phonetics/timing-preferences';
 import { loadUserDictionary } from '../phonetics/user-dictionary';
 import type { EditorSession } from '../session/editor-session';
 import { Timeline, type RubyTimeEdit, type TokenTimeEdit } from '../timeline/Timeline';
@@ -723,7 +722,8 @@ function useLyricsKeymap(options: {
             session.notify({ level: 'warning', message: '请先加载音频后再打轴。' });
             return;
           }
-          recorder.tap(intent.kind === 'strikeBeat' ? 'strike' : 'close', computeMonotonicStrikeUs(audio.playheadUs(), prefs.tagOffsetMs, null));
+          const time = applyTagOffsetUs(audio.keyTimeUs(event.timeStamp), prefs.tagOffsetMs, audio.audibleRate || audio.state.rate);
+          recorder.tap(intent.kind === 'strikeBeat' ? 'strike' : 'close', time);
           return;
         }
         case 'undoBeat': {

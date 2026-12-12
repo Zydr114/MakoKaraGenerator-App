@@ -242,6 +242,12 @@ export class AudioController {
   }
 
   playheadUs(): number { return secondsToUs(this.engine?.currentTime() ?? this.audio.currentTime); }
+
+  keyTimeUs(eventMs: number): number {
+    if (this.engine) return secondsToUs(Math.max(0, this.engine.atKey(eventMs)));
+    const elapsed = this.playing ? Math.max(0, performance.now() - eventMs) * this.state.rate / 1000 : 0;
+    return secondsToUs(Math.max(0, this.audio.currentTime - elapsed));
+  }
   get playing(): boolean { return this.engine?.playing ?? (!this.audio.paused && !this.audio.ended); }
   /** GPU extrapolation follows the rate at the device, including preroll before the first sample. */
   get audibleRate(): number { return this.engine?.audibleRate ?? (this.playing ? this.state.rate : 0); }

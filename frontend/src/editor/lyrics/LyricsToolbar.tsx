@@ -18,6 +18,7 @@ import { useObservableSelector } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
 import type { Language } from '../phonetics/singing';
+import { TimingCalibration } from './TimingCalibration';
 import { toMicros } from '../model/time';
 import { lineHasAnyTiming, lineHasChildTiming, type LyricsWorkMode } from './timing-keymap';
 
@@ -89,6 +90,7 @@ export function LyricsToolbar(props: {
   const [shiftOpen, setShiftOpen] = useState(false);
   const [shiftText, setShiftText] = useState('');
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [calibrating, setCalibrating] = useState(false);
 
   const model = useObservableSelector<OrchestrationState | undefined, OrchestrationModel | undefined>(orchestration?.state$ ?? NONE, (s) => s?.model);
   const index = useObservableSelector<AppearanceState | undefined, ApplicationIndex | undefined>(appearance?.state$ ?? NONE, (s) => s?.applications?.index);
@@ -355,17 +357,9 @@ export function LyricsToolbar(props: {
             </div>
             <NumberField label="撤回回听前导" size="sm" suffix="ms" integer min={0} max={10000}
               value={prefs.replayLeadMs} helper="0 关闭回听" onCommit={replayLeadMs => onUpdatePrefs({ replayLeadMs })} />
-            <NumberField
-              label="按键延迟补偿"
-              size="sm"
-              suffix="ms"
-              integer
-              min={-500}
-              max={500}
-              value={prefs.tagOffsetMs}
-              helper="打点时间减去此值，抵消反应或蓝牙延迟"
-              onCommit={(tagOffsetMs) => onUpdatePrefs({ tagOffsetMs })}
-            />
+            <Button variant="tonal" icon="schedule" onPress={() => { setPrefsOpen(false); setCalibrating(true); }}>
+              按键延迟校准 · {prefs.tagOffsetMs} ms
+            </Button>
             <Switch
               label="打开注音框（F2）时暂停播放"
               checked={prefs.pauseOnRubyPopover}
@@ -380,6 +374,7 @@ export function LyricsToolbar(props: {
         </Popover>
       </DialogTrigger>
 
+      {calibrating && <TimingCalibration prefs={prefs} save={onUpdatePrefs} close={() => setCalibrating(false)} />}
       <span className="spacer" />
 
       {/* 右侧紧凑的外观与编排跳转芯片（零丢失原 LineLinks） */}

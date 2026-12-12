@@ -35,6 +35,7 @@ import type { OrchestrationStore } from '../orchestration/orchestration-store';
 import { defaultJapaneseDictStore, type DictCacheStatus } from '../phonetics/dict-store';
 import { defaultJapaneseFuriganaService } from '../phonetics/japanese-furigana';
 import { annotate } from '../phonetics/annotate';
+import { getEnglish, splitPronunciation } from '../phonetics/english';
 import { splitJapaneseMora } from '../phonetics/mora-splitter';
 import { loadTimingPreferences, updateTimingPreferences, type TimingPreferences } from '../phonetics/timing-preferences';
 import { loadUserDictionary } from '../phonetics/user-dictionary';
@@ -75,6 +76,7 @@ export function Workspace(props: {
   const [loopLine, setLoopLine] = useState(false);
   const [prefs, setPrefs] = useState<TimingPreferences>(() => loadTimingPreferences());
   const [dictStatus, setDictStatus] = useState<DictCacheStatus>({ installed: false, backend: 'none' });
+  const [englishPrompt, setEnglishPrompt] = useState(false);
   const [dictDialogOpen, setDictDialogOpen] = useState(false);
   const [dictPromptReason, setDictPromptReason] = useState<string | undefined>(undefined);
   const [pendingFuriganaScope, setPendingFuriganaScope] = useState<'line' | 'branch' | null>(null);
@@ -215,7 +217,15 @@ export function Workspace(props: {
     try {
       if (session.state.linesRevision !== session.latestRevision) await session.refresh();
       const run = new AnalysisRun(session, scope);
-      const edits = run.split(prefs);
+      const needDict = prefs.englishSyllables && run.lines.some(l => /\p{Script=Latin}/u.test(l.text));
+      const dict = needDict ? await getEnglish() : undefined;
+      if (needDict && !dict) {
+        setEnglishPrompt(true);
+        setDictPromptReason('按音节切分需要 CMUdict。当前歌词未改动，安装后请重新切分。');
+        setDictDialogOpen(true);
+        return;
+      }
+      const edits = run.split(prefs, dict && (word => splitPronunciation(word, dict)));
       const done = await run.write(edits);
       toast(`智能切分 ${done} 行，跳过已计时 ${run.skipped} 行${done < edits.length ? '，未完成部分请核对' : ''}`);
     } catch (err) {
@@ -566,7 +576,9 @@ export function Workspace(props: {
 
           <DictionaryManagerDialog
             open={dictDialogOpen}
+            englishPrompt={englishPrompt}
             onClose={() => {
+              setEnglishPrompt(false);
               setDictDialogOpen(false);
               setPendingFuriganaScope(null);
               setDictPromptReason(undefined);

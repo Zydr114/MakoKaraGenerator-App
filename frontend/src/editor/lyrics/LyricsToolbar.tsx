@@ -146,6 +146,7 @@ export function LyricsToolbar(props: {
                     options={[{ value: 'auto', label: '自动' }, { value: 'ja', label: '日语' }, { value: 'zh', label: '中文' }, { value: 'en', label: '英语' }]}
                     onChange={v => props.onLanguage(key!, v)} />)}
               </details>
+              <Switch label="英文按音节切分" checked={prefs.englishSyllables} onChange={englishSyllables => onUpdatePrefs({ englishSyllables })} />
               <Switch label="假名正文按演唱规则分拍" checked={prefs.groupKana} onChange={groupKana => onUpdatePrefs({ groupKana })} />
               <Heading className="shift-title">日语分拍</Heading>
               {([['yoon','拗音'], ['small','其他小假名'], ['mark','长音符'], ['long','长音假名'], ['repeat','同元音延长'], ['stop','促音'], ['nasal','拨音']] as const).map(([key,label]) =>

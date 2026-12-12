@@ -16,6 +16,11 @@ function diagnostic(type,startMs,endMs,detail={}) {
   if(diagnosticEvents.length>512)diagnosticEvents.shift();
 }
 const drops={count:0,lastReason:null,lastFrame:null};
+let firstDraw = true;
+ipcRenderer.on('mako-gpu:probe', () => {
+  ipcRenderer.send('mako-gpu:gate', {canvas:!!document.getElementById('mako-gpu-preview'), hidden:document.hidden,
+    waitingReset, detached, count:drops.count, reason:drops.lastReason});
+});
 const barrierWaiters=new Set();
 const attachmentKeys=['streamId','hostInstanceId','producerEpoch','inputGeneration','consumerEpoch','poolGeneration'];
 const notifyBarrierWaiters=()=>{for(const wake of barrierWaiters)wake();};
@@ -75,6 +80,7 @@ ipcRenderer.on('mako-gpu:barrier', (_event,value) => {
 let appliedAttachSeq=0;
 function applyAttached(value) {
   if(Number.isSafeInteger(value?.attachSeq)){if(value.attachSeq<=appliedAttachSeq)return;appliedAttachSeq=value.attachSeq;}
+  firstDraw=true;
   detached=false;attachment=value;barrier=undefined;desiredPlayback=undefined;waitingReset=true;notifyBarrierWaiters();
 }
 function closeActiveShmPort() {
@@ -237,6 +243,7 @@ async function consumeShmFrame(port, metadata, incomingBuffer) {
         throw new Error(`SHM pixelBuffer byteLength ${pixelBuffer.byteLength} !== exact ${exactBytes}`);
       }
 
+      const drawStart = firstDraw ? performance.now() : null;
       const state = ensureWebGl2State(canvas, config?.mode);
       const gl = state.gl;
       if (diagnosticStart !== null) diagnosticDrawStart = performance.now();
@@ -339,6 +346,7 @@ async function consumeShmFrame(port, metadata, incomingBuffer) {
         }
       }
 
+      if (drawStart !== null) { observation.drawMs = performance.now() - drawStart; firstDraw = false; }
       ipcRenderer.send('mako-gpu:drawn', observation);
       if (config?.mode === 'correctness' && config?.scenario !== 'hidden') await nextPaint();
       if (config?.scenario === 'slow') await delay(config.slowMs);
@@ -422,7 +430,10 @@ contextBridge.exposeInMainWorld('makoDesktopMarket', Object.freeze({
 
 contextBridge.exposeInMainWorld('makoDesktopPreview', Object.freeze({
   previewConfig: () => ipcRenderer.invoke('mako-gpu:config'),
-  consumerId: () => ipcRenderer.invoke('mako-gpu:consumer-id'),
+  consumerId: () => {
+    ipcRenderer.send('mako-gpu:requested');
+    return ipcRenderer.invoke('mako-gpu:consumer-id');
+  },
   acceptanceEnabled: () => ipcRenderer.invoke('mako-gpu:acceptance-enabled'),
   injectAcceptanceFailure: kind => ipcRenderer.invoke('mako-gpu:acceptance-failure',kind),
   setAcceptanceVisibility: visible => ipcRenderer.invoke('mako-gpu:acceptance-visibility',visible),
@@ -492,6 +503,7 @@ window.addEventListener('DOMContentLoaded', async () => {
             drops.lastFrame={...lease(metadata),controlSeq:metadata.controlSeq,timelineResetId:metadata.timelineResetId};
           }
           if (!detached && canvas && current) {
+            const drawStart = firstDraw ? performance.now() : null;
             if (canvas.width !== metadata.width) canvas.width = metadata.width;
             if (canvas.height !== metadata.height) canvas.height = metadata.height;
             const context = canvas.getContext('2d', { alpha:true });
@@ -520,6 +532,7 @@ window.addEventListener('DOMContentLoaded', async () => {
               observation.decodedSequence = Array.from({length:16},(_,i)=>sample((i+.5)/16,.02)[0]>127 ? 2**i:0).reduce((a,b)=>a+b,0);
               if (!observation.pixelChecksPassed || observation.decodedSequence !== metadata.frameSeq || frame.timestamp !== metadata.frameSeq) throw new Error(`Correctness mismatch: ${JSON.stringify(observation)}`);
             }
+            if (drawStart !== null) { observation.drawMs = performance.now() - drawStart; firstDraw = false; }
             ipcRenderer.send('mako-gpu:drawn', observation);
             // Hidden documents do not advance rAF. Their draw still consumes VideoFrame.
             if (config.mode === 'correctness' && config.scenario !== 'hidden') await nextPaint();

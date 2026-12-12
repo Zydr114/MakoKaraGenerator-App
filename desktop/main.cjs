@@ -10,6 +10,7 @@ const { createShmStreamConsumer } = require('./gpu-preview/shm-consumer.cjs');
 const { isolateGpuPreviewStream } = require('./gpu-preview/failure-isolation.cjs');
 const { validateWorkerMessage, workerFailureSummary } = require('./gpu-preview/wire.cjs');
 const { prepareDesktopSession } = require('./gpu-preview/session-paths.cjs');
+const { createStartupLog, firstFrameWatch } = require('./gpu-preview/startup-log.cjs');
 const { prepareStandaloneSession } = require('./runtime/standalone-paths.cjs');
 const privateFs = require('./runtime/private-fs.cjs');
 const {
@@ -168,9 +169,30 @@ let window, stream, gpuInfo, ending=false, closingProcess=false, lost=false, att
 const events=[];
 const record=(type,detail={})=>{ events.push({type,ms:performance.now(),...detail}); if(events.length>256) events.shift(); };
 const safeState = value => {
+  if (value.type === 'drawn' && firstFrame?.waiting && stream && value.streamId === stream.streamId &&
+      value.inputGeneration === stream.inputGeneration && value.producerEpoch === stream.producerEpoch) firstFrame.drawn(value);
   if (window && !window.isDestroyed()) window.webContents.send('mako-gpu:state',value);
 };
 const streamOutstanding = s => !s ? 0 : (s.transport === 'shm' ? (s.shmConsumer?.getOutstandingCount() ?? 0) : s.imports.size);
+const startupLog = singleInstanceGranted && process.env.MAKO_PREVIEW_DIAGNOSTICS !== '0'
+  ? createStartupLog(path.dirname(sessionPaths.profile)) : null;
+startupLog?.write('launch', {platform:process.platform, version:app.getVersion(), electron:process.versions.electron});
+const firstFrame = startupLog && firstFrameWatch(startupLog.write, () => {
+  const s = stream;
+  if (s?.hello && s.connection && !s.stopping && !s.stopped) send(s, {type:'read-state', ...controlIdentity(s)});
+  if (window && !window.isDestroyed()) window.webContents.send('mako-gpu:probe');
+  return {attached:!!s?.attachSeq, attaching:attachBusy, disabled:lost, packet:s?.lastPacketType,
+    control:s?.controlSeq, applied:s?.controlApplied?.controlSeq, outstanding:streamOutstanding(s),
+    imported:sTelemetry.imported, transferred:sTelemetry.transferred, rejected:sTelemetry.rejectedStale};
+});
+ipcMain.on('mako-gpu:requested', event => { authorize(event); firstFrame?.begin(); });
+ipcMain.on('mako-gpu:gate', (event, data) => {
+  authorize(event);
+  if (!firstFrame?.waiting || !data) return;
+  firstFrame.mark('renderer', {canvas:!!data.canvas, hidden:!!data.hidden, waitingReset:!!data.waitingReset,
+    detached:!!data.detached, drops:Number.isSafeInteger(data.count) ? data.count : undefined,
+    reason:['detached','canvasUnavailable','waitingBarrierTimeout','waitingBarrier','missingAttachment','staleIdentityOrControl'].find(r=>r===data.reason)});
+});
 function closeStreamConnection(s, conn = s?.connection) {
   if (!s) return;
   try { s.shmConsumer?.close(); } catch {}
@@ -187,6 +209,8 @@ function closeStreamConnection(s, conn = s?.connection) {
 }
 function isolatePreview(code='gpuConsumerFailure',s=stream) {
   if(ending||s?.isolated)return;
+  startupLog?.write('isolated', {code, outstanding:streamOutstanding(s)});
+  firstFrame?.stop();
   lost=true;
   const isolation={code,unknownOutstanding:streamOutstanding(s),workerTerminationConfirmed:false};
   previewIsolation=isolation;record('preview-isolated',isolation);
@@ -366,6 +390,7 @@ function packet(s,p) {
   if(s.transport!=='shm'&&p.peerPid!==s.workerPid)throw new Error('Worker peer PID mismatch');
   validateWorkerMessage(m,s,config);
   if(m.type==='frame'){
+    if (firstFrame?.waiting && stream === s) firstFrame.received(m);
     if(s.transport==='shm'){
       try{
         if(!s.shmConsumer)throw new Error('SHM consumer not initialized before frame');
@@ -423,17 +448,27 @@ function packet(s,p) {
   if(m.type==='clock-calibrated'){if(!/^-?(0|[1-9]\d*)$/.test(m.workerMinusSenderNs)||!decimal(m.uncertaintyNs))throw new Error('Invalid clock calibration');s.clock={workerMinusSenderNs:m.workerMinusSenderNs,uncertaintyNs:m.uncertaintyNs};safeState({type:'clock-calibrated',...s.clock});flushControl(s);return;}
   if(m.protocolVersion!==1||['streamId','hostInstanceId','producerEpoch','inputGeneration','consumerEpoch'].some(k=>m[k]!==controlIdentity(s)[k]))throw new Error('Control response identity mismatch');
   if(m.type==='control-applied'){
+    if (m.controlSeq === 1) firstFrame?.mark('control-applied');
     if(!s.executing||m.controlSeq!==s.executing.controlSeq||!positive(m.timelineEpoch))throw new Error('Unexpected applied control');
     const applied=s.executing;s.executing=null;
     window.webContents.send('mako-gpu:barrier',{...controlIdentity(s),inputGeneration:s.inputGeneration,poolGeneration:s.poolGeneration,timelineEpoch:m.timelineEpoch,timelineResetId:applied.timelineResetId,minControlSeq:s.barrierSeq,controlSeq:m.controlSeq});
     s.controlApplied={...controlIdentity(s),controlSeq:m.controlSeq,timelineResetId:applied.timelineResetId,mainObservedMonotonicNs:process.hrtime.bigint().toString(),mainReceivedMonotonicNs:applied.mainReceivedMonotonicNs};
     safeState({...m,timelineResetId:applied.timelineResetId});flushControl(s);return;
   }
-  if(m.type==='state'){diagnostics(m.diagnostics);s.workerState={...m,mainObservedMonotonicNs:process.hrtime.bigint().toString()};safeState(m);return;}
+  if(m.type==='state'){
+    if (firstFrame?.waiting) {
+      const count = n => Number.isSafeInteger(n) ? n : undefined;
+      firstFrame.mark('worker-state', {mode:['paused','playing'].find(mode=>mode===m.mode), executing:count(m.executingRender),
+        pending:count(m.pendingRenderTargets), sent:count(m.framesSent), released:count(m.framesReleased), stale:count(m.staleFrames)});
+    }
+    diagnostics(m.diagnostics);s.workerState={...m,mainObservedMonotonicNs:process.hrtime.bigint().toString()};safeState(m);return;
+  }
   if(m.type==='stopped'){if(m.drained!==true||streamOutstanding(s)!==0)throw new Error('Worker stopped before exact lease drain');s.stopped=true;completeStop(s);return;}
   if(m.type==='failed'){
     // 先记下 Worker 自带的失败身份，诊断摘要无效或完成未知时日志仍能给出真实原因。
     s.workerFailure=workerFailureSummary(m);
+    startupLog?.write('worker-failed', {code:s.workerFailure.code});
+    firstFrame?.stop();
     const summary=diagnostics(m.diagnostics);
     if(m.drained===true&&streamOutstanding(s)===0){
       s.stopping=true;s.stopped=true;s.pending=null;s.executing=null;
@@ -450,6 +485,8 @@ function packet(s,p) {
 async function detach() {
   const s=stream;
   if(!s)return;
+  firstFrame?.mark('detached');
+  firstFrame?.stop();
   if(s.isolated){await s.isolationPromise;return;}
   if(s.stopped&&!s.connection){if(stream===s)stream=null;return;}
   if(s.stopping){await s.stopPromise;if(s.isolated)await s.isolationPromise;return;}
@@ -467,6 +504,8 @@ async function attach(streamId,expectedInputGeneration) {
   let stage='drainPrevious';
   try{
     await detach();
+    if (firstFrame && !firstFrame.waiting) firstFrame.begin();
+    firstFrame?.mark('attach');
     if(ending||closingProcess)throw new Error('Desktop is closing');
     stage='claim';
     const response=await fetch(new URL(`/internal/gpu-preview-streams/${encodeURIComponent(streamId)}/claim`,config.baseUrl),{method:'POST',headers:{'Content-Type':'application/json','X-Mako-Desktop-Secret':config.consumerSecret},body:JSON.stringify({consumerId:config.consumerId,hostInstanceId:config.hostInstanceId,expectedInputGeneration}),signal:AbortSignal.timeout(10000)});
@@ -518,6 +557,8 @@ async function attach(streamId,expectedInputGeneration) {
     s.attachedMonotonicNs=process.hrtime.bigint().toString();
     // 返回值与事件内容相同：渲染端谁先到用谁，attachSeq 丢掉晚到的重复事件（preload.cjs）。
     s.attachSeq=++attachSeq;
+    firstFrame?.mark('attached', {api:s.api, transport:s.transport, pid:s.workerPid, generation:s.inputGeneration,
+      width:s.size.width, height:s.size.height});
     const attached={...controlIdentity(s),transport:s.transport,api:s.api,inputGeneration:s.inputGeneration,poolGeneration:s.poolGeneration,attachSeq:s.attachSeq};
     if(s.transport==='shm'&&s.pendingRendererPort){
       const port2=s.pendingRendererPort;s.pendingRendererPort=null;
@@ -529,6 +570,8 @@ async function attach(streamId,expectedInputGeneration) {
   }catch{
     const s=stream;
     if(s&&!ending&&!closingProcess)isolatePreview('gpuAttachFailed',s);
+    startupLog?.write('attach-failed', {stage});
+    firstFrame?.stop();
     console.error(JSON.stringify({type:'desktop-attach-failed',stage}));
     throw new Error(`GPU attachment failed (${stage})`);
   }finally{attachBusy=false;}
@@ -539,6 +582,7 @@ function playback(value,rendererClock) {
   const now=process.hrtime.bigint(),sampleNs=BigInt(rendererClock.senderMonotonicNs),uncertaintyNs=BigInt(rendererClock.uncertaintyNs);
   if(uncertaintyNs>500000000n||sampleNs>now+uncertaintyNs+5000000n||now-sampleNs>30000000000n)throw new Error('Audio clock sample out of bounds');
   const s=stream;const controlSeq=++s.controlSeq;
+  if (controlSeq === 1) firstFrame?.mark('control', {mode:value.mode, fps:value.targetFps});
   if(!Number.isSafeInteger(controlSeq))throw new Error('GPU control sequence exhausted');
   if(!s.desired||s.desired.timelineResetId!==value.timelineResetId||s.desired.mode!==value.mode||s.desired.rate!==value.rate||s.desired.targetFps!==value.targetFps)s.barrierSeq=controlSeq;
   const {samplePerformanceMs,...state}=value;
@@ -574,6 +618,8 @@ async function close() {
   ending=true;
   if(window&&!window.isDestroyed())window.destroy();
   await shutdownOwnedRuntime();
+  firstFrame?.stop();
+  if (startupLog) await Promise.race([startupLog.close(), delay(500)]);
   app.exit(0);
 }
 const lifecycle = createWindowLifecycle({
@@ -669,10 +715,12 @@ if(singleInstanceGranted)(async()=>{
       signal: startupAbortController.signal,
       env: {
         ...portableBackendOptions?.env,
+        MAKO_PREVIEW_DIAGNOSTICS: startupLog ? '1' : '0',
         MAKO_DESKTOP_CONSUMER_ID: consumerId,
         MAKO_DESKTOP_CONSUMER_SECRET: consumerSecret,
         MAKO_DESKTOP_MAIN_PID: String(process.pid),
       },
+      onPreviewStderr: startupLog?.receive,
       log: (line) => console.log(line),
     });
     try {
@@ -734,6 +782,7 @@ if(singleInstanceGranted)(async()=>{
   window.on('close',event=>{event.preventDefault();void lifecycle.requestClose();});
   window.on('hide',()=>{if(!ending&&!closingProcess&&stream)void detach().catch(()=>{});});
   gpuInfo=await app.getGPUInfo('complete');
+  startupLog?.write('graphics', {transport:resolveDefaultTransport(), devices:gpuInfo.gpuDevice?.map(({active,vendorId,deviceId})=>({active,vendorId,deviceId}))});
   if (startupCancelled()) return;
   splash.update('loading-ui');
   await window.loadURL(config.pageUrl);

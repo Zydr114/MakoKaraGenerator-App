@@ -17,6 +17,39 @@ namespace MakoKaraGenerator.Backend.Worker.Tests;
 [Trait("Category", "RequiresVulkan")]
 public sealed class ProjectRuntimeMediaInputTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RecolorMatchesFullLyricPixelsAndRoundTrips(bool ruby, bool glow)
+    {
+        var line = LyricLine.Create("line", "A", new(0, 400_000), TimingStatus.Edited,
+            [LyricToken.Create("word", "A", new(0, 400_000), TimingStatus.Edited)]) with
+            { RubyAnnotations = ruby ? [RubyAnnotation.Create("ruby", "word", "a")] : [] };
+        var style = LyricStyle.Default with { FontSizePx = 60,
+            Glow = glow ? GlowSpec.Create(new(230, 40, 60), .8f, 5, 2) : null };
+        var project = Project.Create("preview", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 500_000),
+            LyricsDocument.Create([line]), lyricStyle: style);
+        var compiler = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
+        var token = CancellationToken.None;
+        var original = ProjectSnapshot.FromProject(project);
+        using var first = await ProjectRuntimeInput.OpenAsync(ProjectRuntimeInputCodec.Encode(original, null), token, compiler);
+        var prior = first.CapturePreviewBasis()!;
+        var initial = await Pixels(first);
+        var edit = new RgbaColor(75, 31, 11);
+        foreach (var color in new[] { edit, original.Composition.BackgroundColor, edit })
+        {
+            var changed = original with { Composition = original.Composition with { BackgroundColor = color } };
+            var bytes = ProjectRuntimeInputCodec.Encode(changed, null);
+            using var delta = await prior.RecolorAsync(color, WorkerProtocol.ComputeSha256(bytes), token);
+            using var full = await ProjectRuntimeInput.OpenAsync(bytes, token, compiler);
+            var actual = await Pixels(delta);
+            Assert.Equal(await Pixels(full), actual);
+            Assert.Equal(color != edit, actual.AsSpan().SequenceEqual(initial));
+            prior = delta.CapturePreviewBasis()!;
+        }
+    }
+
     [Fact]
     public async Task RecolorRebindsMediaAndMatchesFullPixels()
     {
@@ -37,14 +70,14 @@ public sealed class ProjectRuntimeMediaInputTests
         Assert.NotEqual(input.InputRevision, delta.Snapshot.MediaFeatureInput!.InputRevision);
         Assert.Equal(solid.InputRevision, delta.Snapshot.MediaFeatureInput.InputRevision);
         Assert.Equal(await Pixels(full), await Pixels(delta));
+    }
 
-        static async Task<byte[]> Pixels(ProjectRuntimeInput runtime)
-        {
-            await using var session = await runtime.CreateFactory(renderBackend: "vulkan").CreateAsync(runtime.Snapshot);
-            using var frame = await session.RenderAsync(RenderRequest.At(runtime.Snapshot, 200_000));
-            Assert.False(frame.DiagnosticSnapshot.HasError);
-            return frame.PixelMemory.ToArray();
-        }
+    private static async Task<byte[]> Pixels(ProjectRuntimeInput runtime)
+    {
+        await using var session = await runtime.CreateFactory(renderBackend: "vulkan").CreateAsync(runtime.Snapshot);
+        using var frame = await session.RenderAsync(RenderRequest.At(runtime.Snapshot, 200_000));
+        Assert.False(frame.DiagnosticSnapshot.HasError);
+        return frame.PixelMemory.ToArray();
     }
 
     [Fact]

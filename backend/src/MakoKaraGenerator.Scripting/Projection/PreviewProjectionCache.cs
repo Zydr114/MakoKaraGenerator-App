@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Scripting.V2;
 
@@ -10,6 +11,8 @@ public sealed class PreviewProjectionCache
     private string? _key;
     private TimelineProjection? _timeline;
     private readonly Dictionary<(EffectBinding, SourceSubscription), TimelineIndex> _indexes = [];
+    private readonly Dictionary<(EffectInstanceId, EventId, BurstAnchor), ImmutableArray<ParticleSource>> _burstSources = [];
+    private int _sourceCount;
 
     private sealed class Binding(ProjectSnapshot snapshot, PreviewProjectionCache cache) : IDisposable
     {
@@ -20,9 +23,14 @@ public sealed class PreviewProjectionCache
     }
 
     /// <summary>Bind only for the duration of factory creation after full input validation.</summary>
-    public IDisposable Bind(ProjectSnapshot snapshot, string key)
+    public IDisposable Bind(ProjectSnapshot snapshot, string key, bool colorContinuation = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
+        if (!colorContinuation || _key != key)
+        {
+            _burstSources.Clear();
+            _sourceCount = 0;
+        }
         if (_key != key)
         {
             _key = key;
@@ -30,6 +38,24 @@ public sealed class PreviewProjectionCache
             _indexes.Clear();
         }
         return Active.Value = new(snapshot, this);
+    }
+
+    // Base layout only determines which source identities exist. Final anchors, author state,
+    // particle specs, counts and the schedule budget are evaluated anew by the current generation.
+    internal static ImmutableArray<ParticleSource> BurstSources(TimelineProjection timeline, EffectInstanceId instance,
+        TimelineEvent evt, BurstAnchor anchor, Func<BurstAnchor, long, ImmutableArray<ParticleSource>> resolve)
+    {
+        var cache = Active.Value?.Cache;
+        if (cache == null || !ReferenceEquals(cache._timeline, timeline)) return resolve(anchor, evt.TimeUs);
+        var key = (instance, evt.EventId, anchor);
+        if (cache._burstSources.TryGetValue(key, out var found)) return found;
+        var sources = resolve(anchor, evt.TimeUs);
+        if (!sources.IsDefaultOrEmpty && sources.Length <= 8192 - cache._sourceCount)
+        {
+            cache._burstSources.Add(key, sources);
+            cache._sourceCount += sources.Length;
+        }
+        return sources;
     }
 
     internal static TimelineProjection Timeline(ProjectSnapshot snapshot, AudioFeatures audio, CancellationToken token)

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using MakoKaraGenerator.Scripting.Particles.V2;
+using MakoKaraGenerator.Scripting.Projection;
 using MakoKaraGenerator.Scripting.V2;
 
 namespace MakoKaraGenerator.Scripting.Execution;
@@ -53,7 +54,7 @@ internal sealed partial class FrameEffectHost
                 if (!events.TryGetValue(row.EventId, out var evt) || !subscription.Matches(evt)
                     || pure.Source.Timeline.Ordinal(plan.Selector, row.EventId) is null)
                     throw new EffectOutputException("BurstEventOutsideSubscription", "Burst 行不属于声明 selector 和固定源订阅。");
-                foreach (var source in ResolveSources(row.Anchor, evt.TimeUs))
+                foreach (var source in PreviewProjectionCache.BurstSources(timeline, active.Definition.Id, evt, row.Anchor, ResolveSources))
                 {
                     token.ThrowIfCancellationRequested(); CheckCapacity();
                     bursts.Add(new(plan.Id, ordinal, evt, source));

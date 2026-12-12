@@ -76,7 +76,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 IRenderFrameSession session;
                 if (_continuation is null) _projection = null;
                 using var projection = enableGpuPreview && runtimeInput != null && !pixelChecks && snapshot.EffectInputsFingerprint != null
-                    ? (_projection ??= new()).Bind(snapshot, ProjectRuntimeInputCodec.PreviewProjectionKey(runtimeInput.Source.Span)) : null;
+                    ? (_projection ??= new()).Bind(snapshot, ProjectRuntimeInputCodec.PreviewProjectionKey(runtimeInput.Source.Span), delta) : null;
                 long opened = System.Diagnostics.Stopwatch.GetTimestamp();
                 _inputMs = System.Diagnostics.Stopwatch.GetElapsedTime(started, opened).TotalMilliseconds;
                 using var timings = _timings = enableGpuPreview && Environment.GetEnvironmentVariable("MAKO_PREVIEW_STAGES") == "1" ? new PreviewTimings() : null;

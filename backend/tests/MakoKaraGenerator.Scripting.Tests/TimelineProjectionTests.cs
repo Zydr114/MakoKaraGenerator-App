@@ -10,6 +10,30 @@ namespace MakoKaraGenerator.Scripting.Tests;
 public sealed class TimelineProjectionTests
 {
     [Fact]
+    public void BurstSourceIdentitiesRequireColorContinuationAndMatchingOwnerAndAnchor()
+    {
+        var cache = new PreviewProjectionCache();
+        var snapshot = Source();
+        int calls = 0;
+        void Query(string key, bool delta, string instance, string token)
+        {
+            using var scope = cache.Bind(snapshot, key, delta);
+            var timeline = PreviewProjectionCache.Timeline(snapshot, AudioFeatures.NotAnalyzed, default);
+            var evt = timeline.Events.OfType<TokenStarted>().First();
+            PreviewProjectionCache.BurstSources(timeline, new(instance), evt, new BurstAnchor.SourceToken(new(token)),
+                (_, _) => { calls++; return [new ParticleSource.Token(new(evt.TokenId, new("binding")))]; });
+        }
+        Query("first", false, "one", "a");
+        Query("first", true, "one", "a");
+        Assert.Equal(1, calls);
+        Query("first", true, "two", "a");
+        Query("first", true, "one", "b");
+        Query("first", false, "one", "a");
+        Query("second", true, "one", "a");
+        Assert.Equal(5, calls);
+    }
+
+    [Fact]
     public void SerialPreviewReusesOnlyMatchingProjectionWithinWorker()
     {
         var cache = new PreviewProjectionCache();

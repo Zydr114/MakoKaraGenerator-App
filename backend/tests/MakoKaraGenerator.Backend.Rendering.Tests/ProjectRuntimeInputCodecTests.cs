@@ -9,6 +9,35 @@ namespace MakoKaraGenerator.Backend.Rendering.Tests;
 public sealed class ProjectRuntimeInputCodecTests
 {
     [Fact]
+    public void PreviewDeltaRequiresExactSessionSourceAndGeneration()
+    {
+        var session = Guid.NewGuid();
+        var hash = new string('a', 64);
+        var color = new RgbaColor(9, 33, 131, 75);
+        byte[] payload = PreviewColorDelta.Encode(session, hash, 17, color);
+        Assert.Equal(color, PreviewColorDelta.Decode(payload, session, hash, 17));
+        Assert.Throws<Contracts.WorkerProtocolException>(() => PreviewColorDelta.Decode(payload, Guid.NewGuid(), hash, 17));
+        Assert.Throws<Contracts.WorkerProtocolException>(() => PreviewColorDelta.Decode(payload, session, new string('b', 64), 17));
+        Assert.Throws<Contracts.WorkerProtocolException>(() => PreviewColorDelta.Decode(payload, session, hash, 18));
+        Assert.Throws<Contracts.WorkerProtocolException>(() => PreviewColorDelta.Decode(payload.AsSpan(0, 63), session, hash, 17));
+    }
+
+    [Fact]
+    public void PreviewColorPatchMatchesFullEncodingIncludingUndo()
+    {
+        foreach (var snapshot in new[] { StaticSnapshotFixture.Create(), AdvancedPresetSnapshotCodecTests.Create() })
+        {
+            var original = ProjectRuntimeInputCodec.Encode(snapshot, null);
+            RgbaColor color = new(123, 2, 99, 44);
+            var patched = ProjectRuntimeInputCodec.RecolorPreview(original, color, out var media);
+            Assert.Null(media);
+            Assert.Equal(ProjectRuntimeInputCodec.Encode(snapshot with
+                { Composition = snapshot.Composition with { BackgroundColor = color } }, null), patched);
+            Assert.Equal(original, ProjectRuntimeInputCodec.RecolorPreview(patched, snapshot.Composition.BackgroundColor, out _));
+        }
+    }
+
+    [Fact]
     public async Task 大字体包固定目录授权不占消息预算且还原原完整包身份()
     {
         using TemporaryDirectory temp = new();
@@ -20,6 +49,7 @@ public sealed class ProjectRuntimeInputCodecTests
         string path = temp.FilePath("package"); EffectPackageStorage.Publish(path, package);
         var grants = new ProjectRuntimePackageGrant[] { new(package.PackageId, package.Revision, path) };
         byte[] bytes = ProjectRuntimeInputCodec.Encode(source, null, grants);
+        Assert.Null(ProjectRuntimeInputCodec.RecolorPreview(bytes, RgbaColor.White, out _));
         Assert.True(bytes.Length < 64 * 1024);
         Assert.Equal(ProjectRuntimeInputCodec.Profile, ProjectRuntimeInputCodec.ValidateEnvelope(bytes));
         ProjectRuntimeInputCodec.ValidateSnapshot(bytes, source);
@@ -46,6 +76,7 @@ public sealed class ProjectRuntimeInputCodecTests
         var grant = new ProjectRuntimeBackgroundGrant(kind, media.RelativePath, hostPrivatePath, media.Hash,
             media.ByteLength, media.OriginalName, fit, playback);
         byte[] bytes = ProjectRuntimeInputCodec.Encode(source, grant);
+        Assert.Null(ProjectRuntimeInputCodec.RecolorPreview(bytes, RgbaColor.White, out _));
         Assert.True(ProjectRuntimeInputCodec.IsRuntimeInput(bytes));
         var copy = ProjectRuntimeInputCodec.Decode(bytes);
         Assert.Equal(ProjectRuntimeInputCodec.Profile, copy.SourceProfile);

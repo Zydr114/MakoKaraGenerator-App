@@ -11,10 +11,11 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
 {
     private readonly WorkerProcessProxy _proxy;
     private readonly IStreamWorkerLease _workerLease;
-    private readonly StaticWorkerSessionHandle _session;
-    private readonly string _directory;
-    private readonly string _inputGeneration;
-    private readonly string? _shmToken;
+    private StaticWorkerSessionHandle _session;
+    private string _directory;
+    private string _inputGeneration;
+    private string? _shmToken;
+    private bool _transitioning;
     private readonly object _disposeGate = new();
     private readonly SemaphoreSlim _operationGate = new(1, 1);
     private long _sequence = 1;
@@ -45,7 +46,7 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
     }
 
     /// <summary>实际池参数与 Worker 身份。</summary>
-    public GpuStreamWorkerOpened Opened { get; }
+    public GpuStreamWorkerOpened Opened { get; private set; }
     internal string WorkerAdmission => _workerLease.Admission;
     /// <summary>所属进程及其子进程已由代理回收，不表示消费者已完成。</summary>
     public bool TerminationConfirmed => Volatile.Read(ref _terminationConfirmed);
@@ -59,9 +60,9 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
         }
     }
     /// <summary>仅供可信桌面 consumer 领取的私有通道端点标识。</summary>
-    public string BrokerPath { get; }
+    public string BrokerPath { get; private set; }
     /// <summary>仅供可信桌面 consumer 领取的一次性通道凭证。</summary>
-    public string Handshake { get; }
+    public string Handshake { get; private set; }
 
     /// <summary>按显式传输、环境变量与后端 API 解析真实传输模式，严守零静默降级。</summary>
     public static PreviewTransportKind ResolveEffectiveTransport(string? backendApi, PreviewTransportKind? transport = null,
@@ -118,7 +119,7 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
         BackendPreparedProjectRuntimeInput input, string streamId, string hostInstanceId, string inputGeneration,
         int width, int height, bool transparent, int mainPid,
         PreviewTransportKind? transport, PreviewPixelFormat pixelFormat = PreviewPixelFormat.Bgra8888,
-        uint strideBytes = 0, string? backendApi = null, CancellationToken token = default)
+        uint strideBytes = 0, string? backendApi = null, PreviewStageTrace? trace = null, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(pool);
         ArgumentNullException.ThrowIfNull(input);
@@ -135,12 +136,14 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
             : null;
 
         var workerLease = await pool.AcquireStreamWorkerAsync(effectiveApi, token).ConfigureAwait(false);
+        trace?.Mark("acquire");
         WorkerProcessProxy proxy = workerLease.Worker;
         try
         {
             CreatePrivateDirectory(directory);
             var session = await proxy.OpenRuntimeInputSessionAsync(input.SourceBytes, TimeSpan.FromSeconds(45),
                 input.GraphPixelChecks, token).ConfigureAwait(false);
+            trace?.Mark("runtime");
             var request = new GpuStreamWorkerOpen(
                 streamId,
                 hostInstanceId,
@@ -159,6 +162,7 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
                 PreferredGpuDevice: null,
                 ShmToken: shmToken);
             var opened = await proxy.OpenGpuStreamAsync(session, request, TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
+            trace?.Mark("output");
             return new(proxy, workerLease, session, directory, inputGeneration, endpointPath, handshake, shmToken, opened);
         }
         catch (Exception openFailure)
@@ -177,6 +181,59 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
+    }
+
+    /// <summary>Only called under the registry's exclusive change reservation. Any failure requires disposal.</summary>
+    public async Task ReplaceAsync(GpuWorkerPool pool, BackendPreparedProjectRuntimeInput input,
+        string hostInstanceId, string generation, int width, int height, bool transparent, int mainPid,
+        PreviewTransportKind transport, string api, PreviewStageTrace? trace, CancellationToken token)
+    {
+        await _operationGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            lock (_disposeGate) ObjectDisposedException.ThrowIf(_disposeTask is not null || _transitioning, this);
+            _transitioning = true;
+            await DrainAsync().ConfigureAwait(false);
+            ProjectRenderSessionFactory.TryCleanupUnopenedShm(_shmToken);
+            await TryDeleteDirectoryWithRetryAsync(_directory, true).ConfigureAwait(false);
+            trace?.Mark("retire");
+            pool.CheckDeployment(_workerLease);
+            if (!IsWorkerAlive) throw new InvalidOperationException("Preview worker exited during change.");
+            trace?.Mark("admissionCheck");
+            _directory = Path.Combine(Path.GetTempPath(), "mkg-gpu-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12)));
+            CreatePrivateDirectory(_directory);
+            BrokerPath = AllocateEndpointIdentifier(_directory, transport);
+            Handshake = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+            _shmToken = transport == PreviewTransportKind.Shm ? Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)) : null;
+            bool delta = !transparent && !input.GraphPixelChecks && input.PreviewBaseHash == _session.SourceSha256;
+            _session = delta
+                ? await _proxy.OpenPreviewDeltaAsync(_session, input, long.Parse(generation, System.Globalization.CultureInfo.InvariantCulture),
+                    TimeSpan.FromSeconds(45), token).ConfigureAwait(false)
+                : await _proxy.OpenRuntimeInputSessionAsync(input.SourceBytes, TimeSpan.FromSeconds(45),
+                    input.GraphPixelChecks, token).ConfigureAwait(false);
+            trace?.Mark(delta ? "deltaRuntime" : "runtime");
+            var request = new GpuStreamWorkerOpen(Opened.StreamId, hostInstanceId, generation, width, height,
+                transparent, 64UL * 1024 * 1024, mainPid, BrokerPath, Handshake, Transport: transport.ToWireName(),
+                BackendApi: api, PixelFormat: PreviewPixelFormat.Bgra8888.ToWireName(), ShmToken: _shmToken);
+            var opened = await _proxy.OpenGpuStreamAsync(_session, request, TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
+            trace?.Mark("output");
+            pool.CheckDeployment(_workerLease);
+            trace?.Mark("deploymentCheck");
+            if (opened.WorkerPid != Opened.WorkerPid || opened.ProducerEpoch == Opened.ProducerEpoch)
+                throw new InvalidOperationException("Unexpected preview generation identity.");
+            _inputGeneration = generation;
+            _sequence = 1;
+            Opened = opened;
+            _transitioning = false;
+        }
+        finally { _operationGate.Release(); }
+    }
+
+    private async Task DrainAsync()
+    {
+        await _proxy.CloseGpuStreamAsync(_session,
+            new(Opened.StreamId, Opened.ProducerEpoch, _inputGeneration), checked(++_sequence), TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+        await _proxy.ClosePackageSessionAsync(_session, checked(++_sequence), TimeSpan.FromSeconds(20)).ConfigureAwait(false);
     }
 
     private static string AllocateEndpointIdentifier(string directory, PreviewTransportKind transport)
@@ -250,9 +307,7 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
         {
             try
             {
-                await _proxy.CloseGpuStreamAsync(_session,
-                    new(Opened.StreamId, Opened.ProducerEpoch, _inputGeneration), checked(++_sequence), TimeSpan.FromSeconds(20)).ConfigureAwait(false);
-                await _proxy.ClosePackageSessionAsync(_session, checked(++_sequence), TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+                if (!_transitioning) await DrainAsync().ConfigureAwait(false);
             }
             catch (Exception error) { protocolFailure = error; }
             try

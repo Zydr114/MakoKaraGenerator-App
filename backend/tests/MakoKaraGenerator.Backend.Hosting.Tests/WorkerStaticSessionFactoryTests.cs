@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Hosting;
+using MakoKaraGenerator.Backend.Rendering;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Time;
@@ -292,6 +293,17 @@ public sealed class WorkerStaticSessionFactoryTests(ITestOutputHelper output)
     {
         string path = WorkerBinaryLocator.LocateBackendWorker();
         Assert.True(File.Exists(path)); return path;
+    }
+
+    [Fact]
+    public void ProjectionKeyExcludesOnlyCompositionColor()
+    {
+        static string Key(ProjectSnapshot snapshot) => ProjectRuntimeInputCodec.PreviewProjectionKey(StaticProjectSnapshotCodec.Encode(snapshot));
+        var input = Snapshot();
+        string key = Key(input);
+        Assert.Equal(key, Key(input with { Composition = input.Composition with { BackgroundColor = RgbaColor.White } }));
+        Assert.NotEqual(key, Key(input with { Composition = input.Composition with { CanvasWidth = 16 } }));
+        Assert.NotEqual(key, Key(input with { Name = "another" }));
     }
 
     private static ProjectSnapshot Snapshot() => ProjectSnapshot.FromProject(Project.Create("transport fixture",

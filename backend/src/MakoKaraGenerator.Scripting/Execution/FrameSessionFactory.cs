@@ -48,12 +48,16 @@ internal sealed class FrameSessionFactory
             throw new PreparedFrameException("EffectInputsMismatch", "快照效果输入指纹不匹配固定会话。");
         ProjectMediaFeatureAdmission.Validate(snapshot, _effects, _sourceMaterials, _mediaBinding, cancellationToken);
         _sourceMaterials?.ValidateSnapshot(snapshot);
-        var timeline = TimelineProjection.Create(snapshot, ReplayReason.Initial, _audio, cancellationToken);
+        var timings = PreviewTimings.Current;
+        timings?.Lap();
+        var timeline = PreviewProjectionCache.Timeline(snapshot, _audio, cancellationToken);
+        if (timings != null) timings.Timeline = timings.Lap();
         var content = timeline.Content;
         var project = new HostProjectInputs(content, timeline.Scene,
             new(snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight), snapshot.Composition.OutputDurationUs, _audio);
         foreach (var effect in _effects) ResolvedSourceSubscription.ValidateBinding(project.Content, project.Scene, effect.Binding);
         var subscriptions = _effects.Select(effect => ResolvedSourceSubscription.Create(timeline, effect.Binding, effect.Subscription)).ToImmutableArray();
+        if (timings != null) timings.Subscriptions = timings.Lap();
         ILineGeometryProvider? geometry = null, sourceGeometry = null;
         FrameEffectHost? host = null;
         try
@@ -70,6 +74,7 @@ internal sealed class FrameSessionFactory
                 sourceGeometry, cancellationToken)
             { V2Budgets = _v2Budgets };
             host.Load(cancellationToken);
+            if (timings != null) timings.Load = timings.Lap();
             return ValueTask.FromResult<IEvaluatedFrameSource>(new FrameSession(host));
         }
         catch

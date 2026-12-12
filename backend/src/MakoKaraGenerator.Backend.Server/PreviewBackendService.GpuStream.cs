@@ -121,8 +121,10 @@ internal sealed partial class PreviewBackendService
                 var backend = await PrepareRenderBackendAsync(renderBackend).ConfigureAwait(false);
                 if (!backend.Accepted) return BackendOperationResult<GpuPreviewStreamState>.Rejected(backend.Error!);
             }
+            var trace = PreviewStageTrace.Start();
             var capture = await CaptureAsync(client, request.Source, renderBackend,
                 request.AlphaMode == PreviewAlphaMode.Straight).ConfigureAwait(false);
+            trace?.Mark("capture");
             if (capture.Error is not null) return BackendOperationResult<GpuPreviewStreamState>.Rejected(capture.Error);
             BackendPreviewPinnedInput input = capture.Input!;
             GpuStreamWorkerSession? worker = null;
@@ -136,7 +138,8 @@ internal sealed partial class PreviewBackendService
                 worker = await GpuStreamWorkerSession.OpenAsync(_gpuWorkerPool!, input.PreparedInput, streamId,
                     _clients.HostInstanceId, "1", request.Size.Width, request.Size.Height,
                     request.AlphaMode == PreviewAlphaMode.Straight, _desktopConsumer.MainPid,
-                    transport: resolvedTransport, backendApi: request.Api, token: _shutdown.Token).ConfigureAwait(false);
+                    transport: resolvedTransport, backendApi: request.Api, token: _shutdown.Token, trace: trace).ConfigureAwait(false);
+                trace?.Report(worker.Opened, "1", "create");
                 string effectiveTransport = worker.Opened.Transport ?? resolvedTransport.ToWireName();
                 GpuPreviewStreamState state = new(streamId, "1", "1", "ready", input.Source, request.Size,
                     request.AlphaMode, request.Api, worker.Opened.ProducerEpoch, worker.Opened.PoolGeneration,
@@ -356,8 +359,12 @@ internal sealed partial class PreviewBackendService
             return BackendOperationResult<GpuPreviewStreamState>.Rejected(new(
                 BackendErrorCode.PreviewUnavailable, error.Message, "api", FailureCode: "GpuPreviewUnsupportedPlatform"));
         }
+        var trace = PreviewStageTrace.Start();
         var captured = await CaptureAsync(client, source ?? old.Source, renderBackend,
-            old.AlphaMode == PreviewAlphaMode.Straight).ConfigureAwait(false);
+            old.AlphaMode == PreviewAlphaMode.Straight, source?.Kind == "project" && source.SourceId == old.Source.SourceId &&
+                Environment.GetEnvironmentVariable("MAKO_PREVIEW_FULL_INPUT") != "1"
+                ? _gpuStreams.ReadPreviewBasis(client, id, expectedRevision) : null).ConfigureAwait(false);
+        trace?.Mark("capture");
         if (captured.Error is not null) return BackendOperationResult<GpuPreviewStreamState>.Rejected(captured.Error);
         BackendPreviewPinnedInput input = captured.Input!;
         GpuStreamWorkerSession? worker = null;
@@ -381,23 +388,38 @@ internal sealed partial class PreviewBackendService
             if (!checkedInput.Accepted) return checkedInput;
             var oldResources = _gpuStreams.GetForClose(client, id)!.Value;
             previous = oldResources.Worker;
-            try
-            {
-                await previous.DisposeAsync().ConfigureAwait(false);
-            }
-            catch (Exception error) when (!_shutdown.IsCancellationRequested)
-            {
-                Console.Error.WriteLine(
-                    $"BACKEND_GPU_STREAM_CHANGE_FAILED stage=dispose_previous type={error.GetType().Name} inner={error.InnerException?.GetType().Name ?? "none"}");
-                changeFailureCode = "GpuStreamDrainFailed";
-                return BackendOperationResult<GpuPreviewStreamState>.Rejected(new(
-                    BackendErrorCode.PreviewUnavailable, "旧预览渲染进程尚未确认退出，请稍后重试。", FailureCode: changeFailureCode));
-            }
+            trace?.Mark("admission");
             string nextGeneration = (generation + 1).ToString(CultureInfo.InvariantCulture);
-            worker = await GpuStreamWorkerSession.OpenAsync(_gpuWorkerPool!, input.PreparedInput, id,
-                _clients.HostInstanceId, nextGeneration, size.Width, size.Height,
-                old.AlphaMode == PreviewAlphaMode.Straight, _desktopConsumer.MainPid,
-                transport: resolvedTransport, backendApi: old.Api, token: _shutdown.Token).ConfigureAwait(false);
+            if (old.Source.Kind == "project" && input.Source.Kind == "project" && old.Source.SourceId == input.Source.SourceId &&
+                old.Transport == resolvedTransport.ToWireName() && !input.PreparedInput.GraphPixelChecks)
+            {
+                // Rollback must own the live process even if reopening fails halfway through.
+                worker = previous;
+                await worker.ReplaceAsync(_gpuWorkerPool!, input.PreparedInput, _clients.HostInstanceId, nextGeneration,
+                    size.Width, size.Height, old.AlphaMode == PreviewAlphaMode.Straight, _desktopConsumer.MainPid,
+                    resolvedTransport, old.Api, trace, _shutdown.Token).ConfigureAwait(false);
+            }
+            else
+            {
+                try
+                {
+                    await previous.DisposeAsync().ConfigureAwait(false);
+                }
+                catch (Exception error) when (!_shutdown.IsCancellationRequested)
+                {
+                    Console.Error.WriteLine(
+                        $"BACKEND_GPU_STREAM_CHANGE_FAILED stage=dispose_previous type={error.GetType().Name} inner={error.InnerException?.GetType().Name ?? "none"}");
+                    changeFailureCode = "GpuStreamDrainFailed";
+                    return BackendOperationResult<GpuPreviewStreamState>.Rejected(new(
+                        BackendErrorCode.PreviewUnavailable, "旧预览渲染进程尚未确认退出，请稍后重试。", FailureCode: changeFailureCode));
+                }
+                trace?.Mark("retire");
+                worker = await GpuStreamWorkerSession.OpenAsync(_gpuWorkerPool!, input.PreparedInput, id,
+                    _clients.HostInstanceId, nextGeneration, size.Width, size.Height,
+                    old.AlphaMode == PreviewAlphaMode.Straight, _desktopConsumer.MainPid,
+                    transport: resolvedTransport, backendApi: old.Api, token: _shutdown.Token, trace: trace).ConfigureAwait(false);
+            }
+            trace?.Report(worker.Opened, nextGeneration, source is null ? "resize" : "replace");
             var next = old with { StreamRevision = (revision + 1).ToString(CultureInfo.InvariantCulture),
                 InputGeneration = nextGeneration, RegistrationState = "ready", Source = input.Source, Size = size,
                 ProducerEpoch = worker.Opened.ProducerEpoch, PoolGeneration = worker.Opened.PoolGeneration,

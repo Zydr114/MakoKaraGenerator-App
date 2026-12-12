@@ -13,16 +13,29 @@ internal sealed class GpuDeploymentIdentity(string workerDirectory, params strin
     {
         string root = Path.GetFullPath(workerDirectory);
         string[] files = Inventory(root);
+        var contents = new (long Length, byte[] Digest)[files.Length];
+        try
+        {
+            Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
+            {
+                RejectLink(files[i]);
+                using FileStream stream = new(files[i], FileMode.Open, FileAccess.Read, FileShare.Read);
+                contents[i] = (stream.Length, SHA256.HashData(stream));
+            });
+        }
+        catch (AggregateException error) when (error.InnerExceptions.All(e => e is IOException or UnauthorizedAccessException))
+        {
+            throw new IOException("GPU deployment file could not be verified.", error);
+        }
+        // File hashing is independent, but closure identity must follow the original ordinal inventory.
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long total = 0;
-        foreach (string path in files)
+        for (int i = 0; i < files.Length; i++)
         {
-            byte[] name = Encoding.UTF8.GetBytes(path);
+            byte[] name = Encoding.UTF8.GetBytes(files[i]);
             hash.AppendData(BitConverter.GetBytes(name.Length)); hash.AppendData(name);
-            RejectLink(path);
-            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            total = checked(total + stream.Length);
-            hash.AppendData(SHA256.HashData(stream));
+            total = checked(total + contents[i].Length);
+            hash.AppendData(contents[i].Digest);
         }
         foreach (string missing in extraFiles.Select(Path.GetFullPath).Where(path => !File.Exists(path)).Order(StringComparer.Ordinal))
         {

@@ -43,7 +43,8 @@ public sealed class GpuWorkerPool : IAsyncDisposable
         _pool = new(ConfigurationIdentity(), () => new WorkerProcessProxy(_options),
             async (worker, token) => { _ = await worker.WarmGpuAsync(token).ConfigureAwait(false); },
             async worker => { await worker.StopAsync().ConfigureAwait(false); await worker.DisposeAsync().ConfigureAwait(false); },
-            worker => worker.ProcessId is { } pid && worker.GpuWarmupProcessIdentity?.ProcessId == pid);
+            worker => worker.ProcessId is { } pid && worker.GpuWarmupProcessIdentity?.ProcessId == pid,
+            standbyOnlyWhenIdle: true);
     }
 
     public GpuWorkerSparePoolSnapshot Read() => _pool.Read();
@@ -127,6 +128,12 @@ public sealed class GpuWorkerPool : IAsyncDisposable
             return device;
         }
         finally { _configurationGate.Release(); }
+    }
+
+    internal void CheckDeployment(IStreamWorkerLease lease)
+    {
+        if (lease is SparePoolLeaseAdapter gpu && gpu.Configuration != ConfigurationIdentity())
+            throw new WorkerProtocolException("Preview deployment changed during stream use.", GpuWorkerWarmupContract.FailureCode);
     }
 
     private string ConfigurationIdentity()
@@ -215,6 +222,7 @@ public sealed class GpuWorkerPool : IAsyncDisposable
     internal sealed class SparePoolLeaseAdapter(GpuWorkerSparePool<WorkerProcessProxy>.Lease inner) : IStreamWorkerLease
     {
         public WorkerProcessProxy Worker => inner.Worker;
+        internal string Configuration => inner.Configuration;
         public string Admission => inner.Admission;
         public ValueTask DisposeAsync() => inner.DisposeAsync();
         public Task RetryTerminationAsync() => inner.RetryTerminationAsync();

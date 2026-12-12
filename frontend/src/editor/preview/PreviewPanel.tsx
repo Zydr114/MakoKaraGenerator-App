@@ -221,7 +221,7 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
     }).catch(() => {});
     return () => { active = false; };
   }, []);
-  const [quality, setQuality] = useState<(typeof GPU_QUALITIES)[number]['value']>('1080p60');
+  const [quality, setQuality] = useState<(typeof GPU_QUALITIES)[number]['value']>('720p24');
   const { width: maxWidth, height: maxHeight, fps: targetFps } = GPU_QUALITIES.find(preset => preset.value === quality)!;
   const size=useMemo(()=>{
     const width=state.settings?.canvasWidth??1920,height=state.settings?.canvasHeight??1080;

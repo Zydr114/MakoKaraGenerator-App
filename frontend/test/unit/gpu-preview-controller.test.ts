@@ -121,6 +121,22 @@ it.each(['vulkan','cpu'] as const)('resizes the same %s stream and resumes playb
     controller.dispose();await flushDesktopPreviewOperations();
   }
 });
+it('coalesces edits during a successful replacement without attaching the obsolete response',async()=>{
+  const gate=deferred();const f=fixture({replaceGate:gate.promise});const controller=f.make();
+  try{
+    f.show(controller,'1');
+    await flushDesktopPreviewOperations();
+    f.show(controller,'2');
+    await vi.waitFor(()=>expect(f.calls).toContain('replace:s1'));
+    for(let i=3;i<=100;i++)f.show(controller,String(i));
+    gate.resolve();
+    await flushDesktopPreviewOperations();
+    expect(f.streams.get('s1')?.source.sourceRevision).toBe('100');
+    expect(f.calls).toEqual(['create:p1','attach:s1:1','playback','detach','replace:s1','replace:s1','attach:s1:2','playback']);
+  }finally{
+    gate.resolve();controller.dispose();await flushDesktopPreviewOperations();
+  }
+});
 it('coalesces rapid size changes and only attaches the latest generation',async()=>{
   const gate=deferred();const f=fixture({resizeGate:gate.promise});const controller=f.make();f.show(controller);
   try{

@@ -315,7 +315,7 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
     }
 
     private async Task<BackendPreviewInputCaptureResult> CaptureAsync(string client, PreviewSourceDto? source, string renderBackend,
-        bool transparentOutput = false)
+        bool transparentOutput = false, BackendPreviewPinnedInput? previewBasis = null)
     {
         if (source is null || source.Kind is not ("project" or "authorDraft") || string.IsNullOrWhiteSpace(source.SourceId)
             || string.IsNullOrWhiteSpace(source.SourceRevision))
@@ -359,7 +359,8 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
         {
             BackendPreviewInputCaptureResult captured = await project.CapturePreviewInputAsync(client,
                 source.SourceRevision, SelectFactory(_factory, renderBackend), captureResourceFactory: audioAssetId =>
-                    CaptureResourceFactory(client, audioAssetId, out reservation, renderBackend), captureRuntimeSource: true).ConfigureAwait(false);
+                    CaptureResourceFactory(client, audioAssetId, out reservation, renderBackend), captureRuntimeSource: true,
+                previewBasis: previewBasis).ConfigureAwait(false);
             if (captured.Error is not null) return captured;
             IDisposable? ownedReservation = reservation; reservation = null;
             return await CompleteCaptureAsync(captured, ownedReservation, transparentOutput).ConfigureAwait(false);
@@ -395,7 +396,8 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
             string profile = prepared.SourceProfile;
             if (RuntimeInfo.SourceProfiles is not null && !RuntimeInfo.SourceProfiles.Contains(profile, StringComparer.Ordinal))
                 return new(null, new(BackendErrorCode.PreviewUnavailable, "当前预览部署未公布所选来源能力。", "worker", FailureCode: "WorkerRuntimeInputProfileMismatch"));
-            if (captured.Input!.Factory is IBackendPreviewProfileCapability capability
+            // A delta has the same profile as its admitted basis. Recheck on the actual bound worker before open.
+            if (!prepared.IsPreviewDelta && captured.Input!.Factory is IBackendPreviewProfileCapability capability
                 && await capability.EnsureProfileAsync(profile).ConfigureAwait(false) is { } capabilityError)
                 return new(null, capabilityError);
             IRenderFrameSessionFactory fixedFactory = captured.Input.Factory;

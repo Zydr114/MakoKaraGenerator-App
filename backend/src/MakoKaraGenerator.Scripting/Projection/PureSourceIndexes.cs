@@ -20,7 +20,7 @@ public static class PureSourceIndexes
             + timeline.Scene.LeadIns.Length + timeline.Events.Length;
         if (sourceValues > 200_000) throw new PreparedFrameException("SourceIndexBudgetExceeded", "固定源目录与事件超过二十万个源值。");
         var scope = ResolvedSourceSubscription.Create(timeline, binding, subscription);
-        var events = new TimelineIndex(timeline.Events.Where(scope.Matches), cancellationToken: token);
+        var events = PreviewProjectionCache.Index(timeline, binding, subscription, scope, token);
         return new(events, new Queries(snapshot, timeline, geometry, scope, token));
     }
 

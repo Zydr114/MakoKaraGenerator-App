@@ -115,18 +115,22 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
                 resolver = backgroundResolverFactory is null ? new BackgroundFrameSourceResolver(sharedVideo ?? videos)
                     : backgroundResolverFactory() ?? throw new InvalidOperationException("背景解析器工厂不能返回空值。");
                 token.ThrowIfCancellationRequested();
+                var timings = PreviewTimings.Current;
+                timings?.Lap();
                 if (laneIndex == 0 && hasEffects)
                 {
                     compiled = await CompiledProjectEffects.CompileAsync(snapshot, compiler, new PackageImageValidator(), new PackageShaderValidator(),
                         new PackageImageGraphValidator(), new PackageMaterialValidator(), new PackageSvgValidator(), token).ConfigureAwait(false);
                     if (!compiled.Succeeded) throw new ProjectEffectCompilationException(compiled);
                 }
+                if (timings != null) timings.Compile = timings.Lap();
                 if (compiled is not null) LoadResources(compiled, device);
                 renderer = new SkiaRenderPipeline(LayoutEngine(), resolver, budget, resources, ownsLayoutEngine: fonts.Length != 0,
                     device, ownsDevice: false, laneCount == 1 ? sourceLayouts : new SkiaSceneGeometry.LayoutCache(), svgResources, graphPixelChecks,
                     ownsBackgroundResolver: true);
+                if (timings != null) timings.Resources = timings.Lap();
                 token.ThrowIfCancellationRequested();
-                lanes[laneIndex] = new RenderLane(renderer, resources, natives, inputs, budget, fixedImages, device, svgResources, svgOwners);
+                lanes[laneIndex] = new RenderLane(renderer, resources, natives, inputs, budget, fixedImages, device, svgResources, svgOwners, gpuPreparation);
             }
             catch (Exception error)
             {

@@ -10,7 +10,8 @@ namespace MakoKaraGenerator.Runtime.Hosting;
 internal sealed record RenderLane(SkiaRenderPipeline Renderer, SceneImageEffectResources? Resources,
     IReadOnlyList<CompiledPackageGraphExports> Natives, IReadOnlyList<SkiaGraphSurface> Inputs,
     ImageSurfaceBudgetSession? Budget, IDisposable? FixedImages, ISkiaRenderDevice? Device,
-    SceneSvgEffectResources? SvgResources = null, IReadOnlyList<PackageSvgResources>? SvgOwners = null);
+    SceneSvgEffectResources? SvgResources = null, IReadOnlyList<PackageSvgResources>? SvgOwners = null,
+    RuntimeGpuPreparation? DeviceOwner = null);
 
 internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyList<RenderLane> lanes, IEvaluatedFrameSource? source,
     IDisposable? sharedVideo, bool enableGpuPreviewBenchmark, bool enablePreviewStream)
@@ -167,10 +168,14 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
                     prepared = source is null ? null : await source.PrepareAsync(request.TimeUs,
                         request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
+                var timing = PreviewTimings.Current;
+                if (timing != null) timing.Prepare = PreviewTimings.Elapsed(prepareStart);
+                long drawStart = PreviewTimings.Start(timing);
                 PreviewRenderFrame frame = lanes[0].Renderer.RenderToPreview(
                     request with { PreparedFrame = prepared, CancellationToken = linked.Token },
                     port,
                     prepareStart);
+                if (timing != null) timing.Draw = PreviewTimings.Elapsed(drawStart);
                 frameScope.SetOutcome("ok");
                 return frame;
             }
@@ -262,7 +267,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         foreach (var lane in lanes)
         {
             ReleaseLane(failures, lane.Renderer, lane.Resources, lane.FixedImages, lane.Inputs, lane.Natives,
-                lane.Budget, lane.Device, lane.SvgResources, lane.SvgOwners, previewPorts);
+                lane.Budget, lane.Device, lane.SvgResources, lane.SvgOwners, previewPorts, lane.DeviceOwner);
             previewPorts = null;
         }
         try { sharedVideo?.Dispose(); }
@@ -286,7 +291,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     private static void ReleaseLane(List<Exception> failures, SkiaRenderPipeline? renderer, SceneImageEffectResources? resources,
         IDisposable? fixedImages, IReadOnlyList<SkiaGraphSurface> inputs, IReadOnlyList<CompiledPackageGraphExports> natives,
         ImageSurfaceBudgetSession? budget, ISkiaRenderDevice? device, SceneSvgEffectResources? svgResources,
-        IReadOnlyList<PackageSvgResources>? svgOwners, IDisposable? previewPorts)
+        IReadOnlyList<PackageSvgResources>? svgOwners, IDisposable? previewPorts, RuntimeGpuPreparation? deviceOwner = null)
     {
         // External lease delivery/completion can run outside the session gate.
         // Every synchronous shared-device owner is retired under its same gate.
@@ -299,7 +304,8 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             foreach (var input in inputs) Release(input);
             foreach (var native in natives) Release(native);
             Release(budget);
-            Release(device);
+            if (deviceOwner is not null && failures.Count == 0) deviceOwner.ReturnDevice(device!);
+            else Release(device);
         }
         void Release(IDisposable? value)
         {

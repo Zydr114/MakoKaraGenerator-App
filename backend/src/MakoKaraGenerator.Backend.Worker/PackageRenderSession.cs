@@ -15,12 +15,19 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
     private IRenderFrameSession? _session;
     private ProjectSnapshot? _snapshot;
     private ProjectRuntimeInput? _runtimeInput;
+    private ProjectRuntimeInput.PreviewBasis? _basis;
+    private bool _allowContinuation;
+    private PreviewTimings? _timings;
+    private Scripting.Projection.PreviewProjectionCache? _projection;
     private Guid _id;
     private string? _sourceHash;
     private long _sequence;
     private double _openMs;
+    private double _inputMs;
     private GpuStreamSession? _gpuStream;
     private GpuStreamWorkerOpen? _gpuOpen;
+    private GpuStreamWorkerOpen? _drained;
+    private (string Stream, string Host, long Generation)? _continuation;
 
     public async Task<WorkerMessage> ExecuteAsync(WorkerMessage request, CancellationToken token)
     {
@@ -30,16 +37,26 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
             if (request.Kind is PackageRenderWorkerContract.OpenKind or ProjectRuntimeInputWorkerContract.OpenKind)
             {
                 if (_session is not null) throw new WorkerProtocolException("Worker 已持有固定会话。", "WorkerSessionAlreadyOpen");
-                var preparedGpu = gpuPreparation?.Bind();
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                var preparedGpu = _continuation is null ? gpuPreparation?.Bind() : gpuPreparation?.Prepared;
                 var input = PackageRenderWorkerContract.DecodeOpen(request.Payload);
-                var prepared = WorkerScriptInputs.Read(input.SnapshotBytes, token);
-                string sourceHash = WorkerProtocol.ComputeSha256(prepared.Source.Span);
+                var basis = _basis;
+                _basis = null;
+                bool pixelChecks = request.GraphPixelChecks == true;
+                bool delta = PreviewColorDelta.IsDelta(input.SnapshotBytes);
+                if (delta && (!enableGpuPreview || pixelChecks || request.Kind != ProjectRuntimeInputWorkerContract.OpenKind ||
+                    _continuation == null || basis == null || _id == input.SessionId)) throw GpuStreamProtocol.Invalid();
+                var prepared = delta ? (Source: basis!.Bytes, Compiler: basis.Compiler) : WorkerScriptInputs.Read(input.SnapshotBytes, token);
+                string sourceHash = delta ? request.SourceSha256 ?? throw GpuStreamProtocol.Invalid() : WorkerProtocol.ComputeSha256(prepared.Source.Span);
                 ValidateMetadata(request, input.SessionId, sourceHash, 0);
                 ProjectSnapshot snapshot;
                 ProjectRuntimeInput? runtimeInput = null;
                 if (request.Kind == ProjectRuntimeInputWorkerContract.OpenKind)
                 {
-                    runtimeInput = await ProjectRuntimeInput.OpenAsync(prepared.Source, token, prepared.Compiler).ConfigureAwait(false);
+                    runtimeInput = delta
+                        ? await basis!.RecolorAsync(PreviewColorDelta.Decode(input.SnapshotBytes, _id, _sourceHash!, _continuation!.Value.Generation),
+                            sourceHash, token).ConfigureAwait(false)
+                        : await ProjectRuntimeInput.OpenAsync(prepared.Source, token, prepared.Compiler).ConfigureAwait(false);
                     snapshot = runtimeInput.Snapshot;
                 }
                 else
@@ -49,7 +66,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                         throw new SnapshotContractException("SnapshotVersionMismatch", "包会话必须携带包来源。");
                 }
                 // 正式预览不为逐像素检查读回；Host 只对作者草稿请求开启。
-                bool pixelChecks = request.GraphPixelChecks == true;
+                _allowContinuation = enableGpuPreview && !pixelChecks;
                 var factory = runtimeInput?.CreateFactory(renderBackend: renderBackend,
                     enableGpuPreview: enableGpuPreview, enableGpuPreviewBenchmark: enableGpuPreviewBenchmark, gpuPreparation: preparedGpu,
                     graphPixelChecks: pixelChecks) ?? new ProjectRenderSessionFactory(prepared.Compiler,
@@ -57,7 +74,12 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                     enableGpuPreview: enableGpuPreview, enableGpuPreviewBenchmark: enableGpuPreviewBenchmark, gpuPreparation: preparedGpu,
                     graphPixelChecks: pixelChecks);
                 IRenderFrameSession session;
+                if (_continuation is null) _projection = null;
+                using var projection = enableGpuPreview && runtimeInput != null && !pixelChecks && snapshot.EffectInputsFingerprint != null
+                    ? (_projection ??= new()).Bind(snapshot, ProjectRuntimeInputCodec.PreviewProjectionKey(runtimeInput.Source.Span), delta) : null;
                 long opened = System.Diagnostics.Stopwatch.GetTimestamp();
+                _inputMs = System.Diagnostics.Stopwatch.GetElapsedTime(started, opened).TotalMilliseconds;
+                using var timings = _timings = enableGpuPreview && Environment.GetEnvironmentVariable("MAKO_PREVIEW_STAGES") == "1" ? new PreviewTimings() : null;
                 try { session = await factory.CreateAsync(snapshot, token).ConfigureAwait(false); }
                 catch (ProjectEffectCompilationException failure)
                 {
@@ -85,6 +107,10 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                         _session is not IPreviewRenderSession { SupportsPreviewFrames: true } previewSession)
                         throw new WorkerProtocolException("固定 Runtime 会话没有启用连续预览流。", "WorkerGpuStreamUnavailable");
                     var open = GpuStreamWorkerContract.Decode<GpuStreamWorkerOpen>(request.Payload);
+                    if (_continuation is { } next && (open.StreamId != next.Stream || open.HostInstanceId != next.Host ||
+                        open.InputGeneration != next.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+                        throw GpuStreamProtocol.Invalid();
+                    _continuation = null;
                     if (open.Width is < 1 or > 4096 || open.Height is < 1 or > 4096 ||
                         open.MaximumAllocationBytes is 0 or > 64UL * 1024 * 1024 || string.IsNullOrEmpty(open.BrokerPath))
                         throw GpuStreamProtocol.Invalid();
@@ -125,16 +151,29 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                         : new GpuNativeChannel(open.BrokerPath);
                     try
                     {
-                        _gpuStream = new(open, pool, channel, (timeUs, attempt, lifetime) => enableGpuPreviewBenchmark
+                        bool measureFirst = _timings != null;
+                        ValueTask<PreviewRenderFrame> Render(long timeUs, ulong attempt, CancellationToken lifetime) => enableGpuPreviewBenchmark
                             ? previewSession.RenderSyntheticPreviewAsync(target, timeUs, attempt, requestedPixelFormat, lifetime)
                             : previewSession.RenderPreviewAsync(RenderRequest.At(snapshot, timeUs) with
                             {
                                 Target = target, TransparentBackground = open.TransparentBackground,
                                 Quality = RenderQuality.Standard, CancellationToken = lifetime,
-                            }, lifetime), enableGpuPreviewBenchmark);
+                            }, lifetime);
+                        async ValueTask<PreviewRenderFrame> Measure(long timeUs, ulong attempt, CancellationToken lifetime)
+                        {
+                            if (!measureFirst) return await Render(timeUs, attempt, lifetime).ConfigureAwait(false);
+                            measureFirst = false;
+                            using var first = new PreviewTimings();
+                            var frame = await Render(timeUs, attempt, lifetime).ConfigureAwait(false);
+                            Console.Error.WriteLine(FormattableString.Invariant($"PREVIEW_RUNTIME {_gpuStream!.Opened.ProducerEpoch} {first.Prepare:F3} {first.Layout:F3} {first.Evaluate:F3} {first.Draw:F3}"));
+                            return frame;
+                        }
+                        _gpuStream = new(open, pool, channel, measureFirst ? Measure : Render, enableGpuPreviewBenchmark);
                     }
                     catch { channel.Dispose(); throw; }
                     _gpuOpen = open;
+                    if (_timings is { } t)
+                        Console.Error.WriteLine(FormattableString.Invariant($"PREVIEW_RUNTIME {_gpuStream.Opened.ProducerEpoch} {_inputMs:F3} {_openMs:F3} {t.Compile:F3} {t.Resources:F3} {t.Timeline:F3} {t.Subscriptions:F3} {t.Load:F3} {t.Indexes:F3} {t.Declare:F3} {t.Particles:F3}"));
                     return GpuResult(request, GpuStreamWorkerContract.OpenResultKind, _gpuStream.Opened with
                     { WarmupBinding = pool.BackendApi == PreviewWireConventions.ApiVulkan ? gpuPreparation?.BindingProof() : null });
                 }
@@ -148,6 +187,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 var close = GpuStreamWorkerContract.Decode<GpuStreamWorkerClose>(request.Payload);
                 ValidateGpuIdentity(close.StreamId, close.ProducerEpoch, close.InputGeneration);
                 bool drained = await _gpuStream.StopAsync(token).ConfigureAwait(false);
+                _drained = drained ? _gpuOpen : null;
                 return GpuResult(request, GpuStreamWorkerContract.CloseResultKind,
                     new GpuStreamWorkerClosed(close.StreamId, close.ProducerEpoch, drained));
             }
@@ -189,7 +229,15 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 if (_gpuStream is not null) await _gpuStream.DisposeAsync().ConfigureAwait(false);
                 _gpuStream = null; _gpuOpen = null;
                 IRenderFrameSession session = _session!; _session = null; _snapshot = null;
+                var basis = _allowContinuation && _drained is { TransparentBackground: false } ? _runtimeInput?.CapturePreviewBasis() : null;
                 try { await session.DisposeAsync().ConfigureAwait(false); } finally { _runtimeInput?.Dispose(); _runtimeInput = null; }
+                if (_drained is { } prior && long.TryParse(prior.InputGeneration, System.Globalization.CultureInfo.InvariantCulture, out long generation)
+                    && generation is > 0 and < long.MaxValue)
+                {
+                    _continuation = (prior.StreamId, prior.HostInstanceId, generation + 1);
+                    _basis = basis;
+                }
+                _drained = null;
                 return SessionResult(request);
             }
             throw new WorkerProtocolException("包 Worker 收到未知会话操作。", "WorkerPackageProtocolInvalid");

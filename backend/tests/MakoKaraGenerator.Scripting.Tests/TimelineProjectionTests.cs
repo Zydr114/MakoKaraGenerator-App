@@ -10,6 +10,49 @@ namespace MakoKaraGenerator.Scripting.Tests;
 public sealed class TimelineProjectionTests
 {
     [Fact]
+    public void BurstSourceIdentitiesRequireColorContinuationAndMatchingOwnerAndAnchor()
+    {
+        var cache = new PreviewProjectionCache();
+        var snapshot = Source();
+        int calls = 0;
+        void Query(string key, bool delta, string instance, string token)
+        {
+            using var scope = cache.Bind(snapshot, key, delta);
+            var timeline = PreviewProjectionCache.Timeline(snapshot, AudioFeatures.NotAnalyzed, default);
+            var evt = timeline.Events.OfType<TokenStarted>().First();
+            PreviewProjectionCache.BurstSources(timeline, new(instance), evt, new BurstAnchor.SourceToken(new(token)),
+                (_, _) => { calls++; return [new ParticleSource.Token(new(evt.TokenId, new("binding")))]; });
+        }
+        Query("first", false, "one", "a");
+        Query("first", true, "one", "a");
+        Assert.Equal(1, calls);
+        Query("first", true, "two", "a");
+        Query("first", true, "one", "b");
+        Query("first", false, "one", "a");
+        Query("second", true, "one", "a");
+        Assert.Equal(5, calls);
+    }
+
+    [Fact]
+    public void SerialPreviewReusesOnlyMatchingProjectionWithinWorker()
+    {
+        var cache = new PreviewProjectionCache();
+        var snapshot = Source();
+        TimelineProjection Get() => PreviewProjectionCache.Timeline(snapshot, AudioFeatures.NotAnalyzed, default);
+        TimelineProjection first;
+        using (cache.Bind(snapshot, "a")) first = Get();
+        Assert.NotSame(first, Get());
+        snapshot = snapshot with { };
+        using (cache.Bind(snapshot, "a"))
+        {
+            Assert.Same(first, Get());
+            Assert.Throws<OperationCanceledException>(() => PreviewProjectionCache.Timeline(snapshot, AudioFeatures.NotAnalyzed, new(true)));
+        }
+        using (new PreviewProjectionCache().Bind(snapshot, "a")) Assert.NotSame(first, Get());
+        using (cache.Bind(snapshot, "b")) Assert.NotSame(first, Get());
+    }
+
+    [Fact]
     public void 起唱使用真实元素时间且缺时间字和提前可见均不增加次数()
     {
         var snapshot = Source(); var timeline = TimelineProjection.Create(snapshot, ReplayReason.Initial);

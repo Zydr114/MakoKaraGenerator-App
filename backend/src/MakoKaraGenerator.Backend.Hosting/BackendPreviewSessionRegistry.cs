@@ -24,6 +24,7 @@ public sealed record BackendPreviewPinnedInput(PreviewSourceDto Source, ProjectS
     public BackendPreparedProjectRuntimeInput? PreparedInput { get; init; }
 
     public ProjectSession? CapturedProjectSession { get; init; }
+    internal Project? CapturedProject { get; init; }
 
     /// <summary>固定编辑候选身份和反馈；随会话换代次整体替换。</summary>
     public ProjectEditCandidateDto? EditCandidate { get; init; }

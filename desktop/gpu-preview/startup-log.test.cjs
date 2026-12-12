@@ -4,7 +4,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {createStartupLog, firstFrameWatch, backendReceiver} = require('./startup-log.cjs');
+const {createStartupLog, firstFrameWatch, backendReceiver, diagnosticsEnabled} = require('./startup-log.cjs');
+
+test('preview diagnostic logging is opt-in', () => {
+  assert.equal(diagnosticsEnabled(undefined), false);
+  assert.equal(diagnosticsEnabled('0'), false);
+  assert.equal(diagnosticsEnabled('true'), false);
+  assert.equal(diagnosticsEnabled('1'), true);
+});
 
 test('backend records survive arbitrary stderr chunk boundaries without copying raw diagnostics', () => {
   const records = [];

@@ -8,6 +8,12 @@
 
 现有前端 SDK 继续持有原 client 的认证并执行可靠 HTTP 操作，GPU create、replace、resize、close 使用同一 client owner；不向 preload 传递该 token，也不迁移既有注册、刷新或恢复。Electron main 每次启动生成随机 `consumerId`、256 bit `consumerCredential` 和自身 PID，启动自有 Server 时使用私有 `MAKO_DESKTOP_CONSUMER_ID`、`MAKO_DESKTOP_CONSUMER_SECRET`、`MAKO_DESKTOP_MAIN_PID` 环境注入；Server 仅承认此启动绑定且绝不输出 secret。公开 bootstrap 只提供 `consumerId`。未配置此启动身份时不公布 GPU stream 能力，也不注册 claim 端点。
 
+## 桌面传输默认值
+
+Windows 默认使用 GPU + SHM。Linux 独立桌面包启动时，Electron 枚举到多个硬件 GPU 会默认选择 GPU + SHM，避免 Vulkan Worker 与 Chromium 选择不同物理设备后 DMA-BUF 导入失败；单硬件 GPU 仍默认使用 GPU + DMA-BUF。`MAKO_PREVIEW_TRANSPORT=shm|dma-buf` 显式设置优先于自动选择。多 GPU 选择在启动预览 Worker 前完成，不在 DMA-BUF 租约已交付后尝试回退。
+
+启动诊断日志默认关闭。设置 `MAKO_PREVIEW_DIAGNOSTICS=1` 后，独立桌面包在私有运行目录的 `preview-logs` 中记录预览阶段与首帧等待状态；文件按启动轮换并有大小上限。
+
 consumer 不是 backend client，不能修改工程或替代 owner。create 显式绑定 `consumerId`，Server 验证它是本次启动身份；main 的窄 `attach(streamId)` 只领取绑定到自身的 stream，不允许传入任意 URL、FD 或后端凭证。main 校验请求窗口及 consumer 关联；未绑定、跨 consumer、已关闭或重放的领取失败。consumer 会话断开由 Server 停流并回收 retention，前端 close 仍走可靠 API。现有 renderer 本就持有的 client token 不因此扩散给 preload。
 
 Worker 由 Server 自有 proxy 启动，控制通道与 broker 由本机进程建立；broker 使用私有目录、权限和同 UID/PID 校验，并由父进程私下提供一次性随机握手值绑定 `streamId`、`hostInstanceId`、`producerEpoch` 和已登记 Electron main 身份。随机值不得进入 URL、renderer、普通日志或公开状态；不能仅凭同 UID 信任对方。必须验证实际对端进程身份和握手，失败即关闭并清理 FD。具体私有传递机制在实现中验证，不以环境变量明文日志或公开 HTTP 响应传递。

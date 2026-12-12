@@ -132,6 +132,7 @@ test('Windows ZIP stages a renamed runtime, matched deployment, and only product
   put(root, 'desktop/assets/logo-wide.webp', 'logo');
   put(root, 'desktop/assets/splash-bg.webp', 'splash-bg');
   put(root, 'desktop/runtime/windows-portable.cjs', '');
+  put(root, 'desktop/runtime/preview-transport.cjs', '');
   put(root, 'desktop/runtime/validate-worker.cjs', '');
   put(root, 'desktop/runtime/unused.test.cjs', '');
   put(root, 'desktop/gpu-preview/preload.cjs', '');
@@ -151,6 +152,7 @@ test('Windows ZIP stages a renamed runtime, matched deployment, and only product
   assert.equal(existsSync(join(stage, 'resources/default_app.asar')), false);
   assert.equal(existsSync(join(stage, 'resources/app/runtime/unused.test.cjs')), false);
   assert.equal(existsSync(join(stage, 'resources/app/runtime/validate-worker.cjs')), true);
+  assert.equal(existsSync(join(stage, 'resources/app/runtime/preview-transport.cjs')), true);
   assert.equal(existsSync(join(stage, 'resources/app/assets/icon.ico')), true);
   assert.equal(existsSync(join(stage, 'resources/app/assets/logo-wide.webp')), true);
   assert.equal(existsSync(join(stage, 'resources/app/assets/splash-bg.webp')), true);

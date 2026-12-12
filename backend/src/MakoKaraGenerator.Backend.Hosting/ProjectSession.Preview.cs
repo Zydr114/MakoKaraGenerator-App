@@ -25,10 +25,16 @@ public sealed partial class ProjectSession
         CapturePreviewInputAsync(clientId, expectedProjectRevision, factory, captureResourceFactory, false, cancellationToken);
 
     /// <summary>显式捕获运行输入时，调用者必须准备或释放返回的 RuntimeInput；短期引用不执行文件 IO。</summary>
+    public Task<BackendPreviewInputCaptureResult> CapturePreviewInputAsync(string clientId,
+        string expectedProjectRevision, IRenderFrameSessionFactory factory,
+        Func<string, IRenderFrameSessionFactory>? captureResourceFactory, bool captureRuntimeSource,
+        CancellationToken cancellationToken = default) => CapturePreviewInputAsync(clientId, expectedProjectRevision,
+            factory, captureResourceFactory, captureRuntimeSource, null, cancellationToken);
+
     public async Task<BackendPreviewInputCaptureResult> CapturePreviewInputAsync(string clientId,
         string expectedProjectRevision, IRenderFrameSessionFactory factory,
         Func<string, IRenderFrameSessionFactory>? captureResourceFactory, bool captureRuntimeSource,
-        CancellationToken cancellationToken = default)
+        BackendPreviewPinnedInput? previewBasis, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(factory);
         await Writer.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -39,10 +45,20 @@ public sealed partial class ProjectSession
             string revision = ProjectRevision.ToString(CultureInfo.InvariantCulture);
             if (expectedProjectRevision != revision)
                 return new(null, new(BackendErrorCode.RevisionConflict, "工程来源修订已经改变。", "expectedProjectRevision"));
-            ProjectSnapshot snapshot = ProjectSnapshot.FromProject(Workspace.Project);
+            Project project = Workspace.Project;
+            var prior = previewBasis?.CapturedProject;
+            bool recolor = prior != null && ReferenceEquals(previewBasis!.CapturedProjectSession, this) &&
+                previewBasis.PreparedInput is { GraphPixelChecks: false, Grant: null } &&
+                project.Background == BackgroundSource.Color &&
+                prior.Composition.BackgroundColor != project.Composition.BackgroundColor &&
+                prior with { Composition = prior.Composition with { BackgroundColor = project.Composition.BackgroundColor } } == project;
+            ProjectSnapshot snapshot = recolor ? previewBasis!.Snapshot with { Composition = project.Composition }
+                : ProjectSnapshot.FromProject(project);
             IRenderFrameSessionFactory capturedFactory = captureResourceFactory?.Invoke(AudioAssetId) ?? factory;
-            return new(new(new("project", ProjectSessionId, revision), snapshot, capturedFactory) { CapturedProjectSession = this }, null,
-                captureRuntimeSource ? AcquireProjectRuntimeInput(snapshot) : null);
+            var lease = captureRuntimeSource ? AcquireProjectRuntimeInput(snapshot) : null;
+            if (lease != null && recolor) lease.PreviewBasis = previewBasis!.PreparedInput;
+            return new(new(new("project", ProjectSessionId, revision), snapshot, capturedFactory)
+                { CapturedProjectSession = this, CapturedProject = project }, null, lease);
         }
         finally { Writer.Release(); }
     }

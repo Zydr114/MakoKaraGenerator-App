@@ -1,4 +1,5 @@
 using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Backend.Rendering;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
@@ -103,6 +104,15 @@ public sealed class GpuPreviewStreamRegistry
 
     private static GpuPreviewStreamState ToPublicState(Entry entry) =>
         entry.Quarantined ? entry.State with { Quarantined = true } : entry.State with { Quarantined = null };
+
+    public BackendPreviewPinnedInput? ReadPreviewBasis(string client, string streamId, string revision)
+    {
+        lock (_gate)
+            return _entries.TryGetValue(streamId, out var e) && e.Client == client && !e.Busy && !e.Quarantined &&
+                e.State.StreamRevision == revision && e.Input.Source.Kind == "project" &&
+                e.Input.PreparedInput is { GraphPixelChecks: false, Grant: null } &&
+                !ProjectRuntimeInputCodec.RequiresPackagePreparation(e.Input.Snapshot) ? e.Input : null;
+    }
 
     public GpuStreamWorkerSession? WorkerForRead(string client, string streamId)
     {

@@ -20,6 +20,7 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
     public ProjectSnapshot Snapshot { get; }
     /// <summary>完整私有Worker输入。</summary>
     public ReadOnlyMemory<byte> SourceBytes { get; }
+    internal string? PreviewBaseHash { get; init; }
     /// <summary>固定媒体私有授权，无背景时为空。</summary>
     public ProjectRuntimeBackgroundGrant? Grant { get; }
     /// <summary>
@@ -120,6 +121,7 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
 
     /// <summary>作者草稿输入要求 Worker 会话执行图／材质逐像素检查；见 <see cref="BackendPreparedProjectRuntimeInput.GraphPixelChecks"/>。</summary>
     internal bool GraphPixelChecks { get; set; }
+    internal BackendPreparedProjectRuntimeInput? PreviewBasis { get; set; }
 
     /// <summary>测试专用准备闸门：模拟异步媒体准备耗时与取消。</summary>
     internal Func<CancellationToken, Task>? PrepareBarrierForTests { get; set; }
@@ -173,6 +175,13 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
                 await barrier(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             bool externalPackages = ProjectRuntimeInputCodec.RequiresPackagePreparation(_snapshot);
+            if (!externalPackages && !TransparentOutput && !GraphPixelChecks && PreviewBasis is { } prior &&
+                ProjectRuntimeInputCodec.RecolorPreview(prior.SourceBytes.Span, _snapshot.Composition.BackgroundColor, out _) is { } bytes)
+            {
+                token.ThrowIfCancellationRequested();
+                return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Success(new(_snapshot, bytes, null, null)
+                    { PreviewBaseHash = WorkerProtocol.ComputeSha256(prior.SourceBytes.Span) });
+            }
             ProjectRuntimePackageGrant[] packageGrants = [];
             if (externalPackages)
             {

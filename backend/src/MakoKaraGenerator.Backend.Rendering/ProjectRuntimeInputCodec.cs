@@ -40,6 +40,16 @@ public static class ProjectRuntimeInputCodec
     public static string PreviewProjectionKey(ReadOnlySpan<byte> bytes)
     {
         if (IsRuntimeInput(bytes)) bytes = bytes[(8 + BinaryPrimitives.ReadInt32LittleEndian(bytes[4..]))..];
+        if (ColorRange(bytes) is not { } range) return Convert.ToHexStringLower(SHA256.HashData(bytes));
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(bytes[..range.Start]);
+        hash.AppendData([0]);
+        hash.AppendData(bytes[range.End..]);
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    private static (int Start, int End)? ColorRange(ReadOnlySpan<byte> bytes)
+    {
         var reader = new Utf8JsonReader(bytes);
         bool snapshot = false, composition = false;
         while (reader.Read())
@@ -49,14 +59,47 @@ public static class ProjectRuntimeInputCodec
             if (reader.CurrentDepth == 2) composition = snapshot && reader.ValueTextEquals("composition"u8);
             if (reader.CurrentDepth != 3 || !composition || !reader.ValueTextEquals("backgroundColor"u8)) continue;
             reader.Read();
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            hash.AppendData(bytes[..(int)reader.TokenStartIndex]);
-            hash.AppendData([0]);
+            int start = (int)reader.TokenStartIndex;
             reader.Skip();
-            hash.AppendData(bytes[(int)reader.BytesConsumed..]);
-            return Convert.ToHexStringLower(hash.GetHashAndReset());
+            return (start, (int)reader.BytesConsumed);
         }
-        return Convert.ToHexStringLower(SHA256.HashData(bytes));
+        return null;
+    }
+
+    private static readonly JsonSerializerOptions ColorOptions = SnapshotJsonContract.CreateOptions();
+
+    /// <summary>Re-encode only the color and its analytic media dependency in a validated, self-contained input.</summary>
+    public static byte[]? RecolorPreview(ReadOnlySpan<byte> source, RgbaColor color, out MediaFeatureInput? media)
+    {
+        media = null;
+        byte[]? header = null;
+        if (IsRuntimeInput(source))
+        {
+            int length = BinaryPrimitives.ReadInt32LittleEndian(source[4..]);
+            Metadata prior = JsonSerializer.Deserialize<Metadata>(source.Slice(8, length), Options) ?? throw Invalid();
+            if (prior.Background != null || prior.PackageGrants.Length != 0 ||
+                prior.Media?.ToInput() is not MediaFeatureInput.AvailableSolid solid) return null;
+            media = MediaFeatureInput.CreateAvailableSolid(solid.Context, MediaFeatureSolidSource.Create(
+                solid.Context.RequestedProfile, ProjectRuntimeMediaOutputs.Linear(color)));
+            header = JsonSerializer.SerializeToUtf8Bytes(prior with { Media = ProjectRuntimeMediaGrant.From(media, null) }, Options);
+            source = source[(8 + length)..];
+        }
+        if (ColorRange(source) is not { } range) return null;
+        byte[] replacement = JsonSerializer.SerializeToUtf8Bytes(color, ColorOptions);
+        int size = source.Length - (range.End - range.Start) + replacement.Length;
+        int offset = header == null ? 0 : header.Length + 8;
+        if (size > StaticProjectSnapshotCodec.MaximumBytes || offset + size > MaximumBytes) throw Size();
+        byte[] bytes = new byte[offset + size];
+        if (header != null)
+        {
+            Magic.CopyTo(bytes);
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), header.Length);
+            header.CopyTo(bytes, 8);
+        }
+        source[..range.Start].CopyTo(bytes.AsSpan(offset));
+        replacement.CopyTo(bytes, offset + range.Start);
+        source[range.End..].CopyTo(bytes.AsSpan(offset + range.Start + replacement.Length));
+        return bytes;
     }
 
     /// <summary>媒体与固定包二进制资源须经同一私有运行输入准备。</summary>

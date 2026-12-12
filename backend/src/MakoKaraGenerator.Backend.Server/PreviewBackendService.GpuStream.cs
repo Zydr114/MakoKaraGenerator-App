@@ -361,7 +361,8 @@ internal sealed partial class PreviewBackendService
         }
         var trace = PreviewStageTrace.Start();
         var captured = await CaptureAsync(client, source ?? old.Source, renderBackend,
-            old.AlphaMode == PreviewAlphaMode.Straight).ConfigureAwait(false);
+            old.AlphaMode == PreviewAlphaMode.Straight, source?.Kind == "project" && source.SourceId == old.Source.SourceId
+                ? _gpuStreams.ReadPreviewBasis(client, id, expectedRevision) : null).ConfigureAwait(false);
         trace?.Mark("capture");
         if (captured.Error is not null) return BackendOperationResult<GpuPreviewStreamState>.Rejected(captured.Error);
         BackendPreviewPinnedInput input = captured.Input!;

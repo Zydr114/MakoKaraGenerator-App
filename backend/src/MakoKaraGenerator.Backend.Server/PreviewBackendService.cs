@@ -315,7 +315,7 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
     }
 
     private async Task<BackendPreviewInputCaptureResult> CaptureAsync(string client, PreviewSourceDto? source, string renderBackend,
-        bool transparentOutput = false)
+        bool transparentOutput = false, BackendPreviewPinnedInput? previewBasis = null)
     {
         if (source is null || source.Kind is not ("project" or "authorDraft") || string.IsNullOrWhiteSpace(source.SourceId)
             || string.IsNullOrWhiteSpace(source.SourceRevision))
@@ -359,7 +359,8 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
         {
             BackendPreviewInputCaptureResult captured = await project.CapturePreviewInputAsync(client,
                 source.SourceRevision, SelectFactory(_factory, renderBackend), captureResourceFactory: audioAssetId =>
-                    CaptureResourceFactory(client, audioAssetId, out reservation, renderBackend), captureRuntimeSource: true).ConfigureAwait(false);
+                    CaptureResourceFactory(client, audioAssetId, out reservation, renderBackend), captureRuntimeSource: true,
+                previewBasis: previewBasis).ConfigureAwait(false);
             if (captured.Error is not null) return captured;
             IDisposable? ownedReservation = reservation; reservation = null;
             return await CompleteCaptureAsync(captured, ownedReservation, transparentOutput).ConfigureAwait(false);

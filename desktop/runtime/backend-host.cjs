@@ -515,6 +515,7 @@ async function startBackendProcess(options = {}) {
 
   if (child.stderr) {
     child.stderr.on('data', (chunk) => {
+      options.onPreviewStderr?.(chunk);
       for (const line of String(chunk).split(/\r?\n/)) {
         if (!line) continue;
         writeLogLine(line);

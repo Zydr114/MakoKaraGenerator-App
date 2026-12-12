@@ -23,6 +23,24 @@ public sealed partial class ProjectSessionRegistry
         SceneMeasurementRequest request, BackendPreviewSessionRegistry? previews,
         CancellationToken cancellationToken = default)
     {
+        var trace = PreviewStageTrace.Start("measurement");
+        try
+        {
+            var result = await MeasureSceneCoreAsync(clientId, sessionId, request, previews, trace, cancellationToken).ConfigureAwait(false);
+            trace?.Mark(result.Accepted ? "ready" : "failed", code: result.Error?.FailureCode ?? result.Error?.Code.ToString());
+            return result;
+        }
+        catch (Exception error)
+        {
+            trace?.Mark("failed", code: error.GetType().Name);
+            throw;
+        }
+    }
+
+    private async Task<BackendOperationResult<SceneMeasurementResponse>> MeasureSceneCoreAsync(string clientId, string sessionId,
+        SceneMeasurementRequest request, BackendPreviewSessionRegistry? previews, PreviewStageTrace? trace,
+        CancellationToken cancellationToken)
+    {
         try { SceneMeasurementContract.ValidateRequest(request); }
         catch (ArgumentException) { return BackendOperationResult<SceneMeasurementResponse>.Rejected(new(BackendErrorCode.InvalidRequest, "测量请求无效。")); }
         ProjectSession session;
@@ -81,10 +99,12 @@ public sealed partial class ProjectSessionRegistry
                 byte[] source = preparedInput.SourceBytes.ToArray();
                 capture = capture with { Source = source, SourceSha256 = WorkerProtocol.ComputeSha256(source) };
             }
+            trace?.Mark("capture");
             var selection = await SelectMeasurementRenderBackendAsync(request.RenderBackend, candidateBackend, deadline.Token).ConfigureAwait(false);
             if (!selection.Accepted) return BackendOperationResult<SceneMeasurementResponse>.Rejected(selection.Error!);
             WorkerProcessOptions workerOptions = selection.Response!.Executor;
             request = request with { RenderBackend = selection.Response.RenderBackend };
+            trace?.Mark("selection", code: request.RenderBackend);
             Task<WorkerSceneMeasurementOutput> measurement;
             if (request.PreviewId is null)
             {
@@ -97,11 +117,11 @@ public sealed partial class ProjectSessionRegistry
                     if (session.ProjectRevision.ToString(System.Globalization.CultureInfo.InvariantCulture) != request.ExpectedRevision
                         || !ReferenceEquals(session.Workspace.Project, capture.Project))
                         return BackendOperationResult<SceneMeasurementResponse>.Rejected(new(BackendErrorCode.RevisionConflict, "固定媒体准备期间工程修订已经改变。", "expectedRevision"));
-                    measurement = MeasureCapturedAsync(capture, request, workerOptions, deadline.Token);
+                    measurement = MeasureCapturedAsync(capture, request, workerOptions, trace, deadline.Token);
                 }
                 finally { session.Writer.Release(); }
             }
-            else measurement = MeasureCapturedAsync(capture, request, workerOptions, deadline.Token);
+            else measurement = MeasureCapturedAsync(capture, request, workerOptions, trace, deadline.Token);
             var measured = await measurement.ConfigureAwait(false);
             var response = new SceneMeasurementResponse(sessionId, capture.Revision, measured.Measurement);
             _ = SceneMeasurementContract.EncodeBounded(response);
@@ -135,7 +155,7 @@ public sealed partial class ProjectSessionRegistry
 
     private static async Task<WorkerSceneMeasurementOutput> MeasureCapturedAsync(ProjectSession.SceneMeasurementCapture capture,
         SceneMeasurementRequest request,
-        WorkerProcessOptions workerOptions, CancellationToken token)
+        WorkerProcessOptions workerOptions, PreviewStageTrace? trace, CancellationToken token)
     {
         var input = new WorkerSceneMeasurementInput(request, capture.SourceSha256, "");
         input = input with { SampleInputFingerprint = WorkerSceneMeasurementContract.Fingerprint(capture.Source, input) };
@@ -148,6 +168,7 @@ public sealed partial class ProjectSessionRegistry
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
             { throw new WorkerProtocolException("所选渲染后端当前不可用。", WorkerRenderBackendContract.UnavailableCode); }
         }
+        trace?.Mark("worker", worker.ProcessId);
         WorkerSceneMeasurementOutput result = await worker.MeasureSceneAsync(input, capture.Source, capture.Snapshot, token).ConfigureAwait(false);
         if (result.Measurement.RenderBackend is not null && result.Measurement.RenderBackend != request.RenderBackend)
             throw new WorkerProtocolException("测量回执渲染后端不属于当前固定输入。", "SceneMeasurementProtocolInvalid");

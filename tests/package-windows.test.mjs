@@ -135,6 +135,7 @@ test('Windows ZIP stages a renamed runtime, matched deployment, and only product
   put(root, 'desktop/runtime/validate-worker.cjs', '');
   put(root, 'desktop/runtime/unused.test.cjs', '');
   put(root, 'desktop/gpu-preview/preload.cjs', '');
+  put(root, 'desktop/gpu-preview/startup-log.cjs', '');
   put(root, 'desktop/splash/splash.html', '<html></html>');
   put(root, 'desktop/splash/splash.js', '');
   put(root, 'desktop/splash/preload.cjs', '');
@@ -156,6 +157,7 @@ test('Windows ZIP stages a renamed runtime, matched deployment, and only product
   assert.equal(existsSync(join(stage, 'resources/app/splash/splash.html')), true);
   assert.equal(existsSync(join(stage, 'resources/app/splash/splash.js')), true);
   assert.equal(existsSync(join(stage, 'resources/app/splash/preload.cjs')), true);
+  assert.equal(existsSync(join(stage, 'resources/app/gpu-preview/startup-log.cjs')), true);
   assert.equal(existsSync(join(stage, 'resources/app/splash/controller.cjs')), true);
   assert.equal(existsSync(join(stage, 'resources/app/splash/unused.test.cjs')), false);
   assert.equal(JSON.parse(readFileSync(join(stage, 'resources/app/package.json'))).main, 'main.cjs');

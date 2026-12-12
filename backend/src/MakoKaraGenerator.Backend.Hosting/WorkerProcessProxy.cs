@@ -150,6 +150,7 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
             if (_gpuWarmupProcess is not null)
                 throw new WorkerProtocolException("预热 GPU Worker 已终止，禁止透明重启复用其业务名额。", GpuWorkerWarmupContract.FailureCode);
             if (_process is not null) await StopProcessAsync(CancellationToken.None).ConfigureAwait(false);
+            var startup = _options.EnableGpuPreview ? PreviewStageTrace.Start("worker") : null;
             ProcessStartInfo start = new()
             {
                 FileName = _options.FileName,
@@ -200,6 +201,7 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
             }
             try
             {
+                startup?.Mark("spawn", process.Id);
                 WorkerMessage hello = new("hello", Guid.NewGuid().ToString("N"));
                 await WriteAsync(hello, cancellationToken).ConfigureAwait(false);
                 WorkerMessage response = await ReadRequiredAsync(cancellationToken).ConfigureAwait(false);
@@ -223,6 +225,7 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
                     }
                 }
                 _actualMediaFileSizeLimit = response.MediaFileSizeLimitBytes;
+                startup?.Mark("handshake", process.Id);
                 if (_options.ExportMediaFileSizeLimitBytes is not null) RequireExportGuards();
                 if (_options.RenderBackend is { } backend)
                 {
@@ -244,10 +247,12 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
                         throw new WorkerProtocolException("所选Worker渲染后端未通过设备检查。", WorkerRenderBackendContract.SafeFailureCode(verified.ErrorCode));
                     }
                     VerifiedRenderBackendDevice = WorkerRenderBackendContract.DecodeResult(verification, verified, backend);
+                    startup?.Mark("device", process.Id);
                 }
             }
             catch (Exception primary)
             {
+                startup?.Mark("failed", process.Id, primary is WorkerProtocolException failure ? failure.Code : primary.GetType().Name);
                 try { await StopProcessAsync(CancellationToken.None).ConfigureAwait(false); }
                 catch (Exception cleanup) { primary.Data["WorkerCleanupFailure"] = cleanup; }
                 throw;

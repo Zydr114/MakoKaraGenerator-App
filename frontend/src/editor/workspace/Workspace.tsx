@@ -32,7 +32,7 @@ import { graphemes } from '../model/token-segments';
 import { isContentToken } from '../model/token-semantics';
 import type { OrchestrationStore } from '../orchestration/orchestration-store';
 import { defaultJapaneseDictStore, type DictCacheStatus } from '../phonetics/dict-store';
-import { defaultJapaneseFuriganaService } from '../phonetics/japanese-furigana';
+import { defaultJapaneseFuriganaService, partitionByUserDictionary } from '../phonetics/japanese-furigana';
 import { annotate } from '../phonetics/annotate';
 import { getEnglish, splitPronunciation } from '../phonetics/english';
 import { splitJapaneseMora } from '../phonetics/mora-splitter';
@@ -48,7 +48,7 @@ import { WorkLayout } from './WorkLayout';
 
 import { BeatRecorder } from '../lyrics/beat-recorder';
 import { TapFeedback } from '../audio/tap-feedback';
-import { AnalysisRun, languageFor, type Language } from '../phonetics/singing';
+import { AnalysisRun, readingText, type Language } from '../phonetics/singing';
 
 /**
  * 歌词页（Phase 3 重构）：
@@ -253,11 +253,16 @@ export function Workspace(props: {
         const context = session.state.branches?.find(b => b.id === run.branch)?.language;
         const dictionary = loadUserDictionary();
         const texts = run.lines.map(line => {
-          const lang = languageFor(line.text, [languages[`line:${run.branch}:${line.id}`] ?? 'auto',
+          const masked = readingText(line.text, [languages[`line:${run.branch}:${line.id}`] ?? 'auto',
             languages[`branch:${run.branch}`] ?? 'auto', languages.project ?? 'auto'], context);
-          return lang === 'ja' || dictionary.some(entry => line.text.includes(entry.surface)) ? line.text : '';
+          let pos = 0;
+          return partitionByUserDictionary(line.text, dictionary).map(part => {
+            const start = pos;
+            pos += part.text.length;
+            return part.userEntry ? part.text : masked.slice(start, pos);
+          }).join('');
         });
-        if (!texts.some(Boolean)) {
+        if (!texts.some(t => /\p{Script=Han}/u.test(t) || dictionary.some(entry => t.includes(entry.surface)))) {
           toast(`无可注音的日语歌词，跳过已计时 ${run.skipped} 行`);
           return;
         }
@@ -270,6 +275,15 @@ export function Workspace(props: {
           return;
         }
         const spans = await defaultJapaneseFuriganaService.analyzeLines(texts, { singing: prefs.singing, userDictionary: dictionary });
+        spans.forEach((row,i) => {
+          const original = run.lines[i]!.text;
+          if (row.map(s => s.surface).join('') !== texts[i]) { spans[i] = []; return; }
+          let pos = 0;
+          for (const span of row) {
+            span.surface = original.slice(pos, pos + span.surface.length);
+            pos += span.surface.length;
+          }
+        });
         toast(await annotate(run, spans));
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);

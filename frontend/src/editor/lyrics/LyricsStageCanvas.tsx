@@ -904,6 +904,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
     <span
       className={cls(
         'stage-tok kind-content',
+        !ruby && /^\p{Script=Latin}[\p{Script=Latin}\p{M}'’＇]*$/u.test(token.text) && 'is-latin',
         isSelectedToken && 'is-sel',
         hasSegSel && 'has-seg-sel',
         inMultiSelect && 'in-multi',

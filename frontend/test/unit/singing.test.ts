@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { singingSegments, validSegments, languageFor } from '../../src/editor/phonetics/singing';
+import { singingSegments, validSegments, languageFor, readingText } from '../../src/editor/phonetics/singing';
 import { DEFAULT_TIMING_PREFERENCES as prefs } from '../../src/editor/phonetics/timing-preferences';
 
 it.each(['きゃ/く','ファ/イ/ト','ス/ター','きょう','せ/ん/せい','ほ/ん/とう','おお/きい','か/わ/いい','き/っ/て','ほ/ん',
@@ -14,4 +14,10 @@ it('各类合并可单独关闭，语言覆盖按层级解析', () => {
   expect(validSegments('が', ['か','゙'])).toBe(false);
   expect(languageFor('世界', ['auto', 'zh','ja'])).toBe('zh');
   expect(languageFor('世界', [])).toBe('ja');
+});
+
+it('混合歌词仅向日语分析器提交日语片段，保留 UTF-16 范围', () => {
+  expect(readingText('我爱你，きょう世界', [])).toBe('   ，きょう世界');
+  expect(readingText('我爱你，きょう世界', ['ja'])).toBe('我爱你，きょう世界');
+  expect(readingText('我爱你，きょう世界', ['zh'])).toBe('   ，きょう  ');
 });

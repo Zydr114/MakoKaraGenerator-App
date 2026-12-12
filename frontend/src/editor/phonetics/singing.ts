@@ -60,6 +60,15 @@ export function languageFor(text: string, overrides: Language[], context = '') {
   return 'ja';
 }
 
+/** 非日语汉字段等长遮盖；Worker 的建议随后按原文区间取回，不把占位符写入工程。 */
+export function readingText(text: string, overrides: Language[], context = '') {
+  const fallback = languageFor(text, overrides, context);
+  return text.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+/gu, run => {
+    const lang = languageFor(run, overrides, fallback);
+    return lang === 'ja' ? run : run.replace(/\p{Script=Han}/gu, ch => ' '.repeat(ch.length));
+  });
+}
+
 export function validSegments(text: string, parts: string[]) {
   if (!parts.length || parts.join('') !== text) return false;
   const ends = new Set<number>();
@@ -92,8 +101,9 @@ export function singingSegments(text: string, prefs: TimingPreferences, existing
       parts.push(...(english?.(word) ?? [word]));
     } else {
       if (!/^[\p{Script=Han}\p{P}\s]/u.test(ch)) {
-        while (end < chars.length && !ends.has(offset + chars.slice(i, end).join('').length)
-          && !kana.test(chars[end]!) && !latin.test(chars[end]!) && !/^[\p{Script=Han}\p{P}\s]/u.test(chars[end]!)) end++;
+        let cursor = offset + ch.length;
+        while (end < chars.length && !ends.has(cursor) && !kana.test(chars[end]!) && !latin.test(chars[end]!)
+          && !/^[\p{Script=Han}\p{P}\s]/u.test(chars[end]!)) cursor += chars[end++]!.length;
       }
       parts.push(chars.slice(i, end).join(''));
     }

@@ -53,7 +53,7 @@ import { useObservable } from '../ui/hooks';
 import { StatusBar } from './StatusBar';
 import { WorkLayout } from './WorkLayout';
 
-import { BeatRecorder } from '../lyrics/beat-recorder';
+import { BeatRecorder, type RecoveringState } from '../lyrics/beat-recorder';
 import { TapFeedback } from '../audio/tap-feedback';
 import { AnalysisRun, readingText, type Language } from '../phonetics/singing';
 
@@ -114,8 +114,9 @@ export function Workspace(props: {
   const [resplitBranchOpen, setResplitBranchOpen] = useState(false);
 
   const [openBeat, setOpenBeat] = useState<LyricBeatTarget | null>(null);
+  const [recovering, setRecovering] = useState<RecoveringState | null>(null);
   const stageRootRef = useRef<HTMLDivElement | null>(null);
-  const recorder = useMemo(() => new BeatRecorder(session, setOpenBeat), [session]);
+  const recorder = useMemo(() => new BeatRecorder(session, setOpenBeat, setRecovering), [session]);
   const clearOpenBeat = recorder.clear;
   const feedback = useMemo(() => new TapFeedback(), []);
   useEffect(() => {
@@ -166,6 +167,27 @@ export function Workspace(props: {
   }, [state.branchId, clearOpenBeat]);
 
   const selectedLineIndex = state.selection ? state.lines.findIndex((l) => l.id === state.selection!.lineId) : -1;
+
+  // Remove resolved spots automatically when the user manually adds ruby via F2.
+  const activeUnannotatedSpots = useMemo(() => {
+    if (unannotatedSpots.length === 0) return unannotatedSpots;
+    const byLine = new Map(state.lines.map((l) => [l.id, l]));
+    return unannotatedSpots.filter((spot) => {
+      const line = byLine.get(spot.lineId);
+      if (!line) return false;
+      if (spot.tokenId) return !rubyOf(line, spot.tokenId)?.segments.length;
+      return true;
+    });
+  }, [state.lines, unannotatedSpots]);
+
+  const unannotatedTokenIds = useMemo(() => {
+    if (activeUnannotatedSpots.length === 0) return undefined;
+    const ids = new Set<string>();
+    for (const s of activeUnannotatedSpots) {
+      if (s.tokenId) ids.add(s.tokenId);
+    }
+    return ids.size > 0 ? ids : undefined;
+  }, [activeUnannotatedSpots]);
   const selectedLine = selectedLineIndex >= 0 ? state.lines[selectedLineIndex] : undefined;
 
   // Timeline reference tracks (translations or primary reference).
@@ -727,8 +749,8 @@ export function Workspace(props: {
             prefs={prefs}
             onUpdatePrefs={handleUpdatePrefs}
             onAutoFurigana={(scope) => void runAutoFurigana(scope)}
-            unannotatedSpots={unannotatedSpots}
-            onJumpNextUnannotated={() => jumpToUnannotated(unannotatedSpots)}
+            unannotatedSpots={activeUnannotatedSpots}
+            onJumpNextUnannotated={() => jumpToUnannotated(activeUnannotatedSpots)}
             onDismissUnannotated={() => setUnannotatedSpots([])}
             onOpenDictManager={() => {
               setPendingAction(null);
@@ -764,6 +786,9 @@ export function Workspace(props: {
               scrollMode={prefs.scrollMode}
               stageFontSize={prefs.stageFontSize}
               openBeat={openBeat}
+              recovering={recovering}
+              unannotatedTokenIds={unannotatedTokenIds}
+              onSelect={select}
               inlineEditingLineId={inlineEditingLineId}
               onInlineEditLine={setInlineEditingLineId}
               tokenMenuOpen={tokenMenuOpen}

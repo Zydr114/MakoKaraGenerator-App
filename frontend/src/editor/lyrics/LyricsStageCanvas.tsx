@@ -28,6 +28,7 @@ import { TextField } from '../ui/fields';
 import { Icon } from '../ui/Icon';
 import { Tooltip } from '../ui/Tooltip';
 import { StatusIcon } from './LineList';
+import type { RecoveringState } from './beat-recorder';
 import {
   beatKeyOf,
   beatDisplayTime,
@@ -154,6 +155,9 @@ export function LyricsStageCanvas(props: {
   scrollMode: ScrollMode;
   stageFontSize: number;
   openBeat: LyricBeatTarget | null;
+  recovering?: RecoveringState | null;
+  unannotatedTokenIds?: ReadonlySet<string> | undefined;
+  onSelect: (selection: Selection) => void;
   inlineEditingLineId: string | null;
   onInlineEditLine: (lineId: string | null) => void;
   tokenMenuOpen: boolean;
@@ -171,6 +175,9 @@ export function LyricsStageCanvas(props: {
     scrollMode,
     stageFontSize,
     openBeat,
+    recovering,
+    unannotatedTokenIds,
+    onSelect,
     inlineEditingLineId,
     onInlineEditLine,
     tokenMenuOpen,
@@ -208,6 +215,9 @@ export function LyricsStageCanvas(props: {
   scrollModeRef.current = scrollMode;
   const openBeatRef = useRef(openBeat);
   openBeatRef.current = openBeat;
+  const recoveringRef = useRef(recovering ?? null);
+  recoveringRef.current = recovering ?? null;
+  const recoverBannerRef = useRef<HTMLSpanElement | null>(null);
 
   const lineElsRef = useRef<Map<string, HTMLElement>>(new Map());
   const wipeTokensRef = useRef<WipeTokenNode[]>([]);
@@ -298,6 +308,24 @@ export function LyricsStageCanvas(props: {
       const a = audioRef.current;
       const us = a ? a.playheadUs() : 0;
       const lines = linesRef.current;
+
+      // Update 60fps recovery badge even while paused so play/pause transitions stay immediate.
+      const rec = recoveringRef.current;
+      const recEl = recoverBannerRef.current;
+      if (rec && recEl) {
+        const playing = !!a?.playing;
+        const ready = !rec.hasPrior || us > rec.readyAtUs;
+        const nextState = !playing ? 'paused' : ready ? 'ready' : 'waiting';
+        if (recEl.dataset.recState !== nextState) {
+          recEl.dataset.recState = nextState;
+          recEl.textContent =
+            nextState === 'paused'
+              ? '已撤回 · 按 Space 回听后补打'
+              : nextState === 'ready'
+                ? '回听就位 · 可按 J/K 补打'
+                : '回听中 · 等上一拍起后补打';
+        }
+      }
 
       if (us === lastUs && !needsPaintRef.current) return;
       lastUs = us;
@@ -606,7 +634,7 @@ export function LyricsStageCanvas(props: {
                     if ((e.target as HTMLElement).closest('button, input')) return;
                     setEditRange(null);
                     onTokenMenuOpenChange(false);
-                    session.select(firstBeatSelectionForLine(line));
+                    onSelect(firstBeatSelectionForLine(line));
                   }}
                 >
                   {showFloatHere && floatingSelection && (
@@ -745,10 +773,11 @@ export function LyricsStageCanvas(props: {
                             mode={mode}
                             openBeatKey={openBeatKey}
                             inMultiSelect={!!selectedRangeTokenIds?.has(token.id)}
+                            unannotatedFlag={!!unannotatedTokenIds?.has(token.id)}
                             onSelect={(sel) => {
                               setEditRange(null);
                               onTokenMenuOpenChange(false);
-                              session.select(sel);
+                              onSelect(sel);
                             }}
                             onTokenMouseDown={(event) => {
                               if (mode !== 'edit' || event.button !== 0) return;
@@ -813,6 +842,8 @@ export function LyricsStageCanvas(props: {
         tokenId={state.selection?.tokenId}
         segmentId={state.selection?.segmentId}
         openBeat={openBeat}
+        recovering={recovering ?? null}
+        recoverBannerRef={recoverBannerRef}
         mode={mode}
         onClearLineTiming={onClearLineTiming}
       />
@@ -831,12 +862,13 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
   mode: Exclude<LyricsWorkMode, 'quickEdit'>;
   openBeatKey: string | null;
   inMultiSelect: boolean;
+  unannotatedFlag: boolean;
   onSelect: (selection: Selection) => void;
   onTokenMouseDown: (event: MouseEvent<HTMLElement>) => void;
   onTokenMouseEnter: () => void;
   onOpenRuby: (el: HTMLElement | null) => void;
 }) {
-  const { line, lineIndex, token, tokenIndex, ruby, selection, mode, openBeatKey, inMultiSelect } = props;
+  const { line, lineIndex, token, tokenIndex, ruby, selection, mode, openBeatKey, inMultiSelect, unannotatedFlag } = props;
   const kind = classifyToken(token.text);
   const isSelectedToken = selection?.lineId === line.id && selection.tokenId === token.id;
 
@@ -912,6 +944,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
         isTokenOpenBeat && 'is-open-beat',
         hasOpenRubySeg && 'has-open-rseg',
         isPhraseEnd && 'has-phrase-end',
+        unannotatedFlag && !ruby && 'is-unannotated-flag',
       )}
       data-token-id={token.id}
       onMouseDown={props.onTokenMouseDown}
@@ -1023,7 +1056,7 @@ function BeatIndicatorDot(props: {
   }
   if (isPhraseEnd) {
     if (timed && (status === 'edited' || status === 'confirmed')) {
-      return <span className="st-dot dot-closed" title="已收尾">●</span>;
+      return <span className="st-dot dot-closed" title="已收尾">✓</span>;
     }
     return <span className="st-dot dot-phrase-hint" title="此处按 L 收尾">○</span>;
   }
@@ -1108,10 +1141,12 @@ function StageFooterBar(props: {
   tokenId?: string | undefined;
   segmentId?: string | undefined;
   openBeat: LyricBeatTarget | null;
+  recovering: RecoveringState | null;
+  recoverBannerRef: RefObject<HTMLSpanElement | null>;
   mode: Exclude<LyricsWorkMode, 'quickEdit'>;
   onClearLineTiming: () => void;
 }) {
-  const { session, audio, lines, line, openBeat, mode, onClearLineTiming } = props;
+  const { session, audio, lines, line, openBeat, recovering, recoverBannerRef, mode, onClearLineTiming } = props;
   const token = line && props.tokenId ? line.tokens.find((t) => t.id === props.tokenId) : undefined;
   const selectedSeg = line && token && props.segmentId ? selectedSegment(line, { lineId: line.id, tokenId: token.id, segmentId: props.segmentId }) : undefined;
   const busy = session.state.pendingCommands > 0;
@@ -1129,6 +1164,14 @@ function StageFooterBar(props: {
     : token?.startUs ?? line?.startUs;
 
   const openBeatLabel = resolveBeatLabel(lines, openBeat);
+  const openBeatKey = openBeat ? beatKeyOf(openBeat) : null;
+  const selectedBeatKey =
+    line && token
+      ? selectedSeg
+        ? `${line.id}:${token.id}:${selectedSeg.segment.id}`
+        : `${line.id}:${token.id}`
+      : null;
+  const isSameAsOpenBeat = openBeatKey !== null && openBeatKey === selectedBeatKey;
   const nextBeatLabel = selectedSeg
     ? `${token?.text ?? ''}[${selectedSeg.segment.text}]`
     : token && isContentToken(token)
@@ -1190,12 +1233,22 @@ function StageFooterBar(props: {
       <div className="sf-hints" aria-label="打轴状态与快捷键">
         {mode === 'timing' ? (
           <>
+            {recovering && (
+              <span className="sf-live-pill is-recovering" role="status">
+                <span className="sf-recover-dot" aria-hidden />
+                <span ref={recoverBannerRef}>
+                  {audio?.playing ? (recovering.hasPrior ? '回听中 · 等上一拍起后补打' : '回听就位 · 可按 J/K 补打') : '已撤回 · 按 Space 回听后补打'}
+                </span>
+              </span>
+            )}
             {openBeatLabel ? (
               <span className="sf-live-pill is-live">
                 <span className="sf-live-dot" aria-hidden />
                 <span>
                   录制中 <b>{openBeatLabel}</b>
-                  {nextBeatLabel ? (
+                  {isSameAsOpenBeat ? (
+                    <>（末拍 · 按 L 收尾）</>
+                  ) : nextBeatLabel ? (
                     <>
                       {' '}
                       → 下一拍 <b>{nextBeatLabel}</b>
@@ -1212,7 +1265,8 @@ function StageFooterBar(props: {
             ) : null}
             <span><kbd>J</kbd>/<kbd>K</kbd> 连打</span>
             <span><kbd>L</kbd> 收尾</span>
-            <span><kbd>⌫</kbd>/<kbd>G</kbd> 撤回一拍</span>
+            <span><kbd>⌫</kbd>/<kbd>G</kbd> 撤回</span>
+            <span><kbd>←</kbd><kbd>→</kbd> 选拍</span>
             <span><kbd>F2</kbd> 注音</span>
           </>
         ) : (

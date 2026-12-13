@@ -1,10 +1,118 @@
 import { it, expect } from 'vitest';
-import { alignReading, indexReadings } from '../../src/editor/phonetics/reading';
+import { alignReading, fallbackSingleKanjiReading, indexReadings } from '../../src/editor/phonetics/reading';
 import { singingDefaults } from '../../src/editor/phonetics/mora-splitter';
-import { annotate, planReading } from '../../src/editor/phonetics/annotate';
+import { annotate, annotateDetailed, planPreparedLine, planReading, planTimedLineRuby } from '../../src/editor/phonetics/annotate';
+import type { FuriganaSpan } from '../../src/editor/phonetics/japanese-furigana';
+import { DEFAULT_TIMING_PREFERENCES as prefs } from '../../src/editor/phonetics/timing-preferences';
+import type { EditorLine } from '../../src/editor/model/lyrics';
+import { RUBY_EDIT_BATCH_SIZE } from '../../src/editor/model/edit-batches';
 import { AnalysisRun } from '../../src/editor/phonetics/singing';
-import type { EditorSession } from '../../src/editor/session/editor-session';
-import { revision } from '../../src/protocol';
+import { EditorSession } from '../../src/editor/session/editor-session';
+import { revision, type ProjectEditCommand } from '../../src/protocol';
+
+function span(surface: string, ...rubySegments: string[]): FuriganaSpan {
+  return rubySegments.length ? { surface, rubySegments, source: 'kuromoji', isKanji: true }
+    : { surface, source: 'none', isKanji: false };
+}
+
+function makeLine(id: string, texts: string[], timed = false): EditorLine {
+  return { id, branchId: 'b', text: texts.join(''), ruby: [], tokens: texts.map((text, i) => ({
+    text, id: `${id}-${i}`, lineId: id, ...(timed && { startUs: i * 100, endUs: (i + 1) * 100 }),
+  })) };
+}
+
+it.each([
+  ['世界','せ/かい'], ['運命','うん/めい'], ['永遠','えい/えん'], ['希望','き/ぼう'], ['絶望','ぜつ/ぼう'],
+  ['学校','がっ/こう'], ['失敗','しっ/ぱい'], ['笑顔','え/がお'], ['大切','たい/せつ'], ['東京','とう/きょう'],
+  ['春風','はる/かぜ'], ['完璧','かん/ぺき'], ['青春','せい/しゅん'], ['記憶','き/おく'], ['奇跡','き/せき'],
+  ['出発','しゅっ/ぱつ'], ['心配','しん/ぱい'], ['一本','いっ/ぽん'], ['日本','に/ほん'], ['日本','にっ/ぽん'],
+  ['十本','じっ/ぽん'], ['十本','じゅっ/ぽん'],
+])('静态音训与促音、半浊音对齐 %s %s', (surface, pattern) => {
+  const readings = pattern.split('/');
+  const parts = alignReading(span(surface, readings.join('')), {}, {});
+  expect(parts.map(s => s.surface)).toEqual([...surface]);
+  expect(parts.map(s => s.rubySegments?.join(''))).toEqual(readings);
+});
+
+it.each([['今日','きょう'], ['大人','おとな'], ['二人','ふたり'], ['昨日','きのう'], ['明日','あした'],
+  ['時計','とけい'], ['眼鏡','めがね'], ['田舎','いなか'], ['紅葉','もみじ'], ['学運','がっうん']])('保留熟字训或不成立的促音 %s', (surface, reading) => {
+  expect(alignReading(span(surface, reading), {}, {}).map(s => s.surface)).toEqual([surface]);
+});
+
+it('只保留歧义中段，单字回退优先使用唯一词典音', () => {
+  expect(indexReadings('')).toEqual({});
+  expect(alignReading(span('世甲乙界','せあいうかい'), { 甲: ['あ','あい'], 乙: ['いう','う'] }, {}).map(s => s.surface)).toEqual(['世','甲乙','界']);
+  expect(fallbackSingleKanjiReading('鬱', { 鬱: ['うつ'] })).toBe('うつ');
+  expect(fallbackSingleKanjiReading('凛', {})).toBe('りん');
+  for (const ch of ['鬱','悲','唱','凛凛','あ']) expect(fallbackSingleKanjiReading(ch, {})).toBeUndefined();
+});
+
+it('混合表记可注音，准备阶段按词界切假名和英文并保留完整读音区间', () => {
+  const row = [span('一','いっ'),span('ヶ月','か','げ','つ'),span('〆切','しめ','きり'),span('１月','いち','がつ')];
+  const line = makeLine('l', [...'一ヶ月〆切１月']);
+  expect(planReading(line,row)?.rubyByTokenIndex.size).toBe(4);
+  expect(planPreparedLine(line,row,prefs)?.tokenTexts).toEqual(['一','ヶ月','〆切','１月']);
+  const plain = makeLine('p',['ているmusic']);
+  expect(planPreparedLine(plain,[span(plain.text)],{ ...prefs, singing: { ...singingDefaults, long: true } },
+    () => ['mu','sic'], ['て','いる','music'])).toEqual({ tokenTexts: ['て','い','る','mu','sic'], rubyByTokenIndex: new Map() });
+});
+
+it('纯假名准备只写重切，按读回结果统计', async () => {
+  const lines = [makeLine('l', ['ている'])];
+  const rev = revision('1');
+  const session = { state: { lines, branchId: 'b', linesRevision: rev }, latestRevision: rev, linesOf: () => lines,
+    refresh() {}, applyEdits(edits: ProjectEditCommand[]) {
+      const edit = edits[0];
+      if (edit?.type !== 'lyrics.resplitLine') throw new Error('Unexpected prepare command');
+      lines[0] = makeLine('l', edit.segments);
+      return { applied: 1 };
+    } };
+  const run = new AnalysisRun(session as unknown as EditorSession, 'branch');
+  const report = await annotateDetailed(run, [[span('ている')]], { prepare: {
+    prefs: { ...prefs, singing: { ...singingDefaults, long: true } }, morphemeSurfaces: [['て','いる']],
+  } });
+  expect(lines[0]!.tokens.map(t => t.text)).toEqual(['て','い','る']);
+  expect(report).toMatchObject({ resplitOnly: 1, summary: '仅重切 1 行', unannotatedSpots: [] });
+});
+
+it('已计时词元仅接受完整连续的注音，不重切也不跨空隙', () => {
+  const line = makeLine('l',['𠮷','世界','今','日','夢の'],true);
+  const row = [span('𠮷'),span('世','せ'),span('界','か','い'),span('今日','きょう'),span('夢','ゆ','め'),span('の')];
+  const before = structuredClone(line);
+  expect(planTimedLineRuby(line,row)).toEqual([{ type:'lyrics.setRubySegments', target:{ branchId:'b',lineId:'l',tokenId:'l-1' }, segments:['せ','か','い'] }]);
+  expect(line).toEqual(before);
+  expect(planTimedLineRuby(line,row.slice(1))).toEqual([]);
+});
+
+it('真实 applyEdits 将合并注音分批为 80、80、1，读回计时行及未注音位置', async () => {
+  const line = makeLine('l', [...Array<string>(160).fill('世'),'悲','爱']);
+  const timed = makeLine('t',['世界','今','日'],true);
+  const lines = [line,timed];
+  const sizes: number[] = [];
+  const rev = revision('1');
+  const session = { state: { lines, branchId:'b', linesRevision:rev }, latestRevision:rev, linesOf:() => lines,
+    refresh() {}, applyEdits: EditorSession.prototype.applyEdits,
+    command({ edits }: { edits: ProjectEditCommand[] }) {
+      sizes.push(edits.length);
+      for (const edit of edits) {
+        if (edit.type !== 'lyrics.setRubySegments') throw new Error(edit.type);
+        const { lineId, tokenId } = edit.target;
+        lines.find(l => l.id === lineId)!.ruby.push({ id: tokenId, baseTokenId: tokenId, text: edit.segments.join(''),
+          relativeScale: 0.5, gapPx: 0, alignment: 'center', segments: edit.segments.map((text,i) => ({ id: String(i), text, time: {}, timingStatus: 'missing' })) });
+      }
+      return { previousRevision: rev, projectRevision: rev };
+    } };
+  const run = new AnalysisRun(session as unknown as EditorSession,'branch');
+  const row = [span('世','せ'),span('界','か','い'),span('今日','きょう')];
+  const report = await annotateDetailed(run, [[...Array<FuriganaSpan>(160).fill(span('世','せ')),span('悲'),span('爱')]], { timedSpans:[row] });
+  expect(RUBY_EDIT_BATCH_SIZE).toBe(80);
+  expect(sizes).toEqual([80,80,1]);
+  expect(planTimedLineRuby(timed,row)).toEqual([]);
+  expect(report).toMatchObject({ completed:1, timedAnnotated:1, skipped:0, summary:'完成 1 行，已计时补注 1 行', unannotatedSpots:[
+    { surface:'悲', reason:'oov', lineIndex:0, tokenId:'l-160' }, { surface:'爱', reason:'simplified' },
+    { surface:'今日', reason:'timed-mismatch', lineIndex:1, tokenId:'t-1' },
+  ] });
+});
 
 it('只重切成功后可从新 ID 恢复，打轴中途修改后拒写', async () => {
   const line = { branchId:'b', id:'l', text:'今日', tokens:['今','日'].map(text => ({ text, id:text, lineId:'l' })), ruby:[] };

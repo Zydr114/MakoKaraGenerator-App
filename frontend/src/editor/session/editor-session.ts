@@ -88,6 +88,7 @@ const FAILURE_TEXT: Record<string, string> = {
 };
 
 export interface CommandOptions {
+  batchSize?: number;
   onReceipt?: (receipt: ProjectCommandResponse) => void;
   /** 在 FIFO 队列实际发送前检查，不允许把旧目标套用到更新的修订。 */
   guard?: (revision: Revision) => boolean;
@@ -513,7 +514,7 @@ export class EditorSession {
    * 某一批被拒绝或结果未知就停下（原因已在 notice 里），返回已经提交的修改条数与批数。
    */
   async applyEdits(edits: readonly ProjectEditCommand[], options?: CommandOptions): Promise<{ applied: number; batches: number; total: number }> {
-    const batches = editBatches(edits);
+    const batches = editBatches(edits, options?.batchSize);
     let applied = 0;
     let done = 0;
     for (const batch of batches) {

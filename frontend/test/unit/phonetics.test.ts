@@ -20,6 +20,7 @@ import {
   buildFuriganaRubyEdits,
   buildLineFuriganaPlan,
   generateLineFurigana,
+  JapaneseFuriganaService,
   stripOkurigana,
 } from '../../src/editor/phonetics/japanese-furigana';
 import { splitJapaneseMora } from '../../src/editor/phonetics/mora-splitter';
@@ -148,6 +149,26 @@ describe('罗马音实时预览引擎（romaji-preview / wanakana）', () => {
 });
 
 describe('日语自动注音：送假名剥离、熟字训与用户词典最高优先级覆盖', () => {
+  it('分词表面保留用户词典和送假名边界，缺读音时仅补唯一单字', async () => {
+    const service = new JapaneseFuriganaService();
+    const request = async ({ texts }: { texts: string[] }) => {
+      expect(texts).toEqual(['見て', '鬱悲世界']);
+      return { id: 1, ok: true, readings: { 鬱: ['うつ'] }, tokensList: [
+        [{ surface_form: '見て', reading: 'ミテ' }],
+        [{ surface_form: '鬱', reading: '*' }, { surface_form: '悲' }, { surface_form: '世界', reading: 'セカイ' }],
+      ] };
+    };
+    Object.assign(service, { request });
+    const options = { userDictionary: parseExternalUserDictionary('本気\tま・じ') };
+    const lines = ['見て本気鬱悲世界', ''];
+    const detailed = await service.analyzeLinesDetailed(lines, options);
+    expect(detailed.map(d => d.morphemeSurfaces)).toEqual([['見て','本気','鬱','悲','世界'], []]);
+    expect(detailed[0]!.spans.map(s => s.surface)).toEqual(['見','て','本気','鬱','悲','世','界']);
+    expect(detailed[0]!.spans[3]).toMatchObject({ source: 'kanji-fallback', rubySegments: ['う','つ'] });
+    expect(detailed[0]!.spans[4]).toEqual({ surface: '悲', source: 'none', isKanji: true });
+    expect(await service.analyzeLines(lines, options)).toEqual(detailed.map(d => d.spans));
+  });
+
   it('跳过重切被拒、正文或切分已变化的行，匹配的行用刷新后的文本单元 ID 写入注音', () => {
     const makeLine = (id: string, tokenPrefix: string, tokenTexts: string[]): EditorLine => ({
       id,

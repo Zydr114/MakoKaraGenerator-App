@@ -282,7 +282,7 @@ it('普通 LRC 混排：智能切分、单段注音、在途连打整拍撤回�
   const line = s.state.lines[0]!;
   expect([line.startUs,line.endUs,line.status]).toEqual([original.startUs,original.endUs,original.status]);
   const beats = collectBranchBeats([line]);
-  expect(beats.map(b => b.text)).toEqual(['きょう','せ','か','い','beau','ti','ful','Yeah']);
+  expect(beats.map(b => b.text)).toEqual(['きょ','う','せ','か','い','beau','ti','ful','Yeah']);
   s.select(beats[0]!.selection);
   const input = new BeatRecorder(s, () => {});
   const off = s.state$.subscribe(input.observe);
@@ -294,7 +294,7 @@ it('普通 LRC 混排：智能切分、单段注音、在途连打整拍撤回�
     await settle(s);
     expect(seeks, s.state.notice?.message).toEqual([1200000]);
     expect(s.state.selection).toEqual(beats[2]!.selection);
-    expect(s.state.lines[0]!.ruby[0]!.segments[0]!.time.startUs).toBe('1000000');
+    expect(s.state.lines[0]!.tokens[1]!.startUs).toBe(1000000);
     expect(new AnalysisRun(s,'line').skipped).toBe(1);
   } finally { off(); }
 });

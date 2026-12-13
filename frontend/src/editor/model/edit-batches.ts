@@ -3,6 +3,8 @@
 
 /** 每批最多几条修改。 */
 export const EDIT_BATCH_SIZE = 200;
+/** setRubySegments 的回执较大，为 64 KiB 预算留出余量。 */
+export const RUBY_EDIT_BATCH_SIZE = 80;
 
 /** 按顺序切成每批最多 size 条；空数组没有批次。 */
 export function editBatches<T>(edits: readonly T[], size = EDIT_BATCH_SIZE): T[][] {

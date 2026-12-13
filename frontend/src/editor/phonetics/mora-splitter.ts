@@ -5,24 +5,41 @@
 
 import { graphemes } from '../model/token-segments';
 
-export const singingDefaults = { yoon: true, small: true, mark: true, long: true, repeat: true, stop: false, nasal: false };
+export const singingDefaults = { yoon: true, small: true, mark: true, long: false, repeat: false, stop: false, nasal: false };
 export type SingingRules = typeof singingDefaults;
+export type SingingPresetId = 'standard' | 'compact' | 'mora' | 'custom';
+export const SINGING_PRESETS: Readonly<Record<Exclude<SingingPresetId, 'custom'>, SingingRules>> = {
+  standard: { ...singingDefaults },
+  compact: { ...singingDefaults, long: true, nasal: true },
+  mora: { ...singingDefaults, yoon: false, small: false, mark: false },
+};
+
+export function detectSingingPreset(rules: SingingRules): SingingPresetId {
+  const keys = Object.keys(singingDefaults) as (keyof SingingRules)[];
+  return (['standard', 'compact', 'mora'] as const).find(id => keys.every(k => rules[k] === SINGING_PRESETS[id][k])) ?? 'custom';
+}
 
 const vowels = ['あかがさざただなはばぱまやらわぁゃゎ', 'いきぎしじちぢにひびぴみりぃ', 'うくぐすずつづぬふぶぷむゆるぅゅゔ', 'えけげせぜてでねへべぺめれぇ', 'おこごそぞとどのほぼぽもよろをょぉ'];
 
 function sing(reading: string, rules: SingingRules) {
   const result: string[] = [];
   let last = '';
+  let prolonged = false;
   for (const original of graphemes(reading)) {
     const ch = katakanaToHiragana(original.normalize('NFKC'));
     const vowel = vowels.findIndex(row => !!last && row.includes(last));
-    const merge = /[ぁ-ゖ]/u.test(last) && (
-      (rules.yoon && 'ゃゅょ'.includes(ch)) || (rules.small && 'ぁぃぅぇぉゎゕゖ'.includes(ch)) ||
-      (rules.mark && ch === 'ー') || (rules.stop && ch === 'っ') || (rules.nasal && ch === 'ん') ||
+    const small = (rules.yoon && 'ゃゅょ'.includes(ch)) || (rules.small && 'ぁぃぅぇぉゎゕゖ'.includes(ch));
+    const prolong = (rules.mark && ch === 'ー') ||
       (rules.long && ((vowel === 4 && ch === 'う') || (vowel === 3 && ch === 'い'))) ||
-      (rules.repeat && 'あいうえお'[vowel] === ch));
-    if (merge) result[result.length - 1] += original;
-    else result.push(original);
+      (rules.repeat && 'あいうえお'[vowel] === ch);
+    const tail = (rules.stop && ch === 'っ') || (rules.nasal && ch === 'ん');
+    if (/[ぁ-ゖ]/u.test(last) && (tail || (!prolonged && (small || prolong)))) {
+      result[result.length - 1] += original;
+      prolonged = tail || prolong;
+    } else {
+      result.push(original);
+      prolonged = false;
+    }
     last = ch;
   }
   return result;

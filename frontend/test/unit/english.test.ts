@@ -16,6 +16,6 @@ wrong AE0 IH0`);
   expect(split('wrong')).toEqual(['wrong']);
   const original = 'きょう世界Beautiful（Yeah）';
   const parts = singingSegments(original, DEFAULT_TIMING_PREFERENCES, [], split);
-  expect(parts).toEqual(['きょう','世','界','Beau','ti','ful','（','Yeah','）']);
+  expect(parts).toEqual(['きょ','う','世','界','Beau','ti','ful','（','Yeah','）']);
   expect(parts.join('')).toBe(original);
 });

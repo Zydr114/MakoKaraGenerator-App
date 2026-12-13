@@ -14,7 +14,13 @@ interface Entry extends Open {
   closed: boolean;
 }
 
-type Playback = { state: { rate: number }; seek(us: number): void };
+export interface RecoveringState {
+  target: LyricBeatTarget;
+  readyAtUs: number;
+  hasPrior: boolean;
+}
+
+type Playback = { state: { rate: number; playing?: boolean }; seek(us: number): void };
 
 /** 光标同步推进；只有已确认的历史才进入 entries。队列内再次检查修订，防止别的写入插队。 */
 export class BeatRecorder {
@@ -29,14 +35,23 @@ export class BeatRecorder {
   private tail = Promise.resolve();
   private recovering = false;
 
-  constructor(private session: EditorSession, private publish: (target: LyricBeatTarget | null) => void) {
+  constructor(
+    private session: EditorSession,
+    private publish: (target: LyricBeatTarget | null) => void,
+    private publishRecovering?: (state: RecoveringState | null) => void,
+  ) {
     this.revision = session.latestRevision;
+  }
+
+  get undoableCount(): number {
+    return this.entries.length;
   }
 
   clear = () => {
     this.open = undefined;
     this.recovering = false;
     this.publish(null);
+    this.publishRecovering?.(null);
   };
 
   reset = () => {
@@ -97,6 +112,7 @@ export class BeatRecorder {
     const start = prior && timestamp <= prior.start ? prior.start + 1000 : timestamp;
     const playheadUs = toMicros(start);
     this.recovering = false;
+    this.publishRecovering?.(null);
     this.open = kind === 'strike' ? { target, start } : undefined;
     this.publish(this.open?.target ?? null);
     if (kind === 'strike') this.session.select(beats[index + 1]?.selection ?? beat.selection);
@@ -129,7 +145,10 @@ export class BeatRecorder {
     const epoch = this.generation;
     await this.enqueue(async guard => {
       const entry = this.entries.at(-1);
-      if (!entry) return;
+      if (!entry) {
+        this.session.notify({ level: 'info', message: '本次连打无可撤回拍；如需撤销更早操作请按 Ctrl+Z。' });
+        return;
+      }
       let partial = false;
       for (const name of entry.closed ? ['beat.close', 'beat.strike'] : ['beat.strike']) {
         const matches = (rev: Revision) => guard(rev) && this.head?.canUndo === true && this.head.undoName === name;
@@ -142,11 +161,21 @@ export class BeatRecorder {
       this.open = entry.prior;
       this.recovering = true;
       this.publish(this.open?.target ?? null);
+      this.publishRecovering?.({
+        target: entry.target,
+        readyAtUs: entry.prior?.start ?? entry.start,
+        hasPrior: !!entry.prior,
+      });
       this.session.select(entry.selection);
       this.replay = entry.start;
     });
     if (--this.rewinding === 0 && this.replay !== undefined) {
-      if (audio && lead > 0) audio.seek(Math.max(0, this.replay - Math.round(lead * 1000 * audio.state.rate)));
+      if (audio && lead > 0) {
+        audio.seek(Math.max(0, this.replay - Math.round(lead * 1000 * audio.state.rate)));
+        if (audio.state.playing === false) {
+          this.session.notify({ level: 'info', message: '已撤回一拍并定位到回听点，按 Space 播放后补打。' });
+        }
+      }
       this.replay = undefined;
     }
   }

@@ -387,6 +387,7 @@ function matchesAction(
   event: KeyEventLike,
   action: TimingActionId,
   overrides?: Partial<Record<TimingActionId, string[]>>,
+  allowImplicitAlt = false,
 ): boolean {
   const custom = overrides?.[action];
   const bindings = custom && custom.length > 0 ? custom : DEFAULT_KEYMAP[action];
@@ -395,10 +396,16 @@ function matchesAction(
   return bindings.some((b) => {
     const norm = b.toLowerCase();
     if (norm.startsWith('shift+')) {
-      if (!event.shiftKey) return false;
+      if (!event.shiftKey || event.altKey) return false;
       const base = norm.slice('shift+'.length);
       return base === keyLower || (codeLower !== '' && base === codeLower);
     }
+    if (norm.startsWith('alt+')) {
+      if (!event.altKey || event.shiftKey) return false;
+      const base = norm.slice('alt+'.length);
+      return base === keyLower || (codeLower !== '' && base === codeLower);
+    }
+    if (event.altKey && !allowImplicitAlt) return false;
     return norm === keyLower || (codeLower !== '' && norm === codeLower);
   });
 }
@@ -428,18 +435,19 @@ export function resolveTimingKeyAction(
     return event.repeat ? null : { kind: 'openRubyPopover' };
   }
 
-  // Alt + Arrows: beat step in timing mode, frame nudge in edit mode
+  // Alt + Arrows: token step in timing mode, frame nudge in edit mode
   if (event.altKey && !event.shiftKey) {
-    if (event.key === 'ArrowLeft') {
-      return mode === 'timing' ? { kind: 'prevBeat' } : { kind: 'nudgeTime', frameDelta: -1 };
+    if (mode === 'timing') {
+      if (matchesAction(event, 'prevBeat', overrides)) return { kind: 'prevBeat' };
+      if (matchesAction(event, 'nextBeat', overrides)) return { kind: 'nextBeat' };
+      if (matchesAction(event, 'prevToken', overrides, true)) return { kind: 'prevToken' };
+      if (matchesAction(event, 'nextToken', overrides, true)) return { kind: 'nextToken' };
+      return null;
     }
-    if (event.key === 'ArrowRight') {
-      return mode === 'timing' ? { kind: 'nextBeat' } : { kind: 'nudgeTime', frameDelta: 1 };
-    }
-    if (mode === 'edit' && event.key === 'ArrowUp') {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
       return { kind: 'nudgeTime', frameDelta: -1 };
     }
-    if (mode === 'edit' && event.key === 'ArrowDown') {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
       return { kind: 'nudgeTime', frameDelta: 1 };
     }
     return null;
@@ -481,11 +489,18 @@ export function resolveTimingKeyAction(
     return event.repeat ? null : { kind: 'mergeRubyBeat' };
   }
 
-  // Arrows: line & content token navigation
+  // Arrows: line navigation + beat step in timing mode / content token step in edit mode
   if (matchesAction(event, 'prevLine', overrides)) return { kind: 'prevLine' };
   if (matchesAction(event, 'nextLine', overrides)) return { kind: 'nextLine' };
-  if (matchesAction(event, 'prevToken', overrides)) return { kind: 'prevToken' };
-  if (matchesAction(event, 'nextToken', overrides)) return { kind: 'nextToken' };
+  if (mode === 'timing') {
+    if (matchesAction(event, 'prevBeat', overrides)) return { kind: 'prevBeat' };
+    if (matchesAction(event, 'nextBeat', overrides)) return { kind: 'nextBeat' };
+    if (overrides?.prevToken?.length && matchesAction(event, 'prevToken', overrides)) return { kind: 'prevToken' };
+    if (overrides?.nextToken?.length && matchesAction(event, 'nextToken', overrides)) return { kind: 'nextToken' };
+  } else {
+    if (matchesAction(event, 'prevToken', overrides)) return { kind: 'prevToken' };
+    if (matchesAction(event, 'nextToken', overrides)) return { kind: 'nextToken' };
+  }
 
   // Mode-specific primary actions
   if (mode === 'timing') {

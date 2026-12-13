@@ -225,15 +225,15 @@ export function DictionaryManagerDialog(props: {
     }
   };
 
-  // User dictionary handlers
-  const mergeOpt = loadTimingPreferences().mergeLongAndNasalInKanji;
-  const readingPreview = previewRomajiInput(readingInput, { mergeLongAndNasalInKanji: mergeOpt, isKanjiBase: true });
+  // User dictionary handlers (unified with current singing rules)
+  const singingRules = loadTimingPreferences().singing;
+  const readingPreview = previewRomajiInput(readingInput, { singing: singingRules, isKanjiBase: true });
   const resolvedNewSegments = readingInput.trim()
     ? readingPreview.hasLatin
       ? readingPreview.kanaSegments
       : hasExplicitRubySeparator(readingInput)
         ? splitExplicitRubySegments(readingInput)
-        : splitJapaneseMora(readingInput, { mergeLongAndNasalInKanji: mergeOpt, isKanjiBase: true })
+        : splitJapaneseMora(readingInput, { singing: singingRules, isKanjiBase: true })
     : [];
 
   const addUserEntry = () => {
@@ -259,7 +259,7 @@ export function DictionaryManagerDialog(props: {
     if (!file) return;
     try {
       const text = await file.text();
-      const parsed = parseExternalUserDictionary(text, { mergeLongAndNasalInKanji: mergeOpt });
+      const parsed = parseExternalUserDictionary(text, { singing: singingRules });
       if (parsed.length === 0) {
         toast('文件里没有有效的词条');
         return;

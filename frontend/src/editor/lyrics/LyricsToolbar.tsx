@@ -379,11 +379,6 @@ export function LyricsToolbar(props: {
               checked={prefs.pauseOnRubyPopover}
               onChange={(pauseOnRubyPopover) => onUpdatePrefs({ pauseOnRubyPopover })}
             />
-            <Switch
-              label="手工注音合并长音与拨音"
-              checked={prefs.mergeLongAndNasalInKanji}
-              onChange={(mergeLongAndNasalInKanji) => onUpdatePrefs({ mergeLongAndNasalInKanji })}
-            />
           </AriaDialog>
         </Popover>
       </DialogTrigger>

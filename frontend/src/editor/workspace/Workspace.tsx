@@ -36,7 +36,14 @@ import { defaultJapaneseFuriganaService, partitionByUserDictionary } from '../ph
 import { annotate } from '../phonetics/annotate';
 import { getEnglish, splitPronunciation } from '../phonetics/english';
 import { splitJapaneseMora } from '../phonetics/mora-splitter';
-import { applyTagOffsetUs, loadTimingPreferences, updateTimingPreferences, type TimingPreferences } from '../phonetics/timing-preferences';
+import {
+  applyTagOffsetUs,
+  loadLanguageOverrides,
+  loadTimingPreferences,
+  saveLanguageOverrides,
+  updateTimingPreferences,
+  type TimingPreferences,
+} from '../phonetics/timing-preferences';
 import { loadUserDictionary } from '../phonetics/user-dictionary';
 import type { EditorSession } from '../session/editor-session';
 import { Timeline, type RubyTimeEdit, type TokenTimeEdit } from '../timeline/Timeline';
@@ -82,7 +89,23 @@ export function Workspace(props: {
   const [pendingFuriganaScope, setPendingFuriganaScope] = useState<'line' | 'branch' | null>(null);
   const [furiganaBusy, setFuriganaBusy] = useState(false);
   const furiganaLock = useRef(false);
-  const [languages, setLanguages] = useState<Record<string, Language>>({});
+  const langProjectKey = state.summary.name || session.projectSessionId;
+  const [languages, setLanguages] = useState<Record<string, Language>>(() => loadLanguageOverrides(langProjectKey));
+  useEffect(() => {
+    setLanguages(loadLanguageOverrides(langProjectKey));
+  }, [langProjectKey]);
+  const handleLanguageChange = useCallback(
+    (key: string, value: Language) => {
+      setLanguages((prev) => {
+        const next = { ...prev };
+        if (value === 'auto') delete next[key];
+        else next[key] = value;
+        saveLanguageOverrides(langProjectKey, next);
+        return next;
+      });
+    },
+    [langProjectKey],
+  );
   const [rubyAnchor, setRubyAnchor] = useState<RubyPopoverAnchor | null>(null);
   const [inlineEditingLineId, setInlineEditingLineId] = useState<string | null>(null);
   const [tokenMenuOpen, setTokenMenuOpen] = useState(false);
@@ -535,7 +558,7 @@ export function Workspace(props: {
             furiganaBusy={furiganaBusy}
             feedback={feedback}
             languages={languages}
-            onLanguage={(key, value) => setLanguages(prev => ({ ...prev, [key]: value }))}
+            onLanguage={handleLanguageChange}
             onSplit={smartSplit}
             prefs={prefs}
             onUpdatePrefs={handleUpdatePrefs}
@@ -561,7 +584,7 @@ export function Workspace(props: {
               session={session}
               branchId={state.branchId}
               lines={state.lines}
-              mergeLongAndNasalInKanji={prefs.mergeLongAndNasalInKanji}
+              singing={prefs.singing}
               onDone={() => handleModeChange('timing')}
               onCancel={() => handleModeChange(prevNonQuickMode)}
             />
@@ -589,7 +612,7 @@ export function Workspace(props: {
             anchor={rubyAnchor}
             line={rubyLine}
             token={rubyToken}
-            mergeLongAndNasalInKanji={prefs.mergeLongAndNasalInKanji}
+            singing={prefs.singing}
             onCommit={commitRubySegments}
             onNavigateToken={navigateRubyPopover}
             onClose={() => setRubyAnchor(null)}

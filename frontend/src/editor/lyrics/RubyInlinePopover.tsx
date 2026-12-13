@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import type { EditorLine, EditorToken } from '../model/lyrics';
 import { rubyOf } from '../model/ruby-segments';
 import { containsKanji } from '../model/token-semantics';
-import { formatRubySegments } from '../phonetics/mora-splitter';
+import { formatRubySegments, type SingingRules } from '../phonetics/mora-splitter';
 import { previewRomajiInput } from '../phonetics/romaji-preview';
 import { Button, IconButton } from '../ui/Button';
 
@@ -24,12 +24,12 @@ export function RubyInlinePopover(props: {
   anchor: RubyPopoverAnchor | null;
   line: EditorLine | undefined;
   token: EditorToken | undefined;
-  mergeLongAndNasalInKanji: boolean;
+  singing: SingingRules;
   onCommit: (line: EditorLine, token: EditorToken, segments: string[]) => Promise<void>;
   onNavigateToken: (delta: -1 | 1) => void;
   onClose: () => void;
 }) {
-  const { anchor, line, token, mergeLongAndNasalInKanji, onCommit, onNavigateToken, onClose } = props;
+  const { anchor, line, token, singing, onCommit, onNavigateToken, onClose } = props;
   const existingRuby = line && token ? rubyOf(line, token.id) : undefined;
   const initialValue = existingRuby ? formatRubySegments(existingRuby.segments.map((s) => s.text)) : '';
   const [value, setValue] = useState(initialValue);
@@ -96,10 +96,10 @@ export function RubyInlinePopover(props: {
   const preview = useMemo(
     () =>
       previewRomajiInput(value, {
-        mergeLongAndNasalInKanji,
+        singing,
         isKanjiBase: token ? containsKanji(token.text) : true,
       }),
-    [value, mergeLongAndNasalInKanji, token],
+    [value, singing, token],
   );
 
   if (!anchor || !line || !token) return null;

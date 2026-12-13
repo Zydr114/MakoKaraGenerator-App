@@ -1,6 +1,7 @@
 // 本地持久化的打轴与注音偏好设置：按键延迟补偿、画布字号、F2 暂停策略、长音/拨音合并与键位重绑。
 
 import { singingDefaults, type SingingRules } from './mora-splitter';
+import type { Language } from './singing';
 import { tones, type Tone } from '../audio/tap-feedback';
 
 export type TimingActionId =
@@ -55,7 +56,7 @@ export const DEFAULT_TIMING_PREFERENCES: TimingPreferences = {
   groupKana: true,
   englishSyllables: false,
   singing: singingDefaults,
-  replayLeadMs: 3000,
+  replayLeadMs: 1500,
   tagOffsetMs: 0,
   stageFontSize: 42,
   pauseOnRubyPopover: true,
@@ -92,8 +93,8 @@ export function clampStageFontSize(px: number): number {
 
 function sanitize(raw: Partial<TimingPreferences>): TimingPreferences {
   const singing = { ...singingDefaults };
-  if (!raw.singing && typeof raw.mergeLongAndNasalInKanji === 'boolean') {
-    singing.mark = singing.long = singing.nasal = raw.mergeLongAndNasalInKanji;
+  if (!raw.singing && raw.mergeLongAndNasalInKanji === true) {
+    singing.mark = singing.long = singing.nasal = true;
   }
   for (const key of Object.keys(singing) as (keyof SingingRules)[]) {
     if (typeof raw.singing?.[key] === 'boolean') singing[key] = raw.singing[key];
@@ -112,7 +113,7 @@ function sanitize(raw: Partial<TimingPreferences>): TimingPreferences {
     volume: Number.isFinite(raw.volume) ? Math.min(100, Math.max(0, raw.volume!)) : 45,
     strike: tones.find(t => t.value === raw.strike)?.value ?? 'wood',
     close: tones.find(t => t.value === raw.close)?.value ?? 'bell',
-    replayLeadMs: Number.isFinite(raw.replayLeadMs) ? Math.max(0, Math.min(10000, Math.round(raw.replayLeadMs!))) : 3000,
+    replayLeadMs: Number.isFinite(raw.replayLeadMs) ? Math.max(0, Math.min(10000, Math.round(raw.replayLeadMs!))) : DEFAULT_TIMING_PREFERENCES.replayLeadMs,
     tagOffsetMs: clampTagOffsetMs(typeof raw.tagOffsetMs === 'number' ? raw.tagOffsetMs : DEFAULT_TIMING_PREFERENCES.tagOffsetMs),
     stageFontSize: clampStageFontSize(
       typeof raw.stageFontSize === 'number' ? raw.stageFontSize : DEFAULT_TIMING_PREFERENCES.stageFontSize,
@@ -163,4 +164,40 @@ export function updateTimingPreferences(patch: Partial<TimingPreferences>): Timi
 /** 计算应用按键延迟补偿后的打轴落点微秒（不小于 0）。 */
 export function applyTagOffsetUs(rawPlayheadUs: number, tagOffsetMs: number, rate = 1): number {
   return Math.max(0, Math.round(rawPlayheadUs - clampTagOffsetMs(tagOffsetMs) * 1000 * rate));
+}
+
+const LANG_STORAGE_PREFIX = 'mako.lyrics.languageOverrides.v1:';
+const VALID_LANGS = new Set<Language>(['ja', 'zh', 'en']);
+
+export function loadLanguageOverrides(projectKey: string): Record<string, Language> {
+  const storage = getStorage();
+  if (!storage || !projectKey) return {};
+  try {
+    const raw = storage.getItem(`${LANG_STORAGE_PREFIX}${projectKey}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, Language> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'string' && VALID_LANGS.has(v as Language)) out[k] = v as Language;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function saveLanguageOverrides(projectKey: string, map: Record<string, Language>): void {
+  const storage = getStorage();
+  if (!storage || !projectKey) return;
+  const clean: Record<string, Language> = {};
+  for (const [k, v] of Object.entries(map)) {
+    if (VALID_LANGS.has(v)) clean[k] = v;
+  }
+  try {
+    if (Object.keys(clean).length === 0) storage.removeItem(`${LANG_STORAGE_PREFIX}${projectKey}`);
+    else storage.setItem(`${LANG_STORAGE_PREFIX}${projectKey}`, JSON.stringify(clean));
+  } catch {
+    // Ignore storage quota errors.
+  }
 }

@@ -298,7 +298,7 @@ export function DictionaryManagerDialog(props: {
       description={props.promptReason ?? '日语自动注音与英文音节切分'}
       className="dict-manager-dialog"
       actions={
-        status.installed && props.onReadyAction ? (
+        (props.englishPrompt ? englishReady : status.installed) && props.onReadyAction ? (
           <>
             <Button variant="text" onPress={props.onClose}>
               关闭

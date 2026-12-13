@@ -7,6 +7,7 @@ import { isTimed, type EditorLine } from '../model/lyrics';
 import type { OrchestrationModel } from '../model/orchestration';
 import type { ApplicationIndex } from '../model/preset-applications';
 import type { OrchestrationState, OrchestrationStore } from '../orchestration/orchestration-store';
+import type { UnannotatedSpot } from '../phonetics/annotate';
 import type { DictCacheStatus } from '../phonetics/dict-store';
 import type { ScrollMode, TimingPreferences } from '../phonetics/timing-preferences';
 import type { EditorSession, EditorState } from '../session/editor-session';
@@ -19,6 +20,7 @@ import { useObservableSelector } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
 import type { Language } from '../phonetics/singing';
+import { PhoneticsPopover } from './PhoneticsPopover';
 import { TimingCalibration } from './TimingCalibration';
 import { toMicros } from '../model/time';
 import { lineHasAnyTiming, lineHasChildTiming, type LyricsWorkMode } from './timing-keymap';
@@ -56,11 +58,15 @@ export function LyricsToolbar(props: {
   furiganaBusy: boolean;
   languages: Record<string, Language>;
   onLanguage: (key: string, value: Language) => void;
+  onPrepare: (scope: 'line' | 'branch') => void;
   onSplit: (scope: 'line' | 'branch') => void;
   prefs: TimingPreferences;
   feedback: TapFeedback;
   onUpdatePrefs: (patch: Partial<TimingPreferences>) => void;
   onAutoFurigana: (scope: 'line' | 'branch') => void;
+  unannotatedSpots: readonly UnannotatedSpot[];
+  onJumpNextUnannotated: () => void;
+  onDismissUnannotated: () => void;
   onOpenDictManager: () => void;
   onResplitLine: () => void;
   onResplitBranch: () => void;
@@ -134,75 +140,49 @@ export function LyricsToolbar(props: {
 
       <span className="lt-divider" aria-hidden />
 
-      <DialogTrigger>
-        <Button variant="tonal" size="sm" icon="call_split" trailingIcon="arrow_drop_down"
-          isDisabled={mode === 'quickEdit' || furiganaBusy || !session.supportsCommand('lyrics.resplitLine')}>智能切分</Button>
-        <Popover className="popover lt-prefs-pop" offset={6} placement="bottom start">
-          <AriaDialog className="lt-prefs-dialog" aria-label="智能切分">
-            {({ close }) => <>
-              <div className="lt-fs-presets">
-                <Button size="sm" isDisabled={!selectedLine} onPress={() => { close(); props.onSplit('line'); }}>切分当前行</Button>
-                <Button size="sm" variant="tonal" isDisabled={!lines.length} onPress={() => { close(); props.onSplit('branch'); }}>切分整个来源</Button>
-              </div>
-              <details><summary>分析语言</summary>
-                {[[`line:${state.branchId}:${selectedLine?.id}`, '当前行'], [`branch:${state.branchId}`, '当前来源'], ['project', '工程']].map(([key, label]) =>
-                  <Select key={key} size="sm" label={label!} value={props.languages[key!] ?? 'auto'}
-                    options={[{ value: 'auto', label: '自动' }, { value: 'ja', label: '日语' }, { value: 'zh', label: '中文' }, { value: 'en', label: '英语' }]}
-                    onChange={v => props.onLanguage(key!, v)} />)}
-              </details>
-              <Switch label="英文按音节切分" checked={prefs.englishSyllables} onChange={englishSyllables => onUpdatePrefs({ englishSyllables })} />
-              <Switch label="假名正文按演唱规则分拍" checked={prefs.groupKana} onChange={groupKana => onUpdatePrefs({ groupKana })} />
-              <Heading className="shift-title">日语分拍</Heading>
-              {([['yoon','拗音'], ['small','其他小假名'], ['mark','长音符'], ['long','长音假名'], ['repeat','同元音延长'], ['stop','促音'], ['nasal','拨音']] as const).map(([key,label]) =>
-                <Switch key={key} label={`合并${label}`} checked={prefs.singing[key]}
-                  onChange={v => onUpdatePrefs({ singing: { ...prefs.singing, [key]: v } })} />)}
-            </>}
-          </AriaDialog>
-        </Popover>
-      </DialogTrigger>
+      {/* 统一入口：切分与注音（预设、实时预览、合拍细则、语言覆盖、一键切分并注音、手动重切与词典管理） */}
+      <PhoneticsPopover
+        session={session}
+        state={state}
+        mode={mode}
+        selectedLine={selectedLine}
+        dictStatus={dictStatus}
+        busy={furiganaBusy}
+        prefs={prefs}
+        languages={props.languages}
+        onUpdatePrefs={onUpdatePrefs}
+        onLanguage={props.onLanguage}
+        onPrepare={props.onPrepare}
+        onSplitOnly={props.onSplit}
+        onFuriganaOnly={onAutoFurigana}
+        onResplitLine={props.onResplitLine}
+        onResplitBranch={props.onResplitBranch}
+        onOpenDictManager={onOpenDictManager}
+      />
 
-      {/* 日语自动注音下拉菜单 + 词典状态徽标 */}
-      <MenuTrigger>
-        <Button
-          variant="tonal"
-          size="sm"
-          icon="translate"
-          trailingIcon="arrow_drop_down"
-          isPending={furiganaBusy}
-          isDisabled={furiganaBusy || state.lines.length === 0}
-          className="lt-furigana-btn"
-        >
-          <span>日语自动注音</span>
-          <span className={`lt-dict-dot ${dictStatus.installed ? 'ready' : 'missing'}`} title={dictStatus.installed ? 'NAIST-jdic 词典已就绪' : '首次使用需按需下载词典'} />
-        </Button>
-        <Menu
-          label="日语自动注音"
-          onAction={(id) => {
-            if (id === 'line') onAutoFurigana('line');
-            else if (id === 'branch') onAutoFurigana('branch');
-            else if (id === 'dict') onOpenDictManager();
-          }}
-        >
-          <MenuItem id="line" icon="wand_stars" disabled={!selectedLine || !session.supportsCommand('lyrics.setRubySegments')}>
-            为当前行生成日语注音
-          </MenuItem>
-          <MenuItem id="branch" icon="lyrics" disabled={state.lines.length === 0 || !session.supportsCommand('lyrics.setRubySegments')}>
-            为整个来源生成日语注音（{state.lines.length} 行）
-          </MenuItem>
-          <MenuSeparator />
-          <MenuItem
-            id="dict"
-            icon="library_books"
-            description={dictStatus.installed ? '词典已就绪' : '需先下载词典（约 14~16 MB）'}
+      {mode !== 'quickEdit' && props.unannotatedSpots.length > 0 && (
+        <span className="lt-unannotated-pill" role="status">
+          <button
+            type="button"
+            className="lt-unannotated-go"
+            title="点击跳到下一处未注音汉字，按 F2 可手动补充"
+            onClick={props.onJumpNextUnannotated}
           >
-            管理词典与自定义读音…
-          </MenuItem>
-        </Menu>
-      </MenuTrigger>
+            <Icon name="warning" />
+            <span>{props.unannotatedSpots.length} 处未注音</span>
+          </button>
+          <button
+            type="button"
+            className="lt-unannotated-close"
+            aria-label="收起未注音提示"
+            onClick={props.onDismissUnannotated}
+          >
+            <Icon name="close" />
+          </button>
+        </span>
+      )}
 
-      <IconButton icon="library_books" label="管理词典与自定义读音" size="sm" onPress={onOpenDictManager} />
-
-      {/* 时间戳与切分工具 */}
+      {/* 纯时间戳工具 */}
       <MenuTrigger>
         <Button variant="ghost" size="sm" icon="schedule" trailingIcon="arrow_drop_down" isDisabled={mode === 'quickEdit'}>
           时间工具
@@ -210,22 +190,13 @@ export function LyricsToolbar(props: {
         <Menu
           label="时间工具"
           onAction={(id) => {
-            if (id === 'resplitLine') props.onResplitLine();
-            else if (id === 'resplitBranch') props.onResplitBranch();
-            else if (id === 'shiftLine') setShiftOpen(true);
+            if (id === 'shiftLine') setShiftOpen(true);
             else if (id === 'fillMissing') props.onFillMissingTimes();
             else if (id === 'clearLineTokens') props.onClearLineTokenTimesOnly();
             else if (id === 'clearLineFull') props.onClearLineTiming();
             else if (id === 'clearBranchFull') props.onClearBranchTiming();
           }}
         >
-          <MenuItem id="resplitLine" icon="call_split" disabled={!selectedLine || !session.supportsCommand('lyrics.resplitLine')}>
-            按规则重切本行…
-          </MenuItem>
-          <MenuItem id="resplitBranch" icon="wand_stars" disabled={state.lines.length === 0 || !session.supportsCommand('lyrics.resplitBranch')}>
-            按规则重切整个来源…
-          </MenuItem>
-          <MenuSeparator />
           <MenuItem id="shiftLine" icon="swap_horiz" disabled={!canShift}>
             整行平移…
           </MenuItem>
@@ -309,29 +280,24 @@ export function LyricsToolbar(props: {
         />
       </Dialog>
 
-      {mode !== 'quickEdit' && (
-        <Select<ScrollMode>
-          label="滚动模式"
-          labelPlacement="none"
-          size="sm"
-          value={prefs.scrollMode}
-          options={SCROLL_MODE_OPTIONS}
-          onChange={(scrollMode) => onUpdatePrefs({ scrollMode })}
-          className="lt-scroll-select"
-          title="动态画布滚动模式"
-        />
-      )}
-
-      {/* 打轴偏好与延迟补偿弹窗 */}
+      {/* 打轴偏好与延迟补偿弹窗（含滚动模式） */}
       <DialogTrigger isOpen={prefsOpen} onOpenChange={setPrefsOpen}>
         <Button variant="ghost" size="sm" icon="tune" className="lt-offset-btn" aria-label="打轴设置">
-          {prefs.tagOffsetMs !== 0 ? `补偿 ${prefs.tagOffsetMs > 0 ? '+' : ''}${prefs.tagOffsetMs}ms` : '打轴设置'}
+          {prefs.tagOffsetMs !== 0 ? `打轴设置 · ${prefs.tagOffsetMs > 0 ? '+' : ''}${prefs.tagOffsetMs}ms` : '打轴设置'}
         </Button>
         <Popover className="popover lt-prefs-pop" offset={6} placement="bottom start">
           <AriaDialog className="lt-prefs-dialog" aria-label="打轴设置">
             <Heading slot="title" className="shift-title">
               打轴与画布偏好
             </Heading>
+            <Select<ScrollMode>
+              label="画布滚动模式"
+              size="sm"
+              value={prefs.scrollMode}
+              options={SCROLL_MODE_OPTIONS}
+              onChange={(scrollMode) => onUpdatePrefs({ scrollMode })}
+              title="动态画布滚动模式"
+            />
             <div className="lt-fs-group">
               <NumberField
                 label="画布当前行字号"

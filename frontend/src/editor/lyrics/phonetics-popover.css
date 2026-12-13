@@ -1,0 +1,377 @@
+/* 统一「切分与注音」弹窗样式 */
+
+.pp-popover {
+  padding: 14px;
+}
+
+.pp-dialog {
+  width: min(392px, calc(100vw - 40px));
+  max-height: min(82vh, 680px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  outline: none;
+}
+
+.pp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pp-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--on-surface);
+}
+
+.pp-dict-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px 0 8px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 999px;
+  background: var(--surface-low);
+  color: var(--on-surface-variant);
+  font: 500 11.5px / 1 var(--font);
+  cursor: pointer;
+}
+
+.pp-dict-pill:hover {
+  background-image: var(--hover);
+  color: var(--on-surface);
+}
+
+.pp-dict-pill.is-missing {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--outline-variant));
+  color: var(--warn);
+}
+
+.pp-dict-pill .lt-dict-dot {
+  margin-left: 0;
+}
+
+.pp-dict-pill .ic {
+  width: 14px;
+  height: 14px;
+}
+
+/* 1. 预设卡片 */
+.pp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pp-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pp-sec-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--on-surface-variant);
+}
+
+.pp-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pp-preset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-row);
+  background: var(--surface-low);
+  color: var(--on-surface);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 100ms ease, background-color 100ms ease;
+}
+
+.pp-preset-card:hover {
+  background-image: var(--hover);
+}
+
+.pp-preset-card.is-active {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary-container) 62%, var(--surface-low));
+}
+
+.pp-preset-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pp-preset-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pp-preset-ex {
+  font-size: 11.5px;
+  color: var(--on-surface-variant);
+  font-family: var(--font-ja);
+}
+
+.pp-preset-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--on-surface-variant);
+}
+
+/* 2. 当前行即时预览 */
+.pp-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: var(--radius-row);
+  background: var(--surface-low);
+  border: 1px solid var(--line);
+}
+
+.pp-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--on-surface-variant);
+}
+
+.pp-preview-meta {
+  font-weight: 400;
+}
+
+.pp-preview-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-family: var(--font-ja);
+}
+
+.pp-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--surface-high);
+  border: 1px solid var(--outline-variant);
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--on-surface);
+}
+
+.pp-chip.is-ws {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
+.pp-preview-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--on-surface-variant);
+}
+
+/* 3. 开关与说明 */
+.pp-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pp-toggle-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pp-helper {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--on-surface-variant);
+}
+
+/* 4. 折叠细则与语言覆盖 */
+.pp-details {
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-row);
+  background: var(--surface-low);
+  overflow: hidden;
+}
+
+.pp-details-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--on-surface);
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.pp-details-summary::-webkit-details-marker {
+  display: none;
+}
+
+.pp-details-summary:hover {
+  background-image: var(--hover);
+}
+
+.pp-chevron {
+  width: 16px;
+  height: 16px;
+  color: var(--on-surface-variant);
+  transform: rotate(-90deg);
+  transition: transform 140ms ease-out;
+}
+
+.pp-details[open] .pp-chevron {
+  transform: rotate(0deg);
+}
+
+.pp-summary-hint {
+  font-size: 11.5px;
+  color: var(--on-surface-variant);
+}
+
+.pp-rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--line);
+}
+
+.pp-rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pp-rule-ex {
+  font-size: 11.5px;
+  color: var(--on-surface-variant);
+  font-family: var(--font-ja);
+  white-space: nowrap;
+}
+
+.pp-lang-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--line);
+}
+
+/* 5. 底部执行区 */
+.pp-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--outline-variant);
+}
+
+.pp-primary-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+}
+
+.pp-secondary-grid {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.pp-sec-lbl {
+  font-size: 11.5px;
+  color: var(--on-surface-variant);
+  padding-right: 4px;
+}
+
+.pp-util-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--line);
+}
+
+/* 顶栏未注音快捷定位胶囊 */
+.lt-unannotated-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--control-sm);
+  padding: 0 4px 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--warn-container) 78%, var(--surface-high));
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--outline-variant));
+  color: var(--on-surface);
+  font-size: 12px;
+}
+
+.lt-unannotated-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: 500 12px / 1 var(--font);
+  cursor: pointer;
+  padding: 2px 4px 2px 0;
+}
+
+.lt-unannotated-go .ic {
+  width: 15px;
+  height: 15px;
+  color: var(--warn);
+}
+
+.lt-unannotated-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--on-surface-variant);
+  cursor: pointer;
+  padding: 0;
+}
+
+.lt-unannotated-close:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.lt-unannotated-close .ic {
+  width: 14px;
+  height: 14px;
+}

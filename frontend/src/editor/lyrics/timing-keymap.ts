@@ -51,12 +51,23 @@ export function sameBeatTarget(a: LyricBeatTarget | null | undefined, b: LyricBe
   );
 }
 
-/**
- * 收集当前分支全部可打轴拍点：
- * - 自动跳过独立空白与标点 Token（遵守 Phase 0 词元语义规则）；
- * - 含 >= 2 个注音分段的汉字/词元展开为逐拍 RubyTextSegment；
- * - 无注音或仅 1 段注音的实义词元作为单拍基础 Token。
- */
+export function timingSelection(line: EditorLine, selection: Selection): Selection {
+  const token = line.tokens.find(t => t.id === selection.tokenId);
+  if (!token || !isContentToken(token)) return selection;
+  const segments = rubyOf(line, token.id)?.segments;
+  const segment = segments?.find(s => s.id === selection.segmentId) ?? segments?.[0];
+  return { lineId: line.id, tokenId: token.id, ...(segment && { segmentId: segment.id }) };
+}
+
+/** 单段注音也独立打拍。旧工程只在显示时借用父词元时间。 */
+export function beatDisplayTime(token: EditorToken, ruby: RubyAnnotation, index: number) {
+  const seg = ruby.segments[index]!;
+  const time = fromLyricTime(seg.time);
+  return ruby.segments.length === 1 && !isTimed(time) && isTimed(token)
+    ? { startUs: token.startUs, endUs: token.endUs, status: token.status }
+    : { ...time, status: seg.timingStatus };
+}
+
 export function collectBranchBeats(lines: readonly EditorLine[]): BeatItem[] {
   const beats: BeatItem[] = [];
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
@@ -66,11 +77,11 @@ export function collectBranchBeats(lines: readonly EditorLine[]): BeatItem[] {
       if (!isContentToken(token)) continue;
       const phraseEnd = hasPhraseEndHint(line.tokens, tokenIndex) || isLastContentToken(line.tokens, tokenIndex);
       const ruby = rubyOf(line, token.id);
-      if (ruby && ruby.segments.length >= 2) {
+      if (ruby?.segments.length) {
         const count = ruby.segments.length;
         for (let segIdx = 0; segIdx < count; segIdx++) {
           const seg = ruby.segments[segIdx]!;
-          const time = fromLyricTime(seg.time);
+          const time = beatDisplayTime(token, ruby, segIdx);
           const target: LyricBeatTarget = {
             branchId: line.branchId,
             lineId: line.id,
@@ -94,7 +105,7 @@ export function collectBranchBeats(lines: readonly EditorLine[]): BeatItem[] {
             baseText: token.text,
             ...(time.startUs !== undefined ? { startUs: time.startUs } : {}),
             ...(time.endUs !== undefined ? { endUs: time.endUs } : {}),
-            status: seg.timingStatus,
+            status: time.status ?? seg.timingStatus,
             isPhraseEnd: phraseEnd && segIdx === count - 1,
           });
         }
@@ -150,10 +161,10 @@ export function stepContentToken(
   selection: Selection | undefined,
   delta: 1 | -1,
 ): Selection | undefined {
-  const contentList: Array<{ lineId: string; tokenId: string }> = [];
+  const contentList: Selection[] = [];
   for (const line of lines) {
     for (const token of line.tokens) {
-      if (isContentToken(token)) contentList.push({ lineId: line.id, tokenId: token.id });
+      if (isContentToken(token)) contentList.push(timingSelection(line, { lineId: line.id, tokenId: token.id }));
     }
   }
   if (contentList.length === 0) return undefined;
@@ -163,7 +174,7 @@ export function stepContentToken(
     const idx = contentList.findIndex((item) => item.lineId === selection.lineId && item.tokenId === selection.tokenId);
     if (idx >= 0) {
       const next = contentList[idx + delta];
-      return next ? { lineId: next.lineId, tokenId: next.tokenId } : undefined;
+      return next;
     }
   }
   const firstInLine = contentList.find((item) => item.lineId === selection.lineId);
@@ -193,12 +204,16 @@ export function computeTokenWipeProgress(
   ruby: RubyAnnotation | undefined,
   playheadUs: number,
 ): number {
-  if (ruby) {
+  if (ruby && isTimed(token)) {
     const timedSegs: Array<{ startUs: number; endUs: number; weight: number }> = [];
     for (const seg of ruby.segments) {
-      if (!segmentTimed(seg)) continue;
+      if (!segmentTimed(seg) || seg.timingStatus === 'missing' || seg.timingStatus === 'invalid') continue;
       const range = fromLyricTime(seg.time);
-      if (!isTimed(range)) continue;
+      if (!isTimed(range) || range.endUs <= range.startUs) continue;
+      if (range.startUs < (timedSegs.at(-1)?.endUs ?? token.startUs) || range.endUs > token.endUs) {
+        timedSegs.length = 0;
+        break;
+      }
       timedSegs.push({
         startUs: range.startUs,
         endUs: range.endUs,
@@ -298,8 +313,8 @@ export function computeMonotonicStrikeUs(
 /** 判断一行是否包含任何词元或注音拍时间。 */
 export function lineHasChildTiming(line: EditorLine | undefined): boolean {
   if (!line) return false;
-  if (line.tokens.some((t) => t.startUs !== undefined)) return true;
-  return line.ruby.some((r) => r.segments.some((s) => fromLyricTime(s.time).startUs !== undefined));
+  if (line.tokens.some(t => t.startUs !== undefined || t.endUs !== undefined)) return true;
+  return line.ruby.some(r => r.segments.some(s => s.time.startUs !== undefined || s.time.endUs !== undefined));
 }
 
 /** 判断一行是否包含任何行级、词元或注音拍时间。 */
@@ -308,15 +323,8 @@ export function lineHasAnyTiming(line: EditorLine | undefined): boolean {
   return line.startUs !== undefined || lineHasChildTiming(line);
 }
 
-/** 获取指定行的首个可打轴选择（优先首实义词元的多拍首注音段，否则首实义词元，否则仅行）。 */
 export function firstBeatSelectionForLine(line: EditorLine): Selection {
-  const firstContent = line.tokens.find(isContentToken);
-  if (!firstContent) return { lineId: line.id };
-  const ruby = rubyOf(line, firstContent.id);
-  if (ruby && ruby.segments.length >= 2) {
-    return { lineId: line.id, tokenId: firstContent.id, segmentId: ruby.segments[0]!.id };
-  }
-  return { lineId: line.id, tokenId: firstContent.id };
+  return collectBranchBeats([line])[0]?.selection ?? { lineId: line.id };
 }
 
 /** 模式 M1 默认快捷键绑定表。 */
@@ -379,6 +387,7 @@ function matchesAction(
   event: KeyEventLike,
   action: TimingActionId,
   overrides?: Partial<Record<TimingActionId, string[]>>,
+  allowImplicitAlt = false,
 ): boolean {
   const custom = overrides?.[action];
   const bindings = custom && custom.length > 0 ? custom : DEFAULT_KEYMAP[action];
@@ -387,10 +396,16 @@ function matchesAction(
   return bindings.some((b) => {
     const norm = b.toLowerCase();
     if (norm.startsWith('shift+')) {
-      if (!event.shiftKey) return false;
+      if (!event.shiftKey || event.altKey) return false;
       const base = norm.slice('shift+'.length);
       return base === keyLower || (codeLower !== '' && base === codeLower);
     }
+    if (norm.startsWith('alt+')) {
+      if (!event.altKey || event.shiftKey) return false;
+      const base = norm.slice('alt+'.length);
+      return base === keyLower || (codeLower !== '' && base === codeLower);
+    }
+    if (event.altKey && !allowImplicitAlt) return false;
     return norm === keyLower || (codeLower !== '' && norm === codeLower);
   });
 }
@@ -420,18 +435,19 @@ export function resolveTimingKeyAction(
     return event.repeat ? null : { kind: 'openRubyPopover' };
   }
 
-  // Alt + Arrows: beat step in timing mode, frame nudge in edit mode
+  // Alt + Arrows: token step in timing mode, frame nudge in edit mode
   if (event.altKey && !event.shiftKey) {
-    if (event.key === 'ArrowLeft') {
-      return mode === 'timing' ? { kind: 'prevBeat' } : { kind: 'nudgeTime', frameDelta: -1 };
+    if (mode === 'timing') {
+      if (matchesAction(event, 'prevBeat', overrides)) return { kind: 'prevBeat' };
+      if (matchesAction(event, 'nextBeat', overrides)) return { kind: 'nextBeat' };
+      if (matchesAction(event, 'prevToken', overrides, true)) return { kind: 'prevToken' };
+      if (matchesAction(event, 'nextToken', overrides, true)) return { kind: 'nextToken' };
+      return null;
     }
-    if (event.key === 'ArrowRight') {
-      return mode === 'timing' ? { kind: 'nextBeat' } : { kind: 'nudgeTime', frameDelta: 1 };
-    }
-    if (mode === 'edit' && event.key === 'ArrowUp') {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
       return { kind: 'nudgeTime', frameDelta: -1 };
     }
-    if (mode === 'edit' && event.key === 'ArrowDown') {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
       return { kind: 'nudgeTime', frameDelta: 1 };
     }
     return null;
@@ -473,11 +489,18 @@ export function resolveTimingKeyAction(
     return event.repeat ? null : { kind: 'mergeRubyBeat' };
   }
 
-  // Arrows: line & content token navigation
+  // Arrows: line navigation + beat step in timing mode / content token step in edit mode
   if (matchesAction(event, 'prevLine', overrides)) return { kind: 'prevLine' };
   if (matchesAction(event, 'nextLine', overrides)) return { kind: 'nextLine' };
-  if (matchesAction(event, 'prevToken', overrides)) return { kind: 'prevToken' };
-  if (matchesAction(event, 'nextToken', overrides)) return { kind: 'nextToken' };
+  if (mode === 'timing') {
+    if (matchesAction(event, 'prevBeat', overrides)) return { kind: 'prevBeat' };
+    if (matchesAction(event, 'nextBeat', overrides)) return { kind: 'nextBeat' };
+    if (overrides?.prevToken?.length && matchesAction(event, 'prevToken', overrides)) return { kind: 'prevToken' };
+    if (overrides?.nextToken?.length && matchesAction(event, 'nextToken', overrides)) return { kind: 'nextToken' };
+  } else {
+    if (matchesAction(event, 'prevToken', overrides)) return { kind: 'prevToken' };
+    if (matchesAction(event, 'nextToken', overrides)) return { kind: 'nextToken' };
+  }
 
   // Mode-specific primary actions
   if (mode === 'timing') {

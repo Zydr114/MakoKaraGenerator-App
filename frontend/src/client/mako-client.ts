@@ -902,10 +902,11 @@ export class MakoClient extends Emitter<MakoClientEvents> {
     },
 
     /** 经工程命令队列串行发出，expectedRevision 由队列填写。 */
-    command: (projectSessionId: string, command: ProjectCommand): Promise<ProjectCommandResponse> =>
+    command: (projectSessionId: string, command: ProjectCommand, guard?: (revision: Revision) => boolean): Promise<ProjectCommandResponse> =>
       this.queue.enqueue(
         projectSessionId,
         async (expectedRevision) => {
+          if (guard && !guard(expectedRevision)) throw new Error('工程状态已变化，未发送操作。');
           const receipt = this.requireConn().receipts.create('cmd');
           const body: ProjectCommandRequest = { expectedRevision, command, ...toMetadata(receipt) };
           const timeoutMs = SLOW_COMMAND_TIMEOUT_MS[command.type];

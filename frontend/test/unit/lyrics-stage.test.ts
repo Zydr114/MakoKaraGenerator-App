@@ -18,6 +18,7 @@ import {
   firstBeatSelectionForLine,
   lineHasAnyTiming,
   lineHasChildTiming,
+  timingSelection,
   resolveTimingKeyAction,
   stepBranchBeat,
   stepContentToken,
@@ -70,6 +71,21 @@ describe('Phase 3: 拍点序列与词元语义导航', () => {
       ],
     }),
   ];
+
+  it('合并成一段后仍打注音，旧父时间仅供显示，不迁移到段内', () => {
+    const line = structuredClone(sampleLines[0]!);
+    Object.assign(line.tokens[1]!, { startUs: 100, endUs: 200, status: 'estimated' });
+    line.ruby[0]!.segments.splice(0, 3, { id: 'merged', text: 'ふたり', time: {}, timingStatus: 'missing' });
+    const beats = collectBranchBeats([line]);
+    const selection = { lineId: 'L1', tokenId: 'T1', segmentId: 'merged' };
+    expect(firstBeatSelectionForLine(line)).toEqual(selection);
+    expect(timingSelection(line, { ...selection, segmentId: 'S3' })).toEqual(selection);
+    expect(stepBranchBeat(beats, beats[1]!.selection, -1)?.target).toMatchObject({ ...selection, rubyId: 'R1' });
+    expect(beats[0]).toMatchObject({ startUs: 100, endUs: 200, isPhraseEnd: true });
+    expect(lineHasChildTiming(line)).toBe(true);
+    expect(computeTokenWipeProgress(line.tokens[1]!, line.ruby[0], 150)).toBe(.5);
+    expect(line.ruby[0]!.segments[0]!.time).toEqual({});
+  });
 
   it('collectBranchBeats 自动跳过空白与标点，展开多拍注音，并准确标注停顿收尾提示', () => {
     const beats = collectBranchBeats(sampleLines);
@@ -190,7 +206,10 @@ describe('Phase 3: 模式 M1 快捷键与高速轮指保护', () => {
     expect(resolveTimingKeyAction(key('z'), 'timing')).toEqual({ kind: 'seekBack' });
     expect(resolveTimingKeyAction(key('x'), 'timing')).toEqual({ kind: 'seekForward' });
     expect(resolveTimingKeyAction(key('F2'), 'timing')).toEqual({ kind: 'openRubyPopover' });
-    expect(resolveTimingKeyAction(key('ArrowRight', { altKey: true }), 'timing')).toEqual({ kind: 'nextBeat' });
+    expect(resolveTimingKeyAction(key('ArrowLeft'), 'timing')).toEqual({ kind: 'prevBeat' });
+    expect(resolveTimingKeyAction(key('ArrowRight'), 'timing')).toEqual({ kind: 'nextBeat' });
+    expect(resolveTimingKeyAction(key('ArrowLeft', { altKey: true }), 'timing')).toEqual({ kind: 'prevToken' });
+    expect(resolveTimingKeyAction(key('ArrowRight', { altKey: true }), 'timing')).toEqual({ kind: 'nextToken' });
     expect(resolveTimingKeyAction(key('['), 'timing')).toEqual({ kind: 'splitRubyBeat' });
     expect(resolveTimingKeyAction(key(']'), 'timing')).toEqual({ kind: 'mergeRubyBeat' });
   });
@@ -241,7 +260,11 @@ describe('Phase 3: 模式 M1 快捷键与高速轮指保护', () => {
     expect(resolveTimingKeyAction(key('Enter', { ctrlKey: true }), 'edit')).toEqual({ kind: 'inlineEditLine' });
     expect(resolveTimingKeyAction(key('Delete'), 'edit')).toEqual({ kind: 'clearSelectedTiming' });
     expect(resolveTimingKeyAction(key('j'), 'edit')).toEqual({ kind: 'openTokenMenu' });
+    expect(resolveTimingKeyAction(key('ArrowLeft'), 'edit')).toEqual({ kind: 'prevToken' });
+    expect(resolveTimingKeyAction(key('ArrowRight'), 'edit')).toEqual({ kind: 'nextToken' });
     expect(resolveTimingKeyAction(key('ArrowLeft', { altKey: true }), 'edit')).toEqual({ kind: 'nudgeTime', frameDelta: -1 });
+    expect(resolveTimingKeyAction(key('ArrowRight', { altKey: true }), 'edit')).toEqual({ kind: 'nudgeTime', frameDelta: 1 });
+    expect(resolveTimingKeyAction(key('ArrowUp', { altKey: true }), 'edit')).toEqual({ kind: 'nudgeTime', frameDelta: -1 });
     expect(resolveTimingKeyAction(key('ArrowDown', { altKey: true }), 'edit')).toEqual({ kind: 'nudgeTime', frameDelta: 1 });
   });
 
@@ -251,6 +274,14 @@ describe('Phase 3: 模式 M1 快捷键与高速轮指保护', () => {
 
     expect(resolveTimingKeyAction(key('d'), 'timing', { strikeBeat: ['d', 'f'] })).toEqual({ kind: 'strikeBeat' });
     expect(resolveTimingKeyAction(key('j'), 'timing', { strikeBeat: ['d', 'f'] })).toBeNull();
+
+    expect(resolveTimingKeyAction(key('a'), 'timing', { prevBeat: ['a'], nextBeat: ['d'] })).toEqual({ kind: 'prevBeat' });
+    expect(resolveTimingKeyAction(key('ArrowLeft'), 'timing', { prevBeat: ['a'], nextBeat: ['d'] })).toBeNull();
+    expect(resolveTimingKeyAction(key('ArrowLeft', { altKey: true }), 'timing', { prevBeat: ['a'], nextBeat: ['d'] })).toEqual({ kind: 'prevToken' });
+
+    expect(resolveTimingKeyAction(key('h', { altKey: true }), 'timing', { prevToken: ['h'], nextToken: ['n'] })).toEqual({ kind: 'prevToken' });
+    expect(resolveTimingKeyAction(key('h'), 'edit', { prevToken: ['h'], nextToken: ['n'] })).toEqual({ kind: 'prevToken' });
+    expect(resolveTimingKeyAction(key('ArrowLeft'), 'edit', { prevToken: ['h'], nextToken: ['n'] })).toBeNull();
   });
 
   it('computeMonotonicStrikeUs 应用延迟补偿并保证极快轮指严格递增', () => {

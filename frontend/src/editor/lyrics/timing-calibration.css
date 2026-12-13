@@ -1,0 +1,402 @@
+/* 按键延迟校准对话框（独立样式，覆盖 lyrics-stage.css 里的基础规则）。 */
+
+.dialog.tc-dialog {
+  width: min(480px, 100%);
+}
+
+.timing-calibration.tc-root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* ———— 校准结果摘要 ———— */
+.tc-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius-row);
+  border: 1px solid var(--outline-variant);
+  background: var(--surface-low);
+}
+
+.tc-result[data-quality='good'] {
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--outline-variant));
+  background: color-mix(in srgb, var(--ok-container) 55%, var(--surface-low));
+}
+
+.tc-result[data-quality='noisy'] {
+  border-color: color-mix(in srgb, var(--warn) 50%, var(--outline-variant));
+  background: color-mix(in srgb, var(--warn-container) 60%, var(--surface-low));
+}
+
+.tc-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tc-result-offset {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--fs);
+  color: var(--on-surface-variant);
+}
+
+.tc-result-offset strong {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--on-surface);
+}
+
+.tc-result-meta {
+  font-size: 12px;
+  color: var(--on-surface-variant);
+}
+
+/* ———— 错误提示 ———— */
+.tc-alert {
+  margin: 0;
+}
+
+/* ———— 操作与试听区 ———— */
+.tc-actions-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tc-preview-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--on-surface-variant);
+}
+
+.tc-preview-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-row);
+  background: var(--surface-low);
+  border: 1px solid var(--line);
+}
+
+.tc-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--on-surface);
+}
+
+/* ———— 进行中的校准面板 ———— */
+.tc-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-row);
+  background: var(--surface-low);
+  border: 1px solid var(--line);
+}
+
+.tc-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tc-stage-phase {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tc-stage-counter {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--on-surface);
+}
+
+.tc-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--on-surface-variant);
+}
+
+.tc-key-sep {
+  opacity: 0.6;
+}
+
+.tc-kbd {
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--radius-tag);
+  border: 1px solid var(--outline-variant);
+  background: var(--dialog-field);
+  color: var(--on-surface);
+  font: 600 11.5px / 1 var(--font-mono);
+  transition: background-color 80ms ease-out, border-color 80ms ease-out, color 80ms ease-out, transform 80ms ease-out;
+}
+
+.tc-kbd.is-hit {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+  transform: scale(1.06);
+}
+
+.tc-live-hint {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--on-surface);
+}
+
+/* ———— 4 拍视觉节拍条（高于 lyrics-stage.css 优先级） ———— */
+.timing-calibration .calibration-meter.tc-meter {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.timing-calibration .calibration-meter.tc-meter > span {
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-field);
+  background: var(--surface-highest);
+  color: var(--on-surface-variant);
+  opacity: 0.72;
+  font: 600 12px / 1 var(--font);
+  font-variant-numeric: tabular-nums;
+  transition: background-color 70ms ease-out, color 70ms ease-out, opacity 70ms ease-out, transform 70ms ease-out;
+}
+
+.timing-calibration .calibration-meter.tc-meter.tc-meter-compact > span {
+  height: 22px;
+  font-size: 11px;
+}
+
+.timing-calibration .calibration-meter.tc-meter > span[data-lit='true'] {
+  opacity: 1;
+  background: var(--primary);
+  color: var(--on-primary);
+  transform: scale(1.02);
+}
+
+.timing-calibration .calibration-meter.tc-meter[data-phase='warmup'] > span[data-lit='true'] {
+  background: var(--tertiary);
+  color: var(--on-tertiary);
+}
+
+.tc-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tc-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--on-surface-variant);
+}
+
+.tc-stage-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+/* ———— 设备方案折叠区 ———— */
+.timing-calibration details.tc-profiles {
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-row);
+  background: var(--surface-low);
+  overflow: hidden;
+}
+
+.timing-calibration details.tc-profiles[open] {
+  display: block;
+  gap: 0;
+}
+
+.tc-profiles-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--on-surface);
+  list-style: none;
+  user-select: none;
+  cursor: pointer;
+}
+
+.tc-profiles-summary::-webkit-details-marker {
+  display: none;
+}
+
+.tc-profiles-summary:hover {
+  background-image: var(--hover);
+}
+
+.tc-profiles-summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+  border-radius: var(--radius-row);
+}
+
+.tc-profiles-chevron {
+  width: 18px;
+  height: 18px;
+  color: var(--on-surface-variant);
+  transform: rotate(-90deg);
+  transition: transform 140ms ease-out;
+}
+
+.timing-calibration details.tc-profiles[open] .tc-profiles-chevron {
+  transform: rotate(0deg);
+}
+
+.tc-profiles-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.tc-add-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tc-add-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.tc-add-row .tf > .lbl {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--on-surface-variant);
+}
+
+.tc-profiles-empty {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--on-surface-variant);
+}
+
+.tc-profile-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tc-profile-item {
+  min-width: 0;
+}
+
+.tc-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tc-profile-row .tc-profile-chip {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 0 10px;
+  border-radius: var(--radius-field);
+  color: var(--on-surface);
+}
+
+.tc-profile-row .tc-profile-chip.is-active {
+  border-color: var(--primary);
+  background-color: var(--primary-container);
+  color: var(--on-primary-container);
+  font-weight: 600;
+}
+
+.tc-profile-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-profile-ms {
+  flex: none;
+  white-space: pre;
+  color: var(--on-surface-variant);
+}
+
+.tc-profile-row .tc-profile-chip.is-active .tc-profile-ms {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.tc-profile-delete[data-hovered],
+.tc-profile-delete[data-focus-visible] {
+  color: var(--error);
+}
+
+.tc-profile-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tc-profile-edit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-kbd,
+  .timing-calibration .calibration-meter.tc-meter > span,
+  .tc-profiles-chevron {
+    transition: none !important;
+  }
+}

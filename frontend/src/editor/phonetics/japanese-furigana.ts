@@ -6,6 +6,9 @@
 // - 通过 Web Worker 懒加载 @patdx/kuromoji，主线程零阻塞。
 
 import type { ProjectEditCommand } from '../../protocol';
+import { alignReading, fallbackSingleKanjiReading, type Readings } from './reading';
+import { graphemes } from '../model/token-segments';
+import { lineHasChildTiming } from '../lyrics/timing-keymap';
 import type { EditorLine } from '../model/lyrics';
 import { rubyOf } from '../model/ruby-segments';
 import { containsKanji } from '../model/token-semantics';
@@ -18,7 +21,12 @@ export interface FuriganaSpan {
   /** 无注音时省略（如假名、送假名、英数、空白标点）。 */
   rubySegments?: string[];
   isKanji: boolean;
-  source: 'user-dict' | 'kuromoji' | 'none';
+  source: 'user-dict' | 'kuromoji' | 'kanji-fallback' | 'none';
+}
+
+export interface LineFuriganaAnalysis {
+  spans: FuriganaSpan[];
+  morphemeSurfaces: string[];
 }
 
 export interface FuriganaOptions extends MoraSplitOptions {
@@ -341,7 +349,7 @@ export function buildFuriganaRubyEdits(
   const edits: Extract<ProjectEditCommand, { type: 'lyrics.setRubySegments' }>[] = [];
   for (const { line, plan } of plans) {
     const fresh = freshById.get(line.id);
-    if (!fresh || rejectedResplits.has(line.id) || fresh.text !== line.text || !matchesFuriganaTokens(fresh, plan)) continue;
+    if (!fresh || lineHasChildTiming(fresh) || fresh.branchId !== line.branchId || rejectedResplits.has(line.id) || fresh.text !== line.text || !matchesFuriganaTokens(fresh, plan)) continue;
     for (const [index, segments] of plan.rubyByTokenIndex) {
       const token = fresh.tokens[index];
       if (!token || segments.length === 0) continue;
@@ -405,6 +413,11 @@ export class JapaneseFuriganaService {
   }
 
   async analyzeLines(lines: readonly string[], options: FuriganaOptions = {}): Promise<FuriganaSpan[][]> {
+    const detailed = await this.analyzeLinesDetailed(lines, options);
+    return detailed.map(d => d.spans);
+  }
+
+  async analyzeLinesDetailed(lines: readonly string[], options: FuriganaOptions = {}): Promise<LineFuriganaAnalysis[]> {
     const userDict = options.userDictionary ?? [];
     const partitionedPerLine = lines.map((line) => partitionByUserDictionary(line, userDict));
     const textsToTokenize: string[] = [];
@@ -415,16 +428,20 @@ export class JapaneseFuriganaService {
     }
 
     let morphemeList: FuriganaWorkerMorpheme[][] = [];
+    let readings: Readings = {};
     if (textsToTokenize.length > 0) {
       const res = await this.request({ type: 'tokenize', texts: textsToTokenize });
       morphemeList = res.tokensList ?? [];
+      readings = res.readings ?? {};
     }
 
     let cursor = 0;
     return partitionedPerLine.map((parts) => {
       const spans: FuriganaSpan[] = [];
+      const morphemeSurfaces: string[] = [];
       for (const part of parts) {
         if (part.userEntry) {
+          morphemeSurfaces.push(part.text);
           spans.push({
             surface: part.text,
             rubySegments: [...part.userEntry.segments],
@@ -433,12 +450,27 @@ export class JapaneseFuriganaService {
           });
         } else if (part.text) {
           const morphemes = morphemeList[cursor++] ?? [];
+          if (morphemes.map(m => m.surface_form).join('') !== part.text) {
+            morphemeSurfaces.push(part.text);
+            spans.push({ surface: part.text, isKanji: containsKanji(part.text), source: 'none' });
+            continue;
+          }
           for (const m of morphemes) {
-            spans.push(...stripOkurigana(m.surface_form, m.reading, options));
+            morphemeSurfaces.push(m.surface_form);
+            for (const span of stripOkurigana(m.surface_form, m.reading, options)) {
+              if (span.source === 'none' && span.isKanji && !span.rubySegments && graphemes(span.surface).length === 1) {
+                const fb = fallbackSingleKanjiReading(span.surface, readings);
+                if (fb) {
+                  spans.push({ ...span, source: 'kanji-fallback', rubySegments: splitJapaneseMora(fb, { ...options, isKanjiBase: true }) });
+                  continue;
+                }
+              }
+              spans.push(...alignReading(span, readings, options));
+            }
           }
         }
       }
-      return spans;
+      return { spans, morphemeSurfaces };
     });
   }
 

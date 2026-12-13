@@ -3,6 +3,48 @@
 // - 独立假名、拨音 ん/ン、促音 っ/ッ、长音 う/い/ー 默认各为独立 1 拍；
 // - 开启 mergeLongAndNasalInKanji 且基础词含汉字时，汉字读音内尾随长音与拨音并入前一拍（如 郷=きょう、感=かん）。
 
+import { graphemes } from '../model/token-segments';
+
+export const singingDefaults = { yoon: true, small: true, mark: true, long: false, repeat: false, stop: false, nasal: false };
+export type SingingRules = typeof singingDefaults;
+export type SingingPresetId = 'standard' | 'compact' | 'mora' | 'custom';
+export const SINGING_PRESETS: Readonly<Record<Exclude<SingingPresetId, 'custom'>, SingingRules>> = {
+  standard: { ...singingDefaults },
+  compact: { ...singingDefaults, long: true, nasal: true },
+  mora: { ...singingDefaults, yoon: false, small: false, mark: false },
+};
+
+export function detectSingingPreset(rules: SingingRules): SingingPresetId {
+  const keys = Object.keys(singingDefaults) as (keyof SingingRules)[];
+  return (['standard', 'compact', 'mora'] as const).find(id => keys.every(k => rules[k] === SINGING_PRESETS[id][k])) ?? 'custom';
+}
+
+const vowels = ['あかがさざただなはばぱまやらわぁゃゎ', 'いきぎしじちぢにひびぴみりぃ', 'うくぐすずつづぬふぶぷむゆるぅゅゔ', 'えけげせぜてでねへべぺめれぇ', 'おこごそぞとどのほぼぽもよろをょぉ'];
+
+function sing(reading: string, rules: SingingRules) {
+  const result: string[] = [];
+  let last = '';
+  let prolonged = false;
+  for (const original of graphemes(reading)) {
+    const ch = katakanaToHiragana(original.normalize('NFKC'));
+    const vowel = vowels.findIndex(row => !!last && row.includes(last));
+    const small = (rules.yoon && 'ゃゅょ'.includes(ch)) || (rules.small && 'ぁぃぅぇぉゎゕゖ'.includes(ch));
+    const prolong = (rules.mark && ch === 'ー') ||
+      (rules.long && ((vowel === 4 && ch === 'う') || (vowel === 3 && ch === 'い'))) ||
+      (rules.repeat && 'あいうえお'[vowel] === ch);
+    const tail = (rules.stop && ch === 'っ') || (rules.nasal && ch === 'ん');
+    if (/[ぁ-ゖ]/u.test(last) && (tail || (!prolonged && (small || prolong)))) {
+      result[result.length - 1] += original;
+      prolonged = tail || prolong;
+    } else {
+      result.push(original);
+      prolonged = false;
+    }
+    last = ch;
+  }
+  return result;
+}
+
 const SMALL_YOON_KANA = new Set([
   'ゃ', 'ゅ', 'ょ', 'ぁ', 'ぃ', 'ぅ', 'ぇ', 'ぉ', 'ゎ',
   'ャ', 'ュ', 'ョ', 'ァ', 'ィ', 'ゥ', 'ェ', 'ォ', 'ヮ', 'ヵ', 'ヶ',
@@ -23,6 +65,7 @@ const E_VOWEL_TAILS = new Set([
 ]);
 
 export interface MoraSplitOptions {
+  singing?: SingingRules;
   /** 开启「合并汉字内长音/拨音」开关（默认 false）。 */
   mergeLongAndNasalInKanji?: boolean;
   /** 当前读音是否附着在汉字词元上（默认 true，便于工具函数独立调用）。 */
@@ -63,6 +106,7 @@ function shouldMergeIntoPrevious(prevMora: string, current: string): boolean {
  * 按标准日语拍（Mora）规则拆分读音为多拍片段数组。
  */
 export function splitJapaneseMora(reading: string, options: MoraSplitOptions = {}): string[] {
+  if (options.singing) return sing(reading, options.singing);
   const trimmed = reading.trim();
   if (!trimmed) return [];
 

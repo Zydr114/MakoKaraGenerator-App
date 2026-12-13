@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { ProjectEditCommand } from '../../protocol';
 import type { EditorLine } from '../model/lyrics';
 import { rubyOf } from '../model/ruby-segments';
+import type { SingingRules } from '../phonetics/mora-splitter';
 import type { EditorSession } from '../session/editor-session';
 import { Button } from '../ui/Button';
 import { Switch } from '../ui/choices';
@@ -19,11 +20,11 @@ export function FullTextQuickEdit(props: {
   session: EditorSession;
   branchId: string;
   lines: readonly EditorLine[];
-  mergeLongAndNasalInKanji: boolean;
+  singing: SingingRules;
   onDone: () => void;
   onCancel: () => void;
 }) {
-  const { session, branchId, lines, mergeLongAndNasalInKanji, onDone, onCancel } = props;
+  const { session, branchId, lines, singing, onDone, onCancel } = props;
   const [inlineRuby, setInlineRuby] = useState(false);
   const [draft, setDraft] = useState(() => serializeBranchText(lines, false));
   const [busy, setBusy] = useState(false);
@@ -49,9 +50,9 @@ export function FullTextQuickEdit(props: {
     () =>
       computeFullTextDiff(lines, draft, {
         inlineRuby,
-        moraOptions: { mergeLongAndNasalInKanji, isKanjiBase: true },
+        moraOptions: { singing, isKanjiBase: true },
       }),
-    [lines, draft, inlineRuby, mergeLongAndNasalInKanji],
+    [lines, draft, inlineRuby, singing],
   );
 
   const hasInlineRubyDiff = useMemo(() => {

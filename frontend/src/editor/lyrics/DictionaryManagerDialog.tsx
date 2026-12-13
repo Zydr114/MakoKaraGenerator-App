@@ -29,7 +29,9 @@ import { Icon } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
 import { Tabs } from '../ui/Tabs';
 
-type DictDialogTab = 'dictionary' | 'userDict';
+import { clearEnglish, getEnglish, installEnglish } from '../phonetics/english';
+
+type DictDialogTab = 'dictionary' | 'userDict' | 'english';
 
 function formatBytes(bytes: number | undefined): string {
   if (!bytes || bytes <= 0) return '0 B';
@@ -74,6 +76,7 @@ function backendLabel(kind: DictCacheStatus['backend']): string {
  * - 第二个页签提供本地用户读音词典（最高优先级覆盖）CRUD 及 StrangeUtaGame / RL 格式导入导出。
  */
 export function DictionaryManagerDialog(props: {
+  englishPrompt: boolean;
   open: boolean;
   onClose: () => void;
   /** 首次因点击自动注音触发时传入的引导说明。 */
@@ -85,6 +88,21 @@ export function DictionaryManagerDialog(props: {
   readyActionLabel?: string | undefined;
 }) {
   const [tab, setTab] = useState<DictDialogTab>('dictionary');
+  const [englishReady, setEnglishReady] = useState(false);
+  const cmuInput = useRef<HTMLInputElement>(null);
+  async function updateEnglish(file?: File | 'remove') {
+    setBusy(true);
+    setError(null);
+    try {
+      if (file === 'remove') await clearEnglish();
+      else await installEnglish(file);
+      setEnglishReady(file !== 'remove');
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
   const [status, setStatus] = useState<DictCacheStatus>({ installed: false, backend: 'none' });
   const [loadingStatus, setLoadingStatus] = useState(false);
   const [progress, setProgress] = useState<DictDownloadProgress | null>(null);
@@ -118,11 +136,15 @@ export function DictionaryManagerDialog(props: {
   useEffect(() => {
     if (!props.open) return;
     setError(null);
-    setTab('dictionary');
+    setTab(props.englishPrompt ? 'english' : 'dictionary');
     setUserEntries(loadUserDictionary());
     setMirrorUrl(loadTimingPreferences().dictMirrorUrl);
     void refreshStatus();
-  }, [props.open, refreshStatus]);
+  }, [props.open, props.englishPrompt, refreshStatus]);
+
+  useEffect(() => {
+    if (tab === 'english' && props.open) void getEnglish().then(d => setEnglishReady(!!d)).catch(err => setError(String(err)));
+  }, [tab, props.open]);
 
   const startDownload = async () => {
     if (busy) return;
@@ -203,15 +225,15 @@ export function DictionaryManagerDialog(props: {
     }
   };
 
-  // User dictionary handlers
-  const mergeOpt = loadTimingPreferences().mergeLongAndNasalInKanji;
-  const readingPreview = previewRomajiInput(readingInput, { mergeLongAndNasalInKanji: mergeOpt, isKanjiBase: true });
+  // User dictionary handlers (unified with current singing rules)
+  const singingRules = loadTimingPreferences().singing;
+  const readingPreview = previewRomajiInput(readingInput, { singing: singingRules, isKanjiBase: true });
   const resolvedNewSegments = readingInput.trim()
     ? readingPreview.hasLatin
       ? readingPreview.kanaSegments
       : hasExplicitRubySeparator(readingInput)
         ? splitExplicitRubySegments(readingInput)
-        : splitJapaneseMora(readingInput, { mergeLongAndNasalInKanji: mergeOpt, isKanjiBase: true })
+        : splitJapaneseMora(readingInput, { singing: singingRules, isKanjiBase: true })
     : [];
 
   const addUserEntry = () => {
@@ -237,7 +259,7 @@ export function DictionaryManagerDialog(props: {
     if (!file) return;
     try {
       const text = await file.text();
-      const parsed = parseExternalUserDictionary(text, { mergeLongAndNasalInKanji: mergeOpt });
+      const parsed = parseExternalUserDictionary(text, { singing: singingRules });
       if (parsed.length === 0) {
         toast('文件里没有有效的词条');
         return;
@@ -272,11 +294,11 @@ export function DictionaryManagerDialog(props: {
         if (!busy) props.onClose();
       }}
       dismissable={!busy}
-      title="日语注音词典管理"
-      description={props.promptReason ?? '管理日语自动注音使用的离线词典和自定义读音。'}
+      title="发音词典管理"
+      description={props.promptReason ?? '日语自动注音与英文音节切分'}
       className="dict-manager-dialog"
       actions={
-        status.installed && props.onReadyAction ? (
+        (props.englishPrompt ? englishReady : status.installed) && props.onReadyAction ? (
           <>
             <Button variant="text" onPress={props.onClose}>
               关闭
@@ -294,7 +316,7 @@ export function DictionaryManagerDialog(props: {
           </>
         ) : (
           <Button variant="text" isDisabled={busy} onPress={props.onClose}>
-            {status.installed ? '关闭' : '暂不下载'}
+            {tab === 'english' || status.installed ? '关闭' : '暂不下载'}
           </Button>
         )
       }
@@ -343,20 +365,35 @@ export function DictionaryManagerDialog(props: {
         options={[
           {
             value: 'dictionary',
-            label: '离线分词词典',
+            label: '日语分词',
             icon: 'library_books',
             badge: status.installed ? '已就绪' : '未下载',
           },
           {
             value: 'userDict',
-            label: '用户读音词典',
+            label: '自定义读音',
             icon: 'translate',
             badge: userEntries.length > 0 ? String(userEntries.length) : undefined,
           },
+          { value: 'english', label: '英文发音' },
         ]}
       >
         {(activeTab) =>
-          activeTab === 'dictionary' ? (
+          activeTab === 'english' ? (
+            <div className="dict-tab-body">
+              <strong>CMUdict · {englishReady ? '已就绪' : '未安装'}</strong>
+              <p>Carnegie Mellon University · 美式英语 · 约 3.5 MB</p>
+              <input hidden type="file" ref={cmuInput} accept=".dict,.txt" onChange={e => {
+                const file = e.target.files?.[0];
+                if (file) void updateEnglish(file);
+                e.target.value = '';
+              }} />
+              <Button icon="download" isDisabled={busy} onPress={() => void updateEnglish()}>下载 CMUdict</Button>
+              <Button icon="upload_file" variant="outlined" isDisabled={busy} onPress={() => cmuInput.current?.click()}>导入 cmudict.dict</Button>
+              {englishReady && <Button variant="text" isDisabled={busy} onPress={() => void updateEnglish('remove')}>清除英文词典</Button>}
+              {error && <p role="alert">{error}</p>}
+            </div>
+          ) : activeTab === 'dictionary' ? (
             <div className="dict-tab-body">
               {status.installed ? (
                 <div className="dict-card installed">

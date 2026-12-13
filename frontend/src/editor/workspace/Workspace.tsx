@@ -15,15 +15,12 @@ import { ResplitBranchDialog } from '../lyrics/ResplitDialogs';
 import { RubyInlinePopover, type RubyPopoverAnchor } from '../lyrics/RubyInlinePopover';
 import {
   collectBranchBeats,
-  computeMonotonicStrikeUs,
-  findBeatIndexForSelection,
   firstBeatSelectionForLine,
   lineHasAnyTiming,
   resolveTimingKeyAction,
-  sameBeatTarget,
   stepBranchBeat,
+  timingSelection,
   stepContentToken,
-  type BeatItem,
   type LyricsWorkMode,
 } from '../lyrics/timing-keymap';
 import '../lyrics/lyrics-stage.css';
@@ -35,9 +32,18 @@ import { graphemes } from '../model/token-segments';
 import { isContentToken } from '../model/token-semantics';
 import type { OrchestrationStore } from '../orchestration/orchestration-store';
 import { defaultJapaneseDictStore, type DictCacheStatus } from '../phonetics/dict-store';
-import { buildFuriganaRubyEdits, buildLineFuriganaPlan, defaultJapaneseFuriganaService, matchesFuriganaTokens } from '../phonetics/japanese-furigana';
+import { defaultJapaneseFuriganaService, partitionByUserDictionary } from '../phonetics/japanese-furigana';
+import { annotateDetailed, type UnannotatedSpot } from '../phonetics/annotate';
+import { getEnglish, splitPronunciation } from '../phonetics/english';
 import { splitJapaneseMora } from '../phonetics/mora-splitter';
-import { loadTimingPreferences, updateTimingPreferences, type TimingPreferences } from '../phonetics/timing-preferences';
+import {
+  applyTagOffsetUs,
+  loadLanguageOverrides,
+  loadTimingPreferences,
+  saveLanguageOverrides,
+  updateTimingPreferences,
+  type TimingPreferences,
+} from '../phonetics/timing-preferences';
 import { loadUserDictionary } from '../phonetics/user-dictionary';
 import type { EditorSession } from '../session/editor-session';
 import { Timeline, type RubyTimeEdit, type TokenTimeEdit } from '../timeline/Timeline';
@@ -47,10 +53,9 @@ import { useObservable } from '../ui/hooks';
 import { StatusBar } from './StatusBar';
 import { WorkLayout } from './WorkLayout';
 
-interface StrikeHistoryEntry {
-  struck: BeatItem;
-  prevOpen: LyricBeatTarget | null;
-}
+import { BeatRecorder, type RecoveringState } from '../lyrics/beat-recorder';
+import { TapFeedback } from '../audio/tap-feedback';
+import { AnalysisRun, readingText, type Language } from '../phonetics/singing';
 
 /**
  * 歌词页（Phase 3 重构）：
@@ -78,28 +83,50 @@ export function Workspace(props: {
   const [loopLine, setLoopLine] = useState(false);
   const [prefs, setPrefs] = useState<TimingPreferences>(() => loadTimingPreferences());
   const [dictStatus, setDictStatus] = useState<DictCacheStatus>({ installed: false, backend: 'none' });
+  const [englishPrompt, setEnglishPrompt] = useState(false);
   const [dictDialogOpen, setDictDialogOpen] = useState(false);
   const [dictPromptReason, setDictPromptReason] = useState<string | undefined>(undefined);
-  const [pendingFuriganaScope, setPendingFuriganaScope] = useState<'line' | 'branch' | null>(null);
+  const [pendingAction, setPendingAction] = useState<{ kind: 'prepare' | 'furigana' | 'split'; scope: 'line' | 'branch' } | null>(null);
+  const [unannotatedSpots, setUnannotatedSpots] = useState<UnannotatedSpot[]>([]);
+  const unannotatedIdxRef = useRef(0);
   const [furiganaBusy, setFuriganaBusy] = useState(false);
   const furiganaLock = useRef(false);
+  const langProjectKey = state.summary.name || session.projectSessionId;
+  const [languages, setLanguages] = useState<Record<string, Language>>(() => loadLanguageOverrides(langProjectKey));
+  useEffect(() => {
+    setLanguages(loadLanguageOverrides(langProjectKey));
+  }, [langProjectKey]);
+  const handleLanguageChange = useCallback(
+    (key: string, value: Language) => {
+      setLanguages((prev) => {
+        const next = { ...prev };
+        if (value === 'auto') delete next[key];
+        else next[key] = value;
+        saveLanguageOverrides(langProjectKey, next);
+        return next;
+      });
+    },
+    [langProjectKey],
+  );
   const [rubyAnchor, setRubyAnchor] = useState<RubyPopoverAnchor | null>(null);
   const [inlineEditingLineId, setInlineEditingLineId] = useState<string | null>(null);
   const [tokenMenuOpen, setTokenMenuOpen] = useState(false);
   const [resplitBranchOpen, setResplitBranchOpen] = useState(false);
 
-  // Blind-tapping live beat state (mirrored to refs for zero-latency alternating J/K taps).
   const [openBeat, setOpenBeat] = useState<LyricBeatTarget | null>(null);
-  const openBeatRef = useRef<LyricBeatTarget | null>(null);
-  const lastStrikeUsRef = useRef<number | null>(null);
-  const strikeHistoryRef = useRef<StrikeHistoryEntry[]>([]);
+  const [recovering, setRecovering] = useState<RecoveringState | null>(null);
   const stageRootRef = useRef<HTMLDivElement | null>(null);
-
-  const clearOpenBeat = useCallback(() => {
-    openBeatRef.current = null;
-    lastStrikeUsRef.current = null;
-    setOpenBeat(null);
-  }, []);
+  const recorder = useMemo(() => new BeatRecorder(session, setOpenBeat, setRecovering), [session]);
+  const clearOpenBeat = recorder.clear;
+  const feedback = useMemo(() => new TapFeedback(), []);
+  useEffect(() => {
+    if (prefs.sound) feedback.prepare();
+    return () => feedback.dispose();
+  }, [feedback, prefs.sound]);
+  useEffect(() => {
+    const unsubscribe = session.state$.subscribe(recorder.observe);
+    return () => { unsubscribe(); recorder.reset(); };
+  }, [session, recorder]);
 
   const handleModeChange = useCallback(
     (next: LyricsWorkMode) => {
@@ -131,13 +158,36 @@ export function Workspace(props: {
   // Clear live tapping & popovers on branch switch.
   useEffect(() => {
     clearOpenBeat();
-    strikeHistoryRef.current = [];
+    recorder.reset();
     setRubyAnchor(null);
     setInlineEditingLineId(null);
     setTokenMenuOpen(false);
+    setUnannotatedSpots([]);
+    unannotatedIdxRef.current = 0;
   }, [state.branchId, clearOpenBeat]);
 
   const selectedLineIndex = state.selection ? state.lines.findIndex((l) => l.id === state.selection!.lineId) : -1;
+
+  // Remove resolved spots automatically when the user manually adds ruby via F2.
+  const activeUnannotatedSpots = useMemo(() => {
+    if (unannotatedSpots.length === 0) return unannotatedSpots;
+    const byLine = new Map(state.lines.map((l) => [l.id, l]));
+    return unannotatedSpots.filter((spot) => {
+      const line = byLine.get(spot.lineId);
+      if (!line) return false;
+      if (spot.tokenId) return !rubyOf(line, spot.tokenId)?.segments.length;
+      return true;
+    });
+  }, [state.lines, unannotatedSpots]);
+
+  const unannotatedTokenIds = useMemo(() => {
+    if (activeUnannotatedSpots.length === 0) return undefined;
+    const ids = new Set<string>();
+    for (const s of activeUnannotatedSpots) {
+      if (s.tokenId) ids.add(s.tokenId);
+    }
+    return ids.size > 0 ? ids : undefined;
+  }, [activeUnannotatedSpots]);
   const selectedLine = selectedLineIndex >= 0 ? state.lines[selectedLineIndex] : undefined;
 
   // Timeline reference tracks (translations or primary reference).
@@ -155,8 +205,11 @@ export function Workspace(props: {
   useEffect(() => {
     if (!state.selection && state.lines[0]) {
       session.select(firstBeatSelectionForLine(state.lines[0]));
+    } else if (mode === 'timing' && state.selection && selectedLine) {
+      const beat = timingSelection(selectedLine, state.selection);
+      if (beat.segmentId !== state.selection.segmentId) session.select(beat);
     }
-  }, [session, state.selection, state.lines]);
+  }, [session, state.selection, state.lines, selectedLine, mode]);
 
   // Loop current line when toggle is enabled.
   useEffect(() => {
@@ -211,92 +264,245 @@ export function Workspace(props: {
     [rubyAnchor, session],
   );
 
-  // Japanese Auto-Furigana pipeline (checks NAIST-jdic OPFS cache first; prompts download if absent).
-  const runAutoFurigana = useCallback(
+  const jumpToUnannotated = useCallback(
+    (spots: readonly UnannotatedSpot[], explicitIndex?: number) => {
+      if (spots.length === 0) return;
+      const idx = explicitIndex !== undefined ? explicitIndex % spots.length : unannotatedIdxRef.current % spots.length;
+      unannotatedIdxRef.current = (idx + 1) % spots.length;
+      const spot = spots[idx]!;
+      clearOpenBeat();
+      const line = session.state.lines.find((l) => l.id === spot.lineId);
+      const tokenId = spot.tokenId ?? line?.tokens.find((t) => t.text.includes(spot.surface))?.id;
+      const sel: Selection = tokenId ? { lineId: spot.lineId, tokenId } : { lineId: spot.lineId };
+      session.select(mode === 'timing' && line ? timingSelection(line, sel) : sel);
+      const reasonText =
+        spot.reason === 'simplified'
+          ? '疑似简体汉字，建议改为日语汉字或按 F2 补注'
+          : spot.reason === 'timed-mismatch'
+            ? '该行已有计时且词元边界不同，按 F2 手动补注'
+            : '词典未收录或有多种读法，按 F2 手动补注';
+      toast(`第 ${spot.lineIndex + 1} 行「${spot.surface}」：${reasonText}`);
+    },
+    [clearOpenBeat, mode, session],
+  );
+
+  const maskLinesForJapanese = useCallback(
+    (run: AnalysisRun, targetLines: readonly EditorLine[], dictionary: ReturnType<typeof loadUserDictionary>) => {
+      const context = session.state.branches?.find((b) => b.id === run.branch)?.language;
+      return targetLines.map((line) => {
+        const masked = readingText(
+          line.text,
+          [
+            languages[`line:${run.branch}:${line.id}`] ?? 'auto',
+            languages[`branch:${run.branch}`] ?? 'auto',
+            languages.project ?? 'auto',
+          ],
+          context,
+        );
+        let pos = 0;
+        return partitionByUserDictionary(line.text, dictionary)
+          .map((part) => {
+            const start = pos;
+            pos += part.text.length;
+            return part.userEntry ? part.text : masked.slice(start, pos);
+          })
+          .join('');
+      });
+    },
+    [languages, session],
+  );
+
+  const restoreAnalyzedLines = (
+    targetLines: readonly EditorLine[],
+    maskedTexts: readonly string[],
+    analyzed: Awaited<ReturnType<typeof defaultJapaneseFuriganaService.analyzeLinesDetailed>>,
+  ) => {
+    const spans = analyzed.map((entry, i) => {
+      const original = targetLines[i]!.text;
+      if (entry.spans.map((s) => s.surface).join('') !== maskedTexts[i]) return [];
+      let pos = 0;
+      return entry.spans.map((span) => {
+        const surface = original.slice(pos, pos + span.surface.length);
+        pos += span.surface.length;
+        return { ...span, surface };
+      });
+    });
+    const morphemeSurfaces = analyzed.map((entry, i) => {
+      const original = targetLines[i]!.text;
+      if (entry.morphemeSurfaces.join('') !== maskedTexts[i]) return undefined;
+      let pos = 0;
+      return entry.morphemeSurfaces.map((s) => {
+        const surface = original.slice(pos, pos + s.length);
+        pos += s.length;
+        return surface;
+      });
+    });
+    return { spans, morphemeSurfaces };
+  };
+
+  const runSmartSplit = useCallback(
     async (scope: 'line' | 'branch') => {
       if (furiganaLock.current) return;
       furiganaLock.current = true;
       setFuriganaBusy(true);
-      const { branchId, lines, selection } = session.state;
       try {
-        const currentStatus = await defaultJapaneseDictStore.getStatus();
-        setDictStatus(currentStatus);
-        if (!currentStatus.installed) {
-          setPendingFuriganaScope(scope);
-          setDictPromptReason('日语自动注音需要离线词典 NAIST-jdic（约 14~16 MB），下载或从本地导入后即可使用。');
+        if (session.state.linesRevision !== session.latestRevision) await session.refresh();
+        const run = new AnalysisRun(session, scope);
+        const needEng = prefs.englishSyllables && run.lines.some((l) => /\p{Script=Latin}/u.test(l.text));
+        const dict = needEng ? await getEnglish() : undefined;
+        if (needEng && !dict) {
+          setPendingAction({ kind: 'split', scope });
+          setEnglishPrompt(true);
+          setDictPromptReason('英文按音节切分需要 CMUdict。当前歌词未改动，安装后请继续切分。');
           setDictDialogOpen(true);
           return;
         }
-
-        const nonEmpty = lines.filter((line) => (scope === 'branch' || line.id === selection?.lineId) && line.text.trim().length > 0);
-        if (nonEmpty.length === 0) {
-          toast('没有可注音的歌词');
-          return;
+        // When NAIST-jdic is installed, use morpheme boundaries so kana splitting never glues across words.
+        let morphemesByLineId: Map<string, readonly string[]> | undefined;
+        if (run.lines.some((l) => /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(l.text))) {
+          const status = await defaultJapaneseDictStore.getStatus();
+          setDictStatus(status);
+          if (status.installed) {
+            const dictionary = loadUserDictionary();
+            const texts = run.lines.map((l) => l.text);
+            const analyzed = await defaultJapaneseFuriganaService.analyzeLinesDetailed(texts, {
+              singing: prefs.singing,
+              userDictionary: dictionary,
+            });
+            morphemesByLineId = new Map();
+            analyzed.forEach((entry, i) => {
+              const line = run.lines[i]!;
+              if (entry.morphemeSurfaces.join('') === line.text) {
+                morphemesByLineId!.set(line.id, entry.morphemeSurfaces);
+              }
+            });
+          }
         }
-
-        const currentPrefs = loadTimingPreferences();
-        const userDictionary = loadUserDictionary();
-        const spansPerLine = await defaultJapaneseFuriganaService.analyzeLines(
-          nonEmpty.map((l) => l.text),
-          {
-            mergeLongAndNasalInKanji: currentPrefs.mergeLongAndNasalInKanji,
-            userDictionary,
-          },
+        const edits = run.split(prefs, dict && ((word) => splitPronunciation(word, dict)), morphemesByLineId);
+        const done = await run.write(edits);
+        toast(
+          done > 0
+            ? `已切分 ${done} 行${run.skipped > 0 ? `，跳过已计时 ${run.skipped} 行` : ''}${done < edits.length ? '，未完成部分请核对' : ''}`
+            : run.skipped > 0
+              ? `未改动，跳过已计时 ${run.skipped} 行`
+              : '切分已是最新，无需改动',
         );
-
-        const plans = nonEmpty.map((line, i) => ({ line, plan: buildLineFuriganaPlan(spansPerLine[i] ?? []) }));
-
-        // Step 1: resplit any line whose compound kanji token boundaries changed (e.g. 二 + 人 -> 二人).
-        const resplitEdits: Extract<ProjectEditCommand, { type: 'lyrics.resplitLine' }>[] = [];
-        if (session.state.linesRevision !== session.latestRevision) await session.refresh();
-        if (session.state.linesRevision !== session.latestRevision) return;
-        if (session.supportsCommand('lyrics.resplitLine')) {
-          const currentById = new Map(session.linesOf(branchId).map((line) => [line.id, line]));
-          for (const { line, plan } of plans) {
-            if (plan.rubyByTokenIndex.size === 0) continue;
-            if (plan.tokenTexts.join('') !== line.text) continue;
-            const current = currentById.get(line.id);
-            if (current?.text === line.text && !matchesFuriganaTokens(current, plan)) {
-              resplitEdits.push({
-                type: 'lyrics.resplitLine',
-                target: { branchId, lineId: line.id },
-                segments: plan.tokenTexts,
-                estimateTimes: false,
-              });
-            }
-          }
-        }
-
-        const rejectedResplits = new Set<string>();
-        if (resplitEdits.length > 0) {
-          const { applied } = await session.applyEdits(resplitEdits);
-          for (const edit of resplitEdits.slice(applied)) rejectedResplits.add(edit.target.lineId);
-          await session.refresh();
-          if (session.state.linesRevision !== session.latestRevision) return;
-        }
-
-        // Step 2: apply non-destructive ruby segments in one undoable batch.
-        const rubyEdits = buildFuriganaRubyEdits(plans, session.linesOf(branchId), rejectedResplits);
-
-        if (rubyEdits.length === 0) {
-          if (rejectedResplits.size === 0) toast('注音已是最新');
-        } else {
-          const res = await session.applyEdits(rubyEdits);
-          if (res.applied > 0) {
-            const updatedLines = new Set(rubyEdits.slice(0, res.applied).map((edit) => edit.target.lineId));
-            toast(`已为 ${updatedLines.size} 行添加 ${res.applied} 处注音`, { label: '撤销', run: props.onUndo });
-          }
-        }
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        session.notify({ level: 'error', message: `日语自动注音失败：${message}` });
+        session.notify({ level: 'warning', message: String(err) });
       } finally {
         furiganaLock.current = false;
         setFuriganaBusy(false);
       }
     },
-    [session, props.onUndo],
+    [prefs, session],
   );
+
+  // Unified one-click「切分并注音」and「仅注音」pipeline (supports morphology-aware splitting + timed-line non-destructive ruby + diagnostics).
+  const runPhoneticsPipeline = useCallback(
+    async (kind: 'prepare' | 'furigana', scope: 'line' | 'branch') => {
+      if (furiganaLock.current) return;
+      furiganaLock.current = true;
+      setFuriganaBusy(true);
+      try {
+        if (session.state.linesRevision !== session.latestRevision) await session.refresh();
+        const run = new AnalysisRun(session, scope);
+        if (run.allLines.length === 0) {
+          toast('没有可处理的歌词行');
+          return;
+        }
+
+        const needEng = kind === 'prepare' && prefs.englishSyllables && run.lines.some((l) => /\p{Script=Latin}/u.test(l.text));
+        const englishDict = needEng ? await getEnglish() : undefined;
+        if (needEng && !englishDict) {
+          setPendingAction({ kind, scope });
+          setEnglishPrompt(true);
+          setDictPromptReason('英文按音节切分需要 CMUdict。安装完成后即可继续处理。');
+          setDictDialogOpen(true);
+          return;
+        }
+        const englishSplitter = englishDict ? (word: string) => splitPronunciation(word, englishDict) : undefined;
+
+        const dictionary = loadUserDictionary();
+        const untimedTexts = maskLinesForJapanese(run, run.lines, dictionary);
+        const timedTexts = maskLinesForJapanese(run, run.timedLines, dictionary);
+        const allTexts = [...untimedTexts, ...timedTexts];
+        const hasKanjiOrUserDict = allTexts.some(
+          (t) => /\p{Script=Han}/u.test(t) || dictionary.some((entry) => t.includes(entry.surface)),
+        );
+
+        const status = await defaultJapaneseDictStore.getStatus();
+        setDictStatus(status);
+
+        if (kind === 'furigana' && !hasKanjiOrUserDict) {
+          toast(`无可注音的日语汉字${run.skipped > 0 ? `（含已计时 ${run.skipped} 行）` : ''}`);
+          return;
+        }
+
+        if (hasKanjiOrUserDict && !status.installed) {
+          setPendingAction({ kind, scope });
+          setEnglishPrompt(false);
+          setDictPromptReason('日语注音与词界分析需要离线词典 NAIST-jdic（约 14~16 MB），下载或导入后即可自动继续。');
+          setDictDialogOpen(true);
+          return;
+        }
+
+        // Pure kana / English song in prepare mode when NAIST-jdic is not installed: run smart split directly.
+        if (kind === 'prepare' && !status.installed) {
+          const edits = run.split(prefs, englishSplitter);
+          const done = await run.write(edits);
+          setUnannotatedSpots([]);
+          toast(
+            done > 0
+              ? `已切分 ${done} 行${run.skipped > 0 ? `，跳过已计时 ${run.skipped} 行` : ''}`
+              : '切分已是最新，无需改动',
+          );
+          return;
+        }
+
+        const analyzedAll = await defaultJapaneseFuriganaService.analyzeLinesDetailed(allTexts, {
+          singing: prefs.singing,
+          userDictionary: dictionary,
+        });
+        const untimedRestored = restoreAnalyzedLines(run.lines, untimedTexts, analyzedAll.slice(0, run.lines.length));
+        const timedRestored = restoreAnalyzedLines(run.timedLines, timedTexts, analyzedAll.slice(run.lines.length));
+
+        const report = await annotateDetailed(run, untimedRestored.spans, {
+          ...(kind === 'prepare'
+            ? {
+                prepare: {
+                  prefs,
+                  ...(englishSplitter ? { english: englishSplitter } : {}),
+                  morphemeSurfaces: untimedRestored.morphemeSurfaces,
+                },
+              }
+            : {}),
+          ...(run.timedLines.length > 0 ? { timedSpans: timedRestored.spans } : {}),
+        });
+
+        setUnannotatedSpots(report.unannotatedSpots);
+        unannotatedIdxRef.current = 0;
+
+        if (report.unannotatedSpots.length > 0) {
+          toast(`${report.summary}（另有 ${report.unannotatedSpots.length} 处汉字未注音）`, {
+            label: '定位未注音',
+            run: () => jumpToUnannotated(report.unannotatedSpots, 0),
+          });
+        } else {
+          toast(report.summary);
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        session.notify({ level: 'error', message: `${kind === 'prepare' ? '切分并注音' : '日语自动注音'}失败：${message}` });
+      } finally {
+        furiganaLock.current = false;
+        setFuriganaBusy(false);
+      }
+    },
+    [jumpToUnannotated, maskLinesForJapanese, prefs, session],
+  );
+
+  const runPrepare = useCallback((scope: 'line' | 'branch') => runPhoneticsPipeline('prepare', scope), [runPhoneticsPipeline]);
+  const runAutoFurigana = useCallback((scope: 'line' | 'branch') => runPhoneticsPipeline('furigana', scope), [runPhoneticsPipeline]);
 
   // Fill missing content token times on selected line evenly within untimed gaps.
   const handleFillMissingTimes = useCallback(async () => {
@@ -351,7 +557,7 @@ export function Workspace(props: {
     async (line: EditorLine, keepLineTime: boolean) => {
       const lineNum = session.state.lines.findIndex((l) => l.id === line.id) + 1;
       clearOpenBeat();
-      strikeHistoryRef.current = [];
+      recorder.reset();
 
       if (session.supportsCommand('lyrics.clearLineTiming')) {
         const res = await session.command({
@@ -411,7 +617,7 @@ export function Workspace(props: {
     if (!ok) return;
 
     clearOpenBeat();
-    strikeHistoryRef.current = [];
+    recorder.reset();
     const res = await session.command({ type: 'lyrics.clearBranchTiming', branchId });
     if (res?.changed) {
       if (lines[0]) session.select(firstBeatSelectionForLine(lines[0]));
@@ -421,14 +627,12 @@ export function Workspace(props: {
 
   // Mode M1 global keyboard state machine.
   useLyricsKeymap({
+    feedback,
     session,
     audio,
     mode,
     prefs,
-    openBeatRef,
-    lastStrikeUsRef,
-    strikeHistoryRef,
-    setOpenBeat,
+    recorder,
     clearOpenBeat,
     openRubyPopover,
     onInlineEditLine: setInlineEditingLineId,
@@ -496,9 +700,10 @@ export function Workspace(props: {
   const select = useCallback(
     (selection: Selection) => {
       clearOpenBeat();
-      session.select(selection);
+      const line = session.state.lines.find(l => l.id === selection.lineId);
+      session.select(mode === 'timing' && line ? timingSelection(line, selection) : selection);
     },
-    [session, clearOpenBeat],
+    [session, clearOpenBeat, mode],
   );
 
   // Resolve popover target line & token.
@@ -536,11 +741,19 @@ export function Workspace(props: {
             selectedLine={selectedLine}
             dictStatus={dictStatus}
             furiganaBusy={furiganaBusy}
+            feedback={feedback}
+            languages={languages}
+            onLanguage={handleLanguageChange}
+            onPrepare={(scope) => void runPrepare(scope)}
+            onSplit={(scope) => void runSmartSplit(scope)}
             prefs={prefs}
             onUpdatePrefs={handleUpdatePrefs}
             onAutoFurigana={(scope) => void runAutoFurigana(scope)}
+            unannotatedSpots={activeUnannotatedSpots}
+            onJumpNextUnannotated={() => jumpToUnannotated(activeUnannotatedSpots)}
+            onDismissUnannotated={() => setUnannotatedSpots([])}
             onOpenDictManager={() => {
-              setPendingFuriganaScope(null);
+              setPendingAction(null);
               setDictPromptReason(undefined);
               setDictDialogOpen(true);
             }}
@@ -560,7 +773,7 @@ export function Workspace(props: {
               session={session}
               branchId={state.branchId}
               lines={state.lines}
-              mergeLongAndNasalInKanji={prefs.mergeLongAndNasalInKanji}
+              singing={prefs.singing}
               onDone={() => handleModeChange('timing')}
               onCancel={() => handleModeChange(prevNonQuickMode)}
             />
@@ -573,6 +786,9 @@ export function Workspace(props: {
               scrollMode={prefs.scrollMode}
               stageFontSize={prefs.stageFontSize}
               openBeat={openBeat}
+              recovering={recovering}
+              unannotatedTokenIds={unannotatedTokenIds}
+              onSelect={select}
               inlineEditingLineId={inlineEditingLineId}
               onInlineEditLine={setInlineEditingLineId}
               tokenMenuOpen={tokenMenuOpen}
@@ -588,7 +804,7 @@ export function Workspace(props: {
             anchor={rubyAnchor}
             line={rubyLine}
             token={rubyToken}
-            mergeLongAndNasalInKanji={prefs.mergeLongAndNasalInKanji}
+            singing={prefs.singing}
             onCommit={commitRubySegments}
             onNavigateToken={navigateRubyPopover}
             onClose={() => setRubyAnchor(null)}
@@ -596,23 +812,37 @@ export function Workspace(props: {
 
           <DictionaryManagerDialog
             open={dictDialogOpen}
+            englishPrompt={englishPrompt}
             onClose={() => {
+              setEnglishPrompt(false);
               setDictDialogOpen(false);
-              setPendingFuriganaScope(null);
+              setPendingAction(null);
               setDictPromptReason(undefined);
             }}
             promptReason={dictPromptReason}
             onStatusChange={setDictStatus}
             onReadyAction={
-              pendingFuriganaScope
+              pendingAction
                 ? () => {
-                    const scope = pendingFuriganaScope;
-                    setPendingFuriganaScope(null);
-                    void runAutoFurigana(scope);
+                    const action = pendingAction;
+                    setPendingAction(null);
+                    if (action.kind === 'prepare') void runPrepare(action.scope);
+                    else if (action.kind === 'split') void runSmartSplit(action.scope);
+                    else void runAutoFurigana(action.scope);
                   }
                 : undefined
             }
-            readyActionLabel={pendingFuriganaScope === 'branch' ? '立即为整个来源注音' : '立即为当前行注音'}
+            readyActionLabel={
+              pendingAction?.kind === 'prepare'
+                ? pendingAction.scope === 'branch'
+                  ? '立即切分并注音（整个来源）'
+                  : '立即切分并注音（当前行）'
+                : pendingAction?.kind === 'split'
+                  ? '立即切分'
+                  : pendingAction?.scope === 'branch'
+                    ? '立即为整个来源注音'
+                    : '立即为当前行注音'
+            }
           />
 
           <ResplitBranchDialog session={session} branchId={state.branchId} open={resplitBranchOpen} onClose={() => setResplitBranchOpen(false)} />
@@ -666,14 +896,12 @@ export function Workspace(props: {
  * - 通用：Q/W 调速、Z/X 快退/快进、F2 原地注音浮窗、[ / ] 拆合注音拍点。
  */
 function useLyricsKeymap(options: {
+  feedback: TapFeedback;
   session: EditorSession;
   audio: AudioController | null;
   mode: LyricsWorkMode;
   prefs: TimingPreferences;
-  openBeatRef: React.MutableRefObject<LyricBeatTarget | null>;
-  lastStrikeUsRef: React.MutableRefObject<number | null>;
-  strikeHistoryRef: React.MutableRefObject<StrikeHistoryEntry[]>;
-  setOpenBeat: (target: LyricBeatTarget | null) => void;
+  recorder: BeatRecorder;
   clearOpenBeat: () => void;
   openRubyPopover: (lineId: string, tokenId: string, element: HTMLElement | null) => void;
   onInlineEditLine: (lineId: string | null) => void;
@@ -701,10 +929,7 @@ function useLyricsKeymap(options: {
         audio,
         mode,
         prefs,
-        openBeatRef,
-        lastStrikeUsRef,
-        strikeHistoryRef,
-        setOpenBeat,
+        recorder,
         clearOpenBeat,
         openRubyPopover,
         onInlineEditLine,
@@ -736,124 +961,25 @@ function useLyricsKeymap(options: {
       const intent = resolveTimingKeyAction(event, mode, prefs.keymapOverrides);
       if (!intent) return;
 
-      const { lines, selection, branchId } = session.state;
+      const { lines, selection } = session.state;
 
       switch (intent.kind) {
-        case 'strikeBeat': {
+        case 'strikeBeat':
+        case 'closeBeat': {
           event.preventDefault();
+          if (event.repeat) return;
           if (!audio) {
             session.notify({ level: 'warning', message: '请先加载音频后再打轴。' });
             return;
           }
-          const beats = collectBranchBeats(lines);
-          const idx = findBeatIndexForSelection(beats, selection);
-          const beat = idx >= 0 ? beats[idx] : undefined;
-          if (!beat) return;
-
-          const prevLastStrikeUs = lastStrikeUsRef.current;
-          const prevSelection = selection;
-          const playheadUs = computeMonotonicStrikeUs(audio.playheadUs(), prefs.tagOffsetMs, prevLastStrikeUs);
-          lastStrikeUsRef.current = playheadUs;
-
-          const prevOpen = openBeatRef.current;
-          const closeTarget = prevOpen && !sameBeatTarget(prevOpen, beat.target) ? prevOpen : null;
-
-          openBeatRef.current = beat.target;
-          setOpenBeat(beat.target);
-          strikeHistoryRef.current.push({ struck: beat, prevOpen });
-          if (strikeHistoryRef.current.length > 200) strikeHistoryRef.current.shift();
-
-          // Advance cursor synchronously to next beat so rapid alternating J/K taps never wait on network RTT.
-          const nextBeat = beats[idx + 1];
-          session.select(nextBeat ? nextBeat.selection : beat.selection);
-
-          if (session.supportsCommand('lyrics.strikeBeat')) {
-            void session
-              .command({
-                type: 'lyrics.strikeBeat',
-                branchId,
-                ...(closeTarget ? { closeTarget } : {}),
-                openTarget: beat.target,
-                playheadUs: toMicros(playheadUs),
-              })
-              .then((res) => {
-                if (!res) {
-                  // Roll back optimistic state when backend rejects (e.g. conflict with existing stale timestamps).
-                  if (openBeatRef.current && sameBeatTarget(openBeatRef.current, beat.target)) {
-                    openBeatRef.current = prevOpen;
-                    setOpenBeat(prevOpen);
-                    lastStrikeUsRef.current = prevLastStrikeUs;
-                  }
-                  const top = strikeHistoryRef.current[strikeHistoryRef.current.length - 1];
-                  if (top && sameBeatTarget(top.struck.target, beat.target)) {
-                    strikeHistoryRef.current.pop();
-                  }
-                  session.select(prevSelection ?? beat.selection);
-                  const targetLine = session.state.lines.find((l) => l.id === beat.lineId);
-                  if (targetLine && lineHasAnyTiming(targetLine)) {
-                    toast('本行已有时间，不能直接覆盖', {
-                      label: '清除本行并重打',
-                      run: () => void latest.current.onClearLineTiming(targetLine, false),
-                    });
-                  }
-                  return;
-                }
-                if (res.timingResult?.closeGuardApplied) {
-                  toast('上一句没有按 L 收尾，已自动截断（虚线），可在波形上微调');
-                }
-              });
-          } else if (session.supportsCommand('lyrics.stampTokenStart')) {
-            void session.command({
-              type: 'lyrics.stampTokenStart',
-              target: { branchId: beat.target.branchId, lineId: beat.target.lineId, tokenId: beat.target.tokenId },
-              playheadUs: toMicros(playheadUs),
-            });
-          }
+          const time = applyTagOffsetUs(audio.keyTimeUs(event.timeStamp), prefs.tagOffsetMs, audio.audibleRate || audio.state.rate);
+          const kind = intent.kind === 'strikeBeat' ? 'strike' : 'close';
+          if (recorder.tap(kind, time) && prefs.sound) latest.current.feedback.play(prefs[kind], prefs.volume);
           return;
         }
-
-        case 'closeBeat': {
-          event.preventDefault();
-          if (!audio) return;
-          const beats = collectBranchBeats(lines);
-          let target = openBeatRef.current;
-          if (!target) {
-            const idx = findBeatIndexForSelection(beats, selection);
-            target = idx >= 0 ? beats[idx]!.target : null;
-          }
-          if (!target) return;
-
-          const playheadUs = computeMonotonicStrikeUs(audio.playheadUs(), prefs.tagOffsetMs, lastStrikeUsRef.current);
-          clearOpenBeat();
-
-          if (session.supportsCommand('lyrics.closeBeat')) {
-            void session.command({
-              type: 'lyrics.closeBeat',
-              target,
-              playheadUs: toMicros(playheadUs),
-            });
-          } else if (session.supportsCommand('lyrics.stampTokenEnd')) {
-            void session.command({
-              type: 'lyrics.stampTokenEnd',
-              target: { branchId: target.branchId, lineId: target.lineId, tokenId: target.tokenId },
-              playheadUs: toMicros(playheadUs),
-            });
-          }
-          return;
-        }
-
         case 'undoBeat': {
           event.preventDefault();
-          const popped = strikeHistoryRef.current.pop();
-          clearOpenBeat();
-          latest.current.onUndo();
-          if (popped) {
-            session.select(popped.struck.selection);
-          } else {
-            const beats = collectBranchBeats(lines);
-            const prev = stepBranchBeat(beats, selection, -1);
-            if (prev) session.select(prev.selection);
-          }
+          if (!event.repeat) void recorder.undo(audio, prefs.replayLeadMs);
           return;
         }
 
@@ -884,7 +1010,7 @@ function useLyricsKeymap(options: {
           const line = lines.find((l) => l.id === selection.lineId);
           if (!line) return;
           const seg = selection.segmentId ? selectedSegment(line, selection) : undefined;
-          if (seg && session.supportsCommand('lyrics.clearRubySegmentTime')) {
+          if (seg && (seg.ruby.segments.length > 1 || seg.segment.time.startUs !== undefined) && session.supportsCommand('lyrics.clearRubySegmentTime')) {
             void session.command({
               type: 'lyrics.clearRubySegmentTime',
               target: segmentTarget(line, seg.ruby, seg.segment.id),

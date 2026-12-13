@@ -195,6 +195,7 @@ export class MemoryDictStorage implements DictStorageBackend {
 }
 
 class OpfsDictStorage implements DictStorageBackend {
+  constructor(private pack: string) {}
   readonly kind: DictStorageKind = 'opfs';
 
   private async getPackDir(create: boolean): Promise<FileSystemDirectoryHandle | null> {
@@ -205,7 +206,7 @@ class OpfsDictStorage implements DictStorageBackend {
     try {
       const root = await nav.storage.getDirectory();
       const parent = await root.getDirectoryHandle(OPFS_DIR_ROOT, { create });
-      return await parent.getDirectoryHandle(OPFS_DIR_PACK, { create });
+      return await parent.getDirectoryHandle(this.pack, { create });
     } catch {
       return null;
     }
@@ -245,7 +246,7 @@ class OpfsDictStorage implements DictStorageBackend {
     try {
       const root = await nav.storage.getDirectory();
       const parent = await root.getDirectoryHandle(OPFS_DIR_ROOT, { create: false });
-      await parent.removeEntry(OPFS_DIR_PACK, { recursive: true });
+      await parent.removeEntry(this.pack, { recursive: true });
     } catch {
       // Already absent.
     }
@@ -253,11 +254,12 @@ class OpfsDictStorage implements DictStorageBackend {
 }
 
 class IndexedDbDictStorage implements DictStorageBackend {
+  constructor(private database: string) {}
   readonly kind: DictStorageKind = 'indexeddb';
 
   private openDb(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
-      const req = globalThis.indexedDB.open(IDB_DB_NAME, 1);
+      const req = globalThis.indexedDB.open(this.database, 1);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(IDB_STORE_NAME)) {
@@ -319,7 +321,7 @@ class IndexedDbDictStorage implements DictStorageBackend {
   }
 }
 
-export async function createDefaultDictStorage(): Promise<DictStorageBackend> {
+export async function createDefaultDictStorage(pack = OPFS_DIR_PACK): Promise<DictStorageBackend> {
   // Prefer OPFS in browsers and Electron (zero-RAM-resident large file persistence).
   const nav = globalThis.navigator as
     | (Navigator & { storage?: { getDirectory?: () => Promise<FileSystemDirectoryHandle> } })
@@ -327,13 +329,13 @@ export async function createDefaultDictStorage(): Promise<DictStorageBackend> {
   if (nav?.storage?.getDirectory) {
     try {
       const root = await nav.storage.getDirectory();
-      if (root) return new OpfsDictStorage();
+      if (root) return new OpfsDictStorage(pack);
     } catch {
       // Fall through to IndexedDB.
     }
   }
   if (typeof globalThis !== 'undefined' && 'indexedDB' in globalThis && globalThis.indexedDB) {
-    return new IndexedDbDictStorage();
+    return new IndexedDbDictStorage(pack === OPFS_DIR_PACK ? IDB_DB_NAME : `${IDB_DB_NAME}-${pack}`);
   }
   return new MemoryDictStorage();
 }

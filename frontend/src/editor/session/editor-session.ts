@@ -88,6 +88,10 @@ const FAILURE_TEXT: Record<string, string> = {
 };
 
 export interface CommandOptions {
+  batchSize?: number;
+  onReceipt?: (receipt: ProjectCommandResponse) => void;
+  /** 在 FIFO 队列实际发送前检查，不允许把旧目标套用到更新的修订。 */
+  guard?: (revision: Revision) => boolean;
   /** 这条命令的 failureCode 说明；返回 undefined 时用通用说明。 */
   failureText?: (failureCode: string) => string | undefined;
 }
@@ -472,7 +476,8 @@ export class EditorSession {
     const selectionVersion = this.selectionVersion;
     this.patch({ pendingCommands: this.state.pendingCommands + 1 });
     try {
-      const response = await this.client.projects.command(this.projectSessionId, command);
+      const response = await this.client.projects.command(this.projectSessionId, command,
+        options?.guard ? rev => !this.disposed && options.guard!(rev) : undefined);
       this.writeSummary({
         ...this.state.summary,
         projectRevision: response.projectRevision,
@@ -509,12 +514,13 @@ export class EditorSession {
    * 某一批被拒绝或结果未知就停下（原因已在 notice 里），返回已经提交的修改条数与批数。
    */
   async applyEdits(edits: readonly ProjectEditCommand[], options?: CommandOptions): Promise<{ applied: number; batches: number; total: number }> {
-    const batches = editBatches(edits);
+    const batches = editBatches(edits, options?.batchSize);
     let applied = 0;
     let done = 0;
     for (const batch of batches) {
       const response = await this.command({ type: 'project.applyEdits', edits: batch }, options);
       if (!response) break;
+      options?.onReceipt?.(response);
       applied += batch.length;
       done++;
     }
@@ -539,8 +545,8 @@ export class EditorSession {
     return this.command({ type: 'audio.analysis.apply', analysisJobId: job.jobId });
   }
 
-  undo(): Promise<ProjectCommandResponse | undefined> {
-    return this.command({ type: 'history.undo' });
+  undo(options?: CommandOptions): Promise<ProjectCommandResponse | undefined> {
+    return this.command({ type: 'history.undo' }, options);
   }
 
   redo(): Promise<ProjectCommandResponse | undefined> {

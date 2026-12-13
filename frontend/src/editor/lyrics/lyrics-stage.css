@@ -57,8 +57,22 @@
   padding: 14px;
 }
 
+.timing-calibration, .timing-calibration details[open] {
+  display: grid;
+  gap: 12px;
+}
+.timing-calibration summary, .lt-prefs-dialog summary { cursor: pointer; }
+.timing-calibration progress { width: 100%; }
+.timing-calibration .lt-fs-presets { flex-wrap: wrap; }
+.calibration-meter { display: flex; gap: 8px; }
+.calibration-meter span { flex: 1; height: 12px; background: currentColor; opacity: .12; }
+.calibration-meter span[data-lit=true] { opacity: 1; background: var(--primary); }
+
 .lt-prefs-dialog {
-  width: 312px;
+  width: min(312px, calc(100vw - 56px));
+  max-height: min(75vh, 620px);
+  overflow-y: auto;
+  padding: 3px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -351,6 +365,30 @@
   cursor: pointer;
 }
 
+/* 相邻拉丁词元之间没有歌词空白时，打轴模式连写自然，编辑模式显示淡虚线以显露音节切点。 */
+.stage-tok.is-latin:has(+ .stage-tok.is-latin) {
+  padding-right: 0;
+  margin-right: -8px;
+}
+.stage-tok.is-latin + .stage-tok.is-latin { padding-left: 0; }
+.stage-tok.is-latin .st-base { letter-spacing: 0; }
+
+.lyrics-stage-shell.mode-edit .stage-tok.is-latin:has(+ .stage-tok.is-latin) {
+  padding-right: 2px;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.lyrics-stage-shell.mode-edit .stage-tok.is-latin + .stage-tok.is-latin {
+  padding-left: 2px;
+  border-left: 1px dashed color-mix(in srgb, var(--primary) 48%, transparent);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.stage-tok.is-unannotated-flag {
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--warn) 78%, transparent);
+}
+
 .stage-tok.kind-content:hover {
   background: color-mix(in srgb, var(--stage-ink) 7%, transparent);
 }
@@ -564,7 +602,8 @@
 
 .st-dot.dot-closed {
   color: var(--ok);
-  font-size: 11.5px;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .st-dot.dot-estimated {
@@ -743,6 +782,27 @@
 .sf-live-pill.is-live {
   background: color-mix(in srgb, var(--error) 14%, transparent);
   color: var(--stage-ink);
+}
+
+.sf-live-pill.is-recovering {
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  color: var(--stage-ink);
+}
+
+.sf-recover-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+  flex: none;
+}
+
+.sf-live-pill.is-recovering:has([data-rec-state='ready']) {
+  background: color-mix(in srgb, var(--ok) 18%, transparent);
+}
+
+.sf-live-pill.is-recovering:has([data-rec-state='ready']) .sf-recover-dot {
+  background: var(--ok);
 }
 
 .sf-live-dot {

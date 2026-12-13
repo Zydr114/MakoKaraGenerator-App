@@ -7,16 +7,21 @@ import { isTimed, type EditorLine } from '../model/lyrics';
 import type { OrchestrationModel } from '../model/orchestration';
 import type { ApplicationIndex } from '../model/preset-applications';
 import type { OrchestrationState, OrchestrationStore } from '../orchestration/orchestration-store';
+import type { UnannotatedSpot } from '../phonetics/annotate';
 import type { DictCacheStatus } from '../phonetics/dict-store';
 import type { ScrollMode, TimingPreferences } from '../phonetics/timing-preferences';
 import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
-import { Segmented, Switch } from '../ui/choices';
+import { Segmented, SliderField, Switch } from '../ui/choices';
+import { tones, type TapFeedback } from '../audio/tap-feedback';
 import { Dialog } from '../ui/Dialog';
 import { NumberField, Select, TextField } from '../ui/fields';
 import { useObservableSelector } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
-import { Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger } from '../ui/Menu';
+import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
+import type { Language } from '../phonetics/singing';
+import { PhoneticsPopover } from './PhoneticsPopover';
+import { TimingCalibration } from './TimingCalibration';
 import { toMicros } from '../model/time';
 import { lineHasAnyTiming, lineHasChildTiming, type LyricsWorkMode } from './timing-keymap';
 
@@ -51,9 +56,17 @@ export function LyricsToolbar(props: {
   selectedLine: EditorLine | undefined;
   dictStatus: DictCacheStatus;
   furiganaBusy: boolean;
+  languages: Record<string, Language>;
+  onLanguage: (key: string, value: Language) => void;
+  onPrepare: (scope: 'line' | 'branch') => void;
+  onSplit: (scope: 'line' | 'branch') => void;
   prefs: TimingPreferences;
+  feedback: TapFeedback;
   onUpdatePrefs: (patch: Partial<TimingPreferences>) => void;
   onAutoFurigana: (scope: 'line' | 'branch') => void;
+  unannotatedSpots: readonly UnannotatedSpot[];
+  onJumpNextUnannotated: () => void;
+  onDismissUnannotated: () => void;
   onOpenDictManager: () => void;
   onResplitLine: () => void;
   onResplitBranch: () => void;
@@ -85,6 +98,7 @@ export function LyricsToolbar(props: {
   const [shiftOpen, setShiftOpen] = useState(false);
   const [shiftText, setShiftText] = useState('');
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [calibrating, setCalibrating] = useState(false);
 
   const model = useObservableSelector<OrchestrationState | undefined, OrchestrationModel | undefined>(orchestration?.state$ ?? NONE, (s) => s?.model);
   const index = useObservableSelector<AppearanceState | undefined, ApplicationIndex | undefined>(appearance?.state$ ?? NONE, (s) => s?.applications?.index);
@@ -126,55 +140,49 @@ export function LyricsToolbar(props: {
 
       <span className="lt-divider" aria-hidden />
 
-      {/* 日语自动注音下拉菜单 + 词典状态徽标 */}
-      <MenuTrigger>
-        <Button
-          variant="tonal"
-          size="sm"
-          icon="translate"
-          trailingIcon="arrow_drop_down"
-          isPending={furiganaBusy}
-          isDisabled={furiganaBusy || state.lines.length === 0}
-          className="lt-furigana-btn"
-        >
-          <span>日语自动注音</span>
-          <span className={`lt-dict-dot ${dictStatus.installed ? 'ready' : 'missing'}`} title={dictStatus.installed ? 'NAIST-jdic 词典已就绪' : '首次使用需按需下载词典'} />
-        </Button>
-        <Menu
-          label="日语自动注音"
-          onAction={(id) => {
-            if (id === 'line') onAutoFurigana('line');
-            else if (id === 'branch') onAutoFurigana('branch');
-            else if (id === 'mergeOpt') onUpdatePrefs({ mergeLongAndNasalInKanji: !prefs.mergeLongAndNasalInKanji });
-            else if (id === 'dict') onOpenDictManager();
-          }}
-        >
-          <MenuItem id="line" icon="wand_stars" disabled={!selectedLine || !session.supportsCommand('lyrics.setRubySegments')}>
-            为当前行生成日语注音
-          </MenuItem>
-          <MenuItem id="branch" icon="lyrics" disabled={state.lines.length === 0 || !session.supportsCommand('lyrics.setRubySegments')}>
-            为整个来源生成日语注音（{state.lines.length} 行）
-          </MenuItem>
-          <MenuSeparator />
-          <MenuSection selectionMode="multiple" selectedKeys={prefs.mergeLongAndNasalInKanji ? ['mergeOpt'] : []}>
-            <MenuItem id="mergeOpt" description="如 郷=きょう、感=かん 各算 1 拍">
-              合并汉字内长音／拨音
-            </MenuItem>
-          </MenuSection>
-          <MenuSeparator />
-          <MenuItem
-            id="dict"
-            icon="library_books"
-            description={dictStatus.installed ? '词典已就绪' : '需先下载词典（约 14~16 MB）'}
+      {/* 统一入口：切分与注音（预设、实时预览、合拍细则、语言覆盖、一键切分并注音、手动重切与词典管理） */}
+      <PhoneticsPopover
+        session={session}
+        state={state}
+        mode={mode}
+        selectedLine={selectedLine}
+        dictStatus={dictStatus}
+        busy={furiganaBusy}
+        prefs={prefs}
+        languages={props.languages}
+        onUpdatePrefs={onUpdatePrefs}
+        onLanguage={props.onLanguage}
+        onPrepare={props.onPrepare}
+        onSplitOnly={props.onSplit}
+        onFuriganaOnly={onAutoFurigana}
+        onResplitLine={props.onResplitLine}
+        onResplitBranch={props.onResplitBranch}
+        onOpenDictManager={onOpenDictManager}
+      />
+
+      {mode !== 'quickEdit' && props.unannotatedSpots.length > 0 && (
+        <span className="lt-unannotated-pill" role="status">
+          <button
+            type="button"
+            className="lt-unannotated-go"
+            title="点击跳到下一处未注音汉字，按 F2 可手动补充"
+            onClick={props.onJumpNextUnannotated}
           >
-            管理词典与自定义读音…
-          </MenuItem>
-        </Menu>
-      </MenuTrigger>
+            <Icon name="warning" />
+            <span>{props.unannotatedSpots.length} 处未注音</span>
+          </button>
+          <button
+            type="button"
+            className="lt-unannotated-close"
+            aria-label="收起未注音提示"
+            onClick={props.onDismissUnannotated}
+          >
+            <Icon name="close" />
+          </button>
+        </span>
+      )}
 
-      <IconButton icon="library_books" label="管理词典与自定义读音" size="sm" onPress={onOpenDictManager} />
-
-      {/* 时间戳与切分工具 */}
+      {/* 纯时间戳工具 */}
       <MenuTrigger>
         <Button variant="ghost" size="sm" icon="schedule" trailingIcon="arrow_drop_down" isDisabled={mode === 'quickEdit'}>
           时间工具
@@ -182,22 +190,13 @@ export function LyricsToolbar(props: {
         <Menu
           label="时间工具"
           onAction={(id) => {
-            if (id === 'resplitLine') props.onResplitLine();
-            else if (id === 'resplitBranch') props.onResplitBranch();
-            else if (id === 'shiftLine') setShiftOpen(true);
+            if (id === 'shiftLine') setShiftOpen(true);
             else if (id === 'fillMissing') props.onFillMissingTimes();
             else if (id === 'clearLineTokens') props.onClearLineTokenTimesOnly();
             else if (id === 'clearLineFull') props.onClearLineTiming();
             else if (id === 'clearBranchFull') props.onClearBranchTiming();
           }}
         >
-          <MenuItem id="resplitLine" icon="call_split" disabled={!selectedLine || !session.supportsCommand('lyrics.resplitLine')}>
-            按规则重切本行…
-          </MenuItem>
-          <MenuItem id="resplitBranch" icon="wand_stars" disabled={state.lines.length === 0 || !session.supportsCommand('lyrics.resplitBranch')}>
-            按规则重切整个来源…
-          </MenuItem>
-          <MenuSeparator />
           <MenuItem id="shiftLine" icon="swap_horiz" disabled={!canShift}>
             整行平移…
           </MenuItem>
@@ -281,29 +280,24 @@ export function LyricsToolbar(props: {
         />
       </Dialog>
 
-      {mode !== 'quickEdit' && (
-        <Select<ScrollMode>
-          label="滚动模式"
-          labelPlacement="none"
-          size="sm"
-          value={prefs.scrollMode}
-          options={SCROLL_MODE_OPTIONS}
-          onChange={(scrollMode) => onUpdatePrefs({ scrollMode })}
-          className="lt-scroll-select"
-          title="动态画布滚动模式"
-        />
-      )}
-
-      {/* 打轴偏好与延迟补偿弹窗 */}
+      {/* 打轴偏好与延迟补偿弹窗（含滚动模式） */}
       <DialogTrigger isOpen={prefsOpen} onOpenChange={setPrefsOpen}>
         <Button variant="ghost" size="sm" icon="tune" className="lt-offset-btn" aria-label="打轴设置">
-          {prefs.tagOffsetMs !== 0 ? `补偿 ${prefs.tagOffsetMs > 0 ? '+' : ''}${prefs.tagOffsetMs}ms` : '打轴设置'}
+          {prefs.tagOffsetMs !== 0 ? `打轴设置 · ${prefs.tagOffsetMs > 0 ? '+' : ''}${prefs.tagOffsetMs}ms` : '打轴设置'}
         </Button>
         <Popover className="popover lt-prefs-pop" offset={6} placement="bottom start">
           <AriaDialog className="lt-prefs-dialog" aria-label="打轴设置">
             <Heading slot="title" className="shift-title">
               打轴与画布偏好
             </Heading>
+            <Select<ScrollMode>
+              label="画布滚动模式"
+              size="sm"
+              value={prefs.scrollMode}
+              options={SCROLL_MODE_OPTIONS}
+              onChange={(scrollMode) => onUpdatePrefs({ scrollMode })}
+              title="动态画布滚动模式"
+            />
             <div className="lt-fs-group">
               <NumberField
                 label="画布当前行字号"
@@ -329,31 +323,33 @@ export function LyricsToolbar(props: {
                 ))}
               </div>
             </div>
-            <NumberField
-              label="按键延迟补偿"
-              size="sm"
-              suffix="ms"
-              integer
-              min={-500}
-              max={500}
-              value={prefs.tagOffsetMs}
-              helper="打点时间减去此值，抵消反应或蓝牙延迟"
-              onCommit={(tagOffsetMs) => onUpdatePrefs({ tagOffsetMs })}
-            />
+            <NumberField label="撤回回听前导" size="sm" suffix="ms" integer min={0} max={10000}
+              value={prefs.replayLeadMs} helper="0 关闭回听" onCommit={replayLeadMs => onUpdatePrefs({ replayLeadMs })} />
+            <Button variant="tonal" icon="schedule" onPress={() => { setPrefsOpen(false); setCalibrating(true); }}>
+              按键延迟校准 · {prefs.tagOffsetMs} ms
+            </Button>
+            <Switch label="打轴按键音" checked={prefs.sound} onChange={sound => onUpdatePrefs({ sound })} />
+            {prefs.sound && <>
+              <SliderField label="音量" value={prefs.volume} min={0} max={100} step={1} format={v => `${v}%`} onCommit={volume => onUpdatePrefs({ volume })} />
+              {(['strike', 'close'] as const).map(kind => {
+                const label = kind === 'strike' ? '开拍' : '收尾';
+                return <div className="lt-fs-presets" key={kind}>
+                  <Select size="sm" label={label} labelPlacement="side" value={prefs[kind]} options={tones}
+                    onChange={tone => onUpdatePrefs({ [kind]:tone })} />
+                  <IconButton size="sm" icon="play_arrow" label={`试听${label}`} onPress={() => props.feedback.play(prefs[kind], prefs.volume)} />
+                </div>;
+              })}
+            </>}
             <Switch
               label="打开注音框（F2）时暂停播放"
               checked={prefs.pauseOnRubyPopover}
               onChange={(pauseOnRubyPopover) => onUpdatePrefs({ pauseOnRubyPopover })}
             />
-            <Switch
-              label="合并汉字内长音／拨音（郷=きょう）"
-              checked={prefs.mergeLongAndNasalInKanji}
-              onChange={(mergeLongAndNasalInKanji) => onUpdatePrefs({ mergeLongAndNasalInKanji })}
-            />
           </AriaDialog>
         </Popover>
       </DialogTrigger>
 
+      {calibrating && <TimingCalibration prefs={prefs} save={onUpdatePrefs} close={() => setCalibrating(false)} />}
       <span className="spacer" />
 
       {/* 右侧紧凑的外观与编排跳转芯片（零丢失原 LineLinks） */}

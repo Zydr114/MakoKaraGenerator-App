@@ -13,7 +13,7 @@ import type { TimingPreferences } from '../phonetics/timing-preferences';
 import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button } from '../ui/Button';
 import { cls } from '../ui/cls';
-import { Switch } from '../ui/choices';
+import { Segmented, Switch } from '../ui/choices';
 import { Select } from '../ui/fields';
 import { Icon } from '../ui/Icon';
 import { Tag } from '../ui/indicators';
@@ -22,6 +22,7 @@ import type { LyricsWorkMode } from './timing-keymap';
 import './phonetics-popover.css';
 
 type RightTab = 'options' | 'rules';
+type ActionScope = 'line' | 'branch';
 
 interface PresetMeta {
   id: Exclude<SingingPresetId, 'custom'>;
@@ -36,19 +37,19 @@ const PRESET_LIST: readonly PresetMeta[] = [
     id: 'standard',
     label: '标准卡拉 OK',
     badge: '推荐',
-    desc: '拗音、小假名与长音符合拍，不跨词黏连',
+    desc: '拗音、小假名与长音符合拍',
     example: '見ている → 見 | て | い | る',
   },
   {
     id: 'compact',
     label: '紧凑演唱拍',
-    desc: '合并词内长音与拨音，适合快歌少按拍',
+    desc: '合并词内长音假名与拨音',
     example: '音楽 → おん | がく',
   },
   {
     id: 'mora',
     label: '传统逐字',
-    desc: '每个假名独立一拍，完全按字符切开',
+    desc: '每个假名独立成拍',
     example: 'きゃー → き | ゃ | ー',
   },
 ];
@@ -129,6 +130,7 @@ export function PhoneticsPopover(props: {
   } = props;
 
   const [rightTab, setRightTab] = useState<RightTab>('options');
+  const [scope, setScope] = useState<ActionScope>('line');
 
   const activePreset = detectSingingPreset(prefs.singing);
   const enabledRuleCount = Object.values(prefs.singing).filter(Boolean).length;
@@ -136,6 +138,9 @@ export function PhoneticsPopover(props: {
   const canRuby = session.supportsCommand('lyrics.setRubySegments');
   const canResplitBranch = session.supportsCommand('lyrics.resplitBranch');
   const hasLines = state.lines.length > 0;
+  const effectiveScope: ActionScope = selectedLine ? scope : 'branch';
+  const canRunScope = effectiveScope === 'line' ? !!selectedLine : hasLines;
+  const scopeDesc = effectiveScope === 'line' ? '当前行' : `整个来源（${state.lines.length} 行）`;
   const branchContext = state.branches?.find((b) => b.id === state.branchId)?.language ?? '';
 
   const previewSource = selectedLine?.text.trim() ? selectedLine.text : FALLBACK_PREVIEW;
@@ -216,10 +221,9 @@ export function PhoneticsPopover(props: {
 
               {/* 主双栏区域：左栏分拍方案，右栏页签切换选项/细则，始终等高且无滚动条 */}
               <div className="pp-body">
-                <section className="pp-col-presets" aria-label="分拍预设方案">
+                <section className="pp-col-presets" aria-label="分拍方案">
                   <div className="pp-sec-head">
                     <span className="pp-sec-title">分拍方案</span>
-                    <span className="pp-sec-sub">一键切换常用规则</span>
                   </div>
                   <div className="pp-presets" role="radiogroup" aria-label="日语分拍预设">
                     {PRESET_LIST.map((preset) => {
@@ -238,13 +242,16 @@ export function PhoneticsPopover(props: {
                             })
                           }
                         >
-                          <div className="pp-preset-top">
-                            <span className="pp-preset-name">{preset.label}</span>
-                            {preset.badge && <Tag tone="accent">{preset.badge}</Tag>}
-                          </div>
-                          <span className="pp-preset-desc">{preset.desc}</span>
-                          <span className="pp-preset-ex" lang="ja">
-                            {preset.example}
+                          <span className="pp-preset-radio" aria-hidden />
+                          <span className="pp-preset-content">
+                            <span className="pp-preset-top">
+                              <span className="pp-preset-name">{preset.label}</span>
+                              {preset.badge && <Tag tone="accent">{preset.badge}</Tag>}
+                            </span>
+                            <span className="pp-preset-desc">{preset.desc}</span>
+                            <span className="pp-preset-ex" lang="ja">
+                              {preset.example}
+                            </span>
                           </span>
                         </button>
                       );
@@ -285,8 +292,8 @@ export function PhoneticsPopover(props: {
                               />
                               <span className="pp-helper">
                                 {prefs.groupKana
-                                  ? '正文假名与注音按相同规则合拍（仅限词内）'
-                                  : '已关闭：正文假名逐字切分，合拍细则仅影响注音拍点'}
+                                  ? '正文假名与注音共用合拍细则'
+                                  : '正文逐字切分，合拍细则仅用于注音'}
                               </span>
                             </div>
                             <div className="pp-toggle-item">
@@ -295,7 +302,7 @@ export function PhoneticsPopover(props: {
                                 checked={prefs.englishSyllables}
                                 onChange={(englishSyllables) => onUpdatePrefs({ englishSyllables })}
                               />
-                              <span className="pp-helper">beautiful → beau | ti | ful（需安装 CMUdict 词典）</span>
+                              <span className="pp-helper">beautiful → beau | ti | ful（需 CMUdict）</span>
                             </div>
                           </div>
 
@@ -303,7 +310,7 @@ export function PhoneticsPopover(props: {
                             <div className="pp-lang-head">
                               <span className="pp-sec-title">语言识别覆盖</span>
                               <span className="pp-sec-sub">
-                                {overrideCount > 0 ? `已覆盖 ${overrideCount} 项 · 自动保存` : `自动：${LANGUAGE_LABELS[detectedLang]} · 自动保存`}
+                                {overrideCount > 0 ? `已覆盖 ${overrideCount} 项` : `自动：${LANGUAGE_LABELS[detectedLang]}`}
                               </span>
                             </div>
                             <div className="pp-lang-selects">
@@ -353,7 +360,7 @@ export function PhoneticsPopover(props: {
                 <div className="pp-preview-head">
                   <span>{isUsingFallbackPreview ? '示例预览' : '当前行预览'}</span>
                   <span className="pp-preview-meta">
-                    自动识别：{LANGUAGE_LABELS[detectedLang]} · 共 {totalNonWs} 段
+                    {LANGUAGE_LABELS[detectedLang]} · 共 {totalNonWs} 段
                   </span>
                 </div>
                 <div className="pp-preview-chips" lang="ja">
@@ -368,71 +375,72 @@ export function PhoneticsPopover(props: {
                     </span>
                   )}
                 </div>
-                <p className="pp-preview-note">
-                  执行时结合日语词典保留词界、尽量拆到单字注音（如 世界 → 世[せ]|界[か・い]），并保留熟字训（今日/大人/二人）。
-                </p>
               </section>
 
-              {/* 底部通栏执行区 */}
+              {/* 底部执行区：范围与操作正交分层（M3 分段按钮 + 描边并列操作 + 填充主操作 + 低层级工具条） */}
               <footer className="pp-footer">
-                <div className="pp-foot-row">
-                  <div className="pp-primary-actions">
+                <div className="pp-exec-row">
+                  <div className="pp-scope-group">
+                    <span className="pp-scope-lbl">范围</span>
+                    <Segmented<ActionScope>
+                      label="作用范围"
+                      size="sm"
+                      value={effectiveScope}
+                      onChange={setScope}
+                      options={[
+                        { value: 'line', label: '当前行', disabled: !selectedLine },
+                        { value: 'branch', label: `整个来源 (${state.lines.length})`, disabled: !hasLines },
+                      ]}
+                    />
+                  </div>
+                  <div className="pp-action-group" role="group" aria-label="执行操作">
+                    <Button
+                      variant="outlined"
+                      size="sm"
+                      className="pp-peer-btn"
+                      aria-label={`对${scopeDesc}仅切分`}
+                      isDisabled={!canRunScope || !canResplit}
+                      onPress={() => {
+                        close();
+                        onSplitOnly(effectiveScope);
+                      }}
+                    >
+                      仅切分
+                    </Button>
+                    <Button
+                      variant="outlined"
+                      size="sm"
+                      className="pp-peer-btn"
+                      aria-label={`对${scopeDesc}仅注音`}
+                      isDisabled={!canRunScope || !canRuby}
+                      onPress={() => {
+                        close();
+                        onFuriganaOnly(effectiveScope);
+                      }}
+                    >
+                      仅注音
+                    </Button>
                     <Button
                       variant="filled"
                       size="sm"
                       icon="wand_stars"
-                      isDisabled={!selectedLine || (!canResplit && !canRuby)}
+                      aria-label={`对${scopeDesc}切分并注音`}
+                      isDisabled={!canRunScope || (!canResplit && !canRuby)}
                       onPress={() => {
                         close();
-                        onPrepare('line');
+                        onPrepare(effectiveScope);
                       }}
                     >
-                      切分并注音（当前行）
-                    </Button>
-                    <Button
-                      variant="tonal"
-                      size="sm"
-                      icon="lyrics"
-                      isDisabled={!hasLines || (!canResplit && !canRuby)}
-                      onPress={() => {
-                        close();
-                        onPrepare('branch');
-                      }}
-                    >
-                      整个来源（{state.lines.length} 行）
-                    </Button>
-                  </div>
-                  <div className="pp-sub-group">
-                    <span className="pp-sec-lbl">仅切分</span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      isDisabled={!selectedLine || !canResplit}
-                      onPress={() => {
-                        close();
-                        onSplitOnly('line');
-                      }}
-                    >
-                      当前行
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      isDisabled={!hasLines || !canResplit}
-                      onPress={() => {
-                        close();
-                        onSplitOnly('branch');
-                      }}
-                    >
-                      整来源
+                      切分并注音
                     </Button>
                   </div>
                 </div>
 
-                <div className="pp-foot-row">
+                <div className="pp-util-row">
+                  <span className="pp-util-lbl">高级重切</span>
                   <div className="pp-util-actions">
                     <Button
-                      variant="text"
+                      variant="ghost"
                       size="sm"
                       icon="call_split"
                       isDisabled={!selectedLine || !canResplit}
@@ -441,43 +449,19 @@ export function PhoneticsPopover(props: {
                         onResplitLine();
                       }}
                     >
-                      手动重切本行…
+                      手动重切当前行…
                     </Button>
                     <Button
-                      variant="text"
+                      variant="ghost"
                       size="sm"
+                      icon="tune"
                       isDisabled={!hasLines || !canResplitBranch}
                       onPress={() => {
                         close();
                         onResplitBranch();
                       }}
                     >
-                      按规则重切整来源…
-                    </Button>
-                  </div>
-                  <div className="pp-sub-group">
-                    <span className="pp-sec-lbl">仅注音</span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      isDisabled={!selectedLine || !canRuby}
-                      onPress={() => {
-                        close();
-                        onFuriganaOnly('line');
-                      }}
-                    >
-                      当前行
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      isDisabled={!hasLines || !canRuby}
-                      onPress={() => {
-                        close();
-                        onFuriganaOnly('branch');
-                      }}
-                    >
-                      整来源
+                      按规则重切整个来源…
                     </Button>
                   </div>
                 </div>

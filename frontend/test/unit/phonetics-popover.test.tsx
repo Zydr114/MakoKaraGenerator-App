@@ -64,4 +64,24 @@ describe('PhoneticsPopover pure panel layout', () => {
     expect(css).toMatch(/\.pp-popover\s*\{[^}]*overflow:\s*visible;/s);
     expect(css).toMatch(/\.pp-dialog\s*\{[^}]*overflow:\s*visible;/s);
   });
+
+  it('removes filler copy and models scope and split/ruby actions as orthogonal M3 controls', () => {
+    const tsx = readFileSync(resolve(import.meta.dirname, '../../src/editor/lyrics/PhoneticsPopover.tsx'), 'utf8');
+
+    // No meaningless filler copy
+    expect(tsx).not.toContain('一键切换常用规则');
+    expect(tsx).not.toContain('自动保存');
+    expect(tsx).not.toContain('pp-preview-note');
+
+    // Orthogonal M3 scope segmented control + parallel peer actions + single primary filled action
+    expect(tsx).toContain('<Segmented<ActionScope>');
+    expect(tsx).toContain("variant=\"outlined\"");
+    expect(tsx).toContain('仅切分');
+    expect(tsx).toContain('仅注音');
+    expect(tsx).toContain('切分并注音');
+
+    // Consistent scope wording for advanced resplit dialogs
+    expect(tsx).toContain('手动重切当前行…');
+    expect(tsx).toContain('按规则重切整个来源…');
+  });
 });

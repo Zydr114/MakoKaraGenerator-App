@@ -185,7 +185,8 @@ function drawEnvelopeSegment(
   ctx: CanvasRenderingContext2D,
   points: readonly WaveEnvelopePoint[],
   fillStyle: string | CanvasGradient,
-  strokeStyle?: string,
+  strokeStyle?: string | CanvasGradient,
+  haloStyle?: string,
 ): void {
   if (points.length === 0) return;
   const gen = area<WaveEnvelopePoint>()
@@ -211,14 +212,28 @@ function drawEnvelopeSegment(
       .y((d) => d.yBottom)
       .curve(curveMonotoneX)
       .context(ctx);
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    if (haloStyle) {
+      ctx.strokeStyle = haloStyle;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      topLine(points);
+      ctx.stroke();
+      ctx.beginPath();
+      bottomLine(points);
+      ctx.stroke();
+    }
     ctx.strokeStyle = strokeStyle;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = haloStyle ? 1.5 : 1;
     ctx.beginPath();
     topLine(points);
     ctx.stroke();
     ctx.beginPath();
     bottomLine(points);
     ctx.stroke();
+    ctx.restore();
   }
 }
 
@@ -230,7 +245,8 @@ function drawWorldAlignedChannel(
   halfAmp: number,
   peakFill: string | CanvasGradient,
   rmsFill: string | CanvasGradient | undefined,
-  overlayStroke?: string,
+  overlayStroke?: string | CanvasGradient,
+  overlayHalo?: string,
 ): void {
   const len = wave.timesUs.length;
   if (len === 0) return;
@@ -252,7 +268,7 @@ function drawWorldAlignedChannel(
   }
 
   if (peakSeg.length >= 2) {
-    drawEnvelopeSegment(ctx, peakSeg, peakFill, overlayStroke);
+    drawEnvelopeSegment(ctx, peakSeg, peakFill, overlayStroke, overlayHalo);
   } else if (peakSeg.length === 1) {
     const p = peakSeg[0]!;
     ctx.fillStyle = peakFill;
@@ -271,7 +287,8 @@ function drawWorldAlignedFallbackPeaks(
   centerY: number,
   halfAmp: number,
   peakFill: string | CanvasGradient,
-  overlayStroke?: string,
+  overlayStroke?: string | CanvasGradient,
+  overlayHalo?: string,
 ): void {
   const stepPx = 1.5;
   const rawStepUs = Math.max(1, viewport.usPerPx * stepPx);
@@ -287,7 +304,7 @@ function drawWorldAlignedFallbackPeaks(
 
   const flush = () => {
     if (peakSeg.length >= 2) {
-      drawEnvelopeSegment(ctx, peakSeg, peakFill, overlayStroke);
+      drawEnvelopeSegment(ctx, peakSeg, peakFill, overlayStroke, overlayHalo);
     } else if (peakSeg.length === 1) {
       const p = peakSeg[0]!;
       ctx.fillStyle = peakFill;
@@ -322,6 +339,7 @@ function drawPcmCurve(
   halfAmp: number,
   stroke: string | CanvasGradient,
   showSampleDots: boolean,
+  haloStroke?: string,
 ): void {
   if (samples.length < 2 || sampleRate <= 0) return;
   const pts: Array<{ x: number; y: number }> = [];
@@ -339,7 +357,7 @@ function drawPcmCurve(
 
   // 零轴参考细线
   ctx.save();
-  ctx.strokeStyle = 'rgba(128, 136, 152, 0.22)';
+  ctx.strokeStyle = haloStroke ? 'rgba(255, 255, 255, 0.25)' : 'rgba(128, 136, 152, 0.22)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(0, centerY + 0.5);
@@ -352,8 +370,18 @@ function drawPcmCurve(
     .curve(curveMonotoneX)
     .context(ctx);
 
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  if (haloStroke) {
+    ctx.strokeStyle = haloStroke;
+    ctx.lineWidth = 3.8;
+    ctx.beginPath();
+    curve(pts);
+    ctx.stroke();
+  }
+
   ctx.strokeStyle = stroke;
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = haloStroke ? 1.8 : 1.6;
   ctx.beginPath();
   curve(pts);
   ctx.stroke();
@@ -397,20 +425,29 @@ function drawWaveformRegion(
 
   const isVocal = prefs.waveformSource === 'vocal';
   const peakFill = overSpectrogram
-    ? palette.waveOverlayFill
+    ? isVocal
+      ? palette.waveOverlayVocalFill
+      : palette.waveOverlayFill
     : makeGrad(
         isVocal ? palette.waveVocalPlayed : palette.wavePeakPlayed,
         isVocal ? palette.waveVocal : palette.wavePeak,
       );
-  const rmsFill = overSpectrogram
+  const rmsFill = !prefs.showRms
     ? undefined
-    : prefs.showRms
-      ? makeGrad(
+    : overSpectrogram
+      ? isVocal
+        ? palette.waveOverlayVocalRmsFill
+        : palette.waveOverlayRmsFill
+      : makeGrad(
           isVocal ? palette.waveVocalPlayed : palette.waveRmsPlayed,
           isVocal ? palette.waveVocal : palette.waveRms,
-        )
-      : undefined;
-  const overlayStroke = overSpectrogram ? palette.waveOverlayStroke : undefined;
+        );
+  const overlayStroke = overSpectrogram
+    ? isVocal
+      ? palette.waveOverlayVocalStroke
+      : makeGrad(palette.waveOverlayStrokePlayed, palette.waveOverlayStroke)
+    : undefined;
+  const overlayHalo = overSpectrogram ? palette.waveOverlayHalo : undefined;
 
   // 若高倍缩放且 Worker 就绪，无缝切换为原始 PCM 连续采样曲线
   const info = analysis?.audioInfo;
@@ -419,7 +456,7 @@ function drawWaveformRegion(
     const slice = analysis.queryPcmSlice(prefs.waveformSource, viewport.startUs, endUs(viewport), width);
     if (slice) {
       const stroke = overSpectrogram
-        ? palette.waveOverlayStroke
+        ? overlayStroke!
         : makeGrad(
             isVocal ? palette.waveVocalPlayed : palette.waveRmsPlayed,
             isVocal ? palette.waveVocal : palette.waveRms,
@@ -427,10 +464,10 @@ function drawWaveformRegion(
       const showDots = samplesPerPx < 0.25 && slice.strideSamples === 1;
       if (prefs.channelMode === 'stereo' && slice.left && slice.right) {
         const laneH = height / 2;
-        drawPcmCurve(ctx, slice.left, slice.startSample, slice.strideSamples, slice.sampleRate, viewport, top + laneH * 0.5, laneH * 0.42, stroke, showDots);
-        drawPcmCurve(ctx, slice.right, slice.startSample, slice.strideSamples, slice.sampleRate, viewport, top + laneH * 1.5, laneH * 0.42, stroke, showDots);
+        drawPcmCurve(ctx, slice.left, slice.startSample, slice.strideSamples, slice.sampleRate, viewport, top + laneH * 0.5, laneH * 0.42, stroke, showDots, overlayHalo);
+        drawPcmCurve(ctx, slice.right, slice.startSample, slice.strideSamples, slice.sampleRate, viewport, top + laneH * 1.5, laneH * 0.42, stroke, showDots, overlayHalo);
       } else {
-        drawPcmCurve(ctx, slice.mono, slice.startSample, slice.strideSamples, slice.sampleRate, viewport, top + height * 0.5, height * 0.43, stroke, showDots);
+        drawPcmCurve(ctx, slice.mono, slice.startSample, slice.strideSamples, slice.sampleRate, viewport, top + height * 0.5, height * 0.43, stroke, showDots, overlayHalo);
       }
       return;
     }
@@ -465,6 +502,7 @@ function drawWaveformRegion(
         peakFill,
         rmsFill,
         overlayStroke,
+        overlayHalo,
       );
       drawWorldAlignedChannel(
         ctx,
@@ -475,6 +513,7 @@ function drawWaveformRegion(
         peakFill,
         rmsFill,
         overlayStroke,
+        overlayHalo,
       );
     } else {
       drawWorldAlignedChannel(
@@ -486,6 +525,7 @@ function drawWaveformRegion(
         peakFill,
         rmsFill,
         overlayStroke,
+        overlayHalo,
       );
     }
     ctx.restore();
@@ -510,6 +550,7 @@ function drawWaveformRegion(
       height * 0.43,
       peakFill,
       overlayStroke,
+      overlayHalo,
     );
     ctx.restore();
     if ('loadedChunks' in peaks) {
@@ -532,18 +573,30 @@ function drawOnsetMarkers(
   const vpEnd = endUs(viewport);
 
   ctx.save();
-  ctx.lineWidth = 1;
-  ctx.setLineDash([3, 3]);
-  ctx.strokeStyle = palette.onsetLine;
-  ctx.beginPath();
-  for (let i = 0; i < onsetsUs.length; i++) {
-    const t = onsetsUs[i]!;
-    if (t < vpStart) continue;
-    if (t > vpEnd) break;
-    const x = Math.round(xOf(viewport, t)) + 0.5;
-    ctx.moveTo(x, top);
-    ctx.lineTo(x, bottom);
+  const buildPath = () => {
+    ctx.beginPath();
+    for (let i = 0; i < onsetsUs.length; i++) {
+      const t = onsetsUs[i]!;
+      if (t < vpStart) continue;
+      if (t > vpEnd) break;
+      const x = Math.round(xOf(viewport, t)) + 0.5;
+      ctx.moveTo(x, top);
+      ctx.lineTo(x, bottom);
+    }
+  };
+
+  if (palette.onsetHalo) {
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = palette.onsetHalo;
+    ctx.lineWidth = 3;
+    buildPath();
+    ctx.stroke();
   }
+
+  ctx.lineWidth = palette.onsetHalo ? 1.25 : 1;
+  ctx.setLineDash([4, 3]);
+  ctx.strokeStyle = palette.onsetLine;
+  buildPath();
   ctx.stroke();
 
   if (snappedUs !== undefined) {
@@ -631,8 +684,8 @@ function drawPitchContour(
     }
   };
 
-  drawPass(palette.pitchGlow, 4.5, 1);
-  drawPass(palette.pitchStroke, 2.0, 1);
+  drawPass(palette.pitchGlow, palette.spectrogramBackdrop ? 5.2 : 4.5, 1);
+  drawPass(palette.pitchStroke, palette.spectrogramBackdrop ? 2.2 : 2.0, 1);
   ctx.restore();
 }
 
@@ -715,6 +768,9 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
     drawSpectrogramRegion(ctx, viewport, stageTop, stageH, analysis, prefs);
   } else if (prefs.viewMode === 'overlay') {
     drawSpectrogramRegion(ctx, viewport, stageTop, stageH, analysis, prefs);
+    // 叠加模式压暗纱层：保留频谱谐波纹理的同时大幅拉高波形、RMS、瞬态与 F0 图层对比度
+    ctx.fillStyle = palette.waveOverlayScrim;
+    ctx.fillRect(0, stageTop, width, stageH);
     drawWaveformRegion(ctx, canvas, viewport, stageTop, stageH, playheadUs, peaks, analysis, prefs, palette, true);
   } else if (prefs.viewMode === 'split') {
     const splitMid = Math.round(stageTop + stageH * 0.5);

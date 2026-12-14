@@ -24,16 +24,24 @@ export interface TimelinePalette {
   gridSub: string;
   text: string;
   muted: string;
-  /** 波形颜色（普通 / 已播 / RMS 能量芯 / 人声滤波 / 频谱叠加高亮） */
+  /** 波形颜色（普通 / 已播 / RMS 能量芯 / 人声滤波 / 频谱叠加高对比双描边） */
   wavePeak: string;
   wavePeakPlayed: string;
   waveRms: string;
   waveRmsPlayed: string;
   waveVocal: string;
   waveVocalPlayed: string;
+  waveOverlayScrim: string;
+  waveOverlayHalo: string;
   waveOverlayStroke: string;
+  waveOverlayStrokePlayed: string;
   waveOverlayFill: string;
+  waveOverlayRmsFill: string;
+  waveOverlayVocalStroke: string;
+  waveOverlayVocalFill: string;
+  waveOverlayVocalRmsFill: string;
   /** 声学辅助层：瞬态 Onset & F0 音高轮廓 */
+  onsetHalo: string | undefined;
   onsetLine: string;
   onsetSnapLine: string;
   pitchStroke: string;
@@ -211,13 +219,21 @@ export function buildTimelinePalette(
     waveRmsPlayed: rgbCss(waveRmsPlayedRgb, 0.95),
     waveVocal: rgbCss(waveVocalRgb, isDarkSurface ? 0.86 : 0.8),
     waveVocalPlayed: rgbCss(waveVocalPlayedRgb, 0.95),
-    waveOverlayStroke: 'rgba(248, 251, 255, 0.9)',
-    waveOverlayFill: 'rgba(248, 251, 255, 0.26)',
+    waveOverlayScrim: 'rgba(10, 12, 18, 0.42)',
+    waveOverlayHalo: 'rgba(8, 10, 16, 0.86)',
+    waveOverlayStroke: 'rgba(248, 252, 255, 0.96)',
+    waveOverlayStrokePlayed: 'rgba(162, 224, 255, 0.98)',
+    waveOverlayFill: 'rgba(244, 249, 255, 0.16)',
+    waveOverlayRmsFill: 'rgba(128, 212, 255, 0.36)',
+    waveOverlayVocalStroke: 'rgba(126, 255, 218, 0.98)',
+    waveOverlayVocalFill: 'rgba(92, 246, 200, 0.18)',
+    waveOverlayVocalRmsFill: 'rgba(80, 242, 192, 0.38)',
 
-    onsetLine: spectrogramBackdrop ? 'rgba(255, 214, 102, 0.72)' : rgbCss(warn, 0.62),
-    onsetSnapLine: spectrogramBackdrop ? 'rgba(255, 232, 128, 0.98)' : rgbCss(warn, 0.95),
-    pitchStroke: spectrogramBackdrop ? 'rgba(110, 245, 224, 0.95)' : rgbCss(ok, 0.95),
-    pitchGlow: spectrogramBackdrop ? 'rgba(20, 220, 200, 0.35)' : rgbCss(ok, 0.25),
+    onsetHalo: spectrogramBackdrop ? 'rgba(8, 10, 16, 0.72)' : undefined,
+    onsetLine: spectrogramBackdrop ? 'rgba(255, 232, 122, 0.94)' : rgbCss(warn, 0.62),
+    onsetSnapLine: spectrogramBackdrop ? 'rgba(255, 248, 170, 1)' : rgbCss(warn, 0.95),
+    pitchStroke: spectrogramBackdrop ? 'rgba(176, 255, 236, 0.98)' : rgbCss(ok, 0.95),
+    pitchGlow: spectrogramBackdrop ? 'rgba(8, 10, 16, 0.88)' : rgbCss(ok, 0.25),
 
     lineBarFill: spectrogramBackdrop ? rgbCss(darkGlassBg, 0.76) : rgbCss(lineBarBaseRgb, 0.94),
     lineBarBorder: spectrogramBackdrop ? 'rgba(255, 255, 255, 0.24)' : rgbCss(stageLine, 0.95),

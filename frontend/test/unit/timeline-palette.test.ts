@@ -61,6 +61,12 @@ describe('M3 强类型时间轴调色板', () => {
     const specCapsuleText = parseColorRgba(spec.tokenCapsuleText);
     expect(contrastRatio(specCapsuleBg, specCapsuleText)).toBeGreaterThanOrEqual(7.0);
 
+    // 频谱叠加波形、人声波形与 F0 音高线对其深色护边外晕保持极高局部边缘对比度
+    const halo = parseColorRgba(spec.waveOverlayHalo);
+    expect(contrastRatio(halo, parseColorRgba(spec.waveOverlayStroke))).toBeGreaterThanOrEqual(12.0);
+    expect(contrastRatio(halo, parseColorRgba(spec.waveOverlayVocalStroke))).toBeGreaterThanOrEqual(12.0);
+    expect(contrastRatio(parseColorRgba(spec.pitchGlow), parseColorRgba(spec.pitchStroke))).toBeGreaterThanOrEqual(12.0);
+
     // 亮色/暗色 + 频谱模式下，多分支参考轨与片段轨仍保持当前 M3 表面与高对比度文字，绝不出现黑底或白底白字
     const branchBg = parseColorRgba(spec.m3Surface);
     const branchPill = parseColorRgba(spec.branchLineFill);

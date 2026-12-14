@@ -15,7 +15,8 @@ describe('工作区尺寸', () => {
 
   it('越界的值夹到范围里，小数取整', () => {
     expect(parseLayout('{"left":100,"right":999,"timeline":180.6}')).toEqual({ left: 240, right: 440, timeline: 181 });
-    expect(parseLayout('{"timeline":5000}').timeline).toBe(320);
+    expect(parseLayout('{"timeline":40}').timeline).toBe(150);
+    expect(parseLayout('{"timeline":5000}').timeline).toBe(480);
   });
 });
 

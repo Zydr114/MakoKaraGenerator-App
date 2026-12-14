@@ -1,5 +1,7 @@
-// 时间轴几何：视口（起点＋每像素微秒数＋宽度）与像素换算、缩放、标尺刻度、边界命中。
+// 时间轴几何：视口（起点＋每像素微秒数＋宽度）与像素换算、缩放、标尺刻度、边界命中、吸附与 Minimap 坐标映射。
 // 纯函数，Canvas 绘制与指针事件在 timeline/ 组件里。
+
+import { snapToFrame, type FrameRate } from './time';
 
 export interface Viewport {
   /** 视口左边缘的时间（微秒，可以为负以便留白）。 */
@@ -13,6 +15,10 @@ export interface Viewport {
 export const MIN_US_PER_PX = 100;
 /** 最大缩小：每像素 1 秒。 */
 export const MAX_US_PER_PX = 1_000_000;
+/** 固定播放头默认锁定在视口左侧 32%，留出更多未来歌词预读区。 */
+export const DEFAULT_PLAYHEAD_ANCHOR_RATIO = 0.32;
+
+export type SnapMode = 'off' | 'frame' | 'onset';
 
 export function xOf(viewport: Viewport, us: number): number {
   return (us - viewport.startUs) / viewport.usPerPx;
@@ -32,9 +38,133 @@ export function clampUsPerPx(usPerPx: number): number {
 
 /** 以 anchorX 处的时间为不动点缩放。factor > 1 为缩小。 */
 export function zoomAround(viewport: Viewport, factor: number, anchorX: number): Viewport {
+  return zoomTo(viewport, viewport.usPerPx * factor, anchorX);
+}
+
+/** 以 anchorX 处的时间为不动点缩放到指定每像素微秒数。 */
+export function zoomTo(viewport: Viewport, targetUsPerPx: number, anchorX: number): Viewport {
   const anchorUs = viewport.startUs + anchorX * viewport.usPerPx;
-  const usPerPx = clampUsPerPx(viewport.usPerPx * factor);
+  const usPerPx = clampUsPerPx(targetUsPerPx);
   return { ...viewport, usPerPx, startUs: anchorUs - anchorX * usPerPx };
+}
+
+/** 按屏幕像素增量平移视口；正值向右看更晚的时间。传入 durationUs 时同步夹紧边界。 */
+export function panByPixels(viewport: Viewport, deltaPx: number, durationUs?: number): Viewport {
+  const next: Viewport = { ...viewport, startUs: viewport.startUs + deltaPx * viewport.usPerPx };
+  return durationUs !== undefined ? clampStart(next, durationUs) : next;
+}
+
+/** 固定播放头：把播放头锚定在视口左侧 anchorRatio 位置（默认 32%），首尾允许留白。 */
+export function followFixedPlayhead(
+  viewport: Viewport,
+  us: number,
+  anchorRatio = DEFAULT_PLAYHEAD_ANCHOR_RATIO,
+): Viewport {
+  const ratio = Math.min(0.9, Math.max(0.1, anchorRatio));
+  const span = viewport.widthPx * viewport.usPerPx;
+  return { ...viewport, startUs: us - span * ratio };
+}
+
+export interface MinimapWindow {
+  /** 视口相对 [0, durationUs] 的未夹紧起止比例（可能 <0 或 >1）。 */
+  startRatio: number;
+  endRatio: number;
+  /** 用于在 Minimap 上绘制滑块的 [0, 1] 夹紧比例。 */
+  clampedStartRatio: number;
+  clampedEndRatio: number;
+}
+
+/** 视口 → Minimap 归一化坐标（[0, 1] 对应 [0, durationUs]）。 */
+export function viewportToMinimap(viewport: Viewport, durationUs: number): MinimapWindow {
+  if (durationUs <= 0) {
+    return { startRatio: 0, endRatio: 1, clampedStartRatio: 0, clampedEndRatio: 1 };
+  }
+  const startRatio = viewport.startUs / durationUs;
+  const endRatio = endUs(viewport) / durationUs;
+  const clampedStartRatio = Math.min(1, Math.max(0, startRatio));
+  const clampedEndRatio = Math.min(1, Math.max(clampedStartRatio, endRatio));
+  return { startRatio, endRatio, clampedStartRatio, clampedEndRatio };
+}
+
+/** Minimap 选区比例 → 视口；缩放比例受 MIN_US_PER_PX / MAX_US_PER_PX 约束。 */
+export function minimapRangeToViewport(
+  startRatio: number,
+  endRatio: number,
+  durationUs: number,
+  widthPx: number,
+): Viewport {
+  const safeWidth = Math.max(1, widthPx);
+  const safeDuration = Math.max(1, durationUs);
+  const lo = Math.min(startRatio, endRatio);
+  const hi = Math.max(startRatio, endRatio);
+  const rawSpanUs = Math.max(1, (hi - lo) * safeDuration);
+  const usPerPx = clampUsPerPx(rawSpanUs / safeWidth);
+  const actualSpanUs = usPerPx * safeWidth;
+  const centerUs = ((lo + hi) / 2) * safeDuration;
+  return clampStart({ startUs: centerUs - actualSpanUs / 2, usPerPx, widthPx: safeWidth }, safeDuration);
+}
+
+/** 点击/拖动 Minimap 居中到指定归一化比例，保持当前缩放不变。 */
+export function minimapPanToViewport(centerRatio: number, viewport: Viewport, durationUs: number): Viewport {
+  const clampedCenter = Math.min(1, Math.max(0, centerRatio));
+  const span = viewport.widthPx * viewport.usPerPx;
+  const startUs = clampedCenter * Math.max(0, durationUs) - span / 2;
+  return clampStart({ ...viewport, startUs }, Math.max(0, durationUs));
+}
+
+export interface SnapTargetOptions {
+  mode: SnapMode;
+  frameRate?: FrameRate | undefined;
+  /** 升序排列的瞬态时间戳（微秒）。 */
+  onsetsUs?: ArrayLike<number> | undefined;
+  usPerPx: number;
+  /** 瞬态吸附的屏幕像素容差（默认 10px）。 */
+  onsetTolerancePx?: number | undefined;
+  /** 按下 Alt 等修饰键时临时关闭吸附。 */
+  disabled?: boolean | undefined;
+}
+
+export interface SnapTargetResult {
+  us: number;
+  snappedTo: 'none' | 'frame' | 'onset';
+}
+
+/** 二分查找有序数组中最接近 target 的值；空数组返回 undefined。 */
+function nearestSorted(values: ArrayLike<number>, target: number): number | undefined {
+  const len = values.length;
+  if (len === 0) return undefined;
+  let lo = 0;
+  let hi = len - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (values[mid]! < target) lo = mid + 1;
+    else hi = mid;
+  }
+  const cand = values[lo]!;
+  if (lo > 0) {
+    const prev = values[lo - 1]!;
+    if (Math.abs(prev - target) <= Math.abs(cand - target)) return prev;
+  }
+  return cand;
+}
+
+/** 统一时间吸附：支持 off / frame / onset 三种模式，按 disabled 临时关闭。 */
+export function snapTargetUs(us: number, options: SnapTargetOptions): SnapTargetResult {
+  const rounded = Math.round(us);
+  if (options.disabled || options.mode === 'off') return { us: rounded, snappedTo: 'none' };
+  if (options.mode === 'frame') {
+    if (!options.frameRate) return { us: rounded, snappedTo: 'none' };
+    return { us: snapToFrame(rounded, options.frameRate), snappedTo: 'frame' };
+  }
+  const onsets = options.onsetsUs;
+  if (!onsets || onsets.length === 0) return { us: rounded, snappedTo: 'none' };
+  const tolerancePx = options.onsetTolerancePx ?? 10;
+  const maxDeltaUs = Math.max(0, tolerancePx * options.usPerPx);
+  const nearest = nearestSorted(onsets, rounded);
+  if (nearest !== undefined && Math.abs(nearest - rounded) <= maxDeltaUs) {
+    return { us: Math.round(nearest), snappedTo: 'onset' };
+  }
+  return { us: rounded, snappedTo: 'none' };
 }
 
 /** 视口能完整显示 [0, durationUs]，两侧不留白。 */

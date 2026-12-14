@@ -112409,12 +112409,12 @@
           "sourceRevision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "sourceProfile": "author-script-sample-v1",
           "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-          "framesPerOutput": 360,
-          "canvasWidth": 640,
-          "canvasHeight": 360,
+          "framesPerOutput": 150,
+          "canvasWidth": 1920,
+          "canvasHeight": 1080,
           "frameRateNumerator": 30,
           "frameRateDenominator": 1,
-          "outputDurationUs": "12000000"
+          "outputDurationUs": "5000000"
         },
         "authorValidationInput": {
           "draftId": "draft-cccccccccccccccccccccccccccccccc",
@@ -112436,12 +112436,12 @@
         "sourceRevision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "sourceProfile": "author-script-sample-v1",
         "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "framesPerOutput": 360,
-        "canvasWidth": 640,
-        "canvasHeight": 360,
+        "framesPerOutput": 150,
+        "canvasWidth": 1920,
+        "canvasHeight": 1080,
         "frameRateNumerator": 30,
         "frameRateDenominator": 1,
-        "outputDurationUs": "12000000"
+        "outputDurationUs": "5000000"
       },
       "valid": true
     },
@@ -112454,12 +112454,12 @@
         "sourceRevision": "1",
         "sourceProfile": "author-script-sample-v1",
         "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "framesPerOutput": 360,
-        "canvasWidth": 640,
-        "canvasHeight": 360,
+        "framesPerOutput": 150,
+        "canvasWidth": 1920,
+        "canvasHeight": 1080,
         "frameRateNumerator": 30,
         "frameRateDenominator": 1,
-        "outputDurationUs": "12000000"
+        "outputDurationUs": "5000000"
       },
       "valid": false
     },
@@ -112472,12 +112472,12 @@
         "sourceRevision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "sourceProfile": "runtime-project-input-v1",
         "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "framesPerOutput": 360,
-        "canvasWidth": 640,
-        "canvasHeight": 360,
+        "framesPerOutput": 150,
+        "canvasWidth": 1920,
+        "canvasHeight": 1080,
         "frameRateNumerator": 30,
         "frameRateDenominator": 1,
-        "outputDurationUs": "12000000"
+        "outputDurationUs": "5000000"
       },
       "valid": false
     },
@@ -112490,12 +112490,12 @@
         "sourceRevision": "1",
         "sourceProfile": "runtime-project-input-v1",
         "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "framesPerOutput": 360,
-        "canvasWidth": 640,
-        "canvasHeight": 360,
+        "framesPerOutput": 150,
+        "canvasWidth": 1920,
+        "canvasHeight": 1080,
         "frameRateNumerator": 30,
         "frameRateDenominator": 1,
-        "outputDurationUs": "12000000"
+        "outputDurationUs": "5000000"
       },
       "valid": true
     },
@@ -112508,12 +112508,12 @@
         "sourceRevision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "sourceProfile": "runtime-project-input-v1",
         "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "framesPerOutput": 360,
-        "canvasWidth": 640,
-        "canvasHeight": 360,
+        "framesPerOutput": 150,
+        "canvasWidth": 1920,
+        "canvasHeight": 1080,
         "frameRateNumerator": 30,
         "frameRateDenominator": 1,
-        "outputDurationUs": "12000000"
+        "outputDurationUs": "5000000"
       },
       "valid": false
     },
@@ -112526,12 +112526,12 @@
         "sourceRevision": "1",
         "sourceProfile": "author-script-sample-v1",
         "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "framesPerOutput": 360,
-        "canvasWidth": 640,
-        "canvasHeight": 360,
+        "framesPerOutput": 150,
+        "canvasWidth": 1920,
+        "canvasHeight": 1080,
         "frameRateNumerator": 30,
         "frameRateDenominator": 1,
-        "outputDurationUs": "12000000"
+        "outputDurationUs": "5000000"
       },
       "valid": false
     },
@@ -112544,12 +112544,12 @@
         "sourceRevision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "sourceProfile": "author-script-sample-v1",
         "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "framesPerOutput": 360,
-        "canvasWidth": 640,
-        "canvasHeight": 360,
+        "framesPerOutput": 150,
+        "canvasWidth": 1920,
+        "canvasHeight": 1080,
         "frameRateNumerator": 30,
         "frameRateDenominator": 1,
-        "outputDurationUs": "12000000"
+        "outputDurationUs": "5000000"
       },
       "valid": true
     },
@@ -112562,12 +112562,12 @@
         "sourceRevision": "1",
         "sourceProfile": "author-script-sample-v1",
         "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "framesPerOutput": 360,
-        "canvasWidth": 640,
-        "canvasHeight": 360,
+        "framesPerOutput": 150,
+        "canvasWidth": 1920,
+        "canvasHeight": 1080,
         "frameRateNumerator": 30,
         "frameRateDenominator": 1,
-        "outputDurationUs": "12000000"
+        "outputDurationUs": "5000000"
       },
       "valid": false
     },
@@ -112580,12 +112580,12 @@
         "sourceRevision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "sourceProfile": "runtime-project-input-v1",
         "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "framesPerOutput": 360,
-        "canvasWidth": 640,
-        "canvasHeight": 360,
+        "framesPerOutput": 150,
+        "canvasWidth": 1920,
+        "canvasHeight": 1080,
         "frameRateNumerator": 30,
         "frameRateDenominator": 1,
-        "outputDurationUs": "12000000"
+        "outputDurationUs": "5000000"
       },
       "valid": false
     },
@@ -112598,12 +112598,12 @@
         "sourceRevision": "1",
         "sourceProfile": "runtime-project-input-v1",
         "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "framesPerOutput": 360,
-        "canvasWidth": 640,
-        "canvasHeight": 360,
+        "framesPerOutput": 150,
+        "canvasWidth": 1920,
+        "canvasHeight": 1080,
         "frameRateNumerator": 30,
         "frameRateDenominator": 1,
-        "outputDurationUs": "12000000"
+        "outputDurationUs": "5000000"
       },
       "valid": true
     },
@@ -112616,12 +112616,12 @@
         "sourceRevision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "sourceProfile": "runtime-project-input-v1",
         "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "framesPerOutput": 360,
-        "canvasWidth": 640,
-        "canvasHeight": 360,
+        "framesPerOutput": 150,
+        "canvasWidth": 1920,
+        "canvasHeight": 1080,
         "frameRateNumerator": 30,
         "frameRateDenominator": 1,
-        "outputDurationUs": "12000000"
+        "outputDurationUs": "5000000"
       },
       "valid": false
     },
@@ -112634,12 +112634,12 @@
         "sourceRevision": "1",
         "sourceProfile": "author-script-sample-v1",
         "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "framesPerOutput": 360,
-        "canvasWidth": 640,
-        "canvasHeight": 360,
+        "framesPerOutput": 150,
+        "canvasWidth": 1920,
+        "canvasHeight": 1080,
         "frameRateNumerator": 30,
         "frameRateDenominator": 1,
-        "outputDurationUs": "12000000"
+        "outputDurationUs": "5000000"
       },
       "valid": false
     },
@@ -119152,6 +119152,167 @@
         }
       },
       "valid": true
+    },
+    {
+      "name": "gpu-stream-create-template",
+      "schema": "GpuPreviewStreamCreateRequest",
+      "value": {
+        "size": {
+          "width": 1280,
+          "height": 720
+        },
+        "alphaMode": "opaque",
+        "api": "vulkan",
+        "consumerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "metadata": {
+          "requestId": "gpu-example",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        },
+        "templateSource": {
+          "source": {
+            "kind": "savedTemplate",
+            "libraryId": "builtin",
+            "libraryRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "templateId": "builtin:line-classic",
+            "templateRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "sampleId": "workshop-single-line-v1",
+          "targetKey": "line"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "gpu-stream-create-both-sources",
+      "schema": "GpuPreviewStreamCreateRequest",
+      "value": {
+        "source": {
+          "kind": "project",
+          "sourceId": "project",
+          "sourceRevision": "1"
+        },
+        "size": {
+          "width": 1280,
+          "height": 720
+        },
+        "alphaMode": "opaque",
+        "api": "vulkan",
+        "consumerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "metadata": {
+          "requestId": "gpu-example",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        },
+        "templateSource": {
+          "source": {
+            "kind": "savedTemplate",
+            "libraryId": "builtin",
+            "libraryRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "templateId": "builtin:line-classic",
+            "templateRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "sampleId": "workshop-single-line-v1",
+          "targetKey": "line"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "gpu-stream-create-template-default-sample",
+      "schema": "GpuPreviewStreamCreateRequest",
+      "value": {
+        "size": {
+          "width": 1280,
+          "height": 720
+        },
+        "alphaMode": "opaque",
+        "api": "vulkan",
+        "consumerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "metadata": {
+          "requestId": "gpu-example",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        },
+        "templateSource": {
+          "source": {
+            "kind": "savedTemplate",
+            "libraryId": "builtin",
+            "libraryRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "templateId": "builtin:line-classic",
+            "templateRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "sampleId": "default-v1",
+          "targetKey": "line"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "gpu-stream-replace-template",
+      "schema": "GpuPreviewStreamReplaceRequest",
+      "value": {
+        "expectedStreamRevision": "1",
+        "templateSource": {
+          "source": {
+            "kind": "savedTemplate",
+            "libraryId": "builtin",
+            "libraryRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "templateId": "builtin:line-classic",
+            "templateRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "sampleId": "workshop-single-line-v1",
+          "targetKey": "line"
+        },
+        "metadata": {
+          "requestId": "gpu-example",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "gpu-stream-replace-both-sources",
+      "schema": "GpuPreviewStreamReplaceRequest",
+      "value": {
+        "expectedStreamRevision": "1",
+        "source": {
+          "kind": "project",
+          "sourceId": "project",
+          "sourceRevision": "1"
+        },
+        "templateSource": {
+          "source": {
+            "kind": "savedTemplate",
+            "libraryId": "builtin",
+            "libraryRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "templateId": "builtin:line-classic",
+            "templateRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "sampleId": "workshop-single-line-v1",
+          "targetKey": "line"
+        },
+        "metadata": {
+          "requestId": "gpu-example",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "gpu-stream-replace-missing-source",
+      "schema": "GpuPreviewStreamReplaceRequest",
+      "value": {
+        "expectedStreamRevision": "1",
+        "metadata": {
+          "requestId": "gpu-example",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        }
+      },
+      "valid": false
     },
     {
       "name": "gpu-stream-resize",

@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Reflection;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Hosting;
@@ -109,7 +110,7 @@ public sealed class GpuStreamFailureTests : PreviewTransportTestBase
         {
             Environment.SetEnvironmentVariable("MAKO_PREVIEW_TRANSPORT", "dma-buf");
             var result = await fixture.Service.CreateGpuStreamAsync(fixture.Client.ClientId,
-                new(fixture.Source, new(640, 360), PreviewAlphaMode.Opaque, "cpu", consumer, fixture.Metadata()));
+                new(new(640, 360), PreviewAlphaMode.Opaque, "cpu", consumer, Source: fixture.Source, Metadata: fixture.Metadata()));
             Assert.False(result.Accepted);
             Assert.Equal(BackendErrorCode.CommandNotSupported, result.Error!.Code);
             Assert.Equal("PreviewTransportUnsupported", result.Error.FailureCode);
@@ -117,7 +118,7 @@ public sealed class GpuStreamFailureTests : PreviewTransportTestBase
             if (OperatingSystem.IsWindows())
             {
                 var winVulkan = await fixture.Service.CreateGpuStreamAsync(fixture.Client.ClientId,
-                    new(fixture.Source, new(640, 360), PreviewAlphaMode.Opaque, "vulkan", consumer, fixture.Metadata()));
+                    new(new(640, 360), PreviewAlphaMode.Opaque, "vulkan", consumer, Source: fixture.Source, Metadata: fixture.Metadata()));
                 Assert.False(winVulkan.Accepted);
                 Assert.Equal(BackendErrorCode.PreviewUnavailable, winVulkan.Error!.Code);
                 Assert.Equal("GpuPreviewUnsupportedPlatform", winVulkan.Error.FailureCode);
@@ -288,5 +289,138 @@ public sealed class GpuStreamFailureTests : PreviewTransportTestBase
         using IDisposable? reopened = registry.TryReserve(client, consumer);
         Assert.NotNull(reopened);
         await workerLease.Worker.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Gpu_stream_requires_exactly_one_of_source_or_template_source_and_validates_workshop_template_sample()
+    {
+        await using Fixture fixture = await Fixture.Create();
+        fixture.Projects.ConfigureTemplateLibrary();
+        string client = fixture.Client.ClientId;
+        const string consumer = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", secret = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        GpuPreviewStreamRegistry registry = new();
+        typeof(PreviewBackendService).GetField("_gpuStreams", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(fixture.Service, registry);
+        typeof(PreviewBackendService).GetField("_gpuWorkerOptions", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(fixture.Service, new WorkerProcessOptions("unused", [], TimeSpan.FromSeconds(1)));
+        typeof(PreviewBackendService).GetField("_desktopConsumer", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(fixture.Service, DesktopConsumerIdentity.Create(consumer, secret, "123"));
+
+        var library = (await fixture.Http.GetFromJsonAsync<TemplateListResponse>(TemplateRoot + "/builtin/templates", Json))!;
+        var template = Assert.Single(library.Templates, item => item.TemplateId == "builtin:line-classic");
+        var templateSource = new TemplatePreviewSourceDto("savedTemplate", "builtin", library.Revision, template.TemplateId, template.TemplateRevision);
+        var gpuTemplate = new GpuPreviewTemplateSourceDto(templateSource, TemplatePreviewLimits.SingleLineSampleId, "line");
+
+        // 两者都空 -> InvalidRequest
+        var neither = await fixture.Service.CreateGpuStreamAsync(client,
+            new(new(640, 360), PreviewAlphaMode.Opaque, "cpu", consumer, Source: null, Metadata: fixture.Metadata(), TemplateSource: null));
+        Assert.False(neither.Accepted);
+        Assert.Equal(BackendErrorCode.InvalidRequest, neither.Error!.Code);
+
+        // 两者同时提供 -> InvalidRequest
+        var both = await fixture.Service.CreateGpuStreamAsync(client,
+            new(new(640, 360), PreviewAlphaMode.Opaque, "cpu", consumer, Source: fixture.Source, Metadata: fixture.Metadata(), TemplateSource: gpuTemplate));
+        Assert.False(both.Accepted);
+        Assert.Equal(BackendErrorCode.InvalidRequest, both.Error!.Code);
+
+        // 替换接口同样要求严格二选一
+        var replaceNeither = await fixture.Service.ReplaceGpuStreamAsync(client, "missing",
+            new("1", null, fixture.Metadata(), TemplateSource: null));
+        Assert.False(replaceNeither.Accepted);
+        Assert.Equal(BackendErrorCode.InvalidRequest, replaceNeither.Error!.Code);
+        var replaceBoth = await fixture.Service.ReplaceGpuStreamAsync(client, "missing",
+            new("1", fixture.Source, fixture.Metadata(), TemplateSource: gpuTemplate));
+        Assert.False(replaceBoth.Accepted);
+        Assert.Equal(BackendErrorCode.InvalidRequest, replaceBoth.Error!.Code);
+
+        // default-v1 不允许走工坊连续流
+        var badSample = await fixture.Service.CreateGpuStreamAsync(client,
+            new(new(640, 360), PreviewAlphaMode.Opaque, "cpu", consumer, Source: null, Metadata: fixture.Metadata(),
+                TemplateSource: new(templateSource, TemplatePreviewLimits.DefaultSampleId)));
+        Assert.False(badSample.Accepted);
+        Assert.Equal(BackendErrorCode.InvalidRequest, badSample.Error!.Code);
+
+        // 无效目标在进入 Worker 前被拒绝
+        var badTarget = await fixture.Service.CreateGpuStreamAsync(client,
+            new(new(640, 360), PreviewAlphaMode.Opaque, "cpu", consumer, Source: null, Metadata: fixture.Metadata(),
+                TemplateSource: new(templateSource, TemplatePreviewLimits.SingleLineSampleId, "token")));
+        Assert.False(badTarget.Accepted);
+        Assert.Equal("TemplateSampleTargetUnavailable", badTarget.Error!.FailureCode);
+
+        // 严格 GPU JSON 反序列化（与 /api/v1/gpu-preview-streams 端点使用完全相同的 StrictGpuRequestJson）：
+        // 省略 source 仅传 templateSource（savedTemplate、static draft 与 full draft）必须成功反序列化并进入业务校验
+        var strictGpuJson = (System.Text.Json.JsonSerializerOptions)typeof(ServerEndpoints)
+            .GetField("StrictGpuRequestJson", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
+        string savedJson = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            templateSource = new
+            {
+                source = new { kind = "savedTemplate", libraryId = "builtin", libraryRevision = library.Revision, templateId = template.TemplateId, templateRevision = template.TemplateRevision },
+                sampleId = TemplatePreviewLimits.SingleLineSampleId,
+                targetKey = "token",
+            },
+            size = new { width = 640, height = 360 },
+            alphaMode = "opaque",
+            api = "cpu",
+            consumerId = consumer,
+            metadata = fixture.Metadata(),
+        }, Json);
+        var parsedSaved = System.Text.Json.JsonSerializer.Deserialize<GpuPreviewStreamCreateRequest>(savedJson, strictGpuJson);
+        Assert.NotNull(parsedSaved);
+        Assert.Null(parsedSaved!.Source);
+        Assert.NotNull(parsedSaved.TemplateSource);
+        var parsedSavedResult = await fixture.Service.CreateGpuStreamAsync(client, parsedSaved);
+        Assert.Equal("TemplateSampleTargetUnavailable", parsedSavedResult.Error!.FailureCode);
+
+        var detail = (await fixture.Http.GetFromJsonAsync<TemplateDetailResponse>(
+            TemplateRoot + $"/builtin/templates/detail?expectedRevision={library.Revision}&templateId={template.TemplateId}&definitionFormat=full", Json))!;
+        string fullDraftJson = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            templateSource = new
+            {
+                source = new { kind = "draft", draftRevision = "draft-1", definitionFormat = "full", definition = detail.Definition },
+                sampleId = TemplatePreviewLimits.SingleLineSampleId,
+                targetKey = "token",
+            },
+            size = new { width = 640, height = 360 },
+            alphaMode = "opaque",
+            api = "cpu",
+            consumerId = consumer,
+            metadata = fixture.Metadata(),
+        }, Json);
+        var parsedFullDraft = System.Text.Json.JsonSerializer.Deserialize<GpuPreviewStreamCreateRequest>(fullDraftJson, strictGpuJson);
+        Assert.NotNull(parsedFullDraft);
+        Assert.Null(parsedFullDraft!.Source);
+        Assert.NotNull(parsedFullDraft.TemplateSource);
+        var parsedDraftResult = await fixture.Service.CreateGpuStreamAsync(client, parsedFullDraft);
+        Assert.Equal("TemplateSampleTargetUnavailable", parsedDraftResult.Error!.FailureCode);
+
+        string replaceJson = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            expectedStreamRevision = "1",
+            templateSource = new
+            {
+                source = new { kind = "savedTemplate", libraryId = "builtin", libraryRevision = library.Revision, templateId = template.TemplateId, templateRevision = template.TemplateRevision },
+                sampleId = TemplatePreviewLimits.SingleLineSampleId,
+                targetKey = "line",
+            },
+            metadata = fixture.Metadata(),
+        }, Json);
+        var parsedReplace = System.Text.Json.JsonSerializer.Deserialize<GpuPreviewStreamReplaceRequest>(replaceJson, strictGpuJson);
+        Assert.NotNull(parsedReplace);
+        Assert.Null(parsedReplace!.Source);
+        Assert.NotNull(parsedReplace.TemplateSource);
+        var parsedReplaceResult = await fixture.Service.ReplaceGpuStreamAsync(client, "missing", parsedReplace);
+        Assert.Equal(BackendErrorCode.SessionNotFound, parsedReplaceResult.Error!.Code);
+
+        // RegisterPreparedInputAsync 接受 template 固定来源登记
+        var templatePinned = new BackendPreviewPinnedInput(
+            new("template", "builtin:line-classic", $"{library.Revision}:{template.TemplateRevision}",
+                new(TemplatePreviewLimits.SingleLineSampleId, "line")),
+            null!, null!);
+        var registered = await fixture.Projects.RegisterPreparedInputAsync(client, templatePinned,
+            () => BackendOperationResult<string>.Success("ok"));
+        Assert.True(registered.Accepted);
+        Assert.Equal("ok", registered.Response);
     }
 }

@@ -21,8 +21,15 @@ public sealed class TemplatePreviewSourceJsonConverter : JsonConverter<TemplateP
         if (format is not (null or "static" or "full")) throw Invalid();
         StaticTemplateDefinitionDto? definition = null;
         if (fields.TryGetValue("definition", out var body) && body.ValueKind != JsonValueKind.Null)
-            definition = format == "full" ? body.Deserialize<FullTemplateDefinitionDto>(options)
-                : body.Deserialize<StaticTemplateDefinitionDto>(options);
+        {
+            // GPU 连续流端点启用了 RespectRequiredConstructorParameters，而模板完整/静态定义内部嵌套 DTO 允许省略默认项；
+            // 仅关闭 RespectRequiredConstructorParameters，保留 UnmappedMemberHandling.Disallow 与其余严格约束。
+            JsonSerializerOptions definitionOptions = options.RespectRequiredConstructorParameters
+                ? new JsonSerializerOptions(options) { RespectRequiredConstructorParameters = false }
+                : options;
+            definition = format == "full" ? body.Deserialize<FullTemplateDefinitionDto>(definitionOptions)
+                : body.Deserialize<StaticTemplateDefinitionDto>(definitionOptions);
+        }
         return new(Text("kind") ?? throw Invalid(), Text("libraryId"), Text("libraryRevision"), Text("templateId"),
             Text("templateRevision"), Text("draftRevision"), definition, format);
     }

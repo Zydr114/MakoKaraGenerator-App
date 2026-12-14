@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Hosting;
 using MakoKaraGenerator.Backend.Rendering;
@@ -64,60 +63,131 @@ internal sealed partial class PreviewBackendService
     private async Task<BackendOperationResult<PreviewSessionResponse>> CreateWorkshopTemplatePreviewAsync(string client,
         TemplatePreviewSessionRequest request, StyleTemplate template)
     {
-        if (request.MaterialSlot is not null && !Enum.GetValues<TemplateMaterialSlot>()
-            .Any(slot => SlotName(slot) == request.MaterialSlot))
-            return BackendOperationResult<PreviewSessionResponse>.Rejected(new(BackendErrorCode.InvalidRequest,
+        var captured = await CaptureWorkshopTemplateInputAsync(request.Source, request.SampleId, request.TargetKey,
+            request.MaterialSlot, template, request.RenderBackend!, request.AlphaMode == PreviewAlphaMode.Straight,
+            _shutdown.Token).ConfigureAwait(false);
+        if (captured.Error is not null) return BackendOperationResult<PreviewSessionResponse>.Rejected(captured.Error);
+        BackendPreviewPinnedInput input = captured.Input!;
+        PreviewSessionRequest previewRequest = new(input.Source, request.Size, request.AlphaMode,
+            Purpose: "template-sample", PreviewKind: "template", Committable: false, RenderBackend: request.RenderBackend);
+        BackendPreviewSessionResult result;
+        try { result = _previews.Create(client, previewRequest, input); }
+        catch { input.RetentionLease?.Dispose(); throw; }
+        if (!result.Accepted) input.RetentionLease?.Dispose();
+        return result.Accepted ? BackendOperationResult<PreviewSessionResponse>.Success(result.Status!.Session)
+            : BackendOperationResult<PreviewSessionResponse>.Rejected(result.Error!);
+    }
+
+    private async Task<BackendPreviewInputCaptureResult> CaptureWorkshopTemplateInputAsync(
+        TemplatePreviewSourceDto templateSource,
+        string sampleId,
+        string? targetKey,
+        string? materialSlot,
+        StyleTemplate template,
+        string renderBackend,
+        bool transparentOutput,
+        CancellationToken cancellationToken)
+    {
+        if (materialSlot is not null && !Enum.GetValues<TemplateMaterialSlot>()
+            .Any(slot => SlotName(slot) == materialSlot))
+            return new(null, new(BackendErrorCode.InvalidRequest,
                 "材质编辑焦点必须是unsungFill、sungFill或stroke。", "materialSlot"));
-        bool multiLine = request.SampleId == TemplatePreviewLimits.MultiLineSampleId;
+        bool multiLine = sampleId == TemplatePreviewLimits.MultiLineSampleId;
         // Targets are obtained before media preparation; invalid choices never generate media or create sessions.
         TemplateSampleTarget[] targets = TemplateSampleScene.Targets(TemplateSampleScene.WorkshopScene(multiLine, null), template);
-        TemplateSampleTarget? target = request.TargetKey is null ? targets.FirstOrDefault()
-            : targets.FirstOrDefault(candidate => candidate.Key == request.TargetKey);
+        TemplateSampleTarget? target = targetKey is null ? targets.FirstOrDefault()
+            : targets.FirstOrDefault(candidate => candidate.Key == targetKey);
         if (target is null)
-            return BackendOperationResult<PreviewSessionResponse>.Rejected(new(BackendErrorCode.CommandRejected,
+            return new(null, new(BackendErrorCode.CommandRejected,
                 "当前模板在所选试样中没有匹配的合法目标。", "targetKey", FailureCode: "TemplateSampleTargetUnavailable"));
-
-        await using var media = new TemplateSampleLease(Path.Combine(Path.GetTempPath(), "makokara-template-samples"));
         try
         {
-            TemplateSampleResources resources = await media.LoadAsync().ConfigureAwait(false);
-            // Only the service-owned generated background enters this grant; caller supplied paths are never accepted.
-            await using FileStream background = new(resources.BackgroundPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            string sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(background).ConfigureAwait(false));
-            await using FileStream audio = new(resources.AudioPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            string audioSha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(audio).ConfigureAwait(false));
-            Project scene = TemplateSampleScene.WorkshopScene(multiLine, resources);
+            // 进程级共享缓存的固定试样媒体：免去每次建会话/缩略图重复合成 WAV 与 DSP 音频分析。
+            CachedTemplateSampleMedia cached = await TemplateSampleMedia.GetSharedAsync(cancellationToken).ConfigureAwait(false);
+            Project scene = TemplateSampleScene.WorkshopScene(multiLine, cached.Resources);
             scene = scene with
             {
-                AudioMedia = new(audioSha256, audio.Length, Path.GetFileName(resources.AudioPath)),
-                Background = scene.Background with { Media = new(sha256, background.Length, Path.GetFileName(resources.BackgroundPath)) },
+                AudioMedia = new(cached.AudioSha256, cached.AudioByteLength, Path.GetFileName(cached.Resources.AudioPath)),
+                Background = scene.Background with
+                {
+                    Media = new(cached.BackgroundSha256, cached.BackgroundByteLength, Path.GetFileName(cached.Resources.BackgroundPath)),
+                },
             };
             ProjectSnapshot snapshot = ProjectSnapshot.FromProject(TemplateSampleScene.ApplyWorkshop(scene, template, target, null));
-            PreviewSourceDto source = TemplateSourceIdentity(request.Source) with
-            { TemplateSample = new(request.SampleId, target.Key, request.MaterialSlot) };
-            BackendPreviewPinnedInput sample = new(source, snapshot, SelectFactory(_factory!, request.RenderBackend!))
-                { RenderBackend = request.RenderBackend! };
+            PreviewSourceDto source = TemplateSourceIdentity(templateSource) with
+            { TemplateSample = new(sampleId, target.Key, materialSlot) };
+            BackendPreviewPinnedInput sample = new(source, snapshot, SelectFactory(_factory!, renderBackend))
+                { RenderBackend = renderBackend };
             // 工坊试样与作者试样同样经宿主分析固定背景；透明预览固定为透明无媒体输入。
-            BackendProjectRuntimeInputLease runtimeInput = BackendProjectRuntimeInputLease.CreateOwnedTemplateSample(snapshot, media.DirectoryPath);
+            BackendProjectRuntimeInputLease runtimeInput = BackendProjectRuntimeInputLease.CreateOwnedTemplateSample(snapshot, cached.DirectoryPath);
             runtimeInput.MediaFeatures = _projects.MediaFeatures;
-            BackendPreviewInputCaptureResult captured = await CompleteCaptureAsync(new(sample, null, RuntimeInput: runtimeInput), null,
-                request.AlphaMode == PreviewAlphaMode.Straight).ConfigureAwait(false);
-            if (captured.Error is not null) return BackendOperationResult<PreviewSessionResponse>.Rejected(captured.Error);
-            BackendPreviewPinnedInput input = captured.Input!;
-            PreviewSessionRequest previewRequest = new(source, request.Size, request.AlphaMode,
-                Purpose: "template-sample", PreviewKind: "template", Committable: false, RenderBackend: request.RenderBackend);
-            BackendPreviewSessionResult result;
-            try { result = _previews.Create(client, previewRequest, input); }
-            catch { input.RetentionLease?.Dispose(); throw; }
-            if (!result.Accepted) input.RetentionLease?.Dispose();
-            return result.Accepted ? BackendOperationResult<PreviewSessionResponse>.Success(result.Status!.Session)
-                : BackendOperationResult<PreviewSessionResponse>.Rejected(result.Error!);
+            return await CompleteCaptureAsync(new(sample, null, RuntimeInput: runtimeInput), null,
+                transparentOutput).ConfigureAwait(false);
         }
         catch (SnapshotContractException error)
-        { return BackendOperationResult<PreviewSessionResponse>.Rejected(new(BackendErrorCode.CommandNotSupported,
+        { return new(null, new(BackendErrorCode.CommandNotSupported,
             "工坊试样未通过固定运行输入校验。", "source", FailureCode: error.Code)); }
         catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException)
-        { return BackendOperationResult<PreviewSessionResponse>.Rejected(new(BackendErrorCode.CommandRejected,
+        { return new(null, new(BackendErrorCode.CommandRejected,
+            "工坊试样无法准备或应用。", "source", FailureCode: "TemplateSamplePreparationFailed")); }
+    }
+
+    private async Task<BackendPreviewInputCaptureResult> CaptureGpuStreamInputAsync(
+        string client,
+        PreviewSourceDto? source,
+        GpuPreviewTemplateSourceDto? templateSource,
+        string renderBackend,
+        bool transparentOutput,
+        BackendPreviewPinnedInput? previewBasis = null)
+    {
+        if (templateSource is null)
+            return await CaptureAsync(client, source, renderBackend, transparentOutput, previewBasis).ConfigureAwait(false);
+        if (_factory is null)
+            return new(null, RuntimeInfo.DisabledReason ?? new(BackendErrorCode.PreviewUnavailable, "预览Worker未配置。"));
+        if (templateSource.SampleId is not (TemplatePreviewLimits.SingleLineSampleId or TemplatePreviewLimits.MultiLineSampleId))
+            return new(null, new(BackendErrorCode.InvalidRequest,
+                "连续流模板试样仅支持工坊单行或多行样本。", "templateSource.sampleId"));
+        BackendOperationResult<StyleTemplate> resolved = await ResolveTemplatePreviewSourceAsync(
+            client, templateSource.Source, _shutdown.Token).ConfigureAwait(false);
+        if (!resolved.Accepted) return new(null, resolved.Error!);
+        return await CaptureWorkshopTemplateInputAsync(templateSource.Source, templateSource.SampleId,
+            templateSource.TargetKey, templateSource.MaterialSlot, resolved.Response!, renderBackend,
+            transparentOutput, _shutdown.Token).ConfigureAwait(false);
+    }
+
+    private async Task<BackendPreviewInputCaptureResult> RecaptureTemplateSnapshotForResizeAsync(
+        BackendPreviewPinnedInput existing,
+        string renderBackend,
+        bool transparentOutput,
+        CancellationToken cancellationToken)
+    {
+        if (_factory is null)
+            return new(null, RuntimeInfo.DisabledReason ?? new(BackendErrorCode.PreviewUnavailable, "预览Worker未配置。"));
+        try
+        {
+            CachedTemplateSampleMedia cached = await TemplateSampleMedia.GetSharedAsync(cancellationToken).ConfigureAwait(false);
+            ProjectSnapshot snapshot = existing.Snapshot with
+            {
+                AudioPath = cached.Resources.AudioPath,
+                AudioMedia = new(cached.AudioSha256, cached.AudioByteLength, Path.GetFileName(cached.Resources.AudioPath)),
+                Background = existing.Snapshot.Background with
+                {
+                    Path = cached.Resources.BackgroundPath,
+                    Media = new(cached.BackgroundSha256, cached.BackgroundByteLength, Path.GetFileName(cached.Resources.BackgroundPath)),
+                },
+            };
+            BackendPreviewPinnedInput sample = new(existing.Source, snapshot, SelectFactory(_factory, renderBackend))
+                { RenderBackend = renderBackend };
+            BackendProjectRuntimeInputLease runtimeInput = BackendProjectRuntimeInputLease.CreateOwnedTemplateSample(snapshot, cached.DirectoryPath);
+            runtimeInput.MediaFeatures = _projects.MediaFeatures;
+            return await CompleteCaptureAsync(new(sample, null, RuntimeInput: runtimeInput), null,
+                transparentOutput).ConfigureAwait(false);
+        }
+        catch (SnapshotContractException error)
+        { return new(null, new(BackendErrorCode.CommandNotSupported,
+            "工坊试样未通过固定运行输入校验。", "source", FailureCode: error.Code)); }
+        catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException)
+        { return new(null, new(BackendErrorCode.CommandRejected,
             "工坊试样无法准备或应用。", "source", FailureCode: "TemplateSamplePreparationFailed")); }
     }
 

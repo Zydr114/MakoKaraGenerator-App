@@ -1,5 +1,6 @@
-import type { PreviewAlphaMode, PreviewSize, PreviewSource } from './preview';
+import type { PreviewAlphaMode, PreviewSessionSource, PreviewSize, PreviewSource } from './preview';
 import type { Revision } from './int64';
+import type { TemplateMaterialSlot, TemplatePreviewSource, TemplateWorkshopSampleId } from './templates';
 
 export type PreviewStreamApi = 'vulkan' | 'cpu';
 export type PreviewStreamTransport = 'dma-buf' | 'shm';
@@ -10,7 +11,7 @@ export interface GpuPreviewStreamState {
   streamRevision: string;
   inputGeneration: string;
   registrationState: string;
-  source: PreviewSource;
+  source: PreviewSource | PreviewSessionSource;
   size: PreviewSize;
   alphaMode: PreviewAlphaMode;
   api: PreviewStreamApi;
@@ -29,13 +30,29 @@ export interface GpuPreviewStreamListResponse {
   streams: GpuPreviewStreamState[];
   protocolVersion: string;
 }
-export interface GpuPreviewCreateInput {
-  source: PreviewSource;
+export interface GpuPreviewTemplateSource {
+  source: TemplatePreviewSource;
+  sampleId: TemplateWorkshopSampleId;
+  targetKey?: string | null;
+  materialSlot?: TemplateMaterialSlot | null;
+}
+
+export type GpuPreviewCreateInput = {
   size: PreviewSize;
   alphaMode: PreviewAlphaMode;
   api: PreviewStreamApi;
   consumerId: string;
-}
+} & (
+  | { source: PreviewSource; templateSource?: never }
+  | { source?: never; templateSource: GpuPreviewTemplateSource }
+);
+
+export type GpuPreviewReplaceInput = {
+  expectedStreamRevision: string;
+} & (
+  | { source: PreviewSource; templateSource?: never }
+  | { source?: never; templateSource: GpuPreviewTemplateSource }
+);
 export interface GpuPlaybackState {
   mode: 'paused' | 'playing';
   mediaTimeUs: number;

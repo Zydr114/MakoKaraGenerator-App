@@ -201,12 +201,12 @@ describe('试样画布的检查开关', () => {
       const workshop = new TemplateWorkshop(client, undefined, 0);
       workshop.show({ kind: 'saved', libraryId: 'builtin', libraryRevision: 'r1', summary }, 'builtin|a');
       await vi.advanceTimersByTimeAsync(0);
-      expect(log.frames).toEqual([{ timeUs: '3000000', inspect: false }]);
+      expect(log.frames).toEqual([{ timeUs: '1500000', inspect: false }]);
       expect(workshop.state.frame).not.toHaveProperty('inspection');
 
       workshop.setInspect(true);
       await vi.advanceTimersByTimeAsync(0);
-      expect(log.frames.at(-1)).toEqual({ timeUs: '3000000', inspect: true });
+      expect(log.frames.at(-1)).toEqual({ timeUs: '1500000', inspect: true });
       expect(workshop.state.frame).toMatchObject({ status: 'ready', inspection: { frameId: 'f1' } });
 
       // 拖时刻：留着的旧画面带着它自己的投影，新帧也带。

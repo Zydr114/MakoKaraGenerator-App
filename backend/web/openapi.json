@@ -19966,9 +19966,6 @@
       "GpuPreviewStreamCreateRequest": {
         "type": "object",
         "properties": {
-          "source": {
-            "$ref": "#/components/schemas/PreviewSourceDtoInput"
-          },
           "size": {
             "$ref": "#/components/schemas/GpuPreviewSizeInput"
           },
@@ -19986,12 +19983,31 @@
             "type": "string",
             "pattern": "^[0-9a-f]{32}$"
           },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreviewSourceDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "metadata": {
             "$ref": "#/components/schemas/RequestMetadataDtoInput"
+          },
+          "templateSource": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GpuPreviewTemplateSourceDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
-          "source",
           "size",
           "alphaMode",
           "api",
@@ -19999,7 +20015,35 @@
           "metadata"
         ],
         "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.GpuPreviewStreamCreateRequest"
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.GpuPreviewStreamCreateRequest",
+        "oneOf": [
+          {
+            "required": [
+              "source"
+            ],
+            "properties": {
+              "source": {
+                "$ref": "#/components/schemas/PreviewSourceDtoInput"
+              },
+              "templateSource": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "required": [
+              "templateSource"
+            ],
+            "properties": {
+              "templateSource": {
+                "$ref": "#/components/schemas/GpuPreviewTemplateSourceDtoInput"
+              },
+              "source": {
+                "type": "null"
+              }
+            }
+          }
+        ]
       },
       "GpuPreviewStreamListResponse": {
         "type": "object",
@@ -20028,19 +20072,63 @@
             "type": "string"
           },
           "source": {
-            "$ref": "#/components/schemas/PreviewSourceDtoInput"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreviewSourceDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "metadata": {
             "$ref": "#/components/schemas/RequestMetadataDtoInput"
+          },
+          "templateSource": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GpuPreviewTemplateSourceDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "expectedStreamRevision",
-          "source",
           "metadata"
         ],
         "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.GpuPreviewStreamReplaceRequest"
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.GpuPreviewStreamReplaceRequest",
+        "oneOf": [
+          {
+            "required": [
+              "source"
+            ],
+            "properties": {
+              "source": {
+                "$ref": "#/components/schemas/PreviewSourceDtoInput"
+              },
+              "templateSource": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "required": [
+              "templateSource"
+            ],
+            "properties": {
+              "templateSource": {
+                "$ref": "#/components/schemas/GpuPreviewTemplateSourceDtoInput"
+              },
+              "source": {
+                "type": "null"
+              }
+            }
+          }
+        ]
       },
       "GpuPreviewStreamResizeRequest": {
         "type": "object",
@@ -20163,6 +20251,54 @@
           "transport"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.GpuPreviewStreamState"
+      },
+      "GpuPreviewTemplateSourceDtoInput": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/TemplatePreviewSourceDtoInput"
+          },
+          "sampleId": {
+            "type": "string",
+            "enum": [
+              "workshop-single-line-v1",
+              "workshop-multi-line-v1"
+            ]
+          },
+          "targetKey": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "materialSlot": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "unsungFill",
+                  "sungFill",
+                  "stroke"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "sampleId"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.GpuPreviewTemplateSourceDto"
       },
       "GpuStreamDiagnosticItem": {
         "type": "object",
@@ -42120,7 +42256,7 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TemplatePreviewSessionRequest",
-        "description": "default-v1保持旧三秒试样；workshop单/多行12秒，targetKey来自options。不传targetKey取首个兼容目标；materialSlot只是编辑焦点，不隔离模板运行。元数据必填。"
+        "description": "default-v1保持旧三秒试样；workshop单/多行5秒（日文汉字+注音，含入场与退场），targetKey来自options。不传targetKey取首个兼容目标；materialSlot只是编辑焦点，不隔离模板运行。元数据必填。"
       },
       "TemplatePreviewSourceDtoInput": {
         "oneOf": [
@@ -42300,7 +42436,7 @@
           },
           "durationUs": {
             "type": "string",
-            "const": "12000000",
+            "const": "5000000",
             "x-int64-string": true
           },
           "targets": {

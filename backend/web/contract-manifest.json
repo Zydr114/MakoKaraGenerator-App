@@ -10,9 +10,9 @@
   "artifacts": {
     "web/api-contract.md": "7347c1da32b016cba3091a9f97ba95b033793e0031771820426136b2c258c2b2",
     "web/api-index.md": "f0dba8a7e9d6e328fc4b2181f1b36ebffa0d2b5a2370aef689960bc988be52c4",
-    "web/examples.json": "d22d0eb009d5d2378c8dc67837b340c1fc08083e82a18351fdf9cd1629160193",
+    "web/examples.json": "41de9b6f6f4b6ff8631d5dbadefe392d46edb1ad51b53591306b23330de8805b",
     "web/frontend-workflows.md": "f21fc868a7773f78a53e39072ca941b1d3278aa278960930590fdab3158f0025",
-    "web/openapi.json": "b52cb8c9f6f203d54709f605693d5d03a2f6bcc99c84b2735429430c1895322a"
+    "web/openapi.json": "c2b38be258d641964f73b1ed6e677fa2fe16b84b9bc538f5c86158b899b39c3a"
   },
   "guards": "Freeze checks public HTTP route mappings against the operation inventory, checks orchestration capabilities, and generates OpenAPI from reflected CLR Contracts metadata. SHA-256 fingerprints cover only the five frozen contract artifacts under backend/web/. Backend implementation behavior is covered by its regression tests."
 }

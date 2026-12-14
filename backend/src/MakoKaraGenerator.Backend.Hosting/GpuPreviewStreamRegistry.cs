@@ -114,6 +114,14 @@ public sealed class GpuPreviewStreamRegistry
                 !ProjectRuntimeInputCodec.RequiresPackagePreparation(e.Input.Snapshot) ? e.Input : null;
     }
 
+    /// <summary>读取当前活跃模板连续流的快照（用于同源 resize 重建固定输入）。</summary>
+    public BackendPreviewPinnedInput? ReadTemplateInput(string client, string streamId, string revision)
+    {
+        lock (_gate)
+            return _entries.TryGetValue(streamId, out var e) && e.Client == client && !e.Busy && !e.Quarantined &&
+                e.State.StreamRevision == revision && e.Input.Source.Kind == "template" ? e.Input : null;
+    }
+
     public GpuStreamWorkerSession? WorkerForRead(string client, string streamId)
     {
         lock (_gate)

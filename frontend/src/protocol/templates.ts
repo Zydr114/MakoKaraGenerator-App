@@ -204,7 +204,7 @@ export interface TemplateSampleTarget {
 export interface TemplateSampleOption {
   sampleId: TemplateWorkshopSampleId;
   multiLine: boolean;
-  /** 固定 "12000000"。 */
+  /** 固定 "5000000"（5 秒，含入场与退场）。 */
   durationUs: string;
   /** 按模板能否作用于该目标筛过；为空表示这个样本上没有可用目标。 */
   targets: TemplateSampleTarget[];

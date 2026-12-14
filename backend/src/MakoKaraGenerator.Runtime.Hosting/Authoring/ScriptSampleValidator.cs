@@ -8,8 +8,8 @@ namespace MakoKaraGenerator.Runtime.Hosting.Authoring;
 public sealed class ScriptSampleValidator(IRenderFrameSessionFactory sessions,
     Func<string, CancellationToken, Task<TemplateSampleResources>>? createMedia = null)
 {
-    /// <summary>每种输出的固定验证帧数。</summary>
-    public const int FramesPerOutput = 360;
+    /// <summary>每种输出的固定验证帧数（5 秒 × 30fps）。</summary>
+    public const int FramesPerOutput = 150;
     /// <summary>完整双输出的固定总帧数。</summary>
     public const int TotalFrames = FramesPerOutput * 2;
 

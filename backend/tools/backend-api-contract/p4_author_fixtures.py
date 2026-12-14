@@ -50,8 +50,8 @@ def fixtures(*, include_sdk_v2=True):
         authorCompilationInput=dict(draftId=draft, draftRevision=revision, sourceRevision=revision))
     add("compilation-job", "JobResponse", job)
     validation_input = dict(sourceKind="authorDraft", sourceId=draft, sourceRevision=revision,
-        sourceProfile="author-script-sample-v1", sourceSha256="d"*64, framesPerOutput=360,
-        canvasWidth=640, canvasHeight=360, frameRateNumerator=30, frameRateDenominator=1, outputDurationUs="12000000")
+        sourceProfile="author-script-sample-v1", sourceSha256="d"*64, framesPerOutput=150,
+        canvasWidth=1920, canvasHeight=1080, frameRateNumerator=30, frameRateDenominator=1, outputDurationUs="5000000")
     author_identity = dict(draftId=draft, draftRevision=revision, sourceRevision=revision,
         sampleId="workshop-single-line-v1", targetKey="token", materialSlot=None)
     add("validation-job", "JobResponse", {**{k:v for k,v in job.items() if k != "authorCompilationInput"},

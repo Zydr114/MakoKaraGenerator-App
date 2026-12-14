@@ -32,7 +32,7 @@ public sealed class RuntimeValidationTests
     }
 
     [Fact]
-    public async Task 无GUI作者服务使用自有媒体和各360帧并在会话释放后删除目录()
+    public async Task 无GUI作者服务使用自有媒体和各150帧并在会话释放后删除目录()
     {
         string? directory = null; using TemporaryDirectory temp = new();
         var factory = new RecordingFactory { OnDispose = () => Assert.True(Directory.Exists(directory)) };
@@ -44,10 +44,66 @@ public sealed class RuntimeValidationTests
             directory = path; Directory.CreateDirectory(path); File.WriteAllText(Path.Combine(path, "owned"), "owned");
             return Task.FromResult(new TemplateSampleResources("own.wav", "own.png", null));
         }).ValidateAsync(request);
-        Assert.True(result.Succeeded); Assert.Equal(360, result.OpaqueFrames); Assert.Equal(360, result.TransparentFrames);
-        Assert.Equal(720, factory.Frames.Count); Assert.All(factory.Frames, frame => Assert.True(frame.IsDisposed));
+        Assert.True(result.Succeeded); Assert.Equal(150, result.OpaqueFrames); Assert.Equal(150, result.TransparentFrames);
+        Assert.Equal(300, factory.Frames.Count); Assert.All(factory.Frames, frame => Assert.True(frame.IsDisposed));
         Assert.False(Directory.Exists(directory)); Assert.Null(configuration.FixedSeed);
         Assert.All(factory.Requests, render => Assert.All(render.Project.Effects.Instances, instance => Assert.Equal(ScriptSampleBuilder.Seed, instance.Seed)));
+    }
+
+    [Fact]
+    public async Task 试样媒体共享缓存复用同一份目录与摘要且场景使用日文汉字注音五秒时长()
+    {
+        var single = TemplateSampleScene.WorkshopScene(false, null);
+        Assert.Equal(1920, single.Composition.CanvasWidth);
+        Assert.Equal(1080, single.Composition.CanvasHeight);
+        Assert.Equal(5_000_000, single.Composition.OutputDurationUs);
+        Assert.Single(single.Lyrics.Lines);
+        Assert.Equal("桜舞う夜空", single.Lyrics.Lines[0].Text);
+        Assert.NotEmpty(single.Lyrics.Lines[0].RubyAnnotations);
+        Assert.True(single.Lyrics.Lines[0].Time!.Value.StartUs > 0);
+        Assert.True(single.Lyrics.Lines[0].Time!.Value.EndUs < TemplateSampleScene.DurationUs);
+
+        var multi = TemplateSampleScene.WorkshopScene(true, null);
+        Assert.Equal(1920, multi.Composition.CanvasWidth);
+        Assert.Equal(1080, multi.Composition.CanvasHeight);
+        Assert.Equal(5_000_000, multi.Composition.OutputDurationUs);
+        Assert.Equal(2, multi.Lyrics.Lines.Length);
+        Assert.All(multi.Lyrics.Lines, line => Assert.NotEmpty(line.RubyAnnotations));
+        // 双行样本独立配置左上/右下双槽交错：第一句为前奏+正文，第二句为正文，两句自 0.4s 起同步交错入场。
+        var program = Assert.Single(multi.LyricPresentation.Programs);
+        var defaultContainer = multi.LyricPresentation.FindNode(program.DefaultContainerId)!;
+        Assert.Equal(Core.Projects.LyricContainerLayoutKind.SlotSequence, defaultContainer.Layout!.Kind);
+        Assert.Equal(2, defaultContainer.Layout.SlotIds.Length);
+        var leadIn = Assert.Single(program.LeadIns);
+        Assert.Equal("sample", leadIn.TargetLineId);
+        var schedule = Core.Projects.LyricDisplayScheduleBuilder.Build(multi.Lyrics.Branches[0], program, multi.LyricPresentation);
+        Assert.Equal(2, schedule.Length);
+        Assert.Equal(0, schedule[0].SlotIndex);
+        Assert.Equal(1, schedule[1].SlotIndex);
+        Assert.Equal(400_000, schedule[0].RevealTimeUs);
+        Assert.Equal(400_000, schedule[1].RevealTimeUs);
+        Assert.NotNull(schedule[0].Preparation);
+        Assert.Null(schedule[1].Preparation);
+        Assert.True(schedule[0].Contains(1_500_000) && schedule[1].Contains(1_500_000));
+
+        // 双行样本选择目标 "line"（整行）时，两句正文必须全部应用样式，不得出现第二句回退默认样式。
+        var customColor = new Core.Projects.RgbaColor(255, 100, 50, 255);
+        var lineTemplate = Core.Projects.StyleTemplate.Create("line-style", "整行测试", Core.Projects.StyleTemplateKind.Line,
+            Core.Projects.LyricStyle.Default with { UnsungFill = new() { Color = customColor } },
+            [Core.Projects.LyricStyleProperty.UnsungFill]);
+        var lineTarget = Assert.Single(TemplateSampleScene.Targets(multi, lineTemplate), t => t.Key == "line");
+        var appliedMulti = TemplateSampleScene.ApplyWorkshop(multi, lineTemplate, lineTarget, null);
+        Assert.Equal(2, appliedMulti.PresetApplications.Items.Length);
+        var resolver = new Core.Projects.PresetStyleResolver(appliedMulti.LyricStyle, appliedMulti.Lyrics, appliedMulti.PresetApplications);
+        Assert.Equal(customColor, resolver.ResolveLyrics("sample", clipId: "sample-clip").Style.UnsungFill.Color);
+        Assert.Equal(customColor, resolver.ResolveLyrics("repeat", clipId: "sample-clip").Style.UnsungFill.Color);
+
+        var first = await TemplateSampleMedia.GetSharedAsync();
+        var second = await TemplateSampleMedia.GetSharedAsync();
+        Assert.Same(first, second);
+        Assert.True(File.Exists(first.Resources.AudioPath));
+        Assert.True(File.Exists(first.Resources.BackgroundPath));
+        Assert.NotNull(first.Resources.AudioAnalysis);
     }
 
     [Fact]

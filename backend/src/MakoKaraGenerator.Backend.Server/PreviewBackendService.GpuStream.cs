@@ -94,6 +94,9 @@ internal sealed partial class PreviewBackendService
         {
             if (_gpuStreams is null || _gpuWorkerOptions is null || _desktopConsumer is null)
                 return Reject<GpuPreviewStreamState>(BackendErrorCode.PreviewUnavailable, "GPU 流未配置。");
+            if ((request.Source is null) == (request.TemplateSource is null))
+                return BackendOperationResult<GpuPreviewStreamState>.Rejected(new(BackendErrorCode.InvalidRequest,
+                    "连续预览流必须且只能提供 source 或 templateSource 之一。", "source"));
             if (request.Api is not ("vulkan" or "cpu") || request.ConsumerId != _desktopConsumer.ConsumerId ||
                 request.Size is null || request.Size.Width is < 64 or > 2560 || request.Size.Height is < 64 or > 1440 ||
                 request.AlphaMode is not (PreviewAlphaMode.Opaque or PreviewAlphaMode.Straight))
@@ -122,7 +125,7 @@ internal sealed partial class PreviewBackendService
                 if (!backend.Accepted) return BackendOperationResult<GpuPreviewStreamState>.Rejected(backend.Error!);
             }
             var trace = PreviewStageTrace.Start("create");
-            var capture = await CaptureAsync(client, request.Source, renderBackend,
+            var capture = await CaptureGpuStreamInputAsync(client, request.Source, request.TemplateSource, renderBackend,
                 request.AlphaMode == PreviewAlphaMode.Straight).ConfigureAwait(false);
             trace?.Mark("capture", code: capture.Error?.FailureCode ?? capture.Error?.Code.ToString());
             if (capture.Error is not null) return BackendOperationResult<GpuPreviewStreamState>.Rejected(capture.Error);
@@ -218,14 +221,16 @@ internal sealed partial class PreviewBackendService
     internal Task<BackendOperationResult<GpuPreviewStreamState>> ReplaceGpuStreamAsync(string client, string id,
         GpuPreviewStreamReplaceRequest request) => _projects.Receipts.ExecuteAsync(client, request.Metadata,
         "PUT /api/v1/gpu-preview-streams/" + id + "/source", request with { Metadata = null },
-        () => request.Source is null ? Task.FromResult(Reject<GpuPreviewStreamState>(BackendErrorCode.InvalidRequest, "来源不能为空。"))
-            : ChangeGpuStreamAsync(client, id, request.ExpectedStreamRevision, request.Source, null));
+        () => (request.Source is null) == (request.TemplateSource is null)
+            ? Task.FromResult(BackendOperationResult<GpuPreviewStreamState>.Rejected(new(BackendErrorCode.InvalidRequest,
+                "更换来源必须且只能提供 source 或 templateSource 之一。", "source")))
+            : ChangeGpuStreamAsync(client, id, request.ExpectedStreamRevision, request.Source, request.TemplateSource, null));
 
     internal Task<BackendOperationResult<GpuPreviewStreamState>> ResizeGpuStreamAsync(string client, string id,
         GpuPreviewStreamResizeRequest request) => _projects.Receipts.ExecuteAsync(client, request.Metadata,
         "PUT /api/v1/gpu-preview-streams/" + id + "/size", request with { Metadata = null },
         () => request.Size is null ? Task.FromResult(Reject<GpuPreviewStreamState>(BackendErrorCode.InvalidRequest, "尺寸不能为空。"))
-            : ChangeGpuStreamAsync(client, id, request.ExpectedStreamRevision, null, request.Size));
+            : ChangeGpuStreamAsync(client, id, request.ExpectedStreamRevision, null, null, request.Size));
 
     internal Task<BackendOperationResult<GpuPreviewStreamState>> CloseGpuStreamAsync(string client, string id,
         GpuPreviewStreamCloseRequest request) => _projects.Receipts.ExecuteAsync(client, request.Metadata,
@@ -326,7 +331,7 @@ internal sealed partial class PreviewBackendService
     }
 
     private Task<BackendOperationResult<GpuPreviewStreamState>> ChangeGpuStreamAsync(string client, string id,
-        string expectedRevision, PreviewSourceDto? source, PreviewSizeDto? size) => MutateAsync(client, async () =>
+        string expectedRevision, PreviewSourceDto? source, GpuPreviewTemplateSourceDto? templateSource, PreviewSizeDto? size) => MutateAsync(client, async () =>
     {
         if (_gpuStreams is null || _gpuWorkerOptions is null || _desktopConsumer is null)
             return Reject<GpuPreviewStreamState>(BackendErrorCode.PreviewUnavailable, "GPU 流未配置。");
@@ -361,11 +366,24 @@ internal sealed partial class PreviewBackendService
             return BackendOperationResult<GpuPreviewStreamState>.Rejected(new(
                 BackendErrorCode.PreviewUnavailable, error.Message, "api", FailureCode: "GpuPreviewUnsupportedPlatform"));
         }
-        var trace = PreviewStageTrace.Start(source is null ? "resize" : "replace");
-        var captured = await CaptureAsync(client, source ?? old.Source, renderBackend,
-            old.AlphaMode == PreviewAlphaMode.Straight, source?.Kind == "project" && source.SourceId == old.Source.SourceId &&
+        var trace = PreviewStageTrace.Start(source is null && templateSource is null ? "resize" : "replace");
+        BackendPreviewInputCaptureResult captured;
+        if (source is null && templateSource is null && old.Source.Kind == "template")
+        {
+            BackendPreviewPinnedInput? existingTemplate = _gpuStreams.ReadTemplateInput(client, id, expectedRevision);
+            captured = existingTemplate is null
+                ? new(null, new(BackendErrorCode.RevisionConflict, "GPU 流修订已改变。"))
+                : await RecaptureTemplateSnapshotForResizeAsync(existingTemplate, renderBackend,
+                    old.AlphaMode == PreviewAlphaMode.Straight, _shutdown.Token).ConfigureAwait(false);
+        }
+        else
+        {
+            BackendPreviewPinnedInput? basis = templateSource is null && source?.Kind == "project" && source.SourceId == old.Source.SourceId &&
                 Environment.GetEnvironmentVariable("MAKO_PREVIEW_FULL_INPUT") != "1"
-                ? _gpuStreams.ReadPreviewBasis(client, id, expectedRevision) : null).ConfigureAwait(false);
+                ? _gpuStreams.ReadPreviewBasis(client, id, expectedRevision) : null;
+            captured = await CaptureGpuStreamInputAsync(client, templateSource is null ? (source ?? old.Source) : null,
+                templateSource, renderBackend, old.AlphaMode == PreviewAlphaMode.Straight, basis).ConfigureAwait(false);
+        }
         trace?.Mark("capture");
         if (captured.Error is not null) return BackendOperationResult<GpuPreviewStreamState>.Rejected(captured.Error);
         BackendPreviewPinnedInput input = captured.Input!;
@@ -392,8 +410,11 @@ internal sealed partial class PreviewBackendService
             previous = oldResources.Worker;
             trace?.Mark("admission");
             string nextGeneration = (generation + 1).ToString(CultureInfo.InvariantCulture);
-            if (old.Source.Kind == "project" && input.Source.Kind == "project" && old.Source.SourceId == input.Source.SourceId &&
-                old.Transport == resolvedTransport.ToWireName() && !input.PreparedInput.GraphPixelChecks)
+            bool reuseSameWorker = old.Transport == resolvedTransport.ToWireName() && (
+                (old.Source.Kind == "project" && input.Source.Kind == "project" && old.Source.SourceId == input.Source.SourceId &&
+                    !input.PreparedInput.GraphPixelChecks)
+                || (old.Source.Kind is ("template" or "authorDraft") && input.Source.Kind is ("template" or "authorDraft")));
+            if (reuseSameWorker)
             {
                 // Rollback must own the live process even if reopening fails halfway through.
                 worker = previous;
@@ -421,7 +442,7 @@ internal sealed partial class PreviewBackendService
                     old.AlphaMode == PreviewAlphaMode.Straight, _desktopConsumer.MainPid,
                     transport: resolvedTransport, backendApi: old.Api, token: _shutdown.Token, trace: trace).ConfigureAwait(false);
             }
-            trace?.Report(worker.Opened, nextGeneration, source is null ? "resize" : "replace");
+            trace?.Report(worker.Opened, nextGeneration, source is null && templateSource is null ? "resize" : "replace");
             var next = old with { StreamRevision = (revision + 1).ToString(CultureInfo.InvariantCulture),
                 InputGeneration = nextGeneration, RegistrationState = "ready", Source = input.Source, Size = size,
                 ProducerEpoch = worker.Opened.ProducerEpoch, PoolGeneration = worker.Opened.PoolGeneration,

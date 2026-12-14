@@ -21,11 +21,11 @@ import { errorText } from '../session/editor-session';
 export const TEMPLATE_PREVIEW = 'template-preview-sessions.create';
 /** 缩略图用工坊单行样本，目标省略（后端取第一个兼容目标：整行模板是整行，文本单元模板是文本单元）。 */
 export const THUMBNAIL_SAMPLE_ID = 'workshop-single-line-v1';
-/** 取帧时刻：第一句正在唱。 */
-export const SAMPLE_TIME_US = 3_000_000;
+/** 取帧时刻：5 秒单行样本（0.5s~3.5s）正中点，已唱与未唱各半，对比最清晰。 */
+export const SAMPLE_TIME_US = 2_000_000;
 export const THUMBNAIL_SIZE: PreviewSize = { width: 320, height: 180 };
-/** 试样画布的尺寸。 */
-export const SAMPLE_SIZE: PreviewSize = { width: 640, height: 360 };
+/** 试样画布的预览分辨率（对应 1920×1080 逻辑画布的 720p 预览）。 */
+export const SAMPLE_SIZE: PreviewSize = { width: 1280, height: 720 };
 /** 缩略图同时在途的请求数。 */
 const CONCURRENCY = 2;
 
@@ -84,6 +84,7 @@ export class TemplateThumbnails {
   readonly state$ = new ObservableValue<ThumbnailsState>({ available: undefined, frames: new Map() });
   private readonly queue: Job[] = [];
   private running = 0;
+  private paused = false;
   /** 每个键最近一次请求的库修订：排队或在途的请求按旧修订失败时（例如复制模板后库修订变了），按它重试。 */
   private readonly wanted = new Map<string, string>();
 
@@ -120,7 +121,28 @@ export class TemplateThumbnails {
     this.pump();
   }
 
+  /** 暂停或恢复后台缩略图派发：主试样正在试播或切换时让路，避免争抢 Worker 与后端资源。 */
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (!paused) this.pump();
+  }
+
+  /** 卡片滚出可视区时撤回尚未开始渲染的排队项；已经开始或已缓存的帧保持不变。 */
+  cancelQueued(key: string): void {
+    const index = this.queue.findIndex((j) => j.key === key);
+    if (index === -1) return;
+    this.queue.splice(index, 1);
+    const existing = this.state.frames.get(key);
+    if (existing?.status === 'loading') {
+      const frames = new Map(this.state.frames);
+      frames.delete(key);
+      this.state$.set({ ...this.state, frames });
+    }
+  }
+
   private pump(): void {
+    if (this.paused) return;
     while (this.running < this.concurrency && this.queue.length > 0) {
       const job = this.queue.shift()!;
       this.running++;

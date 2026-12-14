@@ -1036,6 +1036,20 @@ def generate(metadata):
     schemas["GpuPreviewSize"]["properties"]["height"].update(minimum=64, maximum=1440)
     for component in ("GpuPreviewStreamCreateRequest", "GpuPreviewStreamResizeRequest"):
         schemas[component]["properties"]["size"] = ref("GpuPreviewSizeInput")
+    gpu_tpl = schemas["GpuPreviewTemplateSourceDtoInput"]
+    gpu_tpl["properties"]["source"] = ref("TemplatePreviewSourceDtoInput")
+    gpu_tpl["properties"]["sampleId"] = {"type": "string", "enum": ["workshop-single-line-v1", "workshop-multi-line-v1"]}
+    gpu_tpl["properties"]["targetKey"] = {"anyOf": [{"type": "string", "minLength": 1, "pattern": r"\S"}, {"type": "null"}]}
+    gpu_tpl["properties"]["materialSlot"] = {"anyOf": [{"type": "string", "enum": ["unsungFill", "sungFill", "stroke"]}, {"type": "null"}]}
+    for component in ("GpuPreviewStreamCreateRequest", "GpuPreviewStreamReplaceRequest"):
+        schema = schemas[component]
+        schema["properties"]["source"] = {"anyOf": [ref("PreviewSourceDtoInput"), {"type": "null"}]}
+        schema["properties"]["templateSource"] = {"anyOf": [ref("GpuPreviewTemplateSourceDtoInput"), {"type": "null"}]}
+        schema["required"] = [field for field in schema["required"] if field not in ("source", "templateSource")]
+        schema["oneOf"] = [
+            {"required": ["source"], "properties": {"source": ref("PreviewSourceDtoInput"), "templateSource": {"type": "null"}}},
+            {"required": ["templateSource"], "properties": {"templateSource": ref("GpuPreviewTemplateSourceDtoInput"), "source": {"type": "null"}}},
+        ]
     gpu_create = schemas["GpuPreviewStreamCreateRequest"]["properties"]
     gpu_create["api"] = {"type": "string", "enum": ["vulkan", "cpu"]}
     gpu_create["consumerId"] = {"type": "string", "pattern": "^[0-9a-f]{32}$"}

@@ -312,7 +312,7 @@ public sealed partial class ProjectSessionRegistry
                 || !AuthorWorkflowCoordinator.ValidRevision(author.DraftRevision) || !AuthorWorkflowCoordinator.ValidRevision(author.SourceRevision)
                 || author.SampleId is not (TemplatePreviewLimits.SingleLineSampleId or TemplatePreviewLimits.MultiLineSampleId)
                 || string.IsNullOrWhiteSpace(author.TargetKey) || input.FramesPerOutput != ScriptSampleValidator.FramesPerOutput
-                || input.CanvasWidth != 640 || input.CanvasHeight != 360 || input.FrameRateNumerator != 30
+                || input.CanvasWidth != TemplateSampleScene.CanvasWidth || input.CanvasHeight != TemplateSampleScene.CanvasHeight || input.FrameRateNumerator != 30
                 || input.FrameRateDenominator != 1 || input.OutputDurationUs != TemplateSampleScene.DurationUs.ToString(CultureInfo.InvariantCulture)))
                 throw new IOException("作者报告草稿或样本身份与账本不一致。");
             byte[] bytes = _validationReports!.Read(response.JobId, response.ValidationResult!.Report);

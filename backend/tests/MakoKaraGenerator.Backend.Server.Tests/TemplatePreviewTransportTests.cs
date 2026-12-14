@@ -71,7 +71,7 @@ public sealed class TemplatePreviewTransportTests : PreviewTransportTestBase
         Assert.Equal(HttpStatusCode.OK, optionsResponse.StatusCode);
         var options = (await optionsResponse.Content.ReadFromJsonAsync<TemplatePreviewOptionsResponse>(Json))!;
         var multi = Assert.Single(options.Samples, item => item.SampleId == TemplatePreviewLimits.MultiLineSampleId);
-        Assert.Equal("12000000", multi.DurationUs);
+        Assert.Equal("5000000", multi.DurationUs);
         Assert.NotEmpty(multi.Targets);
         using var workshopResponse = await f.Http.PostAsJsonAsync("/api/v1/template-preview-sessions",
             new TemplatePreviewSessionRequest(draft, multi.SampleId, new(320, 180), Metadata: f.Metadata(),

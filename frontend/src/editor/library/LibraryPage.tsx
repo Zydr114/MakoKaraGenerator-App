@@ -107,6 +107,21 @@ export function LibraryPage(props: {
 }) {
   const { store, components, componentsAvailable, drafts, thumbnails, market, requestedSection, onSectionRequestHandled } = props;
   const workshop = useTemplateWorkshop();
+  // 主试样正在试播或切换输入时让后台缩略图队列暂缓派发，保障试样画布丝滑零抢占。
+  useEffect(() => {
+    if (!workshop) return;
+    const sync = () => {
+      const ws = workshop.state;
+      const busy = ws.playing || (ws.streamMode ? ws.stream?.status === 'loading' : ws.frame?.status === 'loading');
+      thumbnails.setPaused(busy);
+    };
+    sync();
+    const off = workshop.state$.subscribe(sync);
+    return () => {
+      off();
+      thumbnails.setPaused(false);
+    };
+  }, [workshop, thumbnails]);
   const state = useObservable(store.state$);
   const componentState = useObservable(components.state$);
   const draftsState = useObservable(drafts.state$);

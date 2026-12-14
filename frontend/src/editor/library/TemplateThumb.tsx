@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button as AriaButton } from 'react-aria-components';
 import { TEMPLATE_WORKSHOP_SAMPLE_IDS, type PreviewFrameInspectionResponse, type PreviewStreamTransport, type TemplateLibraryId, type TemplateSummary } from '../../protocol';
@@ -17,14 +17,43 @@ import { CostPanel, InspectionLegend, InspectionOverlay, useInspectionPrefs } fr
 import type { InspectionLayer } from './sample-inspection';
 import type { WorkshopStreamViewState } from './workshop-stream-controller';
 
-/** 模板缩略图（G17）：固定试样上的一帧；后端没有开放试样时不占位。 */
+/** 模板缩略图（G17）：固定试样上的一帧，视口懒加载避免首次打开样式库瞬间轰炸后端；后端没有开放试样时不占位。 */
 export function TemplateThumb(props: { thumbnails: TemplateThumbnails; libraryId: TemplateLibraryId; libraryRevision: string; summary: TemplateSummary }) {
   const { thumbnails, libraryId, libraryRevision, summary } = props;
   const state = useObservable(thumbnails.state$);
   const key = thumbnailKey(libraryId, summary);
-  useEffect(() => thumbnails.request(libraryId, libraryRevision, summary), [thumbnails, key, libraryRevision]);
+  const hostRef = useRef<HTMLSpanElement | null>(null);
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const el = hostRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const hit = entries.some((entry) => entry.isIntersecting);
+        setVisible(hit);
+      },
+      { rootMargin: '120px 0px' },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (visible) {
+      thumbnails.request(libraryId, libraryRevision, summary);
+      return () => thumbnails.cancelQueued(key);
+    }
+    thumbnails.cancelQueued(key);
+  }, [thumbnails, key, libraryRevision, visible, summary]);
   if (state.available === false) return null;
-  return <SampleImage frame={state.frames.get(key)} className="template-thumb" compact />;
+  return (
+    <span ref={hostRef} style={{ display: 'contents' }}>
+      <SampleImage frame={state.frames.get(key)} className="template-thumb" compact />
+    </span>
+  );
 }
 
 /** 试样失败时画面下方的链接：只在失败编码对得上时显示（例如编译失败时去源码页签）。 */

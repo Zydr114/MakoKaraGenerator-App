@@ -648,6 +648,36 @@ describe('模板试样（G17）', () => {
     expect(workshop.state.available).toBe(false);
     expect(workshop.state.frame).toBeUndefined();
   });
+
+  it('缩略图队列支持主试样让路暂停与滚出视口撤回排队', async () => {
+    const { client, pending } = fakeClient();
+    const thumbnails = new TemplateThumbnails(client, undefined, 1);
+    const a = summary('a', 'ta1');
+    const b = summary('b', 'tb1');
+    const c = summary('c', 'tc1');
+
+    thumbnails.setPaused(true);
+    thumbnails.request('builtin', 'r1', a);
+    thumbnails.request('builtin', 'r1', b);
+    await flush();
+    expect(pending).toHaveLength(0);
+
+    // b 滚出视口时撤回排队项，之后恢复派发只渲染 a 与新进入的 c。
+    thumbnails.cancelQueued('builtin|b|tb1');
+    expect(thumbnails.get('builtin', b)).toBeUndefined();
+    thumbnails.request('builtin', 'r1', c);
+    thumbnails.setPaused(false);
+    await flush();
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.input.source).toMatchObject({ templateId: 'a' });
+    pending[0]!.resolve('sha-a');
+    await flush();
+    expect(pending).toHaveLength(2);
+    expect(pending[1]!.input.source).toMatchObject({ templateId: 'c' });
+    pending[1]!.resolve('sha-c');
+    await flush();
+    expect([thumbnails.get('builtin', a)?.status, thumbnails.get('builtin', b), thumbnails.get('builtin', c)?.status]).toEqual(['ready', undefined, 'ready']);
+  });
 });
 
 describe('试样画布（W7 §2.5）', () => {

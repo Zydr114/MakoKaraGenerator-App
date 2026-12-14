@@ -2,8 +2,8 @@
 
 import type { FontElementDiagnostic } from '../../protocol';
 
-/** 字体检查默认带上的文字：工坊样本里的歌词与注音（后端 TemplateSampleScene.Workshop）。 */
-export const FONT_CHECK_SAMPLE = '模板预览 mó 喜欢喜欢 光在远方';
+/** 字体检查默认带上的文字：工坊样本里的日文汉字与注音（后端 TemplateSampleScene.Workshop）。 */
+export const FONT_CHECK_SAMPLE = '桜舞う夜空 さくらまよぞら 光る未来の空 ひかみらいそら';
 /** 后端限制：字体名最多 256 个字符，回退字体最多 32 个，检查文字最多 100000 个 UTF-16 单元。 */
 export const MAX_FAMILY_LENGTH = 256;
 export const MAX_FALLBACKS = 32;

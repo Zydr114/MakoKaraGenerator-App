@@ -96,7 +96,7 @@ def configure_basic_operation(op, item):
         op["x-query-policy"] = dict(allowUnknown=False, allowed=[])
     if operation in ("planLyricsExport", "exportLyrics", "lyricsExportContent"):
         op["x-lyrics-export-limits"] = copy.deepcopy(LYRICS_LIMITS)
-        op["description"] += " 固定歌词快照/显式损失确认/UTF-8内容；支持 lrc.plain、lrc.enhanced、lrc.enhanced.bracket、ruby.braces、nicokara3、ttml.project、ttml.amll。scope省略或branch须branchId；document仅ttml.project且禁止branchId（包括null）。document捕获完整分支与主来源，响应branchId显式null；branch捕获选定来源并报告其它来源省略。不写工程、历史、dirty或修订；样式与profile不能承载的数据须计划报告。"
+        op["description"] += " 固定歌词快照/显式损失确认/UTF-8内容；支持 lrc.plain、lrc.enhanced、lrc.enhanced.bracket、kasuga、nicokara3、ttml.project、ttml.amll。scope省略或branch须branchId；document仅ttml.project且禁止branchId（包括null）。document捕获完整分支与主来源，响应branchId显式null；branch捕获选定来源并报告其它来源省略。不写工程、历史、dirty或修订；样式与profile不能承载的数据须计划报告。"
     if operation in ("preflightTemplateImport", "importTemplates", "exportTemplateArchive", "templateTransferArchive"):
         op["x-template-transfer-limits"] = copy.deepcopy(TRANSFER_LIMITS)
         op["description"] += " 原.mktpl完整闭包；预检/导入只允许personal，导出可builtin/personal。高级包/配方/材质惰性保真，不编译或执行。成功预检单次消费，metadata重放保原结果。"
@@ -204,7 +204,7 @@ def extend_basic_response_schemas(schemas, metadata, schema_for):
     schemas["LyricsExportPlanRequest"]["properties"]["branchId"] = copy.deepcopy(IDENTITY)
     schemas["LyricsExportRequest"]["properties"]["planId"] = copy.deepcopy(IDENTITY)
     for component in ("LyricsExportPlanRequest", "LyricsExportPlanResponse", "LyricsExportResponse"):
-        schemas[component]["properties"]["format"]["enum"] = ["lrc.plain", "lrc.enhanced", "lrc.enhanced.bracket", "ruby.braces", "nicokara3", "ttml.project", "ttml.amll"]
+        schemas[component]["properties"]["format"]["enum"] = ["lrc.plain", "lrc.enhanced", "lrc.enhanced.bracket", "kasuga", "nicokara3", "ttml.project", "ttml.amll"]
     request = schemas["LyricsExportPlanRequest"]
     request["additionalProperties"] = False
     request["properties"]["scope"] = {"type": "string", "enum": ["branch", "document"], "default": "branch"}

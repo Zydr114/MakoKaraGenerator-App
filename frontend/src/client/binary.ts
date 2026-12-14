@@ -104,7 +104,6 @@ const EXTENSION_TYPES: Record<string, string> = {
   lrc: 'text/plain',
   elrc: 'text/plain',
   kra: 'text/plain',
-  haruta: 'text/plain',
   txt: 'text/plain',
   srt: 'text/plain',
   vtt: 'text/plain',

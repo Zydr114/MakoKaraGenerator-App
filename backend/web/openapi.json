@@ -4610,7 +4610,7 @@
         "tags": [
           "section-17"
         ],
-        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §17。 固定歌词快照/显式损失确认/UTF-8内容；支持 lrc.plain、lrc.enhanced、lrc.enhanced.bracket、ruby.braces、nicokara3、ttml.project、ttml.amll。scope省略或branch须branchId；document仅ttml.project且禁止branchId（包括null）。document捕获完整分支与主来源，响应branchId显式null；branch捕获选定来源并报告其它来源省略。不写工程、历史、dirty或修订；样式与profile不能承载的数据须计划报告。",
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §17。 固定歌词快照/显式损失确认/UTF-8内容；支持 lrc.plain、lrc.enhanced、lrc.enhanced.bracket、kasuga、nicokara3、ttml.project、ttml.amll。scope省略或branch须branchId；document仅ttml.project且禁止branchId（包括null）。document捕获完整分支与主来源，响应branchId显式null；branch捕获选定来源并报告其它来源省略。不写工程、历史、dirty或修订；样式与profile不能承载的数据须计划报告。",
         "x-behavior-section": "17",
         "parameters": [
           {
@@ -4810,7 +4810,7 @@
         "tags": [
           "section-17"
         ],
-        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §17。 固定歌词快照/显式损失确认/UTF-8内容；支持 lrc.plain、lrc.enhanced、lrc.enhanced.bracket、ruby.braces、nicokara3、ttml.project、ttml.amll。scope省略或branch须branchId；document仅ttml.project且禁止branchId（包括null）。document捕获完整分支与主来源，响应branchId显式null；branch捕获选定来源并报告其它来源省略。不写工程、历史、dirty或修订；样式与profile不能承载的数据须计划报告。",
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §17。 固定歌词快照/显式损失确认/UTF-8内容；支持 lrc.plain、lrc.enhanced、lrc.enhanced.bracket、kasuga、nicokara3、ttml.project、ttml.amll。scope省略或branch须branchId；document仅ttml.project且禁止branchId（包括null）。document捕获完整分支与主来源，响应branchId显式null；branch捕获选定来源并报告其它来源省略。不写工程、历史、dirty或修订；样式与profile不能承载的数据须计划报告。",
         "x-behavior-section": "17",
         "parameters": [
           {
@@ -6530,7 +6530,7 @@
         "tags": [
           "section-17"
         ],
-        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §17。 固定歌词快照/显式损失确认/UTF-8内容；支持 lrc.plain、lrc.enhanced、lrc.enhanced.bracket、ruby.braces、nicokara3、ttml.project、ttml.amll。scope省略或branch须branchId；document仅ttml.project且禁止branchId（包括null）。document捕获完整分支与主来源，响应branchId显式null；branch捕获选定来源并报告其它来源省略。不写工程、历史、dirty或修订；样式与profile不能承载的数据须计划报告。",
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §17。 固定歌词快照/显式损失确认/UTF-8内容；支持 lrc.plain、lrc.enhanced、lrc.enhanced.bracket、kasuga、nicokara3、ttml.project、ttml.amll。scope省略或branch须branchId；document仅ttml.project且禁止branchId（包括null）。document捕获完整分支与主来源，响应branchId显式null；branch捕获选定来源并报告其它来源省略。不写工程、历史、dirty或修订；样式与profile不能承载的数据须计划报告。",
         "x-behavior-section": "17",
         "parameters": [
           {
@@ -6607,7 +6607,7 @@
         "tags": [
           "section-17"
         ],
-        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §17。 固定歌词快照/显式损失确认/UTF-8内容；支持 lrc.plain、lrc.enhanced、lrc.enhanced.bracket、ruby.braces、nicokara3、ttml.project、ttml.amll。scope省略或branch须branchId；document仅ttml.project且禁止branchId（包括null）。document捕获完整分支与主来源，响应branchId显式null；branch捕获选定来源并报告其它来源省略。不写工程、历史、dirty或修订；样式与profile不能承载的数据须计划报告。",
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §17。 固定歌词快照/显式损失确认/UTF-8内容；支持 lrc.plain、lrc.enhanced、lrc.enhanced.bracket、kasuga、nicokara3、ttml.project、ttml.amll。scope省略或branch须branchId；document仅ttml.project且禁止branchId（包括null）。document捕获完整分支与主来源，响应branchId显式null；branch捕获选定来源并报告其它来源省略。不写工程、历史、dirty或修订；样式与profile不能承载的数据须计划报告。",
         "x-behavior-section": "17",
         "parameters": [
           {
@@ -22790,7 +22790,7 @@
               "lrc.plain",
               "lrc.enhanced",
               "lrc.enhanced.bracket",
-              "ruby.braces",
+              "kasuga",
               "nicokara3",
               "ttml.project",
               "ttml.amll"
@@ -22883,7 +22883,7 @@
               "lrc.plain",
               "lrc.enhanced",
               "lrc.enhanced.bracket",
-              "ruby.braces",
+              "kasuga",
               "nicokara3",
               "ttml.project",
               "ttml.amll"
@@ -23133,7 +23133,7 @@
               "lrc.plain",
               "lrc.enhanced",
               "lrc.enhanced.bracket",
-              "ruby.braces",
+              "kasuga",
               "nicokara3",
               "ttml.project",
               "ttml.amll"

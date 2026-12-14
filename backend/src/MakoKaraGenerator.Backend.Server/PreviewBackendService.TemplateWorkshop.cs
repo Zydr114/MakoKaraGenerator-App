@@ -132,6 +132,65 @@ internal sealed partial class PreviewBackendService
             "工坊试样无法准备或应用。", "source", FailureCode: "TemplateSamplePreparationFailed")); }
     }
 
+    private async Task<BackendPreviewInputCaptureResult> CaptureGpuStreamInputAsync(
+        string client,
+        PreviewSourceDto? source,
+        GpuPreviewTemplateSourceDto? templateSource,
+        string renderBackend,
+        bool transparentOutput,
+        BackendPreviewPinnedInput? previewBasis = null)
+    {
+        if (templateSource is null)
+            return await CaptureAsync(client, source, renderBackend, transparentOutput, previewBasis).ConfigureAwait(false);
+        if (_factory is null)
+            return new(null, RuntimeInfo.DisabledReason ?? new(BackendErrorCode.PreviewUnavailable, "预览Worker未配置。"));
+        if (templateSource.SampleId is not (TemplatePreviewLimits.SingleLineSampleId or TemplatePreviewLimits.MultiLineSampleId))
+            return new(null, new(BackendErrorCode.InvalidRequest,
+                "连续流模板试样仅支持工坊单行或多行样本。", "templateSource.sampleId"));
+        BackendOperationResult<StyleTemplate> resolved = await ResolveTemplatePreviewSourceAsync(
+            client, templateSource.Source, _shutdown.Token).ConfigureAwait(false);
+        if (!resolved.Accepted) return new(null, resolved.Error!);
+        return await CaptureWorkshopTemplateInputAsync(templateSource.Source, templateSource.SampleId,
+            templateSource.TargetKey, templateSource.MaterialSlot, resolved.Response!, renderBackend,
+            transparentOutput, _shutdown.Token).ConfigureAwait(false);
+    }
+
+    private async Task<BackendPreviewInputCaptureResult> RecaptureTemplateSnapshotForResizeAsync(
+        BackendPreviewPinnedInput existing,
+        string renderBackend,
+        bool transparentOutput,
+        CancellationToken cancellationToken)
+    {
+        if (_factory is null)
+            return new(null, RuntimeInfo.DisabledReason ?? new(BackendErrorCode.PreviewUnavailable, "预览Worker未配置。"));
+        try
+        {
+            CachedTemplateSampleMedia cached = await TemplateSampleMedia.GetSharedAsync(cancellationToken).ConfigureAwait(false);
+            ProjectSnapshot snapshot = existing.Snapshot with
+            {
+                AudioPath = cached.Resources.AudioPath,
+                AudioMedia = new(cached.AudioSha256, cached.AudioByteLength, Path.GetFileName(cached.Resources.AudioPath)),
+                Background = existing.Snapshot.Background with
+                {
+                    Path = cached.Resources.BackgroundPath,
+                    Media = new(cached.BackgroundSha256, cached.BackgroundByteLength, Path.GetFileName(cached.Resources.BackgroundPath)),
+                },
+            };
+            BackendPreviewPinnedInput sample = new(existing.Source, snapshot, SelectFactory(_factory, renderBackend))
+                { RenderBackend = renderBackend };
+            BackendProjectRuntimeInputLease runtimeInput = BackendProjectRuntimeInputLease.CreateOwnedTemplateSample(snapshot, cached.DirectoryPath);
+            runtimeInput.MediaFeatures = _projects.MediaFeatures;
+            return await CompleteCaptureAsync(new(sample, null, RuntimeInput: runtimeInput), null,
+                transparentOutput).ConfigureAwait(false);
+        }
+        catch (SnapshotContractException error)
+        { return new(null, new(BackendErrorCode.CommandNotSupported,
+            "工坊试样未通过固定运行输入校验。", "source", FailureCode: error.Code)); }
+        catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException)
+        { return new(null, new(BackendErrorCode.CommandRejected,
+            "工坊试样无法准备或应用。", "source", FailureCode: "TemplateSamplePreparationFailed")); }
+    }
+
     private static string SlotName(TemplateMaterialSlot slot) => slot switch
     {
         TemplateMaterialSlot.UnsungFill => "unsungFill", TemplateMaterialSlot.SungFill => "sungFill", TemplateMaterialSlot.Stroke => "stroke",

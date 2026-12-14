@@ -10,6 +10,8 @@ public sealed partial class ProjectSessionRegistry
     {
         if (input.Source.Kind == "authorDraft")
             return await AuthorWorkflows.RegisterPreparedAuthorInputAsync(clientId, input, register).ConfigureAwait(false);
+        if (input.Source.Kind == "template")
+            return register();
         ProjectSession? session = input.CapturedProjectSession;
         if (session is null) return BackendOperationResult<T>.Rejected(new(BackendErrorCode.SessionNotFound, "预览来源工程已经关闭。"));
         await session.Writer.WaitAsync().ConfigureAwait(false);

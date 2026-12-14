@@ -20,7 +20,7 @@ public sealed class TemplateWorkshopTransportTests : PreviewTransportTestBase
         Assert.Equal(TemplatePreviewLimits.SingleLineSampleId, options.DefaultSampleId);
         var single = Assert.Single(options.Samples, item => !item.MultiLine);
         var multi = Assert.Single(options.Samples, item => item.MultiLine);
-        Assert.All(options.Samples, sample => Assert.Equal("12000000", sample.DurationUs));
+        Assert.All(options.Samples, sample => Assert.Equal("5000000", sample.DurationUs));
         Assert.DoesNotContain(single.Targets, target => target.Key == "mark");
         Assert.DoesNotContain(multi.Targets, target => target.Key == "mark");
         Assert.DoesNotContain(single.Targets, target => target.Key == "token");

@@ -35,7 +35,7 @@ public sealed class BackendAuthorValidationTests
         Assert.Equal("failed", terminal.State);
         Assert.Equal("ValidationFailed", terminal.FailureCode);
         byte[] report = f.Registry.ReadValidationResult("client", started.JobId).Response!;
-        Assert.Equal(WorkerValidationContract.EncodeReport(ErrorReport() with { RenderBackend = "gpu" }, 360), report);
+        Assert.Equal(WorkerValidationContract.EncodeReport(ErrorReport() with { RenderBackend = "gpu" }, 150), report);
         ValidationDiagnosticsPageDto page = f.Registry.ReadValidationDiagnostics("client", started.JobId, null, 1).Response!;
         Assert.Equal(ErrorReport().Diagnostics, page.Diagnostics);
         Assert.Equal(terminal.ValidationResult!.Report.Sha256, page.ReportSha256);
@@ -106,7 +106,7 @@ public sealed class BackendAuthorValidationTests
         public async Task<ValidationReportDto> ExecuteRuntimeAsync(ReadOnlyMemory<byte> sourceBytes, int framesPerOutput,
             IProgress<BackendJobProgressDto>? progress = null, CancellationToken cancellationToken = default)
         {
-            Assert.Equal(360, framesPerOutput);
+            Assert.Equal(150, framesPerOutput);
             Interlocked.Increment(ref Calls);
             var decoded = ProjectRuntimeInputCodec.Decode(sourceBytes);
             Call call = new(sourceBytes.ToArray(), decoded.Grant!.FilePath, new(TaskCreationOptions.RunContinuationsAsynchronously),

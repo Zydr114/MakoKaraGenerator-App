@@ -13,22 +13,35 @@ public sealed record TemplateSampleTarget(string Key, ProjectEffectBinding Bindi
 
 public static partial class TemplateSampleScene
 {
-    /// <summary>固定作者试样时长，单位微秒。</summary>
-    public const long DurationUs = 12_000_000;
+    /// <summary>固定作者与工坊试样时长（5 秒，包含入场、逐字演唱与退场缓冲），单位微秒。</summary>
+    public const long DurationUs = 5_000_000;
 
-    /// <summary>固定歌词、前奏、布局和自有媒体的试样工程。</summary>
+    /// <summary>固定日文汉字+注音歌词、前奏、布局和自有媒体的试样工程。</summary>
     public static Project WorkshopScene(bool multiLine, TemplateSampleResources? resources)
     {
-        static LyricLine Line(string id, string text, long start, long end, string prefix)
+        static LyricLine Line(string id, string text, long start, long end, string prefix,
+            params (int TokenIndex, string RubyText)[] rubies)
         {
             var tokens = text.Select((character, index) => LyricToken.Create(prefix + index, character.ToString(),
                 new(start + (end - start) * index / text.Length, start + (end - start) * (index + 1) / text.Length), TimingStatus.Edited));
-            return LyricLine.Create(id, text, new(start, end), TimingStatus.Edited, tokens);
+            var annotations = rubies.Select((entry, index) =>
+                RubyAnnotation.Create($"{id}-ruby-{index}", prefix + entry.TokenIndex, entry.RubyText)).ToArray();
+            return LyricLine.Create(id, text, new(start, end), TimingStatus.Edited, tokens) with
+            {
+                RubyAnnotations = [.. annotations],
+            };
         }
-        var first = Line("sample", "模板预览", 0, 4_000_000, "s") with
-        { RubyAnnotations = [RubyAnnotation.Create("sample-ruby", "s0", "mó")] };
-        LyricLine[] lines = multiLine ? [first, Line("repeat", "喜欢喜欢", 6_000_000, 9_000_000, "r"),
-            Line("last", "光在远方", 9_000_000, 11_000_000, "l")] : [first];
+        // 单行：0.5s 入场起势 -> 0.5s~3.5s 逐字演唱 -> 3.5s~5.0s 退场缓冲。
+        // 多行：0.4s~2.0s 第一句 -> 2.0s~2.7s 前奏 -> 2.7s~3.5s 重复词句 -> 3.5s~4.3s 尾句 -> 4.3s~5.0s 退场。
+        var first = Line("sample", "桜舞う夜空", multiLine ? 400_000 : 500_000, multiLine ? 2_000_000 : 3_500_000, "s",
+            (0, "さくら"), (1, "ま"), (3, "よ"), (4, "ぞら"));
+        LyricLine[] lines = multiLine
+            ? [
+                first,
+                Line("repeat", "光る光る", 2_700_000, 3_500_000, "r", (0, "ひか"), (2, "ひか")),
+                Line("last", "未来の空", 3_500_000, 4_300_000, "l", (0, "み"), (1, "らい"), (3, "そら")),
+            ]
+            : [first];
         var project = Project.Create("template-preview", Composition.Create(640, 360, FrameRate.Fps30,
             backgroundColor: new(24, 31, 48), outputDurationUs: DurationUs), LyricsDocument.Create(lines));
         var tree = project.LyricPresentation.WithDefaultPrograms(project.Lyrics);
@@ -39,7 +52,7 @@ public static partial class TemplateSampleScene
         {
             tree = tree with { Programs = [tree.Programs[0] with
             {
-                LeadIns = [new LyricLeadIn { Id = "sample-cue", TargetLineId = "repeat", DurationUs = 2_000_000 }],
+                LeadIns = [new LyricLeadIn { Id = "sample-cue", TargetLineId = "repeat", DurationUs = 700_000 }],
             }] };
         }
         return project with { LyricPresentation = tree, AudioPath = resources?.AudioPath, AudioAnalysis = resources?.AudioAnalysis,

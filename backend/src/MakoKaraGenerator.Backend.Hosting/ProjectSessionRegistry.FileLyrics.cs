@@ -104,24 +104,19 @@ public sealed partial class ProjectSessionRegistry
                 int externalLinks = document.AllLines.Count(line => line.PrimaryLineId is not null && !lineIds.Contains(line.PrimaryLineId));
                 if (externalLinks > 0) additional.Add(new("crossBranchPrimaryLineLinks", externalLinks, "单来源导出省略了关联主歌词行所属的分支。"));
             }
-            if (request.Format is "lrc.plain" or "lrc.enhanced" or "lrc.enhanced.bracket" or "ruby.braces" or "nicokara3")
+            if (request.Format is "lrc.plain" or "lrc.enhanced" or "lrc.enhanced.bracket" or "kasuga" or "nicokara3")
             {
                 if (request.Format is "lrc.plain" or "lrc.enhanced" or "lrc.enhanced.bracket")
                 {
                     int ruby = document.Lines.Sum(line => line.RubyAnnotations.Length);
                     if (ruby > 0) additional.Add(new("rubyAnnotations", ruby, "该格式不保存选中来源的注音及其关联。"));
                 }
-                if (request.Format == "ruby.braces")
-                {
-                    int rubyTimes = document.Lines.Sum(line => line.RubyAnnotations.Sum(ruby => ruby.EffectiveSegments.Count(segment => segment.Time is not null)));
-                    if (rubyTimes > 0) additional.Add(new("rubySegmentTimes", rubyTimes, "花括号注音格式保存读音文本，但不保存读音时间。"));
-                }
                 int lineEnds = document.Lines.Count(line => line.Time is { IsValid: true });
                 if (lineEnds > 0) additional.Add(new("lineEndTimes", lineEnds, "文本格式不保存独立的歌词行终点。"));
-                int tokenEnds = request.Format == "nicokara3"
+                int tokenEnds = request.Format is "nicokara3" or "kasuga"
                     ? 0
                     : document.Lines.Sum(line => line.Tokens.Count(token => token.Time is { IsValid: true }));
-                if ((request.Format is "lrc.enhanced" or "lrc.enhanced.bracket" or "ruby.braces") && tokenEnds > 0)
+                if ((request.Format is "lrc.enhanced" or "lrc.enhanced.bracket") && tokenEnds > 0)
                     additional.Add(new("tokenEndTimes", tokenEnds, "该文本格式仅保存逐字时间边界，无法保留独立的元素终点。"));
                 int links = document.Lines.Count(line => line.PrimaryLineId is not null);
                 if (links > 0) additional.Add(new("primaryLineLinks", links, "LRC不保存与主歌词行的稳定关联，也不合成跟随时间。"));
@@ -254,7 +249,7 @@ public sealed partial class ProjectSessionRegistry
         "lrc.plain" => new PlainLrcExporter(),
         "lrc.enhanced" => new EnhancedLrcExporter(),
         "lrc.enhanced.bracket" => new BracketEnhancedLrcExporter(),
-        "ruby.braces" => new HarutaRubyExporter(),
+        "kasuga" => new KasugaRubyExporter(),
         "nicokara3" => new Nicokara3Exporter(),
         "ttml.project" => new TtmlProjectExporter(),
         "ttml.amll" => new TtmlAmllExporter(),
@@ -263,7 +258,7 @@ public sealed partial class ProjectSessionRegistry
     private static LyricsExportOptions CoreLyricsOptions(LyricsExportOptionsDto options) => new()
     { Title = options.Title, Artist = options.Artist, Album = options.Album, NewLine = options.NewLine,
         WriteByteOrderMark = options.WriteByteOrderMark, MillisecondPrecision = options.MillisecondPrecision };
-    private static bool ValidLyricsOptions(LyricsExportPlanRequest request) => request.Format is "lrc.plain" or "lrc.enhanced" or "lrc.enhanced.bracket" or "ruby.braces" or "nicokara3" or "ttml.project" or "ttml.amll"
+    private static bool ValidLyricsOptions(LyricsExportPlanRequest request) => request.Format is "lrc.plain" or "lrc.enhanced" or "lrc.enhanced.bracket" or "kasuga" or "nicokara3" or "ttml.project" or "ttml.amll"
         && request.Options is { NewLine: "\n" or "\r\n" } options && ValidMetadata(options.Title) && ValidMetadata(options.Artist) && ValidMetadata(options.Album);
     private static bool ValidMetadata(string? text) => text is null || text.Length <= 1024 && !text.Any(char.IsControl) && !text.Contains(']');
     private static LyricsExportAssessmentDto LyricsAssessment(LyricsExportPlan plan) => new(

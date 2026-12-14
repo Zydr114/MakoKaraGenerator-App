@@ -14,7 +14,7 @@ public sealed class FileLyricsTests
     [InlineData("lrc.plain", false)]
     [InlineData("lrc.enhanced", true)]
     [InlineData("lrc.enhanced.bracket", false)]
-    [InlineData("ruby.braces", false)]
+    [InlineData("kasuga", false)]
     [InlineData("nicokara3", false)]
     public async Task 固定选中来源计划真实损失原导出器bytes报告一致并且不改变工程(string format, bool bom)
     {
@@ -39,7 +39,7 @@ public sealed class FileLyricsTests
             "lrc.plain" => new PlainLrcExporter(),
             "lrc.enhanced" => new EnhancedLrcExporter(),
             "lrc.enhanced.bracket" => new BracketEnhancedLrcExporter(),
-            "ruby.braces" => new HarutaRubyExporter(),
+            "kasuga" => new KasugaRubyExporter(),
             "nicokara3" => new Nicokara3Exporter(),
             _ => throw new InvalidOperationException(),
         };

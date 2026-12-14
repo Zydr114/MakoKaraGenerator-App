@@ -139,7 +139,8 @@ public sealed class BackendResourceStoreTests
 
     [Theory]
     [InlineData("song.kra", "text/plain")]
-    [InlineData("song.haruta", "text/plain")]
+    [InlineData("song.lrc", "text/plain")]
+    [InlineData("song.txt", "text/plain")]
     [InlineData("song.ttml", "application/ttml+xml")]
     public async Task 已登记歌词扩展名在MIME缺失时推断为可导入类型(string fileName, string expectedContentType)
     {

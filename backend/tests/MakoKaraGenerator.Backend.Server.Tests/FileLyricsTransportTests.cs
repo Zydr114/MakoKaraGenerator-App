@@ -17,8 +17,8 @@ public sealed class FileLyricsTransportTests : PreviewTransportTestBase
     [InlineData("lrc.plain", false, ".lrc")]
     [InlineData("lrc.enhanced", true, ".lrc")]
     [InlineData("lrc.enhanced.bracket", false, ".lrc")]
-    [InlineData("ruby.braces", false, ".lrc")]
-    [InlineData("nicokara3", false, ".kra")]
+    [InlineData("kasuga", false, ".txt")]
+    [InlineData("nicokara3", false, ".lrc")]
     public async Task 歌词格式真实HTTP固定修订计划确认认证下载原导出器一致及HEADRangeETag(string format, bool bom, string extension)
     {
         await using Fixture f = await Fixture.Create();
@@ -46,7 +46,7 @@ public sealed class FileLyricsTransportTests : PreviewTransportTestBase
             "lrc.plain" => new PlainLrcExporter(),
             "lrc.enhanced" => new EnhancedLrcExporter(),
             "lrc.enhanced.bracket" => new BracketEnhancedLrcExporter(),
-            "ruby.braces" => new HarutaRubyExporter(),
+            "kasuga" => new KasugaRubyExporter(),
             "nicokara3" => new Nicokara3Exporter(),
             _ => throw new InvalidOperationException(),
         };

@@ -5,8 +5,12 @@ namespace MakoKaraGenerator.Core.Lyrics.Export;
 /// <summary>Exports enhanced LRC with square bracket word-boundary tags.</summary>
 public sealed class BracketEnhancedLrcExporter : ILyricsExporter
 {
+    /// <summary>导出器标识。</summary>
+    public const string IdValue = "lrc.enhanced.bracket";
+
     /// <inheritdoc/>
-    public string Id => "lrc.enhanced.bracket";
+    public string Id => IdValue;
+
     /// <inheritdoc/>
     public string DisplayName => "增强 LRC（方括号逐字时间）";
 
@@ -25,31 +29,82 @@ public sealed class BracketEnhancedLrcExporter : ILyricsExporter
     {
         LyricsExportPlan plan = Plan(document, options);
         using StreamWriter writer = new(output, new UTF8Encoding(options.WriteByteOrderMark), leaveOpen: true)
-            { NewLine = options.NewLine };
+        {
+            NewLine = options.NewLine,
+        };
         int metadata = LrcExportShared.WriteMetadata(writer, options);
-        int exported = 0, skipped = 0, rounded = 0, writtenTimes = 0;
+        int exported = 0, skipped = 0, rounded = 0;
+
         foreach (LyricLine line in document.Lines)
         {
-            if (line.Time is not { IsValid: true } lineTime) { skipped++; continue; }
-            writer.Write('['); writer.Write(LrcExportShared.FormatTimestamp(lineTime.StartUs, options)); writer.Write(']');
-            if (line.Tokens.IsEmpty || !TokensCoverLineText(line)) writer.Write(line.Text);
-            else foreach (LyricToken token in line.Tokens)
+            if (line.Time is not { IsValid: true } lineTime)
+            {
+                skipped++;
+                continue;
+            }
+
+            bool useTokens = !line.Tokens.IsEmpty && TokensCoverLineText(line) && line.Tokens.Any(t => t.Time is { IsValid: true });
+            if (!useTokens)
+            {
+                WriteTag(writer, lineTime.StartUs, options, ref rounded);
+                writer.Write(line.Text);
+                WriteTag(writer, lineTime.EndUs, options, ref rounded);
+                writer.WriteLine();
+                exported++;
+                continue;
+            }
+
+            long? openEnd = null;
+            foreach (LyricToken token in line.Tokens)
             {
                 if (token.Time is { IsValid: true } time)
                 {
-                    writer.Write('['); writer.Write(LrcExportShared.FormatTimestamp(time.StartUs, options)); writer.Write(']');
-                    writtenTimes++;
-                    if (LrcExportShared.NeedsRounding(time.StartUs, options)) rounded++;
+                    if (openEnd is { } prevEnd && prevEnd < time.StartUs)
+                        WriteTag(writer, prevEnd, options, ref rounded);
+                    WriteTag(writer, time.StartUs, options, ref rounded);
+                    writer.Write(token.Text);
+                    openEnd = time.EndUs;
                 }
-                writer.Write(token.Text);
+                else
+                {
+                    if (openEnd is { } prevEnd)
+                    {
+                        WriteTag(writer, prevEnd, options, ref rounded);
+                        openEnd = null;
+                    }
+                    writer.Write(token.Text);
+                }
             }
-            writer.WriteLine(); exported++;
-            if (LrcExportShared.NeedsRounding(lineTime.StartUs, options)) rounded++;
+
+            if (openEnd is { } finalEnd)
+                WriteTag(writer, finalEnd, options, ref rounded);
+
+            writer.WriteLine();
+            exported++;
         }
+
         writer.Flush();
-        return new LyricsExportReport { ExporterId = Id, ExporterName = DisplayName, SourceLineCount = document.Lines.Length,
-            ExportedLineCount = exported, SkippedLineCount = skipped, DroppedTokenTimeCount = 0, RoundedTimeCount = rounded,
-            WrittenByteCount = output.CanSeek ? output.Position : 0, MetadataCount = metadata, Plan = plan };
+        return new LyricsExportReport
+        {
+            ExporterId = Id,
+            ExporterName = DisplayName,
+            SourceLineCount = document.Lines.Length,
+            ExportedLineCount = exported,
+            SkippedLineCount = skipped,
+            DroppedTokenTimeCount = 0,
+            RoundedTimeCount = rounded,
+            WrittenByteCount = output.CanSeek ? output.Position : 0L,
+            MetadataCount = metadata,
+            Plan = plan,
+        };
+    }
+
+    private static void WriteTag(StreamWriter writer, long timeUs, LyricsExportOptions options, ref int rounded)
+    {
+        if (LrcExportShared.NeedsRounding(timeUs, options)) rounded++;
+        writer.Write('[');
+        writer.Write(LrcExportShared.FormatTimestamp(timeUs, options));
+        writer.Write(']');
     }
 
     private static bool TokensCoverLineText(LyricLine line) =>

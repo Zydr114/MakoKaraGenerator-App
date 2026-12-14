@@ -24,7 +24,8 @@ namespace MakoKaraGenerator.Core.Lyrics.Import;
 /// </remarks>
 public sealed class LyricsImporterRegistry
 {
-    private const int HeaderProbeLength = 4096;
+    // 足够覆盖完整歌词文件末尾的 @Ruby 定义与靠后出现的春日向注音块（常规歌词文件仅数 KiB~数十 KiB）。
+    private const int HeaderProbeLength = 512 * 1024;
 
     private readonly List<ILyricsImporter> _importers;
     private readonly LyricsFormatCatalog _catalog;
@@ -50,7 +51,7 @@ public sealed class LyricsImporterRegistry
         new(
         [
             new Nicokara3Importer(),
-            new HarutaRubyImporter(),
+            new KasugaRubyImporter(),
             new EnhancedLrcImporter(),
             new BracketEnhancedLrcImporter(),
             new PlainLrcImporter(),

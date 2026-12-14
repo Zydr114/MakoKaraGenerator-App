@@ -23,6 +23,7 @@ public sealed class LyricsImportSource
     /// <summary>完整输入的字节数。</summary>
     public int Length => _bytes.Length;
 
-    internal ReadOnlySpan<byte> Header => _bytes.AsSpan(0, Math.Min(_bytes.Length, 4096));
+    // N3 的 @Ruby 定义通常位于完整歌词文件末尾，探测窗需覆盖常见完整歌词文件。
+    internal ReadOnlySpan<byte> Header => _bytes.AsSpan(0, Math.Min(_bytes.Length, 512 * 1024));
     internal Stream OpenRead() => new MemoryStream(_bytes, writable: false);
 }

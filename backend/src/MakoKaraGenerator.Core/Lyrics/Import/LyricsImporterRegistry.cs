@@ -49,7 +49,10 @@ public sealed class LyricsImporterRegistry
     public static LyricsImporterRegistry CreateDefault() =>
         new(
         [
+            new Nicokara3Importer(),
+            new HarutaRubyImporter(),
             new EnhancedLrcImporter(),
+            new BracketEnhancedLrcImporter(),
             new PlainLrcImporter(),
             new PlainTextImporter(),
             new SrtImporter(),

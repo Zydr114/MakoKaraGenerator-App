@@ -39,7 +39,7 @@ public abstract class LrcImporterBase : ILyricsImporter
     public abstract string MatchReason(string fileName, ReadOnlySpan<byte> header);
 
     /// <inheritdoc/>
-    public LyricsImportResult Import(Stream input, LyricsImportContext context)
+    public virtual LyricsImportResult Import(Stream input, LyricsImportContext context)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(context);

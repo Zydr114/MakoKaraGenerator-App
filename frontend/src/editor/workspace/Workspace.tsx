@@ -24,7 +24,8 @@ import {
   type LyricsWorkMode,
 } from '../lyrics/timing-keymap';
 import '../lyrics/lyrics-stage.css';
-import { followSpans, lineTracks } from '../model/line-tracks';
+import { buildBranchTracks } from '../model/branch-tracks';
+import { followSpans } from '../model/line-tracks';
 import { isTimed, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
 import { nudgedRange, rubyOf, segmentTarget, selectedSegment } from '../model/ruby-segments';
 import { fromLyricTime, toMicros } from '../model/time';
@@ -190,10 +191,16 @@ export function Workspace(props: {
   }, [activeUnannotatedSpots]);
   const selectedLine = selectedLineIndex >= 0 ? state.lines[selectedLineIndex] : undefined;
 
-  // Timeline reference tracks (translations or primary reference).
+  // Timeline reference tracks (all other branches in Focus + Context layout).
   const branches = state.branches;
-  const tracks = useMemo(
-    () => lineTracks({ branches, primaryBranchId: state.primaryBranchId, branchId: state.branchId, linesByBranch: state.linesByBranch }),
+  const branchTracks = useMemo(
+    () =>
+      buildBranchTracks({
+        branches,
+        primaryBranchId: state.primaryBranchId,
+        activeBranchId: state.branchId,
+        linesByBranch: state.linesByBranch,
+      }),
     [branches, state.primaryBranchId, state.branchId, state.linesByBranch],
   );
   const follows = useMemo(
@@ -668,6 +675,16 @@ export function Workspace(props: {
     [session],
   );
 
+  const shiftLine = useCallback(
+    (lineId: string, deltaUs: number) => {
+      if (deltaUs === 0) return;
+      const line = session.state.lines.find((l) => l.id === lineId);
+      if (!line) return;
+      void session.command({ type: 'lyrics.shiftLine', target: { branchId: line.branchId, lineId }, deltaUs: toMicros(deltaUs) });
+    },
+    [session],
+  );
+
   const commitRuby = useCallback(
     (edits: RubyTimeEdit[]) => {
       const branchOf = (lineId: string) => session.state.lines.find((l) => l.id === lineId)?.branchId ?? session.state.branchId;
@@ -683,13 +700,56 @@ export function Workspace(props: {
     [session],
   );
 
-  const commitTrackLine = useCallback(
+  const commitBranchLine = useCallback(
     (branchId: string, lineId: string, startUs: number, endUs: number) =>
       void session.command({ type: 'lyrics.setTimeRange', target: { branchId, lineId }, startUs: toMicros(startUs), endUs: toMicros(endUs) }),
     [session],
   );
 
-  const openTrackLine = useCallback(
+  const commitBranchTokens = useCallback(
+    (branchId: string, edits: TokenTimeEdit[]) => {
+      void session.command({
+        type: 'lyrics.setTokenTimes',
+        changes: edits.map((e) => ({
+          target: { branchId, lineId: e.lineId, tokenId: e.tokenId },
+          startUs: toMicros(e.startUs),
+          endUs: toMicros(e.endUs),
+        })),
+      });
+    },
+    [session],
+  );
+
+  const commitBranchRuby = useCallback(
+    (branchId: string, edits: RubyTimeEdit[]) => {
+      void session.command({
+        type: 'lyrics.setRubySegmentTimes',
+        changes: edits.map((e) => ({
+          target: { branchId, lineId: e.lineId, tokenId: e.tokenId, rubyId: e.rubyId, segmentId: e.segmentId },
+          startUs: toMicros(e.startUs),
+          endUs: toMicros(e.endUs),
+        })),
+      });
+    },
+    [session],
+  );
+
+  const shiftBranchLine = useCallback(
+    (branchId: string, lineId: string, deltaUs: number) => {
+      if (deltaUs === 0) return;
+      void session.command({ type: 'lyrics.shiftLine', target: { branchId, lineId }, deltaUs: toMicros(deltaUs) });
+    },
+    [session],
+  );
+
+  const openBranch = useCallback(
+    (branchId: string) => {
+      session.selectBranch(branchId);
+    },
+    [session],
+  );
+
+  const openBranchLine = useCallback(
     (branchId: string, lineId: string) => {
       session.selectBranch(branchId);
       session.select({ lineId });
@@ -862,12 +922,17 @@ export function Workspace(props: {
               onSelect={select}
               onCommitTokens={commitTokens}
               onCommitLine={commitLine}
+              {...(session.supportsCommand('lyrics.shiftLine') ? { onShiftLine: shiftLine, onShiftBranchLine: shiftBranchLine } : {})}
               showRuby
-              {...(session.supportsCommand('lyrics.setRubySegmentTimes') ? { onCommitRuby: commitRuby } : {})}
-              lineTracks={tracks}
+              {...(session.supportsCommand('lyrics.setRubySegmentTimes')
+                ? { onCommitRuby: commitRuby, onCommitBranchRuby: commitBranchRuby }
+                : {})}
+              branchTracks={branchTracks}
               followSpans={follows}
-              onCommitTrackLine={commitTrackLine}
-              onOpenTrackLine={openTrackLine}
+              onCommitBranchLine={commitBranchLine}
+              onCommitBranchTokens={commitBranchTokens}
+              onOpenBranch={openBranch}
+              onOpenBranchLine={openBranchLine}
               liveBeatTarget={openBeat}
               leading={
                 <Transport

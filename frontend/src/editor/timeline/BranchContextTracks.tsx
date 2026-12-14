@@ -127,12 +127,13 @@ function drawBranchText(
   if (avail < 8 || !text) return;
   ctx.save();
   ctx.beginPath();
-  ctx.rect(Math.floor(left), Math.floor(centerY - size), Math.ceil(avail), Math.ceil(size * 2));
+  ctx.rect(left, Math.floor(centerY - size), avail, Math.ceil(size * 2));
   ctx.clip();
   ctx.fillStyle = color;
   ctx.font = `500 ${size}px ${palette.fontFamily}`;
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, Math.round(left + 1), Math.round(centerY));
+  // 水平 X 与行/Token 胶囊外框共用连续浮点坐标，防止滚屏时文字相对外框轻微抖动
+  ctx.fillText(text, left + 1, Math.round(centerY));
   ctx.restore();
 }
 

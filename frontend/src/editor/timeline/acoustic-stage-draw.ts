@@ -122,12 +122,13 @@ function drawClippedLabel(
   if (avail < 8 || !text) return;
   ctx.save();
   ctx.beginPath();
-  ctx.rect(Math.floor(x0 + 4), Math.floor(centerY - px), Math.ceil(avail), Math.ceil(px * 2));
+  ctx.rect(x0 + 4, Math.floor(centerY - px), avail, Math.ceil(px * 2));
   ctx.clip();
   ctx.fillStyle = color;
   ctx.font = font(palette, px, weight);
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, Math.round(x0 + 5), Math.round(centerY));
+  // 水平 X 与外框共用连续浮点坐标防固定播放头滚屏时相对外框抖动；垂直 Y 取整保持字形锐利
+  ctx.fillText(text, x0 + 5, Math.round(centerY));
   ctx.restore();
 }
 
@@ -771,11 +772,12 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
   ctx.textBaseline = 'middle';
   ctx.beginPath();
   for (const t of ticks(viewport, step)) {
-    const x = Math.round(xOf(viewport, t)) + 0.5;
+    const rawX = xOf(viewport, t);
+    const x = Math.round(rawX) + 0.5;
     ctx.moveTo(x, geometry.ruler.height - 6);
     ctx.lineTo(x, geometry.ruler.height);
     if (t >= 0) {
-      ctx.fillText(formatTime(t, { millis: step < 1_000_000 }), Math.round(x + 4), Math.round(geometry.ruler.height / 2));
+      ctx.fillText(formatTime(t, { millis: step < 1_000_000 }), rawX + 4, Math.round(geometry.ruler.height / 2));
     }
   }
   ctx.moveTo(0, geometry.ruler.height - 0.5);
@@ -842,8 +844,8 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
       ctx.fillStyle = selected || isLiveToken ? palette.tokenSelectedTint : palette.tokenTint;
       ctx.fillRect(x0, geometry.lineBar.bottom, Math.max(1, x1 - x0), geometry.tokenBar.top - geometry.lineBar.bottom);
 
-      cutXs.add(Math.round(x0));
-      cutXs.add(Math.round(x1));
+      cutXs.add(Math.round(x0 * 10) / 10);
+      cutXs.add(Math.round(x1 * 10) / 10);
     }
   }
 
@@ -851,10 +853,10 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
     ctx.strokeStyle = palette.tokenCutLine;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (const rx of cutXs) {
-      if (rx < 0 || rx > width) continue;
-      ctx.moveTo(rx + 0.5, geometry.lineBar.bottom);
-      ctx.lineTo(rx + 0.5, geometry.tokenBar.bottom);
+    for (const cx of cutXs) {
+      if (cx < 0 || cx > width) continue;
+      ctx.moveTo(cx, geometry.lineBar.bottom);
+      ctx.lineTo(cx, geometry.tokenBar.bottom);
     }
     ctx.stroke();
   }

@@ -128,6 +128,28 @@ public sealed class KasugaRubyImporterTests
     }
 
     [Fact]
+    public void 春日向忽略正文侧不同步拆分时间并以Ruby分段包络作为父Token真值()
+    {
+        const string source = "{未[00:10:50]来|[00:10:00]み[00:10:25]ら[00:10:75]い}[00:11:00]\n";
+
+        LyricsImportResult result = Import(source, "mirai.txt");
+        LyricLine line = Assert.Single(result.Document.Lines);
+
+        Assert.Equal("未来", line.Text);
+        LyricToken token = Assert.Single(line.Tokens);
+        Assert.Equal("未来", token.Text);
+        Assert.Equal(TimeRange.Create(10_000_000, 11_000_000), token.Time);
+
+        RubyAnnotation ruby = Assert.Single(line.RubyAnnotations);
+        Assert.Equal(token.Id, ruby.BaseTokenId);
+        Assert.Equal("みらい", ruby.Text);
+        Assert.Equal(3, ruby.Segments.Length);
+        Assert.Equal(TimeRange.Create(10_000_000, 10_250_000), ruby.Segments[0].Time);
+        Assert.Equal(TimeRange.Create(10_250_000, 10_750_000), ruby.Segments[1].Time);
+        Assert.Equal(TimeRange.Create(10_750_000, 11_000_000), ruby.Segments[2].Time);
+    }
+
+    [Fact]
     public void 春日向纯注音未打轴文本保留注音且标记为未定时()
     {
         const string source = "ずっと{知|し}り{得|え}ないことは{良|い}いこと\n";

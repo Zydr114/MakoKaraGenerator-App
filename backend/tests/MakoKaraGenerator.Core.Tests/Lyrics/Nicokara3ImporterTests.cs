@@ -158,6 +158,30 @@ public sealed class Nicokara3ImporterTests
     }
 
     [Fact]
+    public void N3忽略正文侧拆分并以Ruby分段包络作为父Token时间真值()
+    {
+        const string source = """
+            [00:10:00]未[00:10:50]来[00:11:00]
+            @Ruby1=未来,[00:00:10]み[00:00:25]ら[00:00:75]い[00:00:90],[00:10:00],[00:11:00]
+            """;
+
+        LyricsImportResult result = Import(source, "mirai-envelope.lrc");
+        LyricLine line = Assert.Single(result.Document.Lines);
+
+        Assert.Equal("未来", line.Text);
+        LyricToken token = Assert.Single(line.Tokens);
+        Assert.Equal("未来", token.Text);
+        // 父级 Token 时间严格回算为 Ruby 分段包络 [10.10s, 10.90s]，而非正文原边界 [10.00s, 11.00s]
+        Assert.Equal(TimeRange.Create(10_100_000, 10_900_000), token.Time);
+
+        RubyAnnotation ruby = Assert.Single(line.RubyAnnotations);
+        Assert.Equal(3, ruby.Segments.Length);
+        Assert.Equal(TimeRange.Create(10_100_000, 10_250_000), ruby.Segments[0].Time);
+        Assert.Equal(TimeRange.Create(10_250_000, 10_750_000), ruby.Segments[1].Time);
+        Assert.Equal(TimeRange.Create(10_750_000, 10_900_000), ruby.Segments[2].Time);
+    }
+
+    [Fact]
     public void 方括号增强LRC识别行内边界并导出无双行首时间戳()
     {
         const string source = "[00:10:00]君[00:10:50]の[00:11:00]名[00:11:50]前[00:12:00]\n";

@@ -482,11 +482,19 @@ public sealed partial class Nicokara3Importer : ILyricsImporter
             if (rawBaseStart is { } bStart && rawBaseEnd is { } bEnd)
                 (tokenTime, tokenStatus, previousEnd) = ClampTokenTime(bStart, bEnd, lineRange, previousEnd, row.SourceLine, baseText, issues);
 
+            ImmutableArray<RubyTextSegment> segments = ParseRubyReading(
+                occ.Definition.Reading, tokenTime, lineRange, row.SourceLine, ids, issues);
+            if (TryComputeRubyEnvelope(segments, out TimeRange rubyEnvelope))
+            {
+                // 绝对时间真理基于读音：当 Ruby 分段自带时间时，父级 Token 时间严格取 Ruby 分段包络。
+                tokenTime = rubyEnvelope;
+                tokenStatus = TimingStatus.Imported;
+                previousEnd = rubyEnvelope.EndUs;
+            }
+
             LyricToken baseToken = LyricsImportPreparationGuard.Token(guard, ids.NextTokenId(), baseText, tokenTime, tokenStatus);
             tokens.Add(baseToken);
 
-            ImmutableArray<RubyTextSegment> segments = ParseRubyReading(
-                occ.Definition.Reading, tokenTime, lineRange, row.SourceLine, ids, issues);
             if (!segments.IsEmpty)
             {
                 rubies.Add(new RubyAnnotation
@@ -505,6 +513,27 @@ public sealed partial class Nicokara3Importer : ILyricsImporter
 
         return LyricLine.Create(lineId, row.Text, lineRange, TimingStatus.Imported, tokens.ToImmutable())
             with { RubyAnnotations = rubies.ToImmutable() };
+    }
+
+    private static bool TryComputeRubyEnvelope(ImmutableArray<RubyTextSegment> segments, out TimeRange envelope)
+    {
+        long minStart = long.MaxValue;
+        long maxEnd = long.MinValue;
+        foreach (RubyTextSegment seg in segments)
+        {
+            if (seg.Time is not { IsValid: true } time) continue;
+            if (time.StartUs < minStart) minStart = time.StartUs;
+            if (time.EndUs > maxEnd) maxEnd = time.EndUs;
+        }
+
+        if (minStart < maxEnd && minStart != long.MaxValue)
+        {
+            envelope = TimeRange.Create(minStart, maxEnd);
+            return true;
+        }
+
+        envelope = default;
+        return false;
     }
 
     private static List<RubyOccurrence> ResolveRubyOccurrences(

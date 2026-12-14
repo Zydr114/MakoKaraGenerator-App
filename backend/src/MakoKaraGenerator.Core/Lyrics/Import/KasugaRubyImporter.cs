@@ -663,27 +663,57 @@ public sealed partial class KasugaRubyImporter : ILyricsImporter
                 }
             }
 
+            ImmutableArray<RubyTextSegment> segments = [];
+            if (item.RubySegments is { Count: > 0 })
+            {
+                segments = BuildRubySegments(item.RubySegments, tokenTime, lineRange, raw.SourceLine, ids, issues);
+                if (TryComputeRubyEnvelope(segments, out TimeRange rubyEnvelope))
+                {
+                    // 绝对时间真理基于读音：父级正文 Token 时间严格取其 Ruby 分段的包络。
+                    tokenTime = rubyEnvelope;
+                    tokenStatus = TimingStatus.Imported;
+                    previousEnd = rubyEnvelope.EndUs;
+                }
+            }
+
             LyricToken token = LyricsImportPreparationGuard.Token(guard, ids.NextTokenId(), item.Text, tokenTime, tokenStatus);
             tokens.Add(token);
 
-            if (item.RubySegments is { Count: > 0 })
+            if (!segments.IsEmpty)
             {
-                ImmutableArray<RubyTextSegment> segments = BuildRubySegments(item.RubySegments, tokenTime, lineRange, raw.SourceLine, ids, issues);
-                if (!segments.IsEmpty)
+                rubies.Add(new RubyAnnotation
                 {
-                    rubies.Add(new RubyAnnotation
-                    {
-                        Id = ids.NextRubyId(),
-                        BaseTokenId = token.Id,
-                        Text = string.Concat(segments.Select(s => s.Text)),
-                        Segments = segments,
-                    });
-                }
+                    Id = ids.NextRubyId(),
+                    BaseTokenId = token.Id,
+                    Text = string.Concat(segments.Select(s => s.Text)),
+                    Segments = segments,
+                });
             }
         }
 
         return LyricLine.Create(lineId, raw.Text, lineRange, TimingStatus.Imported, tokens.MoveToImmutable())
             with { RubyAnnotations = rubies.ToImmutable() };
+    }
+
+    private static bool TryComputeRubyEnvelope(ImmutableArray<RubyTextSegment> segments, out TimeRange envelope)
+    {
+        long minStart = long.MaxValue;
+        long maxEnd = long.MinValue;
+        foreach (RubyTextSegment seg in segments)
+        {
+            if (seg.Time is not { IsValid: true } time) continue;
+            if (time.StartUs < minStart) minStart = time.StartUs;
+            if (time.EndUs > maxEnd) maxEnd = time.EndUs;
+        }
+
+        if (minStart < maxEnd && minStart != long.MaxValue)
+        {
+            envelope = TimeRange.Create(minStart, maxEnd);
+            return true;
+        }
+
+        envelope = default;
+        return false;
     }
 
     private static ImmutableArray<RubyTextSegment> BuildRubySegments(

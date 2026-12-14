@@ -48,7 +48,7 @@
   <img src="docs/images/workspace-appearance.png" alt="MakoKara Generator 主工作区与实时预览" width="100%" />
 </p>
 <p align="center">
-  <sub>主工作区：硬件加速实时预览、Ruby 注音排版、样式模板指派与音频波形时间轴</sub>
+  <sub>主工作区（v0.123.0）：硬件加速实时预览、Ruby 注音排版、五层模板指派与覆盖式声学时间轴</sub>
 </p>
 
 ---
@@ -68,11 +68,11 @@
 
 | 阶段 | 核心能力 | 对应文档 |
 | --- | --- | --- |
-| **1. 工程与导入** | 单文件 `.mkgproj` ZIP 归档工程（兼容旧目录格式）、首页最近工程与备份恢复；导入音频与 ASS / TTML（兼容 AMLL）/ ELRC / LRC / SRT / VTT / UltraStar 时即时波形与注音预检 | [新建工程与素材导入](https://mako.talium.site/getting-started/first-project/) |
-| **2. 逐字打轴** | 微秒级时间轴、`J`/`K` 轮指连打、`Q`/`W` 保调变速、字素级无损 Diff 全文快编、日语自动注音与 `F2` 原地注音浮窗 | [歌词工作区与三种模式](https://mako.talium.site/lyrics/workspace-and-modes/) |
+| **1. 工程与导入** | 单文件 `.mkgproj` ZIP 归档工程（兼容旧目录格式）、首页最近工程与备份恢复；支持 ASS / TTML（兼容 AMLL）/ **春日向注音（Kasuga）** / **NicoKaraMaker 3（`.kra`）** / **增强 LRC（方括号边界）** / ELRC / LRC / SRT / VTT / UltraStar 即时预检，以及新版双栏 **导入报告**（指标摘要 + 诊断明细 + 源文件对照） | [新建工程与素材导入](https://mako.talium.site/getting-started/first-project/) |
+| **2. 逐字打轴** | **覆盖式声学时间轴舞台**（Peak/RMS 双层波形、Mel 频谱、瞬态 Onset、`F0` 人声音高轮廓、全曲 `Minimap`）与**可折叠展开的多分支参考轨**；`J`/`K` 轮指连打与整拍撤回自动回听、硬件时钟**按键延迟校准**、可选本地**打轴按键音**、独立 **`保调`** 开关、字素级无损 Diff 全文快编，以及**统一「切分与注音」浮层**（`NAIST-jdic` + Unihan + `CMUdict` 英文音节切分 + 语言识别覆盖） | [歌词工作区与三种模式](https://mako.talium.site/lyrics/workspace-and-modes/) |
 | **3. 画面编排** | 层级化场景结构树、经典卡拉 OK 双行轮换、片段（Clip）分轨上下文保持、Schema v36 行首内联前奏模块（默认音量柱，支持 9 种图形、6 种动画模式及文字特效联动） | [画面编排系统](https://mako.talium.site/orchestration/concepts/) |
-| **4. 样式、特效与市场** | 未唱 / 已唱双态、4 层渐变描边、硬边/渐变阴影与静态外辉光、五层模板继承（`.mktpl`）、C# 14 + ImageGraph + SkSL 特效引擎（`.mkfx`），以及内置**在线效果市场**、`makokara://` 浏览器一键安装与 `.mkfx` 批量拖拽导入 | [样式继承](https://mako.talium.site/styling/inheritance/) · [在线市场](https://mkfx.talium.site/) · [`.mkfx` 开发](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit) |
-| **5. 预览与导出** | Skia + Vulkan GPU 低延迟实时预览（支持 60 / 120fps 预设）；多通道并行渲染、硬件编码（NVENC / VAAPI / QSV / AMF）直出 **MP4（H.264）** 或半透明通道 **MOV（ProRes 4444）**，内置导出实时抽帧与性能仪表盘 | [视频导出与透明通道指南](https://mako.talium.site/reference/video-export/) |
+| **4. 样式、特效与市场** | 未唱 / 已唱双态、4 层渐变描边、硬边/渐变阴影与静态外辉光、五层模板继承（`.mktpl`）与 MD3 弹出式取色器；C# 14 + ImageGraph + SkSL 特效引擎（`.mkfx`）、工坊 **5 秒日文注音试样与桌面端 60fps GPU/SHM 热切换实时流**、视口懒加载缩略图、草稿 **300 帧工坊体检**，以及内置**在线效果市场**与 `makokara://` 一键安装 | [样式继承](https://mako.talium.site/styling/inheritance/) · [在线市场](https://mkfx.talium.site/) · [`.mkfx` 开发](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit) |
+| **5. 预览与导出** | Skia + Vulkan GPU 低延迟实时预览（默认 `720p · 24 fps`，最高支持 `1080p · 120 fps` / `1440p · 60 fps`）；多通道并行渲染、硬件编码（NVENC / VAAPI / QSV / AMF）直出 **MP4（H.264）** 或透明通道 **MOV（ProRes 4444）**，内置 **MDX-Net 两阶段人声分离与多音轨升降调矩阵导出**（支持单文件多音轨与桌面端渲染 1 次输出多个视频到目录） | [视频导出与透明通道指南](https://mako.talium.site/reference/video-export/) |
 
 ---
 
@@ -81,10 +81,10 @@
 ### 1. 工程管理与智能导入预检
 
 - **单文件归档工程与焕新首页**：新工程默认保存为单文件 `.mkgproj`（ZIP 归档容器，完整向后兼容既有 `.mkgproj` 目录工程），新建即选定保存位置；桌面端原生集成系统文件对话框、文件拖入打开、在资源管理器中定位文件夹，以及基于 Schema 版本的兼容提示与备份恢复。
-- **新建向导即时预检**：选入音频与歌词后，右侧面板立即完成解码并展示音频波形、时长与声道信息，同时自动识别歌词编码、格式与逐字时间标记，并预览前几句歌词与注音解析结果。
+- **新建向导即时预检与新版双栏「导入报告」**：选入音频与歌词后，右侧面板立即完成解码并展示音频波形、时长与声道信息，同时自动识别歌词编码、格式与逐字时间标记并预览解析结果。导入后可查看重新设计的**导入报告**：顶部展示 4 项关键指标卡（识别格式、歌词行数、逐字计时、文件编码），下方采用双栏对照布局——左栏支持按严重程度筛选 **`诊断明细`**，右栏提供带粘性行号与自动换行的 **`源文件对照`**，点击任意问题即可精准跳转并高亮对应源码行。
 - **主流格式双向互通**（详见文档：[TTML 格式与跨工具互通](https://mako.talium.site/lyrics/ttml-and-formats/)）：
-  - **歌词导入**：支持 **ASS / SSA**（含卡拉 OK `\k` / `\kf` / `\ko` 逐字时间与 MakoLrcStudio 打轴注释）、**TTML / XML**（完整兼容 TTML2 `media` 与 Apple Music / AMLL 逐字及 Ruby 结构）、**增强 LRC（`.elrc` / `.lrc`）**、**普通 LRC**、**SRT**、**WebVTT**、**UltraStar** 与**纯文本**。
-  - **歌词导出**：支持导出为 Plain LRC、Enhanced LRC，以及 **TTML（AMLL 兼容 / 全工程无损双 Profile）**；导出前会生成结构化**损失评估计划**，明确列出差异而绝不静默丢弃数据。
+  - **歌词导入**：支持 **ASS / SSA**（含卡拉 OK `\k` / `\kf` / `\ko` 逐字时间与 MakoLrcStudio 打轴注释）、**TTML / XML**（完整兼容 TTML2 `media` 与 Apple Music / AMLL 逐字及 Ruby 结构）、**NicoKaraMaker 3**（`.kra` / `.lrc` / `.txt` 逐字时间与 `@Ruby`）、**春日向注音（Kasuga）**（`.txt` / `.lrc` 单注音 `{正文|[mm:ss:cc]读音}`）、**增强 LRC（`.elrc` / `.lrc`）** 与 **增强 LRC（方括号逐字时间）**、**普通 LRC**、**SRT**、**WebVTT**、**UltraStar** 与**纯文本**。
+  - **歌词导出**：完整支持 7 种格式导出——`LRC（逐行）` / `增强 LRC（逐字）` / `增强 LRC（方括号边界）` / `春日向注音（Kasuga）` / `NicoKaraMaker 3` / `TTML（整个工程）` / `TTML（AMLL）`；导出前会生成结构化**损失评估计划**，明确列出差异而绝不静默丢弃数据。
   - **音频输入**：支持 WAV、MP3、FLAC、AAC、MOV、OGG。
 
 <p align="center">
@@ -93,19 +93,47 @@
 
 ---
 
-### 2. 逐字歌词编辑、Ruby 注音与波形打轴（歌词页）
+### 2. 逐字歌词编辑、统一注音与声学时间轴打轴（歌词页）
 
-- **多分支歌词轨道**：左侧列出全部歌词行并标记时间轴完成度与起始时刻；同一工程内可自由创建并管理主歌词、翻译、罗马音等多条歌词分支，并在画布中联动展示伴随参考行。
-- **三种高效工作模式**（详见文档：[歌词工作区与三种模式](https://mako.talium.site/lyrics/workspace-and-modes/)）：
-  - **打轴**：以动态滚动卡拉 OK 画布为核心，直观呈现字簇与 Mora 拍点标记；支持随音乐播放用 `J` / `K` 轮指连打逐拍推进、`L` 收尾、退格 / `G` 撤回一拍、可配置按键延迟补偿，以及“跟随播放 / 锁定当前行 / 自由滚动”三种视图。
+- **多分支歌词轨道与三种高效工作模式**（详见文档：[歌词工作区与三种模式](https://mako.talium.site/lyrics/workspace-and-modes/)）：
+  - 同一工程内可自由创建并管理主歌词、翻译、罗马音等多条歌词分支，并在画布中联动展示伴随参考行。
+  - **打轴**：以动态滚动卡拉 OK 画布为核心，直观呈现字簇与 Mora 拍点标记；支持“跟随播放 / 锁定当前行 / 自由滚动”三种视图。
   - **编辑**：在画布中直接拆分字词、与后词合并、微调单个词元或单句起止时间，支持整行平移与缺失时间自动补全。
   - **全文快编**：带行号的多行文本编辑器（支持切换 `二人[ふ・た・り]` 内联注音语法），实时预览行级与**字素级 Diff**，提交后无损保留未改动字符的已有时间戳、注音与样式覆写——**改错字不再毁掉整行轴**。
-- **日语自动注音与原生 Ruby 避让排版**（详见文档：[Ruby 注音与日语自动注音](https://mako.talium.site/lyrics/ruby-and-phonetics/)）：集成 `@patdx/kuromoji` 与按需缓存的 `NAIST-jdic` 词典引擎；按 `F2` 可呼出原地注音浮窗（罗马音实时转平/片假名预览，或 `Shift+Enter` 原样提交拼音、音标等多语种注音）；后端基于 HarfBuzz 真实字形墨迹自动求解相邻长注音字距避让，避免挤叠重叠。
-- **音频波形时间轴与保调变速**：底部时间轴同轴呈现完整音频波形与歌词行、词元及注音块，提供 `Q` / `W` **保调变速（`0.25x` ~ `2.0x`）**、单行循环试听与吸附到帧。
+- **打轴 UX v2（连打、回听、延迟校准与保调变速）**：
+  - **节拍优先导航与整拍撤回回听**：支持随音乐播放使用 `J` / `K` 轮指连打逐拍推进、`L` 收尾；`←` / `→` 按节拍优先逐拍走过汉字多拍注音；退格 / `G` 触发**整拍撤回**（含 `L` 收尾）并按当前倍速自动回跳回听（默认 `1500 ms` 前导），底栏实时显示恢复态胶囊。
+  - **硬件时钟「按键延迟校准」与可选本地「打轴按键音」**：内置基于硬件音频输出时钟的校准向导（前 `4 拍预热` + 后 `16 拍采样`），支持 4 拍高低音重合 **`试听偏移`** 验证并按输出设备持久化多套校准方案；可选开启零网络依赖的本地多音聚音**打轴按键音**（`木块` / `短滴` / `清铃` 三种音色）。
+  - **`Q` / `W` 变速与独立「保调」开关**：支持 `0.25x ~ 2.0x` 变速试听，并在播放条提供独立的 **`保调`** 开关（基于 Signalsmith Stretch WASM 频域保调算法，跨工程自动记忆偏好）。
+- **统一「切分与注音」浮层与三页签「发音词典管理」**（详见文档：[Ruby 注音与日语自动注音](https://mako.talium.site/lyrics/ruby-and-phonetics/)）：
+  - **双栏零滚动条统一「切分与注音」浮层**：内置 `标准卡拉 OK` / `紧凑演唱拍` / `传统逐字` 3 套分拍方案与 7 项 **`日语合拍细则`**，全局统一作用于自动注音、`F2` 原地注音、自定义读音与全文快编。
+  - **多语种切分对齐与未注音定位**：支持词界感知日语分词（`@patdx/kuromoji` + 按需缓存的 `NAIST-jdic`）、Unicode **Unihan** 复合汉字读音单字对齐，以及基于 **`CMUdict`** 的英文按音节切分（打轴时连写、编辑态以虚线标示切点）；支持显式 **`语言识别覆盖`** 与顶栏 `{N} 处未注音` 快捷定位器。
+  - **三页签「发音词典管理」与 `F2` 原地注音**：统一管理 **`日语分词`**（`NAIST-jdic` 下载/导入/缓存）、**`自定义读音`**（优先于词典，支持 `・` / `,` 分拍与罗马音输入）与 **`英文发音`**（`CMUdict` 下载/导入）；按 `F2` 即可在画布原地呼出注音浮窗（罗马音实时转平/片假名，或 `Shift+Enter` 原样提交多语种注音），后端基于 HarfBuzz 真实字形墨迹自动求解相邻长注音字距避让。
+- **覆盖式声学时间轴与可折叠多分支参考轨**：
+  - **顶部导览与工具栏**：顶部提供 `16px` **`Minimap`** 全曲总览导览条与 `48px` M3 紧凑工具栏。
+  - **Web Worker 声学分析与 4 种视图**：后台分块计算双层 Peak/RMS 波形（高倍放大无缝切换真实 PCM 采样曲线）与 Mel STFT 频谱；支持 `波形` / `频谱` / `叠加` / `分屏` 4 种视图、4 套声学感知色带与 3 档动态范围（切换 LUT 零重算），以及 **`人声聚焦滤波`**（250Hz–3.8kHz）、**`双声道波形`**、Spectral Flux **`瞬态 Onset 标记`**（支持 **`吸附瞬态`** 磁吸）与 **`F0` 人声音高轮廓**（频域中置多谐波显著度 + Viterbi 追踪）。
+  - **精细操控与多分支同屏编辑**：支持 **`固定播放头`**（32% 锚点滚屏与 `回到播放头` 角标）、行顶条整行平移、**单 Token 边独立调整**（注音带仍支持相邻联动 / 按住 `Shift` 断开）、鼠标中键拖动与双指捏合缩放；底部提供可折叠滚动的**多分支参考轨**，展开后即可直接编辑伴随分支的行、Token 与 Ruby 注音。
 
 <p align="center">
-  <img src="docs/images/workspace-lyrics.png" alt="歌词打轴画布、日语自动注音、原地注音浮窗与音频波形时间轴" width="100%" />
+  <img src="docs/images/workspace-lyrics.png" alt="歌词打轴画布、未注音定位、日语自动注音与声学时间轴工作区" width="100%" />
 </p>
+<p align="center">
+  <sub>歌词工作区：动态滚动打轴画布、拍点与保调控制栏、以及底部带 Minimap 与可折叠分支轨的声学时间轴</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/timeline-acoustic-overlay.png" alt="覆盖式声学时间轴舞台：Mel 频谱叠加波形、瞬态 Onset 标记与 F0 人声音高轮廓" width="100%" /><br />
+      <strong>覆盖式声学时间轴舞台</strong><br />
+      <sub>Inferno Mel 频谱 + 高对比双描边波形与 RMS 能量芯 + 瞬态 Onset 竖线 + F0 人声音高轮廓 + <code>吸附瞬态</code> 与 Minimap</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/lyrics-phonetics-popover.png" alt="统一两栏零滚动条「切分与注音」浮层" width="100%" /><br />
+      <strong>统一「切分与注音」浮层</strong><br />
+      <sub>双栏零滚动条设计：左栏切换分拍方案与 7 项日语合拍细则，右栏配置英文音节切分、语言识别覆盖与发音词典管理入口</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -128,7 +156,7 @@
 - **丰富的卡拉 OK 排版与视觉质感**（详见文档：[未唱 / 已唱双态与视觉质感](https://mako.talium.site/styling/states-and-visuals/)）：
   - **文字与注音**：自由配置系统字体、回退字体链、字号、字重、斜体与字距，并独立调整 Ruby 注音比例与间距。
   - **未唱 / 已唱双态外观**：分别为两态配置纯色 / 线性与径向渐变填充（支持 OKLCH / HSV / 线性 RGB 插值）或程序化包材质、**最多 4 层由内向外独立渐变描边**、支持无模糊硬边 / 外扩张 / 渐变的**投影阴影**、透明填充亦可完整发光且不被扫字游标切分的**独立静态外辉光**，以及扫字羽化与前沿高亮带。
-- **开关式属性继承与精准溯源**（详见文档：[模板继承与五层优先级](https://mako.talium.site/styling/inheritance/)）：每个外观参数右侧均设有独立写入开关——开启即写入模板，关闭则透传继承。支持导出/导入 `.mktpl` 模板，按**工程默认 → 歌词轨道 → 节点 → 片段 → 单行 → 文本单元**逐层覆盖，改一处全局模板自动同步全曲，同时安全保留局部特写样式。
+- **开关式属性继承与精准溯源**（详见文档：[模板继承与五层优先级](https://mako.talium.site/styling/inheritance/)）：每个外观参数右侧均设有独立写入开关——开启即 **`保存到模板中`**，关闭则 **`沿用目标设置`**；取色操作统一由自适应 MD3 弹出式取色器（`ColorPickerPopover`）承载。支持导出/导入 `.mktpl` 模板，按**工程默认 → 歌词轨道 → 节点 → 片段 → 单行 → 文本单元**逐层覆盖，改一处全局模板自动同步全曲，同时安全保留局部特写样式；在「编排」与「外观」工作区之间切换时，实时预览流将无缝保持不断流。
 
 #### 在线效果市场与浏览器一键安装（`makokara://`）
 
@@ -187,29 +215,43 @@
 
 #### 应用内特效工坊与单帧成本剖析
 
-样式库内置 CodeMirror 6 在线编辑器、12 秒固定样本棋盘格试样、**可视化检查叠加层**（字簇、注音归属、播放头、粒子出生点与效果范围）以及**单帧分阶段成本剖析面板**（精确拆解准备 / 脚本 / 图像图 / 材质 / 粒子 / 栅格 / 读回耗时与内存分配），让创作者与特效作者直观调优渲染性能。
+样式库内置 CodeMirror 6 在线编辑器、基于 **`1920 × 1080` 逻辑画布 / `1280 × 720` 预览**的 **`5 秒` 日文汉字+注音单行与双行交错前奏试样**（支持**视口懒加载缩略图**），以及桌面端 **`60 fps` GPU / SHM 热切换实时预览流**（开启「叠加层」或「成本」剖析视图时自动切换为静态逐帧检查，关闭后无缝恢复实时流）。**可视化检查叠加层**（字簇、注音归属、播放头、粒子出生点与效果范围）与**单帧分阶段成本剖析面板**（精确拆解准备 / 脚本 / 图像图 / 材质 / 粒子 / 栅格 / 读回耗时与内存分配）配合应用内草稿 **`300 帧` 准入验证**（`1920×1080 · 30 fps · 5 秒` 不透明与透明各 `150 帧`，与 `MkfxDevKit` 外部 CLI 的 `720 帧` 上架全量验收互补），让创作者与特效作者直观调优渲染性能。
 
 <p align="center">
-  <img src="docs/images/workspace-style-library.png" alt="样式库、动态特效试样、检查叠加层与单帧成本分析面板" width="100%" />
+  <img src="docs/images/workspace-style-library.png" alt="样式库与动态特效工坊：5 秒日文注音双行交错样本（桜舞う夜空 / 光る未来）、GPU · DMA-BUF · 60 fps 实时流与单帧成本剖析" width="100%" />
+</p>
+<p align="center">
+  <sub>样式库特效工坊：5 秒日文注音双行交错前奏样本（<code>桜舞う夜空</code> / <code>光る未来</code>）以 <code>GPU · DMA-BUF · 60 fps</code> 实时流预览，右侧可一键切换单帧成本剖析与草稿 300 帧工坊体检</sub>
 </p>
 
 ---
 
-### 5. 实时预览、硬件加速导出与个性化界面
+### 5. 实时预览、多音轨硬件加速导出与个性化界面
 
-- **GPU 硬件加速实时预览与背景合成**：支持设置纯色、图片或视频作为背景媒体（支持异步帧预取、适配模式与播放同步）；桌面端采用原生共享纹理 / 共享内存管线并支持 **60 / 120fps** 预览预设，同时保留跨平台浏览器入口。
+- **GPU 硬件加速实时预览与背景合成**：支持设置纯色、图片或视频作为背景媒体（支持异步帧预取、适配模式与播放同步）；桌面端采用原生共享纹理 / 共享内存管线（Linux 多 GPU 桌面自动默认切换至 `SHM` 传输以保障跨卡稳定呈现），默认以 **`720p · 24 fps`** 启动并支持最高 **`1080p · 120 fps`** / **`1440p · 60 fps`** 多档实时预览预设，同时保留跨平台浏览器入口。
+- **MDX-Net 两阶段人声分离与多音轨调性矩阵导出**（`配置多音轨与调性` 弹窗）：
+  - **两阶段人声 / 和声分离**：内置 **`UVR-MDX-NET Inst HQ 3`**（阶段 1 分离伴奏与人声）与 **`UVR MDXNET KARA 2`**（阶段 2 拆出和声与主唱），支持 **Windows DirectML**、**Linux WebGPU ONNX EP** 与 **macOS CoreML** 硬件推理加速（不可用时自动安全回退 CPU），并在导出与分离期间实时展示运行设备、步进进度与预计剩余时间（ETA）遥测。
+  - **4 种音轨配方 × 升降调矩阵**：结合 **Rubber Band** 高质量升降调（快捷覆盖 `±3` / `±6` / `±12` 半音），自由勾选 **`原唱`**、**`留和声伴奏`**、**`纯伴奏`** 与 **`弱导唱`**（可精细调节和声比例与导唱比例），亦提供 `OnVocal + OffVocal（保留和声）` 等常用预设一键配置。
+  - **灵活的输出组织方式**：支持 **`单文件多音轨`**（自由设置默认音轨与音轨排序，一首歌装进一个视频文件方便播放器切轨）以及桌面端独有的 **`多个视频到目录`**（**视频画面仅渲染 1 次**，按音轨配方与调性矩阵极速复用混流批量出片）。
 - **多通道并行渲染、硬件编码与双格式视频直出**（详见文档：[视频导出与透明通道指南](https://mako.talium.site/reference/video-export/)）：
   - **MP4（H.264）硬件 / 软件编码**：启动导出前自动并行探测本机可用硬件编码器，支持 **NVIDIA NVENC**、**Linux VAAPI**、**Intel QSV** 与 **AMD AMF**（Windows 便携包随附 FFmpeg 原生启用 NVENC 与 AMF），可在界面按需切换并在不可用时自动回退至 `libx264`。
   - **MOV 透明（ProRes 4444）**：保留完整的 Alpha 半透明通道（含 SIMD 向量化反预乘加速，覆盖描边、阴影、外辉光与半透明粒子细节），可直接拖入 DaVinci Resolve、Premiere Pro、After Effects 等非编软件叠在 MV 画面上；导出透明通道时，依赖背景像素的材质与图效果会自动触发声明式渐变 / 旁路兜底，确保画面干净无黑块。
   - **实时抽帧预览与性能仪表盘**：导出采用多通道并行帧渲染与共享视频解码缓存；导出期间右侧实时展示渲染抽帧、渲染设备 / 实际编码器 / 并行通道数、实时与峰值 FPS 趋势曲线、文件体积预估、预计剩余时间及 CPU / GPU 占用率，并可切换「性能明细表」查看详细指标。
   - **导出前预检与正式验证**：自动校验画布尺寸、帧率、歌词时间完整性、音轨与背景媒体，并支持在正式输出前对开头片段（最多 600 帧）分别执行普通与透明双通道逐帧验证。
-- **Material 3 动态主题、跨平台内置字体与快捷键**：内置跟随系统 / 浅色 / 深色外观模式，默认从应用标志自动提取配色方案，亦提供精选色板、自定义取色与柔和 / 鲜明色彩强度切换；随包内置 `Roboto Flex`、`Noto Sans SC`、`Noto Sans JP` 与 `Maple Mono`（OFL-1.1）UI 字体，保障 Windows / Linux / 浏览器一致的中文、日文与等宽代码排版。
+- **Material 3 动态主题、跨平台内置字体与快捷键**：内置跟随系统 / 浅色 / 深色外观模式，默认从应用标志自动提取配色方案，亦提供精选色板、MD3 弹出式自定义取色器（`ColorPickerPopover`）与柔和 / 鲜明色彩强度切换；随包内置 `Roboto Flex`、`Noto Sans SC`、`Noto Sans JP` 与 `Maple Mono`（OFL-1.1）UI 字体，保障 Windows / Linux / 浏览器一致的中文、日文与等宽代码排版。
 
 <p align="center">
-  <img src="docs/images/workspace-export.png" alt="视频导出工作区：准备检查、硬件编码器选择、实时抽帧预览与导出性能仪表盘" width="100%" />
+  <img src="docs/images/workspace-export.png" alt="视频导出工作区：准备检查、硬件编码器选择、音轨与调性摘要、实时抽帧预览与导出性能仪表盘" width="100%" />
 </p>
 <p align="center">
-  <sub>视频导出工作区：左侧集成准备检查、MP4 / ProRes 4444 格式与硬件编码器选择；右侧实时展示导出抽帧、FPS 趋势与硬件占用仪表盘</sub>
+  <sub>视频导出工作区：左侧集成准备检查、MP4 / ProRes 4444 格式、硬件编码器与「音轨与调性」摘要；右侧实时展示导出抽帧、FPS 趋势与硬件占用仪表盘</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/export-audio-matrix.png" alt="配置多音轨与调性弹窗：预设选择、4 配方 × 半音矩阵、混音滑块与 MDX-Net 模型状态" width="92%" />
+</p>
+<p align="center">
+  <sub>配置多音轨与调性：一键切换 OnVocal / OffVocal 预设、在 4 种配方 × 半音矩阵中自由勾选、微调和声/导唱比例并管理 MDX-Net 分离模型</sub>
 </p>
 
 <p align="center">
@@ -220,10 +262,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/panel-theme-settings.png" alt="界面外观设置、主题色与色彩强度" width="360" />
+  <img src="docs/images/panel-theme-settings.png" alt="界面外观设置：深浅模式、主题色板与自适应 MD3 弹出式取色器" width="420" />
 </p>
 <p align="center">
-  <sub>界面外观：支持深浅切换、软件标志自动取色与多种 Material 3 色板</sub>
+  <sub>界面外观：支持深浅切换、软件标志自动取色、多种 Material 3 色板与自适应 MD3 弹出式取色器</sub>
 </p>
 
 ---
@@ -315,10 +357,15 @@ pnpm package:windows --build
 | [Material Color Utilities](https://github.com/material-foundation/material-color-utilities) | 从软件标志与主题色动态推导 Material 配色方案 | Apache-2.0 |
 | [Material Symbols](https://fonts.google.com/icons) | 界面矢量图标集 | Apache-2.0 |
 | [CodeMirror 6](https://codemirror.net/) | 特效包脚本在线编辑器与语法高亮 | MIT |
+| [d3-shape](https://github.com/d3/d3-shape) (`^3.2.1`) / [d3-scale](https://github.com/d3/d3-scale) (`^4.0.3`) / [d3-scale-chromatic](https://github.com/d3/d3-scale-chromatic) (`^3.1.1`) | 声学时间轴单调三次曲线波形与感知色带 LUT 映射 | ISC |
+| [fft.js](https://github.com/indutny/fft.js) (`^4.0.4`) / [pitchy](https://github.com/ianprime0509/pitchy) (`^4.1.0`) | Web Worker Mel STFT 频谱分析与声学音高计算 | MIT |
+| [@use-gesture/react](https://github.com/pmndrs/use-gesture) (`^10.3.1`) | 声学时间轴鼠标拖动、滚轮缩放与双指捏合手势 | MIT |
 | [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch)（`signalsmith-stretch` `1.3.2`） | 编辑器高质量频域保调音频变速（Web Audio / WASM，[第三方声明](docs/third-party/audio/README.md)） | MIT |
 | [wanakana](https://wanakana.com/) (`^5.3.1`) | 原地注音浮窗罗马音实时转平/片假名预览（[第三方声明](docs/third-party/phonetics/README.md)） | MIT |
 | [@patdx/kuromoji](https://github.com/patdx/kuromoji) (`^1.0.4`) | 日语形态素分词引擎（构建时剔除内置词典，[第三方声明](docs/third-party/phonetics/README.md)） | Apache-2.0（内嵌 `doublearray` 为 MIT） |
 | `NAIST-jdic` (`0.6.3b`) | 按需下载或本地导入的裁剪日语词典资产（未打入安装包，[第三方声明](docs/third-party/phonetics/README.md)） | BSD-3-Clause |
+| [Unicode Unihan](https://www.unicode.org/reports/tr38/)（`Unihan_Readings.txt` `kJapanese` 精简表） | 复合汉字词对齐拆分为单字日语注音（[第三方声明](docs/third-party/phonetics/README.md)） | Unicode-3.0 |
+| [CMUdict](https://github.com/cmusphinx/cmudict)（`cmudict.dict`） | 按需下载或本地导入的美式英语发音词典，用于英文单词按音节切分（Carnegie Mellon University） | BSD-2-Clause |
 | [Roboto Flex](https://github.com/TypeNetwork/Roboto-Flex) | 界面拉丁字母、数字与常用标点内置字体（[第三方声明](docs/third-party/fonts/README.md)） | OFL-1.1 |
 | [Noto Sans SC](https://github.com/google/fonts)（`@fontsource-variable/noto-sans-sc` `^5.3.1`） | 界面中文内置可变字体（`100–900`，按 `unicode-range` 切片打包，[第三方声明](docs/third-party/fonts/README.md)） | OFL-1.1 |
 | [Noto Sans JP](https://github.com/google/fonts)（`@fontsource-variable/noto-sans-jp` `^5.3.1`） | 打轴舞台、Ruby 注音与日文歌词区内置可变字体（`100–900`，[第三方声明](docs/third-party/fonts/README.md)） | OFL-1.1 |
@@ -335,7 +382,7 @@ pnpm package:windows --build
 | [Svg.Skia](https://github.com/wieslawsoltes/Svg.Skia) (`4.9.1`) & [ExCSS](https://github.com/TylerBrinks/ExCSS) (`4.3.1`) | SVG 矢量图形解析与渲染（[第三方声明](backend/docs/third-party/svg-skia/README.md)） | MIT（其中 `Svg.Custom` 为 MS-PL） |
 | [Roslyn (`Microsoft.CodeAnalysis.CSharp`)](https://github.com/dotnet/roslyn) (`5.0.0`) | C# 14 脚本特效包受控动态编译 | MIT |
 | [CliWrap](https://github.com/Tyrrrz/CliWrap) (`3.10.5`) | 外部媒体进程封装与调度 | MIT |
-| [ONNX Runtime](https://github.com/microsoft/onnxruntime) (`1.24.4`) | MDX-Net 推理，Windows DirectML 与 Linux/macOS CPU 原生运行库 | MIT |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) (`1.24.4`) & [`Microsoft.ML.OnnxRuntime.EP.WebGpu`](https://github.com/microsoft/onnxruntime) (`0.6.0`) | MDX-Net 推理（Windows DirectML、Linux WebGPU/Vulkan EP、macOS CoreML 与 CPU 回退） | MIT |
 | [Rubber Band](https://breakfastquay.com/rubberband/) | 音轨升降调，Windows 便携 FFmpeg 使用 3.3.0 | GPL-2.0-or-later |
 | [MathNet.Numerics](https://github.com/mathnet/mathnet-numerics) (`5.0.0`) | MDX-Net 受管 FFT | MIT |
 | [xUnit.net](https://xunit.net/) | .NET 单元测试框架 | Apache-2.0 |
@@ -352,7 +399,9 @@ pnpm package:windows --build
 
 - **ASS / SSA**（含 **MakoLrcStudio** 逐字打轴与注音注释兼容）
 - **TTML**（含 **AMLL / Apple Music-like Lyrics** 逐字与翻译、Ruby 注音结构兼容）
-- **Enhanced LRC / LRC**、**SRT**、**WebVTT**、**UltraStar**
+- **春日向注音（Kasuga）**（RhythmicaLyrics「春日向けテキスト」逐字与 `{正文|[mm:ss:cc]读音}` 单注音兼容）
+- **NicoKaraMaker 3**（`.kra` / タイムタグ規格ルビ拡張規格逐字与 `@Ruby` 注音兼容）
+- **Enhanced LRC（含方括号边界扩展） / LRC**、**SRT**、**WebVTT**、**UltraStar**
 - **[StrangeUtaGame](https://github.com/karaoke-studio/StrangeUtaGame)**（GPL-3.0）：歌词页动态滚动打轴画布、连打交互与注音工作流的界面设计灵感参考（仅参考交互设计思路，未引入或分发其源代码）
 
 ---

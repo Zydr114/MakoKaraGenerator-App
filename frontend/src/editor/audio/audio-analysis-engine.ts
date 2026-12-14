@@ -6,7 +6,9 @@ import {
   buildSpectrogramLut,
   colorizeSpectrogramToRgba,
   queryRmsPyramidColumns,
+  queryWorldAlignedPyramid,
   type ColumnWaveform,
+  type WorldAlignedWaveform,
 } from './audio-analysis-dsp';
 import {
   STFT_TILE_DURATION_US,
@@ -254,6 +256,55 @@ export class AudioAnalysisEngine {
         startUs,
         usPerPx,
         columns,
+      );
+      return { mono, stereo: [left, right] };
+    }
+    return { mono };
+  }
+
+  /**
+   * 按世界时间固定网格查询 Peak+RMS 波形，避免固定播放头平滑滚屏时的列相位混叠抖动。
+   */
+  queryWorldAlignedWaveform(
+    source: AudioAnalysisSource,
+    channelMode: 'mono' | 'stereo',
+    startUs: number,
+    endUs: number,
+    usPerPx: number,
+    targetSpacingPx = 1.5,
+  ): { mono: WorldAlignedWaveform; stereo?: [WorldAlignedWaveform, WorldAlignedWaveform] | undefined } | undefined {
+    const pyramid = this.pyramids.get(source);
+    if (!pyramid) {
+      this.requestWaveform(source);
+      return undefined;
+    }
+    const mono = queryWorldAlignedPyramid(
+      pyramid.mono,
+      pyramid.sampleRate,
+      pyramid.sampleCount,
+      startUs,
+      endUs,
+      usPerPx,
+      targetSpacingPx,
+    );
+    if (channelMode === 'stereo' && pyramid.stereo) {
+      const left = queryWorldAlignedPyramid(
+        pyramid.stereo[0],
+        pyramid.sampleRate,
+        pyramid.sampleCount,
+        startUs,
+        endUs,
+        usPerPx,
+        targetSpacingPx,
+      );
+      const right = queryWorldAlignedPyramid(
+        pyramid.stereo[1],
+        pyramid.sampleRate,
+        pyramid.sampleCount,
+        startUs,
+        endUs,
+        usPerPx,
+        targetSpacingPx,
       );
       return { mono, stereo: [left, right] };
     }

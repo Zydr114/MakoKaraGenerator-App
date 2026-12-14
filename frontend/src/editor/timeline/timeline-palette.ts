@@ -10,8 +10,12 @@ export interface TimelinePalette {
   fontFamily: string;
   isDarkSurface: boolean;
   spectrogramBackdrop: boolean;
-  /** 主舞台底色 */
+  /** 主舞台底色（频谱/叠加模式下主声学区自绘深底，非频谱区域始终保持 M3 表面色） */
   surface: string;
+  /** 始终遵循当前 M3 亮/暗主题的舞台表面、主文字与次文字（供多分支轨、编排片段轨等非频谱区域使用） */
+  m3Surface: string;
+  m3Text: string;
+  m3Muted: string;
   /** 标尺与分隔线 */
   rulerBg: string;
   rulerText: string;
@@ -78,11 +82,14 @@ export interface TimelinePalette {
   minimapViewportFill: string;
   minimapViewportBorder: string;
   minimapHandle: string;
-  /** 多分支轨角色色与片段/前奏轨色带 */
+  /** 多分支轨角色色与片段/前奏轨色带（始终遵循 M3 明暗主题，不受频谱深底污染） */
   branchRoleAccent: Record<LyricBranchRole, string>;
   branchLineFill: string;
   branchLineBorder: string;
   branchTokenFill: string;
+  branchRubyFill: string;
+  branchRubyBorder: string;
+  branchRubyText: string;
   bands: readonly string[];
 }
 
@@ -187,6 +194,9 @@ export function buildTimelinePalette(
     isDarkSurface,
     spectrogramBackdrop,
     surface: spectrogramBackdrop ? rgbCss(darkGlassBg) : rgbCss(surfaceRgb),
+    m3Surface: rgbCss(surfaceRgb),
+    m3Text: rgbCss(onSurface),
+    m3Muted: rgbCss(stageInk3),
     rulerBg: rgbCss(mixRgb(stage, stageHigh, 0.55)),
     rulerText: rgbCss(stageInk3),
     outline: rgbCss(stageLine),
@@ -260,9 +270,12 @@ export function buildTimelinePalette(
       annotation: rgbCss(ok),
       custom: rgbCss(secondary),
     },
-    branchLineFill: rgbCss(mixRgb(stageHigh, stage, 0.82), 0.95),
-    branchLineBorder: rgbCss(stageLine, 0.9),
-    branchTokenFill: rgbCss(tokenBaseRgb, 0.88),
+    branchLineFill: rgbCss(mixRgb(stageHigh, stage, 0.82), 0.96),
+    branchLineBorder: rgbCss(stageLine, 0.95),
+    branchTokenFill: rgbCss(tokenBaseRgb, 0.9),
+    branchRubyFill: rgbCss(rubyBaseRgb, 0.92),
+    branchRubyBorder: rgbCss(stageLine, 0.9),
+    branchRubyText: rgbCss(onSurface),
     bands: [
       rgbCss(primaryContainer),
       rgbCss(clip2),

@@ -15,6 +15,7 @@ import {
   fitViewport,
   follow,
   followFixedPlayhead,
+  panByPixels,
   xOf,
   zoomAround,
   type Viewport,
@@ -28,6 +29,7 @@ import {
   onManualBrowse,
   reattachPlayhead,
   setFixedPlayheadEnabled,
+  shouldAutoScrollFixedPlayhead,
   type PlayheadFollowState,
 } from '../model/timeline-playhead';
 import { useObservable } from '../ui/hooks';
@@ -138,12 +140,17 @@ export function Timeline(props: {
   const spectrogramBackdrop = prefs.viewMode === 'spectrogram' || prefs.viewMode === 'overlay';
   const [palette, setPalette] = useState<TimelinePalette>(() => readTimelinePalette(spectrogramBackdrop));
 
+  const canvasContainerRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
   const playheadFollowRef = useRef(playheadFollow);
   playheadFollowRef.current = playheadFollow;
   const durationRef = useRef(audioState.durationUs);
   durationRef.current = audioState.durationUs;
+  /** 播放期间单帧冻结的时间戳：保证视口与播放头、波形分色在同一帧内严格共用完全一致的时间，彻底杜绝抖动。 */
+  const livePlayheadUsRef = useRef(playheadUs);
+  const playingRef = useRef(audioState.playing);
+  playingRef.current = audioState.playing;
 
   const updatePrefs = useCallback((patch: Partial<TimelinePreferences>) => {
     setPrefs((prev) => {
@@ -186,15 +193,18 @@ export function Timeline(props: {
 
   // 显式 seek / 循环回绕时同步静态播放头位置
   useEffect(() => {
-    setPlayheadUs(props.audio.playheadUs());
+    const nowUs = props.audio.playheadUs();
+    livePlayheadUsRef.current = nowUs;
+    setPlayheadUs(nowUs);
   }, [props.audio, timelineReset, audioState.playing]);
 
-  // 播放期间的视口跟随循环（支持固定播放头 32% 锁点、手动浏览脱锁绝不回弹、传统翻页跟随）
+  // 播放期间的视口跟随循环（单一时间戳驱动：视口 startUs 与播放头位置同帧严格锁死，零抖动）
   useEffect(() => {
     if (!audioState.playing) return;
     let raf = 0;
     const tick = () => {
       const nowUs = props.audio.playheadUs();
+      livePlayheadUsRef.current = nowUs;
       const nextVp = applyPlayheadViewport(
         viewportRef.current,
         nowUs,
@@ -202,7 +212,7 @@ export function Timeline(props: {
         playheadFollowRef.current,
         durationRef.current,
       );
-      if (Math.abs(nextVp.startUs - viewportRef.current.startUs) >= 1) {
+      if (Math.abs(nextVp.startUs - viewportRef.current.startUs) >= 0.5) {
         viewportRef.current = nextVp;
         setViewport(nextVp);
       }
@@ -286,6 +296,7 @@ export function Timeline(props: {
   const handleSeek = useCallback(
     (us: number) => {
       props.audio.seek(us);
+      livePlayheadUsRef.current = us;
       setPlayheadUs(us);
       setPlayheadFollow((prev) => onExplicitSeek(prev));
     },
@@ -294,6 +305,7 @@ export function Timeline(props: {
 
   const handleReattachPlayhead = useCallback(() => {
     const nowUs = props.audio.playheadUs();
+    livePlayheadUsRef.current = nowUs;
     setPlayheadUs(nowUs);
     setPlayheadFollow((prev) => reattachPlayhead(prev));
     const next = followFixedPlayhead(viewportRef.current, nowUs, playheadFollowRef.current.anchorRatio);
@@ -304,8 +316,10 @@ export function Timeline(props: {
   const zoom = useCallback(
     (factor: number) => {
       const vp = viewportRef.current;
-      const anchor = Math.min(vp.widthPx, Math.max(0, xOf(vp, props.audio.playheadUs())));
-      const next = clampStart(zoomAround(vp, factor, anchor), durationRef.current);
+      const nowUs = playingRef.current ? livePlayheadUsRef.current : props.audio.playheadUs();
+      const anchor = Math.min(vp.widthPx, Math.max(0, xOf(vp, nowUs)));
+      const locked = shouldAutoScrollFixedPlayhead(playheadFollowRef.current, playingRef.current);
+      const next = locked ? zoomAround(vp, factor, anchor) : clampStart(zoomAround(vp, factor, anchor), durationRef.current);
       viewportRef.current = next;
       setViewport(next);
     },
@@ -320,7 +334,67 @@ export function Timeline(props: {
     setPlayheadFollow((prev) => onManualBrowse(prev, props.audio.playing));
   }, [props.audio]);
 
-  const readPlayheadUs = useCallback(() => props.audio.playheadUs(), [props.audio]);
+  const readPlayheadUs = useCallback(
+    () => (playingRef.current ? livePlayheadUsRef.current : props.audio.playheadUs()),
+    [props.audio],
+  );
+
+  // 整个时间轴画布区统一接管滚轮：
+  // - Ctrl/⌘ + 滚轮（含触控板双指捏合）：无上限/无卡顿即时缩放，Minimap/声学舞台/多分支轨全域有效
+  // - 普通滚轮：若指针在可纵向滚动的多分支区内且垂直滚动，则交由浏览器滚动分支列表；其余一律横向平移视口
+  useEffect(() => {
+    const container = canvasContainerRef.current;
+    if (!container) return;
+    const wheelPixels = (delta: number, deltaMode: number) =>
+      deltaMode === 1 ? delta * 16 : deltaMode === 2 ? delta * 400 : delta;
+
+    const onWheel = (event: WheelEvent) => {
+      const dy = wheelPixels(event.deltaY, event.deltaMode);
+      const dx = wheelPixels(event.deltaX, event.deltaMode);
+
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        if (dy === 0) return;
+        const rect = container.getBoundingClientRect();
+        const clampedDy = Math.max(-240, Math.min(240, dy));
+        const factor = Math.exp(clampedDy * 0.0024);
+        const vp = viewportRef.current;
+        const locked = shouldAutoScrollFixedPlayhead(playheadFollowRef.current, playingRef.current);
+        const anchorX = locked
+          ? xOf(vp, livePlayheadUsRef.current)
+          : Math.max(0, Math.min(rect.width, event.clientX - rect.left));
+        const next = locked
+          ? zoomAround(vp, factor, anchorX)
+          : clampStart(zoomAround(vp, factor, anchorX), durationRef.current);
+        viewportRef.current = next;
+        setViewport(next);
+        return;
+      }
+
+      // 若在可滚动的多分支参考轨内做纵向滚动，允许正常上下滚动查看分支
+      const target = event.target as HTMLElement | null;
+      const branchScroll = target?.closest?.('.timeline-branches-scroll') as HTMLElement | null;
+      if (
+        branchScroll &&
+        !event.shiftKey &&
+        branchScroll.scrollHeight > branchScroll.clientHeight + 1 &&
+        Math.abs(dy) >= Math.abs(dx)
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      const panPx = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+      if (panPx === 0) return;
+      const next = panByPixels(viewportRef.current, panPx, durationRef.current);
+      viewportRef.current = next;
+      setViewport(next);
+      setPlayheadFollow((prev) => onManualBrowse(prev, playingRef.current));
+    };
+
+    container.addEventListener('wheel', onWheel, { passive: false });
+    return () => container.removeEventListener('wheel', onWheel);
+  }, []);
 
   const visibleSeconds = (viewport.widthPx * viewport.usPerPx) / 1_000_000;
   const spanText =
@@ -345,7 +419,7 @@ export function Timeline(props: {
         onFitAll={fitAll}
       />
 
-      <div className="timeline-canvas">
+      <div className="timeline-canvas" ref={canvasContainerRef}>
         <TimelineMinimap
           durationUs={audioState.durationUs}
           viewport={viewport}
@@ -383,6 +457,7 @@ export function Timeline(props: {
           analysisVersion={analysisVersion}
           liveBeatTarget={props.liveBeatTarget}
           playheadDetached={isPlayheadDetached(playheadFollow)}
+          fixedPlayheadLocked={shouldAutoScrollFixedPlayhead(playheadFollow, audioState.playing)}
           onViewportChange={handleViewportChange}
           onWidthChange={handleWidthChange}
           onSeek={handleSeek}

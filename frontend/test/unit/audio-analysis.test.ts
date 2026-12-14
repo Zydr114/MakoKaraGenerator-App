@@ -9,6 +9,7 @@ import {
   computeVocalFocus,
   freqToMelNorm,
   queryRmsPyramidColumns,
+  queryWorldAlignedPyramid,
 } from '../../src/editor/audio/audio-analysis-dsp';
 import { AudioAnalysisEngine, type AnalysisWorkerLike } from '../../src/editor/audio/audio-analysis-engine';
 import type { AudioAnalysisRequest, AudioAnalysisResponse } from '../../src/editor/audio/audio-analysis-protocol';
@@ -49,6 +50,35 @@ describe('声学分析 DSP 核心算法', () => {
     // 超出音频区域返回 NaN
     const outOfRange = queryRmsPyramidColumns(levels, sampleRate, wave.length, -100_000, 10_000, 5);
     expect(Number.isNaN(outOfRange.max[0]!)).toBe(true);
+  });
+
+  it('queryWorldAlignedPyramid 在连续滚屏平移 startUs 时保持世界时间桶幅值 100% 不变（防抖动）', () => {
+    // 构造含尖峰瞬态的非平稳信号，检验亚像素平移不会导致峰值闪烁
+    const len = sampleRate * 2;
+    const signal = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      signal[i] = Math.sin(i * 0.03) * 0.25 + (i % 137 === 0 ? 0.95 : 0);
+    }
+    const levels = buildRmsPyramid(signal);
+    const usPerPx = 4_000;
+    const frameA = queryWorldAlignedPyramid(levels, sampleRate, len, 400_000, 1_400_000, usPerPx, 1.5);
+    const frameB = queryWorldAlignedPyramid(levels, sampleRate, len, 401_333, 1_401_333, usPerPx, 1.5);
+
+    const mapA = new Map<number, [number, number, number]>();
+    for (let i = 0; i < frameA.timesUs.length; i++) {
+      mapA.set(frameA.timesUs[i]!, [frameA.min[i]!, frameA.max[i]!, frameA.rms[i]!]);
+    }
+    let overlapCount = 0;
+    for (let i = 0; i < frameB.timesUs.length; i++) {
+      const prev = mapA.get(frameB.timesUs[i]!);
+      if (prev) {
+        overlapCount++;
+        expect(frameB.min[i]).toBe(prev[0]);
+        expect(frameB.max[i]).toBe(prev[1]);
+        expect(frameB.rms[i]).toBe(prev[2]);
+      }
+    }
+    expect(overlapCount).toBeGreaterThan(20);
   });
 
   it('人声聚焦滤波保留 1kHz 中置人声，显著衰减 60Hz 低频、9kHz 高频与反相侧声道', () => {

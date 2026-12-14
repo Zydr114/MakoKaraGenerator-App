@@ -10,6 +10,7 @@ import {
   viewportToMinimap,
   type Viewport,
 } from '../model/timeline';
+import { observeCanvasDevicePixels, syncCanvasResolution, useDevicePixelRatio } from './canvas-dpr';
 import type { TimelinePalette } from './timeline-palette';
 
 export const MINIMAP_HEIGHT = 16;
@@ -53,7 +54,7 @@ export function TimelineMinimap(props: {
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<MinimapDrag | null>(null);
-  const widthRef = useRef(0);
+  const dpr = useDevicePixelRatio();
   const propsRef = useRef(props);
   propsRef.current = props;
 
@@ -62,20 +63,11 @@ export function TimelineMinimap(props: {
   drawRef.current = (overridePlayheadUs?: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const width = Math.max(1, Math.floor(canvas.clientWidth));
-    widthRef.current = width;
-    const dpr = Math.max(1, window.devicePixelRatio || 1);
-    const targetW = Math.round(width * dpr);
-    const targetH = Math.round(MINIMAP_HEIGHT * dpr);
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      canvas.width = targetW;
-      canvas.height = targetH;
-    }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    const { cssWidth: width } = syncCanvasResolution(canvas, ctx, Math.max(1, canvas.clientWidth), MINIMAP_HEIGHT);
 
     ctx.save();
-    ctx.scale(dpr, dpr);
 
     // 底色
     ctx.fillStyle = palette.minimapBg;
@@ -83,18 +75,19 @@ export function TimelineMinimap(props: {
 
     // 全曲缩略波形
     if (durationUs > 0) {
-      const usPerPx = durationUs / width;
+      const colCount = Math.max(1, Math.ceil(width));
+      const usPerPx = durationUs / colCount;
       const midY = MINIMAP_HEIGHT / 2;
       const maxAmp = MINIMAP_HEIGHT * 0.42;
 
-      const analyzed = analysis?.queryWaveformColumns('mix', 'mono', 0, usPerPx, width);
-      const fallback = !analyzed ? peaks?.columns(0, usPerPx, width) : undefined;
+      const analyzed = analysis?.queryWaveformColumns('mix', 'mono', 0, usPerPx, colCount);
+      const fallback = !analyzed ? peaks?.columns(0, usPerPx, colCount) : undefined;
       const mins = analyzed?.mono.min ?? fallback?.min;
       const maxs = analyzed?.mono.max ?? fallback?.max;
 
       if (mins && maxs) {
         ctx.fillStyle = palette.minimapWave;
-        for (let x = 0; x < width; x++) {
+        for (let x = 0; x < mins.length; x++) {
           const lo = mins[x]!;
           const hi = maxs[x]!;
           if (Number.isNaN(lo) || Number.isNaN(hi)) continue;
@@ -132,7 +125,7 @@ export function TimelineMinimap(props: {
       ctx.fillRect(Math.max(x0 + 1, x1 - 3), 3, 2, MINIMAP_HEIGHT - 6);
 
       // 播放头细线
-      const nowUs = overridePlayheadUs ?? playheadUs;
+      const nowUs = overridePlayheadUs ?? (playing ? readPlayheadUs() : playheadUs);
       const phX = (nowUs / durationUs) * width;
       if (phX >= 0 && phX <= width) {
         ctx.fillStyle = palette.playhead;
@@ -149,7 +142,7 @@ export function TimelineMinimap(props: {
 
   useEffect(() => {
     drawRef.current();
-  }, [durationUs, viewport, playheadUs, peaks, analysis, analysisVersion, palette]);
+  }, [dpr, durationUs, viewport, playheadUs, peaks, analysis, analysisVersion, palette]);
 
   // 播放时平滑刷新播放头细线
   useEffect(() => {
@@ -163,13 +156,11 @@ export function TimelineMinimap(props: {
     return () => cancelAnimationFrame(raf);
   }, [playing]);
 
-  // 监听宽度变化
+  // 监听精确物理像素尺寸变化
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => drawRef.current());
-    observer.observe(canvas);
-    return () => observer.disconnect();
+    if (!canvas) return;
+    return observeCanvasDevicePixels(canvas, () => drawRef.current());
   }, []);
 
   const getLocalX = (e: ReactPointerEvent<HTMLCanvasElement>) => {

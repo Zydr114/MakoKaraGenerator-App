@@ -20,6 +20,7 @@ import {
 } from '../model/timeline';
 import { Icon } from '../ui/Icon';
 import { roundedRectPath } from './acoustic-stage-draw';
+import { observeCanvasDevicePixels, syncCanvasResolution, useDevicePixelRatio } from './canvas-dpr';
 import type { TimelinePalette } from './timeline-palette';
 
 export const BRANCH_HEADER_WIDTH = 148;
@@ -125,12 +126,12 @@ function drawBranchText(
   if (avail < 8 || !text) return;
   ctx.save();
   ctx.beginPath();
-  ctx.rect(left, centerY - size, avail, size * 2);
+  ctx.rect(Math.floor(left), Math.floor(centerY - size), Math.ceil(avail), Math.ceil(size * 2));
   ctx.clip();
   ctx.fillStyle = color;
   ctx.font = `500 ${size}px ${palette.fontFamily}`;
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, left + 1, centerY + 0.5);
+  ctx.fillText(text, Math.round(left + 1), Math.round(centerY));
   ctx.restore();
 }
 
@@ -157,6 +158,7 @@ function BranchTrackRow(props: {
   const layout = rowLayoutOf(track, expanded);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<BranchDrag | null>(null);
+  const dpr = useDevicePixelRatio();
   const propsRef = useRef(props);
   propsRef.current = props;
   const layoutRef = useRef(layout);
@@ -167,22 +169,20 @@ function BranchTrackRow(props: {
     if (!canvas) return;
     const p = propsRef.current;
     const lay = layoutRef.current;
-    const width = Math.max(100, p.viewport.widthPx);
-    const dpr = Math.max(1, window.devicePixelRatio || 1);
-    const tw = Math.round(width * dpr);
-    const th = Math.round(lay.totalHeight * dpr);
-    if (canvas.width !== tw || canvas.height !== th) {
-      canvas.width = tw;
-      canvas.height = th;
-    }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    ctx.save();
-    ctx.scale(dpr, dpr);
+    const { cssWidth: width } = syncCanvasResolution(
+      canvas,
+      ctx,
+      Math.max(100, p.viewport.widthPx),
+      lay.totalHeight,
+    );
 
-    // 轨道底色
-    ctx.fillStyle = p.palette.surface;
+    ctx.save();
+
+    // 轨道底色：始终使用当前 M3 亮/暗主题表面色，不受上方频谱深底影响
+    ctx.fillStyle = p.palette.m3Surface;
     ctx.fillRect(0, 0, width, lay.totalHeight);
 
     const vp = p.viewport;
@@ -205,10 +205,10 @@ function BranchTrackRow(props: {
     }
 
     if (p.track.lines.length === 0) {
-      ctx.fillStyle = p.palette.muted;
+      ctx.fillStyle = p.palette.m3Muted;
       ctx.font = `400 11px ${p.palette.fontFamily}`;
       ctx.textBaseline = 'middle';
-      ctx.fillText(p.track.empty, BRANCH_HEADER_WIDTH + 10, lay.lineTop + lay.lineHeight / 2);
+      ctx.fillText(p.track.empty, BRANCH_HEADER_WIDTH + 10, Math.round(lay.lineTop + lay.lineHeight / 2));
     } else {
       // 行块
       for (const line of p.track.lines) {
@@ -226,7 +226,7 @@ function BranchTrackRow(props: {
         roundedRectPath(ctx, x0 + 0.5, lay.lineTop + 3, w, lay.lineHeight - 6, 5);
         if (line.follow) {
           ctx.fillStyle = p.palette.branchLineFill;
-          ctx.globalAlpha = 0.65;
+          ctx.globalAlpha = 0.72;
           ctx.fill();
           ctx.globalAlpha = 1;
           ctx.setLineDash([4, 3]);
@@ -245,7 +245,7 @@ function BranchTrackRow(props: {
         }
         ctx.restore();
 
-        drawBranchText(ctx, p.palette, line.text, x0 + 4, x1, lay.lineTop + lay.lineHeight / 2, p.palette.text, 11);
+        drawBranchText(ctx, p.palette, line.text, x0 + 4, x1, lay.lineTop + lay.lineHeight / 2, p.palette.m3Text, 11);
 
         // 展开态：Token 子轨
         if (lay.tokenHeight > 0) {
@@ -260,7 +260,7 @@ function BranchTrackRow(props: {
             const twRect = Math.max(3, tx1 - tx0 - 1);
             ctx.save();
             roundedRectPath(ctx, tx0 + 0.5, lay.tokenTop + 2, twRect, lay.tokenHeight - 4, 4);
-            ctx.fillStyle = token.estimated ? p.palette.tokenCapsuleEstimatedFill : p.palette.branchTokenFill;
+            ctx.fillStyle = token.estimated ? p.palette.branchLineBorder : p.palette.branchTokenFill;
             ctx.fill();
             ctx.strokeStyle = p.palette.branchLineBorder;
             ctx.lineWidth = 1;
@@ -273,7 +273,7 @@ function BranchTrackRow(props: {
               tx0,
               tx1,
               lay.tokenTop + lay.tokenHeight / 2,
-              p.palette.text,
+              p.palette.m3Text,
               10.5,
             );
           }
@@ -292,16 +292,16 @@ function BranchTrackRow(props: {
             const rwRect = Math.max(3, rx1 - rx0 - 1);
             ctx.save();
             roundedRectPath(ctx, rx0 + 0.5, lay.rubyTop + 2, rwRect, lay.rubyHeight - 4, 4);
-            ctx.fillStyle = p.palette.rubyCapsuleFill;
+            ctx.fillStyle = p.palette.branchRubyFill;
             if (ruby.follow) {
-              ctx.globalAlpha = 0.6;
+              ctx.globalAlpha = 0.65;
               ctx.fill();
               ctx.globalAlpha = 1;
               ctx.setLineDash([3, 2]);
             } else {
               ctx.fill();
             }
-            ctx.strokeStyle = p.palette.rubyCapsuleBorder;
+            ctx.strokeStyle = p.palette.branchRubyBorder;
             ctx.lineWidth = 1;
             ctx.stroke();
             ctx.restore();
@@ -312,7 +312,7 @@ function BranchTrackRow(props: {
               rx0,
               rx1,
               lay.rubyTop + lay.rubyHeight / 2,
-              p.palette.rubyCapsuleText,
+              p.palette.branchRubyText,
               9.5,
             );
           }
@@ -322,16 +322,16 @@ function BranchTrackRow(props: {
 
     // 展开态子轨分隔细线
     if (lay.tokenHeight > 0) {
-      ctx.fillStyle = p.palette.gridSub;
+      ctx.fillStyle = p.palette.outline;
       ctx.fillRect(BRANCH_HEADER_WIDTH, lay.tokenTop, width - BRANCH_HEADER_WIDTH, 1);
     }
     if (lay.rubyHeight > 0) {
-      ctx.fillStyle = p.palette.gridSub;
+      ctx.fillStyle = p.palette.outline;
       ctx.fillRect(BRANCH_HEADER_WIDTH, lay.rubyTop, width - BRANCH_HEADER_WIDTH, 1);
     }
 
     // 同步播放头细线
-    const phUs = overridePlayheadUs ?? p.playheadUs;
+    const phUs = overridePlayheadUs ?? (p.playing ? p.readPlayheadUs() : p.playheadUs);
     const phX = xOf(vp, phUs);
     if (phX >= BRANCH_HEADER_WIDTH && phX <= width) {
       ctx.strokeStyle = p.palette.playhead;
@@ -347,7 +347,13 @@ function BranchTrackRow(props: {
 
   useEffect(() => {
     paint();
-  }, [track, expanded, viewport, props.playheadUs, palette, paint]);
+  }, [dpr, track, expanded, viewport, props.playheadUs, palette, paint]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    return observeCanvasDevicePixels(canvas, () => paint());
+  }, [paint]);
 
   useEffect(() => {
     if (!props.playing) return;

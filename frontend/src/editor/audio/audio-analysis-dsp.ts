@@ -169,6 +169,100 @@ export interface ColumnWaveform {
   rms: Float32Array;
 }
 
+export interface WorldAlignedWaveform {
+  /** 每个采样点对应的时间中心（微秒），严格锚定在世界时间桶网格上，滚屏时幅值 100% 不变、零抖动。 */
+  timesUs: Float64Array;
+  min: Float32Array;
+  max: Float32Array;
+  rms: Float32Array;
+}
+
+/**
+ * 按世界时间桶网格查询 Peak+RMS 波形（防滚屏抖动核心）：
+ * 每个采样点始终对应音频内固定不变的样本区间 [k * binSamples, (k + 1) * binSamples)，
+ * 当固定播放头连续平移 startUs 时，曲线只做亚像素平移，绝不因屏幕列相位漂移而闪烁/抖动。
+ */
+export function queryWorldAlignedPyramid(
+  levels: readonly WaveformPyramidLevel[],
+  sampleRate: number,
+  sampleCount: number,
+  startUs: number,
+  endUs: number,
+  usPerPx: number,
+  targetSpacingPx = 1.5,
+): WorldAlignedWaveform {
+  if (levels.length === 0 || sampleRate <= 0 || sampleCount <= 0 || endUs <= startUs || usPerPx <= 0) {
+    return {
+      timesUs: new Float64Array(0),
+      min: new Float32Array(0),
+      max: new Float32Array(0),
+      rms: new Float32Array(0),
+    };
+  }
+
+  const samplesPerUs = sampleRate / 1_000_000;
+  const targetSamples = Math.max(1, usPerPx * targetSpacingPx * samplesPerUs);
+
+  // 选择每桶样本数 <= targetSamples 的最粗层级
+  let chosen = 0;
+  for (let i = 0; i < levels.length; i++) {
+    if (levels[i]!.bucketSamples <= targetSamples) chosen = i;
+  }
+  const level = levels[chosen]!;
+  // 若目标步长仍大于最粗层级桶宽，按 2 的整数次幂聚合相邻桶，保证世界网格完全固定
+  let strideBuckets = 1;
+  while (level.bucketSamples * strideBuckets * 2 <= targetSamples) {
+    strideBuckets *= 2;
+  }
+
+  const binSamples = level.bucketSamples * strideBuckets;
+  const binUs = (binSamples / sampleRate) * 1_000_000;
+  const totalBins = Math.ceil(level.min.length / strideBuckets);
+
+  // 两端各多取 2 个桶，确保 curveMonotoneX 切线在视口左右边缘也连续无跳变
+  const firstBin = Math.max(0, Math.floor(startUs / binUs) - 2);
+  const lastBin = Math.min(totalBins - 1, Math.ceil(endUs / binUs) + 2);
+  if (lastBin < firstBin) {
+    return {
+      timesUs: new Float64Array(0),
+      min: new Float32Array(0),
+      max: new Float32Array(0),
+      rms: new Float32Array(0),
+    };
+  }
+
+  const count = lastBin - firstBin + 1;
+  const timesUs = new Float64Array(count);
+  const min = new Float32Array(count);
+  const max = new Float32Array(count);
+  const rms = new Float32Array(count);
+
+  for (let i = 0; i < count; i++) {
+    const bin = firstBin + i;
+    const b0 = bin * strideBuckets;
+    const b1 = Math.min(level.min.length, b0 + strideBuckets);
+    let lo = Infinity;
+    let hi = -Infinity;
+    let rmsSqSum = 0;
+    let n = 0;
+    for (let b = b0; b < b1; b++) {
+      const bMin = level.min[b]!;
+      const bMax = level.max[b]!;
+      const bRms = level.rms[b]!;
+      if (bMin < lo) lo = bMin;
+      if (bMax > hi) hi = bMax;
+      rmsSqSum += bRms * bRms;
+      n++;
+    }
+    timesUs[i] = (bin + 0.5) * binUs;
+    min[i] = lo === Infinity ? 0 : lo;
+    max[i] = hi === -Infinity ? 0 : hi;
+    rms[i] = n > 0 ? Math.sqrt(rmsSqSum / n) : 0;
+  }
+
+  return { timesUs, min, max, rms };
+}
+
 /** 从 Peak+RMS 金字塔聚合视口每列的 min / max / rms（超出音频范围的列为 NaN）。 */
 export function queryRmsPyramidColumns(
   levels: readonly WaveformPyramidLevel[],

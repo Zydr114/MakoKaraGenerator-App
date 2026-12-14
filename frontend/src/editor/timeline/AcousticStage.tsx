@@ -11,12 +11,9 @@ import type { RubyBand } from '../model/ruby-segments';
 import type { FrameRate } from '../model/time';
 import {
   clampStart,
-  panByPixels,
   shrinkingFirst,
   snapTargetUs,
   usAt,
-  xOf,
-  zoomAround,
   zoomTo,
   type Viewport,
 } from '../model/timeline';
@@ -38,6 +35,7 @@ import {
   type HoverVisualState,
   type StageClipTrack,
 } from './acoustic-stage-draw';
+import { observeCanvasDevicePixels, useDevicePixelRatio } from './canvas-dpr';
 import type { TimelinePalette } from './timeline-palette';
 import type { TimelinePreferences } from './timeline-preferences';
 
@@ -118,6 +116,7 @@ export function AcousticStage(props: {
   analysisVersion: number;
   liveBeatTarget?: LyricBeatTarget | null | undefined;
   playheadDetached: boolean;
+  fixedPlayheadLocked: boolean;
   onViewportChange: (next: Viewport, manualBrowse: boolean) => void;
   onWidthChange: (widthPx: number) => void;
   onSeek: (us: number) => void;
@@ -135,6 +134,8 @@ export function AcousticStage(props: {
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<ActiveDrag | null>(null);
   const hoverRef = useRef<HoverVisualState | null>(null);
+  const lastPaintedPlayheadRef = useRef<number>(NaN);
+  const dpr = useDevicePixelRatio();
   const propsRef = useRef(props);
   propsRef.current = props;
 
@@ -205,6 +206,8 @@ export function AcousticStage(props: {
     const canvas = baseCanvasRef.current;
     if (!canvas) return;
     const p = propsRef.current;
+    const activePlayheadUs = overridePlayheadUs ?? (p.playing ? p.readPlayheadUs() : p.playheadUs);
+    lastPaintedPlayheadRef.current = activePlayheadUs;
     drawAcousticBaseLayer({
       canvas,
       geometry: p.geometry,
@@ -223,7 +226,7 @@ export function AcousticStage(props: {
       peaksFallback: p.peaksFallback,
       peaksError: p.peaksError,
       analysis: p.analysis,
-      playheadUs: overridePlayheadUs ?? p.playheadUs,
+      playheadUs: activePlayheadUs,
       playing: p.playing,
       liveBeatTarget: p.liveBeatTarget,
       drag: buildDragVisual(dragRef.current),
@@ -234,36 +237,47 @@ export function AcousticStage(props: {
     const canvas = overlayCanvasRef.current;
     if (!canvas) return;
     const p = propsRef.current;
+    const activePlayheadUs = overridePlayheadUs ?? (p.playing ? p.readPlayheadUs() : p.playheadUs);
     drawAcousticOverlayLayer({
       canvas,
       geometry: p.geometry,
       viewport: p.viewport,
       palette: p.palette,
-      playheadUs: overridePlayheadUs ?? p.playheadUs,
+      playheadUs: activePlayheadUs,
       hover: hoverRef.current,
       drag: buildDragVisual(dragRef.current),
     });
   }, []);
 
-  // 监听容器宽度变化
+  // 监听底层/顶层 Canvas 的精确物理像素尺寸（支持 device-pixel-content-box，杜绝 Wayland/分数缩放模糊）
   useEffect(() => {
-    const el = wrapRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const report = () => {
-      const w = Math.max(100, Math.floor(el.clientWidth));
-      propsRef.current.onWidthChange(w);
+    const base = baseCanvasRef.current;
+    const overlay = overlayCanvasRef.current;
+    const cleanups: Array<() => void> = [];
+    if (base) {
+      const rect = base.getBoundingClientRect();
+      if (rect.width > 0) propsRef.current.onWidthChange(Math.max(100, rect.width));
+      cleanups.push(
+        observeCanvasDevicePixels(base, (cssWidth) => {
+          if (cssWidth > 0) propsRef.current.onWidthChange(Math.max(100, cssWidth));
+          repaintBase();
+        }),
+      );
+    }
+    if (overlay) {
+      cleanups.push(observeCanvasDevicePixels(overlay, () => repaintOverlay()));
+    }
+    return () => {
+      for (const fn of cleanups) fn();
     };
-    report();
-    const observer = new ResizeObserver(report);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+  }, [repaintBase, repaintOverlay]);
 
-  // 静态属性变化时重绘底层与顶层
+  // 静态属性与 DPR 变化时重绘底层与顶层
   useEffect(() => {
     repaintBase();
     repaintOverlay();
   }, [
+    dpr,
     props.geometry,
     props.viewport,
     props.palette,
@@ -290,17 +304,19 @@ export function AcousticStage(props: {
   // 后端峰值分块到达时重绘底层
   useEffect(() => props.peaks?.subscribe(() => repaintBase()), [props.peaks, repaintBase]);
 
-  // 播放期间 60fps 轻量刷新顶层播放头（存在 liveBeatTarget 或波形分色进度时同时刷新底层）
+  // 播放期间 60fps 轻量刷新顶层播放头；若已由固定播放头同帧刷过相同时间戳则自动跳过防重绘抢帧
   useEffect(() => {
     if (!props.playing) return;
     let raf = 0;
     let frameIndex = 0;
     const tick = () => {
-      const nowUs = propsRef.current.readPlayheadUs();
-      repaintOverlay(nowUs);
-      // 每 3 帧或实时打拍期间更新底层已播颜色与延伸块
-      if (propsRef.current.liveBeatTarget || frameIndex % 3 === 0) {
-        repaintBase(nowUs);
+      const p = propsRef.current;
+      const nowUs = p.readPlayheadUs();
+      if (!p.fixedPlayheadLocked || lastPaintedPlayheadRef.current !== nowUs) {
+        repaintOverlay(nowUs);
+        if (p.liveBeatTarget || (!p.fixedPlayheadLocked && frameIndex % 3 === 0)) {
+          repaintBase(nowUs);
+        }
       }
       frameIndex++;
       raf = requestAnimationFrame(tick);
@@ -309,39 +325,21 @@ export function AcousticStage(props: {
     return () => cancelAnimationFrame(raf);
   }, [props.playing, repaintBase, repaintOverlay]);
 
-  // @use-gesture/react：统一处理滚轮平移、Ctrl/⌘+滚轮缩放、触控板双指捏合缩放
+  // @use-gesture/react：专责触控屏双指捏合缩放（忽略 WheelEvent，滚轮缩放与平移由 Timeline.tsx 容器统一接管）
   useGesture(
     {
-      onWheel: ({ event, delta: [dx, dy] }) => {
-        // ctrlKey + wheel 由 onPinch 接管（触控板捏合与 Ctrl 滚轮），避免双倍缩放
-        if (event.ctrlKey) return;
+      onPinch: ({ first, da: [distance], origin: [ox], event, memo }) => {
+        if (typeof WheelEvent !== 'undefined' && event instanceof WheelEvent) return memo;
         event.preventDefault();
         const wrap = wrapRef.current;
-        if (!wrap) return;
-        const p = propsRef.current;
-        if (event.metaKey) {
-          const rect = wrap.getBoundingClientRect();
-          const anchorX = event.clientX - rect.left;
-          const zoomed = clampStart(zoomAround(p.viewport, Math.exp(dy * 0.0022), anchorX), p.durationUs);
-          p.onViewportChange(zoomed, false);
-          return;
-        }
-        const panPx = Math.abs(dx) > Math.abs(dy) ? dx : dy;
-        if (panPx === 0) return;
-        const next = panByPixels(p.viewport, panPx, p.durationUs);
-        p.onViewportChange(next, true);
-      },
-      onPinch: ({ first, offset: [scale], origin: [ox], event, memo }) => {
-        event.preventDefault();
-        const wrap = wrapRef.current;
-        if (!wrap) return memo;
+        if (!wrap || distance <= 0) return memo;
         const p = propsRef.current;
         if (first || !memo) {
-          return { usPerPx: p.viewport.usPerPx, scale: Math.max(0.05, scale) };
+          return { usPerPx: p.viewport.usPerPx, distance };
         }
         const rect = wrap.getBoundingClientRect();
         const anchorX = Math.max(0, Math.min(rect.width, ox - rect.left));
-        const ratio = memo.scale / Math.max(0.05, scale);
+        const ratio = memo.distance / Math.max(1, distance);
         const next = clampStart(zoomTo(p.viewport, memo.usPerPx * ratio, anchorX), p.durationUs);
         p.onViewportChange(next, false);
         return memo;
@@ -350,7 +348,6 @@ export function AcousticStage(props: {
     {
       target: wrapRef,
       eventOptions: { passive: false },
-      pinch: { scaleBounds: { min: 0.05, max: 40 }, modifierKey: 'ctrlKey' },
     },
   );
 

@@ -6,7 +6,7 @@
 
 import { area, curveMonotoneX, line } from 'd3-shape';
 import type { LyricBeatTarget } from '../../protocol';
-import { freqToMelNorm } from '../audio/audio-analysis-dsp';
+import { freqToMelNorm, type WorldAlignedWaveform } from '../audio/audio-analysis-dsp';
 import type { AudioAnalysisEngine } from '../audio/audio-analysis-engine';
 import { isTimed, type EditorLine, type Selection } from '../model/lyrics';
 import type { PeakSource } from '../model/peaks';
@@ -14,6 +14,7 @@ import { rubyBandSelected, type RubyBand } from '../model/ruby-segments';
 import { formatTime, frameDurationUs, type FrameRate } from '../model/time';
 import { endUs, tickStepUs, ticks, xOf, type Viewport } from '../model/timeline';
 import type { OverlayStageGeometry } from '../model/timeline-overlay-layout';
+import { syncCanvasResolution } from './canvas-dpr';
 import type { TimelinePalette } from './timeline-palette';
 import type { TimelinePreferences } from './timeline-preferences';
 
@@ -120,12 +121,12 @@ function drawClippedLabel(
   if (avail < 8 || !text) return;
   ctx.save();
   ctx.beginPath();
-  ctx.rect(x0 + 4, centerY - px, avail, px * 2);
+  ctx.rect(Math.floor(x0 + 4), Math.floor(centerY - px), Math.ceil(avail), Math.ceil(px * 2));
   ctx.clip();
   ctx.fillStyle = color;
   ctx.font = font(palette, px, weight);
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, x0 + 5, centerY + 0.5);
+  ctx.fillText(text, Math.round(x0 + 5), Math.round(centerY));
   ctx.restore();
 }
 
@@ -157,6 +158,7 @@ function drawSpectrogramRegion(
   );
 
   ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   if (overview && overview.endUs > overview.startUs) {
     const ox0 = xOf(viewport, overview.startUs);
@@ -218,22 +220,68 @@ function drawEnvelopeSegment(
   }
 }
 
-function drawSmoothChannelColumns(
+function drawWorldAlignedChannel(
   ctx: CanvasRenderingContext2D,
-  mins: Float32Array,
-  maxs: Float32Array,
-  rms: Float32Array | undefined,
+  wave: WorldAlignedWaveform,
+  viewport: Viewport,
   centerY: number,
   halfAmp: number,
-  width: number,
   peakFill: string | CanvasGradient,
   rmsFill: string | CanvasGradient | undefined,
   overlayStroke?: string,
 ): void {
-  // 每 2px 采样一列做单调三次曲线，保证丝滑同时维持极高帧率
-  const stepPx = width > 700 ? 2 : 1;
+  const len = wave.timesUs.length;
+  if (len === 0) return;
+  const peakSeg: WaveEnvelopePoint[] = [];
+  const rmsSeg: WaveEnvelopePoint[] = [];
+
+  for (let i = 0; i < len; i++) {
+    const x = xOf(viewport, wave.timesUs[i]!);
+    const lo = wave.min[i]!;
+    const hi = wave.max[i]!;
+    const yTop = Math.min(centerY - Math.min(1, Math.max(-1, hi)) * halfAmp, centerY - 0.5);
+    const yBottom = Math.max(centerY - Math.max(-1, Math.min(1, lo)) * halfAmp, centerY + 0.5);
+    peakSeg.push({ x, yTop, yBottom });
+
+    if (rmsFill) {
+      const r = Math.min(1, Math.max(0, wave.rms[i]!));
+      rmsSeg.push({ x, yTop: centerY - r * halfAmp, yBottom: centerY + r * halfAmp });
+    }
+  }
+
+  if (peakSeg.length >= 2) {
+    drawEnvelopeSegment(ctx, peakSeg, peakFill, overlayStroke);
+  } else if (peakSeg.length === 1) {
+    const p = peakSeg[0]!;
+    ctx.fillStyle = peakFill;
+    ctx.fillRect(p.x, p.yTop, 1.5, Math.max(1, p.yBottom - p.yTop));
+  }
+  if (rmsFill && rmsSeg.length >= 2) {
+    drawEnvelopeSegment(ctx, rmsSeg, rmsFill);
+  }
+}
+
+/** 降级 PeakSource 的世界时间对齐绘制：将查询网格锁在世界时间整数倍上，避免固定播放头平移时抖动。 */
+function drawWorldAlignedFallbackPeaks(
+  ctx: CanvasRenderingContext2D,
+  peaks: PeakSource,
+  viewport: Viewport,
+  centerY: number,
+  halfAmp: number,
+  peakFill: string | CanvasGradient,
+  overlayStroke?: string,
+): void {
+  const stepPx = 1.5;
+  const rawStepUs = Math.max(1, viewport.usPerPx * stepPx);
+  // 量化步长到 2 的幂次微秒，使世界网格在微调或滚动时保持绝对稳定
+  const gridUs = Math.max(128, Math.pow(2, Math.floor(Math.log2(rawStepUs))));
+  const firstBin = Math.floor(viewport.startUs / gridUs) - 2;
+  const lastBin = Math.ceil(endUs(viewport) / gridUs) + 2;
+  const count = Math.min(4096, Math.max(1, lastBin - firstBin + 1));
+  const alignedStartUs = firstBin * gridUs;
+
+  const cols = peaks.columns(alignedStartUs, gridUs, count);
   let peakSeg: WaveEnvelopePoint[] = [];
-  let rmsSeg: WaveEnvelopePoint[] = [];
 
   const flush = () => {
     if (peakSeg.length >= 2) {
@@ -243,37 +291,20 @@ function drawSmoothChannelColumns(
       ctx.fillStyle = peakFill;
       ctx.fillRect(p.x, p.yTop, 1.5, Math.max(1, p.yBottom - p.yTop));
     }
-    if (rmsFill && rmsSeg.length >= 2) {
-      drawEnvelopeSegment(ctx, rmsSeg, rmsFill);
-    }
     peakSeg = [];
-    rmsSeg = [];
   };
 
-  for (let x = 0; x < mins.length; x += stepPx) {
-    const lo = mins[x]!;
-    const hi = maxs[x]!;
+  for (let i = 0; i < cols.min.length; i++) {
+    const lo = cols.min[i]!;
+    const hi = cols.max[i]!;
     if (Number.isNaN(lo) || Number.isNaN(hi)) {
       flush();
       continue;
     }
-    const yTop = centerY - Math.min(1, Math.max(-1, hi)) * halfAmp;
-    const yBottom = centerY - Math.max(-1, Math.min(1, lo)) * halfAmp;
-    const ensuredTop = Math.min(yTop, centerY - 0.5);
-    const ensuredBottom = Math.max(yBottom, centerY + 0.5);
-    peakSeg.push({ x, yTop: ensuredTop, yBottom: ensuredBottom });
-
-    if (rms && rmsFill) {
-      const r = rms[x]!;
-      if (!Number.isNaN(r)) {
-        const clampedR = Math.min(1, Math.max(0, r));
-        rmsSeg.push({
-          x,
-          yTop: centerY - clampedR * halfAmp,
-          yBottom: centerY + clampedR * halfAmp,
-        });
-      }
-    }
+    const x = xOf(viewport, alignedStartUs + (i + 0.5) * gridUs);
+    const yTop = Math.min(centerY - Math.min(1, Math.max(-1, hi)) * halfAmp, centerY - 0.5);
+    const yBottom = Math.max(centerY - Math.max(-1, Math.min(1, lo)) * halfAmp, centerY + 0.5);
+    peakSeg.push({ x, yTop, yBottom });
   }
   flush();
 }
@@ -403,53 +434,59 @@ function drawWaveformRegion(
     }
   }
 
-  // 优先使用 Web Worker Peak+RMS 金字塔（支持人声滤波与立体声）
+  // 优先使用 Web Worker 世界时间固定网格 Peak+RMS 金字塔（支持人声滤波、立体声与零抖动平滑滚屏）
   const analyzed =
     analysis && analysis.state !== 'unavailable'
-      ? analysis.queryWaveformColumns(prefs.waveformSource, prefs.channelMode, viewport.startUs, viewport.usPerPx, width)
+      ? analysis.queryWorldAlignedWaveform(
+          prefs.waveformSource,
+          prefs.channelMode,
+          viewport.startUs,
+          endUs(viewport),
+          viewport.usPerPx,
+          1.5,
+        )
       : undefined;
 
   if (analyzed) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, top, width, height);
+    ctx.clip();
     if (prefs.channelMode === 'stereo' && analyzed.stereo) {
       const laneH = height / 2;
-      drawSmoothChannelColumns(
+      drawWorldAlignedChannel(
         ctx,
-        analyzed.stereo[0].min,
-        analyzed.stereo[0].max,
-        analyzed.stereo[0].rms,
+        analyzed.stereo[0],
+        viewport,
         top + laneH * 0.5,
         laneH * 0.42,
-        width,
         peakFill,
         rmsFill,
         overlayStroke,
       );
-      drawSmoothChannelColumns(
+      drawWorldAlignedChannel(
         ctx,
-        analyzed.stereo[1].min,
-        analyzed.stereo[1].max,
-        analyzed.stereo[1].rms,
+        analyzed.stereo[1],
+        viewport,
         top + laneH * 1.5,
         laneH * 0.42,
-        width,
         peakFill,
         rmsFill,
         overlayStroke,
       );
     } else {
-      drawSmoothChannelColumns(
+      drawWorldAlignedChannel(
         ctx,
-        analyzed.mono.min,
-        analyzed.mono.max,
-        analyzed.mono.rms,
+        analyzed.mono,
+        viewport,
         top + height * 0.5,
         height * 0.43,
-        width,
         peakFill,
         rmsFill,
         overlayStroke,
       );
     }
+    ctx.restore();
     // 若同时存在后端 peaks，保持 smoke test 兼容属性
     if (peaks && 'loadedChunks' in peaks) {
       canvas.dataset.waveformChunks = String((peaks as { loadedChunks: number }).loadedChunks);
@@ -457,24 +494,25 @@ function drawWaveformRegion(
     return;
   }
 
-  // 降级链路：使用现有后端分块或主线程解码峰值，同样套用单调平滑曲线
+  // 降级链路：使用现有后端分块或主线程解码峰值，同样采用世界时间对齐单调平滑曲线防抖动
   if (peaks) {
-    const cols = peaks.columns(viewport.startUs, viewport.usPerPx, width);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, top, width, height);
+    ctx.clip();
+    drawWorldAlignedFallbackPeaks(
+      ctx,
+      peaks,
+      viewport,
+      top + height * 0.5,
+      height * 0.43,
+      peakFill,
+      overlayStroke,
+    );
+    ctx.restore();
     if ('loadedChunks' in peaks) {
       canvas.dataset.waveformChunks = String((peaks as { loadedChunks: number }).loadedChunks);
     }
-    drawSmoothChannelColumns(
-      ctx,
-      cols.min,
-      cols.max,
-      undefined,
-      top + height * 0.5,
-      height * 0.43,
-      width,
-      peakFill,
-      undefined,
-      overlayStroke,
-    );
   }
 }
 
@@ -626,21 +664,16 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  const dpr = Math.max(1, window.devicePixelRatio || 1);
-  const width = viewport.widthPx;
-  const totalHeight = geometry.totalHeight;
-  const targetW = Math.round(width * dpr);
-  const targetH = Math.round(totalHeight * dpr);
-  if (canvas.width !== targetW || canvas.height !== targetH) {
-    canvas.width = targetW;
-    canvas.height = targetH;
-  }
-
+  const { cssWidth: width, cssHeight: totalHeight } = syncCanvasResolution(
+    canvas,
+    ctx,
+    viewport.widthPx,
+    geometry.totalHeight,
+  );
   ctx.save();
-  ctx.scale(dpr, dpr);
 
-  // 1. 整体底色
-  ctx.fillStyle = palette.surface;
+  // 1. 整体底色（非频谱区域保持 M3 表面色，频谱区自绘深色声学底）
+  ctx.fillStyle = palette.m3Surface;
   ctx.fillRect(0, 0, width, totalHeight);
 
   // 2. 顶部标尺底色
@@ -718,7 +751,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
     ctx.moveTo(x, geometry.ruler.height - 6);
     ctx.lineTo(x, geometry.ruler.height);
     if (t >= 0) {
-      ctx.fillText(formatTime(t, { millis: step < 1_000_000 }), x + 4, geometry.ruler.height / 2);
+      ctx.fillText(formatTime(t, { millis: step < 1_000_000 }), Math.round(x + 4), Math.round(geometry.ruler.height / 2));
     }
   }
   ctx.moveTo(0, geometry.ruler.height - 0.5);
@@ -957,20 +990,20 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
     }
   }
 
-  // 12. 编排页/外观页底部色块轨（片段轨、前奏轨）
+  // 12. 编排页/外观页底部色块轨（片段轨、前奏轨：始终遵循 M3 明暗表面与文字色，不受频谱深底污染）
   if (tracks && tracks.length > 0) {
     tracks.forEach((track, i) => {
       const top = geometry.clipsTop + i * geometry.clipTrackHeight;
-      ctx.fillStyle = palette.surface;
+      ctx.fillStyle = palette.m3Surface;
       ctx.fillRect(0, top, width, geometry.clipTrackHeight);
       ctx.fillStyle = palette.outline;
       ctx.fillRect(0, top, width, 1);
 
       if (track.bands.length === 0) {
-        ctx.fillStyle = palette.muted;
+        ctx.fillStyle = palette.m3Muted;
         ctx.font = font(palette, 11);
         ctx.textBaseline = 'middle';
-        ctx.fillText(track.empty, 10, top + geometry.clipTrackHeight / 2);
+        ctx.fillText(track.empty, 10, Math.round(top + geometry.clipTrackHeight / 2));
         return;
       }
 
@@ -990,7 +1023,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
           ctx.stroke();
         }
         ctx.restore();
-        drawClippedLabel(ctx, palette, band.label, x0, x1, top + geometry.clipTrackHeight / 2, palette.text, 11);
+        drawClippedLabel(ctx, palette, band.label, x0, x1, top + geometry.clipTrackHeight / 2, palette.m3Text, 11);
       }
     });
   }
@@ -1014,18 +1047,14 @@ export function drawAcousticOverlayLayer(params: DrawOverlayParams): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  const dpr = Math.max(1, window.devicePixelRatio || 1);
-  const width = viewport.widthPx;
-  const totalHeight = geometry.totalHeight;
-  const targetW = Math.round(width * dpr);
-  const targetH = Math.round(totalHeight * dpr);
-  if (canvas.width !== targetW || canvas.height !== targetH) {
-    canvas.width = targetW;
-    canvas.height = targetH;
-  }
+  const { cssWidth: width, cssHeight: totalHeight } = syncCanvasResolution(
+    canvas,
+    ctx,
+    viewport.widthPx,
+    geometry.totalHeight,
+  );
 
   ctx.save();
-  ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, width, totalHeight);
 
   // 1. 只读框选矩形

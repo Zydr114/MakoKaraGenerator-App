@@ -138,6 +138,20 @@ public sealed class BackendResourceStoreTests
     }
 
     [Theory]
+    [InlineData("song.kra", "text/plain")]
+    [InlineData("song.haruta", "text/plain")]
+    [InlineData("song.ttml", "application/ttml+xml")]
+    public async Task 已登记歌词扩展名在MIME缺失时推断为可导入类型(string fileName, string expectedContentType)
+    {
+        using TemporaryDirectory directory = new();
+        ResourceStore store = new(new() { ResourceRoot = directory.Path });
+
+        StoredAsset asset = await store.UploadAsync("client", fileName, null, new MemoryStream("lyrics"u8.ToArray()));
+
+        Assert.Equal(expectedContentType, asset.ContentType);
+    }
+
+    [Theory]
     [InlineData("audio/wav-extra")]
     [InlineData("application/x-audio/wav")]
     [InlineData("video/mp4-extra")]

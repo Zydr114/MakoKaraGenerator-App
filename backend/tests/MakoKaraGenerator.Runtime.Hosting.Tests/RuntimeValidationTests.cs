@@ -65,18 +65,34 @@ public sealed class RuntimeValidationTests
         Assert.Equal(5_000_000, multi.Composition.OutputDurationUs);
         Assert.Equal(2, multi.Lyrics.Lines.Length);
         Assert.All(multi.Lyrics.Lines, line => Assert.NotEmpty(line.RubyAnnotations));
-        // 多行样本使用左上/右下双槽交错布局（共两句 + 前奏）：两句从 0.4s 起即同屏交错，不会先单行再多行。
+        // 双行样本独立配置左上/右下双槽交错：第一句为前奏+正文，第二句为正文，两句自 0.4s 起同步交错入场。
         var program = Assert.Single(multi.LyricPresentation.Programs);
         var defaultContainer = multi.LyricPresentation.FindNode(program.DefaultContainerId)!;
         Assert.Equal(Core.Projects.LyricContainerLayoutKind.SlotSequence, defaultContainer.Layout!.Kind);
         Assert.Equal(2, defaultContainer.Layout.SlotIds.Length);
-        Assert.Single(program.LeadIns);
+        var leadIn = Assert.Single(program.LeadIns);
+        Assert.Equal("sample", leadIn.TargetLineId);
         var schedule = Core.Projects.LyricDisplayScheduleBuilder.Build(multi.Lyrics.Branches[0], program, multi.LyricPresentation);
         Assert.Equal(2, schedule.Length);
         Assert.Equal(0, schedule[0].SlotIndex);
         Assert.Equal(1, schedule[1].SlotIndex);
-        Assert.Equal(schedule[0].RevealTimeUs, schedule[1].RevealTimeUs);
+        Assert.Equal(400_000, schedule[0].RevealTimeUs);
+        Assert.Equal(400_000, schedule[1].RevealTimeUs);
+        Assert.NotNull(schedule[0].Preparation);
+        Assert.Null(schedule[1].Preparation);
         Assert.True(schedule[0].Contains(1_500_000) && schedule[1].Contains(1_500_000));
+
+        // 双行样本选择目标 "line"（整行）时，两句正文必须全部应用样式，不得出现第二句回退默认样式。
+        var customColor = new Core.Projects.RgbaColor(255, 100, 50, 255);
+        var lineTemplate = Core.Projects.StyleTemplate.Create("line-style", "整行测试", Core.Projects.StyleTemplateKind.Line,
+            Core.Projects.LyricStyle.Default with { UnsungFill = new() { Color = customColor } },
+            [Core.Projects.LyricStyleProperty.UnsungFill]);
+        var lineTarget = Assert.Single(TemplateSampleScene.Targets(multi, lineTemplate), t => t.Key == "line");
+        var appliedMulti = TemplateSampleScene.ApplyWorkshop(multi, lineTemplate, lineTarget, null);
+        Assert.Equal(2, appliedMulti.PresetApplications.Items.Length);
+        var resolver = new Core.Projects.PresetStyleResolver(appliedMulti.LyricStyle, appliedMulti.Lyrics, appliedMulti.PresetApplications);
+        Assert.Equal(customColor, resolver.ResolveLyrics("sample", clipId: "sample-clip").Style.UnsungFill.Color);
+        Assert.Equal(customColor, resolver.ResolveLyrics("repeat", clipId: "sample-clip").Style.UnsungFill.Color);
 
         var first = await TemplateSampleMedia.GetSharedAsync();
         var second = await TemplateSampleMedia.GetSharedAsync();

@@ -12,7 +12,7 @@ import type {
   AuthorPackageFilesResponse,
 } from '../protocol/author-package-files';
 import type { AuthorDraftClaimResponse, AuthorSourceRevisionsResponse, ProfileAuthorDraftListResponse } from '../protocol/author-history';
-import type { GpuPreviewCreateInput, GpuPreviewStreamListResponse, GpuPreviewStreamState } from '../protocol';
+import type { GpuPreviewCreateInput, GpuPreviewReplaceInput, GpuPreviewStreamListResponse, GpuPreviewStreamState } from '../protocol';
 import type { AudioExportPlan, AudioMatrix, AudioModelsResponse, AudioModelState, MdxModel } from '../protocol';
 
 import {
@@ -1659,7 +1659,7 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       (await this.send<GpuPreviewStreamListResponse>({ method:'GET', path:'/api/v1/gpu-preview-streams', auth:'access', label:'gpuPreview.list' })).data,
     read: async (streamId: string): Promise<GpuPreviewStreamState> =>
       (await this.send<GpuPreviewStreamState>({ method:'GET',path:`/api/v1/gpu-preview-streams/${enc(streamId)}`,auth:'access',label:'gpuPreview.read' })).data,
-    replaceInput: async (streamId: string, input: { expectedStreamRevision:string;source:PreviewSource }): Promise<GpuPreviewStreamState> => {
+    replaceInput: async (streamId: string, input: GpuPreviewReplaceInput): Promise<GpuPreviewStreamState> => {
       const receipt=this.requireConn().receipts.create('preview-input');
       return (await this.send<GpuPreviewStreamState>({ method:'PUT',path:`/api/v1/gpu-preview-streams/${enc(streamId)}/source`,json:{...input,metadata:toMetadata(receipt)},auth:'access',label:'gpuPreview.replaceInput', timeoutMs: 90_000 },receipt)).data;
     },

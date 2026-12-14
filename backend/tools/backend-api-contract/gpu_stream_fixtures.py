@@ -22,6 +22,24 @@ def append_to(document):
                          ("enum", {**create, "alphaMode": 1}), ("unknown", {**create, "extra": True})]:
         add("create-invalid-" + label, "GpuPreviewStreamCreateRequest", value, False)
     add("replace", "GpuPreviewStreamReplaceRequest", dict(expectedStreamRevision="1", source=source, metadata=metadata))
+    template_rev = "a" * 64
+    template_source = dict(
+        source=dict(kind="savedTemplate", libraryId="builtin", libraryRevision=template_rev, templateId="builtin:line-classic", templateRevision=template_rev),
+        sampleId="workshop-single-line-v1",
+        targetKey="line",
+    )
+    create_tpl = {k: v for k, v in create.items() if k != "source"}
+    create_tpl["templateSource"] = template_source
+    add("create-template", "GpuPreviewStreamCreateRequest", create_tpl)
+    add("create-both-sources", "GpuPreviewStreamCreateRequest", {**create, "templateSource": template_source}, False)
+    add("create-template-default-sample", "GpuPreviewStreamCreateRequest",
+        {**create_tpl, "templateSource": {**template_source, "sampleId": "default-v1"}}, False)
+    add("replace-template", "GpuPreviewStreamReplaceRequest",
+        dict(expectedStreamRevision="1", templateSource=template_source, metadata=metadata))
+    add("replace-both-sources", "GpuPreviewStreamReplaceRequest",
+        dict(expectedStreamRevision="1", source=source, templateSource=template_source, metadata=metadata), False)
+    add("replace-missing-source", "GpuPreviewStreamReplaceRequest",
+        dict(expectedStreamRevision="1", metadata=metadata), False)
     add("resize", "GpuPreviewStreamResizeRequest", dict(expectedStreamRevision="1", size=create["size"], metadata=metadata))
     add("close", "GpuPreviewStreamCloseRequest", dict(expectedStreamRevision="1", metadata=metadata))
     state = dict(streamId="a" * 32, streamRevision="1", inputGeneration="1", registrationState="ready",

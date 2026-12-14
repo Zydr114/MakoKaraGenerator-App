@@ -135,7 +135,7 @@ def extend(schemas, metadata, schema_for):
     preview["properties"]["sampleId"] = {"type": "string", "enum": SAMPLES}
     preview["properties"]["targetKey"] = nullable(TEXT)
     preview["properties"]["materialSlot"] = nullable({"type": "string", "enum": SLOTS})
-    preview["description"] = "default-v1保持旧三秒试样；workshop单/多行12秒，targetKey来自options。不传targetKey取首个兼容目标；materialSlot只是编辑焦点，不隔离模板运行。元数据必填。"
+    preview["description"] = "default-v1保持旧三秒试样；workshop单/多行5秒（日文汉字+注音，含入场与退场），targetKey来自options。不传targetKey取首个兼容目标；materialSlot只是编辑焦点，不隔离模板运行。元数据必填。"
     candidate = schemas["PresetApplicationPreviewRequest"]
     old_fields = ["templateLibraryId", "templateLibraryRevision", "templateId", "templateRevision"]
     for field in old_fields: candidate["properties"][field] = nullable(TEXT)
@@ -153,7 +153,7 @@ def extend(schemas, metadata, schema_for):
     if "material" not in schemas["TemplateMaterialSlotOptionDto"]["required"]: schemas["TemplateMaterialSlotOptionDto"]["required"].append("material")
     schemas["TemplateMaterialSlotOptionDto"]["properties"]["slot"] = {"type": "string", "enum": SLOTS}
     schemas["TemplateSampleOptionDto"]["properties"]["sampleId"] = {"type": "string", "enum": SAMPLES[1:]}
-    schemas["TemplateSampleOptionDto"]["properties"]["durationUs"] = {"type": "string", "const": "12000000", "x-int64-string": True}
+    schemas["TemplateSampleOptionDto"]["properties"]["durationUs"] = {"type": "string", "const": "5000000", "x-int64-string": True}
     # Existing target branches retain irrelevant-null compatibility; clips is a real
     # domain binding, not flattened into line IDs.
     target = preset_target_union()

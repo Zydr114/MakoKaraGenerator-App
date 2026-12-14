@@ -16,7 +16,7 @@ function fixture(options:{createGate?:Promise<void>;replaceGate?:Promise<void>;r
   const playbackStates:GpuPlaybackState[]=[];
   const state=(id:string,source:GpuPreviewStreamState['source'],generation='1',alphaMode:GpuPreviewStreamState['alphaMode']='opaque',api:PreviewStreamApi='vulkan'):GpuPreviewStreamState=>({streamId:id,streamRevision:generation,inputGeneration:generation,registrationState:'ready',source,size:{width:1280,height:720},alphaMode,textureAlphaMode:'premultiplied',api,transport:options.transportFor?.(api)??(api==='cpu'?'shm':'dma-buf'),producerEpoch:generation,poolGeneration:'1',slotCount:3,allocationBytes:4096,lastAppliedControlSeq:0});
   const client={gpuPreview:{
-    create:async(input:GpuPreviewCreateInput)=>{calls.push(`create:${input.source.sourceId}`);creates.push(input);options.onCreate?.();await options.createGate;const err=options.createError?.();if(err)throw err;const next={...state(`s${++nextId}`,input.source,'1',input.alphaMode,input.api),size:input.size};streams.set(next.streamId,next);return next;},
+    create:async(input:GpuPreviewCreateInput)=>{const src=input.source!;calls.push(`create:${src.sourceId}`);creates.push(input);options.onCreate?.();await options.createGate;const err=options.createError?.();if(err)throw err;const next={...state(`s${++nextId}`,src,'1',input.alphaMode,input.api),size:input.size};streams.set(next.streamId,next);return next;},
     replaceInput:async(id:string,input:{source:GpuPreviewStreamState['source']})=>{calls.push(`replace:${id}`);options.onReplace?.();await options.replaceGate;const err=options.replaceError?.();if(err)throw err;if(options.replaceFails?.())throw new Error('replace failed');const prev=streams.get(id)!;const next={...state(id,input.source,'2',prev.alphaMode,prev.api),size:prev.size};streams.set(id,next);return next;},
     resize:async(id:string,input:typeof resizes[number])=>{
       calls.push(`resize:${id}`);resizes.push(input);await options.resizeGate;
@@ -316,7 +316,7 @@ it('reconciles authoritative orphan streams on OutcomeUnknownError and 409/404 c
     read:async(id:string)=>{calls.push(`read:${id}`);if(!serverStream)throw new BackendError(404,{code:'sessionNotFound',message:'missing',protocolVersion:'1'});return serverStream;},
     create:async(input:GpuPreviewCreateInput)=>{
       createCalls++;calls.push(`create:${createCalls}`);
-      serverStream={streamId:`s${createCalls}`,streamRevision:'1',inputGeneration:'1',registrationState:'ready',source:input.source,size:input.size,alphaMode:input.alphaMode,textureAlphaMode:'premultiplied',api:input.api,transport:'shm',producerEpoch:'1',poolGeneration:'1',slotCount:3,allocationBytes:4096,lastAppliedControlSeq:0};
+      serverStream={streamId:`s${createCalls}`,streamRevision:'1',inputGeneration:'1',registrationState:'ready',source:input.source!,size:input.size,alphaMode:input.alphaMode,textureAlphaMode:'premultiplied',api:input.api,transport:'shm',producerEpoch:'1',poolGeneration:'1',slotCount:3,allocationBytes:4096,lastAppliedControlSeq:0};
       if(createCalls===1)throw new OutcomeUnknownError('preview-1',new Error('dropped'));
       return serverStream;
     },

@@ -14,9 +14,12 @@ namespace MakoKaraGenerator.Backend.Server.Tests;
 public sealed class FileLyricsTransportTests : PreviewTransportTestBase
 {
     [Theory]
-    [InlineData("lrc.plain", false)]
-    [InlineData("lrc.enhanced", true)]
-    public async Task LRC真实HTTP固定修订计划确认认证下载原导出器一致及HEADRangeETag(string format, bool bom)
+    [InlineData("lrc.plain", false, ".lrc")]
+    [InlineData("lrc.enhanced", true, ".lrc")]
+    [InlineData("lrc.enhanced.bracket", false, ".lrc")]
+    [InlineData("kasuga", false, ".txt")]
+    [InlineData("nicokara3", false, ".lrc")]
+    public async Task 歌词格式真实HTTP固定修订计划确认认证下载原导出器一致及HEADRangeETag(string format, bool bom, string extension)
     {
         await using Fixture f = await Fixture.Create();
         string path = $"/api/v1/project-sessions/{f.Project.ProjectSessionId}";
@@ -38,13 +41,22 @@ public sealed class FileLyricsTransportTests : PreviewTransportTestBase
         LyricsExportResponse result = (await generated.Content.ReadFromJsonAsync<LyricsExportResponse>(Json))!;
         using (HttpResponseMessage retry = await f.Http.PostAsJsonAsync(path + "/lyrics-exports", exporting, Json))
         { Assert.Equal(HttpStatusCode.Created, retry.StatusCode); Assert.Equal(result.ExportId, (await retry.Content.ReadFromJsonAsync<LyricsExportResponse>(Json))!.ExportId); }
-        ILyricsExporter exporter = format == "lrc.plain" ? new PlainLrcExporter() : new EnhancedLrcExporter();
+        ILyricsExporter exporter = format switch
+        {
+            "lrc.plain" => new PlainLrcExporter(),
+            "lrc.enhanced" => new EnhancedLrcExporter(),
+            "lrc.enhanced.bracket" => new BracketEnhancedLrcExporter(),
+            "kasuga" => new KasugaRubyExporter(),
+            "nicokara3" => new Nicokara3Exporter(),
+            _ => throw new InvalidOperationException(),
+        };
         using MemoryStream expected = new();
         exporter.Export(LyricsDocument.Create([LyricLine.Create("line", "hello", new TimeRange(0, 3000000), TimingStatus.Imported)]), expected,
             new() { Title = options.Title, Artist = options.Artist, Album = options.Album, NewLine = "\r\n", WriteByteOrderMark = bom, MillisecondPrecision = true });
         using HttpResponseMessage downloaded = await f.Http.GetAsync(result.ContentUrl);
         Assert.Equal(HttpStatusCode.OK, downloaded.StatusCode);
         Assert.Equal("text/plain", downloaded.Content.Headers.ContentType!.MediaType);
+        Assert.Contains(extension, downloaded.Content.Headers.ContentDisposition!.FileName, StringComparison.Ordinal);
         Assert.Equal(expected.ToArray(), await downloaded.Content.ReadAsByteArrayAsync());
         Assert.Equal(result.SizeBytes, downloaded.Content.Headers.ContentLength);
         Assert.Equal("\"" + result.Sha256 + "\"", downloaded.Headers.ETag!.Tag);

@@ -103,6 +103,7 @@ const EXTENSION_TYPES: Record<string, string> = {
   aac: 'audio/aac',
   lrc: 'text/plain',
   elrc: 'text/plain',
+  kra: 'text/plain',
   txt: 'text/plain',
   srt: 'text/plain',
   vtt: 'text/plain',

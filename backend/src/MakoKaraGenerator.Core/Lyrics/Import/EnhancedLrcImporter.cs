@@ -26,7 +26,7 @@ namespace MakoKaraGenerator.Core.Lyrics.Import;
 /// （docs/development.md §19）。
 /// </para>
 /// </remarks>
-public sealed class EnhancedLrcImporter : LrcImporterBase
+public class EnhancedLrcImporter : LrcImporterBase
 {
     /// <summary>导入器标识。</summary>
     public const string IdValue = "lrc.enhanced";

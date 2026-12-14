@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { acceptsFile, audioResource, audioStatusText, backgroundKindOf, backgroundResource, checkProjectName, formatBytes, resourceUsable } from '../../src/editor/model/media';
+import { LYRICS_FILE_ACCEPT } from '../../src/editor/model/lyrics-import';
 import type { ProjectResource } from '../../src/protocol';
 
 const resource = (overrides: Partial<ProjectResource>): ProjectResource => ({ resourceId: 'r', kind: 'media', roles: [], status: 'available', ...overrides });
@@ -39,5 +40,11 @@ describe('工程设置的媒体', () => {
     expect(acceptsFile({ name: 'c.lrc', type: '' }, accept)).toBe(true);
     expect(acceptsFile({ name: 'd.png', type: 'image/png' }, accept)).toBe(false);
     expect(acceptsFile({ name: 'e.json', type: 'application/json' }, 'application/json')).toBe(true);
+  });
+
+  it('歌词选择接受所有文本 MIME，并保留格式扩展名兜底', () => {
+    expect(acceptsFile({ name: 'lyrics.custom', type: 'text/plain' }, LYRICS_FILE_ACCEPT)).toBe(true);
+    expect(acceptsFile({ name: 'lyrics.kra', type: '' }, LYRICS_FILE_ACCEPT)).toBe(true);
+    expect(acceptsFile({ name: 'data.bin', type: 'application/octet-stream' }, LYRICS_FILE_ACCEPT)).toBe(false);
   });
 });

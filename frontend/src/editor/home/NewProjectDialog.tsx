@@ -219,7 +219,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
             file={lyricsFile}
             detail={formatBytes(lyricsFile?.size)}
             emptyText="不选：之后可以在歌词页导入"
-            rejectText={(file) => `“${file.name}”不是支持的歌词文件（LRC、TXT、SRT、VTT、ASS、TTML）。`}
+            rejectText={(file) => `“${file.name}”不是可识别的歌词文本文件。`}
             onChange={chooseLyrics}
           />
           <TextField label="工程名" value={name} placeholder={fallbackName} helper={`留空则使用“${fallbackName}”`} onChange={setName} />

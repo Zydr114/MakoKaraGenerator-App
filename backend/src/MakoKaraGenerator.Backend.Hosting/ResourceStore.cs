@@ -368,7 +368,8 @@ public sealed class ResourceStore
         if (mime.Length > 0) return mime;
         return Path.GetExtension(fileName).ToLowerInvariant() switch
         {
-            ".lrc" or ".txt" => "text/plain",
+            ".lrc" or ".elrc" or ".kra" or ".txt" or ".srt" or ".vtt" or ".ass" or ".ssa" => "text/plain",
+            ".ttml" or ".xml" => "application/ttml+xml",
             ".wav" => "audio/wav",
             ".mp3" => "audio/mpeg",
             ".ogg" => "audio/ogg",

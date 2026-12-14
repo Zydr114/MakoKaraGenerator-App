@@ -13,6 +13,7 @@ import {
 } from '../model/lyrics-import';
 import { Button } from '../ui/Button';
 import { Segmented } from '../ui/choices';
+import { cls } from '../ui/cls';
 import { Dialog } from '../ui/Dialog';
 import { Icon, type IconName } from '../ui/Icon';
 import type { ImportedReport } from './AddLyricsDialogs';
@@ -22,83 +23,184 @@ const ISSUE_PAGE = 300;
 /** 源文件超过这么多行时只显示焦点行附近的一段。 */
 const SOURCE_WINDOW = 1000;
 
+const NEW_LINE_SHORT: Record<string, string> = {
+  none: '无换行',
+  lineFeed: 'LF',
+  carriageReturnLineFeed: 'CRLF',
+  carriageReturn: 'CR',
+  mixed: '混合换行',
+};
+
+/** 已经提升为顶部指标卡的字段，不再在底部附加说明里重复显示。 */
+const PRIMARY_FACT_LABELS = new Set(['格式', '编码', '行数', '文本单元']);
+
 type Filter = LyricsImportIssueSeverity | 'all';
 
 /**
- * 导入报告（整体设计 §5.2）：识别的格式、编码、行数与跳过的行，下面是问题清单。
- * 点一条问题在右侧源文件里定位到它的行号；源文件按报告里的实际编码在浏览器本地解码。
+ * 导入报告（整体设计 §5.2）：顶部指标摘要 + 左栏诊断明细 + 右栏源文件对照（支持粘性行号与自动换行）。
+ * 点一条带行号的问题可在右侧源文件里定位到对应行；源文件按报告里的实际编码在浏览器本地解码。
  */
 export function ImportReportDialog(props: { imported: ImportedReport | null; open: boolean; onClose: () => void }) {
   const { imported } = props;
+  const counts = useMemo(() => (imported ? issueCounts(imported.report.issues) : { error: 0, warning: 0, info: 0 }), [imported]);
+
+  const statusBadge = imported ? (
+    counts.error > 0 ? (
+      <span className="report-badge report-badge-error">
+        <Icon name="error" filled />
+        {counts.error} 条错误
+      </span>
+    ) : counts.warning > 0 ? (
+      <span className="report-badge report-badge-warn">
+        <Icon name="warning" filled />
+        {counts.warning} 条警告
+      </span>
+    ) : (
+      <span className="report-badge report-badge-ok">
+        <Icon name="check_circle" filled />
+        导入完成
+      </span>
+    )
+  ) : undefined;
+
   return (
     <Dialog
       open={props.open && !!imported}
       onClose={props.onClose}
-      title={imported ? `导入报告：${imported.file.name}` : '导入报告'}
-      description={imported ? `已导入到「${imported.branchName}」。` : undefined}
+      title="导入报告"
+      description={imported ? `${imported.file.name} · 已导入到「${imported.branchName}」` : undefined}
+      headerExtra={statusBadge}
       className="report-dialog"
       actions={
-        <Button variant="tonal" onPress={props.onClose}>
-          关闭
+        <Button variant="filled" onPress={props.onClose}>
+          完成
         </Button>
       }
     >
-      {props.open && imported && <ReportBody imported={imported} />}
+      {props.open && imported && <ReportBody imported={imported} counts={counts} />}
     </Dialog>
   );
 }
 
-function ReportBody({ imported }: { imported: ImportedReport }) {
+function ReportBody({ imported, counts }: { imported: ImportedReport; counts: Record<LyricsImportIssueSeverity, number> }) {
   const { report } = imported;
-  const counts = useMemo(() => issueCounts(report.issues), [report]);
   const [filter, setFilter] = useState<Filter>('all');
   const [limit, setLimit] = useState(ISSUE_PAGE);
+  const [wrap, setWrap] = useState(false);
   const [focus, setFocus] = useState<number | undefined>(() => report.issues.find((i) => i.sourceLineNumber > 0)?.sourceLineNumber);
   const issues = useMemo(() => filterIssues(report.issues, filter), [report, filter]);
   const source = useSourceText(imported);
+  const secondaryFacts = useMemo(() => reportFacts(report).filter((f) => !PRIMARY_FACT_LABELS.has(f.label)), [report]);
 
-  const filters: { value: Filter; label: string; count: number }[] = [
-    { value: 'all', label: '全部', count: report.issues.length },
-    { value: 'error', label: SEVERITY_TEXT.error, count: counts.error },
-    { value: 'warning', label: SEVERITY_TEXT.warning, count: counts.warning },
-    { value: 'info', label: SEVERITY_TEXT.info, count: counts.info },
-  ];
+  const filterOptions = useMemo(() => {
+    const all: { value: Filter; label: string; count: number }[] = [
+      { value: 'all', label: '全部', count: report.issues.length },
+      { value: 'error', label: SEVERITY_TEXT.error, count: counts.error },
+      { value: 'warning', label: SEVERITY_TEXT.warning, count: counts.warning },
+      { value: 'info', label: SEVERITY_TEXT.info, count: counts.info },
+    ];
+    return all.filter((f) => f.value === 'all' || f.count > 0);
+  }, [report.issues.length, counts]);
+
+  const tokenSub =
+    report.tokenCount === 0
+      ? '无文本单元'
+      : report.missingTokenCount === 0
+        ? '全部已计时'
+        : `缺时间 ${report.missingTokenCount} 个`;
+
+  const lineSub = `源文件 ${report.sourceLineCount} 行${report.skippedLineCount > 0 ? ` · 跳过 ${report.skippedLineCount}` : ''}`;
+  const encodingSub = `${NEW_LINE_SHORT[report.newLineKind] ?? report.newLineKind}${report.hadByteOrderMark ? ' · 含 BOM' : ''}`;
+  const sourceLineCount = source && 'lines' in source ? source.lines.length : undefined;
 
   return (
     <div className="report-body">
-      <dl className="dl report-facts">
-        {reportFacts(report).map((fact) => (
-          <div key={fact.label}>
-            <dt>{fact.label}</dt>
-            <dd>{fact.value}</dd>
-          </div>
-        ))}
-      </dl>
+      <div className="report-metrics">
+        <div className="report-metric">
+          <span className="report-metric-label">识别格式</span>
+          <strong className="report-metric-value" title={report.importerName}>
+            {report.importerName}
+          </strong>
+          <span className="report-metric-sub">{report.isFormatAmbiguous ? '存在多候选，已按优先级匹配' : '格式唯一匹配'}</span>
+        </div>
+        <div className="report-metric">
+          <span className="report-metric-label">歌词行数</span>
+          <strong className="report-metric-value">{report.lineCount} 行</strong>
+          <span className="report-metric-sub">{lineSub}</span>
+        </div>
+        <div className="report-metric">
+          <span className="report-metric-label">逐字计时</span>
+          <strong className="report-metric-value">
+            {report.timedTokenCount} / {report.tokenCount}
+          </strong>
+          <span className="report-metric-sub">{tokenSub}</span>
+        </div>
+        <div className="report-metric">
+          <span className="report-metric-label">文件编码</span>
+          <strong className="report-metric-value">{report.encodingName.toUpperCase()}</strong>
+          <span className="report-metric-sub">{encodingSub}</span>
+        </div>
+      </div>
+
+      {secondaryFacts.length > 0 && (
+        <dl className="report-meta">
+          {secondaryFacts.map((fact) => (
+            <div key={fact.label} className="report-meta-row">
+              <dt>{fact.label}</dt>
+              <dd>{fact.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
 
       {report.issues.length === 0 ? (
-        <p className="report-clean">
+        <div className="report-clean">
           <Icon name="check_circle" filled />
-          没有发现问题。
-        </p>
+          <span>没有发现错误或警告，全部歌词与时间信息已顺利导入。</span>
+        </div>
       ) : (
         <>
-          <div className="report-filters">
-            <h4>问题 {report.issues.length} 条</h4>
-            <span className="spacer" />
-            <Segmented
-              label="按严重程度筛选"
-              size="sm"
-              value={filter}
-              options={filters.filter((f) => f.value === 'all' || f.count > 0).map((f) => ({ value: f.value, label: `${f.label} ${f.count}` }))}
-              onChange={(value) => {
-                setFilter(value);
-                setLimit(ISSUE_PAGE);
-              }}
-            />
-          </div>
           <div className="report-columns">
-            <IssueList issues={issues.slice(0, limit)} focus={focus} onFocus={setFocus} />
-            <SourceView source={source} issues={report.issues} focus={focus} />
+            <section className="report-pane report-issues-pane" aria-label="诊断与提示">
+              <header className="report-pane-head">
+                <div className="report-pane-title">
+                  <span>诊断明细</span>
+                  <span className="report-count">{report.issues.length}</span>
+                </div>
+                {filterOptions.length > 2 && (
+                  <Segmented
+                    label="按严重程度筛选"
+                    size="sm"
+                    value={filter}
+                    options={filterOptions.map((f) => ({ value: f.value, label: `${f.label} ${f.count}` }))}
+                    onChange={(value) => {
+                      setFilter(value);
+                      setLimit(ISSUE_PAGE);
+                    }}
+                  />
+                )}
+              </header>
+              <IssueList issues={issues.slice(0, limit)} focus={focus} onFocus={setFocus} />
+            </section>
+
+            <section className="report-pane report-source-pane" aria-label="源文件对照">
+              <header className="report-pane-head">
+                <div className="report-pane-title">
+                  <Icon name="code" />
+                  <span>源文件对照</span>
+                  {sourceLineCount !== undefined && <span className="report-count">{sourceLineCount} 行</span>}
+                </div>
+                <button
+                  type="button"
+                  className={cls('report-wrap-btn', wrap && 'active')}
+                  aria-pressed={wrap}
+                  onClick={() => setWrap((current) => !current)}
+                >
+                  自动换行
+                </button>
+              </header>
+              <SourceView source={source} issues={report.issues} focus={focus} wrap={wrap} />
+            </section>
           </div>
           {issues.length > limit && (
             <div className="btnrow">
@@ -122,7 +224,7 @@ function IssueList(props: { issues: LyricsImportIssue[]; focus: number | undefin
         return (
           <li
             key={index}
-            className={`issue-item issue-${issue.severity}${focused ? ' focused' : ''}${located ? ' located' : ''}`}
+            className={cls('issue-item', `issue-${issue.severity}`, focused && 'focused', located && 'located')}
             tabIndex={located ? 0 : -1}
             onClick={() => located && props.onFocus(issue.sourceLineNumber)}
             onKeyDown={(event) => {
@@ -177,7 +279,7 @@ function useSourceText(imported: ImportedReport): SourceText {
   return source;
 }
 
-function SourceView(props: { source: SourceText; issues: readonly LyricsImportIssue[]; focus: number | undefined }) {
+function SourceView(props: { source: SourceText; issues: readonly LyricsImportIssue[]; focus: number | undefined; wrap: boolean }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const focusedRef = useRef<HTMLDivElement>(null);
   const marks = useMemo(() => {
@@ -198,11 +300,11 @@ function SourceView(props: { source: SourceText; issues: readonly LyricsImportIs
   }, [props.focus, lines]);
 
   return (
-    <div ref={containerRef} className="source-view" aria-label="源文件">
+    <div ref={containerRef} className={cls('source-view', props.wrap && 'wrapped')} aria-label="源文件">
       {!props.source && <p className="muted">正在读取源文件……</p>}
       {props.source && 'error' in props.source && <p className="muted">{props.source.error}</p>}
       {lines && (
-        <>
+        <div className="source-code">
           {start > 0 && <div className="source-gap">第 1–{start} 行未显示</div>}
           {lines.slice(start, end).map((text, i) => {
             const number = start + i + 1;
@@ -212,7 +314,7 @@ function SourceView(props: { source: SourceText; issues: readonly LyricsImportIs
               <div
                 key={number}
                 ref={focused ? focusedRef : undefined}
-                className={`source-line${mark ? ` mark-${mark}` : ''}${focused ? ' focused' : ''}`}
+                className={cls('source-line', mark && `mark-${mark}`, focused && 'focused')}
                 data-line={number}
               >
                 <span className="source-number">{number}</span>
@@ -221,7 +323,7 @@ function SourceView(props: { source: SourceText; issues: readonly LyricsImportIs
             );
           })}
           {end < lines.length && <div className="source-gap">第 {end + 1}–{lines.length} 行未显示</div>}
-        </>
+        </div>
       )}
     </div>
   );

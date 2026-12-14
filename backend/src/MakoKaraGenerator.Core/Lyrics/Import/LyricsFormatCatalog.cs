@@ -18,9 +18,10 @@ public sealed class LyricsFormatCatalog
 {
     private static readonly Dictionary<string, string[]> DefaultTable = new(StringComparer.OrdinalIgnoreCase)
     {
-        [".lrc"] = ["lrc.enhanced", "lrc.plain"],
-        [".elrc"] = ["lrc.enhanced", "lrc.plain"],
-        [".txt"] = ["ustar", "lrc.enhanced", "text.plain", "lrc.plain"],
+        [".lrc"] = ["nicokara3", "kasuga", "lrc.enhanced", "lrc.enhanced.bracket", "lrc.plain"],
+        [".elrc"] = ["lrc.enhanced", "lrc.enhanced.bracket", "lrc.plain"],
+        [".kra"] = ["nicokara3"],
+        [".txt"] = ["ustar", "nicokara3", "kasuga", "lrc.enhanced", "lrc.enhanced.bracket", "text.plain", "lrc.plain"],
         [".srt"] = ["srt"],
         [".vtt"] = ["vtt"],
         [".ass"] = ["ass"],
@@ -36,7 +37,7 @@ public sealed class LyricsFormatCatalog
 
     /// <summary>文件选择器应列出的扩展名（按展示顺序，含已知的全部导入格式）。</summary>
     public static IReadOnlyList<string> PickerExtensions { get; } =
-        [".lrc", ".elrc", ".txt", ".srt", ".vtt", ".ass", ".ssa", ".ttml", ".xml"];
+        [".lrc", ".elrc", ".kra", ".txt", ".srt", ".vtt", ".ass", ".ssa", ".ttml", ".xml"];
 
     /// <summary>创建一个登记表。</summary>
     /// <param name="entries">扩展名（含点）→ 候选导入器标识，按优先级排列。</param>

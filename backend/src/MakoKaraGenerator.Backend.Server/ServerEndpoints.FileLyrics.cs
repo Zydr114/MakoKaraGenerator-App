@@ -65,7 +65,8 @@ internal static partial class ServerEndpoints
         var acquired = registry.AcquireLyricsExport(Client(request), id);
         if (!acquired.Accepted) { await WriteError(request.HttpContext, acquired.Error!, StatusCode(acquired.Error!.Code)); return; }
         using LyricsExportContentLease lease = acquired.Response!;
-        string extension = lease.Response.Format.StartsWith("ttml.", StringComparison.Ordinal) ? ".ttml" : ".lrc";
+        string extension = lease.Response.Format.StartsWith("ttml.", StringComparison.Ordinal) ? ".ttml"
+            : lease.Response.Format == "kasuga" ? ".txt" : ".lrc";
         string contentType = extension == ".ttml" ? "application/ttml+xml; charset=utf-8" : "text/plain; charset=utf-8";
         response.Headers.ContentDisposition = $"attachment; filename=\"MakoKara-lyrics{extension}\"";
         await ReadImmutableContentAsync(request, response, lease.Stream, lease.Response.SizeBytes, contentType, lease.Response.Sha256, "Content-Disposition");

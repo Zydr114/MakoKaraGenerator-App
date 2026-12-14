@@ -13,6 +13,10 @@ public sealed record TemplateSampleTarget(string Key, ProjectEffectBinding Bindi
 
 public static partial class TemplateSampleScene
 {
+    /// <summary>固定作者与工坊试样逻辑画布宽度。</summary>
+    public const int CanvasWidth = 1920;
+    /// <summary>固定作者与工坊试样逻辑画布高度。</summary>
+    public const int CanvasHeight = 1080;
     /// <summary>固定作者与工坊试样时长（5 秒，包含入场、逐字演唱与退场缓冲），单位微秒。</summary>
     public const long DurationUs = 5_000_000;
 
@@ -40,7 +44,7 @@ public static partial class TemplateSampleScene
     {
         var line = CreateSampleLine("sample", "桜舞う夜空", 500_000, 3_500_000, "s",
             (0, "さくら"), (1, "ま"), (3, "よ"), (4, "ぞら"));
-        var project = Project.Create("template-preview", Composition.Create(640, 360, FrameRate.Fps30,
+        var project = Project.Create("template-preview", Composition.Create(CanvasWidth, CanvasHeight, FrameRate.Fps30,
             backgroundColor: new(24, 31, 48), outputDurationUs: DurationUs), LyricsDocument.Create([line]));
         var tree = project.LyricPresentation.WithDefaultPrograms(project.Lyrics);
         tree = tree with { Programs = [tree.Programs[0] with
@@ -61,7 +65,7 @@ public static partial class TemplateSampleScene
             CreateSampleLine("sample", "桜舞う夜空", 1_200_000, 2_700_000, "s", (0, "さくら"), (1, "ま"), (3, "よ"), (4, "ぞら")),
             CreateSampleLine("repeat", "光る未来", 2_700_000, 4_200_000, "r", (0, "ひか"), (2, "み"), (3, "らい")),
         ];
-        var project = Project.Create("template-preview", Composition.Create(640, 360, FrameRate.Fps30,
+        var project = Project.Create("template-preview", Composition.Create(CanvasWidth, CanvasHeight, FrameRate.Fps30,
             backgroundColor: new(24, 31, 48), outputDurationUs: DurationUs), LyricsDocument.Create(lines));
         string branchId = project.Lyrics.Branches[0].Id;
         var tree = project.LyricPresentation.WithDefaultPrograms(project.Lyrics).SetBranch(new()

@@ -54,6 +54,8 @@ public sealed class RuntimeValidationTests
     public async Task 试样媒体共享缓存复用同一份目录与摘要且场景使用日文汉字注音五秒时长()
     {
         var single = TemplateSampleScene.WorkshopScene(false, null);
+        Assert.Equal(1920, single.Composition.CanvasWidth);
+        Assert.Equal(1080, single.Composition.CanvasHeight);
         Assert.Equal(5_000_000, single.Composition.OutputDurationUs);
         Assert.Single(single.Lyrics.Lines);
         Assert.Equal("桜舞う夜空", single.Lyrics.Lines[0].Text);
@@ -62,6 +64,8 @@ public sealed class RuntimeValidationTests
         Assert.True(single.Lyrics.Lines[0].Time!.Value.EndUs < TemplateSampleScene.DurationUs);
 
         var multi = TemplateSampleScene.WorkshopScene(true, null);
+        Assert.Equal(1920, multi.Composition.CanvasWidth);
+        Assert.Equal(1080, multi.Composition.CanvasHeight);
         Assert.Equal(5_000_000, multi.Composition.OutputDurationUs);
         Assert.Equal(2, multi.Lyrics.Lines.Length);
         Assert.All(multi.Lyrics.Lines, line => Assert.NotEmpty(line.RubyAnnotations));

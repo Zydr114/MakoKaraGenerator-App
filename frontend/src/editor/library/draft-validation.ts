@@ -24,7 +24,7 @@ import { withFreshDraft, type SourceLocation } from './draft-source';
 export const DRAFT_VALIDATIONS_KEY = 'mako.author-draft-validations';
 
 /** 作者验证的固定规格（§0）。 */
-export const AUTHOR_VALIDATION_SPEC = '640×360、30 fps、12 秒，不透明和透明各 360 帧';
+export const AUTHOR_VALIDATION_SPEC = '1920×1080、30 fps、5 秒，不透明和透明各 150 帧';
 
 export interface ValidationConditions {
   sampleId: TemplateWorkshopSampleId;

@@ -108,13 +108,13 @@ public static class TemplateSampleMedia
                     writer.Write((short)(Math.Sin(2 * Math.PI * 220 * time) * pulse * 2_800));
                 }
             }
-            using var bitmap = new SKBitmap(640, 360);
+            using var bitmap = new SKBitmap(1280, 720);
             using var canvas = new SKCanvas(bitmap);
             canvas.Clear(new SKColor(24, 31, 48));
             using var paint = new SKPaint { Color = new(45, 75, 108) };
-            for (int x = 0; x < 640; x += 80)
-                for (int y = 0; y < 360; y += 80)
-                    if ((x / 80 + y / 80) % 2 == 0) canvas.DrawRect(x, y, 80, 80, paint);
+            for (int x = 0; x < 1280; x += 160)
+                for (int y = 0; y < 720; y += 160)
+                    if ((x / 160 + y / 160) % 2 == 0) canvas.DrawRect(x, y, 160, 160, paint);
             using var encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
             using var stream = File.Create(background);
             encoded.SaveTo(stream);

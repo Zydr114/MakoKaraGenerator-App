@@ -63,18 +63,18 @@ public sealed class RuntimeValidationTests
 
         var multi = TemplateSampleScene.WorkshopScene(true, null);
         Assert.Equal(5_000_000, multi.Composition.OutputDurationUs);
-        Assert.Equal(3, multi.Lyrics.Lines.Length);
+        Assert.Equal(2, multi.Lyrics.Lines.Length);
         Assert.All(multi.Lyrics.Lines, line => Assert.NotEmpty(line.RubyAnnotations));
-        // 多行样本使用左上/右下双槽交错布局：第 1 句与第 2 句从 0.4s 起即同屏交错，不会先单行再多行。
+        // 多行样本使用左上/右下双槽交错布局（共两句 + 前奏）：两句从 0.4s 起即同屏交错，不会先单行再多行。
         var program = Assert.Single(multi.LyricPresentation.Programs);
         var defaultContainer = multi.LyricPresentation.FindNode(program.DefaultContainerId)!;
         Assert.Equal(Core.Projects.LyricContainerLayoutKind.SlotSequence, defaultContainer.Layout!.Kind);
         Assert.Equal(2, defaultContainer.Layout.SlotIds.Length);
+        Assert.Single(program.LeadIns);
         var schedule = Core.Projects.LyricDisplayScheduleBuilder.Build(multi.Lyrics.Branches[0], program, multi.LyricPresentation);
-        Assert.Equal(3, schedule.Length);
+        Assert.Equal(2, schedule.Length);
         Assert.Equal(0, schedule[0].SlotIndex);
         Assert.Equal(1, schedule[1].SlotIndex);
-        Assert.Equal(0, schedule[2].SlotIndex);
         Assert.Equal(schedule[0].RevealTimeUs, schedule[1].RevealTimeUs);
         Assert.True(schedule[0].Contains(1_500_000) && schedule[1].Contains(1_500_000));
 

@@ -32,16 +32,14 @@ public static partial class TemplateSampleScene
             };
         }
         // 单行：0.5s 入场起势 -> 0.5s~3.5s 逐字演唱 -> 3.5s~5.0s 退场缓冲。
-        // 多行（左上/右下双槽交错）：0.4s 起左上方第 1 句与右下方第 2 句同屏交错亮相，
-        // 1.9s 左上方第 1 句退场后第 3 句于 2.1s 接替左上方，右下方第 2 句 2.1s~3.2s 演唱（含 0.5s 前奏），
-        // 3.2s~4.3s 左上方第 3 句演唱，4.3s~5.0s 完整退场。
-        var first = Line("sample", "桜舞う夜空", multiLine ? 400_000 : 500_000, multiLine ? 1_900_000 : 3_500_000, "s",
+        // 多行（左上/右下双槽交错，共两句 + 前奏）：0.4s 起左上方第 1 句与右下方第 2 句同屏交错亮相，
+        // 0.4s~2.1s 左上方第 1 句演唱，1.8s~2.4s 右下方第 2 句显示前奏提示，2.4s~4.1s 右下方第 2 句演唱，4.1s~5.0s 完整退场。
+        var first = Line("sample", "桜舞う夜空", multiLine ? 400_000 : 500_000, multiLine ? 2_100_000 : 3_500_000, "s",
             (0, "さくら"), (1, "ま"), (3, "よ"), (4, "ぞら"));
         LyricLine[] lines = multiLine
             ? [
                 first,
-                Line("repeat", "光る光る", 2_100_000, 3_200_000, "r", (0, "ひか"), (2, "ひか")),
-                Line("last", "未来の空", 3_200_000, 4_300_000, "l", (0, "み"), (1, "らい"), (3, "そら")),
+                Line("repeat", "光る未来", 2_400_000, 4_100_000, "r", (0, "ひか"), (2, "み"), (3, "らい")),
             ]
             : [first];
         var project = Project.Create("template-preview", Composition.Create(640, 360, FrameRate.Fps30,
@@ -77,7 +75,7 @@ public static partial class TemplateSampleScene
         {
             tree = tree with { Programs = [tree.Programs[0] with
             {
-                LeadIns = [new LyricLeadIn { Id = "sample-cue", TargetLineId = "repeat", DurationUs = 500_000 }],
+                LeadIns = [new LyricLeadIn { Id = "sample-cue", TargetLineId = "repeat", DurationUs = 600_000 }],
             }] };
         }
         return project with { LyricPresentation = tree, AudioPath = resources?.AudioPath, AudioAnalysis = resources?.AudioAnalysis,

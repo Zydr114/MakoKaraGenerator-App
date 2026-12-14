@@ -15,6 +15,7 @@ import {
   fitViewport,
   follow,
   followFixedPlayhead,
+  maxUsPerPxForDuration,
   panByPixels,
   xOf,
   zoomAround,
@@ -287,7 +288,10 @@ export function Timeline(props: {
   const handleWidthChange = useCallback((widthPx: number) => {
     setViewport((prev) => {
       if (prev.widthPx === widthPx) return prev;
-      const next = { ...prev, widthPx };
+      const dur = durationRef.current;
+      const max = dur > 0 ? maxUsPerPxForDuration(dur, widthPx) : prev.usPerPx;
+      const usPerPx = Math.min(prev.usPerPx, max);
+      const next: Viewport = dur > 0 && usPerPx >= max ? { startUs: 0, usPerPx, widthPx } : { ...prev, usPerPx, widthPx };
       viewportRef.current = next;
       return next;
     });
@@ -316,10 +320,12 @@ export function Timeline(props: {
   const zoom = useCallback(
     (factor: number) => {
       const vp = viewportRef.current;
+      const dur = durationRef.current;
       const nowUs = playingRef.current ? livePlayheadUsRef.current : props.audio.playheadUs();
       const anchor = Math.min(vp.widthPx, Math.max(0, xOf(vp, nowUs)));
       const locked = shouldAutoScrollFixedPlayhead(playheadFollowRef.current, playingRef.current);
-      const next = locked ? zoomAround(vp, factor, anchor) : clampStart(zoomAround(vp, factor, anchor), durationRef.current);
+      const zoomed = zoomAround(vp, factor, anchor, dur);
+      const next = locked ? zoomed : clampStart(zoomed, dur);
       viewportRef.current = next;
       setViewport(next);
     },
@@ -359,13 +365,13 @@ export function Timeline(props: {
         const clampedDy = Math.max(-240, Math.min(240, dy));
         const factor = Math.exp(clampedDy * 0.0024);
         const vp = viewportRef.current;
+        const dur = durationRef.current;
         const locked = shouldAutoScrollFixedPlayhead(playheadFollowRef.current, playingRef.current);
         const anchorX = locked
           ? xOf(vp, livePlayheadUsRef.current)
           : Math.max(0, Math.min(rect.width, event.clientX - rect.left));
-        const next = locked
-          ? zoomAround(vp, factor, anchorX)
-          : clampStart(zoomAround(vp, factor, anchorX), durationRef.current);
+        const zoomed = zoomAround(vp, factor, anchorX, dur);
+        const next = locked ? zoomed : clampStart(zoomed, dur);
         viewportRef.current = next;
         setViewport(next);
         return;

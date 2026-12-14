@@ -5,11 +5,13 @@ import type { EditorLine } from '../../src/editor/model/lyrics';
 import {
   DEFAULT_PLAYHEAD_ANCHOR_RATIO,
   followFixedPlayhead,
+  maxUsPerPxForDuration,
   minimapPanToViewport,
   minimapRangeToViewport,
   panByPixels,
   snapTargetUs,
   viewportToMinimap,
+  zoomAround,
   zoomTo,
   type Viewport,
 } from '../../src/editor/model/timeline';
@@ -54,6 +56,14 @@ describe('时间轴几何扩展与吸附', () => {
     const afterAnchorUs = zoomed.startUs + anchorX * zoomed.usPerPx;
     expect(zoomed.usPerPx).toBe(5_000);
     expect(afterAnchorUs).toBe(beforeAnchorUs);
+
+    // 传入音频总时长（200s）时，最多缩小到铺满全曲（usPerPx = 200_000, startUs = 0），绝不把歌曲缩成空白中的一小块
+    const durationUs = 200_000_000;
+    const maxScale = maxUsPerPxForDuration(durationUs, viewport.widthPx);
+    expect(maxScale).toBe(200_000);
+    const maxedOut = zoomAround(viewport, 1000, 500, durationUs);
+    expect(maxedOut.usPerPx).toBe(maxScale);
+    expect(maxedOut.startUs).toBe(0);
   });
 
   it('Minimap 归一化窗口与视口互转', () => {

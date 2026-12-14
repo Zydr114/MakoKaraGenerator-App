@@ -341,7 +341,7 @@ export function AcousticStage(props: {
         const rect = wrap.getBoundingClientRect();
         const anchorX = Math.max(0, Math.min(rect.width, ox - rect.left));
         const ratio = memo.distance / Math.max(1, distance);
-        const next = clampStart(zoomTo(p.viewport, memo.usPerPx * ratio, anchorX), p.durationUs);
+        const next = clampStart(zoomTo(p.viewport, memo.usPerPx * ratio, anchorX, p.durationUs), p.durationUs);
         p.onViewportChange(next, false);
         return memo;
       },

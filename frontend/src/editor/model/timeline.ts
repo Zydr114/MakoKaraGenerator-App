@@ -36,15 +36,25 @@ export function clampUsPerPx(usPerPx: number): number {
   return Math.min(MAX_US_PER_PX, Math.max(MIN_US_PER_PX, usPerPx));
 }
 
-/** 以 anchorX 处的时间为不动点缩放。factor > 1 为缩小。 */
-export function zoomAround(viewport: Viewport, factor: number, anchorX: number): Viewport {
-  return zoomTo(viewport, viewport.usPerPx * factor, anchorX);
+/** 根据音频总时长与视口宽度计算允许缩小的最大倍率（最多完整铺满全曲，不把歌曲缩成空白中的一小块）。 */
+export function maxUsPerPxForDuration(durationUs: number, widthPx: number): number {
+  if (durationUs <= 0) return MAX_US_PER_PX;
+  return clampUsPerPx(durationUs / Math.max(1, widthPx));
 }
 
-/** 以 anchorX 处的时间为不动点缩放到指定每像素微秒数。 */
-export function zoomTo(viewport: Viewport, targetUsPerPx: number, anchorX: number): Viewport {
+/** 以 anchorX 处的时间为不动点缩放。factor > 1 为缩小；传入 durationUs 时最多缩小到铺满全曲。 */
+export function zoomAround(viewport: Viewport, factor: number, anchorX: number, durationUs?: number): Viewport {
+  return zoomTo(viewport, viewport.usPerPx * factor, anchorX, durationUs);
+}
+
+/** 以 anchorX 处的时间为不动点缩放到指定每像素微秒数；传入 durationUs 时最多缩小到铺满全曲。 */
+export function zoomTo(viewport: Viewport, targetUsPerPx: number, anchorX: number, durationUs?: number): Viewport {
   const anchorUs = viewport.startUs + anchorX * viewport.usPerPx;
-  const usPerPx = clampUsPerPx(targetUsPerPx);
+  const max = durationUs && durationUs > 0 ? maxUsPerPxForDuration(durationUs, viewport.widthPx) : MAX_US_PER_PX;
+  const usPerPx = Math.min(max, Math.max(MIN_US_PER_PX, targetUsPerPx));
+  if (durationUs && durationUs > 0 && usPerPx >= max) {
+    return { ...viewport, usPerPx, startUs: 0 };
+  }
   return { ...viewport, usPerPx, startUs: anchorUs - anchorX * usPerPx };
 }
 
@@ -98,7 +108,11 @@ export function minimapRangeToViewport(
   const lo = Math.min(startRatio, endRatio);
   const hi = Math.max(startRatio, endRatio);
   const rawSpanUs = Math.max(1, (hi - lo) * safeDuration);
-  const usPerPx = clampUsPerPx(rawSpanUs / safeWidth);
+  const max = maxUsPerPxForDuration(safeDuration, safeWidth);
+  const usPerPx = Math.min(max, clampUsPerPx(rawSpanUs / safeWidth));
+  if (usPerPx >= max) {
+    return { startUs: 0, usPerPx, widthPx: safeWidth };
+  }
   const actualSpanUs = usPerPx * safeWidth;
   const centerUs = ((lo + hi) / 2) * safeDuration;
   return clampStart({ startUs: centerUs - actualSpanUs / 2, usPerPx, widthPx: safeWidth }, safeDuration);

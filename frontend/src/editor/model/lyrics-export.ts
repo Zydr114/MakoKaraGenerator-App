@@ -12,12 +12,15 @@ export interface LyricsFormatOption {
 export const LYRICS_EXPORT_FORMAT_OPTIONS: readonly LyricsFormatOption[] = [
   { value: 'lrc.plain', label: 'LRC（逐行）', description: '只有每行的开始时间，几乎所有播放器都能读。逐字时间和注音不会写出。', extension: 'lrc' },
   { value: 'lrc.enhanced', label: '增强 LRC（逐字）', description: '每行加上逐字时间，支持逐字高亮的播放器能用。注音不会写出。', extension: 'lrc' },
+  { value: 'lrc.enhanced.bracket', label: '增强 LRC（方括号边界）', description: '用 [mm:ss:cc] 标记每个正文时间边界。注音不会写出。', extension: 'lrc' },
+  { value: 'ruby.braces', label: '花括号注音', description: '使用 {正文|读音} 保存注音和方括号时间边界。', extension: 'lrc' },
+  { value: 'nicokara3', label: 'NicoKaraMaker 3', description: '保存逐字边界和 @Ruby 读音，时间精确到百分秒。', extension: 'kra' },
   { value: 'ttml.project', label: 'TTML（整个工程）', description: '保存来源、关联、逐字时间和注音，适合以后再导入本软件；可以只导出一个来源。', extension: 'ttml' },
   { value: 'ttml.amll', label: 'TTML（AMLL）', description: '给 AMLL 等 TTML 歌词播放器用，只导出一个来源。', extension: 'ttml' },
 ];
 
 export function isLrc(format: LyricsExportFormat): boolean {
-  return format === 'lrc.plain' || format === 'lrc.enhanced';
+  return format === 'lrc.plain' || format === 'lrc.enhanced' || format === 'lrc.enhanced.bracket' || format === 'ruby.braces';
 }
 
 /** 标题、歌手、专辑：不能含控制字符和“]”，最多 1024 个字符（只写进 LRC 的标签）。 */

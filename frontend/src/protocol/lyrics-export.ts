@@ -5,7 +5,7 @@
 import type { IsoDateTime } from './common';
 import type { Revision } from './int64';
 
-export const LYRICS_EXPORT_FORMATS = ['lrc.plain', 'lrc.enhanced', 'ttml.project', 'ttml.amll'] as const;
+export const LYRICS_EXPORT_FORMATS = ['lrc.plain', 'lrc.enhanced', 'lrc.enhanced.bracket', 'ruby.braces', 'nicokara3', 'ttml.project', 'ttml.amll'] as const;
 export type LyricsExportFormat = (typeof LYRICS_EXPORT_FORMATS)[number];
 
 /** branch 导出一个来源（必须给 branchId）；document 只用于 ttml.project，导出整个工程的全部来源（branchId 必须省略）。 */

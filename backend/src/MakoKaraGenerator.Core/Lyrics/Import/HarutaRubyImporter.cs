@@ -39,6 +39,12 @@ public sealed class HarutaRubyImporter : ParsedLyricsImporterBase
         {
             string source = rows[rowIndex];
             if (string.IsNullOrWhiteSpace(source)) continue;
+            string trimmedSource = source.TrimStart();
+            if (trimmedSource.StartsWith("[ti:", StringComparison.OrdinalIgnoreCase)
+                || trimmedSource.StartsWith("[ar:", StringComparison.OrdinalIgnoreCase)
+                || trimmedSource.StartsWith("[al:", StringComparison.OrdinalIgnoreCase)
+                || trimmedSource.StartsWith("[by:", StringComparison.OrdinalIgnoreCase))
+                continue;
             StringBuilder plain = new();
             List<ParsedLyricsToken> tokens = [];
             List<ParsedLyricsRuby> rubies = [];

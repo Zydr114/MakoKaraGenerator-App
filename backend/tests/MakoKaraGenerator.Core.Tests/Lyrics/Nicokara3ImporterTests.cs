@@ -64,7 +64,10 @@ public sealed class Nicokara3ImporterTests
         Assert.Equal("こころ", Assert.Single(imported.Document.Lines[0].RubyAnnotations).Text);
 
         using MemoryStream output = new();
-        new HarutaRubyExporter().Export(imported.Document, output, LyricsExportOptions.Default);
+        new HarutaRubyExporter().Export(imported.Document, output, LyricsExportOptions.Default with { Title = "测试曲" });
         Assert.Contains("{心|こころ}", Encoding.UTF8.GetString(output.ToArray()), StringComparison.Ordinal);
+        LyricsImportResult roundTrip = Import(Encoding.UTF8.GetString(output.ToArray()), "song.lrc");
+        Assert.Single(roundTrip.Document.Lines);
+        Assert.Equal("心", roundTrip.Document.Lines[0].Text);
     }
 }

@@ -10,6 +10,7 @@ namespace MakoKaraGenerator.Core.Lyrics.Import;
 /// <summary>Imports NicokaraMaker 3 time-tag lyrics and the @Ruby extension.</summary>
 public sealed partial class Nicokara3Importer : ParsedLyricsImporterBase
 {
+    private const long MaximumN3TimeUs = 5_999_990_000L;
     /// <summary>Importer identifier.</summary>
     public const string IdValue = "nicokara3";
 
@@ -56,7 +57,7 @@ public sealed partial class Nicokara3Importer : ParsedLyricsImporterBase
             if (row.StartsWith("@Offset=", StringComparison.OrdinalIgnoreCase))
             {
                 if (long.TryParse(row.AsSpan(8), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long offsetMs))
-                    offsetUs = checked(offsetMs * 1000L);
+                    offsetUs = (long)Int128.Clamp((Int128)offsetMs * 1000L, -MaximumN3TimeUs, MaximumN3TimeUs);
                 else
                     issues.Add(Warning(LyricsImportIssueKind.MalformedTag, i + 1, row, "@Offset 必须是毫秒整数。"));
                 continue;
@@ -280,7 +281,7 @@ public sealed partial class Nicokara3Importer : ParsedLyricsImporterBase
                     buffer.Clear();
                 }
 
-                long adjusted = Math.Max(0, checked(timestamp + offsetUs));
+                long adjusted = Math.Clamp(timestamp + offsetUs, 0, MaximumN3TimeUs);
                 currentTime = adjusted;
                 firstTime ??= adjusted;
                 chunkStart = lyricText.Length;
@@ -344,7 +345,7 @@ public sealed partial class Nicokara3Importer : ParsedLyricsImporterBase
         string trimmed = value.Trim();
         if (trimmed.Length >= 2 && trimmed[0] == '[' && trimmed[^1] == ']') trimmed = trimmed[1..^1];
         if (!TryParseN3Time(trimmed, out long valueUs)) { timeUs = 0; return false; }
-        timeUs = Math.Max(0, checked(valueUs + offsetUs));
+        timeUs = Math.Clamp(valueUs + offsetUs, 0, MaximumN3TimeUs);
         return true;
     }
 
@@ -365,7 +366,7 @@ public sealed partial class Nicokara3Importer : ParsedLyricsImporterBase
             || !int.TryParse(value[..2], NumberStyles.None, CultureInfo.InvariantCulture, out int minutes)
             || !int.TryParse(value.Slice(3, 2), NumberStyles.None, CultureInfo.InvariantCulture, out int seconds)
             || !int.TryParse(value.Slice(6, 2), NumberStyles.None, CultureInfo.InvariantCulture, out int centiseconds)
-            || seconds >= 60)
+            || minutes > 99 || seconds >= 60)
             return false;
         timeUs = ((long)minutes * 60 + seconds) * 1_000_000L + centiseconds * 10_000L;
         return true;

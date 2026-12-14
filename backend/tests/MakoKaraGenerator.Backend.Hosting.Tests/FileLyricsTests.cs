@@ -13,6 +13,9 @@ public sealed class FileLyricsTests
     [Theory]
     [InlineData("lrc.plain", false)]
     [InlineData("lrc.enhanced", true)]
+    [InlineData("lrc.enhanced.bracket", false)]
+    [InlineData("ruby.braces", false)]
+    [InlineData("nicokara3", false)]
     public async Task 固定选中来源计划真实损失原导出器bytes报告一致并且不改变工程(string format, bool bom)
     {
         await using Fixture f = await Fixture.Create();
@@ -21,7 +24,9 @@ public sealed class FileLyricsTests
         LyricsExportPlanResponse plan = Accepted(await f.Registry.PlanLyricsExportAsync("client", f.Id, new("0", "secondary", format, options, f.Metadata())));
         Assert.Equal("branch", plan.Scope); Assert.Equal(1, plan.OmittedBranchCount);
         Assert.Equal("secondary", plan.BranchId); Assert.Equal(1, plan.Plan.SkippedLineCount);
-        Assert.Contains(plan.AdditionalLosses, loss => loss.Feature == "rubyAnnotations");
+        if (format is "lrc.plain" or "lrc.enhanced" or "lrc.enhanced.bracket")
+            Assert.Contains(plan.AdditionalLosses, loss => loss.Feature == "rubyAnnotations");
+        else Assert.DoesNotContain(plan.AdditionalLosses, loss => loss.Feature == "rubyAnnotations");
         Assert.Contains(plan.AdditionalLosses, loss => loss.Feature == "lineEndTimes");
         Assert.Contains(plan.Plan.Issues, issue => issue.Kind == "LineWithoutTime");
         Assert.True(plan.RequiresLossAcceptance);
@@ -29,7 +34,15 @@ public sealed class FileLyricsTests
         LyricsExportResponse result = Accepted(await f.Registry.ExportLyricsAsync("client", f.Id, new("0", plan.PlanId, true, f.Metadata())));
         using LyricsExportContentLease content = Accepted(f.Registry.AcquireLyricsExport("client", result.ExportId));
         using MemoryStream expected = new();
-        ILyricsExporter exporter = format == "lrc.plain" ? new PlainLrcExporter() : new EnhancedLrcExporter();
+        ILyricsExporter exporter = format switch
+        {
+            "lrc.plain" => new PlainLrcExporter(),
+            "lrc.enhanced" => new EnhancedLrcExporter(),
+            "lrc.enhanced.bracket" => new BracketEnhancedLrcExporter(),
+            "ruby.braces" => new HarutaRubyExporter(),
+            "nicokara3" => new Nicokara3Exporter(),
+            _ => throw new InvalidOperationException(),
+        };
         LyricsExportReport report = exporter.Export(LyricsDocument.Create(f.Secondary.Lines, f.Secondary.Language), expected,
             new() { Title = options.Title, Artist = options.Artist, Album = options.Album, NewLine = options.NewLine, WriteByteOrderMark = bom, MillisecondPrecision = true });
         using MemoryStream actual = new(); await content.Stream.CopyToAsync(actual);

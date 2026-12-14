@@ -19,6 +19,7 @@ import {
 } from '../model/timeline';
 import {
   hitTestOverlayStage,
+  tokenEdgeDragBounds,
   type OverlayClipSpan,
   type OverlayHit,
   type OverlayHitData,
@@ -453,6 +454,7 @@ export function AcousticStage(props: {
       lineShift: !!p.onShiftLine,
       tokenEdge: !!p.onCommitTokens,
       rubyEdge: !!p.onCommitRuby,
+      selectedTokenId: p.selection?.tokenId,
       singleEdgeOnly: shiftKey,
       tolerancePx: 6,
     });
@@ -777,7 +779,14 @@ export function AcousticStage(props: {
       usPerPx: p.viewport.usPerPx,
       disabled: e.altKey,
     });
-    drag.currentUs = Math.max(0, snapped.us);
+    let clampedUs = Math.max(0, snapped.us);
+    if (drag.mode === 'tokenEdge' && drag.targets.length === 1 && drag.targets[0]!.kind === 'token') {
+      const target = drag.targets[0]!;
+      const sameLineTokens = hitDataRef.current.tokens.filter((t) => t.lineId === target.lineId);
+      const bounds = tokenEdgeDragBounds(sameLineTokens, target.tokenId, target.edge);
+      clampedUs = Math.min(bounds.maxUs, Math.max(bounds.minUs, clampedUs));
+    }
+    drag.currentUs = clampedUs;
     drag.deltaUs = drag.currentUs - drag.originUs;
     drag.snappedTo = snapped.snappedTo;
     repaintBase();

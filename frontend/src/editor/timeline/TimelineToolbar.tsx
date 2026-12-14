@@ -215,7 +215,7 @@ export function TimelineToolbar(props: {
         <span className="timeline-span" title="当前视口可见时长">
           {spanText}
         </span>
-        <Tooltip label="滚轮平移 · Ctrl+滚轮/双指捏合缩放 · 中键拖移 · 拖行顶条整行平移 · Shift 断开相邻联动 · Alt 临时关吸附">
+        <Tooltip label="滚轮平移 · Ctrl+滚轮/双指捏合缩放 · 中键拖移 · 拖行顶条整行平移 · 拖切分线单边调整 Token · Alt 临时关吸附">
           <IconButton icon="info" label="时间轴操作提示" size="sm" tooltip={false} />
         </Tooltip>
       </div>

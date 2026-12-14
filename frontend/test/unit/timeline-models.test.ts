@@ -21,6 +21,7 @@ import {
   OVERLAY_TOKEN_BAR_HEIGHT,
   computeOverlayStageGeometry,
   hitTestOverlayStage,
+  tokenEdgeDragBounds,
 } from '../../src/editor/model/timeline-overlay-layout';
 import {
   applyPlayheadViewport,
@@ -270,23 +271,38 @@ describe('覆盖式声学舞台几何与命中判定', () => {
     const lineBody = hitTestOverlayStage(geo, viewport, 200, geo.lineBar.top + 10, data, editable);
     expect(lineBody).toEqual({ kind: 'lineBody', line: data.lines[0], shiftable: true });
 
-    // 核心声学区的贯穿 Token 切分线（x=250 对应共用边界 2_500_000us）：默认联动两条边界
-    const coreCut = hitTestOverlayStage(geo, viewport, 250, geo.acousticCore.top + 20, data, editable);
-    expect(coreCut.kind).toBe('tokenEdge');
-    if (coreCut.kind === 'tokenEdge') {
-      expect(coreCut.inCore).toBe(true);
-      expect(coreCut.targets).toHaveLength(2);
+    // 核心声学区的贯穿 Token 切分线（x=250 对应共用边界 2_500_000us）：只动单个 Token，优先当前选中的 Token
+    const coreCutSelectedRight = hitTestOverlayStage(geo, viewport, 250, geo.acousticCore.top + 20, data, {
+      ...editable,
+      selectedTokenId: 't2',
+    });
+    expect(coreCutSelectedRight.kind).toBe('tokenEdge');
+    if (coreCutSelectedRight.kind === 'tokenEdge') {
+      expect(coreCutSelectedRight.inCore).toBe(true);
+      expect(coreCutSelectedRight.targets).toHaveLength(1);
+      expect(coreCutSelectedRight.targets[0]!.span.tokenId).toBe('t2');
+      expect(coreCutSelectedRight.targets[0]!.edge).toBe('start');
     }
 
-    // 按住单边修饰键只抓单条边界
-    const singleCut = hitTestOverlayStage(geo, viewport, 250, geo.acousticCore.top + 20, data, {
-      ...editable,
-      singleEdgeOnly: true,
-    });
-    expect(singleCut.kind).toBe('tokenEdge');
-    if (singleCut.kind === 'tokenEdge') {
-      expect(singleCut.targets).toHaveLength(1);
+    // 未选中时按指针在边界的左/右侧归属单个 Token，绝不联动相邻 Token
+    const coreCutLeftSide = hitTestOverlayStage(geo, viewport, 248, geo.acousticCore.top + 20, data, editable);
+    expect(coreCutLeftSide.kind).toBe('tokenEdge');
+    if (coreCutLeftSide.kind === 'tokenEdge') {
+      expect(coreCutLeftSide.targets).toHaveLength(1);
+      expect(coreCutLeftSide.targets[0]!.span.tokenId).toBe('t1');
+      expect(coreCutLeftSide.targets[0]!.edge).toBe('end');
     }
+    const coreCutRightSide = hitTestOverlayStage(geo, viewport, 252, geo.acousticCore.top + 20, data, editable);
+    expect(coreCutRightSide.kind).toBe('tokenEdge');
+    if (coreCutRightSide.kind === 'tokenEdge') {
+      expect(coreCutRightSide.targets).toHaveLength(1);
+      expect(coreCutRightSide.targets[0]!.span.tokenId).toBe('t2');
+      expect(coreCutRightSide.targets[0]!.edge).toBe('start');
+    }
+
+    // 单 Token 边界拖动自动夹紧不越过同行相邻 Token
+    expect(tokenEdgeDragBounds(data.tokens, 't1', 'end')).toEqual({ minUs: 1_000_001, maxUs: 2_500_000 });
+    expect(tokenEdgeDragBounds(data.tokens, 't2', 'start')).toEqual({ minUs: 2_500_000, maxUs: 3_999_999 });
 
     // 核心区非边界处为空白
     expect(hitTestOverlayStage(geo, viewport, 180, geo.acousticCore.top + 20, data, editable)).toEqual({

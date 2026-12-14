@@ -1,7 +1,7 @@
 // 覆盖式声学舞台（Overlay Acoustic Stage）的纯垂直几何与指针命中判定模型。
 // 遵循「M3 边缘胶囊 + 全高轻透染色与贯穿切分线」布局：行顶条(22px) · 核心声学区 · 注音带(18px) · Token胶囊条(26px)。
 
-import { hitEdges, hitSpan, linkedEdges, type TimedSpan, type Viewport } from './timeline';
+import { hitEdges, hitSpan, linkedEdges, xOf, type TimedSpan, type Viewport } from './timeline';
 
 export const OVERLAY_RULER_HEIGHT = 22;
 export const OVERLAY_LINE_BAR_HEIGHT = 22;
@@ -118,7 +118,9 @@ export interface OverlayEditPermissions {
   lineShift: boolean;
   tokenEdge: boolean;
   rubyEdge: boolean;
-  /** 按住断开修饰键（如 Shift）时，只抓最近的单个边界而不联动相邻共用边界。 */
+  /** 当前选中的 Token ID：在相邻两个 Token 共用边界处拖动时，优先抓取当前选中 Token 的边缘。 */
+  selectedTokenId?: string | undefined;
+  /** 按住断开修饰键（如 Shift）时，注音边界只抓单个边界而不联动。 */
   singleEdgeOnly?: boolean | undefined;
   tolerancePx?: number | undefined;
 }
@@ -148,6 +150,72 @@ function pickEdges<T extends TimedSpan>(
   const linked = linkedEdges(viewport, spans, x, tolerancePx);
   if (linked.length === 0) return [];
   return singleEdgeOnly ? [linked[0]!] : linked;
+}
+
+/**
+ * 拾取单个 Token 边界（绝不联动相邻 Token）：
+ * - 若指针同时命中相邻两个 Token 的共用边界，优先命中当前已选中的 Token；
+ * - 否则按指针在边界左侧/右侧归属（左归前一个的 end，右归后一个的 start）。
+ */
+export function pickSingleTokenEdge<T extends TimedSpan>(
+  viewport: Viewport,
+  spans: readonly T[],
+  x: number,
+  tolerancePx: number,
+  selectedId?: string | undefined,
+): { span: T; edge: 'start' | 'end' } | undefined {
+  const hits = hitEdges(viewport, spans, x, tolerancePx);
+  const first = hits[0];
+  if (!first) return undefined;
+  const byId = new Map(spans.map((s) => [s.id, s]));
+  const edgeUs = (hit: (typeof hits)[number]) => {
+    const span = byId.get(hit.id)!;
+    return hit.edge === 'start' ? span.startUs : span.endUs;
+  };
+  const boundaryUs = edgeUs(first);
+  const sameBoundary = hits.filter((hit) => edgeUs(hit) === boundaryUs);
+
+  if (selectedId) {
+    const preferred = sameBoundary.find((hit) => hit.id === selectedId);
+    if (preferred) return { span: byId.get(preferred.id)!, edge: preferred.edge };
+  }
+
+  if (sameBoundary.length > 1) {
+    const boundaryX = xOf(viewport, boundaryUs);
+    const wantedEdge: 'start' | 'end' = x <= boundaryX ? 'end' : 'start';
+    const sideMatch = sameBoundary.find((hit) => hit.edge === wantedEdge);
+    if (sideMatch) return { span: byId.get(sideMatch.id)!, edge: sideMatch.edge };
+  }
+
+  return { span: byId.get(first.id)!, edge: first.edge };
+}
+
+/**
+ * 计算单 Token 边界拖动时的安全夹紧区间 [minUs, maxUs]：
+ * 仅允许移动当前 Token 自身边界，不得越过自身另一端，也不得越过同行相邻 Token 的边界（避免后端拒绝重叠）。
+ */
+export function tokenEdgeDragBounds<T extends TimedSpan>(
+  lineTokens: readonly T[],
+  tokenId: string,
+  edge: 'start' | 'end',
+): { minUs: number; maxUs: number } {
+  const sorted = [...lineTokens].sort((a, b) => a.startUs - b.startUs || a.endUs - b.endUs);
+  const idx = sorted.findIndex((t) => t.id === tokenId);
+  if (idx < 0) return { minUs: 0, maxUs: Number.POSITIVE_INFINITY };
+  const current = sorted[idx]!;
+  const prev = idx > 0 ? sorted[idx - 1] : undefined;
+  const next = idx + 1 < sorted.length ? sorted[idx + 1] : undefined;
+
+  if (edge === 'start') {
+    return {
+      minUs: prev ? Math.max(0, prev.endUs) : 0,
+      maxUs: Math.max(0, current.endUs - 1),
+    };
+  }
+  return {
+    minUs: current.startUs + 1,
+    maxUs: next ? Math.max(current.startUs + 1, next.startUs) : Number.POSITIVE_INFINITY,
+  };
 }
 
 /**
@@ -214,20 +282,20 @@ export function hitTestOverlayStage(
     if (ruby) return { kind: 'rubyBody', ruby };
   }
 
-  // Token 底部胶囊条
+  // Token 底部胶囊条（单 Token 边缘，不联动相邻 Token）
   if (inBand(y, geometry.tokenBar)) {
     if (permissions.tokenEdge) {
-      const targets = pickEdges(viewport, data.tokens, x, tolerancePx, singleEdgeOnly);
-      if (targets.length > 0) return { kind: 'tokenEdge', targets, inCore: false };
+      const picked = pickSingleTokenEdge(viewport, data.tokens, x, tolerancePx, permissions.selectedTokenId);
+      if (picked) return { kind: 'tokenEdge', targets: [picked], inCore: false };
     }
     const token = hitSpan(viewport, data.tokens, x) as OverlayTokenSpan | undefined;
     if (token) return { kind: 'tokenBody', token };
   }
 
-  // 核心声学区（贯穿全高的 Token 边界切分线）
+  // 核心声学区（贯穿全高的单 Token 边界切分线，不联动相邻 Token）
   if (permissions.tokenEdge && y >= geometry.lineBar.bottom && y <= geometry.tokenBar.bottom) {
-    const targets = pickEdges(viewport, data.tokens, x, tolerancePx, singleEdgeOnly);
-    if (targets.length > 0) return { kind: 'tokenEdge', targets, inCore: true };
+    const picked = pickSingleTokenEdge(viewport, data.tokens, x, tolerancePx, permissions.selectedTokenId);
+    if (picked) return { kind: 'tokenEdge', targets: [picked], inCore: true };
   }
 
   return { kind: 'acousticEmpty', inLineBand: false };

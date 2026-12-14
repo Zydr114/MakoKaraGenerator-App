@@ -18,6 +18,7 @@ import {
   type SnapMode,
   type Viewport,
 } from '../model/timeline';
+import { pickSingleTokenEdge, tokenEdgeDragBounds } from '../model/timeline-overlay-layout';
 import { Icon } from '../ui/Icon';
 import { roundedRectPath } from './acoustic-stage-draw';
 import { observeCanvasDevicePixels, syncCanvasResolution, useDevicePixelRatio } from './canvas-dpr';
@@ -413,21 +414,21 @@ function BranchTrackRow(props: {
 
     if (lay.tokenHeight > 0 && y >= lay.tokenTop && y < lay.tokenTop + lay.tokenHeight && p.onCommitBranchTokens) {
       const tokens = flatTokens();
-      const linked = linkedEdges(p.viewport, tokens, x, 6);
-      const picked = shiftKey && linked.length > 0 ? [linked[0]!] : linked;
-      if (picked.length > 0) {
-        const first = picked[0]!;
+      const picked = pickSingleTokenEdge(p.viewport, tokens, x, 6);
+      if (picked) {
         return {
           kind: 'edge' as const,
-          targets: picked.map((t) => ({
-            kind: 'token' as const,
-            lineId: t.span.lineId,
-            tokenId: t.span.id,
-            edge: t.edge,
-            startUs: t.span.startUs,
-            endUs: t.span.endUs,
-          })),
-          originUs: first.edge === 'start' ? first.span.startUs : first.span.endUs,
+          targets: [
+            {
+              kind: 'token' as const,
+              lineId: picked.span.lineId,
+              tokenId: picked.span.id,
+              edge: picked.edge,
+              startUs: picked.span.startUs,
+              endUs: picked.span.endUs,
+            },
+          ],
+          originUs: picked.edge === 'start' ? picked.span.startUs : picked.span.endUs,
         };
       }
     }
@@ -577,7 +578,14 @@ function BranchTrackRow(props: {
         usPerPx: p.viewport.usPerPx,
         disabled: e.altKey,
       });
-      drag.currentUs = Math.max(0, snapped.us);
+      let clampedUs = Math.max(0, snapped.us);
+      if (drag.targets.length === 1 && drag.targets[0]!.kind === 'token') {
+        const target = drag.targets[0]!;
+        const sameLine = flatTokens().filter((t) => t.lineId === target.lineId);
+        const bounds = tokenEdgeDragBounds(sameLine, target.tokenId, target.edge);
+        clampedUs = Math.min(bounds.maxUs, Math.max(bounds.minUs, clampedUs));
+      }
+      drag.currentUs = clampedUs;
       drag.deltaUs = drag.currentUs - drag.originUs;
     }
     paint();

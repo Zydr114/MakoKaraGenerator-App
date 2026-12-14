@@ -7,6 +7,7 @@ import {
   computePitchContour,
   computeStftSpectrogram,
   computeVocalFocus,
+  computeVocalFocusStereo,
   freqToMelNorm,
   queryRmsPyramidColumns,
   queryWorldAlignedPyramid,
@@ -96,10 +97,17 @@ describe('声学分析 DSP 核心算法', () => {
     expect(rmsOf(bassOut, skip)).toBeLessThan(rmsOf(vocalOut, skip) * 0.2);
     expect(rmsOf(trebleOut, skip)).toBeLessThan(rmsOf(vocalOut, skip) * 0.3);
 
-    // 反相立体声（L = -R）在 Mid 提取后完全抵消
+    // 反相立体声（L = -R）在单声道 Mid 提取后完全抵消
     const antiRight = vocal.map((v) => -v);
     const midCancelled = computeVocalFocus([vocal, antiRight], sampleRate);
     expect(rmsOf(midCancelled, skip)).toBeLessThan(1e-5);
+
+    // 立体声人声聚焦滤波保留左右声道独立人声信息，同时滤除低频，支持与双声道波形图层叠加
+    const stereoVocal = computeVocalFocusStereo([vocal, bass], sampleRate);
+    expect(stereoVocal).toBeDefined();
+    expect(rmsOf(stereoVocal![0], skip)).toBeGreaterThan(0.45);
+    expect(rmsOf(stereoVocal![1], skip)).toBeLessThan(rmsOf(stereoVocal![0], skip) * 0.2);
+    expect(computeVocalFocusStereo([vocal], sampleRate)).toBeUndefined();
   });
 
   it('STFT Mel 频谱图与实时色带 LUT 正确映射能量峰', () => {

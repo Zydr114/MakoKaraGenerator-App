@@ -6,6 +6,7 @@ import {
   computePitchContour,
   computeStftSpectrogram,
   computeVocalFocus,
+  computeVocalFocusStereo,
   mixToMono,
 } from './audio-analysis-dsp';
 import {
@@ -29,6 +30,7 @@ interface WorkerState {
   channels: Float32Array[];
   mono: Float32Array;
   vocalMono?: Float32Array | undefined;
+  vocalStereo?: [Float32Array, Float32Array] | undefined;
   mixPyramid?: WaveformPyramidData | undefined;
   vocalPyramid?: WaveformPyramidData | undefined;
   overview?: SpectrogramMatrix | undefined;
@@ -52,6 +54,14 @@ function getVocalMono(current: WorkerState): Float32Array {
     current.vocalMono = computeVocalFocus(current.channels, current.sampleRate);
   }
   return current.vocalMono;
+}
+
+function getVocalStereo(current: WorkerState): [Float32Array, Float32Array] | undefined {
+  if (current.channels.length < 2) return undefined;
+  if (!current.vocalStereo) {
+    current.vocalStereo = computeVocalFocusStereo(current.channels, current.sampleRate);
+  }
+  return current.vocalStereo;
 }
 
 function clonePyramid(pyramid: WaveformPyramidData): { cloned: WaveformPyramidData; transfer: Transferable[] } {
@@ -148,12 +158,21 @@ function handleMessage(req: AudioAnalysisRequest): void {
         } else {
           if (!state.vocalPyramid) {
             const vocal = getVocalMono(state);
+            const vocalStereo = getVocalStereo(state);
+            const monoLevels = buildRmsPyramid(vocal);
+            const stereo = vocalStereo
+              ? ([buildRmsPyramid(vocalStereo[0]), buildRmsPyramid(vocalStereo[1])] as [
+                  typeof monoLevels,
+                  typeof monoLevels,
+                ])
+              : undefined;
             state.vocalPyramid = {
               source: 'vocal',
               sampleRate: state.sampleRate,
               sampleCount: vocal.length,
-              channelCount: 1,
-              mono: buildRmsPyramid(vocal),
+              channelCount: vocalStereo ? 2 : 1,
+              mono: monoLevels,
+              ...(stereo ? { stereo } : {}),
             };
           }
           const { cloned, transfer } = clonePyramid(state.vocalPyramid);
@@ -177,6 +196,13 @@ function handleMessage(req: AudioAnalysisRequest): void {
           left = sliceChannel(state.channels[0]!, startSample, endSample, stride);
           right = sliceChannel(state.channels[1]!, startSample, endSample, stride);
           transfer.push(left.buffer, right.buffer);
+        } else if (req.source === 'vocal') {
+          const vocalStereo = getVocalStereo(state);
+          if (vocalStereo) {
+            left = sliceChannel(vocalStereo[0], startSample, endSample, stride);
+            right = sliceChannel(vocalStereo[1], startSample, endSample, stride);
+            transfer.push(left.buffer, right.buffer);
+          }
         }
 
         respond(

@@ -102,15 +102,34 @@ function applyBiquad(input: Float32Array, coef: BiquadCoefficients): Float32Arra
   return out;
 }
 
+/** 对单通道施加人声核心频段（250Hz–3800Hz）二阶 Butterworth 带通滤波。 */
+export function applyVocalBandpass(channel: Float32Array, sampleRate: number): Float32Array {
+  if (channel.length === 0 || sampleRate <= 0) return channel.slice();
+  const hp = applyBiquad(channel, butterworthHighPass(250, sampleRate));
+  return applyBiquad(hp, butterworthLowPass(3800, sampleRate));
+}
+
 /**
- * 人声聚焦滤波（Vocal Focus）：
+ * 人声聚焦滤波（单声道）：
  * 对立体声提取中置通道 Mid = (L + R) * 0.5，再级联二阶 Butterworth 高通（250Hz）+ 低通（3800Hz）带通滤波。
  */
 export function computeVocalFocus(channels: readonly Float32Array[], sampleRate: number): Float32Array {
-  const mid = mixToMono(channels);
-  if (mid.length === 0 || sampleRate <= 0) return mid;
-  const hp = applyBiquad(mid, butterworthHighPass(250, sampleRate));
-  return applyBiquad(hp, butterworthLowPass(3800, sampleRate));
+  return applyVocalBandpass(mixToMono(channels), sampleRate);
+}
+
+/**
+ * 人声聚焦滤波（立体声）：
+ * 对左右声道分别施加 250Hz–3800Hz 带通滤波，保留真实双声道人声声像，兼容「人声聚焦滤波 + 双声道波形」同时开启。
+ */
+export function computeVocalFocusStereo(
+  channels: readonly Float32Array[],
+  sampleRate: number,
+): [Float32Array, Float32Array] | undefined {
+  if (channels.length < 2) return undefined;
+  return [
+    applyVocalBandpass(channels[0]!, sampleRate),
+    applyVocalBandpass(channels[1]!, sampleRate),
+  ];
 }
 
 /** 构建单通道多级 Peak (min/max) + RMS 金字塔。 */

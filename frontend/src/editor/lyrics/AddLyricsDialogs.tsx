@@ -155,7 +155,7 @@ export function ImportLyricsDialog(props: {
     <FormDialog
       open={props.open}
       headline="导入歌词文件"
-      description="支持 LRC、增强 LRC、纯文本、SRT、WebVTT、ASS、TTML、UltraStar。"
+      description="支持歌词文本文件，格式由解析器自动识别；识别有歧义时可以手动选择。"
       submitText="导入"
       submitDisabled={!ready}
       busy={!!progress}

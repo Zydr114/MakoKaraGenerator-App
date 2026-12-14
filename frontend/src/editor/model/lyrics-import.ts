@@ -5,7 +5,7 @@ import { BRANCH_ROLE_TEXT } from './branches';
 import { formatTime } from './time';
 
 /** 文件选择器接受的扩展名（与后端 LyricsFormatCatalog.PickerExtensions 一致）。 */
-export const LYRICS_FILE_ACCEPT = '.lrc,.elrc,.kra,.haruta,.txt,.srt,.vtt,.ass,.ssa,.ttml,.xml,text/plain';
+export const LYRICS_FILE_ACCEPT = '.lrc,.elrc,.kra,.haruta,.txt,.srt,.vtt,.ass,.ssa,.ttml,.xml,text/*';
 
 /** 空字符串表示自动识别（发送 null）。 */
 export const IMPORTER_OPTIONS: readonly { value: string; label: string }[] = [

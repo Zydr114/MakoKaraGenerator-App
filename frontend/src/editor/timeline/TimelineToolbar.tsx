@@ -158,7 +158,7 @@ export function TimelineToolbar(props: {
             <MenuItem id="onsets" disabled={analysisDisabled} description="频谱通量起音竖线（兼作瞬态磁吸）">
               瞬态 Onset 标记
             </MenuItem>
-            <MenuItem id="pitch" disabled={analysisDisabled} description="McLeod 基频 F0 音高曲线">
+            <MenuItem id="pitch" disabled={analysisDisabled} description="频域中置人声多谐波 F0 音高轮廓">
               F0 人声音高轮廓
             </MenuItem>
           </MenuSection>

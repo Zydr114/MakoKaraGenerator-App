@@ -285,7 +285,8 @@ function handleMessage(req: AudioAnalysisRequest): void {
 
       case 'requestPitch': {
         if (!state.pitch) {
-          state.pitch = computePitchContour(getVocalMono(state), state.sampleRate);
+          // 传入原始立体声/单声道，由频域 Mid/Side 软掩蔽与多谐波 Viterbi 提取完整 80-1100Hz 人声 F0
+          state.pitch = computePitchContour(state.channels, state.sampleRate);
         }
         const timesUs = state.pitch.timesUs.slice();
         const freqsHz = state.pitch.freqsHz.slice();

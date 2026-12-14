@@ -3,7 +3,6 @@
 // 在 Web Worker 内执行，亦可被单元测试直接导入验证算法正确性。
 
 import FFT from 'fft.js';
-import { PitchDetector } from 'pitchy';
 import {
   interpolateInferno,
   interpolateMagma,
@@ -12,10 +11,7 @@ import {
 } from 'd3-scale-chromatic';
 import type { SpectrogramColorMap } from '../timeline/timeline-preferences';
 import {
-  PITCH_FRAME_SIZE,
-  PITCH_HOP_SIZE,
   PITCH_MAX_HZ,
-  PITCH_MIN_CLARITY,
   PITCH_MIN_HZ,
   SPECTROGRAM_STORAGE_MAX_DB,
   SPECTROGRAM_STORAGE_MIN_DB,
@@ -569,32 +565,437 @@ export function computeOnsetsUs(mono: Float32Array, sampleRate: number): Float64
   return Float64Array.from(peaks);
 }
 
+/** 简易抗混叠 2x 降采样（3 抽头 [0.25, 0.5, 0.25] 低通 + 隔点抽取），将 44.1/48kHz 降至 ~22kHz 加速 F0 分析并倍增频率分辨率。 */
+function decimate2x(input: Float32Array): Float32Array {
+  const outLen = Math.floor(input.length / 2);
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const idx = i * 2;
+    const prev = idx > 0 ? input[idx - 1]! : input[idx]!;
+    const curr = input[idx]!;
+    const next = idx + 1 < input.length ? input[idx + 1]! : curr;
+    out[i] = 0.25 * prev + 0.5 * curr + 0.25 * next;
+  }
+  return out;
+}
+
+interface PitchPeakCandidate {
+  bin: number;
+  freqHz: number;
+  salience: number;
+  confidence: number;
+}
+
 /**
- * F0 人声音高轮廓提取（McLeod Pitch Method / pitchy）：
- * 在人声滤波后的单声道上滑窗提取 (timeUs, freqHz, clarity)，过滤低置信度与超范围帧。
+ * F0 人声音高轮廓提取（方案 B — 面向带伴奏混音的纯前端 DSP 主旋律追踪）：
+ * 1. 若为立体声输入，先在 STFT 频域执行 Mid/Side 中置人声软掩蔽（压制声像展宽的吉他/弦乐/合成器与混响）；
+ * 2. 做局部频谱均值抑制（去宽带鼓点/噪声底），保留人声谐波峰；
+ * 3. 在 80Hz–1100Hz（每半音 5 档、20 音分步进）的对数音高网格上计算多谐波加权显著度 + 半谐波抑制（防八度误判）；
+ * 4. 使用稀疏峰值 Viterbi 动态规划做全局时序最优追踪（带起止滞回与八度平滑惩罚），消除碎段与单帧跳变。
  */
-export function computePitchContour(vocalMono: Float32Array, sampleRate: number): PitchContourData {
-  if (vocalMono.length < PITCH_FRAME_SIZE || sampleRate <= 0) {
+export function computePitchContour(
+  input: Float32Array | readonly Float32Array[],
+  sampleRate: number,
+): PitchContourData {
+  const channels = input instanceof Float32Array ? [input] : input;
+  const first = channels[0];
+  if (!first || first.length === 0 || sampleRate <= 0) {
     return { timesUs: new Float64Array(0), freqsHz: new Float32Array(0), clarities: new Float32Array(0) };
   }
 
-  const detector = PitchDetector.forFloat32Array(PITCH_FRAME_SIZE);
-  detector.minVolumeDecibels = -42;
+  // 构建 Mid 与 Side 通道
+  const hasStereo = channels.length >= 2 && channels[1]!.length > 0;
+  let midRaw: Float32Array;
+  let sideRaw: Float32Array | undefined;
+  if (hasStereo) {
+    const left = channels[0]!;
+    const right = channels[1]!;
+    const len = Math.min(left.length, right.length);
+    midRaw = new Float32Array(len);
+    sideRaw = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      const l = left[i]!;
+      const r = right[i]!;
+      midRaw[i] = (l + r) * 0.5;
+      sideRaw[i] = (l - r) * 0.5;
+    }
+  } else {
+    midRaw = first;
+  }
 
+  // 采样率 >= 32kHz 时降采样 2x：2048 点 FFT 即可获得 ~10.7Hz 高频谱分辨率且速度提升 2.5 倍以上
+  let fs = sampleRate;
+  let mid = midRaw;
+  let side = sideRaw;
+  if (sampleRate >= 32_000) {
+    mid = decimate2x(midRaw);
+    side = sideRaw ? decimate2x(sideRaw) : undefined;
+    fs = sampleRate / 2;
+  }
+
+  const fftSize = 2048;
+  const hopSize = 256; // ~11.6ms @ 22050Hz
+  if (mid.length < fftSize) {
+    return { timesUs: new Float64Array(0), freqsHz: new Float32Array(0), clarities: new Float32Array(0) };
+  }
+
+  const frameCount = Math.floor((mid.length - fftSize) / hopSize) + 1;
+  const halfBins = fftSize >> 1;
+  const binHz = fs / fftSize;
+
+  // 预计算 20 音分步进（每半音 5 格）的对数音高网格与谐波查表
+  const binsPerSemitone = 5;
+  const semitoneSpan = 12 * Math.log2(PITCH_MAX_HZ / PITCH_MIN_HZ);
+  const pitchBins = Math.floor(semitoneSpan * binsPerSemitone) + 1;
+  const pitchFreqs = new Float32Array(pitchBins);
+  const registerPrior = new Float32Array(pitchBins);
+
+  const numHarmonics = 6;
+  const harmonicWeights = [1.0, 0.82, 0.67, 0.54, 0.43, 0.34];
+  const maxBinUsed = Math.min(halfBins - 2, Math.ceil(4800 / binHz));
+  const minVocalBin = Math.max(1, Math.floor(PITCH_MIN_HZ / binHz));
+
+  // 预计算每个音高候选格对应的谐波 FFT bin（整数位置 + 线性插值权重）
+  const harmBinIdx = new Int32Array(pitchBins * numHarmonics);
+  const harmBinFrac = new Float32Array(pitchBins * numHarmonics);
+  const subMidIdx = new Int32Array(pitchBins * 3); // 1.5f, 2.5f, 3.5f 半谐波抑制位置
+
+  for (let p = 0; p < pitchBins; p++) {
+    const f0 = PITCH_MIN_HZ * Math.pow(2, p / (12 * binsPerSemitone));
+    pitchFreqs[p] = f0;
+    // 温和的人声舒适音域先验（中心 ~280Hz，避免极低频轰鸣与极高频泛音抢占）
+    const octFromCenter = Math.log2(f0 / 280);
+    registerPrior[p] = 0.86 + 0.14 * Math.exp(-0.35 * octFromCenter * octFromCenter);
+
+    for (let h = 0; h < numHarmonics; h++) {
+      const exactBin = (f0 * (h + 1)) / binHz;
+      const idx = Math.floor(exactBin);
+      const pos = p * numHarmonics + h;
+      if (idx >= 1 && idx + 1 <= maxBinUsed) {
+        harmBinIdx[pos] = idx;
+        harmBinFrac[pos] = exactBin - idx;
+      } else {
+        harmBinIdx[pos] = -1;
+      }
+    }
+    for (let s = 0; s < 3; s++) {
+      const exactBin = (f0 * (s + 1.5)) / binHz;
+      const idx = Math.round(exactBin);
+      subMidIdx[p * 3 + s] = idx >= 1 && idx <= maxBinUsed ? idx : -1;
+    }
+  }
+
+  const fft = new FFT(fftSize);
+  const midSpec = fft.createComplexArray() as number[];
+  const sideSpec = side ? (fft.createComplexArray() as number[]) : undefined;
+  const frameMid = new Float32Array(fftSize);
+  const frameSide = side ? new Float32Array(fftSize) : undefined;
+  const window = computeHannWindow(fftSize);
+
+  const mag = new Float32Array(maxBinUsed + 2);
+  const enhanced = new Float32Array(maxBinUsed + 2);
+  const prefix = new Float32Array(maxBinUsed + 3);
+  const salience = new Float32Array(pitchBins);
+
+  // 每帧保留 Top-K 局部显著峰供稀疏 Viterbi 追踪
+  const MAX_PEAKS = 7;
+  const framePeaks: PitchPeakCandidate[][] = new Array(frameCount);
+  const frameTimesUs = new Float64Array(frameCount);
+
+  for (let f = 0; f < frameCount; f++) {
+    const start = f * hopSize;
+    frameTimesUs[f] = Math.round(((start + (fftSize >> 1)) / fs) * 1_000_000);
+
+    // 帧能量门限：跳过接近静音的片段
+    let energy = 0;
+    for (let i = 0; i < fftSize; i++) {
+      const sample = mid[start + i]!;
+      energy += sample * sample;
+      frameMid[i] = sample * window[i]!;
+    }
+    const rms = Math.sqrt(energy / fftSize);
+    if (rms < 0.006) {
+      framePeaks[f] = [];
+      continue;
+    }
+
+    fft.realTransform(midSpec, frameMid as unknown as number[]);
+    if (side && frameSide && sideSpec) {
+      for (let i = 0; i < fftSize; i++) {
+        frameSide[i] = side[start + i]! * window[i]!;
+      }
+      fft.realTransform(sideSpec, frameSide as unknown as number[]);
+    }
+
+    // 1. 频域中置软掩蔽（保留同相居中人声，压低立体声伴奏/混响）
+    let maxVocalMag = 0;
+    for (let k = minVocalBin; k <= maxBinUsed + 1; k++) {
+      const mMag = Math.hypot(midSpec[k * 2]!, midSpec[k * 2 + 1]!);
+      let vMag = mMag;
+      if (sideSpec) {
+        const sMag = Math.hypot(sideSpec[k * 2]!, sideSpec[k * 2 + 1]!);
+        const mask = Math.max(0, 1 - (1.25 * sMag) / (mMag + 1e-9));
+        vMag = mMag * Math.pow(mask, 1.35);
+      }
+      // 柔和的频段加权（衰减 < 85Hz 超低频与 > 4200Hz 齿音/镲片）
+      const hz = k * binHz;
+      if (hz < 95) vMag *= Math.max(0, (hz - 65) / 30);
+      else if (hz > 3800) vMag *= Math.max(0.2, 1 - (hz - 3800) / 1500);
+      // 压缩动态范围（类似 Melodia 对数/幂次压缩，让高次谐波不被单一低频主导）
+      const compressed = Math.sqrt(vMag);
+      mag[k] = compressed;
+      if (compressed > maxVocalMag) maxVocalMag = compressed;
+    }
+
+    if (maxVocalMag < 1e-4) {
+      framePeaks[f] = [];
+      continue;
+    }
+
+    // 2. 局部频谱均值抑制（去宽带打击乐/伴奏噪底，突出尖锐谐波峰）
+    prefix[0] = 0;
+    for (let k = 0; k <= maxBinUsed + 1; k++) {
+      prefix[k + 1] = prefix[k]! + mag[k]!;
+    }
+    const smoothRadius = 6;
+    let totalEnhanced = 0;
+    for (let k = minVocalBin; k <= maxBinUsed; k++) {
+      const lo = Math.max(minVocalBin, k - smoothRadius);
+      const hi = Math.min(maxBinUsed, k + smoothRadius);
+      const localMean = (prefix[hi + 1]! - prefix[lo]!) / (hi - lo + 1);
+      const eVal = Math.max(0, mag[k]! - 0.58 * localMean);
+      enhanced[k] = eVal;
+      totalEnhanced += eVal;
+    }
+
+    if (totalEnhanced < 1e-4) {
+      framePeaks[f] = [];
+      continue;
+    }
+
+    // 3. 计算对数音高网格上的多谐波显著度
+    let frameMaxSalience = 0;
+    let frameSalienceSum = 0;
+    for (let p = 0; p < pitchBins; p++) {
+      let sum = 0;
+      let weightTotal = 0;
+      let h1Energy = 0;
+      let h2Energy = 0;
+      for (let h = 0; h < numHarmonics; h++) {
+        const pos = p * numHarmonics + h;
+        const idx = harmBinIdx[pos]!;
+        if (idx < 0) continue;
+        const frac = harmBinFrac[pos]!;
+        const val = enhanced[idx]! * (1 - frac) + enhanced[idx + 1]! * frac;
+        const w = harmonicWeights[h]!;
+        sum += val * w;
+        weightTotal += w;
+        if (h === 0) h1Energy = val;
+        else if (h === 1) h2Energy = val;
+      }
+
+      // 基频与二次谐波不能同时接近零，避免高次泛音孤立造出假低八度
+      if (h1Energy + 0.7 * h2Energy <= maxVocalMag * 0.04) {
+        salience[p] = 0;
+        continue;
+      }
+
+      // 半谐波惩罚（1.5f / 2.5f / 3.5f 能量高说明当前更可能是真实基频的八度误判）
+      let midPenalty = 0;
+      for (let s = 0; s < 3; s++) {
+        const midIdx = subMidIdx[p * 3 + s]!;
+        if (midIdx >= 0) midPenalty += enhanced[midIdx]!;
+      }
+
+      const rawSal = Math.max(0, sum - 0.28 * midPenalty) / Math.max(1, weightTotal);
+      const weighted = rawSal * registerPrior[p]!;
+      salience[p] = weighted;
+      frameSalienceSum += weighted;
+      if (weighted > frameMaxSalience) frameMaxSalience = weighted;
+    }
+
+    if (frameMaxSalience < 1e-5) {
+      framePeaks[f] = [];
+      continue;
+    }
+
+    const meanSalience = frameSalienceSum / pitchBins;
+    // 相对突出度（区分有清晰旋律谐波 vs 纯宽带噪声/无调打击乐）
+    const peakToMean = frameMaxSalience / (meanSalience + 1e-6);
+    if (peakToMean < 2.2) {
+      framePeaks[f] = [];
+      continue;
+    }
+
+    // 拾取局部极大值（至少间隔 3 个音高格 = 60 音分），取 Top-K 并做抛物线精化
+    const peaks: PitchPeakCandidate[] = [];
+    for (let p = 1; p < pitchBins - 1; p++) {
+      const cur = salience[p]!;
+      if (cur < frameMaxSalience * 0.42) continue;
+      if (cur < salience[p - 1]! || cur < salience[p + 1]!) continue;
+
+      const leftVal = salience[p - 1]!;
+      const rightVal = salience[p + 1]!;
+      const denom = leftVal - 2 * cur + rightVal;
+      const offset = Math.abs(denom) > 1e-9 ? Math.max(-0.5, Math.min(0.5, (0.5 * (leftVal - rightVal)) / denom)) : 0;
+      const refinedBin = p + offset;
+      const refinedHz = PITCH_MIN_HZ * Math.pow(2, refinedBin / (12 * binsPerSemitone));
+
+      // 置信度结合帧内峰均比与峰相对强度，映射到 [0, 1]
+      const peakSharpness = Math.min(1, Math.max(0, (peakToMean - 2.0) / 7.0));
+      const relHeight = cur / frameMaxSalience;
+      const confidence = Math.min(1, Math.max(0, (0.35 + 0.65 * peakSharpness) * relHeight));
+
+      peaks.push({ bin: refinedBin, freqHz: refinedHz, salience: cur, confidence });
+    }
+
+    peaks.sort((a, b) => b.salience - a.salience);
+    framePeaks[f] = peaks.slice(0, MAX_PEAKS);
+  }
+
+  // 4. 稀疏峰值 Viterbi 动态规划追踪（状态 0 = 无声/未发声，状态 1..k = 第 k 个音高候选峰）
+  const prevChoice: Int8Array[] = new Array(frameCount);
+  let prevScores = new Float64Array(1);
+  prevScores[0] = 0;
+
+  // 滞回参数：开启/关闭发声的切换代价与无声基线分
+  const UNVOICED_BASE_SCORE = 0.44;
+  const SWITCH_PENALTY = 0.18;
+
+  for (let f = 0; f < frameCount; f++) {
+    const curPeaks = framePeaks[f]!;
+    const prevPeaks = f > 0 ? framePeaks[f - 1]! : [];
+    const curStates = curPeaks.length + 1;
+    const prevStates = prevPeaks.length + 1;
+    const curScores = new Float64Array(curStates);
+    const backPtr = new Int8Array(curStates);
+
+    // 状态 0：无声
+    let bestUnvoiced = -Infinity;
+    let bestUnvoicedPrev = 0;
+    for (let ps = 0; ps < prevStates; ps++) {
+      const trans = ps === 0 ? 0 : -SWITCH_PENALTY;
+      const score = prevScores[ps]! + trans + UNVOICED_BASE_SCORE;
+      if (score > bestUnvoiced) {
+        bestUnvoiced = score;
+        bestUnvoicedPrev = ps;
+      }
+    }
+    curScores[0] = bestUnvoiced;
+    backPtr[0] = bestUnvoicedPrev;
+
+    // 状态 1..K：发声候选音高
+    for (let ci = 0; ci < curPeaks.length; ci++) {
+      const cand = curPeaks[ci]!;
+      const emit = cand.confidence;
+      let bestScore = -Infinity;
+      let bestPrev = 0;
+
+      for (let ps = 0; ps < prevStates; ps++) {
+        let trans = 0;
+        if (ps === 0) {
+          trans = -SWITCH_PENALTY;
+        } else {
+          const prevCand = prevPeaks[ps - 1]!;
+          const semitoneDiff = Math.abs(cand.bin - prevCand.bin) / binsPerSemitone;
+          if (semitoneDiff <= 1.2) {
+            trans = -0.025 * semitoneDiff;
+          } else if (semitoneDiff <= 4.0) {
+            trans = -0.03 - 0.065 * (semitoneDiff - 1.2);
+          } else {
+            // 抑制八度误跳，同时允许跨音节的大音程真实跳进
+            const nearOctave = Math.abs(semitoneDiff - 12) < 1.2;
+            trans = -0.22 - Math.min(0.45, 0.045 * (semitoneDiff - 4.0)) - (nearOctave ? 0.25 : 0);
+          }
+        }
+        const score = prevScores[ps]! + trans + emit;
+        if (score > bestScore) {
+          bestScore = score;
+          bestPrev = ps;
+        }
+      }
+      curScores[ci + 1] = bestScore;
+      backPtr[ci + 1] = bestPrev;
+    }
+
+    // 防止长音频得分累加溢出：每帧减去最大值做相对归一化
+    let maxScore = -Infinity;
+    for (let s = 0; s < curStates; s++) {
+      if (curScores[s]! > maxScore) maxScore = curScores[s]!;
+    }
+    for (let s = 0; s < curStates; s++) {
+      curScores[s] = curScores[s]! - maxScore;
+    }
+
+    prevChoice[f] = backPtr;
+    prevScores = curScores;
+  }
+
+  // 回溯最优路径
+  const bestState = new Int8Array(frameCount);
+  let lastBest = 0;
+  let lastBestScore = -Infinity;
+  for (let s = 0; s < prevScores.length; s++) {
+    if (prevScores[s]! > lastBestScore) {
+      lastBestScore = prevScores[s]!;
+      lastBest = s;
+    }
+  }
+  bestState[frameCount - 1] = lastBest;
+  for (let f = frameCount - 1; f > 0; f--) {
+    bestState[f - 1] = prevChoice[f]![bestState[f]!]!;
+  }
+
+  // 5. 提取原始轨迹并剔除过短孤立噪点（< 4 帧 ≈ 46ms）
+  const rawFreqs = new Float32Array(frameCount);
+  const rawConf = new Float32Array(frameCount);
+  for (let f = 0; f < frameCount; f++) {
+    const st = bestState[f]!;
+    if (st > 0) {
+      const peak = framePeaks[f]![st - 1]!;
+      rawFreqs[f] = peak.freqHz;
+      rawConf[f] = peak.confidence;
+    }
+  }
+
+  const MIN_VOICED_FRAMES = 4;
+  let runStart = -1;
+  for (let f = 0; f <= frameCount; f++) {
+    const voiced = f < frameCount && rawFreqs[f]! > 0;
+    if (voiced && runStart < 0) {
+      runStart = f;
+    } else if (!voiced && runStart >= 0) {
+      if (f - runStart < MIN_VOICED_FRAMES) {
+        for (let k = runStart; k < f; k++) {
+          rawFreqs[k] = 0;
+          rawConf[k] = 0;
+        }
+      }
+      runStart = -1;
+    }
+  }
+
+  // 6. 对连续同音高段做温和的 3 点加权平滑（保留颤音，消除单帧微小毛刺）
   const times: number[] = [];
   const freqs: number[] = [];
   const clarities: number[] = [];
-  const frame = new Float32Array(PITCH_FRAME_SIZE);
-
-  for (let start = 0; start + PITCH_FRAME_SIZE <= vocalMono.length; start += PITCH_HOP_SIZE) {
-    frame.set(vocalMono.subarray(start, start + PITCH_FRAME_SIZE));
-    const [pitchHz, clarity] = detector.findPitch(frame, sampleRate);
-    if (clarity >= PITCH_MIN_CLARITY && pitchHz >= PITCH_MIN_HZ && pitchHz <= PITCH_MAX_HZ) {
-      const centerSample = start + (PITCH_FRAME_SIZE >> 1);
-      times.push(Math.round((centerSample / sampleRate) * 1_000_000));
-      freqs.push(pitchHz);
-      clarities.push(clarity);
+  for (let f = 0; f < frameCount; f++) {
+    const cur = rawFreqs[f]!;
+    if (cur <= 0) continue;
+    let smoothed = cur;
+    const prev = f > 0 ? rawFreqs[f - 1]! : 0;
+    const next = f + 1 < frameCount ? rawFreqs[f + 1]! : 0;
+    if (prev > 0 && next > 0) {
+      const diffPrev = Math.abs(12 * Math.log2(cur / prev));
+      const diffNext = Math.abs(12 * Math.log2(next / cur));
+      if (diffPrev < 2.5 && diffNext < 2.5) {
+        // 对数域加权平滑（音高视觉更自然）
+        smoothed = Math.pow(prev, 0.22) * Math.pow(cur, 0.56) * Math.pow(next, 0.22);
+      }
     }
+    times.push(frameTimesUs[f]!);
+    freqs.push(smoothed);
+    clarities.push(rawConf[f]!);
   }
 
   return {

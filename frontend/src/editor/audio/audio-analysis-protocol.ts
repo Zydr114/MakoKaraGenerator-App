@@ -14,9 +14,9 @@ export const SPECTROGRAM_STORAGE_MAX_DB = 0;
 
 export const PITCH_FRAME_SIZE = 2048;
 export const PITCH_HOP_SIZE = 512;
-export const PITCH_MIN_HZ = 70;
-export const PITCH_MAX_HZ = 1200;
-export const PITCH_MIN_CLARITY = 0.85;
+export const PITCH_MIN_HZ = 80;
+export const PITCH_MAX_HZ = 1100;
+export const PITCH_MIN_CLARITY = 0.45;
 
 export type AudioAnalysisSource = 'mix' | 'vocal';
 

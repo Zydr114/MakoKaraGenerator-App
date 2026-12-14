@@ -8,6 +8,7 @@ import { area, curveMonotoneX, line } from 'd3-shape';
 import type { LyricBeatTarget } from '../../protocol';
 import { freqToMelNorm, type WorldAlignedWaveform } from '../audio/audio-analysis-dsp';
 import type { AudioAnalysisEngine } from '../audio/audio-analysis-engine';
+import { PITCH_MAX_HZ, PITCH_MIN_HZ } from '../audio/audio-analysis-protocol';
 import { isTimed, type EditorLine, type Selection } from '../model/lyrics';
 import type { PeakSource } from '../model/peaks';
 import { rubyBandSelected, type RubyBand } from '../model/ruby-segments';
@@ -572,42 +573,65 @@ function drawPitchContour(
 
   const vpStart = viewport.startUs;
   const vpEnd = endUs(viewport);
-  const { timesUs, freqsHz } = contour;
+  const { timesUs, freqsHz, clarities } = contour;
+
+  // 按时间缺口（>90ms）或音乐音程大跳（>5 半音）切分成连续乐句段，避免高音区线性 Hz 误断
+  interface PitchPoint {
+    x: number;
+    y: number;
+    conf: number;
+  }
+  const segments: PitchPoint[][] = [];
+  let current: PitchPoint[] = [];
+  let prevTime = -Infinity;
+  let prevFreq = 0;
+
+  for (let i = 0; i < timesUs.length; i++) {
+    const t = timesUs[i]!;
+    if (t < vpStart - 90_000) continue;
+    if (t > vpEnd + 90_000) break;
+    const f = freqsHz[i]!;
+    const conf = clarities[i] ?? 0.8;
+    const x = xOf(viewport, t);
+    const norm = freqToMelNorm(f, PITCH_MIN_HZ, PITCH_MAX_HZ);
+    const y = top + (1 - norm) * (height - 8) + 4;
+    const semitoneJump = prevFreq > 0 ? Math.abs(12 * Math.log2(f / prevFreq)) : 0;
+    const gap = t - prevTime > 90_000 || semitoneJump > 5.0;
+    if (gap && current.length > 0) {
+      segments.push(current);
+      current = [];
+    }
+    current.push({ x, y, conf });
+    prevTime = t;
+    prevFreq = f;
+  }
+  if (current.length > 0) segments.push(current);
+  if (segments.length === 0) return;
 
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  const drawSegments = (strokeStyle: string, lineWidth: number) => {
+  const drawPass = (strokeStyle: string, lineWidth: number, baseAlpha: number) => {
     ctx.strokeStyle = strokeStyle;
     ctx.lineWidth = lineWidth;
-    ctx.beginPath();
-    let inSegment = false;
-    let prevTime = -Infinity;
-    let prevFreq = 0;
-    for (let i = 0; i < timesUs.length; i++) {
-      const t = timesUs[i]!;
-      if (t < vpStart - 50_000) continue;
-      if (t > vpEnd + 50_000) break;
-      const f = freqsHz[i]!;
-      const x = xOf(viewport, t);
-      const norm = freqToMelNorm(f, 70, 1200);
-      const y = top + (1 - norm) * (height - 8) + 4;
-      const gap = t - prevTime > 65_000 || Math.abs(f - prevFreq) > 130;
-      if (!inSegment || gap) {
-        ctx.moveTo(x, y);
-        inSegment = true;
-      } else {
-        ctx.lineTo(x, y);
+    for (const seg of segments) {
+      if (seg.length < 2) continue;
+      let avgConf = 0;
+      for (const pt of seg) avgConf += pt.conf;
+      avgConf /= seg.length;
+      ctx.globalAlpha = baseAlpha * Math.min(1, Math.max(0.42, 0.35 + 0.7 * avgConf));
+      ctx.beginPath();
+      ctx.moveTo(seg[0]!.x, seg[0]!.y);
+      for (let i = 1; i < seg.length; i++) {
+        ctx.lineTo(seg[i]!.x, seg[i]!.y);
       }
-      prevTime = t;
-      prevFreq = f;
+      ctx.stroke();
     }
-    ctx.stroke();
   };
 
-  drawSegments(palette.pitchGlow, 4.5);
-  drawSegments(palette.pitchStroke, 1.8);
+  drawPass(palette.pitchGlow, 4.5, 1);
+  drawPass(palette.pitchStroke, 2.0, 1);
   ctx.restore();
 }
 

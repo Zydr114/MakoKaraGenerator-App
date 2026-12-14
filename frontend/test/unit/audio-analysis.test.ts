@@ -161,13 +161,60 @@ describe('声学分析 DSP 核心算法', () => {
     expect(hasNear(1_200_000)).toBe(true);
   });
 
-  it('F0 人声音高提取准确识别 440Hz 基频', () => {
-    const a4 = sineWave(440, 0.3, sampleRate, 0.7);
+  it('F0 人声音高提取准确识别 440Hz 基频、140Hz 低音男声及带立体声伴奏的连续主旋律', () => {
+    // 1. 纯净 440Hz A4
+    const a4 = sineWave(440, 0.35, sampleRate, 0.7);
     const contour = computePitchContour(a4, sampleRate);
-    expect(contour.timesUs.length).toBeGreaterThan(5);
+    expect(contour.timesUs.length).toBeGreaterThan(10);
     const mid = Math.floor(contour.freqsHz.length / 2);
     expect(Math.abs(contour.freqsHz[mid]! - 440)).toBeLessThan(3);
-    expect(contour.clarities[mid]!).toBeGreaterThanOrEqual(0.85);
+    expect(contour.clarities[mid]!).toBeGreaterThan(0.6);
+
+    // 2. 低音男声谐波（140Hz，以前会被 250Hz 高通切掉基频）
+    const maleLen = Math.round(0.4 * sampleRate);
+    const male = new Float32Array(maleLen);
+    for (let i = 0; i < maleLen; i++) {
+      const t = i / sampleRate;
+      male[i] =
+        0.45 * Math.sin(2 * Math.PI * 140 * t) +
+        0.3 * Math.sin(2 * Math.PI * 280 * t) +
+        0.18 * Math.sin(2 * Math.PI * 420 * t) +
+        0.1 * Math.sin(2 * Math.PI * 560 * t);
+    }
+    const maleContour = computePitchContour(male, sampleRate);
+    expect(maleContour.freqsHz.length).toBeGreaterThan(10);
+    const maleMid = Math.floor(maleContour.freqsHz.length / 2);
+    expect(Math.abs(maleContour.freqsHz[maleMid]! - 140)).toBeLessThan(4);
+
+    // 3. 立体声带伴奏混音：居中人声旋律（前 0.5s 330Hz → 后 0.5s 440Hz）+ 强声像偏置伴奏和弦
+    const mixLen = sampleRate;
+    const left = new Float32Array(mixLen);
+    const right = new Float32Array(mixLen);
+    for (let i = 0; i < mixLen; i++) {
+      const t = i / sampleRate;
+      const f0 = t < 0.5 ? 330 : 440;
+      const vocalSig =
+        0.35 * Math.sin(2 * Math.PI * f0 * t) +
+        0.24 * Math.sin(2 * Math.PI * f0 * 2 * t) +
+        0.16 * Math.sin(2 * Math.PI * f0 * 3 * t) +
+        0.1 * Math.sin(2 * Math.PI * f0 * 4 * t);
+      // 左声道重伴奏（261.6Hz + 523.2Hz）与右声道重伴奏（196Hz + 392Hz）
+      const leftAccomp = 0.35 * Math.sin(2 * Math.PI * 261.63 * t) + 0.25 * Math.sin(2 * Math.PI * 523.25 * t);
+      const rightAccomp = 0.35 * Math.sin(2 * Math.PI * 196 * t) + 0.25 * Math.sin(2 * Math.PI * 392 * t);
+      left[i] = vocalSig + leftAccomp;
+      right[i] = vocalSig + rightAccomp;
+    }
+    const mixContour = computePitchContour([left, right], sampleRate);
+    // 1 秒混音应产出大量连续有效帧（而非零星断续）
+    expect(mixContour.timesUs.length).toBeGreaterThan(50);
+
+    const firstHalf = Array.from(mixContour.freqsHz).filter((_, idx) => mixContour.timesUs[idx]! > 150_000 && mixContour.timesUs[idx]! < 420_000);
+    const secondHalf = Array.from(mixContour.freqsHz).filter((_, idx) => mixContour.timesUs[idx]! > 580_000 && mixContour.timesUs[idx]! < 880_000);
+    expect(firstHalf.length).toBeGreaterThan(15);
+    expect(secondHalf.length).toBeGreaterThan(15);
+    const median = (arr: number[]) => [...arr].sort((a, b) => a - b)[Math.floor(arr.length / 2)]!;
+    expect(Math.abs(median(firstHalf) - 330)).toBeLessThan(6);
+    expect(Math.abs(median(secondHalf) - 440)).toBeLessThan(6);
   });
 });
 

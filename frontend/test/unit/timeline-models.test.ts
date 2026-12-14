@@ -35,6 +35,7 @@ import {
   setFixedPlayheadEnabled,
   shouldAutoScrollFixedPlayhead,
 } from '../../src/editor/model/timeline-playhead';
+import { advanceTimelineSelectionFollow, type TimelineSelectionFollowState } from '../../src/editor/model/timeline-selection-follow';
 import { DEFAULT_TIMELINE_PREFERENCES, parseTimelinePreferences } from '../../src/editor/timeline/timeline-preferences';
 
 describe('时间轴几何扩展与吸附', () => {
@@ -146,6 +147,31 @@ describe('固定播放头状态机', () => {
     // 关闭固定播放头
     state = setFixedPlayheadEnabled(state, false);
     expect(state.mode).toBe('off');
+  });
+});
+
+describe('时间轴选中项自动跟随', () => {
+  it('忽略启动默认选择，只跟随后续选择变化，并在播放结束后补做跟随', () => {
+    let state: TimelineSelectionFollowState = { initialized: false };
+
+    let result = advanceTimelineSelectionFollow(state, undefined, false);
+    state = result.state;
+    expect(result.shouldFollow).toBe(false);
+
+    result = advanceTimelineSelectionFollow(state, '["line-1","token-1",null]', false);
+    state = result.state;
+    expect(result.shouldFollow).toBe(false);
+
+    result = advanceTimelineSelectionFollow(state, '["line-1","token-1",null]', false);
+    state = result.state;
+    expect(result.shouldFollow).toBe(false);
+
+    result = advanceTimelineSelectionFollow(state, '["line-2","token-2",null]', true);
+    state = result.state;
+    expect(result.shouldFollow).toBe(false);
+
+    result = advanceTimelineSelectionFollow(state, '["line-2","token-2",null]', false);
+    expect(result.shouldFollow).toBe(true);
   });
 });
 

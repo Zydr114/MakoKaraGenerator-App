@@ -22,6 +22,7 @@ import {
   type Viewport,
 } from '../model/timeline';
 import { computeOverlayStageGeometry } from '../model/timeline-overlay-layout';
+import { advanceTimelineSelectionFollow, type TimelineSelectionFollowState } from '../model/timeline-selection-follow';
 import {
   applyPlayheadViewport,
   createPlayheadFollowState,
@@ -137,6 +138,7 @@ export function Timeline(props: {
   });
   const [playheadUs, setPlayheadUs] = useState(() => props.audio.playheadUs());
   const [analysisVersion, setAnalysisVersion] = useState(0);
+  const selectionFollowRef = useRef<TimelineSelectionFollowState>({ initialized: false });
 
   const spectrogramBackdrop = prefs.viewMode === 'spectrogram' || prefs.viewMode === 'overlay';
   const [palette, setPalette] = useState<TimelinePalette>(() => readTimelinePalette(spectrogramBackdrop));
@@ -248,11 +250,26 @@ export function Timeline(props: {
     [rubyShown, props.tracks?.length, stageTargetTotalHeight],
   );
 
-  // 选中元素变化且暂停时，若超出当前视口则温和滚入视野
+  // 首次默认选择不移动视口；之后选中目标变化且暂停时，才将目标温和滚入视野。
   useEffect(() => {
+    const selectionKey = props.selection
+      ? JSON.stringify([props.selection.lineId, props.selection.tokenId ?? null, props.selection.segmentId ?? null])
+      : undefined;
+    const transition = advanceTimelineSelectionFollow(
+      selectionFollowRef.current,
+      selectionKey,
+      props.audio.playing,
+    );
+    if (!transition.shouldFollow) {
+      selectionFollowRef.current = transition.state;
+      return;
+    }
+
     if (props.audio.playing || !props.selection) return;
     const { lineId, tokenId, segmentId } = props.selection;
     const line = props.lines.find((l) => l.id === lineId);
+    if (!line) return;
+    selectionFollowRef.current = transition.state;
     const segment = segmentId
       ? ruby.find((b) => b.lineId === lineId && b.tokenId === tokenId && b.segmentId === segmentId)
       : undefined;
@@ -265,7 +282,7 @@ export function Timeline(props: {
     const next = clampStart(follow(vp, start, 0.15), durationRef.current);
     viewportRef.current = next;
     setViewport(next);
-  }, [props.selection, props.lines, props.followSpans, props.audio, ruby]);
+  }, [props.selection, props.lines, props.followSpans, props.audio, audioState.playing, ruby]);
 
   const handleViewportChange = useCallback(
     (next: Viewport, manualBrowse: boolean) => {

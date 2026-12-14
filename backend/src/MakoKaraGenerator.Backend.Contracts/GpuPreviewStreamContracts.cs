@@ -12,13 +12,13 @@ public sealed record GpuPreviewTemplateSourceDto(
 
 /// <summary>创建固定来源 GPU 预览流；客户端必须拥有来源。Source 与 TemplateSource 严格二选一。</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record GpuPreviewStreamCreateRequest(PreviewSourceDto? Source, PreviewSizeDto Size,
-    PreviewAlphaMode AlphaMode, string Api, string ConsumerId, RequestMetadataDto? Metadata = null,
-    GpuPreviewTemplateSourceDto? TemplateSource = null);
+public sealed record GpuPreviewStreamCreateRequest(PreviewSizeDto Size,
+    PreviewAlphaMode AlphaMode, string Api, string ConsumerId, PreviewSourceDto? Source = null,
+    RequestMetadataDto? Metadata = null, GpuPreviewTemplateSourceDto? TemplateSource = null);
 
 /// <summary>以精确流修订替换固定来源。Source 与 TemplateSource 严格二选一。</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record GpuPreviewStreamReplaceRequest(string ExpectedStreamRevision, PreviewSourceDto? Source,
+public sealed record GpuPreviewStreamReplaceRequest(string ExpectedStreamRevision, PreviewSourceDto? Source = null,
     RequestMetadataDto? Metadata = null, GpuPreviewTemplateSourceDto? TemplateSource = null);
 
 /// <summary>以精确流修订更改输出尺寸。</summary>

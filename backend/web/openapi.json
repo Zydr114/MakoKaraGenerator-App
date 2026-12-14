@@ -19966,16 +19966,6 @@
       "GpuPreviewStreamCreateRequest": {
         "type": "object",
         "properties": {
-          "source": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PreviewSourceDtoInput"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "size": {
             "$ref": "#/components/schemas/GpuPreviewSizeInput"
           },
@@ -19992,6 +19982,16 @@
           "consumerId": {
             "type": "string",
             "pattern": "^[0-9a-f]{32}$"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreviewSourceDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "metadata": {
             "$ref": "#/components/schemas/RequestMetadataDtoInput"

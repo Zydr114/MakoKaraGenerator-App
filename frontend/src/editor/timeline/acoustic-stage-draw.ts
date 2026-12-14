@@ -1,0 +1,1142 @@
+// 覆盖式声学舞台 Canvas 绘制原语：
+// - d3-shape 单调三次曲线双层波形（Peak 外层 + RMS 内芯）与高倍放大真实 PCM 曲线
+// - 高清多尺度分块 STFT 频谱渲染（全曲概览 + 10s 高精 Tile）
+// - 声学辅助层：瞬态 Onset 线、F0 人声音高轮廓
+// - M3 边缘胶囊（22px 行顶条 / 18px 注音带 / 26px Token 胶囊）+ 全高轻透染色 + 贯穿切分线 + 悬停 Pill 抓手
+
+import { area, curveMonotoneX, line } from 'd3-shape';
+import type { LyricBeatTarget } from '../../protocol';
+import { freqToMelNorm } from '../audio/audio-analysis-dsp';
+import type { AudioAnalysisEngine } from '../audio/audio-analysis-engine';
+import { isTimed, type EditorLine, type Selection } from '../model/lyrics';
+import type { PeakSource } from '../model/peaks';
+import { rubyBandSelected, type RubyBand } from '../model/ruby-segments';
+import { formatTime, frameDurationUs, type FrameRate } from '../model/time';
+import { endUs, tickStepUs, ticks, xOf, type Viewport } from '../model/timeline';
+import type { OverlayStageGeometry } from '../model/timeline-overlay-layout';
+import type { TimelinePalette } from './timeline-palette';
+import type { TimelinePreferences } from './timeline-preferences';
+
+/** 编排/外观页片段轨色块（与 Timeline.tsx 保持一致）。 */
+export interface StageBand {
+  id: string;
+  startUs: number;
+  endUs: number;
+  label: string;
+  color: number;
+  selected: boolean;
+  dim?: boolean;
+}
+
+export interface StageClipTrack {
+  id: string;
+  empty: string;
+  bands: readonly StageBand[];
+}
+
+export interface DragVisualState {
+  mode: 'lineEdge' | 'lineShift' | 'tokenEdge' | 'rubyEdge' | 'scrub' | 'box' | 'pan';
+  /** 正在拖动的边界时间或整行平移量（微秒）。 */
+  currentUs: number;
+  originUs: number;
+  deltaUs: number;
+  snappedTo: 'none' | 'frame' | 'onset';
+  /** 整行平移时目标行 ID。 */
+  shiftLineId?: string | undefined;
+  /** 边界拖动时按 ID 覆写的临时时间范围。 */
+  overrides: ReadonlyMap<string, { startUs: number; endUs: number }>;
+  /** 只读框选的起止像素 X。 */
+  boxStartX?: number | undefined;
+  boxCurrentX?: number | undefined;
+  /** 当前指针屏幕坐标（用于跟随读数气泡）。 */
+  pointerX: number;
+  pointerY: number;
+}
+
+export interface HoverVisualState {
+  x: number;
+  y: number;
+  /** 若悬停在 Token/Line/Ruby 切分边界上，记录其时间与所在区域以绘 M3 Pill 抓手。 */
+  cutEdge?: {
+    us: number;
+    bandTop: number;
+    bandBottom: number;
+    inCore: boolean;
+  } | undefined;
+}
+
+interface WaveEnvelopePoint {
+  x: number;
+  yTop: number;
+  yBottom: number;
+}
+
+const PCM_ZOOM_THRESHOLD_SAMPLES_PER_PX = 2.5;
+
+function font(palette: TimelinePalette, px: number, weight = 400): string {
+  return `${weight} ${px}px ${palette.fontFamily}`;
+}
+
+export function roundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const width = Math.max(0, w);
+  const height = Math.max(0, h);
+  const radius = Math.min(r, width / 2, height / 2);
+  ctx.beginPath();
+  if (radius <= 0.5) {
+    ctx.rect(x, y, width, height);
+    return;
+  }
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + width - radius, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+  ctx.lineTo(x + width, y + height - radius);
+  ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+  ctx.lineTo(x + radius, y + height);
+  ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+function drawClippedLabel(
+  ctx: CanvasRenderingContext2D,
+  palette: TimelinePalette,
+  text: string,
+  x0: number,
+  x1: number,
+  centerY: number,
+  color: string,
+  px = 11.5,
+  weight = 500,
+): void {
+  const avail = x1 - x0 - 8;
+  if (avail < 8 || !text) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0 + 4, centerY - px, avail, px * 2);
+  ctx.clip();
+  ctx.fillStyle = color;
+  ctx.font = font(palette, px, weight);
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x0 + 5, centerY + 0.5);
+  ctx.restore();
+}
+
+function drawSpectrogramRegion(
+  ctx: CanvasRenderingContext2D,
+  viewport: Viewport,
+  top: number,
+  height: number,
+  analysis: AudioAnalysisEngine | undefined,
+  prefs: TimelinePreferences,
+): void {
+  const width = viewport.widthPx;
+  ctx.save();
+  ctx.fillStyle = 'rgb(14, 12, 20)';
+  ctx.fillRect(0, top, width, height);
+
+  if (!analysis || height <= 2) {
+    ctx.restore();
+    return;
+  }
+
+  const vpEndUs = endUs(viewport);
+  const { overview, tiles } = analysis.getSpectrogramRenderables(
+    viewport.startUs,
+    vpEndUs,
+    prefs.colorMap,
+    prefs.spectrogramMinDb,
+    prefs.spectrogramMaxDb,
+  );
+
+  ctx.imageSmoothingEnabled = true;
+
+  if (overview && overview.endUs > overview.startUs) {
+    const ox0 = xOf(viewport, overview.startUs);
+    const ox1 = xOf(viewport, overview.endUs);
+    if (ox1 > 0 && ox0 < width) {
+      ctx.drawImage(overview.image, ox0, top, ox1 - ox0, height);
+    }
+  }
+
+  for (const tile of tiles) {
+    if (tile.endUs <= tile.startUs) continue;
+    const tx0 = xOf(viewport, tile.startUs);
+    const tx1 = xOf(viewport, tile.endUs);
+    if (tx1 <= 0 || tx0 >= width) continue;
+    ctx.drawImage(tile.image, tx0, top, tx1 - tx0, height);
+  }
+
+  ctx.restore();
+}
+
+function drawEnvelopeSegment(
+  ctx: CanvasRenderingContext2D,
+  points: readonly WaveEnvelopePoint[],
+  fillStyle: string | CanvasGradient,
+  strokeStyle?: string,
+): void {
+  if (points.length === 0) return;
+  const gen = area<WaveEnvelopePoint>()
+    .x((d) => d.x)
+    .y0((d) => d.yTop)
+    .y1((d) => d.yBottom)
+    .curve(curveMonotoneX)
+    .context(ctx);
+
+  ctx.beginPath();
+  gen(points);
+  ctx.fillStyle = fillStyle;
+  ctx.fill();
+
+  if (strokeStyle) {
+    const topLine = line<WaveEnvelopePoint>()
+      .x((d) => d.x)
+      .y((d) => d.yTop)
+      .curve(curveMonotoneX)
+      .context(ctx);
+    const bottomLine = line<WaveEnvelopePoint>()
+      .x((d) => d.x)
+      .y((d) => d.yBottom)
+      .curve(curveMonotoneX)
+      .context(ctx);
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    topLine(points);
+    ctx.stroke();
+    ctx.beginPath();
+    bottomLine(points);
+    ctx.stroke();
+  }
+}
+
+function drawSmoothChannelColumns(
+  ctx: CanvasRenderingContext2D,
+  mins: Float32Array,
+  maxs: Float32Array,
+  rms: Float32Array | undefined,
+  centerY: number,
+  halfAmp: number,
+  width: number,
+  peakFill: string | CanvasGradient,
+  rmsFill: string | CanvasGradient | undefined,
+  overlayStroke?: string,
+): void {
+  // 每 2px 采样一列做单调三次曲线，保证丝滑同时维持极高帧率
+  const stepPx = width > 700 ? 2 : 1;
+  let peakSeg: WaveEnvelopePoint[] = [];
+  let rmsSeg: WaveEnvelopePoint[] = [];
+
+  const flush = () => {
+    if (peakSeg.length >= 2) {
+      drawEnvelopeSegment(ctx, peakSeg, peakFill, overlayStroke);
+    } else if (peakSeg.length === 1) {
+      const p = peakSeg[0]!;
+      ctx.fillStyle = peakFill;
+      ctx.fillRect(p.x, p.yTop, 1.5, Math.max(1, p.yBottom - p.yTop));
+    }
+    if (rmsFill && rmsSeg.length >= 2) {
+      drawEnvelopeSegment(ctx, rmsSeg, rmsFill);
+    }
+    peakSeg = [];
+    rmsSeg = [];
+  };
+
+  for (let x = 0; x < mins.length; x += stepPx) {
+    const lo = mins[x]!;
+    const hi = maxs[x]!;
+    if (Number.isNaN(lo) || Number.isNaN(hi)) {
+      flush();
+      continue;
+    }
+    const yTop = centerY - Math.min(1, Math.max(-1, hi)) * halfAmp;
+    const yBottom = centerY - Math.max(-1, Math.min(1, lo)) * halfAmp;
+    const ensuredTop = Math.min(yTop, centerY - 0.5);
+    const ensuredBottom = Math.max(yBottom, centerY + 0.5);
+    peakSeg.push({ x, yTop: ensuredTop, yBottom: ensuredBottom });
+
+    if (rms && rmsFill) {
+      const r = rms[x]!;
+      if (!Number.isNaN(r)) {
+        const clampedR = Math.min(1, Math.max(0, r));
+        rmsSeg.push({
+          x,
+          yTop: centerY - clampedR * halfAmp,
+          yBottom: centerY + clampedR * halfAmp,
+        });
+      }
+    }
+  }
+  flush();
+}
+
+function drawPcmCurve(
+  ctx: CanvasRenderingContext2D,
+  samples: Float32Array,
+  startSample: number,
+  strideSamples: number,
+  sampleRate: number,
+  viewport: Viewport,
+  centerY: number,
+  halfAmp: number,
+  stroke: string | CanvasGradient,
+  showSampleDots: boolean,
+): void {
+  if (samples.length < 2 || sampleRate <= 0) return;
+  const pts: Array<{ x: number; y: number }> = [];
+  const usPerSample = 1_000_000 / sampleRate;
+
+  for (let i = 0; i < samples.length; i++) {
+    const sampleIdx = startSample + i * strideSamples;
+    const x = xOf(viewport, sampleIdx * usPerSample);
+    if (x < -12) continue;
+    if (x > viewport.widthPx + 12) break;
+    const v = Math.min(1, Math.max(-1, samples[i]!));
+    pts.push({ x, y: centerY - v * halfAmp });
+  }
+  if (pts.length < 2) return;
+
+  // 零轴参考细线
+  ctx.save();
+  ctx.strokeStyle = 'rgba(128, 136, 152, 0.22)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, centerY + 0.5);
+  ctx.lineTo(viewport.widthPx, centerY + 0.5);
+  ctx.stroke();
+
+  const curve = line<{ x: number; y: number }>()
+    .x((d) => d.x)
+    .y((d) => d.y)
+    .curve(curveMonotoneX)
+    .context(ctx);
+
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  curve(pts);
+  ctx.stroke();
+
+  if (showSampleDots && pts.length <= 260) {
+    ctx.fillStyle = stroke;
+    for (const p of pts) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawWaveformRegion(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  viewport: Viewport,
+  top: number,
+  height: number,
+  playheadUs: number,
+  peaks: PeakSource | undefined,
+  analysis: AudioAnalysisEngine | undefined,
+  prefs: TimelinePreferences,
+  palette: TimelinePalette,
+  overSpectrogram: boolean,
+): void {
+  const width = Math.ceil(viewport.widthPx);
+  if (height <= 4 || width <= 1) return;
+
+  const splitRatio = Math.min(1, Math.max(0, xOf(viewport, playheadUs) / Math.max(1, width)));
+  const makeGrad = (playedColor: string, unplayedColor: string): CanvasGradient => {
+    const grad = ctx.createLinearGradient(0, 0, width, 0);
+    grad.addColorStop(0, playedColor);
+    grad.addColorStop(splitRatio, playedColor);
+    grad.addColorStop(splitRatio, unplayedColor);
+    grad.addColorStop(1, unplayedColor);
+    return grad;
+  };
+
+  const isVocal = prefs.waveformSource === 'vocal';
+  const peakFill = overSpectrogram
+    ? palette.waveOverlayFill
+    : makeGrad(
+        isVocal ? palette.waveVocalPlayed : palette.wavePeakPlayed,
+        isVocal ? palette.waveVocal : palette.wavePeak,
+      );
+  const rmsFill = overSpectrogram
+    ? undefined
+    : prefs.showRms
+      ? makeGrad(
+          isVocal ? palette.waveVocalPlayed : palette.waveRmsPlayed,
+          isVocal ? palette.waveVocal : palette.waveRms,
+        )
+      : undefined;
+  const overlayStroke = overSpectrogram ? palette.waveOverlayStroke : undefined;
+
+  // 若高倍缩放且 Worker 就绪，无缝切换为原始 PCM 连续采样曲线
+  const info = analysis?.audioInfo;
+  const samplesPerPx = info && info.sampleRate > 0 ? (viewport.usPerPx * info.sampleRate) / 1_000_000 : Infinity;
+  if (analysis && analysis.state === 'ready' && samplesPerPx <= PCM_ZOOM_THRESHOLD_SAMPLES_PER_PX) {
+    const slice = analysis.queryPcmSlice(prefs.waveformSource, viewport.startUs, endUs(viewport), width);
+    if (slice) {
+      const stroke = overSpectrogram
+        ? palette.waveOverlayStroke
+        : makeGrad(
+            isVocal ? palette.waveVocalPlayed : palette.waveRmsPlayed,
+            isVocal ? palette.waveVocal : palette.waveRms,
+          );
+      const showDots = samplesPerPx < 0.25 && slice.strideSamples === 1;
+      if (prefs.channelMode === 'stereo' && slice.left && slice.right) {
+        const laneH = height / 2;
+        drawPcmCurve(ctx, slice.left, slice.startSample, slice.strideSamples, slice.sampleRate, viewport, top + laneH * 0.5, laneH * 0.42, stroke, showDots);
+        drawPcmCurve(ctx, slice.right, slice.startSample, slice.strideSamples, slice.sampleRate, viewport, top + laneH * 1.5, laneH * 0.42, stroke, showDots);
+      } else {
+        drawPcmCurve(ctx, slice.mono, slice.startSample, slice.strideSamples, slice.sampleRate, viewport, top + height * 0.5, height * 0.43, stroke, showDots);
+      }
+      return;
+    }
+  }
+
+  // 优先使用 Web Worker Peak+RMS 金字塔（支持人声滤波与立体声）
+  const analyzed =
+    analysis && analysis.state !== 'unavailable'
+      ? analysis.queryWaveformColumns(prefs.waveformSource, prefs.channelMode, viewport.startUs, viewport.usPerPx, width)
+      : undefined;
+
+  if (analyzed) {
+    if (prefs.channelMode === 'stereo' && analyzed.stereo) {
+      const laneH = height / 2;
+      drawSmoothChannelColumns(
+        ctx,
+        analyzed.stereo[0].min,
+        analyzed.stereo[0].max,
+        analyzed.stereo[0].rms,
+        top + laneH * 0.5,
+        laneH * 0.42,
+        width,
+        peakFill,
+        rmsFill,
+        overlayStroke,
+      );
+      drawSmoothChannelColumns(
+        ctx,
+        analyzed.stereo[1].min,
+        analyzed.stereo[1].max,
+        analyzed.stereo[1].rms,
+        top + laneH * 1.5,
+        laneH * 0.42,
+        width,
+        peakFill,
+        rmsFill,
+        overlayStroke,
+      );
+    } else {
+      drawSmoothChannelColumns(
+        ctx,
+        analyzed.mono.min,
+        analyzed.mono.max,
+        analyzed.mono.rms,
+        top + height * 0.5,
+        height * 0.43,
+        width,
+        peakFill,
+        rmsFill,
+        overlayStroke,
+      );
+    }
+    // 若同时存在后端 peaks，保持 smoke test 兼容属性
+    if (peaks && 'loadedChunks' in peaks) {
+      canvas.dataset.waveformChunks = String((peaks as { loadedChunks: number }).loadedChunks);
+    }
+    return;
+  }
+
+  // 降级链路：使用现有后端分块或主线程解码峰值，同样套用单调平滑曲线
+  if (peaks) {
+    const cols = peaks.columns(viewport.startUs, viewport.usPerPx, width);
+    if ('loadedChunks' in peaks) {
+      canvas.dataset.waveformChunks = String((peaks as { loadedChunks: number }).loadedChunks);
+    }
+    drawSmoothChannelColumns(
+      ctx,
+      cols.min,
+      cols.max,
+      undefined,
+      top + height * 0.5,
+      height * 0.43,
+      width,
+      peakFill,
+      undefined,
+      overlayStroke,
+    );
+  }
+}
+
+function drawOnsetMarkers(
+  ctx: CanvasRenderingContext2D,
+  viewport: Viewport,
+  top: number,
+  bottom: number,
+  onsetsUs: Float64Array | undefined,
+  palette: TimelinePalette,
+  snappedUs?: number | undefined,
+): void {
+  if (!onsetsUs || onsetsUs.length === 0) return;
+  const vpStart = viewport.startUs;
+  const vpEnd = endUs(viewport);
+
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 3]);
+  ctx.strokeStyle = palette.onsetLine;
+  ctx.beginPath();
+  for (let i = 0; i < onsetsUs.length; i++) {
+    const t = onsetsUs[i]!;
+    if (t < vpStart) continue;
+    if (t > vpEnd) break;
+    const x = Math.round(xOf(viewport, t)) + 0.5;
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, bottom);
+  }
+  ctx.stroke();
+
+  if (snappedUs !== undefined) {
+    const sx = Math.round(xOf(viewport, snappedUs)) + 0.5;
+    if (sx >= 0 && sx <= viewport.widthPx) {
+      ctx.setLineDash([]);
+      ctx.strokeStyle = palette.onsetSnapLine;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(sx, top);
+      ctx.lineTo(sx, bottom);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawPitchContour(
+  ctx: CanvasRenderingContext2D,
+  viewport: Viewport,
+  top: number,
+  height: number,
+  analysis: AudioAnalysisEngine | undefined,
+  palette: TimelinePalette,
+): void {
+  const contour = analysis?.getPitchContour();
+  if (!contour || contour.timesUs.length === 0 || height <= 8) return;
+
+  const vpStart = viewport.startUs;
+  const vpEnd = endUs(viewport);
+  const { timesUs, freqsHz } = contour;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const drawSegments = (strokeStyle: string, lineWidth: number) => {
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineWidth = lineWidth;
+    ctx.beginPath();
+    let inSegment = false;
+    let prevTime = -Infinity;
+    let prevFreq = 0;
+    for (let i = 0; i < timesUs.length; i++) {
+      const t = timesUs[i]!;
+      if (t < vpStart - 50_000) continue;
+      if (t > vpEnd + 50_000) break;
+      const f = freqsHz[i]!;
+      const x = xOf(viewport, t);
+      const norm = freqToMelNorm(f, 70, 1200);
+      const y = top + (1 - norm) * (height - 8) + 4;
+      const gap = t - prevTime > 65_000 || Math.abs(f - prevFreq) > 130;
+      if (!inSegment || gap) {
+        ctx.moveTo(x, y);
+        inSegment = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+      prevTime = t;
+      prevFreq = f;
+    }
+    ctx.stroke();
+  };
+
+  drawSegments(palette.pitchGlow, 4.5);
+  drawSegments(palette.pitchStroke, 1.8);
+  ctx.restore();
+}
+
+export interface DrawBaseParams {
+  canvas: HTMLCanvasElement;
+  geometry: OverlayStageGeometry;
+  viewport: Viewport;
+  palette: TimelinePalette;
+  prefs: TimelinePreferences;
+  lines: readonly EditorLine[];
+  rubyBands: readonly RubyBand[];
+  selection?: Selection | undefined;
+  marked?: ReadonlySet<string> | undefined;
+  followSpans?: ReadonlyMap<string, { startUs: number; endUs: number }> | undefined;
+  frameRate?: FrameRate | undefined;
+  tracks?: readonly StageClipTrack[] | undefined;
+  loop?: { startUs: number; endUs: number } | undefined;
+  peaks?: PeakSource | undefined;
+  peaksFallback?: string | undefined;
+  peaksError?: string | undefined;
+  analysis?: AudioAnalysisEngine | undefined;
+  playheadUs: number;
+  playing: boolean;
+  liveBeatTarget?: LyricBeatTarget | null | undefined;
+  drag: DragVisualState | null;
+}
+
+/** 绘制静态/交互底层 Canvas：标尺、声学背景、辅助层、全高染色与切分线、行顶条/注音/Token 胶囊与底部片段轨。 */
+export function drawAcousticBaseLayer(params: DrawBaseParams): void {
+  const {
+    canvas,
+    geometry,
+    viewport,
+    palette,
+    prefs,
+    lines,
+    rubyBands,
+    selection,
+    marked,
+    followSpans,
+    frameRate,
+    tracks,
+    loop,
+    peaks,
+    peaksFallback,
+    peaksError,
+    analysis,
+    playheadUs,
+    playing,
+    liveBeatTarget,
+    drag,
+  } = params;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const width = viewport.widthPx;
+  const totalHeight = geometry.totalHeight;
+  const targetW = Math.round(width * dpr);
+  const targetH = Math.round(totalHeight * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+
+  ctx.save();
+  ctx.scale(dpr, dpr);
+
+  // 1. 整体底色
+  ctx.fillStyle = palette.surface;
+  ctx.fillRect(0, 0, width, totalHeight);
+
+  // 2. 顶部标尺底色
+  ctx.fillStyle = palette.rulerBg;
+  ctx.fillRect(0, 0, width, geometry.ruler.height);
+
+  // 3. 声学主背景（波形 / 频谱 / 叠加 / 分屏）
+  const stageTop = geometry.stage.top;
+  const stageH = geometry.stage.height;
+  const acousticAreaTop = geometry.lineBar.bottom;
+  const acousticAreaBottom = geometry.showRuby ? geometry.rubyBar.top : geometry.tokenBar.top;
+
+  if (prefs.viewMode === 'spectrogram') {
+    drawSpectrogramRegion(ctx, viewport, stageTop, stageH, analysis, prefs);
+  } else if (prefs.viewMode === 'overlay') {
+    drawSpectrogramRegion(ctx, viewport, stageTop, stageH, analysis, prefs);
+    drawWaveformRegion(ctx, canvas, viewport, stageTop, stageH, playheadUs, peaks, analysis, prefs, palette, true);
+  } else if (prefs.viewMode === 'split') {
+    const splitMid = Math.round(stageTop + stageH * 0.5);
+    drawWaveformRegion(ctx, canvas, viewport, stageTop, splitMid - stageTop, playheadUs, peaks, analysis, prefs, palette, false);
+    drawSpectrogramRegion(ctx, viewport, splitMid, stageTop + stageH - splitMid, analysis, prefs);
+    ctx.fillStyle = palette.outline;
+    ctx.fillRect(0, splitMid, width, 1);
+  } else {
+    drawWaveformRegion(ctx, canvas, viewport, stageTop, stageH, playheadUs, peaks, analysis, prefs, palette, false);
+  }
+
+  // 无波形占位提示
+  if (!peaks && (!analysis || analysis.state !== 'ready')) {
+    ctx.fillStyle = palette.muted;
+    ctx.font = font(palette, 11.5);
+    ctx.textBaseline = 'middle';
+    const msg =
+      peaksError ?? (peaksFallback === undefined ? '正在读取声学波形……' : '正在解码声学波形……');
+    ctx.fillText(msg, 12, geometry.acousticCore.top + geometry.acousticCore.height / 2);
+  }
+
+  // 4. 帧网格（高倍放大时每帧 >= 8px 绘制淡网格）
+  if (frameRate) {
+    const frameUs = frameDurationUs(frameRate);
+    if (frameUs / viewport.usPerPx >= 8) {
+      ctx.strokeStyle = palette.gridSub;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      const first = Math.ceil(viewport.startUs / frameUs) * frameUs;
+      const limit = endUs(viewport);
+      for (let t = first; t <= limit; t += frameUs) {
+        const x = Math.round(xOf(viewport, t)) + 0.5;
+        ctx.moveTo(x, stageTop);
+        ctx.lineTo(x, geometry.stage.bottom);
+      }
+      ctx.stroke();
+    }
+  }
+
+  // 5. 标尺主刻度 + 垂直时间引导线
+  const step = tickStepUs(viewport.usPerPx, 84);
+  ctx.strokeStyle = palette.gridSub;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (const t of ticks(viewport, step)) {
+    const x = Math.round(xOf(viewport, t)) + 0.5;
+    ctx.moveTo(x, stageTop);
+    ctx.lineTo(x, geometry.stage.bottom);
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = palette.rulerText;
+  ctx.strokeStyle = palette.outline;
+  ctx.font = font(palette, 10.5, 500);
+  ctx.textBaseline = 'middle';
+  ctx.beginPath();
+  for (const t of ticks(viewport, step)) {
+    const x = Math.round(xOf(viewport, t)) + 0.5;
+    ctx.moveTo(x, geometry.ruler.height - 6);
+    ctx.lineTo(x, geometry.ruler.height);
+    if (t >= 0) {
+      ctx.fillText(formatTime(t, { millis: step < 1_000_000 }), x + 4, geometry.ruler.height / 2);
+    }
+  }
+  ctx.moveTo(0, geometry.ruler.height - 0.5);
+  ctx.lineTo(width, geometry.ruler.height - 0.5);
+  ctx.stroke();
+
+  // 6. 声学辅助层：Onset 瞬态竖线 & F0 音高轮廓
+  if (prefs.showOnsets || prefs.snapMode === 'onset') {
+    const onsets = analysis?.getOnsetsUs();
+    const activeSnapUs = drag?.snappedTo === 'onset' ? drag.currentUs : undefined;
+    drawOnsetMarkers(ctx, viewport, stageTop, geometry.stage.bottom, onsets, palette, activeSnapUs);
+  }
+  if (prefs.showPitch) {
+    const pitchTop = prefs.viewMode === 'split' ? Math.round(stageTop + stageH * 0.5) : acousticAreaTop;
+    const pitchH =
+      prefs.viewMode === 'split'
+        ? stageTop + stageH - pitchTop
+        : Math.max(24, acousticAreaBottom - acousticAreaTop);
+    drawPitchContour(ctx, viewport, pitchTop, pitchH, analysis, palette);
+  }
+
+  // 7. 循环区高亮
+  if (loop) {
+    const lx0 = xOf(viewport, loop.startUs);
+    const lx1 = xOf(viewport, loop.endUs);
+    if (lx1 > 0 && lx0 < width) {
+      ctx.fillStyle = palette.loopFill;
+      ctx.fillRect(lx0, 0, Math.max(1, lx1 - lx0), geometry.stage.bottom);
+      ctx.strokeStyle = palette.loopBorder;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(lx0) + 0.5, 0);
+      ctx.lineTo(Math.round(lx0) + 0.5, geometry.stage.bottom);
+      ctx.moveTo(Math.round(lx1) + 0.5, 0);
+      ctx.lineTo(Math.round(lx1) + 0.5, geometry.stage.bottom);
+      ctx.stroke();
+    }
+  }
+
+  const vpStartUs = viewport.startUs;
+  const vpEndUs = endUs(viewport);
+  const visible = (s: number, e: number) => e >= vpStartUs && s <= vpEndUs;
+  const isItemSelected = (id: string, fallback: boolean) => (marked ? marked.has(id) : fallback);
+
+  const shiftOffsetOf = (lineId: string) =>
+    drag?.mode === 'lineShift' && drag.shiftLineId === lineId ? drag.deltaUs : 0;
+
+  // 8. 全高轻透染色与 1px 贯穿 Token 切分线（视觉中心保持通透）
+  const cutXs = new Set<number>();
+  for (const lineItem of lines) {
+    const shiftUs = shiftOffsetOf(lineItem.id);
+    for (const token of lineItem.tokens) {
+      const override = drag?.overrides.get(token.id);
+      const baseTime = override ?? (isTimed(token) ? { startUs: token.startUs + shiftUs, endUs: token.endUs + shiftUs } : undefined);
+      const isLiveToken =
+        !liveBeatTarget?.segmentId && liveBeatTarget?.lineId === lineItem.id && liveBeatTarget.tokenId === token.id;
+      const effectiveEnd =
+        baseTime && isLiveToken && playing && playheadUs > baseTime.endUs ? playheadUs : baseTime?.endUs;
+      if (!baseTime || effectiveEnd === undefined || !visible(baseTime.startUs, effectiveEnd)) continue;
+
+      const x0 = xOf(viewport, baseTime.startUs);
+      const x1 = xOf(viewport, effectiveEnd);
+      const selected = isItemSelected(token.id, selection?.tokenId === token.id);
+      ctx.fillStyle = selected || isLiveToken ? palette.tokenSelectedTint : palette.tokenTint;
+      ctx.fillRect(x0, geometry.lineBar.bottom, Math.max(1, x1 - x0), geometry.tokenBar.top - geometry.lineBar.bottom);
+
+      cutXs.add(Math.round(x0));
+      cutXs.add(Math.round(x1));
+    }
+  }
+
+  if (cutXs.size > 0) {
+    ctx.strokeStyle = palette.tokenCutLine;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const rx of cutXs) {
+      if (rx < 0 || rx > width) continue;
+      ctx.moveTo(rx + 0.5, geometry.lineBar.bottom);
+      ctx.lineTo(rx + 0.5, geometry.tokenBar.bottom);
+    }
+    ctx.stroke();
+  }
+
+  // 9. 行顶条（22px M3 圆角胶囊，radius: 6px）
+  for (const lineItem of lines) {
+    const followRange = followSpans?.get(lineItem.id);
+    const shiftUs = shiftOffsetOf(lineItem.id);
+    const override = drag?.overrides.get(`line:${lineItem.id}`);
+    const range =
+      override ??
+      (followRange
+        ? followRange
+        : isTimed(lineItem)
+          ? { startUs: lineItem.startUs + shiftUs, endUs: lineItem.endUs + shiftUs }
+          : undefined);
+    if (!range || !visible(range.startUs, range.endUs)) continue;
+
+    const x0 = xOf(viewport, range.startUs);
+    const x1 = xOf(viewport, range.endUs);
+    const w = Math.max(4, x1 - x0 - 1);
+    const selected = isItemSelected(lineItem.id, selection?.lineId === lineItem.id);
+
+    ctx.save();
+    roundedRectPath(ctx, x0 + 0.5, geometry.lineBar.top, w, geometry.lineBar.height, 6);
+    if (followRange) {
+      ctx.fillStyle = palette.lineBarFill;
+      ctx.globalAlpha = 0.72;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = selected ? palette.lineBarSelectedBorder : palette.lineBarBorder;
+      ctx.lineWidth = selected ? 1.5 : 1;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = selected ? palette.lineBarSelectedFill : palette.lineBarFill;
+      ctx.fill();
+      ctx.strokeStyle = selected ? palette.lineBarSelectedBorder : palette.lineBarBorder;
+      ctx.lineWidth = selected ? 1.5 : 1;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    drawClippedLabel(
+      ctx,
+      palette,
+      lineItem.text,
+      x0,
+      x1,
+      geometry.lineBar.top + geometry.lineBar.height / 2,
+      selected ? palette.lineBarSelectedText : palette.lineBarText,
+      11.5,
+      selected ? 600 : 500,
+    );
+  }
+
+  // 10. 注音带（18px，有注音时浮现）
+  if (geometry.showRuby && geometry.rubyBar.height > 0) {
+    for (const band of rubyBands) {
+      const shiftUs = shiftOffsetOf(band.lineId);
+      const override = drag?.overrides.get(`ruby:${band.id}`);
+      const range = override ?? { startUs: band.startUs + shiftUs, endUs: band.endUs + shiftUs };
+      const isLiveRuby =
+        !!liveBeatTarget?.segmentId &&
+        liveBeatTarget.lineId === band.lineId &&
+        liveBeatTarget.tokenId === band.tokenId &&
+        liveBeatTarget.segmentId === band.segmentId;
+      const effectiveEnd = isLiveRuby && playing && playheadUs > range.endUs ? playheadUs : range.endUs;
+      if (!visible(range.startUs, effectiveEnd)) continue;
+
+      const x0 = xOf(viewport, range.startUs);
+      const x1 = xOf(viewport, effectiveEnd);
+      const w = Math.max(4, x1 - x0 - 1);
+      const selected = rubyBandSelected(band, selection);
+
+      ctx.save();
+      roundedRectPath(ctx, x0 + 0.5, geometry.rubyBar.top, w, geometry.rubyBar.height, 5);
+      if (band.follow && !isLiveRuby) {
+        ctx.fillStyle = palette.rubyCapsuleFill;
+        ctx.globalAlpha = 0.65;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = selected ? palette.rubyCapsuleSelectedFill : palette.rubyCapsuleBorder;
+        ctx.lineWidth = selected ? 1.5 : 1;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = selected || isLiveRuby ? palette.rubyCapsuleSelectedFill : palette.rubyCapsuleFill;
+        ctx.fill();
+        ctx.strokeStyle = isLiveRuby ? palette.playhead : palette.rubyCapsuleBorder;
+        ctx.lineWidth = isLiveRuby ? 1.5 : 1;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      drawClippedLabel(
+        ctx,
+        palette,
+        band.text,
+        x0,
+        x1,
+        geometry.rubyBar.top + geometry.rubyBar.height / 2,
+        selected || isLiveRuby ? palette.rubyCapsuleSelectedText : palette.rubyCapsuleText,
+        10.5,
+        selected ? 600 : 500,
+      );
+    }
+  }
+
+  // 11. Token 胶囊条（26px，贴底）
+  for (const lineItem of lines) {
+    const shiftUs = shiftOffsetOf(lineItem.id);
+    for (const token of lineItem.tokens) {
+      const override = drag?.overrides.get(token.id);
+      const range = override ?? (isTimed(token) ? { startUs: token.startUs + shiftUs, endUs: token.endUs + shiftUs } : undefined);
+      const isLiveToken =
+        !liveBeatTarget?.segmentId && liveBeatTarget?.lineId === lineItem.id && liveBeatTarget.tokenId === token.id;
+      const effectiveEnd =
+        range && isLiveToken && playing && playheadUs > range.endUs ? playheadUs : range?.endUs;
+      if (!range || effectiveEnd === undefined || !visible(range.startUs, effectiveEnd)) continue;
+
+      const x0 = xOf(viewport, range.startUs);
+      const x1 = xOf(viewport, effectiveEnd);
+      const w = Math.max(4, x1 - x0 - 1.5);
+      const selected = isItemSelected(token.id, selection?.tokenId === token.id);
+      const isEstimated = token.status === 'estimated' || token.status === 'imported';
+
+      ctx.save();
+      roundedRectPath(ctx, x0 + 0.75, geometry.tokenBar.top, w, geometry.tokenBar.height, 6);
+      ctx.fillStyle =
+        selected || isLiveToken
+          ? palette.tokenCapsuleSelectedFill
+          : isEstimated
+            ? palette.tokenCapsuleEstimatedFill
+            : palette.tokenCapsuleFill;
+      ctx.fill();
+      ctx.strokeStyle = isLiveToken
+        ? palette.playhead
+        : selected
+          ? palette.tokenCapsuleSelectedFill
+          : palette.tokenCapsuleBorder;
+      ctx.lineWidth = isLiveToken ? 1.8 : 1;
+      ctx.stroke();
+      ctx.restore();
+
+      drawClippedLabel(
+        ctx,
+        palette,
+        token.text,
+        x0,
+        x1,
+        geometry.tokenBar.top + geometry.tokenBar.height / 2,
+        selected || isLiveToken ? palette.tokenCapsuleSelectedText : palette.tokenCapsuleText,
+        12,
+        selected || isLiveToken ? 600 : 500,
+      );
+    }
+  }
+
+  // 12. 编排页/外观页底部色块轨（片段轨、前奏轨）
+  if (tracks && tracks.length > 0) {
+    tracks.forEach((track, i) => {
+      const top = geometry.clipsTop + i * geometry.clipTrackHeight;
+      ctx.fillStyle = palette.surface;
+      ctx.fillRect(0, top, width, geometry.clipTrackHeight);
+      ctx.fillStyle = palette.outline;
+      ctx.fillRect(0, top, width, 1);
+
+      if (track.bands.length === 0) {
+        ctx.fillStyle = palette.muted;
+        ctx.font = font(palette, 11);
+        ctx.textBaseline = 'middle';
+        ctx.fillText(track.empty, 10, top + geometry.clipTrackHeight / 2);
+        return;
+      }
+
+      for (const band of track.bands) {
+        if (!visible(band.startUs, band.endUs)) continue;
+        const x0 = xOf(viewport, band.startUs);
+        const x1 = xOf(viewport, band.endUs);
+        const w = Math.max(3, x1 - x0 - 1);
+        ctx.save();
+        ctx.globalAlpha = band.dim ? 0.42 : 1;
+        roundedRectPath(ctx, x0 + 0.5, top + 3, w, geometry.clipTrackHeight - 6, 4);
+        ctx.fillStyle = palette.bands[band.color % palette.bands.length]!;
+        ctx.fill();
+        if (band.selected) {
+          ctx.strokeStyle = palette.tokenCapsuleSelectedFill;
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+        }
+        ctx.restore();
+        drawClippedLabel(ctx, palette, band.label, x0, x1, top + geometry.clipTrackHeight / 2, palette.text, 11);
+      }
+    });
+  }
+
+  ctx.restore();
+}
+
+export interface DrawOverlayParams {
+  canvas: HTMLCanvasElement;
+  geometry: OverlayStageGeometry;
+  viewport: Viewport;
+  palette: TimelinePalette;
+  playheadUs: number;
+  hover: HoverVisualState | null;
+  drag: DragVisualState | null;
+}
+
+/** 绘制高频 60fps 交互顶层 Canvas：播放头、悬停准星、切分线 M3 Pill 抓手、拖拽时间/±ms 气泡与只读框选框。 */
+export function drawAcousticOverlayLayer(params: DrawOverlayParams): void {
+  const { canvas, geometry, viewport, palette, playheadUs, hover, drag } = params;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const width = viewport.widthPx;
+  const totalHeight = geometry.totalHeight;
+  const targetW = Math.round(width * dpr);
+  const targetH = Math.round(totalHeight * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, width, totalHeight);
+
+  // 1. 只读框选矩形
+  if (drag?.mode === 'box' && drag.boxStartX !== undefined && drag.boxCurrentX !== undefined) {
+    const bx0 = Math.min(drag.boxStartX, drag.boxCurrentX);
+    const bx1 = Math.max(drag.boxStartX, drag.boxCurrentX);
+    const bw = Math.max(2, bx1 - bx0);
+    ctx.fillStyle = palette.selectionBoxFill;
+    ctx.fillRect(bx0, geometry.stage.top, bw, geometry.stage.height);
+    ctx.strokeStyle = palette.selectionBoxBorder;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(bx0 + 0.5, geometry.stage.top + 0.5, Math.max(1, bw - 1), geometry.stage.height - 1);
+  }
+
+  // 2. 悬停切分线高亮 + M3 圆角小竖条抓手（Pill Handle）
+  if (hover?.cutEdge && !drag) {
+    const cx = Math.round(xOf(viewport, hover.cutEdge.us)) + 0.5;
+    if (cx >= 0 && cx <= width) {
+      ctx.strokeStyle = palette.tokenCutLineHover;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx, hover.cutEdge.bandTop);
+      ctx.lineTo(cx, hover.cutEdge.bandBottom);
+      ctx.stroke();
+
+      const pillH = hover.cutEdge.inCore ? 24 : 16;
+      const pillW = 5;
+      const midY = hover.cutEdge.inCore
+        ? geometry.acousticCore.top + geometry.acousticCore.height / 2
+        : (hover.cutEdge.bandTop + hover.cutEdge.bandBottom) / 2;
+      roundedRectPath(ctx, cx - pillW / 2, midY - pillH / 2, pillW, pillH, 2.5);
+      ctx.fillStyle = palette.pillHandleFill;
+      ctx.fill();
+      ctx.strokeStyle = palette.pillHandleStroke;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  } else if (hover && !drag && hover.x >= 0 && hover.x <= width) {
+    // 轻盈悬停时间准星
+    const hx = Math.round(hover.x) + 0.5;
+    ctx.save();
+    ctx.strokeStyle = palette.hoverCrosshair;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.moveTo(hx, geometry.ruler.bottom);
+    ctx.lineTo(hx, geometry.stage.bottom);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 3. 播放头（垂直亮线 + 发光晕 + 标尺顶部三角帽）
+  const px = xOf(viewport, playheadUs);
+  if (px >= -4 && px <= width + 4) {
+    const rx = Math.round(px) + 0.5;
+    // 柔光外晕
+    ctx.fillStyle = palette.playheadGlow;
+    ctx.fillRect(rx - 2.5, geometry.ruler.bottom, 5, totalHeight - geometry.ruler.bottom);
+
+    // 核心细线
+    ctx.strokeStyle = palette.playhead;
+    ctx.lineWidth = 1.75;
+    ctx.beginPath();
+    ctx.moveTo(rx, geometry.ruler.bottom - 2);
+    ctx.lineTo(rx, totalHeight);
+    ctx.stroke();
+
+    // 标尺顶部 M3 倒三角/盾形播放头帽
+    ctx.fillStyle = palette.playhead;
+    ctx.beginPath();
+    ctx.moveTo(rx - 5.5, 2);
+    ctx.lineTo(rx + 5.5, 2);
+    ctx.lineTo(rx + 5.5, 11);
+    ctx.lineTo(rx, 18);
+    ctx.lineTo(rx - 5.5, 11);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 4. 拖拽时间与 ±ms 读数气泡
+  if (
+    drag &&
+    (drag.mode === 'tokenEdge' || drag.mode === 'lineEdge' || drag.mode === 'rubyEdge' || drag.mode === 'lineShift')
+  ) {
+    const deltaMs = Math.round(drag.deltaUs / 1000);
+    const deltaText = `${deltaMs >= 0 ? '+' : ''}${deltaMs}ms`;
+    const snapBadge = drag.snappedTo === 'onset' ? ' · 瞬态' : drag.snappedTo === 'frame' ? ' · 帧' : '';
+    const mainText =
+      drag.mode === 'lineShift'
+        ? `整行平移 ${deltaText}${snapBadge}`
+        : `${formatTime(drag.currentUs)} (${deltaText})${snapBadge}`;
+
+    ctx.font = font(palette, 11, 500);
+    const textW = ctx.measureText(mainText).width;
+    const padX = 8;
+    const boxW = textW + padX * 2;
+    const boxH = 22;
+    const bx = Math.min(width - boxW - 6, Math.max(6, drag.pointerX - boxW / 2));
+    const by = Math.max(4, Math.min(totalHeight - boxH - 4, drag.pointerY - boxH - 12));
+
+    roundedRectPath(ctx, bx, by, boxW, boxH, 6);
+    ctx.fillStyle = palette.tooltipBg;
+    ctx.fill();
+    ctx.strokeStyle = palette.tooltipBorder;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = palette.tooltipText;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(mainText, bx + padX, by + boxH / 2 + 0.5);
+  }
+
+  ctx.restore();
+}

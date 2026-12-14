@@ -32,19 +32,44 @@ public static partial class TemplateSampleScene
             };
         }
         // 单行：0.5s 入场起势 -> 0.5s~3.5s 逐字演唱 -> 3.5s~5.0s 退场缓冲。
-        // 多行：0.4s~2.0s 第一句 -> 2.0s~2.7s 前奏 -> 2.7s~3.5s 重复词句 -> 3.5s~4.3s 尾句 -> 4.3s~5.0s 退场。
-        var first = Line("sample", "桜舞う夜空", multiLine ? 400_000 : 500_000, multiLine ? 2_000_000 : 3_500_000, "s",
+        // 多行（左上/右下双槽交错）：0.4s 起左上方第 1 句与右下方第 2 句同屏交错亮相，
+        // 1.9s 左上方第 1 句退场后第 3 句于 2.1s 接替左上方，右下方第 2 句 2.1s~3.2s 演唱（含 0.5s 前奏），
+        // 3.2s~4.3s 左上方第 3 句演唱，4.3s~5.0s 完整退场。
+        var first = Line("sample", "桜舞う夜空", multiLine ? 400_000 : 500_000, multiLine ? 1_900_000 : 3_500_000, "s",
             (0, "さくら"), (1, "ま"), (3, "よ"), (4, "ぞら"));
         LyricLine[] lines = multiLine
             ? [
                 first,
-                Line("repeat", "光る光る", 2_700_000, 3_500_000, "r", (0, "ひか"), (2, "ひか")),
-                Line("last", "未来の空", 3_500_000, 4_300_000, "l", (0, "み"), (1, "らい"), (3, "そら")),
+                Line("repeat", "光る光る", 2_100_000, 3_200_000, "r", (0, "ひか"), (2, "ひか")),
+                Line("last", "未来の空", 3_200_000, 4_300_000, "l", (0, "み"), (1, "らい"), (3, "そら")),
             ]
             : [first];
         var project = Project.Create("template-preview", Composition.Create(640, 360, FrameRate.Fps30,
             backgroundColor: new(24, 31, 48), outputDurationUs: DurationUs), LyricsDocument.Create(lines));
         var tree = project.LyricPresentation.WithDefaultPrograms(project.Lyrics);
+        if (multiLine)
+        {
+            string branchId = project.Lyrics.Branches[0].Id;
+            tree = tree.SetBranch(new()
+            {
+                BranchId = branchId,
+                SlotSequenceProfile = new()
+                {
+                    RevealMode = SlotRevealMode.TimeAfterPreviousStart,
+                    RevealDelayUs = 0,
+                    MaxVisibleLines = 2,
+                    ConflictPolicy = SlotConflictPolicy.QueueUntilSlotFree,
+                    RetentionPolicy = SlotRetentionPolicy.UntilLineEnd,
+                    Slots =
+                    [
+                        SlotSequenceSlot.Create("upper-left",
+                            ScenePlacement.Create(NormalizedPosition.Create(0.10d, 0.34d), ScenePlacementAnchor.LeftCenter)),
+                        SlotSequenceSlot.Create("lower-right",
+                            ScenePlacement.Create(NormalizedPosition.Create(0.90d, 0.68d), ScenePlacementAnchor.RightCenter)),
+                    ],
+                },
+            });
+        }
         tree = tree with { Programs = [tree.Programs[0] with
         { Clips = [new LyricDisplayClip { Id = "sample-clip", ContainerId = tree.Programs[0].DefaultContainerId,
             LineIds = [.. lines.Select(line => line.Id)] }] }] };
@@ -52,7 +77,7 @@ public static partial class TemplateSampleScene
         {
             tree = tree with { Programs = [tree.Programs[0] with
             {
-                LeadIns = [new LyricLeadIn { Id = "sample-cue", TargetLineId = "repeat", DurationUs = 700_000 }],
+                LeadIns = [new LyricLeadIn { Id = "sample-cue", TargetLineId = "repeat", DurationUs = 500_000 }],
             }] };
         }
         return project with { LyricPresentation = tree, AudioPath = resources?.AudioPath, AudioAnalysis = resources?.AudioAnalysis,

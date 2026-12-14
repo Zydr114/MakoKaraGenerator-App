@@ -119,6 +119,66 @@ describe('时间轴回归测试：声学引擎缓存与高倍缩放 PCM', () => 
 
     engine.dispose();
   });
+
+  it('并发 PCM 切片按 requestId 缓存，较早响应不会占用较新的请求键', () => {
+    const worker = new RecordingWorker();
+    const engine = new AudioAnalysisEngine({ createWorker: () => worker });
+    const mockBuffer = {
+      sampleRate: 44_100,
+      numberOfChannels: 1,
+      length: 44_100 * 15,
+      getChannelData: () => new Float32Array(44_100 * 15),
+    } as unknown as AudioBuffer;
+
+    engine.attachBuffer(mockBuffer);
+    worker.emit({
+      type: 'ready',
+      generation: 1,
+      sampleRate: 44_100,
+      sampleCount: 44_100 * 15,
+      channelCount: 1,
+    });
+
+    engine.queryPcmSlice('mix', 1_000_000, 1_200_000, 1000);
+    engine.queryPcmSlice('mix', 5_000_000, 5_200_000, 1000);
+    const requests = worker.sent.filter((message) => message.type === 'requestPcmSlice');
+    expect(requests).toHaveLength(2);
+    const first = requests[0]!;
+    const second = requests[1]!;
+    if (first.type !== 'requestPcmSlice' || second.type !== 'requestPcmSlice') throw new Error('Expected PCM requests');
+
+    worker.emit({
+      type: 'pcmSlice',
+      generation: 1,
+      slice: {
+        requestId: first.requestId,
+        source: first.source,
+        startSample: first.startSample,
+        sampleRate: 44_100,
+        strideSamples: 1,
+        mono: new Float32Array(first.endSample - first.startSample),
+      },
+    });
+
+    const pendingSecond = engine.queryPcmSlice('mix', 5_000_000, 5_200_000, 1000);
+    expect(pendingSecond?.startSample).toBe(first.startSample);
+    worker.emit({
+      type: 'pcmSlice',
+      generation: 1,
+      slice: {
+        requestId: second.requestId,
+        source: second.source,
+        startSample: second.startSample,
+        sampleRate: 44_100,
+        strideSamples: 1,
+        mono: new Float32Array(second.endSample - second.startSample),
+      },
+    });
+
+    const cachedSecond = engine.queryPcmSlice('mix', 5_000_000, 5_200_000, 1000);
+    expect(cachedSecond?.startSample).toBe(second.startSample);
+    engine.dispose();
+  });
 });
 
 describe('时间轴回归测试：覆盖式舞台只读/编排/外观与联动提交顺序', () => {

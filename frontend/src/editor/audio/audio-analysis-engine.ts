@@ -150,7 +150,7 @@ export class AudioAnalysisEngine {
   private readonly pcmSlices = new LruCache<string, PcmSliceData>(MAX_PCM_SLICES);
   private lastPcmSlice?: PcmSliceData | undefined;
   private pcmRequestSeq = 0;
-  private pendingPcmKey?: string | undefined;
+  private readonly pendingPcmRequests = new Map<number, string>();
   private readonly pendingPostInit: AudioAnalysisRequest[] = [];
 
   constructor(options: AudioAnalysisOptions = {}) {
@@ -348,9 +348,10 @@ export class AudioAnalysisEngine {
       return this.lastPcmSlice;
     }
 
-    if (this.pendingPcmKey !== key) {
-      this.pendingPcmKey = key;
+    const alreadyPending = [...this.pendingPcmRequests.values()].includes(key);
+    if (!alreadyPending) {
       const requestId = ++this.pcmRequestSeq;
+      this.pendingPcmRequests.set(requestId, key);
       this.send({
         type: 'requestPcmSlice',
         generation: this.generation,
@@ -447,6 +448,7 @@ export class AudioAnalysisEngine {
     this.bitmapPending.clear();
     this.lutCache.clear();
     this.pcmSlices.clear();
+    this.pendingPcmRequests.clear();
     this.pendingPostInit.length = 0;
     this.overviewMatrix = undefined;
     this.onsetsUs = undefined;
@@ -530,10 +532,9 @@ export class AudioAnalysisEngine {
       }
       case 'pcmSlice': {
         this.lastPcmSlice = res.slice;
-        if (this.pendingPcmKey) {
-          this.pcmSlices.set(this.pendingPcmKey, res.slice);
-          this.pendingPcmKey = undefined;
-        }
+        const cacheKey = this.pendingPcmRequests.get(res.slice.requestId);
+        if (cacheKey) this.pcmSlices.set(cacheKey, res.slice);
+        this.pendingPcmRequests.delete(res.slice.requestId);
         this.bump();
         break;
       }

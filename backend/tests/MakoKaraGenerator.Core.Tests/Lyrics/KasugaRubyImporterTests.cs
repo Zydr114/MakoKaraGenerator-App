@@ -158,4 +158,28 @@ public sealed class KasugaRubyImporterTests
         Assert.Equal(KasugaRubyImporter.IdValue, result.Report.ImporterId);
         Assert.Equal("きみ", Assert.Single(result.Document.Lines[^1].RubyAnnotations).Text);
     }
+
+    [Theory]
+    [InlineData("japanese-karaoke-20s.kasuga.txt", 6, true)]
+    [InlineData("kasuga-advanced-sample.txt", 6, true)]
+    [InlineData("kasuga-untimed-sample.txt", 6, false)]
+    public void 仓库自带春日向示例文件均可自动识别且通过工程校验(string fileName, int expectedLines, bool expectTimed)
+    {
+        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "example", fileName));
+        Assert.True(File.Exists(path), $"找不到示例文件: {path}");
+        using FileStream stream = File.OpenRead(path);
+        LyricsImportResult result = LyricsImporterRegistry.CreateDefault().Import(
+            stream, new LyricsImportContext { FileName = fileName, MediaDurationUs = 20_000_000 });
+
+        Assert.Equal(KasugaRubyImporter.IdValue, result.Report.ImporterId);
+        Assert.Equal(expectedLines, result.Document.Lines.Length);
+        Assert.True(result.Document.Lines.Sum(l => l.RubyAnnotations.Length) > 0);
+        if (expectTimed)
+            Assert.All(result.Document.Lines, line => Assert.NotNull(line.Time));
+        else
+            Assert.All(result.Document.Lines, line => Assert.Null(line.Time));
+
+        Project project = new() { Name = fileName, Lyrics = result.Document };
+        Assert.DoesNotContain(ProjectValidator.Validate(project, ValidationContext.Import).Issues, issue => issue.Severity == Diagnostics.IssueSeverity.Error);
+    }
 }

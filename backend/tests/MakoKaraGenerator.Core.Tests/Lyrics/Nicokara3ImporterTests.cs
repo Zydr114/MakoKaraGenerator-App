@@ -171,4 +171,31 @@ public sealed class Nicokara3ImporterTests
         Assert.DoesNotContain("[00:10.00][00:10.00]", exported, StringComparison.Ordinal);
         Assert.Contains("[00:10.00]君[00:10.50]の", exported, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("japanese-karaoke-20s.n3.lrc", 6, 18)]
+    [InlineData("nicokara3-advanced-sample.lrc", 4, 9)]
+    public void 仓库自带N3示例文件均可自动识别且通过工程校验(string fileName, int expectedLines, int expectedRubyCount)
+    {
+        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "example", fileName));
+        Assert.True(File.Exists(path), $"找不到示例文件: {path}");
+        using FileStream stream = File.OpenRead(path);
+        LyricsImportResult result = LyricsImporterRegistry.CreateDefault().Import(
+            stream, new LyricsImportContext { FileName = fileName, MediaDurationUs = 20_000_000 });
+
+        Assert.Equal(Nicokara3Importer.IdValue, result.Report.ImporterId);
+        Assert.Equal(expectedLines, result.Document.Lines.Length);
+        Assert.Equal(expectedRubyCount, result.Document.Lines.Sum(l => l.RubyAnnotations.Length));
+        Assert.All(result.Document.Lines, line => Assert.NotNull(line.Time));
+
+        if (fileName == "nicokara3-advanced-sample.lrc")
+        {
+            Assert.Contains(result.Document.Lines[0].RubyAnnotations, r => r.Text == "じかん");
+            Assert.Contains(result.Document.Lines[1].RubyAnnotations, r => r.Text == "とき");
+            Assert.DoesNotContain(result.Document.Lines[3].RubyAnnotations, r => r.Text is "じかん" or "とき");
+        }
+
+        Project project = new() { Name = fileName, Lyrics = result.Document };
+        Assert.DoesNotContain(ProjectValidator.Validate(project, ValidationContext.Import).Issues, issue => issue.Severity == Diagnostics.IssueSeverity.Error);
+    }
 }

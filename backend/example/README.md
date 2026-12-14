@@ -21,3 +21,11 @@ python3 tools/generate-color-checkerboard.py
 导入时保持格式原有粒度，不需要重新切分或估算时间。LRC 的行终点由下一行起点推导，最后一行的终点取音频时长，因此应配对导入这两份文件。
 
 已通过 `ffprobe` 和 PCM 采样检查：960000帧、时长20.000秒，音频非静音且没有削波。已用0.43.9的正式导入器核验：识别为增强 LRC，36个文字全部有时间，无缺失／估算时间、无跳过行、无导入警告或错误。
+
+## 春日向注音（春日向けテキスト）与 NicoKaraMaker 3 样本
+
+- `japanese-karaoke-20s.kasuga.txt`：与 `japanese-karaoke-20s.wav` 严格对齐的春日向注音（`{汉字|[mm:ss:cc]假名}` + 行尾收尾时间），可直接配对音频预览。
+- `kasuga-advanced-sample.txt`：春日向进阶语法样本（连续注音块、标点与停顿空白、正文侧内嵌时间标签 `{for[ts]ever|[ts]...}`）。
+- `kasuga-untimed-sample.txt`：未打轴纯注音春日向文本样本（`{汉字|假名}`），导入后保留注音并标记为未定时。
+- `japanese-karaoke-20s.n3.lrc`：与 `japanese-karaoke-20s.wav` 严格对齐的 NicoKaraMaker 3（`[mm:ss:cc]` + `@RubyX` 含字内相对时间）样本。
+- `nicokara3-advanced-sample.lrc`：N3 进阶语法样本（同词分时段不同读音 `時間`→`じかん`/`とき`、空读音取消规则 `@Ruby9=時間,,[00:15:00]`、英文片假名分段相对时间 `ignite`、标点包裹亲文字）。

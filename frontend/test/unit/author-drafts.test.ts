@@ -335,13 +335,13 @@ describe('草稿试样', () => {
     const workshop = new TemplateWorkshop(client, undefined, 0);
     workshop.show(author('dr1'), 'draft|d1');
     await settle();
-    expect(workshop.state.frame).toMatchObject({ status: 'ready', sha256: 'v1#1', revision: 'sha256:fx1', timeUs: 3_000_000 });
+    expect(workshop.state.frame).toMatchObject({ status: 'ready', sha256: 'v1#1', revision: 'sha256:fx1', timeUs: 1_500_000 });
     expect(workshop.state.frame).not.toHaveProperty('lastGood');
 
     failNext(new PreviewFailedError(undefined, 'ScriptExecutionFailed'));
     workshop.seek(1_000_000);
     await settle();
-    expect(workshop.state.frame).toMatchObject({ status: 'error', failureCode: 'ScriptExecutionFailed', lastGood: { sha256: 'v1#1', revision: 'sha256:fx1', timeUs: 3_000_000 } });
+    expect(workshop.state.frame).toMatchObject({ status: 'error', failureCode: 'ScriptExecutionFailed', lastGood: { sha256: 'v1#1', revision: 'sha256:fx1', timeUs: 1_500_000 } });
     expect(workshop.state.frame).not.toHaveProperty('frame');
 
     workshop.seek(2_000_000);

@@ -14,10 +14,13 @@ import {
   type AuthorDraftSampleSelection,
   type BackendDiagnostic,
   type BackendSourceDiagnostic,
+  type DesktopPreviewBridge,
   type Generation,
+  type GpuPlaybackState,
   type PreviewFrameInspectionResponse,
   type PreviewSessionResponse,
   type PreviewSourceRevision,
+  type PreviewStreamApi,
   type RenderBackend,
   type Sequence,
   type TemplateMaterialSlot,
@@ -33,21 +36,31 @@ import { renderBackendErrorText } from '../preview/render-device';
 import { knownRenderFailureText } from '../preview/render-failure-text';
 import { errorText } from '../session/editor-session';
 import { draftSource, sampleFailure, savedSource, SAMPLE_SIZE, TEMPLATE_PREVIEW, type AuthorSampleSource, type LastGoodFrame, type SampleFrame, type SampleSource } from './template-thumbnails';
+import { WorkshopStreamController, type WorkshopStreamTarget, type WorkshopStreamViewState } from './workshop-stream-controller';
 
 export const TEMPLATE_PREVIEW_OPTIONS = 'template-preview-options.read';
 export const WORKSHOP_DEFAULT_SAMPLE: TemplateWorkshopSampleId = 'workshop-single-line-v1';
-/** 默认时刻：第一句正在唱。 */
-export const WORKSHOP_DEFAULT_TIME_US = 3_000_000;
-/** 工坊样本的长度（试样选项的 durationUs 固定是它）；超过它的时刻后端拒绝。 */
-export const WORKSHOP_DURATION_US = 12_000_000;
+/** 默认时刻：第一句正在唱（单行 0.5s~3.5s，多行 0.4s~2.0s 均在演唱中）。 */
+export const WORKSHOP_DEFAULT_TIME_US = 1_500_000;
+/** 工坊样本的长度（5 秒，含入场与退场缓冲）；超过它的时刻后端拒绝。 */
+export const WORKSHOP_DURATION_US = 5_000_000;
+/** 桌面连续预览流目标帧率（与工程预览 60fps 档位一致）。 */
+const STREAM_TARGET_FPS = 60;
 /** 草稿停止修改多久后再请求。 */
-const DRAFT_DEBOUNCE_MS = 300;
-/** 试播时两次取帧的最小间隔。 */
-const PLAYBACK_INTERVAL_MS = 40;
+const DRAFT_DEBOUNCE_MS = 120;
+/** 静态/检查模式试播时两次取帧的最小间隔。 */
+const PLAYBACK_INTERVAL_MS = 33;
 /** 编译失败时在画面上列出的诊断条数。 */
 const COMPILE_LINES = 3;
 /** 试样失败时最多读几页预览诊断。 */
 const DIAGNOSTIC_PAGES = 8;
+
+/** 桌面端连续预览流宿主配置：存在时样式库默认走 60fps DMA-BUF/SHM 连续流，开启检查模式自动回退静态会话。 */
+export interface WorkshopStreamHost {
+  bridge: DesktopPreviewBridge;
+  api: () => PreviewStreamApi;
+  enabled: () => boolean;
+}
 
 export const SAMPLE_LABEL: Record<TemplateWorkshopSampleId, string> = {
   'workshop-single-line-v1': '单行样本',
@@ -80,11 +93,15 @@ export interface WorkshopState {
   materialSlot?: TemplateMaterialSlot;
   /** 当前会话里后端回显的材质焦点。 */
   echoedSlot?: string;
-  /** 想看的时刻（微秒）；试播时跟着本地时钟走。 */
+  /** 想看的时刻（微秒）；静态模式试播时跟着本地时钟走，连续流模式由 playheadUs() 实时计算。 */
   timeUs: number;
   playing: boolean;
   loop: boolean;
   frame?: SampleFrame;
+  /** 当前是否处于桌面 60fps 连续预览流模式（开启叠加层/成本或纯浏览器模式时为 false）。 */
+  streamMode?: boolean;
+  /** 连续预览流的实时状态（设备、传输、错误、诊断）。 */
+  stream?: WorkshopStreamViewState;
 }
 
 /** 读到选项的来源：模板试样建会话用同一份 DTO（草稿的 draftRevision 不变）；作者草稿记着草稿与修订。 */
@@ -143,16 +160,51 @@ export class TemplateWorkshop {
   private disposed = false;
   /** 取帧时是否要检查投影。 */
   private inspecting = false;
+  private readonly streamHost: WorkshopStreamHost | undefined;
+  private readonly streamController: WorkshopStreamController | undefined;
+  private readonly unsubscribeStream: (() => void) | undefined;
+  private streamFeaturesSupported: boolean | undefined;
+  private streamResetSeq = 0;
+  private streamEndTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly client: MakoClient,
     private readonly device: RenderBackendRequest = FOLLOW_DEFAULT,
     private readonly debounceMs = DRAFT_DEBOUNCE_MS,
     private readonly now: () => number = () => performance.now(),
-  ) {}
+    stream?: WorkshopStreamHost,
+  ) {
+    this.streamHost = stream;
+    if (stream) {
+      this.streamController = new WorkshopStreamController(client, SAMPLE_SIZE, stream.bridge);
+      this.unsubscribeStream = this.streamController.state$.subscribe((next) => {
+        if (this.disposed) return;
+        this.patch({ stream: next });
+      });
+    }
+  }
 
   get state(): WorkshopState {
     return this.state$.get();
+  }
+
+  /** 当前样本总时长（微秒）：优先取后端选项里的 durationUs，兜底 WORKSHOP_DURATION_US。 */
+  get durationUs(): number {
+    const sample = this.state.options?.samples.find((s) => s.sampleId === this.state.sampleId);
+    const parsed = sample ? Number(sample.durationUs) : NaN;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : WORKSHOP_DURATION_US;
+  }
+
+  /** 实时播放头时刻（微秒）；连续流播放时直接按本地时钟计算，不触发整个页面 React 重渲染。 */
+  playheadUs(): number {
+    if (!this.clock) return this.state.timeUs;
+    const elapsedUs = (this.now() - this.clock.startedAt) * 1000;
+    return clampTime(this.clock.fromUs + elapsedUs, this.durationUs);
+  }
+
+  /** 当前是否应使用桌面 60fps 连续预览流（有桥接 + 后端支持 + 未开启检查叠加层/成本）。 */
+  private shouldUseStream(): boolean {
+    return !!this.streamController && !!this.streamHost?.enabled() && this.streamFeaturesSupported !== false && !this.inspecting;
   }
 
   /** scope 标识“哪个模板”；来源和上次相同时什么都不做。同一个模板更新时先留着上一张，避免闪烁。 */
@@ -171,11 +223,14 @@ export class TemplateWorkshop {
     if (!source || !key) {
       this.source = undefined;
       this.closeSession();
-      const { source: _source, options: _options, frame: _frame, ...rest } = this.state;
-      this.state$.set(rest);
+      this.clearStreamEndTimer();
+      this.streamController?.set(undefined, undefined);
+      this.streamController?.setEnabled(false);
+      const { source: _source, options: _options, frame: _frame, stream: _stream, ...rest } = this.state;
+      this.state$.set({ ...rest, streamMode: false });
       return;
     }
-    this.patch({ source: source.kind, frame: loading(sameScope ? this.state.frame : undefined) });
+    this.patch({ source: source.kind, ...(this.shouldUseStream() ? {} : { frame: loading(sameScope ? this.state.frame : undefined) }) });
     // 作者草稿的选项不用另外读，但也放到下一轮再用：和其他来源一样先进入读取中，再换上选项。
     if (source.kind === 'authorDraft') this.timer = setTimeout(() => this.useAuthor(source, key), 0);
     else if (source.kind === 'draft') this.timer = setTimeout(() => void this.load(source, key), this.debounceMs);
@@ -205,14 +260,25 @@ export class TemplateWorkshop {
     const options = this.state.options;
     const materialSlot = options ? this.pick(options).materialSlot : wanted;
     if (materialSlot === this.state.materialSlot) return;
+    // 连续流模式下，模板试样的材质焦点不影响渲染内容：仅更新本地回显，避免无意义的流替换与画面闪烁。
+    if (this.shouldUseStream() && this.source?.kind === 'template') {
+      this.patch({ materialSlot, echoedSlot: materialSlot });
+      return;
+    }
     this.patch({ materialSlot });
     this.restart();
   }
 
-  /** 跳到某个时刻；试播中从这里接着播。含效果的模板取一帧可能要几秒，等待时画面变淡（试播中不变淡，免得闪）。 */
+  /** 跳到某个时刻；试播中从这里接着播。 */
   seek(timeUs: number): void {
-    const time = clampTime(timeUs);
+    const time = clampTime(timeUs, this.durationUs);
     if (this.clock) this.clock = { startedAt: this.now(), fromUs: time };
+    if (this.shouldUseStream()) {
+      this.patch({ timeUs: time });
+      this.pushStreamPlayback(time);
+      this.scheduleStreamEnd();
+      return;
+    }
     const waiting = !this.clock && this.state.frame?.status === 'ready' && this.state.frame.timeUs !== time;
     this.patch({ timeUs: time, ...(waiting ? { frame: loading(this.state.frame) } : {}) });
     this.request(time);
@@ -220,42 +286,86 @@ export class TemplateWorkshop {
 
   play(): void {
     if (this.state.playing || this.disposed) return;
-    const from = this.state.timeUs >= WORKSHOP_DURATION_US ? 0 : this.state.timeUs;
+    const from = this.state.timeUs >= this.durationUs ? 0 : this.state.timeUs;
     this.clock = { startedAt: this.now(), fromUs: from };
     this.patch({ playing: true, timeUs: from });
+    if (this.shouldUseStream()) {
+      this.pushStreamPlayback(from);
+      this.scheduleStreamEnd();
+      return;
+    }
     this.request(from);
   }
 
   pause(): void {
+    const currentUs = this.clock ? this.playheadUs() : this.state.timeUs;
     clearTimeout(this.tick);
     this.tick = undefined;
+    this.clearStreamEndTimer();
     this.clock = undefined;
-    if (this.state.playing) this.patch({ playing: false });
+    if (this.state.playing) {
+      this.patch({ playing: false, timeUs: currentUs });
+      if (this.shouldUseStream()) this.pushStreamPlayback(currentUs);
+    }
   }
 
   setLoop(loop: boolean): void {
     if (loop !== this.state.loop) this.patch({ loop });
   }
 
+  /** 连续流故障时手动重试。 */
+  retryStream(): void {
+    if (this.disposed) return;
+    this.streamController?.retry();
+  }
+
   /**
-   * 叠加层或成本打开时要检查投影。打开时当前帧没有投影就按当前时刻重取一帧；
-   * 关闭时去掉当前帧上的投影，之后的帧也不再带。
+   * 叠加层或成本打开时要检查投影（自动切回静态检查会话）；
+   * 关闭时去掉投影，桌面端无缝恢复 60fps 连续预览流。
    */
   setInspect(on: boolean): void {
     if (on === this.inspecting || this.disposed) return;
+    const currentUs = this.playheadUs();
     this.inspecting = on;
     const frame = this.state.frame;
     if (!on) {
       if (this.shown) this.shown = { ...this.shown, frame: withoutInspection(this.shown.frame) };
       if (frame && (frame.inspection || frame.inspectionError)) this.patch({ frame: withoutInspection(frame) });
+      if (this.shouldUseStream()) {
+        this.closeSession();
+        clearTimeout(this.tick);
+        this.tick = undefined;
+        this.patch({ timeUs: currentUs, streamMode: true });
+        this.syncStream();
+      }
+      return;
+    }
+    if (this.state.streamMode) {
+      this.clearStreamEndTimer();
+      this.streamController?.setEnabled(false);
+      this.patch({ timeUs: currentUs, streamMode: false, frame: loading(this.state.frame) });
+      if (this.clock) this.clock = { startedAt: this.now(), fromUs: currentUs };
+      this.request(currentUs);
       return;
     }
     // 在途的帧没带 inspect：它回来后按当前时刻再取一帧（shown 没有投影，不会被当成已显示）。
     if ((frame?.status === 'ready' && !frame.inspection) || frame?.status === 'loading') this.request(this.state.timeUs);
   }
 
-  /** 渲染设备偏好变了：设备不同就重建会话。 */
+  /** 渲染设备偏好变了：连续流模式按新 API 切换流，静态模式按新设备重建会话。 */
   deviceChanged(): void {
+    if (this.shouldUseStream()) {
+      this.syncStream();
+      return;
+    }
+    if (this.state.streamMode && !this.shouldUseStream()) {
+      const currentUs = this.playheadUs();
+      this.clearStreamEndTimer();
+      this.streamController?.setEnabled(false);
+      this.patch({ timeUs: currentUs, streamMode: false });
+      this.restart();
+      return;
+    }
     if (this.input()?.sessionKey !== this.session?.key) this.restart();
   }
 
@@ -264,6 +374,8 @@ export class TemplateWorkshop {
     this.pause();
     this.cancelLoading();
     this.closeSession();
+    this.unsubscribeStream?.();
+    this.streamController?.dispose();
     this.disposed = true;
   }
 
@@ -280,6 +392,21 @@ export class TemplateWorkshop {
     const options = authorOptions(source);
     this.source = { kind: 'authorDraft', key, author: source };
     this.patch({ available: true, options, ...this.pick(options) });
+    if (this.streamController && this.streamFeaturesSupported === undefined) {
+      void this.client.capabilities().then(
+        (caps) => {
+          if (this.disposed) return;
+          this.streamFeaturesSupported = caps.features.includes('preview.gpu-streams');
+          this.restart();
+        },
+        () => {
+          if (this.disposed) return;
+          this.streamFeaturesSupported = false;
+          this.restart();
+        },
+      );
+      return;
+    }
     this.restart();
   }
 
@@ -299,8 +426,11 @@ export class TemplateWorkshop {
     try {
       const features = (await this.client.capabilities()).features;
       if (!current()) return;
+      this.streamFeaturesSupported = features.includes('preview.gpu-streams');
       if (!features.includes(TEMPLATE_PREVIEW) || !features.includes(TEMPLATE_PREVIEW_OPTIONS)) {
         this.closeSession();
+        this.streamController?.set(undefined, undefined);
+        this.streamController?.setEnabled(false);
         this.state$.set({ available: false, sampleId: this.state.sampleId, timeUs: this.state.timeUs, playing: false, loop: this.state.loop });
         return;
       }
@@ -349,19 +479,125 @@ export class TemplateWorkshop {
     return { sessionKey: key, key, request: { kind: 'template', input: request } };
   }
 
-  /** 选择变了：样本上没有目标时写明原因，否则按当前时刻重画（会话在取帧前重建）。 */
+  /** 选择变了：样本上没有目标时写明原因，否则按当前时刻重画（连续流原地热替换，静态会话重建）。 */
   private restart(): void {
     const { options, sampleId, targetKey } = this.state;
     if (!this.source || !options) return;
     if (!targetKey) {
       this.closeSession();
+      this.clearStreamEndTimer();
+      this.streamController?.set(undefined, undefined);
+      this.streamController?.setEnabled(false);
       this.pause();
       const where = options.samples.some((s) => s.targets.length > 0) ? SAMPLE_LABEL[sampleId] : '两个样本';
-      this.patch({ frame: { status: 'unsupported', message: `这个${this.source.kind === 'authorDraft' ? '组件' : '模板'}在${where}上没有可用的目标` } });
+      this.patch({ streamMode: false, frame: { status: 'unsupported', message: `这个${this.source.kind === 'authorDraft' ? '组件' : '模板'}在${where}上没有可用的目标` } });
       return;
     }
+    if (this.shouldUseStream()) {
+      this.closeSession();
+      this.patch({ streamMode: true, echoedSlot: this.state.materialSlot, frame: undefined });
+      this.syncStream();
+      return;
+    }
+    this.streamController?.setEnabled(false);
+    if (this.state.streamMode) this.patch({ streamMode: false });
     if (this.state.frame?.status !== 'loading') this.patch({ frame: loading(this.state.frame) });
     this.request(this.state.timeUs);
+  }
+
+  /** 将当前模板或作者草稿同步到桌面 60fps 连续流（同 Worker 原地热替换）。 */
+  private syncStream(): void {
+    if (!this.streamController || !this.streamHost || !this.shouldUseStream()) return;
+    const target = this.buildStreamTarget();
+    if (!target) {
+      this.streamController.set(undefined, undefined);
+      this.streamController.setEnabled(false);
+      return;
+    }
+    this.streamController.setEnabled(true);
+    const timeUs = this.playheadUs();
+    this.streamController.set(target, this.buildPlaybackState(timeUs));
+    this.scheduleStreamEnd();
+  }
+
+  private buildStreamTarget(): WorkshopStreamTarget | undefined {
+    const { options, sampleId, targetKey, materialSlot } = this.state;
+    if (!this.source || !options || !targetKey || !this.streamHost) return undefined;
+    const api = this.streamHost.api();
+    if (this.source.kind === 'authorDraft') {
+      const { draftId, draftRevision, authorSourceRevision } = this.source.author;
+      const sample: AuthorDraftSampleSelection = { sampleId, targetKey, ...(materialSlot ? { materialSlot } : {}) };
+      const key = ['author', draftId, draftRevision, authorSourceRevision, sampleId, targetKey, materialSlot ?? '', api].join('\u0000');
+      return {
+        key,
+        api,
+        revision: authorSourceRevision,
+        payload: {
+          kind: 'authorDraft',
+          source: authorDraftSource(draftId, draftRevision, authorSourceRevision, sample),
+        },
+      };
+    }
+    // 模板试样的材质焦点仅用于 UI 标识，不改变画面内容：key 与请求都不因 materialSlot 触发重算。
+    const key = ['template', this.source.key, sampleId, targetKey, api].join('\u0000');
+    return {
+      key,
+      api,
+      payload: {
+        kind: 'template',
+        templateSource: {
+          source: this.source.dto,
+          sampleId,
+          targetKey,
+        },
+      },
+    };
+  }
+
+  private buildPlaybackState(mediaTimeUs: number): GpuPlaybackState {
+    const mode = this.clock ? 'playing' : 'paused';
+    const timelineResetId = `workshop:${++this.streamResetSeq}`;
+    return {
+      mode,
+      mediaTimeUs: clampTime(mediaTimeUs, this.durationUs),
+      rate: 1,
+      targetFps: STREAM_TARGET_FPS,
+      timelineResetId,
+      samplePerformanceMs: this.now(),
+    };
+  }
+
+  private pushStreamPlayback(mediaTimeUs: number): void {
+    if (!this.streamController || !this.shouldUseStream()) return;
+    this.streamController.setPlayback(this.buildPlaybackState(mediaTimeUs));
+  }
+
+  private clearStreamEndTimer(): void {
+    clearTimeout(this.streamEndTimer);
+    this.streamEndTimer = undefined;
+  }
+
+  /** 连续流试播到达样本结尾（5 秒）时自动循环或精准停在尾帧。 */
+  private scheduleStreamEnd(): void {
+    this.clearStreamEndTimer();
+    if (!this.clock || !this.shouldUseStream() || this.disposed) return;
+    const duration = this.durationUs;
+    const current = this.playheadUs();
+    const remainingMs = Math.max(0, Math.ceil((duration - current) / 1000));
+    this.streamEndTimer = setTimeout(() => {
+      this.streamEndTimer = undefined;
+      if (!this.clock || !this.shouldUseStream() || this.disposed) return;
+      if (this.state.loop) {
+        this.clock = { startedAt: this.now(), fromUs: 0 };
+        this.patch({ timeUs: 0 });
+        this.pushStreamPlayback(0);
+        this.scheduleStreamEnd();
+      } else {
+        this.clock = undefined;
+        this.patch({ playing: false, timeUs: duration });
+        this.pushStreamPlayback(duration);
+      }
+    }, remainingMs);
   }
 
   private request(timeUs: number): void {
@@ -540,15 +776,16 @@ export class TemplateWorkshop {
       this.tick = undefined;
       if (!this.clock) return;
       let timeUs = Math.round(this.clock.fromUs + (this.now() - this.clock.startedAt) * 1000);
-      if (timeUs >= WORKSHOP_DURATION_US) {
+      const duration = this.durationUs;
+      if (timeUs >= duration) {
         if (this.state.loop) {
           this.clock = { startedAt: this.now(), fromUs: 0 };
           timeUs = 0;
-        } else if (this.state.timeUs >= WORKSHOP_DURATION_US) {
+        } else if (this.state.timeUs >= duration) {
           this.pause();
           return;
         } else {
-          timeUs = WORKSHOP_DURATION_US;
+          timeUs = duration;
         }
       }
       this.patch({ timeUs });
@@ -626,8 +863,8 @@ function withoutInspection(frame: SampleFrame): SampleFrame {
   return rest;
 }
 
-function clampTime(timeUs: number): number {
-  return Math.min(WORKSHOP_DURATION_US, Math.max(0, Math.round(timeUs)));
+function clampTime(timeUs: number, durationUs = WORKSHOP_DURATION_US): number {
+  return Math.min(durationUs, Math.max(0, Math.round(timeUs)));
 }
 
 function sampleKey(source: SampleSource): string {

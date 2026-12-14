@@ -75,6 +75,13 @@ let desktopOperations: Promise<void> = Promise.resolve();
 let acceptanceOwner: GpuPreviewController | undefined;
 const activeControllers = new Set<GpuPreviewController>();
 
+/** 将桌面连续预览流生命周期操作（工程预览与样式库试样共用）排入同一串行队列，避免跨页切换触发配额冲突。 */
+export function enqueueDesktopPreviewOperation(task: () => Promise<void>): Promise<void> {
+  const chained = desktopOperations.then(task);
+  desktopOperations = chained.catch(() => {});
+  return chained;
+}
+
 /** 等待所有排队的桌面连续预览操作和关闭排空完成。 */
 export async function flushDesktopPreviewOperations(): Promise<void> {
   await desktopOperations;

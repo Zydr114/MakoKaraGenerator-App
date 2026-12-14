@@ -21,8 +21,8 @@ import { errorText } from '../session/editor-session';
 export const TEMPLATE_PREVIEW = 'template-preview-sessions.create';
 /** 缩略图用工坊单行样本，目标省略（后端取第一个兼容目标：整行模板是整行，文本单元模板是文本单元）。 */
 export const THUMBNAIL_SAMPLE_ID = 'workshop-single-line-v1';
-/** 取帧时刻：第一句正在唱。 */
-export const SAMPLE_TIME_US = 3_000_000;
+/** 取帧时刻：5 秒单行样本（0.5s~3.5s）正中点，已唱与未唱各半，对比最清晰。 */
+export const SAMPLE_TIME_US = 2_000_000;
 export const THUMBNAIL_SIZE: PreviewSize = { width: 320, height: 180 };
 /** 试样画布的尺寸。 */
 export const SAMPLE_SIZE: PreviewSize = { width: 640, height: 360 };

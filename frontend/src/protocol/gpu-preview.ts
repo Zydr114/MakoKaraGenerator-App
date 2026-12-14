@@ -1,4 +1,4 @@
-import type { PreviewAlphaMode, PreviewSize, PreviewSource } from './preview';
+import type { PreviewAlphaMode, PreviewSessionSource, PreviewSize, PreviewSource } from './preview';
 import type { Revision } from './int64';
 import type { TemplateMaterialSlot, TemplatePreviewSource, TemplateWorkshopSampleId } from './templates';
 
@@ -11,7 +11,7 @@ export interface GpuPreviewStreamState {
   streamRevision: string;
   inputGeneration: string;
   registrationState: string;
-  source: PreviewSource;
+  source: PreviewSource | PreviewSessionSource;
   size: PreviewSize;
   alphaMode: PreviewAlphaMode;
   api: PreviewStreamApi;

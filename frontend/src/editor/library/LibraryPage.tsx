@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EffectPackageInspectResponse, FullTemplateDefinition, ScriptConfigurationSummary, TemplateKind, TemplateLibraryId, TemplateMaterialSlot, TemplateSummary } from '../../protocol';
 import { definitionIssues, issueWhereText, shortRevision, staticDefinition } from '../model/full-template';
-import { resolveChoice } from '../model/render-device';
+import { resolveChoice, resolvePreviewStreamApi, usesGpuStream } from '../model/render-device';
 import { changeKind, definitionProblem, groupAllowed, groupIncluded, groupSwatch, groupValueText, KIND_LIMIT_TEXT, propertySummary, TEMPLATE_GROUPS } from '../model/template-groups';
 import { Button, IconButton } from '../ui/Button';
 import { Segmented } from '../ui/choices';
@@ -651,17 +651,27 @@ function TemplateDetail(props: {
   );
 }
 
-/** 样式库页自己的试样画布，离开页面时关闭会话（StrictMode 的双重挂载下旧实例会被释放）；渲染设备偏好变了就换设备重建。 */
+/** 样式库页自己的试样画布，离开页面时关闭会话（StrictMode 的双重挂载下旧实例会被释放）；桌面端默认走 60fps 连续预览流。 */
 function useTemplateWorkshop(): TemplateWorkshop | null {
   const [workshop, setWorkshop] = useState<TemplateWorkshop | null>(null);
   const device = useObservable(renderDevice.state$);
   const choice = resolveChoice(device.preference, device.backends);
+  const streamEnabled = !!window.makoDesktopPreview && usesGpuStream(device.preference, device.backends, true);
+  const streamApi = resolvePreviewStreamApi(device.preference, device.backends);
   useEffect(() => {
-    const next = new TemplateWorkshop(client, renderDevice);
+    const bridge = window.makoDesktopPreview;
+    const stream = bridge
+      ? {
+          bridge,
+          api: () => resolvePreviewStreamApi(renderDevice.state.preference, renderDevice.state.backends),
+          enabled: () => usesGpuStream(renderDevice.state.preference, renderDevice.state.backends, true),
+        }
+      : undefined;
+    const next = new TemplateWorkshop(client, renderDevice, undefined, undefined, stream);
     setWorkshop(next);
     return () => next.dispose();
   }, []);
-  useEffect(() => workshop?.deviceChanged(), [workshop, choice.request]);
+  useEffect(() => workshop?.deviceChanged(), [workshop, choice.request, choice.target, streamEnabled, streamApi]);
   return workshop;
 }
 

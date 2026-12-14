@@ -1,8 +1,9 @@
-import { createContext, useContext, useEffect, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button as AriaButton } from 'react-aria-components';
-import { TEMPLATE_WORKSHOP_SAMPLE_IDS, type PreviewFrameInspectionResponse, type TemplateLibraryId, type TemplateSummary } from '../../protocol';
+import { TEMPLATE_WORKSHOP_SAMPLE_IDS, type PreviewFrameInspectionResponse, type PreviewStreamTransport, type TemplateLibraryId, type TemplateSummary } from '../../protocol';
 import { shortRevision, SLOT_LABEL } from '../model/full-template';
+import { previewStreamBadge } from '../model/render-device';
 import { Button } from '../ui/Button';
 import { SliderField, Switch } from '../ui/choices';
 import { Select } from '../ui/fields';
@@ -11,9 +12,10 @@ import { Tag } from '../ui/indicators';
 import { useObjectUrl, useObservable } from '../ui/hooks';
 import { Note } from '../workspace/panel';
 import { SAMPLE_SIZE, thumbnailKey, type SampleFrame, type SampleSource, type TemplateThumbnails } from './template-thumbnails';
-import { SAMPLE_LABEL, targetLabel, workshopTitle, WORKSHOP_DURATION_US, type TemplateWorkshop } from './template-workshop';
+import { SAMPLE_LABEL, targetLabel, workshopTitle, type TemplateWorkshop } from './template-workshop';
 import { CostPanel, InspectionLegend, InspectionOverlay, useInspectionPrefs } from './SampleInspection';
 import type { InspectionLayer } from './sample-inspection';
+import type { WorkshopStreamViewState } from './workshop-stream-controller';
 
 /** 模板缩略图（G17）：固定试样上的一帧；后端没有开放试样时不占位。 */
 export function TemplateThumb(props: { thumbnails: TemplateThumbnails; libraryId: TemplateLibraryId; libraryRevision: string; summary: TemplateSummary }) {
@@ -83,12 +85,19 @@ export function SampleView(props: { workshop: TemplateWorkshop; blocked?: string
   const stale = state.frame?.status === 'error' && !!state.frame.lastGood;
   const inspection = stale ? undefined : state.frame?.inspection;
   const inspectionError = stale ? undefined : state.frame?.inspectionError;
+  const streamMode = state.streamMode === true;
+  const stream = state.stream;
+  const durationUs = workshop.durationUs;
+  const streamFailureCode = streamMode && stream?.status === 'error' ? stream.failureCode : undefined;
+  const effectiveFailureCode = streamFailureCode ?? (state.frame?.status === 'error' ? state.frame.failureCode : undefined);
+  const streamBadge = streamMode && stream?.api ? `${previewStreamBadge(stream.api, stream.transport)} · 60 fps` : undefined;
   return (
     <section className="template-sample" aria-label="试样" data-focus={state.echoedSlot} data-title={workshopTitle(state)}>
       <div className="canvasbar">
         <span className="cbt">试样</span>
         <span className="canvas-hint">{note}固定样本上的效果，不是工程里的最终外观</span>
         <span className="spacer" />
+        {streamBadge && <Tag className="sample-stream-badge">{streamBadge}</Tag>}
         {state.source !== 'authorDraft' && state.materialSlot && <Tag className="sample-focus">材质焦点：{SLOT_LABEL[state.materialSlot]}</Tag>}
         <Select
           label="样本"
@@ -127,13 +136,21 @@ export function SampleView(props: { workshop: TemplateWorkshop; blocked?: string
         )}
       </div>
       <div className="sample-stage">
-        <SampleImage
-          frame={state.frame}
-          className="preview-frame"
-          style={{ aspectRatio: `${SAMPLE_SIZE.width} / ${SAMPLE_SIZE.height}` }}
-          blocked={props.blocked}
-          {...(inspect.overlay && inspection ? { inspection, hidden: inspect.hidden } : {})}
-        />
+        {streamMode ? (
+          <SampleStreamCanvas
+            stream={stream}
+            blocked={props.blocked}
+            onRetry={() => workshop.retryStream()}
+          />
+        ) : (
+          <SampleImage
+            frame={state.frame}
+            className="preview-frame"
+            style={{ aspectRatio: `${SAMPLE_SIZE.width} / ${SAMPLE_SIZE.height}` }}
+            blocked={props.blocked}
+            {...(inspect.overlay && inspection ? { inspection, hidden: inspect.hidden } : {})}
+          />
+        )}
       </div>
       {inspect.overlay && !idle && (
         <InspectionLegend
@@ -145,46 +162,142 @@ export function SampleView(props: { workshop: TemplateWorkshop; blocked?: string
           onHiddenChange={(hidden) => setInspect({ hidden })}
         />
       )}
-      <FrameIdentity frame={state.frame} />
-      {link && state.frame?.status === 'error' && state.frame.failureCode === link.code && (
+      {!streamMode && <FrameIdentity frame={state.frame} />}
+      {streamMode && stream?.status === 'ready' && stream.revision && stream.frameTimeUs !== undefined && (
+        <p className="sample-identity">当前帧：{identityText({ revision: stream.revision, timeUs: stream.frameTimeUs })}</p>
+      )}
+      {link && effectiveFailureCode === link.code && (
         <div className="sample-failure">
           <Button variant="text" size="sm" icon="code" className="sample-failure-link" onPress={() => link.onClick()}>
             {link.label}
           </Button>
         </div>
       )}
-      <div className="transport sample-bar">
-        <AriaButton
-          className="play sample-play"
-          isDisabled={idle || !state.targetKey}
-          onPress={() => (state.playing ? workshop.pause() : workshop.play())}
-          aria-label={state.playing ? '暂停试播' : '试播'}
-        >
-          <Icon name={state.playing ? 'pause' : 'play_arrow'} filled />
-        </AriaButton>
-        <span className="transport-time">
-          {seconds(state.timeUs)}
-          <small>/ {seconds(WORKSHOP_DURATION_US)}</small>
-        </span>
-        <SliderField
-          label="试样时刻"
-          hideLabel
-          className="sample-time"
-          value={Math.round(state.timeUs / 1000)}
-          min={0}
-          max={WORKSHOP_DURATION_US / 1000}
-          step={10}
-          format={(ms) => seconds(ms * 1000)}
-          onPreview={(ms) => workshop.seek(ms * 1000)}
-          onCommit={(ms) => workshop.seek(ms * 1000)}
-          disabled={idle || !state.targetKey}
-        />
-        <Switch label="循环" checked={state.loop} onChange={(loop) => workshop.setLoop(loop)} />
-        <Switch label="叠加层" className="sample-inspect-overlay" checked={inspect.overlay} onChange={(overlay) => setInspect({ overlay })} />
-        <Switch label="成本" className="sample-inspect-cost" checked={inspect.cost} onChange={(cost) => setInspect({ cost })} />
-      </div>
+      <SampleTransportBar
+        workshop={workshop}
+        playing={state.playing}
+        timeUs={state.timeUs}
+        durationUs={durationUs}
+        loop={state.loop}
+        streamMode={streamMode}
+        disabled={idle || !state.targetKey}
+        inspectOverlay={inspect.overlay}
+        inspectCost={inspect.cost}
+        onInspectChange={setInspect}
+      />
       {inspect.cost && !idle && <CostPanel inspection={inspection} error={inspectionError} stale={stale} />}
     </section>
+  );
+}
+
+/** 桌面 60fps 连续预览流画布：与工程成片预览复用 #mako-gpu-preview 原生 DMA-BUF/SHM 管线。 */
+function SampleStreamCanvas(props: { stream: WorkshopStreamViewState | undefined; blocked?: string | undefined; onRetry: () => void }) {
+  const { stream, blocked } = props;
+  const [defaultTransport, setDefaultTransport] = useState<PreviewStreamTransport>('dma-buf');
+  useEffect(() => {
+    let active = true;
+    void window.makoDesktopPreview?.previewConfig?.().then((cfg) => {
+      if (active && (cfg?.transport === 'shm' || cfg?.transport === 'dma-buf')) {
+        setDefaultTransport(cfg.transport);
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  const effectiveApi = stream?.api ?? 'vulkan';
+  const canvasTransport: PreviewStreamTransport = stream?.transport ?? (effectiveApi === 'cpu' ? 'shm' : defaultTransport);
+  const status = stream?.status ?? 'loading';
+  const tone = status === 'error' ? ' error' : '';
+  const overlay = blocked ?? (status === 'error' ? stream?.error : status === 'loading' && stream?.frameTimeUs === undefined ? '正在准备试样预览……' : undefined);
+  return (
+    <span
+      className={`preview-frame${tone}`}
+      style={{ aspectRatio: `${SAMPLE_SIZE.width} / ${SAMPLE_SIZE.height}` }}
+      data-status={status}
+      data-blocked={blocked ? '' : undefined}
+    >
+      <canvas
+        id="mako-gpu-preview"
+        key={canvasTransport}
+        data-preview-transport={canvasTransport}
+        data-preview-api={effectiveApi}
+        width={SAMPLE_SIZE.width}
+        height={SAMPLE_SIZE.height}
+        aria-label="试样连续预览"
+      />
+      {overlay && (
+        <span className="preview-overlay">
+          {overlay}
+          {!blocked && status === 'error' && (
+            <Button variant="text" size="sm" onPress={props.onRetry}>
+              重试
+            </Button>
+          )}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** 独立进度条与控制栏：连续流试播时用轻量 rAF 局部刷新播放头，避免触发整个编辑页 React 重渲染。 */
+function SampleTransportBar(props: {
+  workshop: TemplateWorkshop;
+  playing: boolean;
+  timeUs: number;
+  durationUs: number;
+  loop: boolean;
+  streamMode: boolean;
+  disabled: boolean;
+  inspectOverlay: boolean;
+  inspectCost: boolean;
+  onInspectChange: (patch: { overlay?: boolean; cost?: boolean }) => void;
+}) {
+  const { workshop, playing, timeUs, durationUs, streamMode } = props;
+  const [liveTimeUs, setLiveTimeUs] = useState(timeUs);
+  useEffect(() => {
+    setLiveTimeUs(timeUs);
+  }, [timeUs]);
+  useEffect(() => {
+    if (!playing || !streamMode) return;
+    let rafId = 0;
+    const step = () => {
+      setLiveTimeUs(workshop.playheadUs());
+      rafId = requestAnimationFrame(step);
+    };
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [playing, streamMode, workshop]);
+  const shownTimeUs = playing && streamMode ? liveTimeUs : timeUs;
+  return (
+    <div className="transport sample-bar">
+      <AriaButton
+        className="play sample-play"
+        isDisabled={props.disabled}
+        onPress={() => (playing ? workshop.pause() : workshop.play())}
+        aria-label={playing ? '暂停试播' : '试播'}
+      >
+        <Icon name={playing ? 'pause' : 'play_arrow'} filled />
+      </AriaButton>
+      <span className="transport-time">
+        {seconds(shownTimeUs)}
+        <small>/ {seconds(durationUs)}</small>
+      </span>
+      <SliderField
+        label="试样时刻"
+        hideLabel
+        className="sample-time"
+        value={Math.round(shownTimeUs / 1000)}
+        min={0}
+        max={durationUs / 1000}
+        step={10}
+        format={(ms) => seconds(ms * 1000)}
+        onPreview={(ms) => workshop.seek(ms * 1000)}
+        onCommit={(ms) => workshop.seek(ms * 1000)}
+        disabled={props.disabled}
+      />
+      <Switch label="循环" checked={props.loop} onChange={(loop) => workshop.setLoop(loop)} />
+      <Switch label="叠加层" className="sample-inspect-overlay" checked={props.inspectOverlay} onChange={(overlay) => props.onInspectChange({ overlay })} />
+      <Switch label="成本" className="sample-inspect-cost" checked={props.inspectCost} onChange={(cost) => props.onInspectChange({ cost })} />
+    </div>
   );
 }
 

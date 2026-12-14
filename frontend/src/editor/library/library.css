@@ -282,13 +282,17 @@
   border-radius: 6px;
   background: var(--stage-high);
 }
-.sample-stage .preview-frame img {
+.sample-stage .preview-frame img,
+.sample-stage .preview-frame canvas {
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: contain;
 }
 .sample-stage [data-status='loading'] img,
-.sample-stage [data-blocked] img {
+.sample-stage [data-blocked] img,
+.sample-stage [data-status='loading'] canvas,
+.sample-stage [data-blocked] canvas {
   opacity: 0.5;
 }
 .sample-stage .preview-overlay {

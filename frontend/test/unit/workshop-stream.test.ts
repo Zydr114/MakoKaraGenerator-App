@@ -1,0 +1,273 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { MakoClient } from '../../src/client';
+import type {
+  DesktopPreviewBridge,
+  DesktopPreviewEvent,
+  GpuPlaybackState,
+  GpuPreviewCreateInput,
+  GpuPreviewReplaceInput,
+  GpuPreviewStreamState,
+  TemplatePreviewOptionsResponse,
+  TemplateSummary,
+} from '../../src/protocol';
+import { flushDesktopPreviewOperations } from '../../src/editor/preview/gpu-preview-controller';
+import { TEMPLATE_PREVIEW } from '../../src/editor/library/template-thumbnails';
+import { TEMPLATE_PREVIEW_OPTIONS, TemplateWorkshop, WORKSHOP_DEFAULT_TIME_US, WORKSHOP_DURATION_US } from '../../src/editor/library/template-workshop';
+
+const summary = (templateId: string, revision: string): TemplateSummary => ({
+  templateId,
+  name: templateId,
+  kind: 'line',
+  templateRevision: revision,
+  properties: [],
+  hasEffectRecipes: false,
+  hasPackageMaterials: false,
+  hasPackages: false,
+});
+
+const options = (): TemplatePreviewOptionsResponse => ({
+  source: { kind: 'template', sourceId: 's', sourceRevision: 'sr' } as never,
+  samples: [
+    { sampleId: 'workshop-single-line-v1', multiLine: false, durationUs: '5000000', targets: [{ key: 'line', binding: { kind: 'line', ids: [], includeDescendants: false } }, { key: 'clip', binding: { kind: 'clip', ids: [], includeDescendants: false } }] },
+    { sampleId: 'workshop-multi-line-v1', multiLine: true, durationUs: '5000000', targets: [{ key: 'line', binding: { kind: 'line', ids: [], includeDescendants: false } }, { key: 'clip', binding: { kind: 'clip', ids: [], includeDescendants: false } }] },
+  ],
+  materialSlots: [
+    { slot: 'unsungFill', editable: true, selected: false, present: true, material: null },
+    { slot: 'sungFill', editable: true, selected: false, present: true, material: null },
+  ],
+  defaultSampleId: 'workshop-single-line-v1',
+  protocolVersion: '1',
+});
+
+function harness() {
+  let nextStreamId = 0;
+  let rev = 1;
+  const listeners = new Set<(event: DesktopPreviewEvent) => void>();
+  const streams = new Map<string, GpuPreviewStreamState>();
+  const log = {
+    gpuCreates: [] as GpuPreviewCreateInput[],
+    gpuReplaces: [] as GpuPreviewReplaceInput[],
+    gpuCloses: [] as string[],
+    staticCreates: 0,
+    staticFrames: [] as { timeUs: string; inspect: boolean }[],
+    playbacks: [] as GpuPlaybackState[],
+    attaches: [] as string[],
+    detaches: 0,
+  };
+  const client = {
+    capabilities: async () => ({ features: [TEMPLATE_PREVIEW, TEMPLATE_PREVIEW_OPTIONS, 'preview.gpu-streams'] }),
+    templates: {
+      previewOptions: async () => options(),
+    },
+    gpuPreview: {
+      create: async (input: GpuPreviewCreateInput): Promise<GpuPreviewStreamState> => {
+        log.gpuCreates.push(input);
+        const id = `gs-${++nextStreamId}`;
+        rev = 1;
+        const state: GpuPreviewStreamState = {
+          streamId: id,
+          streamRevision: String(rev),
+          inputGeneration: String(rev),
+          registrationState: 'ready',
+          source: input.source ?? { kind: 'template', sourceId: 'tpl', sourceRevision: 'r1', templateSample: { sampleId: input.templateSource!.sampleId, targetKey: input.templateSource!.targetKey ?? 'line' } },
+          size: input.size,
+          alphaMode: input.alphaMode,
+          api: input.api,
+          transport: input.api === 'cpu' ? 'shm' : 'dma-buf',
+          producerEpoch: String(rev),
+          poolGeneration: '1',
+          slotCount: 3,
+          allocationBytes: 4096,
+          lastAppliedControlSeq: 0,
+          textureAlphaMode: 'premultiplied',
+        };
+        streams.set(id, state);
+        return state;
+      },
+      replaceInput: async (streamId: string, input: GpuPreviewReplaceInput): Promise<GpuPreviewStreamState> => {
+        log.gpuReplaces.push(input);
+        const prev = streams.get(streamId)!;
+        rev++;
+        const next: GpuPreviewStreamState = {
+          ...prev,
+          streamRevision: String(rev),
+          inputGeneration: String(rev),
+          producerEpoch: String(rev),
+          source: input.source ?? { kind: 'template', sourceId: 'tpl', sourceRevision: `r${rev}`, templateSample: { sampleId: input.templateSource!.sampleId, targetKey: input.templateSource!.targetKey ?? 'line' } },
+        };
+        streams.set(streamId, next);
+        return next;
+      },
+      list: async () => ({ streams: [...streams.values()], protocolVersion: '1' as const }),
+      read: async (id: string) => streams.get(id)!,
+      close: async (id: string) => {
+        log.gpuCloses.push(id);
+        const prev = streams.get(id)!;
+        streams.delete(id);
+        return { ...prev, registrationState: 'closed' };
+      },
+    },
+    preview: {
+      createTemplatePreview: async () => {
+        log.staticCreates++;
+        return { previewId: `static-${log.staticCreates}`, previewGeneration: '1', source: { sourceRevision: 'sr' } };
+      },
+      requestFrame: async (_id: string, input: { timeUs: string; inspect?: boolean }) => {
+        log.staticFrames.push({ timeUs: input.timeUs, inspect: !!input.inspect });
+        return { previewGeneration: '1' };
+      },
+      waitForFrame: async (previewId: string, expect: { requestSeq: string }) => ({
+        previewId,
+        requestSeq: expect.requestSeq,
+        content: { sha256: `${previewId}@${expect.requestSeq}` },
+        inspectionUrl: '/inspect',
+      }),
+      fetchFrame: async (frame: { content: { sha256: string } }) => ({ blob: new Blob([frame.content.sha256]), sha256: frame.content.sha256, verified: true }),
+      readInspection: async () => ({ frameId: 'f1', previewId: 'static-1', previewGeneration: '1', sourceRevision: 'sr', timeUs: '1500000', width: 640, height: 360, renderBackend: 'gpu', inspection: { prepared: true, width: 640, height: 360, lines: [], tokens: [], anchors: [], metrics: { wallMs: 1 } } }),
+      closeBestEffort: async () => undefined,
+    },
+  } as unknown as MakoClient;
+
+  const bridge: DesktopPreviewBridge = {
+    consumerId: async () => 'a'.repeat(32),
+    acceptanceEnabled: async () => false,
+    injectAcceptanceFailure: async () => undefined,
+    setAcceptanceVisibility: async () => undefined,
+    attachPreview: async (streamId, gen) => {
+      log.attaches.push(`${streamId}:${gen}`);
+    },
+    setPlaybackState: async (state) => {
+      log.playbacks.push(state);
+      const current = [...streams.values()][0];
+      if (current) {
+        const event: DesktopPreviewEvent = {
+          type: 'drawn',
+          streamId: current.streamId,
+          producerEpoch: current.producerEpoch,
+          inputGeneration: current.inputGeneration,
+          timelineResetId: state.timelineResetId,
+          timeUs: state.mediaTimeUs,
+        };
+        listeners.forEach((fn) => fn(event));
+      }
+      return { controlSeq: log.playbacks.length };
+    },
+    readPreviewState: async () => ({}),
+    detachPreview: async () => {
+      log.detaches++;
+    },
+    onPreviewState: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+
+  return { client, bridge, log };
+}
+
+describe('样式库 60fps 桌面连续预览流', () => {
+  it('默认走连续流零 PNG 拉取；切换模板/目标走原地热替换；切材质焦点零网络请求；60fps 试播与 5 秒循环/停尾', async () => {
+    vi.useFakeTimers();
+    try {
+      let now = 0;
+      const { client, bridge, log } = harness();
+      const workshop = new TemplateWorkshop(client, undefined, 0, () => now, {
+        bridge,
+        api: () => 'vulkan',
+        enabled: () => true,
+      });
+
+      workshop.show({ kind: 'saved', libraryId: 'builtin', libraryRevision: 'r1', summary: summary('a', 'ta1') }, 'builtin|a');
+      await vi.advanceTimersByTimeAsync(20);
+      await flushDesktopPreviewOperations();
+
+      expect(workshop.state.streamMode).toBe(true);
+      expect(log.staticCreates).toBe(0);
+      expect(log.gpuCreates).toHaveLength(1);
+      expect(log.gpuCreates[0]).toMatchObject({
+        api: 'vulkan',
+        templateSource: { sampleId: 'workshop-single-line-v1', targetKey: 'line' },
+      });
+      expect(log.playbacks.at(-1)).toMatchObject({ mode: 'paused', mediaTimeUs: WORKSHOP_DEFAULT_TIME_US, targetFps: 60 });
+      expect(workshop.state.stream?.status).toBe('ready');
+
+      // 模板试样切换材质焦点：不影响渲染内容，零网络请求、不重建或替换流。
+      workshop.setMaterialSlot('sungFill');
+      await vi.advanceTimersByTimeAsync(20);
+      await flushDesktopPreviewOperations();
+      expect(log.gpuCreates).toHaveLength(1);
+      expect(log.gpuReplaces).toHaveLength(0);
+      expect(workshop.state.echoedSlot).toBe('sungFill');
+
+      // 切换模板与切换目标：复用同一条连续流（同一 Worker）走 PUT /source 原地热替换，不关闭重建！
+      workshop.show({ kind: 'saved', libraryId: 'builtin', libraryRevision: 'r1', summary: summary('b', 'tb1') }, 'builtin|b');
+      await vi.advanceTimersByTimeAsync(20);
+      await flushDesktopPreviewOperations();
+      expect(log.gpuCreates).toHaveLength(1);
+      expect(log.gpuCloses).toHaveLength(0);
+      expect(log.gpuReplaces).toHaveLength(1);
+
+      workshop.setTarget('clip');
+      await vi.advanceTimersByTimeAsync(20);
+      await flushDesktopPreviewOperations();
+      expect(log.gpuCreates).toHaveLength(1);
+      expect(log.gpuReplaces).toHaveLength(2);
+      expect(log.gpuReplaces[1]).toMatchObject({ templateSource: { targetKey: 'clip' } });
+
+      // 60fps 试播与 5 秒自动停尾 / 循环。
+      workshop.seek(4_500_000);
+      await vi.advanceTimersByTimeAsync(0);
+      await flushDesktopPreviewOperations();
+      expect(log.playbacks.at(-1)).toMatchObject({ mode: 'paused', mediaTimeUs: 4_500_000 });
+
+      workshop.play();
+      await vi.advanceTimersByTimeAsync(0);
+      await flushDesktopPreviewOperations();
+      expect(workshop.state.playing).toBe(true);
+      expect(log.playbacks.at(-1)).toMatchObject({ mode: 'playing', mediaTimeUs: 4_500_000, targetFps: 60 });
+
+      now = 500;
+      await vi.advanceTimersByTimeAsync(500);
+      await flushDesktopPreviewOperations();
+      expect(workshop.state.playing).toBe(false);
+      expect(workshop.state.timeUs).toBe(WORKSHOP_DURATION_US);
+      expect(log.playbacks.at(-1)).toMatchObject({ mode: 'paused', mediaTimeUs: WORKSHOP_DURATION_US });
+
+      // 开启循环并播放：从 0 开始，满 5 秒无缝回到 0 继续 60fps 播放。
+      workshop.setLoop(true);
+      workshop.play();
+      await vi.advanceTimersByTimeAsync(0);
+      await flushDesktopPreviewOperations();
+      expect(log.playbacks.at(-1)).toMatchObject({ mode: 'playing', mediaTimeUs: 0, targetFps: 60 });
+
+      now = 5500;
+      await vi.advanceTimersByTimeAsync(5000);
+      await flushDesktopPreviewOperations();
+      expect(workshop.state.playing).toBe(true);
+      expect(log.playbacks.at(-1)).toMatchObject({ mode: 'playing', mediaTimeUs: 0, targetFps: 60 });
+
+      // 打开检查模式（叠加层/成本）：关闭连续流，无缝切到静态检查会话；关闭检查恢复连续流。
+      workshop.pause();
+      workshop.setInspect(true);
+      await vi.advanceTimersByTimeAsync(20);
+      await flushDesktopPreviewOperations();
+      expect(workshop.state.streamMode).toBe(false);
+      expect(log.gpuCloses).toEqual(['gs-1']);
+      expect(log.staticCreates).toBe(1);
+      expect(log.staticFrames.at(-1)).toMatchObject({ inspect: true });
+
+      workshop.setInspect(false);
+      await vi.advanceTimersByTimeAsync(20);
+      await flushDesktopPreviewOperations();
+      expect(workshop.state.streamMode).toBe(true);
+      expect(log.gpuCreates).toHaveLength(2);
+
+      workshop.dispose();
+      await vi.advanceTimersByTimeAsync(20);
+      await flushDesktopPreviewOperations();
+      expect(log.gpuCloses).toEqual(['gs-1', 'gs-2']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

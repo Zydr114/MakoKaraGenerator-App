@@ -665,8 +665,8 @@ describe('试样画布（W7 §2.5）', () => {
   const options = (single: string[], multi: string[] = single): TemplatePreviewOptionsResponse => ({
     source: { kind: 'template', sourceId: 's', sourceRevision: 'sr' } as never,
     samples: [
-      { sampleId: 'workshop-single-line-v1', multiLine: false, durationUs: '12000000', targets: single.map(target) },
-      { sampleId: 'workshop-multi-line-v1', multiLine: true, durationUs: '12000000', targets: multi.map(target) },
+      { sampleId: 'workshop-single-line-v1', multiLine: false, durationUs: '5000000', targets: single.map(target) },
+      { sampleId: 'workshop-multi-line-v1', multiLine: true, durationUs: '5000000', targets: multi.map(target) },
     ],
     materialSlots: [
       { slot: 'unsungFill', editable: true, selected: false, present: true, material: null },
@@ -737,7 +737,7 @@ describe('试样画布（W7 §2.5）', () => {
   const flush = () => new Promise((r) => setTimeout(r, 0));
   const saved = (templateId: string, revision: string) => ({ kind: 'saved' as const, libraryId: 'builtin' as const, libraryRevision: 'r1', summary: summary(templateId, revision) });
 
-  it('先取试样选项：默认单行样本、第一个目标、3 秒；换目标或样本重建会话并关掉旧的；拖时刻前进用 playback、后退用 seek', async () => {
+  it('先取试样选项：默认单行样本、第一个目标、1.5 秒；换目标或样本重建会话并关掉旧的；拖时刻前进用 playback、后退用 seek', async () => {
     vi.useFakeTimers();
     try {
       const { client, log } = fakeClient();
@@ -747,18 +747,18 @@ describe('试样画布（W7 §2.5）', () => {
       expect(log.options).toEqual([{ kind: 'savedTemplate', libraryId: 'builtin', libraryRevision: 'r1', templateId: 'a', templateRevision: 'ta1' }]);
       expect(log.creates[0]).toMatchObject({ sampleId: 'workshop-single-line-v1', targetKey: 'line', size: SAMPLE_SIZE });
       expect(log.creates[0]).not.toHaveProperty('materialSlot');
-      expect(log.frames).toEqual([{ previewId: 'v1', timeUs: '3000000', intent: 'playback' }]);
-      expect(workshop.state.frame).toMatchObject({ status: 'ready', sha256: 'v1@3000000' });
-      expect(workshopTitle(workshop.state)).toBe('试样 · 单行样本 · 整行 · 0:03.000');
+      expect(log.frames).toEqual([{ previewId: 'v1', timeUs: '1500000', intent: 'playback' }]);
+      expect(workshop.state.frame).toMatchObject({ status: 'ready', sha256: 'v1@1500000' });
+      expect(workshopTitle(workshop.state)).toBe('试样 · 单行样本 · 整行 · 0:01.500');
 
-      workshop.seek(5_000_000);
+      workshop.seek(3_000_000);
       await vi.advanceTimersByTimeAsync(0);
       workshop.seek(1_000_000);
       await vi.advanceTimersByTimeAsync(0);
       workshop.seek(99_000_000);
       await vi.advanceTimersByTimeAsync(0);
       expect(log.frames.slice(1).map((f) => [f.timeUs, f.intent])).toEqual([
-        ['5000000', 'playback'],
+        ['3000000', 'playback'],
         ['1000000', 'seek'],
         [String(WORKSHOP_DURATION_US), 'playback'],
       ]);
@@ -804,7 +804,7 @@ describe('试样画布（W7 §2.5）', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(log.creates.at(-1)).toMatchObject({ materialSlot: 'stroke' });
       expect(workshop.state.echoedSlot).toBe('stroke');
-      expect(workshopTitle(workshop.state)).toBe('试样 · 单行样本 · 整行 · 材质焦点 未唱描边 · 0:03.000');
+      expect(workshopTitle(workshop.state)).toBe('试样 · 单行样本 · 整行 · 材质焦点 未唱描边 · 0:01.500');
 
       workshop.setMaterialSlot(undefined);
       await vi.advanceTimersByTimeAsync(0);
@@ -853,7 +853,7 @@ describe('试样画布（W7 §2.5）', () => {
       release();
       await vi.advanceTimersByTimeAsync(0);
       const draftFrame = workshop.state.frame!;
-      expect(draftFrame).toMatchObject({ status: 'ready', sha256: `v${log.creates.length}@3000000` });
+      expect(draftFrame).toMatchObject({ status: 'ready', sha256: `v${log.creates.length}@1500000` });
       expect(log.options.at(-1)).toMatchObject({ draftRevision: 'draft-2' });
       hold(false);
 
@@ -894,7 +894,7 @@ describe('试样画布（W7 §2.5）', () => {
     workshop.dispose();
   });
 
-  it('试播按本地时钟取帧，到结尾停在 12 秒；循环时回到 0；试播中拖时刻从新位置接着播', async () => {
+  it('试播按本地时钟取帧，到结尾停在 5 秒；循环时回到 0；试播中拖时刻从新位置接着播', async () => {
     vi.useFakeTimers();
     try {
       let now = 0;
@@ -902,28 +902,28 @@ describe('试样画布（W7 §2.5）', () => {
       const workshop = new TemplateWorkshop(client, undefined, 0, () => now);
       workshop.show(saved('a', 'ta1'), 'builtin|a');
       await vi.advanceTimersByTimeAsync(0);
-      workshop.seek(11_000_000);
+      workshop.seek(4_000_000);
       await vi.advanceTimersByTimeAsync(0);
 
       workshop.play();
       expect(workshop.state.playing).toBe(true);
       now = 500;
       await vi.advanceTimersByTimeAsync(40);
-      expect(workshop.state.timeUs).toBe(11_500_000);
+      expect(workshop.state.timeUs).toBe(4_500_000);
       now = 2000;
       await vi.advanceTimersByTimeAsync(40);
       expect(workshop.state.timeUs).toBe(WORKSHOP_DURATION_US);
       now = 2100;
       await vi.advanceTimersByTimeAsync(40);
       expect(workshop.state.playing).toBe(false);
-      expect(log.frames.map((f) => f.timeUs).slice(-2)).toEqual(['11500000', '12000000']);
+      expect(log.frames.map((f) => f.timeUs).slice(-2)).toEqual(['4500000', '5000000']);
 
       // 在结尾按试播：从 0 开始；循环时过了结尾回到 0（seek）。
       workshop.setLoop(true);
       workshop.play();
       await vi.advanceTimersByTimeAsync(0);
       expect(log.frames.at(-1)).toMatchObject({ timeUs: '0', intent: 'seek' });
-      workshop.seek(11_900_000);
+      workshop.seek(4_900_000);
       await vi.advanceTimersByTimeAsync(0);
       now = 2300;
       await vi.advanceTimersByTimeAsync(40);

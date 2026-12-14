@@ -1,4 +1,4 @@
-/* 时间轴（界面改版 §2.6）：工具栏一行 48px（最前面是播放条），下面是圆角的画布；都在底部区（幕后）。 */
+/* 时间轴（Overlay Acoustic Stage + Minimap + 多分支参考轨） */
 
 .timeline {
   min-width: 0;
@@ -11,31 +11,218 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 8px;
+  gap: 6px;
+  padding: 0 10px;
   white-space: nowrap;
   font-size: var(--fs-sm);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.timeline-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.timeline-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--stage-line);
+  margin: 0 2px;
+  flex: none;
+}
+
+.timeline-select {
+  flex: none;
+  min-width: 0;
+}
+
+.timeline-select-view .field.select {
+  min-width: 84px;
+}
+
+.timeline-select-snap .field.select {
+  min-width: 96px;
+}
+
+.timeline-layers-btn {
+  flex: none;
+}
+
+.timeline-fixed-switch {
+  flex: none;
+  margin-left: 2px;
+}
+
+.timeline-toolbar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
 }
 
 .timeline-span {
+  min-width: 38px;
+  text-align: right;
   margin: 0 4px;
   font-size: 12px;
   color: var(--stage-ink3);
   font-variant-numeric: tabular-nums;
 }
 
-.timeline-snap {
-  flex: none;
-}
-
 .timeline-canvas {
   margin: 0 var(--gap) var(--gap);
   border-radius: var(--radius-row);
+  border: 1px solid var(--stage-line);
   overflow: hidden;
   background: color-mix(in srgb, var(--stage-high) 45%, var(--stage));
+  display: flex;
+  flex-direction: column;
 }
 
-.timeline-canvas canvas {
+/* 顶部 16px 迷你总览条 */
+.timeline-minimap {
+  width: 100%;
+  flex: none;
+  line-height: 0;
+}
+
+.timeline-minimap-canvas {
   display: block;
+  width: 100%;
+  touch-action: none;
+}
+
+/* 核心覆盖式声学舞台（底层 + 60fps 顶层双 Canvas） */
+.timeline-stage-wrap {
+  position: relative;
+  width: 100%;
+  flex: none;
+  user-select: none;
+}
+
+.timeline-stage-base,
+.timeline-stage-overlay {
+  display: block;
+  width: 100%;
+  touch-action: none;
+}
+
+.timeline-stage-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* 固定播放头脱锁时的「回到播放头」悬浮角标 */
+.timeline-reattach-badge {
+  position: absolute;
+  top: 28px;
+  right: 10px;
+  z-index: 4;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+  border-radius: 999px;
+}
+
+/* 多分支可垂直滚动参考轨区 */
+.timeline-branches-scroll {
+  max-height: 156px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-top: 1px solid var(--stage-line);
+  background: color-mix(in srgb, var(--stage-high) 35%, var(--stage));
+}
+
+.timeline-branch-row {
+  position: relative;
+  width: 100%;
+  border-bottom: 1px solid color-mix(in srgb, var(--stage-line) 75%, transparent);
+}
+
+.timeline-branch-row:last-child {
+  border-bottom: none;
+}
+
+.timeline-branch-header {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px 0 4px;
+  background: color-mix(in srgb, var(--stage-high) 90%, var(--stage));
+  border-right: 1px solid var(--stage-line);
+  box-shadow: 4px 0 10px rgba(0, 0, 0, 0.06);
+  box-sizing: border-box;
+}
+
+.timeline-branch-toggle {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--stage-ink2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+}
+
+.timeline-branch-toggle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+  color: var(--on-surface);
+}
+
+.timeline-branch-toggle:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.timeline-branch-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.timeline-branch-name {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--on-surface);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.timeline-branch-name:hover {
+  color: var(--primary);
+}
+
+.timeline-branch-badge {
+  flex: none;
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--stage-line) 65%, transparent);
+  color: var(--stage-ink2);
+}
+
+.timeline-branch-canvas {
+  display: block;
+  width: 100%;
   touch-action: none;
 }

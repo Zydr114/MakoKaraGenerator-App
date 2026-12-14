@@ -3,6 +3,7 @@ import { BackendPeakSource } from '../model/backend-peaks';
 import { buildPyramid, pyramidSource, type PeakSource } from '../model/peaks';
 import { secondsToUs, usToSeconds } from '../model/time';
 
+import { AudioAnalysisEngine } from './audio-analysis-engine';
 import { BufferPlayback } from './buffer-playback';
 import { loadPreservePitch, savePreservePitch } from './playback-preferences';
 import { prepareStretch } from './stretch-node';
@@ -22,6 +23,8 @@ export interface AudioState {
   peaksError?: string | undefined;
   /** 没用上后端波形的原因（改用浏览器解码时）。 */
   peaksFallback?: string | undefined;
+  /** 浏览器侧 Web Worker 声学分析引擎（双层 RMS 波形、人声滤波、分块 STFT、Onset、F0 音高）。 */
+  analysis?: AudioAnalysisEngine | undefined;
 }
 
 export interface AudioSource {
@@ -100,6 +103,7 @@ export class AudioController {
   private readonly audio = new Audio();
   private context?: AudioContext | undefined;
   private engine?: BufferPlayback | undefined;
+  private analysis?: AudioAnalysisEngine | undefined;
   private url?: string | undefined;
   private lifetime = new AbortController();
   private disposed = false;
@@ -139,6 +143,9 @@ export class AudioController {
       const context = this.createContext();
       this.context = context;
       const decode = sharedDecoder(result.blob, this.audio.duration, context, signal);
+      const analysis = new AudioAnalysisEngine({ decodeAudio: decode });
+      this.analysis = analysis;
+      this.patch({ analysis });
       void this.loadPeaks(client, source, decode, signal);
       if (context) await this.prepareEngine(context, decode, signal);
       signal.throwIfAborted();
@@ -169,6 +176,7 @@ export class AudioController {
     try {
       const buffer = await decode();
       signal.throwIfAborted();
+      this.analysis?.attachBuffer(buffer);
       signal.addEventListener('abort', cancel, { once: true });
       timer = setTimeout(cancel, 8000);
       const cancelled = new Promise<never>((_, reject) =>
@@ -234,6 +242,7 @@ export class AudioController {
     try {
       const buffer = await decode();
       if (signal.aborted) return;
+      this.analysis?.attachBuffer(buffer);
       const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
       this.patch({ peaks: pyramidSource(buildPyramid(channels, buffer.sampleRate)) });
     } catch (error) {
@@ -397,6 +406,8 @@ export class AudioController {
     this.cancelBoundary();
     this.lifetime.abort();
     this.state.peaks?.dispose();
+    this.analysis?.dispose();
+    this.analysis = undefined;
     this.releaseEngine();
     this.audio.pause();
     if (this.url) {

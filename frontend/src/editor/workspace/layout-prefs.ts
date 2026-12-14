@@ -17,7 +17,7 @@ export function initialSide(page: LayoutPage, side: Side): number {
 }
 
 /** 时间轴画布高度（像素）；没拖过时按轨道数取自然高度。 */
-export const TIMELINE_LIMITS = { min: 120, max: 320 } as const;
+export const TIMELINE_LIMITS = { min: 150, max: 480 } as const;
 
 /** 收起或改成覆盖面板后，栏剩下的窄条宽度。 */
 export const RAIL_WIDTH = 40;

@@ -59,9 +59,24 @@ const CODE_EDITOR = 'editor/library/SourceEditor.tsx';
 const PHONETICS_PACKAGES = (target: string, file: string) =>
   file.startsWith('editor/phonetics/') &&
   (target === 'wanakana' || target === '@patdx/kuromoji');
+/** 声学分析与时间轴可视化：按目录精准放行，editor/model 保持零外部依赖。 */
+const AUDIO_ANALYSIS_PACKAGES = (target: string, file: string) =>
+  file.startsWith('editor/audio/') &&
+  (target === 'fft.js' ||
+    target === 'pitchy' ||
+    target === 'd3-scale' ||
+    target === 'd3-scale-chromatic');
+const TIMELINE_PACKAGES = (target: string, file: string) =>
+  file.startsWith('editor/timeline/') &&
+  (target === 'd3-shape' ||
+    target === 'd3-scale' ||
+    target === 'd3-scale-chromatic' ||
+    target === '@use-gesture/react');
 const EDITOR_PACKAGES = (target: string, file: string) =>
   UI_PACKAGES(target) ||
   PHONETICS_PACKAGES(target, file) ||
+  AUDIO_ANALYSIS_PACKAGES(target, file) ||
+  TIMELINE_PACKAGES(target, file) ||
   (file === 'editor/audio/stretch-node.ts' && target === 'signalsmith-stretch?url') ||
   (file === CODE_EDITOR && /^(@codemirror\/(state|view|commands|language|legacy-modes|lint)|@lezer\/highlight)(\/|$)/.test(target));
 

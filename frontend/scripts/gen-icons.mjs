@@ -24,7 +24,7 @@ const ICONS = [
   'graphic_eq', 'library_books', 'deployed_code', 'input', 'audio_file', 'settings_backup_restore',
   // 播放与时间轴
   'play_arrow', 'play_arrow-fill', 'pause', 'pause-fill', 'repeat', 'zoom_in', 'zoom_out', 'fit_screen', 'my_location',
-  'straighten', 'ads_click',
+  'straighten', 'ads_click', 'waves', 'equalizer', 'center_focus_strong', 'keep', 'mic', 'splitscreen',
   // 歌词与编排
   'translate', 'call_split', 'merge', 'playlist_add', 'checklist', 'view_quilt', 'stacks', 'crop_free', 'crop_16_9', 'aspect_ratio',
   'grid_guides', 'layers',

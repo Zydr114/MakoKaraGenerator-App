@@ -29,6 +29,8 @@ import { isTimed, stepToken, type EditorLine, type Selection } from '../model/ly
 import { clipName, clipsOf, lineRange, lineRangeText, nodeName, programOfNode, roleText, structureSections, type OrchestrationModel } from '../model/orchestration';
 import { applicationNames, type ApplicationIndex, applicationsOn, nodeScopeOf, updateSource } from '../model/preset-applications';
 import { Tabs } from '../ui/Tabs';
+import { MaterialParamsTab } from './MaterialParamsTab';
+import { EffectParamsTab } from './EffectParamsTab';
 import { BasicStyleTab } from './BasicStyleTab';
 import { SaveAppearanceTemplate } from './SaveAppearanceTemplate';
 import { sourceGroups, sourceTarget, sourceText, STYLE_PROPERTY_TEXT, type SourceContext } from '../model/style-sources';
@@ -863,12 +865,13 @@ function Inspector(props: {
       </section>
       <Tabs label="外观属性" value={tab} options={INSPECTOR_TABS} onChange={setTab}>
         {page => page === 'basic' ? <>
-          <BasicStyleTab store={props.store} />
+          <BasicStyleTab store={props.store} onOpenMaterial={() => setTab('material')} />
           <StyleSources view={view}
             context={{ branches: props.branches, linesByBranch: state.linesByBranch, applications: index?.byId, model }}
             canRead={props.canReadSources} onOpen={props.onSourcesOpen} onRetry={props.onRetrySources} onPick={props.onPickSource} />
           <SaveAppearanceTemplate key={view.styles?.key} store={props.store} library={props.library} direct={direct} />
-        </> : <Note>{page === 'material' ? '材质参数' : '效果参数'}分页将在下一步接入。</Note>}
+        </> : page === 'material' ? <MaterialParamsTab store={props.store} /> :
+          <EffectParamsTab key={first && targetKey(first)} store={props.store} state={state} model={model} />}
       </Tabs>
     </div>
   );

@@ -680,3 +680,20 @@ button.source-row:focus-visible {
   background: var(--surface-low);
 }
 .template-grp.assigned .acard { padding: 2px 4px; }
+
+.appearance-parameters { display: grid; gap: 8px; }
+.appearance-parameters .basic-toolbar { justify-content: flex-start; }
+.appearance-parameters small,
+.appearance-parameters [data-template-disabled] { color: var(--on-surface-variant); }
+.appearance-parameters .recipe-heading {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}

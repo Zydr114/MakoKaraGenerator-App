@@ -18,7 +18,7 @@ type Path = StylePropertyPath;
 type Writer = (value: unknown) => void;
 type ValueEditor = (value: unknown, write: Writer) => ReactNode;
 
-export function BasicStyleTab({ store }: { store: AppearanceStore }) {
+export function BasicStyleTab({ store, onOpenMaterial }: { store: AppearanceStore; onOpenMaterial: () => void }) {
   const [open, setOpen] = useState<readonly string[]>(['text', 'fill']);
   const [onlyLocal, setOnlyLocal] = useState(false);
   const { styles, targets } = store.state;
@@ -46,10 +46,10 @@ export function BasicStyleTab({ store }: { store: AppearanceStore }) {
         </button>
         {expanded && <div className="basic-fields" key={styles.key}>
           {g.properties.filter(p => onlyLocal ? selection.local.has(p) : !SECONDARY_TEXT.includes(p)).map(p =>
-            <PropertyField key={p} path={p} selection={selection} store={store} />)}
+            <PropertyField key={p} path={p} selection={selection} store={store} onOpenMaterial={onOpenMaterial} />)}
           {g.id === 'text' && !onlyLocal && <details className="basic-text-more">
             <summary>字距、回退字体与字体检查</summary>
-            {SECONDARY_TEXT.map(p => <PropertyField key={p} path={p} selection={selection} store={store} />)}
+            {SECONDARY_TEXT.map(p => <PropertyField key={p} path={p} selection={selection} store={store} onOpenMaterial={onOpenMaterial} />)}
             {!g.properties.some(p => selection.mixed.has(p)) && <FontCheck typography={selection.first.typography} />}
           </details>}
         </div>}
@@ -65,7 +65,7 @@ const OPTIONS = {
   'wipe.highlight.blend': [['normal', '正常'], ['screen', '滤色'], ['add', '叠加']],
 } as const;
 
-function PropertyField({ path, selection, store }: { path: Path; selection: StyleSelection; store: AppearanceStore }) {
+function PropertyField({ path, selection, store, onOpenMaterial }: { path: Path; selection: StyleSelection; store: AppearanceStore; onOpenMaterial: () => void }) {
   const label = STYLE_PROPERTY_TEXT[path];
   const value = selection.leafSamples.has(path) ? selection.leafSamples.get(path) : propertyValue(selection.first, path);
   const local = selection.local.has(path);
@@ -94,7 +94,7 @@ function PropertyField({ path, selection, store }: { path: Path; selection: Styl
     if (path === 'typography.fontFamilyName') return <FontPicker label={label} value={v as string | null} placeholder="默认字体" onCommit={commit} disabled={disabled} />;
     if (path === 'typography.fallbackFamilyNames') return <FallbackFonts names={v as string[]} onChange={commit} disabled={disabled} />;
     if (path === 'typography.isBold' || path === 'typography.isItalic') return <Switch label={label} checked={v as boolean} onChange={commit} disabled={disabled} />;
-    if (path === 'unsung.fill' || path === 'sung.fill') return <MaterialEditor label={label} material={v as StyleMaterial} write={commit} disabled={disabled} />;
+    if (path === 'unsung.fill' || path === 'sung.fill') return <MaterialEditor onOpenMaterial={onOpenMaterial} label={label} material={v as StyleMaterial} write={commit} disabled={disabled} />;
     if (path === 'unsung.strokes' || path === 'sung.strokes') {
       const sung = path === 'sung.strokes';
       const follow = sung ? v as StyleFollow<StyleStroke[]> : undefined;
@@ -103,7 +103,7 @@ function PropertyField({ path, selection, store }: { path: Path; selection: Styl
         {follow && <Select label={label} labelPlacement="none" size="sm" value={follow.kind}
           options={[{ value: 'follow', label: '跟随未唱' }, { value: 'set', label: '自定义' }]}
           disabled={disabled} onChange={kind => commit(kind === 'follow' ? { kind } : { kind, value: selection.first.unsung.strokes })} />}
-        {follow?.kind !== 'follow' && <StrokeLayerList label={label} layers={layers} onOpenMaterial={undefined}
+        {follow?.kind !== 'follow' && <StrokeLayerList label={label} layers={layers} onOpenMaterial={onOpenMaterial}
           onChange={next => commit(sung ? { kind: 'set', value: next } : next)} disabled={disabled} />}
       </>;
     }
@@ -176,7 +176,7 @@ function MixedField(props: { value: unknown; render: ValueEditor; write: Writer;
   </>;
 }
 
-function MaterialEditor({ label, material, write, disabled }: { label: string; material: StyleMaterial; write: Writer; disabled: boolean }) {
+function MaterialEditor({ label, material, write, disabled, onOpenMaterial }: { onOpenMaterial: () => void; label: string; material: StyleMaterial; write: Writer; disabled: boolean }) {
   const fallback = material.kind === 'package' ? DEFAULT_GLOW.color : material.kind === 'solid' ? material.color : material.gradient.stops[0]!.color;
   return <details className="basic-material">
     <summary aria-label={`编辑${label}`}>
@@ -187,7 +187,10 @@ function MaterialEditor({ label, material, write, disabled }: { label: string; m
       options={[...(material.kind === 'package' ? [{ value: 'package', label: '包材质', disabled: true }] : []),
         { value: 'solid', label: '纯色' }, { value: 'gradient', label: '渐变' }]}
       onChange={kind => write(kind === 'gradient' ? gradientFrom(fallback) : material.kind === 'package' ? { kind: 'solid', color: fallback } : solidFrom(material))} />
-    {material.kind === 'package' ? <Note>{material.packageId} / {material.exportId}</Note> :
+    {material.kind === 'package' ? <>
+      <Note>{material.packageId} / {material.exportId}</Note>
+      <Button variant="text" size="sm" onPress={onOpenMaterial}>调节材质参数</Button>
+    </> :
       <StaticMaterialValue label={label} material={material} onChange={write} disabled={disabled} />}
   </details>;
 }

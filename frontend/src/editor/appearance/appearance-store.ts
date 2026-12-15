@@ -9,6 +9,8 @@ import {
   type Revision,
   type CanonicalStyle,
   type FullTemplateDefinition,
+  type EffectPackageSchema,
+  type ProjectPresetApplicationRecipesResponse,
   type StyleChange,
   type StylePropertyPath,
   type StyleCommand,
@@ -108,6 +110,9 @@ interface TrialRequest {
 /** 应用的结果：stale 表示模板库在读取之后又改了，后端拒绝了这份快照。 */
 export type ApplyResult = 'applied' | 'unchanged' | 'stale' | 'failed';
 
+type RecipeCommand = Extract<ProjectCommand, { type:
+  'presetApplications.patchRecipeOverride' | 'presetApplications.restoreRecipeOverride' | 'presetApplications.forkToTargets' }>;
+
 const STALE_TEXT = '模板库已更新，已重新读取。请确认后再应用。';
 
 export class AppearanceStore {
@@ -115,6 +120,8 @@ export class AppearanceStore {
   private readonly unsubscribe: Unsubscribe;
   private styleAbort?: AbortController;
   private applicationsSeq = 0;
+  private readonly packages = new Map<string, { revision: Revision; result: Promise<EffectPackageSchema> }>();
+  private readonly recipes = new Map<string, { revision: Revision; result: Promise<ProjectPresetApplicationRecipesResponse>; data?: ProjectPresetApplicationRecipesResponse }>();
   private trialRequest: TrialRequest | undefined;
   private trialAbort: AbortController | undefined;
   /** 编排结构：片段、节点目标的有效性和名称；还没读到时为 undefined。 */
@@ -241,11 +248,12 @@ export class AppearanceStore {
   }
 
   private async run(command: ProjectCommand): Promise<{ status: 'applied'; revision: Revision } | { status: Exclude<ApplyResult, 'applied'> }> {
+    if (this.state.applying) return { status: 'failed' };
     this.patch({ applying: true });
     try {
       const response = await this.session.command(command);
       if (!response) {
-        if (this.session.state.notice?.code !== 'resourceNotFound' || command.type === 'presetApplications.remove' || command.type === 'presetApplications.setEnabled') {
+        if (this.session.state.notice?.code !== 'resourceNotFound' || (command.type !== 'presetApplications.apply' && command.type !== 'presetApplications.update')) {
           return { status: 'failed' };
         }
         this.session.notify({ level: 'warning', message: STALE_TEXT, code: 'resourceNotFound' });
@@ -387,6 +395,77 @@ export class AppearanceStore {
     }
   }
 
+  inspectMaterial(packageId: string, packageRevision: string, projectRevision: Revision): Promise<EffectPackageSchema> {
+    const key = JSON.stringify([packageId, packageRevision]);
+    const cached = this.packages.get(key);
+    if (cached) {
+      if (cached.revision === projectRevision) return cached.result;
+      // 固定包的 Schema 跨修订相同；旧修订在途请求若失败，再按调用方的修订读取。
+      return cached.result.catch(() => this.inspectMaterial(packageId, packageRevision, projectRevision));
+    }
+    const result = this.client.effectPackages.inspect({ reference: {
+      kind: 'project', projectSessionId: this.session.projectSessionId, projectRevision, packageId, packageRevision,
+    } }).then(pkg => {
+      if (!pkg.structureValid) throw new Error(pkg.diagnostics.map(d => d.message).join('；') || '效果包结构无效。');
+      const { structureValid, exports, parameters, files } = pkg;
+      return { structureValid, exports, parameters, files };
+    }).catch(error => {
+      this.packages.delete(key);
+      throw error;
+    });
+    this.packages.set(key, { revision: projectRevision, result });
+    return result;
+  }
+
+  applicationRecipes(applicationId: string, revision: Revision): Promise<ProjectPresetApplicationRecipesResponse> {
+    const cached = this.recipes.get(applicationId);
+    if (cached?.revision === revision) return cached.result;
+    if (cached?.data && this.session.hasOnlyTimingChanges(cached.revision, revision)) {
+      const data = { ...cached.data, projectRevision: revision };
+      const result = Promise.resolve(data);
+      this.recipes.set(applicationId, { revision, result, data });
+      return result;
+    }
+    const result = this.client.projects.presetApplicationRecipes(this.session.projectSessionId, applicationId, revision)
+      .then(data => {
+        if (this.recipes.get(applicationId)?.result === result) this.recipes.set(applicationId, { revision, result, data });
+        return data;
+      }, error => {
+        // 409 在同一修订重试没有意义，切换分页也应等待新修订。
+        const conflict = error instanceof BackendError && error.code === 'revisionConflict';
+        if (!conflict && this.recipes.get(applicationId)?.result === result) this.recipes.delete(applicationId);
+        throw error;
+      });
+    this.recipes.set(applicationId, { revision, result });
+    return result;
+  }
+
+  canWriteApplication(type: RecipeCommand['type']): boolean {
+    const { summary, syncing, pendingCommands } = this.session.state;
+    return !summary.isReadOnly && !syncing && !pendingCommands && !this.state.applying && this.session.supportsCommand(type);
+  }
+
+  private async writeApplication(command: RecipeCommand): Promise<boolean> {
+    return this.canWriteApplication(command.type) && (await this.run(command)).status !== 'failed';
+  }
+
+  patchRecipeOverride(applicationId: string, recipeId: string, patch: { enabled?: boolean; parametersJson?: string }): Promise<boolean> {
+    const base = { type: 'presetApplications.patchRecipeOverride', applicationId, recipeId } as const;
+    if (patch.enabled !== undefined) return this.writeApplication({ ...base, ...patch, enabled: patch.enabled });
+    if (patch.parametersJson !== undefined) return this.writeApplication({ ...base, parametersJson: patch.parametersJson });
+    return Promise.resolve(false);
+  }
+
+  restoreRecipeOverride(applicationId: string, recipeId?: string, parameterId?: string): Promise<boolean> {
+    if (parameterId !== undefined && recipeId === undefined) return Promise.resolve(false);
+    return this.writeApplication({ type: 'presetApplications.restoreRecipeOverride', applicationId,
+      ...(recipeId !== undefined && { recipeId }), ...(parameterId !== undefined && { parameterId }) });
+  }
+
+  forkApplication(applicationId: string): Promise<boolean> {
+    return this.writeApplication({ type: 'presetApplications.forkToTargets', applicationId, targets: commandTargets(this.state.targets) });
+  }
+
   async templateFromSelection(name: string, library: TemplateLibraryStore, application?: PresetApplication): Promise<FullTemplateDefinition> {
     const { styles, targets } = this.state;
     if (targets.length !== 1 || styles?.status !== 'ready' || !styles.resolved || styles.revision !== this.session.latestRevision) {
@@ -399,7 +478,7 @@ export class AppearanceStore {
     const id = this.session.projectSessionId;
     const [resources, project] = await Promise.all([
       this.client.projects.resourcesAll(id, styles.revision),
-      this.client.projects.presetApplicationRecipes(id, application.applicationId, styles.revision),
+      this.applicationRecipes(application.applicationId, styles.revision),
     ]);
     const hash = resources.find(r => r.kind === 'templateSnapshot' && r.roles.includes('presetApplication:' + application.applicationId))?.sha256;
     const recipes = hash ? await library.snapshotRecipes(application.snapshot.templateId, hash) : undefined;
@@ -445,7 +524,11 @@ export class AppearanceStore {
     const key = JSON.stringify(targets.map(styleTarget));
     const current = this.state.styles;
     if (current?.key === key && current.revision === revision) return;
-    if (current?.key === key && current.status === 'ready' && this.session.hasOnlyTimingChanges(current.revision, revision)) {
+    // 行的计时可改变轮换槽位归属，材质和效果继承都依赖实际槽位路径。
+    const context = current?.resolved?.context;
+    const mayChangeSlot = context?.contextKind === 'scheduledSlot' || (context?.contextKind === 'container'
+      && this.orchestration?.byId.get(context.containerId)?.layout?.kind !== 'Auto');
+    if (current?.key === key && current.status === 'ready' && !mayChangeSlot && this.session.hasOnlyTimingChanges(current.revision, revision)) {
       this.patch({ styles: { ...current, revision } });
       return;
     }

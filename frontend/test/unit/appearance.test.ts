@@ -1,6 +1,7 @@
+import { BRANCHES, BY_BRANCH, LINES, GROUP_APPEARANCE, STYLE, fakeSession, line, resolvedResponse } from '../support/appearance';
 import { describe, expect, it, vi } from 'vitest';
-import { BackendError, ObservableValue, type MakoClient } from '../../src/client';
-import { AppearanceStore, STYLE_SELECTION_LIMIT, CANDIDATE_PREVIEW, PRESETS_PREVIEW_PROFILE, RESOLVED_STYLE_READ } from '../../src/editor/appearance/appearance-store';
+import { BackendError, type MakoClient } from '../../src/client';
+import { STYLE_SELECTION_LIMIT, CANDIDATE_PREVIEW, PRESETS_PREVIEW_PROFILE, RESOLVED_STYLE_READ } from '../../src/editor/appearance/appearance-store';
 import {
   applicability,
   clipTarget,
@@ -30,19 +31,7 @@ import { DEFAULT_SCENE_TEXT_APPEARANCE, lyricStyleToLeadInAppearance, overrideRo
 import { parseSourcePath, sourceGroups, sourceTarget, sourceText, STYLE_PROPERTY_TEXT, type SourceContext } from '../../src/editor/model/style-sources';
 import { TEMPLATE_GROUPS } from '../../src/editor/model/template-groups';
 import { fitPreviewSize } from '../../src/editor/preview/preview-controller';
-import type { EditorNotice, EditorSession } from '../../src/editor/session/editor-session';
-import { revision, STYLE_PROPERTY_PATHS, type ProjectResolvedStyleResponse, type TemplateEffectRecipe, type ProjectPresetRecipe, type StyleChange, type StyleTarget, type CanonicalStyle, type OrchestrationNode, type PresetApplication, type PresetApplicationTargetRead, type ProjectCommand, type SceneTextAppearance, type TemplateSummary } from '../../src/protocol';
-
-const line = (id: string, tokens: string[]): EditorLine => ({
-  branchId: 'main',
-  id,
-  text: tokens.join(''),
-  tokens: tokens.map((text, i) => ({ id: `${id}-t${i}`, lineId: id, text })),
-  ruby: [],
-});
-const LINES = [line('l1', ['朝', 'の']), line('l2', ['空']), line('l3', ['風']), line('l4', ['君'])];
-const BRANCHES = [{ id: 'main', name: '主歌词', role: 'primary' as const, timingMode: 'independent' as const, lineCount: 4 }];
-const BY_BRANCH = { main: LINES };
+import { revision, STYLE_PROPERTY_PATHS, type TemplateEffectRecipe, type ProjectPresetRecipe, type StyleChange, type StyleTarget, type CanonicalStyle, type OrchestrationNode, type PresetApplication, type PresetApplicationTargetRead, type SceneTextAppearance, type TemplateSummary } from '../../src/protocol';
 
 describe('外观目标', () => {
   it('点选：加选只在同一层级内，最后一个不能取消；换层级或工程默认时只选一个；Shift 连选取锚点到目标一段', () => {
@@ -108,64 +97,6 @@ const TEMPLATE: TemplateSummary = {
   hasPackageMaterials: false,
   hasPackages: false,
 };
-
-/** 只有外观状态用到的会话成员：命令按 reply 的设定成功或以 404 拒绝（模板库修订对不上）。 */
-function fakeSession(options: {
-  lines?: EditorLine[];
-  readOnly?: boolean;
-  supportsCommand?: EditorSession['supportsCommand'];
-  preview?: Partial<MakoClient['preview']>;
-  templates?: Partial<MakoClient['templates']>;
-  projects?: Partial<MakoClient['projects']>;
-  supports?: (feature: string) => boolean;
-  hasOnlyTimingChanges?: EditorSession['hasOnlyTimingChanges'];
-} = {}) {
-  const state$ = new ObservableValue({
-    summary: { projectRevision: '0', canUndo: false, isReadOnly: !!options.readOnly },
-    branchId: 'main',
-    branches: BRANCHES,
-    lines: options.lines ?? LINES,
-    linesByBranch: { main: options.lines ?? LINES },
-    notice: undefined as EditorNotice | undefined,
-  });
-  const commands: ProjectCommand[] = [];
-  const control = { reply: 'ok' as 'ok' | 'stale' };
-  const session = {
-    state$,
-    get state() {
-      return state$.get();
-    },
-    projectSessionId: 's1',
-    get latestRevision() {
-      return state$.get().summary.projectRevision;
-    },
-    hasOnlyTimingChanges: options.hasOnlyTimingChanges ?? (() => false),
-    supportsCommand: options.supportsCommand ?? (() => true),
-    supports: options.supports ?? (() => false),
-    selectBranch: () => undefined,
-    select: () => undefined,
-    notify: (notice: EditorNotice) => state$.set({ ...state$.get(), notice }),
-    async command(command: ProjectCommand) {
-      commands.push(command);
-      if (control.reply === 'stale') {
-        state$.set({ ...state$.get(), notice: { level: 'error', message: '操作被拒绝', code: 'resourceNotFound' } });
-        return undefined;
-      }
-      const projectRevision = String(Number(state$.get().summary.projectRevision) + 1);
-      state$.set({ ...state$.get(), summary: { ...state$.get().summary, projectRevision, canUndo: true } });
-      return { changed: true, projectRevision };
-    },
-    undo() {
-      return session.command({ type: 'history.undo' });
-    },
-  };
-  const client = {
-    preview: { runtimeInfo: () => new Promise(() => undefined), ...options.preview },
-    ...(options.templates ? { templates: options.templates } : {}),
-    ...(options.projects ? { projects: options.projects } : {}),
-  } as unknown as MakoClient;
-  return { client, store: new AppearanceStore(client, session as unknown as EditorSession), commands, control, session };
-}
 
 /** 一个可以从外面结束的候选试看请求。 */
 interface PendingTrial {
@@ -357,13 +288,6 @@ describe('工程里的分配', () => {
 const placement = { x: 0.5, y: 0.5, anchor: 'Center', rotationDegrees: 0, scale: 1 };
 const rect = { widthRatio: 1, heightRatio: 1 };
 const onode = (id: string, extra: Partial<OrchestrationNode> = {}): OrchestrationNode => ({ id, placement, referenceRect: rect, ...extra });
-const GROUP_APPEARANCE: SceneTextAppearance = {
-  typography: { fontFamilyName: null, fallbackFamilyNames: [], fontSizePx: 48, fontWeight: 400, isBold: false, isItalic: false, letterSpacingPx: 0 },
-  pending: { fill: { kind: 'solid', color: { red: 255, green: 255, blue: 255, alpha: 255 } }, strokes: [], shadow: null, glow: null },
-  elapsed: { fill: { kind: 'solid', color: { red: 255, green: 0, blue: 0, alpha: 255 } }, strokes: { kind: 'follow' }, shadow: { kind: 'follow' }, glow: { kind: 'follow' } },
-  opacity: 1,
-};
-
 /** 主歌词：画面 → 常规（自动）与副歌组；两个片段，读模型里“c2”在前。 */
 const MODEL = buildOrchestration({
   projectSessionId: 's1',
@@ -479,18 +403,6 @@ describe('编排对象目标', () => {
     expect(store.state.targets).toEqual([PROJECT_TARGET]);
   });
 });
-
-const STYLE: CanonicalStyle = {
-  typography: { ...GROUP_APPEARANCE.typography, fontFamilyName: 'Noto Sans CJK JP', fallbackFamilyNames: ['Arial'] },
-  ruby: { relativeScale: null, gapPx: null },
-  unsung: { fill: { kind: 'solid', color: { red: 255, green: 255, blue: 255, alpha: 255 } }, strokes: [], shadow: null, glow: null },
-  sung: { fill: { kind: 'solid', color: { red: 255, green: 0, blue: 0, alpha: 255 } }, strokes: { kind: 'follow' }, shadow: { kind: 'follow' }, glow: { kind: 'follow' } },
-  wipe: { featherRatio: 0, highlight: null },
-  verticalCenterRatio: 0.5,
-  horizontalAlignment: 'center',
-  opacity: 1,
-  scale: 1,
-};
 
 it('纯计时修订复用模板分配与目标样式，非计时修订重新读取', async () => {
   const applicationsFeature = 'project-sessions.preset-applications.read';
@@ -700,12 +612,6 @@ describe('歌词页的“外观”和“显示在”（界面改版批 4）', ()
 
   });
 });
-
-function resolvedResponse(style: CanonicalStyle, rev = revision('0')): ProjectResolvedStyleResponse {
-  return { projectSessionId: 's1', projectRevision: rev, context: {
-    contextKind: 'project', branchId: null, nodeId: null, clipId: null, containerId: null, lineId: null, tokenId: null, textNodeId: null, nodePath: [],
-  }, style, sources: [], resolution: 'staticPresetHierarchy', finalPixelAppearance: false, protocolVersion: '1' };
-}
 
 function styleSession(options: Parameters<typeof fakeSession>[0] = {}) {
   const local = (target: StyleTarget): StyleChange[] => target.kind === 'line' && target.lineId === 'l2'

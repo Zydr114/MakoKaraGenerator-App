@@ -223,13 +223,14 @@ internal static class TemplateLibraryJson
             JsonSerializer.Deserialize<TemplateEffectRecipeDto[]>(f["effectRecipes"], options)!,
             JsonSerializer.Deserialize<EffectPackageReferenceDto[]>(f["packages"], options)!);
     }
-    // 与 styles.patch／restore 相同的 43 条属性路径；不排序，拒绝重复与未知路径。
+    // 模板复制颜色时同时复制伴生表达式，共用一个领域属性。
+    private const int TemplatePropertyCount = 49;
     internal static string[] Properties(JsonElement value)
     {
-        if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() > StyleEditingLimits.PropertyCount) throw new JsonException("模板属性必须是至多43项的数组。");
+        if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() > TemplatePropertyCount) throw new JsonException("模板属性必须是至多49项的数组。");
         string[] properties = [.. value.EnumerateArray().Select(StyleCommandJson.String)];
         if (properties.Distinct(StringComparer.Ordinal).Count() != properties.Length
-            || properties.Any(property => !StyleCommandJson.Properties.Contains(property, StringComparer.Ordinal))) throw new JsonException("模板属性重复或未知。");
+            || properties.Any(property => property.EndsWith(".colorExpression", StringComparison.Ordinal) || !StyleCommandJson.Properties.Contains(property, StringComparer.Ordinal))) throw new JsonException("模板属性重复或未知。");
         return properties;
     }
     internal static bool HasPackageMaterial(CanonicalStyleDto style) => style.Unsung.Fill is PackageStyleMaterialDto || style.Sung.Fill is PackageStyleMaterialDto
@@ -238,8 +239,8 @@ internal static class TemplateLibraryJson
     internal static StaticTemplateDefinitionDto Definition(JsonElement root)
     {
         var f = StyleCommandJson.Fields(root, "name", "kind", "style", "properties");
-        if (f["properties"].ValueKind != JsonValueKind.Array || f["properties"].GetArrayLength() is < 1 or > StyleEditingLimits.PropertyCount)
-            throw new JsonException("静态模板 properties 必须包含1..43个样式属性路径。");
+        if (f["properties"].ValueKind != JsonValueKind.Array || f["properties"].GetArrayLength() is < 1 or > TemplatePropertyCount)
+            throw new JsonException("静态模板 properties 必须包含1..49个样式属性路径。");
         string[] properties = Properties(f["properties"]);
         CanonicalStyleDto style = StyleCommandJson.CanonicalStyle(f["style"]);
         if (HasPackageMaterial(style)) throw new JsonException("静态定义不接受包材质，包括未选字段。");

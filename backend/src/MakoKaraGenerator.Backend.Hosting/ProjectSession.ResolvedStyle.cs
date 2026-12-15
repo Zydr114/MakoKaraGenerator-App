@@ -79,7 +79,7 @@ public sealed partial class ProjectSession
             }
             catch (InvalidNodeCreationTreeException)
             { return Reject(BackendErrorCode.CommandRejected, "样式上下文展示树存在失效引用。", "target"); }
-            catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or MakoKaraGenerator.Core.StyleExpressions.StyleExpressionException)
             { return Reject(BackendErrorCode.CommandRejected, "静态样式上下文或来源无效：" + error.Message, "target"); }
 
             BackendOperationResult<ProjectResolvedStyleResponse> Resolve(ResolvedStyleContextDto context, LyricBranch? owner)
@@ -99,8 +99,17 @@ public sealed partial class ProjectSession
                     string name = LyricStylePropertyExtensions.ToJsonName(property), source = resolved.Sources[property];
                     budget.Item(); budget.Text(name, source); return new ResolvedStylePropertySourceDto(name, source);
                 })];
+                var lyricLine = owner?.Lines.FirstOrDefault(l => l.Id == context.LineId);
+                var lyricToken = lyricLine?.Tokens.FirstOrDefault(t => t.Id == context.TokenId);
+                var ids = owner is null ? [] : PerformerColorResolver.ResolvePerformerIds(owner, lyricLine, lyricToken);
+                budget.Item(ids.Length);
+                var table = ids.IsEmpty ? null : project.Performers.ToDictionary(p => p.Id);
+                var effective = table is null ? [] : ids.Where(table.ContainsKey).Select(id => table[id]).ToArray();
+                var style = resolved.Style.ContainsExpressions
+                    ? resolved.Style.EvaluateExpressions([.. effective.Select(p => p.Color)]) : resolved.Style;
                 return BoundedReadModel(new ProjectResolvedStyleResponse(ProjectSessionId, RevisionText,
-                    context, ProjectCanonicalStyle(resolved.Style, budget), sources));
+                    context, ProjectCanonicalStyle(style, budget), sources, HasExpressions: resolved.HasExpressions,
+                    EffectivePerformers: [.. effective.Select(p => ProjectPerformer(p, budget))]));
             }
         }, cancellationToken, "resolved-style");
 

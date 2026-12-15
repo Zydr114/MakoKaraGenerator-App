@@ -8,7 +8,8 @@ public sealed record GpuPreviewTemplateSourceDto(
     TemplatePreviewSourceDto Source,
     string SampleId,
     string? TargetKey = null,
-    string? MaterialSlot = null);
+    string? MaterialSlot = null,
+    [property: JsonConverter(typeof(WorkshopSimulatedPerformersJsonConverter))] WorkshopSimulatedPerformersDto? SimulatedPerformers = null);
 
 /// <summary>创建固定来源 GPU 预览流；客户端必须拥有来源。Source 与 TemplateSource 严格二选一。</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

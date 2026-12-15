@@ -423,6 +423,7 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
         if (command is ResplitLineCommandDto { Segments.Length: > TokenEditingLimits.MaxSegments })
             return new(BackendErrorCode.ResourceTooLarge,
                 "segments 超过单次操作的项数预算。", "command.segments");
+        if (command is not null && ProjectSession.CheckPerformerIntent(command) is { } performerError) return performerError;
         if (command is { } styleIntent && ProjectSession.CheckStyleIntentBudget(styleIntent) is { } styleError)
             return styleError;
         if (command is { } localIntent && ProjectSession.CheckLineLocalTransformIntent(localIntent) is { } localError)

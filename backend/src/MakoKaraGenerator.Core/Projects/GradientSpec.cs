@@ -126,6 +126,15 @@ public sealed record GradientSpec
         init => _stops = value;
     }
 
+    /// <summary>所有色标的 RGBA 完全一致时，返回渐变折叠后的纯色。</summary>
+    public static bool TryGetSolidColor(ReadOnlySpan<GradientStop> stops, out RgbaColor color)
+    {
+        color = stops.IsEmpty ? default : stops[0].Color;
+        foreach (var stop in stops)
+            if (stop.Color != color) return false;
+        return !stops.IsEmpty;
+    }
+
     /// <summary>一个可用于渲染的渐变描述是否有效。</summary>
     public bool IsValid
     {

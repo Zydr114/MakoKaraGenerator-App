@@ -27,7 +27,8 @@ public sealed class TemplateLibraryEditService
         if (catalog == TemplateLibraryCatalog.BuiltIn) return _builtIn;
         if (catalog != TemplateLibraryCatalog.Personal) throw new ArgumentOutOfRangeException(nameof(catalog));
         var loaded = _repository.Read();
-        if (loaded.VersionMismatch || loaded.Issues.Count != 0)
+        if (loaded.VersionMismatch) throw new TemplateLibraryEditException(loaded.SchemaVersion!.Value);
+        if (loaded.Issues.Count != 0)
             throw new TemplateLibraryEditException(TemplateLibraryEditFailure.LibraryInvalid);
         return new(this, catalog, loaded.Revision, loaded.Templates.ToImmutableArray());
     }

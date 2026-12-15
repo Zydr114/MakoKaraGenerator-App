@@ -10,12 +10,15 @@ public sealed record PresetStyleResolution
 {
     /// <summary>完整有效外观。</summary>
     public LyricStyle Style { get; }
+    /// <summary>本目标各层合并后、求值前的样式含有表达式。</summary>
+    public bool HasExpressions { get; private init; }
     /// <summary>属性来源的实际源路径。</summary>
     public ImmutableDictionary<LyricStyleProperty, string> Sources { get; }
 
     internal PresetStyleResolution(LyricStyle style, IReadOnlyDictionary<LyricStyleProperty, string> sources)
     {
         Style = style;
+        HasExpressions = style.ContainsExpressions;
         Sources = sources.ToImmutableDictionary();
     }
 
@@ -23,7 +26,7 @@ public sealed record PresetStyleResolution
     public PresetStyleResolution WithStyle(LyricStyle style)
     {
         ArgumentNullException.ThrowIfNull(style);
-        return ReferenceEquals(style, Style) ? this : new(style, Sources);
+        return ReferenceEquals(style, Style) ? this : new(style, Sources) { HasExpressions = HasExpressions };
     }
 
     /// <summary>包材质的真实源引用；普通材质返回空。</summary>

@@ -12,6 +12,7 @@ import {
   type FullTemplateStyle,
   type HorizontalAlignment,
   type StaticMaterial,
+  type StaticStyleGradient,
   type StyleGradient,
   type StyleGlow,
   type StyleShadow,
@@ -364,6 +365,7 @@ function materialRow(
   disabled: boolean,
 ): { ctl: ReactNode; sub?: ReactNode } {
   if (material.kind === 'package') return { ctl: <PackageMaterialLink material={material} onOpen={() => onOpenMaterial(slot)} /> };
+  if (material.kind === 'expression') return { ctl: <span>{materialText(material)}</span> };
   return {
     ctl: (
       <>
@@ -473,6 +475,8 @@ export function StrokeLayerList(props: {
               <span className="sub-lbl">第 {i + 1} 层</span>
               {material.kind === 'package' ? (
                 <PackageMaterialLink material={material} {...(props.onOpenMaterial ? { onOpen: props.onOpenMaterial } : {})} />
+              ) : material.kind === 'expression' ? (
+                <span>{materialText(material)}</span>
               ) : (
                 <>
                   <Select
@@ -527,7 +531,8 @@ function shadowMaterial(shadow: StyleShadow): StaticMaterial {
 
 function applyShadowMaterial(shadow: StyleShadow, material: StaticMaterial): StyleShadow {
   if (material.kind === 'solid') return { ...shadow, color: material.color, gradient: null };
-  return { ...shadow, color: material.gradient.stops[0]?.color ?? shadow.color, gradient: material.gradient };
+  if (material.kind === 'gradient') return { ...shadow, color: material.gradient.stops?.[0]?.color ?? shadow.color, gradient: material.gradient };
+  return shadow;
 }
 
 /**
@@ -726,6 +731,7 @@ export function StaticMaterialValue(props: { label: string; material: StaticMate
       />
     );
   }
+  if (material.kind === 'expression') return <span>{materialText(material)}</span>;
   if (props.compact) return <GradientStrip gradient={material.gradient} />;
   return <GradientFields gradient={material.gradient} onChange={(gradient) => props.onChange({ kind: 'gradient', gradient })} disabled={disabled} />;
 }
@@ -769,7 +775,8 @@ const HUE_OPTIONS: readonly { value: StyleGradient['huePath']; label: string }[]
  */
 export function GradientFields(props: { gradient: StyleGradient; onChange: (gradient: StyleGradient) => void; disabled: boolean }) {
   const { gradient: g, disabled } = props;
-  const set = (patch: Partial<StyleGradient>) => props.onChange({ ...g, ...patch });
+  if (g.stopsExpression != null) return <Note>色标表达式</Note>;
+  const set = (patch: Partial<StaticStyleGradient>) => props.onChange({ ...g, ...patch });
   const problem = gradientProblem(g);
   const last = g.stops.length - 1;
   const material = { kind: 'gradient' as const, gradient: g };

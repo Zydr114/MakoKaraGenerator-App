@@ -219,7 +219,7 @@ public sealed record ProjectSessionSummaryResponse(
     ProjectAudioAnalysisSummaryDto? AudioAnalysis = null,
     int? SchemaVersion = null,
     string? StorageKind = null,
-    string? DisplayPath = null);
+    string? DisplayPath = null, int PerformerCount = 0);
 
 /// <summary>稳定歌词时间目标；TokenId 为空表示整行。</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

@@ -1,6 +1,6 @@
 import type { PreviewAlphaMode, PreviewSessionSource, PreviewSize, PreviewSource } from './preview';
 import type { Revision } from './int64';
-import type { TemplateMaterialSlot, TemplatePreviewSource, TemplateWorkshopSampleId } from './templates';
+import type { TemplateMaterialSlot, TemplatePreviewSource, TemplateWorkshopSampleId, WorkshopSimulatedPerformers } from './templates';
 
 export type PreviewStreamApi = 'vulkan' | 'cpu';
 export type PreviewStreamTransport = 'dma-buf' | 'shm';
@@ -35,6 +35,7 @@ export interface GpuPreviewTemplateSource {
   sampleId: TemplateWorkshopSampleId;
   targetKey?: string | null;
   materialSlot?: TemplateMaterialSlot | null;
+  simulatedPerformers?: WorkshopSimulatedPerformers | null;
 }
 
 export type GpuPreviewCreateInput = {

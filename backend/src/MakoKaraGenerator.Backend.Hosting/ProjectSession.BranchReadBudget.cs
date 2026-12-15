@@ -8,7 +8,7 @@ namespace MakoKaraGenerator.Backend.Hosting;
 
 public sealed partial class ProjectSession
 {
-    private void ValidateBranchMetadataBudget(Project candidate, string branchId)
+    private long ValidateBranchMetadataBudget(Project candidate, string branchId)
     {
         int offset = -1;
         for (int index = 0; index < candidate.Lyrics.Branches.Length; index++)
@@ -17,11 +17,11 @@ public sealed partial class ProjectSession
         var branch = candidate.Lyrics.Branches[offset];
         ReadModelBudget budget = new(); budget.Item();
         budget.Text(ProjectSessionId, candidate.Lyrics.PrimaryBranchId, branch.Id, branch.Name, branch.Language);
-        _ = BoundedReadModel(new ProjectLyricBranchesResponse(ProjectSessionId,
+        return MeasureReadModel(new ProjectLyricBranchesResponse(ProjectSessionId,
             checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture), candidate.Lyrics.PrimaryBranchId,
             offset, candidate.Lyrics.Branches.Length, NextOffset(offset, 1, candidate.Lyrics.Branches.Length),
             [new(branch.Id, branch.Name, (ProjectLyricBranchRole)branch.Role, branch.Language,
-                (ProjectLyricTimingMode)branch.TimingMode, branch.Lines.Length)]));
+                (ProjectLyricTimingMode)branch.TimingMode, branch.Lines.Length, ProjectPerformerIds(branch.PerformerIds, budget))]));
     }
 
     private void ValidateBranchFeedbackBudget(PreparedLyricBranchEdit prepared, ProjectCommandDto command)

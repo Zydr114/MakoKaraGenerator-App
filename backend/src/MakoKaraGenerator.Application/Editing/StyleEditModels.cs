@@ -66,9 +66,11 @@ public abstract record StyleEditChange(LyricStyleProperty Property)
     public sealed record UnsungGlow(GlowSpec? Value) : StyleEditChange(LyricStyleProperty.UnsungGlow);
     /// <summary>完整已唱辉光：跟随、关闭或显式值。</summary>
     public sealed record SungGlow(Followable<GlowSpec?> Value) : StyleEditChange(LyricStyleProperty.SungGlow);
-    /// <summary>阴影、辉光或扫字线高亮的颜色分量。</summary>
+    /// <summary>写入颜色表达式；null 清除表达式并保留静态色。</summary>
     /// <param name="Leaf">颜色分量属性。</param>
-    /// <param name="Value">颜色。</param>
+    /// <param name="Value">已编译的颜色表达式或 null。</param>
+    public sealed record EffectColorExpression(LyricStyleProperty Leaf, MakoKaraGenerator.Core.StyleExpressions.StyleExpression? Value) : StyleEditChange(Leaf);
+    /// <summary>写入固定颜色并清除表达式。</summary>
     public sealed record EffectColor(LyricStyleProperty Leaf, RgbaColor Value) : StyleEditChange(Leaf);
     /// <summary>阴影的渐变分量；null 表示清除渐变回退到纯色。</summary>
     /// <param name="Leaf">渐变分量属性。</param>

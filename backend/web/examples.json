@@ -56724,7 +56724,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": true
     },
@@ -57044,7 +57046,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": true,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -58012,7 +58016,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -58296,7 +58302,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -58579,7 +58587,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -58863,7 +58873,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -59133,7 +59145,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -59404,7 +59418,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -59628,7 +59644,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -59853,7 +59871,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -59939,7 +59959,9 @@
         },
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -60026,7 +60048,9 @@
         "sources": null,
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -60197,7 +60221,9 @@
           }
         ],
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -60369,7 +60395,9 @@
         ],
         "resolution": null,
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -60652,7 +60680,9 @@
           }
         ],
         "resolution": "staticPresetHierarchy",
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -60936,7 +60966,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": null,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -61219,7 +61251,9 @@
           }
         ],
         "resolution": "staticPresetHierarchy",
-        "finalPixelAppearance": false
+        "finalPixelAppearance": false,
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -61503,7 +61537,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": null
+        "protocolVersion": null,
+        "hasExpressions": false,
+        "effectivePerformers": []
       },
       "valid": false
     },
@@ -106672,7 +106708,16 @@
         "assetMimeTypes": [
           "video/mp4"
         ],
-        "features": [],
+        "features": [
+          "project-sessions.performers.read",
+          "style-expressions.evaluate",
+          "template-preview.simulated-performers",
+          "project-sessions.commands.performers.add",
+          "project-sessions.commands.performers.update",
+          "project-sessions.commands.performers.reorder",
+          "project-sessions.commands.performers.remove",
+          "project-sessions.commands.lyrics.setPerformers"
+        ],
         "serverTimeUtc": "2030-01-01T00:00:00Z",
         "maxCommandRetryWindowSeconds": 600,
         "maxCommandReceiptsPerSession": 256,
@@ -106705,7 +106750,16 @@
         "assetMimeTypes": [
           "video/mp4"
         ],
-        "features": [],
+        "features": [
+          "project-sessions.performers.read",
+          "style-expressions.evaluate",
+          "template-preview.simulated-performers",
+          "project-sessions.commands.performers.add",
+          "project-sessions.commands.performers.update",
+          "project-sessions.commands.performers.reorder",
+          "project-sessions.commands.performers.remove",
+          "project-sessions.commands.lyrics.setPerformers"
+        ],
         "serverTimeUtc": "2030-01-01T00:00:00Z",
         "maxCommandRetryWindowSeconds": 600,
         "maxCommandReceiptsPerSession": 256,
@@ -106737,7 +106791,16 @@
         "assetMimeTypes": [
           "video/mp4"
         ],
-        "features": [],
+        "features": [
+          "project-sessions.performers.read",
+          "style-expressions.evaluate",
+          "template-preview.simulated-performers",
+          "project-sessions.commands.performers.add",
+          "project-sessions.commands.performers.update",
+          "project-sessions.commands.performers.reorder",
+          "project-sessions.commands.performers.remove",
+          "project-sessions.commands.lyrics.setPerformers"
+        ],
         "serverTimeUtc": "2030-01-01T00:00:00Z",
         "maxCommandRetryWindowSeconds": 600,
         "maxCommandReceiptsPerSession": 256,
@@ -106770,7 +106833,16 @@
         "assetMimeTypes": [
           "video/mp4"
         ],
-        "features": [],
+        "features": [
+          "project-sessions.performers.read",
+          "style-expressions.evaluate",
+          "template-preview.simulated-performers",
+          "project-sessions.commands.performers.add",
+          "project-sessions.commands.performers.update",
+          "project-sessions.commands.performers.reorder",
+          "project-sessions.commands.performers.remove",
+          "project-sessions.commands.lyrics.setPerformers"
+        ],
         "serverTimeUtc": "2030-01-01T00:00:00Z",
         "maxCommandRetryWindowSeconds": 600,
         "maxCommandReceiptsPerSession": 256,
@@ -106802,7 +106874,16 @@
         "assetMimeTypes": [
           "video/mp4"
         ],
-        "features": [],
+        "features": [
+          "project-sessions.performers.read",
+          "style-expressions.evaluate",
+          "template-preview.simulated-performers",
+          "project-sessions.commands.performers.add",
+          "project-sessions.commands.performers.update",
+          "project-sessions.commands.performers.reorder",
+          "project-sessions.commands.performers.remove",
+          "project-sessions.commands.lyrics.setPerformers"
+        ],
         "serverTimeUtc": "2030-01-01T00:00:00Z",
         "maxCommandRetryWindowSeconds": 600,
         "maxCommandReceiptsPerSession": 256,
@@ -106835,7 +106916,16 @@
         "assetMimeTypes": [
           "video/mp4"
         ],
-        "features": [],
+        "features": [
+          "project-sessions.performers.read",
+          "style-expressions.evaluate",
+          "template-preview.simulated-performers",
+          "project-sessions.commands.performers.add",
+          "project-sessions.commands.performers.update",
+          "project-sessions.commands.performers.reorder",
+          "project-sessions.commands.performers.remove",
+          "project-sessions.commands.lyrics.setPerformers"
+        ],
         "serverTimeUtc": "2030-01-01T00:00:00Z",
         "maxCommandRetryWindowSeconds": 600,
         "maxCommandReceiptsPerSession": 256,
@@ -137945,7 +138035,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       }
     },
     {
@@ -138314,7 +138406,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       }
     },
     {
@@ -138687,7 +138781,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       }
     },
     {
@@ -139060,7 +139156,9 @@
         ],
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
-        "protocolVersion": "1"
+        "protocolVersion": "1",
+        "hasExpressions": false,
+        "effectivePerformers": []
       }
     },
     {
@@ -166173,7 +166271,8 @@
         "isReadOnly": true,
         "schemaVersion": 36,
         "storageKind": "archive",
-        "displayPath": "/projects/song.mkgproj"
+        "displayPath": "/projects/song.mkgproj",
+        "performerCount": 0
       },
       "valid": true
     },
@@ -166195,7 +166294,8 @@
         "isReadOnly": true,
         "schemaVersion": 36,
         "storageKind": "unknown",
-        "displayPath": "/projects/song.mkgproj"
+        "displayPath": "/projects/song.mkgproj",
+        "performerCount": 0
       },
       "valid": false
     },
@@ -166696,7 +166796,2641 @@
         "phaseEtaSeconds": 12.5
       },
       "valid": true
+    },
+    {
+      "name": "performer-expression-read-query",
+      "schema": "ProjectPerformersQuery",
+      "valid": true,
+      "value": {
+        "expectedRevision": "4"
+      }
+    },
+    {
+      "name": "performer-expression-read-query-extra",
+      "schema": "ProjectPerformersQuery",
+      "valid": false,
+      "value": {
+        "expectedRevision": "4",
+        "offset": 0
+      }
+    },
+    {
+      "name": "performer-expression-read-query-missing-revision",
+      "schema": "ProjectPerformersQuery",
+      "valid": false,
+      "value": {}
+    },
+    {
+      "name": "performer-expression-read",
+      "schema": "PerformersReadModelDto",
+      "valid": true,
+      "value": {
+        "revision": 4,
+        "performers": [
+          {
+            "id": "p1",
+            "name": "A",
+            "color": {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-read-revision-number",
+      "schema": "PerformersReadModelDto",
+      "valid": false,
+      "value": {
+        "revision": "4",
+        "performers": []
+      }
+    },
+    {
+      "name": "performer-expression-project-summary",
+      "schema": "ProjectSessionSummaryResponse",
+      "valid": true,
+      "value": {
+        "projectSessionId": "project-P",
+        "hostInstanceId": "host-H",
+        "projectRevision": "1",
+        "name": "示例歌曲",
+        "audioAssetId": "",
+        "lyricsLineCount": 0,
+        "isDirty": false,
+        "canUndo": false,
+        "canRedo": false,
+        "protocolVersion": "1",
+        "hasPath": true,
+        "isReadOnly": true,
+        "schemaVersion": 36,
+        "storageKind": "archive",
+        "displayPath": "/projects/song.mkgproj",
+        "performerCount": 1
+      }
+    },
+    {
+      "name": "performer-expression-capability-missing-evaluate",
+      "schema": "BackendCapabilitiesResponse",
+      "valid": false,
+      "value": {
+        "protocolVersion": "1",
+        "hostInstanceId": "host",
+        "productVersion": "0.102.0",
+        "maxAssetBytes": null,
+        "maxAssetQuotaBytes": null,
+        "assetMimeTypes": [
+          "video/mp4"
+        ],
+        "features": [
+          "project-sessions.performers.read",
+          "template-preview.simulated-performers",
+          "project-sessions.commands.performers.add",
+          "project-sessions.commands.performers.update",
+          "project-sessions.commands.performers.reorder",
+          "project-sessions.commands.performers.remove",
+          "project-sessions.commands.lyrics.setPerformers"
+        ],
+        "serverTimeUtc": "2030-01-01T00:00:00Z",
+        "maxCommandRetryWindowSeconds": 600,
+        "maxCommandReceiptsPerSession": 256,
+        "clientTokenLifetimeSeconds": 3600,
+        "clientLeaseLifetimeSeconds": 600,
+        "maxClients": 64,
+        "maxSessionsPerClient": 16,
+        "unreferencedAssetLifetimeSeconds": 600,
+        "maxEventsPerClient": 256,
+        "maxCommandReceiptsPerClient": 1024,
+        "maxReceiptBytes": 65536,
+        "maxReceiptBytesPerClient": 67108864,
+        "maxUploadPreparations": 4,
+        "maxUploadPreparationsPerClient": 2,
+        "maxEventConnections": 4,
+        "maxEventConnectionsPerClient": 2,
+        "maxAssets": 4096
+      }
+    },
+    {
+      "name": "performer-expression-performers.add",
+      "schema": "ProjectCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "performers.add",
+        "name": "A",
+        "color": {
+          "red": 255,
+          "green": 102,
+          "blue": 170,
+          "alpha": 255
+        }
+      }
+    },
+    {
+      "name": "performer-expression-performers.update",
+      "schema": "ProjectCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "performers.update",
+        "performerId": "p1",
+        "color": {
+          "red": 76,
+          "green": 141,
+          "blue": 255,
+          "alpha": 255
+        }
+      }
+    },
+    {
+      "name": "performer-expression-performers.reorder",
+      "schema": "ProjectCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "performers.reorder",
+        "performerIds": [
+          "p2",
+          "p1"
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-performers.remove",
+      "schema": "ProjectCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "performers.remove",
+        "performerId": "p1"
+      }
+    },
+    {
+      "name": "performer-expression-add-null-identity",
+      "schema": "ProjectCommandDtoInput",
+      "valid": false,
+      "value": {
+        "type": "performers.add",
+        "name": "A",
+        "color": {
+          "red": 255,
+          "green": 102,
+          "blue": 170,
+          "alpha": 255
+        },
+        "id": null
+      }
+    },
+    {
+      "name": "performer-expression-update-missing-changes",
+      "schema": "ProjectCommandDtoInput",
+      "valid": false,
+      "value": {
+        "type": "performers.update",
+        "performerId": "p1"
+      }
+    },
+    {
+      "name": "performer-expression-reorder-duplicate",
+      "schema": "ProjectCommandDtoInput",
+      "valid": false,
+      "value": {
+        "type": "performers.reorder",
+        "performerIds": [
+          "p1",
+          "p1"
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-annotate-inherit",
+      "schema": "ProjectCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "lyrics.setPerformers",
+        "targets": [
+          {
+            "kind": "branch",
+            "branchId": "primary"
+          },
+          {
+            "kind": "line",
+            "branchId": "primary",
+            "lineId": "line-1"
+          },
+          {
+            "kind": "token",
+            "branchId": "primary",
+            "lineId": "line-1",
+            "tokenId": "token-1"
+          }
+        ],
+        "mode": "inherit"
+      }
+    },
+    {
+      "name": "performer-expression-annotate-clear",
+      "schema": "ProjectCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "lyrics.setPerformers",
+        "targets": [
+          {
+            "kind": "branch",
+            "branchId": "primary"
+          },
+          {
+            "kind": "line",
+            "branchId": "primary",
+            "lineId": "line-1"
+          },
+          {
+            "kind": "token",
+            "branchId": "primary",
+            "lineId": "line-1",
+            "tokenId": "token-1"
+          }
+        ],
+        "mode": "clear"
+      }
+    },
+    {
+      "name": "performer-expression-annotate-set",
+      "schema": "ProjectCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "lyrics.setPerformers",
+        "targets": [
+          {
+            "kind": "branch",
+            "branchId": "primary"
+          },
+          {
+            "kind": "line",
+            "branchId": "primary",
+            "lineId": "line-1"
+          },
+          {
+            "kind": "token",
+            "branchId": "primary",
+            "lineId": "line-1",
+            "tokenId": "token-1"
+          }
+        ],
+        "mode": "set",
+        "performerIds": [
+          "p1",
+          "p1"
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-annotate-add",
+      "schema": "ProjectCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "lyrics.setPerformers",
+        "targets": [
+          {
+            "kind": "branch",
+            "branchId": "primary"
+          },
+          {
+            "kind": "line",
+            "branchId": "primary",
+            "lineId": "line-1"
+          },
+          {
+            "kind": "token",
+            "branchId": "primary",
+            "lineId": "line-1",
+            "tokenId": "token-1"
+          }
+        ],
+        "mode": "add",
+        "performerIds": [
+          "p1",
+          "p1"
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-annotate-remove",
+      "schema": "ProjectCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "lyrics.setPerformers",
+        "targets": [
+          {
+            "kind": "branch",
+            "branchId": "primary"
+          },
+          {
+            "kind": "line",
+            "branchId": "primary",
+            "lineId": "line-1"
+          },
+          {
+            "kind": "token",
+            "branchId": "primary",
+            "lineId": "line-1",
+            "tokenId": "token-1"
+          }
+        ],
+        "mode": "remove",
+        "performerIds": [
+          "p1",
+          "p1"
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-annotate-toggle",
+      "schema": "ProjectCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "lyrics.setPerformers",
+        "targets": [
+          {
+            "kind": "branch",
+            "branchId": "primary"
+          },
+          {
+            "kind": "line",
+            "branchId": "primary",
+            "lineId": "line-1"
+          },
+          {
+            "kind": "token",
+            "branchId": "primary",
+            "lineId": "line-1",
+            "tokenId": "token-1"
+          }
+        ],
+        "mode": "toggle",
+        "performerIds": [
+          "p1",
+          "p1"
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-annotate-clear-with-ids",
+      "schema": "ProjectCommandDtoInput",
+      "valid": false,
+      "value": {
+        "type": "lyrics.setPerformers",
+        "targets": [
+          {
+            "kind": "branch",
+            "branchId": "primary"
+          },
+          {
+            "kind": "line",
+            "branchId": "primary",
+            "lineId": "line-1"
+          },
+          {
+            "kind": "token",
+            "branchId": "primary",
+            "lineId": "line-1",
+            "tokenId": "token-1"
+          }
+        ],
+        "mode": "clear",
+        "performerIds": []
+      }
+    },
+    {
+      "name": "performer-expression-annotate-set-without-ids",
+      "schema": "ProjectCommandDtoInput",
+      "valid": false,
+      "value": {
+        "type": "lyrics.setPerformers",
+        "targets": [
+          {
+            "kind": "branch",
+            "branchId": "primary"
+          },
+          {
+            "kind": "line",
+            "branchId": "primary",
+            "lineId": "line-1"
+          },
+          {
+            "kind": "token",
+            "branchId": "primary",
+            "lineId": "line-1",
+            "tokenId": "token-1"
+          }
+        ],
+        "mode": "set"
+      }
+    },
+    {
+      "name": "performer-expression-annotate-duplicate-targets",
+      "schema": "ProjectCommandDtoInput",
+      "valid": false,
+      "value": {
+        "type": "lyrics.setPerformers",
+        "targets": [
+          {
+            "kind": "branch",
+            "branchId": "primary"
+          },
+          {
+            "kind": "branch",
+            "branchId": "primary"
+          }
+        ],
+        "mode": "inherit"
+      }
+    },
+    {
+      "name": "performer-expression-annotate-token-without-line",
+      "schema": "ProjectCommandDtoInput",
+      "valid": false,
+      "value": {
+        "type": "lyrics.setPerformers",
+        "targets": [
+          {
+            "kind": "token",
+            "branchId": "primary",
+            "tokenId": "token-1"
+          }
+        ],
+        "mode": "inherit"
+      }
+    },
+    {
+      "name": "performer-expression-branch-inherit",
+      "schema": "ProjectLyricBranchDto",
+      "valid": true,
+      "value": {
+        "id": "primary",
+        "name": "Main",
+        "role": "primary",
+        "timingMode": "independent",
+        "lineCount": 1
+      }
+    },
+    {
+      "name": "performer-expression-branch-clear",
+      "schema": "ProjectLyricBranchDto",
+      "valid": true,
+      "value": {
+        "id": "primary",
+        "name": "Main",
+        "role": "primary",
+        "timingMode": "independent",
+        "lineCount": 1,
+        "performerIds": []
+      }
+    },
+    {
+      "name": "performer-expression-branch-set",
+      "schema": "ProjectLyricBranchDto",
+      "valid": true,
+      "value": {
+        "id": "primary",
+        "name": "Main",
+        "role": "primary",
+        "timingMode": "independent",
+        "lineCount": 1,
+        "performerIds": [
+          "p1"
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-branch-null-ids",
+      "schema": "ProjectLyricBranchDto",
+      "valid": false,
+      "value": {
+        "id": "primary",
+        "name": "Main",
+        "role": "primary",
+        "timingMode": "independent",
+        "lineCount": 1,
+        "performerIds": null
+      }
+    },
+    {
+      "name": "performer-expression-line-inherit",
+      "schema": "ProjectLyricLineDto",
+      "valid": true,
+      "value": {
+        "branchId": "primary",
+        "id": "line-1",
+        "text": "歌",
+        "time": {},
+        "timingStatus": "missing",
+        "tokens": [
+          {
+            "id": "token-1",
+            "text": "歌",
+            "time": {},
+            "timingStatus": "missing"
+          }
+        ],
+        "rubyAnnotations": []
+      }
+    },
+    {
+      "name": "performer-expression-line-clear",
+      "schema": "ProjectLyricLineDto",
+      "valid": true,
+      "value": {
+        "branchId": "primary",
+        "id": "line-1",
+        "text": "歌",
+        "time": {},
+        "timingStatus": "missing",
+        "tokens": [
+          {
+            "id": "token-1",
+            "text": "歌",
+            "time": {},
+            "timingStatus": "missing"
+          }
+        ],
+        "rubyAnnotations": [],
+        "performerIds": []
+      }
+    },
+    {
+      "name": "performer-expression-line-set",
+      "schema": "ProjectLyricLineDto",
+      "valid": true,
+      "value": {
+        "branchId": "primary",
+        "id": "line-1",
+        "text": "歌",
+        "time": {},
+        "timingStatus": "missing",
+        "tokens": [
+          {
+            "id": "token-1",
+            "text": "歌",
+            "time": {},
+            "timingStatus": "missing"
+          }
+        ],
+        "rubyAnnotations": [],
+        "performerIds": [
+          "p1"
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-line-null-ids",
+      "schema": "ProjectLyricLineDto",
+      "valid": false,
+      "value": {
+        "branchId": "primary",
+        "id": "line-1",
+        "text": "歌",
+        "time": {},
+        "timingStatus": "missing",
+        "tokens": [
+          {
+            "id": "token-1",
+            "text": "歌",
+            "time": {},
+            "timingStatus": "missing"
+          }
+        ],
+        "rubyAnnotations": [],
+        "performerIds": null
+      }
+    },
+    {
+      "name": "performer-expression-token-inherit",
+      "schema": "ProjectLyricTokenDto",
+      "valid": true,
+      "value": {
+        "id": "token-1",
+        "text": "歌",
+        "time": {},
+        "timingStatus": "missing"
+      }
+    },
+    {
+      "name": "performer-expression-token-clear",
+      "schema": "ProjectLyricTokenDto",
+      "valid": true,
+      "value": {
+        "id": "token-1",
+        "text": "歌",
+        "time": {},
+        "timingStatus": "missing",
+        "performerIds": []
+      }
+    },
+    {
+      "name": "performer-expression-token-set",
+      "schema": "ProjectLyricTokenDto",
+      "valid": true,
+      "value": {
+        "id": "token-1",
+        "text": "歌",
+        "time": {},
+        "timingStatus": "missing",
+        "performerIds": [
+          "p1"
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-token-null-ids",
+      "schema": "ProjectLyricTokenDto",
+      "valid": false,
+      "value": {
+        "id": "token-1",
+        "text": "歌",
+        "time": {},
+        "timingStatus": "missing",
+        "performerIds": null
+      }
+    },
+    {
+      "name": "performer-expression-material",
+      "schema": "StyleMaterialDto",
+      "valid": true,
+      "value": {
+        "kind": "expression",
+        "expression": "performer.color ?? #fff"
+      }
+    },
+    {
+      "name": "performer-expression-material-empty",
+      "schema": "StyleMaterialDtoInput",
+      "valid": false,
+      "value": {
+        "kind": "expression",
+        "expression": " "
+      }
+    },
+    {
+      "name": "performer-expression-patch",
+      "schema": "ProjectCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "styles.patch",
+        "targets": [
+          {
+            "kind": "project"
+          }
+        ],
+        "changes": [
+          {
+            "property": "unsung.fill",
+            "value": {
+              "kind": "expression",
+              "expression": "performer.color ?? #fff"
+            }
+          },
+          {
+            "property": "unsung.shadow.colorExpression",
+            "value": null
+          },
+          {
+            "property": "sung.shadow.colorExpression",
+            "value": "performer.color ?? #fff"
+          },
+          {
+            "property": "unsung.glow.colorExpression",
+            "value": null
+          },
+          {
+            "property": "sung.glow.colorExpression",
+            "value": "performer.color ?? #fff"
+          },
+          {
+            "property": "wipe.highlight.colorExpression",
+            "value": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-patch-color-alias-conflict",
+      "schema": "ProjectCommandDtoInput",
+      "valid": false,
+      "value": {
+        "type": "styles.patch",
+        "targets": [
+          {
+            "kind": "project"
+          }
+        ],
+        "changes": [
+          {
+            "property": "unsung.glow.color",
+            "value": {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            }
+          },
+          {
+            "property": "unsung.glow.colorExpression",
+            "value": "performer.color ?? #fff"
+          }
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-restore",
+      "schema": "ProjectCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "styles.restore",
+        "targets": [
+          {
+            "kind": "token",
+            "branchId": "primary",
+            "lineId": "line-1",
+            "tokenId": "token-1"
+          }
+        ],
+        "properties": [
+          "unsung.shadow.colorExpression",
+          "sung.shadow.colorExpression",
+          "unsung.glow.colorExpression",
+          "sung.glow.colorExpression",
+          "wipe.highlight.colorExpression"
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-restore-color-alias-conflict",
+      "schema": "ProjectCommandDtoInput",
+      "valid": false,
+      "value": {
+        "type": "styles.restore",
+        "targets": [
+          {
+            "kind": "token",
+            "branchId": "primary",
+            "lineId": "line-1",
+            "tokenId": "token-1"
+          }
+        ],
+        "properties": [
+          "unsung.glow.color",
+          "unsung.glow.colorExpression"
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-gradient-expression-no-stops",
+      "schema": "StyleGradientDtoInput",
+      "valid": true,
+      "value": {
+        "kind": "linear",
+        "angleDegrees": 0,
+        "centerX": 0.5,
+        "centerY": 0.5,
+        "radiusX": 0.5,
+        "radiusY": 0.5,
+        "coordinateSpace": "line",
+        "colorSpace": "linearRgb",
+        "huePath": "shorter",
+        "stopsExpression": "hardStops(performer.colors ?? [#fff])"
+      }
+    },
+    {
+      "name": "performer-expression-gradient-expression-empty-stops",
+      "schema": "StyleGradientDto",
+      "valid": true,
+      "value": {
+        "kind": "linear",
+        "angleDegrees": 0,
+        "centerX": 0.5,
+        "centerY": 0.5,
+        "radiusX": 0.5,
+        "radiusY": 0.5,
+        "coordinateSpace": "line",
+        "colorSpace": "linearRgb",
+        "huePath": "shorter",
+        "stopsExpression": "hardStops(performer.colors ?? [#fff])",
+        "stops": []
+      }
+    },
+    {
+      "name": "performer-expression-gradient-expression-null-source",
+      "schema": "StyleGradientDtoInput",
+      "valid": true,
+      "value": {
+        "kind": "linear",
+        "angleDegrees": 0,
+        "centerX": 0.5,
+        "centerY": 0.5,
+        "radiusX": 0.5,
+        "radiusY": 0.5,
+        "coordinateSpace": "line",
+        "colorSpace": "linearRgb",
+        "huePath": "shorter",
+        "stopsExpression": null,
+        "stops": [
+          {
+            "offset": 0,
+            "color": {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            }
+          },
+          {
+            "offset": 1,
+            "color": {
+              "red": 76,
+              "green": 141,
+              "blue": 255,
+              "alpha": 255
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-gradient-expression-with-static-stops",
+      "schema": "StyleGradientDtoInput",
+      "valid": false,
+      "value": {
+        "kind": "linear",
+        "angleDegrees": 0,
+        "centerX": 0.5,
+        "centerY": 0.5,
+        "radiusX": 0.5,
+        "radiusY": 0.5,
+        "coordinateSpace": "line",
+        "colorSpace": "linearRgb",
+        "huePath": "shorter",
+        "stopsExpression": "hardStops(performer.colors ?? [#fff])",
+        "stops": [
+          {
+            "offset": 0,
+            "color": {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            }
+          },
+          {
+            "offset": 1,
+            "color": {
+              "red": 76,
+              "green": 141,
+              "blue": 255,
+              "alpha": 255
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-gradient-no-stops-or-expression",
+      "schema": "StyleGradientDtoInput",
+      "valid": false,
+      "value": {
+        "kind": "linear",
+        "angleDegrees": 0,
+        "centerX": 0.5,
+        "centerY": 0.5,
+        "radiusX": 0.5,
+        "radiusY": 0.5,
+        "coordinateSpace": "line",
+        "colorSpace": "linearRgb",
+        "huePath": "shorter",
+        "stopsExpression": null
+      }
+    },
+    {
+      "name": "performer-expression-template-style-v2-template",
+      "schema": "StaticTemplateDefinitionDtoInput",
+      "valid": true,
+      "value": {
+        "name": "两态",
+        "kind": "line",
+        "style": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [],
+            "fontSizePx": 48,
+            "fontWeight": 400,
+            "isBold": false,
+            "isItalic": false,
+            "letterSpacingPx": 0
+          },
+          "unsung": {
+            "fill": {
+              "kind": "gradient",
+              "gradient": {
+                "kind": "linear",
+                "angleDegrees": 0,
+                "centerX": 0.5,
+                "centerY": 0.5,
+                "radiusX": 0.5,
+                "radiusY": 0.5,
+                "coordinateSpace": "line",
+                "colorSpace": "linearRgb",
+                "huePath": "shorter",
+                "stopsExpression": "hardStops(performer.colors ?? [#fff])"
+              }
+            },
+            "strokes": [
+              {
+                "material": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 255,
+                    "green": 240,
+                    "blue": 200,
+                    "alpha": 255
+                  }
+                },
+                "widthPx": 4,
+                "join": "round"
+              },
+              {
+                "material": {
+                  "kind": "gradient",
+                  "gradient": {
+                    "kind": "linear",
+                    "angleDegrees": 90,
+                    "centerX": 0.5,
+                    "centerY": 0.5,
+                    "radiusX": 0.5,
+                    "radiusY": 0.5,
+                    "coordinateSpace": "glyph",
+                    "colorSpace": "oklch",
+                    "huePath": "shorter",
+                    "stops": [
+                      {
+                        "offset": 0,
+                        "color": {
+                          "red": 255,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      },
+                      {
+                        "offset": 1,
+                        "color": {
+                          "red": 0,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      }
+                    ]
+                  }
+                },
+                "widthPx": 9,
+                "join": "miter"
+              }
+            ],
+            "shadow": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "opacity": 0.6,
+              "angleDegrees": 45,
+              "distancePx": 3,
+              "blurRadiusPx": 2,
+              "spreadPx": 0,
+              "gradient": null
+            },
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "expression",
+              "expression": "performer.color ?? #fff"
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "set",
+              "value": null
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0.2,
+            "highlight": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "widthRatio": 0.25,
+              "opacity": 1,
+              "blend": "screen"
+            }
+          },
+          "verticalCenterRatio": 0.85,
+          "horizontalAlignment": "center",
+          "opacity": 1,
+          "scale": 1,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "properties": [
+          "unsung.fill",
+          "sung.strokes",
+          "wipe.highlight"
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-template-alias-property-style-v2-template",
+      "schema": "StaticTemplateDefinitionDtoInput",
+      "valid": false,
+      "value": {
+        "name": "两态",
+        "kind": "line",
+        "style": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [],
+            "fontSizePx": 48,
+            "fontWeight": 400,
+            "isBold": false,
+            "isItalic": false,
+            "letterSpacingPx": 0
+          },
+          "unsung": {
+            "fill": {
+              "kind": "gradient",
+              "gradient": {
+                "kind": "linear",
+                "angleDegrees": 0,
+                "centerX": 0.5,
+                "centerY": 0.5,
+                "radiusX": 0.5,
+                "radiusY": 0.5,
+                "coordinateSpace": "line",
+                "colorSpace": "linearRgb",
+                "huePath": "shorter",
+                "stopsExpression": "hardStops(performer.colors ?? [#fff])"
+              }
+            },
+            "strokes": [
+              {
+                "material": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 255,
+                    "green": 240,
+                    "blue": 200,
+                    "alpha": 255
+                  }
+                },
+                "widthPx": 4,
+                "join": "round"
+              },
+              {
+                "material": {
+                  "kind": "gradient",
+                  "gradient": {
+                    "kind": "linear",
+                    "angleDegrees": 90,
+                    "centerX": 0.5,
+                    "centerY": 0.5,
+                    "radiusX": 0.5,
+                    "radiusY": 0.5,
+                    "coordinateSpace": "glyph",
+                    "colorSpace": "oklch",
+                    "huePath": "shorter",
+                    "stops": [
+                      {
+                        "offset": 0,
+                        "color": {
+                          "red": 255,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      },
+                      {
+                        "offset": 1,
+                        "color": {
+                          "red": 0,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      }
+                    ]
+                  }
+                },
+                "widthPx": 9,
+                "join": "miter"
+              }
+            ],
+            "shadow": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "opacity": 0.6,
+              "angleDegrees": 45,
+              "distancePx": 3,
+              "blurRadiusPx": 2,
+              "spreadPx": 0,
+              "gradient": null
+            },
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "expression",
+              "expression": "performer.color ?? #fff"
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "set",
+              "value": null
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0.2,
+            "highlight": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "widthRatio": 0.25,
+              "opacity": 1,
+              "blend": "screen"
+            }
+          },
+          "verticalCenterRatio": 0.85,
+          "horizontalAlignment": "center",
+          "opacity": 1,
+          "scale": 1,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "properties": [
+          "unsung.shadow.colorExpression"
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-template-p3-workshop-full-definition",
+      "schema": "FullTemplateDefinitionDtoInput",
+      "valid": true,
+      "value": {
+        "name": "  自有模板 é 🎵  ",
+        "kind": "line",
+        "properties": [
+          "typography.fontFamilyName",
+          "typography.fallbackFamilyNames",
+          "typography.fontSizePx",
+          "typography.fontWeight",
+          "typography.isBold",
+          "typography.isItalic",
+          "typography.letterSpacingPx",
+          "verticalCenterRatio",
+          "horizontalAlignment",
+          "unsung.fill",
+          "sung.fill",
+          "unsung.strokes",
+          "sung.strokes",
+          "unsung.shadow.color",
+          "unsung.shadow.blurRadiusPx",
+          "unsung.shadow",
+          "unsung.shadow.opacity",
+          "unsung.shadow.angleDegrees",
+          "unsung.shadow.distancePx",
+          "sung.shadow",
+          "sung.shadow.color",
+          "sung.shadow.opacity",
+          "sung.shadow.angleDegrees",
+          "sung.shadow.distancePx",
+          "sung.shadow.blurRadiusPx",
+          "opacity",
+          "scale"
+        ],
+        "style": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "gradient",
+              "gradient": {
+                "kind": "linear",
+                "angleDegrees": 0,
+                "centerX": 0.5,
+                "centerY": 0.5,
+                "radiusX": 0.5,
+                "radiusY": 0.5,
+                "coordinateSpace": "line",
+                "colorSpace": "linearRgb",
+                "huePath": "shorter",
+                "stopsExpression": "hardStops(performer.colors ?? [#fff])"
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "expression",
+              "expression": "performer.color ?? #fff"
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "effectRecipes": [
+          {
+            "recipeId": "r1",
+            "name": "Scale",
+            "target": "tokenFamily",
+            "packageId": "demo.closed",
+            "revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "exportId": "scale",
+            "parametersJson": "{\"peak\":1.5,\"exact\":9007199254740993}",
+            "overlayLayer": "package",
+            "enabled": true,
+            "readScope": "boundSources",
+            "branchInput": null,
+            "fixedSeed": "18446744073709551615",
+            "configurationId": null
+          }
+        ],
+        "packages": [
+          {
+            "kind": "asset",
+            "packageId": "demo.closed",
+            "packageRevision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "packageAssetId": "asset"
+          }
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-template-alias-property-p3-workshop-full-definition",
+      "schema": "FullTemplateDefinitionDtoInput",
+      "valid": false,
+      "value": {
+        "name": "  自有模板 é 🎵  ",
+        "kind": "line",
+        "properties": [
+          "unsung.shadow.colorExpression"
+        ],
+        "style": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "gradient",
+              "gradient": {
+                "kind": "linear",
+                "angleDegrees": 0,
+                "centerX": 0.5,
+                "centerY": 0.5,
+                "radiusX": 0.5,
+                "radiusY": 0.5,
+                "coordinateSpace": "line",
+                "colorSpace": "linearRgb",
+                "huePath": "shorter",
+                "stopsExpression": "hardStops(performer.colors ?? [#fff])"
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "expression",
+              "expression": "performer.color ?? #fff"
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "effectRecipes": [
+          {
+            "recipeId": "r1",
+            "name": "Scale",
+            "target": "tokenFamily",
+            "packageId": "demo.closed",
+            "revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "exportId": "scale",
+            "parametersJson": "{\"peak\":1.5,\"exact\":9007199254740993}",
+            "overlayLayer": "package",
+            "enabled": true,
+            "readScope": "boundSources",
+            "branchInput": null,
+            "fixedSeed": "18446744073709551615",
+            "configurationId": null
+          }
+        ],
+        "packages": [
+          {
+            "kind": "asset",
+            "packageId": "demo.closed",
+            "packageRevision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "packageAssetId": "asset"
+          }
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-resolved",
+      "schema": "ProjectResolvedStyleResponse",
+      "valid": true,
+      "value": {
+        "projectSessionId": "session",
+        "projectRevision": "0",
+        "context": {
+          "branchId": "branch",
+          "lineId": "line",
+          "tokenId": null,
+          "clipId": null,
+          "containerId": "root",
+          "nodeId": "root",
+          "textNodeId": "text:line",
+          "nodePath": [
+            "root",
+            "text:line"
+          ],
+          "contextKind": "container"
+        },
+        "style": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "sources": [
+          {
+            "property": "typography.fontFamilyName",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.fallbackFamilyNames",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.fontSizePx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.fontWeight",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.isBold",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.isItalic",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.letterSpacingPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "ruby.relativeScale",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "ruby.gapPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.fill",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.fill",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.strokes",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.strokes",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.gradient",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.angleDegrees",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.distancePx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.gradient",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.angleDegrees",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.distancePx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.featherRatio",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.widthRatio",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.blend",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "verticalCenterRatio",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "horizontalAlignment",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "scale",
+            "sourcePath": "project.baseStyle"
+          }
+        ],
+        "resolution": "staticPresetHierarchy",
+        "finalPixelAppearance": false,
+        "protocolVersion": "1",
+        "hasExpressions": true,
+        "effectivePerformers": [
+          {
+            "id": "p1",
+            "name": "A",
+            "color": {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-resolved-missing-performers",
+      "schema": "ProjectResolvedStyleResponse",
+      "valid": false,
+      "value": {
+        "projectSessionId": "session",
+        "projectRevision": "0",
+        "context": {
+          "branchId": "branch",
+          "lineId": "line",
+          "tokenId": null,
+          "clipId": null,
+          "containerId": "root",
+          "nodeId": "root",
+          "textNodeId": "text:line",
+          "nodePath": [
+            "root",
+            "text:line"
+          ],
+          "contextKind": "container"
+        },
+        "style": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "sources": [
+          {
+            "property": "typography.fontFamilyName",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.fallbackFamilyNames",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.fontSizePx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.fontWeight",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.isBold",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.isItalic",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.letterSpacingPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "ruby.relativeScale",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "ruby.gapPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.fill",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.fill",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.strokes",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.strokes",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.gradient",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.angleDegrees",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.distancePx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.gradient",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.angleDegrees",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.distancePx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.featherRatio",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.widthRatio",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.blend",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "verticalCenterRatio",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "horizontalAlignment",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "scale",
+            "sourcePath": "project.baseStyle"
+          }
+        ],
+        "resolution": "staticPresetHierarchy",
+        "finalPixelAppearance": false,
+        "protocolVersion": "1",
+        "hasExpressions": true
+      }
+    },
+    {
+      "name": "performer-expression-evaluate-request",
+      "schema": "StyleExpressionEvaluateRequestDtoInput",
+      "valid": true,
+      "value": {
+        "source": "hardStops(performer.colors ?? [#fff])",
+        "expectedResult": "stops",
+        "scenarios": [
+          [],
+          [
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            }
+          ],
+          [
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 76,
+              "green": 141,
+              "blue": 255,
+              "alpha": 255
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-evaluate-unknown-kind",
+      "schema": "StyleExpressionEvaluateRequestDtoInput",
+      "valid": false,
+      "value": {
+        "source": "hardStops(performer.colors ?? [#fff])",
+        "expectedResult": "gradient",
+        "scenarios": [
+          [],
+          [
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            }
+          ],
+          [
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 76,
+              "green": 141,
+              "blue": 255,
+              "alpha": 255
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-evaluate-too-many-scenarios",
+      "schema": "StyleExpressionEvaluateRequestDtoInput",
+      "valid": false,
+      "value": {
+        "source": "hardStops(performer.colors ?? [#fff])",
+        "expectedResult": "stops",
+        "scenarios": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-evaluate-too-many-colors",
+      "schema": "StyleExpressionEvaluateRequestDtoInput",
+      "valid": false,
+      "value": {
+        "source": "hardStops(performer.colors ?? [#fff])",
+        "expectedResult": "stops",
+        "scenarios": [
+          [
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-evaluate-null-color",
+      "schema": "StyleExpressionEvaluateRequestDtoInput",
+      "valid": false,
+      "value": {
+        "source": "hardStops(performer.colors ?? [#fff])",
+        "expectedResult": "stops",
+        "scenarios": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-evaluate-stops-response",
+      "schema": "StyleExpressionEvaluateResponseDto",
+      "valid": true,
+      "value": {
+        "valid": true,
+        "usesPerformer": true,
+        "diagnostics": [],
+        "results": [
+          {
+            "valid": true,
+            "foldedToSolid": false,
+            "stops": [
+              {
+                "offset": 0,
+                "color": {
+                  "red": 255,
+                  "green": 102,
+                  "blue": 170,
+                  "alpha": 255
+                }
+              },
+              {
+                "offset": 1,
+                "color": {
+                  "red": 76,
+                  "green": 141,
+                  "blue": 255,
+                  "alpha": 255
+                }
+              }
+            ],
+            "diagnostics": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-evaluate-folded-response",
+      "schema": "StyleExpressionEvaluateResponseDto",
+      "valid": true,
+      "value": {
+        "valid": true,
+        "usesPerformer": true,
+        "diagnostics": [],
+        "results": [
+          {
+            "valid": true,
+            "foldedToSolid": true,
+            "stops": [
+              {
+                "offset": 0,
+                "color": {
+                  "red": 255,
+                  "green": 102,
+                  "blue": 170,
+                  "alpha": 255
+                }
+              },
+              {
+                "offset": 1,
+                "color": {
+                  "red": 255,
+                  "green": 102,
+                  "blue": 170,
+                  "alpha": 255
+                }
+              }
+            ],
+            "color": {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            "diagnostics": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-evaluate-diagnostic-response",
+      "schema": "StyleExpressionEvaluateResponseDto",
+      "valid": true,
+      "value": {
+        "valid": false,
+        "usesPerformer": false,
+        "results": [],
+        "diagnostics": [
+          {
+            "code": "TypeMismatch",
+            "message": "应返回颜色。",
+            "offset": 0,
+            "length": 15
+          }
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-workshop-palette",
+      "schema": "WorkshopSimulatedPerformersDtoInput",
+      "valid": true,
+      "value": {
+        "mode": "duet",
+        "colors": [
+          {
+            "red": 255,
+            "green": 102,
+            "blue": 170,
+            "alpha": 255
+          },
+          {
+            "red": 76,
+            "green": 141,
+            "blue": 255,
+            "alpha": 255
+          }
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-workshop-palette-length",
+      "schema": "WorkshopSimulatedPerformersDtoInput",
+      "valid": false,
+      "value": {
+        "mode": "duet",
+        "colors": [
+          {
+            "red": 255,
+            "green": 102,
+            "blue": 170,
+            "alpha": 255
+          }
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-workshop-palette-custom-default",
+      "schema": "WorkshopSimulatedPerformersDtoInput",
+      "valid": true,
+      "value": {
+        "mode": "custom"
+      }
+    },
+    {
+      "name": "performer-expression-workshop-preview",
+      "schema": "TemplatePreviewSessionRequest",
+      "valid": true,
+      "value": {
+        "source": {
+          "kind": "draft",
+          "draftRevision": "draft-1",
+          "definitionFormat": "full",
+          "definition": {
+            "name": "  自有模板 é 🎵  ",
+            "kind": "line",
+            "properties": [
+              "typography.fontFamilyName",
+              "typography.fallbackFamilyNames",
+              "typography.fontSizePx",
+              "typography.fontWeight",
+              "typography.isBold",
+              "typography.isItalic",
+              "typography.letterSpacingPx",
+              "verticalCenterRatio",
+              "horizontalAlignment",
+              "unsung.fill",
+              "sung.fill",
+              "unsung.strokes",
+              "sung.strokes",
+              "unsung.shadow.color",
+              "unsung.shadow.blurRadiusPx",
+              "unsung.shadow",
+              "unsung.shadow.opacity",
+              "unsung.shadow.angleDegrees",
+              "unsung.shadow.distancePx",
+              "sung.shadow",
+              "sung.shadow.color",
+              "sung.shadow.opacity",
+              "sung.shadow.angleDegrees",
+              "sung.shadow.distancePx",
+              "sung.shadow.blurRadiusPx",
+              "opacity",
+              "scale"
+            ],
+            "style": {
+              "typography": {
+                "fontFamilyName": null,
+                "fallbackFamilyNames": [
+                  " Noto Sans ",
+                  "日本語é"
+                ],
+                "fontSizePx": 72.5,
+                "fontWeight": 451,
+                "isBold": true,
+                "isItalic": false,
+                "letterSpacingPx": -0.75
+              },
+              "unsung": {
+                "fill": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 12,
+                    "green": 34,
+                    "blue": 56,
+                    "alpha": 200
+                  }
+                },
+                "strokes": [],
+                "shadow": null,
+                "glow": null
+              },
+              "sung": {
+                "fill": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 12,
+                    "green": 34,
+                    "blue": 56,
+                    "alpha": 200
+                  }
+                },
+                "strokes": {
+                  "kind": "follow"
+                },
+                "shadow": {
+                  "kind": "follow"
+                },
+                "glow": {
+                  "kind": "follow"
+                }
+              },
+              "wipe": {
+                "featherRatio": 0,
+                "highlight": null
+              },
+              "verticalCenterRatio": 0.625,
+              "horizontalAlignment": "right",
+              "opacity": 0.875,
+              "scale": 1.125,
+              "ruby": {
+                "relativeScale": null,
+                "gapPx": null
+              }
+            },
+            "effectRecipes": [
+              {
+                "recipeId": "r1",
+                "name": "Scale",
+                "target": "tokenFamily",
+                "packageId": "demo.closed",
+                "revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "exportId": "scale",
+                "parametersJson": "{\"peak\":1.5,\"exact\":9007199254740993}",
+                "overlayLayer": "package",
+                "enabled": true,
+                "readScope": "boundSources",
+                "branchInput": null,
+                "fixedSeed": "18446744073709551615",
+                "configurationId": null
+              }
+            ],
+            "packages": [
+              {
+                "kind": "asset",
+                "packageId": "demo.closed",
+                "packageRevision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "packageAssetId": "asset"
+              }
+            ]
+          }
+        },
+        "sampleId": "workshop-multi-line-v1",
+        "size": {
+          "width": 640,
+          "height": 360
+        },
+        "alphaMode": "opaque",
+        "metadata": {
+          "requestId": "p3-request",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2026-10-25T12:00:00Z"
+        },
+        "targetKey": "line:0",
+        "materialSlot": "sungFill",
+        "simulatedPerformers": {
+          "mode": "duet",
+          "colors": [
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 76,
+              "green": 141,
+              "blue": 255,
+              "alpha": 255
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "performer-expression-default-preview-with-palette",
+      "schema": "TemplatePreviewSessionRequest",
+      "valid": false,
+      "value": {
+        "source": {
+          "kind": "savedTemplate",
+          "libraryId": "personal",
+          "libraryRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "templateId": "template",
+          "templateRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "sampleId": "default-v1",
+        "size": {
+          "width": 640,
+          "height": 360
+        },
+        "alphaMode": "opaque",
+        "metadata": {
+          "requestId": "p3-request",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2026-10-25T12:00:00Z"
+        },
+        "targetKey": "line:0",
+        "materialSlot": "sungFill",
+        "simulatedPerformers": {
+          "mode": "duet",
+          "colors": [
+            {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            },
+            {
+              "red": 76,
+              "green": 141,
+              "blue": 255,
+              "alpha": 255
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "performer-expression-workshop-gpu",
+      "schema": "GpuPreviewStreamCreateRequest",
+      "valid": true,
+      "value": {
+        "size": {
+          "width": 1280,
+          "height": 720
+        },
+        "alphaMode": "opaque",
+        "api": "vulkan",
+        "consumerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "metadata": {
+          "requestId": "gpu-example",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2030-01-01T00:00:00Z"
+        },
+        "templateSource": {
+          "source": {
+            "kind": "savedTemplate",
+            "libraryId": "builtin",
+            "libraryRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "templateId": "builtin:line-classic",
+            "templateRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "sampleId": "workshop-single-line-v1",
+          "targetKey": "line",
+          "simulatedPerformers": {
+            "mode": "duet",
+            "colors": [
+              {
+                "red": 255,
+                "green": 102,
+                "blue": 170,
+                "alpha": 255
+              },
+              {
+                "red": 76,
+                "green": 141,
+                "blue": 255,
+                "alpha": 255
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "performer-expression-template-version-mismatch",
+      "schema": "TemplateVersionMismatchError",
+      "valid": true,
+      "value": {
+        "code": "commandRejected",
+        "field": "schemaVersion",
+        "failureCode": "TemplateVersionMismatch",
+        "message": "模板版本为 10，预期为 11。",
+        "protocolVersion": "1"
+      }
     }
   ],
-  "contractVersion": "1.70.0"
+  "contractVersion": "1.71.0"
 }

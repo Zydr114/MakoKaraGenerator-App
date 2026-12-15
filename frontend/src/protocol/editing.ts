@@ -28,6 +28,8 @@ export interface LyricBranchSummary {
   language?: string;
   timingMode: LyricBranchTimingMode;
   lineCount: number;
+  /** 省略为继承，空数组为显式无演唱者。 */
+  performerIds?: string[];
 }
 
 export interface LyricBranchesPage extends RevisionPage {
@@ -63,6 +65,7 @@ export interface EditableLyricToken {
   timingStatus: TimingStatus;
   /** 句中收尾提示覆写（省略表示按语境自动推导）。 */
   phraseEndHint?: boolean;
+  performerIds?: string[];
 }
 
 export interface EditableLyricLine {
@@ -76,6 +79,7 @@ export interface EditableLyricLine {
   primaryLineId?: string;
   tokens: EditableLyricToken[];
   rubyAnnotations: RubyAnnotation[];
+  performerIds?: string[];
 }
 
 export interface LyricWindowPage extends RevisionPage {

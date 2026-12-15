@@ -18,6 +18,7 @@ export const PACKAGE_MATERIAL_CSS = 'repeating-linear-gradient(45deg, #9e9e9e 0 
 export function materialCss(material: AnyMaterial): string {
   if (material.kind === 'package') return PACKAGE_MATERIAL_CSS;
   if (material.kind === 'solid') return cssColor(material.color);
+  if (material.kind === 'expression' || material.gradient.stopsExpression != null) return 'transparent';
   const stops = material.gradient.stops.map((s) => `${cssColor(s.color)} ${round(s.offset * 100, 2)}%`);
   return `linear-gradient(90deg, ${stops.join(', ')})`;
 }
@@ -25,7 +26,9 @@ export function materialCss(material: AnyMaterial): string {
 export function materialText(material: AnyMaterial): string {
   if (material.kind === 'package') return `效果包材质 · ${material.exportId}`;
   if (material.kind === 'solid') return formatColor(material.color);
+  if (material.kind === 'expression') return '颜色表达式';
   const g = material.gradient;
+  if (g.stopsExpression != null) return '色标表达式';
   return `${g.kind === 'linear' ? `线性渐变 ${g.angleDegrees}°` : '径向渐变'} · ${g.stops.length} 个色标`;
 }
 

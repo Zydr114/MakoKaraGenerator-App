@@ -24,7 +24,7 @@ public static partial class ProjectStyleEditUseCase
         Project source = workspace.Project; long generation = workspace.Generation;
         if (targets.Count is < 1 or > 1000)
             return new(workspace, generation, source, Reject(source, new(ProjectStyleEditErrorCode.InvalidTarget)), "styles.patch");
-        if (changes.Count is < 1 or > MaxProperties)
+        if (changes.Count < 1 || changes.Count > LyricStylePropertyExtensions.All.Count)
             return new(workspace, generation, source, Reject(source, new(ProjectStyleEditErrorCode.InvalidProperty)), "styles.patch");
         StyleEditTarget[] fixedTargets = [.. targets]; StyleEditChange[] fixedChanges = [.. changes];
         var properties = fixedChanges.Select(change => change?.Property ?? (LyricStyleProperty)(-1)).ToArray();
@@ -46,7 +46,7 @@ public static partial class ProjectStyleEditUseCase
         Project source = workspace.Project; long generation = workspace.Generation;
         if (targets.Count is < 1 or > 1000)
             return new(workspace, generation, source, Reject(source, new(ProjectStyleEditErrorCode.InvalidTarget)), "styles.restore");
-        if (properties.Count is < 1 or > MaxProperties)
+        if (properties.Count < 1 || properties.Count > LyricStylePropertyExtensions.All.Count)
             return new(workspace, generation, source, Reject(source, new(ProjectStyleEditErrorCode.InvalidProperty)), "styles.restore");
         ProjectStyleEditResult result = Prepare(source, [.. targets], [.. properties], null, onChangedTarget);
         return new(workspace, generation, source, result, "styles.restore");
@@ -168,8 +168,6 @@ public static partial class ProjectStyleEditUseCase
             if (seen.Contains(group[0]) && group.Skip(1).Any(seen.Contains)) return new(ProjectStyleEditErrorCode.InvalidProperty);
         return null;
     }
-
-    private const int MaxProperties = 45;
 
     // 每组第一项是整体项，其余是它的分量。
     private static readonly IReadOnlyList<LyricStyleProperty>[] EffectGroups =

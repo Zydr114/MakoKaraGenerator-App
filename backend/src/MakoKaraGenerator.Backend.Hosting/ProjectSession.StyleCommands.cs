@@ -68,7 +68,7 @@ public sealed partial class ProjectSession
             }
             changeSet = StyleChanges(changedTargets, candidate.Changed);
             styleResult = new(candidate.ChangedTargetCount);
-            ValidateStyleReceipt(prepared, changeSet, styleResult);
+            ValidateEditReceipt(candidate.Changed, prepared.CommandName, changeSet, styleResult);
             // Closing can be requested without waiting for this writer; no mutation follows a late close flag.
             if (MutationBlocked) { error = new(BackendErrorCode.SessionClosing, "工程会话正在关闭。", "command"); return true; }
             if (IsReadOnly) { error = new(BackendErrorCode.ReadOnlySession, "只读工程不能修改。", "command"); return true; }
@@ -102,13 +102,12 @@ public sealed partial class ProjectSession
             ? result with { BranchIds = [], LineIds = [], TokenIds = [] } : result;
     }
 
-    private void ValidateStyleReceipt(PreparedProjectStyleEdit prepared, ProjectChangeSetDto changes, StyleCommandResultDto feedback)
+    private void ValidateEditReceipt(bool changed, string commandName, ProjectChangeSetDto changes, StyleCommandResultDto? feedback = null)
     {
-        bool changed = prepared.Result.Changed;
         // false is the longest boolean spelling; the cursor reserves the complete actual identity plus Int64 digits.
         ProjectCommandResponse upper = new(ProjectSessionId, RevisionText,
             changed ? checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture) : RevisionText,
-            changed, false, false, false, changed ? prepared.CommandName : Workspace.UndoName,
+            changed, false, false, false, changed ? commandName : Workspace.UndoName,
             changed ? null : Workspace.RedoName, changes,
             EventCursor: HostInstanceId + ":" + OwnerClientId + ":" + long.MaxValue.ToString(CultureInfo.InvariantCulture), StyleResult: feedback);
         if (JsonSerializer.SerializeToUtf8Bytes(BackendOperationResult<ProjectCommandResponse>.Success(upper)).Length > _branchReceiptMaxBytes)

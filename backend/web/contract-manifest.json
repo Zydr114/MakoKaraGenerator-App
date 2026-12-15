@@ -1,18 +1,18 @@
 {
-  "contractVersion": "1.70.0",
+  "contractVersion": "1.71.0",
   "httpProtocolVersion": "1",
   "productVersion": "0.123.0",
   "sourceBaselineCommit": "afc0586fa4f998a780c4e52adc7cf12f7c816913",
   "frozenOn": "2026-12-15",
   "status": "frozen",
   "behaviorSource": "docs/architecture/backend-api.md",
-  "scope": "Implemented public HTTP API. Product 0.123.0 / Contract 1.70.0. Includes 99 project commands, schema v37 style and recipe overrides, two-state static styles with ruby layout, explicit CPU/GPU selection, continuous preview streams with transport negotiation and quarantine listing, SDK v2 authoring, template libraries, recent projects, and runtime-project-input-v1 media/package closures.",
+  "scope": "Implemented public HTTP API. Product 0.123.0 / Contract 1.71.0. Includes 104 project commands, schema v38 performer assignments, style expressions, simulated workshop performers, style and recipe overrides, two-state static styles with ruby layout, explicit CPU/GPU selection, continuous preview streams with transport negotiation and quarantine listing, SDK v2 authoring, template libraries, recent projects, and runtime-project-input-v1 media/package closures.",
   "artifacts": {
-    "web/api-contract.md": "3f394f0a227bd38366e597394a8d4dbe31c16bd2d738419e9c25b78f3204a98b",
-    "web/api-index.md": "79ca03a49a77025814ff563b600439818b7bfd4a23dda17b46a2a89ea9923e90",
-    "web/examples.json": "774fb13ab83580065ee17fa272dd715275a4543ef094f044ed424aa84207af8d",
-    "web/frontend-workflows.md": "04c34587b8205a592a1ed299db23746d9fd23d102c515729e6df577952b6b4e5",
-    "web/openapi.json": "f69fd33f99c141994a36ed91cf395ff275c8940960a4d2d57ad74199e3402547"
+    "web/api-contract.md": "bc4676514e2cb0f23ef9daf6f66cf6195c109155c3df97a53e42f050b0ac1855",
+    "web/api-index.md": "1401e24cadd93ef7373a05d431e7babafb1f02f836622422edf705d3e38d475a",
+    "web/examples.json": "2729b2aeb0cb329ac9cb4ea3e42f563b7a5cab63d286e796efa79d3a59663366",
+    "web/frontend-workflows.md": "83b190738ab1c3814e13577d1f52682dabd23ef25b75c416ec2f294bf931e299",
+    "web/openapi.json": "e187f0cbfb4f2ff93886b6d41eeb6554469454e1aeb2fb39f5cbfe2c0797233b"
   },
-  "guards": "Freeze checks public HTTP route mappings against the operation inventory, checks orchestration capabilities, and generates OpenAPI from reflected CLR Contracts metadata. SHA-256 fingerprints cover only the five frozen contract artifacts under backend/web/. Backend implementation behavior is covered by its regression tests."
+  "guards": "Freeze checks public HTTP route mappings against the operation inventory, checks orchestration and performer/expression capabilities, and generates OpenAPI from reflected CLR Contracts metadata. SHA-256 fingerprints cover only the five frozen contract artifacts under backend/web/. Backend implementation behavior is covered by its regression tests."
 }

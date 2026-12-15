@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.123.0**、API 合同 **1.70.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 113 个路径、128 个显式方法、99 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.123.0**、API 合同 **1.71.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 115 个路径、130 个显式方法、104 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -84,13 +84,14 @@
 }
 ```
 
-实际字段按 `type` 的 OpenAPI 分支发送。当前 99 个命令包括：
+实际字段按 `type` 的 OpenAPI 分支发送。当前 104 个命令包括：
 
 - 歌词正文、行、来源、元素拆合/重排、TTML/ruby segment 时间轴；
 - token/line 打点、清除、微调、平移和批量时间；
 - composition 画布/帧率/底色/输出时长/音频背景，媒体背景 set/clear/fit/playback；
 - `project.applyEdits` 原子候选编辑；
 - `styles.patch`/`styles.restore`；
+- `performers.add/update/reorder/remove` 和 `lyrics.setPerformers`；
 - `presetApplications.apply/update/setEnabled/remove/patchRecipeOverride/restoreRecipeOverride/forkToTargets`；
 - 编排节点、槽位、片段、内联前奏、布局、动画和快速布局；
 - `audio.replaceAsset`/`audio.clear`、`project.rename`、分析 apply/clear。
@@ -104,6 +105,13 @@
 3. 用 `orchestration.createLeadIn` 或 `orchestration.updateLeadIn` 保存目标行、正微秒时长、启用状态和样式覆写。显式传 `styleOverride: null` 继承程序，或传完整样式对象。成功后用回执修订重新读取编排。
 4. 批量生成先发送 `orchestration.previewLeadInGeneration`，设置包括 `includeOpening`、`includeLongGaps`、`gapThresholdUs`、`durationUs`、`excludedLineIds`。从 `leadInGenerationResult.candidates` 核对候选和原因。确认后在适用的精确修订发送 `orchestration.applyLeadInGeneration`，带完整设置和实际选中的 `selectedLineIds`。
 5. 用 `orchestration.deleteLeadIn` 删除单条前奏，或用 `orchestration.deleteLeadInAndExclude` 同时把目标行写入生成排除。读回编排后，按工程预览换输入流程应用新修订。
+
+### 4.2 标注演唱者并求值样式表达式
+
+1. 从 `GET /api/v1/capabilities` 检查读表、命令、求值及试样能力。用当前工程修订读取 `GET /api/v1/project-sessions/{id}/performers?expectedRevision=…`，再按身份增删、更新或提交完整顺序。
+2. 用 `lyrics.setPerformers` 提交唯一的分支、行或词元目标。 `inherit` 与 `clear` 省略 `performerIds`。 `set`、`add`、`remove`、`toggle` 提供有序的非空身份数组。按命令回执的新修订刷新演唱者表与歌词窗口，保留读模型中省略、空数组、非空数组三态。
+3. 调用 `POST /api/v1/style-expressions/evaluate`，提供 `source`、`expectedResult: "color" | "stops"` 和可选的颜色情境。HTTP 200 也可能包含表达式诊断。用 `valid`、`diagnostics` 和各个 `results` 显示求值结果。
+4. 用 `styles.patch` 写入表达式源码。读取 `style` 获取原值，读取 `resolved-style` 获取当前上下文求值后的样式及有效演唱者。
 
 ## 5. 预览、候选与同帧测量
 
@@ -172,7 +180,8 @@ HTTP seek 会创建新 generation，旧 generation 的迟到帧不会发布。�
 2. 有包时先 `POST /api/v1/effect-packages/inspect`，使用授权 asset 或精确 library/template reference；此接口检查声明，不编译/执行脚本。
 3. 通过 `POST /api/v1/template-preview-options` 获取 `workshop-single-line-v1`、`workshop-multi-line-v1`、目标 key 和材质槽位，不在前端猜目标。
 4. `POST /api/v1/template-preview-sessions` 试看；保存使用 `POST /api/v1/template-libraries/{id}/commands` 的严格 create/replace/copy/rename/delete union。
-5. 工程应用使用 `presetApplications.apply/update/setEnabled/remove/patchRecipeOverride/restoreRecipeOverride/forkToTargets`；库 revision 捕获后，工程保存的是固定快照，库更新不追改工程。
+5. 工坊试样可用 `simulatedPerformers` 指定 `none`、`solo`、`duet`、`trio` 或 `custom`。同时适用于 GPU 流的 `templateSource`。省略 `colors` 使用预设配色。自定义列表可提供 1～16 个颜色。
+6. 工程应用使用 `presetApplications.apply/update/setEnabled/remove/patchRecipeOverride/restoreRecipeOverride/forkToTargets`；库 revision 捕获后，工程保存的是固定快照，库更新不追改工程。
 
 full definition 的 `parametersJson`、`fixedSeed` 和 Int64 字符串必须无损保存；不要先转为 JavaScript Number。`advancedRuntimeAvailable` 表示既有高级闭包可执行，不能把 `definition:null` 当作可编辑完整定义；P3 已接入的完整定义和 author configuration 以当前合同为准。
 
@@ -226,6 +235,7 @@ full definition 的 `parametersJson`、`fixedSeed` 和 Int64 字符串必须无�
 |---|---|
 | `401 unauthorizedClient` / `clientTokenExpired` | 重新读取 bootstrap；服务重启时重新登记并比较 hostInstanceId |
 | `401 resourceUnauthorized` | 停止当前 client 的资源读取，重新获取正确 owner/权限 |
+| `422 commandRejected`，`failureCode=TemplateVersionMismatch` | 归档版本与当前模板版本不匹配。根据 `message` 展示实际版本和预期版本。 |
 | `403 readOnlySession` | 停止当前 client 的写入，按只读会话重新打开或申请可写句柄 |
 | `404 resourceNotFound` / `jobNotFound` | 区分“尚无结果”与“已过保留期”；不要创建空成功结果 |
 | `409 revisionConflict` | 读取当前摘要/读模型，合并本地草稿后重新提交新意图 |

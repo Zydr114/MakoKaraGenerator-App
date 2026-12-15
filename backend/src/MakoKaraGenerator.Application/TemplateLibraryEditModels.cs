@@ -91,6 +91,8 @@ public enum TemplateLibraryEditFailure
     InvalidDefinition,
     /// <summary>快照不属于当前仓储。</summary>
     SnapshotStale,
+    /// <summary>模板索引声明了不同格式版本。</summary>
+    TemplateVersionMismatch,
 }
 /// <summary>中立库编辑失败，不携带磁盘路径。</summary>
 public sealed class TemplateLibraryEditException : Exception
@@ -100,4 +102,9 @@ public sealed class TemplateLibraryEditException : Exception
     public TemplateLibraryEditException(TemplateLibraryEditFailure failure) : base(failure.ToString()) => Failure = failure;
     /// <summary>稳定失败代码。</summary>
     public TemplateLibraryEditFailure Failure { get; }
+
+    /// <summary>报告实际和预期模板格式版本。</summary>
+    public TemplateLibraryEditException(int actualVersion)
+        : base($"模板格式版本为 {actualVersion}，当前要求版本为 {StyleTemplateLibrary.CurrentSchemaVersion}。")
+        => Failure = TemplateLibraryEditFailure.TemplateVersionMismatch;
 }

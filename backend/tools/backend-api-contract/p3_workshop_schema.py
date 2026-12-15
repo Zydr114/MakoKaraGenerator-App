@@ -65,25 +65,42 @@ def extend(schemas, metadata, schema_for):
     # exact parameter JSON, without imposing legacy static admission quotas.
     package = obj(dict(kind={"const": "package", "type": "string"}, packageId=TEXT, revision=PACKAGE_REVISION, exportId=TEXT, parametersJson=copy.deepcopy(JSON_TEXT)))
     schemas["FullTemplatePackageMaterial"] = package
-    schemas["FullTemplateMaterial"] = {"oneOf": [ref("SolidStyleMaterialDto"), ref("GradientStyleMaterialDto"), ref("FullTemplatePackageMaterial")]}
-    stroke = copy.deepcopy(schemas["StyleStrokeDto"])
-    stroke["properties"]["material"] = ref("FullTemplateMaterial")
-    schemas["FullTemplateStroke"] = stroke
-    # Package materials are admitted in fills and stroke layer 0 only (D-P3-9).
-    strokes = strokes_array(ref("FullTemplateStroke"), response=True)
-    strokes["description"] = "从内到外至多4层；包材质只允许在第0层。"
-    unsung = copy.deepcopy(schemas["StyleAppearanceDto"])
-    unsung["properties"].update(fill=ref("FullTemplateMaterial"), strokes=copy.deepcopy(strokes))
-    sung = copy.deepcopy(schemas["StyleSungAppearanceDto"])
-    sung["properties"].update(fill=ref("FullTemplateMaterial"), strokes=followable(strokes, response=False))
-    for value in (unsung, sung):
-        value.pop("x-clr-type", None)
-    schemas["FullTemplateAppearance"] = unsung
-    schemas["FullTemplateSungAppearance"] = sung
-    style = copy.deepcopy(schemas["CanonicalStyleDto"])
-    style["properties"]["unsung"] = ref("FullTemplateAppearance")
-    style["properties"]["sung"] = ref("FullTemplateSungAppearance")
-    schemas["FullTemplateStyle"] = style
+    gradient = copy.deepcopy(schemas["StyleGradientDtoInput"])
+    gradient["properties"]["stops"].pop("maxItems")
+    schemas["FullTemplateGradientInput"] = gradient
+    gradient_material = copy.deepcopy(schemas["GradientStyleMaterialDtoInput"])
+    gradient_material["properties"]["gradient"] = ref("FullTemplateGradientInput")
+    schemas["FullTemplateGradientMaterialInput"] = gradient_material
+    shadow = copy.deepcopy(schemas["StyleShadowDtoInput"])
+    shadow["properties"]["gradient"] = nullable(ref("FullTemplateGradientInput"))
+    schemas["FullTemplateShadowInput"] = shadow
+    schemas["FullTemplateSungShadowInput"] = followable(nullable(ref("FullTemplateShadowInput")), response=False)
+    for suffix in ("", "Input"):
+        material = ref("FullTemplateMaterial" + suffix)
+        schemas["FullTemplateMaterial" + suffix] = {"oneOf": [
+            ref("SolidStyleMaterialDto" + suffix), ref("FullTemplateGradientMaterialInput" if suffix else "GradientStyleMaterialDto"),
+            ref("ExpressionStyleMaterialDto" + suffix), ref("FullTemplatePackageMaterial")]}
+        stroke = copy.deepcopy(schemas["StyleStrokeDto" + suffix])
+        stroke["properties"]["material"] = material
+        schemas["FullTemplateStroke" + suffix] = stroke
+        # Package materials are admitted in fills and stroke layer 0 only.
+        strokes = strokes_array(ref("FullTemplateStroke" + suffix), response=True)
+        unsung = copy.deepcopy(schemas["StyleAppearanceDto" + suffix])
+        unsung["properties"].update(fill=material, strokes=copy.deepcopy(strokes))
+        sung = copy.deepcopy(schemas["StyleSungAppearanceDto" + suffix])
+        sung["properties"].update(fill=material, strokes=followable(strokes, response=False))
+        if suffix:
+            unsung["properties"]["shadow"]["anyOf"][0] = ref("FullTemplateShadowInput")
+            sung["properties"]["shadow"] = ref("FullTemplateSungShadowInput")
+        for value in (unsung, sung):
+            value.pop("x-clr-type", None)
+        schemas["FullTemplateAppearance" + suffix] = unsung
+        schemas["FullTemplateSungAppearance" + suffix] = sung
+        style = copy.deepcopy(schemas["CanonicalStyleDto"])
+        style["properties"].update(unsung=ref("FullTemplateAppearance" + suffix),
+                                   sung=ref("FullTemplateSungAppearance" + suffix),
+                                   wipe=ref("StyleWipeDto" + suffix))
+        schemas["FullTemplateStyle" + suffix] = style
     audit(metadata, "FullTemplateDefinitionDto", dict(name="String", kind="TemplateKind", style="CanonicalStyleDto", properties="String[]", effectRecipes="TemplateEffectRecipeDto[]", packages="EffectPackageReferenceDto[]"), base="StaticTemplateDefinitionDto")
     recipe_fields = dict(recipeId=TEXT, name=TEXT, target=ref("TemplateEffectTargetDto"), packageId=TEXT, revision=PACKAGE_REVISION,
         exportId=TEXT, parametersJson=copy.deepcopy(JSON_TEXT), overlayLayer=ref("TemplateEffectOverlayLayerDto"), enabled={"type": "boolean"},
@@ -96,6 +113,7 @@ def extend(schemas, metadata, schema_for):
         effectRecipes={"type": "array", "items": ref("TemplateEffectRecipeDto")}, packages={"type": "array", "items": ref("EffectPackageReferenceDtoInput")})
     for suffix in ("", "Input"):
         definition = obj(copy.deepcopy(props))
+        definition["properties"]["style"] = ref("FullTemplateStyle" + suffix)
         definition["allOf"] = definition_constraints(PROPERTIES)
         definition["anyOf"] = [{"properties": {"properties": {"minItems": 1}}}, {"properties": {"effectRecipes": {"minItems": 1}}}]
         schemas["FullTemplateDefinitionDto" + suffix] = definition

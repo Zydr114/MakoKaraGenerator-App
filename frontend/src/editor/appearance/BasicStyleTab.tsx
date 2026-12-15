@@ -194,10 +194,10 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
       const material = next as StaticMaterial;
       if (material.kind === 'solid') {
         void store.patchStyles([{ property: path, value: material.color }, { property: pairedGradient, value: null }]);
-      } else {
+      } else if (material.kind === 'gradient') {
         const fallbackColor = (value as StyleColor | undefined) ?? DEFAULT_SHADOW.color;
         void store.patchStyles([
-          { property: path, value: material.gradient.stops[0]?.color ?? fallbackColor },
+          { property: path, value: material.gradient.stops?.[0]?.color ?? fallbackColor },
           { property: pairedGradient, value: material.gradient },
         ]);
       }
@@ -441,6 +441,7 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
 }
 
 function staticMaterialParts(label: string, material: StaticMaterial, commit: Writer, disabled: boolean): ControlParts {
+  if (material.kind === 'expression') return { ctl: <StaticMaterialValue label={label} material={material} onChange={commit} disabled /> };
   return {
     ctl: (
       <div className="basic-material-row">

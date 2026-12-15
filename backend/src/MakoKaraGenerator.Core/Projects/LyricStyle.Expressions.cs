@@ -54,11 +54,8 @@ public sealed partial record LyricStyle
     private static MaterialSpec EvaluateGradient(GradientSpec gradient, ReadOnlySpan<RgbaColor> colors)
     {
         var stops = gradient.StopsExpression!.EvaluateStops(colors);
-        var first = stops[0].Color;
-        foreach (var stop in stops)
-            if (stop.Color != first)
-                return new MaterialSpec.Gradient(gradient with { Stops = stops, StopsExpression = null });
-        return new MaterialSpec.Solid(first);
+        return GradientSpec.TryGetSolidColor(stops.AsSpan(), out var color)
+            ? new MaterialSpec.Solid(color) : new MaterialSpec.Gradient(gradient with { Stops = stops, StopsExpression = null });
     }
 
     private static ShadowSpec? Evaluate(ShadowSpec? shadow, ReadOnlySpan<RgbaColor> colors)

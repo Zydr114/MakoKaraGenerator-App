@@ -397,7 +397,7 @@ function ShadowEditor(props: {
   const applyMaterial = (next: StaticMaterial) => {
     if (!editable) return;
     if (next.kind === 'solid') props.onChange({ ...editable, color: next.color, gradient: null });
-    else props.onChange({ ...editable, color: next.gradient.stops[0]?.color ?? editable.color, gradient: next.gradient });
+    else if (next.kind === 'gradient') props.onChange({ ...editable, color: next.gradient.stops?.[0]?.color ?? editable.color, gradient: next.gradient });
   };
   return (
     <AppearanceRow label={props.label}>

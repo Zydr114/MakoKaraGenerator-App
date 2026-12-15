@@ -63,8 +63,8 @@ public sealed class BackendTemplateLibraryPathTests
         await using var registry = Registry(temp); // Configuration itself must not perform personal I/O.
         Assert.Equal(2, Accepted(await registry.ReadTemplatesAsync("builtin", null)).TotalCount);
         Assert.Equal(2, registry.ReadTemplateLibraries().Libraries.Length);
-        Invalid(await registry.ReadTemplatesAsync("personal", null));
-        Invalid(await registry.ExecuteTemplateLibraryCommandAsync("client", "personal", Create("missing")));
+        Invalid(await registry.ReadTemplatesAsync("personal", null), problem);
+        Invalid(await registry.ExecuteTemplateLibraryCommandAsync("client", "personal", Create("missing")), problem);
         Assert.False(File.Exists(Current(temp)));
     }
 
@@ -74,8 +74,8 @@ public sealed class BackendTemplateLibraryPathTests
     {
         using TemporaryDirectory temp = new(); SeedInvalid(Current(temp), problem);
         await using var registry = Registry(temp);
-        Invalid(await registry.ReadTemplatesAsync("personal", null));
-        Invalid(await registry.ExecuteTemplateLibraryCommandAsync("client", "personal", Create("missing")));
+        Invalid(await registry.ReadTemplatesAsync("personal", null), problem);
+        Invalid(await registry.ExecuteTemplateLibraryCommandAsync("client", "personal", Create("missing")), problem);
         Assert.Equal(2, Accepted(await registry.ReadTemplatesAsync("builtin", null)).TotalCount);
         Assert.False(File.Exists(Legacy(temp)));
     }
@@ -198,7 +198,16 @@ public sealed class BackendTemplateLibraryPathTests
         new(Guid.NewGuid().ToString("N"), "host", DateTimeOffset.UtcNow.AddMinutes(1)),
         new CreateTemplateCommandDto(new("新模板", TemplateKind.Line, ProjectSession.ExportTemplateLibraryStyle(LyricStyle.Default), ["typography.fontSizePx"])));
     private static T Accepted<T>(BackendOperationResult<T> result) { Assert.True(result.Accepted, result.Error?.ToString()); return result.Response!; }
-    private static void Invalid<T>(BackendOperationResult<T> result) { Assert.False(result.Accepted); Assert.Equal("LibraryInvalid", result.Error?.FailureCode); }
+    private static void Invalid<T>(BackendOperationResult<T> result, string? problem = null)
+    {
+        Assert.False(result.Accepted);
+        Assert.Equal(problem == "future" ? "TemplateVersionMismatch" : "LibraryInvalid", result.Error?.FailureCode);
+        if (problem == "future")
+        {
+            Assert.Contains($"{StyleTemplateLibrary.CurrentSchemaVersion + 1}", result.Error!.Message);
+            Assert.Contains($"{StyleTemplateLibrary.CurrentSchemaVersion}", result.Error.Message);
+        }
+    }
     private static Dictionary<string, byte[]> Files(string directory) => Directory.GetFiles(directory, "*", SearchOption.AllDirectories)
         .ToDictionary(file => Path.GetRelativePath(directory, file), File.ReadAllBytes, StringComparer.Ordinal);
     private static void AssertFiles(Dictionary<string, byte[]> before, string directory)

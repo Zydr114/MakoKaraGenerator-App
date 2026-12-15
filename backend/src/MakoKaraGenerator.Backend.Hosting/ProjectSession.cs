@@ -92,7 +92,7 @@ public sealed partial class ProjectSession
         AudioAnalysis: SummarizeAcceptedAnalysis(Workspace.Project.AudioAnalysis),
         SchemaVersion: Workspace.Project.SchemaVersion,
         StorageKind: Workspace.HasPath ? (Workspace.StorageKind == ProjectStorageKind.Directory ? "directory" : "archive") : null,
-        DisplayPath: Workspace.DirectoryPath);
+        DisplayPath: Workspace.DirectoryPath, PerformerCount: Workspace.Project.Performers.Length);
 
     private static ProjectAudioAnalysisSummaryDto? SummarizeAcceptedAnalysis(ProjectAudioAnalysis? analysis)
     {
@@ -156,6 +156,7 @@ public sealed partial class ProjectSession
             LineLocalTransformCommandResultDto? lineLocalTransformResult = null;
             OrchestrationPropertiesCommandResultDto? propertiesResult = null;
             ProjectChangeSetDto? contentChangeSet = null;
+            string? historyName = request.Command.Type == "history.undo" ? Workspace.UndoName : Workspace.RedoName;
             switch (request.Command.Type)
             {
                 case "orchestration.setClipMembers":
@@ -529,9 +530,11 @@ public sealed partial class ProjectSession
                         changes = ProjectTimingChangeSet.None;
                         break;
                     }
-                    if (TryPrepareBasicProjectCommand(before, request.Command, out after, out contentChangeSet, out BackendErrorResponse? basicProjectError))
+                    if (TryPreparePerformerCommand(before, request.Command, out after, out contentChangeSet, out var basicProjectError)
+                        || TryPrepareBasicProjectCommand(before, request.Command, out after, out contentChangeSet, out basicProjectError))
                     {
                         if (basicProjectError is not null) return Finish(ProjectCommandExecutionResult.Rejected(basicProjectError));
+                        if (MutationBlocked) return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.SessionClosing, "工程会话正在关闭。")));
                         if (!ReferenceEquals(before, after))
                         {
                             Project basicProjectCandidate = after;
@@ -586,6 +589,8 @@ public sealed partial class ProjectSession
                         : ToChangeSet(changes));
             if (request.Command.Type is "history.undo" or "history.redo")
             {
+                if (historyName == "lyrics.setPerformers" || before.Performers != after.Performers)
+                    changeSet = PerformerChangeSet(historyName == "lyrics.setPerformers");
                 changeSet = IncludeBasicMediaChanges(before, after, changeSet);
                 changeSet = IncludeRubyHistoryChanges(before, after, changeSet);
                 rubyResult = RubyHistoryFeedback(before, after, changeSet);

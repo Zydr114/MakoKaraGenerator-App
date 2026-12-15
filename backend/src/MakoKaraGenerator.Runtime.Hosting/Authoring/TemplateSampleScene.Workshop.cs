@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Lyrics;
@@ -21,9 +22,21 @@ public static partial class TemplateSampleScene
     public const long DurationUs = 5_000_000;
 
     /// <summary>固定日文汉字+注音歌词、前奏、布局和自有媒体的试样工程；单行与双行样本彼此独立。</summary>
-    public static Project WorkshopScene(bool multiLine, TemplateSampleResources? resources)
+    public static Project WorkshopScene(bool multiLine, TemplateSampleResources? resources,
+        IReadOnlyList<RgbaColor>? simulatedColors = null)
     {
-        return multiLine ? BuildMultiLineScene(resources) : BuildSingleLineScene(resources);
+        Project scene = multiLine ? BuildMultiLineScene(resources) : BuildSingleLineScene(resources);
+        if (simulatedColors is null or { Count: 0 }) return scene;
+        var performers = simulatedColors.Select((color, index) => PerformerDefinition.Create(
+            $"p{index + 1}", $"演唱者 {index + 1}", color)).ToImmutableArray();
+        var ids = performers.Select(p => p.Id).ToImmutableArray();
+        var branch = scene.Lyrics.Branches[0];
+        return scene with
+        {
+            Performers = performers,
+            Lyrics = scene.Lyrics.ReplaceBranch(branch with { Lines = [.. branch.Lines.Select((line, i) =>
+                line with { PerformerIds = multiLine && i == 0 ? [ids[0]] : ids })] }),
+        };
     }
 
     private static LyricLine CreateSampleLine(string id, string text, long start, long end, string prefix,

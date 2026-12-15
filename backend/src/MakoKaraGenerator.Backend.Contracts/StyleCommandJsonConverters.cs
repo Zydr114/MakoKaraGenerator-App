@@ -55,6 +55,7 @@ public sealed class StyleMaterialJsonConverter : JsonConverter<StyleMaterialDto>
         writer.WriteStartObject(); writer.WriteString("kind", value.Kind);
         switch (value)
         {
+            case ExpressionStyleMaterialDto expression: Write("expression", expression.Expression); break;
             case SolidStyleMaterialDto solid: Write("color", solid.Color); break;
             case GradientStyleMaterialDto gradient: Write("gradient", gradient.Gradient); break;
             case PackageStyleMaterialDto package:
@@ -98,6 +99,7 @@ public sealed class StyleChangeJsonConverter : JsonConverter<StyleChangeDto>
             case StyleUnsungStrokesChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleSungStrokesChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleUnsungShadowChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
+            case StyleUnsungShadowColorExpressionChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleUnsungShadowColorChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleUnsungShadowGradientChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleUnsungShadowOpacityChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
@@ -106,6 +108,7 @@ public sealed class StyleChangeJsonConverter : JsonConverter<StyleChangeDto>
             case StyleUnsungShadowBlurChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleUnsungShadowSpreadChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleSungShadowChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
+            case StyleSungShadowColorExpressionChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleSungShadowColorChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleSungShadowGradientChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleSungShadowOpacityChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
@@ -114,17 +117,20 @@ public sealed class StyleChangeJsonConverter : JsonConverter<StyleChangeDto>
             case StyleSungShadowBlurChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleSungShadowSpreadChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleUnsungGlowChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
+            case StyleUnsungGlowColorExpressionChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleUnsungGlowColorChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleUnsungGlowOpacityChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleUnsungGlowBlurChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleUnsungGlowSpreadChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleSungGlowChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
+            case StyleSungGlowColorExpressionChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleSungGlowColorChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleSungGlowOpacityChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleSungGlowBlurChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleSungGlowSpreadChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleWipeFeatherChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleWipeHighlightChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
+            case StyleWipeHighlightColorExpressionChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleWipeHighlightColorChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleWipeHighlightWidthChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
             case StyleWipeHighlightOpacityChangeDto item: JsonSerializer.Serialize(writer, item.Value, options); break;
@@ -205,6 +211,7 @@ internal static class StyleCommandJson
         "sung.strokes",
         "unsung.shadow",
         "unsung.shadow.color",
+        "unsung.shadow.colorExpression",
         "unsung.shadow.gradient",
         "unsung.shadow.opacity",
         "unsung.shadow.angleDegrees",
@@ -213,6 +220,7 @@ internal static class StyleCommandJson
         "unsung.shadow.spreadPx",
         "sung.shadow",
         "sung.shadow.color",
+        "sung.shadow.colorExpression",
         "sung.shadow.gradient",
         "sung.shadow.opacity",
         "sung.shadow.angleDegrees",
@@ -221,17 +229,20 @@ internal static class StyleCommandJson
         "sung.shadow.spreadPx",
         "unsung.glow",
         "unsung.glow.color",
+        "unsung.glow.colorExpression",
         "unsung.glow.opacity",
         "unsung.glow.blurRadiusPx",
         "unsung.glow.spreadPx",
         "sung.glow",
         "sung.glow.color",
+        "sung.glow.colorExpression",
         "sung.glow.opacity",
         "sung.glow.blurRadiusPx",
         "sung.glow.spreadPx",
         "wipe.featherRatio",
         "wipe.highlight",
         "wipe.highlight.color",
+        "wipe.highlight.colorExpression",
         "wipe.highlight.widthRatio",
         "wipe.highlight.opacity",
         "wipe.highlight.blend",
@@ -250,6 +261,21 @@ internal static class StyleCommandJson
         if (result.Count != keys.Length) throw new JsonException("样式对象缺少必填字段。");
         return result;
     }
+    internal static Dictionary<string, JsonElement> OptionalFields(JsonElement root, string[] required, params string[] optional)
+    {
+        if (root.ValueKind != JsonValueKind.Object) throw new JsonException("必须是对象。");
+        return Fields(root, [.. required, .. optional.Where(key => root.TryGetProperty(key, out _))]);
+    }
+    private static string Expression(JsonElement element)
+    {
+        string text = String(element);
+        if (text.Length > StyleEditingLimits.MaxExpressionLength || string.IsNullOrWhiteSpace(text))
+            throw new JsonException("表达式必须是 1..2048 字符的非空白文本。");
+        return text;
+    }
+    private static string? OptionalExpression(Dictionary<string, JsonElement> fields, string key) =>
+        fields.TryGetValue(key, out var value) && value.ValueKind != JsonValueKind.Null ? Expression(value) : null;
+
     internal static StyleTargetDto Target(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("kind", out var value)) throw new JsonException("缺少目标 kind。");
@@ -308,8 +334,8 @@ internal static class StyleCommandJson
     }
     internal static StyleWipeHighlightDto Highlight(JsonElement root)
     {
-        var f = Fields(root, "color", "widthRatio", "opacity", "blend");
-        return new(Color(f["color"]), Number(f["widthRatio"]), Float(f["opacity"]), Enum<StyleWipeHighlightBlend>(f["blend"]));
+        var f = OptionalFields(root, ["color", "widthRatio", "opacity", "blend"], "colorExpression");
+        return new(Color(f["color"]), Number(f["widthRatio"]), Float(f["opacity"]), Enum<StyleWipeHighlightBlend>(f["blend"]), OptionalExpression(f, "colorExpression"));
     }
     internal static T? NullOr<T>(JsonElement value, Func<JsonElement, T> read) where T : class => value.ValueKind == JsonValueKind.Null ? null : read(value);
     // 跟随只写 kind；显式取值必须同时写 value（阴影、辉光的 value 可为 null，描边为数组）。
@@ -352,6 +378,7 @@ internal static class StyleCommandJson
             "unsung.strokes" => new StyleUnsungStrokesChangeDto(Strokes(v)),
             "sung.strokes" => new StyleSungStrokesChangeDto(SungStrokes(v)),
             "unsung.shadow" => new StyleUnsungShadowChangeDto(NullOr(v, Shadow)),
+            "unsung.shadow.colorExpression" => new StyleUnsungShadowColorExpressionChangeDto(v.ValueKind == JsonValueKind.Null ? null : Expression(v)),
             "unsung.shadow.color" => new StyleUnsungShadowColorChangeDto(Color(v)),
             "unsung.shadow.gradient" => new StyleUnsungShadowGradientChangeDto(NullOr(v, Gradient)),
             "unsung.shadow.opacity" => new StyleUnsungShadowOpacityChangeDto(Float(v)),
@@ -360,6 +387,7 @@ internal static class StyleCommandJson
             "unsung.shadow.blurRadiusPx" => new StyleUnsungShadowBlurChangeDto(Float(v)),
             "unsung.shadow.spreadPx" => new StyleUnsungShadowSpreadChangeDto(Float(v)),
             "sung.shadow" => new StyleSungShadowChangeDto(SungShadow(v)),
+            "sung.shadow.colorExpression" => new StyleSungShadowColorExpressionChangeDto(v.ValueKind == JsonValueKind.Null ? null : Expression(v)),
             "sung.shadow.color" => new StyleSungShadowColorChangeDto(Color(v)),
             "sung.shadow.gradient" => new StyleSungShadowGradientChangeDto(NullOr(v, Gradient)),
             "sung.shadow.opacity" => new StyleSungShadowOpacityChangeDto(Float(v)),
@@ -368,17 +396,20 @@ internal static class StyleCommandJson
             "sung.shadow.blurRadiusPx" => new StyleSungShadowBlurChangeDto(Float(v)),
             "sung.shadow.spreadPx" => new StyleSungShadowSpreadChangeDto(Float(v)),
             "unsung.glow" => new StyleUnsungGlowChangeDto(NullOr(v, Glow)),
+            "unsung.glow.colorExpression" => new StyleUnsungGlowColorExpressionChangeDto(v.ValueKind == JsonValueKind.Null ? null : Expression(v)),
             "unsung.glow.color" => new StyleUnsungGlowColorChangeDto(Color(v)),
             "unsung.glow.opacity" => new StyleUnsungGlowOpacityChangeDto(Float(v)),
             "unsung.glow.blurRadiusPx" => new StyleUnsungGlowBlurChangeDto(Float(v)),
             "unsung.glow.spreadPx" => new StyleUnsungGlowSpreadChangeDto(Float(v)),
             "sung.glow" => new StyleSungGlowChangeDto(SungGlow(v)),
+            "sung.glow.colorExpression" => new StyleSungGlowColorExpressionChangeDto(v.ValueKind == JsonValueKind.Null ? null : Expression(v)),
             "sung.glow.color" => new StyleSungGlowColorChangeDto(Color(v)),
             "sung.glow.opacity" => new StyleSungGlowOpacityChangeDto(Float(v)),
             "sung.glow.blurRadiusPx" => new StyleSungGlowBlurChangeDto(Float(v)),
             "sung.glow.spreadPx" => new StyleSungGlowSpreadChangeDto(Float(v)),
             "wipe.featherRatio" => new StyleWipeFeatherChangeDto(Number(v)),
             "wipe.highlight" => new StyleWipeHighlightChangeDto(NullOr(v, Highlight)),
+            "wipe.highlight.colorExpression" => new StyleWipeHighlightColorExpressionChangeDto(v.ValueKind == JsonValueKind.Null ? null : Expression(v)),
             "wipe.highlight.color" => new StyleWipeHighlightColorChangeDto(Color(v)),
             "wipe.highlight.widthRatio" => new StyleWipeHighlightWidthChangeDto(Number(v)),
             "wipe.highlight.opacity" => new StyleWipeHighlightOpacityChangeDto(Float(v)),
@@ -395,6 +426,7 @@ internal static class StyleCommandJson
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("kind", out var k)) throw new JsonException("材质必须提供 kind。");
         switch (String(k))
         {
+            case "expression": return new ExpressionStyleMaterialDto(Expression(Fields(root, "kind", "expression")["expression"]));
             case "solid": var solid = Fields(root, "kind", "color"); return new SolidStyleMaterialDto(Color(solid["color"]));
             case "gradient": var gradient = Fields(root, "kind", "gradient"); return new GradientStyleMaterialDto(Gradient(gradient["gradient"]));
             case "package":
@@ -414,11 +446,15 @@ internal static class StyleCommandJson
     }
     internal static StyleGradientDto Gradient(JsonElement root)
     {
-        var f = Fields(root, "kind", "angleDegrees", "centerX", "centerY", "radiusX", "radiusY", "coordinateSpace", "colorSpace", "huePath", "stops");
-        if (f["stops"].ValueKind != JsonValueKind.Array) throw new JsonException("stops 必须是数组。");
+        var f = OptionalFields(root, ["kind", "angleDegrees", "centerX", "centerY", "radiusX", "radiusY", "coordinateSpace", "colorSpace", "huePath"], "stops", "stopsExpression");
+        string? expression = OptionalExpression(f, "stopsExpression");
+        bool supplied = f.TryGetValue("stops", out var stops);
+        if (supplied && stops.ValueKind != JsonValueKind.Array || !supplied && expression is null
+            || expression is not null && supplied && stops.GetArrayLength() != 0)
+            throw new JsonException("渐变必须提供静态色标或色标表达式。");
         return new(Enum<StyleGradientKind>(f["kind"]), Number(f["angleDegrees"]), Number(f["centerX"]), Number(f["centerY"]), Number(f["radiusX"]), Number(f["radiusY"]),
             Enum<StyleGradientCoordinateSpace>(f["coordinateSpace"]), Enum<StyleGradientColorSpace>(f["colorSpace"]), Enum<StyleGradientHuePath>(f["huePath"]),
-            [.. f["stops"].EnumerateArray().Select(item => { var stop = Fields(item, "offset", "color"); return new StyleGradientStopDto(Number(stop["offset"]), Color(stop["color"])); })]);
+            supplied ? [.. stops.EnumerateArray().Select(item => { var stop = Fields(item, "offset", "color"); return new StyleGradientStopDto(Number(stop["offset"]), Color(stop["color"])); })] : [], expression);
     }
     internal static StyleStrokeDto Stroke(JsonElement root, bool fullTemplate = false)
     {
@@ -431,14 +467,14 @@ internal static class StyleCommandJson
     }
     internal static StyleShadowDto Shadow(JsonElement root)
     {
-        var f = Fields(root, "color", "gradient", "opacity", "angleDegrees", "distancePx", "blurRadiusPx", "spreadPx");
+        var f = OptionalFields(root, ["color", "gradient", "opacity", "angleDegrees", "distancePx", "blurRadiusPx", "spreadPx"], "colorExpression");
         return new(Color(f["color"]), Float(f["opacity"]), Number(f["angleDegrees"]), Float(f["distancePx"]), Float(f["blurRadiusPx"]),
-            Float(f["spreadPx"]), NullOr(f["gradient"], Gradient));
+            Float(f["spreadPx"]), NullOr(f["gradient"], Gradient), OptionalExpression(f, "colorExpression"));
     }
     internal static StyleGlowDto Glow(JsonElement root)
     {
-        var f = Fields(root, "color", "opacity", "blurRadiusPx", "spreadPx");
-        return new(Color(f["color"]), Float(f["opacity"]), Float(f["blurRadiusPx"]), Float(f["spreadPx"]));
+        var f = OptionalFields(root, ["color", "opacity", "blurRadiusPx", "spreadPx"], "colorExpression");
+        return new(Color(f["color"]), Float(f["opacity"]), Float(f["blurRadiusPx"]), Float(f["spreadPx"]), OptionalExpression(f, "colorExpression"));
     }
     internal static string String(JsonElement v) => v.ValueKind == JsonValueKind.String ? v.GetString()! : throw new JsonException("必须是字符串。");
     internal static string? NullableString(JsonElement v) => v.ValueKind == JsonValueKind.Null ? null : String(v);
@@ -476,7 +512,7 @@ internal static class StyleCommandJson
             if (names.Length is < 1 or > StyleEditingLimits.PropertyCount || names.Any(n => !Properties.Contains(n, StringComparer.Ordinal))) throw new JsonException("properties 必须包含已知属性。");
             result = new RestoreStylesCommandDto(targets, names);
         }
-        if (names.Distinct(StringComparer.Ordinal).Count() != names.Length || names.Any(a => names.Any(b => b.StartsWith(a + ".", StringComparison.Ordinal)))) throw new JsonException("属性重复或父子冲突。");
+        if (names.Select(n => n.EndsWith(".colorExpression", StringComparison.Ordinal) ? n[..^10] : n).Distinct(StringComparer.Ordinal).Count() != names.Length || names.Any(a => names.Any(b => b.StartsWith(a + ".", StringComparison.Ordinal)))) throw new JsonException("属性重复或父子冲突。");
         using (var counter = new StyleIntentCountingStream()) JsonSerializer.Serialize(counter, result, options);
         return result;
     }

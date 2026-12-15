@@ -16,4 +16,5 @@ public sealed record ResolvedStylePropertySourceDto(string Property, string Sour
 /// <summary>固定预设及真实容器/槽位路径下的静态样式；不执行动画、脚本或像素采样。</summary>
 public sealed record ProjectResolvedStyleResponse(string ProjectSessionId, string ProjectRevision,
     ResolvedStyleContextDto Context, CanonicalStyleDto Style, ResolvedStylePropertySourceDto[] Sources,
-    string Resolution = "staticPresetHierarchy", bool FinalPixelAppearance = false, string ProtocolVersion = BackendProtocol.Version);
+    string Resolution = "staticPresetHierarchy", bool FinalPixelAppearance = false, string ProtocolVersion = BackendProtocol.Version,
+    bool HasExpressions = false, PerformerDto[]? EffectivePerformers = null);

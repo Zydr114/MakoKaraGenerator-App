@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using MakoKaraGenerator.Core.StyleExpressions;
 using System.Globalization;
 using System.Text.Json;
 using MakoKaraGenerator.Application.Editing;
@@ -102,16 +103,19 @@ public sealed partial class ProjectSession
     private static RgbaColor CoreColor(StyleColorDto color) => new(color.Red, color.Green, color.Blue, color.Alpha);
     private static StyleGradientDto ProjectGradient(GradientSpec g, ReadModelBudget budget)
     {
-        budget.Item(g.Stops.Length);
+        budget.Item(g.Stops.Length); budget.Text(g.StopsExpression?.Source);
         return new((StyleGradientKind)g.Kind, g.AngleDegrees, g.CenterX, g.CenterY,
             g.RadiusX, g.RadiusY, (StyleGradientCoordinateSpace)g.CoordinateSpace, (StyleGradientColorSpace)g.ColorSpace,
-            (StyleGradientHuePath)g.HuePath, [.. g.Stops.Select(stop => new StyleGradientStopDto(stop.Offset, StyleColor(stop.Color)))]);
+            (StyleGradientHuePath)g.HuePath, [.. g.Stops.Select(stop => new StyleGradientStopDto(stop.Offset, StyleColor(stop.Color)))], g.StopsExpression?.Source);
     }
     private static StyleMaterialDto ProjectMaterial(MaterialSpec material, ReadModelBudget budget)
     {
         budget.Item();
         switch (material)
         {
+            case MaterialSpec.ColorExpression expression:
+                budget.Text(expression.Expression.Source);
+                return new ExpressionStyleMaterialDto(expression.Expression.Source);
             case MaterialSpec.Solid solid: return new SolidStyleMaterialDto(StyleColor(solid.Color));
             case MaterialSpec.Gradient gradient: return new GradientStyleMaterialDto(ProjectGradient(gradient.Value, budget));
             case MaterialSpec.PackageMaterial package:
@@ -127,9 +131,9 @@ public sealed partial class ProjectSession
     }
     private static StyleShadowDto? ProjectShadow(ShadowSpec? shadow, ReadModelBudget budget) => shadow is null ? null
         : new(StyleColor(shadow.Color), shadow.Opacity, shadow.AngleDegrees, shadow.DistancePx, shadow.BlurRadiusPx, shadow.SpreadPx,
-            shadow.Gradient is { } gradient ? ProjectGradient(gradient, budget) : null);
+            shadow.Gradient is { } gradient ? ProjectGradient(gradient, budget) : null, shadow.ColorExpression?.Source);
     private static StyleGlowDto? ProjectGlow(GlowSpec? glow) => glow is null ? null
-        : new(StyleColor(glow.Color), glow.Opacity, glow.BlurRadiusPx, glow.SpreadPx);
+        : new(StyleColor(glow.Color), glow.Opacity, glow.BlurRadiusPx, glow.SpreadPx, glow.ColorExpression?.Source);
     private static StyleSungStrokesDto ProjectSungStrokes(Followable<StrokeLayers> strokes, ReadModelBudget budget) => strokes.FollowsUnsung
         ? new(StyleFollowKind.Follow) : new(StyleFollowKind.Set, ProjectStrokes(strokes.Value!, budget));
     private static StyleSungShadowDto ProjectSungShadow(Followable<ShadowSpec?> shadow, ReadModelBudget budget) => shadow.FollowsUnsung
@@ -147,7 +151,7 @@ public sealed partial class ProjectSession
             ProjectSungShadow(appearance.Shadow, budget), ProjectSungGlow(appearance.Glow));
     }
     private static StyleWipeHighlightDto? ProjectHighlight(WipeHighlightSpec? highlight) => highlight is null ? null
-        : new(StyleColor(highlight.Color), highlight.WidthRatio, highlight.Opacity, (StyleWipeHighlightBlend)highlight.Blend);
+        : new(StyleColor(highlight.Color), highlight.WidthRatio, highlight.Opacity, (StyleWipeHighlightBlend)highlight.Blend, highlight.ColorExpression?.Source);
     private static StyleTypographyDto ProjectTypography(TypographySpec t, ReadModelBudget budget)
     {
         budget.Item(t.FallbackFamilyNames.Length);
@@ -226,6 +230,7 @@ public sealed partial class ProjectSession
                 if (wipe.Highlight.Value is not { } highlight) values.Add(new StyleWipeHighlightChangeDto(null));
                 else
                 {
+                    if (highlight.ColorExpression.IsSet) values.Add(new StyleWipeHighlightColorExpressionChangeDto(highlight.ColorExpression.Value?.Source));
                     if (highlight.Color is { } color) values.Add(new StyleWipeHighlightColorChangeDto(StyleColor(color)));
                     if (highlight.WidthRatio is { } width) values.Add(new StyleWipeHighlightWidthChangeDto(width));
                     if (highlight.Opacity is { } opacity) values.Add(new StyleWipeHighlightOpacityChangeDto(opacity));
@@ -244,6 +249,7 @@ public sealed partial class ProjectSession
         => fill.IsSet && fill.Value?.Material.IsSet == true ? fill.Value.Material.Value : null;
     private static void AddShadowLeaves(List<StyleChangeDto> values, ShadowSpecOverride shadow, bool sung, ReadModelBudget budget)
     {
+        if (shadow.ColorExpression.IsSet) values.Add(sung ? new StyleSungShadowColorExpressionChangeDto(shadow.ColorExpression.Value?.Source) : new StyleUnsungShadowColorExpressionChangeDto(shadow.ColorExpression.Value?.Source));
         if (shadow.Color is { } color) values.Add(sung ? new StyleSungShadowColorChangeDto(StyleColor(color)) : new StyleUnsungShadowColorChangeDto(StyleColor(color)));
         if (shadow.Gradient.IsSet)
         {
@@ -258,21 +264,30 @@ public sealed partial class ProjectSession
     }
     private static void AddGlowLeaves(List<StyleChangeDto> values, GlowSpecOverride glow, bool sung)
     {
+        if (glow.ColorExpression.IsSet) values.Add(sung ? new StyleSungGlowColorExpressionChangeDto(glow.ColorExpression.Value?.Source) : new StyleUnsungGlowColorExpressionChangeDto(glow.ColorExpression.Value?.Source));
         if (glow.Color is { } color) values.Add(sung ? new StyleSungGlowColorChangeDto(StyleColor(color)) : new StyleUnsungGlowColorChangeDto(StyleColor(color)));
         if (glow.Opacity is { } opacity) values.Add(sung ? new StyleSungGlowOpacityChangeDto(opacity) : new StyleUnsungGlowOpacityChangeDto(opacity));
         if (glow.BlurRadiusPx is { } blur) values.Add(sung ? new StyleSungGlowBlurChangeDto(blur) : new StyleUnsungGlowBlurChangeDto(blur));
         if (glow.SpreadPx is { } spread) values.Add(sung ? new StyleSungGlowSpreadChangeDto(spread) : new StyleUnsungGlowSpreadChangeDto(spread));
     }
 
+    private static StyleExpression? ParseExpression(string? source, StyleExpressionResultKind kind = StyleExpressionResultKind.Color)
+    {
+        if (source is null) return null;
+        return StyleExpression.TryParse(source, kind, out var expression, out var diagnostics)
+            ? expression : throw new JsonException(diagnostics[0].Message);
+    }
     private static GradientSpec CoreGradient(StyleGradientDto g) => new()
     {
         Kind = (GradientKind)g.Kind, AngleDegrees = g.AngleDegrees, CenterX = g.CenterX, CenterY = g.CenterY,
         RadiusX = g.RadiusX, RadiusY = g.RadiusY, CoordinateSpace = (GradientCoordinateSpace)g.CoordinateSpace,
         ColorSpace = (GradientColorSpace)g.ColorSpace, HuePath = (GradientHuePath)g.HuePath,
+        StopsExpression = ParseExpression(g.StopsExpression, StyleExpressionResultKind.Stops),
         Stops = [.. g.Stops.Select(s => new GradientStop(s.Offset, CoreColor(s.Color)))],
     };
     private static MaterialSpec CoreMaterial(StyleMaterialDto material) => material switch
     {
+        ExpressionStyleMaterialDto { Kind: "expression", Expression: { } source } => new MaterialSpec.ColorExpression(ParseExpression(source)!),
         SolidStyleMaterialDto { Kind: "solid", Color: { } color } => new MaterialSpec.Solid(CoreColor(color)),
         GradientStyleMaterialDto { Kind: "gradient", Gradient: { } g } => new MaterialSpec.Gradient(CoreGradient(g)),
         PackageStyleMaterialDto { Kind: "package", ParametersJson: { } json } package =>
@@ -287,7 +302,7 @@ public sealed partial class ProjectSession
     private static StrokeLayers CoreStrokes(StyleStrokeDto[]? strokes) => CoreStrokes(strokes, CoreMaterial);
     private static ShadowSpec? CoreShadow(StyleShadowDto? shadow) => shadow is null ? null : new()
     {
-        Color = CoreColor(shadow.Color),
+        ColorExpression = ParseExpression(shadow.ColorExpression), Color = CoreColor(shadow.Color),
         Gradient = shadow.Gradient is { } g ? CoreGradient(g) : null,
         Opacity = shadow.Opacity,
         AngleDegrees = shadow.AngleDegrees,
@@ -296,9 +311,9 @@ public sealed partial class ProjectSession
         SpreadPx = shadow.SpreadPx,
     };
     private static GlowSpec? CoreGlow(StyleGlowDto? glow) => glow is null ? null : new()
-        { Color = CoreColor(glow.Color), Opacity = glow.Opacity, BlurRadiusPx = glow.BlurRadiusPx, SpreadPx = glow.SpreadPx };
+        { ColorExpression = ParseExpression(glow.ColorExpression), Color = CoreColor(glow.Color), Opacity = glow.Opacity, BlurRadiusPx = glow.BlurRadiusPx, SpreadPx = glow.SpreadPx };
     private static WipeHighlightSpec? CoreHighlight(StyleWipeHighlightDto? highlight) => highlight is null ? null : new()
-        { Color = CoreColor(highlight.Color), WidthRatio = highlight.WidthRatio, Opacity = highlight.Opacity, Blend = (WipeHighlightBlend)highlight.Blend };
+        { ColorExpression = ParseExpression(highlight.ColorExpression), Color = CoreColor(highlight.Color), WidthRatio = highlight.WidthRatio, Opacity = highlight.Opacity, Blend = (WipeHighlightBlend)highlight.Blend };
     // 跟随不带值；显式取值的描边必须是数组，阴影与辉光可为 null（关闭）。
     private static bool IsFollow(StyleFollowKind kind, bool hasValue) => kind switch
     {
@@ -333,7 +348,7 @@ public sealed partial class ProjectSession
         IsBold = t.IsBold, IsItalic = t.IsItalic, LetterSpacingPx = t.LetterSpacingPx,
     };
     private static LyricStyleProperty CoreStyleProperty(string property)
-        => LyricStylePropertyExtensions.TryParseJsonName(property, out LyricStyleProperty value) ? value : throw new JsonException("未知样式属性。");
+        => LyricStylePropertyExtensions.TryParseJsonName(property.EndsWith(".colorExpression", StringComparison.Ordinal) ? property[..^10] : property, out LyricStyleProperty value) ? value : throw new JsonException("未知样式属性。");
     private static StyleEditChange CoreStyleChange(StyleChangeDto value)
     {
         StyleEditChange result = value switch
@@ -352,6 +367,7 @@ public sealed partial class ProjectSession
             StyleUnsungStrokesChangeDto v => new StyleEditChange.UnsungStrokes(CoreStrokes(v.Value)),
             StyleSungStrokesChangeDto v => new StyleEditChange.SungStrokes(CoreSungStrokes(v.Value, CoreMaterial)),
             StyleUnsungShadowChangeDto v => new StyleEditChange.UnsungShadow(CoreShadow(v.Value)),
+            StyleUnsungShadowColorExpressionChangeDto v => new StyleEditChange.EffectColorExpression(LyricStyleProperty.UnsungShadowColor, ParseExpression(v.Value)),
             StyleUnsungShadowColorChangeDto v => new StyleEditChange.EffectColor(LyricStyleProperty.UnsungShadowColor, CoreColor(v.Value)),
             StyleUnsungShadowGradientChangeDto v => new StyleEditChange.EffectGradient(LyricStyleProperty.UnsungShadowGradient, v.Value is { } g ? CoreGradient(g) : null),
             StyleUnsungShadowOpacityChangeDto v => new StyleEditChange.EffectNumber(LyricStyleProperty.UnsungShadowOpacity, v.Value),
@@ -360,6 +376,7 @@ public sealed partial class ProjectSession
             StyleUnsungShadowBlurChangeDto v => new StyleEditChange.EffectNumber(LyricStyleProperty.UnsungShadowBlurRadiusPx, v.Value),
             StyleUnsungShadowSpreadChangeDto v => new StyleEditChange.EffectNumber(LyricStyleProperty.UnsungShadowSpreadPx, v.Value),
             StyleSungShadowChangeDto v => new StyleEditChange.SungShadow(CoreSungShadow(v.Value)),
+            StyleSungShadowColorExpressionChangeDto v => new StyleEditChange.EffectColorExpression(LyricStyleProperty.SungShadowColor, ParseExpression(v.Value)),
             StyleSungShadowColorChangeDto v => new StyleEditChange.EffectColor(LyricStyleProperty.SungShadowColor, CoreColor(v.Value)),
             StyleSungShadowGradientChangeDto v => new StyleEditChange.EffectGradient(LyricStyleProperty.SungShadowGradient, v.Value is { } g ? CoreGradient(g) : null),
             StyleSungShadowOpacityChangeDto v => new StyleEditChange.EffectNumber(LyricStyleProperty.SungShadowOpacity, v.Value),
@@ -368,17 +385,20 @@ public sealed partial class ProjectSession
             StyleSungShadowBlurChangeDto v => new StyleEditChange.EffectNumber(LyricStyleProperty.SungShadowBlurRadiusPx, v.Value),
             StyleSungShadowSpreadChangeDto v => new StyleEditChange.EffectNumber(LyricStyleProperty.SungShadowSpreadPx, v.Value),
             StyleUnsungGlowChangeDto v => new StyleEditChange.UnsungGlow(CoreGlow(v.Value)),
+            StyleUnsungGlowColorExpressionChangeDto v => new StyleEditChange.EffectColorExpression(LyricStyleProperty.UnsungGlowColor, ParseExpression(v.Value)),
             StyleUnsungGlowColorChangeDto v => new StyleEditChange.EffectColor(LyricStyleProperty.UnsungGlowColor, CoreColor(v.Value)),
             StyleUnsungGlowOpacityChangeDto v => new StyleEditChange.EffectNumber(LyricStyleProperty.UnsungGlowOpacity, v.Value),
             StyleUnsungGlowBlurChangeDto v => new StyleEditChange.EffectNumber(LyricStyleProperty.UnsungGlowBlurRadiusPx, v.Value),
             StyleUnsungGlowSpreadChangeDto v => new StyleEditChange.EffectNumber(LyricStyleProperty.UnsungGlowSpreadPx, v.Value),
             StyleSungGlowChangeDto v => new StyleEditChange.SungGlow(CoreSungGlow(v.Value)),
+            StyleSungGlowColorExpressionChangeDto v => new StyleEditChange.EffectColorExpression(LyricStyleProperty.SungGlowColor, ParseExpression(v.Value)),
             StyleSungGlowColorChangeDto v => new StyleEditChange.EffectColor(LyricStyleProperty.SungGlowColor, CoreColor(v.Value)),
             StyleSungGlowOpacityChangeDto v => new StyleEditChange.EffectNumber(LyricStyleProperty.SungGlowOpacity, v.Value),
             StyleSungGlowBlurChangeDto v => new StyleEditChange.EffectNumber(LyricStyleProperty.SungGlowBlurRadiusPx, v.Value),
             StyleSungGlowSpreadChangeDto v => new StyleEditChange.EffectNumber(LyricStyleProperty.SungGlowSpreadPx, v.Value),
             StyleWipeFeatherChangeDto v => new StyleEditChange.WipeFeather(v.Value),
             StyleWipeHighlightChangeDto v => new StyleEditChange.WipeHighlight(CoreHighlight(v.Value)),
+            StyleWipeHighlightColorExpressionChangeDto v => new StyleEditChange.EffectColorExpression(LyricStyleProperty.WipeHighlightColor, ParseExpression(v.Value)),
             StyleWipeHighlightColorChangeDto v => new StyleEditChange.EffectColor(LyricStyleProperty.WipeHighlightColor, CoreColor(v.Value)),
             StyleWipeHighlightWidthChangeDto v => new StyleEditChange.EffectNumber(LyricStyleProperty.WipeHighlightWidthRatio, v.Value),
             StyleWipeHighlightOpacityChangeDto v => new StyleEditChange.EffectNumber(LyricStyleProperty.WipeHighlightOpacity, v.Value),

@@ -15,6 +15,13 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
         JsonElement root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object) throw new JsonException("command 必须是对象。");
+        if (root.TryGetProperty("type", out var discriminator) && discriminator.ValueKind == JsonValueKind.String
+            && discriminator.GetString() is "performers.add" or "performers.update" or "performers.remove" or "performers.reorder" or "lyrics.setPerformers")
+        {
+            var performerCommand = ReadPerformerCommand(root, discriminator.GetString()!);
+            if (!typeToConvert.IsInstanceOfType(performerCommand)) throw new JsonException("命令 type 与 DTO 类型不一致。");
+            return performerCommand;
+        }
         if (root.TryGetProperty("type", out var editType) && editType.ValueKind == JsonValueKind.String && editType.GetString() == "project.applyEdits")
         {
             var editFields = root.EnumerateObject().ToArray();
@@ -481,6 +488,40 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
         }
     }
 
+    private static ProjectCommandDto ReadPerformerCommand(JsonElement root, string type)
+    {
+        var f = type switch
+        {
+            "performers.add" => StyleCommandJson.OptionalFields(root, ["type", "name", "color"], "id"),
+            "performers.update" => StyleCommandJson.OptionalFields(root, ["type", "performerId"], "name", "color"),
+            "performers.remove" => StyleCommandJson.Fields(root, "type", "performerId"),
+            "performers.reorder" => StyleCommandJson.Fields(root, "type", "performerIds"),
+            _ => StyleCommandJson.OptionalFields(root, ["type", "mode", "targets"], "performerIds"),
+        };
+        string Text(string key) => StyleCommandJson.String(f[key]);
+        string? Optional(string key) => f.ContainsKey(key) ? Text(key) : null;
+        string[] Ids()
+        {
+            var array = f["performerIds"];
+            if (array.ValueKind != JsonValueKind.Array || array.GetArrayLength() > 64) throw new JsonException("非法演唱者数组。");
+            return StyleCommandJson.Strings(array);
+        }
+        if (type == "performers.add") return new AddPerformerCommandDto(Text("name"), StyleCommandJson.Color(f["color"]), Optional("id"));
+        if (type == "performers.update") return new UpdatePerformerCommandDto(Text("performerId"), Optional("name"),
+            f.TryGetValue("color", out var color) ? StyleCommandJson.Color(color) : null);
+        if (type == "performers.remove") return new RemovePerformerCommandDto(Text("performerId"));
+        if (type == "performers.reorder") return new ReorderPerformersCommandDto(Ids());
+        var targets = f["targets"];
+        if (targets.ValueKind != JsonValueKind.Array || targets.GetArrayLength() is < 1 or > 1000) throw new JsonException("非法歌词目标数组。");
+        return new SetLyricPerformersCommandDto([.. targets.EnumerateArray().Select(item => StyleCommandJson.Target(item) switch
+        {
+            BranchStyleTargetDto b => new PerformerTargetDto("branch", b.BranchId),
+            LineStyleTargetDto l => new PerformerTargetDto("line", l.BranchId, l.LineId),
+            TokenStyleTargetDto t => new PerformerTargetDto("token", t.BranchId, t.LineId, t.TokenId),
+            _ => throw new JsonException("只支持分支、行或词元目标。"),
+        })], Text("mode"), f.ContainsKey("performerIds") ? Ids() : null);
+    }
+
     /// <inheritdoc />
     public override void Write(Utf8JsonWriter writer, ProjectCommandDto value, JsonSerializerOptions options)
     {
@@ -527,6 +568,21 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             if (ownTarget) WriteField("target", value.Target);
             switch (value)
             {
+                case AddPerformerCommandDto add:
+                    WriteField("name", add.Name); WriteField("color", add.Color);
+                    if (add.Id is not null) WriteField("id", add.Id);
+                    break;
+                case UpdatePerformerCommandDto update:
+                    WriteField("performerId", update.PerformerId);
+                    if (update.Name is not null) WriteField("name", update.Name);
+                    if (update.Color is not null) WriteField("color", update.Color);
+                    break;
+                case RemovePerformerCommandDto remove: WriteField("performerId", remove.PerformerId); break;
+                case ReorderPerformersCommandDto reorder: WriteField("performerIds", reorder.PerformerIds); break;
+                case SetLyricPerformersCommandDto set:
+                    WriteField("targets", set.Targets); WriteField("mode", set.Mode);
+                    if (set.PerformerIds is not null) WriteField("performerIds", set.PerformerIds);
+                    break;
                 case StampTokenStartCommandDto start: WriteField("playheadUs", start.PlayheadUs); break;
                 case StampTokenEndCommandDto end: WriteField("playheadUs", end.PlayheadUs); break;
                 case NudgeTokenTimeCommandDto nudge: WriteField("frameDelta", nudge.FrameDelta); break;

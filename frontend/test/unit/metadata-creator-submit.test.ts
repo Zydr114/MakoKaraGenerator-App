@@ -26,7 +26,7 @@ function mockSession(options: { rejectBatch?: number; staleRead?: boolean } = {}
     branchId: 'primary', primaryBranchId: 'primary', lines: [], linesRevision: revision('1'), readModel: 'editable',
     linesByBranch: { [branch]: [oldLine] }, branches: [{ id: branch, name: '角标', role: 'custom', timingMode: 'independent', lineCount: 1 }],
     syncing: false, pendingCommands: 0, summary: { projectSessionId: 'p', hostInstanceId: 'h', projectRevision: revision('1'), name: '草稿',
-      audioAssetId: '', lyricsLineCount: 1, isDirty: false, canUndo: false, canRedo: false, protocolVersion: '1', hasPath: false, isReadOnly: false },
+      audioAssetId: '', lyricsLineCount: 1, performerCount: 0, isDirty: false, canUndo: false, canRedo: false, protocolVersion: '1', hasPath: false, isReadOnly: false },
   };
   let serverLines: Record<string, EditorLine[]> = { [branch]: [oldLine] };
   const calls: string[] = [];

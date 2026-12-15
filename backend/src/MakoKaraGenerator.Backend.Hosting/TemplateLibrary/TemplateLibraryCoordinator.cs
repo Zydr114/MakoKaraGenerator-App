@@ -59,7 +59,7 @@ internal sealed partial class TemplateLibraryCoordinator : IDisposable
         int? version = StyleTemplateLibrary.ReadIndexSchemaVersion(previous);
         if (version is null || version < StyleTemplateLibrary.CurrentSchemaVersion) return current;
         if (version != StyleTemplateLibrary.CurrentSchemaVersion)
-            throw new IOException("固定模板入口版本不受支持；原库保留。");
+            throw new TemplateLibraryEditException(version.Value);
         // Any second entry can contain current user data, including an unreadable or invalid entry.
         if (LibraryIndexRevision.Read(current, StyleTemplateLibrary.MaximumIndexBytes) != LibraryIndexRevision.Missing)
             throw new IOException("存在两个可能为当前格式的模板入口；拒绝隐式选择。");
@@ -352,6 +352,8 @@ internal sealed partial class TemplateLibraryCoordinator : IDisposable
             case TemplateLibraryResponseBudgetException: code = BackendErrorCode.ResourceTooLarge; failure = "TemplateBudgetExceeded"; field = "command"; break;
             case LibraryRevisionConflictException: code = BackendErrorCode.RevisionConflict; failure = "LibraryRevisionConflict"; field = "expectedRevision"; break;
             case LibraryBusyException: code = BackendErrorCode.SessionConflict; failure = "LibraryBusy"; field = "library"; break;
+            case TemplateLibraryEditException { Failure: TemplateLibraryEditFailure.TemplateVersionMismatch } mismatch:
+                return TemplateReject<T>(BackendErrorCode.CommandRejected, mismatch.Message, "schemaVersion", mismatch.Failure.ToString());
             case TemplateLibraryEditException domain:
                 code = domain.Failure switch
                 {

@@ -58,6 +58,9 @@ import {
   type BackendDiagnostic,
   type Micros,
   type OpenProjectInput,
+  type PerformersReadModel,
+  type StyleExpressionEvaluateRequest,
+  type StyleExpressionEvaluateResponse,
   type PreviewAlphaMode,
   type PreviewDiagnosticsPage,
   type PreviewFrameAcceptedResponse,
@@ -779,6 +782,20 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       return data;
     },
 
+    /** 精确读取当前修订的演唱者表。 */
+    performers: async (projectSessionId: string, expectedRevision: Revision, signal?: AbortSignal): Promise<PerformersReadModel> => {
+      const { data } = await this.send<PerformersReadModel>({
+        method: 'GET',
+        path: `/api/v1/project-sessions/${enc(projectSessionId)}/performers`,
+        query: { expectedRevision },
+        auth: 'access',
+        label: 'projects.performers',
+        ...(signal ? { signal } : {}),
+      });
+      this.queue.observeRevision(projectSessionId, expectedRevision);
+      return data;
+    },
+
     /** 目标的静态样式与逐属性来源，包含模板和本层覆写。 */
     resolvedStyle: async (projectSessionId: string, expectedRevision: Revision, query: ResolvedStyleQuery, signal?: AbortSignal): Promise<ProjectResolvedStyleResponse> => {
       const { data } = await this.send<ProjectResolvedStyleResponse>({
@@ -1054,6 +1071,20 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       ),
 
     knownRevision: (projectSessionId: string): Revision | undefined => this.queue.knownRevision(projectSessionId),
+  };
+
+  readonly styleExpressions = {
+    evaluate: async (input: StyleExpressionEvaluateRequest, signal?: AbortSignal): Promise<StyleExpressionEvaluateResponse> => {
+      const { data } = await this.send<StyleExpressionEvaluateResponse>({
+        method: 'POST',
+        path: '/api/v1/style-expressions/evaluate',
+        json: input,
+        auth: 'access',
+        label: 'styleExpressions.evaluate',
+        ...(signal ? { signal } : {}),
+      });
+      return data;
+    },
   };
 
   // ── 目录授权 ───────────────────────────────────────────

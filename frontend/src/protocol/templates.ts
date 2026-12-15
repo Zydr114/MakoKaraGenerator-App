@@ -3,7 +3,7 @@
 // 库修订是不透明字符串：个人库还没有入口时为 'missing'（与已发布的空库不同），否则是 64 位小写十六进制。
 
 import type { EffectPackageInspectResponse, EffectPackageReference } from './effect-packages';
-import { STYLE_PROPERTY_PATHS, type CanonicalStyle, type StaticMaterial, type StylePropertyPath } from './style';
+import { STYLE_PROPERTY_PATHS, type CanonicalStyle, type StaticMaterial, type StyleColor, type StylePropertyPath } from './style';
 import type { TemplateLibraryId } from './presets';
 import type { PreviewAlphaMode, PreviewSize, PreviewSessionSource, RenderBackend } from './preview';
 
@@ -181,6 +181,12 @@ export type TemplatePreviewSource =
   | { kind: 'draft'; draftRevision: string; definition: StaticTemplateDefinition }
   | { kind: 'draft'; draftRevision: string; definitionFormat: 'full'; definition: FullTemplateDefinition };
 
+export interface WorkshopSimulatedPerformers {
+  mode: 'none' | 'solo' | 'duet' | 'trio' | 'custom';
+  /** 省略使用预设颜色。 */
+  colors?: StyleColor[];
+}
+
 /** 返回 previewKind=template、committable=false 的预览会话；样本像素只是试看，不等于工程里的最终外观。 */
 export interface TemplatePreviewInput {
   source: TemplatePreviewSource;
@@ -191,6 +197,7 @@ export interface TemplatePreviewInput {
   targetKey?: string | null;
   /** 只是编辑焦点，仍运行完整模板。只用于工坊样本。 */
   materialSlot?: TemplateMaterialSlot | null;
+  simulatedPerformers?: WorkshopSimulatedPerformers | null;
   /** 省略或 null 用启动默认。 */
   renderBackend?: RenderBackend | null;
 }

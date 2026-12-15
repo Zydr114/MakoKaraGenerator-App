@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Core.StyleExpressions;
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Effects;
@@ -26,6 +27,7 @@ public static partial class ProjectStyleEditUseCase
             StyleEditChange.SungShadow => LyricStyleProperty.SungShadow,
             StyleEditChange.UnsungGlow => LyricStyleProperty.UnsungGlow,
             StyleEditChange.SungGlow => LyricStyleProperty.SungGlow,
+            StyleEditChange.EffectColorExpression c when LyricStylePropertyExtensions.Component(c.Leaf) == LyricStyleEffectComponent.Color => c.Leaf,
             StyleEditChange.EffectColor c when LyricStylePropertyExtensions.Component(c.Leaf) == LyricStyleEffectComponent.Color => c.Leaf,
             StyleEditChange.EffectGradient c when LyricStylePropertyExtensions.Component(c.Leaf) == LyricStyleEffectComponent.Gradient => c.Leaf,
             StyleEditChange.EffectNumber c when LyricStylePropertyExtensions.Component(c.Leaf) is LyricStyleEffectComponent.Opacity
@@ -44,7 +46,7 @@ public static partial class ProjectStyleEditUseCase
             return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property);
         bool valid = change switch
         {
-            StyleEditChange.Fill c => c.Value is MaterialSpec.Solid or MaterialSpec.Gradient { Value.IsValid: true } or MaterialSpec.PackageMaterial,
+            StyleEditChange.Fill c => c.Value is { IsValid: true },
             StyleEditChange.UnsungStrokes c => c.Value is { IsValid: true },
             StyleEditChange.SungStrokes c => c.Value.FollowsUnsung || c.Value.Value is { IsValid: true },
             StyleEditChange.UnsungShadow c => IsWritableGradient(c.Value?.Gradient),
@@ -139,7 +141,7 @@ public static partial class ProjectStyleEditUseCase
         {
             Glow = OptionalValue.Set(c.Value.FollowsUnsung ? Followable.Follow<GlowSpecOverride?>() : Followable.Set<GlowSpecOverride?>(Whole(c.Value.Value, GlowSpecOverride.FromSpec))),
         }),
-        StyleEditChange.EffectColor or StyleEditChange.EffectGradient or StyleEditChange.EffectNumber or StyleEditChange.HighlightBlend => SetLeaf(overlay, change),
+        StyleEditChange.EffectColor or StyleEditChange.EffectColorExpression or StyleEditChange.EffectGradient or StyleEditChange.EffectNumber or StyleEditChange.HighlightBlend => SetLeaf(overlay, change),
         StyleEditChange.WipeFeather c => WithWipe(overlay, value => value with { FeatherRatio = c.Value }),
         StyleEditChange.WipeHighlight c => WithWipe(overlay, value => value with { Highlight = OptionalValue.Set<WipeHighlightOverride?>(Whole(c.Value, WipeHighlightOverride.FromSpec)) }),
         StyleEditChange.VerticalCenter c => overlay with { VerticalCenterRatio = c.Value },
@@ -192,7 +194,8 @@ public static partial class ProjectStyleEditUseCase
         ShadowSpecOverride value = current ?? new();
         return (component, change) switch
         {
-            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColor c) => value with { Color = c.Value },
+            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColor c) => value with { Color = c.Value, ColorExpression = default },
+            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColorExpression c) => value with { ColorExpression = OptionalValue.Set<StyleExpression?>(c.Value) },
             (LyricStyleEffectComponent.Gradient, StyleEditChange.EffectGradient g) => value with { Gradient = OptionalValue.Set<GradientSpec?>(g.Value) },
             (LyricStyleEffectComponent.Opacity, StyleEditChange.EffectNumber n) => value with { Opacity = (float)n.Value },
             (LyricStyleEffectComponent.AngleDegrees, StyleEditChange.EffectNumber n) => value with { AngleDegrees = n.Value },
@@ -208,7 +211,8 @@ public static partial class ProjectStyleEditUseCase
         GlowSpecOverride value = current ?? new();
         return (component, change) switch
         {
-            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColor c) => value with { Color = c.Value },
+            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColor c) => value with { Color = c.Value, ColorExpression = default },
+            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColorExpression c) => value with { ColorExpression = OptionalValue.Set<StyleExpression?>(c.Value) },
             (LyricStyleEffectComponent.Opacity, StyleEditChange.EffectNumber n) => value with { Opacity = (float)n.Value },
             (LyricStyleEffectComponent.BlurRadiusPx, StyleEditChange.EffectNumber n) => value with { BlurRadiusPx = (float)n.Value },
             (LyricStyleEffectComponent.SpreadPx, StyleEditChange.EffectNumber n) => value with { SpreadPx = (float)n.Value },
@@ -221,7 +225,8 @@ public static partial class ProjectStyleEditUseCase
         WipeHighlightOverride value = current ?? new();
         return (component, change) switch
         {
-            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColor c) => value with { Color = c.Value },
+            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColor c) => value with { Color = c.Value, ColorExpression = default },
+            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColorExpression c) => value with { ColorExpression = OptionalValue.Set<StyleExpression?>(c.Value) },
             (LyricStyleEffectComponent.WidthRatio, StyleEditChange.EffectNumber n) => value with { WidthRatio = n.Value },
             (LyricStyleEffectComponent.Opacity, StyleEditChange.EffectNumber n) => value with { Opacity = (float)n.Value },
             (LyricStyleEffectComponent.Blend, StyleEditChange.HighlightBlend b) => value with { Blend = b.Value },

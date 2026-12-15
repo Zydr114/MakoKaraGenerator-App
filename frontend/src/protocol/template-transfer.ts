@@ -2,9 +2,16 @@
 // 导入分两步：先上传资源做预检（只读），再凭 preflightId 导入；preflightId 用一次就作废，库修订变了 409。
 // 每个客户端同时最多保留 2 个传输对象，各 5 分钟；第三个 429 resourceQuotaExceeded（G32）。
 
+import type { BackendErrorResponse } from './errors';
 import type { TemplateSummary } from './templates';
 
 export type TemplateTransferAvailability = 'staticAvailable' | 'advancedRuntimeAvailable' | 'advancedUnsupported';
+
+export interface TemplateVersionMismatchError extends BackendErrorResponse {
+  code: 'commandRejected';
+  field: 'schemaVersion';
+  failureCode: 'TemplateVersionMismatch';
+}
 
 export interface TemplateImportPreflightResponse {
   preflightId: string;

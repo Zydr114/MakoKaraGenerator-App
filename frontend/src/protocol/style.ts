@@ -1,10 +1,11 @@
 // 六层静态样式的底层读写（合同 1.8.0 起，规范 §6.11）、模板库共用的规范样式形状（§13）与最终静态样式的来源解释（合同 1.37.0，规范 §17.6）。
 // 合同 1.50.0 起样式是两态：未唱（unsung）与已唱（sung，描边、阴影、辉光可跟随未唱），另有擦除边缘（wipe）；
-// 样式读写、模板属性、解析来源与文字标记共用一张 49 项属性路径表（StylePropertyPath）。
+// 模板属性与解析来源使用 49 个属性；工程样式额外支持 5 条颜色表达式路径。
 
 import type { Revision } from './int64';
+import type { PerformerDto } from './performers';
 
-/** 49 项属性路径，顺序即 local 与 sources 的输出顺序（OpenAPI StylePropertyPath）。父项（如 unsung.shadow）与其叶不能同批。 */
+/** 49 个模板属性和解析来源的规范顺序（OpenAPI StylePropertyPath）。 */
 export const STYLE_PROPERTY_PATHS = [
   'typography.fontFamilyName',
   'typography.fallbackFamilyNames',
@@ -58,6 +59,16 @@ export const STYLE_PROPERTY_PATHS = [
 ] as const;
 export type StylePropertyPath = (typeof STYLE_PROPERTY_PATHS)[number];
 
+export const STYLE_COLOR_EXPRESSION_PATHS = [
+  'unsung.shadow.colorExpression',
+  'sung.shadow.colorExpression',
+  'unsung.glow.colorExpression',
+  'sung.glow.colorExpression',
+  'wipe.highlight.colorExpression',
+] as const;
+export type StyleColorExpressionPath = (typeof STYLE_COLOR_EXPRESSION_PATHS)[number];
+export type StyleWirePropertyPath = StylePropertyPath | StyleColorExpressionPath;
+
 export type StyleTarget =
   | { kind: 'project' }
   | { kind: 'branch'; branchId: string }
@@ -67,14 +78,13 @@ export type StyleTarget =
   | { kind: 'token'; branchId: string; lineId: string; tokenId: string };
 
 /** 一项写入或本层覆写，value 的形状由 property 决定。 */
-export interface StyleChange {
-  property: StylePropertyPath;
-  value: unknown;
-}
+export type StyleChange =
+  | { property: StylePropertyPath; value: unknown }
+  | { property: StyleColorExpressionPath; value: string | null };
 
 export type StyleCommand =
   | { type: 'styles.patch'; targets: StyleTarget[]; changes: StyleChange[] }
-  | { type: 'styles.restore'; targets: StyleTarget[]; properties: StylePropertyPath[] };
+  | { type: 'styles.restore'; targets: StyleTarget[]; properties: StyleWirePropertyPath[] };
 
 export interface StyleCommandResult {
   changedTargetCount: number;
@@ -94,7 +104,7 @@ export interface StyleGradientStop {
   color: StyleColor;
 }
 
-export interface StyleGradient {
+interface StyleGradientGeometry {
   kind: 'linear' | 'radial';
   angleDegrees: number;
   /** 径向时 0..1；线性时也必须给出（原样保留）。 */
@@ -107,11 +117,18 @@ export interface StyleGradient {
   coordinateSpace: 'canvas' | 'line' | 'glyph';
   colorSpace: 'linearRgb' | 'hsv' | 'oklch';
   huePath: 'shorter' | 'longer' | 'increasing' | 'decreasing';
-  /** 2..256 个。 */
-  stops: StyleGradientStop[];
 }
 
-export type StaticMaterial = { kind: 'solid'; color: StyleColor } | { kind: 'gradient'; gradient: StyleGradient };
+export type StaticStyleGradient = StyleGradientGeometry & { stops: StyleGradientStop[]; stopsExpression?: null };
+
+export type StyleGradient =
+  | StaticStyleGradient
+  | (StyleGradientGeometry & { stops?: []; stopsExpression: string });
+
+export type StaticMaterial =
+  | { kind: 'solid'; color: StyleColor }
+  | { kind: 'gradient'; gradient: StyleGradient }
+  | { kind: 'expression'; expression: string };
 /** 工程注册的固定包材质及完整参数对象文本。 */
 export interface PackageMaterial {
   kind: 'package';
@@ -146,6 +163,7 @@ export const MAX_STROKE_LAYERS = 4;
 
 export interface StyleShadow {
   color: StyleColor;
+  colorExpression?: string | null;
   /** 可选渐变；非空时替代纯色着色。 */
   gradient: StyleGradient | null;
   /** 0..1。 */
@@ -160,6 +178,7 @@ export interface StyleShadow {
 
 export interface StyleGlow {
   color: StyleColor;
+  colorExpression?: string | null;
   /** 有限值，0..1。 */
   opacity: number;
   /** 有限非负值，逻辑像素。 */
@@ -192,6 +211,7 @@ export type StyleWipeHighlightBlend = 'normal' | 'screen' | 'add';
 /** 擦除前沿的高亮带：作用于填充与描边。 */
 export interface StyleWipeHighlight {
   color: StyleColor;
+  colorExpression?: string | null;
   /** 按字号的比例，大于 0、至多 2。 */
   widthRatio: number;
   /** 0..1。 */
@@ -289,7 +309,10 @@ export interface ProjectResolvedStyleResponse {
   projectSessionId: string;
   projectRevision: Revision;
   context: ResolvedStyleContext;
+  /** 已按有效演唱者求值。 */
   style: CanonicalStyle;
+  hasExpressions: boolean;
+  effectivePerformers: PerformerDto[];
   sources: { property: StylePropertyPath; sourcePath: string }[];
   resolution: 'staticPresetHierarchy';
   finalPixelAppearance: false;

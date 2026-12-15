@@ -1,6 +1,6 @@
 import {
-  STYLE_PROPERTY_PATHS, TOKEN_TEMPLATE_PROPERTIES, COMPOSITE_TEMPLATE_PROPERTIES,
-  type CanonicalStyle, type ResolvedStyleQuery, type StyleChange, type StylePropertyPath,
+  STYLE_PROPERTY_PATHS, STYLE_COLOR_EXPRESSION_PATHS, TOKEN_TEMPLATE_PROPERTIES, COMPOSITE_TEMPLATE_PROPERTIES,
+  type CanonicalStyle, type ResolvedStyleQuery, type StyleChange, type StylePropertyPath, type StyleWirePropertyPath,
   type StyleTarget, type TemplateKind, type TemplateEffectRecipe, type FullTemplateDefinition,
   type ProjectResolvedStyleResponse, type EffectPackageReference, type ProjectPresetRecipe,
 } from '../../protocol';
@@ -54,7 +54,7 @@ export function groupsForTarget(kind: StyleTarget['kind']): BasicGroup[] {
     .filter(g => g.properties.length > 0);
 }
 
-export function propertyValue(style: CanonicalStyle, property: StylePropertyPath): unknown {
+export function propertyValue(style: CanonicalStyle, property: StyleWirePropertyPath): unknown {
   const keys = property.split('.');
   const [side, field, leaf] = keys;
   if (leaf && side === 'sung' && (field === 'shadow' || field === 'glow')) {
@@ -71,7 +71,7 @@ export interface StyleSelection {
   first: CanonicalStyle;
   /** 首个目标关闭效果时，保留选区中首个有值的分量，作为批量编辑的起点。 */
   leafSamples: ReadonlyMap<StylePropertyPath, unknown>;
-  mixed: ReadonlySet<StylePropertyPath>;
+  mixed: ReadonlySet<StyleWirePropertyPath>;
   local: ReadonlySet<StylePropertyPath>;
   /** 开关模式单独比较，例如模糊半径不同的两个阴影仍可共同显示“开”。 */
   mixedModes: ReadonlySet<StylePropertyPath>;
@@ -96,9 +96,15 @@ export function unwrapCustomEffect(value: unknown): unknown {
 export function summarizeStyles(entries: readonly { style: CanonicalStyle; local: StyleChange[] }[]): StyleSelection {
   const first = entries[0]!.style;
   const leafSamples = new Map<StylePropertyPath, unknown>();
-  const mixed = new Set<StylePropertyPath>();
+  const mixed = new Set<StyleWirePropertyPath>();
   const mixedModes = new Set<StylePropertyPath>();
-  const local = new Set(entries.flatMap(e => e.local.map(c => c.property)));
+  // The existing restore action uses the persistent color path for either wire spelling.
+  const local = new Set(entries.flatMap(e => e.local.map(({ property }) =>
+    property.replace(/\.colorExpression$/, '.color') as StylePropertyPath)));
+  for (const property of STYLE_COLOR_EXPRESSION_PATHS) {
+    const value = propertyValue(first, property);
+    if (entries.some(entry => !deepEqual(value, propertyValue(entry.style, property)))) mixed.add(property);
+  }
   for (const property of STYLE_PROPERTY_PATHS) {
     const firstValue = propertyValue(first, property);
     for (let i = 1; i < entries.length; i++) {

@@ -129,6 +129,10 @@ export const DEFAULT_SCENE_TEXT_APPEARANCE: SceneTextAppearance<StaticMaterial> 
 };
 
 function cloneGradient(gradient: StyleGradient): StyleGradient {
+  if (gradient.stopsExpression != null) {
+    const stops: [] = [];
+    return gradient.stops ? { ...gradient, stops } : { ...gradient };
+  }
   return {
     ...gradient,
     stops: gradient.stops.map((stop) => ({ offset: stop.offset, color: { ...stop.color } })),
@@ -150,6 +154,7 @@ function cloneStaticMaterial(material: SceneTextAppearance['pending']['fill']): 
   if (material.kind === 'solid') {
     return { kind: 'solid', color: { ...material.color } };
   }
+  if (material.kind === 'expression') return { ...material };
   return {
     kind: 'gradient',
     gradient: cloneGradient(material.gradient),

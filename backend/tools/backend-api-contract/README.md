@@ -1,10 +1,10 @@
 # 冻结 API 合同生成与校验
 
-当前工具目标为 **合同 1.70.0／产品 0.123.0／HTTP 协议 1**（2026-12-15）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
+当前工具目标为 **合同 1.71.0／产品 0.123.0／HTTP 协议 1**（2026-12-15）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
 
 - Schema v36 将前奏保存在歌词显示程序中。`orchestration.setProgramLeadInStyle` 更新完整程序样式，创建和修改前奏时必须显式提供可空的 `styleOverride`。`leadInStyle` 与 `styleOverride` 始终出现在对应的读模型上。
 - 九种容器倒计时、附着和标记命令随旧 DTO 退役。生成设置通过 `excludedLineIds` 控制排除，同帧测量只返回 `container`、`slot`、`line`、`ruby`。
-- 当前合同包含 **113 个路径、128 个显式方法、720 个 schema 和 99 种工程命令**。命令计数由 `ProjectCommandDtoInput.oneOf` 和 `discriminator.mapping` 核对。编排命令另外与 `ServerEndpoints.cs` 发布的能力双向匹配。
+- 当前合同包含 **115 个路径、130 个显式方法、758 个 schema 和 104 种工程命令**。命令计数由 `ProjectCommandDtoInput.oneOf` 和 `discriminator.mapping` 核对。生成器检验编排和演唱者命令及其发布的能力。
 - `validate.py` 校验 OpenAPI 3.1、全部内部 `$ref`、Draft 2020-12 schema、全量正反例和五个产物 SHA-256。工具支持 `--http-log` 和 `--report`。
 
 ## 检查当前合同
@@ -74,9 +74,13 @@ artifacts/api-contract/venv/bin/python tools/backend-api-contract/validate.py \
 
 manifest精确固定库Application用例、原repository/commit lease、Core索引修订/闭包/唯一identity writer和kind/21props/token事实来源；不把全库任意src都归入本批。回执owner/CAS、晚期取消、OS租约和未知终态须实际回归，静态schema不能证明这些时序成立。
 
+## 演唱者和样式表达式（合同 1.71.0）
+
+`performer_expression_schema.py` 按 CLR metadata 校验五条严格命令、演唱者读模型、表达式求值与工坊模拟色板。`static_style_schema.py` 区分 54 条写入路径和 49 个持久属性，静态和完整模板 schema 引用相同的表达式材质形状。 `performer_expression_fixtures.py` 补齐工程摘要和解析样式的必返字段，覆盖三态标注、写入冲突和试样预算的正反例。
+
 ## 工程样式与配方覆写（合同 1.70.0）
 
-当前 99 条工程命令。工程样式支持 project、branch、node、clip、line、token 六种目标。包材质参数、配方覆写及工程包引用的正反例见 style_v2_fixtures.py。分配明细按工程修订读取，返回配方和去重的包声明。
+此版本有 99 条工程命令。工程样式支持 project、branch、node、clip、line、token 六种目标。包材质参数、配方覆写及工程包引用的正反例见 style_v2_fixtures.py。分配明细按工程修订读取，返回配方和去重的包声明。
 
 ## 工程预设分配增量（0.85 / 合同1.10）
 

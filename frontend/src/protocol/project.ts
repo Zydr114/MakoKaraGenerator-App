@@ -16,6 +16,7 @@ import type {
   RubySegmentCommand,
   RubySegmentResult,
 } from './lyrics-structure';
+import type { PerformerCommand, SetLyricPerformersCommand } from './performers';
 import type { StyleCommand, StyleCommandResult } from './style';
 import type { PresetApplicationCommand, PresetApplicationCommandResult } from './presets';
 import type {
@@ -98,6 +99,7 @@ export interface ProjectSessionSummary {
   name: string;
   audioAssetId: string;
   lyricsLineCount: number;
+  performerCount: number;
   /** 仍为 JSON Int64 number（规范 §1.3 例外），必须是安全整数。 */
   audioDurationUs?: number;
   isDirty: boolean;
@@ -162,7 +164,7 @@ export interface LyricTimingTarget {
 }
 
 /**
- * 当前公开的 99 种工程命令：原五种（规范 §6.3）、六种打轴（§6.5，editing.ts）、
+ * 当前公开的 104 种工程命令：原五种（规范 §6.3）、六种打轴（§6.5，editing.ts）、
  * 正文／行／设置／背景／来源／文本单元结构／导入／注音片段（§6.6～§6.9、§18，lyrics-structure.ts）、两种底层样式（§6.11，style.ts）、
  * 七种预设分配（§13.3，presets.ts）、编排命令（设置默认容器 §13.5、快速布局 §13.8、片段 §13.10、结构 §13.11／§13.17、属性 §13.12／§13.13、前奏 §13.15／§13.19、单句微调 §13.16／§13.18，orchestration.ts），
  * 以及工程改名、音频替换与清除（§17.2、§17.4，合同 1.25.0）、一次提交多条修改（§6.12，合同 1.36.0）。
@@ -186,6 +188,8 @@ export type ProjectDataCommand =
   | LyricImportCommand
   | RubySegmentCommand
   | StyleCommand
+  | PerformerCommand
+  | SetLyricPerformersCommand
   | PresetApplicationCommand
   | OrchestrationCommand;
 

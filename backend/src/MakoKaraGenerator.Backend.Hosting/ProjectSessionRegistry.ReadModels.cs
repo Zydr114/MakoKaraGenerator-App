@@ -4,6 +4,12 @@ namespace MakoKaraGenerator.Backend.Hosting;
 
 public sealed partial class ProjectSessionRegistry
 {
+    public Task<BackendOperationResult<PerformersReadModelDto>> ReadPerformersAsync(string clientId, string sessionId,
+        string? expectedRevision, CancellationToken cancellationToken = default) =>
+        TryGet(clientId, sessionId, out ProjectSession session)
+            ? session.ReadPerformersAsync(expectedRevision, cancellationToken)
+            : Task.FromResult(BackendOperationResult<PerformersReadModelDto>.Rejected(MissingSessionError(sessionId)));
+
     /// <summary>读取精确修订下单一稳定目标的 canonical 样式及静态四层继承。</summary>
     public Task<BackendOperationResult<ProjectStyleResponse>> ReadStyleAsync(string clientId, string sessionId,
         string? expectedRevision, StyleTargetDto target, CancellationToken cancellationToken = default) =>

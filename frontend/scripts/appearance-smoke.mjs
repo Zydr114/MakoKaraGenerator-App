@@ -450,13 +450,13 @@ try {
   await clickLine(page, 0);
   await page.waitFor(`!!${appRow} && ${appRow}.textContent.includes(${JSON.stringify(renamed)})`, '检查器列出分配');
   const applicationId = await page.eval(`${appRow}.dataset.applicationId`);
-  check(await ui.exists(page, 'button', '换模板…', { scope: '.template-grp' }), '单选第 1 行：检查器列出直接分配（名称、用途、属性摘要），按钮变成“换模板…”');
-  await ui.click(page, 'button', '停用', { scope: '.application-row' });
+  check(await ui.exists(page, 'button', '换模板…', { scope: '.template-grp' }), '单选第 1 行：检查器列出直接分配的模板，按钮变成“换模板…”');
+  await clickAt(page, '.application-row [role=switch]');
   await page.waitFor(`!!document.querySelector('.application-row.disabled')`, '停用后');
   const disabledHash = await frameHash(page, '停用后的帧');
   const disabledLabel = await page.eval(rowTemplate(lineRow(0)));
   check(disabledHash === h0 && disabledLabel?.endsWith('（已停用）'), `停用：画面回到应用前，目标浏览器注明“${disabledLabel}”`);
-  await ui.click(page, 'button', '启用', { scope: '.application-row' });
+  await clickAt(page, '.application-row [role=switch]');
   await page.waitFor(`!!document.querySelector('.application-row:not(.disabled)')`, '启用后');
   check((await frameHash(page, '启用后的帧')) === h1, '启用：画面回到应用后');
 

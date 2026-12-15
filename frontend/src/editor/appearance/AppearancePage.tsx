@@ -28,7 +28,9 @@ import { BRANCH_ROLE_TEXT } from '../model/branches';
 import { isTimed, stepToken, type EditorLine, type Selection } from '../model/lyrics';
 import { clipName, clipsOf, lineRange, lineRangeText, nodeName, programOfNode, roleText, structureSections, type OrchestrationModel } from '../model/orchestration';
 import { applicationNames, type ApplicationIndex, applicationsOn, nodeScopeOf, updateSource } from '../model/preset-applications';
-import { overrideRows, type OverrideRow } from '../model/style-overrides';
+import { Tabs } from '../ui/Tabs';
+import { BasicStyleTab } from './BasicStyleTab';
+import { SaveAppearanceTemplate } from './SaveAppearanceTemplate';
 import { sourceGroups, sourceTarget, sourceText, STYLE_PROPERTY_TEXT, type SourceContext } from '../model/style-sources';
 import { clipBands, clipColors } from '../orchestration/clip-bands';
 import type { OrchestrationState, OrchestrationStore } from '../orchestration/orchestration-store';
@@ -124,7 +126,7 @@ export function AppearancePage(props: {
   useEffect(() => store.setOrchestration(model), [store, model]);
   // “更新”要知道模板现在在哪个库里：进页面时读一次两个库，更新前再重读。
   useEffect(() => {
-    if (!library.state.builtin && library.state.status !== 'loading') void library.load();
+    if (!library.state.personal || !library.state.builtin) void library.load();
   }, [library]);
 
   const actions = useMemo((): ApplicationActions => {
@@ -161,12 +163,6 @@ export function AppearancePage(props: {
           else if (result === 'stale') await library.load();
         })(),
       updateBlocked: (app) => (!libraries.builtin && !libraries.personal ? undefined : updateSource(app, has) ? undefined : '库里已经没有这个模板，不能更新。'),
-      entry: (app) => {
-        const libraryId = updateSource(app, has);
-        const list = libraryId ? library.state[libraryId] : undefined;
-        const summary = libraryId ? library.summary(libraryId, app.snapshot.templateId) : undefined;
-        return libraryId && list && summary ? { libraryId, revision: list.revision, summary } : undefined;
-      },
     };
     // libraries 变化时重新判断能否更新。
   }, [library, libraries, session, store, props.onUndo]);
@@ -292,7 +288,7 @@ export function AppearancePage(props: {
         </section>
       }
       right={{
-        label: '模板与覆盖',
+        label: '外观检查器',
         content: (
           <div className="appearance-inspector">
             <Inspector
@@ -300,18 +296,18 @@ export function AppearancePage(props: {
               branches={branches}
               view={view}
               model={model}
-              thumbnails={props.thumbnails}
+              store={store}
+              library={library}
               onIncludeDescendants={(value) => store.setIncludeDescendants(value)}
               canApply={canApply}
               canUndoApply={store.canUndoApply}
               actions={actions}
               onPick={() => setPicking(true)}
               onUndoApply={() => void store.undoApply()}
-              onRetry={() => store.reloadInspect()}
               onRetryApplications={() => store.reloadApplications()}
               canReadSources={store.canReadSources}
               onSourcesOpen={(open) => store.setSourcesOpen(open)}
-              onRetrySources={() => store.reloadResolved()}
+              onRetrySources={() => store.reloadStyles()}
               onPickSource={(target) => store.setTargets([target])}
               copy={copySource && { blocked: copySource.blocked, busy: copying || libraries.busy || !copySource.libraryId, copying, run: () => void editCopy() }}
             />
@@ -352,6 +348,8 @@ export function AppearancePage(props: {
         open={picking}
         initialChoice={pickInitial}
         targetKind={sampleKeyOf(view.targets[0])}
+        nodeScope={view.targets[0]?.kind === 'node' ? view.targets[0].includeDescendants : undefined}
+        onNodeScope={value => store.setIncludeDescendants(value)}
         countText={targetCountText(view.targets, model)}
         targetPath={describeTargets(view.targets, state.branches, state.linesByBranch, model)}
         branches={branches}
@@ -790,21 +788,22 @@ function inspectorHead(targets: readonly AppearanceTarget[], state: EditorState,
   return { crumbs: parts.slice(0, -1), title: parts.at(-1) ?? path, kind };
 }
 
-/** “本行直接分配”：单选并且有直接分配时写在模板组标题后面。 */
-const DIRECT_UNIT: Record<AppearanceTarget['kind'], string> = { project: '工程', branch: '来源', line: '行', token: '文本单元', clip: '片段', node: '对象' };
+const INSPECTOR_TABS = [
+  { value: 'basic', label: '基础样式' }, { value: 'material', label: '材质参数' }, { value: 'effect', label: '效果参数' },
+] as const;
 
 function Inspector(props: {
   state: EditorState;
   branches: readonly LyricBranchSummary[];
   view: AppearanceState;
   model: OrchestrationModel | undefined;
-  thumbnails: TemplateThumbnails;
+  store: AppearanceStore;
+  library: TemplateLibraryStore;
   canApply: boolean;
   canUndoApply: boolean;
   actions: ApplicationActions;
   onPick: () => void;
   onUndoApply: () => void;
-  onRetry: () => void;
   onRetryApplications: () => void;
   onIncludeDescendants: (value: boolean) => void;
   canReadSources: boolean;
@@ -817,7 +816,7 @@ function Inspector(props: {
   const { state, view, model } = props;
   const targets = view.targets;
   const first = targets[0];
-  const kind = first?.kind ?? 'project';
+  const [tab, setTab] = useState<'basic' | 'material' | 'effect'>('basic');
   const index = view.applications?.index;
   const direct = index ? applicationsOn(index, targets) : [];
   const node = first?.kind === 'node' && targets.length === 1 ? model?.byId.get(first.nodeId) : undefined;
@@ -827,23 +826,22 @@ function Inspector(props: {
   return (
     <div className="insp appearance-insp">
       <InspectorHead crumbs={head.crumbs} title={head.title} kind={head.kind} />
-      <Group title="模板" hint={targets.length === 1 && direct.length > 0 ? `本${DIRECT_UNIT[kind]}直接分配` : undefined} className="template-grp">
+      <section aria-label="模板" className={cls("template-grp", direct.length > 0 && "assigned")}>
         <ApplicationsPanel
           view={view}
           targets={targets}
           branches={props.branches}
-          thumbnails={props.thumbnails}
           busy={busy}
           actions={props.actions}
           onRetry={props.onRetryApplications}
         />
-        {first?.kind === 'node' && node && (
-          <ScopeSwitch includeDescendants={first.includeDescendants} disabled={busy} onChange={props.onIncludeDescendants} />
-        )}
         <div className="btnrow">
-          <Button variant="tonal" size="sm" icon={direct.length > 0 ? 'swap_horiz' : 'style'} isDisabled={busy} onPress={props.onPick}>
+          <Button variant={direct.length ? "tonal" : "text"} size="sm" icon={direct.length > 0 ? 'swap_horiz' : 'style'} isDisabled={busy} onPress={props.onPick}>
             {direct.length > 0 ? '换模板…' : '选择模板…'}
           </Button>
+          {direct.length > 0 && first?.kind === 'node' && node && (
+            <ScopeSwitch includeDescendants={first.includeDescendants} disabled={busy} onChange={props.onIncludeDescendants} />
+          )}
           {props.copy && (
             <Button variant="ghost" size="sm" icon="edit" isDisabled={!!props.copy.blocked || props.copy.busy} isPending={props.copy.copying} onPress={props.copy.run}>
               在样式库中编辑副本
@@ -862,31 +860,20 @@ function Inspector(props: {
             </Button>
           </div>
         )}
-        {direct.some((a) => !a.source.comparable) && <Note>“更新”会改用库里的当前版本；暂时无法提示是否有新版本。</Note>}
-      </Group>
-
-      {kind === 'clip' || kind === 'node' ? (
-        <ObjectAppearance kind={kind} />
-      ) : (
-        <DirectOverrides kind={kind} multiple={targets.length > 1} inspect={view.inspect} onRetry={props.onRetry} />
-      )}
-
-      <StyleSources
-        view={view}
-        context={{ branches: props.branches, linesByBranch: state.linesByBranch, applications: index?.byId, model }}
-        canRead={props.canReadSources}
-        onOpen={props.onSourcesOpen}
-        onRetry={props.onRetrySources}
-        onPick={props.onPickSource}
-      />
+      </section>
+      <Tabs label="外观属性" value={tab} options={INSPECTOR_TABS} onChange={setTab}>
+        {page => page === 'basic' ? <>
+          <BasicStyleTab store={props.store} />
+          <StyleSources view={view}
+            context={{ branches: props.branches, linesByBranch: state.linesByBranch, applications: index?.byId, model }}
+            canRead={props.canReadSources} onOpen={props.onSourcesOpen} onRetry={props.onRetrySources} onPick={props.onPickSource} />
+          <SaveAppearanceTemplate key={view.styles?.key} store={props.store} library={props.library} direct={direct} />
+        </> : <Note>{page === 'material' ? '材质参数' : '效果参数'}分页将在下一步接入。</Note>}
+      </Tabs>
     </div>
   );
 }
 
-/**
- * 外观来源（W7 设计 §2.7）：单选行或文本单元时，按属性分组列出解析后的取值和最后来自哪一层。
- * 点来源选中那个目标；只解析静态样式，不含动画和效果的像素。
- */
 function StyleSources(props: {
   view: AppearanceState;
   context: SourceContext;
@@ -898,8 +885,9 @@ function StyleSources(props: {
   const { view, context } = props;
   const open = !!view.sourcesOpen;
   const only = view.targets.length === 1 ? view.targets[0] : undefined;
-  const resolved = view.resolved;
-  const groups = useMemo(() => (resolved?.response ? sourceGroups(resolved.response) : []), [resolved?.response]);
+  const styles = view.styles;
+  const resolved = styles?.resolved;
+  const groups = useMemo(() => (resolved ? sourceGroups(resolved) : []), [resolved]);
   return (
     <Group
       title="外观来源"
@@ -916,13 +904,13 @@ function StyleSources(props: {
       }
     >
       {open &&
-        (!only || (only.kind !== 'line' && only.kind !== 'token') ? (
-          <Note>选中一行或一个文本单元后显示。</Note>
+        (!only ? (
+          <Note>选中一个目标后显示。</Note>
         ) : !props.canRead ? (
           <Note>暂时无法读取外观来源。</Note>
-        ) : resolved?.status === 'error' ? (
-          <ReadError error={resolved.error} onRetry={props.onRetry} />
-        ) : !resolved?.response ? (
+        ) : styles?.status === 'error' ? (
+          <ReadError error={styles.error} onRetry={props.onRetry} />
+        ) : !resolved ? (
           <ProgressBar label="正在读取外观来源" />
         ) : (
           <>
@@ -970,56 +958,6 @@ function ScopeSwitch(props: { includeDescendants: boolean; disabled: boolean; on
       <Switch label="包括里面的句子" checked={props.includeDescendants} disabled={props.disabled} onChange={props.onChange} />
       {!props.includeDescendants && <Note>只作用于容器本身，不影响里面的歌词文字。</Note>}
     </div>
-  );
-}
-
-/** 行、文本单元、来源的本层直接覆盖（GET .../style 的 local，只读）。 */
-function DirectOverrides(props: { kind: AppearanceTarget['kind']; multiple: boolean; inspect: AppearanceState['inspect']; onRetry: () => void }) {
-  const { kind, inspect } = props;
-  const rows = inspect?.response ? overrideRows(inspect.response.local) : [];
-  return (
-    <Group title="本层直接覆盖 · 只读" className="direct-overrides">
-      {kind === 'project' ? (
-        <Note>工程默认是最底层，没有上一层可以覆盖。</Note>
-      ) : props.multiple ? (
-        <Note>选中一个目标时显示。</Note>
-      ) : !inspect ? (
-        <Note>暂时无法读取样式。</Note>
-      ) : inspect.status === 'error' ? (
-        <ReadError error={inspect.error} onRetry={props.onRetry} />
-      ) : !inspect.response ? (
-        <ProgressBar label="正在读取直接覆盖" />
-      ) : rows.length === 0 ? (
-        <Note>没有直接覆盖，外观来自上一层和模板分配。</Note>
-      ) : (
-        <OverrideList rows={rows} />
-      )}
-      {kind !== 'project' && rows.length > 0 && <Note>直接覆盖来自歌词本身（如导入时带入的样式），优先于模板分配，这里只读。</Note>}
-    </Group>
-  );
-}
-
-function ObjectAppearance({ kind }: { kind: 'clip' | 'node' }) {
-  return (
-    <Group title="外观来源" className="direct-overrides">
-      <Note>{kind === 'clip' ? '片段内的歌词按模板分配与上层样式显示。' : '编排节点的外观由模板分配决定。'}</Note>
-    </Group>
-  );
-}
-
-function OverrideList(props: { rows: readonly OverrideRow[] }) {
-  return (
-    <dl className="dl override-list">
-      {props.rows.map((row) => (
-        <div key={row.property} className="override-row">
-          <dt>{row.label}</dt>
-          <dd>
-            {row.swatch && <i className="swatch" style={{ background: row.swatch }} />}
-            {row.text}
-          </dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 

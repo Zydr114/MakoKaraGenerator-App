@@ -737,7 +737,7 @@ export class MakoClient extends Emitter<MakoClientEvents> {
     },
 
     /** 读取目标本层覆写与静态继承。 */
-    style: async (projectSessionId: string, target: StyleTarget, expectedRevision: Revision): Promise<ProjectStyleResponse> => {
+    style: async (projectSessionId: string, target: StyleTarget, expectedRevision: Revision, signal?: AbortSignal): Promise<ProjectStyleResponse> => {
       const { data } = await this.send<ProjectStyleResponse>({
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/style`,
@@ -748,6 +748,7 @@ export class MakoClient extends Emitter<MakoClientEvents> {
             : { expectedRevision, ...target },
         auth: 'access',
         label: 'projects.style',
+        ...(signal ? { signal } : {}),
       });
       this.queue.observeRevision(projectSessionId, data.projectRevision);
       return data;
@@ -779,13 +780,14 @@ export class MakoClient extends Emitter<MakoClientEvents> {
     },
 
     /** 目标的静态样式与逐属性来源，包含模板和本层覆写。 */
-    resolvedStyle: async (projectSessionId: string, expectedRevision: Revision, query: ResolvedStyleQuery): Promise<ProjectResolvedStyleResponse> => {
+    resolvedStyle: async (projectSessionId: string, expectedRevision: Revision, query: ResolvedStyleQuery, signal?: AbortSignal): Promise<ProjectResolvedStyleResponse> => {
       const { data } = await this.send<ProjectResolvedStyleResponse>({
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/resolved-style`,
         query: { expectedRevision, ...query },
         auth: 'access',
         label: 'projects.resolvedStyle',
+        ...(signal ? { signal } : {}),
       });
       this.queue.observeRevision(projectSessionId, data.projectRevision);
       return data;

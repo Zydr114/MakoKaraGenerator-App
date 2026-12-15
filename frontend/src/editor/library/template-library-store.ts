@@ -10,6 +10,7 @@ import {
   type FullTemplateDefinition,
   type ScriptConfigurationDetailResponse,
   type TemplateFullDetailResponse,
+  type TemplateEffectRecipe,
   type TemplateKind,
   type TemplateLibraryCommand,
   type TemplateLibraryCommandResponse,
@@ -365,6 +366,11 @@ export class TemplateLibraryStore {
     }
   }
 
+  /** 从外观页新建个人模板，保留样式库中正在编辑的草稿与选择。 */
+  async create(definition: FullTemplateDefinition): Promise<boolean> {
+    return !!await this.command({ type: 'create', definitionFormat: 'full', definition }, '另存模板失败');
+  }
+
   /** 服务端复制到个人库（来源库按读到的修订固定），成功后选中新模板并返回它的 ID。 */
   async copy(sourceLibraryId: TemplateLibraryId, templateId: string, name: string): Promise<string | undefined> {
     const source = this.state[sourceLibraryId];
@@ -402,6 +408,21 @@ export class TemplateLibraryStore {
 
   summary(libraryId: TemplateLibraryId, templateId: string): TemplateSummary | undefined {
     return this.state[libraryId]?.templates.find((t) => t.templateId === templateId);
+  }
+
+  /** 只返回与工程快照内容哈希相同的配方，已读取过的完整定义也可用于原模板已改名或删除的工程。 */
+  async snapshotRecipes(templateId: string, hash: string): Promise<TemplateEffectRecipe[] | undefined> {
+    for (const detail of this.details.values()) {
+      if (detail.summary.templateId === templateId && detail.summary.templateRevision === hash) return detail.definition.effectRecipes;
+    }
+    await this.load();
+    for (const source of ['builtin', 'personal'] as const) {
+      const summary = this.summary(source, templateId);
+      if (summary?.templateRevision !== hash) continue;
+      const detail = await this.fetchDetail(source, summary);
+      if (detail.summary.templateRevision === hash) return detail.definition.effectRecipes;
+    }
+    return undefined;
   }
 
   /** 个人库命令：带读到的库修订做 CAS；409 时重读两个库。成功后重读列表，选中的模板随之刷新。 */

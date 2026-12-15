@@ -452,7 +452,7 @@ function strokeRow(
  * 描边层列表：每层一块，上面一行是材质（类型与颜色，包材质只写链接），下面是宽度、转角与移动、删除，渐变参数再往下。
  * 包材质只能在最内层，移动会把它换到外圈时按钮停用并写明原因。onOpenMaterial 省略时（已唱描边没有工坊槽）包材质只显示。
  */
-function StrokeLayerList(props: {
+export function StrokeLayerList(props: {
   label: string;
   layers: StyleStroke<FullTemplateMaterial>[];
   onChange: (layers: StyleStroke<FullTemplateMaterial>[]) => void;

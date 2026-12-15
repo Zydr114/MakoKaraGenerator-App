@@ -56,10 +56,6 @@ export function targetKey(target: AppearanceTarget): string {
   }
 }
 
-export function isStyleTarget(target: AppearanceTarget): target is SourceStyleTarget {
-  return target.kind !== 'clip' && target.kind !== 'node';
-}
-
 export function lineTarget(line: EditorLine): SourceStyleTarget {
   return { kind: 'line', branchId: line.branchId, lineId: line.id };
 }

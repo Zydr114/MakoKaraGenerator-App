@@ -1,8 +1,6 @@
 // 六层静态样式的底层读写（合同 1.8.0 起，规范 §6.11）、模板库共用的规范样式形状（§13）与最终静态样式的来源解释（合同 1.37.0，规范 §17.6）。
 // 合同 1.50.0 起样式是两态：未唱（unsung）与已唱（sung，描边、阴影、辉光可跟随未唱），另有擦除边缘（wipe）；
 // 样式读写、模板属性、解析来源与文字标记共用一张 49 项属性路径表（StylePropertyPath）。
-// 用户决定（docs/web-ui-design.md §11）：外观页只做模板分配，不用 styles.* 写命令编辑样式；
-// 这两个命令只声明类型，供合同对照。GET .../style 用来只读显示“直接覆盖”。
 
 import type { Revision } from './int64';
 
@@ -68,7 +66,7 @@ export type StyleTarget =
   | { kind: 'line'; branchId: string; lineId: string }
   | { kind: 'token'; branchId: string; lineId: string; tokenId: string };
 
-/** 属性路径与对应取值，前端不构造，只原样转交。 */
+/** 一项写入或本层覆写，value 的形状由 property 决定。 */
 export interface StyleChange {
   property: StylePropertyPath;
   value: unknown;
@@ -143,7 +141,7 @@ export interface StyleStroke<M = StyleMaterial> {
   join: 'miter' | 'round' | 'bevel';
 }
 
-/** 一侧最多 4 层描边，第 0 层是最内层；包材质只会出现在第 0 层（读取），HTTP 写入只接受纯色与渐变。 */
+/** 一侧最多 4 层描边，第 0 层是最内层；包材质只会出现在第 0 层，写入时必须引用工程内的固定包。 */
 export const MAX_STROKE_LAYERS = 4;
 
 export interface StyleShadow {

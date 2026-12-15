@@ -1,14 +1,10 @@
-import type { LyricBranchSummary, PresetApplication, TemplateLibraryId, TemplateSummary } from '../../protocol';
-import { KIND_TEXT } from '../library/template-library-store';
-import { TemplateThumb } from '../library/TemplateThumb';
-import type { TemplateThumbnails } from '../library/template-thumbnails';
+import type { LyricBranchSummary, PresetApplication } from '../../protocol';
 import type { AppearanceTarget } from '../model/appearance-targets';
 import { inputMappingText } from '../model/branch-inputs';
 import { applicationsOn, countByTemplate, orphanTargetText, scopeText } from '../model/preset-applications';
-import { propertySummary } from '../model/template-groups';
 import { Button } from '../ui/Button';
 import { cls } from '../ui/cls';
-import { Icon } from '../ui/Icon';
+import { Switch } from '../ui/choices';
 import { ProgressBar, Tag } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
 import type { AppearanceState } from './appearance-store';
@@ -19,21 +15,16 @@ export interface ApplicationActions {
   update: (application: PresetApplication) => void;
   /** 能用库里的当前版本更新时返回 undefined，否则返回原因。 */
   updateBlocked: (application: PresetApplication) => string | undefined;
-  /** 分配的模板现在在哪个库里（缩略图、“内置／我的”用）；库还没读到或已经没有时是 undefined。 */
-  entry: (application: PresetApplication) => { libraryId: TemplateLibraryId; revision: string; summary: TemplateSummary } | undefined;
 }
 
-const LIBRARY_TEXT: Record<TemplateLibraryId, string> = { builtin: '内置', personal: '我的' };
-
 /**
- * 检查器的“模板”组（W3 设计 §2.6，G15）：选中目标上的直接分配，一个分配一张卡片（缩略图、名称、用途），停用／启用、更新、移除。
+ * 检查器的“模板”组（W3 设计 §2.6，G15）：选中目标上的直接分配，一个分配一张紧凑卡片，停用／启用、更新、移除。
  * 工程默认另外列出目标已失效的分配和认不出的目标上的分配。
  */
 export function ApplicationsPanel(props: {
   view: AppearanceState;
   targets: readonly AppearanceTarget[];
   branches: readonly LyricBranchSummary[];
-  thumbnails: TemplateThumbnails;
   busy: boolean;
   actions: ApplicationActions;
   onRetry: () => void;
@@ -54,11 +45,11 @@ export function ApplicationsPanel(props: {
       {targets.length > 1 ? (
         <MultiSummary targets={targets.length} applications={direct} busy={props.busy} actions={actions} />
       ) : direct.length === 0 ? (
-        <Note className="no-application">没有直接分配，外观由上一层继承。</Note>
+        null
       ) : (
         <div className="acards">
           {direct.map((app) => (
-            <ApplicationCard key={app.applicationId} application={app} branches={props.branches} thumbnails={props.thumbnails} busy={props.busy} actions={actions} />
+            <ApplicationCard key={app.applicationId} application={app} branches={props.branches} busy={props.busy} actions={actions} />
           ))}
         </div>
       )}
@@ -71,48 +62,23 @@ export function ApplicationsPanel(props: {
 function ApplicationCard(props: {
   application: PresetApplication;
   branches: readonly LyricBranchSummary[];
-  thumbnails: TemplateThumbnails;
   busy: boolean;
   actions: ApplicationActions;
 }) {
   const { application: app, actions } = props;
   const blocked = actions.updateBlocked(app);
-  const entry = actions.entry(app);
   const newVersion = app.source.comparable && app.source.newVersionAvailable === true;
-  const effects = app.snapshot.hasEffectRecipes || app.snapshot.hasPackageMaterials;
   const scope = scopeText(app);
   return (
     <div className={cls('acard', 'application-row', !app.enabled && 'disabled')} data-application-id={app.applicationId}>
-      <span className="athumb" title={entry ? '样式库里这个模板的试样' : undefined}>
-        {entry ? (
-          <TemplateThumb thumbnails={props.thumbnails} libraryId={entry.libraryId} libraryRevision={entry.revision} summary={entry.summary} />
-        ) : (
-          <Icon name="style" />
-        )}
-      </span>
       <div className="ainfo">
         <b className="application-name">{app.snapshot.name}</b>
-        <span className="small">
-          {entry ? `${LIBRARY_TEXT[entry.libraryId]}，` : ''}
-          {KIND_TEXT[app.snapshot.kind]}
-          {effects ? '，含效果' : ''}
-        </span>
-        <span className="small faint">
-          {propertySummary(app.snapshot.kind, app.snapshot.properties)}
-          {scope ? ` · ${scope}` : ''}
-        </span>
-        {(!app.enabled || newVersion) && (
-          <span className="atags">
-            {!app.enabled && <Tag>已停用</Tag>}
-            {newVersion && <Tag tone="accent">库里有新版本</Tag>}
-          </span>
-        )}
+        {scope && <small>{scope}</small>}
       </div>
+      <Switch label="启用" checked={app.enabled} disabled={props.busy} onChange={enabled => actions.setEnabled(app, enabled)} />
+      {newVersion && <Tag tone="accent">库里有新版本</Tag>}
       {Object.keys(app.branchInputs).length > 0 && <span className="small application-inputs">读取：{inputMappingText(app.branchInputs, props.branches)}</span>}
       <div className="aacts">
-        <Button variant="ghost" size="sm" icon={app.enabled ? 'visibility_off' : 'visibility'} isDisabled={props.busy} onPress={() => actions.setEnabled(app, !app.enabled)}>
-          {app.enabled ? '停用' : '启用'}
-        </Button>
         <span className="tool-wrap" title={blocked ?? '改用库里这个模板的当前版本'}>
           <Button variant="ghost" size="sm" icon="update" isDisabled={props.busy || !!blocked} onPress={() => actions.update(app)}>
             更新
@@ -129,7 +95,7 @@ function ApplicationCard(props: {
 
 function MultiSummary(props: { targets: number; applications: readonly PresetApplication[]; busy: boolean; actions: ApplicationActions }) {
   const { applications } = props;
-  if (applications.length === 0) return <Note>选中的 {props.targets} 个目标都没有直接分配。</Note>;
+  if (applications.length === 0) return null;
   const counts = countByTemplate(applications);
   return (
     <div className="application-summary">

@@ -100,7 +100,7 @@ function compareMagnitude(x: Decimal, y: Decimal): -1 | 0 | 1 {
   return dx === dy ? 0 : dx < dy ? -1 : 1;
 }
 
-function deepEqual(a: unknown, b: unknown): boolean {
+export function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;

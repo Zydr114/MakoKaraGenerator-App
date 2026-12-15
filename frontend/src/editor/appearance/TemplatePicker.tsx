@@ -10,6 +10,7 @@ import { BRANCH_ROLE_TEXT } from '../model/branches';
 import { propertySummary } from '../model/template-groups';
 import { formatTime } from '../model/time';
 import { cls } from '../ui/cls';
+import { Switch } from '../ui/choices';
 import { Select, TextField } from '../ui/fields';
 import { FormDialog } from '../ui/FormDialog';
 import { useObjectUrl, useObservable } from '../ui/hooks';
@@ -49,6 +50,8 @@ export function TemplatePicker(props: {
   open: boolean;
   /** 目标在试样选项里的键：按它判断模板适不适用。 */
   targetKind: SampleTargetKey;
+  nodeScope: boolean | undefined;
+  onNodeScope: (include: boolean) => void;
   /** “2 行”“这个容器”。 */
   countText: string;
   targetPath: string;
@@ -114,7 +117,7 @@ export function TemplatePicker(props: {
   const { canTrial, onTrial, onEndTrial } = props;
   const trialKey =
     props.open && canTrial && chosen && chosenList && !blocked && inputsReady
-      ? `${choice!.libraryId}|${chosenList.revision}|${chosen.templateId}|${chosen.templateRevision}|${JSON.stringify(branchInputs ?? {})}`
+      ? `${choice!.libraryId}|${chosenList.revision}|${chosen.templateId}|${chosen.templateRevision}|${JSON.stringify(branchInputs ?? {})}|${props.nodeScope ?? ''}`
       : undefined;
   useEffect(() => {
     if (!trialKey || !choice || !chosen || !chosenList) {
@@ -198,6 +201,8 @@ export function TemplatePicker(props: {
         </div>
       }
     >
+      {props.nodeScope !== undefined && <Switch label="包括里面的句子" checked={props.nodeScope}
+        disabled={props.busy} onChange={props.onNodeScope} />}
       <div className="ptools">
         <TextField label="搜索模板" labelPlacement="none" icon="search" placeholder="搜索模板" value={query} onChange={setQuery} onEscape={() => setQuery('')} />
         <Select label="用途" labelPlacement="none" value={kind} options={KIND_OPTIONS} onChange={setKind} className="picker-kind" />

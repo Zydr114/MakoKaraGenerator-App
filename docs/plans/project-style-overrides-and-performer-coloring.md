@@ -1,7 +1,7 @@
-# 工程级样式覆写、演唱者分色与 Mako Style Expression 开发计划（草案）
+# 工程级样式覆写、演唱者分色与 Mako Style Expression 开发计划
 
-> **状态**：草案（Draft，待评审细化后拆分支落地）  
-> **开发基线**：`main` @ `v0.123.0`（`Project.CurrentSchemaVersion = 36`，`LyricsDocument.CurrentSchemaVersion = 21`）
+> **状态**：阶段 A 已完成并通过验证（分支 `feat/project-style-overrides`，待合入 `main`）；阶段 B 技术设计已评审定稿（分支 `feat/performer-coloring-expressions`，待启动实现）  
+> **开发基线**：`main` @ `v0.123.0`（阶段 A 已落地 `Project.CurrentSchemaVersion = 37`、Contract `1.70.0`；`LyricsDocument.CurrentSchemaVersion = 21`、`StyleTemplateLibrary.CurrentSchemaVersion = 10`）
 
 ---
 
@@ -135,86 +135,128 @@ flowchart TD
 
 ## 4. 阶段 B：演唱者分色与 Mako Style Expression
 
-### 4.1 演唱者领域模型与歌词页标注
+### 4.1 演唱者领域模型与歌词页弹出面板标注
 
 1. **工程级演唱者表（Core `Project`）**：
    - 新增不可变集合 `Project.Performers: ImmutableArray<PerformerDefinition>`，每项包含：
      - `Id`（稳定字符串 ID）
      - `Name`（显示名称，非空）
      - `Color`（`RgbaColor`，单色 RGB/RGBA 代表色）
-   - 合唱沿用最简模型：同时标注多个演唱者即返回多色数组 `[A.Color, B.Color, ...]`；若用户希望为“AB 合唱”指定独立单色 C，直接新建一个“合唱/AB”演唱者定义并设色 C 即可。
-2. **歌词多层继承标注（Core `LyricsDocument`）**：
-   - 为 `LyricBranch`、`LyricLine`、`LyricToken` 分别新增可选的 `ImmutableArray<string> PerformerIds`（默认空数组表示继承上一层；若需要“显式清空为无演唱者”，预留可空或显式空集合区分 `未设置(继承)` 与 `显式空(无演唱者)`）。
+   - 列表顺序即 UI 展示与快捷编号顺序（`1..9`）；合唱沿用最简模型：同时标注多个演唱者即返回多色数组 `[A.Color, B.Color, ...]`；若用户希望为“AB 合唱”指定独立单色 C，直接新建一个“合唱/AB”演唱者定义并设色 C 即可。
+2. **歌词三态多层继承标注（Core `LyricsDocument`）**：
+   - 为 `LyricBranch`、`LyricLine`、`LyricToken` 分别新增三态字段 `ImmutableArray<string>? PerformerIds`（持久化严格区分三态）：
+     - `null`（缺省）：继承上一层；
+     - `[]`（显式空数组）：显式无演唱者，阻断上层继承（例如整句标了歌手 A，但句中某个语气词/和声不归属任何歌手）；
+     - `["p1", ...]`：显式指定单人或多人合唱（保持去重且保留顺序）。
    - 有效演唱者解析规则：
      ```text
-     Token.PerformerIds (若已显式设置)
-       ?? Line.PerformerIds (若已显式设置)
-       ?? Branch.PerformerIds (若已显式设置)
+     Token.PerformerIds (若非 null)
+       ?? Line.PerformerIds (若非 null)
+       ?? Branch.PerformerIds (若非 null)
        ?? []
      ```
    - 根据解析出的 `PerformerIds` 顺序映射 `Project.Performers` 得到 `performer.colors: ImmutableArray<RgbaColor>`；若引用了已删除的 `PerformerId`，`ProjectValidator` 报告 Warning，运行时跳过该失效 ID 温和降级。
    - 递增 `LyricsDocument.CurrentSchemaVersion`（`21 → 22`）与 `Project.CurrentSchemaVersion`（`37 → 38`）。
-3. **命令与歌词页交互（Contracts & Frontend Lyrics）**：
+3. **命令与歌词页交互（Contracts & Frontend Lyrics，仅在歌词页提供）**：
    - 新增工程命令：
      - 演唱者表维护：`performers.add` / `performers.update`（改名/改色）/ `performers.reorder` / `performers.remove`；
-     - 歌词标注：`lyrics.setPerformers`（支持批量 `branch / line / token` 设置演唱者 ID 列表或恢复继承，支持 Undo/Redo）。
-   - **歌词页 UI**：
-     - 工具栏/侧栏提供紧凑的“演唱者”管理入口（添加歌手、改名、取色，显示色点图例）；
-     - 选中单行、多行或单个/多个 Token 时，可在工具栏或内联气泡快速勾选演唱者（支持多选合唱、一键恢复继承）；行列表与时间轴/词块上以极轻的色点/色条反馈演唱者归属，不影响原有打轴效率。
+     - 歌词标注：`lyrics.setPerformers`（单条原子命令支持 `targets: Array<Branch | Line | Token>`，上限 1000，支持 `set` / `add` / `remove` / `toggle` / `inherit` / `clear` 模式，一次多选操作仅产生一条 Undo 历史）。
+   - **统一弹出面板 `PerformersPopover`（参照 `PhoneticsPopover` 风格，不新增重型侧栏/抽屉）**：
+     - 挂载在 `LyricsToolbar`（`打轴设置` 旁），采用 React Aria `DialogTrigger + Popover + AriaDialog`；
+     - **作用范围 `Segmented`**：自动感知当前选中上下文，在 `已选 N 词元` / `已选 N 行` / `当前行` / `整个来源（分支默认）` 间切换；
+     - **一体化管理与分配**：列表内直接展示演唱者序号、可点击取色圆点（复用 `ColorPickerPopover`）、行内改名、多选勾选框（支持合唱多选与混合态展示）、上下排序与删除；底部提供一行式快速新增（输入名 + 自动区分色 + 回车即增）以及 `应用所选` / `恢复继承` / `设为无演唱者` 动作按钮。
+   - **多选打通与多入口复用**：
+     - 将 `LinePane` 局部多选状态 `marked: ReadonlySet<string>` 提升至 `Workspace`，保持左栏 `GridList` 既有 `Ctrl/⌘` 加选、`Shift` 连选、`checklist` 多选模式与 `Ctrl+A` 全选，并联动 `Timeline`（`AcousticStage` 高亮与 `additive` 点击）、`LyricsStageCanvas` 及 `LinePane` 右键菜单；
+     - `LyricsStageCanvas` 在 `edit` 模式现有同行拖选 / `Shift+Click` 连续范围基础上，补齐同行 `Ctrl/⌘+Click` 非连续词元多选；
+     - 在 `.bulk-bar`、`.stage-float-bar` 与行首 `.stage-line-gutter` 色点直接复用轻量化 `PerformersPopover` 入口；
+     - 补充无冲突数字快捷键作为进阶提速（`timing`/`edit` 模式下 `1–9` 均空闲）：`1–9` 替换、`Shift+1–9` 追加/取消合唱、`0` 恢复继承。
+   - **零冲突视觉反馈落位**：
+     - `LineList`：`.ll-n` 行号与 `.ll-body` 之间绘制小色点（合唱并排/拼环），避开最左 3px 编辑条与右侧时间状态图标；
+     - `LyricsStageCanvas`：行级放在 `.stage-line-gutter`（继承态以半透明/空心环区分本层显式设置）；词元级仅在显式标注或与行不同时于 `.stage-tok` **顶边**绘制 2.5px 圆角细色条，完全避开已被选中态/未注音占用的底边与 `.st-dots`；
+     - `AcousticStage`：行顶条左侧 3px 色块 + Token 胶囊顶边 2px 细色条。
 
-### 4.2 Mako Style Expression 语言与手写 AST 引擎（Core）
+### 4.2 Mako Style Expression 语言、手写 AST 引擎与样式桥接（Core & Rendering）
 
-1. **槽位挂载方案（路线 1：结构化外壳 + 表达式槽位）**：
-   - **单色值槽位**（纯色填充、描边纯色、阴影色、辉光色、扫字线高亮色）：支持 `Static(RgbaColor)` 或 `Expression(StyleExpression)`（静态类型约束为产出 `Color`）。
-   - **渐变色标槽位**（渐变填充、渐变描边、渐变阴影）：保留 `GradientSpec` 现有的结构化字段（`Kind`、`AngleDegrees`、`CenterX/Y`、`RadiusX/Y`、`CoordinateSpace`、`ColorSpace`、`HuePath`），仅将色标源升级为 `Static(ImmutableArray<GradientStop>)` 或 `Expression(StyleExpression)`（静态类型约束为产出 `Stop[]`）。
-   - 当色标表达式在某目标上求值结果退化为单一颜色（例如单人演唱 `hardStops([#FF66AA])`）时，可产出合法的两端同色色标 `[0: c, 1: c]`，并在最终投影阶段按需优化为 `Solid(c)`。
+1. **严格限权的槽位挂载方案（MSE 只控制颜色/色标，绝不越权几何/方向/坐标）**：
+   - **单色值槽位（产出 `Color`）**：
+     - `MaterialSpec`：保留 `Solid(RgbaColor)`、`Gradient(GradientSpec)`、`PackageMaterial(...)`，新增判别分支 **`ColorExpression(StyleExpression Expression)`**（服务于 `Unsung.Fill`、`Sung.Fill`、`Unsung.Strokes[i]`、`Sung.Strokes[i]`）；
+     - `ShadowSpec`、`GlowSpec`、`WipeHighlightSpec`（及对应 `Override`）：各自新增伴生可选字段 **`StyleExpression? ColorExpression`**，与静态 `Color` 明确互斥（写入固定色清空表达式，写入表达式标记动态），方向/距离/模糊/外扩/混合方式等几何参数完全保持结构化不受 MSE 干预。
+   - **渐变色标槽位（产出 `Stop[]`）**：
+     - `GradientSpec`（统一覆盖 `MaterialSpec.Gradient` 与 `ShadowSpec.Gradient`）：完整保留 `Kind`、`AngleDegrees`、`CenterX/Y`、`RadiusX/Y`、`CoordinateSpace`、`ColorSpace`、`HuePath` 全部几何与插值空间字段，仅新增与静态 `Stops` 互斥的 **`StyleExpression? StopsExpression`**（设置时静态 `Stops` 必须为空，由 `IsValid` 与序列化器严格校验）。
 2. **手写递归下降 AST（`MakoKaraGenerator.Core.StyleExpressions`）**：
-   - 管线：`Lexer → Recursive-Descent Parser → Static TypeChecker & BudgetValidator → Pure Evaluator`。
-   - **安全与确定性预算**：纯函数无副作用、无循环、无可变状态、无 I/O；强制限制源码长度（如 `<= 2048` 字符）、AST 节点数（如 `<= 128`）、嵌套深度（如 `<= 16`）、求值输出色标数（`<= StyleEditingLimits.MaxStops = 256`）。
-   - **静态类型系统**：`Color`、`Color[]`、`Stop[]`、`Number`、`Bool`。
+   - 管线：`Lexer (ReadOnlySpan<char>) → Recursive-Descent Parser → Static TypeChecker & BudgetValidator → Pure Evaluator`。
+   - **安全与确定性预算**：纯函数无副作用、无循环、无可变状态、无 I/O；强制限制源码长度 `<= 2048` 字符、AST 节点数 `<= 128`、嵌套深度 `<= 16`、求值输出色标数 `<= StyleEditingLimits.MaxStops (256)`。
+   - **强静态类型系统（6 种类型，编译期强制 `??` 回退）**：
+     - `Color`（非空 sRGB 颜色；单色槽位唯一合法返回类型）
+     - `Color?`（可空颜色，如 `performer.color`、`first`、`last`、`at`、`mixAll`；**禁止直接作为槽位返回值或传入色彩函数，必须经 `??` 折叠为 `Color`**）
+     - `Color[]`（可能为空的颜色列表，如 `performer.colors`、`[]`）
+     - `Color[+]`（**非空颜色列表**，如 `[#FF66AA]` 或 `Color[] ?? Color[+]`；**`hardStops`、`softStops`、`bandStops` 强制要求 `Color[+]`**，未写 `?? [#...]` 回退色将在静态校验阶段直接报错）
+     - `Stop[]`（合法渐变色标序列；色标槽位唯一合法返回类型）
+     - `Number`（有限 `double`，拒绝 NaN/Infinity）、`Bool`
    - **上下文只读绑定**：
      - `performer.colors`: `Color[]`（当前目标解析出的演唱者颜色数组，未标注时为 `[]`）
-     - `performer.color`: `Color?`（首个演唱者颜色，无标注时为空）
+     - `performer.color`: `Color?`（首个演唱者颜色，未标注时为空）
      - `performer.count`: `Number`（当前目标演唱者数量）
-   - **核心语法**：
-     - 颜色字面量：`#RGB`、`#RGBA`、`#RRGGBB`、`#RRGGBBAA`
-     - 数字/布尔/数组字面量：`[c1, c2]`
-     - 运算符：`??`（空值或空数组回退，如 `performer.colors ?? [#FF66AA]`、`performer.color ?? #FFFFFF`）、三元 `? :`、比较 `== != < <= > >=`、逻辑 `&& || !`、算术 `+ - * /`、可选管道 `|>`（如 `performer.colors |> hueShift(20) |> hardStops()`）
-   - **内置纯函数（色彩变换默认基于 OKLCH 感知均匀空间，并支持对 `Color` 与 `Color[]` 自动向量化广播）**：
-     - 色标构造：`hardStops(colors)`、`softStops(colors)`（平滑均分）、`stops(offset, color, ...)`
-     - 色彩变换：`hueShift(c, deg)`、`lighten(c, amount)`、`darken(c, amount)`、`saturate(c, amount)`、`desaturate(c, amount)`、`alpha(c, a)`、`mix(c1, c2, t)`、`mixAll(colors)`、`contrastColor(c, dark, light)`
-     - 集合辅助：`first(colors)`、`last(colors)`、`at(colors, index)`、`reverse(colors)`、`concat(a, b)`
-3. **求值集成与缓存**：
-   - `PresetStyleResolver` 构造时接收工程 `Performers`，按 `(lineId, tokenId, clipId, nodePath)` 缓存求值后的纯静态 `LyricStyle`；同一不可变 `ProjectSnapshot` 内每个 `(line, token)` 仅求值一次，60fps 播放与导出零额外表达式开销。
-   - 模板保存、工程命令提交与 `ProjectValidator` 均执行静态语法与类型校验，返回带行列/字符偏移的精确错误信息。
+   - **核心语法与运算符优先级（从低到高）**：
+     - 字面量：颜色 `#RGB` / `#RGBA` / `#RRGGBB` / `#RRGGBBAA`、数字与百分比字面量（如 `15% == 0.15`）、布尔 `true` / `false`、颜色数组 `[c1, c2]` / `[]`；
+     - 运算符：`? :` → `||` → `&&` → `== !=` → `< <= > >=` → `??`（`Color? ?? Color -> Color`、`Color[] ?? Color[+] -> Color[+]`）→ `|>`（左结合管道语法糖，Parser 阶段脱糖为右侧函数调用的第 1 个参数，如 `(performer.colors ?? [#FF66AA]) |> hueShift(15) |> hardStops()`）→ `+ -` → `* /` → `! -`（一元）。
+   - **OKLCH 感知均匀色彩内核与内置纯函数**：
+     - 在 Core 新增零依赖纯数学 `OklchColor`（sRGB ↔ Linear RGB ↔ OKLab ↔ OKLCH + sRGB 色域最大 Chroma 二分裁剪），并**同步补齐 `GradientSampler` 中早已预留的 `GradientColorSpace.Oklch` 采样能力**；
+     - **明度与彩度按剩余空间比例插值**（`t` 夹取到 `[0, 1]`）：
+       - `lighten(c, t)`：$L' = L + (1 - L) \cdot t$
+       - `darken(c, t)`：$L' = L \cdot (1 - t)$
+       - `saturate(c, t)`：$C' = C + (C_{\max}(L, H) - C) \cdot t$（向当前 `(L, H)` 下 sRGB 色域边界最大可用彩度插值，不溢出色域）
+       - `desaturate(c, t)`：$C' = C \cdot (1 - t)$
+     - **完整内置纯函数表**（色彩变换函数均自动支持 `Color`、`Color[]`、`Color[+]` 向量化广播并保留非空性）：
+       - 色标构造：`hardStops(colors: Color[+])`、`softStops(colors: Color[+])`、`bandStops(colors: Color[+], feather: Number)`、`stops(o1, c1, o2, c2, ...)`
+       - 色彩变换：`hueShift(c, deg)`、`lighten(c, t)`、`darken(c, t)`、`setLightness(c, l)`、`saturate(c, t)`、`desaturate(c, t)`、`alpha(c, a)`、`scaleAlpha(c, factor)`、`mix(c1, c2, t)`、`mixAll(colors)`（OKLab 均值混合，`Color[] -> Color?` / `Color[+] -> Color`）、`contrastColor(c, dark, light)`、`luminance(c)`
+       - 集合与数值：`first(colors)`、`last(colors)`、`at(colors, index)`、`reverse(colors)`、`take(colors, n)`、`concat(a, b)`、`clamp(x, min, max)`、`lerp(a, b, t)`
+3. **求值集成、全同折叠、缓存与 Worker 快照同步**：
+   - `StyleExpression` 在构造/反序列化时一次性完成词法、语法、静态类型与预算校验并缓存不可变 `CompiledStyleExpression`；
+   - `PresetStyleResolver` 构造接收工程 `Performers`，先完成阶段 A 全部层级合并，再按 `(branch, line, token)` 解析 `PerformerColors`，若胜出样式 `ContainsExpressions == true` 则一次性静态求值，并缓存至已有 `_lyricsMemo`（同一不可变 `ProjectSnapshot` 内每个 `(line, token, clip, path)` 仅求值一次，60fps 播放与导出零额外表达式开销）；
+   - **进入 Skia 前精确全同折叠**：当 `StopsExpression` 求值产生的所有色标 `RgbaColor`（含 R/G/B/A）精确相等（数学上完全等价于纯色 `c`）时，`MaterialSpec.Gradient` 自动折叠为 `MaterialSpec.Solid(c)`，`ShadowSpec` 清空 `Gradient` 写回 `Color = c`，避免创建多余的 `SKShader`；
+   - `PresetStyleResolver.RequiresProjection` 纳入任意层含表达式的条件，确保经 `PresetSceneStyleProjection.ApplyLines` 输出给 `SkiaSceneGeometry` / `SkiaRenderPipeline`、`StaticStyleProjection.CreateBaseline` 及 `LeadInStyleResolver` 的样式 100% 为纯静态 `LyricStyle`；
+   - **Worker 跨进程快照同步**：同步更新 `ProjectSnapshot`、`StaticProjectSnapshotCodec`、`ProjectSnapshotSourceProject`、`SnapshotJsonContract`（含 `PackageMaterialSpecConverter`）与 `SnapshotPresetApplicationsSourceCodec` 的反射白名单与编解码器；
+   - **模板库与 `.mktpl` 版本化**：递增 `StyleTemplateLibrary.CurrentSchemaVersion`（`10 → 11`），并在 `TemplateLibraryCoordinator` 拆分清晰的 `TemplateVersionMismatch` 错误码，确保旧版或跨版本导入 `.mktpl` 时给出明确版本提示而不静默丢失表达式。
 
-### 4.3 向 `.mkfx` 开放单向只读演唱者分色 API（SDK v2 兼容）
+### 4.3 向 `.mkfx` 开放单向只读演唱者色与色彩辅助 API（SDK v2 兼容）
 
 1. **二进制兼容扩展（`MakoKaraGenerator.Scripting.Abstractions`）**：
-   - 新增只读值类型：`PerformerId`（强类型稳定 ID）与 `SourcePerformer(PerformerId Id, string Name, ColorRgba Color)`。
-   - 沿用 `SourceRuby.Segments` 的兼容模式，在 `SourceBranch`、`SourceLine`、`SourceToken` 上保留原有主构造函数签名不变，仅新增带默认值 `= []` 的只读 `init` 属性：
+   - 新增只读值类型：`PerformerId`（沿用 `BranchId` 强类型范式）与 `SourcePerformer(PerformerId Id, string Name, ColorRgba Color, int SourceOrder)`；
+   - 沿用 `SourceRuby.Segments` 的兼容模式，在 `SourceBranch`、`SourceLine`、`SourceToken` 上保留原有主构造函数签名不变，追加带默认值的只读 `init` 属性与便捷属性：
      - `public ImmutableArray<PerformerId> PerformerIds { get; init; } = [];`
      - `public ImmutableArray<ColorRgba> PerformerColors { get; init; } = [];`
-   - 在 `ContentCatalog` 上保留原有 4 参构造函数不变，新增：
-     - `public ImmutableArray<SourcePerformer> Performers { get; init; } = [];`
-     - 便捷查询：`TryGetPerformer(PerformerId, out SourcePerformer?)`、`GetPerformerColors(TokenId)`、`GetPerformerColors(LineId)`。
-2. **单向投影（`MakoKaraGenerator.Scripting`）**：
-   - `ContentProjection` 将已继承解析的演唱者 ID 与 `ColorRgba` 列表填充进 `ContentCatalog`。
-   - `.mkfx` 脚本可直接读取 `context.Content.GetToken(id).PerformerColors` 生成随演唱者变化的粒子/光效/装饰颜色；`.mkfx` 侧不暴露、不接收任何样式表达式对象，旧 `.mkfx` 包无需重新编译即可继续运行。
+     - `public bool HasExplicitPerformers { get; init; }`
+     - 便捷只读属性：`HasPerformers`、`IsChorus`（`PerformerIds.Length > 1`）
+   - `ContentCatalog` 保留原有 4 参构造函数不变，新增 5 参重载接收 `ImmutableArray<SourcePerformer> performers`（纳入 `Validate()` 与内部字典索引），公开：
+     - `Performers`、`GetPerformer(PerformerId)`、`TryGetPerformer(PerformerId, out SourcePerformer?)`
+     - `GetPerformerColors(TokenId / LineId / BranchId)`、`GetPerformerIds(TokenId / LineId / BranchId)`
+     - 反向与交接查询（全返回 `ImmutableArray`，零 LINQ 分配）：`FindLinesByPerformer(PerformerId)`、`FindTokensByPerformer(PerformerId)`、`HasPerformer(LineId / TokenId, PerformerId)`、`SamePerformers(LineId a, LineId b)`、`SamePerformers(TokenId a, TokenId b)`
+   - 在 `TextFrame` 与 `VisualFrame` 补齐 `public ContentCatalog Content => Source.Content;` 快捷属性，使 `Declare` / `Evaluate` / `EvaluateVisuals` 三阶段均可一致直接访问。
+2. **零分配调色板与基础色彩辅助工具**：
+   - 新增 `PerformerPalette` 静态辅助类：`PrimaryOr(colors, fallback)`、`Pick(colors, index, fallback)`、`Sample(colors, t, fallback)`、`Blend(colors, fallback)`（OKLab 均匀混合）；
+   - `GradientValue` 新增快捷工厂：`HardStops(colors, ...)`、`SoftStops(colors, ...)`（自动等分并兼容单色）；
+   - `ColorRgba` 补齐常量（`White`、`Black`、`Transparent`）与常用纯函数（`WithAlpha`、`ScaleAlpha`、`Lerp`、`MixOklch`、`ShiftHue`、`AdjustLightness`、`AdjustChroma`、`ContrastColor`）。
+3. **单向投影与编译器纯度白名单同步（`Scripting` & `Scripting.Compiler`）**：
+   - `ContentProjection` 将已继承解析的演唱者 ID、颜色与 `HasExplicitPerformers` 填充进 `ContentCatalog`；内联前奏合成 `SourceToken`（`__mako_leadin__/...`）自动继承目标行的解析演唱者；
+   - `.mkfx` 侧不暴露、不接收任何样式表达式对象，旧 `.mkfx` 包无需重新编译即可继续运行；
+   - 将 `PerformerId`、`SourcePerformer`、`PerformerPalette` 等全部新增类型显式登记到 `ScriptV2PurityAnalyzer.IsSdkValue` 白名单，递增 `ScriptCompilationIdentity.V2AnalysisRules`（`sdk2-purity-6 → sdk2-purity-7`），并同步更新 `docs/style-reference/script-sdk-v2.md`。
 
-### 4.4 前端预设 + 可选 `fx` 轻量表达式编辑器（Library & Appearance）
+### 4.4 前端预设 + 可选 `fx` 轻量表达式编辑器与工坊模拟预览（Library & Appearance）
 
-1. **零代码默认预设（普通用户主路径）**：
-   - 样式库模板编辑器与外观页“基础样式”覆写共用同一套颜色/渐变编辑组件；
-   - 默认提供直观模式切换：
-     - 颜色位：`固定颜色` / `跟随演唱者（单色 + 默认回退色）`
-     - 渐变色标位：`手动色标` / `演唱者硬边渐变（+ 默认回退色）` / `演唱者柔和渐变（+ 默认回退色）`
-   - 预设选择后由前端直接映射为规范的 Mako Style Expression 文本存储，普通用户全程不接触代码语法。
-2. **可选 `fx` 轻量表达式模式**：
-   - 在颜色/渐变控件旁提供小巧的 `fx` 开关按钮；点击后原地展开轻量表达式编辑区（复用前端已有的 **CodeMirror 6**，配置轻量语法高亮、函数与 `performer.*` 补全、静态语法/类型即时校验提示）。
-   - 编辑区底部内嵌**即时多情境预览条**：实时展示 `无标注 / 1人 / 2人合唱 / 3人合唱` 四种情况下的求值色块/渐变条，所见即所得。
+1. **零代码默认预设（复用既有共用控件）**：
+   - 升级外观页与样式库当前共用的 `ColorField`、`StaticMaterialValue`、`GradientFields`、`StrokeLayerList`：
+     - 单色位：`固定颜色` / `跟随演唱者（单色 + 回退色）`
+     - 渐变色标位：`手动色标` / `演唱者硬边渐变（+ 回退色）` / `演唱者柔和渐变（+ 回退色）`（渐变几何/角度/坐标/插值空间控件保持独立不变）
+   - 预设选择后直接映射为规范 MSE 文本存储（如 `performer.color ?? #RRGGBBAA`、`hardStops(performer.colors ?? [#RRGGBBAA])`），并在重新打开时识别规范形式反向回显为预设态。
+2. **可选 `fx` 轻量表达式编辑器（CodeMirror 6 + 后端单一真值源求值）**：
+   - 在颜色/渐变控件旁提供小巧的 `fx` 开关按钮，点击原地展开懒加载紧凑组件 `StyleExpressionEditor.tsx`（复用现有 CodeMirror 6 主题与 `--mk-code-*` 令牌，关闭行号/装订线，支持 1~4 行自适应高度）；
+   - 补装 `@codemirror/autocomplete`，结合 `@codemirror/language`（`StreamLanguage` 高亮 + 颜色字面量迷你色块）与 `@codemirror/lint`（精确行列诊断标红）提供 `performer.*` 与函数签名补全；
+   - **后端单一真值源校验预览（选项 A）**：后端新增轻量无状态接口 `POST /api/v1/style-expressions/evaluate`（前端 50~80ms 防抖调用），统一返回静态语法/类型/预算诊断及 `无标注 / 1人 / 2人合唱 / 3人合唱` 4 情境预览求值结果，保证与渲染引擎零算法漂移；
+   - 外观页 `GET /style` 返回原始定义（含表达式）供编辑，`GET /resolved-style` 返回带当前目标真实演唱者求值后的最终静态色与表达式来源标记。
 3. **样式库工坊（Workshop）模拟演唱者预览**：
-   - 样式库独立于具体工程，在工坊试样画布控制栏新增轻量的“模拟演唱者”切换器（`无标注` / `单人` / `双人合唱` / `三人合唱` + 可临时调整的示例色），模板作者可即时在真实卡拉 OK 试样上验收表达式与 `.mkfx` 联动效果。
+   - 扩展 `TemplatePreviewSessionRequest`、`GpuPreviewTemplateSourceDto` 与 `TemplateSampleScene.Workshop.cs`，新增可选 `simulatedPerformers` 参数（支持 `none` / `solo` / `duet` / `trio` 及自定义示例色）；
+   - 在样式库 `SampleView` 控制栏新增轻量“模拟演唱者”切换器，依托既有 `WorkshopStreamController` 的 `PUT /gpu-preview-streams/{id}/source` 原地热更新，60fps 实时验收表达式与 `.mkfx` 联动效果。
 
 ---
 
@@ -235,20 +277,28 @@ flowchart TD
 
 | 步骤 | 范围 | 核心交付 | 必跑验证 |
 | :--- | :--- | :--- | :--- |
-| **B-1** | Core StyleExpressions | 手写 Mako Style Expression Lexer / Parser / TypeChecker / OKLCH Pure Evaluator 及完整单元测试（含边界与恶意预算测试） | `dotnet build` + `Core.Tests` |
-| **B-2** | Core + Persistence + Rendering | `Project.Performers`、`Branch/Line/Token.PerformerIds` 继承、颜色/色标表达式槽位接入 `PresetStyleResolver` 与 `PresetSceneStyleProjection`、Schema 更新（Lyrics `v22` / Project `v38`） | `Core.Tests` + `Rendering.Tests` |
-| **B-3** | Scripting.Abstractions + Scripting | 二进制兼容的 `SourcePerformer` / `PerformerColors` 只读 API、`ContentProjection` 投影与旧包兼容回归测试 | `Scripting` / `Worker` / `Hosting` 测试 |
-| **B-4** | Contracts + Hosting + Workshop | 演唱者 CRUD & 歌词标注命令、样式/模板表达式 DTO、工坊模拟演唱者试样接口、API 合同冻结与前端协议同步 | 后端全量测试 + `freeze.py --check` + `validate.py` + `contract.test.ts` |
-| **B-5** | Frontend Lyrics + Library + Appearance | 歌词页演唱者管理与打标 UI；样式库与外观页共享的演唱者预设 + 可选 CodeMirror 6 `fx` 表达式编辑器 + 即时色条预览；工坊模拟演唱者切换器 | 前端全量校验 + `pnpm run test:root` + 桌面端全链路验收 |
+| **B-1** | Core StyleExpressions & OKLCH | `OklchColor` 色彩内核（兼补齐 `GradientSampler` 的 `Oklch` 采样）；手写 MSE Lexer / Parser（含 `\|>`、百分比字面量）/ TypeChecker（6 类型含 `Color?` 与 `Color[+]` 强制 `??` 回退）/ 剩余空间插值 Pure Evaluator 及边界与预算单测 | `dotnet build` + `Core.Tests` |
+| **B-2** | Core + Persistence + Rendering + Worker Snapshot | `Project.Performers`、三态 `Branch/Line/Token.PerformerIds` 继承；`MaterialSpec.ColorExpression`、`GradientSpec.StopsExpression` 与 `Shadow/Glow/WipeHighlight.ColorExpression` 桥接 `PresetStyleResolver`（含全同色标折叠纯色）与 `PresetSceneStyleProjection`；Worker 快照编解码守卫同步；Schema 更新（Lyrics `v22` / Project `v38` / TemplateLibrary `v11`） | `Core.Tests` + `Rendering.Tests` + Worker 快照回归测试 |
+| **B-3** | Scripting.Abstractions + Scripting + Compiler | 二进制兼容的 `PerformerId` / `SourcePerformer` / `PerformerIds` / `PerformerColors` / `ContentCatalog` 5 参重载与反向/换人查询、`TextFrame`/`VisualFrame.Content`、`PerformerPalette`、`GradientValue.HardStops/SoftStops`、`ColorRgba` 色彩工具；`ContentProjection`（含内联前奏继承）；`ScriptV2PurityAnalyzer` 白名单与 `V2AnalysisRules`（`sdk2-purity-7`）；同步 `script-sdk-v2.md` | `Scripting` / `Compiler` / `Worker` / `Hosting` 测试 |
+| **B-4** | Contracts + Hosting + Workshop | 演唱者 CRUD & `lyrics.setPerformers` 批量命令、样式/模板表达式 DTO、`POST /api/v1/style-expressions/evaluate` 权威校验预览接口、`TemplateVersionMismatch` 错误码、工坊 `simulatedPerformers` 试样接口、API 合同冻结与前端协议同步 | 后端全量测试 + `freeze.py --check` + `validate.py` + `contract.test.ts` |
+| **B-5** | Frontend Lyrics + Library + Appearance | 歌词页 `PerformersPopover` 弹出面板、行/词元多选打通、零冲突色标与数字快捷键；升级共用颜色/渐变控件预设 + `@codemirror/autocomplete` 紧凑 `StyleExpressionEditor` + 4 情境即时预览条；工坊模拟演唱者切换器 | 前端全量校验 + `pnpm run test:root` + 桌面端全链路验收 |
 
 ---
 
-## 6. 正式动工前待敲定的细化问题
+## 6. 已敲定的关键设计决议
 
-以下细节不影响整体架构，可在启动对应阶段前快速拍板：
+原草案列出的全部细化问题均已评审拍板：
 
-1. **阶段 A — `Project.LyricStyle` 的保留方式**：在 Schema `v37` 中，是直接将 `Project` 的磁盘持久化改为仅存稀疏 `styleOverride`（底层固定由 `LyricStyle.Default` 兜底），还是同时保留历史 `lyricStyle` 字段？（倾向彻底收口为 `LyricStyle.Default + Project.StyleOverride`，避免两套基线概念并存。）
-2. **阶段 A — 连续拖动滑块/取色器的预览策略**：是仅在 `onCommit` 提交命令（最稳、零历史污染），还是额外支持轻量实时预览节流？
-3. **阶段 B — 歌词标注“显式清空为无演唱者”的交互**：当整句标了歌手 A，其中某个语气词/和声词不想归属任何歌手时，是否需要区分“继承行（默认）”与“显式无演唱者（空列表）”？
-4. **阶段 B — Mako Style Expression 精确函数表与语法细节**：例如管道符 `|>` 是否需要在一期引入，以及 OKLCH 明度/饱和度调整参数范围（如 `lighten(c, 0.15)` 归一化 `0..1` 还是百分比）。
-5. **阶段 B — 模板 `.mktpl` 导入导出兼容**：含表达式的新模板导出版本标记，确保旧版客户端给出明确版本提示而不静默丢失表达式。
+1. **阶段 A — `Project.LyricStyle` 收口**：Schema `v37` 已收口为 `LyricStyle.Default + Project.StyleOverride`，磁盘仅持久化稀疏 `styleOverride`。
+2. **阶段 A — 交互提交策略**：采用 `onCommit` 提交命令，避免拖动制造冗余 Undo 历史。
+3. **阶段 B — 歌词标注三态与交互**：数据模型严格区分 `null`（继承）、`[]`（显式无演唱者）、`[ids...]`（显式指定）；歌词页以参照 `PhoneticsPopover` 的统一弹出面板 `PerformersPopover` 作为主交互入口，同时提供多选打通与 `1–9`/`0` 数字快捷键提速。
+4. **阶段 B — MSE 语法、求值与桥接原则**：
+   - 一期纳入管道符 `|>`（Parser 脱糖为首参注入）；
+   - `lighten`/`darken`/`saturate`/`desaturate` 按剩余空间比例插值（OKLCH 感知空间）；
+   - 通过 `Color?` 与 `Color[+]` 静态类型强制要求编写 `??` 回退色；
+   - MSE 严格仅产出 `Color` 或 `Stop[]`，绝不越权控制渐变方向/角度/坐标等几何属性；
+   - 进入 Skia 前若求值色标精确全同，自动折叠为纯色；
+   - 前端 `fx` 编辑器通过后端无状态接口 `POST /api/v1/style-expressions/evaluate`（选项 A）进行权威校验与 4 情境预览，保持单一真值源、零漂移。
+5. **阶段 B — `.mkfx` 扩展与 `.mktpl` 兼容**：
+   - 阶段 B 一次性补齐演唱者只读模型、`PerformerPalette`、`GradientValue.HardStops/SoftStops`、`ColorRgba` 色彩工具与换人检测 API，同步更新纯度白名单与规则版本；
+   - `StyleTemplateLibrary.CurrentSchemaVersion` 递增至 `11`，并在导入预检/执行时透传 `TemplateVersionMismatch`，拒绝旧版或跨版本静默丢数据。

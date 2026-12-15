@@ -31,6 +31,7 @@ import { applicationNames, type ApplicationIndex, applicationsOn, nodeScopeOf, u
 import { Tabs } from '../ui/Tabs';
 import { MaterialParamsTab } from './MaterialParamsTab';
 import { EffectParamsTab } from './EffectParamsTab';
+import { formatColor } from '../model/settings';
 import { BasicStyleTab } from './BasicStyleTab';
 import { SaveAppearanceTemplate } from './SaveAppearanceTemplate';
 import { sourceGroups, sourceTarget, sourceText, STYLE_PROPERTY_TEXT, type SourceContext } from '../model/style-sources';
@@ -830,6 +831,14 @@ function Inspector(props: {
   return (
     <div className="insp appearance-insp">
       <InspectorHead crumbs={head.crumbs} title={head.title} kind={head.kind} />
+      {targets.length === 1 && (first?.kind === 'line' || first?.kind === 'token') && view.styles?.status === 'ready'
+        && (view.styles.resolved?.effectivePerformers?.length || view.styles.resolved?.hasExpressions) ? (
+        <div className="appearance-performers" aria-label="有效演唱者">
+          {view.styles.resolved.effectivePerformers.map(p => <span key={p.id}><i style={{ background: formatColor(p.color) }} />{p.name}</span>)}
+          {!view.styles.resolved.effectivePerformers.length && <span>无标注</span>}
+          {view.styles.resolved.hasExpressions && <span title="当前目标的样式使用表达式">fx</span>}
+        </div>
+      ) : null}
       <section aria-label="模板" className={cls('template-grp', direct.length > 0 && 'assigned')}>
         <ApplicationsPanel
           view={view}
@@ -868,7 +877,7 @@ function Inspector(props: {
       <Tabs label="外观属性" value={tab} options={tabOptions} onChange={setTab} className="appearance-tabs">
         {page => page === 'basic' ? (
           <div className="appearance-tab-body">
-            <BasicStyleTab store={props.store} onOpenMaterial={() => setTab('material')} />
+            <BasicStyleTab client={props.store.client} performers={state.performers} store={props.store} onOpenMaterial={() => setTab('material')} />
             <StyleSources view={view}
               context={{ branches: props.branches, linesByBranch: state.linesByBranch, applications: index?.byId, model }}
               canRead={props.canReadSources} onOpen={props.onSourcesOpen} onRetry={props.onRetrySources} onPick={props.onPickSource} />

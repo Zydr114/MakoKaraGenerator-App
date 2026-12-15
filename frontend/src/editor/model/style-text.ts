@@ -2,6 +2,7 @@
 // 两态（合同 1.50.0）的已唱一侧可跟随未唱，跟随写成“跟随未唱”。
 
 import type { StyleColor, StyleFollow, StyleGlow, StyleMaterial, StyleShadow, StyleStroke, StyleWipeHighlight } from '../../protocol';
+import { detectColorPreset, detectStopsPreset } from './style-expressions';
 import { formatColor } from './settings';
 
 /** 包材质（模板里的带参数，工程样式里的只有身份）。 */
@@ -23,12 +24,17 @@ export function materialCss(material: AnyMaterial): string {
   return `linear-gradient(90deg, ${stops.join(', ')})`;
 }
 
+export function expressionText(source: string, stops = false): string {
+  const kind = stops ? detectStopsPreset(source).kind : detectColorPreset(source).kind;
+  return kind === 'custom' ? 'fx' : kind === 'hard' ? '跟随演唱者 · 硬边' : kind === 'soft' ? '跟随演唱者 · 柔和' : '跟随演唱者';
+}
+
 export function materialText(material: AnyMaterial): string {
   if (material.kind === 'package') return `效果包材质 · ${material.exportId}`;
   if (material.kind === 'solid') return formatColor(material.color);
-  if (material.kind === 'expression') return '颜色表达式';
+  if (material.kind === 'expression') return expressionText(material.expression);
   const g = material.gradient;
-  if (g.stopsExpression != null) return '色标表达式';
+  if (g.stopsExpression != null) return expressionText(g.stopsExpression, true);
   return `${g.kind === 'linear' ? `线性渐变 ${g.angleDegrees}°` : '径向渐变'} · ${g.stops.length} 个色标`;
 }
 
@@ -60,19 +66,19 @@ export function strokesText(strokes: readonly StyleStroke<AnyMaterial>[]): strin
 
 export function shadowText(shadow: StyleShadow | null): string {
   if (!shadow) return '关';
-  const paint = shadow.gradient ? materialText({ kind: 'gradient', gradient: shadow.gradient }) : formatColor(shadow.color);
+  const paint = shadow.gradient ? materialText({ kind: 'gradient', gradient: shadow.gradient }) : shadow.colorExpression ? expressionText(shadow.colorExpression) : formatColor(shadow.color);
   const spread = shadow.spreadPx > 0 ? ` · 扩张 ${shadow.spreadPx} px` : '';
   return `${paint} · 不透明度 ${percentText(shadow.opacity)} · ${shadow.angleDegrees}° · 距离 ${shadow.distancePx} px${spread} · 模糊 ${shadow.blurRadiusPx} px`;
 }
 
 export function glowText(glow: StyleGlow | null): string {
   if (!glow) return '关';
-  return `${formatColor(glow.color)} · 不透明度 ${percentText(glow.opacity)} · 扩张 ${glow.spreadPx} px · 模糊 ${glow.blurRadiusPx} px`;
+  return `${glow.colorExpression ? expressionText(glow.colorExpression) : formatColor(glow.color)} · 不透明度 ${percentText(glow.opacity)} · 扩张 ${glow.spreadPx} px · 模糊 ${glow.blurRadiusPx} px`;
 }
 
 export function highlightText(highlight: StyleWipeHighlight | null): string {
   if (!highlight) return '关';
-  return `${formatColor(highlight.color)} · 宽 ${ratioText(highlight.widthRatio)} · 强度 ${percentText(highlight.opacity)} · ${BLEND_TEXT[highlight.blend] ?? highlight.blend}`;
+  return `${highlight.colorExpression ? expressionText(highlight.colorExpression) : formatColor(highlight.color)} · 宽 ${ratioText(highlight.widthRatio)} · 强度 ${percentText(highlight.opacity)} · ${BLEND_TEXT[highlight.blend] ?? highlight.blend}`;
 }
 
 export function featherText(ratio: number): string {

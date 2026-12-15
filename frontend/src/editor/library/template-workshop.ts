@@ -28,6 +28,7 @@ import {
   type TemplatePreviewOptionsResponse,
   type TemplatePreviewSource,
   type TemplateWorkshopSampleId,
+  type WorkshopSimulatedPerformers,
 } from '../../protocol';
 import { SLOT_LABEL } from '../model/full-template';
 import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '../model/render-device';
@@ -88,6 +89,7 @@ export interface WorkshopState {
   /** 当前来源的试样选项；换来源后、读到新选项前保留上一份。 */
   options?: TemplatePreviewOptionsResponse;
   sampleId: TemplateWorkshopSampleId;
+  simulatedPerformers: WorkshopSimulatedPerformers;
   targetKey?: string;
   /** 材质焦点（材质页签选中的部位）；不影响画面里运行的内容。所指部位不存在（描边关闭）时不带。 */
   materialSlot?: TemplateMaterialSlot;
@@ -135,6 +137,7 @@ export class TemplateWorkshop {
   readonly state$ = new ObservableValue<WorkshopState>({
     available: undefined,
     sampleId: WORKSHOP_DEFAULT_SAMPLE,
+    simulatedPerformers: { mode: 'none' },
     timeUs: WORKSHOP_DEFAULT_TIME_US,
     playing: false,
     loop: false,
@@ -245,6 +248,12 @@ export class TemplateWorkshop {
   setSample(sampleId: TemplateWorkshopSampleId): void {
     if (sampleId === this.state.sampleId) return;
     this.patch({ sampleId, targetKey: targetFor(this.state.options, sampleId, this.state.targetKey) });
+    this.restart();
+  }
+
+  setSimulatedPerformers(simulatedPerformers: WorkshopSimulatedPerformers): void {
+    if (JSON.stringify(simulatedPerformers) === JSON.stringify(this.state.simulatedPerformers)) return;
+    this.patch({ simulatedPerformers });
     this.restart();
   }
 
@@ -431,7 +440,7 @@ export class TemplateWorkshop {
         this.closeSession();
         this.streamController?.set(undefined, undefined);
         this.streamController?.setEnabled(false);
-        this.state$.set({ available: false, sampleId: this.state.sampleId, timeUs: this.state.timeUs, playing: false, loop: this.state.loop });
+        this.state$.set({ available: false, simulatedPerformers: this.state.simulatedPerformers, sampleId: this.state.sampleId, timeUs: this.state.timeUs, playing: false, loop: this.state.loop });
         return;
       }
       const dto = source.kind === 'saved' ? savedSource(source.libraryId, source.libraryRevision, source.summary) : draftSource(`draft-${++this.draftSeq}`, source.definition);
@@ -469,13 +478,14 @@ export class TemplateWorkshop {
     }
     const request: TemplatePreviewInput = {
       source: this.source.dto,
+      simulatedPerformers: this.state.simulatedPerformers,
       sampleId,
       targetKey,
       ...(materialSlot ? { materialSlot } : {}),
       size: SAMPLE_SIZE,
       ...backend,
     };
-    const key = [this.source.key, ...selection, backend.renderBackend ?? ''].join('\u0000');
+    const key = [this.source.key, ...selection, JSON.stringify(this.state.simulatedPerformers), backend.renderBackend ?? ''].join('\u0000');
     return { sessionKey: key, key, request: { kind: 'template', input: request } };
   }
 
@@ -539,7 +549,7 @@ export class TemplateWorkshop {
       };
     }
     // 模板试样的材质焦点仅用于 UI 标识，不改变画面内容：key 与请求都不因 materialSlot 触发重算。
-    const key = ['template', this.source.key, sampleId, targetKey, api].join('\u0000');
+    const key = ['template', this.source.key, sampleId, targetKey, JSON.stringify(this.state.simulatedPerformers), api].join('\u0000');
     return {
       key,
       api,
@@ -547,6 +557,7 @@ export class TemplateWorkshop {
         kind: 'template',
         templateSource: {
           source: this.source.dto,
+          simulatedPerformers: this.state.simulatedPerformers,
           sampleId,
           targetKey,
         },

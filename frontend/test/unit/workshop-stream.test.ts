@@ -7,8 +7,10 @@ import type {
   GpuPreviewCreateInput,
   GpuPreviewReplaceInput,
   GpuPreviewStreamState,
+  TemplatePreviewInput,
   TemplatePreviewOptionsResponse,
   TemplateSummary,
+  WorkshopSimulatedPerformers,
 } from '../../src/protocol';
 import { flushDesktopPreviewOperations } from '../../src/editor/preview/gpu-preview-controller';
 import { TEMPLATE_PREVIEW } from '../../src/editor/library/template-thumbnails';
@@ -47,8 +49,11 @@ function harness() {
   const log = {
     gpuCreates: [] as GpuPreviewCreateInput[],
     gpuReplaces: [] as GpuPreviewReplaceInput[],
+    replacedStreamIds: [] as string[],
     gpuCloses: [] as string[],
     staticCreates: 0,
+    staticInputs: [] as TemplatePreviewInput[],
+    staticCloses: [] as string[],
     staticFrames: [] as { timeUs: string; inspect: boolean }[],
     playbacks: [] as GpuPlaybackState[],
     attaches: [] as string[],
@@ -85,6 +90,7 @@ function harness() {
         return state;
       },
       replaceInput: async (streamId: string, input: GpuPreviewReplaceInput): Promise<GpuPreviewStreamState> => {
+        log.replacedStreamIds.push(streamId);
         log.gpuReplaces.push(input);
         const prev = streams.get(streamId)!;
         rev++;
@@ -108,7 +114,8 @@ function harness() {
       },
     },
     preview: {
-      createTemplatePreview: async () => {
+      createTemplatePreview: async (input: TemplatePreviewInput) => {
+        log.staticInputs.push(input);
         log.staticCreates++;
         return { previewId: `static-${log.staticCreates}`, previewGeneration: '1', source: { sourceRevision: 'sr' } };
       },
@@ -124,7 +131,7 @@ function harness() {
       }),
       fetchFrame: async (frame: { content: { sha256: string } }) => ({ blob: new Blob([frame.content.sha256]), sha256: frame.content.sha256, verified: true }),
       readInspection: async () => ({ frameId: 'f1', previewId: 'static-1', previewGeneration: '1', sourceRevision: 'sr', timeUs: '1500000', width: 640, height: 360, renderBackend: 'gpu', inspection: { prepared: true, width: 640, height: 360, lines: [], tokens: [], anchors: [], metrics: { wallMs: 1 } } }),
-      closeBestEffort: async () => undefined,
+      closeBestEffort: async (id: string) => { log.staticCloses.push(id); },
     },
   } as unknown as MakoClient;
 
@@ -267,6 +274,58 @@ describe('样式库 60fps 桌面连续预览流', () => {
       await flushDesktopPreviewOperations();
       expect(log.gpuCloses).toEqual(['gs-1', 'gs-2']);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('B-5b 工坊模拟演唱者', () => {
+  const red = { red: 190, green: 28, blue: 78, alpha: 255 };
+  const blue = { red: 38, green: 50, blue: 190, alpha: 128 };
+  const selections: WorkshopSimulatedPerformers[] = [
+    { mode: 'none' }, { mode: 'solo' }, { mode: 'duet' }, { mode: 'trio' },
+    { mode: 'custom', colors: [red, blue] },
+    { mode: 'custom', colors: [blue, red] },
+    { mode: 'none' },
+  ];
+
+  it.each(['静态会话', 'GPU 连续流'] as const)('%s 传递预设与自定义色，替换旧输入并忽略重复选择', async (mode) => {
+    vi.useFakeTimers();
+    const { client, bridge, log } = harness();
+    const gpu = mode === 'GPU 连续流';
+    const workshop = new TemplateWorkshop(client, undefined, 0, () => 0,
+      gpu ? { bridge, api: () => 'vulkan', enabled: () => true } : undefined);
+    const settle = async () => {
+      await vi.advanceTimersByTimeAsync(20);
+      await flushDesktopPreviewOperations();
+    };
+    try {
+      workshop.show({ kind: 'saved', libraryId: 'builtin', libraryRevision: 'r1', summary: summary('a', 'ta1') }, 'builtin|a');
+      await settle();
+      for (const selection of selections.slice(1)) {
+        workshop.setSimulatedPerformers(selection);
+        await settle();
+        expect(workshop.state.simulatedPerformers).toEqual(selection);
+        expect(gpu ? workshop.state.stream?.status : workshop.state.frame?.status).toBe('ready');
+      }
+      workshop.setSimulatedPerformers({ mode: 'none' });
+      await settle();
+
+      if (gpu) {
+        expect(log.gpuCreates.map(input => input.templateSource?.simulatedPerformers)).toEqual(selections.slice(0, 1));
+        expect(log.gpuReplaces.map(input => input.templateSource?.simulatedPerformers)).toEqual(selections.slice(1));
+        expect(log.gpuReplaces.map(input => input.expectedStreamRevision)).toEqual(['1', '2', '3', '4', '5', '6']);
+        expect(log.replacedStreamIds).toEqual(selections.slice(1).map(() => 'gs-1'));
+        expect(log.gpuCloses).toEqual([]);
+        expect(log.staticCreates).toBe(0);
+      } else {
+        expect(log.staticInputs.map(input => input.simulatedPerformers)).toEqual(selections);
+        expect(log.staticCloses).toEqual(selections.slice(1).map((_, index) => `static-${index + 1}`));
+        expect(log.gpuCreates).toEqual([]);
+      }
+    } finally {
+      workshop.dispose();
+      await settle();
       vi.useRealTimers();
     }
   });

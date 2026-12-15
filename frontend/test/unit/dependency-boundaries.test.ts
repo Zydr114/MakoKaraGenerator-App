@@ -53,8 +53,9 @@ function violations(layer: string, rules: LayerRules): string[] {
 
 // 界面改版（§2.1）：React Aria Components 与 material-color-utilities。
 const UI_PACKAGES = (target: string) => /^(react|react-dom|react-aria-components|@material\/material-color-utilities)(\/|$)/.test(target);
-/** 代码编辑器（W8 设计 §2.6）：CodeMirror 只在 SourceEditor.tsx 里用，它只被动态 import，打成单独的分块。 */
+/** 源码与样式表达式编辑器分别按需加载，外部包按入口精确放行。 */
 const CODE_EDITOR = 'editor/library/SourceEditor.tsx';
+const EXPRESSION_EDITOR = 'editor/library/StyleExpressionEditor.tsx';
 /** 日语注音引擎（Phase 2）：wanakana 与 @patdx/kuromoji 仅限 editor/phonetics/ 使用，严禁引用 IPADIC dict/。 */
 const PHONETICS_PACKAGES = (target: string, file: string) =>
   file.startsWith('editor/phonetics/') &&
@@ -78,6 +79,7 @@ const EDITOR_PACKAGES = (target: string, file: string) =>
   AUDIO_ANALYSIS_PACKAGES(target, file) ||
   TIMELINE_PACKAGES(target, file) ||
   (file === 'editor/audio/stretch-node.ts' && target === 'signalsmith-stretch?url') ||
+  (file === EXPRESSION_EDITOR && /^(@codemirror\/(state|view|commands|language|autocomplete|lint)|@lezer\/highlight)$/.test(target)) ||
   (file === CODE_EDITOR && /^(@codemirror\/(state|view|commands|language|legacy-modes|lint)|@lezer\/highlight)(\/|$)/.test(target));
 
 describe('依赖边界', () => {
@@ -93,8 +95,8 @@ describe('依赖边界', () => {
     expect(violations('editor', { allowed: ['editor', 'client', 'protocol'], packages: EDITOR_PACKAGES, tsx: true })).toEqual([]);
   });
 
-  it('SourceEditor.tsx 只被动态 import（CodeMirror 不进首屏分块）', () => {
-    const IMPORTER = /(?:import|export)\s[^'"]*?from\s*['"]([^'"]*SourceEditor)['"]|import\s+['"]([^'"]*SourceEditor)['"]/g;
+  it('源码和样式表达式编辑器只被动态 import（CodeMirror 不进首屏分块）', () => {
+    const IMPORTER = /(?:import|export)\s[^'"]*?from\s*['"]([^'"]*(?:SourceEditor|StyleExpressionEditor)(?:\.tsx)?)['"]|import\s+['"]([^'"]*(?:SourceEditor|StyleExpressionEditor)(?:\.tsx)?)['"]/g;
     const statics = files(join(SRC, 'editor')).filter((file) => [...readFileSync(file, 'utf8').matchAll(IMPORTER)].length > 0);
     expect(statics.map((file) => relative(SRC, file))).toEqual([]);
   });

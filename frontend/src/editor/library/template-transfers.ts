@@ -29,6 +29,13 @@ export function quotaText(expiries: readonly number[], now: number): string {
 /** 预检过期或已经用过（404）：要重新选文件。 */
 export class PreflightGoneError extends Error {}
 
+export function templateVersionMessage(error: unknown): string | undefined {
+  if (error instanceof BackendError && error.failureCode === 'TemplateVersionMismatch') {
+    return '模板归档版本不兼容。' + error.message;
+  }
+  return undefined;
+}
+
 export interface TransferFeatures {
   canExport: boolean;
   canImport: boolean;

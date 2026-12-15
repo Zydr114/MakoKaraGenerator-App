@@ -1,3 +1,6 @@
+import type { MakoClient } from '../../client';
+import type { PerformerDto } from '../../protocol';
+import { ExpressionColorField, ExpressionFieldsProvider } from '../library/ExpressionFields';
 import { useState, type ReactNode } from 'react';
 import type { StaticMaterial, StyleColor, StyleFollow, StyleGradient, StyleMaterial, StylePropertyPath, StyleStroke } from '../../protocol';
 import { FontCheck, FontPicker, FallbackFonts } from '../library/FontFields';
@@ -8,12 +11,12 @@ import { DEFAULT_GLOW, DEFAULT_HIGHLIGHT, DEFAULT_SHADOW, gradientFrom, solidFro
 import { Button, IconButton } from '../ui/Button';
 import { Switch } from '../ui/choices';
 import { cls } from '../ui/cls';
-import { ColorField, NumberField, Select } from '../ui/fields';
+import { NumberField, Select } from '../ui/fields';
 import { Icon } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
 import { STYLE_SELECTION_LIMIT, type AppearanceStore } from './appearance-store';
-import { effectMode, groupsForTarget, groupSummary, propertyValue, unwrapCustomEffect, type StyleSelection } from './appearance-style';
+import { colorExpressionPath, expressionSwatches, effectMode, groupsForTarget, groupSummary, propertyValue, unwrapCustomEffect, type StyleSelection } from './appearance-style';
 
 type Path = StylePropertyPath;
 type Writer = (value: unknown) => void;
@@ -92,7 +95,7 @@ const SHORT_LABEL: Partial<Record<Path, string>> = {
   scale: '缩放',
 };
 
-export function BasicStyleTab({ store, onOpenMaterial }: { store: AppearanceStore; onOpenMaterial: () => void }) {
+export function BasicStyleTab({ store, client = store.client, performers, onOpenMaterial }: { client?: MakoClient; performers?: readonly PerformerDto[] | undefined; store: AppearanceStore; onOpenMaterial: () => void }) {
   const [open, setOpen] = useState<readonly string[]>(['text', 'fill']);
   const [textMoreOpen, setTextMoreOpen] = useState(false);
   const [onlyLocal, setOnlyLocal] = useState(false);
@@ -104,7 +107,7 @@ export function BasicStyleTab({ store, onOpenMaterial }: { store: AppearanceStor
   const groups = groupsForTarget(targets[0]!.kind);
   const fieldsKey = styles.dataKey ?? styles.key;
   return (
-    <div className="basic-style">
+    <ExpressionFieldsProvider client={client} performers={performers}><div className="basic-style">
       <div className="basic-toolbar">
         <Switch label="只看已覆写" checked={onlyLocal} onChange={setOnlyLocal} />
         <Button
@@ -121,6 +124,7 @@ export function BasicStyleTab({ store, onOpenMaterial }: { store: AppearanceStor
       {groups.map(g => {
         const { text, count } = groupSummary(g, selection);
         if (onlyLocal && !count) return null;
+        const swatches = styles.resolved?.hasExpressions ? expressionSwatches(g.id, selection.first, styles.resolved) : [];
         const expanded = open.includes(g.id);
         return (
           <section className={cls('basic-group', expanded && 'open')} key={g.id}>
@@ -132,7 +136,9 @@ export function BasicStyleTab({ store, onOpenMaterial }: { store: AppearanceStor
             >
               <Icon name="chevron_right" className="chev" />
               <span className="basic-group-title">{g.label}</span>
-              <span className="basic-group-summary">{text}</span>
+              <span className="basic-group-summary">{swatches.some(s => s.expression) ? swatches.map((s, i) =>
+                <span key={i} className="basic-expression-swatch" title={s.title}><i style={{ background: s.background }} />{s.label} {s.expression}</span>)
+                : <>{swatches.map((s, i) => <span key={i} className="basic-expression-swatch" title={s.title}><i style={{ background: s.background }} /></span>)} {text}</>}</span>
               {count > 0 && <span className="basic-count" aria-label={`${count} 项已覆写`}>{count}</span>}
             </button>
             {expanded && (
@@ -171,7 +177,7 @@ export function BasicStyleTab({ store, onOpenMaterial }: { store: AppearanceStor
           </section>
         );
       })}
-    </div>
+    </div></ExpressionFieldsProvider>
   );
 }
 
@@ -189,11 +195,21 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
   const local = selection.local.has(path) || (pairedGradient !== undefined && selection.local.has(pairedGradient));
   const mixed = selection.mixed.has(path) || (pairedGradient !== undefined && selection.mixed.has(pairedGradient));
   const disabled = !store.canPatchStyles;
+  const expressionPath = colorExpressionPath(path);
+  const expression = expressionPath ? propertyValue(selection.first, expressionPath) as string | undefined : undefined;
   const write: Writer = next => {
+    if (expressionPath && !pairedGradient) {
+      const material = next as StaticMaterial;
+      if (material.kind === 'expression') void store.patchStyles([{ property: expressionPath, value: material.expression }]);
+      if (material.kind === 'solid') void store.patchStyles([{ property: path, value: material.color }]);
+      return;
+    }
     if (pairedGradient) {
       const material = next as StaticMaterial;
       if (material.kind === 'solid') {
         void store.patchStyles([{ property: path, value: material.color }, { property: pairedGradient, value: null }]);
+      } else if (material.kind === 'expression' && expressionPath) {
+        void store.patchStyles([{ property: expressionPath, value: material.expression }, { property: pairedGradient, value: null }]);
       } else if (material.kind === 'gradient') {
         const fallbackColor = (value as StyleColor | undefined) ?? DEFAULT_SHADOW.color;
         void store.patchStyles([
@@ -214,9 +230,9 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
   // 关闭、跟随或开关混合的效果不展开子项编辑，但保留已存本层覆写的清理入口。
   if (!editableLeaf && !local) return null;
   const modeField = MODE_ROOTS.includes(path);
-  const effectiveValue = pairedGradient
-    ? (gradientValue ? { kind: 'gradient', gradient: gradientValue } : { kind: 'solid', color: (value as StyleColor | undefined) ?? DEFAULT_SHADOW.color })
-    : value;
+  const effectiveValue = gradientValue ? { kind: 'gradient', gradient: gradientValue }
+    : expression ? { kind: 'expression', expression }
+    : expressionPath ? { kind: 'solid', color: (value as StyleColor | undefined) ?? DEFAULT_SHADOW.color } : value;
 
   const render: ValueEditor = (v, commit): ControlParts => {
     if (modeField) {
@@ -297,7 +313,7 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
           } : {}),
         };
       }
-      // 纯色与渐变对齐样式库 materialRow：类型选择 + 标准 ColorField / 渐变条在同一行纹丝不动，渐变色标在次行展开。
+      // 类型与渐变条固定在首行，编辑控件使用整宽次行。
       return staticMaterialParts(fullLabel, material, commit, disabled);
     }
     if (path === 'unsung.strokes' || path === 'sung.strokes') {
@@ -335,7 +351,10 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
       return staticMaterialParts(fullLabel, v as StaticMaterial, commit, disabled);
     }
     if (path.endsWith('.color')) {
-      return { ctl: <ColorField label={fullLabel} labelPlacement="none" size="sm" value={v as StyleColor} onCommit={commit} disabled={disabled} /> };
+      const material = v as StaticMaterial;
+      return { ctl: <ExpressionColorField label={fullLabel} compact disabled={disabled}
+        color={material.kind === 'solid' ? material.color : value as StyleColor} expression={material.kind === 'expression' ? material.expression : null}
+        onColor={color => commit({ kind: 'solid', color })} onExpression={source => commit({ kind: 'expression', expression: source })} /> };
     }
     if (path === 'horizontalAlignment' || path === 'wipe.highlight.blend') {
       return {
@@ -441,7 +460,6 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
 }
 
 function staticMaterialParts(label: string, material: StaticMaterial, commit: Writer, disabled: boolean): ControlParts {
-  if (material.kind === 'expression') return { ctl: <StaticMaterialValue label={label} material={material} onChange={commit} disabled /> };
   return {
     ctl: (
       <div className="basic-material-row">
@@ -450,17 +468,17 @@ function staticMaterialParts(label: string, material: StaticMaterial, commit: Wr
           labelPlacement="none"
           size="sm"
           className="basic-material-kind"
-          value={material.kind}
+          value={material.kind === 'expression' ? 'solid' : material.kind}
           disabled={disabled}
           options={STATIC_MATERIAL_KINDS}
-          onChange={kind => commit(kind === 'gradient' && material.kind === 'solid' ? gradientFrom(material.color) : solidFrom(material))}
+          onChange={kind => commit(kind === 'gradient' ? gradientFrom(solidFrom(material).color) : solidFrom(material))}
         />
-        <StaticMaterialValue label={label} material={material} onChange={commit} disabled={disabled} compact />
+        {material.kind === 'gradient' && <StaticMaterialValue label={label} material={material} onChange={commit} disabled={disabled} compact />}
       </div>
     ),
-    ...(material.kind === 'gradient' ? {
-      sub: <GradientFields gradient={material.gradient} onChange={gradient => commit({ kind: 'gradient', gradient })} disabled={disabled} />,
-    } : {}),
+    sub: material.kind === 'gradient'
+      ? <GradientFields gradient={material.gradient} onChange={gradient => commit({ kind: 'gradient', gradient })} disabled={disabled} />
+      : <StaticMaterialValue label={label} material={material} onChange={commit} disabled={disabled} compact />,
   };
 }
 

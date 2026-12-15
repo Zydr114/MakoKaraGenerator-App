@@ -346,15 +346,14 @@ export class WorkshopStreamController {
               if (this.disposed || !this.enabled || this.wantTarget !== target) continue;
             }
 
+            const body = target.payload.kind === 'template'
+              ? { templateSource: target.payload.templateSource }
+              : { source: target.payload.source };
             if (!this.stream) {
               const prev = this.state$.get();
               this.state$.set({ ...prev, status: 'loading', api: target.api });
               const consumerId = await this.bridge.consumerId();
               if (this.disposed || !this.enabled || this.wantTarget !== target) continue;
-              const body =
-                target.payload.kind === 'template'
-                  ? { templateSource: target.payload.templateSource }
-                  : { source: target.payload.source };
               this.stream = await this.client.gpuPreview.create({
                 ...body,
                 size: this.size,
@@ -371,10 +370,6 @@ export class WorkshopStreamController {
               if (this.disposed || !this.enabled || this.blocked || this.wantTarget !== target) continue;
               const prev = this.state$.get();
               this.state$.set({ ...prev, status: 'loading', api: this.stream.api, transport: this.stream.transport });
-              const body =
-                target.payload.kind === 'template'
-                  ? { templateSource: target.payload.templateSource }
-                  : { source: target.payload.source };
               this.stream = await this.client.gpuPreview.replaceInput(this.stream.streamId, {
                 expectedStreamRevision: this.stream.streamRevision,
                 ...body,

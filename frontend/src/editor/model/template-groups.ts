@@ -20,6 +20,7 @@ import {
   type TemplateKind,
   type TemplateProperty,
 } from '../../protocol';
+import { detectColorPreset, detectStopsPreset } from './style-expressions';
 import { gradientProblem } from './gradient';
 import { RUBY_VALUE_MAX } from './ruby-style';
 import { describeValue } from './style-overrides';
@@ -475,8 +476,10 @@ export function gradientFrom(color: StyleColor): { kind: 'gradient'; gradient: S
 }
 
 /** 渐变改为纯色：取第一个色标。 */
-export function solidFrom(material: StaticMaterial): StaticMaterial {
-  if (material.kind !== 'gradient') return material;
-  const color = material.gradient.stops?.[0]?.color;
-  return color ? { kind: 'solid', color } : material;
+export function solidFrom(material: StaticMaterial): Extract<StaticMaterial, { kind: 'solid' }> {
+  if (material.kind === 'solid') return material;
+  const preset = material.kind === 'expression' ? detectColorPreset(material.expression) : detectStopsPreset(material.gradient.stopsExpression ?? '');
+  const color = preset.kind !== 'custom' ? preset.fallback
+    : material.kind === 'gradient' ? material.gradient.stops?.[0]?.color : undefined;
+  return { kind: 'solid', color: color ?? DEFAULT_GLOW.color };
 }

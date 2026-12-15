@@ -182,7 +182,7 @@ export function changeMaterialKind(
   if (kind === 'package') return candidate;
   const start: StaticMaterial = material.kind === 'package' ? { kind: 'solid', color: fallbackColor(fallback) } : material;
   if (kind === 'solid') return solidFrom(start);
-  return start.kind === 'solid' ? gradientFrom(start.color) : start;
+  return kind === 'gradient' ? gradientFrom(solidFrom(start).color) : start;
 }
 
 function fallbackColor(text: string | undefined): StyleColor {

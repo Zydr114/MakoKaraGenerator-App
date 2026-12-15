@@ -1106,3 +1106,10 @@ button.source-row:focus-visible {
   align-items: center;
   gap: 6px;
 }
+
+.appearance-performers, .basic-expression-swatch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.appearance-performers { padding-inline: 12px; }
+.appearance-performers span, .basic-expression-swatch { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; }
+.appearance-performers span { border-radius: 999px; padding: 2px 6px; background: var(--surface-high); }
+.appearance-performers i, .basic-expression-swatch i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--line); }
+.basic-expression-swatch + .basic-expression-swatch { margin-inline-start: 4px; }

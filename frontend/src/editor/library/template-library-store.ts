@@ -410,19 +410,28 @@ export class TemplateLibraryStore {
     return this.state[libraryId]?.templates.find((t) => t.templateId === templateId);
   }
 
-  /** 只返回与工程快照内容哈希相同的配方，已读取过的完整定义也可用于原模板已改名或删除的工程。 */
-  async snapshotRecipes(templateId: string, hash: string): Promise<TemplateEffectRecipe[] | undefined> {
+  /** 工程快照也可能来自已经改名或删除的模板，仅使用内容哈希相同的完整定义。 */
+  private async snapshotDefinition(hash: string, templateId?: string): Promise<FullTemplateDefinition | undefined> {
+    const matches = (t: TemplateSummary) => t.templateRevision === hash && (templateId === undefined || t.templateId === templateId);
     for (const detail of this.details.values()) {
-      if (detail.summary.templateId === templateId && detail.summary.templateRevision === hash) return detail.definition.effectRecipes;
+      if (matches(detail.summary)) return detail.definition;
     }
-    await this.load();
+    if (templateId !== undefined || !this.state.builtin || !this.state.personal) await this.load();
     for (const source of ['builtin', 'personal'] as const) {
-      const summary = this.summary(source, templateId);
-      if (summary?.templateRevision !== hash) continue;
+      const summary = this.state[source]?.templates.find(matches);
+      if (!summary) continue;
       const detail = await this.fetchDetail(source, summary);
-      if (detail.summary.templateRevision === hash) return detail.definition.effectRecipes;
+      if (matches(detail.summary)) return detail.definition;
     }
     return undefined;
+  }
+
+  async snapshotStyle(hash: string): Promise<FullTemplateDefinition['style'] | undefined> {
+    return (await this.snapshotDefinition(hash))?.style;
+  }
+
+  async snapshotRecipes(templateId: string, hash: string): Promise<TemplateEffectRecipe[] | undefined> {
+    return (await this.snapshotDefinition(hash, templateId))?.effectRecipes;
   }
 
   /** 个人库命令：带读到的库修订做 CAS；409 时重读两个库。成功后重读列表，选中的模板随之刷新。 */

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { BackendError, sha256Hex, type MakoClient } from '../../src/client';
-import { PreflightGoneError, quotaText, TemplateTransfers } from '../../src/editor/library/template-transfers';
+import { PreflightGoneError, quotaText, templateVersionMessage, TemplateTransfers } from '../../src/editor/library/template-transfers';
 import type { TemplateImportPreflightResponse } from '../../src/protocol';
 
 const MINUTE = 60_000;
@@ -11,6 +11,16 @@ const at = (ms: number) => new Date(ms).toISOString();
 const quota = () => new BackendError(429, { code: 'resourceQuotaExceeded', message: '模板传输保留配额不足', protocolVersion: '1' });
 
 describe('.mktpl 导入导出', () => {
+  it('B-5b 版本错误保留后端的中文版本差异，普通归档错误无版本提示', () => {
+    const message = '模板格式版本为 21，当前要求版本为 22。';
+    const invalidArchive = (failureCode: string) => new BackendError(422, {
+      code: 'commandRejected', failureCode, message, protocolVersion: '1',
+    });
+    expect(templateVersionMessage(invalidArchive('TemplateVersionMismatch'))).toBe('模板归档版本不兼容。' + message);
+    expect(templateVersionMessage(invalidArchive('InvalidTemplateArchive'))).toBeUndefined();
+    expect(templateVersionMessage(new Error(message))).toBeUndefined();
+  });
+
   it('配额说明：按最早的过期时间写大约几分钟，不知道时写最多 5 分钟', () => {
     expect(quotaText([], T0)).toBe('刚导出或预检过的归档要保留 5 分钟，请稍后再试（最多 5 分钟）。');
     expect(quotaText([T0 + 4.2 * MINUTE, T0 + 2.1 * MINUTE], T0)).toBe('刚导出或预检过的归档要保留 5 分钟，请稍后再试，大约 3 分钟后可以。');

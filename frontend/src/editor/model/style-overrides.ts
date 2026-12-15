@@ -331,13 +331,14 @@ function isColor(value: unknown): value is StyleColor {
 }
 
 function isGradient(value: unknown): value is StyleGradient {
-  return isRecord(value) && Array.isArray(value.stops);
+  return isRecord(value) && (Array.isArray(value.stops) || typeof value.stopsExpression === 'string');
 }
 
 function isStaticMaterial(value: unknown): value is StaticMaterial {
   if (!isRecord(value)) return false;
   if (value.kind === 'solid') return isColor(value.color);
-  return value.kind === 'gradient' && isRecord(value.gradient) && Array.isArray(value.gradient.stops);
+  if (value.kind === 'expression') return typeof value.expression === 'string';
+  return value.kind === 'gradient' && isGradient(value.gradient);
 }
 
 function isPackage(value: unknown): boolean {

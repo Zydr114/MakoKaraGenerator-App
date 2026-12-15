@@ -1,0 +1,12 @@
+.style-expression-editor { display: grid; gap: 4px; min-width: 0; width: 100%; }
+.expression-cm .cm-editor {
+  color: var(--on-surface); background: var(--field); border: 1px solid var(--line);
+  border-radius: 6px; font-size: 12px; min-height: 36px;
+}
+.expression-cm .cm-focused { outline: 1px solid var(--primary); }
+.expression-cm .cm-scroller { max-height: 112px; overflow: auto; font: 12px/1.5 var(--font-mono); }
+.expression-cm .cm-content { caret-color: var(--primary); padding: 7px 2px; }
+.expression-cm .cm-tooltip { background: var(--surface); color: var(--on-surface); border-color: var(--line); }
+.expression-cm .cm-tooltip-autocomplete ul li[aria-selected] { background: var(--primary-container); color: var(--on-primary-container); }
+.expression-literal { display: inline-block; width: 10px; height: 10px; border: 1px solid var(--outline); border-radius: 3px; margin-inline: 2px; }
+.expression-actions { display: flex; justify-content: end; gap: 4px; }

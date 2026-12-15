@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Core.StyleExpressions;
 namespace MakoKaraGenerator.Core.Projects;
 
 /// <summary>批量样式的写入层级。</summary>
@@ -232,7 +233,11 @@ public static class StyleBatchEditor
         ShadowSpec basis = source ?? new() { Color = RgbaColor.Transparent, DistancePx = 0, BlurRadiusPx = 0, AngleDegrees = 0, SpreadPx = 0 };
         return component switch
         {
-            LyricStyleEffectComponent.Color => value with { Color = restore ? null : basis.Color },
+            LyricStyleEffectComponent.Color => value with
+            {
+                Color = restore ? null : basis.Color,
+                ColorExpression = !restore && basis.ColorExpression is { } expression ? OptionalValue.Set<StyleExpression?>(expression) : default,
+            },
             LyricStyleEffectComponent.Gradient => value with { Gradient = restore ? default : OptionalValue.Set<GradientSpec?>(basis.Gradient) },
             LyricStyleEffectComponent.Opacity => value with { Opacity = restore ? null : basis.Opacity },
             LyricStyleEffectComponent.AngleDegrees => value with { AngleDegrees = restore ? null : basis.AngleDegrees },
@@ -249,7 +254,11 @@ public static class StyleBatchEditor
         GlowSpec basis = source ?? new() { Color = RgbaColor.Transparent, BlurRadiusPx = 0, SpreadPx = 0 };
         return component switch
         {
-            LyricStyleEffectComponent.Color => value with { Color = restore ? null : basis.Color },
+            LyricStyleEffectComponent.Color => value with
+            {
+                Color = restore ? null : basis.Color,
+                ColorExpression = !restore && basis.ColorExpression is { } expression ? OptionalValue.Set<StyleExpression?>(expression) : default,
+            },
             LyricStyleEffectComponent.Opacity => value with { Opacity = restore ? null : basis.Opacity },
             LyricStyleEffectComponent.BlurRadiusPx => value with { BlurRadiusPx = restore ? null : basis.BlurRadiusPx },
             LyricStyleEffectComponent.SpreadPx => value with { SpreadPx = restore ? null : basis.SpreadPx },
@@ -264,7 +273,11 @@ public static class StyleBatchEditor
         WipeHighlightSpec basis = source ?? new() { Color = RgbaColor.Transparent };
         return component switch
         {
-            LyricStyleEffectComponent.Color => value with { Color = restore ? null : basis.Color },
+            LyricStyleEffectComponent.Color => value with
+            {
+                Color = restore ? null : basis.Color,
+                ColorExpression = !restore && basis.ColorExpression is { } expression ? OptionalValue.Set<StyleExpression?>(expression) : default,
+            },
             LyricStyleEffectComponent.WidthRatio => value with { WidthRatio = restore ? null : basis.WidthRatio },
             LyricStyleEffectComponent.Opacity => value with { Opacity = restore ? null : basis.Opacity },
             LyricStyleEffectComponent.Blend => value with { Blend = restore ? null : basis.Blend },

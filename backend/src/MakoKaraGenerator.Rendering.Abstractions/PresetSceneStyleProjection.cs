@@ -42,7 +42,7 @@ public static class PresetSceneStyleProjection
     public static PresetStyleResolver Resolver(ProjectSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        return Resolvers.GetValue(snapshot, static source => new(source.StyleOverride, source.Lyrics, source.PresetApplications, source.LyricPresentation));
+        return Resolvers.GetValue(snapshot, static source => new(source.StyleOverride, source.Lyrics, source.PresetApplications, source.LyricPresentation, source.Performers));
     }
 
     /// <summary>实际文本节点的完整根到对象链，包含动态槽位。</summary>

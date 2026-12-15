@@ -8,6 +8,7 @@ using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Hosting;
 using MakoKaraGenerator.Backend.Rendering.Skia;
 using MakoKaraGenerator.Core.Persistence;
+using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.TestSupport;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -82,7 +83,7 @@ public sealed class RecentProjectsTransportTests
         Assert.Equal(firstPath, firstGrant.DisplayPath);
         Assert.True(firstGrant.Peek.Exists);
         Assert.Equal("archive", firstGrant.Peek.StorageKind);
-        Assert.Equal(37, firstGrant.Peek.ProjectSchemaVersion);
+        Assert.Equal(Project.CurrentSchemaVersion, firstGrant.Peek.ProjectSchemaVersion);
         Assert.Equal("compatible", firstGrant.Peek.Compatibility);
 
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", client.AccessToken);

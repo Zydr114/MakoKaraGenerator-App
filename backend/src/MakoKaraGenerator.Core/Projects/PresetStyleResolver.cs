@@ -55,6 +55,8 @@ public sealed class PresetStyleResolver
     private readonly LyricStyleOverride? _projectOverride;
     private readonly Dictionary<string, LyricStyleOverride> _nodes;
     private readonly Dictionary<string, (string ProgramId, LyricStyleOverride Style)> _clips;
+    private readonly IReadOnlyDictionary<string, RgbaColor> _performers;
+    private readonly bool _hasExpressions;
     private readonly PresetApplications _applications;
     private readonly ImmutableDictionary<string, (LyricBranch Branch, LyricLine Line)> _lines;
     // 解析器只读不可变输入，同一参数的结果恒定：逐帧与每次锚点补算重复解析同一行／文字对象时复用，
@@ -66,6 +68,11 @@ public sealed class PresetStyleResolver
     /// <summary>捕获不可变源引用，不保存另一份编辑工程。</summary>
     public PresetStyleResolver(LyricStyleOverride? styleOverride, LyricsDocument lyrics, PresetApplications applications,
         LyricPresentationDefinition presentation)
+        : this(styleOverride, lyrics, applications, presentation, default) { }
+
+    /// <summary>创建按演唱者分色的样式解析器。</summary>
+    public PresetStyleResolver(LyricStyleOverride? styleOverride, LyricsDocument lyrics, PresetApplications applications,
+        LyricPresentationDefinition presentation, ImmutableArray<PerformerDefinition> performers)
     {
         ArgumentNullException.ThrowIfNull(presentation);
         ArgumentNullException.ThrowIfNull(lyrics);
@@ -77,12 +84,20 @@ public sealed class PresetStyleResolver
         _clips = presentation.Programs.SelectMany(program => program.Clips.Where(clip => clip.StyleOverride is not null)
             .Select(clip => (ClipId: clip.Id, ProgramId: program.Id, clip.StyleOverride)))
             .ToDictionary(item => item.ClipId, item => (item.ProgramId, item.StyleOverride!), StringComparer.Ordinal);
+        _performers = performers.IsDefaultOrEmpty ? ImmutableDictionary<string, RgbaColor>.Empty
+            : performers.ToDictionary(p => p.Id, p => p.Color, StringComparer.Ordinal);
+        _hasExpressions = styleOverride?.ContainsExpressions == true
+            || applications.Items.Any(item => item.Enabled && item.Snapshot.Style.ContainsExpressions)
+            || _nodes.Values.Any(style => style.ContainsExpressions) || _clips.Values.Any(clip => clip.Style.ContainsExpressions)
+            || lyrics.Branches.Any(branch => branch.StyleOverride?.ContainsExpressions == true
+                || branch.Lines.Any(line => line.StyleOverride?.ContainsExpressions == true
+                    || line.Tokens.Any(token => token.StyleOverride?.ContainsExpressions == true)));
         _lines = lyrics.Branches.SelectMany(branch => branch.Lines.Select(line =>
             new KeyValuePair<string, (LyricBranch, LyricLine)>(line.Id, (branch, line)))).ToImmutableDictionary(StringComparer.Ordinal);
     }
 
     /// <summary>是否需要按装载上下文投影歌词样式。</summary>
-    public bool RequiresProjection => !_applications.Items.IsEmpty || _projectOverride is not null || _nodes.Count != 0 || _clips.Count != 0;
+    public bool RequiresProjection => !_applications.Items.IsEmpty || _projectOverride is not null || _nodes.Count != 0 || _clips.Count != 0 || _hasExpressions;
 
     /// <summary>解析源或实际场景中的歌词；节点顺序为根到直属父节点。</summary>
     public PresetStyleResolution ResolveLyrics(string lineId, string? tokenId = null,
@@ -107,19 +122,32 @@ public sealed class PresetStyleResolver
         string linePath = branchPath + ".lines." + source.Line.Id;
         Apply(layers, new(ProjectEffectBindingKind.Lines, ids: [lineId]));
         layers.Overlay(source.Line.StyleOverride, linePath + ".styleOverride");
+        LyricToken? token = null;
         if (tokenId is not null)
         {
-            var token = source.Line.Tokens.SingleOrDefault(token => token.Id == tokenId)
+            token = source.Line.Tokens.SingleOrDefault(item => item.Id == tokenId)
                 ?? throw new ArgumentException("文字对象不属于所选行。", nameof(tokenId));
             Apply(layers, new(ProjectEffectBindingKind.Tokens, ids: [tokenId]));
             layers.Overlay(token.StyleOverride, linePath + ".tokens." + token.Id + ".styleOverride");
         }
-        return layers.Complete();
+        var result = layers.Complete();
+        return result.Style.ContainsExpressions
+            ? result.WithStyle(Evaluate(result.Style, source.Branch, source.Line, token)) : result;
     }
 
     /// <summary>解析工程、分支、节点或片段；路径从根到目标节点或片段容器。</summary>
     public PresetStyleResolution ResolveTarget(LyricBranch? branch = null, IReadOnlyList<string>? nodePath = null, string? clipId = null)
         => TargetLayers(branch, nodePath, clipId, includeSelf: clipId is null).Complete();
+
+    /// <summary>独立前奏按目标行的分色求值。</summary>
+    public LyricStyle EvaluateForLine(LyricStyle style, string lineId) =>
+        style.ContainsExpressions ? Evaluate(style, _lines[lineId].Branch, _lines[lineId].Line, null) : style;
+
+    private LyricStyle Evaluate(LyricStyle style, LyricBranch branch, LyricLine line, LyricToken? token)
+    {
+        var ids = PerformerColorResolver.ResolvePerformerIds(branch, line, token);
+        return style.EvaluateExpressions(PerformerColorResolver.ResolvePerformerColors(_performers, ids).AsSpan());
+    }
 
     private Layers TargetLayers(LyricBranch? branch, IReadOnlyList<string>? nodePath, string? clipId, bool includeSelf)
     {

@@ -1,3 +1,5 @@
+using MakoKaraGenerator.Core.Internal;
+using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Lyrics;
 
 namespace MakoKaraGenerator.Core.Projects;
@@ -19,6 +21,14 @@ namespace MakoKaraGenerator.Core.Projects;
 /// </remarks>
 public sealed record Project
 {
+    private ImmutableArray<PerformerDefinition> _performers = [];
+    /// <summary>按工程顺序保存的演唱者。</summary>
+    public ImmutableArray<PerformerDefinition> Performers
+    {
+        get => _performers;
+        init => _performers = value.IsDefault ? [] : value;
+    }
+
     /// <summary>当前实现支持的 <c>project.json</c> schema 版本。</summary>
     /// <remarks>
     /// v2 相对 v1 增加歌词样式字段（基线样式、预设标识、行/元素样式覆盖）；
@@ -32,9 +42,10 @@ public sealed record Project
     /// v30 以效果合同 2 明确保存开发期 v1／v2 包身份；v31 样式改为两态外观（已唱可跟随未唱）、多重描边与扫字样式，
     /// 文字标记外观同样两态；v33 对应歌词 schema v21（PhraseEndHint）；v34 移除布局级进出场动画（SlotAnimation 仅保留调度，移除 EnterAnimation）。
     /// v35 增加渐变阴影与外扩张；v36 将前奏样式保存于显示程序和单条前奏，移除倒计时容器与附着。
-    /// v37 工程、节点与片段保存稀疏样式覆写，固定应用保存配方覆写。仅支持当前程序版本，不转换旧工程。
+    /// v37 工程、节点与片段保存稀疏样式覆写，固定应用保存配方覆写。
+    /// v38 保存演唱者表与颜色及色标表达式，对应歌词 schema v22。仅支持当前程序版本，不转换旧工程。
     /// </remarks>
-    public const int CurrentSchemaVersion = 37;
+    public const int CurrentSchemaVersion = 38;
 
     /// <summary>项目的 schema 版本。当前只接受当前程序版本和结构，不转换旧工程。</summary>
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
@@ -139,5 +150,43 @@ public sealed record Project
             AudioPath = audioPath,
             Background = background ?? BackgroundSource.Color,
         };
+    }
+
+    /// <inheritdoc/>
+    public bool Equals(Project? other) => ReferenceEquals(this, other) || other is not null
+        && SchemaVersion == other.SchemaVersion
+        && Name == other.Name
+        && Composition == other.Composition
+        && Lyrics == other.Lyrics
+        && Equals(Effects, other.Effects)
+        && Equals(PresetApplications, other.PresetApplications)
+        && LyricPresentation == other.LyricPresentation
+        && StyleOverride == other.StyleOverride
+        && LyricStylePresetId == other.LyricStylePresetId
+        && AudioPath == other.AudioPath
+        && Equals(AudioMedia, other.AudioMedia)
+        && Equals(AudioAnalysis, other.AudioAnalysis)
+        && Background == other.Background
+        && SequenceEquality.ContentEquals(Performers, other.Performers);
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        HashCode hash = new();
+        hash.Add(SchemaVersion);
+        hash.Add(Name);
+        hash.Add(Composition);
+        hash.Add(Lyrics);
+        hash.Add(Effects);
+        hash.Add(PresetApplications);
+        hash.Add(LyricPresentation);
+        hash.Add(StyleOverride);
+        hash.Add(LyricStylePresetId);
+        hash.Add(AudioPath);
+        hash.Add(AudioMedia);
+        hash.Add(AudioAnalysis);
+        hash.Add(Background);
+        SequenceEquality.AddContentHash(ref hash, Performers);
+        return hash.ToHashCode();
     }
 }

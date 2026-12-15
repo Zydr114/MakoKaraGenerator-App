@@ -35,6 +35,7 @@ internal static partial class ProjectDtoMapper
 
     private static WipeHighlightDto? ToDto(WipeHighlightSpec? highlight) => highlight is null ? null : new()
     {
+        ColorExpression = WriteExpression(highlight.ColorExpression),
         Color = highlight.Color.ToHex(), WidthRatio = highlight.WidthRatio, Opacity = highlight.Opacity, Blend = highlight.Blend.ToString(),
     };
 
@@ -61,6 +62,7 @@ internal static partial class ProjectDtoMapper
         Highlight = !overlay.Highlight.IsSet ? default : JsonSerializer.SerializeToElement(overlay.Highlight.Value is { } highlight
             ? new WipeHighlightDto
             {
+                ColorExpression = WriteExpression(highlight.ColorExpression),
                 Color = highlight.Color?.ToHex(), WidthRatio = highlight.WidthRatio, Opacity = highlight.Opacity, Blend = highlight.Blend?.ToString(),
             } : null, ProjectJson.Options),
     };
@@ -187,7 +189,9 @@ internal static partial class ProjectDtoMapper
 
     private static WipeHighlightSpec? MapHighlight(WipeHighlightDto dto, string path, List<ProjectIssue> issues)
     {
-        if (dto.Color is null || !RgbaColor.TryParse(dto.Color, out RgbaColor color))
+        var expression = ReadColorExpression(dto.ColorExpression, path + ".colorExpression").Value;
+        var color = new WipeHighlightSpec().Color;
+        if ((dto.Color is not null || expression is null) && !RgbaColor.TryParse(dto.Color, out color))
         {
             Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "扫字线高亮颜色无效。", path + ".color");
             return null;
@@ -196,6 +200,7 @@ internal static partial class ProjectDtoMapper
         if (!TryMapBlend(dto.Blend, path + ".blend", issues, out WipeHighlightBlend? blend)) return null;
         WipeHighlightSpec result = new()
         {
+            ColorExpression = expression,
             Color = color, WidthRatio = dto.WidthRatio ?? basis.WidthRatio, Opacity = dto.Opacity ?? basis.Opacity, Blend = blend ?? basis.Blend,
         };
         if (result.IsValid) return result;
@@ -260,19 +265,12 @@ internal static partial class ProjectDtoMapper
     {
         if (value.ValueKind == JsonValueKind.Undefined) return default;
         if (value.ValueKind == JsonValueKind.Null) return OptionalValue.Set<WipeHighlightOverride?>(null);
-        try
+        WipeHighlightDto dto = ReadStyleObject<WipeHighlightDto>(value, path);
+        if (!TryMapBlend(dto.Blend, path + ".blend", issues, out WipeHighlightBlend? blend)) return default;
+        return OptionalValue.Set<WipeHighlightOverride?>(new WipeHighlightOverride
         {
-            WipeHighlightDto dto = JsonSerializer.Deserialize<WipeHighlightDto>(value, ProjectJson.Options)!;
-            if (!TryMapBlend(dto.Blend, path + ".blend", issues, out WipeHighlightBlend? blend)) return default;
-            return OptionalValue.Set<WipeHighlightOverride?>(new WipeHighlightOverride
-            {
-                Color = MapOptionalStyleColor(dto.Color, path + ".color", issues), WidthRatio = dto.WidthRatio, Opacity = dto.Opacity, Blend = blend,
-            });
-        }
-        catch (JsonException exception)
-        {
-            Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "扫字线高亮覆盖不是有效对象：" + exception.Message, path);
-            return default;
-        }
+            ColorExpression = ReadColorExpression(dto.ColorExpression, path + ".colorExpression"),
+            Color = MapOptionalStyleColor(dto.Color, path + ".color", issues), WidthRatio = dto.WidthRatio, Opacity = dto.Opacity, Blend = blend,
+        });
     }
 }

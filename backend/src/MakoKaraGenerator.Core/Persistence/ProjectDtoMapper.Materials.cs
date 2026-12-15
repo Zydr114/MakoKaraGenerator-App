@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Core.StyleExpressions;
 using System.Text.Json;
 using MakoKaraGenerator.Core.Diagnostics;
 using MakoKaraGenerator.Core.Effects;
@@ -13,6 +14,7 @@ internal static partial class ProjectDtoMapper
 
     private static JsonElement WriteMaterial(MaterialSpec material) => material switch
     {
+        MaterialSpec.ColorExpression { IsValid: true } expression => JsonSerializer.SerializeToElement(new { kind = "expression", expression = expression.Expression.Source }),
         MaterialSpec.Solid solid => JsonSerializer.SerializeToElement(new { kind = "solid", color = solid.Color.ToHex() }),
         MaterialSpec.Gradient gradient => JsonSerializer.SerializeToElement(new { kind = "gradient", gradient = ToDto(gradient.Value) }, ProjectJson.Options),
         MaterialSpec.PackageMaterial package => JsonSerializer.SerializeToElement(new
@@ -29,26 +31,31 @@ internal static partial class ProjectDtoMapper
         string kind = RequiredText(value, "kind", path);
         switch (kind)
         {
+            case "expression":
+                Keys(value, path, ["kind", "expression"], []);
+                return new MaterialSpec.ColorExpression(ParseExpression(RequiredText(value, "expression", path),
+                    StyleExpressionResultKind.Color, path + ".expression"));
             case "solid":
                 Keys(value, path, ["kind", "color"], []);
                 return new MaterialSpec.Solid(ReadMaterialColor(value.GetProperty("color"), path + ".color"));
             case "gradient":
                 Keys(value, path, ["kind", "gradient"], []);
                 JsonElement gradient = value.GetProperty("gradient");
-                Keys(gradient, path + ".gradient", ["kind", "angleDegrees", "centerX", "centerY", "radiusX", "radiusY", "coordinateSpace", "colorSpace", "huePath", "stops"], []);
+                Keys(gradient, path + ".gradient", ["kind", "angleDegrees", "centerX", "centerY", "radiusX", "radiusY", "coordinateSpace", "colorSpace", "huePath"], ["stops", "stopsExpression"]);
                 ReadMaterialEnum<GradientKind>(gradient, "kind", path + ".gradient");
                 ReadMaterialEnum<GradientCoordinateSpace>(gradient, "coordinateSpace", path + ".gradient");
                 ReadMaterialEnum<GradientColorSpace>(gradient, "colorSpace", path + ".gradient");
                 ReadMaterialEnum<GradientHuePath>(gradient, "huePath", path + ".gradient");
-                List<double> offsets = [];
-                foreach (var stop in Array(gradient.GetProperty("stops"), path + ".gradient.stops"))
+                if (gradient.TryGetProperty("stops", out var staticStops))
                 {
-                    Keys(stop, path + ".gradient.stops", ["offset", "color"], []);
-                    _ = ReadMaterialColor(stop.GetProperty("color"), path + ".gradient.stops.color");
-                    offsets.Add(Number(stop.GetProperty("offset"), path + ".gradient.stops.offset"));
+                    if (gradient.TryGetProperty("stopsExpression", out _)) throw Type(path + ".gradient.stopsExpression");
+                    foreach (var stop in Array(staticStops, path + ".gradient.stops"))
+                    {
+                        Keys(stop, path + ".gradient.stops", ["offset", "color"], []);
+                        _ = ReadMaterialColor(stop.GetProperty("color"), path + ".gradient.stops.color");
+                        _ = Number(stop.GetProperty("offset"), path + ".gradient.stops.offset");
+                    }
                 }
-                if (offsets.Count < 2 || offsets[0] != 0 || offsets[^1] != 1 || offsets.Any(o => o is < 0 or > 1)
-                    || !offsets.SequenceEqual(offsets.Order())) throw Error("SourceMaterialInvalid", path, "渐变色标必须按顺序完整覆盖0至1，不能静默修正。");
                 GradientSpecDto dto = JsonSerializer.Deserialize<GradientSpecDto>(gradient, ProjectJson.Options)!;
                 if (dto.AngleDegrees is null || dto.CenterX is null || dto.CenterY is null || dto.RadiusX is null || dto.RadiusY is null)
                     throw Error("SourceMaterialInvalid", path, "渐变几何不能为空。");
@@ -62,6 +69,36 @@ internal static partial class ProjectDtoMapper
                 throw Error("SourceMaterialKindUnknown", path + ".kind", "未知材质类型。");
         }
     }
+
+    private static T ReadStyleObject<T>(JsonElement value, string path) where T : class
+    {
+        try { return value.Deserialize<T>(ProjectJson.Options) ?? throw Type(path); }
+        catch (JsonException error) { throw Error("InvalidStyleValue", path, error.Message, error); }
+    }
+
+    private static StyleExpression ParseExpression(string source, StyleExpressionResultKind kind, string path) =>
+        StyleExpression.TryParse(source, kind, out var expression, out var diagnostics)
+            ? expression : throw Error("InvalidStyleExpression", path, diagnostics[0].Message);
+
+    private static JsonElement WriteExpression(OptionalValue<StyleExpression?> expression) =>
+        !expression.IsSet ? default : expression.Value is null ? JsonSerializer.SerializeToElement<string?>(null)
+            : WriteExpression(expression.Value);
+
+    private static JsonElement WriteExpression(StyleExpression? expression) =>
+        expression switch
+        {
+            null => default,
+            { ExpectedResult: StyleExpressionResultKind.Color } => JsonSerializer.SerializeToElement(expression.Source),
+            _ => throw new ArgumentException("单色槽位只能保存 Color 表达式。"),
+        };
+
+    private static OptionalValue<StyleExpression?> ReadColorExpression(JsonElement element, string path) => element.ValueKind switch
+    {
+        JsonValueKind.Undefined => default,
+        JsonValueKind.Null => OptionalValue.Set<StyleExpression?>(null),
+        JsonValueKind.String => OptionalValue.Set<StyleExpression?>(ParseExpression(element.GetString()!, StyleExpressionResultKind.Color, path)),
+        _ => throw Type(path),
+    };
 
     private static void ReadMaterialEnum<T>(JsonElement value, string key, string path) where T : struct, Enum
     {

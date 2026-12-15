@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Core.StyleExpressions;
 using MakoKaraGenerator.Core.Effects;
 using System.Text;
 
@@ -11,6 +12,10 @@ public abstract record MaterialSpec
     protected virtual bool PrintMembers(StringBuilder builder) { builder.Append("Kind = ").Append(GetType().Name); return true; }
     /// <summary>唯一纯色。</summary>
     public sealed record Solid(RgbaColor Color) : MaterialSpec;
+    /// <summary>在歌词目标上下文求值的单色。</summary>
+    public sealed record ColorExpression(StyleExpression Expression) : MaterialSpec;
+    /// <summary>材质是否需要求值。</summary>
+    public bool ContainsExpressions => this is ColorExpression or Gradient { Value.ContainsExpressions: true };
     /// <summary>完整规范渐变。</summary>
     public sealed record Gradient(GradientSpec Value) : MaterialSpec;
     /// <summary>固定包内材质导出，参数整体保存。</summary>
@@ -33,18 +38,20 @@ public abstract record MaterialSpec
         public EffectParameterOverrides Parameters { get; }
     }
     /// <summary>本判别值结构是否有效；资源验证不在这里伪造成功。</summary>
-    public bool IsValid => this is Solid || this is Gradient { Value.IsValid: true } || this is PackageMaterial;
+    public bool IsValid => this is Solid or ColorExpression { Expression.ExpectedResult: StyleExpressionResultKind.Color } || this is Gradient { Value.IsValid: true } || this is PackageMaterial;
     /// <summary>静态颜色访问外观；渐变取首色标，包材质没有静态颜色。</summary>
     public RgbaColor RepresentativeColor => this switch
     {
         Solid solid => solid.Color, Gradient { Value.Stops.IsEmpty: false } gradient => gradient.Value.Stops[0].Color,
+        ColorExpression or Gradient { Value.ContainsExpressions: true } => throw new EffectPackageException("SourceMaterialColorUnavailable", "style.material", "表达式材质需先求值。"),
         PackageMaterial => throw new EffectPackageException("SourceMaterialColorUnavailable", "style.material", "包材质没有纯色，请使用材质参数或明确整体替换。"),
         _ => throw new ArgumentException("材质结构无效。"),
     };
     /// <summary>静态颜色编辑：渐变更新首色标；包材质须明确整体替换。</summary>
     public MaterialSpec WithColor(RgbaColor color) => this switch
     {
-        Solid => new Solid(color), Gradient gradient => new Gradient(gradient.Value with { Stops = gradient.Value.Stops.SetItem(0, gradient.Value.Stops[0] with { Color = color }) }),
+        Solid or ColorExpression or Gradient { Value.ContainsExpressions: true } => new Solid(color),
+        Gradient gradient => new Gradient(gradient.Value with { Stops = gradient.Value.Stops.SetItem(0, gradient.Value.Stops[0] with { Color = color }) }),
         _ => throw new EffectPackageException("SourceMaterialReplacementRequired", "style.material", "不能用颜色写入悄悄移除包材质，请明确替换材质。"),
     };
     /// <summary>静态渐变编辑；关闭时明确以首色标建立纯色。</summary>

@@ -11,6 +11,8 @@ public static partial class ProjectValidator
     {
         foreach (var item in project.PresetApplications.Items)
         {
+            if (!item.Snapshot.Style.IsValid)
+                Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "固定模板样式无效。", $"presetApplications.{item.Id}.snapshot.style");
             bool targetExists = PresetApplicationTargets.Exists(project, item.Target);
             if (!targetExists)
                 Add(issues, DiagnosticCode.InvalidEffectInstance, IssueSeverity.Warning,

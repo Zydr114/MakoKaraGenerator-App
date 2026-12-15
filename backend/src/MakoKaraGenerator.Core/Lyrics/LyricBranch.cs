@@ -51,6 +51,13 @@ public enum LyricBranchAnimationPolicy
 /// </summary>
 public sealed record LyricBranch
 {
+    /// <summary>空值继承上层，有值的空列表显式取消演唱者。</summary>
+    public ImmutableArray<string>? PerformerIds
+    {
+        get;
+        init => field = value is { IsDefault: true } ? ImmutableArray<string>.Empty : value;
+    }
+
     private ImmutableArray<LyricLine> _lines;
 
     /// <summary>分支标识。</summary>
@@ -156,6 +163,7 @@ public sealed record LyricBranch
             && Role == other.Role
             && string.Equals(Language, other.Language, StringComparison.Ordinal)
             && TimingMode == other.TimingMode
+            && SequenceEquality.ContentEquals(PerformerIds, other.PerformerIds)
             && Equals(StyleOverride, other.StyleOverride)
             && SequenceEquality.ContentEquals(Lines, other.Lines);
     }
@@ -169,6 +177,7 @@ public sealed record LyricBranch
         hash.Add(Role);
         hash.Add(Language, StringComparer.Ordinal);
         hash.Add(TimingMode);
+        SequenceEquality.AddContentHash(ref hash, PerformerIds);
         hash.Add(StyleOverride);
         SequenceEquality.AddContentHash(ref hash, Lines);
         return hash.ToHashCode();

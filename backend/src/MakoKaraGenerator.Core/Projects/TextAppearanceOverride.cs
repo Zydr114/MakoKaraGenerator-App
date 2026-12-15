@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Core.StyleExpressions;
 namespace MakoKaraGenerator.Core.Projects;
 
 /// <summary>未唱外观的部分覆盖；未写的成员继承上一层。</summary>
@@ -183,6 +184,9 @@ public sealed record WipeSpecOverride
 /// <summary>扫字线高亮的部分覆盖。</summary>
 public sealed record WipeHighlightOverride
 {
+    /// <summary>单色表达式的稀疏覆写，显式 null 恢复静态色。</summary>
+    public OptionalValue<StyleExpression?> ColorExpression { get; init; }
+
     /// <summary>颜色覆盖。</summary>
     public RgbaColor? Color { get; init; }
 
@@ -196,13 +200,14 @@ public sealed record WipeHighlightOverride
     public WipeHighlightBlend? Blend { get; init; }
 
     /// <summary>是否没有成员覆盖。</summary>
-    public bool IsEmpty => Color is null && WidthRatio is null && Opacity is null && Blend is null;
+    public bool IsEmpty => !ColorExpression.IsSet && Color is null && WidthRatio is null && Opacity is null && Blend is null;
 
     /// <summary>是否明确替换全部成员。</summary>
-    public bool IsComplete => Color is not null && WidthRatio is not null && Opacity is not null && Blend is not null;
+    public bool IsComplete => (Color is not null || ColorExpression.Value is not null) && WidthRatio is not null && Opacity is not null && Blend is not null;
 
     /// <summary>已设置的成员是否有效。</summary>
-    public bool IsValid => (WidthRatio is null || double.IsFinite(WidthRatio.Value) && WidthRatio is > 0d and <= WipeHighlightSpec.MaxWidthRatio)
+    public bool IsValid => ColorExpression.Value is null or { ExpectedResult: StyleExpressionResultKind.Color }
+        && (WidthRatio is null || double.IsFinite(WidthRatio.Value) && WidthRatio is > 0d and <= WipeHighlightSpec.MaxWidthRatio)
         && (Opacity is null || float.IsFinite(Opacity.Value) && Opacity is >= 0f and <= 1f)
         && (Blend is null || Enum.IsDefined(Blend.Value));
 
@@ -214,6 +219,7 @@ public sealed record WipeHighlightOverride
         WipeHighlightSpec basis = current ?? new WipeHighlightSpec { Color = RgbaColor.Transparent };
         return basis with
         {
+            ColorExpression = ColorExpression.IsSet ? ColorExpression.Value : Color.HasValue ? null : current?.ColorExpression,
             Color = Color ?? basis.Color,
             WidthRatio = WidthRatio ?? basis.WidthRatio,
             Opacity = Opacity ?? basis.Opacity,
@@ -227,6 +233,13 @@ public sealed record WipeHighlightOverride
     public static WipeHighlightOverride FromSpec(WipeHighlightSpec highlight)
     {
         ArgumentNullException.ThrowIfNull(highlight);
-        return new() { Color = highlight.Color, WidthRatio = highlight.WidthRatio, Opacity = highlight.Opacity, Blend = highlight.Blend };
+        return new()
+        {
+            ColorExpression = highlight.ColorExpression is { } expression ? OptionalValue.Set<StyleExpression?>(expression) : default,
+            Color = highlight.Color,
+            WidthRatio = highlight.WidthRatio,
+            Opacity = highlight.Opacity,
+            Blend = highlight.Blend,
+        };
     }
 }

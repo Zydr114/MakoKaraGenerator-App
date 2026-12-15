@@ -101,7 +101,8 @@ public sealed class TtmlProjectRoundTripTests
     public void Multiple_branches_all_identities_links_statuses_authoritative_text_and_ruby_styles_roundtrip()
     {
         const long start = 9_007_199_254_740_991;
-        LyricToken token = LyricToken.Create("tok 身份", "所", new TimeRange(start, start + 100), TimingStatus.Confirmed);
+        LyricToken token = LyricToken.Create("tok 身份", "所", new TimeRange(start, start + 100), TimingStatus.Confirmed)
+            with { PerformerIds = ["solo & duet"] };
         RubyAnnotation ruby = new()
         {
             Id = "ruby:唯一", BaseTokenId = token.Id, Text = "しょん", Language = null, RelativeScale = 0.625,
@@ -110,12 +111,12 @@ public sealed class TtmlProjectRoundTripTests
                 RubyTextSegment.Create("せん-2", "ん")],
         };
         LyricLine main = LyricLine.Create("main-line", "权威正文与元素不相同\n & < >\t", new TimeRange(start, start + 200), TimingStatus.Estimated, [token]) with { RubyAnnotations = [ruby] };
-        LyricLine translation = LyricLine.Create("translation-line", "译文") with { PrimaryLineId = main.Id };
+        LyricLine translation = LyricLine.Create("translation-line", "译文") with { PrimaryLineId = main.Id, PerformerIds = [] };
         LyricsDocument source = new()
         {
             PrimaryBranchId = "main",
             Branches = [LyricBranch.Create("translation", "译文分支", LyricBranchRole.Translation, [translation], "zh-CN", LyricBranchTimingMode.FollowPrimary),
-                LyricBranch.Create("main", "主来源\n日文", LyricBranchRole.Primary, [main], "ja-JP"),
+                LyricBranch.Create("main", "主来源\n日文", LyricBranchRole.Primary, [main], "ja-JP") with { PerformerIds = ["歌手 1", "歌手 2"] },
                 LyricBranch.Create("empty", "空来源", LyricBranchRole.Annotation, language: "", timingMode: LyricBranchTimingMode.None)],
         };
         (LyricsImportResult imported, string xml) = RoundTrip(source);

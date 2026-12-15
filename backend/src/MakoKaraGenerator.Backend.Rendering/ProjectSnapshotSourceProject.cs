@@ -21,6 +21,7 @@ public static class ProjectSnapshotSourceProject
         return new()
         {
             Name = snapshot.Name, SchemaVersion = snapshot.SchemaVersion, Composition = snapshot.Composition, Lyrics = snapshot.Lyrics,
+            Performers = snapshot.Performers,
             StyleOverride = snapshot.StyleOverride, LyricStylePresetId = snapshot.LyricStylePresetId,
             LyricPresentation = snapshot.LyricPresentation, Background = snapshot.Background, AudioPath = snapshot.AudioPath,
             AudioMedia = snapshot.AudioMedia, AudioAnalysis = snapshot.AudioAnalysis,

@@ -9,6 +9,7 @@ internal static partial class ProjectDtoMapper
 {
     private static GlowSpecDto? ToDto(GlowSpec? glow) => glow is null ? null : new()
     {
+        ColorExpression = WriteExpression(glow.ColorExpression),
         Color = glow.Color.ToHex(), Opacity = glow.Opacity,
         BlurRadiusPx = glow.BlurRadiusPx, SpreadPx = glow.SpreadPx,
     };
@@ -16,19 +17,23 @@ internal static partial class ProjectDtoMapper
     private static JsonElement ToOptionalGlowDto(OptionalValue<GlowSpecOverride?> value) =>
         value.IsSet ? JsonSerializer.SerializeToElement(value.Value is { } glow ? new GlowSpecOverrideDto
         {
+            ColorExpression = WriteExpression(glow.ColorExpression),
             Color = glow.Color?.ToHex(), Opacity = glow.Opacity,
             BlurRadiusPx = glow.BlurRadiusPx, SpreadPx = glow.SpreadPx,
         } : null, ProjectJson.Options) : default;
 
     private static GlowSpec? MapGlowSpec(GlowSpecDto dto, string location, List<ProjectIssue> issues)
     {
-        if (dto.Color is null || !RgbaColor.TryParse(dto.Color, out RgbaColor color))
+        var expression = ReadColorExpression(dto.ColorExpression, location + ".colorExpression").Value;
+        var color = new GlowSpec().Color;
+        if ((dto.Color is not null || expression is null) && !RgbaColor.TryParse(dto.Color, out color))
         {
             Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "辉光颜色无效。", location + ".color");
             return null;
         }
         GlowSpec result = new()
         {
+            ColorExpression = expression,
             Color = color, Opacity = dto.Opacity ?? 1f,
             BlurRadiusPx = dto.BlurRadiusPx ?? 8f, SpreadPx = dto.SpreadPx ?? 0f,
         };
@@ -42,23 +47,15 @@ internal static partial class ProjectDtoMapper
     {
         if (value.ValueKind == JsonValueKind.Undefined) return default;
         if (value.ValueKind == JsonValueKind.Null) return OptionalValue.Set<GlowSpecOverride?>(null);
-        try
+        GlowSpecOverrideDto dto = ReadStyleObject<GlowSpecOverrideDto>(value, location);
+        GlowSpecOverride result = new()
         {
-            GlowSpecOverrideDto dto = JsonSerializer.Deserialize<GlowSpecOverrideDto>(value, ProjectJson.Options)!;
-            GlowSpecOverride result = new()
-            {
-                Color = MapOptionalStyleColor(dto.Color, location + ".color", issues),
-                Opacity = dto.Opacity, BlurRadiusPx = dto.BlurRadiusPx, SpreadPx = dto.SpreadPx,
-            };
-            if (!result.IsValid)
-                Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "辉光覆盖参数无效。", location);
-            return OptionalValue.Set<GlowSpecOverride?>(result);
-        }
-        catch (JsonException exception)
-        {
-            Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error,
-                "辉光覆盖不是有效对象：" + exception.Message, location);
-            return default;
-        }
+            ColorExpression = ReadColorExpression(dto.ColorExpression, location + ".colorExpression"),
+            Color = MapOptionalStyleColor(dto.Color, location + ".color", issues),
+            Opacity = dto.Opacity, BlurRadiusPx = dto.BlurRadiusPx, SpreadPx = dto.SpreadPx,
+        };
+        if (!result.IsValid)
+            Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "辉光覆盖参数无效。", location);
+        return OptionalValue.Set<GlowSpecOverride?>(result);
     }
 }

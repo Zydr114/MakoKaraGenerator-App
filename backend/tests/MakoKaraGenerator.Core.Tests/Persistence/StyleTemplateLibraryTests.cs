@@ -10,16 +10,16 @@ public sealed class StyleTemplateLibraryTests
     public void 旧版个人库和资源留在原位新版独立保存且内置模板可用()
     {
         using TemporaryDirectory directory = new();
-        string oldDirectory = Path.Combine(directory.Path, "templates-v9");
+        string oldDirectory = Path.Combine(directory.Path, "templates-v10");
         string oldPath = Path.Combine(oldDirectory, "index.json");
         string oldResource = Path.Combine(oldDirectory, "packages", "retained", "asset.bin");
         Directory.CreateDirectory(Path.GetDirectoryName(oldResource)!);
-        byte[] oldIndex = System.Text.Encoding.UTF8.GetBytes("{\"schemaVersion\":9,\"packages\":[],\"templates\":[]}");
+        byte[] oldIndex = System.Text.Encoding.UTF8.GetBytes("{\"schemaVersion\":10,\"packages\":[],\"templates\":[]}");
         byte[] oldBytes = [0, 1, 128, 255];
         File.WriteAllBytes(oldPath, oldIndex); File.WriteAllBytes(oldResource, oldBytes);
 
         string current = StyleTemplateLibrary.ResolvePath(directory.Path);
-        Assert.Equal("templates-v10", Path.GetFileName(Path.GetDirectoryName(current)));
+        Assert.Equal("templates-v11", Path.GetFileName(Path.GetDirectoryName(current)));
         var absent = StyleTemplateLibrary.Load(current);
         Assert.True(absent.LegacyLibraryRetained); Assert.Empty(absent.Templates); Assert.Empty(absent.Issues);
         Assert.Contains(StyleTemplateLibrary.BuiltIns, item => item.Id == "builtin:line-classic");

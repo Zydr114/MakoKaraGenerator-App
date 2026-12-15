@@ -149,7 +149,7 @@ public static class LyricStyleResolver
                 MarkEffectSources(LyricStylePropertyExtensions.WipeHighlightProperties, wipe.Highlight.Value is not { } highlight || highlight.IsComplete,
                     component => wipe.Highlight.Value is { } value && component switch
                     {
-                        LyricStyleEffectComponent.Color => value.Color is not null,
+                        LyricStyleEffectComponent.Color => value.Color is not null || value.ColorExpression.IsSet,
                         LyricStyleEffectComponent.WidthRatio => value.WidthRatio is not null,
                         LyricStyleEffectComponent.Opacity => value.Opacity is not null,
                         LyricStyleEffectComponent.Blend => value.Blend is not null,
@@ -193,7 +193,7 @@ public static class LyricStyleResolver
         LyricStyleSource source, Dictionary<LyricStyleProperty, LyricStyleSource> sources)
         => MarkEffectSources(properties, follows || shadow is null || shadow.IsComplete, component => shadow is not null && component switch
         {
-            LyricStyleEffectComponent.Color => shadow.Color is not null,
+            LyricStyleEffectComponent.Color => shadow.Color is not null || shadow.ColorExpression.IsSet,
             LyricStyleEffectComponent.Gradient => shadow.Gradient.IsSet,
             LyricStyleEffectComponent.Opacity => shadow.Opacity is not null,
             LyricStyleEffectComponent.AngleDegrees => shadow.AngleDegrees is not null,
@@ -207,7 +207,7 @@ public static class LyricStyleResolver
         LyricStyleSource source, Dictionary<LyricStyleProperty, LyricStyleSource> sources)
         => MarkEffectSources(properties, follows || glow is null || glow.IsComplete, component => glow is not null && component switch
         {
-            LyricStyleEffectComponent.Color => glow.Color is not null,
+            LyricStyleEffectComponent.Color => glow.Color is not null || glow.ColorExpression.IsSet,
             LyricStyleEffectComponent.Opacity => glow.Opacity is not null,
             LyricStyleEffectComponent.BlurRadiusPx => glow.BlurRadiusPx is not null,
             LyricStyleEffectComponent.SpreadPx => glow.SpreadPx is not null,

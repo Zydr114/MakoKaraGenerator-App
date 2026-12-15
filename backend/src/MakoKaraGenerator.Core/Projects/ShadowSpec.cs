@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Core.StyleExpressions;
 namespace MakoKaraGenerator.Core.Projects;
 
 /// <summary>
@@ -9,6 +10,11 @@ namespace MakoKaraGenerator.Core.Projects;
 /// </remarks>
 public sealed record ShadowSpec
 {
+    /// <summary>可选的动态颜色槽位。</summary>
+    public StyleExpression? ColorExpression { get; init; }
+    /// <summary>是否含有待求值的颜色或色标。</summary>
+    public bool ContainsExpressions => ColorExpression is not null || Gradient?.ContainsExpressions == true;
+
     /// <summary>阴影颜色。</summary>
     public RgbaColor Color { get; init; } = new(0, 0, 0, 160);
 
@@ -37,7 +43,8 @@ public sealed record ShadowSpec
     public float OffsetYPx => (float)(Math.Sin(AngleDegrees * (Math.PI / 180d)) * DistancePx);
 
     /// <summary>阴影描述是否有效。</summary>
-    public bool IsValid => float.IsFinite(Opacity)
+    public bool IsValid => ColorExpression is null or { ExpectedResult: StyleExpressionResultKind.Color }
+        && float.IsFinite(Opacity)
         && Opacity is >= 0f and <= 1f
         && double.IsFinite(AngleDegrees)
         && float.IsFinite(DistancePx)
@@ -51,7 +58,7 @@ public sealed record ShadowSpec
     /// <summary>当前阴影是否有足够参数可以绘制。</summary>
     public bool IsEnabled => IsValid
         && Opacity > 0f
-        && (Gradient is not null || Color.Alpha > 0)
+        && (Gradient is not null || ColorExpression is not null || Color.Alpha > 0)
         && (DistancePx > 0f || BlurRadiusPx > 0f || SpreadPx > 0f);
 
     /// <summary>创建并校验一份阴影描述。</summary>

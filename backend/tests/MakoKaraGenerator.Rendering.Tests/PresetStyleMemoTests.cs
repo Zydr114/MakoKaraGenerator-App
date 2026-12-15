@@ -1,4 +1,5 @@
 using MakoKaraGenerator.Core.Effects;
+using MakoKaraGenerator.Core.StyleExpressions;
 using MakoKaraGenerator.Core.Projects;
 
 namespace MakoKaraGenerator.Rendering.Tests;
@@ -75,6 +76,40 @@ public sealed class PresetStyleMemoTests
             }
         }
         Assert.True(checkedLines > 0);
+    }
+
+    [Fact]
+    public void BranchExpressionsReachTheSceneAndCustomLeadInWithTheirTargetColors()
+    {
+        var expression = StyleExpression.Parse("performer.color ?? #FFF", StyleExpressionResultKind.Color);
+        var fill = new FillSpec { Material = new MaterialSpec.ColorExpression(expression) };
+        var project = LeadInFixture.Create(style: LeadInStyleSpec.VolumeBars with
+        {
+            Appearance = new() { Mode = LeadInAppearanceMode.Custom, Custom = SceneTextAppearance.Default with { PendingFill = fill } },
+        });
+        var singer = PerformerDefinition.Create("solo", "Solo", new(10, 20, 30));
+        var branch = project.Lyrics.PrimaryBranch!;
+        var line = branch.Lines[0];
+        var token = line.Tokens[0] with { PerformerIds = [] };
+        line = line with { Tokens = line.Tokens.SetItem(0, token) };
+        branch = branch with
+        {
+            PerformerIds = ["solo"], Lines = branch.Lines.SetItem(0, line),
+            StyleOverride = new() { UnsungFill = new FillSpecOverride { Material = fill.Material } },
+        };
+        var snapshot = ProjectSnapshot.FromProject(project with
+        {
+            StyleOverride = null, Lyrics = project.Lyrics.ReplaceBranch(branch), Performers = [singer],
+        });
+        var frame = LyricSceneSampler.SampleFrame(snapshot, 11_000_000);
+        var applied = PresetSceneStyleProjection.ApplyLines(snapshot, frame);
+        var sample = applied.Lines.Single(item => item.Frame.Line!.Id == line.Id);
+        var projected = sample.Frame.Line!;
+        Assert.False(projected.StyleOverride!.ContainsExpressions);
+        Assert.Equal(singer.Color, projected.StyleOverride.UnsungColor);
+        Assert.Equal(RgbaColor.White, projected.Tokens[0].StyleOverride!.UnsungColor);
+        Assert.Equal(singer.Color, sample.LeadIn!.ResolvedStyle!.UnsungColor);
+        _ = StaticStyleProjection.CreateBaseline(snapshot, scene: applied);
     }
 
     private static void AssertProjected(ProjectSnapshot snapshot, SceneFrame frame, SceneLineSample sample, Core.Lyrics.LyricLine projected)

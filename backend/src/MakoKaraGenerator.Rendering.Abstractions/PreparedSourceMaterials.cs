@@ -58,6 +58,7 @@ public sealed class PreparedSourceMaterials
         // of removed references. Bindings also reads the captured immutable tree
         // and resolver, so compare those complete value inputs before reuse.
         if (!_references.SetEquals(references) || _snapshot.StyleOverride != snapshot.StyleOverride
+            || !_snapshot.Performers.AsSpan().SequenceEqual(snapshot.Performers.AsSpan())
             || _snapshot.Lyrics != snapshot.Lyrics || _snapshot.LyricPresentation != snapshot.LyricPresentation
             || !_snapshot.PresetApplications.Equals(snapshot.PresetApplications))
             throw new PreparedFrameException("SourceMaterialClosureMismatch", "源材质引用全集或捕获的样式解析源与当前快照不一致。");

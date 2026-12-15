@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 
@@ -22,6 +23,9 @@ namespace MakoKaraGenerator.Rendering;
 /// </remarks>
 public sealed record ProjectSnapshot
 {
+    /// <summary>此快照固定的工程演唱者表。</summary>
+    public ImmutableArray<PerformerDefinition> Performers { get; init; } = [];
+
     /// <summary>冻结效果输入闭包的指纹；非空时渲染必须消费匹配准备帧。R4 由持久实例投影填入。</summary>
     public string? EffectInputsFingerprint { get; init; }
 
@@ -91,6 +95,7 @@ public sealed record ProjectSnapshot
         return new ProjectSnapshot
         {
             Name = project.Name,
+            Performers = project.Performers,
             Effects = PresetApplicationsProjection.Effects(project),
             PresetApplications = project.PresetApplications,
             EffectInputsFingerprint = MakoKaraGenerator.Core.Effects.ProjectEffectInputs.Fingerprint(project),

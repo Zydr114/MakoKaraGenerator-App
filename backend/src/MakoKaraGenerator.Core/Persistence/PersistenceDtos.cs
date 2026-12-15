@@ -20,6 +20,8 @@ namespace MakoKaraGenerator.Core.Persistence;
 /// </remarks>
 internal sealed class ProjectFileDto
 {
+    public PerformerDto[]? Performers { get; set; }
+
     public string? ApplicationVersion { get; set; }
 
     public int? SchemaVersion { get; set; }
@@ -148,6 +150,8 @@ internal sealed class WipeSpecDto
 /// <summary>扫字线高亮的 JSON 形态；完整值与部分覆盖同形。</summary>
 internal sealed class WipeHighlightDto
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public System.Text.Json.JsonElement ColorExpression { get; set; }
     public string? Color { get; set; }
     public double? WidthRatio { get; set; }
     public float? Opacity { get; set; }
@@ -187,6 +191,8 @@ internal sealed class GradientSpecDto
 
     public string? HuePath { get; set; }
 
+    public string? StopsExpression { get; set; }
+
     public List<GradientStopDto>? Stops { get; set; }
 }
 
@@ -209,6 +215,8 @@ internal sealed class StrokeLayerDto
 /// <summary>完整静态辉光的 JSON 形态。</summary>
 internal sealed class GlowSpecDto
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public System.Text.Json.JsonElement ColorExpression { get; set; }
     public string? Color { get; set; }
     public float? Opacity { get; set; }
     public float? BlurRadiusPx { get; set; }
@@ -218,6 +226,8 @@ internal sealed class GlowSpecDto
 /// <summary>静态辉光部分覆盖的 JSON 形态。</summary>
 internal sealed class GlowSpecOverrideDto
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public System.Text.Json.JsonElement ColorExpression { get; set; }
     public string? Color { get; set; }
     public float? Opacity { get; set; }
     public float? BlurRadiusPx { get; set; }
@@ -227,6 +237,8 @@ internal sealed class GlowSpecOverrideDto
 /// <summary>阴影部分覆盖的 JSON 形态。</summary>
 internal sealed class ShadowSpecOverrideDto
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public System.Text.Json.JsonElement ColorExpression { get; set; }
     public string? Color { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public System.Text.Json.JsonElement Gradient { get; set; }
@@ -240,6 +252,8 @@ internal sealed class ShadowSpecOverrideDto
 /// <summary>方向阴影描述的 JSON 形态（schema v12 起，v35 起支持渐变与外扩张）。</summary>
 internal sealed class ShadowSpecDto
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public System.Text.Json.JsonElement ColorExpression { get; set; }
     public string? Color { get; set; }
 
     public GradientSpecDto? Gradient { get; set; }
@@ -352,6 +366,9 @@ internal sealed class FrameRateDto
     public int? Denominator { get; set; }
 }
 
+/// <summary>工程演唱者的磁盘表示。</summary>
+internal sealed record PerformerDto(string Id, string Name, string Color);
+
 /// <summary>不可变歌词修订的磁盘表示。</summary>
 internal sealed class LyricsFileDto
 {
@@ -362,6 +379,7 @@ internal sealed class LyricsFileDto
 
 internal sealed class LyricBranchDto
 {
+    public string[]? PerformerIds { get; set; }
     public string? Id { get; set; }
     public string? Name { get; set; }
     public string? Role { get; set; }
@@ -397,6 +415,7 @@ internal sealed class RubyTextSegmentDto
 /// <summary>一行歌词的磁盘表示。</summary>
 internal sealed class LyricLineDto
 {
+    public string[]? PerformerIds { get; set; }
     public string? PrimaryLineId { get; set; }
     public List<RubyAnnotationDto>? RubyAnnotations { get; set; }
 
@@ -419,6 +438,7 @@ internal sealed class LyricLineDto
 /// <summary>一个文本元素的磁盘表示。</summary>
 internal sealed class LyricTokenDto
 {
+    public string[]? PerformerIds { get; set; }
     public string? Id { get; set; }
 
     public string? Text { get; set; }

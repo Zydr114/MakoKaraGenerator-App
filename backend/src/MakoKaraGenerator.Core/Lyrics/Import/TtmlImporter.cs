@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
@@ -95,7 +96,7 @@ public sealed class TtmlImporter : ILyricsImporter
             derivedLineEnds = builder.DerivedLineEndCount;
             fallbackLineEnds = builder.FallbackLineEndCount;
         }
-        catch (Exception exception) when (exception is XmlException or FormatException or OverflowException or ArgumentException)
+        catch (Exception exception) when (exception is JsonException or XmlException or FormatException or OverflowException or ArgumentException)
         {
             issues.Add(new LyricsImportIssue(LyricsImportIssueKind.MalformedTag, IssueSeverity.Error, 0,
                 string.Empty, "TTML 无法安全映射：" + exception.Message));
@@ -200,7 +201,7 @@ public sealed class TtmlImporter : ILyricsImporter
                 string name = attribute.Name.LocalName;
                 bool known = ns switch
                 {
-                    ProjectNamespace => name is "profile" or "version" or "timing-profile" or "lyrics-schema" or "primary-branch-id"
+                    ProjectNamespace => name is "performer-ids" or "profile" or "version" or "timing-profile" or "lyrics-schema" or "primary-branch-id"
                         or "branch-id" or "branch-name" or "branch-role" or "timing-mode" or "line-id" or "line-text" or "primary-line-id"
                         or "token-id" or "phrase-end" or "timing-status" or "start-us" or "end-us" or "ruby-id" or "base-token-id" or "language"
                         or "scale" or "gap" or "alignment" or "segment-id",
@@ -266,6 +267,15 @@ public sealed class TtmlImporter : ILyricsImporter
     }
 
     internal static string? Extension(XElement element, string name) => (string?)element.Attribute(XName.Get(name, ProjectNamespace));
+    private static ImmutableArray<string>? ReadPerformerIds(XElement element)
+    {
+        if (Extension(element, "performer-ids") is not { } text) return null;
+        var ids = JsonSerializer.Deserialize<string[]>(text);
+        if (ids is null || ids.Any(string.IsNullOrWhiteSpace) || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
+            throw new FormatException("TTML project 演唱者标注无效。");
+        return [.. ids];
+    }
+
     private static string? Language(XElement element) => element.AncestorsAndSelf().Select(node => (string?)node.Attribute(XNamespace.Xml + "lang")).FirstOrDefault(value => value is not null);
 
     private sealed class Builder(LyricsImportContext context, BudgetedImportList<LyricsImportIssue> issues,
@@ -314,7 +324,7 @@ public sealed class TtmlImporter : ILyricsImporter
                         EnumValue<LyricBranchRole>(Required(div, "branch-role")),
                         div.Descendants(XName.Get("p", TtmlNamespace)).Select(ParseLine), Language(div),
                         EnumValue<LyricBranchTimingMode>(Required(div, "timing-mode")));
-                    branches.Add(branch);
+                    branches.Add(branch with { PerformerIds = ReadPerformerIds(div) });
                 }
                 string primary = Required(root, "primary-branch-id");
                 if (!branches.Any(branch => branch.Id == primary)) throw new FormatException("TTML project 主分支不存在。");
@@ -368,7 +378,7 @@ public sealed class TtmlImporter : ILyricsImporter
                     tokens.Add(Token(NewId("token"), element.Text, null, TimingStatus.Missing));
             }
             LyricLine line = LyricLine.Create(Id(paragraph, "line-id", (string?)paragraph.Attribute(XName.Get("key", ItunesNamespace))),
-                text, time, status, tokens) with { PrimaryLineId = project ? Extension(paragraph, "primary-line-id") : null,
+                text, time, status, tokens) with { PerformerIds = project ? ReadPerformerIds(paragraph) : null, PrimaryLineId = project ? Extension(paragraph, "primary-line-id") : null,
                     RubyAnnotations = [.. ruby] };
             if (!project && (tokens.Count > 0 || ruby.Count > 0))
                 _placed[slot] = new(_paragraphAgent, _paragraphRole, _paragraphLanguage, line);
@@ -414,7 +424,7 @@ public sealed class TtmlImporter : ILyricsImporter
                     throw new FormatException("TTML project token 子结构不支持，禁止静默展平。");
                 XElement? container = element.Elements().SingleOrDefault(child => RubyKind(child) == "container");
                 if (container is not null) ParseRuby(container, element, tokens, ruby);
-                else tokens.Add(Token(tokenId, element.Value, time, status, ReadPhraseEndHint(element)));
+                else tokens.Add(Token(tokenId, element.Value, time, status, ReadPhraseEndHint(element)) with { PerformerIds = ReadPerformerIds(element) });
                 return;
             }
             XElement? owner = TtmlTimeTree.IsContent(element) && times[element].Explicit ? element : timingOwner;
@@ -580,7 +590,8 @@ public sealed class TtmlImporter : ILyricsImporter
             string? explicitAgent = OwnAgent(baseNode);
             string? explicitRole = OwnSidecar(baseNode);
             bool redirect = !project && (explicitAgent is not null && explicitAgent != _paragraphAgent || explicitRole is not null && explicitRole != _paragraphRole);
-            LyricToken token = Token(tokenId, baseNode.Value, baseTime, baseStatus, ReadPhraseEndHint(tokenNode));
+            LyricToken token = Token(tokenId, baseNode.Value, baseTime, baseStatus, ReadPhraseEndHint(tokenNode))
+                with { PerformerIds = project ? ReadPerformerIds(tokenNode) : null };
             RubyAlignment alignment = project ? EnumValue<RubyAlignment>(Required(container, "alignment")) : AlignmentOf(container);
             RubyAnnotation ruby = new()
             {

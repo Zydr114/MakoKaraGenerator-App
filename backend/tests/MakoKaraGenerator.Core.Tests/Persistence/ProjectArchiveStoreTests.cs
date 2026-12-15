@@ -34,7 +34,7 @@ public sealed class ProjectArchiveStoreTests : IDisposable
             Assert.Equal(ProjectManifest.ManifestFileName, zip.Entries[0].FullName);
             Assert.Equal(zip.Entries.Skip(1).Select(entry => entry.FullName).Order(StringComparer.Ordinal),
                 zip.Entries.Skip(1).Select(entry => entry.FullName));
-            Assert.Equal($"MakoKaraGenerator Project | projectSchema=37 | lyricsSchema=21 | app={ProductVersion.Current}", zip.Comment);
+            Assert.Equal($"MakoKaraGenerator Project | projectSchema=38 | lyricsSchema=22 | app={ProductVersion.Current}", zip.Comment);
             ZipArchiveEntry media = Assert.Single(zip.Entries, entry => entry.FullName.StartsWith("data/media/", StringComparison.Ordinal));
             Assert.Equal(audio.LongLength, media.Length);
             Assert.Equal(media.Length, media.CompressedLength);
@@ -46,10 +46,10 @@ public sealed class ProjectArchiveStoreTests : IDisposable
         Assert.Equal(ProjectSchemaCompatibility.Compatible, peek.Compatibility);
         Assert.Equal("星空", peek.Name);
         Assert.Equal(ProductVersion.Current, peek.ApplicationVersion);
-        Assert.Equal(37, peek.ProjectSchemaVersion);
-        Assert.Equal(21, peek.LyricsSchemaVersion);
-        Assert.Equal(37, peek.RequiredProjectSchemaVersion);
-        Assert.Equal(21, peek.RequiredLyricsSchemaVersion);
+        Assert.Equal(38, peek.ProjectSchemaVersion);
+        Assert.Equal(22, peek.LyricsSchemaVersion);
+        Assert.Equal(38, peek.RequiredProjectSchemaVersion);
+        Assert.Equal(22, peek.RequiredLyricsSchemaVersion);
         Assert.Equal(TimeSpan.Zero, peek.SavedAtUtc!.Value.Offset);
         Assert.False(Directory.Exists(UnpackPath));
 
@@ -89,7 +89,7 @@ public sealed class ProjectArchiveStoreTests : IDisposable
         ProjectStore.SaveArchive(project, ArchivePath);
         byte[] original = File.ReadAllBytes(ArchivePath);
 
-        Assert.Throws<EffectPackageException>(() => ProjectStore.SaveArchive(project with { SchemaVersion = 36 }, ArchivePath));
+        Assert.Throws<EffectPackageException>(() => ProjectStore.SaveArchive(project with { SchemaVersion = 37 }, ArchivePath));
         Assert.Throws<IOException>(() => ProjectStore.SaveArchive(project, _directory.Path));
         var unreadable = project with { AudioPath = _directory.FilePath("missing.wav") };
         Assert.ThrowsAny<IOException>(() => ProjectStore.SaveArchive(unreadable, ArchivePath));
@@ -99,13 +99,13 @@ public sealed class ProjectArchiveStoreTests : IDisposable
     }
 
     [Theory]
-    [InlineData(37, 21, ProjectSchemaCompatibility.Compatible)]
-    [InlineData(36, 21, ProjectSchemaCompatibility.TooOld)]
-    [InlineData(38, 21, ProjectSchemaCompatibility.TooNew)]
-    [InlineData(37, 20, ProjectSchemaCompatibility.TooOld)]
-    [InlineData(37, 22, ProjectSchemaCompatibility.TooNew)]
-    [InlineData(null, 21, ProjectSchemaCompatibility.MissingVersion)]
-    [InlineData(37, null, ProjectSchemaCompatibility.MissingVersion)]
+    [InlineData(38, 22, ProjectSchemaCompatibility.Compatible)]
+    [InlineData(37, 22, ProjectSchemaCompatibility.TooOld)]
+    [InlineData(39, 22, ProjectSchemaCompatibility.TooNew)]
+    [InlineData(38, 21, ProjectSchemaCompatibility.TooOld)]
+    [InlineData(38, 23, ProjectSchemaCompatibility.TooNew)]
+    [InlineData(null, 22, ProjectSchemaCompatibility.MissingVersion)]
+    [InlineData(38, null, ProjectSchemaCompatibility.MissingVersion)]
     public void 清单提供目录和文件的版本信息(int? projectSchema, int? lyricsSchema, ProjectSchemaCompatibility compatibility)
     {
         string manifest = Manifest(projectSchema, lyricsSchema);
@@ -132,11 +132,11 @@ public sealed class ProjectArchiveStoreTests : IDisposable
     }
 
     [Theory]
-    [InlineData("37", ProjectSchemaCompatibility.Compatible)]
-    [InlineData("36", ProjectSchemaCompatibility.TooOld)]
-    [InlineData("38", ProjectSchemaCompatibility.TooNew)]
+    [InlineData("38", ProjectSchemaCompatibility.Compatible)]
+    [InlineData("37", ProjectSchemaCompatibility.TooOld)]
+    [InlineData("39", ProjectSchemaCompatibility.TooNew)]
     [InlineData(null, ProjectSchemaCompatibility.MissingVersion)]
-    [InlineData("\"37\"", ProjectSchemaCompatibility.InvalidFormat)]
+    [InlineData("\"38\"", ProjectSchemaCompatibility.InvalidFormat)]
     public void 没有清单时使用项目文件中的版本(string? schema, ProjectSchemaCompatibility compatibility)
     {
         string versionField = schema is null ? "" : $"\"schemaVersion\": {schema}, ";
@@ -198,9 +198,9 @@ public sealed class ProjectArchiveStoreTests : IDisposable
     }
 
     [Theory]
-    [InlineData(36, 21, 37, 36)]
-    [InlineData(37, 22, 37, 37)]
-    [InlineData(37, 21, 36, 36)]
+    [InlineData(37, 22, 38, 37)]
+    [InlineData(38, 23, 38, 38)]
+    [InlineData(38, 22, 37, 37)]
     public void 版本不符时在解包前返回错误(int manifestSchema, int lyricsSchema, int projectSchema, int storedSchema)
     {
         using (ZipArchive zip = ZipFile.Open(ArchivePath, ZipArchiveMode.Create))

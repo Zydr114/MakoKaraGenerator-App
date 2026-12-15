@@ -91,7 +91,7 @@ public sealed partial class ProjectSession
                 budget.Text(context.NodePath);
                 foreach (var application in project.PresetApplications.Items)
                 { budget.Text(application.Id); budget.Item(application.Identities.Length + application.Snapshot.Properties.Length); }
-                var resolver = new PresetStyleResolver(project.StyleOverride, project.Lyrics, project.PresetApplications, project.LyricPresentation);
+                var resolver = new PresetStyleResolver(project.StyleOverride, project.Lyrics, project.PresetApplications, project.LyricPresentation, project.Performers);
                 var resolved = context.LineId is null ? resolver.ResolveTarget(owner, context.NodePath, context.ClipId)
                     : resolver.ResolveLyrics(context.LineId, context.TokenId, context.ClipId, context.NodePath);
                 ResolvedStylePropertySourceDto[] sources = [.. LyricStylePropertyExtensions.All.Select(property =>

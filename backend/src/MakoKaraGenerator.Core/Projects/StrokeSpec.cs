@@ -23,6 +23,9 @@ public enum StrokeJoin
 /// </remarks>
 public sealed record StrokeSpec
 {
+    /// <summary>是否含有待求值的颜色或色标。</summary>
+    public bool ContainsExpressions => Material.ContainsExpressions;
+
     /// <summary>唯一完整描边材质，几何另行保存。</summary>
     public MaterialSpec Material { get; init; } = new MaterialSpec.Solid(RgbaColor.White);
     /// <summary>静态颜色访问外观；null建立透明solid。</summary>

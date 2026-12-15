@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Diagnostics;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
@@ -44,7 +45,8 @@ public static partial class ProjectValidator
         ValidateComposition(project.Composition, context, issues);
         float fontSize = project.StyleOverride?.FontSizePx ?? LyricStyle.Default.FontSizePx;
         ValidateStyleOverride(project.StyleOverride, "styleOverride", false, fontSize, issues);
-        ValidateLyrics(project.Lyrics, project.LyricPresentation, fontSize, context, issues);
+        var performerIds = ValidatePerformers(project, issues);
+        ValidateLyrics(performerIds, project.Lyrics, project.LyricPresentation, fontSize, context, issues);
         ValidatePresentation(project, issues);
         ValidateEffects(project, issues);
         ValidatePresetApplications(project, issues);
@@ -116,7 +118,39 @@ public static partial class ProjectValidator
         }
     }
 
-    private static void ValidateLyrics(LyricsDocument lyrics, LyricPresentationDefinition presentation, float baselineFontSizePx, ValidationContext context, List<ProjectIssue> issues)
+    private static HashSet<string> ValidatePerformers(Project project, List<ProjectIssue> issues)
+    {
+        HashSet<string> ids = new(StringComparer.Ordinal);
+        for (int i = 0; i < project.Performers.Length; i++)
+        {
+            var performer = project.Performers[i];
+            if (performer is null)
+            {
+                Add(issues, DiagnosticCode.InvalidPerformer, IssueSeverity.Error, "演唱者不能为空。", $"performers[{i}]");
+                continue;
+            }
+            ValidateIdentifier(performer.Id, ids, $"performers[{i}].id", issues);
+            if (string.IsNullOrWhiteSpace(performer.Name))
+                Add(issues, DiagnosticCode.InvalidPerformer, IssueSeverity.Error, "演唱者名称不能为空。", $"performers[{i}].name");
+        }
+        return ids;
+    }
+
+    private static void ValidatePerformerIds(ImmutableArray<string>? ids, HashSet<string> performers, string path, List<ProjectIssue> issues)
+    {
+        if (ids is not { IsEmpty: false } list) return;
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        for (int i = 0; i < list.Length; i++)
+        {
+            string id = list[i];
+            string location = $"{path}.performerIds[{i}]";
+            ValidateIdentifier(id, seen, location, issues);
+            if (!string.IsNullOrWhiteSpace(id) && !performers.Contains(id))
+                Add(issues, DiagnosticCode.MissingPerformer, IssueSeverity.Warning, $"演唱者 '{id}' 已失效，求值时跳过。", location);
+        }
+    }
+
+    private static void ValidateLyrics(HashSet<string> performers, LyricsDocument lyrics, LyricPresentationDefinition presentation, float baselineFontSizePx, ValidationContext context, List<ProjectIssue> issues)
     {
         if (lyrics.PrimaryBranch is not { Role: LyricBranchRole.Primary }
             || lyrics.Branches.Count(entry => entry.Role == LyricBranchRole.Primary) != 1)
@@ -128,6 +162,7 @@ public static partial class ProjectValidator
         {
             LyricBranch branch = lyrics.Branches[branchIndex];
             string path = $"lyrics.branches[{branchIndex}]";
+            ValidatePerformerIds(branch.PerformerIds, performers, path, issues);
             ValidateIdentifier(branch.Id, identifiers, path + ".id", issues);
             if (!branch.IsValid)
                 Add(issues, DiagnosticCode.InvalidLyricBranch, IssueSeverity.Error,
@@ -138,8 +173,15 @@ public static partial class ProjectValidator
             {
                 LyricLine line = branch.Lines[lineIndex];
                 ValidateIdentifier(line.Id, identifiers, path + ".lines.id", issues);
-                foreach (LyricToken token in line.Tokens)
+                if (line.PerformerIds.HasValue)
+                    ValidatePerformerIds(line.PerformerIds, performers, $"{path}.lines[{lineIndex}]", issues);
+                for (int tokenIndex = 0; tokenIndex < line.Tokens.Length; tokenIndex++)
+                {
+                    var token = line.Tokens[tokenIndex];
                     ValidateIdentifier(token.Id, identifiers, path + ".tokens.id", issues);
+                    if (token.PerformerIds.HasValue)
+                        ValidatePerformerIds(token.PerformerIds, performers, $"{path}.lines[{lineIndex}].tokens[{tokenIndex}]", issues);
+                }
                 if (line.PrimaryLineId is { } linkedId && (branch.Id == lyrics.PrimaryBranchId || !primaryIds.Contains(linkedId)))
                     Add(issues, DiagnosticCode.MissingLyricAssociation, IssueSeverity.Warning,
                         $"关联主歌词行 '{linkedId}' 不存在，关联行不会跟随显示。", path + ".lines.primaryLineId");

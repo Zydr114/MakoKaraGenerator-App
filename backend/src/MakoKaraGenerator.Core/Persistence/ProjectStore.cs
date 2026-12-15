@@ -185,6 +185,7 @@ public static partial class ProjectStore
             project = new()
             {
                 SchemaVersion = Project.CurrentSchemaVersion,
+                Performers = ProjectDtoMapper.MapPerformers(projectDto.Performers),
                 Name = ProjectDtoMapper.MapProjectName(projectDto.Name, issues),
                 Composition = composition,
                 Lyrics = lyrics,

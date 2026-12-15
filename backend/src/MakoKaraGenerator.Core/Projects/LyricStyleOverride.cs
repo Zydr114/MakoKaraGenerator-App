@@ -22,6 +22,14 @@ public enum LyricStyleSource
 /// </remarks>
 public sealed record LyricStyleOverride
 {
+    /// <summary>是否含有待求值的颜色或色标。</summary>
+    public bool ContainsExpressions => Unsung?.Fill.Value?.Material.Value?.ContainsExpressions == true
+        || Sung?.Fill.Value?.Material.Value?.ContainsExpressions == true
+        || Unsung?.Strokes?.ContainsExpressions == true || Sung?.Strokes.Value.Value?.ContainsExpressions == true
+        || Unsung?.Shadow.Value?.ContainsExpressions == true || Sung?.Shadow.Value.Value?.ContainsExpressions == true
+        || Unsung?.Glow.Value?.ColorExpression.Value is not null || Sung?.Glow.Value.Value?.ColorExpression.Value is not null
+        || Wipe?.Highlight.Value?.ColorExpression.Value is not null;
+
     /// <summary>空覆盖。</summary>
     public static LyricStyleOverride Empty { get; } = new();
     /// <summary>显式固定整份样式的全部属性。</summary>

@@ -165,4 +165,10 @@ public enum DiagnosticCode
 
     /// <summary>独立注音片段时间超出其基础元素或行；保留时间并遵守行显示窗口。</summary>
     RubySegmentOutsideParent = 57,
+
+    /// <summary>演唱者定义无效。</summary>
+    InvalidPerformer = 58,
+
+    /// <summary>歌词引用已删除的演唱者。</summary>
+    MissingPerformer = 59,
 }

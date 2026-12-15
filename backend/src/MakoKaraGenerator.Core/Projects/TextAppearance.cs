@@ -3,6 +3,10 @@ namespace MakoKaraGenerator.Core.Projects;
 /// <summary>一态的完整外观：填充、描边、阴影、辉光（P3 设计 §4）。</summary>
 public sealed record TextAppearance
 {
+    /// <summary>是否含有待求值的颜色或色标。</summary>
+    public bool ContainsExpressions => Fill.ContainsExpressions || Strokes.ContainsExpressions
+        || Shadow?.ContainsExpressions == true || Glow?.ContainsExpressions == true;
+
     /// <summary>填充材质。</summary>
     public FillSpec Fill { get; init; } = new();
 
@@ -23,6 +27,10 @@ public sealed record TextAppearance
 /// <summary>已唱一态的外观：填充必填，描边、阴影、辉光可以跟随未唱（D-P3-6）。</summary>
 public sealed record SungAppearance
 {
+    /// <summary>是否含有待求值的颜色或色标。</summary>
+    public bool ContainsExpressions => Fill.ContainsExpressions || Strokes.Value?.ContainsExpressions == true
+        || Shadow.Value?.ContainsExpressions == true || Glow.Value?.ContainsExpressions == true;
+
     /// <summary>填充材质。</summary>
     public FillSpec Fill { get; init; } = new();
 

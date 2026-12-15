@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Core.StyleExpressions;
 namespace MakoKaraGenerator.Core.Projects;
 
 /// <summary>扫字线高亮的混合方式（P3 设计 §10.3，用户 2026-11-12 选定三种，默认滤色）。</summary>
@@ -17,6 +18,9 @@ public enum WipeHighlightBlend
 /// <remarks>两态共享，放在行样式上，可由预设、分支、行与元素覆盖设置。文字标记不使用。</remarks>
 public sealed record WipeSpec
 {
+    /// <summary>是否含有待求值的颜色或色标。</summary>
+    public bool ContainsExpressions => Highlight?.ContainsExpressions == true;
+
     /// <summary>羽化宽度比例的上限：过渡带至多两倍字号。</summary>
     public const double MaxFeatherRatio = 2d;
 
@@ -38,6 +42,11 @@ public sealed record WipeSpec
 /// <remarks>与羽化无关：羽化为 0 时照样显示；峰按整行坐标画，可以延伸到相邻文字上。</remarks>
 public sealed record WipeHighlightSpec
 {
+    /// <summary>可选的动态颜色槽位。</summary>
+    public StyleExpression? ColorExpression { get; init; }
+    /// <summary>是否含有待求值的颜色或色标。</summary>
+    public bool ContainsExpressions => ColorExpression is not null;
+
     /// <summary>高亮宽度比例的上限。</summary>
     public const double MaxWidthRatio = 2d;
 
@@ -54,6 +63,7 @@ public sealed record WipeHighlightSpec
     public WipeHighlightBlend Blend { get; init; } = WipeHighlightBlend.Screen;
 
     /// <summary>参数是否有效。</summary>
-    public bool IsValid => double.IsFinite(WidthRatio) && WidthRatio is > 0d and <= MaxWidthRatio
+    public bool IsValid => ColorExpression is null or { ExpectedResult: StyleExpressionResultKind.Color }
+        && double.IsFinite(WidthRatio) && WidthRatio is > 0d and <= MaxWidthRatio
         && float.IsFinite(Opacity) && Opacity is >= 0f and <= 1f && Enum.IsDefined(Blend);
 }

@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using MakoKaraGenerator.Core.Internal;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Time;
 
@@ -20,6 +22,13 @@ namespace MakoKaraGenerator.Core.Lyrics;
 /// </remarks>
 public sealed record LyricToken
 {
+    /// <summary>空值继承上层，有值的空列表显式取消演唱者。</summary>
+    public ImmutableArray<string>? PerformerIds
+    {
+        get;
+        init => field = value is { IsDefault: true } ? ImmutableArray<string>.Empty : value;
+    }
+
     /// <summary>元素标识，在同一文档内必须唯一。</summary>
     public required string Id { get; init; }
 
@@ -129,5 +138,29 @@ public sealed record LyricToken
             StyleOverride = styleOverride,
             PhraseEndHint = phraseEndHint,
         };
+    }
+
+    /// <inheritdoc/>
+    public bool Equals(LyricToken? other) => ReferenceEquals(this, other) || other is not null
+        && Id == other.Id
+        && Text == other.Text
+        && Time == other.Time
+        && TimingStatus == other.TimingStatus
+        && PhraseEndHint == other.PhraseEndHint
+        && StyleOverride == other.StyleOverride
+        && SequenceEquality.ContentEquals(PerformerIds, other.PerformerIds);
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        HashCode hash = new();
+        hash.Add(Id);
+        hash.Add(Text);
+        hash.Add(Time);
+        hash.Add(TimingStatus);
+        hash.Add(PhraseEndHint);
+        hash.Add(StyleOverride);
+        SequenceEquality.AddContentHash(ref hash, PerformerIds);
+        return hash.ToHashCode();
     }
 }

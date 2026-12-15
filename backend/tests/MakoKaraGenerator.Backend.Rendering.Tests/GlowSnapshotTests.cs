@@ -21,7 +21,7 @@ public sealed class GlowSnapshotTests
         Assert.Equal(bytes, StaticProjectSnapshotCodec.Encode(copy));
         var wire = JsonNode.Parse(bytes)!;
         var glow = wire["snapshot"]!["styleOverride"]!["unsung"]!["glow"]!["value"]!.AsObject();
-        Assert.Equal(["blurRadiusPx", "color", "opacity", "spreadPx"], glow.Select(x => x.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(["blurRadiusPx", "color", "colorExpression", "opacity", "spreadPx"], glow.Select(x => x.Key).Order(StringComparer.Ordinal));
         Assert.False(glow.ContainsKey("isEnabled"));
         Assert.False(glow.ContainsKey("isValid"));
     }

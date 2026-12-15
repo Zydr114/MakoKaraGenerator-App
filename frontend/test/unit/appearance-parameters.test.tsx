@@ -3,6 +3,7 @@ import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BackendError, type MakoClient } from '../../src/client';
+import { BasicStyleTab } from '../../src/editor/appearance/BasicStyleTab';
 import { EffectParamsTab } from '../../src/editor/appearance/EffectParamsTab';
 import { MaterialParamsTab } from '../../src/editor/appearance/MaterialParamsTab';
 import { inheritedEffectApplications, materialParameterChange, packageMaterialSlots, recipeEffectiveSchema } from '../../src/editor/appearance/appearance-parameters';
@@ -302,5 +303,36 @@ describe('外观效果参数', () => {
     expect(store.peekMaterial('ink', 'sha')).toBeDefined();
     await act(async () => { resolveNext(resolvedResponse(style, revision('0'))); });
     expect(view.querySelectorAll('.param-fields')).toHaveLength(4);
+  });
+
+  it('阴影颜色与渐变合并为统一纯色/渐变控件，不显示独立“使用渐变”开关且可原子恢复', async () => {
+    const shadow = { color: { red: 10, green: 20, blue: 30, alpha: 255 }, gradient: {
+      kind: 'linear' as const, angleDegrees: 90, centerX: 0.5, centerY: 0.5, radiusX: 0.5, radiusY: 0.5,
+      coordinateSpace: 'line' as const, colorSpace: 'oklch' as const, huePath: 'shorter' as const,
+      stops: [{ offset: 0, color: { red: 255, green: 0, blue: 0, alpha: 255 } }, { offset: 1, color: { red: 0, green: 0, blue: 255, alpha: 255 } }],
+    }, opacity: 0.8, angleDegrees: 45, distancePx: 4, blurRadiusPx: 6, spreadPx: 0 };
+    const withShadow: CanonicalStyle = { ...STYLE, unsung: { ...STYLE.unsung, shadow } };
+    const { store, commands } = fakeSession({
+      supports: () => true,
+      projects: {
+        resolvedStyle: async (_, rev) => resolvedResponse(withShadow, rev),
+        style: async (projectSessionId, target, projectRevision) => ({
+          projectSessionId, target, projectRevision, staticHierarchy: withShadow, baseline: STYLE,
+          local: [{ property: 'unsung.shadow.gradient', value: shadow.gradient }],
+          hasPresetApplications: false, resolution: 'staticHierarchy', protocolVersion: '1',
+        }),
+      },
+    });
+    const view = await mount(store, () => <BasicStyleTab store={store} onOpenMaterial={() => {}} />);
+    await vi.waitFor(() => expect(view.querySelector('.basic-group')).toBeTruthy());
+    // 展开“阴影”组
+    const shadowHeading = [...view.querySelectorAll<HTMLButtonElement>('.basic-heading')].find(b => b.textContent?.includes('阴影'))!;
+    await click(shadowHeading);
+    expect(view.textContent).not.toContain('使用渐变');
+    expect(view.querySelector('[data-property="unsung.shadow.gradient"]')).toBeNull();
+    const colorRow = view.querySelector('[data-property="unsung.shadow.color"]')!;
+    expect(colorRow.querySelector('.gradient-editor')).toBeTruthy();
+    await click(button(colorRow, '恢复继承：未唱阴影颜色'));
+    expect(commands).toEqual([{ type: 'styles.restore', targets: [PROJECT_TARGET], properties: ['unsung.shadow.gradient'] }]);
   });
 });

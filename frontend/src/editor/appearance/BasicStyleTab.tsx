@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import type { StyleColor, StyleFollow, StyleGradient, StyleMaterial, StylePropertyPath, StyleStroke } from '../../protocol';
+import type { StaticMaterial, StyleColor, StyleFollow, StyleGradient, StyleMaterial, StylePropertyPath, StyleStroke } from '../../protocol';
 import { FontCheck, FontPicker, FallbackFonts } from '../library/FontFields';
 import { GradientFields, InlineSlider, StaticMaterialValue, StrokeLayerList } from '../library/TemplateEditor';
 import { RUBY_VALUE_MAX } from '../model/ruby-style';
@@ -25,6 +25,11 @@ type ValueEditor = (value: unknown, write: Writer) => ControlParts;
 
 const SECONDARY_TEXT: readonly Path[] = ['typography.letterSpacingPx', 'typography.fallbackFamilyNames'];
 const MODE_ROOTS: readonly Path[] = ['unsung.shadow', 'sung.shadow', 'unsung.glow', 'sung.glow', 'wipe.highlight'];
+const SHADOW_GRADIENT_OF: Partial<Record<Path, Path>> = {
+  'unsung.shadow.color': 'unsung.shadow.gradient',
+  'sung.shadow.color': 'sung.shadow.gradient',
+};
+const MERGED_SHADOW_GRADIENTS: readonly Path[] = ['unsung.shadow.gradient', 'sung.shadow.gradient'];
 const OPTIONS = {
   horizontalAlignment: [['left', '居左'], ['center', '居中'], ['right', '居右']],
   'wipe.highlight.blend': [['normal', '普通'], ['screen', '滤色'], ['add', '相加']],
@@ -132,7 +137,12 @@ export function BasicStyleTab({ store, onOpenMaterial }: { store: AppearanceStor
             </button>
             {expanded && (
               <div className="basic-fields" key={fieldsKey}>
-                {g.properties.filter(p => onlyLocal ? selection.local.has(p) : !SECONDARY_TEXT.includes(p)).map(p => (
+                {g.properties.filter(p => {
+                  if (MERGED_SHADOW_GRADIENTS.includes(p)) return false;
+                  const paired = SHADOW_GRADIENT_OF[p];
+                  if (onlyLocal) return selection.local.has(p) || (paired !== undefined && selection.local.has(paired));
+                  return !SECONDARY_TEXT.includes(p);
+                }).map(p => (
                   <PropertyField key={p} path={p} selection={selection} store={store} onOpenMaterial={onOpenMaterial} />
                 ))}
                 {g.id === 'text' && !onlyLocal && (
@@ -171,16 +181,42 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
   const [pkgReplaceOpen, setPkgReplaceOpen] = useState(false);
   const fullLabel = STYLE_PROPERTY_TEXT[path];
   const displayLabel = SHORT_LABEL[path] ?? fullLabel;
+  const pairedGradient = SHADOW_GRADIENT_OF[path];
   const value = selection.leafSamples.has(path) ? selection.leafSamples.get(path) : propertyValue(selection.first, path);
-  const local = selection.local.has(path);
+  const gradientValue = pairedGradient
+    ? (selection.leafSamples.has(pairedGradient) ? selection.leafSamples.get(pairedGradient) : propertyValue(selection.first, pairedGradient)) as StyleGradient | null | undefined
+    : undefined;
+  const local = selection.local.has(path) || (pairedGradient !== undefined && selection.local.has(pairedGradient));
+  const mixed = selection.mixed.has(path) || (pairedGradient !== undefined && selection.mixed.has(pairedGradient));
   const disabled = !store.canPatchStyles;
-  const write: Writer = next => void store.patchStyles([{ property: path, value: next }]);
+  const write: Writer = next => {
+    if (pairedGradient) {
+      const material = next as StaticMaterial;
+      if (material.kind === 'solid') {
+        void store.patchStyles([{ property: path, value: material.color }, { property: pairedGradient, value: null }]);
+      } else {
+        const fallbackColor = (value as StyleColor | undefined) ?? DEFAULT_SHADOW.color;
+        void store.patchStyles([
+          { property: path, value: material.gradient.stops[0]?.color ?? fallbackColor },
+          { property: pairedGradient, value: material.gradient },
+        ]);
+      }
+      return;
+    }
+    void store.patchStyles([{ property: path, value: next }]);
+  };
+  const restorePaths: Path[] = pairedGradient
+    ? [path, pairedGradient].filter(p => selection.local.has(p))
+    : [path];
   const parent = MODE_ROOTS.find(p => path.startsWith(p + '.'));
   const editableLeaf = !parent || (selection.mixedModes.has(parent)
     ? value !== undefined : effectMode(propertyValue(selection.first, parent)) === 'custom');
   // 关闭或跟随的效果不展开子项编辑，但保留已存本层覆写的清理入口。
   if (!editableLeaf && !local) return null;
   const modeField = MODE_ROOTS.includes(path);
+  const effectiveValue = pairedGradient
+    ? (gradientValue ? { kind: 'gradient', gradient: gradientValue } : { kind: 'solid', color: (value as StyleColor | undefined) ?? DEFAULT_SHADOW.color })
+    : value;
 
   const render: ValueEditor = (v, commit): ControlParts => {
     if (modeField) {
@@ -258,26 +294,7 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
         };
       }
       // 纯色与渐变对齐样式库 materialRow：类型选择 + 标准 ColorField / 渐变条在同一行纹丝不动，渐变色标在次行展开。
-      return {
-        ctl: (
-          <div className="basic-material-row">
-            <Select
-              label={`${fullLabel}类型`}
-              labelPlacement="none"
-              size="sm"
-              className="basic-material-kind"
-              value={material.kind}
-              disabled={disabled}
-              options={STATIC_MATERIAL_KINDS}
-              onChange={kind => commit(kind === 'gradient' && material.kind === 'solid' ? gradientFrom(material.color) : solidFrom(material))}
-            />
-            <StaticMaterialValue label={fullLabel} material={material} onChange={commit} disabled={disabled} compact />
-          </div>
-        ),
-        ...(material.kind === 'gradient' ? {
-          sub: <GradientFields gradient={material.gradient} onChange={gradient => commit({ kind: 'gradient', gradient })} disabled={disabled} />,
-        } : {}),
-      };
+      return staticMaterialParts(fullLabel, material, commit, disabled);
     }
     if (path === 'unsung.strokes' || path === 'sung.strokes') {
       const sung = path === 'sung.strokes';
@@ -310,26 +327,11 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
         } : {}),
       };
     }
+    if (pairedGradient) {
+      return staticMaterialParts(fullLabel, v as StaticMaterial, commit, disabled);
+    }
     if (path.endsWith('.color')) {
       return { ctl: <ColorField label={fullLabel} labelPlacement="none" size="sm" value={v as StyleColor} onCommit={commit} disabled={disabled} /> };
-    }
-    if (path.endsWith('.gradient')) {
-      const gradient = v as StyleGradient | null;
-      const colorPath = path.replace(/gradient$/, 'color') as Path;
-      return {
-        ctl: (
-          <Switch
-            label="使用渐变"
-            checked={!!gradient}
-            disabled={disabled}
-            onChange={on => {
-              const material = gradientFrom((selection.leafSamples.get(colorPath) ?? propertyValue(selection.first, colorPath)) as StyleColor);
-              commit(on && material.kind === 'gradient' ? material.gradient : null);
-            }}
-          />
-        ),
-        ...(gradient ? { sub: <GradientFields gradient={gradient} onChange={commit} disabled={disabled} /> } : {}),
-      };
     }
     if (path === 'horizontalAlignment' || path === 'wipe.highlight.blend') {
       return {
@@ -400,11 +402,14 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
 
   let parts: ControlParts;
   if (!editableLeaf) {
-    parts = { ctl: <span className="faint">{selection.mixed.has(path) ? '混合' : value == null ? '关' : describeValue(path, value).text}</span> };
-  } else if (selection.mixed.has(path) && !modeField) {
-    parts = { ctl: <MixedField value={value} render={render} write={write} disabled={disabled} /> };
+    const summaryText = mixed ? '混合'
+      : pairedGradient && gradientValue ? describeValue(pairedGradient, gradientValue).text
+      : value == null ? '关' : describeValue(path, value).text;
+    parts = { ctl: <span className="faint">{summaryText}</span> };
+  } else if (mixed && !modeField) {
+    parts = { ctl: <MixedField value={effectiveValue} render={render} write={write} disabled={disabled} /> };
   } else {
-    parts = render(value, write);
+    parts = render(effectiveValue, write);
   }
 
   return (
@@ -422,13 +427,36 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
             label={`恢复继承：${fullLabel}`}
             tooltip="恢复继承"
             isDisabled={!store.canRestoreStyles}
-            onPress={() => void store.restoreStyles([path])}
+            onPress={() => void store.restoreStyles(restorePaths)}
           />
         )}
       </div>
       {parts.sub && <div className="basic-sub">{parts.sub}</div>}
     </div>
   );
+}
+
+function staticMaterialParts(label: string, material: StaticMaterial, commit: Writer, disabled: boolean): ControlParts {
+  return {
+    ctl: (
+      <div className="basic-material-row">
+        <Select
+          label={`${label}类型`}
+          labelPlacement="none"
+          size="sm"
+          className="basic-material-kind"
+          value={material.kind}
+          disabled={disabled}
+          options={STATIC_MATERIAL_KINDS}
+          onChange={kind => commit(kind === 'gradient' && material.kind === 'solid' ? gradientFrom(material.color) : solidFrom(material))}
+        />
+        <StaticMaterialValue label={label} material={material} onChange={commit} disabled={disabled} compact />
+      </div>
+    ),
+    ...(material.kind === 'gradient' ? {
+      sub: <GradientFields gradient={material.gradient} onChange={gradient => commit({ kind: 'gradient', gradient })} disabled={disabled} />,
+    } : {}),
+  };
 }
 
 function numericRange(path: Path) {

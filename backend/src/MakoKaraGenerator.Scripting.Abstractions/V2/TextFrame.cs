@@ -80,6 +80,8 @@ public readonly struct TextFrame
     public DeclareContext Source { get; }
     /// <summary>目标非负整数微秒时刻。</summary>
     public long TimeUs { get; }
+    /// <summary>固定源歌词与演唱者目录。</summary>
+    public ContentCatalog Content => Source.Content;
     /// <summary>固定参数。</summary>
     public ParameterValues Parameters => Source.Parameters;
     /// <summary>固定音频分析；Missing 状态不伪造静音。</summary>

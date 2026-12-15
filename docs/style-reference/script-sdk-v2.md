@@ -158,7 +158,21 @@ PY
 
 ### 2.3 颜色
 
-`new ColorRgba(red, green, blue, alpha)` 使用 sRGB 颜色，每个分量取 `[0,1]`，alpha 与 RGB 分开表示。白色为 `new ColorRgba(1, 1, 1, 1)`。`MultiplyRgb(factor)` 调整 RGB，并保留 alpha；结果分量仍需位于 `[0,1]`。
+`new ColorRgba(red, green, blue, alpha)` 使用 sRGB 颜色，每个分量取 `[0,1]`，alpha 与 RGB 分开表示。`ColorRgba.White` 和 `ColorRgba.Black` 分别是不透明白色和黑色，`ColorRgba.Transparent` 为全透明黑色。
+
+| 方法 | 用法 |
+| --- | --- |
+| `color.MultiplyRgb(factor)` | 按非负系数调整 RGB，保留 alpha。结果分量须位于 `[0,1]` |
+| `color.WithAlpha(alpha)` | 保持 RGB，替换整个 alpha，取值范围为 `[0,1]` |
+| `color.ScaleAlpha(factor)` | 按非负系数缩放 alpha，结果上限为 1 |
+| `ColorRgba.Lerp(a, b, t)` | 分别对 sRGB 和 alpha 做线性插值，将 `t` 夹取到 `[0,1]` |
+| `ColorRgba.MixOklch(a, b, t)` | 沿 OKLCH 最短色相路径插值，近无彩色端点借用另一端的色相，同时线性插值 alpha。将 `t` 夹取到 `[0,1]` |
+| `color.ShiftHue(degrees)` | 按角度旋转 OKLCH 色相，支持负角度，无彩色保持原值 |
+| `color.AdjustLightness(delta)` | 正值按剩余距离向白色提亮，负值向黑色压暗，幅度上限为 1 |
+| `color.AdjustChroma(delta)` | 正值按剩余距离向 sRGB 色域边界增加彩度，负值按当前彩度比例去色，幅度上限为 1 |
+| `color.ContrastColor(dark, light)` | 按 WCAG 相对亮度选对比度较高的候选色，比较时忽略 alpha，平局取 `dark` |
+
+色相、明度和彩度调整保留 alpha。OKLCH 结果超出 sRGB 色域时，保持明度和色相并降低彩度。颜色构造、alpha 设置和上表中的运算参数均需要有限数值。
 
 背景媒体统计中的 `LinearPremulMean` 使用线性、已乘 alpha 的颜色，详见媒体特征一节。
 
@@ -167,6 +181,7 @@ PY
 | 身份 | 代表的对象 |
 | --- | --- |
 | `BranchId`、`LineId`、`TokenId`、`RubyId` | 源歌词分支、行、元素、注音 |
+| `PerformerId` | 工程演唱者。身份按原始字符串进行 ordinal 比较，默认值无效 |
 | `NodeId`、`ProgramId`、`ClipId`、`CueId` | 场景节点、显示程序、片段、前奏配置 |
 | `BindingId` | 一次真实的展示装载 |
 | `OccurrenceId` | 一次真实的源元素演唱 |
@@ -355,7 +370,7 @@ double unit = frame.Random.GetUnitDouble("spark", 10UL);
 
 | 成员 | 类型 | 内容 |
 | --- | --- | --- |
-| `Content` | `ContentCatalog` | 完整源歌词目录 |
+| `Content` | `ContentCatalog` | 完整源歌词与演唱者目录 |
 | `Scene` | `SceneCatalog` | 完整场景目录 |
 | `Parameters` | `ParameterValues` | 当前导出的固定参数 |
 | `Audio` | `AudioFeatures` | 固定音频分析 |
@@ -391,19 +406,43 @@ double unit = frame.Random.GetUnitDouble("spark", 10UL);
 
 ### 6.1 源歌词目录
 
-`source.Content` 提供 `Branches`、`Lines`、`Tokens`、`Ruby`。集合保持原始分支、行和行内元素顺序，序号从 0 开始。
+`source.Content` 提供 `Branches`、`Lines`、`Tokens`、`Ruby` 和 `Performers`。集合保持原始分支、行、行内元素和工程演唱者表的顺序，序号从 0 开始。
 
 | 类型 | 主要字段 |
 | --- | --- |
 | `SourceBranch` | `Id`、`Name`、`Role`、`SourceOrder`、`LineIds` |
 | `SourceLine` | `Id`、`BranchId`、`Text`、`TimeRange?`、`TimingStatus`、`SourceOrder`、`TokenIds`、`RubyIds` |
 | `SourceToken` | `Id`、`BranchId`、`LineId`、`Text`、`TimeRange?`、`TimingStatus`、`SourceOrder` |
+| `SourcePerformer` | `Id`（`PerformerId`）、`Name`（显示名）、`Color`（`ColorRgba`）、`SourceOrder`（工程演唱者表中的位置） |
 | `SourceRuby` | `Id`、`LineId`、`BaseTokenId`、`Text`、`Language?`、`Segments` |
 | `SourceRubySegment` | `Id`、`Text`、`TimeRange?`、`TimingStatus` |
 
 查找方法：`GetBranch(id)`、`GetLine(id)`、`GetToken(id)`、`TryGetToken(id, out token)`、`GetRuby(id)`；`FindTokens(text, comparison = StringComparison.Ordinal)` 按文本找元素，比较方式可取 `Ordinal` 或 `OrdinalIgnoreCase`。
 
 `SourceTimingStatus` 为 `Missing`、`Imported`、`Estimated`、`Edited`、`Confirmed`、`Invalid`。可用于执行的定时数据具有有效时间区间；`Missing` 对应空时间。注音片段保留各自的源时间，适合在准备阶段构造与注音同步的动画表。
+
+`SourceBranch`、`SourceLine` 和 `SourceToken` 共有下表所列的演唱者属性。
+
+| 属性 | 含义 |
+| --- | --- |
+| `PerformerIds`、`PerformerColors` | 继承解析后的身份和颜色。两个不可变数组按标注顺序逐项对应 |
+| `HasExplicitPerformers` | 本层有显式标注，包括显式空列表或标注中的身份均已失效 |
+| `HasPerformers` | 解析后至少有一位演唱者 |
+| `IsChorus` | 解析后有两位或更多演唱者 |
+
+行继承分支，字词继承所在行。工程标注为 `null` 时沿用上层，显式空列表 `[]` 会阻断继承，非空列表使用本层标注。失效身份会被跳过。参与文字效果的内联前奏合成字词继承目标行解析后的身份和颜色，`HasExplicitPerformers` 为 `false`。
+
+已有 SDK v2 包仍可使用原有构造签名。用四参数构造函数创建的 `ContentCatalog` 的 `Performers` 为空。用原有构造函数创建的分支、行和字词也以空演唱者数组和 `false` 标记作为默认值。
+
+| `ContentCatalog` 查询 | 返回值或用途 |
+| --- | --- |
+| `GetPerformer(id)`、`TryGetPerformer(id, out performer)` | 查找演唱者。未知身份分别抛出 `KeyNotFoundException` 或返回 `false` |
+| `GetPerformerIds(id)`、`GetPerformerColors(id)` | 接受 `BranchId`、`LineId` 或 `TokenId`，读取对应目标的身份或颜色。目标不存在时抛出 `KeyNotFoundException`，目标存在且无演唱者时返回空数组 |
+| `FindLinesByPerformer(id)`、`FindTokensByPerformer(id)` | 按源顺序返回匹配目标的 ID 数组，无匹配时返回空数组 |
+| `HasPerformer(target, id)` | 检查行或字词是否包含指定演唱者，未知目标返回 `false` |
+| `SamePerformers(a, b)` | 比较两行或两个字词解析后的演唱者身份与顺序。空序列彼此相等，未知目标抛出 `KeyNotFoundException` |
+
+工程演唱者分色以单向只读数据提供给 `.mkfx`。脚本可据此编写文字样式与晚期绘制效果，SDK 不暴露样式表达式（MSE）。`Declare` 通过 `source.Content` 读取目录，`Evaluate` 和 `EvaluateVisuals` 通过 `frame.Content` 读取同一份固定目录。
 
 ### 6.2 场景目录
 
@@ -420,7 +459,7 @@ double unit = frame.Random.GetUnitDouble("spark", 10UL);
 
 ### 6.3 `TextFrame`
 
-`frame.Source` 为该实例的 `DeclareContext`；`frame.TimeUs` 为当前时刻。以下快捷属性与固定输入对应：`Parameters`、`Audio`、`Resources`、`Random`、`Timeline`、`Indexes`、`CanvasSize`、`ProjectDurationUs`。
+`frame.Source` 为该实例的 `DeclareContext`；`frame.TimeUs` 为当前时刻。以下快捷属性与固定输入对应：`Content`、`Parameters`、`Audio`、`Resources`、`Random`、`Timeline`、`Indexes`、`CanvasSize`、`ProjectDurationUs`。
 
 | 其他成员 | 内容 |
 | --- | --- |
@@ -649,6 +688,17 @@ GradientValue(stops, kind = Linear, angleDegrees = 0,
 | 线性角度 | 画布顺时针方向，单位度 |
 
 `GradientValue.Bands(colors, boundaries, ...)` 构造硬边分层渐变：n 色配 n−1 个严格递增、位于 `(0,1)` 的分界。它也接受种类、角度、坐标空间、径向中心和半径参数。
+
+`GradientValue.HardStops(colors, ...)` 让每种颜色占等宽色带，并在每个分界放置两个同位置色标。三色的分界位置为 `1/3` 和 `2/3`。`GradientValue.SoftStops(colors, ...)` 把颜色等距放在 `[0,1]` 上，三色的色标位置为 `0`、`0.5`、`1`。两种方法对单色均生成 `0` 和 `1` 两个同色色标，空数组会抛出 `ArgumentException`。可选的几何、坐标和插值参数及默认值与渐变构造函数一致。
+
+将 `ContentCatalog.GetPerformerColors(id)` 返回的颜色用于文字或装饰时，可用 `PerformerPalette` 取色。下列方法在颜色数组为空时均返回调用方提供的 `fallback`。
+
+| 方法 | 取色规则 |
+| --- | --- |
+| `PrimaryOr(colors, fallback)` | 取标注顺序中的首色 |
+| `Pick(colors, index, fallback)` | 按索引循环取色，`-1` 取末色 |
+| `Sample(colors, t, fallback)` | 多色时将 `[0,1]` 等分为相邻颜色之间的 OKLCH 插值段，`t` 须为有限数值，越界时取最近端点。单色直接返回该色 |
+| `Blend(colors, fallback)` | 取各色 OKLab 坐标和 alpha 的算术均值。单色直接返回该色 |
 
 ### 9.5 扫字
 
@@ -975,7 +1025,7 @@ new GeometrySamplingPolicy(
 
 `IPureVisualEffect<TPrepared>` 的 `EvaluateVisuals` 使用文字阶段之后的最终几何和本实例粒子。
 
-`VisualFrame` 有 `Source`、`TimeUs`、`Binding`、`OutputMode`、`FinalGeometry`、`Particles`、`Media`，以及快捷属性 `Parameters`、`Audio`、`Resources`、`Random`、`Timeline`、`Indexes`、`CanvasSize`、`ProjectDurationUs`。
+`VisualFrame` 有 `Source`、`TimeUs`、`Binding`、`OutputMode`、`FinalGeometry`、`Particles`、`Media`，以及快捷属性 `Content`、`Parameters`、`Audio`、`Resources`、`Random`、`Timeline`、`Indexes`、`CanvasSize`、`ProjectDurationUs`。
 
 下面是完整的手动绘制入口，把一个圆点放在每个最终播放头上：
 
@@ -1665,6 +1715,7 @@ sealed class TextClusterTransform
 struct TextFrame
   property AudioFeatures Audio { get; }
   property BaselineStyles Baseline { get; }
+  property ContentCatalog Content { get; }
   property DeterministicRandom Random { get; }
   property EffectBinding Binding { get; }
   property FramePresentations Presentations { get; }
@@ -1869,6 +1920,7 @@ sealed class TextWrite.Wipe : TextWrite
 ```text
 struct VisualFrame
   property AudioFeatures Audio { get; }
+  property ContentCatalog Content { get; }
   property DeterministicRandom Random { get; }
   property EffectBinding Binding { get; }
   property FinalSceneGeometry FinalGeometry { get; }
@@ -2081,14 +2133,30 @@ struct ClipId
 ```text
 sealed class ContentCatalog
   ctor (ImmutableArray<SourceBranch> branches, ImmutableArray<SourceLine> lines, ImmutableArray<SourceToken> tokens, ImmutableArray<SourceRuby> ruby)
+  ctor (ImmutableArray<SourceBranch> branches, ImmutableArray<SourceLine> lines, ImmutableArray<SourceToken> tokens, ImmutableArray<SourceRuby> ruby, ImmutableArray<SourcePerformer> performers)
   method SourceBranch GetBranch(BranchId id)
   method SourceLine GetLine(LineId id)
+  method SourcePerformer GetPerformer(PerformerId id)
+  method bool TryGetPerformer(PerformerId id, out SourcePerformer? performer)
   method SourceRuby GetRuby(RubyId id)
   method SourceToken GetToken(TokenId id)
   method bool TryGetToken(TokenId id, out SourceToken? token)
+  method ImmutableArray<PerformerId> GetPerformerIds(BranchId id)
+  method ImmutableArray<PerformerId> GetPerformerIds(LineId id)
+  method ImmutableArray<PerformerId> GetPerformerIds(TokenId id)
+  method ImmutableArray<ColorRgba> GetPerformerColors(BranchId id)
+  method ImmutableArray<ColorRgba> GetPerformerColors(LineId id)
+  method ImmutableArray<ColorRgba> GetPerformerColors(TokenId id)
+  method ImmutableArray<LineId> FindLinesByPerformer(PerformerId id)
+  method ImmutableArray<TokenId> FindTokensByPerformer(PerformerId id)
+  method bool HasPerformer(LineId lineId, PerformerId performerId)
+  method bool HasPerformer(TokenId tokenId, PerformerId performerId)
+  method bool SamePerformers(LineId a, LineId b)
+  method bool SamePerformers(TokenId a, TokenId b)
   method ImmutableArray<SourceToken> FindTokens(string text, StringComparison comparison = StringComparison.Ordinal)
   property ImmutableArray<SourceBranch> Branches { get; }
   property ImmutableArray<SourceLine> Lines { get; }
+  property ImmutableArray<SourcePerformer> Performers { get; }
   property ImmutableArray<SourceRuby> Ruby { get; }
   property ImmutableArray<SourceToken> Tokens { get; }
 ```
@@ -2326,6 +2394,15 @@ struct OutputId
   property string Value { get; }
 ```
 
+#### PerformerId
+
+```text
+struct PerformerId
+  ctor (string value)
+  property bool IsValid { get; }
+  property string Value { get; }
+```
+
 #### ProgramId
 
 ```text
@@ -2370,7 +2447,12 @@ enum SceneNodeKind
 sealed class SourceBranch
   ctor (BranchId Id, string Name, string Role, int SourceOrder, ImmutableArray<LineId> LineIds)
   property BranchId Id { get; init; }
+  property bool HasExplicitPerformers { get; init; }
+  property bool HasPerformers { get; }
+  property bool IsChorus { get; }
+  property ImmutableArray<ColorRgba> PerformerColors { get; init; }
   property ImmutableArray<LineId> LineIds { get; init; }
+  property ImmutableArray<PerformerId> PerformerIds { get; init; }
   property int SourceOrder { get; init; }
   property string Name { get; init; }
   property string Role { get; init; }
@@ -2410,6 +2492,11 @@ sealed class SourceLine
   property LineId Id { get; init; }
   property SourceTimingStatus TimingStatus { get; init; }
   property TimeRange? TimeRange { get; init; }
+  property bool HasExplicitPerformers { get; init; }
+  property bool HasPerformers { get; }
+  property bool IsChorus { get; }
+  property ImmutableArray<ColorRgba> PerformerColors { get; init; }
+  property ImmutableArray<PerformerId> PerformerIds { get; init; }
   property ImmutableArray<RubyId> RubyIds { get; init; }
   property ImmutableArray<TokenId> TokenIds { get; init; }
   property int SourceOrder { get; init; }
@@ -2430,6 +2517,17 @@ sealed class SourceNode
   property SceneNodeKind Kind { get; init; }
   property Vector2 ReferenceRatio { get; init; }
   property int Order { get; init; }
+```
+
+#### SourcePerformer
+
+```text
+sealed record SourcePerformer
+  ctor (PerformerId Id, string Name, ColorRgba Color, int SourceOrder)
+  property PerformerId Id { get; init; }
+  property string Name { get; init; }
+  property ColorRgba Color { get; init; }
+  property int SourceOrder { get; init; }
 ```
 
 #### SourceProgram
@@ -2489,6 +2587,11 @@ sealed class SourceToken
   property SourceTimingStatus TimingStatus { get; init; }
   property TimeRange? TimeRange { get; init; }
   property TokenId Id { get; init; }
+  property bool HasExplicitPerformers { get; init; }
+  property bool HasPerformers { get; }
+  property bool IsChorus { get; }
+  property ImmutableArray<ColorRgba> PerformerColors { get; init; }
+  property ImmutableArray<PerformerId> PerformerIds { get; init; }
   property int SourceOrder { get; init; }
   property string Text { get; init; }
 ```
@@ -2976,7 +3079,18 @@ sealed class BaselineStyles
 ```text
 struct ColorRgba
   ctor (double red, double green, double blue, double alpha)
+  method ColorRgba AdjustChroma(double delta)
+  method ColorRgba AdjustLightness(double delta)
+  method ColorRgba ContrastColor(ColorRgba dark, ColorRgba light)
   method ColorRgba MultiplyRgb(double factor)
+  method ColorRgba ScaleAlpha(double factor)
+  method ColorRgba ShiftHue(double degrees)
+  method ColorRgba WithAlpha(double alpha)
+  method static ColorRgba Lerp(ColorRgba a, ColorRgba b, double t)
+  method static ColorRgba MixOklch(ColorRgba a, ColorRgba b, double t)
+  property static ColorRgba Black { get; }
+  property static ColorRgba Transparent { get; }
+  property static ColorRgba White { get; }
   property double Alpha { get; }
   property double Blue { get; }
   property double Green { get; }
@@ -3053,6 +3167,8 @@ struct GradientStop
 sealed class GradientValue
   ctor (ImmutableArray<GradientStop> stops, GradientKind kind = GradientKind.Linear, double angleDegrees = 0, GradientCoordinateSpace coordinateSpace = GradientCoordinateSpace.Line, GradientColorSpace colorSpace = GradientColorSpace.LinearRgb, GradientHuePath huePath = GradientHuePath.Shorter, double centerX = 0.5, double centerY = 0.5, double radiusX = 0.5, double radiusY = 0.5)
   method static GradientValue Bands(ImmutableArray<ColorRgba> colors, ImmutableArray<double> boundaries, GradientKind kind = GradientKind.Linear, double angleDegrees = 0, GradientCoordinateSpace coordinateSpace = GradientCoordinateSpace.Line, double centerX = 0.5, double centerY = 0.5, double radiusX = 0.5, double radiusY = 0.5)
+  method static GradientValue HardStops(ImmutableArray<ColorRgba> colors, GradientKind kind = GradientKind.Linear, double angleDegrees = 0, GradientCoordinateSpace coordinateSpace = GradientCoordinateSpace.Line, GradientColorSpace colorSpace = GradientColorSpace.LinearRgb, GradientHuePath huePath = GradientHuePath.Shorter, double centerX = 0.5, double centerY = 0.5, double radiusX = 0.5, double radiusY = 0.5)
+  method static GradientValue SoftStops(ImmutableArray<ColorRgba> colors, GradientKind kind = GradientKind.Linear, double angleDegrees = 0, GradientCoordinateSpace coordinateSpace = GradientCoordinateSpace.Line, GradientColorSpace colorSpace = GradientColorSpace.LinearRgb, GradientHuePath huePath = GradientHuePath.Shorter, double centerX = 0.5, double centerY = 0.5, double radiusX = 0.5, double radiusY = 0.5)
   property GradientColorSpace ColorSpace { get; }
   property GradientCoordinateSpace CoordinateSpace { get; }
   property GradientHuePath HuePath { get; }
@@ -3071,6 +3187,16 @@ sealed class GradientValue
 sealed class GroupStyleView
   ctor (double opacity)
   property double Opacity { get; }
+```
+
+#### PerformerPalette
+
+```text
+static class PerformerPalette
+  method static ColorRgba PrimaryOr(ImmutableArray<ColorRgba> colors, ColorRgba fallback)
+  method static ColorRgba Pick(ImmutableArray<ColorRgba> colors, int index, ColorRgba fallback)
+  method static ColorRgba Sample(ImmutableArray<ColorRgba> colors, double t, ColorRgba fallback)
+  method static ColorRgba Blend(ImmutableArray<ColorRgba> colors, ColorRgba fallback)
 ```
 
 #### ShadowUpdate

@@ -9,7 +9,7 @@ namespace MakoKaraGenerator.Scripting.Tests;
 
 /// <summary>
 /// M13 G3：SDK 2.0 冻结。作者可见表面 = <c>MakoKaraGenerator.Scripting.V2</c> 的公开类型，
-/// 加上它们公开／受保护成员签名可达的项目内公开类型（如 Affine2、MaterialValue、ShadowValue）。
+/// 加上独立的演唱者调色板工具及公开／受保护成员签名可达的项目内公开类型（如 Affine2、MaterialValue、ShadowValue）。
 /// 任何类型或成员的增删改都会让本测试失败：须先升 SDK 版本（包 sdkVersion 与准入），
 /// 再用 <c>MAKO_UPDATE_SDK_SURFACE=1</c> 重写快照，并在提交里说明表面变化。
 /// </summary>
@@ -58,6 +58,7 @@ public sealed class SdkV2PublicSurfaceSnapshotTests
     {
         var assembly = typeof(TextOutput).Assembly;
         var pending = new Queue<Type>(assembly.GetExportedTypes().Where(static type => type.Namespace == "MakoKaraGenerator.Scripting.V2"));
+        pending.Enqueue(typeof(PerformerPalette));
         var seen = new HashSet<Type>();
         var blocks = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
         while (pending.TryDequeue(out var type))

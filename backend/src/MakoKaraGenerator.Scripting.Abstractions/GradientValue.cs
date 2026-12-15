@@ -61,9 +61,11 @@ public sealed record GradientValue
         GradientCoordinateSpace coordinateSpace = GradientCoordinateSpace.Line, GradientColorSpace colorSpace = GradientColorSpace.LinearRgb,
         GradientHuePath huePath = GradientHuePath.Shorter, double centerX = .5, double centerY = .5, double radiusX = .5, double radiusY = .5)
     {
-        if (stops.IsDefaultOrEmpty || stops.Length < 2 || stops[0].Offset != 0 || stops[^1].Offset != 1
-            || stops.Zip(stops.Skip(1)).Any(pair => pair.First.Offset > pair.Second.Offset))
+        if (stops.IsDefaultOrEmpty || stops.Length < 2 || stops[0].Offset != 0 || stops[^1].Offset != 1)
             throw new ArgumentException("渐变需要原序色标且首尾位置为 0 和 1。", nameof(stops));
+        for (int i = 1; i < stops.Length; i++)
+            if (stops[i - 1].Offset > stops[i].Offset)
+                throw new ArgumentException("渐变色标必须按位置非递减排列。", nameof(stops));
         if (!Enum.IsDefined(kind) || !Enum.IsDefined(coordinateSpace) || !Enum.IsDefined(colorSpace) || !Enum.IsDefined(huePath))
             throw new ArgumentOutOfRangeException(nameof(kind));
         Point2.Finite(angleDegrees); Point2.Finite(centerX); Point2.Finite(centerY); Point2.Finite(radiusX); Point2.Finite(radiusY);
@@ -106,6 +108,39 @@ public sealed record GradientValue
         return new(stops.MoveToImmutable(), kind, angleDegrees, coordinateSpace, GradientColorSpace.LinearRgb, GradientHuePath.Shorter,
             centerX, centerY, radiusX, radiusY);
     }
+    /// <summary>每种颜色占等宽区间，分界处保留两个同位置色标。</summary>
+    public static GradientValue HardStops(ImmutableArray<ColorRgba> colors, GradientKind kind = GradientKind.Linear,
+        double angleDegrees = 0, GradientCoordinateSpace coordinateSpace = GradientCoordinateSpace.Line,
+        GradientColorSpace colorSpace = GradientColorSpace.LinearRgb, GradientHuePath huePath = GradientHuePath.Shorter,
+        double centerX = .5, double centerY = .5, double radiusX = .5, double radiusY = .5)
+    {
+        if (colors.IsDefaultOrEmpty) throw new ArgumentException("渐变至少需要一种颜色。", nameof(colors));
+        var stops = ImmutableArray.CreateBuilder<GradientStop>(checked(colors.Length * 2));
+        for (int i = 0; i < colors.Length; i++)
+        {
+            stops.Add(new((double)i / colors.Length, colors[i]));
+            stops.Add(new((double)(i + 1) / colors.Length, colors[i]));
+        }
+        return new(stops.MoveToImmutable(), kind, angleDegrees, coordinateSpace, colorSpace, huePath,
+            centerX, centerY, radiusX, radiusY);
+    }
+
+    /// <summary>在 [0,1] 均匀放置颜色，单色延伸到两个端点。</summary>
+    public static GradientValue SoftStops(ImmutableArray<ColorRgba> colors, GradientKind kind = GradientKind.Linear,
+        double angleDegrees = 0, GradientCoordinateSpace coordinateSpace = GradientCoordinateSpace.Line,
+        GradientColorSpace colorSpace = GradientColorSpace.LinearRgb, GradientHuePath huePath = GradientHuePath.Shorter,
+        double centerX = .5, double centerY = .5, double radiusX = .5, double radiusY = .5)
+    {
+        if (colors.IsDefaultOrEmpty) throw new ArgumentException("渐变至少需要一种颜色。", nameof(colors));
+        var stops = ImmutableArray.CreateBuilder<GradientStop>(Math.Max(2, colors.Length));
+        stops.Add(new(0, colors[0]));
+        for (int i = 1; i < colors.Length - 1; i++)
+            stops.Add(new((double)i / (colors.Length - 1), colors[i]));
+        stops.Add(new(1, colors[^1]));
+        return new(stops.MoveToImmutable(), kind, angleDegrees, coordinateSpace, colorSpace, huePath,
+            centerX, centerY, radiusX, radiusY);
+    }
+
     /// <summary>固定色标。</summary>
     public ImmutableArray<GradientStop> Stops { get; }
     /// <summary>类型。</summary>

@@ -53,6 +53,8 @@ public readonly struct VisualFrame
     public ParticleFrame Particles { get; }
     /// <summary>仅本次晚期调用有效的媒体采样句柄；可显式使用最终几何矩形。</summary>
     public MediaFeatures Media { get; }
+    /// <summary>固定源歌词与演唱者目录。</summary>
+    public ContentCatalog Content => Source.Content;
     /// <summary>固定参数。</summary>
     public ParameterValues Parameters => Source.Parameters;
     /// <summary>固定分析及其明确不可用状态。</summary>

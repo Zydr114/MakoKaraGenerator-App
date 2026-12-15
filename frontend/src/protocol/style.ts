@@ -1,6 +1,6 @@
-// 四层静态样式的底层读写（合同 1.8.0 起，规范 §6.11）、模板库共用的规范样式形状（§13）与最终静态样式的来源解释（合同 1.37.0，规范 §17.6）。
+// 六层静态样式的底层读写（合同 1.8.0 起，规范 §6.11）、模板库共用的规范样式形状（§13）与最终静态样式的来源解释（合同 1.37.0，规范 §17.6）。
 // 合同 1.50.0 起样式是两态：未唱（unsung）与已唱（sung，描边、阴影、辉光可跟随未唱），另有擦除边缘（wipe）；
-// 样式读写、模板属性、解析来源与文字标记共用一张 45 项属性路径表（StylePropertyPath）。
+// 样式读写、模板属性、解析来源与文字标记共用一张 49 项属性路径表（StylePropertyPath）。
 // 用户决定（docs/web-ui-design.md §11）：外观页只做模板分配，不用 styles.* 写命令编辑样式；
 // 这两个命令只声明类型，供合同对照。GET .../style 用来只读显示“直接覆盖”。
 
@@ -63,6 +63,8 @@ export type StylePropertyPath = (typeof STYLE_PROPERTY_PATHS)[number];
 export type StyleTarget =
   | { kind: 'project' }
   | { kind: 'branch'; branchId: string }
+  | { kind: 'clip'; branchId: string; clipId: string }
+  | { kind: 'node'; nodeId: string }
   | { kind: 'line'; branchId: string; lineId: string }
   | { kind: 'token'; branchId: string; lineId: string; tokenId: string };
 
@@ -112,12 +114,13 @@ export interface StyleGradient {
 }
 
 export type StaticMaterial = { kind: 'solid'; color: StyleColor } | { kind: 'gradient'; gradient: StyleGradient };
-/** 包材质只读：只有身份，不能作为新写入的材质回传。 */
+/** 工程注册的固定包材质及完整参数对象文本。 */
 export interface PackageMaterial {
   kind: 'package';
   packageId: string;
   revision: string;
   exportId: string;
+  parametersJson: string;
 }
 export type StyleMaterial = StaticMaterial | PackageMaterial;
 
@@ -223,13 +226,13 @@ export interface CanonicalStyle<M = StyleMaterial> {
   scale: number;
 }
 
-/** GET .../style：baseline→branch→line→token 四层静态解析；不是最终帧外观（不含模板分配与编排上下文）。 */
+/** GET .../style：按目标静态继承，模板分配见 resolved-style。 */
 export interface ProjectStyleResponse {
   projectSessionId: string;
   projectRevision: Revision;
   target: StyleTarget;
   baseline: CanonicalStyle;
-  /** 本层真实覆盖；缺少的属性表示继承。project 目标恒为空数组。 */
+  /** 本层真实覆盖；缺少的属性表示继承。 */
   local: StyleChange[];
   staticHierarchy: CanonicalStyle;
   /** 只说明工程里有分配（含停用的、不作用于此目标的），不证明这个目标被覆盖。 */
@@ -239,7 +242,7 @@ export interface ProjectStyleResponse {
 }
 
 /** 最终静态样式所在的上下文：nodePath 从根到 Runtime 的文字叶（最后一个是 textNodeId）。 */
-export interface ResolvedStyleContext {
+export interface ResolvedLineStyleContext {
   branchId: string;
   lineId: string;
   tokenId: string | null;
@@ -251,8 +254,27 @@ export interface ResolvedStyleContext {
   contextKind: 'container' | 'scheduledSlot';
 }
 
-/** GET .../resolved-style 的查询：clipId／nodeId 只用来核对归属，不能任填父链。 */
-export interface ResolvedStyleQuery {
+export type ResolvedStyleContext = ResolvedLineStyleContext | ({
+  lineId: null;
+  tokenId: null;
+  textNodeId: null;
+  nodePath: string[];
+} & (
+  | { contextKind: 'project'; branchId: null; nodeId: null; clipId: null; containerId: null }
+  | { contextKind: 'branch'; branchId: string; nodeId: null; clipId: null; containerId: null }
+  | { contextKind: 'clip'; branchId: string; nodeId: string; clipId: string; containerId: string }
+  | { contextKind: 'node'; branchId: string | null; nodeId: string; clipId: null; containerId: null }
+));
+
+/** 行查询的 clipId 和 nodeId 只核对归属。 */
+export type ResolvedStyleQuery =
+  | { targetKind: 'project' }
+  | { targetKind: 'branch'; branchId: string }
+  | { targetKind: 'clip'; branchId: string; clipId: string }
+  | { targetKind: 'node'; nodeId: string }
+  | ResolvedLineStyleQuery;
+
+export interface ResolvedLineStyleQuery {
   branchId: string;
   lineId: string;
   tokenId?: string;
@@ -261,8 +283,8 @@ export interface ResolvedStyleQuery {
 }
 
 /**
- * 工程、来源、节点、片段、行、文字各层覆盖与模板分配叠加后的静态样式，以及 45 个属性路径各自最后来自哪里（按路径表顺序）。
- * sourcePath 是工程里的持久路径，例如 lyricStyle、lyrics.branches.<b>.lines.<l>.styleOverride、presetApplications.<id>.snapshot.style。
+ * 工程、来源、节点、片段、行、文字各层覆盖与模板分配叠加后的静态样式，以及 49 个属性路径各自最后来自哪里（按路径表顺序）。
+ * sourcePath 是工程里的持久路径，例如 styleOverride、lyrics.branches.<b>.lines.<l>.styleOverride、presetApplications.<id>.snapshot.style。
  * 不运行动画、脚本与字体测量，finalPixelAppearance 恒为 false。
  */
 export interface ProjectResolvedStyleResponse {

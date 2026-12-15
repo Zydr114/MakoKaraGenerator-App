@@ -102,19 +102,8 @@ public sealed class PresetStyleResolver
     private PresetStyleResolution ResolveLyrics((LyricBranch Branch, LyricLine Line) source, string lineId, string? tokenId,
         string? clipId, IReadOnlyList<string>? nodePath)
     {
-        var layers = new Layers(LyricStyle.Default, "default");
-        Apply(layers, new(ProjectEffectBindingKind.Project));
-        layers.Overlay(_projectOverride, "styleOverride");
+        var layers = TargetLayers(source.Branch, nodePath, clipId, includeSelf: true);
         string branchPath = "lyrics.branches." + source.Branch.Id;
-        Apply(layers, new(ProjectEffectBindingKind.Branch, id: source.Branch.Id));
-        layers.Overlay(source.Branch.StyleOverride, branchPath + ".styleOverride");
-        ApplyNodes(layers, nodePath);
-        if (clipId is not null)
-        {
-            Apply(layers, new(ProjectEffectBindingKind.Clips, ids: [clipId]));
-            if (_clips.TryGetValue(clipId, out var clip))
-                layers.Overlay(clip.Style, $"lyricPresentation.programs.{clip.ProgramId}.clips.{clipId}.styleOverride");
-        }
         string linePath = branchPath + ".lines." + source.Line.Id;
         Apply(layers, new(ProjectEffectBindingKind.Lines, ids: [lineId]));
         layers.Overlay(source.Line.StyleOverride, linePath + ".styleOverride");
@@ -126,6 +115,30 @@ public sealed class PresetStyleResolver
             layers.Overlay(token.StyleOverride, linePath + ".tokens." + token.Id + ".styleOverride");
         }
         return layers.Complete();
+    }
+
+    /// <summary>解析工程、分支、节点或片段；路径从根到目标节点或片段容器。</summary>
+    public PresetStyleResolution ResolveTarget(LyricBranch? branch = null, IReadOnlyList<string>? nodePath = null, string? clipId = null)
+        => TargetLayers(branch, nodePath, clipId, includeSelf: clipId is null).Complete();
+
+    private Layers TargetLayers(LyricBranch? branch, IReadOnlyList<string>? nodePath, string? clipId, bool includeSelf)
+    {
+        var layers = new Layers(LyricStyle.Default, "default");
+        Apply(layers, new(ProjectEffectBindingKind.Project));
+        layers.Overlay(_projectOverride, "styleOverride");
+        if (branch is not null)
+        {
+            Apply(layers, new(ProjectEffectBindingKind.Branch, id: branch.Id));
+            layers.Overlay(branch.StyleOverride, $"lyrics.branches.{branch.Id}.styleOverride");
+        }
+        ApplyNodes(layers, nodePath, includeSelf);
+        if (clipId is not null)
+        {
+            Apply(layers, new(ProjectEffectBindingKind.Clips, ids: [clipId]));
+            if (_clips.TryGetValue(clipId, out var clip))
+                layers.Overlay(clip.Style, $"lyricPresentation.programs.{clip.ProgramId}.clips.{clipId}.styleOverride");
+        }
+        return layers;
     }
 
     /// <summary>标记保持提示组／自身源外观，仅继承显式绑定在提示组或标记节点的模板，不继承工程／分支歌词预设。</summary>
@@ -155,14 +168,14 @@ public sealed class PresetStyleResolver
             application.Snapshot.Style, application.Snapshot.Properties), "presetApplications." + application.Id + ".snapshot.style");
     }
 
-    private void ApplyNodes(Layers layers, IReadOnlyList<string>? path)
+    private void ApplyNodes(Layers layers, IReadOnlyList<string>? path, bool includeSelf)
     {
         if (path is null) return;
         for (int index = 0; index < path.Count; index++)
         {
             var target = new ProjectEffectBinding(ProjectEffectBindingKind.Node, id: path[index]);
             if (_applications.Find(target) is { } application &&
-                (index == path.Count - 1 || application.Target.IncludeDescendants)) Apply(layers, target);
+                (includeSelf && index == path.Count - 1 || application.Target.IncludeDescendants)) Apply(layers, target);
             if (_nodes.TryGetValue(path[index], out var style))
                 layers.Overlay(style, $"lyricPresentation.nodes.{path[index]}.styleOverride");
         }

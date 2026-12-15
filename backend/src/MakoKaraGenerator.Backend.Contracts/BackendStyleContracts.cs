@@ -29,6 +29,10 @@ public abstract record StyleTargetDto(string Kind);
 public sealed record ProjectStyleTargetDto() : StyleTargetDto("project");
 /// <summary>来源样式目标。</summary>
 public sealed record BranchStyleTargetDto(string BranchId) : StyleTargetDto("branch");
+/// <summary>展示片段样式目标。</summary>
+public sealed record ClipStyleTargetDto(string BranchId, string ClipId) : StyleTargetDto("clip");
+/// <summary>编排节点样式目标。</summary>
+public sealed record NodeStyleTargetDto(string NodeId) : StyleTargetDto("node");
 /// <summary>行样式目标。</summary>
 public sealed record LineStyleTargetDto(string BranchId, string LineId) : StyleTargetDto("line");
 /// <summary>元素样式目标。</summary>
@@ -41,14 +45,14 @@ public sealed record StyleGradientStopDto(double Offset, StyleColorDto Color);
 public sealed record StyleGradientDto(StyleGradientKind Kind, double AngleDegrees, double CenterX, double CenterY,
     double RadiusX, double RadiusY, StyleGradientCoordinateSpace CoordinateSpace, StyleGradientColorSpace ColorSpace,
     StyleGradientHuePath HuePath, StyleGradientStopDto[] Stops);
-/// <summary>canonical 材质联合；包身份只读。</summary>
+/// <summary>canonical 材质联合。</summary>
 [JsonConverter(typeof(StyleMaterialJsonConverter))]
 public abstract record StyleMaterialDto(string Kind);
 /// <summary>完整纯色材质。</summary>
 public sealed record SolidStyleMaterialDto(StyleColorDto Color) : StyleMaterialDto("solid");
 /// <summary>完整渐变材质。</summary>
 public sealed record GradientStyleMaterialDto(StyleGradientDto Gradient) : StyleMaterialDto("gradient");
-/// <summary>只读包身份；不传输、执行或改写参数。</summary>
+/// <summary>固定包修订、材质导出及参数对象文本。</summary>
 public sealed record PackageStyleMaterialDto(string PackageId, string Revision, string ExportId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ParametersJson = null) : StyleMaterialDto("package");
 /// <summary>完整描边层；由内向外排列，层序决定位置。</summary>
@@ -205,7 +209,7 @@ public sealed record PatchStylesCommandDto(StyleTargetDto[] Targets, StyleChange
 public sealed record RestoreStylesCommandDto(StyleTargetDto[] Targets, string[] Properties) : ProjectCommandDto("styles.restore");
 /// <summary>有界样式反馈。</summary>
 public sealed record StyleCommandResultDto(int ChangedTargetCount);
-/// <summary>精确修订静态四层继承；不包含实际 preset/node/clip 上下文。</summary>
+/// <summary>精确修订的本层覆写与静态继承，模板来源由 resolved-style 提供。</summary>
 public sealed record ProjectStyleResponse(string ProjectSessionId, string ProjectRevision, StyleTargetDto Target,
     CanonicalStyleDto Baseline, StyleChangeDto[] Local, CanonicalStyleDto StaticHierarchy, bool HasPresetApplications,
     string Resolution = "staticHierarchy", string ProtocolVersion = BackendProtocol.Version);

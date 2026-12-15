@@ -462,6 +462,13 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
         return await session.ReadPresetApplicationsAsync(expectedRevision, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>读取工程固定配方及其包参数定义。</summary>
+    public Task<BackendOperationResult<ProjectPresetApplicationRecipesResponse>> ReadPresetApplicationRecipesAsync(
+        string clientId, string sessionId, string? expectedRevision, string applicationId, CancellationToken cancellationToken = default) =>
+        TryGet(clientId, sessionId, out ProjectSession session)
+            ? session.ReadPresetApplicationRecipesAsync(expectedRevision, applicationId, cancellationToken)
+            : Task.FromResult(BackendOperationResult<ProjectPresetApplicationRecipesResponse>.Rejected(MissingSessionError(sessionId)));
+
     /// <summary>读取当前会话的历史查询，和写入共用同一闸门。</summary>
     public async Task<ProjectHistoryResponse?> ReadHistoryAsync(
         string clientId, string sessionId, CancellationToken cancellationToken = default)

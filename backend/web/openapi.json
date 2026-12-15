@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.69.0",
-    "description": "冻结合同1.69.0；HTTP协议1，产品0.123.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.70.0",
+    "description": "冻结合同1.70.0；HTTP协议1，产品0.123.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.123.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "7b9992c2de687068c4f1fc3465e382a7dff70b5a",
+  "x-source-baseline": "afc0586fa4f998a780c4e52adc7cf12f7c816913",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -7481,6 +7481,82 @@
         "x-receipt-location": "none"
       }
     },
+    "/api/v1/project-sessions/{id}/preset-applications/{applicationId}/recipes": {
+      "get": {
+        "operationId": "presetApplicationRecipes",
+        "summary": "读取工程分配的配方、覆写、有效参数与去重包声明",
+        "tags": [
+          "section-6"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §6。",
+        "x-behavior-section": "6",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "name": "applicationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          },
+          {
+            "name": "expectedRevision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$",
+              "x-int64-string": true
+            },
+            "description": "精确工程修订；不匹配返回409 revisionConflict。重复查询参数返回400。"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "成功；任务state及失败报告仍须检查。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectPresetApplicationRecipesResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-read-model-limits": {
+          "maxResponseBytes": 1048576,
+          "maxItems": 20000,
+          "description": "配方、包声明及子项合计最多20000项，完整JSON最多1MiB，超过预算返回413。"
+        },
+        "x-capability": "project-sessions.preset-applications.recipes.read",
+        "x-receipt-location": "none"
+      }
+    },
     "/api/v1/project-sessions/{id}/resolved-style": {
       "get": {
         "operationId": "projectResolvedStyle",
@@ -7517,7 +7593,7 @@
           {
             "name": "branchId",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "minLength": 1,
@@ -7528,7 +7604,7 @@
           {
             "name": "lineId",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "minLength": 1,
@@ -7568,6 +7644,20 @@
               "maxLength": 128,
               "pattern": "\\S"
             }
+          },
+          {
+            "name": "targetKind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "project",
+                "branch",
+                "node",
+                "clip"
+              ]
+            }
           }
         ],
         "responses": {
@@ -7601,16 +7691,14 @@
           "maxItems": 20000,
           "maxNodes": 2000,
           "maxDepth": 64,
-          "description": "实际branch/line推导clip/container及Core调度slot，nodePath包含真实text叶节点；可选clipId/nodeId只能断言相同上下文。无装载计划时给container上下文，不猜槽位。静态预设/局部覆盖，不执行动画、脚本或像素采样。"
+          "description": "无行目标按targetKind解析至对应层。实际branch/line推导clip/container及Core调度slot，nodePath包含真实text叶节点；可选clipId/nodeId只能断言相同上下文。无装载计划时给container上下文，不猜槽位。静态预设/局部覆盖，不执行动画、脚本或像素采样。"
         },
         "x-query-policy": {
           "allowUnknown": false,
           "allPresentExactlyOnce": true,
           "caseSensitiveNames": true,
           "required": [
-            "expectedRevision",
-            "branchId",
-            "lineId"
+            "expectedRevision"
           ],
           "allowed": [
             "expectedRevision",
@@ -7618,7 +7706,8 @@
             "lineId",
             "tokenId",
             "clipId",
-            "nodeId"
+            "nodeId",
+            "targetKind"
           ]
         },
         "x-receipt-location": "none"
@@ -7858,7 +7947,7 @@
         "tags": [
           "section-6"
         ],
-        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §6。 必须提供精确expectedRevision及kind，ID组合严格随kind；不混合修订。staticHierarchy仅解析工程→来源→行→元素，hasPresetApplications提示其他预设层，不代表实际帧最终外观。",
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §6。 必须提供精确expectedRevision与targetKind（兼容kind，二选一），ID组合严格随目标。local为本层覆写，staticHierarchy按目标继承，模板参与的样式见resolved-style。",
         "x-behavior-section": "6",
         "parameters": [
           {
@@ -7886,14 +7975,32 @@
             "description": "精确当前Int64修订，必须唯一；不匹配409。"
           },
           {
-            "name": "kind",
+            "name": "targetKind",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "enum": [
                 "project",
                 "branch",
+                "node",
+                "clip",
+                "line",
+                "token"
+              ]
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "project",
+                "branch",
+                "node",
+                "clip",
                 "line",
                 "token"
               ]
@@ -7921,6 +8028,26 @@
           },
           {
             "name": "tokenId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "description": "必须按kind完整提供且唯一；Core稳定ID原值，不trim或新增128字符上限。"
+          },
+          {
+            "name": "clipId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "description": "必须按kind完整提供且唯一；Core稳定ID原值，不trim或新增128字符上限。"
+          },
+          {
+            "name": "nodeId",
             "in": "query",
             "schema": {
               "type": "string",
@@ -7957,11 +8084,21 @@
           "allPresentExactlyOnce": true,
           "caseSensitiveNames": true,
           "required": [
-            "expectedRevision",
-            "kind"
+            "expectedRevision"
+          ],
+          "exactlyOne": [
+            "kind",
+            "targetKind"
           ],
           "idsByKind": {
             "project": [],
+            "node": [
+              "nodeId"
+            ],
+            "clip": [
+              "branchId",
+              "clipId"
+            ],
             "branch": [
               "branchId"
             ],
@@ -16657,6 +16794,58 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ClientStateResponse"
       },
+      "ClipStyleTargetDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "clip"
+          },
+          "branchId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "clipId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "kind",
+          "branchId",
+          "clipId"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ClipStyleTargetDto"
+      },
+      "ClipStyleTargetDtoInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "clip"
+          },
+          "branchId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "clipId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "kind",
+          "branchId",
+          "clipId"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ClipStyleTargetDto"
+      },
       "CloseBeatCommandDtoInput": {
         "type": "object",
         "properties": {
@@ -17892,6 +18081,12 @@
               "libraryRevision": {
                 "type": "null"
               },
+              "projectRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
+                "type": "null"
+              },
               "templateId": {
                 "type": "null"
               },
@@ -17937,6 +18132,12 @@
                 "type": "null"
               },
               "packageAssetId": {
+                "type": "null"
+              },
+              "projectRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
                 "type": "null"
               },
               "libraryId": {
@@ -17997,6 +18198,12 @@
               "packageAssetId": {
                 "type": "null"
               },
+              "projectRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
+                "type": "null"
+              },
               "templateId": {
                 "type": "null"
               },
@@ -18021,9 +18228,68 @@
               "configurationRevision"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "project",
+                "type": "string"
+              },
+              "packageId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "packageRevision": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "固定包内容修订；服务与实际包身份比较，不解析为数字。"
+              },
+              "configurationId": {
+                "type": "null"
+              },
+              "configurationRevision": {
+                "type": "null"
+              },
+              "libraryId": {
+                "type": "null"
+              },
+              "libraryRevision": {
+                "type": "null"
+              },
+              "packageAssetId": {
+                "type": "null"
+              },
+              "templateId": {
+                "type": "null"
+              },
+              "templateRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "projectRevision": {
+                "type": "string",
+                "pattern": "^[0-9]+$",
+                "x-int64-string": true
+              }
+            },
+            "required": [
+              "kind",
+              "packageId",
+              "packageRevision",
+              "projectSessionId",
+              "projectRevision"
+            ],
+            "additionalProperties": false
           }
         ],
-        "description": "授权asset、固定模板库或固定配置库修订的包引用；无关字段只能省略/null，不接受服务器路径。"
+        "description": "授权asset、工程会话、模板库或配置库的精确修订的包引用；无关字段只能省略/null，不接受服务器路径。"
       },
       "EffectPackageReferenceDtoInput": {
         "oneOf": [
@@ -18057,6 +18323,12 @@
               "libraryRevision": {
                 "type": "null"
               },
+              "projectRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
+                "type": "null"
+              },
               "templateId": {
                 "type": "null"
               },
@@ -18102,6 +18374,12 @@
                 "type": "null"
               },
               "packageAssetId": {
+                "type": "null"
+              },
+              "projectRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
                 "type": "null"
               },
               "libraryId": {
@@ -18162,6 +18440,12 @@
               "packageAssetId": {
                 "type": "null"
               },
+              "projectRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
+                "type": "null"
+              },
               "templateId": {
                 "type": "null"
               },
@@ -18186,9 +18470,117 @@
               "configurationRevision"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "project",
+                "type": "string"
+              },
+              "packageId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "packageRevision": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "固定包内容修订；服务与实际包身份比较，不解析为数字。"
+              },
+              "configurationId": {
+                "type": "null"
+              },
+              "configurationRevision": {
+                "type": "null"
+              },
+              "libraryId": {
+                "type": "null"
+              },
+              "libraryRevision": {
+                "type": "null"
+              },
+              "packageAssetId": {
+                "type": "null"
+              },
+              "templateId": {
+                "type": "null"
+              },
+              "templateRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "projectRevision": {
+                "type": "string",
+                "pattern": "^[0-9]+$",
+                "x-int64-string": true
+              }
+            },
+            "required": [
+              "kind",
+              "packageId",
+              "packageRevision",
+              "projectSessionId",
+              "projectRevision"
+            ],
+            "additionalProperties": false
           }
         ],
-        "description": "授权asset、固定模板库或固定配置库修订的包引用；无关字段只能省略/null，不接受服务器路径。"
+        "description": "授权asset、工程会话、模板库或配置库的精确修订的包引用；无关字段只能省略/null，不接受服务器路径。"
+      },
+      "EffectPackageSchemaDto": {
+        "type": "object",
+        "properties": {
+          "packageId": {
+            "type": "string"
+          },
+          "packageRevision": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "structureValid": {
+            "type": "boolean"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectPackageParameterSchemaDto"
+            }
+          },
+          "exports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectPackageExportSchemaDto"
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectPackageFileSummaryDto"
+            }
+          }
+        },
+        "required": [
+          "packageId",
+          "packageRevision",
+          "name",
+          "version",
+          "structureValid",
+          "parameters",
+          "exports",
+          "files"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.EffectPackageSchemaDto"
       },
       "EffectPackageStructureDiagnosticDto": {
         "type": "object",
@@ -19180,6 +19572,36 @@
           "protocolVersion"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.FontListResponse"
+      },
+      "ForkPresetToTargetsCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "presetApplications.forkToTargets"
+          },
+          "applicationId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/PresetApplicationTargetDtoInput"
+            }
+          }
+        },
+        "required": [
+          "type",
+          "applicationId",
+          "targets"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ForkPresetToTargetsCommandDto"
       },
       "FullTemplateAppearance": {
         "type": "object",
@@ -24216,6 +24638,46 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.NewTranslationLyricsDestinationDto"
       },
+      "NodeStyleTargetDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "node"
+          },
+          "nodeId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "kind",
+          "nodeId"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.NodeStyleTargetDto"
+      },
+      "NodeStyleTargetDtoInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "node"
+          },
+          "nodeId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "kind",
+          "nodeId"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.NodeStyleTargetDto"
+      },
       "NudgeTokenTimeCommandDtoInput": {
         "type": "object",
         "properties": {
@@ -24590,18 +25052,124 @@
           },
           "exportId": {
             "type": "string"
+          },
+          "parametersJson": {
+            "type": "string",
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "type": "object"
+            }
           }
         },
         "required": [
           "kind",
           "packageId",
           "revision",
-          "exportId"
+          "exportId",
+          "parametersJson"
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.PackageStyleMaterialDto",
-        "readOnly": true,
-        "description": "真实只读包身份；不传输参数，不可作为新材质写回。修改未选字段保留原始包及参数。"
+        "description": "工程注册的固定包、材质导出和完整参数对象文本，按填充或最内层描边校验。"
+      },
+      "PackageStyleMaterialDtoInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "package"
+          },
+          "packageId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "exportId": {
+            "type": "string"
+          },
+          "parametersJson": {
+            "type": "string",
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "packageId",
+          "revision",
+          "exportId",
+          "parametersJson"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.PackageStyleMaterialDto",
+        "description": "工程注册的固定包、材质导出和完整参数对象文本，按填充或最内层描边校验。"
+      },
+      "PatchRecipeOverrideCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "presetApplications.patchRecipeOverride"
+          },
+          "applicationId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "recipeId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "parametersJson": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "type",
+          "applicationId",
+          "recipeId"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "enabled"
+            ],
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "required": [
+              "parametersJson"
+            ],
+            "properties": {
+              "parametersJson": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.PatchRecipeOverrideCommandDto"
       },
       "PatchStylesCommandDtoInput": {
         "type": "object",
@@ -24628,6 +25196,24 @@
                 "uniqueItems": true,
                 "items": {
                   "$ref": "#/components/schemas/BranchStyleTargetDtoInput"
+                }
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1000,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/components/schemas/NodeStyleTargetDtoInput"
+                }
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1000,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/components/schemas/ClipStyleTargetDtoInput"
                 }
               },
               {
@@ -28267,6 +28853,15 @@
             "$ref": "#/components/schemas/SetPresetApplicationEnabledCommandDtoInput"
           },
           {
+            "$ref": "#/components/schemas/PatchRecipeOverrideCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/RestoreRecipeOverrideCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/ForkPresetToTargetsCommandDtoInput"
+          },
+          {
             "$ref": "#/components/schemas/RemovePresetApplicationCommandDtoInput"
           },
           {
@@ -28458,6 +29053,9 @@
             "presetApplications.apply": "#/components/schemas/ApplyPresetApplicationCommandDtoInput",
             "presetApplications.update": "#/components/schemas/UpdatePresetApplicationCommandDtoInput",
             "presetApplications.setEnabled": "#/components/schemas/SetPresetApplicationEnabledCommandDtoInput",
+            "presetApplications.patchRecipeOverride": "#/components/schemas/PatchRecipeOverrideCommandDtoInput",
+            "presetApplications.restoreRecipeOverride": "#/components/schemas/RestoreRecipeOverrideCommandDtoInput",
+            "presetApplications.forkToTargets": "#/components/schemas/ForkPresetToTargetsCommandDtoInput",
             "presetApplications.remove": "#/components/schemas/RemovePresetApplicationCommandDtoInput",
             "orchestration.setNodeGeometry": "#/components/schemas/SetOrchestrationNodeGeometryCommandDtoInput",
             "orchestration.setLayoutSettings": "#/components/schemas/SetOrchestrationLayoutSettingsCommandDtoInput",
@@ -29012,6 +29610,15 @@
           },
           {
             "$ref": "#/components/schemas/SetPresetApplicationEnabledCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/PatchRecipeOverrideCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/RestoreRecipeOverrideCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/ForkPresetToTargetsCommandDtoInput"
           },
           {
             "$ref": "#/components/schemas/RemovePresetApplicationCommandDtoInput"
@@ -30624,6 +31231,48 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectPresetApplicationDto"
       },
+      "ProjectPresetApplicationRecipesResponse": {
+        "type": "object",
+        "properties": {
+          "projectSessionId": {
+            "type": "string"
+          },
+          "projectRevision": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "x-int64-string": true,
+            "description": "十进制Int64字符串；范围与领域关系由服务校验。前端保留字符串/BigInt。"
+          },
+          "applicationId": {
+            "type": "string"
+          },
+          "recipes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectPresetRecipeDto"
+            }
+          },
+          "packages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectPackageSchemaDto"
+            }
+          },
+          "protocolVersion": {
+            "type": "string",
+            "const": "1"
+          }
+        },
+        "required": [
+          "projectSessionId",
+          "projectRevision",
+          "applicationId",
+          "recipes",
+          "packages",
+          "protocolVersion"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectPresetApplicationRecipesResponse"
+      },
       "ProjectPresetApplicationSnapshotDto": {
         "type": "object",
         "properties": {
@@ -30652,6 +31301,9 @@
           },
           "hasPackages": {
             "type": "boolean"
+          },
+          "hasRecipeOverrides": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -30661,7 +31313,8 @@
           "properties",
           "hasEffectRecipes",
           "hasPackageMaterials",
-          "hasPackages"
+          "hasPackages",
+          "hasRecipeOverrides"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectPresetApplicationSnapshotDto"
       },
@@ -30784,51 +31437,218 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectPresetApplicationsResponse"
       },
-      "ProjectResolvedStyleQuery": {
+      "ProjectPresetRecipeDto": {
         "type": "object",
         "properties": {
-          "expectedRevision": {
-            "type": "string",
-            "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
-            "x-int64-string": true
+          "recipeId": {
+            "type": "string"
           },
-          "branchId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
+          "name": {
+            "type": "string"
           },
-          "lineId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
+          "target": {
+            "$ref": "#/components/schemas/TemplateEffectTargetDto"
           },
-          "tokenId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
+          "packageId": {
+            "type": "string"
           },
-          "clipId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
+          "revision": {
+            "type": "string"
           },
-          "nodeId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
+          "exportId": {
+            "type": "string"
+          },
+          "snapshotEnabled": {
+            "type": "boolean"
+          },
+          "overrideEnabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "effectiveEnabled": {
+            "type": "boolean"
+          },
+          "snapshotParametersJson": {
+            "type": "string"
+          },
+          "overrideParametersJson": {
+            "type": "string"
+          },
+          "effectiveParametersJson": {
+            "type": "string"
+          },
+          "hasOverrides": {
+            "type": "boolean"
           }
         },
         "required": [
-          "expectedRevision",
-          "branchId",
-          "lineId"
+          "recipeId",
+          "name",
+          "target",
+          "packageId",
+          "revision",
+          "exportId",
+          "snapshotEnabled",
+          "effectiveEnabled",
+          "snapshotParametersJson",
+          "overrideParametersJson",
+          "effectiveParametersJson",
+          "hasOverrides",
+          "overrideEnabled"
         ],
-        "additionalProperties": false
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectPresetRecipeDto"
+      },
+      "ProjectResolvedStyleQuery": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "expectedRevision": {
+                "type": "string",
+                "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+                "x-int64-string": true
+              },
+              "branchId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              "lineId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              "tokenId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              "clipId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              "nodeId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "expectedRevision",
+              "branchId",
+              "lineId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "expectedRevision": {
+                "type": "string",
+                "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+                "x-int64-string": true
+              },
+              "targetKind": {
+                "const": "project"
+              }
+            },
+            "required": [
+              "expectedRevision",
+              "targetKind"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "expectedRevision": {
+                "type": "string",
+                "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+                "x-int64-string": true
+              },
+              "targetKind": {
+                "const": "branch"
+              },
+              "branchId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "expectedRevision",
+              "targetKind",
+              "branchId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "expectedRevision": {
+                "type": "string",
+                "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+                "x-int64-string": true
+              },
+              "targetKind": {
+                "const": "node"
+              },
+              "nodeId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "expectedRevision",
+              "targetKind",
+              "nodeId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "expectedRevision": {
+                "type": "string",
+                "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+                "x-int64-string": true
+              },
+              "targetKind": {
+                "const": "clip"
+              },
+              "branchId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              "clipId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "expectedRevision",
+              "targetKind",
+              "branchId",
+              "clipId"
+            ],
+            "additionalProperties": false
+          }
+        ]
       },
       "ProjectResolvedStyleResponse": {
         "type": "object",
@@ -32073,35 +32893,7 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectStyleResponse",
-        "description": "baseline完整基线、local仅本层原始存在字段（显式null保留，按属性路径规范顺序）、staticHierarchy四层静态继承；不是当前帧effective样式。",
-        "allOf": [
-          {
-            "if": {
-              "properties": {
-                "target": {
-                  "properties": {
-                    "kind": {
-                      "const": "project"
-                    }
-                  },
-                  "required": [
-                    "kind"
-                  ]
-                }
-              },
-              "required": [
-                "target"
-              ]
-            },
-            "then": {
-              "properties": {
-                "local": {
-                  "maxItems": 0
-                }
-              }
-            }
-          }
-        ]
+        "description": "baseline完整基线、local仅本层原始存在字段（显式null保留，按属性路径规范顺序）、staticHierarchy按目标静态继承。"
       },
       "ProjectStyleTargetDto": {
         "type": "object",
@@ -33165,10 +33957,28 @@
         "type": "object",
         "properties": {
           "branchId": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lineId": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tokenId": {
             "anyOf": [
@@ -33195,20 +34005,46 @@
             ]
           },
           "containerId": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "nodeId": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "textNodeId": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "nodePath": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "minItems": 2,
             "maxItems": 65,
             "uniqueItems": true
           },
@@ -33216,22 +34052,199 @@
             "type": "string",
             "enum": [
               "container",
-              "scheduledSlot"
+              "scheduledSlot",
+              "project",
+              "branch",
+              "node",
+              "clip"
             ]
           }
         },
         "required": [
-          "branchId",
-          "lineId",
-          "containerId",
-          "nodeId",
-          "textNodeId",
           "nodePath",
           "contextKind",
+          "branchId",
+          "lineId",
           "tokenId",
-          "clipId"
+          "clipId",
+          "containerId",
+          "nodeId",
+          "textNodeId"
         ],
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ResolvedStyleContextDto"
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ResolvedStyleContextDto",
+        "oneOf": [
+          {
+            "properties": {
+              "contextKind": {
+                "enum": [
+                  "container",
+                  "scheduledSlot"
+                ]
+              },
+              "nodePath": {
+                "minItems": 2
+              },
+              "branchId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "lineId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "containerId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "nodeId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "textNodeId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            }
+          },
+          {
+            "properties": {
+              "contextKind": {
+                "const": "project"
+              },
+              "nodePath": {
+                "maxItems": 0
+              },
+              "lineId": {
+                "type": "null"
+              },
+              "tokenId": {
+                "type": "null"
+              },
+              "textNodeId": {
+                "type": "null"
+              },
+              "branchId": {
+                "type": "null"
+              },
+              "clipId": {
+                "type": "null"
+              },
+              "nodeId": {
+                "type": "null"
+              },
+              "containerId": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "properties": {
+              "contextKind": {
+                "const": "branch"
+              },
+              "nodePath": {
+                "maxItems": 0
+              },
+              "lineId": {
+                "type": "null"
+              },
+              "tokenId": {
+                "type": "null"
+              },
+              "textNodeId": {
+                "type": "null"
+              },
+              "clipId": {
+                "type": "null"
+              },
+              "nodeId": {
+                "type": "null"
+              },
+              "containerId": {
+                "type": "null"
+              },
+              "branchId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            }
+          },
+          {
+            "properties": {
+              "contextKind": {
+                "const": "node"
+              },
+              "nodePath": {
+                "minItems": 1
+              },
+              "lineId": {
+                "type": "null"
+              },
+              "tokenId": {
+                "type": "null"
+              },
+              "textNodeId": {
+                "type": "null"
+              },
+              "clipId": {
+                "type": "null"
+              },
+              "containerId": {
+                "type": "null"
+              },
+              "nodeId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            }
+          },
+          {
+            "properties": {
+              "contextKind": {
+                "const": "clip"
+              },
+              "nodePath": {
+                "minItems": 1
+              },
+              "lineId": {
+                "type": "null"
+              },
+              "tokenId": {
+                "type": "null"
+              },
+              "textNodeId": {
+                "type": "null"
+              },
+              "branchId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "clipId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "nodeId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "containerId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            }
+          }
+        ]
       },
       "ResolvedStylePropertySourceDto": {
         "type": "object",
@@ -33321,6 +34334,62 @@
           "description": "提交前验证完整候选；来源操作累计改变行的完整单行投影最多16MiB，超限413且整批不变。不是字符截断或部分提交。"
         }
       },
+      "RestoreRecipeOverrideCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "presetApplications.restoreRecipeOverride"
+          },
+          "applicationId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "recipeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "parameterId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "type",
+          "applicationId"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "required": [
+            "parameterId"
+          ],
+          "properties": {
+            "parameterId": {
+              "type": "string"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "recipeId"
+          ],
+          "properties": {
+            "recipeId": {
+              "type": "string"
+            }
+          }
+        },
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.RestoreRecipeOverrideCommandDto"
+      },
       "RestoreStylesCommandDtoInput": {
         "type": "object",
         "properties": {
@@ -33333,10 +34402,37 @@
               {
                 "type": "array",
                 "minItems": 1,
+                "maxItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/components/schemas/ProjectStyleTargetDtoInput"
+                }
+              },
+              {
+                "type": "array",
+                "minItems": 1,
                 "maxItems": 1000,
                 "uniqueItems": true,
                 "items": {
                   "$ref": "#/components/schemas/BranchStyleTargetDtoInput"
+                }
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1000,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/components/schemas/NodeStyleTargetDtoInput"
+                }
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1000,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/components/schemas/ClipStyleTargetDtoInput"
                 }
               },
               {
@@ -34328,10 +35424,10 @@
             "additionalProperties": false
           },
           "pending": {
-            "$ref": "#/components/schemas/StyleAppearanceDtoInput"
+            "$ref": "#/components/schemas/TemplateLibraryAppearanceInput"
           },
           "elapsed": {
-            "$ref": "#/components/schemas/StyleSungAppearanceDtoInput"
+            "$ref": "#/components/schemas/TemplateLibrarySungAppearanceInput"
           },
           "opacity": {
             "type": "number",
@@ -36670,7 +37766,7 @@
                 }
               ]
             },
-            "description": "从内到外至多4层；空数组表示无描边。只读包材质只会出现在第0层。",
+            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
             "prefixItems": [
               {
                 "$ref": "#/components/schemas/StyleStrokeDto"
@@ -36718,9 +37814,34 @@
             "type": "array",
             "maxItems": 4,
             "items": {
-              "$ref": "#/components/schemas/StyleStrokeDtoInput"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/StyleStrokeDtoInput"
+                },
+                {
+                  "properties": {
+                    "material": {
+                      "not": {
+                        "properties": {
+                          "kind": {
+                            "const": "package"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
             },
-            "description": "从内到外至多4层；空数组表示无描边。"
+            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/StyleStrokeDtoInput"
+              }
+            ]
           },
           "shadow": {
             "anyOf": [
@@ -37825,6 +38946,9 @@
           },
           {
             "$ref": "#/components/schemas/GradientStyleMaterialDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/PackageStyleMaterialDtoInput"
           }
         ]
       },
@@ -39271,7 +40395,7 @@
                     }
                   ]
                 },
-                "description": "从内到外至多4层；空数组表示无描边。只读包材质只会出现在第0层。",
+                "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
                 "prefixItems": [
                   {
                     "$ref": "#/components/schemas/StyleStrokeDto"
@@ -39315,9 +40439,34 @@
                 "type": "array",
                 "maxItems": 4,
                 "items": {
-                  "$ref": "#/components/schemas/StyleStrokeDtoInput"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/StyleStrokeDtoInput"
+                    },
+                    {
+                      "properties": {
+                        "material": {
+                          "not": {
+                            "properties": {
+                              "kind": {
+                                "const": "package"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
                 },
-                "description": "从内到外至多4层；空数组表示无描边。"
+                "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
+                "prefixItems": [
+                  {
+                    "$ref": "#/components/schemas/StyleStrokeDtoInput"
+                  }
+                ]
               }
             },
             "required": [
@@ -39339,6 +40488,12 @@
             "$ref": "#/components/schemas/BranchStyleTargetDto"
           },
           {
+            "$ref": "#/components/schemas/NodeStyleTargetDto"
+          },
+          {
+            "$ref": "#/components/schemas/ClipStyleTargetDto"
+          },
+          {
             "$ref": "#/components/schemas/LineStyleTargetDto"
           },
           {
@@ -39353,6 +40508,12 @@
           },
           {
             "$ref": "#/components/schemas/BranchStyleTargetDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/NodeStyleTargetDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/ClipStyleTargetDtoInput"
           },
           {
             "$ref": "#/components/schemas/LineStyleTargetDtoInput"
@@ -40210,7 +41371,7 @@
                 }
               ]
             },
-            "description": "从内到外至多4层；空数组表示无描边。只读包材质只会出现在第0层。",
+            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
             "prefixItems": [
               {
                 "$ref": "#/components/schemas/StyleStrokeDto"
@@ -40236,9 +41397,34 @@
             "type": "array",
             "maxItems": 4,
             "items": {
-              "$ref": "#/components/schemas/StyleStrokeDtoInput"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/StyleStrokeDtoInput"
+                },
+                {
+                  "properties": {
+                    "material": {
+                      "not": {
+                        "properties": {
+                          "kind": {
+                            "const": "package"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
             },
-            "description": "从内到外至多4层；空数组表示无描边。"
+            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/StyleStrokeDtoInput"
+              }
+            ]
           }
         },
         "required": [
@@ -41389,7 +42575,14 @@
         "type": "object",
         "properties": {
           "fill": {
-            "$ref": "#/components/schemas/StyleMaterialDtoInput"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SolidStyleMaterialDtoInput"
+              },
+              {
+                "$ref": "#/components/schemas/GradientStyleMaterialDtoInput"
+              }
+            ]
           },
           "strokes": {
             "type": "array",
@@ -41606,7 +42799,14 @@
         "type": "object",
         "properties": {
           "material": {
-            "$ref": "#/components/schemas/StyleMaterialDtoInput"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SolidStyleMaterialDtoInput"
+              },
+              {
+                "$ref": "#/components/schemas/GradientStyleMaterialDtoInput"
+              }
+            ]
           },
           "widthPx": {
             "type": "number",
@@ -41804,7 +43004,14 @@
         "type": "object",
         "properties": {
           "fill": {
-            "$ref": "#/components/schemas/StyleMaterialDtoInput"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SolidStyleMaterialDtoInput"
+              },
+              {
+                "$ref": "#/components/schemas/GradientStyleMaterialDtoInput"
+              }
+            ]
           },
           "strokes": {
             "oneOf": [

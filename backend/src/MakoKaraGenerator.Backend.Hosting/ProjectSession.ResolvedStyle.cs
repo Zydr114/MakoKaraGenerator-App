@@ -8,20 +8,43 @@ namespace MakoKaraGenerator.Backend.Hosting;
 public sealed partial class ProjectSession
 {
     internal Task<BackendOperationResult<ProjectResolvedStyleResponse>> ReadResolvedStyleAsync(string? expectedRevision,
-        string? branchId, string? lineId, string? tokenId, string? clipId, string? nodeId, CancellationToken cancellationToken) =>
+        string? branchId, string? lineId, string? tokenId, string? clipId, string? nodeId, string? targetKind, CancellationToken cancellationToken) =>
         ReadModelAsync(expectedRevision, () =>
         {
             BackendOperationResult<ProjectResolvedStyleResponse> Reject(BackendErrorCode code, string message, string field) =>
                 BackendOperationResult<ProjectResolvedStyleResponse>.Rejected(new(code, message, field));
-            if (!IsStableId(branchId) || !IsStableId(lineId) || tokenId is not null && !IsStableId(tokenId)
-                || clipId is not null && !IsStableId(clipId) || nodeId is not null && !IsStableId(nodeId))
-                return Reject(BackendErrorCode.InvalidRequest, "样式解析需要长度受限的稳定来源、行及可选目标身份。", "query");
+            bool valid = targetKind switch
+            {
+                null => IsStableId(branchId) && IsStableId(lineId),
+                "project" => branchId is null && nodeId is null && clipId is null,
+                "branch" => IsStableId(branchId) && nodeId is null && clipId is null,
+                "node" => IsStableId(nodeId) && branchId is null && clipId is null,
+                "clip" => IsStableId(branchId) && IsStableId(clipId) && nodeId is null,
+                _ => false,
+            };
+            if (!valid || targetKind is not null && (lineId is not null || tokenId is not null)
+                || tokenId is not null && !IsStableId(tokenId) || clipId is not null && !IsStableId(clipId)
+                || nodeId is not null && !IsStableId(nodeId))
+                return Reject(BackendErrorCode.InvalidRequest, "样式目标与身份字段不匹配。", "query");
             Project project = Workspace.Project;
             try
             {
                 GuardNodeCreationTree(project);
                 var tree = project.LyricPresentation.WithDefaultPrograms(project.Lyrics);
                 if (tree.Nodes.Length > OrchestrationNodeCreationLimits.MaxNodes) throw new ReadModelBudgetExceededException();
+                if (targetKind is not null)
+                {
+                    var targetClip = clipId is null ? null : tree.FindProgram(branchId!)?.Clips.FirstOrDefault(item => item.Id == clipId);
+                    string? targetNode = nodeId ?? targetClip?.ContainerId;
+                    if (clipId is not null && targetClip is null || targetNode is not null && tree.FindNode(targetNode) is null)
+                        return Reject(BackendErrorCode.ResourceNotFound, "目标片段或节点不存在。", "target");
+                    List<string> targetPath = targetNode is null ? [] : StyleNodePath(tree, targetNode);
+                    branchId ??= NodeBranchId(tree, targetPath);
+                    var owner = project.Lyrics.Branches.FirstOrDefault(item => item.Id == branchId);
+                    if (branchId is not null && owner is null)
+                        return Reject(BackendErrorCode.ResourceNotFound, "目标分支不存在。", "branchId");
+                    return Resolve(new(branchId, null, null, clipId, targetClip?.ContainerId, targetNode, null, [.. targetPath], targetKind), owner);
+                }
                 var branch = project.Lyrics.Branches.FirstOrDefault(item => item.Id == branchId);
                 var line = branch?.Lines.FirstOrDefault(item => item.Id == lineId);
                 var program = tree.FindProgram(branchId!);
@@ -47,40 +70,56 @@ public sealed partial class ProjectSession
                 }
                 if (nodeId is not null && nodeId != actualNodeId)
                     return Reject(BackendErrorCode.InvalidRequest, "nodeId 必须等于该行实际推导的容器或槽位。", "nodeId");
-                List<string> path = [];
-                HashSet<string> seen = new(StringComparer.Ordinal);
-                string? cursor = actualNodeId;
-                while (cursor is not null)
-                {
-                    if (!seen.Add(cursor) || tree.FindNode(cursor) is not { } node)
-                        return Reject(BackendErrorCode.CommandRejected, "样式节点父链循环或失效。", "target");
-                    if (path.Count >= OrchestrationNodeCreationLimits.MaxDepth) throw new ReadModelBudgetExceededException();
-                    path.Add(cursor); cursor = node.ParentId;
-                }
-                path.Reverse();
+                var path = StyleNodePath(tree, actualNodeId);
                 // Runtime resolves from the dynamic text element, so even its direct container
                 // and slot are ancestors and require IncludeDescendants=true.
                 string textNodeId = SceneDefinitionBuilder.TextId(branchId!, lineId!);
                 path.Add(textNodeId);
-                ReadModelBudget budget = new(); budget.Item(project.PresetApplications.Items.Length + path.Count);
-                budget.Text(ProjectSessionId, RevisionText, branchId, lineId, tokenId, clip?.Id, containerId, actualNodeId);
-                foreach (string id in path) budget.Text(id);
+                return Resolve(new(branchId, lineId, tokenId, clip?.Id, containerId, actualNodeId, textNodeId, [.. path], contextKind), branch);
+            }
+            catch (InvalidNodeCreationTreeException)
+            { return Reject(BackendErrorCode.CommandRejected, "样式上下文展示树存在失效引用。", "target"); }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+            { return Reject(BackendErrorCode.CommandRejected, "静态样式上下文或来源无效：" + error.Message, "target"); }
+
+            BackendOperationResult<ProjectResolvedStyleResponse> Resolve(ResolvedStyleContextDto context, LyricBranch? owner)
+            {
+                ReadModelBudget budget = new();
+                budget.Item(project.PresetApplications.Items.Length + context.NodePath.Length);
+                budget.Text(ProjectSessionId, RevisionText, context.BranchId, context.LineId, context.TokenId,
+                    context.ClipId, context.ContainerId, context.NodeId, context.TextNodeId);
+                budget.Text(context.NodePath);
                 foreach (var application in project.PresetApplications.Items)
                 { budget.Text(application.Id); budget.Item(application.Identities.Length + application.Snapshot.Properties.Length); }
-                var resolved = new PresetStyleResolver(project.StyleOverride, project.Lyrics, project.PresetApplications, project.LyricPresentation)
-                    .ResolveLyrics(line.Id, tokenId, clip?.Id, path);
+                var resolver = new PresetStyleResolver(project.StyleOverride, project.Lyrics, project.PresetApplications, project.LyricPresentation);
+                var resolved = context.LineId is null ? resolver.ResolveTarget(owner, context.NodePath, context.ClipId)
+                    : resolver.ResolveLyrics(context.LineId, context.TokenId, context.ClipId, context.NodePath);
                 ResolvedStylePropertySourceDto[] sources = [.. LyricStylePropertyExtensions.All.Select(property =>
                 {
                     string name = LyricStylePropertyExtensions.ToJsonName(property), source = resolved.Sources[property];
                     budget.Item(); budget.Text(name, source); return new ResolvedStylePropertySourceDto(name, source);
                 })];
                 return BoundedReadModel(new ProjectResolvedStyleResponse(ProjectSessionId, RevisionText,
-                    new(branchId!, lineId!, tokenId, clip?.Id, containerId, actualNodeId, textNodeId, [.. path], contextKind),
-                    ProjectCanonicalStyle(resolved.Style, budget), sources));
+                    context, ProjectCanonicalStyle(resolved.Style, budget), sources));
             }
-            catch (InvalidNodeCreationTreeException)
-            { return Reject(BackendErrorCode.CommandRejected, "样式上下文展示树存在失效引用。", "target"); }
-            catch (Exception error) when (error is ArgumentException or InvalidOperationException)
-            { return Reject(BackendErrorCode.CommandRejected, "静态样式上下文或来源无效：" + error.Message, "target"); }
         }, cancellationToken, "resolved-style");
+
+    private static List<string> StyleNodePath(LyricPresentationDefinition tree, string id)
+    {
+        List<string> path = [];
+        for (string? cursor = id; cursor is not null;)
+        {
+            if (path.Contains(cursor) || tree.FindNode(cursor) is not { } node)
+                throw new ArgumentException("样式节点父链循环或失效。", nameof(id));
+            if (path.Count >= OrchestrationNodeCreationLimits.MaxDepth) throw new ReadModelBudgetExceededException();
+            path.Add(cursor);
+            cursor = node.ParentId;
+        }
+        path.Reverse();
+        return path;
+    }
+
+    private static string? NodeBranchId(LyricPresentationDefinition tree, List<string> path) =>
+        path.AsEnumerable().Reverse().Select(id => tree.Programs.FirstOrDefault(program => program.RootContainerId == id))
+            .FirstOrDefault(program => program is not null)?.BranchId;
 }

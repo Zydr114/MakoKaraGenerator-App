@@ -100,8 +100,7 @@ public sealed class BackendStyleCommandsTests
         Assert.Contains("\"property\":\"unsung.shadow\",\"value\":null", wire, StringComparison.Ordinal);
         Assert.Empty(read.StaticHierarchy.Unsung.Strokes); Assert.Null(read.StaticHierarchy.Unsung.Shadow); Assert.Null(read.StaticHierarchy.Typography.FontFamilyName);
         Assert.Equal(StyleFollowKind.Follow, read.StaticHierarchy.Sung.Strokes.Kind); Assert.Equal(StyleFollowKind.Follow, read.StaticHierarchy.Sung.Shadow.Kind);
-        Assert.IsType<PackageStyleMaterialDto>(read.Baseline.Unsung.Strokes[0].Material);
-        Assert.DoesNotContain("parameters", wire, StringComparison.Ordinal);
+        Assert.Equal(package.Parameters.Json, Assert.IsType<PackageStyleMaterialDto>(read.Baseline.Unsung.Strokes[0].Material).ParametersJson);
         var noop = Accepted(await f.Command("1", new RestoreStylesCommandDto([Line], ["unsung.shadow.opacity", "sung.shadow.opacity"]))); Assert.False(noop.Changed);
         Accepted(await f.Command("1", Patch(Line, new StyleUnsungShadowOpacityChangeDto(.3f))));
         read = await f.Read(Line, "2"); Assert.Equal(.3f, read.StaticHierarchy.Unsung.Shadow!.Opacity); Assert.Equal(5, read.StaticHierarchy.Unsung.Shadow.DistancePx);

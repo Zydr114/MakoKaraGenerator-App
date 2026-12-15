@@ -131,7 +131,7 @@ OpenAPI使用[固定3.1.0标准](https://spec.openapis.org/oas/v3.1.0.html)及JS
 
 ## 3. 冻结范围与已知限制
 
-当前 96 种工程命令，见[列表](api-index.md)及[时间动作行为§6.5](../docs/architecture/backend-api.md#65-时间动作与严格命令分型0770)。精确修订、一次历史/no-op保redo、回执和领域门禁保持。四个背景命令和`project.applyEdits`复用原编辑用例；编辑候选只读，不写工程历史。
+当前 99 种工程命令，见[列表](api-index.md)及[时间动作行为§6.5](../docs/architecture/backend-api.md#65-时间动作与严格命令分型0770)。精确修订、一次历史/no-op保redo、回执和领域门禁保持。四个背景命令和`project.applyEdits`复用原编辑用例；编辑候选只读，不写工程历史。
 
 各任务的当前输入范围读取对应`sourceProfiles`，不能从兼容单值`sourceProfile`、其他任务能力或版本推断。原静态、直接包、包与预设来源保留；需准备的图片、视频、包字体等闭包使用`runtime-project-input-v1`。Host在Writer下固定领域源与授权引用，在Writer外准备不可变输入，Worker核验完整身份并交原Runtime；HTTP不接主机路径或私有grant。旧图片profile的2MiB/4096等预算属于其独立历史路径。导出`quality`可为draft/standard/high；帧数、时长、媒体、音频及存储限额由实际部署能力公布，可空字段省略表示未设置该限额。源码实现、离线合同校验、真实Worker/HTTP、像素和浏览器验收分别登记。
 
@@ -144,7 +144,9 @@ S1提供来源列表、正文/注音/原时间状态完整歌词窗口与标量�
 S3a已提供正文/注音、增删复制行及六标量设置命令，见[行为§6.6](../docs/architecture/backend-api.md#66-正文行操作与标量设置0780)。每动作一次历史，no-op保redo；可选feedback只提供真实选择建议和有界统计，完整新单行超过1MiB/20000项在提交前413，无截断。S3b来源管理见[行为§6.7](../docs/architecture/backend-api.md#67-来源管理0790)，新增空翻译、完整配置、删除与主行关联；主角色保护和原时间策略/展示验证保持。元素拆合/重排/手工与整来源重切见[行为§6.8](../docs/architecture/backend-api.md#68-元素拆合重排与重切0800)；segments≤20000，单行完整S1投影及本次改变行累计16MiB操作预算提交前拒绝，不截断或部分提交。再次导入与追加见[行为§6.9](../docs/architecture/backend-api.md#69-再次导入与粘贴追加0810)：固定授权资源/明确目标，完整报告与候选/回执在一次历史前验预算，Writer外准备后修订变化精确409。G11波形见[行为§6.10](../docs/architecture/backend-api.md#610-有界同源波形读取0820)：64MiB已保留峰值payload，窗口≤8192桶/64KiB，音频身份不绑歌词修订；缓存满原创建/打开仍成功，元数据明确不可用，不二次decode、不提供PCM播放衍生资源。静态样式读写见[行为§6.11](../docs/architecture/backend-api.md#611-四层静态样式读写0830)；独立模板库见[行为§13](../docs/architecture/backend-api.md#13-独立模板库0840)，支持builtin/personal读取及个人库create/replace/copy/rename/delete。工程显式分配见[行为§13.3](../docs/architecture/backend-api.md#133-工程内显式预设分配0850)；静态预设工程可进入公共预览并读取实际PNG；直接效果包项目公共预览见§9，当前媒体/包字体共享输入见§13，完整模板与作者配置见§14～15。前端只能对已列且capability可用的功能做真实调用，其他界面可以保留草稿设计，但不能把mock成功记为后端完成。历史接续提案保存在[接续方案](../docs/backend-template-library-assignment-plan.md)；当前可调用范围以本合同和实际capabilities为准。
 W4首个有限切片见[行为§13.5](../docs/architecture/backend-api.md#135-工程编排读模型与默认容器-w4-合同1130)：`GET .../orchestration?expectedRevision=...` 返回精确修订的 nodes/programs 结构投影；`orchestration.setDefaultContainer` 只接受非空 `branchId/containerId`，目标必须是当前工程已有歌词容器。成功变化一次历史并清理 redo，`changeSet.areas` 为 `orchestration` 与 `renderInputs`；相同容器是 no-op 保留 redo，回执提供 `orchestrationResult.changed`。默认容器命令不开放 null/清除；当前前奏编辑见[内联前奏](#schema-v36-内联前奏)，最终同帧测量见§13.21，浏览器 W4 验收独立登记。 G19-B在[行为§13.10](../docs/architecture/backend-api.md#g19b-clip-lifecycle-0910)新增 `orchestration.createClip`、`renameClip`、`setClipContainer`、`deleteClip`；严格校验来源／范围／容器，成功回执提供 `clipResult`。
 
-静态样式详见[行为§6.11](../docs/architecture/backend-api.md#611-四层静态样式读写0830)：GET style按精确修订及严格四层目标读取baseline／本层local覆盖／staticHierarchy，字体和效果显式null不省略，包材质只读身份。styles.patch／styles.restore按稳定ID同层批量，一次历史、no-op保redo，canonical材质与未选参数保留；新意图64KiB、字体256 UTF-16／回退32／色标256、新值展开与改变目标投影各16MiB，完整读取1MiB／20000项，实际完整回执预算在提交前验证。staticHierarchy不含预设／node／clip上下文，不能称最终帧外观。用户明确授权将直接写接口作为底层能力交付；前端仍可只通过模板独立制作与显式分配使用样式，不要求把目标写接口放到歌词页面。
+合同 1.70.0 支持工程、分支、节点、片段、行与文字的样式覆写。GET `style` 传 `expectedRevision` 和 `targetKind`（兼容 `kind`），节点传 `nodeId`，片段传 `branchId` 与 `clipId`。`local` 只列本层实际覆写，`styles.restore` 按属性恢复继承。GET `resolved-style` 支持工程、分支、节点、片段的 `targetKind` 查询，行与文字继续使用 `branchId + lineId` 和可选 `tokenId/clipId/nodeId`。每层先应用模板再应用手动覆写，`sources` 列出逐属性来源。填充及第 0 层描边支持工程注册的包材质，`parametersJson` 为完整参数对象文本。写入意图上限 64 KiB，新值展开与改变目标投影各 16 MiB，读取上限 1 MiB 和 20000 项。
+
+分配摘要的 `snapshot.hasRecipeOverrides` 标记工程微调。GET `preset-applications/{applicationId}/recipes?expectedRevision=...` 返回配方快照、覆写、有效值及去重包声明。未覆写时 `overrideEnabled` 为 null，`overrideParametersJson` 为 `"{}"`，有效启停包含分配总开关。`presetApplications.patchRecipeOverride` 按参数名浅合并，`restoreRecipeOverride` 可恢复单键、整条配方或全部配方，`forkToTargets` 从工程快照复制到目标并返回分配 ID。检查包或创建完整个人模板时可用 `kind=project`，传入当前客户端的 `projectSessionId/projectRevision/packageId/packageRevision`。工程修订过期返回 409，包修订缺失返回 404。
 
 **R1已在0.86.1修复：** 合法无音轨工程可创建静态预览。`CaptureAsync` 仅为存在的音频身份申请资源租约；无音轨跳过空资源身份，仍执行固定静态输入、认证帧读取、SSE提示和关闭排水。原0.75.1复现记录保留在[后端审查](../docs/backend-review-and-web-contract-plan.md)，不再将404 `resourceNotFound`作为该组合的当前行为。
 
@@ -160,7 +162,7 @@ W4首个有限切片见[行为§13.5](../docs/architecture/backend-api.md#135-�
 
 ## 5. 验证边界
 
-当前冻结检查覆盖 103 个路径、115 个显式方法、685 个 schema、全量合成例、公开 DTO 与 record 继承的类型、空值及默认值，以及 96 种工程命令与五种模板库命令分型、读模型与查询预算、OpenAPI标准结构、schema引用、正反例及真实HTTP留档的JSON形状；完整原始报告、Range、SSE仍需按业务验收场景验证。例子只说明wire形状，不能验证身份、修订、租约、时序、真实像素或canonical SHA。
+当前冻结检查覆盖 113 个路径、128 个显式方法、720 个 schema、全量合成例、公开 DTO 与 record 继承的类型、空值及默认值，以及 99 种工程命令与五种模板库命令分型、读模型与查询预算、OpenAPI标准结构、schema引用、正反例及真实HTTP留档的JSON形状；完整原始报告、Range、SSE仍需按业务验收场景验证。例子只说明wire形状，不能验证身份、修订、租约、时序、真实像素或canonical SHA。
 
 1.23.0新增G20-B有限createNode/copySubtree、两个capability与createdNodeIds；1.22.0新增G21-B四种属性/动画命令、G22-A固定几何参考GET、G23四种手工前奏/提示容器命令与完整leadIns投影、G24单句局部微调GET/set；两个新增读取均严格唯一query/精确修订，line transform与layout.slotAnimation保留显式null。1.21.0新增G21内部布局默认位置命令、layoutResult与capability，placement可显式null清除且仅作用于已有容器内部布局；1.20.0新增G20六种有限结构命令、structureResult与capability，见[行为§13.11](../docs/architecture/backend-api.md#g20-structure-0910)及实施§53；1.19.0含G19-B四种片段生命周期命令、clipResult、capability声明及当前生成的schema与正反例，见行为§13.10及实施记录§52；1.18.0为上一版G19片段范围与编排投影，见行为§13.9及实施记录§51；1.17.0为上一版G18快速布局，1.15.0为上一版G16候选试看，见G16候选试看行为§13.6及实施记录；1.14.0为上一版R3/W4合同历史。R3固定 `ProjectPresetApplicationSourceDto` 的 nullable source 字段 wire schema，并公布 `project-sessions.preset-applications.read` capability；1.13.0为W4/G15上一版合同历史，保留其编排读模型与默认容器命令说明。模板库1.9.0的schema／例子及0.83旧264 schema／756例逐项保持；1.10.0新增四种工程命令和严格四类目标union，1.12.0新增工程预设分配读模型及严格精确修订读取。G11的382回归／340HTTP保持§39，S3d的602相关回归/5089HTTP保持§38，其他历史分别保留§32～37，不累加。
 

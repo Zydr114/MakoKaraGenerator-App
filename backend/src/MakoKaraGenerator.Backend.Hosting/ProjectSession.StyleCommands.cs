@@ -3,6 +3,7 @@ using System.Text.Json;
 using MakoKaraGenerator.Application.Editing;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Core.Projects;
+using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
@@ -38,7 +39,8 @@ public sealed partial class ProjectSession
             var changedTargets = new List<StyleEditTarget>();
             void Observe(Project candidate, StyleEditTarget target)
             {
-                ProjectStyleResponse response = ProjectStyle(candidate, target, nextRevision);
+                ProjectStyleResponse response = ProjectStyle(candidate, target, nextRevision)
+                    ?? throw new InvalidOperationException("固定样式目标不存在。");
                 using ReadModelCountingStream counter = new(); JsonSerializer.Serialize(counter, response, ReadModelJson);
                 if (counter.Length > StyleEditingLimits.MaxPreparedBytes - total) throw new ReadModelBudgetExceededException();
                 total += counter.Length; changedTargets.Add(target);
@@ -78,6 +80,8 @@ public sealed partial class ProjectSession
         { error = StyleBudgetError(); }
         catch (ReadModelBudgetExceededException)
         { error = StyleBudgetError(); }
+        catch (Exception ex) when (ex is EffectPackageException or ArgumentException)
+        { error = StyleRejected("InvalidValue", "command.changes", ex.Message); }
         catch (JsonException)
         { error = InvalidStyle("command"); }
         return true;
@@ -89,7 +93,8 @@ public sealed partial class ProjectSession
     private static ProjectChangeSetDto StyleChanges(IReadOnlyList<StyleEditTarget> targets, bool changed)
     {
         if (!changed) return new([], [], [], [], false);
-        ProjectChangeSetDto result = new(["styles", "renderInputs"],
+        bool presentation = targets.Any(target => target.Kind is StyleEditTargetKind.Clip or StyleEditTargetKind.Node);
+        ProjectChangeSetDto result = new(presentation ? ["styles", "orchestration", "renderInputs"] : ["styles", "renderInputs"],
             targets.Select(t => t.BranchId).Where(id => id is not null).Cast<string>().Distinct(StringComparer.Ordinal).ToArray(),
             targets.Select(t => t.LineId).Where(id => id is not null).Cast<string>().Distinct(StringComparer.Ordinal).ToArray(),
             targets.Select(t => t.TokenId).Where(id => id is not null).Cast<string>().Distinct(StringComparer.Ordinal).ToArray(), true);

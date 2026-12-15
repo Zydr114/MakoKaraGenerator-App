@@ -65,11 +65,12 @@ def configure_basic_operation(op, item):
     if operation == "projectResolvedStyle":
         queries = {"expectedRevision": PROJECT_REVISION, "branchId": STABLE, "lineId": STABLE,
                    "tokenId": STABLE, "clipId": STABLE, "nodeId": STABLE}
-        required = ["expectedRevision", "branchId", "lineId"]
+        queries["targetKind"] = {"type": "string", "enum": ["project", "branch", "node", "clip"]}
+        required = ["expectedRevision"]
         op["x-capability"] = "project-sessions.resolved-style.read"
         op["x-query-schema"] = ref("ProjectResolvedStyleQuery")
         op["x-read-model-limits"] = dict(maxResponseBytes=1048576, maxItems=20000, maxNodes=2000, maxDepth=64,
-            description="实际branch/line推导clip/container及Core调度slot，nodePath包含真实text叶节点；可选clipId/nodeId只能断言相同上下文。无装载计划时给container上下文，不猜槽位。静态预设/局部覆盖，不执行动画、脚本或像素采样。")
+            description="无行目标按targetKind解析至对应层。实际branch/line推导clip/container及Core调度slot，nodePath包含真实text叶节点；可选clipId/nodeId只能断言相同上下文。无装载计划时给container上下文，不猜槽位。静态预设/局部覆盖，不执行动画、脚本或像素采样。")
     elif operation == "projectResources":
         queries = {"expectedRevision": PROJECT_REVISION, "offset": {"type": "integer", "minimum": 0, "maximum": 2147483647, "default": 0},
                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 100}}
@@ -147,13 +148,29 @@ def extend_basic_response_schemas(schemas, metadata, schema_for):
         ("ProjectResourcesQuery", {"expectedRevision": PROJECT_REVISION, "offset": {"type": "integer", "minimum": 0, "maximum": 2147483647}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}, ["expectedRevision"]),
         ("ProjectDirectoryEntriesQuery", {"relativePath": {"type": "string", "maxLength": 2048}, "offset": {"type": "integer", "minimum": 0, "maximum": 2147483647}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}, [])):
         schemas[name] = obj(copy.deepcopy(query), required)
+    line_query = schemas["ProjectResolvedStyleQuery"]
+    targets = {"project": [], "branch": ["branchId"], "node": ["nodeId"], "clip": ["branchId", "clipId"]}
+    schemas["ProjectResolvedStyleQuery"] = {"oneOf": [line_query, *[
+        obj({"expectedRevision": PROJECT_REVISION, "targetKind": {"const": kind}, **{key: STABLE for key in fields}})
+        for kind, fields in targets.items()]]}
     context = schemas["ResolvedStyleContextDto"]
-    for field in ("tokenId", "clipId"):
+    for field in ("branchId", "lineId", "tokenId", "clipId", "containerId", "nodeId", "textNodeId"):
         context["properties"][field] = {"anyOf": [copy.deepcopy(IDENTITY), {"type": "null"}]}
         if field not in context["required"]:
             context["required"].append(field)
-    context["properties"]["contextKind"]["enum"] = ["container", "scheduledSlot"]
-    context["properties"]["nodePath"].update(minItems=2, maxItems=65, uniqueItems=True)
+    context["properties"]["contextKind"]["enum"] = ["container", "scheduledSlot", *targets]
+    context["properties"]["nodePath"].update(maxItems=65, uniqueItems=True)
+    context["oneOf"] = [
+        {"properties": {"contextKind": {"enum": ["container", "scheduledSlot"]}, "nodePath": {"minItems": 2},
+            **{key: IDENTITY for key in ("branchId", "lineId", "containerId", "nodeId", "textNodeId")}}},
+        *[{"properties": {"contextKind": {"const": kind}, "nodePath": path,
+           **{key: {"type": "null"} for key in ("lineId", "tokenId", "textNodeId", *empty)},
+           **{key: IDENTITY for key in present}}}
+          for kind, present, empty, path in (
+              ("project", [], ["branchId", "clipId", "nodeId", "containerId"], {"maxItems": 0}),
+              ("branch", ["branchId"], ["clipId", "nodeId", "containerId"], {"maxItems": 0}),
+              ("node", ["nodeId"], ["clipId", "containerId"], {"minItems": 1}),
+              ("clip", ["branchId", "clipId", "nodeId", "containerId"], [], {"minItems": 1}))]]
     resolved = schemas["ProjectResolvedStyleResponse"]
     resolved["properties"]["resolution"]["const"] = "staticPresetHierarchy"
     resolved["properties"]["finalPixelAppearance"]["const"] = False

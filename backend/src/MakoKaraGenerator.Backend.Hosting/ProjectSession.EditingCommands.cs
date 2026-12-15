@@ -70,6 +70,9 @@ public sealed partial class ProjectSession
         ApplyPresetApplicationCommandDto => command.Type == "presetApplications.apply",
         UpdatePresetApplicationCommandDto => command.Type == "presetApplications.update",
         SetPresetApplicationEnabledCommandDto => command.Type == "presetApplications.setEnabled",
+        PatchRecipeOverrideCommandDto => command.Type == "presetApplications.patchRecipeOverride",
+        RestoreRecipeOverrideCommandDto => command.Type == "presetApplications.restoreRecipeOverride",
+        ForkPresetToTargetsCommandDto => command.Type == "presetApplications.forkToTargets",
         RemovePresetApplicationCommandDto => command.Type == "presetApplications.remove",
         SetProgramLeadInStyleCommandDto => command.Type == "orchestration.setProgramLeadInStyle",
         CreateOrchestrationLeadInCommandDto => command.Type == "orchestration.createLeadIn",
@@ -232,7 +235,8 @@ public sealed partial class ProjectSession
             SetOrchestrationLayoutKindCommandDto => CanonicalLayoutAndLineAnimationCommand(command),
             SetOrchestrationNodeGeometryCommandDto or SetOrchestrationLayoutSettingsCommandDto
                 or SetOrchestrationSlotAnimationCommandDto or SetOrchestrationProgramAnimationPolicyCommandDto => CanonicalOrchestrationPropertiesCommand(command),
-            ApplyPresetApplicationCommandDto or UpdatePresetApplicationCommandDto or SetPresetApplicationEnabledCommandDto or RemovePresetApplicationCommandDto => ClonePresetApplicationCommand(command),
+            ApplyPresetApplicationCommandDto or UpdatePresetApplicationCommandDto or SetPresetApplicationEnabledCommandDto or RemovePresetApplicationCommandDto
+                or PatchRecipeOverrideCommandDto or RestoreRecipeOverrideCommandDto or ForkPresetToTargetsCommandDto => ClonePresetApplicationCommand(command),
             PatchStylesCommandDto or RestoreStylesCommandDto => CloneStyleCommand(command),
             ResplitLineCommandDto split => split with { Segments = split.Segments?.ToArray() },
             SetOutputDurationCommandDto duration => duration with { DurationUs = CanonicalTime(duration.DurationUs) },

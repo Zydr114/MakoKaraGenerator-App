@@ -299,7 +299,7 @@ describe('工程里的分配', () => {
     target: { includeDescendants: false, ...target },
     targetValid: true,
     enabled: true,
-    snapshot: { templateId: 'builtin.line', name: '经典整行', kind: 'line', properties: [], hasEffectRecipes: false, hasPackageMaterials: false, hasPackages: false },
+    snapshot: { templateId: 'builtin.line', name: '经典整行', kind: 'line', properties: [], hasEffectRecipes: false, hasPackageMaterials: false, hasPackages: false, hasRecipeOverrides: false },
     source: { libraryId: null, revision: null, comparable: false, newVersionAvailable: null },
     branchInputs: {},
     ...extra,
@@ -425,7 +425,7 @@ describe('编排对象目标', () => {
       target: { includeDescendants: false, ...target },
       targetValid,
       enabled: true,
-      snapshot: { templateId: 't', name: '模板', kind: 'line', properties: [], hasEffectRecipes: false, hasPackageMaterials: false, hasPackages: false },
+      snapshot: { templateId: 't', name: '模板', kind: 'line', properties: [], hasEffectRecipes: false, hasPackageMaterials: false, hasPackages: false, hasRecipeOverrides: false },
       source: { libraryId: null, revision: null, comparable: false, newVersionAvailable: null },
       branchInputs: {},
     });
@@ -535,7 +535,7 @@ describe('外观来源', () => {
     target: { includeDescendants: false, ...target },
     targetValid,
     enabled: true,
-    snapshot: { templateId: 't', name, kind: 'line', properties: [], hasEffectRecipes: false, hasPackageMaterials: false, hasPackages: false },
+    snapshot: { templateId: 't', name, kind: 'line', properties: [], hasEffectRecipes: false, hasPackageMaterials: false, hasPackages: false, hasRecipeOverrides: false },
     source: { libraryId: null, revision: null, comparable: false, newVersionAvailable: null },
     branchInputs: {},
   });
@@ -612,7 +612,7 @@ describe('歌词页的“外观”和“显示在”（界面改版批 4）', ()
     target: { includeDescendants: false, ...target },
     targetValid: true,
     enabled,
-    snapshot: { templateId: 't', name, kind: 'line', properties: [], hasEffectRecipes: false, hasPackageMaterials: false, hasPackages: false },
+    snapshot: { templateId: 't', name, kind: 'line', properties: [], hasEffectRecipes: false, hasPackageMaterials: false, hasPackages: false, hasRecipeOverrides: false },
     source: { libraryId: null, revision: null, comparable: false, newVersionAvailable: null },
     branchInputs: {},
   });
@@ -651,8 +651,8 @@ describe('歌词页的“外观”和“显示在”（界面改版批 4）', ()
     const withPackage: SceneTextAppearance = {
       ...DEFAULT_SCENE_TEXT_APPEARANCE,
       pending: {
-        fill: { kind: 'package', packageId: 'pkg', revision: '1', exportId: 'f' },
-        strokes: [{ material: { kind: 'package', packageId: 'pkg', revision: '1', exportId: 's' }, widthPx: 3, join: 'round' }],
+        fill: { kind: 'package', packageId: 'pkg', revision: '1', exportId: 'f', parametersJson: '{}' },
+        strokes: [{ material: { kind: 'package', packageId: 'pkg', revision: '1', exportId: 's', parametersJson: '{}' }, widthPx: 3, join: 'round' }],
         shadow: null,
         glow: null,
       },

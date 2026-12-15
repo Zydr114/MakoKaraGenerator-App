@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.123.0**、API 合同 **1.69.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 112 个路径、127 个显式方法、96 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.123.0**、API 合同 **1.70.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 113 个路径、128 个显式方法、99 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -84,14 +84,14 @@
 }
 ```
 
-实际字段按 `type` 的 OpenAPI 分支发送。当前 96 个命令包括：
+实际字段按 `type` 的 OpenAPI 分支发送。当前 99 个命令包括：
 
 - 歌词正文、行、来源、元素拆合/重排、TTML/ruby segment 时间轴；
 - token/line 打点、清除、微调、平移和批量时间；
 - composition 画布/帧率/底色/输出时长/音频背景，媒体背景 set/clear/fit/playback；
 - `project.applyEdits` 原子候选编辑；
 - `styles.patch`/`styles.restore`；
-- `presetApplications.apply/update/setEnabled/remove`；
+- `presetApplications.apply/update/setEnabled/remove/patchRecipeOverride/restoreRecipeOverride/forkToTargets`；
 - 编排节点、槽位、片段、内联前奏、布局、动画和快速布局；
 - `audio.replaceAsset`/`audio.clear`、`project.rename`、分析 apply/clear。
 
@@ -172,7 +172,7 @@ HTTP seek 会创建新 generation，旧 generation 的迟到帧不会发布。�
 2. 有包时先 `POST /api/v1/effect-packages/inspect`，使用授权 asset 或精确 library/template reference；此接口检查声明，不编译/执行脚本。
 3. 通过 `POST /api/v1/template-preview-options` 获取 `workshop-single-line-v1`、`workshop-multi-line-v1`、目标 key 和材质槽位，不在前端猜目标。
 4. `POST /api/v1/template-preview-sessions` 试看；保存使用 `POST /api/v1/template-libraries/{id}/commands` 的严格 create/replace/copy/rename/delete union。
-5. 工程应用使用 `presetApplications.apply/update/setEnabled/remove`；库 revision 捕获后，工程保存的是固定快照，库更新不追改工程。
+5. 工程应用使用 `presetApplications.apply/update/setEnabled/remove/patchRecipeOverride/restoreRecipeOverride/forkToTargets`；库 revision 捕获后，工程保存的是固定快照，库更新不追改工程。
 
 full definition 的 `parametersJson`、`fixedSeed` 和 Int64 字符串必须无损保存；不要先转为 JavaScript Number。`advancedRuntimeAvailable` 表示既有高级闭包可执行，不能把 `definition:null` 当作可编辑完整定义；P3 已接入的完整定义和 author configuration 以当前合同为准。
 

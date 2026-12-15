@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Core.Persistence;
+using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Media;
@@ -74,6 +75,75 @@ public sealed partial class BackendPresetApplicationCommandTests
             "{\"type\":\"presetApplications.setEnabled\",\"applicationId\":\"x\",\"enabled\":true,\"extra\":1}", Json));
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ProjectCommandDto>(
             "{\"type\":\"presetApplications.apply\",\"templateLibraryId\":\"other\",\"templateId\":\"x\",\"templateRevision\":\"missing\",\"targets\":[{\"kind\":\"project\"}]}", Json));
+    }
+
+    [Fact]
+    public async Task 工程配方覆写和复制使用固定包并可独立恢复与撤销()
+    {
+        await using Fixture f = await Fixture.CreateAsync();
+        var package = MixedEffectPackageFixture.MaterialContents();
+        TemplateEffectRecipe Recipe(string id) => new(id, id, TemplateEffectTarget.Application,
+            package.PackageId, package.Revision, "controller", EffectParameterOverrides.Parse("""{"amount":0.2}"""));
+        var template = StyleTemplate.Create("test", "测试", StyleTemplateKind.Composite, LyricStyle.Default,
+            [LyricStyleProperty.Opacity], [Recipe("one"), Recipe("two")], [package]);
+        Assert.True(PresetApplicationsEditor.TryApply(f.SessionProject, template, [new(ProjectEffectBindingKind.Project)],
+            null, out var project, out string reason), reason);
+        f.Session.Workspace.Replace(project);
+        string id = Assert.Single(project.PresetApplications.Items).Id;
+        string session = f.Session.ProjectSessionId;
+        Assert.False((await f.Command("0", new PatchRecipeOverrideCommandDto(id, "one", null, """{"amount":2}"""))).Accepted);
+        AssertAccepted(await f.Command("0", new PatchRecipeOverrideCommandDto(id, "one", false, """{"amount":0.7}""")));
+        var summary = (await f.Registry.ReadPresetApplicationsAsync("client", session, "1")).Response!;
+        Assert.True(Assert.Single(summary.Applications).Snapshot.HasRecipeOverrides);
+        var detail = (await f.Registry.ReadPresetApplicationRecipesAsync("client", session, "1", id)).Response!;
+        Assert.Equal("amount", Assert.Single(Assert.Single(detail.Packages).Parameters).Id);
+        Assert.Equal(2, detail.Recipes.Length);
+        Assert.False(detail.Recipes[0].EffectiveEnabled);
+        Assert.Equal("""{"amount":0.7}""", detail.Recipes[0].EffectiveParametersJson);
+        Assert.False(detail.Recipes[1].HasOverrides);
+        var fork = AssertAccepted(await f.Command("1", new ForkPresetToTargetsCommandDto(id, [new("branch", BranchId: "primary")])));
+        string copy = Assert.Single(fork.PresetApplicationResult!.ApplicationIds);
+        Assert.NotEqual(id, copy);
+        AssertAccepted(await f.Command("2", new RestoreRecipeOverrideCommandDto(copy, "one", "amount")));
+        var restored = (await f.Registry.ReadPresetApplicationRecipesAsync("client", session, "3", copy)).Response!.Recipes[0];
+        Assert.Equal(restored.SnapshotParametersJson, restored.EffectiveParametersJson);
+        Assert.False(restored.OverrideEnabled);
+        AssertAccepted(await f.Command("3", new RestoreRecipeOverrideCommandDto(copy)));
+        Assert.Empty(f.SessionProject.PresetApplications.Items.Single(app => app.Id == copy).RecipeOverrides);
+        AssertAccepted(await f.Command("4", new("history.undo")));
+        Assert.Single(f.SessionProject.PresetApplications.Items.Single(app => app.Id == copy).RecipeOverrides);
+        Assert.Equal("""{"amount":0.7}""", f.SessionProject.PresetApplications.Items.Single(app => app.Id == id).RecipeOverrides["one"].Parameters!.Json);
+    }
+
+    [Fact]
+    public async Task 工程包引用校验会话修订和精确包身份且材质只允许有效区域参数()
+    {
+        await using Fixture f = await Fixture.CreateAsync();
+        var package = MixedEffectPackageFixture.MaterialContents();
+        f.Session.Workspace.Replace(f.SessionProject with { Effects = new([package], []) });
+        string session = f.Session.ProjectSessionId;
+        var reference = new EffectPackageReferenceDto("project", package.PackageId, package.Revision,
+            ProjectSessionId: session, ProjectRevision: "0");
+        var inspect = await f.Registry.InspectEffectPackageAsync("client", new(Reference: reference));
+        Assert.True(inspect.Response!.StructureValid);
+        Assert.Equal(BackendErrorCode.SessionNotFound, (await f.Registry.ResolveEffectPackageReferenceAsync("other", reference)).Error!.Code);
+        Assert.Equal(BackendErrorCode.RevisionConflict, (await f.Registry.ResolveEffectPackageReferenceAsync("client", reference with { ProjectRevision = "1" })).Error!.Code);
+        Assert.Equal(BackendErrorCode.ResourceNotFound, (await f.Registry.ResolveEffectPackageReferenceAsync("client", reference with { PackageId = "missing" })).Error!.Code);
+        Assert.Equal(BackendErrorCode.InvalidRequest, (await f.Registry.ResolveEffectPackageReferenceAsync("client", reference with { PackageAssetId = "asset" })).Error!.Code);
+        var target = new ProjectStyleTargetDto();
+        var material = new PackageStyleMaterialDto(package.PackageId, package.Revision, "ink", """{"amount":0.8}""");
+        PatchStylesCommandDto Fill(StyleMaterialDto value) => new([target], [new StyleUnsungFillChangeDto(value)]);
+        Assert.False((await f.Command("0", Fill(material with { ParametersJson = """{"amount":4}""" }))).Accepted);
+        Assert.False((await f.Command("0", Fill(material with { ExportId = "controller" }))).Accepted);
+        Assert.False((await f.Command("0", Fill(material with { PackageId = "missing" }))).Accepted);
+        AssertAccepted(await f.Command("0", Fill(material)));
+        var style = (await f.Registry.ReadStyleAsync("client", session, "1", target)).Response!;
+        Assert.Equal(material, Assert.IsType<StyleUnsungFillChangeDto>(Assert.Single(style.Local)).Value);
+        var resolved = (await f.Registry.ReadResolvedStyleAsync("client", session, "1", null, null, targetKind: "project")).Response!;
+        Assert.Equal(material, resolved.Style.Unsung.Fill);
+        AssertAccepted(await f.Command("1", Fill(new SolidStyleMaterialDto(new(1, 2, 3, 255)))));
+        AssertAccepted(await f.Command("2", new RestoreStylesCommandDto([target], ["unsung.fill"])));
+        Assert.Null(f.SessionProject.StyleOverride);
     }
 
     private static ProjectCommandResponse AssertAccepted(ProjectCommandExecutionResult result)

@@ -88,7 +88,7 @@ public sealed partial class ProjectSession
         var snapshot = new ProjectPresetApplicationSnapshotDto(item.Snapshot.Id, item.Snapshot.Name,
             (TemplateKind)item.Snapshot.Kind, properties, !item.Snapshot.EffectRecipes.IsEmpty,
             !MakoKaraGenerator.Core.Projects.SourceMaterialCatalog.Collect(item.Snapshot.Style).IsEmpty,
-            !item.Snapshot.Packages.IsEmpty);
+            !item.Snapshot.Packages.IsEmpty, !item.RecipeOverrides.IsEmpty);
         return new(item.Id, target, targetValid, item.Enabled, snapshot,
             new ProjectPresetApplicationSourceDto(null, null, false, null),
             item.BranchInputs.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));

@@ -14,6 +14,17 @@ public sealed partial class ProjectSessionRegistry
     {
         if (reference is null || string.IsNullOrWhiteSpace(reference.PackageId) || string.IsNullOrWhiteSpace(reference.PackageRevision))
             return PackageReject<EffectPackageContents>(BackendErrorCode.InvalidRequest, "包引用必须提供身份和精确修订。", "reference");
+        if (reference.Kind == "project" || reference.ProjectSessionId is not null || reference.ProjectRevision is not null)
+        {
+            if (reference.Kind != "project" || string.IsNullOrWhiteSpace(reference.ProjectSessionId)
+                || string.IsNullOrWhiteSpace(reference.ProjectRevision) || reference.PackageAssetId is not null
+                || reference.LibraryId is not null || reference.LibraryRevision is not null || reference.TemplateId is not null
+                || reference.TemplateRevision is not null || reference.ConfigurationId is not null || reference.ConfigurationRevision is not null)
+                return PackageReject<EffectPackageContents>(BackendErrorCode.InvalidRequest, "工程包引用必须独占来源并指定会话及修订。", "reference");
+            if (!TryGet(clientId, reference.ProjectSessionId, out ProjectSession session))
+                return BackendOperationResult<EffectPackageContents>.Rejected(MissingSessionError(reference.ProjectSessionId));
+            return await session.ReadRegisteredPackageAsync(reference, cancellationToken).ConfigureAwait(false);
+        }
         if (reference.Kind == "configuration" && !string.IsNullOrWhiteSpace(reference.ConfigurationId)
             && !string.IsNullOrWhiteSpace(reference.ConfigurationRevision)
             && reference.PackageAssetId is null && reference.LibraryId is null && reference.LibraryRevision is null

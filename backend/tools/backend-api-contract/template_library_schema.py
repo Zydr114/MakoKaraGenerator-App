@@ -35,7 +35,8 @@ def add_canonical_style(schemas):
     static_material = {'oneOf': [ref('SolidStyleMaterialDto'), ref('GradientStyleMaterialDto')]}
     schemas['TemplateLibraryStaticMaterial'] = static_material
     for suffix in ('', 'Input'):
-        material = ref('StyleMaterialDtoInput') if suffix else ref('TemplateLibraryStaticMaterial')
+        material = ({'oneOf': [ref('SolidStyleMaterialDtoInput'), ref('GradientStyleMaterialDtoInput')]}
+                    if suffix else ref('TemplateLibraryStaticMaterial'))
         source = copy.deepcopy(schemas['CanonicalStyleDto'])
         typography = copy.deepcopy(schemas['StyleTypographyDto'])
         stroke = copy.deepcopy(schemas['StyleStrokeDto' + suffix])

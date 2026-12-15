@@ -61,6 +61,44 @@ public static class PresetApplicationsEditUseCase
         catch (ArgumentException error) { return Rejected(workspace, source, "presetApplications.setEnabled", error.Message); }
     }
 
+    public static PreparedPresetApplicationsEdit PreparePatchRecipeOverride(ProjectWorkspace workspace,
+        string applicationId, string recipeId, bool? enabled, EffectParameterOverrides? parameters)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        const string name = "presetApplications.patchRecipeOverride";
+        Project source = workspace.Project;
+        if (enabled is null && parameters is null)
+            return Rejected(workspace, source, name, "必须提供启停状态或参数对象。");
+        return PresetApplicationsEditor.TryPatchRecipeOverride(source, applicationId, recipeId, new(enabled, parameters),
+            out Project candidate, out string reason)
+            ? Accepted(workspace, source, candidate, name) : Rejected(workspace, source, name, reason);
+    }
+
+    public static PreparedPresetApplicationsEdit PrepareRestoreRecipeOverride(ProjectWorkspace workspace,
+        string applicationId, string? recipeId, string? parameterId)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        const string name = "presetApplications.restoreRecipeOverride";
+        Project source = workspace.Project;
+        return PresetApplicationsEditor.TryRestoreRecipeOverride(source, applicationId, recipeId, parameterId,
+            out Project candidate, out string reason)
+            ? Accepted(workspace, source, candidate, name) : Rejected(workspace, source, name, reason);
+    }
+
+    public static PreparedPresetApplicationsEdit PrepareForkToTargets(ProjectWorkspace workspace,
+        string applicationId, IReadOnlyList<ProjectEffectBinding> targets)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(targets);
+        const string name = "presetApplications.forkToTargets";
+        Project source = workspace.Project;
+        if (targets.Count is < 1 or > 1000 || targets.Any(target => target is null)
+            || targets.Select(TargetKey).Distinct().Count() != targets.Count)
+            return Rejected(workspace, source, name, "复制目标数量或重复值无效。");
+        return PresetApplicationsEditor.TryForkToTargets(source, applicationId, targets, out Project candidate, out string reason)
+            ? Accepted(workspace, source, candidate, name) : Rejected(workspace, source, name, reason);
+    }
+
     public static PreparedPresetApplicationsEdit PrepareRemove(ProjectWorkspace workspace, IReadOnlyList<string> applicationIds)
     {
         ArgumentNullException.ThrowIfNull(workspace); ArgumentNullException.ThrowIfNull(applicationIds);

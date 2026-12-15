@@ -81,6 +81,7 @@ import {
   type ProjectSessionSummary,
   type ProjectSettings,
   type ProjectPresetApplicationsResponse,
+  type ProjectPresetApplicationRecipesResponse,
   type ProjectGeometryReferenceResponse,
   type ProjectLineLocalTransformResponse,
   type ProjectLinePresentationResponse,
@@ -735,12 +736,16 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       }
     },
 
-    /** 一个目标的四层静态样式（只读）；不含模板分配，不是最终帧外观。 */
+    /** 读取目标本层覆写与静态继承。 */
     style: async (projectSessionId: string, target: StyleTarget, expectedRevision: Revision): Promise<ProjectStyleResponse> => {
       const { data } = await this.send<ProjectStyleResponse>({
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/style`,
-        query: { expectedRevision, ...target },
+        query: target.kind === 'clip'
+          ? { expectedRevision, targetKind: target.kind, branchId: target.branchId, clipId: target.clipId }
+          : target.kind === 'node'
+            ? { expectedRevision, targetKind: target.kind, nodeId: target.nodeId }
+            : { expectedRevision, ...target },
         auth: 'access',
         label: 'projects.style',
       });
@@ -761,10 +766,19 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       return data;
     },
 
-    /**
-     * 一行或一个文字的最终静态样式与 21 个属性的来源（规范 §17.6）：叠加各层覆盖与模板分配，
-     * 不运行动画、脚本和字体测量。clipId／nodeId 只核对归属。
-     */
+    presetApplicationRecipes: async (projectSessionId: string, applicationId: string, expectedRevision: Revision): Promise<ProjectPresetApplicationRecipesResponse> => {
+      const { data } = await this.send<ProjectPresetApplicationRecipesResponse>({
+        method: 'GET',
+        path: `/api/v1/project-sessions/${enc(projectSessionId)}/preset-applications/${enc(applicationId)}/recipes`,
+        query: { expectedRevision },
+        auth: 'access',
+        label: 'projects.presetApplicationRecipes',
+      });
+      this.queue.observeRevision(projectSessionId, data.projectRevision);
+      return data;
+    },
+
+    /** 目标的静态样式与逐属性来源，包含模板和本层覆写。 */
     resolvedStyle: async (projectSessionId: string, expectedRevision: Revision, query: ResolvedStyleQuery): Promise<ProjectResolvedStyleResponse> => {
       const { data } = await this.send<ProjectResolvedStyleResponse>({
         method: 'GET',

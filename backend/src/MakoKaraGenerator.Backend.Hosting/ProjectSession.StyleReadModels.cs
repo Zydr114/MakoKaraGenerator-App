@@ -4,6 +4,7 @@ using System.Text.Json;
 using MakoKaraGenerator.Application.Editing;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Core.Lyrics;
+using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Projects;
 
 namespace MakoKaraGenerator.Backend.Hosting;
@@ -15,44 +16,59 @@ public sealed partial class ProjectSession
         {
             if (!TryStyleTarget(target, out StyleEditTarget? stable))
                 return BackendOperationResult<ProjectStyleResponse>.Rejected(InvalidStyle("target"));
-            if (!TryStyleLayers(Workspace.Project, stable!, out _, out _, out _, out _))
-                return BackendOperationResult<ProjectStyleResponse>.Rejected(StyleRejected("TargetStale", "target"));
-            try { return BoundedReadModel(ProjectStyle(Workspace.Project, stable!, RevisionText)); }
+            try
+            {
+                var response = ProjectStyle(Workspace.Project, stable!, RevisionText);
+                return response is null
+                    ? BackendOperationResult<ProjectStyleResponse>.Rejected(StyleRejected("TargetStale", "target"))
+                    : BoundedReadModel(response);
+            }
             catch (ArgumentException error)
             {
                 return BackendOperationResult<ProjectStyleResponse>.Rejected(StyleRejected("InvalidValue", "style", error.Message));
             }
         }, cancellationToken, "style");
 
-    private ProjectStyleResponse ProjectStyle(Project project, StyleEditTarget target, string revision)
+    private ProjectStyleResponse? ProjectStyle(Project project, StyleEditTarget target, string revision)
     {
-        if (!TryStyleLayers(project, target, out LyricStyleOverride? branch, out LyricStyleOverride? line,
-                out LyricStyleOverride? token, out LyricStyleOverride? own)) throw new InvalidOperationException("固定样式目标不存在。");
-        ReadModelBudget budget = new(); budget.Text(ProjectSessionId, revision, target.BranchId, target.LineId, target.TokenId);
+        if (!TryStyleLayers(project, target, out var resolved, out var own)) return null;
+        ReadModelBudget budget = new(); budget.Text(ProjectSessionId, revision, target.BranchId, target.LineId, target.TokenId, target.ClipId, target.NodeId);
         CanonicalStyleDto baseline = ProjectCanonicalStyle(project.LyricStyle, budget);
         StyleChangeDto[] local = ProjectLocalStyle(own, budget);
-        LyricStyle resolved = LyricStyleResolver.Resolve(project.LyricStyle, branchOverride: branch,
-            lineOverride: line, tokenOverride: token).Style;
         return new(ProjectSessionId, revision, StyleTarget(target), baseline, local,
             ProjectCanonicalStyle(resolved, budget), project.PresetApplications.Items.Length != 0);
     }
 
-    private static bool TryStyleLayers(Project project, StyleEditTarget target, out LyricStyleOverride? branchStyle,
-        out LyricStyleOverride? lineStyle, out LyricStyleOverride? tokenStyle, out LyricStyleOverride? own)
+    private static bool TryStyleLayers(Project project, StyleEditTarget target, out LyricStyle resolved, out LyricStyleOverride? own)
     {
-        branchStyle = lineStyle = tokenStyle = own = null;
-        if (target.Kind == StyleEditTargetKind.Project) { own = project.StyleOverride; return true; }
+        resolved = LyricStyle.Default;
+        own = null;
+        if (target.Kind == StyleEditTargetKind.Project) { own = project.StyleOverride; resolved = project.LyricStyle; return true; }
+        if (target.Kind is StyleEditTargetKind.Node or StyleEditTargetKind.Clip)
+        {
+            var tree = project.LyricPresentation.WithDefaultPrograms(project.Lyrics);
+            var clip = target.Kind == StyleEditTargetKind.Clip
+                ? tree.FindProgram(target.BranchId!)?.Clips.FirstOrDefault(item => item.Id == target.ClipId) : null;
+            string? nodeId = target.NodeId ?? clip?.ContainerId;
+            if (nodeId is null || tree.FindNode(nodeId) is not { } node) return false;
+            var path = StyleNodePath(tree, nodeId);
+            string? branchId = target.BranchId ?? NodeBranchId(tree, path);
+            var branchStyle = project.Lyrics.Branches.FirstOrDefault(item => item.Id == branchId)?.StyleOverride;
+            resolved = LyricStyleResolver.Resolve(project.LyricStyle, branchOverride: branchStyle).Style;
+            foreach (string id in path)
+                resolved = LyricStyleResolver.Resolve(resolved, lineOverride: tree.FindNode(id)!.StyleOverride).Style;
+            own = clip is null ? node.StyleOverride : clip.StyleOverride;
+            if (clip is not null) resolved = LyricStyleResolver.Resolve(resolved, lineOverride: own).Style;
+            return true;
+        }
         LyricBranch? branch = project.Lyrics.Branches.FirstOrDefault(b => b.Id == target.BranchId);
         if (branch is null) return false;
-        branchStyle = own = branch.StyleOverride;
-        if (target.Kind == StyleEditTargetKind.Branch) return true;
-        LyricLine? line = branch.Lines.FirstOrDefault(l => l.Id == target.LineId);
-        if (line is null) return false;
-        lineStyle = own = line.StyleOverride;
-        if (target.Kind == StyleEditTargetKind.Line) return true;
-        LyricToken? token = line.Tokens.FirstOrDefault(t => t.Id == target.TokenId);
-        if (token is null) return false;
-        tokenStyle = own = token.StyleOverride;
+        var line = target.LineId is null ? null : branch.Lines.FirstOrDefault(l => l.Id == target.LineId);
+        var token = target.TokenId is null ? null : line?.Tokens.FirstOrDefault(t => t.Id == target.TokenId);
+        if (target.LineId is not null && line is null || target.TokenId is not null && token is null) return false;
+        own = token is not null ? token.StyleOverride : line is not null ? line.StyleOverride : branch.StyleOverride;
+        resolved = LyricStyleResolver.Resolve(project.LyricStyle, branchOverride: branch.StyleOverride,
+            lineOverride: line?.StyleOverride, tokenOverride: token?.StyleOverride).Style;
         return true;
     }
 
@@ -63,6 +79,9 @@ public sealed partial class ProjectSession
         target = dto switch
         {
             ProjectStyleTargetDto { Kind: "project" } => new(StyleEditTargetKind.Project),
+            ClipStyleTargetDto { Kind: "clip" } c when IsStyleStableId(c.BranchId) && IsStyleStableId(c.ClipId)
+                => new(StyleEditTargetKind.Clip, c.BranchId, ClipId: c.ClipId),
+            NodeStyleTargetDto { Kind: "node" } n when IsStyleStableId(n.NodeId) => new(StyleEditTargetKind.Node, NodeId: n.NodeId),
             BranchStyleTargetDto { Kind: "branch" } b when IsStyleStableId(b.BranchId) => new(StyleEditTargetKind.Branch, b.BranchId),
             LineStyleTargetDto { Kind: "line" } l when IsStyleStableId(l.BranchId) && IsStyleStableId(l.LineId) => new(StyleEditTargetKind.Line, l.BranchId, l.LineId),
             TokenStyleTargetDto { Kind: "token" } t when IsStyleStableId(t.BranchId) && IsStyleStableId(t.LineId) && IsStyleStableId(t.TokenId) => new(StyleEditTargetKind.Token, t.BranchId, t.LineId, t.TokenId),
@@ -73,6 +92,8 @@ public sealed partial class ProjectSession
     private static StyleTargetDto StyleTarget(StyleEditTarget target) => target.Kind switch
     {
         StyleEditTargetKind.Project => new ProjectStyleTargetDto(),
+        StyleEditTargetKind.Clip => new ClipStyleTargetDto(target.BranchId!, target.ClipId!),
+        StyleEditTargetKind.Node => new NodeStyleTargetDto(target.NodeId!),
         StyleEditTargetKind.Branch => new BranchStyleTargetDto(target.BranchId!),
         StyleEditTargetKind.Line => new LineStyleTargetDto(target.BranchId!, target.LineId!),
         _ => new TokenStyleTargetDto(target.BranchId!, target.LineId!, target.TokenId!),
@@ -94,8 +115,8 @@ public sealed partial class ProjectSession
             case MaterialSpec.Solid solid: return new SolidStyleMaterialDto(StyleColor(solid.Color));
             case MaterialSpec.Gradient gradient: return new GradientStyleMaterialDto(ProjectGradient(gradient.Value, budget));
             case MaterialSpec.PackageMaterial package:
-                budget.Text(package.PackageId, package.Revision, package.ExportId);
-                return new PackageStyleMaterialDto(package.PackageId, package.Revision, package.ExportId);
+                budget.Text(package.PackageId, package.Revision, package.ExportId, package.Parameters.Json);
+                return new PackageStyleMaterialDto(package.PackageId, package.Revision, package.ExportId, package.Parameters.Json);
             default: throw new InvalidOperationException("未知工程材质。");
         }
     }
@@ -254,7 +275,9 @@ public sealed partial class ProjectSession
     {
         SolidStyleMaterialDto { Kind: "solid", Color: { } color } => new MaterialSpec.Solid(CoreColor(color)),
         GradientStyleMaterialDto { Kind: "gradient", Gradient: { } g } => new MaterialSpec.Gradient(CoreGradient(g)),
-        _ => throw new JsonException("新材质必须是完整静态 solid 或 gradient。"),
+        PackageStyleMaterialDto { Kind: "package", ParametersJson: { } json } package =>
+            new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, package.ExportId, EffectParameterOverrides.Parse(json)),
+        _ => throw new JsonException("材质必须包含完整的纯色、渐变或包参数。"),
     };
     private static StrokeLayers CoreStrokes(StyleStrokeDto[]? strokes, Func<StyleMaterialDto, MaterialSpec> material)
     {

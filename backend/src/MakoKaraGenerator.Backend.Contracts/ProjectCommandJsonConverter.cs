@@ -159,6 +159,9 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             "orchestration.previewBasicLayout" or "orchestration.applyBasicLayout" => ["type", "branchId", "preset", "selectedLineIds", "layoutName", "slotNames", "selectedSegmentName", "retainedSegmentName"],
             "presetApplications.update" => ["type", "applicationId", "templateLibraryId", "templateId", "templateRevision", "branchInputs"],
             "presetApplications.setEnabled" => ["type", "applicationId", "enabled"],
+            "presetApplications.patchRecipeOverride" => ["type", "applicationId", "recipeId", "enabled", "parametersJson"],
+            "presetApplications.restoreRecipeOverride" => ["type", "applicationId", "recipeId", "parameterId"],
+            "presetApplications.forkToTargets" => ["type", "applicationId", "targets"],
             "presetApplications.remove" => ["type", "applicationIds"],
             _ => ["type", "target", "startUs", "endUs", "analysisJobId"],
         };
@@ -169,6 +172,7 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             or "composition.setOutputDuration" or "composition.useLyricsEnd" or "composition.useAudioDuration"
             or "lyrics.addTranslationBranch" or "lyrics.configureBranch" or "lyrics.removeBranch" or "lyrics.linkPrimaryLine"
             or "orchestration.setDefaultContainer" or "orchestration.setLayoutDefaultPlacement" or "presetApplications.apply" or "presetApplications.update" or "presetApplications.setEnabled" or "presetApplications.remove"
+            or "presetApplications.patchRecipeOverride" or "presetApplications.restoreRecipeOverride" or "presetApplications.forkToTargets"
             or "orchestration.setNode" or "orchestration.reparent" or "orchestration.reorderChildren" or "orchestration.addSlot" or "orchestration.removeNode" or "orchestration.reorderSlots"
             or "orchestration.createClip" or "orchestration.renameClip" or "orchestration.setClipContainer" or "orchestration.deleteClip"
             or "orchestration.previewBasicLayout" or "orchestration.applyBasicLayout"
@@ -208,6 +212,9 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             "presetApplications.apply" => ["templateLibraryId", "templateId", "templateRevision", "targets"],
             "presetApplications.update" => ["applicationId", "templateLibraryId", "templateId", "templateRevision"],
             "presetApplications.setEnabled" => ["applicationId", "enabled"],
+            "presetApplications.patchRecipeOverride" => ["applicationId", "recipeId"],
+            "presetApplications.restoreRecipeOverride" => ["applicationId"],
+            "presetApplications.forkToTargets" => ["applicationId", "targets"],
             "presetApplications.remove" => ["applicationIds"],
             "orchestration.setDefaultContainer" => ["branchId", "containerId"],
             "orchestration.setLayoutDefaultPlacement" => ["containerId", "placement"],
@@ -311,13 +318,33 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             RequireString("templateLibraryId"); RequireString("templateId"); RequireString("templateRevision");
             if (fields["templateLibraryId"].GetString() is not ("builtin" or "personal"))
                 throw new JsonException("templateLibraryId 必须是 builtin 或 personal。");
-            if (type == "presetApplications.apply")
-            {
-                RequireKind("targets", JsonValueKind.Array);
-                if (fields["targets"].GetArrayLength() is < 1 or > 1000) throw new JsonException("targets 必须包含1至1000个目标。");
-            }
+            if (type == "presetApplications.apply") RequireTargets();
             if (fields.TryGetValue("branchInputs", out JsonElement inputs) && inputs.ValueKind is not (JsonValueKind.Object or JsonValueKind.Null))
                 throw new JsonException("branchInputs 必须是对象或显式null。");
+        }
+        else if (type == "presetApplications.patchRecipeOverride")
+        {
+            RequireString("applicationId");
+            RequireString("recipeId");
+            if (ReadField<bool?>("enabled") is null && ReadField<string>("parametersJson") is null)
+                throw new JsonException("必须提供 enabled 或 parametersJson。");
+            if (ReadField<string>("parametersJson") is { } json && !TemplateLibraryJson.IsParameterObject(json))
+                throw new JsonException("parametersJson 必须为 JSON 对象文本。");
+        }
+        else if (type == "presetApplications.restoreRecipeOverride")
+        {
+            RequireString("applicationId");
+            if (ReadField<string>("recipeId") is not null) RequireString("recipeId");
+            if (ReadField<string>("parameterId") is not null)
+            {
+                RequireString("recipeId");
+                RequireString("parameterId");
+            }
+        }
+        else if (type == "presetApplications.forkToTargets")
+        {
+            RequireString("applicationId");
+            RequireTargets();
         }
         else if (type == "presetApplications.setEnabled")
         {
@@ -376,6 +403,12 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
             "presetApplications.apply" => new ApplyPresetApplicationCommandDto(ReadField<string>("templateLibraryId"), ReadField<string>("templateId"), ReadField<string>("templateRevision"), ReadField<PresetApplicationTargetDto[]>("targets"), ReadField<Dictionary<string,string>>("branchInputs")),
             "presetApplications.update" => new UpdatePresetApplicationCommandDto(ReadField<string>("applicationId"), ReadField<string>("templateLibraryId"), ReadField<string>("templateId"), ReadField<string>("templateRevision"), ReadField<Dictionary<string,string>>("branchInputs")),
             "presetApplications.setEnabled" => new SetPresetApplicationEnabledCommandDto(ReadField<string>("applicationId"), ReadField<bool?>("enabled")),
+            "presetApplications.patchRecipeOverride" => new PatchRecipeOverrideCommandDto(ReadField<string>("applicationId")!,
+                ReadField<string>("recipeId")!, ReadField<bool?>("enabled"), ReadField<string>("parametersJson")),
+            "presetApplications.restoreRecipeOverride" => new RestoreRecipeOverrideCommandDto(ReadField<string>("applicationId")!,
+                ReadField<string>("recipeId"), ReadField<string>("parameterId")),
+            "presetApplications.forkToTargets" => new ForkPresetToTargetsCommandDto(ReadField<string>("applicationId")!,
+                ReadField<PresetApplicationTargetDto[]>("targets")!),
             "presetApplications.remove" => new RemovePresetApplicationCommandDto(ReadField<string[]>("applicationIds")),
             _ => new ProjectCommandDto(type!, ReadField<LyricTimingTargetDto>("target"), ReadField<string>("startUs"),
                 ReadField<string>("endUs"), ReadField<string>("analysisJobId")),
@@ -394,6 +427,11 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
         {
             if (!fields.TryGetValue(name, out JsonElement value) || value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 throw new JsonException($"{name} 必须显式提供非空值 bool。");
+        }
+        void RequireTargets()
+        {
+            RequireKind("targets", JsonValueKind.Array);
+            if (fields["targets"].GetArrayLength() is < 1 or > 1000) throw new JsonException("targets 必须包含1至1000个目标。");
         }
         void RequireString(string name)
         {
@@ -554,6 +592,14 @@ public sealed class ProjectCommandJsonConverter : JsonConverter<ProjectCommandDt
                     WriteField("applicationId", update.ApplicationId); WriteField("templateLibraryId", update.TemplateLibraryId); WriteField("templateId", update.TemplateId); WriteField("templateRevision", update.TemplateRevision); WriteField("branchInputs", update.BranchInputs); break;
                 case SetPresetApplicationEnabledCommandDto enabled:
                     WriteField("applicationId", enabled.ApplicationId); WriteField("enabled", enabled.Enabled); break;
+                case PatchRecipeOverrideCommandDto patch:
+                    WriteField("applicationId", patch.ApplicationId); WriteField("recipeId", patch.RecipeId);
+                    WriteField("enabled", patch.Enabled); WriteField("parametersJson", patch.ParametersJson); break;
+                case RestoreRecipeOverrideCommandDto restore:
+                    WriteField("applicationId", restore.ApplicationId); WriteField("recipeId", restore.RecipeId);
+                    WriteField("parameterId", restore.ParameterId); break;
+                case ForkPresetToTargetsCommandDto fork:
+                    WriteField("applicationId", fork.ApplicationId); WriteField("targets", fork.Targets); break;
                 case RemovePresetApplicationCommandDto remove:
                     WriteField("applicationIds", remove.ApplicationIds); break;
                 case AddTranslationBranchCommandDto branch: WriteField("name", branch.Name); WriteField("language", branch.Language); break;

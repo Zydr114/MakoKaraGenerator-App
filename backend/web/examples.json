@@ -9257,7 +9257,8 @@
         "kind": "package",
         "packageId": "owned-readonly-package",
         "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "exportId": "material"
+        "exportId": "material",
+        "parametersJson": "{}"
       }
     },
     {
@@ -21237,7 +21238,7 @@
     {
       "name": "style-restore-project",
       "schema": "ProjectCommandDtoInput",
-      "valid": false,
+      "valid": true,
       "value": {
         "type": "styles.restore",
         "targets": [
@@ -21830,7 +21831,8 @@
             "kind": "package",
             "packageId": "owned-readonly-package",
             "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "exportId": "material"
+            "exportId": "material",
+            "parametersJson": "{}"
           },
           "strokes": [
             {
@@ -22429,7 +22431,7 @@
     {
       "name": "style-read-project-local-not-overlay",
       "schema": "ProjectStyleResponse",
-      "valid": false,
+      "valid": true,
       "value": {
         "projectSessionId": "project-owned",
         "projectRevision": "9007199254740993",
@@ -131584,7 +131586,8 @@
               "kind": "package",
               "packageId": "ink",
               "revision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-              "exportId": "brush"
+              "exportId": "brush",
+              "parametersJson": "{}"
             },
             "widthPx": 4,
             "join": "round"
@@ -131655,7 +131658,8 @@
               "kind": "package",
               "packageId": "ink",
               "revision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-              "exportId": "brush"
+              "exportId": "brush",
+              "parametersJson": "{}"
             },
             "widthPx": 9,
             "join": "miter"
@@ -132221,7 +132225,7 @@
     {
       "name": "style-v2-strokes-package-write",
       "schema": "StyleChangeDtoInput",
-      "valid": false,
+      "valid": true,
       "value": {
         "property": "unsung.strokes",
         "value": [
@@ -132230,7 +132234,42 @@
               "kind": "package",
               "packageId": "ink",
               "revision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-              "exportId": "brush"
+              "exportId": "brush",
+              "parametersJson": "{}"
+            },
+            "widthPx": 4,
+            "join": "round"
+          }
+        ]
+      }
+    },
+    {
+      "name": "style-v2-strokes-package-outer",
+      "schema": "StyleChangeDtoInput",
+      "valid": false,
+      "value": {
+        "property": "unsung.strokes",
+        "value": [
+          {
+            "material": {
+              "kind": "solid",
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              }
+            },
+            "widthPx": 4,
+            "join": "round"
+          },
+          {
+            "material": {
+              "kind": "package",
+              "packageId": "ink",
+              "revision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "exportId": "brush",
+              "parametersJson": "{}"
             },
             "widthPx": 4,
             "join": "round"
@@ -133644,7 +133683,8 @@
             "kind": "package",
             "packageId": "ink",
             "revision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "exportId": "brush"
+            "exportId": "brush",
+            "parametersJson": "{}"
           },
           "strokes": [
             {
@@ -136497,6 +136537,652 @@
       }
     },
     {
+      "name": "style-v2-project-local",
+      "schema": "ProjectStyleResponse",
+      "valid": true,
+      "value": {
+        "projectSessionId": "session",
+        "projectRevision": "3",
+        "target": {
+          "kind": "project"
+        },
+        "baseline": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [],
+            "fontSizePx": 48,
+            "fontWeight": 400,
+            "isBold": false,
+            "isItalic": false,
+            "letterSpacingPx": 0
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              }
+            },
+            "strokes": [
+              {
+                "material": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 255,
+                    "green": 240,
+                    "blue": 200,
+                    "alpha": 255
+                  }
+                },
+                "widthPx": 4,
+                "join": "round"
+              },
+              {
+                "material": {
+                  "kind": "gradient",
+                  "gradient": {
+                    "kind": "linear",
+                    "angleDegrees": 90,
+                    "centerX": 0.5,
+                    "centerY": 0.5,
+                    "radiusX": 0.5,
+                    "radiusY": 0.5,
+                    "coordinateSpace": "glyph",
+                    "colorSpace": "oklch",
+                    "huePath": "shorter",
+                    "stops": [
+                      {
+                        "offset": 0,
+                        "color": {
+                          "red": 255,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      },
+                      {
+                        "offset": 1,
+                        "color": {
+                          "red": 0,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      }
+                    ]
+                  }
+                },
+                "widthPx": 9,
+                "join": "miter"
+              }
+            ],
+            "shadow": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "opacity": 0.6,
+              "angleDegrees": 45,
+              "distancePx": 3,
+              "blurRadiusPx": 2,
+              "spreadPx": 0,
+              "gradient": null
+            },
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "gradient",
+              "gradient": {
+                "kind": "linear",
+                "angleDegrees": 90,
+                "centerX": 0.5,
+                "centerY": 0.5,
+                "radiusX": 0.5,
+                "radiusY": 0.5,
+                "coordinateSpace": "glyph",
+                "colorSpace": "oklch",
+                "huePath": "shorter",
+                "stops": [
+                  {
+                    "offset": 0,
+                    "color": {
+                      "red": 255,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  },
+                  {
+                    "offset": 1,
+                    "color": {
+                      "red": 0,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  }
+                ]
+              }
+            },
+            "strokes": {
+              "kind": "set",
+              "value": [
+                {
+                  "material": {
+                    "kind": "solid",
+                    "color": {
+                      "red": 255,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  },
+                  "widthPx": 4,
+                  "join": "round"
+                }
+              ]
+            },
+            "shadow": {
+              "kind": "set",
+              "value": null
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0.2,
+            "highlight": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "widthRatio": 0.25,
+              "opacity": 1,
+              "blend": "screen"
+            }
+          },
+          "verticalCenterRatio": 0.85,
+          "horizontalAlignment": "center",
+          "opacity": 1,
+          "scale": 1,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "local": [
+          {
+            "property": "unsung.strokes",
+            "value": [
+              {
+                "material": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 255,
+                    "green": 240,
+                    "blue": 200,
+                    "alpha": 255
+                  }
+                },
+                "widthPx": 4,
+                "join": "round"
+              }
+            ]
+          },
+          {
+            "property": "sung.shadow",
+            "value": {
+              "kind": "follow"
+            }
+          },
+          {
+            "property": "wipe.highlight.blend",
+            "value": "add"
+          },
+          {
+            "property": "opacity",
+            "value": 0.5
+          }
+        ],
+        "staticHierarchy": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [],
+            "fontSizePx": 48,
+            "fontWeight": 400,
+            "isBold": false,
+            "isItalic": false,
+            "letterSpacingPx": 0
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              }
+            },
+            "strokes": [
+              {
+                "material": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 255,
+                    "green": 240,
+                    "blue": 200,
+                    "alpha": 255
+                  }
+                },
+                "widthPx": 4,
+                "join": "round"
+              },
+              {
+                "material": {
+                  "kind": "gradient",
+                  "gradient": {
+                    "kind": "linear",
+                    "angleDegrees": 90,
+                    "centerX": 0.5,
+                    "centerY": 0.5,
+                    "radiusX": 0.5,
+                    "radiusY": 0.5,
+                    "coordinateSpace": "glyph",
+                    "colorSpace": "oklch",
+                    "huePath": "shorter",
+                    "stops": [
+                      {
+                        "offset": 0,
+                        "color": {
+                          "red": 255,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      },
+                      {
+                        "offset": 1,
+                        "color": {
+                          "red": 0,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      }
+                    ]
+                  }
+                },
+                "widthPx": 9,
+                "join": "miter"
+              }
+            ],
+            "shadow": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "opacity": 0.6,
+              "angleDegrees": 45,
+              "distancePx": 3,
+              "blurRadiusPx": 2,
+              "spreadPx": 0,
+              "gradient": null
+            },
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "gradient",
+              "gradient": {
+                "kind": "linear",
+                "angleDegrees": 90,
+                "centerX": 0.5,
+                "centerY": 0.5,
+                "radiusX": 0.5,
+                "radiusY": 0.5,
+                "coordinateSpace": "glyph",
+                "colorSpace": "oklch",
+                "huePath": "shorter",
+                "stops": [
+                  {
+                    "offset": 0,
+                    "color": {
+                      "red": 255,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  },
+                  {
+                    "offset": 1,
+                    "color": {
+                      "red": 0,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  }
+                ]
+              }
+            },
+            "strokes": {
+              "kind": "set",
+              "value": [
+                {
+                  "material": {
+                    "kind": "solid",
+                    "color": {
+                      "red": 255,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  },
+                  "widthPx": 4,
+                  "join": "round"
+                }
+              ]
+            },
+            "shadow": {
+              "kind": "set",
+              "value": null
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0.2,
+            "highlight": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "widthRatio": 0.25,
+              "opacity": 1,
+              "blend": "screen"
+            }
+          },
+          "verticalCenterRatio": 0.85,
+          "horizontalAlignment": "center",
+          "opacity": 1,
+          "scale": 1,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "hasPresetApplications": false,
+        "resolution": "staticHierarchy",
+        "protocolVersion": "1"
+      }
+    },
+    {
+      "name": "style-v2-restore-project",
+      "schema": "RestoreStylesCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "styles.restore",
+        "targets": [
+          {
+            "kind": "project"
+          }
+        ],
+        "properties": [
+          "opacity"
+        ]
+      }
+    },
+    {
+      "name": "style-v2-resolved-project",
+      "schema": "ProjectResolvedStyleQuery",
+      "valid": true,
+      "value": {
+        "expectedRevision": "0",
+        "targetKind": "project"
+      }
+    },
+    {
+      "name": "style-v2-restore-branch",
+      "schema": "RestoreStylesCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "styles.restore",
+        "targets": [
+          {
+            "kind": "branch",
+            "branchId": "b"
+          }
+        ],
+        "properties": [
+          "opacity"
+        ]
+      }
+    },
+    {
+      "name": "style-v2-resolved-branch",
+      "schema": "ProjectResolvedStyleQuery",
+      "valid": true,
+      "value": {
+        "expectedRevision": "0",
+        "targetKind": "branch",
+        "branchId": "b"
+      }
+    },
+    {
+      "name": "style-v2-restore-node",
+      "schema": "RestoreStylesCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "styles.restore",
+        "targets": [
+          {
+            "kind": "node",
+            "nodeId": "n"
+          }
+        ],
+        "properties": [
+          "opacity"
+        ]
+      }
+    },
+    {
+      "name": "style-v2-resolved-node",
+      "schema": "ProjectResolvedStyleQuery",
+      "valid": true,
+      "value": {
+        "expectedRevision": "0",
+        "targetKind": "node",
+        "nodeId": "n"
+      }
+    },
+    {
+      "name": "style-v2-restore-clip",
+      "schema": "RestoreStylesCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "styles.restore",
+        "targets": [
+          {
+            "kind": "clip",
+            "branchId": "b",
+            "clipId": "c"
+          }
+        ],
+        "properties": [
+          "opacity"
+        ]
+      }
+    },
+    {
+      "name": "style-v2-resolved-clip",
+      "schema": "ProjectResolvedStyleQuery",
+      "valid": true,
+      "value": {
+        "expectedRevision": "0",
+        "targetKind": "clip",
+        "branchId": "b",
+        "clipId": "c"
+      }
+    },
+    {
+      "name": "style-v2-resolved-mixed",
+      "schema": "ProjectResolvedStyleQuery",
+      "valid": false,
+      "value": {
+        "expectedRevision": "0",
+        "targetKind": "project",
+        "lineId": "x"
+      }
+    },
+    {
+      "name": "style-v2-recipe-patch",
+      "schema": "PatchRecipeOverrideCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "presetApplications.patchRecipeOverride",
+        "applicationId": "app",
+        "recipeId": "r",
+        "parametersJson": "{\"speed\":2}",
+        "enabled": false
+      }
+    },
+    {
+      "name": "style-v2-recipe-empty",
+      "schema": "PatchRecipeOverrideCommandDtoInput",
+      "valid": false,
+      "value": {
+        "type": "presetApplications.patchRecipeOverride",
+        "applicationId": "app",
+        "recipeId": "r"
+      }
+    },
+    {
+      "name": "style-v2-recipe-restore",
+      "schema": "RestoreRecipeOverrideCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "presetApplications.restoreRecipeOverride",
+        "applicationId": "app",
+        "parameterId": "speed",
+        "recipeId": "r"
+      }
+    },
+    {
+      "name": "style-v2-recipe-parameter-alone",
+      "schema": "RestoreRecipeOverrideCommandDtoInput",
+      "valid": false,
+      "value": {
+        "type": "presetApplications.restoreRecipeOverride",
+        "applicationId": "app",
+        "parameterId": "speed"
+      }
+    },
+    {
+      "name": "style-v2-recipe-fork",
+      "schema": "ForkPresetToTargetsCommandDtoInput",
+      "valid": true,
+      "value": {
+        "type": "presetApplications.forkToTargets",
+        "applicationId": "app",
+        "targets": [
+          {
+            "kind": "branch",
+            "branchId": "b"
+          }
+        ]
+      }
+    },
+    {
+      "name": "style-v2-recipe-empty-fork",
+      "schema": "ForkPresetToTargetsCommandDtoInput",
+      "valid": false,
+      "value": {
+        "type": "presetApplications.forkToTargets",
+        "applicationId": "app",
+        "targets": []
+      }
+    },
+    {
+      "name": "style-v2-project-reference",
+      "schema": "EffectPackageReferenceDtoInput",
+      "valid": true,
+      "value": {
+        "kind": "project",
+        "packageId": "ink",
+        "packageRevision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "projectSessionId": "session",
+        "projectRevision": "3"
+      }
+    },
+    {
+      "name": "style-v2-project-mixed",
+      "schema": "EffectPackageReferenceDtoInput",
+      "valid": false,
+      "value": {
+        "kind": "project",
+        "packageId": "ink",
+        "packageRevision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "projectSessionId": "session",
+        "projectRevision": "3",
+        "libraryId": "personal"
+      }
+    },
+    {
+      "name": "style-v2-recipe-details",
+      "schema": "ProjectPresetApplicationRecipesResponse",
+      "valid": true,
+      "value": {
+        "projectSessionId": "session",
+        "projectRevision": "3",
+        "applicationId": "app",
+        "recipes": [
+          {
+            "recipeId": "r",
+            "name": "Ink",
+            "target": "line",
+            "packageId": "ink",
+            "revision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "exportId": "line",
+            "snapshotEnabled": true,
+            "overrideEnabled": null,
+            "effectiveEnabled": true,
+            "snapshotParametersJson": "{}",
+            "overrideParametersJson": "{\"speed\":2}",
+            "effectiveParametersJson": "{\"speed\":2}",
+            "hasOverrides": true
+          }
+        ],
+        "packages": [
+          {
+            "packageId": "ink",
+            "packageRevision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "Ink",
+            "version": "1.0",
+            "structureValid": true,
+            "parameters": [],
+            "exports": [],
+            "files": []
+          }
+        ],
+        "protocolVersion": "1"
+      }
+    },
+    {
       "name": "style-v2-style-response-legacy-local",
       "schema": "ProjectStyleResponse",
       "valid": false,
@@ -138728,7 +139414,8 @@
             "kind": "package",
             "packageId": "ink",
             "revision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "exportId": "brush"
+            "exportId": "brush",
+            "parametersJson": "{}"
           },
           "strokes": [
             {
@@ -140386,7 +141073,8 @@
                   "kind": "package",
                   "packageId": "ink",
                   "revision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                  "exportId": "brush"
+                  "exportId": "brush",
+                  "parametersJson": "{}"
                 },
                 "widthPx": 4,
                 "join": "round"
@@ -141001,7 +141689,8 @@
         "sourceMaterial": {
           "packageId": "ink",
           "revision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "exportId": "brush"
+          "exportId": "brush",
+          "parametersJson": "{}"
         },
         "parametersJson": "{}"
       }
@@ -141017,7 +141706,8 @@
         "sourceMaterial": {
           "packageId": "ink",
           "revision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "exportId": "brush"
+          "exportId": "brush",
+          "parametersJson": "{}"
         },
         "parametersJson": "{}"
       }
@@ -166008,5 +166698,5 @@
       "valid": true
     }
   ],
-  "contractVersion": "1.69.0"
+  "contractVersion": "1.70.0"
 }

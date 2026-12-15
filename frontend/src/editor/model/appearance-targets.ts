@@ -29,9 +29,10 @@ export interface NodeTarget {
   includeDescendants: boolean;
 }
 
-export type AppearanceTarget = StyleTarget | ClipTarget | NodeTarget;
+type SourceStyleTarget = Exclude<StyleTarget, { kind: 'clip' | 'node' }>;
+export type AppearanceTarget = SourceStyleTarget | ClipTarget | NodeTarget;
 
-export const PROJECT_TARGET: StyleTarget = { kind: 'project' };
+export const PROJECT_TARGET: SourceStyleTarget = { kind: 'project' };
 
 /** 分配命令一次最多的目标数（合同 §13.3）。 */
 export const MAX_TARGETS = 1000;
@@ -55,15 +56,15 @@ export function targetKey(target: AppearanceTarget): string {
   }
 }
 
-export function isStyleTarget(target: AppearanceTarget): target is StyleTarget {
+export function isStyleTarget(target: AppearanceTarget): target is SourceStyleTarget {
   return target.kind !== 'clip' && target.kind !== 'node';
 }
 
-export function lineTarget(line: EditorLine): StyleTarget {
+export function lineTarget(line: EditorLine): SourceStyleTarget {
   return { kind: 'line', branchId: line.branchId, lineId: line.id };
 }
 
-export function tokenTarget(line: EditorLine, tokenId: string): StyleTarget {
+export function tokenTarget(line: EditorLine, tokenId: string): SourceStyleTarget {
   return { kind: 'token', branchId: line.branchId, lineId: line.id, tokenId };
 }
 
@@ -188,7 +189,7 @@ export function describeTargets(
   }
 
   // 按来源（文本单元再按行）分组，保持首次出现的顺序。
-  const groups = new Map<string, { branchId: string; lineId?: string; items: StyleTarget[] }>();
+  const groups = new Map<string, { branchId: string; lineId?: string; items: SourceStyleTarget[] }>();
   for (const t of targets) {
     if (t.kind !== 'line' && t.kind !== 'token') continue;
     const key = t.kind === 'line' ? t.branchId : `${t.branchId}/${t.lineId}`;

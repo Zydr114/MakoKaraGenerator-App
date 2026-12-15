@@ -14,6 +14,10 @@ public enum StyleEditTargetKind
     Line,
     /// <summary>元素覆盖。</summary>
     Token,
+    /// <summary>展示片段覆盖。</summary>
+    Clip,
+    /// <summary>编排节点覆盖。</summary>
+    Node,
 }
 
 /// <summary>精确稳定身份；各层仅允许其所需的标识字段。</summary>
@@ -21,7 +25,10 @@ public enum StyleEditTargetKind
 /// <param name="BranchId">来源标识。</param>
 /// <param name="LineId">来源内的行标识。</param>
 /// <param name="TokenId">行内的元素标识。</param>
-public sealed record StyleEditTarget(StyleEditTargetKind Kind, string? BranchId = null, string? LineId = null, string? TokenId = null);
+/// <param name="ClipId">展示片段标识。</param>
+/// <param name="NodeId">编排节点标识。</param>
+public sealed record StyleEditTarget(StyleEditTargetKind Kind, string? BranchId = null, string? LineId = null, string? TokenId = null,
+    string? ClipId = null, string? NodeId = null);
 
 /// <summary>有类型的规范样式成员值；<see cref="Property"/> 是 Core 的 49 项属性之一，与 HTTP 属性路径一一对应。</summary>
 /// <param name="Property">写入的属性。</param>
@@ -45,7 +52,7 @@ public abstract record StyleEditChange(LyricStyleProperty Property)
     public sealed record RubyRelativeScale(double? Value) : StyleEditChange(LyricStyleProperty.RubyRelativeScale);
     /// <summary>注音间距；空值使用歌词中的注音间距。</summary>
     public sealed record RubyGap(double? Value) : StyleEditChange(LyricStyleProperty.RubyGapPx);
-    /// <summary>一态的填充材质；只接受静态纯色或渐变。</summary>
+    /// <summary>一态的填充材质；包材质须引用工程内固定修订。</summary>
     public sealed record Fill(bool Sung, MaterialSpec Value) : StyleEditChange(Sung ? LyricStyleProperty.SungFill : LyricStyleProperty.UnsungFill);
     /// <summary>未唱描边整表；空表为无描边。</summary>
     public sealed record UnsungStrokes(StrokeLayers Value) : StyleEditChange(LyricStyleProperty.UnsungStrokes);

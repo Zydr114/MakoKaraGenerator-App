@@ -1,4 +1,4 @@
-import type { LineTarget, PresetApplicationCommand, ProjectEditCommand, StyleTarget } from '../../protocol';
+import type { LineTarget, PresetApplicationCommand, ProjectEditCommand, PresetApplicationTarget } from '../../protocol';
 import { parseMetadataLines, validateMetadataDraft, type MetadataBlockDraft, type MetadataTemplate, type ParsedMetadataLine } from '../model/metadata-creator';
 import { toMicros } from '../model/time';
 import { errorText, type EditorSession } from '../session/editor-session';
@@ -22,7 +22,7 @@ async function readCurrent(session: Session) {
     throw new Error('工程修订已变化或歌词读取失败，请核对已写入的内容。');
 }
 
-function applyTemplate(template: MetadataTemplate, targets: StyleTarget[]): ApplyTemplate {
+function applyTemplate(template: MetadataTemplate, targets: PresetApplicationTarget[]): ApplyTemplate {
   return { type: 'presetApplications.apply', templateLibraryId: template.libraryId,
     templateId: template.templateId, templateRevision: template.libraryRevision, targets };
 }
@@ -77,7 +77,7 @@ export async function submitMetadataDraft(session: Session, blocks: readonly Met
     await readCurrent(session);
     const rows: ProjectEditCommand[] = [];
     for (const { branchId, block, lines, offset } of destinations) {
-      const targets: StyleTarget[] = [];
+      const targets: PresetApplicationTarget[] = [];
       for (const [index, draft] of lines.entries()) {
         const line = session.state.linesByBranch[branchId]?.[offset + index];
         if (!line || line.text !== draft.text) throw new Error('新增行与草稿不一致。');

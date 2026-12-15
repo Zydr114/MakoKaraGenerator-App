@@ -40,7 +40,8 @@ public sealed class EffectParameterOverrides : IEquatable<EffectParameterOverrid
     internal Dictionary<string, JsonElement> ToDictionary() =>
         JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(Json)!;
 
-    internal EffectParameterOverrides Merge(EffectParameterOverrides? patch)
+    /// <summary>按顶层参数名覆盖，保留未指定的参数。</summary>
+    public EffectParameterOverrides Merge(EffectParameterOverrides? patch)
     {
         if (patch is null || patch.Equals(Empty)) return this;
         if (Equals(Empty)) return patch;

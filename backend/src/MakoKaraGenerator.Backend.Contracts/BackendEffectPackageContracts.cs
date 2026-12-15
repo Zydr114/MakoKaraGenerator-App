@@ -3,12 +3,12 @@ using System.Text.Json.Serialization;
 
 namespace MakoKaraGenerator.Backend.Contracts;
 
-/// <summary>固定包的受控来源；asset 和 library 字段按 kind 互斥，不含机器路径。</summary>
+/// <summary>固定包的受控来源；各来源字段按 kind 互斥，不含机器路径。</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record EffectPackageReferenceDto(string Kind, string PackageId, string PackageRevision,
     string? PackageAssetId = null, string? LibraryId = null, string? LibraryRevision = null,
     string? TemplateId = null, string? TemplateRevision = null, string? ConfigurationId = null,
-    string? ConfigurationRevision = null);
+    string? ConfigurationRevision = null, string? ProjectSessionId = null, string? ProjectRevision = null);
 
 /// <summary>只读包检查；授权 asset 或完整 reference 二选一。</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

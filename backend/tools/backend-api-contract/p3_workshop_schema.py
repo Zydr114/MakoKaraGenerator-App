@@ -28,21 +28,23 @@ def extend(schemas, metadata, schema_for):
         schemas[name] = {"type": "string", "enum": values}
     # P4 extends the same package-reference wire with a fixed configuration
     # library source; historical asset/library examples remain byte-for-byte.
-    reference_fields = ["packageAssetId", "libraryId", "libraryRevision", "templateId", "templateRevision", "configurationId", "configurationRevision"]
+    reference_fields = ["packageAssetId", "libraryId", "libraryRevision", "templateId", "templateRevision", "configurationId", "configurationRevision", "projectSessionId", "projectRevision"]
     audit(metadata, "EffectPackageReferenceDto", {field: "String" for field in ("kind", "packageId", "packageRevision", *reference_fields)},
           nullable=reference_fields, optional=reference_fields)
     base = dict(kind=TEXT, packageId=TEXT, packageRevision=PACKAGE_REVISION)
     branches = []
     for kind, fields in (("asset", ["packageAssetId"]), ("library", ["libraryId", "libraryRevision", "templateId", "templateRevision"]),
-                         ("configuration", ["configurationId", "configurationRevision"])):
+                         ("configuration", ["configurationId", "configurationRevision"]), ("project", ["projectSessionId", "projectRevision"])):
         # Sort the set difference: generated JSON must be byte-stable across
         # processes with different hash seeds.
         props = {**copy.deepcopy(base), **null_slots(sorted(set(reference_fields) - set(fields)))}
         props["kind"] = {"const": kind, "type": "string"}
         for field in fields: props[field] = copy.deepcopy(REVISION if field in ("libraryRevision", "configurationRevision") else TEXT)
+        if kind == "project":
+            props["projectRevision"] = {"type": "string", "pattern": "^[0-9]+$", "x-int64-string": True}
         branches.append(obj(props, ["kind", "packageId", "packageRevision", *fields]))
     for name in ("EffectPackageReferenceDto", "EffectPackageReferenceDtoInput"):
-        schemas[name] = {"oneOf": copy.deepcopy(branches), "description": "授权asset、固定模板库或固定配置库修订的包引用；无关字段只能省略/null，不接受服务器路径。"}
+        schemas[name] = {"oneOf": copy.deepcopy(branches), "description": "授权asset、工程会话、模板库或配置库的精确修订的包引用；无关字段只能省略/null，不接受服务器路径。"}
     inspect = obj({"packageAssetId": nullable(TEXT), "expectedPackageRevision": nullable(TEXT), "reference": nullable(ref("EffectPackageReferenceDtoInput"))}, [])
     inspect["oneOf"] = [
         {"required": ["packageAssetId"], "properties": {"packageAssetId": TEXT, "reference": {"type": "null"}}},

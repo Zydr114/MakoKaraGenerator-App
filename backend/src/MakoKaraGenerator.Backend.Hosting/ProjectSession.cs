@@ -487,6 +487,9 @@ public sealed partial class ProjectSession
                 case "presetApplications.apply":
                 case "presetApplications.update":
                 case "presetApplications.setEnabled":
+                case "presetApplications.patchRecipeOverride":
+                case "presetApplications.restoreRecipeOverride":
+                case "presetApplications.forkToTargets":
                 case "presetApplications.remove":
                     if (resolveTemplate is null) return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.TaskUnavailable, "模板库当前不可用。", "command")));
                     Project? assignment = ExecutePresetApplicationCommand(before, request.Command, resolveTemplate, out BackendErrorResponse? assignmentError);
@@ -638,7 +641,8 @@ public sealed partial class ProjectSession
     }
 
     private static bool IsPresetApplicationCommand(ProjectCommandDto command) => command.Type is
-        "presetApplications.apply" or "presetApplications.update" or "presetApplications.setEnabled" or "presetApplications.remove";
+        "presetApplications.apply" or "presetApplications.update" or "presetApplications.setEnabled" or "presetApplications.remove"
+        or "presetApplications.patchRecipeOverride" or "presetApplications.restoreRecipeOverride" or "presetApplications.forkToTargets";
 
     private static PresetApplicationCommandResultDto? PresetApplicationResult(ProjectCommandDto command, Project before, Project after)
     {
@@ -647,6 +651,9 @@ public sealed partial class ProjectSession
             ApplyPresetApplicationCommandDto apply when apply.Targets is { Length: > 0 } => [.. ToBindings(after, apply.Targets)
                 .Select(target => after.PresetApplications.Find(target)?.Id)
                 .Where(id => id is not null).Select(id => id!)],
+            ForkPresetToTargetsCommandDto fork => [.. ToBindings(after, fork.Targets).Select(target => after.PresetApplications.Find(target)!.Id)],
+            PatchRecipeOverrideCommandDto patch => [patch.ApplicationId],
+            RestoreRecipeOverrideCommandDto restore => [restore.ApplicationId],
             UpdatePresetApplicationCommandDto update when update.ApplicationId is not null => [update.ApplicationId],
             SetPresetApplicationEnabledCommandDto enabled when enabled.ApplicationId is not null => [enabled.ApplicationId],
             RemovePresetApplicationCommandDto remove when remove.ApplicationIds is not null => [.. remove.ApplicationIds

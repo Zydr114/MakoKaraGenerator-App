@@ -83,6 +83,8 @@ ENUMS = {
 }
 assert len(CHANGES) == 49 and len(TOKEN_PROPERTIES) == 39
 TARGETS = [("project", "ProjectStyleTargetDto", []), ("branch", "BranchStyleTargetDto", ["branchId"]),
+           ("node", "NodeStyleTargetDto", ["nodeId"]),
+           ("clip", "ClipStyleTargetDto", ["branchId", "clipId"]),
            ("line", "LineStyleTargetDto", ["branchId", "lineId"]),
            ("token", "TokenStyleTargetDto", ["branchId", "lineId", "tokenId"])]
 
@@ -105,23 +107,23 @@ def style_query_parameters():
         {"name": "expectedRevision", "in": "query", "required": True,
          "schema": {"type": "string", "pattern": r"^[0-9]+$", "x-int64-string": True},
          "description": "精确当前Int64修订，必须唯一；不匹配409。"},
-        {"name": "kind", "in": "query", "required": True,
-         "schema": {"type": "string", "enum": [kind for kind, _, _ in TARGETS]}},
+        *[{"name": key, "in": "query", "required": False,
+         "schema": {"type": "string", "enum": [kind for kind, _, _ in TARGETS]}} for key in ("targetKind", "kind")],
         *[{"name": field, "in": "query", "schema": {"type": "string", "minLength": 1, "pattern": r"\S"},
            "description": "必须按kind完整提供且唯一；Core稳定ID原值，不trim或新增128字符上限。"}
-          for field in ("branchId", "lineId", "tokenId")],
+          for field in ("branchId", "lineId", "tokenId", "clipId", "nodeId")],
     ]
 
 
 def strokes_array(item, *, response):
-    """Ordered stroke layers, innermost first; package identity only on layer 0 of reads."""
+    """Ordered stroke layers, innermost first; package identity only on layer 0."""
     value = {"type": "array", "maxItems": MAX_STROKES, "items": copy.deepcopy(item),
              "description": "从内到外至多4层；空数组表示无描边。"}
-    if response:
+    if response or item.get("$ref", "").endswith("/StyleStrokeDtoInput"):
         value["items"] = {"allOf": [copy.deepcopy(item), {"properties": {"material": {"not": {
             "properties": {"kind": {"const": "package"}}, "required": ["kind"]}}}}]}
         value["prefixItems"] = [copy.deepcopy(item)]
-        value["description"] += "只读包材质只会出现在第0层。"
+        value["description"] += "包材质只允许位于第0层。"
     return value
 
 
@@ -206,16 +208,15 @@ def extend_static_style_schemas(schemas, metadata, schema_for, command_variants)
     for name, kind, fields in materials:
         audit(metadata, name, {"kind": "String", **fields, **({"parametersJson": "String"} if kind == "package" else {})}, base="StyleMaterialDto", nullable=("parametersJson",) if kind == "package" else (), optional=("parametersJson",) if kind == "package" else ())
         for mode, suffix in (("response", ""), ("request", "Input")):
-            # Package identities are output-only, never an accepted input material.
-            if mode == "request" and kind == "package":
-                continue
             schema = obj({"kind": {"type": "string", "const": kind}, **{field: schema_for(clr, mode) for field, clr in fields.items()}})
             schema["x-clr-type"] = "MakoKaraGenerator.Backend.Contracts." + name
             if kind == "package":
-                schema.update(readOnly=True, description="真实只读包身份；不传输参数，不可作为新材质写回。修改未选字段保留原始包及参数。")
+                schema["properties"]["parametersJson"] = {"type": "string", "contentMediaType": "application/json", "contentSchema": {"type": "object"}}
+                schema["required"].append("parametersJson")
+                schema["description"] = "工程注册的固定包、材质导出和完整参数对象文本，按填充或最内层描边校验。"
             schemas[name + suffix] = schema
     schemas["StyleMaterialDto"] = {"oneOf": [ref(name) for name, _, _ in materials]}
-    schemas["StyleMaterialDtoInput"] = {"oneOf": [ref(name + "Input") for name, kind, _ in materials if kind != "package"]}
+    schemas["StyleMaterialDtoInput"] = {"oneOf": [ref(name + "Input") for name, _, _ in materials]}
 
     # Canonical validation is shared; input-only admission limits must not reject legacy reads.
     for suffix in ("", "Input"):
@@ -285,7 +286,7 @@ def extend_static_style_schemas(schemas, metadata, schema_for, command_variants)
                              ("styles.restore", "RestoreStylesCommandDto", {"targets": "StyleTargetDto[]", "properties": "String[]"})):
         audit(metadata, name, {**base_properties, **extra}, base="ProjectCommandDto",
               nullable=("target", "startUs", "endUs", "analysisJobId"), optional=("target", "startUs", "endUs", "analysisJobId"))
-        target_kinds = [(kind, target) for kind, target, _ in TARGETS if typ != "styles.restore" or kind != "project"]
+        target_kinds = [(kind, target) for kind, target, _ in TARGETS]
         targets = {"oneOf": [{"type": "array", "minItems": 1, "maxItems": 1 if kind == "project" else 1000,
                               "uniqueItems": True, "items": ref(target + "Input")} for kind, target in target_kinds]}
         member = "changes" if typ == "styles.patch" else "properties"
@@ -323,11 +324,9 @@ def extend_static_style_schemas(schemas, metadata, schema_for, command_variants)
     audit(metadata, "ProjectStyleResponse", response_fields, optional=("resolution", "protocolVersion"))
     schemas["ProjectStyleResponse"] = {**obj({field: schema_for(clr) for field, clr in response_fields.items()}),
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectStyleResponse",
-        "description": "baseline完整基线、local仅本层原始存在字段（显式null保留，按属性路径规范顺序）、staticHierarchy四层静态继承；不是当前帧effective样式。"}
+        "description": "baseline完整基线、local仅本层原始存在字段（显式null保留，按属性路径规范顺序）、staticHierarchy按目标静态继承。"}
     schemas["ProjectStyleResponse"]["properties"]["resolution"]["const"] = "staticHierarchy"
     schemas["ProjectStyleResponse"]["properties"]["local"]["maxItems"] = len(CHANGES)
-    schemas["ProjectStyleResponse"]["allOf"] = [{"if": {"properties": {"target": {"properties": {"kind": {"const": "project"}}, "required": ["kind"]}}, "required": ["target"]},
-        "then": {"properties": {"local": {"maxItems": 0}}}}]
     # Format is advisory to most JSON Schema validators. Enforce representable finite CLR ranges
     # only inside the reviewed style components.
     style_components = {"ProjectStyleResponse", "CanonicalStyleDto", "StyleTokenChangeInput"}

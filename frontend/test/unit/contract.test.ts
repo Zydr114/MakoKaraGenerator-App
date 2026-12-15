@@ -85,12 +85,12 @@ describe('未唱辉光与样式属性路径合同（1.50.0）', () => {
     expect(contract.validateNamed('StyleUnsungGlowChangeDto', { property: 'unsung.glow', value: glow }).length).toBeGreaterThan(0);
   });
 
-  it('恢复整体或叶覆盖使用 restore，同批父叶并存与 project 被拒绝', () => {
+  it('恢复整体或叶覆盖使用 restore，工程层支持恢复，同批父叶并存被拒绝', () => {
     const command = { type: 'styles.restore', targets: [{ kind: 'branch', branchId: 'b' }], properties: ['unsung.glow'] };
     expect(contract.validateNamed('RestoreStylesCommandDtoInput', command)).toEqual([]);
     expect(contract.validateNamed('RestoreStylesCommandDtoInput', { ...command, properties: ['unsung.glow.blurRadiusPx'] })).toEqual([]);
     expect(contract.validateNamed('RestoreStylesCommandDtoInput', { ...command, properties: ['unsung.glow', 'unsung.glow.opacity'] }).length).toBeGreaterThan(0);
-    expect(contract.validateNamed('RestoreStylesCommandDtoInput', { ...command, targets: [{ kind: 'project' }] }).length).toBeGreaterThan(0);
+    expect(contract.validateNamed('RestoreStylesCommandDtoInput', { ...command, targets: [{ kind: 'project' }] })).toEqual([]);
   });
 
   it('49 项属性路径及 token、composite 范围与冻结合同一致', () => {
@@ -122,7 +122,7 @@ describe('手写协议类型与 OpenAPI 一致', () => {
     expect([...JOB_STATES].sort()).toEqual([...job.state!.enum].sort());
   });
 
-  it('96 种工程命令与 ProjectCommandDtoInput 的 oneOf 分支一致', () => {
+  it('99 种工程命令与 ProjectCommandDtoInput 的 oneOf 分支一致', () => {
     const types = commandTypes('ProjectCommandDtoInput');
     const expected = [
       'lyrics.setTimeRange',
@@ -164,6 +164,9 @@ describe('手写协议类型与 OpenAPI 一致', () => {
       'presetApplications.update',
       'presetApplications.setEnabled',
       'presetApplications.remove',
+      'presetApplications.patchRecipeOverride',
+      'presetApplications.restoreRecipeOverride',
+      'presetApplications.forkToTargets',
       'orchestration.setDefaultContainer',
       'orchestration.createClip',
       'orchestration.renameClip',
@@ -223,8 +226,20 @@ describe('手写协议类型与 OpenAPI 一致', () => {
       'orchestration.mergeClips',
     ] as const satisfies readonly ProjectCommandType[];
     expectTypeOf<(typeof expected)[number]>().toEqualTypeOf<ProjectCommandType>();
-    expect(types).toHaveLength(96);
+    expect(types).toHaveLength(99);
     expect(types.sort()).toEqual([...expected].sort());
+  });
+
+  it('校验无行样式查询、工程包来源与配方覆写的字段组合', () => {
+    const clip = { expectedRevision: '0', targetKind: 'clip', branchId: 'b', clipId: 'c' };
+    expect(contract.validateNamed('ProjectResolvedStyleQuery', clip)).toEqual([]);
+    expect(contract.validateNamed('ProjectResolvedStyleQuery', { ...clip, lineId: 'l' }).length).toBeGreaterThan(0);
+    const reference = { kind: 'project', packageId: 'pkg', packageRevision: 'rev', projectSessionId: 's', projectRevision: '1' };
+    expect(contract.validateNamed('EffectPackageReferenceDtoInput', reference)).toEqual([]);
+    expect(contract.validateNamed('EffectPackageReferenceDtoInput', { ...reference, packageAssetId: 'asset' }).length).toBeGreaterThan(0);
+    const patch = { type: 'presetApplications.patchRecipeOverride', applicationId: 'app', recipeId: 'r' };
+    expect(contract.validateNamed('PatchRecipeOverrideCommandDtoInput', { ...patch, enabled: false })).toEqual([]);
+    expect(contract.validateNamed('PatchRecipeOverrideCommandDtoInput', patch).length).toBeGreaterThan(0);
   });
 
   it('project.applyEdits 能放的修改与 ProjectEditDtoInput 一致', () => {
@@ -352,7 +367,7 @@ describe('内联前奏合同（1.63.0）', () => {
     }
     const { styleOverride: _override, ...omitted } = create;
     expect(contract.validateNamed('CreateOrchestrationLeadInCommandDtoInput', omitted).length).toBeGreaterThan(0);
-    const packageFill = { kind: 'package', packageId: 'pkg', revision: '1', exportId: 'fill' };
+    const packageFill = { kind: 'package', packageId: 'pkg', revision: '1', exportId: 'fill', parametersJson: '{}' };
     const custom = style.appearance.custom!;
     const packageStyle = { ...style, appearance: { ...style.appearance, custom: { ...custom, pending: { ...custom.pending, fill: packageFill } } } };
     expect(contract.validateNamed('LeadInStyleSpecDto', packageStyle)).toEqual([]);

@@ -1,9 +1,10 @@
-// 工程内显式预设分配的四种命令（合同 1.10.0 起，规范 §13.3）、分配读模型（G15，合同 1.12.0，规范 §13.4）与候选试看（G16，合同 1.15.0，规范 §13.6）。
+// 工程内显式预设分配的七种命令（合同 1.10.0 起，规范 §13.3）、分配读模型（G15，合同 1.12.0，规范 §13.4）与候选试看（G16，合同 1.15.0，规范 §13.6）。
 // 模板快照由 Host 在工程 Writer 外按 templateRevision 固定；库以后改名、替换或删除都不影响已写入的分配。
 
 import type { Revision } from './int64';
 import type { PreviewAlphaMode, PreviewSize, RenderBackend } from './preview';
-import type { TemplateKind, TemplatePreviewSource, TemplateProperty } from './templates';
+import type { EffectPackageSchema } from './effect-packages';
+import type { EffectRecipeTarget, TemplateKind, TemplatePreviewSource, TemplateProperty } from './templates';
 
 export type TemplateLibraryId = 'builtin' | 'personal';
 
@@ -39,6 +40,15 @@ export type PresetApplicationCommand =
       branchInputs?: Record<string, string> | null;
     }
   | { type: 'presetApplications.setEnabled'; applicationId: string; enabled: boolean }
+  | ({ type: 'presetApplications.patchRecipeOverride'; applicationId: string; recipeId: string } & (
+      | { enabled: boolean; parametersJson?: string | null }
+      | { enabled?: boolean | null; parametersJson: string }
+    ))
+  | ({ type: 'presetApplications.restoreRecipeOverride'; applicationId: string } & (
+      | { recipeId?: null; parameterId?: null }
+      | { recipeId: string; parameterId?: string | null }
+    ))
+  | { type: 'presetApplications.forkToTargets'; applicationId: string; targets: PresetApplicationTarget[] }
   | { type: 'presetApplications.remove'; applicationIds: string[] };
 
 /** 分配命令成功回执里的分配 ID：apply 是新建或沿用的分配，其余是受影响的分配。 */
@@ -69,6 +79,7 @@ export interface PresetApplicationSnapshot {
   hasEffectRecipes: boolean;
   hasPackageMaterials: boolean;
   hasPackages: boolean;
+  hasRecipeOverrides: boolean;
 }
 
 /** 候选试看里模板从哪里来：库里固定修订的模板（旧四字段），或 source（库模板或静态／完整草稿，合同 1.37.0）。 */
@@ -115,5 +126,30 @@ export interface ProjectPresetApplicationsResponse {
   projectSessionId: string;
   projectRevision: Revision;
   applications: PresetApplication[];
+  protocolVersion: '1';
+}
+
+export interface ProjectPresetRecipe {
+  recipeId: string;
+  name: string;
+  target: EffectRecipeTarget;
+  packageId: string;
+  revision: string;
+  exportId: string;
+  snapshotEnabled: boolean;
+  overrideEnabled: boolean | null;
+  effectiveEnabled: boolean;
+  snapshotParametersJson: string;
+  overrideParametersJson: string;
+  effectiveParametersJson: string;
+  hasOverrides: boolean;
+}
+
+export interface ProjectPresetApplicationRecipesResponse {
+  projectSessionId: string;
+  projectRevision: Revision;
+  applicationId: string;
+  recipes: ProjectPresetRecipe[];
+  packages: (EffectPackageSchema & { packageId: string; packageRevision: string; name: string; version: string })[];
   protocolVersion: '1';
 }

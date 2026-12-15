@@ -27,6 +27,8 @@ public sealed class StyleTargetJsonConverter : JsonConverter<StyleTargetDto>
         writer.WriteStartObject(); writer.WriteString("kind", value.Kind);
         switch (value)
         {
+            case ClipStyleTargetDto clip: writer.WriteString("branchId", clip.BranchId); writer.WriteString("clipId", clip.ClipId); break;
+            case NodeStyleTargetDto node: writer.WriteString("nodeId", node.NodeId); break;
             case TokenStyleTargetDto token: writer.WriteString("branchId", token.BranchId); writer.WriteString("lineId", token.LineId); writer.WriteString("tokenId", token.TokenId); break;
             case LineStyleTargetDto line: writer.WriteString("branchId", line.BranchId); writer.WriteString("lineId", line.LineId); break;
             case BranchStyleTargetDto branch: writer.WriteString("branchId", branch.BranchId); break;
@@ -255,6 +257,8 @@ internal static class StyleCommandJson
         var fields = kind switch
         {
             "project" => Fields(root, "kind"),
+            "clip" => Fields(root, "kind", "branchId", "clipId"),
+            "node" => Fields(root, "kind", "nodeId"),
             "branch" => Fields(root, "kind", "branchId"),
             "line" => Fields(root, "kind", "branchId", "lineId"),
             "token" => Fields(root, "kind", "branchId", "lineId", "tokenId"),
@@ -263,6 +267,8 @@ internal static class StyleCommandJson
         return kind switch
         {
             "project" => new ProjectStyleTargetDto(),
+            "clip" => new ClipStyleTargetDto(String(fields["branchId"]), String(fields["clipId"])),
+            "node" => new NodeStyleTargetDto(String(fields["nodeId"])),
             "branch" => new BranchStyleTargetDto(String(fields["branchId"])),
             "line" => new LineStyleTargetDto(String(fields["branchId"]), String(fields["lineId"])),
             _ => new TokenStyleTargetDto(String(fields["branchId"]), String(fields["lineId"]), String(fields["tokenId"])),
@@ -392,6 +398,7 @@ internal static class StyleCommandJson
             case "solid": var solid = Fields(root, "kind", "color"); return new SolidStyleMaterialDto(Color(solid["color"]));
             case "gradient": var gradient = Fields(root, "kind", "gradient"); return new GradientStyleMaterialDto(Gradient(gradient["gradient"]));
             case "package":
+                fullTemplate |= root.TryGetProperty("parametersJson", out _);
                 var package = fullTemplate ? Fields(root, "kind", "packageId", "revision", "exportId", "parametersJson")
                     : Fields(root, "kind", "packageId", "revision", "exportId");
                 if (fullTemplate && !TemplateLibraryJson.IsParameterObject(String(package["parametersJson"]))) throw new JsonException("包材质参数必须是对象。");
@@ -506,7 +513,7 @@ internal static class StyleCommandJson
     private static void MaterialInput(JsonElement value)
     {
         if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty("kind", out var kind)) return;
-        if (kind.ValueKind == JsonValueKind.String && kind.GetString() == "package") throw new JsonException("包材质描述仅供读取。");
+        if (kind.ValueKind == JsonValueKind.String && kind.GetString() == "package") _ = Material(value, fullTemplate: true);
         if (value.TryGetProperty("gradient", out var gradient)) GradientInput(gradient);
     }
     internal static void Write(Utf8JsonWriter writer, ProjectCommandDto value, JsonSerializerOptions options)

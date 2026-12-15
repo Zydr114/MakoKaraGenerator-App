@@ -9,10 +9,83 @@ namespace MakoKaraGenerator.Backend.Hosting;
 
 public sealed partial class ProjectSession
 {
+    internal Task<BackendOperationResult<EffectPackageContents>> ReadRegisteredPackageAsync(
+        EffectPackageReferenceDto reference, CancellationToken cancellationToken) =>
+        ReadModelAsync(reference.ProjectRevision, () =>
+        {
+            var package = Workspace.Project.Effects.Packages.FirstOrDefault(item =>
+                item.PackageId == reference.PackageId && item.Revision == reference.PackageRevision);
+            return package is null
+                ? BackendOperationResult<EffectPackageContents>.Rejected(new(BackendErrorCode.ResourceNotFound,
+                    "工程未注册该效果包修订。", "reference.packageRevision"))
+                : BackendOperationResult<EffectPackageContents>.Success(package);
+        }, cancellationToken);
+
+    internal Task<BackendOperationResult<ProjectPresetApplicationRecipesResponse>> ReadPresetApplicationRecipesAsync(
+        string? expectedRevision, string applicationId, CancellationToken cancellationToken) =>
+        ReadModelAsync(expectedRevision, () =>
+        {
+            var item = Workspace.Project.PresetApplications.Items.FirstOrDefault(app => app.Id == applicationId);
+            if (item is null)
+                return BackendOperationResult<ProjectPresetApplicationRecipesResponse>.Rejected(
+                    new(BackendErrorCode.ResourceNotFound, "模板分配不存在。", "applicationId"));
+            return ProjectRecipes(item, RevisionText, cancellationToken);
+        }, cancellationToken, "recipes");
+
+    private BackendOperationResult<ProjectPresetApplicationRecipesResponse> ProjectRecipes(PresetApplication item,
+        string revision, CancellationToken cancellationToken)
+    {
+        ReadModelBudget budget = new();
+        budget.Text(ProjectSessionId, revision, item.Id);
+        budget.Item(item.Snapshot.EffectRecipes.Length);
+        List<ProjectPresetRecipeDto> recipes = [];
+        Dictionary<(string, string), EffectPackageSchemaDto> packages = [];
+        foreach (var recipe in item.Snapshot.EffectRecipes)
+        {
+            var overlay = item.RecipeOverrides.GetValueOrDefault(recipe.RecipeId);
+            string parameters = overlay?.Parameters?.Json ?? "{}";
+            budget.Text(recipe.RecipeId, recipe.Name, recipe.PackageId, recipe.Revision, recipe.ExportId, recipe.Parameters.Json, parameters);
+            string effective = recipe.Parameters.Merge(overlay?.Parameters).Json;
+            budget.Text(effective);
+            bool enabled = item.Enabled && (overlay?.Enabled ?? item.Identities.Any(member => member.RecipeId == recipe.RecipeId && member.Enabled));
+            recipes.Add(new(recipe.RecipeId, recipe.Name, (TemplateEffectTargetDto)recipe.Target, recipe.PackageId,
+                recipe.Revision, recipe.ExportId, recipe.Enabled, overlay?.Enabled, enabled,
+                recipe.Parameters.Json, parameters, effective, overlay is not null));
+
+            var key = (recipe.PackageId, recipe.Revision);
+            if (packages.ContainsKey(key)) continue;
+            var package = item.Snapshot.Packages.Single(p => p.PackageId == recipe.PackageId && p.Revision == recipe.Revision);
+            budget.Item(1 + package.Files.Length);
+            budget.Text(package.PackageId, package.Revision, package.Name, package.Version);
+            var schema = EffectPackageProjection.ProjectEffectPackageDeclarations(package, cancellationToken);
+            budget.Item(schema.Parameters.Length + schema.Exports.Length);
+            foreach (var parameter in schema.Parameters)
+            {
+                budget.Item(parameter.Options.Length);
+                budget.Text(parameter.Id, parameter.Type, parameter.Label, parameter.Unit, parameter.DefaultValueJson,
+                    parameter.MinimumJson, parameter.MaximumJson);
+                foreach (var option in parameter.Options) budget.Text(option.Label, option.Value);
+            }
+            foreach (var export in schema.Exports)
+            {
+                budget.Item(export.ParameterIds.Length + export.BindingKinds.Length);
+                budget.Text(export.Id, export.Name, export.Kind, export.Declaration.GetRawText());
+                budget.Text(export.ParameterIds);
+                budget.Text(export.BindingKinds);
+            }
+            foreach (var file in schema.Files) budget.Text(file.Path, file.Role, file.Sha256);
+            packages.Add(key, new(package.PackageId, package.Revision, package.Name, package.Version, schema.StructureValid,
+                schema.Parameters, schema.Exports, schema.Files));
+        }
+        return BoundedReadModel(new ProjectPresetApplicationRecipesResponse(ProjectSessionId, revision, item.Id,
+            [.. recipes], [.. packages.Values]));
+    }
+
     internal static BackendErrorResponse? CheckPresetApplicationIntent(ProjectCommandDto command)
     {
         if (command is not (ApplyPresetApplicationCommandDto or UpdatePresetApplicationCommandDto
-            or SetPresetApplicationEnabledCommandDto or RemovePresetApplicationCommandDto) && !IsPresetApplicationCommand(command)) return null;
+            or SetPresetApplicationEnabledCommandDto or RemovePresetApplicationCommandDto
+            or PatchRecipeOverrideCommandDto or RestoreRecipeOverrideCommandDto or ForkPresetToTargetsCommandDto) && !IsPresetApplicationCommand(command)) return null;
         try
         {
             if (command.Target is not null || command.StartUs is not null || command.EndUs is not null || command.AnalysisJobId is not null)
@@ -27,12 +100,16 @@ public sealed partial class ProjectSession
         { return new(BackendErrorCode.InvalidRequest, ex.Message, "command"); }
     }
 
+    private static PresetApplicationTargetDto[] ClonePresetTargets(PresetApplicationTargetDto[] targets) =>
+        [.. targets.Select(target => target is null ? null! : target with { ClipIds = target.ClipIds?.ToArray() })];
+
     private static ProjectCommandDto ClonePresetApplicationCommand(ProjectCommandDto command) => command switch
     {
-        ApplyPresetApplicationCommandDto apply => apply with { Targets = apply.Targets?.Select(target => target is null ? null! : target with { ClipIds = target.ClipIds?.ToArray() }).ToArray(),
+        ApplyPresetApplicationCommandDto apply => apply with { Targets = apply.Targets is null ? null : ClonePresetTargets(apply.Targets),
             BranchInputs = apply.BranchInputs is null ? null : new(apply.BranchInputs, StringComparer.Ordinal) },
         UpdatePresetApplicationCommandDto update => update with {
             BranchInputs = update.BranchInputs is null ? null : new(update.BranchInputs, StringComparer.Ordinal) },
+        ForkPresetToTargetsCommandDto fork when fork.Targets is not null => fork with { Targets = ClonePresetTargets(fork.Targets) },
         RemovePresetApplicationCommandDto remove => remove with { ApplicationIds = remove.ApplicationIds?.ToArray() },
         _ => command,
     };
@@ -61,6 +138,17 @@ public sealed partial class ProjectSession
                 case SetPresetApplicationEnabledCommandDto enabled when enabled.ApplicationId is { Length: > 0 } && enabled.Enabled is { } value:
                     prepared = PresetApplicationsEditUseCase.PrepareSetEnabled(Workspace, [enabled.ApplicationId], value);
                     break;
+                case PatchRecipeOverrideCommandDto patch:
+                    prepared = PresetApplicationsEditUseCase.PreparePatchRecipeOverride(Workspace, patch.ApplicationId, patch.RecipeId,
+                        patch.Enabled, patch.ParametersJson is null ? null : EffectParameterOverrides.Parse(patch.ParametersJson));
+                    break;
+                case RestoreRecipeOverrideCommandDto restore:
+                    prepared = PresetApplicationsEditUseCase.PrepareRestoreRecipeOverride(Workspace, restore.ApplicationId,
+                        restore.RecipeId, restore.ParameterId);
+                    break;
+                case ForkPresetToTargetsCommandDto fork:
+                    prepared = PresetApplicationsEditUseCase.PrepareForkToTargets(Workspace, fork.ApplicationId, ToBindings(before, fork.Targets));
+                    break;
                 case RemovePresetApplicationCommandDto remove when remove.ApplicationIds is { Length: > 0 } ids:
                     prepared = PresetApplicationsEditUseCase.PrepareRemove(Workspace, ids);
                     break;
@@ -72,6 +160,11 @@ public sealed partial class ProjectSession
             Project candidate = prepared.Result.Project;
             ValidatePresetApplicationsProjection(candidate, prepared.Changed
                 ? checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture) : RevisionText);
+            if (prepared.Changed && command is PatchRecipeOverrideCommandDto patchCommand)
+            {
+                var item = candidate.PresetApplications.Items.Single(app => app.Id == patchCommand.ApplicationId);
+                _ = ProjectRecipes(item, checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture), CancellationToken.None);
+            }
             ProjectChangeSetDto changes = prepared.Changed ? new(["presetApplications", "renderInputs"], [], [], [], false)
                 : new([], [], [], [], false);
             ProjectCommandResponse upper = new(ProjectSessionId, RevisionText,
@@ -92,7 +185,7 @@ public sealed partial class ProjectSession
         { error = new(BackendErrorCode.ResourceTooLarge, "模板分配意图、完整新读投影或完整回执超过预算；工程未改变。", "command"); return null; }
         catch (JsonException ex)
         { error = new(BackendErrorCode.InvalidRequest, ex.Message, "command.targets"); return null; }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or EffectPackageException)
         { error = new(BackendErrorCode.CommandRejected, ex.Message, "command"); return null; }
     }
 

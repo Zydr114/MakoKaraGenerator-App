@@ -1,4 +1,6 @@
 using System.Net;
+using System.Reflection;
+using MakoKaraGenerator.Backend.Hosting;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -13,6 +15,52 @@ namespace MakoKaraGenerator.Backend.Server.Tests;
 
 public sealed class FullTemplateDefinitionTransportTests : PreviewTransportTestBase
 {
+    [Fact]
+    public async Task HTTP工程包可检查并直接另存完整模板且配方按工程修订读取()
+    {
+        await using var f = await TemplateFixture();
+        var package = MixedEffectPackageFixture.MaterialContents();
+        var recipe = new TemplateEffectRecipe("r", "配方", TemplateEffectTarget.Application, package.PackageId, package.Revision, "controller");
+        var snapshot = StyleTemplate.Create("template", "模板", StyleTemplateKind.Composite, LyricStyle.Default,
+            [LyricStyleProperty.Opacity], [recipe], [package]);
+        var workspace = (ProjectWorkspace)typeof(ProjectSession).GetProperty("Workspace", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(f.Project)!;
+        Assert.True(PresetApplicationsEditor.TryApply(workspace.Project, snapshot, [new(ProjectEffectBindingKind.Project)],
+            null, out var project, out string reason), reason);
+        workspace.Replace(project);
+        string session = f.Project.ProjectSessionId;
+        string id = Assert.Single(project.PresetApplications.Items).Id;
+        string path = $"/api/v1/project-sessions/{session}";
+        string endpoint = $"{path}/preset-applications/{Uri.EscapeDataString(id)}/recipes?expectedRevision=";
+        var reference = new EffectPackageReferenceDto("project", package.PackageId, package.Revision,
+            ProjectSessionId: session, ProjectRevision: "0");
+        Task<HttpResponseMessage> Inspect(EffectPackageReferenceDto source) =>
+            f.Http.PostAsJsonAsync("/api/v1/effect-packages/inspect", new EffectPackageInspectRequest(Reference: source), Json);
+        using var inspection = await Inspect(reference);
+        Assert.Equal(HttpStatusCode.OK, inspection.StatusCode);
+        using var missing = await Inspect(reference with { PackageId = "missing" });
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        string command = JsonSerializer.Serialize<ProjectCommandDto>(new PatchRecipeOverrideCommandDto(id, "r", false, """{"amount":0.8}"""), Json);
+        using var patch = await PostRawEditing(f, "0", command);
+        Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
+        using var stale = await Inspect(reference);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        using var staleDetail = await f.Http.GetAsync(endpoint + "0");
+        Assert.Equal(HttpStatusCode.Conflict, staleDetail.StatusCode);
+        var detail = await f.Http.GetFromJsonAsync<ProjectPresetApplicationRecipesResponse>(endpoint + "1", Json);
+        var effective = Assert.Single(detail!.Recipes);
+        Assert.False(effective.EffectiveEnabled);
+        Assert.Equal(package.Revision, Assert.Single(detail.Packages).PackageRevision);
+        var resolved = await f.Http.GetFromJsonAsync<ProjectResolvedStyleResponse>(path + "/resolved-style?expectedRevision=1&targetKind=project", Json);
+        TemplateEffectRecipeDto saved = new(effective.RecipeId, effective.Name, effective.Target, effective.PackageId,
+            effective.Revision, effective.ExportId, effective.EffectiveParametersJson, TemplateEffectOverlayLayerDto.Package,
+            effective.EffectiveEnabled, TemplateScriptReadScopeDto.BoundSources, null, null, null);
+        FullTemplateDefinitionDto definition = new("另存模板", TemplateKind.Composite, resolved!.Style, ["opacity"],
+            [saved], [reference with { ProjectRevision = "1" }]);
+        using var created = await TemplatePost(f, "missing", JsonSerializer.Serialize<TemplateLibraryCommandDto>(
+            new CreateTemplateCommandDto(definition, "full"), Json));
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+    }
+
     [Fact]
     public async Task HTTP完整高级定义导入读取编辑创建与归档再导入保真()
     {

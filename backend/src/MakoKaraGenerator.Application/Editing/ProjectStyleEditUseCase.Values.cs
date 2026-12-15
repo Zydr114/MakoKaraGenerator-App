@@ -1,11 +1,12 @@
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Projects;
+using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.Application.Editing;
 
 public static partial class ProjectStyleEditUseCase
 {
-    private static ProjectStyleEditError? ValidateChange(StyleEditChange change)
+    private static ProjectStyleEditError? ValidateChange(Project project, StyleEditChange change)
     {
         LyricStyleProperty? expected = change switch
         {
@@ -43,9 +44,9 @@ public static partial class ProjectStyleEditUseCase
             return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property);
         bool valid = change switch
         {
-            StyleEditChange.Fill c => IsWritableMaterial(c.Value),
-            StyleEditChange.UnsungStrokes c => IsWritableStrokes(c.Value),
-            StyleEditChange.SungStrokes c => c.Value.FollowsUnsung || IsWritableStrokes(c.Value.Value),
+            StyleEditChange.Fill c => c.Value is MaterialSpec.Solid or MaterialSpec.Gradient { Value.IsValid: true } or MaterialSpec.PackageMaterial,
+            StyleEditChange.UnsungStrokes c => c.Value is { IsValid: true },
+            StyleEditChange.SungStrokes c => c.Value.FollowsUnsung || c.Value.Value is { IsValid: true },
             StyleEditChange.UnsungShadow c => IsWritableGradient(c.Value?.Gradient),
             StyleEditChange.SungShadow c => c.Value.FollowsUnsung || IsWritableGradient(c.Value.Value?.Gradient),
             StyleEditChange.EffectGradient c => IsWritableGradient(c.Value),
@@ -55,22 +56,31 @@ public static partial class ProjectStyleEditUseCase
         if (!valid) return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property);
         try
         {
+            MaterialSpec? material = change switch
+            {
+                StyleEditChange.Fill fill => fill.Value,
+                StyleEditChange.UnsungStrokes strokes => strokes.Value.Innermost?.Material,
+                StyleEditChange.SungStrokes strokes => strokes.Value.Value?.Innermost?.Material,
+                _ => null,
+            };
+            if (material is MaterialSpec.PackageMaterial package)
+            {
+                var contents = project.Effects.Packages.FirstOrDefault(item =>
+                    item.PackageId == package.PackageId && item.Revision == package.Revision);
+                if (contents is null) return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property, Detail: "工程未注册该包修订。");
+                string region = change is StyleEditChange.Fill ? "fill" : "stroke";
+                SourceMaterialCatalog.Validate(new(change.Property.ToString(), region, package), EffectPackageDefinition.Read(contents));
+            }
             var overlay = SetValue(LyricStyleOverride.Empty, change);
             if (!LyricStyleResolver.Resolve(LyricStyle.Default, lineOverride: overlay).Style.IsValid)
                 return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property);
         }
-        catch (ArgumentException error)
+        catch (Exception error) when (error is ArgumentException or EffectPackageException)
         { return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property, Detail: error.Message); }
         return null;
     }
 
     private static bool IsWritableGradient(GradientSpec? gradient) => gradient is null || gradient.IsValid && GradientSupport.IsSupported(gradient);
-
-    private static bool IsWritableMaterial(MaterialSpec? material) => material is MaterialSpec.Solid
-        || material is MaterialSpec.Gradient { Value.IsValid: true };
-
-    // 新写入的描边只接受静态材质；包材质只能来自模板或预设。
-    private static bool IsWritableStrokes(StrokeLayers? strokes) => strokes is not null && strokes.All(stroke => IsWritableMaterial(stroke.Material));
 
     private static LyricStyleOverride? UpdateOverlay(LyricStyleOverride? current, LyricStyleProperty[] properties, StyleEditChange[]? changes)
     {

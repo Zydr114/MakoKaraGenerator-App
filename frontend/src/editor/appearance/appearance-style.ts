@@ -103,11 +103,41 @@ export function summarizeStyles(entries: readonly { style: CanonicalStyle; local
   return { first, leafSamples, mixed, mixedModes, local };
 }
 
+function shortSummaryValue(property: StylePropertyPath, value: unknown): string {
+  if (property === 'unsung.strokes' || property === 'sung.strokes') {
+    if (value && typeof value === 'object' && 'kind' in value) {
+      if ((value as { kind: string }).kind === 'follow') return '跟随未唱';
+      value = 'value' in value ? value.value : [];
+    }
+    const layers = Array.isArray(value) ? value : [];
+    if (layers.length === 0) return '关';
+    if (layers.length === 1) return `${(layers[0] as { widthPx: number }).widthPx}px`;
+    return `${layers.length} 层`;
+  }
+  if (property === 'unsung.shadow' || property === 'sung.shadow' || property === 'unsung.glow' || property === 'sung.glow') {
+    const mode = effectMode(value);
+    if (mode === 'follow') return '跟随未唱';
+    if (mode === 'off') return '关';
+    const spec = value && typeof value === 'object' && 'value' in value ? (value as { value: Record<string, unknown> | null }).value : value as Record<string, unknown> | null;
+    if (spec && 'gradient' in spec && spec.gradient) return '渐变';
+    return property.startsWith('sung.') ? '自定义' : '开';
+  }
+  if (property === 'wipe.highlight') {
+    return value ? '高亮开' : '高亮关';
+  }
+  if (property === 'unsung.fill' || property === 'sung.fill') {
+    const m = value as { kind?: string } | null;
+    if (m?.kind === 'gradient') return '渐变';
+    if (m?.kind === 'package') return '包材质';
+  }
+  return describeValue(property, value).text;
+}
+
 export function groupSummary(g: BasicGroup, selection: StyleSelection) {
   const count = g.properties.filter(p => selection.local.has(p)).length;
   const text = g.properties.some(p => selection.mixed.has(p)) ? '混合' : g.summary.map(p => {
     const prefix = p.startsWith('unsung.') ? '未唱 ' : p.startsWith('sung.') ? '已唱 ' : '';
-    return prefix + describeValue(p, propertyValue(selection.first, p)).text;
+    return prefix + shortSummaryValue(p, propertyValue(selection.first, p));
   }).join(' · ');
   return { text, count };
 }

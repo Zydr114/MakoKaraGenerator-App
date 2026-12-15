@@ -267,9 +267,8 @@
 .ainfo b {
   font-size: var(--fs);
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 .ameta {
   display: flex;
@@ -678,7 +677,6 @@ button.source-row:focus-visible {
 }
 .basic-group.open > .basic-heading .chev,
 .basic-subfold-btn.open .chev,
-.basic-material.open .material-chip .chev,
 .fx-card.open .recipe-heading .chev {
   transform: rotate(90deg);
 }
@@ -741,10 +739,9 @@ button.source-row:focus-visible {
   min-width: 0;
   text-align: right;
   font-size: 12px;
+  line-height: 1.35;
   color: var(--on-surface-variant);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .basic-count {
   flex: none;
@@ -769,13 +766,13 @@ button.source-row:focus-visible {
 }
 .basic-property {
   display: grid;
-  grid-template-columns: 70px minmax(0, 1fr) 28px;
+  grid-template-columns: 82px minmax(0, 1fr) 28px;
   align-items: center;
   gap: 6px 8px;
   min-height: 32px;
 }
 .basic-property.is-leaf .basic-label {
-  padding-left: 6px;
+  padding-left: 8px;
 }
 .basic-label {
   display: inline-flex;
@@ -787,9 +784,8 @@ button.source-row:focus-visible {
   color: var(--on-surface-variant);
 }
 .basic-label > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
 }
 .basic-property.overridden .basic-label {
   color: var(--on-surface);
@@ -813,19 +809,15 @@ button.source-row:focus-visible {
   display: grid;
   place-items: center;
 }
-/* 复合编辑器（渐变、多层描边、回退字体、展开的材质、混合草稿）自动占满整行以免挤压 */
-.basic-property:has(.gradient-editor, .stroke-layers, .fallback-fonts, .basic-material.open, .basic-mixed) {
-  grid-template-columns: minmax(0, 1fr) 28px;
-  align-items: center;
-}
-.basic-property:has(.gradient-editor, .stroke-layers, .fallback-fonts, .basic-material.open, .basic-mixed) > .basic-control {
+/* 独立次行（渐变色标、多层描边、回退字体、包材质替换）：始终在首行下方舒展，绝不移动首行控件位置 */
+.basic-sub {
   grid-column: 1 / -1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
 }
-.basic-property:has(.gradient-editor, .stroke-layers, .fallback-fonts, .basic-material.open, .basic-mixed) > .basic-reset {
-  grid-column: 2;
-  grid-row: 1;
-}
-
 .basic-mixed {
   display: flex;
   flex-direction: column;
@@ -865,11 +857,19 @@ button.source-row:focus-visible {
   padding-top: 8px;
 }
 
-/* 填充材质条（对齐样式库 .material-link 与色条芯片） */
-.basic-material {
+/* 填充材质行：与样式库 materialRow 和其他色彩控件完全对齐 */
+.basic-material-row {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.basic-material-kind {
+  flex: none;
+  width: 78px;
+}
+.basic-material-row > :not(.basic-material-kind) {
+  flex: 1;
   min-width: 0;
 }
 .basic-material-pkg {
@@ -881,63 +881,82 @@ button.source-row:focus-visible {
 .basic-material-pkg .material-link {
   flex: 1;
   min-width: 0;
+  height: auto;
+  min-height: var(--control-sm);
+  padding: 5px 6px 5px 10px;
 }
-.material-chip {
-  height: var(--control-sm);
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 6px 0 8px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--surface-low);
-  color: inherit;
-  font: inherit;
-  font-size: 12.5px;
-  text-align: left;
-  cursor: pointer;
+.basic-material-pkg .material-link span {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
-.material-chip:hover {
-  background-image: var(--hover);
-}
-.material-chip:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 1px;
-}
-.material-chip .swatch {
-  flex: none;
-  width: 28px;
-  height: 16px;
-  border-radius: 4px;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
-}
-.material-chip-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.basic-material-body {
+.basic-material-replace {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--surface-low);
 }
-.basic-material-pkg-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
 
-/* ———— 分页 2 & 3：材质参数与效果参数（MD3 分组与折叠卡片） ———— */
+/* ———— 分页 2 & 3：材质参数与效果参数（MD3 分组、折叠卡片与两行完整标签布局） ———— */
 .appearance-parameters {
   display: flex;
   flex-direction: column;
+}
+.appearance-parameters .param-fields {
+  gap: 12px;
+}
+/* 外观页参数面板采用舒展的两行布局：首行完整显示参数名称（零截断）+ 右上角恢复图标，次行全宽承载滑块与输入框 */
+.appearance-parameters .prm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 28px;
+  gap: 4px 8px;
+  align-items: center;
+  min-height: 0;
+}
+.appearance-parameters .prm > .prm-lbl {
+  grid-column: 1 / 3;
+  grid-row: 1;
+  padding-top: 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  font-size: 12px;
+  color: var(--on-surface-variant);
+}
+.appearance-parameters .prm > .param-reset,
+.appearance-parameters .prm > .btn {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+.appearance-parameters .prm > .slider-field {
+  grid-column: 1;
+  grid-row: 2;
+}
+.appearance-parameters .prm > .tf > .field {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  min-width: 0;
+}
+.appearance-parameters .prm > .tf.wide > .field,
+.appearance-parameters .prm > .wide,
+.appearance-parameters .prm > .curve-field {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+}
+.appearance-parameters .prm > .switch.wide {
+  justify-self: start;
+}
+.appearance-parameters .prm > .tf > .help,
+.appearance-parameters .prm > .param-problem {
+  grid-column: 1 / -1;
 }
 .param-section {
   padding: 12px 16px 16px;
@@ -945,8 +964,9 @@ button.source-row:focus-visible {
 }
 .param-section-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
 }
 .param-section-head .tag {
   flex: none;

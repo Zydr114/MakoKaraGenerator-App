@@ -376,7 +376,7 @@ describe('演唱者与样式表达式合同（1.71.0）', () => {
   });
 
   it('歌词三态和两种工坊试样入口均有对应的类型和冻结示例', () => {
-    expectTypeOf<LyricBranchSummary['performerIds']>().toEqualTypeOf<string[] | undefined>();
+    expectTypeOf<LyricBranchSummary['performerIds']>().toEqualTypeOf<readonly string[] | undefined>();
     expectTypeOf<EditableLyricLine['performerIds']>().toEqualTypeOf<string[] | undefined>();
     expectTypeOf<EditableLyricToken['performerIds']>().toEqualTypeOf<string[] | undefined>();
     expectTypeOf<GpuPreviewTemplateSource['simulatedPerformers']>().toEqualTypeOf<TemplatePreviewInput['simulatedPerformers']>();

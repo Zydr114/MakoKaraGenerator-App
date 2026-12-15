@@ -100,14 +100,16 @@
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) 20px;
+  grid-template-columns: 30px auto minmax(0, 1fr) 20px;
   align-items: start;
   gap: 0 4px;
   padding: 6px 0;
 }
 .line-list.multi .ll {
-  grid-template-columns: 26px 24px minmax(0, 1fr) 20px;
+  grid-template-columns: 26px 24px auto minmax(0, 1fr) 20px;
 }
+.ll > .performer-dots { margin-top: 7px; }
+.bulk-bar { flex-wrap: wrap; }
 .ll-check {
   justify-self: end;
   margin-top: 2px;

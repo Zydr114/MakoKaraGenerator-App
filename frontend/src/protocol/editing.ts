@@ -29,7 +29,7 @@ export interface LyricBranchSummary {
   timingMode: LyricBranchTimingMode;
   lineCount: number;
   /** 省略为继承，空数组为显式无演唱者。 */
-  performerIds?: string[];
+  performerIds?: readonly string[];
 }
 
 export interface LyricBranchesPage extends RevisionPage {

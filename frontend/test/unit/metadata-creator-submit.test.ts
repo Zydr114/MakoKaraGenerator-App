@@ -23,6 +23,7 @@ function mockSession(options: { rejectBatch?: number; staleRead?: boolean } = {}
   let rev = 1;
   let batch = 0;
   const state: EditorState = {
+    performers: [],
     branchId: 'primary', primaryBranchId: 'primary', lines: [], linesRevision: revision('1'), readModel: 'editable',
     linesByBranch: { [branch]: [oldLine] }, branches: [{ id: branch, name: '角标', role: 'custom', timingMode: 'independent', lineCount: 1 }],
     syncing: false, pendingCommands: 0, summary: { projectSessionId: 'p', hostInstanceId: 'h', projectRevision: revision('1'), name: '草稿',

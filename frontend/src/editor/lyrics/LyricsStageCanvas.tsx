@@ -27,6 +27,8 @@ import { toast } from '../ui/feedback';
 import { TextField } from '../ui/fields';
 import { Icon } from '../ui/Icon';
 import { Tooltip } from '../ui/Tooltip';
+import { linePerformerScope, tokenPerformerScope, type PerformerMarkers } from '../model/performers';
+import { PerformerDots, type OpenPerformerEntry } from './PerformersPopover';
 import { StatusIcon } from './LineList';
 import type { RecoveringState } from './beat-recorder';
 import {
@@ -132,10 +134,13 @@ interface WipeRubyNode {
   lastWipe: string;
 }
 
-interface EditTokenRange {
+export interface EditTokenSelection {
   lineId: string;
-  anchorIndex: number;
-  focusIndex: number;
+  focusId: string;
+  anchorId: string;
+  ids: ReadonlySet<string>;
+  /** Ctrl-click selections retained while extending/retracting a Shift range. */
+  baseIds: ReadonlySet<string>;
 }
 
 /**
@@ -148,6 +153,11 @@ interface EditTokenRange {
  * - 底部集成精确起止时间微调条与实时模式键位速查。
  */
 export function LyricsStageCanvas(props: {
+  marked: ReadonlySet<string>;
+  performerMarkers: PerformerMarkers;
+  openPerformers: OpenPerformerEntry;
+  editTokens: EditTokenSelection | null;
+  setEditTokens: (selection: EditTokenSelection | null) => void;
   session: EditorSession;
   state: EditorState;
   audio: AudioController | null;
@@ -189,12 +199,13 @@ export function LyricsStageCanvas(props: {
   } = props;
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [editRange, setEditRange] = useState<EditTokenRange | null>(null);
+  const { editTokens, setEditTokens } = props;
+  const suppressRangeClick = useRef(false);
   const draggingRangeRef = useRef<{ lineId: string; anchorIndex: number } | null>(null);
 
   // Clear multi-token range when switching modes or branches.
   useEffect(() => {
-    setEditRange(null);
+    setEditTokens(null);
     onTokenMenuOpenChange(false);
   }, [mode, state.branchId, onTokenMenuOpenChange]);
 
@@ -423,20 +434,10 @@ export function LyricsStageCanvas(props: {
   // Resolve active floating bar token set (multi-selection range in edit mode, or single token when `tokenMenuOpen`).
   const floatingSelection = useMemo(() => {
     if (mode !== 'edit') return null;
-    if (editRange) {
-      const line = state.lines.find((l) => l.id === editRange.lineId);
-      if (!line) return null;
-      const from = Math.max(0, Math.min(editRange.anchorIndex, editRange.focusIndex));
-      const to = Math.min(line.tokens.length - 1, Math.max(editRange.anchorIndex, editRange.focusIndex));
-      if (to >= from && (to > from || tokenMenuOpen)) {
-        return {
-          line,
-          lineIndex: state.lines.findIndex((l) => l.id === line.id),
-          from,
-          to,
-          tokens: line.tokens.slice(from, to + 1),
-        };
-      }
+    if (selectedLine && editTokens?.lineId === selectedLine.id && editTokens.focusId === selectedTokenId) {
+      const tokens = selectedLine.tokens.filter(t => editTokens.ids.has(t.id));
+      if (tokens.length) return { line: selectedLine, lineIndex: selectedLineIndex, tokens,
+        from: selectedLine.tokens.indexOf(tokens[0]!), to: selectedLine.tokens.indexOf(tokens[tokens.length - 1]!) };
     }
     if (tokenMenuOpen && selectedLine && state.selection?.tokenId) {
       const idx = selectedLine.tokens.findIndex((t) => t.id === state.selection!.tokenId);
@@ -451,23 +452,50 @@ export function LyricsStageCanvas(props: {
       }
     }
     return null;
-  }, [mode, editRange, tokenMenuOpen, state.lines, selectedLine, selectedLineIndex, state.selection?.tokenId]);
+  }, [mode, editTokens, tokenMenuOpen, selectedLine, selectedLineIndex, selectedTokenId, state.selection]);
 
-  const selectedRangeTokenIds = useMemo(() => {
-    if (!editRange) return null;
-    const line = state.lines.find((l) => l.id === editRange.lineId);
-    if (!line) return null;
-    const from = Math.max(0, Math.min(editRange.anchorIndex, editRange.focusIndex));
-    const to = Math.min(line.tokens.length - 1, Math.max(editRange.anchorIndex, editRange.focusIndex));
-    if (to <= from) return null;
-    const ids = new Set<string>();
-    for (let i = from; i <= to; i++) ids.add(line.tokens[i]!.id);
-    return ids;
-  }, [editRange, state.lines]);
+  function selectRange(line: EditorLine, anchor: number, focus: number, baseIds: ReadonlySet<string>) {
+    const ids = new Set(baseIds);
+    for (let i = Math.min(anchor, focus); i <= Math.max(anchor, focus); i++) ids.add(line.tokens[i]!.id);
+    const anchorId = line.tokens[anchor]!.id;
+    // Keep the editing cursor at the anchor so dragging doesn't scroll the stage.
+    if (state.selection?.lineId !== line.id || selectedTokenId !== anchorId) onSelect({ lineId: line.id, tokenId: anchorId });
+    setEditTokens({ lineId: line.id, anchorId, focusId: anchorId, ids, baseIds });
+    suppressRangeClick.current = true;
+  }
+
+  function startTokenGesture(event: MouseEvent, line: EditorLine, index: number) {
+    suppressRangeClick.current = false;
+    if (mode !== 'edit' || event.button !== 0) return;
+    const tokenId = line.tokens[index]!.id;
+    const sameLine = selectedLineId === line.id;
+    const current = sameLine && editTokens?.lineId === line.id && editTokens.focusId === selectedTokenId ? editTokens : null;
+    if (event.shiftKey && sameLine && selectedTokenId) {
+      const anchor = line.tokens.findIndex(t => t.id === (current?.anchorId ?? selectedTokenId));
+      if (anchor >= 0) {
+        event.preventDefault();
+        selectRange(line, anchor, index, current?.baseIds ?? new Set());
+        return;
+      }
+    }
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      const ids = new Set(current?.ids ?? (sameLine && selectedTokenId ? [selectedTokenId] : []));
+      if (ids.has(tokenId)) ids.delete(tokenId);
+      else ids.add(tokenId);
+      const focusId = ids.has(tokenId) ? tokenId : [...ids].at(-1);
+      onSelect(focusId ? { lineId: line.id, tokenId: focusId } : { lineId: line.id });
+      setEditTokens(focusId ? { lineId: line.id, focusId, anchorId: focusId, ids, baseIds: ids } : null);
+      suppressRangeClick.current = true;
+      return;
+    }
+    draggingRangeRef.current = { lineId: line.id, anchorIndex: index };
+  }
+  const contiguous = !!floatingSelection && floatingSelection.tokens.length === floatingSelection.to - floatingSelection.from + 1;
 
   // Floating bar actions
   const runMergeSelectedTokens = async () => {
-    if (!floatingSelection || floatingSelection.tokens.length < 2) return;
+    if (!contiguous || !floatingSelection || floatingSelection.tokens.length < 2) return;
     const { line, from, to } = floatingSelection;
     const firstToken = line.tokens[from]!;
     const count = to - from;
@@ -477,7 +505,7 @@ export function LyricsStageCanvas(props: {
     }));
     const res = await session.applyEdits(edits);
     if (res.applied > 0) {
-      setEditRange(null);
+      setEditTokens(null);
       onTokenMenuOpenChange(false);
       toast(`已合并 ${count + 1} 个词元`);
     }
@@ -524,7 +552,7 @@ export function LyricsStageCanvas(props: {
     if (edits.length === 0) return;
     const res = await session.applyEdits(edits);
     if (res.applied > 0) {
-      setEditRange(null);
+      setEditTokens(null);
       onTokenMenuOpenChange(false);
       toast(`已清除 ${res.applied} 个词元的时间`);
     }
@@ -543,7 +571,7 @@ export function LyricsStageCanvas(props: {
     if (edits.length === 0) return;
     const res = await session.applyEdits(edits);
     if (res.applied > 0) {
-      setEditRange(null);
+      setEditTokens(null);
       onTokenMenuOpenChange(false);
       toast(`已清除 ${res.applied} 处注音`);
     }
@@ -571,7 +599,7 @@ export function LyricsStageCanvas(props: {
       tokenIndex: from,
     });
     if (res?.changed) {
-      setEditRange(null);
+      setEditTokens(null);
       onTokenMenuOpenChange(false);
       toast('已在该词元前断行');
     }
@@ -585,7 +613,7 @@ export function LyricsStageCanvas(props: {
       target: { branchId: line.branchId, lineId: line.id },
     });
     if (res?.changed) {
-      setEditRange(null);
+      setEditTokens(null);
       onTokenMenuOpenChange(false);
       toast('已与上一行合并');
     }
@@ -629,18 +657,27 @@ export function LyricsStageCanvas(props: {
                   className={cls('stage-line', isSelectedLine && 'is-selected', hasOpenBeatLine && 'has-open-beat-line', !isTimed(line) && 'is-untimed')}
                   data-stage-line={line.id}
                   data-rel={relPos}
+                  onMouseDownCapture={() => { suppressRangeClick.current = false; }}
+                  onClickCapture={e => {
+                    if (suppressRangeClick.current && (e.target as Element).closest('.stage-tokens, .stage-line-main') && e.detail > 0) {
+                      e.stopPropagation();
+                      suppressRangeClick.current = false;
+                    }
+                  }}
                   onClick={(e) => {
                     // Clicking empty area on line selects first playable beat in timing mode.
-                    if ((e.target as HTMLElement).closest('button, input')) return;
-                    setEditRange(null);
+                    if (suppressRangeClick.current || (e.target as HTMLElement).closest('button, input')) { suppressRangeClick.current = false; return; }
+                    setEditTokens(null);
                     onTokenMenuOpenChange(false);
-                    onSelect(firstBeatSelectionForLine(line));
+                    onSelect(mode === 'edit' ? { lineId: line.id } : firstBeatSelectionForLine(line));
                   }}
                 >
                   {showFloatHere && floatingSelection && (
                     <div className="stage-float-bar" role="toolbar" aria-label="选中词元操作">
                       <span className="sfb-count">已选 {floatingSelection.tokens.length} 词元</span>
-                      {floatingSelection.tokens.length >= 2 && (
+                      <Button size="sm" variant="ghost" isDisabled={!session.supportsCommand('lyrics.setPerformers')}
+                        onPress={e => props.openPerformers({ anchor: e.target, scope: tokenPerformerScope(line, floatingSelection.tokens.map(t => t.id)) })}>演唱者</Button>
+                      {contiguous && floatingSelection.tokens.length >= 2 && (
                         <Button
                           variant="tonal"
                           size="sm"
@@ -703,7 +740,7 @@ export function LyricsStageCanvas(props: {
                         label="关闭浮动栏"
                         size="sm"
                         onPress={() => {
-                          setEditRange(null);
+                          setEditTokens(null);
                           onTokenMenuOpenChange(false);
                         }}
                       />
@@ -715,12 +752,23 @@ export function LyricsStageCanvas(props: {
                     title={mode === 'edit' ? '双击原地修改本行歌词正文' : '点击选中本行'}
                     onDoubleClick={(e) => {
                       e.stopPropagation();
-                      if (mode === 'edit' && session.supportsCommand('lyrics.setLineText')) {
+                      if (!(e.target as Element).closest('button') && mode === 'edit' && session.supportsCommand('lyrics.setLineText')) {
                         onInlineEditLine(line.id);
                       }
                     }}
                   >
-                    <span className="slg-num">{String(lineIndex + 1).padStart(2, '0')}</span>
+                    <span className="slg-heading">
+                      {props.marked.has(line.id) && <Icon name="check" className="slg-mark" label="已多选" />}
+                      <Button className="slg-performer" size="sm" variant="ghost" aria-haspopup="dialog"
+                        aria-label={`分配第 ${lineIndex + 1} 行演唱者`}
+                        isDisabled={!session.supportsCommand('lyrics.setPerformers')}
+                        onPress={e => props.openPerformers({ anchor: e.target, scope: linePerformerScope(line.branchId, [line.id], `第 ${lineIndex + 1} 行`) })}>
+                        {props.performerMarkers.lines.has(line.id)
+                          ? <PerformerDots people={props.performerMarkers.lines.get(line.id)} inherited={line.performerIds === undefined} />
+                          : <span className="slg-unassigned" aria-hidden>+</span>}
+                      </Button>
+                      <span className="slg-num">{String(lineIndex + 1).padStart(2, '0')}</span>
+                    </span>
                     {line.status && <StatusIcon status={line.status} />}
                     <span className="slg-time tnum">{line.startUs !== undefined ? formatTime(line.startUs) : '未打轴'}</span>
                     {mode === 'edit' && session.supportsCommand('lyrics.setLineText') && (
@@ -772,31 +820,19 @@ export function LyricsStageCanvas(props: {
                             selection={state.selection}
                             mode={mode}
                             openBeatKey={openBeatKey}
-                            inMultiSelect={!!selectedRangeTokenIds?.has(token.id)}
+                            inMultiSelect={!!floatingSelection && editTokens?.lineId === line.id && editTokens.ids.has(token.id)}
+                            performerColors={props.performerMarkers.tokenColors.get(token.id)}
                             unannotatedFlag={!!unannotatedTokenIds?.has(token.id)}
                             onSelect={(sel) => {
-                              setEditRange(null);
+                              setEditTokens(null);
                               onTokenMenuOpenChange(false);
                               onSelect(sel);
                             }}
-                            onTokenMouseDown={(event) => {
-                              if (mode !== 'edit' || event.button !== 0) return;
-                              if (event.shiftKey && state.selection?.lineId === line.id && state.selection.tokenId) {
-                                const anchorIdx = line.tokens.findIndex((t) => t.id === state.selection!.tokenId);
-                                if (anchorIdx >= 0) {
-                                  event.preventDefault();
-                                  setEditRange({ lineId: line.id, anchorIndex: anchorIdx, focusIndex: tokenIndex });
-                                  return;
-                                }
-                              }
-                              draggingRangeRef.current = { lineId: line.id, anchorIndex: tokenIndex };
-                            }}
+                            onTokenMouseDown={event => startTokenGesture(event, line, tokenIndex)}
                             onTokenMouseEnter={() => {
                               const drag = draggingRangeRef.current;
-                              if (mode !== 'edit' || !drag || drag.lineId !== line.id) return;
-                              if (tokenIndex !== drag.anchorIndex) {
-                                setEditRange({ lineId: line.id, anchorIndex: drag.anchorIndex, focusIndex: tokenIndex });
-                              }
+                              if (mode === 'edit' && drag?.lineId === line.id && (tokenIndex !== drag.anchorIndex || suppressRangeClick.current))
+                                selectRange(line, drag.anchorIndex, tokenIndex, new Set());
                             }}
                             onOpenRuby={(el) => onOpenRubyPopover(line.id, token.id, el)}
                           />
@@ -862,6 +898,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
   mode: Exclude<LyricsWorkMode, 'quickEdit'>;
   openBeatKey: string | null;
   inMultiSelect: boolean;
+  performerColors: readonly string[] | undefined;
   unannotatedFlag: boolean;
   onSelect: (selection: Selection) => void;
   onTokenMouseDown: (event: MouseEvent<HTMLElement>) => void;
@@ -872,6 +909,10 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
   const kind = classifyToken(token.text);
   const isSelectedToken = selection?.lineId === line.id && selection.tokenId === token.id;
 
+  const colors = props.performerColors;
+  const stripe = colors && <i aria-hidden className="stage-performer-stripe" data-empty={!colors.length}
+    style={colors.length ? { background: colors.length === 1 ? colors[0] : `linear-gradient(to right, ${colors.map((c, i) =>
+      `${c} ${100 * i / colors.length}% ${100 * (i + 1) / colors.length}%`).join(', ')})` } : undefined} />;
   if (kind === 'whitespace') {
     const isPause = token.text.length > 1 || token.text !== ' ';
     return (
@@ -892,6 +933,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
           }
         }}
       >
+        {stripe}
         <span className="st-ws-visual" aria-hidden>
           {token.text === '\u3000' ? '␣' : mode === 'edit' ? '·' : '\u00A0'}
         </span>
@@ -917,6 +959,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
           }
         }}
       >
+        {stripe}
         <span className="st-base st-punct-text">{token.text}</span>
       </span>
     );
@@ -959,6 +1002,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
         props.onOpenRuby(e.currentTarget);
       }}
     >
+      {stripe}
       {/* Layer 1: Ruby (single or multi-beat segments) */}
       <span className="st-ruby" aria-label={ruby ? `注音 ${ruby.text}` : undefined}>
         {ruby ? (

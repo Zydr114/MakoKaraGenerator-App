@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { AppearanceStore } from '../appearance/appearance-store';
 import { lineTarget } from '../model/appearance-targets';
 import { BRANCH_ROLE_TEXT, lineNumbers } from '../model/branches';
@@ -15,6 +15,8 @@ import { ContextMenu, Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger } 
 import { ImportLyricsDialog, PasteLyricsDialog, type ImportedReport } from './AddLyricsDialogs';
 import { ImportReportDialog } from './ImportReportDialog';
 import { lineActionItems, type LineAction, type LineActions } from './line-actions';
+import { linePerformerScope, type PerformerMarkers } from '../model/performers';
+import type { OpenPerformerEntry } from './PerformersPopover';
 import { LineList, statusCounts, type LineNote } from './LineList';
 import type { TemplateLibraryStore } from '../library/template-library-store';
 import { MetadataCreatorDialog } from './MetadataCreatorDialog';
@@ -31,6 +33,10 @@ const SHOW_TRANSLATIONS_KEY = 'mako.editor.showTranslationsInLineList';
  * 单行的操作（插入、复制、删除、重切、关联）在行编辑区标题栏的“行操作”里；右键一行在指针处弹出同样的菜单。
  */
 export function LinePane(props: {
+  marked: ReadonlySet<string>;
+  setMarked: (ids: ReadonlySet<string>) => void;
+  performerMarkers: PerformerMarkers;
+  openPerformers: OpenPerformerEntry;
   library: TemplateLibraryStore;
   session: EditorSession;
   state: EditorState;
@@ -43,11 +49,11 @@ export function LinePane(props: {
 }) {
   const { session, state, actions } = props;
   const [multi, setMulti] = useState(false);
-  const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
+  const { marked, setMarked } = props;
   const [removing, setRemoving] = useState<string | null>(null);
   const [resplitBranchOpen, setResplitBranchOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
-  const [menu, setMenu] = useState<{ lineId: string; at: { x: number; y: number } } | null>(null);
+  const [menu, setMenu] = useState<{ lineId: string; anchor: HTMLElement; at: { x: number; y: number } } | null>(null);
   const [adding, setAdding] = useState<'import' | 'paste' | 'metadata' | null>(null);
   const [lastImport, setLastImport] = useState<ImportedReport | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
@@ -56,16 +62,6 @@ export function LinePane(props: {
     localStorage.setItem(SHOW_TRANSLATIONS_KEY, showTranslations ? '0' : '1');
     setShowTranslations(!showTranslations);
   };
-
-  // 换来源时清空多选；行被删掉后从多选里去掉。
-  useEffect(() => setMarked(new Set()), [state.branchId]);
-  useEffect(() => {
-    setMarked((current) => {
-      if (current.size === 0) return current;
-      const alive = new Set(state.lines.filter((l) => current.has(l.id)).map((l) => l.id));
-      return alive.size === current.size ? current : alive;
-    });
-  }, [state.lines]);
 
   const setMultiMode = (on: boolean) => {
     setMulti(on);
@@ -199,6 +195,8 @@ export function LinePane(props: {
         <div className="bulk-bar" role="toolbar" aria-label="多选操作">
           <span className="bulk-count">{removing ?? `已选 ${marked.size} 行`}</span>
           <span className="spacer" />
+          <Button variant="text" size="sm" isDisabled={!marked.size || !session.supportsCommand('lyrics.setPerformers')}
+            onPress={e => props.openPerformers({ anchor: e.target, scope: linePerformerScope(state.branchId, [...marked]) })}>演唱者</Button>
           {multi && (
             <Button variant="text" size="sm" isDisabled={!!removing} onPress={() => setMarked(new Set(state.lines.map((l) => l.id)))}>
               全选
@@ -228,6 +226,7 @@ export function LinePane(props: {
         </div>
       ) : (
         <LineList
+          performerMarkers={props.performerMarkers}
           lines={state.lines}
           selectedLineId={state.selection?.lineId}
           marked={marked}
@@ -235,13 +234,13 @@ export function LinePane(props: {
           notes={notes}
           onSelect={(lineId) => session.select({ lineId })}
           onMark={setMarked}
-          onContextMenu={(lineId, at) => {
+          onContextMenu={(lineId, at, anchor) => {
             // 右键多选里的行时保留多选（菜单仍只作用于这一行）；否则先选中它
             if (!marked.has(lineId)) {
               setMarked(new Set());
               session.select({ lineId });
             }
-            setMenu({ lineId, at });
+            setMenu({ lineId, at, anchor });
           }}
         />
       )}
@@ -283,6 +282,11 @@ export function LinePane(props: {
         onAction={(id) => {
           const line = state.lines.find((l) => l.id === menu?.lineId);
           if (!line) return;
+          if (id === 'performers' && menu) {
+            const ids = marked.size > 1 && marked.has(line.id) ? [...marked] : [line.id];
+            props.openPerformers({ anchor: menu.anchor, scope: linePerformerScope(line.branchId, ids) });
+            return;
+          }
           if (id === 'goAppearance' && props.appearance && props.onOpenPage) {
             props.appearance.setTargets([lineTarget(line)]);
             props.onOpenPage('appearance');
@@ -301,6 +305,7 @@ export function LinePane(props: {
         }}
       >
         {lineActionItems(session, isPrimary)}
+        <MenuItem id="performers" icon="palette" disabled={!session.supportsCommand('lyrics.setPerformers')}>分配演唱者…</MenuItem>
         {props.onOpenPage && (props.appearance || props.orchestration) && (
           <>
             <MenuSeparator />

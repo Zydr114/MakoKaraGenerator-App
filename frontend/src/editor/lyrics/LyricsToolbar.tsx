@@ -20,6 +20,8 @@ import { useObservableSelector } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
 import type { Language } from '../phonetics/singing';
+import type { PerformerScope } from '../model/performers';
+import { PerformersPopover, type PerformerEntry } from './PerformersPopover';
 import { PhoneticsPopover } from './PhoneticsPopover';
 import { TimingCalibration } from './TimingCalibration';
 import { toMicros } from '../model/time';
@@ -49,6 +51,10 @@ const SCROLL_MODE_OPTIONS: ReadonlyArray<{ value: ScrollMode; label: string }> =
  * - 右侧紧凑的外观（样式分配）与显示在（编排容器）快捷跳转芯片（保留原 LineLinks 全部能力）。
  */
 export function LyricsToolbar(props: {
+  performerScopes: readonly PerformerScope[];
+  performerEntry: PerformerEntry | null;
+  closePerformerEntry: () => void;
+  onUndo: () => void;
   session: EditorSession;
   state: EditorState;
   mode: LyricsWorkMode;
@@ -350,6 +356,8 @@ export function LyricsToolbar(props: {
       </DialogTrigger>
 
       {calibrating && <TimingCalibration prefs={prefs} save={onUpdatePrefs} close={() => setCalibrating(false)} />}
+      <PerformersPopover session={session} state={state} scopes={props.performerScopes}
+        entry={props.performerEntry} closeEntry={props.closePerformerEntry} onUndo={props.onUndo} />
       <span className="spacer" />
 
       {/* 右侧紧凑的外观与编排跳转芯片（零丢失原 LineLinks） */}

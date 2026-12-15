@@ -1,6 +1,7 @@
 // 核心覆盖式声学舞台（Overlay Acoustic Stage）：
 // 分层 Canvas（底层声学与胶囊 + 顶层 60fps 播放头/抓手/读数气泡）+ @use-gesture/react 统一手势 + 固定播放头脱锁角标。
 
+import type { PerformerMarkers } from '../model/performers';
 import { useCallback, useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { useGesture } from '@use-gesture/react';
 import type { LyricBeatTarget } from '../../protocol';
@@ -106,6 +107,7 @@ export function AcousticStage(props: {
   rubyBands: readonly RubyBand[];
   selection?: Selection | undefined;
   marked?: ReadonlySet<string> | undefined;
+  performerMarkers?: PerformerMarkers | undefined;
   followSpans?: ReadonlyMap<string, { startUs: number; endUs: number }> | undefined;
   frameRate?: FrameRate | undefined;
   tracks?: readonly StageClipTrack[] | undefined;
@@ -218,6 +220,7 @@ export function AcousticStage(props: {
       lines: p.lines,
       rubyBands: p.rubyBands,
       selection: p.selection,
+      performerMarkers: p.performerMarkers,
       marked: p.marked,
       followSpans: p.followSpans,
       frameRate: p.frameRate,
@@ -287,6 +290,7 @@ export function AcousticStage(props: {
     props.rubyBands,
     props.selection,
     props.marked,
+    props.performerMarkers,
     props.followSpans,
     props.frameRate,
     props.tracks,

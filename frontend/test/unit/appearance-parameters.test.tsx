@@ -335,4 +335,30 @@ describe('外观效果参数', () => {
     await click(button(colorRow, '恢复继承：未唱阴影颜色'));
     expect(commands).toEqual([{ type: 'styles.restore', targets: [PROJECT_TARGET], properties: ['unsung.shadow.gradient'] }]);
   });
+
+  it('多选目标阴影开关不一致时收起子属性并引导先统一开启，防全 0 幽灵阴影', async () => {
+    const shadow = { color: { red: 12, green: 34, blue: 56, alpha: 255 }, gradient: null, opacity: 0.7, angleDegrees: 60, distancePx: 5, blurRadiusPx: 8, spreadPx: 1 };
+    const withShadow: CanonicalStyle = { ...STYLE, unsung: { ...STYLE.unsung, shadow } };
+    const { store } = fakeSession({
+      supports: () => true,
+      projects: {
+        resolvedStyle: async (_, rev, query) => resolvedResponse('lineId' in query && query.lineId === LINES[1]!.id ? withShadow : STYLE, rev),
+        style: async (projectSessionId, target, projectRevision) => ({
+          projectSessionId, target, projectRevision, staticHierarchy: STYLE, baseline: STYLE, local: [],
+          hasPresetApplications: false, resolution: 'staticHierarchy', protocolVersion: '1',
+        }),
+      },
+    });
+    store.setTargets(LINES.slice(0, 2).map(lineTarget));
+    const view = await mount(store, () => <BasicStyleTab store={store} onOpenMaterial={() => {}} />);
+    await vi.waitFor(() => expect(view.querySelector('.basic-group')).toBeTruthy());
+    const shadowHeading = [...view.querySelectorAll<HTMLButtonElement>('.basic-heading')].find(b => b.textContent?.includes('阴影'))!;
+    await click(shadowHeading);
+    expect(view.textContent).toContain('开关不一致');
+    // 开关混合时，不渲染无覆写的子属性编辑器
+    expect(view.querySelector('[data-property="unsung.shadow.color"]')).toBeNull();
+    expect(view.querySelector('[data-property="unsung.shadow.distancePx"]')).toBeNull();
+    // 采样器保留了第 2 句的完整阴影规格，供统一设为“开”时沿用
+    expect(store.state.styles?.selection?.leafSamples.get('unsung.shadow')).toEqual(shadow);
+  });
 });

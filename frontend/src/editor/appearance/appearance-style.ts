@@ -85,6 +85,14 @@ export function effectMode(value: unknown): 'follow' | 'off' | 'custom' {
   return value == null ? 'off' : 'custom';
 }
 
+export function unwrapCustomEffect(value: unknown): unknown {
+  if (value && typeof value === 'object' && 'kind' in value) {
+    if (value.kind !== 'set' || !('value' in value)) return undefined;
+    value = value.value;
+  }
+  return value ?? undefined;
+}
+
 export function summarizeStyles(entries: readonly { style: CanonicalStyle; local: StyleChange[] }[]): StyleSelection {
   const first = entries[0]!.style;
   const leafSamples = new Map<StylePropertyPath, unknown>();
@@ -96,6 +104,7 @@ export function summarizeStyles(entries: readonly { style: CanonicalStyle; local
     for (let i = 1; i < entries.length; i++) {
       const value = propertyValue(entries[i]!.style, property);
       if (firstValue === undefined && value !== undefined && !leafSamples.has(property)) leafSamples.set(property, value);
+      else if (effectMode(firstValue) !== 'custom' && effectMode(value) === 'custom' && !leafSamples.has(property)) leafSamples.set(property, value);
       if (!deepEqual(value, firstValue)) mixed.add(property);
       if (effectMode(value) !== effectMode(firstValue)) mixedModes.add(property);
     }

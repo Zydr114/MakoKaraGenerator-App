@@ -13,7 +13,7 @@ import { Icon } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
 import { STYLE_SELECTION_LIMIT, type AppearanceStore } from './appearance-store';
-import { effectMode, groupsForTarget, groupSummary, propertyValue, type StyleSelection } from './appearance-style';
+import { effectMode, groupsForTarget, groupSummary, propertyValue, unwrapCustomEffect, type StyleSelection } from './appearance-style';
 
 type Path = StylePropertyPath;
 type Writer = (value: unknown) => void;
@@ -209,9 +209,9 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
     ? [path, pairedGradient].filter(p => selection.local.has(p))
     : [path];
   const parent = MODE_ROOTS.find(p => path.startsWith(p + '.'));
-  const editableLeaf = !parent || (selection.mixedModes.has(parent)
-    ? value !== undefined : effectMode(propertyValue(selection.first, parent)) === 'custom');
-  // 关闭或跟随的效果不展开子项编辑，但保留已存本层覆写的清理入口。
+  // 多选目标的效果开关本身不一致（混合态）时收起子属性，避免对关闭的目标单写叶属性产生全 0 幽灵效果。
+  const editableLeaf = !parent || (!selection.mixedModes.has(parent) && effectMode(propertyValue(selection.first, parent)) === 'custom');
+  // 关闭、跟随或开关混合的效果不展开子项编辑，但保留已存本层覆写的清理入口。
   if (!editableLeaf && !local) return null;
   const modeField = MODE_ROOTS.includes(path);
   const effectiveValue = pairedGradient
@@ -222,6 +222,7 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
     if (modeField) {
       const sung = path.startsWith('sung.');
       const fallback = path.endsWith('shadow') ? DEFAULT_SHADOW : path.endsWith('glow') ? DEFAULT_GLOW : DEFAULT_HIGHLIGHT;
+      const existing = unwrapCustomEffect(v) ?? unwrapCustomEffect(selection.leafSamples.get(path));
       const unsung = sung ? propertyValue(selection.first, path.replace('sung.', 'unsung.') as Path) : null;
       const mode = selection.mixedModes.has(path) ? 'mixed' : effectMode(v);
       const options = [...(mode === 'mixed' ? [{ value: 'mixed', label: '混合', disabled: true }] : []),
@@ -236,11 +237,14 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
             value={mode}
             options={options}
             onChange={next => {
-              const custom = next === 'off' ? null : unsung ?? fallback;
+              const custom = next === 'off' ? null : existing ?? unsung ?? fallback;
               commit(sung ? (next === 'follow' ? { kind: 'follow' } : { kind: 'set', value: custom }) : custom);
             }}
           />
         ),
+        ...(mode === 'mixed' ? {
+          sub: <Note>所选目标的该效果开关不一致，请先统一设为“{sung ? '自定义' : '开'}”后再调节详细参数。</Note>,
+        } : {}),
       };
     }
     if (path === 'typography.fontFamilyName') {

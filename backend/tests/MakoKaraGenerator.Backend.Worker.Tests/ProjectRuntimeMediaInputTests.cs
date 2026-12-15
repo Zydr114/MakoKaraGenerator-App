@@ -29,7 +29,7 @@ public sealed class ProjectRuntimeMediaInputTests
         var style = LyricStyle.Default with { FontSizePx = 60,
             Glow = glow ? GlowSpec.Create(new(230, 40, 60), .8f, 5, 2) : null };
         var project = Project.Create("preview", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 500_000),
-            LyricsDocument.Create([line]), lyricStyle: style);
+            LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(style));
         var compiler = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
         var token = CancellationToken.None;
         var original = ProjectSnapshot.FromProject(project);
@@ -142,10 +142,10 @@ public sealed class ProjectRuntimeMediaInputTests
         var line = LyricLine.Create("row", "田中", new(0, 400_000), TimingStatus.Edited,
             [LyricToken.Create("word", "田中", new(0, 400_000), TimingStatus.Edited)]);
         var project = Project.Create("worker media", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 1_000_000),
-            LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64 });
+            LyricsDocument.Create([line]), styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64 });
         var basis = ProjectSnapshot.FromProject(project with { Effects = new([package], [new() { Id = "v2", Name = "v2",
             PackageId = package.PackageId, Revision = package.Revision, ExportId = export.Id, Subscription = new("project") }]) });
-        var plan = ProjectMediaDependencyResolver.Resolve(basis.Effects, basis.LyricStyle, basis.Lyrics, basis.LyricPresentation, basis.PresetApplications);
+        var plan = ProjectMediaDependencyResolver.Resolve(basis.Effects, basis.StyleOverride, basis.Lyrics, basis.LyricPresentation, basis.PresetApplications);
         MediaDigest Hash(char value) => new(new string(value, 64));
         var raw = new MediaProfileBundle(MediaProfilesV1.Presentation, MediaProfilesV1.DecoderPipeline, MediaProfilesV1.Color,
             MediaProfilesV1.Statistics, MediaProfilesV1.Quantization, MediaProfilesV1.Codec, MediaProfilesV1.Query, MediaProfilesV1.Gpu,

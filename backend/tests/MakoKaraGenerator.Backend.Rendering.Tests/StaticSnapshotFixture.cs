@@ -40,14 +40,14 @@ internal static class StaticSnapshotFixture
             Composition = project.Composition with { FrameRate = FrameRate.NtscVideo, BackgroundColor = new(20, 35, 55, 160) },
             Lyrics = project.Lyrics.ReplaceBranch(primary with { Lines = primary.Lines.SetItem(0, first) }),
             LyricStylePresetId = "fixed-origin-only",
-            LyricStyle = project.LyricStyle with
+            StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with
             {
                 Typography = project.LyricStyle.Typography with { FontFamilyName = Family, FallbackFamilyNames = [Family] },
                 UnsungFill = new() { Material = new MaterialSpec.Gradient(gradient) },
                 SungFill = new() { Material = new MaterialSpec.Solid(new(255, 100, 70, 210)) },
                 Stroke = new() { Material = new MaterialSpec.Gradient(gradient with { AngleDegrees = 90 }), WidthPx = 2 },
                 Shadow = new() { Color = new(0, 0, 0, 100), AngleDegrees = 17, DistancePx = 3, BlurRadiusPx = 2 },
-            },
+            }),
             LyricPresentation = tree with { Programs = tree.Programs.Replace(tree.FindProgram("primary")!, program) },
         };
         return ProjectSnapshot.FromProject(project);

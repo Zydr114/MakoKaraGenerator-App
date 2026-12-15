@@ -160,8 +160,7 @@ public sealed class TransparentOutputRenderTests : IDisposable
                 background: background))
         with
         {
-            LyricStyle = new LyricStyle
-            {
+            StyleOverride = new() {
                 FontSizePx = 80f,
                 VerticalCenterRatio = 0.5d,
                 UnsungColor = Unsung,

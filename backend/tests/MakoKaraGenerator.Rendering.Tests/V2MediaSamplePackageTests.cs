@@ -65,10 +65,10 @@ public sealed class V2MediaSamplePackageTests
         var rows = Enumerable.Range(0, 2).Select(index => LyricLine.Create("row-" + index, "田中", new(index * 500_000, index * 500_000 + 400_000),
             TimingStatus.Edited, [LyricToken.Create("word-" + index, "田中", new(index * 500_000, index * 500_000 + 400_000), TimingStatus.Edited)]));
         var project = Project.Create("SDK v2 media", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 2_000_000),
-            LyricsDocument.Create(rows), lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64 });
+            LyricsDocument.Create(rows), styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64 });
         var snapshot = ProjectSnapshot.FromProject(project with { Effects = new([package], [new() { Id = "v2", Name = "v2",
             PackageId = package.PackageId, Revision = package.Revision, ExportId = export.Id, Subscription = new("project") }]) });
-        var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.LyricStyle, snapshot.Lyrics,
+        var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.StyleOverride, snapshot.Lyrics,
             snapshot.LyricPresentation, snapshot.PresetApplications);
         Assert.Single(plan.Dependencies);
         return (snapshot, plan);

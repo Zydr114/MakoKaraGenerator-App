@@ -32,7 +32,7 @@ public sealed class ExtendedShadowRenderingTests
             },
         };
         return Project.Create("ext-shadow", Composition.Create(Width, Height, Core.Time.FrameRate.Fps30, outputDurationUs: 5_000_000),
-            LyricsDocument.Create([line]), lyricStyle: style);
+            LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(style));
     }
 
     private static byte[] RenderDirect(SkiaRenderPipeline pipeline, Project project)

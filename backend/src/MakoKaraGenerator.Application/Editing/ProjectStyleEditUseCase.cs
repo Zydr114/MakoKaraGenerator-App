@@ -74,7 +74,7 @@ public static partial class ProjectStyleEditUseCase
         StyleEditChange[]? changes, Action<Project, StyleEditTarget>? observer)
     {
         if (ValidateTargets(source, targets) is { } targetError) return Reject(source, targetError);
-        if (ValidateProperties(targets[0].Kind, properties, changes is null) is { } propertyError)
+        if (ValidateProperties(targets[0].Kind, properties) is { } propertyError)
             return Reject(source, propertyError);
         if (changes is not null)
             foreach (var change in changes)
@@ -135,10 +135,9 @@ public static partial class ProjectStyleEditUseCase
         _ => false,
     };
 
-    private static ProjectStyleEditError? ValidateProperties(StyleEditTargetKind kind, LyricStyleProperty[] properties, bool restore)
+    private static ProjectStyleEditError? ValidateProperties(StyleEditTargetKind kind, LyricStyleProperty[] properties)
     {
         if (properties.Length == 0) return new(ProjectStyleEditErrorCode.InvalidProperty);
-        if (restore && kind == StyleEditTargetKind.Project) return new(ProjectStyleEditErrorCode.UnsupportedProperty);
         HashSet<LyricStyleProperty> seen = [];
         foreach (var property in properties)
         {
@@ -165,11 +164,7 @@ public static partial class ProjectStyleEditUseCase
     private static Project UpdateTarget(Project project, StyleEditTarget target, LyricStyleProperty[] properties, StyleEditChange[]? changes)
     {
         if (target.Kind == StyleEditTargetKind.Project)
-        {
-            LyricStyleOverride patch = ApplyChanges(LyricStyleOverride.Empty, properties, changes);
-            LyricStyle updated = LyricStyleResolver.Resolve(project.LyricStyle, lineOverride: patch).Style;
-            return updated == project.LyricStyle ? project : LyricStyleEditor.SetBaseline(project, updated);
-        }
+            return LyricStyleEditor.SetProjectOverride(project, UpdateOverlay(project.StyleOverride, properties, changes));
         int branchIndex = IndexOf(project.Lyrics.Branches, branch => branch.Id == target.BranchId);
         var branch = project.Lyrics.Branches[branchIndex];
         if (target.Kind == StyleEditTargetKind.Branch)

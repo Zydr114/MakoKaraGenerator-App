@@ -55,7 +55,7 @@ internal static class ClipSplitReferences
                         member.Binding.Kind == ProjectEffectBindingKind.Node && nodeRemaps.TryGetValue(member.Binding.Id!, out var mappedId)
                             ? new PresetEffectIdentity(member.RecipeId, new(ProjectEffectBindingKind.Node, id: mappedId, includeDescendants: member.Binding.IncludeDescendants), member.InstanceId, member.Seed, member.Enabled)
                             : member).ToArray();
-                    applications.Add(new(application.Id, remappedTarget, application.Snapshot, remappedIdentities, application.BranchInputs, application.Enabled));
+                    applications.Add(new(application.Id, remappedTarget, application.Snapshot, remappedIdentities, application.BranchInputs, application.Enabled, application.RecipeOverrides));
                     continue;
                 }
                 if (application.Target.Kind != ProjectEffectBindingKind.Clips || !splits.TryGetValue(application.Target.Ids[0], out var parts))
@@ -71,7 +71,7 @@ internal static class ClipSplitReferences
                         .Select(binding => application.Identities.Single(member => member.RecipeId == recipe.RecipeId && member.Binding.Equals(binding)))).ToArray();
                     assigned.AddRange(identities);
                     applications.Add(new(part.Id == application.Target.Ids[0] ? application.Id : "preset:" + Guid.NewGuid().ToString("N"),
-                        target, application.Snapshot, identities, application.BranchInputs, application.Enabled));
+                        target, application.Snapshot, identities, application.BranchInputs, application.Enabled, application.RecipeOverrides));
                 }
                 if (!assigned.Select(member => member.InstanceId).Order(StringComparer.Ordinal).SequenceEqual(
                     application.Identities.Select(member => member.InstanceId).Order(StringComparer.Ordinal)))

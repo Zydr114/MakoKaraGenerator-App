@@ -10,7 +10,7 @@ public static class PresetApplicationsProjection
         string? clipId = null, IReadOnlyList<string>? nodePath = null)
     {
         ArgumentNullException.ThrowIfNull(project);
-        return new PresetStyleResolver(project.LyricStyle, project.Lyrics, project.PresetApplications)
+        return new PresetStyleResolver(project.StyleOverride, project.Lyrics, project.PresetApplications, project.LyricPresentation)
             .ResolveLyrics(lineId, tokenId, clipId, nodePath).Style;
     }
 
@@ -18,7 +18,7 @@ public static class PresetApplicationsProjection
     public static LyricStyle ResolveMark(Project project, LyricStyle appearance, IReadOnlyList<string> nodePath, string? branchId = null)
     {
         ArgumentNullException.ThrowIfNull(project);
-        return new PresetStyleResolver(project.LyricStyle, project.Lyrics, project.PresetApplications)
+        return new PresetStyleResolver(project.StyleOverride, project.Lyrics, project.PresetApplications, project.LyricPresentation)
             .ResolveMark(appearance, "style", null, "style", nodePath, branchId).Style;
     }
 

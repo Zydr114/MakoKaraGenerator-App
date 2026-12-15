@@ -341,8 +341,8 @@ public sealed class V2WarpPackageTests
         { RubyAnnotations = [RubyAnnotation.Create("ruby", "a", "x")] };
         var project = mark ? LeadInFixture.Create() : Project.Create("M09 real Warp package",
             Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 603_000_000), LyricsDocument.Create([line]),
-            lyricStyle: LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 64,
-                SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null });
+            styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 64,
+                SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null }));
         return ProjectSnapshot.FromProject(project with { Effects = new(packages, instances) });
     }
     private static EffectPackageContents Package(string suffix = "main")

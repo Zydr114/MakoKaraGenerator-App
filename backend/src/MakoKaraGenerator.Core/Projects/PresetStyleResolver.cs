@@ -44,7 +44,7 @@ public sealed record PresetStyleResolution
         };
         if (material is not MaterialSpec.PackageMaterial package) return null;
         string path = Sources[property];
-        bool scene = path.StartsWith("lyricPresentation.", StringComparison.Ordinal);
+        bool scene = path.EndsWith(".appearance.custom", StringComparison.Ordinal);
         return new(path + SourceMaterialCatalog.Suffix(state, scene, member), region, package);
     }
 }
@@ -52,7 +52,9 @@ public sealed record PresetStyleResolution
 /// <summary>只读源样式解析器；场景装载路径由实际帧传入，不猜测动态槽位。</summary>
 public sealed class PresetStyleResolver
 {
-    private readonly LyricStyle _style;
+    private readonly LyricStyleOverride? _projectOverride;
+    private readonly Dictionary<string, LyricStyleOverride> _nodes;
+    private readonly Dictionary<string, (string ProgramId, LyricStyleOverride Style)> _clips;
     private readonly PresetApplications _applications;
     private readonly ImmutableDictionary<string, (LyricBranch Branch, LyricLine Line)> _lines;
     // 解析器只读不可变输入，同一参数的结果恒定：逐帧与每次锚点补算重复解析同一行／文字对象时复用，
@@ -62,16 +64,25 @@ public sealed class PresetStyleResolver
     private int _lyricsMemoCount;
 
     /// <summary>捕获不可变源引用，不保存另一份编辑工程。</summary>
-    public PresetStyleResolver(LyricStyle style, LyricsDocument lyrics, PresetApplications applications)
+    public PresetStyleResolver(LyricStyleOverride? styleOverride, LyricsDocument lyrics, PresetApplications applications,
+        LyricPresentationDefinition presentation)
     {
-        ArgumentNullException.ThrowIfNull(style);
+        ArgumentNullException.ThrowIfNull(presentation);
         ArgumentNullException.ThrowIfNull(lyrics);
         ArgumentNullException.ThrowIfNull(applications);
-        _style = style;
+        _projectOverride = styleOverride;
         _applications = applications;
+        _nodes = presentation.Nodes.Where(node => node.StyleOverride is not null)
+            .ToDictionary(node => node.Id, node => node.StyleOverride!, StringComparer.Ordinal);
+        _clips = presentation.Programs.SelectMany(program => program.Clips.Where(clip => clip.StyleOverride is not null)
+            .Select(clip => (ClipId: clip.Id, ProgramId: program.Id, clip.StyleOverride)))
+            .ToDictionary(item => item.ClipId, item => (item.ProgramId, item.StyleOverride!), StringComparer.Ordinal);
         _lines = lyrics.Branches.SelectMany(branch => branch.Lines.Select(line =>
             new KeyValuePair<string, (LyricBranch, LyricLine)>(line.Id, (branch, line)))).ToImmutableDictionary(StringComparer.Ordinal);
     }
+
+    /// <summary>是否需要按装载上下文投影歌词样式。</summary>
+    public bool RequiresProjection => !_applications.Items.IsEmpty || _projectOverride is not null || _nodes.Count != 0 || _clips.Count != 0;
 
     /// <summary>解析源或实际场景中的歌词；节点顺序为根到直属父节点。</summary>
     public PresetStyleResolution ResolveLyrics(string lineId, string? tokenId = null,
@@ -91,22 +102,28 @@ public sealed class PresetStyleResolver
     private PresetStyleResolution ResolveLyrics((LyricBranch Branch, LyricLine Line) source, string lineId, string? tokenId,
         string? clipId, IReadOnlyList<string>? nodePath)
     {
-        var layers = new Layers(_style, "lyricStyle");
+        var layers = new Layers(LyricStyle.Default, "default");
         Apply(layers, new(ProjectEffectBindingKind.Project));
+        layers.Overlay(_projectOverride, "styleOverride");
         string branchPath = "lyrics.branches." + source.Branch.Id;
-        layers.Overlay(source.Branch.StyleOverride, branchPath + ".styleOverride");
         Apply(layers, new(ProjectEffectBindingKind.Branch, id: source.Branch.Id));
+        layers.Overlay(source.Branch.StyleOverride, branchPath + ".styleOverride");
         ApplyNodes(layers, nodePath);
-        if (clipId is not null) Apply(layers, new(ProjectEffectBindingKind.Clips, ids: [clipId]));
+        if (clipId is not null)
+        {
+            Apply(layers, new(ProjectEffectBindingKind.Clips, ids: [clipId]));
+            if (_clips.TryGetValue(clipId, out var clip))
+                layers.Overlay(clip.Style, $"lyricPresentation.programs.{clip.ProgramId}.clips.{clipId}.styleOverride");
+        }
         string linePath = branchPath + ".lines." + source.Line.Id;
-        layers.Overlay(source.Line.StyleOverride, linePath + ".styleOverride");
         Apply(layers, new(ProjectEffectBindingKind.Lines, ids: [lineId]));
+        layers.Overlay(source.Line.StyleOverride, linePath + ".styleOverride");
         if (tokenId is not null)
         {
             var token = source.Line.Tokens.SingleOrDefault(token => token.Id == tokenId)
                 ?? throw new ArgumentException("文字对象不属于所选行。", nameof(tokenId));
-            layers.Overlay(token.StyleOverride, linePath + ".tokens." + token.Id + ".styleOverride");
             Apply(layers, new(ProjectEffectBindingKind.Tokens, ids: [tokenId]));
+            layers.Overlay(token.StyleOverride, linePath + ".tokens." + token.Id + ".styleOverride");
         }
         return layers.Complete();
     }
@@ -146,6 +163,8 @@ public sealed class PresetStyleResolver
             var target = new ProjectEffectBinding(ProjectEffectBindingKind.Node, id: path[index]);
             if (_applications.Find(target) is { } application &&
                 (index == path.Count - 1 || application.Target.IncludeDescendants)) Apply(layers, target);
+            if (_nodes.TryGetValue(path[index], out var style))
+                layers.Overlay(style, $"lyricPresentation.nodes.{path[index]}.styleOverride");
         }
     }
 

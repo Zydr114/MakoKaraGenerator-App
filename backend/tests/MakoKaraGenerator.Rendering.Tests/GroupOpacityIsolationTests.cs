@@ -68,8 +68,7 @@ public sealed class GroupOpacityIsolationTests
         LyricLine Line(string id, long start) => LyricLine.Create(id, "歌", new(start, start + 1_000_000), TimingStatus.Edited,
             [LyricToken.Create(id + "-token", "歌", new(start, start + 1_000_000), TimingStatus.Edited)]);
         var project = Project.Create("重叠", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 4_000_000),
-            LyricsDocument.Create([Line("a", 0), Line("b", 1_000_000), Line("c", 2_000_000)]), lyricStyle: LyricStyle.Default with
-            { FontSizePx = 64, SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null });
+            LyricsDocument.Create([Line("a", 0), Line("b", 1_000_000), Line("c", 2_000_000)]), styleOverride: new() { FontSizePx = 64, SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null });
         var slots = SlotSequenceAnimationProfile.Default with { MaxVisibleLines = 3,
             Slots = [SlotSequenceSlot.Create("s1", ScenePlacement.Create(new(.5, .5))), SlotSequenceSlot.Create("s2", ScenePlacement.Create(new(.5, .5))),
                 SlotSequenceSlot.Create("s3", ScenePlacement.Create(new(.5, .5)))] };

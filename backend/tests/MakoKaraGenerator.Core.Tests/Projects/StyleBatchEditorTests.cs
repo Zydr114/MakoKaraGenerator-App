@@ -72,7 +72,7 @@ public sealed class StyleBatchEditorTests
     public void 明确关闭与恢复继承不同且不清除其他属性()
     {
         ShadowSpec shadow = ShadowSpec.Create(new RgbaColor(0, 0, 0), .5f, 45d, 4f, 3f);
-        var project = CreateProject() with { LyricStyle = LyricStyle.Default with { Shadow = shadow } };
+        var project = CreateProject() with { StyleOverride = LyricStyleOverride.FromStyle(LyricStyle.Default with { Shadow = shadow }) };
         var off = StyleBatchEditor.Apply(project, StyleTargetLevel.Line, [new(0), new(1)], LyricStyle.Default, [LyricStyleProperty.UnsungShadow]);
         var overlay = off.Lyrics.Lines[0].StyleOverride!;
         Assert.True(overlay.Shadow.IsSet);
@@ -86,7 +86,7 @@ public sealed class StyleBatchEditorTests
     [Fact]
     public void 工程无变化保留预设标识与原实例()
     {
-        var project = CreateProject() with { LyricStylePresetId = "custom" };
+        var project = CreateProject() with { StyleOverride = LyricStyleOverride.FromStyle(LyricStyle.Default), LyricStylePresetId = "custom" };
         Assert.Same(project, StyleBatchEditor.Apply(project, StyleTargetLevel.Project, [], project.LyricStyle, LyricStylePropertyExtensions.All));
     }
 

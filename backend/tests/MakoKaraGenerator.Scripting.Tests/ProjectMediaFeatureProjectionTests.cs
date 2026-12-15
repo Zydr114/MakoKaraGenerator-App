@@ -18,7 +18,7 @@ namespace MakoKaraGenerator.Scripting.Tests;
 public sealed class ProjectMediaFeatureProjectionTests
 {
     private static readonly string[] QueryIds = ["canvas", "source"];
-    private static readonly string[] SourcePaths = ["lyricStyle.unsung.fill", "lyricStyle.sung.fill", "lyricStyle.unsung.strokes.0.material"];
+    private static readonly string[] SourcePaths = ["styleOverride.unsung.fill", "styleOverride.sung.fill", "styleOverride.unsung.strokes.0.material"];
     private static readonly string[] SourceRegions = ["fill", "fill", "stroke"];
     private sealed record Rig(EffectPackageContents Package, Project Project, EffectPackageMediaQueryCatalog Catalog,
         ProjectMediaDependencyPlan Plan, F.Sampler Sampler, ProjectMediaFeatureBinding Binding);
@@ -276,7 +276,7 @@ public sealed class ProjectMediaFeatureProjectionTests
         Error("UndeclaredMediaQuery", () => stage.Sample(projections[0].Catalog.GetId("source"), new(0, 0, 1, 1), 0));
         stage.Sample(projections[1].Catalog.GetId("source"), new(0, 0, 1, 1), 2);
         Assert.Same(rig.Plan.Dependencies[3], rig.Sampler.LastDependency); stage.Invalidate();
-        foreach (SourceMaterialReference wrong in new[] { references[0] with { Path = "lyricStyle.missing" }, references[0] with { Region = "stroke" } })
+        foreach (SourceMaterialReference wrong in new[] { references[0] with { Path = "styleOverride.missing" }, references[0] with { Region = "stroke" } })
             Error("MediaFeatureBindingMismatch", () => ProjectMediaFeatureProjection.ResolveSource(rig.Binding,
                 new(wrong, PreparedMaterialSlot.UnsungFill), rig.Catalog, value));
     }

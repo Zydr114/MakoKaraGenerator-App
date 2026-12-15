@@ -42,7 +42,7 @@ public static class PresetSceneStyleProjection
     public static PresetStyleResolver Resolver(ProjectSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        return Resolvers.GetValue(snapshot, static source => new(source.LyricStyle, source.Lyrics, source.PresetApplications));
+        return Resolvers.GetValue(snapshot, static source => new(source.StyleOverride, source.Lyrics, source.PresetApplications, source.LyricPresentation));
     }
 
     /// <summary>实际文本节点的完整根到对象链，包含动态槽位。</summary>
@@ -89,16 +89,15 @@ public static class PresetSceneStyleProjection
     /// <summary>将生效外观写到只读帧副本，保持所有源ID／时间／文字与正式装载身份。</summary>
     public static SceneFrame ApplyLines(ProjectSnapshot snapshot, SceneFrame frame)
     {
-        bool applyPresets = !snapshot.PresetApplications.Items.IsEmpty;
-        if (!applyPresets && frame.Lines.All(line => line.LeadIn is not { ResolvedStyle: null })) return frame;
         var resolver = Resolver(snapshot);
+        if (!resolver.RequiresProjection && frame.Lines.All(line => line.LeadIn is not { ResolvedStyle: null })) return frame;
         var memo = AppliedLines.GetValue(resolver, static _ => new());
         ParentIndex? parents = null;
         return frame with { Lines = [.. frame.Lines.Select(sample =>
         {
             if (sample.LeadIn is { ResolvedStyle: null } leadIn)
                 sample = sample with { LeadIn = leadIn with { ResolvedStyle = LeadInStyleResolver.ResolveForBinding(snapshot, sample, frame, resolver) } };
-            if (!applyPresets) return sample;
+            if (!resolver.RequiresProjection) return sample;
             var source = sample.Frame.Line!;
             if (sample.ExitReplica is { } exit)
                 return sample with { Frame = sample.Frame with { Line = Project(source, tokenId => ExitStyle(exit, tokenId)) } };
@@ -124,8 +123,7 @@ public static class PresetSceneStyleProjection
             return token with { StyleOverride = style == lineStyle ? null :
                 StyleBatchEditor.CopyProperties(LyricStyleOverride.Empty, style, TokenStyleSupport.SupportedAtTokenLevel) };
         }).ToImmutableArray();
-        return source with { StyleOverride = StyleBatchEditor.CopyProperties(LyricStyleOverride.Empty,
-            lineStyle, LyricStylePropertyExtensions.All), Tokens = tokens };
+        return source with { StyleOverride = LyricStyleOverride.FromStyle(lineStyle), Tokens = tokens };
     }
 
     private static PresetStyleResolution ExitStyle(ExitReplicaMetadata exit, string? tokenId)

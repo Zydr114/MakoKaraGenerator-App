@@ -79,7 +79,7 @@ public sealed class V2PurePackageTests
             TimingStatus.Edited, [LyricToken.Create("word-" + index, "田", new(index * 500_000, index * 500_000 + 400_000), TimingStatus.Edited)])
             with { RubyAnnotations = [RubyAnnotation.Create("ruby-" + index, "word-" + index, "た")] });
         var project = Project.Create("SDK v2 production", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 601_000_000),
-            LyricsDocument.Create(rows), lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64 });
+            LyricsDocument.Create(rows), styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64 });
         return ProjectSnapshot.FromProject(project with { Effects = new([package], [new() { Id = "v2", Name = "v2",
             PackageId = package.PackageId, Revision = package.Revision, ExportId = export.Id, Subscription = new("project") }]) });
     }

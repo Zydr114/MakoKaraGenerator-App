@@ -76,7 +76,7 @@ public sealed class SceneCompositionChainExportTests
     private static Project Project(string path) => Core.Projects.Project.Create("合成链短片", Composition.Create(320, 180, FrameRate.Fps30, new(20, 40, 80), 1_000_000),
         LyricsDocument.Create([LyricLine.Create("row", "歌", new(0, 1_000_000), TimingStatus.Edited,
             [LyricToken.Create("token", "歌", new(0, 1_000_000), TimingStatus.Edited)]) with { RubyAnnotations = [RubyAnnotation.Create("ruby", "token", "か")] }]),
-        lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 48, Opacity = .7f,
+        styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 48, Opacity = .7f,
             UnsungColor = new(90, 220, 40), SungColor = new(230, 90, 50), Stroke = StrokeSpec.Create(new(40, 100, 255), 3), Shadow = null },
         background: BackgroundSource.ForImage(path));
     private static void WriteImage(string path)

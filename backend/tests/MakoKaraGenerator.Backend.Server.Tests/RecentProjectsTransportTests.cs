@@ -82,7 +82,7 @@ public sealed class RecentProjectsTransportTests
         Assert.Equal(firstPath, firstGrant.DisplayPath);
         Assert.True(firstGrant.Peek.Exists);
         Assert.Equal("archive", firstGrant.Peek.StorageKind);
-        Assert.Equal(36, firstGrant.Peek.ProjectSchemaVersion);
+        Assert.Equal(37, firstGrant.Peek.ProjectSchemaVersion);
         Assert.Equal("compatible", firstGrant.Peek.Compatibility);
 
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", client.AccessToken);

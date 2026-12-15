@@ -61,18 +61,18 @@ internal static class PackageWorkerRuntimeFixture
         var line = LyricLine.Create("row", "歌詞", new(0, 700_000), TimingStatus.Edited,
             [LyricToken.Create("token", "歌詞", new(0, 700_000), TimingStatus.Edited)]);
         var project = Project.Create("固定包Runtime", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 700_000),
-            LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with
+            LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with
             {
                 FontFamilyName = Family, FontSizePx = 40, Stroke = null, Shadow = null,
                 UnsungFill = new() { Color = new(230, 90, 50, 210) }, SungFill = new() { Color = new(50, 170, 240, 190) },
-            });
+            }));
         if (kind == "material")
         {
             var material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink", EffectParameterOverrides.Parse("{\"amount\":0.3}"));
             project = project with
             {
                 Effects = new([package], []),
-                LyricStyle = project.LyricStyle with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } },
+                StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } }),
             };
         }
         else
@@ -94,10 +94,10 @@ internal static class PackageWorkerRuntimeFixture
         ProjectSnapshot changed = kind == "material" ? snapshot with
         {
             Effects = ProjectEffects.Empty,
-            LyricStyle = snapshot.LyricStyle with
+            StyleOverride = LyricStyleOverride.FromStyle(snapshot.LyricStyle with
             {
                 UnsungFill = new() { Color = new(230, 90, 50, 210) }, SungFill = new() { Color = new(50, 170, 240, 190) },
-            },
+            }),
         } : snapshot with { Effects = new(snapshot.Effects.Packages, []) };
         return Fingerprint(changed);
     }
@@ -107,7 +107,7 @@ internal static class PackageWorkerRuntimeFixture
         EffectInputsFingerprint = ProjectEffectInputs.Fingerprint(new()
         {
             Name = snapshot.Name, SchemaVersion = snapshot.SchemaVersion, Composition = snapshot.Composition,
-            Lyrics = snapshot.Lyrics, LyricPresentation = snapshot.LyricPresentation, LyricStyle = snapshot.LyricStyle,
+            Lyrics = snapshot.Lyrics, LyricPresentation = snapshot.LyricPresentation, StyleOverride = snapshot.StyleOverride,
             LyricStylePresetId = snapshot.LyricStylePresetId,
             Background = snapshot.Background, AudioPath = snapshot.AudioPath, AudioMedia = snapshot.AudioMedia,
             AudioAnalysis = snapshot.AudioAnalysis, Effects = snapshot.Effects, PresetApplications = snapshot.PresetApplications,
@@ -169,7 +169,7 @@ internal static class PackageWorkerRuntimeFixture
             var material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink", EffectParameterOverrides.Parse("{\"amount\":0.3}"));
             style = style with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } };
         }
-        return Fingerprint(snapshot with { Effects = new([package], instances), LyricStyle = style });
+        return Fingerprint(snapshot with { Effects = new([package], instances), StyleOverride = LyricStyleOverride.FromStyle(style) });
     }
 
     internal static ProjectSnapshot RuntimeError()

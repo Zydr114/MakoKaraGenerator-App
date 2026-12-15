@@ -21,8 +21,8 @@ public static class RubySpacingFixture
         var line = LyricLine.Create("line", "歌歌歌", new(0, 1_000_000), TimingStatus.Imported, tokens) with { RubyAnnotations = rubies };
         return ProjectSnapshot.FromProject(Project.Create("Ruby spacing acceptance",
             Composition.Create(width, 240, FrameRate.Fps30, outputDurationUs: 1_000_000), LyricsDocument.Create([line]),
-            lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 48,
+            styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 48,
                 Stroke = null, Shadow = null, UnsungFill = new() { Color = new(30, 60, 240, 255) },
-                SungFill = new() { Color = new(240, 40, 30, 255) } }));
+                SungFill = new() { Color = new(240, 40, 30, 255) } })));
     }
 }

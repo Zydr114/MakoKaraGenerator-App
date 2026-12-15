@@ -30,7 +30,7 @@ public sealed class MixedEffectPackageMaterialsTests : MixedEffectPackageTestBas
             [new(target, TestStyle.Update(value, value))]);
         using var actual = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { PreparedFrame = prepared, TransparentBackground = true });
         using var expected = renderer.Render(RenderRequest.At(snapshot with { EffectInputsFingerprint = null,
-            LyricStyle = snapshot.LyricStyle with { UnsungFill = fill, SungFill = fill } }, scene.TimeUs) with { TransparentBackground = true });
+            StyleOverride = LyricStyleOverride.FromStyle(snapshot.LyricStyle with { UnsungFill = fill, SungFill = fill }) }, scene.TimeUs) with { TransparentBackground = true });
         Assert.Equal(expected.PixelMemory.ToArray(), actual.PixelMemory.ToArray());
         Assert.Contains(actual.PixelMemory.ToArray().Where((_, index) => index % 4 == 3), alpha => alpha > 0);
         // 这是回退的显式消费入口；正常模式包材质仍由后续区域适配实施，不能自动当回退使用。

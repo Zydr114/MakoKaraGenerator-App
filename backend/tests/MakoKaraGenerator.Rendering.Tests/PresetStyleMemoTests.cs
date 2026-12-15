@@ -22,7 +22,7 @@ public sealed class PresetStyleMemoTests
     }
 
     private static PresetStyleResolver Fresh(ProjectSnapshot snapshot)
-        => new(snapshot.LyricStyle, snapshot.Lyrics, snapshot.PresetApplications);
+        => new(snapshot.StyleOverride, snapshot.Lyrics, snapshot.PresetApplications, snapshot.LyricPresentation);
 
     [Fact]
     public void 解析记忆区分文字对象片段与父链_与全新解析相同()

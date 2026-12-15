@@ -61,7 +61,7 @@ public sealed class MixedPackageExportTemplateStorageTests : MixedPackageExportT
         var project = Project.Create("持久包成片", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 700_000),
             LyricsDocument.Create([LyricLine.Create("row", "歌词", new(0, 700_000), TimingStatus.Edited,
                 [LyricToken.Create("token", "歌词", new(0, 700_000), TimingStatus.Edited)])]),
-            lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 40, Stroke = null, Shadow = null }) with
+            styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 40, Stroke = null, Shadow = null }) with
         { Effects = ProjectEffects.Empty };
         var template = StyleTemplate.Create("shared:t", "整行图", StyleTemplateKind.Line, project.LyricStyle, [],
             [new("tint", "整行图", TemplateEffectTarget.Line, contents.PackageId, contents.Revision, "controller")], [contents]);

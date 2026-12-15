@@ -190,7 +190,7 @@ public static partial class ProjectStore
                 Lyrics = lyrics,
                 Effects = effects,
                 PresetApplications = applications,
-                LyricStyle = ProjectDtoMapper.MapLyricStyle(projectDto.LyricStyle, issues),
+                StyleOverride = ProjectDtoMapper.MapStyleOverride(projectDto.StyleOverride, "styleOverride", issues),
                 LyricStylePresetId = projectDto.LyricStylePresetId,
                 AudioPath = ProjectMediaPath.ToAbsolute(
                     MapAudioPath(projectDto.AudioPath, issues),
@@ -205,7 +205,7 @@ public static partial class ProjectStore
         catch (Exception error) when (ResourceError(error))
         {
             Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, $"样式读取失败：{error.Message}",
-                error is EffectPackageException package ? package.Path : "lyricStyle");
+                error is EffectPackageException package ? package.Path : "styleOverride");
             return BuildResult();
         }
 

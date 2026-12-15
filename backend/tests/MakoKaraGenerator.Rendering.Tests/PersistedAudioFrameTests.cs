@@ -78,7 +78,7 @@ public sealed class PersistedAudioFrameTests
         var analysis = await AudioFeatureAnalyzer.CreateDefault().AnalyzeAsync(audio); var package = AudioPackage();
         var source = Project.Create("持久音频效果", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 1400000),
             LyricsDocument.Create([LyricLine.Create("line", "歌", new(0, 1400000), TimingStatus.Edited, [LyricToken.Create("token", "歌", new(0, 1400000), TimingStatus.Edited)])]),
-            lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 50 }) with
+            styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 50 }) with
         { AudioPath = audio, AudioAnalysis = analysis.ToSourceData(), Effects = new([package], [new() { Id = "fx:audio", Name = "低频", PackageId = package.PackageId, Revision = package.Revision, ExportId = "scale", Binding = new(ProjectEffectBindingKind.Tokens, ids: ["token"]) }]) };
         string directory = temp.FilePath("project"); ProjectStore.Save(source, directory); return ProjectStore.Load(directory).Project!;
     }
@@ -104,7 +104,7 @@ public sealed class PersistedAudioFrameTests
         Assert.Equal(Fx.AudioAvailability.OutsideRange, ProjectAudioProjection.Create(project).GetAt(1200000).Availability);
         using var renderer = new SkiaRenderPipeline(); using var actual = renderer.Render(RenderRequest.At(snapshot, 500000) with { PreparedFrame = middle });
         var features = ProjectAudioProjection.Create(project); byte green = (byte)Math.Round(features.GetAt(500000).Values!.Value.BassLevel * 255);
-        var plain = ProjectSnapshot.FromProject(project with { Effects = ProjectEffects.Empty, LyricStyle = project.LyricStyle with { UnsungColor = new(26, green, 26), SungColor = new(26, green, 26) } });
+        var plain = ProjectSnapshot.FromProject(project with { Effects = ProjectEffects.Empty, StyleOverride = (project.StyleOverride ?? LyricStyleOverride.Empty) with { UnsungColor = new(26, green, 26), SungColor = new(26, green, 26) } });
         using var expected = renderer.Render(RenderRequest.At(plain, 500000));
         for (int y = 0; y < 180; y++) for (int x = 0; x < 320; x++)
         { Assert.True(actual.TryGetPixel(x, y, out var a)); Assert.True(expected.TryGetPixel(x, y, out var b)); Assert.Equal(a, b); }

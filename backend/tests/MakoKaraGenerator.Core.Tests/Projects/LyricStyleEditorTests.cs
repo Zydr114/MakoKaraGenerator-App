@@ -71,6 +71,19 @@ public sealed class LyricStyleEditorTests
     }
 
     [Fact]
+    public void 工程基线编辑和批量恢复只改目标属性()
+    {
+        var source = BuildProject() with { StyleOverride = new() { Opacity = .7f } };
+        var changed = LyricStyleEditor.SetBaseline(source, source.LyricStyle with { FontSizePx = 80 });
+        Assert.Equal(new LyricStyleOverride { Opacity = .7f, FontSizePx = 80 }, changed.StyleOverride);
+        var restored = StyleBatchEditor.Apply(changed, StyleTargetLevel.Project, [], LyricStyle.Default,
+            [LyricStyleProperty.FontSizePx], restoreInheritance: true);
+        Assert.Equal(source, restored);
+        Assert.Same(restored, StyleBatchEditor.Apply(restored, StyleTargetLevel.Project, [], LyricStyle.Default,
+            [LyricStyleProperty.FontSizePx], restoreInheritance: true));
+    }
+
+    [Fact]
     public void 手工改基线会清掉预设标识()
     {
         Project project = LyricStyleEditor.ApplyPreset(BuildProject(), LyricStylePresetLibrary.Default.Presets[1]);
@@ -101,7 +114,7 @@ public sealed class LyricStyleEditorTests
         // 曾经就会顺手"应用"一次，结果工程实例被换掉，刚打开就显示成已修改。
         Project project = BuildProject() with
         {
-            LyricStyle = LyricStylePresetLibrary.Default.Presets[0].Style,
+            StyleOverride = LyricStyleOverride.FromStyle(LyricStylePresetLibrary.Default.Presets[0].Style),
             LyricStylePresetId = LyricStylePresetLibrary.Default.Presets[0].Id,
         };
 

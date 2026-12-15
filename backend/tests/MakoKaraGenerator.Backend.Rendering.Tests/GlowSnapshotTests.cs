@@ -20,7 +20,7 @@ public sealed class GlowSnapshotTests
         Assert.Equal(source.LyricPresentation, copy.LyricPresentation);
         Assert.Equal(bytes, StaticProjectSnapshotCodec.Encode(copy));
         var wire = JsonNode.Parse(bytes)!;
-        var glow = wire["snapshot"]!["lyricStyle"]!["unsung"]!["glow"]!.AsObject();
+        var glow = wire["snapshot"]!["styleOverride"]!["unsung"]!["glow"]!["value"]!.AsObject();
         Assert.Equal(["blurRadiusPx", "color", "opacity", "spreadPx"], glow.Select(x => x.Key).Order(StringComparer.Ordinal));
         Assert.False(glow.ContainsKey("isEnabled"));
         Assert.False(glow.ContainsKey("isValid"));
@@ -47,7 +47,7 @@ public sealed class GlowSnapshotTests
     public void 辉光快照拒绝缺字段未知字段及非法数值(string mutation)
     {
         var root = JsonNode.Parse(StaticProjectSnapshotCodec.Encode(Source()))!;
-        var glow = root["snapshot"]!["lyricStyle"]!["unsung"]!["glow"]!.AsObject();
+        var glow = root["snapshot"]!["styleOverride"]!["unsung"]!["glow"]!["value"]!.AsObject();
         if (mutation == "missing") glow.Remove("spreadPx");
         else if (mutation == "unknown") glow["angleDegrees"] = 20;
         else glow["blurRadiusPx"] = -1;
@@ -67,7 +67,7 @@ public sealed class GlowSnapshotTests
         };
         return source with
         {
-            LyricStyle = source.LyricStyle with { Glow = Glow },
+            StyleOverride = LyricStyleOverride.FromStyle(source.LyricStyle with { Glow = Glow }),
             Lyrics = source.Lyrics.ReplaceBranch(branch with { Lines = branch.Lines.SetItem(0, line) }),
             LyricPresentation = source.LyricPresentation with
             {

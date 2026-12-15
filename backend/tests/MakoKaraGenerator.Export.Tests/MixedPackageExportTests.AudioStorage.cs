@@ -85,7 +85,7 @@ public sealed class MixedPackageExportAudioStorageTests : MixedPackageExportTest
         var project = Project.Create("已保存音频脚本", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 700000),
             LyricsDocument.Create([LyricLine.Create("line", "歌词", new(0, 700000), TimingStatus.Edited,
                 [LyricToken.Create("token", "歌词", new(0, 700000), TimingStatus.Edited)])]), audioPath: audio,
-            lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 40, Stroke = null, Shadow = null }) with
+            styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 40, Stroke = null, Shadow = null }) with
         { AudioAnalysis = analysis.ToSourceData(), Effects = new([package], [new() { Id = "fx:stored-audio", Name = "真实低频", PackageId = package.PackageId,
             Revision = package.Revision, ExportId = "scale", Binding = new(ProjectEffectBindingKind.Tokens, ids: ["token"]) }]) };
         string directory = temp.FilePath("完整工程"); ProjectStore.Save(project, directory);

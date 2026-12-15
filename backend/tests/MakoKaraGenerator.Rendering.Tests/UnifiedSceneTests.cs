@@ -150,7 +150,7 @@ public sealed class UnifiedSceneTests
         lyrics = lyrics with { Lines = lyrics.Lines.SetItem(0, lyrics.Lines[0] with
             { RubyAnnotations = [RubyAnnotation.Create("ruby", "a-token", "zi")] }) };
         return ProjectSnapshot.FromProject(Project.Create("树", composition: new() { CanvasWidth = 640, CanvasHeight = 360 },
-            lyrics: lyrics, lyricStyle: LyricStyle.Default with { FontSizePx = 28, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White }) with
+            lyrics: lyrics, styleOverride: new() { FontSizePx = 28, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White }) with
         { LyricPresentation = LyricPresentationDefinition.FromBranches([new() { BranchId = "primary", Placement = ScenePlacement.Create(new(.58, .45), rotationDegrees: 8, scale: .8),
             SlotSequenceProfile = SlotSequenceAnimationProfile.Default }]) });
     }

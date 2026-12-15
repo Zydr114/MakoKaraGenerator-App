@@ -28,7 +28,7 @@ public sealed class BasicLayoutTests
         }
         Assert.Equal(preset, BasicLayoutOperation.Recognize(tree, tree.FindProgram("primary")!.DefaultContainerId));
         Assert.Same(source.Lyrics, preview.Result.Lyrics);
-        Assert.Same(source.LyricStyle, preview.Result.LyricStyle);
+        Assert.Same(source.StyleOverride, preview.Result.StyleOverride);
         Assert.Same(source.Effects, preview.Result.Effects);
         Assert.Same(source.PresetApplications, preview.Result.PresetApplications);
         Assert.All(source.LyricPresentation.Nodes, node => Assert.Equal(node, tree.FindNode(node.Id)));

@@ -53,7 +53,7 @@ public static class ProjectSnapshotSourceProfile
         bool package = snapshot.EffectInputsFingerprint is not null || !snapshot.Effects.Packages.IsEmpty
             || !snapshot.Effects.Instances.IsEmpty || snapshot.Effects.Budgets != new MakoKaraGenerator.Core.Effects.ProjectEffectBudgets()
             || snapshot.PresetApplications.Items.Any(item => !item.Snapshot.Packages.IsEmpty || !item.Snapshot.EffectRecipes.IsEmpty)
-            || !SourceMaterialCatalog.Collect(snapshot.LyricStyle, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications).IsEmpty;
+            || !SourceMaterialCatalog.Collect(snapshot.StyleOverride, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications).IsEmpty;
         bool presets = !snapshot.PresetApplications.Items.IsEmpty;
         if (package) return presets ? PackagePresetProjectSnapshotCodec.Profile : PackageProjectSnapshotCodec.Profile;
         return StaticProjectSnapshotCodec.SelectProfile(snapshot);

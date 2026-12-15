@@ -18,11 +18,11 @@ public sealed partial class WipeFeatherRenderingTests
         var project = Project(feather, [("█", SideTime)], StrokeFill, StrokeFill, SideBackground);
         return project with
         {
-            LyricStyle = project.LyricStyle with
+            StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with
             {
                 Stroke = new StrokeSpec { Color = SourceStroke, WidthPx = (float)SideRig.StrokeWidth, Join = StrokeJoin.Miter },
                 Shadow = null, Glow = null,
-            },
+            }),
         };
     }
 

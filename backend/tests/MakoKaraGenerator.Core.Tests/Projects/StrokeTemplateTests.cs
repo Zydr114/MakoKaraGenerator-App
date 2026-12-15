@@ -38,7 +38,7 @@ public sealed class StrokeTemplateTests
     {
         Project project = CreateProject() with
         {
-            LyricStyle = LyricStyle.Default with { Stroke = Outline },
+            StyleOverride = new() { Stroke = Outline },
         };
         Assert.Equal(Outline, LyricStyleEffects.GetStroke(LyricStyleResolver.Resolve(project.LyricStyle).Style));
         LyricStyleOverride off = new() { Stroke = OptionalValue.Set<StrokeSpec?>(null) };

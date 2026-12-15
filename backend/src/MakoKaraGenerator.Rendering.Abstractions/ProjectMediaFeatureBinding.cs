@@ -63,7 +63,7 @@ public sealed class ProjectMediaFeatureBinding
         ValidateInputPlan(Input, Plan);
         if (!ReferenceEquals(Sampler.Input, Input) || !ReferenceEquals(Sampler.Plan, Plan))
             throw Invalid("Trusted sampler no longer exposes the fixed binding objects.");
-        var actual = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.LyricStyle, snapshot.Lyrics,
+        var actual = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.StyleOverride, snapshot.Lyrics,
             snapshot.LyricPresentation, snapshot.PresetApplications, cancellationToken);
         if (actual.QueryCatalogDigest != Plan.QueryCatalogDigest || actual.FixedDependencyDigest != Plan.FixedDependencyDigest)
             throw Invalid("Snapshot source closure does not match the fixed media dependency plan.");

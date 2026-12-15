@@ -105,7 +105,7 @@ public sealed class WorkerSceneMeasurementTests(ITestOutputHelper output)
         var package = PackageFontFixture.Contents();
         var original = Snapshot();
         var project = ProjectSnapshotSourceProject.Restore(original) with {
-            Effects = new([package]), LyricStyle = original.LyricStyle with { FontFamilyName = PackageFontFixture.Family } };
+            Effects = new([package]), StyleOverride = (original.StyleOverride ?? LyricStyleOverride.Empty) with { FontFamilyName = PackageFontFixture.Family } };
         var snapshot = ProjectSnapshot.FromProject(project);
         using var lease = BackendProjectRuntimeInputLease.CreateDetached(snapshot);
         var preparation = await lease.PrepareAsync();
@@ -144,7 +144,7 @@ public sealed class WorkerSceneMeasurementTests(ITestOutputHelper output)
         var contents = MixedEffectPackageFixture.Contents(pure: true, background: true);
         var material = new MaterialSpec.PackageMaterial(contents.PackageId, contents.Revision, "ink");
         var project = ProjectSnapshotSourceProject.Restore(original) with {
-            Effects = new([contents], []), LyricStyle = original.LyricStyle with { UnsungFill = new() { Material = material } } };
+            Effects = new([contents], []), StyleOverride = LyricStyleOverride.FromStyle(original.LyricStyle with { UnsungFill = new() { Material = material } }) };
         var snapshot = ProjectSnapshot.FromProject(project);
         using var lease = BackendProjectRuntimeInputLease.CreateDetached(snapshot);
         var preparation = await lease.PrepareAsync();
@@ -176,7 +176,7 @@ public sealed class WorkerSceneMeasurementTests(ITestOutputHelper output)
         {
             Lyrics = LyricsDocument.Create(lines: [LyricLine.Create("actual-line", "Measured text", new TimeRange(0, 2_000_000), TimingStatus.Confirmed,
                 [LyricToken.Create("actual-token", "Measured text", new TimeRange(0, 2_000_000), TimingStatus.Confirmed)])]),
-            LyricStyle = sourceSnapshot.LyricStyle with { UnsungColor = RgbaColor.White, SungColor = new(255, 0, 0) },
+            StyleOverride = (sourceSnapshot.StyleOverride ?? LyricStyleOverride.Empty) with { UnsungColor = RgbaColor.White, SungColor = new(255, 0, 0) },
             LyricPresentation = LyricPresentationDefinition.FromBranches([
                 new() { BranchId = branchId, SlotSequenceProfile = profile }]),
         };
@@ -294,7 +294,7 @@ while True:
             Composition = source.Composition,
             Lyrics = source.Lyrics,
             LyricPresentation = source.LyricPresentation,
-            LyricStyle = source.LyricStyle,
+            StyleOverride = source.StyleOverride,
             Background = source.Background,
             Effects = new([package]),
             PresetApplications = new([new PresetApplication("preset-instance", new(ProjectEffectBindingKind.Project), template)]),

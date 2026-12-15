@@ -246,7 +246,7 @@ public sealed class StyleCommandsTransportTests : PreviewTransportTestBase
     {
         await using var f = await Fixture.Create();
         var workspace = (ProjectWorkspace)typeof(ProjectSession).GetProperty("Workspace", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(f.Project)!;
-        workspace.Replace(workspace.Project with { LyricStyle = workspace.Project.LyricStyle with { FontSizePx = 0 } });
+        workspace.Replace(workspace.Project with { StyleOverride = (workspace.Project.StyleOverride ?? LyricStyleOverride.Empty) with { FontSizePx = 0 } });
         string path = $"/api/v1/project-sessions/{f.Project.ProjectSessionId}/style?expectedRevision=0&";
         using var invalid = await f.Http.GetAsync(path + "kind=project"); Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
         var detail = (await invalid.Content.ReadFromJsonAsync<BackendErrorResponse>(Json))!; Assert.Equal(BackendErrorCode.CommandRejected, detail.Code); Assert.Equal("InvalidValue", detail.FailureCode); Assert.Equal("style", detail.Field);

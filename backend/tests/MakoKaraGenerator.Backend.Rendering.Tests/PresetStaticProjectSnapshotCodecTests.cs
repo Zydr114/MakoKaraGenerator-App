@@ -186,8 +186,8 @@ public sealed class PresetStaticProjectSnapshotCodecTests
         // Each component alone fits; the complete envelope must fail before rendering.
         var apps = new PresetApplications([ReplaceSnapshot(item, template)]);
         Assert.NotEmpty(Encode(source with { PresetApplications = apps }));
-        Assert.NotEmpty(StaticProjectSnapshotCodec.Encode(source with { LyricStyle = style, PresetApplications = PresetApplications.Empty }));
-        Code("SnapshotSizeExceeded", () => Encode(source with { LyricStyle = style, PresetApplications = apps }));
+        Assert.NotEmpty(StaticProjectSnapshotCodec.Encode(source with { StyleOverride = LyricStyleOverride.FromStyle(style), PresetApplications = PresetApplications.Empty }));
+        Code("SnapshotSizeExceeded", () => Encode(source with { StyleOverride = LyricStyleOverride.FromStyle(style), PresetApplications = apps }));
     }
 
     [Fact]

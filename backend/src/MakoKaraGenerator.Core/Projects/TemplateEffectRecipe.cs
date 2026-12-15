@@ -74,11 +74,11 @@ public sealed record TemplateEffectRecipe
     }
 
     /// <summary>验证并建立歌曲无关的固定配置，供应用投影使用。</summary>
-    public ScriptConfiguration ToConfiguration(EffectPackageContents package)
+    public ScriptConfiguration ToConfiguration(EffectPackageContents package, EffectParameterOverrides? overrides = null)
     {
         ArgumentNullException.ThrowIfNull(package);
         if (package.PackageId != PackageId || package.Revision != Revision) throw new ArgumentException("配方固定包身份不匹配。", nameof(package));
-        return ScriptConfiguration.Create(ConfigurationId ?? RecipeId, Name, package, ExportId, Parameters, Target switch
+        return ScriptConfiguration.Create(ConfigurationId ?? RecipeId, Name, package, ExportId, Parameters.Merge(overrides), Target switch
         { TemplateEffectTarget.Application => ScriptRelativeTarget.Application, TemplateEffectTarget.Line => ScriptRelativeTarget.Line,
             TemplateEffectTarget.TokenFamily => ScriptRelativeTarget.TokenFamily, _ => throw new InvalidOperationException("配方相对目标无效。") },
             ReadScope, BranchInput, FixedSeed, OverlayLayer);

@@ -23,6 +23,19 @@ public static class PresetApplicationsJson
                 writer.WritePropertyName("target"); ProjectEffectsJson.WriteBinding(writer, item.Target);
                 writer.WritePropertyName("snapshot"); StyleTemplateLibrary.WriteDefinition(writer, item.Snapshot);
                 writer.WriteStartObject("branchInputs"); foreach (var pair in item.BranchInputs) writer.WriteString(pair.Key, pair.Value); writer.WriteEndObject();
+                writer.WriteStartObject("recipeOverrides");
+                foreach (var (recipeId, overlay) in item.RecipeOverrides)
+                {
+                    writer.WriteStartObject(recipeId);
+                    if (overlay.Enabled is bool enabled) writer.WriteBoolean("enabled", enabled);
+                    if (overlay.Parameters is { } parameters)
+                    {
+                        writer.WritePropertyName("parameters");
+                        writer.WriteRawValue(parameters.Json);
+                    }
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndObject();
                 writer.WriteStartArray("identities");
                 foreach (var identity in item.Identities)
                 {
@@ -47,12 +60,24 @@ public static class PresetApplicationsJson
         var packages = effects.Packages.ToDictionary(package => (package.PackageId, package.Revision)); List<PresetApplication> items = [];
         foreach (var item in Array(value.GetProperty("items"), "presetApplications.items"))
         {
-            Keys(item, "application", ["id", "enabled", "target", "snapshot", "branchInputs", "identities"], []);
+            Keys(item, "application", ["id", "enabled", "target", "snapshot", "branchInputs", "identities", "recipeOverrides"], []);
             var snapshot = StyleTemplateLibrary.ReadDefinition(item.GetProperty("snapshot"), packages);
             var mappings = item.GetProperty("branchInputs"); if (mappings.ValueKind != JsonValueKind.Object) throw Type("application.branchInputs");
             Dictionary<string, string> inputs = new(StringComparer.Ordinal);
             foreach (var pair in mappings.EnumerateObject())
                 if (!inputs.TryAdd(pair.Name, String(pair.Value, "application.branchInputs." + pair.Name))) throw Type("application.branchInputs");
+            var overrides = item.GetProperty("recipeOverrides");
+            if (overrides.ValueKind != JsonValueKind.Object) throw Type("application.recipeOverrides");
+            Dictionary<string, PresetRecipeOverride> recipes = new(StringComparer.Ordinal);
+            foreach (var pair in overrides.EnumerateObject())
+            {
+                string path = "application.recipeOverrides." + pair.Name;
+                Keys(pair.Value, path, [], ["enabled", "parameters"]);
+                var overlay = new PresetRecipeOverride(
+                    pair.Value.TryGetProperty("enabled", out var enabled) ? StyleTemplateLibrary.ReadBoolean(enabled, path + ".enabled") : null,
+                    pair.Value.TryGetProperty("parameters", out var parameters) ? EffectParameterOverrides.Parse(parameters.GetRawText()) : null);
+                if (!recipes.TryAdd(pair.Name, overlay)) throw Type(path);
+            }
             List<PresetEffectIdentity> identities = [];
             foreach (var identity in Array(item.GetProperty("identities"), "application.identities"))
             {
@@ -62,7 +87,7 @@ public static class PresetApplicationsJson
                     RequiredText(identity, "instanceId", "identity"), seed, StyleTemplateLibrary.ReadBoolean(identity.GetProperty("enabled"), "identity.enabled")));
             }
             items.Add(new(RequiredText(item, "id", "application"), ProjectEffectsJson.ReadBinding(item.GetProperty("target")), snapshot, identities, inputs,
-                StyleTemplateLibrary.ReadBoolean(item.GetProperty("enabled"), "application.enabled")));
+                StyleTemplateLibrary.ReadBoolean(item.GetProperty("enabled"), "application.enabled"), recipes));
         }
         var result = new PresetApplications(items);
         if (result.Items.SelectMany(item => item.Identities).Any(identity => effects.Instances.Any(instance => instance.Id == identity.InstanceId)))

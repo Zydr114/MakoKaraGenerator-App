@@ -42,8 +42,9 @@ public static partial class ProjectValidator
             "lyrics.schemaVersion",
             issues);
         ValidateComposition(project.Composition, context, issues);
-        ValidateStyle(project.LyricStyle, "lyricStyle", issues);
-        ValidateLyrics(project.Lyrics, project.LyricPresentation, project.LyricStyle.FontSizePx, context, issues);
+        float fontSize = project.StyleOverride?.FontSizePx ?? LyricStyle.Default.FontSizePx;
+        ValidateStyleOverride(project.StyleOverride, "styleOverride", false, fontSize, issues);
+        ValidateLyrics(project.Lyrics, project.LyricPresentation, fontSize, context, issues);
         ValidatePresentation(project, issues);
         ValidateEffects(project, issues);
         ValidatePresetApplications(project, issues);
@@ -249,29 +250,6 @@ public static partial class ProjectValidator
         }
     }
 
-    /// <summary>校验一份样式（基线与行级覆盖都要求字号与纵向位置有效）。</summary>
-    private static void ValidateStyle(LyricStyle style, string location, List<ProjectIssue> issues)
-    {
-        if (style.Typography is not { IsValid: true })
-            Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "字体排版参数无效。", location + ".typography");
-        if (style.Ruby is not { IsValid: true })
-            Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "注音布局样式无效：比例必须为有限正数，间距必须为有限非负数。", location + ".ruby");
-        else if (float.IsFinite(style.FontSizePx) && style.FontSizePx > 0f && !style.Ruby.IsValidForFont(style.FontSizePx))
-            Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "注音比例与正文字号组合会导致字号溢出或下溢。", location + ".ruby");
-        ValidateAppearance(style.Unsung, location + ".unsung", issues);
-        ValidateSungAppearance(style.Sung, location + ".sung", issues);
-        if (style.Wipe is not { IsValid: true })
-            Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "扫字样式无效：羽化比例须在 0 到 2 之间，高亮宽度须为正。", location + ".wipe");
-        if (!double.IsFinite(style.VerticalCenterRatio) || style.VerticalCenterRatio is < 0 or > 1)
-            Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "纵向中心比例必须是 0 到 1 之间的有限数。", location + ".verticalCenterRatio");
-        if (!Enum.IsDefined(style.HorizontalAlignment))
-            Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "水平对齐方式无效。", location + ".horizontalAlignment");
-        if (!float.IsFinite(style.Opacity) || style.Opacity is < 0 or > 1)
-            Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "不透明度必须是 0 到 1 之间的有限数。", location + ".opacity");
-        if (!float.IsFinite(style.Scale) || style.Scale <= 0)
-            Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "缩放必须是正的有限数。", location + ".scale");
-    }
-
     /// <summary>
     /// 校验一份样式覆盖。
     /// </summary>
@@ -418,48 +396,6 @@ public static partial class ProjectValidator
                 + "整行只整形一次，逐元素改字号/字体/位置/缩放会改变整行度量。",
                 location);
         }
-    }
-
-    private static void ValidateAppearance(TextAppearance appearance, string location, List<ProjectIssue> issues)
-    {
-        ValidateFill(appearance.Fill, location + ".fill", issues);
-        ValidateStrokes(appearance.Strokes, location + ".strokes", issues);
-        if (appearance.Shadow is { } shadow)
-        {
-            if (!shadow.IsValid)
-                Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "阴影描述无效。", location + ".shadow");
-            else
-                ValidateGradientSupport(shadow.Gradient, location + ".shadow.gradient", issues);
-        }
-        if (appearance.Glow is { IsValid: false })
-            Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "辉光描述无效。", location + ".glow");
-    }
-
-    private static void ValidateSungAppearance(SungAppearance appearance, string location, List<ProjectIssue> issues)
-    {
-        ValidateFill(appearance.Fill, location + ".fill", issues);
-        if (!appearance.Strokes.FollowsUnsung)
-        {
-            if (appearance.Strokes.Value is { } strokes) ValidateStrokes(strokes, location + ".strokes", issues);
-            else Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "已唱描边不能为空。", location + ".strokes");
-        }
-        if (appearance.Shadow is { FollowsUnsung: false, Value: { } sungShadow })
-        {
-            if (!sungShadow.IsValid)
-                Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "阴影描述无效。", location + ".shadow");
-            else
-                ValidateGradientSupport(sungShadow.Gradient, location + ".shadow.gradient", issues);
-        }
-        if (appearance.Glow is { FollowsUnsung: false, Value.IsValid: false })
-            Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "辉光描述无效。", location + ".glow");
-    }
-
-    private static void ValidateFill(FillSpec fill, string location, List<ProjectIssue> issues)
-    {
-        if (fill is not { IsValid: true })
-            Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "填充无效。", location);
-        else
-            ValidateGradientSupport(fill.Gradient, location + ".gradient", issues);
     }
 
     private static void ValidateStrokes(StrokeLayers strokes, string location, List<ProjectIssue> issues)

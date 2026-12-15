@@ -37,6 +37,18 @@ public sealed class EffectParameterOverrides : IEquatable<EffectParameterOverrid
         { writer.WriteStartArray(); foreach (var item in value.EnumerateArray()) WriteCanonical(writer, item); writer.WriteEndArray(); }
         else value.WriteTo(writer);
     }
+    internal Dictionary<string, JsonElement> ToDictionary() =>
+        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(Json)!;
+
+    internal EffectParameterOverrides Merge(EffectParameterOverrides? patch)
+    {
+        if (patch is null || patch.Equals(Empty)) return this;
+        if (Equals(Empty)) return patch;
+        var values = ToDictionary();
+        foreach (var pair in patch.ToDictionary()) values[pair.Key] = pair.Value;
+        return Parse(JsonSerializer.Serialize(values));
+    }
+
     /// <summary>返回独立编码，供唯一包参数解析器读取。</summary>
     public ReadOnlyMemory<byte> Encode() => Encoding.UTF8.GetBytes(Json);
     /// <summary>内容相等。</summary>

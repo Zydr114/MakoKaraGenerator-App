@@ -18,7 +18,7 @@ public sealed class ProjectEffectsRuntimeTests
         return Project.Create("重新打开后实际执行", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 1_000_000),
             LyricsDocument.Create([LyricLine.Create("row", "歌", new(0, 1_000_000), TimingStatus.Edited,
                 [LyricToken.Create("token", "歌", new(0, 900_000), TimingStatus.Edited)]) with { RubyAnnotations = [RubyAnnotation.Create("ruby", "token", "か")] }]),
-            lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64 }) with
+            styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64 }) with
         {
             Effects = new([package], [new() { Id = "fx:saved", Name = "源包放大", PackageId = package.PackageId, Revision = package.Revision, ExportId = "scale",
                 Binding = new(ProjectEffectBindingKind.Tokens, ids: ["token"]), Seed = ulong.MaxValue, Subscription = new("project"), Parameters = EffectParameterOverrides.Parse("{\"peak\":2.25}") }]),

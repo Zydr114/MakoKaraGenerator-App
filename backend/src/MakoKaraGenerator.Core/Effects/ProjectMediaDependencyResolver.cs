@@ -16,23 +16,23 @@ public static class ProjectMediaDependencyResolver
     public static ProjectMediaDependencyPlan Resolve(Project project, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(project);
-        return Resolve(PresetApplicationsProjection.Effects(project), project.LyricStyle, project.Lyrics, project.LyricPresentation, project.PresetApplications, cancellationToken);
+        return Resolve(PresetApplicationsProjection.Effects(project), project.StyleOverride, project.Lyrics, project.LyricPresentation, project.PresetApplications, cancellationToken);
     }
 
     /// <summary>Resolves fixed snapshot source values without a dependency on Rendering or a runtime binding.</summary>
     /// <param name="effects">Exact byte closures and persistent instance order.</param>
-    /// <param name="style">The complete source style.</param>
+    /// <param name="styleOverride">The project style override.</param>
     /// <param name="lyrics">All source lyrics, including currently invisible objects.</param>
     /// <param name="presentation">All source presentation nodes.</param>
     /// <param name="applications">All fixed preset application source snapshots.</param>
     /// <param name="cancellationToken">Cancels reading and identity encoding.</param>
     /// <returns>The immutable query directory and fixed dependency identities.</returns>
-    public static ProjectMediaDependencyPlan Resolve(ProjectEffects effects, LyricStyle style, LyricsDocument lyrics,
+    public static ProjectMediaDependencyPlan Resolve(ProjectEffects effects, LyricStyleOverride? styleOverride, LyricsDocument lyrics,
         LyricPresentationDefinition presentation, PresetApplications applications, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(effects); ArgumentNullException.ThrowIfNull(applications);
         cancellationToken.ThrowIfCancellationRequested();
-        var sources = SourceMaterialCatalog.CollectForRuntime(style, lyrics, presentation, applications);
+        var sources = SourceMaterialCatalog.CollectForRuntime(styleOverride, lyrics, presentation, applications);
         Dictionary<(string, string), EffectPackageMediaQueryCatalog> catalogs = [];
         var owners = ImmutableArray.CreateBuilder<ProjectMediaDependencyOwner>();
         var dependencies = ImmutableArray.CreateBuilder<ProjectMediaDependency>(); SortedSet<long> windows = [];

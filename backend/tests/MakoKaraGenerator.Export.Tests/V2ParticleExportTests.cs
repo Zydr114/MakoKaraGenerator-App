@@ -95,8 +95,8 @@ public sealed class V2ParticleExportTests
             [LyricToken.Create("a", "A", new(0, 400_000), TimingStatus.Edited),
                 LyricToken.Create("b", "B", new(400_000, 800_000), TimingStatus.Edited)]);
         var project = Project.Create("M08 finite export", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 800_000),
-            LyricsDocument.Create([row]), lyricStyle: LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 40,
-                SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null });
+            LyricsDocument.Create([row]), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 40,
+                SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null }));
         project = project with { Effects = new([package], [new()
         {
             Id = "particles", Name = "particles", PackageId = package.PackageId, Revision = package.Revision,

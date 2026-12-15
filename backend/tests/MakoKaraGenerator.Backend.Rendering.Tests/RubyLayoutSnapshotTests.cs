@@ -20,7 +20,7 @@ public sealed class RubyLayoutSnapshotTests
         }) };
         source = source with
         {
-            LyricStyle = source.LyricStyle with { Ruby = new() { RelativeScale = .6, GapPx = 8 } },
+            StyleOverride = LyricStyleOverride.FromStyle(source.LyricStyle with { Ruby = new() { RelativeScale = .6, GapPx = 8 } }),
             Lyrics = source.Lyrics.ReplaceBranch(branch with { Lines = branch.Lines.SetItem(0, line) }),
         };
 

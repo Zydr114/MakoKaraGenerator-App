@@ -43,8 +43,8 @@ internal sealed class ProjectFileDto
 
     public CompositionDto? Composition { get; set; }
 
-    /// <summary>歌词样式基线（schema v2 起）。</summary>
-    public LyricStyleDto? LyricStyle { get; set; }
+    /// <summary>工程层稀疏样式覆写（schema v37 起）。</summary>
+    public LyricStyleOverrideDto? StyleOverride { get; set; }
 
     /// <summary>基线样式来自哪个预设（schema v2 起）。仅作来源信息。</summary>
     public string? LyricStylePresetId { get; set; }
@@ -472,6 +472,7 @@ internal sealed class LyricPresentationDto
 }
 internal sealed class SceneContainerDto
 {
+    public LyricStyleOverrideDto? StyleOverride { get; set; }
     public string? Id { get; set; }
     public string? Name { get; set; }
     public string? ParentId { get; set; }
@@ -503,6 +504,7 @@ internal sealed class LyricDisplayProgramDto
 }
 internal sealed class LyricDisplayClipDto
 {
+    public LyricStyleOverrideDto? StyleOverride { get; set; }
     public string? Id { get; set; }
     public string? Name { get; set; }
     public List<string>? LineIds { get; set; }

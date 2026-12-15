@@ -123,7 +123,7 @@ public sealed class BasicStyleClipTests
         Assert.True(result.Accepted, result.Error?.ToString()); var model = result.Response!;
         Assert.Equal("scheduledSlot", model.Context.ContextKind); Assert.Equal(slot, model.Context.NodeId);
         Assert.Equal("clip/style", model.Context.ClipId); Assert.False(model.FinalPixelAppearance);
-        var expected = new PresetStyleResolver(source.LyricStyle, source.Lyrics, source.PresetApplications)
+        var expected = new PresetStyleResolver(source.StyleOverride, source.Lyrics, source.PresetApplications, source.LyricPresentation)
             .ResolveLyrics("line/1", "token/1", "clip/style", model.Context.NodePath);
         Assert.Equal(expected.Style.Opacity, model.Style.Opacity); Assert.Equal(45, model.Style.Typography.FontSizePx);
         var snapshot = ProjectSnapshot.FromProject(source);

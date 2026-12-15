@@ -32,7 +32,7 @@ public sealed class MediaRuntimeSnapshotCodecRejectionTests
             Hash('a'), Hash('b'), default);
         var profile = new MediaProfileBundle(raw.Presentation, raw.DecoderPipeline, raw.Color, raw.Statistics,
             raw.Quantization, raw.Codec, raw.Query, raw.Gpu, raw.DecoderIdentity, raw.ColorInterpretation, writer.ComputeProfileDigest(raw));
-        var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.LyricStyle, snapshot.Lyrics,
+        var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.StyleOverride, snapshot.Lyrics,
             snapshot.LyricPresentation, snapshot.PresetApplications);
         var context = MediaInputContext.Create(profile, MediaMapping.CreateSolid(snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight),
             plan.QueryCatalogDigest, plan.FixedDependencyDigest);

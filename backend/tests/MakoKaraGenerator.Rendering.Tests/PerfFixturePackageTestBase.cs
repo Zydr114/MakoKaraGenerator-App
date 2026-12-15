@@ -44,7 +44,7 @@ public abstract class PerfFixturePackageTestBase
         project = project with
         {
             Background = backgroundSource,
-            LyricStyle = project.LyricStyle with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } },
+            StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } }),
         };
         var compiled = await Compile(project);
         var snapshot = ProjectSnapshot.FromProject(project);
@@ -104,8 +104,8 @@ public abstract class PerfFixturePackageTestBase
         var line = LyricLine.Create("line", "AB", new(0, 602_000_000), TimingStatus.Edited,
             [LyricToken.Create("token", "AB", new(0, 602_000_000), TimingStatus.Edited)]);
         return Project.Create("Perf fixture", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 603_000_000),
-            LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 64,
-                SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null })
+            LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 64,
+                SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null }))
             with { Effects = new([package], instances) };
     }
 

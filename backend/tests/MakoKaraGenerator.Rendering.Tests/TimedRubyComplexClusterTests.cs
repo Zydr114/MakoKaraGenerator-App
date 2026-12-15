@@ -1,4 +1,5 @@
 using MakoKaraGenerator.Core.Lyrics;
+using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Text;
 
@@ -29,10 +30,10 @@ public sealed class TimedRubyComplexClusterTests
         var split = TimedRubyFixture.Create([
             RubyTextSegment.Create("first", first, new(100_000, 300_000), TimingStatus.Imported),
             RubyTextSegment.Create("rest", rest, new(700_000, 900_000), TimingStatus.Imported)]);
-        split = split with { LyricStyle = split.LyricStyle with { FontFamilyName = family } };
+        split = split with { StyleOverride = (split.StyleOverride ?? LyricStyleOverride.Empty) with { FontFamilyName = family } };
         var whole = TimedRubyFixture.Create([
             RubyTextSegment.Create("whole", first + rest, new(100_000, 300_000), TimingStatus.Imported)]);
-        whole = whole with { LyricStyle = whole.LyricStyle with { FontFamilyName = family } };
+        whole = whole with { StyleOverride = (whole.StyleOverride ?? LyricStyleOverride.Empty) with { FontFamilyName = family } };
         using SkiaRenderPipeline pipeline = new();
         byte[]? firstVisit = null;
         foreach (long time in new long[] { 0, 150_000, 200_000, 500_000, 800_000, 200_000 })

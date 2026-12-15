@@ -105,8 +105,7 @@ public sealed class V2RandomAndAudioInputTests
 
         byte green = (byte)Math.Round(features.GetAt(500_000).Values!.Value.BassLevel * 255);
         Assert.True(green > 26, "低频值太小，无法与底色区分。");
-        var plain = ProjectSnapshot.FromProject(project with { LyricStyle = project.LyricStyle with
-            { UnsungColor = new(26, green, 26), SungColor = new(26, green, 26) } });
+        var plain = ProjectSnapshot.FromProject(project with { StyleOverride = (project.StyleOverride ?? LyricStyleOverride.Empty) with { UnsungColor = new(26, green, 26), SungColor = new(26, green, 26) } });
         using SkiaRenderPipeline renderer = new();
         using var actual = renderer.Render(RenderRequest.At(snapshot, 500_000) with { PreparedFrame = middle, TransparentBackground = true });
         using var expected = renderer.Render(RenderRequest.At(plain, 500_000) with { TransparentBackground = true });
@@ -118,8 +117,8 @@ public sealed class V2RandomAndAudioInputTests
     private static Project TextProject() => Project.Create("v2 随机与音频", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 1_400_000),
         LyricsDocument.Create([LyricLine.Create("line", "AB", new(0, 1_400_000), TimingStatus.Edited,
             [LyricToken.Create("token", "AB", new(0, 1_400_000), TimingStatus.Edited)])]),
-        lyricStyle: LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 50, SungColor = RgbaColor.White,
-            UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null });
+        styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 50, SungColor = RgbaColor.White,
+            UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null }));
 
     private static ProjectSnapshot Snapshot(Project project, string mode, string id, ulong seed)
     {

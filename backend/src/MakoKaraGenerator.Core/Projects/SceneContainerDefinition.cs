@@ -14,6 +14,8 @@ public enum LyricContainerLayoutKind
 /// <summary>唯一持久化的通用容器节点；纯组可以没有内部歌词布局。</summary>
 public sealed record SceneContainerDefinition
 {
+    /// <summary>容器内的歌词样式覆写。</summary>
+    public LyricStyleOverride? StyleOverride { get; init; }
     /// <summary>稳定节点身份。</summary>
     public required string Id { get; init; }
     /// <summary>用户名称；未命名不改变稳定身份。</summary>
@@ -58,6 +60,8 @@ public sealed record LyricContainerLayout
 /// <summary>通用显示片段；区间读取连续首末源成员的行时间。</summary>
 public sealed record LyricDisplayClip
 {
+    /// <summary>片段内的歌词样式覆写。</summary>
+    public LyricStyleOverride? StyleOverride { get; init; }
     /// <summary>稳定片段 ID。</summary>
     public required string Id { get; init; }
     /// <summary>用户片段名称。</summary>
@@ -70,11 +74,11 @@ public sealed record LyricDisplayClip
     public LyricClipScheduleContext? ScheduleContext { get; init; }
     /// <summary>比较成员内容，避免数组引用导致无变化修改。</summary>
     public bool Equals(LyricDisplayClip? other) => other is not null && Id == other.Id && Name == other.Name
-        && ContainerId == other.ContainerId && LineIds.SequenceEqual(other.LineIds) && ScheduleContext == other.ScheduleContext;
+        && ContainerId == other.ContainerId && LineIds.SequenceEqual(other.LineIds) && ScheduleContext == other.ScheduleContext && StyleOverride == other.StyleOverride;
     /// <inheritdoc/>
     public override int GetHashCode()
     {
-        HashCode hash = new(); hash.Add(Id); hash.Add(Name); hash.Add(ContainerId);
+        HashCode hash = new(); hash.Add(Id); hash.Add(Name); hash.Add(ContainerId); hash.Add(StyleOverride);
         foreach (string id in LineIds) hash.Add(id); hash.Add(ScheduleContext); return hash.ToHashCode();
     }
 }

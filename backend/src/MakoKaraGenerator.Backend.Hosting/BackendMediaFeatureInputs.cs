@@ -26,7 +26,7 @@ internal static class BackendMediaFeatureInputs
         ProjectMediaDependencyPlan plan;
         try
         {
-            plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.LyricStyle, snapshot.Lyrics,
+            plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.StyleOverride, snapshot.Lyrics,
                 snapshot.LyricPresentation, snapshot.PresetApplications, token);
         }
         catch (Exception error) when (error is ProjectMediaDependencyException or EffectPackageException)

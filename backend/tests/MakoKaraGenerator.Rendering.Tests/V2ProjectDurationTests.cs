@@ -71,8 +71,8 @@ public sealed class V2ProjectDurationTests
         var line = LyricLine.Create("line", "AB", new(0, 100_000), TimingStatus.Edited,
             [LyricToken.Create("word", "AB", new(0, 100_000), TimingStatus.Edited)]);
         var project = Project.Create("v2 duration", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: durationUs),
-            LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 56,
-                Stroke = null, Shadow = null, Glow = null });
+            LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 56,
+                Stroke = null, Shadow = null, Glow = null }));
         return ProjectSnapshot.FromProject(project) with { EffectInputsFingerprint = Fingerprint };
     }
 }

@@ -41,7 +41,7 @@ public sealed partial class ProjectSession
         out LyricStyleOverride? lineStyle, out LyricStyleOverride? tokenStyle, out LyricStyleOverride? own)
     {
         branchStyle = lineStyle = tokenStyle = own = null;
-        if (target.Kind == StyleEditTargetKind.Project) return true;
+        if (target.Kind == StyleEditTargetKind.Project) { own = project.StyleOverride; return true; }
         LyricBranch? branch = project.Lyrics.Branches.FirstOrDefault(b => b.Id == target.BranchId);
         if (branch is null) return false;
         branchStyle = own = branch.StyleOverride;

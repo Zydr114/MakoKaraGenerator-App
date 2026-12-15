@@ -35,7 +35,7 @@ public sealed class LeadInPersistenceTests
         Assert.True(LeadInEditor.TrySetLeadIn(project, program.Id, cue, out project, out report), report.ToSummary());
         ProjectStore.Save(project, directory.Path);
         var json = JsonNode.Parse(File.ReadAllText(Path.Combine(directory.Path, ProjectJson.ProjectFileName)))!;
-        Assert.Equal(36, json["schemaVersion"]!.GetValue<int>());
+        Assert.Equal(37, json["schemaVersion"]!.GetValue<int>());
         var saved = json["lyricPresentation"]!["programs"]![0]!;
         Assert.Equal("CustomSvg", saved["leadInStyle"]!["shape"]!["kind"]!.GetValue<string>());
         Assert.Null(saved["leadIns"]![0]!["styleOverride"]);
@@ -54,11 +54,11 @@ public sealed class LeadInPersistenceTests
     [InlineData(35, "node", "attachment")]
     [InlineData(35, "cue", "indicatorContainerId")]
     [InlineData(35, "generation", "indicatorContainerId")]
-    [InlineData(36, "node", "content")]
-    [InlineData(36, "node", "attachment")]
-    [InlineData(36, "cue", "indicatorContainerId")]
-    [InlineData(36, "generation", "indicatorContainerId")]
-    [InlineData(36, "shape", "barMinHeightRatio")]
+    [InlineData(37, "node", "content")]
+    [InlineData(37, "node", "attachment")]
+    [InlineData(37, "cue", "indicatorContainerId")]
+    [InlineData(37, "generation", "indicatorContainerId")]
+    [InlineData(37, "shape", "barMinHeightRatio")]
     public void 已废弃成员严格拒绝且保留磁盘数据(int version, string owner, string field)
     {
         using TemporaryDirectory directory = new();

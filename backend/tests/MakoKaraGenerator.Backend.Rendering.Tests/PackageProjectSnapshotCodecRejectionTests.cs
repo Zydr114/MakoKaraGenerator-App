@@ -257,15 +257,15 @@ public sealed class PackageProjectSnapshotCodecRejectionTests
         source = PackageSnapshotContractFixture.Fingerprint(source with
         {
             Effects = new([package]),
-            LyricStyle = source.LyricStyle with { UnsungFill = new() { Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink") } },
+            StyleOverride = LyricStyleOverride.FromStyle(source.LyricStyle with { UnsungFill = new() { Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink") } }),
         });
         byte[] valid = PackageProjectSnapshotCodec.Encode(source);
         JsonObject wire = JsonNode.Parse(valid)!.AsObject();
-        JsonObject material = wire["snapshot"]!["lyricStyle"]!["unsung"]!["fill"]!["material"]!.AsObject();
+        JsonObject material = wire["snapshot"]!["styleOverride"]!["unsung"]!["fill"]!["value"]!["material"]!["value"]!.AsObject();
         Assert.True(material.Remove(field));
         Reject(wire);
         wire = JsonNode.Parse(valid)!.AsObject();
-        wire["snapshot"]!["lyricStyle"]!["unsung"]!["fill"]!["material"]!["extra"] = true;
+        wire["snapshot"]!["styleOverride"]!["unsung"]!["fill"]!["value"]!["material"]!["value"]!["extra"] = true;
         Reject(wire);
     }
 
@@ -297,7 +297,7 @@ public sealed class PackageProjectSnapshotCodecRejectionTests
         RejectBytes(Encoding.UTF8.GetBytes(values));
         ProjectSnapshot source = PackageSnapshotContractFixture.Create();
         Reject(source with { Name = new string('A', PackageProjectSnapshotCodec.MaximumBytes + 1) });
-        Reject(source with { LyricStyle = source.LyricStyle with { Scale = float.NaN } });
+        Reject(source with { StyleOverride = (source.StyleOverride ?? LyricStyleOverride.Empty) with { Scale = float.NaN } });
         Reject(source with { Lyrics = LyricsDocument.Create([LyricLine.Create("many", new string('A', 30_000), tokens:
             Enumerable.Range(0, 30_000).Select(index => LyricToken.Create("t" + index, "A")).ToArray())]) });
     }

@@ -23,7 +23,7 @@ public sealed class MixedPackageExportProjectStorageTests : MixedPackageExportTe
         var project = Project.Create("持久包成片", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 700_000),
             LyricsDocument.Create([LyricLine.Create("row", "歌词", new(0, 700_000), TimingStatus.Edited,
                 [LyricToken.Create("token", "歌词", new(0, 700_000), TimingStatus.Edited)])]),
-            lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 40, Stroke = null, Shadow = null }) with
+            styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 40, Stroke = null, Shadow = null }) with
         { Effects = new([contents], [new() { Id = "fx:persistent", Name = "混合图", PackageId = contents.PackageId, Revision = contents.Revision, ExportId = "controller", Seed = ulong.MaxValue }]) };
         string directory = temp.FilePath("project.mkgproj"); ProjectStore.Save(project, directory);
         var restored = ProjectStore.Load(directory).Project!; Assert.Equal(project.Effects, restored.Effects);

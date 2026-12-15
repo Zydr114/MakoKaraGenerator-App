@@ -63,7 +63,7 @@ public sealed class ProjectRenderSessionLifetimeTests
         var line = LyricLine.Create("row", "歌词", new(0, 700_000), TimingStatus.Edited,
             [LyricToken.Create("token", "歌词", new(0, 700_000), TimingStatus.Edited)]);
         var project = Project.Create("独立正式宿主", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 700_000),
-            LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 40, Stroke = null, Shadow = null });
+            LyricsDocument.Create([line]), styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 40, Stroke = null, Shadow = null });
         return ProjectSnapshot.FromProject(project);
     }
 

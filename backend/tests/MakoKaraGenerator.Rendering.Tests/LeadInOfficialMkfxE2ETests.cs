@@ -231,7 +231,7 @@ public sealed class LeadInOfficialMkfxE2ETests
         if (package is null) return;
         var style = LeadInStyleSpec.VolumeBars with { Effects = new() { SyncSingingEmphasis = true } };
         var snapshot = WithController(CreateProject(style), package, "adaptive-chrome-foil");
-        var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.LyricStyle, snapshot.Lyrics,
+        var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.StyleOverride, snapshot.Lyrics,
             snapshot.LyricPresentation, snapshot.PresetApplications);
         var input = Assert.IsType<MediaFeatureInput.NoMedia>(ProjectRuntimeMediaOutputs.TransparentNoMedia(snapshot));
         snapshot = snapshot with { MediaFeatureInput = input };
@@ -307,7 +307,7 @@ public sealed class LeadInOfficialMkfxE2ETests
         var second = Line("second", "昨日のこと", FirstLineEndUs, 12_000_000);
         var project = Project.Create("Reference karaoke co-display",
             Composition.Create(Width, Height, FrameRate.Fps30, RgbaColor.Black, 12_000_000),
-            LyricsDocument.Create([first, second]), lyricStyle: LyricStyle.Default with
+            LyricsDocument.Create([first, second]), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with
             {
                 FontFamilyName = "Noto Sans CJK JP",
                 FontSizePx = 56,
@@ -316,7 +316,7 @@ public sealed class LeadInOfficialMkfxE2ETests
                 Stroke = StrokeSpec.Create(Stroke, 4),
                 Shadow = null,
                 Glow = null,
-            });
+            }));
         project = PresentationEditor.SetBranch(project, new()
         {
             BranchId = "primary",

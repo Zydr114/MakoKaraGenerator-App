@@ -37,7 +37,7 @@ internal static partial class ProjectDtoMapper
             SchemaVersion = project.SchemaVersion,
             Name = project.Name,
             Composition = ToDto(project.Composition),
-            LyricStyle = ToDto(project.LyricStyle),
+            StyleOverride = ToDto(project.StyleOverride),
             LyricStylePresetId = project.LyricStylePresetId,
             AudioPath = project.AudioPath,
             Background = ToDto(project.Background),

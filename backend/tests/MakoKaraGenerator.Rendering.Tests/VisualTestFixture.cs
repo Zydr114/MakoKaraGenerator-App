@@ -185,7 +185,7 @@ internal static class VisualTestFixture
             with { RubyAnnotations = [RubyAnnotation.Create("ruby", "a", "た")] };
         var project = Project.Create("visual", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 100_000), LyricsDocument.Create([line]));
         var tree = project.LyricPresentation; var root = tree.FindNode(tree.FindProgram(project.Lyrics.PrimaryBranch!.Id)!.RootContainerId)!;
-        project = project with { LyricStyle = project.LyricStyle with { SungColor = new(255, 255, 255), UnsungColor = new(255, 255, 255), Opacity = 1 },
+        project = project with { StyleOverride = (project.StyleOverride ?? LyricStyleOverride.Empty) with { SungColor = new(255, 255, 255), UnsungColor = new(255, 255, 255), Opacity = 1 },
             LyricPresentation = tree with { Nodes = tree.Nodes.Replace(root, root with
                 { Placement = ScenePlacement.Create(new(.5, .5), rotationDegrees: 12, scale: .9) }) } };
         return ProjectSnapshot.FromProject(project) with { EffectInputsFingerprint = Fingerprint };

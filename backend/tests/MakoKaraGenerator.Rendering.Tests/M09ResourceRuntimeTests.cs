@@ -51,7 +51,7 @@ public sealed class M09ResourceRuntimeTests
             Assert.All(shaped.DrawUnits, unit => Assert.Equal(FontFamily, unit.FamilyName));
         }
         var project = TextProject() with { Effects = new([package], []),
-            LyricStyle = TextProject().LyricStyle with { FontFamilyName = FontFamily } };
+            StyleOverride = LyricStyleOverride.FromStyle(TextProject().LyricStyle with { FontFamilyName = FontFamily }) };
         var snapshot = ProjectSnapshot.FromProject(project);
         var factory = Factory(temp, videos, backend);
         await using var session = await factory.CreateAsync(snapshot);
@@ -182,8 +182,8 @@ public sealed class M09ResourceRuntimeTests
             [LyricToken.Create("token", "歌词", new(0, 5_000_000), TimingStatus.Edited)]) with
             { RubyAnnotations = [RubyAnnotation.Create("ruby", "token", "かし")] };
         return Project.Create("M09 fixed resources", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 5_000_000),
-            LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 40,
-                SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null, Opacity = 1 });
+            LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 40,
+                SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null, Opacity = 1 }));
     }
 
     private static ProjectRenderSessionFactory Factory(TemporaryDirectory temp, IVideoFrameProvider videos, string backend)
@@ -202,8 +202,8 @@ public sealed class M09ResourceRuntimeTests
         var project = TextProject();
         var spec = new MaterialSpec.PackageMaterial(material.PackageId, material.Revision, "ink", EffectParameterOverrides.Parse("{\"amount\":1}"));
         return ProjectSnapshot.FromProject(project with { Background = BackgroundSource.ForImage(media, BackgroundFit.Cover),
-            Effects = new([material, overlay], [Instance(overlay)]), LyricStyle = project.LyricStyle with
-            { UnsungFill = new() { Material = spec }, SungFill = new() { Material = spec } } });
+            Effects = new([material, overlay], [Instance(overlay)]), StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with
+            { UnsungFill = new() { Material = spec }, SungFill = new() { Material = spec } }) });
     }
 
     private static EffectPackageContents BackgroundMaterial(bool media)

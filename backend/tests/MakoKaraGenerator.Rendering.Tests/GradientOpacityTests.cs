@@ -23,11 +23,11 @@ public sealed class GradientOpacityTests
         var style = geometry with { Opacity = .65f, Stroke = geometry.Stroke! with { Gradient = gradient } };
         var line = LyricLine.Create("row", "歌", new(0, 5_000_000), TimingStatus.Edited,
             [LyricToken.Create("word", "歌", new(1_000_000, 3_000_000), TimingStatus.Edited)]);
-        var project = Project.Create("split alpha", Composition.Create(640, 360, Core.Time.FrameRate.Fps30), LyricsDocument.Create([line]), lyricStyle: geometry);
+        var project = Project.Create("split alpha", Composition.Create(640, 360, Core.Time.FrameRate.Fps30), LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(geometry));
         using var renderer = new SkiaRenderPipeline();
         var output = new RenderTarget { PixelWidth = width, PixelHeight = height };
         using var reference = Capture(ProjectSnapshot.FromProject(project));
-        using var actual = Capture(ProjectSnapshot.FromProject(project with { LyricStyle = style }));
+        using var actual = Capture(ProjectSnapshot.FromProject(project with { StyleOverride = LyricStyleOverride.FromStyle(style) }));
         byte[] mask = SkiaTestReadback.Pixels(reference.Surface.Image), pixels = SkiaTestReadback.Pixels(actual.Surface.Image);
         int checkedPixels = 0;
         for (int i = 3; i < mask.Length; i += 4)
@@ -74,14 +74,14 @@ public sealed class GradientOpacityTests
             [LyricToken.Create("word", "歌", new(1_000_000, 3_000_000), TimingStatus.Edited)]) with
             { RubyAnnotations = [RubyAnnotation.Create("ruby", "word", "か")] };
         var snapshot = ProjectSnapshot.FromProject(Project.Create("gradient alpha", Composition.Create(640, 360, Core.Time.FrameRate.Fps30),
-            LyricsDocument.Create([line]), lyricStyle: geometry));
+            LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(geometry)));
         using SkiaRenderPipeline renderer = new();
         var request = RenderRequest.At(snapshot, 2_000_000) with { TransparentBackground = true };
         var target = new SceneCaptureTarget.Token(renderer.GetSceneFrame(snapshot, request.TimeUs).TokenGeometries.Single().WithRuby);
         var part = stroke ? (ruby ? SceneColorPart.RubyStroke : SceneColorPart.BaseStroke)
             : (ruby ? SceneColorPart.RubyFill : SceneColorPart.BaseFill);
         using var reference = renderer.CaptureSceneColorPart(request, target, part, new(0,0,640,360), GraphExecutionBudget.Default);
-        using var actual = renderer.CaptureSceneColorPart(request with { Project = snapshot with { LyricStyle = style } },
+        using var actual = renderer.CaptureSceneColorPart(request with { Project = snapshot with { StyleOverride = LyricStyleOverride.FromStyle(style) } },
             target, part, new(0,0,640,360), GraphExecutionBudget.Default);
         using var referenceBitmap = SKBitmap.FromImage(reference.Surface.Image);
         using var actualBitmap = SKBitmap.FromImage(actual.Surface.Image);

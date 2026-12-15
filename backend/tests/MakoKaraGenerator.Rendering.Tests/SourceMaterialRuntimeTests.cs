@@ -43,7 +43,7 @@ public sealed class SourceMaterialRuntimeTests
         var material = new MaterialSpec.PackageMaterial(contents.PackageId, contents.Revision, "ink", EffectParameterOverrides.Parse("{\"amount\":0.5}"));
         var style = project.LyricStyle with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material },
             Stroke = new() { Material = material, WidthPx = 4, Join = StrokeJoin.Bevel }, Shadow = null, Opacity = .65f };
-        return project with { Effects = new([contents], []), LyricStyle = style };
+        return project with { Effects = new([contents], []), StyleOverride = LyricStyleOverride.FromStyle(style) };
     }
     internal static Task<CompiledProjectEffects> Compile(Project project) => CompiledProjectEffects.CompileAsync(project,
         new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0")), new PackageImageValidator(), new PackageShaderValidator(), new PackageImageGraphValidator(), new PackageMaterialValidator());
@@ -90,7 +90,7 @@ public sealed class SourceMaterialRuntimeTests
         var plain = SourceProject(writerContents);
         var plainStyle = plain.LyricStyle with { UnsungFill = new() { Color = RgbaColor.White }, SungFill = new() { Color = RgbaColor.White },
             Stroke = new() { Color = RgbaColor.White, WidthPx = 4, Join = StrokeJoin.Bevel } };
-        plain = plain with { LyricStyle = plainStyle, Effects = new([writerContents], [new() { Id = "real-writer", Name = "作者", PackageId = writerContents.PackageId,
+        plain = plain with { StyleOverride = LyricStyleOverride.FromStyle(plainStyle), Effects = new([writerContents], [new() { Id = "real-writer", Name = "作者", PackageId = writerContents.PackageId,
             Revision = writerContents.Revision, ExportId = "controller" }]) };
         var written = await Compile(plain); var writtenPackage = Assert.Single(written.Packages); var writtenSnapshot = ProjectSnapshot.FromProject(plain);
         await using var writtenSession = await written.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(writtenSnapshot);
@@ -173,7 +173,7 @@ public sealed class SourceMaterialRuntimeTests
         using var missing = new SkiaRenderPipeline();
         var error = Assert.Throws<SourceMaterialFailureException>(() => { using var unexpected = missing.Render(RenderRequest.At(snapshot, prepared.TimeUs) with { PreparedFrame = prepared, TransparentBackground = true }); });
         Assert.Equal("MaterialResourcesRequired", error.Code); Assert.IsType<PreparedMaterialOwner.Source>(error.Owner); Assert.Contains("源材质", error.Message);
-        var changed = project with { LyricStyle = project.LyricStyle with { SungFill = new() { Color = RgbaColor.White } } };
+        var changed = project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { SungFill = new() { Color = RgbaColor.White } }) };
         Assert.Equal("EffectInputsMismatch", (await Assert.ThrowsAsync<PreparedFrameException>(async () => await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(ProjectSnapshot.FromProject(changed)))).Code);
     }
 
@@ -183,8 +183,8 @@ public sealed class SourceMaterialRuntimeTests
     {
         var project = SourceProject(MixedEffectPackageFixture.Contents(pure: true));
         var stroke = project.LyricStyle.Stroke!;
-        Project Sung(StrokeSpec sung) => project with { LyricStyle = project.LyricStyle with
-            { Sung = project.LyricStyle.Sung with { Strokes = Followable.Set(StrokeLayers.FromStroke(sung)) } } };
+        Project Sung(StrokeSpec sung) => project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with
+            { Sung = project.LyricStyle.Sung with { Strokes = Followable.Set(StrokeLayers.FromStroke(sung)) } }) };
         var same = await Prepare(Sung(stroke with { WidthPx = 8 }));
         Assert.Contains(same, binding => binding.Slot == PreparedMaterialSlot.SungStroke
             && ((PreparedMaterialOwner.Source)binding.Owner).Reference.Path.EndsWith(".sung.strokes.0.material", StringComparison.Ordinal));
@@ -201,7 +201,7 @@ public sealed class SourceMaterialRuntimeTests
     }
 
     [Theory]
-    [InlineData("uniform")] [InlineData("reset")] [InlineData("alpha")]
+    [InlineData("uniform")] [InlineData("reset")] [InlineData("alpha")] [InlineData("node")]
     public async Task 真实作者读取包基线并按材质操作顺序接管来源(string operation)
     {
         string action = operation switch
@@ -222,10 +222,24 @@ public sealed class SourceMaterialRuntimeTests
                 manifest => manifest["exports"]![0]!["outputs"]![0]!["requires"] = new JsonArray(capability),
                 controllerSource: source),
             [capability]); var project = SourceProject(contents);
+        if (operation == "node")
+        {
+            var tree = project.LyricPresentation;
+            project = project with { StyleOverride = null, LyricPresentation = tree with
+            {
+                Nodes = [.. tree.Nodes.Select(node => node.ParentId is null ? node with { StyleOverride = project.StyleOverride } : node)],
+            } };
+        }
         project = project with { Effects = new([contents], [new() { Id = "actual", Name = "调制", PackageId = contents.PackageId, Revision = contents.Revision, ExportId = "controller" }]) };
         var compiled = await Compile(project); var snapshot = ProjectSnapshot.FromProject(project); var package = Assert.Single(compiled.Packages);
         await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
         var prepared = await session.PrepareAsync(12_500_000, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
+        if (operation == "node")
+        {
+            Assert.NotEmpty(prepared.Materials);
+            Assert.All(prepared.Materials, binding => Assert.StartsWith("lyricPresentation.nodes.",
+                Assert.IsType<PreparedMaterialOwner.Source>(binding.Owner).Reference.Path));
+        }
         foreach (var token in prepared.FinalGeometry)
         {
             var bindings = prepared.Materials.Where(binding => binding.Target == new Fx.ImageEffectTarget.Token(token.WithRuby)).ToArray();
@@ -243,11 +257,11 @@ public sealed class SourceMaterialRuntimeTests
     {
         var contents = MixedEffectPackageFixture.Contents(pure: true); var project = SourceProject(contents);
         var absent = await Assert.ThrowsAsync<SourceMaterialFailureException>(() => CompiledProjectEffects.CompileAsync(project, new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"))));
-        Assert.Equal("PackageShaderValidatorMissing", absent.Code); Assert.Equal("lyricStyle.unsung.fill", absent.Owner.Reference.Path);
+        Assert.Equal("PackageShaderValidatorMissing", absent.Code); Assert.Equal("styleOverride.unsung.fill", absent.Owner.Reference.Path);
         var badMaterial = new MaterialSpec.PackageMaterial(contents.PackageId, contents.Revision, "ink", EffectParameterOverrides.Parse("{\"amount\":2}"));
-        var bad = project with { LyricStyle = project.LyricStyle with { UnsungFill = new() { Material = badMaterial } } };
+        var bad = project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { UnsungFill = new() { Material = badMaterial } }) };
         var error = await Assert.ThrowsAsync<SourceMaterialFailureException>(() => Compile(bad));
-        Assert.Equal("PackageParameterOutOfRange", error.Code); Assert.Equal("lyricStyle.unsung.fill", error.Owner.Reference.Path);
+        Assert.Equal("PackageParameterOutOfRange", error.Code); Assert.Equal("styleOverride.unsung.fill", error.Owner.Reference.Path);
     }
 
     [Fact]

@@ -122,7 +122,7 @@ public sealed class BoundSceneImageEffectTests
         var project = marks ? LeadInFixture.Create(true, true) : Project.Create("image graph", Composition.Create(640, 360, Core.Time.FrameRate.Fps30, outputDurationUs: 5_000_000),
             LyricsDocument.Create([LyricLine.Create("row", "歌", new(0, 5_000_000), TimingStatus.Edited,
                 [LyricToken.Create("token", "歌", new(0, 4_000_000), TimingStatus.Edited)]) with { RubyAnnotations = [RubyAnnotation.Create("ruby", "token", "か")] }]),
-            lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64, Stroke = null, Shadow = null, Opacity = .7f });
+            styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64, Stroke = null, Shadow = null, Opacity = .7f });
         return ProjectSnapshot.FromProject(project) with { EffectInputsFingerprint = Fingerprint };
     }
     private static CompiledImageGraph Graph(GraphExecutionBudget? budget = null)

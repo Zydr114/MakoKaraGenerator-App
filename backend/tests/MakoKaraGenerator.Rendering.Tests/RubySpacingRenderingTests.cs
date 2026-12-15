@@ -92,7 +92,7 @@ public sealed class RubySpacingRenderingTests
     public void Shared_layouts_survive_renderer_disposal_and_ruby_styles_do_not_reuse_stale_geometry()
     {
         var source = TestFonts.WithCjkFont(RubySpacingFixture.Create());
-        var changed = source with { LyricStyle = source.LyricStyle with { FontSizePx = 62 } };
+        var changed = source with { StyleOverride = (source.StyleOverride ?? LyricStyleOverride.Empty) with { FontSizePx = 62 } };
         var cache = new SkiaSceneGeometry.LayoutCache();
         byte[] expected;
         using (var first = new SkiaRenderPipeline(null, null, null, null, false, null, true, cache))
@@ -107,10 +107,10 @@ public sealed class RubySpacingRenderingTests
         Assert.Equal(expected, actual.PixelMemory.ToArray());
         Assert.Equal(initialCount, cache.Count);
         Assert.Equal(initialRubyBuilds, cache.RubyBuildCount);
-        var fallbackChanged = source with { LyricStyle = source.LyricStyle with { FallbackFamilyNames = ["Noto Color Emoji"] } };
+        var fallbackChanged = source with { StyleOverride = (source.StyleOverride ?? LyricStyleOverride.Empty) with { FallbackFamilyNames = ["Noto Color Emoji"] } };
         using var fallbackFrame = reused.Render(RenderRequest.At(fallbackChanged, 250_000) with { TransparentBackground = true });
         Assert.True(cache.Count > initialCount);
-        var equivalentFallback = source with { LyricStyle = source.LyricStyle with { FallbackFamilyNames = System.Collections.Immutable.ImmutableArray.Create("Noto Color Emoji") } };
+        var equivalentFallback = source with { StyleOverride = (source.StyleOverride ?? LyricStyleOverride.Empty) with { FallbackFamilyNames = System.Collections.Immutable.ImmutableArray.Create("Noto Color Emoji") } };
         using var equivalentFrame = reused.Render(RenderRequest.At(equivalentFallback, 250_000) with { TransparentBackground = true });
         Assert.Equal(fallbackFrame.PixelMemory.ToArray(), equivalentFrame.PixelMemory.ToArray());
         using var changedFrame = reused.Render(RenderRequest.At(changed, 250_000) with { TransparentBackground = true });
@@ -134,14 +134,14 @@ public sealed class RubySpacingRenderingTests
         using var initial = first.Render(RenderRequest.At(source, 250_000) with { TransparentBackground = true });
         int builds = cache.RubyBuildCount;
         for (int index = 0; index < 257; index++)
-            first.GetSceneFrame(source with { LyricStyle = source.LyricStyle with { FontSizePx = 30 + index / 10f } }, 250_000);
+            first.GetSceneFrame(source with { StyleOverride = (source.StyleOverride ?? LyricStyleOverride.Empty) with { FontSizePx = 30 + index / 10f } }, 250_000);
         int evictedBuilds = cache.RubyBuildCount;
         Assert.True(evictedBuilds > builds);
         using var restored = second.Render(RenderRequest.At(source, 250_000) with { TransparentBackground = true });
         Assert.True(cache.RubyBuildCount > evictedBuilds);
         Assert.Equal(initial.PixelMemory.ToArray(), restored.PixelMemory.ToArray());
 
-        var dynamicFallback = source with { LyricStyle = source.LyricStyle with { FontFamilyName = "DejaVu Sans", FallbackFamilyNames = [] } };
+        var dynamicFallback = source with { StyleOverride = (source.StyleOverride ?? LyricStyleOverride.Empty) with { FontFamilyName = "DejaVu Sans", FallbackFamilyNames = [] } };
         using var firstFallback = first.Render(RenderRequest.At(dynamicFallback, 250_000) with { TransparentBackground = true });
         int firstBuilds = cache.RubyBuildCount;
         using var secondFallback = second.Render(RenderRequest.At(dynamicFallback, 250_000) with { TransparentBackground = true });

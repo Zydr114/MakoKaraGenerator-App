@@ -246,7 +246,7 @@ public sealed class PackageProjectSnapshotCodecTests
         var primary = source.Lyrics.PrimaryBranch!;
         switch (owner)
         {
-            case "baseline": source = source with { LyricStyle = source.LyricStyle with { UnsungFill = new() { Material = material } } }; break;
+            case "baseline": source = source with { StyleOverride = LyricStyleOverride.FromStyle(source.LyricStyle with { UnsungFill = new() { Material = material } }) }; break;
             case "branch": source = source with { Lyrics = source.Lyrics.ReplaceBranch(primary with { StyleOverride = new() { UnsungFill = OptionalValue.Set<FillSpecOverride?>(new() { Material = material }) } }) }; break;
             case "line": source = source with { Lyrics = source.Lyrics.ReplaceBranch(primary with { Lines = primary.Lines.SetItem(0, primary.Lines[0] with { StyleOverride = new() { UnsungFill = OptionalValue.Set<FillSpecOverride?>(new() { Material = material }) } }) }) }; break;
             case "token":

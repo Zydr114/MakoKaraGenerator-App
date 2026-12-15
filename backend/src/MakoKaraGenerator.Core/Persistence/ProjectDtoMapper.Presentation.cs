@@ -9,7 +9,7 @@ internal static partial class ProjectDtoMapper
     private static LyricPresentationDto ToDto(LyricPresentationDefinition tree) => new()
     {
         Nodes = [.. tree.Nodes.Select(node => new SceneContainerDto { Id = node.Id, Name = node.Name, ParentId = node.ParentId,
-            Placement = ToDto(node.Placement), ReferenceWidthRatio = node.ReferenceRect.WidthRatio,
+            StyleOverride = ToDto(node.StyleOverride), Placement = ToDto(node.Placement), ReferenceWidthRatio = node.ReferenceRect.WidthRatio,
             ReferenceHeightRatio = node.ReferenceRect.HeightRatio, Layout = node.Layout is not { } layout ? null : new()
             { Kind = layout.Kind.ToString(), DefaultPlacement = ToDto(layout.DefaultPlacement), SafeArea = ToDto(layout.SafeArea),
                 MaxWidthRatio = layout.MaxWidthRatio, SlotIds = [.. layout.SlotIds], SlotAnimation = ToDto(layout.SlotAnimation) } })],
@@ -17,6 +17,7 @@ internal static partial class ProjectDtoMapper
             RootContainerId = program.RootContainerId, DefaultContainerId = program.DefaultContainerId,
             AnimationPolicy = program.AnimationPolicy?.ToString(), Clips = [.. program.Clips.Select(clip => new LyricDisplayClipDto
             { Id = clip.Id, Name = clip.Name, LineIds = [.. clip.LineIds], ContainerId = clip.ContainerId,
+                StyleOverride = ToDto(clip.StyleOverride),
                 ScheduleContext = clip.ScheduleContext is null ? null : new() { LineIds = [.. clip.ScheduleContext.LineIds], IsDefaultSegment = clip.ScheduleContext.IsDefaultSegment,
                     PreviousLineId = clip.ScheduleContext.PreviousLineId, NextLineId = clip.ScheduleContext.NextLineId } })],
             LeadInStyle = ToDto(program.LeadInStyle), LeadIns = [.. program.LeadIns.Select(ToDto)], LeadInGeneration = ToDto(program.LeadInGeneration) })],
@@ -36,6 +37,7 @@ internal static partial class ProjectDtoMapper
         return new()
         {
             Nodes = [.. dto.Nodes.Select((node, index) => new SceneContainerDefinition { Id = node.Id ?? string.Empty, Name = node.Name, ParentId = node.ParentId,
+                StyleOverride = MapStyleOverride(node.StyleOverride, $"lyricPresentation.nodes.{node.Id}.styleOverride", issues),
                 Placement = MapRequiredPlacement(node.Placement, $"project.lyricPresentation.nodes[{index}].placement", issues),
                 ReferenceRect = new(node.ReferenceWidthRatio, node.ReferenceHeightRatio), Layout = node.Layout is not { } layout ? null : new()
                 { Kind = ParseBranchEnum<LyricContainerLayoutKind>(layout.Kind), DefaultPlacement = MapPlacement(layout.DefaultPlacement, "project.lyricPresentation.nodes.layout.defaultPlacement", issues),
@@ -46,6 +48,7 @@ internal static partial class ProjectDtoMapper
                 AnimationPolicy = program.AnimationPolicy is null ? null : ParseBranchEnum<LyricBranchAnimationPolicy>(program.AnimationPolicy),
                 Clips = program.Clips is null ? [] : [.. program.Clips.Select(clip => new LyricDisplayClip
                 { Id = clip.Id ?? string.Empty, Name = clip.Name, LineIds = clip.LineIds is null ? [] : [.. clip.LineIds], ContainerId = clip.ContainerId ?? string.Empty,
+                    StyleOverride = MapStyleOverride(clip.StyleOverride, $"lyricPresentation.programs.{program.Id}.clips.{clip.Id}.styleOverride", issues),
                     ScheduleContext = clip.ScheduleContext is null ? null : new() { LineIds = clip.ScheduleContext.LineIds is null ? [] : [.. clip.ScheduleContext.LineIds],
                         IsDefaultSegment = clip.ScheduleContext.IsDefaultSegment, PreviousLineId = clip.ScheduleContext.PreviousLineId, NextLineId = clip.ScheduleContext.NextLineId } })],
                 LeadInStyle = program.LeadInStyle is { } style

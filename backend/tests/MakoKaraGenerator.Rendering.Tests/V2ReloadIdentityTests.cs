@@ -103,8 +103,8 @@ public sealed class V2ReloadIdentityTests
         var inner = LyricLine.Create("inner", "CD", new(500_000, 700_000), TimingStatus.Edited,
             [LyricToken.Create("inner-token", "CD", new(500_000, 700_000), TimingStatus.Edited)]);
         var project = Project.Create("真实同源重入", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 3_000_000),
-            LyricsDocument.Create([outer, inner]), lyricStyle: LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 56,
-                Stroke = null, Shadow = null, Glow = null, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White });
+            LyricsDocument.Create([outer, inner]), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 56,
+                Stroke = null, Shadow = null, Glow = null, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White }));
         return ProjectSnapshot.FromProject(project with { Effects = new([package],
             [new ProjectEffectInstance { Id = "reload-exit", Name = "reload-exit", PackageId = package.PackageId, Revision = package.Revision, ExportId = "cluster-exit" }]) });
     }

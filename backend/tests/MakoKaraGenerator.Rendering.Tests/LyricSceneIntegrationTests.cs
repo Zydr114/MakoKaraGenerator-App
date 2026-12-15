@@ -402,7 +402,7 @@ public sealed class LyricSceneIntegrationTests
             [LyricLine.Create("translation-two", "Static translation") with { PrimaryLineId = "b" }], "en", LyricBranchTimingMode.FollowPrimary) with
         { StyleOverride = new() { FontSizePx = 22 } };
         return ProjectSnapshot.FromProject(Project.Create("scene", composition: new() { CanvasWidth = 640, CanvasHeight = 360 },
-            lyricStyle: LyricStyle.Default with { FontSizePx = 32, UnsungColor = RgbaColor.White, SungColor = new(255, 0, 0) },
+            styleOverride: new() { FontSizePx = 32, UnsungColor = RgbaColor.White, SungColor = new(255, 0, 0) },
             lyrics: lyrics with { Branches = [primary, translation] }) with
             { LyricPresentation = LyricPresentationDefinition.FromBranches([new() { BranchId = primary.Id, SlotSequenceProfile = SlotSequenceAnimationProfile.Default },
                 new() { BranchId = translation.Id, DefaultPlacement = ScenePlacement.Create(new(.5, .86)) }]) });

@@ -66,8 +66,8 @@ public sealed class MainCanvasImageEffectsOwnedBelowTests : MainCanvasImageEffec
         foreach (string id in new[] { "middle", "last" })
             lyrics = lyrics with { Branches = lyrics.Branches.Add(LyricBranch.Create(id, id, LyricBranchRole.Custom,
                 [LyricLine.Create(id + "-line", "O", source.Time, TimingStatus.Edited)], timingMode: LyricBranchTimingMode.Independent)) };
-        project = Project.Create("sibling layers", project.Composition, lyrics, lyricStyle: project.LyricStyle with
-            { FontSizePx = 24, Stroke = null, Glow = null, Shadow = null });
+        project = Project.Create("sibling layers", project.Composition, lyrics, styleOverride: LyricStyleOverride.FromStyle(project.LyricStyle with
+            { FontSizePx = 24, Stroke = null, Glow = null, Shadow = null }));
         double x = .32;
         foreach (var branch in lyrics.Branches)
         {
@@ -137,7 +137,7 @@ public sealed class MainCanvasImageEffectsOwnedBelowTests : MainCanvasImageEffec
     public void B5_背景媒体只读取一次且Below重绘失败取消后归零并恢复()
     {
         var snapshot = Snapshot(false) with { Background = BackgroundSource.ForVideo("/tmp/owned-below-fixture.media"),
-            LyricStyle = Snapshot(false).LyricStyle with { Opacity = 1 } };
+            StyleOverride = LyricStyleOverride.FromStyle(Snapshot(false).LyricStyle with { Opacity = 1 }) };
         var request = Request(snapshot, false, time: 3_000_000); var binding = OwnedBind("read", Line(request), "a");
         var spot = OwnedLineSpot(request);
         using var probe = OwnedProbe("a", spot); using var resources = new SceneImageEffectResources([OwnedProgram("a", probe)]);

@@ -20,7 +20,7 @@ public sealed record PresentationEditSession
     {
         result = this;
         if (!ReferenceEquals(candidate.Lyrics, Source.Lyrics) || candidate.Composition != Source.Composition
-            || candidate.LyricStyle != Source.LyricStyle || candidate.Background != Source.Background)
+            || candidate.StyleOverride != Source.StyleOverride || candidate.Background != Source.Background)
         {
             report = ValidationReport.From([new ProjectIssue { Code = DiagnosticCode.InvalidDisplayProgram,
                 Severity = IssueSeverity.Error, Message = "展示草稿不得修改源歌词、样式或合成数据。" }]);

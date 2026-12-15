@@ -51,7 +51,7 @@ public sealed class ProjectStyleEditValidationTests
     {
         var fresh = Workspace().Project;
         var parent = new ShadowSpec { Color = RgbaColor.White, Opacity = .6f, AngleDegrees = 30, DistancePx = 5, BlurRadiusPx = 2 };
-        var workspace = ProjectWorkspace.Adopt(fresh with { LyricStyle = fresh.LyricStyle with { Shadow = parent } });
+        var workspace = ProjectWorkspace.Adopt(fresh with { StyleOverride = LyricStyleOverride.FromStyle(fresh.LyricStyle with { Shadow = parent }) });
         var target = Target(StyleEditTargetKind.Line);
         Assert.Equal(parent, Resolve(workspace.Project, target).Sung.Shadow.Resolve(parent));
         var leaf = Commit(workspace, target, new StyleEditChange.EffectNumber(LyricStyleProperty.SungShadowOpacity, .2));
@@ -163,7 +163,7 @@ public sealed class ProjectStyleEditValidationTests
 
     [Theory]
     [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)]
-    public void 空重复未知或父子冲突属性拒绝且工程不能恢复上层(int shape)
+    public void 空重复未知或父子冲突属性拒绝(int shape)
     {
         var workspace = Workspace(); var target = Target(StyleEditTargetKind.Line);
         var prepared = shape switch
@@ -176,9 +176,24 @@ public sealed class ProjectStyleEditValidationTests
             _ => ProjectStyleEditUseCase.PrepareRestore(workspace, [target], [(LyricStyleProperty)100]),
         };
         Assert.False(prepared.Result.Accepted); Assert.Equal(ProjectStyleEditErrorCode.InvalidProperty, prepared.Result.Error!.Code);
-        var project = ProjectStyleEditUseCase.PrepareRestore(workspace, [Target(StyleEditTargetKind.Project)], [LyricStyleProperty.Opacity]);
-        Assert.False(project.Result.Accepted); Assert.Equal(ProjectStyleEditErrorCode.UnsupportedProperty, project.Result.Error!.Code);
         Assert.Equal(0, workspace.History.UndoCount);
+    }
+
+    [Fact]
+    public void 工程写入默认值仍是显式覆写并能逐项恢复()
+    {
+        var workspace = Workspace();
+        var target = Target(StyleEditTargetKind.Project);
+        var changed = Commit(workspace, target, new StyleEditChange.Opacity(LyricStyle.Default.Opacity));
+        Assert.Equal(new LyricStyleOverride { Opacity = LyricStyle.Default.Opacity }, changed.Project.StyleOverride);
+        var restore = ProjectStyleEditUseCase.PrepareRestore(workspace, [target], [LyricStyleProperty.Opacity]);
+        Assert.True(restore.Result.Changed);
+        Assert.Null(ProjectStyleEditUseCase.CommitPrepared(workspace, restore).Project.StyleOverride);
+        Assert.Equal(2, workspace.History.UndoCount);
+        var noop = ProjectStyleEditUseCase.PrepareRestore(workspace, [target], [LyricStyleProperty.Opacity]);
+        Assert.True(noop.Result.Accepted);
+        Assert.False(noop.Result.Changed);
+        Assert.Equal(2, workspace.History.UndoCount);
     }
 
     [Fact]

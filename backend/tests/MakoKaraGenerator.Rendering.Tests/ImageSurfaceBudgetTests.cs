@@ -47,7 +47,7 @@ public sealed class ImageSurfaceBudgetTests
             [LyricToken.Create("a", "歌", new(0, 2_000_000), TimingStatus.Edited), LyricToken.Create("b", "語", new(2_000_000, 5_000_000), TimingStatus.Edited)])
             with { RubyAnnotations = [RubyAnnotation.Create("ruby", "a", "か")] };
         var project = Project.Create("surface budget", Composition.Create(128, 96, Core.Time.FrameRate.Fps30, outputDurationUs: 5_000_000),
-            LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 32,
+            LyricsDocument.Create([line]), styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 32,
                 Opacity = 1, Stroke = stroke ? StrokeSpec.Create(RgbaColor.White, 2) : null, Shadow = null });
         return ProjectSnapshot.FromProject(project);
     }

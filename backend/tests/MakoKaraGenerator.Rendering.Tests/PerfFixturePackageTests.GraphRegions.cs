@@ -66,7 +66,7 @@ public sealed class PerfFixturePackageGraphRegionsTests : PerfFixturePackageTest
             Id = "graph-" + index, Name = item.Export, PackageId = item.Package.PackageId, Revision = item.Package.Revision, ExportId = item.Export,
             Subscription = new("project"), Parameters = EffectParameterOverrides.Parse(JsonSerializer.Serialize(item.Parameters)),
         })];
-        project = project with { LyricStyle = style, Effects = new([blur, passthrough], instances) };
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(style), Effects = new([blur, passthrough], instances) };
         var compiled = await Compile(project);
         var snapshot = ProjectSnapshot.FromProject(project);
         var output = target ?? RenderTarget.FromComposition(snapshot.Composition);

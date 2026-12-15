@@ -20,8 +20,8 @@ public static class TimedRubyFixture
             with { RubyAnnotations = [ruby] };
         return ProjectSnapshot.FromProject(Project.Create("Timed ruby acceptance",
             Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 1_000_000), LyricsDocument.Create([line]),
-            lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 48,
+            styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 48,
                 Stroke = null, Shadow = null, UnsungFill = new() { Color = new(30, 60, 240, 255) },
-                SungFill = new() { Color = new(240, 40, 30, 255) } }));
+                SungFill = new() { Color = new(240, 40, 30, 255) } })));
     }
 }

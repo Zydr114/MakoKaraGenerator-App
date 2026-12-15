@@ -26,15 +26,15 @@ public sealed class BackendRecentProjectsTests
         Assert.NotNull(zip.GetEntry(ProjectJson.ProjectFileName));
         Assert.Equal("archive", saved.Result!.StorageKind);
         Assert.Equal(path, saved.Result.DisplayPath);
-        Assert.Equal(36, saved.Result.SchemaVersion);
+        Assert.Equal(37, saved.Result.SchemaVersion);
 
         RecentProjectsResponse recent = fixture.ReadRecent();
-        Assert.Equal(36, recent.RequiredProjectSchemaVersion);
+        Assert.Equal(37, recent.RequiredProjectSchemaVersion);
         RecentProjectEntryDto entry = Assert.Single(recent.Entries);
         Assert.Equal("Recent project", entry.Name);
         Assert.Equal(path, entry.DisplayPath);
         Assert.Equal("archive", entry.Peek.StorageKind);
-        Assert.Equal(36, entry.Peek.ProjectSchemaVersion);
+        Assert.Equal(37, entry.Peek.ProjectSchemaVersion);
         Assert.Equal("compatible", entry.Peek.Compatibility);
     }
 
@@ -98,10 +98,10 @@ public sealed class BackendRecentProjectsTests
     }
 
     [Theory]
-    [InlineData(true, 35, "tooOld", "太旧")]
-    [InlineData(true, 37, "tooNew", "太新")]
-    [InlineData(false, 35, "tooOld", "太旧")]
-    [InlineData(false, 37, "tooNew", "太新")]
+    [InlineData(true, 36, "tooOld", "太旧")]
+    [InlineData(true, 38, "tooNew", "太新")]
+    [InlineData(false, 36, "tooOld", "太旧")]
+    [InlineData(false, 38, "tooNew", "太新")]
     public async Task 最近记录实时读取格式版本且打开任务返回中文诊断(bool archive, int schemaVersion,
         string compatibility, string age)
     {
@@ -148,8 +148,8 @@ public sealed class BackendRecentProjectsTests
         BackendDiagnosticDto diagnostic = Assert.Single(rejected.Diagnostics!);
         Assert.Equal("UnsupportedSchemaVersion", diagnostic.Code);
         Assert.Equal(archive
-            ? $"项目的格式版本是 {schemaVersion}，当前程序只支持版本 36。"
-            : $"文件格式{age}（版本 {schemaVersion}），当前程序只支持版本 36。", diagnostic.Message);
+            ? $"项目的格式版本是 {schemaVersion}，当前程序只支持版本 37。"
+            : $"文件格式{age}（版本 {schemaVersion}），当前程序只支持版本 37。", diagnostic.Message);
         Assert.Equal(diagnostic.Message, rejected.Error.Message);
     }
 

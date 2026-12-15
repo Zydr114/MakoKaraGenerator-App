@@ -76,7 +76,7 @@ public static partial class ProjectStyleEditUseCase
     {
         var updated = ApplyChanges(current ?? LyricStyleOverride.Empty, properties, changes);
         if (current is null) return updated.IsEmpty ? null : updated;
-        if (updated == Normalize(current)) return current;
+        if (updated == current.Normalize()) return current;
         return updated.IsEmpty ? null : updated;
     }
 
@@ -84,7 +84,7 @@ public static partial class ProjectStyleEditUseCase
     {
         if (changes is not null) return ApplyChanges(overlay, changes);
         // 恢复继承与模板、预设共用 Core 的逐属性复制规则：整体项与其分量同批时以整体项为准。
-        return Normalize(StyleBatchEditor.CopyProperties(overlay, LyricStyle.Default, properties, restoreInheritance: true));
+        return StyleBatchEditor.CopyProperties(overlay, LyricStyle.Default, properties, restoreInheritance: true);
     }
 
     /// <summary>把一批有类型的成员值按顺序写入覆盖；文字标记外观与样式编辑共用同一套写入规则。</summary>
@@ -101,7 +101,7 @@ public static partial class ProjectStyleEditUseCase
         StyleEditChange[] values = [.. changes];
         if (values.Any(static change => change is null)) throw new ArgumentException("成员值不能为 null。", nameof(changes));
         foreach (StyleEditChange change in values) overlay = SetValue(overlay, change);
-        return Normalize(overlay);
+        return overlay.Normalize();
     }
 
     private static LyricStyleOverride SetValue(LyricStyleOverride overlay, StyleEditChange change) => change switch
@@ -217,20 +217,6 @@ public static partial class ProjectStyleEditUseCase
             (LyricStyleEffectComponent.Blend, StyleEditChange.HighlightBlend b) => value with { Blend = b.Value },
             _ => throw new ArgumentException("高亮分量与值类型不一致。", nameof(change)),
         };
-    }
-
-    // 空的子覆盖与未设置等价；归一后再比较，恢复未设置的成员不会被当成变化。
-    private static LyricStyleOverride Normalize(LyricStyleOverride overlay)
-    {
-        LyricStyleOverride result = overlay with
-        {
-            Typography = overlay.Typography is { IsEmpty: true } ? null : overlay.Typography,
-            Ruby = overlay.Ruby is { IsEmpty: true } ? null : overlay.Ruby,
-            Unsung = overlay.Unsung is { IsEmpty: true } ? null : overlay.Unsung,
-            Sung = overlay.Sung is { IsEmpty: true } ? null : overlay.Sung,
-            Wipe = overlay.Wipe is { IsEmpty: true } ? null : overlay.Wipe,
-        };
-        return result == overlay ? overlay : result;
     }
 
     private static int IndexOf<T>(ImmutableArray<T> values, Func<T, bool> match)

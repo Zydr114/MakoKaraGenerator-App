@@ -41,7 +41,7 @@ public sealed class PerfFixturePackageStrokesTests : PerfFixturePackageTestBase
     private static async Task<byte[]> RenderStrokes(EffectPackageContents package, StrokeLayers strokes)
     {
         var project = Plain(package, []);
-        project = project with { LyricStyle = project.LyricStyle with { Unsung = project.LyricStyle.Unsung with { Strokes = strokes } } };
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { Unsung = project.LyricStyle.Unsung with { Strokes = strokes } }) };
         var snapshot = ProjectSnapshot.FromProject(project);
         if (strokes.All(static layer => layer.Material is not MaterialSpec.PackageMaterial))
         {

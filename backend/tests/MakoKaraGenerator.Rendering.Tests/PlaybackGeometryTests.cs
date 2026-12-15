@@ -11,7 +11,7 @@ public sealed class PlaybackGeometryTests
     private static ProjectSnapshot Snapshot(LyricLine line, float spacing = 0) => new()
     {
         Name = "真实播放头", Lyrics = LyricsDocument.Create([line]), Composition = new() { CanvasWidth = 640, CanvasHeight = 360 },
-        LyricStyle = LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 48, LetterSpacingPx = spacing,
+        StyleOverride = new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 48, LetterSpacingPx = spacing,
             UnsungColor = RgbaColor.White, SungColor = new(255, 0, 0, 255), Stroke = null, Shadow = null },
     };
     private static PreparedRenderFrame Prepare(SkiaRenderPipeline renderer, ProjectSnapshot snapshot, long time,
@@ -73,7 +73,7 @@ public sealed class PlaybackGeometryTests
         var tokens = "office ".Select((character, index) => LyricToken.Create("t" + index, character.ToString(),
             new Core.Time.TimeRange(index * 1_000_000, (index + 1) * 1_000_000), TimingStatus.Imported));
         var line = LyricLine.Create("line", "office ", new(0, 7_000_000), TimingStatus.Imported, [.. tokens]);
-        var snapshot = Snapshot(line, 4) with { LyricStyle = Snapshot(line, 4).LyricStyle with { FontFamilyName = TestFonts.LigatureFfi } };
+        var snapshot = Snapshot(line, 4) with { StyleOverride = LyricStyleOverride.FromStyle(Snapshot(line, 4).LyricStyle with { FontFamilyName = TestFonts.LigatureFfi }) };
         using SkiaRenderPipeline renderer = new();
         var space = Prepare(renderer, snapshot, 6_500_000);
         var spaceGeometry = space.FinalGeometry.Single(item => item.WithRuby.TokenId.Value == "t6");

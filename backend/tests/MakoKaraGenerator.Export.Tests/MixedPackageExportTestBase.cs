@@ -27,7 +27,7 @@ public abstract class MixedPackageExportTestBase
     private protected static Project MaterialProject() => Project.Create("材质成片",Composition.Create(320,180,FrameRate.Fps30,outputDurationUs:700_000),
         LyricsDocument.Create([LyricLine.Create("row","歌词",new(0,700_000),TimingStatus.Edited,
             [LyricToken.Create("token","歌词",new(0,700_000),TimingStatus.Edited)])]),
-        lyricStyle:LyricStyle.Default with {FontFamilyName="Noto Sans CJK SC",FontSizePx=40,Stroke=null,Shadow=null,Opacity=.7f});
+        styleOverride: new() {FontFamilyName="Noto Sans CJK SC",FontSizePx=40,Stroke=null,Shadow=null,Opacity=.7f});
 
     private protected static Task<CompiledEffectPackage> CompileMaterial(EffectPackageContents contents) => CompiledEffectPackage.CompileAsync(
         EffectPackageDefinition.Read(contents),new ScriptCompiler(Path.Combine(AppContext.BaseDirectory,"script-refs","net10.0")),

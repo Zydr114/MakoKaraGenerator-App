@@ -14,24 +14,25 @@ public static class SourceMaterialCatalog
     public static ImmutableArray<SourceMaterialReference> Collect(Project project)
     {
         ArgumentNullException.ThrowIfNull(project);
-        return Collect(project.LyricStyle, project.Lyrics, project.LyricPresentation, project.PresetApplications);
+        return Collect(project.StyleOverride, project.Lyrics, project.LyricPresentation, project.PresetApplications);
     }
 
     /// <summary>供固定工程快照使用的完整源目录入口。</summary>
-    public static ImmutableArray<SourceMaterialReference> Collect(LyricStyle style, LyricsDocument lyrics, LyricPresentationDefinition presentation,
+    public static ImmutableArray<SourceMaterialReference> Collect(LyricStyleOverride? styleOverride, LyricsDocument lyrics, LyricPresentationDefinition presentation,
         PresetApplications? applications = null)
-        => CollectCore(style, lyrics, presentation, applications, skipMissingTargets: false);
+        => CollectCore(styleOverride, lyrics, presentation, applications, skipMissingTargets: false);
 
     /// <summary>收集运行材质；只跳过顶层应用对象已失效的固定预设，其余不可见对象与存储覆盖仍完整保留。</summary>
-    public static ImmutableArray<SourceMaterialReference> CollectForRuntime(LyricStyle style, LyricsDocument lyrics,
+    public static ImmutableArray<SourceMaterialReference> CollectForRuntime(LyricStyleOverride? styleOverride, LyricsDocument lyrics,
         LyricPresentationDefinition presentation, PresetApplications applications)
-        => CollectCore(style, lyrics, presentation, applications, skipMissingTargets: true);
+        => CollectCore(styleOverride, lyrics, presentation, applications, skipMissingTargets: true);
 
-    private static ImmutableArray<SourceMaterialReference> CollectCore(LyricStyle style, LyricsDocument lyrics,
+    private static ImmutableArray<SourceMaterialReference> CollectCore(LyricStyleOverride? styleOverride, LyricsDocument lyrics,
         LyricPresentationDefinition presentation, PresetApplications? applications, bool skipMissingTargets)
     {
-        ArgumentNullException.ThrowIfNull(style); ArgumentNullException.ThrowIfNull(lyrics); ArgumentNullException.ThrowIfNull(presentation);
-        List<SourceMaterialReference> values = [.. Collect(style, "lyricStyle")];
+        ArgumentNullException.ThrowIfNull(lyrics); ArgumentNullException.ThrowIfNull(presentation);
+        List<SourceMaterialReference> values = [];
+        Add(styleOverride, "styleOverride");
         foreach (var branch in lyrics.Branches)
         {
             string path = "lyrics.branches." + branch.Id;
@@ -42,9 +43,13 @@ public static class SourceMaterialCatalog
                 foreach (var token in line.Tokens) Add(token.StyleOverride, linePath + ".tokens." + token.Id + ".styleOverride");
             }
         }
+        foreach (var node in presentation.Nodes)
+            Add(node.StyleOverride, $"lyricPresentation.nodes.{node.Id}.styleOverride");
         foreach (var program in presentation.Programs)
         {
             string path = "lyricPresentation.programs." + program.Id;
+            foreach (var clip in program.Clips)
+                Add(clip.StyleOverride, $"{path}.clips.{clip.Id}.styleOverride");
             if (program.LeadInStyle?.Appearance?.Custom is { } appearance)
                 values.AddRange(Collect(appearance.ToLyricStyle(), path + ".leadInStyle.appearance.custom", scene: true));
             foreach (var cue in program.LeadIns)
@@ -56,14 +61,14 @@ public static class SourceMaterialCatalog
                 if (!skipMissingTargets || PresetApplicationTargets.Exists(lyrics, presentation, application.Target))
                     values.AddRange(Collect(application.Snapshot.Style, "presetApplications." + application.Id + ".snapshot.style"));
         return [.. values];
-        void Add(LyricStyleOverride? overlay, string path, bool scene = false)
+        void Add(LyricStyleOverride? overlay, string path)
         {
             if (overlay is null) return;
-            AddMaterial(overlay.Unsung?.Fill.Value?.Material.Value, path + Suffix(false, scene, FillMember), "fill");
-            AddMaterial(overlay.Sung?.Fill.Value?.Material.Value, path + Suffix(true, scene, FillMember), "fill");
-            AddMaterial(overlay.Unsung?.Strokes?.Innermost?.Material, path + Suffix(false, scene, StrokeMember), "stroke");
+            AddMaterial(overlay.Unsung?.Fill.Value?.Material.Value, path + Suffix(false, false, FillMember), "fill");
+            AddMaterial(overlay.Sung?.Fill.Value?.Material.Value, path + Suffix(true, false, FillMember), "fill");
+            AddMaterial(overlay.Unsung?.Strokes?.Innermost?.Material, path + Suffix(false, false, StrokeMember), "stroke");
             if (overlay.Sung?.Strokes is { IsSet: true, Value.FollowsUnsung: false } sung)
-                AddMaterial(sung.Value.Value?.Innermost?.Material, path + Suffix(true, scene, StrokeMember), "stroke");
+                AddMaterial(sung.Value.Value?.Innermost?.Material, path + Suffix(true, false, StrokeMember), "stroke");
         }
         void AddMaterial(MaterialSpec? material, string path, string region)
         { if (material is MaterialSpec.PackageMaterial package) values.Add(new(path, region, package)); }

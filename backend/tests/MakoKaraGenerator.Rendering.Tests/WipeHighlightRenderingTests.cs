@@ -35,7 +35,7 @@ public sealed class WipeHighlightRenderingTests
             Wipe = new WipeSpec { FeatherRatio = feather, Highlight = highlight },
         };
         return Core.Projects.Project.Create("highlight", Composition.Create(Width, Height, FrameRate.Fps30, outputDurationUs: 5_000_000),
-            LyricsDocument.Create([line]), lyricStyle: style);
+            LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(style));
     }
 
     private static RenderRequest Request(Project project, long time) => RenderRequest.At(ProjectSnapshot.FromProject(project), time) with { TransparentBackground = true };
@@ -128,8 +128,8 @@ public sealed class WipeHighlightRenderingTests
     {
         // 带描边与半透明：峰外逐字节相同；峰内只改颜色，α 处处不变（透明处不会被高亮染上）。
         var on = Project(Spec());
-        on = on with { LyricStyle = on.LyricStyle with { Stroke = StrokeSpec.Create(new(255, 0, 0), 6), Opacity = .5f } };
-        var off = on with { LyricStyle = on.LyricStyle with { Wipe = on.LyricStyle.Wipe with { Highlight = null } } };
+        on = on with { StyleOverride = (on.StyleOverride ?? LyricStyleOverride.Empty) with { Stroke = StrokeSpec.Create(new(255, 0, 0), 6), Opacity = .5f } };
+        var off = on with { StyleOverride = LyricStyleOverride.FromStyle(on.LyricStyle with { Wipe = on.LyricStyle.Wipe with { Highlight = null } }) };
         using var pipeline = new SkiaRenderPipeline();
         var spans = Spans(pipeline, on);
         const long t = 1_500_000;
@@ -267,8 +267,8 @@ public sealed class WipeHighlightRenderingTests
     public void 图场景原样部件带高亮且覆盖捕获不带()
     {
         var project = Project(Spec(), ruby: RubyAnnotation.Create("ruby", "t0", "██"));
-        project = project with { LyricStyle = project.LyricStyle with { Stroke = StrokeSpec.Create(new(20, 160, 20), 4) } };
-        var off = project with { LyricStyle = project.LyricStyle with { Wipe = project.LyricStyle.Wipe with { Highlight = null } } };
+        project = project with { StyleOverride = (project.StyleOverride ?? LyricStyleOverride.Empty) with { Stroke = StrokeSpec.Create(new(20, 160, 20), 4) } };
+        var off = project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { Wipe = project.LyricStyle.Wipe with { Highlight = null } }) };
         const long t = 1_400_000;
         var request = Request(project, t);
         using var pipeline = new SkiaRenderPipeline();
@@ -284,7 +284,7 @@ public sealed class WipeHighlightRenderingTests
         }
         finally { foreach (var part in parts) part.Dispose(); }
         // 覆盖画成白色，滤色、相加叠上去仍是白色；用普通混合才看得出覆盖是否被叠了高亮。
-        var normal = project with { LyricStyle = project.LyricStyle with { Wipe = project.LyricStyle.Wipe with { Highlight = Spec(WipeHighlightBlend.Normal) } } };
+        var normal = project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { Wipe = project.LyricStyle.Wipe with { Highlight = Spec(WipeHighlightBlend.Normal) } }) };
         foreach (var source in new[] { GraphInputSource.GlyphCoverage, GraphInputSource.StrokeCoverage, GraphInputSource.SungCoverage })
             Assert.Equal(Captured(pipeline, off, t, source), Captured(pipeline, normal, t, source));
     }

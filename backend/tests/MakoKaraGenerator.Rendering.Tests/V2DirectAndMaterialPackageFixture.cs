@@ -51,8 +51,8 @@ internal static class V2DirectAndMaterialPackageFixture
         var line = LyricLine.Create("line", "A", new(0, 602_000_000), TimingStatus.Edited,
             [LyricToken.Create("token", "A", new(0, 602_000_000), TimingStatus.Edited)]) with { RubyAnnotations = [RubyAnnotation.Create("ruby", "token", "x")] };
         var project = mark ? LeadInFixture.Create() : Project.Create("G3 final material scope", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 603_000_000),
-            LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 64,
-                SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null });
+            LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 64,
+                SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null }));
         return ProjectSnapshot.FromProject(project with { Effects = new([package], instances) });
     }
     internal static async Task<CompiledProjectEffects> Compile(ProjectSnapshot snapshot, IScriptCompilationService? compiler = null)

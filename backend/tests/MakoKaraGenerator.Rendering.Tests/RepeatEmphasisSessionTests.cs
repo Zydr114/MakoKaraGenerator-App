@@ -43,10 +43,10 @@ public sealed class RepeatEmphasisSessionTests
             [LyricToken.Create("word-" + index, "田", new(index * 500_000, index * 500_000 + 400_000), TimingStatus.Edited)])
             with { RubyAnnotations = [RubyAnnotation.Create("ruby-" + index, "word-" + index, "た")] });
         return Project.Create("repeat pixels", Composition.Create(640, 360, Core.Time.FrameRate.Fps30, outputDurationUs: 2_000_000),
-            LyricsDocument.Create(rows), lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64,
+            LyricsDocument.Create(rows), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64,
                 SungColor = new(200, 100, 50, 255), UnsungColor = RgbaColor.White,
                 Stroke = StrokeSpec.Create(new(10, 100, 200, 255), 2),
-                Shadow = new() { Color = new(20, 30, 50, 180), DistancePx = 3, BlurRadiusPx = 2, AngleDegrees = 45 } });
+                Shadow = new() { Color = new(20, 30, 50, 180), DistancePx = 3, BlurRadiusPx = 2, AngleDegrees = 45 } }));
     }
     private static ProjectSnapshot Snapshot(Project project) => ProjectSnapshot.FromProject(project) with { EffectInputsFingerprint = Fingerprint };
     private static async Task<PreparedRenderFrame> Frame(IEvaluatedFrameSource source, ProjectSnapshot snapshot, long time)
@@ -85,7 +85,7 @@ public sealed class RepeatEmphasisSessionTests
             ScenePlacementAnchor.TopLeft, Math.Atan2(equivalent.B, equivalent.A) * 180 / Math.PI, scale);
         double brightness = 1 - rowIndex * .2;
         var expected = snapshot with { EffectInputsFingerprint = null,
-            LyricStyle = snapshot.LyricStyle with { SungColor = new((byte)Math.Round(200 * brightness), (byte)Math.Round(100 * brightness), (byte)Math.Round(50 * brightness), 255) },
+            StyleOverride = (snapshot.StyleOverride ?? LyricStyleOverride.Empty) with { SungColor = new((byte)Math.Round(200 * brightness), (byte)Math.Round(100 * brightness), (byte)Math.Round(50 * brightness), 255) },
             LyricPresentation = project.LyricPresentation with { Nodes = project.LyricPresentation.Nodes.Replace(root, root with { Placement = placement }) } };
         using SkiaRenderPipeline renderer = new();
         using var plainExpected = renderer.Render(RenderRequest.At(expected, time) with { TransparentBackground = true });

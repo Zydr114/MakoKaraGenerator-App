@@ -125,8 +125,8 @@ public sealed class V2FailureAttributionTests
         var second = LyricLine.Create("line-1", "CD", new(1_000_000, 2_000_000), TimingStatus.Edited,
             [LyricToken.Create("word-1", "CD", new(1_000_000, 2_000_000), TimingStatus.Edited)]);
         var project = Project.Create("SDK v2 failure owner", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 4_000_000),
-            LyricsDocument.Create([first, second]), lyricStyle: LyricStyle.Default with
-            { FontFamilyName = "DejaVu Sans", FontSizePx = 56, Stroke = null, Shadow = null, Glow = null });
+            LyricsDocument.Create([first, second]), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with
+            { FontFamilyName = "DejaVu Sans", FontSizePx = 56, Stroke = null, Shadow = null, Glow = null }));
         return ProjectSnapshot.FromProject(project with { Effects = new(packages, instances) });
     }
 

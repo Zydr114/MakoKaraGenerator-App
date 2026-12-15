@@ -43,8 +43,6 @@ public static class StyleBatchEditor
             if (level == StyleTargetLevel.Token && !TokenStyleSupport.IsSupported(property))
                 throw new ArgumentException("元素不支持选定的样式属性。", nameof(properties));
         }
-        if (level == StyleTargetLevel.Project && restoreInheritance)
-            throw new ArgumentException("工程默认不能恢复上层继承。", nameof(restoreInheritance));
         if (level != StyleTargetLevel.Project)
         {
             if (positions.Length == 0) throw new ArgumentException("没有应用目标。", nameof(targets));
@@ -58,15 +56,13 @@ public static class StyleBatchEditor
         }
         if (selected.Length == 0) return project;
 
-        LyricStyleOverride patch = CopyProperties(LyricStyleOverride.Empty, style, selected, restoreInheritance);
-        Project result = project;
         if (level == StyleTargetLevel.Project)
         {
-            LyricStyle baseline = LyricStyleResolver.Resolve(project.LyricStyle, lineOverride: patch).Style;
-            ValidateFinite(baseline);
-            if (baseline != project.LyricStyle) result = LyricStyleEditor.SetBaseline(result, baseline);
-            return result;
+            var overlay = CopyProperties(project.StyleOverride ?? LyricStyleOverride.Empty, style, selected, restoreInheritance);
+            ValidateFinite(LyricStyleResolver.Resolve(LyricStyle.Default, lineOverride: overlay).Style);
+            return LyricStyleEditor.SetProjectOverride(project, overlay);
         }
+        Project result = project;
         foreach (StyleTarget target in positions)
         {
             var line = result.Lyrics.Lines[target.LineIndex];
@@ -164,7 +160,7 @@ public static class StyleBatchEditor
                 _ => throw new ArgumentOutOfRangeException(nameof(properties)),
             };
         }
-        return overlay;
+        return restore ? overlay.Normalize() : overlay;
     }
 
     private static LyricStyleProperty? WholeOf(LyricStyleProperty property)

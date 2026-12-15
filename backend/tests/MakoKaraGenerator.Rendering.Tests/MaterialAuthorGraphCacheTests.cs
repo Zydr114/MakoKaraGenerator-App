@@ -294,7 +294,7 @@ public sealed class MaterialAuthorGraphCacheTests
             var tokens = Enumerable.Range(0, 8).Select(i => LyricToken.Create("token-" + i, "字", new(i * 500_000L, (i + 1) * 500_000L), TimingStatus.Edited));
             var line = LyricLine.Create("line", "字字字字字字字字", new(0, 5_000_000), TimingStatus.Edited, tokens);
             var project = Project.Create("author sharing", Composition.Create(256, 96, Core.Time.FrameRate.Fps30, outputDurationUs: 5_000_000),
-                LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 20, Stroke = null, Shadow = null });
+                LyricsDocument.Create([line]), styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 20, Stroke = null, Shadow = null });
             var snapshot = ProjectSnapshot.FromProject(project) with { EffectInputsFingerprint = "author-sharing" };
             using var budget = new ImageSurfaceBudgetSession(limits);
             using var resources = new SceneImageEffectResources([], null, [package.CreateMaterialProgram(package.Resources.GetMaterial("ink"), new(0, 0, 256, 96))]);

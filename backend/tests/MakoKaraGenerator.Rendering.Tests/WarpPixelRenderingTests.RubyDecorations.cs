@@ -18,7 +18,7 @@ public sealed partial class WarpPixelRenderingTests
     {
         var snapshot = TextSnapshot(singleToken: true, rubyScale: scale);
         // 小字号让放大后的注音整个留在画面里；辉光以扩张为主，比例 2 时实心延到字外 16 px，未缩放的框只到 11 px。
-        snapshot = snapshot with { LyricStyle = snapshot.LyricStyle with { FontSizePx = 24, Glow = new GlowSpec { BlurRadiusPx = 1, SpreadPx = 8 } } };
+        snapshot = snapshot with { StyleOverride = LyricStyleOverride.FromStyle(snapshot.LyricStyle with { FontSizePx = 24, Glow = new GlowSpec { BlurRadiusPx = 1, SpreadPx = 8 } }) };
         using SkiaRenderPipeline renderer = TestRenderer();
         var scene = renderer.GetSceneFrame(snapshot, TimeUs);
         var token = Assert.Single(scene.TokenGeometries);

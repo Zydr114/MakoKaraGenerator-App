@@ -31,9 +31,10 @@ public sealed record Project
     /// v26 统一源材质，v27 保存固定组合预设应用，v28 保存片段调度上下文，v29 增加辉光，
     /// v30 以效果合同 2 明确保存开发期 v1／v2 包身份；v31 样式改为两态外观（已唱可跟随未唱）、多重描边与扫字样式，
     /// 文字标记外观同样两态；v33 对应歌词 schema v21（PhraseEndHint）；v34 移除布局级进出场动画（SlotAnimation 仅保留调度，移除 EnterAnimation）。
-    /// v35 增加渐变阴影与外扩张；v36 将前奏样式保存于显示程序和单条前奏，移除倒计时容器与附着。仅支持当前程序版本，不转换旧工程。
+    /// v35 增加渐变阴影与外扩张；v36 将前奏样式保存于显示程序和单条前奏，移除倒计时容器与附着。
+    /// v37 工程、节点与片段保存稀疏样式覆写，固定应用保存配方覆写。仅支持当前程序版本，不转换旧工程。
     /// </remarks>
-    public const int CurrentSchemaVersion = 36;
+    public const int CurrentSchemaVersion = 37;
 
     /// <summary>项目的 schema 版本。当前只接受当前程序版本和结构，不转换旧工程。</summary>
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
@@ -56,20 +57,18 @@ public sealed record Project
     /// <summary>歌词展示定义，独立于源歌词和样式模板。</summary>
     public LyricPresentationDefinition LyricPresentation { get; init; } = LyricPresentationDefinition.Empty;
 
-    /// <summary>
-    /// 歌词样式<b>基线</b>：行与元素的覆盖都是在它之上逐项生效。
-    /// </summary>
-    /// <remarks>
-    /// 注意这里存的是样式<b>本身</b>，而不是"预设的名称"：预设库日后可以改，
-    /// 但已经定稿的项目外观不能因此跟着变。<see cref="LyricStylePresetId" /> 只作为来源信息保留。
-    /// </remarks>
-    public LyricStyle LyricStyle { get; init; } = LyricStyle.Default;
+    /// <summary>工程层手动覆写；未设置的属性继承同层模板或系统默认值。</summary>
+    public LyricStyleOverride? StyleOverride { get; init; }
+
+    /// <summary>仅叠加工程手动覆写的基础样式；装载上下文由 PresetStyleResolver 解析。</summary>
+    public LyricStyle LyricStyle => StyleOverride is null ? LyricStyle.Default
+        : LyricStyleResolver.Resolve(LyricStyle.Default, lineOverride: StyleOverride).Style;
 
     /// <summary>
     /// 基线样式来自哪个预设（<see cref="LyricStylePreset.Id" />）；为 <see langword="null"/> 表示手工样式。
     /// </summary>
     /// <remarks>
-    /// 仅用于界面显示"当前预设"与把用户改回预设状态；渲染一律使用 <see cref="LyricStyle" />。
+    /// 仅用于界面显示预设来源。
     /// </remarks>
     public string? LyricStylePresetId { get; init; }
 
@@ -109,7 +108,7 @@ public sealed record Project
     /// <param name="composition">合成设置，默认为默认值。</param>
     /// <param name="lyrics">歌词文档，默认为空文档。</param>
     /// <param name="schemaVersion">schema 版本，默认使用当前版本。</param>
-    /// <param name="lyricStyle">歌词样式基线；为 <see langword="null"/> 时使用默认样式。</param>
+    /// <param name="styleOverride">工程层手动样式覆写。</param>
     /// <param name="lyricStylePresetId">基线样式来自的预设标识。</param>
     /// <param name="audioPath">音频文件路径。</param>
     /// <param name="background">背景源；为 <see langword="null"/> 时使用"只有背景色"。</param>
@@ -120,7 +119,7 @@ public sealed record Project
         Composition? composition = null,
         LyricsDocument? lyrics = null,
         int schemaVersion = CurrentSchemaVersion,
-        LyricStyle? lyricStyle = null,
+        LyricStyleOverride? styleOverride = null,
         string? lyricStylePresetId = null,
         string? audioPath = null,
         BackgroundSource? background = null)
@@ -135,7 +134,7 @@ public sealed record Project
             Composition = composition ?? new Composition(),
             Lyrics = sourceLyrics,
             LyricPresentation = LyricPresentationDefinition.Empty.WithDefaultPrograms(sourceLyrics),
-            LyricStyle = lyricStyle ?? LyricStyle.Default,
+            StyleOverride = styleOverride is { IsEmpty: false } ? styleOverride : null,
             LyricStylePresetId = lyricStylePresetId,
             AudioPath = audioPath,
             Background = background ?? BackgroundSource.Color,

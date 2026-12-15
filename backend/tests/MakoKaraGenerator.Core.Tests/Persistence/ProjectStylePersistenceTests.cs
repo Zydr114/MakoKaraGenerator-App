@@ -24,7 +24,7 @@ public sealed class ProjectStylePersistenceTests : IDisposable
     [Fact]
     public void 注音布局样式与覆盖三态持久化往返()
     {
-        var project = Project.Create("注音", lyricStyle: LyricStyle.Default with { Ruby = new() { RelativeScale = .65, GapPx = 4 } },
+        var project = Project.Create("注音", styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { Ruby = new() { RelativeScale = .65, GapPx = 4 } }),
             lyrics: LyricsDocument.Create([LyricLine.Create("l", "甲乙丙", tokens:
             [
                 LyricToken.Create("a", "甲"),
@@ -83,7 +83,7 @@ public sealed class ProjectStylePersistenceTests : IDisposable
             "样式往返",
             Composition.Create(1280, 720, FrameRate.Fps30),
             LyricsDocument.Create([LyricLine.Create("l1", "夜", null)]),
-            lyricStyle: style,
+            styleOverride: LyricStyleOverride.FromStyle(style),
             lyricStylePresetId: "karaoke-warm");
 
         Project reloaded = RoundTrip(original);
@@ -150,7 +150,7 @@ public sealed class ProjectStylePersistenceTests : IDisposable
             SungGradientSpec = gradient with { AngleDegrees = 270d },
         };
 
-        Project reloaded = RoundTrip(Project.Create("完整渐变", lyricStyle: style));
+        Project reloaded = RoundTrip(Project.Create("完整渐变", styleOverride: LyricStyleOverride.FromStyle(style)));
 
         Assert.Equal(style, reloaded.LyricStyle);
     }
@@ -199,7 +199,7 @@ public sealed class ProjectStylePersistenceTests : IDisposable
                 blurRadiusPx: 9f),
         };
 
-        Project reloaded = RoundTrip(Project.Create("新版装饰", lyricStyle: style));
+        Project reloaded = RoundTrip(Project.Create("新版装饰", styleOverride: LyricStyleOverride.FromStyle(style)));
 
         Assert.Equal(style, reloaded.LyricStyle);
         string projectJson = File.ReadAllText(Path.Combine(_directory.Path, ProjectJson.ProjectFileName));
@@ -232,7 +232,7 @@ public sealed class ProjectStylePersistenceTests : IDisposable
             LetterSpacingPx = 6f,
         };
         Project reloaded = RoundTrip(Project.Create("字体与阴影", lyrics: LyricsDocument.Create([line]),
-            lyricStyle: baseline));
+            styleOverride: LyricStyleOverride.FromStyle(baseline)));
 
         Assert.Equal(baseline, reloaded.LyricStyle);
         LyricStyleOverride row = Assert.IsType<LyricStyleOverride>(reloaded.Lyrics.Lines[0].StyleOverride);
@@ -258,9 +258,7 @@ public sealed class ProjectStylePersistenceTests : IDisposable
         string lyricsPath = ProjectFileFixture.LyricsPath(_directory.Path);
         JsonObject project = JsonNode.Parse(File.ReadAllText(projectPath))!.AsObject();
         project["schemaVersion"] = Project.CurrentSchemaVersion - 1;
-        JsonObject style = project["lyricStyle"]!.AsObject();
-        foreach (string key in new[] { "fontWeight", "isBold", "isItalic", "letterSpacingPx" })
-            style.Remove(key);
+        project["lyricStyle"] = new JsonObject();
         File.WriteAllText(projectPath, project.ToJsonString());
         JsonObject lyrics = JsonNode.Parse(File.ReadAllText(lyricsPath))!.AsObject();
         lyrics["schemaVersion"] = LyricsDocument.CurrentSchemaVersion - 1;
@@ -278,7 +276,7 @@ public sealed class ProjectStylePersistenceTests : IDisposable
         // null 字体族 = 用渲染后端默认字体，是合法取值，不能被写成别的东西。
         Project original = Project.Create(
             "默认字体",
-            lyricStyle: new LyricStyle { FontFamilyName = null, FontSizePx = 48f });
+            styleOverride: new() { FontFamilyName = null, FontSizePx = 48f });
 
         Project reloaded = RoundTrip(original);
 
@@ -454,40 +452,35 @@ public sealed class ProjectStylePersistenceTests : IDisposable
     }
 
     [Fact]
-    public void 非法样式值被报错并退回默认值()
+    public void 非法工程覆写保留源值并报告校验错误()
     {
-        ProjectStore.Save(Project.Create("测试"), _directory.Path);
-        string path = Path.Combine(_directory.Path, ProjectJson.ProjectFileName);
-        File.WriteAllText(
-            path,
-            File.ReadAllText(path).Replace("\"fontSizePx\": 72", "\"fontSizePx\": 0", StringComparison.Ordinal));
-
+        ProjectStore.Save(Project.Create("测试", styleOverride: new() { FontSizePx = 0 }), _directory.Path);
         ProjectLoadResult result = ProjectStore.Load(_directory.Path);
 
         Assert.NotNull(result.Project);
-        Assert.Equal(LyricStyle.Default.FontSizePx, result.Project.LyricStyle.FontSizePx);
-        Assert.Contains(
-            result.Report.Issues,
-            static issue => issue.Code == DiagnosticCode.InvalidStyleValue);
+        Assert.Equal(0, result.Project.StyleOverride!.FontSizePx);
+        Assert.Contains(result.Report.Issues, issue => issue.Code == DiagnosticCode.InvalidStyleValue
+            && issue.Location == "styleOverride.fontSizePx");
     }
 
     [Fact]
-    public void 显式lyricStyle缺少typography时记录诊断并回落默认排版()
+    public void 当前版本仅接受稀疏工程覆写并拒绝旧基线字段()
     {
-        ProjectStore.Save(Project.Create("缺排版"), _directory.Path);
+        ProjectStore.Save(Project.Create("稀疏", styleOverride: new() { Opacity = .5f }), _directory.Path);
         string path = Path.Combine(_directory.Path, ProjectJson.ProjectFileName);
-        JsonObject root = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        root["lyricStyle"]!.AsObject().Remove("typography");
-        File.WriteAllText(path, root.ToJsonString(ProjectJson.Options));
+        var root = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        Assert.Equal(37, root["schemaVersion"]!.GetValue<int>());
+        Assert.False(root.ContainsKey("lyricStyle"));
+        Assert.Equal("opacity", Assert.Single(root["styleOverride"]!.AsObject()).Key);
+        var loaded = ProjectStore.Load(_directory.Path);
+        Assert.False(loaded.Report.HasErrors);
+        Assert.Equal(LyricStyle.Default with { Opacity = .5f }, loaded.Project!.LyricStyle);
 
-        ProjectLoadResult result = ProjectStore.Load(_directory.Path);
-
-        Assert.NotNull(result.Project);
-        Assert.Equal(LyricStyle.Default.Typography, result.Project.LyricStyle.Typography);
-        Assert.Contains(result.Report.Issues, static issue =>
-            issue.Code == DiagnosticCode.InvalidStyleValue
-            && issue.Severity == IssueSeverity.Error
-            && issue.Location == "lyricStyle.typography");
+        root["lyricStyle"] = new JsonObject();
+        File.WriteAllText(path, root.ToJsonString());
+        var invalid = ProjectStore.Load(_directory.Path);
+        Assert.Null(invalid.Project);
+        Assert.Contains("lyricStyle", invalid.Report.ToSummary(), StringComparison.Ordinal);
     }
 
     [Fact]

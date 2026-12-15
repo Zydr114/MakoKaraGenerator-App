@@ -54,10 +54,10 @@ internal static class MediaFeatureSamplerFixture
                 ExportId = "scale", Parameters = EffectParameterOverrides.Parse(parameters),
             })),
         };
-        return material ? project with { LyricStyle = LyricStyle.Default with
+        return material ? project with { StyleOverride = LyricStyleOverride.FromStyle(LyricStyle.Default with
         {
             UnsungFill = new() { Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink") },
-        } } : project;
+        }) } : project;
     }
 
     internal static ProjectMediaDependency Dependency(ProjectMediaDependencyPlan plan, string query, int owner = 0) =>

@@ -46,6 +46,8 @@ const STYLE_READ_CONCURRENCY = 4;
 
 export interface SelectionStyleState {
   key: string;
+  /** 当前展示数据对应的目标键；切换目标加载期间保留上一份数据以防右栏闪烁。 */
+  dataKey?: string;
   revision: Revision;
   status: 'loading' | 'ready' | 'error' | 'limited';
   selection?: StyleSelection;
@@ -120,7 +122,7 @@ export class AppearanceStore {
   private readonly unsubscribe: Unsubscribe;
   private styleAbort?: AbortController;
   private applicationsSeq = 0;
-  private readonly packages = new Map<string, { revision: Revision; result: Promise<EffectPackageSchema> }>();
+  private readonly packages = new Map<string, { revision: Revision; result: Promise<EffectPackageSchema>; data?: EffectPackageSchema }>();
   private readonly recipes = new Map<string, { revision: Revision; result: Promise<ProjectPresetApplicationRecipesResponse>; data?: ProjectPresetApplicationRecipesResponse }>();
   private trialRequest: TrialRequest | undefined;
   private trialAbort: AbortController | undefined;
@@ -395,6 +397,10 @@ export class AppearanceStore {
     }
   }
 
+  peekMaterial(packageId: string, packageRevision: string): EffectPackageSchema | undefined {
+    return this.packages.get(JSON.stringify([packageId, packageRevision]))?.data;
+  }
+
   inspectMaterial(packageId: string, packageRevision: string, projectRevision: Revision): Promise<EffectPackageSchema> {
     const key = JSON.stringify([packageId, packageRevision]);
     const cached = this.packages.get(key);
@@ -408,13 +414,24 @@ export class AppearanceStore {
     } }).then(pkg => {
       if (!pkg.structureValid) throw new Error(pkg.diagnostics.map(d => d.message).join('；') || '效果包结构无效。');
       const { structureValid, exports, parameters, files } = pkg;
-      return { structureValid, exports, parameters, files };
+      const schema: EffectPackageSchema = { structureValid, exports, parameters, files };
+      const entry = this.packages.get(key);
+      if (entry?.result === result) entry.data = schema;
+      return schema;
     }).catch(error => {
       this.packages.delete(key);
       throw error;
     });
     this.packages.set(key, { revision: projectRevision, result });
     return result;
+  }
+
+  peekRecipes(applicationId: string, revision: Revision): ProjectPresetApplicationRecipesResponse | undefined {
+    const cached = this.recipes.get(applicationId);
+    if (!cached?.data) return undefined;
+    if (cached.revision === revision) return cached.data;
+    if (this.session.hasOnlyTimingChanges(cached.revision, revision)) return { ...cached.data, projectRevision: revision };
+    return undefined;
   }
 
   applicationRecipes(applicationId: string, revision: Revision): Promise<ProjectPresetApplicationRecipesResponse> {
@@ -547,7 +564,16 @@ export class AppearanceStore {
     const abort = new AbortController();
     this.styleAbort = abort;
     const previous = this.state.styles;
-    this.patch({ styles: { ...(previous?.key === key ? previous : {}), key, revision, status: 'loading' } });
+    // 切换目标或刷新修订时保留上一份已就绪数据，避免右栏检查器瞬间塌陷闪烁。
+    const preserved = previous && previous.status !== 'limited' && previous.status !== 'error'
+      ? {
+          ...(previous.selection && { selection: previous.selection }),
+          ...(previous.resolved && { resolved: previous.resolved }),
+          ...(previous.local && { local: previous.local }),
+          ...(previous.dataKey || previous.selection || previous.resolved ? { dataKey: previous.dataKey ?? previous.key } : {}),
+        }
+      : {};
+    this.patch({ styles: { ...preserved, key, revision, status: 'loading' } });
     const entries: { local: StyleChange[]; style: CanonicalStyle }[] = [];
     let single: Pick<SelectionStyleState, 'local' | 'resolved'> = {};
     let next = 0;
@@ -568,7 +594,7 @@ export class AppearanceStore {
       await Promise.all(Array.from({ length: Math.min(targets.length, STYLE_READ_CONCURRENCY) }, worker));
       if (abort.signal.aborted) return;
       const selection = entries.length === targets.length ? summarizeStyles(entries) : undefined;
-      this.patch({ styles: { key, revision, status: 'ready', ...(selection && { selection }), ...single } });
+      this.patch({ styles: { key, dataKey: key, revision, status: 'ready', ...(selection && { selection }), ...single } });
     } catch (error) {
       if (abort.signal.aborted) return;
       abort.abort();

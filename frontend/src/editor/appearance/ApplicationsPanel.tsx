@@ -2,9 +2,10 @@ import type { LyricBranchSummary, PresetApplication } from '../../protocol';
 import type { AppearanceTarget } from '../model/appearance-targets';
 import { inputMappingText } from '../model/branch-inputs';
 import { applicationsOn, countByTemplate, orphanTargetText, scopeText } from '../model/preset-applications';
-import { Button } from '../ui/Button';
+import { Button, IconButton } from '../ui/Button';
 import { cls } from '../ui/cls';
 import { Switch } from '../ui/choices';
+import { Icon } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
 import type { AppearanceState } from './appearance-store';
@@ -71,23 +72,26 @@ function ApplicationCard(props: {
   const scope = scopeText(app);
   return (
     <div className={cls('acard', 'application-row', !app.enabled && 'disabled')} data-application-id={app.applicationId}>
-      <div className="ainfo">
-        <b className="application-name">{app.snapshot.name}</b>
-        {scope && <small>{scope}</small>}
+      <div className="acard-top">
+        <Icon name="style" className="acard-ic" />
+        <div className="ainfo">
+          <b className="application-name">{app.snapshot.name}</b>
+          {(scope || newVersion) && (
+            <div className="ameta">
+              {scope && <span className="small">{scope}</span>}
+              {newVersion && <Tag tone="accent">可更新</Tag>}
+            </div>
+          )}
+        </div>
+        <div className="acard-controls">
+          <Switch label={`启用 ${app.snapshot.name}`} hideLabel checked={app.enabled} disabled={props.busy} onChange={enabled => actions.setEnabled(app, enabled)} />
+          <span className="tool-wrap" title={blocked ?? '改用库里这个模板的当前版本'}>
+            <IconButton icon="update" size="sm" label="更新" tooltip={blocked ? false : '更新模板'} isDisabled={props.busy || !!blocked} onPress={() => actions.update(app)} />
+          </span>
+          <IconButton icon="delete" size="sm" label="移除" tooltip="移除模板" isDisabled={props.busy} onPress={() => actions.remove([app], `“${app.snapshot.name}”`)} />
+        </div>
       </div>
-      <Switch label="启用" checked={app.enabled} disabled={props.busy} onChange={enabled => actions.setEnabled(app, enabled)} />
-      {newVersion && <Tag tone="accent">库里有新版本</Tag>}
       {Object.keys(app.branchInputs).length > 0 && <span className="small application-inputs">读取：{inputMappingText(app.branchInputs, props.branches)}</span>}
-      <div className="aacts">
-        <span className="tool-wrap" title={blocked ?? '改用库里这个模板的当前版本'}>
-          <Button variant="ghost" size="sm" icon="update" isDisabled={props.busy || !!blocked} onPress={() => actions.update(app)}>
-            更新
-          </Button>
-        </span>
-        <Button variant="ghost" size="sm" icon="delete" isDisabled={props.busy} onPress={() => actions.remove([app], `“${app.snapshot.name}”`)}>
-          移除
-        </Button>
-      </div>
       {blocked && <Note className="ablocked">{blocked}</Note>}
     </div>
   );

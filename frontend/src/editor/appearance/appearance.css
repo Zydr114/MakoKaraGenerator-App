@@ -239,45 +239,60 @@
   flex-direction: column;
   gap: 6px;
 }
-/* 一个分配一张卡片：名称、启停开关与操作 */
+/* 一个分配一张简洁 MD3 卡片：图标、名称、启停开关与图标操作 */
 .acard {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.acard-top {
+  display: flex;
   align-items: center;
-  padding: 8px;
-  border-radius: 12px;
-  background: var(--surface-low);
+  gap: 8px;
+  min-height: 32px;
+}
+.acard-ic {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--primary);
 }
 .ainfo {
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 .ainfo b {
   font-size: var(--fs);
   font-weight: 600;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ameta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.acard-controls {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 .acard .small {
   font-size: 12px;
   color: var(--on-surface-variant);
 }
+.acard.disabled .acard-ic {
+  color: var(--outline);
+}
 .acard.disabled .ainfo b {
   color: var(--on-surface-variant);
   text-decoration: line-through;
-}
-.application-inputs,
-.aacts,
-.ablocked {
-  grid-column: 1 / -1;
-}
-.aacts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin: -2px -4px -4px;
 }
 .applied-banner {
   display: flex;
@@ -607,93 +622,467 @@ button.source-row:focus-visible {
   }
 }
 
+/* ———— 外观检查器：顶部模板区 + 三分页 + 按需折叠参数面板（对齐样式库 MD3 风格） ———— */
 .appearance-insp .template-grp {
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--outline-variant);
-}
-.appearance-insp .tab-list { padding-inline: 8px; }
-.appearance-insp .tab-panel { padding: 6px 10px; }
-.basic-toolbar, .basic-heading, .basic-label {
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 16px 10px;
+}
+.appearance-insp .template-grp.assigned {
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-low);
+}
+.template-actions {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
-.basic-toolbar { justify-content: space-between; flex-wrap: wrap; }
-.basic-group { border-bottom: 1px solid var(--outline-variant); }
-.basic-heading {
-  width: 100%;
-  padding: 8px 2px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
+.appearance-insp .template-grp:not(.assigned) .template-actions {
+  margin-left: -6px;
 }
-.basic-heading > span { flex: none; font-weight: 600; }
-.basic-heading small {
-  margin-left: auto;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+
+.appearance-tabs {
+  display: flex;
+  flex-direction: column;
+}
+.appearance-tabs > .tab-list.line {
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.appearance-tabs > .tab-panel {
+  padding: 0;
+}
+.appearance-tab-body {
+  display: flex;
+  flex-direction: column;
+}
+.appearance-pane-note {
+  padding: 16px;
+}
+.appearance-foot {
+  padding: 10px 16px 4px;
+  border-top: 1px solid var(--line);
+}
+
+/* 旋转折叠箭头与本层覆写圆点 */
+.appearance-insp .chev {
+  flex: none;
+  width: 18px;
+  height: 18px;
   color: var(--on-surface-variant);
+  transition: transform 0.16s ease;
 }
-.basic-heading b {
-  padding: 0 5px;
-  border-radius: 6px;
-  font-size: 11px;
-  background: var(--secondary-container);
-  color: var(--on-secondary-container);
+.basic-group.open > .basic-heading .chev,
+.basic-subfold-btn.open .chev,
+.basic-material.open .material-chip .chev,
+.fx-card.open .recipe-heading .chev {
+  transform: rotate(90deg);
 }
-.basic-fields, .basic-control, .basic-material[open] {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-.basic-fields { padding-bottom: 8px; }
-.basic-property {
-  display: grid;
-  grid-template-columns: minmax(68px, 30%) minmax(0, 1fr);
-  align-items: start;
-  gap: 6px;
-}
-.basic-label { min-height: 28px; font-size: 12px; }
-.basic-label .icon-btn { margin-left: auto; }
-.basic-label i {
+.override-dot {
   width: 6px;
   height: 6px;
   flex: none;
   border-radius: 50%;
   background: var(--primary);
 }
-.basic-material summary { cursor: pointer; overflow-wrap: anywhere; }
-.basic-material summary .swatch { display: inline-block; width: 36px; margin-right: 6px; vertical-align: middle; }
-.basic-property:has(.gradient-editor, .stroke-layers, .fallback-fonts) { grid-template-columns: minmax(0, 1fr); }
-.basic-control .islider { width: 100%; }
-.appearance-insp .save-appearance { margin-top: 6px; }
 
-.basic-text-more summary { padding-block: 4px; cursor: pointer; color: var(--on-surface-variant); }
-.appearance-insp .template-grp.assigned {
-  margin: 4px 10px;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: var(--radius-field);
-  background: var(--surface-low);
+/* ———— 分页 1：基础样式（按需折叠的样式库参数面板） ———— */
+.basic-style {
+  display: flex;
+  flex-direction: column;
 }
-.template-grp.assigned .acard { padding: 2px 4px; }
-
-.appearance-parameters { display: grid; gap: 8px; }
-.appearance-parameters .basic-toolbar { justify-content: flex-start; }
-.appearance-parameters small,
-.appearance-parameters [data-template-disabled] { color: var(--on-surface-variant); }
-.appearance-parameters .recipe-heading {
-  flex: 1;
-  min-width: 0;
-  padding: 6px 0;
+.basic-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.basic-group {
+  border-bottom: 1px solid var(--line);
+}
+.basic-heading {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px 10px 12px;
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
-  overflow-wrap: anywhere;
   cursor: pointer;
+}
+.basic-heading:hover {
+  background-image: var(--hover);
+}
+.basic-heading:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.basic-group-title {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-surface);
+}
+.basic-group.open .basic-group-title {
+  color: var(--primary);
+}
+.basic-group-summary {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  font-size: 12px;
+  color: var(--on-surface-variant);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.basic-count {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+.basic-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 12px 16px 16px;
+  min-width: 0;
+}
+.basic-property {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 32px;
+}
+.basic-property.is-leaf .basic-label {
+  padding-left: 6px;
+}
+.basic-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--on-surface-variant);
+}
+.basic-label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.basic-property.overridden .basic-label {
+  color: var(--on-surface);
+  font-weight: 500;
+}
+.basic-control {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.basic-control > .switch {
+  align-self: flex-start;
+}
+.basic-control .islider {
+  width: 100%;
+}
+.basic-reset {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+/* 复合编辑器（渐变、多层描边、回退字体、展开的材质、混合草稿）自动占满整行以免挤压 */
+.basic-property:has(.gradient-editor, .stroke-layers, .fallback-fonts, .basic-material.open, .basic-mixed) {
+  grid-template-columns: minmax(0, 1fr) 28px;
+  align-items: center;
+}
+.basic-property:has(.gradient-editor, .stroke-layers, .fallback-fonts, .basic-material.open, .basic-mixed) > .basic-control {
+  grid-column: 1 / -1;
+}
+.basic-property:has(.gradient-editor, .stroke-layers, .fallback-fonts, .basic-material.open, .basic-mixed) > .basic-reset {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.basic-mixed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-low);
+}
+
+/* 字体次级展开区 */
+.basic-subfold {
+  margin-top: 2px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.basic-subfold-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--on-surface-variant);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.basic-subfold-btn:hover {
+  background-image: var(--hover);
+  color: var(--on-surface);
+}
+.basic-subfold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+/* 填充材质条（对齐样式库 .material-link 与色条芯片） */
+.basic-material {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.basic-material-pkg {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.basic-material-pkg .material-link {
+  flex: 1;
+  min-width: 0;
+}
+.material-chip {
+  height: var(--control-sm);
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-low);
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.material-chip:hover {
+  background-image: var(--hover);
+}
+.material-chip:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.material-chip .swatch {
+  flex: none;
+  width: 28px;
+  height: 16px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
+}
+.material-chip-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.basic-material-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-low);
+}
+.basic-material-pkg-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ———— 分页 2 & 3：材质参数与效果参数（MD3 分组与折叠卡片） ———— */
+.appearance-parameters {
+  display: flex;
+  flex-direction: column;
+}
+.param-section {
+  padding: 12px 16px 16px;
+  gap: 12px;
+}
+.param-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.param-section-head .tag {
+  flex: none;
+}
+
+.fx-app-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 12px 16px;
+}
+.fx-app-section + .fx-app-section {
+  border-top: 1px solid var(--line);
+}
+.fx-app-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+}
+.fx-app-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--primary);
+}
+.fx-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fx-card {
+  border-radius: 12px;
+  background: var(--surface-low);
+  overflow: hidden;
+}
+.fx-card[data-template-disabled],
+.fx-card.off .fx-card-title {
+  color: var(--on-surface-variant);
+}
+.fx-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 4px 8px 4px 6px;
+}
+.fx-card .recipe-heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.fx-card .recipe-heading:hover {
+  background-image: var(--hover);
+}
+.fx-card .recipe-heading:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -1px;
+}
+.fx-card-ic {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--primary);
+}
+.fx-card.off .fx-card-ic,
+.fx-card[data-template-disabled] .fx-card-ic {
+  color: var(--outline);
+}
+.fx-card-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.fx-card-controls {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.fx-card-body {
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--line);
+}
+
+/* 继承来源效果卡片 */
+.fx-inherited-list {
+  gap: 10px;
+  padding: 12px 12px 16px;
+}
+.fx-inherited-intro {
+  padding: 0 4px;
+}
+.fx-inherited-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-low);
+}
+.fx-inherited-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.fx-inherited-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fx-inherited-info b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.fx-inherited-info .small {
+  font-size: 12px;
+  color: var(--on-surface-variant);
+}
+.fx-inherited-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }

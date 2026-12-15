@@ -272,4 +272,35 @@ describe('外观效果参数', () => {
     expect(session.state.notice?.message).toBe('操作被拒绝');
     store.dispose();
   });
+
+  it('切换选中目标加载期间保留上一份已就绪样式与同步缓存，不闪回加载占位', async () => {
+    const inspect = vi.fn<MakoClient['effectPackages']['inspect']>().mockResolvedValue(packageSchema as EffectPackageInspectResponse);
+    let resolveNext!: (value: ReturnType<typeof resolvedResponse>) => void;
+    const { store } = fakeSession({
+      supports: f => f.endsWith('style.read'),
+      effectPackages: { inspect },
+      projects: {
+        resolvedStyle: async (_, rev, query) => {
+          if ('lineId' in query && query.lineId === LINES[1]!.id) {
+            return await new Promise<ReturnType<typeof resolvedResponse>>(resolve => { resolveNext = resolve; });
+          }
+          return resolvedResponse(style, rev);
+        },
+        style: async (projectSessionId, target, projectRevision) => ({
+          projectSessionId, target, projectRevision, staticHierarchy: style, baseline: STYLE, local: [],
+          hasPresetApplications: false, resolution: 'staticHierarchy', protocolVersion: '1',
+        }),
+      },
+    });
+    store.setTargets([lineTarget(LINES[0]!)]);
+    const view = await mount(store, () => <MaterialParamsTab store={store} />);
+    await vi.waitFor(() => expect(view.querySelectorAll('.param-fields')).toHaveLength(4));
+    // 切换到另一行且请求尚未返回时，保留旧内容不闪回“正在读取”
+    await act(async () => { store.setTargets([lineTarget(LINES[1]!)]); });
+    expect(view.textContent).not.toContain('正在读取目标样式');
+    expect(view.querySelectorAll('.param-fields')).toHaveLength(4);
+    expect(store.peekMaterial('ink', 'sha')).toBeDefined();
+    await act(async () => { resolveNext(resolvedResponse(style, revision('0'))); });
+    expect(view.querySelectorAll('.param-fields')).toHaveLength(4);
+  });
 });

@@ -790,10 +790,6 @@ function inspectorHead(targets: readonly AppearanceTarget[], state: EditorState,
   return { crumbs: parts.slice(0, -1), title: parts.at(-1) ?? path, kind };
 }
 
-const INSPECTOR_TABS = [
-  { value: 'basic', label: '基础样式' }, { value: 'material', label: '材质参数' }, { value: 'effect', label: '效果参数' },
-] as const;
-
 function Inspector(props: {
   state: EditorState;
   branches: readonly LyricBranchSummary[];
@@ -824,11 +820,17 @@ function Inspector(props: {
   const node = first?.kind === 'node' && targets.length === 1 ? model?.byId.get(first.nodeId) : undefined;
   const head = inspectorHead(targets, state, model);
   const busy = !props.canApply || !!view.applying;
+  const localCount = view.styles?.selection?.local.size ?? 0;
+  const tabOptions = useMemo(() => [
+    { value: 'basic' as const, label: '基础样式', ...(localCount > 0 ? { badge: localCount } : {}) },
+    { value: 'material' as const, label: '材质参数' },
+    { value: 'effect' as const, label: '效果参数' },
+  ], [localCount]);
 
   return (
     <div className="insp appearance-insp">
       <InspectorHead crumbs={head.crumbs} title={head.title} kind={head.kind} />
-      <section aria-label="模板" className={cls("template-grp", direct.length > 0 && "assigned")}>
+      <section aria-label="模板" className={cls('template-grp', direct.length > 0 && 'assigned')}>
         <ApplicationsPanel
           view={view}
           targets={targets}
@@ -837,19 +839,19 @@ function Inspector(props: {
           actions={props.actions}
           onRetry={props.onRetryApplications}
         />
-        <div className="btnrow">
-          <Button variant={direct.length ? "tonal" : "text"} size="sm" icon={direct.length > 0 ? 'swap_horiz' : 'style'} isDisabled={busy} onPress={props.onPick}>
+        <div className="template-actions">
+          <Button variant={direct.length ? 'tonal' : 'ghost'} size="sm" icon={direct.length > 0 ? 'swap_horiz' : 'style'} isDisabled={busy} onPress={props.onPick}>
             {direct.length > 0 ? '换模板…' : '选择模板…'}
           </Button>
-          {direct.length > 0 && first?.kind === 'node' && node && (
-            <ScopeSwitch includeDescendants={first.includeDescendants} disabled={busy} onChange={props.onIncludeDescendants} />
-          )}
           {props.copy && (
-            <Button variant="ghost" size="sm" icon="edit" isDisabled={!!props.copy.blocked || props.copy.busy} isPending={props.copy.copying} onPress={props.copy.run}>
+            <Button variant="text" size="sm" icon="edit" isDisabled={!!props.copy.blocked || props.copy.busy} isPending={props.copy.copying} onPress={props.copy.run}>
               在样式库中编辑副本
             </Button>
           )}
         </div>
+        {direct.length > 0 && first?.kind === 'node' && node && (
+          <ScopeSwitch includeDescendants={first.includeDescendants} disabled={busy} onChange={props.onIncludeDescendants} />
+        )}
         {props.copy?.blocked && <Note>不能编辑副本：{props.copy.blocked}。</Note>}
         {view.lastApplied && props.canUndoApply && (
           <div className="applied-banner" role="status">
@@ -863,15 +865,26 @@ function Inspector(props: {
           </div>
         )}
       </section>
-      <Tabs label="外观属性" value={tab} options={INSPECTOR_TABS} onChange={setTab}>
-        {page => page === 'basic' ? <>
-          <BasicStyleTab store={props.store} onOpenMaterial={() => setTab('material')} />
-          <StyleSources view={view}
-            context={{ branches: props.branches, linesByBranch: state.linesByBranch, applications: index?.byId, model }}
-            canRead={props.canReadSources} onOpen={props.onSourcesOpen} onRetry={props.onRetrySources} onPick={props.onPickSource} />
-          <SaveAppearanceTemplate key={view.styles?.key} store={props.store} library={props.library} direct={direct} />
-        </> : page === 'material' ? <MaterialParamsTab store={props.store} /> :
-          <EffectParamsTab key={first && targetKey(first)} store={props.store} state={state} model={model} />}
+      <Tabs label="外观属性" value={tab} options={tabOptions} onChange={setTab} className="appearance-tabs">
+        {page => page === 'basic' ? (
+          <div className="appearance-tab-body">
+            <BasicStyleTab store={props.store} onOpenMaterial={() => setTab('material')} />
+            <StyleSources view={view}
+              context={{ branches: props.branches, linesByBranch: state.linesByBranch, applications: index?.byId, model }}
+              canRead={props.canReadSources} onOpen={props.onSourcesOpen} onRetry={props.onRetrySources} onPick={props.onPickSource} />
+            <div className="appearance-foot">
+              <SaveAppearanceTemplate store={props.store} library={props.library} direct={direct} />
+            </div>
+          </div>
+        ) : page === 'material' ? (
+          <div className="appearance-tab-body">
+            <MaterialParamsTab store={props.store} />
+          </div>
+        ) : (
+          <div className="appearance-tab-body">
+            <EffectParamsTab store={props.store} state={state} model={model} />
+          </div>
+        )}
       </Tabs>
     </div>
   );

@@ -7,8 +7,8 @@ import { withEntry } from '../model/json-text';
 import { Note } from '../workspace/panel';
 import { changedParameter } from './appearance-parameters';
 
-/** 只展示当前目标和修订的读取结果。409 留待会话同步新修订后重读。 */
-export function useParameterRead<T>(load: () => Promise<T>) {
+/** 读取参数 Schema 或配方：同步缓存立即命中，换修订或换目标时保留上一份数据防止面板闪动；409 留待同步。 */
+export function useParameterRead<T>(load: () => Promise<T>, initial?: T) {
   const [attempt, retry] = useState(0);
   const [read, setRead] = useState<{ load: typeof load; attempt: number; data?: T; error?: string }>();
   useEffect(() => {
@@ -22,7 +22,12 @@ export function useParameterRead<T>(load: () => Promise<T>) {
     });
     return () => { active = false; };
   }, [load, attempt]);
-  return { ...(read?.load === load && read.attempt === attempt ? read : {}), retry: () => retry(n => n + 1) };
+  const current = read?.load === load && read.attempt === attempt;
+  return {
+    data: current ? read.data : (initial ?? read?.data),
+    error: current ? read.error : undefined,
+    retry: () => retry(n => n + 1),
+  };
 }
 
 export function AppearanceParameterFields(props: {

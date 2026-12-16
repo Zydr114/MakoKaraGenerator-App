@@ -85,6 +85,7 @@ import {
   type ProjectSettings,
   type ProjectPresetApplicationsResponse,
   type ProjectPresetApplicationRecipesResponse,
+  type ProjectPresetApplicationSnapshotResponse,
   type ProjectGeometryReferenceResponse,
   type ProjectLineLocalTransformResponse,
   type ProjectLinePresentationResponse,
@@ -765,6 +766,18 @@ export class MakoClient extends Emitter<MakoClientEvents> {
         query: { expectedRevision },
         auth: 'access',
         label: 'projects.presetApplications',
+      });
+      this.queue.observeRevision(projectSessionId, data.projectRevision);
+      return data;
+    },
+
+    presetApplicationSnapshot: async (projectSessionId: string, applicationId: string, expectedRevision: Revision): Promise<ProjectPresetApplicationSnapshotResponse> => {
+      const { data } = await this.send<ProjectPresetApplicationSnapshotResponse>({
+        method: 'GET',
+        path: `/api/v1/project-sessions/${enc(projectSessionId)}/preset-applications/${enc(applicationId)}/snapshot`,
+        query: { expectedRevision },
+        auth: 'access',
+        label: 'projects.presetApplicationSnapshot',
       });
       this.queue.observeRevision(projectSessionId, data.projectRevision);
       return data;

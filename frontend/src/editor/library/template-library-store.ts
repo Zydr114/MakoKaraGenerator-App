@@ -10,7 +10,6 @@ import {
   type FullTemplateDefinition,
   type ScriptConfigurationDetailResponse,
   type TemplateFullDetailResponse,
-  type TemplateEffectRecipe,
   type TemplateKind,
   type TemplateLibraryCommand,
   type TemplateLibraryCommandResponse,
@@ -408,22 +407,6 @@ export class TemplateLibraryStore {
 
   summary(libraryId: TemplateLibraryId, templateId: string): TemplateSummary | undefined {
     return this.state[libraryId]?.templates.find((t) => t.templateId === templateId);
-  }
-
-  /** 工程快照也可能来自已经改名或删除的模板，仅使用内容哈希相同的完整定义。 */
-  async snapshotRecipes(templateId: string, hash: string): Promise<TemplateEffectRecipe[] | undefined> {
-    const matches = (t: TemplateSummary) => t.templateRevision === hash && t.templateId === templateId;
-    for (const detail of this.details.values()) {
-      if (matches(detail.summary)) return detail.definition?.effectRecipes;
-    }
-    await this.load();
-    for (const source of ['builtin', 'personal'] as const) {
-      const summary = this.state[source]?.templates.find(matches);
-      if (!summary) continue;
-      const detail = await this.fetchDetail(source, summary);
-      if (matches(detail.summary)) return detail.definition?.effectRecipes;
-    }
-    return undefined;
   }
 
   /** 个人库命令：带读到的库修订做 CAS；409 时重读两个库。成功后重读列表，选中的模板随之刷新。 */

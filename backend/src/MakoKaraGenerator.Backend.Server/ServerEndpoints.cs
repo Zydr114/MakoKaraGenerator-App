@@ -145,6 +145,7 @@ internal static partial class ServerEndpoints
             "project-sessions.lyrics.branches.read", "project-sessions.lyrics.window.read", "project-sessions.settings.read", "project-sessions.orchestration.read", "project-sessions.orchestration.geometry-reference.read", "project-sessions.orchestration.line-local-transform.read", "project-sessions.orchestration.line-presentation.read",
             "project-sessions.commands.orchestration.setLineLocalTransform", "orchestration.measurements.scene-measurement-v1",
             "project-sessions.preset-applications.read", "project-sessions.preset-applications.recipes.read",
+            "project-sessions.preset-applications.snapshot.read",
             "project-sessions.preset-application-previews.create", "template-preview-sessions.create", "template-preview-options.read",
             "render-backends.read", "preview-sessions.render-backend.update",
             "project-sessions.commands.lyrics.setRubySegmentTime", "project-sessions.commands.lyrics.clearRubySegmentTime",

@@ -749,7 +749,7 @@ describe('基础样式检查器', () => {
     store.dispose();
   });
 
-  it('仅从与工程快照哈希一致的库定义补齐配方，以个人库 CAS 创建，不覆盖样式库草稿', async () => {
+  it.each(['已删除', '已更新'])('原模板%s时仍从工程固定快照及有效覆写另存模板', async sourceState => {
     const recipe: TemplateEffectRecipe = { recipeId: 'fx', name: '光', target: 'line', packageId: 'pkg', revision: 'sha', exportId: 'controller',
       parametersJson: '{}', overlayLayer: 'aboveText', enabled: true, readScope: 'boundSources', branchInput: null, fixedSeed: '42', configurationId: null };
     const app: PresetApplication = { applicationId: 'a', enabled: true, targetValid: true, target: { kind: 'project', includeDescendants: false },
@@ -759,17 +759,17 @@ describe('基础样式检查器', () => {
     const command = vi.fn<MakoClient['templates']['command']>().mockResolvedValue({
       libraryId: 'personal', changed: true, previousRevision: 'lib', revision: 'next', templateId: 'new', protocolVersion: '1',
     });
-    const resourcesAll = vi.fn<MakoClient['projects']['resourcesAll']>().mockResolvedValue([
-      { resourceId: 'r', kind: 'templateSnapshot', roles: ['presetApplication:a'], status: 'embedded', sha256: TEMPLATE.templateRevision },
-    ]);
+    const updated = { ...TEMPLATE, templateRevision: 'changed' };
+    const snapshot = vi.fn<MakoClient['projects']['presetApplicationSnapshot']>(async (projectSessionId, applicationId, projectRevision) =>
+      ({ projectSessionId, applicationId, projectRevision, definition, protocolVersion: '1' }));
     const fake = styleSession({
       templates: {
-        command, listAll: async () => ({ revision: 'lib', templates: [TEMPLATE] }),
-        fullDetail: async id => ({ libraryId: id, revision: 'lib', summary: TEMPLATE, definitionFormat: 'full', definitionAvailability: 'fullAvailable',
-          definition, packageClosureDetails: [], protocolVersion: '1' }),
+        command, listAll: async () => ({ revision: 'lib', templates: sourceState === '已删除' ? [] : [updated] }),
+        fullDetail: async id => ({ libraryId: id, revision: 'lib', summary: updated, definitionFormat: 'full', definitionAvailability: 'fullAvailable',
+          definition: { ...definition, effectRecipes: [] }, packageClosureDetails: [], protocolVersion: '1' }),
       },
       projects: {
-        resourcesAll, presetApplicationRecipes: async (projectSessionId, applicationId, projectRevision) => ({
+        presetApplicationSnapshot: snapshot, presetApplicationRecipes: async (projectSessionId, applicationId, projectRevision) => ({
           projectSessionId, applicationId, projectRevision, protocolVersion: '1', packages: [], recipes: [{ ...recipe, snapshotEnabled: true,
             overrideEnabled: false, effectiveEnabled: false, snapshotParametersJson: '{}', overrideParametersJson: '{"size":3}',
             effectiveParametersJson: '{"size":3}', hasOverrides: true }],
@@ -779,16 +779,17 @@ describe('基础样式检查器', () => {
     await flush();
     const library = new TemplateLibraryStore(fake.client);
     await library.load();
-    await library.select({ libraryId: 'personal', templateId: TEMPLATE.templateId });
-    library.edit({ ...definition, name: '正在编辑' });
-    const captured = await fake.store.templateFromSelection('保存的外观', library, app);
+    if (sourceState === '已更新') {
+      await library.select({ libraryId: 'personal', templateId: TEMPLATE.templateId });
+      library.edit({ ...definition, name: '正在编辑' });
+    }
+    const captured = await fake.store.templateFromSelection('保存的外观', app);
+    expect(snapshot).toHaveBeenCalledWith('s1', 'a', '0');
+    expect(captured.packages).toEqual([{ kind: 'project', projectSessionId: 's1', projectRevision: '0', packageId: 'pkg', packageRevision: 'sha' }]);
     expect(captured.effectRecipes).toEqual([{ ...recipe, enabled: false, parametersJson: '{"size":3}' }]);
     expect(await library.create(captured)).toBe(true);
     expect(command.mock.calls).toEqual([['personal', 'lib', { type: 'create', definitionFormat: 'full', definition: captured }]]);
-    expect(library.state.draft?.definition.name).toBe('正在编辑');
-    resourcesAll.mockResolvedValue([]);
-    await expect(fake.store.templateFromSelection('旧修订', library, app)).rejects.toThrow('同修订');
-    expect(command).toHaveBeenCalledTimes(1);
+    if (sourceState === '已更新') expect(library.state.draft?.definition.name).toBe('正在编辑');
     fake.store.dispose();
   });
 

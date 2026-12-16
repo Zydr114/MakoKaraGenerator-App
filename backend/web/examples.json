@@ -108519,6 +108519,136 @@
       "valid": false
     },
     {
+      "name": "p3-workshop-application-snapshot",
+      "schema": "ProjectPresetApplicationSnapshotResponse",
+      "value": {
+        "projectSessionId": "session",
+        "projectRevision": "2",
+        "applicationId": "app",
+        "protocolVersion": "1",
+        "definition": {
+          "name": "  自有模板 é 🎵  ",
+          "kind": "line",
+          "properties": [
+            "typography.fontFamilyName",
+            "typography.fallbackFamilyNames",
+            "typography.fontSizePx",
+            "typography.fontWeight",
+            "typography.isBold",
+            "typography.isItalic",
+            "typography.letterSpacingPx",
+            "verticalCenterRatio",
+            "horizontalAlignment",
+            "unsung.fill",
+            "sung.fill",
+            "unsung.strokes",
+            "sung.strokes",
+            "unsung.shadow.color",
+            "unsung.shadow.blurRadiusPx",
+            "unsung.shadow",
+            "unsung.shadow.opacity",
+            "unsung.shadow.angleDegrees",
+            "unsung.shadow.distancePx",
+            "sung.shadow",
+            "sung.shadow.color",
+            "sung.shadow.opacity",
+            "sung.shadow.angleDegrees",
+            "sung.shadow.distancePx",
+            "sung.shadow.blurRadiusPx",
+            "opacity",
+            "scale"
+          ],
+          "style": {
+            "typography": {
+              "fontFamilyName": null,
+              "fallbackFamilyNames": [
+                " Noto Sans ",
+                "日本語é"
+              ],
+              "fontSizePx": 72.5,
+              "fontWeight": 451,
+              "isBold": true,
+              "isItalic": false,
+              "letterSpacingPx": -0.75
+            },
+            "unsung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 12,
+                  "green": 34,
+                  "blue": 56,
+                  "alpha": 200
+                }
+              },
+              "strokes": [],
+              "shadow": null,
+              "glow": null
+            },
+            "sung": {
+              "fill": {
+                "kind": "solid",
+                "color": {
+                  "red": 12,
+                  "green": 34,
+                  "blue": 56,
+                  "alpha": 200
+                }
+              },
+              "strokes": {
+                "kind": "follow"
+              },
+              "shadow": {
+                "kind": "follow"
+              },
+              "glow": {
+                "kind": "follow"
+              }
+            },
+            "wipe": {
+              "featherRatio": 0,
+              "highlight": null
+            },
+            "verticalCenterRatio": 0.625,
+            "horizontalAlignment": "right",
+            "opacity": 0.875,
+            "scale": 1.125,
+            "ruby": {
+              "relativeScale": null,
+              "gapPx": null
+            }
+          },
+          "effectRecipes": [
+            {
+              "recipeId": "r1",
+              "name": "Scale",
+              "target": "tokenFamily",
+              "packageId": "demo.closed",
+              "revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "exportId": "scale",
+              "parametersJson": "{\"peak\":1.5,\"exact\":9007199254740993}",
+              "overlayLayer": "package",
+              "enabled": true,
+              "readScope": "boundSources",
+              "branchInput": null,
+              "fixedSeed": "18446744073709551615",
+              "configurationId": null
+            }
+          ],
+          "packages": [
+            {
+              "kind": "project",
+              "packageId": "demo.closed",
+              "packageRevision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "projectSessionId": "session",
+              "projectRevision": "2"
+            }
+          ]
+        }
+      },
+      "valid": true
+    },
+    {
       "name": "p3-workshop-full-definition",
       "schema": "FullTemplateDefinitionDtoInput",
       "value": {
@@ -172228,5 +172358,5 @@
       }
     }
   ],
-  "contractVersion": "1.72.0"
+  "contractVersion": "1.73.0"
 }

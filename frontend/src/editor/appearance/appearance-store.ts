@@ -26,7 +26,6 @@ import {
   targetsSignature,
   type AppearanceTarget,
 } from '../model/appearance-targets';
-import type { TemplateLibraryStore } from '../library/template-library-store';
 import { deepEqual } from '../model/json-text';
 import { appearanceTemplate, colorExpressionPath, effectiveRecipes, propertyValue, resolvedQuery, styleTarget, summarizeStyles, wholeProperties, type StyleSelection } from './appearance-style';
 import type { OrchestrationModel } from '../model/orchestration';
@@ -502,7 +501,7 @@ export class AppearanceStore {
     return this.writeApplication({ type: 'presetApplications.forkToTargets', applicationId, targets: commandTargets(this.state.targets) });
   }
 
-  async templateFromSelection(name: string, library: TemplateLibraryStore, application?: PresetApplication): Promise<FullTemplateDefinition> {
+  async templateFromSelection(name: string, application?: PresetApplication): Promise<FullTemplateDefinition> {
     const { styles, targets } = this.state;
     if (targets.length !== 1 || !this.hasFreshStyles(styles) || !styles.resolved) {
       throw new Error('请等待当前目标的样式读取完成。');
@@ -512,14 +511,11 @@ export class AppearanceStore {
     const kind = targets[0]!.kind === 'token' ? 'token' : application?.snapshot.kind ?? 'line';
     if (!application?.snapshot.hasEffectRecipes) return appearanceTemplate(name, kind, resolved, []);
     const id = this.session.projectSessionId;
-    const [resources, project] = await Promise.all([
-      this.client.projects.resourcesAll(id, styles.revision),
+    const [snapshot, project] = await Promise.all([
+      this.client.projects.presetApplicationSnapshot(id, application.applicationId, styles.revision),
       this.applicationRecipes(application.applicationId, styles.revision),
     ]);
-    const hash = resources.find(r => r.kind === 'templateSnapshot' && r.roles.includes('presetApplication:' + application.applicationId))?.sha256;
-    const recipes = hash ? await library.snapshotRecipes(application.snapshot.templateId, hash) : undefined;
-    if (!recipes) throw new Error('缺少与工程快照同修订的完整模板定义，无法读取效果配方。');
-    return appearanceTemplate(name, kind, resolved, effectiveRecipes(recipes, project.recipes));
+    return appearanceTemplate(name, kind, resolved, effectiveRecipes(snapshot.definition.effectRecipes, project.recipes));
   }
 
   dispose(): void {

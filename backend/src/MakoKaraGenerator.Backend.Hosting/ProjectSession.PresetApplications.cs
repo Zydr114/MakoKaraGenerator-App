@@ -21,6 +21,24 @@ public sealed partial class ProjectSession
                 : BackendOperationResult<EffectPackageContents>.Success(package);
         }, cancellationToken);
 
+    internal Task<BackendOperationResult<ProjectPresetApplicationSnapshotResponse>> ReadPresetApplicationSnapshotAsync(
+        string? expectedRevision, string applicationId, CancellationToken cancellationToken) =>
+        ReadModelAsync(expectedRevision, () =>
+        {
+            var item = Workspace.Project.PresetApplications.Items.FirstOrDefault(app => app.Id == applicationId);
+            if (item is null)
+                return BackendOperationResult<ProjectPresetApplicationSnapshotResponse>.Rejected(
+                    new(BackendErrorCode.ResourceNotFound, "模板分配不存在。", "applicationId"));
+            var snapshot = item.Snapshot;
+            ReadModelBudget budget = new();
+            budget.Item(snapshot.Properties.Length + snapshot.EffectRecipes.Length + snapshot.Packages.Length);
+            EffectPackageReferenceDto[] references = [.. snapshot.Packages.Select(package =>
+                new EffectPackageReferenceDto("project", package.PackageId, package.Revision,
+                    ProjectSessionId: ProjectSessionId, ProjectRevision: RevisionText))];
+            var definition = TemplateLibraryCoordinator.ExportFullDefinition(snapshot, references);
+            return BoundedReadModel(new ProjectPresetApplicationSnapshotResponse(ProjectSessionId, RevisionText, item.Id, definition));
+        }, cancellationToken, "snapshot");
+
     internal Task<BackendOperationResult<ProjectPresetApplicationRecipesResponse>> ReadPresetApplicationRecipesAsync(
         string? expectedRevision, string applicationId, CancellationToken cancellationToken) =>
         ReadModelAsync(expectedRevision, () =>

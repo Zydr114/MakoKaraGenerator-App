@@ -4,7 +4,7 @@
 import type { Revision } from './int64';
 import type { PreviewAlphaMode, PreviewSize, RenderBackend } from './preview';
 import type { EffectPackageSchema } from './effect-packages';
-import type { EffectRecipeTarget, TemplateKind, TemplatePreviewSource, TemplateProperty } from './templates';
+import type { EffectRecipeTarget, FullTemplateDefinition, TemplateKind, TemplatePreviewSource, TemplateProperty } from './templates';
 
 export type TemplateLibraryId = 'builtin' | 'personal';
 
@@ -143,6 +143,14 @@ export interface ProjectPresetRecipe {
   overrideParametersJson: string;
   effectiveParametersJson: string;
   hasOverrides: boolean;
+}
+
+export interface ProjectPresetApplicationSnapshotResponse {
+  projectSessionId: string;
+  projectRevision: Revision;
+  applicationId: string;
+  definition: FullTemplateDefinition;
+  protocolVersion: '1';
 }
 
 export interface ProjectPresetApplicationRecipesResponse {

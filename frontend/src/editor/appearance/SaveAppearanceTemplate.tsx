@@ -30,7 +30,7 @@ export function SaveAppearanceTemplate({ store, library, direct }: {
     setBusy(true);
     setError('');
     try {
-      const definition = await store.templateFromSelection(name.trim(), library, application);
+      const definition = await store.templateFromSelection(name.trim(), application);
       if (!await library.create(definition)) throw new Error(library.state.notice?.message ?? '个人模板库暂时无法写入。');
       setOpen(false);
       toast(`已保存到我的模板：“${definition.name}”`);

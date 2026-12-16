@@ -1,10 +1,10 @@
 # 冻结 API 清单
 
-合同 **1.72.0** · HTTP **1** · 产品 **0.123.0** · 基线 `9b5d811636d99c9f3543474782f0888b8cfe2c9d` · 2026-12-16。
+合同 **1.73.0** · HTTP **1** · 产品 **0.123.0** · 基线 `8bbc200f61117932b8b62031ccd4059ddbab658b` · 2026-12-16。
 
 执行入口：[行为合同](api-contract.md)；机器规范：[openapi.json](openapi.json)；指纹：[contract-manifest.json](contract-manifest.json)。本表由核对过的路由定义生成，不能手工单独扩表。
 
-共 **115 个路径、130 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
+共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
 
 | 方法 | 路径 | 认证 | 请求 | 成功响应 | 行为源章节 |
 |---|---|---|---|---|---|
@@ -37,6 +37,7 @@
 | GET | `/api/v1/project-sessions/{id}/orchestration/line-local-transform` | access + clientId | - | 200 · ProjectLineLocalTransformResponse | §13 |
 | GET | `/api/v1/project-sessions/{id}/orchestration/line-presentation` | access + clientId | - | 200 · ProjectLinePresentationResponse | §13 |
 | POST | `/api/v1/project-sessions/{id}/orchestration/measurements` | access + clientId | SceneMeasurementRequest | 200 · SceneMeasurementResponse | §13 |
+| GET | `/api/v1/project-sessions/{id}/preset-applications/{applicationId}/snapshot` | access + clientId | - | 200 · ProjectPresetApplicationSnapshotResponse | §6 |
 | GET | `/api/v1/project-sessions/{id}/preset-applications/{applicationId}/recipes` | access + clientId | - | 200 · ProjectPresetApplicationRecipesResponse | §6 |
 | GET | `/api/v1/project-sessions/{id}/preset-applications` | access + clientId | - | 200 · ProjectPresetApplicationsResponse | §6 |
 | GET | `/api/v1/template-libraries` | access + clientId | - | 200 · TemplateLibrariesResponse | §13 |

@@ -1,6 +1,6 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.123.0／HTTP协议1／合同1.72.0**。演唱者、样式表达式及工坊试样见[§30](#30-演唱者和样式表达式合同1710)，完整面见[冻结清单](../../web/api-index.md)。
+当前冻结版本为 **0.123.0／HTTP协议1／合同1.73.0**。演唱者、样式表达式及工坊试样见[§30](#30-演唱者和样式表达式合同1710)，完整面见[冻结清单](../../web/api-index.md)。
 
 历史记录（2026-11-15）。当时为 **0.113.0／HTTP协议1／合同1.54.0**。1.54.0 新增前奏提示组图形／自定义静态内联 SVG 与闪烁渐进擦除动画命令 `orchestration.setCountdownPresentation`、`countdownSequence` 读模型 `shape`/`animation` 字段及 `orchestration.setLeadInAttachment` 的 `CueTargetAboveStart` 模式；继续保持 M14 SDK v1 移除与版本收敛（效果包、作者源码检查、编译、预览、验证与导出仅准入 SDK v2：`packageVersion=3`、`shaderProfile="skia-ganesh-3.119.4-v2"`）。合同为115路径／128方法／672 schemas、3995个合成例（2879反例）；精确源码基线和文件指纹见重新冻结的[执行合同](../../web/api-contract.md)与manifest。保留 1.52.1 的失效预设应用筛选与布局参考测量修复、1.52.0 的真实源材质失败安全结构与默认256张表面／512MiB预算，SDK2连续／Burst粒子及晚期画布图元见§26。静态外辉光继续贯通四层样式、模板、文字标记、Worker快照与颜色捕获，语义见§6.11和[辉光参考](../style-reference/glow.md)。既有作者工作流、浏览器预览与桌面GPU流保持；匹配发布、HTTP、浏览器及导出证据分别登记，历史证据保留原归属。
 
@@ -1683,6 +1683,8 @@ Host在工程Writer内捕获owner、注册session对象、精确revision及资�
 本节描述P3新增/扩展的当前源码行为。合同 freeze 提交为 `051f597`，manifest/validate 提交为 `c4146d4`；匹配self-contained Server/Worker发布源码基线为 `3005d5c`，fresh HTTP 证据位于 `artifacts/p3-http-3005d5c-r1/`，通过174请求／1151断言；本地回归、发布指纹与失败归属分别登记于[补齐计划§9](../backend-api-completion-plan.md#9-p3-实施记录)。P4作者/配置库、浏览器、跨平台和性能矩阵独立。
 
 ### 24.1 完整定义读取与保存
+
+合同 1.73.0 的 `GET preset-applications/{applicationId}/snapshot?expectedRevision=...` 返回工程内固定的完整模板定义，包引用绑定当前工程会话与修订。另存选区时，用同一修订的 `resolved-style.definition`、固定快照配方及 `recipes` 的有效启停与参数构造新模板。
 
 `GET /api/v1/template-libraries/{id}/templates/detail?expectedRevision=...&templateId=...&definitionFormat=full` 返回 `definitionFormat:"full"`、`definitionAvailability:"fullAvailable"` 与完整 `FullTemplateDefinitionDto`。只允许精确字符串full；省略格式保留§13.1旧静态wire。full定义包含 `name/kind/style/properties/effectRecipes/packages`：完整style包括所有未选字段；填充/描边材质保留solid、gradient或package的 `packageId/revision/exportId/parametersJson`。所有配方按请求顺序保留 `recipeId/name/target/packageId/revision/exportId/parametersJson/overlayLayer/enabled/readScope/branchInput/fixedSeed/configurationId`。`parametersJson` 是对象JSON的字符串，保留Int64和原数值token精度；`fixedSeed` 是UInt64十进制字符串或显式null。branchInput/configurationId可空字段也显式写出。客户端编辑参数时须用无损整数处理或保留原字符串，不能先转为JavaScript Number再保存。
 

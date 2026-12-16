@@ -463,6 +463,13 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
         return await session.ReadPresetApplicationsAsync(expectedRevision, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>读取工程分配固定的完整模板定义及工程包引用。</summary>
+    public Task<BackendOperationResult<ProjectPresetApplicationSnapshotResponse>> ReadPresetApplicationSnapshotAsync(
+        string clientId, string sessionId, string? expectedRevision, string applicationId, CancellationToken cancellationToken = default) =>
+        TryGet(clientId, sessionId, out ProjectSession session)
+            ? session.ReadPresetApplicationSnapshotAsync(expectedRevision, applicationId, cancellationToken)
+            : Task.FromResult(BackendOperationResult<ProjectPresetApplicationSnapshotResponse>.Rejected(MissingSessionError(sessionId)));
+
     /// <summary>读取工程固定配方及其包参数定义。</summary>
     public Task<BackendOperationResult<ProjectPresetApplicationRecipesResponse>> ReadPresetApplicationRecipesAsync(
         string clientId, string sessionId, string? expectedRevision, string applicationId, CancellationToken cancellationToken = default) =>

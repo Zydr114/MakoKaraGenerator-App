@@ -18,6 +18,7 @@ internal static partial class ServerEndpoints
         app.MapGet("/api/v1/project-sessions/{id}/orchestration/line-presentation", GetLinePresentationAsync);
         app.MapGet("/api/v1/project-sessions/{id}/orchestration/line-local-transform", GetLineLocalTransformAsync);
         app.MapGet("/api/v1/project-sessions/{id}/orchestration/geometry", GetGeometryReferenceAsync);
+        app.MapGet("/api/v1/project-sessions/{id}/preset-applications/{applicationId}/snapshot", GetPresetApplicationSnapshotAsync);
         app.MapGet("/api/v1/project-sessions/{id}/preset-applications/{applicationId}/recipes", GetPresetApplicationRecipesAsync);
         app.MapGet("/api/v1/project-sessions/{id}/preset-applications", GetPresetApplicationsAsync);
     }
@@ -47,6 +48,15 @@ internal static partial class ServerEndpoints
     {
         if (request.Query["expectedRevision"].Count != 1) return InvalidWindow();
         return Result(await registry.ReadSettingsAsync(Client(request), id, request.Query["expectedRevision"][0], request.HttpContext.RequestAborted));
+    }
+
+    private static async Task<IResult> GetPresetApplicationSnapshotAsync(string id, string applicationId, HttpRequest request,
+        ProjectSessionRegistry registry)
+    {
+        if (request.Query["expectedRevision"].Count != 1 || request.Query.Keys.Any(key => key != "expectedRevision"))
+            return InvalidWindow();
+        return Result(await registry.ReadPresetApplicationSnapshotAsync(Client(request), id,
+            request.Query["expectedRevision"][0], applicationId, request.HttpContext.RequestAborted));
     }
 
     private static async Task<IResult> GetPresetApplicationRecipesAsync(string id, string applicationId, HttpRequest request,

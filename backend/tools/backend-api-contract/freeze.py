@@ -33,8 +33,8 @@ from performer_expression_schema import (configure as configure_performer_expres
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.72.0"
-BASELINE = "9b5d811636d99c9f3543474782f0888b8cfe2c9d"
+CONTRACT = "1.73.0"
+BASELINE = "8bbc200f61117932b8b62031ccd4059ddbab658b"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
 FREEZE_DATE = "2026-12-16"
 BEHAVIOR = "docs/architecture/backend-api.md"
@@ -72,6 +72,7 @@ GET|/api/v1/project-sessions/{id}/orchestration/geometry|projectGeometryReferenc
 GET|/api/v1/project-sessions/{id}/orchestration/line-local-transform|projectLineLocalTransform|-|ProjectLineLocalTransformResponse|200|13|读取精确修订的单句局部微调
 GET|/api/v1/project-sessions/{id}/orchestration/line-presentation|projectLinePresentation|-|ProjectLinePresentationResponse|200|13|读取精确修订的单句展示
 POST|/api/v1/project-sessions/{id}/orchestration/measurements|measureOrchestration|SceneMeasurementRequest|SceneMeasurementResponse|200|13|读取真实Worker同帧几何与PNG
+GET|/api/v1/project-sessions/{id}/preset-applications/{applicationId}/snapshot|presetApplicationSnapshot|-|ProjectPresetApplicationSnapshotResponse|200|6|读取工程分配的固定完整模板定义与工程包引用
 GET|/api/v1/project-sessions/{id}/preset-applications/{applicationId}/recipes|presetApplicationRecipes|-|ProjectPresetApplicationRecipesResponse|200|6|读取工程分配的配方、覆写、有效参数与去重包声明
 GET|/api/v1/project-sessions/{id}/preset-applications|presetApplications|-|ProjectPresetApplicationsResponse|200|6|读取精确修订的工程预设应用投影
 GET|/api/v1/template-libraries|templateLibraries|-|TemplateLibrariesResponse|200|13|读取固定模板库描述而不访问个人入口
@@ -287,7 +288,7 @@ def generate(metadata):
         if item["operationId"] in ("templateList", "templateDetail"):
             op["parameters"] += template_query_parameters(detail=item["operationId"] == "templateDetail")
             op["x-template-library-limits"] = copy.deepcopy(TEMPLATE_LIMITS)
-        if item["operationId"] in ("lyricBranches", "lyricsWindow", "projectSettings", "projectOrchestration", "presetApplications", "presetApplicationRecipes"):
+        if item["operationId"] in ("lyricBranches", "lyricsWindow", "projectSettings", "projectOrchestration", "presetApplications", "presetApplicationRecipes", "presetApplicationSnapshot"):
             op["parameters"].append({"name": "expectedRevision", "in": "query", "required": True,
                                      "schema": {"type": "string", "pattern": r"^[0-9]+$", "x-int64-string": True},
                                      "description": "精确工程修订；不匹配返回409 revisionConflict。重复查询参数返回400。"})
@@ -303,6 +304,9 @@ def generate(metadata):
                                          "description": "完整UTF-8 JSON envelope最多1MiB，来源/行/元素/注音组/注音片段合计最多20000条。超限413 resourceTooLarge，不截断单行；预算内也不混合修订。"}
             if item["operationId"] == "projectOrchestration":
                 op["x-read-model-limits"]["description"] = "完整UTF-8 JSON envelope最多1MiB，编排nodes/programs合计最多20000个JSON值。超限413 resourceTooLarge，不截断。"
+            if item["operationId"] == "presetApplicationSnapshot":
+                op["x-capability"] = "project-sessions.preset-applications.snapshot.read"
+                op["x-read-model-limits"]["description"] = "快照属性、配方及包引用合计最多20000项，完整JSON最多1MiB，超过预算返回413。"
             if item["operationId"] == "presetApplicationRecipes":
                 op["x-capability"] = "project-sessions.preset-applications.recipes.read"
                 op["x-read-model-limits"]["description"] = "配方、包声明及子项合计最多20000项，完整JSON最多1MiB，超过预算返回413。"

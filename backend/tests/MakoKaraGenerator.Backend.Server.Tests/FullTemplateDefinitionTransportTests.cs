@@ -20,7 +20,9 @@ public sealed class FullTemplateDefinitionTransportTests : PreviewTransportTestB
     {
         await using var f = await TemplateFixture();
         var package = MixedEffectPackageFixture.MaterialContents();
-        var recipe = new TemplateEffectRecipe("r", "配方", TemplateEffectTarget.Application, package.PackageId, package.Revision, "controller");
+        var recipe = new TemplateEffectRecipe("r", "配方", TemplateEffectTarget.Application, package.PackageId, package.Revision, "controller",
+            EffectParameterOverrides.Parse("""{"amount":0.25}"""), readScope: ScriptReadScope.Project,
+            fixedSeed: ulong.MaxValue, configurationId: "source-config");
         var snapshot = StyleTemplate.Create("template", "模板", StyleTemplateKind.Composite, LyricStyle.Default,
             [LyricStyleProperty.Opacity], [recipe], [package]);
         var workspace = (ProjectWorkspace)typeof(ProjectSession).GetProperty("Workspace", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(f.Project)!;
@@ -31,6 +33,8 @@ public sealed class FullTemplateDefinitionTransportTests : PreviewTransportTestB
         string id = Assert.Single(project.PresetApplications.Items).Id;
         string path = $"/api/v1/project-sessions/{session}";
         string endpoint = $"{path}/preset-applications/{Uri.EscapeDataString(id)}/recipes?expectedRevision=";
+        string snapshotUrl = $"{path}/preset-applications/{Uri.EscapeDataString(id)}/snapshot?expectedRevision=";
+        Assert.Empty((await TemplateList(f)).Templates);
         var reference = new EffectPackageReferenceDto("project", package.PackageId, package.Revision,
             ProjectSessionId: session, ProjectRevision: "0");
         Task<HttpResponseMessage> Inspect(EffectPackageReferenceDto source) =>
@@ -51,14 +55,30 @@ public sealed class FullTemplateDefinitionTransportTests : PreviewTransportTestB
         Assert.False(effective.EffectiveEnabled);
         Assert.Equal(package.Revision, Assert.Single(detail.Packages).PackageRevision);
         var resolved = await f.Http.GetFromJsonAsync<ProjectResolvedStyleResponse>(path + "/resolved-style?expectedRevision=1&targetKind=project", Json);
-        TemplateEffectRecipeDto saved = new(effective.RecipeId, effective.Name, effective.Target, effective.PackageId,
-            effective.Revision, effective.ExportId, effective.EffectiveParametersJson, TemplateEffectOverlayLayerDto.Package,
-            effective.EffectiveEnabled, TemplateScriptReadScopeDto.BoundSources, null, null, null);
-        FullTemplateDefinitionDto definition = new("另存模板", TemplateKind.Composite, resolved!.Style, ["opacity"],
-            [saved], [reference with { ProjectRevision = "1" }]);
+        using var staleSnapshot = await f.Http.GetAsync(snapshotUrl + "0");
+        Assert.Equal(HttpStatusCode.Conflict, staleSnapshot.StatusCode);
+        using var unknown = await f.Http.GetAsync($"{path}/preset-applications/missing/snapshot?expectedRevision=1");
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        var pinned = (await f.Http.GetFromJsonAsync<ProjectPresetApplicationSnapshotResponse>(snapshotUrl + "1", Json))!;
+        Assert.Equal((session, "1", id), (pinned.ProjectSessionId, pinned.ProjectRevision, pinned.ApplicationId));
+        var original = Assert.Single(pinned.Definition.EffectRecipes);
+        Assert.Equal("""{"amount":0.25}""", original.ParametersJson);
+        Assert.True(original.Enabled);
+        Assert.Equal("18446744073709551615", original.FixedSeed);
+        Assert.Equal("source-config", original.ConfigurationId);
+        Assert.Equal(TemplateScriptReadScopeDto.Project, original.ReadScope);
+        Assert.Equal(reference with { ProjectRevision = "1" }, Assert.Single(pinned.Definition.Packages));
+        var saved = original with { ParametersJson = effective.EffectiveParametersJson, Enabled = effective.EffectiveEnabled };
+        var definition = pinned.Definition with { Name = "另存模板", Style = resolved!.Definition, EffectRecipes = [saved] };
         using var created = await TemplatePost(f, "missing", JsonSerializer.Serialize<TemplateLibraryCommandDto>(
             new CreateTemplateCommandDto(definition, "full"), Json));
-        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var result = await TemplateSuccess(created);
+        var stored = (await f.Http.GetFromJsonAsync<TemplateDetailResponse>(TemplateRoot
+            + $"/personal/templates/detail?expectedRevision={result.Revision}&templateId={Uri.EscapeDataString(result.TemplateId)}&definitionFormat=full", Json))!;
+        var copy = Assert.IsType<FullTemplateDefinitionDto>(stored.Definition);
+        Assert.Equal(saved, Assert.Single(copy.EffectRecipes));
+        Assert.Equal("""{"amount":0.8}""", saved.ParametersJson);
+        Assert.Equal(package.Revision, Assert.Single(copy.Packages).PackageRevision);
     }
 
     [Fact]

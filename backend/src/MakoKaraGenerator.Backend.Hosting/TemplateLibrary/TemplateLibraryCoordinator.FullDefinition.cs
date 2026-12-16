@@ -149,14 +149,16 @@ internal sealed partial class TemplateLibraryCoordinator
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    internal static FullTemplateDefinitionDto ExportFullDefinition(StyleTemplate template, EffectPackageReferenceDto[] references) =>
+        new(template.Name, (TemplateKind)template.Kind, ExportFullTemplateStyleForPreview(template),
+            TemplateProperties(template), [.. template.EffectRecipes.Select(ExportTemplateRecipe)], references);
+
     private static TemplateDetailResponse FullTemplateDetail(string libraryId, string libraryRevision, StyleTemplate template)
     {
         var summary = TemplateSummary(template);
         var references = template.Packages.Select(package => EffectPackageProjection.CreateLibraryEffectPackageReference(libraryId,
             libraryRevision, template.Id, summary.TemplateRevision, package)).ToArray();
-        var definition = new FullTemplateDefinitionDto(template.Name, (TemplateKind)template.Kind,
-            ExportFullTemplateStyleForPreview(template), TemplateProperties(template),
-            [.. template.EffectRecipes.Select(ExportTemplateRecipe)], references);
+        var definition = ExportFullDefinition(template, references);
         return new(libraryId, libraryRevision, summary, "fullAvailable", definition, DefinitionFormat: "full",
             PackageClosureDetails: [.. template.Packages.Zip(references, (package, reference) => EffectPackageProjection.CreateEffectPackageInspection(package, reference))]);
     }

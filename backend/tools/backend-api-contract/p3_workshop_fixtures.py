@@ -28,6 +28,11 @@ def fixtures():
         exportId="scale", parametersJson='{"peak":1.5,"exact":9007199254740993}', overlayLayer="package", enabled=True,
         readScope="boundSources", branchInput=None, fixedSeed="18446744073709551615", configurationId=None)
     definition = {**static_definition(), "effectRecipes": [recipe], "packages": [asset]}
+    project_package = dict(kind="project", packageId=recipe["packageId"], packageRevision=package_revision,
+                           projectSessionId="session", projectRevision="2")
+    add("application-snapshot", "ProjectPresetApplicationSnapshotResponse",
+        dict(projectSessionId="session", projectRevision="2", applicationId="app", protocolVersion="1",
+             definition={**definition, "packages": [project_package]}))
     add("full-definition", "FullTemplateDefinitionDtoInput", definition)
     add("full-pure-recipe", "FullTemplateDefinitionDtoInput", {**definition, "properties": []})
     add("full-no-op-empty", "FullTemplateDefinitionDtoInput", {**definition, "properties": [], "effectRecipes": []}, False)

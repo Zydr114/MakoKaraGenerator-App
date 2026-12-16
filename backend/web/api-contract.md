@@ -2,7 +2,7 @@
 
 ## 演唱者与样式表达式
 
-合同 **1.72.0**（产品 **0.123.0**，HTTP 协议 **1**）覆盖工程 Schema v38 的演唱者和样式表达式。
+合同 **1.73.0**（产品 **0.123.0**，HTTP 协议 **1**）覆盖工程 Schema v38 的演唱者和样式表达式。
 
 - 用 `GET /api/v1/project-sessions/{id}/performers?expectedRevision=…` 读取有序演唱者表。请求修订是十进制字符串。响应的 `revision` 是 JSON Int64 number。工程摘要提供 `performerCount`。
 - `performers.add`、`performers.update`、`performers.reorder`、`performers.remove` 编辑演唱者表。`lyrics.setPerformers` 对分支、行和词元批量标注。读模型省略 `performerIds` 表示继承，空数组表示显式无演唱者，非空数组保留标注顺序。
@@ -160,6 +160,8 @@ W4首个有限切片见[行为§13.5](../docs/architecture/backend-api.md#135-�
 
 合同 1.70.0 支持工程、分支、节点、片段、行与文字的样式覆写。GET `style` 传 `expectedRevision` 和 `targetKind`（兼容 `kind`），节点传 `nodeId`，片段传 `branchId` 与 `clipId`。`local` 只列本层实际覆写，`styles.restore` 按属性恢复继承。GET `resolved-style` 支持工程、分支、节点、片段的 `targetKind` 查询，行与文字继续使用 `branchId + lineId` 和可选 `tokenId/clipId/nodeId`。每层先应用模板再应用手动覆写，`sources` 列出逐属性来源。填充及第 0 层描边支持工程注册的包材质，`parametersJson` 为完整参数对象文本。写入意图上限 64 KiB，新值展开与改变目标投影各 16 MiB，读取上限 1 MiB 和 20000 项。
 
+合同 1.73.0 的 `GET preset-applications/{applicationId}/snapshot?expectedRevision=...` 返回工程内固定的完整模板定义，包引用绑定当前工程会话与修订。另存选区时，用同一修订的 `resolved-style.definition`、固定快照配方及 `recipes` 的有效启停与参数构造新模板。
+
 分配摘要的 `snapshot.hasRecipeOverrides` 标记工程微调。GET `preset-applications/{applicationId}/recipes?expectedRevision=...` 返回配方快照、覆写、有效值及去重包声明。未覆写时 `overrideEnabled` 为 null，`overrideParametersJson` 为 `"{}"`，有效启停包含分配总开关。`presetApplications.patchRecipeOverride` 按参数名浅合并，`restoreRecipeOverride` 可恢复单键、整条配方或全部配方，`forkToTargets` 从工程快照复制到目标并返回分配 ID。检查包或创建完整个人模板时可用 `kind=project`，传入当前客户端的 `projectSessionId/projectRevision/packageId/packageRevision`。工程修订过期返回 409，包修订缺失返回 404。
 
 **R1已在0.86.1修复：** 合法无音轨工程可创建静态预览。`CaptureAsync` 仅为存在的音频身份申请资源租约；无音轨跳过空资源身份，仍执行固定静态输入、认证帧读取、SSE提示和关闭排水。原0.75.1复现记录保留在[后端审查](../docs/backend-review-and-web-contract-plan.md)，不再将404 `resourceNotFound`作为该组合的当前行为。
@@ -176,7 +178,7 @@ W4首个有限切片见[行为§13.5](../docs/architecture/backend-api.md#135-�
 
 ## 5. 验证边界
 
-当前冻结检查覆盖 115 个路径、130 个显式方法、758 个 schema、全量合成例、公开 DTO 与 record 继承的类型、空值及默认值，以及 104 种工程命令与五种模板库命令分型、读模型与查询预算、OpenAPI标准结构、schema引用、正反例及真实HTTP留档的JSON形状；完整原始报告、Range、SSE仍需按业务验收场景验证。例子只说明wire形状，不能验证身份、修订、租约、时序、真实像素或canonical SHA。
+当前冻结检查覆盖 116 个路径、131 个显式方法、760 个 schema、全量合成例、公开 DTO 与 record 继承的类型、空值及默认值，以及 104 种工程命令与五种模板库命令分型、读模型与查询预算、OpenAPI标准结构、schema引用、正反例及真实HTTP留档的JSON形状；完整原始报告、Range、SSE仍需按业务验收场景验证。例子只说明wire形状，不能验证身份、修订、租约、时序、真实像素或canonical SHA。
 
 1.23.0新增G20-B有限createNode/copySubtree、两个capability与createdNodeIds；1.22.0新增G21-B四种属性/动画命令、G22-A固定几何参考GET、G23四种手工前奏/提示容器命令与完整leadIns投影、G24单句局部微调GET/set；两个新增读取均严格唯一query/精确修订，line transform与layout.slotAnimation保留显式null。1.21.0新增G21内部布局默认位置命令、layoutResult与capability，placement可显式null清除且仅作用于已有容器内部布局；1.20.0新增G20六种有限结构命令、structureResult与capability，见[行为§13.11](../docs/architecture/backend-api.md#g20-structure-0910)及实施§53；1.19.0含G19-B四种片段生命周期命令、clipResult、capability声明及当前生成的schema与正反例，见行为§13.10及实施记录§52；1.18.0为上一版G19片段范围与编排投影，见行为§13.9及实施记录§51；1.17.0为上一版G18快速布局，1.15.0为上一版G16候选试看，见G16候选试看行为§13.6及实施记录；1.14.0为上一版R3/W4合同历史。R3固定 `ProjectPresetApplicationSourceDto` 的 nullable source 字段 wire schema，并公布 `project-sessions.preset-applications.read` capability；1.13.0为W4/G15上一版合同历史，保留其编排读模型与默认容器命令说明。模板库1.9.0的schema／例子及0.83旧264 schema／756例逐项保持；1.10.0新增四种工程命令和严格四类目标union，1.12.0新增工程预设分配读模型及严格精确修订读取。G11的382回归／340HTTP保持§39，S3d的602相关回归/5089HTTP保持§38，其他历史分别保留§32～37，不累加。
 

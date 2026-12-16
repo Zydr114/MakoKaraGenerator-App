@@ -42,6 +42,9 @@ public sealed record EffectPackageSchemaDto(string PackageId, string PackageRevi
     bool StructureValid, EffectPackageParameterSchemaDto[] Parameters, EffectPackageExportSchemaDto[] Exports,
     EffectPackageFileSummaryDto[] Files);
 
+public sealed record ProjectPresetApplicationSnapshotResponse(string ProjectSessionId, string ProjectRevision,
+    string ApplicationId, FullTemplateDefinitionDto Definition, string ProtocolVersion = BackendProtocol.Version);
+
 public sealed record ProjectPresetApplicationRecipesResponse(string ProjectSessionId, string ProjectRevision,
     string ApplicationId, ProjectPresetRecipeDto[] Recipes, EffectPackageSchemaDto[] Packages,
     string ProtocolVersion = BackendProtocol.Version);

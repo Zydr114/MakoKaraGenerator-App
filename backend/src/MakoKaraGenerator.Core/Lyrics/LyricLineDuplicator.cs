@@ -60,6 +60,7 @@ public static class LyricLineDuplicator
 
         return copy with
         {
+            PerformerIds = source.PerformerIds,
             PrimaryLineId = source.PrimaryLineId,
             RubyAnnotations = [.. source.RubyAnnotations.Select(ruby =>
             {
@@ -90,7 +91,7 @@ public static class LyricLineDuplicator
             Shifted(source.Time, shiftUs),
             source.TimingStatus);
 
-        return copy with { StyleOverride = source.StyleOverride };
+        return copy with { StyleOverride = source.StyleOverride, PerformerIds = source.PerformerIds };
     }
 
     /// <summary>把时间区间整体后移；没有时间或区间非法时原样返回。</summary>

@@ -55,7 +55,7 @@ public static class PresetApplicationsEditor
                         var identity = previous.FirstOrDefault(member => member.Binding.Equals(binding));
                         if (identity is null && previous.Length == 1 && bindings.Length == 1) identity = previous[0];
                         identities.Add(identity is null ? new(recipe.RecipeId, binding, "fx:" + Guid.NewGuid().ToString("N"), recipe.FixedSeed ?? NewSeed(), recipe.Enabled)
-                            : new(recipe.RecipeId, binding, identity.InstanceId, identity.Seed, identity.Enabled));
+                            : new(recipe.RecipeId, binding, identity.InstanceId, identity.Seed, recipe.Enabled));
                     }
                 }
                 var application = new PresetApplication(old?.Id ?? "preset:" + Guid.NewGuid().ToString("N"), target, preset, identities, inputs,
@@ -68,7 +68,7 @@ public static class PresetApplicationsEditor
         catch (Exception error) when (error is ArgumentException or EffectPackageException) { result = project; reason = error.Message; return false; }
     }
 
-    /// <summary>明确更新同一个预设身份，保持既有实例／种子／启停状态。</summary>
+    /// <summary>更新同一预设，保留实例身份、种子、应用开关及兼容的配方覆写。</summary>
     public static bool TryUpdate(Project project, string applicationId, StyleTemplate snapshot,
         IReadOnlyDictionary<string, string>? branchInputs, out Project result, out string reason)
     {

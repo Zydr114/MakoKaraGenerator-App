@@ -269,7 +269,7 @@ public sealed class PresetApplicationsTests
         project = PresetApplicationsEditor.SetEnabled(project, item.Id, false);
         Assert.True(PresetApplicationsEditor.TryUpdate(project, item.Id, Global(enabled: true, seed: 20, extra: true), null, out var updated, out var reason), reason);
         var application = Assert.Single(updated.PresetApplications.Items); Assert.False(application.Enabled); Assert.Equal(item.Id, application.Id);
-        var old = application.Identities.Single(member => member.RecipeId == "global"); Assert.Equal(identity.InstanceId, old.InstanceId); Assert.Equal(9UL, old.Seed); Assert.False(old.Enabled);
+        var old = application.Identities.Single(member => member.RecipeId == "global"); Assert.Equal(identity.InstanceId, old.InstanceId); Assert.Equal(9UL, old.Seed); Assert.True(old.Enabled);
         Assert.NotEqual(old.InstanceId, application.Identities.Single(member => member.RecipeId == "added").InstanceId);
         Assert.All(PresetApplicationsProjection.Effects(updated).Instances, instance => Assert.False(instance.Enabled));
         Assert.True(PresetApplicationsEditor.TryUpdate(updated, item.Id, Global(enabled: true, seed: 20, extra: true), null, out var repeated, out reason), reason);
@@ -277,6 +277,30 @@ public sealed class PresetApplicationsTests
         Assert.False(PresetApplicationsEditor.TryUpdate(updated, item.Id, Static("different", RgbaColor.Black, LyricStyleProperty.SungFill), null, out var rejected, out _)); Assert.Same(updated, rejected);
         var replaced = Apply(updated, Static("different", RgbaColor.Black, LyricStyleProperty.SungFill), new(ProjectEffectBindingKind.Project));
         Assert.Single(replaced.PresetApplications.Items); Assert.Empty(PresetApplicationsProjection.Effects(replaced).Instances);
+    }
+
+    [Fact]
+    public void 更新配方默认停用保留实例身份且恢复覆写后使用新默认()
+    {
+        var initial = Apply(Source(), Global(), new(ProjectEffectBindingKind.Project));
+        var before = Assert.Single(initial.PresetApplications.Items);
+        var instance = Assert.Single(before.ProjectInstances());
+        Assert.True(instance.Enabled);
+
+        Assert.True(PresetApplicationsEditor.TryUpdate(initial, before.Id, Global(enabled: false), null, out var updated, out var reason), reason);
+        var after = Assert.Single(updated.PresetApplications.Items);
+        Assert.Empty(after.RecipeOverrides);
+        Assert.False(Assert.Single(after.Identities).Enabled);
+        Assert.Equal(instance with { Enabled = false }, Assert.Single(PresetApplicationsProjection.Effects(updated).Instances));
+
+        // 历史工程可能已保存了与配方快照不一致的实例开关。
+        var legacy = new PresetApplication(after.Id, after.Target, after.Snapshot, before.Identities);
+        Assert.False(Assert.Single(legacy.ProjectInstances()).Enabled);
+
+        Assert.True(PresetApplicationsEditor.TryPatchRecipeOverride(updated, before.Id, "global", new(true), out var patched, out reason), reason);
+        Assert.True(Assert.Single(PresetApplicationsProjection.Effects(patched).Instances).Enabled);
+        Assert.True(PresetApplicationsEditor.TryRestoreRecipeOverride(patched, before.Id, "global", null, out var restored, out reason), reason);
+        Assert.False(Assert.Single(PresetApplicationsProjection.Effects(restored).Instances).Enabled);
     }
 
     [Fact]

@@ -73,6 +73,9 @@ public static class ClipMembershipOperation
         var target = clips.Single(clip => clip!.Id == targetClipId)!;
         if (clips.Any(clip => clip!.ContainerId != target.ContainerId)) return Fail(source, "ContainerInvalid", "合并片段必须使用同一容器。", out result, out error);
         if (clips.Any(clip => clip!.ScheduleContext != target.ScheduleContext)) return Fail(source, "ScheduleContextConflict", "不同调度上下文不能合并。", out result, out error);
+        var targetStyle = target.StyleOverride?.Normalize() ?? LyricStyleOverride.Empty;
+        if (clips.Any(clip => (clip!.StyleOverride?.Normalize() ?? LyricStyleOverride.Empty) != targetStyle))
+            return Fail(source, "ReferenceConflict", "待合并片段的手动样式覆写不一致，无法合并。", out result, out error);
         var ids = clips.SelectMany(clip => clip!.LineIds).ToHashSet(StringComparer.Ordinal);
         string[] lines = [.. branch!.Lines.Where(line => ids.Contains(line.Id)).Select(line => line.Id)];
         if (lines.Length != clips.Sum(clip => clip!.LineIds.Length) || !Range(branch, lines, out _))

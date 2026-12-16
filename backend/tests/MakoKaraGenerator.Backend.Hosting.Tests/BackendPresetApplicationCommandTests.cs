@@ -116,6 +116,30 @@ public sealed partial class BackendPresetApplicationCommandTests
     }
 
     [Fact]
+    public async Task 读取已更新配方的默认停用与投影实例一致()
+    {
+        await using Fixture f = await Fixture.CreateAsync();
+        var package = MixedEffectPackageFixture.MaterialContents();
+        StyleTemplate Template(bool enabled) => StyleTemplate.Create("test", "测试", StyleTemplateKind.Composite, LyricStyle.Default,
+            [LyricStyleProperty.Opacity],
+            [new("one", "效果", TemplateEffectTarget.Application, package.PackageId, package.Revision, "controller", enabled: enabled)],
+            [package]);
+        Assert.True(PresetApplicationsEditor.TryApply(f.SessionProject, Template(true), [new(ProjectEffectBindingKind.Project)],
+            null, out var applied, out string reason), reason);
+        string id = Assert.Single(applied.PresetApplications.Items).Id;
+        Assert.True(PresetApplicationsEditor.TryUpdate(applied, id, Template(false), null, out var updated, out reason), reason);
+        f.Session.Workspace.Replace(updated);
+
+        var detail = await f.Registry.ReadPresetApplicationRecipesAsync("client", f.Session.ProjectSessionId, f.SessionRevision, id);
+
+        var recipe = Assert.Single(detail.Response!.Recipes);
+        Assert.False(recipe.SnapshotEnabled);
+        Assert.Null(recipe.OverrideEnabled);
+        Assert.False(recipe.EffectiveEnabled);
+        Assert.Equal(recipe.EffectiveEnabled, Assert.Single(PresetApplicationsProjection.Effects(f.SessionProject).Instances).Enabled);
+    }
+
+    [Fact]
     public async Task 工程包引用校验会话修订和精确包身份且材质只允许有效区域参数()
     {
         await using Fixture f = await Fixture.CreateAsync();

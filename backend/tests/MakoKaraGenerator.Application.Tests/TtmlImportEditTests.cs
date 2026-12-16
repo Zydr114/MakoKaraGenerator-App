@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using MakoKaraGenerator.Application.Editing;
 using MakoKaraGenerator.Core.Diagnostics;
 using MakoKaraGenerator.Core.Lyrics;
@@ -9,14 +10,17 @@ namespace MakoKaraGenerator.Application.Tests;
 
 public sealed class TtmlImportEditTests
 {
-    private static LyricsImportResult Prepared(bool multiple = false, string? link = null)
+    private static LyricsImportResult Prepared(bool multiple = false, string? link = null, ImmutableArray<string>? performerIds = null,
+        ImmutableArray<string>? linePerformerIds = null, ImmutableArray<string>? tokenPerformerIds = null)
     {
         string tokenId = new('t', 128);
         string rubyId = new('r', 128);
-        LyricToken token = LyricToken.Create(tokenId, "字");
+        LyricToken token = LyricToken.Create(tokenId, "字") with { PerformerIds = tokenPerformerIds };
         RubyAnnotation ruby = new() { Id = rubyId, BaseTokenId = tokenId, Text = "じ", Segments = [RubyTextSegment.Create(new string('s', 128), "じ")] };
-        LyricLine line = LyricLine.Create(new string('l', 128), "独立行正文", tokens: [token]) with { RubyAnnotations = [ruby], PrimaryLineId = link };
+        LyricLine line = LyricLine.Create(new string('l', 128), "独立行正文", tokens: [token]) with
+        { RubyAnnotations = [ruby], PrimaryLineId = link, PerformerIds = linePerformerIds };
         LyricsDocument source = LyricsDocument.Create([line]);
+        source = source.ReplaceBranch(source.PrimaryBranch! with { PerformerIds = performerIds });
         if (multiple) source = source with { Branches = source.Branches.Add(LyricBranch.Create("translation", "翻译", LyricBranchRole.Translation,
             [line with { Id = "translated", Tokens = [], RubyAnnotations = [], PrimaryLineId = line.Id }], "ja", LyricBranchTimingMode.FollowPrimary)) };
         using MemoryStream output = new();
@@ -52,6 +56,56 @@ public sealed class TtmlImportEditTests
                 .SelectMany(ruby => ruby.Segments.Select(segment => segment.Id).Prepend(ruby.Id))];
         Assert.Equal(ids.Length, ids.Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(2, workspace.History.UndoCount);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Single_source_import_preserves_the_branch_performer_annotation(bool create, bool clear)
+    {
+        var existing = Project.Create("目标");
+        existing = existing with
+        {
+            Lyrics = existing.Lyrics.ReplaceBranch(existing.Lyrics.PrimaryBranch! with { PerformerIds = ["A"] }),
+            Performers = [PerformerDefinition.Create("A", "甲", RgbaColor.Black), PerformerDefinition.Create("B", "乙", RgbaColor.Black)],
+        };
+        var workspace = ProjectWorkspace.Adopt(existing);
+        LyricsImportResult prepared = Prepared(performerIds: clear ? [] : ["B"]);
+        var baseline = create
+            ? new LyricsImportEditBaseline(workspace, workspace.Generation, null, ExpectedLyrics: workspace.Project.Lyrics)
+            : new LyricsImportEditBaseline(workspace, workspace.Generation, "primary", workspace.Project.Lyrics.PrimaryBranch);
+
+        var result = LyricsImportEditUseCase.CommitPrepared(workspace, baseline, prepared, create ? "导入来源" : null);
+
+        Assert.True(result.Accepted, result.Error?.Detail);
+        var imported = result.Project.Lyrics.Branches.Single(branch => branch.Id == result.SelectedBranchId);
+        if (clear) Assert.Empty(imported.PerformerIds!.Value);
+        else Assert.Equal("B", Assert.Single(imported.PerformerIds!.Value));
+        Assert.Equal<PerformerDefinition>(existing.Performers, result.Project.Performers);
+    }
+
+    [Fact]
+    public void Single_source_import_rejects_missing_performers_at_each_scope()
+    {
+        var workspace = ProjectWorkspace.Adopt(Project.Create("目标"));
+        var baseline = new LyricsImportEditBaseline(workspace, workspace.Generation, "primary", workspace.Project.Lyrics.PrimaryBranch);
+        var source = workspace.Project;
+        (LyricsImportResult Prepared, string Id)[] cases =
+        [
+            (Prepared(performerIds: ["branch-singer"]), "branch-singer"),
+            (Prepared(linePerformerIds: ["line-singer"]), "line-singer"),
+            (Prepared(tokenPerformerIds: ["token-singer"]), "token-singer"),
+        ];
+        foreach (var (prepared, id) in cases)
+        {
+            var result = LyricsImportEditUseCase.CommitPrepared(workspace, baseline, prepared);
+            Assert.False(result.Accepted);
+            Assert.Equal(LyricsImportEditErrorCode.MissingPerformer, result.Error!.Code);
+            Assert.Contains(id, result.Error.Detail);
+            Assert.Same(source, workspace.Project);
+            Assert.Equal(0, workspace.History.UndoCount);
+        }
     }
 
     [Fact]

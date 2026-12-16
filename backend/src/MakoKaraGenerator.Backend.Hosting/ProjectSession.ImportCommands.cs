@@ -95,7 +95,8 @@ public sealed partial class ProjectSession
     {
         var code = error?.Code ?? LyricsImportEditErrorCode.DomainValidationFailed;
         return new(code is LyricsImportEditErrorCode.EmptyImport or LyricsImportEditErrorCode.EmptyText ? BackendErrorCode.EmptyLyrics : BackendErrorCode.CommandRejected,
-            "歌词导入或追加被共享规则拒绝。", field, FailureCode: code.ToString());
+            code == LyricsImportEditErrorCode.MissingPerformer && error?.Detail is { } detail
+                ? detail : "歌词导入或追加被共享规则拒绝。", field, FailureCode: code.ToString());
     }
 
     internal static LyricsImportCommandResultDto BudgetImportCandidate(ImportCapture capture, PreparedLyricsImportEdit prepared, LyricsImportReport? report)

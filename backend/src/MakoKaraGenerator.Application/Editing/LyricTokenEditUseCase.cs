@@ -105,7 +105,8 @@ public static class LyricTokenEditUseCase
             LyricToken left = token with { Text = token.Text[..firstLength],
                 Time = TimeRange.Create(time.StartUs, splitUs), TimingStatus = TimingStatus.Estimated };
             LyricToken right = LyricToken.Create(NewTokenId(new LyricsEditIdAllocator(source.Lyrics), observers),
-                token.Text[firstLength..], TimeRange.Create(splitUs, time.EndUs), TimingStatus.Estimated);
+                token.Text[firstLength..], TimeRange.Create(splitUs, time.EndUs), TimingStatus.Estimated)
+                with { PerformerIds = token.PerformerIds };
             LyricLine changed = line with { Tokens = line.Tokens.SetItem(tokenIndex, left).Insert(tokenIndex + 1, right) };
             return PrepareLine(source, branch, lineIndex, changed, observers, "line.split", right.Id,
                 preservedCount: 1, createdCount: 1, estimatedCount: 2);

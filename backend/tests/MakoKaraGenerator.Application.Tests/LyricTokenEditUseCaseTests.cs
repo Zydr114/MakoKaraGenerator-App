@@ -64,6 +64,61 @@ public sealed class LyricTokenEditUseCaseTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("A")]
+    public void 拆分保留词元演唱者标注(string? performerId)
+    {
+        ImmutableArray<string>? performerIds = performerId switch { null => null, "" => [], _ => [performerId] };
+        Project source = Sample();
+        LyricLine line = source.Lyrics.Lines[0] with { PerformerIds = ["B"] };
+        line = line with { Tokens = [line.Tokens[0] with { PerformerIds = performerIds }] };
+        var workspace = ProjectWorkspace.Adopt(source with
+        {
+            Lyrics = LyricsDocument.Create([line]),
+            Performers = [PerformerDefinition.Create("A", "A", RgbaColor.Black), PerformerDefinition.Create("B", "B", RgbaColor.Black)],
+        });
+
+        var result = LyricTokenEditUseCase.SplitToken(workspace, Baseline(workspace));
+
+        Assert.True(result.Accepted, result.Error?.Detail);
+        LyricLine split = Assert.Single(result.Project.Lyrics.Lines);
+        Assert.Equal("B", Assert.Single(split.PerformerIds!.Value));
+        Assert.Equal(2, split.Tokens.Length);
+        Assert.All(split.Tokens, token =>
+        {
+            Assert.Equal(performerIds.HasValue, token.PerformerIds.HasValue);
+            if (performerIds is { } ids) Assert.Equal<string>(ids, token.PerformerIds!.Value);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void 重切保留单一来源词元的演唱者标注(bool estimateTimes)
+    {
+        LyricLine line = Sample("甲、乙丙").Lyrics.Lines[0];
+        var range = line.Tokens[0].Time;
+        line = line with
+        {
+            Tokens =
+            [
+                LyricToken.Create("t1", "甲、", range, TimingStatus.Imported) with { PerformerIds = [] },
+                LyricToken.Create("t2", "乙丙", range, TimingStatus.Imported) with { PerformerIds = ["A"] },
+            ],
+        };
+        int nextId = 0;
+
+        var result = LyricLineTokenSplitter.Apply(line, ["甲", "、", "乙", "丙"], estimateTimes, () => $"new-{++nextId}");
+
+        Assert.Equal(4, result.Line.Tokens.Length);
+        Assert.Empty(result.Line.Tokens[0].PerformerIds!.Value);
+        Assert.Empty(result.Line.Tokens[1].PerformerIds!.Value);
+        Assert.Equal("A", Assert.Single(result.Line.Tokens[2].PerformerIds!.Value));
+        Assert.Equal("A", Assert.Single(result.Line.Tokens[3].PerformerIds!.Value));
+    }
+
+    [Theory]
     [InlineData(0L, 9_007_199_254_740_993L, 4_503_599_627_370_496L)]
     [InlineData(0L, 9_007_199_254_740_995L, 4_503_599_627_370_498L)]
     [InlineData(0L, long.MaxValue, 4_611_686_018_427_387_904L)]

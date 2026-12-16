@@ -47,7 +47,7 @@ public sealed partial class ProjectSession
             budget.Text(recipe.RecipeId, recipe.Name, recipe.PackageId, recipe.Revision, recipe.ExportId, recipe.Parameters.Json, parameters);
             string effective = recipe.Parameters.Merge(overlay?.Parameters).Json;
             budget.Text(effective);
-            bool enabled = item.Enabled && (overlay?.Enabled ?? item.Identities.Any(member => member.RecipeId == recipe.RecipeId && member.Enabled));
+            bool enabled = item.IsRecipeEnabled(recipe);
             recipes.Add(new(recipe.RecipeId, recipe.Name, (TemplateEffectTargetDto)recipe.Target, recipe.PackageId,
                 recipe.Revision, recipe.ExportId, recipe.Enabled, overlay?.Enabled, enabled,
                 recipe.Parameters.Json, parameters, effective, overlay is not null));

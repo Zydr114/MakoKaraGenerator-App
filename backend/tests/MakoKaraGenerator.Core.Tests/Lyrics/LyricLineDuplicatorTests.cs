@@ -90,6 +90,24 @@ public sealed class LyricLineDuplicatorTests
     }
 
     [Fact]
+    public void 复制保留行演唱者及词元的三种标注状态()
+    {
+        LyricLine source = LyricLine.Create("l1", "甲乙丙", tokens:
+        [
+            LyricToken.Create("t1", "甲"),
+            LyricToken.Create("t2", "乙") with { PerformerIds = [] },
+            LyricToken.Create("t3", "丙") with { PerformerIds = ["A"] },
+        ]) with { PerformerIds = ["B"] };
+
+        LyricLine copy = LyricLineDuplicator.Duplicate(source, "l2", TokenIds());
+
+        Assert.Equal("B", Assert.Single(copy.PerformerIds!.Value));
+        Assert.Null(copy.Tokens[0].PerformerIds);
+        Assert.Empty(copy.Tokens[1].PerformerIds!.Value);
+        Assert.Equal("A", Assert.Single(copy.Tokens[2].PerformerIds!.Value));
+    }
+
+    [Fact]
     public void 每个元素都用新的标识()
     {
         LyricLine source = Line(

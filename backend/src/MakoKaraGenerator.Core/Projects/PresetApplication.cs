@@ -21,7 +21,7 @@ public sealed record PresetEffectIdentity
     public string InstanceId { get; }
     /// <summary>应用建立的种子；更新同配方时保留。</summary>
     public ulong Seed { get; }
-    /// <summary>独立于整个预设启停的实例状态。</summary>
+    /// <summary>持久化的配方默认启停。投影以当前快照与配方覆写为准。</summary>
     public bool Enabled { get; init; }
 }
 
@@ -107,6 +107,10 @@ public sealed record PresetApplication
     /// <summary>整个应用是否生效。</summary>
     public bool Enabled { get; init; }
 
+    /// <summary>整个应用、配方覆写和快照默认共同决定配方是否运行。</summary>
+    public bool IsRecipeEnabled(TemplateEffectRecipe recipe) =>
+        Enabled && (RecipeOverrides.GetValueOrDefault(recipe.RecipeId)?.Enabled ?? recipe.Enabled);
+
     /// <summary>按配方顺序投影实例；不读取外部库，不重建身份或种子。</summary>
     public ImmutableArray<ProjectEffectInstance> ProjectInstances()
     {
@@ -116,9 +120,10 @@ public sealed record PresetApplication
             var overlay = RecipeOverrides.GetValueOrDefault(recipe.RecipeId);
             var package = Snapshot.Packages.Single(p => p.PackageId == recipe.PackageId && p.Revision == recipe.Revision);
             var configuration = recipe.ToConfiguration(package, overlay?.Parameters);
+            bool enabled = IsRecipeEnabled(recipe);
             foreach (var identity in Identities.Where(member => member.RecipeId == recipe.RecipeId))
                 values.Add(configuration.CreateInstance(identity.InstanceId, identity.Binding, identity.Seed, BranchInputs)
-                    with { Enabled = Enabled && (overlay?.Enabled ?? identity.Enabled), Seed = identity.Seed });
+                    with { Enabled = enabled, Seed = identity.Seed });
         }
         return [.. values];
     }

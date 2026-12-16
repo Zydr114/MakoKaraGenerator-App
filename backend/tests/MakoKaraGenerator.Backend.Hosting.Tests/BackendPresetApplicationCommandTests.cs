@@ -113,6 +113,17 @@ public sealed partial class BackendPresetApplicationCommandTests
         AssertAccepted(await f.Command("4", new("history.undo")));
         Assert.Single(f.SessionProject.PresetApplications.Items.Single(app => app.Id == copy).RecipeOverrides);
         Assert.Equal("""{"amount":0.7}""", f.SessionProject.PresetApplications.Items.Single(app => app.Id == id).RecipeOverrides["one"].Parameters!.Json);
+
+        var before = f.SessionProject;
+        var history = f.Session.Workspace.History;
+        int undoCount = history.UndoCount, redoCount = history.RedoCount;
+        var rejected = await f.Command("5", new ForkPresetToTargetsCommandDto(id, [new("branch", BranchId: "primary")]));
+        Assert.Equal(BackendErrorCode.CommandRejected, rejected.Error?.Code);
+        Assert.Contains(template.Name, rejected.Error!.Message);
+        Assert.Same(before, f.SessionProject);
+        Assert.Equal("5", f.SessionRevision);
+        Assert.Equal(undoCount, history.UndoCount);
+        Assert.Equal(redoCount, history.RedoCount);
     }
 
     [Fact]

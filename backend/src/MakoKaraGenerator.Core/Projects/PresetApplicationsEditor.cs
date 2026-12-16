@@ -35,9 +35,14 @@ public static class PresetApplicationsEditor
             var items = project.PresetApplications.Items.ToList();
             foreach (var target in selected)
             {
-                if (!PresetApplicationTargets.CanApply(project, preset, target, out reason)) return false;
                 var old = project.PresetApplications.Find(target);
-                if (fork is not null && old == fork) throw new ArgumentException("不能向源应用自身复制。");
+                if (fork is not null && old is not null)
+                {
+                    reason = old == fork ? "不能向源应用自身复制。"
+                        : $"目标已直接应用模板“{old.Snapshot.Name}”。每个目标只能分配一个模板，请先移除现有模板再复制。";
+                    return false;
+                }
+                if (!PresetApplicationTargets.CanApply(project, preset, target, out reason)) return false;
                 bool update = fork is null && old?.Snapshot.Id == preset.Id;
                 var inputs = branchInputs;
                 if (update && inputs is null && !old!.BranchInputs.IsEmpty)

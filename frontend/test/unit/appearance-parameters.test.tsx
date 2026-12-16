@@ -208,6 +208,35 @@ describe('外观效果参数', () => {
     ]);
   });
 
+  it('目标已有纯样式模板时保留继承来源，禁用复制且 store 拒绝发送命令', async () => {
+    const source = app('source', { kind: 'project' });
+    const line = lineTarget(LINES[0]!);
+    const own = app('own', line);
+    own.snapshot = { ...own.snapshot, templateId: 'half-opacity', name: '半透明', properties: ['opacity'],
+      hasEffectRecipes: false, hasRecipeOverrides: false, hasPackages: false };
+    const { store, session, commands } = fakeSession({
+      supports: f => f.endsWith('resolved-style.read') || f.includes('preset-applications'),
+      projects: {
+        presetApplications: async (projectSessionId, projectRevision) => ({ projectSessionId, projectRevision,
+          applications: [source, own], protocolVersion: '1' }),
+        resolvedStyle: async (_, rev) => ({ ...resolvedResponse(STYLE, rev), context }),
+        presetApplicationRecipes: async (projectSessionId, applicationId, projectRevision) => ({ projectSessionId,
+          applicationId, projectRevision, recipes: [recipe], packages: [packageSchema], protocolVersion: '1' }),
+      },
+    });
+    store.setTargets([line]);
+    const view = await mount(store, () => <EffectParamsTab store={store} state={session.state as unknown as EditorState} model={undefined} />);
+    expect(view.textContent).toContain('已直接应用模板“半透明”');
+    expect(view.textContent).toContain('复制继承效果会覆盖现有模板');
+    const copy = button(view, '复制并叠加到本目标');
+    expect(copy.disabled).toBe(true);
+    await click(copy);
+    expect(await store.forkApplication(source.applicationId)).toBe(false);
+    expect(commands).toEqual([]);
+    await click(button(view, '前往来源层调整'));
+    expect(store.state.targets).toEqual([PROJECT_TARGET]);
+  });
+
   it('换行时保留旧效果来源，当前样式读取完成前禁止复制', async () => {
     const left = lineTarget(LINES[0]!);
     const right = lineTarget(LINES[1]!);

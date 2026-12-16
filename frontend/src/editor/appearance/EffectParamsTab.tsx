@@ -3,7 +3,7 @@ import type { EffectPackageSchema, PresetApplication, ProjectPresetRecipe, Revis
 import { describeTargets, TARGET_KIND_TEXT, targetKey } from '../model/appearance-targets';
 import { stringifyObjectEntries } from '../model/json-text';
 import type { OrchestrationModel } from '../model/orchestration';
-import { applicationsOn } from '../model/preset-applications';
+import { applicationNames, applicationsOn } from '../model/preset-applications';
 import type { EditorState } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
 import { Switch } from '../ui/choices';
@@ -34,15 +34,16 @@ export function EffectParamsTab({ store, state, model }: {
       ? <Note className="appearance-pane-note">正在读取模板分配…</Note>
       : <Note className="appearance-pane-note">当前连接无法读取模板分配。</Note>;
   }
-  const direct = applicationsOn(applications.index, targets).filter(app => app.snapshot.hasEffectRecipes);
-  if (direct.length) {
+  const directAll = applicationsOn(applications.index, targets);
+  const directWithRecipes = directAll.filter(app => app.snapshot.hasEffectRecipes);
+  if (directWithRecipes.length) {
     return (
       <div className="appearance-parameters">
-        {direct.map(app => (
+        {directWithRecipes.map(app => (
           <ApplicationRecipes
             key={app.applicationId}
             app={app}
-            showHeader={direct.length > 1}
+            showHeader={directWithRecipes.length > 1}
             store={store}
             revision={applications.revision}
             expanded={expanded}
@@ -64,7 +65,9 @@ export function EffectParamsTab({ store, state, model }: {
   if (!inherited.length) return <Note className="appearance-pane-note">当前目标没有生效的效果配方，可在上方选择含效果的模板。</Note>;
   return (
     <div className="appearance-parameters fx-inherited-list">
-      <Note className="fx-inherited-intro">以下效果继承自上层。复制后，已启用的上层效果仍会同时生效。如需替代，请前往来源层停用或调整。</Note>
+      <Note className="fx-inherited-intro">{directAll.length
+        ? `当前目标已直接应用模板“${applicationNames(directAll)}”。每个目标只能分配一个模板，复制继承效果会覆盖现有模板。请先移除当前模板，或前往来源层调整。`
+        : '以下效果继承自上层。复制后，已启用的上层效果仍会同时生效。如需替代，请前往来源层停用或调整。'}</Note>
       {inherited.map(({ app, source }) => (
         <section className="fx-inherited-card" key={app.applicationId}>
           <div className="fx-inherited-head">

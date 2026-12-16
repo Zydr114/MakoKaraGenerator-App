@@ -158,6 +158,9 @@ public sealed class PresetApplicationsTests
         var project = Apply(Source(), template, target);
         var original = project.PresetApplications.Items[0];
         string id = original.Id;
+        Assert.False(PresetApplicationsEditor.TryForkToTargets(project, id, [target], out var self, out var selfReason));
+        Assert.Equal("不能向源应用自身复制。", selfReason);
+        Assert.Same(project, self);
         Assert.True(PresetApplicationsEditor.TryPatchRecipeOverride(project, id, "global",
             new(true, EffectParameterOverrides.Parse("""{"peak":3,"integer":9007199254740993}""")), out var edited, out var reason), reason);
         Assert.True(PresetApplicationsEditor.TryPatchRecipeOverride(edited, id, "global",

@@ -29,7 +29,7 @@ import {
 import { deepEqual } from '../model/json-text';
 import { appearanceTemplate, colorExpressionPath, effectiveRecipes, propertyValue, resolvedQuery, styleTarget, summarizeStyles, wholeProperties, type StyleSelection } from './appearance-style';
 import type { OrchestrationModel } from '../model/orchestration';
-import { indexApplications, type ApplicationIndex } from '../model/preset-applications';
+import { applicationsOn, indexApplications, type ApplicationIndex } from '../model/preset-applications';
 import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '../model/render-device';
 import type { EditorSession } from '../session/editor-session';
 
@@ -474,9 +474,14 @@ export class AppearanceStore {
 
   canWriteApplication(type: RecipeCommand['type']): boolean {
     const { summary, syncing, pendingCommands } = this.session.state;
-    const { styles, targets } = this.state;
-    return !summary.isReadOnly && !syncing && !pendingCommands && !this.state.applying && this.session.supportsCommand(type)
-      && (type !== 'presetApplications.forkToTargets' || (targets.length === 1 && this.hasFreshStyles(styles) && !!styles.resolved));
+    const { styles, targets, applications } = this.state;
+    if (summary.isReadOnly || syncing || pendingCommands || this.state.applying || !this.session.supportsCommand(type)) return false;
+    if (type !== 'presetApplications.forkToTargets') return true;
+    if (targets.length !== 1 || !this.hasFreshStyles(styles) || !styles.resolved) return false;
+    // 未开放分配读取的连接由后端检查冲突；已开放时只使用当前修订的完整索引。
+    if (!applications) return !this.session.supports('project-sessions.preset-applications.read');
+    return applications.status === 'ready' && applications.revision === styles.revision
+      && !!applications.index && applicationsOn(applications.index, targets).length === 0;
   }
 
   private async writeApplication(command: RecipeCommand): Promise<boolean> {

@@ -56726,7 +56726,68 @@
         "finalPixelAppearance": false,
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": true
     },
@@ -57048,7 +57109,68 @@
         "finalPixelAppearance": true,
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -58018,7 +58140,68 @@
         "finalPixelAppearance": false,
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -58304,7 +58487,68 @@
         "finalPixelAppearance": false,
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -58589,7 +58833,68 @@
         "finalPixelAppearance": false,
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -58875,7 +59180,68 @@
         "finalPixelAppearance": false,
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -59147,7 +59513,68 @@
         "finalPixelAppearance": false,
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -59420,7 +59847,68 @@
         "finalPixelAppearance": false,
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -59646,7 +60134,8 @@
         "finalPixelAppearance": false,
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -59873,7 +60362,9 @@
         "finalPixelAppearance": false,
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": null,
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -59961,7 +60452,68 @@
         "finalPixelAppearance": false,
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -60050,7 +60602,68 @@
         "finalPixelAppearance": false,
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -60223,7 +60836,68 @@
         "finalPixelAppearance": false,
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -60397,7 +61071,68 @@
         "finalPixelAppearance": false,
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -60682,7 +61417,68 @@
         "resolution": "staticPresetHierarchy",
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -60968,7 +61764,68 @@
         "finalPixelAppearance": null,
         "protocolVersion": "1",
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -61253,7 +62110,68 @@
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -61539,7 +62457,68 @@
         "finalPixelAppearance": false,
         "protocolVersion": null,
         "hasExpressions": false,
-        "effectivePerformers": []
+        "effectivePerformers": [],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       },
       "valid": false
     },
@@ -138036,6 +139015,180 @@
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
         "protocolVersion": "1",
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [],
+            "fontSizePx": 48,
+            "fontWeight": 400,
+            "isBold": false,
+            "isItalic": false,
+            "letterSpacingPx": 0
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              }
+            },
+            "strokes": [
+              {
+                "material": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 255,
+                    "green": 240,
+                    "blue": 200,
+                    "alpha": 255
+                  }
+                },
+                "widthPx": 4,
+                "join": "round"
+              },
+              {
+                "material": {
+                  "kind": "gradient",
+                  "gradient": {
+                    "kind": "linear",
+                    "angleDegrees": 90,
+                    "centerX": 0.5,
+                    "centerY": 0.5,
+                    "radiusX": 0.5,
+                    "radiusY": 0.5,
+                    "coordinateSpace": "glyph",
+                    "colorSpace": "oklch",
+                    "huePath": "shorter",
+                    "stops": [
+                      {
+                        "offset": 0,
+                        "color": {
+                          "red": 255,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      },
+                      {
+                        "offset": 1,
+                        "color": {
+                          "red": 0,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      }
+                    ]
+                  }
+                },
+                "widthPx": 9,
+                "join": "miter"
+              }
+            ],
+            "shadow": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "opacity": 0.6,
+              "angleDegrees": 45,
+              "distancePx": 3,
+              "blurRadiusPx": 2,
+              "spreadPx": 0,
+              "gradient": null
+            },
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "gradient",
+              "gradient": {
+                "kind": "linear",
+                "angleDegrees": 90,
+                "centerX": 0.5,
+                "centerY": 0.5,
+                "radiusX": 0.5,
+                "radiusY": 0.5,
+                "coordinateSpace": "glyph",
+                "colorSpace": "oklch",
+                "huePath": "shorter",
+                "stops": [
+                  {
+                    "offset": 0,
+                    "color": {
+                      "red": 255,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  },
+                  {
+                    "offset": 1,
+                    "color": {
+                      "red": 0,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  }
+                ]
+              }
+            },
+            "strokes": {
+              "kind": "set",
+              "value": [
+                {
+                  "material": {
+                    "kind": "solid",
+                    "color": {
+                      "red": 255,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  },
+                  "widthPx": 4,
+                  "join": "round"
+                }
+              ]
+            },
+            "shadow": {
+              "kind": "set",
+              "value": null
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0.2,
+            "highlight": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "widthRatio": 0.25,
+              "opacity": 1,
+              "blend": "screen"
+            }
+          },
+          "verticalCenterRatio": 0.85,
+          "horizontalAlignment": "center",
+          "opacity": 1,
+          "scale": 1,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": [],
         "hasExpressions": false,
         "effectivePerformers": []
       }
@@ -138407,6 +139560,180 @@
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
         "protocolVersion": "1",
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [],
+            "fontSizePx": 48,
+            "fontWeight": 400,
+            "isBold": false,
+            "isItalic": false,
+            "letterSpacingPx": 0
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              }
+            },
+            "strokes": [
+              {
+                "material": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 255,
+                    "green": 240,
+                    "blue": 200,
+                    "alpha": 255
+                  }
+                },
+                "widthPx": 4,
+                "join": "round"
+              },
+              {
+                "material": {
+                  "kind": "gradient",
+                  "gradient": {
+                    "kind": "linear",
+                    "angleDegrees": 90,
+                    "centerX": 0.5,
+                    "centerY": 0.5,
+                    "radiusX": 0.5,
+                    "radiusY": 0.5,
+                    "coordinateSpace": "glyph",
+                    "colorSpace": "oklch",
+                    "huePath": "shorter",
+                    "stops": [
+                      {
+                        "offset": 0,
+                        "color": {
+                          "red": 255,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      },
+                      {
+                        "offset": 1,
+                        "color": {
+                          "red": 0,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      }
+                    ]
+                  }
+                },
+                "widthPx": 9,
+                "join": "miter"
+              }
+            ],
+            "shadow": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "opacity": 0.6,
+              "angleDegrees": 45,
+              "distancePx": 3,
+              "blurRadiusPx": 2,
+              "spreadPx": 0,
+              "gradient": null
+            },
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "gradient",
+              "gradient": {
+                "kind": "linear",
+                "angleDegrees": 90,
+                "centerX": 0.5,
+                "centerY": 0.5,
+                "radiusX": 0.5,
+                "radiusY": 0.5,
+                "coordinateSpace": "glyph",
+                "colorSpace": "oklch",
+                "huePath": "shorter",
+                "stops": [
+                  {
+                    "offset": 0,
+                    "color": {
+                      "red": 255,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  },
+                  {
+                    "offset": 1,
+                    "color": {
+                      "red": 0,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  }
+                ]
+              }
+            },
+            "strokes": {
+              "kind": "set",
+              "value": [
+                {
+                  "material": {
+                    "kind": "solid",
+                    "color": {
+                      "red": 255,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  },
+                  "widthPx": 4,
+                  "join": "round"
+                }
+              ]
+            },
+            "shadow": {
+              "kind": "set",
+              "value": null
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0.2,
+            "highlight": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "widthRatio": 0.25,
+              "opacity": 1,
+              "blend": "screen"
+            }
+          },
+          "verticalCenterRatio": 0.85,
+          "horizontalAlignment": "center",
+          "opacity": 1,
+          "scale": 1,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": [],
         "hasExpressions": false,
         "effectivePerformers": []
       }
@@ -138782,6 +140109,180 @@
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
         "protocolVersion": "1",
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [],
+            "fontSizePx": 48,
+            "fontWeight": 400,
+            "isBold": false,
+            "isItalic": false,
+            "letterSpacingPx": 0
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              }
+            },
+            "strokes": [
+              {
+                "material": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 255,
+                    "green": 240,
+                    "blue": 200,
+                    "alpha": 255
+                  }
+                },
+                "widthPx": 4,
+                "join": "round"
+              },
+              {
+                "material": {
+                  "kind": "gradient",
+                  "gradient": {
+                    "kind": "linear",
+                    "angleDegrees": 90,
+                    "centerX": 0.5,
+                    "centerY": 0.5,
+                    "radiusX": 0.5,
+                    "radiusY": 0.5,
+                    "coordinateSpace": "glyph",
+                    "colorSpace": "oklch",
+                    "huePath": "shorter",
+                    "stops": [
+                      {
+                        "offset": 0,
+                        "color": {
+                          "red": 255,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      },
+                      {
+                        "offset": 1,
+                        "color": {
+                          "red": 0,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      }
+                    ]
+                  }
+                },
+                "widthPx": 9,
+                "join": "miter"
+              }
+            ],
+            "shadow": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "opacity": 0.6,
+              "angleDegrees": 45,
+              "distancePx": 3,
+              "blurRadiusPx": 2,
+              "spreadPx": 0,
+              "gradient": null
+            },
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "gradient",
+              "gradient": {
+                "kind": "linear",
+                "angleDegrees": 90,
+                "centerX": 0.5,
+                "centerY": 0.5,
+                "radiusX": 0.5,
+                "radiusY": 0.5,
+                "coordinateSpace": "glyph",
+                "colorSpace": "oklch",
+                "huePath": "shorter",
+                "stops": [
+                  {
+                    "offset": 0,
+                    "color": {
+                      "red": 255,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  },
+                  {
+                    "offset": 1,
+                    "color": {
+                      "red": 0,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  }
+                ]
+              }
+            },
+            "strokes": {
+              "kind": "set",
+              "value": [
+                {
+                  "material": {
+                    "kind": "solid",
+                    "color": {
+                      "red": 255,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  },
+                  "widthPx": 4,
+                  "join": "round"
+                }
+              ]
+            },
+            "shadow": {
+              "kind": "set",
+              "value": null
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0.2,
+            "highlight": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "widthRatio": 0.25,
+              "opacity": 1,
+              "blend": "screen"
+            }
+          },
+          "verticalCenterRatio": 0.85,
+          "horizontalAlignment": "center",
+          "opacity": 1,
+          "scale": 1,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": [],
         "hasExpressions": false,
         "effectivePerformers": []
       }
@@ -139157,6 +140658,180 @@
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
         "protocolVersion": "1",
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [],
+            "fontSizePx": 48,
+            "fontWeight": 400,
+            "isBold": false,
+            "isItalic": false,
+            "letterSpacingPx": 0
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              }
+            },
+            "strokes": [
+              {
+                "material": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 255,
+                    "green": 240,
+                    "blue": 200,
+                    "alpha": 255
+                  }
+                },
+                "widthPx": 4,
+                "join": "round"
+              },
+              {
+                "material": {
+                  "kind": "gradient",
+                  "gradient": {
+                    "kind": "linear",
+                    "angleDegrees": 90,
+                    "centerX": 0.5,
+                    "centerY": 0.5,
+                    "radiusX": 0.5,
+                    "radiusY": 0.5,
+                    "coordinateSpace": "glyph",
+                    "colorSpace": "oklch",
+                    "huePath": "shorter",
+                    "stops": [
+                      {
+                        "offset": 0,
+                        "color": {
+                          "red": 255,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      },
+                      {
+                        "offset": 1,
+                        "color": {
+                          "red": 0,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      }
+                    ]
+                  }
+                },
+                "widthPx": 9,
+                "join": "miter"
+              }
+            ],
+            "shadow": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "opacity": 0.6,
+              "angleDegrees": 45,
+              "distancePx": 3,
+              "blurRadiusPx": 2,
+              "spreadPx": 0,
+              "gradient": null
+            },
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "gradient",
+              "gradient": {
+                "kind": "linear",
+                "angleDegrees": 90,
+                "centerX": 0.5,
+                "centerY": 0.5,
+                "radiusX": 0.5,
+                "radiusY": 0.5,
+                "coordinateSpace": "glyph",
+                "colorSpace": "oklch",
+                "huePath": "shorter",
+                "stops": [
+                  {
+                    "offset": 0,
+                    "color": {
+                      "red": 255,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  },
+                  {
+                    "offset": 1,
+                    "color": {
+                      "red": 0,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  }
+                ]
+              }
+            },
+            "strokes": {
+              "kind": "set",
+              "value": [
+                {
+                  "material": {
+                    "kind": "solid",
+                    "color": {
+                      "red": 255,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  },
+                  "widthPx": 4,
+                  "join": "round"
+                }
+              ]
+            },
+            "shadow": {
+              "kind": "set",
+              "value": null
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0.2,
+            "highlight": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "widthRatio": 0.25,
+              "opacity": 1,
+              "blend": "screen"
+            }
+          },
+          "verticalCenterRatio": 0.85,
+          "horizontalAlignment": "center",
+          "opacity": 1,
+          "scale": 1,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": [],
         "hasExpressions": false,
         "effectivePerformers": []
       }
@@ -168263,10 +169938,10 @@
             "fill": {
               "kind": "solid",
               "color": {
-                "red": 12,
-                "green": 34,
-                "blue": 56,
-                "alpha": 200
+                "red": 255,
+                "green": 102,
+                "blue": 170,
+                "alpha": 255
               }
             },
             "strokes": [],
@@ -168519,13 +170194,69 @@
               "alpha": 255
             }
           }
-        ]
+        ],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "expression",
+              "expression": "performer.color ?? #fff"
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       }
     },
     {
-      "name": "performer-expression-resolved-missing-performers",
+      "name": "performer-expression-resolved-fallback",
       "schema": "ProjectResolvedStyleResponse",
-      "valid": false,
+      "valid": true,
       "value": {
         "projectSessionId": "session",
         "projectRevision": "0",
@@ -168560,10 +170291,10 @@
             "fill": {
               "kind": "solid",
               "color": {
-                "red": 12,
-                "green": 34,
-                "blue": 56,
-                "alpha": 200
+                "red": 255,
+                "green": 255,
+                "blue": 255,
+                "alpha": 255
               }
             },
             "strokes": [],
@@ -168804,7 +170535,1072 @@
         "resolution": "staticPresetHierarchy",
         "finalPixelAppearance": false,
         "protocolVersion": "1",
-        "hasExpressions": true
+        "hasExpressions": true,
+        "effectivePerformers": [
+          {
+            "id": "p1",
+            "name": "A",
+            "color": {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            }
+          }
+        ],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "expression",
+              "expression": "lighten(#112233, 1 / (1 - performer.count))"
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": [
+          {
+            "propertyPath": "unsung.fill",
+            "code": "NonFiniteNumber",
+            "message": "数值运算产生了非有限结果。"
+          }
+        ]
+      }
+    },
+    {
+      "name": "performer-expression-resolved-missing-definition",
+      "schema": "ProjectResolvedStyleResponse",
+      "valid": false,
+      "value": {
+        "projectSessionId": "session",
+        "projectRevision": "0",
+        "context": {
+          "branchId": "branch",
+          "lineId": "line",
+          "tokenId": null,
+          "clipId": null,
+          "containerId": "root",
+          "nodeId": "root",
+          "textNodeId": "text:line",
+          "nodePath": [
+            "root",
+            "text:line"
+          ],
+          "contextKind": "container"
+        },
+        "style": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 255,
+                "green": 102,
+                "blue": 170,
+                "alpha": 255
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "sources": [
+          {
+            "property": "typography.fontFamilyName",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.fallbackFamilyNames",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.fontSizePx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.fontWeight",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.isBold",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.isItalic",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.letterSpacingPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "ruby.relativeScale",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "ruby.gapPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.fill",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.fill",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.strokes",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.strokes",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.gradient",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.angleDegrees",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.distancePx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.gradient",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.angleDegrees",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.distancePx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.featherRatio",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.widthRatio",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.blend",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "verticalCenterRatio",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "horizontalAlignment",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "scale",
+            "sourcePath": "project.baseStyle"
+          }
+        ],
+        "resolution": "staticPresetHierarchy",
+        "finalPixelAppearance": false,
+        "protocolVersion": "1",
+        "hasExpressions": true,
+        "effectivePerformers": [
+          {
+            "id": "p1",
+            "name": "A",
+            "color": {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            }
+          }
+        ],
+        "evaluationDiagnostics": []
+      }
+    },
+    {
+      "name": "performer-expression-resolved-missing-evaluationDiagnostics",
+      "schema": "ProjectResolvedStyleResponse",
+      "valid": false,
+      "value": {
+        "projectSessionId": "session",
+        "projectRevision": "0",
+        "context": {
+          "branchId": "branch",
+          "lineId": "line",
+          "tokenId": null,
+          "clipId": null,
+          "containerId": "root",
+          "nodeId": "root",
+          "textNodeId": "text:line",
+          "nodePath": [
+            "root",
+            "text:line"
+          ],
+          "contextKind": "container"
+        },
+        "style": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 255,
+                "green": 102,
+                "blue": 170,
+                "alpha": 255
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "sources": [
+          {
+            "property": "typography.fontFamilyName",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.fallbackFamilyNames",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.fontSizePx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.fontWeight",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.isBold",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.isItalic",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.letterSpacingPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "ruby.relativeScale",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "ruby.gapPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.fill",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.fill",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.strokes",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.strokes",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.gradient",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.angleDegrees",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.distancePx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.gradient",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.angleDegrees",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.distancePx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.featherRatio",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.widthRatio",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.blend",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "verticalCenterRatio",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "horizontalAlignment",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "scale",
+            "sourcePath": "project.baseStyle"
+          }
+        ],
+        "resolution": "staticPresetHierarchy",
+        "finalPixelAppearance": false,
+        "protocolVersion": "1",
+        "hasExpressions": true,
+        "effectivePerformers": [
+          {
+            "id": "p1",
+            "name": "A",
+            "color": {
+              "red": 255,
+              "green": 102,
+              "blue": 170,
+              "alpha": 255
+            }
+          }
+        ],
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "expression",
+              "expression": "performer.color ?? #fff"
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        }
+      }
+    },
+    {
+      "name": "performer-expression-resolved-missing-performers",
+      "schema": "ProjectResolvedStyleResponse",
+      "valid": false,
+      "value": {
+        "projectSessionId": "session",
+        "projectRevision": "0",
+        "context": {
+          "branchId": "branch",
+          "lineId": "line",
+          "tokenId": null,
+          "clipId": null,
+          "containerId": "root",
+          "nodeId": "root",
+          "textNodeId": "text:line",
+          "nodePath": [
+            "root",
+            "text:line"
+          ],
+          "contextKind": "container"
+        },
+        "style": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 255,
+                "green": 102,
+                "blue": 170,
+                "alpha": 255
+              }
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "sources": [
+          {
+            "property": "typography.fontFamilyName",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.fallbackFamilyNames",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.fontSizePx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.fontWeight",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.isBold",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.isItalic",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "typography.letterSpacingPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "ruby.relativeScale",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "ruby.gapPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.fill",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.fill",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.strokes",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.strokes",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.gradient",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.angleDegrees",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.distancePx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.shadow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.gradient",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.angleDegrees",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.distancePx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.shadow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "unsung.glow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.blurRadiusPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "sung.glow.spreadPx",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.featherRatio",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.color",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.widthRatio",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "wipe.highlight.blend",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "verticalCenterRatio",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "horizontalAlignment",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "opacity",
+            "sourcePath": "project.baseStyle"
+          },
+          {
+            "property": "scale",
+            "sourcePath": "project.baseStyle"
+          }
+        ],
+        "resolution": "staticPresetHierarchy",
+        "finalPixelAppearance": false,
+        "protocolVersion": "1",
+        "hasExpressions": true,
+        "definition": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [
+              " Noto Sans ",
+              "日本語é"
+            ],
+            "fontSizePx": 72.5,
+            "fontWeight": 451,
+            "isBold": true,
+            "isItalic": false,
+            "letterSpacingPx": -0.75
+          },
+          "unsung": {
+            "fill": {
+              "kind": "expression",
+              "expression": "performer.color ?? #fff"
+            },
+            "strokes": [],
+            "shadow": null,
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 12,
+                "green": 34,
+                "blue": 56,
+                "alpha": 200
+              }
+            },
+            "strokes": {
+              "kind": "follow"
+            },
+            "shadow": {
+              "kind": "follow"
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0,
+            "highlight": null
+          },
+          "verticalCenterRatio": 0.625,
+          "horizontalAlignment": "right",
+          "opacity": 0.875,
+          "scale": 1.125,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "evaluationDiagnostics": []
       }
     },
     {
@@ -169432,5 +172228,5 @@
       }
     }
   ],
-  "contractVersion": "1.71.0"
+  "contractVersion": "1.72.0"
 }

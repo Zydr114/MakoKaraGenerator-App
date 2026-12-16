@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.71.0",
-    "description": "冻结合同1.71.0；HTTP协议1，产品0.123.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.72.0",
+    "description": "冻结合同1.72.0；HTTP协议1，产品0.123.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.123.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "afc0586fa4f998a780c4e52adc7cf12f7c816913",
+  "x-source-baseline": "9b5d811636d99c9f3543474782f0888b8cfe2c9d",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -32907,6 +32907,10 @@
           "style": {
             "$ref": "#/components/schemas/CanonicalStyleDto"
           },
+          "definition": {
+            "$ref": "#/components/schemas/CanonicalStyleDto",
+            "description": "保留全部表达式的有效定义，用于编辑和另存模板。"
+          },
           "sources": {
             "type": "array",
             "items": {
@@ -33603,6 +33607,13 @@
               }
             ]
           },
+          "evaluationDiagnostics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StyleEvaluationDiagnosticDto"
+            },
+            "description": "当前目标上下文逐属性的求值错误。无错误时返回空数组，错误槽在 style 中使用静态回退值。"
+          },
           "resolution": {
             "type": "string",
             "const": "staticPresetHierarchy"
@@ -33632,7 +33643,9 @@
           "projectRevision",
           "context",
           "style",
+          "definition",
           "sources",
+          "evaluationDiagnostics",
           "resolution",
           "finalPixelAppearance",
           "protocolVersion",
@@ -39772,6 +39785,26 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleCommandResultDto"
+      },
+      "StyleEvaluationDiagnosticDto": {
+        "type": "object",
+        "properties": {
+          "propertyPath": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "propertyPath",
+          "code",
+          "message"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleEvaluationDiagnosticDto"
       },
       "StyleExpressionDiagnosticDto": {
         "type": "object",

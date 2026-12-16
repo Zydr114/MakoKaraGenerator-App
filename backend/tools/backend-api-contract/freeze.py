@@ -33,10 +33,10 @@ from performer_expression_schema import (configure as configure_performer_expres
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.71.0"
-BASELINE = "afc0586fa4f998a780c4e52adc7cf12f7c816913"
+CONTRACT = "1.72.0"
+BASELINE = "9b5d811636d99c9f3543474782f0888b8cfe2c9d"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
-FREEZE_DATE = "2026-12-15"
+FREEZE_DATE = "2026-12-16"
 BEHAVIOR = "docs/architecture/backend-api.md"
 TOOL = Path(__file__).resolve().parent
 
@@ -1245,7 +1245,7 @@ def inventory(spec, operations):
         "| `project.rename` | 显式name；非空白≤256 UTF-16 units，按Trim保存；不移动目录 |",
     ]
     lines += ["## 基础业务接口（0.95 / 合同1.25）", "",
-        "resolved-style按真实line推导clip/container及Core调度slot，nodePath包含动态text叶节点，Node祖先预设遵守includeDescendants；返回49个Core属性来源、hasExpressions及effectivePerformers，style已按当前上下文求值。targetKind可单独指定project、branch、node、clip并提供对应身份。FollowPrimary仅跟随时钟/动画，容器路径保持自身来源。staticPresetHierarchy不是动画、脚本或最终像素。旧style staticHierarchy保持原wire。", "",
+        "resolved-style按真实line推导clip/container及Core调度slot，nodePath包含动态text叶节点，Node祖先预设遵守includeDescendants；返回49个Core属性来源、hasExpressions及effectivePerformers，definition保留源表达式，style按当前上下文求值，evaluationDiagnostics列出回退属性及原因。targetKind可单独指定project、branch、node、clip并提供对应身份。FollowPrimary仅跟随时钟/动画，容器路径保持自身来源。staticPresetHierarchy不是动画、脚本或最终像素。旧style staticHierarchy保持原wire。", "",
         "目录浏览只读授权根下一层且先扫描预算再分页；歌词导出支持branch及仅ttml.project的document范围，先完整计划再显式损失确认，UTF-8短期内容可Range/HEAD/ETag；模板.mktpl预检/导入/导出保完整高级闭包，预检与导入只允许personal，导入生成新identity，成功单次消费且metadata重放保持结果。资源页只列当前工程实际闭包，不暴露本机路径或未引用上传。完整限制及失败/生命周期见行为§17。", ""]
     lines += ["## 注音片段时间轴（0.96 / 合同1.27）", "",
         "| type | 必填业务字段 |", "|---|---|",

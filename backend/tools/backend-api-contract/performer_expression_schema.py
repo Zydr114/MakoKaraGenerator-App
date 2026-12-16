@@ -89,6 +89,8 @@ def extend_models(schemas, metadata):
             "省略表示继承；空数组显式无演唱者；非空保留原始标注顺序和已移除身份。")
 
     resolved = schemas["ProjectResolvedStyleResponse"]
+    resolved["properties"]["definition"]["description"] = "保留全部表达式的有效定义，用于编辑和另存模板。"
+    resolved["properties"]["evaluationDiagnostics"]["description"] = "当前目标上下文逐属性的求值错误。无错误时返回空数组，错误槽在 style 中使用静态回退值。"
     resolved["required"].append("effectivePerformers")
     resolved["properties"]["effectivePerformers"]["description"] = "当前上下文中按标注顺序解析出的有效演唱者，未知身份已过滤，可为空。"
     resolved["properties"]["hasExpressions"]["description"] = "静态层级的最终合并样式含表达式时为 true；返回 style 已按有效演唱者求值。"

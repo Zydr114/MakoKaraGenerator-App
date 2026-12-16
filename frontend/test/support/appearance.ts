@@ -97,5 +97,5 @@ export const STYLE: CanonicalStyle = {
 export function resolvedResponse(style: CanonicalStyle, rev = revision('0')): ProjectResolvedStyleResponse {
   return { projectSessionId: 's1', projectRevision: rev, context: {
     contextKind: 'project', branchId: null, nodeId: null, clipId: null, containerId: null, lineId: null, tokenId: null, textNodeId: null, nodePath: [],
-  }, style, hasExpressions: false, effectivePerformers: [], sources: [], resolution: 'staticPresetHierarchy', finalPixelAppearance: false, protocolVersion: '1' };
+  }, style, definition: style, evaluationDiagnostics: [], hasExpressions: false, effectivePerformers: [], sources: [], resolution: 'staticPresetHierarchy', finalPixelAppearance: false, protocolVersion: '1' };
 }

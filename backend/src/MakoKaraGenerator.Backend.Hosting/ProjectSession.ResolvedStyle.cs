@@ -1,7 +1,6 @@
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
-using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
@@ -50,30 +49,19 @@ public sealed partial class ProjectSession
                 var program = tree.FindProgram(branchId!);
                 if (line is null || program is null || tokenId is not null && !line.Tokens.Any(token => token.Id == tokenId))
                     return Reject(BackendErrorCode.ResourceNotFound, "样式来源、行、元素或展示程序不存在。", "target");
-                var clip = program.Clips.SingleOrDefault(item => item.LineIds.Contains(line.Id));
+                var (clip, containerId, actualNodeId) = new LyricStyleContext(tree, branch!, program).Locate(line.Id);
                 if (clipId is not null && clipId != clip?.Id)
                     return Reject(BackendErrorCode.InvalidRequest, "clipId 必须等于该行实际所属片段。", "clipId");
-                string containerId = clip?.ContainerId ?? program.DefaultContainerId;
                 var container = tree.FindNode(containerId);
-                if (container?.Layout is not { } layout || !Under(tree, containerId, program.RootContainerId))
+                if (container?.Layout is null || !Under(tree, containerId, program.RootContainerId))
                     return Reject(BackendErrorCode.CommandRejected, "该行容器归属已失效。", "target");
-                string actualNodeId = containerId;
-                string contextKind = "container";
-                if (branch!.TimingMode == LyricBranchTimingMode.Independent && EffectivePolicy(program, branch) == LyricBranchAnimationPolicy.Karaoke)
-                {
-                    var occurrence = LyricDisplayScheduleBuilder.Build(branch, program, tree).SingleOrDefault(item => item.Line.Id == line.Id);
-                    if (occurrence is { SlotIndex: >= 0 })
-                    {
-                        if (occurrence.SlotIndex >= layout.SlotIds.Length) return Reject(BackendErrorCode.CommandRejected, "该行实际槽位已失效。", "target");
-                        actualNodeId = layout.SlotIds[occurrence.SlotIndex]; contextKind = "scheduledSlot";
-                    }
-                }
+                string contextKind = actualNodeId == containerId ? "container" : "scheduledSlot";
                 if (nodeId is not null && nodeId != actualNodeId)
                     return Reject(BackendErrorCode.InvalidRequest, "nodeId 必须等于该行实际推导的容器或槽位。", "nodeId");
                 var path = StyleNodePath(tree, actualNodeId);
                 // Runtime resolves from the dynamic text element, so even its direct container
                 // and slot are ancestors and require IncludeDescendants=true.
-                string textNodeId = SceneDefinitionBuilder.TextId(branchId!, lineId!);
+                string textNodeId = LyricStyleContext.TextNodeId(branchId!, lineId!);
                 path.Add(textNodeId);
                 return Resolve(new(branchId, lineId, tokenId, clip?.Id, containerId, actualNodeId, textNodeId, [.. path], contextKind), branch);
             }
@@ -105,10 +93,14 @@ public sealed partial class ProjectSession
                 budget.Item(ids.Length);
                 var table = ids.IsEmpty ? null : project.Performers.ToDictionary(p => p.Id);
                 var effective = table is null ? [] : ids.Where(table.ContainsKey).Select(id => table[id]).ToArray();
-                var style = resolved.Style.ContainsExpressions
-                    ? resolved.Style.EvaluateExpressions([.. effective.Select(p => p.Color)]) : resolved.Style;
-                return BoundedReadModel(new ProjectResolvedStyleResponse(ProjectSessionId, RevisionText,
-                    context, ProjectCanonicalStyle(style, budget), sources, HasExpressions: resolved.HasExpressions,
+                var diagnostics = resolved.EvaluationDiagnostics.Select(d =>
+                {
+                    budget.Item(); budget.Text(d.PropertyPath, d.Code, d.Message);
+                    return new StyleEvaluationDiagnosticDto(d.PropertyPath, d.Code, d.Message);
+                }).ToArray();
+                return BoundedReadModel(new ProjectResolvedStyleResponse(ProjectSessionId, RevisionText, context,
+                    ProjectCanonicalStyle(resolved.Style, budget), ProjectCanonicalStyle(resolved.Definition, budget),
+                    sources, diagnostics, HasExpressions: resolved.HasExpressions,
                     EffectivePerformers: [.. effective.Select(p => ProjectPerformer(p, budget))]));
             }
         }, cancellationToken, "resolved-style");

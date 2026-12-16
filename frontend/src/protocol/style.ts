@@ -309,6 +309,9 @@ export interface ProjectResolvedStyleResponse {
   projectSessionId: string;
   projectRevision: Revision;
   context: ResolvedStyleContext;
+  /** 按来源层级合并，保留编辑与另存模板所需的全部表达式。 */
+  definition: CanonicalStyle;
+  evaluationDiagnostics: { propertyPath: string; code: string; message: string }[];
   /** 已按有效演唱者求值。 */
   style: CanonicalStyle;
   hasExpressions: boolean;

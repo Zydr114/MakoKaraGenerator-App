@@ -2,12 +2,13 @@
 
 ## 演唱者与样式表达式
 
-合同 **1.71.0**（产品 **0.123.0**，HTTP 协议 **1**）覆盖工程 Schema v38 的演唱者和样式表达式。
+合同 **1.72.0**（产品 **0.123.0**，HTTP 协议 **1**）覆盖工程 Schema v38 的演唱者和样式表达式。
 
 - 用 `GET /api/v1/project-sessions/{id}/performers?expectedRevision=…` 读取有序演唱者表。请求修订是十进制字符串。响应的 `revision` 是 JSON Int64 number。工程摘要提供 `performerCount`。
 - `performers.add`、`performers.update`、`performers.reorder`、`performers.remove` 编辑演唱者表。`lyrics.setPerformers` 对分支、行和词元批量标注。读模型省略 `performerIds` 表示继承，空数组表示显式无演唱者，非空数组保留标注顺序。
 - `style` 读回原始表达式。材质支持 `kind: "expression"`，渐变可用 `stopsExpression`，阴影、辉光和扫字高亮可用 `colorExpression`。`styles.patch` 和 `styles.restore` 支持 54 条路径。模板和解析来源使用 49 个持久属性。
-- `resolved-style` 返回已按上下文求值的样式、`hasExpressions` 和有序的 `effectivePerformers`。已移除演唱者的身份可保留在原始标注中，解析时会过滤。
+- `resolved-style` 返回保留原始表达式的有效定义 `definition`、按上下文求值的 `style`、属性级 `evaluationDiagnostics`、`hasExpressions` 和有序的 `effectivePerformers`。已移除演唱者的身份可保留在原始标注中，解析时会过滤。
+- 求值失败时读取返回 200，每条诊断给出 `propertyPath`、`code` 和 `message`。无错误时数组为空。含表达式的样式写入会检查受影响的实际行和词元，产生新错误时返回 422。
 - `POST /api/v1/style-expressions/evaluate` 根据 `expectedResult` 求值颜色或色标，并返回源码诊断和各情境结果。工坊 PNG 与 GPU 连续试样可传 `simulatedPerformers`。
 - 模板归档版本不受支持时，预检返回 422、`code: "commandRejected"`、`field: "schemaVersion"` 与 `failureCode: "TemplateVersionMismatch"`。
 

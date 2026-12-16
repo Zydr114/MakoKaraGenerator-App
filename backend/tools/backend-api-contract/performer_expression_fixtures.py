@@ -29,6 +29,9 @@ def refresh(previous):
     for case in previous:
         value = case["value"]
         if case["schema"] == "ProjectResolvedStyleResponse":
+            if "style" in value:
+                value.setdefault("definition", copy.deepcopy(value["style"]))
+            value.setdefault("evaluationDiagnostics", [])
             value.setdefault("hasExpressions", False)
             value.setdefault("effectivePerformers", [])
         elif case["schema"] == "BackendCapabilitiesResponse" and isinstance(value.get("features"), list):
@@ -118,7 +121,17 @@ def refresh(previous):
         add("template-alias-property-" + name, component,
             {**definition, "properties": ["unsung.shadow.colorExpression"]}, False)
     resolved = {**baseline["basic-business-resolved-style"], "effectivePerformers": [PERFORMER], "hasExpressions": True}
+    resolved = copy.deepcopy(resolved)
+    resolved["definition"]["unsung"]["fill"] = material
+    resolved["style"]["unsung"]["fill"] = {"kind": "solid", "color": PINK}
     add("resolved", "ProjectResolvedStyleResponse", resolved)
+    failed = copy.deepcopy(resolved)
+    failed["definition"]["unsung"]["fill"]["expression"] = "lighten(#112233, 1 / (1 - performer.count))"
+    failed["style"]["unsung"]["fill"]["color"] = dict.fromkeys(("red", "green", "blue", "alpha"), 255)
+    failed["evaluationDiagnostics"] = [{"propertyPath": "unsung.fill", "code": "NonFiniteNumber", "message": "数值运算产生了非有限结果。"}]
+    add("resolved-fallback", "ProjectResolvedStyleResponse", failed)
+    for field in ("definition", "evaluationDiagnostics"):
+        add("resolved-missing-" + field, "ProjectResolvedStyleResponse", {k: v for k, v in resolved.items() if k != field}, False)
     add("resolved-missing-performers", "ProjectResolvedStyleResponse",
         {key: value for key, value in resolved.items() if key != "effectivePerformers"}, False)
 

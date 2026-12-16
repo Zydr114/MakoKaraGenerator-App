@@ -1,6 +1,6 @@
 # 冻结 API 清单
 
-合同 **1.71.0** · HTTP **1** · 产品 **0.123.0** · 基线 `afc0586fa4f998a780c4e52adc7cf12f7c816913` · 2026-12-15。
+合同 **1.72.0** · HTTP **1** · 产品 **0.123.0** · 基线 `9b5d811636d99c9f3543474782f0888b8cfe2c9d` · 2026-12-16。
 
 执行入口：[行为合同](api-contract.md)；机器规范：[openapi.json](openapi.json)；指纹：[contract-manifest.json](contract-manifest.json)。本表由核对过的路由定义生成，不能手工单独扩表。
 
@@ -243,7 +243,7 @@ Schema v37 的前奏是显示程序配置。编排读模型始终提供程序 le
 
 ## 基础业务接口（0.95 / 合同1.25）
 
-resolved-style按真实line推导clip/container及Core调度slot，nodePath包含动态text叶节点，Node祖先预设遵守includeDescendants；返回49个Core属性来源、hasExpressions及effectivePerformers，style已按当前上下文求值。targetKind可单独指定project、branch、node、clip并提供对应身份。FollowPrimary仅跟随时钟/动画，容器路径保持自身来源。staticPresetHierarchy不是动画、脚本或最终像素。旧style staticHierarchy保持原wire。
+resolved-style按真实line推导clip/container及Core调度slot，nodePath包含动态text叶节点，Node祖先预设遵守includeDescendants；返回49个Core属性来源、hasExpressions及effectivePerformers，definition保留源表达式，style按当前上下文求值，evaluationDiagnostics列出回退属性及原因。targetKind可单独指定project、branch、node、clip并提供对应身份。FollowPrimary仅跟随时钟/动画，容器路径保持自身来源。staticPresetHierarchy不是动画、脚本或最终像素。旧style staticHierarchy保持原wire。
 
 目录浏览只读授权根下一层且先扫描预算再分页；歌词导出支持branch及仅ttml.project的document范围，先完整计划再显式损失确认，UTF-8短期内容可Range/HEAD/ETag；模板.mktpl预检/导入/导出保完整高级闭包，预检与导入只允许personal，导入生成新identity，成功单次消费且metadata重放保持结果。资源页只列当前工程实际闭包，不暴露本机路径或未引用上传。完整限制及失败/生命周期见行为§17。
 

@@ -75,6 +75,62 @@ public sealed class PerformerExpressionTransportTests : PreviewTransportTestBase
     }
 
     [Fact]
+    public async Task 四人上下文拒绝无效写入并可逐属性修复已有表达式()
+    {
+        await using var f = await Fixture.Create();
+        string session = $"/api/v1/project-sessions/{f.Project.ProjectSessionId}";
+        var line = Assert.Single((await f.Http.GetFromJsonAsync<LyricsLinesResponse>(session + "/lyrics/lines?branchId=primary", Json))!.Lines);
+        int revision = 0;
+        Task<HttpResponseMessage> Post(ProjectCommandDto command) =>
+            PostRawEditing(f, revision.ToString(CultureInfo.InvariantCulture), JsonSerializer.Serialize(command, Json));
+        async Task Apply(ProjectCommandDto command)
+        {
+            using var response = await Post(command);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            revision++;
+        }
+        async Task<ProjectResolvedStyleResponse> Read()
+        {
+            using var response = await f.Http.GetAsync(session + $"/resolved-style?expectedRevision={revision}&branchId=primary&lineId={Uri.EscapeDataString(line.Id)}");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<ProjectResolvedStyleResponse>(Json))!;
+        }
+
+        string[] ids = ["p1", "p2", "p3", "p4"];
+        var child = new PerformerTargetDto("line", "primary", line.Id);
+        var target = new ProjectStyleTargetDto();
+        var color = new StyleColorDto(1, 2, 3, 255);
+        foreach (var id in ids[..3]) await Apply(new AddPerformerCommandDto(id, color, id));
+        await Apply(new SetLyricPerformersCommandDto([child], "set", ids[..3]));
+        const string source = "lighten(#112233, 1 / (4 - performer.count))";
+        var expression = new ExpressionStyleMaterialDto(source);
+        await Apply(new PatchStylesCommandDto([target], [new StyleUnsungFillChangeDto(expression), new StyleSungFillChangeDto(expression)]));
+        Assert.Empty((await Read()).EvaluationDiagnostics);
+
+        await Apply(new AddPerformerCommandDto("p4", color, "p4"));
+        await Apply(new SetLyricPerformersCommandDto([child], "set", ids));
+        var degraded = await Read();
+        Assert.Equal(expression, degraded.Definition.Unsung.Fill);
+        Assert.Equal(new StyleColorDto(255, 255, 255, 255), Assert.IsType<SolidStyleMaterialDto>(degraded.Style.Unsung.Fill).Color);
+        Assert.Equal(["unsung.fill", "sung.fill"], degraded.EvaluationDiagnostics.Select(d => d.PropertyPath));
+        Assert.All(degraded.EvaluationDiagnostics, d => Assert.Equal("NonFiniteNumber", d.Code));
+
+        using var rejected = await Post(new PatchStylesCommandDto([target], [new StyleUnsungGlowColorExpressionChangeDto(source)]));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        var error = (await rejected.Content.ReadFromJsonAsync<BackendErrorResponse>(Json))!;
+        Assert.Contains("unsung.glow.color", error.Message);
+        Assert.Contains("NonFiniteNumber", error.Message);
+        Assert.Null((await Read()).Definition.Unsung.Glow?.ColorExpression);
+
+        await Apply(new PatchStylesCommandDto([target], [new StyleUnsungFillChangeDto(new ExpressionStyleMaterialDto("performer.color ?? #fff"))]));
+        var repaired = await Read();
+        Assert.Equal("sung.fill", Assert.Single(repaired.EvaluationDiagnostics).PropertyPath);
+        Assert.Equal(color, Assert.IsType<SolidStyleMaterialDto>(repaired.Style.Unsung.Fill).Color);
+        await Apply(new RestoreStylesCommandDto([target], ["sung.fill"]));
+        Assert.Empty((await Read()).EvaluationDiagnostics);
+    }
+
+    [Fact]
     public async Task 权威情境返回求值色标折叠及源码诊断()
     {
         await using var f = await Fixture.Create(emptyClient: true);

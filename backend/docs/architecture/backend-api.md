@@ -1,6 +1,6 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.123.0／HTTP协议1／合同1.71.0**。演唱者、样式表达式及工坊试样见[§30](#30-演唱者和样式表达式合同1710)，完整面见[冻结清单](../../web/api-index.md)。
+当前冻结版本为 **0.123.0／HTTP协议1／合同1.72.0**。演唱者、样式表达式及工坊试样见[§30](#30-演唱者和样式表达式合同1710)，完整面见[冻结清单](../../web/api-index.md)。
 
 历史记录（2026-11-15）。当时为 **0.113.0／HTTP协议1／合同1.54.0**。1.54.0 新增前奏提示组图形／自定义静态内联 SVG 与闪烁渐进擦除动画命令 `orchestration.setCountdownPresentation`、`countdownSequence` 读模型 `shape`/`animation` 字段及 `orchestration.setLeadInAttachment` 的 `CueTargetAboveStart` 模式；继续保持 M14 SDK v1 移除与版本收敛（效果包、作者源码检查、编译、预览、验证与导出仅准入 SDK v2：`packageVersion=3`、`shaderProfile="skia-ganesh-3.119.4-v2"`）。合同为115路径／128方法／672 schemas、3995个合成例（2879反例）；精确源码基线和文件指纹见重新冻结的[执行合同](../../web/api-contract.md)与manifest。保留 1.52.1 的失效预设应用筛选与布局参考测量修复、1.52.0 的真实源材质失败安全结构与默认256张表面／512MiB预算，SDK2连续／Burst粒子及晚期画布图元见§26。静态外辉光继续贯通四层样式、模板、文字标记、Worker快照与颜色捕获，语义见§6.11和[辉光参考](../style-reference/glow.md)。既有作者工作流、浏览器预览与桌面GPU流保持；匹配发布、HTTP、浏览器及导出证据分别登记，历史证据保留原归属。
 
@@ -2126,7 +2126,7 @@ lines 256、cursors 64、每实例出生点 256、effects 64、每效果源行 6
 
 `style` 保留局部源码和静态层级的原始值。材质 `expression` 提供 `expression` 字符串。渐变提供 `stopsExpression` 时可以省略 `stops` 或传空数组，读取时输出空数组。阴影、辉光和扫字高亮保留静态 `color` 并可提供 `colorExpression`。源码限 2048 个 UTF-16 代码单元。
 
-`styles.patch` 与 `styles.restore` 支持 54 条 wire 路径，新增项为未唱／已唱阴影、未唱／已唱辉光与扫字高亮的 `colorExpression`。对应的 `color` 和 `colorExpression` 共享一个持久属性，同批只允许一条。Patch 可用 `value: null` 清除颜色表达式，restore 移除选中属性的本层覆写。模板的 `properties`、固定预设属性和 `resolved-style.sources` 使用 49 个持久属性。`resolved-style` 返回 `hasExpressions`、按当前上下文过滤并排序的 `effectivePerformers` 和已经求值的样式。
+`styles.patch` 与 `styles.restore` 支持 54 条 wire 路径，新增项为未唱／已唱阴影、未唱／已唱辉光与扫字高亮的 `colorExpression`。对应的 `color` 和 `colorExpression` 共享一个持久属性，同批只允许一条。Patch 可用 `value: null` 清除颜色表达式，restore 移除选中属性的本层覆写。模板的 `properties`、固定预设属性和 `resolved-style.sources` 使用 49 个持久属性。`resolved-style` 返回 `hasExpressions`、按当前上下文过滤并排序的 `effectivePerformers` 和已经求值的样式。合同 1.72.0 新增用于编辑与保存模板的完整未求值 `definition`。`evaluationDiagnostics` 总是返回数组，每项包含 `propertyPath`、`code`、`message`。演唱者标注变化导致求值失败时读取仍返回 200，只有失败槽使用静态回退值。含表达式的 `styles.patch` 在当前实际目标及其歌词成员上检查新引入的求值错误，失败时返回 422 并保留原修订。已有错误可逐项修改或恢复继承。
 
 `POST /api/v1/style-expressions/evaluate` 接收 `source`、`expectedResult`（`color` 或 `stops`）和可选 `scenarios`。省略或传 null 时采用无、单、双、三人的预设情境。传空数组时求值结果为空。请求体最多 32 KiB，最多 8 个情境，每个最多 16 个 RGBA 颜色。非法请求返回 400，预算超出返回 413，非 JSON 返回 415。表达式解析、类型和求值结果以 200 返回。源码错误填根级 `diagnostics`，情境错误填该项的 `diagnostics`。诊断包含 `code`、`message`、以 UTF-16 代码单元计的 `offset` 和 `length`。色标求值成功时返回 `stops`，可折叠成纯色时还返回 `color` 并设 `foldedToSolid: true`。
 

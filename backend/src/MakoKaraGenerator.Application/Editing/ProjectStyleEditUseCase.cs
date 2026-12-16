@@ -102,7 +102,7 @@ public static partial class ProjectStyleEditUseCase
         if (report.HasErrors)
             return Reject(source, new(ProjectStyleEditErrorCode.DomainValidationFailed,
                 Detail: report.Issues.First(issue => issue.Severity == IssueSeverity.Error).Message));
-        if (changes is not null && StyleExpressionContextValidator.ValidatePatch(source, candidate, changedTargets) is { } evaluationError)
+        if (changes is not null && StyleExpressionContextValidator.ValidatePatch(source, candidate, changedTargets, properties) is { } evaluationError)
             return Reject(source, evaluationError);
         return new(true, candidate, changedTargets.Count);
     }

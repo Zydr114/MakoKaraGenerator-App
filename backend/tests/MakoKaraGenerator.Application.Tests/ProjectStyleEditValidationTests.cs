@@ -3,6 +3,7 @@ using MakoKaraGenerator.Application.Editing;
 using MakoKaraGenerator.Core.Commands;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
+using MakoKaraGenerator.Core.StyleExpressions;
 using MakoKaraGenerator.Core.Validation;
 using static MakoKaraGenerator.Application.Tests.ProjectStyleEditUseCaseTests;
 
@@ -13,6 +14,36 @@ public sealed class ProjectStyleEditValidationTests
     public static TheoryData<LyricStyleProperty> AllProperties => [.. LyricStylePropertyExtensions.All];
     public static TheoryData<LyricStyleProperty> TokenUnsupported => [.. TokenStyleSupport.UnsupportedAtTokenLevel];
     public static TheoryData<LyricStyleProperty> TokenSupported => [.. TokenStyleSupport.SupportedAtTokenLevel];
+
+    [Theory]
+    [InlineData(LyricStyleProperty.Opacity)]
+    [InlineData(LyricStyleProperty.FontSizePx)]
+    [InlineData(LyricStyleProperty.Scale)]
+    public void IndependentProjectPatchHasBoundedAllocationsWithTokenExpression(LyricStyleProperty property)
+    {
+        const int lineCount = 500, tokensPerLine = 20;
+        var expression = StyleExpression.Parse("#112233", StyleExpressionResultKind.Color);
+        var overlay = ProjectStyleEditUseCase.ApplyChanges(LyricStyleOverride.Empty,
+            [new StyleEditChange.Fill(false, new MaterialSpec.ColorExpression(expression))]);
+        var lines = Enumerable.Range(0, lineCount).Select(line => LyricLine.Create($"line-{line}",
+            new string('a', tokensPerLine), tokens: Enumerable.Range(0, tokensPerLine).Select(token =>
+                LyricToken.Create($"token-{line}-{token}", "a", styleOverride:
+                    line == lineCount - 1 && token == tokensPerLine - 1 ? overlay : null))));
+        var project = Workspace().Project;
+        var branch = LyricBranch.Create("primary", "主", LyricBranchRole.Primary, lines);
+        var workspace = ProjectWorkspace.Adopt(project with { Lyrics = project.Lyrics with { Branches = [branch] } });
+        StyleEditTarget[] targets = [Target(StyleEditTargetKind.Project)];
+        StyleEditChange[] changes = [Change(property)];
+        _ = ProjectStyleEditUseCase.PreparePatch(Workspace(), targets, changes);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var prepared = ProjectStyleEditUseCase.PreparePatch(workspace, targets, changes);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(prepared.Result.Accepted);
+        Assert.True(prepared.Result.Changed);
+        Assert.True(allocated < 1024 * 1024, $"PreparePatch allocated {allocated:N0} bytes for {property}.");
+    }
 
     [Theory]
     [InlineData(StyleEditTargetKind.Project)]

@@ -6,9 +6,10 @@ namespace MakoKaraGenerator.Application.Editing;
 /// <summary>在最终候选的实际装载路径上比较每个表达式槽位提交前后的诊断。</summary>
 internal static class StyleExpressionContextValidator
 {
-    internal static ProjectStyleEditError? ValidatePatch(Project source, Project candidate, IReadOnlyList<StyleEditTarget> targets)
+    internal static ProjectStyleEditError? ValidatePatch(Project source, Project candidate, IReadOnlyList<StyleEditTarget> targets,
+        LyricStyleProperty[] properties)
     {
-        if (!HasExpressions(candidate)) return null;
+        if (!Array.Exists(properties, CanChangeExpressionContext) || !HasExpressions(candidate)) return null;
         var scope = new Scope();
         foreach (var target in targets)
         {
@@ -24,6 +25,18 @@ internal static class StyleExpressionContextValidator
         }
         return Validate(source, candidate, scope, targets.Where(t => t.BranchId is not null).Select(t => t.BranchId!).ToHashSet());
     }
+
+    // Effect leaves can reopen a disabled effect or replace a sung "follow unsung" override.
+    // Only skip properties whose writes are independent of every expression slot.
+    private static bool CanChangeExpressionContext(LyricStyleProperty property) => property switch
+    {
+        LyricStyleProperty.FontFamilyName or LyricStyleProperty.FallbackFamilyNames or LyricStyleProperty.FontSizePx
+            or LyricStyleProperty.FontWeight or LyricStyleProperty.IsBold or LyricStyleProperty.IsItalic
+            or LyricStyleProperty.LetterSpacingPx or LyricStyleProperty.RubyRelativeScale or LyricStyleProperty.RubyGapPx
+            or LyricStyleProperty.WipeFeatherRatio or LyricStyleProperty.VerticalCenterRatio
+            or LyricStyleProperty.HorizontalAlignment or LyricStyleProperty.Opacity or LyricStyleProperty.Scale => false,
+        _ => true,
+    };
 
     internal static ProjectStyleEditError? ValidateApplications(Project source, Project candidate)
     {

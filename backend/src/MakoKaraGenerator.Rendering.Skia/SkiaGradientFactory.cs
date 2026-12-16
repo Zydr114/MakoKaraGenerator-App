@@ -148,14 +148,15 @@ internal static class SkiaGradientFactory
         float[] positions;
         try
         {
-            if (GradientSampler.HasHardEdges(gradient))
+            var evaluatedStops = new GradientSampler.EvaluatedStops(gradient);
+            if (evaluatedStops.HasHardEdges())
             {
                 // 硬边的过渡宽约 1 设备像素（P3 设计 §5.1）；0°／90° 的线性渐变边缘与像素对齐，保持清晰的硬边。
                 double softness = gradient.Kind == GradientKind.Radial
                     ? 0.5d / Math.Max(1e-4d, Math.Min(DeviceLength(device, radiusX, 0f), DeviceLength(device, 0f, radiusY)))
                     : gradient.AngleDegrees % 90d == 0d ? 0d
                     : 0.5d / Math.Max(1e-4d, DeviceLength(device, directionX * halfLength * 2f, directionY * halfLength * 2f));
-                (colors, positions) = HardEdgeStops(gradient, opacity, softness);
+                (colors, positions) = HardEdgeStops(evaluatedStops, opacity, softness);
             }
             else (colors, positions) = UniformStops(gradient, opacity);
         }
@@ -210,9 +211,9 @@ internal static class SkiaGradientFactory
     /// 含硬边的渐变：按色标分段取样，每段按长度取点（同色段只取两端）；重合色标处向 Skia 提交位置相同的两个点（P3 设计 §5.1）。
     /// <paramref name="softness"/> 大于 0 时，硬边两侧的点各向外移开这么多（归一化位置），形成约 1 设备像素的过渡。
     /// </summary>
-    internal static (SKColor[] Colors, float[] Positions) HardEdgeStops(GradientSpec gradient, float opacity, double softness)
+    internal static (SKColor[] Colors, float[] Positions) HardEdgeStops(GradientSampler.EvaluatedStops evaluatedStops, float opacity, double softness)
     {
-        var stops = gradient.Stops;
+        var stops = evaluatedStops.Stops;
         List<(double Position, RgbaColor Color)> points = [(0d, stops[0].Color)];
         for (int index = 0; index + 1 < stops.Length; index++)
         {
@@ -222,7 +223,7 @@ internal static class SkiaGradientFactory
             for (int step = 0; step <= count; step++)
             {
                 double amount = step / (double)count;
-                Add(left + (right - left) * amount, GradientSampler.SampleBetween(gradient, index, amount));
+                Add(left + (right - left) * amount, evaluatedStops.SampleBetween(index, amount));
             }
         }
         Add(1d, stops[^1].Color);

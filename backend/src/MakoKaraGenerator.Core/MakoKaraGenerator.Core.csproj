@@ -14,5 +14,6 @@
 
   <ItemGroup>
     <Compile Include="../Shared/OklchMath.cs" Link="Shared/OklchMath.cs" />
+    <InternalsVisibleTo Include="MakoKaraGenerator.Rendering.Skia" />
   </ItemGroup>
 </Project>

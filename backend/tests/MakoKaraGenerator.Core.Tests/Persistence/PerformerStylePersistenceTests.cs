@@ -44,7 +44,7 @@ public sealed class PerformerStylePersistenceTests
         Assert.Equal(project.GetHashCode(), loaded.Project!.GetHashCode());
         var resolver = new PresetStyleResolver(loaded.Project.StyleOverride, loaded.Project.Lyrics, loaded.Project.PresetApplications,
             loaded.Project.LyricPresentation, loaded.Project.Performers);
-        Assert.True(resolver.ResolveTarget().Style.ContainsExpressions);
+        Assert.True(resolver.ResolveTarget().Definition.ContainsExpressions);
         var inherited = resolver.ResolveLyrics("line", "inherit");
         Assert.Same(inherited, resolver.ResolveLyrics("line", "inherit"));
         Assert.False(inherited.Style.ContainsExpressions);

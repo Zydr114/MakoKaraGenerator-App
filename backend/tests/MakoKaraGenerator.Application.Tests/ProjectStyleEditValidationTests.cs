@@ -15,6 +15,35 @@ public sealed class ProjectStyleEditValidationTests
     public static TheoryData<LyricStyleProperty> TokenSupported => [.. TokenStyleSupport.SupportedAtTokenLevel];
 
     [Theory]
+    [InlineData(StyleEditTargetKind.Project)]
+    [InlineData(StyleEditTargetKind.Branch)]
+    [InlineData(StyleEditTargetKind.Line)]
+    [InlineData(StyleEditTargetKind.Token)]
+    [InlineData(StyleEditTargetKind.Node)]
+    public void PatchValidatesExistingTokenPerformerContextAtomically(StyleEditTargetKind kind)
+    {
+        var project = Workspace().Project;
+        var branch = project.Lyrics.Branches.Single(b => b.Id == "other");
+        var line = branch.Lines[0];
+        ImmutableArray<string> ids = ["p1", "p2", "p3", "p4"];
+        var lyrics = project.Lyrics.ReplaceBranch(branch with { Lines = branch.Lines.SetItem(0,
+            line with { Tokens = [line.Tokens[0] with { PerformerIds = ids }] }) });
+        var tree = project.LyricPresentation.WithDefaultPrograms(lyrics);
+        project = project with { Lyrics = lyrics, LyricPresentation = tree,
+            Performers = [.. ids.Select(id => PerformerDefinition.Create(id, id, RgbaColor.White))] };
+        var workspace = ProjectWorkspace.Adopt(project);
+        var target = kind == StyleEditTargetKind.Node ? new(kind, NodeId: tree.FindProgram(branch.Id)!.DefaultContainerId) : Target(kind);
+        var expression = MakoKaraGenerator.Core.StyleExpressions.StyleExpression.Parse(
+            "lighten(#112233, 1 / (4 - performer.count))", MakoKaraGenerator.Core.StyleExpressions.StyleExpressionResultKind.Color);
+        var result = Commit(workspace, target, new StyleEditChange.Fill(false, new MaterialSpec.ColorExpression(expression)));
+        Assert.False(result.Accepted);
+        Assert.Contains("unsung.fill", result.Error!.Detail);
+        Assert.Contains("NonFiniteNumber", result.Error.Detail);
+        Assert.Contains("token1", result.Error.Detail);
+        Assert.Same(project, workspace.Project);
+    }
+
+    [Theory]
     [MemberData(nameof(AllProperties))]
     public void 规范成员独立写入且恢复不会留下未选覆盖(LyricStyleProperty property)
     {

@@ -38,7 +38,7 @@ public static class LeadInStyleResolver
             if (custom.ContainsExpressions)
             {
                 var sourceSnapshot = sample is null ? snapshot : LayoutReferenceScene.StyleSource(snapshot, sample);
-                custom = PresetSceneStyleProjection.Resolver(sourceSnapshot).EvaluateForLine(custom, line.Id);
+                custom = PresetSceneStyleProjection.Resolver(sourceSnapshot).ResolveLineAppearance(custom, "appearance.custom", line.Id).Style;
             }
             return custom with { Opacity = Math.Clamp(custom.Opacity * spec.Appearance.Opacity, 0f, 1f) };
         }

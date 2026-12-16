@@ -72,7 +72,7 @@ public static class SceneDefinitionBuilder
     /// <summary>稳定的槽位 ID。</summary>
     public static string SlotId(string branchId, string slotId) => ContainerId(branchId) + "/slot/" + Uri.EscapeDataString(slotId);
     /// <summary>稳定的源文本节点 ID。</summary>
-    public static string TextId(string branchId, string lineId) => ContainerId(branchId) + "/text/" + Uri.EscapeDataString(lineId);
+    public static string TextId(string branchId, string lineId) => LyricStyleContext.TextNodeId(branchId, lineId);
     /// <summary>槽位内的文本绑定到固定参考锚点；槽位变换只计算一次。</summary>
     public static ScenePlacement SlotTextPlacement(ScenePlacement slot)
     {

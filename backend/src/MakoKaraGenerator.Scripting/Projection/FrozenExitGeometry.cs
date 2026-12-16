@@ -150,7 +150,7 @@ public sealed class FrozenExitGeometry
                 {
                     string path = "lyricPresentation.programs." + program.Id + (cue.StyleOverride is null ? ".leadInStyle"
                         : ".leadIns." + cue.Id + ".styleOverride") + ".appearance.custom";
-                    resolution = resolver.ResolveMark(style, path, null, path, []);
+                    resolution = resolver.ResolveLineAppearance(stayLeadIn.Style.Appearance.Custom!.ToLyricStyle(), path, line.Frame.Line.Id).WithStyle(style);
                 }
                 frozenStyles = frozenStyles.AddRange(stayLeadIn.Units.Select(unit =>
                     KeyValuePair.Create(new TokenId(unit.SyntheticTokenId), resolution)));

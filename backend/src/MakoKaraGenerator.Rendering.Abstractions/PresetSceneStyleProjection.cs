@@ -42,7 +42,19 @@ public static class PresetSceneStyleProjection
     public static PresetStyleResolver Resolver(ProjectSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        return Resolvers.GetValue(snapshot, static source => new(source.StyleOverride, source.Lyrics, source.PresetApplications, source.LyricPresentation, source.Performers));
+        return Resolvers.GetValue(snapshot, static source =>
+        {
+            // 相同快照内同一来源的同类降级只写一次，避免逐帧重复输出。
+            var reported = new ConcurrentDictionary<(string Source, string Path, string Code), byte>();
+            return new(source.StyleOverride, source.Lyrics, source.PresetApplications, source.LyricPresentation, source.Performers)
+            {
+                OnEvaluationFailure = (path, error) =>
+                {
+                    if (reported.TryAdd((path, error.PropertyPath, error.Code), 0))
+                        Console.Error.WriteLine($"MSE {path} {error.PropertyPath} [{error.Code}] {error.Message}");
+                },
+            };
+        });
     }
 
     /// <summary>实际文本节点的完整根到对象链，包含动态槽位。</summary>

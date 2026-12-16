@@ -9,16 +9,21 @@ namespace MakoKaraGenerator.Core.Projects;
 public sealed record PresetStyleResolution
 {
     /// <summary>完整有效外观。</summary>
-    public LyricStyle Style { get; }
+    public LyricStyle Style { get; private init; }
+    /// <summary>保留表达式的完整有效定义。</summary>
+    public LyricStyle Definition { get; }
+    /// <summary>当前上下文有静态回退的属性。</summary>
+    public ImmutableArray<StyleEvaluationDiagnostic> EvaluationDiagnostics { get; }
     /// <summary>本目标各层合并后、求值前的样式含有表达式。</summary>
-    public bool HasExpressions { get; private init; }
+    public bool HasExpressions => Definition.ContainsExpressions;
     /// <summary>属性来源的实际源路径。</summary>
     public ImmutableDictionary<LyricStyleProperty, string> Sources { get; }
 
-    internal PresetStyleResolution(LyricStyle style, IReadOnlyDictionary<LyricStyleProperty, string> sources)
+    internal PresetStyleResolution(LyricStyle style, IReadOnlyDictionary<LyricStyleProperty, string> sources, ReadOnlySpan<RgbaColor> colors)
     {
-        Style = style;
-        HasExpressions = style.ContainsExpressions;
+        Definition = style;
+        Style = style.EvaluateExpressions(colors, out var diagnostics);
+        EvaluationDiagnostics = diagnostics;
         Sources = sources.ToImmutableDictionary();
     }
 
@@ -26,7 +31,7 @@ public sealed record PresetStyleResolution
     public PresetStyleResolution WithStyle(LyricStyle style)
     {
         ArgumentNullException.ThrowIfNull(style);
-        return ReferenceEquals(style, Style) ? this : new(style, Sources) { HasExpressions = HasExpressions };
+        return ReferenceEquals(style, Style) ? this : this with { Style = style };
     }
 
     /// <summary>包材质的真实源引用；普通材质返回空。</summary>
@@ -60,6 +65,9 @@ public sealed class PresetStyleResolver
     private readonly Dictionary<string, (string ProgramId, LyricStyleOverride Style)> _clips;
     private readonly IReadOnlyDictionary<string, RgbaColor> _performers;
     private readonly bool _hasExpressions;
+    private readonly LyricsDocument _lyrics;
+    /// <summary>渲染宿主可观察属性回退；只读响应始终携带完整诊断。</summary>
+    public Action<string, StyleEvaluationDiagnostic>? OnEvaluationFailure { get; init; }
     private readonly PresetApplications _applications;
     private readonly ImmutableDictionary<string, (LyricBranch Branch, LyricLine Line)> _lines;
     // 解析器只读不可变输入，同一参数的结果恒定：逐帧与每次锚点补算重复解析同一行／文字对象时复用，
@@ -80,6 +88,7 @@ public sealed class PresetStyleResolver
         ArgumentNullException.ThrowIfNull(presentation);
         ArgumentNullException.ThrowIfNull(lyrics);
         ArgumentNullException.ThrowIfNull(applications);
+        _lyrics = lyrics;
         _projectOverride = styleOverride;
         _applications = applications;
         _nodes = presentation.Nodes.Where(node => node.StyleOverride is not null)
@@ -133,23 +142,28 @@ public sealed class PresetStyleResolver
             Apply(layers, new(ProjectEffectBindingKind.Tokens, ids: [tokenId]));
             layers.Overlay(token.StyleOverride, linePath + ".tokens." + token.Id + ".styleOverride");
         }
-        var result = layers.Complete();
-        return result.Style.ContainsExpressions
-            ? result.WithStyle(Evaluate(result.Style, source.Branch, source.Line, token)) : result;
+        return Complete(layers, source.Branch, source.Line, token);
     }
 
     /// <summary>解析工程、分支、节点或片段；路径从根到目标节点或片段容器。</summary>
     public PresetStyleResolution ResolveTarget(LyricBranch? branch = null, IReadOnlyList<string>? nodePath = null, string? clipId = null)
-        => TargetLayers(branch, nodePath, clipId, includeSelf: clipId is null).Complete();
+        => Complete(TargetLayers(branch, nodePath, clipId, includeSelf: clipId is null), branch);
 
-    /// <summary>独立前奏按目标行的分色求值。</summary>
-    public LyricStyle EvaluateForLine(LyricStyle style, string lineId) =>
-        style.ContainsExpressions ? Evaluate(style, _lines[lineId].Branch, _lines[lineId].Line, null) : style;
-
-    private LyricStyle Evaluate(LyricStyle style, LyricBranch branch, LyricLine line, LyricToken? token)
+    /// <summary>独立前奏使用目标行的演唱者上下文，并保留源定义与诊断。</summary>
+    public PresetStyleResolution ResolveLineAppearance(LyricStyle style, string path, string lineId)
     {
-        var ids = PerformerColorResolver.ResolvePerformerIds(branch, line, token);
-        return style.EvaluateExpressions(PerformerColorResolver.ResolvePerformerColors(_performers, ids).AsSpan());
+        var source = _lines[lineId];
+        return Complete(new Layers(style, path), source.Branch, source.Line);
+    }
+
+    private PresetStyleResolution Complete(Layers layers, LyricBranch? branch, LyricLine? line = null, LyricToken? token = null)
+    {
+        if (!layers.ContainsExpressions) return layers.Complete([]);
+        var ids = branch is null ? [] : PerformerColorResolver.ResolvePerformerIds(branch, line, token);
+        var result = layers.Complete(PerformerColorResolver.ResolvePerformerColors(_performers, ids).AsSpan());
+        if (OnEvaluationFailure is { } report)
+            foreach (var failure in result.EvaluationDiagnostics) report(result.Sources[failure.Property], failure);
+        return result;
     }
 
     private Layers TargetLayers(LyricBranch? branch, IReadOnlyList<string>? nodePath, string? clipId, bool includeSelf)
@@ -176,7 +190,6 @@ public sealed class PresetStyleResolver
     public PresetStyleResolution ResolveMark(LyricStyle appearance, string appearancePath,
         LyricStyleOverride? ownOverride, string ownPath, IReadOnlyList<string> nodePath, string? branchId = null)
     {
-        _ = branchId;
         var layers = new Layers(appearance, appearancePath);
         if (nodePath is { Count: >= 2 })
         {
@@ -189,7 +202,7 @@ public sealed class PresetStyleResolver
         layers.Overlay(ownOverride, ownPath);
         if (nodePath is { Count: > 0 })
             Apply(layers, new(ProjectEffectBindingKind.Node, id: nodePath[^1]));
-        return layers.Complete();
+        return Complete(layers, branchId is null ? null : _lyrics.Branches.FirstOrDefault(branch => branch.Id == branchId));
     }
 
     private void Apply(Layers layers, ProjectEffectBinding target)
@@ -257,6 +270,8 @@ public sealed class PresetStyleResolver
             _style = resolved.Style;
         }
 
-        public PresetStyleResolution Complete() => new(_style, _sources);
+        public bool ContainsExpressions => _style.ContainsExpressions;
+
+        public PresetStyleResolution Complete(ReadOnlySpan<RgbaColor> colors) => new(_style, _sources, colors);
     }
 }

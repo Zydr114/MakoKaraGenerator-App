@@ -117,7 +117,7 @@ public sealed class PreparedSourceMaterials
         var cue = program.LeadIns.First(item => item.Id == leadIn.CueId);
         string path = "lyricPresentation.programs." + program.Id + (cue.StyleOverride is null ? ".leadInStyle"
             : ".leadIns." + cue.Id + ".styleOverride") + ".appearance.custom";
-        return _resolver.ResolveMark(leadIn.Style.Appearance.Custom!.ToLyricStyle(), path, null, path, []);
+        return _resolver.ResolveLineAppearance(leadIn.Style.Appearance.Custom!.ToLyricStyle(), path, line.Frame.Line!.Id);
     }
 
     private SourceMaterialReference? Reference(PresetStyleResolution resolution, PreparedMaterialSlot slot)

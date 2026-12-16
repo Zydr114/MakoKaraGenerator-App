@@ -102,6 +102,9 @@ public static partial class ProjectStyleEditUseCase
         if (report.HasErrors)
             return Reject(source, new(ProjectStyleEditErrorCode.DomainValidationFailed,
                 Detail: report.Issues.First(issue => issue.Severity == IssueSeverity.Error).Message));
+        if (changes is not null && ApplyChanges(LyricStyleOverride.Empty, changes).ContainsExpressions
+            && ValidateExpressionContexts(source, candidate, targets) is { } evaluationError)
+            return Reject(source, evaluationError);
         return new(true, candidate, count);
     }
 

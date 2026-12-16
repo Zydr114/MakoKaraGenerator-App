@@ -162,7 +162,7 @@ public sealed class PerformerStyleResolutionTests
             : project with { StyleOverride = patch };
         var resolver = Resolver(WithTemplate(project));
 
-        var inherited = resolver.ResolveTarget(project.Lyrics.PrimaryBranch).Style;
+        var inherited = resolver.ResolveTarget(project.Lyrics.PrimaryBranch).Definition;
         Assert.Equal(PerformerColor, inherited.Shadow!.ColorExpression);
         Assert.Equal(PerformerColor, inherited.Glow!.ColorExpression);
         Assert.Equal(PerformerColor, inherited.Wipe.Highlight!.ColorExpression);
@@ -210,6 +210,35 @@ public sealed class PerformerStyleResolutionTests
         Assert.Equal(style.Shadow! with { Gradient = expected }, resolved.Shadow);
         Assert.True(resolved.IsValid);
         Assert.False(resolved.ContainsExpressions);
+    }
+
+    [Fact]
+    public void EvaluationFailureFallsBackPerSlotAndKeepsTheDefinitionAndSources()
+    {
+        var line = CreateLine();
+        var expression = StyleExpression.Parse("lighten(#112233, 1 / (2 - performer.count))", StyleExpressionResultKind.Color);
+        var material = new MaterialSpec.ColorExpression(expression);
+        var layers = StrokeLayers.Create([new() { WidthPx = 1 }, new() { WidthPx = 2, Material = material }]);
+        var project = CreateProject(line, Duet) with { StyleOverride = new()
+        {
+            UnsungStrokes = layers, SungFill = new FillSpecOverride() { Material = material },
+            UnsungFill = new FillSpecOverride { Material = new MaterialSpec.ColorExpression(PerformerColor) },
+        } };
+        var resolver = Resolver(project);
+        var result = resolver.ResolveLyrics(line.Id);
+        Assert.Equal(material, result.Definition.Unsung.Strokes[1].Material);
+        Assert.Equal(new MaterialSpec.Solid(FirstColor), result.Style.Unsung.Fill.Material);
+        Assert.Equal(new MaterialSpec.Solid(RgbaColor.White), result.Style.Unsung.Strokes[1].Material);
+        Assert.False(result.Style.ContainsExpressions);
+        Assert.Equal(["unsung.strokes[1].material", "sung.fill"], result.EvaluationDiagnostics.Select(d => d.PropertyPath));
+        Assert.All(result.EvaluationDiagnostics, d =>
+        {
+            Assert.Equal("NonFiniteNumber", d.Code);
+            Assert.Equal("styleOverride", result.Sources[d.Property]);
+        });
+        var mark = resolver.ResolveMark(result.Definition, "mark", null, "mark", [], project.Lyrics.PrimaryBranch!.Id);
+        Assert.Equal(result.Style, mark.Style);
+        Assert.Equal(result.EvaluationDiagnostics.ToArray(), mark.EvaluationDiagnostics.ToArray());
     }
 
     private static ImmutableArray<string>? Ids(Assignment assignment) => assignment switch

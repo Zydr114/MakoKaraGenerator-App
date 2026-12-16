@@ -64,7 +64,6 @@ public sealed class PresetStyleResolver
     private readonly Dictionary<string, LyricStyleOverride> _nodes;
     private readonly Dictionary<string, (string ProgramId, LyricStyleOverride Style)> _clips;
     private readonly IReadOnlyDictionary<string, RgbaColor> _performers;
-    private readonly bool _hasExpressions;
     private readonly LyricsDocument _lyrics;
     /// <summary>渲染宿主可观察属性回退；只读响应始终携带完整诊断。</summary>
     public Action<string, StyleEvaluationDiagnostic>? OnEvaluationFailure { get; init; }
@@ -98,18 +97,26 @@ public sealed class PresetStyleResolver
             .ToDictionary(item => item.ClipId, item => (item.ProgramId, item.StyleOverride!), StringComparer.Ordinal);
         _performers = performers.IsDefaultOrEmpty ? ImmutableDictionary<string, RgbaColor>.Empty
             : performers.ToDictionary(p => p.Id, p => p.Color, StringComparer.Ordinal);
-        _hasExpressions = styleOverride?.ContainsExpressions == true
-            || applications.Items.Any(item => item.Enabled && item.Snapshot.Style.ContainsExpressions)
-            || _nodes.Values.Any(style => style.ContainsExpressions) || _clips.Values.Any(clip => clip.Style.ContainsExpressions)
-            || lyrics.Branches.Any(branch => branch.StyleOverride?.ContainsExpressions == true
-                || branch.Lines.Any(line => line.StyleOverride?.ContainsExpressions == true
-                    || line.Tokens.Any(token => token.StyleOverride?.ContainsExpressions == true)));
+        RequiresProjection = !_applications.Items.IsEmpty || _projectOverride is not null || _nodes.Count != 0 || _clips.Count != 0
+            || ContainsExpressionDefinitions(styleOverride, lyrics, applications, presentation);
         _lines = lyrics.Branches.SelectMany(branch => branch.Lines.Select(line =>
             new KeyValuePair<string, (LyricBranch, LyricLine)>(line.Id, (branch, line)))).ToImmutableDictionary(StringComparer.Ordinal);
     }
 
+    /// <summary>任一启用的样式层是否含表达式，可在建立歌词索引或显示计划前排除纯静态工程。</summary>
+    public static bool ContainsExpressionDefinitions(LyricStyleOverride? styleOverride, LyricsDocument lyrics,
+        PresetApplications applications, LyricPresentationDefinition presentation) =>
+        styleOverride?.ContainsExpressions == true
+        || applications.Items.Any(item => item.Enabled && item.Snapshot.Style.ContainsExpressions
+            && StyleBatchEditor.CopyProperties(LyricStyleOverride.Empty, item.Snapshot.Style, item.Snapshot.Properties).ContainsExpressions)
+        || presentation.Nodes.Any(node => node.StyleOverride?.ContainsExpressions == true)
+        || presentation.Programs.Any(program => program.Clips.Any(clip => clip.StyleOverride?.ContainsExpressions == true))
+        || lyrics.Branches.Any(branch => branch.StyleOverride?.ContainsExpressions == true
+            || branch.Lines.Any(line => line.StyleOverride?.ContainsExpressions == true
+                || line.Tokens.Any(token => token.StyleOverride?.ContainsExpressions == true)));
+
     /// <summary>是否需要按装载上下文投影歌词样式。</summary>
-    public bool RequiresProjection => !_applications.Items.IsEmpty || _projectOverride is not null || _nodes.Count != 0 || _clips.Count != 0 || _hasExpressions;
+    public bool RequiresProjection { get; }
 
     /// <summary>解析源或实际场景中的歌词；节点顺序为根到直属父节点。</summary>
     public PresetStyleResolution ResolveLyrics(string lineId, string? tokenId = null,

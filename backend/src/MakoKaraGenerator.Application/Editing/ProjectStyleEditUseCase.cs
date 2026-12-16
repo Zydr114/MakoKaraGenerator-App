@@ -79,7 +79,7 @@ public static partial class ProjectStyleEditUseCase
         if (changes is not null)
             foreach (var change in changes)
                 if (ValidateChange(source, change) is { } valueError) return Reject(source, valueError);
-        Project candidate = source; int count = 0;
+        Project candidate = source; List<StyleEditTarget> changedTargets = [];
         foreach (StyleEditTarget target in targets)
         {
             Project next;
@@ -94,18 +94,17 @@ public static partial class ProjectStyleEditUseCase
             // The observer runs outside the domain exception mapping. It must be able to reject
             // a complete target with its original budget error, before any history or adoption.
             observer?.Invoke(next, target);
-            candidate = next; count++;
+            candidate = next; changedTargets.Add(target);
         }
-        if (count == 0) return new(true, source, 0);
+        if (changedTargets.Count == 0) return new(true, source, 0);
         // Style edits never delete lyrics; presentation cleanup belongs to explicit structural edits.
         var report = PresentationValidator.Validate(candidate);
         if (report.HasErrors)
             return Reject(source, new(ProjectStyleEditErrorCode.DomainValidationFailed,
                 Detail: report.Issues.First(issue => issue.Severity == IssueSeverity.Error).Message));
-        if (changes is not null && ApplyChanges(LyricStyleOverride.Empty, changes).ContainsExpressions
-            && ValidateExpressionContexts(source, candidate, targets) is { } evaluationError)
+        if (changes is not null && StyleExpressionContextValidator.ValidatePatch(source, candidate, changedTargets) is { } evaluationError)
             return Reject(source, evaluationError);
-        return new(true, candidate, count);
+        return new(true, candidate, changedTargets.Count);
     }
 
     private static ProjectStyleEditError? ValidateTargets(Project source, StyleEditTarget[] targets)

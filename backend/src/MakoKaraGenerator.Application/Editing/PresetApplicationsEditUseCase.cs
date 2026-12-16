@@ -21,7 +21,7 @@ public static class PresetApplicationsEditUseCase
         {
             if (!PresetApplicationsEditor.TryApply(source, snapshot, targets, branchInputs, out Project candidate, out string reason))
                 return Rejected(workspace, source, "presetApplications.apply", reason);
-            return Accepted(workspace, source, candidate, "presetApplications.apply");
+            return ValidateStyleChange(workspace, source, candidate, "presetApplications.apply");
         }
         catch (ArgumentException error) { return Rejected(workspace, source, "presetApplications.apply", error.Message); }
     }
@@ -41,7 +41,7 @@ public static class PresetApplicationsEditUseCase
             if (!PresetApplicationsEditor.TryUpdate(candidate, id, snapshot, branchInputs, out candidate, out string reason))
                 return Rejected(workspace, source, "presetApplications.update", reason);
         }
-        return Accepted(workspace, source, candidate, "presetApplications.update");
+        return ValidateStyleChange(workspace, source, candidate, "presetApplications.update");
     }
 
     public static PreparedPresetApplicationsEdit PrepareSetEnabled(ProjectWorkspace workspace,
@@ -56,7 +56,8 @@ public static class PresetApplicationsEditUseCase
         try
         {
             foreach (string id in applicationIds) candidate = PresetApplicationsEditor.SetEnabled(candidate, id, enabled);
-            return Accepted(workspace, source, candidate, "presetApplications.setEnabled");
+            return enabled ? ValidateStyleChange(workspace, source, candidate, "presetApplications.setEnabled")
+                : Accepted(workspace, source, candidate, "presetApplications.setEnabled");
         }
         catch (ArgumentException error) { return Rejected(workspace, source, "presetApplications.setEnabled", error.Message); }
     }
@@ -96,7 +97,7 @@ public static class PresetApplicationsEditUseCase
             || targets.Select(TargetKey).Distinct().Count() != targets.Count)
             return Rejected(workspace, source, name, "复制目标数量或重复值无效。");
         return PresetApplicationsEditor.TryForkToTargets(source, applicationId, targets, out Project candidate, out string reason)
-            ? Accepted(workspace, source, candidate, name) : Rejected(workspace, source, name, reason);
+            ? ValidateStyleChange(workspace, source, candidate, name) : Rejected(workspace, source, name, reason);
     }
 
     public static PreparedPresetApplicationsEdit PrepareRemove(ProjectWorkspace workspace, IReadOnlyList<string> applicationIds)
@@ -127,6 +128,10 @@ public static class PresetApplicationsEditUseCase
     }
 
     private static string TargetKey(ProjectEffectBinding target) => $"{target.Kind}:{target.Id ?? string.Join(",", target.Ids)}:{target.IncludeDescendants}";
+
+    private static PreparedPresetApplicationsEdit ValidateStyleChange(ProjectWorkspace workspace, Project source, Project candidate, string name)
+        => StyleExpressionContextValidator.ValidateApplications(source, candidate) is { } error
+            ? Rejected(workspace, source, name, error.Detail!) : Accepted(workspace, source, candidate, name);
 
     private static PreparedPresetApplicationsEdit Accepted(ProjectWorkspace workspace, Project source, Project project, string name)
         => new(workspace, workspace.Generation, source, project, name, null);

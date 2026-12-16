@@ -1,6 +1,7 @@
 # 工程级样式覆写、演唱者分色与 Mako Style Expression 开发计划
 
 > **状态**：阶段 A（工程级样式覆写）与阶段 B（演唱者分色、Mako Style Expression）已在本分支实现，待通过 PR 合入 `main`。
+> 阶段 B 已交付 Core 与 SDK v2 共享的 OKLCH 色彩数学内核、MSE 的 OKLCH 色彩变换与混色函数，以及 SDK v2 的 OKLCH 色彩辅助 API。完整的 OKLCH 渐变插值采样、Skia 渲染及前端插值空间支持留给后续独立任务。
 > **开发基线**：`main` @ `v0.123.0`（阶段 A 已落地 `Project.CurrentSchemaVersion = 37`、Contract `1.70.0`；`LyricsDocument.CurrentSchemaVersion = 21`、`StyleTemplateLibrary.CurrentSchemaVersion = 10`）
 
 ---
@@ -201,7 +202,8 @@ flowchart TD
      - 字面量：颜色 `#RGB` / `#RGBA` / `#RRGGBB` / `#RRGGBBAA`、数字与百分比字面量（如 `15% == 0.15`）、布尔 `true` / `false`、颜色数组 `[c1, c2]` / `[]`；
      - 运算符：`? :` → `||` → `&&` → `== !=` → `< <= > >=` → `??`（`Color? ?? Color -> Color`、`Color[] ?? Color[+] -> Color[+]`）→ `|>`（左结合管道语法糖，Parser 阶段脱糖为右侧函数调用的第 1 个参数，如 `(performer.colors ?? [#FF66AA]) |> hueShift(15) |> hardStops()`）→ `+ -` → `* /` → `! -`（一元）。
    - **OKLCH 感知均匀色彩内核与内置纯函数**：
-     - 在 Core 新增零依赖纯数学 `OklchColor`（sRGB ↔ Linear RGB ↔ OKLab ↔ OKLCH + sRGB 色域最大 Chroma 二分裁剪），并**同步补齐 `GradientSampler` 中早已预留的 `GradientColorSpace.Oklch` 采样能力**；
+     - Core 与 SDK v2 共享纯数学内核 `OklchMath`（sRGB ↔ Linear RGB ↔ OKLab ↔ OKLCH + sRGB 色域最大 Chroma 二分裁剪）。MSE 通过 `OklchColor` 计算颜色，SDK v2 通过 `ColorRgba` 提供 `MixOklch` 等辅助 API。
+     - 渐变色标之间的插值由 `GradientSpec.ColorSpace` 决定。`GradientSupport` 当前仅支持 `LinearRgb` 和 `Hsv`，`GradientSampler` 对 `GradientColorSpace.Oklch` 抛出 `NotSupportedException`。前端可保存 `Oklch` 选项，并将其标为待支持。
      - **明度与彩度按剩余空间比例插值**（`t` 夹取到 `[0, 1]`）：
        - `lighten(c, t)`：$L' = L + (1 - L) \cdot t$
        - `darken(c, t)`：$L' = L \cdot (1 - t)$
@@ -277,7 +279,7 @@ flowchart TD
 
 | 步骤 | 范围 | 核心交付 | 必跑验证 |
 | :--- | :--- | :--- | :--- |
-| **B-1** | Core StyleExpressions & OKLCH | `OklchColor` 色彩内核（兼补齐 `GradientSampler` 的 `Oklch` 采样）；手写 MSE Lexer / Parser（含 `\|>`、百分比字面量）/ TypeChecker（6 类型含 `Color?` 与 `Color[+]` 强制 `??` 回退）/ 剩余空间插值 Pure Evaluator 及边界与预算单测 | `dotnet build` + `Core.Tests` |
+| **B-1** | Core StyleExpressions & OKLCH | 共享的 `OklchMath` 色彩内核与 MSE 的 OKLCH 色彩变换、混色函数；手写 MSE Lexer / Parser（含 `\|>`、百分比字面量）/ TypeChecker（6 类型含 `Color?` 与 `Color[+]` 强制 `??` 回退）/ 剩余空间插值 Pure Evaluator 及边界与预算单测 | `dotnet build` + `Core.Tests` |
 | **B-2** | Core + Persistence + Rendering + Worker Snapshot | `Project.Performers`、三态 `Branch/Line/Token.PerformerIds` 继承；`MaterialSpec.ColorExpression`、`GradientSpec.StopsExpression` 与 `Shadow/Glow/WipeHighlight.ColorExpression` 桥接 `PresetStyleResolver`（含全同色标折叠纯色）与 `PresetSceneStyleProjection`；Worker 快照编解码守卫同步；Schema 更新（Lyrics `v22` / Project `v38` / TemplateLibrary `v11`） | `Core.Tests` + `Rendering.Tests` + Worker 快照回归测试 |
 | **B-3** | Scripting.Abstractions + Scripting + Compiler | 二进制兼容的 `PerformerId` / `SourcePerformer` / `PerformerIds` / `PerformerColors` / `ContentCatalog` 5 参重载与反向/换人查询、`TextFrame`/`VisualFrame.Content`、`PerformerPalette`、`GradientValue.HardStops/SoftStops`、`ColorRgba` 色彩工具；`ContentProjection`（含内联前奏继承）；`ScriptV2PurityAnalyzer` 白名单与 `V2AnalysisRules`（`sdk2-purity-7`）；同步 `script-sdk-v2.md` | `Scripting` / `Compiler` / `Worker` / `Hosting` 测试 |
 | **B-4** | Contracts + Hosting + Workshop | 演唱者 CRUD & `lyrics.setPerformers` 批量命令、样式/模板表达式 DTO、`POST /api/v1/style-expressions/evaluate` 权威校验预览接口、`TemplateVersionMismatch` 错误码、工坊 `simulatedPerformers` 试样接口、API 合同冻结与前端协议同步 | 后端全量测试 + `freeze.py --check` + `validate.py` + `contract.test.ts` |

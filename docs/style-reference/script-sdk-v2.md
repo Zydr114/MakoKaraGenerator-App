@@ -683,7 +683,7 @@ GradientValue(stops, kind = Linear, angleDegrees = 0,
 | 选项 | 可选值与含义 |
 | --- | --- |
 | 坐标空间 | `Canvas`：画布；`Line`：整行字体度量框；`Glyph`：每个真实字簇的字体度量框 |
-| 插值空间 | `LinearRgb`、`Hsv`、`Oklch` |
+| 插值空间 | 当前可采样和渲染 `LinearRgb`、`Hsv` 渐变。SDK 枚举另含 `Oklch`，其渐变采样与渲染尚未实现。 |
 | 色相方向 | `Shorter`、`Longer`、`Increasing`、`Decreasing` |
 | 线性角度 | 画布顺时针方向，单位度 |
 

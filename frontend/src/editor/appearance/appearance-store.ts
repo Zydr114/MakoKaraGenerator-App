@@ -50,6 +50,8 @@ export interface SelectionStyleState {
   revision: Revision;
   status: 'loading' | 'ready' | 'error' | 'limited';
   selection?: StyleSelection;
+  /** 实际读取的修订及整组选区的槽位依赖；容器布局由同步时的编排模型判定。 */
+  slotDependency?: { readRevision: Revision; mayChangeSlot: boolean; containerIds: ReadonlySet<string> };
   /** 单选时保留完整来源投影。 */
   resolved?: ProjectResolvedStyleResponse;
   local?: ProjectStyleResponse;
@@ -560,14 +562,21 @@ export class AppearanceStore {
 
     const key = styleSelectionKey(targets);
     const current = this.state.styles;
-    if (current?.key === key && current.revision === revision) return;
-    // 行的计时可改变轮换槽位归属，材质和效果继承都依赖实际槽位路径。
-    const context = current?.resolved?.context;
-    const mayChangeSlot = context?.contextKind === 'scheduledSlot' || (context?.contextKind === 'container'
-      && this.orchestration?.byId.get(context.containerId)?.layout?.kind !== 'Auto');
-    if (current?.key === key && current.status === 'ready' && !mayChangeSlot && this.session.hasOnlyTimingChanges(current.revision, revision)) {
-      this.patch({ styles: { ...current, revision } });
-      return;
+    if (current?.key === key) {
+      const dependency = current.slotDependency;
+      if (current.revision === revision && (!dependency || dependency.readRevision === revision)) return;
+      // 跨修订复用后，迟到的编排模型也要重新核对所有相关容器。
+      if (current.status === 'ready' && dependency && !dependency.mayChangeSlot
+          && this.session.hasOnlyTimingChanges(dependency.readRevision, revision)) {
+        const model = this.orchestration;
+        const staticContainers = !dependency.containerIds.size || (model
+          && (model.revision === revision || this.session.hasOnlyTimingChanges(model.revision, revision))
+          && [...dependency.containerIds].every(id => model.byId.get(id)?.layout?.kind === 'Auto'));
+        if (staticContainers) {
+          if (current.revision !== revision) this.patch({ styles: { ...current, revision } });
+          return;
+        }
+      }
     }
     this.styleAbort?.abort();
     if (targets.length > STYLE_SELECTION_LIMIT) {
@@ -595,6 +604,8 @@ export class AppearanceStore {
       : {};
     this.patch({ styles: { ...preserved, key, revision, status: 'loading' } });
     const entries: { local: StyleChange[]; style: CanonicalStyle }[] = [];
+    const containerIds = new Set<string>();
+    let mayChangeSlot = !readResolved && targets.some(target => target.kind === 'line' || target.kind === 'token');
     let single: Pick<SelectionStyleState, 'local' | 'resolved'> = {};
     const id = this.session.projectSessionId;
     const failures: NonNullable<SelectionStyleState['evaluationFailures']> = [];
@@ -607,6 +618,9 @@ export class AppearanceStore {
           readLocal ? this.client.projects.style(id, target, revision, abort.signal) : undefined,
           readResolved ? this.client.projects.resolvedStyle(id, revision, resolvedQuery(target), abort.signal) : undefined,
         ]);
+        const context = resolved?.context;
+        if (context?.contextKind === 'scheduledSlot') mayChangeSlot = true;
+        if (context?.contextKind === 'container') containerIds.add(context.containerId);
         if (targets.length === 1) single = { ...(local && { local }), ...(resolved && { resolved }) };
         if (resolved?.evaluationDiagnostics.length) failures[index] = { target: targets[index]!, diagnostics: resolved.evaluationDiagnostics };
         if (local && resolved) entries[index] = { local: local.local, style: resolved.definition };
@@ -617,6 +631,7 @@ export class AppearanceStore {
       if (abort.signal.aborted) return;
       const selection = entries.length === targets.length ? summarizeStyles(entries) : undefined;
       this.patch({ styles: { key, dataKey: key, revision, status: 'ready', ...(selection && { selection }), ...single,
+        slotDependency: { readRevision: revision, mayChangeSlot, containerIds },
         ...(failures.length && { evaluationFailures: failures.filter(Boolean) }) } });
     } catch (error) {
       if (abort.signal.aborted) return;

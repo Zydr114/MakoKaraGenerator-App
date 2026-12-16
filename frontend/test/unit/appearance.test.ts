@@ -404,7 +404,7 @@ describe('编排对象目标', () => {
   });
 });
 
-it('纯计时修订复用模板分配与目标样式，非计时修订重新读取', async () => {
+it('纯计时修订复用模板分配，但缺少来源上下文的歌词行仍重新读取样式', async () => {
   const applicationsFeature = 'project-sessions.preset-applications.read';
   const styleFeature = 'project-sessions.style.read';
   const presetApplications = vi.fn<MakoClient['projects']['presetApplications']>(async (projectSessionId, projectRevision) => ({
@@ -432,16 +432,16 @@ it('纯计时修订复用模板分配与目标样式，非计时修订重新读�
   publishRevision('1');
   await flush();
   expect(presetApplications.mock.calls).toEqual([['s1', '0']]);
-  expect(style.mock.calls.map(call => call.slice(0, 3))).toEqual([['s1', PROJECT_TARGET, '0'], ['s1', target, '0']]);
+  expect(style.mock.calls.map(call => call.slice(0, 3))).toEqual([['s1', PROJECT_TARGET, '0'], ['s1', target, '0'], ['s1', target, '1']]);
   expect(store.state.applications).toMatchObject({ revision: '1', status: 'ready' });
   expect(store.state.applications?.index).toBe(applications?.index);
   expect(store.state.styles).toMatchObject({ revision: '1', status: 'ready' });
-  expect(store.state.styles?.local).toBe(styles?.local);
+  expect(store.state.styles?.local?.projectRevision).toBe('1');
 
   publishRevision('2');
   await flush();
   expect(presetApplications.mock.calls).toEqual([['s1', '0'], ['s1', '2']]);
-  expect(style.mock.calls.map(call => call.slice(0, 3))).toEqual([['s1', PROJECT_TARGET, '0'], ['s1', target, '0'], ['s1', target, '2']]);
+  expect(style.mock.calls.map(call => call.slice(0, 3))).toEqual([['s1', PROJECT_TARGET, '0'], ['s1', target, '0'], ['s1', target, '1'], ['s1', target, '2']]);
   expect(store.state.applications).toMatchObject({ revision: '2', status: 'ready' });
   expect(store.state.styles).toMatchObject({ revision: '2', status: 'ready', local: { projectRevision: '2' } });
   store.dispose();
@@ -613,10 +613,11 @@ describe('歌词页的“外观”和“显示在”（界面改版批 4）', ()
   });
 });
 
-function styleSession(options: Parameters<typeof fakeSession>[0] = {}) {
-  const local = (target: StyleTarget): StyleChange[] => target.kind === 'line' && target.lineId === 'l2'
-    ? [{ property: 'unsung.shadow', value: null }]
-    : [{ property: 'opacity', value: 1 }, { property: 'unsung.shadow.opacity', value: 0.4 }];
+const localOverrides = (target: StyleTarget): StyleChange[] => target.kind === 'line' && target.lineId === 'l2'
+  ? [{ property: 'unsung.shadow', value: null }]
+  : [{ property: 'opacity', value: 1 }, { property: 'unsung.shadow.opacity', value: 0.4 }];
+
+function styleSession(options: Parameters<typeof fakeSession>[0] = {}, local = localOverrides) {
   const style = vi.fn<MakoClient['projects']['style']>(async (projectSessionId, target, projectRevision) => ({
     projectSessionId, target, projectRevision, baseline: STYLE, staticHierarchy: STYLE, local: local(target),
     resolution: 'staticHierarchy', hasPresetApplications: false, protocolVersion: '1',
@@ -624,6 +625,37 @@ function styleSession(options: Parameters<typeof fakeSession>[0] = {}) {
   const resolvedStyle = vi.fn<MakoClient['projects']['resolvedStyle']>(async (_, rev) => resolvedResponse(STYLE, rev));
   return { style, resolvedStyle, ...fakeSession({ ...options, projects: { style, resolvedStyle, ...options.projects },
     supports: feature => feature === RESOLVED_STYLE_READ || feature === 'project-sessions.style.read' }) };
+}
+
+function lineStyleTimingSession(firstContext: 'container' | 'scheduledSlot', secondLayout: 'Auto' | 'SlotSequence') {
+  const targets = LINES.slice(0, 2).map(lineTarget);
+  const layoutModel = (kind: typeof secondLayout, rev: string) => buildOrchestration({
+    projectSessionId: 's1', projectRevision: revision(rev), programs: [], protocolVersion: '1',
+    nodes: ['l1', 'l2'].map(lineId => {
+      const layoutKind = lineId === 'l1' ? (firstContext === 'scheduledSlot' ? 'SlotSequence' : 'Auto') : kind;
+      return onode(lineId, { layout: { ...MODEL.byId.get('main/display/regular')!.layout!, kind: layoutKind,
+        slotIds: layoutKind === 'Auto' ? [] : [lineId + '/a', lineId + '/b'] } });
+    }),
+  });
+  let finishRead!: () => void;
+  const pending = new Promise<void>(resolve => { finishRead = resolve; });
+  const read = vi.fn<MakoClient['projects']['resolvedStyle']>(async (_, rev, query) => {
+    if (!('lineId' in query)) return resolvedResponse(STYLE, rev);
+    if (rev === '1') await pending;
+    const { lineId, branchId } = query;
+    const moved = rev !== '0' && fake.store.orchestrationModel?.byId.get(lineId)?.layout?.kind === 'SlotSequence';
+    const contextKind = moved || (lineId === 'l1' && firstContext === 'scheduledSlot') ? 'scheduledSlot' : 'container';
+    const nodeId = contextKind === 'scheduledSlot' ? lineId + (rev === '0' ? '/a' : '/b') : lineId;
+    const textNodeId = nodeId + '/text';
+    return { ...resolvedResponse({ ...STYLE, opacity: moved ? 0.8 : 0.2 }, rev),
+      context: { contextKind, lineId, branchId, tokenId: null, clipId: null, containerId: lineId,
+        nodeId, textNodeId, nodePath: [nodeId, textNodeId] } };
+  });
+  const fake = styleSession({ projects: { resolvedStyle: read }, hasOnlyTimingChanges: (from, to) => from === '0' && to === '1' }, () => []);
+  fake.store.setOrchestration(layoutModel(secondLayout, '0'));
+  fake.store.setTargets(targets);
+  const editTiming = () => fake.session.state$.update(state => ({ ...state, summary: { ...state.summary, projectRevision: '1' } }));
+  return { ...fake, targets, read, finishRead, layoutModel, editTiming };
 }
 
 describe('基础样式检查器', () => {
@@ -704,6 +736,74 @@ describe('基础样式检查器', () => {
       expect(locked.commands).toEqual([]);
       locked.store.dispose();
     }
+    store.dispose();
+  });
+
+  it.each([
+    ['scheduledSlot', 'SlotSequence'],
+    ['container', 'SlotSequence'],
+    ['scheduledSlot', 'Auto'],
+  ] as const)('多选计时修改后重读槽位样式（首行 %s、次行 %s），按新值去重写入', async (firstContext, secondLayout) => {
+    const { store, commands, targets, read, finishRead, editTiming } = lineStyleTimingSession(firstContext, secondLayout);
+    await flush();
+    const previous = store.state.styles?.selection;
+    expect(previous?.first.opacity).toBe(0.2);
+    editTiming();
+    expect(read.mock.calls.filter(call => call[1] === '1').map(call => call[2])).toEqual([
+      { branchId: 'main', lineId: 'l1' }, { branchId: 'main', lineId: 'l2' },
+    ]);
+    expect(store.state.styles?.status).toBe('loading');
+    expect(store.state.styles?.selection).toBe(previous);
+    expect(store.hasFreshStyles(store.state.styles)).toBe(false);
+    expect(store.canPatchStyles).toBe(false);
+    const changes: StyleChange[] = [{ property: 'opacity', value: 0.2 }];
+    expect(await store.patchStyles(changes)).toBe(false);
+    expect(await store.restoreStyles(['opacity'])).toBe(false);
+    expect(commands).toEqual([]);
+
+    finishRead();
+    await flush();
+    expect(store.state.styles?.selection?.first.opacity).toBe(firstContext === 'scheduledSlot' ? 0.8 : 0.2);
+    expect(store.state.styles?.selection?.mixed.has('opacity')).toBe(firstContext === 'container' || secondLayout === 'Auto');
+    expect(store.hasFreshStyles(store.state.styles)).toBe(true);
+    expect(await store.patchStyles(changes)).toBe(true);
+    expect(commands).toEqual([{ type: 'styles.patch', targets, changes }]);
+    store.dispose();
+  });
+
+  it('多选自动容器跨计时修订复用，迟到的编排模型指出轮换容器时重读', async () => {
+    const { store, read, style, layoutModel, finishRead, editTiming } = lineStyleTimingSession('container', 'Auto');
+    await flush();
+    const previous = store.state.styles?.selection;
+    read.mockClear();
+    style.mockClear();
+    editTiming();
+    expect(store.hasFreshStyles(store.state.styles)).toBe(true);
+    expect(store.state.styles?.selection).toBe(previous);
+    expect(read).not.toHaveBeenCalled();
+    expect(style).not.toHaveBeenCalled();
+
+    store.setOrchestration(layoutModel('SlotSequence', '1'));
+    expect(store.hasFreshStyles(store.state.styles)).toBe(false);
+    expect(read).toHaveBeenCalledTimes(2);
+    finishRead();
+    await flush();
+    expect(store.hasFreshStyles(store.state.styles)).toBe(true);
+    expect(store.state.styles?.selection?.mixed.has('opacity')).toBe(true);
+    store.dispose();
+  });
+
+  it('编排模型缺失时，多选容器在计时修订后重新读取', async () => {
+    const { store, read, editTiming, finishRead } = lineStyleTimingSession('container', 'Auto');
+    await flush();
+    store.setOrchestration(undefined);
+    read.mockClear();
+    editTiming();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(store.canPatchStyles).toBe(false);
+    finishRead();
+    await flush();
+    expect(store.hasFreshStyles(store.state.styles)).toBe(true);
     store.dispose();
   });
 

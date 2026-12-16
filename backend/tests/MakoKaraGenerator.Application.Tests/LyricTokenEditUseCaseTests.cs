@@ -184,6 +184,80 @@ public sealed class LyricTokenEditUseCaseTests
         Assert.Equal(line, workspace.Undo().Lyrics.Lines[0]);
     }
 
+    public static TheoryData<string[]?, string[]?, string[]?> PerformerMergeCases => new()
+    {
+        { ["B"], ["B"], ["B"] },
+        { ["B", "C"], ["B", "C"], ["B", "C"] },
+        { [], [], [] },
+        { null, null, null },
+        { ["B"], ["C"], null },
+        { ["B", "C"], ["C", "B"], null },
+        { ["B"], ["B", "C"], null },
+        { ["B"], ["b"], null },
+        { ["B"], [], null },
+        { ["B"], null, null },
+        { [], null, null },
+        { null, [], null },
+    };
+
+    private static ProjectWorkspace PerformerMergeWorkspace(string[]? first, string[]? second)
+    {
+        var line = LyricLine.Create("one", "甲乙", tokens:
+        [
+            LyricToken.Create("first", "甲") with { PerformerIds = first?.ToImmutableArray() },
+            LyricToken.Create("second", "乙") with { PerformerIds = second?.ToImmutableArray() },
+        ]) with { PerformerIds = ["A"] };
+        var project = Project.Create("合并", lyrics: LyricsDocument.Create([line])) with
+        {
+            Performers =
+            [
+                PerformerDefinition.Create("A", "A", RgbaColor.Black),
+                PerformerDefinition.Create("B", "B", RgbaColor.Black),
+                PerformerDefinition.Create("C", "C", RgbaColor.Black),
+                PerformerDefinition.Create("b", "b", RgbaColor.Black),
+            ],
+        };
+        return ProjectWorkspace.Adopt(project);
+    }
+
+    private static void AssertMergedPerformers(LyricTokenEditResult result, string[]? expected)
+    {
+        Assert.True(result.Accepted, result.Error?.Detail);
+        Assert.True(result.Changed);
+        var line = Assert.Single(result.Project.Lyrics.Lines);
+        Assert.Equal("A", Assert.Single(line.PerformerIds!.Value));
+        var merged = Assert.Single(line.Tokens);
+        Assert.Equal("甲乙", merged.Text);
+        Assert.Equal(expected, merged.PerformerIds?.ToArray());
+    }
+
+    [Theory]
+    [MemberData(nameof(PerformerMergeCases))]
+    public void 合并相邻词元仅保留完全一致的演唱者(string[]? first, string[]? second, string[]? expected)
+    {
+        var workspace = PerformerMergeWorkspace(first, second);
+        var result = LyricTokenEditUseCase.MergeToken(workspace, Baseline(workspace, "first"));
+        AssertMergedPerformers(result, expected);
+    }
+
+    [Theory]
+    [MemberData(nameof(PerformerMergeCases))]
+    public void 手工重切整行仅保留完全一致的演唱者(string[]? first, string[]? second, string[]? expected)
+    {
+        var workspace = PerformerMergeWorkspace(first, second);
+        var result = LyricTokenEditUseCase.ResplitLine(workspace, new(Baseline(workspace, null), ["甲乙"], false));
+        AssertMergedPerformers(result, expected);
+    }
+
+    [Theory]
+    [MemberData(nameof(PerformerMergeCases))]
+    public void 按规则重切来源仅保留完全一致的演唱者(string[]? first, string[]? second, string[]? expected)
+    {
+        var workspace = PerformerMergeWorkspace(first, second);
+        var result = LyricTokenEditUseCase.ResplitBranch(workspace, BranchRequest(workspace, TokenSplitRule.LatinWords));
+        AssertMergedPerformers(result, expected);
+    }
+
     [Fact]
     public void 非主来源重切使用全局含注音ID并保持其他来源和原Core语义()
     {

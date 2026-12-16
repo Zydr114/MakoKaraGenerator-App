@@ -142,7 +142,13 @@ public static class LyricTokenEditUseCase
             range = TimeRange.Create(start, end);
             status = first.TimingStatus == second.TimingStatus ? first.TimingStatus : TimingStatus.Estimated;
         }
-        LyricToken merged = first with { Text = first.Text + second.Text, Time = range, TimingStatus = status };
+        LyricToken merged = first with
+        {
+            Text = first.Text + second.Text,
+            Time = range,
+            TimingStatus = status,
+            PerformerIds = LyricToken.CommonPerformerIds(line.Tokens.AsSpan(tokenIndex, 2)),
+        };
         LyricLine changed = line with { Tokens = line.Tokens.SetItem(tokenIndex, merged).RemoveAt(tokenIndex + 1) };
         return PrepareLine(source, branch, lineIndex, changed, observers, "line.merge", merged.Id);
     }

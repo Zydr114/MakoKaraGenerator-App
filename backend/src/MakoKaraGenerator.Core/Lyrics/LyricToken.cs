@@ -29,6 +29,20 @@ public sealed record LyricToken
         init => field = value is { IsDefault: true } ? ImmutableArray<string>.Empty : value;
     }
 
+    /// <summary>取来源词元共同的原始演唱者标注。无来源或标注不一致时继承上层，共同的显式空列表予以保留。</summary>
+    public static ImmutableArray<string>? CommonPerformerIds(ReadOnlySpan<LyricToken> sources)
+    {
+        if (sources.IsEmpty || sources[0].PerformerIds is not { } first) return null;
+
+        foreach (var token in sources[1..])
+        {
+            if (token.PerformerIds is not { } ids || !first.AsSpan().SequenceEqual(ids.AsSpan(), StringComparer.Ordinal))
+                return null;
+        }
+
+        return first;
+    }
+
     /// <summary>元素标识，在同一文档内必须唯一。</summary>
     public required string Id { get; init; }
 

@@ -195,6 +195,44 @@ public sealed class TokenSplitTests
         Assert.Equal(TimingStatus.Confirmed, result.Line.Tokens[0].TimingStatus);
     }
 
+    [Theory]
+    [InlineData("甲", "乙", false, true, TimingStatus.Estimated, 0L, 100L)]
+    [InlineData("甲", "乙", true, true, TimingStatus.Estimated, 20L, 80L)]
+    [InlineData("甲", "乙", true, false, TimingStatus.Confirmed, 20L, 80L)]
+    [InlineData("甲", "乙", false, false, TimingStatus.Missing, null, null)]
+    [InlineData(" ", " ", true, true, TimingStatus.Missing, null, null)]
+    [InlineData("，", "。", true, true, TimingStatus.Missing, null, null)]
+    public void 重切各时间与非实义分支保留共同演唱者(string left, string right, bool timed,
+        bool estimate, TimingStatus expectedStatus, long? start, long? end)
+    {
+        var status = timed ? TimingStatus.Confirmed : TimingStatus.Missing;
+        var line = Line(left + right, TimeRange.Create(0, 100),
+            LyricToken.Create("t1", left, timed ? TimeRange.Create(20, 50) : null, status) with { PerformerIds = ["B"] },
+            LyricToken.Create("t2", right, timed ? TimeRange.Create(50, 80) : null, status) with { PerformerIds = ["B"] })
+            with { PerformerIds = ["A"] };
+
+        var result = LyricLineTokenSplitter.Apply(line, [line.Text], estimate, Ids());
+
+        var merged = Assert.Single(result.Line.Tokens);
+        Assert.Equal("B", Assert.Single(merged.PerformerIds!.Value));
+        Assert.Equal(expectedStatus, merged.TimingStatus);
+        Assert.Equal(start, merged.Time?.StartUs);
+        Assert.Equal(end, merged.Time?.EndUs);
+    }
+
+    [Fact]
+    public void 重切合并时检查每个来源词元的演唱者()
+    {
+        var line = Line("甲乙丙", null,
+            LyricToken.Create("t1", "甲") with { PerformerIds = ["B"] },
+            LyricToken.Create("t2", "乙") with { PerformerIds = ["C"] },
+            LyricToken.Create("t3", "丙") with { PerformerIds = ["B"] }) with { PerformerIds = ["A"] };
+
+        var result = LyricLineTokenSplitter.Apply(line, [line.Text], false, Ids());
+
+        Assert.Null(Assert.Single(result.Line.Tokens).PerformerIds);
+    }
+
     [Fact]
     public void 合并多个来源时状态不同则标为估算()
     {

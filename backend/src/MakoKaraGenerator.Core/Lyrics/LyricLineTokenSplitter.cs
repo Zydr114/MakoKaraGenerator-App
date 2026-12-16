@@ -229,8 +229,9 @@ public static class LyricLineTokenSplitter
                 continue;
             }
 
-            // 仅继承单个原词元的标注，跨词元的合并段没有唯一来源。
-            var performerIds = first >= 0 && first == last ? old[first].PerformerIds : null;
+            var performerIds = first >= 0 && last >= first
+                ? LyricToken.CommonPerformerIds(old.AsSpan(first, last - first + 1))
+                : null;
 
             // 新切出的纯空白与纯标点元素初始一律保持无时间（Time = null, TimingStatus.Missing）。
             if (isNonContent[i])
@@ -249,7 +250,8 @@ public static class LyricLineTokenSplitter
                 if (estimateTimes && estimateOverWholeLine && line.Time is { } wholeLine && globalTotal > 0)
                 {
                     (long s, long e) = ProRate(wholeLine, globalBefore[i], globalAfter[i], globalTotal);
-                    tokens.Add(LyricToken.Create(nextTokenId(), text, TimeRange.Create(s, e), TimingStatus.Estimated));
+                    tokens.Add(LyricToken.Create(nextTokenId(), text, TimeRange.Create(s, e), TimingStatus.Estimated)
+                        with { PerformerIds = performerIds });
                     created++;
                     estimated++;
                     continue;
@@ -260,18 +262,19 @@ public static class LyricLineTokenSplitter
                 if (estimateTimes && unionStart is { } merged && totals.GetValueOrDefault(first) > 0)
                 {
                     (long s, long e) = ProRate(merged, weightBefore[i], weightAfter[i], totals[first]);
-                    tokens.Add(LyricToken.Create(nextTokenId(), text, TimeRange.Create(s, e), TimingStatus.Estimated));
+                    tokens.Add(LyricToken.Create(nextTokenId(), text, TimeRange.Create(s, e), TimingStatus.Estimated)
+                        with { PerformerIds = performerIds });
                     created++;
                     estimated++;
                 }
                 else if (unionStart is { } value)
                 {
-                    tokens.Add(LyricToken.Create(nextTokenId(), text, value, status));
+                    tokens.Add(LyricToken.Create(nextTokenId(), text, value, status) with { PerformerIds = performerIds });
                     created++;
                 }
                 else
                 {
-                    tokens.Add(LyricToken.Create(nextTokenId(), text));
+                    tokens.Add(LyricToken.Create(nextTokenId(), text) with { PerformerIds = performerIds });
                     created++;
                 }
 

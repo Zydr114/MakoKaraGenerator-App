@@ -119,6 +119,10 @@ type RecipeCommand = Extract<ProjectCommand, { type:
 
 const STALE_TEXT = '模板库已更新，已重新读取。请确认后再应用。';
 
+function styleSelectionKey(targets: readonly AppearanceTarget[]): string {
+  return JSON.stringify(targets.map(styleTarget));
+}
+
 export class AppearanceStore {
   readonly state$ = new ObservableValue<AppearanceState>({ targets: [PROJECT_TARGET] });
   private readonly unsubscribe: Unsubscribe;
@@ -359,10 +363,17 @@ export class AppearanceStore {
     return this.session.supports(RESOLVED_STYLE_READ);
   }
 
+  hasFreshStyles(styles: SelectionStyleState | undefined): styles is SelectionStyleState {
+    // 选区先发布再加载，存储中的样式键在同步前可能仍指向上一选区。
+    return styles?.status === 'ready' && styles === this.state.styles
+      && (styles.dataKey ?? styles.key) === styles.key && styles.key === styleSelectionKey(this.state.targets)
+      && styles.revision === this.session.latestRevision;
+  }
+
   get canPatchStyles(): boolean {
     const state = this.session.state;
     const styles = this.state.styles;
-    return styles?.status === 'ready' && !!styles.selection && styles.revision === this.session.latestRevision
+    return this.hasFreshStyles(styles) && !!styles.selection
       && !state.summary.isReadOnly && !state.syncing && !state.pendingCommands && !this.state.writingStyle
       && this.session.supportsCommand('styles.patch');
   }
@@ -466,7 +477,9 @@ export class AppearanceStore {
 
   canWriteApplication(type: RecipeCommand['type']): boolean {
     const { summary, syncing, pendingCommands } = this.session.state;
-    return !summary.isReadOnly && !syncing && !pendingCommands && !this.state.applying && this.session.supportsCommand(type);
+    const { styles, targets } = this.state;
+    return !summary.isReadOnly && !syncing && !pendingCommands && !this.state.applying && this.session.supportsCommand(type)
+      && (type !== 'presetApplications.forkToTargets' || (targets.length === 1 && this.hasFreshStyles(styles) && !!styles.resolved));
   }
 
   private async writeApplication(command: RecipeCommand): Promise<boolean> {
@@ -486,13 +499,14 @@ export class AppearanceStore {
       ...(recipeId !== undefined && { recipeId }), ...(parameterId !== undefined && { parameterId }) });
   }
 
-  forkApplication(applicationId: string): Promise<boolean> {
+  forkApplication(applicationId: string, styles = this.state.styles): Promise<boolean> {
+    if (!this.hasFreshStyles(styles)) return Promise.resolve(false);
     return this.writeApplication({ type: 'presetApplications.forkToTargets', applicationId, targets: commandTargets(this.state.targets) });
   }
 
   async templateFromSelection(name: string, library: TemplateLibraryStore, application?: PresetApplication): Promise<FullTemplateDefinition> {
     const { styles, targets } = this.state;
-    if (targets.length !== 1 || styles?.status !== 'ready' || !styles.resolved || styles.revision !== this.session.latestRevision) {
+    if (targets.length !== 1 || !this.hasFreshStyles(styles) || !styles.resolved) {
       throw new Error('请等待当前目标的样式读取完成。');
     }
     // 纯计时修订可复用样式值，包引用仍须绑定当前工程修订。
@@ -545,7 +559,7 @@ export class AppearanceStore {
       }
     }
 
-    const key = JSON.stringify(targets.map(styleTarget));
+    const key = styleSelectionKey(targets);
     const current = this.state.styles;
     if (current?.key === key && current.revision === revision) return;
     // 行的计时可改变轮换槽位归属，材质和效果继承都依赖实际槽位路径。

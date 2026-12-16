@@ -15,8 +15,8 @@ import { NumberField, Select } from '../ui/fields';
 import { Icon } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
-import { STYLE_SELECTION_LIMIT, type AppearanceStore } from './appearance-store';
-import { colorExpressionPath, expressionSwatches, effectMode, groupsForTarget, groupSummary, propertyValue, unwrapCustomEffect, type StyleSelection } from './appearance-style';
+import { STYLE_SELECTION_LIMIT, type AppearanceStore, type SelectionStyleState } from './appearance-store';
+import { colorExpressionPath, expressionSwatches, effectMode, groupsForTarget, groupSummary, propertyValue, unwrapCustomEffect } from './appearance-style';
 
 type Path = StylePropertyPath;
 type Writer = (value: unknown) => void;
@@ -115,7 +115,7 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
           size="sm"
           icon="settings_backup_restore"
           isDisabled={!selection.local.size || !store.canRestoreStyles}
-          onPress={() => void store.restoreAllLocal()}
+          onPress={() => { if (store.hasFreshStyles(styles)) void store.restoreAllLocal(); }}
         >
           全部重置
         </Button>
@@ -149,7 +149,7 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
                   if (onlyLocal) return selection.local.has(p) || (paired !== undefined && selection.local.has(paired));
                   return !SECONDARY_TEXT.includes(p);
                 }).map(p => (
-                  <PropertyField key={p} path={p} selection={selection} store={store} onOpenMaterial={onOpenMaterial} />
+                  <PropertyField key={p} path={p} styles={styles} store={store} onOpenMaterial={onOpenMaterial} />
                 ))}
                 {g.id === 'text' && !onlyLocal && (
                   <div className="basic-subfold">
@@ -165,7 +165,7 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
                     {textMoreOpen && (
                       <div className="basic-subfold-body">
                         {SECONDARY_TEXT.map(p => (
-                          <PropertyField key={p} path={p} selection={selection} store={store} onOpenMaterial={onOpenMaterial} />
+                          <PropertyField key={p} path={p} styles={styles} store={store} onOpenMaterial={onOpenMaterial} />
                         ))}
                         {!g.properties.some(p => selection.mixed.has(p)) && <FontCheck typography={selection.first.typography} />}
                       </div>
@@ -181,9 +181,10 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
   );
 }
 
-function PropertyField({ path, selection, store, onOpenMaterial }: {
-  path: Path; selection: StyleSelection; store: AppearanceStore; onOpenMaterial: () => void;
+function PropertyField({ path, styles, store, onOpenMaterial }: {
+  path: Path; styles: SelectionStyleState; store: AppearanceStore; onOpenMaterial: () => void;
 }) {
+  const selection = styles.selection!;
   const [pkgReplaceOpen, setPkgReplaceOpen] = useState(false);
   const fullLabel = STYLE_PROPERTY_TEXT[path];
   const displayLabel = SHORT_LABEL[path] ?? fullLabel;
@@ -198,6 +199,7 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
   const expressionPath = colorExpressionPath(path);
   const expression = expressionPath ? propertyValue(selection.first, expressionPath) as string | undefined : undefined;
   const write: Writer = next => {
+    if (!store.hasFreshStyles(styles)) return;
     if (expressionPath && !pairedGradient) {
       const material = next as StaticMaterial;
       if (material.kind === 'expression') void store.patchStyles([{ property: expressionPath, value: material.expression }]);
@@ -450,7 +452,7 @@ function PropertyField({ path, selection, store, onOpenMaterial }: {
             label={`恢复继承：${fullLabel}`}
             tooltip="恢复继承"
             isDisabled={!store.canRestoreStyles}
-            onPress={() => void store.restoreStyles(restorePaths)}
+            onPress={() => { if (store.hasFreshStyles(styles)) void store.restoreStyles(restorePaths); }}
           />
         )}
       </div>

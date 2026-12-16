@@ -24,7 +24,7 @@ export function EffectParamsTab({ store, state, model }: {
   const activeKey = targets.length === 1 ? targetKey(targets[0]!) : '';
   useEffect(() => { setForkedTemplate(undefined); }, [activeKey]);
 
-  if (targets.length !== 1) return <Note className="appearance-pane-note">选中单个目标以调节效果配方或独立覆盖继承的模板。</Note>;
+  if (targets.length !== 1) return <Note className="appearance-pane-note">选中单个目标以调节效果配方或复制上层效果。</Note>;
   const target = targets[0]!;
   if (applications?.status === 'error' && !applications.index) {
     return <ReadError error={applications.error} onRetry={() => store.reloadApplications()} />;
@@ -64,7 +64,7 @@ export function EffectParamsTab({ store, state, model }: {
   if (!inherited.length) return <Note className="appearance-pane-note">当前目标没有生效的效果配方，可在上方选择含效果的模板。</Note>;
   return (
     <div className="appearance-parameters fx-inherited-list">
-      <Note className="fx-inherited-intro">本目标未直接分配含效果的模板，以下效果继承自上层：</Note>
+      <Note className="fx-inherited-intro">以下效果继承自上层。复制后，已启用的上层效果仍会同时生效。如需替代，请前往来源层停用或调整。</Note>
       {inherited.map(({ app, source }) => (
         <section className="fx-inherited-card" key={app.applicationId}>
           <div className="fx-inherited-head">
@@ -82,9 +82,9 @@ export function EffectParamsTab({ store, state, model }: {
             <Button size="sm" variant="tonal" icon="content_copy" isDisabled={!store.canWriteApplication('presetApplications.forkToTargets')}
               onPress={async () => {
                 setForkedTemplate(app.snapshot.templateId);
-                if (!await store.forkApplication(app.applicationId)) setForkedTemplate(undefined);
+                if (!await store.forkApplication(app.applicationId, styles)) setForkedTemplate(undefined);
               }}>
-              为本目标独立覆盖此模板
+              复制并叠加到本目标
             </Button>
             <Button size="sm" variant="text" icon="open_in_new" onPress={() => store.setTargets([source])}>
               前往来源层调整
@@ -134,7 +134,7 @@ function ApplicationRecipes({ app, showHeader, store, revision, expanded, onExpa
           const key = JSON.stringify([app.applicationId, recipe.recipeId]);
           const open = expanded[key] ?? (data.recipes.length === 1 || (afterFork && i === 0));
           const pkg = data.packages.find(p => p.packageId === recipe.packageId && p.packageRevision === recipe.revision);
-          const enabled = recipe.overrideEnabled ?? recipe.snapshotEnabled;
+          const enabled = recipe.effectiveEnabled;
           return (
             <section
               key={key}

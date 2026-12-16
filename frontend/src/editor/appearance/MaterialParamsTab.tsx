@@ -1,12 +1,12 @@
 import { useCallback } from 'react';
-import type { CanonicalStyle, Revision } from '../../protocol';
+import type { CanonicalStyle } from '../../protocol';
 import { STYLE_PROPERTY_TEXT } from '../model/style-sources';
 import { Button } from '../ui/Button';
 import { Tag } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
 import { AppearanceParameterFields, useParameterRead } from './AppearanceParameterFields';
 import { materialParameterChange, packageMaterialSlots, type MaterialSlot } from './appearance-parameters';
-import type { AppearanceStore } from './appearance-store';
+import type { AppearanceStore, SelectionStyleState } from './appearance-store';
 
 export function MaterialParamsTab({ store }: { store: AppearanceStore }) {
   const { targets, styles } = store.state;
@@ -29,7 +29,7 @@ export function MaterialParamsTab({ store }: { store: AppearanceStore }) {
           slot={slot}
           style={style}
           store={store}
-          revision={styles.revision}
+          styles={styles}
         />
       ))}
       {sungFollows && <Note className="appearance-pane-note">已唱描边当前跟随未唱，请直接调节未唱描边材质参数。</Note>}
@@ -37,15 +37,16 @@ export function MaterialParamsTab({ store }: { store: AppearanceStore }) {
   );
 }
 
-function MaterialSlotFields({ store, style, revision, slot }: {
-  store: AppearanceStore; style: CanonicalStyle; revision: Revision; slot: MaterialSlot;
+function MaterialSlotFields({ store, style, styles, slot }: {
+  store: AppearanceStore; style: CanonicalStyle; styles: SelectionStyleState; slot: MaterialSlot;
 }) {
   const { property, material } = slot;
+  const { revision } = styles;
   const cached = store.peekMaterial(material.packageId, material.revision);
   const load = useCallback(() => store.inspectMaterial(material.packageId, material.revision, revision),
     [store, material.packageId, material.revision, revision]);
   const { data, error, retry } = useParameterRead(load, cached);
-  const local = store.state.styles?.local?.local.some(c => c.property === property);
+  const local = styles.local?.local.some(c => c.property === property);
   return (
     <section className="grp param-section">
       <h4 className="param-section-head">
@@ -59,7 +60,7 @@ function MaterialSlotFields({ store, style, revision, slot }: {
           variant="text"
           icon="settings_backup_restore"
           isDisabled={!local || !store.canRestoreStyles}
-          onPress={() => void store.restoreStyles([property])}
+          onPress={() => { if (store.hasFreshStyles(styles)) void store.restoreStyles([property]); }}
         >
           恢复继承
         </Button>
@@ -73,7 +74,8 @@ function MaterialSlotFields({ store, style, revision, slot }: {
           exportId={material.exportId}
           parametersJson={material.parametersJson}
           disabled={!store.canPatchStyles}
-          onCommit={next => store.patchStyles([materialParameterChange(style, slot, next)])}
+          onCommit={next => store.hasFreshStyles(styles)
+            ? store.patchStyles([materialParameterChange(style, slot, next)]) : Promise.resolve(false)}
         />
       ) : (
         <Note>正在读取材质参数…</Note>

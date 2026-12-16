@@ -22,10 +22,10 @@ export function SaveAppearanceTemplate({ store, library, direct }: {
   if (view.targets.length !== 1) return null;
   const effects = direct.filter(app => app.snapshot.hasEffectRecipes);
   const application = effects.find(app => app.applicationId === source) ?? effects.find(app => app.enabled) ?? effects[0];
-  const ready = view.styles?.status === 'ready' && view.styles.resolved && (view.applications?.status === 'ready' || view.styles.local?.hasPresetApplications === false)
+  const ready = store.hasFreshStyles(view.styles) && view.styles.resolved && (view.applications?.status === 'ready' || view.styles.local?.hasPresetApplications === false)
     && !!library.state.personal && !library.state.refreshing && !library.state.busy;
   const submit = async () => {
-    if (!ready || saving.current || checkTemplateName(name)) return;
+    if (!ready || !store.hasFreshStyles(view.styles) || saving.current || checkTemplateName(name)) return;
     saving.current = true;
     setBusy(true);
     setError('');

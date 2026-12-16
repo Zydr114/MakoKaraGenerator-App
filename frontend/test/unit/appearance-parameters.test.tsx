@@ -162,7 +162,7 @@ describe('外观效果参数', () => {
       .toEqual(['p', 'b', 'root']);
   });
 
-  it('前往来源、独立覆盖后展开，控件写单键增量并支持三种恢复范围', async () => {
+  it('前往来源、复制叠加后展开，控件写单键增量并支持三种恢复范围', async () => {
     const source = app('source', { kind: 'project' });
     const line = lineTarget(LINES[0]!);
     const own = app('own', { kind: 'line', branchId: 'main', lineId: 'l1' });
@@ -186,7 +186,9 @@ describe('外观效果参数', () => {
     expect(store.state.targets).toEqual([PROJECT_TARGET]);
     expect(view.querySelectorAll('.param-fields')).toHaveLength(0);
     await act(async () => { store.setTargets([line]); });
-    await click(button(view, '为本目标独立覆盖此模板'));
+    expect(view.textContent).toContain('上层效果仍会同时生效');
+    expect(view.textContent).toContain('请前往来源层停用或调整');
+    await click(button(view, '复制并叠加到本目标'));
     expect(view.querySelectorAll('.param-fields')).toHaveLength(1);
     expect(field(view).value).toBe('5');
     await type(field(view), '8');
@@ -202,6 +204,66 @@ describe('外观效果参数', () => {
       { type: 'presetApplications.restoreRecipeOverride', applicationId: 'own', recipeId: 'wave' },
       { type: 'presetApplications.restoreRecipeOverride', applicationId: 'own' },
     ]);
+  });
+
+  it('换行时保留旧效果来源，当前样式读取完成前禁止复制', async () => {
+    const left = lineTarget(LINES[0]!);
+    const right = lineTarget(LINES[1]!);
+    const fromLeft = app('left', { kind: 'clips', clipIds: ['clip1'] });
+    const fromRight = app('right', { kind: 'clips', clipIds: ['clip2'] });
+    fromLeft.snapshot.name = '左行效果';
+    fromRight.snapshot.name = '右行效果';
+    const nextStyle = { ...resolvedResponse(STYLE), context: { ...context, lineId: 'l2', tokenId: null, clipId: 'clip2' } };
+    let resolveNext!: (value: typeof nextStyle) => void;
+    const pending = new Promise<typeof nextStyle>(resolve => { resolveNext = resolve; });
+    const { store, session, commands } = fakeSession({ supports: f => f.endsWith('resolved-style.read') || f.includes('preset-applications'), projects: {
+      presetApplications: async (projectSessionId, projectRevision) => ({ projectSessionId, projectRevision,
+        applications: [fromLeft, fromRight], protocolVersion: '1' }),
+      resolvedStyle: async (_, rev, query) => 'lineId' in query && query.lineId === 'l2'
+        ? pending : { ...resolvedResponse(STYLE, rev), context },
+    } });
+    store.setTargets([left]);
+    const view = await mount(store, () => <EffectParamsTab store={store} state={session.state as unknown as EditorState} model={undefined} />);
+    const oldStyles = store.state.styles;
+    expect(button(view, '复制并叠加到本目标').disabled).toBe(false);
+
+    await act(async () => { store.setTargets([right]); });
+    expect(view.textContent).toContain('左行效果');
+    expect(store.state.styles?.dataKey).not.toBe(store.state.styles?.key);
+    const blocked = button(view, '复制并叠加到本目标');
+    expect(blocked.disabled).toBe(true);
+    await click(blocked);
+    expect(await store.forkApplication('left')).toBe(false);
+    expect(commands).toEqual([]);
+
+    await act(async () => { resolveNext(nextStyle); });
+    expect(view.textContent).toContain('右行效果');
+    expect(await store.forkApplication('left', oldStyles)).toBe(false);
+    await click(button(view, '复制并叠加到本目标'));
+    expect(commands).toEqual([{ type: 'presetApplications.forkToTargets', applicationId: 'right', targets: [right] }]);
+  });
+
+  it('模板更新默认停用后，无覆写的配方开关显示关闭', async () => {
+    const application = app('a', { kind: 'project' });
+    const { store, session, commands } = fakeSession({ supports: f => f.includes('preset-applications'), projects: {
+      presetApplications: async (projectSessionId, projectRevision) => ({ projectSessionId, projectRevision,
+        applications: [{ ...application, enabled: projectRevision !== '2' }], protocolVersion: '1' }),
+      presetApplicationRecipes: async (projectSessionId, applicationId, projectRevision) => {
+        return { projectSessionId, applicationId, projectRevision, packages: [packageSchema], protocolVersion: '1',
+          recipes: [{ ...recipe, snapshotEnabled: projectRevision !== '1', overrideEnabled: null,
+            effectiveEnabled: projectRevision === '0', hasOverrides: false }] };
+      },
+    } });
+    const view = await mount(store, () => <EffectParamsTab store={store} state={session.state as unknown as EditorState} model={undefined} />);
+    const toggle = () => view.querySelector<HTMLInputElement>('[role="switch"]')!;
+    expect(toggle().checked).toBe(true);
+    await act(async () => { session.state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision: '1' } })); });
+    expect(toggle().checked).toBe(false);
+    expect(toggle().disabled).toBe(false);
+    await act(async () => { session.state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision: '2' } })); });
+    expect(toggle().checked).toBe(false);
+    expect(toggle().disabled).toBe(true);
+    expect(commands).toEqual([]);
   });
 
   it('读取配方遇到修订冲突时等候同步，单配方默认展开，显示启停覆写和模板停用状态', async () => {
@@ -249,7 +311,10 @@ describe('外观效果参数', () => {
   it('缓存按分配和修订隔离，纯计时复用，旧请求迟到不覆盖新结果，拒绝命令重入', async () => {
     const read = vi.fn<MakoClient['projects']['presetApplicationRecipes']>(async (projectSessionId, applicationId, projectRevision) =>
       ({ projectSessionId, applicationId, projectRevision, recipes: [], packages: [], protocolVersion: '1' }));
-    const { store, commands, control, session } = fakeSession({ projects: { presetApplicationRecipes: read }, hasOnlyTimingChanges: (a, b) => a === '0' && b === '1' });
+    const { store, commands, control, session } = fakeSession({
+      projects: { presetApplicationRecipes: read, resolvedStyle: async (_, rev) => resolvedResponse(STYLE, rev) },
+      supports: f => f.endsWith('resolved-style.read'), hasOnlyTimingChanges: (a, b) => a === '0' && b === '1',
+    });
     const a = store.applicationRecipes('a', revision('0'));
     expect(store.applicationRecipes('a', revision('0'))).toBe(a);
     await a;
@@ -268,6 +333,7 @@ describe('外观效果参数', () => {
     expect(await write).toBe(true);
     expect(commands).toEqual([{ type: 'presetApplications.patchRecipeOverride', applicationId: 'a', recipeId: 'wave', enabled: true }]);
     store.setTargets([tokenTarget(LINES[0]!, 'l1-t0')]);
+    await vi.waitFor(() => expect(store.hasFreshStyles(store.state.styles)).toBe(true));
     control.reply = 'stale';
     expect(await store.forkApplication('a')).toBe(false);
     expect(session.state.notice?.message).toBe('操作被拒绝');
@@ -277,7 +343,7 @@ describe('外观效果参数', () => {
   it('切换选中目标加载期间保留上一份已就绪样式与同步缓存，不闪回加载占位', async () => {
     const inspect = vi.fn<MakoClient['effectPackages']['inspect']>().mockResolvedValue(packageSchema as EffectPackageInspectResponse);
     let resolveNext!: (value: ReturnType<typeof resolvedResponse>) => void;
-    const { store } = fakeSession({
+    const { store, commands } = fakeSession({
       supports: f => f.endsWith('style.read'),
       effectPackages: { inspect },
       projects: {
@@ -288,7 +354,8 @@ describe('外观效果参数', () => {
           return resolvedResponse(style, rev);
         },
         style: async (projectSessionId, target, projectRevision) => ({
-          projectSessionId, target, projectRevision, staticHierarchy: style, baseline: STYLE, local: [],
+          projectSessionId, target, projectRevision, staticHierarchy: style, baseline: STYLE,
+          local: [{ property: 'unsung.fill', value: material }],
           hasPresetApplications: false, resolution: 'staticHierarchy', protocolVersion: '1',
         }),
       },
@@ -296,10 +363,17 @@ describe('外观效果参数', () => {
     store.setTargets([lineTarget(LINES[0]!)]);
     const view = await mount(store, () => <MaterialParamsTab store={store} />);
     await vi.waitFor(() => expect(view.querySelectorAll('.param-fields')).toHaveLength(4));
+    expect(field(view).disabled).toBe(false);
+    expect(button(view, '恢复继承').disabled).toBe(false);
     // 切换到另一行且请求尚未返回时，保留旧内容不闪回“正在读取”
     await act(async () => { store.setTargets([lineTarget(LINES[1]!)]); });
     expect(view.textContent).not.toContain('正在读取目标样式');
     expect(view.querySelectorAll('.param-fields')).toHaveLength(4);
+    expect(field(view).disabled).toBe(true);
+    expect(button(view, '恢复继承').disabled).toBe(true);
+    expect(await store.patchStyles([{ property: 'unsung.fill', value: { ...material, parametersJson: '{"size":8}' } }])).toBe(false);
+    expect(await store.restoreStyles(['unsung.fill'])).toBe(false);
+    expect(commands).toEqual([]);
     expect(store.peekMaterial('ink', 'sha')).toBeDefined();
     await act(async () => { resolveNext(resolvedResponse(style, revision('0'))); });
     expect(view.querySelectorAll('.param-fields')).toHaveLength(4);

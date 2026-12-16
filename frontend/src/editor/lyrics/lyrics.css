@@ -108,7 +108,24 @@
 .line-list.multi .ll {
   grid-template-columns: 26px 24px auto minmax(0, 1fr) 20px;
 }
-.ll > .performer-dots { margin-top: 7px; }
+.ll-performer {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--on-surface-variant);
+  cursor: pointer;
+}
+.ll-performer:hover, .ll-performer:focus-visible { background: var(--surface-high); border-color: var(--outline-variant); }
+.ll-performer:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.ll-performer > span:not(.performer-dots) { font-size: 16px; line-height: 1; }
 .bulk-bar { flex-wrap: wrap; }
 .ll-check {
   justify-self: end;

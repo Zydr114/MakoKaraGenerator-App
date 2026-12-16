@@ -149,7 +149,7 @@ export interface EditTokenSelection {
  * - 严格对齐 Phase 0 A1/B1（多拍注音按字素权重分段同步、无时间空白/标点跟亮桥接）；
  * - 三层字块（上层分拍注音、中层扫字正文、下层 ▸ / ▸▸ / ○ / ● / 虚线 Estimated 节奏点）；
  * - 同时间段/关联其他分支低对比度 Ghost 衬底层（严格只读，双击确认后切换分支）；
- * - 编辑模式支持双击行号/Ctrl+Enter 原地改词，以及拖选/Shift+点击多字弹出浮动工具条；
+ * - 编辑模式支持双击行号/Ctrl+Enter 原地改词，以及拖选/Shift 范围/Ctrl 或 ⌘ 点击多选词元；
  * - 底部集成精确起止时间微调条与实时模式键位速查。
  */
 export function LyricsStageCanvas(props: {
@@ -1320,7 +1320,7 @@ function StageFooterBar(props: {
             <span><kbd>↵</kbd> 断行</span>
             <span><kbd>⇧↵</kbd> 合行</span>
             <span><kbd>Alt</kbd>+<kbd>←→</kbd> 微调帧</span>
-            <span>拖选或 Shift 多选后合并</span>
+            <span>拖选 · Shift 范围 · Ctrl/⌘+点击切换词元</span>
           </>
         )}
       </div>

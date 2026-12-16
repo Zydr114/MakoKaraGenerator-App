@@ -234,6 +234,10 @@ export function LinePane(props: {
           notes={notes}
           onSelect={(lineId) => session.select({ lineId })}
           onMark={setMarked}
+          onAssignPerformers={(line, index, anchor) => props.openPerformers({
+            anchor,
+            scope: linePerformerScope(line.branchId, [line.id], `第 ${index + 1} 行`),
+          })}
           onContextMenu={(lineId, at, anchor) => {
             // 右键多选里的行时保留多选（菜单仍只作用于这一行）；否则先选中它
             if (!marked.has(lineId)) {

@@ -26,7 +26,7 @@ public sealed partial class WipeFeatherRenderingTests
     private static Project SideProject(double feather, RgbaColor unsung, RgbaColor sung)
     {
         var project = Project(feather, [("█", SideTime)], unsung, sung, SideBackground);
-        return project with { LyricStyle = project.LyricStyle with { Stroke = null, Shadow = null, Glow = null } };
+        return project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { Stroke = null, Shadow = null, Glow = null }) };
     }
 
     /// <summary>替换合成的材质前景整体乘 amount（预乘），α 小于替换覆盖。</summary>

@@ -8,8 +8,11 @@ namespace MakoKaraGenerator.Core.Projects;
 /// </para>
 /// <para>平面属性只提供源码访问外观，直接读写嵌套对象，不存储第二份值。</para>
 /// </remarks>
-public sealed record LyricStyle
+public sealed partial record LyricStyle
 {
+    /// <summary>是否含有待求值的颜色或色标。</summary>
+    public bool ContainsExpressions => Unsung.ContainsExpressions || Sung.ContainsExpressions || Wipe.ContainsExpressions;
+
     /// <summary>字体排版参数。</summary>
     public TypographySpec Typography { get; init; } = TypographySpec.Default;
     /// <summary>注音布局参数。</summary>

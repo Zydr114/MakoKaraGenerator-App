@@ -80,7 +80,7 @@ public sealed class PerfFixturePackageRegionsTests : PerfFixturePackageTestBase
         var material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, export,
             EffectParameterOverrides.Parse(kind == "constant" ? "{}" : "{\"blurPx\":8}"));
         style = style with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } };
-        project = project with { LyricStyle = style };
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(style) };
         var compiled = await Compile(project);
         var snapshot = ProjectSnapshot.FromProject(project);
         var output = target ?? RenderTarget.FromComposition(snapshot.Composition);

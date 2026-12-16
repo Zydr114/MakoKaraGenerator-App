@@ -142,7 +142,7 @@ public sealed class V2TextPartitionTests
                 new(index * 1_000_000, (index + 1) * 1_000_000), TimingStatus.Imported))]);
         var snapshot = new ProjectSnapshot { Name = "ligature", Lyrics = LyricsDocument.Create([line]),
             Composition = new() { CanvasWidth = 640, CanvasHeight = 360 },
-            LyricStyle = LyricStyle.Default with { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56 } };
+            StyleOverride = new() { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56 } };
         using SkiaRenderPipeline renderer = new(); var scene = renderer.GetSceneFrame(snapshot, 2_500_000);
         var shared = scene.TokenGeometries.SelectMany(item => item.Clusters).First(item => item.OwnerTokens.Length > 1);
         Assert.False(shared.Geometry.CanTransformIndependently);
@@ -167,8 +167,8 @@ public sealed class V2TextPartitionTests
             { RubyAnnotations = [RubyAnnotation.Create("ruby", "t1", "xy")] };
         var snapshot = new ProjectSnapshot { Name = "ruby ligature", Lyrics = LyricsDocument.Create([line]),
             Composition = new() { CanvasWidth = 640, CanvasHeight = 360 },
-            LyricStyle = LyricStyle.Default with { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56, Stroke = null, Shadow = null, Glow = null,
-                Opacity = .6f, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White } };
+            StyleOverride = LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56, Stroke = null, Shadow = null, Glow = null,
+                Opacity = .6f, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White }) };
         using SkiaRenderPipeline renderer = new(); var scene = renderer.GetSceneFrame(snapshot, 2_500_000);
         var owner = scene.TokenGeometries.Single(item => item.WithRuby.TokenId.Value == "t1");
         Assert.False(owner.BaseGeometry.CanTransformIndependently);
@@ -197,7 +197,7 @@ public sealed class V2TextPartitionTests
                 LyricToken.Create("b", "B", new(1_000_000, 3_000_000), TimingStatus.Confirmed)]) with
             { RubyAnnotations = [RubyAnnotation.Create("ruby-a", "a", "aa"), RubyAnnotation.Create("ruby-b", "b", "bb")] };
         var snapshot = Source() with { Lyrics = LyricsDocument.Create([line]),
-            LyricStyle = Source().LyricStyle with { Opacity = .65f, UnsungColor = new(255, 255, 255, 180), SungColor = new(255, 255, 255, 180) } };
+            StyleOverride = LyricStyleOverride.FromStyle(Source().LyricStyle with { Opacity = .65f, UnsungColor = new(255, 255, 255, 180), SungColor = new(255, 255, 255, 180) }) };
         var glow = GlowSpec.Create(new(255, 0, 0, 210), .8f, 14, 3);
         var staticLine = line with { Tokens = [.. line.Tokens.Select(token => token with
             { StyleOverride = new() { Glow = GlowSpecOverride.FromSpec(glow) } })] };
@@ -237,8 +237,8 @@ public sealed class V2TextPartitionTests
             [LyricToken.Create("token", "AB", new(1_000_000, 3_000_000), TimingStatus.Confirmed)]) with
             { RubyAnnotations = [RubyAnnotation.Create("ruby", "token", "ab")] };
         return ProjectSnapshot.FromProject(Project.Create("partitions", Composition.Create(640, 360, Core.Time.FrameRate.Fps30, outputDurationUs: 5_000_000),
-            LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 64,
-                Stroke = null, Shadow = null, Glow = null, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White }));
+            LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 64,
+                Stroke = null, Shadow = null, Glow = null, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White })));
     }
     private static long Alpha(RenderFrame pixels)
     {

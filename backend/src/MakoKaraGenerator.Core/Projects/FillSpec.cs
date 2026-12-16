@@ -3,6 +3,9 @@ namespace MakoKaraGenerator.Core.Projects;
 /// <summary>歌词填充只持有一个真实材质；颜色／渐变属性是源码访问外观。</summary>
 public sealed record FillSpec
 {
+    /// <summary>是否含有待求值的颜色或色标。</summary>
+    public bool ContainsExpressions => Material.ContainsExpressions;
+
     /// <summary>唯一完整材质。</summary>
     public MaterialSpec Material { get; init; } = new MaterialSpec.Solid(RgbaColor.Transparent);
     /// <summary>静态颜色访问；渐变取首色标，包材质拒绝伪造纯色。</summary>

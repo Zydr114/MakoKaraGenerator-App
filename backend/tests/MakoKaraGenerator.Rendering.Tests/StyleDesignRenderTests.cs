@@ -73,5 +73,5 @@ public sealed class StyleDesignRenderTests
     }
     private static Project Make(LyricStyle style) => Project.Create("像素", Composition.Create(512, 200, FrameRate.Fps30),
         LyricsDocument.Create([LyricLine.Create("line", "夜空", new TimeRange(0, 2_000_000), TimingStatus.Edited,
-            [LyricToken.Create("token", "夜空", new TimeRange(0, 1_000_000), TimingStatus.Edited)])]), lyricStyle: style);
+            [LyricToken.Create("token", "夜空", new TimeRange(0, 1_000_000), TimingStatus.Edited)])]), styleOverride: LyricStyleOverride.FromStyle(style));
 }

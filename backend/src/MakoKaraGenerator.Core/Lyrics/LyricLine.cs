@@ -20,6 +20,13 @@ namespace MakoKaraGenerator.Core.Lyrics;
 /// </remarks>
 public sealed record LyricLine
 {
+    /// <summary>空值继承上层，有值的空列表显式取消演唱者。</summary>
+    public ImmutableArray<string>? PerformerIds
+    {
+        get;
+        init => field = value is { IsDefault: true } ? ImmutableArray<string>.Empty : value;
+    }
+
     private ImmutableArray<LyricToken> _tokens;
     private ImmutableArray<RubyAnnotation> _rubyAnnotations;
 
@@ -159,6 +166,7 @@ public sealed record LyricLine
             && string.Equals(Text, other.Text, StringComparison.Ordinal)
             && Time == other.Time
             && TimingStatus == other.TimingStatus
+            && SequenceEquality.ContentEquals(PerformerIds, other.PerformerIds)
             && Equals(StyleOverride, other.StyleOverride)
             && PrimaryLineId == other.PrimaryLineId
             && SequenceEquality.ContentEquals(RubyAnnotations, other.RubyAnnotations)
@@ -173,6 +181,7 @@ public sealed record LyricLine
         hash.Add(Text, StringComparer.Ordinal);
         hash.Add(Time);
         hash.Add(TimingStatus);
+        SequenceEquality.AddContentHash(ref hash, PerformerIds);
         hash.Add(StyleOverride);
         hash.Add(PrimaryLineId, StringComparer.Ordinal);
         SequenceEquality.AddContentHash(ref hash, RubyAnnotations);

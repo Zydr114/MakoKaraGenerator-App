@@ -73,7 +73,7 @@ public sealed class MainCanvasImageEffectsSampleReachTests : MainCanvasImageEffe
             UnsungColor = RgbaColor.White, SungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null };
         var project = Project.Create("sample-reach", Composition.Create(640, 360, Core.Time.FrameRate.Fps30, outputDurationUs: 5_000_000),
             LyricsDocument.Create([LyricLine.Create("line", "AB", new(0, 5_000_000), TimingStatus.Confirmed,
-                [LyricToken.Create("token", "AB", new(0, 4_000_000), TimingStatus.Confirmed)])]), lyricStyle: style)
+                [LyricToken.Create("token", "AB", new(0, 4_000_000), TimingStatus.Confirmed)])]), styleOverride: LyricStyleOverride.FromStyle(style))
             with { Effects = new([contents], []) };
         var snapshot = ProjectSnapshot.FromProject(project);
         var target = new RenderTarget { PixelWidth = 640, PixelHeight = 360 };

@@ -1,6 +1,8 @@
 # 当前后端 HTTP API
 
-更新：2026-11-15。当前 **0.113.0／HTTP协议1／合同1.54.0**。1.54.0 新增前奏提示组图形／自定义静态内联 SVG 与闪烁渐进擦除动画命令 `orchestration.setCountdownPresentation`、`countdownSequence` 读模型 `shape`/`animation` 字段及 `orchestration.setLeadInAttachment` 的 `CueTargetAboveStart` 模式；继续保持 M14 SDK v1 移除与版本收敛（效果包、作者源码检查、编译、预览、验证与导出仅准入 SDK v2：`packageVersion=3`、`shaderProfile="skia-ganesh-3.119.4-v2"`）。合同为115路径／128方法／672 schemas、3995个合成例（2879反例）；精确源码基线和文件指纹见重新冻结的[执行合同](../../web/api-contract.md)与manifest。保留 1.52.1 的失效预设应用筛选与布局参考测量修复、1.52.0 的真实源材质失败安全结构与默认256张表面／512MiB预算，SDK2连续／Burst粒子及晚期画布图元见§26。静态外辉光继续贯通四层样式、模板、文字标记、Worker快照与颜色捕获，语义见§6.11和[辉光参考](../style-reference/glow.md)。既有作者工作流、浏览器预览与桌面GPU流保持；匹配发布、HTTP、浏览器及导出证据分别登记，历史证据保留原归属。
+当前冻结版本为 **0.123.0／HTTP协议1／合同1.73.0**。演唱者、样式表达式及工坊试样见[§30](#30-演唱者和样式表达式合同1710)，完整面见[冻结清单](../../web/api-index.md)。
+
+历史记录（2026-11-15）。当时为 **0.113.0／HTTP协议1／合同1.54.0**。1.54.0 新增前奏提示组图形／自定义静态内联 SVG 与闪烁渐进擦除动画命令 `orchestration.setCountdownPresentation`、`countdownSequence` 读模型 `shape`/`animation` 字段及 `orchestration.setLeadInAttachment` 的 `CueTargetAboveStart` 模式；继续保持 M14 SDK v1 移除与版本收敛（效果包、作者源码检查、编译、预览、验证与导出仅准入 SDK v2：`packageVersion=3`、`shaderProfile="skia-ganesh-3.119.4-v2"`）。合同为115路径／128方法／672 schemas、3995个合成例（2879反例）；精确源码基线和文件指纹见重新冻结的[执行合同](../../web/api-contract.md)与manifest。保留 1.52.1 的失效预设应用筛选与布局参考测量修复、1.52.0 的真实源材质失败安全结构与默认256张表面／512MiB预算，SDK2连续／Burst粒子及晚期画布图元见§26。静态外辉光继续贯通四层样式、模板、文字标记、Worker快照与颜色捕获，语义见§6.11和[辉光参考](../style-reference/glow.md)。既有作者工作流、浏览器预览与桌面GPU流保持；匹配发布、HTTP、浏览器及导出证据分别登记，历史证据保留原归属。
 
 历史1.44.0的HTTP DTO结构沿用1.43.0，当时固定112路径／125方法／597 schemas、3434 examples（2548反例），以匹配生成物和合同校验报告为准。公开 `renderBackend` 严格为 `cpu|gpu`，GPU实际API为Vulkan；创建/任务省略或null使用启动默认，已有预览更新省略或null保留当前选择，候选测量省略沿候选固定选择。各渲染任务在准入时固定选择，预览/帧/事件、job input、验证/导出报告及测量响应回显；历史缺失值表示未知。设备可用性不等同于业务渲染成功，202只表示接受，GPU失败不回落CPU。合同静态门禁、本机硬件、HTTP、浏览器、跨平台及性能分别验收。
 
@@ -1682,6 +1684,8 @@ Host在工程Writer内捕获owner、注册session对象、精确revision及资�
 
 ### 24.1 完整定义读取与保存
 
+合同 1.73.0 的 `GET preset-applications/{applicationId}/snapshot?expectedRevision=...` 返回工程内固定的完整模板定义，包引用绑定当前工程会话与修订。另存选区时，用同一修订的 `resolved-style.definition`、固定快照配方及 `recipes` 的有效启停与参数构造新模板。
+
 `GET /api/v1/template-libraries/{id}/templates/detail?expectedRevision=...&templateId=...&definitionFormat=full` 返回 `definitionFormat:"full"`、`definitionAvailability:"fullAvailable"` 与完整 `FullTemplateDefinitionDto`。只允许精确字符串full；省略格式保留§13.1旧静态wire。full定义包含 `name/kind/style/properties/effectRecipes/packages`：完整style包括所有未选字段；填充/描边材质保留solid、gradient或package的 `packageId/revision/exportId/parametersJson`。所有配方按请求顺序保留 `recipeId/name/target/packageId/revision/exportId/parametersJson/overlayLayer/enabled/readScope/branchInput/fixedSeed/configurationId`。`parametersJson` 是对象JSON的字符串，保留Int64和原数值token精度；`fixedSeed` 是UInt64十进制字符串或显式null。branchInput/configurationId可空字段也显式写出。客户端编辑参数时须用无损整数处理或保留原字符串，不能先转为JavaScript Number再保存。
 
 `command:{type:"create",definitionFormat:"full",definition:{...}}` 和 `replace` 同样选择完整分支；replace另带 `templateId`。省略format继续使用原严格静态parser，不能借未选字段写入包材质。full允许原 `StyleTemplate.Create` 支持的Line/Token/Composite，支持纯配方且 `properties:[]`；至少一属性或配方、材质及配方参数、目标/读取范围、闭包精确性继续由原领域工厂验证，不增加静态种类限定。格式/成员形状错误（包括definition:null、配方或包数组中的null）为400；领域定义无效为422，失败保留原库。
@@ -2109,3 +2113,25 @@ lines 256、cursors 64、每实例出生点 256、effects 64、每效果源行 6
 桌面已知预算失败在真实排空后停止预览并保留应用。GPU 完成未知时隔离故障预览、由 Host 终止所属 Worker，
 不伪造排空或释放 ACK；该 Electron 会话保留未知引用并禁用再次 GPU 接入，用户仍可编辑保存，重启后恢复 GPU 预览。
 内部故障隔离接缝沿用桌面 consumer secret、host 与精确流代次校验，不是浏览器公共 API。
+
+## 30. 演唱者和样式表达式（合同1.71.0）
+
+### 30.1 演唱者表与歌词标注
+
+`GET /api/v1/project-sessions/{id}/performers` 使用会话所有者的访问凭证。查询只接受一个 `expectedRevision`，使用非负十进制 Int64 字符串。缺失、重复、额外参数和非法修订返回 400，修订不符返回 409。读取预算为 1 MiB 或 20000 项。响应的 `revision` 使用 JSON Int64 number，`performers` 按表中顺序输出 `id`、`name` 和四分量 RGBA `color`。工程摘要的 `performerCount` 总是返回。
+
+四条 `performers.*` 与 `lyrics.setPerformers` 使用工程命令回执及精确修订。新增时可省略 `id` 由服务生成。名称去掉首尾空白，输入最多 64 个 UTF-16 代码单元，身份最多 128 个。更新至少提供名称或颜色，重排提供全部身份的精确排列，删除保留已有歌词标注。演唱者表最多 64 项。
+
+标注每次接受 1～1000 个唯一目标。 `branch` 提供 `branchId`，`line` 追加 `lineId`，`token` 再追加 `tokenId`。 `inherit` 和 `clear` 省略 `performerIds`，其余四种模式提供 1～64 个身份，有重复时按首次出现的顺序去重。增删或切换以提交前同一快照对所有目标解析继承值。实际修改整体进入一次历史。分支、行、词元读模型的 `performerIds` 缺失时取继承值，`[]` 覆写为空，非空数组保留标注顺序及已删除身份。
+
+### 30.2 样式读写与权威求值
+
+`style` 保留局部源码和静态层级的原始值。材质 `expression` 提供 `expression` 字符串。渐变提供 `stopsExpression` 时可以省略 `stops` 或传空数组，读取时输出空数组。阴影、辉光和扫字高亮保留静态 `color` 并可提供 `colorExpression`。源码限 2048 个 UTF-16 代码单元。
+
+`styles.patch` 与 `styles.restore` 支持 54 条 wire 路径，新增项为未唱／已唱阴影、未唱／已唱辉光与扫字高亮的 `colorExpression`。对应的 `color` 和 `colorExpression` 共享一个持久属性，同批只允许一条。Patch 可用 `value: null` 清除颜色表达式，restore 移除选中属性的本层覆写。模板的 `properties`、固定预设属性和 `resolved-style.sources` 使用 49 个持久属性。`resolved-style` 返回 `hasExpressions`、按当前上下文过滤并排序的 `effectivePerformers` 和已经求值的样式。合同 1.72.0 新增用于编辑与保存模板的完整未求值 `definition`。`evaluationDiagnostics` 总是返回数组，每项包含 `propertyPath`、`code`、`message`。演唱者标注变化导致求值失败时读取仍返回 200，只有失败槽使用静态回退值。含表达式的 `styles.patch` 在当前实际目标及其歌词成员上检查新引入的求值错误，失败时返回 422 并保留原修订。已有错误可逐项修改或恢复继承。
+
+`POST /api/v1/style-expressions/evaluate` 接收 `source`、`expectedResult`（`color` 或 `stops`）和可选 `scenarios`。省略或传 null 时采用无、单、双、三人的预设情境。传空数组时求值结果为空。请求体最多 32 KiB，最多 8 个情境，每个最多 16 个 RGBA 颜色。非法请求返回 400，预算超出返回 413，非 JSON 返回 415。表达式解析、类型和求值结果以 200 返回。源码错误填根级 `diagnostics`，情境错误填该项的 `diagnostics`。诊断包含 `code`、`message`、以 UTF-16 代码单元计的 `offset` 和 `length`。色标求值成功时返回 `stops`，可折叠成纯色时还返回 `color` 并设 `foldedToSolid: true`。
+
+### 30.3 工坊与模板归档
+
+`TemplatePreviewSessionRequest` 和 GPU 流的 `templateSource` 可传相同的 `simulatedPerformers`。 `none`、`solo`、`duet`、`trio` 的显式颜色列表分别为 0、1、2、3 项。 `custom` 支持 1～16 项。省略列表或传 null 时使用模式对应的预设，`custom` 默认使用三人配色。 `default-v1` 仅支持无演唱者。模板归档预检遇到 schemaVersion 不匹配时返回 422，`code=commandRejected`、`failureCode=TemplateVersionMismatch`、`field=schemaVersion`，消息包含实际版本和预期版本。

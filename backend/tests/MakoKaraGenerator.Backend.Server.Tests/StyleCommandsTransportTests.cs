@@ -15,6 +15,40 @@ namespace MakoKaraGenerator.Backend.Server.Tests;
 public sealed class StyleCommandsTransportTests : PreviewTransportTestBase
 {
     [Fact]
+    public async Task HTTP默认节点物化与片段覆写遵循真实路径且保留行查询()
+    {
+        await using var f = await Fixture.Create();
+        string path = $"/api/v1/project-sessions/{f.Project.ProjectSessionId}";
+        var workspace = (ProjectWorkspace)typeof(ProjectSession).GetProperty("Workspace", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(f.Project)!;
+        workspace.Replace(workspace.Project with { LyricPresentation = LyricPresentationDefinition.Empty });
+        string nodeId = LyricSceneIds.Regular("primary");
+        string lineId = workspace.Project.Lyrics.AllLines.First().Id;
+        string nodeQuery = "targetKind=node&nodeId=" + Uri.EscapeDataString(nodeId);
+        using var patch = await PostRawEditing(f, "0", $$"""{"type":"styles.patch","targets":[{"kind":"node","nodeId":"{{nodeId}}"}],"changes":[{"property":"opacity","value":0.4}]}""");
+        Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
+        Assert.NotNull(workspace.Project.LyricPresentation.FindNode(nodeId)?.StyleOverride);
+        var node = await f.Http.GetFromJsonAsync<ProjectStyleResponse>(path + "/style?expectedRevision=1&" + nodeQuery, Json);
+        Assert.Single(node!.Local);
+        using var create = await PostRawEditing(f, "1", $$"""{"type":"orchestration.createClip","branchId":"primary","clipId":"clip","lineIds":["{{lineId}}"],"containerId":"{{nodeId}}"}""");
+        Assert.Equal(HttpStatusCode.OK, create.StatusCode);
+        const string clipQuery = "targetKind=clip&branchId=primary&clipId=clip";
+        var inherited = await f.Http.GetFromJsonAsync<ProjectResolvedStyleResponse>(path + "/resolved-style?expectedRevision=2&" + clipQuery, Json);
+        Assert.Equal(.4f, inherited!.Style.Opacity);
+        Assert.Equal($"lyricPresentation.nodes.{nodeId}.styleOverride", inherited.Sources.Single(s => s.Property == "opacity").SourcePath);
+        using var clip = await PostRawEditing(f, "2", """{"type":"styles.patch","targets":[{"kind":"clip","branchId":"primary","clipId":"clip"}],"changes":[{"property":"opacity","value":0.6}]}""");
+        Assert.Equal(HttpStatusCode.OK, clip.StatusCode);
+        var line = await f.Http.GetFromJsonAsync<ProjectResolvedStyleResponse>(path + "/resolved-style?expectedRevision=3&branchId=primary&lineId=" + Uri.EscapeDataString(lineId), Json);
+        Assert.Equal(.6f, line!.Style.Opacity);
+        using var restore = await PostRawEditing(f, "3", """{"type":"styles.restore","targets":[{"kind":"clip","branchId":"primary","clipId":"clip"}],"properties":["opacity"]}""");
+        Assert.Equal(HttpStatusCode.OK, restore.StatusCode);
+        var read = await f.Http.GetFromJsonAsync<ProjectStyleResponse>(path + "/style?expectedRevision=4&" + clipQuery, Json);
+        Assert.Empty(read!.Local);
+        Assert.Equal(.4f, read.StaticHierarchy.Opacity);
+        using var mixed = await f.Http.GetAsync(path + "/resolved-style?expectedRevision=4&" + clipQuery + "&lineId=x");
+        Assert.Equal(HttpStatusCode.BadRequest, mixed.StatusCode);
+    }
+
+    [Fact]
     public async Task HTTP辉光叶值显式关闭和继承可往返()
     {
         await using var f = await Fixture.Create();
@@ -246,7 +280,7 @@ public sealed class StyleCommandsTransportTests : PreviewTransportTestBase
     {
         await using var f = await Fixture.Create();
         var workspace = (ProjectWorkspace)typeof(ProjectSession).GetProperty("Workspace", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(f.Project)!;
-        workspace.Replace(workspace.Project with { LyricStyle = workspace.Project.LyricStyle with { FontSizePx = 0 } });
+        workspace.Replace(workspace.Project with { StyleOverride = (workspace.Project.StyleOverride ?? LyricStyleOverride.Empty) with { FontSizePx = 0 } });
         string path = $"/api/v1/project-sessions/{f.Project.ProjectSessionId}/style?expectedRevision=0&";
         using var invalid = await f.Http.GetAsync(path + "kind=project"); Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
         var detail = (await invalid.Content.ReadFromJsonAsync<BackendErrorResponse>(Json))!; Assert.Equal(BackendErrorCode.CommandRejected, detail.Code); Assert.Equal("InvalidValue", detail.FailureCode); Assert.Equal("style", detail.Field);

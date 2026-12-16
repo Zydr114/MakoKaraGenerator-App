@@ -365,6 +365,11 @@ export class TemplateLibraryStore {
     }
   }
 
+  /** 从外观页新建个人模板，保留样式库中正在编辑的草稿与选择。 */
+  async create(definition: FullTemplateDefinition): Promise<boolean> {
+    return !!await this.command({ type: 'create', definitionFormat: 'full', definition }, '另存模板失败');
+  }
+
   /** 服务端复制到个人库（来源库按读到的修订固定），成功后选中新模板并返回它的 ID。 */
   async copy(sourceLibraryId: TemplateLibraryId, templateId: string, name: string): Promise<string | undefined> {
     const source = this.state[sourceLibraryId];

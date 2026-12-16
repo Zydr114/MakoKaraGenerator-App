@@ -92,8 +92,7 @@ public sealed class ExportedFrameTests : IDisposable
             [LyricLine.Create("translated", "TRANSLATED") with { PrimaryLineId = "second" }], timingMode: LyricBranchTimingMode.FollowPrimary) with
         { StyleOverride = new() { FontSizePx = 12 } };
         var project = Project.Create("场景成片", Composition.Create(Width, Height, FrameRate.Fps30, RgbaColor.Parse("#0000FF"), 1_000_000),
-            lyrics with { Branches = [primary, translated] }, lyricStyle: LyricStyle.Default with
-            { FontSizePx = 24, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White }) with
+            lyrics with { Branches = [primary, translated] }, styleOverride: new() { FontSizePx = 24, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White }) with
         { LyricPresentation = LyricPresentationDefinition.FromBranches([new() { BranchId = primary.Id,
             SlotSequenceProfile = SlotSequenceAnimationProfile.Default },
             new() { BranchId = translated.Id, DefaultPlacement = ScenePlacement.Create(new(.5, .86)), SafeArea = NormalizedSafeArea.Translation }]) };
@@ -126,7 +125,7 @@ public sealed class ExportedFrameTests : IDisposable
     {
         var original = ExclusiveDisplayFixture.Create();
         var project = original with { Composition = original.Composition with { CanvasWidth = Width, CanvasHeight = Height },
-            LyricStyle = original.LyricStyle with { FontSizePx = 22 } };
+            StyleOverride = (original.StyleOverride ?? LyricStyleOverride.Empty) with { FontSizePx = 22 } };
         using SkiaRenderPipeline pipeline = new();
         var exporter = new VideoExporter(pipeline, new FfmpegMediaProbe(), new FfmpegMediaEncoder());
         string output = Path.Combine(_directory.Path, "exclusive.mp4");
@@ -159,7 +158,7 @@ public sealed class ExportedFrameTests : IDisposable
     {
         var original = GeneralDisplayFixture.Create();
         var project = original with { Composition = original.Composition with { CanvasWidth = Width,CanvasHeight = Height },
-            LyricStyle = original.LyricStyle with { FontSizePx = 22 } };
+            StyleOverride = (original.StyleOverride ?? LyricStyleOverride.Empty) with { FontSizePx = 22 } };
         using SkiaRenderPipeline pipeline = new();
         var exporter = new VideoExporter(pipeline,new FfmpegMediaProbe(),new FfmpegMediaEncoder());
         string output = Path.Combine(_directory.Path,"generic.mp4");
@@ -201,7 +200,7 @@ public sealed class ExportedFrameTests : IDisposable
         var tree=original.LyricPresentation;
         var project=original with { Lyrics=lyrics,Composition=original.Composition with
             { CanvasWidth=Width,CanvasHeight=Height,FrameRate=new(fps,1),OutputDurationUs=5_700_000 },
-            LyricStyle=original.LyricStyle with { FontSizePx=22 },LyricPresentation=tree with
+            StyleOverride = (original.StyleOverride ?? LyricStyleOverride.Empty) with { FontSizePx=22 },LyricPresentation=tree with
             {
                 Programs = [.. tree.Programs.Select(program => program with
                 { LeadIns = [.. program.LeadIns.Select(cue => cue with { DurationUs = cue.DurationUs / 10 })] })],

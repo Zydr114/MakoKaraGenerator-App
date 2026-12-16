@@ -12,7 +12,7 @@ import { FormDialog } from '../ui/FormDialog';
 import { ProgressBar } from '../ui/indicators';
 import { Note } from '../workspace/panel';
 import { useObservable } from '../ui/hooks';
-import { AVAILABILITY_TEXT, MAX_TRANSFER_TEMPLATES, PreflightGoneError, TRANSFER_FILE_NAME } from './template-transfers';
+import { AVAILABILITY_TEXT, MAX_TRANSFER_TEMPLATES, PreflightGoneError, templateVersionMessage, TRANSFER_FILE_NAME } from './template-transfers';
 import { KIND_TEXT, type TemplateLibraryStore } from './template-library-store';
 
 const LIBRARY_OPTIONS: ReadonlyArray<{ value: TemplateLibraryId; label: string }> = [
@@ -177,7 +177,7 @@ export function ImportTemplatesDialog(props: {
     try {
       setPreflight(await templateTransfers.preflight(next));
     } catch (error) {
-      setMessage(`不能导入 ${next.name}：${errorText(error)}`);
+      setMessage(`不能导入 ${next.name}：${templateVersionMessage(error) ?? errorText(error)}`);
     } finally {
       setBusy(false);
     }
@@ -202,8 +202,8 @@ export function ImportTemplatesDialog(props: {
         await store.load();
         setMessage('“我的”模板库已被修改，已重新读取。请再点一次“导入”。');
       } else {
-        setMessage(errorText(error));
-        if (error instanceof PreflightGoneError) setPreflight(null);
+        setMessage(templateVersionMessage(error) ?? errorText(error));
+        if (error instanceof PreflightGoneError || templateVersionMessage(error)) setPreflight(null);
       }
     } finally {
       setBusy(false);

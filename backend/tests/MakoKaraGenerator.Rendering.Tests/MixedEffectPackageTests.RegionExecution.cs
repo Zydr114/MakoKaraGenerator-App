@@ -10,14 +10,14 @@ public sealed class MixedEffectPackageRegionExecutionTests : MixedEffectPackageT
 {
     private static (RenderRequest Request, SceneCaptureTarget Target) RegionRequest(SkiaRenderPipeline renderer, int density = 1, bool splitStroke = false)
     {
-        var snapshot = Snapshot() with { LyricStyle = Snapshot().LyricStyle with { Stroke = StrokeSpec.Create(RgbaColor.White, 4) } };
+        var snapshot = Snapshot() with { StyleOverride = LyricStyleOverride.FromStyle(Snapshot().LyricStyle with { Stroke = StrokeSpec.Create(RgbaColor.White, 4) }) };
         if (splitStroke)
         {
             // Force the whole stroke and its two material sides to use the same extended wipe clip.
             // Only the color differs, so the underlying stroke geometry is identical.
             var style = snapshot.LyricStyle;
-            snapshot = snapshot with { LyricStyle = style with { Sung = style.Sung with
-                { Strokes = Followable.Set(StrokeLayers.FromStroke(StrokeSpec.Create(new(128, 128, 128), 4))) } } };
+            snapshot = snapshot with { StyleOverride = LyricStyleOverride.FromStyle(style with { Sung = style.Sung with
+                { Strokes = Followable.Set(StrokeLayers.FromStroke(StrokeSpec.Create(new(128, 128, 128), 4))) } }) };
         }
         var scene = renderer.GetSceneFrame(snapshot, 1_000_000); var target = Assert.Single(scene.TokenGeometries).WithRuby;
         var output = new RenderTarget { PixelWidth = 640 * density, PixelHeight = 360 * density };

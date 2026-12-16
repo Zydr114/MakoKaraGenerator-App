@@ -443,7 +443,7 @@ export class OrchestrationStore {
     const resolved = lineId && this.session.supports('project-sessions.resolved-style.read')
       ? await this.client.projects.resolvedStyle(sessionId, revision, { branchId, lineId }).catch(() => undefined)
       : undefined;
-    const style = resolved?.style ?? (this.session.supports('project-sessions.style.read')
+    const style = resolved?.definition ?? (this.session.supports('project-sessions.style.read')
       ? (await this.client.projects.style(sessionId, lineId ? { kind: 'line', branchId, lineId } : { kind: 'branch', branchId }, revision)).staticHierarchy
       : undefined);
     if (!style) throw new Error('无法读取当前歌词的配色。');

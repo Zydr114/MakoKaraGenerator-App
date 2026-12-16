@@ -267,8 +267,16 @@ type struct MakoKaraGenerator.Scripting.ClipId : System.IEquatable<MakoKaraGener
   property System.String Value { get; }
 type struct MakoKaraGenerator.Scripting.ColorRgba : System.IEquatable<MakoKaraGenerator.Scripting.ColorRgba>
   ctor (System.Double red, System.Double green, System.Double blue, System.Double alpha)
+  method MakoKaraGenerator.Scripting.ColorRgba AdjustChroma(System.Double delta)
+  method MakoKaraGenerator.Scripting.ColorRgba AdjustLightness(System.Double delta)
+  method MakoKaraGenerator.Scripting.ColorRgba ContrastColor(MakoKaraGenerator.Scripting.ColorRgba dark, MakoKaraGenerator.Scripting.ColorRgba light)
   method MakoKaraGenerator.Scripting.ColorRgba MultiplyRgb(System.Double factor)
+  method MakoKaraGenerator.Scripting.ColorRgba ScaleAlpha(System.Double factor)
+  method MakoKaraGenerator.Scripting.ColorRgba ShiftHue(System.Double degrees)
+  method MakoKaraGenerator.Scripting.ColorRgba WithAlpha(System.Double alpha)
   method System.Boolean Equals(MakoKaraGenerator.Scripting.ColorRgba other)
+  method static MakoKaraGenerator.Scripting.ColorRgba Lerp(MakoKaraGenerator.Scripting.ColorRgba a, MakoKaraGenerator.Scripting.ColorRgba b, System.Double t)
+  method static MakoKaraGenerator.Scripting.ColorRgba MixOklch(MakoKaraGenerator.Scripting.ColorRgba a, MakoKaraGenerator.Scripting.ColorRgba b, System.Double t)
   method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.ColorRgba left, MakoKaraGenerator.Scripting.ColorRgba right)
   method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.ColorRgba left, MakoKaraGenerator.Scripting.ColorRgba right)
   method virtual System.Boolean Equals(System.Object obj)
@@ -278,16 +286,35 @@ type struct MakoKaraGenerator.Scripting.ColorRgba : System.IEquatable<MakoKaraGe
   property System.Double Blue { get; }
   property System.Double Green { get; }
   property System.Double Red { get; }
+  property static MakoKaraGenerator.Scripting.ColorRgba Black { get; }
+  property static MakoKaraGenerator.Scripting.ColorRgba Transparent { get; }
+  property static MakoKaraGenerator.Scripting.ColorRgba White { get; }
 type sealed class MakoKaraGenerator.Scripting.ContentCatalog
   ctor (System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceBranch> branches, System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceLine> lines, System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceToken> tokens, System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceRuby> ruby)
+  ctor (System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceBranch> branches, System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceLine> lines, System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceToken> tokens, System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceRuby> ruby, System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourcePerformer> performers)
   method MakoKaraGenerator.Scripting.SourceBranch GetBranch(MakoKaraGenerator.Scripting.BranchId id)
   method MakoKaraGenerator.Scripting.SourceLine GetLine(MakoKaraGenerator.Scripting.LineId id)
+  method MakoKaraGenerator.Scripting.SourcePerformer GetPerformer(MakoKaraGenerator.Scripting.PerformerId id)
   method MakoKaraGenerator.Scripting.SourceRuby GetRuby(MakoKaraGenerator.Scripting.RubyId id)
   method MakoKaraGenerator.Scripting.SourceToken GetToken(MakoKaraGenerator.Scripting.TokenId id)
+  method System.Boolean HasPerformer(MakoKaraGenerator.Scripting.LineId lineId, MakoKaraGenerator.Scripting.PerformerId performerId)
+  method System.Boolean HasPerformer(MakoKaraGenerator.Scripting.TokenId tokenId, MakoKaraGenerator.Scripting.PerformerId performerId)
+  method System.Boolean SamePerformers(MakoKaraGenerator.Scripting.LineId a, MakoKaraGenerator.Scripting.LineId b)
+  method System.Boolean SamePerformers(MakoKaraGenerator.Scripting.TokenId a, MakoKaraGenerator.Scripting.TokenId b)
+  method System.Boolean TryGetPerformer(MakoKaraGenerator.Scripting.PerformerId id, out MakoKaraGenerator.Scripting.SourcePerformer? performer)
   method System.Boolean TryGetToken(MakoKaraGenerator.Scripting.TokenId id, out MakoKaraGenerator.Scripting.SourceToken? token)
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.ColorRgba> GetPerformerColors(MakoKaraGenerator.Scripting.BranchId id)
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.ColorRgba> GetPerformerColors(MakoKaraGenerator.Scripting.LineId id)
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.ColorRgba> GetPerformerColors(MakoKaraGenerator.Scripting.TokenId id)
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.LineId> FindLinesByPerformer(MakoKaraGenerator.Scripting.PerformerId id)
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.PerformerId> GetPerformerIds(MakoKaraGenerator.Scripting.BranchId id)
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.PerformerId> GetPerformerIds(MakoKaraGenerator.Scripting.LineId id)
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.PerformerId> GetPerformerIds(MakoKaraGenerator.Scripting.TokenId id)
   method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceToken> FindTokens(System.String text, System.StringComparison comparison = 4)
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.TokenId> FindTokensByPerformer(MakoKaraGenerator.Scripting.PerformerId id)
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceBranch> Branches { get; }
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceLine> Lines { get; }
+  property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourcePerformer> Performers { get; }
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceRuby> Ruby { get; }
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.SourceToken> Tokens { get; }
 type struct MakoKaraGenerator.Scripting.CueId : System.IEquatable<MakoKaraGenerator.Scripting.CueId>
@@ -764,6 +791,8 @@ type sealed class MakoKaraGenerator.Scripting.GradientValue : System.IEquatable<
   method MakoKaraGenerator.Scripting.GradientValue <Clone>$()
   method System.Boolean Equals(MakoKaraGenerator.Scripting.GradientValue? other)
   method static MakoKaraGenerator.Scripting.GradientValue Bands(System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.ColorRgba> colors, System.Collections.Immutable.ImmutableArray<System.Double> boundaries, MakoKaraGenerator.Scripting.GradientKind kind = 0, System.Double angleDegrees = 0, MakoKaraGenerator.Scripting.GradientCoordinateSpace coordinateSpace = 1, System.Double centerX = 0.5, System.Double centerY = 0.5, System.Double radiusX = 0.5, System.Double radiusY = 0.5)
+  method static MakoKaraGenerator.Scripting.GradientValue HardStops(System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.ColorRgba> colors, MakoKaraGenerator.Scripting.GradientKind kind = 0, System.Double angleDegrees = 0, MakoKaraGenerator.Scripting.GradientCoordinateSpace coordinateSpace = 1, MakoKaraGenerator.Scripting.GradientColorSpace colorSpace = 0, MakoKaraGenerator.Scripting.GradientHuePath huePath = 0, System.Double centerX = 0.5, System.Double centerY = 0.5, System.Double radiusX = 0.5, System.Double radiusY = 0.5)
+  method static MakoKaraGenerator.Scripting.GradientValue SoftStops(System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.ColorRgba> colors, MakoKaraGenerator.Scripting.GradientKind kind = 0, System.Double angleDegrees = 0, MakoKaraGenerator.Scripting.GradientCoordinateSpace coordinateSpace = 1, MakoKaraGenerator.Scripting.GradientColorSpace colorSpace = 0, MakoKaraGenerator.Scripting.GradientHuePath huePath = 0, System.Double centerX = 0.5, System.Double centerY = 0.5, System.Double radiusX = 0.5, System.Double radiusY = 0.5)
   method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.GradientValue? left, MakoKaraGenerator.Scripting.GradientValue? right)
   method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.GradientValue? left, MakoKaraGenerator.Scripting.GradientValue? right)
   method virtual System.Boolean Equals(System.Object? obj)
@@ -1386,6 +1415,21 @@ type sealed class MakoKaraGenerator.Scripting.PerformanceSample : System.IEquata
   property System.Double? Progress { get; init; }
   property System.Int64? DurationUs { get; init; }
   property System.Int64? ElapsedUs { get; init; }
+type struct MakoKaraGenerator.Scripting.PerformerId : System.IEquatable<MakoKaraGenerator.Scripting.PerformerId>
+  ctor (System.String value)
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.PerformerId other)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.PerformerId left, MakoKaraGenerator.Scripting.PerformerId right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.PerformerId left, MakoKaraGenerator.Scripting.PerformerId right)
+  method virtual System.Boolean Equals(System.Object obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property System.Boolean IsValid { get; }
+  property System.String Value { get; }
+type static class MakoKaraGenerator.Scripting.PerformerPalette
+  method static MakoKaraGenerator.Scripting.ColorRgba Blend(System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.ColorRgba> colors, MakoKaraGenerator.Scripting.ColorRgba fallback)
+  method static MakoKaraGenerator.Scripting.ColorRgba Pick(System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.ColorRgba> colors, System.Int32 index, MakoKaraGenerator.Scripting.ColorRgba fallback)
+  method static MakoKaraGenerator.Scripting.ColorRgba PrimaryOr(System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.ColorRgba> colors, MakoKaraGenerator.Scripting.ColorRgba fallback)
+  method static MakoKaraGenerator.Scripting.ColorRgba Sample(System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.ColorRgba> colors, System.Double t, MakoKaraGenerator.Scripting.ColorRgba fallback)
 type sealed class MakoKaraGenerator.Scripting.PlaybackCursor : System.IEquatable<MakoKaraGenerator.Scripting.PlaybackCursor>
   ctor (MakoKaraGenerator.Scripting.CursorTrackId TrackId, MakoKaraGenerator.Scripting.CursorIdentity Identity, System.Int64 TimeUs, System.Double Progress, MakoKaraGenerator.Scripting.Point2 Position, MakoKaraGenerator.Scripting.Vector2 Direction, MakoKaraGenerator.Scripting.CursorAnchorMode AnchorMode)
   method MakoKaraGenerator.Scripting.PlaybackCursor <Clone>$()
@@ -1574,7 +1618,12 @@ type sealed class MakoKaraGenerator.Scripting.SourceBranch : System.IEquatable<M
   method virtual System.Int32 GetHashCode()
   method virtual System.String ToString()
   property MakoKaraGenerator.Scripting.BranchId Id { get; init; }
+  property System.Boolean HasExplicitPerformers { get; init; }
+  property System.Boolean HasPerformers { get; }
+  property System.Boolean IsChorus { get; }
+  property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.ColorRgba> PerformerColors { get; init; }
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.LineId> LineIds { get; init; }
+  property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.PerformerId> PerformerIds { get; init; }
   property System.Int32 SourceOrder { get; init; }
   property System.String Name { get; init; }
   property System.String Role { get; init; }
@@ -1685,6 +1734,11 @@ type sealed class MakoKaraGenerator.Scripting.SourceLine : System.IEquatable<Mak
   property MakoKaraGenerator.Scripting.LineId Id { get; init; }
   property MakoKaraGenerator.Scripting.SourceTimingStatus TimingStatus { get; init; }
   property MakoKaraGenerator.Scripting.TimeRange? TimeRange { get; init; }
+  property System.Boolean HasExplicitPerformers { get; init; }
+  property System.Boolean HasPerformers { get; }
+  property System.Boolean IsChorus { get; }
+  property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.ColorRgba> PerformerColors { get; init; }
+  property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.PerformerId> PerformerIds { get; init; }
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.RubyId> RubyIds { get; init; }
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.TokenId> TokenIds { get; init; }
   property System.Int32 SourceOrder { get; init; }
@@ -1708,6 +1762,20 @@ type sealed class MakoKaraGenerator.Scripting.SourceNode : System.IEquatable<Mak
   property MakoKaraGenerator.Scripting.SceneNodeKind Kind { get; init; }
   property MakoKaraGenerator.Scripting.Vector2 ReferenceRatio { get; init; }
   property System.Int32 Order { get; init; }
+type sealed class MakoKaraGenerator.Scripting.SourcePerformer : System.IEquatable<MakoKaraGenerator.Scripting.SourcePerformer>
+  ctor (MakoKaraGenerator.Scripting.PerformerId Id, System.String Name, MakoKaraGenerator.Scripting.ColorRgba Color, System.Int32 SourceOrder)
+  method MakoKaraGenerator.Scripting.SourcePerformer <Clone>$()
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.SourcePerformer? other)
+  method System.Void Deconstruct(out MakoKaraGenerator.Scripting.PerformerId Id, out System.String Name, out MakoKaraGenerator.Scripting.ColorRgba Color, out System.Int32 SourceOrder)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.SourcePerformer? left, MakoKaraGenerator.Scripting.SourcePerformer? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.SourcePerformer? left, MakoKaraGenerator.Scripting.SourcePerformer? right)
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.ColorRgba Color { get; init; }
+  property MakoKaraGenerator.Scripting.PerformerId Id { get; init; }
+  property System.Int32 SourceOrder { get; init; }
+  property System.String Name { get; init; }
 type sealed class MakoKaraGenerator.Scripting.SourceProgram : System.IEquatable<MakoKaraGenerator.Scripting.SourceProgram>
   ctor (MakoKaraGenerator.Scripting.ProgramId Id, MakoKaraGenerator.Scripting.BranchId BranchId, MakoKaraGenerator.Scripting.NodeId RootNodeId, MakoKaraGenerator.Scripting.NodeId DefaultNodeId)
   method MakoKaraGenerator.Scripting.SourceProgram <Clone>$()
@@ -1774,6 +1842,11 @@ type sealed class MakoKaraGenerator.Scripting.SourceToken : System.IEquatable<Ma
   property MakoKaraGenerator.Scripting.SourceTimingStatus TimingStatus { get; init; }
   property MakoKaraGenerator.Scripting.TimeRange? TimeRange { get; init; }
   property MakoKaraGenerator.Scripting.TokenId Id { get; init; }
+  property System.Boolean HasExplicitPerformers { get; init; }
+  property System.Boolean HasPerformers { get; }
+  property System.Boolean IsChorus { get; }
+  property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.ColorRgba> PerformerColors { get; init; }
+  property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.PerformerId> PerformerIds { get; init; }
   property System.Int32 SourceOrder { get; init; }
   property System.String Text { get; init; }
 type struct MakoKaraGenerator.Scripting.Sprite : System.IEquatable<MakoKaraGenerator.Scripting.Sprite>
@@ -2634,6 +2707,7 @@ type sealed class MakoKaraGenerator.Scripting.V2.TextClusterTransform : System.I
 type struct MakoKaraGenerator.Scripting.V2.TextFrame
   property MakoKaraGenerator.Scripting.AudioFeatures Audio { get; }
   property MakoKaraGenerator.Scripting.BaselineStyles Baseline { get; }
+  property MakoKaraGenerator.Scripting.ContentCatalog Content { get; }
   property MakoKaraGenerator.Scripting.DeterministicRandom Random { get; }
   property MakoKaraGenerator.Scripting.EffectBinding Binding { get; }
   property MakoKaraGenerator.Scripting.FramePresentations Presentations { get; }
@@ -3097,6 +3171,7 @@ type sealed class MakoKaraGenerator.Scripting.V2.TimelineSelector : System.IEqua
   property System.String? SourceText { get; }
 type struct MakoKaraGenerator.Scripting.V2.VisualFrame
   property MakoKaraGenerator.Scripting.AudioFeatures Audio { get; }
+  property MakoKaraGenerator.Scripting.ContentCatalog Content { get; }
   property MakoKaraGenerator.Scripting.DeterministicRandom Random { get; }
   property MakoKaraGenerator.Scripting.EffectBinding Binding { get; }
   property MakoKaraGenerator.Scripting.FinalSceneGeometry FinalGeometry { get; }

@@ -217,7 +217,7 @@ public sealed class WorkerPackageSessionIntegrationTests(ITestOutputHelper outpu
                     if (kind == "material")
                     {
                         PreparedMaterialOwner.Source owner = Assert.IsType<PreparedMaterialOwner.Source>(d.Owner);
-                        Assert.True(owner.Reference.Path is "lyricStyle.unsung.fill" or "lyricStyle.sung.fill", owner.Reference.Path);
+                        Assert.True(owner.Reference.Path is "styleOverride.unsung.fill" or "styleOverride.sung.fill", owner.Reference.Path);
                         Assert.Equal("fill", owner.Reference.Region);
                         Assert.Equal(new MaterialSpec.PackageMaterial(source.Effects.Packages[0].PackageId,
                             source.Effects.Packages[0].Revision, "ink", EffectParameterOverrides.Parse("{\"amount\":0.3}")), owner.Reference.Material);

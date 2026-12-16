@@ -22,8 +22,30 @@ public enum LyricStyleSource
 /// </remarks>
 public sealed record LyricStyleOverride
 {
+    /// <summary>是否含有待求值的颜色或色标。</summary>
+    public bool ContainsExpressions => Unsung?.Fill.Value?.Material.Value?.ContainsExpressions == true
+        || Sung?.Fill.Value?.Material.Value?.ContainsExpressions == true
+        || Unsung?.Strokes?.ContainsExpressions == true || Sung?.Strokes.Value.Value?.ContainsExpressions == true
+        || Unsung?.Shadow.Value?.ContainsExpressions == true || Sung?.Shadow.Value.Value?.ContainsExpressions == true
+        || Unsung?.Glow.Value?.ColorExpression.Value is not null || Sung?.Glow.Value.Value?.ColorExpression.Value is not null
+        || Wipe?.Highlight.Value?.ColorExpression.Value is not null;
+
     /// <summary>空覆盖。</summary>
     public static LyricStyleOverride Empty { get; } = new();
+    /// <summary>显式固定整份样式的全部属性。</summary>
+    public static LyricStyleOverride FromStyle(LyricStyle style) =>
+        StyleBatchEditor.CopyProperties(Empty, style, LyricStylePropertyExtensions.All);
+
+    /// <summary>移除已恢复继承的空子对象，保证按值比较和持久化一致。</summary>
+    public LyricStyleOverride Normalize() => this with
+    {
+        Typography = Typography is { IsEmpty: true } ? null : Typography,
+        Ruby = Ruby is { IsEmpty: true } ? null : Ruby,
+        Unsung = Unsung is { IsEmpty: true } ? null : Unsung,
+        Sung = Sung is { IsEmpty: true } ? null : Sung,
+        Wipe = Wipe is { IsEmpty: true } ? null : Wipe,
+    };
+
     /// <summary>字体部分覆盖。</summary>
     public TypographySpecOverride? Typography { get; init; }
     /// <summary>注音布局部分覆盖。</summary>

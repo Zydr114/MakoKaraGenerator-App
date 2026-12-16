@@ -55,14 +55,16 @@ internal static class SnapshotPresetApplicationsSourceCodec
             if (snapshot.Name != template.Name) throw Invalid();
             return new PresetApplication(item.Id, item.Target.ToBinding(), snapshot,
                 item.Identities.Select(value => (value.Deserialize<IdentitySource>(options) ?? throw Invalid()).ToDomain()),
-                item.BranchInputs, item.Enabled);
+                item.BranchInputs, item.Enabled, item.RecipeOverrides.ToDictionary(pair => pair.Key,
+                    pair => new PresetRecipeOverride(pair.Value.Enabled, pair.Value.Parameters is { } parameters
+                        ? EffectParameterOverrides.Parse(parameters.GetRawText()) : null), StringComparer.Ordinal));
         }));
     }
 
     private static ApplicationsSource Capture(PresetApplications applications, JsonSerializerOptions options, ProjectEffects? effects)
     {
         RequireMembers(typeof(PresetApplications), ["Items"]);
-        RequireMembers(typeof(PresetApplication), ["Id", "Target", "Snapshot", "Identities", "BranchInputs", "Enabled"]);
+        RequireMembers(typeof(PresetApplication), ["Id", "Target", "Snapshot", "Identities", "BranchInputs", "Enabled", "RecipeOverrides"]);
         RequireMembers(typeof(StyleTemplate), ["Id", "Name", "Kind", "Style", "Properties", "EffectRecipes", "Packages"]);
         RequireMembers(typeof(ProjectEffectBinding), ["Kind", "Id", "Ids", "IncludeDescendants"]);
         if (applications.Items.IsEmpty) throw Invalid();
@@ -85,6 +87,8 @@ internal static class SnapshotPresetApplicationsSourceCodec
                     [.. snapshot.EffectRecipes.Select(recipe => JsonSerializer.SerializeToElement(RecipeSource.From(recipe), options))],
                     [.. snapshot.Packages.Select(package => JsonSerializer.SerializeToElement(new PackageReference(package.PackageId, package.Revision), options))]),
                 item.BranchInputs.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+                item.RecipeOverrides.ToDictionary(pair => pair.Key, pair => new RecipeOverrideSource(pair.Value.Enabled,
+                    pair.Value.Parameters is { } parameters ? ParametersElement(parameters) : null), StringComparer.Ordinal),
                 [.. item.Identities.Select(identity => JsonSerializer.SerializeToElement(new IdentitySource(identity.RecipeId,
                     BindingSource.FromBinding(identity.Binding), identity.InstanceId, identity.Seed, identity.Enabled), options))]);
         })]);
@@ -92,7 +96,8 @@ internal static class SnapshotPresetApplicationsSourceCodec
 
     private sealed record ApplicationsSource(int ContractVersion, int TemplateSchemaVersion, ApplicationSource[] Items);
     private sealed record ApplicationSource(string Id, bool Enabled, BindingSource Target, TemplateSource Snapshot,
-        Dictionary<string, string> BranchInputs, JsonElement[] Identities);
+        Dictionary<string, string> BranchInputs, Dictionary<string, RecipeOverrideSource> RecipeOverrides, JsonElement[] Identities);
+    private sealed record RecipeOverrideSource(bool? Enabled, JsonElement? Parameters);
     private sealed record TemplateSource(string Id, string Name, string Kind, LyricStyle Style, string[] Properties,
         JsonElement[] EffectRecipes, JsonElement[] Packages);
     private sealed record PackageReference(string PackageId, string Revision);
@@ -107,9 +112,9 @@ internal static class SnapshotPresetApplicationsSourceCodec
             value.OverlayLayer, value.Enabled, value.ReadScope, value.BranchInput, value.FixedSeed, value.ConfigurationId);
         internal TemplateEffectRecipe ToDomain() => new(RecipeId, Name, Target, PackageId, Revision, ExportId,
             EffectParameterOverrides.Parse(Parameters.GetRawText()), OverlayLayer, Enabled, ReadScope, BranchInput, FixedSeed, ConfigurationId);
-        private static JsonElement ParametersElement(EffectParameterOverrides parameters)
-        { using var document = JsonDocument.Parse(parameters.Json); return document.RootElement.Clone(); }
     }
+    private static JsonElement ParametersElement(EffectParameterOverrides parameters)
+    { using var document = JsonDocument.Parse(parameters.Json); return document.RootElement.Clone(); }
 
     [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
     [JsonDerivedType(typeof(ProjectSource), "project")]

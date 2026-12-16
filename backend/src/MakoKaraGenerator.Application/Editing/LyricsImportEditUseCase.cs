@@ -104,6 +104,13 @@ public static class LyricsImportEditUseCase
         if (selected.Lines.IsEmpty) return Reject(source, LyricsImportEditErrorCode.EmptyImport);
         if (branch?.Id == source.Lyrics.PrimaryBranchId && selected.Lines.Any(line => line.PrimaryLineId is not null))
             return Reject(source, LyricsImportEditErrorCode.DomainValidationFailed, "主歌词来源不能导入带 PrimaryLineId 的关联行。");
+        var roster = source.Performers.Select(performer => performer.Id).ToHashSet(StringComparer.Ordinal);
+        string? MissingPerformer(ImmutableArray<string>? ids) => ids?.FirstOrDefault(id => !roster.Contains(id));
+        LyricsImportEditResult RejectMissingPerformer(string id) =>
+            Reject(source, LyricsImportEditErrorCode.MissingPerformer,
+                $"目标工程的演唱者名册缺少 ID「{(id.Length <= 128 ? id : id[..128] + "…")}」。");
+        if (MissingPerformer(selected.PerformerIds) is { } branchPerformer)
+            return RejectMissingPerformer(branchPerformer);
         try
         {
             LyricsEditIdAllocator allocator = new(source.Lyrics, preparationGuard is null ? null : preparationGuard.Item);
@@ -111,6 +118,7 @@ public static class LyricsImportEditUseCase
             if (create) preparationGuard?.Item(newBranchName);
             branch ??= LyricBranch.Create(allocator.NextBranchId("import"), newBranchName!.Trim(), newBranchRole,
                 timingMode: LyricBranchTimingMode.Independent);
+            branch = branch with { PerformerIds = selected.PerformerIds ?? branch.PerformerIds };
             preparationGuard?.Reserve(128L + 64L * selected.Lines.Length);
             Dictionary<string, string> mapping = new(StringComparer.Ordinal);
             void Map(string id, string replacement)
@@ -121,10 +129,17 @@ public static class LyricsImportEditUseCase
             }
             foreach (LyricLine line in selected.Lines)
             {
+                if (MissingPerformer(line.PerformerIds) is { } linePerformer)
+                    return RejectMissingPerformer(linePerformer);
                 if (line.RubyAnnotations.Any(ruby => !line.Tokens.Any(token => token.Id == ruby.BaseTokenId)))
                     return Reject(source, LyricsImportEditErrorCode.DomainValidationFailed, "源注音未绑定当前行的元素。");
                 Map(line.Id, allocator.NextLineId());
-                foreach (LyricToken token in line.Tokens) Map(token.Id, allocator.NextTokenId());
+                foreach (LyricToken token in line.Tokens)
+                {
+                    if (MissingPerformer(token.PerformerIds) is { } tokenPerformer)
+                        return RejectMissingPerformer(tokenPerformer);
+                    Map(token.Id, allocator.NextTokenId());
+                }
                 foreach (RubyAnnotation ruby in line.RubyAnnotations)
                 {
                     Map(ruby.Id, allocator.NextRubyId());

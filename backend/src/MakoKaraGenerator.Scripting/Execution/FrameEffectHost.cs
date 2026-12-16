@@ -117,7 +117,7 @@ internal sealed partial class FrameEffectHost : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (!synthetic) scene = ExtendExitReplicas(scene, cancellationToken);
         FrameBindingScope scope = new(scene);
-        bool sessionStyles = _snapshot.PresetApplications.Items.IsEmpty && !scene.Lines.Any(static line =>
+        bool sessionStyles = !PresetSceneStyleProjection.Resolver(_snapshot).RequiresProjection && !scene.Lines.Any(static line =>
             line.ExitReplica is not null || line.LeadIn is { Style.Effects.ParticipateInTextEffects: true });
         var loadedStyles = sessionStyles ? null : StaticStyleProjection.LoadedSourceStyles(_snapshot, scene);
         var sourceMarkStyles = _snapshot.PresetApplications.Items.IsEmpty ? _sourceMarkStyles : StaticStyleProjection.MarkStyles(_snapshot, scene);

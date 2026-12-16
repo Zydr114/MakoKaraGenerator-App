@@ -22,13 +22,13 @@ public sealed class ProjectMediaHostSourceClosureTests
         var material = basis.LyricStyle.UnsungFill.Material;
         var snapshot = change switch
         {
-            "moved-path" => basis with { LyricStyle = basis.LyricStyle with { UnsungFill = FillSpec.DefaultUnsung, SungFill = new() { Material = material } } },
-            "moved-region" => basis with { LyricStyle = basis.LyricStyle with { UnsungFill = FillSpec.DefaultUnsung, Stroke = new() { Material = material, WidthPx = 2 } } },
-            "added" => basis with { LyricStyle = basis.LyricStyle with { SungFill = new() { Material = material } } },
-            "removed" => basis with { LyricStyle = basis.LyricStyle with { UnsungFill = FillSpec.DefaultUnsung } },
-            "parameters" => basis with { LyricStyle = basis.LyricStyle with { UnsungFill = new() { Material = new MaterialSpec.PackageMaterial(
-                ((MaterialSpec.PackageMaterial)material).PackageId, ((MaterialSpec.PackageMaterial)material).Revision, "ink", EffectParameterOverrides.Parse("{\"peak\":3}")) } } },
-            "style" => basis with { LyricStyle = basis.LyricStyle with { Opacity = .6f } },
+            "moved-path" => basis with { StyleOverride = LyricStyleOverride.FromStyle(basis.LyricStyle with { UnsungFill = FillSpec.DefaultUnsung, SungFill = new() { Material = material } }) },
+            "moved-region" => basis with { StyleOverride = LyricStyleOverride.FromStyle(basis.LyricStyle with { UnsungFill = FillSpec.DefaultUnsung, Stroke = new() { Material = material, WidthPx = 2 } }) },
+            "added" => basis with { StyleOverride = LyricStyleOverride.FromStyle(basis.LyricStyle with { SungFill = new() { Material = material } }) },
+            "removed" => basis with { StyleOverride = LyricStyleOverride.FromStyle(basis.LyricStyle with { UnsungFill = FillSpec.DefaultUnsung }) },
+            "parameters" => basis with { StyleOverride = LyricStyleOverride.FromStyle(basis.LyricStyle with { UnsungFill = new() { Material = new MaterialSpec.PackageMaterial(
+                ((MaterialSpec.PackageMaterial)material).PackageId, ((MaterialSpec.PackageMaterial)material).Revision, "ink", EffectParameterOverrides.Parse("{\"peak\":3}")) } }) },
+            "style" => basis with { StyleOverride = (basis.StyleOverride ?? LyricStyleOverride.Empty) with { Opacity = .6f } },
             "lyrics" => basis with { Lyrics = basis.Lyrics with { Branches = basis.Lyrics.Branches.SetItem(0,
                 basis.Lyrics.Branches[0] with { StyleOverride = new() { Opacity = .6f } }) } },
             "presentation" => basis with { LyricPresentation = basis.LyricPresentation with { Nodes = [.. basis.LyricPresentation.Nodes.Select(node =>
@@ -55,8 +55,8 @@ public sealed class ProjectMediaHostSourceClosureTests
         var (basis, prepared, binding) = Fixed();
         var clone = basis with
         {
-            LyricStyle = basis.LyricStyle with { Typography = basis.LyricStyle.Typography with { FallbackFamilyNames = [.. basis.LyricStyle.FallbackFamilyNames] },
-                UnsungFill = basis.LyricStyle.UnsungFill with { }, SungFill = basis.LyricStyle.SungFill with { } },
+            StyleOverride = LyricStyleOverride.FromStyle(basis.LyricStyle with { Typography = basis.LyricStyle.Typography with { FallbackFamilyNames = [.. basis.LyricStyle.FallbackFamilyNames] },
+                UnsungFill = basis.LyricStyle.UnsungFill with { }, SungFill = basis.LyricStyle.SungFill with { } }),
             Lyrics = basis.Lyrics with { Branches = [.. basis.Lyrics.Branches.Select(branch => branch with
                 { Lines = [.. branch.Lines.Select(line => line with { Tokens = [.. line.Tokens.Select(token => token with { })] })] })] },
             LyricPresentation = basis.LyricPresentation with { Nodes = [.. basis.LyricPresentation.Nodes.Select(node => node with { })],
@@ -75,7 +75,7 @@ public sealed class ProjectMediaHostSourceClosureTests
     public void 旧无媒体ValidateSnapshot仍只按原源身份验证()
     {
         var (basis, prepared, _) = Fixed();
-        var changed = basis with { MediaFeatureInput = null, LyricStyle = basis.LyricStyle with { Opacity = .6f } };
+        var changed = basis with { MediaFeatureInput = null, StyleOverride = (basis.StyleOverride ?? LyricStyleOverride.Empty) with { Opacity = .6f } };
         prepared.ValidateSnapshot(changed);
         ProjectMediaFeatureAdmission.Validate(changed, [], prepared, null, default);
         Assert.Equal(changed.EffectInputsFingerprint, ProjectRuntimeEffectInputs.Fingerprint(changed));
@@ -90,10 +90,10 @@ public sealed class ProjectMediaHostSourceClosureTests
         var material = new MaterialSpec.PackageMaterial(contents.PackageId, contents.Revision, "ink", EffectParameterOverrides.Parse("{\"peak\":2}"));
         var style = LyricStyle.Default with { UnsungFill = new() { Material = material }, SungFill = FillSpec.DefaultSung, Stroke = null };
         var preset = StyleTemplate.Create("source-plain", "Plain source", StyleTemplateKind.Line, LyricStyle.Default, [LyricStyleProperty.Opacity]);
-        var project = LeadInFixture.Create(true, true) with { Effects = new([contents], []), LyricStyle = style,
+        var project = LeadInFixture.Create(true, true) with { Effects = new([contents], []), StyleOverride = LyricStyleOverride.FromStyle(style),
             PresetApplications = new([new("plain-application", new(ProjectEffectBindingKind.Project), preset)]) };
         var snapshot = ProjectSnapshot.FromProject(project);
-        var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.LyricStyle, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications);
+        var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.StyleOverride, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications);
         Assert.Empty(plan.Owners); Assert.Empty(plan.Dependencies);
         var source = ProjectMediaProjectionFixture.Source();
         var context = MediaInputContext.Create(source.Profile, MediaMapping.Create(640, 360, BackgroundFit.Contain, BackgroundPlaybackMode.Loop,
@@ -104,7 +104,7 @@ public sealed class ProjectMediaHostSourceClosureTests
         var resources = new ResourceCatalog(contents.PackageId, contents.Revision, ["ink"], [], []);
         var value = (MaterialValue.PackageMaterial)MaterialValue.PackageExport(resources.GetMaterial("ink"),
             new([KeyValuePair.Create<string, ParameterValue>("peak", new ParameterValue.Number(2))]));
-        var references = SourceMaterialCatalog.Collect(snapshot.LyricStyle, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications);
+        var references = SourceMaterialCatalog.Collect(snapshot.StyleOverride, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications);
         Assert.Single(references); SourceMaterialCatalog.Validate(references[0], package);
         var prepared = new PreparedSourceMaterials(snapshot, references.Select(reference => KeyValuePair.Create(reference, value)));
         return (snapshot, prepared, new(new ProjectMediaProjectionFixture.Sampler(input, plan)));

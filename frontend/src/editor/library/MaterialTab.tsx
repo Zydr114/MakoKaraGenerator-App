@@ -1,6 +1,8 @@
 // 材质页签（W7 设计 §2.3）：选部位（未唱填充、已唱填充、描边），再编辑这个部位的材质：纯色、渐变或效果包材质。
 // 选中的部位同时是试样画布的材质焦点（由样式库页传给试样画布）。
 
+import type { MakoClient } from '../../client';
+import { ExpressionFieldsProvider } from './ExpressionFields';
 import type { ReactNode } from 'react';
 import type { EffectPackageInspectResponse, FullTemplateDefinition, FullTemplateMaterial, TemplateMaterialSlot } from '../../protocol';
 import {
@@ -39,6 +41,7 @@ const KIND_OPTIONS: readonly { value: FullTemplateMaterial['kind']; label: strin
 
 /** 材质页签（设计稿 #library-material）：部位分段按钮，选中部位的类型与取值，包材质的参数，模板里的效果包。 */
 export function MaterialTab(props: {
+  client?: MakoClient;
   store: TemplateLibraryStore;
   definition: FullTemplateDefinition;
   draft: TemplateDraft | undefined;
@@ -78,7 +81,7 @@ export function MaterialTab(props: {
   );
 
   return (
-    <div className="material-tab">
+    <ExpressionFieldsProvider client={props.client}><div className="material-tab">
       <Group title="材质部位" className="slot-pick">
         <Segmented
           label="材质部位"
@@ -123,7 +126,7 @@ export function MaterialTab(props: {
         />
       )}
       <PackagesPanel store={props.store} definition={definition} draft={draft} catalog={catalog} disabled={props.disabled} />
-    </div>
+    </div></ExpressionFieldsProvider>
   );
 }
 
@@ -159,7 +162,7 @@ function SlotMaterial(props: {
             label={`${label}的类型`}
             size="sm"
             className="material-kind"
-            value={material.kind}
+            value={material.kind === 'expression' ? 'solid' : material.kind}
             options={kindOptions}
             onChange={(kind) => {
               const next = changeMaterialKind(material, kind, fallback, candidate);

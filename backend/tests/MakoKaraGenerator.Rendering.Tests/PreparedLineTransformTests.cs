@@ -87,9 +87,9 @@ public sealed class PreparedLineTransformTests
         tree = tree with { Nodes = tree.Nodes.Replace(root, root with { Placement = ScenePlacement.Create(new(.57, .44), rotationDegrees: 18, scale: .85) }),
             LineOverrides = tree.LineOverrides.Add(new() { BranchId = "primary", LineId = "first", LocalTransform = new()
                 { OffsetXRatio = .035, OffsetYRatio = -.02, RotationDegrees = 9, Scale = .9 } }) };
-        return ProjectSnapshot.FromProject(project with { LyricPresentation = tree, LyricStyle = project.LyricStyle with
+        return ProjectSnapshot.FromProject(project with { LyricPresentation = tree, StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with
             { Opacity = .7f, UnsungColor = new(240, 245, 255, 180), Stroke = StrokeSpec.Create(new(30, 100, 200, 150), 3),
-                Shadow = ShadowSpec.Create(new(120, 60, 30, 100), .7f, 70, 8, 3) } }) with { EffectInputsFingerprint = Fingerprint };
+                Shadow = ShadowSpec.Create(new(120, 60, 30, 100), .7f, 70, 8, 3) }) }) with { EffectInputsFingerprint = Fingerprint };
     }
     private static ProjectSnapshot StaticShift(ProjectSnapshot snapshot, SceneFrame scene)
     {

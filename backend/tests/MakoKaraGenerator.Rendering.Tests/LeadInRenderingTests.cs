@@ -20,7 +20,7 @@ public sealed class LeadInRenderingTests
         var project = LeadInFixture.Create(durationUs: 4_000_000);
         var style = project.LyricStyle with { FontSizePx = 56, Opacity = .8f, Stroke = StrokeSpec.Create(new(0, 220, 0), 5),
             Glow = GlowSpec.Create(new(20, 40, 255), 1, 2, 2), Shadow = null };
-        var snapshot = ProjectSnapshot.FromProject(project with { LyricStyle = style });
+        var snapshot = ProjectSnapshot.FromProject(project with { StyleOverride = LyricStyleOverride.FromStyle(style) });
         using var renderer = new SkiaRenderPipeline();
         var first = First(renderer, snapshot, 8_000_000);
         var geometry = first.Geometry!;
@@ -75,8 +75,8 @@ public sealed class LeadInRenderingTests
     {
         var project = LeadInFixture.Create();
         var gradient = GradientSpec.Create([new(0, new(255, 0, 0)), new(1, new(0, 0, 255))]);
-        var snapshot = ProjectSnapshot.FromProject(project with { LyricStyle = project.LyricStyle with
-            { Stroke = null, Shadow = null, Glow = null, UnsungFill = new() { Gradient = gradient } } });
+        var snapshot = ProjectSnapshot.FromProject(project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with
+            { Stroke = null, Shadow = null, Glow = null, UnsungFill = new() { Gradient = gradient } }) });
         using var renderer = new SkiaRenderPipeline();
         var line = First(renderer, snapshot, 9_000_000);
         var bounds = line.LeadIn!.Geometry!;

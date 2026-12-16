@@ -196,7 +196,7 @@ public sealed class EffectSceneMeasurementTests
             lyrics = lyrics with { Branches = lyrics.Branches.Add(LyricBranch.Create("secondary", "Other", LyricBranchRole.Custom,
                 [Line("other", CueStartUs, 1_000_000)], "en", LyricBranchTimingMode.Independent)) };
         var project = Project.Create("Effect measurement", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 2_000_000),
-            lyrics, lyricStyle: LyricStyle.Default with { FontFamilyName = "DejaVu Sans", Stroke = null, Shadow = null });
+            lyrics, styleOverride: new() { FontFamilyName = "DejaVu Sans", Stroke = null, Shadow = null });
         if (editing)
         {
             project = PresentationEditor.SetBranch(project, new() { BranchId = "primary" });

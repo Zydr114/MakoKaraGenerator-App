@@ -1289,3 +1289,18 @@
     animation: none;
   }
 }
+
+.slg-heading { display: inline-flex; align-items: center; gap: 4px; }
+.slg-mark { width: 12px; height: 12px; color: var(--primary); }
+.slg-heading .slg-performer { min-width: 22px; height: 22px; padding: 0 3px; border-radius: 12px; }
+.slg-unassigned { color: var(--stage-ink3); opacity: .28; }
+.stage-line:hover .slg-unassigned, .slg-performer:focus-visible .slg-unassigned { opacity: 1; }
+.stage-performer-stripe {
+  position: absolute; inset: 0 1px auto; height: 2.5px;
+  border-radius: 2px; pointer-events: none;
+}
+.stage-performer-stripe[data-empty=true] {
+  background: repeating-linear-gradient(to right, var(--outline) 0 3px, transparent 3px 5px);
+}
+
+.slg-performer:focus-visible { box-shadow: var(--focus-ring); }

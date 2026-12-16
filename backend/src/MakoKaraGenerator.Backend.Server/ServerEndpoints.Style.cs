@@ -7,14 +7,17 @@ internal static partial class ServerEndpoints
 {
     private static async Task<IResult> GetStyleAsync(string id, HttpRequest request, ProjectSessionRegistry registry)
     {
-        if (request.Query["expectedRevision"].Count != 1 || request.Query["kind"].Count != 1) return InvalidStyleQuery();
-        string? kind = request.Query["kind"][0];
+        string keyName = request.Query.ContainsKey("targetKind") ? "targetKind" : "kind";
+        if (request.Query["expectedRevision"].Count != 1 || request.Query[keyName].Count != 1) return InvalidStyleQuery();
+        string? kind = request.Query[keyName][0];
         string[] allowed = kind switch
         {
-            "project" => ["expectedRevision", "kind"],
-            "branch" => ["expectedRevision", "kind", "branchId"],
-            "line" => ["expectedRevision", "kind", "branchId", "lineId"],
-            "token" => ["expectedRevision", "kind", "branchId", "lineId", "tokenId"],
+            "project" => ["expectedRevision", keyName],
+            "branch" => ["expectedRevision", keyName, "branchId"],
+            "node" => ["expectedRevision", keyName, "nodeId"],
+            "clip" => ["expectedRevision", keyName, "branchId", "clipId"],
+            "line" => ["expectedRevision", keyName, "branchId", "lineId"],
+            "token" => ["expectedRevision", keyName, "branchId", "lineId", "tokenId"],
             _ => [],
         };
         if (allowed.Length == 0 || request.Query.Keys.Any(key => !allowed.Contains(key, StringComparer.Ordinal))
@@ -23,6 +26,8 @@ internal static partial class ServerEndpoints
         {
             "project" => new ProjectStyleTargetDto(),
             "branch" => new BranchStyleTargetDto(request.Query["branchId"][0]!),
+            "node" => new NodeStyleTargetDto(request.Query["nodeId"][0]!),
+            "clip" => new ClipStyleTargetDto(request.Query["branchId"][0]!, request.Query["clipId"][0]!),
             "line" => new LineStyleTargetDto(request.Query["branchId"][0]!, request.Query["lineId"][0]!),
             _ => new TokenStyleTargetDto(request.Query["branchId"][0]!, request.Query["lineId"][0]!, request.Query["tokenId"][0]!),
         };
@@ -31,5 +36,5 @@ internal static partial class ServerEndpoints
         return result.Error is { Code: BackendErrorCode.CommandRejected, FailureCode: "TargetStale" } ? Error(result.Error, 404) : Result(result);
     }
     private static IResult InvalidStyleQuery() => Error(new(BackendErrorCode.InvalidRequest,
-        "style 需要唯一 expectedRevision、kind 与该 kind 完整且唯一的稳定标识；不接受其他查询字段。", "query"));
+        "style 需要唯一 expectedRevision、targetKind（兼容 kind）与目标 完整且唯一的稳定标识；不接受其他查询字段。", "query"));
 }

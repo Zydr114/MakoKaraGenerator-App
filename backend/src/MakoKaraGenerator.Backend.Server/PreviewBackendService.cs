@@ -134,7 +134,7 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
                 if (!template.Accepted) return BackendOperationResult<PreviewSessionResponse>.Rejected(template.Error!);
                 if (request.SampleId != TemplatePreviewLimits.DefaultSampleId)
                     return await CreateWorkshopTemplatePreviewAsync(client, request, template.Response!).ConfigureAwait(false);
-                if (request.TargetKey is not null || request.MaterialSlot is not null)
+                if (request.TargetKey is not null || request.MaterialSlot is not null || !WorkshopPalette.TryResolve(request.SimulatedPerformers, out var colors) || colors.Length != 0)
                     return Reject<PreviewSessionResponse>(BackendErrorCode.InvalidRequest,
                         "default-v1保留旧固定样本；目标和材质焦点请选择工坊样本。");
                 try

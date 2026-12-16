@@ -13,6 +13,7 @@ export interface EditorToken {
   endUs?: number;
   /** 最小投影没有时间状态。 */
   status?: TimingStatus;
+  performerIds?: readonly string[];
   /** 句中停顿收尾提示覆写（undefined 表示按邻接语境自动推导）。 */
   phraseEndHint?: boolean;
 }
@@ -24,6 +25,7 @@ export interface EditorLine {
   startUs?: number;
   endUs?: number;
   status?: TimingStatus;
+  performerIds?: readonly string[];
   /** 翻译等来源的行关联到的主歌词行。 */
   primaryLineId?: string;
   tokens: EditorToken[];
@@ -48,6 +50,7 @@ export function fromEditableLine(line: EditableLyricLine): EditorLine {
     text: line.text,
     ...fromLyricTime(line.time),
     status: line.timingStatus,
+    ...(line.performerIds != null ? { performerIds: line.performerIds } : {}),
     ...(line.primaryLineId ? { primaryLineId: line.primaryLineId } : {}),
     tokens: line.tokens.map((token) => ({
       id: token.id,
@@ -55,6 +58,7 @@ export function fromEditableLine(line: EditableLyricLine): EditorLine {
       text: token.text,
       ...fromLyricTime(token.time),
       status: token.timingStatus,
+      ...(token.performerIds != null ? { performerIds: token.performerIds } : {}),
       ...(token.phraseEndHint !== undefined ? { phraseEndHint: token.phraseEndHint } : {}),
     })),
     ruby: line.rubyAnnotations,

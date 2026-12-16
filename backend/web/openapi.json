@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.69.0",
-    "description": "冻结合同1.69.0；HTTP协议1，产品0.123.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.73.0",
+    "description": "冻结合同1.73.0；HTTP协议1，产品0.123.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.123.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "7b9992c2de687068c4f1fc3465e382a7dff70b5a",
+  "x-source-baseline": "8bbc200f61117932b8b62031ccd4059ddbab658b",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -2707,7 +2707,7 @@
         "tags": [
           "section-25"
         ],
-        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §25。",
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §25。 工坊模板来源支持 simulatedPerformers。",
         "x-behavior-section": "25",
         "parameters": [
           {
@@ -2958,7 +2958,7 @@
         "tags": [
           "section-25"
         ],
-        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §25。",
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §25。 工坊模板来源支持 simulatedPerformers。",
         "x-behavior-section": "25",
         "parameters": [
           {
@@ -7351,6 +7351,107 @@
         "x-receipt-location": "none"
       }
     },
+    "/api/v1/project-sessions/{id}/performers": {
+      "get": {
+        "operationId": "projectPerformers",
+        "summary": "读取当前修订的有序演唱者表",
+        "tags": [
+          "section-30"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §30。 精确读取当前修订。缺失、重复、额外参数或非法修订返回 400，修订不匹配返回 409。",
+        "x-behavior-section": "30",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          },
+          {
+            "name": "expectedRevision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$",
+              "x-int64-string": true
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "成功；任务state及失败报告仍须检查。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerformersReadModelDto"
+                }
+              }
+            }
+          }
+        },
+        "x-query-schema": {
+          "$ref": "#/components/schemas/ProjectPerformersQuery"
+        },
+        "x-query-policy": {
+          "allowUnknown": false,
+          "allRequiredExactlyOnce": true
+        },
+        "x-read-model-limits": {
+          "maxResponseBytes": 1048576,
+          "maxItems": 20000
+        },
+        "x-capability": "project-sessions.performers.read",
+        "x-receipt-location": "none"
+      }
+    },
     "/api/v1/project-sessions/{id}/preset-application-previews": {
       "post": {
         "operationId": "createPresetApplicationPreview",
@@ -7481,6 +7582,158 @@
         "x-receipt-location": "none"
       }
     },
+    "/api/v1/project-sessions/{id}/preset-applications/{applicationId}/recipes": {
+      "get": {
+        "operationId": "presetApplicationRecipes",
+        "summary": "读取工程分配的配方、覆写、有效参数与去重包声明",
+        "tags": [
+          "section-6"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §6。",
+        "x-behavior-section": "6",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "name": "applicationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          },
+          {
+            "name": "expectedRevision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$",
+              "x-int64-string": true
+            },
+            "description": "精确工程修订；不匹配返回409 revisionConflict。重复查询参数返回400。"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "成功；任务state及失败报告仍须检查。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectPresetApplicationRecipesResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-read-model-limits": {
+          "maxResponseBytes": 1048576,
+          "maxItems": 20000,
+          "description": "配方、包声明及子项合计最多20000项，完整JSON最多1MiB，超过预算返回413。"
+        },
+        "x-capability": "project-sessions.preset-applications.recipes.read",
+        "x-receipt-location": "none"
+      }
+    },
+    "/api/v1/project-sessions/{id}/preset-applications/{applicationId}/snapshot": {
+      "get": {
+        "operationId": "presetApplicationSnapshot",
+        "summary": "读取工程分配的固定完整模板定义与工程包引用",
+        "tags": [
+          "section-6"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §6。",
+        "x-behavior-section": "6",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "name": "applicationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          },
+          {
+            "name": "expectedRevision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$",
+              "x-int64-string": true
+            },
+            "description": "精确工程修订；不匹配返回409 revisionConflict。重复查询参数返回400。"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "成功；任务state及失败报告仍须检查。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectPresetApplicationSnapshotResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-read-model-limits": {
+          "maxResponseBytes": 1048576,
+          "maxItems": 20000,
+          "description": "快照属性、配方及包引用合计最多20000项，完整JSON最多1MiB，超过预算返回413。"
+        },
+        "x-capability": "project-sessions.preset-applications.snapshot.read",
+        "x-receipt-location": "none"
+      }
+    },
     "/api/v1/project-sessions/{id}/resolved-style": {
       "get": {
         "operationId": "projectResolvedStyle",
@@ -7517,7 +7770,7 @@
           {
             "name": "branchId",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "minLength": 1,
@@ -7528,7 +7781,7 @@
           {
             "name": "lineId",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "minLength": 1,
@@ -7568,6 +7821,20 @@
               "maxLength": 128,
               "pattern": "\\S"
             }
+          },
+          {
+            "name": "targetKind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "project",
+                "branch",
+                "node",
+                "clip"
+              ]
+            }
           }
         ],
         "responses": {
@@ -7601,16 +7868,14 @@
           "maxItems": 20000,
           "maxNodes": 2000,
           "maxDepth": 64,
-          "description": "实际branch/line推导clip/container及Core调度slot，nodePath包含真实text叶节点；可选clipId/nodeId只能断言相同上下文。无装载计划时给container上下文，不猜槽位。静态预设/局部覆盖，不执行动画、脚本或像素采样。"
+          "description": "无行目标按targetKind解析至对应层。实际branch/line推导clip/container及Core调度slot，nodePath包含真实text叶节点；可选clipId/nodeId只能断言相同上下文。无装载计划时给container上下文，不猜槽位。静态预设/局部覆盖，不执行动画、脚本或像素采样。"
         },
         "x-query-policy": {
           "allowUnknown": false,
           "allPresentExactlyOnce": true,
           "caseSensitiveNames": true,
           "required": [
-            "expectedRevision",
-            "branchId",
-            "lineId"
+            "expectedRevision"
           ],
           "allowed": [
             "expectedRevision",
@@ -7618,7 +7883,8 @@
             "lineId",
             "tokenId",
             "clipId",
-            "nodeId"
+            "nodeId",
+            "targetKind"
           ]
         },
         "x-receipt-location": "none"
@@ -7858,7 +8124,7 @@
         "tags": [
           "section-6"
         ],
-        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §6。 必须提供精确expectedRevision及kind，ID组合严格随kind；不混合修订。staticHierarchy仅解析工程→来源→行→元素，hasPresetApplications提示其他预设层，不代表实际帧最终外观。",
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §6。 必须提供精确expectedRevision与targetKind（兼容kind，二选一），ID组合严格随目标。local为本层覆写，staticHierarchy按目标继承，模板参与的样式见resolved-style。",
         "x-behavior-section": "6",
         "parameters": [
           {
@@ -7886,14 +8152,32 @@
             "description": "精确当前Int64修订，必须唯一；不匹配409。"
           },
           {
-            "name": "kind",
+            "name": "targetKind",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "enum": [
                 "project",
                 "branch",
+                "node",
+                "clip",
+                "line",
+                "token"
+              ]
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "project",
+                "branch",
+                "node",
+                "clip",
                 "line",
                 "token"
               ]
@@ -7921,6 +8205,26 @@
           },
           {
             "name": "tokenId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "description": "必须按kind完整提供且唯一；Core稳定ID原值，不trim或新增128字符上限。"
+          },
+          {
+            "name": "clipId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "description": "必须按kind完整提供且唯一；Core稳定ID原值，不trim或新增128字符上限。"
+          },
+          {
+            "name": "nodeId",
             "in": "query",
             "schema": {
               "type": "string",
@@ -7957,11 +8261,21 @@
           "allPresentExactlyOnce": true,
           "caseSensitiveNames": true,
           "required": [
-            "expectedRevision",
-            "kind"
+            "expectedRevision"
+          ],
+          "exactlyOne": [
+            "kind",
+            "targetKind"
           ],
           "idsByKind": {
             "project": [],
+            "node": [
+              "nodeId"
+            ],
+            "clip": [
+              "branchId",
+              "clipId"
+            ],
             "branch": [
               "branchId"
             ],
@@ -8944,6 +9258,90 @@
         "x-receipt-location": "none"
       }
     },
+    "/api/v1/style-expressions/evaluate": {
+      "post": {
+        "operationId": "evaluateStyleExpression",
+        "summary": "校验并按演唱者情境求值",
+        "tags": [
+          "section-30"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §30。 语法、类型或求值失败通过 HTTP 200 的诊断返回。超出字节、源码或情境预算返回 413。",
+        "x-behavior-section": "30",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "成功；任务state及失败报告仍须检查。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StyleExpressionEvaluateResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "x-capability": "style-expressions.evaluate",
+        "x-query-policy": {
+          "allowUnknown": false
+        },
+        "x-max-request-bytes": 32768,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StyleExpressionEvaluateRequestDtoInput"
+              }
+            }
+          }
+        },
+        "x-receipt-location": "metadata"
+      }
+    },
     "/api/v1/template-libraries": {
       "get": {
         "operationId": "templateLibraries",
@@ -9203,7 +9601,7 @@
         "tags": [
           "section-17"
         ],
-        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §17。 原.mktpl完整闭包；预检/导入只允许personal，导出可builtin/personal。高级包/配方/材质惰性保真，不编译或执行。成功预检单次消费，metadata重放保原结果。",
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §17。 原.mktpl完整闭包；预检/导入只允许personal，导出可builtin/personal。高级包/配方/材质惰性保真，不编译或执行。成功预检单次消费，metadata重放保原结果。 模板归档版本不匹配返回 422，failureCode=TemplateVersionMismatch，field=schemaVersion。",
         "x-behavior-section": "17",
         "parameters": [
           {
@@ -9222,6 +9620,16 @@
         ],
         "responses": {
           "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
             "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
             "content": {
               "application/problem+json": {
@@ -9259,6 +9667,14 @@
           "maxRetainedTotal": 8,
           "maxRetainedBytes": 1073741824,
           "lifetimeSeconds": 300
+        },
+        "x-failure-codes": {
+          "TemplateVersionMismatch": {
+            "status": 422,
+            "schema": {
+              "$ref": "#/components/schemas/TemplateVersionMismatchError"
+            }
+          }
         },
         "requestBody": {
           "required": true,
@@ -9517,7 +9933,7 @@
         "tags": [
           "section-13"
         ],
-        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §13。 P2共享固定Runtime输入按实际独立Worker能力消费媒体、包和预设闭包；HTTP不接主机路径或私有grant；完整当前能力读取对应sourceProfiles。 接受显式full草稿及固定库模板，包引用复用N05；保持精确来源与只读候选。 显式设备选择见统一API§25；公共gpu实际使用Vulkan；不修改Host环境或其它客户端偏好。",
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §13。 P2共享固定Runtime输入按实际独立Worker能力消费媒体、包和预设闭包；HTTP不接主机路径或私有grant；完整当前能力读取对应sourceProfiles。 接受显式full草稿及固定库模板，包引用复用N05；保持精确来源与只读候选。 工坊模板来源支持 simulatedPerformers。 显式设备选择见统一API§25；公共gpu实际使用Vulkan；不修改Host环境或其它客户端偏好。",
         "x-behavior-section": "13",
         "parameters": [
           {
@@ -10129,6 +10545,39 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.AddOrchestrationSlotCommandDto"
+      },
+      "AddPerformerCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "performers.add"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "\\S",
+            "x-max-utf16-code-units": 64
+          },
+          "color": {
+            "$ref": "#/components/schemas/StyleColorDtoInput"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S",
+            "x-max-utf16-code-units": 128
+          }
+        },
+        "required": [
+          "type",
+          "name",
+          "color"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.AddPerformerCommandDto"
       },
       "AddRubySegmentCommandDtoInput": {
         "type": "object",
@@ -13458,6 +13907,58 @@
               "project-sessions.commands.orchestration.setSlotAnimation",
               "project-sessions.commands.orchestration.splitClip",
               "project-sessions.commands.orchestration.updateLeadIn"
+            ],
+            "x-performer-expression-capabilities": [
+              "project-sessions.commands.lyrics.setPerformers",
+              "project-sessions.commands.performers.add",
+              "project-sessions.commands.performers.remove",
+              "project-sessions.commands.performers.reorder",
+              "project-sessions.commands.performers.update",
+              "project-sessions.performers.read",
+              "style-expressions.evaluate",
+              "template-preview.simulated-performers"
+            ],
+            "allOf": [
+              {
+                "contains": {
+                  "const": "project-sessions.commands.lyrics.setPerformers"
+                }
+              },
+              {
+                "contains": {
+                  "const": "project-sessions.commands.performers.add"
+                }
+              },
+              {
+                "contains": {
+                  "const": "project-sessions.commands.performers.remove"
+                }
+              },
+              {
+                "contains": {
+                  "const": "project-sessions.commands.performers.reorder"
+                }
+              },
+              {
+                "contains": {
+                  "const": "project-sessions.commands.performers.update"
+                }
+              },
+              {
+                "contains": {
+                  "const": "project-sessions.performers.read"
+                }
+              },
+              {
+                "contains": {
+                  "const": "style-expressions.evaluate"
+                }
+              },
+              {
+                "contains": {
+                  "const": "template-preview.simulated-performers"
+                }
+              }
             ]
           },
           "serverTimeUtc": {
@@ -16657,6 +17158,58 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ClientStateResponse"
       },
+      "ClipStyleTargetDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "clip"
+          },
+          "branchId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "clipId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "kind",
+          "branchId",
+          "clipId"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ClipStyleTargetDto"
+      },
+      "ClipStyleTargetDtoInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "clip"
+          },
+          "branchId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "clipId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "kind",
+          "branchId",
+          "clipId"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ClipStyleTargetDto"
+      },
       "CloseBeatCommandDtoInput": {
         "type": "object",
         "properties": {
@@ -17892,6 +18445,12 @@
               "libraryRevision": {
                 "type": "null"
               },
+              "projectRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
+                "type": "null"
+              },
               "templateId": {
                 "type": "null"
               },
@@ -17937,6 +18496,12 @@
                 "type": "null"
               },
               "packageAssetId": {
+                "type": "null"
+              },
+              "projectRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
                 "type": "null"
               },
               "libraryId": {
@@ -17997,6 +18562,12 @@
               "packageAssetId": {
                 "type": "null"
               },
+              "projectRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
+                "type": "null"
+              },
               "templateId": {
                 "type": "null"
               },
@@ -18021,9 +18592,68 @@
               "configurationRevision"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "project",
+                "type": "string"
+              },
+              "packageId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "packageRevision": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "固定包内容修订；服务与实际包身份比较，不解析为数字。"
+              },
+              "configurationId": {
+                "type": "null"
+              },
+              "configurationRevision": {
+                "type": "null"
+              },
+              "libraryId": {
+                "type": "null"
+              },
+              "libraryRevision": {
+                "type": "null"
+              },
+              "packageAssetId": {
+                "type": "null"
+              },
+              "templateId": {
+                "type": "null"
+              },
+              "templateRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "projectRevision": {
+                "type": "string",
+                "pattern": "^[0-9]+$",
+                "x-int64-string": true
+              }
+            },
+            "required": [
+              "kind",
+              "packageId",
+              "packageRevision",
+              "projectSessionId",
+              "projectRevision"
+            ],
+            "additionalProperties": false
           }
         ],
-        "description": "授权asset、固定模板库或固定配置库修订的包引用；无关字段只能省略/null，不接受服务器路径。"
+        "description": "授权asset、工程会话、模板库或配置库的精确修订的包引用；无关字段只能省略/null，不接受服务器路径。"
       },
       "EffectPackageReferenceDtoInput": {
         "oneOf": [
@@ -18057,6 +18687,12 @@
               "libraryRevision": {
                 "type": "null"
               },
+              "projectRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
+                "type": "null"
+              },
               "templateId": {
                 "type": "null"
               },
@@ -18102,6 +18738,12 @@
                 "type": "null"
               },
               "packageAssetId": {
+                "type": "null"
+              },
+              "projectRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
                 "type": "null"
               },
               "libraryId": {
@@ -18162,6 +18804,12 @@
               "packageAssetId": {
                 "type": "null"
               },
+              "projectRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
+                "type": "null"
+              },
               "templateId": {
                 "type": "null"
               },
@@ -18186,9 +18834,117 @@
               "configurationRevision"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "project",
+                "type": "string"
+              },
+              "packageId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "packageRevision": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "固定包内容修订；服务与实际包身份比较，不解析为数字。"
+              },
+              "configurationId": {
+                "type": "null"
+              },
+              "configurationRevision": {
+                "type": "null"
+              },
+              "libraryId": {
+                "type": "null"
+              },
+              "libraryRevision": {
+                "type": "null"
+              },
+              "packageAssetId": {
+                "type": "null"
+              },
+              "templateId": {
+                "type": "null"
+              },
+              "templateRevision": {
+                "type": "null"
+              },
+              "projectSessionId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "projectRevision": {
+                "type": "string",
+                "pattern": "^[0-9]+$",
+                "x-int64-string": true
+              }
+            },
+            "required": [
+              "kind",
+              "packageId",
+              "packageRevision",
+              "projectSessionId",
+              "projectRevision"
+            ],
+            "additionalProperties": false
           }
         ],
-        "description": "授权asset、固定模板库或固定配置库修订的包引用；无关字段只能省略/null，不接受服务器路径。"
+        "description": "授权asset、工程会话、模板库或配置库的精确修订的包引用；无关字段只能省略/null，不接受服务器路径。"
+      },
+      "EffectPackageSchemaDto": {
+        "type": "object",
+        "properties": {
+          "packageId": {
+            "type": "string"
+          },
+          "packageRevision": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "structureValid": {
+            "type": "boolean"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectPackageParameterSchemaDto"
+            }
+          },
+          "exports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectPackageExportSchemaDto"
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectPackageFileSummaryDto"
+            }
+          }
+        },
+        "required": [
+          "packageId",
+          "packageRevision",
+          "name",
+          "version",
+          "structureValid",
+          "parameters",
+          "exports",
+          "files"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.EffectPackageSchemaDto"
       },
       "EffectPackageStructureDiagnosticDto": {
         "type": "object",
@@ -18911,6 +19667,50 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ExportTaskCapabilitiesDto"
       },
+      "ExpressionStyleMaterialDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "expression"
+          },
+          "expression": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "\\S",
+            "x-max-utf16-code-units": 2048
+          }
+        },
+        "required": [
+          "kind",
+          "expression"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ExpressionStyleMaterialDto"
+      },
+      "ExpressionStyleMaterialDtoInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "expression"
+          },
+          "expression": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "\\S",
+            "x-max-utf16-code-units": 2048
+          }
+        },
+        "required": [
+          "kind",
+          "expression"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ExpressionStyleMaterialDto"
+      },
       "FileHandleRequest": {
         "type": "object",
         "properties": {
@@ -19181,6 +19981,36 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.FontListResponse"
       },
+      "ForkPresetToTargetsCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "presetApplications.forkToTargets"
+          },
+          "applicationId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/PresetApplicationTargetDtoInput"
+            }
+          }
+        },
+        "required": [
+          "type",
+          "applicationId",
+          "targets"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ForkPresetToTargetsCommandDto"
+      },
       "FullTemplateAppearance": {
         "type": "object",
         "properties": {
@@ -19213,7 +20043,7 @@
                 }
               ]
             },
-            "description": "从内到外至多4层；包材质只允许在第0层。",
+            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
             "prefixItems": [
               {
                 "$ref": "#/components/schemas/FullTemplateStroke"
@@ -19234,6 +20064,75 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/StyleGlowDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "fill",
+          "strokes",
+          "shadow",
+          "glow"
+        ],
+        "additionalProperties": false,
+        "description": "未唱一侧的完整外观：填充、描边列表、阴影与辉光（null关闭）。"
+      },
+      "FullTemplateAppearanceInput": {
+        "type": "object",
+        "properties": {
+          "fill": {
+            "$ref": "#/components/schemas/FullTemplateMaterialInput"
+          },
+          "strokes": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/FullTemplateStrokeInput"
+                },
+                {
+                  "properties": {
+                    "material": {
+                      "not": {
+                        "properties": {
+                          "kind": {
+                            "const": "package"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/FullTemplateStrokeInput"
+              }
+            ]
+          },
+          "shadow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FullTemplateShadowInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "glow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StyleGlowDtoInput"
               },
               {
                 "type": "null"
@@ -19455,7 +20354,7 @@
             "$ref": "#/components/schemas/TemplateKind"
           },
           "style": {
-            "$ref": "#/components/schemas/FullTemplateStyle"
+            "$ref": "#/components/schemas/FullTemplateStyleInput"
           },
           "properties": {
             "type": "array",
@@ -19636,6 +20535,166 @@
           }
         ]
       },
+      "FullTemplateGradientInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/StyleGradientKind"
+          },
+          "angleDegrees": {
+            "type": "number",
+            "format": "double",
+            "minimum": -1.7976931348623157e+308,
+            "maximum": 1.7976931348623157e+308
+          },
+          "centerX": {
+            "type": "number",
+            "format": "double",
+            "minimum": -1.7976931348623157e+308,
+            "maximum": 1.7976931348623157e+308
+          },
+          "centerY": {
+            "type": "number",
+            "format": "double",
+            "minimum": -1.7976931348623157e+308,
+            "maximum": 1.7976931348623157e+308
+          },
+          "radiusX": {
+            "type": "number",
+            "format": "double",
+            "minimum": -1.7976931348623157e+308,
+            "maximum": 1.7976931348623157e+308
+          },
+          "radiusY": {
+            "type": "number",
+            "format": "double",
+            "minimum": -1.7976931348623157e+308,
+            "maximum": 1.7976931348623157e+308
+          },
+          "coordinateSpace": {
+            "$ref": "#/components/schemas/StyleGradientCoordinateSpace"
+          },
+          "colorSpace": {
+            "$ref": "#/components/schemas/StyleGradientColorSpace"
+          },
+          "huePath": {
+            "$ref": "#/components/schemas/StyleGradientHuePath"
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StyleGradientStopDtoInput"
+            }
+          },
+          "stopsExpression": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "angleDegrees",
+          "centerX",
+          "centerY",
+          "radiusX",
+          "radiusY",
+          "coordinateSpace",
+          "colorSpace",
+          "huePath"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleGradientDto",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "radial"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "properties": {
+                "centerX": {
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "centerY": {
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "radiusX": {
+                  "exclusiveMinimum": 0
+                },
+                "radiusY": {
+                  "exclusiveMinimum": 0
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "stopsExpression"
+              ],
+              "properties": {
+                "stopsExpression": {
+                  "type": "string"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "stops": {
+                  "maxItems": 0
+                }
+              }
+            },
+            "else": {
+              "required": [
+                "stops"
+              ],
+              "properties": {
+                "stops": {
+                  "minItems": 2
+                }
+              }
+            }
+          }
+        ],
+        "description": "静态色标须非降序且首0尾1，允许相等offset；色标表达式与非空静态色标互斥。读取表达式渐变时 stops 为空数组。坐标系 canvas/line/glyph。"
+      },
+      "FullTemplateGradientMaterialInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "gradient"
+          },
+          "gradient": {
+            "$ref": "#/components/schemas/FullTemplateGradientInput"
+          }
+        },
+        "required": [
+          "kind",
+          "gradient"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.GradientStyleMaterialDto"
+      },
       "FullTemplateMaterial": {
         "oneOf": [
           {
@@ -19643,6 +20702,25 @@
           },
           {
             "$ref": "#/components/schemas/GradientStyleMaterialDto"
+          },
+          {
+            "$ref": "#/components/schemas/ExpressionStyleMaterialDto"
+          },
+          {
+            "$ref": "#/components/schemas/FullTemplatePackageMaterial"
+          }
+        ]
+      },
+      "FullTemplateMaterialInput": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SolidStyleMaterialDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/FullTemplateGradientMaterialInput"
+          },
+          {
+            "$ref": "#/components/schemas/ExpressionStyleMaterialDtoInput"
           },
           {
             "$ref": "#/components/schemas/FullTemplatePackageMaterial"
@@ -19687,11 +20765,108 @@
         ],
         "additionalProperties": false
       },
+      "FullTemplateShadowInput": {
+        "type": "object",
+        "properties": {
+          "color": {
+            "$ref": "#/components/schemas/StyleColorDtoInput"
+          },
+          "opacity": {
+            "type": "number",
+            "format": "float",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "angleDegrees": {
+            "type": "number",
+            "format": "double",
+            "minimum": -1.7976931348623157e+308,
+            "maximum": 1.7976931348623157e+308
+          },
+          "distancePx": {
+            "type": "number",
+            "format": "float",
+            "minimum": 0,
+            "maximum": 3.4028234663852886e+38
+          },
+          "blurRadiusPx": {
+            "type": "number",
+            "format": "float",
+            "minimum": 0,
+            "maximum": 3.4028234663852886e+38
+          },
+          "spreadPx": {
+            "type": "number",
+            "format": "float",
+            "minimum": 0,
+            "maximum": 3.4028234663852886e+38
+          },
+          "gradient": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FullTemplateGradientInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "colorExpression": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "color",
+          "opacity",
+          "angleDegrees",
+          "distancePx",
+          "blurRadiusPx",
+          "spreadPx",
+          "gradient"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleShadowDto"
+      },
       "FullTemplateStroke": {
         "type": "object",
         "properties": {
           "material": {
             "$ref": "#/components/schemas/FullTemplateMaterial"
+          },
+          "widthPx": {
+            "type": "number",
+            "format": "float",
+            "minimum": 0,
+            "maximum": 3.4028234663852886e+38
+          },
+          "join": {
+            "$ref": "#/components/schemas/StyleStrokeJoin"
+          }
+        },
+        "required": [
+          "material",
+          "widthPx",
+          "join"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleStrokeDto"
+      },
+      "FullTemplateStrokeInput": {
+        "type": "object",
+        "properties": {
+          "material": {
+            "$ref": "#/components/schemas/FullTemplateMaterialInput"
           },
           "widthPx": {
             "type": "number",
@@ -19725,6 +20900,62 @@
           },
           "wipe": {
             "$ref": "#/components/schemas/StyleWipeDto"
+          },
+          "verticalCenterRatio": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "horizontalAlignment": {
+            "$ref": "#/components/schemas/StyleHorizontalAlignment"
+          },
+          "opacity": {
+            "type": "number",
+            "format": "float",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "scale": {
+            "type": "number",
+            "format": "float",
+            "exclusiveMinimum": 0,
+            "minimum": -3.4028234663852886e+38,
+            "maximum": 3.4028234663852886e+38
+          },
+          "ruby": {
+            "$ref": "#/components/schemas/StyleRubyDto"
+          }
+        },
+        "required": [
+          "typography",
+          "unsung",
+          "sung",
+          "wipe",
+          "verticalCenterRatio",
+          "horizontalAlignment",
+          "opacity",
+          "scale",
+          "ruby"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.CanonicalStyleDto",
+        "description": "完整两态样式：字形、未唱/已唱外观、扫字样式与布局。"
+      },
+      "FullTemplateStyleInput": {
+        "type": "object",
+        "properties": {
+          "typography": {
+            "$ref": "#/components/schemas/StyleTypographyDto"
+          },
+          "unsung": {
+            "$ref": "#/components/schemas/FullTemplateAppearanceInput"
+          },
+          "sung": {
+            "$ref": "#/components/schemas/FullTemplateSungAppearanceInput"
+          },
+          "wipe": {
+            "$ref": "#/components/schemas/StyleWipeDtoInput"
           },
           "verticalCenterRatio": {
             "type": "number",
@@ -19821,7 +21052,7 @@
                         }
                       ]
                     },
-                    "description": "从内到外至多4层；包材质只允许在第0层。",
+                    "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
                     "prefixItems": [
                       {
                         "$ref": "#/components/schemas/FullTemplateStroke"
@@ -19853,6 +21084,135 @@
         ],
         "additionalProperties": false,
         "description": "已唱一侧：填充独立；描边、阴影、辉光可跟随未唱一侧或显式设置。"
+      },
+      "FullTemplateSungAppearanceInput": {
+        "type": "object",
+        "properties": {
+          "fill": {
+            "$ref": "#/components/schemas/FullTemplateMaterialInput"
+          },
+          "strokes": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "follow"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "set"
+                  },
+                  "value": {
+                    "type": "array",
+                    "maxItems": 4,
+                    "items": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/FullTemplateStrokeInput"
+                        },
+                        {
+                          "properties": {
+                            "material": {
+                              "not": {
+                                "properties": {
+                                  "kind": {
+                                    "const": "package"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
+                    "prefixItems": [
+                      {
+                        "$ref": "#/components/schemas/FullTemplateStrokeInput"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "follow只写kind并跟随未唱一侧；set必须写value。"
+          },
+          "shadow": {
+            "$ref": "#/components/schemas/FullTemplateSungShadowInput"
+          },
+          "glow": {
+            "$ref": "#/components/schemas/StyleSungGlowDtoInput"
+          }
+        },
+        "required": [
+          "fill",
+          "strokes",
+          "shadow",
+          "glow"
+        ],
+        "additionalProperties": false,
+        "description": "已唱一侧：填充独立；描边、阴影、辉光可跟随未唱一侧或显式设置。"
+      },
+      "FullTemplateSungShadowInput": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "follow"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "set"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/FullTemplateShadowInput"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "description": "follow只写kind并跟随未唱一侧；set必须写value。"
       },
       "GpuPreviewCapabilitiesDto": {
         "type": "object",
@@ -20291,6 +21651,16 @@
                 "type": "null"
               }
             ]
+          },
+          "simulatedPerformers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkshopSimulatedPerformersDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -20298,7 +21668,8 @@
           "sampleId"
         ],
         "additionalProperties": false,
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.GpuPreviewTemplateSourceDto"
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.GpuPreviewTemplateSourceDto",
+        "description": "连续预览的工坊模板来源，与 PNG 试样共用模拟演唱者配色与顺序。"
       },
       "GpuStreamDiagnosticItem": {
         "type": "object",
@@ -24216,6 +25587,46 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.NewTranslationLyricsDestinationDto"
       },
+      "NodeStyleTargetDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "node"
+          },
+          "nodeId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "kind",
+          "nodeId"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.NodeStyleTargetDto"
+      },
+      "NodeStyleTargetDtoInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "node"
+          },
+          "nodeId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "kind",
+          "nodeId"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.NodeStyleTargetDto"
+      },
       "NudgeTokenTimeCommandDtoInput": {
         "type": "object",
         "properties": {
@@ -24590,18 +26001,124 @@
           },
           "exportId": {
             "type": "string"
+          },
+          "parametersJson": {
+            "type": "string",
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "type": "object"
+            }
           }
         },
         "required": [
           "kind",
           "packageId",
           "revision",
-          "exportId"
+          "exportId",
+          "parametersJson"
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.PackageStyleMaterialDto",
-        "readOnly": true,
-        "description": "真实只读包身份；不传输参数，不可作为新材质写回。修改未选字段保留原始包及参数。"
+        "description": "工程注册的固定包、材质导出和完整参数对象文本，按填充或最内层描边校验。"
+      },
+      "PackageStyleMaterialDtoInput": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "package"
+          },
+          "packageId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "exportId": {
+            "type": "string"
+          },
+          "parametersJson": {
+            "type": "string",
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "packageId",
+          "revision",
+          "exportId",
+          "parametersJson"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.PackageStyleMaterialDto",
+        "description": "工程注册的固定包、材质导出和完整参数对象文本，按填充或最内层描边校验。"
+      },
+      "PatchRecipeOverrideCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "presetApplications.patchRecipeOverride"
+          },
+          "applicationId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "recipeId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "parametersJson": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "type",
+          "applicationId",
+          "recipeId"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "enabled"
+            ],
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "required": [
+              "parametersJson"
+            ],
+            "properties": {
+              "parametersJson": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.PatchRecipeOverrideCommandDto"
       },
       "PatchStylesCommandDtoInput": {
         "type": "object",
@@ -24636,6 +26153,24 @@
                 "maxItems": 1000,
                 "uniqueItems": true,
                 "items": {
+                  "$ref": "#/components/schemas/NodeStyleTargetDtoInput"
+                }
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1000,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/components/schemas/ClipStyleTargetDtoInput"
+                }
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1000,
+                "uniqueItems": true,
+                "items": {
                   "$ref": "#/components/schemas/LineStyleTargetDtoInput"
                 }
               },
@@ -24653,7 +26188,7 @@
           "changes": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 49,
+            "maxItems": 54,
             "items": {
               "$ref": "#/components/schemas/StyleChangeDtoInput"
             },
@@ -24872,6 +26407,20 @@
                 "contains": {
                   "properties": {
                     "property": {
+                      "const": "unsung.shadow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
                       "const": "unsung.shadow.gradient"
                     }
                   },
@@ -24971,6 +26520,20 @@
                   "properties": {
                     "property": {
                       "const": "sung.shadow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "sung.shadow.colorExpression"
                     }
                   },
                   "required": [
@@ -25096,6 +26659,20 @@
                 "contains": {
                   "properties": {
                     "property": {
+                      "const": "unsung.glow.colorExpression"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
                       "const": "unsung.glow.opacity"
                     }
                   },
@@ -25153,6 +26730,20 @@
                   "properties": {
                     "property": {
                       "const": "sung.glow.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "sung.glow.colorExpression"
                     }
                   },
                   "required": [
@@ -25237,6 +26828,20 @@
                   "properties": {
                     "property": {
                       "const": "wipe.highlight.color"
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "const": "wipe.highlight.colorExpression"
                     }
                   },
                   "required": [
@@ -25345,6 +26950,23 @@
                 "maxContains": 1
               },
               {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "enum": [
+                        "unsung.shadow.color",
+                        "unsung.shadow.colorExpression"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
                 "not": {
                   "allOf": [
                     {
@@ -25365,6 +26987,7 @@
                           "property": {
                             "enum": [
                               "unsung.shadow.color",
+                              "unsung.shadow.colorExpression",
                               "unsung.shadow.gradient",
                               "unsung.shadow.opacity",
                               "unsung.shadow.angleDegrees",
@@ -25381,6 +27004,23 @@
                     }
                   ]
                 }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "enum": [
+                        "sung.shadow.color",
+                        "sung.shadow.colorExpression"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
               },
               {
                 "not": {
@@ -25403,6 +27043,7 @@
                           "property": {
                             "enum": [
                               "sung.shadow.color",
+                              "sung.shadow.colorExpression",
                               "sung.shadow.gradient",
                               "sung.shadow.opacity",
                               "sung.shadow.angleDegrees",
@@ -25419,6 +27060,23 @@
                     }
                   ]
                 }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "enum": [
+                        "unsung.glow.color",
+                        "unsung.glow.colorExpression"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
               },
               {
                 "not": {
@@ -25441,6 +27099,7 @@
                           "property": {
                             "enum": [
                               "unsung.glow.color",
+                              "unsung.glow.colorExpression",
                               "unsung.glow.opacity",
                               "unsung.glow.blurRadiusPx",
                               "unsung.glow.spreadPx"
@@ -25454,6 +27113,23 @@
                     }
                   ]
                 }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "enum": [
+                        "sung.glow.color",
+                        "sung.glow.colorExpression"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
               },
               {
                 "not": {
@@ -25476,6 +27152,7 @@
                           "property": {
                             "enum": [
                               "sung.glow.color",
+                              "sung.glow.colorExpression",
                               "sung.glow.opacity",
                               "sung.glow.blurRadiusPx",
                               "sung.glow.spreadPx"
@@ -25489,6 +27166,23 @@
                     }
                   ]
                 }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "property": {
+                      "enum": [
+                        "wipe.highlight.color",
+                        "wipe.highlight.colorExpression"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "property"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
               },
               {
                 "not": {
@@ -25511,6 +27205,7 @@
                           "property": {
                             "enum": [
                               "wipe.highlight.color",
+                              "wipe.highlight.colorExpression",
                               "wipe.highlight.widthRatio",
                               "wipe.highlight.opacity",
                               "wipe.highlight.blend"
@@ -25573,12 +27268,148 @@
           "maxFontUtf16CodeUnits": 256,
           "maxFallbacks": 32,
           "maxGradientStops": 256,
+          "maxExpressionUtf16CodeUnits": 2048,
           "maxStrokes": 4,
           "maxExpandedNewValueBytes": 16777216,
           "maxReadBytes": 1048576,
           "maxReadItems": 20000,
           "description": "64KiB按完整command DTO canonical JSON计，不含request metadata；patch的完整canonical changes数组字节数×目标数最多16MiB，restore无新增值展开。每个真实改变目标完整GET投影1MiB/20000项且累计16MiB，no-op不复制旧大投影。不是总heap/耗时保证；完整候选及实际回执提交前校验，整批失败不改工程。"
         }
+      },
+      "PerformerDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "$ref": "#/components/schemas/StyleColorDto"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "color"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.PerformerDto"
+      },
+      "PerformerTargetDtoInput": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "branch"
+              },
+              "branchId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 128
+              }
+            },
+            "required": [
+              "kind",
+              "branchId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "line"
+              },
+              "branchId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 128
+              },
+              "lineId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 128
+              }
+            },
+            "required": [
+              "kind",
+              "branchId",
+              "lineId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "token"
+              },
+              "branchId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 128
+              },
+              "lineId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 128
+              },
+              "tokenId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 128
+              }
+            },
+            "required": [
+              "kind",
+              "branchId",
+              "lineId",
+              "tokenId"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "PerformersReadModelDto": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9223372036854775807,
+            "description": "工程修订的 JSON Int64 number；请求的 expectedRevision 仍用十进制字符串。"
+          },
+          "performers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PerformerDto"
+            },
+            "description": "当前修订的有序演唱者表。"
+          }
+        },
+        "required": [
+          "revision",
+          "performers"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.PerformersReadModelDto"
       },
       "PresetApplicationCommandResultDto": {
         "type": "object",
@@ -28267,6 +30098,15 @@
             "$ref": "#/components/schemas/SetPresetApplicationEnabledCommandDtoInput"
           },
           {
+            "$ref": "#/components/schemas/PatchRecipeOverrideCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/RestoreRecipeOverrideCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/ForkPresetToTargetsCommandDtoInput"
+          },
+          {
             "$ref": "#/components/schemas/RemovePresetApplicationCommandDtoInput"
           },
           {
@@ -28390,6 +30230,21 @@
             "$ref": "#/components/schemas/ClearBranchTimingCommandDtoInput"
           },
           {
+            "$ref": "#/components/schemas/AddPerformerCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/UpdatePerformerCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/ReorderPerformersCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/RemovePerformerCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/SetLyricPerformersCommandDtoInput"
+          },
+          {
             "$ref": "#/components/schemas/SetBackgroundAssetCommandDtoInput"
           },
           {
@@ -28458,6 +30313,9 @@
             "presetApplications.apply": "#/components/schemas/ApplyPresetApplicationCommandDtoInput",
             "presetApplications.update": "#/components/schemas/UpdatePresetApplicationCommandDtoInput",
             "presetApplications.setEnabled": "#/components/schemas/SetPresetApplicationEnabledCommandDtoInput",
+            "presetApplications.patchRecipeOverride": "#/components/schemas/PatchRecipeOverrideCommandDtoInput",
+            "presetApplications.restoreRecipeOverride": "#/components/schemas/RestoreRecipeOverrideCommandDtoInput",
+            "presetApplications.forkToTargets": "#/components/schemas/ForkPresetToTargetsCommandDtoInput",
             "presetApplications.remove": "#/components/schemas/RemovePresetApplicationCommandDtoInput",
             "orchestration.setNodeGeometry": "#/components/schemas/SetOrchestrationNodeGeometryCommandDtoInput",
             "orchestration.setLayoutSettings": "#/components/schemas/SetOrchestrationLayoutSettingsCommandDtoInput",
@@ -28499,6 +30357,11 @@
             "lyrics.applyTextDiff": "#/components/schemas/ApplyTextDiffCommandDtoInput",
             "lyrics.clearLineTiming": "#/components/schemas/ClearLineTimingCommandDtoInput",
             "lyrics.clearBranchTiming": "#/components/schemas/ClearBranchTimingCommandDtoInput",
+            "performers.add": "#/components/schemas/AddPerformerCommandDtoInput",
+            "performers.update": "#/components/schemas/UpdatePerformerCommandDtoInput",
+            "performers.reorder": "#/components/schemas/ReorderPerformersCommandDtoInput",
+            "performers.remove": "#/components/schemas/RemovePerformerCommandDtoInput",
+            "lyrics.setPerformers": "#/components/schemas/SetLyricPerformersCommandDtoInput",
             "composition.setBackgroundAsset": "#/components/schemas/SetBackgroundAssetCommandDtoInput",
             "composition.clearBackground": "#/components/schemas/ClearBackgroundCommandDtoInput",
             "composition.setBackgroundFit": "#/components/schemas/SetBackgroundFitCommandDtoInput",
@@ -29014,6 +30877,15 @@
             "$ref": "#/components/schemas/SetPresetApplicationEnabledCommandDtoInput"
           },
           {
+            "$ref": "#/components/schemas/PatchRecipeOverrideCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/RestoreRecipeOverrideCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/ForkPresetToTargetsCommandDtoInput"
+          },
+          {
             "$ref": "#/components/schemas/RemovePresetApplicationCommandDtoInput"
           },
           {
@@ -29129,6 +31001,21 @@
           },
           {
             "$ref": "#/components/schemas/ClearBranchTimingCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/AddPerformerCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/UpdatePerformerCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/ReorderPerformersCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/RemovePerformerCommandDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/SetLyricPerformersCommandDtoInput"
           },
           {
             "$ref": "#/components/schemas/ClearBackgroundCommandDtoInput"
@@ -29668,6 +31555,13 @@
             "format": "int32",
             "minimum": 0,
             "maximum": 2147483647
+          },
+          "performerIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "省略表示继承；空数组显式无演唱者；非空保留原始标注顺序和已移除身份。"
           }
         },
         "required": [
@@ -29778,6 +31672,13 @@
               "$ref": "#/components/schemas/ProjectRubyAnnotationDto"
             },
             "maxItems": 19999
+          },
+          "performerIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "省略表示继承；空数组显式无演唱者；非空保留原始标注顺序和已移除身份。"
           }
         },
         "required": [
@@ -29828,6 +31729,13 @@
           },
           "phraseEndHint": {
             "type": "boolean"
+          },
+          "performerIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "省略表示继承；空数组显式无演唱者；非空保留原始标注顺序和已移除身份。"
           }
         },
         "required": [
@@ -30585,6 +32493,20 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectPathGrantResponse"
       },
+      "ProjectPerformersQuery": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "x-int64-string": true
+          }
+        },
+        "required": [
+          "expectedRevision"
+        ],
+        "additionalProperties": false
+      },
       "ProjectPresetApplicationDto": {
         "type": "object",
         "properties": {
@@ -30624,6 +32546,48 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectPresetApplicationDto"
       },
+      "ProjectPresetApplicationRecipesResponse": {
+        "type": "object",
+        "properties": {
+          "projectSessionId": {
+            "type": "string"
+          },
+          "projectRevision": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "x-int64-string": true,
+            "description": "十进制Int64字符串；范围与领域关系由服务校验。前端保留字符串/BigInt。"
+          },
+          "applicationId": {
+            "type": "string"
+          },
+          "recipes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectPresetRecipeDto"
+            }
+          },
+          "packages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectPackageSchemaDto"
+            }
+          },
+          "protocolVersion": {
+            "type": "string",
+            "const": "1"
+          }
+        },
+        "required": [
+          "projectSessionId",
+          "projectRevision",
+          "applicationId",
+          "recipes",
+          "packages",
+          "protocolVersion"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectPresetApplicationRecipesResponse"
+      },
       "ProjectPresetApplicationSnapshotDto": {
         "type": "object",
         "properties": {
@@ -30652,6 +32616,9 @@
           },
           "hasPackages": {
             "type": "boolean"
+          },
+          "hasRecipeOverrides": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -30661,9 +32628,42 @@
           "properties",
           "hasEffectRecipes",
           "hasPackageMaterials",
-          "hasPackages"
+          "hasPackages",
+          "hasRecipeOverrides"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectPresetApplicationSnapshotDto"
+      },
+      "ProjectPresetApplicationSnapshotResponse": {
+        "type": "object",
+        "properties": {
+          "projectSessionId": {
+            "type": "string"
+          },
+          "projectRevision": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "x-int64-string": true,
+            "description": "十进制Int64字符串；范围与领域关系由服务校验。前端保留字符串/BigInt。"
+          },
+          "applicationId": {
+            "type": "string"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/FullTemplateDefinitionDto"
+          },
+          "protocolVersion": {
+            "type": "string",
+            "const": "1"
+          }
+        },
+        "required": [
+          "projectSessionId",
+          "projectRevision",
+          "applicationId",
+          "definition",
+          "protocolVersion"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectPresetApplicationSnapshotResponse"
       },
       "ProjectPresetApplicationSourceDto": {
         "type": "object",
@@ -30784,51 +32784,218 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectPresetApplicationsResponse"
       },
-      "ProjectResolvedStyleQuery": {
+      "ProjectPresetRecipeDto": {
         "type": "object",
         "properties": {
-          "expectedRevision": {
-            "type": "string",
-            "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
-            "x-int64-string": true
+          "recipeId": {
+            "type": "string"
           },
-          "branchId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
+          "name": {
+            "type": "string"
           },
-          "lineId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
+          "target": {
+            "$ref": "#/components/schemas/TemplateEffectTargetDto"
           },
-          "tokenId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
+          "packageId": {
+            "type": "string"
           },
-          "clipId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
+          "revision": {
+            "type": "string"
           },
-          "nodeId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "\\S"
+          "exportId": {
+            "type": "string"
+          },
+          "snapshotEnabled": {
+            "type": "boolean"
+          },
+          "overrideEnabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "effectiveEnabled": {
+            "type": "boolean"
+          },
+          "snapshotParametersJson": {
+            "type": "string"
+          },
+          "overrideParametersJson": {
+            "type": "string"
+          },
+          "effectiveParametersJson": {
+            "type": "string"
+          },
+          "hasOverrides": {
+            "type": "boolean"
           }
         },
         "required": [
-          "expectedRevision",
-          "branchId",
-          "lineId"
+          "recipeId",
+          "name",
+          "target",
+          "packageId",
+          "revision",
+          "exportId",
+          "snapshotEnabled",
+          "effectiveEnabled",
+          "snapshotParametersJson",
+          "overrideParametersJson",
+          "effectiveParametersJson",
+          "hasOverrides",
+          "overrideEnabled"
         ],
-        "additionalProperties": false
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectPresetRecipeDto"
+      },
+      "ProjectResolvedStyleQuery": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "expectedRevision": {
+                "type": "string",
+                "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+                "x-int64-string": true
+              },
+              "branchId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              "lineId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              "tokenId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              "clipId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              "nodeId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "expectedRevision",
+              "branchId",
+              "lineId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "expectedRevision": {
+                "type": "string",
+                "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+                "x-int64-string": true
+              },
+              "targetKind": {
+                "const": "project"
+              }
+            },
+            "required": [
+              "expectedRevision",
+              "targetKind"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "expectedRevision": {
+                "type": "string",
+                "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+                "x-int64-string": true
+              },
+              "targetKind": {
+                "const": "branch"
+              },
+              "branchId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "expectedRevision",
+              "targetKind",
+              "branchId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "expectedRevision": {
+                "type": "string",
+                "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+                "x-int64-string": true
+              },
+              "targetKind": {
+                "const": "node"
+              },
+              "nodeId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "expectedRevision",
+              "targetKind",
+              "nodeId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "expectedRevision": {
+                "type": "string",
+                "pattern": "^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$",
+                "x-int64-string": true
+              },
+              "targetKind": {
+                "const": "clip"
+              },
+              "branchId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              "clipId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "expectedRevision",
+              "targetKind",
+              "branchId",
+              "clipId"
+            ],
+            "additionalProperties": false
+          }
+        ]
       },
       "ProjectResolvedStyleResponse": {
         "type": "object",
@@ -30847,6 +33014,10 @@
           },
           "style": {
             "$ref": "#/components/schemas/CanonicalStyleDto"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/CanonicalStyleDto",
+            "description": "保留全部表达式的有效定义，用于编辑和另存模板。"
           },
           "sources": {
             "type": "array",
@@ -31544,6 +33715,13 @@
               }
             ]
           },
+          "evaluationDiagnostics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StyleEvaluationDiagnosticDto"
+            },
+            "description": "当前目标上下文逐属性的求值错误。无错误时返回空数组，错误槽在 style 中使用静态回退值。"
+          },
           "resolution": {
             "type": "string",
             "const": "staticPresetHierarchy"
@@ -31555,6 +33733,17 @@
           "protocolVersion": {
             "type": "string",
             "const": "1"
+          },
+          "hasExpressions": {
+            "type": "boolean",
+            "description": "静态层级的最终合并样式含表达式时为 true；返回 style 已按有效演唱者求值。"
+          },
+          "effectivePerformers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PerformerDto"
+            },
+            "description": "当前上下文中按标注顺序解析出的有效演唱者，未知身份已过滤，可为空。"
           }
         },
         "required": [
@@ -31562,10 +33751,14 @@
           "projectRevision",
           "context",
           "style",
+          "definition",
           "sources",
+          "evaluationDiagnostics",
           "resolution",
           "finalPixelAppearance",
-          "protocolVersion"
+          "protocolVersion",
+          "hasExpressions",
+          "effectivePerformers"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectResolvedStyleResponse"
       },
@@ -31902,6 +34095,12 @@
           },
           "displayPath": {
             "type": "string"
+          },
+          "performerCount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 2147483647
           }
         },
         "required": [
@@ -31916,7 +34115,8 @@
           "canRedo",
           "protocolVersion",
           "hasPath",
-          "isReadOnly"
+          "isReadOnly",
+          "performerCount"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectSessionSummaryResponse"
       },
@@ -32043,7 +34243,7 @@
             "items": {
               "$ref": "#/components/schemas/StyleChangeDto"
             },
-            "maxItems": 49
+            "maxItems": 54
           },
           "staticHierarchy": {
             "$ref": "#/components/schemas/CanonicalStyleDto"
@@ -32073,35 +34273,7 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ProjectStyleResponse",
-        "description": "baseline完整基线、local仅本层原始存在字段（显式null保留，按属性路径规范顺序）、staticHierarchy四层静态继承；不是当前帧effective样式。",
-        "allOf": [
-          {
-            "if": {
-              "properties": {
-                "target": {
-                  "properties": {
-                    "kind": {
-                      "const": "project"
-                    }
-                  },
-                  "required": [
-                    "kind"
-                  ]
-                }
-              },
-              "required": [
-                "target"
-              ]
-            },
-            "then": {
-              "properties": {
-                "local": {
-                  "maxItems": 0
-                }
-              }
-            }
-          }
-        ]
+        "description": "baseline完整基线、local仅本层原始存在字段（显式null保留，按属性路径规范顺序）、staticHierarchy按目标静态继承。"
       },
       "ProjectStyleTargetDto": {
         "type": "object",
@@ -32522,6 +34694,28 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.RemoveOrchestrationNodeCommandDto"
       },
+      "RemovePerformerCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "performers.remove"
+          },
+          "performerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S",
+            "x-max-utf16-code-units": 128
+          }
+        },
+        "required": [
+          "type",
+          "performerId"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.RemovePerformerCommandDto"
+      },
       "RemovePresetApplicationCommandDtoInput": {
         "type": "object",
         "properties": {
@@ -32923,6 +35117,33 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ReorderOrchestrationSlotsCommandDto"
       },
+      "ReorderPerformersCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "performers.reorder"
+          },
+          "performerIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "\\S",
+              "x-max-utf16-code-units": 128
+            },
+            "maxItems": 64,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "type",
+          "performerIds"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ReorderPerformersCommandDto"
+      },
       "ReorderRubySegmentsCommandDtoInput": {
         "type": "object",
         "properties": {
@@ -33165,10 +35386,28 @@
         "type": "object",
         "properties": {
           "branchId": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lineId": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tokenId": {
             "anyOf": [
@@ -33195,20 +35434,46 @@
             ]
           },
           "containerId": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "nodeId": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "textNodeId": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "nodePath": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "minItems": 2,
             "maxItems": 65,
             "uniqueItems": true
           },
@@ -33216,22 +35481,199 @@
             "type": "string",
             "enum": [
               "container",
-              "scheduledSlot"
+              "scheduledSlot",
+              "project",
+              "branch",
+              "node",
+              "clip"
             ]
           }
         },
         "required": [
-          "branchId",
-          "lineId",
-          "containerId",
-          "nodeId",
-          "textNodeId",
           "nodePath",
           "contextKind",
+          "branchId",
+          "lineId",
           "tokenId",
-          "clipId"
+          "clipId",
+          "containerId",
+          "nodeId",
+          "textNodeId"
         ],
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ResolvedStyleContextDto"
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ResolvedStyleContextDto",
+        "oneOf": [
+          {
+            "properties": {
+              "contextKind": {
+                "enum": [
+                  "container",
+                  "scheduledSlot"
+                ]
+              },
+              "nodePath": {
+                "minItems": 2
+              },
+              "branchId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "lineId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "containerId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "nodeId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "textNodeId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            }
+          },
+          {
+            "properties": {
+              "contextKind": {
+                "const": "project"
+              },
+              "nodePath": {
+                "maxItems": 0
+              },
+              "lineId": {
+                "type": "null"
+              },
+              "tokenId": {
+                "type": "null"
+              },
+              "textNodeId": {
+                "type": "null"
+              },
+              "branchId": {
+                "type": "null"
+              },
+              "clipId": {
+                "type": "null"
+              },
+              "nodeId": {
+                "type": "null"
+              },
+              "containerId": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "properties": {
+              "contextKind": {
+                "const": "branch"
+              },
+              "nodePath": {
+                "maxItems": 0
+              },
+              "lineId": {
+                "type": "null"
+              },
+              "tokenId": {
+                "type": "null"
+              },
+              "textNodeId": {
+                "type": "null"
+              },
+              "clipId": {
+                "type": "null"
+              },
+              "nodeId": {
+                "type": "null"
+              },
+              "containerId": {
+                "type": "null"
+              },
+              "branchId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            }
+          },
+          {
+            "properties": {
+              "contextKind": {
+                "const": "node"
+              },
+              "nodePath": {
+                "minItems": 1
+              },
+              "lineId": {
+                "type": "null"
+              },
+              "tokenId": {
+                "type": "null"
+              },
+              "textNodeId": {
+                "type": "null"
+              },
+              "clipId": {
+                "type": "null"
+              },
+              "containerId": {
+                "type": "null"
+              },
+              "nodeId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            }
+          },
+          {
+            "properties": {
+              "contextKind": {
+                "const": "clip"
+              },
+              "nodePath": {
+                "minItems": 1
+              },
+              "lineId": {
+                "type": "null"
+              },
+              "tokenId": {
+                "type": "null"
+              },
+              "textNodeId": {
+                "type": "null"
+              },
+              "branchId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "clipId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "nodeId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "containerId": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            }
+          }
+        ]
       },
       "ResolvedStylePropertySourceDto": {
         "type": "object",
@@ -33321,6 +35763,62 @@
           "description": "提交前验证完整候选；来源操作累计改变行的完整单行投影最多16MiB，超限413且整批不变。不是字符截断或部分提交。"
         }
       },
+      "RestoreRecipeOverrideCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "presetApplications.restoreRecipeOverride"
+          },
+          "applicationId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "recipeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "parameterId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "type",
+          "applicationId"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "required": [
+            "parameterId"
+          ],
+          "properties": {
+            "parameterId": {
+              "type": "string"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "recipeId"
+          ],
+          "properties": {
+            "recipeId": {
+              "type": "string"
+            }
+          }
+        },
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.RestoreRecipeOverrideCommandDto"
+      },
       "RestoreStylesCommandDtoInput": {
         "type": "object",
         "properties": {
@@ -33333,10 +35831,37 @@
               {
                 "type": "array",
                 "minItems": 1,
+                "maxItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/components/schemas/ProjectStyleTargetDtoInput"
+                }
+              },
+              {
+                "type": "array",
+                "minItems": 1,
                 "maxItems": 1000,
                 "uniqueItems": true,
                 "items": {
                   "$ref": "#/components/schemas/BranchStyleTargetDtoInput"
+                }
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1000,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/components/schemas/NodeStyleTargetDtoInput"
+                }
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1000,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/components/schemas/ClipStyleTargetDtoInput"
                 }
               },
               {
@@ -33362,12 +35887,22 @@
           "properties": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 49,
+            "maxItems": 54,
             "items": {
-              "$ref": "#/components/schemas/StylePropertyPath"
+              "$ref": "#/components/schemas/StyleWirePropertyPath"
             },
             "uniqueItems": true,
             "allOf": [
+              {
+                "contains": {
+                  "enum": [
+                    "unsung.shadow.color",
+                    "unsung.shadow.colorExpression"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
               {
                 "not": {
                   "allOf": [
@@ -33380,6 +35915,7 @@
                       "contains": {
                         "enum": [
                           "unsung.shadow.color",
+                          "unsung.shadow.colorExpression",
                           "unsung.shadow.gradient",
                           "unsung.shadow.opacity",
                           "unsung.shadow.angleDegrees",
@@ -33393,6 +35929,16 @@
                 }
               },
               {
+                "contains": {
+                  "enum": [
+                    "sung.shadow.color",
+                    "sung.shadow.colorExpression"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
                 "not": {
                   "allOf": [
                     {
@@ -33404,6 +35950,7 @@
                       "contains": {
                         "enum": [
                           "sung.shadow.color",
+                          "sung.shadow.colorExpression",
                           "sung.shadow.gradient",
                           "sung.shadow.opacity",
                           "sung.shadow.angleDegrees",
@@ -33417,6 +35964,16 @@
                 }
               },
               {
+                "contains": {
+                  "enum": [
+                    "unsung.glow.color",
+                    "unsung.glow.colorExpression"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
+              },
+              {
                 "not": {
                   "allOf": [
                     {
@@ -33428,6 +35985,7 @@
                       "contains": {
                         "enum": [
                           "unsung.glow.color",
+                          "unsung.glow.colorExpression",
                           "unsung.glow.opacity",
                           "unsung.glow.blurRadiusPx",
                           "unsung.glow.spreadPx"
@@ -33436,6 +35994,16 @@
                     }
                   ]
                 }
+              },
+              {
+                "contains": {
+                  "enum": [
+                    "sung.glow.color",
+                    "sung.glow.colorExpression"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
               },
               {
                 "not": {
@@ -33449,6 +36017,7 @@
                       "contains": {
                         "enum": [
                           "sung.glow.color",
+                          "sung.glow.colorExpression",
                           "sung.glow.opacity",
                           "sung.glow.blurRadiusPx",
                           "sung.glow.spreadPx"
@@ -33457,6 +36026,16 @@
                     }
                   ]
                 }
+              },
+              {
+                "contains": {
+                  "enum": [
+                    "wipe.highlight.color",
+                    "wipe.highlight.colorExpression"
+                  ]
+                },
+                "minContains": 0,
+                "maxContains": 1
               },
               {
                 "not": {
@@ -33470,6 +36049,7 @@
                       "contains": {
                         "enum": [
                           "wipe.highlight.color",
+                          "wipe.highlight.colorExpression",
                           "wipe.highlight.widthRatio",
                           "wipe.highlight.opacity",
                           "wipe.highlight.blend"
@@ -33552,7 +36132,12 @@
                       "wipe.highlight.widthRatio",
                       "wipe.highlight.opacity",
                       "wipe.highlight.blend",
-                      "opacity"
+                      "opacity",
+                      "unsung.shadow.colorExpression",
+                      "sung.shadow.colorExpression",
+                      "unsung.glow.colorExpression",
+                      "sung.glow.colorExpression",
+                      "wipe.highlight.colorExpression"
                     ]
                   }
                 }
@@ -33567,6 +36152,7 @@
           "maxFontUtf16CodeUnits": 256,
           "maxFallbacks": 32,
           "maxGradientStops": 256,
+          "maxExpressionUtf16CodeUnits": 2048,
           "maxStrokes": 4,
           "maxExpandedNewValueBytes": 16777216,
           "maxReadBytes": 1048576,
@@ -34328,10 +36914,10 @@
             "additionalProperties": false
           },
           "pending": {
-            "$ref": "#/components/schemas/StyleAppearanceDtoInput"
+            "$ref": "#/components/schemas/TemplateLibraryAppearanceInput"
           },
           "elapsed": {
-            "$ref": "#/components/schemas/StyleSungAppearanceDtoInput"
+            "$ref": "#/components/schemas/TemplateLibrarySungAppearanceInput"
           },
           "opacity": {
             "type": "number",
@@ -35189,6 +37775,78 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetLineTextCommandDto"
+      },
+      "SetLyricPerformersCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "lyrics.setPerformers"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PerformerTargetDtoInput"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "inherit",
+              "clear",
+              "set",
+              "add",
+              "remove",
+              "toggle"
+            ]
+          },
+          "performerIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "\\S",
+              "x-max-utf16-code-units": 128
+            },
+            "maxItems": 64,
+            "minItems": 1
+          }
+        },
+        "required": [
+          "type",
+          "targets",
+          "mode"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.SetLyricPerformersCommandDto",
+        "if": {
+          "properties": {
+            "mode": {
+              "enum": [
+                "set",
+                "add",
+                "remove",
+                "toggle"
+              ]
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "performerIds"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "performerIds"
+            ]
+          }
+        }
       },
       "SetOrchestrationClipContainerCommandDtoInput": {
         "type": "object",
@@ -36670,7 +39328,7 @@
                 }
               ]
             },
-            "description": "从内到外至多4层；空数组表示无描边。只读包材质只会出现在第0层。",
+            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
             "prefixItems": [
               {
                 "$ref": "#/components/schemas/StyleStrokeDto"
@@ -36718,9 +39376,34 @@
             "type": "array",
             "maxItems": 4,
             "items": {
-              "$ref": "#/components/schemas/StyleStrokeDtoInput"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/StyleStrokeDtoInput"
+                },
+                {
+                  "properties": {
+                    "material": {
+                      "not": {
+                        "properties": {
+                          "kind": {
+                            "const": "package"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
             },
-            "description": "从内到外至多4层；空数组表示无描边。"
+            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/StyleStrokeDtoInput"
+              }
+            ]
           },
           "shadow": {
             "anyOf": [
@@ -36837,6 +39520,9 @@
             "$ref": "#/components/schemas/StyleUnsungShadowColorChangeDto"
           },
           {
+            "$ref": "#/components/schemas/StyleUnsungShadowColorExpressionChangeDto"
+          },
+          {
             "$ref": "#/components/schemas/StyleUnsungShadowGradientChangeDto"
           },
           {
@@ -36859,6 +39545,9 @@
           },
           {
             "$ref": "#/components/schemas/StyleSungShadowColorChangeDto"
+          },
+          {
+            "$ref": "#/components/schemas/StyleSungShadowColorExpressionChangeDto"
           },
           {
             "$ref": "#/components/schemas/StyleSungShadowGradientChangeDto"
@@ -36885,6 +39574,9 @@
             "$ref": "#/components/schemas/StyleUnsungGlowColorChangeDto"
           },
           {
+            "$ref": "#/components/schemas/StyleUnsungGlowColorExpressionChangeDto"
+          },
+          {
             "$ref": "#/components/schemas/StyleUnsungGlowOpacityChangeDto"
           },
           {
@@ -36898,6 +39590,9 @@
           },
           {
             "$ref": "#/components/schemas/StyleSungGlowColorChangeDto"
+          },
+          {
+            "$ref": "#/components/schemas/StyleSungGlowColorExpressionChangeDto"
           },
           {
             "$ref": "#/components/schemas/StyleSungGlowOpacityChangeDto"
@@ -36916,6 +39611,9 @@
           },
           {
             "$ref": "#/components/schemas/StyleWipeHighlightColorChangeDto"
+          },
+          {
+            "$ref": "#/components/schemas/StyleWipeHighlightColorExpressionChangeDto"
           },
           {
             "$ref": "#/components/schemas/StyleWipeHighlightWidthChangeDto"
@@ -36988,6 +39686,9 @@
             "$ref": "#/components/schemas/StyleUnsungShadowColorChangeDtoInput"
           },
           {
+            "$ref": "#/components/schemas/StyleUnsungShadowColorExpressionChangeDtoInput"
+          },
+          {
             "$ref": "#/components/schemas/StyleUnsungShadowGradientChangeDtoInput"
           },
           {
@@ -37010,6 +39711,9 @@
           },
           {
             "$ref": "#/components/schemas/StyleSungShadowColorChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleSungShadowColorExpressionChangeDtoInput"
           },
           {
             "$ref": "#/components/schemas/StyleSungShadowGradientChangeDtoInput"
@@ -37036,6 +39740,9 @@
             "$ref": "#/components/schemas/StyleUnsungGlowColorChangeDtoInput"
           },
           {
+            "$ref": "#/components/schemas/StyleUnsungGlowColorExpressionChangeDtoInput"
+          },
+          {
             "$ref": "#/components/schemas/StyleUnsungGlowOpacityChangeDtoInput"
           },
           {
@@ -37049,6 +39756,9 @@
           },
           {
             "$ref": "#/components/schemas/StyleSungGlowColorChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleSungGlowColorExpressionChangeDtoInput"
           },
           {
             "$ref": "#/components/schemas/StyleSungGlowOpacityChangeDtoInput"
@@ -37067,6 +39777,9 @@
           },
           {
             "$ref": "#/components/schemas/StyleWipeHighlightColorChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleWipeHighlightColorExpressionChangeDtoInput"
           },
           {
             "$ref": "#/components/schemas/StyleWipeHighlightWidthChangeDtoInput"
@@ -37180,6 +39893,165 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleCommandResultDto"
+      },
+      "StyleEvaluationDiagnosticDto": {
+        "type": "object",
+        "properties": {
+          "propertyPath": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "propertyPath",
+          "code",
+          "message"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleEvaluationDiagnosticDto"
+      },
+      "StyleExpressionDiagnosticDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 2147483647,
+            "description": "以 UTF-16 code units 计。"
+          },
+          "length": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 2147483647,
+            "description": "以 UTF-16 code units 计。"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "offset",
+          "length"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleExpressionDiagnosticDto"
+      },
+      "StyleExpressionEvaluateRequestDtoInput": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 2048,
+            "x-max-utf16-code-units": 2048
+          },
+          "expectedResult": {
+            "type": "string",
+            "enum": [
+              "color",
+              "stops"
+            ]
+          },
+          "scenarios": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StyleColorDtoInput"
+                  },
+                  "maxItems": 16
+                },
+                "maxItems": 8
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "每组按演唱者顺序提供颜色。省略或 null 使用无／单／双／三人情境；[] 表示不求值任何情境。"
+          }
+        },
+        "required": [
+          "source",
+          "expectedResult"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleExpressionEvaluateRequestDto"
+      },
+      "StyleExpressionEvaluateResponseDto": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "usesPerformer": {
+            "type": "boolean"
+          },
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StyleExpressionDiagnosticDto"
+            }
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StyleExpressionScenarioResultDto"
+            },
+            "maxItems": 8
+          }
+        },
+        "required": [
+          "valid",
+          "usesPerformer",
+          "diagnostics",
+          "results"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleExpressionEvaluateResponseDto",
+        "description": "根 diagnostics 是源码诊断，解析失败时 results 为空。否则 results 与情境一一对应；任一情境求值失败时 valid=false。"
+      },
+      "StyleExpressionScenarioResultDto": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "color": {
+            "$ref": "#/components/schemas/StyleColorDto"
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StyleGradientStopDto"
+            }
+          },
+          "foldedToSolid": {
+            "type": "boolean"
+          },
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StyleExpressionDiagnosticDto"
+            }
+          }
+        },
+        "required": [
+          "valid",
+          "foldedToSolid",
+          "diagnostics"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleExpressionScenarioResultDto",
+        "description": "color 结果只返回颜色；stops 结果返回色标，若折叠为纯色则额外返回 color。失败时省略 color/stops。"
       },
       "StyleFallbackFamiliesChangeDto": {
         "type": "object",
@@ -37399,6 +40271,13 @@
             "format": "float",
             "minimum": 0,
             "maximum": 3.4028234663852886e+38
+          },
+          "colorExpression": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "\\S",
+            "x-max-utf16-code-units": 2048
           }
         },
         "required": [
@@ -37433,6 +40312,20 @@
             "format": "float",
             "minimum": 0,
             "maximum": 3.4028234663852886e+38
+          },
+          "colorExpression": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -37509,8 +40402,14 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/StyleGradientStopDto"
-            },
-            "minItems": 2
+            }
+          },
+          "stopsExpression": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "\\S",
+            "x-max-utf16-code-units": 2048
           }
         },
         "required": [
@@ -37557,9 +40456,38 @@
                 }
               }
             }
+          },
+          {
+            "if": {
+              "required": [
+                "stopsExpression"
+              ],
+              "properties": {
+                "stopsExpression": {
+                  "type": "string"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "stops": {
+                  "maxItems": 0
+                }
+              }
+            },
+            "else": {
+              "required": [
+                "stops"
+              ],
+              "properties": {
+                "stops": {
+                  "minItems": 2
+                }
+              }
+            }
           }
         ],
-        "description": "完整十字段渐变；色标可相等offset，须非降序且首0尾1，关系由Core校验；不排序或归一化。所有数值必须有限。坐标系canvas/line/glyph（glyph按单字）。"
+        "description": "静态色标须非降序且首0尾1，允许相等offset；色标表达式与非空静态色标互斥。读取表达式渐变时 stops 为空数组。坐标系 canvas/line/glyph。"
       },
       "StyleGradientDtoInput": {
         "type": "object",
@@ -37611,8 +40539,21 @@
             "items": {
               "$ref": "#/components/schemas/StyleGradientStopDtoInput"
             },
-            "minItems": 2,
             "maxItems": 256
+          },
+          "stopsExpression": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -37624,8 +40565,7 @@
           "radiusY",
           "coordinateSpace",
           "colorSpace",
-          "huePath",
-          "stops"
+          "huePath"
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleGradientDto",
@@ -37659,9 +40599,38 @@
                 }
               }
             }
+          },
+          {
+            "if": {
+              "required": [
+                "stopsExpression"
+              ],
+              "properties": {
+                "stopsExpression": {
+                  "type": "string"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "stops": {
+                  "maxItems": 0
+                }
+              }
+            },
+            "else": {
+              "required": [
+                "stops"
+              ],
+              "properties": {
+                "stops": {
+                  "minItems": 2
+                }
+              }
+            }
           }
         ],
-        "description": "完整十字段渐变；色标可相等offset，须非降序且首0尾1，关系由Core校验；不排序或归一化。所有数值必须有限。坐标系canvas/line/glyph（glyph按单字）。"
+        "description": "静态色标须非降序且首0尾1，允许相等offset；色标表达式与非空静态色标互斥。读取表达式渐变时 stops 为空数组。坐标系 canvas/line/glyph。"
       },
       "StyleGradientHuePath": {
         "type": "string",
@@ -37814,6 +40783,9 @@
             "$ref": "#/components/schemas/GradientStyleMaterialDto"
           },
           {
+            "$ref": "#/components/schemas/ExpressionStyleMaterialDto"
+          },
+          {
             "$ref": "#/components/schemas/PackageStyleMaterialDto"
           }
         ]
@@ -37825,6 +40797,12 @@
           },
           {
             "$ref": "#/components/schemas/GradientStyleMaterialDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/ExpressionStyleMaterialDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/PackageStyleMaterialDtoInput"
           }
         ]
       },
@@ -37923,7 +40901,7 @@
           "opacity",
           "scale"
         ],
-        "description": "样式属性路径；styles.patch/restore、模板属性与解析来源共用，按此规范顺序。"
+        "description": "模板属性、固定预设快照和解析来源使用的 49 个持久属性。"
       },
       "StyleRubyDto": {
         "type": "object",
@@ -38204,6 +41182,13 @@
                 "type": "null"
               }
             ]
+          },
+          "colorExpression": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "\\S",
+            "x-max-utf16-code-units": 2048
           }
         },
         "required": [
@@ -38258,6 +41243,20 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/StyleGradientDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "colorExpression": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
               },
               {
                 "type": "null"
@@ -38566,6 +41565,64 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleSungGlowColorChangeDto"
+      },
+      "StyleSungGlowColorExpressionChangeDto": {
+        "type": "object",
+        "properties": {
+          "property": {
+            "type": "string",
+            "const": "sung.glow.colorExpression"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "property",
+          "value"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleSungGlowColorExpressionChangeDto"
+      },
+      "StyleSungGlowColorExpressionChangeDtoInput": {
+        "type": "object",
+        "properties": {
+          "property": {
+            "type": "string",
+            "const": "sung.glow.colorExpression"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "property",
+          "value"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleSungGlowColorExpressionChangeDto"
       },
       "StyleSungGlowDto": {
         "oneOf": [
@@ -38925,6 +41982,64 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleSungShadowColorChangeDto"
       },
+      "StyleSungShadowColorExpressionChangeDto": {
+        "type": "object",
+        "properties": {
+          "property": {
+            "type": "string",
+            "const": "sung.shadow.colorExpression"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "property",
+          "value"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleSungShadowColorExpressionChangeDto"
+      },
+      "StyleSungShadowColorExpressionChangeDtoInput": {
+        "type": "object",
+        "properties": {
+          "property": {
+            "type": "string",
+            "const": "sung.shadow.colorExpression"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "property",
+          "value"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleSungShadowColorExpressionChangeDto"
+      },
       "StyleSungShadowDistanceChangeDto": {
         "type": "object",
         "properties": {
@@ -39271,7 +42386,7 @@
                     }
                   ]
                 },
-                "description": "从内到外至多4层；空数组表示无描边。只读包材质只会出现在第0层。",
+                "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
                 "prefixItems": [
                   {
                     "$ref": "#/components/schemas/StyleStrokeDto"
@@ -39315,9 +42430,34 @@
                 "type": "array",
                 "maxItems": 4,
                 "items": {
-                  "$ref": "#/components/schemas/StyleStrokeDtoInput"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/StyleStrokeDtoInput"
+                    },
+                    {
+                      "properties": {
+                        "material": {
+                          "not": {
+                            "properties": {
+                              "kind": {
+                                "const": "package"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
                 },
-                "description": "从内到外至多4层；空数组表示无描边。"
+                "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
+                "prefixItems": [
+                  {
+                    "$ref": "#/components/schemas/StyleStrokeDtoInput"
+                  }
+                ]
               }
             },
             "required": [
@@ -39339,6 +42479,12 @@
             "$ref": "#/components/schemas/BranchStyleTargetDto"
           },
           {
+            "$ref": "#/components/schemas/NodeStyleTargetDto"
+          },
+          {
+            "$ref": "#/components/schemas/ClipStyleTargetDto"
+          },
+          {
             "$ref": "#/components/schemas/LineStyleTargetDto"
           },
           {
@@ -39353,6 +42499,12 @@
           },
           {
             "$ref": "#/components/schemas/BranchStyleTargetDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/NodeStyleTargetDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/ClipStyleTargetDtoInput"
           },
           {
             "$ref": "#/components/schemas/LineStyleTargetDtoInput"
@@ -39389,6 +42541,9 @@
             "$ref": "#/components/schemas/StyleUnsungShadowColorChangeDtoInput"
           },
           {
+            "$ref": "#/components/schemas/StyleUnsungShadowColorExpressionChangeDtoInput"
+          },
+          {
             "$ref": "#/components/schemas/StyleUnsungShadowGradientChangeDtoInput"
           },
           {
@@ -39411,6 +42566,9 @@
           },
           {
             "$ref": "#/components/schemas/StyleSungShadowColorChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleSungShadowColorExpressionChangeDtoInput"
           },
           {
             "$ref": "#/components/schemas/StyleSungShadowGradientChangeDtoInput"
@@ -39437,6 +42595,9 @@
             "$ref": "#/components/schemas/StyleUnsungGlowColorChangeDtoInput"
           },
           {
+            "$ref": "#/components/schemas/StyleUnsungGlowColorExpressionChangeDtoInput"
+          },
+          {
             "$ref": "#/components/schemas/StyleUnsungGlowOpacityChangeDtoInput"
           },
           {
@@ -39450,6 +42611,9 @@
           },
           {
             "$ref": "#/components/schemas/StyleSungGlowColorChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleSungGlowColorExpressionChangeDtoInput"
           },
           {
             "$ref": "#/components/schemas/StyleSungGlowOpacityChangeDtoInput"
@@ -39468,6 +42632,9 @@
           },
           {
             "$ref": "#/components/schemas/StyleWipeHighlightColorChangeDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/StyleWipeHighlightColorExpressionChangeDtoInput"
           },
           {
             "$ref": "#/components/schemas/StyleWipeHighlightWidthChangeDtoInput"
@@ -39753,6 +42920,64 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleUnsungGlowColorChangeDto"
       },
+      "StyleUnsungGlowColorExpressionChangeDto": {
+        "type": "object",
+        "properties": {
+          "property": {
+            "type": "string",
+            "const": "unsung.glow.colorExpression"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "property",
+          "value"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleUnsungGlowColorExpressionChangeDto"
+      },
+      "StyleUnsungGlowColorExpressionChangeDtoInput": {
+        "type": "object",
+        "properties": {
+          "property": {
+            "type": "string",
+            "const": "unsung.glow.colorExpression"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "property",
+          "value"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleUnsungGlowColorExpressionChangeDto"
+      },
       "StyleUnsungGlowOpacityChangeDto": {
         "type": "object",
         "properties": {
@@ -40001,6 +43226,64 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleUnsungShadowColorChangeDto"
       },
+      "StyleUnsungShadowColorExpressionChangeDto": {
+        "type": "object",
+        "properties": {
+          "property": {
+            "type": "string",
+            "const": "unsung.shadow.colorExpression"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "property",
+          "value"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleUnsungShadowColorExpressionChangeDto"
+      },
+      "StyleUnsungShadowColorExpressionChangeDtoInput": {
+        "type": "object",
+        "properties": {
+          "property": {
+            "type": "string",
+            "const": "unsung.shadow.colorExpression"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "property",
+          "value"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleUnsungShadowColorExpressionChangeDto"
+      },
       "StyleUnsungShadowDistanceChangeDto": {
         "type": "object",
         "properties": {
@@ -40210,7 +43493,7 @@
                 }
               ]
             },
-            "description": "从内到外至多4层；空数组表示无描边。只读包材质只会出现在第0层。",
+            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
             "prefixItems": [
               {
                 "$ref": "#/components/schemas/StyleStrokeDto"
@@ -40236,9 +43519,34 @@
             "type": "array",
             "maxItems": 4,
             "items": {
-              "$ref": "#/components/schemas/StyleStrokeDtoInput"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/StyleStrokeDtoInput"
+                },
+                {
+                  "properties": {
+                    "material": {
+                      "not": {
+                        "properties": {
+                          "kind": {
+                            "const": "package"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
             },
-            "description": "从内到外至多4层；空数组表示无描边。"
+            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/StyleStrokeDtoInput"
+              }
+            ]
           }
         },
         "required": [
@@ -40510,6 +43818,64 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleWipeHighlightColorChangeDto"
       },
+      "StyleWipeHighlightColorExpressionChangeDto": {
+        "type": "object",
+        "properties": {
+          "property": {
+            "type": "string",
+            "const": "wipe.highlight.colorExpression"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "property",
+          "value"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleWipeHighlightColorExpressionChangeDto"
+      },
+      "StyleWipeHighlightColorExpressionChangeDtoInput": {
+        "type": "object",
+        "properties": {
+          "property": {
+            "type": "string",
+            "const": "wipe.highlight.colorExpression"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "property",
+          "value"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleWipeHighlightColorExpressionChangeDto"
+      },
       "StyleWipeHighlightDto": {
         "type": "object",
         "properties": {
@@ -40531,6 +43897,13 @@
           },
           "blend": {
             "$ref": "#/components/schemas/StyleWipeHighlightBlend"
+          },
+          "colorExpression": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "\\S",
+            "x-max-utf16-code-units": 2048
           }
         },
         "required": [
@@ -40563,6 +43936,20 @@
           },
           "blend": {
             "$ref": "#/components/schemas/StyleWipeHighlightBlend"
+          },
+          "colorExpression": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "\\S",
+                "x-max-utf16-code-units": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -40659,6 +44046,66 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.StyleWipeHighlightWidthChangeDto"
+      },
+      "StyleWirePropertyPath": {
+        "type": "string",
+        "enum": [
+          "typography.fontFamilyName",
+          "typography.fallbackFamilyNames",
+          "typography.fontSizePx",
+          "typography.fontWeight",
+          "typography.isBold",
+          "typography.isItalic",
+          "typography.letterSpacingPx",
+          "ruby.relativeScale",
+          "ruby.gapPx",
+          "unsung.fill",
+          "sung.fill",
+          "unsung.strokes",
+          "sung.strokes",
+          "unsung.shadow",
+          "unsung.shadow.color",
+          "unsung.shadow.colorExpression",
+          "unsung.shadow.gradient",
+          "unsung.shadow.opacity",
+          "unsung.shadow.angleDegrees",
+          "unsung.shadow.distancePx",
+          "unsung.shadow.blurRadiusPx",
+          "unsung.shadow.spreadPx",
+          "sung.shadow",
+          "sung.shadow.color",
+          "sung.shadow.colorExpression",
+          "sung.shadow.gradient",
+          "sung.shadow.opacity",
+          "sung.shadow.angleDegrees",
+          "sung.shadow.distancePx",
+          "sung.shadow.blurRadiusPx",
+          "sung.shadow.spreadPx",
+          "unsung.glow",
+          "unsung.glow.color",
+          "unsung.glow.colorExpression",
+          "unsung.glow.opacity",
+          "unsung.glow.blurRadiusPx",
+          "unsung.glow.spreadPx",
+          "sung.glow",
+          "sung.glow.color",
+          "sung.glow.colorExpression",
+          "sung.glow.opacity",
+          "sung.glow.blurRadiusPx",
+          "sung.glow.spreadPx",
+          "wipe.featherRatio",
+          "wipe.highlight",
+          "wipe.highlight.color",
+          "wipe.highlight.colorExpression",
+          "wipe.highlight.widthRatio",
+          "wipe.highlight.opacity",
+          "wipe.highlight.blend",
+          "verticalCenterRatio",
+          "horizontalAlignment",
+          "opacity",
+          "scale"
+        ],
+        "description": "styles.patch/restore 和局部样式使用的 54 条路径。表达式与同一效果的静态 color 共享持久属性。"
       },
       "TemplateArchiveExportRequest": {
         "type": "object",
@@ -41389,7 +44836,7 @@
         "type": "object",
         "properties": {
           "fill": {
-            "$ref": "#/components/schemas/StyleMaterialDtoInput"
+            "$ref": "#/components/schemas/TemplateLibraryStaticMaterialInput"
           },
           "strokes": {
             "type": "array",
@@ -41575,6 +45022,22 @@
           },
           {
             "$ref": "#/components/schemas/GradientStyleMaterialDto"
+          },
+          {
+            "$ref": "#/components/schemas/ExpressionStyleMaterialDto"
+          }
+        ]
+      },
+      "TemplateLibraryStaticMaterialInput": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SolidStyleMaterialDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/GradientStyleMaterialDtoInput"
+          },
+          {
+            "$ref": "#/components/schemas/ExpressionStyleMaterialDtoInput"
           }
         ]
       },
@@ -41606,7 +45069,7 @@
         "type": "object",
         "properties": {
           "material": {
-            "$ref": "#/components/schemas/StyleMaterialDtoInput"
+            "$ref": "#/components/schemas/TemplateLibraryStaticMaterialInput"
           },
           "widthPx": {
             "type": "number",
@@ -41804,7 +45267,7 @@
         "type": "object",
         "properties": {
           "fill": {
-            "$ref": "#/components/schemas/StyleMaterialDtoInput"
+            "$ref": "#/components/schemas/TemplateLibraryStaticMaterialInput"
           },
           "strokes": {
             "oneOf": [
@@ -42246,6 +45709,16 @@
               }
             ],
             "description": "严格cpu/gpu；省略/null使用启动时固定默认。GPU失败明确失败，不回退CPU。"
+          },
+          "simulatedPerformers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkshopSimulatedPerformersDtoInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -42256,7 +45729,43 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TemplatePreviewSessionRequest",
-        "description": "default-v1保持旧三秒试样；workshop单/多行5秒（日文汉字+注音，含入场与退场），targetKey来自options。不传targetKey取首个兼容目标；materialSlot只是编辑焦点，不隔离模板运行。元数据必填。"
+        "description": "default-v1保持旧三秒试样；workshop单/多行5秒（日文汉字+注音，含入场与退场），targetKey来自options。不传targetKey取首个兼容目标；materialSlot只是编辑焦点，不隔离模板运行。元数据必填。 模拟演唱者用于工坊样本；default-v1 仅支持无演唱者。",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "sampleId": {
+                  "const": "default-v1"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "simulatedPerformers": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/WorkshopSimulatedPerformersDtoInput"
+                        },
+                        {
+                          "properties": {
+                            "mode": {
+                              "const": "none"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
       },
       "TemplatePreviewSourceDtoInput": {
         "oneOf": [
@@ -42549,6 +46058,31 @@
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TemplateTransferSummaryDto"
       },
+      "TemplateVersionMismatchError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BackendErrorResponse"
+          },
+          {
+            "properties": {
+              "code": {
+                "const": "commandRejected"
+              },
+              "field": {
+                "const": "schemaVersion"
+              },
+              "failureCode": {
+                "const": "TemplateVersionMismatch"
+              }
+            },
+            "required": [
+              "field",
+              "failureCode"
+            ]
+          }
+        ],
+        "description": "模板归档的 schemaVersion 不受支持；message 包含实际版本与预期版本。"
+      },
       "TextDiffLineDtoInput": {
         "type": "object",
         "properties": {
@@ -42812,6 +46346,50 @@
           "maxIntentBytesWithoutStyle": 16384
         },
         "description": "完整样式的命令意图限64KiB，CustomSvg样式限256KiB，SVG源码独立限64KiB UTF-8。 styleOverride必填；null继承程序样式且命令意图限16KiB，对象整体覆写。"
+      },
+      "UpdatePerformerCommandDtoInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "performers.update"
+          },
+          "performerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S",
+            "x-max-utf16-code-units": 128
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "\\S",
+            "x-max-utf16-code-units": 64
+          },
+          "color": {
+            "$ref": "#/components/schemas/StyleColorDtoInput"
+          }
+        },
+        "required": [
+          "type",
+          "performerId"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.UpdatePerformerCommandDto",
+        "anyOf": [
+          {
+            "required": [
+              "name"
+            ]
+          },
+          {
+            "required": [
+              "color"
+            ]
+          }
+        ]
       },
       "UpdatePresetApplicationCommandDtoInput": {
         "type": "object",
@@ -43322,6 +46900,182 @@
           "bucketCount"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.WaveformLevelDto"
+      },
+      "WorkshopSimulatedPerformersDtoInput": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "none",
+              "solo",
+              "duet",
+              "trio",
+              "custom"
+            ]
+          },
+          "colors": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StyleColorDtoInput"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.WorkshopSimulatedPerformersDto",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "none"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "colors": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StyleColorDtoInput"
+                      },
+                      "minItems": 0,
+                      "maxItems": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "solo"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "colors": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StyleColorDtoInput"
+                      },
+                      "minItems": 1,
+                      "maxItems": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "duet"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "colors": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StyleColorDtoInput"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "trio"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "colors": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StyleColorDtoInput"
+                      },
+                      "minItems": 3,
+                      "maxItems": 3
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "custom"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "colors": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StyleColorDtoInput"
+                      },
+                      "minItems": 1,
+                      "maxItems": 16
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "description": "colors 省略或为 null 时使用预设颜色；custom 默认使用三人配色。显式颜色列表的长度须匹配模式。"
       }
     }
   }

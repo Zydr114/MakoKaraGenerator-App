@@ -25,7 +25,7 @@ public sealed class MixedPackageExportTests : MixedPackageExportTestBase
         var project = Project.Create("混合包成片", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 700_000),
             LyricsDocument.Create([LyricLine.Create("row", "歌词", new(0, 700_000), TimingStatus.Edited,
                 [LyricToken.Create("token", "歌词", new(0, 700_000), TimingStatus.Edited)])]),
-            lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 40,
+            styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 40,
                 SungColor = new(220, 100, 80), UnsungColor = new(220, 100, 80), Stroke = null, Shadow = null, Opacity = .7f });
         var snapshot = ProjectSnapshot.FromProject(project) with { EffectInputsFingerprint = Fingerprint };
         var effect = package.CreateEffect("controller", new("mixed-export"), new EffectBinding.Project(), 1);
@@ -96,7 +96,7 @@ public sealed class MixedPackageExportTests : MixedPackageExportTestBase
         Assert.True(package.Succeeded);
         var project = Project.Create("像素错误", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 400_000),
             LyricsDocument.Create([LyricLine.Create("row", "歌", new(0, 400_000), TimingStatus.Edited)]),
-            lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 40, UnsungColor = new(240, 240, 240, 80), SungColor = new(240, 240, 240, 80), Stroke = null, Shadow = null });
+            styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 40, UnsungColor = new(240, 240, 240, 80), SungColor = new(240, 240, 240, 80), Stroke = null, Shadow = null });
         var snapshot = ProjectSnapshot.FromProject(project) with { EffectInputsFingerprint = Fingerprint };
         var effect = package.CreateEffect("controller", new("bad-pixel"), new EffectBinding.Project(), 1);
         await using var source = await new PureFrameSourceFactory([effect], Fingerprint, static () => new SkiaRenderPipeline()).CreateAsync(snapshot);

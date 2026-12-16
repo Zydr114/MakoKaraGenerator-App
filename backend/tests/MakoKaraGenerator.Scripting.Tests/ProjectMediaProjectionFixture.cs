@@ -79,7 +79,7 @@ internal static class ProjectMediaProjectionFixture
                 new ProjectEffectInstance { Id = "owner-1", Name = "Second", PackageId = package.PackageId, Revision = package.Revision, ExportId = "scale", Parameters = EffectParameterOverrides.Parse(overrides) },
                 new ProjectEffectInstance { Id = "owner-plain", Name = "No query", PackageId = package.PackageId, Revision = package.Revision, ExportId = "plain", Parameters = EffectParameterOverrides.Parse(overrides) },
             }),
-            LyricStyle = sourceOnly ? LyricStyle.Default with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material }, Stroke = new() { Material = material } } : LyricStyle.Default,
+            StyleOverride = LyricStyleOverride.FromStyle(sourceOnly ? LyricStyle.Default with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material }, Stroke = new() { Material = material } } : LyricStyle.Default),
         };
     }
 

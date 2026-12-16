@@ -114,10 +114,11 @@ public sealed class PresetApplicationRenderTests
         var color = new RgbaColor(30, 120, 240, 180);
         var global = source.LyricStyle with { FontSizePx = 44, UnsungColor = color };
         var local = source.LyricStyle with { UnsungColor = new(220, 60, 40, 160), Opacity = .5f };
-        var actual = Apply(source, Static("global", global, LyricStyleProperty.FontSizePx, LyricStyleProperty.UnsungFill), new(ProjectEffectBindingKind.Project));
+        var actual = Apply(source with { StyleOverride = new() { FontFamilyName = source.LyricStyle.FontFamilyName, SungColor = source.LyricStyle.SungColor } },
+            Static("global", global, LyricStyleProperty.FontSizePx, LyricStyleProperty.UnsungFill), new(ProjectEffectBindingKind.Project));
         actual = Apply(actual, Static("local", local, LyricStyleProperty.UnsungFill, LyricStyleProperty.Opacity),
             new(ProjectEffectBindingKind.Tokens, ids: ["first-a"]));
-        var expected = source with { LyricStyle = global };
+        var expected = source with { StyleOverride = LyricStyleOverride.FromStyle(global) };
         expected = WithLine(expected, "first", line => line with { Tokens = line.Tokens.SetItem(0, line.Tokens[0] with
             { StyleOverride = new() { UnsungFill = OptionalValue.Set<FillSpecOverride?>(new() { Material = local.UnsungFill.Material }), Opacity = .5f } }) });
         using var a = new SkiaRenderPipeline(); using var b = new SkiaRenderPipeline();
@@ -166,6 +167,37 @@ public sealed class PresetApplicationRenderTests
         }
         Assert.Equal(JsonSerializer.Serialize(b.GetSceneFrame(ProjectSnapshot.FromProject(expected), time).LineGeometries),
             JsonSerializer.Serialize(scene.LineGeometries));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void 仅节点和片段覆写按实际父链投影且像素等于行覆写(bool transparent)
+    {
+        var source = LeadInFixture.Create(slots: true, crossClip: true) with { StyleOverride = null };
+        var tree = source.LyricPresentation;
+        var program = tree.FindProgram("primary")!;
+        var clip = Assert.Single(program.Clips);
+        var root = tree.FindNode(program.RootContainerId)!;
+        var inherited = new LyricStyleOverride { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 48, SungColor = RgbaColor.Black };
+        var local = new LyricStyleOverride { FontSizePx = 56, UnsungColor = new(150, 80, 250) };
+        var actual = source with { LyricPresentation = tree with
+        {
+            Nodes = tree.Nodes.Replace(root, root with { StyleOverride = inherited }),
+            Programs = tree.Programs.Replace(program, program with { Clips = [clip with { StyleOverride = local }] }),
+        } };
+        var expected = source;
+        foreach (var line in source.Lyrics.PrimaryBranch!.Lines)
+            expected = WithLine(expected, line.Id, row => row with { StyleOverride = line.Id == "chorus"
+                ? inherited with { FontSizePx = 56, UnsungColor = local.UnsungColor } : inherited });
+        using var a = new SkiaRenderPipeline();
+        using var b = new SkiaRenderPipeline();
+        var snapshot = ProjectSnapshot.FromProject(actual);
+        const long time = 40_500_000;
+        var sample = Assert.Single(a.GetSceneFrame(snapshot, time).Lines, row => row.Frame.Line!.Id == "chorus");
+        Assert.Equal(56, sample.Frame.Line!.StyleOverride!.FontSizePx);
+        Assert.Equal(RgbaColor.Black, sample.Frame.Line.StyleOverride.SungColor);
+        SamePixels(a, snapshot, b, ProjectSnapshot.FromProject(expected), time, transparent);
     }
 
     private const string OpacitySource = """
@@ -253,7 +285,7 @@ public sealed class PresetApplicationRenderTests
             (LyricStyleProperty.VerticalCenterRatio or LyricStyleProperty.HorizontalAlignment));
         var preset = StyleTemplate.Create("material", "material", StyleTemplateKind.Composite, expected.LyricStyle,
             properties, packages: [package]);
-        var projectOnly = Apply(source, preset, new(ProjectEffectBindingKind.Project));
+        var projectOnly = Apply(source with { StyleOverride = null }, preset, new(ProjectEffectBindingKind.Project));
         if (time == 10_000_000)
         {
             var projectOnlyCompiled = await SourceMaterialRuntimeTests.Compile(projectOnly);

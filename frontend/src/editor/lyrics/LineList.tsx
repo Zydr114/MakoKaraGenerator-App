@@ -1,5 +1,7 @@
 import { memo, useEffect, useRef, type MouseEvent } from 'react';
-import type { TimingStatus } from '../../protocol';
+import { PerformerDots } from './PerformersPopover';
+import type { PerformerMarkers } from '../model/performers';
+import type { PerformerDto, TimingStatus } from '../../protocol';
 import { TIMING_STATUS_TEXT, type EditorLine } from '../model/lyrics';
 import { formatTime } from '../model/time';
 import { cls } from '../ui/cls';
@@ -26,11 +28,13 @@ export const LineList = memo(function LineList(props: {
   lines: readonly EditorLine[];
   selectedLineId?: string | undefined;
   marked: ReadonlySet<string>;
+  performerMarkers: PerformerMarkers;
   multi: boolean;
   notes?: ReadonlyMap<string, LineNote> | undefined;
   onSelect: (lineId: string) => void;
   onMark: (marked: ReadonlySet<string>) => void;
-  onContextMenu?: (lineId: string, at: { x: number; y: number }) => void;
+  onAssignPerformers?: (line: EditorLine, index: number, anchor: HTMLElement) => void;
+  onContextMenu?: (lineId: string, at: { x: number; y: number }, anchor: HTMLElement) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const { lines, notes, multi, marked } = props;
@@ -58,10 +62,11 @@ export const LineList = memo(function LineList(props: {
   };
 
   const contextMenu = (event: MouseEvent) => {
-    const id = (event.target as HTMLElement).closest<HTMLElement>('[data-line-id]')?.dataset.lineId;
+    const anchor = (event.target as HTMLElement).closest<HTMLElement>('[data-line-id]');
+    const id = anchor?.dataset.lineId;
     if (!id || !props.onContextMenu) return;
     event.preventDefault();
-    props.onContextMenu(id, { x: event.clientX, y: event.clientY });
+    props.onContextMenu(id, { x: event.clientX, y: event.clientY }, anchor);
   };
 
   return (
@@ -77,19 +82,25 @@ export const LineList = memo(function LineList(props: {
         rowSize={ROW}
         rowClassName={(r) => cls('line-row', r.line.id === props.selectedLineId && 'editing', !r.line.status || r.line.status === 'missing' ? 'untimed' : undefined)}
       >
-        {(r, state) => <LineRow line={r.line} index={r.index} note={notes?.get(r.id)} checked={multi ? state.isSelected : undefined} />}
+        {(r, state) => <LineRow people={props.performerMarkers.lines.get(r.id)} line={r.line} index={r.index} note={notes?.get(r.id)}
+          checked={multi ? state.isSelected : undefined} onAssign={props.onAssignPerformers} />}
       </List>
     </div>
   );
 });
 
-function LineRow(props: { line: EditorLine; index: number; note?: LineNote | undefined; checked: boolean | undefined }) {
+function LineRow(props: { people: readonly PerformerDto[] | undefined; line: EditorLine; index: number; note?: LineNote | undefined; checked: boolean | undefined; onAssign?: ((line: EditorLine, index: number, anchor: HTMLElement) => void) | undefined }) {
   const { line, note } = props;
   const time = note?.time ?? (line.startUs !== undefined ? formatTime(line.startUs) : '未打轴');
   return (
     <span className="ll" data-line-id={line.id}>
       {props.checked !== undefined && <span className={cls('ll-check', props.checked && 'on')}>{props.checked && <Icon name="check" />}</span>}
       <span className="ll-n">{props.index + 1}</span>
+      {props.onAssign ? <button type="button" className="ll-performer" aria-haspopup="dialog"
+        aria-label={`分配第 ${props.index + 1} 行演唱者`} title="点击分配演唱者"
+        onClick={event => { event.stopPropagation(); props.onAssign?.(line, props.index, event.currentTarget); }}>
+        {props.people?.length ? <PerformerDots people={props.people} inherited={line.performerIds === undefined} /> : <span aria-hidden>+</span>}
+      </button> : <PerformerDots people={props.people} inherited={line.performerIds === undefined} />}
       <span className="ll-body">
         <span className="ll-text" lang="ja">
           {line.text || '（空行）'}

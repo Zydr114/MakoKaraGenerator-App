@@ -15,9 +15,9 @@ public sealed partial class StaticAnalysisExportTaskTests
     {
         using TemporaryDirectory directory = new();
         var snapshot = PackageSnapshot(); var package = snapshot.Effects.Packages[0];
-        snapshot = ProjectSnapshot.FromProject(StaticExportTask.ToProject(snapshot) with { LyricStyle = snapshot.LyricStyle with
-            { UnsungFill = new() { Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink") } } });
-        var reference = Assert.Single(SourceMaterialCatalog.Collect(snapshot.LyricStyle, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications));
+        snapshot = ProjectSnapshot.FromProject(StaticExportTask.ToProject(snapshot) with { StyleOverride = LyricStyleOverride.FromStyle(snapshot.LyricStyle with
+            { UnsungFill = new() { Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink") } }) });
+        var reference = Assert.Single(SourceMaterialCatalog.Collect(snapshot.StyleOverride, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications));
         var owner = new PreparedMaterialOwner.Source(reference, PreparedMaterialSlot.UnsungFill);
         ImageSurfaceBudgetException budget = ActualBudgetFailure();
         var original = new SourceMaterialFailureException(owner, "RenderMaterials", 0, budget.Code, budget);

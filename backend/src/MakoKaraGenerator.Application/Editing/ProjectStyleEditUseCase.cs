@@ -24,7 +24,7 @@ public static partial class ProjectStyleEditUseCase
         Project source = workspace.Project; long generation = workspace.Generation;
         if (targets.Count is < 1 or > 1000)
             return new(workspace, generation, source, Reject(source, new(ProjectStyleEditErrorCode.InvalidTarget)), "styles.patch");
-        if (changes.Count is < 1 or > MaxProperties)
+        if (changes.Count < 1 || changes.Count > LyricStylePropertyExtensions.All.Count)
             return new(workspace, generation, source, Reject(source, new(ProjectStyleEditErrorCode.InvalidProperty)), "styles.patch");
         StyleEditTarget[] fixedTargets = [.. targets]; StyleEditChange[] fixedChanges = [.. changes];
         var properties = fixedChanges.Select(change => change?.Property ?? (LyricStyleProperty)(-1)).ToArray();
@@ -46,7 +46,7 @@ public static partial class ProjectStyleEditUseCase
         Project source = workspace.Project; long generation = workspace.Generation;
         if (targets.Count is < 1 or > 1000)
             return new(workspace, generation, source, Reject(source, new(ProjectStyleEditErrorCode.InvalidTarget)), "styles.restore");
-        if (properties.Count is < 1 or > MaxProperties)
+        if (properties.Count < 1 || properties.Count > LyricStylePropertyExtensions.All.Count)
             return new(workspace, generation, source, Reject(source, new(ProjectStyleEditErrorCode.InvalidProperty)), "styles.restore");
         ProjectStyleEditResult result = Prepare(source, [.. targets], [.. properties], null, onChangedTarget);
         return new(workspace, generation, source, result, "styles.restore");
@@ -74,12 +74,12 @@ public static partial class ProjectStyleEditUseCase
         StyleEditChange[]? changes, Action<Project, StyleEditTarget>? observer)
     {
         if (ValidateTargets(source, targets) is { } targetError) return Reject(source, targetError);
-        if (ValidateProperties(targets[0].Kind, properties, changes is null) is { } propertyError)
+        if (ValidateProperties(targets[0].Kind, properties) is { } propertyError)
             return Reject(source, propertyError);
         if (changes is not null)
             foreach (var change in changes)
-                if (ValidateChange(change) is { } valueError) return Reject(source, valueError);
-        Project candidate = source; int count = 0;
+                if (ValidateChange(source, change) is { } valueError) return Reject(source, valueError);
+        Project candidate = source; List<StyleEditTarget> changedTargets = [];
         foreach (StyleEditTarget target in targets)
         {
             Project next;
@@ -94,20 +94,24 @@ public static partial class ProjectStyleEditUseCase
             // The observer runs outside the domain exception mapping. It must be able to reject
             // a complete target with its original budget error, before any history or adoption.
             observer?.Invoke(next, target);
-            candidate = next; count++;
+            candidate = next; changedTargets.Add(target);
         }
-        if (count == 0) return new(true, source, 0);
+        if (changedTargets.Count == 0) return new(true, source, 0);
         // Style edits never delete lyrics; presentation cleanup belongs to explicit structural edits.
         var report = PresentationValidator.Validate(candidate);
         if (report.HasErrors)
             return Reject(source, new(ProjectStyleEditErrorCode.DomainValidationFailed,
                 Detail: report.Issues.First(issue => issue.Severity == IssueSeverity.Error).Message));
-        return new(true, candidate, count);
+        if (changes is not null && StyleExpressionContextValidator.ValidatePatch(source, candidate, changedTargets, properties) is { } evaluationError)
+            return Reject(source, evaluationError);
+        return new(true, candidate, changedTargets.Count);
     }
 
     private static ProjectStyleEditError? ValidateTargets(Project source, StyleEditTarget[] targets)
     {
         if (targets.Length is < 1 or > 1000) return new(ProjectStyleEditErrorCode.InvalidTarget);
+        var tree = targets[0]?.Kind == StyleEditTargetKind.Node
+            ? source.LyricPresentation.WithDefaultPrograms(source.Lyrics) : source.LyricPresentation;
         HashSet<StyleEditTarget> seen = [];
         for (int index = 0; index < targets.Length; index++)
         {
@@ -116,6 +120,17 @@ public static partial class ProjectStyleEditUseCase
                 || !HasTargetShape(target)) return new(ProjectStyleEditErrorCode.InvalidTarget, index);
             if (target.Kind == StyleEditTargetKind.Project)
             { if (targets.Length != 1) return new(ProjectStyleEditErrorCode.InvalidTarget, index); continue; }
+            if (target.Kind == StyleEditTargetKind.Node)
+            {
+                if (tree.FindNode(target.NodeId!) is null) return new(ProjectStyleEditErrorCode.InvalidTarget, index);
+                continue;
+            }
+            if (target.Kind == StyleEditTargetKind.Clip)
+            {
+                if (tree.FindProgram(target.BranchId!)?.Clips.Any(clip => clip.Id == target.ClipId) != true)
+                    return new(ProjectStyleEditErrorCode.InvalidTarget, index);
+                continue;
+            }
             var branch = source.Lyrics.Branches.FirstOrDefault(branch => branch.Id == target.BranchId);
             if (branch is null) return new(ProjectStyleEditErrorCode.InvalidTarget, index);
             if (target.Kind == StyleEditTargetKind.Branch) continue;
@@ -128,6 +143,11 @@ public static partial class ProjectStyleEditUseCase
 
     private static bool HasTargetShape(StyleEditTarget target) => target.Kind switch
     {
+        StyleEditTargetKind.Node => !string.IsNullOrWhiteSpace(target.NodeId) && target.ClipId is null
+            && target.BranchId is null && target.LineId is null && target.TokenId is null,
+        StyleEditTargetKind.Clip => !string.IsNullOrWhiteSpace(target.ClipId) && target.NodeId is null
+            && !string.IsNullOrWhiteSpace(target.BranchId) && target.LineId is null && target.TokenId is null,
+        _ when target.NodeId is not null || target.ClipId is not null => false,
         StyleEditTargetKind.Project => target.BranchId is null && target.LineId is null && target.TokenId is null,
         StyleEditTargetKind.Branch => !string.IsNullOrWhiteSpace(target.BranchId) && target.LineId is null && target.TokenId is null,
         StyleEditTargetKind.Line => !string.IsNullOrWhiteSpace(target.BranchId) && !string.IsNullOrWhiteSpace(target.LineId) && target.TokenId is null,
@@ -135,10 +155,9 @@ public static partial class ProjectStyleEditUseCase
         _ => false,
     };
 
-    private static ProjectStyleEditError? ValidateProperties(StyleEditTargetKind kind, LyricStyleProperty[] properties, bool restore)
+    private static ProjectStyleEditError? ValidateProperties(StyleEditTargetKind kind, LyricStyleProperty[] properties)
     {
         if (properties.Length == 0) return new(ProjectStyleEditErrorCode.InvalidProperty);
-        if (restore && kind == StyleEditTargetKind.Project) return new(ProjectStyleEditErrorCode.UnsupportedProperty);
         HashSet<LyricStyleProperty> seen = [];
         foreach (var property in properties)
         {
@@ -152,8 +171,6 @@ public static partial class ProjectStyleEditUseCase
         return null;
     }
 
-    private const int MaxProperties = 45;
-
     // 每组第一项是整体项，其余是它的分量。
     private static readonly IReadOnlyList<LyricStyleProperty>[] EffectGroups =
     [
@@ -165,10 +182,25 @@ public static partial class ProjectStyleEditUseCase
     private static Project UpdateTarget(Project project, StyleEditTarget target, LyricStyleProperty[] properties, StyleEditChange[]? changes)
     {
         if (target.Kind == StyleEditTargetKind.Project)
+            return LyricStyleEditor.SetProjectOverride(project, UpdateOverlay(project.StyleOverride, properties, changes));
+        if (target.Kind == StyleEditTargetKind.Node)
         {
-            LyricStyleOverride patch = ApplyChanges(LyricStyleOverride.Empty, properties, changes);
-            LyricStyle updated = LyricStyleResolver.Resolve(project.LyricStyle, lineOverride: patch).Style;
-            return updated == project.LyricStyle ? project : LyricStyleEditor.SetBaseline(project, updated);
+            var tree = project.LyricPresentation.WithDefaultPrograms(project.Lyrics);
+            var node = tree.FindNode(target.NodeId!)!;
+            var overlay = UpdateOverlay(node.StyleOverride, properties, changes);
+            if (overlay == node.StyleOverride) return project;
+            return project with { LyricPresentation = tree with
+                { Nodes = tree.Nodes.Replace(node, node with { StyleOverride = overlay }) } };
+        }
+        if (target.Kind == StyleEditTargetKind.Clip)
+        {
+            var tree = project.LyricPresentation;
+            var program = tree.FindProgram(target.BranchId!)!;
+            var clip = program.Clips.Single(item => item.Id == target.ClipId);
+            var overlay = UpdateOverlay(clip.StyleOverride, properties, changes);
+            if (overlay == clip.StyleOverride) return project;
+            var updated = program with { Clips = program.Clips.Replace(clip, clip with { StyleOverride = overlay }) };
+            return project with { LyricPresentation = tree with { Programs = tree.Programs.Replace(program, updated) } };
         }
         int branchIndex = IndexOf(project.Lyrics.Branches, branch => branch.Id == target.BranchId);
         var branch = project.Lyrics.Branches[branchIndex];
@@ -204,6 +236,14 @@ public static partial class ProjectStyleEditUseCase
     private static void ValidateTargetStyle(Project project, StyleEditTarget target)
     {
         if (target.Kind == StyleEditTargetKind.Project) { if (!project.LyricStyle.IsValid) throw new ArgumentException("工程基线无效。"); return; }
+        if (target.Kind is StyleEditTargetKind.Node or StyleEditTargetKind.Clip)
+        {
+            var tree = project.LyricPresentation;
+            var own = target.Kind == StyleEditTargetKind.Node ? tree.FindNode(target.NodeId!)!.StyleOverride
+                : tree.FindProgram(target.BranchId!)!.Clips.Single(clip => clip.Id == target.ClipId).StyleOverride;
+            _ = LyricStyleResolver.Resolve(project.LyricStyle, lineOverride: own);
+            return;
+        }
         var branch = project.Lyrics.Branches.Single(branch => branch.Id == target.BranchId);
         var line = target.LineId is null ? null : branch.Lines.Single(line => line.Id == target.LineId);
         var token = target.TokenId is null ? null : line!.Tokens.Single(token => token.Id == target.TokenId);

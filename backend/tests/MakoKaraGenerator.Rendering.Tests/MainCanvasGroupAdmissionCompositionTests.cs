@@ -37,8 +37,8 @@ public sealed class MainCanvasGroupAdmissionCompositionTests : MainCanvasImageEf
         LyricLine Make(string id, long start) => LyricLine.Create(id, "A", new(start, start + 1_000_000), TimingStatus.Edited,
             [LyricToken.Create(id + "-token", "A", new(start, start + 1_000_000), TimingStatus.Edited)]);
         var project = Project.Create("G4 interleaving", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 4_000_000),
-            LyricsDocument.Create([Make("a", 0), Make("b", 1_000_000), Make("c", 2_000_000)]), lyricStyle: LyricStyle.Default with
-            { FontFamilyName = "DejaVu Sans", FontSizePx = 64, SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null });
+            LyricsDocument.Create([Make("a", 0), Make("b", 1_000_000), Make("c", 2_000_000)]), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with
+            { FontFamilyName = "DejaVu Sans", FontSizePx = 64, SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null }));
         var slots = SlotSequenceAnimationProfile.Default with { MaxVisibleLines = 3,
             Slots = [SlotSequenceSlot.Create("s1", ScenePlacement.Create(new(.5, .5))), SlotSequenceSlot.Create("s2", ScenePlacement.Create(new(.5, .5))),
                 SlotSequenceSlot.Create("s3", ScenePlacement.Create(new(.5, .5)))] };

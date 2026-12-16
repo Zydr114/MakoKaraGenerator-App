@@ -114,8 +114,7 @@ public sealed class HorizontalAlignmentRenderTests : IDisposable
             ]))
         with
         {
-            LyricStyle = new LyricStyle
-            {
+            StyleOverride = new() {
                 FontSizePx = 80f,
                 VerticalCenterRatio = 0.5d,
                 UnsungColor = Unsung,

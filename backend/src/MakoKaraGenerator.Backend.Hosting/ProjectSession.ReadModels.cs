@@ -25,7 +25,7 @@ public sealed partial class ProjectSession
             {
                 budget.Item(); budget.Text(branch.Id, branch.Name, branch.Language);
                 return new ProjectLyricBranchDto(branch.Id, branch.Name, (ProjectLyricBranchRole)branch.Role,
-                    branch.Language, (ProjectLyricTimingMode)branch.TimingMode, branch.Lines.Length);
+                    branch.Language, (ProjectLyricTimingMode)branch.TimingMode, branch.Lines.Length, ProjectPerformerIds(branch.PerformerIds, budget));
             })];
             return BoundedReadModel(new ProjectLyricBranchesResponse(ProjectSessionId, RevisionText,
                 document.PrimaryBranchId, offset, document.Branches.Length, NextOffset(offset, branches.Length, document.Branches.Length), branches));
@@ -88,7 +88,7 @@ public sealed partial class ProjectSession
         var snapshot = new ProjectPresetApplicationSnapshotDto(item.Snapshot.Id, item.Snapshot.Name,
             (TemplateKind)item.Snapshot.Kind, properties, !item.Snapshot.EffectRecipes.IsEmpty,
             !MakoKaraGenerator.Core.Projects.SourceMaterialCatalog.Collect(item.Snapshot.Style).IsEmpty,
-            !item.Snapshot.Packages.IsEmpty);
+            !item.Snapshot.Packages.IsEmpty, !item.RecipeOverrides.IsEmpty);
         return new(item.Id, target, targetValid, item.Enabled, snapshot,
             new ProjectPresetApplicationSourceDto(null, null, false, null),
             item.BranchInputs.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
@@ -148,7 +148,7 @@ public sealed partial class ProjectSession
         ProjectLyricTokenDto[] tokens = [.. line.Tokens.Select(token =>
         {
             budget?.Text(token.Id, token.Text);
-            return new ProjectLyricTokenDto(token.Id, token.Text, ToTime(token.Time), (ProjectLyricTimingStatus)token.TimingStatus, token.PhraseEndHint);
+            return new ProjectLyricTokenDto(token.Id, token.Text, ToTime(token.Time), (ProjectLyricTimingStatus)token.TimingStatus, token.PhraseEndHint, ProjectPerformerIds(token.PerformerIds, budget));
         })];
         ProjectRubyAnnotationDto[] ruby = [.. line.RubyAnnotations.Select(annotation =>
         {
@@ -163,13 +163,13 @@ public sealed partial class ProjectSession
                 annotation.Language, annotation.RelativeScale, annotation.GapPx, (ProjectRubyAlignment)annotation.Alignment, segments);
         })];
         return new(branch.Id, line.Id, line.Text, ToTime(line.Time), (ProjectLyricTimingStatus)line.TimingStatus,
-            line.PrimaryLineId, tokens, ruby);
+            line.PrimaryLineId, tokens, ruby, ProjectPerformerIds(line.PerformerIds, budget));
     }
 
     internal static ProjectLyricLineDto[] ProjectImportPreview(LyricBranch branch) =>
         [.. branch.Lines.Select(line => ProjectEditableLine(branch, line, null))];
 
-    private void ValidateContentLineBudget(Project project, string branchId, string lineId)
+    private long ValidateContentLineBudget(Project project, string branchId, string lineId)
     {
         LyricBranch branch = project.Lyrics.Branches.First(value => value.Id == branchId);
         int index = 0;
@@ -177,7 +177,7 @@ public sealed partial class ProjectSession
         LyricLine line = branch.Lines[index];
         ReadModelBudget budget = new(); budget.Text(ProjectSessionId, branch.Id);
         ProjectLyricLineDto projected = ProjectEditableLine(branch, line, budget);
-        _ = BoundedReadModel(new ProjectLyricsWindowResponse(ProjectSessionId,
+        return MeasureReadModel(new ProjectLyricsWindowResponse(ProjectSessionId,
             checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture), branch.Id, index, branch.Lines.Length,
             NextOffset(index, 1, branch.Lines.Length), [projected]));
     }
@@ -223,9 +223,15 @@ public sealed partial class ProjectSession
 
     private static BackendOperationResult<T> BoundedReadModel<T>(T response)
     {
+        _ = MeasureReadModel(response);
+        return BackendOperationResult<T>.Success(response);
+    }
+
+    private static long MeasureReadModel<T>(T response)
+    {
         using ReadModelCountingStream counter = new();
         JsonSerializer.Serialize(counter, response, ReadModelJson);
-        return BackendOperationResult<T>.Success(response);
+        return counter.Length;
     }
 
     private static JsonSerializerOptions CreateReadModelJson()

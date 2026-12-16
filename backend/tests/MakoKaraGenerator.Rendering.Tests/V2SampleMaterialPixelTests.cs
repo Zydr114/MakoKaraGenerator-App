@@ -76,15 +76,15 @@ public sealed class V2SampleMaterialPixelTests
             with { BackgroundColor = Background },
         LyricsDocument.Create([LyricLine.Create("line", "MW", new(0, 2_000_000), TimingStatus.Edited,
             [LyricToken.Create("token", "MW", new(0, 600_000), TimingStatus.Edited)])]),
-        lyricStyle: LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 120, SungColor = RgbaColor.White,
-            UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null });
+        styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 120, SungColor = RgbaColor.White,
+            UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null }));
 
     private static async Task<byte[]> RenderAsync(EffectPackageContents package, string export, long time, bool transparent, bool gpu)
     {
         var material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, export, EffectParameterOverrides.Parse("{}"));
         var source = TextProject();
-        var project = source with { Effects = new([package], []), LyricStyle = source.LyricStyle with
-            { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } } };
+        var project = source with { Effects = new([package], []), StyleOverride = LyricStyleOverride.FromStyle(source.LyricStyle with
+            { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } }) };
         var snapshot = ProjectSnapshot.FromProject(project);
         var compiled = await CompiledProjectEffects.CompileAsync(snapshot, new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0")),
             new PackageImageValidator(), new PackageShaderValidator(), new PackageImageGraphValidator(), new PackageMaterialValidator());

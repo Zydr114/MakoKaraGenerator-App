@@ -277,7 +277,7 @@ public sealed class V2ParticleFastPathTests
                 [LyricToken.Create("word-" + index, "星光", new(start, start + 1_000_000), TimingStatus.Edited)])
                 with { RubyAnnotations = [RubyAnnotation.Create("ruby-" + index, "word-" + index, "ほし")] });
         var project = Project.Create("M07 empty particle equivalence", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 182_000_000),
-            LyricsDocument.Create(rows), lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64 });
+            LyricsDocument.Create(rows), styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64 });
         return ProjectSnapshot.FromProject(project) with { EffectInputsFingerprint = Fingerprint };
     }
 

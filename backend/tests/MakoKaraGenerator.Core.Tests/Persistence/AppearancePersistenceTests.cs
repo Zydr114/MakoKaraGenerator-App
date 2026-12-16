@@ -36,17 +36,17 @@ public sealed class AppearancePersistenceTests : IDisposable
             Wipe = new() { FeatherRatio = 0.5d, Highlight = new() { WidthRatio = 0.3d, Opacity = 0.6f } },
         };
 
-        Project reloaded = RoundTrip(Project.Create("两态外观", lyricStyle: style));
+        Project reloaded = RoundTrip(Project.Create("两态外观", styleOverride: LyricStyleOverride.FromStyle(style)));
 
         Assert.Equal(style, reloaded.LyricStyle);
         Assert.True(reloaded.LyricStyle.Sung.Shadow.FollowsUnsung);
         Assert.Empty(reloaded.LyricStyle.ResolveSung().Strokes);
         Assert.Equal(style.Unsung.Shadow, reloaded.LyricStyle.ResolveSung().Shadow);
-        JsonObject sung = ReadProject()["lyricStyle"]!["sung"]!.AsObject();
+        JsonObject sung = ReadProject()["styleOverride"]!["sung"]!.AsObject();
         Assert.Equal("set", (string?)sung["strokes"]!["kind"]);
         Assert.Empty(sung["strokes"]!["value"]!.AsArray());
         Assert.Equal("follow", (string?)sung["shadow"]!["kind"]);
-        Assert.Equal(2, ReadProject()["lyricStyle"]!["unsung"]!["strokes"]!.AsArray().Count);
+        Assert.Equal(2, ReadProject()["styleOverride"]!["unsung"]!["strokes"]!.AsArray().Count);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class AppearancePersistenceTests : IDisposable
             Unsung = new() { Shadow = OptionalValue.Set<ShadowSpecOverride?>(new() { Gradient = OptionalValue.Set<GradientSpec?>(null), SpreadPx = 4f }) },
         };
         LyricLine line = LyricLine.Create("l1", "歌", styleOverride: lineOverride);
-        Project reloaded = RoundTrip(Project.Create("渐变硬阴影", lyrics: LyricsDocument.Create([line]), lyricStyle: style));
+        Project reloaded = RoundTrip(Project.Create("渐变硬阴影", lyrics: LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(style)));
 
         Assert.Equal(style, reloaded.LyricStyle);
         Assert.Equal(lineOverride, reloaded.Lyrics.Lines[0].StyleOverride);
@@ -110,7 +110,7 @@ public sealed class AppearancePersistenceTests : IDisposable
             Unsung = LyricStyle.Default.Unsung with { Shadow = ShadowSpec.Create(new RgbaColor(0, 0, 0), 1f, 90d, 3f, 2f) },
         };
 
-        Project reloaded = RoundTrip(Project.Create("覆盖跟随", lyrics: LyricsDocument.Create([line]), lyricStyle: baseline));
+        Project reloaded = RoundTrip(Project.Create("覆盖跟随", lyrics: LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(baseline)));
 
         LyricLine row = reloaded.Lyrics.Lines[0];
         Assert.Equal(lineOverride, row.StyleOverride);
@@ -132,9 +132,9 @@ public sealed class AppearancePersistenceTests : IDisposable
     [InlineData("""[]""")]
     public void 已唱描边的跟随写法不合法时拒绝打开(string strokes)
     {
-        ProjectStore.Save(Project.Create("非法跟随"), _directory.Path);
+        ProjectStore.Save(Project.Create("非法跟随", styleOverride: new() { SungColor = RgbaColor.White }), _directory.Path);
         JsonObject project = ReadProject();
-        project["lyricStyle"]!["sung"]!["strokes"] = JsonNode.Parse(strokes);
+        project["styleOverride"]!["sung"]!["strokes"] = JsonNode.Parse(strokes);
         File.WriteAllText(ProjectPath, project.ToJsonString());
 
         ProjectLoadResult result = ProjectStore.Load(_directory.Path);
@@ -154,9 +154,9 @@ public sealed class AppearancePersistenceTests : IDisposable
         {
             Unsung = LyricStyle.Default.Unsung with { Strokes = StrokeLayers.FromStroke(StrokeSpec.Create(new RgbaColor(255, 255, 255), 2f)) },
         };
-        ProjectStore.Save(Project.Create("非法描边", lyricStyle: style), _directory.Path);
+        ProjectStore.Save(Project.Create("非法描边", styleOverride: LyricStyleOverride.FromStyle(style)), _directory.Path);
         JsonObject project = ReadProject();
-        project["lyricStyle"]!["unsung"]!["strokes"]![0]![field] = JsonNode.Parse(value);
+        project["styleOverride"]!["unsung"]!["strokes"]![0]![field] = JsonNode.Parse(value);
         File.WriteAllText(ProjectPath, project.ToJsonString());
 
         ProjectLoadResult result = ProjectStore.Load(_directory.Path);

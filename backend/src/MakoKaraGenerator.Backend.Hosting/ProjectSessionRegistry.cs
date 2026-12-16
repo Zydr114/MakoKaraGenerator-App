@@ -423,6 +423,7 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
         if (command is ResplitLineCommandDto { Segments.Length: > TokenEditingLimits.MaxSegments })
             return new(BackendErrorCode.ResourceTooLarge,
                 "segments 超过单次操作的项数预算。", "command.segments");
+        if (command is not null && ProjectSession.CheckPerformerIntent(command) is { } performerError) return performerError;
         if (command is { } styleIntent && ProjectSession.CheckStyleIntentBudget(styleIntent) is { } styleError)
             return styleError;
         if (command is { } localIntent && ProjectSession.CheckLineLocalTransformIntent(localIntent) is { } localError)
@@ -461,6 +462,20 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
             return BackendOperationResult<ProjectPresetApplicationsResponse>.Rejected(MissingSessionError(sessionId));
         return await session.ReadPresetApplicationsAsync(expectedRevision, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>读取工程分配固定的完整模板定义及工程包引用。</summary>
+    public Task<BackendOperationResult<ProjectPresetApplicationSnapshotResponse>> ReadPresetApplicationSnapshotAsync(
+        string clientId, string sessionId, string? expectedRevision, string applicationId, CancellationToken cancellationToken = default) =>
+        TryGet(clientId, sessionId, out ProjectSession session)
+            ? session.ReadPresetApplicationSnapshotAsync(expectedRevision, applicationId, cancellationToken)
+            : Task.FromResult(BackendOperationResult<ProjectPresetApplicationSnapshotResponse>.Rejected(MissingSessionError(sessionId)));
+
+    /// <summary>读取工程固定配方及其包参数定义。</summary>
+    public Task<BackendOperationResult<ProjectPresetApplicationRecipesResponse>> ReadPresetApplicationRecipesAsync(
+        string clientId, string sessionId, string? expectedRevision, string applicationId, CancellationToken cancellationToken = default) =>
+        TryGet(clientId, sessionId, out ProjectSession session)
+            ? session.ReadPresetApplicationRecipesAsync(expectedRevision, applicationId, cancellationToken)
+            : Task.FromResult(BackendOperationResult<ProjectPresetApplicationRecipesResponse>.Rejected(MissingSessionError(sessionId)));
 
     /// <summary>读取当前会话的历史查询，和写入共用同一闸门。</summary>
     public async Task<ProjectHistoryResponse?> ReadHistoryAsync(

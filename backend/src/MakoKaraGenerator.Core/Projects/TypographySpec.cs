@@ -95,4 +95,23 @@ public sealed record TypographySpecOverride
         && IsBold is null
         && IsItalic is null
         && LetterSpacingPx is null;
+
+    /// <inheritdoc/>
+    public bool Equals(TypographySpecOverride? other) => other is not null
+        && FontFamilyName == other.FontFamilyName && FontSizePx == other.FontSizePx && FontWeight == other.FontWeight
+        && IsBold == other.IsBold && IsItalic == other.IsItalic && LetterSpacingPx == other.LetterSpacingPx
+        && (FallbackFamilyNames is { } names
+            ? other.FallbackFamilyNames is { } otherNames && names.IsDefault == otherNames.IsDefault && names.AsSpan().SequenceEqual(otherNames.AsSpan())
+            : other.FallbackFamilyNames is null);
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        HashCode hash = new();
+        hash.Add(FontFamilyName); hash.Add(FontSizePx); hash.Add(FontWeight);
+        hash.Add(IsBold); hash.Add(IsItalic); hash.Add(LetterSpacingPx);
+        if (FallbackFamilyNames is { } names)
+            foreach (var name in names.AsSpan()) hash.Add(name, StringComparer.Ordinal);
+        return hash.ToHashCode();
+    }
 }

@@ -669,7 +669,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     }
 
     internal static (SKColor[] Colors, float[] Positions) HardEdgeStops(GradientSpec gradient, float opacity, double softness)
-        => SkiaGradientFactory.HardEdgeStops(gradient, opacity, softness);
+        => SkiaGradientFactory.HardEdgeStops(new GradientSampler.EvaluatedStops(gradient), opacity, softness);
 
     internal static SKBitmap CreateBackgroundSnapshot(SKBitmap source)
         => SkiaBackgroundFrameController.CreateBackgroundSnapshot(source);

@@ -41,23 +41,23 @@ public sealed class StaticProjectSnapshotCodecTests
     }
 
     [Fact]
-    public void 全部十四源字段都有位置且计算属性和兼容访问外观不参与合同()
+    public void 全部十五源字段都有位置且计算属性和兼容访问外观不参与合同()
     {
         JsonObject root = Root();
         JsonObject source = root["snapshot"]!.AsObject();
-        Assert.Equal(14, source.Count);
+        Assert.Equal(15, source.Count);
         Assert.Equal(typeof(ProjectSnapshot).GetProperties().Where(property => property.SetMethod is not null && property.Name != nameof(ProjectSnapshot.MediaFeatureInput))
             .Select(property => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(property.Name)).Order(StringComparer.Ordinal),
             source.Select(pair => pair.Key).Order(StringComparer.Ordinal));
         Assert.Equal(["audioAnalysis", "audioMedia", "audioPath", "background", "composition", "effectInputsFingerprint",
-            "effects", "lyricPresentation", "lyricStyle", "lyricStylePresetId", "lyrics", "name",
-            "presetApplications", "schemaVersion"], source.Select(pair => pair.Key).Order(StringComparer.Ordinal));
+            "effects", "lyricPresentation", "lyricStylePresetId", "lyrics", "name", "performers",
+            "presetApplications", "schemaVersion", "styleOverride"], source.Select(pair => pair.Key).Order(StringComparer.Ordinal));
         Assert.Equal(["branches", "primaryBranchId", "schemaVersion"], source["lyrics"]!.AsObject().Select(pair => pair.Key).Order(StringComparer.Ordinal));
-        JsonObject style = source["lyricStyle"]!.AsObject();
+        JsonObject style = source["styleOverride"]!.AsObject();
         Assert.Null(style["fontFamilyName"]);
         Assert.Null(style["unsungColor"]);
         Assert.Null(style["isValid"]);
-        Assert.Equal(["material"], style["unsung"]!["fill"]!.AsObject().Select(pair => pair.Key));
+        Assert.Equal(["material"], style["unsung"]!["fill"]!["value"]!.AsObject().Select(pair => pair.Key));
         Assert.Null(style["shadow"]); Assert.Null(style["stroke"]);
         Assert.Null(style["unsung"]!["shadow"]?["offsetXPx"]);
         Assert.Null(source["composition"]!["frameRate"]!["value"]);
@@ -117,9 +117,9 @@ public sealed class StaticProjectSnapshotCodecTests
         {
             case "root": root["extra"] = true; break;
             case "snapshot": source["extra"] = true; break;
-            case "style": source["lyricStyle"]!["extra"] = true; break;
+            case "style": source["styleOverride"]!["extra"] = true; break;
             case "lyrics": source["lyrics"]!["lines"] = new JsonArray(); break;
-            case "sourceFacade": source["lyricStyle"]!["unsung"]!["fill"]!["color"] = "#FFFFFF"; break;
+            case "sourceFacade": source["styleOverride"]!["unsung"]!["fill"]!["value"]!["color"] = "#FFFFFF"; break;
             case "computed": source["composition"]!["isValid"] = true; break;
         }
         AssertCode("SnapshotInvalid", root);
@@ -136,7 +136,7 @@ public sealed class StaticProjectSnapshotCodecTests
         {
             case "source": root["snapshot"]!.AsObject().Remove("composition"); break;
             case "nullable": root["snapshot"]!.AsObject().Remove("audioPath"); break;
-            case "nested": root["snapshot"]!["lyricStyle"]!["typography"]!.AsObject().Remove("letterSpacingPx"); break;
+            case "nested": root["snapshot"]!["styleOverride"]!["typography"]!.AsObject().Remove("letterSpacingPx"); break;
         }
         AssertCode("SnapshotInvalid", root);
     }
@@ -171,12 +171,12 @@ public sealed class StaticProjectSnapshotCodecTests
             case "schema": source["schemaVersion"] = 27; break;
             case "enum": source["background"]!["fit"] = "invalid"; break;
             case "nullSource": source["composition"] = null; break;
-            case "nullNested": source["lyricStyle"]!["typography"] = null; break;
+            case "nullNested": source["styleOverride"]!["typography"]!["fontFamilyName"] = null; break;
             case "size": source["composition"]!["canvasWidth"] = 0; break;
             case "time": source["lyrics"]!["branches"]![0]!["lines"]![0]!["time"]!["endUs"] = 0; break;
             case "frameRate": source["composition"]!["frameRate"]!["denominator"] = 0; break;
             case "unreducedFrameRate": source["composition"]!["frameRate"]!["numerator"] = 60000; source["composition"]!["frameRate"]!["denominator"] = 2002; break;
-            case "materialKind": source["lyricStyle"]!["unsung"]!["fill"]!["material"]!["kind"] = "future"; break;
+            case "materialKind": source["styleOverride"]!["unsung"]!["fill"]!["value"]!["material"]!["value"]!["kind"] = "future"; break;
             case "leadInShapeKind": source["lyricPresentation"]!["programs"]![0]!["leadInStyle"]!["shape"]!["kind"] = "future"; break;
         }
         AssertCode(where == "schema" ? "SnapshotVersionMismatch" : "SnapshotInvalid", root);
@@ -186,7 +186,7 @@ public sealed class StaticProjectSnapshotCodecTests
     public void 原输入非法非有限数重复ID和零帧率在编码前拒绝()
     {
         ProjectSnapshot source = StaticSnapshotFixture.Create();
-        AssertInvalid(source with { LyricStyle = source.LyricStyle with { Scale = float.NaN } });
+        AssertInvalid(source with { StyleOverride = (source.StyleOverride ?? LyricStyleOverride.Empty) with { Scale = float.NaN } });
         AssertInvalid(source with { Composition = source.Composition with { FrameRate = default } });
         AssertInvalid(source with { Lyrics = source.Lyrics with { Branches = source.Lyrics.Branches.Add(source.Lyrics.Branches[0]) } });
     }
@@ -224,7 +224,7 @@ public sealed class StaticProjectSnapshotCodecTests
         AssertUnsupported(source with { Effects = new([EffectPackageFixture.Contents()]) }, "SnapshotEffectsUnsupported");
         var template = StyleTemplate.Create("static", "static", StyleTemplateKind.Line, LyricStyle.Default, [LyricStyleProperty.Scale]);
         AssertUnsupported(source with { PresetApplications = new([new("application", new(ProjectEffectBindingKind.Lines, ids: ["first"]), template)]) }, "SnapshotEffectsUnsupported");
-        AssertUnsupported(source with { LyricStyle = source.LyricStyle with { UnsungFill = new() { Material = new MaterialSpec.PackageMaterial("package", "sha256:" + new string('a', 64), "material") } } }, "SnapshotEffectsUnsupported");
+        AssertUnsupported(source with { StyleOverride = LyricStyleOverride.FromStyle(source.LyricStyle with { UnsungFill = new() { Material = new MaterialSpec.PackageMaterial("package", "sha256:" + new string('a', 64), "material") } }) }, "SnapshotEffectsUnsupported");
     }
 
     [Theory]

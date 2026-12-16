@@ -63,7 +63,7 @@ public sealed class TokenFamilyGeometryTests
     public void 共享Token墨迹几何包住真实基础字和注音像素()
     {
         var project = LeadInFixture.Create();
-        var snapshot = ProjectSnapshot.FromProject(project with { LyricStyle = project.LyricStyle with { Stroke = null, Shadow = null } });
+        var snapshot = ProjectSnapshot.FromProject(project with { StyleOverride = (project.StyleOverride ?? LyricStyleOverride.Empty) with { Stroke = null, Shadow = null } });
         using SkiaRenderPipeline pipeline = new();
         var frame = pipeline.GetSceneFrame(snapshot, 12_500_000);
         var first = frame.Lines.Single(item => item.Frame.Line!.Id == "first");
@@ -91,7 +91,7 @@ public sealed class TokenFamilyGeometryTests
                 new Core.Time.TimeRange(index * 1_000_000, (index + 1) * 1_000_000), TimingStatus.Imported))]);
         var snapshot = new ProjectSnapshot { Name = "ligature", Lyrics = LyricsDocument.Create([line]),
             Composition = new() { CanvasWidth = 640, CanvasHeight = 360 },
-            LyricStyle = LyricStyle.Default with { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56 } };
+            StyleOverride = new() { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56 } };
         using SkiaRenderPipeline pipeline = new();
         var frame = pipeline.GetSceneFrame(snapshot, 2_500_000);
         Assert.All(frame.TokenGeometries.Skip(1).Take(3), item =>

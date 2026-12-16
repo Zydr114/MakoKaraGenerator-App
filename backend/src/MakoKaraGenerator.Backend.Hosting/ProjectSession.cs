@@ -92,7 +92,7 @@ public sealed partial class ProjectSession
         AudioAnalysis: SummarizeAcceptedAnalysis(Workspace.Project.AudioAnalysis),
         SchemaVersion: Workspace.Project.SchemaVersion,
         StorageKind: Workspace.HasPath ? (Workspace.StorageKind == ProjectStorageKind.Directory ? "directory" : "archive") : null,
-        DisplayPath: Workspace.DirectoryPath);
+        DisplayPath: Workspace.DirectoryPath, PerformerCount: Workspace.Project.Performers.Length);
 
     private static ProjectAudioAnalysisSummaryDto? SummarizeAcceptedAnalysis(ProjectAudioAnalysis? analysis)
     {
@@ -156,6 +156,7 @@ public sealed partial class ProjectSession
             LineLocalTransformCommandResultDto? lineLocalTransformResult = null;
             OrchestrationPropertiesCommandResultDto? propertiesResult = null;
             ProjectChangeSetDto? contentChangeSet = null;
+            string? historyName = request.Command.Type == "history.undo" ? Workspace.UndoName : Workspace.RedoName;
             switch (request.Command.Type)
             {
                 case "orchestration.setClipMembers":
@@ -487,6 +488,9 @@ public sealed partial class ProjectSession
                 case "presetApplications.apply":
                 case "presetApplications.update":
                 case "presetApplications.setEnabled":
+                case "presetApplications.patchRecipeOverride":
+                case "presetApplications.restoreRecipeOverride":
+                case "presetApplications.forkToTargets":
                 case "presetApplications.remove":
                     if (resolveTemplate is null) return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.TaskUnavailable, "模板库当前不可用。", "command")));
                     Project? assignment = ExecutePresetApplicationCommand(before, request.Command, resolveTemplate, out BackendErrorResponse? assignmentError);
@@ -526,9 +530,11 @@ public sealed partial class ProjectSession
                         changes = ProjectTimingChangeSet.None;
                         break;
                     }
-                    if (TryPrepareBasicProjectCommand(before, request.Command, out after, out contentChangeSet, out BackendErrorResponse? basicProjectError))
+                    if (TryPreparePerformerCommand(before, request.Command, out after, out contentChangeSet, out var basicProjectError)
+                        || TryPrepareBasicProjectCommand(before, request.Command, out after, out contentChangeSet, out basicProjectError))
                     {
                         if (basicProjectError is not null) return Finish(ProjectCommandExecutionResult.Rejected(basicProjectError));
+                        if (MutationBlocked) return Finish(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.SessionClosing, "工程会话正在关闭。")));
                         if (!ReferenceEquals(before, after))
                         {
                             Project basicProjectCandidate = after;
@@ -583,6 +589,8 @@ public sealed partial class ProjectSession
                         : ToChangeSet(changes));
             if (request.Command.Type is "history.undo" or "history.redo")
             {
+                if (historyName == "lyrics.setPerformers" || before.Performers != after.Performers)
+                    changeSet = PerformerChangeSet(historyName == "lyrics.setPerformers");
                 changeSet = IncludeBasicMediaChanges(before, after, changeSet);
                 changeSet = IncludeRubyHistoryChanges(before, after, changeSet);
                 rubyResult = RubyHistoryFeedback(before, after, changeSet);
@@ -638,7 +646,8 @@ public sealed partial class ProjectSession
     }
 
     private static bool IsPresetApplicationCommand(ProjectCommandDto command) => command.Type is
-        "presetApplications.apply" or "presetApplications.update" or "presetApplications.setEnabled" or "presetApplications.remove";
+        "presetApplications.apply" or "presetApplications.update" or "presetApplications.setEnabled" or "presetApplications.remove"
+        or "presetApplications.patchRecipeOverride" or "presetApplications.restoreRecipeOverride" or "presetApplications.forkToTargets";
 
     private static PresetApplicationCommandResultDto? PresetApplicationResult(ProjectCommandDto command, Project before, Project after)
     {
@@ -647,6 +656,9 @@ public sealed partial class ProjectSession
             ApplyPresetApplicationCommandDto apply when apply.Targets is { Length: > 0 } => [.. ToBindings(after, apply.Targets)
                 .Select(target => after.PresetApplications.Find(target)?.Id)
                 .Where(id => id is not null).Select(id => id!)],
+            ForkPresetToTargetsCommandDto fork => [.. ToBindings(after, fork.Targets).Select(target => after.PresetApplications.Find(target)!.Id)],
+            PatchRecipeOverrideCommandDto patch => [patch.ApplicationId],
+            RestoreRecipeOverrideCommandDto restore => [restore.ApplicationId],
             UpdatePresetApplicationCommandDto update when update.ApplicationId is not null => [update.ApplicationId],
             SetPresetApplicationEnabledCommandDto enabled when enabled.ApplicationId is not null => [enabled.ApplicationId],
             RemovePresetApplicationCommandDto remove when remove.ApplicationIds is not null => [.. remove.ApplicationIds

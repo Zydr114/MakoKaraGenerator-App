@@ -105,7 +105,8 @@ public static class LyricTokenEditUseCase
             LyricToken left = token with { Text = token.Text[..firstLength],
                 Time = TimeRange.Create(time.StartUs, splitUs), TimingStatus = TimingStatus.Estimated };
             LyricToken right = LyricToken.Create(NewTokenId(new LyricsEditIdAllocator(source.Lyrics), observers),
-                token.Text[firstLength..], TimeRange.Create(splitUs, time.EndUs), TimingStatus.Estimated);
+                token.Text[firstLength..], TimeRange.Create(splitUs, time.EndUs), TimingStatus.Estimated)
+                with { PerformerIds = token.PerformerIds };
             LyricLine changed = line with { Tokens = line.Tokens.SetItem(tokenIndex, left).Insert(tokenIndex + 1, right) };
             return PrepareLine(source, branch, lineIndex, changed, observers, "line.split", right.Id,
                 preservedCount: 1, createdCount: 1, estimatedCount: 2);
@@ -141,7 +142,13 @@ public static class LyricTokenEditUseCase
             range = TimeRange.Create(start, end);
             status = first.TimingStatus == second.TimingStatus ? first.TimingStatus : TimingStatus.Estimated;
         }
-        LyricToken merged = first with { Text = first.Text + second.Text, Time = range, TimingStatus = status };
+        LyricToken merged = first with
+        {
+            Text = first.Text + second.Text,
+            Time = range,
+            TimingStatus = status,
+            PerformerIds = LyricToken.CommonPerformerIds(line.Tokens.AsSpan(tokenIndex, 2)),
+        };
         LyricLine changed = line with { Tokens = line.Tokens.SetItem(tokenIndex, merged).RemoveAt(tokenIndex + 1) };
         return PrepareLine(source, branch, lineIndex, changed, observers, "line.merge", merged.Id);
     }

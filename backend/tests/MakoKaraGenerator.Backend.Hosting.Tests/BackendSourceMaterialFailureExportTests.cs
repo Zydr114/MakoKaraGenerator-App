@@ -17,10 +17,10 @@ public sealed partial class BackendExportJobTests
         string id = await f.Project("a"); Assert.True(f.Registry.TryGet("a", id, out var session));
         var package = MixedEffectPackageFixture.Contents();
         var project = session.Workspace.Project;
-        session.Workspace.Replace(project with { Effects = new([package], []), LyricStyle = project.LyricStyle with
-            { UnsungFill = new() { Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink") } } });
+        session.Workspace.Replace(project with { Effects = new([package], []), StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with
+            { UnsungFill = new() { Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink") } }) });
         ProjectSnapshot fixedSource = ProjectSnapshot.FromProject(session.Workspace.Project);
-        var reference = Assert.Single(SourceMaterialCatalog.Collect(fixedSource.LyricStyle, fixedSource.Lyrics, fixedSource.LyricPresentation, fixedSource.PresetApplications));
+        var reference = Assert.Single(SourceMaterialCatalog.Collect(fixedSource.StyleOverride, fixedSource.Lyrics, fixedSource.LyricPresentation, fixedSource.PresetApplications));
         var source = new RenderSourceMaterialFailure(new(reference, PreparedMaterialSlot.UnsungFill), "RenderMaterials", 930_000,
             "ImageSurfaceBudgetExceeded", new(62, 4, 64, 1_000_000, 262_144, 536_870_912));
         f.Exporter.Failure = new(source.Code, "/private/source/path must stay internal", innerException: new IOException("private implementation details"))
@@ -47,7 +47,7 @@ public sealed partial class BackendExportJobTests
     {
         var package = MixedEffectPackageFixture.Contents();
         var project = Project.Create("source failure", Composition.Create(8, 4, Core.Time.FrameRate.Fps30, outputDurationUs: 1_000_000), Core.Lyrics.LyricsDocument.Create([])) with
-        { Effects = new([package], []), LyricStyle = LyricStyle.Default with { UnsungFill = new() { Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink") } } };
+        { Effects = new([package], []), StyleOverride = LyricStyleOverride.FromStyle(LyricStyle.Default with { UnsungFill = new() { Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink") } }) };
         var snapshot = ProjectSnapshot.FromProject(project);
         var reference = Assert.Single(SourceMaterialCatalog.Collect(project));
         var dto = BackendSourceMaterialFailures.Encode(new(new(reference, PreparedMaterialSlot.UnsungFill), "RenderMaterials", 0, "ImageSurfaceBudgetExceeded"));

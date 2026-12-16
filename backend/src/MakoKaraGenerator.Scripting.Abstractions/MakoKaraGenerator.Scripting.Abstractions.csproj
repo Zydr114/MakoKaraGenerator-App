@@ -3,6 +3,7 @@
     <RootNamespace>MakoKaraGenerator.Scripting</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/OklchMath.cs" Link="Shared/OklchMath.cs" />
     <InternalsVisibleTo Include="MakoKaraGenerator.Scripting" />
     <InternalsVisibleTo Include="MakoKaraGenerator.Rendering.Abstractions" />
     <InternalsVisibleTo Include="MakoKaraGenerator.Scripting.Tests" />

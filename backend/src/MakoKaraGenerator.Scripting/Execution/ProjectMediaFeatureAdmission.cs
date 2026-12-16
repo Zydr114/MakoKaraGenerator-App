@@ -14,7 +14,7 @@ internal static class ProjectMediaFeatureAdmission
         PreparedSourceMaterials? sourceMaterials, ProjectMediaFeatureBinding? binding, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var actual = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.LyricStyle, snapshot.Lyrics,
+        var actual = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.StyleOverride, snapshot.Lyrics,
             snapshot.LyricPresentation, snapshot.PresetApplications, token);
         if (binding is null)
         {
@@ -39,7 +39,7 @@ internal static class ProjectMediaFeatureAdmission
             ValidateInstance(snapshot, instance, definition, token);
             ProjectMediaFeatureProjection.ResolveInstance(binding, definition, token);
         }
-        var references = SourceMaterialCatalog.CollectForRuntime(snapshot.LyricStyle, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications);
+        var references = SourceMaterialCatalog.CollectForRuntime(snapshot.StyleOverride, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications);
         foreach (var reference in references)
         {
             token.ThrowIfCancellationRequested();

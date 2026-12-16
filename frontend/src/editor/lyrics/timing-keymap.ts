@@ -358,6 +358,7 @@ export interface KeyEventLike {
 }
 
 export type ResolvedKeyIntent =
+  | { kind: 'assignPerformer'; digit: number; toggle: boolean }
   | { kind: 'strikeBeat' }
   | { kind: 'closeBeat' }
   | { kind: 'togglePhraseEndHint' }
@@ -408,6 +409,13 @@ function matchesAction(
     if (event.altKey && !allowImplicitAlt) return false;
     return norm === keyLower || (codeLower !== '' && norm === codeLower);
   });
+}
+
+function performerDigit(event: KeyEventLike): ResolvedKeyIntent | null {
+  if (event.repeat || event.altKey) return null;
+  const key = event.code ? /^Digit([0-9])$/.exec(event.code)?.[1] : /^[0-9]$/.exec(event.key)?.[0];
+  if (key === undefined || (key === '0' && event.shiftKey)) return null;
+  return { kind: 'assignPerformer', digit: Number(key), toggle: event.shiftKey };
 }
 
 /**
@@ -470,7 +478,7 @@ export function resolveTimingKeyAction(
     if (mode === 'edit' && event.key === 'Enter') {
       return event.repeat ? null : { kind: 'mergeLines' };
     }
-    return null;
+    return performerDigit(event);
   }
 
   // Z / X: seek -2s / +3s
@@ -531,5 +539,5 @@ export function resolveTimingKeyAction(
     }
   }
 
-  return null;
+  return performerDigit(event);
 }

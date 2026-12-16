@@ -1,12 +1,11 @@
-// 四层静态样式的底层读写（合同 1.8.0 起，规范 §6.11）、模板库共用的规范样式形状（§13）与最终静态样式的来源解释（合同 1.37.0，规范 §17.6）。
+// 六层静态样式的底层读写（合同 1.8.0 起，规范 §6.11）、模板库共用的规范样式形状（§13）与最终静态样式的来源解释（合同 1.37.0，规范 §17.6）。
 // 合同 1.50.0 起样式是两态：未唱（unsung）与已唱（sung，描边、阴影、辉光可跟随未唱），另有擦除边缘（wipe）；
-// 样式读写、模板属性、解析来源与文字标记共用一张 45 项属性路径表（StylePropertyPath）。
-// 用户决定（docs/web-ui-design.md §11）：外观页只做模板分配，不用 styles.* 写命令编辑样式；
-// 这两个命令只声明类型，供合同对照。GET .../style 用来只读显示“直接覆盖”。
+// 模板属性与解析来源使用 49 个属性；工程样式额外支持 5 条颜色表达式路径。
 
 import type { Revision } from './int64';
+import type { PerformerDto } from './performers';
 
-/** 49 项属性路径，顺序即 local 与 sources 的输出顺序（OpenAPI StylePropertyPath）。父项（如 unsung.shadow）与其叶不能同批。 */
+/** 49 个模板属性和解析来源的规范顺序（OpenAPI StylePropertyPath）。 */
 export const STYLE_PROPERTY_PATHS = [
   'typography.fontFamilyName',
   'typography.fallbackFamilyNames',
@@ -60,21 +59,32 @@ export const STYLE_PROPERTY_PATHS = [
 ] as const;
 export type StylePropertyPath = (typeof STYLE_PROPERTY_PATHS)[number];
 
+export const STYLE_COLOR_EXPRESSION_PATHS = [
+  'unsung.shadow.colorExpression',
+  'sung.shadow.colorExpression',
+  'unsung.glow.colorExpression',
+  'sung.glow.colorExpression',
+  'wipe.highlight.colorExpression',
+] as const;
+export type StyleColorExpressionPath = (typeof STYLE_COLOR_EXPRESSION_PATHS)[number];
+export type StyleWirePropertyPath = StylePropertyPath | StyleColorExpressionPath;
+
 export type StyleTarget =
   | { kind: 'project' }
   | { kind: 'branch'; branchId: string }
+  | { kind: 'clip'; branchId: string; clipId: string }
+  | { kind: 'node'; nodeId: string }
   | { kind: 'line'; branchId: string; lineId: string }
   | { kind: 'token'; branchId: string; lineId: string; tokenId: string };
 
-/** 属性路径与对应取值，前端不构造，只原样转交。 */
-export interface StyleChange {
-  property: StylePropertyPath;
-  value: unknown;
-}
+/** 一项写入或本层覆写，value 的形状由 property 决定。 */
+export type StyleChange =
+  | { property: StylePropertyPath; value: unknown }
+  | { property: StyleColorExpressionPath; value: string | null };
 
 export type StyleCommand =
   | { type: 'styles.patch'; targets: StyleTarget[]; changes: StyleChange[] }
-  | { type: 'styles.restore'; targets: StyleTarget[]; properties: StylePropertyPath[] };
+  | { type: 'styles.restore'; targets: StyleTarget[]; properties: StyleWirePropertyPath[] };
 
 export interface StyleCommandResult {
   changedTargetCount: number;
@@ -94,7 +104,7 @@ export interface StyleGradientStop {
   color: StyleColor;
 }
 
-export interface StyleGradient {
+interface StyleGradientGeometry {
   kind: 'linear' | 'radial';
   angleDegrees: number;
   /** 径向时 0..1；线性时也必须给出（原样保留）。 */
@@ -107,17 +117,25 @@ export interface StyleGradient {
   coordinateSpace: 'canvas' | 'line' | 'glyph';
   colorSpace: 'linearRgb' | 'hsv' | 'oklch';
   huePath: 'shorter' | 'longer' | 'increasing' | 'decreasing';
-  /** 2..256 个。 */
-  stops: StyleGradientStop[];
 }
 
-export type StaticMaterial = { kind: 'solid'; color: StyleColor } | { kind: 'gradient'; gradient: StyleGradient };
-/** 包材质只读：只有身份，不能作为新写入的材质回传。 */
+export type StaticStyleGradient = StyleGradientGeometry & { stops: StyleGradientStop[]; stopsExpression?: null };
+
+export type StyleGradient =
+  | StaticStyleGradient
+  | (StyleGradientGeometry & { stops?: []; stopsExpression: string });
+
+export type StaticMaterial =
+  | { kind: 'solid'; color: StyleColor }
+  | { kind: 'gradient'; gradient: StyleGradient }
+  | { kind: 'expression'; expression: string };
+/** 工程注册的固定包材质及完整参数对象文本。 */
 export interface PackageMaterial {
   kind: 'package';
   packageId: string;
   revision: string;
   exportId: string;
+  parametersJson: string;
 }
 export type StyleMaterial = StaticMaterial | PackageMaterial;
 
@@ -140,11 +158,12 @@ export interface StyleStroke<M = StyleMaterial> {
   join: 'miter' | 'round' | 'bevel';
 }
 
-/** 一侧最多 4 层描边，第 0 层是最内层；包材质只会出现在第 0 层（读取），HTTP 写入只接受纯色与渐变。 */
+/** 一侧最多 4 层描边，第 0 层是最内层；包材质只会出现在第 0 层，写入时必须引用工程内的固定包。 */
 export const MAX_STROKE_LAYERS = 4;
 
 export interface StyleShadow {
   color: StyleColor;
+  colorExpression?: string | null;
   /** 可选渐变；非空时替代纯色着色。 */
   gradient: StyleGradient | null;
   /** 0..1。 */
@@ -159,6 +178,7 @@ export interface StyleShadow {
 
 export interface StyleGlow {
   color: StyleColor;
+  colorExpression?: string | null;
   /** 有限值，0..1。 */
   opacity: number;
   /** 有限非负值，逻辑像素。 */
@@ -191,6 +211,7 @@ export type StyleWipeHighlightBlend = 'normal' | 'screen' | 'add';
 /** 擦除前沿的高亮带：作用于填充与描边。 */
 export interface StyleWipeHighlight {
   color: StyleColor;
+  colorExpression?: string | null;
   /** 按字号的比例，大于 0、至多 2。 */
   widthRatio: number;
   /** 0..1。 */
@@ -223,13 +244,13 @@ export interface CanonicalStyle<M = StyleMaterial> {
   scale: number;
 }
 
-/** GET .../style：baseline→branch→line→token 四层静态解析；不是最终帧外观（不含模板分配与编排上下文）。 */
+/** GET .../style：按目标静态继承，模板分配见 resolved-style。 */
 export interface ProjectStyleResponse {
   projectSessionId: string;
   projectRevision: Revision;
   target: StyleTarget;
   baseline: CanonicalStyle;
-  /** 本层真实覆盖；缺少的属性表示继承。project 目标恒为空数组。 */
+  /** 本层真实覆盖；缺少的属性表示继承。 */
   local: StyleChange[];
   staticHierarchy: CanonicalStyle;
   /** 只说明工程里有分配（含停用的、不作用于此目标的），不证明这个目标被覆盖。 */
@@ -239,7 +260,7 @@ export interface ProjectStyleResponse {
 }
 
 /** 最终静态样式所在的上下文：nodePath 从根到 Runtime 的文字叶（最后一个是 textNodeId）。 */
-export interface ResolvedStyleContext {
+export interface ResolvedLineStyleContext {
   branchId: string;
   lineId: string;
   tokenId: string | null;
@@ -251,8 +272,27 @@ export interface ResolvedStyleContext {
   contextKind: 'container' | 'scheduledSlot';
 }
 
-/** GET .../resolved-style 的查询：clipId／nodeId 只用来核对归属，不能任填父链。 */
-export interface ResolvedStyleQuery {
+export type ResolvedStyleContext = ResolvedLineStyleContext | ({
+  lineId: null;
+  tokenId: null;
+  textNodeId: null;
+  nodePath: string[];
+} & (
+  | { contextKind: 'project'; branchId: null; nodeId: null; clipId: null; containerId: null }
+  | { contextKind: 'branch'; branchId: string; nodeId: null; clipId: null; containerId: null }
+  | { contextKind: 'clip'; branchId: string; nodeId: string; clipId: string; containerId: string }
+  | { contextKind: 'node'; branchId: string | null; nodeId: string; clipId: null; containerId: null }
+));
+
+/** 行查询的 clipId 和 nodeId 只核对归属。 */
+export type ResolvedStyleQuery =
+  | { targetKind: 'project' }
+  | { targetKind: 'branch'; branchId: string }
+  | { targetKind: 'clip'; branchId: string; clipId: string }
+  | { targetKind: 'node'; nodeId: string }
+  | ResolvedLineStyleQuery;
+
+export interface ResolvedLineStyleQuery {
   branchId: string;
   lineId: string;
   tokenId?: string;
@@ -261,15 +301,21 @@ export interface ResolvedStyleQuery {
 }
 
 /**
- * 工程、来源、节点、片段、行、文字各层覆盖与模板分配叠加后的静态样式，以及 45 个属性路径各自最后来自哪里（按路径表顺序）。
- * sourcePath 是工程里的持久路径，例如 lyricStyle、lyrics.branches.<b>.lines.<l>.styleOverride、presetApplications.<id>.snapshot.style。
+ * 工程、来源、节点、片段、行、文字各层覆盖与模板分配叠加后的静态样式，以及 49 个属性路径各自最后来自哪里（按路径表顺序）。
+ * sourcePath 是工程里的持久路径，例如 styleOverride、lyrics.branches.<b>.lines.<l>.styleOverride、presetApplications.<id>.snapshot.style。
  * 不运行动画、脚本与字体测量，finalPixelAppearance 恒为 false。
  */
 export interface ProjectResolvedStyleResponse {
   projectSessionId: string;
   projectRevision: Revision;
   context: ResolvedStyleContext;
+  /** 按来源层级合并，保留编辑与另存模板所需的全部表达式。 */
+  definition: CanonicalStyle;
+  evaluationDiagnostics: { propertyPath: string; code: string; message: string }[];
+  /** 已按有效演唱者求值。 */
   style: CanonicalStyle;
+  hasExpressions: boolean;
+  effectivePerformers: PerformerDto[];
   sources: { property: StylePropertyPath; sourcePath: string }[];
   resolution: 'staticPresetHierarchy';
   finalPixelAppearance: false;

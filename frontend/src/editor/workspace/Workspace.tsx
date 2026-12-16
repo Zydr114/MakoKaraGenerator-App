@@ -9,7 +9,9 @@ import { FullTextQuickEdit } from '../lyrics/FullTextQuickEdit';
 import { useLineActions } from '../lyrics/line-actions';
 import type { TemplateLibraryStore } from '../library/template-library-store';
 import { LinePane } from '../lyrics/LinePane';
-import { LyricsStageCanvas } from '../lyrics/LyricsStageCanvas';
+import { assignPerformers, type PerformerEntry } from '../lyrics/PerformersPopover';
+import { buildPerformerMarkers, linePerformerScope, tokenPerformerScope, type PerformerScope } from '../model/performers';
+import { LyricsStageCanvas, type EditTokenSelection } from '../lyrics/LyricsStageCanvas';
 import { LyricsToolbar } from '../lyrics/LyricsToolbar';
 import { ResplitBranchDialog } from '../lyrics/ResplitDialogs';
 import { RubyInlinePopover, type RubyPopoverAnchor } from '../lyrics/RubyInlinePopover';
@@ -80,6 +82,25 @@ export function Workspace(props: {
   const { actions, dialogs } = useLineActions(session, props.onUndo);
 
   const [mode, setMode] = useState<LyricsWorkMode>('timing');
+  const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
+  const [editTokens, setEditTokens] = useState<EditTokenSelection | null>(null);
+  const [performerEntry, setPerformerEntry] = useState<PerformerEntry | null>(null);
+  useEffect(() => {
+    setMarked(new Set());
+    setEditTokens(null);
+    setPerformerEntry(null);
+  }, [session, state.branchId]);
+  useEffect(() => {
+    setMarked(current => {
+      if (!current.size) return current;
+      const alive = new Set(state.lines.filter(line => current.has(line.id)).map(line => line.id));
+      return alive.size === current.size ? current : alive;
+    });
+  }, [state.lines]);
+  useEffect(() => {
+    setEditTokens(current => current && mode === 'edit' && current.lineId === state.selection?.lineId
+      && current.focusId === state.selection.tokenId ? current : null);
+  }, [mode, state.selection?.lineId, state.selection?.tokenId]);
   const [prevNonQuickMode, setPrevNonQuickMode] = useState<Exclude<LyricsWorkMode, 'quickEdit'>>('timing');
   const [loopLine, setLoopLine] = useState(false);
   const [prefs, setPrefs] = useState<TimingPreferences>(() => loadTimingPreferences());
@@ -190,6 +211,22 @@ export function Workspace(props: {
     return ids.size > 0 ? ids : undefined;
   }, [activeUnannotatedSpots]);
   const selectedLine = selectedLineIndex >= 0 ? state.lines[selectedLineIndex] : undefined;
+
+  const branch = state.branches?.find(b => b.id === state.branchId);
+  const performerMarkers = useMemo(() => buildPerformerMarkers(branch, state.lines, state.performers),
+    [branch, state.lines, state.performers]);
+  const performerScopes = useMemo(() => {
+    const scopes: PerformerScope[] = [];
+    if (mode === 'edit' && selectedLine && state.selection?.tokenId) {
+      const ids = editTokens?.lineId === selectedLine.id && editTokens.focusId === state.selection.tokenId
+        ? selectedLine.tokens.filter(t => editTokens.ids.has(t.id)).map(t => t.id) : [state.selection.tokenId];
+      if (ids.length) scopes.push(tokenPerformerScope(selectedLine, ids));
+    }
+    if (marked.size > 1) scopes.push(linePerformerScope(state.branchId, [...marked]));
+    if (selectedLine) scopes.push(linePerformerScope(state.branchId, [selectedLine.id]));
+    scopes.push({ value: 'branch', label: '整个来源', targets: [{ kind: 'branch', branchId: state.branchId }] });
+    return scopes;
+  }, [mode, selectedLine, state.selection, editTokens, marked, state.branchId]);
 
   // Timeline reference tracks (all other branches in Focus + Context layout).
   const branches = state.branches;
@@ -634,6 +671,7 @@ export function Workspace(props: {
 
   // Mode M1 global keyboard state machine.
   useLyricsKeymap({
+    performerScopes,
     feedback,
     session,
     audio,
@@ -779,6 +817,10 @@ export function Workspace(props: {
         label: '歌词行',
         content: (
           <LinePane
+            marked={marked}
+            setMarked={setMarked}
+            performerMarkers={performerMarkers}
+            openPerformers={setPerformerEntry}
             library={props.library}
             session={session}
             state={state}
@@ -794,6 +836,10 @@ export function Workspace(props: {
       center={
         <>
           <LyricsToolbar
+            performerScopes={performerScopes}
+            performerEntry={performerEntry}
+            closePerformerEntry={() => setPerformerEntry(null)}
+            onUndo={props.onUndo}
             session={session}
             state={state}
             mode={mode}
@@ -839,6 +885,11 @@ export function Workspace(props: {
             />
           ) : (
             <LyricsStageCanvas
+              marked={marked}
+              performerMarkers={performerMarkers}
+              openPerformers={setPerformerEntry}
+              editTokens={editTokens}
+              setEditTokens={setEditTokens}
               session={session}
               state={state}
               audio={audio}
@@ -915,11 +966,25 @@ export function Workspace(props: {
           <NoAudioBar session={session} />
           {audio && (
             <Timeline
+              marked={marked.size ? marked : undefined}
+              performerMarkers={performerMarkers}
               audio={audio}
               lines={state.lines}
               selection={state.selection}
               frameRate={session.frameRate}
-              onSelect={select}
+              onSelect={(selection, { additive }) => {
+                if (additive) {
+                  const next = new Set(marked.size ? marked : state.selection ? [state.selection.lineId] : []);
+                  if (next.has(selection.lineId)) next.delete(selection.lineId);
+                  else next.add(selection.lineId);
+                  setMarked(next);
+                  if (next.size === 1) select({ lineId: [...next][0]! });
+                } else {
+                  setMarked(new Set());
+                  setEditTokens(null);
+                  select(selection);
+                }
+              }}
               onCommitTokens={commitTokens}
               onCommitLine={commitLine}
               {...(session.supportsCommand('lyrics.shiftLine') ? { onShiftLine: shiftLine, onShiftBranchLine: shiftBranchLine } : {})}
@@ -961,6 +1026,7 @@ export function Workspace(props: {
  * - 通用：Q/W 调速、Z/X 快退/快进、F2 原地注音浮窗、[ / ] 拆合注音拍点。
  */
 function useLyricsKeymap(options: {
+  performerScopes: readonly PerformerScope[];
   feedback: TapFeedback;
   session: EditorSession;
   audio: AudioController | null;
@@ -985,6 +1051,27 @@ function useLyricsKeymap(options: {
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) latest.current.audio?.toggle();
+    };
+
+    const onPerformerKey = (event: KeyboardEvent) => {
+      if (!/^Digit[0-9]$/.test(event.code) && (event.code || !/^[0-9]$/.test(event.key))) return;
+      if (event.defaultPrevented || event.isComposing || isEditing(event)
+        || event.composedPath().some(node => node instanceof HTMLInputElement || node instanceof HTMLSelectElement || (node instanceof HTMLElement && node.getAttribute('role') === 'textbox'))
+        || (document.activeElement === document.body && document.querySelector('[role="dialog"], [role="alertdialog"]'))) return;
+      const { session, mode, prefs, performerScopes, onUndo } = latest.current;
+      const intent = resolveTimingKeyAction(event, mode, prefs.keymapOverrides);
+      if (intent?.kind !== 'assignPerformer' || session.state.summary.isReadOnly || !session.supportsCommand('lyrics.setPerformers')) return;
+      const scope = performerScopes.find(s => s.value === 'tokens' && s.targets.length > 1)
+        ?? performerScopes.find(s => s.value === 'lines') ?? performerScopes.find(s => s.value === 'line');
+      if (!scope) return;
+      const person = session.state.performers[intent.digit - 1];
+      if (intent.digit && !person) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const common = { type: 'lyrics.setPerformers' as const, targets: scope.targets };
+      if (person) void assignPerformers(session, { ...common, mode: intent.toggle ? 'toggle' : 'set', performerIds: [person.id] },
+        `${scope.label} · ${intent.toggle ? '切换合唱' : '分配给'}「${person.name}」`, onUndo);
+      else void assignPerformers(session, { ...common, mode: 'inherit' }, `${scope.label}已恢复继承`, onUndo);
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1029,6 +1116,7 @@ function useLyricsKeymap(options: {
       const { lines, selection } = session.state;
 
       switch (intent.kind) {
+        case 'assignPerformer': return; // Handled before grid-list typeahead.
         case 'strikeBeat':
         case 'closeBeat': {
           event.preventDefault();
@@ -1278,9 +1366,11 @@ function useLyricsKeymap(options: {
       }
     };
 
+    window.addEventListener('keydown', onPerformerKey, true);
     window.addEventListener('keydown', onSpace, true);
     window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.removeEventListener('keydown', onPerformerKey, true);
       window.removeEventListener('keydown', onSpace, true);
       window.removeEventListener('keydown', onKeyDown);
     };

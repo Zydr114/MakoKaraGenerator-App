@@ -1,4 +1,6 @@
 using System.Net;
+using System.Reflection;
+using MakoKaraGenerator.Backend.Hosting;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -13,6 +15,72 @@ namespace MakoKaraGenerator.Backend.Server.Tests;
 
 public sealed class FullTemplateDefinitionTransportTests : PreviewTransportTestBase
 {
+    [Fact]
+    public async Task HTTP工程包可检查并直接另存完整模板且配方按工程修订读取()
+    {
+        await using var f = await TemplateFixture();
+        var package = MixedEffectPackageFixture.MaterialContents();
+        var recipe = new TemplateEffectRecipe("r", "配方", TemplateEffectTarget.Application, package.PackageId, package.Revision, "controller",
+            EffectParameterOverrides.Parse("""{"amount":0.25}"""), readScope: ScriptReadScope.Project,
+            fixedSeed: ulong.MaxValue, configurationId: "source-config");
+        var snapshot = StyleTemplate.Create("template", "模板", StyleTemplateKind.Composite, LyricStyle.Default,
+            [LyricStyleProperty.Opacity], [recipe], [package]);
+        var workspace = (ProjectWorkspace)typeof(ProjectSession).GetProperty("Workspace", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(f.Project)!;
+        Assert.True(PresetApplicationsEditor.TryApply(workspace.Project, snapshot, [new(ProjectEffectBindingKind.Project)],
+            null, out var project, out string reason), reason);
+        workspace.Replace(project);
+        string session = f.Project.ProjectSessionId;
+        string id = Assert.Single(project.PresetApplications.Items).Id;
+        string path = $"/api/v1/project-sessions/{session}";
+        string endpoint = $"{path}/preset-applications/{Uri.EscapeDataString(id)}/recipes?expectedRevision=";
+        string snapshotUrl = $"{path}/preset-applications/{Uri.EscapeDataString(id)}/snapshot?expectedRevision=";
+        Assert.Empty((await TemplateList(f)).Templates);
+        var reference = new EffectPackageReferenceDto("project", package.PackageId, package.Revision,
+            ProjectSessionId: session, ProjectRevision: "0");
+        Task<HttpResponseMessage> Inspect(EffectPackageReferenceDto source) =>
+            f.Http.PostAsJsonAsync("/api/v1/effect-packages/inspect", new EffectPackageInspectRequest(Reference: source), Json);
+        using var inspection = await Inspect(reference);
+        Assert.Equal(HttpStatusCode.OK, inspection.StatusCode);
+        using var missing = await Inspect(reference with { PackageId = "missing" });
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        string command = JsonSerializer.Serialize<ProjectCommandDto>(new PatchRecipeOverrideCommandDto(id, "r", false, """{"amount":0.8}"""), Json);
+        using var patch = await PostRawEditing(f, "0", command);
+        Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
+        using var stale = await Inspect(reference);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        using var staleDetail = await f.Http.GetAsync(endpoint + "0");
+        Assert.Equal(HttpStatusCode.Conflict, staleDetail.StatusCode);
+        var detail = await f.Http.GetFromJsonAsync<ProjectPresetApplicationRecipesResponse>(endpoint + "1", Json);
+        var effective = Assert.Single(detail!.Recipes);
+        Assert.False(effective.EffectiveEnabled);
+        Assert.Equal(package.Revision, Assert.Single(detail.Packages).PackageRevision);
+        var resolved = await f.Http.GetFromJsonAsync<ProjectResolvedStyleResponse>(path + "/resolved-style?expectedRevision=1&targetKind=project", Json);
+        using var staleSnapshot = await f.Http.GetAsync(snapshotUrl + "0");
+        Assert.Equal(HttpStatusCode.Conflict, staleSnapshot.StatusCode);
+        using var unknown = await f.Http.GetAsync($"{path}/preset-applications/missing/snapshot?expectedRevision=1");
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        var pinned = (await f.Http.GetFromJsonAsync<ProjectPresetApplicationSnapshotResponse>(snapshotUrl + "1", Json))!;
+        Assert.Equal((session, "1", id), (pinned.ProjectSessionId, pinned.ProjectRevision, pinned.ApplicationId));
+        var original = Assert.Single(pinned.Definition.EffectRecipes);
+        Assert.Equal("""{"amount":0.25}""", original.ParametersJson);
+        Assert.True(original.Enabled);
+        Assert.Equal("18446744073709551615", original.FixedSeed);
+        Assert.Equal("source-config", original.ConfigurationId);
+        Assert.Equal(TemplateScriptReadScopeDto.Project, original.ReadScope);
+        Assert.Equal(reference with { ProjectRevision = "1" }, Assert.Single(pinned.Definition.Packages));
+        var saved = original with { ParametersJson = effective.EffectiveParametersJson, Enabled = effective.EffectiveEnabled };
+        var definition = pinned.Definition with { Name = "另存模板", Style = resolved!.Definition, EffectRecipes = [saved] };
+        using var created = await TemplatePost(f, "missing", JsonSerializer.Serialize<TemplateLibraryCommandDto>(
+            new CreateTemplateCommandDto(definition, "full"), Json));
+        var result = await TemplateSuccess(created);
+        var stored = (await f.Http.GetFromJsonAsync<TemplateDetailResponse>(TemplateRoot
+            + $"/personal/templates/detail?expectedRevision={result.Revision}&templateId={Uri.EscapeDataString(result.TemplateId)}&definitionFormat=full", Json))!;
+        var copy = Assert.IsType<FullTemplateDefinitionDto>(stored.Definition);
+        Assert.Equal(saved, Assert.Single(copy.EffectRecipes));
+        Assert.Equal("""{"amount":0.8}""", saved.ParametersJson);
+        Assert.Equal(package.Revision, Assert.Single(copy.Packages).PackageRevision);
+    }
+
     [Fact]
     public async Task HTTP完整高级定义导入读取编辑创建与归档再导入保真()
     {

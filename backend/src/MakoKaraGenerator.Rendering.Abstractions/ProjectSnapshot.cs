@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 
@@ -22,6 +23,9 @@ namespace MakoKaraGenerator.Rendering;
 /// </remarks>
 public sealed record ProjectSnapshot
 {
+    /// <summary>此快照固定的工程演唱者表。</summary>
+    public ImmutableArray<PerformerDefinition> Performers { get; init; } = [];
+
     /// <summary>冻结效果输入闭包的指纹；非空时渲染必须消费匹配准备帧。R4 由持久实例投影填入。</summary>
     public string? EffectInputsFingerprint { get; init; }
 
@@ -67,15 +71,12 @@ public sealed record ProjectSnapshot
     /// </remarks>
     public BackgroundSource Background { get; init; } = BackgroundSource.Color;
 
-    /// <summary>
-    /// 歌词样式<b>基线</b>：渲染时与行/元素的覆盖逐项合并。
-    /// </summary>
-    /// <remarks>
-    /// 这里存的是样式本身（工程里固化的那份），不是预设名。
-    /// 预设只在编辑时把它的样式写进工程，渲染阶段不再查阅预设库——
-    /// 否则预设库日后改一次，已经定稿的项目外观会跟着变。
-    /// </remarks>
-    public LyricStyle LyricStyle { get; init; } = LyricStyle.Default;
+    /// <summary>工程层手动覆写；未设置的属性继承同层模板或系统默认值。</summary>
+    public LyricStyleOverride? StyleOverride { get; init; }
+
+    /// <summary>仅叠加工程手动覆写的基础样式；装载上下文由 PresetStyleResolver 解析。</summary>
+    public LyricStyle LyricStyle => StyleOverride is null ? LyricStyle.Default
+        : LyricStyleResolver.Resolve(LyricStyle.Default, lineOverride: StyleOverride).Style;
 
     /// <summary>基线样式来自哪个预设。仅作来源信息，<b>不参与渲染</b>。</summary>
     public string? LyricStylePresetId { get; init; }
@@ -94,6 +95,7 @@ public sealed record ProjectSnapshot
         return new ProjectSnapshot
         {
             Name = project.Name,
+            Performers = project.Performers,
             Effects = PresetApplicationsProjection.Effects(project),
             PresetApplications = project.PresetApplications,
             EffectInputsFingerprint = MakoKaraGenerator.Core.Effects.ProjectEffectInputs.Fingerprint(project),
@@ -105,7 +107,7 @@ public sealed record ProjectSnapshot
             Composition = project.Composition,
             Lyrics = project.Lyrics,
             Background = project.Background,
-            LyricStyle = project.LyricStyle,
+            StyleOverride = project.StyleOverride,
             LyricStylePresetId = project.LyricStylePresetId,
         };
     }

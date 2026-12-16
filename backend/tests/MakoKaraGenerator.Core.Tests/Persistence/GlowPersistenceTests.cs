@@ -24,7 +24,7 @@ public sealed class GlowPersistenceTests
             LyricToken.Create("d", "丁", styleOverride: new() { Glow = OptionalValue.Set<GlowSpecOverride?>(GlowSpecOverride.FromSpec(Glow)) }),
         ], styleOverride: new() { Glow = OptionalValue.Set<GlowSpecOverride?>(new() { SpreadPx = 9 }) })]);
         document = document with { Branches = [document.Branches[0] with { StyleOverride = new() { Glow = OptionalValue.Set<GlowSpecOverride?>(new() { BlurRadiusPx = 4 }) } }] };
-        var project = Project.Create("辉光", lyrics: document, lyricStyle: LyricStyle.Default with { Glow = Glow });
+        var project = Project.Create("辉光", lyrics: document, styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { Glow = Glow }));
         var restored = RoundTrip(project, directory.Path);
         Assert.Equal(project, restored);
         Assert.Equal(Glow, restored.LyricStyle.Glow);
@@ -34,7 +34,7 @@ public sealed class GlowPersistenceTests
         Assert.Equal(new GlowSpecOverride { Opacity = .2f }, restored.Lyrics.Lines[0].Tokens[2].StyleOverride!.Glow.Value);
         var json = JsonNode.Parse(File.ReadAllText(Path.Combine(directory.Path, ProjectJson.ProjectFileName)))!;
         Assert.Equal(Project.CurrentSchemaVersion, json["schemaVersion"]!.GetValue<int>());
-        Assert.Equal("#0C223880", json["lyricStyle"]!["unsung"]!["glow"]!["color"]!.GetValue<string>());
+        Assert.Equal("#0C223880", json["styleOverride"]!["unsung"]!["glow"]!["color"]!.GetValue<string>());
         var lyrics = JsonNode.Parse(ProjectFileFixture.ReadLyrics(directory.Path))!;
         Assert.Equal(LyricsDocument.CurrentSchemaVersion, lyrics["schemaVersion"]!.GetValue<int>());
         Assert.Equal(.2f, lyrics["branches"]![0]!["lines"]![0]!["tokens"]![2]!["styleOverride"]!["unsung"]!["glow"]!["opacity"]!.GetValue<float>());
@@ -48,12 +48,12 @@ public sealed class GlowPersistenceTests
         using TemporaryDirectory directory = new();
         var project = Project.Create("非法辉光", lyrics: LyricsDocument.Create([LyricLine.Create("line", "甲", tokens:
             [LyricToken.Create("a", "甲", styleOverride: new() { Glow = OptionalValue.Set<GlowSpecOverride?>(new() { Opacity = .2f }) })])]),
-            lyricStyle: LyricStyle.Default with { Glow = Glow });
+            styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { Glow = Glow }));
         ProjectStore.Save(project, directory.Path);
         string path = Path.Combine(directory.Path, ProjectJson.ProjectFileName);
-        var root = JsonNode.Parse(File.ReadAllText(path))!; root["lyricStyle"]!["unsung"]!["glow"]![field] = value;
+        var root = JsonNode.Parse(File.ReadAllText(path))!; root["styleOverride"]!["unsung"]!["glow"]![field] = value;
         File.WriteAllText(path, root.ToJsonString());
-        Assert.Contains(ProjectStore.Load(directory.Path).Report.Issues, i => i.Code == DiagnosticCode.InvalidStyleValue && i.Location == "lyricStyle.unsung.glow");
+        Assert.Contains(ProjectStore.Load(directory.Path).Report.Issues, i => i.Code == DiagnosticCode.InvalidStyleValue && i.Location == "styleOverride.unsung.glow");
         ProjectStore.Save(project, directory.Path);
         var lyrics = JsonNode.Parse(ProjectFileFixture.ReadLyrics(directory.Path))!;
         lyrics["branches"]![0]!["lines"]![0]!["tokens"]![0]!["styleOverride"]!["unsung"]!["glow"]![field] = value;

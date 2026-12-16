@@ -20,7 +20,7 @@ public sealed class MixedPackageExportSourceMaterialsTests : MixedPackageExportT
         var line = project.Lyrics.Lines[0]; line = line with { RubyAnnotations = [RubyAnnotation.Create("reading", "token", "かし")] };
         var branch = project.Lyrics.PrimaryBranch!;
         return project with { Effects = new([contents], []), Lyrics = project.Lyrics with { Branches = project.Lyrics.Branches.Replace(branch, branch with { Lines = branch.Lines.Replace(branch.Lines[0], line) }) },
-            LyricStyle = project.LyricStyle with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material }, Stroke = new() { Material = material, WidthPx = 3 } } };
+            StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material }, Stroke = new() { Material = material, WidthPx = 3 } }) };
     }
     private static Task<CompiledProjectEffects> CompileSources(Project project) => CompiledProjectEffects.CompileAsync(project,
         new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0")), new PackageImageValidator(), new PackageShaderValidator(), new PackageImageGraphValidator(), new PackageMaterialValidator());
@@ -43,7 +43,7 @@ public sealed class MixedPackageExportSourceMaterialsTests : MixedPackageExportT
         if (transparent)
         {
             var warnings = report.Warnings.Where(warning => warning.Contains("TransparentBackgroundDependency", StringComparison.Ordinal)).ToArray();
-            Assert.Equal(3, warnings.Length); Assert.All(warnings, warning => { Assert.Contains("源样式 lyricStyle.", warning); Assert.Contains("材质 ink", warning); Assert.Contains("包内基础外观", warning); });
+            Assert.Equal(3, warnings.Length); Assert.All(warnings, warning => { Assert.Contains("源样式 styleOverride.", warning); Assert.Contains("材质 ink", warning); Assert.Contains("包内基础外观", warning); });
         }
         using var preview = pipeline.Render(RenderRequest.At(snapshot, 500_000) with { TransparentBackground = transparent });
         string image = temp.FilePath("source.png"); var start = new ProcessStartInfo("ffmpeg") { RedirectStandardError = true };
@@ -74,7 +74,7 @@ public sealed class MixedPackageExportSourceMaterialsTests : MixedPackageExportT
         var failure = await Assert.ThrowsAsync<SourceMaterialFailureException>(() => new VideoExporter(pipeline, new FfmpegMediaProbe(), new FfmpegMediaEncoder()).ExportAsync(project,
             new() { OutputPath = output, IncludeAudio = false, Overwrite = true, Format = ExportVideoFormat.OpaqueMp4 }));
         Assert.Equal("MaterialOutputOutsideRegion", failure.Code); Assert.Equal(200_000, failure.TimeUs);
-        Assert.StartsWith("lyricStyle.", failure.Owner.Reference.Path); Assert.Equal(contents.Revision, failure.Owner.Reference.Material.Revision);
+        Assert.StartsWith("styleOverride.", failure.Owner.Reference.Path); Assert.Equal(contents.Revision, failure.Owner.Reference.Material.Revision);
         Assert.Equal(original, await File.ReadAllBytesAsync(output)); Assert.Equal([output], Directory.GetFiles(temp.Path));
     }
 }

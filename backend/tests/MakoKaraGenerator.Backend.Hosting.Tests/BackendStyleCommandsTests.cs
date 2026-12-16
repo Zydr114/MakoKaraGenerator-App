@@ -20,7 +20,7 @@ public sealed class BackendStyleCommandsTests
     public async Task 辉光读回关闭恢复及无操作保留重做()
     {
         using var f = await Fixture.Create();
-        f.Replace(f.Workspace.Project with { LyricStyle = f.Workspace.Project.LyricStyle with { Glow = new() { BlurRadiusPx = 9, SpreadPx = 2 } } });
+        f.Replace(f.Workspace.Project with { StyleOverride = LyricStyleOverride.FromStyle(f.Workspace.Project.LyricStyle with { Glow = new() { BlurRadiusPx = 9, SpreadPx = 2 } }) });
         Accepted(await f.Command("0", Patch(Line, new StyleUnsungGlowChangeDto(null))));
         var read = await f.Read(Line, "1");
         Assert.Null(read.StaticHierarchy.Unsung.Glow); Assert.Contains(read.Local, x => x is StyleUnsungGlowChangeDto { Value: null });
@@ -71,6 +71,7 @@ public sealed class BackendStyleCommandsTests
             Assert.True(changed.Changed); Assert.Equal(1, changed.StyleResult!.ChangedTargetCount); Assert.Equal("styles.patch", changed.UndoName);
             Assert.Equal(["styles", "renderInputs"], changed.ChangeSet.Areas); Assert.True(changed.ChangeSet.RequiresFullRefresh);
             var read = await f.Read(targets[index], (index + 1).ToString(CultureInfo.InvariantCulture));
+            Assert.Equal(.8f - index * .1f, Assert.IsType<StyleOpacityChangeDto>(Assert.Single(read.Local)).Value);
             Assert.Equal(.8f - index * .1f, read.StaticHierarchy.Opacity); Assert.Equal("staticHierarchy", read.Resolution);
             Assert.Equal("primary", f.Workspace.Project.Lyrics.PrimaryBranchId);
         }
@@ -90,7 +91,7 @@ public sealed class BackendStyleCommandsTests
         using var f = await Fixture.Create();
         var package = new MaterialSpec.PackageMaterial("test.package", "sha256:" + new string('a', 64), "material", EffectParameterOverrides.Parse("{\"strength\":0.1234567890123456789,\"source\":\"preserve\"}"));
         var baseline = f.Workspace.Project.LyricStyle with { Stroke = new() { Material = package, WidthPx = 7, Join = StrokeJoin.Bevel }, Shadow = new() { DistancePx = 5, BlurRadiusPx = 2 } };
-        f.Replace(f.Workspace.Project with { LyricStyle = baseline });
+        f.Replace(f.Workspace.Project with { StyleOverride = LyricStyleOverride.FromStyle(baseline) });
         Accepted(await f.Command("0", Patch(Line, new StyleFontFamilyChangeDto(null), new StyleUnsungStrokesChangeDto([]), new StyleUnsungShadowChangeDto(null))));
         var read = await f.Read(Line, "1");
         string wire = JsonSerializer.Serialize(read, Json);
@@ -99,8 +100,7 @@ public sealed class BackendStyleCommandsTests
         Assert.Contains("\"property\":\"unsung.shadow\",\"value\":null", wire, StringComparison.Ordinal);
         Assert.Empty(read.StaticHierarchy.Unsung.Strokes); Assert.Null(read.StaticHierarchy.Unsung.Shadow); Assert.Null(read.StaticHierarchy.Typography.FontFamilyName);
         Assert.Equal(StyleFollowKind.Follow, read.StaticHierarchy.Sung.Strokes.Kind); Assert.Equal(StyleFollowKind.Follow, read.StaticHierarchy.Sung.Shadow.Kind);
-        Assert.IsType<PackageStyleMaterialDto>(read.Baseline.Unsung.Strokes[0].Material);
-        Assert.DoesNotContain("parameters", wire, StringComparison.Ordinal);
+        Assert.Equal(package.Parameters.Json, Assert.IsType<PackageStyleMaterialDto>(read.Baseline.Unsung.Strokes[0].Material).ParametersJson);
         var noop = Accepted(await f.Command("1", new RestoreStylesCommandDto([Line], ["unsung.shadow.opacity", "sung.shadow.opacity"]))); Assert.False(noop.Changed);
         Accepted(await f.Command("1", Patch(Line, new StyleUnsungShadowOpacityChangeDto(.3f))));
         read = await f.Read(Line, "2"); Assert.Equal(.3f, read.StaticHierarchy.Unsung.Shadow!.Opacity); Assert.Equal(5, read.StaticHierarchy.Unsung.Shadow.DistancePx);
@@ -117,7 +117,7 @@ public sealed class BackendStyleCommandsTests
     public async Task 已唱跟随与显式值读写往返且跟随项分量写成显式部分值()
     {
         using var f = await Fixture.Create();
-        f.Replace(f.Workspace.Project with { LyricStyle = f.Workspace.Project.LyricStyle with { Glow = new() { Color = new(9, 8, 7, 255), Opacity = .6f, BlurRadiusPx = 4 } } });
+        f.Replace(f.Workspace.Project with { StyleOverride = LyricStyleOverride.FromStyle(f.Workspace.Project.LyricStyle with { Glow = new() { Color = new(9, 8, 7, 255), Opacity = .6f, BlurRadiusPx = 4 } }) });
         StyleStrokeDto[] layers = [new(new SolidStyleMaterialDto(new(1, 2, 3, 255)), 3, StyleStrokeJoin.Round), new(new SolidStyleMaterialDto(new(4, 5, 6, 255)), 2, StyleStrokeJoin.Bevel)];
         Accepted(await f.Command("0", Patch(Line, new StyleSungStrokesChangeDto(new(StyleFollowKind.Set, layers)), new StyleSungGlowSpreadChangeDto(2))));
         var read = await f.Read(Line, "1");
@@ -309,15 +309,24 @@ public sealed class BackendStyleCommandsTests
             1 => source.LyricStyle with { UnsungFill = new() { Material = new MaterialSpec.Gradient(new() { Stops = [new(1, RgbaColor.White), new(0, RgbaColor.White)] }) } },
             _ => source.LyricStyle with { Shadow = new() { Opacity = float.NaN } },
         };
-        f.Replace(source with { LyricStyle = invalid });
+        f.Replace(source with { StyleOverride = LyricStyleOverride.FromStyle(invalid) });
         source = f.Workspace.Project;
         var read = await f.Registry.ReadStyleAsync("client", f.Session.ProjectSessionId, "0", new ProjectStyleTargetDto());
         Assert.Equal(BackendErrorCode.CommandRejected, read.Error!.Code); Assert.Equal("InvalidValue", read.Error.FailureCode); Assert.Equal("style", read.Error.Field);
         var rejected = await f.Command("0", Patch(new ProjectStyleTargetDto(), new StyleOpacityChangeDto(.5f)));
         Assert.Equal(BackendErrorCode.CommandRejected, rejected.Error!.Code); Assert.Same(source, f.Workspace.Project);
         var corresponding = await f.Command("0", Patch(new ProjectStyleTargetDto(), new StyleFontSizeChangeDto(80)));
-        Assert.Equal(BackendErrorCode.CommandRejected, corresponding.Error!.Code); Assert.Equal("InvalidValue", corresponding.Error.FailureCode);
-        Assert.Same(source, f.Workspace.Project); Assert.Equal(0, (await f.History()).UndoCount);
+        if (kind == 0)
+        {
+            Assert.True(Accepted(corresponding).Changed);
+            Assert.Equal(80, f.Workspace.Project.StyleOverride!.FontSizePx);
+            Assert.Equal(1, (await f.History()).UndoCount);
+        }
+        else
+        {
+            Assert.Equal(BackendErrorCode.CommandRejected, corresponding.Error!.Code); Assert.Equal("InvalidValue", corresponding.Error.FailureCode);
+            Assert.Same(source, f.Workspace.Project); Assert.Equal(0, (await f.History()).UndoCount);
+        }
     }
 
     [Theory]
@@ -326,7 +335,9 @@ public sealed class BackendStyleCommandsTests
     [InlineData(float.NegativeInfinity)]
     public async Task 进程内非有限值在序列化门禁400不触及工程或回执(float value)
     {
-        using var f = await Fixture.Create(); var source = f.Workspace.Project;
+        using var f = await Fixture.Create();
+        f.Replace(f.Workspace.Project with { StyleOverride = new() { Opacity = 1 } });
+        var source = f.Workspace.Project;
         var gradient = new StyleGradientDto(StyleGradientKind.Linear, value, .5, .5, .5, .5, StyleGradientCoordinateSpace.Line,
             StyleGradientColorSpace.LinearRgb, StyleGradientHuePath.Shorter, [new(0, new(1,2,3,4)), new(1, new(5,6,7,8))]);
         foreach (StyleChangeDto change in new StyleChangeDto[] { new StyleScaleChangeDto(value), new StyleUnsungShadowChangeDto(new(new(1,2,3,4), value, 0, 1, 2, 0, null)), new StyleUnsungFillChangeDto(new GradientStyleMaterialDto(gradient)) })
@@ -346,11 +357,11 @@ public sealed class BackendStyleCommandsTests
         var g = new GradientSpec { Stops = [.. Enumerable.Range(0, 300).Select(i => new GradientStop(i / 299d, new(1, 2, 3, 4)))] };
         var style = f.Workspace.Project.LyricStyle with { Typography = f.Workspace.Project.LyricStyle.Typography with
             { FontFamilyName = new string('f', 300), FallbackFamilyNames = [.. Enumerable.Range(0, 33).Select(i => "fallback" + i)] }, UnsungFill = new() { Material = new MaterialSpec.Gradient(g) } };
-        f.Replace(f.Workspace.Project with { LyricStyle = style });
+        f.Replace(f.Workspace.Project with { StyleOverride = LyricStyleOverride.FromStyle(style) });
         var read = await f.Read(Line, "0"); Assert.Equal(300, Assert.IsType<GradientStyleMaterialDto>(read.StaticHierarchy.Unsung.Fill).Gradient.Stops.Length);
         Assert.Equal(33, read.StaticHierarchy.Typography.FallbackFamilyNames.Length);
         Accepted(await f.Command("0", Patch(Line, new StyleOpacityChangeDto(.3f))));
-        Assert.Same(style, f.Workspace.Project.LyricStyle); Assert.Same(g, ((MaterialSpec.Gradient)f.Workspace.Project.LyricStyle.UnsungFill.Material).Value);
+        Assert.Equal(style, f.Workspace.Project.LyricStyle); Assert.Same(g, ((MaterialSpec.Gradient)f.Workspace.Project.LyricStyle.UnsungFill.Material).Value);
         Assert.Equal(300, (await f.Read(Line, "1")).StaticHierarchy.Typography.FontFamilyName!.Length);
     }
 
@@ -359,7 +370,7 @@ public sealed class BackendStyleCommandsTests
     {
         using var f = await Fixture.Create();
         var gradient = new GradientSpec { Stops = [.. Enumerable.Range(0, 20001).Select(i => new GradientStop(i / 20000d, new(1,2,3,4)))] };
-        f.Replace(f.Workspace.Project with { LyricStyle = f.Workspace.Project.LyricStyle with { UnsungFill = new() { Material = new MaterialSpec.Gradient(gradient) } } });
+        f.Replace(f.Workspace.Project with { StyleOverride = LyricStyleOverride.FromStyle(f.Workspace.Project.LyricStyle with { UnsungFill = new() { Material = new MaterialSpec.Gradient(gradient) } }) });
         var source = f.Workspace.Project; var read = await f.Registry.ReadStyleAsync("client", f.Session.ProjectSessionId, "0", new ProjectStyleTargetDto());
         Assert.Equal(BackendErrorCode.ResourceTooLarge, read.Error!.Code); Assert.Equal("style", read.Error.Field); Assert.Same(source, f.Workspace.Project);
     }
@@ -410,7 +421,7 @@ public sealed class BackendStyleCommandsTests
         using var f = await Fixture.Create();
         var preset = StyleTemplate.Create("preset", "fixed", StyleTemplateKind.Composite, f.Workspace.Project.LyricStyle with { Opacity = .9f }, [LyricStyleProperty.Opacity]);
         var applications = new PresetApplications([new("application", new(ProjectEffectBindingKind.Branch, "primary"), preset)]);
-        f.Replace(f.Workspace.Project with { LyricStyle = f.Workspace.Project.LyricStyle with { Opacity = .4f }, PresetApplications = applications });
+        f.Replace(f.Workspace.Project with { StyleOverride = (f.Workspace.Project.StyleOverride ?? LyricStyleOverride.Empty) with { Opacity = .4f }, PresetApplications = applications });
         var primary = await f.Read(new LineStyleTargetDto("primary", "one"), "0");
         var secondary = await f.Read(Line, "0"); Assert.True(primary.HasPresetApplications); Assert.True(secondary.HasPresetApplications);
         Assert.Equal(.4f, primary.StaticHierarchy.Opacity); Assert.Equal(.4f, secondary.StaticHierarchy.Opacity);

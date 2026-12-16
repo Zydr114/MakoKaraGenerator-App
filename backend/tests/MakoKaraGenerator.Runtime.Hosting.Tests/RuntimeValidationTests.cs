@@ -94,7 +94,7 @@ public sealed class RuntimeValidationTests
         var lineTarget = Assert.Single(TemplateSampleScene.Targets(multi, lineTemplate), t => t.Key == "line");
         var appliedMulti = TemplateSampleScene.ApplyWorkshop(multi, lineTemplate, lineTarget, null);
         Assert.Equal(2, appliedMulti.PresetApplications.Items.Length);
-        var resolver = new Core.Projects.PresetStyleResolver(appliedMulti.LyricStyle, appliedMulti.Lyrics, appliedMulti.PresetApplications);
+        var resolver = new Core.Projects.PresetStyleResolver(appliedMulti.StyleOverride, appliedMulti.Lyrics, appliedMulti.PresetApplications, appliedMulti.LyricPresentation);
         Assert.Equal(customColor, resolver.ResolveLyrics("sample", clipId: "sample-clip").Style.UnsungFill.Color);
         Assert.Equal(customColor, resolver.ResolveLyrics("repeat", clipId: "sample-clip").Style.UnsungFill.Color);
 

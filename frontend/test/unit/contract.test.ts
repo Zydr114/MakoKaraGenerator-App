@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import { MakoClient, MemoryIdentityStore, staticBootstrapProvider } from '../../src/client';
 import {
   BACKEND_ERROR_CODES,
   CONTRACT_PRODUCT_VERSION,
@@ -12,11 +13,24 @@ import {
   JOB_KINDS,
   JOB_STATES,
   RENDER_BACKENDS,
+  STYLE_COLOR_EXPRESSION_PATHS,
   STYLE_PROPERTY_PATHS,
   TEMPLATE_PROPERTIES,
   TOKEN_TEMPLATE_PROPERTIES,
   COMPOSITE_TEMPLATE_PROPERTIES,
   generation,
+  revision,
+  type EditableLyricLine,
+  type EditableLyricToken,
+  type LyricBranchSummary,
+  type PerformersReadModel,
+  type StyleExpressionEvaluateRequest,
+  type StyleExpressionEvaluateResponse,
+  type StyleGradient,
+  type StyleMaterial,
+  type WorkshopSimulatedPerformers,
+  type GpuPreviewTemplateSource,
+  type TemplatePreviewInput,
   type LyricBranchRole,
   type LyricBranchTimingMode,
   type ProjectCommandType,
@@ -43,6 +57,7 @@ import {
   setProgramLeadInStyleCommand,
   updateLeadInCommand,
 } from '../../src/editor/model/orchestration-lead-ins';
+import { createFakeFetch, installFakeBackend, json } from '../support/fake-fetch';
 import { OPENAPI_PATH, OpenApiContract } from '../support/openapi';
 
 const contract = OpenApiContract.load();
@@ -56,6 +71,7 @@ const manifest = JSON.parse(readFileSync(new URL('contract-manifest.json', contr
 describe('冻结合同', () => {
   it('版本与 src/protocol 固定的版本一致', () => {
     expect(manifest.contractVersion).toBe(CONTRACT_VERSION);
+    expect(examples.contractVersion).toBe(CONTRACT_VERSION);
     expect(manifest.productVersion).toBe(CONTRACT_PRODUCT_VERSION);
   });
 
@@ -85,12 +101,12 @@ describe('未唱辉光与样式属性路径合同（1.50.0）', () => {
     expect(contract.validateNamed('StyleUnsungGlowChangeDto', { property: 'unsung.glow', value: glow }).length).toBeGreaterThan(0);
   });
 
-  it('恢复整体或叶覆盖使用 restore，同批父叶并存与 project 被拒绝', () => {
+  it('恢复整体或叶覆盖使用 restore，工程层支持恢复，同批父叶并存被拒绝', () => {
     const command = { type: 'styles.restore', targets: [{ kind: 'branch', branchId: 'b' }], properties: ['unsung.glow'] };
     expect(contract.validateNamed('RestoreStylesCommandDtoInput', command)).toEqual([]);
     expect(contract.validateNamed('RestoreStylesCommandDtoInput', { ...command, properties: ['unsung.glow.blurRadiusPx'] })).toEqual([]);
     expect(contract.validateNamed('RestoreStylesCommandDtoInput', { ...command, properties: ['unsung.glow', 'unsung.glow.opacity'] }).length).toBeGreaterThan(0);
-    expect(contract.validateNamed('RestoreStylesCommandDtoInput', { ...command, targets: [{ kind: 'project' }] }).length).toBeGreaterThan(0);
+    expect(contract.validateNamed('RestoreStylesCommandDtoInput', { ...command, targets: [{ kind: 'project' }] })).toEqual([]);
   });
 
   it('49 项属性路径及 token、composite 范围与冻结合同一致', () => {
@@ -122,7 +138,7 @@ describe('手写协议类型与 OpenAPI 一致', () => {
     expect([...JOB_STATES].sort()).toEqual([...job.state!.enum].sort());
   });
 
-  it('96 种工程命令与 ProjectCommandDtoInput 的 oneOf 分支一致', () => {
+  it('104 种工程命令与 ProjectCommandDtoInput 的 oneOf 分支一致', () => {
     const types = commandTypes('ProjectCommandDtoInput');
     const expected = [
       'lyrics.setTimeRange',
@@ -160,10 +176,18 @@ describe('手写协议类型与 OpenAPI 一致', () => {
       'lyrics.appendText',
       'styles.patch',
       'styles.restore',
+      'performers.add',
+      'performers.update',
+      'performers.reorder',
+      'performers.remove',
+      'lyrics.setPerformers',
       'presetApplications.apply',
       'presetApplications.update',
       'presetApplications.setEnabled',
       'presetApplications.remove',
+      'presetApplications.patchRecipeOverride',
+      'presetApplications.restoreRecipeOverride',
+      'presetApplications.forkToTargets',
       'orchestration.setDefaultContainer',
       'orchestration.createClip',
       'orchestration.renameClip',
@@ -223,8 +247,20 @@ describe('手写协议类型与 OpenAPI 一致', () => {
       'orchestration.mergeClips',
     ] as const satisfies readonly ProjectCommandType[];
     expectTypeOf<(typeof expected)[number]>().toEqualTypeOf<ProjectCommandType>();
-    expect(types).toHaveLength(96);
+    expect(types).toHaveLength(104);
     expect(types.sort()).toEqual([...expected].sort());
+  });
+
+  it('校验无行样式查询、工程包来源与配方覆写的字段组合', () => {
+    const clip = { expectedRevision: '0', targetKind: 'clip', branchId: 'b', clipId: 'c' };
+    expect(contract.validateNamed('ProjectResolvedStyleQuery', clip)).toEqual([]);
+    expect(contract.validateNamed('ProjectResolvedStyleQuery', { ...clip, lineId: 'l' }).length).toBeGreaterThan(0);
+    const reference = { kind: 'project', packageId: 'pkg', packageRevision: 'rev', projectSessionId: 's', projectRevision: '1' };
+    expect(contract.validateNamed('EffectPackageReferenceDtoInput', reference)).toEqual([]);
+    expect(contract.validateNamed('EffectPackageReferenceDtoInput', { ...reference, packageAssetId: 'asset' }).length).toBeGreaterThan(0);
+    const patch = { type: 'presetApplications.patchRecipeOverride', applicationId: 'app', recipeId: 'r' };
+    expect(contract.validateNamed('PatchRecipeOverrideCommandDtoInput', { ...patch, enabled: false })).toEqual([]);
+    expect(contract.validateNamed('PatchRecipeOverrideCommandDtoInput', patch).length).toBeGreaterThan(0);
   });
 
   it('project.applyEdits 能放的修改与 ProjectEditDtoInput 一致', () => {
@@ -280,11 +316,84 @@ describe('渲染设备（1.39.0）', () => {
   });
 });
 
-describe('测试用 schema 校验器', () => {
-  const examples = JSON.parse(readFileSync(new URL('examples.json', contractDir), 'utf8')) as {
-    cases: { name: string; schema: string; valid: boolean; value: unknown }[];
-  };
+const examples = JSON.parse(readFileSync(new URL('examples.json', contractDir), 'utf8')) as {
+  contractVersion: string;
+  cases: { name: string; schema: string; valid: boolean; value: unknown }[];
+};
 
+describe('演唱者与样式表达式合同（1.71.0）', () => {
+  const color = { red: 255, green: 102, blue: 170, alpha: 255 };
+  const source = 'performer.color ?? #fff';
+
+  it('通过认证客户端调用新路由，读模型保留 wire 修订，求值不带工程写入元数据', async () => {
+    const fake = createFakeFetch();
+    const credentials = installFakeBackend(fake);
+    const readPath = '/api/v1/project-sessions/s%2F1/performers';
+    const evaluatePath = '/api/v1/style-expressions/evaluate';
+    const table: PerformersReadModel = { revision: 4, performers: [{ id: 'p1', name: 'A', color }] };
+    const input: StyleExpressionEvaluateRequest = { source, expectedResult: 'color', scenarios: [[], [color]] };
+    const output: StyleExpressionEvaluateResponse = { valid: true, usesPerformer: true, diagnostics: [], results: [
+      { valid: true, color: { red: 255, green: 255, blue: 255, alpha: 255 }, foldedToSolid: false, diagnostics: [] },
+      { valid: true, color, foldedToSolid: false, diagnostics: [] },
+    ] };
+    fake.route('GET', readPath, () => json(200, table));
+    fake.route('POST', evaluatePath, () => json(200, output));
+    const client = await MakoClient.connect(
+      staticBootstrapProvider({ baseUrl: 'http://127.0.0.1:4000', bootstrapToken: 'boot-token' }),
+      { fetch: fake.fetch, identityStore: new MemoryIdentityStore(), environment: null },
+    );
+    try {
+      expect(await client.projects.performers('s/1', revision('4'))).toEqual(table);
+      expect(await client.styleExpressions.evaluate(input)).toEqual(output);
+      const read = fake.calls.find(({ path }) => path === readPath)!;
+      const evaluate = fake.calls.find(({ path }) => path === evaluatePath)!;
+      expect([...read.url.searchParams]).toEqual([['expectedRevision', '4']]);
+      expect(evaluate.body).toEqual(input);
+      for (const request of [read, evaluate]) {
+        expect(request.headers.get('Authorization')).toBe(`Bearer ${credentials.accessToken}`);
+        expect(request.headers.get('X-Mako-Client-Id')).toBe(credentials.clientId);
+      }
+      expect(contract.validateResponse('GET', readPath, 200, table)?.issues).toEqual([]);
+      expect(contract.validateResponse('POST', evaluatePath, 200, output)?.issues).toEqual([]);
+      expect(contract.validateNamed('StyleExpressionEvaluateRequestDtoInput', input)).toEqual([]);
+    } finally {
+      client.dispose();
+    }
+  });
+
+  it('工程样式使用 54 条 wire 路径，模板仍使用 49 个属性', () => {
+    const paths = [...STYLE_PROPERTY_PATHS, ...STYLE_COLOR_EXPRESSION_PATHS];
+    expect(paths).toHaveLength(54);
+    expect(contract.schema('StyleWirePropertyPath').enum).toEqual(expect.arrayContaining(paths));
+    expect(contract.schema('StyleWirePropertyPath').enum).toHaveLength(54);
+    expect(contract.schema('StylePropertyPath').enum).toEqual([...TEMPLATE_PROPERTIES]);
+    const fill: StyleMaterial = { kind: 'expression', expression: source };
+    const gradient: StyleGradient = { kind: 'linear', angleDegrees: 0, centerX: 0.5, centerY: 0.5,
+      radiusX: 0.5, radiusY: 0.5, coordinateSpace: 'line', colorSpace: 'linearRgb', huePath: 'shorter',
+      stopsExpression: 'hardStops(performer.colors ?? [#fff])' };
+    expect(contract.validateNamed('StyleMaterialDtoInput', fill)).toEqual([]);
+    expect(contract.validateNamed('StyleGradientDtoInput', gradient)).toEqual([]);
+  });
+
+  it('歌词三态和两种工坊试样入口均有对应的类型和冻结示例', () => {
+    expectTypeOf<LyricBranchSummary['performerIds']>().toEqualTypeOf<readonly string[] | undefined>();
+    expectTypeOf<EditableLyricLine['performerIds']>().toEqualTypeOf<string[] | undefined>();
+    expectTypeOf<EditableLyricToken['performerIds']>().toEqualTypeOf<string[] | undefined>();
+    expectTypeOf<GpuPreviewTemplateSource['simulatedPerformers']>().toEqualTypeOf<TemplatePreviewInput['simulatedPerformers']>();
+    const palette: WorkshopSimulatedPerformers = { mode: 'solo', colors: [color] };
+    expect(contract.validateNamed('WorkshopSimulatedPerformersDtoInput', palette)).toEqual([]);
+    const coverage = Object.fromEntries(examples.cases.filter(({ name }) => name.startsWith('performer-expression-'))
+      .map(({ name, valid }) => [name.slice('performer-expression-'.length), valid]));
+    expect(coverage).toMatchObject({
+      'branch-inherit': true, 'line-clear': true, 'token-set': true, 'token-null-ids': false,
+      'workshop-preview': true, 'workshop-gpu': true, 'default-preview-with-palette': false,
+      'resolved': true, 'resolved-missing-performers': false, 'evaluate-diagnostic-response': true,
+      'template-version-mismatch': true, 'capability-missing-evaluate': false,
+    });
+  });
+});
+
+describe('测试用 schema 校验器', () => {
   it.each(examples.cases.map((c) => [c.name, c] as const))('%s', (_name, example) => {
     const issues = contract.validateNamed(example.schema, example.value);
     if (example.valid) expect(issues).toEqual([]);
@@ -352,7 +461,7 @@ describe('内联前奏合同（1.63.0）', () => {
     }
     const { styleOverride: _override, ...omitted } = create;
     expect(contract.validateNamed('CreateOrchestrationLeadInCommandDtoInput', omitted).length).toBeGreaterThan(0);
-    const packageFill = { kind: 'package', packageId: 'pkg', revision: '1', exportId: 'fill' };
+    const packageFill = { kind: 'package', packageId: 'pkg', revision: '1', exportId: 'fill', parametersJson: '{}' };
     const custom = style.appearance.custom!;
     const packageStyle = { ...style, appearance: { ...style.appearance, custom: { ...custom, pending: { ...custom.pending, fill: packageFill } } } };
     expect(contract.validateNamed('LeadInStyleSpecDto', packageStyle)).toEqual([]);

@@ -199,13 +199,13 @@ public sealed class WorkerStaticSessionIntegrationTests
         {
             Composition = project.Composition with { BackgroundColor = new(20, 35, 55, 160) },
             AudioPath = "/worker-must-not-read-missing-audio.wav",
-            LyricStyle = project.LyricStyle with
+            StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with
             {
                 UnsungFill = new() { Material = new MaterialSpec.Gradient(gradient) },
                 SungFill = new() { Material = new MaterialSpec.Solid(new(255, 100, 70, 210)) },
                 Stroke = new() { Material = new MaterialSpec.Gradient(gradient with { AngleDegrees = 90 }), WidthPx = 2 },
                 Shadow = new() { Color = new(0, 0, 0, 100), AngleDegrees = 17, DistancePx = 3, BlurRadiusPx = 2 },
-            },
+            }),
         };
         return ProjectSnapshot.FromProject(project);
     }

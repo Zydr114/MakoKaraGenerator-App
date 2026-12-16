@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering;
@@ -11,20 +12,36 @@ public static class ContentProjection
     public static ContentCatalog Create(ProjectSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
+        var performers = ImmutableArray.CreateBuilder<SourcePerformer>(snapshot.Performers.Length);
+        Dictionary<string, SourcePerformer> byId = new(StringComparer.Ordinal);
+        foreach (var performer in snapshot.Performers)
+        {
+            var color = performer.Color;
+            var source = new SourcePerformer(new(performer.Id), performer.Name,
+                new(color.Red / 255d, color.Green / 255d, color.Blue / 255d, color.Alpha / 255d), performers.Count);
+            performers.Add(source);
+            byId.Add(performer.Id, source);
+        }
+
         List<SourceBranch> branches = []; List<SourceLine> lines = [];
         List<SourceToken> tokens = []; List<SourceRuby> ruby = [];
         var tree = snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics);
-        foreach (var (branch, branchIndex) in snapshot.Lyrics.Branches.Select((branch, index) => (branch, index)))
+        foreach (var branch in snapshot.Lyrics.Branches)
         {
             BranchId branchId = new(branch.Id);
-            branches.Add(new(branchId, branch.Name, branch.Role.ToString(), branchIndex,
-                [.. branch.Lines.Select(static line => new LineId(line.Id))]));
+            var branchPerformers = Resolve(PerformerColorResolver.ResolvePerformerIds(branch));
+            var lineIds = ImmutableArray.CreateBuilder<LineId>(branch.Lines.Length);
             var program = tree.FindProgram(branch.Id)!;
-            var cues = program.LeadIns.Where(cue => cue.Enabled && cue.ResolveStyle(program).Effects.ParticipateInTextEffects)
-                .ToDictionary(cue => cue.TargetLineId, StringComparer.Ordinal);
-            foreach (var (line, lineIndex) in branch.Lines.Select((line, index) => (line, index)))
+            Dictionary<string, LyricLeadIn> cues = new(StringComparer.Ordinal);
+            foreach (var cue in program.LeadIns)
+                if (cue.Enabled && cue.ResolveStyle(program).Effects.ParticipateInTextEffects)
+                    cues.Add(cue.TargetLineId, cue);
+
+            foreach (var line in branch.Lines)
             {
                 LineId lineId = new(line.Id);
+                var linePerformers = line.PerformerIds.HasValue
+                    ? Resolve(PerformerColorResolver.ResolvePerformerIds(branch, line)) : branchPerformers;
                 List<TokenId> tokenIds = [];
                 if (cues.TryGetValue(line.Id, out var cue)
                     && LeadInTiming.ActiveRange(line, cue.DurationUs, cue.ResolveStyle(program).Animation) is { } activeRange)
@@ -34,26 +51,68 @@ public static class ContentProjection
                     {
                         var time = leadIn.Style.Effects.SyncSingingEmphasis ? Range(unit.ActiveSlice) : null;
                         AddToken(new(unit.SyntheticTokenId), unit.Text ?? string.Empty, time,
-                            time is null ? SourceTimingStatus.Missing : SourceTimingStatus.Edited);
+                            time is null ? SourceTimingStatus.Missing : SourceTimingStatus.Edited, linePerformers, false);
                     }
                 }
                 foreach (var token in line.Tokens)
-                    AddToken(new(token.Id), token.Text, Range(token.Time), Status(token.TimingStatus));
-                lines.Add(new(lineId, branchId, line.Text, Range(line.Time), Status(line.TimingStatus), lineIndex,
-                    [.. tokenIds], [.. line.RubyAnnotations.Select(static annotation => new RubyId(annotation.Id))]));
-
-                void AddToken(TokenId id, string text, TimeRange? time, SourceTimingStatus status)
                 {
-                    tokens.Add(new(id, branchId, lineId, text, time, status, tokenIds.Count));
+                    var tokenPerformers = token.PerformerIds.HasValue
+                        ? Resolve(PerformerColorResolver.ResolvePerformerIds(branch, line, token)) : linePerformers;
+                    AddToken(new(token.Id), token.Text, Range(token.Time), Status(token.TimingStatus),
+                        tokenPerformers, token.PerformerIds.HasValue);
+                }
+
+                var rubyIds = ImmutableArray.CreateBuilder<RubyId>(line.RubyAnnotations.Length);
+                foreach (var annotation in line.RubyAnnotations)
+                {
+                    RubyId id = new(annotation.Id);
+                    var sourceSegments = annotation.EffectiveSegments;
+                    var segments = ImmutableArray.CreateBuilder<SourceRubySegment>(sourceSegments.Count);
+                    foreach (var segment in sourceSegments)
+                        segments.Add(new(segment.Id, segment.Text, Range(segment.Time), Status(segment.TimingStatus)));
+                    ruby.Add(new SourceRuby(id, lineId, new(annotation.BaseTokenId), annotation.Text, annotation.Language)
+                        { Segments = segments.MoveToImmutable() });
+                    rubyIds.Add(id);
+                }
+                lines.Add(new(lineId, branchId, line.Text, Range(line.Time), Status(line.TimingStatus), lineIds.Count,
+                    [.. tokenIds], rubyIds.MoveToImmutable())
+                {
+                    PerformerIds = linePerformers.Ids, PerformerColors = linePerformers.Colors,
+                    HasExplicitPerformers = line.PerformerIds.HasValue,
+                });
+                lineIds.Add(lineId);
+
+                void AddToken(TokenId id, string text, TimeRange? time, SourceTimingStatus status,
+                    (ImmutableArray<PerformerId> Ids, ImmutableArray<ColorRgba> Colors) singers, bool isExplicit)
+                {
+                    tokens.Add(new(id, branchId, lineId, text, time, status, tokenIds.Count)
+                    {
+                        PerformerIds = singers.Ids, PerformerColors = singers.Colors, HasExplicitPerformers = isExplicit,
+                    });
                     tokenIds.Add(id);
                 }
-                foreach (RubyAnnotation annotation in line.RubyAnnotations)
-                    ruby.Add(new SourceRuby(new(annotation.Id), lineId, new(annotation.BaseTokenId), annotation.Text, annotation.Language)
-                    { Segments = [.. annotation.EffectiveSegments.Select(segment => new SourceRubySegment(segment.Id, segment.Text,
-                        Range(segment.Time), Status(segment.TimingStatus)))] });
             }
+            branches.Add(new(branchId, branch.Name, branch.Role.ToString(), branches.Count, lineIds.MoveToImmutable())
+            {
+                PerformerIds = branchPerformers.Ids, PerformerColors = branchPerformers.Colors,
+                HasExplicitPerformers = branch.PerformerIds.HasValue,
+            });
         }
-        return new([.. branches], [.. lines], [.. tokens], [.. ruby]);
+        return new([.. branches], [.. lines], [.. tokens], [.. ruby], performers.MoveToImmutable());
+
+        (ImmutableArray<PerformerId> Ids, ImmutableArray<ColorRgba> Colors) Resolve(ImmutableArray<string> ids)
+        {
+            if (ids.IsDefaultOrEmpty) return ([], []);
+            var resolved = ImmutableArray.CreateBuilder<PerformerId>(ids.Length);
+            var colors = ImmutableArray.CreateBuilder<ColorRgba>(ids.Length);
+            foreach (string id in ids)
+            {
+                if (string.IsNullOrWhiteSpace(id) || !byId.TryGetValue(id, out var performer)) continue;
+                resolved.Add(performer.Id);
+                colors.Add(performer.Color);
+            }
+            return (resolved.DrainToImmutable(), colors.DrainToImmutable());
+        }
     }
 
     /// <summary>投影共享采样器的元素进度；Missing 不填零或假装行进度。</summary>

@@ -48,8 +48,8 @@ internal static class V2GroupGraphPackageFixture
     {
         var lines = new[] { Line("line-0", "token-0", "AB", 0, 1_000_000), Line("line-1", "token-1", "CD", 1_000_000, 2_000_000) };
         var project = Project.Create("G4 actual source groups", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 4_000_000),
-            LyricsDocument.Create(lines), lyricStyle: LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 56,
-                UnsungColor = RgbaColor.White, SungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null });
+            LyricsDocument.Create(lines), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 56,
+                UnsungColor = RgbaColor.White, SungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null }));
         return ProjectSnapshot.FromProject(project with { Effects = new([package], instances) });
     }
     private static LyricLine Line(string id, string token, string text, long start, long end)

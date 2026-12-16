@@ -73,8 +73,7 @@ public sealed class LinePlacementRenderTests
     public void 第一次拖动默认位置转换为独立几何位置没有跳跃(LyricHorizontalAlignment alignment)
     {
         using SkiaRenderPipeline pipeline = new();
-        Project project = CreateProject(null) with { LyricStyle = LyricStyle.Default with
-            { FontSizePx = 32, HorizontalAlignment = alignment, Scale = 1.25f, LetterSpacingPx = 3 } };
+        Project project = CreateProject(null) with { StyleOverride = new() { FontSizePx = 32, HorizontalAlignment = alignment, Scale = 1.25f, LetterSpacingPx = 3 } };
         var before = pipeline.GetLineGeometry(ProjectSnapshot.FromProject(project), "line")!;
         Assert.True(before.Placement.IsValid);
         project = project.WithLinePresentation("line", before.Placement);
@@ -107,7 +106,7 @@ public sealed class LinePlacementRenderTests
 
     private static Project CreateProject(ScenePlacement? placement) => Project.Create("位置",
         composition: new Composition { CanvasWidth = 640, CanvasHeight = 360 },
-        lyricStyle: LyricStyle.Default with { FontSizePx = 32, UnsungColor = RgbaColor.White },
+        styleOverride: new() { FontSizePx = 32, UnsungColor = RgbaColor.White },
         lyrics: LyricsDocument.Create([LyricLine.Create("line", "甲乙丙", new TimeRange(0, 1_000_000), TimingStatus.Edited)])).WithLinePresentation("line", placement);
     private static (int Left, int Top, int Right, int Bottom) Bounds(RenderFrame frame)
     {

@@ -1,4 +1,5 @@
 using MakoKaraGenerator.Core.Commands;
+using MakoKaraGenerator.Application.Editing;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.Core.Projects;
@@ -29,6 +30,41 @@ public sealed class PresetApplicationTransactionsTests
         var removed = history.Execute(new SetPresetApplicationsCommand(preview.PresetApplications), applied);
         Assert.Empty(removed.PresetApplications.Items); Assert.Equal(2, history.UndoCount); Assert.Single(removed.Effects.Packages);
         Assert.Same(applied, history.Undo(removed)); Assert.Equal(identity, Assert.Single(applied.PresetApplications.Items[0].Identities));
+    }
+
+    [Fact]
+    public void 多目标复制遇到直接样式模板时保留所有分配和撤销重做历史()
+    {
+        var workspace = ProjectWorkspace.CreateNew("复制冲突");
+        var source = new ProjectEffectBinding(ProjectEffectBindingKind.Project);
+        var occupied = new ProjectEffectBinding(ProjectEffectBindingKind.Branch, workspace.Project.Lyrics.Branches[0].Id);
+        var empty = new ProjectEffectBinding(ProjectEffectBindingKind.Node, workspace.Project.LyricPresentation.Programs[0].RootContainerId);
+        var style = StyleTemplate.Create("half-opacity", "半透明", StyleTemplateKind.Composite,
+            LyricStyle.Default with { Opacity = .5f }, [LyricStyleProperty.Opacity]);
+        Assert.True(PresetApplicationsEditUseCase.CommitPrepared(workspace,
+            PresetApplicationsEditUseCase.PrepareApply(workspace, Preset(), [source])).Accepted);
+        Assert.True(PresetApplicationsEditUseCase.CommitPrepared(workspace,
+            PresetApplicationsEditUseCase.PrepareApply(workspace, style, [occupied])).Accepted);
+        var before = workspace.Project;
+        var original = before.PresetApplications.Find(occupied)!;
+        string sourceId = before.PresetApplications.Find(source)!.Id;
+        Assert.True(PresetApplicationsEditUseCase.CommitPrepared(workspace,
+            PresetApplicationsEditUseCase.PrepareRemove(workspace, [original.Id])).Changed);
+        Assert.Same(before, workspace.Undo());
+
+        var prepared = PresetApplicationsEditUseCase.PrepareForkToTargets(workspace, sourceId, [empty, occupied]);
+        Assert.False(prepared.Accepted);
+        Assert.Contains(style.Name, prepared.Error);
+        var rejected = PresetApplicationsEditUseCase.CommitPrepared(workspace, prepared);
+        Assert.False(rejected.Accepted);
+        Assert.Equal(0, rejected.ChangedApplicationCount);
+        Assert.Same(before, rejected.Project);
+        Assert.Same(before, workspace.Project);
+        Assert.Null(workspace.Project.PresetApplications.Find(empty));
+        Assert.Same(original, workspace.Project.PresetApplications.Find(occupied));
+        Assert.Equal(.5f, original.Snapshot.Style.Opacity);
+        Assert.Equal(2, workspace.History.UndoCount);
+        Assert.Equal(1, workspace.History.RedoCount);
     }
 
     [Fact]

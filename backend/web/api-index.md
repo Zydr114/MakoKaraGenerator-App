@@ -1,10 +1,10 @@
 # 冻结 API 清单
 
-合同 **1.69.0** · HTTP **1** · 产品 **0.123.0** · 基线 `7b9992c2de687068c4f1fc3465e382a7dff70b5a` · 2026-12-14。
+合同 **1.73.0** · HTTP **1** · 产品 **0.123.0** · 基线 `8bbc200f61117932b8b62031ccd4059ddbab658b` · 2026-12-16。
 
 执行入口：[行为合同](api-contract.md)；机器规范：[openapi.json](openapi.json)；指纹：[contract-manifest.json](contract-manifest.json)。本表由核对过的路由定义生成，不能手工单独扩表。
 
-共 **112 个路径、127 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
+共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
 
 | 方法 | 路径 | 认证 | 请求 | 成功响应 | 行为源章节 |
 |---|---|---|---|---|---|
@@ -27,6 +27,8 @@
 | GET | `/api/v1/project-sessions/{id}/lyrics/branches` | access + clientId | - | 200 · ProjectLyricBranchesResponse | §6 |
 | GET | `/api/v1/project-sessions/{id}/lyrics/window` | access + clientId | - | 200 · ProjectLyricsWindowResponse | §6 |
 | GET | `/api/v1/project-sessions/{id}/settings` | access + clientId | - | 200 · ProjectSettingsResponse | §6 |
+| GET | `/api/v1/project-sessions/{id}/performers` | access + clientId | - | 200 · PerformersReadModelDto | §30 |
+| POST | `/api/v1/style-expressions/evaluate` | access + clientId | StyleExpressionEvaluateRequestDto | 200 · StyleExpressionEvaluateResponseDto | §30 |
 | GET | `/api/v1/project-sessions/{id}/resolved-style` | access + clientId | - | 200 · ProjectResolvedStyleResponse | §17 |
 | GET | `/api/v1/project-sessions/{id}/resources` | access + clientId | - | 200 · ProjectResourcesResponse | §17 |
 | GET | `/api/v1/project-sessions/{id}/style` | access + clientId | - | 200 · ProjectStyleResponse | §6 |
@@ -35,6 +37,8 @@
 | GET | `/api/v1/project-sessions/{id}/orchestration/line-local-transform` | access + clientId | - | 200 · ProjectLineLocalTransformResponse | §13 |
 | GET | `/api/v1/project-sessions/{id}/orchestration/line-presentation` | access + clientId | - | 200 · ProjectLinePresentationResponse | §13 |
 | POST | `/api/v1/project-sessions/{id}/orchestration/measurements` | access + clientId | SceneMeasurementRequest | 200 · SceneMeasurementResponse | §13 |
+| GET | `/api/v1/project-sessions/{id}/preset-applications/{applicationId}/snapshot` | access + clientId | - | 200 · ProjectPresetApplicationSnapshotResponse | §6 |
+| GET | `/api/v1/project-sessions/{id}/preset-applications/{applicationId}/recipes` | access + clientId | - | 200 · ProjectPresetApplicationRecipesResponse | §6 |
 | GET | `/api/v1/project-sessions/{id}/preset-applications` | access + clientId | - | 200 · ProjectPresetApplicationsResponse | §6 |
 | GET | `/api/v1/template-libraries` | access + clientId | - | 200 · TemplateLibrariesResponse | §13 |
 | GET | `/api/v1/template-libraries/{id}/templates` | access + clientId | - | 200 · TemplateListResponse | §13 |
@@ -212,22 +216,27 @@
 | `orchestration.setClipContainer` | `branchId/clipId/containerId` |
 | `orchestration.deleteClip` | `branchId/clipId` |
 | `orchestration.previewBasicLayout` / `orchestration.applyBasicLayout` | `branchId/preset/layoutName/slotNames/selectedSegmentName/retainedSegmentName`；`selectedLineIds`可省略或显式null表示整来源，非null数组表示连续范围并按G19规则校验；片段布局仅支持独立计时、Karaoke来源，其他来源返回`UnsupportedSource` |
-| `styles.patch` | 同种唯一`targets` 1..1000（project仅一个），非空29种canonical属性/value的`changes`；value始终必填 |
-| `styles.restore` | 同种唯一branch/line/token `targets`，非空闭合`properties`；移除选中局部覆盖 |
+| `performers.add`／`performers.update`／`performers.reorder`／`performers.remove` | 编辑有序演唱者表；删除后保留歌词标注中的原始身份 |
+| `lyrics.setPerformers` | 批量标注分支、行和词元；支持 inherit、clear、set、add、remove、toggle |
+| `presetApplications.patchRecipeOverride` | applicationId、recipeId，enabled 与 parametersJson 至少一个，参数按键浅合并 |
+| `presetApplications.restoreRecipeOverride` | applicationId，可选 recipeId，指定配方后可选 parameterId |
+| `presetApplications.forkToTargets` | applicationId 与 1..1000 个 targets，返回目标分配 ID |
+| `styles.patch` | 同种唯一`targets` 1..1000（project仅一个），非空54条属性/value的`changes`；value始终必填 |
+| `styles.restore` | 同种唯一project/branch/node/clip/line/token `targets`，非空闭合`properties`；54条路径，移除选中局部覆盖 |
 
-96种命令均在顶层带expectedRevision和回执三字段。OpenAPI按type区分分支；旧五命令接受已知无关字段显式null，新增分型命令只接受各自声明字段。批量目标不得重复，一次请求原子提交一次历史；presetApplications在Writer外固定精确模板快照后再Prepare→Commit，库更新不自动修改已分配工程；schema不证明目标存在或领域边界合法。
+104种命令均在顶层带expectedRevision和回执三字段。OpenAPI按type区分分支；旧五命令接受已知无关字段显式null，新增分型命令只接受各自声明字段。批量目标不得重复，一次请求原子提交一次历史；presetApplications.apply/update 在 Writer 外固定库快照，配方覆写与复制直接使用工程快照；schema不证明目标存在或领域边界合法。
 
 S1提供来源列表、完整歌词编辑窗口（原始时间状态、关联主行、注音）与标量设置读取；三者必须携带expectedRevision，分页窗口不得混合修订。分页默认offset=0、limit=100，limit范围1..100；nextOffset在终页省略。完整JSON最多1MiB、来源/行/元素/注音组/注音片段合计最多20000条，超限413 resourceTooLarge，不截断单行。S3a五种歌词操作可提供feedback与真实selection建议，六种设置命令省略feedback。S3b新增/删除来源真实变化时提供branchResult.selectedBranchId；配置/关联/失败/no-op省略。来源ID沿Core非空白原值，不新增128字符上限；language/primaryLineId的必填字段显式null与缺字段不同。元素结构五命令的输入ID为非空白且最多128字符；tokenResult提供真实changedLineCount、可选selection及共享切分计数，不提供巨型身份映射。来源重切累计改变行完整投影最多16MiB，单行仍受1MiB/20000条目限制，超限整批不变。再次导入/粘贴追加复用共享用例；文件报告完整保留27字段，offsetUs为有符号Int64字符串，Error诊断与合法行并存不等同失败。options省略取原默认，显式null拒绝；输入目的地严格区分两命令。完整最终新/替换行仍受1MiB/20000项及累计16MiB预算，准备工作逻辑64MiB，成功回执受实际配置64KiB限制。波形提供同次音频准备的元数据和有界min/max float32 little-endian窗口，最多8192桶；元数据不接受query，窗口四字段必须唯一提供且拒绝未知query。Range一律400，HEAD所有状态无body。整个Host已保留峰值payload预算64MiB，不含临时prepare/窗口/元数据；缓存不足不阻断create/open，不可用有明确reason。身份不绑定歌词修订，不保证与浏览器逐sample对齐。历史静态样式批次仅canonical静态继承读写；后续公共package与当前统一Runtime来源见对应章节。Application用例、内部Worker能力和未来草案不能当作HTTP实现；编排编辑及 Worker 同帧测量见执行合同；schema不证明真实Runtime像素或完整编排作者验收。
 
-样式GET/style必须唯一提供expectedRevision、kind及对应ID组合；完整baseline/staticHierarchy的字体及效果null不省略，local仅列本层实际覆盖。resolution固定staticHierarchy，不代表preset/node/clip叠加后的当前帧。包材质仅只读身份描述；写入只接受完整solid/gradient，未选字段和高级参数保留。styles.patch/restore成功带styleResult.changedTargetCount。新意图canonical command JSON最多64KiB；changes数组字节数乘目标数最多16MiB；新字体名256 UTF-16 code units、fallback32项、gradient256色标。完整读投影1MiB/20000项不套新输入长度限额，超限整批拒绝，不截断。
+样式GET/style必须唯一提供expectedRevision、targetKind（兼容kind）及对应ID组合；完整baseline/staticHierarchy的字体及效果null不省略，local仅列本层实际覆盖。resolution固定staticHierarchy，不代表preset/node/clip叠加后的当前帧。包材质包含parametersJson，写入校验工程包修订、导出区域和参数，仅允许填充或第0层描边。styles.patch/restore成功带styleResult.changedTargetCount。新意图canonical command JSON最多64KiB；changes数组字节数乘目标数最多16MiB；新字体名256 UTF-16 code units、fallback32项、gradient256色标。完整读投影1MiB/20000项不套新输入长度限额，超限整批拒绝，不截断。
 
 G20-B createNode/copySubtree成功structureResult返回createdNodeIds（新根第一，其余候选新增顺序）；旧六命令省略。名称256 UTF-16 units，输入ID128且非空白；command16KiB，源/候选各2000节点/深64，copy128节点，create初始槽位1..64。验证输入20000项及累计身份/名称1048576 UTF-16 units，包含歌词branch/line/token与程序关联遍历项，长歌词也可能413；完整编排输出独立1MiB/20000项，完整回执提交前预检。见行为§13.17。
 
-Schema v36 的前奏是显示程序配置。编排读模型始终提供程序 leadInStyle、leadInGeneration 和单条 styleOverride；单条 styleOverride 为 null 时继承程序配置。线上的样式使用完整 placement/retention/shape/animation/appearance/effects 对象，默认样式是行首 VolumeBars。生成设置选择开场、长空隙、阈值、时长和排除行。测量元素类型为 container/slot/line/ruby；time/layout 使用各自的采样语义。前奏写入与生成的完整字段、预算及工作流程见 OpenAPI 和前端流程。
+Schema v37 的前奏是显示程序配置。编排读模型始终提供程序 leadInStyle、leadInGeneration 和单条 styleOverride；单条 styleOverride 为 null 时继承程序配置。线上的样式使用完整 placement/retention/shape/animation/appearance/effects 对象，默认样式是行首 VolumeBars。生成设置选择开场、长空隙、阈值、时长和排除行。测量元素类型为 container/slot/line/ruby；time/layout 使用各自的采样语义。前奏写入与生成的完整字段、预算及工作流程见 OpenAPI 和前端流程。
 
 ## 独立模板库
 
-模板库不要求工程或目标，不改变工程修订/历史。builtin与personal描述不访问个人入口；坏个人库不遮蔽内置目录。Host新库按当前schema目录隔离；明确旧schema的历史固定入口保留原位，当前schema固定入口继续使用，未知版本、损坏或双入口歧义拒绝。规则见行为§13.1，不做旧库迁移。list初次读取可省expectedRevision，后续分页和detail使用精确修订；revision是missing或真实索引小写64位SHA，不能按Int64处理。detail始终保definition字段：省略definitionFormat或选择static时，staticAvailable提供完整canonical静态定义与26属性选择；advancedRuntimeAvailable表示现有Line/Token高级闭包可执行，definition仍为null；advancedUnsupported表示旧静态投影不可提供定义。显式definitionFormat=full返回fullAvailable、完整高级definition及packageClosureDetails，支持包材质、有序配方和固定包引用，详见行为§24。
+模板库不要求工程或目标，不改变工程修订/历史。builtin与personal描述不访问个人入口；坏个人库不遮蔽内置目录。Host新库按当前schema目录隔离；明确旧schema的历史固定入口保留原位，当前schema固定入口继续使用，未知版本、损坏或双入口歧义拒绝。规则见行为§13.1，不做旧库迁移。list初次读取可省expectedRevision，后续分页和detail使用精确修订；revision是missing或真实索引小写64位SHA，不能按Int64处理。detail始终保definition字段：省略definitionFormat或选择static时，staticAvailable提供完整canonical静态定义与49属性选择；advancedRuntimeAvailable表示现有Line/Token高级闭包可执行，definition仍为null；advancedUnsupported表示旧静态投影不可提供定义。显式definitionFormat=full返回fullAvailable、完整高级definition及packageClosureDetails，支持包材质、有序配方和固定包引用，详见行为§24。
 
 独立commands严格分型create/replace/copy/rename/delete，所有写入含expectedRevision/metadata。copy捕获sourceLibraryId/sourceRevision/templateId完整快照后对personal CAS；这是固定源复制，不是跨库分布式事务。create/replace保留旧静态定义分支，显式definitionFormat=full时接受完整高级定义；copy/rename/delete保完整原对象和包闭包，删除不清理旧包文件。损坏入口/闭包、版本错误及链接失败关闭，不能当空库覆盖。所有存在性/CAS位于client单层回执owner；成功回执在模板删除或库改变后仍原样重放，新ID只分配一次。
 
@@ -235,7 +244,7 @@ Schema v36 的前奏是显示程序配置。编排读模型始终提供程序 le
 
 ## 基础业务接口（0.95 / 合同1.25）
 
-resolved-style按真实line推导clip/container及Core调度slot，nodePath包含动态text叶节点，Node祖先预设遵守includeDescendants；返回26个Core属性来源。FollowPrimary仅跟随时钟/动画，容器路径保持自身来源。staticPresetHierarchy不是动画、脚本或最终像素。旧style staticHierarchy保持原wire。
+resolved-style按真实line推导clip/container及Core调度slot，nodePath包含动态text叶节点，Node祖先预设遵守includeDescendants；返回49个Core属性来源、hasExpressions及effectivePerformers，definition保留源表达式，style按当前上下文求值，evaluationDiagnostics列出回退属性及原因。targetKind可单独指定project、branch、node、clip并提供对应身份。FollowPrimary仅跟随时钟/动画，容器路径保持自身来源。staticPresetHierarchy不是动画、脚本或最终像素。旧style staticHierarchy保持原wire。
 
 目录浏览只读授权根下一层且先扫描预算再分页；歌词导出支持branch及仅ttml.project的document范围，先完整计划再显式损失确认，UTF-8短期内容可Range/HEAD/ETag；模板.mktpl预检/导入/导出保完整高级闭包，预检与导入只允许personal，导入生成新identity，成功单次消费且metadata重放保持结果。资源页只列当前工程实际闭包，不暴露本机路径或未引用上传。完整限制及失败/生命周期见行为§17。
 

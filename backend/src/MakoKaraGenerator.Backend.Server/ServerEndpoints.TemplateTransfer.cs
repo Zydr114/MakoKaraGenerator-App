@@ -46,11 +46,15 @@ internal static partial class ServerEndpoints
         response.Headers.ContentDisposition = "attachment; filename=\"MakoKara-templates.mktpl\"";
         await ReadImmutableContentAsync(request, response, lease.Stream, lease.Response.SizeBytes, "application/octet-stream", lease.Response.Sha256, "Content-Disposition");
     }
-    private static async Task<(T? Input, IResult? Error)> ReadTemplateTransferJsonAsync<T>(HttpRequest request) where T : class
+    private static Task<(T? Input, IResult? Error)> ReadTemplateTransferJsonAsync<T>(HttpRequest request) where T : class =>
+        ReadBoundedStrictJsonAsync<T>(request, 16 * 1024, TemplateTransferJson);
+
+    private static async Task<(T? Input, IResult? Error)> ReadBoundedStrictJsonAsync<T>(HttpRequest request, int max,
+        JsonSerializerOptions options) where T : class
     {
-        if (request.Query.Count != 0) return (null, Error(new(BackendErrorCode.InvalidRequest, "模板传输不接受查询参数。")));
+        if (request.Query.Count != 0) return (null, Error(new(BackendErrorCode.InvalidRequest, "此请求不接受查询参数。")));
         if (!request.HasJsonContentType()) return (null, Error(new(BackendErrorCode.UnsupportedMediaType, "请求必须使用JSON。"), 415));
-        const int max = 16 * 1024;
+
         byte[] buffer = new byte[max + 1]; int count = 0;
         while (count < buffer.Length)
         {
@@ -58,14 +62,14 @@ internal static partial class ServerEndpoints
             if (read == 0) break;
             count += read;
         }
-        if (count > max) return (null, Error(new(BackendErrorCode.ResourceTooLarge, "模板传输请求超过16KiB。"), 413));
+        if (count > max) return (null, Error(new(BackendErrorCode.ResourceTooLarge, "请求体超过大小上限。"), 413));
         try
         {
             using var json = JsonDocument.Parse(buffer.AsMemory(0, count));
             RequireUniqueJsonProperties(json.RootElement);
-            T? input = json.Deserialize<T>(TemplateTransferJson);
+            T? input = json.Deserialize<T>(options);
             return input is null ? (null, Error(new(BackendErrorCode.InvalidRequest, "请求体不能为空。"))) : (input, null);
         }
-        catch (JsonException) { return (null, Error(new(BackendErrorCode.InvalidRequest, "模板传输JSON字段无效、重复或缺失。"))); }
+        catch (JsonException) { return (null, Error(new(BackendErrorCode.InvalidRequest, "请求 JSON 字段无效、重复或缺失。"))); }
     }
 }

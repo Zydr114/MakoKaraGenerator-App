@@ -139,7 +139,7 @@ internal sealed class ProjectRuntimeInput : IDisposable
         internal static async Task<MediaBindingOwner> OpenAsync(ProjectSnapshot snapshot, MediaFeatureInput input,
             string? artifactPath, CancellationToken token)
         {
-            var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.LyricStyle, snapshot.Lyrics,
+            var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.StyleOverride, snapshot.Lyrics,
                 snapshot.LyricPresentation, snapshot.PresetApplications, token);
             var budget = new MediaWorkingSetBudget(MediaAbCapacityV1.MaximumRuntimeCpuCacheBytes);
             IMediaFeatureTrackReader? reader = null;

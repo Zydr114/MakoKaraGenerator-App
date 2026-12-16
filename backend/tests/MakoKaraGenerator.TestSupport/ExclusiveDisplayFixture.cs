@@ -29,7 +29,7 @@ public static class ExclusiveDisplayFixture
             "en", LyricBranchTimingMode.FollowPrimary) with { StyleOverride = new() { FontSizePx = 14 } };
         var project = Project.Create("独占案例", Composition.Create(640, 360, FrameRate.Fps30, RgbaColor.Parse("#000000"), 10_000_000),
             lyrics with { Branches = lyrics.Branches.Add(translation) },
-            lyricStyle: LyricStyle.Default with { FontSizePx = 32, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White });
+            styleOverride: new() { FontSizePx = 32, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White });
         var tree = LyricPresentationDefinition.FromBranches([
             new() { BranchId = "primary", SlotSequenceProfile = SlotSequenceAnimationProfile.Default },
             new() { BranchId = "translation", DefaultPlacement = ScenePlacement.Create(new(.5, .86)), SafeArea = NormalizedSafeArea.Translation }]);

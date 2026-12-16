@@ -3,6 +3,7 @@ using System.Text.Json;
 using MakoKaraGenerator.Application.Editing;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Core.Projects;
+using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
@@ -38,7 +39,8 @@ public sealed partial class ProjectSession
             var changedTargets = new List<StyleEditTarget>();
             void Observe(Project candidate, StyleEditTarget target)
             {
-                ProjectStyleResponse response = ProjectStyle(candidate, target, nextRevision);
+                ProjectStyleResponse response = ProjectStyle(candidate, target, nextRevision)
+                    ?? throw new InvalidOperationException("固定样式目标不存在。");
                 using ReadModelCountingStream counter = new(); JsonSerializer.Serialize(counter, response, ReadModelJson);
                 if (counter.Length > StyleEditingLimits.MaxPreparedBytes - total) throw new ReadModelBudgetExceededException();
                 total += counter.Length; changedTargets.Add(target);
@@ -66,7 +68,7 @@ public sealed partial class ProjectSession
             }
             changeSet = StyleChanges(changedTargets, candidate.Changed);
             styleResult = new(candidate.ChangedTargetCount);
-            ValidateStyleReceipt(prepared, changeSet, styleResult);
+            ValidateEditReceipt(candidate.Changed, prepared.CommandName, changeSet, styleResult);
             // Closing can be requested without waiting for this writer; no mutation follows a late close flag.
             if (MutationBlocked) { error = new(BackendErrorCode.SessionClosing, "工程会话正在关闭。", "command"); return true; }
             if (IsReadOnly) { error = new(BackendErrorCode.ReadOnlySession, "只读工程不能修改。", "command"); return true; }
@@ -78,6 +80,8 @@ public sealed partial class ProjectSession
         { error = StyleBudgetError(); }
         catch (ReadModelBudgetExceededException)
         { error = StyleBudgetError(); }
+        catch (Exception ex) when (ex is EffectPackageException or ArgumentException)
+        { error = StyleRejected("InvalidValue", "command.changes", ex.Message); }
         catch (JsonException)
         { error = InvalidStyle("command"); }
         return true;
@@ -89,7 +93,8 @@ public sealed partial class ProjectSession
     private static ProjectChangeSetDto StyleChanges(IReadOnlyList<StyleEditTarget> targets, bool changed)
     {
         if (!changed) return new([], [], [], [], false);
-        ProjectChangeSetDto result = new(["styles", "renderInputs"],
+        bool presentation = targets.Any(target => target.Kind is StyleEditTargetKind.Clip or StyleEditTargetKind.Node);
+        ProjectChangeSetDto result = new(presentation ? ["styles", "orchestration", "renderInputs"] : ["styles", "renderInputs"],
             targets.Select(t => t.BranchId).Where(id => id is not null).Cast<string>().Distinct(StringComparer.Ordinal).ToArray(),
             targets.Select(t => t.LineId).Where(id => id is not null).Cast<string>().Distinct(StringComparer.Ordinal).ToArray(),
             targets.Select(t => t.TokenId).Where(id => id is not null).Cast<string>().Distinct(StringComparer.Ordinal).ToArray(), true);
@@ -97,13 +102,12 @@ public sealed partial class ProjectSession
             ? result with { BranchIds = [], LineIds = [], TokenIds = [] } : result;
     }
 
-    private void ValidateStyleReceipt(PreparedProjectStyleEdit prepared, ProjectChangeSetDto changes, StyleCommandResultDto feedback)
+    private void ValidateEditReceipt(bool changed, string commandName, ProjectChangeSetDto changes, StyleCommandResultDto? feedback = null)
     {
-        bool changed = prepared.Result.Changed;
         // false is the longest boolean spelling; the cursor reserves the complete actual identity plus Int64 digits.
         ProjectCommandResponse upper = new(ProjectSessionId, RevisionText,
             changed ? checked(ProjectRevision + 1).ToString(CultureInfo.InvariantCulture) : RevisionText,
-            changed, false, false, false, changed ? prepared.CommandName : Workspace.UndoName,
+            changed, false, false, false, changed ? commandName : Workspace.UndoName,
             changed ? null : Workspace.RedoName, changes,
             EventCursor: HostInstanceId + ":" + OwnerClientId + ":" + long.MaxValue.ToString(CultureInfo.InvariantCulture), StyleResult: feedback);
         if (JsonSerializer.SerializeToUtf8Bytes(BackendOperationResult<ProjectCommandResponse>.Success(upper)).Length > _branchReceiptMaxBytes)

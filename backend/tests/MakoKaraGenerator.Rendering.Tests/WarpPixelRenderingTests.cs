@@ -67,8 +67,7 @@ public sealed partial class WarpPixelRenderingTests
     {
         const long halfSungTimeUs = 1_000_000;
         var snapshot = TextSnapshot(singleToken: true);
-        snapshot = snapshot with { LyricStyle = snapshot.LyricStyle with
-            { SungColor = new(255, 0, 0), UnsungColor = new(0, 0, 255) } };
+        snapshot = snapshot with { StyleOverride = (snapshot.StyleOverride ?? LyricStyleOverride.Empty) with { SungColor = new(255, 0, 0), UnsungColor = new(0, 0, 255) } };
         using SkiaRenderPipeline renderer = TestRenderer();
         var scene = renderer.GetSceneFrame(snapshot, halfSungTimeUs);
         var token = Assert.Single(scene.TokenGeometries);
@@ -226,9 +225,9 @@ public sealed partial class WarpPixelRenderingTests
         };
         var snapshot = new ProjectSnapshot { Name = "ruby warp ligature", Lyrics = LyricsDocument.Create([line]),
             Composition = new() { CanvasWidth = 640, CanvasHeight = 360 },
-            LyricStyle = LyricStyle.Default with { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56,
+            StyleOverride = LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56,
                 Stroke = null, Shadow = null, Glow = null, Opacity = .6f,
-                UnsungColor = RgbaColor.White, SungColor = RgbaColor.White } };
+                UnsungColor = RgbaColor.White, SungColor = RgbaColor.White }) };
         using SkiaRenderPipeline renderer = TestRenderer();
         var scene = renderer.GetSceneFrame(snapshot, 2_500_000);
         var owner = Assert.Single(scene.TokenGeometries, item => item.WithRuby.TokenId.Value == "t1");
@@ -297,7 +296,7 @@ public sealed partial class WarpPixelRenderingTests
                 distancePx: 10, blurRadiusPx: 6),
             Glow = glow ? GlowSpec.Create(new(0, 255, 0), blurRadiusPx: 6, spreadPx: 4) : null,
         };
-        snapshot = snapshot with { LyricStyle = style };
+        snapshot = snapshot with { StyleOverride = LyricStyleOverride.FromStyle(style) };
         using SkiaRenderPipeline renderer = TestRenderer();
         var scene = renderer.GetSceneFrame(snapshot, TimeUs);
         var token = Assert.Single(scene.TokenGeometries);
@@ -443,12 +442,12 @@ public sealed partial class WarpPixelRenderingTests
             RubyAnnotations = [RubyAnnotation.Create("ruby", "a", "x") with { RelativeScale = rubyScale }],
         };
         var project = Project.Create("warp pixels", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 4_000_000),
-            LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with
+            LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with
             {
                 FontFamilyName = TestFonts.LigatureLatinAndArabic, FontSizePx = 64,
                 Stroke = null, Shadow = null, Glow = null,
                 UnsungColor = RgbaColor.White, SungColor = RgbaColor.White, Opacity = 1,
-            });
+            }));
         return ProjectSnapshot.FromProject(project);
     }
 
@@ -461,9 +460,9 @@ public sealed partial class WarpPixelRenderingTests
         };
         return ProjectSnapshot.FromProject(Project.Create("warp partitions",
             Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 4_000_000), LyricsDocument.Create([line]),
-            lyricStyle: LyricStyle.Default with { FontFamilyName = TestFonts.LigatureLatinAndArabic, FontSizePx = 64,
+            styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = TestFonts.LigatureLatinAndArabic, FontSizePx = 64,
                 Stroke = null, Shadow = null, Glow = null,
-                UnsungColor = RgbaColor.White, SungColor = RgbaColor.White, Opacity = 1 }));
+                UnsungColor = RgbaColor.White, SungColor = RgbaColor.White, Opacity = 1 })));
     }
 
     private static SkiaRenderPipeline TestRenderer()

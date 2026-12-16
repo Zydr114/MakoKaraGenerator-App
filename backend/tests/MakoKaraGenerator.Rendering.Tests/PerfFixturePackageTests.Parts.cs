@@ -44,8 +44,8 @@ public sealed class PerfFixturePackagePartsTests : PerfFixturePackageTestBase
             RubyAnnotations = [RubyAnnotation.Create("ruby", "a", "x")],
         };
         var material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "constant", EffectParameterOverrides.Parse("{}"));
-        project = project with { Lyrics = LyricsDocument.Create([line]), LyricStyle = project.LyricStyle with
-            { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } } };
+        project = project with { Lyrics = LyricsDocument.Create([line]), StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with
+            { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } }) };
         var compiled = await Compile(project);
         var snapshot = ProjectSnapshot.FromProject(project);
         await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
@@ -97,7 +97,7 @@ public sealed class PerfFixturePackagePartsTests : PerfFixturePackageTestBase
             project = project with { Lyrics = LyricsDocument.Create([line with { Tokens = [line.Tokens[0] with { Time = new(0, 2 * TimeUs) }] }]) };
         }
         var material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "constant", EffectParameterOverrides.Parse("{}"));
-        project = project with { LyricStyle = style with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } } };
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(style with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } }) };
         var compiled = await Compile(project);
         var snapshot = ProjectSnapshot.FromProject(project);
         await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);

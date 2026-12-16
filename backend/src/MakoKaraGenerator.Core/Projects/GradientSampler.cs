@@ -5,6 +5,7 @@ namespace MakoKaraGenerator.Core.Projects;
 /// 采样器不依赖 Skia 或 Avalonia，渲染器可以把同一套结果用于预览和导出。
 /// 输入位置是当前坐标空间中的归一化位置；线性渐变的角度投影由
 /// <see cref="ProjectLinearPosition"/> 计算。
+/// 坐标投影只依赖渐变几何参数，可在色标表达式求值前使用。
 /// </remarks>
 public static class GradientSampler
 {
@@ -13,16 +14,12 @@ public static class GradientSampler
     /// <param name="position">渐变位置；超出 0 到 1 时按边界停止点处理。</param>
     /// <returns>采样到的颜色。</returns>
     /// <exception cref="ArgumentException">渐变描述无效时抛出。</exception>
+    /// <exception cref="InvalidOperationException">采样前须先对色标表达式求值。</exception>
     /// <exception cref="ArgumentOutOfRangeException">位置不是有限数时抛出。</exception>
     /// <exception cref="NotSupportedException">当前采样器尚未实现径向或 Oklch 渐变时抛出。</exception>
     public static RgbaColor Sample(GradientSpec gradient, double position)
     {
-        ArgumentNullException.ThrowIfNull(gradient);
-
-        if (!gradient.IsValid)
-        {
-            throw new ArgumentException("不能采样无效的渐变描述。", nameof(gradient));
-        }
+        EnsureEvaluatedStops(gradient);
 
         if (!double.IsFinite(position))
         {
@@ -45,11 +42,11 @@ public static class GradientSampler
     /// <param name="x">横向归一化坐标。</param>
     /// <param name="y">纵向归一化坐标。</param>
     /// <returns>采样到的颜色。</returns>
+    /// <exception cref="ArgumentException">渐变描述无效时抛出。</exception>
+    /// <exception cref="InvalidOperationException">采样前须先对色标表达式求值。</exception>
     public static RgbaColor SampleAt(GradientSpec gradient, double x, double y)
     {
-        ArgumentNullException.ThrowIfNull(gradient);
-        if (!gradient.IsValid)
-            throw new ArgumentException("不能采样无效的渐变描述。", nameof(gradient));
+        EnsureEvaluatedStops(gradient);
         if (!double.IsFinite(x) || !double.IsFinite(y))
             throw new ArgumentOutOfRangeException(nameof(x), "渐变坐标必须是有限数。");
         if (gradient.ColorSpace == GradientColorSpace.Oklch)
@@ -64,38 +61,65 @@ public static class GradientSampler
     /// <summary>渐变是否含重合色标（硬边，P3 设计 §5.1）。</summary>
     /// <param name="gradient">有效的渐变描述。</param>
     /// <returns>任意相邻两个色标位置相同且颜色不同时为 <see langword="true"/>。</returns>
-    public static bool HasHardEdges(GradientSpec gradient)
-    {
-        ArgumentNullException.ThrowIfNull(gradient);
-        System.Collections.Immutable.ImmutableArray<GradientStop> stops = gradient.Stops;
-        for (int index = 1; index < stops.Length; index++)
-        {
-            if (stops[index].Offset == stops[index - 1].Offset && stops[index].Color != stops[index - 1].Color) return true;
-        }
-
-        return false;
-    }
+    /// <exception cref="ArgumentException">渐变描述无效时抛出。</exception>
+    /// <exception cref="InvalidOperationException">判断硬边前须先对色标表达式求值。</exception>
+    public static bool HasHardEdges(GradientSpec gradient) => new EvaluatedStops(gradient).HasHardEdges();
 
     /// <summary>在相邻两个色标之间按渐变的插值空间取色。</summary>
     /// <param name="gradient">有效的渐变描述。</param>
     /// <param name="leftIndex">左侧色标的下标；右侧是下一个色标。</param>
     /// <param name="amount">两色标之间的比例，0 为左侧颜色，1 为右侧颜色。</param>
     /// <returns>插值颜色。</returns>
+    /// <exception cref="ArgumentException">渐变描述无效时抛出。</exception>
+    /// <exception cref="InvalidOperationException">采样前须先对色标表达式求值。</exception>
     /// <exception cref="ArgumentOutOfRangeException">下标不在相邻色标对的范围内，或比例不是 0 到 1 的有限数。</exception>
     /// <exception cref="NotSupportedException">Oklch 插值尚未实现。</exception>
-    public static RgbaColor SampleBetween(GradientSpec gradient, int leftIndex, double amount)
+    public static RgbaColor SampleBetween(GradientSpec gradient, int leftIndex, double amount) =>
+        new EvaluatedStops(gradient).SampleBetween(leftIndex, amount);
+
+    // The immutable gradient can be reused for every sample after the initial stop validation.
+    internal readonly struct EvaluatedStops
+    {
+        private readonly GradientSpec _gradient;
+
+        internal EvaluatedStops(GradientSpec gradient)
+        {
+            EnsureEvaluatedStops(gradient);
+            _gradient = gradient;
+        }
+
+        internal System.Collections.Immutable.ImmutableArray<GradientStop> Stops => _gradient.Stops;
+
+        internal bool HasHardEdges()
+        {
+            var stops = Stops;
+            for (int index = 1; index < stops.Length; index++)
+                if (stops[index].Offset == stops[index - 1].Offset && stops[index].Color != stops[index - 1].Color) return true;
+            return false;
+        }
+
+        internal RgbaColor SampleBetween(int leftIndex, double amount)
+        {
+            if (leftIndex < 0 || leftIndex >= Stops.Length - 1)
+                throw new ArgumentOutOfRangeException(nameof(leftIndex), leftIndex, "须指向一对相邻色标。");
+            if (!double.IsFinite(amount) || amount is < 0d or > 1d)
+                throw new ArgumentOutOfRangeException(nameof(amount), amount, "比例必须是 0 到 1 的有限数。");
+            if (_gradient.ColorSpace == GradientColorSpace.Oklch)
+                throw new NotSupportedException("Oklch 渐变采样将在感知色空间接入阶段实现。");
+            GradientStop left = Stops[leftIndex], right = Stops[leftIndex + 1];
+            return _gradient.ColorSpace == GradientColorSpace.Hsv
+                ? InterpolateHsv(left.Color, right.Color, amount, _gradient.HuePath)
+                : InterpolateLinearRgb(left.Color, right.Color, amount);
+        }
+    }
+
+    private static void EnsureEvaluatedStops(GradientSpec gradient)
     {
         ArgumentNullException.ThrowIfNull(gradient);
-        if (leftIndex < 0 || leftIndex + 1 >= gradient.Stops.Length)
-            throw new ArgumentOutOfRangeException(nameof(leftIndex), leftIndex, "须指向一对相邻色标。");
-        if (!double.IsFinite(amount) || amount is < 0d or > 1d)
-            throw new ArgumentOutOfRangeException(nameof(amount), amount, "比例必须是 0 到 1 的有限数。");
-        if (gradient.ColorSpace == GradientColorSpace.Oklch)
-            throw new NotSupportedException("Oklch 渐变采样将在感知色空间接入阶段实现。");
-        GradientStop left = gradient.Stops[leftIndex], right = gradient.Stops[leftIndex + 1];
-        return gradient.ColorSpace == GradientColorSpace.Hsv
-            ? InterpolateHsv(left.Color, right.Color, amount, gradient.HuePath)
-            : InterpolateLinearRgb(left.Color, right.Color, amount);
+        if (!gradient.IsValid)
+            throw new ArgumentException("不能采样无效的渐变描述。", nameof(gradient));
+        if (gradient.StopsExpression is not null)
+            throw new InvalidOperationException("渐变包含尚未求值的色标表达式，请先完成表达式求值后再读取或采样色标。");
     }
 
     private static RgbaColor SampleStops(GradientSpec gradient, double position)

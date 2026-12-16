@@ -34,7 +34,8 @@ public sealed record TemplatePreviewSessionRequest(
     RequestMetadataDto? Metadata = null,
     string? TargetKey = null,
     string? MaterialSlot = null,
-    string? RenderBackend = null);
+    string? RenderBackend = null,
+    [property: JsonConverter(typeof(WorkshopSimulatedPerformersJsonConverter))] WorkshopSimulatedPerformersDto? SimulatedPerformers = null);
 
 /// <summary>只读解析完整模板，返回原工坊试样选项。</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

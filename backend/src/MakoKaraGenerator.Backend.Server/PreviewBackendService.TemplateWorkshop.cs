@@ -64,7 +64,7 @@ internal sealed partial class PreviewBackendService
         TemplatePreviewSessionRequest request, StyleTemplate template)
     {
         var captured = await CaptureWorkshopTemplateInputAsync(request.Source, request.SampleId, request.TargetKey,
-            request.MaterialSlot, template, request.RenderBackend!, request.AlphaMode == PreviewAlphaMode.Straight,
+            request.MaterialSlot, request.SimulatedPerformers, template, request.RenderBackend!, request.AlphaMode == PreviewAlphaMode.Straight,
             _shutdown.Token).ConfigureAwait(false);
         if (captured.Error is not null) return BackendOperationResult<PreviewSessionResponse>.Rejected(captured.Error);
         BackendPreviewPinnedInput input = captured.Input!;
@@ -83,6 +83,7 @@ internal sealed partial class PreviewBackendService
         string sampleId,
         string? targetKey,
         string? materialSlot,
+        WorkshopSimulatedPerformersDto? simulatedPerformers,
         StyleTemplate template,
         string renderBackend,
         bool transparentOutput,
@@ -92,6 +93,8 @@ internal sealed partial class PreviewBackendService
             .Any(slot => SlotName(slot) == materialSlot))
             return new(null, new(BackendErrorCode.InvalidRequest,
                 "材质编辑焦点必须是unsungFill、sungFill或stroke。", "materialSlot"));
+        if (!WorkshopPalette.TryResolve(simulatedPerformers, out var colors))
+            return new(null, new(BackendErrorCode.InvalidRequest, "模拟演唱者模式与颜色数量不匹配。", "simulatedPerformers"));
         bool multiLine = sampleId == TemplatePreviewLimits.MultiLineSampleId;
         // Targets are obtained before media preparation; invalid choices never generate media or create sessions.
         TemplateSampleTarget[] targets = TemplateSampleScene.Targets(TemplateSampleScene.WorkshopScene(multiLine, null), template);
@@ -104,7 +107,7 @@ internal sealed partial class PreviewBackendService
         {
             // 进程级共享缓存的固定试样媒体：免去每次建会话/缩略图重复合成 WAV 与 DSP 音频分析。
             CachedTemplateSampleMedia cached = await TemplateSampleMedia.GetSharedAsync(cancellationToken).ConfigureAwait(false);
-            Project scene = TemplateSampleScene.WorkshopScene(multiLine, cached.Resources);
+            Project scene = TemplateSampleScene.WorkshopScene(multiLine, cached.Resources, colors);
             scene = scene with
             {
                 AudioMedia = new(cached.AudioSha256, cached.AudioByteLength, Path.GetFileName(cached.Resources.AudioPath)),
@@ -151,7 +154,7 @@ internal sealed partial class PreviewBackendService
             client, templateSource.Source, _shutdown.Token).ConfigureAwait(false);
         if (!resolved.Accepted) return new(null, resolved.Error!);
         return await CaptureWorkshopTemplateInputAsync(templateSource.Source, templateSource.SampleId,
-            templateSource.TargetKey, templateSource.MaterialSlot, resolved.Response!, renderBackend,
+            templateSource.TargetKey, templateSource.MaterialSlot, templateSource.SimulatedPerformers, resolved.Response!, renderBackend,
             transparentOutput, _shutdown.Token).ConfigureAwait(false);
     }
 

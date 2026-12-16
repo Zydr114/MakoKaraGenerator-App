@@ -25,7 +25,7 @@ public sealed class SceneStaticCacheTests
         Assert.Same(definition, SceneDefinitionBuilder.Build(snapshot with { Name = "renamed" }));
         Assert.Same(PresetSceneStyleProjection.Resolver(snapshot), PresetSceneStyleProjection.Resolver(snapshot));
         Assert.NotSame(PresetSceneStyleProjection.Resolver(snapshot),
-            PresetSceneStyleProjection.Resolver(snapshot with { LyricStyle = snapshot.LyricStyle with { FontSizePx = 50 } }));
+            PresetSceneStyleProjection.Resolver(snapshot with { StyleOverride = (snapshot.StyleOverride ?? LyricStyleOverride.Empty) with { FontSizePx = 50 } }));
 
         var branch = snapshot.Lyrics.Branches[0];
         var moreLyrics = snapshot.Lyrics with { Branches = [branch with { Lines = branch.Lines.Add(Line("line-2", 4_000_000)) }] };
@@ -70,7 +70,7 @@ public sealed class SceneStaticCacheTests
         var project = Project.Create("style", Composition.Create(1920, 1080, FrameRate.Fps30), LyricsDocument.Create([Line("line-0", 0)]));
         var snapshot = ProjectSnapshot.FromProject(project);
         var branch = snapshot.Lyrics.Branches[0];
-        var larger = snapshot with { LyricStyle = snapshot.LyricStyle with { FontSizePx = snapshot.LyricStyle.FontSizePx * 2 } };
+        var larger = snapshot with { StyleOverride = (snapshot.StyleOverride ?? LyricStyleOverride.Empty) with { FontSizePx = snapshot.LyricStyle.FontSizePx * 2 } };
         var overridden = snapshot with { Lyrics = snapshot.Lyrics with { Branches = [branch with
             { StyleOverride = new LyricStyleOverride { FontSizePx = snapshot.LyricStyle.FontSizePx * 3 } }] } };
         // 三个快照共用同一行对象，记忆只能在工程样式与分支覆盖也相同时命中。

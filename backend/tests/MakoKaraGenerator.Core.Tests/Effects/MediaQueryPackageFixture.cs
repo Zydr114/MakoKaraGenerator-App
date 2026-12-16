@@ -59,9 +59,9 @@ internal static class MediaQueryPackageFixture
         EffectPackageContents? source = null, string sourceParameters = "{}") => MakoKaraGenerator.Core.Projects.Project.Create("媒体依赖") with
     {
         Effects = new(packages, instances ?? []),
-        LyricStyle = source is null ? LyricStyle.Default : LyricStyle.Default with
+        StyleOverride = LyricStyleOverride.FromStyle(source is null ? LyricStyle.Default : LyricStyle.Default with
         {
             UnsungFill = new() { Material = new MaterialSpec.PackageMaterial(source.PackageId, source.Revision, "ink", EffectParameterOverrides.Parse(sourceParameters)) },
-        },
+        }),
     };
 }

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
 using System.Xml;
@@ -304,6 +305,7 @@ public sealed class TtmlExporter : ILyricsExporter
                 if (Profile == TtmlExportProfile.Project)
                 {
                     Extension(writer, "branch-id", branch.Id);
+                    WritePerformerIds(writer, branch.PerformerIds);
                     Extension(writer, "branch-name", branch.Name);
                     Extension(writer, "branch-role", branch.Role.ToString());
                     Extension(writer, "timing-mode", branch.TimingMode.ToString());
@@ -317,6 +319,7 @@ public sealed class TtmlExporter : ILyricsExporter
                     if (Profile == TtmlExportProfile.Project)
                     {
                         Extension(writer, "line-id", line.Id);
+                        WritePerformerIds(writer, line.PerformerIds);
                         Extension(writer, "line-text", line.Text);
                         if (line.PrimaryLineId is not null) Extension(writer, "primary-line-id", line.PrimaryLineId);
                         WriteProjectTime(writer, line.Time, line.TimingStatus);
@@ -371,6 +374,7 @@ public sealed class TtmlExporter : ILyricsExporter
             if (Profile == TtmlExportProfile.Project)
             {
                 Extension(writer, "token-id", token.Id);
+                WritePerformerIds(writer, token.PerformerIds);
                 if (token.PhraseEndHint is { } phraseEndHint)
                     Extension(writer, "phrase-end", phraseEndHint ? "true" : "false");
                 WriteProjectTime(writer, token.Time, token.TimingStatus);
@@ -424,13 +428,20 @@ public sealed class TtmlExporter : ILyricsExporter
         {
             if (string.IsNullOrWhiteSpace(id) || !ids.Add(id)) throw new ArgumentException("TTML project 身份为空或重复。", nameof(document));
         }
+        static void ValidatePerformerIds(ImmutableArray<string>? ids)
+        {
+            if (ids is { } values && (values.Any(string.IsNullOrWhiteSpace) || values.Distinct(StringComparer.Ordinal).Count() != values.Length))
+                throw new ArgumentException("TTML project 演唱者标注不能为空白或重复。", nameof(document));
+        }
         if (document.PrimaryBranch is null) throw new ArgumentException("TTML project 缺少主分支。", nameof(document));
         foreach (LyricBranch branch in document.Branches)
         {
+            ValidatePerformerIds(branch.PerformerIds);
             Identity(branch.Id);
             if (!branch.IsValid) throw new ArgumentException("TTML project 分支元数据无效。", nameof(document));
             foreach (LyricLine line in branch.Lines)
             {
+                ValidatePerformerIds(line.PerformerIds);
                 Identity(line.Id);
                 if (!line.IsTimeStatusConsistent || !Enum.IsDefined(line.TimingStatus)
                     || line.PrimaryLineId is { } primary && string.IsNullOrWhiteSpace(primary))
@@ -438,6 +449,7 @@ public sealed class TtmlExporter : ILyricsExporter
                 HashSet<string> tokens = [];
                 foreach (LyricToken token in line.Tokens)
                 {
+                    ValidatePerformerIds(token.PerformerIds);
                     Identity(token.Id); tokens.Add(token.Id);
                     if (!token.IsTimeStatusConsistent || !Enum.IsDefined(token.TimingStatus))
                         throw new ArgumentException("TTML project 元素时间与状态不一致。", nameof(document));
@@ -467,6 +479,11 @@ public sealed class TtmlExporter : ILyricsExporter
         Extension(writer, "start-us", range.StartUs.ToString(CultureInfo.InvariantCulture));
         Extension(writer, "end-us", range.EndUs.ToString(CultureInfo.InvariantCulture));
     }
+    private static void WritePerformerIds(XmlWriter writer, ImmutableArray<string>? ids)
+    {
+        if (ids.HasValue) Extension(writer, "performer-ids", JsonSerializer.Serialize(ids.Value));
+    }
+
     private static void Extension(XmlWriter writer, string name, string value) => writer.WriteAttributeString("mkg", name, MkgNamespace, value);
     private static string FormatTime(long microseconds) => (microseconds / 1_000_000m).ToString("0.######", CultureInfo.InvariantCulture) + "s";
     // Buffer a complete candidate before writing any bytes to the caller. The

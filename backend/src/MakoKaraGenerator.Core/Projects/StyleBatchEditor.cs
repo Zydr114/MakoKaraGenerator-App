@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Core.StyleExpressions;
 namespace MakoKaraGenerator.Core.Projects;
 
 /// <summary>批量样式的写入层级。</summary>
@@ -43,8 +44,6 @@ public static class StyleBatchEditor
             if (level == StyleTargetLevel.Token && !TokenStyleSupport.IsSupported(property))
                 throw new ArgumentException("元素不支持选定的样式属性。", nameof(properties));
         }
-        if (level == StyleTargetLevel.Project && restoreInheritance)
-            throw new ArgumentException("工程默认不能恢复上层继承。", nameof(restoreInheritance));
         if (level != StyleTargetLevel.Project)
         {
             if (positions.Length == 0) throw new ArgumentException("没有应用目标。", nameof(targets));
@@ -58,15 +57,13 @@ public static class StyleBatchEditor
         }
         if (selected.Length == 0) return project;
 
-        LyricStyleOverride patch = CopyProperties(LyricStyleOverride.Empty, style, selected, restoreInheritance);
-        Project result = project;
         if (level == StyleTargetLevel.Project)
         {
-            LyricStyle baseline = LyricStyleResolver.Resolve(project.LyricStyle, lineOverride: patch).Style;
-            ValidateFinite(baseline);
-            if (baseline != project.LyricStyle) result = LyricStyleEditor.SetBaseline(result, baseline);
-            return result;
+            var overlay = CopyProperties(project.StyleOverride ?? LyricStyleOverride.Empty, style, selected, restoreInheritance);
+            ValidateFinite(LyricStyleResolver.Resolve(LyricStyle.Default, lineOverride: overlay).Style);
+            return LyricStyleEditor.SetProjectOverride(project, overlay);
         }
+        Project result = project;
         foreach (StyleTarget target in positions)
         {
             var line = result.Lyrics.Lines[target.LineIndex];
@@ -164,7 +161,7 @@ public static class StyleBatchEditor
                 _ => throw new ArgumentOutOfRangeException(nameof(properties)),
             };
         }
-        return overlay;
+        return restore ? overlay.Normalize() : overlay;
     }
 
     private static LyricStyleProperty? WholeOf(LyricStyleProperty property)
@@ -236,7 +233,11 @@ public static class StyleBatchEditor
         ShadowSpec basis = source ?? new() { Color = RgbaColor.Transparent, DistancePx = 0, BlurRadiusPx = 0, AngleDegrees = 0, SpreadPx = 0 };
         return component switch
         {
-            LyricStyleEffectComponent.Color => value with { Color = restore ? null : basis.Color },
+            LyricStyleEffectComponent.Color => value with
+            {
+                Color = restore ? null : basis.Color,
+                ColorExpression = !restore && basis.ColorExpression is { } expression ? OptionalValue.Set<StyleExpression?>(expression) : default,
+            },
             LyricStyleEffectComponent.Gradient => value with { Gradient = restore ? default : OptionalValue.Set<GradientSpec?>(basis.Gradient) },
             LyricStyleEffectComponent.Opacity => value with { Opacity = restore ? null : basis.Opacity },
             LyricStyleEffectComponent.AngleDegrees => value with { AngleDegrees = restore ? null : basis.AngleDegrees },
@@ -253,7 +254,11 @@ public static class StyleBatchEditor
         GlowSpec basis = source ?? new() { Color = RgbaColor.Transparent, BlurRadiusPx = 0, SpreadPx = 0 };
         return component switch
         {
-            LyricStyleEffectComponent.Color => value with { Color = restore ? null : basis.Color },
+            LyricStyleEffectComponent.Color => value with
+            {
+                Color = restore ? null : basis.Color,
+                ColorExpression = !restore && basis.ColorExpression is { } expression ? OptionalValue.Set<StyleExpression?>(expression) : default,
+            },
             LyricStyleEffectComponent.Opacity => value with { Opacity = restore ? null : basis.Opacity },
             LyricStyleEffectComponent.BlurRadiusPx => value with { BlurRadiusPx = restore ? null : basis.BlurRadiusPx },
             LyricStyleEffectComponent.SpreadPx => value with { SpreadPx = restore ? null : basis.SpreadPx },
@@ -268,7 +273,11 @@ public static class StyleBatchEditor
         WipeHighlightSpec basis = source ?? new() { Color = RgbaColor.Transparent };
         return component switch
         {
-            LyricStyleEffectComponent.Color => value with { Color = restore ? null : basis.Color },
+            LyricStyleEffectComponent.Color => value with
+            {
+                Color = restore ? null : basis.Color,
+                ColorExpression = !restore && basis.ColorExpression is { } expression ? OptionalValue.Set<StyleExpression?>(expression) : default,
+            },
             LyricStyleEffectComponent.WidthRatio => value with { WidthRatio = restore ? null : basis.WidthRatio },
             LyricStyleEffectComponent.Opacity => value with { Opacity = restore ? null : basis.Opacity },
             LyricStyleEffectComponent.Blend => value with { Blend = restore ? null : basis.Blend },

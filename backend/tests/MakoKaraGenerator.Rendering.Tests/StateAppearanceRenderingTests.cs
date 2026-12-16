@@ -36,7 +36,7 @@ public sealed class StateAppearanceRenderingTests
         var style = LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64 };
         style = style with { Unsung = unsung with { Fill = new() { Color = new(250, 250, 250) } }, Sung = sung with { Fill = new() { Color = new(250, 210, 0) } } };
         return Core.Projects.Project.Create("state", Composition.Create(640, 360, Core.Time.FrameRate.Fps30, outputDurationUs: 5_000_000), LyricsDocument.Create([line]),
-            lyricStyle: style);
+            styleOverride: LyricStyleOverride.FromStyle(style));
     }
     private static RenderRequest Request(Project p, long time = 1_000_000) => RenderRequest.At(ProjectSnapshot.FromProject(p), time) with { TransparentBackground = true };
     private static SceneCaptureTarget.Line Target(SkiaRenderPipeline r, RenderRequest q) => new(new(new("line"), new(r.GetSceneFrame(q.Project, q.TimeUs).Lines[0].BindingId!)));
@@ -107,7 +107,7 @@ public sealed class StateAppearanceRenderingTests
             Assert.Equal(Direct(r, SameFill(Project(Recolored(sung), SungAppearance.Explicit(sung), ruby)), 4_200_000),
                 Direct(r, SameFill(Project(unsung, SungAppearance.Explicit(sung), ruby)), 4_200_000));
 
-        static Project SameFill(Project p) => p with { LyricStyle = p.LyricStyle with { SungFill = p.LyricStyle.UnsungFill } };
+        static Project SameFill(Project p) => p with { StyleOverride = LyricStyleOverride.FromStyle(p.LyricStyle with { SungFill = p.LyricStyle.UnsungFill }) };
         static int Left(byte[] pixels)
         {
             for (int x = 0; x < 640; x++) for (int y = 0; y < 360; y++) if (pixels[(y * 640 + x) * 4 + 3] != 0) return x;
@@ -129,7 +129,7 @@ public sealed class StateAppearanceRenderingTests
             Unsung = unsung, Sung = SungAppearance.Explicit(sung),
         };
         return Core.Projects.Project.Create("isolated-stroke", Composition.Create(640, 360, Core.Time.FrameRate.Fps30,
-            outputDurationUs: 5_000_000), LyricsDocument.Create([line]), lyricStyle: style);
+            outputDurationUs: 5_000_000), LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(style));
     }
 
     private static (int Red, int Blue) StrokePixels(RenderFrame frame, int left, int right)

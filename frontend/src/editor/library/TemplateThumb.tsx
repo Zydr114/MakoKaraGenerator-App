@@ -1,12 +1,14 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button as AriaButton } from 'react-aria-components';
-import { TEMPLATE_WORKSHOP_SAMPLE_IDS, type PreviewFrameInspectionResponse, type PreviewStreamTransport, type TemplateLibraryId, type TemplateSummary } from '../../protocol';
+import { TEMPLATE_WORKSHOP_SAMPLE_IDS, type PreviewFrameInspectionResponse, type PreviewStreamTransport, type WorkshopSimulatedPerformers, type TemplateLibraryId, type TemplateSummary } from '../../protocol';
 import { shortRevision, SLOT_LABEL } from '../model/full-template';
 import { previewStreamBadge } from '../model/render-device';
 import { Button } from '../ui/Button';
 import { SliderField, Switch } from '../ui/choices';
-import { Select } from '../ui/fields';
+import { ColorPickerPopover, Select } from '../ui/fields';
+import { DEFAULT_PERFORMER_COLORS } from '../model/style-expressions';
+import { formatColor, parseColor } from '../model/settings';
 import { Icon } from '../ui/Icon';
 import { Tag } from '../ui/indicators';
 import { useObjectUrl, useObservable } from '../ui/hooks';
@@ -94,6 +96,35 @@ export function SampleArea(props: {
 
 const seconds = (us: number) => `${(us / 1_000_000).toFixed(2)} s`;
 
+const simulationModes = [
+  { value: 'none', label: '无标注' }, { value: 'solo', label: '单人' },
+  { value: 'duet', label: '双人合唱' }, { value: 'trio', label: '三人合唱' },
+] as const;
+
+function SimulatedPerformerPicker({ value, onChange, disabled }: {
+  value: WorkshopSimulatedPerformers; onChange: (value: WorkshopSimulatedPerformers) => void; disabled: boolean;
+}) {
+  const palette = useRef([...DEFAULT_PERFORMER_COLORS]);
+  const count = value.mode === 'custom' ? value.colors?.length ?? 3 : simulationModes.findIndex(m => m.value === value.mode);
+  const colors = value.colors ?? palette.current.slice(0, count);
+  return <div className="sample-performers">
+    <Select label="模拟演唱者" size="sm" labelPlacement="inside" value={simulationModes[count]?.value ?? 'trio'}
+      options={simulationModes} disabled={disabled} onChange={mode => {
+        const nextCount = simulationModes.findIndex(m => m.value === mode);
+        onChange(mode === 'none' ? { mode } : { mode, colors: palette.current.slice(0, nextCount) });
+      }} />
+    <div className="sample-palette">
+      {colors.map((color, i) => <ColorPickerPopover key={i} label={`模拟演唱者 ${i + 1} 的颜色`} value={formatColor(color)}
+        isDisabled={disabled} onCommit={hex => {
+          const parsed = parseColor(hex);
+          if (!parsed.ok) return;
+          palette.current[i] = parsed.value;
+          onChange({ ...value, colors: colors.map((old, j) => i === j ? parsed.value : old) });
+        }} />)}
+    </div>
+  </div>;
+}
+
 /**
  * 样式库中栏的试样画布（W7 设计 §2.5）：上面是标题、说明与样本、目标，中间是画面，下面是试播、时刻与循环。
  * 标明是试样、不是工程里的最终外观（整体设计 R5）。sourceNote 是标题后面的来源说明；不给时按草稿写“未保存的修改”。
@@ -151,6 +182,8 @@ export function SampleView(props: { workshop: TemplateWorkshop; blocked?: string
           onChange={(key) => workshop.setTarget(key)}
           disabled={idle || targets.length === 0}
         />
+        {state.source !== 'authorDraft' && <SimulatedPerformerPicker value={state.simulatedPerformers}
+          onChange={value => workshop.setSimulatedPerformers(value)} disabled={idle} />}
         {slots.length > 0 && (
           <Select
             label="材质部位"

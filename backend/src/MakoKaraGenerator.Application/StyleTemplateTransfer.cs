@@ -76,6 +76,7 @@ public static class StyleTemplateTransfer
             return EffectPackageContents.CreateSupported(manifest, files.Where(pair => pair.Key.StartsWith(prefix, StringComparison.Ordinal) && pair.Key != prefix + "manifest.json")
                 .ToDictionary(pair => pair.Key[prefix.Length..], pair => pair.Value, StringComparer.Ordinal), budget, cancellationToken);
         });
+        if (loaded.VersionMismatch) throw new TemplateLibraryEditException(loaded.SchemaVersion!.Value);
         if (loaded.Issues.Count != 0) throw new IOException(string.Join("；", loaded.Issues));
         var allowed = new HashSet<string>(StringComparer.Ordinal) { StyleTemplateLibrary.FileName };
         foreach (var package in StyleTemplateLibrary.Packages(loaded.Templates))

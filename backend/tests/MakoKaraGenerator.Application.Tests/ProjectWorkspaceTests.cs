@@ -36,7 +36,8 @@ public sealed class ProjectWorkspaceTests
     [Fact]
     public void 重复写入相同工程基线不会把新工程变脏()
     {
-        ProjectWorkspace workspace = ProjectWorkspace.Adopt(ProjectWorkspace.CreateDefaultProject("新歌"));
+        ProjectWorkspace workspace = ProjectWorkspace.Adopt(ProjectWorkspace.CreateDefaultProject("新歌") with
+            { StyleOverride = LyricStyleOverride.FromStyle(LyricStyle.Default) });
 
         workspace.Replace(StyleBatchEditor.Apply(workspace.Project, StyleTargetLevel.Project,
             [], workspace.Project.LyricStyle, LyricStylePropertyExtensions.All));
@@ -90,7 +91,7 @@ public sealed class ProjectWorkspaceTests
 
         Project project = BuildProject() with
         {
-            LyricStyle = LyricStyle.Default with { FontSizePx = 96f },
+            StyleOverride = new() { FontSizePx = 96f },
             LyricStylePresetId = "karaoke-large",
         };
 
@@ -174,7 +175,7 @@ public sealed class ProjectWorkspaceTests
         using TemporaryDirectory directory = new();
         string path = Path.Combine(directory.Path, "坏样式.mkgproj");
 
-        ProjectWorkspace.Adopt(BuildProject()).SaveAs(path, ProjectStorageKind.Directory);
+        ProjectWorkspace.Adopt(BuildProject() with { StyleOverride = new() { FontSizePx = 72 } }).SaveAs(path, ProjectStorageKind.Directory);
 
         // 直接改 JSON：领域模型不允许构造非法值，但文件可能是手工改过或旧版本写的。
         string projectJson = File.ReadAllText(Path.Combine(path, "project.json"));

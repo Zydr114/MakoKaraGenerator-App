@@ -65,9 +65,11 @@ public enum ProjectRubyAlignment
     End,
 }
 
+// 歌词三个层级共用三态：未输出 performerIds 表示继承，[] 显式无演唱者，非空数组按标注顺序解析。
 /// <summary>来源元数据，不包含样式或场景。</summary>
 public sealed record ProjectLyricBranchDto(string Id, string Name, ProjectLyricBranchRole Role,
-    string? Language, ProjectLyricTimingMode TimingMode, int LineCount);
+    string? Language, ProjectLyricTimingMode TimingMode, int LineCount,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? PerformerIds = null);
 
 /// <summary>同一精确修订下的有界来源列表；终页省略 nextOffset。</summary>
 public sealed record ProjectLyricBranchesResponse(string ProjectSessionId, string ProjectRevision,
@@ -84,12 +86,14 @@ public sealed record ProjectRubyAnnotationDto(string Id, string BaseTokenId, str
 
 /// <summary>元素正文、原始时间状态与可选句中收尾提示覆写。</summary>
 public sealed record ProjectLyricTokenDto(string Id, string Text, LyricTimeDto Time, ProjectLyricTimingStatus TimingStatus,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? PhraseEndHint = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? PhraseEndHint = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? PerformerIds = null);
 
 /// <summary>行正文、原始时间、关联主行和注音的完整编辑投影。</summary>
 public sealed record ProjectLyricLineDto(string BranchId, string Id, string Text, LyricTimeDto Time,
     ProjectLyricTimingStatus TimingStatus, string? PrimaryLineId, ProjectLyricTokenDto[] Tokens,
-    ProjectRubyAnnotationDto[] RubyAnnotations);
+    ProjectRubyAnnotationDto[] RubyAnnotations,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? PerformerIds = null);
 
 /// <summary>绑定精确修订的歌词窗口；不会截断单行或拼接不同修订。</summary>
 public sealed record ProjectLyricsWindowResponse(string ProjectSessionId, string ProjectRevision, string BranchId,
@@ -112,7 +116,7 @@ public sealed record ProjectPresetApplicationTargetDto(string Kind,
 
 /// <summary>固定预设快照的有界摘要；不暴露效果包、脚本或运行身份闭包。</summary>
 public sealed record ProjectPresetApplicationSnapshotDto(string TemplateId, string Name, TemplateKind Kind,
-    string[] Properties, bool HasEffectRecipes, bool HasPackageMaterials, bool HasPackages);
+    string[] Properties, bool HasEffectRecipes, bool HasPackageMaterials, bool HasPackages, bool HasRecipeOverrides);
 
 /// <summary>当前模型没有保存模板库来源修订；显式报告不可比较，禁止把定义哈希当作库修订。</summary>
 public sealed record ProjectPresetApplicationSourceDto(

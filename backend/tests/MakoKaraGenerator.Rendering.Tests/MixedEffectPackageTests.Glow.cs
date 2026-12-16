@@ -21,8 +21,8 @@ public sealed class MixedEffectPackageGlowTests : MixedEffectPackageTestBase
             manifest => manifest["exports"]![1]!["coverageMode"] = "unmasked", shaderSource: shader));
         Assert.True(package.Succeeded, string.Join('\n', package.Artifact.Diagnostics));
         var original = Snapshot();
-        var snapshot = original with { LyricStyle = original.LyricStyle with { Glow = GlowSpec.Create(new(255, 0, 0, 255), 1, 8, 2) } };
-        var plain = snapshot with { LyricStyle = snapshot.LyricStyle with { Glow = null } };
+        var snapshot = original with { StyleOverride = LyricStyleOverride.FromStyle(original.LyricStyle with { Glow = GlowSpec.Create(new(255, 0, 0, 255), 1, 8, 2) }) };
+        var plain = snapshot with { StyleOverride = LyricStyleOverride.FromStyle(snapshot.LyricStyle with { Glow = null }) };
         var effect = package.CreateEffect("controller", new("glow-material"), new Fx.EffectBinding.Project(), 1);
         var factory = new PureFrameSourceFactory([effect], Fingerprint, static () => new SkiaRenderPipeline());
         await using var session = await factory.CreateAsync(snapshot);
@@ -65,7 +65,7 @@ public sealed class MixedEffectPackageGlowTests : MixedEffectPackageTestBase
         var package = await Compile(MixedEffectPackageFixture.Contents());
         Assert.True(package.Succeeded, string.Join('\n', package.Artifact.Diagnostics));
         var original = Snapshot();
-        var snapshot = original with { LyricStyle = original.LyricStyle with { Glow = GlowSpec.Create(new(255, 0, 0, 255), 1, 8, 2) } };
+        var snapshot = original with { StyleOverride = LyricStyleOverride.FromStyle(original.LyricStyle with { Glow = GlowSpec.Create(new(255, 0, 0, 255), 1, 8, 2) }) };
         await using var session = await new PureFrameSourceFactory([package.CreateEffect("controller", new("glow-graph"), new Fx.EffectBinding.Project(), 1)],
             Fingerprint, static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
         var prepared = await session.PrepareAsync(1_000_000, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));

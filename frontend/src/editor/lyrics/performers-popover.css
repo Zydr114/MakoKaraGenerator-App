@@ -1,0 +1,39 @@
+.performer-popover {
+  --field: var(--dialog-field);
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 24px));
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-panel);
+  background: var(--dialog);
+  color: var(--on-surface);
+  box-shadow: var(--shadow);
+  font: var(--fs) / 1.4 var(--font);
+}
+.performer-dialog { display: grid; gap: 12px; outline: none; }
+.performer-dialog header, .performer-dialog footer, .performer-add {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.performer-dialog header { justify-content: space-between; }
+.performer-dialog h2 { margin: 0; font-size: 15px; }
+.performer-assignment-status > span { color: var(--on-surface-variant); font-size: 11px; }
+.performer-dialog .seg { flex-wrap: wrap; }
+.performer-roster { max-height: min(38vh, 340px); overflow: auto; }
+.performer-roster p { color: var(--on-surface-variant); margin: 8px 0 0; }
+.performer-assignment-status { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.performer-row {
+  display: grid;
+  grid-template-columns: 22px 24px 24px minmax(80px, 1fr) repeat(3, 28px);
+  gap: 4px; align-items: center; min-height: 34px; margin-top: 4px;
+}
+.performer-row .performer-number { padding: 0; min-width: 22px; color: var(--on-surface-variant); }
+.performer-add .tf { flex: 1; min-width: 100px; }
+.performer-row .tf { min-width: 0; }
+.performer-popover .color-picker-trigger { width: 22px; height: 22px; border-radius: 50%; }
+.performer-dialog footer { border-top: 1px solid var(--outline-variant); padding-top: 10px; }
+.performer-dialog footer .filled { margin-inline-start: auto; }
+.performer-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.performer-dots { display: inline-flex; align-items: center; gap: 2px; }
+.performer-dots[data-inherited=true] { opacity: .65; }
+.performer-dots i { width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 1px var(--outline-variant); }

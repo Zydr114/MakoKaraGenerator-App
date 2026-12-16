@@ -23,6 +23,8 @@ public enum LyricsImportEditErrorCode
     IdentifierExhausted,
     /// <summary>最终候选的展示或领域构造校验未通过。</summary>
     DomainValidationFailed,
+    /// <summary>单来源导入引用了目标工程名册中不存在的演唱者。</summary>
+    MissingPerformer,
 }
 
 /// <summary>共享导入操作的拒绝原因，由客户端映射提示。</summary>

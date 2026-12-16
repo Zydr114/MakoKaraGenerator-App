@@ -41,6 +41,188 @@ public sealed class PresetApplicationsTests
     }
 
     [Fact]
+    public void 每层手动覆写优先于同层模板且下层模板覆盖上层手动值()
+    {
+        var source = Source();
+        var branch = source.Lyrics.Branches[0];
+        var line = branch.Lines[0];
+        var tree = source.LyricPresentation;
+        var program = tree.Programs[0];
+        var root = program.RootContainerId;
+        var child = program.DefaultContainerId;
+        var project = source with
+        {
+            StyleOverride = new() { Opacity = .1f },
+            Lyrics = source.Lyrics.ReplaceBranch(branch with { StyleOverride = new() { Opacity = .2f },
+                Lines = branch.Lines.SetItem(0, line with { StyleOverride = new() { Opacity = .6f },
+                    Tokens = line.Tokens.SetItem(0, line.Tokens[0] with { StyleOverride = new() { Opacity = .7f } }) }) }),
+            LyricPresentation = tree with
+            {
+                Nodes = [.. tree.Nodes.Select(node => node.Id == root ? node with { StyleOverride = new() { Opacity = .3f } } : node)],
+                Programs = [program with { Clips = [program.Clips[0] with { StyleOverride = new() { Opacity = .4f } }] }],
+            },
+        };
+        ProjectEffectBinding[] targets = [new(ProjectEffectBindingKind.Project), new(ProjectEffectBindingKind.Branch, "primary"),
+            new(ProjectEffectBindingKind.Node, root, includeDescendants: true), new(ProjectEffectBindingKind.Node, child),
+            new(ProjectEffectBindingKind.Clips, ids: ["clip"]), new(ProjectEffectBindingKind.Lines, ids: ["l1"]),
+            new(ProjectEffectBindingKind.Tokens, ids: ["t1"])];
+        var template = Static("all", RgbaColor.Black, LyricStyleProperty.Opacity);
+        Assert.True(PresetApplicationsEditor.TryApply(project, template, targets, null, out project, out var reason), reason);
+        var resolver = new PresetStyleResolver(project.StyleOverride, project.Lyrics, project.PresetApplications, project.LyricPresentation);
+        var onlyProject = new PresetStyleResolver(project.StyleOverride, source.Lyrics, new([project.PresetApplications.Items[0]]), tree);
+        Assert.Equal(.1f, onlyProject.ResolveLyrics("l2").Style.Opacity);
+        Assert.Equal("styleOverride", onlyProject.ResolveLyrics("l2").Sources[LyricStyleProperty.Opacity]);
+        Assert.Equal("default", resolver.ResolveLyrics("l2").Sources[LyricStyleProperty.Scale]);
+        Assert.Equal(.2f, resolver.ResolveLyrics("l2").Style.Opacity);
+        Assert.Equal(.3f, resolver.ResolveLyrics("l2", nodePath: [root, child, "line"]).Style.Opacity);
+        var nested = resolver.ResolveLyrics("l2", nodePath: [root, child]);
+        Assert.Equal(.5f, nested.Style.Opacity);
+        Assert.Equal($"presetApplications.{project.PresetApplications.Items[3].Id}.snapshot.style", nested.Sources[LyricStyleProperty.Opacity]);
+        Assert.Equal(.4f, resolver.ResolveLyrics("l2", clipId: "clip", nodePath: [root, child]).Style.Opacity);
+        Assert.Equal(.6f, resolver.ResolveLyrics("l1", clipId: "clip", nodePath: [root, child]).Style.Opacity);
+        Assert.Equal(.7f, resolver.ResolveLyrics("l1", "t1", "clip", [root, child]).Style.Opacity);
+    }
+
+    [Fact]
+    public void 工程节点片段材质覆写往返并使用歌词两态的真实路径()
+    {
+        using TemporaryDirectory directory = new();
+        var project = Source();
+        var package = MixedEffectPackageFixture.MaterialContents();
+        var material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink");
+        var overlay = new LyricStyleOverride { UnsungFill = new FillSpecOverride { Material = material },
+            SungFill = new FillSpecOverride { Material = material } };
+        var tree = project.LyricPresentation;
+        var program = tree.Programs[0];
+        string root = program.RootContainerId;
+        project = project with { StyleOverride = overlay, Effects = new([package]), LyricPresentation = tree with
+        {
+            Nodes = [.. tree.Nodes.Select(node => node with { StyleOverride = node.Id == root ? overlay : LyricStyleOverride.Empty })],
+            Programs = [program with { Clips = [program.Clips[0] with { StyleOverride = overlay }] }],
+        } };
+        ProjectStore.Save(project, directory.Path);
+        var loaded = ProjectStore.Load(directory.Path);
+        Assert.False(loaded.Report.HasErrors, loaded.Report.ToSummary());
+        var copy = loaded.Project!;
+        Assert.Null(copy.LyricPresentation.FindNode(program.DefaultContainerId)!.StyleOverride);
+        Assert.Equal(project.LyricPresentation.Programs[0].Clips[0], copy.LyricPresentation.Programs[0].Clips[0]);
+        var references = SourceMaterialCatalog.Collect(copy);
+        Assert.Equal(6, references.Length);
+        var resolver = new PresetStyleResolver(copy.StyleOverride, copy.Lyrics, copy.PresetApplications, copy.LyricPresentation);
+        Check(resolver.ResolveLyrics("l1"), "styleOverride");
+        Check(resolver.ResolveLyrics("l1", nodePath: [root, program.DefaultContainerId]), $"lyricPresentation.nodes.{root}.styleOverride");
+        Check(resolver.ResolveLyrics("l1", clipId: "clip", nodePath: [root]), $"lyricPresentation.programs.{program.Id}.clips.clip.styleOverride");
+
+        void Check(PresetStyleResolution resolved, string path)
+        {
+            var unsung = resolved.MaterialReference(LyricStyleProperty.UnsungFill)!;
+            var sung = resolved.MaterialReference(LyricStyleProperty.SungFill)!;
+            Assert.Equal(path + ".unsung.fill", unsung.Path);
+            Assert.Equal(path + ".sung.fill", sung.Path);
+            Assert.Contains(unsung, references);
+            Assert.Contains(sung, references);
+        }
+    }
+
+    [Fact]
+    public void 工程节点片段非法覆写分别报告源位置()
+    {
+        var project = Source();
+        var tree = project.LyricPresentation;
+        var node = tree.Nodes[0];
+        var program = tree.Programs[0];
+        var invalid = new LyricStyleOverride { Opacity = 2 };
+        project = project with { StyleOverride = invalid, LyricPresentation = tree with
+        {
+            Nodes = tree.Nodes.SetItem(0, node with { StyleOverride = invalid }),
+            Programs = [program with { Clips = [program.Clips[0] with { StyleOverride = invalid }] }],
+        } };
+        var issues = ProjectValidator.Validate(project, ValidationContext.Export).Issues;
+        Assert.Contains(issues, issue => issue.Location == "styleOverride.opacity");
+        Assert.Contains(issues, issue => issue.Location == $"lyricPresentation.nodes.{node.Id}.styleOverride.opacity");
+        Assert.Contains(issues, issue => issue.Location == $"lyricPresentation.programs.{program.Id}.clips.clip.styleOverride.opacity");
+    }
+
+    [Fact]
+    public void 配方微调独立投影严格校验按键保留并可分层恢复()
+    {
+        var files = EffectPackageFixture.Files();
+        files["assets/image.png"] = [1];
+        var manifest = EffectPackageFixture.NineParametersManifest(files);
+        manifest["exports"]![0]!["bindingKinds"] = new JsonArray("project", "lines");
+        var package = EffectPackageContents.Create(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files), EffectPackageFixture.Profile);
+        var recipe = new TemplateEffectRecipe("global", "效果", TemplateEffectTarget.Application, package.PackageId,
+            package.Revision, "scale", EffectParameterOverrides.Parse("""{"peak":1.5,"boolean":true}"""), enabled: false);
+        var template = StyleTemplate.Create("global", "组合", StyleTemplateKind.Composite, LyricStyle.Default, [], [recipe], [package]);
+        var target = new ProjectEffectBinding(ProjectEffectBindingKind.Project);
+        var project = Apply(Source(), template, target);
+        var original = project.PresetApplications.Items[0];
+        string id = original.Id;
+        Assert.False(PresetApplicationsEditor.TryForkToTargets(project, id, [target], out var self, out var selfReason));
+        Assert.Equal("不能向源应用自身复制。", selfReason);
+        Assert.Same(project, self);
+        Assert.True(PresetApplicationsEditor.TryPatchRecipeOverride(project, id, "global",
+            new(true, EffectParameterOverrides.Parse("""{"peak":3,"integer":9007199254740993}""")), out var edited, out var reason), reason);
+        Assert.True(PresetApplicationsEditor.TryPatchRecipeOverride(edited, id, "global",
+            new(parameters: EffectParameterOverrides.Parse("""{"text":"fixed"}""")), out edited, out reason), reason);
+        var item = edited.PresetApplications.Items[0];
+        Assert.Equal(Assert.Single(original.Identities), Assert.Single(item.Identities));
+        Assert.NotEqual(original, item);
+        var instance = Assert.Single(item.ProjectInstances());
+        Assert.True(instance.Enabled);
+        Assert.False(Assert.Single((item with { Enabled = false }).ProjectInstances()).Enabled);
+        Assert.Equal("""{"boolean":true,"integer":9007199254740993,"peak":3,"text":"fixed"}""", instance.Parameters.Json);
+        Assert.Equal("""{"boolean":true,"peak":1.5}""", recipe.Parameters.Json);
+        Assert.False(PresetApplicationsEditor.TryPatchRecipeOverride(edited, id, "global",
+            new(parameters: EffectParameterOverrides.Parse("""{"peak":5}""")), out var rejected, out _));
+        Assert.Same(edited, rejected);
+        Assert.False(PresetApplicationsEditor.TryPatchRecipeOverride(edited, id, "missing", new(false), out _, out _));
+        using TemporaryDirectory directory = new();
+        ProjectStore.Save(edited, directory.Path);
+        var copy = ProjectStore.Load(directory.Path).Project!;
+        Assert.Equal(edited.PresetApplications, copy.PresetApplications);
+        Assert.Equal(edited.PresetApplications.GetHashCode(), copy.PresetApplications.GetHashCode());
+
+        Assert.True(PresetApplicationsEditor.TryForkToTargets(copy, id,
+            [new(ProjectEffectBindingKind.Lines, ids: ["l1"]), new(ProjectEffectBindingKind.Lines, ids: ["l2"])], out var forked, out reason), reason);
+        var fork = forked.PresetApplications.Items[1];
+        Assert.NotEqual(id, fork.Id);
+        Assert.NotEqual(instance.Id, Assert.Single(fork.ProjectInstances()).Id);
+        Assert.Equal(item.RecipeOverrides, fork.RecipeOverrides);
+        Assert.True(PresetApplicationsEditor.TryRestoreRecipeOverride(forked, fork.Id, "global", "peak", out var restored, out reason), reason);
+        Assert.Equal("""{"boolean":true,"integer":9007199254740993,"peak":1.5,"text":"fixed"}""",
+            restored.PresetApplications.Items[1].ProjectInstances()[0].Parameters.Json);
+        Assert.Equal(instance.Parameters, restored.PresetApplications.Items[2].ProjectInstances()[0].Parameters);
+        Assert.True(PresetApplicationsEditor.TryRestoreRecipeOverride(restored, fork.Id, "global", null, out restored, out reason), reason);
+        Assert.Empty(restored.PresetApplications.Items[1].RecipeOverrides);
+        Assert.True(PresetApplicationsEditor.TryRestoreRecipeOverride(restored, id, null, null, out restored, out reason), reason);
+        Assert.Empty(restored.PresetApplications.Items[0].RecipeOverrides);
+
+        Assert.True(PresetApplicationsEditor.TryUpdate(edited, id, Global(), null, out var updated, out reason), reason);
+        Assert.Equal("""{"peak":3}""", updated.PresetApplications.Items[0].RecipeOverrides["global"].Parameters!.Json);
+        var different = StyleTemplate.Create("other", "另一组合", template.Kind, template.Style, [], [recipe], [package]);
+        Assert.Empty(Apply(edited, different, target).PresetApplications.Items[0].RecipeOverrides);
+    }
+
+    [Fact]
+    public void 更新删除配方时同时清理覆写与其独占的具名输入()
+    {
+        var package = CompositePresetDefinitionTests.ScopedPackage();
+        var recipe = new TemplateEffectRecipe("removed", "旧效果", TemplateEffectTarget.Application, package.PackageId,
+            package.Revision, "scale", readScope: ScriptReadScope.BranchInput, branchInput: "vocals");
+        var template = StyleTemplate.Create("global", "组合", StyleTemplateKind.Composite, LyricStyle.Default, [], [recipe], [package]);
+        var source = Apply(Source(), template, new(ProjectEffectBindingKind.Project),
+            new Dictionary<string, string> { ["vocals"] = "primary" });
+        var id = source.PresetApplications.Items[0].Id;
+        Assert.True(PresetApplicationsEditor.TryPatchRecipeOverride(source, id, "removed", new(false), out var edited, out var reason), reason);
+        Assert.True(PresetApplicationsEditor.TryUpdate(edited, id, Global(), null, out var updated, out reason), reason);
+        var item = Assert.Single(updated.PresetApplications.Items);
+        Assert.Empty(item.RecipeOverrides);
+        Assert.Empty(item.BranchInputs);
+        Assert.Equal("global", Assert.Single(item.Identities).RecipeId);
+    }
+
+    [Fact]
     public void 全局单实例与局部玻璃并存移除局部恢复继承且不写入歌词源()
     {
         var source = Source(); var global = Apply(source, Global(), new(ProjectEffectBindingKind.Project));
@@ -90,7 +272,7 @@ public sealed class PresetApplicationsTests
         project = PresetApplicationsEditor.SetEnabled(project, item.Id, false);
         Assert.True(PresetApplicationsEditor.TryUpdate(project, item.Id, Global(enabled: true, seed: 20, extra: true), null, out var updated, out var reason), reason);
         var application = Assert.Single(updated.PresetApplications.Items); Assert.False(application.Enabled); Assert.Equal(item.Id, application.Id);
-        var old = application.Identities.Single(member => member.RecipeId == "global"); Assert.Equal(identity.InstanceId, old.InstanceId); Assert.Equal(9UL, old.Seed); Assert.False(old.Enabled);
+        var old = application.Identities.Single(member => member.RecipeId == "global"); Assert.Equal(identity.InstanceId, old.InstanceId); Assert.Equal(9UL, old.Seed); Assert.True(old.Enabled);
         Assert.NotEqual(old.InstanceId, application.Identities.Single(member => member.RecipeId == "added").InstanceId);
         Assert.All(PresetApplicationsProjection.Effects(updated).Instances, instance => Assert.False(instance.Enabled));
         Assert.True(PresetApplicationsEditor.TryUpdate(updated, item.Id, Global(enabled: true, seed: 20, extra: true), null, out var repeated, out reason), reason);
@@ -98,6 +280,30 @@ public sealed class PresetApplicationsTests
         Assert.False(PresetApplicationsEditor.TryUpdate(updated, item.Id, Static("different", RgbaColor.Black, LyricStyleProperty.SungFill), null, out var rejected, out _)); Assert.Same(updated, rejected);
         var replaced = Apply(updated, Static("different", RgbaColor.Black, LyricStyleProperty.SungFill), new(ProjectEffectBindingKind.Project));
         Assert.Single(replaced.PresetApplications.Items); Assert.Empty(PresetApplicationsProjection.Effects(replaced).Instances);
+    }
+
+    [Fact]
+    public void 更新配方默认停用保留实例身份且恢复覆写后使用新默认()
+    {
+        var initial = Apply(Source(), Global(), new(ProjectEffectBindingKind.Project));
+        var before = Assert.Single(initial.PresetApplications.Items);
+        var instance = Assert.Single(before.ProjectInstances());
+        Assert.True(instance.Enabled);
+
+        Assert.True(PresetApplicationsEditor.TryUpdate(initial, before.Id, Global(enabled: false), null, out var updated, out var reason), reason);
+        var after = Assert.Single(updated.PresetApplications.Items);
+        Assert.Empty(after.RecipeOverrides);
+        Assert.False(Assert.Single(after.Identities).Enabled);
+        Assert.Equal(instance with { Enabled = false }, Assert.Single(PresetApplicationsProjection.Effects(updated).Instances));
+
+        // 历史工程可能已保存了与配方快照不一致的实例开关。
+        var legacy = new PresetApplication(after.Id, after.Target, after.Snapshot, before.Identities);
+        Assert.False(Assert.Single(legacy.ProjectInstances()).Enabled);
+
+        Assert.True(PresetApplicationsEditor.TryPatchRecipeOverride(updated, before.Id, "global", new(true), out var patched, out reason), reason);
+        Assert.True(Assert.Single(PresetApplicationsProjection.Effects(patched).Instances).Enabled);
+        Assert.True(PresetApplicationsEditor.TryRestoreRecipeOverride(patched, before.Id, "global", null, out var restored, out reason), reason);
+        Assert.False(Assert.Single(PresetApplicationsProjection.Effects(restored).Instances).Enabled);
     }
 
     [Fact]
@@ -181,6 +387,8 @@ public sealed class PresetApplicationsTests
     [Theory]
     [InlineData("missing")] [InlineData("snapshot-version")] [InlineData("unknown")] [InlineData("duplicate")] [InlineData("identity")]
     [InlineData("resource")] [InlineData("seed")] [InlineData("package")]
+    [InlineData("missing-overrides")] [InlineData("unknown-recipe")] [InlineData("unknown-field")]
+    [InlineData("bad-enabled")] [InlineData("bad-parameter")]
     public void 损坏固定应用不返回部分工程并保持原文件(string failure)
     {
         using TemporaryDirectory directory = new(); var project = Apply(Source(), Global(), new(ProjectEffectBindingKind.Project)); ProjectStore.Save(project, directory.Path);
@@ -188,6 +396,11 @@ public sealed class PresetApplicationsTests
         switch (failure)
         {
             case "missing": root.AsObject().Remove("presetApplications"); break;
+            case "missing-overrides": item.AsObject().Remove("recipeOverrides"); break;
+            case "unknown-recipe": item["recipeOverrides"]!["removed"] = new JsonObject { ["enabled"] = true }; break;
+            case "unknown-field": item["recipeOverrides"]!["global"] = new JsonObject { ["extra"] = 1 }; break;
+            case "bad-enabled": item["recipeOverrides"]!["global"] = new JsonObject { ["enabled"] = 1 }; break;
+            case "bad-parameter": item["recipeOverrides"]!["global"] = JsonNode.Parse("""{"enabled":false,"parameters":{"peak":5}}"""); break;
             case "snapshot-version": root["presetApplications"]!["templateSchemaVersion"] = 5; break;
             case "unknown": item["song"] = "ignored?"; break;
             case "duplicate": root["presetApplications"]!["items"]!.AsArray().Add(item.DeepClone()); break;

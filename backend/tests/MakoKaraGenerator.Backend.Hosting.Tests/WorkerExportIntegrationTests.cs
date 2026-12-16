@@ -138,7 +138,7 @@ public sealed class WorkerExportIntegrationTests(ITestOutputHelper output)
         var lyrics = LyricsDocument.Create([LyricLine.Create("line", "KARAOKE", new(0, 2_000_000), TimingStatus.Edited,
             [LyricToken.Create("token", "KARAOKE", new(0, 2_000_000), TimingStatus.Edited)])]);
         var project = Project.Create("real export", Composition.Create(320, 180, rate, new(20, 40, 130, 255), 2_000_000), lyrics,
-            lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 30,
+            styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 30,
                 UnsungColor = new(240, 240, 240, 160), SungColor = new(240, 240, 240, 160) },
             audioPath: audio ? "/declarative-source-not-authorized.wav" : "/pure-video-must-not-read.wav");
         return ProjectSnapshot.FromProject(project);

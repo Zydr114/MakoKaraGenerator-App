@@ -1,6 +1,7 @@
 // 时间轴容器：组装紧凑下拉工具栏、16px 顶部 Minimap、分层 Canvas 覆盖式声学舞台与默认紧凑可滚动的多分支参考轨。
 // 三页复用（歌词页、编排页、外观页），严格向后兼容既有 Props 契约与冒烟测试钩子。
 
+import type { PerformerMarkers } from '../model/performers';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LyricBeatTarget } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
@@ -111,6 +112,7 @@ export function Timeline(props: {
   followSpans?: ReadonlyMap<string, { startUs: number; endUs: number }> | undefined;
   /** 多选时高亮的行和文本单元 ID（外观页）；提供时代替 selection 决定高亮。 */
   marked?: ReadonlySet<string> | undefined;
+  performerMarkers?: PerformerMarkers | undefined;
   /** 只读时在声学空白处拖动框选：与时间范围相交的行（外观页/编排页）。 */
   onSelectLines?: (lineIds: string[], options: { additive: boolean }) => void;
   /** 提供时在声学舞台下方依次加几条色块轨（编排页的片段轨、前奏轨）。 */
@@ -468,6 +470,7 @@ export function Timeline(props: {
           lines={props.lines}
           rubyBands={ruby}
           selection={props.selection}
+          performerMarkers={props.performerMarkers}
           marked={props.marked}
           followSpans={props.followSpans}
           frameRate={props.frameRate}

@@ -34,8 +34,8 @@ public sealed class ProjectPreviewSnapshotProfileTests
             "disabled" => plain with { Effects = new(source.Effects.Packages, source.Effects.Instances.Select(i => i with { Enabled = false })) },
             "budget" => plain with { Effects = new(budgets: new() { LiveParticles = 1 }) },
             "fingerprint" => plain with { EffectInputsFingerprint = "untrusted" },
-            "material" => plain with { LyricStyle = plain.LyricStyle with
-                { UnsungFill = new() { Material = new MaterialSpec.PackageMaterial("missing", "sha256:" + new string('a', 64), "material") } } },
+            "material" => plain with { StyleOverride = LyricStyleOverride.FromStyle(plain.LyricStyle with
+                { UnsungFill = new() { Material = new MaterialSpec.PackageMaterial("missing", "sha256:" + new string('a', 64), "material") } }) },
             _ => source,
         };
         Assert.Equal(PackageProjectSnapshotCodec.Profile, ProjectPreviewSnapshotProfile.Select(source));

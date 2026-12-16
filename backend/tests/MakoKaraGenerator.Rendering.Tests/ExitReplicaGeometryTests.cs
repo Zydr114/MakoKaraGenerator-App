@@ -194,7 +194,7 @@ public sealed class ExitReplicaGeometryTests
             TimingStatus.Edited, [LyricToken.Create("token-" + index, "歌", new(index * 1_000_000L, (index + 1) * 1_000_000L), TimingStatus.Edited)])
             with { RubyAnnotations = [RubyAnnotation.Create("ruby-" + index, "token-" + index, "うた")] });
         var project = Project.Create("冻结副本", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 5_000_000), LyricsDocument.Create(rows),
-            lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 40, Stroke = null, Shadow = null });
+            styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 40, Stroke = null, Shadow = null });
         project = PresentationEditor.SetBranch(project, new() { BranchId = "primary", SlotSequenceProfile = null,
             Placement = ScenePlacement.Create(new(.52, .48), rotationDegrees: 17, scale: .8) });
         var tree = project.LyricPresentation; var program = tree.FindProgram("primary")!;

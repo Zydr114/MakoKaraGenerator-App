@@ -1,12 +1,15 @@
 // 效果包（.mkfx）的引用与只读检查（合同 1.37.0，规范 §24.1～§24.2）。
 // 包内的数值（参数默认值、上下限）以 JSON 文本保留原精度：时长上限可以是 Int64 最大值，不能转成 JS Number。
 
+import type { Revision } from './int64';
+
 /**
- * 模板定义里固定的包身份与来源，三种来源字段互斥。
+ * 模板定义里固定的包身份与来源，四种来源字段互斥。
  * asset：刚上传的 .mkfx 资源；library：完整详情为库里每个包给出的引用，绑定库修订与模板修订，库一改就过期（409）；
  * configuration：个人配置库（W8）。读回时其余来源的字段显式为 null。
  */
 export type EffectPackageReference =
+  | { kind: 'project'; projectSessionId: string; projectRevision: Revision; packageId: string; packageRevision: string }
   | { kind: 'asset'; packageId: string; packageRevision: string; packageAssetId: string }
   | {
       kind: 'library';

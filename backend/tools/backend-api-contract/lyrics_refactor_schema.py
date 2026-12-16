@@ -182,7 +182,7 @@ def extend_lyrics_refactor_commands(schemas, metadata, schema_for, variants, bas
 
 def extend_lyrics_refactor_responses(schemas, metadata):
     token_props = {p["name"]: p["type"] for p in metadata["ProjectLyricTokenDto"]["properties"]}
-    if token_props != dict(id="String", text="String", time="LyricTimeDto", timingStatus="ProjectLyricTimingStatus", phraseEndHint="Boolean"):
+    if token_props != dict(id="String", text="String", time="LyricTimeDto", timingStatus="ProjectLyricTimingStatus", phraseEndHint="Boolean", performerIds="String[]"):
         raise ValueError("Unreviewed ProjectLyricTokenDto shape")
     token_schema = schemas["ProjectLyricTokenDto"]
     token_schema["properties"]["phraseEndHint"] = {"type": "boolean"}

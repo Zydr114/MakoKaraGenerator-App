@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Core.StyleExpressions;
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Diagnostics;
 using MakoKaraGenerator.Core.Lyrics;
@@ -36,13 +37,29 @@ internal static partial class ProjectDtoMapper
             ApplicationVersion = ProductVersion.Current,
             SchemaVersion = project.SchemaVersion,
             Name = project.Name,
+            Performers = [.. project.Performers.Select(p => new PerformerDto(p.Id, p.Name, p.Color.ToHex()))],
             Composition = ToDto(project.Composition),
-            LyricStyle = ToDto(project.LyricStyle),
+            StyleOverride = ToDto(project.StyleOverride),
             LyricStylePresetId = project.LyricStylePresetId,
             AudioPath = project.AudioPath,
             Background = ToDto(project.Background),
             LyricPresentation = ToDto(project.LyricPresentation),
         };
+    }
+
+    internal static ImmutableArray<PerformerDefinition> MapPerformers(PerformerDto[]? performers)
+    {
+        if (performers is null) return [];
+        var result = ImmutableArray.CreateBuilder<PerformerDefinition>(performers.Length);
+        foreach (var performer in performers)
+        {
+            if (performer is null || !RgbaColor.TryParse(performer.Color, out var color))
+                throw new ArgumentException("演唱者定义缺少有效颜色。");
+            var definition = new PerformerDefinition { Id = performer.Id, Name = performer.Name, Color = color };
+            if (!definition.IsValid) throw new ArgumentException("演唱者标识或名称不能为空。");
+            result.Add(definition);
+        }
+        return result.MoveToImmutable();
     }
 
     internal static LyricsFileDto ToDto(LyricsDocument lyrics)
@@ -57,6 +74,7 @@ internal static partial class ProjectDtoMapper
             {
                 Id = branch.Id, Name = branch.Name, Role = branch.Role.ToString(), Language = branch.Language,
                 TimingMode = branch.TimingMode.ToString(),
+                PerformerIds = branch.PerformerIds?.ToArray(),
                 StyleOverride = ToDto(branch.StyleOverride),
                 Lines = [.. branch.Lines.Select(ToDto)],
             })],
@@ -97,6 +115,7 @@ internal static partial class ProjectDtoMapper
         StartUs = line.Time?.StartUs,
         EndUs = line.Time?.EndUs,
         TimingState = line.TimingStatus.ToString(),
+        PerformerIds = line.PerformerIds?.ToArray(),
         StyleOverride = ToDto(line.StyleOverride),
         Tokens = line.Tokens.IsEmpty ? null : [.. line.Tokens.Select(ToDto)],
     };
@@ -114,6 +133,7 @@ internal static partial class ProjectDtoMapper
         StartUs = token.Time?.StartUs,
         EndUs = token.Time?.EndUs,
         TimingState = token.TimingStatus.ToString(),
+        PerformerIds = token.PerformerIds?.ToArray(),
         StyleOverride = ToDto(token.StyleOverride),
         PhraseEndHint = token.PhraseEndHint,
     };
@@ -145,9 +165,12 @@ internal static partial class ProjectDtoMapper
         };
     }
 
-    private static GradientSpecDto? ToDto(GradientSpec? gradient) => gradient is null
-        ? null
-        : new GradientSpecDto
+    private static GradientSpecDto? ToDto(GradientSpec? gradient)
+    {
+        if (gradient is null) return null;
+        if (gradient.ContainsExpressions && !gradient.IsValid)
+            throw new ArgumentException("渐变色标表达式、静态色标或几何无效。");
+        return new GradientSpecDto
         {
             Kind = gradient.Kind.ToString(),
             AngleDegrees = gradient.AngleDegrees,
@@ -158,17 +181,20 @@ internal static partial class ProjectDtoMapper
             CoordinateSpace = gradient.CoordinateSpace.ToString(),
             ColorSpace = gradient.ColorSpace.ToString(),
             HuePath = gradient.HuePath.ToString(),
-            Stops = [.. gradient.Stops.Select(stop => new GradientStopDto
+            StopsExpression = gradient.StopsExpression?.Source,
+            Stops = gradient.ContainsExpressions ? null : [.. gradient.Stops.Select(stop => new GradientStopDto
             {
                 Offset = stop.Offset,
                 Color = stop.Color.ToHex(),
             })],
         };
+    }
 
     private static ShadowSpecDto? ToDto(ShadowSpec? shadow) => shadow is null
         ? null
         : new ShadowSpecDto
         {
+            ColorExpression = WriteExpression(shadow.ColorExpression),
             Color = shadow.Color.ToHex(),
             Gradient = ToDto(shadow.Gradient),
             Opacity = shadow.Opacity,
@@ -220,6 +246,7 @@ internal static partial class ProjectDtoMapper
         value.IsSet ? System.Text.Json.JsonSerializer.SerializeToElement(value.Value is { } shadow
             ? new ShadowSpecOverrideDto
             {
+                ColorExpression = WriteExpression(shadow.ColorExpression),
                 Color = shadow.Color?.ToHex(),
                 Gradient = shadow.Gradient.IsSet
                     ? System.Text.Json.JsonSerializer.SerializeToElement(shadow.Gradient.Value is { } gradient ? ToDto(gradient) : null, ProjectJson.Options)
@@ -460,6 +487,7 @@ internal static partial class ProjectDtoMapper
                 Id = branch.Id ?? string.Empty, Name = branch.Name ?? string.Empty, Language = branch.Language,
                 Role = ParseBranchEnum<LyricBranchRole>(branch.Role),
                 TimingMode = ParseBranchEnum<LyricBranchTimingMode>(branch.TimingMode),
+                PerformerIds = branch.PerformerIds?.ToImmutableArray(),
                 StyleOverride = MapStyleOverride(branch.StyleOverride, $"lyrics.branches[{branchIndex}].styleOverride", issues),
                 Lines = branch.Lines is null ? [] : [.. branch.Lines.Select((line, index) => MapLine(line, index, issues, $"lyrics.branches[{branchIndex}].lines"))],
             })],
@@ -665,35 +693,27 @@ internal static partial class ProjectDtoMapper
     {
         if (value.ValueKind == System.Text.Json.JsonValueKind.Undefined) return default;
         if (value.ValueKind == System.Text.Json.JsonValueKind.Null) return OptionalValue.Set<ShadowSpecOverride?>(null);
-        try
+        ShadowSpecOverrideDto dto = ReadStyleObject<ShadowSpecOverrideDto>(value, location);
+        OptionalValue<GradientSpec?> gradient = default;
+        if (dto.Gradient.ValueKind == System.Text.Json.JsonValueKind.Null)
+            gradient = OptionalValue.Set<GradientSpec?>(null);
+        else if (dto.Gradient.ValueKind != System.Text.Json.JsonValueKind.Undefined)
         {
-            ShadowSpecOverrideDto dto = System.Text.Json.JsonSerializer.Deserialize<ShadowSpecOverrideDto>(value, ProjectJson.Options)!;
-            OptionalValue<GradientSpec?> gradient = default;
-            if (dto.Gradient.ValueKind == System.Text.Json.JsonValueKind.Null)
-                gradient = OptionalValue.Set<GradientSpec?>(null);
-            else if (dto.Gradient.ValueKind != System.Text.Json.JsonValueKind.Undefined)
-            {
-                GradientSpecDto? gradientDto = System.Text.Json.JsonSerializer.Deserialize<GradientSpecDto>(dto.Gradient, ProjectJson.Options);
-                if (MapGradientSpec(gradientDto, location + ".gradient", issues) is { } mapped)
-                    gradient = OptionalValue.Set<GradientSpec?>(mapped);
-            }
-            return OptionalValue.Set<ShadowSpecOverride?>(new ShadowSpecOverride
-            {
-                Color = MapOptionalStyleColor(dto.Color, location + ".color", issues),
-                Gradient = gradient,
-                Opacity = dto.Opacity,
-                AngleDegrees = dto.AngleDegrees,
-                DistancePx = dto.DistancePx,
-                BlurRadiusPx = dto.BlurRadiusPx,
-                SpreadPx = dto.SpreadPx,
-            });
+            GradientSpecDto? gradientDto = ReadStyleObject<GradientSpecDto>(dto.Gradient, location + ".gradient");
+            if (MapGradientSpec(gradientDto, location + ".gradient", issues) is { } mapped)
+                gradient = OptionalValue.Set<GradientSpec?>(mapped);
         }
-        catch (System.Text.Json.JsonException exception)
+        return OptionalValue.Set<ShadowSpecOverride?>(new ShadowSpecOverride
         {
-            Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error,
-                "阴影覆盖不是有效对象：" + exception.Message, location);
-            return default;
-        }
+            ColorExpression = ReadColorExpression(dto.ColorExpression, location + ".colorExpression"),
+            Color = MapOptionalStyleColor(dto.Color, location + ".color", issues),
+            Gradient = gradient,
+            Opacity = dto.Opacity,
+            AngleDegrees = dto.AngleDegrees,
+            DistancePx = dto.DistancePx,
+            BlurRadiusPx = dto.BlurRadiusPx,
+            SpreadPx = dto.SpreadPx,
+        });
     }
 
     private static GradientSpec? MapGradientSpec(
@@ -706,6 +726,11 @@ internal static partial class ProjectDtoMapper
         {
             return null;
         }
+
+        if (dto.StopsExpression is not null && dto.Stops is not null)
+            throw new ArgumentException($"{location}: stops 与 stopsExpression 互斥。");
+        var stopsExpression = dto.StopsExpression is { } source
+            ? ParseExpression(source, StyleExpressionResultKind.Stops, location + ".stopsExpression") : null;
 
         if (!TryMapEnum(dto.Kind, GradientKind.Linear, location + ".kind", issues, out GradientKind kind)
             || !TryMapEnum(dto.CoordinateSpace, GradientCoordinateSpace.Line, location + ".coordinateSpace", issues, out GradientCoordinateSpace coordinateSpace)
@@ -733,7 +758,7 @@ internal static partial class ProjectDtoMapper
             return null;
         }
 
-        if (dto.Stops is null)
+        if (dto.StopsExpression is null && dto.Stops is null)
         {
             Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "渐变至少需要两个停止点。", location + ".stops");
             return null;
@@ -741,9 +766,9 @@ internal static partial class ProjectDtoMapper
 
         List<GradientStop> stops = [];
 
-        for (int index = 0; index < dto.Stops.Count; index++)
+        for (int index = 0; index < (dto.Stops?.Count ?? 0); index++)
         {
-            GradientStopDto stop = dto.Stops[index];
+            GradientStopDto stop = dto.Stops![index];
             string stopLocation = $"{location}.stops[{index}]";
 
             if (stop.Offset is not { } offset || !double.IsFinite(offset) || offset is < 0d or > 1d)
@@ -763,17 +788,14 @@ internal static partial class ProjectDtoMapper
 
         try
         {
-            GradientSpec gradient = GradientSpec.Create(
-                stops,
-                kind,
-                dto.AngleDegrees ?? 0d,
-                coordinateSpace,
-                colorSpace,
-                huePath,
-                centerX,
-                centerY,
-                radiusX,
-                radiusY);
+            GradientSpec gradient = new()
+            {
+                Kind = kind, AngleDegrees = dto.AngleDegrees ?? 0d, CoordinateSpace = coordinateSpace,
+                ColorSpace = colorSpace, HuePath = huePath, CenterX = centerX, CenterY = centerY,
+                RadiusX = radiusX, RadiusY = radiusY, Stops = [.. stops],
+                StopsExpression = stopsExpression,
+            };
+            if (!gradient.IsValid) throw new ArgumentException("渐变描述或色标无效。");
             if (!allowUnsupportedGradients && !GradientSupport.IsSupported(gradient))
             {
                 Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error,
@@ -826,7 +848,9 @@ internal static partial class ProjectDtoMapper
             return null;
         }
 
-        if (string.IsNullOrWhiteSpace(dto.Color) || !RgbaColor.TryParse(dto.Color, out RgbaColor color))
+        var expression = ReadColorExpression(dto.ColorExpression, location + ".colorExpression").Value;
+        var color = new ShadowSpec().Color;
+        if ((dto.Color is not null || expression is null) && !RgbaColor.TryParse(dto.Color, out color))
         {
             Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error, "阴影颜色无效。", location + ".color");
             return null;
@@ -842,6 +866,7 @@ internal static partial class ProjectDtoMapper
 
         ShadowSpec result = new()
         {
+            ColorExpression = expression,
             Color = color,
             Gradient = gradient,
             Opacity = dto.Opacity ?? 1f,
@@ -1013,6 +1038,7 @@ internal static partial class ProjectDtoMapper
             Text = text,
             Time = time,
             TimingStatus = MapTimingStatus(dto.TimingState, time is not null, path, issues),
+            PerformerIds = dto.PerformerIds?.ToImmutableArray(),
             StyleOverride = MapStyleOverride(dto.StyleOverride, path + ".styleOverride", issues),
             Tokens = dto.Tokens is null
                 ? []
@@ -1160,6 +1186,7 @@ internal static partial class ProjectDtoMapper
             Text = text,
             Time = time,
             TimingStatus = MapTimingStatus(dto.TimingState, time is not null, path, issues),
+            PerformerIds = dto.PerformerIds?.ToImmutableArray(),
             StyleOverride = MapStyleOverride(dto.StyleOverride, path + ".styleOverride", issues),
             PhraseEndHint = dto.PhraseEndHint,
         };

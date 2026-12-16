@@ -8,6 +8,7 @@ import {
   LYRIC_WINDOW_MAX_LIMIT,
   type AnalysisProgress,
   type Composition,
+  type PerformerDto,
   type ProjectChangeSet,
   type ProjectCommand,
   type LyricBranchSummary,
@@ -38,6 +39,7 @@ export interface EditorState {
   readModel: ReadModelKind;
   branchId: string;
   branches?: LyricBranchSummary[];
+  performers: readonly PerformerDto[];
   /** 主来源（可编辑读模型才有）。 */
   primaryBranchId?: string;
   settings?: ProjectSettings;
@@ -125,11 +127,14 @@ const TIMING_AREAS = new Set(['lyricsTiming', 'lyricsRubyTiming', 'timeline', 'r
 /** 一次完整读取最多试几次（每次都因为修订前进而冲突时）。 */
 const READ_ATTEMPTS = 20;
 /** 不进歌词读模型的区域（W4 设计 §2.5）：编排页、外观页按修订各自读取，这里只更新摘要。 */
-const OWN_READ_AREAS = new Set(['orchestration', 'presetApplications']);
+const OWN_READ_AREAS = new Set(['orchestration', 'presetApplications', 'performers']);
 
 /** changeSet 只涉及编排或分配（可以带 renderInputs），且不涉及行。 */
 function outsideLyrics(changeSet: ProjectChangeSet): boolean {
-  if (changeSet.requiresFullRefresh || changeSet.lineIds.length > 0) return false;
+  if (changeSet.lineIds.length > 0) return false;
+  // Roster CRUD preserves every lyric ID, including references to removed performers.
+  if (changeSet.requiresFullRefresh)
+    return changeSet.areas.includes('performers') && changeSet.areas.every(a => a === 'performers' || a === 'renderInputs');
   return changeSet.areas.some((a) => OWN_READ_AREAS.has(a)) && changeSet.areas.every((a) => OWN_READ_AREAS.has(a) || a === 'renderInputs');
 }
 
@@ -151,6 +156,7 @@ export class EditorSession {
   private refreshing: Promise<void> | undefined;
   /** 待整体重读。 */
   private fullRefresh = false;
+  private performersStale = false;
   /** 待按缓存行序重读的行 ID。 */
   private readonly staleLines = new Set<string>();
   /** 已经据以安排刷新的最新修订：同一修订的命令响应与 project.changed 事件只处理一次。 */
@@ -172,6 +178,7 @@ export class EditorSession {
       summary,
       readModel,
       branchId: 'primary',
+      performers: [],
       lines: [],
       linesByBranch: {},
       syncing: false,
@@ -279,6 +286,7 @@ export class EditorSession {
   /** 整体重读摘要与读模型。与进行中的刷新合并。 */
   refresh(): Promise<void> {
     this.fullRefresh = true;
+    this.performersStale = this.supports('project-sessions.performers.read');
     return this.kick();
   }
 
@@ -289,13 +297,14 @@ export class EditorSession {
    */
   private invalidate(revision: Revision, changeSet: ProjectChangeSet | undefined, summary?: ProjectSessionSummary): Promise<void> {
     if (this.invalidatedRevision !== undefined && !isNewerRevision(revision, this.invalidatedRevision)) {
-      return this.refreshing ?? (this.staleLines.size > 0 ? this.kick() : Promise.resolve());
+      return this.kick();
     }
+    const rosterChanged = changeSet?.areas.includes('performers');
+    if ((!changeSet || rosterChanged || (changeSet.requiresFullRefresh && !changeSet.areas.length))
+      && this.supports('project-sessions.performers.read')) this.performersStale = true;
     this.invalidatedRevision = revision;
     if (summary) this.writeSummary({ ...this.state.summary, ...summary }, changeSet);
-    if (changeSet && this.state.readModel === 'editable' && outsideLyrics(changeSet)) {
-      return this.refreshing ?? (this.staleLines.size > 0 ? this.kick() : Promise.resolve());
-    }
+    if (changeSet && this.state.readModel === 'editable' && outsideLyrics(changeSet)) return this.kick();
     if (!changeSet || changeSet.requiresFullRefresh || this.state.readModel === 'minimal') {
       this.fullRefresh = true;
     } else {
@@ -308,15 +317,23 @@ export class EditorSession {
 
   private kick(): Promise<void> {
     if (this.refreshing) return this.refreshing;
+    if (!this.fullRefresh && !this.performersStale && !this.staleLines.size) return Promise.resolve();
     this.patch({ syncing: true });
     this.refreshing = (async () => {
       try {
-        while (!this.disposed && (this.fullRefresh || this.staleLines.size > 0)) {
+        while (!this.disposed && (this.fullRefresh || this.performersStale || this.staleLines.size > 0)) {
           if (this.fullRefresh) {
             this.fullRefresh = false;
             const invalidatedRevision = this.invalidatedRevision;
             await this.readOnce();
             if (invalidatedRevision === this.invalidatedRevision) this.staleLines.clear();
+          } else if (this.performersStale) {
+            try {
+              await this.readPerformers(this.latestRevision);
+            } catch (error) {
+              if (!(error instanceof BackendError && error.code === 'revisionConflict')) throw error;
+              this.fullRefresh = true;
+            }
           } else {
             await this.readStaleLines();
           }
@@ -329,6 +346,17 @@ export class EditorSession {
       }
     })();
     return this.refreshing;
+  }
+
+  private async readPerformers(revision: Revision): Promise<void> {
+    this.performersStale = false;
+    try {
+      const roster = await this.client.projects.performers(this.projectSessionId, revision);
+      if (!this.performersStale) this.patch({ performers: roster.performers });
+    } catch (error) {
+      this.performersStale = true;
+      throw error;
+    }
   }
 
   /** 按来源合并相邻的待读下标；缓存行序失配或遇到 409 时整体重读。 */
@@ -404,8 +432,9 @@ export class EditorSession {
       let revision: Revision | undefined;
       try {
         const summary = await this.client.projects.get(this.projectSessionId);
+        revision = summary.projectRevision;
+        if (this.performersStale) await this.readPerformers(revision);
         if (this.state.readModel === 'editable') {
-          revision = summary.projectRevision;
           const [branchesPage, settings] = await Promise.all([
             this.client.projects.branches(this.projectSessionId, revision),
             this.client.projects.settings(this.projectSessionId, revision),

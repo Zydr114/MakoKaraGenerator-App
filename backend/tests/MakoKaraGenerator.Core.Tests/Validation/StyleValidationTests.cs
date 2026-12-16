@@ -27,7 +27,7 @@ public sealed class StyleValidationTests
     {
         Project project = BuildProject(null, null) with
         {
-            LyricStyle = new LyricStyle { FontSizePx = 0f, VerticalCenterRatio = 1.5d },
+            StyleOverride = new() { FontSizePx = 0f, VerticalCenterRatio = 1.5d },
         };
 
         ValidationReport report = ProjectValidator.Validate(project, ValidationContext.Open);
@@ -206,10 +206,10 @@ public sealed class StyleValidationTests
     {
         Project project = BuildProject(null, null) with
         {
-            LyricStyle = LyricStyle.Default with
+            StyleOverride = LyricStyleOverride.FromStyle(LyricStyle.Default with
             {
                 Ruby = new RubyLayoutSpec { RelativeScale = scale, GapPx = gapPx },
-            },
+            }),
         };
 
         ValidationReport report = ProjectValidator.Validate(project, ValidationContext.Open);
@@ -217,7 +217,7 @@ public sealed class StyleValidationTests
         Assert.True(report.HasErrors);
         Assert.Contains(report.Issues, static issue =>
             issue.Code == DiagnosticCode.InvalidStyleValue
-            && issue.Location == "lyricStyle.ruby");
+            && issue.Location == "styleOverride.ruby");
     }
 
     [Theory]
@@ -227,11 +227,11 @@ public sealed class StyleValidationTests
     {
         Project project = BuildProject(null, null) with
         {
-            LyricStyle = LyricStyle.Default with
+            StyleOverride = LyricStyleOverride.FromStyle(LyricStyle.Default with
             {
                 FontSizePx = 72f,
                 Ruby = new RubyLayoutSpec { RelativeScale = scale },
-            },
+            }),
         };
 
         ValidationReport report = ProjectValidator.Validate(project, ValidationContext.Open);
@@ -239,7 +239,7 @@ public sealed class StyleValidationTests
         Assert.True(report.HasErrors);
         Assert.Contains(report.Issues, static issue =>
             issue.Code == DiagnosticCode.InvalidStyleValue
-            && issue.Location == "lyricStyle.ruby");
+            && issue.Location == "styleOverride.ruby");
     }
 
     [Fact]

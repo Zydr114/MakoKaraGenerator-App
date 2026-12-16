@@ -3,6 +3,7 @@ using MakoKaraGenerator.Application.Editing;
 using MakoKaraGenerator.Core.Commands;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
+using MakoKaraGenerator.Core.StyleExpressions;
 using MakoKaraGenerator.Core.Validation;
 using static MakoKaraGenerator.Application.Tests.ProjectStyleEditUseCaseTests;
 
@@ -13,6 +14,65 @@ public sealed class ProjectStyleEditValidationTests
     public static TheoryData<LyricStyleProperty> AllProperties => [.. LyricStylePropertyExtensions.All];
     public static TheoryData<LyricStyleProperty> TokenUnsupported => [.. TokenStyleSupport.UnsupportedAtTokenLevel];
     public static TheoryData<LyricStyleProperty> TokenSupported => [.. TokenStyleSupport.SupportedAtTokenLevel];
+
+    [Theory]
+    [InlineData(LyricStyleProperty.Opacity)]
+    [InlineData(LyricStyleProperty.FontSizePx)]
+    [InlineData(LyricStyleProperty.Scale)]
+    public void IndependentProjectPatchHasBoundedAllocationsWithTokenExpression(LyricStyleProperty property)
+    {
+        const int lineCount = 500, tokensPerLine = 20;
+        var expression = StyleExpression.Parse("#112233", StyleExpressionResultKind.Color);
+        var overlay = ProjectStyleEditUseCase.ApplyChanges(LyricStyleOverride.Empty,
+            [new StyleEditChange.Fill(false, new MaterialSpec.ColorExpression(expression))]);
+        var lines = Enumerable.Range(0, lineCount).Select(line => LyricLine.Create($"line-{line}",
+            new string('a', tokensPerLine), tokens: Enumerable.Range(0, tokensPerLine).Select(token =>
+                LyricToken.Create($"token-{line}-{token}", "a", styleOverride:
+                    line == lineCount - 1 && token == tokensPerLine - 1 ? overlay : null))));
+        var project = Workspace().Project;
+        var branch = LyricBranch.Create("primary", "主", LyricBranchRole.Primary, lines);
+        var workspace = ProjectWorkspace.Adopt(project with { Lyrics = project.Lyrics with { Branches = [branch] } });
+        StyleEditTarget[] targets = [Target(StyleEditTargetKind.Project)];
+        StyleEditChange[] changes = [Change(property)];
+        _ = ProjectStyleEditUseCase.PreparePatch(Workspace(), targets, changes);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var prepared = ProjectStyleEditUseCase.PreparePatch(workspace, targets, changes);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(prepared.Result.Accepted);
+        Assert.True(prepared.Result.Changed);
+        Assert.True(allocated < 1024 * 1024, $"PreparePatch allocated {allocated:N0} bytes for {property}.");
+    }
+
+    [Theory]
+    [InlineData(StyleEditTargetKind.Project)]
+    [InlineData(StyleEditTargetKind.Branch)]
+    [InlineData(StyleEditTargetKind.Line)]
+    [InlineData(StyleEditTargetKind.Token)]
+    [InlineData(StyleEditTargetKind.Node)]
+    public void PatchValidatesExistingTokenPerformerContextAtomically(StyleEditTargetKind kind)
+    {
+        var project = Workspace().Project;
+        var branch = project.Lyrics.Branches.Single(b => b.Id == "other");
+        var line = branch.Lines[0];
+        ImmutableArray<string> ids = ["p1", "p2", "p3", "p4"];
+        var lyrics = project.Lyrics.ReplaceBranch(branch with { Lines = branch.Lines.SetItem(0,
+            line with { Tokens = [line.Tokens[0] with { PerformerIds = ids }] }) });
+        var tree = project.LyricPresentation.WithDefaultPrograms(lyrics);
+        project = project with { Lyrics = lyrics, LyricPresentation = tree,
+            Performers = [.. ids.Select(id => PerformerDefinition.Create(id, id, RgbaColor.White))] };
+        var workspace = ProjectWorkspace.Adopt(project);
+        var target = kind == StyleEditTargetKind.Node ? new(kind, NodeId: tree.FindProgram(branch.Id)!.DefaultContainerId) : Target(kind);
+        var expression = MakoKaraGenerator.Core.StyleExpressions.StyleExpression.Parse(
+            "lighten(#112233, 1 / (4 - performer.count))", MakoKaraGenerator.Core.StyleExpressions.StyleExpressionResultKind.Color);
+        var result = Commit(workspace, target, new StyleEditChange.Fill(false, new MaterialSpec.ColorExpression(expression)));
+        Assert.False(result.Accepted);
+        Assert.Contains("unsung.fill", result.Error!.Detail);
+        Assert.Contains("NonFiniteNumber", result.Error.Detail);
+        Assert.Contains("token1", result.Error.Detail);
+        Assert.Same(project, workspace.Project);
+    }
 
     [Theory]
     [MemberData(nameof(AllProperties))]
@@ -51,7 +111,7 @@ public sealed class ProjectStyleEditValidationTests
     {
         var fresh = Workspace().Project;
         var parent = new ShadowSpec { Color = RgbaColor.White, Opacity = .6f, AngleDegrees = 30, DistancePx = 5, BlurRadiusPx = 2 };
-        var workspace = ProjectWorkspace.Adopt(fresh with { LyricStyle = fresh.LyricStyle with { Shadow = parent } });
+        var workspace = ProjectWorkspace.Adopt(fresh with { StyleOverride = LyricStyleOverride.FromStyle(fresh.LyricStyle with { Shadow = parent }) });
         var target = Target(StyleEditTargetKind.Line);
         Assert.Equal(parent, Resolve(workspace.Project, target).Sung.Shadow.Resolve(parent));
         var leaf = Commit(workspace, target, new StyleEditChange.EffectNumber(LyricStyleProperty.SungShadowOpacity, .2));
@@ -163,7 +223,7 @@ public sealed class ProjectStyleEditValidationTests
 
     [Theory]
     [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)]
-    public void 空重复未知或父子冲突属性拒绝且工程不能恢复上层(int shape)
+    public void 空重复未知或父子冲突属性拒绝(int shape)
     {
         var workspace = Workspace(); var target = Target(StyleEditTargetKind.Line);
         var prepared = shape switch
@@ -176,9 +236,24 @@ public sealed class ProjectStyleEditValidationTests
             _ => ProjectStyleEditUseCase.PrepareRestore(workspace, [target], [(LyricStyleProperty)100]),
         };
         Assert.False(prepared.Result.Accepted); Assert.Equal(ProjectStyleEditErrorCode.InvalidProperty, prepared.Result.Error!.Code);
-        var project = ProjectStyleEditUseCase.PrepareRestore(workspace, [Target(StyleEditTargetKind.Project)], [LyricStyleProperty.Opacity]);
-        Assert.False(project.Result.Accepted); Assert.Equal(ProjectStyleEditErrorCode.UnsupportedProperty, project.Result.Error!.Code);
         Assert.Equal(0, workspace.History.UndoCount);
+    }
+
+    [Fact]
+    public void 工程写入默认值仍是显式覆写并能逐项恢复()
+    {
+        var workspace = Workspace();
+        var target = Target(StyleEditTargetKind.Project);
+        var changed = Commit(workspace, target, new StyleEditChange.Opacity(LyricStyle.Default.Opacity));
+        Assert.Equal(new LyricStyleOverride { Opacity = LyricStyle.Default.Opacity }, changed.Project.StyleOverride);
+        var restore = ProjectStyleEditUseCase.PrepareRestore(workspace, [target], [LyricStyleProperty.Opacity]);
+        Assert.True(restore.Result.Changed);
+        Assert.Null(ProjectStyleEditUseCase.CommitPrepared(workspace, restore).Project.StyleOverride);
+        Assert.Equal(2, workspace.History.UndoCount);
+        var noop = ProjectStyleEditUseCase.PrepareRestore(workspace, [target], [LyricStyleProperty.Opacity]);
+        Assert.True(noop.Result.Accepted);
+        Assert.False(noop.Result.Changed);
+        Assert.Equal(2, workspace.History.UndoCount);
     }
 
     [Fact]

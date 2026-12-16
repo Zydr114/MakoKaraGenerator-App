@@ -20,8 +20,8 @@ public sealed class PackageDiagnosticsMappingTests
         {
             Effects = new([p], [new() { Id = "instance", Name = "instance", PackageId = p.PackageId, Revision = p.Revision, ExportId = "controller",
                 Binding = new(ProjectEffectBindingKind.Project), Subscription = new("project") }]),
-            LyricStyle = source ? LyricStyle.Default with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material },
-                Stroke = stroke ? new StrokeSpec { Material = material, WidthPx = 4 } : null } : LyricStyle.Default,
+            StyleOverride = LyricStyleOverride.FromStyle(source ? LyricStyle.Default with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material },
+                Stroke = stroke ? new StrokeSpec { Material = material, WidthPx = 4 } : null } : LyricStyle.Default),
         };
         return (ProjectSnapshot.FromProject(project), new(p.PackageId, p.Revision, ["ink"], ["tint"], []));
     }
@@ -80,7 +80,7 @@ public sealed class PackageDiagnosticsMappingTests
     public void 源材质保留原完整参数路径区域及slot()
     {
         var (snapshot, catalog) = Fixture(true);
-        var reference = SourceMaterialCatalog.Collect(snapshot.LyricStyle, snapshot.Lyrics, snapshot.LyricPresentation)[0];
+        var reference = SourceMaterialCatalog.Collect(snapshot.StyleOverride, snapshot.Lyrics, snapshot.LyricPresentation)[0];
         var owner = new PreparedMaterialOwner.Source(reference, PreparedMaterialSlot.UnsungFill);
         using RenderFrame frame = new(new byte[16], new() { PixelWidth = 2, PixelHeight = 2 }, PixelFormat.Bgra8888Premultiplied, 0)
         { MaterialDiagnostics = [new(owner, catalog.GetMaterial("ink"), "background", Reason)] };
@@ -94,7 +94,7 @@ public sealed class PackageDiagnosticsMappingTests
     public void 已唱描边槽可引用跟随来源的未唱描边路径而不能引用填充路径()
     {
         var (snapshot, catalog) = Fixture(true, stroke: true);
-        var references = SourceMaterialCatalog.Collect(snapshot.LyricStyle, snapshot.Lyrics, snapshot.LyricPresentation);
+        var references = SourceMaterialCatalog.Collect(snapshot.StyleOverride, snapshot.Lyrics, snapshot.LyricPresentation);
         var stroke = references.Single(item => item.Path.EndsWith(".unsung.strokes.0.material", StringComparison.Ordinal));
         var fill = references.Single(item => item.Path.EndsWith(".unsung.fill", StringComparison.Ordinal));
         using RenderFrame frame = new(new byte[16], new() { PixelWidth = 2, PixelHeight = 2 }, PixelFormat.Bgra8888Premultiplied, 0)
@@ -164,7 +164,7 @@ public sealed class PackageDiagnosticsMappingTests
     public void 源材质拒绝参数篡改与合法但错误slot(string damage)
     {
         var (snapshot, catalog) = Fixture(true);
-        var reference = SourceMaterialCatalog.Collect(snapshot.LyricStyle, snapshot.Lyrics, snapshot.LyricPresentation)[0];
+        var reference = SourceMaterialCatalog.Collect(snapshot.StyleOverride, snapshot.Lyrics, snapshot.LyricPresentation)[0];
         var id = new WorkerPackageResourceDto(catalog.PackageId!, catalog.Revision!, "ink");
         var owner = new WorkerPackageMaterialOwnerDto("source", null, null, null, reference.Path, reference.Region,
             (int)PreparedMaterialSlot.UnsungFill, id, reference.Material.Parameters.Json);

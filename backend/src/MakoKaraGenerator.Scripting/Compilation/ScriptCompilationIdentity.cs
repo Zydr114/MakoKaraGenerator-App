@@ -13,7 +13,7 @@ public sealed record ScriptCompilationIdentity(string CompilerVersion, string Op
     /// <summary>当前部署固定编译器版本；Worker 不通过加载 Roslyn 核验。</summary>
     public const string PinnedCompilerVersion = "5.0.0.0";
     /// <summary>SDK v2 纯度分析规则；修改规则必须升版并使旧编译制品失效。</summary>
-    public const string V2AnalysisRules = "sdk2-purity-6";
+    public const string V2AnalysisRules = "sdk2-purity-7";
     /// <summary>强制纯度分析规则身份；Worker 无须加载 Roslyn 即可核验。</summary>
     public const string CurrentAnalysisRules = V2AnalysisRules;
     /// <summary>固定 v1 编译选项；格式变更与旧缓存隔离。</summary>

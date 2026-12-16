@@ -1,11 +1,13 @@
+using MakoKaraGenerator.Core.StyleExpressions;
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Projects;
+using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.Application.Editing;
 
 public static partial class ProjectStyleEditUseCase
 {
-    private static ProjectStyleEditError? ValidateChange(StyleEditChange change)
+    private static ProjectStyleEditError? ValidateChange(Project project, StyleEditChange change)
     {
         LyricStyleProperty? expected = change switch
         {
@@ -25,6 +27,7 @@ public static partial class ProjectStyleEditUseCase
             StyleEditChange.SungShadow => LyricStyleProperty.SungShadow,
             StyleEditChange.UnsungGlow => LyricStyleProperty.UnsungGlow,
             StyleEditChange.SungGlow => LyricStyleProperty.SungGlow,
+            StyleEditChange.EffectColorExpression c when LyricStylePropertyExtensions.Component(c.Leaf) == LyricStyleEffectComponent.Color => c.Leaf,
             StyleEditChange.EffectColor c when LyricStylePropertyExtensions.Component(c.Leaf) == LyricStyleEffectComponent.Color => c.Leaf,
             StyleEditChange.EffectGradient c when LyricStylePropertyExtensions.Component(c.Leaf) == LyricStyleEffectComponent.Gradient => c.Leaf,
             StyleEditChange.EffectNumber c when LyricStylePropertyExtensions.Component(c.Leaf) is LyricStyleEffectComponent.Opacity
@@ -43,9 +46,9 @@ public static partial class ProjectStyleEditUseCase
             return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property);
         bool valid = change switch
         {
-            StyleEditChange.Fill c => IsWritableMaterial(c.Value),
-            StyleEditChange.UnsungStrokes c => IsWritableStrokes(c.Value),
-            StyleEditChange.SungStrokes c => c.Value.FollowsUnsung || IsWritableStrokes(c.Value.Value),
+            StyleEditChange.Fill c => c.Value is { IsValid: true },
+            StyleEditChange.UnsungStrokes c => c.Value is { IsValid: true },
+            StyleEditChange.SungStrokes c => c.Value.FollowsUnsung || c.Value.Value is { IsValid: true },
             StyleEditChange.UnsungShadow c => IsWritableGradient(c.Value?.Gradient),
             StyleEditChange.SungShadow c => c.Value.FollowsUnsung || IsWritableGradient(c.Value.Value?.Gradient),
             StyleEditChange.EffectGradient c => IsWritableGradient(c.Value),
@@ -55,28 +58,37 @@ public static partial class ProjectStyleEditUseCase
         if (!valid) return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property);
         try
         {
+            MaterialSpec? material = change switch
+            {
+                StyleEditChange.Fill fill => fill.Value,
+                StyleEditChange.UnsungStrokes strokes => strokes.Value.Innermost?.Material,
+                StyleEditChange.SungStrokes strokes => strokes.Value.Value?.Innermost?.Material,
+                _ => null,
+            };
+            if (material is MaterialSpec.PackageMaterial package)
+            {
+                var contents = project.Effects.Packages.FirstOrDefault(item =>
+                    item.PackageId == package.PackageId && item.Revision == package.Revision);
+                if (contents is null) return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property, Detail: "工程未注册该包修订。");
+                string region = change is StyleEditChange.Fill ? "fill" : "stroke";
+                SourceMaterialCatalog.Validate(new(change.Property.ToString(), region, package), EffectPackageDefinition.Read(contents));
+            }
             var overlay = SetValue(LyricStyleOverride.Empty, change);
             if (!LyricStyleResolver.Resolve(LyricStyle.Default, lineOverride: overlay).Style.IsValid)
                 return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property);
         }
-        catch (ArgumentException error)
+        catch (Exception error) when (error is ArgumentException or EffectPackageException)
         { return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property, Detail: error.Message); }
         return null;
     }
 
     private static bool IsWritableGradient(GradientSpec? gradient) => gradient is null || gradient.IsValid && GradientSupport.IsSupported(gradient);
 
-    private static bool IsWritableMaterial(MaterialSpec? material) => material is MaterialSpec.Solid
-        || material is MaterialSpec.Gradient { Value.IsValid: true };
-
-    // 新写入的描边只接受静态材质；包材质只能来自模板或预设。
-    private static bool IsWritableStrokes(StrokeLayers? strokes) => strokes is not null && strokes.All(stroke => IsWritableMaterial(stroke.Material));
-
     private static LyricStyleOverride? UpdateOverlay(LyricStyleOverride? current, LyricStyleProperty[] properties, StyleEditChange[]? changes)
     {
         var updated = ApplyChanges(current ?? LyricStyleOverride.Empty, properties, changes);
         if (current is null) return updated.IsEmpty ? null : updated;
-        if (updated == Normalize(current)) return current;
+        if (updated == current.Normalize()) return current;
         return updated.IsEmpty ? null : updated;
     }
 
@@ -84,7 +96,7 @@ public static partial class ProjectStyleEditUseCase
     {
         if (changes is not null) return ApplyChanges(overlay, changes);
         // 恢复继承与模板、预设共用 Core 的逐属性复制规则：整体项与其分量同批时以整体项为准。
-        return Normalize(StyleBatchEditor.CopyProperties(overlay, LyricStyle.Default, properties, restoreInheritance: true));
+        return StyleBatchEditor.CopyProperties(overlay, LyricStyle.Default, properties, restoreInheritance: true);
     }
 
     /// <summary>把一批有类型的成员值按顺序写入覆盖；文字标记外观与样式编辑共用同一套写入规则。</summary>
@@ -101,7 +113,7 @@ public static partial class ProjectStyleEditUseCase
         StyleEditChange[] values = [.. changes];
         if (values.Any(static change => change is null)) throw new ArgumentException("成员值不能为 null。", nameof(changes));
         foreach (StyleEditChange change in values) overlay = SetValue(overlay, change);
-        return Normalize(overlay);
+        return overlay.Normalize();
     }
 
     private static LyricStyleOverride SetValue(LyricStyleOverride overlay, StyleEditChange change) => change switch
@@ -129,7 +141,7 @@ public static partial class ProjectStyleEditUseCase
         {
             Glow = OptionalValue.Set(c.Value.FollowsUnsung ? Followable.Follow<GlowSpecOverride?>() : Followable.Set<GlowSpecOverride?>(Whole(c.Value.Value, GlowSpecOverride.FromSpec))),
         }),
-        StyleEditChange.EffectColor or StyleEditChange.EffectGradient or StyleEditChange.EffectNumber or StyleEditChange.HighlightBlend => SetLeaf(overlay, change),
+        StyleEditChange.EffectColor or StyleEditChange.EffectColorExpression or StyleEditChange.EffectGradient or StyleEditChange.EffectNumber or StyleEditChange.HighlightBlend => SetLeaf(overlay, change),
         StyleEditChange.WipeFeather c => WithWipe(overlay, value => value with { FeatherRatio = c.Value }),
         StyleEditChange.WipeHighlight c => WithWipe(overlay, value => value with { Highlight = OptionalValue.Set<WipeHighlightOverride?>(Whole(c.Value, WipeHighlightOverride.FromSpec)) }),
         StyleEditChange.VerticalCenter c => overlay with { VerticalCenterRatio = c.Value },
@@ -182,7 +194,8 @@ public static partial class ProjectStyleEditUseCase
         ShadowSpecOverride value = current ?? new();
         return (component, change) switch
         {
-            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColor c) => value with { Color = c.Value },
+            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColor c) => value with { Color = c.Value, ColorExpression = default },
+            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColorExpression c) => value with { ColorExpression = OptionalValue.Set<StyleExpression?>(c.Value) },
             (LyricStyleEffectComponent.Gradient, StyleEditChange.EffectGradient g) => value with { Gradient = OptionalValue.Set<GradientSpec?>(g.Value) },
             (LyricStyleEffectComponent.Opacity, StyleEditChange.EffectNumber n) => value with { Opacity = (float)n.Value },
             (LyricStyleEffectComponent.AngleDegrees, StyleEditChange.EffectNumber n) => value with { AngleDegrees = n.Value },
@@ -198,7 +211,8 @@ public static partial class ProjectStyleEditUseCase
         GlowSpecOverride value = current ?? new();
         return (component, change) switch
         {
-            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColor c) => value with { Color = c.Value },
+            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColor c) => value with { Color = c.Value, ColorExpression = default },
+            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColorExpression c) => value with { ColorExpression = OptionalValue.Set<StyleExpression?>(c.Value) },
             (LyricStyleEffectComponent.Opacity, StyleEditChange.EffectNumber n) => value with { Opacity = (float)n.Value },
             (LyricStyleEffectComponent.BlurRadiusPx, StyleEditChange.EffectNumber n) => value with { BlurRadiusPx = (float)n.Value },
             (LyricStyleEffectComponent.SpreadPx, StyleEditChange.EffectNumber n) => value with { SpreadPx = (float)n.Value },
@@ -211,26 +225,13 @@ public static partial class ProjectStyleEditUseCase
         WipeHighlightOverride value = current ?? new();
         return (component, change) switch
         {
-            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColor c) => value with { Color = c.Value },
+            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColor c) => value with { Color = c.Value, ColorExpression = default },
+            (LyricStyleEffectComponent.Color, StyleEditChange.EffectColorExpression c) => value with { ColorExpression = OptionalValue.Set<StyleExpression?>(c.Value) },
             (LyricStyleEffectComponent.WidthRatio, StyleEditChange.EffectNumber n) => value with { WidthRatio = n.Value },
             (LyricStyleEffectComponent.Opacity, StyleEditChange.EffectNumber n) => value with { Opacity = (float)n.Value },
             (LyricStyleEffectComponent.Blend, StyleEditChange.HighlightBlend b) => value with { Blend = b.Value },
             _ => throw new ArgumentException("高亮分量与值类型不一致。", nameof(change)),
         };
-    }
-
-    // 空的子覆盖与未设置等价；归一后再比较，恢复未设置的成员不会被当成变化。
-    private static LyricStyleOverride Normalize(LyricStyleOverride overlay)
-    {
-        LyricStyleOverride result = overlay with
-        {
-            Typography = overlay.Typography is { IsEmpty: true } ? null : overlay.Typography,
-            Ruby = overlay.Ruby is { IsEmpty: true } ? null : overlay.Ruby,
-            Unsung = overlay.Unsung is { IsEmpty: true } ? null : overlay.Unsung,
-            Sung = overlay.Sung is { IsEmpty: true } ? null : overlay.Sung,
-            Wipe = overlay.Wipe is { IsEmpty: true } ? null : overlay.Wipe,
-        };
-        return result == overlay ? overlay : result;
     }
 
     private static int IndexOf<T>(ImmutableArray<T> values, Func<T, bool> match)

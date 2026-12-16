@@ -23,7 +23,7 @@ public sealed class SourceMaterialRenderTests
         var fill = new FillSpec { Material = new MaterialSpec.Gradient(gradient) };
         var stroke = new StrokeSpec { Material = new MaterialSpec.Gradient(gradient), WidthPx = 4, Join = StrokeJoin.Bevel };
         var style = project.LyricStyle with { UnsungFill = fill, SungFill = fill, Stroke = stroke, Opacity = .65f };
-        project = project with { LyricStyle = style };
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(style) };
         ProjectStore.Save(project, temp.Path); var reopened = ProjectStore.Load(temp.Path); Assert.NotNull(reopened.Project);
         using SkiaRenderPipeline renderer = new();
         using var expected = renderer.Render(RenderRequest.At(ProjectSnapshot.FromProject(project), time) with { TransparentBackground = transparent });
@@ -37,7 +37,7 @@ public sealed class SourceMaterialRenderTests
     {
         var package = MixedEffectPackageFixture.Contents(); var material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink");
         var project = LeadInFixture.Create() with { Effects = new([package], []) };
-        project = project with { LyricStyle = project.LyricStyle with { UnsungFill = new() { Material = material } } };
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { UnsungFill = new() { Material = material } }) };
         var snapshot = ProjectSnapshot.FromProject(project); Assert.NotNull(snapshot.EffectInputsFingerprint);
         using SkiaRenderPipeline renderer = new();
         var error = Assert.Throws<PreparedFrameException>(() => renderer.Render(RenderRequest.At(snapshot, 13_000_000)));
@@ -50,7 +50,7 @@ public sealed class SourceMaterialRenderTests
     public async Task 纯实例重载不伪造源材质或脚本实例()
     {
         var package = MixedEffectPackageFixture.Contents(); var project = LeadInFixture.Create() with { Effects = new([package], []) };
-        project = project with { LyricStyle = project.LyricStyle with { SungFill = new() { Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink") } } };
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { SungFill = new() { Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink") } }) };
         ScriptCompiler compiler = new(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
         var compiled = await CompiledProjectEffects.CompileAsync(project.Effects, compiler);
         Assert.True(compiled.Succeeded); Assert.Empty(compiled.Effects); Assert.Empty(compiled.Packages); Assert.Null(compiled.SourceMaterials);

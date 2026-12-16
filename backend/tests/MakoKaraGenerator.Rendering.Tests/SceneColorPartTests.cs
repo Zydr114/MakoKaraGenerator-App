@@ -16,9 +16,9 @@ public sealed class SceneColorPartTests
         LyricsDocument.Create([LyricLine.Create("line", "歌", new(0, 5_000_000), TimingStatus.Edited,
             [LyricToken.Create("token", "歌", new(0, 4_000_000), TimingStatus.Edited)]) with
             { RubyAnnotations = ruby ? [RubyAnnotation.Create("ruby", "token", "か")] : [] }]),
-        lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64, Opacity = .7f,
+        styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64, Opacity = .7f,
             UnsungColor = new(0, 0, 240, 180), SungColor = new(0, 0, 255, 200),
-            Stroke = StrokeSpec.Create(new(0, 240, 0, 180), 4), Shadow = ShadowSpec.Create(new(240, 0, 0, 160), angleDegrees: 36.86989765, distancePx: 10, blurRadiusPx: 2) });
+            Stroke = StrokeSpec.Create(new(0, 240, 0, 180), 4), Shadow = ShadowSpec.Create(new(240, 0, 0, 160), angleDegrees: 36.86989765, distancePx: 10, blurRadiusPx: 2) }));
     private static SceneCaptureTarget.Line Target(SceneFrame frame) => new(new(new("line"), new(frame.Lines[0].BindingId!)));
     private static RenderRequest Request(Project project, long time = 1_000_000, int width = 640, int height = 360)
         => RenderRequest.At(ProjectSnapshot.FromProject(project), time) with { TransparentBackground = true, Target = new() { PixelWidth = width, PixelHeight = height } };
@@ -85,7 +85,7 @@ public sealed class SceneColorPartTests
     [Fact]
     public void 没有装饰或注音是合法空部件共同透明度不被吞掉()
     {
-        var project = Project(false); var request = Request(project with { LyricStyle = project.LyricStyle with { Stroke = null, Shadow = null } });
+        var project = Project(false); var request = Request(project with { StyleOverride = (project.StyleOverride ?? LyricStyleOverride.Empty) with { Stroke = null, Shadow = null } });
         using var renderer = new SkiaRenderPipeline(); var target = Target(renderer.GetSceneFrame(request.Project, request.TimeUs));
         foreach (var kind in Enum.GetValues<SceneColorPart>().Where(kind => kind != SceneColorPart.BaseFill))
         {
@@ -156,8 +156,8 @@ public sealed class SceneColorPartTests
     public void 真实渐变与alpha取色保持填充部件和生产裁切一致(SceneColorPart kind)
     {
         var project = Project(); var gradient = new GradientSpec { Stops = [new(0, new(20, 70, 230, 80)), new(1, new(220, 40, 50, 220))] };
-        project = project with { LyricStyle = project.LyricStyle with
-            { UnsungFill = project.LyricStyle.UnsungFill with { Gradient = gradient }, SungFill = project.LyricStyle.SungFill with { Gradient = gradient } } };
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with
+            { UnsungFill = project.LyricStyle.UnsungFill with { Gradient = gradient }, SungFill = project.LyricStyle.SungFill with { Gradient = gradient } }) };
         using var renderer = new SkiaRenderPipeline(); var request = Request(project); var target = Target(renderer.GetSceneFrame(request.Project, request.TimeUs));
         using var part = Part(renderer, request, target, kind); Assert.True(Alpha(Bytes(part.Surface)) > 0);
         if (kind == SceneColorPart.BaseFill)
@@ -165,8 +165,8 @@ public sealed class SceneColorPartTests
             using var reference = renderer.CaptureSceneTarget(request, target, new(false, false, false, false, SceneCaptureRegion.Fill), GraphInputSource.TargetColor, Canvas, GraphExecutionBudget.Default);
             Assert.Equal(Bytes(reference), Bytes(part.Surface));
         }
-        using var plain = Part(renderer, Request(project with { LyricStyle = project.LyricStyle with
-            { UnsungFill = project.LyricStyle.UnsungFill with { Gradient = null }, SungFill = project.LyricStyle.SungFill with { Gradient = null } } }),
+        using var plain = Part(renderer, Request(project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with
+            { UnsungFill = project.LyricStyle.UnsungFill with { Gradient = null }, SungFill = project.LyricStyle.SungFill with { Gradient = null } }) }),
             target, kind);
         Assert.False(Bytes(part.Surface).SequenceEqual(Bytes(plain.Surface)));
     }
@@ -176,7 +176,7 @@ public sealed class SceneColorPartTests
     {
         var line = LyricLine.Create("line", "office", new(0, 6_000_000), TimingStatus.Edited,
             [.. "office".Select((c, i) => LyricToken.Create("t" + i, c.ToString(), new(i * 1_000_000, (i + 1) * 1_000_000), TimingStatus.Edited))]);
-        var project = Project(false) with { Lyrics = LyricsDocument.Create([line]), LyricStyle = LyricStyle.Default with { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56 } };
+        var project = Project(false) with { Lyrics = LyricsDocument.Create([line]), StyleOverride = new() { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56 } };
         using var renderer = new SkiaRenderPipeline(); var request = Request(project, 2_500_000); var scene = renderer.GetSceneFrame(request.Project, request.TimeUs);
         using var whole = Part(renderer, request, Target(scene), SceneColorPart.BaseFill); Assert.True(Alpha(Bytes(whole.Surface)) > 100_000);
         var shared = scene.TokenGeometries.First(item => !item.BaseGeometry.CanTransformIndependently);

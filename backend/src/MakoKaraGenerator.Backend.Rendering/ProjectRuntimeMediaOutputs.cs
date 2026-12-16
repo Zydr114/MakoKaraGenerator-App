@@ -30,7 +30,7 @@ public static class ProjectRuntimeMediaOutputs
     public static MediaFeatureInput.NoMedia? TransparentNoMedia(ProjectSnapshot snapshot, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.LyricStyle, snapshot.Lyrics,
+        var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.StyleOverride, snapshot.Lyrics,
             snapshot.LyricPresentation, snapshot.PresetApplications, token);
         return plan.Dependencies.IsEmpty ? null : MediaFeatureInput.CreateNoMedia(
             MediaInputContext.Create(AnalyticProfile, FileMapping(snapshot, MediaOutputMode.Transparent),

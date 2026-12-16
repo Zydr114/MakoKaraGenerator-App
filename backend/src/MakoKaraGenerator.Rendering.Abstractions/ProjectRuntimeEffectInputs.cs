@@ -24,7 +24,7 @@ public static class ProjectRuntimeEffectInputs
             bool orphanOnly = Sources.GetValue(snapshot, static source => new(
                 !source.Effects.Instances.Any(instance => instance.Enabled)
                 && source.PresetApplications.Items.Any(item => !PresetApplicationTargets.Exists(source.Lyrics, source.LyricPresentation, item.Target))
-                && SourceMaterialCatalog.CollectForRuntime(source.LyricStyle, source.Lyrics, source.LyricPresentation, source.PresetApplications).IsEmpty)).OrphanOnly;
+                && SourceMaterialCatalog.CollectForRuntime(source.StyleOverride, source.Lyrics, source.LyricPresentation, source.PresetApplications).IsEmpty)).OrphanOnly;
             return orphanOnly ? null : snapshot.EffectInputsFingerprint;
         }
         MediaFeatureInputValidator.Validate(input);

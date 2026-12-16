@@ -58,6 +58,9 @@ import {
   type BackendDiagnostic,
   type Micros,
   type OpenProjectInput,
+  type PerformersReadModel,
+  type StyleExpressionEvaluateRequest,
+  type StyleExpressionEvaluateResponse,
   type PreviewAlphaMode,
   type PreviewDiagnosticsPage,
   type PreviewFrameAcceptedResponse,
@@ -81,6 +84,8 @@ import {
   type ProjectSessionSummary,
   type ProjectSettings,
   type ProjectPresetApplicationsResponse,
+  type ProjectPresetApplicationRecipesResponse,
+  type ProjectPresetApplicationSnapshotResponse,
   type ProjectGeometryReferenceResponse,
   type ProjectLineLocalTransformResponse,
   type ProjectLinePresentationResponse,
@@ -735,14 +740,19 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       }
     },
 
-    /** 一个目标的四层静态样式（只读）；不含模板分配，不是最终帧外观。 */
-    style: async (projectSessionId: string, target: StyleTarget, expectedRevision: Revision): Promise<ProjectStyleResponse> => {
+    /** 读取目标本层覆写与静态继承。 */
+    style: async (projectSessionId: string, target: StyleTarget, expectedRevision: Revision, signal?: AbortSignal): Promise<ProjectStyleResponse> => {
       const { data } = await this.send<ProjectStyleResponse>({
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/style`,
-        query: { expectedRevision, ...target },
+        query: target.kind === 'clip'
+          ? { expectedRevision, targetKind: target.kind, branchId: target.branchId, clipId: target.clipId }
+          : target.kind === 'node'
+            ? { expectedRevision, targetKind: target.kind, nodeId: target.nodeId }
+            : { expectedRevision, ...target },
         auth: 'access',
         label: 'projects.style',
+        ...(signal ? { signal } : {}),
       });
       this.queue.observeRevision(projectSessionId, data.projectRevision);
       return data;
@@ -761,17 +771,53 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       return data;
     },
 
-    /**
-     * 一行或一个文字的最终静态样式与 21 个属性的来源（规范 §17.6）：叠加各层覆盖与模板分配，
-     * 不运行动画、脚本和字体测量。clipId／nodeId 只核对归属。
-     */
-    resolvedStyle: async (projectSessionId: string, expectedRevision: Revision, query: ResolvedStyleQuery): Promise<ProjectResolvedStyleResponse> => {
+    presetApplicationSnapshot: async (projectSessionId: string, applicationId: string, expectedRevision: Revision): Promise<ProjectPresetApplicationSnapshotResponse> => {
+      const { data } = await this.send<ProjectPresetApplicationSnapshotResponse>({
+        method: 'GET',
+        path: `/api/v1/project-sessions/${enc(projectSessionId)}/preset-applications/${enc(applicationId)}/snapshot`,
+        query: { expectedRevision },
+        auth: 'access',
+        label: 'projects.presetApplicationSnapshot',
+      });
+      this.queue.observeRevision(projectSessionId, data.projectRevision);
+      return data;
+    },
+
+    presetApplicationRecipes: async (projectSessionId: string, applicationId: string, expectedRevision: Revision): Promise<ProjectPresetApplicationRecipesResponse> => {
+      const { data } = await this.send<ProjectPresetApplicationRecipesResponse>({
+        method: 'GET',
+        path: `/api/v1/project-sessions/${enc(projectSessionId)}/preset-applications/${enc(applicationId)}/recipes`,
+        query: { expectedRevision },
+        auth: 'access',
+        label: 'projects.presetApplicationRecipes',
+      });
+      this.queue.observeRevision(projectSessionId, data.projectRevision);
+      return data;
+    },
+
+    /** 精确读取当前修订的演唱者表。 */
+    performers: async (projectSessionId: string, expectedRevision: Revision, signal?: AbortSignal): Promise<PerformersReadModel> => {
+      const { data } = await this.send<PerformersReadModel>({
+        method: 'GET',
+        path: `/api/v1/project-sessions/${enc(projectSessionId)}/performers`,
+        query: { expectedRevision },
+        auth: 'access',
+        label: 'projects.performers',
+        ...(signal ? { signal } : {}),
+      });
+      this.queue.observeRevision(projectSessionId, expectedRevision);
+      return data;
+    },
+
+    /** 目标的静态样式与逐属性来源，包含模板和本层覆写。 */
+    resolvedStyle: async (projectSessionId: string, expectedRevision: Revision, query: ResolvedStyleQuery, signal?: AbortSignal): Promise<ProjectResolvedStyleResponse> => {
       const { data } = await this.send<ProjectResolvedStyleResponse>({
         method: 'GET',
         path: `/api/v1/project-sessions/${enc(projectSessionId)}/resolved-style`,
         query: { expectedRevision, ...query },
         auth: 'access',
         label: 'projects.resolvedStyle',
+        ...(signal ? { signal } : {}),
       });
       this.queue.observeRevision(projectSessionId, data.projectRevision);
       return data;
@@ -1038,6 +1084,20 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       ),
 
     knownRevision: (projectSessionId: string): Revision | undefined => this.queue.knownRevision(projectSessionId),
+  };
+
+  readonly styleExpressions = {
+    evaluate: async (input: StyleExpressionEvaluateRequest, signal?: AbortSignal): Promise<StyleExpressionEvaluateResponse> => {
+      const { data } = await this.send<StyleExpressionEvaluateResponse>({
+        method: 'POST',
+        path: '/api/v1/style-expressions/evaluate',
+        json: input,
+        auth: 'access',
+        label: 'styleExpressions.evaluate',
+        ...(signal ? { signal } : {}),
+      });
+      return data;
+    },
   };
 
   // ── 目录授权 ───────────────────────────────────────────

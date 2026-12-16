@@ -253,8 +253,8 @@ public sealed class V2ParticlePackageTests
             if (distant) { rows.Add(Row("minute", 180_000_000, 182_000_000)); rows.Add(Row("far", 600_000_000, 602_000_000)); }
         }
         var project = Project.Create("M08 real particle packages", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 603_000_000),
-            LyricsDocument.Create(rows), lyricStyle: LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 40,
-                SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null });
+            LyricsDocument.Create(rows), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 40,
+                SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Stroke = null, Shadow = null, Glow = null }));
         return ProjectSnapshot.FromProject(project with { Effects = new(packages, instances) });
     }
     private static LyricLine Row(string id, long start, long end)

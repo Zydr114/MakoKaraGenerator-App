@@ -18,6 +18,17 @@ public sealed class StrokeLayers : IReadOnlyList<StrokeSpec>, IEquatable<StrokeL
     /// <summary>每一态最多的描边层数。</summary>
     public const int MaxCount = 4;
 
+    /// <summary>描边列表是否包含待求值材质。</summary>
+    public bool ContainsExpressions
+    {
+        get
+        {
+            foreach (var layer in _items)
+                if (layer.ContainsExpressions) return true;
+            return false;
+        }
+    }
+
     private readonly ImmutableArray<StrokeSpec> _items;
 
     private StrokeLayers(ImmutableArray<StrokeSpec> items) => _items = items;

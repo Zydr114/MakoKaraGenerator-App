@@ -24,7 +24,7 @@ public sealed partial class WipeFeatherRenderingTests
     private static Project WipeProject(WipeSpec wipe, bool ruby)
     {
         var project = Project(0, [("█", WipeTime)], ruby: ruby ? RubyAnnotation.Create("ruby", "t0", "ab") : null);
-        return project with { LyricStyle = project.LyricStyle with { Wipe = wipe } };
+        return project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { Wipe = wipe }) };
     }
 
     /// <summary>元素族或底字上写入给定样式更新的准备帧。</summary>

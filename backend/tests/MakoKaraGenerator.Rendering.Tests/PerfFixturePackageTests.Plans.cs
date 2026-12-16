@@ -86,7 +86,7 @@ public sealed class PerfFixturePackagePlansTests : PerfFixturePackageTestBase
                 Glow = new GlowSpec { SpreadPx = 3, BlurRadiusPx = 5, Color = new RgbaColor(255, 220, 0, 180) },
             };
         var material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "constant", EffectParameterOverrides.Parse("{}"));
-        project = project with { LyricStyle = style with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } } };
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(style with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } }) };
         var compiled = await Compile(project);
         var snapshot = ProjectSnapshot.FromProject(project);
         await using var session = await compiled.CreateFactory(static () => new SkiaSceneGeometry()).CreateAsync(snapshot);

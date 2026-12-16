@@ -20,9 +20,9 @@ public sealed class SceneCaptureTests
              LyricToken.Create("c", "歌", new(2_000_000, 3_000_000), TimingStatus.Edited)]) with
         { RubyAnnotations = [RubyAnnotation.Create("ruby-a", "a", "か"), RubyAnnotation.Create("ruby-b", "b", "し")] };
         return Project.Create("production capture", Composition.Create(640, 360, Core.Time.FrameRate.Fps30, outputDurationUs: 5_000_000),
-            LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64,
+            LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64,
                 UnsungColor = new(240, 240, 255, 170), SungColor = new(255, 90, 20, 200), Opacity = .65f,
-                Stroke = StrokeSpec.Create(new(40, 150, 255, 180), 4), Shadow = ShadowSpec.Create(new(120, 20, 20, 110), blurRadiusPx: 3) });
+                Stroke = StrokeSpec.Create(new(40, 150, 255, 180), 4), Shadow = ShadowSpec.Create(new(120, 20, 20, 110), blurRadiusPx: 3) }));
     }
     private static SceneCaptureTarget.Line Line(SceneFrame frame)
         => new(new(new(frame.Lines[0].Frame.Line!.Id), new(frame.Lines[0].BindingId!)));
@@ -82,12 +82,12 @@ public sealed class SceneCaptureTests
             [LyricToken.Create("a", "歌", new(500_000, 3_000_000), TimingStatus.Edited)])]) };
         var transparent = project.LyricStyle with { UnsungColor = RgbaColor.Transparent, SungColor = RgbaColor.Transparent,
             Opacity = 0, Stroke = StrokeSpec.Create(RgbaColor.Transparent, 4) };
-        using SkiaRenderPipeline pipeline = new(); var snapshot = ProjectSnapshot.FromProject(project with { LyricStyle = transparent });
+        using SkiaRenderPipeline pipeline = new(); var snapshot = ProjectSnapshot.FromProject(project with { StyleOverride = LyricStyleOverride.FromStyle(transparent) });
         var request = RenderRequest.At(snapshot, 1_000_000) with { TransparentBackground = true }; var target = Line(pipeline.GetSceneFrame(snapshot, request.TimeUs));
         using var color = Capture(pipeline, request, target); Assert.Equal(0, Alpha(Bytes(color)));
         using var glyph = Capture(pipeline, request, target, GraphInputSource.GlyphCoverage);
         using var stroke = Capture(pipeline, request, target, GraphInputSource.StrokeCoverage);
-        using var opaque = Capture(pipeline, request with { Project = snapshot with { LyricStyle = transparent with { Opacity = 1, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White } } }, target, GraphInputSource.GlyphCoverage);
+        using var opaque = Capture(pipeline, request with { Project = snapshot with { StyleOverride = LyricStyleOverride.FromStyle(transparent with { Opacity = 1, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White }) } }, target, GraphInputSource.GlyphCoverage);
         Assert.Equal(Bytes(opaque), Bytes(glyph)); Assert.True(Alpha(Bytes(stroke)) > 100_000);
         byte[] fill = Bytes(glyph), outline = Bytes(stroke); int inside = 0, outside = 0;
         for (int i = 3; i < fill.Length; i += 4)
@@ -113,7 +113,7 @@ public sealed class SceneCaptureTests
     [Fact]
     public void 独立族仅画固定自身字形可选择注音不会绘制相邻元素()
     {
-        var project = Single(); var snapshot = ProjectSnapshot.FromProject(project with { LyricStyle = project.LyricStyle with { Stroke = null, Shadow = null } });
+        var project = Single(); var snapshot = ProjectSnapshot.FromProject(project with { StyleOverride = (project.StyleOverride ?? LyricStyleOverride.Empty) with { Stroke = null, Shadow = null } });
         using SkiaRenderPipeline pipeline = new(); var request = RenderRequest.At(snapshot, 1_000_000) with { TransparentBackground = true };
         var scene = pipeline.GetSceneFrame(snapshot, request.TimeUs); var target = new SceneCaptureTarget.Token(scene.TokenGeometries[0].WithRuby);
         using var withRuby = Capture(pipeline, request, target, GraphInputSource.GlyphCoverage);
@@ -161,8 +161,7 @@ public sealed class SceneCaptureTests
     {
         var project = Single(); var line = LyricLine.Create("row", "歌歌", new(0, 5_000_000), TimingStatus.Edited,
             [LyricToken.Create("a", "歌", new(0, 2_000_000), TimingStatus.Edited), LyricToken.Create("b", "歌", new(2_000_000, 4_000_000), TimingStatus.Edited)]);
-        var snapshot = ProjectSnapshot.FromProject(project with { Lyrics = LyricsDocument.Create([line]), LyricStyle = project.LyricStyle with
-            { UnsungColor = RgbaColor.White, SungColor = RgbaColor.White, Opacity = 1, Stroke = null, Shadow = null } });
+        var snapshot = ProjectSnapshot.FromProject(project with { Lyrics = LyricsDocument.Create([line]), StyleOverride = (project.StyleOverride ?? LyricStyleOverride.Empty) with { UnsungColor = RgbaColor.White, SungColor = RgbaColor.White, Opacity = 1, Stroke = null, Shadow = null } });
         using SkiaRenderPipeline pipeline = new(); var scene = pipeline.GetSceneFrame(snapshot, 1_000_000);
         var a = scene.TokenGeometries[0]; var b = scene.TokenGeometries[1];
         var prepared = new PreparedRenderFrame(snapshot, scene.TimeUs, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition), scene,
@@ -190,7 +189,7 @@ public sealed class SceneCaptureTests
     {
         var line = LyricLine.Create("row", "office", new(0, 6_000_000), TimingStatus.Edited,
             [.. "office".Select((c, i) => LyricToken.Create("t" + i, c.ToString(), new(i * 1_000_000, (i + 1) * 1_000_000), TimingStatus.Edited))]);
-        var snapshot = ProjectSnapshot.FromProject(Single() with { Lyrics = LyricsDocument.Create([line]), LyricStyle = LyricStyle.Default with { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56 } });
+        var snapshot = ProjectSnapshot.FromProject(Single() with { Lyrics = LyricsDocument.Create([line]), StyleOverride = new() { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56 } });
         using SkiaRenderPipeline pipeline = new(); var scene = pipeline.GetSceneFrame(snapshot, 2_500_000); var request = RenderRequest.At(snapshot, scene.TimeUs);
         using var whole = Capture(pipeline, request, Line(scene)); Assert.True(Alpha(Bytes(whole)) > 100_000);
         var shared = scene.TokenGeometries.First(item => !item.BaseGeometry.CanTransformIndependently);
@@ -204,7 +203,7 @@ public sealed class SceneCaptureTests
             [.. "office".Select((c, i) => LyricToken.Create("t" + i, c.ToString(), new(i * 1_000_000, (i + 1) * 1_000_000), TimingStatus.Edited))]);
         line = line with { Tokens = line.Tokens.SetItem(1, line.Tokens[1] with { StyleOverride = new() { Stroke = StrokeSpec.Create(RgbaColor.White, 100f) } }) };
         var snapshot = ProjectSnapshot.FromProject(Single() with { Lyrics = LyricsDocument.Create([line]),
-            LyricStyle = LyricStyle.Default with { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56, Stroke = null, Shadow = null } });
+            StyleOverride = new() { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56, Stroke = null, Shadow = null } });
         using SkiaRenderPipeline pipeline = new(); var scene = pipeline.GetSceneFrame(snapshot, 500_000);
         var request = RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true };
         using var original = pipeline.Render(request); using var color = Capture(pipeline, request, Line(scene));

@@ -88,10 +88,10 @@ internal static class TestFonts
     internal static string LigatureLatinAndArabic { get; } = OperatingSystem.IsWindows() ? "Calibri" : "DejaVu Sans";
 
     internal static Project WithCjkFont(Project project) =>
-        project with { LyricStyle = project.LyricStyle with { FontFamilyName = Cjk } };
+        project with { StyleOverride = (project.StyleOverride ?? LyricStyleOverride.Empty) with { FontFamilyName = Cjk } };
 
     internal static ProjectSnapshot WithCjkFont(ProjectSnapshot snapshot) =>
-        snapshot with { LyricStyle = snapshot.LyricStyle with { FontFamilyName = Cjk } };
+        snapshot with { StyleOverride = (snapshot.StyleOverride ?? LyricStyleOverride.Empty) with { FontFamilyName = Cjk } };
 
     private static string ResolveLigatureFfi()
     {

@@ -203,8 +203,8 @@ public sealed class V2ParticleRuntimeTests
         if (otherLine) lines.Add(LyricLine.Create("other-line", "C", new(200_000, 300_000), TimingStatus.Edited,
             [LyricToken.Create("other-word", "C", new(200_000, 300_000), TimingStatus.Edited)]));
         var project = Project.Create("M08 runtime", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 1_000_000),
-            LyricsDocument.Create(lines), lyricStyle: LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 56,
-                Stroke = null, Shadow = null, Glow = null });
+            LyricsDocument.Create(lines), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 56,
+                Stroke = null, Shadow = null, Glow = null }));
         return ProjectSnapshot.FromProject(project) with { EffectInputsFingerprint = Fingerprint };
     }
 }

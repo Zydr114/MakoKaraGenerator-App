@@ -34,7 +34,7 @@ public sealed class UnifiedProjectClosureTests
         var analysis = new AudioAnalysisRevision(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(audio))), new string('a', 64), 961,
             [new(0, .1, .2, null, 0), new(20_000, .2, .3, .4, .5)]);
         var project = Project.Create("统一闭包", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 1_000_000), lyrics,
-            lyricStyle: style, audioPath: audio,
+            styleOverride: LyricStyleOverride.FromStyle(style), audioPath: audio,
             background: BackgroundSource.ForVideo(background, BackgroundFit.Cover, BackgroundPlaybackMode.FreezeLastFrame)) with
         {
             Effects = new([package], []),
@@ -86,7 +86,7 @@ public sealed class UnifiedProjectClosureTests
         File.WriteAllText(Path.Combine(packagePath, "unexpected"), "occupied");
         var material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink", EffectParameterOverrides.Empty);
         var next = Project.Create("新入口", audioPath: audio, background: BackgroundSource.ForVideo(background),
-            lyricStyle: LyricStyle.Default with { UnsungFill = new FillSpec { Material = material } }) with
+            styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { UnsungFill = new FillSpec { Material = material } })) with
         {
             Effects = new([package], []),
         };

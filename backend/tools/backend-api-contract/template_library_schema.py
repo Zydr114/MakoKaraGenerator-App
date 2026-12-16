@@ -32,10 +32,11 @@ def add_canonical_style(schemas):
     complete static definition.
     """
     before = copy.deepcopy(schemas)
-    static_material = {'oneOf': [ref('SolidStyleMaterialDto'), ref('GradientStyleMaterialDto')]}
-    schemas['TemplateLibraryStaticMaterial'] = static_material
     for suffix in ('', 'Input'):
-        material = ref('StyleMaterialDtoInput') if suffix else ref('TemplateLibraryStaticMaterial')
+        material_name = 'TemplateLibraryStaticMaterial' + suffix
+        schemas[material_name] = {'oneOf': [ref(name + suffix) for name in
+            ('SolidStyleMaterialDto', 'GradientStyleMaterialDto', 'ExpressionStyleMaterialDto')]}
+        material = ref(material_name)
         source = copy.deepcopy(schemas['CanonicalStyleDto'])
         typography = copy.deepcopy(schemas['StyleTypographyDto'])
         stroke = copy.deepcopy(schemas['StyleStrokeDto' + suffix])

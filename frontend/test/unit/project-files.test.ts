@@ -16,6 +16,7 @@ const created: ProjectSessionSummary = {
   projectRevision: revision('1'),
   audioAssetId: '',
   lyricsLineCount: 0,
+  performerCount: 0,
   isDirty: true,
   canUndo: false,
   canRedo: false,

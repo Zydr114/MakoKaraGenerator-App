@@ -21,8 +21,26 @@ public sealed record PresetEffectIdentity
     public string InstanceId { get; }
     /// <summary>应用建立的种子；更新同配方时保留。</summary>
     public ulong Seed { get; }
-    /// <summary>独立于整个预设启停的实例状态。</summary>
+    /// <summary>持久化的配方默认启停。投影以当前快照与配方覆写为准。</summary>
     public bool Enabled { get; init; }
+}
+
+/// <summary>工程内对一条配方的独立微调，未指定的项继承固定快照。</summary>
+public sealed record PresetRecipeOverride
+{
+    /// <summary>空参数对象等价于未覆写。</summary>
+    public PresetRecipeOverride(bool? enabled = null, EffectParameterOverrides? parameters = null)
+    {
+        Enabled = enabled;
+        Parameters = EffectParameterOverrides.Empty.Equals(parameters) ? null : parameters;
+    }
+
+    /// <summary>覆盖实例启停状态。</summary>
+    public bool? Enabled { get; }
+    /// <summary>按参数名替换的值。</summary>
+    public EffectParameterOverrides? Parameters { get; }
+    /// <summary>是否完全继承。</summary>
+    public bool IsEmpty => Enabled is null && Parameters is null;
 }
 
 /// <summary>某个具体对象唯一的直接组合预设；快照与闭包不随库更新。</summary>
@@ -30,7 +48,8 @@ public sealed record PresetApplication
 {
     /// <summary>建立严格结构；对象存在性由事务与诊断检查，不阻止保存失效引用。</summary>
     public PresetApplication(string id, ProjectEffectBinding target, StyleTemplate snapshot,
-        IEnumerable<PresetEffectIdentity>? identities = null, IReadOnlyDictionary<string, string>? branchInputs = null, bool enabled = true)
+        IEnumerable<PresetEffectIdentity>? identities = null, IReadOnlyDictionary<string, string>? branchInputs = null, bool enabled = true,
+        IReadOnlyDictionary<string, PresetRecipeOverride>? recipeOverrides = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id); ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(snapshot);
         _ = PresetApplications.ObjectKey(target);
@@ -44,6 +63,15 @@ public sealed record PresetApplication
         if (inputs.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value))
             || !snapshot.EffectRecipes.Where(r => r.ReadScope == ScriptReadScope.BranchInput).Select(r => r.BranchInput!).ToHashSet(StringComparer.Ordinal).SetEquals(inputs.Keys))
             throw new ArgumentException("应用必须恰好映射快照声明的具名分支输入。", nameof(branchInputs));
+        var overrides = ImmutableSortedDictionary.CreateBuilder<string, PresetRecipeOverride>(StringComparer.Ordinal);
+        if (recipeOverrides is not null)
+            foreach (var (recipeId, value) in recipeOverrides)
+            {
+                if (value is null || !snapshot.EffectRecipes.Any(recipe => recipe.RecipeId == recipeId))
+                    throw new ArgumentException("配方覆写必须对应快照中的配方。", nameof(recipeOverrides));
+                if (!value.IsEmpty) overrides.Add(recipeId, value);
+            }
+        RecipeOverrides = overrides.ToImmutable();
         ImmutableArray<PresetEffectIdentity> members = identities is null ? [] : [.. identities];
         if (members.Any(member => member is null) || members.Select(member => member.InstanceId).Distinct(StringComparer.Ordinal).Count() != members.Length
             || members.Select(member => (member.RecipeId, member.Binding)).Distinct().Count() != members.Length)
@@ -55,14 +83,13 @@ public sealed record PresetApplication
             if ((recipe.Target == TemplateEffectTarget.Application || scope) && !member.Binding.Equals(target)
                 || recipe.Target != TemplateEffectTarget.Application && !scope && member.Binding.Ids.Length != 1)
                 throw new ArgumentException("配方绑定必须符合应用范围或单个相对成员。", nameof(identities));
-            _ = recipe.ToConfiguration(snapshot.Packages.Single(p => p.PackageId == recipe.PackageId && p.Revision == recipe.Revision))
-                .CreateInstance(member.InstanceId, member.Binding, member.Seed, inputs);
         }
         if (snapshot.EffectRecipes.Any(recipe => !members.Any(m => m.RecipeId == recipe.RecipeId)
             || (recipe.Target == TemplateEffectTarget.Application || target.Kind is ProjectEffectBindingKind.Project or ProjectEffectBindingKind.Branch or ProjectEffectBindingKind.Node)
                 && members.Count(m => m.RecipeId == recipe.RecipeId) != 1))
             throw new ArgumentException("每个配方必须有实际成员；应用范围配方必须保留恰好一个实例。", nameof(identities));
         Id = id; Target = target; Snapshot = snapshot; Identities = members; BranchInputs = inputs; Enabled = enabled;
+        _ = ProjectInstances();
     }
 
     /// <summary>稳定应用身份。</summary>
@@ -75,8 +102,14 @@ public sealed record PresetApplication
     public ImmutableArray<PresetEffectIdentity> Identities { get; }
     /// <summary>相对输入名到实际歌词分支ID的映射。</summary>
     public ImmutableSortedDictionary<string, string> BranchInputs { get; }
+    /// <summary>按配方身份排序的非空工程覆写。</summary>
+    public ImmutableSortedDictionary<string, PresetRecipeOverride> RecipeOverrides { get; }
     /// <summary>整个应用是否生效。</summary>
     public bool Enabled { get; init; }
+
+    /// <summary>整个应用、配方覆写和快照默认共同决定配方是否运行。</summary>
+    public bool IsRecipeEnabled(TemplateEffectRecipe recipe) =>
+        Enabled && (RecipeOverrides.GetValueOrDefault(recipe.RecipeId)?.Enabled ?? recipe.Enabled);
 
     /// <summary>按配方顺序投影实例；不读取外部库，不重建身份或种子。</summary>
     public ImmutableArray<ProjectEffectInstance> ProjectInstances()
@@ -84,10 +117,13 @@ public sealed record PresetApplication
         List<ProjectEffectInstance> values = [];
         foreach (var recipe in Snapshot.EffectRecipes)
         {
-            var configuration = recipe.ToConfiguration(Snapshot.Packages.Single(p => p.PackageId == recipe.PackageId && p.Revision == recipe.Revision));
+            var overlay = RecipeOverrides.GetValueOrDefault(recipe.RecipeId);
+            var package = Snapshot.Packages.Single(p => p.PackageId == recipe.PackageId && p.Revision == recipe.Revision);
+            var configuration = recipe.ToConfiguration(package, overlay?.Parameters);
+            bool enabled = IsRecipeEnabled(recipe);
             foreach (var identity in Identities.Where(member => member.RecipeId == recipe.RecipeId))
                 values.Add(configuration.CreateInstance(identity.InstanceId, identity.Binding, identity.Seed, BranchInputs)
-                    with { Enabled = Enabled && identity.Enabled, Seed = identity.Seed });
+                    with { Enabled = enabled, Seed = identity.Seed });
         }
         return [.. values];
     }
@@ -95,13 +131,14 @@ public sealed record PresetApplication
     /// <summary>固定内容相等，重复应用不制造历史。</summary>
     public bool Equals(PresetApplication? other) => other is not null && Id == other.Id && Target.Equals(other.Target)
         && Snapshot.Equals(other.Snapshot) && Enabled == other.Enabled && Identities.SequenceEqual(other.Identities)
-        && BranchInputs.SequenceEqual(other.BranchInputs);
+        && BranchInputs.SequenceEqual(other.BranchInputs) && RecipeOverrides.SequenceEqual(other.RecipeOverrides);
     /// <inheritdoc/>
     public override int GetHashCode()
     {
         HashCode hash = new(); hash.Add(Id); hash.Add(Target); hash.Add(Snapshot); hash.Add(Enabled);
         foreach (var identity in Identities) hash.Add(identity);
         foreach (var pair in BranchInputs) { hash.Add(pair.Key); hash.Add(pair.Value); }
+        foreach (var pair in RecipeOverrides) { hash.Add(pair.Key); hash.Add(pair.Value); }
         return hash.ToHashCode();
     }
 }

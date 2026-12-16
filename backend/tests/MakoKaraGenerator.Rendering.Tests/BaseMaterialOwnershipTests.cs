@@ -53,7 +53,7 @@ public sealed class BaseMaterialOwnershipTests
                 if (!uniform)
                 {
                     Assert.Equal(original, basic.Owner); Assert.Equal(parent.Material, basic.Material);
-                    Assert.StartsWith("lyricStyle.", original.Reference.Path);
+                    Assert.StartsWith("styleOverride.", original.Reference.Path);
                 }
                 else
                 {

@@ -45,8 +45,7 @@ public sealed class GroupAffineExportTests
     });
     private static Project Project() => Core.Projects.Project.Create("组仿射成片", Composition.Create(320, 180, FrameRate.Fps30, outputDurationUs: 700_000),
         LyricsDocument.Create([LyricLine.Create("line", "歌词", new(0, 700_000), TimingStatus.Edited,
-            [LyricToken.Create("token", "歌词", new(0, 700_000), TimingStatus.Edited)])]), lyricStyle: LyricStyle.Default with
-        { FontSizePx = 40, SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Opacity = .7f, Stroke = null, Shadow = null });
+            [LyricToken.Create("token", "歌词", new(0, 700_000), TimingStatus.Edited)])]), styleOverride: new() { FontSizePx = 40, SungColor = RgbaColor.White, UnsungColor = RgbaColor.White, Opacity = .7f, Stroke = null, Shadow = null });
     private static async Task<IEvaluatedFrameSource> Source(ProjectSnapshot snapshot, bool fail = false)
     {
         string root = snapshot.LyricPresentation.FindProgram("primary")!.RootContainerId;

@@ -118,9 +118,9 @@ public sealed class PreparedStyleFrameTests
             [LyricToken.Create("word", "歌", new(1_000_000, 3_000_000), TimingStatus.Edited)]) with
             { RubyAnnotations = [RubyAnnotation.Create("ruby", "word", "か")] };
         return Project.Create("style family", Composition.Create(640, 360, Core.Time.FrameRate.Fps30, outputDurationUs: 5_000_000), LyricsDocument.Create([line]),
-            lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64,
+            styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64,
                 UnsungColor = new(240, 240, 255, 190), SungColor = new(255, 90, 20, 190), Opacity = .65f,
-                Stroke = StrokeSpec.Create(new(40, 150, 255, 170), 3), Shadow = ShadowSpec.Create(new(120, 20, 20, 110), blurRadiusPx: 3) });
+                Stroke = StrokeSpec.Create(new(40, 150, 255, 170), 3), Shadow = ShadowSpec.Create(new(120, 20, 20, 110), blurRadiusPx: 3) }));
     }
     private static LyricStyle Expected(LyricStyle source, string mode)
     {
@@ -165,10 +165,10 @@ public sealed class PreparedStyleFrameTests
         Assert.Equal(Expected(snapshot.LyricStyle, mode), prepared.GetTokenStyle(effect.Target));
         Assert.Equal(prepared.Scene.TokenGeometries.ToArray(), prepared.FinalGeometry.ToArray());
         using SkiaRenderPipeline renderer = new();
-        using var expected = renderer.Render(RenderRequest.At(snapshot with { EffectInputsFingerprint = null, LyricStyle = Expected(snapshot.LyricStyle, mode) }, time) with { TransparentBackground = true });
+        using var expected = renderer.Render(RenderRequest.At(snapshot with { EffectInputsFingerprint = null, StyleOverride = LyricStyleOverride.FromStyle(Expected(snapshot.LyricStyle, mode)) }, time) with { TransparentBackground = true });
         using var actual = renderer.Render(RenderRequest.At(snapshot, time) with { PreparedFrame = prepared, TransparentBackground = true });
         Assert.Equal(expected.PixelMemory.ToArray(), actual.PixelMemory.ToArray());
-        Assert.Same(project.LyricStyle, snapshot.LyricStyle);
+        Assert.Same(project.StyleOverride, snapshot.StyleOverride);
     }
     [Fact]
     public async Task 多实例读静态基线而后项Set可还原前项颜色且alpha系数最终合并()
@@ -190,7 +190,7 @@ public sealed class PreparedStyleFrameTests
         Assert.Equal(.25, Assert.Single(alpha.TokenStyles).Update.OpacityFactor);
         using var alphaActual = renderer.Render(RenderRequest.At(snapshot, alpha.TimeUs) with { PreparedFrame = alpha, TransparentBackground = true });
         using var alphaExpected = renderer.Render(RenderRequest.At(snapshot with { EffectInputsFingerprint = null,
-            LyricStyle = snapshot.LyricStyle with { Opacity = snapshot.LyricStyle.Opacity * .25f } }, alpha.TimeUs) with { TransparentBackground = true });
+            StyleOverride = (snapshot.StyleOverride ?? LyricStyleOverride.Empty) with { Opacity = snapshot.LyricStyle.Opacity * .25f } }, alpha.TimeUs) with { TransparentBackground = true });
         Assert.Equal(alphaExpected.PixelMemory.ToArray(), alphaActual.PixelMemory.ToArray());
     }
     [Theory]
@@ -221,7 +221,7 @@ public sealed class PreparedStyleFrameTests
         var equivalent = final.BaseGeometry.BaseWorldMatrix.Compose(localInverse);
         var placement = ScenePlacement.Create(new(equivalent.Tx / snapshot.Composition.CanvasWidth, equivalent.Ty / snapshot.Composition.CanvasHeight),
             ScenePlacementAnchor.TopLeft, Math.Atan2(equivalent.B, equivalent.A) * 180 / Math.PI, Math.Sqrt(equivalent.A * equivalent.A + equivalent.B * equivalent.B));
-        var expectedSnapshot = snapshot with { EffectInputsFingerprint = null, LyricStyle = Expected(snapshot.LyricStyle, "rgba"),
+        var expectedSnapshot = snapshot with { EffectInputsFingerprint = null, StyleOverride = LyricStyleOverride.FromStyle(Expected(snapshot.LyricStyle, "rgba")),
             LyricPresentation = project.LyricPresentation with { Nodes = project.LyricPresentation.Nodes.Replace(root, root with { Placement = placement }) } };
         using SkiaRenderPipeline renderer = new();
         using var expected = renderer.Render(RenderRequest.At(expectedSnapshot, prepared.TimeUs) with { TransparentBackground = true });
@@ -253,7 +253,7 @@ public sealed class PreparedStyleFrameTests
         var project = Single(); var gradient = GradientSpec.Create([new(0, RgbaColor.White), new(1, RgbaColor.Black)], coordinateSpace: GradientCoordinateSpace.Glyph,
             colorSpace: GradientColorSpace.Oklch);
         var style = project.LyricStyle with { SungFill = new() { Color = new(20, 40, 80, 120), Gradient = gradient } };
-        var snapshot = ProjectSnapshot.FromProject(project with { LyricStyle = style }) with { EffectInputsFingerprint = Fingerprint };
+        var snapshot = ProjectSnapshot.FromProject(project with { StyleOverride = LyricStyleOverride.FromStyle(style) }) with { EffectInputsFingerprint = Fingerprint };
         Assert.Same(style, StaticStyleProjection.Apply(style, new()));
         var view = StaticStyleProjection.View(style);
         Assert.Equal(Fx.GradientCoordinateSpace.Glyph, ((Fx.MaterialValue.GradientMaterial)view.Sung.Fill).Value.CoordinateSpace);
@@ -272,7 +272,7 @@ public sealed class PreparedStyleFrameTests
         var line = LyricLine.Create("row", "office", new(0, 6_000_000), TimingStatus.Edited,
             [.. "office".Select((character, index) => LyricToken.Create("t" + index, character.ToString(), new(index * 1_000_000, (index + 1) * 1_000_000), TimingStatus.Edited))]);
         var snapshot = ProjectSnapshot.FromProject(Project.Create("ligature", Composition.Create(640, 360, Core.Time.FrameRate.Fps30, outputDurationUs: 6_000_000),
-            LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56 })) with { EffectInputsFingerprint = Fingerprint };
+            LyricsDocument.Create([line]), styleOverride: new() { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56 })) with { EffectInputsFingerprint = Fingerprint };
         await using var noOp = await (await Factory(["noop"])).CreateAsync(snapshot);
         var prepared = await noOp.PrepareAsync(1_500_000, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
         Assert.Empty(prepared.TokenStyles);
@@ -290,7 +290,7 @@ public sealed class PreparedStyleFrameTests
         var root = tree.FindNode(tree.FindProgram("primary")!.RootContainerId)!;
         tree = tree with { Nodes = tree.Nodes.Replace(root, root with { Placement = ScenePlacement.Create(new(.54, .43), rotationDegrees: 17, scale: .9) }),
             LineOverrides = tree.LineOverrides.Add(new() { BranchId = "primary", LineId = "first", LocalTransform = new() { OffsetXRatio = .02, OffsetYRatio = -.03, RotationDegrees = 9, Scale = .85 } }) };
-        var snapshot = ProjectSnapshot.FromProject(project with { LyricPresentation = tree, LyricStyle = project.LyricStyle with { SungColor = new(80, 130, 220) } }) with { EffectInputsFingerprint = Fingerprint };
+        var snapshot = ProjectSnapshot.FromProject(project with { LyricPresentation = tree, StyleOverride = (project.StyleOverride ?? LyricStyleOverride.Empty) with { SungColor = new(80, 130, 220) } }) with { EffectInputsFingerprint = Fingerprint };
         await using var source = await (await Factory(["red"], new Fx.EffectBinding.Tokens([new("first-a")]))).CreateAsync(snapshot);
         foreach (long time in new[] { 9_500_000L, 12_500_000L })
         {
@@ -316,7 +316,7 @@ public sealed class PreparedStyleFrameTests
             LyricToken.Create("c", "田", new(2_000_000, 4_000_000), TimingStatus.Edited) };
         var line = LyricLine.Create("row", "田田田", new(0, 6_000_000), TimingStatus.Edited, [.. tokens]) with { RubyAnnotations = [RubyAnnotation.Create("ruby", "missing", "た")] };
         var snapshot = ProjectSnapshot.FromProject(Project.Create("neighbors", Composition.Create(900, 450, Core.Time.FrameRate.Fps30, outputDurationUs: 6_000_000),
-            LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 60, LetterSpacingPx = 80,
+            LyricsDocument.Create([line]), styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 60, LetterSpacingPx = 80,
                 UnsungColor = RgbaColor.White, SungColor = new(255, 80, 60), Stroke = null, Shadow = null })) with { EffectInputsFingerprint = Fingerprint };
         await using var source = await (await Factory(["rgba"], new Fx.EffectBinding.Tokens([new("missing")]))).CreateAsync(snapshot);
         var prepared = await source.PrepareAsync(3_000_000, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));

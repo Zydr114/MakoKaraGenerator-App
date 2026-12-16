@@ -53,6 +53,46 @@ public sealed class ClipMembershipOperationTests
         Assert.Equal("clip/right", Assert.Single(merged.LyricPresentation.FindProgram("primary")!.Clips).Id);
     }
 
+    [Theory]
+    [InlineData(0.2f, true)]
+    [InlineData(0.8f, false)]
+    [InlineData(null, false)]
+    public void 合并要求手动样式覆写一致(float? rightOpacity, bool accepted)
+    {
+        const string rightId = "clip/right";
+        Project source = Source();
+        Assert.True(ClipMembershipOperation.TrySplit(source, "primary", ExclusiveDisplayFixture.ClipId, "line-2", rightId,
+            out var split, out var error), error?.Detail);
+        var tree = split.LyricPresentation;
+        var program = tree.FindProgram("primary")!;
+        var styled = split with
+        {
+            LyricPresentation = tree with
+            {
+                Programs = tree.Programs.Replace(program, program with
+                {
+                    Clips = [.. program.Clips.Select(clip => clip with
+                    {
+                        StyleOverride = clip.Id != rightId ? new() { Opacity = 0.2f }
+                            : rightOpacity is { } opacity ? new() { Opacity = opacity } : null,
+                    })],
+                }),
+            },
+        };
+
+        Assert.Equal(accepted, ClipMembershipOperation.TryMerge(styled, "primary", [ExclusiveDisplayFixture.ClipId, rightId],
+            rightId, out var result, out error));
+
+        if (accepted)
+            Assert.Equal(0.2f, Assert.Single(result.LyricPresentation.FindProgram("primary")!.Clips).StyleOverride?.Opacity);
+        else
+        {
+            Assert.Same(styled, result);
+            Assert.Equal("ReferenceConflict", error!.Code);
+            Assert.Contains("手动样式覆写不一致", error.Detail);
+        }
+    }
+
     private static Project Source()
     {
         var source = ExclusiveDisplayFixture.Create(); var tree = source.LyricPresentation; var program = tree.FindProgram("primary")!;

@@ -26,7 +26,7 @@ internal static class SequenceEquality
 
         for (int i = 0; i < leftLength; i++)
         {
-            if (!left[i].Equals(right[i]))
+            if (!EqualityComparer<T>.Default.Equals(left[i], right[i]))
             {
                 return false;
             }
@@ -36,6 +36,17 @@ internal static class SequenceEquality
     }
 
     /// <summary>把序列内容混入哈希值，并把 <c>default</c> 视为空序列。</summary>
+    internal static bool ContentEquals<T>(ImmutableArray<T>? left, ImmutableArray<T>? right)
+        where T : IEquatable<T> => left.HasValue == right.HasValue
+        && (!left.HasValue || ContentEquals(left.GetValueOrDefault(), right.GetValueOrDefault()));
+
+    internal static void AddContentHash<T>(ref HashCode hash, ImmutableArray<T>? values)
+        where T : IEquatable<T>
+    {
+        hash.Add(values.HasValue);
+        AddContentHash(ref hash, values.GetValueOrDefault());
+    }
+
     internal static void AddContentHash<T>(ref HashCode hash, ImmutableArray<T> values)
         where T : IEquatable<T>
     {

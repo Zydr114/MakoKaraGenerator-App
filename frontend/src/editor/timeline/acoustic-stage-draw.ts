@@ -4,6 +4,7 @@
 // - 声学辅助层：瞬态 Onset 线、F0 人声音高轮廓
 // - M3 边缘胶囊（22px 行顶条 / 18px 注音带 / 26px Token 胶囊）+ 全高轻透染色 + 贯穿切分线 + 悬停 Pill 抓手
 
+import type { PerformerMarkers } from '../model/performers';
 import { area, curveMonotoneX, line } from 'd3-shape';
 import type { LyricBeatTarget } from '../../protocol';
 import { freqToMelNorm, type WorldAlignedWaveform } from '../audio/audio-analysis-dsp';
@@ -699,6 +700,7 @@ export interface DrawBaseParams {
   rubyBands: readonly RubyBand[];
   selection?: Selection | undefined;
   marked?: ReadonlySet<string> | undefined;
+  performerMarkers?: PerformerMarkers | undefined;
   followSpans?: ReadonlyMap<string, { startUs: number; endUs: number }> | undefined;
   frameRate?: FrameRate | undefined;
   tracks?: readonly StageClipTrack[] | undefined;
@@ -954,6 +956,15 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
       ctx.lineWidth = selected ? 1.5 : 1;
       ctx.stroke();
     }
+    const colors = params.performerMarkers?.lineColors.get(lineItem.id);
+    if (colors?.length) {
+      ctx.clip();
+      const height = geometry.lineBar.height / colors.length;
+      colors.forEach((color, i) => {
+        ctx.fillStyle = color;
+        ctx.fillRect(x0 + 1, geometry.lineBar.top + height * i, 3, height);
+      });
+    }
     ctx.restore();
 
     drawClippedLabel(
@@ -1056,6 +1067,25 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
           : palette.tokenCapsuleBorder;
       ctx.lineWidth = isLiveToken ? 1.8 : 1;
       ctx.stroke();
+      const colors = params.performerMarkers?.tokenColors.get(token.id);
+      if (colors) {
+        ctx.clip();
+        if (colors.length) {
+          const segmentWidth = w / colors.length;
+          colors.forEach((color, i) => {
+            ctx.fillStyle = color;
+            ctx.fillRect(x0 + 0.75 + segmentWidth * i, geometry.tokenBar.top + 1, segmentWidth, 2);
+          });
+        } else {
+          ctx.beginPath();
+          ctx.setLineDash([3, 2]);
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = palette.m3Muted;
+          ctx.moveTo(x0 + 1, geometry.tokenBar.top + 2);
+          ctx.lineTo(x0 + w, geometry.tokenBar.top + 2);
+          ctx.stroke();
+        }
+      }
       ctx.restore();
 
       drawClippedLabel(

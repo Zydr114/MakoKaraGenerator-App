@@ -179,7 +179,7 @@ public sealed class ProjectStoreDiagnosticsTests : IDisposable
     {
         WriteProject(ValidProjectJson.Replace(
             "\"name\": \"测试项目\"",
-            "\"lyricStyle\": { \"fontSizePx\": 48 },\n          \"name\": \"测试项目\"",
+            "\"styleOverride\": { \"fontSizePx\": 48 },\n          \"name\": \"测试项目\"",
             StringComparison.Ordinal));
         WriteLyrics(ValidLyricsJson);
 

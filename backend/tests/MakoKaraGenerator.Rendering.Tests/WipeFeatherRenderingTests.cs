@@ -31,7 +31,7 @@ public sealed partial class WipeFeatherRenderingTests
             Wipe = new WipeSpec { FeatherRatio = feather },
         };
         return Core.Projects.Project.Create("wipe", Composition.Create(Width, Height, FrameRate.Fps30, outputDurationUs: 5_000_000,
-            backgroundColor: background), LyricsDocument.Create([line]), lyricStyle: style);
+            backgroundColor: background), LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(style));
     }
 
     private static RenderRequest Request(Project project, long time, bool transparent = true)
@@ -116,11 +116,11 @@ public sealed partial class WipeFeatherRenderingTests
         TimeRange time = new(1_000_000, 2_000_000);
         // 两态描边颜色不同：行首字框左侧的描边取元素起点处的 m（t = s 时为 0.5），行尾字框右侧取终点处的 m（t = e 时为 0.5）。
         var project = Project(.5, [("█", time)]);
-        project = project with { LyricStyle = project.LyricStyle with
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with
         {
             Stroke = StrokeSpec.Create(new(255, 0, 0), 6),
             Sung = project.LyricStyle.Sung with { Strokes = Followable.Set(StrokeLayers.FromStroke(StrokeSpec.Create(new(0, 0, 255), 6))) },
-        } };
+        }) };
         Assert.True(project.LyricStyle.DecorationsDifferByState);
         using var pipeline = new SkiaRenderPipeline();
         var (left, right) = Assert.Single(Spans(pipeline, project));
@@ -159,7 +159,7 @@ public sealed partial class WipeFeatherRenderingTests
     {
         // 前奏准备阶段整行按未唱显示；元素时间清空，过渡带不会在首个元素开唱前 W/(2v) 提前出现。
         var project = TestFonts.WithCjkFont(LeadInFixture.Create());
-        Project Feather(double ratio) => project with { LyricStyle = project.LyricStyle with { Wipe = new WipeSpec { FeatherRatio = ratio } } };
+        Project Feather(double ratio) => project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { Wipe = new WipeSpec { FeatherRatio = ratio } }) };
         const long t = 11_400_000;
         var line = LyricSceneSampler.SampleFrame(ProjectSnapshot.FromProject(Feather(.5)), t).Lines.Single(static line => line.Branch.Id == "primary");
         Assert.Equal(SceneDisplayPhase.Preparation, line.DisplayPhase);
@@ -192,7 +192,7 @@ public sealed partial class WipeFeatherRenderingTests
     {
         // DejaVu Sans 的 office 中 ffi 连写成一个字形，元素不能单独绘制，覆盖随整行两遍绘制；羽化比例按元素解析。
         var tokens = "office".Select((c, i) => (c.ToString(), (TimeRange?)new TimeRange(i * 500_000L, (i + 1) * 500_000L))).ToArray();
-        Project Dejavu(Project p) => p with { LyricStyle = p.LyricStyle with { FontFamilyName = TestFonts.LigatureFfi } };
+        Project Dejavu(Project p) => p with { StyleOverride = (p.StyleOverride ?? LyricStyleOverride.Empty) with { FontFamilyName = TestFonts.LigatureFfi } };
         var feathered = Dejavu(Project(0, tokens, elementFeather: [null, null, null, .5, null, null]));
         using var pipeline = new SkiaRenderPipeline();
         Assert.False(pipeline.GetSceneFrame(ProjectSnapshot.FromProject(feathered), 0).TokenGeometries[3].BaseGeometry.CanTransformIndependently);
@@ -332,7 +332,7 @@ public sealed partial class WipeFeatherRenderingTests
         TimeRange time = new(1_000_000, 2_000_000);
         // 带描边与注音：两态填充不同，过渡带内每个原样部件各自按 m 合成后再按部件层序叠回。
         var project = Project(.5, [("█", time), ("█", new TimeRange(2_000_000, 3_000_000))], ruby: RubyAnnotation.Create("ruby", "t0", "██"));
-        project = project with { LyricStyle = project.LyricStyle with { Stroke = StrokeSpec.Create(new(20, 160, 20), 4) } };
+        project = project with { StyleOverride = (project.StyleOverride ?? LyricStyleOverride.Empty) with { Stroke = StrokeSpec.Create(new(20, 160, 20), 4) } };
         var request = Request(project, 1_400_000);
         using var pipeline = new SkiaRenderPipeline();
         SceneCaptureTarget.Line target = new(new(new("line"), new(pipeline.GetSceneFrame(request.Project, request.TimeUs).Lines[0].BindingId!)));
@@ -361,7 +361,7 @@ public sealed partial class WipeFeatherRenderingTests
         var pixels = new List<byte[]>();
         foreach (bool feathered in new[] { false, true })
         {
-            var snapshot = feathered ? plain with { LyricStyle = plain.LyricStyle with { Wipe = new WipeSpec { FeatherRatio = .5 } } } : plain;
+            var snapshot = feathered ? plain with { StyleOverride = LyricStyleOverride.FromStyle(plain.LyricStyle with { Wipe = new WipeSpec { FeatherRatio = .5 } }) } : plain;
             var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
             await using var source = await BaseMaterialPackageFixture.Factory(snapshot, compiled).CreateAsync(snapshot);
             var frame = await BaseMaterialPackageFixture.Prepare(source, snapshot);

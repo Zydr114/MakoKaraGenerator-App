@@ -209,6 +209,29 @@ public sealed class BackendImportCommandTests
     }
 
     [Fact]
+    public async Task TTML单来源导入保留名册内的演唱者并报告缺失ID()
+    {
+        await using Fixture f = await Fixture.Create();
+        var before = f.Workspace.Project;
+        var asset = await f.Resources.UploadAsync("client", "with-performer.ttml", "application/ttml+xml",
+            new MemoryStream(ProjectTtml("singer-b")));
+        var import = new ImportAssetCommandDto(asset.AssetId, new ExistingLyricsDestinationDto("primary"), new(SourceBranchId: "primary"));
+
+        var rejected = await f.Command("0", import);
+        Assert.Equal(BackendErrorCode.CommandRejected, rejected.Error!.Code);
+        Assert.Equal("MissingPerformer", rejected.Error.FailureCode);
+        Assert.Contains("singer-b", rejected.Error.Message);
+        Assert.Same(before, f.Workspace.Project);
+        Assert.Equal(0, f.Workspace.History.UndoCount);
+
+        var singer = PerformerDefinition.Create("singer-b", "乙", RgbaColor.Black);
+        f.Replace(before with { Performers = [singer] });
+        Accepted(await f.Command("0", import));
+        Assert.Equal(singer, Assert.Single(f.Workspace.Project.Performers));
+        Assert.Equal(singer.Id, Assert.Single(f.Workspace.Project.Lyrics.PrimaryBranch!.PerformerIds!.Value));
+    }
+
+    [Fact]
     public async Task 租约释放失败先于历史提交且保留主读取错误并释放引用()
     {
         await using Fixture f=await Fixture.Create(); byte[] content="新"u8.ToArray();
@@ -343,14 +366,14 @@ public sealed class BackendImportCommandTests
         Assert.Equal(1, f.Workspace.History.UndoCount);
     }
 
-    private static byte[] ProjectTtml()
+    private static byte[] ProjectTtml(string? performerId = null)
     {
         LyricToken token = LyricToken.Create(new string('t', 128), "字");
         RubyAnnotation ruby = new() { Id = new string('r', 128), BaseTokenId = token.Id, Text = "じ",
             Segments = [RubyTextSegment.Create(new string('s', 128), "じ")] };
         LyricLine line = LyricLine.Create("source-main", "权威正文", new(0, 1_000_000), TimingStatus.Imported, [token]) with { RubyAnnotations = [ruby] };
         LyricsDocument source = LyricsDocument.Create([line]) with { Branches =
-            [LyricBranch.Create("primary", "源主歌词", LyricBranchRole.Primary, [line]),
+            [LyricBranch.Create("primary", "源主歌词", LyricBranchRole.Primary, [line]) with { PerformerIds = performerId is null ? null : [performerId] },
                 LyricBranch.Create("source-translation", "源翻译", LyricBranchRole.Translation,
                     [LyricLine.Create("source-translation-line", "翻译") with { PrimaryLineId = line.Id }], "zh-CN", LyricBranchTimingMode.FollowPrimary)] };
         using MemoryStream output = new();

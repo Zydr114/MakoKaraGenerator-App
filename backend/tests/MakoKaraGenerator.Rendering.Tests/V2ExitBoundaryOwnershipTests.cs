@@ -91,7 +91,7 @@ public sealed class V2ExitBoundaryOwnershipTests
                 [LyricToken.Create($"word-{index:D3}", "A", new(0, 1_000_000), TimingStatus.Edited)])]));
         var lyrics = new LyricsDocument { PrimaryBranchId = "branch-000", Branches = [.. branches] };
         var project = Project.Create("exit boundary owner", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 4_000_000), lyrics,
-            lyricStyle: LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 32, Stroke = null, Shadow = null, Glow = null });
+            styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 32, Stroke = null, Shadow = null, Glow = null }));
         return ProjectSnapshot.FromProject(project with { Effects = effects });
     }
     private static async Task<CompiledProjectEffects> Compile(ProjectSnapshot snapshot)

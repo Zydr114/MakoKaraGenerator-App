@@ -13,7 +13,7 @@ public sealed class ProjectStyleEditUseCaseTests
     public void 注音设置支持元素级显式回退撤销与无效值拒绝()
     {
         var source = Workspace().Project;
-        var workspace = ProjectWorkspace.Adopt(source with { LyricStyle = source.LyricStyle with { Ruby = new() { RelativeScale = .7, GapPx = 5 } } });
+        var workspace = ProjectWorkspace.Adopt(source with { StyleOverride = LyricStyleOverride.FromStyle(source.LyricStyle with { Ruby = new() { RelativeScale = .7, GapPx = 5 } }) });
         var target = Target(StyleEditTargetKind.Token);
         var set = Commit(workspace, target, new StyleEditChange.RubyRelativeScale(null), new StyleEditChange.RubyGap(0));
         Assert.True(set.Accepted); Assert.Null(Resolve(set.Project, target).Ruby.RelativeScale);
@@ -34,7 +34,7 @@ public sealed class ProjectStyleEditUseCaseTests
     {
         var initial = Workspace().Project;
         var parent = new GlowSpec { Color = RgbaColor.White, Opacity = .8f, BlurRadiusPx = 8, SpreadPx = 2 };
-        var workspace = ProjectWorkspace.Adopt(initial with { LyricStyle = initial.LyricStyle with { Glow = parent } });
+        var workspace = ProjectWorkspace.Adopt(initial with { StyleOverride = LyricStyleOverride.FromStyle(initial.LyricStyle with { Glow = parent }) });
         var target = Target((StyleEditTargetKind)kind);
         var set = Commit(workspace, target, new StyleEditChange.EffectNumber(LyricStyleProperty.UnsungGlowBlurRadiusPx, 4));
         Assert.True(set.Accepted); Assert.Equal(4, Resolve(set.Project, target).Glow!.BlurRadiusPx);
@@ -97,7 +97,7 @@ public sealed class ProjectStyleEditUseCaseTests
     {
         MaterialSpec.PackageMaterial package = Package();
         var workspace = Workspace(); var source = workspace.Project;
-        source = source with { LyricStyle = source.LyricStyle with { UnsungFill = new() { Material = package }, Stroke = new() { Material = package, WidthPx = 9, Join = StrokeJoin.Bevel } } };
+        source = source with { StyleOverride = LyricStyleOverride.FromStyle(source.LyricStyle with { UnsungFill = new() { Material = package }, Stroke = new() { Material = package, WidthPx = 9, Join = StrokeJoin.Bevel } }) };
         workspace = ProjectWorkspace.Adopt(source);
         var target = Target((StyleEditTargetKind)kind);
         var prepared = ProjectStyleEditUseCase.PreparePatch(workspace, [target], [new StyleEditChange.EffectNumber(LyricStyleProperty.UnsungShadowAngleDegrees, 128)]);
@@ -117,7 +117,7 @@ public sealed class ProjectStyleEditUseCaseTests
     public void 字体null和效果关闭均是本层显式值且whole恢复才取消关闭()
     {
         var workspace = Workspace(); var source = workspace.Project;
-        source = source with { LyricStyle = source.LyricStyle with { FontFamilyName = "Parent", Stroke = new() { WidthPx = 8 }, Shadow = new() { DistancePx = 9 } } };
+        source = source with { StyleOverride = LyricStyleOverride.FromStyle(source.LyricStyle with { FontFamilyName = "Parent", Stroke = new() { WidthPx = 8 }, Shadow = new() { DistancePx = 9 } }) };
         workspace = ProjectWorkspace.Adopt(source); var target = Target(StyleEditTargetKind.Line);
         var result = Commit(workspace, target, new StyleEditChange.FontFamilyName(null), new StyleEditChange.UnsungStrokes(StrokeLayers.Empty), new StyleEditChange.UnsungShadow(null));
         Assert.True(result.Changed); var own = Own(result.Project, target)!;
@@ -139,10 +139,10 @@ public sealed class ProjectStyleEditUseCaseTests
     public void 关闭后设置叶转部分覆盖并从上层解析而非默认白色新效果(bool parentEnabled)
     {
         var workspace = Workspace(); var source = workspace.Project;
-        source = source with { LyricStyle = source.LyricStyle with
+        source = source with { StyleOverride = LyricStyleOverride.FromStyle(source.LyricStyle with
         {
             Shadow = parentEnabled ? new() { Color = RgbaColor.White, AngleDegrees = 76, DistancePx = 8, BlurRadiusPx = 6 } : null,
-        } };
+        }) };
         workspace = ProjectWorkspace.Adopt(source); var target = Target(StyleEditTargetKind.Line);
         Commit(workspace, target, new StyleEditChange.UnsungShadow(null));
         var result = Commit(workspace, target, new StyleEditChange.EffectNumber(LyricStyleProperty.UnsungShadowOpacity, .4));

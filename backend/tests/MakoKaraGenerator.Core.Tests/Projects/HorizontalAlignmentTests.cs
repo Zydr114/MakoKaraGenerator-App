@@ -28,7 +28,7 @@ public sealed class HorizontalAlignmentTests : IDisposable
     {
         Project project = BuildProject() with
         {
-            LyricStyle = new LyricStyle { HorizontalAlignment = LyricHorizontalAlignment.Right },
+            StyleOverride = new() { HorizontalAlignment = LyricHorizontalAlignment.Right },
         };
 
         ProjectStore.Save(project, _directory.Path);
@@ -84,7 +84,7 @@ public sealed class HorizontalAlignmentTests : IDisposable
         ProjectStore.Save(
             BuildProject() with
             {
-                LyricStyle = new LyricStyle { HorizontalAlignment = LyricHorizontalAlignment.Right },
+                StyleOverride = new() { HorizontalAlignment = LyricHorizontalAlignment.Right },
             },
             _directory.Path);
 

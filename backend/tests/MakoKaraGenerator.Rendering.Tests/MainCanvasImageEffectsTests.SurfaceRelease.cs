@@ -130,7 +130,7 @@ public sealed class MainCanvasImageEffectsSurfaceReleaseTests : MainCanvasImageE
         };
         var snapshot = ProjectSnapshot.FromProject(Project.Create("14-token-transform",
             Composition.Create(640, 360, MakoKaraGenerator.Core.Time.FrameRate.Fps30, new(10, 14, 24), 5_000_000),
-            MakoKaraGenerator.Core.Lyrics.LyricsDocument.Create([line]), lyricStyle: style));
+            MakoKaraGenerator.Core.Lyrics.LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(style)));
         var request = Request(snapshot, transparent: false, width: 640, height: 360, time: 1_500_000);
         var tokenGeometries = request.PreparedFrame!.FinalGeometry.ToArray();
         Assert.Equal(tokenCount, tokenGeometries.Length);

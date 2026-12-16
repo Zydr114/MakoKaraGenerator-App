@@ -1,0 +1,520 @@
+import type { MakoClient } from '../../client';
+import type { PerformerDto } from '../../protocol';
+import { ExpressionColorField, ExpressionFieldsProvider } from '../library/ExpressionFields';
+import { useState, type ReactNode } from 'react';
+import type { StaticMaterial, StyleColor, StyleFollow, StyleGradient, StyleMaterial, StylePropertyPath, StyleStroke } from '../../protocol';
+import { FontCheck, FontPicker, FallbackFonts } from '../library/FontFields';
+import { GradientFields, InlineSlider, StaticMaterialValue, StrokeLayerList } from '../library/TemplateEditor';
+import { RUBY_VALUE_MAX } from '../model/ruby-style';
+import { STYLE_PROPERTY_TEXT, describeValue } from '../model/style-overrides';
+import { DEFAULT_GLOW, DEFAULT_HIGHLIGHT, DEFAULT_SHADOW, gradientFrom, solidFrom } from '../model/template-groups';
+import { Button, IconButton } from '../ui/Button';
+import { Switch } from '../ui/choices';
+import { cls } from '../ui/cls';
+import { NumberField, Select } from '../ui/fields';
+import { Icon } from '../ui/Icon';
+import { ProgressBar } from '../ui/indicators';
+import { Note, ReadError } from '../workspace/panel';
+import { STYLE_SELECTION_LIMIT, type AppearanceStore, type SelectionStyleState } from './appearance-store';
+import { colorExpressionPath, expressionSwatches, effectMode, groupsForTarget, groupSummary, propertyValue, unwrapCustomEffect } from './appearance-style';
+
+type Path = StylePropertyPath;
+type Writer = (value: unknown) => void;
+interface ControlParts {
+  ctl: ReactNode;
+  sub?: ReactNode;
+}
+type ValueEditor = (value: unknown, write: Writer) => ControlParts;
+
+const SECONDARY_TEXT: readonly Path[] = ['typography.letterSpacingPx', 'typography.fallbackFamilyNames'];
+const MODE_ROOTS: readonly Path[] = ['unsung.shadow', 'sung.shadow', 'unsung.glow', 'sung.glow', 'wipe.highlight'];
+const SHADOW_GRADIENT_OF: Partial<Record<Path, Path>> = {
+  'unsung.shadow.color': 'unsung.shadow.gradient',
+  'sung.shadow.color': 'sung.shadow.gradient',
+};
+const MERGED_SHADOW_GRADIENTS: readonly Path[] = ['unsung.shadow.gradient', 'sung.shadow.gradient'];
+const OPTIONS = {
+  horizontalAlignment: [['left', '居左'], ['center', '居中'], ['right', '居右']],
+  'wipe.highlight.blend': [['normal', '普通'], ['screen', '滤色'], ['add', '相加']],
+} as const;
+const STATIC_MATERIAL_KINDS = [
+  { value: 'solid', label: '纯色' },
+  { value: 'gradient', label: '渐变' },
+] as const;
+
+/** 分组内简洁可读标签（避免在“阴影 / 辉光 / 擦除”组内重复前缀），可访问名称仍使用完整的 STYLE_PROPERTY_TEXT。 */
+const SHORT_LABEL: Partial<Record<Path, string>> = {
+  'typography.fontFamilyName': '字体',
+  'typography.fallbackFamilyNames': '回退字体',
+  'typography.fontSizePx': '字号',
+  'typography.fontWeight': '字重',
+  'typography.isBold': '粗体',
+  'typography.isItalic': '斜体',
+  'typography.letterSpacingPx': '字距',
+  'ruby.relativeScale': '字号比例',
+  'ruby.gapPx': '与正文间距',
+  'unsung.fill': '未唱填充',
+  'sung.fill': '已唱填充',
+  'unsung.strokes': '未唱描边',
+  'sung.strokes': '已唱描边',
+  'unsung.shadow': '未唱阴影',
+  'unsung.shadow.color': '颜色',
+  'unsung.shadow.gradient': '渐变',
+  'unsung.shadow.opacity': '不透明度',
+  'unsung.shadow.angleDegrees': '角度',
+  'unsung.shadow.distancePx': '距离',
+  'unsung.shadow.blurRadiusPx': '模糊半径',
+  'unsung.shadow.spreadPx': '扩张',
+  'sung.shadow': '已唱阴影',
+  'sung.shadow.color': '颜色',
+  'sung.shadow.gradient': '渐变',
+  'sung.shadow.opacity': '不透明度',
+  'sung.shadow.angleDegrees': '角度',
+  'sung.shadow.distancePx': '距离',
+  'sung.shadow.blurRadiusPx': '模糊半径',
+  'sung.shadow.spreadPx': '扩张',
+  'unsung.glow': '未唱辉光',
+  'unsung.glow.color': '颜色',
+  'unsung.glow.opacity': '不透明度',
+  'unsung.glow.blurRadiusPx': '模糊半径',
+  'unsung.glow.spreadPx': '扩张',
+  'sung.glow': '已唱辉光',
+  'sung.glow.color': '颜色',
+  'sung.glow.opacity': '不透明度',
+  'sung.glow.blurRadiusPx': '模糊半径',
+  'sung.glow.spreadPx': '扩张',
+  'wipe.featherRatio': '羽化宽度',
+  'wipe.highlight': '扫字线高亮',
+  'wipe.highlight.color': '颜色',
+  'wipe.highlight.widthRatio': '宽度比例',
+  'wipe.highlight.opacity': '不透明度',
+  'wipe.highlight.blend': '混合模式',
+  verticalCenterRatio: '垂直中心',
+  horizontalAlignment: '水平对齐',
+  opacity: '透明度',
+  scale: '缩放',
+};
+
+export function BasicStyleTab({ store, client = store.client, performers, onOpenMaterial }: { client?: MakoClient; performers?: readonly PerformerDto[] | undefined; store: AppearanceStore; onOpenMaterial: () => void }) {
+  const [open, setOpen] = useState<readonly string[]>(['text', 'fill']);
+  const [textMoreOpen, setTextMoreOpen] = useState(false);
+  const [onlyLocal, setOnlyLocal] = useState(false);
+  const { styles, targets } = store.state;
+  if (styles?.status === 'limited') return <Note className="appearance-pane-note">已选择 {targets.length} 个目标。请将选区缩小至 {STYLE_SELECTION_LIMIT} 个以内再编辑基础样式。</Note>;
+  if (styles?.status === 'error') return <ReadError error={styles.error} onRetry={() => store.reloadStyles()} />;
+  if (!styles?.selection) return styles?.status === 'loading' ? <ProgressBar label="正在读取目标样式" /> : <Note className="appearance-pane-note">当前连接无法读取完整的目标样式。</Note>;
+  const selection = styles.selection;
+  const groups = groupsForTarget(targets[0]!.kind);
+  const fieldsKey = styles.dataKey ?? styles.key;
+  return (
+    <ExpressionFieldsProvider client={client} performers={performers}><div className="basic-style">
+      <div className="basic-toolbar">
+        <Switch label="只看已覆写" checked={onlyLocal} onChange={setOnlyLocal} />
+        <Button
+          variant="text"
+          size="sm"
+          icon="settings_backup_restore"
+          isDisabled={!selection.local.size || !store.canRestoreStyles}
+          onPress={() => { if (store.hasFreshStyles(styles)) void store.restoreAllLocal(); }}
+        >
+          全部重置
+        </Button>
+      </div>
+      {onlyLocal && !selection.local.size && <Note className="appearance-pane-note">本层没有已覆写的样式属性。</Note>}
+      {groups.map(g => {
+        const { text, count } = groupSummary(g, selection);
+        if (onlyLocal && !count) return null;
+        const swatches = styles.resolved?.hasExpressions ? expressionSwatches(g.id, styles.resolved) : [];
+        const expanded = open.includes(g.id);
+        return (
+          <section className={cls('basic-group', expanded && 'open')} key={g.id}>
+            <button
+              type="button"
+              className="basic-heading"
+              aria-expanded={expanded}
+              onClick={() => setOpen(old => old.includes(g.id) ? old.filter(id => id !== g.id) : [...old, g.id])}
+            >
+              <Icon name="chevron_right" className="chev" />
+              <span className="basic-group-title">{g.label}</span>
+              <span className="basic-group-summary">{swatches.some(s => s.expression) ? swatches.map((s, i) =>
+                <span key={i} className="basic-expression-swatch" title={s.title}><i style={{ background: s.background }} />{s.label} {s.expression}</span>)
+                : <>{swatches.map((s, i) => <span key={i} className="basic-expression-swatch" title={s.title}><i style={{ background: s.background }} /></span>)} {text}</>}</span>
+              {count > 0 && <span className="basic-count" aria-label={`${count} 项已覆写`}>{count}</span>}
+            </button>
+            {expanded && (
+              <div className="basic-fields" key={fieldsKey}>
+                {g.properties.filter(p => {
+                  if (MERGED_SHADOW_GRADIENTS.includes(p)) return false;
+                  const paired = SHADOW_GRADIENT_OF[p];
+                  if (onlyLocal) return selection.local.has(p) || (paired !== undefined && selection.local.has(paired));
+                  return !SECONDARY_TEXT.includes(p);
+                }).map(p => (
+                  <PropertyField key={p} path={p} styles={styles} store={store} onOpenMaterial={onOpenMaterial} />
+                ))}
+                {g.id === 'text' && !onlyLocal && (
+                  <div className="basic-subfold">
+                    <button
+                      type="button"
+                      className={cls('basic-subfold-btn', textMoreOpen && 'open')}
+                      aria-expanded={textMoreOpen}
+                      onClick={() => setTextMoreOpen(v => !v)}
+                    >
+                      <Icon name="chevron_right" className="chev" />
+                      <span>字距、回退字体与字体检查</span>
+                    </button>
+                    {textMoreOpen && (
+                      <div className="basic-subfold-body">
+                        {SECONDARY_TEXT.map(p => (
+                          <PropertyField key={p} path={p} styles={styles} store={store} onOpenMaterial={onOpenMaterial} />
+                        ))}
+                        {!g.properties.some(p => selection.mixed.has(p)) && <FontCheck typography={selection.first.typography} />}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </div></ExpressionFieldsProvider>
+  );
+}
+
+function PropertyField({ path, styles, store, onOpenMaterial }: {
+  path: Path; styles: SelectionStyleState; store: AppearanceStore; onOpenMaterial: () => void;
+}) {
+  const selection = styles.selection!;
+  const [pkgReplaceOpen, setPkgReplaceOpen] = useState(false);
+  const fullLabel = STYLE_PROPERTY_TEXT[path];
+  const displayLabel = SHORT_LABEL[path] ?? fullLabel;
+  const pairedGradient = SHADOW_GRADIENT_OF[path];
+  const value = selection.leafSamples.has(path) ? selection.leafSamples.get(path) : propertyValue(selection.first, path);
+  const gradientValue = pairedGradient
+    ? (selection.leafSamples.has(pairedGradient) ? selection.leafSamples.get(pairedGradient) : propertyValue(selection.first, pairedGradient)) as StyleGradient | null | undefined
+    : undefined;
+  const local = selection.local.has(path) || (pairedGradient !== undefined && selection.local.has(pairedGradient));
+  const mixed = selection.mixed.has(path) || (pairedGradient !== undefined && selection.mixed.has(pairedGradient));
+  const disabled = !store.canPatchStyles;
+  const expressionPath = colorExpressionPath(path);
+  const expression = expressionPath ? propertyValue(selection.first, expressionPath) as string | undefined : undefined;
+  const write: Writer = next => {
+    if (!store.hasFreshStyles(styles)) return;
+    if (expressionPath && !pairedGradient) {
+      const material = next as StaticMaterial;
+      if (material.kind === 'expression') void store.patchStyles([{ property: expressionPath, value: material.expression }]);
+      if (material.kind === 'solid') void store.patchStyles([{ property: path, value: material.color }]);
+      return;
+    }
+    if (pairedGradient) {
+      const material = next as StaticMaterial;
+      if (material.kind === 'solid') {
+        void store.patchStyles([{ property: path, value: material.color }, { property: pairedGradient, value: null }]);
+      } else if (material.kind === 'expression' && expressionPath) {
+        void store.patchStyles([{ property: expressionPath, value: material.expression }, { property: pairedGradient, value: null }]);
+      } else if (material.kind === 'gradient') {
+        const fallbackColor = (value as StyleColor | undefined) ?? DEFAULT_SHADOW.color;
+        void store.patchStyles([
+          { property: path, value: material.gradient.stops?.[0]?.color ?? fallbackColor },
+          { property: pairedGradient, value: material.gradient },
+        ]);
+      }
+      return;
+    }
+    void store.patchStyles([{ property: path, value: next }]);
+  };
+  const restorePaths: Path[] = pairedGradient
+    ? [path, pairedGradient].filter(p => selection.local.has(p))
+    : [path];
+  const parent = MODE_ROOTS.find(p => path.startsWith(p + '.'));
+  // 多选目标的效果开关本身不一致（混合态）时收起子属性，避免对关闭的目标单写叶属性产生全 0 幽灵效果。
+  const editableLeaf = !parent || (!selection.mixedModes.has(parent) && effectMode(propertyValue(selection.first, parent)) === 'custom');
+  // 关闭、跟随或开关混合的效果不展开子项编辑，但保留已存本层覆写的清理入口。
+  if (!editableLeaf && !local) return null;
+  const modeField = MODE_ROOTS.includes(path);
+  const effectiveValue = gradientValue ? { kind: 'gradient', gradient: gradientValue }
+    : expression ? { kind: 'expression', expression }
+    : expressionPath ? { kind: 'solid', color: (value as StyleColor | undefined) ?? DEFAULT_SHADOW.color } : value;
+
+  const render: ValueEditor = (v, commit): ControlParts => {
+    if (modeField) {
+      const sung = path.startsWith('sung.');
+      const fallback = path.endsWith('shadow') ? DEFAULT_SHADOW : path.endsWith('glow') ? DEFAULT_GLOW : DEFAULT_HIGHLIGHT;
+      const existing = unwrapCustomEffect(v) ?? unwrapCustomEffect(selection.leafSamples.get(path));
+      const unsung = sung ? propertyValue(selection.first, path.replace('sung.', 'unsung.') as Path) : null;
+      const mode = selection.mixedModes.has(path) ? 'mixed' : effectMode(v);
+      const options = [...(mode === 'mixed' ? [{ value: 'mixed', label: '混合', disabled: true }] : []),
+        ...(sung ? [{ value: 'follow', label: '跟随未唱' }] : []), { value: 'off', label: '关' }, { value: 'custom', label: sung ? '自定义' : '开' }];
+      return {
+        ctl: (
+          <Select
+            label={fullLabel}
+            labelPlacement="none"
+            size="sm"
+            disabled={disabled}
+            value={mode}
+            options={options}
+            onChange={next => {
+              const custom = next === 'off' ? null : existing ?? unsung ?? fallback;
+              commit(sung ? (next === 'follow' ? { kind: 'follow' } : { kind: 'set', value: custom }) : custom);
+            }}
+          />
+        ),
+        ...(mode === 'mixed' ? {
+          sub: <Note>所选目标的该效果开关不一致，请先统一设为“{sung ? '自定义' : '开'}”后再调节详细参数。</Note>,
+        } : {}),
+      };
+    }
+    if (path === 'typography.fontFamilyName') {
+      return { ctl: <FontPicker label={fullLabel} value={v as string | null} placeholder="默认字体" onCommit={commit} disabled={disabled} /> };
+    }
+    if (path === 'typography.fallbackFamilyNames') {
+      return { ctl: null, sub: <FallbackFonts names={v as string[]} onChange={commit} disabled={disabled} /> };
+    }
+    if (path === 'typography.isBold' || path === 'typography.isItalic') {
+      return { ctl: <Switch label={fullLabel} hideLabel checked={v as boolean} onChange={commit} disabled={disabled} /> };
+    }
+    if (path === 'unsung.fill' || path === 'sung.fill') {
+      const material = v as StyleMaterial;
+      if (material.kind === 'package') {
+        const fallback = DEFAULT_GLOW.color;
+        return {
+          ctl: (
+            <div className="basic-material-pkg">
+              <button type="button" className="material-link" title={`在材质参数页签调节 ${material.exportId}`} onClick={onOpenMaterial}>
+                <Icon name="texture" />
+                <span>{material.exportId}</span>
+                <Icon name="chevron_right" className="go" />
+              </button>
+              <IconButton
+                size="sm"
+                icon="swap_horiz"
+                label={`替换${fullLabel}类型`}
+                tooltip={pkgReplaceOpen ? '收起替换' : '替换为纯色或渐变'}
+                aria-expanded={pkgReplaceOpen}
+                isDisabled={disabled}
+                onPress={() => setPkgReplaceOpen(open => !open)}
+              />
+            </div>
+          ),
+          ...(pkgReplaceOpen ? {
+            sub: (
+              <div className="basic-material-replace">
+                <Note>当前使用效果包材质：{material.packageId} / {material.exportId}</Note>
+                <div className="btnrow">
+                  <Button variant="tonal" size="sm" isDisabled={disabled} onPress={() => { commit({ kind: 'solid', color: fallback }); setPkgReplaceOpen(false); }}>
+                    改为纯色
+                  </Button>
+                  <Button variant="tonal" size="sm" isDisabled={disabled} onPress={() => { commit(gradientFrom(fallback)); setPkgReplaceOpen(false); }}>
+                    改为渐变
+                  </Button>
+                  <Button variant="text" size="sm" icon="tune" onPress={onOpenMaterial}>调节材质参数</Button>
+                </div>
+              </div>
+            ),
+          } : {}),
+        };
+      }
+      // 类型与渐变条固定在首行，编辑控件使用整宽次行。
+      return staticMaterialParts(fullLabel, material, commit, disabled);
+    }
+    if (path === 'unsung.strokes' || path === 'sung.strokes') {
+      const sung = path === 'sung.strokes';
+      const follow = sung ? v as StyleFollow<StyleStroke[]> : undefined;
+      const layers = follow ? (follow.kind === 'set' ? follow.value : []) : v as StyleStroke[];
+      return {
+        ctl: follow ? (
+          <Select
+            label={fullLabel}
+            labelPlacement="none"
+            size="sm"
+            value={follow.kind}
+            options={[{ value: 'follow', label: '跟随未唱' }, { value: 'set', label: '自定义' }]}
+            disabled={disabled}
+            onChange={kind => commit(kind === 'follow' ? { kind } : { kind, value: selection.first.unsung.strokes })}
+          />
+        ) : (
+          <span className="faint">{layers.length === 0 ? '无描边' : `共 ${layers.length} 层，由内到外`}</span>
+        ),
+        ...(follow?.kind !== 'follow' ? {
+          sub: (
+            <StrokeLayerList
+              label={fullLabel}
+              layers={layers}
+              onOpenMaterial={onOpenMaterial}
+              onChange={next => commit(sung ? { kind: 'set', value: next } : next)}
+              disabled={disabled}
+            />
+          ),
+        } : {}),
+      };
+    }
+    if (pairedGradient) {
+      return staticMaterialParts(fullLabel, v as StaticMaterial, commit, disabled);
+    }
+    if (path.endsWith('.color')) {
+      const material = v as StaticMaterial;
+      return { ctl: <ExpressionColorField label={fullLabel} compact disabled={disabled}
+        color={material.kind === 'solid' ? material.color : value as StyleColor} expression={material.kind === 'expression' ? material.expression : null}
+        onColor={color => commit({ kind: 'solid', color })} onExpression={source => commit({ kind: 'expression', expression: source })} /> };
+    }
+    if (path === 'horizontalAlignment' || path === 'wipe.highlight.blend') {
+      return {
+        ctl: (
+          <Select
+            label={fullLabel}
+            labelPlacement="none"
+            size="sm"
+            value={v as string}
+            options={OPTIONS[path].map(([opt, text]) => ({ value: opt, label: text }))}
+            onChange={commit}
+            disabled={disabled}
+          />
+        ),
+      };
+    }
+    if (path === 'ruby.relativeScale' || path === 'ruby.gapPx') {
+      const scale = path === 'ruby.relativeScale';
+      return {
+        ctl: (
+          <Select
+            label={fullLabel + '模式'}
+            labelPlacement="none"
+            size="sm"
+            value={v === null ? 'lyrics' : 'custom'}
+            options={[{ value: 'lyrics', label: '跟随注音自身' }, { value: 'custom', label: '自定义' }]}
+            disabled={disabled}
+            onChange={mode => commit(mode === 'lyrics' ? null : scale ? 0.5 : 2)}
+          />
+        ),
+        ...(v !== null ? {
+          sub: (
+            <NumberField
+              label={fullLabel}
+              labelPlacement="none"
+              size="sm"
+              value={v as number}
+              suffix={scale ? '倍' : 'px'}
+              {...(scale ? { greaterThan: 0 } : { min: 0 })}
+              max={RUBY_VALUE_MAX}
+              onCommit={commit}
+              disabled={disabled}
+            />
+          ),
+        } : {}),
+      };
+    }
+    if (path === 'opacity' || path.endsWith('.opacity') || path === 'verticalCenterRatio') {
+      return {
+        ctl: (
+          <InlineSlider
+            label={fullLabel}
+            min={0}
+            max={1}
+            step={0.01}
+            value={v as number}
+            format={n => Math.round(n * 100) + '%'}
+            onCommit={commit}
+            disabled={disabled}
+          />
+        ),
+      };
+    }
+    return {
+      ctl: <NumberField label={fullLabel} labelPlacement="none" size="sm" value={v as number} {...numericRange(path)} onCommit={commit} disabled={disabled} />,
+    };
+  };
+
+  let parts: ControlParts;
+  if (!editableLeaf) {
+    const summaryText = mixed ? '混合'
+      : pairedGradient && gradientValue ? describeValue(pairedGradient, gradientValue).text
+      : value == null ? '关' : describeValue(path, value).text;
+    parts = { ctl: <span className="faint">{summaryText}</span> };
+  } else if (mixed && !modeField) {
+    parts = { ctl: <MixedField value={effectiveValue} render={render} write={write} disabled={disabled} /> };
+  } else {
+    parts = render(effectiveValue, write);
+  }
+
+  return (
+    <div className={cls('basic-property', local && 'overridden', parent && 'is-leaf')} data-property={path}>
+      <span className="basic-label" title={fullLabel}>
+        {local && <i className="override-dot" aria-label="本层已覆写" />}
+        <span>{displayLabel}</span>
+      </span>
+      <div className="basic-control">{parts.ctl}</div>
+      <div className="basic-reset">
+        {local && (
+          <IconButton
+            size="sm"
+            icon="settings_backup_restore"
+            label={`恢复继承：${fullLabel}`}
+            tooltip="恢复继承"
+            isDisabled={!store.canRestoreStyles}
+            onPress={() => { if (store.hasFreshStyles(styles)) void store.restoreStyles(restorePaths); }}
+          />
+        )}
+      </div>
+      {parts.sub && <div className="basic-sub">{parts.sub}</div>}
+    </div>
+  );
+}
+
+function staticMaterialParts(label: string, material: StaticMaterial, commit: Writer, disabled: boolean): ControlParts {
+  return {
+    ctl: (
+      <div className="basic-material-row">
+        <Select
+          label={`${label}类型`}
+          labelPlacement="none"
+          size="sm"
+          className="basic-material-kind"
+          value={material.kind === 'expression' ? 'solid' : material.kind}
+          disabled={disabled}
+          options={STATIC_MATERIAL_KINDS}
+          onChange={kind => commit(kind === 'gradient' ? gradientFrom(solidFrom(material).color) : solidFrom(material))}
+        />
+        {material.kind === 'gradient' && <StaticMaterialValue label={label} material={material} onChange={commit} disabled={disabled} compact />}
+      </div>
+    ),
+    sub: material.kind === 'gradient'
+      ? <GradientFields gradient={material.gradient} onChange={gradient => commit({ kind: 'gradient', gradient })} disabled={disabled} />
+      : <StaticMaterialValue label={label} material={material} onChange={commit} disabled={disabled} compact />,
+  };
+}
+
+function numericRange(path: Path) {
+  if (path === 'typography.fontWeight') return { integer: true, min: 100, max: 900 };
+  if (path === 'scale' || path === 'typography.fontSizePx') return { greaterThan: 0 };
+  if (path === 'wipe.featherRatio') return { min: 0, max: 2, suffix: '×字号' };
+  if (path === 'wipe.highlight.widthRatio') return { greaterThan: 0, max: 2 };
+  if (path.endsWith('angleDegrees')) return { suffix: '°' };
+  return { suffix: 'px', ...(path === 'typography.letterSpacingPx' ? {} : { min: 0 }) };
+}
+
+/** 混合态复合属性（如多层描边）按选区首个有效值作为草稿起点，确认后整批提交。 */
+function MixedField(props: { value: unknown; render: ValueEditor; write: Writer; disabled: boolean }) {
+  const [draft, setDraft] = useState<{ value: unknown } | null>(null);
+  if (!draft) {
+    return (
+      <Button variant="ghost" size="sm" isDisabled={props.disabled} onPress={() => setDraft({ value: props.value })}>
+        混合 · 统一设置…
+      </Button>
+    );
+  }
+  const rendered = props.render(draft.value, value => setDraft({ value }));
+  return (
+    <div className="basic-mixed">
+      <small className="faint">以选区内首个有效值开始编辑</small>
+      {rendered.ctl}
+      {rendered.sub}
+      <div className="btnrow">
+        <Button variant="tonal" size="sm" isDisabled={props.disabled} onPress={() => { props.write(draft.value); setDraft(null); }}>
+          应用到全部目标
+        </Button>
+        <Button variant="text" size="sm" onPress={() => setDraft(null)}>取消</Button>
+      </div>
+    </div>
+  );
+}

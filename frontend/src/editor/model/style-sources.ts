@@ -1,5 +1,5 @@
 // 外观来源（W7 设计 §2.7）：GET .../resolved-style 给出解析后的静态样式和各属性最后来自哪里。
-// 来源路径是工程里的持久路径，这里认出五种（工程样式、来源／行／文本单元的直接覆盖、分配），写成一句话，并给出点了要选中的目标。
+// 将工程持久化路径投影为可读的来源及可跳转目标。
 
 import type { CanonicalStyle, LyricBranchSummary, PresetApplication, ProjectResolvedStyleResponse, TemplateProperty } from '../../protocol';
 import { PROJECT_TARGET, type AppearanceTarget } from './appearance-targets';
@@ -8,7 +8,9 @@ import { clipName, clipsOf, nodePath, type OrchestrationModel } from './orchestr
 import { groupSwatch, groupValueText, TEMPLATE_GROUPS, type TemplateGroupId } from './template-groups';
 
 export type StyleSource =
-  | { kind: 'project' }
+  | { kind: 'default' | 'project' }
+  | { kind: 'node'; nodeId: string }
+  | { kind: 'clip'; programId: string; clipId: string }
   | { kind: 'branch'; branchId: string }
   | { kind: 'line'; branchId: string; lineId: string }
   | { kind: 'token'; branchId: string; lineId: string; tokenId: string }
@@ -22,8 +24,13 @@ const APPLICATION = /^presetApplications\.(.+)\.snapshot\.style$/;
 
 /** 来源路径 → 来源；认不出的原样保留。 */
 export function parseSourcePath(path: string): StyleSource {
-  if (path === 'lyricStyle') return { kind: 'project' };
-  let m = TOKEN.exec(path);
+  if (path === 'default') return { kind: 'default' };
+  if (path === 'styleOverride' || path === 'lyricStyle') return { kind: 'project' };
+  let m = /^lyricPresentation\.nodes\.(.+)\.styleOverride$/.exec(path);
+  if (m) return { kind: 'node', nodeId: m[1]! };
+  m = /^lyricPresentation\.programs\.(.+?)\.clips\.(.+)\.styleOverride$/.exec(path);
+  if (m) return { kind: 'clip', programId: m[1]!, clipId: m[2]! };
+  m = TOKEN.exec(path);
   if (m) return { kind: 'token', branchId: m[1]!, lineId: m[2]!, tokenId: m[3]! };
   m = LINE.exec(path);
   if (m) return { kind: 'line', branchId: m[1]!, lineId: m[2]! };
@@ -88,8 +95,18 @@ export function applicationTargetText(app: PresetApplication, ctx: SourceContext
 /** 来源写成一句话（不带“来自”）。 */
 export function sourceText(source: StyleSource, ctx: SourceContext): string {
   switch (source.kind) {
+    case 'default':
+      return '内置默认样式';
     case 'project':
       return '工程样式';
+    case 'node':
+      return (ctx.model?.byId.has(source.nodeId) ? nodePath(ctx.model, source.nodeId, () => undefined).slice(1).join(' / ') : source.nodeId) + '的直接覆盖';
+    case 'clip': {
+      const program = ctx.model?.programs.find(p => p.id === source.programId);
+      const clips = clipsOf(program, program ? ctx.linesByBranch[program.branchId] ?? [] : []);
+      const i = clips.findIndex(c => c.id === source.clipId);
+      return `片段“${i >= 0 ? clipName(clips[i]!, i + 1) : source.clipId}”的直接覆盖`;
+    }
     case 'branch':
       return `来源“${branchText(source.branchId, ctx)}”的直接覆盖`;
     case 'line':
@@ -123,8 +140,15 @@ export function applicationTarget(app: PresetApplication): AppearanceTarget | un
 /** 点来源要选中的目标：直接覆盖选中它所在的那一层，分配选中它的目标；工程样式选中工程默认。 */
 export function sourceTarget(source: StyleSource, ctx: SourceContext): AppearanceTarget | undefined {
   switch (source.kind) {
+    case 'default':
     case 'project':
       return PROJECT_TARGET;
+    case 'node':
+      return { kind: 'node', nodeId: source.nodeId, includeDescendants: true };
+    case 'clip': {
+      const program = ctx.model?.programs.find(p => p.id === source.programId);
+      return program ? { kind: 'clip', clipId: source.clipId, branchId: program.branchId } : undefined;
+    }
     case 'branch':
     case 'line':
     case 'token':

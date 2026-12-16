@@ -140,7 +140,7 @@ public sealed class PreparedEffectFrameTests
         var line = LyricLine.Create("row", "田田田", new(0, 6_000_000), TimingStatus.Edited, tokens.ToImmutableArray()) with
             { RubyAnnotations = [RubyAnnotation.Create("rb", "b", "た")] };
         var project = Project.Create("neighbors", Composition.Create(900, 450, Core.Time.FrameRate.Fps30, outputDurationUs: 6_000_000),
-            LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 60,
+            LyricsDocument.Create([line]), styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 60,
                 LetterSpacingPx = 60, UnsungColor = RgbaColor.White, SungColor = new(255, 80, 60, 255) });
         var snapshot = ProjectSnapshot.FromProject(project) with { EffectInputsFingerprint = Fingerprint };
         var factory = await Factory(new Fx.EffectBinding.Tokens([new("b")]));
@@ -195,7 +195,7 @@ public sealed class PreparedEffectFrameTests
         var line = LyricLine.Create("row", "office", new(0, 6_000_000), TimingStatus.Edited,
             [.. "office".Select((character, index) => LyricToken.Create("t" + index, character.ToString(), new(index * 1_000_000, (index + 1) * 1_000_000), TimingStatus.Edited))]);
         var snapshot = ProjectSnapshot.FromProject(Project.Create("ligature", Composition.Create(640, 360, Core.Time.FrameRate.Fps30, outputDurationUs: 6_000_000),
-            LyricsDocument.Create([line]), lyricStyle: LyricStyle.Default with { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56 })) with { EffectInputsFingerprint = Fingerprint };
+            LyricsDocument.Create([line]), styleOverride: new() { FontFamilyName = TestFonts.LigatureFfi, FontSizePx = 56 })) with { EffectInputsFingerprint = Fingerprint };
         await using var source = await (await Factory()).CreateAsync(snapshot);
         var error = await Assert.ThrowsAsync<EffectFailureException>(async () => await source.PrepareAsync(1_500_000, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition)));
         Assert.Equal("UnsupportedGlyphPartition", error.Code); Assert.Equal("Evaluate", error.Stage);
@@ -288,6 +288,6 @@ public sealed class PreparedEffectFrameTests
             SungColor = new(255, 90, 20, transparentFill ? (byte)0 : (byte)190), Opacity = .65f,
             Stroke = decorated ? StrokeSpec.Create(new(40, 150, 255, 170), 3) : null,
             Shadow = decorated ? new() { Color = new(120, 20, 20, 110), DistancePx = 4, AngleDegrees = 45, BlurRadiusPx = 3 } : null };
-        return Project.Create("single family", Composition.Create(640, 360, Core.Time.FrameRate.Fps30, outputDurationUs: 5_000_000), LyricsDocument.Create([line]), lyricStyle: style);
+        return Project.Create("single family", Composition.Create(640, 360, Core.Time.FrameRate.Fps30, outputDurationUs: 5_000_000), LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(style));
     }
 }

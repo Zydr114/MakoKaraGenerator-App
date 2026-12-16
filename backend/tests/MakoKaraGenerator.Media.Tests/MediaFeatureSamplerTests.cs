@@ -287,21 +287,21 @@ public sealed class MediaFeatureSamplerTests
     public void BindingRechecksExactSourceMaterialClosureParametersCanvasAndExplicitOutputPolicy()
     {
         Project project = Project(material: true); ProjectSnapshot snapshot = ProjectSnapshot.FromProject(project);
-        ProjectMediaDependencyPlan plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.LyricStyle, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications);
+        ProjectMediaDependencyPlan plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.StyleOverride, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications);
         Assert.Empty(snapshot.Effects.Instances); Assert.Equal(ProjectMediaDependencyOwnerKind.SourceMaterial, Assert.Single(plan.Owners).Kind);
         var source = Source(); var input = MediaFeatureInput.CreatePending(Context(plan, source), source, new(Hash('a')));
         using var sampler = new MediaFeatureSampler(input, plan, null, new MediaWorkingSetBudget(1));
         var binding = new ProjectMediaFeatureBinding(sampler); binding.ValidateSnapshot(snapshot, MediaOutputMode.Normal);
         Assert.Throws<MediaAbException>(() => binding.ValidateSnapshot(snapshot with { Composition = snapshot.Composition with { CanvasWidth = 321 } }, MediaOutputMode.Normal));
         Assert.Throws<MediaAbException>(() => binding.ValidateSnapshot(snapshot, MediaOutputMode.Transparent));
-        var changed = project with { LyricStyle = LyricStyle.Default };
+        var changed = project with { StyleOverride = null };
         Assert.Throws<MediaAbException>(() => binding.ValidateSnapshot(ProjectSnapshot.FromProject(changed), MediaOutputMode.Normal));
         MaterialSpec.PackageMaterial material = Assert.IsType<MaterialSpec.PackageMaterial>(project.LyricStyle.UnsungFill.Material);
-        var changedParameters = project with { LyricStyle = project.LyricStyle with
+        var changedParameters = project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with
         {
             UnsungFill = new() { Material = new MaterialSpec.PackageMaterial(material.PackageId, material.Revision, material.ExportId,
                 EffectParameterOverrides.Parse("{\"amount\":0.75}")) },
-        } };
+        }) };
         Assert.Throws<MediaAbException>(() => binding.ValidateSnapshot(ProjectSnapshot.FromProject(changedParameters), MediaOutputMode.Normal));
         using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
         Assert.Throws<OperationCanceledException>(() => binding.ValidateSnapshot(snapshot, MediaOutputMode.Normal, cancellation.Token));

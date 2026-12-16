@@ -4,6 +4,8 @@
 // 两态（合同 1.50.0）：未唱、已唱各有填充、描边、阴影、辉光，已唱的描边、阴影、辉光可跟随未唱；擦除的羽化与高亮两态共享。
 // 外观按状态分组（2026-11-13 用户选定）：未唱、已唱各一组；描边是由内到外的层列表，最多 4 层，效果包材质只能在最内层。
 
+import type { MakoClient } from '../../client';
+import { ExpressionColorField, ExpressionFieldsProvider, ExpressionStopsField } from './ExpressionFields';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   MAX_STROKE_LAYERS,
@@ -12,6 +14,7 @@ import {
   type FullTemplateStyle,
   type HorizontalAlignment,
   type StaticMaterial,
+  type StaticStyleGradient,
   type StyleGradient,
   type StyleGlow,
   type StyleShadow,
@@ -119,6 +122,7 @@ const ROW_LABEL: Record<TemplateGroupId, string> = {
 };
 
 export function TemplateEditor(props: {
+  client?: MakoClient;
   definition: FullTemplateDefinition;
   /** 原定义的属性：重新打开原来就包含的组时恢复原有子集。 */
   baseProperties: readonly TemplateProperty[];
@@ -134,7 +138,7 @@ export function TemplateEditor(props: {
   const fontGroup = TEMPLATE_GROUPS.find((g) => g.id === 'font')!;
   const canCheckFont = groupAllowed(fontGroup, d.kind);
   return (
-    <div className="template-editor">
+    <ExpressionFieldsProvider client={props.client}><div className="template-editor">
       <p className="pintro">
         右边的开关打开时，这一项保存到模板中；关闭时沿用目标设置。{limit && `${limit}更换用途时会去掉不允许的项。`}
       </p>
@@ -183,7 +187,7 @@ export function TemplateEditor(props: {
           </Group>
         );
       })}
-    </div>
+    </div></ExpressionFieldsProvider>
   );
 }
 
@@ -372,15 +376,15 @@ function materialRow(
           labelPlacement="none"
           size="sm"
           className="w"
-          value={material.kind}
+          value={material.kind === 'expression' ? 'solid' : material.kind}
           options={STATIC_KINDS}
-          onChange={(kind) => onChange(kind === 'gradient' && material.kind === 'solid' ? gradientFrom(material.color) : solidFrom(material))}
+          onChange={(kind) => onChange(kind === 'gradient' ? gradientFrom(solidFrom(material).color) : solidFrom(material))}
           disabled={disabled}
         />
-        <StaticMaterialValue label={label} material={material} onChange={onChange} disabled={disabled} compact />
+        {material.kind === 'gradient' && <GradientStrip gradient={material.gradient} />}
       </>
     ),
-    ...(material.kind === 'gradient' ? { sub: <GradientFields gradient={material.gradient} onChange={(gradient) => onChange({ kind: 'gradient', gradient })} disabled={disabled} /> } : {}),
+    sub: <StaticMaterialValue label={label} material={material} onChange={onChange} disabled={disabled} />,
   };
 }
 
@@ -452,7 +456,7 @@ function strokeRow(
  * 描边层列表：每层一块，上面一行是材质（类型与颜色，包材质只写链接），下面是宽度、转角与移动、删除，渐变参数再往下。
  * 包材质只能在最内层，移动会把它换到外圈时按钮停用并写明原因。onOpenMaterial 省略时（已唱描边没有工坊槽）包材质只显示。
  */
-function StrokeLayerList(props: {
+export function StrokeLayerList(props: {
   label: string;
   layers: StyleStroke<FullTemplateMaterial>[];
   onChange: (layers: StyleStroke<FullTemplateMaterial>[]) => void;
@@ -480,15 +484,17 @@ function StrokeLayerList(props: {
                     labelPlacement="none"
                     size="sm"
                     className="w"
-                    value={material.kind}
+                    value={material.kind === 'expression' ? 'solid' : material.kind}
                     options={STATIC_KINDS}
-                    onChange={(kind) => set(i, { ...layer, material: kind === 'gradient' && material.kind === 'solid' ? gradientFrom(material.color) : solidFrom(material) })}
+                    onChange={(kind) => set(i, { ...layer, material: kind === 'gradient' ? gradientFrom(solidFrom(material).color) : solidFrom(material) })}
                     disabled={disabled}
                   />
-                  <StaticMaterialValue label={`${name}颜色`} material={material} onChange={(m) => set(i, { ...layer, material: m })} disabled={disabled} compact />
+                  {material.kind === 'gradient' && <GradientStrip gradient={material.gradient} />}
                 </>
               )}
             </div>
+            {material.kind !== 'package' && material.kind !== 'gradient' &&
+              <StaticMaterialValue label={`${name}颜色`} material={material} onChange={m => set(i, { ...layer, material: m })} disabled={disabled} compact />}
             <div className="stroke-layer-shape">
               <NumberField label="宽度" labelPlacement="inside" size="sm" suffix="px" value={layer.widthPx} greaterThan={0} onCommit={(widthPx) => set(i, { ...layer, widthPx })} disabled={disabled} />
               <Select label="转角" labelPlacement="inside" size="sm" value={layer.join} options={JOIN_OPTIONS} onChange={(join) => set(i, { ...layer, join })} disabled={disabled} />
@@ -522,12 +528,13 @@ function effectKind(group: EffectGroupId): 'shadow' | 'glow' | 'highlight' {
 }
 
 function shadowMaterial(shadow: StyleShadow): StaticMaterial {
-  return shadow.gradient ? { kind: 'gradient', gradient: shadow.gradient } : { kind: 'solid', color: shadow.color };
+  return shadow.gradient ? { kind: 'gradient', gradient: shadow.gradient } : shadow.colorExpression ? { kind: 'expression', expression: shadow.colorExpression } : { kind: 'solid', color: shadow.color };
 }
 
 function applyShadowMaterial(shadow: StyleShadow, material: StaticMaterial): StyleShadow {
-  if (material.kind === 'solid') return { ...shadow, color: material.color, gradient: null };
-  return { ...shadow, color: material.gradient.stops[0]?.color ?? shadow.color, gradient: material.gradient };
+  if (material.kind === 'solid') return { ...shadow, color: material.color, colorExpression: null, gradient: null };
+  if (material.kind === 'gradient') return { ...shadow, color: material.gradient.stops?.[0]?.color ?? shadow.color, gradient: material.gradient, colorExpression: null };
+  return { ...shadow, colorExpression: material.expression, gradient: null };
 }
 
 /**
@@ -571,24 +578,17 @@ function effectRow(d: FullTemplateDefinition, group: EffectGroupId, onChange: (n
           }}
           disabled={disabled}
         />
-        {editableShadow ? (
-          <StaticMaterialValue
-            label={`${prefix}阴影颜色`}
-            material={shadowMaterial(editableShadow)}
-            onChange={(m) => set(applyShadowMaterial(editableShadow, m), m.kind === 'solid' ? ['color', 'gradient'] : 'gradient')}
-            disabled={disabled}
-            compact
-          />
-        ) : editable ? (
-          <ColorField label={`${prefix}${text.name}颜色`} labelPlacement="none" size="sm" value={editable.color} onCommit={(color) => set({ ...editable, color }, 'color')} disabled={disabled} />
-        ) : (
-          <span className="small inherit">{mode === 'follow' ? '与未唱相同' : '已关闭，不沿用目标设置'}</span>
-        )}
+        {editableShadow?.gradient && <GradientStrip gradient={editableShadow.gradient} />}
+        {!editable && <span className="small inherit">{mode === 'follow' ? '与未唱相同' : '已关闭，不沿用目标设置'}</span>}
       </>
     ),
     sub: editable && (
       <>
         {mode === 'partial' && <Note>模板只包含部分{text.name}属性，其余沿用目标设置。修改下方数值会把对应属性保存到模板中。</Note>}
+        {!editableShadow?.gradient && <ExpressionColorField label={`${prefix}${text.name}颜色`} compact
+          color={editable.color} expression={editable.colorExpression} disabled={disabled}
+          onColor={color => set({ ...editable, color, colorExpression: null }, editableShadow ? ['color', 'gradient'] : 'color')}
+          onExpression={colorExpression => set({ ...editable, colorExpression }, editableShadow ? ['color', 'gradient'] : 'color')} />}
         {kind === 'shadow' && shadowFields(prefix, editable as StyleShadow, set, disabled, mode !== 'partial')}
         {kind === 'glow' && glowFields(prefix, editable as StyleGlow, set, disabled, mode !== 'partial')}
         {kind === 'highlight' && highlightFields(editable as StyleWipeHighlight, set, disabled)}
@@ -610,10 +610,10 @@ function shadowFields(prefix: string, shadow: StyleShadow, set: EffectSetter, di
           labelPlacement="none"
           size="sm"
           className="w"
-          value={material.kind}
+          value={material.kind === 'expression' ? 'solid' : material.kind}
           options={STATIC_KINDS}
           onChange={(kind) => {
-            const next = kind === 'gradient' && material.kind === 'solid' ? gradientFrom(material.color) : solidFrom(material);
+            const next = kind === 'gradient' ? gradientFrom(solidFrom(material).color) : solidFrom(material);
             set(applyShadowMaterial(shadow, next), ['color', 'gradient']);
           }}
           disabled={disabled}
@@ -714,17 +714,11 @@ export function InlineSlider(props: {
  */
 export function StaticMaterialValue(props: { label: string; material: StaticMaterial; onChange: (material: StaticMaterial) => void; disabled: boolean; compact?: boolean }) {
   const { material, disabled } = props;
-  if (material.kind === 'solid') {
-    return (
-      <ColorField
-        label={props.label}
-        labelPlacement={props.compact ? 'none' : 'side'}
-        size="sm"
-        value={material.color}
-        onCommit={(color) => props.onChange({ kind: 'solid', color })}
-        disabled={disabled}
-      />
-    );
+  if (material.kind !== 'gradient') {
+    return <ExpressionColorField label={props.label} compact={props.compact} color={solidFrom(material).color}
+      expression={material.kind === 'expression' ? material.expression : null} disabled={disabled}
+      onColor={color => props.onChange({ kind: 'solid', color })}
+      onExpression={expression => props.onChange({ kind: 'expression', expression })} />;
   }
   if (props.compact) return <GradientStrip gradient={material.gradient} />;
   return <GradientFields gradient={material.gradient} onChange={(gradient) => props.onChange({ kind: 'gradient', gradient })} disabled={disabled} />;
@@ -769,9 +763,9 @@ const HUE_OPTIONS: readonly { value: StyleGradient['huePath']; label: string }[]
  */
 export function GradientFields(props: { gradient: StyleGradient; onChange: (gradient: StyleGradient) => void; disabled: boolean }) {
   const { gradient: g, disabled } = props;
-  const set = (patch: Partial<StyleGradient>) => props.onChange({ ...g, ...patch });
+  const set = (patch: Partial<Omit<StaticStyleGradient, 'stops' | 'stopsExpression'>>) => props.onChange({ ...g, ...patch });
   const problem = gradientProblem(g);
-  const last = g.stops.length - 1;
+  const last = (g.stops?.length ?? 0) - 1;
   const material = { kind: 'gradient' as const, gradient: g };
   return (
     <div className="gradient-editor">
@@ -803,40 +797,44 @@ export function GradientFields(props: { gradient: StyleGradient; onChange: (grad
       </div>
       {g.kind === 'radial' && <Note>中心与半径按所选“坐标”范围的比例填写（0～1）。</Note>}
       {renderPending(g) && <Note>暂不支持渲染这种渐变组合，成片中会先按纯色绘制；设置会原样保存，支持后自动生效。</Note>}
-      <div className="grad" style={{ background: materialCss(material) }} title={materialText(material)} aria-hidden>
-        {g.stops.map((stop, i) => (
-          <i key={i} style={{ '--x': `${stop.offset * 100}%`, '--c': materialCss({ kind: 'solid', color: stop.color }) } as CSSProperties} />
-        ))}
-      </div>
-      <div className="gradient-stops" role="group" aria-label="色标">
-        {g.stops.map((stop, i) => (
-          <div key={i} className="stop gradient-stop" data-stop={i}>
-            <NumberField
-              label={`色标 ${i + 1}`}
-              labelPlacement="inside"
-              size="sm"
-              suffix="%"
-              value={Math.round(stop.offset * 10000) / 100}
-              min={0}
-              max={100}
-              onCommit={(v) => props.onChange(setStopOffset(g, i, v / 100))}
-              disabled={disabled || i === 0 || i === last}
-            />
-            <ColorField label={`色标 ${i + 1} 的颜色`} labelPlacement="none" size="sm" value={stop.color} onCommit={(color) => props.onChange(setStopColor(g, i, color))} disabled={disabled} />
-            {i === 0 || i === last ? (
-              <span />
-            ) : (
-              <IconButton icon="delete" size="sm" label={`删除色标 ${i + 1}`} isDisabled={disabled} onPress={() => props.onChange(removeStop(g, i))} />
-            )}
+      <ExpressionStopsField gradient={g} onChange={props.onChange} disabled={disabled}>
+        {g.stopsExpression == null && <>
+          <div className="grad" style={{ background: materialCss(material) }} title={materialText(material)} aria-hidden>
+            {g.stops.map((stop, i) => (
+              <i key={i} style={{ '--x': `${stop.offset * 100}%`, '--c': materialCss({ kind: 'solid', color: stop.color }) } as CSSProperties} />
+            ))}
           </div>
-        ))}
-      </div>
-      <div className="gradient-actions">
-        <Button variant="text" size="sm" icon="add" isDisabled={disabled || g.stops.length >= MAX_GRADIENT_STOPS} onPress={() => props.onChange(addStop(g))}>
-          添加色标
-        </Button>
-        <span className="faint small">首末色标固定在 0% 与 100%</span>
-      </div>
+          <div className="gradient-stops" role="group" aria-label="色标">
+            {g.stops.map((stop, i) => (
+              <div key={i} className="stop gradient-stop" data-stop={i}>
+                <NumberField
+                  label={`色标 ${i + 1}`}
+                  labelPlacement="inside"
+                  size="sm"
+                  suffix="%"
+                  value={Math.round(stop.offset * 10000) / 100}
+                  min={0}
+                  max={100}
+                  onCommit={(v) => props.onChange(setStopOffset(g, i, v / 100))}
+                  disabled={disabled || i === 0 || i === last}
+                />
+                <ColorField label={`色标 ${i + 1} 的颜色`} labelPlacement="none" size="sm" value={stop.color} onCommit={(color) => props.onChange(setStopColor(g, i, color))} disabled={disabled} />
+                {i === 0 || i === last ? (
+                  <span />
+                ) : (
+                  <IconButton icon="delete" size="sm" label={`删除色标 ${i + 1}`} isDisabled={disabled} onPress={() => props.onChange(removeStop(g, i))} />
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="gradient-actions">
+            <Button variant="text" size="sm" icon="add" isDisabled={disabled || g.stops.length >= MAX_GRADIENT_STOPS} onPress={() => props.onChange(addStop(g))}>
+              添加色标
+            </Button>
+            <span className="faint small">首末色标固定在 0% 与 100%</span>
+          </div>
+        </>}
+      </ExpressionStopsField>
       {problem && <Note error>{problem}</Note>}
     </div>
   );

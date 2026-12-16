@@ -797,10 +797,10 @@ public sealed class SkiaRenderPipelineTests : IDisposable
             TimeRange.Create(1_000_000, 3_000_000), TimingStatus.Confirmed, [token]);
         Project project = Project.Create("斜体像素", Composition.Create(CanvasWidth, CanvasHeight,
             FrameRate.Fps30, Background, outputDurationUs: 3_000_000), LyricsDocument.Create([line]),
-            lyricStyle: normal);
+            styleOverride: LyricStyleOverride.FromStyle(normal));
         using RenderFrame plain = _pipeline.Render(RenderRequest.At(ProjectSnapshot.FromProject(project), Us(2_000_000)));
         using RenderFrame changed = _pipeline.Render(RenderRequest.At(
-            ProjectSnapshot.FromProject(project with { LyricStyle = italic }), Us(2_000_000)));
+            ProjectSnapshot.FromProject(project with { StyleOverride = LyricStyleOverride.FromStyle(italic) }), Us(2_000_000)));
 
         Assert.True(CountFramesDifferent(plain, changed) > 100,
             "斜体请求没有改变文字字形。");
@@ -836,7 +836,7 @@ public sealed class SkiaRenderPipelineTests : IDisposable
             TimeRange.Create(1_000_000, 3_000_000), TimingStatus.Confirmed, [token]);
         return ProjectSnapshot.FromProject(Project.Create("元素装饰测试",
             Composition.Create(CanvasWidth, CanvasHeight, FrameRate.Fps30, Background,
-                outputDurationUs: 3_000_000), LyricsDocument.Create([line]), lyricStyle: style));
+                outputDurationUs: 3_000_000), LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(style)));
     }
 
     /// <summary>用一份行级覆盖渲染同一时刻。</summary>
@@ -943,7 +943,7 @@ public sealed class SkiaRenderPipelineTests : IDisposable
             "渲染测试",
             Composition.Create(CanvasWidth, CanvasHeight, FrameRate.Fps30, Background, outputDurationUs: 6_000_000),
             LyricsDocument.Create([line]),
-            lyricStyle: style ?? CreateStyle(),
+            styleOverride: LyricStyleOverride.FromStyle(style ?? CreateStyle()),
             lyricStylePresetId: "test-preset");
 
         return ProjectSnapshot.FromProject(project);

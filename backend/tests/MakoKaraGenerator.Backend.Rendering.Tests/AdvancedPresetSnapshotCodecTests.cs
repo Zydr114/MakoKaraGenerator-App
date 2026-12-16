@@ -25,6 +25,23 @@ public sealed class AdvancedPresetSnapshotCodecTests
     }
 
     [Fact]
+    public void 配方覆写跨进程快照保留源与唯一投影实例()
+    {
+        var project = ProjectSnapshotSourceProject.Restore(Create());
+        var item = Assert.Single(project.PresetApplications.Items);
+        Assert.True(PresetApplicationsEditor.TryPatchRecipeOverride(project, item.Id, "fixed-recipe",
+            new(false, EffectParameterOverrides.Parse("""{"peak":3}""")), out var edited, out var reason), reason);
+        var snapshot = ProjectSnapshot.FromProject(edited);
+        var copy = ProjectSnapshotSourceProfile.Decode(ProjectSnapshotSourceProfile.Encode(snapshot));
+        Assert.Equal(snapshot, copy);
+        Assert.Equal(edited, ProjectSnapshotSourceProject.Restore(copy));
+        var identity = Assert.Single(item.Identities);
+        var effect = Assert.Single(copy.Effects.Instances, instance => instance.Id == identity.InstanceId);
+        Assert.False(effect.Enabled);
+        Assert.Equal("""{"peak":3}""", effect.Parameters.Json);
+    }
+
+    [Fact]
     public void 高级预设完整保配方包引用实例身份种子与分支输入()
     {
         var source = Create();

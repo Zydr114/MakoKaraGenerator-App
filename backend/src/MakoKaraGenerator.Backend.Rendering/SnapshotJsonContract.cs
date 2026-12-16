@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Core.StyleExpressions;
 using System.Collections;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -15,11 +16,14 @@ internal static class SnapshotJsonContract
     // computed properties must not join the contract when Core evolves.
     private static readonly Dictionary<Type, string[]> Members = new()
     {
+        [typeof(PerformerDefinition)] = ["Id", "Name", "Color"],
+        [typeof(StyleExpression)] = ["Source", "ExpectedResult"],
+        [typeof(MaterialSpec.ColorExpression)] = ["Expression"],
         [typeof(Composition)] = ["CanvasWidth", "CanvasHeight", "FrameRate", "BackgroundColor", "OutputDurationUs"],
         [typeof(LyricsDocument)] = ["PrimaryBranchId", "Branches", "SchemaVersion"],
-        [typeof(LyricBranch)] = ["Id", "Name", "Role", "Language", "TimingMode", "StyleOverride", "Lines"],
-        [typeof(LyricLine)] = ["PrimaryLineId", "RubyAnnotations", "Id", "Text", "Time", "TimingStatus", "StyleOverride", "Tokens"],
-        [typeof(LyricToken)] = ["Id", "Text", "Time", "TimingStatus", "StyleOverride", "PhraseEndHint"],
+        [typeof(LyricBranch)] = ["PerformerIds", "Id", "Name", "Role", "Language", "TimingMode", "StyleOverride", "Lines"],
+        [typeof(LyricLine)] = ["PerformerIds", "PrimaryLineId", "RubyAnnotations", "Id", "Text", "Time", "TimingStatus", "StyleOverride", "Tokens"],
+        [typeof(LyricToken)] = ["PerformerIds", "Id", "Text", "Time", "TimingStatus", "StyleOverride", "PhraseEndHint"],
         [typeof(RubyAnnotation)] = ["Id", "BaseTokenId", "Text", "Segments", "Language", "RelativeScale", "GapPx", "Alignment"],
         [typeof(RubyTextSegment)] = ["Id", "Text", "Time", "TimingStatus"],
         [typeof(LyricStyle)] = ["Typography", "Ruby", "Unsung", "Sung", "Wipe", "VerticalCenterRatio", "HorizontalAlignment", "Opacity", "Scale"],
@@ -32,28 +36,28 @@ internal static class SnapshotJsonContract
         [typeof(SungAppearanceOverride)] = ["Fill", "Strokes", "Shadow", "Glow"],
         [typeof(WipeSpec)] = ["FeatherRatio", "Highlight"],
         [typeof(WipeSpecOverride)] = ["FeatherRatio", "Highlight"],
-        [typeof(WipeHighlightSpec)] = ["Color", "WidthRatio", "Opacity", "Blend"],
-        [typeof(WipeHighlightOverride)] = ["Color", "WidthRatio", "Opacity", "Blend"],
+        [typeof(WipeHighlightSpec)] = ["Color", "ColorExpression", "WidthRatio", "Opacity", "Blend"],
+        [typeof(WipeHighlightOverride)] = ["Color", "ColorExpression", "WidthRatio", "Opacity", "Blend"],
         [typeof(TypographySpec)] = ["FontFamilyName", "FallbackFamilyNames", "FontSizePx", "FontWeight", "IsBold", "IsItalic", "LetterSpacingPx"],
         [typeof(TypographySpecOverride)] = ["FontFamilyName", "FallbackFamilyNames", "FontSizePx", "FontWeight", "IsBold", "IsItalic", "LetterSpacingPx"],
         [typeof(FillSpec)] = ["Material"],
         [typeof(FillSpecOverride)] = ["Material"],
         [typeof(StrokeSpec)] = ["Material", "WidthPx", "Join"],
-        [typeof(ShadowSpec)] = ["Color", "Gradient", "Opacity", "AngleDegrees", "DistancePx", "BlurRadiusPx", "SpreadPx"],
-        [typeof(ShadowSpecOverride)] = ["Color", "Gradient", "Opacity", "AngleDegrees", "DistancePx", "BlurRadiusPx", "SpreadPx"],
-        [typeof(GlowSpec)] = ["Color", "Opacity", "BlurRadiusPx", "SpreadPx"],
-        [typeof(GlowSpecOverride)] = ["Color", "Opacity", "BlurRadiusPx", "SpreadPx"],
+        [typeof(ShadowSpec)] = ["Color", "ColorExpression", "Gradient", "Opacity", "AngleDegrees", "DistancePx", "BlurRadiusPx", "SpreadPx"],
+        [typeof(ShadowSpecOverride)] = ["Color", "ColorExpression", "Gradient", "Opacity", "AngleDegrees", "DistancePx", "BlurRadiusPx", "SpreadPx"],
+        [typeof(GlowSpec)] = ["Color", "ColorExpression", "Opacity", "BlurRadiusPx", "SpreadPx"],
+        [typeof(GlowSpecOverride)] = ["Color", "ColorExpression", "Opacity", "BlurRadiusPx", "SpreadPx"],
         [typeof(MaterialSpec)] = [],
         [typeof(MaterialSpec.Solid)] = ["Color"],
         [typeof(MaterialSpec.Gradient)] = ["Value"],
         [typeof(MaterialSpec.PackageMaterial)] = ["PackageId", "Revision", "ExportId", "Parameters"],
-        [typeof(GradientSpec)] = ["Kind", "AngleDegrees", "CenterX", "CenterY", "RadiusX", "RadiusY", "CoordinateSpace", "ColorSpace", "HuePath", "Stops"],
+        [typeof(GradientSpec)] = ["Kind", "AngleDegrees", "CenterX", "CenterY", "RadiusX", "RadiusY", "CoordinateSpace", "ColorSpace", "HuePath", "Stops", "StopsExpression"],
         [typeof(GradientStop)] = ["Offset", "Color"],
         [typeof(RgbaColor)] = ["Red", "Green", "Blue", "Alpha"],
         [typeof(TimeRange)] = ["StartUs", "EndUs"],
         [typeof(BackgroundSource)] = ["Kind", "Path", "Media", "Fit", "Playback"],
         [typeof(LyricPresentationDefinition)] = ["Nodes", "Programs", "LineOverrides"],
-        [typeof(SceneContainerDefinition)] = ["Id", "Name", "ParentId", "Placement", "ReferenceRect", "Layout"],
+        [typeof(SceneContainerDefinition)] = ["Id", "Name", "ParentId", "Placement", "ReferenceRect", "Layout", "StyleOverride"],
         [typeof(ScenePlacement)] = ["Position", "Anchor", "RotationDegrees", "Scale"],
         [typeof(NormalizedPosition)] = ["X", "Y"],
         [typeof(SceneReferenceRect)] = ["WidthRatio", "HeightRatio"],
@@ -62,7 +66,7 @@ internal static class SnapshotJsonContract
         [typeof(SlotAnimationSpec)] = ["RevealMode", "RevealProgress", "RevealDelayUs", "RevealLeadUs", "MaxVisibleLines", "ConflictPolicy", "RetentionPolicy"],
         [typeof(SceneTextAppearance)] = ["Typography", "Pending", "Elapsed", "Opacity"],
         [typeof(LyricDisplayProgram)] = ["Id", "BranchId", "RootContainerId", "DefaultContainerId", "AnimationPolicy", "Clips", "LeadInStyle", "LeadIns", "LeadInGeneration"],
-        [typeof(LyricDisplayClip)] = ["Id", "Name", "LineIds", "ContainerId", "ScheduleContext"],
+        [typeof(LyricDisplayClip)] = ["Id", "Name", "LineIds", "ContainerId", "ScheduleContext", "StyleOverride"],
         [typeof(LyricClipScheduleContext)] = ["LineIds", "IsDefaultSegment", "PreviousLineId", "NextLineId"],
         [typeof(LyricLeadIn)] = ["Id", "Name", "Enabled", "TargetLineId", "DurationUs", "Origin", "StyleOverride"],
         [typeof(LeadInStyleSpec)] = ["Placement", "Retention", "Shape", "Animation", "Appearance", "Effects"],
@@ -105,6 +109,7 @@ internal static class SnapshotJsonContract
             TypeInfoResolver = resolver,
         };
         if (packageMaterials) options.Converters.Add(new PackageMaterialSpecConverter());
+        options.Converters.Add(new StyleExpressionConverter());
         options.Converters.Add(new FrameRateConverter());
         options.Converters.Add(new MediaRevisionConverter());
         options.Converters.Add(new OptionalValueConverterFactory());
@@ -141,7 +146,8 @@ internal static class SnapshotJsonContract
     {
         if (info.Kind != JsonTypeInfoKind.Object) return;
         if (info.Type == typeof(MaterialSpec))
-            info.PolymorphismOptions = Polymorphism(new(typeof(MaterialSpec.Solid), "solid"), new(typeof(MaterialSpec.Gradient), "gradient"));
+            info.PolymorphismOptions = Polymorphism(new(typeof(MaterialSpec.Solid), "solid"), new(typeof(MaterialSpec.Gradient), "gradient"),
+                new(typeof(MaterialSpec.ColorExpression), "expression"));
 
         if (Members.TryGetValue(info.Type, out string[]? members))
         {
@@ -245,6 +251,12 @@ internal static class SnapshotJsonContract
                 Visit(document.RootElement, depth + 1);
                 return;
             }
+            if (value is StyleExpression expression)
+            {
+                Visit(expression.Source, depth + 1);
+                Visit(expression.ExpectedResult, depth + 1);
+                return;
+            }
             if (value is FrameRate rate)
             {
                 if (rate.Numerator <= 0 || rate.Denominator <= 0)
@@ -275,8 +287,23 @@ internal static class SnapshotJsonContract
         return values;
     }
 
+    private sealed class StyleExpressionConverter : JsonConverter<StyleExpression>
+    {
+        private sealed record ExpressionSource(string Source, StyleExpressionResultKind ExpectedResult);
+        public override StyleExpression Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            var source = JsonSerializer.Deserialize<ExpressionSource>(ref reader, options) ?? throw new JsonException();
+            return StyleExpression.TryParse(source.Source, source.ExpectedResult, out var expression, out var diagnostics)
+                ? expression : throw new JsonException(diagnostics[0].Message);
+        }
+
+        public override void Write(Utf8JsonWriter writer, StyleExpression value, JsonSerializerOptions options) =>
+            JsonSerializer.Serialize(writer, new ExpressionSource(value.Source, value.ExpectedResult), options);
+    }
+
     private sealed class PackageMaterialSpecConverter : JsonConverter<MaterialSpec>
     {
+        private sealed record ExpressionMaterial(string Kind, StyleExpression Expression);
         private sealed record Solid(string Kind, RgbaColor Color);
         private sealed record Gradient(string Kind, GradientSpec Value);
         private sealed record Package(string Kind, string PackageId, string Revision, string ExportId, JsonElement Parameters);
@@ -286,6 +313,7 @@ internal static class SnapshotJsonContract
             JsonElement root = document.RootElement;
             return root.GetProperty("kind").GetString() switch
             {
+                "expression" => new MaterialSpec.ColorExpression((root.Deserialize<ExpressionMaterial>(options) ?? throw new JsonException()).Expression),
                 "solid" => new MaterialSpec.Solid((root.Deserialize<Solid>(options) ?? throw new JsonException()).Color),
                 "gradient" => new MaterialSpec.Gradient((root.Deserialize<Gradient>(options) ?? throw new JsonException()).Value),
                 "package" => ReadPackage(root.Deserialize<Package>(options) ?? throw new JsonException()),
@@ -298,6 +326,9 @@ internal static class SnapshotJsonContract
         {
             switch (value)
             {
+                case MaterialSpec.ColorExpression expression:
+                    JsonSerializer.Serialize(writer, new ExpressionMaterial("expression", expression.Expression), options);
+                    break;
                 case MaterialSpec.Solid solid: JsonSerializer.Serialize(writer, new Solid("solid", solid.Color), options); break;
                 case MaterialSpec.Gradient gradient: JsonSerializer.Serialize(writer, new Gradient("gradient", gradient.Value), options); break;
                 case MaterialSpec.PackageMaterial package:

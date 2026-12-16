@@ -48,8 +48,8 @@ def extend_editing_completion_schemas(schemas, metadata, schema_for, variants, b
     appearance_fields = {"typography": "StyleTypographyDto", "pending": "StyleAppearanceDto",
                          "elapsed": "StyleSungAppearanceDto", "opacity": "Single"}
     opacity = {"type": "number", "minimum": 0, "maximum": 1}
-    dto("SceneTextAppearanceDto", {"typography": typography, "pending": ref("StyleAppearanceDtoInput"),
-        "elapsed": ref("StyleSungAppearanceDtoInput"), "opacity": opacity}, appearance_fields)
+    dto("SceneTextAppearanceDto", {"typography": typography, "pending": ref("TemplateLibraryAppearanceInput"),
+        "elapsed": ref("TemplateLibrarySungAppearanceInput"), "opacity": opacity}, appearance_fields)
     dto("SceneTextAppearanceDto", {"typography": ref("StyleTypographyDto"), "pending": ref("StyleAppearanceDto"),
         "elapsed": ref("StyleSungAppearanceDto"), "opacity": opacity}, appearance_fields, "response")
     for suffix in ("", "Input"):

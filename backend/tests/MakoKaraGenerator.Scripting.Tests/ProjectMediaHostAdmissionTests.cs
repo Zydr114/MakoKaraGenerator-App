@@ -109,7 +109,7 @@ public sealed class ProjectMediaHostAdmissionTests
         var contents = snapshot.Effects.Packages.Single(); var catalog = EffectPackageMediaQueries.Read(contents);
         var resources = Resources(contents);
         var material = (MaterialValue.PackageMaterial)MaterialValue.PackageExport(resources.GetMaterial("ink"), Parameters(catalog, "ink"));
-        var references = SourceMaterialCatalog.Collect(snapshot.LyricStyle, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications);
+        var references = SourceMaterialCatalog.Collect(snapshot.StyleOverride, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications);
         var prepared = new PreparedSourceMaterials(snapshot, references.Select(reference => KeyValuePair.Create(reference, material)));
         var binding = new ProjectMediaFeatureBinding(new Sampler(input, plan));
         ProjectMediaFeatureAdmission.Validate(snapshot, [], prepared, binding, default);
@@ -185,7 +185,7 @@ public sealed class ProjectMediaHostAdmissionTests
             Revision = contents.Revision, ExportId = "scale", Parameters = EffectParameterOverrides.Parse("{\"peak\":2}") };
         var snapshot = ProjectSnapshot.FromProject(MakoKaraGenerator.Core.Projects.Project.Create("plain") with
             { Composition = new() { CanvasWidth = 320, CanvasHeight = 240 }, Effects = new([contents], [instance]) });
-        var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.LyricStyle, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications);
+        var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.StyleOverride, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications);
         Assert.Empty(plan.Owners);
         var source = Source(); var input = MediaFeatureInput.CreateNoMedia(Context(plan, source.Profile), MediaNoMediaReason.NoBackgroundContribution, Hash('c'));
         snapshot = snapshot with { MediaFeatureInput = input };
@@ -219,7 +219,7 @@ public sealed class ProjectMediaHostAdmissionTests
     private static (ProjectSnapshot Snapshot, ProjectMediaDependencyPlan Plan, MediaFeatureFileSource Source, MediaInputContext Context) Fixed(bool sourceOnly = false)
     {
         var snapshot = ProjectSnapshot.FromProject(Project(Package(), sourceOnly));
-        var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.LyricStyle, snapshot.Lyrics,
+        var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.StyleOverride, snapshot.Lyrics,
             snapshot.LyricPresentation, snapshot.PresetApplications);
         var source = Source(); return (snapshot, plan, source, Context(plan, source.Profile));
     }

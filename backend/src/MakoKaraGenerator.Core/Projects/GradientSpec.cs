@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Core.StyleExpressions;
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Internal;
 
@@ -84,6 +85,11 @@ public readonly record struct GradientStop(double Offset, RgbaColor Color)
 /// </summary>
 public sealed record GradientSpec
 {
+    /// <summary>替代静态色标的表达式。</summary>
+    public StyleExpression? StopsExpression { get; init; }
+    /// <summary>是否需要计算色标。</summary>
+    public bool ContainsExpressions => StopsExpression is not null;
+
     private ImmutableArray<GradientStop> _stops;
 
     /// <summary>渐变类型。</summary>
@@ -120,6 +126,15 @@ public sealed record GradientSpec
         init => _stops = value;
     }
 
+    /// <summary>所有色标的 RGBA 完全一致时，返回渐变折叠后的纯色。</summary>
+    public static bool TryGetSolidColor(ReadOnlySpan<GradientStop> stops, out RgbaColor color)
+    {
+        color = stops.IsEmpty ? default : stops[0].Color;
+        foreach (var stop in stops)
+            if (stop.Color != color) return false;
+        return !stops.IsEmpty;
+    }
+
     /// <summary>一个可用于渲染的渐变描述是否有效。</summary>
     public bool IsValid
     {
@@ -129,8 +144,7 @@ public sealed record GradientSpec
                 || !Enum.IsDefined(ColorSpace) || !Enum.IsDefined(HuePath)
                 || !double.IsFinite(AngleDegrees)
                 || !double.IsFinite(CenterX) || !double.IsFinite(CenterY)
-                || !double.IsFinite(RadiusX) || !double.IsFinite(RadiusY)
-                || Stops.Length < 2)
+                || !double.IsFinite(RadiusX) || !double.IsFinite(RadiusY))
             {
                 return false;
             }
@@ -140,6 +154,9 @@ public sealed record GradientSpec
             {
                 return false;
             }
+
+            if (StopsExpression is not null) return Stops.IsEmpty && StopsExpression.ExpectedResult == StyleExpressionResultKind.Stops;
+            if (Stops.Length < 2) return false;
 
             double previous = -1d;
 
@@ -221,6 +238,7 @@ public sealed record GradientSpec
             && RadiusY.Equals(other.RadiusY)
             && CoordinateSpace == other.CoordinateSpace
             && ColorSpace == other.ColorSpace
+            && StopsExpression == other.StopsExpression
             && HuePath == other.HuePath
             && SequenceEquality.ContentEquals(Stops, other.Stops);
     }
@@ -238,6 +256,7 @@ public sealed record GradientSpec
         hash.Add(CoordinateSpace);
         hash.Add(ColorSpace);
         hash.Add(HuePath);
+        hash.Add(StopsExpression);
         SequenceEquality.AddContentHash(ref hash, Stops);
         return hash.ToHashCode();
     }

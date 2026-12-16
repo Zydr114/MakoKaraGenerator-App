@@ -14,7 +14,7 @@ public sealed class Phase0GeometryAndWipeTests
             "phase0",
             Composition.Create(width, height, FrameRate.Fps30, outputDurationUs: 5_000_000),
             LyricsDocument.Create([line]),
-            lyricStyle: style ?? LyricStyle.Default with
+            styleOverride: LyricStyleOverride.FromStyle(style ?? LyricStyle.Default with
             {
                 FontFamilyName = TestFonts.Cjk,
                 FontSizePx = 56,
@@ -23,7 +23,7 @@ public sealed class Phase0GeometryAndWipeTests
                 Stroke = null,
                 Shadow = null,
                 Glow = null,
-            }));
+            })));
 
     [Fact]
     public void A1_大字距与斜体下ProgressPath钳位至非空白墨迹且与逐字换色像素边界一致()

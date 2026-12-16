@@ -84,7 +84,7 @@ public sealed class TemplateOverlayLayerTests
     {
         var project=Project.Create("layer", Composition.Create(320,180,FrameRate.Fps30), LyricsDocument.Create([
             LyricLine.Create("row","田",new(0,1000000),TimingStatus.Edited,[LyricToken.Create("a","田",new(0,1000000),TimingStatus.Edited)])]),
-            lyricStyle:LyricStyle.Default with {FontSizePx=48, UnsungColor=RgbaColor.White,SungColor=RgbaColor.White,Stroke=null,Shadow=null});
+            styleOverride: new() {FontSizePx=48, UnsungColor=RgbaColor.White,SungColor=RgbaColor.White,Stroke=null,Shadow=null});
         var package=Package(); var template=StyleTemplate.Create("t","层",StyleTemplateKind.Token,project.LyricStyle,[],
             [new("r","图元",TemplateEffectTarget.TokenFamily,package.PackageId,package.Revision,"scale",overlayLayer:layer)],[package]);
         Assert.True(StyleTemplateApplicator.TryPreview(project,template,"row","a",false,out var result,out var reason),reason);return result.Result;

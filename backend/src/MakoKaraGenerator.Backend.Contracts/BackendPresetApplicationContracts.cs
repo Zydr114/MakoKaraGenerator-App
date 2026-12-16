@@ -23,3 +23,28 @@ public sealed record SetPresetApplicationEnabledCommandDto(string? ApplicationId
 [JsonConverter(typeof(ProjectCommandJsonConverter))]
 public sealed record RemovePresetApplicationCommandDto(string[]? ApplicationIds)
     : ProjectCommandDto("presetApplications.remove");
+[JsonConverter(typeof(ProjectCommandJsonConverter))]
+public sealed record PatchRecipeOverrideCommandDto(string ApplicationId, string RecipeId, bool? Enabled = null, string? ParametersJson = null)
+    : ProjectCommandDto("presetApplications.patchRecipeOverride");
+[JsonConverter(typeof(ProjectCommandJsonConverter))]
+public sealed record RestoreRecipeOverrideCommandDto(string ApplicationId, string? RecipeId = null, string? ParameterId = null)
+    : ProjectCommandDto("presetApplications.restoreRecipeOverride");
+[JsonConverter(typeof(ProjectCommandJsonConverter))]
+public sealed record ForkPresetToTargetsCommandDto(string ApplicationId, PresetApplicationTargetDto[] Targets)
+    : ProjectCommandDto("presetApplications.forkToTargets");
+
+public sealed record ProjectPresetRecipeDto(string RecipeId, string Name, TemplateEffectTargetDto Target,
+    string PackageId, string Revision, string ExportId, bool SnapshotEnabled,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] bool? OverrideEnabled,
+    bool EffectiveEnabled, string SnapshotParametersJson, string OverrideParametersJson, string EffectiveParametersJson, bool HasOverrides);
+
+public sealed record EffectPackageSchemaDto(string PackageId, string PackageRevision, string Name, string Version,
+    bool StructureValid, EffectPackageParameterSchemaDto[] Parameters, EffectPackageExportSchemaDto[] Exports,
+    EffectPackageFileSummaryDto[] Files);
+
+public sealed record ProjectPresetApplicationSnapshotResponse(string ProjectSessionId, string ProjectRevision,
+    string ApplicationId, FullTemplateDefinitionDto Definition, string ProtocolVersion = BackendProtocol.Version);
+
+public sealed record ProjectPresetApplicationRecipesResponse(string ProjectSessionId, string ProjectRevision,
+    string ApplicationId, ProjectPresetRecipeDto[] Recipes, EffectPackageSchemaDto[] Packages,
+    string ProtocolVersion = BackendProtocol.Version);

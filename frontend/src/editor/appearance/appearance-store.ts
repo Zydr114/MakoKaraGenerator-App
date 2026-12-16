@@ -1,8 +1,3 @@
-// 外观页状态（W3 设计 §2.6、§2.7）：目标选择、单个目标的本层直接覆盖（GET .../style，只读）、预览能力、
-// 工程里的模板分配（G15 读模型）与应用、停用、移除、更新，以及模板选择器里的试看（G16，W4 设计 §9.1）。
-// W7 起目标还可以是编排对象（片段、节点，W7 设计 §2.7）：编排结构由外观页从编排状态传进来（setOrchestration）。
-// 不依赖 React。每个工程一个，切换页面时选择保留；“当前行”与歌词页同步（整体设计 §3.3）。
-
 import { BackendError, ObservableValue, type MakoClient, type Unsubscribe } from '../../client';
 import {
   micros,
@@ -12,13 +7,18 @@ import {
   type ProjectResolvedStyleResponse,
   type ProjectStyleResponse,
   type Revision,
-  type StyleTarget,
+  type CanonicalStyle,
+  type FullTemplateDefinition,
+  type EffectPackageSchema,
+  type ProjectPresetApplicationRecipesResponse,
+  type StyleChange,
+  type StylePropertyPath,
+  type StyleCommand,
   type TemplateLibraryId,
   type TemplateSummary,
 } from '../../protocol';
 import {
   commandTargets,
-  isStyleTarget,
   PROJECT_TARGET,
   reconcileTargets,
   targetCountText,
@@ -26,8 +26,10 @@ import {
   targetsSignature,
   type AppearanceTarget,
 } from '../model/appearance-targets';
+import { deepEqual } from '../model/json-text';
+import { appearanceTemplate, colorExpressionPath, effectiveRecipes, propertyValue, resolvedQuery, styleTarget, summarizeStyles, wholeProperties, type StyleSelection } from './appearance-style';
 import type { OrchestrationModel } from '../model/orchestration';
-import { indexApplications, type ApplicationIndex } from '../model/preset-applications';
+import { applicationsOn, indexApplications, type ApplicationIndex } from '../model/preset-applications';
 import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '../model/render-device';
 import type { EditorSession } from '../session/editor-session';
 
@@ -38,20 +40,22 @@ export const CANDIDATE_PREVIEW = 'project-sessions.preset-application-previews.c
 /** 外观来源（合同 1.37.0）。 */
 export const RESOLVED_STYLE_READ = 'project-sessions.resolved-style.read';
 
-export interface InspectState {
-  key: string;
-  revision: Revision;
-  status: 'loading' | 'ready' | 'error';
-  response?: ProjectStyleResponse;
-  error?: string;
-}
+export const STYLE_SELECTION_LIMIT = 64;
+const STYLE_READ_CONCURRENCY = 4;
 
-/** 外观来源：单选行或文本单元、并且展开了“外观来源”时读取；同一目标换修订时保留上一次的结果。 */
-export interface ResolvedState {
+export interface SelectionStyleState {
   key: string;
+  /** 当前展示数据对应的目标键；切换目标加载期间保留上一份数据以防右栏闪烁。 */
+  dataKey?: string;
   revision: Revision;
-  status: 'loading' | 'ready' | 'error';
-  response?: ProjectResolvedStyleResponse;
+  status: 'loading' | 'ready' | 'error' | 'limited';
+  selection?: StyleSelection;
+  /** 实际读取的修订及整组选区的槽位依赖；容器布局由同步时的编排模型判定。 */
+  slotDependency?: { readRevision: Revision; mayChangeSlot: boolean; containerIds: ReadonlySet<string> };
+  /** 单选时保留完整来源投影。 */
+  resolved?: ProjectResolvedStyleResponse;
+  local?: ProjectStyleResponse;
+  evaluationFailures?: { target: AppearanceTarget; diagnostics: ProjectResolvedStyleResponse['evaluationDiagnostics'] }[];
   error?: string;
 }
 
@@ -67,12 +71,9 @@ export interface AppearanceState {
   targets: readonly AppearanceTarget[];
   /** Shift 连选的锚点。 */
   anchorKey?: string;
-  /** 只在选中一个目标时读取。 */
-  inspect?: InspectState;
-  /** 检查器的“外观来源”展开着（切换目标时保持）。 */
+  styles?: SelectionStyleState;
   sourcesOpen?: boolean;
-  /** 外观来源（W7 设计 §2.7）。 */
-  resolved?: ResolvedState;
+  writingStyle?: boolean;
   /** 后端开放分配读取时才有。 */
   applications?: ApplicationsState;
   /** 后端预览能否渲染含模板分配的工程；未知时为 undefined。 */
@@ -113,14 +114,22 @@ interface TrialRequest {
 /** 应用的结果：stale 表示模板库在读取之后又改了，后端拒绝了这份快照。 */
 export type ApplyResult = 'applied' | 'unchanged' | 'stale' | 'failed';
 
+type RecipeCommand = Extract<ProjectCommand, { type:
+  'presetApplications.patchRecipeOverride' | 'presetApplications.restoreRecipeOverride' | 'presetApplications.forkToTargets' }>;
+
 const STALE_TEXT = '模板库已更新，已重新读取。请确认后再应用。';
+
+function styleSelectionKey(targets: readonly AppearanceTarget[]): string {
+  return JSON.stringify(targets.map(styleTarget));
+}
 
 export class AppearanceStore {
   readonly state$ = new ObservableValue<AppearanceState>({ targets: [PROJECT_TARGET] });
   private readonly unsubscribe: Unsubscribe;
-  private inspectSeq = 0;
-  private resolvedSeq = 0;
+  private styleAbort?: AbortController;
   private applicationsSeq = 0;
+  private readonly packages = new Map<string, { revision: Revision; result: Promise<EffectPackageSchema>; data?: EffectPackageSchema }>();
+  private readonly recipes = new Map<string, { revision: Revision; result: Promise<ProjectPresetApplicationRecipesResponse>; data?: ProjectPresetApplicationRecipesResponse }>();
   private trialRequest: TrialRequest | undefined;
   private trialAbort: AbortController | undefined;
   /** 编排结构：片段、节点目标的有效性和名称；还没读到时为 undefined。 */
@@ -128,7 +137,7 @@ export class AppearanceStore {
   private disposed = false;
 
   constructor(
-    private readonly client: MakoClient,
+    readonly client: MakoClient,
     private readonly session: EditorSession,
     /** 渲染设备偏好：候选试看按它传 renderBackend（渲染设备设计 §2.2）。 */
     private readonly device: RenderBackendRequest = FOLLOW_DEFAULT,
@@ -247,11 +256,12 @@ export class AppearanceStore {
   }
 
   private async run(command: ProjectCommand): Promise<{ status: 'applied'; revision: Revision } | { status: Exclude<ApplyResult, 'applied'> }> {
+    if (this.state.applying) return { status: 'failed' };
     this.patch({ applying: true });
     try {
       const response = await this.session.command(command);
       if (!response) {
-        if (this.session.state.notice?.code !== 'resourceNotFound' || command.type === 'presetApplications.remove' || command.type === 'presetApplications.setEnabled') {
+        if (this.session.state.notice?.code !== 'resourceNotFound' || (command.type !== 'presetApplications.apply' && command.type !== 'presetApplications.update')) {
           return { status: 'failed' };
         }
         this.session.notify({ level: 'warning', message: STALE_TEXT, code: 'resourceNotFound' });
@@ -339,16 +349,12 @@ export class AppearanceStore {
     await this.session.undo();
   }
 
-  /** 展开或收起“外观来源”：展开时读取当前目标的外观来源。 */
   setSourcesOpen(open: boolean): void {
-    if (!!this.state.sourcesOpen === open) return;
-    this.patch({ sourcesOpen: open || undefined });
-    this.sync();
+    this.patch({ sourcesOpen: open });
   }
 
-  /** 重新读取外观来源（例如读取失败后）。 */
-  reloadResolved(): void {
-    this.patch({ resolved: undefined });
+  reloadStyles(): void {
+    this.patch({ styles: undefined });
     this.sync();
   }
 
@@ -356,15 +362,173 @@ export class AppearanceStore {
     return this.session.supports(RESOLVED_STYLE_READ);
   }
 
-  /** 重新读取当前目标的样式（例如读取失败后）。 */
-  reloadInspect(): void {
-    this.patch({ inspect: undefined });
-    this.sync();
+  hasFreshStyles(styles: SelectionStyleState | undefined): styles is SelectionStyleState {
+    // 选区先发布再加载，存储中的样式键在同步前可能仍指向上一选区。
+    return styles?.status === 'ready' && styles === this.state.styles
+      && (styles.dataKey ?? styles.key) === styles.key && styles.key === styleSelectionKey(this.state.targets)
+      && styles.revision === this.session.latestRevision;
+  }
+
+  get canPatchStyles(): boolean {
+    const state = this.session.state;
+    const styles = this.state.styles;
+    return this.hasFreshStyles(styles) && !!styles.selection
+      && !state.summary.isReadOnly && !state.syncing && !state.pendingCommands && !this.state.writingStyle
+      && this.session.supportsCommand('styles.patch');
+  }
+
+  get canRestoreStyles(): boolean {
+    return this.canPatchStyles && this.session.supportsCommand('styles.restore');
+  }
+
+  patchStyles(changes: StyleChange[]): Promise<boolean> {
+    if (!this.canPatchStyles || !changes.length) return Promise.resolve(false);
+    const selection = this.state.styles!.selection!;
+    // 取色器关闭也会触发 onCommit。值未变时保留原继承关系。
+    const edits = changes.filter(c => {
+      const expression = colorExpressionPath(c.property);
+      return selection.mixed.has(c.property) || (expression && propertyValue(selection.first, expression) != null)
+        || !deepEqual(c.value, propertyValue(selection.first, c.property));
+    });
+    if (!edits.length) return Promise.resolve(true);
+    return this.writeStyle({ type: 'styles.patch', targets: this.state.targets.map(styleTarget), changes: edits });
+  }
+
+  restoreStyles(properties: StylePropertyPath[]): Promise<boolean> {
+    if (!this.canRestoreStyles || !properties.length) return Promise.resolve(false);
+    return this.writeStyle({ type: 'styles.restore', targets: this.state.targets.map(styleTarget), properties: wholeProperties(properties) });
+  }
+
+  restoreAllLocal(): Promise<boolean> {
+    return this.restoreStyles([...(this.state.styles?.selection?.local ?? [])]);
+  }
+
+  private async writeStyle(command: StyleCommand): Promise<boolean> {
+    this.patch({ writingStyle: true });
+    try {
+      const response = await this.session.command(command);
+      if (!response) this.reloadStyles();
+      return !!response;
+    } finally {
+      this.patch({ writingStyle: undefined });
+    }
+  }
+
+  peekMaterial(packageId: string, packageRevision: string): EffectPackageSchema | undefined {
+    return this.packages.get(JSON.stringify([packageId, packageRevision]))?.data;
+  }
+
+  inspectMaterial(packageId: string, packageRevision: string, projectRevision: Revision): Promise<EffectPackageSchema> {
+    const key = JSON.stringify([packageId, packageRevision]);
+    const cached = this.packages.get(key);
+    if (cached) {
+      if (cached.revision === projectRevision) return cached.result;
+      // 固定包的 Schema 跨修订相同；旧修订在途请求若失败，再按调用方的修订读取。
+      return cached.result.catch(() => this.inspectMaterial(packageId, packageRevision, projectRevision));
+    }
+    const result = this.client.effectPackages.inspect({ reference: {
+      kind: 'project', projectSessionId: this.session.projectSessionId, projectRevision, packageId, packageRevision,
+    } }).then(pkg => {
+      if (!pkg.structureValid) throw new Error(pkg.diagnostics.map(d => d.message).join('；') || '效果包结构无效。');
+      const { structureValid, exports, parameters, files } = pkg;
+      const schema: EffectPackageSchema = { structureValid, exports, parameters, files };
+      const entry = this.packages.get(key);
+      if (entry?.result === result) entry.data = schema;
+      return schema;
+    }).catch(error => {
+      this.packages.delete(key);
+      throw error;
+    });
+    this.packages.set(key, { revision: projectRevision, result });
+    return result;
+  }
+
+  peekRecipes(applicationId: string, revision: Revision): ProjectPresetApplicationRecipesResponse | undefined {
+    const cached = this.recipes.get(applicationId);
+    if (!cached?.data) return undefined;
+    if (cached.revision === revision) return cached.data;
+    if (this.session.hasOnlyTimingChanges(cached.revision, revision)) return { ...cached.data, projectRevision: revision };
+    return undefined;
+  }
+
+  applicationRecipes(applicationId: string, revision: Revision): Promise<ProjectPresetApplicationRecipesResponse> {
+    const cached = this.recipes.get(applicationId);
+    if (cached?.revision === revision) return cached.result;
+    if (cached?.data && this.session.hasOnlyTimingChanges(cached.revision, revision)) {
+      const data = { ...cached.data, projectRevision: revision };
+      const result = Promise.resolve(data);
+      this.recipes.set(applicationId, { revision, result, data });
+      return result;
+    }
+    const result = this.client.projects.presetApplicationRecipes(this.session.projectSessionId, applicationId, revision)
+      .then(data => {
+        if (this.recipes.get(applicationId)?.result === result) this.recipes.set(applicationId, { revision, result, data });
+        return data;
+      }, error => {
+        // 409 在同一修订重试没有意义，切换分页也应等待新修订。
+        const conflict = error instanceof BackendError && error.code === 'revisionConflict';
+        if (!conflict && this.recipes.get(applicationId)?.result === result) this.recipes.delete(applicationId);
+        throw error;
+      });
+    this.recipes.set(applicationId, { revision, result });
+    return result;
+  }
+
+  canWriteApplication(type: RecipeCommand['type']): boolean {
+    const { summary, syncing, pendingCommands } = this.session.state;
+    const { styles, targets, applications } = this.state;
+    if (summary.isReadOnly || syncing || pendingCommands || this.state.applying || !this.session.supportsCommand(type)) return false;
+    if (type !== 'presetApplications.forkToTargets') return true;
+    if (targets.length !== 1 || !this.hasFreshStyles(styles) || !styles.resolved) return false;
+    // 未开放分配读取的连接由后端检查冲突；已开放时只使用当前修订的完整索引。
+    if (!applications) return !this.session.supports('project-sessions.preset-applications.read');
+    return applications.status === 'ready' && applications.revision === styles.revision
+      && !!applications.index && applicationsOn(applications.index, targets).length === 0;
+  }
+
+  private async writeApplication(command: RecipeCommand): Promise<boolean> {
+    return this.canWriteApplication(command.type) && (await this.run(command)).status !== 'failed';
+  }
+
+  patchRecipeOverride(applicationId: string, recipeId: string, patch: { enabled?: boolean; parametersJson?: string }): Promise<boolean> {
+    const base = { type: 'presetApplications.patchRecipeOverride', applicationId, recipeId } as const;
+    if (patch.enabled !== undefined) return this.writeApplication({ ...base, ...patch, enabled: patch.enabled });
+    if (patch.parametersJson !== undefined) return this.writeApplication({ ...base, parametersJson: patch.parametersJson });
+    return Promise.resolve(false);
+  }
+
+  restoreRecipeOverride(applicationId: string, recipeId?: string, parameterId?: string): Promise<boolean> {
+    if (parameterId !== undefined && recipeId === undefined) return Promise.resolve(false);
+    return this.writeApplication({ type: 'presetApplications.restoreRecipeOverride', applicationId,
+      ...(recipeId !== undefined && { recipeId }), ...(parameterId !== undefined && { parameterId }) });
+  }
+
+  forkApplication(applicationId: string, styles = this.state.styles): Promise<boolean> {
+    if (!this.hasFreshStyles(styles)) return Promise.resolve(false);
+    return this.writeApplication({ type: 'presetApplications.forkToTargets', applicationId, targets: commandTargets(this.state.targets) });
+  }
+
+  async templateFromSelection(name: string, application?: PresetApplication): Promise<FullTemplateDefinition> {
+    const { styles, targets } = this.state;
+    if (targets.length !== 1 || !this.hasFreshStyles(styles) || !styles.resolved) {
+      throw new Error('请等待当前目标的样式读取完成。');
+    }
+    // 纯计时修订可复用样式值，包引用仍须绑定当前工程修订。
+    const resolved = { ...styles.resolved, projectRevision: styles.revision };
+    const kind = targets[0]!.kind === 'token' ? 'token' : application?.snapshot.kind ?? 'line';
+    if (!application?.snapshot.hasEffectRecipes) return appearanceTemplate(name, kind, resolved, []);
+    const id = this.session.projectSessionId;
+    const [snapshot, project] = await Promise.all([
+      this.client.projects.presetApplicationSnapshot(id, application.applicationId, styles.revision),
+      this.applicationRecipes(application.applicationId, styles.revision),
+    ]);
+    return appearanceTemplate(name, kind, resolved, effectiveRecipes(snapshot.definition.effectRecipes, project.recipes));
   }
 
   dispose(): void {
     this.endTrial();
     this.disposed = true;
+    this.styleAbort?.abort();
     this.unsubscribe();
   }
 
@@ -374,7 +538,7 @@ export class AppearanceStore {
     this.sync();
   }
 
-  /** 工程变化后：去掉失效目标；按最新修订读取分配；单选行、文本单元等时读取样式。 */
+  /** 工程变化后：去掉失效目标；按最新修订读取分配及当前选区的样式。 */
   private sync(): void {
     if (this.disposed) return;
     const { linesByBranch, branches, branchId } = this.session.state;
@@ -396,57 +560,84 @@ export class AppearanceStore {
       }
     }
 
-    this.syncResolved(targets);
-
-    // 样式读取只接受四类目标；编排对象的直接外观在编排结构里（W7 设计 §2.8）。
-    const only = targets.length === 1 && isStyleTarget(targets[0]!) ? targets[0] : undefined;
-    if (!only || !this.session.supports('project-sessions.style.read')) {
-      if (this.state.inspect) this.patch({ inspect: undefined });
-      return;
-    }
-    const key = targetKey(only);
-    const current = this.state.inspect;
+    const key = styleSelectionKey(targets);
+    const current = this.state.styles;
     if (current?.key === key) {
-      if (current.revision === revision) return;
-      if (current.status === 'ready' && this.session.hasOnlyTimingChanges(current.revision, revision)) {
-        this.patch({ inspect: { ...current, revision } });
-        return;
+      const dependency = current.slotDependency;
+      if (current.revision === revision && (!dependency || dependency.readRevision === revision)) return;
+      // 跨修订复用后，迟到的编排模型也要重新核对所有相关容器。
+      if (current.status === 'ready' && dependency && !dependency.mayChangeSlot
+          && this.session.hasOnlyTimingChanges(dependency.readRevision, revision)) {
+        const model = this.orchestration;
+        const staticContainers = !dependency.containerIds.size || (model
+          && (model.revision === revision || this.session.hasOnlyTimingChanges(model.revision, revision))
+          && [...dependency.containerIds].every(id => model.byId.get(id)?.layout?.kind === 'Auto'));
+        if (staticContainers) {
+          if (current.revision !== revision) this.patch({ styles: { ...current, revision } });
+          return;
+        }
       }
     }
-    void this.inspect(only, key, revision);
-  }
-
-  /** 外观来源只读单个行或文本单元（规范 §17.6）；没展开时不读。 */
-  private syncResolved(targets: readonly AppearanceTarget[]): void {
-    const only = targets.length === 1 ? targets[0] : undefined;
-    if (!this.state.sourcesOpen || !only || (only.kind !== 'line' && only.kind !== 'token') || !this.canReadSources) {
-      if (this.state.resolved) this.patch({ resolved: undefined });
+    this.styleAbort?.abort();
+    if (targets.length > STYLE_SELECTION_LIMIT) {
+      this.patch({ styles: { key, revision, status: 'limited' } });
       return;
     }
-    const key = targetKey(only);
-    const revision = this.session.latestRevision;
-    const current = this.state.resolved;
-    if (current && current.key === key && current.revision === revision) return;
-    void this.readResolved(only, key, revision);
+    const readLocal = this.session.supports('project-sessions.style.read');
+    const readResolved = this.canReadSources;
+    if (readLocal || readResolved) void this.readStyles(targets, key, revision, readLocal, readResolved);
+    else if (current) this.patch({ styles: undefined });
   }
 
-  private async readResolved(target: Extract<StyleTarget, { kind: 'line' | 'token' }>, key: string, revision: Revision): Promise<void> {
-    const seq = ++this.resolvedSeq;
-    const previous = this.state.resolved;
-    this.patch({ resolved: { key, revision, status: 'loading', ...(previous?.key === key && previous.response ? { response: previous.response } : {}) } });
+  private async readStyles(targets: readonly AppearanceTarget[], key: string, revision: Revision, readLocal: boolean, readResolved: boolean): Promise<void> {
+    const abort = new AbortController();
+    this.styleAbort = abort;
+    const previous = this.state.styles;
+    // 切换目标或刷新修订时保留上一份已就绪数据，避免右栏检查器瞬间塌陷闪烁。
+    const preserved = previous && previous.status !== 'limited' && previous.status !== 'error'
+      ? {
+          ...(previous.selection && { selection: previous.selection }),
+          ...(previous.resolved && { resolved: previous.resolved }),
+          ...(previous.local && { local: previous.local }),
+          ...(previous.dataKey || previous.selection || previous.resolved ? { dataKey: previous.dataKey ?? previous.key } : {}),
+        }
+      : {};
+    this.patch({ styles: { ...preserved, key, revision, status: 'loading' } });
+    const entries: { local: StyleChange[]; style: CanonicalStyle }[] = [];
+    const containerIds = new Set<string>();
+    let mayChangeSlot = !readResolved && targets.some(target => target.kind === 'line' || target.kind === 'token');
+    let single: Pick<SelectionStyleState, 'local' | 'resolved'> = {};
+    const id = this.session.projectSessionId;
+    const failures: NonNullable<SelectionStyleState['evaluationFailures']> = [];
+    let next = 0;
+    const worker = async () => {
+      while (!abort.signal.aborted && next < targets.length) {
+        const index = next++;
+        const target = styleTarget(targets[index]!);
+        const [local, resolved] = await Promise.all([
+          readLocal ? this.client.projects.style(id, target, revision, abort.signal) : undefined,
+          readResolved ? this.client.projects.resolvedStyle(id, revision, resolvedQuery(target), abort.signal) : undefined,
+        ]);
+        const context = resolved?.context;
+        if (context?.contextKind === 'scheduledSlot') mayChangeSlot = true;
+        if (context?.contextKind === 'container') containerIds.add(context.containerId);
+        if (targets.length === 1) single = { ...(local && { local }), ...(resolved && { resolved }) };
+        if (resolved?.evaluationDiagnostics.length) failures[index] = { target: targets[index]!, diagnostics: resolved.evaluationDiagnostics };
+        if (local && resolved) entries[index] = { local: local.local, style: resolved.definition };
+      }
+    };
     try {
-      const response = await this.client.projects.resolvedStyle(this.session.projectSessionId, revision, {
-        branchId: target.branchId,
-        lineId: target.lineId,
-        ...(target.kind === 'token' ? { tokenId: target.tokenId } : {}),
-      });
-      if (seq === this.resolvedSeq) this.patch({ resolved: { key, revision, status: 'ready', response } });
+      await Promise.all(Array.from({ length: Math.min(targets.length, STYLE_READ_CONCURRENCY) }, worker));
+      if (abort.signal.aborted) return;
+      const selection = entries.length === targets.length ? summarizeStyles(entries) : undefined;
+      this.patch({ styles: { key, dataKey: key, revision, status: 'ready', ...(selection && { selection }), ...single,
+        slotDependency: { readRevision: revision, mayChangeSlot, containerIds },
+        ...(failures.length && { evaluationFailures: failures.filter(Boolean) }) } });
     } catch (error) {
-      if (seq !== this.resolvedSeq) return;
+      if (abort.signal.aborted) return;
+      abort.abort();
       if (error instanceof BackendError && error.code === 'revisionConflict') return;
-      const message =
-        error instanceof BackendError && error.failureCode === 'TargetStale' ? '这个目标已经不存在。' : `读取外观来源失败：${error instanceof Error ? error.message : String(error)}`;
-      this.patch({ resolved: { key, revision, status: 'error', error: message } });
+      this.patch({ styles: { key, revision, status: 'error', error: `读取目标样式失败：${error instanceof Error ? error.message : String(error)}` } });
     }
   }
 
@@ -462,24 +653,6 @@ export class AppearanceStore {
       if (error instanceof BackendError && error.code === 'revisionConflict') return;
       const message = `读取模板分配失败：${error instanceof Error ? error.message : String(error)}`;
       this.patch({ applications: { revision, status: 'error', error: message, ...(previous?.index ? { index: previous.index } : {}) } });
-    }
-  }
-
-  private async inspect(target: StyleTarget, key: string, revision: Revision): Promise<void> {
-    const seq = ++this.inspectSeq;
-    const previous = this.state.inspect;
-    // 同一目标换修订时保留上一次的结果，避免闪烁。
-    this.patch({ inspect: { key, revision, status: 'loading', ...(previous?.key === key && previous.response ? { response: previous.response } : {}) } });
-    try {
-      const response = await this.client.projects.style(this.session.projectSessionId, target, revision);
-      if (seq === this.inspectSeq) this.patch({ inspect: { key, revision, status: 'ready', response } });
-    } catch (error) {
-      if (seq !== this.inspectSeq) return;
-      // 修订已过期：工程刷新后 sync 会按新修订重读。
-      if (error instanceof BackendError && error.code === 'revisionConflict') return;
-      const message =
-        error instanceof BackendError && error.failureCode === 'TargetStale' ? '这个目标已经不存在。' : `读取样式失败：${error instanceof Error ? error.message : String(error)}`;
-      this.patch({ inspect: { key, revision, status: 'error', error: message } });
     }
   }
 

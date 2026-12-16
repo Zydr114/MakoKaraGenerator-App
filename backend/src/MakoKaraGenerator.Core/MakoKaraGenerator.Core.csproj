@@ -12,4 +12,8 @@
     任何新增引用都必须先说明它为什么不属于 Application / Infrastructure 层。
   -->
 
+  <ItemGroup>
+    <Compile Include="../Shared/OklchMath.cs" Link="Shared/OklchMath.cs" />
+    <InternalsVisibleTo Include="MakoKaraGenerator.Rendering.Skia" />
+  </ItemGroup>
 </Project>

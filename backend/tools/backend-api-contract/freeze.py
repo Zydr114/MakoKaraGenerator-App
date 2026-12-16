@@ -28,13 +28,15 @@ from editing_completion_schema import extend_editing_completion_schemas, preset_
 from node_creation_schema import extend_node_creation_schemas
 from orchestration_properties_schema import extend_orchestration_schemas
 from static_style_schema import extend_static_style_schemas, style_query_parameters
+from performer_expression_schema import (configure as configure_performer_expression, extend_commands as extend_performer_commands,
+                                         extend_models as extend_performer_expression_models, performer_expression_capabilities)
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.69.0"
-BASELINE = "7b9992c2de687068c4f1fc3465e382a7dff70b5a"
+CONTRACT = "1.73.0"
+BASELINE = "8bbc200f61117932b8b62031ccd4059ddbab658b"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
-FREEZE_DATE = "2026-12-14"
+FREEZE_DATE = "2026-12-16"
 BEHAVIOR = "docs/architecture/backend-api.md"
 TOOL = Path(__file__).resolve().parent
 
@@ -60,6 +62,8 @@ GET|/api/v1/project-sessions/{id}/lyrics/lines|lyricLines|-|LyricsLinesResponse|
 GET|/api/v1/project-sessions/{id}/lyrics/branches|lyricBranches|-|ProjectLyricBranchesResponse|200|6|读取精确修订的有界歌词来源列表
 GET|/api/v1/project-sessions/{id}/lyrics/window|lyricsWindow|-|ProjectLyricsWindowResponse|200|6|读取精确修订的完整歌词编辑窗口
 GET|/api/v1/project-sessions/{id}/settings|projectSettings|-|ProjectSettingsResponse|200|6|读取精确修订的工程标量设置
+GET|/api/v1/project-sessions/{id}/performers|projectPerformers|-|PerformersReadModelDto|200|30|读取当前修订的有序演唱者表
+POST|/api/v1/style-expressions/evaluate|evaluateStyleExpression|StyleExpressionEvaluateRequestDto|StyleExpressionEvaluateResponseDto|200|30|校验并按演唱者情境求值
 GET|/api/v1/project-sessions/{id}/resolved-style|projectResolvedStyle|-|ProjectResolvedStyleResponse|200|17|读取真实上下文静态预设样式与逐属性来源
 GET|/api/v1/project-sessions/{id}/resources|projectResources|-|ProjectResourcesResponse|200|17|读取精确修订的当前工程资源引用页
 GET|/api/v1/project-sessions/{id}/style|projectStyle|-|ProjectStyleResponse|200|6|读取精确修订的canonical静态样式继承投影
@@ -68,6 +72,8 @@ GET|/api/v1/project-sessions/{id}/orchestration/geometry|projectGeometryReferenc
 GET|/api/v1/project-sessions/{id}/orchestration/line-local-transform|projectLineLocalTransform|-|ProjectLineLocalTransformResponse|200|13|读取精确修订的单句局部微调
 GET|/api/v1/project-sessions/{id}/orchestration/line-presentation|projectLinePresentation|-|ProjectLinePresentationResponse|200|13|读取精确修订的单句展示
 POST|/api/v1/project-sessions/{id}/orchestration/measurements|measureOrchestration|SceneMeasurementRequest|SceneMeasurementResponse|200|13|读取真实Worker同帧几何与PNG
+GET|/api/v1/project-sessions/{id}/preset-applications/{applicationId}/snapshot|presetApplicationSnapshot|-|ProjectPresetApplicationSnapshotResponse|200|6|读取工程分配的固定完整模板定义与工程包引用
+GET|/api/v1/project-sessions/{id}/preset-applications/{applicationId}/recipes|presetApplicationRecipes|-|ProjectPresetApplicationRecipesResponse|200|6|读取工程分配的配方、覆写、有效参数与去重包声明
 GET|/api/v1/project-sessions/{id}/preset-applications|presetApplications|-|ProjectPresetApplicationsResponse|200|6|读取精确修订的工程预设应用投影
 GET|/api/v1/template-libraries|templateLibraries|-|TemplateLibrariesResponse|200|13|读取固定模板库描述而不访问个人入口
 GET|/api/v1/template-libraries/{id}/templates|templateList|-|TemplateListResponse|200|13|读取同次索引修订的有界模板摘要
@@ -282,7 +288,7 @@ def generate(metadata):
         if item["operationId"] in ("templateList", "templateDetail"):
             op["parameters"] += template_query_parameters(detail=item["operationId"] == "templateDetail")
             op["x-template-library-limits"] = copy.deepcopy(TEMPLATE_LIMITS)
-        if item["operationId"] in ("lyricBranches", "lyricsWindow", "projectSettings", "projectOrchestration", "presetApplications"):
+        if item["operationId"] in ("lyricBranches", "lyricsWindow", "projectSettings", "projectOrchestration", "presetApplications", "presetApplicationRecipes", "presetApplicationSnapshot"):
             op["parameters"].append({"name": "expectedRevision", "in": "query", "required": True,
                                      "schema": {"type": "string", "pattern": r"^[0-9]+$", "x-int64-string": True},
                                      "description": "精确工程修订；不匹配返回409 revisionConflict。重复查询参数返回400。"})
@@ -298,6 +304,12 @@ def generate(metadata):
                                          "description": "完整UTF-8 JSON envelope最多1MiB，来源/行/元素/注音组/注音片段合计最多20000条。超限413 resourceTooLarge，不截断单行；预算内也不混合修订。"}
             if item["operationId"] == "projectOrchestration":
                 op["x-read-model-limits"]["description"] = "完整UTF-8 JSON envelope最多1MiB，编排nodes/programs合计最多20000个JSON值。超限413 resourceTooLarge，不截断。"
+            if item["operationId"] == "presetApplicationSnapshot":
+                op["x-capability"] = "project-sessions.preset-applications.snapshot.read"
+                op["x-read-model-limits"]["description"] = "快照属性、配方及包引用合计最多20000项，完整JSON最多1MiB，超过预算返回413。"
+            if item["operationId"] == "presetApplicationRecipes":
+                op["x-capability"] = "project-sessions.preset-applications.recipes.read"
+                op["x-read-model-limits"]["description"] = "配方、包声明及子项合计最多20000项，完整JSON最多1MiB，超过预算返回413。"
             if item["operationId"] == "presetApplications":
                 op["x-read-model-limits"]["description"] = "完整UTF-8 JSON envelope最多1MiB，预设应用与branchInputs合计最多20000项。超限413 resourceTooLarge，不截断。"
         if item["operationId"] in ("projectGeometryReference", "projectLineLocalTransform", "projectLinePresentation"):
@@ -346,11 +358,11 @@ def generate(metadata):
         if item["operationId"] == "projectStyle":
             op["parameters"] += style_query_parameters()
             op["x-query-policy"] = {"allowUnknown": False, "allPresentExactlyOnce": True,
-                "caseSensitiveNames": True, "required": ["expectedRevision", "kind"],
-                "idsByKind": {"project": [], "branch": ["branchId"], "line": ["branchId", "lineId"], "token": ["branchId", "lineId", "tokenId"]}}
+                "caseSensitiveNames": True, "required": ["expectedRevision"], "exactlyOne": ["kind", "targetKind"],
+                "idsByKind": {"project": [], "node": ["nodeId"], "clip": ["branchId", "clipId"], "branch": ["branchId"], "line": ["branchId", "lineId"], "token": ["branchId", "lineId", "tokenId"]}}
             op["x-read-model-limits"] = {"maxResponseBytes": 1048576, "maxItems": 20000,
                 "description": "完整UTF-8 JSON及原始局部值预算；不截断旧渐变或字体。新写入长度限额不套旧数据读取。"}
-            op["description"] += " 必须提供精确expectedRevision及kind，ID组合严格随kind；不混合修订。staticHierarchy仅解析工程→来源→行→元素，hasPresetApplications提示其他预设层，不代表实际帧最终外观。"
+            op["description"] += " 必须提供精确expectedRevision与targetKind（兼容kind，二选一），ID组合严格随目标。local为本层覆写，staticHierarchy按目标继承，模板参与的样式见resolved-style。"
         if item["operationId"] in ("projectWaveformPeaks", "projectWaveformPeaksHead"):
             op["parameters"] += [
                 {"name": "waveformId", "in": "query", "required": True, "schema": {"type": "string", "minLength": 1, "pattern": r"\S"}},
@@ -368,6 +380,7 @@ def generate(metadata):
         configure_p1p2_runtime(op, item)
         configure_p3_workshop(op, item)
         configure_basic_operation(op, item)
+        configure_performer_expression(op, item)
         if path.endswith("diagnostics"):
             op["parameters"] += [{"$ref": "#/components/parameters/" + x} for x in ("Cursor", "Limit")]
         if response == "sse":
@@ -597,6 +610,9 @@ def generate(metadata):
         ("presetApplications.apply", "ApplyPresetApplicationCommandDto", ["templateLibraryId", "templateId", "templateRevision", "targets", "branchInputs"]),
         ("presetApplications.update", "UpdatePresetApplicationCommandDto", ["applicationId", "templateLibraryId", "templateId", "templateRevision", "branchInputs"]),
         ("presetApplications.setEnabled", "SetPresetApplicationEnabledCommandDto", ["applicationId", "enabled"]),
+        ("presetApplications.patchRecipeOverride", "PatchRecipeOverrideCommandDto", ["applicationId", "recipeId", "enabled", "parametersJson"]),
+        ("presetApplications.restoreRecipeOverride", "RestoreRecipeOverrideCommandDto", ["applicationId", "recipeId", "parameterId"]),
+        ("presetApplications.forkToTargets", "ForkPresetToTargetsCommandDto", ["applicationId", "targets"]),
         ("presetApplications.remove", "RemovePresetApplicationCommandDto", ["applicationIds"]),
     ]
     token_target = copy.deepcopy(schemas["LyricTimingTargetDtoInput"])
@@ -752,9 +768,9 @@ def generate(metadata):
             props["templateLibraryId"] = {"type": "string", "enum": ["builtin", "personal"]}
             if "branchInputs" in props:
                 props["branchInputs"] = {"anyOf": [{"type": "object", "additionalProperties": {"type": "string"}}, {"type": "null"}]}
-        if typ == "presetApplications.apply":
+        if typ in ("presetApplications.apply", "presetApplications.forkToTargets"):
             props["targets"] = {"type": "array", "minItems": 1, "maxItems": 1000, "uniqueItems": True, "items": ref("PresetApplicationTargetDtoInput")}
-        if typ == "presetApplications.update":
+        if typ in ("presetApplications.update", "presetApplications.forkToTargets", "presetApplications.patchRecipeOverride", "presetApplications.restoreRecipeOverride"):
             props["applicationId"].update(minLength=1, pattern=r"\S")
         if typ == "presetApplications.setEnabled":
             props["applicationId"].update(minLength=1, pattern=r"\S")
@@ -772,7 +788,22 @@ def generate(metadata):
             required_fields = [field for field in fields if field != "name"]
         if typ in ("presetApplications.apply", "presetApplications.update"):
             required_fields = [field for field in fields if field != "branchInputs"]
+        if typ == "presetApplications.patchRecipeOverride":
+            required_fields = ["applicationId", "recipeId"]
+            props["recipeId"].update(minLength=1, pattern=r"\S")
+            props["enabled"] = {"type": ["boolean", "null"]}
+            props["parametersJson"] = {"type": ["string", "null"], "contentMediaType": "application/json", "contentSchema": {"type": "object"}}
+        if typ == "presetApplications.restoreRecipeOverride":
+            required_fields = ["applicationId"]
+            for key in ("recipeId", "parameterId"):
+                props[key] = {"type": ["string", "null"], "minLength": 1, "pattern": r"\S"}
         schemas[component] = object_schema(props, ["type"] + required_fields, strict=True)
+        if typ == "presetApplications.patchRecipeOverride":
+            schemas[component]["anyOf"] = [{"required": [key], "properties": {key: {"type": kind}}}
+                for key, kind in (("enabled", "boolean"), ("parametersJson", "string"))]
+        if typ == "presetApplications.restoreRecipeOverride":
+            schemas[component].update({"if": {"required": ["parameterId"], "properties": {"parameterId": {"type": "string"}}},
+                "then": {"required": ["recipeId"], "properties": {"recipeId": {"type": "string"}}}})
         schemas[component]["x-clr-type"] = "MakoKaraGenerator.Backend.Contracts." + clr_name
         if typ in ("lyrics.splitToken", "lyrics.mergeToken", "lyrics.reorderToken", "lyrics.resplitLine", "lyrics.resplitBranch"):
             schemas[component]["x-token-editing-limits"] = {
@@ -838,6 +869,7 @@ def generate(metadata):
     extend_basic_command_schemas(schemas, metadata, schema_for, variants, base_command)
     extend_ruby_commands(schemas, metadata, schema_for, variants, base_command)
     extend_lyrics_refactor_commands(schemas, metadata, schema_for, variants, base_command)
+    extend_performer_commands(schemas, metadata, variants)
     # P1 strict custom-converter branches. CLR inheritance is audited before
     # exposing only the exact public fields, including optional non-null hints.
     for typ, clr, fields, required in [
@@ -1076,6 +1108,10 @@ def generate(metadata):
     # present on the actual response (including null), unlike ordinary nullable
     # response slots which the global serializer omits.  Keep the reviewed
     # response shape aligned with that wire behavior.
+    recipe = schemas["ProjectPresetRecipeDto"]
+    recipe["properties"]["overrideEnabled"] = {"type": ["boolean", "null"]}
+    if "overrideEnabled" not in recipe["required"]:
+        recipe["required"].append("overrideEnabled")
     source = schemas["ProjectPresetApplicationSourceDto"]
     source["properties"]["libraryId"] = {"anyOf": [{"type": "string"}, {"type": "null"}]}
     source["properties"]["revision"] = {"anyOf": [{"type": "string"}, {"type": "null"}]}
@@ -1083,8 +1119,14 @@ def generate(metadata):
     source["required"] = ["libraryId", "revision", "comparable", "newVersionAvailable"]
     source["description"] = "来源比较尚未可用时仍固定返回 libraryId/revision/newVersionAvailable:null；不把模板内容哈希当作库修订。"
 
-    orchestration_capabilities = source_orchestration_capabilities(schemas["ProjectCommandDtoInput"])
-    schemas["BackendCapabilitiesResponse"]["properties"]["features"]["x-orchestration-command-capabilities"] = orchestration_capabilities
+    extend_performer_expression_models(schemas, metadata)
+    command_union = schemas["ProjectCommandDtoInput"]
+    features = schemas["BackendCapabilitiesResponse"]["properties"]["features"]
+    features["x-orchestration-command-capabilities"] = source_orchestration_capabilities(command_union)
+    server_source = (ROOT / "src/MakoKaraGenerator.Backend.Server/ServerEndpoints.cs").read_text(encoding="utf-8")
+    performer_features = performer_expression_capabilities(server_source, command_union)
+    features["x-performer-expression-capabilities"] = performer_features
+    features.setdefault("allOf", []).extend({"contains": {"const": feature}} for feature in performer_features)
 
     spec = {
         "openapi": "3.1.0", "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -1156,7 +1198,7 @@ def inventory(spec, operations):
             successful.append(f"{status} · {label}{'（无body）' if o['method'] == 'HEAD' else ''}")
         lines.append(f"| {o['method']} | `{o['path']}` | {auth} | {o['request']} | {'<br>'.join(successful)} | §{o['section']} |")
     command_count = len(spec["components"]["schemas"]["ProjectCommandDtoInput"]["oneOf"])
-    lines += ["", "请求名对应 Contracts DTO；OpenAPI 内共享输入DTO带 Input 后缀，保留null的原始报告带 Raw 后缀。upload=原始字节/单文件multipart；asset/png/video=受认证字节；analysis=原Core完整JSON；sse=事件流。", "", "## 当前工程命令", "", "| type | 必需业务字段 |", "|---|---|", "| `lyrics.setTimeRange` | `target.branchId`、`target.lineId`、可选`target.tokenId`、字符串`startUs/endUs` |", "| `history.undo` | 无 |", "| `history.redo` | 无 |", "| `audio.analysis.apply` | `analysisJobId`，当前live、成功、同源分析任务 |", "| `audio.analysis.clear` | 无 |", "| `lyrics.stampTokenStart` / `lyrics.stampTokenEnd` | 完整元素`target`、字符串`playheadUs` |", "| `lyrics.clearTokenTime` | 完整元素`target` |", "| `lyrics.nudgeTokenTime` | 完整元素`target`、整数`frameDelta` |", "| `lyrics.shiftLine` | 整行`target`、字符串`deltaUs` |", "| `lyrics.setTokenTimes` | 1..1000个`changes`，各含完整元素`target`及字符串`startUs/endUs` |", "| `lyrics.setLineText` / `lyrics.setRubyText` | 行/元素`target`、必填非null的`text`（允许空串） |", "| `lyrics.addLine` | `branchId`、可省略或null的`afterLineId`（末尾追加） |", "| `lyrics.duplicateLine` / `lyrics.removeLine` | 行`target` |", "| `composition.setCanvasSize` | 正整数`width/height`（允许奇数） |", "| `composition.setFrameRate` | 正整数`numerator/denominator` |", "| `composition.setBackgroundColor` | 必填四个0..255整数`red/green/blue/alpha` |", "| `composition.setOutputDuration` | 必填`durationUs`：null或正Int64微秒字符串 |", "| `composition.useLyricsEnd` / `composition.useAudioDuration` | 无 |", "| `lyrics.addTranslationBranch` | 必填非null的`name`；`language`可省略/null |", "| `lyrics.configureBranch` | 必填`branchId/name/language/role/timingMode`；`language`可null |", "| `lyrics.removeBranch` | 必填非空白`branchId` |", "| `lyrics.linkPrimaryLine` | 必填`branchId/lineId/primaryLineId`；`primaryLineId`可null解除 |", "| `lyrics.splitToken` / `lyrics.mergeToken` | 元素`target` |", "| `lyrics.reorderToken` | 元素`target`、整数`destinationIndex`、必填布尔`reassignTimeSlots` |", "| `lyrics.resplitLine` | 行`target`、必填字符串数组`segments`（最多20000）、必填布尔`estimateTimes` |", "| `lyrics.resplitBranch` | `branchId`、字符串枚举`rule`、必填布尔`estimateTimes` |", "| `lyrics.importAsset` | 授权`assetId`、严格`destination`（existing/newBranch）、可省略对象`options` |", "| `lyrics.appendText` | 必填非null的`text`、严格`destination`（existing/newTranslation） |", "| `presetApplications.apply` | `templateLibraryId/templateId/templateRevision`、1..1000个严格目标`targets`、可选`branchInputs` |", "| `presetApplications.update` | `applicationId`、`templateLibraryId/templateId/templateRevision`、可选`branchInputs` |", "| `presetApplications.setEnabled` | `applicationId`、布尔`enabled` |", "| `presetApplications.remove` | 1..1000个不重复`applicationIds` |", "| `orchestration.setDefaultContainer` | 非空白、当前工程现有歌词容器的`branchId/containerId` |", "| `orchestration.setLayoutDefaultPlacement` | `containerId`与显式`placement`（对象或null；null清除内部布局默认位置） |", "| `orchestration.setNodeGeometry` | `nodeId/placement/referenceRect`（完整对象，不可null） |", "| `orchestration.setLayoutSettings` | `containerId/safeArea/maxWidthRatio`（完整安全区） |", "| `orchestration.setSlotAnimation` | `containerId/slotAnimation`（完整对象或显式null） |", "| `orchestration.setProgramAnimationPolicy` | `branchId/animationPolicy`（命名枚举或显式null） |", "| `orchestration.setProgramLeadInStyle` | `branchId/style`；style为完整非空前奏样式 |", "| `orchestration.createLeadIn` / `orchestration.updateLeadIn` | `branchId/leadInId/name/targetLineId/durationUs/enabled/styleOverride`，全部必填；name可为null，styleOverride为null时继承程序样式 |", "| `orchestration.deleteLeadIn` | `branchId/leadInId` |", "| `orchestration.setLineLocalTransform` | `branchId/lineId/transform`，transform为完整对象或显式null |", "| `orchestration.createClip` | `branchId/clipId/lineIds/containerId`；`name`可省略或显式null；lineIds为1..1000个非空稳定行ID |", "| `orchestration.renameClip` | `branchId/clipId/name`；name必须显式提供，可用null清除 |", "| `orchestration.setClipContainer` | `branchId/clipId/containerId` |", "| `orchestration.deleteClip` | `branchId/clipId` |", "| `orchestration.previewBasicLayout` / `orchestration.applyBasicLayout` | `branchId/preset/layoutName/slotNames/selectedSegmentName/retainedSegmentName`；`selectedLineIds`可省略或显式null表示整来源，非null数组表示连续范围并按G19规则校验；片段布局仅支持独立计时、Karaoke来源，其他来源返回`UnsupportedSource` |", "", f"{command_count}种命令均在顶层带expectedRevision和回执三字段。OpenAPI按type区分分支；旧五命令接受已知无关字段显式null，新增分型命令只接受各自声明字段。批量目标不得重复，一次请求原子提交一次历史；presetApplications在Writer外固定精确模板快照后再Prepare→Commit，库更新不自动修改已分配工程；schema不证明目标存在或领域边界合法。", "", "S1提供来源列表、完整歌词编辑窗口（原始时间状态、关联主行、注音）与标量设置读取；三者必须携带expectedRevision，分页窗口不得混合修订。分页默认offset=0、limit=100，limit范围1..100；nextOffset在终页省略。完整JSON最多1MiB、来源/行/元素/注音组/注音片段合计最多20000条，超限413 resourceTooLarge，不截断单行。S3a五种歌词操作可提供feedback与真实selection建议，六种设置命令省略feedback。S3b新增/删除来源真实变化时提供branchResult.selectedBranchId；配置/关联/失败/no-op省略。来源ID沿Core非空白原值，不新增128字符上限；language/primaryLineId的必填字段显式null与缺字段不同。元素结构五命令的输入ID为非空白且最多128字符；tokenResult提供真实changedLineCount、可选selection及共享切分计数，不提供巨型身份映射。来源重切累计改变行完整投影最多16MiB，单行仍受1MiB/20000条目限制，超限整批不变。再次导入/粘贴追加复用共享用例；文件报告完整保留27字段，offsetUs为有符号Int64字符串，Error诊断与合法行并存不等同失败。options省略取原默认，显式null拒绝；输入目的地严格区分两命令。完整最终新/替换行仍受1MiB/20000项及累计16MiB预算，准备工作逻辑64MiB，成功回执受实际配置64KiB限制。波形提供同次音频准备的元数据和有界min/max float32 little-endian窗口，最多8192桶；元数据不接受query，窗口四字段必须唯一提供且拒绝未知query。Range一律400，HEAD所有状态无body。整个Host已保留峰值payload预算64MiB，不含临时prepare/窗口/元数据；缓存不足不阻断create/open，不可用有明确reason。身份不绑定歌词修订，不保证与浏览器逐sample对齐。历史静态样式批次仅canonical静态继承读写；后续公共package与当前统一Runtime来源见对应章节。Application用例、内部Worker能力和未来草案不能当作HTTP实现；编排编辑及 Worker 同帧测量见执行合同；schema不证明真实Runtime像素或完整编排作者验收。", ""]
+    lines += ["", "请求名对应 Contracts DTO；OpenAPI 内共享输入DTO带 Input 后缀，保留null的原始报告带 Raw 后缀。upload=原始字节/单文件multipart；asset/png/video=受认证字节；analysis=原Core完整JSON；sse=事件流。", "", "## 当前工程命令", "", "| type | 必需业务字段 |", "|---|---|", "| `lyrics.setTimeRange` | `target.branchId`、`target.lineId`、可选`target.tokenId`、字符串`startUs/endUs` |", "| `history.undo` | 无 |", "| `history.redo` | 无 |", "| `audio.analysis.apply` | `analysisJobId`，当前live、成功、同源分析任务 |", "| `audio.analysis.clear` | 无 |", "| `lyrics.stampTokenStart` / `lyrics.stampTokenEnd` | 完整元素`target`、字符串`playheadUs` |", "| `lyrics.clearTokenTime` | 完整元素`target` |", "| `lyrics.nudgeTokenTime` | 完整元素`target`、整数`frameDelta` |", "| `lyrics.shiftLine` | 整行`target`、字符串`deltaUs` |", "| `lyrics.setTokenTimes` | 1..1000个`changes`，各含完整元素`target`及字符串`startUs/endUs` |", "| `lyrics.setLineText` / `lyrics.setRubyText` | 行/元素`target`、必填非null的`text`（允许空串） |", "| `lyrics.addLine` | `branchId`、可省略或null的`afterLineId`（末尾追加） |", "| `lyrics.duplicateLine` / `lyrics.removeLine` | 行`target` |", "| `composition.setCanvasSize` | 正整数`width/height`（允许奇数） |", "| `composition.setFrameRate` | 正整数`numerator/denominator` |", "| `composition.setBackgroundColor` | 必填四个0..255整数`red/green/blue/alpha` |", "| `composition.setOutputDuration` | 必填`durationUs`：null或正Int64微秒字符串 |", "| `composition.useLyricsEnd` / `composition.useAudioDuration` | 无 |", "| `lyrics.addTranslationBranch` | 必填非null的`name`；`language`可省略/null |", "| `lyrics.configureBranch` | 必填`branchId/name/language/role/timingMode`；`language`可null |", "| `lyrics.removeBranch` | 必填非空白`branchId` |", "| `lyrics.linkPrimaryLine` | 必填`branchId/lineId/primaryLineId`；`primaryLineId`可null解除 |", "| `lyrics.splitToken` / `lyrics.mergeToken` | 元素`target` |", "| `lyrics.reorderToken` | 元素`target`、整数`destinationIndex`、必填布尔`reassignTimeSlots` |", "| `lyrics.resplitLine` | 行`target`、必填字符串数组`segments`（最多20000）、必填布尔`estimateTimes` |", "| `lyrics.resplitBranch` | `branchId`、字符串枚举`rule`、必填布尔`estimateTimes` |", "| `lyrics.importAsset` | 授权`assetId`、严格`destination`（existing/newBranch）、可省略对象`options` |", "| `lyrics.appendText` | 必填非null的`text`、严格`destination`（existing/newTranslation） |", "| `presetApplications.apply` | `templateLibraryId/templateId/templateRevision`、1..1000个严格目标`targets`、可选`branchInputs` |", "| `presetApplications.update` | `applicationId`、`templateLibraryId/templateId/templateRevision`、可选`branchInputs` |", "| `presetApplications.setEnabled` | `applicationId`、布尔`enabled` |", "| `presetApplications.remove` | 1..1000个不重复`applicationIds` |", "| `orchestration.setDefaultContainer` | 非空白、当前工程现有歌词容器的`branchId/containerId` |", "| `orchestration.setLayoutDefaultPlacement` | `containerId`与显式`placement`（对象或null；null清除内部布局默认位置） |", "| `orchestration.setNodeGeometry` | `nodeId/placement/referenceRect`（完整对象，不可null） |", "| `orchestration.setLayoutSettings` | `containerId/safeArea/maxWidthRatio`（完整安全区） |", "| `orchestration.setSlotAnimation` | `containerId/slotAnimation`（完整对象或显式null） |", "| `orchestration.setProgramAnimationPolicy` | `branchId/animationPolicy`（命名枚举或显式null） |", "| `orchestration.setProgramLeadInStyle` | `branchId/style`；style为完整非空前奏样式 |", "| `orchestration.createLeadIn` / `orchestration.updateLeadIn` | `branchId/leadInId/name/targetLineId/durationUs/enabled/styleOverride`，全部必填；name可为null，styleOverride为null时继承程序样式 |", "| `orchestration.deleteLeadIn` | `branchId/leadInId` |", "| `orchestration.setLineLocalTransform` | `branchId/lineId/transform`，transform为完整对象或显式null |", "| `orchestration.createClip` | `branchId/clipId/lineIds/containerId`；`name`可省略或显式null；lineIds为1..1000个非空稳定行ID |", "| `orchestration.renameClip` | `branchId/clipId/name`；name必须显式提供，可用null清除 |", "| `orchestration.setClipContainer` | `branchId/clipId/containerId` |", "| `orchestration.deleteClip` | `branchId/clipId` |", "| `orchestration.previewBasicLayout` / `orchestration.applyBasicLayout` | `branchId/preset/layoutName/slotNames/selectedSegmentName/retainedSegmentName`；`selectedLineIds`可省略或显式null表示整来源，非null数组表示连续范围并按G19规则校验；片段布局仅支持独立计时、Karaoke来源，其他来源返回`UnsupportedSource` |", "", f"{command_count}种命令均在顶层带expectedRevision和回执三字段。OpenAPI按type区分分支；旧五命令接受已知无关字段显式null，新增分型命令只接受各自声明字段。批量目标不得重复，一次请求原子提交一次历史；presetApplications.apply/update 在 Writer 外固定库快照，配方覆写与复制直接使用工程快照；schema不证明目标存在或领域边界合法。", "", "S1提供来源列表、完整歌词编辑窗口（原始时间状态、关联主行、注音）与标量设置读取；三者必须携带expectedRevision，分页窗口不得混合修订。分页默认offset=0、limit=100，limit范围1..100；nextOffset在终页省略。完整JSON最多1MiB、来源/行/元素/注音组/注音片段合计最多20000条，超限413 resourceTooLarge，不截断单行。S3a五种歌词操作可提供feedback与真实selection建议，六种设置命令省略feedback。S3b新增/删除来源真实变化时提供branchResult.selectedBranchId；配置/关联/失败/no-op省略。来源ID沿Core非空白原值，不新增128字符上限；language/primaryLineId的必填字段显式null与缺字段不同。元素结构五命令的输入ID为非空白且最多128字符；tokenResult提供真实changedLineCount、可选selection及共享切分计数，不提供巨型身份映射。来源重切累计改变行完整投影最多16MiB，单行仍受1MiB/20000条目限制，超限整批不变。再次导入/粘贴追加复用共享用例；文件报告完整保留27字段，offsetUs为有符号Int64字符串，Error诊断与合法行并存不等同失败。options省略取原默认，显式null拒绝；输入目的地严格区分两命令。完整最终新/替换行仍受1MiB/20000项及累计16MiB预算，准备工作逻辑64MiB，成功回执受实际配置64KiB限制。波形提供同次音频准备的元数据和有界min/max float32 little-endian窗口，最多8192桶；元数据不接受query，窗口四字段必须唯一提供且拒绝未知query。Range一律400，HEAD所有状态无body。整个Host已保留峰值payload预算64MiB，不含临时prepare/窗口/元数据；缓存不足不阻断create/open，不可用有明确reason。身份不绑定歌词修订，不保证与浏览器逐sample对齐。历史静态样式批次仅canonical静态继承读写；后续公共package与当前统一Runtime来源见对应章节。Application用例、内部Worker能力和未来草案不能当作HTTP实现；编排编辑及 Worker 同帧测量见执行合同；schema不证明真实Runtime像素或完整编排作者验收。", ""]
     completion_position = next(i for i, line in enumerate(lines) if line.startswith("| `orchestration.createClip`"))
     lines[completion_position:completion_position] = [
         "| `orchestration.setLayoutKind` | 显式containerId/kind/slotIds/newSlotCount；Auto空槽与0，SlotSequence总1..64 |",
@@ -1177,11 +1219,19 @@ def inventory(spec, operations):
         "| `orchestration.reorderSlots` | `containerId/orderedIds`；orderedIds为完整槽位顺序 |",
     ]
     position = next(i for i, line in enumerate(lines) if line.startswith(f"{command_count}种命令均在顶层"))
-    lines[position - 1:position - 1] = ["| `styles.patch` | 同种唯一`targets` 1..1000（project仅一个），非空29种canonical属性/value的`changes`；value始终必填 |", "| `styles.restore` | 同种唯一branch/line/token `targets`，非空闭合`properties`；移除选中局部覆盖 |"]
-    lines += ["样式GET/style必须唯一提供expectedRevision、kind及对应ID组合；完整baseline/staticHierarchy的字体及效果null不省略，local仅列本层实际覆盖。resolution固定staticHierarchy，不代表preset/node/clip叠加后的当前帧。包材质仅只读身份描述；写入只接受完整solid/gradient，未选字段和高级参数保留。styles.patch/restore成功带styleResult.changedTargetCount。新意图canonical command JSON最多64KiB；changes数组字节数乘目标数最多16MiB；新字体名256 UTF-16 code units、fallback32项、gradient256色标。完整读投影1MiB/20000项不套新输入长度限额，超限整批拒绝，不截断。", ""]
+    lines[position - 1:position - 1] = ["| `styles.patch` | 同种唯一`targets` 1..1000（project仅一个），非空54条属性/value的`changes`；value始终必填 |", "| `styles.restore` | 同种唯一project/branch/node/clip/line/token `targets`，非空闭合`properties`；54条路径，移除选中局部覆盖 |"]
+    lines[position - 1:position - 1] = [
+        "| `presetApplications.patchRecipeOverride` | applicationId、recipeId，enabled 与 parametersJson 至少一个，参数按键浅合并 |",
+        "| `presetApplications.restoreRecipeOverride` | applicationId，可选 recipeId，指定配方后可选 parameterId |",
+        "| `presetApplications.forkToTargets` | applicationId 与 1..1000 个 targets，返回目标分配 ID |"]
+    lines[position - 1:position - 1] = [
+        "| `performers.add`／`performers.update`／`performers.reorder`／`performers.remove` | 编辑有序演唱者表；删除后保留歌词标注中的原始身份 |",
+        "| `lyrics.setPerformers` | 批量标注分支、行和词元；支持 inherit、clear、set、add、remove、toggle |",
+    ]
+    lines += ["样式GET/style必须唯一提供expectedRevision、targetKind（兼容kind）及对应ID组合；完整baseline/staticHierarchy的字体及效果null不省略，local仅列本层实际覆盖。resolution固定staticHierarchy，不代表preset/node/clip叠加后的当前帧。包材质包含parametersJson，写入校验工程包修订、导出区域和参数，仅允许填充或第0层描边。styles.patch/restore成功带styleResult.changedTargetCount。新意图canonical command JSON最多64KiB；changes数组字节数乘目标数最多16MiB；新字体名256 UTF-16 code units、fallback32项、gradient256色标。完整读投影1MiB/20000项不套新输入长度限额，超限整批拒绝，不截断。", ""]
     lines += ["G20-B createNode/copySubtree成功structureResult返回createdNodeIds（新根第一，其余候选新增顺序）；旧六命令省略。名称256 UTF-16 units，输入ID128且非空白；command16KiB，源/候选各2000节点/深64，copy128节点，create初始槽位1..64。验证输入20000项及累计身份/名称1048576 UTF-16 units，包含歌词branch/line/token与程序关联遍历项，长歌词也可能413；完整编排输出独立1MiB/20000项，完整回执提交前预检。见行为§13.17。", ""]
-    lines += ["Schema v36 的前奏是显示程序配置。编排读模型始终提供程序 leadInStyle、leadInGeneration 和单条 styleOverride；单条 styleOverride 为 null 时继承程序配置。线上的样式使用完整 placement/retention/shape/animation/appearance/effects 对象，默认样式是行首 VolumeBars。生成设置选择开场、长空隙、阈值、时长和排除行。测量元素类型为 container/slot/line/ruby；time/layout 使用各自的采样语义。前奏写入与生成的完整字段、预算及工作流程见 OpenAPI 和前端流程。", ""]
-    lines += ["## 独立模板库", "", "模板库不要求工程或目标，不改变工程修订/历史。builtin与personal描述不访问个人入口；坏个人库不遮蔽内置目录。Host新库按当前schema目录隔离；明确旧schema的历史固定入口保留原位，当前schema固定入口继续使用，未知版本、损坏或双入口歧义拒绝。规则见行为§13.1，不做旧库迁移。list初次读取可省expectedRevision，后续分页和detail使用精确修订；revision是missing或真实索引小写64位SHA，不能按Int64处理。detail始终保definition字段：省略definitionFormat或选择static时，staticAvailable提供完整canonical静态定义与26属性选择；advancedRuntimeAvailable表示现有Line/Token高级闭包可执行，definition仍为null；advancedUnsupported表示旧静态投影不可提供定义。显式definitionFormat=full返回fullAvailable、完整高级definition及packageClosureDetails，支持包材质、有序配方和固定包引用，详见行为§24。", "", "独立commands严格分型create/replace/copy/rename/delete，所有写入含expectedRevision/metadata。copy捕获sourceLibraryId/sourceRevision/templateId完整快照后对personal CAS；这是固定源复制，不是跨库分布式事务。create/replace保留旧静态定义分支，显式definitionFormat=full时接受完整高级定义；copy/rename/delete保完整原对象和包闭包，删除不清理旧包文件。损坏入口/闭包、版本错误及链接失败关闭，不能当空库覆盖。所有存在性/CAS位于client单层回执owner；成功回执在模板删除或库改变后仍原样重放，新ID只分配一次。", "", "完整新command canonical JSON最多256KiB，不含metadata；新名称/字体256 UTF-16 units、fallback32、gradient256。每次完整读取最多1MiB/20000 JSON值，完整回执预算提交前检查；新定义限额不套旧数据读取/服务端复制/改名/删除。既有index16MiB及完整包256MiB/1024files/单64MiB沿原规则。分页约束响应，不承诺全库IO已分页。", ""]
+    lines += ["Schema v37 的前奏是显示程序配置。编排读模型始终提供程序 leadInStyle、leadInGeneration 和单条 styleOverride；单条 styleOverride 为 null 时继承程序配置。线上的样式使用完整 placement/retention/shape/animation/appearance/effects 对象，默认样式是行首 VolumeBars。生成设置选择开场、长空隙、阈值、时长和排除行。测量元素类型为 container/slot/line/ruby；time/layout 使用各自的采样语义。前奏写入与生成的完整字段、预算及工作流程见 OpenAPI 和前端流程。", ""]
+    lines += ["## 独立模板库", "", "模板库不要求工程或目标，不改变工程修订/历史。builtin与personal描述不访问个人入口；坏个人库不遮蔽内置目录。Host新库按当前schema目录隔离；明确旧schema的历史固定入口保留原位，当前schema固定入口继续使用，未知版本、损坏或双入口歧义拒绝。规则见行为§13.1，不做旧库迁移。list初次读取可省expectedRevision，后续分页和detail使用精确修订；revision是missing或真实索引小写64位SHA，不能按Int64处理。detail始终保definition字段：省略definitionFormat或选择static时，staticAvailable提供完整canonical静态定义与49属性选择；advancedRuntimeAvailable表示现有Line/Token高级闭包可执行，definition仍为null；advancedUnsupported表示旧静态投影不可提供定义。显式definitionFormat=full返回fullAvailable、完整高级definition及packageClosureDetails，支持包材质、有序配方和固定包引用，详见行为§24。", "", "独立commands严格分型create/replace/copy/rename/delete，所有写入含expectedRevision/metadata。copy捕获sourceLibraryId/sourceRevision/templateId完整快照后对personal CAS；这是固定源复制，不是跨库分布式事务。create/replace保留旧静态定义分支，显式definitionFormat=full时接受完整高级定义；copy/rename/delete保完整原对象和包闭包，删除不清理旧包文件。损坏入口/闭包、版本错误及链接失败关闭，不能当空库覆盖。所有存在性/CAS位于client单层回执owner；成功回执在模板删除或库改变后仍原样重放，新ID只分配一次。", "", "完整新command canonical JSON最多256KiB，不含metadata；新名称/字体256 UTF-16 units、fallback32、gradient256。每次完整读取最多1MiB/20000 JSON值，完整回执预算提交前检查；新定义限额不套旧数据读取/服务端复制/改名/删除。既有index16MiB及完整包256MiB/1024files/单64MiB沿原规则。分页约束响应，不承诺全库IO已分页。", ""]
     position = next(i for i, line in enumerate(lines) if line.startswith("| `composition.setOutputDuration`"))
     lines[position:position] = [
         "| `composition.setBackgroundAsset` | 非空授权assetId、kind=image/video；fit及playback可省略但不可null，省略保现值 |",
@@ -1199,7 +1249,7 @@ def inventory(spec, operations):
         "| `project.rename` | 显式name；非空白≤256 UTF-16 units，按Trim保存；不移动目录 |",
     ]
     lines += ["## 基础业务接口（0.95 / 合同1.25）", "",
-        "resolved-style按真实line推导clip/container及Core调度slot，nodePath包含动态text叶节点，Node祖先预设遵守includeDescendants；返回26个Core属性来源。FollowPrimary仅跟随时钟/动画，容器路径保持自身来源。staticPresetHierarchy不是动画、脚本或最终像素。旧style staticHierarchy保持原wire。", "",
+        "resolved-style按真实line推导clip/container及Core调度slot，nodePath包含动态text叶节点，Node祖先预设遵守includeDescendants；返回49个Core属性来源、hasExpressions及effectivePerformers，definition保留源表达式，style按当前上下文求值，evaluationDiagnostics列出回退属性及原因。targetKind可单独指定project、branch、node、clip并提供对应身份。FollowPrimary仅跟随时钟/动画，容器路径保持自身来源。staticPresetHierarchy不是动画、脚本或最终像素。旧style staticHierarchy保持原wire。", "",
         "目录浏览只读授权根下一层且先扫描预算再分页；歌词导出支持branch及仅ttml.project的document范围，先完整计划再显式损失确认，UTF-8短期内容可Range/HEAD/ETag；模板.mktpl预检/导入/导出保完整高级闭包，预检与导入只允许personal，导入生成新identity，成功单次消费且metadata重放保持结果。资源页只列当前工程实际闭包，不暴露本机路径或未引用上传。完整限制及失败/生命周期见行为§17。", ""]
     lines += ["## 注音片段时间轴（0.96 / 合同1.27）", "",
         "| type | 必填业务字段 |", "|---|---|",
@@ -1241,14 +1291,14 @@ def manifest(outputs, spec):
         "behaviorSource": BEHAVIOR,
         "scope": (
             f"Implemented public HTTP API. Product {PRODUCT} / Contract {CONTRACT}. "
-            f"Includes {command_count} project commands, schema v36 inline lead-ins, two-state static styles with ruby layout, "
+            f"Includes {command_count} project commands, schema v38 performer assignments, style expressions, simulated workshop performers, style and recipe overrides, two-state static styles with ruby layout, "
             "explicit CPU/GPU selection, continuous preview streams with transport negotiation "
             "and quarantine listing, SDK v2 authoring, template libraries, recent projects, and "
             "runtime-project-input-v1 media/package closures."
         ),
         "artifacts": {name: sha(data) for name, data in sorted(outputs.items())},
         "guards": (
-            "Freeze checks public HTTP route mappings against the operation inventory, checks orchestration capabilities, and generates "
+            "Freeze checks public HTTP route mappings against the operation inventory, checks orchestration and performer/expression capabilities, and generates "
             "OpenAPI from reflected CLR Contracts metadata. SHA-256 fingerprints cover only the five "
             "frozen contract artifacts under backend/web/. Backend implementation behavior is covered "
             "by its regression tests."
@@ -1354,13 +1404,14 @@ def refresh_examples(existing_examples):
     from shadow_style_fixtures import migrate_cases as migrate_shadow_style, fixtures as shadow_style_fixtures, PREFIX as SHADOW_STYLE_PREFIX
     from recent_project_fixtures import fixtures as recent_project_fixtures, PREFIX as RECENT_PROJECT_PREFIX
     from audio_matrix_fixtures import fixtures as audio_matrix_fixtures, PREFIX as AUDIO_MATRIX_PREFIX
+    from performer_expression_fixtures import refresh as refresh_performer_expressions, PREFIX as PERFORMER_EXPRESSION_PREFIX
 
     refresh_prefixes = (
         "editing-completion-", "p1p2-", "p3-workshop-", "p4-author-", RENDER_PREFIX, W8_PREFIX, "gpu-stream-", "glow-",
         AUTHOR_METADATA_PREFIX, PREVIEW_INSPECTION_PREFIX, AUTHOR_REPLACEMENT_PREFIX,
         STYLE_V2_PREFIX, FALLBACK_PREFIX, SOURCE_MATERIAL_FAILURE_PREFIX, SDK_V1_REMOVAL_PREFIX,
         LEAD_IN_PRESENTATION_PREFIX, TTML_IMPORT_PREFIX, RUBY_STYLE_PREFIX, PREVIEW_TRANSPORT_PREFIX,
-        GPU_STREAM_RECOVERY_PREFIX, LYRICS_REFACTOR_PREFIX, SHADOW_STYLE_PREFIX, RECENT_PROJECT_PREFIX, AUDIO_MATRIX_PREFIX,
+        GPU_STREAM_RECOVERY_PREFIX, LYRICS_REFACTOR_PREFIX, SHADOW_STYLE_PREFIX, RECENT_PROJECT_PREFIX, AUDIO_MATRIX_PREFIX, PERFORMER_EXPRESSION_PREFIX,
     )
     base_cases = [
         strip_removed_layout_animation_fields(copy.deepcopy(case)) for case in existing_examples["cases"]
@@ -1370,6 +1421,13 @@ def refresh_examples(existing_examples):
         and not (case["name"].startswith("basic-orchestration-animation-")
                  and any(token in case["name"] for token in RETIRED_BASIC_ORCHESTRATION_SUBSTRINGS))
     ]
+    for case in base_cases:
+        if case["name"] in ("style-restore-project", "style-read-project-local-not-overlay"):
+            case["valid"] = True
+        if case["name"] == "style-material-read-package":
+            case["value"]["parametersJson"] = "{}"
+        if case["name"] == "style-baseline-readonly-package-with-full-effects":
+            case["value"]["unsung"]["fill"]["parametersJson"] = "{}"
     base_cases.extend(editing_completion_cases())
 
     # Build all modular fixture slices forward in canonical order; no historical rollback.
@@ -1390,7 +1448,7 @@ def refresh_examples(existing_examples):
     modular = migrate_shadow_style(modular) + shadow_style_fixtures()
     modular += recent_project_fixtures() + audio_matrix_fixtures()
 
-    return {**existing_examples, "contractVersion": CONTRACT, "cases": base_cases + modular}
+    return {**existing_examples, "contractVersion": CONTRACT, "cases": refresh_performer_expressions(base_cases + modular)}
 
 
 def load_metadata(metadata_path):

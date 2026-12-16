@@ -36,9 +36,17 @@ public static class LyricStyleEditor
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(style);
 
-        return style == project.LyricStyle && project.LyricStylePresetId is null
-            ? project
-            : project with { LyricStyle = style, LyricStylePresetId = null };
+        var current = project.LyricStyle;
+        if (style == current)
+            return project.LyricStylePresetId is null ? project : project with { LyricStylePresetId = null };
+
+        // 整份样式编辑只写入发生变化的属性，保留其余属性的继承关系。
+        var changed = LyricStylePropertyExtensions.All.Where(property =>
+            LyricStylePropertyExtensions.Component(property) == LyricStyleEffectComponent.None &&
+            StyleBatchEditor.CopyProperties(LyricStyleOverride.Empty, current, [property]) !=
+            StyleBatchEditor.CopyProperties(LyricStyleOverride.Empty, style, [property]));
+        return SetProjectOverride(project, StyleBatchEditor.CopyProperties(
+            project.StyleOverride ?? LyricStyleOverride.Empty, style, changed));
     }
 
     /// <summary>把预设应用到工程（写入样式本身，而不是只记名字）。</summary>
@@ -54,7 +62,16 @@ public static class LyricStyleEditor
 
         return preset.Style == project.LyricStyle && preset.Id == project.LyricStylePresetId
             ? project
-            : project with { LyricStyle = preset.Style, LyricStylePresetId = preset.Id };
+            : project with { StyleOverride = LyricStyleOverride.FromStyle(preset.Style), LyricStylePresetId = preset.Id };
+    }
+
+    /// <summary>替换工程手动覆写；清空后恢复继承。</summary>
+    public static Project SetProjectOverride(Project project, LyricStyleOverride? styleOverride)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        if (styleOverride is { IsEmpty: true }) styleOverride = null;
+        return project.StyleOverride == styleOverride ? project
+            : project with { StyleOverride = styleOverride, LyricStylePresetId = null };
     }
 
     /// <summary>改写某一行的样式覆盖。</summary>

@@ -94,7 +94,7 @@ public sealed class V2D8EvidencePixelTests
     private static Project StaticEdit(Project project, string mode, PreparedRenderFrame prepared)
     {
         if (mode == "shadow")
-            return project with { LyricStyle = project.LyricStyle with { Shadow = ShadowSpec.Create(new(255, 0, 0, 255), .8f, 60, 6, 4) } };
+            return project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { Shadow = ShadowSpec.Create(new(255, 0, 0, 255), .8f, 60, 6, 4) }) };
         var spec = project.LyricPresentation.FindProgram("primary")!.LeadInStyle;
         return LeadInFixture.WithStyle(project, spec with { Placement = spec.Placement with { OffsetXPx = 8, OffsetYPx = -4 } });
     }
@@ -102,8 +102,8 @@ public sealed class V2D8EvidencePixelTests
     private static Project TextProject() => Project.Create("D8 v2 证据", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 3_000_000),
         LyricsDocument.Create([LyricLine.Create("line", "AB", new(0, 3_000_000), TimingStatus.Edited,
             [LyricToken.Create("token", "AB", new(500_000, 2_000_000), TimingStatus.Edited)])]),
-        lyricStyle: LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 64, SungColor = RgbaColor.White,
-            UnsungColor = new(120, 200, 255), Stroke = null, Shadow = null, Glow = null });
+        styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "DejaVu Sans", FontSizePx = 64, SungColor = RgbaColor.White,
+            UnsungColor = new(120, 200, 255), Stroke = null, Shadow = null, Glow = null }));
 
     // 前奏标记带自身旋转与缩放，局部平移才能区分局部与父空间。
     private static Project MarkProject()

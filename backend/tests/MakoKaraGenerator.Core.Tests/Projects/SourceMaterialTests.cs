@@ -15,7 +15,7 @@ public sealed class SourceMaterialTests
         => new(package.PackageId, package.Revision, "ink", EffectParameterOverrides.Parse(parameters));
     private static Project Source(EffectPackageContents package) => Project.Create("源材质", lyrics: LyricsDocument.Create([
         LyricLine.Create("line", "甲乙", tokens: [LyricToken.Create("a", "甲"), LyricToken.Create("b", "乙")]),
-    ])) with { Effects = new([package], []), LyricStyle = LyricStyle.Default with { UnsungFill = new() { Material = Material(package) } } };
+    ])) with { Effects = new([package], []), StyleOverride = LyricStyleOverride.FromStyle(LyricStyle.Default with { UnsungFill = new() { Material = Material(package) } }) };
 
     [Fact]
     public void 静态颜色只编辑真实首色标关闭渐变不恢复隐藏颜色()
@@ -63,7 +63,7 @@ public sealed class SourceMaterialTests
     {
         using TemporaryDirectory directory = new(); var package = MixedEffectPackageFixture.Contents(); var project = Source(package);
         var stroke = new StrokeSpec { Material = Material(package), WidthPx = 4, Join = StrokeJoin.Bevel };
-        project = project with { LyricStyle = project.LyricStyle with { SungFill = new() { Material = new MaterialSpec.Gradient(Gradient) }, Stroke = stroke } };
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { SungFill = new() { Material = new MaterialSpec.Gradient(Gradient) }, Stroke = stroke }) };
         project = StyleBatchEditor.Apply(project, StyleTargetLevel.Token, [new(0, 0)], project.LyricStyle, [LyricStyleProperty.UnsungFill, LyricStyleProperty.UnsungStrokes]);
         var token = project.Lyrics.Lines[0].Tokens[0]; var line = project.Lyrics.Lines[0]; var branch = project.Lyrics.PrimaryBranch!;
         token = token with { StyleOverride = token.StyleOverride! with { UnsungStrokes = StrokeLayers.FromStroke(stroke with { WidthPx = 8 }) } };
@@ -75,11 +75,11 @@ public sealed class SourceMaterialTests
         Assert.Equal(stroke.Material, resolved.Stroke!.Material); Assert.Equal(8, resolved.Stroke.WidthPx);
         Assert.Equal(EffectParameterOverrides.Parse("{\"amount\":0.12345678901234567}"), ((MaterialSpec.PackageMaterial)resolved.UnsungFill.Material).Parameters);
         var root = JsonNode.Parse(File.ReadAllText(Path.Combine(directory.Path, "project.json")))!;
-        Assert.Equal("packageMaterial", root["lyricStyle"]!["unsung"]!["fill"]!["kind"]!.GetValue<string>());
-        Assert.Null(root["lyricStyle"]!["unsung"]!["fill"]!["color"]);
-        Assert.Equal("gradient", root["lyricStyle"]!["sung"]!["fill"]!["kind"]!.GetValue<string>());
-        Assert.Null(root["lyricStyle"]!["unsung"]!["strokes"]![0]!["color"]);
-        Assert.Equal(4, root["lyricStyle"]!["unsung"]!["strokes"]![0]!["widthPx"]!.GetValue<int>());
+        Assert.Equal("packageMaterial", root["styleOverride"]!["unsung"]!["fill"]!["kind"]!.GetValue<string>());
+        Assert.Null(root["styleOverride"]!["unsung"]!["fill"]!["color"]);
+        Assert.Equal("gradient", root["styleOverride"]!["sung"]!["fill"]!["kind"]!.GetValue<string>());
+        Assert.Null(root["styleOverride"]!["unsung"]!["strokes"]![0]!["color"]);
+        Assert.Equal(4, root["styleOverride"]!["unsung"]!["strokes"]![0]!["widthPx"]!.GetValue<int>());
         Assert.Equal(Project.CurrentSchemaVersion, root["schemaVersion"]!.GetValue<int>());
         Assert.Equal(LyricsDocument.CurrentSchemaVersion, JsonNode.Parse(ProjectFileFixture.ReadLyrics(directory.Path))!["schemaVersion"]!.GetValue<int>());
     }
@@ -98,9 +98,9 @@ public sealed class SourceMaterialTests
     [InlineData("unsortedGradient")]
     public void 非法材质判别对象取消读取不产生纯色替代(string fault)
     {
-        using TemporaryDirectory directory = new(); ProjectStore.Save(Project.Create("严格"), directory.Path);
+        using TemporaryDirectory directory = new(); ProjectStore.Save(Project.Create("严格", styleOverride: new() { UnsungColor = RgbaColor.White }), directory.Path);
         string path = Path.Combine(directory.Path, "project.json"); var root = JsonNode.Parse(File.ReadAllText(path))!;
-        root["lyricStyle"]!["unsung"]!["fill"] = fault switch
+        root["styleOverride"]!["unsung"]!["fill"] = fault switch
         {
             "legacy" => JsonNode.Parse("{\"color\":\"#FFFFFFFF\",\"gradient\":null}"),
             "mixed" => JsonNode.Parse("{\"kind\":\"solid\",\"color\":\"#FFFFFFFF\",\"packageId\":\"x\"}"),
@@ -116,7 +116,7 @@ public sealed class SourceMaterialTests
             if (fault == "nullGradientKind") gradient["kind"] = null;
             if (fault == "numericGradientKind") gradient["kind"] = "0";
             if (fault == "unsortedGradient") gradient["stops"]![1]!["offset"] = -.1;
-            root["lyricStyle"]!["unsung"]!["fill"] = fallback;
+            root["styleOverride"]!["unsung"]!["fill"] = fallback;
         }
         string bytes = root.ToJsonString();
         if (fault == "duplicate") bytes = bytes.Replace("\"kind\":\"solid\"", "\"kind\":\"solid\",\"kind\":\"solid\"", StringComparison.Ordinal);
@@ -138,10 +138,10 @@ public sealed class SourceMaterialTests
     public void 非法参数草稿保留真实引用并报告语义错误而不丢失资源()
     {
         using TemporaryDirectory directory = new(); var package = MixedEffectPackageFixture.Contents(); var project = Source(package);
-        project = project with { LyricStyle = project.LyricStyle with { UnsungFill = new() { Material = Material(package, "{\"amount\":\"bad\"}") } } };
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { UnsungFill = new() { Material = Material(package, "{\"amount\":\"bad\"}") } }) };
         ProjectStore.Save(project, directory.Path); var loaded = ProjectStore.Load(directory.Path); Assert.NotNull(loaded.Project);
         Assert.Equal(project.LyricStyle, loaded.Project.LyricStyle);
-        Assert.Contains(loaded.Report.Issues, issue => issue.Code == DiagnosticCode.InvalidEffectInstance && issue.Location!.StartsWith("lyricStyle.unsung.fill", StringComparison.Ordinal));
+        Assert.Contains(loaded.Report.Issues, issue => issue.Code == DiagnosticCode.InvalidEffectInstance && issue.Location!.StartsWith("styleOverride.unsung.fill", StringComparison.Ordinal));
         Assert.True(ProjectValidator.Validate(loaded.Project, ValidationContext.Export).HasErrors);
     }
 
@@ -157,9 +157,9 @@ public sealed class SourceMaterialTests
         var material = wrongRegion ? Material(package) : new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "tint");
         var style = LyricStyle.Default with { UnsungFill = new() { Material = material } };
         Assert.Throws<EffectPackageException>(() => StyleTemplate.Create("bad", "坏引用", StyleTemplateKind.Line, style, [LyricStyleProperty.FontSizePx], packages: [package]));
-        var project = Source(package) with { LyricStyle = style };
+        var project = Source(package) with { StyleOverride = LyricStyleOverride.FromStyle(style) };
         Assert.Contains(ProjectValidator.Validate(project, ValidationContext.Open).Issues, issue => issue.Code == DiagnosticCode.InvalidEffectInstance
-            && issue.Location!.StartsWith("lyricStyle.unsung.fill", StringComparison.Ordinal));
+            && issue.Location!.StartsWith("styleOverride.unsung.fill", StringComparison.Ordinal));
     }
 
     [Fact]

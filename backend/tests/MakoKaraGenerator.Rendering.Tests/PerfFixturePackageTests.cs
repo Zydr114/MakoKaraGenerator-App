@@ -46,7 +46,7 @@ public sealed class PerfFixturePackageTests : PerfFixturePackageTestBase
         var package = await Read("MaterialConstant");
         var material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "constant", EffectParameterOverrides.Parse("{}"));
         var project = Plain(package, []);
-        project = project with { LyricStyle = project.LyricStyle with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } } };
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } }) };
         var compiled = await Compile(project);
         var snapshot = ProjectSnapshot.FromProject(project);
         await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
@@ -70,7 +70,7 @@ public sealed class PerfFixturePackageTests : PerfFixturePackageTestBase
         var package = await Read("MaterialConstant");
         var material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "constant", EffectParameterOverrides.Parse("{}"));
         var project = Plain(package, []);
-        project = project with { LyricStyle = project.LyricStyle with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } } };
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } }) };
         var compiled = await Compile(project);
         var snapshot = ProjectSnapshot.FromProject(project);
         await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
@@ -96,7 +96,7 @@ public sealed class PerfFixturePackageTests : PerfFixturePackageTestBase
         project = project with
         {
             Background = BackgroundSource.ForVideo("/tmp/perf-fixture-background.mp4"),
-            LyricStyle = project.LyricStyle with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } },
+            StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { UnsungFill = new() { Material = material }, SungFill = new() { Material = material } }),
         };
         var compiled = await Compile(project);
         var snapshot = ProjectSnapshot.FromProject(project);

@@ -630,6 +630,7 @@ function TemplateDetail(props: {
       <div className="pbody" data-tab={tab}>
         {tab === 'material' && definition ? (
           <MaterialTab
+            client={client}
             store={store}
             definition={definition}
             draft={draft}
@@ -646,6 +647,7 @@ function TemplateDetail(props: {
         ) : tab === 'appearance' ? (
           draft ? (
             <TemplateEditor
+              client={client}
               definition={draft.definition}
               baseProperties={draft.base.properties}
               onChange={(next) => store.edit(next)}

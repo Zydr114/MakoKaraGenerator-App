@@ -26,8 +26,8 @@ public sealed class WorkerRuntimeExportIntegrationTests
         ProjectSnapshot snapshot = ProjectSnapshot.FromProject(project with
         {
             Effects = new([package]),
-            LyricStyle = project.LyricStyle with { Typography = project.LyricStyle.Typography with
-                { FontFamilyName = PackageFontFixture.Family } }
+            StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { Typography = project.LyricStyle.Typography with
+                { FontFamilyName = PackageFontFixture.Family } })
         });
         using var lease = BackendProjectRuntimeInputLease.CreateDetached(snapshot);
         var preparedResult = await lease.PrepareAsync();
@@ -59,7 +59,7 @@ public sealed class WorkerRuntimeExportIntegrationTests
         ProjectSnapshot snapshot = ProjectSnapshot.FromProject(project with
         {
             Effects = new([contents], []),
-            LyricStyle = project.LyricStyle with { UnsungFill = new() { Material = material } },
+            StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { UnsungFill = new() { Material = material } }),
         });
         using var lease = BackendProjectRuntimeInputLease.CreateDetached(snapshot);
         var preparedResult = await lease.PrepareAsync();

@@ -50,9 +50,9 @@ export function App() {
   const [editPage, setEditPage] = useState<EditPage>('lyrics');
   const audio = useProjectAudio(session);
   const orchestration = useProjectStore(session, createOrchestration);
-  const appearance = useProjectStore(session, createAppearance);
   const exporter = useProjectStore(session, createExport);
   const [library] = useState(() => new TemplateLibraryStore(client));
+  const appearance = useProjectStore(session, createAppearance);
   const [components] = useState(() => new ComponentLibraryStore(client));
   const [drafts] = useState(() => new AuthorDraftStore(client, components, renderDevice));
   const [market] = useState(() => new MarketStore());
@@ -395,9 +395,9 @@ function useProjectStore<T extends { dispose(): void }>(session: EditorSession |
   return store;
 }
 
+const createAppearance = (s: EditorSession) => new AppearanceStore(client, s, renderDevice);
 const createOrchestration = (s: EditorSession) => new OrchestrationStore(client, s);
 // 外观、导出要按渲染设备偏好渲染（渲染设备设计 §2.2）。
-const createAppearance = (s: EditorSession) => new AppearanceStore(client, s, renderDevice);
 const createExport = (s: EditorSession) => new ExportStore(client, s, renderDevice);
 
 async function save(session: EditorSession, saveAs = false): Promise<boolean> {

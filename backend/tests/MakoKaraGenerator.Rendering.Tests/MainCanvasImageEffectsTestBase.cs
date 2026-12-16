@@ -89,7 +89,7 @@ public abstract class MainCanvasImageEffectsTestBase
 
     private protected static RenderRequest OwnedRequest(bool transparent = true)
     {
-        var snapshot = Snapshot(false) with { LyricStyle = Snapshot(false).LyricStyle with { Opacity = 1 } };
+        var snapshot = Snapshot(false) with { StyleOverride = LyricStyleOverride.FromStyle(Snapshot(false).LyricStyle with { Opacity = 1 }) };
         return Request(snapshot, transparent, time: 3_000_000);
     }
 
@@ -173,8 +173,8 @@ public abstract class MainCanvasImageEffectsTestBase
         LyricsDocument.Create([LyricLine.Create("line", secondToken ? "歌詞" : "歌", new(0, 5_000_000), TimingStatus.Edited,
             secondToken ? [LyricToken.Create("token", "歌", new(0, 2_000_000), TimingStatus.Edited), LyricToken.Create("token-2", "詞", new(2_000_000, 4_000_000), TimingStatus.Edited)]
                 : [LyricToken.Create("token", "歌", new(0, 4_000_000), TimingStatus.Edited)]) with { RubyAnnotations = [RubyAnnotation.Create("ruby", "token", "か")] }]),
-        lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64, UnsungColor = new(0, 0, 240, 180), SungColor = new(0, 0, 255, 200), Opacity = .7f,
-            Stroke = decorated ? StrokeSpec.Create(new(0, 240, 0, 180), 4) : null, Shadow = decorated ? ShadowSpec.Create(new(240, 0, 0, 160), angleDegrees: 36.86989765, distancePx: 10, blurRadiusPx: 2) : null }));
+        styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64, UnsungColor = new(0, 0, 240, 180), SungColor = new(0, 0, 255, 200), Opacity = .7f,
+            Stroke = decorated ? StrokeSpec.Create(new(0, 240, 0, 180), 4) : null, Shadow = decorated ? ShadowSpec.Create(new(240, 0, 0, 160), angleDegrees: 36.86989765, distancePx: 10, blurRadiusPx: 2) : null })));
 
     private protected static RenderRequest Request(ProjectSnapshot snapshot, bool transparent = true, int width = 640, int height = 360, long time = 1_000_000)
     {

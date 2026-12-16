@@ -55,7 +55,7 @@ public abstract class MixedEffectPackageTestBase
     private protected static ProjectSnapshot Snapshot() => ProjectSnapshot.FromProject(Project.Create("混合包", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 5_000_000),
         LyricsDocument.Create([LyricLine.Create("row", "歌", new(0, 5_000_000), TimingStatus.Edited,
             [LyricToken.Create("token", "歌", new(0, 4_000_000), TimingStatus.Edited)]) with { RubyAnnotations = [RubyAnnotation.Create("ruby", "token", "か")] }]),
-        lyricStyle: LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64, Stroke = null, Shadow = null, Opacity = .7f }))
+        styleOverride: new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 64, Stroke = null, Shadow = null, Opacity = .7f }))
         with { EffectInputsFingerprint = Fingerprint };
 
     private protected static byte[] Bytes(SkiaGraphSurface surface) { using var bitmap = SKBitmap.FromImage(surface.Image); return bitmap.Bytes; }

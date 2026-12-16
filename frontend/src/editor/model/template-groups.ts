@@ -11,6 +11,7 @@ import {
   type FullTemplateDefinition,
   type FullTemplateMaterial,
   type StaticMaterial,
+  type StaticStyleGradient,
   type StyleColor,
   type StyleGlow,
   type StyleShadow,
@@ -19,6 +20,7 @@ import {
   type TemplateKind,
   type TemplateProperty,
 } from '../../protocol';
+import { detectColorPreset, detectStopsPreset } from './style-expressions';
 import { gradientProblem } from './gradient';
 import { RUBY_VALUE_MAX } from './ruby-style';
 import { describeValue } from './style-overrides';
@@ -452,7 +454,7 @@ export const DEFAULT_GLOW: StyleGlow = { color: { red: 255, green: 255, blue: 25
 export const DEFAULT_HIGHLIGHT: StyleWipeHighlight = { color: { red: 255, green: 255, blue: 255, alpha: 255 }, widthRatio: 0.25, opacity: 1, blend: 'screen' };
 
 /** 纯色改为渐变时的初值：同色到半透明的两个色标；其余参数取后端 GradientSpec 的默认值。 */
-export function gradientFrom(color: StyleColor): StaticMaterial {
+export function gradientFrom(color: StyleColor): { kind: 'gradient'; gradient: StaticStyleGradient } {
   return {
     kind: 'gradient',
     gradient: {
@@ -474,6 +476,10 @@ export function gradientFrom(color: StyleColor): StaticMaterial {
 }
 
 /** 渐变改为纯色：取第一个色标。 */
-export function solidFrom(material: StaticMaterial): StaticMaterial {
-  return material.kind === 'solid' ? material : { kind: 'solid', color: material.gradient.stops[0]!.color };
+export function solidFrom(material: StaticMaterial): Extract<StaticMaterial, { kind: 'solid' }> {
+  if (material.kind === 'solid') return material;
+  const preset = material.kind === 'expression' ? detectColorPreset(material.expression) : detectStopsPreset(material.gradient.stopsExpression ?? '');
+  const color = preset.kind !== 'custom' ? preset.fallback
+    : material.kind === 'gradient' ? material.gradient.stops?.[0]?.color : undefined;
+  return { kind: 'solid', color: color ?? DEFAULT_GLOW.color };
 }

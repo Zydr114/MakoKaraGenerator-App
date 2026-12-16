@@ -72,7 +72,7 @@ public sealed class GeometryQuerySessionTests
             [LyricToken.Create("second-token", "歌", new(30_000, 40_000), TimingStatus.Imported)]);
         return new() { Name = "独立未来查询", Lyrics = LyricsDocument.Create([first, second]), EffectInputsFingerprint = Fingerprint,
             Composition = new() { CanvasWidth = 640, CanvasHeight = 360 },
-            LyricStyle = LyricStyle.Default with { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 48, Stroke = null, Shadow = null } };
+            StyleOverride = new() { FontFamilyName = "Noto Sans CJK SC", FontSizePx = 48, Stroke = null, Shadow = null } };
     }
     private static async Task<ImmutableArray<CompiledFrameEffect>> Effects(string mode = "normal", Fx.EffectBinding? binding = null)
     {

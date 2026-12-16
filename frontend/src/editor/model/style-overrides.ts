@@ -129,6 +129,10 @@ export const DEFAULT_SCENE_TEXT_APPEARANCE: SceneTextAppearance<StaticMaterial> 
 };
 
 function cloneGradient(gradient: StyleGradient): StyleGradient {
+  if (gradient.stopsExpression != null) {
+    const stops: [] = [];
+    return gradient.stops ? { ...gradient, stops } : { ...gradient };
+  }
   return {
     ...gradient,
     stops: gradient.stops.map((stop) => ({ offset: stop.offset, color: { ...stop.color } })),
@@ -150,6 +154,7 @@ function cloneStaticMaterial(material: SceneTextAppearance['pending']['fill']): 
   if (material.kind === 'solid') {
     return { kind: 'solid', color: { ...material.color } };
   }
+  if (material.kind === 'expression') return { ...material };
   return {
     kind: 'gradient',
     gradient: cloneGradient(material.gradient),
@@ -326,13 +331,14 @@ function isColor(value: unknown): value is StyleColor {
 }
 
 function isGradient(value: unknown): value is StyleGradient {
-  return isRecord(value) && Array.isArray(value.stops);
+  return isRecord(value) && (Array.isArray(value.stops) || typeof value.stopsExpression === 'string');
 }
 
 function isStaticMaterial(value: unknown): value is StaticMaterial {
   if (!isRecord(value)) return false;
   if (value.kind === 'solid') return isColor(value.color);
-  return value.kind === 'gradient' && isRecord(value.gradient) && Array.isArray(value.gradient.stops);
+  if (value.kind === 'expression') return typeof value.expression === 'string';
+  return value.kind === 'gradient' && isGradient(value.gradient);
 }
 
 function isPackage(value: unknown): boolean {

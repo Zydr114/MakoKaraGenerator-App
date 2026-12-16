@@ -202,7 +202,7 @@ def fixtures():
     gradient = {"kind": "gradient", "gradient": {"kind": "linear", "angleDegrees": 90, "centerX": .5, "centerY": .5, "radiusX": .5,
         "radiusY": .5, "coordinateSpace": "glyph", "colorSpace": "oklch", "huePath": "shorter",
         "stops": [{"offset": 0, "color": color}, {"offset": 1, "color": {**color, "red": 0}}]}}
-    package = {"kind": "package", "packageId": "ink", "revision": "sha256:" + "a" * 64, "exportId": "brush"}
+    package = {"kind": "package", "packageId": "ink", "revision": "sha256:" + "a" * 64, "exportId": "brush", "parametersJson": "{}"}
     stroke = {"material": solid, "widthPx": 4, "join": "round"}
     outer = {"material": gradient, "widthPx": 9, "join": "miter"}
     shadow = {"color": color, "opacity": .6, "angleDegrees": 45, "distancePx": 3, "blurRadiusPx": 2}
@@ -263,11 +263,12 @@ def fixtures():
         add(name + "-unknown-kind", name, {"kind": "inherit"}, False)
         add(name + "-bare-value", name, value, False)
 
-    # Stroke layers: at most four, innermost first; package identities are read-only.
+    # Stroke layers: at most four, innermost first; package materials belong to layer zero.
     for count in range(6):
         add("strokes-" + str(count), "StyleChangeDtoInput", {"property": "unsung.strokes", "value": [stroke] * count}, count <= 4)
     add("strokes-position-removed", "StyleStrokeDtoInput", {**stroke, "position": "outside"}, False)
-    add("strokes-package-write", "StyleChangeDtoInput", {"property": "unsung.strokes", "value": [{**stroke, "material": package}]}, False)
+    add("strokes-package-write", "StyleChangeDtoInput", {"property": "unsung.strokes", "value": [{**stroke, "material": package}]})
+    add("strokes-package-outer", "StyleChangeDtoInput", {"property": "unsung.strokes", "value": [stroke, {**stroke, "material": package}]}, False)
     add("strokes-negative-width", "StyleChangeDtoInput", {"property": "unsung.strokes", "value": [{**stroke, "widthPx": -1}]}, False)
 
     # Wipe style.
@@ -315,6 +316,33 @@ def fixtures():
     response = {"projectSessionId": "session", "projectRevision": "3", "target": line[0], "baseline": style, "local": local,
                 "staticHierarchy": style, "hasPresetApplications": False, "resolution": "staticHierarchy", "protocolVersion": "1"}
     add("style-response", "ProjectStyleResponse", response)
+    add("project-local", "ProjectStyleResponse", {**response, "target": {"kind": "project"}})
+    for target in (dict(kind="project"), dict(kind="branch", branchId="b"), dict(kind="node", nodeId="n"),
+                   dict(kind="clip", branchId="b", clipId="c")):
+        add("restore-" + target["kind"], "RestoreStylesCommandDtoInput",
+            dict(type="styles.restore", targets=[target], properties=["opacity"]))
+        add("resolved-" + target["kind"], "ProjectResolvedStyleQuery",
+            dict(expectedRevision="0", targetKind=target["kind"], **{k:v for k,v in target.items() if k != "kind"}))
+    add("resolved-mixed", "ProjectResolvedStyleQuery", dict(expectedRevision="0", targetKind="project", lineId="x"), False)
+    patch = dict(type="presetApplications.patchRecipeOverride", applicationId="app", recipeId="r")
+    add("recipe-patch", "PatchRecipeOverrideCommandDtoInput", {**patch, "parametersJson": '{"speed":2}', "enabled": False})
+    add("recipe-empty", "PatchRecipeOverrideCommandDtoInput", patch, False)
+    restore = dict(type="presetApplications.restoreRecipeOverride", applicationId="app", parameterId="speed")
+    add("recipe-restore", "RestoreRecipeOverrideCommandDtoInput", {**restore, "recipeId": "r"})
+    add("recipe-parameter-alone", "RestoreRecipeOverrideCommandDtoInput", restore, False)
+    fork = dict(type="presetApplications.forkToTargets", applicationId="app", targets=[dict(kind="branch", branchId="b")])
+    add("recipe-fork", "ForkPresetToTargetsCommandDtoInput", fork)
+    add("recipe-empty-fork", "ForkPresetToTargetsCommandDtoInput", {**fork, "targets": []}, False)
+    reference = dict(kind="project", packageId="ink", packageRevision=package["revision"], projectSessionId="session", projectRevision="3")
+    add("project-reference", "EffectPackageReferenceDtoInput", reference)
+    add("project-mixed", "EffectPackageReferenceDtoInput", {**reference, "libraryId": "personal"}, False)
+    recipe = dict(recipeId="r", name="Ink", target="line", packageId="ink", revision=package["revision"], exportId="line",
+                  snapshotEnabled=True, overrideEnabled=None, effectiveEnabled=True, snapshotParametersJson="{}",
+                  overrideParametersJson='{"speed":2}', effectiveParametersJson='{"speed":2}', hasOverrides=True)
+    schema = dict(packageId="ink", packageRevision=package["revision"], name="Ink", version="1.0", structureValid=True,
+                  parameters=[], exports=[], files=[])
+    add("recipe-details", "ProjectPresetApplicationRecipesResponse",
+        dict(projectSessionId="session", projectRevision="3", applicationId="app", recipes=[recipe], packages=[schema], protocolVersion="1"))
     add("style-response-legacy-local", "ProjectStyleResponse", {**response, "local": [{"property": "stroke", "value": None}]}, False)
     context = {"branchId": "branch", "lineId": "line", "tokenId": None, "clipId": None, "containerId": "root", "nodeId": "root",
                "textNodeId": "text:line", "nodePath": ["root", "text:line"], "contextKind": "container"}
@@ -356,7 +384,7 @@ def fixtures():
         "sung": {**static_style["sung"], "strokes": {"kind": "set", "value": [{**stroke, "material": full_package}]}}}})
 
     # Material diagnostics: slot 3 is the sung stroke.
-    identity = {"packageId": "ink", "revision": "sha256:" + "a" * 64, "exportId": "brush"}
+    identity = {"packageId": "ink", "revision": "sha256:" + "a" * 64, "exportId": "brush", "parametersJson": "{}"}
     for slot in (3, 4):
         add("diagnostic-slot-" + str(slot), "BackendDiagnosticSourceOwnerDto", {"path": "lyrics.style", "region": "stroke", "slot": slot,
             "sourceMaterial": identity, "parametersJson": "{}"}, slot == 3)

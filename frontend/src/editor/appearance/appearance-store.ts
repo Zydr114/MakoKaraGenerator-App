@@ -6,7 +6,6 @@ import {
   type ProjectCommand,
   type ProjectResolvedStyleResponse,
   type ProjectStyleResponse,
-  type ProjectResource,
   type Revision,
   type CanonicalStyle,
   type FullTemplateDefinition,
@@ -28,9 +27,8 @@ import {
   type AppearanceTarget,
 } from '../model/appearance-targets';
 import type { TemplateLibraryStore } from '../library/template-library-store';
-import { parseSourcePath } from '../model/style-sources';
 import { deepEqual } from '../model/json-text';
-import { appearanceTemplate, colorExpressionPath, editableStyle, effectiveRecipes, propertyValue, resolvedQuery, styleTarget, summarizeStyles, wholeProperties, type StyleSelection } from './appearance-style';
+import { appearanceTemplate, colorExpressionPath, effectiveRecipes, propertyValue, resolvedQuery, styleTarget, summarizeStyles, wholeProperties, type StyleSelection } from './appearance-style';
 import type { OrchestrationModel } from '../model/orchestration';
 import { indexApplications, type ApplicationIndex } from '../model/preset-applications';
 import { FOLLOW_DEFAULT, renderBackendField, type RenderBackendRequest } from '../model/render-device';
@@ -56,6 +54,7 @@ export interface SelectionStyleState {
   /** 单选时保留完整来源投影。 */
   resolved?: ProjectResolvedStyleResponse;
   local?: ProjectStyleResponse;
+  evaluationFailures?: { target: AppearanceTarget; diagnostics: ProjectResolvedStyleResponse['evaluationDiagnostics'] }[];
   error?: string;
 }
 
@@ -141,7 +140,6 @@ export class AppearanceStore {
     private readonly session: EditorSession,
     /** 渲染设备偏好：候选试看按它传 renderBackend（渲染设备设计 §2.2）。 */
     private readonly device: RenderBackendRequest = FOLLOW_DEFAULT,
-    private readonly library?: TemplateLibraryStore,
   ) {
     this.unsubscribe = session.state$.subscribe(() => this.sync());
     void client.preview.runtimeInfo().then(
@@ -598,20 +596,7 @@ export class AppearanceStore {
     const entries: { local: StyleChange[]; style: CanonicalStyle }[] = [];
     let single: Pick<SelectionStyleState, 'local' | 'resolved'> = {};
     const id = this.session.projectSessionId;
-    const byPath = new Map<string, Promise<CanonicalStyle | undefined>>();
-    let resources: Promise<ProjectResource[]> | undefined;
-    const readDefinition = async (path: string, resolved: ProjectResolvedStyleResponse) => {
-      const source = parseSourcePath(path);
-      if (source.kind === 'application' && this.library) {
-        resources ??= this.client.projects.resourcesAll(id, revision);
-        const hash = (await resources).find(r => r.kind === 'templateSnapshot' && r.roles.includes('presetApplication:' + source.applicationId))?.sha256;
-        if (hash && !abort.signal.aborted) return this.library.snapshotStyle(hash);
-      }
-      if (source.kind === 'node') return (await this.client.projects.style(id, { kind: 'node', nodeId: source.nodeId }, revision, abort.signal)).staticHierarchy;
-      if (source.kind === 'clip' && resolved.context.branchId) return (await this.client.projects.style(id,
-        { kind: 'clip', branchId: resolved.context.branchId, clipId: source.clipId }, revision, abort.signal)).staticHierarchy;
-      return undefined;
-    };
+    const failures: NonNullable<SelectionStyleState['evaluationFailures']> = [];
     let next = 0;
     const worker = async () => {
       while (!abort.signal.aborted && next < targets.length) {
@@ -622,31 +607,16 @@ export class AppearanceStore {
           readResolved ? this.client.projects.resolvedStyle(id, revision, resolvedQuery(target), abort.signal) : undefined,
         ]);
         if (targets.length === 1) single = { ...(local && { local }), ...(resolved && { resolved }) };
-        if (!local || !resolved) continue;
-        const definitions = new Map<string, CanonicalStyle | undefined>();
-        if (resolved.hasExpressions) {
-          for (const { property, sourcePath } of resolved.sources) {
-            if (abort.signal.aborted) return;
-            if (!/\.(fill|strokes|shadow\.(color|gradient)|glow\.color|highlight\.color)$/.test(property) || definitions.has(sourcePath)) continue;
-            const kind = parseSourcePath(sourcePath).kind;
-            if (kind !== 'application' && !((target.kind === 'line' || target.kind === 'token') && (kind === 'node' || kind === 'clip'))) continue;
-            let request = byPath.get(sourcePath);
-            if (!request) {
-              request = readDefinition(sourcePath, resolved).catch(() => undefined);
-              byPath.set(sourcePath, request);
-            }
-            definitions.set(sourcePath, await request);
-          }
-        }
-        entries[index] = { local: local.local, style: resolved.hasExpressions
-          ? editableStyle(local.staticHierarchy, resolved, definitions) : resolved.style };
+        if (resolved?.evaluationDiagnostics.length) failures[index] = { target: targets[index]!, diagnostics: resolved.evaluationDiagnostics };
+        if (local && resolved) entries[index] = { local: local.local, style: resolved.definition };
       }
     };
     try {
       await Promise.all(Array.from({ length: Math.min(targets.length, STYLE_READ_CONCURRENCY) }, worker));
       if (abort.signal.aborted) return;
       const selection = entries.length === targets.length ? summarizeStyles(entries) : undefined;
-      this.patch({ styles: { key, dataKey: key, revision, status: 'ready', ...(selection && { selection }), ...single } });
+      this.patch({ styles: { key, dataKey: key, revision, status: 'ready', ...(selection && { selection }), ...single,
+        ...(failures.length && { evaluationFailures: failures.filter(Boolean) }) } });
     } catch (error) {
       if (abort.signal.aborted) return;
       abort.abort();

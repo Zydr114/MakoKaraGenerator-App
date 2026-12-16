@@ -1,4 +1,4 @@
-import type { CanonicalStyle, EffectPackageSchema, PackageMaterial, ResolvedStyleContext, StyleChange, StyleMaterial } from '../../protocol';
+import type { CanonicalStyle, EffectPackageSchema, PackageMaterial, ProjectResolvedStyleResponse, ResolvedStyleContext, StyleChange, StyleMaterial } from '../../protocol';
 import { PROJECT_TARGET, targetKey, type AppearanceTarget } from '../model/appearance-targets';
 import { parseObjectEntries, sameJsonValue } from '../model/json-text';
 import type { ApplicationIndex } from '../model/preset-applications';
@@ -23,11 +23,11 @@ export function packageMaterialSlots(style: CanonicalStyle) {
   return { slots, sungFollows: sung.kind === 'follow' && style.unsung.strokes[0]?.material.kind === 'package' };
 }
 
-export function materialParameterChange(style: CanonicalStyle, slot: MaterialSlot, parametersJson: string): StyleChange {
+export function materialParameterChange({ definition }: Pick<ProjectResolvedStyleResponse, 'definition'>, slot: MaterialSlot, parametersJson: string): StyleChange {
   const { property } = slot;
   const material = { ...slot.material, parametersJson };
   if (property === 'unsung.fill' || property === 'sung.fill') return { property, value: material };
-  const strokes = property === 'unsung.strokes' ? style.unsung.strokes : style.sung.strokes;
+  const strokes = property === 'unsung.strokes' ? definition.unsung.strokes : definition.sung.strokes;
   if (!Array.isArray(strokes) && strokes.kind === 'follow') throw new Error('已唱描边跟随未唱。');
   const layers = Array.isArray(strokes) ? strokes : strokes.value;
   const value = [{ ...layers[0]!, material }, ...layers.slice(1)];

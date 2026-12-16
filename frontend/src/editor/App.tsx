@@ -52,7 +52,6 @@ export function App() {
   const orchestration = useProjectStore(session, createOrchestration);
   const exporter = useProjectStore(session, createExport);
   const [library] = useState(() => new TemplateLibraryStore(client));
-  const createAppearance = useCallback((s: EditorSession) => new AppearanceStore(client, s, renderDevice, library), [library]);
   const appearance = useProjectStore(session, createAppearance);
   const [components] = useState(() => new ComponentLibraryStore(client));
   const [drafts] = useState(() => new AuthorDraftStore(client, components, renderDevice));
@@ -396,6 +395,7 @@ function useProjectStore<T extends { dispose(): void }>(session: EditorSession |
   return store;
 }
 
+const createAppearance = (s: EditorSession) => new AppearanceStore(client, s, renderDevice);
 const createOrchestration = (s: EditorSession) => new OrchestrationStore(client, s);
 // 外观、导出要按渲染设备偏好渲染（渲染设备设计 §2.2）。
 const createExport = (s: EditorSession) => new ExportStore(client, s, renderDevice);

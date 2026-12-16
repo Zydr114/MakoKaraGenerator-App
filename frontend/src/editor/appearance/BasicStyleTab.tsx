@@ -124,7 +124,7 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
       {groups.map(g => {
         const { text, count } = groupSummary(g, selection);
         if (onlyLocal && !count) return null;
-        const swatches = styles.resolved?.hasExpressions ? expressionSwatches(g.id, selection.first, styles.resolved) : [];
+        const swatches = styles.resolved?.hasExpressions ? expressionSwatches(g.id, styles.resolved) : [];
         const expanded = open.includes(g.id);
         return (
           <section className={cls('basic-group', expanded && 'open')} key={g.id}>

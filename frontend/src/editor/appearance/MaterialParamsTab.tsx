@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import type { CanonicalStyle } from '../../protocol';
+import type { ProjectResolvedStyleResponse } from '../../protocol';
 import { STYLE_PROPERTY_TEXT } from '../model/style-sources';
 import { Button } from '../ui/Button';
 import { Tag } from '../ui/indicators';
@@ -17,8 +17,8 @@ export function MaterialParamsTab({ store }: { store: AppearanceStore }) {
       ? <Note className="appearance-pane-note">正在读取目标样式…</Note>
       : <Note className="appearance-pane-note">当前连接无法读取目标的有效样式。</Note>;
   }
-  const { style } = styles.resolved;
-  const { slots, sungFollows } = packageMaterialSlots(style);
+  const { resolved } = styles;
+  const { slots, sungFollows } = packageMaterialSlots(resolved.definition);
   if (!slots.length) return <Note className="appearance-pane-note">当前目标未使用效果包材质。</Note>;
   const dataKey = styles.dataKey ?? styles.key;
   return (
@@ -27,7 +27,7 @@ export function MaterialParamsTab({ store }: { store: AppearanceStore }) {
         <MaterialSlotFields
           key={JSON.stringify([dataKey, slot.property, slot.material.packageId, slot.material.revision, slot.material.exportId])}
           slot={slot}
-          style={style}
+          resolved={resolved}
           store={store}
           styles={styles}
         />
@@ -37,8 +37,8 @@ export function MaterialParamsTab({ store }: { store: AppearanceStore }) {
   );
 }
 
-function MaterialSlotFields({ store, style, styles, slot }: {
-  store: AppearanceStore; style: CanonicalStyle; styles: SelectionStyleState; slot: MaterialSlot;
+function MaterialSlotFields({ store, resolved, styles, slot }: {
+  store: AppearanceStore; resolved: ProjectResolvedStyleResponse; styles: SelectionStyleState; slot: MaterialSlot;
 }) {
   const { property, material } = slot;
   const { revision } = styles;
@@ -75,7 +75,7 @@ function MaterialSlotFields({ store, style, styles, slot }: {
           parametersJson={material.parametersJson}
           disabled={!store.canPatchStyles}
           onCommit={next => store.hasFreshStyles(styles)
-            ? store.patchStyles([materialParameterChange(style, slot, next)]) : Promise.resolve(false)}
+            ? store.patchStyles([materialParameterChange(resolved, slot, next)]) : Promise.resolve(false)}
         />
       ) : (
         <Note>正在读取材质参数…</Note>

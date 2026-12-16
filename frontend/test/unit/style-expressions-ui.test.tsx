@@ -289,16 +289,19 @@ const line = lineTarget(LINES[0]!);
 
 function fakeAppearance(effectivePerformers: PerformerDto[], initialExpression = false) {
   const hasExpressionAt = (revision: string) => initialExpression || revision === '1';
+  function definitionAt(revision: string) {
+    const style = effectStyle(base, hasExpressionAt(revision) ? performerSource : undefined);
+    if (initialExpression) {
+      style.unsung.fill = { kind: 'expression', expression: performerSource };
+      style.sung.fill = { kind: 'gradient', gradient: { ...gradientFrom(base).gradient, stops: [], stopsExpression: gradientSource } };
+    }
+    return style;
+  }
   const result = fakeSession({
     supports: feature => feature.endsWith('style.read'),
     projects: {
       style: async (projectSessionId, target, projectRevision) => {
-        const style = effectStyle(base, hasExpressionAt(projectRevision) ? performerSource : undefined);
-        if (initialExpression) {
-          style.unsung.fill = { kind: 'expression', expression: performerSource };
-          style.sung.fill = { kind: 'gradient', gradient: { ...gradientFrom(base).gradient, stops: [], stopsExpression: gradientSource } };
-        }
-        return { projectSessionId, target, projectRevision, staticHierarchy: style,
+        return { projectSessionId, target, projectRevision, staticHierarchy: STYLE,
           baseline: STYLE, local: [], hasPresetApplications: false, resolution: 'staticHierarchy', protocolVersion: '1' };
       },
       resolvedStyle: async (_, revision) => {
@@ -312,13 +315,27 @@ function fakeAppearance(effectivePerformers: PerformerDto[], initialExpression =
               stops: effectivePerformers.map((p, index) => ({ offset: index, color: p.color })) } }
             : { kind: 'solid', color };
         }
-        return { ...resolvedResponse(style, revision), hasExpressions, effectivePerformers };
+        return { ...resolvedResponse(style, revision), definition: definitionAt(revision), hasExpressions, effectivePerformers };
       },
     },
   });
   cleanups.push(() => result.store.dispose());
   result.store.setTargets([line]);
   return result;
+}
+
+async function renderAppearancePage({ client, store, session }: Pick<ReturnType<typeof fakeSession>, 'client' | 'store' | 'session'>) {
+  const editorSession = session as unknown as EditorSession;
+  const orchestration = new OrchestrationStore(client, editorSession);
+  const library = new TemplateLibraryStore(client);
+  const thumbnails = new TemplateThumbnails(client);
+  cleanups.push(() => orchestration.dispose());
+  vi.spyOn(library, 'load').mockResolvedValue(undefined);
+  const { container, render } = mount();
+  await render(<AppearancePage session={editorSession} store={store} orchestration={orchestration} library={library}
+    thumbnails={thumbnails} audio={null} returnTrial={null} onReturnTrialDone={vi.fn()}
+    onUndo={vi.fn()} onRedo={vi.fn()} onSave={vi.fn()} onEditCopy={vi.fn()} />);
+  return container;
 }
 
 describe('B-5b 外观页表达式', () => {
@@ -348,21 +365,57 @@ describe('B-5b 外观页表达式', () => {
     expect(commands).toHaveLength(2);
   });
 
+  it('上下文求值失败时展示原式和逐属性诊断，可修改一项并恢复另一项', async () => {
+    vi.useFakeTimers();
+    const bad = 'lighten(#112233, 1 / (4 - performer.count))';
+    const fixed = 'performer.color ?? #112233';
+    const expression = (source: string) => ({ kind: 'expression' as const, expression: source });
+    const result = fakeSession({
+      supports: feature => feature.endsWith('style.read'),
+      projects: {
+        style: async (projectSessionId, target, projectRevision) => ({
+          projectSessionId, target, projectRevision, staticHierarchy: STYLE, baseline: STYLE,
+          local: [{ property: 'unsung.fill', value: expression(projectRevision === '0' ? bad : fixed) },
+            ...(projectRevision === '2' ? [] : [{ property: 'sung.fill' as const, value: expression(bad) }])],
+          hasPresetApplications: false, resolution: 'staticHierarchy', protocolVersion: '1',
+        }),
+        resolvedStyle: async (_, revision) => ({
+          ...resolvedResponse(STYLE, revision), hasExpressions: true,
+          definition: { ...STYLE,
+            unsung: { ...STYLE.unsung, fill: expression(revision === '0' ? bad : fixed) },
+            sung: { ...STYLE.sung, fill: revision === '2' ? STYLE.sung.fill : expression(bad) } },
+          evaluationDiagnostics: (revision === '0' ? ['unsung.fill', 'sung.fill'] : revision === '1' ? ['sung.fill'] : [])
+            .map(propertyPath => ({ propertyPath, code: 'NonFiniteNumber', message: '数值运算产生了非有限结果。' })),
+        }),
+      },
+    });
+    Object.assign(result.client, clientFor(vi.fn<Evaluate>().mockResolvedValue(colorResponse(base))));
+    cleanups.push(() => result.store.dispose());
+    result.store.setTargets([line]);
+    const container = await renderAppearancePage(result);
+    const failures = () => [...container.querySelectorAll('[role="status"] li')].map(el => el.textContent);
+    expect(result.store.state.styles?.status).toBe('ready');
+    expect(failures()).toEqual(['unsung.fill', 'sung.fill'].map(path => path + ' · 数值运算产生了非有限结果。（NonFiniteNumber）'));
+    await click(button(container, '未唱填充表达式编辑器'));
+    const view = editor(document.body);
+    expect(view.state.doc.toString()).toBe(bad);
+    await edit(view, fixed);
+    await tick(60);
+    await click(button(document.body, '应用并关闭'));
+    expect(result.commands[0]).toEqual({ type: 'styles.patch', targets: [line],
+      changes: [{ property: 'unsung.fill', value: expression(fixed) }] });
+    expect(failures()).toHaveLength(1);
+    await click(button(container, '恢复继承：已唱填充'));
+    expect(result.commands[1]).toEqual({ type: 'styles.restore', targets: [line], properties: ['sung.fill'] });
+    expect(failures()).toEqual([]);
+  });
+
   it.each([true, false])('摘要显示解析后的色块与有效演唱者（有标注 %s）', async annotated => {
     const name = '<b>合唱</b>';
     const { client, store, session } = fakeAppearance(annotated ? [
       { id: 'lead', name, color: accent }, { id: 'harmony', name: '和声', color: base },
     ] : [], true);
-    const editorSession = session as unknown as EditorSession;
-    const orchestration = new OrchestrationStore(client, editorSession);
-    const library = new TemplateLibraryStore(client);
-    const thumbnails = new TemplateThumbnails(client);
-    cleanups.push(() => orchestration.dispose());
-    vi.spyOn(library, 'load').mockResolvedValue(undefined);
-    const { container, render } = mount();
-    await render(<AppearancePage session={editorSession} store={store} orchestration={orchestration} library={library}
-      thumbnails={thumbnails} audio={null} returnTrial={null} onReturnTrialDone={vi.fn()}
-      onUndo={vi.fn()} onRedo={vi.fn()} onSave={vi.fn()} onEditCopy={vi.fn()} />);
+    const container = await renderAppearancePage({ client, store, session });
     const effective = container.querySelector('[aria-label="有效演唱者"]')!;
     expect([...effective.children].map(el => el.textContent)).toEqual(annotated ? [name, '和声', 'fx'] : ['无标注', 'fx']);
     expect(effective.querySelector('b')).toBeNull();
@@ -380,9 +433,9 @@ describe('B-5b 外观页表达式', () => {
       '已唱 · ' + (annotated ? '线性渐变 0° · 2 个色标' : '#123456'),
       ...['未唱', '已唱', '未唱', '已唱', '高亮'].map(label => label + ' · ' + (annotated ? '#abcdef80' : '#123456')),
     ]);
-    const { selection, resolved } = store.state.styles!;
+    const { resolved } = store.state.styles!;
     const backgrounds = ['fill', 'shadow', 'glow', 'wipe'].flatMap(group =>
-      expressionSwatches(group, selection!.first, resolved!).map(swatch => swatch.background));
+      expressionSwatches(group, resolved!).map(swatch => swatch.background));
     expect(backgrounds).toEqual([solid, annotated ? gradient : solid, solid, solid, solid, solid, solid]);
   });
 });

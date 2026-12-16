@@ -91,7 +91,7 @@ describe('外观材质参数', () => {
     expect(slots.map(s => s.property)).toEqual(['unsung.fill', 'sung.fill', 'unsung.strokes', 'sung.strokes']);
     expect(sungFollows).toBe(false);
     const changed = { ...material, parametersJson: '{"size":6}' };
-    expect(slots.map(slot => materialParameterChange(style, slot, changed.parametersJson).value)).toEqual([
+    expect(slots.map(slot => materialParameterChange({ definition: style }, slot, changed.parametersJson).value)).toEqual([
       changed, changed, [{ ...inner, material: changed }, outer], { kind: 'set', value: [{ ...inner, material: changed }, outer] },
     ]);
     const follow = packageMaterialSlots({ ...style, sung: STYLE.sung });
@@ -101,9 +101,11 @@ describe('外观材质参数', () => {
   });
 
   it('控件按提交写整个槽位，越界就地报错，跨槽位与修订共用固定包 Schema，恢复继承只发一个属性', async () => {
+    const outerExpression = { ...outer, material: { kind: 'expression' as const, expression: 'performer.color ?? #112233' } };
+    const definition: CanonicalStyle = { ...style, sung: { ...style.sung, strokes: { kind: 'set', value: [inner, outerExpression] } } };
     const inspect = vi.fn<MakoClient['effectPackages']['inspect']>().mockResolvedValue(packageSchema as EffectPackageInspectResponse);
     const { store, commands } = fakeSession({ supports: f => f.endsWith('style.read'), effectPackages: { inspect }, projects: {
-      resolvedStyle: async (_, rev) => resolvedResponse(style, rev),
+      resolvedStyle: async (_, rev) => ({ ...resolvedResponse(style, rev), definition, hasExpressions: true }),
       style: async (projectSessionId, target, projectRevision) => ({ projectSessionId, target, projectRevision,
         staticHierarchy: style, baseline: STYLE, local: [{ property: 'sung.strokes', value: style.sung.strokes }],
         hasPresetApplications: false, resolution: 'staticHierarchy', protocolVersion: '1' }),
@@ -125,7 +127,7 @@ describe('外观材质参数', () => {
     await type(field(sung()), '6');
     await enter(field(sung()));
     expect(commands).toEqual([{ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [
-      { property: 'sung.strokes', value: { kind: 'set', value: [{ ...inner, material: { ...material, parametersJson: '{"other":"保留","size":6}' } }, outer] } },
+      { property: 'sung.strokes', value: { kind: 'set', value: [{ ...inner, material: { ...material, parametersJson: '{"other":"保留","size":6}' } }, outerExpression] } },
     ] }]);
     await click(button(sung(), '恢复继承'));
     expect(commands[1]).toEqual({ type: 'styles.restore', targets: [PROJECT_TARGET], properties: ['sung.strokes'] });

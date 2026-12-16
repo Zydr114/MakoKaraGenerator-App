@@ -1,7 +1,7 @@
 import {
   STYLE_PROPERTY_PATHS, STYLE_COLOR_EXPRESSION_PATHS, TOKEN_TEMPLATE_PROPERTIES, COMPOSITE_TEMPLATE_PROPERTIES,
   type CanonicalStyle, type ResolvedStyleQuery, type StyleChange, type StylePropertyPath, type StyleWirePropertyPath,
-  type StyleMaterial, type StyleColor, type StyleColorExpressionPath, type StyleGlow, type StyleGradient, type StyleWipeHighlight, type StyleShadow, type StyleTarget, type TemplateKind, type TemplateEffectRecipe, type FullTemplateDefinition,
+  type StyleMaterial, type StyleColorExpressionPath, type StyleGlow, type StyleWipeHighlight, type StyleShadow, type StyleTarget, type TemplateKind, type TemplateEffectRecipe, type FullTemplateDefinition,
   type ProjectResolvedStyleResponse, type EffectPackageReference, type ProjectPresetRecipe,
 } from '../../protocol';
 import type { AppearanceTarget } from '../model/appearance-targets';
@@ -76,51 +76,6 @@ function dynamicMaterial(material: StyleMaterial) {
   return material.kind === 'expression' || (material.kind === 'gradient' && material.gradient.stopsExpression != null);
 }
 
-/** 单行读取的静态继承树保留原式；渲染投影提供模板分配及实际槽位带来的其余值。 */
-export function editableStyle(raw: CanonicalStyle, projection: ProjectResolvedStyleResponse, definitions: ReadonlyMap<string, CanonicalStyle | undefined>): CanonicalStyle {
-  const resolved = projection.style;
-  const sources = new Map(projection.sources.map(s => [s.property, s.sourcePath]));
-  const definition = (property: StylePropertyPath) => {
-    const path = sources.get(property);
-    // 快照在库中已失效时保留后端给出的最终值，避免误取底层工程表达式。
-    return path && definitions.has(path) ? definitions.get(path) ?? resolved : raw;
-  };
-  const fill = (side: 'unsung' | 'sung') => {
-    const material = definition(`${side}.fill`)[side].fill;
-    return dynamicMaterial(material) ? material : resolved[side].fill;
-  };
-  const layers = (side: 'unsung' | 'sung', final: CanonicalStyle['unsung']['strokes']) => {
-    const style = definition(`${side}.strokes`);
-    const original = side === 'unsung' ? style.unsung.strokes : followValue(style.sung.strokes, style.unsung.strokes);
-    return original.some(l => dynamicMaterial(l.material)) ? original : final;
-  };
-  function color<T extends StyleGlow | StyleShadow | StyleWipeHighlight>(path: StylePropertyPath, final: T | null): T | null {
-    const source = definition(path);
-    const expressionPath = colorExpressionPath(path);
-    const expression = expressionPath && propertyValue(source, expressionPath);
-    return final && typeof expression === 'string'
-      ? { ...final, color: propertyValue(source, path) as StyleColor, colorExpression: expression } : final;
-  }
-  const shadow = (side: 'unsung' | 'sung', final: StyleShadow | null) => {
-    const path = `${side}.shadow.gradient` as const;
-    const gradient = propertyValue(definition(path), path) as StyleGradient | null | undefined;
-    if (final && gradient?.stopsExpression) {
-      const colorPath = `${side}.shadow.color` as const;
-      const baseColor = propertyValue(definition(colorPath), colorPath) as StyleColor | undefined;
-      return { ...final, gradient, color: baseColor ?? final.color };
-    }
-    return color(`${side}.shadow.color`, final);
-  };
-  const { unsung, sung, wipe } = resolved;
-  return { ...resolved,
-    unsung: { fill: fill('unsung'), strokes: layers('unsung', unsung.strokes), shadow: shadow('unsung', unsung.shadow), glow: color('unsung.glow.color', unsung.glow) },
-    sung: { fill: fill('sung'),
-      strokes: sung.strokes.kind === 'set' ? { kind: 'set', value: layers('sung', sung.strokes.value) } : sung.strokes,
-      shadow: sung.shadow.kind === 'set' ? { kind: 'set', value: shadow('sung', sung.shadow.value) } : sung.shadow,
-      glow: sung.glow.kind === 'set' ? { kind: 'set', value: color('sung.glow.color', sung.glow.value) } : sung.glow },
-    wipe: { ...wipe, highlight: color('wipe.highlight.color', wipe.highlight) } };
-}
-
 interface SummaryPaint {
   property: StylePropertyPath;
   label: string;
@@ -150,8 +105,8 @@ function groupPaints(style: CanonicalStyle, group: string): SummaryPaint[] {
   }
 }
 
-export function expressionSwatches(group: string, raw: CanonicalStyle, resolved: ProjectResolvedStyleResponse) {
-  const definitions = groupPaints(raw, group);
+export function expressionSwatches(group: string, resolved: ProjectResolvedStyleResponse) {
+  const definitions = groupPaints(resolved.definition, group);
   return groupPaints(resolved.style, group).map(({ label, material, property, layer }) => {
     // 单色色标折叠后，阴影的求值槽从 gradient 变成 color；用效果根路径关联。
     const slot = (p: string) => p.replace(/\.shadow\.(color|gradient)$/, '.shadow');
@@ -263,7 +218,7 @@ export function wholeProperties(properties: readonly StylePropertyPath[]): Style
 export function appearanceTemplate(
   name: string, kind: TemplateKind, resolved: ProjectResolvedStyleResponse, effectRecipes: TemplateEffectRecipe[],
 ): FullTemplateDefinition {
-  const { projectSessionId, projectRevision, style } = resolved;
+  const { projectSessionId, projectRevision, definition: style } = resolved;
   const references = new Map<string, EffectPackageReference>();
   const add = (packageId: string, packageRevision: string) => {
     const reference = { kind: 'project' as const, projectSessionId, projectRevision, packageId, packageRevision };

@@ -839,6 +839,15 @@ function Inspector(props: {
           {view.styles.resolved.hasExpressions && <span title="当前目标的样式使用表达式">fx</span>}
         </div>
       ) : null}
+      {view.styles?.evaluationFailures?.map(({ target, diagnostics }) => (
+        <div key={targetKey(target)} role="status" className="appearance-pane-note">
+          <strong>表达式求值失败，预览已使用回退颜色</strong>
+          {targets.length > 1 && <span> · {describeTargets([target], state.branches, state.linesByBranch, model)}</span>}
+          <ul>{diagnostics.map(({ propertyPath, code, message }) => (
+            <li key={propertyPath + code}><code>{propertyPath}</code> · {message}（{code}）</li>
+          ))}</ul>
+        </div>
+      ))}
       <section aria-label="模板" className={cls('template-grp', direct.length > 0 && 'assigned')}>
         <ApplicationsPanel
           view={view}

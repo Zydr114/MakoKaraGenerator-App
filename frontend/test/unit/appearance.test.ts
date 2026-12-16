@@ -801,8 +801,9 @@ describe('基础样式检查器', () => {
     const params = '{"seed":9007199254740993}';
     const project: ProjectPresetRecipe = { ...recipe, snapshotEnabled: true, overrideEnabled: false, effectiveEnabled: false,
       snapshotParametersJson: '{}', effectiveParametersJson: params, overrideParametersJson: params, hasOverrides: true };
+    resolved.definition = { ...resolved.style, sung: { ...resolved.style.sung, fill: { kind: 'expression', expression: 'performer.color ?? #112233' } } };
     const saved = appearanceTemplate('星', 'token', resolved, effectiveRecipes([recipe], [project]));
-    expect(saved.style).toEqual(resolved.style);
+    expect(saved.style).toEqual(resolved.definition);
     expect(saved.properties).not.toContain('scale');
     expect(saved.properties).toContain('unsung.shadow');
     expect(saved.properties).not.toContain('unsung.shadow.color');

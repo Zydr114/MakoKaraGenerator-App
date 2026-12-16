@@ -138,14 +138,15 @@ describe('B-5b 表达式控件', () => {
     const fx = button(container, '测试颜色表达式编辑器');
     await click(fx);
     expect(fx.getAttribute('aria-expanded')).toBe('true');
-    const view = editor(container);
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    const view = editor(document.body);
     expect(view.state.doc.toString()).toBe('#123456');
     const custom = 'hueShift(#123456, 30)';
     await edit(view, custom);
     await tick(60);
-    await click(button(container, '应用'));
+    await click(button(document.body, '应用并关闭'));
     expect(onExpression.mock.calls).toEqual([['performer.color ?? #123456FF'], [custom]]);
-    await choose(container, '自定义表达式', '固定颜色');
+    await choose(container, '表达式', '固定颜色');
     expect(onColor.mock.calls).toEqual([[base], [base]]);
     expect(fx.getAttribute('aria-expanded')).toBe('false');
   });
@@ -177,14 +178,14 @@ describe('B-5b 表达式控件', () => {
     expect(onChange).toHaveBeenLastCalledWith({ ...gradient, stops, stopsExpression: null });
 
     await click(button(container, '渐变色标表达式编辑器'));
-    const view = editor(container);
+    const view = editor(document.body);
     expect(view.state.doc.toString()).toBe('stops(0, #123456, 1, #abcdef80)');
     const custom = 'bandStops(performer.colors ?? [#123456], 0.2)';
     await edit(view, custom);
     await tick(60);
-    await click(button(container, '应用'));
+    await click(button(document.body, '应用并关闭'));
     expect(onChange).toHaveBeenLastCalledWith({ ...gradient, stops: [], stopsExpression: custom });
-    await choose(container, '自定义表达式', '手动色标');
+    await choose(container, '表达式', '手动色标');
     expect(onChange).toHaveBeenLastCalledWith({ ...gradient, stops, stopsExpression: null });
     expect(container.textContent).toContain('手动色标控件');
     expect(onChange).toHaveBeenCalledTimes(5);

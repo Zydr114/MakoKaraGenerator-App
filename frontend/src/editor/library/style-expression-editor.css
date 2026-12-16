@@ -8,5 +8,22 @@
 .expression-cm .cm-content { caret-color: var(--primary); padding: 7px 2px; }
 .expression-cm .cm-tooltip { background: var(--surface); color: var(--on-surface); border-color: var(--line); }
 .expression-cm .cm-tooltip-autocomplete ul li[aria-selected] { background: var(--primary-container); color: var(--on-primary-container); }
+.style-expression-dialog { width: min(900px, 100%); }
+.style-expression-dialog .dbody > .style-expression-editor { min-height: 0; }
+.style-expression-editor.expanded .expression-cm .cm-editor { min-height: 210px; }
+.style-expression-editor.expanded .expression-cm .cm-scroller { min-height: 196px; max-height: min(48vh, 520px); }
+.style-expression-editor.expanded .expression-cm .cm-content { min-height: 180px; }
+.style-expression-editor.expanded .expression-preview { gap: 10px; margin-top: 6px; }
+.style-expression-editor.expanded .expression-chip { height: 42px; }
+.expression-custom-summary { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.expression-custom-summary code { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--on-surface-variant); font: 12px/1.5 var(--font-mono); }
 .expression-literal { display: inline-block; width: 10px; height: 10px; border: 1px solid var(--outline); border-radius: 3px; margin-inline: 2px; }
 .expression-actions { display: flex; justify-content: end; gap: 4px; }
+@media (max-width: 600px) {
+  .scrim:has(.style-expression-dialog) { padding: 0; }
+  .style-expression-dialog { width: 100%; height: 100%; border-radius: 0; }
+  .style-expression-dialog .dhead { padding: 16px 16px 10px; }
+  .style-expression-dialog .ddesc { padding-inline: 16px; }
+  .style-expression-dialog .dbody { padding: 8px 16px; }
+  .style-expression-dialog .dfoot { padding: 10px 16px 16px; }
+}

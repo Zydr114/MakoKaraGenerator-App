@@ -74,9 +74,12 @@ interface Props {
   disabled?: boolean;
   scenarios?: readonly ExpressionPreviewScenario[];
   onPreview?: (source: string, response: StyleExpressionEvaluateResponse) => void;
+  expanded?: boolean | undefined;
+  autoCommitOnBlur?: boolean | undefined;
+  applyLabel?: string | undefined;
 }
 
-export default function StyleExpressionEditor({ scenarios = DEFAULT_EXPRESSION_SCENARIOS, ...props }: Props) {
+export default function StyleExpressionEditor({ scenarios = DEFAULT_EXPRESSION_SCENARIOS, autoCommitOnBlur = true, applyLabel = '应用', ...props }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const [draft, setDraft] = useState(props.value);
@@ -136,15 +139,15 @@ export default function StyleExpressionEditor({ scenarios = DEFAULT_EXPRESSION_S
   }, [draft, evaluation]);
 
   const error = evaluation?.error ?? [...new Set(diagnostics.map(d => d.message))].join(' · ');
-  return <div className="style-expression-editor" onBlur={e => {
-    if (!e.currentTarget.contains(e.relatedTarget)) commit();
+  return <div className={`style-expression-editor${props.expanded ? ' expanded' : ''}`} onBlur={e => {
+    if (autoCommitOnBlur && !e.currentTarget.contains(e.relatedTarget)) commit();
   }}>
     <div ref={host} className="expression-cm" />
     {error && <div className="expression-error" role="status">{error}</div>}
     <ExpressionPreview scenarios={scenarios} response={response} />
     <div className="expression-actions">
       <Button variant="text" size="sm" isDisabled={props.disabled || draft === props.value} onPress={() => replace(props.value)}>还原</Button>
-      <Button variant="tonal" size="sm" isDisabled={props.disabled || !response?.valid || draft === props.value} onPress={commit}>应用</Button>
+      <Button variant="tonal" size="sm" isDisabled={props.disabled || !response?.valid || draft === props.value} onPress={commit}>{applyLabel}</Button>
     </div>
   </div>;
 }

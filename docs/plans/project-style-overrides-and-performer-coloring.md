@@ -1,6 +1,6 @@
 # 工程级样式覆写、演唱者分色与 Mako Style Expression 开发计划
 
-> **状态**：阶段 A 已完成并通过验证（分支 `feat/project-style-overrides`，待合入 `main`）；阶段 B 技术设计已评审定稿（分支 `feat/performer-coloring-expressions`，待启动实现）  
+> **状态**：阶段 A（工程级样式覆写）与阶段 B（演唱者分色、Mako Style Expression）已在本分支实现，待通过 PR 合入 `main`。
 > **开发基线**：`main` @ `v0.123.0`（阶段 A 已落地 `Project.CurrentSchemaVersion = 37`、Contract `1.70.0`；`LyricsDocument.CurrentSchemaVersion = 21`、`StyleTemplateLibrary.CurrentSchemaVersion = 10`）
 
 ---

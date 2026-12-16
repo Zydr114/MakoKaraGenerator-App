@@ -106,13 +106,13 @@ async function openPopover({ roster = performers, scopes = [lineScope], lyrics =
 }
 
 describe('歌词页演唱者弹窗', () => {
-  it('空名册显示引导，输入名称并按回车新增带默认颜色的演唱者', async () => {
+  it('同一面板可新增演唱者，并将新建项自动选入当前分配', async () => {
     const { dialog, command, state } = await openPopover({ roster: [] });
     command.mockImplementation(async input => {
       if (input.type === 'performers.add') state.performers = [...state.performers, { id: input.id!, name: input.name, color: input.color }];
       return receipt;
     });
-    expect(dialog.textContent).toContain('在这里添加和维护名单。');
+    expect(dialog.textContent).toContain('暂无演唱者');
     expect(button(dialog, '添加').disabled).toBe(true);
     const input = dialog.querySelector<HTMLInputElement>('input[aria-label="新增演唱者名称"]');
     expect(input).not.toBeNull();
@@ -126,8 +126,7 @@ describe('歌词页演唱者弹窗', () => {
     expect(command.mock.calls[0]?.[0]).toEqual(expect.objectContaining({
       type: 'performers.add', id: expect.any(String), name: '新演唱者', color: { red: 255, green: 102, blue: 170, alpha: 255 },
     }));
-    expect(input!.isConnected).toBe(false);
-    expect(dialog.textContent).toContain('新演唱者已加入选择。');
+    expect(input!.value).toBe('');
     expect(checkbox(dialog, '选择新演唱者').checked).toBe(true);
     expect(button(dialog, '应用分配').disabled).toBe(false);
     await click(button(dialog, '应用分配'));
@@ -190,7 +189,6 @@ describe('歌词页演唱者弹窗', () => {
     ['下移和声', ['p1', 'p3', 'p2']],
   ] as const)('点击「%s」提交调整后的名册顺序', async (label, performerIds) => {
     const { dialog, command } = await openPopover();
-    await click(button(dialog, '名单管理 · 3'));
     expect(button(dialog, '上移主唱').disabled).toBe(true);
     expect(button(dialog, '下移伴唱').disabled).toBe(true);
     await click(button(dialog, label));
@@ -199,7 +197,6 @@ describe('歌词页演唱者弹窗', () => {
 
   it('点击删除仅提交所选演唱者的 ID', async () => {
     const { dialog, command } = await openPopover();
-    await click(button(dialog, '名单管理 · 3'));
     await click(button(dialog, '删除和声'));
     expect(command.mock.calls).toEqual([[{ type: 'performers.remove', performerId: 'p2' }]]);
   });

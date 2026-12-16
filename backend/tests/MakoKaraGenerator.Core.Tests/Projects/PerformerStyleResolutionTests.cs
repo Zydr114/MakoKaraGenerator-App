@@ -173,6 +173,60 @@ public sealed class PerformerStyleResolutionTests
     }
 
     [Theory]
+    [InlineData(GradientKind.Linear)]
+    [InlineData(GradientKind.Radial)]
+    public void SamplerRequiresEvaluatedPerformerStops(GradientKind kind)
+    {
+        var gradient = new GradientSpec
+        {
+            Kind = kind,
+            StopsExpression = StyleExpression.Parse("softStops(performer.colors ?? [#fff])", StyleExpressionResultKind.Stops),
+        };
+
+        Assert.True(gradient.IsValid);
+        Assert.True(GradientSupport.IsSupported(gradient));
+        Assert.Empty(gradient.Stops);
+        AssertUnevaluated(() => GradientSampler.Sample(gradient, .5));
+        AssertUnevaluated(() => GradientSampler.SampleAt(gradient, .5, .5));
+        AssertUnevaluated(() => GradientSampler.SampleBetween(gradient, 0, .5));
+        AssertUnevaluated(() => GradientSampler.HasHardEdges(gradient));
+
+        var style = GradientStyle(gradient).EvaluateExpressions([RgbaColor.Black, RgbaColor.White]);
+        var evaluated = Assert.IsType<MaterialSpec.Gradient>(style.UnsungFill.Material).Value;
+        Assert.Null(evaluated.StopsExpression);
+        Assert.Equal([new GradientStop(0, RgbaColor.Black), new GradientStop(1, RgbaColor.White)], evaluated.Stops.ToArray());
+        var midpoint = new RgbaColor(188, 188, 188);
+        if (kind == GradientKind.Linear)
+            Assert.Equal(midpoint, GradientSampler.Sample(evaluated, .5));
+        else
+            Assert.Throws<NotSupportedException>(() => GradientSampler.Sample(evaluated, .5));
+        double x = kind == GradientKind.Linear ? .5 : .75;
+        Assert.Equal(midpoint, GradientSampler.SampleAt(evaluated, x, .5));
+        Assert.Equal(midpoint, GradientSampler.SampleBetween(evaluated, 0, .5));
+        Assert.False(GradientSampler.HasHardEdges(evaluated));
+    }
+
+    private static void AssertUnevaluated(Action sample)
+    {
+        var exception = Assert.Throws<InvalidOperationException>(sample);
+        Assert.Contains("尚未求值的色标表达式", exception.Message);
+        Assert.Contains("先完成表达式求值", exception.Message);
+    }
+
+    [Fact]
+    public void SampleBetweenValidatesGradientBeforeStopIndex()
+    {
+        var gradient = new GradientSpec { StopsExpression = PerformerStops };
+        var invalid = gradient with { AngleDegrees = double.NaN };
+        Assert.Throws<ArgumentNullException>("gradient", () => GradientSampler.SampleBetween(null!, -1, .5));
+        Assert.Throws<ArgumentException>("gradient", () => GradientSampler.SampleBetween(invalid, -1, .5));
+        AssertUnevaluated(() => GradientSampler.SampleBetween(gradient, -1, double.NaN));
+
+        var evaluated = GradientSpec.Create([new(0, FirstColor), new(1, SecondColor)]);
+        Assert.Throws<ArgumentOutOfRangeException>("leftIndex", () => GradientSampler.SampleBetween(evaluated, int.MaxValue, .5));
+    }
+
+    [Theory]
     [InlineData("hardStops")]
     [InlineData("softStops")]
     public void AllIdenticalStopsCollapseFillAndShadowToExactRgba(string function)

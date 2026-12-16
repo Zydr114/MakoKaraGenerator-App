@@ -65,8 +65,7 @@ internal sealed class BackendJobLedger
 
     private void WriteCore(Entry entry, bool replace)
     {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(entry);
-        if (bytes.Length > MaxEntryBytes) throw new IOException("任务账本条目超过大小上限。");
+        byte[] bytes = SerializeBounded(entry);
         FileInfo[] existing = [.. Directory.EnumerateFiles(_root, "job-*.json").Select(path => new FileInfo(path))];
         if (!replace && existing.Length >= _options.MaxRetainedJobs) throw new ResourceStoreException(BackendErrorCode.ResourceQuotaExceeded, "持久任务账本已达到条目上限。");
         long total = existing.Sum(info => info.Length);
@@ -82,6 +81,36 @@ internal sealed class BackendJobLedger
             File.Move(temporary, target, overwrite: true);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+
+    private static byte[] SerializeBounded(Entry entry)
+    {
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(entry);
+        if (bytes.Length <= MaxEntryBytes) return bytes;
+        if (entry.Job.Diagnostics is not { Length: > 0 } diagnostics)
+            throw new IOException("任务账本条目超过大小上限。");
+
+        int low = 0, high = diagnostics.Length - 1;
+        byte[]? bounded = null;
+        while (low <= high)
+        {
+            int keep = low + (high - low) / 2;
+            int omitted = diagnostics.Length - keep;
+            BackendDiagnosticDto[] retained = [.. diagnostics.Take(keep), new BackendDiagnosticDto(
+                "DiagnosticsTruncated", "Warning", $"任务账本省略了其余 {omitted} 条诊断。", "diagnostics")];
+            byte[] candidate = JsonSerializer.SerializeToUtf8Bytes(entry with
+            {
+                Job = entry.Job with { Diagnostics = retained },
+            });
+            if (candidate.Length <= MaxEntryBytes)
+            {
+                bounded = candidate;
+                low = keep + 1;
+            }
+            else high = keep - 1;
+        }
+
+        return bounded ?? throw new IOException("任务账本条目超过大小上限。");
     }
 
     private Entry[] ReadEntries()

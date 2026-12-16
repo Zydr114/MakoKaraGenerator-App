@@ -139,6 +139,7 @@ describe('B-5b 表达式控件', () => {
     await click(fx);
     expect(fx.getAttribute('aria-expanded')).toBe('true');
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.querySelector('.ddesc')?.textContent).not.toContain('预览会按无标注、单人和合唱情境求值。');
     const view = editor(document.body);
     expect(view.state.doc.toString()).toBe('#123456');
     const custom = 'hueShift(#123456, 30)';
@@ -251,7 +252,8 @@ describe('B-5b 表达式控件', () => {
     const view = editor(container);
     await edit(view, 'bogus(#123456)');
     await tick(60);
-    expect(container.querySelector('[role="status"]')?.textContent).toBe(diagnostic.message);
+    const diagnosticSlot = container.querySelector('.expression-diagnostic');
+    expect(diagnosticSlot?.textContent).toBe(diagnostic.message);
     expect(view.dom.querySelector('.cm-lintRange-error')?.textContent).toBe('bogus');
     expect(button(container, '应用').disabled).toBe(true);
     await click(button(container, '应用'));
@@ -263,7 +265,8 @@ describe('B-5b 表达式控件', () => {
 
     await edit(view, 'lighten(#123456, 0.1)');
     await tick(60);
-    expect(container.querySelector('[role="status"]')).toBeNull();
+    expect(container.querySelector('.expression-diagnostic')).toBe(diagnosticSlot);
+    expect(diagnosticSlot?.textContent).toBe('');
     expect(button(container, '应用').disabled).toBe(false);
     await click(button(container, '应用'));
     expect(onCommit.mock.calls).toEqual([['lighten(#123456, 0.1)']]);

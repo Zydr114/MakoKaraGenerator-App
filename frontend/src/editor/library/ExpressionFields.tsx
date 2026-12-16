@@ -37,7 +37,7 @@ export function ExpressionFieldsProvider({ client, performers, children }: { cli
   return <ExpressionContext.Provider value={context}>
     {children}
     {client && request && <Dialog open title="编辑样式表达式" onClose={() => setRequest(null)}
-      description={<><strong>{request.label}</strong> · {request.expectedResult === 'color' ? '颜色' : '渐变色标'} · MSE<br />预览会按无标注、单人和合唱情境求值。按 Ctrl/⌘ + Enter 应用。</>}
+      description={<><strong>{request.label}</strong> · {request.expectedResult === 'color' ? '颜色' : '渐变色标'} · MSE<br />Ctrl/⌘ + Enter 应用</>}
       actions={<Button variant="text" size="sm" onPress={() => setRequest(null)}>取消</Button>}
       className="style-expression-dialog">
       <Suspense fallback={<div className="expression-loading">载入编辑器…</div>}>

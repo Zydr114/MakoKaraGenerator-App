@@ -143,7 +143,7 @@ export default function StyleExpressionEditor({ scenarios = DEFAULT_EXPRESSION_S
     if (autoCommitOnBlur && !e.currentTarget.contains(e.relatedTarget)) commit();
   }}>
     <div ref={host} className="expression-cm" />
-    {error && <div className="expression-error" role="status">{error}</div>}
+    <div className="expression-diagnostic" role="status" aria-live="polite">{error && <span>{error}</span>}</div>
     <ExpressionPreview scenarios={scenarios} response={response} />
     <div className="expression-actions">
       <Button variant="text" size="sm" isDisabled={props.disabled || draft === props.value} onPress={() => replace(props.value)}>还原</Button>

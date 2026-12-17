@@ -69,6 +69,12 @@ async function click(element: HTMLElement) {
   await act(async () => { element.click(); });
 }
 
+async function openRosterManager(dialog: HTMLElement) {
+  const summary = dialog.querySelector<HTMLElement>('.performer-manager > summary');
+  expect(summary).not.toBeNull();
+  await click(summary!);
+}
+
 async function openPopover({ roster = performers, scopes = [lineScope], lyrics = lines }: {
   roster?: readonly PerformerDto[];
   scopes?: readonly PerformerScope[];
@@ -108,6 +114,7 @@ async function openPopover({ roster = performers, scopes = [lineScope], lyrics =
 describe('歌词页演唱者弹窗', () => {
   it('同一面板可新增演唱者，并将新建项自动选入当前分配', async () => {
     const { dialog, command, state } = await openPopover({ roster: [] });
+    expect(dialog.querySelector<HTMLDetailsElement>('.performer-manager')?.open).toBe(true);
     command.mockImplementation(async input => {
       if (input.type === 'performers.add') state.performers = [...state.performers, { id: input.id!, name: input.name, color: input.color }];
       return receipt;
@@ -189,6 +196,7 @@ describe('歌词页演唱者弹窗', () => {
     ['下移和声', ['p1', 'p3', 'p2']],
   ] as const)('点击「%s」提交调整后的名册顺序', async (label, performerIds) => {
     const { dialog, command } = await openPopover();
+    await openRosterManager(dialog);
     expect(button(dialog, '上移主唱').disabled).toBe(true);
     expect(button(dialog, '下移伴唱').disabled).toBe(true);
     await click(button(dialog, label));
@@ -197,6 +205,7 @@ describe('歌词页演唱者弹窗', () => {
 
   it('点击删除仅提交所选演唱者的 ID', async () => {
     const { dialog, command } = await openPopover();
+    await openRosterManager(dialog);
     await click(button(dialog, '删除和声'));
     expect(command.mock.calls).toEqual([[{ type: 'performers.remove', performerId: 'p2' }]]);
   });

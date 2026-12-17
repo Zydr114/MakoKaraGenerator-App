@@ -16,7 +16,9 @@ import { ImportLyricsDialog, PasteLyricsDialog, type ImportedReport } from './Ad
 import { ImportReportDialog } from './ImportReportDialog';
 import { lineActionItems, type LineAction, type LineActions } from './line-actions';
 import { linePerformerScope, type PerformerMarkers } from '../model/performers';
-import type { OpenPerformerEntry } from './PerformersPopover';
+import { formatColor } from '../model/settings';
+import { assignPerformers, type OpenPerformerEntry } from './PerformersPopover';
+import type { LyricsWorkMode } from './timing-keymap';
 import { LineList, statusCounts, type LineNote } from './LineList';
 import type { TemplateLibraryStore } from '../library/template-library-store';
 import { MetadataCreatorDialog } from './MetadataCreatorDialog';
@@ -40,6 +42,7 @@ export function LinePane(props: {
   library: TemplateLibraryStore;
   session: EditorSession;
   state: EditorState;
+  mode: LyricsWorkMode;
   onUndo: () => void;
   actions: LineActions;
   appearance?: AppearanceStore | null;
@@ -101,6 +104,14 @@ export function LinePane(props: {
   const canAddLine = session.supportsCommand('lyrics.addLine');
   const counts = useMemo(() => statusCounts(state.lines), [state.lines]);
   const bulk = multi || marked.size > 1;
+  const assignToPerformer = (performerId: string, name: string) => {
+    const targets = state.lines.filter(line => marked.has(line.id)).map(line => ({
+      kind: 'line' as const, branchId: line.branchId, lineId: line.id,
+    }));
+    if (!targets.length) return;
+    void assignPerformers(session, { type: 'lyrics.setPerformers', targets, mode: 'set', performerIds: [performerId] },
+      `已将 ${targets.length} 行分配给「${name}」`, props.onUndo);
+  };
 
   return (
     <aside className="line-pane">
@@ -195,8 +206,22 @@ export function LinePane(props: {
         <div className="bulk-bar" role="toolbar" aria-label="多选操作">
           <span className="bulk-count">{removing ?? `已选 ${marked.size} 行`}</span>
           <span className="spacer" />
-          <Button variant="text" size="sm" isDisabled={!marked.size || !session.supportsCommand('lyrics.setPerformers')}
-            onPress={e => props.openPerformers({ anchor: e.target, scope: linePerformerScope(state.branchId, [...marked]) })}>演唱者</Button>
+          {props.mode === 'edit' && marked.size > 0 && state.performers.length > 0 && (
+            <div className="bulk-performer-picks" role="group" aria-label="给所选歌词行分配演唱者">
+              {state.performers.map(person => (
+                <Button key={person.id} variant="text" size="sm" className="bulk-performer-pick"
+                  aria-label={`分配给${person.name}`}
+                  isDisabled={!!removing || !session.supportsCommand('lyrics.setPerformers')}
+                  onPress={() => assignToPerformer(person.id, person.name)}>
+                  <i aria-hidden style={{ backgroundColor: formatColor(person.color) }} />{person.name}
+                </Button>
+              ))}
+            </div>
+          )}
+          <Button variant="text" size="sm" isDisabled={!session.supports('project-sessions.performers.read')}
+            onPress={e => props.openPerformers({ anchor: e.target, scope: linePerformerScope(state.branchId, [...marked]) })}>
+            {state.performers.length ? '管理演唱者…' : '添加演唱者…'}
+          </Button>
           {multi && (
             <Button variant="text" size="sm" isDisabled={!!removing} onPress={() => setMarked(new Set(state.lines.map((l) => l.id)))}>
               全选
@@ -229,6 +254,8 @@ export function LinePane(props: {
           performerMarkers={props.performerMarkers}
           lines={state.lines}
           selectedLineId={state.selection?.lineId}
+          highlightCurrentLine={props.mode !== 'edit'}
+          dragSelect={props.mode === 'edit'}
           marked={marked}
           multi={multi}
           notes={notes}

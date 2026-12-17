@@ -824,6 +824,7 @@ export function Workspace(props: {
             library={props.library}
             session={session}
             state={state}
+            mode={mode}
             onUndo={props.onUndo}
             actions={actions}
             appearance={props.appearance}

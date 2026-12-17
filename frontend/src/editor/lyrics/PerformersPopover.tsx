@@ -118,7 +118,6 @@ function RosterAssignment({ session, state, scope, onUndo }: PanelProps & { scop
       {!performers.length && <p>暂无演唱者</p>}
       {performers.map((p, i) => {
         const checked = selected.includes(p.id);
-        const updateDisabled = busy || !session.supportsCommand('performers.update');
         const single = () => void assign({ mode: 'set', performerIds: [p.id] });
         return <div className="performer-row" key={p.id}>
           <Checkbox label={<span className="performer-sr">选择{p.name}</span>} checked={checked}
@@ -126,30 +125,42 @@ function RosterAssignment({ session, state, scope, onUndo }: PanelProps & { scop
             onChange={() => setDraft(checked ? selected.filter(id => id !== p.id) : [...selected, p.id])} />
           <Button variant="ghost" size="sm" className="performer-number" aria-label={`只分配给${p.name}`}
             isDisabled={!canAssign} onPress={single}>{i < 9 ? i + 1 : '·'}</Button>
-          <ColorPickerPopover label={`${p.name}的代表色`} value={formatColor(p.color)} isDisabled={updateDisabled}
-            onCommit={hex => {
-              const next = parseColor(hex);
-              if (next.ok && formatColor(next.value) !== formatColor(p.color))
-                void session.command({ type: 'performers.update', performerId: p.id, color: next.value });
-            }} />
-          <CommitField label={`演唱者名称（${p.name}）`} labelPlacement="none" size="sm" value={p.name}
-            disabled={updateDisabled} validate={v => !v.trim() || v.trim().length > 64 ? '名称需为 1–64 个字符' : undefined}
-            onCommit={v => void session.command({ type: 'performers.update', performerId: p.id, name: v.trim() })} />
-          <IconButton size="sm" icon="arrow_upward" label={`上移${p.name}`} isDisabled={busy || i === 0 || !session.supportsCommand('performers.reorder')} onPress={() => move(i, -1)} />
-          <IconButton size="sm" icon="arrow_downward" label={`下移${p.name}`} isDisabled={busy || i + 1 === performers.length || !session.supportsCommand('performers.reorder')} onPress={() => move(i, 1)} />
-          <IconButton size="sm" icon="delete" label={`删除${p.name}`} isDisabled={busy || !session.supportsCommand('performers.remove')}
-            onPress={() => void session.command({ type: 'performers.remove', performerId: p.id }).then(r => {
-              if (r?.changed) toast(`已删除演唱者「${p.name}」`, { label: '撤销', run: onUndo });
-            })} />
+          <i className="performer-swatch" aria-hidden style={{ backgroundColor: formatColor(p.color) }} />
+          <span className="performer-name">{p.name}</span>
         </div>;
       })}
     </section>
-    <div className="performer-add">
-      <TextField label="新增演唱者名称" labelPlacement="none" size="sm" placeholder="新增演唱者名称…" autoFocus={!performers.length}
-        value={name} onChange={setName} onEnter={() => void add()} disabled={!canAdd} />
-      <ColorPickerPopover label="新演唱者的代表色" value={color} isDisabled={!canAdd} onCommit={setCustomColor} />
-      <Button variant="tonal" size="sm" icon="add" isDisabled={!canAdd || !name.trim() || name.trim().length > 64} onPress={() => void add()}>添加</Button>
-    </div>
+    <details className="performer-manager" open={!performers.length}>
+      <summary>管理演唱者</summary>
+      <section className="performer-manager-list" aria-label="演唱者名册管理">
+        {performers.map((p, i) => {
+          const updateDisabled = busy || !session.supportsCommand('performers.update');
+          return <div className="performer-row" key={p.id}>
+            <ColorPickerPopover label={`${p.name}的代表色`} value={formatColor(p.color)} isDisabled={updateDisabled}
+              onCommit={hex => {
+                const next = parseColor(hex);
+                if (next.ok && formatColor(next.value) !== formatColor(p.color))
+                  void session.command({ type: 'performers.update', performerId: p.id, color: next.value });
+              }} />
+            <CommitField label={`演唱者名称（${p.name}）`} labelPlacement="none" size="sm" value={p.name}
+              disabled={updateDisabled} validate={v => !v.trim() || v.trim().length > 64 ? '名称需为 1–64 个字符' : undefined}
+              onCommit={v => void session.command({ type: 'performers.update', performerId: p.id, name: v.trim() })} />
+            <IconButton size="sm" icon="arrow_upward" label={`上移${p.name}`} isDisabled={busy || i === 0 || !session.supportsCommand('performers.reorder')} onPress={() => move(i, -1)} />
+            <IconButton size="sm" icon="arrow_downward" label={`下移${p.name}`} isDisabled={busy || i + 1 === performers.length || !session.supportsCommand('performers.reorder')} onPress={() => move(i, 1)} />
+            <IconButton size="sm" icon="delete" label={`删除${p.name}`} isDisabled={busy || !session.supportsCommand('performers.remove')}
+              onPress={() => void session.command({ type: 'performers.remove', performerId: p.id }).then(r => {
+                if (r?.changed) toast(`已删除演唱者「${p.name}」`, { label: '撤销', run: onUndo });
+              })} />
+          </div>;
+        })}
+      </section>
+      <div className="performer-add">
+        <TextField label="新增演唱者名称" labelPlacement="none" size="sm" placeholder="新增演唱者名称…" autoFocus={!performers.length}
+          value={name} onChange={setName} onEnter={() => void add()} disabled={!canAdd} />
+        <ColorPickerPopover label="新演唱者的代表色" value={color} isDisabled={!canAdd} onCommit={setCustomColor} />
+        <Button variant="tonal" size="sm" icon="add" isDisabled={!canAdd || !name.trim() || name.trim().length > 64} onPress={() => void add()}>添加</Button>
+      </div>
+    </details>
     <footer ref={footer}>
       <Button variant="text" size="sm" isDisabled={!canAssign} onPress={() => void assign({ mode: 'inherit' })}>{scope.value === 'branch' ? '清除分支默认' : '恢复继承'}</Button>
       <Button variant="text" size="sm" isDisabled={!canAssign} onPress={() => void assign({ mode: 'clear' })}>设为无演唱者</Button>

@@ -91,6 +91,14 @@
   flex: 1 1 auto;
   min-height: 0;
 }
+.line-list.drag-select .list,
+.line-list.drag-select .row.line-row,
+.line-list.drag-select .ll {
+  user-select: none;
+}
+.line-list.drag-select .row.line-row {
+  touch-action: pan-y;
+}
 .list .row.line-row {
   height: 100%;
   padding: 0 10px 0 0;
@@ -127,6 +135,25 @@
 .ll-performer:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .ll-performer > span:not(.performer-dots) { font-size: 16px; line-height: 1; }
 .bulk-bar { flex-wrap: wrap; }
+.bulk-performer-picks {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 2px;
+  max-width: min(48vw, 520px);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.bulk-performer-pick {
+  flex: none;
+  gap: 6px;
+}
+.bulk-performer-pick i {
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 50%;
+}
 .ll-check {
   justify-self: end;
   margin-top: 2px;

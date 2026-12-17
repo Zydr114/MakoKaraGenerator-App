@@ -24,9 +24,16 @@
 .performer-assignment-status { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .performer-row {
   display: grid;
-  grid-template-columns: 22px 24px 24px minmax(80px, 1fr) repeat(3, 28px);
+  grid-template-columns: 22px 24px 12px minmax(80px, 1fr);
   gap: 4px; align-items: center; min-height: 34px; margin-top: 4px;
 }
+.performer-manager { border-top: 1px solid var(--outline-variant); padding-top: 8px; }
+.performer-manager > summary { width: fit-content; color: var(--on-surface-variant); font-size: 12px; cursor: pointer; }
+.performer-manager > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; border-radius: 2px; }
+.performer-manager-list { max-height: min(32vh, 280px); overflow: auto; margin-top: 6px; }
+.performer-manager-list .performer-row { grid-template-columns: 24px minmax(80px, 1fr) repeat(3, 28px); }
+.performer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.performer-swatch { width: 10px; height: 10px; border: 1px solid var(--outline-variant); border-radius: 50%; }
 .performer-row .performer-number { padding: 0; min-width: 22px; color: var(--on-surface-variant); }
 .performer-add .tf { flex: 1; min-width: 100px; }
 .performer-row .tf { min-width: 0; }

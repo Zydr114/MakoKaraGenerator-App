@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, type MouseEvent } from 'react';
+import { memo, useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
 import { PerformerDots } from './PerformersPopover';
 import type { PerformerMarkers } from '../model/performers';
 import type { PerformerDto, TimingStatus } from '../../protocol';
@@ -30,6 +30,8 @@ export const LineList = memo(function LineList(props: {
   marked: ReadonlySet<string>;
   performerMarkers: PerformerMarkers;
   multi: boolean;
+  dragSelect?: boolean | undefined;
+  highlightCurrentLine?: boolean | undefined;
   notes?: ReadonlyMap<string, LineNote> | undefined;
   onSelect: (lineId: string) => void;
   onMark: (marked: ReadonlySet<string>) => void;
@@ -37,20 +39,28 @@ export const LineList = memo(function LineList(props: {
   onContextMenu?: (lineId: string, at: { x: number; y: number }, anchor: HTMLElement) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ pointerId: number; anchor: number; current: number; x: number; y: number; moved: boolean } | null>(null);
+  const suppressClick = useRef(false);
+  const autoScrollFrame = useRef<number | null>(null);
   const { lines, notes, multi, marked } = props;
   const rows = lines.map((line, index) => ({ id: line.id, line, index }));
 
   // 选中的行不在视野里时滚过去（虚拟滚动时不在视野里的行没有渲染，按行高算位置）。
   useEffect(() => {
+    if (props.highlightCurrentLine === false) return;
     const list = container.current?.querySelector<HTMLElement>('.list');
     const index = props.selectedLineId ? lines.findIndex((l) => l.id === props.selectedLineId) : -1;
     if (!list || index < 0) return;
     const top = index * (ROW + GAP);
     if (top < list.scrollTop) list.scrollTop = top;
     else if (top + ROW > list.scrollTop + list.clientHeight) list.scrollTop = top + ROW - list.clientHeight;
-  }, [props.selectedLineId]);
+  }, [props.selectedLineId, props.highlightCurrentLine]);
+  useEffect(() => () => {
+    if (autoScrollFrame.current !== null) cancelAnimationFrame(autoScrollFrame.current);
+  }, []);
 
-  const selectedKeys = multi || marked.size > 0 ? [...marked] : props.selectedLineId ? [props.selectedLineId] : [];
+  const selectedKeys = multi || marked.size > 0 ? [...marked]
+    : props.highlightCurrentLine !== false && props.selectedLineId ? [props.selectedLineId] : [];
   const change = (keys: Set<Key>) => {
     const ids = [...keys].map(String);
     if (multi || ids.length > 1) {
@@ -69,8 +79,80 @@ export const LineList = memo(function LineList(props: {
     props.onContextMenu(id, { x: event.clientX, y: event.clientY }, anchor);
   };
 
+  const listElement = () => container.current?.querySelector<HTMLElement>('.list');
+  const lineIndexAt = (x: number, y: number) => {
+    const row = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-line-id]');
+    const hit = row?.dataset.lineId ? lines.findIndex(line => line.id === row.dataset.lineId) : -1;
+    if (hit >= 0) return hit;
+    const list = listElement();
+    if (!list) return -1;
+    const index = Math.floor((list.scrollTop + y - list.getBoundingClientRect().top - 4) / (ROW + GAP));
+    return Math.max(0, Math.min(lines.length - 1, index));
+  };
+  const selectDragRange = (index: number) => {
+    const active = drag.current;
+    if (!active || index < 0 || active.current === index) return;
+    active.current = index;
+    active.moved = true;
+    const start = Math.min(active.anchor, index);
+    const end = Math.max(active.anchor, index);
+    props.onMark(new Set(lines.slice(start, end + 1).map(line => line.id)));
+  };
+  const continueAutoScroll = () => {
+    if (autoScrollFrame.current !== null) return;
+    const step = () => {
+      autoScrollFrame.current = null;
+      const active = drag.current;
+      const list = listElement();
+      if (!active?.moved || !list) return;
+      const rect = list.getBoundingClientRect();
+      const direction = active.y < rect.top + 32 ? -1 : active.y > rect.bottom - 32 ? 1 : 0;
+      if (!direction) return;
+      list.scrollTop += direction * 8;
+      selectDragRange(lineIndexAt(active.x, active.y));
+      autoScrollFrame.current = requestAnimationFrame(step);
+    };
+    autoScrollFrame.current = requestAnimationFrame(step);
+  };
+  const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (!props.dragSelect || event.button !== 0 || event.pointerType === 'touch'
+      || !(event.target instanceof Element) || event.target.closest('button, a, input, [role="button"]')) return;
+    const row = event.target.closest<HTMLElement>('[data-line-id]');
+    const index = row ? lines.findIndex(line => line.id === row.dataset.lineId) : -1;
+    if (index < 0) return;
+    drag.current = { pointerId: event.pointerId, anchor: index, current: index, x: event.clientX, y: event.clientY, moved: false };
+  };
+  const pointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const active = drag.current;
+    if (!active || active.pointerId !== event.pointerId) return;
+    if (!active.moved && Math.hypot(event.clientX - active.x, event.clientY - active.y) < 5) return;
+    if (!active.moved) event.currentTarget.setPointerCapture(event.pointerId);
+    active.x = event.clientX;
+    active.y = event.clientY;
+    selectDragRange(lineIndexAt(event.clientX, event.clientY));
+    continueAutoScroll();
+    event.preventDefault();
+  };
+  const pointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    const active = drag.current;
+    if (!active || active.pointerId !== event.pointerId) return;
+    if (active.moved && event.type === 'pointerup') suppressClick.current = true;
+    drag.current = null;
+    if (autoScrollFrame.current !== null) cancelAnimationFrame(autoScrollFrame.current);
+    autoScrollFrame.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  };
+  const clickCapture = (event: MouseEvent<HTMLDivElement>) => {
+    if (!suppressClick.current) return;
+    suppressClick.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
   return (
-    <div className={cls('line-list', multi && 'multi')} ref={container} onContextMenu={contextMenu}>
+    <div className={cls('line-list', multi && 'multi', props.dragSelect && 'drag-select')}
+      ref={container} onContextMenu={contextMenu} onPointerDown={pointerDown} onPointerMove={pointerMove}
+      onPointerUp={pointerUp} onPointerCancel={pointerUp} onClickCapture={clickCapture}>
       <List
         label="歌词行"
         items={rows}
@@ -80,7 +162,8 @@ export const LineList = memo(function LineList(props: {
         selectedKeys={selectedKeys}
         onSelectionChange={change}
         rowSize={ROW}
-        rowClassName={(r) => cls('line-row', r.line.id === props.selectedLineId && 'editing', !r.line.status || r.line.status === 'missing' ? 'untimed' : undefined)}
+        rowClassName={(r) => cls('line-row', props.highlightCurrentLine !== false && r.line.id === props.selectedLineId && 'editing',
+          !r.line.status || r.line.status === 'missing' ? 'untimed' : undefined)}
       >
         {(r, state) => <LineRow people={props.performerMarkers.lines.get(r.id)} line={r.line} index={r.index} note={notes?.get(r.id)}
           checked={multi ? state.isSelected : undefined} onAssign={props.onAssignPerformers} />}

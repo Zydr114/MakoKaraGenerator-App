@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { AppearanceStore } from '../appearance/appearance-store';
+import { isContentToken } from '../model/token-semantics';
 import { lineTarget } from '../model/appearance-targets';
 import { BRANCH_ROLE_TEXT, lineNumbers } from '../model/branches';
 import { batchHistoryText } from '../model/edit-batches';
@@ -43,6 +44,7 @@ export function LinePane(props: {
   mode: LyricsWorkMode;
   onUndo: () => void;
   actions: LineActions;
+  onOpenLineRuby: (lineId: string, tokenId: string) => void;
   appearance?: AppearanceStore | null;
   orchestration?: OrchestrationStore | null;
   onOpenPage?: (page: 'appearance' | 'orchestration') => void;
@@ -103,6 +105,7 @@ export function LinePane(props: {
   const counts = useMemo(() => statusCounts(state.lines), [state.lines]);
   const bulk = multi || marked.size > 1;
   const editing = props.mode === 'edit';
+  const rubyTarget = menu && state.lines.find(l => l.id === menu.lineId)?.tokens.find(isContentToken);
   return (
     <aside className={editing ? "line-pane editing-list" : "line-pane"}>
       <header className="lp-head">
@@ -289,6 +292,7 @@ export function LinePane(props: {
         onAction={(id) => {
           const line = state.lines.find((l) => l.id === menu?.lineId);
           if (!line) return;
+          if (id === 'ruby' && rubyTarget) return props.onOpenLineRuby(line.id, rubyTarget.id);
           if (id === 'performers' && menu) {
             const ids = marked.size > 1 && marked.has(line.id) ? [...marked] : [line.id];
             props.openPerformers({ anchor: menu.anchor, scope: linePerformerScope(line.branchId, ids) });
@@ -311,6 +315,7 @@ export function LinePane(props: {
           actions.run(id as LineAction, line);
         }}
       >
+        {props.mode !== 'quickEdit' && rubyTarget && <MenuItem id="ruby" icon="translate">从行首编辑注音…</MenuItem>}
         {lineActionItems(session, isPrimary)}
         <MenuItem id="performers" icon="palette" disabled={!session.supportsCommand('lyrics.setPerformers')}>分配演唱者…</MenuItem>
         {props.onOpenPage && (props.appearance || props.orchestration) && (

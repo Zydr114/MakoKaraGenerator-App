@@ -133,7 +133,7 @@ export function Workspace(props: {
   );
   const [rubyAnchor, setRubyAnchor] = useState<RubyPopoverAnchor | null>(null);
   const [inlineEditingLineId, setInlineEditingLineId] = useState<string | null>(null);
-  const openTokenMenuRef = useRef<(() => boolean) | null>(null);
+  const openStageMenuRef = useRef<(() => boolean) | null>(null);
   const [resplitBranchOpen, setResplitBranchOpen] = useState(false);
 
   const [openBeat, setOpenBeat] = useState<LyricBeatTarget | null>(null);
@@ -273,16 +273,21 @@ export function Workspace(props: {
     audio.setLoop(loopLine && selectedLine && isTimed(selectedLine) ? { startUs: selectedLine.startUs, endUs: selectedLine.endUs } : undefined);
   }, [audio, loopLine, selectedLine]);
 
+  const findStageToken = useCallback((lineId: string, tokenId: string) =>
+    stageRootRef.current?.querySelector<HTMLElement>(
+      `[data-stage-line="${CSS.escape(lineId)}"] [data-token-id="${CSS.escape(tokenId)}"]`,
+    ) ?? null, []);
+
   // Open F2 inline ruby popover anchored to a specific token element.
   const openRubyPopover = useCallback(
     (lineId: string, tokenId: string, element: HTMLElement | null) => {
       if (prefs.pauseOnRubyPopover && audio?.playing) {
         audio.pause();
       }
-      const el = element ?? stageRootRef.current?.querySelector<HTMLElement>(`[data-token-id="${tokenId}"]`) ?? null;
+      const el = element ?? findStageToken(lineId, tokenId);
       setRubyAnchor({ lineId, tokenId, element: el });
     },
-    [audio, prefs.pauseOnRubyPopover],
+    [audio, prefs.pauseOnRubyPopover, findStageToken],
   );
 
   // Commit non-destructive ruby segments via Phase 1 lyrics.setRubySegments.
@@ -313,11 +318,11 @@ export function Workspace(props: {
       if (!next?.tokenId) return;
       session.select(next);
       requestAnimationFrame(() => {
-        const el = stageRootRef.current?.querySelector<HTMLElement>(`[data-token-id="${next.tokenId}"]`) ?? null;
+        const el = findStageToken(next.lineId, next.tokenId!);
         setRubyAnchor({ lineId: next.lineId, tokenId: next.tokenId!, element: el });
       });
     },
-    [rubyAnchor, session],
+    [rubyAnchor, session, findStageToken],
   );
 
   const jumpToUnannotated = useCallback(
@@ -695,7 +700,7 @@ export function Workspace(props: {
     clearOpenBeat,
     openRubyPopover,
     onInlineEditLine: setInlineEditingLineId,
-    onOpenTokenMenu: () => openTokenMenuRef.current?.() ?? false,
+    onOpenStageMenu: () => openStageMenuRef.current?.() ?? false,
     onClearLineTiming: handleClearLineTiming,
     onUndo: props.onUndo,
     onRedo: props.onRedo,
@@ -841,6 +846,11 @@ export function Workspace(props: {
             mode={mode}
             onUndo={props.onUndo}
             actions={actions}
+            onOpenLineRuby={(lineId, tokenId) => {
+              const element = findStageToken(lineId, tokenId);
+              element?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              openRubyPopover(lineId, tokenId, element);
+            }}
             appearance={props.appearance}
             orchestration={props.orchestration}
             onOpenPage={props.onOpen}
@@ -921,10 +931,10 @@ export function Workspace(props: {
               onSelect={select}
               inlineEditingLineId={inlineEditingLineId}
               onInlineEditLine={setInlineEditingLineId}
-              openTokenMenuRef={openTokenMenuRef}
+              openStageMenuRef={openStageMenuRef}
               onOpenRubyPopover={openRubyPopover}
-              onResplitLine={(line) => actions.run('resplit', line)}
-              onClearLineTiming={() => selectedLine && void handleClearLineTiming(selectedLine, false)}
+              lineActions={actions}
+              onClearLineTiming={line => void handleClearLineTiming(line, false)}
               stageRootRef={stageRootRef}
             />
           )}
@@ -1056,7 +1066,7 @@ function useLyricsKeymap(options: {
   clearOpenBeat: () => void;
   openRubyPopover: (lineId: string, tokenId: string, element: HTMLElement | null) => void;
   onInlineEditLine: (lineId: string | null) => void;
-  onOpenTokenMenu: () => boolean;
+  onOpenStageMenu: () => boolean;
   onClearLineTiming: (line: EditorLine, keepLineTime: boolean) => Promise<void>;
   onUndo: () => void;
   onRedo: () => void;
@@ -1105,7 +1115,7 @@ function useLyricsKeymap(options: {
         clearOpenBeat,
         openRubyPopover,
         onInlineEditLine,
-        onOpenTokenMenu,
+        onOpenStageMenu,
       } = latest.current;
 
       if (!event.defaultPrevented && mode === 'edit' && latest.current.hasRange && event.key === 'Escape') {
@@ -1381,8 +1391,8 @@ function useLyricsKeymap(options: {
           return;
         }
 
-        case 'openTokenMenu': {
-          if (onOpenTokenMenu()) event.preventDefault();
+        case 'openStageMenu': {
+          if (onOpenStageMenu()) event.preventDefault();
           return;
         }
       }

@@ -29,21 +29,24 @@ async function mount(mode: 'edit' | 'timing', lyrics = lines) {
   const state = { lines: lyrics, branchId: 'main', linesByBranch: { main: lyrics }, selection: { lineId: '0' } } as unknown as EditorState;
   const applyEdits = vi.fn(async () => ({ applied: 1 }));
   const session = { state, applyEdits, supportsCommand: () => true } as unknown as EditorSession;
-  const openTokenMenuRef = createRef<() => boolean>();
+  const openStageMenuRef = createRef<() => boolean>();
   const openPerformers = vi.fn();
   const openRuby = vi.fn();
   const mark = vi.fn();
+  const runLine = vi.fn();
+  const clearLine = vi.fn();
   const selectTokens = vi.fn<(selection: EditTokenSelection | null) => void>();
   const noop = () => {};
   function Canvas() {
+    const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
     const [selection, select] = useState<Selection>({ lineId: '0' });
     const [editTokens, setTokens] = useState<EditTokenSelection | null>(null);
-    return <LyricsStageCanvas state={{ ...state, selection }} session={session} marked={new Set()} mark={mark}
+    return <LyricsStageCanvas state={{ ...state, selection }} session={session} marked={marked} mark={ids => { mark(ids); setMarked(ids); }}
       index={index} editTokens={editTokens} setEditTokens={value => { selectTokens(value); setTokens(value); }}
       performerMarkers={buildPerformerMarkers(undefined, lyrics, [])}
       mode={mode} audio={null} scrollMode="free" stageFontSize={42} openBeat={null} onSelect={select}
-      openTokenMenuRef={openTokenMenuRef} inlineEditingLineId={null} onInlineEditLine={noop} onOpenRubyPopover={openRuby}
-      onResplitLine={noop} onClearLineTiming={noop} openPerformers={openPerformers} stageRootRef={createRef()} />;
+      openStageMenuRef={openStageMenuRef} inlineEditingLineId={null} onInlineEditLine={noop} onOpenRubyPopover={openRuby}
+      lineActions={{ run: runLine, openLink: noop }} onClearLineTiming={clearLine} openPerformers={openPerformers} stageRootRef={createRef()} />;
   }
   await act(async () => root.render(<Canvas />));
   selectTokens.mockClear();
@@ -58,15 +61,15 @@ async function mount(mode: 'edit' | 'timing', lyrics = lines) {
       window.dispatchEvent(pointer('pointerup', 10));
     });
   };
-  const rightClick = async (i: number) => {
+  const rightClick = async (i: number, selector = '.stage-tok') => {
     const event = new MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true });
-    await act(async () => { host.querySelectorAll('.stage-tok')[i]!.dispatchEvent(event); });
+    await act(async () => { host.querySelectorAll(selector)[i]!.dispatchEvent(event); });
     return event.defaultPrevented;
   };
-  return { host, mark, selectTokens, drag, rightClick, applyEdits, openTokenMenuRef, openRuby, openPerformers };
+  return { host, mark, selectTokens, drag, rightClick, runLine, clearLine, applyEdits, openStageMenuRef, openRuby, openPerformers };
 }
 
-const menu = () => document.querySelector('[role="menu"][aria-label="词元操作"]');
+const menu = () => document.querySelector('[role="menu"]');
 const choose = async (id: string) => {
   await act(async () => { menu()!.querySelector<HTMLElement>(`[data-key="${id}"]`)!.click(); });
 };
@@ -83,7 +86,7 @@ describe('歌词编辑列表', () => {
     expect(menu()).toBeNull();
   });
   it('拖选后不弹出，右键选区保留范围，Esc 关闭后可用键盘重开并合并', async () => {
-    const { host, drag, rightClick, openTokenMenuRef, applyEdits } = await mount('edit');
+    const { host, drag, rightClick, openStageMenuRef, applyEdits } = await mount('edit');
     await drag('.stage-tok', 4);
     expect(menu()).toBeNull();
     expect(host.querySelector('button[aria-haspopup="menu"]')?.textContent).toContain('右键 / J');
@@ -92,7 +95,7 @@ describe('歌词编辑列表', () => {
     await act(async () => { menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     expect(menu()).toBeNull();
     expect(host.querySelectorAll('.in-multi')).toHaveLength(2);
-    await act(async () => { openTokenMenuRef.current!(); });
+    await act(async () => { openStageMenuRef.current!(); });
     await choose('merge');
     expect(applyEdits).toHaveBeenCalledWith([{ type: 'lyrics.mergeToken', target: { branchId: 'main', lineId: '3', tokenId: '0' } }]);
   });
@@ -140,13 +143,55 @@ describe('歌词编辑列表', () => {
   });
   it('打轴模式保持当前行和单击行为', async () => {
     const { drag, host, mark, selectTokens, rightClick } = await mount('timing');
-    expect(await rightClick(0)).toBe(false);
+    expect(await rightClick(0, '.slg-performer')).toBe(false);
     expect(menu()).toBeNull();
     expect(host.querySelector('.stage-line.is-selected')).toBeTruthy();
     await drag('.stage-tok');
     await drag('.slg-num');
     expect(mark).not.toHaveBeenCalled();
     expect(selectTokens).not.toHaveBeenCalled();
+  });
+  it('打轴页右键其他行的正文可编辑该字注音，保留原打轴光标', async () => {
+    const { host, rightClick, openRuby } = await mount('timing');
+    expect(await rightClick(3, '.st-base')).toBe(true);
+    expect(menu()?.textContent).toContain('第 2 行 · 「晴」');
+    expect(host.querySelector('.is-ruby-target')).toBe(host.querySelectorAll('.stage-tok')[3]);
+    expect(menu()?.querySelectorAll('[role="menuitem"]')).toHaveLength(1);
+    await choose('ruby');
+    expect(openRuby).toHaveBeenCalledWith('1', '1', host.querySelectorAll('.stage-tok')[3]);
+    expect(host.querySelector('.is-ruby-target')).toBeNull();
+    expect(host.querySelector('.stage-line.is-selected')?.getAttribute('data-stage-line')).toBe('0');
+  });
+  it.each(['timing', 'edit'] as const)('%s 只选中行时键盘打开行菜单，行首跳过标点', async mode => {
+    const first = { ...lines[0]!, text: '，吹', tokens: [{ ...lines[0]!.tokens[0]!, text: '，' }, lines[0]!.tokens[1]!] };
+    const { host, openStageMenuRef, openRuby } = await mount(mode, [first]);
+    await act(async () => { expect(openStageMenuRef.current!()).toBe(true); });
+    expect(menu()?.getAttribute('aria-label')).toBe('行操作');
+    await choose('ruby');
+    expect(openRuby).toHaveBeenCalledWith('0', '1', host.querySelectorAll('.stage-tok')[1]);
+  });
+  it('右键空行可以操作本行，禁止注音', async () => {
+    const { rightClick, runLine } = await mount('edit');
+    expect(await rightClick(2, '.slg-num')).toBe(true);
+    expect(menu()?.querySelector('[data-key="ruby"]')?.getAttribute('aria-disabled')).toBe('true');
+    await choose('duplicate');
+    expect(runLine).toHaveBeenCalledWith('duplicate', lines[2]);
+  });
+  it('打轴页右键行内空白，清除时间只作用于目标行', async () => {
+    const timed = { ...lines[1]!, startUs: 120000 };
+    const { rightClick, clearLine } = await mount('timing', [lines[0]!, timed]);
+    expect(await rightClick(1, '.stage-line-main')).toBe(true);
+    await choose('clearLine');
+    expect(clearLine).toHaveBeenCalledWith(timed);
+  });
+  it('右键多选行的行号保留范围，隐藏单行操作', async () => {
+    const { drag, rightClick, openPerformers } = await mount('edit');
+    await drag('.slg-num');
+    await rightClick(2, '.slg-num');
+    expect(menu()?.textContent).toContain('已选 3 行');
+    expect(menu()?.querySelector('[data-key="ruby"]')).toBeNull();
+    await choose('performers');
+    expect(openPerformers.mock.calls[0]![0].scope.targets).toHaveLength(3);
   });
   it('Shift 缩短范围时保留额外加选项', () => {
     const base = new Set([tokenKey('3', '1')]);

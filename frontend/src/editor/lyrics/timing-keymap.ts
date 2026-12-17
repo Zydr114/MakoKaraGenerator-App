@@ -382,7 +382,7 @@ export type ResolvedKeyIntent =
   | { kind: 'splitLine' }
   | { kind: 'mergeLines' }
   | { kind: 'inlineEditLine' }
-  | { kind: 'openTokenMenu' };
+  | { kind: 'openStageMenu' };
 
 function matchesAction(
   event: KeyEventLike,
@@ -438,8 +438,8 @@ export function resolveTimingKeyAction(
   }
   if (mod) return null;
 
-  if (mode === 'edit' && !event.altKey && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
-    return event.repeat ? null : { kind: 'openTokenMenu' };
+  if (!event.altKey && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+    return event.repeat ? null : { kind: 'openStageMenu' };
   }
 
   // F2: open inline ruby popover in both timing & edit modes
@@ -539,7 +539,7 @@ export function resolveTimingKeyAction(
       return event.repeat ? null : { kind: 'clearSelectedTiming' };
     }
     if (keyLower === 'j') {
-      return event.repeat ? null : { kind: 'openTokenMenu' };
+      return event.repeat ? null : { kind: 'openStageMenu' };
     }
   }
 

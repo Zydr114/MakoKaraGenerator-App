@@ -1313,14 +1313,14 @@
   user-select: none;
 }
 .mode-edit .stage-line {
-  --stage-ctx-fs: clamp(18px, calc(var(--stage-fs) * .5), 26px);
-  --stage-ctx-ruby-fs: 12px;
+  --stage-ctx-fs: clamp(19px, calc(var(--stage-fs) * .55), 28px);
+  --stage-ctx-ruby-fs: 13px;
   opacity: 1;
   transition: none;
   align-items: center;
   grid-template-columns: 128px minmax(0, 1fr);
   gap: 14px;
-  padding: 6px 12px;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--stage-line);
   border-radius: 6px;
 }
@@ -1337,7 +1337,7 @@
 .mode-edit .slg-time { grid-column: 1 / 3; text-align: right; }
 .mode-edit .slg-edit-btn { grid-column: 3; grid-row: 1 / 3; }
 .mode-edit .slg-edit-btn:focus-visible { opacity: 1; }
-.mode-edit .stage-tokens { gap: 5px 2px; }
+.mode-edit .stage-tokens { gap: 8px 2px; }
 .mode-edit .stage-tok { border-radius: 5px; }
 .mode-edit .stage-tok.kind-content { padding: 5px 3px 6px; }
 .mode-edit .stage-tok.is-latin:has(+ .stage-tok.is-latin) { margin-right: -2px; }

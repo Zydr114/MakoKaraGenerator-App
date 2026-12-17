@@ -9,9 +9,10 @@ import { FullTextQuickEdit } from '../lyrics/FullTextQuickEdit';
 import { useLineActions } from '../lyrics/line-actions';
 import type { TemplateLibraryStore } from '../library/template-library-store';
 import { LinePane } from '../lyrics/LinePane';
-import { assignPerformers, type PerformerEntry } from '../lyrics/PerformersPopover';
+import { assignPerformers, PerformerStrip, type PerformerEntry } from '../lyrics/PerformersPopover';
 import { buildPerformerMarkers, linePerformerScope, tokenPerformerScope, type PerformerScope } from '../model/performers';
-import { LyricsStageCanvas, type EditTokenSelection } from '../lyrics/LyricsStageCanvas';
+import { allowsBulkKey, editRangeAnchor, indexLyrics, isBulkSelection, type EditTokenSelection } from '../lyrics/edit-selection';
+import { LyricsStageCanvas } from '../lyrics/LyricsStageCanvas';
 import { LyricsToolbar } from '../lyrics/LyricsToolbar';
 import { ResplitBranchDialog } from '../lyrics/ResplitDialogs';
 import { RubyInlinePopover, type RubyPopoverAnchor } from '../lyrics/RubyInlinePopover';
@@ -132,7 +133,7 @@ export function Workspace(props: {
   );
   const [rubyAnchor, setRubyAnchor] = useState<RubyPopoverAnchor | null>(null);
   const [inlineEditingLineId, setInlineEditingLineId] = useState<string | null>(null);
-  const [tokenMenuOpen, setTokenMenuOpen] = useState(false);
+  const openStageMenuRef = useRef<(() => boolean) | null>(null);
   const [resplitBranchOpen, setResplitBranchOpen] = useState(false);
 
   const [openBeat, setOpenBeat] = useState<LyricBeatTarget | null>(null);
@@ -154,10 +155,11 @@ export function Workspace(props: {
     (next: LyricsWorkMode) => {
       if (next !== 'quickEdit') setPrevNonQuickMode(next);
       setMode(next);
+      setMarked(new Set());
+      setPerformerEntry(null);
       clearOpenBeat();
       setRubyAnchor(null);
       setInlineEditingLineId(null);
-      setTokenMenuOpen(false);
     },
     [clearOpenBeat],
   );
@@ -183,7 +185,6 @@ export function Workspace(props: {
     recorder.reset();
     setRubyAnchor(null);
     setInlineEditingLineId(null);
-    setTokenMenuOpen(false);
     setUnannotatedSpots([]);
     unannotatedIdxRef.current = 0;
   }, [state.branchId, clearOpenBeat]);
@@ -215,18 +216,33 @@ export function Workspace(props: {
   const branch = state.branches?.find(b => b.id === state.branchId);
   const performerMarkers = useMemo(() => buildPerformerMarkers(branch, state.lines, state.performers),
     [branch, state.lines, state.performers]);
+  const lyricIndex = useMemo(() => indexLyrics(mode === 'edit' ? state.lines : []), [mode, state.lines]);
+  useEffect(() => {
+    setEditTokens(current => current && [...current.ids].some(key => !lyricIndex.tokens.has(key)) ? null : current);
+  }, [lyricIndex]);
+  const markLines = useCallback((ids: ReadonlySet<string>) => {
+    setMarked(ids);
+    setEditTokens(null);
+    if (mode === 'edit' && ids.size) {
+      const cursor = session.state.selection;
+      if (!cursor || cursor.tokenId || !ids.has(cursor.lineId)) session.select(editRangeAnchor(ids, null, cursor));
+    }
+  }, [mode, session]);
   const performerScopes = useMemo(() => {
     const scopes: PerformerScope[] = [];
-    if (mode === 'edit' && selectedLine && state.selection?.tokenId) {
-      const ids = editTokens?.lineId === selectedLine.id && editTokens.focusId === state.selection.tokenId
-        ? selectedLine.tokens.filter(t => editTokens.ids.has(t.id)).map(t => t.id) : [state.selection.tokenId];
-      if (ids.length) scopes.push(tokenPerformerScope(selectedLine, ids));
+    if (marked.size) {
+      scopes.push(linePerformerScope(state.branchId, [...marked], '已选 ' + marked.size + ' 行'));
+    } else {
+      if (mode === 'edit' && selectedLine && state.selection?.tokenId) {
+        const scope = editTokens?.lineId === selectedLine.id && editTokens.focusId === state.selection.tokenId
+          ? lyricIndex.scope(editTokens.ids, state.branchId) : tokenPerformerScope(selectedLine, [state.selection.tokenId]);
+        if (scope.targets.length) scopes.push(scope);
+      }
+      if (selectedLine) scopes.push(linePerformerScope(state.branchId, [selectedLine.id], '第 ' + (selectedLineIndex + 1) + ' 行'));
     }
-    if (marked.size > 1) scopes.push(linePerformerScope(state.branchId, [...marked]));
-    if (selectedLine) scopes.push(linePerformerScope(state.branchId, [selectedLine.id]));
     scopes.push({ value: 'branch', label: '整个来源', targets: [{ kind: 'branch', branchId: state.branchId }] });
     return scopes;
-  }, [mode, selectedLine, state.selection, editTokens, marked, state.branchId]);
+  }, [mode, selectedLine, selectedLineIndex, state.selection, editTokens, marked, state.branchId, lyricIndex]);
 
   // Timeline reference tracks (all other branches in Focus + Context layout).
   const branches = state.branches;
@@ -261,16 +277,21 @@ export function Workspace(props: {
     audio.setLoop(loopLine && selectedLine && isTimed(selectedLine) ? { startUs: selectedLine.startUs, endUs: selectedLine.endUs } : undefined);
   }, [audio, loopLine, selectedLine]);
 
+  const findStageToken = useCallback((lineId: string, tokenId: string) =>
+    stageRootRef.current?.querySelector<HTMLElement>(
+      `[data-stage-line="${CSS.escape(lineId)}"] [data-token-id="${CSS.escape(tokenId)}"]`,
+    ) ?? null, []);
+
   // Open F2 inline ruby popover anchored to a specific token element.
   const openRubyPopover = useCallback(
     (lineId: string, tokenId: string, element: HTMLElement | null) => {
       if (prefs.pauseOnRubyPopover && audio?.playing) {
         audio.pause();
       }
-      const el = element ?? stageRootRef.current?.querySelector<HTMLElement>(`[data-token-id="${tokenId}"]`) ?? null;
+      const el = element ?? findStageToken(lineId, tokenId);
       setRubyAnchor({ lineId, tokenId, element: el });
     },
-    [audio, prefs.pauseOnRubyPopover],
+    [audio, prefs.pauseOnRubyPopover, findStageToken],
   );
 
   // Commit non-destructive ruby segments via Phase 1 lyrics.setRubySegments.
@@ -301,11 +322,11 @@ export function Workspace(props: {
       if (!next?.tokenId) return;
       session.select(next);
       requestAnimationFrame(() => {
-        const el = stageRootRef.current?.querySelector<HTMLElement>(`[data-token-id="${next.tokenId}"]`) ?? null;
+        const el = findStageToken(next.lineId, next.tokenId!);
         setRubyAnchor({ lineId: next.lineId, tokenId: next.tokenId!, element: el });
       });
     },
-    [rubyAnchor, session],
+    [rubyAnchor, session, findStageToken],
   );
 
   const jumpToUnannotated = useCallback(
@@ -671,6 +692,9 @@ export function Workspace(props: {
 
   // Mode M1 global keyboard state machine.
   useLyricsKeymap({
+    clearRange: () => markLines(new Set()),
+    marked,
+    editTokens,
     performerScopes,
     feedback,
     session,
@@ -681,7 +705,7 @@ export function Workspace(props: {
     clearOpenBeat,
     openRubyPopover,
     onInlineEditLine: setInlineEditingLineId,
-    onToggleTokenMenu: () => setTokenMenuOpen((v) => !v),
+    onOpenStageMenu: () => openStageMenuRef.current?.() ?? false,
     onClearLineTiming: handleClearLineTiming,
     onUndo: props.onUndo,
     onRedo: props.onRedo,
@@ -818,14 +842,20 @@ export function Workspace(props: {
         content: (
           <LinePane
             marked={marked}
-            setMarked={setMarked}
+            setMarked={markLines}
             performerMarkers={performerMarkers}
             openPerformers={setPerformerEntry}
             library={props.library}
             session={session}
             state={state}
+            mode={mode}
             onUndo={props.onUndo}
             actions={actions}
+            onOpenLineRuby={(lineId, tokenId) => {
+              const element = findStageToken(lineId, tokenId);
+              element?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              openRubyPopover(lineId, tokenId, element);
+            }}
             appearance={props.appearance}
             orchestration={props.orchestration}
             onOpenPage={props.onOpen}
@@ -874,6 +904,8 @@ export function Workspace(props: {
             onOpenPage={props.onOpen}
           />
 
+          {mode === 'edit' && session.supports('project-sessions.performers.read') &&
+            <PerformerStrip session={session} state={state} scopes={performerScopes} onUndo={props.onUndo} />}
           {mode === 'quickEdit' ? (
             <FullTextQuickEdit
               session={session}
@@ -885,6 +917,8 @@ export function Workspace(props: {
             />
           ) : (
             <LyricsStageCanvas
+              index={lyricIndex}
+              mark={markLines}
               marked={marked}
               performerMarkers={performerMarkers}
               openPerformers={setPerformerEntry}
@@ -902,11 +936,10 @@ export function Workspace(props: {
               onSelect={select}
               inlineEditingLineId={inlineEditingLineId}
               onInlineEditLine={setInlineEditingLineId}
-              tokenMenuOpen={tokenMenuOpen}
-              onTokenMenuOpenChange={setTokenMenuOpen}
+              openStageMenuRef={openStageMenuRef}
               onOpenRubyPopover={openRubyPopover}
-              onResplitLine={(line) => actions.run('resplit', line)}
-              onClearLineTiming={() => selectedLine && void handleClearLineTiming(selectedLine, false)}
+              lineActions={actions}
+              onClearLineTiming={line => void handleClearLineTiming(line, false)}
               stageRootRef={stageRootRef}
             />
           )}
@@ -977,8 +1010,8 @@ export function Workspace(props: {
                   const next = new Set(marked.size ? marked : state.selection ? [state.selection.lineId] : []);
                   if (next.has(selection.lineId)) next.delete(selection.lineId);
                   else next.add(selection.lineId);
-                  setMarked(next);
-                  if (next.size === 1) select({ lineId: [...next][0]! });
+                  markLines(next);
+                  if (mode !== 'edit' && next.size === 1) select({ lineId: [...next][0]! });
                 } else {
                   setMarked(new Set());
                   setEditTokens(null);
@@ -1025,7 +1058,10 @@ export function Workspace(props: {
  * - 编辑模式：L 翻转停顿 ○、Enter 断行、Shift+Enter 合行、Ctrl+Enter 行内改词、Alt+方向键微调帧；
  * - 通用：Q/W 调速、Z/X 快退/快进、F2 原地注音浮窗、[ / ] 拆合注音拍点。
  */
-function useLyricsKeymap(options: {
+export function useLyricsKeymap(options: {
+  clearRange: () => void;
+  marked: ReadonlySet<string>;
+  editTokens: EditTokenSelection | null;
   performerScopes: readonly PerformerScope[];
   feedback: TapFeedback;
   session: EditorSession;
@@ -1036,7 +1072,7 @@ function useLyricsKeymap(options: {
   clearOpenBeat: () => void;
   openRubyPopover: (lineId: string, tokenId: string, element: HTMLElement | null) => void;
   onInlineEditLine: (lineId: string | null) => void;
-  onToggleTokenMenu: () => void;
+  onOpenStageMenu: () => boolean;
   onClearLineTiming: (line: EditorLine, keepLineTime: boolean) => Promise<void>;
   onUndo: () => void;
   onRedo: () => void;
@@ -1047,6 +1083,7 @@ function useLyricsKeymap(options: {
 
   useEffect(() => {
     const onSpace = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest('.performer-strip')) return;
       if (event.key !== ' ' || event.ctrlKey || event.metaKey || event.altKey || isEditing(event)) return;
       event.preventDefault();
       event.stopPropagation();
@@ -1061,16 +1098,15 @@ function useLyricsKeymap(options: {
       const { session, mode, prefs, performerScopes, onUndo } = latest.current;
       const intent = resolveTimingKeyAction(event, mode, prefs.keymapOverrides);
       if (intent?.kind !== 'assignPerformer' || session.state.summary.isReadOnly || !session.supportsCommand('lyrics.setPerformers')) return;
-      const scope = performerScopes.find(s => s.value === 'tokens' && s.targets.length > 1)
-        ?? performerScopes.find(s => s.value === 'lines') ?? performerScopes.find(s => s.value === 'line');
-      if (!scope) return;
+      const scope = performerScopes[0];
+      if (!scope || scope.value === 'branch' || session.state.pendingCommands || session.state.syncing) return;
       const person = session.state.performers[intent.digit - 1];
       if (intent.digit && !person) return;
       event.preventDefault();
       event.stopPropagation();
       const common = { type: 'lyrics.setPerformers' as const, targets: scope.targets };
       if (person) void assignPerformers(session, { ...common, mode: intent.toggle ? 'toggle' : 'set', performerIds: [person.id] },
-        `${scope.label} · ${intent.toggle ? '切换合唱' : '分配给'}「${person.name}」`, onUndo);
+        `${scope.label} · ${intent.toggle ? '切换成员' : '分配给'}「${person.name}」`, onUndo);
       else void assignPerformers(session, { ...common, mode: 'inherit' }, `${scope.label}已恢复继承`, onUndo);
     };
 
@@ -1085,9 +1121,19 @@ function useLyricsKeymap(options: {
         clearOpenBeat,
         openRubyPopover,
         onInlineEditLine,
-        onToggleTokenMenu,
+        onOpenStageMenu,
+        marked,
+        editTokens,
+        clearRange,
       } = latest.current;
 
+      const range = mode === 'edit' ? editRangeAnchor(marked, editTokens, session.state.selection) : undefined;
+      if (!event.defaultPrevented && range && event.key === 'Escape') {
+        event.preventDefault();
+        clearRange();
+        session.select(range);
+        return;
+      }
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
 
@@ -1114,6 +1160,10 @@ function useLyricsKeymap(options: {
       if (!intent) return;
 
       const { lines, selection } = session.state;
+      if (range && isBulkSelection(marked, editTokens) && !allowsBulkKey(intent)) {
+        event.preventDefault();
+        return;
+      }
 
       switch (intent.kind) {
         case 'assignPerformer': return; // Handled before grid-list typeahead.
@@ -1212,24 +1262,24 @@ function useLyricsKeymap(options: {
         }
 
         case 'prevLine':
-        case 'nextLine': {
-          event.preventDefault();
-          clearOpenBeat();
-          const delta = intent.kind === 'nextLine' ? 1 : -1;
-          const curIdx = selection ? lines.findIndex((l) => l.id === selection.lineId) : -1;
-          const nextLine = lines[curIdx < 0 ? 0 : curIdx + delta];
-          if (!nextLine) return;
-          session.select(firstBeatSelectionForLine(nextLine));
-          return;
-        }
-
+        case 'nextLine':
         case 'prevToken':
         case 'nextToken': {
           event.preventDefault();
           clearOpenBeat();
-          const delta = intent.kind === 'nextToken' ? 1 : -1;
-          const next = stepContentToken(lines, selection, delta);
-          if (next) session.select(next);
+          const anchor = range ?? selection;
+          const delta = intent.kind === 'nextLine' || intent.kind === 'nextToken' ? 1 : -1;
+          let next: Selection | undefined;
+          if (intent.kind === 'prevLine' || intent.kind === 'nextLine') {
+            const curIdx = anchor ? lines.findIndex(l => l.id === anchor.lineId) : -1;
+            const line = lines[curIdx < 0 ? 0 : curIdx + delta];
+            if (line) next = firstBeatSelectionForLine(line);
+          } else {
+            next = stepContentToken(lines, anchor, delta);
+          }
+          // 到达首尾也要退出多选，不能让隐藏的旧光标重新生效。
+          if (range) clearRange();
+          if (next || range) session.select(next ?? range);
           return;
         }
 
@@ -1356,11 +1406,8 @@ function useLyricsKeymap(options: {
           return;
         }
 
-        case 'openTokenMenu': {
-          event.preventDefault();
-          if (selection?.tokenId) {
-            onToggleTokenMenu();
-          }
+        case 'openStageMenu': {
+          if (onOpenStageMenu()) event.preventDefault();
           return;
         }
       }

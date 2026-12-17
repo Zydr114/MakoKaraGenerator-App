@@ -203,6 +203,10 @@ function shortSummaryValue(property: StylePropertyPath, value: unknown): string 
 
 export function groupSummary(g: BasicGroup, selection: StyleSelection) {
   const count = g.properties.filter(p => selection.local.has(p)).length;
+  if (g.id === 'ruby' && !g.properties.some(p => selection.mixed.has(p)) &&
+      g.summary.every(p => propertyValue(selection.first, p) === null)) {
+    return { text: '跟随歌词注音', count };
+  }
   const text = g.properties.some(p => selection.mixed.has(p)) ? '混合' : g.summary.map(p => {
     const prefix = p.startsWith('unsung.') ? '未唱 ' : p.startsWith('sung.') ? '已唱 ' : '';
     return prefix + shortSummaryValue(p, propertyValue(selection.first, p));

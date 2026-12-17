@@ -352,6 +352,7 @@ describe('B-5b 外观页表达式', () => {
     }
     const { container, render } = mount();
     await render(<Panel />);
+    await click(button(container, '高级样式'));
     const heading = [...container.querySelectorAll<HTMLButtonElement>('.basic-heading')]
       .find(el => el.querySelector('.basic-group-title')?.textContent === group)!;
     await click(heading);
@@ -421,6 +422,7 @@ describe('B-5b 外观页表达式', () => {
     expect(effective.querySelector('b')).toBeNull();
     expect(effective.querySelector('i')?.style.background).toBe(annotated ? painted('#abcdef80') : undefined);
 
+    await click(button(container, '高级样式'));
     const swatches = [...container.querySelectorAll<HTMLElement>('.basic-expression-swatch')].filter(el => el.textContent?.includes('跟随演唱者'));
     expect(swatches.map(el => el.textContent?.trim())).toEqual([
       '未唱 跟随演唱者', '已唱 跟随演唱者 · 柔和',

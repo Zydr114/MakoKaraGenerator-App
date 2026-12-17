@@ -676,7 +676,6 @@ button.source-row:focus-visible {
   transition: transform 0.16s ease;
 }
 .basic-group.open > .basic-heading .chev,
-.basic-subfold-btn.open .chev,
 .fx-card.open .recipe-heading .chev {
   transform: rotate(90deg);
 }
@@ -693,6 +692,39 @@ button.source-row:focus-visible {
   display: flex;
   flex-direction: column;
 }
+.basic-category {
+  border-bottom: 1px solid var(--line);
+}
+.basic-category-heading {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  color: var(--on-surface);
+  font-size: 13px;
+  font-weight: 600;
+}
+.basic-category-heading small {
+  margin-inline-start: auto;
+  color: var(--on-surface-variant);
+  font-size: 11px;
+  font-weight: 400;
+}
+.basic-category-toggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.basic-category-toggle:hover { background-image: var(--hover); }
+.basic-category-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.basic-advanced.open > .basic-category-toggle { color: var(--primary); }
+.basic-category-toggle .chev { width: 18px; height: 18px; color: var(--on-surface-variant); transition: transform .16s ease; }
+.basic-advanced.open > .basic-category-toggle .chev { transform: rotate(90deg); }
+.basic-category-groups { padding-inline-start: 12px; }
 .basic-toolbar {
   display: flex;
   align-items: center;
@@ -825,36 +857,6 @@ button.source-row:focus-visible {
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--surface-low);
-}
-
-/* 字体次级展开区 */
-.basic-subfold {
-  margin-top: 2px;
-  border-top: 1px solid var(--line);
-  padding-top: 6px;
-}
-.basic-subfold-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px 6px 2px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--on-surface-variant);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.basic-subfold-btn:hover {
-  background-image: var(--hover);
-  color: var(--on-surface);
-}
-.basic-subfold-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 8px;
 }
 
 /* 填充材质行：与样式库 materialRow 和其他色彩控件完全对齐 */
@@ -1113,3 +1115,39 @@ button.source-row:focus-visible {
 .appearance-performers span { border-radius: 999px; padding: 2px 6px; background: var(--surface-high); }
 .appearance-performers i, .basic-expression-swatch i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--line); }
 .basic-expression-swatch + .basic-expression-swatch { margin-inline-start: 4px; }
+
+/* 保持填充模式、颜色和表达式在窄检查器内可读。 */
+.basic-style .expression-color { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.basic-style .expression-mode .expression-toggle {
+  padding-inline: 12px;
+  gap: 6px;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+.basic-style .expression-toggle::after { content: '表达式'; font: 500 12px var(--font); }
+.basic-style .basic-property:has(+ [data-property="sung.fill"]) {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.basic-category .basic-heading[aria-expanded=true] .basic-group-summary:not(:has(.basic-expression-swatch)) {
+  display: none;
+}
+.basic-category .basic-heading[aria-expanded=true] .basic-count { margin-inline-start: auto; }
+.basic-category .basic-heading[aria-expanded=true] .basic-group-summary { font-size: 11px; }
+/* 两个开关各预留独立的恢复按钮。窄栏或混合值使用完整属性行。 */
+.basic-style { container: basic-style / inline-size; }
+.basic-style .font-fallback-add { min-width: 0; flex-basis: 120px; }
+.basic-style .font-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 28px; }
+.basic-style .font-check-input .tf { min-width: 0; }
+@container basic-style (min-width: 276px) {
+  .basic-fields.paired-switches {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .paired-switches > * { grid-column: 1 / -1; min-width: 0; }
+  .paired-switches > :is([data-property="typography.isBold"], [data-property="typography.isItalic"]) {
+    grid-column: auto;
+    grid-template-columns: minmax(40px, 1fr) 36px 28px;
+    gap: 6px;
+  }
+}

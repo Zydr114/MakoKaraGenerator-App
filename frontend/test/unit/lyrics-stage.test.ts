@@ -259,7 +259,12 @@ describe('Phase 3: 模式 M1 快捷键与高速轮指保护', () => {
     expect(resolveTimingKeyAction(key('Enter', { shiftKey: true }), 'edit')).toEqual({ kind: 'mergeLines' });
     expect(resolveTimingKeyAction(key('Enter', { ctrlKey: true }), 'edit')).toEqual({ kind: 'inlineEditLine' });
     expect(resolveTimingKeyAction(key('Delete'), 'edit')).toEqual({ kind: 'clearSelectedTiming' });
-    expect(resolveTimingKeyAction(key('j'), 'edit')).toEqual({ kind: 'openTokenMenu' });
+    expect(resolveTimingKeyAction(key('j'), 'edit')).toEqual({ kind: 'openStageMenu' });
+    expect(resolveTimingKeyAction(key('ContextMenu'), 'edit')).toEqual({ kind: 'openStageMenu' });
+    expect(resolveTimingKeyAction(key('F10', { shiftKey: true }), 'edit')).toEqual({ kind: 'openStageMenu' });
+    expect(resolveTimingKeyAction(key('F10', { shiftKey: true }), 'timing')).toEqual({ kind: 'openStageMenu' });
+    expect(resolveTimingKeyAction(key('ContextMenu'), 'timing')).toEqual({ kind: 'openStageMenu' });
+    expect(resolveTimingKeyAction(key('ContextMenu'), 'quickEdit')).toBeNull();
     expect(resolveTimingKeyAction(key('ArrowLeft'), 'edit')).toEqual({ kind: 'prevToken' });
     expect(resolveTimingKeyAction(key('ArrowRight'), 'edit')).toEqual({ kind: 'nextToken' });
     expect(resolveTimingKeyAction(key('ArrowLeft', { altKey: true }), 'edit')).toEqual({ kind: 'nudgeTime', frameDelta: -1 });

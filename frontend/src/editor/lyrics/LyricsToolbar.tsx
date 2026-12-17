@@ -356,7 +356,7 @@ export function LyricsToolbar(props: {
       </DialogTrigger>
 
       {calibrating && <TimingCalibration prefs={prefs} save={onUpdatePrefs} close={() => setCalibrating(false)} />}
-      <PerformersPopover session={session} state={state} scopes={props.performerScopes}
+      <PerformersPopover hideTrigger={mode === 'edit'} session={session} state={state} scopes={props.performerScopes}
         entry={props.performerEntry} closeEntry={props.closePerformerEntry} onUndo={props.onUndo} />
       <span className="spacer" />
 

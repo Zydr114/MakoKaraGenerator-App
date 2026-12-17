@@ -3,7 +3,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PerformersPopover } from '../../src/editor/lyrics/PerformersPopover';
+import { PerformersPopover, PerformerStrip } from '../../src/editor/lyrics/PerformersPopover';
 import type { EditorLine } from '../../src/editor/model/lyrics';
 import type { PerformerScope } from '../../src/editor/model/performers';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
@@ -69,7 +69,14 @@ async function click(element: HTMLElement) {
   await act(async () => { element.click(); });
 }
 
-async function openPopover({ roster = performers, scopes = [lineScope], lyrics = lines }: {
+async function openRosterManager(dialog: HTMLElement) {
+  const summary = dialog.querySelector<HTMLElement>('.performer-manager > summary');
+  expect(summary).not.toBeNull();
+  await click(summary!);
+}
+
+async function openPopover({ roster = performers, scopes = [lineScope], lyrics = lines, strip = false }: {
+  strip?: boolean;
   roster?: readonly PerformerDto[];
   scopes?: readonly PerformerScope[];
   lyrics?: EditorLine[];
@@ -96,9 +103,11 @@ async function openPopover({ roster = performers, scopes = [lineScope], lyrics =
   const root = createRoot(container);
   mounted = { root, container };
   await act(async () => {
-    root.render(<PerformersPopover state={state} session={session as unknown as EditorSession} scopes={scopes}
+    root.render(strip ? <PerformerStrip state={state} session={session as unknown as EditorSession}
+      scopes={scopes} onUndo={vi.fn()} /> : <PerformersPopover state={state} session={session as unknown as EditorSession} scopes={scopes}
       entry={null} closeEntry={vi.fn()} onUndo={vi.fn()} />);
   });
+  if (strip) return { dialog: container, state, command };
   await click(button(container, `演唱者 ${roster.length}`));
   const dialog = document.querySelector<HTMLElement>('.performer-dialog[role="dialog"]');
   expect(dialog).not.toBeNull();
@@ -108,6 +117,7 @@ async function openPopover({ roster = performers, scopes = [lineScope], lyrics =
 describe('歌词页演唱者弹窗', () => {
   it('同一面板可新增演唱者，并将新建项自动选入当前分配', async () => {
     const { dialog, command, state } = await openPopover({ roster: [] });
+    expect(dialog.querySelector<HTMLDetailsElement>('.performer-manager')?.open).toBe(true);
     command.mockImplementation(async input => {
       if (input.type === 'performers.add') state.performers = [...state.performers, { id: input.id!, name: input.name, color: input.color }];
       return receipt;
@@ -189,6 +199,7 @@ describe('歌词页演唱者弹窗', () => {
     ['下移和声', ['p1', 'p3', 'p2']],
   ] as const)('点击「%s」提交调整后的名册顺序', async (label, performerIds) => {
     const { dialog, command } = await openPopover();
+    await openRosterManager(dialog);
     expect(button(dialog, '上移主唱').disabled).toBe(true);
     expect(button(dialog, '下移伴唱').disabled).toBe(true);
     await click(button(dialog, label));
@@ -197,6 +208,7 @@ describe('歌词页演唱者弹窗', () => {
 
   it('点击删除仅提交所选演唱者的 ID', async () => {
     const { dialog, command } = await openPopover();
+    await openRosterManager(dialog);
     await click(button(dialog, '删除和声'));
     expect(command.mock.calls).toEqual([[{ type: 'performers.remove', performerId: 'p2' }]]);
   });
@@ -211,5 +223,33 @@ describe('歌词页演唱者弹窗', () => {
       await click(button(dialog, '设为无演唱者'));
     }
     expect(command.mock.calls).toEqual(scopes.map(scope => [{ type: 'lyrics.setPerformers', mode: 'clear', targets: scope.targets }]));
+  });
+});
+
+describe('常驻演唱者分色条', () => {
+  it('无需切换模式，点击未选或部分选中者补齐，点击全选者移除', async () => {
+    const lyrics = lines.map((line, i) => ({ ...line, performerIds: i ? ['p1'] : ['p1', 'p2'] }));
+    const { dialog, command } = await openPopover({ lyrics, scopes: [lineSelectionScope], strip: true });
+    const [lead, harmony, backing] = dialog.querySelectorAll<HTMLButtonElement>('.performer-choices button');
+    expect(harmony!.getAttribute('aria-pressed')).toBe('mixed');
+    expect(dialog.textContent).not.toMatch(/独唱|合唱/);
+    expect(dialog.querySelector('.performer-actions + .performer-choices')).toBeTruthy();
+    expect(dialog.querySelector('.performer-actions')?.textContent).toContain('管理演唱者');
+    await click(backing!);
+    await click(harmony!);
+    await click(lead!);
+    await click(button(dialog, '恢复继承'));
+    await click(button(dialog, '无演唱者'));
+    expect(command.mock.calls.map(([command]) => command)).toEqual([
+      { mode: 'add', performerIds: ['p3'] }, { mode: 'add', performerIds: ['p2'] },
+      { mode: 'remove', performerIds: ['p1'] }, { mode: 'inherit' }, { mode: 'clear' },
+    ].map(action => ({ ...action, type: 'lyrics.setPerformers', targets: lineSelectionScope.targets })));
+  });
+  it('没有选区时不直接修改来源默认分配', async () => {
+    const { dialog, command } = await openPopover({ scopes: [branchScope], strip: true });
+    const lead = dialog.querySelector<HTMLButtonElement>('.performer-choices button')!;
+    expect(lead.disabled).toBe(true);
+    await click(lead);
+    expect(command).not.toHaveBeenCalled();
   });
 });

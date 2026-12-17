@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { AppearanceStore } from '../appearance/appearance-store';
+import { isContentToken } from '../model/token-semantics';
 import { lineTarget } from '../model/appearance-targets';
 import { BRANCH_ROLE_TEXT, lineNumbers } from '../model/branches';
 import { batchHistoryText } from '../model/edit-batches';
@@ -22,7 +23,7 @@ import type { TemplateLibraryStore } from '../library/template-library-store';
 import { MetadataCreatorDialog } from './MetadataCreatorDialog';
 import { ResplitBranchDialog } from './ResplitDialogs';
 import { SourcesSheet } from './SourcesSheet';
-import { lineHasAnyTiming } from './timing-keymap';
+import { lineHasAnyTiming, type LyricsWorkMode } from './timing-keymap';
 import './lyrics.css';
 
 const SHOW_TRANSLATIONS_KEY = 'mako.editor.showTranslationsInLineList';
@@ -40,8 +41,10 @@ export function LinePane(props: {
   library: TemplateLibraryStore;
   session: EditorSession;
   state: EditorState;
+  mode: LyricsWorkMode;
   onUndo: () => void;
   actions: LineActions;
+  onOpenLineRuby: (lineId: string, tokenId: string) => void;
   appearance?: AppearanceStore | null;
   orchestration?: OrchestrationStore | null;
   onOpenPage?: (page: 'appearance' | 'orchestration') => void;
@@ -101,9 +104,10 @@ export function LinePane(props: {
   const canAddLine = session.supportsCommand('lyrics.addLine');
   const counts = useMemo(() => statusCounts(state.lines), [state.lines]);
   const bulk = multi || marked.size > 1;
-
+  const editing = props.mode === 'edit';
+  const rubyTarget = menu && state.lines.find(l => l.id === menu.lineId)?.tokens.find(isContentToken);
   return (
-    <aside className="line-pane">
+    <aside className={editing ? "line-pane editing-list" : "line-pane"}>
       <header className="lp-head">
         <MenuTrigger>
           <AriaButton className="srcpick" aria-label={`歌词来源：${branch?.name ?? '主歌词'}`} isDisabled={!state.branches}>
@@ -191,12 +195,12 @@ export function LinePane(props: {
         </MenuTrigger>
       </header>
 
-      {bulk && (
+      {(bulk || editing) && (
         <div className="bulk-bar" role="toolbar" aria-label="多选操作">
-          <span className="bulk-count">{removing ?? `已选 ${marked.size} 行`}</span>
+          <span className="bulk-count">{removing ?? (editing && !multi && !marked.size ? '拖动选择多行' : `已选 ${marked.size} 行`)}</span>
           <span className="spacer" />
-          <Button variant="text" size="sm" isDisabled={!marked.size || !session.supportsCommand('lyrics.setPerformers')}
-            onPress={e => props.openPerformers({ anchor: e.target, scope: linePerformerScope(state.branchId, [...marked]) })}>演唱者</Button>
+          {props.mode !== 'edit' && <Button variant="text" size="sm" isDisabled={!marked.size || !session.supportsCommand('lyrics.setPerformers')}
+            onPress={e => props.openPerformers({ anchor: e.target, scope: linePerformerScope(state.branchId, [...marked]) })}>演唱者</Button>}
           {multi && (
             <Button variant="text" size="sm" isDisabled={!!removing} onPress={() => setMarked(new Set(state.lines.map((l) => l.id)))}>
               全选
@@ -229,6 +233,8 @@ export function LinePane(props: {
           performerMarkers={props.performerMarkers}
           lines={state.lines}
           selectedLineId={state.selection?.lineId}
+          highlightCurrentLine={props.mode !== 'edit'}
+          dragSelect={props.mode === 'edit'}
           marked={marked}
           multi={multi}
           notes={notes}
@@ -236,7 +242,7 @@ export function LinePane(props: {
           onMark={setMarked}
           onAssignPerformers={(line, index, anchor) => props.openPerformers({
             anchor,
-            scope: linePerformerScope(line.branchId, [line.id], `第 ${index + 1} 行`),
+            scope: marked.has(line.id) && marked.size > 1 ? linePerformerScope(line.branchId, [...marked]) : linePerformerScope(line.branchId, [line.id], `第 ${index + 1} 行`),
           })}
           onContextMenu={(lineId, at, anchor) => {
             // 右键多选里的行时保留多选（菜单仍只作用于这一行）；否则先选中它
@@ -286,6 +292,7 @@ export function LinePane(props: {
         onAction={(id) => {
           const line = state.lines.find((l) => l.id === menu?.lineId);
           if (!line) return;
+          if (id === 'ruby' && rubyTarget) return props.onOpenLineRuby(line.id, rubyTarget.id);
           if (id === 'performers' && menu) {
             const ids = marked.size > 1 && marked.has(line.id) ? [...marked] : [line.id];
             props.openPerformers({ anchor: menu.anchor, scope: linePerformerScope(line.branchId, ids) });
@@ -308,6 +315,7 @@ export function LinePane(props: {
           actions.run(id as LineAction, line);
         }}
       >
+        {props.mode !== 'quickEdit' && rubyTarget && <MenuItem id="ruby" icon="translate">从行首编辑注音…</MenuItem>}
         {lineActionItems(session, isPrimary)}
         <MenuItem id="performers" icon="palette" disabled={!session.supportsCommand('lyrics.setPerformers')}>分配演唱者…</MenuItem>
         {props.onOpenPage && (props.appearance || props.orchestration) && (

@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, type MouseEvent } from 'react';
+import { useLyricDrag } from './useLyricDrag';
 import { PerformerDots } from './PerformersPopover';
 import type { PerformerMarkers } from '../model/performers';
 import type { PerformerDto, TimingStatus } from '../../protocol';
@@ -30,6 +31,8 @@ export const LineList = memo(function LineList(props: {
   marked: ReadonlySet<string>;
   performerMarkers: PerformerMarkers;
   multi: boolean;
+  dragSelect?: boolean | undefined;
+  highlightCurrentLine?: boolean | undefined;
   notes?: ReadonlyMap<string, LineNote> | undefined;
   onSelect: (lineId: string) => void;
   onMark: (marked: ReadonlySet<string>) => void;
@@ -37,21 +40,23 @@ export const LineList = memo(function LineList(props: {
   onContextMenu?: (lineId: string, at: { x: number; y: number }, anchor: HTMLElement) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
+  const drag = useLyricDrag(props.lines, !!props.dragSelect);
   const { lines, notes, multi, marked } = props;
   const rows = lines.map((line, index) => ({ id: line.id, line, index }));
 
   // 选中的行不在视野里时滚过去（虚拟滚动时不在视野里的行没有渲染，按行高算位置）。
   useEffect(() => {
+    if (drag.active.current) return;
     const list = container.current?.querySelector<HTMLElement>('.list');
     const index = props.selectedLineId ? lines.findIndex((l) => l.id === props.selectedLineId) : -1;
     if (!list || index < 0) return;
     const top = index * (ROW + GAP);
     if (top < list.scrollTop) list.scrollTop = top;
     else if (top + ROW > list.scrollTop + list.clientHeight) list.scrollTop = top + ROW - list.clientHeight;
-  }, [props.selectedLineId]);
-
+  }, [props.selectedLineId, props.highlightCurrentLine]);
   const selectedKeys = multi || marked.size > 0 ? [...marked] : props.selectedLineId ? [props.selectedLineId] : [];
   const change = (keys: Set<Key>) => {
+    if (drag.active.current) return;
     const ids = [...keys].map(String);
     if (multi || ids.length > 1) {
       props.onMark(new Set(ids));
@@ -69,8 +74,31 @@ export const LineList = memo(function LineList(props: {
     props.onContextMenu(id, { x: event.clientX, y: event.clientY }, anchor);
   };
 
+  const beginSelection = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!props.dragSelect || !(event.target instanceof Element) || event.target.closest('button, input')) return;
+    const list = container.current?.querySelector<HTMLElement>('.list');
+    const first = event.target.closest<HTMLElement>('[data-line-id]')?.dataset.lineId;
+    if (!first || !list) return;
+    const start = lines.findIndex(line => line.id === first);
+    let previous = start;
+    drag.start(event, list, (hit, _, y) => {
+      const row = hit.closest<HTMLElement>('[data-line-id]');
+      const pos = y + list.scrollTop - list.getBoundingClientRect().top;
+      const end = row ? lines.findIndex(line => line.id === row.dataset.lineId)
+        : Math.max(0, Math.min(lines.length - 1, Math.floor((pos - 4) / (ROW + GAP))));
+      if (end === previous || end < 0) return;
+      previous = end;
+      const ids = new Set(event.ctrlKey || event.metaKey ? marked : []);
+      for (let i = Math.min(start, end); i <= Math.max(start, end); i++) ids.add(lines[i]!.id);
+      props.onMark(ids);
+    });
+  };
+
   return (
-    <div className={cls('line-list', multi && 'multi')} ref={container} onContextMenu={contextMenu}>
+    <div className={cls('line-list', multi && 'multi', props.dragSelect && 'drag-select',
+      props.highlightCurrentLine === false && !marked.size && 'no-current')}
+      ref={container} onContextMenu={contextMenu}
+      onPointerDownCapture={event => { drag.onPointerDownCapture(); beginSelection(event); }} onClickCapture={drag.onClickCapture}>
       <List
         label="歌词行"
         items={rows}
@@ -80,7 +108,8 @@ export const LineList = memo(function LineList(props: {
         selectedKeys={selectedKeys}
         onSelectionChange={change}
         rowSize={ROW}
-        rowClassName={(r) => cls('line-row', r.line.id === props.selectedLineId && 'editing', !r.line.status || r.line.status === 'missing' ? 'untimed' : undefined)}
+        rowClassName={(r) => cls('line-row', props.highlightCurrentLine !== false && r.line.id === props.selectedLineId && 'editing',
+          !r.line.status || r.line.status === 'missing' ? 'untimed' : undefined)}
       >
         {(r, state) => <LineRow people={props.performerMarkers.lines.get(r.id)} line={r.line} index={r.index} note={notes?.get(r.id)}
           checked={multi ? state.isSelected : undefined} onAssign={props.onAssignPerformers} />}

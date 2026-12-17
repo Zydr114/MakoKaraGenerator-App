@@ -67,14 +67,16 @@ export function Menu(props: {
 }
 
 /**
- * 右键菜单：在指针位置弹出，菜单项同 Menu。at 为 null 时关着；选了一项、按 Esc 或点别处时调用 onClose。
+ * 右键菜单：在指针位置或目标元素旁弹出，菜单项同 Menu。at 为 null 时关着；选了一项、按 Esc 或点别处时调用 onClose。
  */
-export function ContextMenu(props: { at: { x: number; y: number } | null; onClose: () => void; label: string; onAction: (id: Key) => void; children: ReactNode }) {
+export function ContextMenu(props: { at: { x: number; y: number } | HTMLElement | null; onClose: () => void; label: string; onAction: (id: Key) => void; children: ReactNode }) {
   const anchor = useRef<HTMLSpanElement>(null);
+  const target = props.at && 'nodeType' in props.at ? props.at : null;
+  const point = props.at && !('nodeType' in props.at) ? props.at : null;
   return (
     <>
-      <span ref={anchor} className="context-anchor" style={{ left: props.at?.x ?? 0, top: props.at?.y ?? 0 }} />
-      <Popover triggerRef={anchor} isOpen={!!props.at} onOpenChange={(open) => !open && props.onClose()} className="popover" offset={2} placement="bottom start">
+      {point && <span ref={anchor} className="context-anchor" style={{ left: point.x, top: point.y }} />}
+      <Popover triggerRef={target ? { current: target } : anchor} isOpen={!!props.at} onOpenChange={(open) => !open && props.onClose()} className="popover" offset={2} placement="bottom start">
         <MenuActionContext.Provider value={props.onAction}>
           <AriaMenu className="menu-list" aria-label={props.label} autoFocus="first" onAction={props.onAction} onClose={props.onClose}>
             {props.children}

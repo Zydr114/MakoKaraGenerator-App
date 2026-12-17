@@ -152,7 +152,7 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
                   onClick={() => setTextMoreOpen(v => !v)}
                 >
                   <Icon name="chevron_right" className="chev" />
-                  <span>字重、字距与字体检查</span>
+                  <span>字重、字距、回退字体与字体检查</span>
                 </button>
                 {textMoreOpen && (
                   <div className="basic-subfold-body">
@@ -187,7 +187,7 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
       {visibleCommon.length > 0 && <section className="basic-category" aria-label="常用样式">
         <div className="basic-category-heading">
           <span>常用样式</span>
-          <small>{selection.mixed.size ? '多项值不同' : selection.local.size ? '圆点表示本层覆写' : '沿用上层或默认样式'}</small>
+          <small>{selection.mixed.size ? '所选目标的值不同' : selection.local.size ? '圆点表示本层覆写' : '沿用上层或默认样式'}</small>
         </div>
         {visibleCommon.map(renderGroup)}
       </section>}

@@ -683,6 +683,7 @@ describe('基础样式检查器', () => {
     expect(partlyOff.mixedModes.has('unsung.shadow')).toBe(true);
     expect(partlyOff.leafSamples.get('unsung.shadow.blurRadiusPx')).toBe(12);
     const groups = groupsForTarget('line');
+    expect(groupSummary(groups.find(g => g.id === 'ruby')!, selection)).toEqual({ text: '跟随歌词注音', count: 0 });
     expect(groupSummary(groups.find(g => g.id === 'shadow')!, selection)).toEqual({ text: '混合', count: 2 });
     expect(groupSummary(groups.find(g => g.id === 'fill')!, selection)).toEqual({ text: '未唱 #ffffff · 已唱 #ff0000', count: 0 });
   });

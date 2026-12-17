@@ -1,80 +1,83 @@
 // @vitest-environment happy-dom
-import { act } from 'react';
+import { act, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LineList } from '../../src/editor/lyrics/LineList';
-import type { PerformerMarkers } from '../../src/editor/model/performers';
-import { LINES } from '../support/appearance';
+import { LyricsStageCanvas } from '../../src/editor/lyrics/LyricsStageCanvas';
+import { indexLyrics, tokenKey, type EditTokenSelection } from '../../src/editor/lyrics/edit-selection';
+import { buildPerformerMarkers } from '../../src/editor/model/performers';
+import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
 
-vi.mock('../../src/editor/ui/collections', async () => {
-  const { createElement } = await import('react');
-  return {
-    List: (props: any) => createElement('div', { className: 'list' }, props.items.map((item: { id: string }) =>
-      createElement('div', {
-        className: `row ${props.rowClassName(item)}`,
-        'data-selected': props.selectedKeys.includes(item.id) ? '' : undefined,
-        key: item.id,
-      }, props.children(item, { isSelected: props.selectedKeys.includes(item.id), isFocusVisible: false })))),
-  };
-});
-
-let cleanup: (() => void) | undefined;
+const lines = ['风吹', '天晴', '', '花开'].map((text, i) => ({
+  id: String(i), branchId: 'main', text, ruby: [],
+  tokens: [...text].map((text, j) => ({ id: String(j), text, lineId: String(i) })),
+}));
+const index = indexLyrics(lines);
+const dispose: (() => void)[] = [];
 afterEach(() => {
-  cleanup?.();
-  cleanup = undefined;
+  dispose.splice(0).forEach(fn => fn());
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
-function pointer(type: string, x: number, y: number) {
-  const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
-  Object.defineProperty(event, 'pointerId', { value: 1 });
-  Object.defineProperty(event, 'pointerType', { value: 'mouse' });
-  return event;
+async function mount(mode: 'edit' | 'timing') {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  dispose.push(() => { act(() => root.unmount()); host.remove(); });
+  const state = { lines, branchId: 'main', linesByBranch: { main: lines }, selection: { lineId: '0' } } as unknown as EditorState;
+  const session = { state, supportsCommand: () => true } as unknown as EditorSession;
+  const mark = vi.fn();
+  const selectTokens = vi.fn<(selection: EditTokenSelection | null) => void>();
+  const noop = () => {};
+  await act(async () => root.render(<LyricsStageCanvas state={state} session={session} marked={new Set()} mark={mark}
+    index={index} editTokens={null} setEditTokens={selectTokens} performerMarkers={buildPerformerMarkers(undefined, lines, [])}
+    mode={mode} audio={null} scrollMode="free" stageFontSize={42} openBeat={null} onSelect={noop} tokenMenuOpen={false}
+    onTokenMenuOpenChange={noop} inlineEditingLineId={null} onInlineEditLine={noop} onOpenRubyPopover={noop}
+    onResplitLine={noop} onClearLineTiming={noop} openPerformers={noop} stageRootRef={createRef()} />));
+  selectTokens.mockClear();
+  const hit = vi.spyOn(document, 'elementFromPoint');
+  const drag = async (selector: string) => {
+    const cells = host.querySelectorAll(selector);
+    hit.mockReturnValue(cells[1]!);
+    const pointer = (type: string, x: number) => new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: x, pointerType: 'mouse' });
+    await act(async () => {
+      cells[cells.length - 1]!.dispatchEvent(pointer('pointerdown', 80));
+      window.dispatchEvent(pointer('pointermove', 10));
+      window.dispatchEvent(pointer('pointerup', 10));
+    });
+  };
+  return { host, mark, selectTokens, drag };
 }
 
-describe('歌词行拖动选择', () => {
-  it('从首行拖到第三行时生成连续行选区', async () => {
-    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    const container = document.body.appendChild(document.createElement('div'));
-    const root = createRoot(container);
-    const onMark = vi.fn();
-    const markers: PerformerMarkers = { lines: new Map(), tokenColors: new Map(), lineColors: new Map() };
-    await act(async () => {
-      root.render(<LineList lines={LINES} marked={new Set()} multi={false} dragSelect performerMarkers={markers}
-        onSelect={vi.fn()} onMark={onMark} />);
-    });
-    cleanup = () => { act(() => root.unmount()); container.remove(); };
-
-    const list = container.querySelector<HTMLElement>('.line-list')!;
-    const viewport = container.querySelector<HTMLElement>('.list')!;
-    const first = container.querySelector<HTMLElement>('[data-line-id="l1"] .ll-text')!;
-    const third = container.querySelector<HTMLElement>('[data-line-id="l3"]')!;
-    vi.spyOn(document, 'elementFromPoint').mockReturnValue(third);
-    vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 200, left: 0, right: 300, width: 300, height: 200, x: 0, y: 0, toJSON() {} });
-    Object.defineProperty(list, 'setPointerCapture', { value: vi.fn() });
-    Object.defineProperty(list, 'hasPointerCapture', { value: () => false });
-
-    await act(async () => { first.dispatchEvent(pointer('pointerdown', 20, 10)); });
-    await act(async () => { list.dispatchEvent(pointer('pointermove', 20, 90)); });
-    expect([...onMark.mock.lastCall?.[0] as ReadonlySet<string>]).toEqual(['l1', 'l2', 'l3']);
-    await act(async () => { list.dispatchEvent(pointer('pointerup', 20, 90)); });
+describe('歌词编辑列表', () => {
+  it('反向跨行拖词元，跳过空行，同名词元按行区分', async () => {
+    const { drag, host, mark, selectTokens } = await mount('edit');
+    expect(host.querySelector('.stage-line.is-selected')).toBeNull();
+    await drag('.stage-tok');
+    const selected = selectTokens.mock.lastCall![0]!;
+    expect(index.scope(selected.ids, 'main').targets).toEqual([
+      ['0', '1'], ['1', '0'], ['1', '1'], ['3', '0'], ['3', '1'],
+    ].map(([lineId, tokenId]) => ({ kind: 'token', branchId: 'main', lineId, tokenId })));
+    expect(mark).not.toHaveBeenCalled();
   });
-
-  it('编辑模式隐藏当前行突出状态，但保留行选择操作', async () => {
-    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    const container = document.body.appendChild(document.createElement('div'));
-    const root = createRoot(container);
-    const onMark = vi.fn();
-    const markers: PerformerMarkers = { lines: new Map(), tokenColors: new Map(), lineColors: new Map() };
-    await act(async () => {
-      root.render(<LineList lines={LINES} selectedLineId="l1" marked={new Set()} multi={false}
-        dragSelect highlightCurrentLine={false} performerMarkers={markers} onSelect={vi.fn()} onMark={onMark} />);
-    });
-    cleanup = () => { act(() => root.unmount()); container.remove(); };
-
-    const row = container.querySelector('[data-line-id="l1"]')?.closest('.row');
-    expect(row?.classList.contains('editing')).toBe(false);
-    expect(row?.hasAttribute('data-selected')).toBe(false);
-    expect(container.querySelector('[data-line-id="l2"] .ll-text')).toBeTruthy();
+  it('拖行号整行选择，包括空行', async () => {
+    const { drag, mark, selectTokens } = await mount('edit');
+    await drag('.slg-num');
+    expect(mark).toHaveBeenCalledWith(new Set(['1', '2', '3']));
+    expect(selectTokens).toHaveBeenCalledWith(null);
+  });
+  it('打轴模式保持当前行和单击行为', async () => {
+    const { drag, host, mark, selectTokens } = await mount('timing');
+    expect(host.querySelector('.stage-line.is-selected')).toBeTruthy();
+    await drag('.stage-tok');
+    await drag('.slg-num');
+    expect(mark).not.toHaveBeenCalled();
+    expect(selectTokens).not.toHaveBeenCalled();
+  });
+  it('Shift 缩短范围时保留额外加选项', () => {
+    const base = new Set([tokenKey('3', '1')]);
+    const start = tokenKey('0', '0');
+    expect(index.tokenRange(start, tokenKey('1', '1'), base).size).toBe(5);
+    expect(index.tokenRange(start, start, base)).toEqual(new Set([...base, start]));
   });
 });

@@ -135,25 +135,9 @@
 .ll-performer:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .ll-performer > span:not(.performer-dots) { font-size: 16px; line-height: 1; }
 .bulk-bar { flex-wrap: wrap; }
-.bulk-performer-picks {
-  display: flex;
-  flex: 0 1 auto;
-  gap: 2px;
-  max-width: min(48vw, 520px);
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-.bulk-performer-pick {
-  flex: none;
-  gap: 6px;
-}
-.bulk-performer-pick i {
-  width: 10px;
-  height: 10px;
-  border: 1px solid var(--outline-variant);
-  border-radius: 50%;
-}
+.editing-list .bulk-bar { background: var(--surface-low); color: var(--on-surface-variant); }
+.editing-list .bulk-bar .btn { padding-inline: 6px; }
+.editing-list .bulk-count { white-space: nowrap; }
 .ll-check {
   justify-self: end;
   margin-top: 2px;

@@ -16,15 +16,13 @@ import { ImportLyricsDialog, PasteLyricsDialog, type ImportedReport } from './Ad
 import { ImportReportDialog } from './ImportReportDialog';
 import { lineActionItems, type LineAction, type LineActions } from './line-actions';
 import { linePerformerScope, type PerformerMarkers } from '../model/performers';
-import { formatColor } from '../model/settings';
-import { assignPerformers, type OpenPerformerEntry } from './PerformersPopover';
-import type { LyricsWorkMode } from './timing-keymap';
+import type { OpenPerformerEntry } from './PerformersPopover';
 import { LineList, statusCounts, type LineNote } from './LineList';
 import type { TemplateLibraryStore } from '../library/template-library-store';
 import { MetadataCreatorDialog } from './MetadataCreatorDialog';
 import { ResplitBranchDialog } from './ResplitDialogs';
 import { SourcesSheet } from './SourcesSheet';
-import { lineHasAnyTiming } from './timing-keymap';
+import { lineHasAnyTiming, type LyricsWorkMode } from './timing-keymap';
 import './lyrics.css';
 
 const SHOW_TRANSLATIONS_KEY = 'mako.editor.showTranslationsInLineList';
@@ -104,17 +102,9 @@ export function LinePane(props: {
   const canAddLine = session.supportsCommand('lyrics.addLine');
   const counts = useMemo(() => statusCounts(state.lines), [state.lines]);
   const bulk = multi || marked.size > 1;
-  const assignToPerformer = (performerId: string, name: string) => {
-    const targets = state.lines.filter(line => marked.has(line.id)).map(line => ({
-      kind: 'line' as const, branchId: line.branchId, lineId: line.id,
-    }));
-    if (!targets.length) return;
-    void assignPerformers(session, { type: 'lyrics.setPerformers', targets, mode: 'set', performerIds: [performerId] },
-      `已将 ${targets.length} 行分配给「${name}」`, props.onUndo);
-  };
-
+  const editing = props.mode === 'edit';
   return (
-    <aside className="line-pane">
+    <aside className={editing ? "line-pane editing-list" : "line-pane"}>
       <header className="lp-head">
         <MenuTrigger>
           <AriaButton className="srcpick" aria-label={`歌词来源：${branch?.name ?? '主歌词'}`} isDisabled={!state.branches}>
@@ -202,26 +192,12 @@ export function LinePane(props: {
         </MenuTrigger>
       </header>
 
-      {bulk && (
+      {(bulk || editing) && (
         <div className="bulk-bar" role="toolbar" aria-label="多选操作">
-          <span className="bulk-count">{removing ?? `已选 ${marked.size} 行`}</span>
+          <span className="bulk-count">{removing ?? (editing && !multi && !marked.size ? '拖动选择多行' : `已选 ${marked.size} 行`)}</span>
           <span className="spacer" />
-          {props.mode === 'edit' && marked.size > 0 && state.performers.length > 0 && (
-            <div className="bulk-performer-picks" role="group" aria-label="给所选歌词行分配演唱者">
-              {state.performers.map(person => (
-                <Button key={person.id} variant="text" size="sm" className="bulk-performer-pick"
-                  aria-label={`分配给${person.name}`}
-                  isDisabled={!!removing || !session.supportsCommand('lyrics.setPerformers')}
-                  onPress={() => assignToPerformer(person.id, person.name)}>
-                  <i aria-hidden style={{ backgroundColor: formatColor(person.color) }} />{person.name}
-                </Button>
-              ))}
-            </div>
-          )}
-          <Button variant="text" size="sm" isDisabled={!session.supports('project-sessions.performers.read')}
-            onPress={e => props.openPerformers({ anchor: e.target, scope: linePerformerScope(state.branchId, [...marked]) })}>
-            {state.performers.length ? '管理演唱者…' : '添加演唱者…'}
-          </Button>
+          {props.mode !== 'edit' && <Button variant="text" size="sm" isDisabled={!marked.size || !session.supportsCommand('lyrics.setPerformers')}
+            onPress={e => props.openPerformers({ anchor: e.target, scope: linePerformerScope(state.branchId, [...marked]) })}>演唱者</Button>}
           {multi && (
             <Button variant="text" size="sm" isDisabled={!!removing} onPress={() => setMarked(new Set(state.lines.map((l) => l.id)))}>
               全选
@@ -263,7 +239,7 @@ export function LinePane(props: {
           onMark={setMarked}
           onAssignPerformers={(line, index, anchor) => props.openPerformers({
             anchor,
-            scope: linePerformerScope(line.branchId, [line.id], `第 ${index + 1} 行`),
+            scope: marked.has(line.id) && marked.size > 1 ? linePerformerScope(line.branchId, [...marked]) : linePerformerScope(line.branchId, [line.id], `第 ${index + 1} 行`),
           })}
           onContextMenu={(lineId, at, anchor) => {
             // 右键多选里的行时保留多选（菜单仍只作用于这一行）；否则先选中它

@@ -3,7 +3,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PerformersPopover } from '../../src/editor/lyrics/PerformersPopover';
+import { PerformersPopover, PerformerStrip } from '../../src/editor/lyrics/PerformersPopover';
 import type { EditorLine } from '../../src/editor/model/lyrics';
 import type { PerformerScope } from '../../src/editor/model/performers';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
@@ -75,7 +75,8 @@ async function openRosterManager(dialog: HTMLElement) {
   await click(summary!);
 }
 
-async function openPopover({ roster = performers, scopes = [lineScope], lyrics = lines }: {
+async function openPopover({ roster = performers, scopes = [lineScope], lyrics = lines, strip = false }: {
+  strip?: boolean;
   roster?: readonly PerformerDto[];
   scopes?: readonly PerformerScope[];
   lyrics?: EditorLine[];
@@ -102,9 +103,11 @@ async function openPopover({ roster = performers, scopes = [lineScope], lyrics =
   const root = createRoot(container);
   mounted = { root, container };
   await act(async () => {
-    root.render(<PerformersPopover state={state} session={session as unknown as EditorSession} scopes={scopes}
+    root.render(strip ? <PerformerStrip state={state} session={session as unknown as EditorSession}
+      scopes={scopes} onUndo={vi.fn()} /> : <PerformersPopover state={state} session={session as unknown as EditorSession} scopes={scopes}
       entry={null} closeEntry={vi.fn()} onUndo={vi.fn()} />);
   });
+  if (strip) return { dialog: container, state, command };
   await click(button(container, `演唱者 ${roster.length}`));
   const dialog = document.querySelector<HTMLElement>('.performer-dialog[role="dialog"]');
   expect(dialog).not.toBeNull();
@@ -220,5 +223,31 @@ describe('歌词页演唱者弹窗', () => {
       await click(button(dialog, '设为无演唱者'));
     }
     expect(command.mock.calls).toEqual(scopes.map(scope => [{ type: 'lyrics.setPerformers', mode: 'clear', targets: scope.targets }]));
+  });
+});
+
+describe('常驻演唱者分色条', () => {
+  it('对混合选区直接独唱、合唱添加和移除，一次点击一条命令', async () => {
+    const lyrics = lines.map((line, i) => ({ ...line, performerIds: i ? ['p1'] : ['p1', 'p2'] }));
+    const { dialog, command } = await openPopover({ lyrics, scopes: [lineSelectionScope], strip: true });
+    const [lead, harmony] = dialog.querySelectorAll<HTMLButtonElement>('.performer-choices button');
+    expect(harmony!.getAttribute('aria-pressed')).toBe('mixed');
+    await click(harmony!);
+    await click(button(dialog, '合唱'));
+    await click(harmony!);
+    await click(lead!);
+    await click(button(dialog, '恢复继承'));
+    await click(button(dialog, '无演唱者'));
+    expect(command.mock.calls.map(([command]) => command)).toEqual([
+      { mode: 'set', performerIds: ['p2'] }, { mode: 'add', performerIds: ['p2'] },
+      { mode: 'remove', performerIds: ['p1'] }, { mode: 'inherit' }, { mode: 'clear' },
+    ].map(action => ({ ...action, type: 'lyrics.setPerformers', targets: lineSelectionScope.targets })));
+  });
+  it('没有选区时不直接修改来源默认分配', async () => {
+    const { dialog, command } = await openPopover({ scopes: [branchScope], strip: true });
+    const lead = dialog.querySelector<HTMLButtonElement>('.performer-choices button')!;
+    expect(lead.disabled).toBe(true);
+    await click(lead);
+    expect(command).not.toHaveBeenCalled();
   });
 });

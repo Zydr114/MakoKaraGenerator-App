@@ -39,16 +39,16 @@ interface PanelProps {
   onUndo: () => void;
 }
 
-export function PerformersPopover(props: PanelProps & { entry: PerformerEntry | null; closeEntry: () => void }) {
+export function PerformersPopover(props: PanelProps & { hideTrigger?: boolean; entry: PerformerEntry | null; closeEntry: () => void }) {
   const { state, entry } = props;
   const placement = { className: 'performer-popover', offset: 6, placement: 'bottom start' as const, containerPadding: 12 };
   return <>
-    <DialogTrigger>
+    {!props.hideTrigger && <DialogTrigger>
       <Button variant="ghost" size="sm" isDisabled={!props.session.supports('project-sessions.performers.read')}>
         <PerformerDots people={state.performers} />演唱者 <span className="tnum">{state.performers.length}</span>
       </Button>
       <Popover {...placement}><PerformerAssignContent {...props} /></Popover>
-    </DialogTrigger>
+    </DialogTrigger>}
     {entry && <Popover {...placement} isOpen triggerRef={{ current: entry.anchor }}
       onOpenChange={open => { if (!open) props.closeEntry(); }}>
       <PerformerAssignContent {...props} scopes={[entry.scope]} />
@@ -64,11 +64,11 @@ export function PerformerAssignContent(props: PanelProps) {
       <Heading slot="title">演唱者</Heading>
       <Segmented label="分配范围" size="sm" value={scope.value} options={props.scopes} onChange={setRequested} />
     </header>
-    <RosterAssignment {...props} scope={scope} />
+    <RosterAssignment key={scope.value} {...props} scope={scope} />
   </AriaDialog>;
 }
 
-function RosterAssignment({ session, state, scope, onUndo }: PanelProps & { scope: PerformerScope }) {
+function RosterAssignment({ session, state, scope, onUndo, manage = false }: PanelProps & { scope: PerformerScope; manage?: boolean }) {
   const { performers } = state;
   const footer = useRef<HTMLElement>(null);
   // A pending command can disable the focused button. Keep Escape and Tab in this dialog.
@@ -110,7 +110,7 @@ function RosterAssignment({ session, state, scope, onUndo }: PanelProps & { scop
   };
   const status = { inherit: '继承', clear: '显式无演唱者', set: '已分配', mixed: '混合分配' } as const;
   return <>
-    <section className="performer-roster" aria-label="演唱者名册">
+    {!manage && <section className="performer-roster" aria-label="演唱者名册">
       <div className="performer-assignment-status">
         <Tag>{summary.kind ? status[summary.kind] : '未分配'}</Tag>
         {selected.length > 0 && <span>已选 {selected.length} 位</span>}
@@ -129,9 +129,9 @@ function RosterAssignment({ session, state, scope, onUndo }: PanelProps & { scop
           <span className="performer-name">{p.name}</span>
         </div>;
       })}
-    </section>
-    <details className="performer-manager" open={!performers.length}>
-      <summary>管理演唱者</summary>
+    </section>}
+    <details className="performer-manager" open={manage || !performers.length}>
+      <summary hidden={manage}>管理演唱者</summary>
       <section className="performer-manager-list" aria-label="演唱者名册管理">
         {performers.map((p, i) => {
           const updateDisabled = busy || !session.supportsCommand('performers.update');
@@ -161,10 +161,70 @@ function RosterAssignment({ session, state, scope, onUndo }: PanelProps & { scop
         <Button variant="tonal" size="sm" icon="add" isDisabled={!canAdd || !name.trim() || name.trim().length > 64} onPress={() => void add()}>添加</Button>
       </div>
     </details>
-    <footer ref={footer}>
+    {!manage && <footer ref={footer}>
       <Button variant="text" size="sm" isDisabled={!canAssign} onPress={() => void assign({ mode: 'inherit' })}>{scope.value === 'branch' ? '清除分支默认' : '恢复继承'}</Button>
       <Button variant="text" size="sm" isDisabled={!canAssign} onPress={() => void assign({ mode: 'clear' })}>设为无演唱者</Button>
       <Button variant="filled" size="sm" isDisabled={!canAssign || !selected.length || (!draft && performers.some(p => summary.indeterminate(p.id)))} onPress={() => void assign({ mode: 'set', performerIds: selected })}>应用分配</Button>
-    </footer>
+    </footer>}
   </>;
+}
+
+/** Keep the active selection visible while working down a song. */
+export function PerformerStrip(props: PanelProps) {
+  const { state, session, scopes, onUndo } = props;
+  const scope = scopes[0]!;
+  const [chorus, setChorus] = useState(false);
+  const branch = state.branches?.find(b => b.id === state.branchId);
+  const summary = useMemo(() => summarizePerformerAssignment(scope.targets, branch, state.lines), [scope, branch, state.lines]);
+  const disabled = state.summary.isReadOnly || state.syncing || state.pendingCommands > 0 ||
+    !session.supportsCommand('lyrics.setPerformers') || !summary.count || summary.count !== scope.targets.length || scope.value === 'branch';
+  const status = scope.value === 'branch' ? '选择歌词' :
+    ({ inherit: '继承', set: '已分配', clear: '无演唱者', mixed: '混合' } as const)[summary.kind ?? 'inherit'];
+  return <div className="performer-strip" role="group" aria-label="演唱者分色">
+    <span className="performer-target" role="status">
+      <strong>{scope.value === 'branch' ? '演唱者' : scope.label}</strong>
+      <small>{status}</small>
+    </span>
+    {state.performers.length ? <>
+      <Segmented label="演唱方式" size="sm" value={chorus ? 'chorus' : 'solo'}
+        options={[{ value: 'solo', label: '独唱' }, { value: 'chorus', label: '合唱' }]}
+        onChange={next => setChorus(next === 'chorus')} />
+      <div className="performer-choices">
+        {state.performers.map((person, i) => {
+          const checked = summary.checked(person.id);
+          const partial = summary.indeterminate(person.id);
+          const mode = !chorus ? 'set' : checked ? 'remove' : 'add';
+          const action = !chorus ? '只分配给' : checked ? '移除' : '加入';
+          return <button type="button" key={person.id} disabled={disabled} aria-pressed={partial ? 'mixed' : checked}
+            title={action + person.name + (partial ? '（部分选中）' : '')}
+            onClick={() => void assignPerformers(session, { type: 'lyrics.setPerformers', targets: scope.targets, mode, performerIds: [person.id] },
+              scope.label + ' · ' + action + person.name, onUndo)}>
+            <i style={{ background: formatColor(person.color) }} />
+            <span>{person.name}</span>{i < 9 && !chorus && <kbd>{i + 1}</kbd>}
+          </button>;
+        })}
+      </div>
+    </> : <span className="performer-empty">添加演唱者后，选择歌词即可分色</span>}
+    <Button variant="text" size="sm" isDisabled={disabled} onPress={() => void assignPerformers(session,
+      { type: 'lyrics.setPerformers', targets: scope.targets, mode: 'inherit' }, scope.label + '已恢复继承', onUndo)}>恢复继承</Button>
+    <Button variant="text" size="sm" isDisabled={disabled} onPress={() => void assignPerformers(session,
+      { type: 'lyrics.setPerformers', targets: scope.targets, mode: 'clear' }, scope.label + '已设为无演唱者', onUndo)}>无演唱者</Button>
+    <DialogTrigger>
+      <Button size="sm" variant="tonal" icon={state.performers.length ? 'tune' : 'add'}>
+        {state.performers.length ? '管理演唱者' : '添加演唱者'}
+      </Button>
+      <Popover className="performer-popover" offset={6} placement="bottom end" containerPadding={12}>
+        <AriaDialog aria-label="管理演唱者" className="performer-dialog">
+          <Heading slot="title">管理演唱者</Heading>
+          <RosterAssignment {...props} scope={scope} manage />
+        </AriaDialog>
+      </Popover>
+    </DialogTrigger>
+    <DialogTrigger>
+      <Button variant="ghost" size="sm" aria-label="更多分配范围" icon="more_horiz" />
+      <Popover className="performer-popover" offset={6} placement="bottom end" containerPadding={12}>
+        <PerformerAssignContent {...props} />
+      </Popover>
+    </DialogTrigger>
+  </div>;
 }

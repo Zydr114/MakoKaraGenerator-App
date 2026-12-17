@@ -1094,7 +1094,7 @@ function useLyricsKeymap(options: {
       event.stopPropagation();
       const common = { type: 'lyrics.setPerformers' as const, targets: scope.targets };
       if (person) void assignPerformers(session, { ...common, mode: intent.toggle ? 'toggle' : 'set', performerIds: [person.id] },
-        `${scope.label} · ${intent.toggle ? '切换合唱' : '分配给'}「${person.name}」`, onUndo);
+        `${scope.label} · ${intent.toggle ? '切换成员' : '分配给'}「${person.name}」`, onUndo);
       else void assignPerformers(session, { ...common, mode: 'inherit' }, `${scope.label}已恢复继承`, onUndo);
     };
 

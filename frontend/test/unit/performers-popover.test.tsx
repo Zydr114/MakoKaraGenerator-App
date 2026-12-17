@@ -227,19 +227,21 @@ describe('歌词页演唱者弹窗', () => {
 });
 
 describe('常驻演唱者分色条', () => {
-  it('对混合选区直接独唱、合唱添加和移除，一次点击一条命令', async () => {
+  it('无需切换模式，点击未选或部分选中者补齐，点击全选者移除', async () => {
     const lyrics = lines.map((line, i) => ({ ...line, performerIds: i ? ['p1'] : ['p1', 'p2'] }));
     const { dialog, command } = await openPopover({ lyrics, scopes: [lineSelectionScope], strip: true });
-    const [lead, harmony] = dialog.querySelectorAll<HTMLButtonElement>('.performer-choices button');
+    const [lead, harmony, backing] = dialog.querySelectorAll<HTMLButtonElement>('.performer-choices button');
     expect(harmony!.getAttribute('aria-pressed')).toBe('mixed');
-    await click(harmony!);
-    await click(button(dialog, '合唱'));
+    expect(dialog.textContent).not.toMatch(/独唱|合唱/);
+    expect(dialog.querySelector('.performer-actions + .performer-choices')).toBeTruthy();
+    expect(dialog.querySelector('.performer-actions')?.textContent).toContain('管理演唱者');
+    await click(backing!);
     await click(harmony!);
     await click(lead!);
     await click(button(dialog, '恢复继承'));
     await click(button(dialog, '无演唱者'));
     expect(command.mock.calls.map(([command]) => command)).toEqual([
-      { mode: 'set', performerIds: ['p2'] }, { mode: 'add', performerIds: ['p2'] },
+      { mode: 'add', performerIds: ['p3'] }, { mode: 'add', performerIds: ['p2'] },
       { mode: 'remove', performerIds: ['p1'] }, { mode: 'inherit' }, { mode: 'clear' },
     ].map(action => ({ ...action, type: 'lyrics.setPerformers', targets: lineSelectionScope.targets })));
   });

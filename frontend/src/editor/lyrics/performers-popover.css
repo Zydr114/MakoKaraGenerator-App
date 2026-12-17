@@ -60,7 +60,15 @@
 }
 .performer-target { display: grid; min-width: 86px; gap: 2px; }
 .performer-target small, .performer-empty { color: var(--on-surface-variant); }
-.performer-choices, .performer-empty { flex: 1 1 160px; }
+.performer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding-inline-end: 8px;
+  border-inline-end: 1px solid var(--outline-variant);
+}
+.performer-choices, .performer-empty { flex: 1 1 160px; min-width: 0; }
 .performer-choices {
   display: flex;
   gap: 6px;

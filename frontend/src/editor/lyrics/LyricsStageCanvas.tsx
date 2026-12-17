@@ -912,8 +912,8 @@ export function LyricsStageCanvas(props: {
       {multiple ? (
         <footer className="stage-footer" aria-label="选区快捷键">
           <div className="sf-hints">
-            <span><kbd>1–9</kbd> 独唱</span>
-            <span><kbd>Shift</kbd> + <kbd>1–9</kbd> 切换合唱</span>
+            <span><kbd>1–9</kbd> 替换分配</span>
+            <span><kbd>Shift</kbd> + <kbd>1–9</kbd> 切换成员</span>
             <span><kbd>0</kbd> 恢复继承</span>
             <span><kbd>Esc</kbd> 取消多选</span>
           </div>

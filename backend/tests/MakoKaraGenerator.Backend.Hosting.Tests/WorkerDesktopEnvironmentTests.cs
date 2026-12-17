@@ -18,6 +18,31 @@ public sealed class WorkerDesktopEnvironmentTests
     }
 
     [Fact]
+    public void WorkerMediaToolDirectoriesArePrependedToPath()
+    {
+        var start = new ProcessStartInfo();
+        string mediaTools = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "mako-media-tools"));
+        start.Environment["PATH"] = string.Join(Path.PathSeparator, "existing-tools", mediaTools);
+        start.Environment["MAKO_BACKEND_FFMPEG_PATH"] = Path.Combine(mediaTools, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
+        start.Environment["MAKO_BACKEND_FFPROBE_PATH"] = Path.Combine(mediaTools, OperatingSystem.IsWindows() ? "ffprobe.exe" : "ffprobe");
+
+        WorkerProcessProxy.AddConfiguredMediaToolsToPath(start);
+
+        Assert.Equal(new[] { mediaTools, "existing-tools" }, start.Environment["PATH"]!.Split(Path.PathSeparator));
+    }
+
+    [Fact]
+    public void WorkerMediaToolDirectoriesAreNotAddedWhenPathsAreUnconfigured()
+    {
+        var start = new ProcessStartInfo();
+        start.Environment["PATH"] = "existing-tools";
+
+        WorkerProcessProxy.AddConfiguredMediaToolsToPath(start);
+
+        Assert.Equal("existing-tools", start.Environment["PATH"]);
+    }
+
+    [Fact]
     public void Worker设定64MiB的gen0预算_运维显式设置时沿用()
     {
         var start = new ProcessStartInfo();

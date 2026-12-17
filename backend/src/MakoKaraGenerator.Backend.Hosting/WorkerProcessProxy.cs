@@ -162,6 +162,7 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
             };
             RemoveDesktopCredentials(start);
             ApplyWorkerGcBudget(start);
+            AddConfiguredMediaToolsToPath(start);
             start.Environment.Remove("MAKO_BACKEND_GPU_PREVIEW");
             start.Environment.Remove("MAKO_BACKEND_GPU_PREVIEW_BENCHMARK");
             if (_options.EnableGpuPreview) start.Environment["MAKO_BACKEND_GPU_PREVIEW"] = "1";
@@ -284,6 +285,30 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
         foreach (string key in start.Environment.Keys.Where(key =>
                      key.StartsWith("MAKO_DESKTOP_", StringComparison.OrdinalIgnoreCase)).ToArray())
             start.Environment.Remove(key);
+    }
+
+    /// <summary>让 Worker 的裸 ffmpeg／ffprobe 命令解析到 Host 已配置的媒体工具。</summary>
+    internal static void AddConfiguredMediaToolsToPath(ProcessStartInfo start)
+    {
+        ArgumentNullException.ThrowIfNull(start);
+        StringComparer comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        List<string> toolDirectories = [];
+        foreach (string variable in (string[])["MAKO_BACKEND_FFMPEG_PATH", "MAKO_BACKEND_FFPROBE_PATH"])
+        {
+            if (!start.Environment.TryGetValue(variable, out string? executable) || string.IsNullOrWhiteSpace(executable)
+                || !Path.IsPathFullyQualified(executable)) continue;
+            string? directory = Path.GetDirectoryName(executable);
+            if (!string.IsNullOrWhiteSpace(directory) && !toolDirectories.Contains(directory, comparer))
+                toolDirectories.Add(directory);
+        }
+        if (toolDirectories.Count == 0) return;
+
+        string pathKey = start.Environment.Keys.FirstOrDefault(key => string.Equals(key, "PATH",
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) ?? "PATH";
+        string currentPath = start.Environment.TryGetValue(pathKey, out string? value) ? value ?? string.Empty : string.Empty;
+        string[] existingDirectories = currentPath.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        IEnumerable<string> remainingDirectories = existingDirectories.Where(directory => !toolDirectories.Contains(directory, comparer));
+        start.Environment[pathKey] = string.Join(Path.PathSeparator, toolDirectories.Concat(remainingDirectories));
     }
 
     private (string Identity, int Count)? TryComputeScriptReferenceIdentity() =>

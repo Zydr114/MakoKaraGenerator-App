@@ -11,7 +11,7 @@ import type { TemplateLibraryStore } from '../library/template-library-store';
 import { LinePane } from '../lyrics/LinePane';
 import { assignPerformers, PerformerStrip, type PerformerEntry } from '../lyrics/PerformersPopover';
 import { buildPerformerMarkers, linePerformerScope, tokenPerformerScope, type PerformerScope } from '../model/performers';
-import { indexLyrics, type EditTokenSelection } from '../lyrics/edit-selection';
+import { allowsBulkKey, editRangeAnchor, indexLyrics, isBulkSelection, type EditTokenSelection } from '../lyrics/edit-selection';
 import { LyricsStageCanvas } from '../lyrics/LyricsStageCanvas';
 import { LyricsToolbar } from '../lyrics/LyricsToolbar';
 import { ResplitBranchDialog } from '../lyrics/ResplitDialogs';
@@ -223,7 +223,11 @@ export function Workspace(props: {
   const markLines = useCallback((ids: ReadonlySet<string>) => {
     setMarked(ids);
     setEditTokens(null);
-  }, []);
+    if (mode === 'edit' && ids.size) {
+      const cursor = session.state.selection;
+      if (!cursor || cursor.tokenId || !ids.has(cursor.lineId)) session.select(editRangeAnchor(ids, null, cursor));
+    }
+  }, [mode, session]);
   const performerScopes = useMemo(() => {
     const scopes: PerformerScope[] = [];
     if (marked.size) {
@@ -689,7 +693,8 @@ export function Workspace(props: {
   // Mode M1 global keyboard state machine.
   useLyricsKeymap({
     clearRange: () => markLines(new Set()),
-    hasRange: !!(editTokens || marked.size),
+    marked,
+    editTokens,
     performerScopes,
     feedback,
     session,
@@ -1006,7 +1011,7 @@ export function Workspace(props: {
                   if (next.has(selection.lineId)) next.delete(selection.lineId);
                   else next.add(selection.lineId);
                   markLines(next);
-                  if (next.size === 1) select({ lineId: [...next][0]! });
+                  if (mode !== 'edit' && next.size === 1) select({ lineId: [...next][0]! });
                 } else {
                   setMarked(new Set());
                   setEditTokens(null);
@@ -1053,9 +1058,10 @@ export function Workspace(props: {
  * - 编辑模式：L 翻转停顿 ○、Enter 断行、Shift+Enter 合行、Ctrl+Enter 行内改词、Alt+方向键微调帧；
  * - 通用：Q/W 调速、Z/X 快退/快进、F2 原地注音浮窗、[ / ] 拆合注音拍点。
  */
-function useLyricsKeymap(options: {
+export function useLyricsKeymap(options: {
   clearRange: () => void;
-  hasRange: boolean;
+  marked: ReadonlySet<string>;
+  editTokens: EditTokenSelection | null;
   performerScopes: readonly PerformerScope[];
   feedback: TapFeedback;
   session: EditorSession;
@@ -1116,11 +1122,16 @@ function useLyricsKeymap(options: {
         openRubyPopover,
         onInlineEditLine,
         onOpenStageMenu,
+        marked,
+        editTokens,
+        clearRange,
       } = latest.current;
 
-      if (!event.defaultPrevented && mode === 'edit' && latest.current.hasRange && event.key === 'Escape') {
+      const range = mode === 'edit' ? editRangeAnchor(marked, editTokens, session.state.selection) : undefined;
+      if (!event.defaultPrevented && range && event.key === 'Escape') {
         event.preventDefault();
-        latest.current.clearRange();
+        clearRange();
+        session.select(range);
         return;
       }
       const mod = event.ctrlKey || event.metaKey;
@@ -1149,6 +1160,10 @@ function useLyricsKeymap(options: {
       if (!intent) return;
 
       const { lines, selection } = session.state;
+      if (range && isBulkSelection(marked, editTokens) && !allowsBulkKey(intent)) {
+        event.preventDefault();
+        return;
+      }
 
       switch (intent.kind) {
         case 'assignPerformer': return; // Handled before grid-list typeahead.
@@ -1247,24 +1262,24 @@ function useLyricsKeymap(options: {
         }
 
         case 'prevLine':
-        case 'nextLine': {
-          event.preventDefault();
-          clearOpenBeat();
-          const delta = intent.kind === 'nextLine' ? 1 : -1;
-          const curIdx = selection ? lines.findIndex((l) => l.id === selection.lineId) : -1;
-          const nextLine = lines[curIdx < 0 ? 0 : curIdx + delta];
-          if (!nextLine) return;
-          session.select(firstBeatSelectionForLine(nextLine));
-          return;
-        }
-
+        case 'nextLine':
         case 'prevToken':
         case 'nextToken': {
           event.preventDefault();
           clearOpenBeat();
-          const delta = intent.kind === 'nextToken' ? 1 : -1;
-          const next = stepContentToken(lines, selection, delta);
-          if (next) session.select(next);
+          const anchor = range ?? selection;
+          const delta = intent.kind === 'nextLine' || intent.kind === 'nextToken' ? 1 : -1;
+          let next: Selection | undefined;
+          if (intent.kind === 'prevLine' || intent.kind === 'nextLine') {
+            const curIdx = anchor ? lines.findIndex(l => l.id === anchor.lineId) : -1;
+            const line = lines[curIdx < 0 ? 0 : curIdx + delta];
+            if (line) next = firstBeatSelectionForLine(line);
+          } else {
+            next = stepContentToken(lines, anchor, delta);
+          }
+          // 到达首尾也要退出多选，不能让隐藏的旧光标重新生效。
+          if (range) clearRange();
+          if (next || range) session.select(next ?? range);
           return;
         }
 

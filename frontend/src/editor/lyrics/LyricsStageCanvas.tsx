@@ -30,7 +30,7 @@ import { TextField } from '../ui/fields';
 import { Icon } from '../ui/Icon';
 import { ContextMenu, MenuItem, MenuSection, MenuSeparator } from '../ui/Menu';
 import { Tooltip } from '../ui/Tooltip';
-import { tokenKey, type EditTokenSelection, type indexLyrics } from './edit-selection';
+import { isBulkSelection, tokenKey, type EditTokenSelection, type indexLyrics } from './edit-selection';
 import { lineActionItems, type LineAction, type LineActions } from './line-actions';
 import { useLyricDrag } from './useLyricDrag';
 import { linePerformerScope, type PerformerMarkers } from '../model/performers';
@@ -704,7 +704,7 @@ export function LyricsStageCanvas(props: {
     }
   };
 
-  const multiple = mode === 'edit' && (marked.size > 0 || (editTokens?.ids.size ?? 0) > 1);
+  const multiple = mode === 'edit' && isBulkSelection(marked, editTokens);
   const single = selection?.tokens.length === 1 ? selection.tokens[0] : undefined;
   const canClearTimes = selection?.tokens.some(t => t.startUs !== undefined) && session.supportsCommand('lyrics.clearTokenTime');
   const canClearRuby = selection?.tokens.some(t => !!rubyOf(selection.line, t.id)) && session.supportsCommand('lyrics.setRubySegments');
@@ -909,7 +909,7 @@ export function LyricsStageCanvas(props: {
         }}>
           <MenuSection title={multiLine ? `已选 ${marked.size} 行` : `第 ${menuLineIndex + 1} 行`}>
             {!multiLine && mode === 'edit' && session.supportsCommand('lyrics.setLineText') && (
-              <MenuItem id="edit" icon="edit" shortcut="Ctrl+Enter">编辑本行歌词</MenuItem>
+              <MenuItem id="edit" icon="edit" shortcut={multiple ? '' : 'Ctrl+Enter'}>编辑本行歌词</MenuItem>
             )}
             {!multiLine && <MenuItem id="ruby" icon="translate" disabled={!rubyTarget}>从行首编辑注音…</MenuItem>}
             {mode === 'edit' && <MenuItem id="performers" icon="mic" disabled={!session.supportsCommand('lyrics.setPerformers')}>分配演唱者…</MenuItem>}
@@ -967,7 +967,7 @@ export function LyricsStageCanvas(props: {
               <MenuItem id="break" icon="call_split" shortcut={single ? 'Enter' : ''}>在选区前断行</MenuItem>
             )}
             {selectedLineIndex > 0 && session.supportsCommand('lyrics.mergeLines') && (
-              <MenuItem id="join" icon="merge" shortcut="Shift+Enter">与上行合并</MenuItem>
+              <MenuItem id="join" icon="merge" shortcut={multiple ? '' : 'Shift+Enter'}>与上行合并</MenuItem>
             )}
           </>}
           {(canClearTimes || canClearRuby) && <MenuSeparator />}
@@ -984,6 +984,7 @@ export function LyricsStageCanvas(props: {
             <span><kbd>1–9</kbd> 替换分配</span>
             <span><kbd>Shift</kbd> + <kbd>1–9</kbd> 切换成员</span>
             <span><kbd>0</kbd> 恢复继承</span>
+            <span><kbd>方向键</kbd> 退出多选并移动</span>
             <span><kbd>Esc</kbd> 取消多选</span>
           </div>
         </footer>

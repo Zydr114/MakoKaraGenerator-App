@@ -430,6 +430,7 @@ describe('外观效果参数', () => {
     });
     const view = await mount(store, () => <BasicStyleTab store={store} onOpenMaterial={() => {}} />);
     await vi.waitFor(() => expect(view.querySelector('.basic-group')).toBeTruthy());
+    await click(button(view, '高级样式'));
     // 展开“阴影”组
     const shadowHeading = [...view.querySelectorAll<HTMLButtonElement>('.basic-heading')].find(b => b.textContent?.includes('阴影'))!;
     await click(shadowHeading);
@@ -457,6 +458,7 @@ describe('外观效果参数', () => {
     store.setTargets(LINES.slice(0, 2).map(lineTarget));
     const view = await mount(store, () => <BasicStyleTab store={store} onOpenMaterial={() => {}} />);
     await vi.waitFor(() => expect(view.querySelector('.basic-group')).toBeTruthy());
+    await click(button(view, '高级样式'));
     const shadowHeading = [...view.querySelectorAll<HTMLButtonElement>('.basic-heading')].find(b => b.textContent?.includes('阴影'))!;
     await click(shadowHeading);
     expect(view.textContent).toContain('开关不一致');
@@ -465,5 +467,23 @@ describe('外观效果参数', () => {
     expect(view.querySelector('[data-property="unsung.shadow.distancePx"]')).toBeNull();
     // 采样器保留了第 2 句的完整阴影规格，供统一设为“开”时沿用
     expect(store.state.styles?.selection?.leafSamples.get('unsung.shadow')).toEqual(shadow);
+  });
+
+  it('默认显示常用样式，并把阴影、辉光与擦除收进可展开的高级样式', async () => {
+    const { store } = fakeSession({ supports: f => f.endsWith('style.read'), projects: {
+      resolvedStyle: async (_, rev) => resolvedResponse(STYLE, rev),
+      style: async (projectSessionId, target, projectRevision) => ({
+        projectSessionId, target, projectRevision, staticHierarchy: STYLE, baseline: STYLE, local: [],
+        hasPresetApplications: false, resolution: 'staticHierarchy', protocolVersion: '1',
+      }),
+    } });
+    const view = await mount(store, () => <BasicStyleTab store={store} onOpenMaterial={() => {}} />);
+    await vi.waitFor(() => expect(view.querySelector('.basic-category')).toBeTruthy());
+    expect(view.querySelector('[aria-label="常用样式"]')).toBeTruthy();
+    expect(view.querySelector('.basic-category-toggle')?.getAttribute('aria-expanded')).toBe('false');
+    expect([...view.querySelectorAll('.basic-group-title')].some(node => node.textContent === '阴影')).toBe(false);
+    await click(button(view, '高级样式'));
+    expect(view.querySelector('.basic-category-toggle')?.getAttribute('aria-expanded')).toBe('true');
+    expect([...view.querySelectorAll('.basic-group-title')].some(node => node.textContent === '阴影')).toBe(true);
   });
 });

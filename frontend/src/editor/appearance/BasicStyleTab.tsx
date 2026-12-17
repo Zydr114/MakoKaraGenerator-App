@@ -26,7 +26,8 @@ interface ControlParts {
 }
 type ValueEditor = (value: unknown, write: Writer) => ControlParts;
 
-const SECONDARY_TEXT: readonly Path[] = ['typography.letterSpacingPx', 'typography.fallbackFamilyNames'];
+const SECONDARY_TEXT: readonly Path[] = ['typography.fontWeight', 'typography.letterSpacingPx', 'typography.fallbackFamilyNames'];
+const ADVANCED = new Set(['shadow', 'glow', 'wipe']);
 const MODE_ROOTS: readonly Path[] = ['unsung.shadow', 'sung.shadow', 'unsung.glow', 'sung.glow', 'wipe.highlight'];
 const SHADOW_GRADIENT_OF: Partial<Record<Path, Path>> = {
   'unsung.shadow.color': 'unsung.shadow.gradient',
@@ -98,6 +99,7 @@ const SHORT_LABEL: Partial<Record<Path, string>> = {
 export function BasicStyleTab({ store, client = store.client, performers, onOpenMaterial }: { client?: MakoClient; performers?: readonly PerformerDto[] | undefined; store: AppearanceStore; onOpenMaterial: () => void }) {
   const [open, setOpen] = useState<readonly string[]>(['text', 'fill']);
   const [textMoreOpen, setTextMoreOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [onlyLocal, setOnlyLocal] = useState(false);
   const { styles, targets } = store.state;
   if (styles?.status === 'limited') return <Note className="appearance-pane-note">已选择 {targets.length} 个目标。请将选区缩小至 {STYLE_SELECTION_LIMIT} 个以内再编辑基础样式。</Note>;
@@ -105,7 +107,68 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
   if (!styles?.selection) return styles?.status === 'loading' ? <ProgressBar label="正在读取目标样式" /> : <Note className="appearance-pane-note">当前连接无法读取完整的目标样式。</Note>;
   const selection = styles.selection;
   const groups = groupsForTarget(targets[0]!.kind);
+  const commonGroups = groups.filter(g => !ADVANCED.has(g.id));
+  const advancedGroups = groups.filter(g => ADVANCED.has(g.id));
+  const advancedCount = advancedGroups.reduce((sum, group) => sum + groupSummary(group, selection).count, 0);
+  const visibleCommon = commonGroups.filter(group => !onlyLocal || groupSummary(group, selection).count);
+  const expandedAdvanced = onlyLocal || advancedOpen;
   const fieldsKey = styles.dataKey ?? styles.key;
+  const renderGroup = (g: typeof groups[number]) => {
+    const { text, count } = groupSummary(g, selection);
+    if (onlyLocal && !count) return null;
+    const swatches = styles.resolved?.hasExpressions ? expressionSwatches(g.id, styles.resolved) : [];
+    const expanded = open.includes(g.id);
+    return (
+      <section className={cls('basic-group', expanded && 'open')} key={g.id}>
+        <button
+          type="button"
+          className="basic-heading"
+          aria-expanded={expanded}
+          onClick={() => setOpen(old => old.includes(g.id) ? old.filter(id => id !== g.id) : [...old, g.id])}
+        >
+          <Icon name="chevron_right" className="chev" />
+          <span className="basic-group-title">{g.label}</span>
+          <span className="basic-group-summary">{swatches.some(s => s.expression) ? swatches.map((s, i) =>
+            <span key={i} className="basic-expression-swatch" title={s.title}><i style={{ background: s.background }} />{s.label} {s.expression}</span>)
+            : <>{swatches.map((s, i) => <span key={i} className="basic-expression-swatch" title={s.title}><i style={{ background: s.background }} /></span>)} {text}</>}</span>
+          {count > 0 && <span className="basic-count" aria-label={`${count} 项已覆写`}>{count}</span>}
+        </button>
+        {expanded && (
+          <div className="basic-fields" key={fieldsKey}>
+            {g.properties.filter(p => {
+              if (MERGED_SHADOW_GRADIENTS.includes(p)) return false;
+              const paired = SHADOW_GRADIENT_OF[p];
+              if (onlyLocal) return selection.local.has(p) || (paired !== undefined && selection.local.has(paired));
+              return !SECONDARY_TEXT.includes(p);
+            }).map(p => (
+              <PropertyField key={p} path={p} styles={styles} store={store} onOpenMaterial={onOpenMaterial} />
+            ))}
+            {g.id === 'text' && !onlyLocal && (
+              <div className="basic-subfold">
+                <button
+                  type="button"
+                  className={cls('basic-subfold-btn', textMoreOpen && 'open')}
+                  aria-expanded={textMoreOpen}
+                  onClick={() => setTextMoreOpen(v => !v)}
+                >
+                  <Icon name="chevron_right" className="chev" />
+                  <span>字重、字距与字体检查</span>
+                </button>
+                {textMoreOpen && (
+                  <div className="basic-subfold-body">
+                    {SECONDARY_TEXT.map(p => (
+                      <PropertyField key={p} path={p} styles={styles} store={store} onOpenMaterial={onOpenMaterial} />
+                    ))}
+                    {!g.properties.some(p => selection.mixed.has(p)) && <FontCheck typography={selection.first.typography} />}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  };
   return (
     <ExpressionFieldsProvider client={client} performers={performers}><div className="basic-style">
       <div className="basic-toolbar">
@@ -121,62 +184,26 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
         </Button>
       </div>
       {onlyLocal && !selection.local.size && <Note className="appearance-pane-note">本层没有已覆写的样式属性。</Note>}
-      {groups.map(g => {
-        const { text, count } = groupSummary(g, selection);
-        if (onlyLocal && !count) return null;
-        const swatches = styles.resolved?.hasExpressions ? expressionSwatches(g.id, styles.resolved) : [];
-        const expanded = open.includes(g.id);
-        return (
-          <section className={cls('basic-group', expanded && 'open')} key={g.id}>
-            <button
-              type="button"
-              className="basic-heading"
-              aria-expanded={expanded}
-              onClick={() => setOpen(old => old.includes(g.id) ? old.filter(id => id !== g.id) : [...old, g.id])}
-            >
-              <Icon name="chevron_right" className="chev" />
-              <span className="basic-group-title">{g.label}</span>
-              <span className="basic-group-summary">{swatches.some(s => s.expression) ? swatches.map((s, i) =>
-                <span key={i} className="basic-expression-swatch" title={s.title}><i style={{ background: s.background }} />{s.label} {s.expression}</span>)
-                : <>{swatches.map((s, i) => <span key={i} className="basic-expression-swatch" title={s.title}><i style={{ background: s.background }} /></span>)} {text}</>}</span>
-              {count > 0 && <span className="basic-count" aria-label={`${count} 项已覆写`}>{count}</span>}
-            </button>
-            {expanded && (
-              <div className="basic-fields" key={fieldsKey}>
-                {g.properties.filter(p => {
-                  if (MERGED_SHADOW_GRADIENTS.includes(p)) return false;
-                  const paired = SHADOW_GRADIENT_OF[p];
-                  if (onlyLocal) return selection.local.has(p) || (paired !== undefined && selection.local.has(paired));
-                  return !SECONDARY_TEXT.includes(p);
-                }).map(p => (
-                  <PropertyField key={p} path={p} styles={styles} store={store} onOpenMaterial={onOpenMaterial} />
-                ))}
-                {g.id === 'text' && !onlyLocal && (
-                  <div className="basic-subfold">
-                    <button
-                      type="button"
-                      className={cls('basic-subfold-btn', textMoreOpen && 'open')}
-                      aria-expanded={textMoreOpen}
-                      onClick={() => setTextMoreOpen(v => !v)}
-                    >
-                      <Icon name="chevron_right" className="chev" />
-                      <span>字距、回退字体与字体检查</span>
-                    </button>
-                    {textMoreOpen && (
-                      <div className="basic-subfold-body">
-                        {SECONDARY_TEXT.map(p => (
-                          <PropertyField key={p} path={p} styles={styles} store={store} onOpenMaterial={onOpenMaterial} />
-                        ))}
-                        {!g.properties.some(p => selection.mixed.has(p)) && <FontCheck typography={selection.first.typography} />}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
-        );
-      })}
+      {visibleCommon.length > 0 && <section className="basic-category" aria-label="常用样式">
+        <div className="basic-category-heading">
+          <span>常用样式</span>
+          <small>{selection.mixed.size ? '多项值不同' : selection.local.size ? '圆点表示本层覆写' : '沿用上层或默认样式'}</small>
+        </div>
+        {visibleCommon.map(renderGroup)}
+      </section>}
+      {(!onlyLocal || advancedCount > 0) && (
+        <section className={cls('basic-category', 'basic-advanced', expandedAdvanced && 'open')}>
+          {onlyLocal ? <div className="basic-category-heading">高级样式</div> :
+          <button type="button" className="basic-category-heading basic-category-toggle" aria-label="高级样式"
+            aria-expanded={expandedAdvanced} onClick={() => setAdvancedOpen(value => !value)}>
+            <Icon name="chevron_right" className="chev" />
+            <span>高级样式</span>
+            <small>阴影、辉光与擦除</small>
+            {advancedCount > 0 && <span className="basic-count" aria-label={`${advancedCount} 项已覆写`}>{advancedCount}</span>}
+          </button>}
+          {expandedAdvanced && <div className="basic-category-groups">{advancedGroups.map(renderGroup)}</div>}
+        </section>
+      )}
     </div></ExpressionFieldsProvider>
   );
 }
@@ -439,7 +466,7 @@ function PropertyField({ path, styles, store, onOpenMaterial }: {
 
   return (
     <div className={cls('basic-property', local && 'overridden', parent && 'is-leaf')} data-property={path}>
-      <span className="basic-label" title={fullLabel}>
+      <span className="basic-label" title={fullLabel + ' · ' + (mixed ? '所选目标的值不同' : local ? '本层有覆写' : '继承或默认值')}>
         {local && <i className="override-dot" aria-label="本层已覆写" />}
         <span>{displayLabel}</span>
       </span>

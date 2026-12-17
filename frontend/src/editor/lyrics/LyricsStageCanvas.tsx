@@ -480,11 +480,15 @@ export function LyricsStageCanvas(props: {
         drag.consumed.current = true;
       }
       let previous = row;
+      let anchorSelected = selectedLineId === anchor && !selectedTokenId;
       drag.start(event, viewport, hit => {
         const id = hit.closest<HTMLElement>('[data-stage-line]')?.dataset.stageLine;
         if (!id || previous === id) return;
         previous = id;
-        if (!extend && !additive && selectedLineId !== anchor) onSelect({ lineId: anchor });
+        if (!extend && !additive && !anchorSelected) {
+          onSelect({ lineId: anchor });
+          anchorSelected = true;
+        }
         apply(new Set([...base, ...index.lineRange(anchor, id)]));
       });
       return;
@@ -493,11 +497,15 @@ export function LyricsStageCanvas(props: {
     const cursor = selectedLineId && selectedTokenId && !marked.size ? tokenKey(selectedLineId, selectedTokenId) : undefined;
     const anchor = extend && cursor ? cursor : start;
     const base = additive ? editTokens?.ids ?? new Set(cursor ? [cursor] : []) : extend ? editTokens?.baseIds ?? new Set<string>() : new Set<string>();
+    let applied = cursor;
     const apply = (key: string, ids: Set<string>, baseIds: ReadonlySet<string>) => {
       const focus = index.tokens.get(key);
       if (marked.size) mark(new Set());
       onTokenMenuOpenChange(false);
-      if (focus && (focus.lineId !== selectedLineId || focus.tokenId !== selectedTokenId)) onSelect(focus);
+      if (focus && key !== applied) {
+        onSelect(focus);
+        applied = key;
+      }
       if (!focus) onSelect({ lineId: row });
       setEditTokens(focus ? { lineId: focus.lineId, focusId: focus.tokenId, ids, baseIds } : null);
     };
@@ -901,11 +909,20 @@ export function LyricsStageCanvas(props: {
       )}
 
       {/* Canvas footer: quick clear line timing + precision editor + live state & concise hints */}
-      <StageFooterBar
+      {multiple ? (
+        <footer className="stage-footer" aria-label="选区快捷键">
+          <div className="sf-hints">
+            <span><kbd>1–9</kbd> 独唱</span>
+            <span><kbd>Shift</kbd> + <kbd>1–9</kbd> 切换合唱</span>
+            <span><kbd>0</kbd> 恢复继承</span>
+            <span><kbd>Esc</kbd> 取消多选</span>
+          </div>
+        </footer>
+      ) : <StageFooterBar
         session={session}
         audio={audio}
         lines={state.lines}
-        line={multiple ? undefined : selectedLine}
+        line={selectedLine}
         tokenId={state.selection?.tokenId}
         segmentId={state.selection?.segmentId}
         openBeat={openBeat}
@@ -913,7 +930,7 @@ export function LyricsStageCanvas(props: {
         recoverBannerRef={recoverBannerRef}
         mode={mode}
         onClearLineTiming={onClearLineTiming}
-      />
+      />}
     </div>
   );
 }

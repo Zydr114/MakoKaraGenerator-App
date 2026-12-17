@@ -22,7 +22,12 @@ export function useLyricDrag(source: unknown, enabled: boolean, onDrag?: (draggi
       if (speed) viewport.scrollTop += y < rect.top + 30 ? -speed : speed;
       const px = Math.min(rect.right - 10, Math.max(rect.left + 4, x));
       const py = Math.min(rect.bottom - 8, Math.max(rect.top + 8, y));
-      const hit = document.elementFromPoint(px, py);
+      // Clamp to the content rather than the padded area beyond the first or last row.
+      let hit = document.elementFromPoint(px, py);
+      if (hit === viewport || hit?.classList.contains('stage-track')) {
+        const track = viewport.querySelector('.stage-track');
+        if (track) hit = y < rect.top + 30 ? track.firstElementChild : y > rect.bottom - 30 ? track.lastElementChild : null;
+      }
       if (hit && viewport.contains(hit)) extend(hit, px, py);
       if (viewport.scrollTop !== top) frame = requestAnimationFrame(sample);
     };

@@ -46,7 +46,7 @@ export const LineList = memo(function LineList(props: {
 
   // 选中的行不在视野里时滚过去（虚拟滚动时不在视野里的行没有渲染，按行高算位置）。
   useEffect(() => {
-    if (drag.active.current || props.highlightCurrentLine === false) return;
+    if (drag.active.current) return;
     const list = container.current?.querySelector<HTMLElement>('.list');
     const index = props.selectedLineId ? lines.findIndex((l) => l.id === props.selectedLineId) : -1;
     if (!list || index < 0) return;
@@ -54,8 +54,7 @@ export const LineList = memo(function LineList(props: {
     if (top < list.scrollTop) list.scrollTop = top;
     else if (top + ROW > list.scrollTop + list.clientHeight) list.scrollTop = top + ROW - list.clientHeight;
   }, [props.selectedLineId, props.highlightCurrentLine]);
-  const selectedKeys = multi || marked.size > 0 ? [...marked]
-    : props.highlightCurrentLine !== false && props.selectedLineId ? [props.selectedLineId] : [];
+  const selectedKeys = multi || marked.size > 0 ? [...marked] : props.selectedLineId ? [props.selectedLineId] : [];
   const change = (keys: Set<Key>) => {
     if (drag.active.current) return;
     const ids = [...keys].map(String);
@@ -96,7 +95,8 @@ export const LineList = memo(function LineList(props: {
   };
 
   return (
-    <div className={cls('line-list', multi && 'multi', props.dragSelect && 'drag-select')}
+    <div className={cls('line-list', multi && 'multi', props.dragSelect && 'drag-select',
+      props.highlightCurrentLine === false && !marked.size && 'no-current')}
       ref={container} onContextMenu={contextMenu}
       onPointerDownCapture={event => { drag.onPointerDownCapture(); beginSelection(event); }} onClickCapture={drag.onClickCapture}>
       <List

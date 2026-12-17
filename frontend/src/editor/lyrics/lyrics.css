@@ -874,3 +874,6 @@
 .paste-text textarea {
   font-family: var(--font-ja);
 }
+
+.line-list.no-current .row.line-row[data-selected] { background-color: transparent; color: var(--on-surface); }
+.line-list.no-current .row.line-row[data-selected] :is(.ll-n, .ll-sub) { color: var(--on-surface-variant); opacity: 1; }

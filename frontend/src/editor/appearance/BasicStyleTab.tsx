@@ -26,7 +26,10 @@ interface ControlParts {
 }
 type ValueEditor = (value: unknown, write: Writer) => ControlParts;
 
-const SECONDARY_TEXT: readonly Path[] = ['typography.fontWeight', 'typography.letterSpacingPx', 'typography.fallbackFamilyNames'];
+const TEXT_ORDER: readonly Path[] = [
+  'typography.fontFamilyName', 'typography.fontSizePx', 'typography.fontWeight', 'typography.letterSpacingPx',
+  'typography.isBold', 'typography.isItalic', 'typography.fallbackFamilyNames',
+];
 const ADVANCED = new Set(['shadow', 'glow', 'wipe']);
 const MODE_ROOTS: readonly Path[] = ['unsung.shadow', 'sung.shadow', 'unsung.glow', 'sung.glow', 'wipe.highlight'];
 const SHADOW_GRADIENT_OF: Partial<Record<Path, Path>> = {
@@ -98,7 +101,6 @@ const SHORT_LABEL: Partial<Record<Path, string>> = {
 
 export function BasicStyleTab({ store, client = store.client, performers, onOpenMaterial }: { client?: MakoClient; performers?: readonly PerformerDto[] | undefined; store: AppearanceStore; onOpenMaterial: () => void }) {
   const [open, setOpen] = useState<readonly string[]>(['text', 'fill']);
-  const [textMoreOpen, setTextMoreOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [onlyLocal, setOnlyLocal] = useState(false);
   const { styles, targets } = store.state;
@@ -118,6 +120,10 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
     if (onlyLocal && !count) return null;
     const swatches = styles.resolved?.hasExpressions ? expressionSwatches(g.id, styles.resolved) : [];
     const expanded = open.includes(g.id);
+    const properties = g.id === 'text'
+      ? [...g.properties].sort((a, b) => TEXT_ORDER.indexOf(a) - TEXT_ORDER.indexOf(b)) : g.properties;
+    const pairSwitches = g.id === 'text' && !selection.mixed.has('typography.isBold') && !selection.mixed.has('typography.isItalic')
+      && (!onlyLocal || (selection.local.has('typography.isBold') && selection.local.has('typography.isItalic')));
     return (
       <section className={cls('basic-group', expanded && 'open')} key={g.id}>
         <button
@@ -134,35 +140,16 @@ export function BasicStyleTab({ store, client = store.client, performers, onOpen
           {count > 0 && <span className="basic-count" aria-label={`${count} 项已覆写`}>{count}</span>}
         </button>
         {expanded && (
-          <div className="basic-fields" key={fieldsKey}>
-            {g.properties.filter(p => {
+          <div className={cls('basic-fields', pairSwitches && 'paired-switches')} key={fieldsKey}>
+            {properties.filter(p => {
               if (MERGED_SHADOW_GRADIENTS.includes(p)) return false;
               const paired = SHADOW_GRADIENT_OF[p];
-              if (onlyLocal) return selection.local.has(p) || (paired !== undefined && selection.local.has(paired));
-              return !SECONDARY_TEXT.includes(p);
+              return !onlyLocal || selection.local.has(p) || (paired !== undefined && selection.local.has(paired));
             }).map(p => (
               <PropertyField key={p} path={p} styles={styles} store={store} onOpenMaterial={onOpenMaterial} />
             ))}
-            {g.id === 'text' && !onlyLocal && (
-              <div className="basic-subfold">
-                <button
-                  type="button"
-                  className={cls('basic-subfold-btn', textMoreOpen && 'open')}
-                  aria-expanded={textMoreOpen}
-                  onClick={() => setTextMoreOpen(v => !v)}
-                >
-                  <Icon name="chevron_right" className="chev" />
-                  <span>字重、字距、回退字体与字体检查</span>
-                </button>
-                {textMoreOpen && (
-                  <div className="basic-subfold-body">
-                    {SECONDARY_TEXT.map(p => (
-                      <PropertyField key={p} path={p} styles={styles} store={store} onOpenMaterial={onOpenMaterial} />
-                    ))}
-                    {!g.properties.some(p => selection.mixed.has(p)) && <FontCheck typography={selection.first.typography} />}
-                  </div>
-                )}
-              </div>
+            {g.id === 'text' && !onlyLocal && !g.properties.some(p => selection.mixed.has(p)) && (
+              <FontCheck typography={selection.first.typography} />
             )}
           </div>
         )}
@@ -296,7 +283,7 @@ function PropertyField({ path, styles, store, onOpenMaterial }: {
       return { ctl: <FontPicker label={fullLabel} value={v as string | null} placeholder="默认字体" onCommit={commit} disabled={disabled} /> };
     }
     if (path === 'typography.fallbackFamilyNames') {
-      return { ctl: null, sub: <FallbackFonts names={v as string[]} onChange={commit} disabled={disabled} /> };
+      return { ctl: <FallbackFonts names={v as string[]} onChange={commit} disabled={disabled} /> };
     }
     if (path === 'typography.isBold' || path === 'typography.isItalic') {
       return { ctl: <Switch label={fullLabel} hideLabel checked={v as boolean} onChange={commit} disabled={disabled} /> };

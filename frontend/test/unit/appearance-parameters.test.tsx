@@ -480,6 +480,13 @@ describe('外观效果参数', () => {
     const view = await mount(store, () => <BasicStyleTab store={store} onOpenMaterial={() => {}} />);
     await vi.waitFor(() => expect(view.querySelector('.basic-category')).toBeTruthy());
     expect(view.querySelector('[aria-label="常用样式"]')).toBeTruthy();
+    const text = view.querySelector('.basic-fields.paired-switches')!;
+    expect([...text.querySelectorAll(':scope > [data-property]')].map(el => el.getAttribute('data-property'))).toEqual([
+      'typography.fontFamilyName', 'typography.fontSizePx', 'typography.fontWeight', 'typography.letterSpacingPx',
+      'typography.isBold', 'typography.isItalic', 'typography.fallbackFamilyNames',
+    ]);
+    expect(text.querySelectorAll('[role="switch"]')).toHaveLength(2);
+    expect(text.querySelector(':scope > .font-check')).toBeTruthy();
     expect(view.querySelector('.basic-category-toggle')?.getAttribute('aria-expanded')).toBe('false');
     expect([...view.querySelectorAll('.basic-group-title')].some(node => node.textContent === '阴影')).toBe(false);
     await click(button(view, '高级样式'));

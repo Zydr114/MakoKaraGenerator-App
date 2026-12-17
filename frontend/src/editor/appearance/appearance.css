@@ -676,7 +676,6 @@ button.source-row:focus-visible {
   transition: transform 0.16s ease;
 }
 .basic-group.open > .basic-heading .chev,
-.basic-subfold-btn.open .chev,
 .fx-card.open .recipe-heading .chev {
   transform: rotate(90deg);
 }
@@ -858,36 +857,6 @@ button.source-row:focus-visible {
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--surface-low);
-}
-
-/* 字体次级展开区 */
-.basic-subfold {
-  margin-top: 2px;
-  border-top: 1px solid var(--line);
-  padding-top: 6px;
-}
-.basic-subfold-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px 6px 2px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--on-surface-variant);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.basic-subfold-btn:hover {
-  background-image: var(--hover);
-  color: var(--on-surface);
-}
-.basic-subfold-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 8px;
 }
 
 /* 填充材质行：与样式库 materialRow 和其他色彩控件完全对齐 */
@@ -1165,13 +1134,20 @@ button.source-row:focus-visible {
 }
 .basic-category .basic-heading[aria-expanded=true] .basic-count { margin-inline-start: auto; }
 .basic-category .basic-heading[aria-expanded=true] .basic-group-summary { font-size: 11px; }
-.basic-style .basic-fields:has([data-property="typography.isBold"]) {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.basic-fields:has([data-property="typography.isBold"]) > * { grid-column: 1 / -1; }
-.basic-fields:has([data-property="typography.isBold"]) > :is([data-property="typography.isBold"], [data-property="typography.isItalic"]) {
-  grid-column: auto;
-  grid-template-columns: auto 1fr auto;
-  gap: 4px;
+/* 两个开关各预留独立的恢复按钮。窄栏或混合值使用完整属性行。 */
+.basic-style { container: basic-style / inline-size; }
+.basic-style .font-fallback-add { min-width: 0; flex-basis: 120px; }
+.basic-style .font-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 28px; }
+.basic-style .font-check-input .tf { min-width: 0; }
+@container basic-style (min-width: 276px) {
+  .basic-fields.paired-switches {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .paired-switches > * { grid-column: 1 / -1; min-width: 0; }
+  .paired-switches > :is([data-property="typography.isBold"], [data-property="typography.isItalic"]) {
+    grid-column: auto;
+    grid-template-columns: minmax(40px, 1fr) 36px 28px;
+    gap: 6px;
+  }
 }

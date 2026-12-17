@@ -676,31 +676,6 @@
   word-break: break-word;
 }
 
-/* 编辑模式多选浮动操作条 */
-.stage-float-bar {
-  position: absolute;
-  top: -18px;
-  left: 110px;
-  z-index: 6;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 6px 4px 10px;
-  border-radius: 10px;
-  background: var(--panel);
-  color: var(--on-surface);
-  box-shadow: var(--shadow-menu);
-  border: 1px solid var(--outline-variant);
-}
-
-.sfb-count {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--primary);
-  margin-right: 4px;
-}
-
 /* 行内原地正文编辑 */
 .stage-inline-editor {
   display: flex;
@@ -1346,12 +1321,4 @@
 .mode-edit .stage-tokens:not(:has(.st-ruby[aria-label])) .st-ruby,
 .mode-edit .st-dots { display: none; }
 .mode-edit .st-ruby { margin-bottom: 1px; color: var(--stage-ink2); }
-.mode-edit .stage-float-bar {
-  position: static;
-  flex: none;
-  border: 0;
-  border-top: 1px solid var(--stage-line);
-  border-radius: 0;
-  box-shadow: none;
-}
 .mode-edit .stage-inline-editor { user-select: text; }

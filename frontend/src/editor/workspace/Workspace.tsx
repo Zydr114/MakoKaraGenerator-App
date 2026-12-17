@@ -133,7 +133,7 @@ export function Workspace(props: {
   );
   const [rubyAnchor, setRubyAnchor] = useState<RubyPopoverAnchor | null>(null);
   const [inlineEditingLineId, setInlineEditingLineId] = useState<string | null>(null);
-  const [tokenMenuOpen, setTokenMenuOpen] = useState(false);
+  const openTokenMenuRef = useRef<(() => boolean) | null>(null);
   const [resplitBranchOpen, setResplitBranchOpen] = useState(false);
 
   const [openBeat, setOpenBeat] = useState<LyricBeatTarget | null>(null);
@@ -160,7 +160,6 @@ export function Workspace(props: {
       clearOpenBeat();
       setRubyAnchor(null);
       setInlineEditingLineId(null);
-      setTokenMenuOpen(false);
     },
     [clearOpenBeat],
   );
@@ -186,7 +185,6 @@ export function Workspace(props: {
     recorder.reset();
     setRubyAnchor(null);
     setInlineEditingLineId(null);
-    setTokenMenuOpen(false);
     setUnannotatedSpots([]);
     unannotatedIdxRef.current = 0;
   }, [state.branchId, clearOpenBeat]);
@@ -225,7 +223,6 @@ export function Workspace(props: {
   const markLines = useCallback((ids: ReadonlySet<string>) => {
     setMarked(ids);
     setEditTokens(null);
-    setTokenMenuOpen(false);
   }, []);
   const performerScopes = useMemo(() => {
     const scopes: PerformerScope[] = [];
@@ -687,7 +684,7 @@ export function Workspace(props: {
   // Mode M1 global keyboard state machine.
   useLyricsKeymap({
     clearRange: () => markLines(new Set()),
-    hasRange: !!(editTokens || marked.size || tokenMenuOpen),
+    hasRange: !!(editTokens || marked.size),
     performerScopes,
     feedback,
     session,
@@ -698,7 +695,7 @@ export function Workspace(props: {
     clearOpenBeat,
     openRubyPopover,
     onInlineEditLine: setInlineEditingLineId,
-    onToggleTokenMenu: () => setTokenMenuOpen((v) => !v),
+    onOpenTokenMenu: () => openTokenMenuRef.current?.() ?? false,
     onClearLineTiming: handleClearLineTiming,
     onUndo: props.onUndo,
     onRedo: props.onRedo,
@@ -924,8 +921,7 @@ export function Workspace(props: {
               onSelect={select}
               inlineEditingLineId={inlineEditingLineId}
               onInlineEditLine={setInlineEditingLineId}
-              tokenMenuOpen={tokenMenuOpen}
-              onTokenMenuOpenChange={setTokenMenuOpen}
+              openTokenMenuRef={openTokenMenuRef}
               onOpenRubyPopover={openRubyPopover}
               onResplitLine={(line) => actions.run('resplit', line)}
               onClearLineTiming={() => selectedLine && void handleClearLineTiming(selectedLine, false)}
@@ -1060,7 +1056,7 @@ function useLyricsKeymap(options: {
   clearOpenBeat: () => void;
   openRubyPopover: (lineId: string, tokenId: string, element: HTMLElement | null) => void;
   onInlineEditLine: (lineId: string | null) => void;
-  onToggleTokenMenu: () => void;
+  onOpenTokenMenu: () => boolean;
   onClearLineTiming: (line: EditorLine, keepLineTime: boolean) => Promise<void>;
   onUndo: () => void;
   onRedo: () => void;
@@ -1109,7 +1105,7 @@ function useLyricsKeymap(options: {
         clearOpenBeat,
         openRubyPopover,
         onInlineEditLine,
-        onToggleTokenMenu,
+        onOpenTokenMenu,
       } = latest.current;
 
       if (!event.defaultPrevented && mode === 'edit' && latest.current.hasRange && event.key === 'Escape') {
@@ -1386,10 +1382,7 @@ function useLyricsKeymap(options: {
         }
 
         case 'openTokenMenu': {
-          event.preventDefault();
-          if (selection?.tokenId) {
-            onToggleTokenMenu();
-          }
+          if (onOpenTokenMenu()) event.preventDefault();
           return;
         }
       }

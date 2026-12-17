@@ -438,6 +438,10 @@ export function resolveTimingKeyAction(
   }
   if (mod) return null;
 
+  if (mode === 'edit' && !event.altKey && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+    return event.repeat ? null : { kind: 'openTokenMenu' };
+  }
+
   // F2: open inline ruby popover in both timing & edit modes
   if (!event.altKey && matchesAction(event, 'openRubyPopover', overrides)) {
     return event.repeat ? null : { kind: 'openRubyPopover' };

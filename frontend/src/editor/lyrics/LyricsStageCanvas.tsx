@@ -2,12 +2,14 @@ import {
   memo,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   type RefObject,
 } from 'react';
@@ -26,6 +28,7 @@ import { confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
 import { TextField } from '../ui/fields';
 import { Icon } from '../ui/Icon';
+import { ContextMenu, MenuItem, MenuSection, MenuSeparator } from '../ui/Menu';
 import { Tooltip } from '../ui/Tooltip';
 import { tokenKey, type EditTokenSelection, type indexLyrics } from './edit-selection';
 import { useLyricDrag } from './useLyricDrag';
@@ -165,8 +168,7 @@ export function LyricsStageCanvas(props: {
   onSelect: (selection: Selection) => void;
   inlineEditingLineId: string | null;
   onInlineEditLine: (lineId: string | null) => void;
-  tokenMenuOpen: boolean;
-  onTokenMenuOpenChange: (open: boolean) => void;
+  openTokenMenuRef: RefObject<(() => boolean) | null>;
   onOpenRubyPopover: (lineId: string, tokenId: string, element: HTMLElement | null) => void;
   onResplitLine: (line: EditorLine) => void;
   onClearLineTiming: () => void;
@@ -185,8 +187,6 @@ export function LyricsStageCanvas(props: {
     onSelect,
     inlineEditingLineId,
     onInlineEditLine,
-    tokenMenuOpen,
-    onTokenMenuOpenChange,
     onOpenRubyPopover,
     onResplitLine,
     onClearLineTiming,
@@ -195,15 +195,15 @@ export function LyricsStageCanvas(props: {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const { editTokens, setEditTokens } = props;
-  const [dragging, setDragging] = useState(false);
-  const drag = useLyricDrag(state.lines, mode === 'edit', setDragging);
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  const drag = useLyricDrag(state.lines, mode === 'edit');
   const { index, mark, marked } = props;
 
   // Clear multi-token range when switching modes or branches.
   useEffect(() => {
     setEditTokens(null);
-    onTokenMenuOpenChange(false);
-  }, [mode, state.branchId, onTokenMenuOpenChange]);
+    setMenuAnchor(null);
+  }, [mode, state.branchId]);
 
   const ghostMap = useMemo(() => computeGhostMap(state), [state.branchId, state.branches, state.linesByBranch, state.lines, state.primaryBranchId]);
 
@@ -267,20 +267,16 @@ export function LyricsStageCanvas(props: {
     needsPaintRef.current = true;
   }, [state.lines]);
 
+  function findTokenElement(lineId: string, tokenId: string) {
+    const row = lineElsRef.current.get(lineId);
+    return [...(row?.querySelectorAll<HTMLElement>('[data-token-id]') ?? [])].find(el => el.dataset.tokenId === tokenId);
+  }
+
   const scrollTargetToCenter = useCallback((lineId: string, smooth: boolean, tokenId?: string) => {
     const container = scrollRef.current;
     const lineEl = lineElsRef.current.get(lineId);
     if (!container || !lineEl) return;
-    let tokenEl: HTMLElement | null = null;
-    if (tokenId) {
-      for (const el of lineEl.querySelectorAll<HTMLElement>('[data-token-id]')) {
-        if (el.dataset.tokenId === tokenId) {
-          tokenEl = el;
-          break;
-        }
-      }
-    }
-    const targetEl = tokenEl ?? lineEl;
+    const targetEl = (tokenId && findTokenElement(lineId, tokenId)) || lineEl;
     const containerRect = container.getBoundingClientRect();
     const targetRect = targetEl.getBoundingClientRect();
     const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
@@ -303,8 +299,7 @@ export function LyricsStageCanvas(props: {
     if (!selectedLineId || drag.active.current) return;
     if (mode === 'edit') {
       const row = lineElsRef.current.get(selectedLineId);
-      const target = selectedTokenId ? [...(row?.querySelectorAll<HTMLElement>('[data-token-id]') ?? [])]
-        .find(el => el.dataset.tokenId === selectedTokenId) : undefined;
+      const target = selectedTokenId ? findTokenElement(selectedLineId, selectedTokenId) : undefined;
       (target ?? row)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       return;
     }
@@ -431,33 +426,46 @@ export function LyricsStageCanvas(props: {
     [session],
   );
 
-  // Resolve active floating bar token set (multi-selection range in edit mode, or single token when `tokenMenuOpen`).
-  const floatingSelection = useMemo(() => {
-    if (mode !== 'edit' || marked.size) return null;
-    if (selectedLine && editTokens?.lineId === selectedLine.id && editTokens.focusId === selectedTokenId) {
-      const tokens = selectedLine.tokens.filter(t => editTokens.ids.has(tokenKey(selectedLine.id, t.id)));
-      if (tokens.length !== editTokens.ids.size) return null;
-      if (tokens.length) return { line: selectedLine, lineIndex: selectedLineIndex, tokens,
-        from: selectedLine.tokens.indexOf(tokens[0]!), to: selectedLine.tokens.indexOf(tokens[tokens.length - 1]!) };
+  const hasTokenSelection = mode === 'edit' && !marked.size && !!selectedLine && !!selectedTokenId;
+  function openSelectionMenu() {
+    if (!hasTokenSelection || drag.active.current) return false;
+    const anchor = findTokenElement(selectedLine.id, selectedTokenId);
+    if (!anchor) return false;
+    anchor.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    setMenuAnchor(anchor);
+    return true;
+  }
+  useImperativeHandle(props.openTokenMenuRef, () => openSelectionMenu);
+
+  function handleContextMenu(event: MouseEvent<HTMLDivElement>) {
+    if (mode !== 'edit' || !(event.target instanceof Element)) return;
+    const anchor = event.target.closest<HTMLElement>('.stage-tok[data-token-id]');
+    const lineId = anchor?.closest<HTMLElement>('[data-stage-line]')?.dataset.stageLine;
+    const tokenId = anchor?.dataset.tokenId;
+    if (!anchor || !lineId || !tokenId) return;
+    event.preventDefault();
+    if (drag.active.current) return;
+    if (!editTokens?.ids.has(tokenKey(lineId, tokenId))) {
+      if (marked.size) mark(new Set());
+      setEditTokens(null);
+      onSelect({ lineId, tokenId });
     }
-    if (tokenMenuOpen && selectedLine && state.selection?.tokenId) {
-      const idx = selectedLine.tokens.findIndex((t) => t.id === state.selection!.tokenId);
-      if (idx >= 0) {
-        return {
-          line: selectedLine,
-          lineIndex: selectedLineIndex,
-          from: idx,
-          to: idx,
-          tokens: [selectedLine.tokens[idx]!],
-        };
-      }
-    }
-    return null;
-  }, [mode, marked, editTokens, tokenMenuOpen, selectedLine, selectedLineIndex, selectedTokenId, state.selection]);
+    setMenuAnchor(anchor);
+  }
+
+  // 只有选区完整落在同一行内，才能使用行内编辑命令。
+  const selection = useMemo(() => {
+    if (!menuAnchor || !hasTokenSelection) return null;
+    const tokens = selectedLine.tokens.filter(t => editTokens
+      ? editTokens.ids.has(tokenKey(selectedLine.id, t.id)) : t.id === selectedTokenId);
+    if (!tokens.length || (editTokens && tokens.length !== editTokens.ids.size)) return null;
+    return { line: selectedLine, lineIndex: selectedLineIndex, tokens,
+      from: selectedLine.tokens.indexOf(tokens[0]!), to: selectedLine.tokens.indexOf(tokens[tokens.length - 1]!) };
+  }, [menuAnchor, hasTokenSelection, editTokens, selectedLine, selectedLineIndex, selectedTokenId]);
 
   function beginSelection(event: PointerEvent<HTMLDivElement>) {
     if (mode !== 'edit' || event.button !== 0 || !(event.target instanceof Element)
-      || event.target.closest('button, input, textarea, .stage-ghost-group, .stage-float-bar')) return;
+      || event.target.closest('button, input, textarea, .stage-ghost-group')) return;
     const row = event.target.closest<HTMLElement>('[data-stage-line]')?.dataset.stageLine;
     const viewport = scrollRef.current;
     if (!row || !viewport) return;
@@ -469,7 +477,6 @@ export function LyricsStageCanvas(props: {
       const base = additive ? marked.size ? marked : selectedLineId ? [selectedLineId] : [] : [];
       const apply = (ids: Set<string>) => {
         mark(ids);
-        onTokenMenuOpenChange(false);
         setEditTokens(null);
       };
       if (extend || additive) {
@@ -501,7 +508,6 @@ export function LyricsStageCanvas(props: {
     const apply = (key: string, ids: Set<string>, baseIds: ReadonlySet<string>) => {
       const focus = index.tokens.get(key);
       if (marked.size) mark(new Set());
-      onTokenMenuOpenChange(false);
       if (focus && key !== applied) {
         onSelect(focus);
         applied = key;
@@ -540,12 +546,12 @@ export function LyricsStageCanvas(props: {
     });
   }
 
-  const contiguous = !!floatingSelection && floatingSelection.tokens.length === floatingSelection.to - floatingSelection.from + 1;
+  const contiguous = !!selection && selection.tokens.length === selection.to - selection.from + 1;
 
-  // Floating bar actions
+  // 词元菜单操作
   const runMergeSelectedTokens = async () => {
-    if (!contiguous || !floatingSelection || floatingSelection.tokens.length < 2) return;
-    const { line, from, to } = floatingSelection;
+    if (!contiguous || !selection || selection.tokens.length < 2) return;
+    const { line, from, to } = selection;
     const firstToken = line.tokens[from]!;
     const count = to - from;
     const edits: ProjectEditCommand[] = Array.from({ length: count }, () => ({
@@ -555,23 +561,21 @@ export function LyricsStageCanvas(props: {
     const res = await session.applyEdits(edits);
     if (res.applied > 0) {
       setEditTokens(null);
-      onTokenMenuOpenChange(false);
       toast(`已合并 ${count + 1} 个词元`);
     }
   };
 
   const runSplitSingleToken = async () => {
-    if (!floatingSelection || floatingSelection.tokens.length !== 1) return;
-    const { line, from, tokens } = floatingSelection;
+    if (!selection || selection.tokens.length !== 1) return;
+    const { line, from, tokens } = selection;
     const token = tokens[0]!;
     const chars = graphemes(token.text);
     if (chars.length < 2) return;
     if (isTimed(token) && session.supportsCommand('lyrics.splitToken')) {
-      const res = await session.command({
+      await session.command({
         type: 'lyrics.splitToken',
         target: { branchId: line.branchId, lineId: line.id, tokenId: token.id },
       });
-      if (res?.changed) onTokenMenuOpenChange(false);
       return;
     }
     if (session.supportsCommand('lyrics.resplitLine')) {
@@ -581,20 +585,19 @@ export function LyricsStageCanvas(props: {
         ...line.tokens.slice(from + 1).map((t) => t.text),
       ];
       if (segments.join('') === line.text) {
-        const res = await session.command({
+        await session.command({
           type: 'lyrics.resplitLine',
           target: { branchId: line.branchId, lineId: line.id },
           segments,
           estimateTimes: false,
         });
-        if (res?.changed) onTokenMenuOpenChange(false);
       }
     }
   };
 
   const runClearSelectedTimes = async () => {
-    if (!floatingSelection) return;
-    const { line, tokens } = floatingSelection;
+    if (!selection) return;
+    const { line, tokens } = selection;
     const edits: ProjectEditCommand[] = tokens
       .filter((t) => t.startUs !== undefined)
       .map((t) => ({ type: 'lyrics.clearTokenTime', target: { branchId: line.branchId, lineId: line.id, tokenId: t.id } }));
@@ -602,14 +605,13 @@ export function LyricsStageCanvas(props: {
     const res = await session.applyEdits(edits);
     if (res.applied > 0) {
       setEditTokens(null);
-      onTokenMenuOpenChange(false);
       toast(`已清除 ${res.applied} 个词元的时间`);
     }
   };
 
   const runClearSelectedRuby = async () => {
-    if (!floatingSelection) return;
-    const { line, tokens } = floatingSelection;
+    if (!selection) return;
+    const { line, tokens } = selection;
     const edits: ProjectEditCommand[] = tokens
       .filter((t) => !!rubyOf(line, t.id))
       .map((t) => ({
@@ -621,14 +623,13 @@ export function LyricsStageCanvas(props: {
     const res = await session.applyEdits(edits);
     if (res.applied > 0) {
       setEditTokens(null);
-      onTokenMenuOpenChange(false);
       toast(`已清除 ${res.applied} 处注音`);
     }
   };
 
   const runToggleSelectedPhraseEnd = async () => {
-    if (!floatingSelection) return;
-    const { line, tokens } = floatingSelection;
+    if (!selection) return;
+    const { line, tokens } = selection;
     const edits: ProjectEditCommand[] = tokens
       .filter((t) => isContentToken(t))
       .map((t) => ({
@@ -640,8 +641,8 @@ export function LyricsStageCanvas(props: {
   };
 
   const runSplitLineAtSelection = async () => {
-    if (!floatingSelection || floatingSelection.from <= 0) return;
-    const { line, from } = floatingSelection;
+    if (!selection || selection.from <= 0) return;
+    const { line, from } = selection;
     const res = await session.command({
       type: 'lyrics.splitLine',
       target: { branchId: line.branchId, lineId: line.id },
@@ -649,26 +650,33 @@ export function LyricsStageCanvas(props: {
     });
     if (res?.changed) {
       setEditTokens(null);
-      onTokenMenuOpenChange(false);
       toast('已在该词元前断行');
     }
   };
 
   const runMergeWithPrevLine = async () => {
-    if (!floatingSelection || floatingSelection.lineIndex <= 0) return;
-    const { line } = floatingSelection;
+    if (!selection || selection.lineIndex <= 0) return;
+    const { line } = selection;
     const res = await session.command({
       type: 'lyrics.mergeLines',
       target: { branchId: line.branchId, lineId: line.id },
     });
     if (res?.changed) {
       setEditTokens(null);
-      onTokenMenuOpenChange(false);
       toast('已与上一行合并');
     }
   };
 
   const multiple = mode === 'edit' && (marked.size > 0 || (editTokens?.ids.size ?? 0) > 1);
+  const single = selection?.tokens.length === 1 ? selection.tokens[0] : undefined;
+  const canClearTimes = selection?.tokens.some(t => t.startUs !== undefined) && session.supportsCommand('lyrics.clearTokenTime');
+  const canClearRuby = selection?.tokens.some(t => !!rubyOf(selection.line, t.id)) && session.supportsCommand('lyrics.setRubySegments');
+  const menuButton = hasTokenSelection && (
+    <Button size="sm" variant="tonal" icon="more_horiz" aria-haspopup="menu" aria-expanded={!!menuAnchor}
+      aria-keyshortcuts="J Shift+F10" onPress={openSelectionMenu}>
+      词元操作 · 右键 / J
+    </Button>
+  );
   const focusLineIndex = selectedLineIndex >= 0 ? selectedLineIndex : 0;
 
   return (
@@ -683,6 +691,7 @@ export function LyricsStageCanvas(props: {
         aria-label={mode === 'edit' ? '歌词编辑列表' : '动态歌词打轴画布'}
         onPointerDownCapture={drag.onPointerDownCapture}
         onPointerDown={beginSelection}
+        onContextMenu={handleContextMenu}
         onClickCapture={drag.onClickCapture}
         onWheel={() => {
           lastScrollTargetRef.current = null;
@@ -711,10 +720,9 @@ export function LyricsStageCanvas(props: {
                   data-stage-line={line.id}
                   data-rel={mode === 'timing' ? relPos : undefined}
                   onClick={e => {
-                    if ((e.target as HTMLElement).closest('button, input, textarea, .stage-ghost-group, .stage-float-bar')) return;
+                    if ((e.target as HTMLElement).closest('button, input, textarea, .stage-ghost-group')) return;
                     if (marked.size) mark(new Set());
                     setEditTokens(null);
-                    onTokenMenuOpenChange(false);
                     onSelect(mode === 'edit' ? { lineId: line.id } : firstBeatSelectionForLine(line));
                   }}
                 >
@@ -797,7 +805,6 @@ export function LyricsStageCanvas(props: {
                             onSelect={(sel) => {
                               if (marked.size) mark(new Set());
                               setEditTokens(null);
-                              onTokenMenuOpenChange(false);
                               onSelect(sel);
                             }}
                             onOpenRuby={(el) => onOpenRubyPopover(line.id, token.id, el)}
@@ -835,82 +842,60 @@ export function LyricsStageCanvas(props: {
         )}
       </div>
 
-      {!dragging && floatingSelection && selectedLine && (
-        <div className="stage-float-bar" role="toolbar" aria-label="选中词元操作">
-          <span className="sfb-count">已选 {floatingSelection.tokens.length} 词元</span>
-          {contiguous && floatingSelection.tokens.length >= 2 && (
-            <Button
-              variant="tonal"
-              size="sm"
-              icon="merge"
-              isDisabled={!session.supportsCommand('lyrics.mergeToken')}
-              onPress={() => void runMergeSelectedTokens()}
-            >
-              合并
-            </Button>
-          )}
-          {floatingSelection.tokens.length === 1 && graphemes(floatingSelection.tokens[0]!.text).length >= 2 && (
-            <Button variant="tonal" size="sm" icon="call_split" onPress={() => void runSplitSingleToken()}>
-              拆开
-            </Button>
-          )}
-          {floatingSelection.tokens.length === 1 && isContentToken(floatingSelection.tokens[0]!) && (
-            <Button
-              variant="tonal"
-              size="sm"
-              icon="translate"
-              onPress={() => {
-                const tok = floatingSelection.tokens[0]!;
-                const el = stageRootRef.current?.querySelector<HTMLElement>(`[data-token-id="${tok.id}"]`) ?? null;
-                onOpenRubyPopover(selectedLine.id, tok.id, el);
-              }}
-            >
-              注音 (F2)
-            </Button>
-          )}
-          <Button variant="ghost" size="sm" icon="wand_stars" onPress={() => onResplitLine(selectedLine)}>
-            重切本行
-          </Button>
-          {floatingSelection.from > 0 && session.supportsCommand('lyrics.splitLine') && (
-            <Button variant="ghost" size="sm" onPress={() => void runSplitLineAtSelection()}>
-              在此断行
-            </Button>
-          )}
-          {selectedLineIndex > 0 && session.supportsCommand('lyrics.mergeLines') && (
-            <Button variant="ghost" size="sm" onPress={() => void runMergeWithPrevLine()}>
-              与上行合并
-            </Button>
-          )}
-          {floatingSelection.tokens.some(isContentToken) && session.supportsCommand('lyrics.togglePhraseEndHint') && (
-            <Button variant="ghost" size="sm" onPress={() => void runToggleSelectedPhraseEnd()}>
-              切换停顿 ○
-            </Button>
-          )}
-          {floatingSelection.tokens.some((t) => t.startUs !== undefined) && (
-            <Button variant="ghost" size="sm" onPress={() => void runClearSelectedTimes()}>
-              清时间
-            </Button>
-          )}
-          {floatingSelection.tokens.some((t) => !!rubyOf(selectedLine, t.id)) && (
-            <Button variant="ghost" size="sm" danger onPress={() => void runClearSelectedRuby()}>
-              删注音
-            </Button>
-          )}
-          <IconButton
-            icon="close"
-            label="关闭浮动栏"
-            size="sm"
-            onPress={() => {
-              setEditTokens(null);
-              onTokenMenuOpenChange(false);
-            }}
-          />
-        </div>
+      {menuAnchor && hasTokenSelection && (
+        <ContextMenu at={menuAnchor} label="词元操作" onClose={() => setMenuAnchor(null)} onAction={id => {
+          switch (id) {
+            case 'merge': return void runMergeSelectedTokens();
+            case 'split': return void runSplitSingleToken();
+            case 'ruby': return onOpenRubyPopover(selectedLine.id, selectedTokenId, menuAnchor);
+            case 'pause': return void runToggleSelectedPhraseEnd();
+            case 'performers': {
+              const ids = editTokens?.ids ?? new Set([tokenKey(selectedLine.id, selectedTokenId)]);
+              return props.openPerformers({ anchor: menuAnchor, scope: index.scope(ids, state.branchId) });
+            }
+            case 'resplit': return onResplitLine(selectedLine);
+            case 'break': return void runSplitLineAtSelection();
+            case 'join': return void runMergeWithPrevLine();
+            case 'clearTimes': return void runClearSelectedTimes();
+            case 'clearRuby': return void runClearSelectedRuby();
+            case 'deselect': return setEditTokens(null);
+          }
+        }}>
+          <MenuSection title={selection ? `第 ${selectedLineIndex + 1} 行 · 已选 ${selection.tokens.length} 个词元` : `跨行 · 已选 ${editTokens?.ids.size} 个词元`}>
+            {contiguous && !single && (
+              <MenuItem id="merge" icon="merge" disabled={!session.supportsCommand('lyrics.mergeToken')}>合并词元</MenuItem>
+            )}
+            {single && graphemes(single.text).length >= 2 && (
+              <MenuItem id="split" icon="call_split" disabled={!session.supportsCommand('lyrics.resplitLine') &&
+                !(isTimed(single) && session.supportsCommand('lyrics.splitToken'))}>拆开词元</MenuItem>
+            )}
+            {single && isContentToken(single) && <MenuItem id="ruby" icon="translate" shortcut="F2">编辑注音…</MenuItem>}
+            {selection?.tokens.some(isContentToken) && session.supportsCommand('lyrics.togglePhraseEndHint') && (
+              <MenuItem id="pause" icon="radio_button_unchecked" shortcut={single ? 'L' : ''}>切换停顿</MenuItem>
+            )}
+            <MenuItem id="performers" icon="mic" disabled={!session.supportsCommand('lyrics.setPerformers')}>分配演唱者…</MenuItem>
+            {!selection && <MenuItem id="deselect" icon="close">取消多选</MenuItem>}
+          </MenuSection>
+          {selection && <>
+            <MenuSeparator />
+            <MenuItem id="resplit" icon="wand_stars" disabled={!session.supportsCommand('lyrics.resplitLine')}>重切本行…</MenuItem>
+            {selection.from > 0 && session.supportsCommand('lyrics.splitLine') && (
+              <MenuItem id="break" icon="call_split" shortcut={single ? 'Enter' : ''}>在选区前断行</MenuItem>
+            )}
+            {selectedLineIndex > 0 && session.supportsCommand('lyrics.mergeLines') && (
+              <MenuItem id="join" icon="merge" shortcut="Shift+Enter">与上行合并</MenuItem>
+            )}
+          </>}
+          {(canClearTimes || canClearRuby) && <MenuSeparator />}
+          {canClearTimes && <MenuItem id="clearTimes" icon="schedule" danger>清除词元时间</MenuItem>}
+          {canClearRuby && <MenuItem id="clearRuby" icon="delete" danger>删除注音</MenuItem>}
+        </ContextMenu>
       )}
 
       {/* Canvas footer: quick clear line timing + precision editor + live state & concise hints */}
       {multiple ? (
         <footer className="stage-footer" aria-label="选区快捷键">
+          {menuButton}
           <div className="sf-hints">
             <span><kbd>1–9</kbd> 替换分配</span>
             <span><kbd>Shift</kbd> + <kbd>1–9</kbd> 切换成员</span>
@@ -919,6 +904,7 @@ export function LyricsStageCanvas(props: {
           </div>
         </footer>
       ) : <StageFooterBar
+        menuButton={menuButton}
         session={session}
         audio={audio}
         lines={state.lines}
@@ -1218,6 +1204,7 @@ function resolveBeatLabel(lines: readonly EditorLine[], target: LyricBeatTarget 
 
 /** 画布底栏：左侧一键清除本行时间 + 精确微调，右侧实时录制态胶囊与精简键位提示。 */
 function StageFooterBar(props: {
+  menuButton: React.ReactNode;
   session: EditorSession;
   audio: AudioController | null;
   lines: readonly EditorLine[];
@@ -1264,6 +1251,7 @@ function StageFooterBar(props: {
 
   return (
     <footer className="stage-footer" role="group" aria-label="时间微调与打轴状态">
+      {props.menuButton}
       <div className="sf-timing">
         <Tooltip label="清除本行所有时间，回到行首重打 · 打轴模式下按 Shift+Backspace">
           <Button
@@ -1360,7 +1348,7 @@ function StageFooterBar(props: {
             <span><kbd>↵</kbd> 断行</span>
             <span><kbd>⇧↵</kbd> 合行</span>
             <span><kbd>Alt</kbd>+<kbd>←→</kbd> 微调帧</span>
-            <span>拖行号选行 · 拖歌词选词元 · Shift 连选 · Ctrl/⌘ 加选</span>
+            {!props.menuButton && <span>右键词元打开菜单 · 拖行号选行 · 拖歌词选词元 · Shift 连选 · Ctrl/⌘ 加选</span>}
           </>
         )}
       </div>

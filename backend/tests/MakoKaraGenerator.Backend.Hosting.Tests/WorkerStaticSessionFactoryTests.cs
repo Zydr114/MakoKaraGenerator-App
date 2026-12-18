@@ -224,7 +224,7 @@ public sealed class WorkerStaticSessionFactoryTests(ITestOutputHelper output)
         Assert.Equal("WorkerRequestUnsupported", plan.Code);
         var identity = await Assert.ThrowsAsync<PreparedFrameException>(() => session.RenderAsync(RenderRequest.At(snapshot with { }, 42)).AsTask());
         Assert.Equal("WorkerSessionInputsMismatch", identity.Code);
-        var budget = await Assert.ThrowsAsync<WorkerProtocolException>(() => session.RenderAsync(RenderRequest.At(snapshot, 42) with { Target = new() { PixelWidth = 1920, PixelHeight = 1080 } }).AsTask());
+        var budget = await Assert.ThrowsAsync<WorkerProtocolException>(() => session.RenderAsync(RenderRequest.At(snapshot, 42) with { Target = new() { PixelWidth = 3840, PixelHeight = 2160 } }).AsTask());
         Assert.Equal("WorkerFrameBudgetExceeded", budget.Code);
         using RenderFrame valid = await session.RenderAsync(RenderRequest.At(snapshot, 42));
         Assert.Equal(8, valid.Width);

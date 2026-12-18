@@ -1,6 +1,6 @@
 # 冻结 API 合同生成与校验
 
-当前工具目标为 **合同 1.73.0／产品 0.123.0／HTTP 协议 1**（2026-12-16）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
+当前工具目标为 **合同 1.73.0／产品 0.124.0／HTTP 协议 1**（2026-12-16）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
 
 - Schema v36 将前奏保存在歌词显示程序中。`orchestration.setProgramLeadInStyle` 更新完整程序样式，创建和修改前奏时必须显式提供可空的 `styleOverride`。`leadInStyle` 与 `styleOverride` 始终出现在对应的读模型上。
 - 九种容器倒计时、附着和标记命令随旧 DTO 退役。生成设置通过 `excludedLineIds` 控制排除，同帧测量只返回 `container`、`slot`、`line`、`ruby`。

@@ -1,87 +1,104 @@
-# Skia GPU 后端架构与验收边界
+# Skia 渲染管线与 GPU 后端架构
 
-本文记录 `Rendering.Skia` 当前的显式 CPU／Vulkan 设备选择和共享设备接入。它补充[Skia 绘制与一帧输出调查](render-skia-output.md)；后者是早期 CPU 基线调查，不能覆盖本实现新增的 GPU 路径。
+本文记录当前代码基线（`0.123.0`）下 `MakoKaraGenerator.Rendering.Skia` 的三层渲染结构、显式 CPU / Vulkan 设备选择、共享设备与表面所有权、提交与回读路径、GPU 歌词分区裁切，以及测试与运行入口。连续桌面预览流协议与宿主生命周期见 [GPU 预览流 v1 合同](../../../docs/architecture/gpu-preview-stream-v1.md)，对外 HTTP 接口边界见 [backend-api.md](backend-api.md)。
 
-## 0.107.0 结构优化与监控
+## 1. Skia 渲染的三层架构
 
-内部同设备、仍存活的自有 BGRA8888/Premul/sRGB 图像，在目标未请求颜色空间转换且尺寸相同时，保留 Flush/Submit 后直接读取到颜色匹配目标，省去 raster 中间产物。外借图像、未知颜色空间与转换请求保留原路径；BottomLeft、完整像素验证与最终 CPU 可见帧出口不变。
+`MakoKaraGenerator.Rendering.Skia` 将原本集中的渲染管线拆分为三层，职责与代码分布如下：
 
-每次行或标记绘制至多保留一张 16 MiB 的成功无输入作者图。图对象固定包修订和设备，完整帧上下文、类型化参数与 uniform 按值匹配；不复用有声明输入、coverage 或诊断的结果。每个目标仍独立进行覆盖、透明度、预算和错误归属检查。缓存占用真实存储预算，预算压力先在账本锁外释放缓存，再回到锁内进行原子准入；帧/对象结束及失败释放结果。
+| 层 | 核心类型与文件 | 职责边界 |
+|---|---|---|
+| 几何 | `SkiaSceneGeometry`（[SkiaSceneGeometry.cs](../../src/MakoKaraGenerator.Rendering.Skia/SkiaSceneGeometry.cs) 及 `SkiaSceneGeometry.*.cs`） | 整行整形、注音与文字标记布局、场景帧与逐行/逐元素测量、描边/阴影/辉光外扩量；实现 `ILineGeometryProvider`，仅持有 `SkiaTextLayoutEngine` 与 `SkiaSceneGeometry.LayoutCache`，不依赖渲染设备或中间表面预算 |
+| 对象计划 | `SkiaRenderPipeline.ObjectRenderPlan`（[SkiaRenderPipeline.ObjectPlan.cs](../../src/MakoKaraGenerator.Rendering.Skia/SkiaRenderPipeline.ObjectPlan.cs)） | 图像效果场景里单个对象（整行或文字标记）本帧的纯数据执行计划：部件清单（`ObjectPartStep`）、图执行序列（`ObjectGraphStep`）、材质实际区域（`TargetRegion`）、图目标框（`GraphTargets`）、工作框（`WorkBounds`）、下层来源（`ObjectBelowSource`）与层组装方式（`ObjectLayerAssembly`） |
+| 绘制 | `SkiaRenderPipeline`（[SkiaRenderPipeline.cs](../../src/MakoKaraGenerator.Rendering.Skia/SkiaRenderPipeline.cs) 及 `SkiaRenderPipeline.*.cs`） | 背景、叠加图元（`BehindText` / `AboveText`）、歌词直绘（`DrawLyrics`）、图像效果场景调度与执行（`DrawImageEffectScene`）、CPU 回读（`Render` → `RenderFrame`）以及双阶段连续预览写入（`RenderToPreview` → `PreviewRenderFrame`） |
 
-Runtime、脚本、Skia 与 Worker 共用有界性能采集器，默认每 10 秒写摘要，正常退出尝试输出尾摘要；Hosting 将校验后的 Worker stderr 性能事件作为不可信来源转入 Server 日志。阶段为包含嵌套工作的宿主 wall 时间；进程 CPU、工作集、分配及 GC 不表示 GPU 硬件时间、显存或脚本独占资源。配置、脚本归属及丢弃语义见[监控说明](../backend-performance-monitoring.md)，验收按[实施计划](../archive/plans/backend-gpu-structural-performance-optimization-plan-20261028.md)分层记录。
+**几何与绘制的关系。** `SkiaRenderPipeline` 内部持有一个 `SkiaSceneGeometry` 实例，在同一份布局上完成绘制，并将 `ILineGeometryProvider` 调用转发给它。脚本求值需要几何时，由 [ProjectRenderSessionFactory.cs](../../src/MakoKaraGenerator.Runtime.Hosting/ProjectRenderSessionFactory.cs) 为效果会话创建共享同一 `LayoutCache` 与设备同步锁（单路时）的 `SkiaSceneGeometry`；因为 `SkiaTextLayoutEngine` 持有 native 字体对象、不可跨线程使用，整形与绘制须在同一同步锁内序列化执行。
 
-## 设备选择
+**单帧绘制与图像效果调度。** `DrawSceneToSurface` 依次绘制清屏底色（透明输出时不画背景层）、背景媒体、文字下方叠加图元（`BehindText`）、歌词本体及文字上方叠加图元（`AboveText`）。当 `PreparedRenderFrame` 不含 `Materials`、`BaseMaterials`、`ImageEffects` 或 `GroupOpacities` 时走直绘 `DrawLyrics`；否则走 `DrawImageEffectScene`，按场景是否存在组图或需要前缀解析的 `Below` 输入选择调度器：
 
-设备由 `SkiaRenderBackendOptions.FromEnvironment()` 读取 `MAKO_RENDER_BACKEND`：
+- **遗留调度**（`DrawIsolatedScene`，[SkiaRenderPipeline.GroupIsolation.cs](../../src/MakoKaraGenerator.Rendering.Skia/SkiaRenderPipeline.GroupIsolation.cs)）：按绘制顺序逐对象画到目标表面，组透明度使用临时表面隔离；需要下层时在对象开始前对目标表面截取快照（`ObjectBelowSource.DestinationSnapshot`）。
+- **前缀调度**（`DrawGroupCompositionScene`，[SkiaRenderPipeline.GroupComposition.cs](../../src/MakoKaraGenerator.Rendering.Skia/SkiaRenderPipeline.GroupComposition.cs)）：由 `CaptureSceneBackdrop`（[SkiaRenderPipeline.SceneBackdrop.cs](../../src/MakoKaraGenerator.Rendering.Skia/SkiaRenderPipeline.SceneBackdrop.cs)）开启前景前缀；对象不直接写入目标表面，而是向调度器导出闭合层（前景与擦除量），下层输入按属主从前缀惰性解析（`ObjectBelowSource.CompositionPrefix`）。
 
-| 值 | 行为 |
-| --- | --- |
-| 未设置或 `cpu` | 创建 `CpuSkiaRenderDevice`，保持 raster surface 和既有 CPU 行为 |
-| `vulkan` | 创建 `VulkanSkiaRenderDevice`，使用 SharpVk 建立 Vulkan instance、physical device、graphics queue、device 和 Skia Ganesh `GRContext` |
-| 其他值 | 立即抛出配置错误 |
+两条调度路径共用同一个对象入口 `DrawSceneObject`（[SkiaRenderPipeline.ObjectPlan.Execute.cs](../../src/MakoKaraGenerator.Rendering.Skia/SkiaRenderPipeline.ObjectPlan.Execute.cs)）。无图、无材质且不在组合导出中的对象直接走 `DrawOriginalObject`；其余对象先经 `BuildObjectPlan` 分步生成只读计划（基本计划 → 区域收紧 `TightenObjectRegions` → 工作框定稿 `FinishObjectWorkBounds` → 部件清单 `PlanObjectParts` → 判空 `MarkKnownEmptyParts` → 相邻无历史层合并 `MergeAdjacentSourceLayers`），再由 `ExecuteObjectPlan` 按计划分配对象状态、捕获或执行材质、按序执行图并合成输出。
 
-Vulkan 是显式选择。Vulkan instance、设备、队列、Skia context 或 GPU surface 创建失败时，设备工厂抛出带有原始异常的初始化错误，不静默改用 CPU。未设置环境变量时仍选择 CPU，因此已有调用方不会因为主机没有 Vulkan 而改变默认行为。
+## 2. 显式设备选择（CPU / Vulkan）
 
-设备选择按独立、集成、虚拟 GPU 排序，并要求 graphics queue；CPU/软件与未知类型明确拒绝。当前实际支持范围是本机 Linux/RADV；虚拟 GPU 的候选分类不代表虚拟化环境已验收。该选择在会话创建时读取，运行中的会话保持原设备。
+设备配置定义在 [SkiaRenderBackend.cs](../../src/MakoKaraGenerator.Rendering.Skia/SkiaRenderBackend.cs) 中：
 
-## 共享设备和表面
+`SkiaRenderBackendOptions.FromEnvironment()` 读取环境变量 `MAKO_RENDER_BACKEND`（也可由调用方显式传入 `renderBackend` 参数并通过 `SkiaRenderBackendOptions.Parse` 解析）：
 
-`ProjectRenderSessionFactory` 为一个 `ProjectRenderSession` 创建一个设备，并把同一实例借给：
+| `MAKO_RENDER_BACKEND` | 行为 |
+|---|---|
+| 未设置或 `cpu` | 创建 `CpuSkiaRenderDevice`，使用 Skia CPU 光栅表面 |
+| `vulkan` | 创建 `VulkanSkiaRenderDevice`，通过 SharpVk 建立 Vulkan `Instance`、`PhysicalDevice`、`Queue`、`Device` 与 Skia Ganesh `GRContext` |
+| 其他值 | 立即抛出 `InvalidOperationException`，拒绝未知后端 |
 
-- 最终 `SkiaRenderPipeline` 的主画布；
-- `CompiledPackageGraphExports.CompileWithDevice` 创建的包图和材质图；
-- 图节点 raster、场景捕获、组隔离和图像效果中间表面；
-- 最终帧的显式 GPU surface。
+**显式语义与选卡策略。** Vulkan 为显式选择，若 Vulkan 实例、物理设备、队列、`GRContext` 或 GPU 表面创建失败，工厂直接抛出带原始内部异常的 `InvalidOperationException`，**绝不静默回落 CPU**。`VulkanSkiaRenderDevice.SelectGpuIndex` 仅接受包含 graphics queue 的 GPU，按 `DiscreteGpu` > `IntegratedGpu` > `VirtualGpu` 优先级排序，明确拒绝 `Cpu`/软件光栅与未知类型设备。
 
-这样同一会话中的主画布和中间图像都使用同一个 Ganesh context。`SkiaRenderPipeline` 和借用该设备的 `CompiledImageGraph` 不会重复释放设备；会话释放时先结束 source、renderer、固定图和包图，再释放共享设备。
+**Vulkan API 版本与 DMA-BUF 扩展门禁。**
 
-独立创建的 pipeline/graph 拥有自己的设备。返回的图结果、组合产物及 capture surface 持有设备租约，创建者释放后仍可读取，最后一个产物释放才销毁设备。外部借用图像继续由调用者维持生命周期。不同设备的图像在传递给目标 canvas/shader 前显式转为 raster 图像；同设备图像保持原纹理。session gate 保护完整 prepare/render/readback 生命周期，不承诺同一 context 的并行绘制。
+- 普通离线渲染或仅启用 SHM 传输时，`Instance` 与 `GRSharpVkBackendContext.MaxAPIVersion` 请求 Vulkan 1.0（`0x00400000u`）。
+- 当通过 `SkiaRenderBackendOptions` 启用连续预览且 `PreviewTransportSelector` 解析为 `PreviewTransportKind.DmaBuf` 时，仅允许 Linux x64 平台，并强制要求物理设备支持 Vulkan 1.2（`0x00402000u`）及全部五项扩展：`VK_KHR_external_memory_fd`、`VK_EXT_external_memory_dma_buf`、`VK_EXT_image_drm_format_modifier`、`VK_EXT_queue_family_foreign`、`VK_EXT_physical_device_drm`，同时在初始化前校验 `GpuPreviewNative.AbiVersion() == GpuPreviewNative.Version`；不满足时抛出带稳定错误码的 `GpuPreviewException`。
 
-CPU 设备仍通过 `SKSurface.Create(SKImageInfo)` 创建 raster surface。Vulkan 设备通过 `SKSurface.Create(GRContext, true, SKImageInfo)` 创建 GPU surface。两种设备都对外提供相同的 `CreateSurface`、`FlushAndSubmit` 和 `ReadPixels` 接口，生产像素格式仍为 `BGRA8888`、premultiplied alpha。
+## 3. 共享设备、表面与生命周期
 
-## 提交与 readback
+[ProjectRenderSessionFactory.cs](../../src/MakoKaraGenerator.Runtime.Hosting/ProjectRenderSessionFactory.cs) 在创建 [ProjectRenderSession](../../src/MakoKaraGenerator.Runtime.Hosting/ProjectRenderSession.cs) 时按 `maxConcurrency` 建立一组 `RenderLane`（非连续预览时 CPU 最多 8 路、Vulkan 最多 6 路；`enableGpuPreview: true` 时固定 1 路，并可接管预热持有的 `RuntimeGpuPreparation` 设备）。每条 lane 内部创建或接管一个 `ISkiaRenderDevice`，并将同一实例共享给：
 
-GPU 绘制结束后，设备执行 surface flush、`GRContext.Flush()` 和同步 `Submit(true)`。需要把图像交给中立 API、诊断或图效果验证时，生产代码调用设备的显式 `ReadPixels`；不依赖 `SKImage.PeekPixels()` 是否能直接暴露 GPU 后端存储。
+- 该 lane 的 `SkiaRenderPipeline`（主画布及 `_reusableOutputSurface`）；
+- `CompiledPackageGraphExports.CompileWithDevice` 生成的包图与材质图资源；
+- 图节点光栅化、场景捕获、组隔离与图像效果中间表面；
+- 连续预览端口管理器 `PreviewPortSessionManager`（`DmaBufPreviewPort` 或 `ShmPreviewPort`）。
 
-主帧 readback 写入 `RenderFrame` 使用的租借数组。图节点和捕获表面在固定为 `SKImage` 后按同一设备执行 readback，随后才释放中间表面和预算租约。GPU readback 失败会报告后端和设备信息，并终止本次渲染。
+`SkiaRenderPipeline` 通过 `ownsDevice` 控制是否拥有设备；在会话工厂中 `ownsDevice` 为 `false`，由 `ProjectRenderSession.ReleaseLanesAsync` 在释放 `source`、管线、图资源和预算后统一释放每条 lane 的设备。独立创建的 `SkiaRenderPipeline` 或图产物通过 [SkiaRenderDeviceLifetime.cs](../../src/MakoKaraGenerator.Rendering.Skia/SkiaRenderDeviceLifetime.cs) 做引用计数：返回的图结果或捕获表面持有租约，直到创建者与最后一个存活产物都释放后才销毁底层设备。
 
-## 0.106.1 内部验证与临时缓冲
+并发控制上，`ProjectRenderSession` 通过 `_prepareGate` 串行化帧语义求值（`source.PrepareAsync`），再通过有界 `Channel<RenderLane>` 调度空闲 lane 完成绘制；单条 lane 内由 `_device.SynchronizationRoot` 保护排版、绘制、提交与回读。
 
-`dev/performance-optimization` 在不改变公开后端选择的前提下，为内部拥有的不可变图像记录成功预乘验证。同设备的非拥有别名共享该事实，拥有者释放立即使其失效；外借输入、跨设备和新图不复用先前事实，像素验证失败或验证阶段取消不登记成功。结构、颜色空间、几何、尺寸和预算验证继续执行；事实不持有额外图像、设备或预算租约。
+表面创建接口统一为 `ISkiaRenderDevice.CreateSurface(SKImageInfo)`：
 
-没有 ruby 注解的原始 ruby 颜色部件仍执行完整捕获、绘制检查、表面创建和预算预留，仅跳过可证明为空的 alpha 判空读回。作者图执行和全域非法输出检查保持。单对象 alpha 临时数组最多保留16MiB；独立图验证读回池最多保留3个数组、单个≤16MiB、合计≤32MiB，超限临时分配、异常归还、扫描只访问有效长度。这些是各自数组保留上限，不是整个进程或GPU内存预算。
+- `CpuSkiaRenderDevice` 调用 `SKSurface.Create(SKImageInfo)`；
+- `VulkanSkiaRenderDevice` 调用 `SKSurface.Create(GRContext, true, SKImageInfo)`。
 
-实现、语义回归、匹配HTTP和独立性能证据见[本批验收](../archive/acceptance/backend-gpu-performance-optimization-acceptance-20261027.md)。同步提交、同帧作者图共享、GPU全域小结果归约和ROI尚未调整。
+标准输出像素格式为 `BGRA8888` 预乘 Alpha；当帧内包含材质、基础字材质、图像效果、组透明度或特定叠加图元批次（`NeedsSrgbColorSpace`）时附带 `SkiaColorSpaces.Srgb`。
 
-## Vulkan interop 细节
+## 4. 提交、回读与双阶段预览输出
 
-SharpVk 的 managed handle 在传给 Skia 的 procedure callback 前转换为 raw `VkInstance`／`VkDevice` handle；`GRVkExtensions.Create` 和 `GRSharpVkBackendContext.GetProcedureAddress` 使用同一个 raw callback。没有 instance 或 device 的全局查询走 `libvulkan.so.1` 导出的 `vkGetInstanceProcAddr`。当前 context 的 `MaxAPIVersion` 固定为 Vulkan 1.0，避免把驱动报告的更高版本误当作 Skia 初始化合同。
+- **提交**：`VulkanSkiaRenderDevice.FlushAndSubmit` 依次执行 `surface.Flush()`、`_context.Flush()` 与同步 `_context.Submit(true)`。对于同一设备上的中间快照采样，可使用 `SubmitWithoutWait`，由 Ganesh 跟踪绘制依赖直至最终读回或交付时提交。
+- **像素回读**：需要将图像交给 CPU 中立 `RenderFrame`、诊断或像素检查时，渲染路径显式调用 `ISkiaRenderDevice.ReadPixels` 或 `ReadOwnedImagePixels`，不假设 `SKImage.PeekPixels()` 可直接访问 GPU 内存。其中 `ReadOwnedImagePixels` 针对同设备仍存活的自有 `Bgra8888` + `Premul` + `sRGB` 图像，在尺寸匹配且目标未指定其他颜色空间时，于 `Flush` + `Submit(true)` 后以 `imageInfo.WithColorSpace(colorSpace)` 直接 `image.ReadPixels`，避免额外的 `ToRasterImage` 中间拷贝；外借图像或需颜色转换的请求沿用 `ReadPixels` 光栅路径。
+- **双阶段连续预览**：`SkiaRenderPipeline.RenderToPreview` 直接面向 [IPreviewPort](../../src/MakoKaraGenerator.Rendering.Skia/IPreviewPort.cs) 执行 `BeginFrame` → 绘制 → `Commit`，输出 `PreviewRenderFrame`：
+  - `DmaBufPreviewPort`（[DmaBufPreviewPort.cs](../../src/MakoKaraGenerator.Rendering.Skia/DmaBufPreviewPort.cs) + [VulkanGpuFramePool.cs](../../src/MakoKaraGenerator.Rendering.Skia/VulkanGpuFramePool.cs)）：在 Linux x64 Vulkan 下经原生库执行一次同设备 GPU blit（含 BottomLeft 到 TopLeft 的 Y 翻转），不经过 CPU 像素回读；
+  - `ShmPreviewPort`（[ShmPreviewPort.cs](../../src/MakoKaraGenerator.Rendering.Skia/ShmPreviewPort.cs) + [WindowsShmBacking.cs](../../src/MakoKaraGenerator.Rendering.Skia/WindowsShmBacking.cs) / `LinuxPosixShmBacking`）：跨平台支持 Vulkan 与 CPU 设备，通过回读写入三槽共享内存池。
 
-设备对象、context、extensions、procedure delegate 和 Vulkan 动态库句柄均由设备对象保留到 `Dispose`。释放前调用 `WaitIdle`，再释放 Skia context、backend context、extensions、device、instance 和动态库；初始化中途失败清理已建立对象。某步失败不会中断后续清理；保留首个异常并附加后续清理异常。驱动版本按 vendor-defined 原始位报告，API 版本与所申请的 Vulkan 1.0 分别记录。
+## 5. Vulkan Interop 与清理细节
 
-Linux loader 以线程安全 `Lazy` 安装 SharpVk 的 `DllImportResolver`，把其 `libdl.so` 请求映射到系统 `libdl.so.2`；不需要写系统目录或创建 root 链接。
+- **Proc 地址解析**：`VulkanSkiaRenderDevice.Create` 将 SharpVk 托管句柄转为原始 `VkInstance` / `VkDevice` 指针提供给 `GRVkExtensions.Create` 与 `GRSharpVkBackendContext.GetProcedureAddress`；全局查询回落到动态加载的系统 Vulkan 库（Windows 为 `vulkan-1.dll`、macOS 为 `libvulkan.1.dylib`、Linux 为 `libvulkan.so.1`）导出的 `vkGetInstanceProcAddr`。
+- **Linux Loader 解析**：`SharpVkNativeLoader` 在 Linux 下通过线程安全的 `Lazy<bool>` 安装 `NativeLibrary.SetDllImportResolver`，将 SharpVk 请求的 `libdl.so` 映射到 `libdl.so.2`。
+- **确定性释放**：`DisposeCore` 与初始化失败回滚均通过 `SkiaNativeResourceCleanup.Run` 依次执行 `device.WaitIdle` → `GRContext.Dispose` → `GRSharpVkBackendContext.Dispose` → `GRVkExtensions.Dispose` → `Device.Dispose` → `Instance.Dispose` → `NativeLibrary.Free`；任意步骤异常不会中断后续资源释放，首个异常保留并把后续清理异常写入 `Exception.Data["VulkanCleanupFailures"]`。
 
-## 歌词分区的 GPU 裁切
+## 6. 歌词分区的 GPU 裁切
 
-Ganesh 的非抗锯齿 path `Intersect`／`Difference` 在半像素边界和不同 `SaveLayer` 结构下并非始终得到互补像素。真实回归曾出现应为83的描边 alpha 变成139，以及部件重组与材质回退同一位置重复覆盖。GPU 路径将已唱区域按当前 `TotalMatrix` 转到设备坐标，以 `SKRegion.SetPath` 在设备 clip bounds 内固定整数像素集合，再让两侧分别 intersect/difference 这个集合。CPU 保留原裁切路径；填充、描边、阴影和材质沿同一分区规则绘制。
+在 Ganesh 后端下，非抗锯齿路径 `ClipPath` 的 `Intersect` 与 `Difference` 在半像素边界及嵌套 `SaveLayer` 结构下可能出现像素集合不互补（边界重复覆盖或空隙）。为此 [SkiaWipeRenderer.cs](../../src/MakoKaraGenerator.Rendering.Skia/SkiaWipeRenderer.cs) 中的 `ClipSungRegions` 与扫字过渡带逻辑按设备分支处理：
 
-独立最小复现另观察到半像素边界空隙；区域方案同时避免重复覆盖与空隙。该修复保持原 alpha 断言和 CPU 历史图像，不通过放宽容差或更换旧 golden 接受缺陷。
+- **Vulkan GPU 路径**（`usesVulkanClip()` 为真）：将逻辑裁切路径按当前 `canvas.TotalMatrix` 变换到设备坐标，在 `canvas.DeviceClipBounds` 内调用 `SKRegion.SetPath` 固定整数像素集合，再以 `canvas.ClipRegion(pixels, operation)` 执行互补的 `Intersect` / `Difference`（过渡带模式下同样使用设备坐标 `SKRegion` 划分未唱 `covered` 差集、硬已唱 `hard` 与过渡带 `band`）。
+- **CPU 光栅路径**：保持原有 `canvas.ClipPath(regions, operation, antialias: false)`。
 
-## 验收入口与使用
+## 7. 测试与运行入口
 
-本机 Linux 的条件 smoke 测试位于 [`VulkanRenderDeviceSmokeTests`](../../tests/MakoKaraGenerator.Rendering.Tests/VulkanRenderDeviceSmokeTests.cs)。它只有在 `MAKO_GPU_SMOKE=1` 时执行，命令为：
+**GPU Smoke 与只读回读测试（需本机 Vulkan 硬件环境）：**
+
+- [VulkanRenderDeviceSmokeTests.cs](../../tests/MakoKaraGenerator.Rendering.Tests/VulkanRenderDeviceSmokeTests.cs) 与 [VulkanOwnedImageReadbackTests.cs](../../tests/MakoKaraGenerator.Rendering.Tests/VulkanOwnedImageReadbackTests.cs) 使用 `[SkippableFact]`，默认跳过；仅在设置 `MAKO_GPU_SMOKE=1` 时执行真实 Vulkan 设备创建、surface 绘制、同步提交与 BGRA 回读断言：
 
 ```bash
-MAKO_GPU_SMOKE=1 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json dotnet test \
-  tests/MakoKaraGenerator.Rendering.Tests/MakoKaraGenerator.Rendering.Tests.csproj \
+MAKO_GPU_SMOKE=1 dotnet test \
+  backend/tests/MakoKaraGenerator.Rendering.Tests/MakoKaraGenerator.Rendering.Tests.csproj \
   --no-restore -m:1 \
-  --filter FullyQualifiedName~VulkanRenderDeviceSmokeTests
+  --filter "FullyQualifiedName~VulkanRenderDeviceSmokeTests|FullyQualifiedName~VulkanOwnedImageReadbackTests"
 ```
 
-该测试覆盖真实 surface 创建、清屏和绘制、flush／submit、BGRA readback、角点与中心像素断言以及设备释放。2026-10-26 最终运行通过 `1/1`；设备为 AMD Radeon 880M Graphics（RADV STRIX1），Mesa `26.2.5-arch3.1`，设备 Vulkan API `1.4.354`。最终完整 CPU solution 为 `6159/6159`；Rendering 在显式 Vulkan 环境下为 `1055/1055`，其中历史 CPU golden 显式选择 CPU；Vulkan Runtime/Backend.Rendering/Backend.Rendering.Skia/Worker 集成为 `513/513`。构建零警告、零错误，源码输入无漂移。原始失败、修复、最终源码、匹配发布与实际 HTTP 证据统一见[验收报告](../archive/acceptance/gpu-render-acceptance-20261026.md)，不同范围不重复计数。
+（Linux 多 ICD 主机可按需指定 `VK_DRIVER_FILES` 锁定目标驱动 ICD，例如 RADV。）
 
-使用[匹配发布入口](../../tools/backend-web-host/README.md)准备完整 Server/Worker 后，在启动服务时设置 `MAKO_RENDER_BACKEND=vulkan`。本机可同时设置 `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json` 固定 RADV；该路径属于本机驱动环境，其他硬件不能照搬。已有 CPU 使用方式保持，显式 `MAKO_RENDER_BACKEND=cpu` 可切回。
+**独立后端发布、运行与真机 HTTP 校验：**
 
-真实 HTTP 的复现步骤在[GPU 探针说明](../../tools/backend-gpu-render-probe/README.md)。它检查同一 Worker 身份的环境选择、Vulkan/硬件 ICD 映射与 DRM render node，避免将环境变量配置等同于实际硬件运行。
+- 发布与运行入口见 [backend-web-host/README.md](../../tools/backend-web-host/README.md)；启动独立服务或集成测试时可通过 `MAKO_RENDER_BACKEND=vulkan` / `cpu` 显式指定渲染后端。
+- 跨平台真机 HTTP 探针见 [cross-platform-g1-http.py](../../../scripts/cross-platform-g1-http.py)，用于验证发布包在 CPU 与 Vulkan 下的静态 PNG、视频导出及 SDK v2 编译验证。
 
-本次结论限定当前 Linux 主机。没有 Windows、macOS、其他驱动或软件 Vulkan 兼容性、CPU/GPU 逐像素等价、吞吐、延迟、显存或长片性能结论。媒体解码、文字布局与最终读回仍可使用 CPU；GPU 渲染不表示 GPU 视频编码。
+> **边界说明**：即使启用 `MAKO_RENDER_BACKEND=vulkan`，文本整形（`SkiaTextLayoutEngine`）、FFmpeg 媒体解码、以及常规 `RenderFrame` 导出回读仍运行在 CPU 侧；GPU 渲染不表示 GPU 视频硬件编码。

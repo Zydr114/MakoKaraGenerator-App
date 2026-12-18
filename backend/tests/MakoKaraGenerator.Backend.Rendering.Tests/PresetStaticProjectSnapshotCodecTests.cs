@@ -171,7 +171,7 @@ public sealed class PresetStaticProjectSnapshotCodecTests
         var source = PresetSnapshotFixture.Create(); var item = source.PresetApplications.Items[0];
         var huge = item.Snapshot with { Name = new string('x', StaticProjectSnapshotCodec.MaximumBytes) };
         Code("SnapshotSizeExceeded", () => Encode(source with { PresetApplications = new([ReplaceSnapshot(item, huge)]) }));
-        var utf8 = source with { PresetApplications = new([ReplaceSnapshot(item, huge with { Name = new string('歌', 700_000) })]) };
+        var utf8 = source with { PresetApplications = new([ReplaceSnapshot(item, huge with { Name = new string('歌', 3_000_000) })]) };
         Code("SnapshotSizeExceeded", () => StaticProjectSnapshotCodec.ValidateSupported(utf8, StaticProjectSnapshotCodec.PresetsProfile));
     }
 

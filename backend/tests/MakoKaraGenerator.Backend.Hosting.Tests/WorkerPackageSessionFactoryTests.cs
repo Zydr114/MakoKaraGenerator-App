@@ -394,7 +394,7 @@ public sealed class WorkerPackageSessionFactoryTests(ITestOutputHelper output)
         Assert.Equal("WorkerPackageRequestUnsupported", (await Assert.ThrowsAsync<PreparedFrameException>(() =>
             session.RenderAsync(RenderRequest.At(snapshot, 42) with { Quality = (RenderQuality)999 }).AsTask())).Code);
         await Assert.ThrowsAsync<WorkerProtocolException>(() => session.RenderAsync(RenderRequest.At(snapshot, 42)
-            with { Target = new() { PixelWidth = 1920, PixelHeight = 1080 } }).AsTask());
+            with { Target = new() { PixelWidth = 3840, PixelHeight = 2160 } }).AsTask());
         using RenderFrame first = await session.RenderAsync(RenderRequest.At(snapshot, 42));
         RuntimeDiagnosticOccurrence actual = Assert.Single(first.DiagnosticSnapshot.ReadAll());
         Assert.Equal(occurrence.Epoch, actual.Epoch); Assert.Equal(occurrence.Sequence, actual.Sequence);

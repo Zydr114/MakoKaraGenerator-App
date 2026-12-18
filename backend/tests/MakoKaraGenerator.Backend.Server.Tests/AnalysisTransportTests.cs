@@ -15,7 +15,7 @@ public sealed class AnalysisTransportTests : PreviewTransportTestBase
     {
         await using Fixture f = await Fixture.Create(analysisFixture: true);
         AnalysisTaskCapabilitiesDto cap = (await f.Http.GetFromJsonAsync<AnalysisTaskCapabilitiesDto>("/api/v1/analysis-capabilities", Json))!;
-        Assert.True(cap.Enabled); Assert.True(cap.GuardAvailable); Assert.True(cap.ToolStartupVerified); Assert.Equal("14400000", cap.MaxSamples);
+        Assert.True(cap.Enabled); Assert.True(cap.GuardAvailable); Assert.True(cap.ToolStartupVerified); Assert.Equal("43200000", cap.MaxSamples);
         AnalysisJobRequest input = new("0", f.Metadata()); string route = $"/api/v1/project-sessions/{f.Project.ProjectSessionId}/analysis-jobs";
         using CancellationTokenSource disconnected = new(); using HttpResponseMessage accepted = await f.Http.PostAsJsonAsync(route, input, Json, disconnected.Token);
         Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode); JobResponse job = (await accepted.Content.ReadFromJsonAsync<JobResponse>(Json))!;

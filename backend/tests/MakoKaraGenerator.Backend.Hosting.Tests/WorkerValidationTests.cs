@@ -20,7 +20,7 @@ public sealed class WorkerValidationTests(ITestOutputHelper output)
         Guid id = Guid.NewGuid(); byte[] snapshot = [1, 2, 3];
         byte[] payload = WorkerValidationContract.EncodeInput(id, 3, snapshot);
         WorkerValidationInput input = WorkerValidationContract.DecodeInput(payload);
-        Assert.Equal(4194272, WorkerValidationContract.MaximumSnapshotBytes);
+        Assert.Equal(16777184, WorkerValidationContract.MaximumSnapshotBytes);
         Assert.Equal(id, input.TaskId); Assert.Equal(3, input.FramesPerOutput); Assert.Equal(snapshot, input.SnapshotBytes);
         string hash = WorkerProtocol.ComputeSha256(payload);
         payload[24] = 4;
@@ -61,7 +61,8 @@ public sealed class WorkerValidationTests(ITestOutputHelper output)
     [Fact]
     public void FullHD本地像素预算独立于IPC且最大分母不会溢出帧时间()
     {
-        Assert.True(1920L * 1080 * 4 > WorkerProtocol.MaxPayloadBytes);
+        Assert.True(1920L * 1080 * 4 <= WorkerValidationContract.MaximumRawFrameBytes
+            && WorkerValidationContract.MaximumRawFrameBytes < WorkerProtocol.MaxPayloadBytes);
         WorkerValidationContract.ValidateGeometryAndTiming(1920, 1080, long.MaxValue, 1, int.MaxValue, 600);
         Assert.Throws<WorkerProtocolException>(() => WorkerValidationContract.ValidateGeometryAndTiming(320, 180, null, 30, 1, 3));
         var huge = new ValidationReportDto(false, 0, 0, [new(false, "0", "Big", new('x', WorkerValidationContract.MaximumReportBytes), true)], []);

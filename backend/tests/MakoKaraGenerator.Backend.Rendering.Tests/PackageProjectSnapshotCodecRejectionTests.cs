@@ -290,7 +290,7 @@ public sealed class PackageProjectSnapshotCodecRejectionTests
     [Fact]
     public void 总字节与源对象数量超限在领域读取前拒绝()
     {
-        Assert.Equal(4 * 1024 * 1024, PackageProjectSnapshotCodec.MaximumBytes);
+        Assert.Equal(16 * 1024 * 1024, PackageProjectSnapshotCodec.MaximumBytes);
         Assert.Equal(200_000, PackageProjectSnapshotCodec.MaximumSourceValues);
         RejectBytes(new byte[PackageProjectSnapshotCodec.MaximumBytes + 1]);
         string values = "[" + string.Join(',', Enumerable.Repeat("0", PackageProjectSnapshotCodec.MaximumSourceValues)) + "]";

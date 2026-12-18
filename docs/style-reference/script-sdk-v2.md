@@ -1,6 +1,6 @@
 # 脚本 SDK v2 完整 API 参考
 
-适用版本：SDK `2.0.x`，包格式 `3`。源码核对日期：2026-12-06；项目版本 `0.121.0`，HTTP 合同 `1.64.0`。
+适用版本：SDK `2.0.x`，包格式 `3`。源码核对日期：2026-12-18；项目版本 `0.123.0`，HTTP 合同 `1.73.0`。
 
 这份文档面向编写歌词动画、粒子、画布图元和材质的开发者。正文说明写法、参数和使用规则；文末提供完整类型与成员速查。示例使用 C# 14，以及应用随附的 .NET 10 脚本参考库。脚本效果使用 Vulkan GPU 执行。
 
@@ -654,10 +654,11 @@ output.SetGlow(target, TextState.Sung,
 
 ```text
 ShadowValue(color, opacity = 1, angleDegrees = 45, distancePx = 4, blurRadiusPx = 8)
+ShadowValue(color, opacity, angleDegrees, distancePx, blurRadiusPx, spreadPx, gradient = null)
 GlowValue(color, opacity = 1, blurRadiusPx = 8, spreadPx = 0)
 ```
 
-不透明度取 `[0,1]`，距离、模糊半径、扩展为非负逻辑像素。阴影角度 0 指向右侧，90 指向下方。辉光从包含描边的轮廓向外扩展；模糊半径采用高斯 sigma。
+不透明度取 `[0,1]`，距离、模糊半径、扩展（`spreadPx`）为非负逻辑像素。阴影角度 0 指向右侧，90 指向下方；`blurRadiusPx` 为 0 时绘制硬边阴影，传入非空 `gradient` 时以渐变替代纯色着色。辉光从包含描边的轮廓向外扩展；模糊半径采用高斯 sigma。
 
 ### 9.4 渐变
 
@@ -683,7 +684,7 @@ GradientValue(stops, kind = Linear, angleDegrees = 0,
 | 选项 | 可选值与含义 |
 | --- | --- |
 | 坐标空间 | `Canvas`：画布；`Line`：整行字体度量框；`Glyph`：每个真实字簇的字体度量框 |
-| 插值空间 | 当前可采样和渲染 `LinearRgb`、`Hsv` 渐变。SDK 枚举另含 `Oklch`，其渐变采样与渲染尚未实现。 |
+| 插值空间 | 可采样和渲染 `LinearRgb`、`Hsv`、`Oklch` 渐变。OKLCH 插值按 `HuePath` 选择色相路径，并沿用无彩色端点的另一端色相。 |
 | 色相方向 | `Shorter`、`Longer`、`Increasing`、`Decreasing` |
 | 线性角度 | 画布顺时针方向，单位度 |
 
@@ -3212,11 +3213,14 @@ sealed class ShadowUpdate
 ```text
 sealed class ShadowValue
   ctor (ColorRgba color, double opacity = 1, double angleDegrees = 45, double distancePx = 4, double blurRadiusPx = 8)
+  ctor (ColorRgba color, double opacity, double angleDegrees, double distancePx, double blurRadiusPx, double spreadPx, GradientValue? gradient = null)
   property ColorRgba Color { get; }
+  property GradientValue? Gradient { get; }
   property double AngleDegrees { get; }
   property double BlurRadiusPx { get; }
   property double DistancePx { get; }
   property double Opacity { get; }
+  property double SpreadPx { get; }
 ```
 
 #### StrokeJoin

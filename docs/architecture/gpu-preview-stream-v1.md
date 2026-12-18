@@ -1,123 +1,115 @@
-# GPU 预览流 v1 合同
+# 桌面连续预览流 v1 合同与架构
 
-状态：**P1/P2 已实现并冻结 0.109.0 合同；P3 两次正式720p24滑动窗口均失败，显式普通调度复验仍未达标；1440p／600s未测**。P0 的限定设备有限图案只构成条件 Go；实现、单元测试、真实 HTTP、native 消费与性能各自保留证据边界。当前生产路线是同一 Worker 的普通 Skia Vulkan surface 经一次 GPU blit 至三槽 DMA-BUF，最终帧不回读 CPU；不是零 GPU copy。32 项 [HTTP 检查](../performance/evidence/production-2026-11-01/http-negative.json)、[真实 Runtime 有限矩阵](../performance/evidence/production-2026-11-01/runtime-finite-summary.json)及[真实作者 Error 在途排空](../performance/evidence/production-2026-11-01/author-error-inflight.json)分别保留其功能、交互未通过项与证据边界；持续性能详见[生产记录](../performance/gpu-preview-production-2026-11-01.md)，不能用总体帧率抵消正式滑动窗口失败。原始门禁及阶段状态见[实施计划](../plans/gpu-shared-texture-preview-plan.md)。
+本文记录当前代码基线（`0.123.0`）下 Electron 桌面端连续预览流（`/api/v1/gpu-preview-streams`）的协议合同、身份授权、传输协商（`dma-buf` 与 `shm`）、Worker 池与备用机制、硬预算、故障隔离及内部控制/帧生命周期。Skia 设备与渲染管线细节见 [Skia 渲染管线与 GPU 后端架构](../../backend/docs/architecture/render-skia-gpu-backend.md)，对外 HTTP 完整规范见 [backend-api.md](../../backend/docs/architecture/backend-api.md)。
 
-## 身份与授权
+## 1. 概述与传输模式
 
-一个 stream 属于一个 `hostInstanceId`、一个已认证 `clientId` 和一个固定来源。所有可靠操作复用现有 bearer/client、host instance、receipt、owner 与失效语义；不接受调用方声称的 owner。`streamId` 是标识而不是凭证。创建和替换必须复用 `PreviewBackendService.CaptureAsync` 的来源修订校验、资源准备、profile 握手和 `RetentionLease`，在 writer 之外执行 Worker 启动；发布前通过原有注册门禁复核来源和所有权。排空开始前发生输入准备失败或 CAS 竞争时释放新引用并保持旧代；排空后失败进入 failed，不能承诺恢复旧代。
+连续预览流（能力标识 `preview.gpu-streams`）专为 Electron 桌面端提供低延迟、有界三槽的连续帧输出，支持两种渲染设备（`api: "vulkan" | "cpu"`）与两种底层传输（`transport: "dma-buf" | "shm"`）：
 
-现有前端 SDK 继续持有原 client 的认证并执行可靠 HTTP 操作，GPU create、replace、resize、close 使用同一 client owner；不向 preload 传递该 token，也不迁移既有注册、刷新或恢复。Electron main 每次启动生成随机 `consumerId`、256 bit `consumerCredential` 和自身 PID，启动自有 Server 时使用私有 `MAKO_DESKTOP_CONSUMER_ID`、`MAKO_DESKTOP_CONSUMER_SECRET`、`MAKO_DESKTOP_MAIN_PID` 环境注入；Server 仅承认此启动绑定且绝不输出 secret。公开 bootstrap 只提供 `consumerId`。未配置此启动身份时不公布 GPU stream 能力，也不注册 claim 端点。
+- **Linux Vulkan + DMA-BUF**（`DmaBufPreviewPort` / [VulkanGpuFramePool.cs](../../backend/src/MakoKaraGenerator.Rendering.Skia/VulkanGpuFramePool.cs)）：同一 `VulkanSkiaRenderDevice` 上的 Skia surface 经一次同设备 GPU blit（含 BottomLeft 到 TopLeft 的 Y 翻转）进入三槽 DMA-BUF，不经过 CPU 像素回读，通过 Unix `SOCK_SEQPACKET` + `SCM_RIGHTS`（[GpuNativeChannel.cs](../../backend/src/MakoKaraGenerator.Backend.Worker/GpuNativeChannel.cs) 与原生 N-API addon `gpu_preview_broker.node`）将 FD 交付 Electron main 进程导入共享纹理。
+- **跨平台 SHM**（`ShmPreviewPort` / [ShmPreviewPort.cs](../../backend/src/MakoKaraGenerator.Rendering.Skia/ShmPreviewPort.cs)）：同时支持 `vulkan` 与 `cpu` 设备，经由平台共享内存后备（Windows `Local\mkg-shm-<token>` + 当前用户 SID 独占受保护 DACL；Linux tmpfs `0600`）与本地流控通道（[LocalStreamPreviewChannel.cs](../../backend/src/MakoKaraGenerator.Backend.Worker/LocalStreamPreviewChannel.cs)，Linux 为 Unix domain socket、Windows 为命名管道 `\\.\pipe\mkg-shm-<hex>`，4 字节小端长度前缀 + 有界 JSON，严禁传递附带句柄）交付帧通知，由 Electron main 中的 [shm-consumer.cjs](../../desktop/gpu-preview/shm-consumer.cjs) 读取。
 
-## 桌面传输默认值
+## 2. 身份、授权与私有启动绑定
 
-Windows 默认使用 GPU + SHM。Linux 独立桌面包启动时，Electron 枚举到多个硬件 GPU 会默认选择 GPU + SHM，避免 Vulkan Worker 与 Chromium 选择不同物理设备后 DMA-BUF 导入失败；单硬件 GPU 仍默认使用 GPU + DMA-BUF。`MAKO_PREVIEW_TRANSPORT=shm|dma-buf` 显式设置优先于自动选择。多 GPU 选择在启动预览 Worker 前完成，不在 DMA-BUF 租约已交付后尝试回退。
+一个连续预览流归属单一 `hostInstanceId`、已认证 `clientId` 与固定输入来源，所有 HTTP 可靠操作复用既有 bearer/client、receipt 幂等与修订并发语义，不接受调用方自报 owner；`streamId` 仅作标识而非凭证。
 
-启动诊断日志默认关闭。设置 `MAKO_PREVIEW_DIAGNOSTICS=1` 后，独立桌面包在私有运行目录的 `preview-logs` 中记录预览阶段与首帧等待状态；文件按启动轮换并有大小上限。
+Electron main 每次启动生成随机 128-bit `consumerId`（32 位十六进制）与 256-bit `consumerSecret`（64 位十六进制），拉起自有 Server 时通过私有环境变量注入：
 
-consumer 不是 backend client，不能修改工程或替代 owner。create 显式绑定 `consumerId`，Server 验证它是本次启动身份；main 的窄 `attach(streamId)` 只领取绑定到自身的 stream，不允许传入任意 URL、FD 或后端凭证。main 校验请求窗口及 consumer 关联；未绑定、跨 consumer、已关闭或重放的领取失败。consumer 会话断开由 Server 停流并回收 retention，前端 close 仍走可靠 API。现有 renderer 本就持有的 client token 不因此扩散给 preload。
+- `MAKO_DESKTOP_CONSUMER_ID`
+- `MAKO_DESKTOP_CONSUMER_SECRET`
+- `MAKO_DESKTOP_MAIN_PID`
 
-Worker 由 Server 自有 proxy 启动，控制通道与 broker 由本机进程建立；broker 使用私有目录、权限和同 UID/PID 校验，并由父进程私下提供一次性随机握手值绑定 `streamId`、`hostInstanceId`、`producerEpoch` 和已登记 Electron main 身份。随机值不得进入 URL、renderer、普通日志或公开状态；不能仅凭同 UID 信任对方。必须验证实际对端进程身份和握手，失败即关闭并清理 FD。具体私有传递机制在实现中验证，不以环境变量明文日志或公开 HTTP 响应传递。
+未配置此桌面 consumer 启动身份时，Server 不公布 `preview.gpu-streams` 能力，也不启用连续预览流注册表（[PreviewBackendService.GpuStream.cs](../../backend/src/MakoKaraGenerator.Backend.Server/PreviewBackendService.GpuStream.cs)）。公开 bootstrap 仅提供非机密的 `consumerId`；`consumerSecret` 绝不进入公开 HTTP 响应、URL 或普通日志。
 
-## 可靠操作
+consumer 不是 backend client，不能修改工程或替代 owner；`preload`（[preload.cjs](../../desktop/gpu-preview/preload.cjs)）仅暴露窄范围预览控制，不接收 client token。main 对 `/internal/gpu-preview-streams/{id}/claim` 与 `/internal/gpu-preview-streams/{id}/consumer-failed` 的调用使用请求头 `X-Mako-Desktop-Secret` 认证，Server 以恒定时间比较校验密钥，并核对 `consumerId`、`hostInstanceId`、`inputGeneration` / `producerEpoch` 绑定关系。每个 `inputGeneration` 只允许领取一次；换代后新代重新领取，旧代的延迟领取请求被拒绝。
 
-App 0.110.7 为 GPU stream 增加未绑定输入的备用 Worker。每 host 的两个进程名额同时包含
-opening、active、spare、retiring 和排水失败的隔离对象，最多一个未使用备用；两活动流时不另开
-备用或 availability helper。备用已完成私有握手、实际运行程序集加载、参考字节固定以及 Vulkan／Skia
-创建和真实绘制核验；业务绑定移交原设备／上下文，不能只凭进程已启动宣称预热完成。
-每个输入代次仍使用从未绑定过业务的 Worker，用过的进程排水后退出，不返回池。
-备用 TTL 为 30 秒，失败退避从 250 ms 增至最多 30 秒；实际部署闭包内容变化淘汰未绑定备用。
-初次业务尝试即消费准备结果，即使输入非法也不能复用该进程。关闭失败仍占进程名额，
-确认所属进程退出后才能释放输入。该实现与本机有限验收属于脚本／渲染升级 M04，
-不改变上面的历史 P3 持续性能未达标结论。
+## 3. 桌面传输默认值与诊断配置
 
-所有请求均携带现有 `RequestMetadata`、host instance、owner 上下文；所有响应包含 `streamId`、`streamRevision`、`inputGeneration`、`registrationState`；Worker 当前播放／失败状态单列 `workerState`。下列字段为 v1 必填：
+传输协商由 [desktop/runtime/preview-transport.cjs](../../desktop/runtime/preview-transport.cjs)、[PreviewTransportSelector](../../backend/src/MakoKaraGenerator.Rendering.Skia/IPreviewPort.cs) 与 [GpuStreamWorkerSession.ResolveEffectiveTransport](../../backend/src/MakoKaraGenerator.Backend.Hosting/GpuStreamWorkerSession.cs) 共同遵循**显式语义、零静默降级**原则：
 
-| 操作 | 请求字段 | 提交语义 |
-| --- | --- | --- |
-| `CreateStream` | `source: PreviewSourceDto`, `size: PreviewSizeDto`, `alphaMode`, `api: vulkan`, `consumerId` | 固定输入、能力、内存及 Worker 均成功后注册；失败不公开半成品。 |
-| `ReplaceInput` | `streamId`, `expectedStreamRevision`, `source` | 比较 revision 并固定新输入，排空旧代后切换至新 `inputGeneration`。 |
-| `Resize` | `streamId`, `expectedStreamRevision`, `size` | 排空旧池后建立新 generation；不得覆盖还被消费的旧池。 |
-| `CloseStream` | `streamId`, `expectedStreamRevision` | 幂等有界排空；关闭后拒绝新控制与帧。 |
-| `ReadStreamState` | `streamId` | owner/host 校验后返回权威状态、epochs、最后应用控制和有限计数。 |
+- **默认选择**：
+  - **Windows**：默认选择 `shm`（适用于 `vulkan` 与 `cpu`）。
+  - **Linux**：单硬件 GPU 时 `api: "vulkan"` 默认 `dma-buf`，`api: "cpu"` 固定 `shm`；若 Electron 启动阶段（`app.getGPUInfo('complete')`）枚举到多个硬件 GPU（排除软件厂商 ID `0` 与 `0x1414`），桌面启动层默认选择 `shm`，避免 Vulkan Worker 与 Chromium 选中不同物理 GPU 后 DMA-BUF 导入失败。
+- **环境变量覆写 `MAKO_PREVIEW_TRANSPORT=shm|dma-buf`**：
+  - 显式值优先于自动探测；未知值立即报错。
+  - 若显式指定 `dma-buf`，而请求 `api: "cpu"` 或非 Linux x64 平台，服务端明确拒绝（`422 commandNotSupported` / `PreviewTransportUnsupported` 或 `503` / `GpuPreviewUnsupportedPlatform`），**绝不静默回退至 `shm` 或静态 PNG**。
+- **可用性宣告（`PreviewBackendService.GpuStreamsAvailableAsync`）**：
+  - 显式 `MAKO_PREVIEW_TRANSPORT=dma-buf` 时，要求 Linux 且 GPU 后端探活成功；
+  - 默认或显式 `shm` 模式下，Linux / Windows 上只要 GPU 或 CPU 任一后端可用即宣告 `preview.gpu-streams`。
+- **启动诊断日志 `MAKO_PREVIEW_DIAGNOSTICS=1`**：
+  - 默认关闭；开启后 [startup-log.cjs](../../desktop/gpu-preview/startup-log.cjs) 在私有运行目录的 `preview-logs/` 下写入轮换的 `preview-<timestamp>-<pid>.jsonl`（最多保留最近 8 个文件，单文件上限 2 MiB），记录图形设备选择、后端阶段耗时（`PREVIEW_DIAGNOSTIC`）及首帧等待状态（5 秒起每 15 秒采样一次直至首帧绘制完成）。
 
-新增路由及 DTO 已由 Server/Contracts 冻结并生成到 `backend/web/`（单一真值源）；原 PNG API、尺寸限制和导出合同不变。重复 request ID 使用现有 receipt 的相同负载幂等、不同负载冲突；revision 不匹配失败，不得先改变旧代。每 client、host 的 stream 数、固定资源、Worker 数和双代过渡内存须有明确硬预算；能力和分配之前检查 dimensions、实际 allocation 与总额，失败清理引用。第一版参数仅在能力响应声明实测支持的值，不能假定 1440p 可用。
+## 4. HTTP 接口与可靠状态流转
 
-已冻结的 HTTP 形状（现有授权 middleware 和 `RequestMetadataDto` 保持适用）：
+路由注册于 [ServerEndpoints.GpuStream.cs](../../backend/src/MakoKaraGenerator.Backend.Server/ServerEndpoints.GpuStream.cs)，DTO 契约定义在 [GpuPreviewStreamContracts.cs](../../backend/src/MakoKaraGenerator.Backend.Contracts/GpuPreviewStreamContracts.cs)：
 
-```
-POST   /api/v1/gpu-preview-streams
-  { source: PreviewSourceDto, size: PreviewSizeDto, alphaMode, api: "vulkan", consumerId, metadata }
-  -> { streamId, streamRevision, inputGeneration, registrationState, workerState?, ... }
-PUT    /api/v1/gpu-preview-streams/{streamId}/source
-  { expectedStreamRevision, source: PreviewSourceDto, metadata } -> StreamState
-PUT    /api/v1/gpu-preview-streams/{streamId}/size
-  { expectedStreamRevision, size: PreviewSizeDto, metadata } -> StreamState
-DELETE /api/v1/gpu-preview-streams/{streamId}
-  { expectedStreamRevision, metadata } -> StreamState
-GET    /api/v1/gpu-preview-streams/{streamId} -> StreamState
+```text
+POST   /api/v1/gpu-preview-streams                    -> 201 GpuPreviewStreamState
+GET    /api/v1/gpu-preview-streams                    -> 200 GpuPreviewStreamListResponse
+GET    /api/v1/gpu-preview-streams/{id}               -> 200 GpuPreviewStreamState
+PUT    /api/v1/gpu-preview-streams/{id}/source        -> 200 GpuPreviewStreamState
+PUT    /api/v1/gpu-preview-streams/{id}/size          -> 200 GpuPreviewStreamState
+DELETE /api/v1/gpu-preview-streams/{id}               -> 200 GpuPreviewStreamState
+POST   /internal/gpu-preview-streams/{id}/claim       -> 200 GpuPreviewWorkerClaim (main 私有)
+POST   /internal/gpu-preview-streams/{id}/consumer-failed -> 200 { terminated: true, drained: false } (main 私有)
 ```
 
-`PreviewSourceDto` 原样保留 `kind`、`sourceId`、`sourceRevision`、可选 `templateSample` 和 `authorSourceRevision`，实际支持种类以现有 capture 校验为准。`api: vulkan` 是此流的显式原生 API；若内部调用现有 `renderBackend` 选择器，则映射为现有公开合同的 `gpu`，不改写原 API 枚举。`streamRevision`、`inputGeneration`、`producerEpoch`、`poolGeneration` 和 `slotEpoch` 用规范非负十进制字符串；native producerEpoch/poolGeneration 为 uint64。`frameSeq`、`controlSeq` 为非负 JS safe integer，溢出前停止并重建流。main 使用 `POST /internal/gpu-preview-streams/{streamId}/claim`，body 为 `{ consumerId, hostInstanceId, expectedInputGeneration }`，以 `X-Mako-Desktop-Secret` 私有 header 认证；Server 恒时比较 secret，并检查 consumerId、host、stream 和当前输入代次绑定，每个输入代次只领取一次。成功换代后新代可重新领取；旧代的延迟请求不能领取新代。返回 `{ producerEpoch, workerPid, brokerEndpoint, handshake }` 仅供 main。native channel 校验 `SO_PEERCRED` 等于启动 main PID 和 nonce。异常和拒绝不得记录 secret、header 或 handshake。
+关键语义与字段约束：
 
-完成状态未知时，main 使用同一私有 header 调用 `POST /internal/gpu-preview-streams/{streamId}/consumer-failed`，body 为 `{ consumerId, hostInstanceId, inputGeneration, producerEpoch }`。服务端仅允许已领取且四项身份仍精确匹配的绑定，由现有 Worker 所有权代理终止所属进程；成功回包 `{ terminated:true, drained:false }` 只证明进程终止，不证明消费者排空。注册表保持隔离配额；它不授予公开客户端操作，也不接受 renderer 传递的 PID。
+- **输入来源二选一**：`GpuPreviewStreamCreateRequest` 与 `GpuPreviewStreamReplaceRequest` 中的 `source`（`PreviewSourceDto`）与 `templateSource`（`GpuPreviewTemplateSourceDto`，复用工坊模板试样来源）严格互斥。
+- **状态与代际字段**：`GpuPreviewStreamState` 返回 `streamId`、`streamRevision`、`inputGeneration`、`registrationState`、`source`、`size`、`alphaMode`、`api`、`producerEpoch`、`poolGeneration`、`slotCount`、`allocationBytes`、`transport`（`"dma-buf" | "shm"`）、`textureAlphaMode`（固定 `"premultiplied"`）、可选 `lastAppliedControlSeq`、`failureCode`、`workerState`（`GET /{id}` 读取 Worker 实时状态时填充）及可选 `quarantined`（仅进入隔离时为 `true`）。
+- **并发与换代**：`source`、`size` 与 `DELETE` 均要求精确 `expectedStreamRevision`（不匹配返回修订冲突）。`GET /api/v1/gpu-preview-streams` 与 `GET /{id}` 对未处于占线变更的流会检查 `IsWorkerAlive`，若进程意外退出则标记 `registrationState: "failed"`（`GpuWorkerExited`）并清理未打开的 SHM。工程关闭完成时（`DrainGpuProjectAsync`）服务端兜底关闭绑定该工程且未隔离的活动流。
+- **同 Worker 连续换代复用**：在 `ChangeGpuStreamAsync` 中，若目标 `transport` 未变，且属于同一 `project`（非 `GraphPixelChecks`）或同为 `template` / `authorDraft` 来源，主机可通过 `GpuStreamWorkerSession.ReplaceAsync` 在现有 Worker 上先排空旧池（`CloseKind` + `ClosePackageSession`）再按新 `inputGeneration`（`OpenPreviewDeltaAsync` 或全量 `OpenRuntimeInputSessionAsync`）打开新池，避免不必要的冷启动开销；`OpenPreviewDeltaAsync` 可在 `MAKO_PREVIEW_FULL_INPUT=1` 时关闭。
 
-v1 初始硬预算：每 client 和每 consumer 最多 1 个 stream、每 host 最多 2 个 stream/Worker；每池恰好 3 槽；最大 dimensions 2560×1440，宽高下限 64，均以 capability 与实际格式能力进一步收紧；每池总实际 allocation 不超过 64 MiB，每 host GPU 池合计不超过 128 MiB。替换和 resize 先停止并 drain 旧代后建立新池，不重叠双代；失败显式进入 failed，不恢复已销毁的旧代。创建前预留预算、按驱动实际分配复核、失败回滚；资源闭包继续受已有输入预算约束。控制每流最多一个执行、一个最新待处理，native packet 最多 16 KiB / 4 FD。目标覆盖 1280×720 24 fps 至 2560×1440 30 fps；`dimensionsSupported` 是实际格式与分配探测结果，`performanceValidated` 必须由生产链路实测证明，未测量时为 false，目标不是承诺。
+## 5. Worker 池、备用机制与硬预算
 
-私有 claim 回包额外携带 `inputGeneration`、`poolGeneration` 和 `size`，供 main 复核代次和尺寸。Linux broker 路径为 `/tmp/mkg-gpu-<24位小写十六进制>/broker.sock`；main 验证私有父目录的属主和 `0700` 权限，连接还须校验进程身份与 nonce。公开的 `registrationState` 仅表示服务端登记状态，不是 Worker 播放状态；Server GET 通过私有 `ReadKind`／`ReadResultKind` 读取同一 Worker 原子快照并放入 `workerState`，native `read-state` 复用该内部状态，不能由两侧猜测播放状态。`alphaMode` 沿用现有选项，只控制输出背景是否透明，GPU 传输纹理为 BGRA 预乘 alpha，公开 `textureAlphaMode: premultiplied`。
+### 5.1 Worker 生命周期与备用池（[GpuWorkerPool.cs](../../backend/src/MakoKaraGenerator.Backend.Hosting/GpuWorkerPool.cs)、[GpuWorkerSparePool.cs](../../backend/src/MakoKaraGenerator.Backend.Hosting/GpuWorkerSparePool.cs)）
 
-## 内部控制合同
+- **Vulkan 备用池**：同一 Host 最多占用 **2 个进程名额**（包含 `Opening`、`Spare`、`Bound`、`Retiring` 与 `Quarantined` 状态），且仅在空闲时维持最多 **1 个未绑定业务输入的备用 Worker**（`standbyOnlyWhenIdle: true`）。备用 Worker 通过 [GpuWorkerWarmupContract.cs](../../backend/src/MakoKaraGenerator.Backend.Contracts/GpuWorkerWarmupContract.cs) 完成 `gpu-worker-warmup-v1` 握手、程序集加载及 `VulkanSkiaRenderDevice` 创建核验；一旦被业务取用或部署配置哈希（`ConfigurationIdentity`）变更，即失效或退出，不放回池中复用。
+- **备用参数**：备用 TTL 默认 **30 秒**，失败退避从 **250 ms** 指数增长至 **30 秒**。`VerifyDeviceAsync` 复用同部署下存活的已准备 Worker 读取设备证明（`gpu-worker-device-state-v1`），不另开池外进程。
+- **CPU 按需启动**：请求 `api: "cpu"` 时，[GpuWorkerPool.AcquireStreamWorkerAsync](../../backend/src/MakoKaraGenerator.Backend.Hosting/GpuWorkerPool.cs) 按需冷启动带 `RenderBackend = "cpu"`、`EnableGpuPreview = true` 的轻量 Worker，并同样受主机流配额与生命周期管理约束。
 
-同一 Worker 有一个固定 Runtime，会话打开时从 `BackendPreparedProjectRuntimeInput` 的受哈希保护字节和既有 `ProjectRuntimeInput` 路径创建；包、图片和音频固定闭包及 profile 检查与静态预览等价。P1 独立流注册表拥有 proxy 和输入 retention，P2 共用 `ProjectRenderSession` 的帧准备、诊断与绘制，不复制 Runtime。
+### 5.2 v1 初始硬预算
 
-Host 先以既有 `ProjectRuntimeInputWorkerContract.OpenKind` 打开固定输入，随后发送 `GpuStreamWorkerContract.OpenKind`：`GpuStreamWorkerOpen { streamId, hostInstanceId, inputGeneration, width, height, transparentBackground, maximumAllocationBytes, expectedMainPid, brokerPath, handshake }`。成功的 `OpenResultKind` 带 `GpuStreamWorkerOpened { streamId, producerEpoch, poolGeneration, width, height, slotCount, allocationBytes, workerPid, vendorId, deviceId, drmRenderMajor, drmRenderMinor, deviceUuid }`，其中 epoch 为十进制字符串；只有真实 allocation 成功才可注册流。关闭以 `CloseKind` 发送 `GpuStreamWorkerClose { streamId, producerEpoch, inputGeneration }`，`ReadKind` 携带 `GpuStreamWorkerRead { streamId, producerEpoch, inputGeneration }`，返回 `GpuStreamWorkerState { state, lastAppliedControlSeq, timelineEpoch, timelineResetId, mode, effectiveMediaTimeUs, failureCode, drained, diagnostics }`。open/read/close 外层序号严格递增；`CloseResultKind` 的 `GpuStreamWorkerClosed { streamId, producerEpoch, drained: true }` 证明该流没有未归还消费者租约，随后固定 Runtime close 才执行池与设备清理。控制与帧在 native channel，不能混入 Host/Worker 单帧 receipt。
+| 资源项 | 硬约束（代码常量与校验边界） |
+|---|---|
+| 每 client / 每 consumer 活跃流数 | 最多 **1** 条（`GpuPreviewStreamRegistry.TryReserve`） |
+| 每 host 活跃流 / 预热名额 | 最多 **2** 条流 / **2** 个 GPU 进程名额 |
+| 每池槽位数 | 固定 **3** 槽（`SlotCount == 3`） |
+| 输出分辨率范围 | 宽 **64–2560**，高 **64–1440** |
+| 单次 `Open` 分配预算上限 | 最多 **64 MiB**（`64 * 1024 * 1024` 字节） |
+| 会话级保留池总预算 | `PreviewPortSessionManager` 最多 **2** 代并存池、合计不超过 **192 MiB**（实际换代先排空旧代） |
+| 控制/原生包大小限制 | 单包 **1..16,384** 字节（`GpuStreamWorkerContract.MaximumBytes`），`SCM_RIGHTS` 最多 **4 个 FD** |
 
-控制采用私有可靠有界通道，不经逐帧 HTTP receipt 或 SSE journal。以下为语义名称；实际 wire `type` 使用 `hello`、`hello-accepted`、`clock-ping`、`clock-pong`、`clock-calibrated`、`set-playback-state`、`control-applied`、`frame`、`release`、`read-state`、`state`、`stop`、`stopped`、`failed` 小写形式。所有通用控制身份包含 `protocolVersion: 1`、stream/host/producer/input/consumer，时钟特殊包以已绑定连接限定。真实序列化 fixture 位于 `backend/tests/MakoKaraGenerator.Backend.Worker.Tests/Fixtures/GpuStreamWorkerWire.json`，单测对照生产 hello/frame serializer。
+## 6. 内部 Worker 控制协议与原生通道
 
-控制形状：
+Host 与 Worker 的会话通道复用 `ProjectRuntimeInputWorkerContract.OpenKind` 打开固定输入后，再经 [GpuStreamWorkerContract.cs](../../backend/src/MakoKaraGenerator.Backend.Contracts/GpuStreamWorkerContract.cs) 调度流控制：
 
-```
-SetPlaybackState { streamId, hostInstanceId, producerEpoch, inputGeneration,
-  controlSeq, mode: paused|playing, mediaTimeUs, rate, targetFps,
-  timelineResetId, clockSample: { mediaTimeUs, senderMonotonicNs } }
-ControlApplied { streamId, producerEpoch, inputGeneration, controlSeq,
-  timelineEpoch, mode, effectiveMediaTimeUs }
-```
+- `gpu-stream-open-v1`（`GpuStreamWorkerOpen`）→ `gpu-stream-open-result-v1`（`GpuStreamWorkerOpened`）：携带 `Transport`、`BackendApi`、`PixelFormat`、`StrideBytes`、`ShmToken` / `BrokerPath` / `Handshake` 与 `ExpectedMainPid`；仅在真实池分配成功后返回 `ProducerEpoch`、`PoolGeneration`、设备身份与 `ShmResourceName`。
+- `gpu-stream-read-v1`（`GpuStreamWorkerRead`）→ `gpu-stream-read-result-v1`（`GpuStreamWorkerState`）：返回 Worker 权威播放与排空状态（`State`、`LastAppliedControlSeq`、`TimelineEpoch`、`TimelineResetId`、`Mode`、`EffectiveMediaTimeUs`、`FailureCode`、`Drained`、`Diagnostics`）。
+- `gpu-stream-close-v1`（`GpuStreamWorkerClose`）→ `gpu-stream-close-result-v1`（`GpuStreamWorkerClosed`）：确认停止生产并等待在途租约归还（`Drained`），随后关闭固定包会话释放设备与池。
 
-`controlSeq` 严格递增，最新序号同内容可重放，最新序号不同内容及更旧序号均拒绝；至多一个执行中和一个最新待处理状态，后者可覆盖。seek/循环通过改变明确的 `timelineResetId` 提升 `timelineEpoch`，不能根据时间回退推断；普通时钟校正允许轻微回偏而不重置。普通 2 Hz 校正允许已在途的同时间线帧完成，帧保留实际捕获的 controlSeq；pause/play、rate、FPS 或明确 reset 构成显示硬屏障。调度基于绝对单调 deadline，迟到时取最新目标，不在 render 后追加完整帧周期延时。不得跳过 Runtime 必要状态推进。`producerEpoch` 为 Worker 实例随机身份；replacement、resize 增加 `inputGeneration`，进程重启不得继承旧 epoch。`senderMonotonicNs` 为十进制字符串；单调时钟需握手估计映射及不确定度，不跨进程直接相减；无法建立时钟时只允许暂停定点帧。对外状态区分 accepted、applied、frame-ready 和 consumer-released。
+Electron main 与 Worker 间的私有原生通道协议定义在 [GpuStreamProtocol.cs](../../backend/src/MakoKaraGenerator.Backend.Worker/GpuStreamProtocol.cs) 与 [GpuStreamSession.cs](../../backend/src/MakoKaraGenerator.Backend.Worker/GpuStreamSession.cs)，并由共享测试夹具 [GpuStreamWorkerWire.json](../../backend/tests/MakoKaraGenerator.Backend.Worker.Tests/Fixtures/GpuStreamWorkerWire.json) 冻结覆盖 `dma-buf` 与 `shm` 两种负载：
 
-私有 native `state` 的 Worker 遥测独立于 Electron main：`executingRender` 表示尚未收割的单个 render Task，`pendingControls` 是带锁 mailbox 的真实占位，`pendingRenderTargets` 只表示尚待重试的最新暂停目标，不把错过的播放 deadline 当队列。三者为 0／1；`outstanding` 是实际已导出未归还租约数，`peaks` 保存各自实际峰值。`slotCount`、`actualAllocationBytes` 来自真实池信息；`retainedAllocationBytes` 为初始化时该固定 Runtime 所有保留池分配总量，此 stream 固定 target 期间不再创建池。公共 Worker DTO 保持原形状，不能拿 main 的控制计数替代 Worker 遥测。
+- **消息 `type` 枚举**：`hello`、`hello-accepted`、`clock-ping`、`clock-pong`、`clock-calibrated`、`set-playback-state`、`control-applied`、`frame`、`release`、`read-state`、`state`、`stop`、`stopped`、`failed`。
+- **连接握手与校验**：Worker 在 `openingDeadline`（30 秒）内调用 `TryAccept(ExpectedMainPid)` 验证对端 PID（Linux `SO_PEERCRED` / Windows 命名管道对端身份）并读取 `hello`；使用 `CryptographicOperations.FixedTimeEquals` 恒时比较 64 字符 `Handshake`。
+- **时钟校准**：通过 `clock-ping` / `clock-pong` 建立 `workerMinusSenderNs` 与 `uncertaintyNs`，发出 `clock-calibrated`；未校准完成前拒绝进入 `playing` 模式（`WorkerGpuClockUnavailable`）。
+- **播放控制与调度**：`set-playback-state` 携带严格递增 `controlSeq`、`mode`（`paused | playing`）、`mediaTimeUs`、`rate`、`targetFps`、`timelineResetId` 与 `clockSample`。Worker 至多保留一个在途渲染任务与一个最新待处理控制（可覆盖）。`timelineResetId` 变更会提升 `timelineEpoch` 并设置硬屏障 `_barrierControlSeq`，旧时间线或屏障前的迟到帧丢弃并计入 `_staleFrames`。
+- **诊断与错误排空**：`frame`、`state`、`failed` 携带受限的 `GpuStreamDiagnosticSummary`（由 `GpuStreamDiagnostics` 截断为有界摘要，单条硬错误由 [GpuStreamFailure.cs](../../backend/src/MakoKaraGenerator.Backend.Worker/GpuStreamFailure.cs) 提取稳定错误码、根异常类型、抛出方法与引擎文本，严禁复制脚本原文）。帧提交前发生的确定性效果/图/材质/预算异常（`KnownRenderFailure`，含 `ImageSurfaceBudgetException`）或运行诊断错误（`WorkerRuntimeDiagnosticError`）会停止生产新帧，**继续等待已导出的在途租约完成真实 `release` 排空**，排空后发送 `failed` + `drained: true`；而未受控异常则在隔离租约后发送 `failed` + `drained: false`。
 
-## 帧与生命周期合同
+## 7. 帧生命周期与故障隔离
 
-同一 VkDevice/queue 的 allocator 与 Skia session 使用 typed target lease；不得跨设备使用 P0 独立 producer 的 image。已冻结 C ABI v1 与 managed `IGpuRenderFrameSession`／`GpuFrameLease`，包含 device/pool/slot 身份、image、尺寸、format、当前 layout 和 queue family、ownership、错误与取消；图像绝不进入 Server JSON。普通 Skia surface 是 BottomLeft，GPU blit 同时完成 Y 翻转；描述符为 BGRA8888 premultiplied、sRGB、TopLeft、linear modifier 0。一次 GPU copy、最终 CPU readback 和 queue-idle 次数随帧计数；目标最终 CPU readback 为零。
+### 7.1 三槽生命周期与同步
 
-首版同步模式固定为 Skia 同步 submit 后执行一次 GPU blit，检查 `vkQueueWaitIdle`，以 `GENERAL/FOREIGN` 释放目标后发布；每帧 fresh import，正常消费者的最终引用与 GPU 完成后才归槽。此模式会等待 CPU，但不读回像素；P3 必须计入等待成本。Electron 尚无已验证的外部 acquire fence，不能将未经验证的 semaphore 或 implicit fence 冒充等价方案。
+- **槽位状态**：每池固定 3 槽（`Free → Writing/Reserved → Ready → ConsumerUsing/ExportedAwaitRelease → Free`），无空槽时（`GpuPreviewNoFreeSlot`）合并不超池。
+- **DMA-BUF 同步与导出**（[native/gpu-preview/README.md](../../native/gpu-preview/README.md)、[gpu-preview.h](../../native/gpu-preview/gpu-preview.h)）：Skia 完成渲染后经一次 nearest GPU blit 写入槽位，执行 `vkQueueWaitIdle` 并释放到 `GENERAL` / `VK_QUEUE_FAMILY_FOREIGN_EXT` 后标记 Ready（`sync: "queue-idle-foreign-release"`）；每次发布 fresh import，仅在 Electron 确认全引用释放后由 main 回传 `release` 包归槽。
+- **SHM 同步与导出**（`ShmPreviewPort`）：写入端通过设备 `ReadPixels` 写入对应槽位内存偏移并施加内存屏障后发布（`sync: "read-pixels-memory-barrier"`），格式支持 `bgra8888` / `rgba8888`，坐标原点为 `top-left`、预乘 Alpha、sRGB。
+- **租约超时**：Worker 对超过 `_leaseTimeoutNs`（默认 30 秒）未归还的已导出租约触发 `WorkerGpuConsumerTimeout`。
 
-```
-FrameReady { streamId, hostInstanceId, producerEpoch, inputGeneration,
-  timelineEpoch, consumerEpoch, poolGeneration, slotId, slotEpoch, frameSeq,
-  timeUs, width, height, format, colorSpace, alphaMode, origin,
-  modifier, planes: [{ fdIndex, stride, offset, size }], sync,
-  controlSeq, timelineResetId, renderStartMonotonicNs, producerReadyMonotonicNs,
-  provider: runtime|synthetic-gpu, gpu, counters, diagnostics }
-Release { streamId, hostInstanceId, producerEpoch, inputGeneration, consumerEpoch,
-  timelineEpoch, poolGeneration, slotId, slotEpoch, frameSeq }
-```
+### 7.2 未知完成状态的隔离规则（Quarantine）
 
-FD 仅随本地 native channel 的 `SCM_RIGHTS` 传递，JSON 的索引不是 FD；验证设备、plane 边界、格式、descriptor 数及身份后导入。每个固定池最多三槽；每槽 `Free → Writing → Ready → ConsumerUsing → Retiring → Free`，不能借 send、draw 或 JS close 判定 GPU 完成。正常消费仅在 Electron 全引用释放且 GPU 同步成立时发布 release；无空槽时合并目标而非扩池。分配失败、设备不匹配、同步未知必须失败且不做 CPU fallback。
+当发生消费者丢失、协议异常、未知完成状态或创建/换代回滚时进程终止失败，系统遵循严格的隔离规则而不伪造正常排空：
 
-每帧捕获实际执行开始／GPU Ready 单调时间与应用控制身份；Ready 发布前遇到实际 Error 诊断则取消该未导出帧。frame/state/failed 携带真实计数和最多四项文本的有界诊断摘要，字段截断带 `truncated`，整个 native 消息仍限 16 KiB。普通作者 Error 停止新生产并继续接收旧 lease 的 exact release，排空后 `failed + drained:true`，前端显示诊断而不退出整个应用。
-
-真实自含作者草稿已实测该路径：1000 ms 消费者延迟下，C# `Evaluate` 报告 Error 时仍有一个旧租约，Worker 保持 draining 且不提前 ACK；精确 native completion 后才报告排空，随后同一 App 可消费新健康流。原始帧已完成后再触发 Error 的结果与该在途结果分别归档，不混作同一证据。
-
-正常关闭/替换先停止新帧，再等待所有实际消费者和 Worker 排空，最后释放输入、池与设备。2026-11-14 起，已知 `ImageSurfaceBudgetException`（直接异常或源材质的直接内层异常）发生在共享帧复制之前，和普通作者 Error 一样停止生产，等旧导出 lease 的真实精确 release 后才发送 `failed + drained:true`；该路径保留稳定错误码、根类型与有界引擎文本。未知图／GPU／协议异常不归入可排空类别。
-
-未知完成状态会停用本 Electron 进程的 GPU 预览，关闭 broker、通知 renderer detach，由宿主终止拥有的 Worker，保留主应用供编辑和保存。main 保留该次至多三个未知 import 的引用，不发补偿 ACK、不额外 release、不清空 imports，不再 attach 或建立替代池；失败的 Worker 配额也保留。已检测 loss 后收到的完成回调同样不能 ACK。用户会看到需重启应用才能重试 GPU 预览的错误。用户主动关闭应用时等待有界的 Worker 终止请求后退出进程，由进程寿命结束承接剩余引用；不会把这次退出登记为正常 GPU drain。已交付 FD 的 payload 引用可延长 allocation 寿命，不代表 GPU 工作完成。
-
-renderer／Worker 丢失历史注入的 Server 清理异常传播曾导致 -6 退出；源码 `f1fe7f8` 修复后，匹配发布的两类注入与两类外部丢失复验均受控退出1、自有进程消失。该历史退出规则已由上述保留应用的隔离规则替代，原始证据保持不变。严格离线分析`921b943`单独复核原日志，不改写原运行来源；注入场景精确loss至fail-stop ACK差为零，外部场景仅证明before-kill观测至检测的ACK差为零。未知租约仍隔离，不能记作正常排空或安全归槽。
-
-## 验收和交付边界
-
-先单测合同、owner/host/CAS、资源保留、代际 ABA、背压与错误清理；再固定构建同版本 Server/Worker、验证 profile 握手和独立流运行；最后由 Electron 实测可见帧、三槽、同步、替换/关闭和崩溃。不得把 P0 图案、202 accepted、单元测试或 capability 枚举当作 P1/P2 的生产端到端验收。性能运行只能在对应生产链路通过上述门禁之后进行。
-
-启动时只有 GPU stream Worker 注入 `MAKO_BACKEND_GPU_PREVIEW=1`；synthetic 另需受控基准启动配置，Worker 在任何作者代码运行前固定该选择，公开 HTTP／控制字段不能切 provider。renderer→main 与 main→Worker 分别校准单调时钟并登记不确定度。正常 PNG 预览与 500 ms 控制入口不变。
+1. **Electron 侧隔离**（[failure-isolation.cjs](../../desktop/gpu-preview/failure-isolation.cjs) 与 [desktop/main.cjs](../../desktop/main.cjs) `isolatePreview`）：立即停止轮询与控制投递、关闭原生连接（不释放未知 import 引用、不发补偿 `release` ACK）、通知 renderer detach 并展示需重启应用的提示，并向 Server 发送 `POST /internal/gpu-preview-streams/{id}/consumer-failed` 请求强杀所属 Worker；本 Electron 进程余下寿命内禁止再次 attach 新流。
+2. **Server / Registry 侧隔离**（[GpuPreviewStreamRegistry.cs](../../backend/src/MakoKaraGenerator.Backend.Hosting/GpuPreviewStreamRegistry.cs)）：`QuarantineConsumerFailure`、`Quarantine`、`QuarantineChange` 与 `QuarantineOpen` 将对应流或进程名额标为 `Quarantined`（公开 `GpuPreviewStreamState.Quarantined = true`）并保留其配额直至宿主退出；随后对该流发起的 `PUT .../source`、`PUT .../size` 或 `DELETE` 直接返回 `503 previewUnavailable`（保留隔离 `FailureCode`），既不阻塞应用退出（`DrainGpuClientAsync` 跳过已确认隔离终结的流），也不误将未知租约记作安全归槽。
+3. **正常未隔离流的退出回收**：对于未进入隔离的正常流，只要代理已确认 Worker 进程终止（`TerminationConfirmed`），即便协议通道中断或 Windows 临时输入目录短暂占用，也不阻塞 `CompleteClose` / `CompleteChange` 归还配额。

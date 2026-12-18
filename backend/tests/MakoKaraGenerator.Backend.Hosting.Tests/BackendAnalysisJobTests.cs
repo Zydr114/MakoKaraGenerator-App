@@ -124,7 +124,7 @@ public sealed partial class BackendAnalysisJobTests
     {
         await using Fixture f = new(); ProjectSession invalid = await f.Project("a", [1, 2, 3]);
         Assert.Equal(BackendErrorCode.InvalidRequest, (await f.Registry.StartAnalysisAsync("a", invalid.ProjectSessionId, new("0", f.Meta()))).Error!.Code);
-        ProjectSession tooLong = await f.Project("a", Wave(2_400_001));
+        ProjectSession tooLong = await f.Project("a", Wave(7_200_001));
         Assert.Equal(BackendErrorCode.ResourceTooLarge, (await f.Registry.StartAnalysisAsync("a", tooLong.ProjectSessionId, new("0", f.Meta()))).Error!.Code);
         Assert.Equal(0, f.Executor.Calls);
         ProjectSession valid = await f.Project("a"); JobResponse job = await f.Start("a", valid); Call call = await f.Executor.Next(); byte[] good = Canonical(call.Grant.Sha256); call.Release.SetResult(good); JobResponse terminal = await f.Terminal("a", job.JobId);

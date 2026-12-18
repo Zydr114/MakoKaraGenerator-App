@@ -43,7 +43,7 @@ public sealed class StaticWorkerContractTests
         bytes[7] = 0;
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(56), int.MaxValue);
         Assert.Equal("WorkerFrameBudgetExceeded", Assert.Throws<WorkerProtocolException>(() => StaticRenderWorkerContract.DecodeFrame(bytes)).Code);
-        Assert.Throws<WorkerProtocolException>(() => StaticRenderWorkerContract.EncodeFrame(frame with { Width = 1920, Height = 1080 }));
+        Assert.Throws<WorkerProtocolException>(() => StaticRenderWorkerContract.EncodeFrame(frame with { Width = 3840, Height = 2160 }));
     }
 
     [Theory]

@@ -31,6 +31,7 @@ public enum PreparedMaterialSlot
 /// <summary>材质槽的换算与源引用归属。</summary>
 public static class PreparedMaterialSlots
 {
+    internal static ImmutableArray<PreparedMaterialSlot> All { get; } = [.. Enum.GetValues<PreparedMaterialSlot>()];
     /// <summary>SDK 材质槽对应的准备帧材质槽。</summary>
     public static PreparedMaterialSlot From(MaterialSlot slot) => Enum.IsDefined(slot) ? (PreparedMaterialSlot)slot
         : throw new PreparedFrameException("InvalidMaterialSlot", "未知材质部位。");
@@ -125,8 +126,8 @@ public sealed partial class PreparedRenderFrame
         if (seen.Count != expected.Count) throw new PreparedFrameException("MaterialOwnershipRequired", "包材质缺少逐属性真实写入者。");
         void Add(ImageEffectTarget target, StyleView style)
         {
-            foreach (var slot in Enum.GetValues<MaterialSlot>())
-                if (style.Material(slot) is MaterialValue.PackageMaterial material) expected.Add((target, PreparedMaterialSlots.From(slot)), material);
+            foreach (var slot in PreparedMaterialSlots.All)
+                if (style.Material((MaterialSlot)slot) is MaterialValue.PackageMaterial material) expected.Add((target, slot), material);
         }
     }
 }

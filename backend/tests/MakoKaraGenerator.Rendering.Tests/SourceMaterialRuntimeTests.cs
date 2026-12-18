@@ -178,6 +178,24 @@ public sealed class SourceMaterialRuntimeTests
     }
 
     [Fact]
+    public void 准备帧与脚本材质槽完整对应且保留旧编号()
+    {
+        var slots = Enum.GetValues<Fx.MaterialSlot>();
+        Assert.Equal(2 + 2 * StrokeLayers.MaxCount, slots.Length);
+        Assert.Equal(Enum.GetValues<PreparedMaterialSlot>(), slots.Select(PreparedMaterialSlots.From));
+        Assert.Equal([Fx.MaterialSlot.UnsungFill, Fx.MaterialSlot.SungFill, Fx.MaterialSlot.UnsungStroke, Fx.MaterialSlot.SungStroke],
+            slots.Take(4));
+        foreach (var slot in slots)
+        {
+            var prepared = PreparedMaterialSlots.From(slot);
+            Assert.Equal(slot.ToString(), prepared.ToString());
+            if (!PreparedMaterialSlots.IsStroke(prepared)) continue;
+            int index = PreparedMaterialSlots.StrokeIndex(prepared);
+            Assert.Equal(prepared, PreparedMaterialSlots.Stroke(slot.ToString().StartsWith("Sung", StringComparison.Ordinal), index));
+        }
+    }
+
+    [Fact]
     public async Task 描边槽按真实层号绑定并只接受同层跟随()
     {
         var project = SourceProject(MixedEffectPackageFixture.Contents(pure: true));

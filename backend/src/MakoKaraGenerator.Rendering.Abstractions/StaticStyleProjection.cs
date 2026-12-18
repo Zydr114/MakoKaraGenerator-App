@@ -196,7 +196,7 @@ public static class StaticStyleProjection
     private static LyricStyle ProjectDrawingAppearance(LyricStyle source, Fx.StyleView baseline, Fx.StyleView result, bool geometrySeed, bool sourcePackage)
     {
         // 每态每成员与基线比较，不同才写；未改动的成员保留源对象（含已唱一侧的跟随），
-        // 含源包材质时最内层包材质换成几何种子，外圈各层原样保留（P3 设计 §6）。
+        // 各层包材质替换为白色几何种子，普通材质和每层几何原样保留。
         var source0 = source.Unsung;
         bool strokes = !Same(result.Unsung.Strokes, baseline.Unsung.Strokes);
         bool shadow = result.Unsung.Shadow != baseline.Unsung.Shadow, glow = result.Unsung.Glow != baseline.Unsung.Glow;

@@ -5,7 +5,7 @@ public enum SceneColorPart
 {
     /// <summary>基础文字填充。</summary>
     BaseFill,
-    /// <summary>基础文字描边：原样捕获时含全部各圈；描边材质的区域只是最内层一圈，外圈另由 <see cref="BaseOuterStroke"/> 原样捕获。</summary>
+    /// <summary>基础文字描边。原样捕获时含全部各圈，分层执行时按计划指定的描边范围捕获。</summary>
     BaseStroke,
     /// <summary>基础文字阴影。</summary>
     BaseShadow,

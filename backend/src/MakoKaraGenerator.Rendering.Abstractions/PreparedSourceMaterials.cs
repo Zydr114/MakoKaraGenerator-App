@@ -82,7 +82,7 @@ public sealed class PreparedSourceMaterials
 
         void Add(ImageEffectTarget target, PresetStyleResolution resolution)
         {
-            foreach (var slot in Enum.GetValues<PreparedMaterialSlot>())
+            foreach (var slot in PreparedMaterialSlots.All)
                 if (Reference(resolution, slot) is { } reference)
                     bindings.Add(new(new PreparedMaterialOwner.Source(reference, slot), target, slot, Resolve(reference.Material)));
         }

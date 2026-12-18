@@ -1,6 +1,6 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.123.0／HTTP协议1／合同1.73.0**（116 个路径、131 个显式方法、760 个 schemas、104 种具名工程命令）。核心持久格式为工程 Schema **38**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.124.0／HTTP协议1／合同1.74.0**（116 个路径、131 个显式方法、760 个 schemas、104 种具名工程命令）。核心持久格式为工程 Schema **38**、歌词 Schema **22**、模板库 Schema **11**。
 
 - 完整路由清单与命令表见 [冻结清单](../../web/api-index.md)。
 - 跨版本变更与客户端强制约束见 [执行合同](../../web/api-contract.md) 与 [前端调用速查](../../web/frontend-workflows.md)。
@@ -93,7 +93,7 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 
 ## 2. 路由索引与能力
 
-当前合同 **1.73.0** 共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
+当前合同 **1.74.0** 共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
 
 - **探针与能力**（§2）：`/api/v1/health/live`（公开，仍校验 Host/Origin）、`/api/v1/capabilities`。
 - **客户端与事件**（§3～§4）：`/api/v1/clients*`（登记/恢复使用 bootstrap）、`/api/v1/events`（SSE）。
@@ -950,7 +950,7 @@ Kestrel 限制：配置单资源大小时请求 body 最多该配置＋64 KiB，
 
 ### 24.3 试样选项与完整草稿候选
 
-- `POST /api/v1/template-preview-options`：输入 `savedTemplate` 四引用或 `draft`（支持 `definitionFormat:"full"`），返回可选试样（`workshop-single-line-v1` / `workshop-multi-line-v1`，12 秒 `12000000` µs）、稳定目标 key 及 `unsungFill/sungFill/stroke` 材质槽状态。
+- `POST /api/v1/template-preview-options`：输入 `savedTemplate` 四引用或 `draft`（支持 `definitionFormat:"full"`），返回可选试样（`workshop-single-line-v1` / `workshop-multi-line-v1`，12 秒 `12000000` µs）、稳定目标 key 及未唱填充、已唱填充和两态各 4 层描边材质槽状态。
 - `POST /api/v1/template-preview-sessions`：支持可选 `targetKey`、`materialSlot` 与 `simulatedPerformers`（见 §30.3）；`default-v1` 不支持 `targetKey`/`materialSlot` 且仅支持无演唱者。
 - `POST /api/v1/project-sessions/{id}/preset-application-previews`：支持互斥 `source`（`savedTemplate` 或 `full draft`）创建工程预设候选试看。
 

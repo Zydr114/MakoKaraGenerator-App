@@ -251,7 +251,7 @@ def fixtures():
         add("read-set-value-" + prop, "StyleChangeDto", {"property": prop, "value": {"kind": "set", "value": value}}, False)
     add("read-sung-strokes-set", "StyleChangeDto", {"property": "sung.strokes", "value": {"kind": "set", "value": [stroke]}})
     add("read-unsung-strokes-package-layer-0", "StyleChangeDto", {"property": "unsung.strokes", "value": [{**stroke, "material": package}, outer]})
-    add("read-unsung-strokes-package-layer-1", "StyleChangeDto", {"property": "unsung.strokes", "value": [stroke, {**outer, "material": package}]}, False)
+    add("read-unsung-strokes-package-layer-1", "StyleChangeDto", {"property": "unsung.strokes", "value": [stroke, {**outer, "material": package}]})
 
     # Follow/set unions.
     for name, value, null_ok in (("StyleSungStrokesDtoInput", [stroke], False), ("StyleSungShadowDtoInput", shadow, True), ("StyleSungGlowDtoInput", glow, True)):
@@ -263,12 +263,12 @@ def fixtures():
         add(name + "-unknown-kind", name, {"kind": "inherit"}, False)
         add(name + "-bare-value", name, value, False)
 
-    # Stroke layers: at most four, innermost first; package materials belong to layer zero.
+    # Stroke layers: at most four, innermost first; package materials can be assigned to any layer.
     for count in range(6):
         add("strokes-" + str(count), "StyleChangeDtoInput", {"property": "unsung.strokes", "value": [stroke] * count}, count <= 4)
     add("strokes-position-removed", "StyleStrokeDtoInput", {**stroke, "position": "outside"}, False)
     add("strokes-package-write", "StyleChangeDtoInput", {"property": "unsung.strokes", "value": [{**stroke, "material": package}]})
-    add("strokes-package-outer", "StyleChangeDtoInput", {"property": "unsung.strokes", "value": [stroke, {**stroke, "material": package}]}, False)
+    add("strokes-package-outer", "StyleChangeDtoInput", {"property": "unsung.strokes", "value": [stroke, {**stroke, "material": package}]})
     add("strokes-negative-width", "StyleChangeDtoInput", {"property": "unsung.strokes", "value": [{**stroke, "widthPx": -1}]}, False)
 
     # Wipe style.
@@ -379,9 +379,11 @@ def fixtures():
     add("full-package-layer-0", "FullTemplateDefinitionDtoInput", {**full, "style": {**static_style,
         "unsung": {**static_style["unsung"], "strokes": [{**stroke, "material": full_package}, outer]}}})
     add("full-package-layer-1", "FullTemplateDefinitionDtoInput", {**full, "style": {**static_style,
-        "unsung": {**static_style["unsung"], "strokes": [stroke, {**outer, "material": full_package}]}}}, False)
+        "unsung": {**static_style["unsung"], "strokes": [stroke, {**outer, "material": full_package}]}}})
     add("full-sung-package-layer-0", "FullTemplateDefinitionDtoInput", {**full, "style": {**static_style,
         "sung": {**static_style["sung"], "strokes": {"kind": "set", "value": [{**stroke, "material": full_package}]}}}})
+    add("full-sung-package-layer-1", "FullTemplateDefinitionDtoInput", {**full, "style": {**static_style,
+        "sung": {**static_style["sung"], "strokes": {"kind": "set", "value": [stroke, {**outer, "material": full_package}]}}}})
 
     # Material diagnostics: slot 3 is the sung stroke.
     identity = {"packageId": "ink", "revision": "sha256:" + "a" * 64, "exportId": "brush", "parametersJson": "{}"}

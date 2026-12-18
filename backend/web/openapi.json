@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.73.0",
-    "description": "冻结合同1.73.0；HTTP协议1，产品0.124.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.74.0",
+    "description": "冻结合同1.74.0；HTTP协议1，产品0.124.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.124.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "8bbc200f61117932b8b62031ccd4059ddbab658b",
+  "x-source-baseline": "173079176bc51995e1ae86563a2c9b4de7747fd2",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -13541,7 +13541,14 @@
                 "enum": [
                   "unsungFill",
                   "sungFill",
-                  "stroke"
+                  "stroke",
+                  "sungStroke",
+                  "stroke2",
+                  "sungStroke2",
+                  "stroke3",
+                  "sungStroke3",
+                  "stroke4",
+                  "sungStroke4"
                 ]
               },
               {
@@ -13600,7 +13607,14 @@
                 "enum": [
                   "unsungFill",
                   "sungFill",
-                  "stroke"
+                  "stroke",
+                  "sungStroke",
+                  "stroke2",
+                  "sungStroke2",
+                  "stroke3",
+                  "sungStroke3",
+                  "stroke4",
+                  "sungStroke4"
                 ]
               },
               {
@@ -20021,34 +20035,9 @@
             "type": "array",
             "maxItems": 4,
             "items": {
-              "allOf": [
-                {
-                  "$ref": "#/components/schemas/FullTemplateStroke"
-                },
-                {
-                  "properties": {
-                    "material": {
-                      "not": {
-                        "properties": {
-                          "kind": {
-                            "const": "package"
-                          }
-                        },
-                        "required": [
-                          "kind"
-                        ]
-                      }
-                    }
-                  }
-                }
-              ]
+              "$ref": "#/components/schemas/FullTemplateStroke"
             },
-            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
-            "prefixItems": [
-              {
-                "$ref": "#/components/schemas/FullTemplateStroke"
-              }
-            ]
+            "description": "从内到外至多4层；空数组表示无描边；任意层均可使用效果包材质。"
           },
           "shadow": {
             "anyOf": [
@@ -20090,34 +20079,9 @@
             "type": "array",
             "maxItems": 4,
             "items": {
-              "allOf": [
-                {
-                  "$ref": "#/components/schemas/FullTemplateStrokeInput"
-                },
-                {
-                  "properties": {
-                    "material": {
-                      "not": {
-                        "properties": {
-                          "kind": {
-                            "const": "package"
-                          }
-                        },
-                        "required": [
-                          "kind"
-                        ]
-                      }
-                    }
-                  }
-                }
-              ]
+              "$ref": "#/components/schemas/FullTemplateStrokeInput"
             },
-            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
-            "prefixItems": [
-              {
-                "$ref": "#/components/schemas/FullTemplateStrokeInput"
-              }
-            ]
+            "description": "从内到外至多4层；空数组表示无描边；任意层均可使用效果包材质。"
           },
           "shadow": {
             "anyOf": [
@@ -21030,34 +20994,9 @@
                     "type": "array",
                     "maxItems": 4,
                     "items": {
-                      "allOf": [
-                        {
-                          "$ref": "#/components/schemas/FullTemplateStroke"
-                        },
-                        {
-                          "properties": {
-                            "material": {
-                              "not": {
-                                "properties": {
-                                  "kind": {
-                                    "const": "package"
-                                  }
-                                },
-                                "required": [
-                                  "kind"
-                                ]
-                              }
-                            }
-                          }
-                        }
-                      ]
+                      "$ref": "#/components/schemas/FullTemplateStroke"
                     },
-                    "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
-                    "prefixItems": [
-                      {
-                        "$ref": "#/components/schemas/FullTemplateStroke"
-                      }
-                    ]
+                    "description": "从内到外至多4层；空数组表示无描边；任意层均可使用效果包材质。"
                   }
                 },
                 "required": [
@@ -21117,34 +21056,9 @@
                     "type": "array",
                     "maxItems": 4,
                     "items": {
-                      "allOf": [
-                        {
-                          "$ref": "#/components/schemas/FullTemplateStrokeInput"
-                        },
-                        {
-                          "properties": {
-                            "material": {
-                              "not": {
-                                "properties": {
-                                  "kind": {
-                                    "const": "package"
-                                  }
-                                },
-                                "required": [
-                                  "kind"
-                                ]
-                              }
-                            }
-                          }
-                        }
-                      ]
+                      "$ref": "#/components/schemas/FullTemplateStrokeInput"
                     },
-                    "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
-                    "prefixItems": [
-                      {
-                        "$ref": "#/components/schemas/FullTemplateStrokeInput"
-                      }
-                    ]
+                    "description": "从内到外至多4层；空数组表示无描边；任意层均可使用效果包材质。"
                   }
                 },
                 "required": [
@@ -21644,7 +21558,14 @@
                 "enum": [
                   "unsungFill",
                   "sungFill",
-                  "stroke"
+                  "stroke",
+                  "sungStroke",
+                  "stroke2",
+                  "sungStroke2",
+                  "stroke3",
+                  "sungStroke3",
+                  "stroke4",
+                  "sungStroke4"
                 ]
               },
               {
@@ -26019,7 +25940,7 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.PackageStyleMaterialDto",
-        "description": "工程注册的固定包、材质导出和完整参数对象文本，按填充或最内层描边校验。"
+        "description": "工程注册的固定包、材质导出和完整参数对象文本，按填充或对应描边层校验。"
       },
       "PackageStyleMaterialDtoInput": {
         "type": "object",
@@ -26054,7 +25975,7 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.PackageStyleMaterialDto",
-        "description": "工程注册的固定包、材质导出和完整参数对象文本，按填充或最内层描边校验。"
+        "description": "工程注册的固定包、材质导出和完整参数对象文本，按填充或对应描边层校验。"
       },
       "PatchRecipeOverrideCommandDtoInput": {
         "type": "object",
@@ -29666,7 +29587,14 @@
                     "enum": [
                       "unsungFill",
                       "sungFill",
-                      "stroke"
+                      "stroke",
+                      "sungStroke",
+                      "stroke2",
+                      "sungStroke2",
+                      "stroke3",
+                      "sungStroke3",
+                      "stroke4",
+                      "sungStroke4"
                     ]
                   },
                   {
@@ -39306,34 +39234,9 @@
             "type": "array",
             "maxItems": 4,
             "items": {
-              "allOf": [
-                {
-                  "$ref": "#/components/schemas/StyleStrokeDto"
-                },
-                {
-                  "properties": {
-                    "material": {
-                      "not": {
-                        "properties": {
-                          "kind": {
-                            "const": "package"
-                          }
-                        },
-                        "required": [
-                          "kind"
-                        ]
-                      }
-                    }
-                  }
-                }
-              ]
+              "$ref": "#/components/schemas/StyleStrokeDto"
             },
-            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
-            "prefixItems": [
-              {
-                "$ref": "#/components/schemas/StyleStrokeDto"
-              }
-            ]
+            "description": "从内到外至多4层；空数组表示无描边；任意层均可使用效果包材质。"
           },
           "shadow": {
             "anyOf": [
@@ -39376,34 +39279,9 @@
             "type": "array",
             "maxItems": 4,
             "items": {
-              "allOf": [
-                {
-                  "$ref": "#/components/schemas/StyleStrokeDtoInput"
-                },
-                {
-                  "properties": {
-                    "material": {
-                      "not": {
-                        "properties": {
-                          "kind": {
-                            "const": "package"
-                          }
-                        },
-                        "required": [
-                          "kind"
-                        ]
-                      }
-                    }
-                  }
-                }
-              ]
+              "$ref": "#/components/schemas/StyleStrokeDtoInput"
             },
-            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
-            "prefixItems": [
-              {
-                "$ref": "#/components/schemas/StyleStrokeDtoInput"
-              }
-            ]
+            "description": "从内到外至多4层；空数组表示无描边；任意层均可使用效果包材质。"
           },
           "shadow": {
             "anyOf": [
@@ -42364,34 +42242,9 @@
                 "type": "array",
                 "maxItems": 4,
                 "items": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/StyleStrokeDto"
-                    },
-                    {
-                      "properties": {
-                        "material": {
-                          "not": {
-                            "properties": {
-                              "kind": {
-                                "const": "package"
-                              }
-                            },
-                            "required": [
-                              "kind"
-                            ]
-                          }
-                        }
-                      }
-                    }
-                  ]
+                  "$ref": "#/components/schemas/StyleStrokeDto"
                 },
-                "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
-                "prefixItems": [
-                  {
-                    "$ref": "#/components/schemas/StyleStrokeDto"
-                  }
-                ]
+                "description": "从内到外至多4层；空数组表示无描边；任意层均可使用效果包材质。"
               }
             },
             "required": [
@@ -42430,34 +42283,9 @@
                 "type": "array",
                 "maxItems": 4,
                 "items": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/StyleStrokeDtoInput"
-                    },
-                    {
-                      "properties": {
-                        "material": {
-                          "not": {
-                            "properties": {
-                              "kind": {
-                                "const": "package"
-                              }
-                            },
-                            "required": [
-                              "kind"
-                            ]
-                          }
-                        }
-                      }
-                    }
-                  ]
+                  "$ref": "#/components/schemas/StyleStrokeDtoInput"
                 },
-                "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
-                "prefixItems": [
-                  {
-                    "$ref": "#/components/schemas/StyleStrokeDtoInput"
-                  }
-                ]
+                "description": "从内到外至多4层；空数组表示无描边；任意层均可使用效果包材质。"
               }
             },
             "required": [
@@ -43471,34 +43299,9 @@
             "type": "array",
             "maxItems": 4,
             "items": {
-              "allOf": [
-                {
-                  "$ref": "#/components/schemas/StyleStrokeDto"
-                },
-                {
-                  "properties": {
-                    "material": {
-                      "not": {
-                        "properties": {
-                          "kind": {
-                            "const": "package"
-                          }
-                        },
-                        "required": [
-                          "kind"
-                        ]
-                      }
-                    }
-                  }
-                }
-              ]
+              "$ref": "#/components/schemas/StyleStrokeDto"
             },
-            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
-            "prefixItems": [
-              {
-                "$ref": "#/components/schemas/StyleStrokeDto"
-              }
-            ]
+            "description": "从内到外至多4层；空数组表示无描边；任意层均可使用效果包材质。"
           }
         },
         "required": [
@@ -43519,34 +43322,9 @@
             "type": "array",
             "maxItems": 4,
             "items": {
-              "allOf": [
-                {
-                  "$ref": "#/components/schemas/StyleStrokeDtoInput"
-                },
-                {
-                  "properties": {
-                    "material": {
-                      "not": {
-                        "properties": {
-                          "kind": {
-                            "const": "package"
-                          }
-                        },
-                        "required": [
-                          "kind"
-                        ]
-                      }
-                    }
-                  }
-                }
-              ]
+              "$ref": "#/components/schemas/StyleStrokeDtoInput"
             },
-            "description": "从内到外至多4层；空数组表示无描边。包材质只允许位于第0层。",
-            "prefixItems": [
-              {
-                "$ref": "#/components/schemas/StyleStrokeDtoInput"
-              }
-            ]
+            "description": "从内到外至多4层；空数组表示无描边；任意层均可使用效果包材质。"
           }
         },
         "required": [
@@ -44800,7 +44578,7 @@
             "items": {
               "$ref": "#/components/schemas/TemplateLibraryStroke"
             },
-            "description": "从内到外至多4层；空数组表示无描边。"
+            "description": "从内到外至多4层；空数组表示无描边；任意层均可使用效果包材质。"
           },
           "shadow": {
             "anyOf": [
@@ -44844,7 +44622,7 @@
             "items": {
               "$ref": "#/components/schemas/TemplateLibraryStrokeInput"
             },
-            "description": "从内到外至多4层；空数组表示无描边。"
+            "description": "从内到外至多4层；空数组表示无描边；任意层均可使用效果包材质。"
           },
           "shadow": {
             "anyOf": [
@@ -45235,7 +45013,7 @@
                     "items": {
                       "$ref": "#/components/schemas/TemplateLibraryStroke"
                     },
-                    "description": "从内到外至多4层；空数组表示无描边。"
+                    "description": "从内到外至多4层；空数组表示无描边；任意层均可使用效果包材质。"
                   }
                 },
                 "required": [
@@ -45297,7 +45075,7 @@
                     "items": {
                       "$ref": "#/components/schemas/TemplateLibraryStrokeInput"
                     },
-                    "description": "从内到外至多4层；空数组表示无描边。"
+                    "description": "从内到外至多4层；空数组表示无描边；任意层均可使用效果包材质。"
                   }
                 },
                 "required": [
@@ -45510,7 +45288,14 @@
             "enum": [
               "unsungFill",
               "sungFill",
-              "stroke"
+              "stroke",
+              "sungStroke",
+              "stroke2",
+              "sungStroke2",
+              "stroke3",
+              "sungStroke3",
+              "stroke4",
+              "sungStroke4"
             ]
           },
           "editable": {
@@ -45608,7 +45393,14 @@
             "enum": [
               "unsungFill",
               "sungFill",
-              "stroke"
+              "stroke",
+              "sungStroke",
+              "stroke2",
+              "sungStroke2",
+              "stroke3",
+              "sungStroke3",
+              "stroke4",
+              "sungStroke4"
             ]
           }
         },
@@ -45687,7 +45479,14 @@
                 "enum": [
                   "unsungFill",
                   "sungFill",
-                  "stroke"
+                  "stroke",
+                  "sungStroke",
+                  "stroke2",
+                  "sungStroke2",
+                  "stroke3",
+                  "sungStroke3",
+                  "stroke4",
+                  "sungStroke4"
                 ]
               },
               {
@@ -45729,7 +45528,7 @@
         ],
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.TemplatePreviewSessionRequest",
-        "description": "default-v1保持旧三秒试样；workshop单/多行5秒（日文汉字+注音，含入场与退场），targetKey来自options。不传targetKey取首个兼容目标；materialSlot只是编辑焦点，不隔离模板运行。元数据必填。 模拟演唱者用于工坊样本；default-v1 仅支持无演唱者。",
+        "description": "default-v1保持旧三秒试样；workshop单/多行5秒（日文汉字+注音，含入场与退场），targetKey来自options。不传targetKey取首个兼容目标；materialSlot只是编辑焦点，可选填充或两态四层描边，不隔离模板运行。元数据必填。 模拟演唱者用于工坊样本；default-v1 仅支持无演唱者。",
         "allOf": [
           {
             "if": {

@@ -8,7 +8,7 @@ TEXT = copy.deepcopy(IDENTIFIER)
 PACKAGE_REVISION = {"type": "string", "minLength": 1, "pattern": r"\S", "description": "固定包内容修订；服务与实际包身份比较，不解析为数字。"}
 JSON_TEXT = {"type": "string", "contentMediaType": "application/json", "description": "完整JSON文本，客户端保留十进制整数原文；对象语法与包参数语义由服务验证。"}
 SAMPLES = ["default-v1", "workshop-single-line-v1", "workshop-multi-line-v1"]
-SLOTS = ["unsungFill", "sungFill", "stroke"]
+SLOTS = ["unsungFill", "sungFill", "stroke", "sungStroke", "stroke2", "sungStroke2", "stroke3", "sungStroke3", "stroke4", "sungStroke4"]
 
 
 def nullable(schema):
@@ -83,7 +83,7 @@ def extend(schemas, metadata, schema_for):
         stroke = copy.deepcopy(schemas["StyleStrokeDto" + suffix])
         stroke["properties"]["material"] = material
         schemas["FullTemplateStroke" + suffix] = stroke
-        # Package materials are admitted in fills and stroke layer 0 only.
+        # Package materials are admitted in fills and every stroke layer.
         strokes = strokes_array(ref("FullTemplateStroke" + suffix), response=True)
         unsung = copy.deepcopy(schemas["StyleAppearanceDto" + suffix])
         unsung["properties"].update(fill=material, strokes=copy.deepcopy(strokes))
@@ -155,7 +155,7 @@ def extend(schemas, metadata, schema_for):
     preview["properties"]["sampleId"] = {"type": "string", "enum": SAMPLES}
     preview["properties"]["targetKey"] = nullable(TEXT)
     preview["properties"]["materialSlot"] = nullable({"type": "string", "enum": SLOTS})
-    preview["description"] = "default-v1保持旧三秒试样；workshop单/多行5秒（日文汉字+注音，含入场与退场），targetKey来自options。不传targetKey取首个兼容目标；materialSlot只是编辑焦点，不隔离模板运行。元数据必填。"
+    preview["description"] = "default-v1保持旧三秒试样；workshop单/多行5秒（日文汉字+注音，含入场与退场），targetKey来自options。不传targetKey取首个兼容目标；materialSlot只是编辑焦点，可选填充或两态四层描边，不隔离模板运行。元数据必填。"
     candidate = schemas["PresetApplicationPreviewRequest"]
     old_fields = ["templateLibraryId", "templateLibraryRevision", "templateId", "templateRevision"]
     for field in old_fields: candidate["properties"][field] = nullable(TEXT)

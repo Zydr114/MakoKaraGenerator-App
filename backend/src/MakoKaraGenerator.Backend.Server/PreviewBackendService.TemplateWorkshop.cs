@@ -18,12 +18,15 @@ internal sealed partial class PreviewBackendService
         if (!resolved.Accepted) return BackendOperationResult<TemplatePreviewOptionsResponse>.Rejected(resolved.Error!);
         StyleTemplate template = resolved.Response!;
         CanonicalStyleDto style = ProjectSessionRegistry.ExportFullTemplateStyleForPreview(template);
-        TemplateMaterialSlotOptionDto[] slots =
-        [
+        StyleStrokeDto[] sungStrokes = style.Sung.Strokes.Kind == StyleFollowKind.Follow
+            ? style.Unsung.Strokes : style.Sung.Strokes.Value ?? [];
+        TemplateMaterialSlotOptionDto[] slots = [
             Slot(TemplateMaterialSlot.UnsungFill, style.Unsung.Fill, LyricStyleProperty.UnsungFill),
             Slot(TemplateMaterialSlot.SungFill, style.Sung.Fill, LyricStyleProperty.SungFill),
-            // 工坊的描边槽是未唱最内层一圈；包材质只允许在第 0 层（D-P3-9）。
-            Slot(TemplateMaterialSlot.Stroke, style.Unsung.Strokes.FirstOrDefault()?.Material, LyricStyleProperty.UnsungStrokes),
+            .. Enumerable.Range(0, MakoKaraGenerator.Core.Projects.StrokeLayers.MaxCount).SelectMany(index => new[] {
+                Slot(TemplateMaterialSlots.ForStroke(false, index), style.Unsung.Strokes.ElementAtOrDefault(index)?.Material, LyricStyleProperty.UnsungStrokes),
+                Slot(TemplateMaterialSlots.ForStroke(true, index), sungStrokes.ElementAtOrDefault(index)?.Material, LyricStyleProperty.SungStrokes),
+            }),
         ];
         TemplateSampleOptionDto[] samples =
         [
@@ -89,10 +92,9 @@ internal sealed partial class PreviewBackendService
         bool transparentOutput,
         CancellationToken cancellationToken)
     {
-        if (materialSlot is not null && !Enum.GetValues<TemplateMaterialSlot>()
-            .Any(slot => SlotName(slot) == materialSlot))
+        if (materialSlot is not null && !TemplateMaterialSlots.TryParse(materialSlot, out _))
             return new(null, new(BackendErrorCode.InvalidRequest,
-                "材质编辑焦点必须是unsungFill、sungFill或stroke。", "materialSlot"));
+                "材质编辑焦点必须是有效的填充或描边层位。", "materialSlot"));
         if (!WorkshopPalette.TryResolve(simulatedPerformers, out var colors))
             return new(null, new(BackendErrorCode.InvalidRequest, "模拟演唱者模式与颜色数量不匹配。", "simulatedPerformers"));
         bool multiLine = sampleId == TemplatePreviewLimits.MultiLineSampleId;
@@ -194,11 +196,7 @@ internal sealed partial class PreviewBackendService
             "工坊试样无法准备或应用。", "source", FailureCode: "TemplateSamplePreparationFailed")); }
     }
 
-    private static string SlotName(TemplateMaterialSlot slot) => slot switch
-    {
-        TemplateMaterialSlot.UnsungFill => "unsungFill", TemplateMaterialSlot.SungFill => "sungFill", TemplateMaterialSlot.Stroke => "stroke",
-        _ => throw new ArgumentOutOfRangeException(nameof(slot)),
-    };
+    private static string SlotName(TemplateMaterialSlot slot) => TemplateMaterialSlots.Name(slot);
 
     private static string BindingName(ProjectEffectBindingKind kind) => kind switch
     {

@@ -34,7 +34,7 @@ public sealed record PresetStyleResolution
         return ReferenceEquals(style, Style) ? this : this with { Style = style };
     }
 
-    /// <summary>读取填充或最内层描边的包材质来源。</summary>
+    /// <summary>读取填充或指定描边层的包材质来源。</summary>
     public SourceMaterialReference? MaterialReference(LyricStyleProperty property) => MaterialReference(property, 0);
 
     /// <summary>按真实层号读取包材质来源。已唱跟随时使用未唱同层的来源。</summary>

@@ -807,7 +807,7 @@ internal sealed partial class AuthorWorkflowCoordinator : IDisposable
         string[] slots = configuration.Kind == ScriptConfigurationKind.Material
             ? [.. ScriptSampleBuilder.MaterialSlots(configuration).Select(slot => slot switch
             {
-                TemplateMaterialSlot.UnsungFill => "unsungFill", TemplateMaterialSlot.SungFill => "sungFill", _ => "stroke",
+                _ => TemplateMaterialSlots.Name(slot),
             })] : [];
         return new(samples, slots);
     }

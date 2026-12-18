@@ -92,13 +92,9 @@ internal sealed partial class AuthorWorkflowCoordinator
             if (value is not null) throw new ArgumentException("效果配置不得提供材质槽位。", nameof(value));
             return TemplateMaterialSlot.UnsungFill;
         }
-        return value switch
-        {
-            "unsungFill" => TemplateMaterialSlot.UnsungFill,
-            "sungFill" => TemplateMaterialSlot.SungFill,
-            "stroke" => TemplateMaterialSlot.Stroke,
-            _ => throw new ArgumentException("材质配置必须提供合法材质槽位。", nameof(value)),
-        };
+        return TemplateMaterialSlots.TryParse(value, out var slot)
+            ? slot
+            : throw new ArgumentException("材质配置必须提供合法材质槽位。", nameof(value));
     }
 
     private async Task RunAuthorValidationAsync(AuthorValidationWork work, BackendJob job, BackendValidationReportStore reports)

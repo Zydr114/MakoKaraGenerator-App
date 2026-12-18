@@ -124,14 +124,9 @@ def style_query_parameters():
 
 
 def strokes_array(item, *, response):
-    """Ordered stroke layers, innermost first; package identity only on layer 0."""
+    """Ordered stroke layers, innermost first; package materials are valid at every layer."""
     value = {"type": "array", "maxItems": MAX_STROKES, "items": copy.deepcopy(item),
-             "description": "从内到外至多4层；空数组表示无描边。"}
-    if response or item.get("$ref", "").endswith("/StyleStrokeDtoInput"):
-        value["items"] = {"allOf": [copy.deepcopy(item), {"properties": {"material": {"not": {
-            "properties": {"kind": {"const": "package"}}, "required": ["kind"]}}}}]}
-        value["prefixItems"] = [copy.deepcopy(item)]
-        value["description"] += "包材质只允许位于第0层。"
+             "description": "从内到外至多4层；空数组表示无描边；任意层均可使用效果包材质。"}
     return value
 
 
@@ -230,7 +225,7 @@ def extend_static_style_schemas(schemas, metadata, schema_for, command_variants)
             if kind == "package":
                 schema["properties"]["parametersJson"] = {"type": "string", "contentMediaType": "application/json", "contentSchema": {"type": "object"}}
                 schema["required"].append("parametersJson")
-                schema["description"] = "工程注册的固定包、材质导出和完整参数对象文本，按填充或最内层描边校验。"
+                schema["description"] = "工程注册的固定包、材质导出和完整参数对象文本，按填充或对应描边层校验。"
             schemas[name + suffix] = schema
     schemas["StyleMaterialDto"] = {"oneOf": [ref(name) for name, _, _ in materials]}
     schemas["StyleMaterialDtoInput"] = {"oneOf": [ref(name + "Input") for name, _, _ in materials]}

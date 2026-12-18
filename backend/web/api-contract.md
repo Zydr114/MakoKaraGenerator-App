@@ -2,7 +2,7 @@
 
 ## 演唱者与样式表达式
 
-合同 **1.73.0**（产品 **0.124.0**，HTTP 协议 **1**）覆盖工程 Schema v38 的演唱者和样式表达式。
+合同 **1.74.0**（产品 **0.124.0**，HTTP 协议 **1**）支持两态各 4 层描边材质焦点，并覆盖工程 Schema v38 的演唱者和样式表达式。
 
 - 用 `GET /api/v1/project-sessions/{id}/performers?expectedRevision=…` 读取有序演唱者表。请求修订是十进制字符串。响应的 `revision` 是 JSON Int64 number。工程摘要提供 `performerCount`。
 - `performers.add`、`performers.update`、`performers.reorder`、`performers.remove` 编辑演唱者表。`lyrics.setPerformers` 对分支、行和词元批量标注。读模型省略 `performerIds` 表示继承，空数组表示显式无演唱者，非空数组保留标注顺序。

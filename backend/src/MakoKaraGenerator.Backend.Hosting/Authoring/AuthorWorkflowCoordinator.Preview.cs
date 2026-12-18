@@ -97,7 +97,7 @@ internal sealed partial class AuthorWorkflowCoordinator
                 "作者预览必须提供固定源码修订和样本选择。", "source");
         if (sample.SampleId is not (TemplatePreviewLimits.SingleLineSampleId or TemplatePreviewLimits.MultiLineSampleId)
             || string.IsNullOrWhiteSpace(sample.TargetKey)
-            || sample.MaterialSlot is not (null or "unsungFill" or "sungFill" or "stroke"))
+            || sample.MaterialSlot is not null && !TemplateMaterialSlots.TryParse(sample.MaterialSlot, out _))
             return AuthorReject<AuthorPreviewCapture>(BackendErrorCode.InvalidRequest,
                 "作者预览样本、目标或材质槽位无效。", "source.templateSample");
         try

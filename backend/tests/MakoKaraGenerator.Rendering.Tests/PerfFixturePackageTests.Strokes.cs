@@ -10,7 +10,7 @@ namespace MakoKaraGenerator.Rendering.Tests;
 public sealed class PerfFixturePackageStrokesTests : PerfFixturePackageTestBase
 {
     [Fact]
-    public async Task 描边包材质只占最内层外圈原样绘制()
+    public async Task 最内层包材质与普通外圈分别绘制()
     {
         var package = await Read("MaterialConstant");
         var material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "constant", EffectParameterOverrides.Parse("{}"));

@@ -39,16 +39,6 @@ public sealed class MixedEffectPackageMaterialsTests : MixedEffectPackageTestBas
             [new(target, TestStyle.Update(sung: Fx.MaterialValue.PackageExport(compiled.Resources.GetMaterial("ink"), compiled.ResolveParameters("ink"))))])).Code);
     }
 
-    [Theory]
-    [InlineData("Glyph", "Oklch")] [InlineData("Line", "Oklch")]
-    public async Task 生产未支持的回退不能部分启用混合控制器(string space, string colorSpace)
-    {
-        var definition = EffectPackageDefinition.Read(MixedEffectPackageFixture.Contents(fallback: MixedEffectPackageFixture.Gradient(space, colorSpace)));
-        var error = await Assert.ThrowsAsync<EffectPackageException>(() => Compile(definition.Contents));
-        Assert.Equal("PackageMaterialFallbackUnsupported", error.Code); Assert.Equal("exports.ink.fallback", error.Path);
-        Assert.Equal(error.Code, Assert.Throws<EffectPackageException>(() => CompiledPackageGraphExports.Compile(definition)).Code);
-    }
-
     [Fact]
     public void 回退渐变的进度坐标已删去而在读取时拒绝()
     {

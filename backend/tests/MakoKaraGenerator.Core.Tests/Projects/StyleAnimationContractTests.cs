@@ -325,7 +325,7 @@ public sealed class StyleAnimationContractTests
     }
 
     [Fact]
-    public void 渐变采样支持色相路径并拒绝未实现的色彩空间()
+    public void 渐变采样支持色相路径和Oklch色彩空间()
     {
         GradientSpec gradient = GradientSpec.Create(
             [
@@ -337,8 +337,34 @@ public sealed class StyleAnimationContractTests
 
         RgbaColor middle = GradientSampler.Sample(gradient, 0.5d);
         Assert.True(middle.Red > 200 && middle.Blue > 200);
-        Assert.Throws<NotSupportedException>(() => GradientSampler.Sample(
-            gradient with { ColorSpace = GradientColorSpace.Oklch }, 0.5d));
+        RgbaColor oklchMiddle = GradientSampler.Sample(
+            gradient with { ColorSpace = GradientColorSpace.Oklch }, 0.5d);
+        Assert.NotEqual(middle, oklchMiddle);
+        Assert.Equal(oklchMiddle, GradientSampler.SampleAt(
+            gradient with { ColorSpace = GradientColorSpace.Oklch }, 0.5d, 0.5d));
+        Assert.Equal(oklchMiddle, GradientSampler.SampleBetween(
+            gradient with { ColorSpace = GradientColorSpace.Oklch }, 0, 0.5d));
+    }
+
+    [Theory]
+    [InlineData(GradientHuePath.Shorter, 75d)]
+    [InlineData(GradientHuePath.Longer, 255d)]
+    [InlineData(GradientHuePath.Increasing, 75d)]
+    [InlineData(GradientHuePath.Decreasing, 255d)]
+    public void Oklch渐变按指定色相路径插值并保留Alpha(GradientHuePath path, double expectedHue)
+    {
+        RgbaColor left = new OklchColor(.65, .1, 30, .2).ToRgba();
+        RgbaColor right = new OklchColor(.65, .1, 120, .8).ToRgba();
+        GradientSpec gradient = GradientSpec.Create(
+            [new GradientStop(0, left), new GradientStop(1, right)],
+            colorSpace: GradientColorSpace.Oklch, huePath: path);
+
+        RgbaColor middle = GradientSampler.Sample(gradient, .5);
+        double hue = OklchColor.FromRgba(middle).HueDegrees;
+        Assert.InRange(Math.Abs(hue - expectedHue), 0, 4);
+        Assert.Equal(128, middle.Alpha);
+        Assert.Equal(left, GradientSampler.Sample(gradient, 0));
+        Assert.Equal(right, GradientSampler.Sample(gradient, 1));
     }
 
     private static LyricLine TimedLine(string id, long startUs, long endUs) =>

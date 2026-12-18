@@ -36,7 +36,7 @@ public enum GradientColorSpace
     /// <summary>在 HSV 空间中插值。</summary>
     Hsv = 1,
 
-    /// <summary>在感知色空间中插值；渲染后端可在接入时启用。</summary>
+    /// <summary>在感知色空间中插值。</summary>
     Oklch = 2,
 }
 

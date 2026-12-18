@@ -17,7 +17,7 @@ public static class GradientSupport
         gradient is { IsValid: true }
         && gradient.Kind is GradientKind.Linear or GradientKind.Radial
         && gradient.CoordinateSpace is GradientCoordinateSpace.Canvas or GradientCoordinateSpace.Line or GradientCoordinateSpace.Glyph
-        && gradient.ColorSpace is GradientColorSpace.LinearRgb or GradientColorSpace.Hsv;
+        && gradient.ColorSpace is GradientColorSpace.LinearRgb or GradientColorSpace.Hsv or GradientColorSpace.Oklch;
 
     /// <summary>返回不可用组合的用户可见原因；可用时返回空值。</summary>
     /// <param name="gradient">渐变描述。</param>
@@ -32,11 +32,6 @@ public static class GradientSupport
         if (!gradient.IsValid)
         {
             return "渐变描述本身无效。";
-        }
-
-        if (gradient.ColorSpace == GradientColorSpace.Oklch)
-        {
-            return "Oklch 插值将在后续版本接入。";
         }
 
         return "当前渲染后端不支持这组渐变参数。";

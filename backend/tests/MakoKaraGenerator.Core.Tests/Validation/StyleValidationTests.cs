@@ -175,25 +175,23 @@ public sealed class StyleValidationTests
     }
 
     [Fact]
-    public void 未接入的渐变组合被诊断而不是静默回退()
+    public void Oklch渐变通过项目校验()
     {
-        GradientSpec unsupported = GradientSpec.Create(
+        GradientSpec oklch = GradientSpec.Create(
             [new GradientStop(0d, RgbaColor.Black), new GradientStop(1d, RgbaColor.White)],
             coordinateSpace: GradientCoordinateSpace.Glyph,
             colorSpace: GradientColorSpace.Oklch);
         Project project = BuildProject(
-            new LyricStyleOverride { UnsungGradientSpec = unsupported },
+            new LyricStyleOverride { UnsungGradientSpec = oklch },
             null,
             applyLineOverride: true);
 
         ValidationReport report = ProjectValidator.Validate(project, ValidationContext.Open);
 
-        ProjectIssue issue = Assert.Single(
-            report.Issues.Where(static item => item.Code == DiagnosticCode.InvalidStyleValue));
-        Assert.Contains("Oklch", issue.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(report.Issues, static item => item.Code == DiagnosticCode.InvalidStyleValue);
         Assert.True(GradientSupport.IsSupported(GradientSpec.Create(
             [new GradientStop(0d, RgbaColor.Black), new GradientStop(1d, RgbaColor.White)])));
-        Assert.False(GradientSupport.IsSupported(unsupported));
+        Assert.True(GradientSupport.IsSupported(oklch));
     }
 
     [Theory]

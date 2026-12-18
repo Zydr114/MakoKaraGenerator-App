@@ -16,7 +16,7 @@ public static class GradientSampler
     /// <exception cref="ArgumentException">渐变描述无效时抛出。</exception>
     /// <exception cref="InvalidOperationException">采样前须先对色标表达式求值。</exception>
     /// <exception cref="ArgumentOutOfRangeException">位置不是有限数时抛出。</exception>
-    /// <exception cref="NotSupportedException">当前采样器尚未实现径向或 Oklch 渐变时抛出。</exception>
+    /// <exception cref="NotSupportedException">径向渐变需要二维坐标时抛出。</exception>
     public static RgbaColor Sample(GradientSpec gradient, double position)
     {
         EnsureEvaluatedStops(gradient);
@@ -28,11 +28,6 @@ public static class GradientSampler
 
         if (gradient.Kind != GradientKind.Linear)
             throw new NotSupportedException("径向渐变需要二维坐标，请使用 SampleAt。");
-
-        if (gradient.ColorSpace == GradientColorSpace.Oklch)
-        {
-            throw new NotSupportedException("Oklch 渐变采样将在感知色空间接入阶段实现。");
-        }
 
         return SampleStops(gradient, position);
     }
@@ -49,9 +44,6 @@ public static class GradientSampler
         EnsureEvaluatedStops(gradient);
         if (!double.IsFinite(x) || !double.IsFinite(y))
             throw new ArgumentOutOfRangeException(nameof(x), "渐变坐标必须是有限数。");
-        if (gradient.ColorSpace == GradientColorSpace.Oklch)
-            throw new NotSupportedException("Oklch 渐变采样将在感知色空间接入阶段实现。");
-
         double position = gradient.Kind == GradientKind.Radial
             ? ProjectRadialPosition(gradient, x, y)
             : ProjectLinearPosition(gradient, x, y);
@@ -73,7 +65,7 @@ public static class GradientSampler
     /// <exception cref="ArgumentException">渐变描述无效时抛出。</exception>
     /// <exception cref="InvalidOperationException">采样前须先对色标表达式求值。</exception>
     /// <exception cref="ArgumentOutOfRangeException">下标不在相邻色标对的范围内，或比例不是 0 到 1 的有限数。</exception>
-    /// <exception cref="NotSupportedException">Oklch 插值尚未实现。</exception>
+    /// <exception cref="NotSupportedException">色彩空间尚未实现时抛出。</exception>
     public static RgbaColor SampleBetween(GradientSpec gradient, int leftIndex, double amount) =>
         new EvaluatedStops(gradient).SampleBetween(leftIndex, amount);
 
@@ -104,12 +96,8 @@ public static class GradientSampler
                 throw new ArgumentOutOfRangeException(nameof(leftIndex), leftIndex, "须指向一对相邻色标。");
             if (!double.IsFinite(amount) || amount is < 0d or > 1d)
                 throw new ArgumentOutOfRangeException(nameof(amount), amount, "比例必须是 0 到 1 的有限数。");
-            if (_gradient.ColorSpace == GradientColorSpace.Oklch)
-                throw new NotSupportedException("Oklch 渐变采样将在感知色空间接入阶段实现。");
             GradientStop left = Stops[leftIndex], right = Stops[leftIndex + 1];
-            return _gradient.ColorSpace == GradientColorSpace.Hsv
-                ? InterpolateHsv(left.Color, right.Color, amount, _gradient.HuePath)
-                : InterpolateLinearRgb(left.Color, right.Color, amount);
+            return Interpolate(left.Color, right.Color, amount, _gradient.ColorSpace, _gradient.HuePath);
         }
     }
 
@@ -150,9 +138,7 @@ public static class GradientSampler
             double span = right.Offset - left.Offset;
             double amount = span <= 0d ? 0d : (normalized - left.Offset) / span;
 
-            return gradient.ColorSpace == GradientColorSpace.Hsv
-                ? InterpolateHsv(left.Color, right.Color, amount, gradient.HuePath)
-                : InterpolateLinearRgb(left.Color, right.Color, amount);
+            return Interpolate(left.Color, right.Color, amount, gradient.ColorSpace, gradient.HuePath);
         }
 
         return stops[^1].Color;
@@ -216,6 +202,32 @@ public static class GradientSampler
             ToByte(FromLinear(green) * 255d),
             ToByte(FromLinear(blue) * 255d),
             ToByte(alpha));
+    }
+
+    private static RgbaColor Interpolate(RgbaColor left, RgbaColor right, double amount,
+        GradientColorSpace colorSpace, GradientHuePath huePath) => colorSpace switch
+    {
+        GradientColorSpace.LinearRgb => InterpolateLinearRgb(left, right, amount),
+        GradientColorSpace.Hsv => InterpolateHsv(left, right, amount, huePath),
+        GradientColorSpace.Oklch => InterpolateOklch(left, right, amount, huePath),
+        _ => throw new NotSupportedException($"渐变插值空间 {colorSpace} 尚未实现。"),
+    };
+
+    private static RgbaColor InterpolateOklch(RgbaColor left, RgbaColor right, double amount, GradientHuePath path)
+    {
+        if (amount <= 0d) return left;
+        if (amount >= 1d) return right;
+
+        OklchColor start = OklchColor.FromRgba(left);
+        OklchColor end = OklchColor.FromRgba(right);
+        double fromHue = start.Chroma < 1e-4 ? end.HueDegrees : start.HueDegrees;
+        double toHue = end.Chroma < 1e-4 ? fromHue : end.HueDegrees;
+        double hue = fromHue + HueDelta(fromHue, toHue, path) * amount;
+        return new OklchColor(
+            Lerp(start.Lightness, end.Lightness, amount),
+            Lerp(start.Chroma, end.Chroma, amount),
+            hue,
+            Lerp(start.Alpha, end.Alpha, amount)).ToRgba();
     }
 
     private static RgbaColor InterpolateHsv(

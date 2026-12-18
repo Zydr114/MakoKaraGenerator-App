@@ -733,8 +733,6 @@ const GRADIENT_KIND_OPTIONS: readonly { value: StyleGradient['kind']; label: str
   { value: 'linear', label: '线性' },
   { value: 'radial', label: '径向' },
 ];
-// OKLCH 插值能完整保存，但后端渲染器还没实现：成片里按纯色基色绘制（后端 GradientSupport）。单字坐标 0.112.76 起已绘制，演唱进度坐标 1.50.0 起删除。
-const PENDING_TEXT = '（成片暂按纯色绘制）';
 const SPACE_OPTIONS: readonly { value: StyleGradient['coordinateSpace']; label: string }[] = [
   { value: 'line', label: '整行' },
   { value: 'canvas', label: '整个画布' },
@@ -743,13 +741,8 @@ const SPACE_OPTIONS: readonly { value: StyleGradient['coordinateSpace']; label: 
 const COLOR_SPACE_OPTIONS: readonly { value: StyleGradient['colorSpace']; label: string }[] = [
   { value: 'linearRgb', label: '线性 RGB' },
   { value: 'hsv', label: 'HSV' },
-  { value: 'oklch', label: `OKLCH${PENDING_TEXT}` },
+  { value: 'oklch', label: 'OKLCH' },
 ];
-
-/** 后端渲染器还没实现的组合（只剩 OKLCH 插值）：模板照常保存，成片里按纯色基色绘制。 */
-function renderPending(g: StyleGradient): boolean {
-  return g.colorSpace === 'oklch';
-}
 const HUE_OPTIONS: readonly { value: StyleGradient['huePath']; label: string }[] = [
   { value: 'shorter', label: '较短路径' },
   { value: 'longer', label: '较长路径' },
@@ -796,7 +789,6 @@ export function GradientFields(props: { gradient: StyleGradient; onChange: (grad
         />
       </div>
       {g.kind === 'radial' && <Note>中心与半径按所选“坐标”范围的比例填写（0～1）。</Note>}
-      {renderPending(g) && <Note>暂不支持渲染这种渐变组合，成片中会先按纯色绘制；设置会原样保存，支持后自动生效。</Note>}
       <ExpressionStopsField gradient={g} onChange={props.onChange} disabled={disabled}>
         {g.stopsExpression == null && <>
           <div className="grad" style={{ background: materialCss(material) }} title={materialText(material)} aria-hidden>

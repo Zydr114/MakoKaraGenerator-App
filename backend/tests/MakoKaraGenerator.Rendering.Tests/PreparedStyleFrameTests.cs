@@ -71,7 +71,8 @@ public sealed class PreparedStyleFrameTests
                             (mode == "radial" || mode == "strokeRadial") ? GradientKind.Radial : GradientKind.Linear, 25,
                             (mode == "canvas" || mode == "strokeCanvas") ? GradientCoordinateSpace.Canvas
                                 : (mode == "glyph" || mode == "strokeGlyph") ? GradientCoordinateSpace.Glyph : GradientCoordinateSpace.Line,
-                            (mode == "unsupported" || mode == "strokeUnsupported") ? GradientColorSpace.Oklch : GradientColorSpace.Hsv, GradientHuePath.Longer, .3, .7, .4, .8);
+                            mode == "oklch" ? GradientColorSpace.Oklch : GradientColorSpace.Hsv,
+                            GradientHuePath.Longer, .3, .7, .4, .8);
                         if (mode.StartsWith("stroke", StringComparison.Ordinal))
                             output.SetStrokes(textTarget, TextState.Both, new StrokeValue(4, MaterialValue.Gradient(gradient),
                                 mode == "strokeMiter" ? StrokeJoin.Miter : mode == "strokeBevel" ? StrokeJoin.Bevel : StrokeJoin.Round));
@@ -139,7 +140,8 @@ public sealed class PreparedStyleFrameTests
             (mode == "radial" || mode == "strokeRadial") ? GradientKind.Radial : GradientKind.Linear, 25,
             (mode == "canvas" || mode == "strokeCanvas") ? GradientCoordinateSpace.Canvas
                 : (mode == "glyph" || mode == "strokeGlyph") ? GradientCoordinateSpace.Glyph : GradientCoordinateSpace.Line,
-            GradientColorSpace.Hsv, GradientHuePath.Longer, .3, .7, .4, .8);
+            mode == "oklch" ? GradientColorSpace.Oklch : GradientColorSpace.Hsv,
+            GradientHuePath.Longer, .3, .7, .4, .8);
         if (mode.StartsWith("stroke", StringComparison.Ordinal)) return source with { Stroke = StrokeSpec.Create(null, 4,
             mode == "strokeMiter" ? StrokeJoin.Miter : mode == "strokeBevel" ? StrokeJoin.Bevel : StrokeJoin.Round) with { Gradient = gradient } };
         return source with { UnsungFill = new() { Color = new(255, 0, 0), Gradient = gradient }, SungFill = new() { Color = new(255, 0, 0), Gradient = gradient } };
@@ -153,6 +155,7 @@ public sealed class PreparedStyleFrameTests
     [InlineData("radial", 2_000_000L)]
     [InlineData("canvas", 2_000_000L)]
     [InlineData("glyph", 2_000_000L)] [InlineData("bands", 500_000L)] [InlineData("bands", 2_000_000L)]
+    [InlineData("oklch", 2_000_000L)]
     [InlineData("strokeGradient", 500_000L)] [InlineData("strokeGradient", 2_000_000L)] [InlineData("strokeGradient", 3_500_000L)]
     [InlineData("strokeRadial", 2_000_000L)] [InlineData("strokeCanvas", 2_000_000L)] [InlineData("strokeGlyph", 2_000_000L)]
     [InlineData("strokeMiter", 2_000_000L)] [InlineData("strokeBevel", 2_000_000L)]
@@ -194,8 +197,6 @@ public sealed class PreparedStyleFrameTests
         Assert.Equal(alphaExpected.PixelMemory.ToArray(), alphaActual.PixelMemory.ToArray());
     }
     [Theory]
-    [InlineData("unsupported", "UnsupportedEffectGradient")]
-    [InlineData("strokeUnsupported", "UnsupportedEffectGradient")]
     [InlineData("wide", "UnsupportedNativeStyleValues")]
     [InlineData("badAlpha", "InvalidStyleOpacity")]
     public async Task 不支持的输出在准备阶段具名失败而不绘制原画(string mode, string code)

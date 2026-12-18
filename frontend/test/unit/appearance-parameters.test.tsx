@@ -438,6 +438,7 @@ describe('外观效果参数', () => {
     expect(view.querySelector('[data-property="unsung.shadow.gradient"]')).toBeNull();
     const colorRow = view.querySelector('[data-property="unsung.shadow.color"]')!;
     expect(colorRow.querySelector('.gradient-editor')).toBeTruthy();
+    expect(colorRow.textContent).not.toContain('暂不支持渲染这种渐变');
     await click(button(colorRow, '恢复继承：未唱阴影颜色'));
     expect(commands).toEqual([{ type: 'styles.restore', targets: [PROJECT_TARGET], properties: ['unsung.shadow.gradient'] }]);
   });

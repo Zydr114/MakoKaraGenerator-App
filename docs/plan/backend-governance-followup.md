@@ -2,7 +2,7 @@
 
 > **状态**：规划定稿（部分 P2 基础项已在 `0.116.1 → 0.123.0` 期间顺带消化，其余 P2–P3 项待按需排期启动）  
 > **当前仓库基线**：`main` `875a89d1`，产品版本 `0.123.0` / HTTP 契约 `1.73.0` / `Project.CurrentSchemaVersion = 38` / `LyricsDocument.CurrentSchemaVersion = 22` / `StyleTemplateLibrary.CurrentSchemaVersion = 11`（本清单最早起草于 P0+P1 闭环基线 `1873785`，当时为 `0.116.1` / 契约 `1.60.0`）  
-> **定位**：系统承接全仓审计中尚未在 P0+P1 阶段处理的 **P2（测试体系、代码规范与工具链治理）**、**P3（核心架构重构与协议现代化）** 以及 `0.123.0` 阶段预留的 **OKLCH 渐变插值空间端到端支持**，作为后续分阶段重构的权威任务清单与技术约束。
+> **定位**：系统承接全仓审计中尚未在 P0+P1 阶段处理的 **P2（测试体系、代码规范与工具链治理）**、**P3（核心架构重构与协议现代化）**，并记录已完成的 `0.123.0` 阶段预留 OKLCH 渐变插值支持，作为后续分阶段重构的权威任务清单与技术约束。
 
 ---
 
@@ -146,17 +146,9 @@
    - 将 `frontend/src/client/mako-client.ts`（当前 2,422 行）按子域与后端新服务边界对称拆分；
    - 按模块拆分千行级页面组件（`LyricsStageCanvas.tsx`、`AppearancePage.tsx`、`Workspace.tsx`、`OrchestrationPage.tsx`），复查空 `catch {}`。
 
-### 2.6 预留延续任务：OKLCH 渐变插值空间端到端支持（独立功能迭代）
-> **背景**：在 `0.123.0` 合入的工程级样式覆写与演唱者分色阶段 A/B 中，Core 与 SDK v2 已经交付了共享 OKLCH 色彩数学内核（`backend/src/Shared/OklchMath.cs`）、Core 包装 `OklchColor` 与 MSE（`MakoKaraGenerator.Core.StyleExpressions`）的 OKLCH 色彩变换/混色函数，以及 SDK v2 `ColorRgba` 的 OKLCH 辅助 API（`MixOklch`、`ShiftHue`、`AdjustLightness`、`AdjustChroma`、`ContrastColor`）。但渐变色标之间的插值采样仍仅支持 `LinearRgb` 与 `Hsv`，`GradientColorSpace.Oklch` 尚未端到端打通。
+### 2.6 已完成：OKLCH 渐变插值空间端到端支持
 
-1. **核心采样器与支持矩阵放行（`Core`）**：
-   - 在 `GradientSampler`（`Sample`、`SampleAt`、`EvaluatedStops.SampleBetween`）中实现 `GradientColorSpace.Oklch` 的插值采样（当前 3 处均显式抛出 `NotSupportedException("Oklch 渐变采样将在感知色空间接入阶段实现。")`），复用 `OklchMath` 与 `GradientHuePath`（`Shorter` / `Longer` / `Increasing` / `Decreasing`）并处理无彩色度（achromatic）色标及 sRGB 色域裁剪边界。
-   - 在 `GradientSupport.IsSupported` 中放行 `GradientColorSpace.Oklch` 并清理 `UnsupportedReason` 中对应占位提示，同步补齐 `Core.Tests` 的单元测试覆盖。
-2. **Skia 渐变着色器与导出像素一致性（`Rendering.Skia` & `Export`）**：
-   - 在 `SkiaGradientFactory` 中接入 OKLCH 渐变生成路径（包括高密停靠点离散化或自定义 SkSL / 采样桥接及 `HardEdgeStops`），确保 `GradientColorSpace.Oklch` 在实时预览（CPU/Vulkan）与视频导出之间保持像素一致，不再回退为纯色基色。
-   - 补充 `Rendering.Tests` 与 `Export.Tests` 像素回归与双端一致性测试。
-3. **前端插值空间 UI 解锁（`Frontend`）**：
-   - 在 `frontend/src/editor/library/TemplateEditor.tsx`（及共享渐变控件）中移除 `oklch` 选项的 `（成片暂按纯色绘制）` 待支持后缀与 `renderPending` 提示，同步补齐前端单测与工坊预览验收。
+`GradientSampler` 复用 Core 的 OKLCH 数学实现，并按 `GradientHuePath` 插值色相，处理无彩色端点、alpha 与 sRGB 色域映射。`GradientSupport` 已放行 OKLCH，Skia 的共享采样桥接覆盖线性、径向和硬边渐变，编辑器也已移除纯色回退提示。现有渐变数据合同无需字段变更。
 
 ---
 
@@ -168,4 +160,3 @@
 | **P2-B（依赖收口与代码规范）** | 清理 `TechnicalSpike` 旧目录、`Backend.Rendering.Skia.Tests`、`GroupCompositionG0Tests.cs` + `dotnet format` 展开压行并开启 `EnforceCodeStyleInBuild=true` + 清理 `CS1591`/一次性脚本/死文档链接 | `TreatWarningsAsErrors` + `EnforceCodeStyleInBuild` 双开 0 警告；全仓无失效脚本与失效文档路径引用。 |
 | **P3-A（托管层与领域边界）** | 拆 `ProjectSessionRegistry`/`ProjectSession`/`PreviewBackendService`/`Worker/Program.cs` + `Application` 去 Avalonia 化 + 去 `PrimaryBranchId` Hack + 统一歌词链路 | 后端核心服务无 >1,500 行 `partial` 上帝类；锁定与异步 I/O 解耦；全套前后端集成测试全绿。 |
 | **P3-B（渲染去重、协议与 ABI 演进）** | 抽 `CompiledImageGraph`/`SceneCompositionProgram` 重复 + 消 3× SVG/SkSL 编译 + `[JsonPolymorphic]` 替换手写转换器 + 拆 `WorkerMessage` + 评估 `SharpVk`/Host 去 Skia | 契约 `freeze.py --check` + `validate.py` 全绿；前端 0 回归；会话创建与渲染冷启动耗时可量化下降。 |
-| **OKLCH 渐变插值（独立特性）** | 补齐 `GradientSampler` / `GradientSupport` OKLCH 插值 + `SkiaGradientFactory` 渲染/导出一致 + 前端解除 `oklch` 待支持提示 | Core 采样单测、CPU/GPU/导出像素对照测试及前端组件测试全绿。 |

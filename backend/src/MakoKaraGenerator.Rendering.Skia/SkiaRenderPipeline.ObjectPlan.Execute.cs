@@ -126,9 +126,12 @@ public sealed partial class SkiaRenderPipeline
             // 填充拆侧的两步相邻（未唱在前）：两侧捕获记到同一个探针上，按过渡带画过就在已唱一侧之后合并（P3 设计 §10.2）。
             WipeBandProbe? sides = null;
             GraphRect? memberBounds = null;
+            int strokeStart = -1;
             foreach (var step in plan.Parts)
             {
                 if (step.Member != member) continue;
+                if (step.Range is { First: > 0 } && step.Kind != ObjectPartKind.KnownEmpty && strokeStart < 0)
+                    strokeStart = state.Layers.Count;
                 var band = step.Sung switch { false => sides = new(), true => sides, null => null };
                 switch (step.Kind)
                 {
@@ -136,9 +139,14 @@ public sealed partial class SkiaRenderPipeline
                     case ObjectPartKind.KnownEmpty: AddEmpty(step, band, ref memberBounds); break;
                     default: AddOriginal(step, band, ref memberBounds); break;
                 }
-                if (step.Sung != true) continue;
-                if (sides?.Seen == true) MergeWipeSides(request, plan, state, step);
+                if (step.Sung == false) continue;
+                if (step.Sung == true && sides?.Seen == true) MergeWipeSides(request, plan, state, step);
                 sides = null;
+                if (step.Range is { First: 0 } && strokeStart >= 0)
+                {
+                    MergeStrokeRings(request, state, strokeStart);
+                    strokeStart = -1;
+                }
             }
         }
 
@@ -166,7 +174,7 @@ public sealed partial class SkiaRenderPipeline
             var captureBounds = memberBounds ??= MemberOriginalCaptureBounds(request, plan, step.Member, resources);
             // 对象成员的部件不含有自己图或材质的元素族。
             var captured = CaptureColorPart(request, CaptureTarget(step.Member), step.Part, captureBounds, state.Budget, resources,
-                step.Member == plan.Target ? plan.ExcludedTokens : null, step.Sung, probe, band);
+                step.Member == plan.Target ? plan.ExcludedTokens : null, step.Sung, probe, band, step.Range);
             state.Own(captured);
             SetOpacity(captured.QuantizedOpacity);
             var surface = captured.Surface;
@@ -207,6 +215,64 @@ public sealed partial class SkiaRenderPipeline
         {
             if (!opacityKnown) { state.Opacity = value; opacityKnown = true; }
             else if (state.Opacity != value) throw new PreparedFrameException("SceneColorPartFrameMismatch", "对象部件共同透明度不一致。");
+        }
+    }
+
+    // 同一字形的各圈共用抗锯齿边界。分开 SrcOver 会把两侧各 50% 的覆盖降为 75%。
+    // 先在透明表面累加各圈的预乘色和擦除量，再把整组描边一次合成到下层。
+    private void MergeStrokeRings(RenderRequest request, ImageObjectState state, int first)
+    {
+        var rings = state.Layers.GetRange(first, state.Layers.Count - first);
+        var active = rings.Where(layer => !ReferenceEquals(layer.Surface, state.Empty)).ToArray();
+        if (active.Length < 2) return;
+        var history = active.SelectMany(layer => layer.History).Where(IsReplacementResult).ToImmutableArray();
+        var context = CompositionContext(request, state.Bounds);
+        List<ImageCompositionPayload> temporary = [];
+        var color = Sum(ShaderSurfaceKind.Color, active.Select(layer => layer.Surface));
+        ImageCompositionPayload? combined = null;
+        try
+        {
+            if (!history.IsEmpty || active.Any(layer => layer.ClosedPayload is not null))
+            {
+                var erasure = Sum(ShaderSurfaceKind.Coverage, active.Select(Erasure));
+                combined = state.Own(new ImageCompositionPayload(color, erasure, context));
+            }
+            else state.Own(color);
+        }
+        catch { color.Dispose(); throw; }
+        finally { foreach (var payload in temporary) payload.Dispose(); }
+
+        state.Layers.RemoveRange(first, rings.Count);
+        var material = active.FirstOrDefault(layer => layer.Owner is not null);
+        state.Layers.Add(new(rings[^1].Order, [.. rings.SelectMany(layer => layer.Sources)], color, history,
+            material?.Graph, material?.Owner) { ClosedPayload = combined });
+        state.SetLayerBudget(state.Layers.Count);
+        foreach (var layer in active)
+        {
+            state.ReleaseOriginal(layer.Surface);
+            if (layer.ClosedPayload is { } closed) state.Release(closed);
+            foreach (var result in layer.History)
+                if (!IsReplacementResult(result)) state.Release(result);
+        }
+
+        SkiaGraphSurface Erasure(ColorLayer layer)
+        {
+            if (layer.ClosedPayload is { } closed) return closed.Erasure;
+            if (!layer.History.Any(IsReplacementResult)) return layer.Surface;
+            var payload = _compositionProgram.CaptureCompositionPayload(layer.History, state.Resources,
+                cancellationToken: request.CancellationToken);
+            temporary.Add(payload);
+            return payload.Erasure;
+        }
+
+        SkiaGraphSurface Sum(ShaderSurfaceKind kind, IEnumerable<SkiaGraphSurface> inputs)
+        {
+            var surfaces = inputs.ToArray();
+            return RasterSceneSurface(request, state.Bounds, state.Budget, kind, state.Resources, "MergeStrokeRings",
+                (canvas, _, _) =>
+                {
+                    foreach (var surface in surfaces) DrawGraphSurface(canvas, surface, SKBlendMode.Plus);
+                });
         }
     }
 
@@ -256,7 +322,7 @@ public sealed partial class SkiaRenderPipeline
             return RasterSceneSurface(request, state.Bounds, state.Budget, ShaderSurfaceKind.Coverage, state.Resources, "CaptureWipeCoverage",
                 (canvas, resources, bytes) =>
                 {
-                    var paint = new CapturePaint(source, recipe, CaptureTokenId(target), resources, bytes, step.Part, excluded, InnermostStroke: recipe.IncludeStroke);
+                    var paint = new CapturePaint(source, recipe, CaptureTokenId(target), resources, bytes, step.Part, excluded, Range: step.Range);
                     if (item.Line is { } line) DrawSceneLine(canvas, request, request.Project.Composition, line, paint);
                 });
         }

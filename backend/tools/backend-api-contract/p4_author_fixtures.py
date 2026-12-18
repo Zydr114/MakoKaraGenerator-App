@@ -78,6 +78,9 @@ def fixtures(*, include_sdk_v2=True):
     add("preview-author-draft-multi-line", "PreviewSessionRequest", {
         **author_preview, "source": {**author_source, "templateSample": {
             "sampleId": "workshop-multi-line-v1", "targetKey": "line:0", "materialSlot": "sungFill"}}})
+    add("preview-author-draft-outer-stroke", "PreviewSessionRequest", {
+        **author_preview, "source": {**author_source, "templateSample": {
+            "sampleId": "workshop-multi-line-v1", "targetKey": "line:0", "materialSlot": "stroke4"}}})
     for name, source in (
         ("missing-source-revision", {k: v for k, v in author_source.items() if k != "authorSourceRevision"}),
         ("missing-sample", {k: v for k, v in author_source.items() if k != "templateSample"}),

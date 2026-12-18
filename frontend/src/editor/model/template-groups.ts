@@ -369,10 +369,9 @@ export function setTemplateEffect<G extends EffectGroupId>(
   return { ...next, properties: sortProperties([...definition.properties, ...added]) };
 }
 
-// ── 描边层列表：由内到外，最多 4 层；效果包材质只能在最内层 ──
+// ── 描边层列表：由内到外，最多 4 层 ──
 
 type StrokeLayers = readonly StyleStroke<FullTemplateMaterial>[];
-export const PACKAGE_INNER_TEXT = '效果包材质只能用在最内层描边。';
 
 /** 加一层外圈：沿用最外层的宽度、连接方式与静态材质（最外层是包材质或没有层时取默认黑色描边）。满 4 层时原样返回。 */
 export function addStrokeLayer(layers: StrokeLayers): StyleStroke<FullTemplateMaterial>[] {
@@ -391,8 +390,6 @@ export function strokeMoveProblem(layers: StrokeLayers, index: number, delta: 1 
   const target = index + delta;
   if (target < 0) return '已经是最内层。';
   if (target >= layers.length) return '已经是最外层。';
-  const isPackage = (i: number) => layers[i]!.material.kind === 'package';
-  if ((isPackage(index) && target !== 0) || (isPackage(target) && index !== 0)) return PACKAGE_INNER_TEXT;
   return undefined;
 }
 
@@ -430,7 +427,6 @@ export function definitionProblem(definition: FullTemplateDefinition): string | 
     strokes.forEach((stroke, i) => {
       materials.push([strokes.length > 1 ? `${label}第 ${i + 1} 层` : label, stroke.material]);
     });
-    if (strokes.slice(1).some((s) => s.material.kind === 'package')) return `${label}只有最内层能用效果包材质。`;
   }
   for (const [label, material] of materials) {
     const problem = material.kind === 'gradient' ? gradientProblem(material.gradient) : undefined;

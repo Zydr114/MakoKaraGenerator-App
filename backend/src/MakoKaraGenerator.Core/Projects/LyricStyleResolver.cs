@@ -273,7 +273,7 @@ public static class LyricStyleResolver
 
         if (!style.Unsung.Strokes.IsValid || !style.Sung.Strokes.FollowsUnsung && style.Sung.Strokes.Value is not { IsValid: true })
         {
-            throw new ArgumentException($"{layerName}产生了无效的描边列表（至多 {StrokeLayers.MaxCount} 层、宽度为正、包材质只用于最内层）。", parameterName);
+            throw new ArgumentException($"{layerName}产生了无效的描边列表（至多 {StrokeLayers.MaxCount} 层、宽度为正、材质和拐角有效）。", parameterName);
         }
 
         if (style.Opacity is < 0f or > 1f)

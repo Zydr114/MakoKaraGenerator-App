@@ -12,6 +12,20 @@ namespace MakoKaraGenerator.Runtime.Hosting.Tests;
 public sealed class RuntimeValidationTests
 {
     [Fact]
+    public void 作者材质试样支持两态各四层描边槽()
+    {
+        var package = MixedEffectPackageFixture.MaterialContents();
+        var configuration = ScriptConfiguration.Create("material", "ink", package, "ink");
+        Assert.Equal(TemplateMaterialSlots.All, ScriptSampleBuilder.MaterialSlots(configuration));
+        TemplateSampleResources resources = new("own.wav", "own.png", null);
+        foreach (TemplateMaterialSlot slot in TemplateMaterialSlots.All.Where(TemplateMaterialSlots.IsStroke))
+        {
+            TemplateSampleTarget target = ScriptSampleBuilder.Targets(configuration, slot)[0];
+            Assert.NotNull(ScriptSampleBuilder.Build(new(configuration, target, slot), resources));
+        }
+    }
+
+    [Fact]
     public async Task 纯执行器接受固定尺寸与整数帧计划且完整发生不受汇总去重影响()
     {
         var scene = TemplateSampleScene.WorkshopScene(false, null);

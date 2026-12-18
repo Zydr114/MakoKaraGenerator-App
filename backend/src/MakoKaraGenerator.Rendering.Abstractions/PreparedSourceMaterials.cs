@@ -82,7 +82,7 @@ public sealed class PreparedSourceMaterials
 
         void Add(ImageEffectTarget target, PresetStyleResolution resolution)
         {
-            foreach (var slot in Enum.GetValues<PreparedMaterialSlot>())
+            foreach (var slot in PreparedMaterialSlots.All)
                 if (Reference(resolution, slot) is { } reference)
                     bindings.Add(new(new PreparedMaterialOwner.Source(reference, slot), target, slot, Resolve(reference.Material)));
         }
@@ -122,16 +122,11 @@ public sealed class PreparedSourceMaterials
 
     private SourceMaterialReference? Reference(PresetStyleResolution resolution, PreparedMaterialSlot slot)
     {
-        var property = slot switch
-        {
-            PreparedMaterialSlot.UnsungFill => LyricStyleProperty.UnsungFill,
-            PreparedMaterialSlot.SungFill => LyricStyleProperty.SungFill,
-            PreparedMaterialSlot.UnsungStroke => LyricStyleProperty.UnsungStrokes,
-            // 已唱描边跟随未唱时，解析结果指向未唱一侧的源引用（两态共用同一材质）。
-            PreparedMaterialSlot.SungStroke => LyricStyleProperty.SungStrokes,
-            _ => throw new ArgumentOutOfRangeException(nameof(slot)),
-        };
-        var reference = resolution.MaterialReference(property);
+        bool stroke = PreparedMaterialSlots.IsStroke(slot);
+        bool sung = StrokeSlots.Sung((MaterialSlot)slot);
+        var property = stroke ? sung ? LyricStyleProperty.SungStrokes : LyricStyleProperty.UnsungStrokes
+            : sung ? LyricStyleProperty.SungFill : LyricStyleProperty.UnsungFill;
+        var reference = resolution.MaterialReference(property, stroke ? PreparedMaterialSlots.StrokeIndex(slot) : 0);
         if (reference is not null && !_references.Contains(reference))
             throw new PreparedFrameException("SourceMaterialOriginInvalid", "真实材质继承路径不属于源闭包。");
         return reference;

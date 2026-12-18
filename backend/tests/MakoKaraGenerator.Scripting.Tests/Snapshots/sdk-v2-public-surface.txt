@@ -1007,8 +1007,14 @@ type sealed class MakoKaraGenerator.Scripting.MaterialHandle : System.IEquatable
 type enum MakoKaraGenerator.Scripting.MaterialSlot : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
   value SungFill = 1
   value SungStroke = 3
+  value SungStroke2 = 5
+  value SungStroke3 = 7
+  value SungStroke4 = 9
   value UnsungFill = 0
   value UnsungStroke = 2
+  value UnsungStroke2 = 4
+  value UnsungStroke3 = 6
+  value UnsungStroke4 = 8
 type abstract class MakoKaraGenerator.Scripting.MaterialValue : System.IEquatable<MakoKaraGenerator.Scripting.MaterialValue>
   ctor protected (MakoKaraGenerator.Scripting.MaterialValue original)
   method abstract MakoKaraGenerator.Scripting.MaterialValue <Clone>$()

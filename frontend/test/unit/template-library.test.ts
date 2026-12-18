@@ -3,7 +3,8 @@ import { BackendError, type MakoClient } from '../../src/client';
 import { NEW_TEMPLATE_NAME, NEW_TEMPLATE_SOURCE, TemplateLibraryStore } from '../../src/editor/library/template-library-store';
 import { SAMPLE_SIZE, SAMPLE_TIME_US, TEMPLATE_PREVIEW, TemplateThumbnails, THUMBNAIL_SAMPLE_ID, THUMBNAIL_SIZE } from '../../src/editor/library/template-thumbnails';
 import { TEMPLATE_PREVIEW_OPTIONS, TemplateWorkshop, workshopTitle, WORKSHOP_DURATION_US } from '../../src/editor/library/template-workshop';
-import { staticDefinition } from '../../src/editor/model/full-template';
+import { availableMaterialSlots, slotMaterial, staticDefinition, withSlotMaterial } from '../../src/editor/model/full-template';
+import { materialParameterChange } from '../../src/editor/appearance/appearance-parameters';
 import { addStop, gradientProblem, removeStop, setStopOffset } from '../../src/editor/model/gradient';
 import {
   addStrokeLayer,
@@ -14,7 +15,6 @@ import {
   groupAllowed,
   groupValueText,
   moveStrokeLayer,
-  PACKAGE_INNER_TEXT,
   propertySummary,
   removeStrokeLayer,
   setGroupIncluded,
@@ -52,6 +52,33 @@ const definition = (d: Omit<FullTemplateDefinition, 'effectRecipes' | 'packages'
   effectRecipes: [],
   packages: [],
   ...d,
+});
+
+describe('描边材质槽', () => {
+  const packageMaterial = { kind: 'package' as const, packageId: 'pkg', revision: 'sha256:revision', exportId: 'outer', parametersJson: '{}' };
+  const layer = (material: FullTemplateMaterial) => ({ material, widthPx: 3, join: 'round' as const });
+
+  it('按实际描边层显示两态槽位，并能从跟随状态独立设置已唱描边', () => {
+    const style = {
+      ...STYLE,
+      unsung: { ...STYLE.unsung, strokes: [layer({ kind: 'solid', color: { red: 0, green: 0, blue: 0, alpha: 255 } }), layer(packageMaterial)] },
+    };
+    expect(availableMaterialSlots(style)).toEqual(['unsungFill', 'sungFill', 'stroke', 'stroke2', 'sungStroke', 'sungStroke2']);
+    expect(slotMaterial(style, 'stroke2')).toEqual(packageMaterial);
+    expect(slotMaterial(style, 'sungStroke2')).toEqual(packageMaterial);
+    const sung = withSlotMaterial(style, 'sungStroke2', { ...packageMaterial, exportId: 'sung-outer' });
+    expect(sung.sung.strokes).toEqual({ kind: 'set', value: [style.unsung.strokes[0], { ...style.unsung.strokes[1]!, material: { ...packageMaterial, exportId: 'sung-outer' } }] });
+    expect(style.sung.strokes).toEqual({ kind: 'follow' });
+  });
+
+  it('外观参数按层索引更新目标描边', () => {
+    const style = {
+      ...STYLE,
+      unsung: { ...STYLE.unsung, strokes: [layer({ kind: 'solid', color: { red: 0, green: 0, blue: 0, alpha: 255 } }), layer(packageMaterial)] },
+    };
+    const change = materialParameterChange({ definition: style }, { property: 'unsung.strokes', layer: 1, label: '未唱描边第 2 层', material: packageMaterial }, '{"width":4}');
+    expect(change).toMatchObject({ property: 'unsung.strokes', value: [style.unsung.strokes[0], { ...style.unsung.strokes[1], material: { ...packageMaterial, parametersJson: '{"width":4}' } }] });
+  });
 });
 
 /**
@@ -486,7 +513,7 @@ describe('模板属性分组', () => {
     expect(definitionProblem(definition({ name: 'x', kind: 'line', style: { ...style, unsung: { ...style.unsung, strokes: Array(5).fill(style.unsung.strokes[0]) } }, properties: ['opacity'] }))).toMatch('最多 4 层');
   });
 
-  it('描边层列表：加外圈沿用最外层，满 4 层不再加；包材质不能换到外圈', () => {
+  it('描边层列表：加外圈沿用最外层，满 4 层不再加；包材质可随描边层移动', () => {
     const red = { kind: 'solid' as const, color: { red: 255, green: 0, blue: 0, alpha: 255 } };
     const pkg = { kind: 'package' as const, packageId: 'p', materialId: 'm', parametersJson: '{}' } as unknown as FullTemplateMaterial;
     const one = addStrokeLayer([]);
@@ -502,9 +529,9 @@ describe('模板属性分组', () => {
     expect(addStrokeLayer([layers[0]!])[1]!.material).toEqual(DEFAULT_STROKE.material);
     expect(strokeMoveProblem(layers, 0, -1)).toBe('已经是最内层。');
     expect(strokeMoveProblem(layers, 2, 1)).toBe('已经是最外层。');
-    expect(strokeMoveProblem(layers, 0, 1)).toBe(PACKAGE_INNER_TEXT);
-    expect(strokeMoveProblem(layers, 1, -1)).toBe(PACKAGE_INNER_TEXT);
-    expect(moveStrokeLayer(layers, 0, 1)).toEqual(layers);
+    expect(strokeMoveProblem(layers, 0, 1)).toBeUndefined();
+    expect(strokeMoveProblem(layers, 1, -1)).toBeUndefined();
+    expect(moveStrokeLayer(layers, 0, 1)[1]!.material).toEqual(pkg);
     expect(strokeMoveProblem(layers, 1, 1)).toBeUndefined();
     expect(moveStrokeLayer(layers, 2, -1).map((l) => l.widthPx)).toEqual([3, 6, 6]);
     const plain = [two[0]!, { ...two[0]!, widthPx: 2 }];

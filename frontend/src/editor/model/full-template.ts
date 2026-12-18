@@ -16,6 +16,7 @@ import type {
   TemplateMaterialSlot,
   TemplateStyle,
 } from '../../protocol';
+import { MAX_STROKE_LAYERS } from '../../protocol';
 import { parametersIssues, seedProblem } from './effect-params';
 import { duplicateRecipeIds, recipeProblems } from './effect-recipes';
 import { parseColor } from './settings';
@@ -94,28 +95,81 @@ export function staticDefinition(definition: FullTemplateDefinition): StaticTemp
 
 // ── 材质部位 ──────────────────────────────────────────
 
-export const MATERIAL_SLOTS: readonly TemplateMaterialSlot[] = ['unsungFill', 'sungFill', 'stroke'];
-/** 材质槽名不变（合同 1.50.0）：stroke 是未唱最内层描边；已唱描边暂无工坊槽。 */
-export const SLOT_LABEL: Record<TemplateMaterialSlot, string> = { unsungFill: '未唱填充', sungFill: '已唱填充', stroke: '未唱描边' };
+export const MATERIAL_SLOTS: readonly TemplateMaterialSlot[] = [
+  'unsungFill', 'sungFill', 'stroke', 'sungStroke', 'stroke2', 'sungStroke2',
+  'stroke3', 'sungStroke3', 'stroke4', 'sungStroke4',
+];
+export const SLOT_LABEL: Record<TemplateMaterialSlot, string> = {
+  unsungFill: '未唱填充', sungFill: '已唱填充', stroke: '未唱描边', sungStroke: '已唱描边',
+  stroke2: '未唱描边第 2 层', sungStroke2: '已唱描边第 2 层',
+  stroke3: '未唱描边第 3 层', sungStroke3: '已唱描边第 3 层',
+  stroke4: '未唱描边第 4 层', sungStroke4: '已唱描边第 4 层',
+};
+
+export function availableMaterialSlots(style: FullTemplateStyle): TemplateMaterialSlot[] {
+  const sungStrokes = style.sung.strokes.kind === 'follow' ? style.unsung.strokes : style.sung.strokes.value;
+  return [
+    'unsungFill', 'sungFill',
+    ...Array.from({ length: Math.min(style.unsung.strokes.length, MAX_STROKE_LAYERS) }, (_, i) => strokeSlot(false, i)),
+    ...Array.from({ length: Math.min(sungStrokes.length, MAX_STROKE_LAYERS) }, (_, i) => strokeSlot(true, i)),
+  ];
+}
 
 /** 部位的材质；未唱没有描边时 null。 */
 export function slotMaterial(style: FullTemplateStyle, slot: TemplateMaterialSlot): FullTemplateMaterial | null {
-  if (slot === 'stroke') return style.unsung.strokes[0]?.material ?? null;
-  return slot === 'unsungFill' ? style.unsung.fill : style.sung.fill;
+  if (slot === 'unsungFill') return style.unsung.fill;
+  if (slot === 'sungFill') return style.sung.fill;
+  const index = strokeIndex(slot);
+  const strokes = isSungStroke(slot)
+    ? style.sung.strokes.kind === 'follow' ? style.unsung.strokes : style.sung.strokes.value
+    : style.unsung.strokes;
+  return strokes[index]?.material ?? null;
 }
 
-/** 换一个部位的材质；未唱没有描边时不变。描边只换最内层，更外的层原样。 */
+/** 换一个部位的材质；已唱跟随时复制未唱层表后写成独立描边。 */
 export function withSlotMaterial(style: FullTemplateStyle, slot: TemplateMaterialSlot, material: FullTemplateMaterial): FullTemplateStyle {
-  if (slot === 'stroke') {
-    const [first, ...rest] = style.unsung.strokes;
-    return first ? { ...style, unsung: { ...style.unsung, strokes: [{ ...first, material }, ...rest] } } : style;
+  if (slot === 'unsungFill') return { ...style, unsung: { ...style.unsung, fill: material } };
+  if (slot === 'sungFill') return { ...style, sung: { ...style.sung, fill: material } };
+  const index = strokeIndex(slot);
+  if (isSungStroke(slot)) {
+    const strokes = style.sung.strokes.kind === 'follow' ? [...style.unsung.strokes] : [...style.sung.strokes.value];
+    if (!strokes[index]) return style;
+    strokes[index] = { ...strokes[index]!, material };
+    return { ...style, sung: { ...style.sung, strokes: { kind: 'set', value: strokes } } };
   }
-  return slot === 'unsungFill' ? { ...style, unsung: { ...style.unsung, fill: material } } : { ...style, sung: { ...style.sung, fill: material } };
+  const strokes = [...style.unsung.strokes];
+  if (!strokes[index]) return style;
+  strokes[index] = { ...strokes[index]!, material };
+  return { ...style, unsung: { ...style.unsung, strokes } };
 }
 
 /** 包材质导出能用在哪类部位（后端的 region：fill 是两种填充，stroke 是描边）。 */
 export function slotRegion(slot: TemplateMaterialSlot): 'fill' | 'stroke' {
-  return slot === 'stroke' ? 'stroke' : 'fill';
+  return slot in STROKE_SLOT_INDEX ? 'stroke' : 'fill';
+}
+
+const UNSUNG_STROKE_SLOTS: readonly TemplateMaterialSlot[] = ['stroke', 'stroke2', 'stroke3', 'stroke4'];
+const SUNG_STROKE_SLOTS: readonly TemplateMaterialSlot[] = ['sungStroke', 'sungStroke2', 'sungStroke3', 'sungStroke4'];
+const STROKE_SLOT_INDEX: Partial<Record<TemplateMaterialSlot, number>> = {
+  stroke: 0, sungStroke: 0,
+  stroke2: 1, sungStroke2: 1,
+  stroke3: 2, sungStroke3: 2,
+  stroke4: 3, sungStroke4: 3,
+};
+
+function isSungStroke(slot: TemplateMaterialSlot): boolean { return slot.startsWith('sungStroke'); }
+function strokeIndex(slot: TemplateMaterialSlot): number {
+  const index = STROKE_SLOT_INDEX[slot];
+  if (index === undefined) throw new Error(`不是描边材质槽：${slot}`);
+  return index;
+}
+
+/** 取指定状态和零起始层索引的描边材质槽。 */
+export function strokeSlot(sung: boolean, index: number): TemplateMaterialSlot {
+  const slots = sung ? SUNG_STROKE_SLOTS : UNSUNG_STROKE_SLOTS;
+  const slot = slots[index];
+  if (!slot) throw new RangeError(`描边层索引超出范围：${index}`);
+  return slot;
 }
 
 /** 包里能用在这个部位的材质导出；导出没写 regions 时不限。 */
@@ -219,12 +273,10 @@ export function syncPackages(definition: FullTemplateDefinition, available: Iter
 export function packageUsers(definition: FullTemplateDefinition, key: string): string[] {
   const users: string[] = [];
   for (const slot of MATERIAL_SLOTS) {
+    if (slot.startsWith('sungStroke') && definition.style.sung.strokes.kind === 'follow') continue;
     const material = slotMaterial(definition.style, slot);
     if (material?.kind === 'package' && packageKey(material.packageId, material.revision) === key) users.push(SLOT_LABEL[slot]);
   }
-  const sung = definition.style.sung.strokes;
-  const sungMaterial = sung.kind === 'set' ? sung.value[0]?.material : undefined;
-  if (sungMaterial?.kind === 'package' && packageKey(sungMaterial.packageId, sungMaterial.revision) === key) users.push('已唱描边');
   for (const recipe of definition.effectRecipes) if (packageKey(recipe.packageId, recipe.revision) === key) users.push(`效果“${recipe.name}”`);
   return users;
 }
@@ -280,6 +332,7 @@ export function definitionIssues(definition: FullTemplateDefinition, catalog: Re
     for (const issue of parametersIssues(parametersJson, pkg, exportId)) issues.push({ where, ...(issue.id ? { parameterId: issue.id } : {}), message: issue.message });
   };
   for (const slot of MATERIAL_SLOTS) {
+    if (slot.startsWith('sungStroke') && definition.style.sung.strokes.kind === 'follow') continue;
     const material = slotMaterial(definition.style, slot);
     if (material?.kind === 'package') check({ kind: 'slot', slot }, material.packageId, material.revision, material.exportId, material.parametersJson, ['material'], slot);
   }

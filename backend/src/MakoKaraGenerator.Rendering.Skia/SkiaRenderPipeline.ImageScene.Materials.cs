@@ -18,7 +18,8 @@ public sealed partial class SkiaRenderPipeline
             { Uniforms = binding.Material.Uniforms };
         var definition = program.Package.GetMaterialDefinition(binding.Material.Handle);
         using var captured = CaptureSceneMaterialRegion(request, binding.CaptureTarget, part, definition.Fallback, sung,
-            state.Bounds, state.Budget, state.Resources, wipeBand);
+            state.Bounds, state.Budget, state.Resources, wipeBand,
+            regionKind == SceneCaptureRegion.Stroke ? PreparedMaterialSlots.StrokeIndex(binding.Slot) : 0);
         Dictionary<string, SkiaGraphInput> inputs = new(StringComparer.Ordinal);
         List<SkiaGraphSurface> owned = [];
         Dictionary<GraphInputSource, SkiaGraphSurface> backgrounds = [];

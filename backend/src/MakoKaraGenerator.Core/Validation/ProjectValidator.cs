@@ -445,7 +445,7 @@ public static partial class ProjectValidator
         if (!strokes.IsValid)
         {
             Add(issues, DiagnosticCode.InvalidStyleValue, IssueSeverity.Error,
-                $"描边列表无效：至多 {StrokeLayers.MaxCount} 层，每层宽度须为正，包材质只能用在最内层。", location);
+                $"描边列表无效：至多 {StrokeLayers.MaxCount} 层，每层须有有效材质、正宽度与合法拐角。", location);
             return;
         }
         for (int index = 0; index < strokes.Count; index++)

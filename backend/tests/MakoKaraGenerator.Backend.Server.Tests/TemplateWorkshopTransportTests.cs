@@ -7,7 +7,7 @@ namespace MakoKaraGenerator.Backend.Server.Tests;
 public sealed class TemplateWorkshopTransportTests : PreviewTransportTestBase
 {
     [Fact]
-    public async Task P3工坊选项提供原单双行目标绑定和三材质槽且不创建会话()
+    public async Task P3工坊选项提供原单双行目标绑定和两态四层材质槽且不创建会话()
     {
         await using Fixture f = await Fixture.Create();
         f.Projects.ConfigureTemplateLibrary();
@@ -27,7 +27,14 @@ public sealed class TemplateWorkshopTransportTests : PreviewTransportTestBase
         Assert.Collection(options.MaterialSlots,
             slot => Assert.Equal("unsungFill", slot.Slot),
             slot => Assert.Equal("sungFill", slot.Slot),
-            slot => Assert.Equal("stroke", slot.Slot));
+            slot => Assert.Equal("stroke", slot.Slot),
+            slot => Assert.Equal("sungStroke", slot.Slot),
+            slot => Assert.Equal("stroke2", slot.Slot),
+            slot => Assert.Equal("sungStroke2", slot.Slot),
+            slot => Assert.Equal("stroke3", slot.Slot),
+            slot => Assert.Equal("sungStroke3", slot.Slot),
+            slot => Assert.Equal("stroke4", slot.Slot),
+            slot => Assert.Equal("sungStroke4", slot.Slot));
         Assert.All(options.MaterialSlots, slot => Assert.True(slot.Editable));
         Assert.All(options.MaterialSlots.Where(slot => slot.Present), slot => Assert.NotNull(slot.Material));
         Assert.Equal($"{library.Revision}:{template.TemplateRevision}", options.Source.SourceRevision);

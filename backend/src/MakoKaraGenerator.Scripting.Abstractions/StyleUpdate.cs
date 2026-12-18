@@ -5,7 +5,7 @@ namespace MakoKaraGenerator.Scripting;
 /// <summary>一次显式描边写入（整表替换）；空表表示无描边，不等于没有写入。</summary>
 public sealed record StrokesUpdate
 {
-    /// <summary>由内向外 0～4 层；包材质只能在第 0 层。</summary>
+    /// <summary>由内向外 0～4 层。</summary>
     public StrokesUpdate(ImmutableArray<StrokeValue> layers) { Layers = AppearanceView.ValidateStrokes(layers); }
     /// <summary>新的描边，由内向外。</summary>
     public ImmutableArray<StrokeValue> Layers { get; }
@@ -75,10 +75,18 @@ public sealed record StyleUpdate
         var edits = ImmutableArray.CreateBuilder<MaterialEdit>();
         if (Unsung.Fill is { } unsungFill) edits.Add(new MaterialEdit.ReplaceMaterial(MaterialSlot.UnsungFill, unsungFill));
         if (Sung.Fill is { } sungFill) edits.Add(new MaterialEdit.ReplaceMaterial(MaterialSlot.SungFill, sungFill));
-        if (Unsung.Strokes is { } unsungStrokes) edits.Add(new MaterialEdit.ReplaceMaterial(MaterialSlot.UnsungStroke, Innermost(unsungStrokes)));
-        if (Sung.Strokes is { } sungStrokes) edits.Add(new MaterialEdit.ReplaceMaterial(MaterialSlot.SungStroke, Innermost(sungStrokes)));
+        ReplaceStrokes(Unsung.Strokes, false);
+        ReplaceStrokes(Sung.Strokes, true);
         MaterialEdits = edits.ToImmutable();
-        static MaterialValue? Innermost(StrokesUpdate strokes) => strokes.Layers.IsEmpty ? null : strokes.Layers[0].Material;
+
+        void ReplaceStrokes(StrokesUpdate? strokes, bool sung)
+        {
+            if (strokes is null) return;
+            // 整表替换时也要清除超出新层数的旧绑定。
+            for (int index = 0; index < AppearanceView.MaxStrokes; index++)
+                edits.Add(new MaterialEdit.ReplaceMaterial(StrokeSlots.At(sung, index),
+                    index < strokes.Layers.Length ? strokes.Layers[index].Material : null));
+        }
     }
     /// <summary>两态写同一份外观（两态各写一次）。</summary>
     public static StyleUpdate Both(AppearanceUpdate appearance)
@@ -131,8 +139,9 @@ public sealed record StyleUpdate
     public StyleView ApplyMaterials(StyleView baseline)
     {
         ArgumentNullException.ThrowIfNull(baseline);
-        MaterialValue?[] values = [baseline.Material(MaterialSlot.UnsungFill), baseline.Material(MaterialSlot.SungFill),
-            baseline.Material(MaterialSlot.UnsungStroke), baseline.Material(MaterialSlot.SungStroke)];
+        if (MaterialEdits.IsEmpty) return baseline;
+        var values = new MaterialValue?[StrokeSlots.Count];
+        for (int i = 0; i < values.Length; i++) values[i] = baseline.Material((MaterialSlot)i);
         foreach (var edit in MaterialEdits)
             switch (edit)
             {
@@ -145,14 +154,18 @@ public sealed record StyleUpdate
                     values[(int)uniform.Slot] = current.WithUniform(uniform.NodeId, uniform.Name, uniform.Value);
                     break;
             }
-        return new(State(baseline.Unsung, Unsung, values[(int)MaterialSlot.UnsungFill]!, values[(int)MaterialSlot.UnsungStroke]),
-            State(baseline.Sung, Sung, values[(int)MaterialSlot.SungFill]!, values[(int)MaterialSlot.SungStroke]), baseline.Opacity, baseline.Wipe);
+        return new(State(baseline.Unsung, Unsung, false), State(baseline.Sung, Sung, true), baseline.Opacity, baseline.Wipe);
 
-        static AppearanceView State(AppearanceView basis, AppearanceUpdate update, MaterialValue fill, MaterialValue? innermost)
+        AppearanceView State(AppearanceView basis, AppearanceUpdate update, bool sung)
         {
+            var fill = values[(int)(sung ? MaterialSlot.SungFill : MaterialSlot.UnsungFill)]!;
             var strokes = update.Strokes is { } written ? written.Layers : basis.Strokes;
-            if (!strokes.IsEmpty && innermost is not null && innermost != strokes[0].Material)
-                strokes = strokes.SetItem(0, new(strokes[0].WidthPx, innermost, strokes[0].Join));
+            for (int i = 0; i < strokes.Length; i++)
+            {
+                var material = values[(int)StrokeSlots.At(sung, i)]!;
+                if (material != strokes[i].Material)
+                    strokes = strokes.SetItem(i, new(strokes[i].WidthPx, material, strokes[i].Join));
+            }
             return fill == basis.Fill && strokes == basis.Strokes ? basis : new(fill, strokes, basis.Shadow, basis.Glow);
         }
     }

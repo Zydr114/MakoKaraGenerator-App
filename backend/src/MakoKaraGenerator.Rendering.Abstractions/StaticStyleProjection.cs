@@ -196,7 +196,7 @@ public static class StaticStyleProjection
     private static LyricStyle ProjectDrawingAppearance(LyricStyle source, Fx.StyleView baseline, Fx.StyleView result, bool geometrySeed, bool sourcePackage)
     {
         // 每态每成员与基线比较，不同才写；未改动的成员保留源对象（含已唱一侧的跟随），
-        // 含源包材质时最内层包材质换成几何种子，外圈各层原样保留（P3 设计 §6）。
+        // 各层包材质替换为白色几何种子，普通材质和每层几何原样保留。
         var source0 = source.Unsung;
         bool strokes = !Same(result.Unsung.Strokes, baseline.Unsung.Strokes);
         bool shadow = result.Unsung.Shadow != baseline.Unsung.Shadow, glow = result.Unsung.Glow != baseline.Unsung.Glow;
@@ -260,8 +260,7 @@ public static class StaticStyleProjection
         var unsung = style.Unsung;
         var sung = style.Sung;
         if (unsung.Fill.Material is not MaterialSpec.PackageMaterial && sung.Fill.Material is not MaterialSpec.PackageMaterial
-            && unsung.Strokes.Innermost?.Material is not MaterialSpec.PackageMaterial
-            && sung.Strokes.Value?.Innermost?.Material is not MaterialSpec.PackageMaterial) return style;
+            && !HasPackage(unsung.Strokes) && !HasPackage(sung.Strokes.Value)) return style;
         return style with
         {
             Unsung = unsung with { Fill = SeedFill(unsung.Fill), Strokes = SeedStrokes(unsung.Strokes) },
@@ -273,9 +272,16 @@ public static class StaticStyleProjection
         };
     }
     private static FillSpec SeedFill(FillSpec fill) => fill.Material is MaterialSpec.PackageMaterial ? new() { Color = RgbaColor.White } : fill;
-    // 包材质只允许用在最内层（P3 设计 §10.5），其余层原样保留。
-    private static StrokeLayers SeedStrokes(StrokeLayers strokes) => strokes.Innermost is { Material: MaterialSpec.PackageMaterial } innermost
-        ? StrokeLayers.From([innermost with { Material = new MaterialSpec.Solid(RgbaColor.White) }, .. strokes.Skip(1)]) : strokes;
+    private static bool HasPackage(StrokeLayers? layers)
+    {
+        if (layers is not null)
+            foreach (var layer in layers.AsImmutableArray())
+                if (layer.Material is MaterialSpec.PackageMaterial) return true;
+        return false;
+    }
+    private static StrokeLayers SeedStrokes(StrokeLayers strokes) => !HasPackage(strokes) ? strokes
+        : StrokeLayers.From(strokes.Select(layer => layer.Material is MaterialSpec.PackageMaterial
+            ? layer with { Material = new MaterialSpec.Solid(RgbaColor.White) } : layer));
     private static Fx.GradientValue Gradient(GradientSpec value) => new(
         [.. value.Stops.Select(static stop => new Fx.GradientStop(stop.Offset, Color(stop.Color)))],
         (Fx.GradientKind)value.Kind, value.AngleDegrees, (Fx.GradientCoordinateSpace)value.CoordinateSpace,

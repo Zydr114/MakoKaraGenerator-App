@@ -118,7 +118,7 @@ describe('外观材质参数', () => {
     expect(inspect.mock.calls).toEqual([[{ reference: { kind: 'project', projectSessionId: 's1', projectRevision: '0',
       packageId: 'ink', packageRevision: 'sha' } }]]);
     const sung = () => view.querySelectorAll('section')[3]!;
-    expect(sung().textContent).toContain('本层已覆写');
+    expect(sung().textContent).toContain('本状态已覆写');
     await type(field(sung()), '12');
     expect(commands).toEqual([]);
     await enter(field(sung()));
@@ -129,7 +129,7 @@ describe('外观材质参数', () => {
     expect(commands).toEqual([{ type: 'styles.patch', targets: [PROJECT_TARGET], changes: [
       { property: 'sung.strokes', value: { kind: 'set', value: [{ ...inner, material: { ...material, parametersJson: '{"other":"保留","size":6}' } }, outerExpression] } },
     ] }]);
-    await click(button(sung(), '恢复继承'));
+    await click(button(sung(), '恢复描边继承'));
     expect(commands[1]).toEqual({ type: 'styles.restore', targets: [PROJECT_TARGET], properties: ['sung.strokes'] });
     expect(inspect).toHaveBeenCalledTimes(1);
   });

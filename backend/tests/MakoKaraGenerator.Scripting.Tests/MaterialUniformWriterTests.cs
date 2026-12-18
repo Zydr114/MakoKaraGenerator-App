@@ -213,6 +213,35 @@ public sealed class MaterialUniformWriterTests
     }
 
     [Fact]
+    public async Task 多层描边独立覆盖且缩短整表清除同态旧槽()
+    {
+        var frame = await PrepareHostAsync("""
+            output.SetStrokes(target, TextState.Both, new StrokeValue(1, pkg), new StrokeValue(2, pkg),
+                new StrokeValue(3, pkg), new StrokeValue(4, pkg));
+            output.SetMaterialUniform(target, MaterialSlot.UnsungStroke4, handle, "a", "amount", UniformValue.Float(.3));
+            output.SetMaterialUniform(target, MaterialSlot.SungStroke2, handle, "a", "amount", UniformValue.Float(.4));
+            output.SetMaterialUniform(target, MaterialSlot.SungStroke4, handle, "a", "amount", UniformValue.Float(.8));
+            """, """
+            output.SetStrokes(target, TextState.Unsung, new StrokeValue(5, pkg));
+            """);
+        var style = Assert.Single(frame.TokenStyles).Update.Apply(Basis);
+        Assert.Equal(5, frame.Materials.Length);
+        Assert.Null(style.Material(MaterialSlot.UnsungStroke4));
+        Assert.DoesNotContain(frame.Materials, b => b.Slot == PreparedMaterialSlot.UnsungStroke4);
+        Assert.Equal(5, Assert.Single(style.Unsung.Strokes).WidthPx);
+        Assert.Equal(4, style.Sung.Strokes.Length);
+        foreach (var binding in frame.Materials)
+        {
+            var slot = (MaterialSlot)binding.Slot;
+            Assert.Equal(binding.Material, style.Material(slot));
+            if (slot is MaterialSlot.SungStroke2 or MaterialSlot.SungStroke4)
+                Assert.Equal(slot == MaterialSlot.SungStroke2 ? .4 : .8,
+                    Assert.Single(binding.Material.Uniforms.Values[("a", "amount")].Numbers));
+            else Assert.Empty(binding.Material.Uniforms.Values);
+        }
+    }
+
+    [Fact]
     public async Task 再次Set清除旧覆盖而后续uniform再次建立新覆盖()
     {
         var frame = await PrepareHostAsync("""

@@ -66,9 +66,9 @@ public static class SourceMaterialCatalog
             if (overlay is null) return;
             AddMaterial(overlay.Unsung?.Fill.Value?.Material.Value, path + Suffix(false, false, FillMember), "fill");
             AddMaterial(overlay.Sung?.Fill.Value?.Material.Value, path + Suffix(true, false, FillMember), "fill");
-            AddMaterial(overlay.Unsung?.Strokes?.Innermost?.Material, path + Suffix(false, false, StrokeMember), "stroke");
+            AddStrokes(values, overlay.Unsung?.Strokes, path, sung: false, scene: false);
             if (overlay.Sung?.Strokes is { IsSet: true, Value.FollowsUnsung: false } sung)
-                AddMaterial(sung.Value.Value?.Innermost?.Material, path + Suffix(true, false, StrokeMember), "stroke");
+                AddStrokes(values, sung.Value.Value, path, sung: true, scene: false);
         }
         void AddMaterial(MaterialSpec? material, string path, string region)
         { if (material is MaterialSpec.PackageMaterial package) values.Add(new(path, region, package)); }
@@ -78,28 +78,49 @@ public static class SourceMaterialCatalog
     /// <param name="style">完整样式。</param>
     /// <param name="path">样式所在路径。</param>
     /// <param name="scene">是否文字标记外观（两态名为 pending／elapsed）。</param>
-    /// <returns>包材质引用：两态填充与两态最内层描边（已唱描边跟随时不重复列出）。</returns>
+    /// <returns>包材质引用：两态填充与两态各层描边（已唱描边跟随时不重复列出）。</returns>
     public static ImmutableArray<SourceMaterialReference> Collect(LyricStyle style, string path = "style", bool scene = false)
     {
         ArgumentNullException.ThrowIfNull(style); List<SourceMaterialReference> values = [];
         Add(style.Unsung.Fill.Material, path + Suffix(false, scene, FillMember), "fill");
         Add(style.Sung.Fill.Material, path + Suffix(true, scene, FillMember), "fill");
-        Add(style.Unsung.Strokes.Innermost?.Material, path + Suffix(false, scene, StrokeMember), "stroke");
-        if (!style.Sung.Strokes.FollowsUnsung) Add(style.Sung.Strokes.Value?.Innermost?.Material, path + Suffix(true, scene, StrokeMember), "stroke");
+        AddStrokes(values, style.Unsung.Strokes, path, sung: false, scene);
+        AddStrokes(values, style.Sung.Strokes.Value, path, sung: true, scene);
         return [.. values];
         void Add(MaterialSpec? material, string location, string region)
         { if (material is MaterialSpec.PackageMaterial package) values.Add(new(location, region, package)); }
     }
 
     internal const string FillMember = "fill";
-    internal const string StrokeMember = "strokes.0.material";
+    internal static string StrokeMember(int index) => FormattableString.Invariant($"strokes.{index}.material");
+
+    private static void AddStrokes(List<SourceMaterialReference> values, StrokeLayers? layers, string path, bool sung, bool scene)
+    {
+        if (layers is null) return;
+        for (int index = 0; index < layers.Count; index++)
+            if (layers[index].Material is MaterialSpec.PackageMaterial package)
+                values.Add(new(path + Suffix(sung, scene, StrokeMember(index)), "stroke", package));
+    }
 
     /// <summary>材质引用路径的后缀，如 <c>.sung.strokes.0.material</c>；文字标记的两态名为 pending／elapsed。</summary>
     internal static string Suffix(bool sung, bool scene, string member)
         => "." + (scene ? sung ? "elapsed" : "pending" : sung ? "sung" : "unsung") + "." + member;
 
+    private static readonly string[] StrokeSuffixes = [.. Enumerable.Range(0, StrokeLayers.MaxCount).Select(i => "." + StrokeMember(i))];
+
+    /// <summary>源引用在描边表中的真实零基层号。非描边路径返回 -1。</summary>
+    public static int StrokeIndex(SourceMaterialReference reference)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        for (int index = 0; index < StrokeSuffixes.Length; index++)
+            if (reference.Path.EndsWith(StrokeSuffixes[index], StringComparison.Ordinal)) return index;
+        return -1;
+    }
+
     private static readonly string[] SungSuffixes =
-        [Suffix(true, false, FillMember), Suffix(true, true, FillMember), Suffix(true, false, StrokeMember), Suffix(true, true, StrokeMember)];
+        [Suffix(true, false, FillMember), Suffix(true, true, FillMember),
+            .. Enumerable.Range(0, StrokeLayers.MaxCount).SelectMany(index =>
+                new[] { Suffix(true, false, StrokeMember(index)), Suffix(true, true, StrokeMember(index)) })];
 
     /// <summary>引用是否属于已唱一态（文字标记为已过一态）。</summary>
     /// <param name="reference">源材质引用。</param>

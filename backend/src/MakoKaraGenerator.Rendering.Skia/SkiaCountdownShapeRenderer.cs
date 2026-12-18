@@ -275,8 +275,9 @@ public sealed partial class SkiaRenderPipeline
 
         if (strokes.IsEnabled)
         {
-            int first = capture?.OuterStrokeOnly == true ? 1 : 0;
-            if (strokes.Count > first)
+            int first = capture?.FirstStroke ?? 0;
+            int last = capture?.LastStroke(strokes.Count) ?? strokes.Count - 1;
+            if (last >= first)
             {
                 var reach = new float[strokes.Count];
                 for (int i = 0; i < strokes.Count; i++)
@@ -285,7 +286,7 @@ public sealed partial class SkiaRenderPipeline
                 using var strokeReservation = capture?.Layer("CaptureStrokeLayer");
                 capture?.MarkDrawn(canvas);
                 int strokeLayer = canvas.SaveLayer();
-                for (int i = strokes.Count - 1; i >= first; i--)
+                for (int i = last; i >= first; i--)
                 {
                     var stroke = strokes[i];
                     using SKShader? shader = stroke.Gradient is { } sg
@@ -297,7 +298,7 @@ public sealed partial class SkiaRenderPipeline
                         StrokeWidth = reach[i] * 2f,
                         StrokeJoin = SkiaTextLayoutEngine.ToSkStrokeJoin(stroke.Join),
                         IsAntialias = antialias,
-                        BlendMode = i == strokes.Count - 1 ? SKBlendMode.SrcOver : SKBlendMode.Src,
+                        BlendMode = i == last ? SKBlendMode.SrcOver : SKBlendMode.Src,
                         Shader = shader,
                         Color = shader is null ? ToSkColorWithOpacity(stroke.Color ?? RgbaColor.Transparent, style.Opacity) : SKColors.White,
                     };
@@ -307,7 +308,7 @@ public sealed partial class SkiaRenderPipeline
                 if (first == 0)
                     DrawOutlinePath(canvas, path, 0f, SKStrokeJoin.Round, SKColors.White, antialias, SKBlendMode.DstOut);
                 else
-                    DrawOutlinePath(canvas, path, strokes[0].WidthPx, SkiaTextLayoutEngine.ToSkStrokeJoin(strokes[0].Join), SKColors.White, antialias, SKBlendMode.DstOut);
+                    DrawOutlinePath(canvas, path, reach[first - 1], SkiaTextLayoutEngine.ToSkStrokeJoin(strokes[first - 1].Join), SKColors.White, antialias, SKBlendMode.DstOut);
 
                 canvas.RestoreToCount(strokeLayer);
             }

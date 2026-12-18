@@ -9,7 +9,7 @@ internal sealed partial class SkiaWipeRenderer
 {
     /// <summary>扫字遮罩用的一张部件覆盖（字形覆盖或已唱覆盖），只含该部件的字形，范围是对象工作框。</summary>
     /// <remarks>
-    /// 描边部件取各态最内层一圈的覆盖。两态最内层描边形状不同时，m 是两态覆盖之比的近似：
+    /// 描边部件取各态当前层的覆盖。两态该层形状不同时，m 是两态覆盖之比的近似：
     /// 过渡带内两种形状的差异部分按各自一侧的覆盖淡入淡出，带外与两侧单独绘制相同。
     /// </remarks>
     internal static ImageCompositionPayload MixSides(SceneCompositionProgram program, ImageSurfaceBudgetFrame resources,

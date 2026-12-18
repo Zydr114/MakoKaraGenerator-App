@@ -169,8 +169,9 @@ export const TEMPLATE_PREVIEW_SAMPLE_ID = 'default-v1';
 export const TEMPLATE_WORKSHOP_SAMPLE_IDS = ['workshop-single-line-v1', 'workshop-multi-line-v1'] as const;
 export type TemplateWorkshopSampleId = (typeof TEMPLATE_WORKSHOP_SAMPLE_IDS)[number];
 export type TemplateSampleId = typeof TEMPLATE_PREVIEW_SAMPLE_ID | TemplateWorkshopSampleId;
-/** 材质槽名（1.50.0 起不变）：stroke 指未唱最内层描边（unsung.strokes[0]），已唱描边暂无工坊槽。 */
-export type TemplateMaterialSlot = 'unsungFill' | 'sungFill' | 'stroke';
+/** 模板材质焦点，描边状态和层序分别命名。 */
+export type TemplateMaterialSlot = 'unsungFill' | 'sungFill' | 'stroke' | 'sungStroke'
+  | 'stroke2' | 'sungStroke2' | 'stroke3' | 'sungStroke3' | 'stroke4' | 'sungStroke4';
 
 /**
  * 已保存的模板（锁定库修订与模板修订），或客户端的草稿（draftRevision 由客户端生成，最长 256，定义只留在会话里、不写库）。
@@ -221,7 +222,7 @@ export interface TemplateMaterialSlotOption {
   slot: TemplateMaterialSlot;
   editable: boolean;
   selected: boolean;
-  /** 关闭描边时 stroke 为 false，material 为 null。 */
+  /** 描边层不存在或关闭时 present 为 false，material 为 null。 */
   present: boolean;
   material: FullTemplateMaterial | null;
 }

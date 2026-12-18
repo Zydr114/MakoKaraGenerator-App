@@ -101,20 +101,15 @@ public sealed class StrokeLayers : IReadOnlyList<StrokeSpec>, IEquatable<StrokeL
     }
 
     /// <summary>
-    /// 结构是否有效：至多 <see cref="MaxCount"/> 层；每层有效且宽度为正的有限数；
-    /// 包材质只允许用在第 0 层（D-P3-9）。
+    /// 结构是否有效：至多 <see cref="MaxCount"/> 层；每层材质独立有效且宽度为正的有限数。
     /// </summary>
     public bool IsValid
     {
         get
         {
             if (_items.Length > MaxCount) return false;
-            for (int index = 0; index < _items.Length; index++)
-            {
-                StrokeSpec item = _items[index];
+            foreach (StrokeSpec item in _items)
                 if (!item.IsValid || item.WidthPx <= 0f) return false;
-                if (index > 0 && item.Material is MaterialSpec.PackageMaterial) return false;
-            }
 
             return true;
         }

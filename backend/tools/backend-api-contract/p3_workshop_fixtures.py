@@ -67,6 +67,7 @@ def fixtures():
     metadata = dict(requestId="p3-request", hostInstanceId="host", validUntilUtc="2026-10-25T12:00:00Z")
     session = dict(source=source, sampleId="workshop-multi-line-v1", size=dict(width=640,height=360), alphaMode="opaque", metadata=metadata, targetKey="line:0", materialSlot="sungFill")
     add("preview-full-workshop", "TemplatePreviewSessionRequest", session)
+    add("preview-focus-sung-outer-stroke", "TemplatePreviewSessionRequest", {**session, "materialSlot": "sungStroke4"})
     add("preview-old-default", "TemplatePreviewSessionRequest", {**session, "source": saved, "sampleId": "default-v1"})
     add("preview-unknown-sample", "TemplatePreviewSessionRequest", {**session, "sampleId": "client-invented"}, False)
     add("preview-unknown-slot", "TemplatePreviewSessionRequest", {**session, "materialSlot": "other"}, False)

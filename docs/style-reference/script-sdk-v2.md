@@ -646,7 +646,7 @@ output.SetGlow(target, TextState.Sung,
 | `MaterialValue.Gradient(gradient)` | 渐变 |
 | `MaterialValue.PackageExport(handle, parameters)` | 本包材质导出及其完整参数 |
 
-`SetStrokes(target, state, params StrokeValue[] strokes)` 整表替换一态的描边，顺序由内向外，0～4 层。`StrokeValue(widthPx, material, join = StrokeJoin.Round)` 的宽度为正逻辑像素，连接方式可选 `Miter`、`Round`、`Bevel`。包材质用于最内层描边。
+`SetStrokes(target, state, params StrokeValue[] strokes)` 整表替换一态的描边，顺序由内向外，0～4 层。`StrokeValue(widthPx, material, join = StrokeJoin.Round)` 的宽度为正逻辑像素，连接方式可选 `Miter`、`Round`、`Bevel`。每层可独立使用支持 stroke 区域的包材质。整表替换会清除该态各层之前的 uniform 覆盖。
 
 `output.SetStrokes(target, TextState.Both)` 设置空描边表。`SetShadow(..., null)` 和 `SetGlow(..., null)` 关闭对应效果。
 
@@ -719,7 +719,7 @@ output.SetWipe(target, new WipeValue(
 
 `StyleView` 包含 `Unsung`、`Sung`、`Opacity`、`Wipe`。每态的 `AppearanceView` 含 `Fill`、`Strokes`、`InnermostStroke?`、`Shadow?`、`Glow?`。
 
-`Material(slot)` 读取指定填充或最内层描边材质；`RequireSungSolidColor()` 适用于已知使用已唱纯色的效果。可通过 `MaterialValue.SolidMaterial`、`GradientMaterial`、`PackageMaterial` 模式匹配读取材质内容。
+`Material(slot)` 读取指定填充或描边层的材质，层不存在时返回 `null`；`RequireSungSolidColor()` 适用于已知使用已唱纯色的效果。可通过 `MaterialValue.SolidMaterial`、`GradientMaterial`、`PackageMaterial` 模式匹配读取材质内容。
 
 `AppearanceUpdate` / `StyleUpdate` 可用于在自己的只读值中组织外观修改：`Then` 按顺序组合，`StyleUpdate.Both` 设置两态，`Apply` 应用到基线，`ApplyMaterials` 应用材质部分。提交帧结果使用 `TextOutput` 的对应写入方法。
 
@@ -754,7 +754,7 @@ output.SetMaterialUniform(target, MaterialSlot.SungFill,
     frame.Resources.GetMaterial("ink"), "paint", "amount", UniformValue.Float(0.8));
 ```
 
-`MaterialSlot` 为 `UnsungFill`、`SungFill`、`UnsungStroke`、`SungStroke`。描边槽指该态最内层材质。目标可为字族、Base 或标记。
+`MaterialSlot` 的填充槽为 `UnsungFill`、`SungFill`。第 1 层（最内层）沿用 `UnsungStroke`、`SungStroke`。第 2～4 层依次使用 `UnsungStroke2`、`UnsungStroke3`、`UnsungStroke4` 和 `SungStroke2`、`SungStroke3`、`SungStroke4`。目标可为字族、Base 或标记。
 
 材质句柄、节点名、uniform 名、值类型和数组长度与实际材质定义对应。同名 uniform 后写覆盖；完整填充或描边材质替换会重建该槽的覆盖范围。覆盖属于当前帧。
 
@@ -4329,8 +4329,14 @@ sealed class MaterialHandle
 enum MaterialSlot
   value SungFill = 1
   value SungStroke = 3
+  value SungStroke2 = 5
+  value SungStroke3 = 7
+  value SungStroke4 = 9
   value UnsungFill = 0
   value UnsungStroke = 2
+  value UnsungStroke2 = 4
+  value UnsungStroke3 = 6
+  value UnsungStroke4 = 8
 ```
 
 #### MaterialValue

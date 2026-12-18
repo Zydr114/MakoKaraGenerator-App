@@ -32,7 +32,7 @@ public sealed partial class PreparedRenderFrame
         foreach (var output in styles)
         {
             var view = appearances[output.Target];
-            foreach (var slot in Enum.GetValues<MaterialSlot>()) Add(PreparedMaterialSlots.From(slot), view.Material(slot));
+            foreach (var slot in PreparedMaterialSlots.All) Add(slot, view.Material((MaterialSlot)slot));
             void Add(PreparedMaterialSlot slot, MaterialValue? value)
             {
                 if (value is not MaterialValue.PackageMaterial material) return;

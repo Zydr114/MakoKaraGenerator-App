@@ -25,7 +25,7 @@ public sealed record StrokeValue
     }
     /// <summary>画布逻辑像素宽度。</summary>
     public double WidthPx { get; }
-    /// <summary>这一圈的材质；包材质只能用在最内层。</summary>
+    /// <summary>这一圈的材质。</summary>
     public MaterialValue Material { get; }
     /// <summary>拐角连接方式。</summary>
     public StrokeJoin Join { get; }
@@ -83,7 +83,7 @@ public sealed record AppearanceView
 {
     /// <summary>描边层数上限。</summary>
     public const int MaxStrokes = 4;
-    /// <summary>非空填充；描边 0～4 层、元素非空，包材质只能在第 0 层（最内层）。</summary>
+    /// <summary>非空填充；描边 0～4 层、元素非空。</summary>
     public AppearanceView(MaterialValue fill, ImmutableArray<StrokeValue> strokes = default, ShadowValue? shadow = null, GlowValue? glow = null)
     {
         ArgumentNullException.ThrowIfNull(fill);
@@ -97,7 +97,7 @@ public sealed record AppearanceView
     public ShadowValue? Shadow { get; }
     /// <summary>辉光，空为关闭。</summary>
     public GlowValue? Glow { get; }
-    /// <summary>最内层描边；无描边时为空。描边材质槽指的就是这一层的材质。</summary>
+    /// <summary>最内层描边；无描边时为空。</summary>
     public StrokeValue? InnermostStroke => Strokes.IsEmpty ? null : Strokes[0];
     /// <summary>按内容比较，描边逐层比较。</summary>
     public bool Equals(AppearanceView? other) => ReferenceEquals(this, other) || other is not null
@@ -116,8 +116,6 @@ public sealed record AppearanceView
         for (int index = 0; index < strokes.Length; index++)
         {
             if (strokes[index] is null) throw new EffectOutputException("InvalidStrokeLayers", "描边层不能为空。");
-            if (index > 0 && strokes[index].Material is MaterialValue.PackageMaterial)
-                throw new EffectOutputException("InvalidStrokeLayers", "包材质只能用在最内层描边。");
         }
         return strokes;
     }
@@ -191,13 +189,13 @@ public sealed record StyleView
     public double Opacity { get; }
     /// <summary>扫字样式。</summary>
     public WipeValue Wipe { get; }
-    /// <summary>读取一个材质槽当前的材质：填充槽为该态填充，描边槽为该态最内层描边的材质（无描边时为空）。</summary>
+    /// <summary>按状态和层读取材质；描边层不存在时返回空。</summary>
     public MaterialValue? Material(MaterialSlot slot) => slot switch
     {
         MaterialSlot.UnsungFill => Unsung.Fill,
         MaterialSlot.SungFill => Sung.Fill,
-        MaterialSlot.UnsungStroke => Unsung.InnermostStroke?.Material,
-        MaterialSlot.SungStroke => Sung.InnermostStroke?.Material,
+        >= MaterialSlot.UnsungStroke and <= MaterialSlot.SungStroke4 =>
+            (StrokeSlots.Sung(slot) ? Sung : Unsung).Strokes.ElementAtOrDefault(StrokeSlots.Index(slot))?.Material,
         _ => throw new EffectOutputException("InvalidMaterialSlot", "未知材质部位。"),
     };
     /// <summary>明确要求已唱纯色；渐变／包材质报告错误，不采样猜基色。</summary>

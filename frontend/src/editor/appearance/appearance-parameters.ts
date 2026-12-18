@@ -8,19 +8,21 @@ type MaterialProperty = 'unsung.fill' | 'sung.fill' | 'unsung.strokes' | 'sung.s
 export interface MaterialSlot {
   property: MaterialProperty;
   material: PackageMaterial;
+  layer?: number;
+  label: string;
 }
 
 export function packageMaterialSlots(style: CanonicalStyle) {
   const slots: MaterialSlot[] = [];
-  function add(property: MaterialProperty, material: StyleMaterial | undefined) {
-    if (material?.kind === 'package') slots.push({ property, material });
+  function add(property: MaterialProperty, material: StyleMaterial | undefined, label: string, layer?: number) {
+    if (material?.kind === 'package') slots.push({ property, material, label, ...(layer === undefined ? {} : { layer }) });
   }
-  add('unsung.fill', style.unsung.fill);
-  add('sung.fill', style.sung.fill);
-  add('unsung.strokes', style.unsung.strokes[0]?.material);
+  add('unsung.fill', style.unsung.fill, '未唱填充');
+  add('sung.fill', style.sung.fill, '已唱填充');
+  style.unsung.strokes.forEach((stroke, layer) => add('unsung.strokes', stroke.material, layer === 0 ? '未唱描边' : `未唱描边第 ${layer + 1} 层`, layer));
   const sung = style.sung.strokes;
-  if (sung.kind === 'set') add('sung.strokes', sung.value[0]?.material);
-  return { slots, sungFollows: sung.kind === 'follow' && style.unsung.strokes[0]?.material.kind === 'package' };
+  if (sung.kind === 'set') sung.value.forEach((stroke, layer) => add('sung.strokes', stroke.material, layer === 0 ? '已唱描边' : `已唱描边第 ${layer + 1} 层`, layer));
+  return { slots, sungFollows: sung.kind === 'follow' && style.unsung.strokes.some(stroke => stroke.material.kind === 'package') };
 }
 
 export function materialParameterChange({ definition }: Pick<ProjectResolvedStyleResponse, 'definition'>, slot: MaterialSlot, parametersJson: string): StyleChange {
@@ -30,7 +32,9 @@ export function materialParameterChange({ definition }: Pick<ProjectResolvedStyl
   const strokes = property === 'unsung.strokes' ? definition.unsung.strokes : definition.sung.strokes;
   if (!Array.isArray(strokes) && strokes.kind === 'follow') throw new Error('已唱描边跟随未唱。');
   const layers = Array.isArray(strokes) ? strokes : strokes.value;
-  const value = [{ ...layers[0]!, material }, ...layers.slice(1)];
+  const index = slot.layer ?? 0;
+  if (!layers[index]) throw new Error(`描边层 ${index + 1} 已不存在。`);
+  const value = layers.map((stroke, layer) => layer === index ? { ...stroke, material } : stroke);
   return { property, value: property === 'sung.strokes' ? { kind: 'set', value } : value };
 }
 

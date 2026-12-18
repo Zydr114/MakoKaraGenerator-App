@@ -33,10 +33,10 @@ from performer_expression_schema import (configure as configure_performer_expres
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.73.0"
-BASELINE = "8bbc200f61117932b8b62031ccd4059ddbab658b"
+CONTRACT = "1.74.0"
+BASELINE = "173079176bc51995e1ae86563a2c9b4de7747fd2"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
-FREEZE_DATE = "2026-12-16"
+FREEZE_DATE = "2026-12-19"
 BEHAVIOR = "docs/architecture/backend-api.md"
 TOOL = Path(__file__).resolve().parent
 
@@ -1072,7 +1072,7 @@ def generate(metadata):
     gpu_tpl["properties"]["source"] = ref("TemplatePreviewSourceDtoInput")
     gpu_tpl["properties"]["sampleId"] = {"type": "string", "enum": ["workshop-single-line-v1", "workshop-multi-line-v1"]}
     gpu_tpl["properties"]["targetKey"] = {"anyOf": [{"type": "string", "minLength": 1, "pattern": r"\S"}, {"type": "null"}]}
-    gpu_tpl["properties"]["materialSlot"] = {"anyOf": [{"type": "string", "enum": ["unsungFill", "sungFill", "stroke"]}, {"type": "null"}]}
+    gpu_tpl["properties"]["materialSlot"] = {"anyOf": [{"type": "string", "enum": ["unsungFill", "sungFill", "stroke", "sungStroke", "stroke2", "sungStroke2", "stroke3", "sungStroke3", "stroke4", "sungStroke4"]}, {"type": "null"}]}
     for component in ("GpuPreviewStreamCreateRequest", "GpuPreviewStreamReplaceRequest"):
         schema = schemas[component]
         schema["properties"]["source"] = {"anyOf": [ref("PreviewSourceDtoInput"), {"type": "null"}]}
@@ -1228,7 +1228,7 @@ def inventory(spec, operations):
         "| `performers.add`／`performers.update`／`performers.reorder`／`performers.remove` | 编辑有序演唱者表；删除后保留歌词标注中的原始身份 |",
         "| `lyrics.setPerformers` | 批量标注分支、行和词元；支持 inherit、clear、set、add、remove、toggle |",
     ]
-    lines += ["样式GET/style必须唯一提供expectedRevision、targetKind（兼容kind）及对应ID组合；完整baseline/staticHierarchy的字体及效果null不省略，local仅列本层实际覆盖。resolution固定staticHierarchy，不代表preset/node/clip叠加后的当前帧。包材质包含parametersJson，写入校验工程包修订、导出区域和参数，仅允许填充或第0层描边。styles.patch/restore成功带styleResult.changedTargetCount。新意图canonical command JSON最多64KiB；changes数组字节数乘目标数最多16MiB；新字体名256 UTF-16 code units、fallback32项、gradient256色标。完整读投影1MiB/20000项不套新输入长度限额，超限整批拒绝，不截断。", ""]
+    lines += ["样式GET/style必须唯一提供expectedRevision、targetKind（兼容kind）及对应ID组合；完整baseline/staticHierarchy的字体及效果null不省略，local仅列本层实际覆盖。resolution固定staticHierarchy，不代表preset/node/clip叠加后的当前帧。包材质包含parametersJson，写入校验工程包修订、导出区域和参数，可用于填充或任意描边层。styles.patch/restore成功带styleResult.changedTargetCount。新意图canonical command JSON最多64KiB；changes数组字节数乘目标数最多16MiB；新字体名256 UTF-16 code units、fallback32项、gradient256色标。完整读投影1MiB/20000项不套新输入长度限额，超限整批拒绝，不截断。", ""]
     lines += ["G20-B createNode/copySubtree成功structureResult返回createdNodeIds（新根第一，其余候选新增顺序）；旧六命令省略。名称256 UTF-16 units，输入ID128且非空白；command16KiB，源/候选各2000节点/深64，copy128节点，create初始槽位1..64。验证输入20000项及累计身份/名称1048576 UTF-16 units，包含歌词branch/line/token与程序关联遍历项，长歌词也可能413；完整编排输出独立1MiB/20000项，完整回执提交前预检。见行为§13.17。", ""]
     lines += ["Schema v37 的前奏是显示程序配置。编排读模型始终提供程序 leadInStyle、leadInGeneration 和单条 styleOverride；单条 styleOverride 为 null 时继承程序配置。线上的样式使用完整 placement/retention/shape/animation/appearance/effects 对象，默认样式是行首 VolumeBars。生成设置选择开场、长空隙、阈值、时长和排除行。测量元素类型为 container/slot/line/ruby；time/layout 使用各自的采样语义。前奏写入与生成的完整字段、预算及工作流程见 OpenAPI 和前端流程。", ""]
     lines += ["## 独立模板库", "", "模板库不要求工程或目标，不改变工程修订/历史。builtin与personal描述不访问个人入口；坏个人库不遮蔽内置目录。Host新库按当前schema目录隔离；明确旧schema的历史固定入口保留原位，当前schema固定入口继续使用，未知版本、损坏或双入口歧义拒绝。规则见行为§13.1，不做旧库迁移。list初次读取可省expectedRevision，后续分页和detail使用精确修订；revision是missing或真实索引小写64位SHA，不能按Int64处理。detail始终保definition字段：省略definitionFormat或选择static时，staticAvailable提供完整canonical静态定义与49属性选择；advancedRuntimeAvailable表示现有Line/Token高级闭包可执行，definition仍为null；advancedUnsupported表示旧静态投影不可提供定义。显式definitionFormat=full返回fullAvailable、完整高级definition及packageClosureDetails，支持包材质、有序配方和固定包引用，详见行为§24。", "", "独立commands严格分型create/replace/copy/rename/delete，所有写入含expectedRevision/metadata。copy捕获sourceLibraryId/sourceRevision/templateId完整快照后对personal CAS；这是固定源复制，不是跨库分布式事务。create/replace保留旧静态定义分支，显式definitionFormat=full时接受完整高级定义；copy/rename/delete保完整原对象和包闭包，删除不清理旧包文件。损坏入口/闭包、版本错误及链接失败关闭，不能当空库覆盖。所有存在性/CAS位于client单层回执owner；成功回执在模板删除或库改变后仍原样重放，新ID只分配一次。", "", "完整新command canonical JSON最多256KiB，不含metadata；新名称/字体256 UTF-16 units、fallback32、gradient256。每次完整读取最多1MiB/20000 JSON值，完整回执预算提交前检查；新定义限额不套旧数据读取/服务端复制/改名/删除。既有index16MiB及完整包256MiB/1024files/单64MiB沿原规则。分页约束响应，不承诺全库IO已分页。", ""]

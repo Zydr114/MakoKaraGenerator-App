@@ -111180,6 +111180,149 @@
       "valid": true
     },
     {
+      "name": "p3-workshop-preview-focus-sung-outer-stroke",
+      "schema": "TemplatePreviewSessionRequest",
+      "value": {
+        "source": {
+          "kind": "draft",
+          "draftRevision": "draft-1",
+          "definitionFormat": "full",
+          "definition": {
+            "name": "  自有模板 é 🎵  ",
+            "kind": "line",
+            "properties": [
+              "typography.fontFamilyName",
+              "typography.fallbackFamilyNames",
+              "typography.fontSizePx",
+              "typography.fontWeight",
+              "typography.isBold",
+              "typography.isItalic",
+              "typography.letterSpacingPx",
+              "verticalCenterRatio",
+              "horizontalAlignment",
+              "unsung.fill",
+              "sung.fill",
+              "unsung.strokes",
+              "sung.strokes",
+              "unsung.shadow.color",
+              "unsung.shadow.blurRadiusPx",
+              "unsung.shadow",
+              "unsung.shadow.opacity",
+              "unsung.shadow.angleDegrees",
+              "unsung.shadow.distancePx",
+              "sung.shadow",
+              "sung.shadow.color",
+              "sung.shadow.opacity",
+              "sung.shadow.angleDegrees",
+              "sung.shadow.distancePx",
+              "sung.shadow.blurRadiusPx",
+              "opacity",
+              "scale"
+            ],
+            "style": {
+              "typography": {
+                "fontFamilyName": null,
+                "fallbackFamilyNames": [
+                  " Noto Sans ",
+                  "日本語é"
+                ],
+                "fontSizePx": 72.5,
+                "fontWeight": 451,
+                "isBold": true,
+                "isItalic": false,
+                "letterSpacingPx": -0.75
+              },
+              "unsung": {
+                "fill": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 12,
+                    "green": 34,
+                    "blue": 56,
+                    "alpha": 200
+                  }
+                },
+                "strokes": [],
+                "shadow": null,
+                "glow": null
+              },
+              "sung": {
+                "fill": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 12,
+                    "green": 34,
+                    "blue": 56,
+                    "alpha": 200
+                  }
+                },
+                "strokes": {
+                  "kind": "follow"
+                },
+                "shadow": {
+                  "kind": "follow"
+                },
+                "glow": {
+                  "kind": "follow"
+                }
+              },
+              "wipe": {
+                "featherRatio": 0,
+                "highlight": null
+              },
+              "verticalCenterRatio": 0.625,
+              "horizontalAlignment": "right",
+              "opacity": 0.875,
+              "scale": 1.125,
+              "ruby": {
+                "relativeScale": null,
+                "gapPx": null
+              }
+            },
+            "effectRecipes": [
+              {
+                "recipeId": "r1",
+                "name": "Scale",
+                "target": "tokenFamily",
+                "packageId": "demo.closed",
+                "revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "exportId": "scale",
+                "parametersJson": "{\"peak\":1.5,\"exact\":9007199254740993}",
+                "overlayLayer": "package",
+                "enabled": true,
+                "readScope": "boundSources",
+                "branchInput": null,
+                "fixedSeed": "18446744073709551615",
+                "configurationId": null
+              }
+            ],
+            "packages": [
+              {
+                "kind": "asset",
+                "packageId": "demo.closed",
+                "packageRevision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "packageAssetId": "asset"
+              }
+            ]
+          }
+        },
+        "sampleId": "workshop-multi-line-v1",
+        "size": {
+          "width": 640,
+          "height": 360
+        },
+        "alphaMode": "opaque",
+        "metadata": {
+          "requestId": "p3-request",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2026-10-25T12:00:00Z"
+        },
+        "targetKey": "line:0",
+        "materialSlot": "sungStroke4"
+      },
+      "valid": true
+    },
+    {
       "name": "p3-workshop-preview-old-default",
       "schema": "TemplatePreviewSessionRequest",
       "value": {
@@ -113888,6 +114031,37 @@
             "sampleId": "workshop-multi-line-v1",
             "targetKey": "line:0",
             "materialSlot": "sungFill"
+          }
+        },
+        "size": {
+          "width": 640,
+          "height": 360
+        },
+        "alphaMode": "opaque",
+        "purpose": "preview",
+        "metadata": {
+          "requestId": "p4-request",
+          "hostInstanceId": "host",
+          "validUntilUtc": "2026-10-25T12:00:00Z"
+        },
+        "previewKind": "authorDraft",
+        "committable": false
+      },
+      "valid": true
+    },
+    {
+      "name": "p4-author-preview-author-draft-outer-stroke",
+      "schema": "PreviewSessionRequest",
+      "value": {
+        "source": {
+          "kind": "authorDraft",
+          "sourceId": "draft-cccccccccccccccccccccccccccccccc",
+          "sourceRevision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "authorSourceRevision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "templateSample": {
+            "sampleId": "workshop-multi-line-v1",
+            "targetKey": "line:0",
+            "materialSlot": "stroke4"
           }
         },
         "size": {
@@ -132835,7 +133009,7 @@
     {
       "name": "style-v2-read-unsung-strokes-package-layer-1",
       "schema": "StyleChangeDto",
-      "valid": false,
+      "valid": true,
       "value": {
         "property": "unsung.strokes",
         "value": [
@@ -133445,7 +133619,7 @@
     {
       "name": "style-v2-strokes-package-outer",
       "schema": "StyleChangeDtoInput",
-      "valid": false,
+      "valid": true,
       "value": {
         "property": "unsung.strokes",
         "value": [
@@ -143250,7 +143424,7 @@
     {
       "name": "style-v2-full-package-layer-1",
       "schema": "FullTemplateDefinitionDtoInput",
-      "valid": false,
+      "valid": true,
       "value": {
         "name": "两态",
         "kind": "line",
@@ -143538,6 +143712,206 @@
                   },
                   "widthPx": 4,
                   "join": "round"
+                }
+              ]
+            },
+            "shadow": {
+              "kind": "set",
+              "value": null
+            },
+            "glow": {
+              "kind": "follow"
+            }
+          },
+          "wipe": {
+            "featherRatio": 0.2,
+            "highlight": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "widthRatio": 0.25,
+              "opacity": 1,
+              "blend": "screen"
+            }
+          },
+          "verticalCenterRatio": 0.85,
+          "horizontalAlignment": "center",
+          "opacity": 1,
+          "scale": 1,
+          "ruby": {
+            "relativeScale": null,
+            "gapPx": null
+          }
+        },
+        "properties": [
+          "unsung.fill",
+          "sung.strokes",
+          "wipe.highlight"
+        ],
+        "effectRecipes": [],
+        "packages": []
+      }
+    },
+    {
+      "name": "style-v2-full-sung-package-layer-1",
+      "schema": "FullTemplateDefinitionDtoInput",
+      "valid": true,
+      "value": {
+        "name": "两态",
+        "kind": "line",
+        "style": {
+          "typography": {
+            "fontFamilyName": null,
+            "fallbackFamilyNames": [],
+            "fontSizePx": 48,
+            "fontWeight": 400,
+            "isBold": false,
+            "isItalic": false,
+            "letterSpacingPx": 0
+          },
+          "unsung": {
+            "fill": {
+              "kind": "solid",
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              }
+            },
+            "strokes": [
+              {
+                "material": {
+                  "kind": "solid",
+                  "color": {
+                    "red": 255,
+                    "green": 240,
+                    "blue": 200,
+                    "alpha": 255
+                  }
+                },
+                "widthPx": 4,
+                "join": "round"
+              },
+              {
+                "material": {
+                  "kind": "gradient",
+                  "gradient": {
+                    "kind": "linear",
+                    "angleDegrees": 90,
+                    "centerX": 0.5,
+                    "centerY": 0.5,
+                    "radiusX": 0.5,
+                    "radiusY": 0.5,
+                    "coordinateSpace": "glyph",
+                    "colorSpace": "oklch",
+                    "huePath": "shorter",
+                    "stops": [
+                      {
+                        "offset": 0,
+                        "color": {
+                          "red": 255,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      },
+                      {
+                        "offset": 1,
+                        "color": {
+                          "red": 0,
+                          "green": 240,
+                          "blue": 200,
+                          "alpha": 255
+                        }
+                      }
+                    ]
+                  }
+                },
+                "widthPx": 9,
+                "join": "miter"
+              }
+            ],
+            "shadow": {
+              "color": {
+                "red": 255,
+                "green": 240,
+                "blue": 200,
+                "alpha": 255
+              },
+              "opacity": 0.6,
+              "angleDegrees": 45,
+              "distancePx": 3,
+              "blurRadiusPx": 2,
+              "spreadPx": 0,
+              "gradient": null
+            },
+            "glow": null
+          },
+          "sung": {
+            "fill": {
+              "kind": "gradient",
+              "gradient": {
+                "kind": "linear",
+                "angleDegrees": 90,
+                "centerX": 0.5,
+                "centerY": 0.5,
+                "radiusX": 0.5,
+                "radiusY": 0.5,
+                "coordinateSpace": "glyph",
+                "colorSpace": "oklch",
+                "huePath": "shorter",
+                "stops": [
+                  {
+                    "offset": 0,
+                    "color": {
+                      "red": 255,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  },
+                  {
+                    "offset": 1,
+                    "color": {
+                      "red": 0,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  }
+                ]
+              }
+            },
+            "strokes": {
+              "kind": "set",
+              "value": [
+                {
+                  "material": {
+                    "kind": "solid",
+                    "color": {
+                      "red": 255,
+                      "green": 240,
+                      "blue": 200,
+                      "alpha": 255
+                    }
+                  },
+                  "widthPx": 4,
+                  "join": "round"
+                },
+                {
+                  "material": {
+                    "kind": "package",
+                    "packageId": "ink",
+                    "revision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "exportId": "brush",
+                    "parametersJson": "{}"
+                  },
+                  "widthPx": 9,
+                  "join": "miter"
                 }
               ]
             },
@@ -172358,5 +172732,5 @@
       }
     }
   ],
-  "contractVersion": "1.73.0"
+  "contractVersion": "1.74.0"
 }

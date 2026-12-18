@@ -53,8 +53,9 @@ public sealed partial class SkiaRenderPipeline
     /// <param name="SlotHasMaterial">该成员的这个部件槽上有材质绑定（填充两态中任一态有即为真）。</param>
     /// <param name="Material">材质绑定；仅 <see cref="ObjectPartKind.Material" /> 有值。</param>
     /// <param name="MaterialProgram">材质程序；仅 <see cref="ObjectPartKind.Material" /> 有值。</param>
+    /// <param name="Range">捕获的描边层（首尾均含），空值按完整部件绘制。</param>
     internal sealed record ObjectPartStep(ImageEffectTarget Member, SceneColorPart Part, int Order, ObjectPartKind Kind, bool? Sung,
-        bool SlotHasMaterial, ObjectMaterialBinding? Material = null, SceneMaterialProgram? MaterialProgram = null);
+        bool SlotHasMaterial, ObjectMaterialBinding? Material = null, SceneMaterialProgram? MaterialProgram = null, StrokeRange? Range = null);
 
     /// <summary>一次图执行：绑定、程序与本次执行的目标框（第 12 条）。</summary>
     internal sealed record ObjectGraphStep(PreparedImageEffectBinding Binding, SceneImageGraphProgram Program, GraphRect TargetBounds);
@@ -246,44 +247,60 @@ public sealed partial class SkiaRenderPipeline
                 int order = partOrder * (plan.TokenTargets.Length + 1) + memberOrder;
                 if (part is SceneColorPart.BaseOuterStroke or SceneColorPart.RubyOuterStroke)
                 {
-                    // 描边材质的区域只是最内层一圈；外圈只在这时单独原样捕获，其余情况由原样描边部件一并画出，层数不变（P3 设计 §6.3）。
-                    if (slot.Length > 0) parts.Add(new(member, part, order, ObjectPartKind.Original, null, false));
+                    // 最外侧连续的普通描边仍一次捕获。无包材质时由完整描边部件直接绘制。
+                    if (slot.Length != 0)
+                    {
+                        int first = slot.Max(m => PreparedMaterialSlots.StrokeIndex(m.Binding.Slot)) + 1;
+                        if (first < StrokeLayers.MaxCount)
+                            parts.Add(new(member, part, order, ObjectPartKind.Original, null, false, Range: new(first, StrokeLayers.MaxCount - 1)));
+                    }
                     continue;
                 }
                 if (slot.Length == 0) { parts.Add(new(member, part, order, ObjectPartKind.Original, null, false)); continue; }
-                // 两侧在层序上相邻：未唱在前、已唱在后；有过渡带时执行器把两侧按 m 合并成一层（P3 设计 §10.2）。
-                // 描边两态绑定同一份材质（含已唱跟随未唱）时照旧是一个材质部件；不同时与填充一样按侧拆开，
-                // 没有材质的一侧原样捕获该态最内层一圈（外圈另由外圈描边部件画出）。
-                bool fill = part is SceneColorPart.BaseFill or SceneColorPart.RubyFill;
-                if (!fill && SharedStrokeMaterial(slot) is { Binding: not null } shared) AddMaterial(shared, null);
-                else { AddSide(false); AddSide(true); }
-
-                void AddSide(bool sung)
+                if (!IsStrokePart(part)) AddPair(PreparedMaterialSlot.UnsungFill, PreparedMaterialSlot.SungFill, null);
+                else
                 {
-                    var side = fill ? sung ? PreparedMaterialSlot.SungFill : PreparedMaterialSlot.UnsungFill
-                        : sung ? PreparedMaterialSlot.SungStroke : PreparedMaterialSlot.UnsungStroke;
-                    // 准备帧保证同一目标同一槽位至多一个绑定；没有绑定的一态原样捕获。
-                    var match = slot.SingleOrDefault(material => material.Binding.Slot == side);
-                    if (match.Binding is null) parts.Add(new(member, part, order, ObjectPartKind.Original, sung, true)); else AddMaterial(match, sung);
+                    // 从外到内，每个有包材质的层独立执行，间隔中的连续普通描边合并捕获。
+                    int last = -1;
+                    foreach (int index in slot.Select(m => PreparedMaterialSlots.StrokeIndex(m.Binding.Slot)).Distinct().OrderDescending())
+                    {
+                        if (last > index) AddOriginal(new(index + 1, last));
+                        AddPair(PreparedMaterialSlots.Stroke(false, index), PreparedMaterialSlots.Stroke(true, index), new(index, index));
+                        last = index - 1;
+                    }
+                    if (last >= 0) AddOriginal(new(0, last));
                 }
-                void AddMaterial((ObjectMaterialBinding Binding, SceneMaterialProgram Program) material, bool? sung)
+
+                void AddOriginal(StrokeRange range) =>
+                    parts.Add(new(member, part, order, ObjectPartKind.Original, null, false, Range: range));
+
+                void AddPair(PreparedMaterialSlot unsungSlot, PreparedMaterialSlot sungSlot, StrokeRange? range)
                 {
-                    // 计划期错误的归属与逐部件执行时相同：推进到最近一个材质部件的属主。
-                    owner.Value = new(material.Binding.Owner, "RenderMaterials", material.Binding.TextTarget);
-                    parts.Add(new(member, part, order, ObjectPartKind.Material, sung, true, material.Binding, material.Program));
+                    var unsung = slot.SingleOrDefault(m => m.Binding.Slot == unsungSlot);
+                    var sung = slot.SingleOrDefault(m => m.Binding.Slot == sungSlot);
+                    if (range.HasValue && unsung.Binding is not null && sung.Binding is not null
+                        && PreparedMaterialSlots.SameMaterial(unsung.Binding.Material, sung.Binding.Material))
+                        AddSide(unsung, null);
+                    else
+                    {
+                        // 两侧必须相邻；扫字过渡带合并时使用同一层的覆盖。
+                        AddSide(unsung, false);
+                        AddSide(sung, true);
+                    }
+
+                    void AddSide((ObjectMaterialBinding Binding, SceneMaterialProgram Program) material, bool? side)
+                    {
+                        if (material.Binding is null)
+                        {
+                            parts.Add(new(member, part, order, ObjectPartKind.Original, side, true, Range: range));
+                            return;
+                        }
+                        owner.Value = new(material.Binding.Owner, "RenderMaterials", material.Binding.TextTarget);
+                        parts.Add(new(member, part, order, ObjectPartKind.Material, side, true, material.Binding, material.Program, range));
+                    }
                 }
             }
         }
-    }
-
-    /// <summary>描边两态绑定同一份材质时取未唱一侧的绑定；只有一侧有材质或两侧材质不同时返回 default。</summary>
-    private static (ObjectMaterialBinding Binding, SceneMaterialProgram Program) SharedStrokeMaterial(
-        (ObjectMaterialBinding Binding, SceneMaterialProgram Program)[] slot)
-    {
-        if (slot.Length != 2) return default;
-        var unsung = slot.Single(material => material.Binding.Slot == PreparedMaterialSlot.UnsungStroke);
-        var sung = slot.Single(material => material.Binding.Slot == PreparedMaterialSlot.SungStroke);
-        return PreparedMaterialSlots.SameMaterial(unsung.Binding.Material, sung.Binding.Material) ? unsung : default;
     }
 
     /// <summary>

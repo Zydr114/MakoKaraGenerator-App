@@ -21,7 +21,8 @@ public static class ScriptSampleBuilder
         var material = (EffectMaterialDefinition)EffectPackageDefinition.Read(configuration.Package).GetExport(configuration.ExportId);
         List<TemplateMaterialSlot> slots = [];
         if (material.Regions.Contains("fill")) { slots.Add(TemplateMaterialSlot.UnsungFill); slots.Add(TemplateMaterialSlot.SungFill); }
-        if (material.Regions.Contains("stroke")) slots.Add(TemplateMaterialSlot.Stroke);
+        if (material.Regions.Contains("stroke"))
+            slots.AddRange(TemplateMaterialSlots.All.Where(TemplateMaterialSlots.IsStroke));
         return [.. slots];
     }
 
@@ -56,8 +57,7 @@ public static class ScriptSampleBuilder
                     new LyricStyleProperty[] { LyricStyleProperty.UnsungFill }),
                 TemplateMaterialSlot.SungFill => (style with { SungFill = new() { Material = material } },
                     new LyricStyleProperty[] { LyricStyleProperty.SungFill }),
-                TemplateMaterialSlot.Stroke => (style with { Stroke = new() { Material = material, WidthPx = 3 } },
-                    new LyricStyleProperty[] { LyricStyleProperty.UnsungStrokes }),
+                _ when TemplateMaterialSlots.IsStroke(slot) => StrokeStyle(style, material, slot),
                 _ => throw new ArgumentOutOfRangeException(nameof(slot)),
             };
         }
@@ -71,5 +71,18 @@ public static class ScriptSampleBuilder
         }
         return StyleTemplate.Create("script-validation", configuration.Name, StyleTemplateKind.Composite,
             style, properties, recipes, [configuration.Package]);
+    }
+
+    private static (LyricStyle Style, LyricStyleProperty[] Properties) StrokeStyle(
+        LyricStyle style, MaterialSpec material, TemplateMaterialSlot slot)
+    {
+        int index = TemplateMaterialSlots.StrokeIndex(slot);
+        StrokeLayers layers = StrokeLayers.From(Enumerable.Range(0, index + 1).Select(layer =>
+            layer == index ? new StrokeSpec { Material = material, WidthPx = 3 }
+                : LyricStyle.Default.Unsung.Strokes.Count > 0 ? LyricStyle.Default.Unsung.Strokes[0] : new StrokeSpec { WidthPx = 2 }));
+        LyricStyle changed = TemplateMaterialSlots.IsSung(slot)
+            ? style with { Sung = style.Sung with { Strokes = Followable.Set(layers) } }
+            : style with { Unsung = style.Unsung with { Strokes = layers } };
+        return (changed, [TemplateMaterialSlots.IsSung(slot) ? LyricStyleProperty.SungStrokes : LyricStyleProperty.UnsungStrokes]);
     }
 }

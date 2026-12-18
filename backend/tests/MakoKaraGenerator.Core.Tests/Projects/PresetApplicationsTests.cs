@@ -125,6 +125,52 @@ public sealed class PresetApplicationsTests
     }
 
     [Fact]
+    public void 逐层材质定位区分预设继承跟随和显式已唱覆盖()
+    {
+        var package = MixedEffectPackageFixture.Contents();
+        var ink = new StrokeSpec { Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink") };
+        var plain = StrokeSpec.Create(RgbaColor.Black, 2);
+        var style = LyricStyle.Default with { Unsung = LyricStyle.Default.Unsung with { Strokes = [plain, ink, plain, ink] } };
+        var preset = StyleTemplate.Create("layered", "描边", StyleTemplateKind.Composite, style,
+            [LyricStyleProperty.UnsungStrokes], packages: [package]);
+        var project = Apply(Source(), preset, new(ProjectEffectBindingKind.Project));
+        var program = project.LyricPresentation.Programs[0];
+        var clip = program.Clips[0] with { StyleOverride = new()
+        {
+            Sung = new() { Strokes = OptionalValue.Set(Followable.Set<StrokeLayers>([ink, plain, ink])) },
+        } };
+        project = project with { LyricPresentation = project.LyricPresentation with { Programs = [program with { Clips = [clip] }] } };
+        var catalog = SourceMaterialCatalog.Collect(project);
+        var resolver = new PresetStyleResolver(project.StyleOverride, project.Lyrics, project.PresetApplications, project.LyricPresentation);
+        var inherited = resolver.ResolveLyrics("l1", "t1");
+        const LyricStyleProperty unsung = LyricStyleProperty.UnsungStrokes, sung = LyricStyleProperty.SungStrokes;
+        var outer = inherited.MaterialReference(unsung, 3)!;
+        Assert.Equal($"presetApplications.{Assert.Single(project.PresetApplications.Items).Id}.snapshot.style.unsung.strokes.3.material", outer.Path);
+        Assert.Contains(outer, catalog);
+        Assert.Equal(outer, inherited.MaterialReference(sung, 3));
+        Assert.Null(inherited.MaterialReference(unsung));
+        Assert.Null(inherited.MaterialReference(sung, 2));
+
+        var explicitStyle = resolver.ResolveLyrics("l1", "t1", clipId: "clip");
+        Assert.Equal(outer, explicitStyle.MaterialReference(unsung, 3));
+        Assert.Null(explicitStyle.MaterialReference(sung, 3));
+        Assert.Null(explicitStyle.MaterialReference(sung, 1));
+        Assert.NotNull(explicitStyle.MaterialReference(sung));
+        Assert.Equal(explicitStyle.MaterialReference(sung), explicitStyle.MaterialReference(sung, 0));
+        var third = explicitStyle.MaterialReference(sung, 2)!;
+        Assert.Equal($"lyricPresentation.programs.{program.Id}.clips.clip.styleOverride.sung.strokes.2.material", third.Path);
+        Assert.Contains(third, catalog);
+        Assert.True(SourceMaterialCatalog.IsSung(third));
+        Assert.Throws<ArgumentOutOfRangeException>(() => inherited.MaterialReference(unsung, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => inherited.MaterialReference(sung, StrokeLayers.MaxCount));
+        Assert.Throws<ArgumentOutOfRangeException>(() => inherited.MaterialReference(LyricStyleProperty.SungFill, 1));
+
+        var scene = resolver.ResolveLineAppearance(explicitStyle.Style, "cue.appearance.custom", "l1");
+        Assert.Equal("cue.appearance.custom.pending.strokes.3.material", scene.MaterialReference(unsung, 3)!.Path);
+        Assert.Equal("cue.appearance.custom.elapsed.strokes.2.material", scene.MaterialReference(sung, 2)!.Path);
+    }
+
+    [Fact]
     public void 工程节点片段非法覆写分别报告源位置()
     {
         var project = Source();

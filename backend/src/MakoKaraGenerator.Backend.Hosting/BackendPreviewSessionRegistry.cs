@@ -8,6 +8,7 @@ using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering;
+using MakoKaraGenerator.Runtime.Hosting.Authoring;
 
 namespace MakoKaraGenerator.Backend.Hosting;
 
@@ -686,7 +687,7 @@ public sealed class BackendPreviewSessionRegistry : IAsyncDisposable
                 || source.TemplateSample is null
                 || source.TemplateSample.SampleId is not (TemplatePreviewLimits.SingleLineSampleId or TemplatePreviewLimits.MultiLineSampleId)
                 || string.IsNullOrWhiteSpace(source.TemplateSample.TargetKey)
-                || source.TemplateSample.MaterialSlot is not (null or "unsungFill" or "sungFill" or "stroke")))
+                || !ValidTemplateMaterialSlot(source.TemplateSample.MaterialSlot)))
             || (source.Kind != "authorDraft" && source.AuthorSourceRevision is not null)
             || (source.Kind is not ("authorDraft" or "template") && source.TemplateSample is not null)
             || size is null || size.Width <= 0 || size.Height <= 0 || size.Width > _options.Limits.MaxWidth
@@ -728,6 +729,8 @@ public sealed class BackendPreviewSessionRegistry : IAsyncDisposable
         }
         return null;
     }
+
+    private static bool ValidTemplateMaterialSlot(string? value) => value is null || TemplateMaterialSlots.TryParse(value, out _);
 
     private string NextGeneration() => checked(++_nextGeneration).ToString(CultureInfo.InvariantCulture);
     private static bool TryNumber(string? value, out long result)

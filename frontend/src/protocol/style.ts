@@ -158,7 +158,7 @@ export interface StyleStroke<M = StyleMaterial> {
   join: 'miter' | 'round' | 'bevel';
 }
 
-/** 一侧最多 4 层描边，第 0 层是最内层；包材质只会出现在第 0 层，写入时必须引用工程内的固定包。 */
+/** 一侧最多 4 层描边，第 0 层是最内层；任一层都可引用工程内的固定包材质。 */
 export const MAX_STROKE_LAYERS = 4;
 
 export interface StyleShadow {

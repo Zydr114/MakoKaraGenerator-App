@@ -7,7 +7,8 @@ namespace MakoKaraGenerator.Application.Editing;
 
 public static partial class ProjectStyleEditUseCase
 {
-    private static ProjectStyleEditError? ValidateChange(Project project, StyleEditChange change)
+    private static ProjectStyleEditError? ValidateChange(Project project, StyleEditChange change,
+        Dictionary<(string PackageId, string Revision), EffectPackageDefinition> definitions)
     {
         LyricStyleProperty? expected = change switch
         {
@@ -56,29 +57,35 @@ public static partial class ProjectStyleEditUseCase
             _ => true,
         };
         if (!valid) return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property);
+        string? materialPath = null;
         try
         {
-            MaterialSpec? material = change switch
-            {
-                StyleEditChange.Fill fill => fill.Value,
-                StyleEditChange.UnsungStrokes strokes => strokes.Value.Innermost?.Material,
-                StyleEditChange.SungStrokes strokes => strokes.Value.Value?.Innermost?.Material,
-                _ => null,
-            };
-            if (material is MaterialSpec.PackageMaterial package)
-            {
-                var contents = project.Effects.Packages.FirstOrDefault(item =>
-                    item.PackageId == package.PackageId && item.Revision == package.Revision);
-                if (contents is null) return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property, Detail: "工程未注册该包修订。");
-                string region = change is StyleEditChange.Fill ? "fill" : "stroke";
-                SourceMaterialCatalog.Validate(new(change.Property.ToString(), region, package), EffectPackageDefinition.Read(contents));
-            }
             var overlay = SetValue(LyricStyleOverride.Empty, change);
-            if (!LyricStyleResolver.Resolve(LyricStyle.Default, lineOverride: overlay).Style.IsValid)
-                return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property);
+            var style = LyricStyleResolver.Resolve(LyricStyle.Default, lineOverride: overlay).Style;
+            if (!style.IsValid) return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property);
+            if (change is not (StyleEditChange.Fill or StyleEditChange.UnsungStrokes or StyleEditChange.SungStrokes)) return null;
+
+            // 仅检查本次写入的材质。相同修订只读一次，各层的导出、区域和参数仍分别验证。
+            foreach (var reference in SourceMaterialCatalog.Collect(style, "styleOverride"))
+            {
+                materialPath = reference.Path;
+                var key = (reference.Material.PackageId, reference.Material.Revision);
+                if (!definitions.TryGetValue(key, out var definition))
+                {
+                    var contents = project.Effects.Packages.FirstOrDefault(item =>
+                        item.PackageId == key.PackageId && item.Revision == key.Revision);
+                    if (contents is null)
+                        return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property, Detail: $"{materialPath} 工程未注册该包修订。");
+                    definitions.Add(key, definition = EffectPackageDefinition.Read(contents));
+                }
+                SourceMaterialCatalog.Validate(reference, definition);
+            }
         }
         catch (Exception error) when (error is ArgumentException or EffectPackageException)
-        { return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property, Detail: error.Message); }
+        {
+            return new(ProjectStyleEditErrorCode.InvalidValue, Property: change.Property,
+                Detail: materialPath is null ? error.Message : $"{materialPath} {error.Message}");
+        }
         return null;
     }
 

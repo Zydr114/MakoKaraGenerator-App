@@ -1,4 +1,5 @@
 using MakoKaraGenerator.Core.Commands;
+using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Diagnostics;
@@ -77,8 +78,11 @@ public static partial class ProjectStyleEditUseCase
         if (ValidateProperties(targets[0].Kind, properties) is { } propertyError)
             return Reject(source, propertyError);
         if (changes is not null)
+        {
+            Dictionary<(string PackageId, string Revision), EffectPackageDefinition> definitions = [];
             foreach (var change in changes)
-                if (ValidateChange(source, change) is { } valueError) return Reject(source, valueError);
+                if (ValidateChange(source, change, definitions) is { } valueError) return Reject(source, valueError);
+        }
         Project candidate = source; List<StyleEditTarget> changedTargets = [];
         foreach (StyleEditTarget target in targets)
         {

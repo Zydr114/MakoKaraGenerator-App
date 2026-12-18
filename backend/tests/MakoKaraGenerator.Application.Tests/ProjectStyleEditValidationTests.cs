@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using MakoKaraGenerator.Application.Editing;
 using MakoKaraGenerator.Core.Commands;
+using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.StyleExpressions;
@@ -168,6 +169,73 @@ public sealed class ProjectStyleEditValidationTests
         Assert.True(result.Accepted); Assert.True(result.Changed);
         var own = Own(result.Project, Target(StyleEditTargetKind.Token));
         Assert.Empty(TokenStyleSupport.UnsupportedSet(own));
+    }
+
+    [Fact]
+    public void 两态多层描边独立参数可整体撤销重做并恢复跟随()
+    {
+        var package = MixedEffectPackageFixture.Contents();
+        var source = Workspace().Project with { Effects = new([package]) };
+        var workspace = ProjectWorkspace.Adopt(source);
+        var target = Target(StyleEditTargetKind.Token);
+        StrokeSpec Ink(string parameters) => new() { Material = new MaterialSpec.PackageMaterial(
+            package.PackageId, package.Revision, "ink", EffectParameterOverrides.Parse(parameters)) };
+        var a = Ink("""{"amount":0.25}""");
+        var b = Ink("""{"amount":0.75}""");
+        var plain = StrokeSpec.Create(RgbaColor.White, 1);
+        StrokeLayers unsung = [a, plain, b, a], sung = [plain, b, a];
+        var result = Commit(workspace, target, new StyleEditChange.UnsungStrokes(unsung),
+            new StyleEditChange.SungStrokes(Followable.Set(sung)));
+        Assert.True(result.Accepted, result.Error?.Detail);
+        Assert.Equal(unsung, Resolve(result.Project, target).Unsung.Strokes);
+        Assert.Equal(sung, Resolve(result.Project, target).Sung.Strokes.Value);
+        Assert.Same(source, workspace.Undo());
+        Assert.Same(result.Project, workspace.Redo());
+        var follow = Commit(workspace, target, new StyleEditChange.SungStrokes(Followable.Follow<StrokeLayers>()));
+        Assert.True(follow.Accepted, follow.Error?.Detail);
+        Assert.Equal(unsung, Resolve(follow.Project, target).ResolveSung().Strokes);
+        Assert.Equal(3, SourceMaterialCatalog.Collect(follow.Project).Length);
+    }
+
+    [Theory]
+    [InlineData(false, "missing")]
+    [InlineData(true, "missing")]
+    [InlineData(false, "parameters")]
+    [InlineData(true, "parameters")]
+    [InlineData(false, "region")]
+    [InlineData(true, "export")]
+    public void 外层包材质无效时整批拒绝并指出真实层号(bool sung, string fault)
+    {
+        var package = MixedEffectPackageFixture.Contents(manifestChange: manifest =>
+        {
+            if (fault == "region")
+                manifest["exports"]!.AsArray().Single(e => e!["kind"]!.GetValue<string>() == "material")!["regions"] =
+                    new System.Text.Json.Nodes.JsonArray("fill");
+        });
+        var source = Workspace().Project with { Effects = new([package]) };
+        var workspace = ProjectWorkspace.Adopt(source);
+        var plain = StrokeSpec.Create(RgbaColor.White, 1);
+        var ink = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink");
+        var invalid = fault switch
+        {
+            "missing" => Package(),
+            "parameters" => new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "ink",
+                EffectParameterOverrides.Parse("""{"amount":"invalid"}""")),
+            "export" => new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "tint"),
+            _ => ink,
+        };
+        StrokeLayers layers = [plain, fault == "region" ? plain : new() { Material = ink }, plain, new() { Material = invalid }];
+        StyleEditChange change = sung ? new StyleEditChange.SungStrokes(Followable.Set(layers)) : new StyleEditChange.UnsungStrokes(layers);
+        int observed = 0;
+        var prepared = ProjectStyleEditUseCase.PreparePatch(workspace, [Target(StyleEditTargetKind.Line)],
+            [new StyleEditChange.Fill(false, ink), change], (_, _) => observed++);
+        Assert.False(prepared.Result.Accepted);
+        Assert.Equal(ProjectStyleEditErrorCode.InvalidValue, prepared.Result.Error!.Code);
+        Assert.Equal(change.Property, prepared.Result.Error.Property);
+        Assert.Contains(sung ? ".sung.strokes.3.material" : ".unsung.strokes.3.material", prepared.Result.Error.Detail);
+        Assert.Equal(0, observed);
+        Assert.Same(source, workspace.Project);
+        Assert.Equal(0, workspace.History.UndoCount);
     }
 
     [Theory]

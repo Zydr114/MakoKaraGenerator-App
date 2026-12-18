@@ -48,7 +48,8 @@ public sealed class WorkerValidationIntegrationTests(ITestOutputHelper output)
         Assert.False(Directory.Exists(temp.FilePath("unused-cache")), "Static validation unexpectedly created script artifacts.");
         var recreated = await executor.ExecuteAsync(snapshot, 1);
         Assert.True(recreated.Succeeded); Assert.Equal(1, recreated.OpaqueFrames); Assert.Equal(1, recreated.TransparentFrames);
-        if (width == 1920) Assert.True((long)width * height * 4 > WorkerProtocol.MaxPayloadBytes);
+        if (width == 1920) Assert.True((long)width * height * 4 <= WorkerValidationContract.MaximumRawFrameBytes
+            && WorkerValidationContract.MaximumRawFrameBytes < WorkerProtocol.MaxPayloadBytes);
         output.WriteLine($"Real Worker {width}x{height}, plan3 each output, matching runtime report; recreated plan1 each output.");
     }
 

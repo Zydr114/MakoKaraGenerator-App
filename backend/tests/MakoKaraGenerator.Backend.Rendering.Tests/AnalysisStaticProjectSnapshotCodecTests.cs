@@ -151,10 +151,10 @@ public sealed class AnalysisStaticProjectSnapshotCodecTests
     [Fact]
     public void 分别合法的最大分析与歌词组合超过总值预算时不得只把分析算一个值()
     {
-        AudioAnalysisRevision data = FullAnalysis();
+        AudioAnalysisRevision data = LargeAnalysis();
         ProjectSnapshot analyzed = Source() with { AudioAnalysis = ProjectAudioAnalysis.Available(data) };
         byte[] analysisWire = Encode(analyzed);
-        Assert.Equal(BoundedAudioAnalysisCodec.MaximumPoints, StaticProjectSnapshotCodec.Decode(analysisWire).AudioAnalysis!.Data!.Points.Length);
+        Assert.Equal(15_000, StaticProjectSnapshotCodec.Decode(analysisWire).AudioAnalysis!.Data!.Points.Length);
         LyricToken[] tokens = [.. Enumerable.Range(0, 19_000).Select(index => LyricToken.Create("t" + index, "A"))];
         LyricLine line = LyricLine.Create("line", new string('A', tokens.Length), tokens: tokens);
         ProjectSnapshot lyrics = analyzed with { AudioAnalysis = null, Lyrics = LyricsDocument.Create([line]) };
@@ -191,7 +191,7 @@ public sealed class AnalysisStaticProjectSnapshotCodecTests
     [Fact]
     public void 实际封包终验按converter真实字段守住同一总值边界()
     {
-        ProjectSnapshot analyzed = Source() with { AudioAnalysis = ProjectAudioAnalysis.Available(FullAnalysis()) };
+        ProjectSnapshot analyzed = Source() with { AudioAnalysis = ProjectAudioAnalysis.Available(LargeAnalysis()) };
         int CountWire(byte[] bytes)
         {
             using JsonDocument document = JsonDocument.Parse(bytes);
@@ -235,8 +235,8 @@ public sealed class AnalysisStaticProjectSnapshotCodecTests
             [new(0, .12345678901234567, .4, null, 0), new(20_000, .3, .2, .75, .8)])),
     };
 
-    private static AudioAnalysisRevision FullAnalysis() => new(Hash, new string('b', 64), BoundedAudioAnalysisCodec.MaximumSamples,
-        Enumerable.Range(0, BoundedAudioAnalysisCodec.MaximumPoints).Select(index => new AudioAnalysisPoint(index * 20_000L, 0, 0, null, 0)));
+    private static AudioAnalysisRevision LargeAnalysis() => new(Hash, new string('b', 64), 14_400_000,
+        Enumerable.Range(0, 15_000).Select(index => new AudioAnalysisPoint(index * 20_000L, 0, 0, null, 0)));
 
     private static ProjectSnapshot Source(string state = "available") => ProjectSnapshot.FromProject(Project.Create("analysis", audioPath: "/not-read/source.wav")
         with { AudioMedia = new(Hash, 4096, "source.wav"), AudioAnalysis = Analysis(state) });

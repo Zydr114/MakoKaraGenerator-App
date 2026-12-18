@@ -12,10 +12,10 @@ public static class WorkerProtocol
     public const string Version = "worker-1";
 
     /// <summary>单条消息（JSON 及长度前缀）的最大字节数。</summary>
-    public const int MaxMessageBytes = 8 * 1024 * 1024;
+    public const int MaxMessageBytes = 32 * 1024 * 1024;
 
     /// <summary>单条输入的保守上限，避免 JSON base64 放大后越过消息上限。</summary>
-    public const int MaxPayloadBytes = 4 * 1024 * 1024;
+    public const int MaxPayloadBytes = 16 * 1024 * 1024;
 
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {

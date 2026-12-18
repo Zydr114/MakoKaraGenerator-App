@@ -250,8 +250,8 @@ def generate(metadata):
         "version": {"type": "integer", "const": 1}, "algorithm": {"type": "string", "const": "bass-pulse-rbj-v1"},
         "sampleRate": {"type": "integer", "const": 48000}, "hopSamples": {"type": "integer", "const": 960},
         "originUs": {"type": "integer", "const": 0}, "sourceHash": {"type": "string"}, "pcmHash": {"type": "string"},
-        "sampleCount": {"type": "integer", "minimum": 1, "maximum": 14400000}, "durationUs": {"type": "integer", "minimum": 1, "maximum": 300000000},
-        "revision": {"type": "string"}, "points": {"type": "array", "maxItems": 15000, "items": ref("AudioAnalysisPoint")},
+        "sampleCount": {"type": "integer", "minimum": 1, "maximum": 43200000}, "durationUs": {"type": "integer", "minimum": 1, "maximum": 900000000},
+        "revision": {"type": "string"}, "points": {"type": "array", "maxItems": 45000, "items": ref("AudioAnalysisPoint")},
     }, strict=True)
     schemas["AudioAnalysisCanonical"]["description"] = "原Core AudioAnalysisJson字节；整数是number，beatPhase可显式null。网格、浮点、revision与canonical字节约束另见行为§12.3，不能仅凭schema判定完整性。"
     for name in ("BackendErrorResponse", "BackendEventResponse", "ClientEventsResponse"):

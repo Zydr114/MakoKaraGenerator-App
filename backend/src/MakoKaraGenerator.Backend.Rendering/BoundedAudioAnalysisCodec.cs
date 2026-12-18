@@ -10,11 +10,11 @@ namespace MakoKaraGenerator.Backend.Rendering;
 public static class BoundedAudioAnalysisCodec
 {
     /// <summary>完整规范分析字节上限；快照还须满足包含所有源字段的总预算。</summary>
-    public const int MaximumBytes = 4 * 1024 * 1024;
+    public const int MaximumBytes = 16 * 1024 * 1024;
     /// <summary>原48kHz分析的完整采样数上限。</summary>
-    public const long MaximumSamples = 14_400_000;
+    public const long MaximumSamples = 43_200_000;
     /// <summary>原960样本hop的完整点数上限。</summary>
-    public const int MaximumPoints = 15_000;
+    public const int MaximumPoints = 45_000;
 
     /// <summary>先检查完整数据预算，再编码原规范字节并核内容摘要。</summary>
     /// <param name="analysis">原领域完整成功修订。</param>

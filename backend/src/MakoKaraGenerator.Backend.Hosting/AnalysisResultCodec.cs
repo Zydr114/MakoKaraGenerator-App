@@ -12,7 +12,7 @@ public static class AnalysisResultCodec
     public const long MaximumSamples = BoundedAudioAnalysisCodec.MaximumSamples;
     public const int MaximumPoints = BoundedAudioAnalysisCodec.MaximumPoints;
     public const long MaximumAudioBytes = BackendAudioInputProfiles.MaximumAudioBytes;
-    public const long MaximumSourceDurationUs = 300_000_000;
+    public const long MaximumSourceDurationUs = 900_000_000;
 
     public static AudioAnalysisRevision Decode(ReadOnlyMemory<byte> bytes, string sourceSha256)
     {

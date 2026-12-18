@@ -108,6 +108,11 @@ export function errorText(error: unknown): string {
 const ANALYSIS_FAILURE_TEXT: Record<string, string> = {
   WorkerAnalysisTimedOut: '分析超时。',
   WorkerAnalysisProfileMismatch: '后端的分析组件版本不匹配，暂时不能分析。',
+  WorkerAnalysisBudgetExceeded: '音频超过当前分析支持的15分钟或分析结果预算，请缩短音频后重试。',
+  WorkerAnalysisResultInvalid: '音频分析结果无效，请重试。',
+  WorkerAnalysisSourceMismatch: '音频在分析期间发生变化，请重新选择音频。',
+  WorkerAnalysisInputRejected: '音频格式或编码参数不受分析支持。',
+  AudioAnalysisFailed: '音频内容无法完成分析，请检查文件后重试。',
 };
 
 /** 时间命令的 DomainValidationFailed 有更具体的含义。 */

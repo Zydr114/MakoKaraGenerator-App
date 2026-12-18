@@ -35,7 +35,7 @@ public sealed class WorkerAnalysisContractTests
                 new AudioAnalysisPoint((long)index * 20000, 2.2250738585072014E-308, .9999999999999999, .12345678901234567, .9999999999999999)));
         byte[] bytes = AudioAnalysisJson.Encode(data);
         Assert.True(bytes.Length < WorkerProtocol.MaxPayloadBytes);
-        Assert.Equal(15000, AnalysisResultCodec.Decode(bytes, new('a', 64)).Points.Length);
+        Assert.Equal(45000, AnalysisResultCodec.Decode(bytes, new('a', 64)).Points.Length);
         var decoding = new WorkerMessage(WorkerAnalysisContract.ProgressKind, "task", progressSequence: 1,
             analysisProgress: new("decoding", "48625", TimeUs: "1013020"));
         Assert.Equal(2, WorkerAnalysisContract.ValidateProgress(decoding, 0, 0, -1));

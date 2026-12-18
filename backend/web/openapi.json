@@ -11286,19 +11286,19 @@
           "sampleCount": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 14400000
+            "maximum": 43200000
           },
           "durationUs": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 300000000
+            "maximum": 900000000
           },
           "revision": {
             "type": "string"
           },
           "points": {
             "type": "array",
-            "maxItems": 15000,
+            "maxItems": 45000,
             "items": {
               "$ref": "#/components/schemas/AudioAnalysisPoint"
             }

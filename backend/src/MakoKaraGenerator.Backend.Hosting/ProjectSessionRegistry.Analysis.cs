@@ -79,7 +79,7 @@ public sealed partial class ProjectSessionRegistry
                 return Reject<JobResponse>(BackendErrorCode.TaskUnavailable, "当前部署没有此固定音频格式的分析能力。");
             if (audio.SourceSampleCount is { } samples
                 && (Int128)samples * 1_000_000 > (Int128)AnalysisResultCodec.MaximumSourceDurationUs * audio.SampleRate)
-                return Reject<JobResponse>(BackendErrorCode.ResourceTooLarge, "源音频超过300秒分析边界。");
+                return Reject<JobResponse>(BackendErrorCode.ResourceTooLarge, "源音频超过15分钟分析边界。");
             BackendAudioAnalysisGrant grant = new(asset.StoragePath, asset.Size, asset.Sha256, audio.AudioProfile);
             _analysisExecutor!.ValidateInput(grant);
             PruneAnalysisResults(); disk = _analysisResults!.TryReserve();

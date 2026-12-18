@@ -35,7 +35,7 @@ public static class StaticProjectSnapshotCodec
     public const string PresetsProfile = BackendSnapshotProfiles.StaticLyricsScenePresets;
 
     /// <summary>单份输入的固定字节上限。</summary>
-    public const int MaximumBytes = 4 * 1024 * 1024;
+    public const int MaximumBytes = 16 * 1024 * 1024;
 
     /// <summary>源对象/集合元素总数上限，在序列化和领域验证之前检查。</summary>
     public const int MaximumSourceValues = 200_000;

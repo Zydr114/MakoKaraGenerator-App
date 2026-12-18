@@ -17,11 +17,11 @@ public static class WorkerAnalysisContract
     public const string CapabilitiesResultKind = "task-audio-analysis-capabilities-result-v1";
     public const int HeaderBytes = 32;
     public const int MaximumMetadataBytes = 32 * 1024;
-    public const int MaximumResultBytes = 4 * 1024 * 1024;
+    public const int MaximumResultBytes = 16 * 1024 * 1024;
     public const long MaximumAudioBytes = BackendAudioInputProfiles.MaximumAudioBytes;
-    public const long MaximumSourceDurationUs = 300_000_000;
-    public const long MaximumSamples = 14_400_000;
-    public const int MaximumPoints = 15_000;
+    public const long MaximumSourceDurationUs = 900_000_000;
+    public const long MaximumSamples = 43_200_000;
+    public const int MaximumPoints = 45_000;
     public const long ProgressSampleStep = 4800;
     public const long MaximumProgressSequence = MaximumSamples / ProgressSampleStep + 16;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)

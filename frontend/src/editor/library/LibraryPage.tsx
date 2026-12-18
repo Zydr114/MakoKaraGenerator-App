@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EffectPackageInspectResponse, FullTemplateDefinition, ScriptConfigurationSummary, TemplateKind, TemplateLibraryId, TemplateMaterialSlot, TemplateSummary } from '../../protocol';
-import { definitionIssues, issueWhereText, shortRevision, staticDefinition } from '../model/full-template';
+import { availableMaterialSlots, definitionIssues, issueWhereText, shortRevision, staticDefinition } from '../model/full-template';
 import { resolveChoice, resolvePreviewStreamApi, usesGpuStream } from '../model/render-device';
 import { changeKind, definitionProblem, groupAllowed, groupIncluded, groupSwatch, groupValueText, KIND_LIMIT_TEXT, propertySummary, TEMPLATE_GROUPS } from '../model/template-groups';
 import { Button, IconButton } from '../ui/Button';
@@ -510,8 +510,14 @@ function TemplateDetail(props: {
   const [tab, setTab] = useState<DetailTab>('appearance');
   const [slot, setSlot] = useState<TemplateMaterialSlot>('unsungFill');
   const workshop = props.workshop;
+  const sourceDefinition = state.draft?.definition ?? state.detail?.definition ?? null;
+  const supportedSlots = sourceDefinition ? availableMaterialSlots(sourceDefinition.style) : ['unsungFill' as const];
+  const activeSlot = supportedSlots.includes(slot) ? slot : supportedSlots[0]!;
   // 材质页签选中的部位是试样画布的材质焦点；别的页签不指定。
-  useEffect(() => workshop?.setMaterialSlot(tab === 'material' ? slot : undefined), [workshop, tab, slot]);
+  useEffect(() => {
+    if (slot !== activeSlot) setSlot(activeSlot);
+    workshop?.setMaterialSlot(tab === 'material' ? activeSlot : undefined);
+  }, [workshop, tab, slot, activeSlot]);
   const selection = state.selection;
   if (!selection) return <Note className="insp-empty">从左侧选择一个模板查看。</Note>;
   if (state.detailLoading) return <ProgressBar label="正在读取模板" className="pane-progress" />;
@@ -636,7 +642,7 @@ function TemplateDetail(props: {
             draft={draft}
             catalog={state.catalog}
             issues={issues}
-            slot={slot}
+              slot={activeSlot}
             onSlot={setSlot}
             onOpenAppearance={() => setTab('appearance')}
             disabled={state.busy}

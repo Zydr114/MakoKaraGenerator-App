@@ -191,7 +191,7 @@ export function SampleView(props: { workshop: TemplateWorkshop; blocked?: string
             size="sm"
             className="sample-slot"
             value={state.materialSlot ?? ''}
-            options={slots.map((s) => ({ value: s.slot, label: SLOT_LABEL[s.slot] }))}
+            options={slots.filter((s) => s.present).map((s) => ({ value: s.slot, label: SLOT_LABEL[s.slot] }))}
             onChange={(slot) => slot && workshop.setMaterialSlot(slot)}
             disabled={idle}
           />

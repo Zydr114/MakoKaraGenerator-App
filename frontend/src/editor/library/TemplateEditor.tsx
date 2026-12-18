@@ -2,7 +2,7 @@
 // 每次提交给 onChange 一份完整的新定义，由样式库状态记成草稿的一步历史。
 // 用了效果包材质的部位只写一行链接，在“材质”页签编辑（W7 设计 §2.3）。
 // 两态（合同 1.50.0）：未唱、已唱各有填充、描边、阴影、辉光，已唱的描边、阴影、辉光可跟随未唱；擦除的羽化与高亮两态共享。
-// 外观按状态分组（2026-11-13 用户选定）：未唱、已唱各一组；描边是由内到外的层列表，最多 4 层，效果包材质只能在最内层。
+// 外观按状态分组（2026-11-13 用户选定）：未唱、已唱各一组；描边是由内到外的层列表，最多 4 层。
 
 import type { MakoClient } from '../../client';
 import { ExpressionColorField, ExpressionFieldsProvider, ExpressionStopsField } from './ExpressionFields';
@@ -41,7 +41,6 @@ import {
   materialCss,
   materialText,
   moveStrokeLayer,
-  PACKAGE_INNER_TEXT,
   removeStrokeLayer,
   setGroupIncluded,
   setTemplateEffect,
@@ -311,12 +310,12 @@ function rowFields(
     case 'sung':
       return materialRow('已唱颜色', 'sungFill', style.sung.fill, (fill) => setStyle({ sung: { ...style.sung, fill } }), onOpenMaterial, disabled);
     case 'stroke':
-      return strokeRow('未唱描边', style.unsung.strokes, (strokes) => strokes !== 'follow' && setStyle({ unsung: { ...style.unsung, strokes } }), { onOpenMaterial: () => onOpenMaterial('stroke') }, disabled);
+      return strokeRow('未唱描边', style.unsung.strokes, (strokes) => strokes !== 'follow' && setStyle({ unsung: { ...style.unsung, strokes } }), { onOpenMaterial: (i) => onOpenMaterial(strokeMaterialSlot(false, i)) }, disabled);
     case 'sungStroke': {
       const value = style.sung.strokes.kind === 'follow' ? 'follow' : style.sung.strokes.value;
       const write = (strokes: StyleStroke<FullTemplateMaterial>[] | 'follow') =>
         setStyle({ sung: { ...style.sung, strokes: strokes === 'follow' ? { kind: 'follow' } : { kind: 'set', value: strokes } } });
-      return strokeRow('已唱描边', value, write, { followFrom: style.unsung.strokes }, disabled);
+      return strokeRow('已唱描边', value, write, { followFrom: style.unsung.strokes, onOpenMaterial: (i) => onOpenMaterial(strokeMaterialSlot(true, i)) }, disabled);
     }
     case 'shadow':
     case 'sungShadow':
@@ -422,7 +421,7 @@ function strokeRow(
   label: string,
   strokes: StyleStroke<FullTemplateMaterial>[] | 'follow',
   onChange: (strokes: StyleStroke<FullTemplateMaterial>[] | 'follow') => void,
-  options: { followFrom?: StyleStroke<FullTemplateMaterial>[]; onOpenMaterial?: () => void },
+  options: { followFrom?: StyleStroke<FullTemplateMaterial>[]; onOpenMaterial?: (index: number) => void },
   disabled: boolean,
 ): { ctl: ReactNode; sub?: ReactNode } {
   const sung = options.followFrom !== undefined;
@@ -454,18 +453,16 @@ function strokeRow(
 
 /**
  * 描边层列表：每层一块，上面一行是材质（类型与颜色，包材质只写链接），下面是宽度、转角与移动、删除，渐变参数再往下。
- * 包材质只能在最内层，移动会把它换到外圈时按钮停用并写明原因。onOpenMaterial 省略时（已唱描边没有工坊槽）包材质只显示。
  */
 export function StrokeLayerList(props: {
   label: string;
   layers: StyleStroke<FullTemplateMaterial>[];
   onChange: (layers: StyleStroke<FullTemplateMaterial>[]) => void;
-  onOpenMaterial: (() => void) | undefined;
+  onOpenMaterial: ((index: number) => void) | undefined;
   disabled: boolean;
 }) {
   const { label, layers, disabled } = props;
   const set = (i: number, layer: StyleStroke<FullTemplateMaterial>) => props.onChange(layers.map((l, j) => (j === i ? layer : l)));
-  const packageInner = layers.length > 1 && layers[0]!.material.kind === 'package';
   return (
     <div className="stroke-layers" role="group" aria-label={`${label}各层`}>
       {layers.map((layer, i) => {
@@ -476,7 +473,7 @@ export function StrokeLayerList(props: {
             <div className="stroke-layer-head">
               <span className="sub-lbl">第 {i + 1} 层</span>
               {material.kind === 'package' ? (
-                <PackageMaterialLink material={material} {...(props.onOpenMaterial ? { onOpen: props.onOpenMaterial } : {})} />
+                <PackageMaterialLink material={material} {...(props.onOpenMaterial ? { onOpen: () => props.onOpenMaterial!(i) } : {})} />
               ) : (
                 <>
                   <Select
@@ -512,9 +509,13 @@ export function StrokeLayerList(props: {
         </Button>
         <span className="faint small">从内到外排列，最多 {MAX_STROKE_LAYERS} 层</span>
       </div>
-      {packageInner && <Note>{PACKAGE_INNER_TEXT}外圈只能用纯色或渐变。</Note>}
     </div>
   );
+}
+
+function strokeMaterialSlot(sung: boolean, index: number): TemplateMaterialSlot {
+  const suffix = index === 0 ? '' : String(index + 1);
+  return `${sung ? 'sungStroke' : 'stroke'}${suffix}` as TemplateMaterialSlot;
 }
 
 const EFFECT_TEXT: Record<'shadow' | 'glow' | 'highlight', { name: string; off: string; on: string; initial: StyleShadow | StyleGlow | StyleWipeHighlight }> = {

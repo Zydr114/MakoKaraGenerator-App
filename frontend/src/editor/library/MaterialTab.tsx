@@ -14,6 +14,7 @@ import {
   packageMaterial,
   shortRevision,
   SLOT_LABEL,
+  availableMaterialSlots,
   slotMaterial,
   withSlotMaterial,
   type DefinitionIssue,
@@ -31,7 +32,10 @@ import { StaticMaterialValue } from './TemplateEditor';
 import type { ComponentLibraryStore } from './component-library-store';
 import { ComponentPicker } from './ComponentPicker';
 
-const SLOT_GROUP: Record<TemplateMaterialSlot, TemplateGroupId> = { unsungFill: 'unsung', sungFill: 'sung', stroke: 'stroke' };
+const SLOT_GROUP: Record<TemplateMaterialSlot, TemplateGroupId> = {
+  unsungFill: 'unsung', sungFill: 'sung', stroke: 'stroke', sungStroke: 'sungStroke',
+  stroke2: 'stroke', sungStroke2: 'sungStroke', stroke3: 'stroke', sungStroke3: 'sungStroke', stroke4: 'stroke', sungStroke4: 'sungStroke',
+};
 
 const KIND_OPTIONS: readonly { value: FullTemplateMaterial['kind']; label: string }[] = [
   { value: 'solid', label: '纯色' },
@@ -88,7 +92,7 @@ export function MaterialTab(props: {
           size="sm"
           className="slot-buttons"
           value={slot}
-          options={MATERIAL_SLOTS.map((s) => ({
+          options={MATERIAL_SLOTS.filter((s) => availableMaterialSlots(definition.style).includes(s)).map((s) => ({
             value: s,
             label: SLOT_LABEL[s],
             ...(props.issues.some((i) => i.where.kind === 'slot' && i.where.slot === s) ? { icon: 'error' as const } : {}),
@@ -96,6 +100,8 @@ export function MaterialTab(props: {
           onChange={props.onSlot}
         />
         <Note>选中的部位同时是试样画布的材质焦点。</Note>
+        {slot.startsWith('sungStroke') && definition.style.sung.strokes.kind === 'follow' &&
+          <Note>给已唱描边设置材质时，会复制当前未唱描边并转为单独设置。</Note>}
       </Group>
       {material === null ? (
         <Group title={SLOT_LABEL[slot]} className="slot-material" data-slot={slot} data-kind="off">

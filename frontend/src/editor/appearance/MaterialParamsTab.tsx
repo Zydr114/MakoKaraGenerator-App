@@ -1,6 +1,5 @@
 import { useCallback } from 'react';
 import type { ProjectResolvedStyleResponse } from '../../protocol';
-import { STYLE_PROPERTY_TEXT } from '../model/style-sources';
 import { Button } from '../ui/Button';
 import { Tag } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
@@ -25,14 +24,14 @@ export function MaterialParamsTab({ store }: { store: AppearanceStore }) {
     <div className="appearance-parameters">
       {slots.map(slot => (
         <MaterialSlotFields
-          key={JSON.stringify([dataKey, slot.property, slot.material.packageId, slot.material.revision, slot.material.exportId])}
+          key={JSON.stringify([dataKey, slot.property, slot.layer, slot.material.packageId, slot.material.revision, slot.material.exportId])}
           slot={slot}
           resolved={resolved}
           store={store}
           styles={styles}
         />
       ))}
-      {sungFollows && <Note className="appearance-pane-note">已唱描边当前跟随未唱，请直接调节未唱描边材质参数。</Note>}
+      {sungFollows && <Note className="appearance-pane-note">已唱描边跟随未唱，参数也会随同一层的未唱材质一起更新。</Note>}
     </div>
   );
 }
@@ -51,10 +50,9 @@ function MaterialSlotFields({ store, resolved, styles, slot }: {
     <section className="grp param-section">
       <h4 className="param-section-head">
         <span className="grp-title">
-          {STYLE_PROPERTY_TEXT[property]}
-          {property.endsWith('strokes') && <span className="grp-hint">最内层</span>}
+          {slot.label}
         </span>
-        {local !== undefined && <Tag tone={local ? 'accent' : 'neutral'}>{local ? '本层已覆写' : '继承'}</Tag>}
+        {local !== undefined && <Tag tone={local ? 'accent' : 'neutral'}>{local ? (property.endsWith('strokes') ? '本状态已覆写' : '本层已覆写') : '继承'}</Tag>}
         <Button
           size="sm"
           variant="text"
@@ -62,7 +60,7 @@ function MaterialSlotFields({ store, resolved, styles, slot }: {
           isDisabled={!local || !store.canRestoreStyles}
           onPress={() => { if (store.hasFreshStyles(styles)) void store.restoreStyles([property]); }}
         >
-          恢复继承
+          {property.endsWith('strokes') ? '恢复描边继承' : '恢复继承'}
         </Button>
       </h4>
       {error !== undefined ? (

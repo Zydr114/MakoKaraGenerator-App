@@ -38,12 +38,13 @@ public sealed class PerfFixturePackageStrokesTests : PerfFixturePackageTestBase
         }
     }
 
-    [Theory]
-    [InlineData(0, false)]
-    [InlineData(0, true)]
-    [InlineData(.25, true)]
-    public async Task 四层材质与普通描边的内部像素一致且两态独立(double feather, bool independent)
+    [SkippableTheory]
+    [InlineData(0, false, false)] [InlineData(0, false, true)]
+    [InlineData(0, true, false)] [InlineData(0, true, true)]
+    [InlineData(.25, true, false)] [InlineData(.25, true, true)]
+    public async Task 四层材质与普通描边的内部像素一致且两态独立(double feather, bool independent, bool gpu)
     {
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var package = await Read("MaterialConstant");
         StrokeSpec Layer(int r, int g, int b, int width, bool ink)
         {
@@ -54,7 +55,7 @@ public sealed class PerfFixturePackageStrokesTests : PerfFixturePackageTestBase
         }
         Task<byte[]> Draw(bool ink) => RenderStrokes(package,
             [Layer(1, 0, 0, 5, ink), Layer(0, 1, 0, 4, ink), Layer(0, 0, 1, 6, ink), Layer(1, 0, 1, 5, ink)],
-            independent ? [Layer(0, 1, 1, 4, false), Layer(1, 1, 0, 7, ink), Layer(1, 0, 0, 4, false)] : null, feather);
+            independent ? [Layer(0, 1, 1, 4, false), Layer(1, 1, 0, 7, ink), Layer(1, 0, 0, 4, false)] : null, feather, gpu);
         var expected = await Draw(false);
         var actual = await Draw(true);
         // 取对照图中上下左右均为相同实色的内部像素，避开抗锯齿边界。
@@ -75,8 +76,24 @@ public sealed class PerfFixturePackageStrokesTests : PerfFixturePackageTestBase
         Assert.True(samples > 500 && different <= samples * .01, $"不同内部像素 {different}/{samples}");
     }
 
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 相邻不透明材质之间没有透明接缝(bool gpu)
+    {
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
+        var package = await Read("MaterialConstant");
+        var ink = new StrokeSpec { WidthPx = 5, Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "constant") };
+        var actual = await RenderStrokes(package, [ink, ink, ink, ink], gpu: gpu);
+        var expected = await RenderStrokes(package, [ink with { WidthPx = 20 }], gpu: gpu);
+        int gaps = 0;
+        for (int i = 3; i < expected.Length; i += 4)
+            if (expected[i] == 255 && actual[i] < 250) gaps++;
+        Assert.Equal(0, gaps);
+    }
+
     private static async Task<byte[]> RenderStrokes(EffectPackageContents package, StrokeLayers strokes,
-        StrokeLayers? sung = null, double feather = 0)
+        StrokeLayers? sung = null, double feather = 0, bool gpu = false)
     {
         var project = Plain(package, []);
         var style = project.LyricStyle;
@@ -103,9 +120,10 @@ public sealed class PerfFixturePackageStrokesTests : PerfFixturePackageTestBase
         await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
         var frame = await session.PrepareAsync(TimeUs, OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
         var compiledPackage = Assert.Single(compiled.Packages);
-        using var native = CompiledPackageGraphExports.Compile(compiledPackage.Definition);
+        using var device = BaseMaterialRuntimeTests.Device(gpu);
+        using var native = CompiledPackageGraphExports.CompileWithDevice(compiledPackage.Definition, null, device);
         using var resources = new SceneImageEffectResources([], null, [native.CreateMaterialProgram(compiledPackage.Resources.GetMaterial("constant"), Canvas)]);
-        using var renderer = new SkiaRenderPipeline(null, null, null, resources);
+        using var renderer = new SkiaRenderPipeline(null, null, null, resources, false, device, false);
         using var image = renderer.Render(RenderRequest.At(snapshot, TimeUs) with { PreparedFrame = frame, TransparentBackground = true });
         Assert.Empty(image.MaterialDiagnostics);
         return image.PixelMemory.ToArray();

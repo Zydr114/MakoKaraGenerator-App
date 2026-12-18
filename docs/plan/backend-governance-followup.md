@@ -1,8 +1,8 @@
 # 仓库后续治理与架构演进计划（P2–P3）
 
-> **状态**：规划定稿（暂缓实施，待按需排期启动）  
-> **前置基线**：`main` `1873785`（第一阶段 P0+P1 治理已完成并合入，共 9 个提交，净删约 25.9 万行，契约版本 `1.60.0` / 产品版本 `0.116.1`）  
-> **定位**：系统承接全仓审计中尚未在 P0+P1 阶段处理的 **P2（测试体系、代码规范与工具链治理）** 与 **P3（核心架构重构与协议现代化）** 事项，作为后续分阶段重构的权威任务清单与技术约束。
+> **状态**：规划定稿（部分 P2 基础项已在 `0.116.1 → 0.123.0` 期间顺带消化，其余 P2–P3 项待按需排期启动）  
+> **当前仓库基线**：`main` `875a89d1`，产品版本 `0.123.0` / HTTP 契约 `1.73.0` / `Project.CurrentSchemaVersion = 38` / `LyricsDocument.CurrentSchemaVersion = 22` / `StyleTemplateLibrary.CurrentSchemaVersion = 11`（本清单最早起草于 P0+P1 闭环基线 `1873785`，当时为 `0.116.1` / 契约 `1.60.0`）  
+> **定位**：系统承接全仓审计中尚未在 P0+P1 阶段处理的 **P2（测试体系、代码规范与工具链治理）**、**P3（核心架构重构与协议现代化）** 以及 `0.123.0` 阶段预留的 **OKLCH 渐变插值空间端到端支持**，作为后续分阶段重构的权威任务清单与技术约束。
 
 ---
 
@@ -20,6 +20,13 @@
 | **2. API 契约真值源与门禁** | **`backend/web/` 为仓库唯一真值源；`validate.py` 仅校验当前契约版本** | 严禁再引入跨目录契约镜像副本或向旧历史版本倒推还原的 SHA-256 门禁；所有契约变更直接经 `freeze.py` + `validate.py` + `frontend/test/unit/contract.test.ts` 与 CI `contract` job 闭环。 |
 | **3. 原生解码隔离红线** | **重型 Native 媒体/图片/字体解码原则上限定在隔离 Worker** | 后续 P3 须把目前 Host 进程内经 `Runtime.Hosting.Authoring` 触发的 Skia 图片与 HarfBuzz 字体解析迁回 Worker，重新建立 `Backend.Hosting` 与 `Rendering.Skia` 的硬边界。 |
 
+### 0.3 `0.116.1 → 0.123.0` 期间已消化的 P2 事项
+以下原 P2 清单事项已在后续功能迭代中顺带完成或部分落地，后续排期无需重复立项：
+- **测试类拆分与共享测试库**：`PreviewTransportTests`（原 55 文件单一 `partial class`）以及 `MainCanvasImageEffectsTests`、`MixedEffectPackageTests`、`PerfFixturePackageTests`、`MixedPackageExportTests` 均已拆分为继承 `*TestBase` 的独立测试类；原 `backend/tests/Shared/` 已提取为正式类库 `MakoKaraGenerator.TestSupport` 与 `MakoKaraGenerator.TestSupport.Rendering` 并纳入 `MakoKaraGenerator.slnx`。
+- **GPU 假绿与系统字体 SHA-256 消除**：`Rendering.Tests` 中 32 处 `if (gpu && env != "1") return;` 静默假绿已全面替换为显式 `Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason)` / `[Trait("Category", "GpuSmoke")]`；4 处硬编码 `Noto Sans CJK SC` SHA-256 已消除，`TestSupport` 新增随测试打包的 `PackageFontFixture`。
+- **3 处测试依赖越界与文档同步**：`Runtime.Hosting.Tests → Backend.Hosting` 与 `Application.Tests → Rendering.Skia` 反向/越界引用均已消除；`RuntimeShaderExportTests.cs` / `RuntimeShaderCapabilityTests.cs` 已删除，`TechnicalSpike` 已移出 `MakoKaraGenerator.slnx`；`UserInterfacePurityTests.cs` 重复扫描已合并为单次遍历；`backend/docs/architecture/backend-api.md` 已同步更新至 `0.123.0 / HTTP 1 / 契约 1.73.0`。
+- **Warp 像素基线测试恢复**：`BaseMaterialPixelOracleTests.真正Warp的raw覆盖与独立整数平移参考一致(gpu: False)` 在当前基线已恢复通过（`(gpu: True)` 由 `Skip.If` 显式跳过）。
+
 ---
 
 ## 一、P2 阶段：测试体系重构、代码规范恢复与工具链清理
@@ -27,33 +34,33 @@
 > **阶段目标**：大幅提升 CI 速度与测试可信度，恢复 `.editorconfig` / `CS1591` 质量门禁，清理测试与仓库中剩余的高噪声遗留资产。**不改变核心运行时架构与外部 HTTP 契约。**
 
 ### 1.1 测试并行化与测试基础设施去重（高优先级）
-1. **拆分巨型 `partial class` 恢复 xUnit 并行度**：
-   - `MakoKaraGenerator.Backend.Server.Tests` 中 55 个文件（占 89% 测试用例）全部塞在同一个 `partial class PreviewTransportTests`，导致 xUnit 强制串行执行且单次全跑超 90s。将其按业务域（会话、歌词、样式、编排、导出、验证、GPU 流、模板库、作者工作流等）拆分为独立测试类，复用共享 `IClassFixture` / 工厂基类恢复并行执行。
-   - 同步评估拆分 `Rendering.Tests` 中 `MainCanvasImageEffectsTests`（17 文件）、`MixedEffectPackageTests`（8 文件）、`PerfFixturePackageTests`（8 文件）与 `Export.Tests` 中 `MixedPackageExportTests`（8 文件）。
-2. **提取共享测试支持库与统一夹具**：
-   - 将 `backend/tests/Shared/`（16 文件，目前靠 `<Compile Include>` 硬编进十几个项目）重构为正式类库 `MakoKaraGenerator.TestSupport`。
-   - 合并 `Backend.Hosting.Tests` 中 42 个文件各自复制粘贴的私有 `class Fixture`，以及跨项目重复的 `Probe`（44 处）、`Clock`/`FakeClock`（19 处）、`CountingDevice` 等通用测试桩。
+1. **拆分巨型 `partial class` 恢复 xUnit 并行度（已完成）**：
+   - ~~`MakoKaraGenerator.Backend.Server.Tests` 中 55 个文件全塞在同一个 `partial class PreviewTransportTests`~~ → **已完成**：已拆分为 `PreviewTransportTestBase` 与各业务域独立测试类（`PreviewTransportTests`、`PreviewTransportWaveformTests`、`AnalysisTransportTests`、`StyleCommandsTransportTests`、`PerformerExpressionTransportTests` 等）。
+   - ~~`Rendering.Tests` 中 `MainCanvasImageEffectsTests`、`MixedEffectPackageTests`、`PerfFixturePackageTests` 与 `Export.Tests` 中 `MixedPackageExportTests`~~ → **已完成**：已拆分为继承各自 `*TestBase` 的独立测试类（零 `partial class`）。
+2. **提取共享测试支持库与统一夹具（部分完成）**：
+   - **[已完成]** 原 `backend/tests/Shared/` 已重构移除，提取为正式类库 `MakoKaraGenerator.TestSupport` 与 `MakoKaraGenerator.TestSupport.Rendering`。
+   - **[待完成]** 仍需合并 `Backend.Hosting.Tests` 中 42 个文件各自复制粘贴的私有 `class Fixture`，以及跨项目重复的 `Probe`、`FakeClock` 等通用测试桩。
 
 ### 1.2 测试可信度、稳定性与残留私有反射根治（高优先级）
-1. **消除 32 处 GPU 测试静默假绿**：
-   - `Rendering.Tests` 跨 18 个文件存在 32 处 `if (gpu && env != "1") return;` 静默返回，导致默认测试报告将未执行的 GPU 用例计为 `PASSED`。改为显式 `[Trait("Category", "Gpu")]` 分离过滤或条件 Skip 特性，杜绝假绿。
-2. **消除 4 处硬编码 Linux 系统字体 SHA-256**：
-   - `Backend.Rendering.Tests`（`PackageRuntimeFixture.cs`、`PresetSnapshotRuntimeEquivalenceTests.cs`、`StaticSnapshotRuntimeEquivalenceTests.cs`）与 `Runtime.Hosting.Tests/PackageWorkerRuntimeFixture.cs` 硬编码了本机 `Noto Sans CJK SC` 精确 SHA-256，系统升级字体包即全败。改为随测试打包小型受控开源字体文件或改为校验字形覆盖/解析能力。
-3. **排查并根治 2 项既有测试稳定性缺陷（P0+P1 验收实证暴露）**：
-   - `Rendering.Tests`: `BaseMaterialPixelOracleTests.真正Warp的raw覆盖与独立整数平移参考一致(gpu: False)` 在基线 `b6b9272` 即稳定失败（`raw geometry max=170, x=353, y=198`），需定位 Skia 采样/抗锯齿容差或参考实现差异并修复。
-   - `Media.Tests`: 无过滤直跑 `Media.Tests` 偶发在 60–90s 超时挂起（带 `--blame-hang-timeout` 或分片运行 27s 全绿），重点排查 `VideoProcessDeadlineTests` 等并发子进程收尸与管道关闭时序；同步消除全测试套件中剩余的 4 处 `Thread.Sleep` 与高延迟 `Task.Delay`。
-4. **清除剩余脆弱私有反射（`BindingFlags.NonPublic`）**：
-   - 优先彻底消灭 **5 处直接篡改编译器生成字段 `<Prop>k__BackingField`** 的极脆测试（`BackendCompressedAnalysisAdoptionTests.cs`、`Core.Tests/Media/MediaFeatureInputTests.cs` 等）。
-   - 为 `PreviewBackendService`、`ProjectSessionRegistry`、`FrameEffectHost` 提供受控 `internal` 测试构造器/测试接缝，消解 `GpuStreamFailureTests.cs`（28 处）、`ProjectMediaHostClosureAnchorTests.cs`（12 处）等白盒反射重灾区。
+1. **消除 32 处 GPU 测试静默假绿（已完成）**：
+   - **已完成**：`Rendering.Tests` 已全部替换为显式 `Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason)` 与 `[Trait("Category", "GpuSmoke")]`，不再将未执行的 GPU 用例计为 `PASSED`。
+2. **消除 4 处硬编码 Linux 系统字体 SHA-256（已完成）**：
+   - **已完成**：`PackageWorkerRuntimeFixture.cs` 等 4 处硬编码本机 `Noto Sans CJK SC` SHA-256 已移除，`TestSupport` 新增 `PackageFontFixture`，`PackageRuntimeFixture.cs` 等已切换使用受控子集字体。
+3. **排查并根治既有测试稳定性缺陷（部分完成）**：
+   - **[已完成]** `Rendering.Tests`: `BaseMaterialPixelOracleTests.真正Warp的raw覆盖与独立整数平移参考一致(gpu: False)` 在当前基线已恢复通过。
+   - **[待完成]** `Media.Tests`: 无过滤直跑 `Media.Tests` 偶发在 60–90s 超时挂起（带 `--blame-hang-timeout` 或分片运行正常），重点排查 `VideoProcessDeadlineTests` 等并发子进程收尸与管道关闭时序；同步消除全测试套件中剩余的 4 处 `Thread.Sleep`（`CompilerTests.cs`、`LyricTimingGestureTests.cs`、`PerformanceTelemetryTests.cs`）与高延迟 `Task.Delay`。
+4. **清除剩余脆弱私有反射（`BindingFlags.NonPublic`）（待完成）**：
+   - 优先彻底消灭 **4 处直接篡改编译器生成字段 `<Prop>k__BackingField`** 的极脆测试（`Core.Tests/Media/MediaFeatureInputTests.cs`、`Backend.Hosting.Tests/BackendCompressedAnalysisAdoptionTests.cs`、`BackendRuntimeValidationJobTests.cs`、`BackendRuntimeExportJobTests.cs`）。
+   - 为 `PreviewBackendService`、`ProjectSessionRegistry`、`FrameEffectHost` 提供受控 `internal` 测试构造器/测试接缝，消解 `GpuStreamFailureTests.cs`（32 处 `NonPublic`）、`Scripting.Tests/ProjectMediaHostClosureAnchorTests.cs`（12 处 `NonPublic`）等白盒反射重灾区。
 
 ### 1.3 测试项目依赖归位与历史冗余清理（中优先级）
-1. **纠正 3 处测试依赖越界**：
-   - 将 `Runtime.Hosting.Tests` 中反向依赖上层 `Backend.Hosting` 的 15 个 Worker/Hosting 集成测试迁回 `Backend.Hosting.Tests` 或 `Backend.Worker.Tests`，移除 `Runtime.Hosting.Tests → Backend.Hosting` 反向引用。
-   - 将 `Application.Tests/BasicLayoutTests.cs` 中 3 处像素回归迁至 `Rendering.Tests`，移除 `Application.Tests → Rendering.Skia` 越界引用（让纯应用层测试不再携带 Skia/HarfBuzz 原生库）。
-   - 移除 `Export.Tests` 与 `Rendering.Tests` 中仅测阶段 0 原型的 `RuntimeShaderExportTests.cs` / `RuntimeShaderCapabilityTests.cs`，随之将无生产引用的 `backend/samples/TechnicalSpike/` 移出 `MakoKaraGenerator.slnx` 并归档/删除。
-2. **合并碎片项目与整理历史切片测试**：
-   - 将仅 1 文件 4 个测试的 `Backend.Rendering.Skia.Tests` 合并至 `Backend.Rendering.Tests`（或随 P3 撤并 `Backend.Rendering.Skia` 同步处理）。
-   - 清理含合并残留注释且与 `MainCanvasGroupCompositionTests` 重叠的 `GroupCompositionG0Tests.cs`；修复 `UserInterfacePurityTests.cs` 重复执行两遍全仓扫描的问题；按领域逐步重命名/归并 66 个带历史阶段编号（`Phase*`/`M09*`/`G20*`/`G31*`/`V2D8*`）的测试文件。
+1. **纠正 3 处测试依赖越界（已完成，仅剩磁盘旧目录清理）**：
+   - **[已完成]** `Runtime.Hosting.Tests` 已移除对 `Backend.Hosting` 的反向引用。
+   - **[已完成]** `Application.Tests` 已移除对 `Rendering.Skia` 的越界引用。
+   - **[已完成]** `RuntimeShaderExportTests.cs` / `RuntimeShaderCapabilityTests.cs` 已移除，`backend/samples/TechnicalSpike/` 已移出 `MakoKaraGenerator.slnx`（磁盘上的 `backend/samples/TechnicalSpike/` 目录仍待按需归档或删除）。
+2. **合并碎片项目与整理历史切片测试（部分完成）**：
+   - **[已完成]** `UserInterfacePurityTests.cs` 重复全仓扫描已合并为单次遍历。
+   - **[待完成]** 将仅 1 文件 4 个测试的 `Backend.Rendering.Skia.Tests` 合并至 `Backend.Rendering.Tests`（或随 P3 撤并 `Backend.Rendering.Skia` 同步处理）；清理与 `MainCanvasGroupCompositionTests` 重叠的 `GroupCompositionG0Tests.cs`；按领域重命名/归并剩余带历史阶段编号（`Phase*`/`M09*`/`G20*`/`G31*` 等）的测试文件。
 
 ### 1.4 恢复代码风格门禁、XML 注释与结构化日志（中优先级）
 1. **分模块解除“极限压行”并恢复 `EnforceCodeStyleInBuild`**：
@@ -72,9 +79,10 @@
 2. **清理其余经审计确认 0 生产引用的遗留类**：
    - `Core`：`SetProjectEffectsCommand`、`SetPresetApplicationsCommand`、`ProjectCommand.Combine`/`CompositeCommand`、`LyricStyleEffects`、`LyricStylePresetLibrary`/`LyricStylePreset`（含永未赋非空值的 `Project.LyricStylePresetId`）、`LyricsImportReportFormatter`、`LyricsNewLineKindExtensions`、`TokenSplitRuleExtensions`、`LyricStyleEditor` 中 6 个未使用方法、`LinePlacementEditor.TryApply`/`Distribute`、`StyleTemplateApplicator.TryApply`、`LyricStyle.UnsungGradientSpec`/`SungGradientSpec`、`PersistenceDtos` 3 对完全重复 DTO。
    - `Export` / `Processes` / `Media` / `Text`：`EncoderAvailability`、`ExportReportFormatter`、`LinuxOwnedProcessGroupGuard`、`MediaPresentationDecoder.OpenIndexedAsync`/`ExactSequentialSource`、`ShapedLine.XWithin`；并评估 `EnvelopeObserver` + `mkg-envelope-bridge.c:722-936`（~215 行 C）是正式接入生产还是整套移除。
-   - 前端协议 4 条仅在 `frontend/src/protocol` 声明但业务零调用命令（`lyrics.reorderRubySegments`、`lyrics.reorderToken`、`orchestration.setLeadInGeneration`、`orchestration.setMarkAppearance`）按后续产品需求决定保留或清退。
-3. **修复文档断链与同步过期文档**：
-   - 清理 `Directory.Build.props`、`.csproj` 与源码注释中 209 处失效文档路径（`docs/development.md`、`docs/roadmap.md`、`docs/decisions.md` 等）和 94 处悬空 `ADR-*` 引用；更新停留在 `0.113.0 / 1.54.0` 的 `backend/docs/architecture/backend-api.md` 至 `1.60.0`。
+   - 前端协议中 `orchestration.setMarkAppearance` 已移除；其余 3 条仅在前端协议声明或常量中出现、未在编辑流主路径消费的命令（`lyrics.reorderRubySegments`、`lyrics.reorderToken`、`orchestration.setLeadInGeneration`）按后续产品需求决定保留或清退。
+3. **修复文档断链与同步过期文档（部分完成）**：
+   - **[已完成]** `backend/docs/architecture/backend-api.md` 已同步更新至 `0.123.0 / 1.73.0`。
+   - **[待完成]** 清理 `backend/Directory.Build.props`、`.csproj` 与源码注释中约 161 处失效文档路径（`docs/development.md`、`docs/roadmap.md`、`docs/decisions.md` 等）和悬空 `ADR-*` 引用。
 
 ---
 
@@ -83,16 +91,16 @@
 > **阶段目标**：拆解用 `partial class` 掩盖的超级上帝类，重建清晰的分层与锁粒度边界，消除高耦合手写协议与重复编译开销，降低长期演进的维护成本。
 
 ### 2.1 拆解后端服务与托管层上帝类、重塑锁模型（高优先级）
-1. **按子域拆分 `ProjectSessionRegistry`（48 文件 / 8,034 行）**：
+1. **按子域拆分 `ProjectSessionRegistry`（当前 32 文件 / 4,785 行）**：
    - 拆分为独立 DI 注册的子域服务：`ProjectSessionStore`（会话注册与成员生命周期）、`SessionPersistenceService`（打开/保存/恢复/自动保存与文件句柄）、`AuthoringWorkflowService`（草稿、包文件、Roslyn 编译与历史）、`TemplateLibraryService`（模板库与导入导出）、`ScriptConfigurationService`、`ExportJobService`、`ValidationJobService`、`AnalysisJobService`、`AudioPreparationService`、`SceneMeasurementService`、`FontQueryService`。
    - 彻底消除 12 个存在隐式调用顺序的 `Configure*` 后置方法，改为构造函数 DI 显式注入；销毁单类 18 把锁及跨子系统借用模板库锁的反模式；为 `_authorDraftLocks`（目前只增不删永不释放）改为带引用计数的键锁池。
    - 将全文件同步 SHA-256（`VerifyFixedAudioSource`）与递归 `Directory.Delete`（`BackendJobArtifactStore.Prune`）彻底移出 `_createGate`、`session.Writer`、`_jobGate` 等核心互斥锁，并消除创建/导出时对同一音频文件连续算两遍哈希的浪费。
-2. **重构 `ProjectSession`（39 文件 / 6,838 行）命令分发**：
+2. **重构 `ProjectSession`（当前 38 文件 / 6,847 行）命令分发**：
    - 合并分裂在 `ProjectSessionRegistry.ExecuteCommandAsync` 与 `ProjectSession.ExecuteCommandAsync` 两处的分发逻辑；用强类型 `IProjectCommandHandler<TCommand>` 注册表替代 18 个局部结果变量 + 巨型 `switch` + 7 层级联 `TryExecute*` 兜底；消除 `ProjectSession.RuntimeInput.cs:60` 锁内 `Thread.Sleep` 删目录重试。
-3. **下沉并拆分 `PreviewBackendService`（1,607 行）与重构 `ServerEndpoints` / `Backend.Worker`**：
+3. **下沉并拆分 `PreviewBackendService`（当前 4 文件 / 1,640 行）与重构 `ServerEndpoints` / `Backend.Worker`**：
    - 将 `PreviewBackendService` 核心编排逻辑从 HTTP 宿主 `Backend.Server` 下沉至 `Backend.Hosting`，拆分其全局单把 `_membership` 信号量（只读查询与长耗时 Worker 启动/Vulkan 初始化/20s 媒体准备不再互相阻塞全服）。
    - 将 `ServerEndpoints.cs:16-85` 的巨型匿名 `app.Use` 拆分为标准中间件管道（CORS、鉴权、停机拦截、异常映射）；将 130+ 手工字符串 `Capabilities` 改为从路由/命令注册表自动派生，消除硬编码魔数 `new(2560, 1440, 3, 67108864, 2, false)`。
-   - 将 `Backend.Worker/Program.cs`（780 行单 `Main` + 15 嵌套局部函数 + `goto`）拆分为独立消息分发器与任务处理器；**复用单一 stdin/stdout 流对象**（不再每条消息 `Console.OpenStandardInput/Output()`）；移除 `ConcurrentDictionary` 上无意义的 `lock (active)`；将同步前置逻辑移入后台任务避免阻塞 `cancel`/`shutdown` 主循环。
+   - 将 `Backend.Worker/Program.cs`（当前 637 行单 `Main` + 嵌套局部函数 + `goto`）拆分为独立消息分发器与任务处理器；**复用单一 stdin/stdout 流对象**（不再每条消息 `Console.OpenStandardInput/Output()`）；移除 `ConcurrentDictionary` 上无意义的 `lock (active)`；将同步前置逻辑移入后台任务避免阻塞 `cancel`/`shutdown` 主循环。
    - 精简 `WorkerProcessProxy`（16 文件 / 2,541 行）：收拢 9 个平行 `Process?` 代次追踪字段为显式状态机对象；用 `process.WaitForExitAsync` 替换 20ms 轮询；修复进程级 `Lazy<ScriptCompiler>` 临时目录泄漏；清除生产代码中对测试 `.py` 假 Worker 的特判；在 `_ownedGroup` 已建立时跳过 `WorkerProcessProxy.cs:955` 无条件遍历 `/proc` 的 `_ownedTree?.ObserveDescendants()`。
 
 ### 2.2 落实 `Application` 瘦身与统一歌词编辑链路（高优先级）
@@ -111,7 +119,7 @@
 1. **消除 ~550 行逐字复制与 3× 重复编译**：
    - 抽取 `CompiledImageGraph` 与 `SceneCompositionProgram` 之间约 550 行逐字复制代码（`PayloadLayers`/`PayloadComposition`/`PayloadCapture`/`Drawing`/`Validation`）及重复编译的宿主 SkSL 着色器至共享 `SkiaCompositionSurfaceOps`。
    - 在 `CompiledEffectPackage` → `CompiledPackageGraphExports` → `PackageSvgResources`/`CompiledImageGraph` 间透传已验证/已编译的 SVG 与 SkSL 中间结果，消除会话创建期对同一效果包 SVG 与 Shader 重复验证/编译 **3 遍**的性能放大。
-2. **拆分 `SkiaRenderPipeline`（46 文件 / 6,950 行）与 `FrameEffectHost`（21 文件 / 1,876 行）**：
+2. **拆分 `SkiaRenderPipeline`（当前 31 文件 / 4,992 行）与 `FrameEffectHost`（21 文件）**：
    - 将 `SkiaRenderPipeline` 按阶段拆分为清晰协作对象（背景解析、文本/注音/扫字/高亮绘制器、Overlay/倒计时绘制器、图像图与组合成调度器、预览输出适配器），消除 3 个帧期可变实例字段，给 `SkiaTextLayoutEngine._fontSets` 增加容量上限淘汰；移除热路径中 `.ToArray()` 与 `BackgroundFrameSources.Copy` 逐行调用 `bitmap.GetPixels()` 的开销。
    - 将 `FrameEffectHost` 按阶段拆分（模块加载、V2 求值/粒子/锚点、材质作用域归约、输出校验），简化 `ComposePureOutput` → `FrameOutput` 二次拆装开销。
    - 清理 `Rendering.Abstractions` 中错置的运行时引擎（将 `PerformanceTelemetry` 与 `LyricSampler`/`LyricSceneSampler` 移至独立运行时程序集），统一 `PreparedRenderFrame.Warps.cs:183` 与 `SkiaSceneGeometry.Decoration.cs:66-67` 两套矛盾的阴影外扩公式；统一分散在 4 处的预览尺寸与内存池预算常量。
@@ -135,8 +143,20 @@
    - `VideoExporter` & `FfmpegCommandLine`：修复透明导出降级帧（应填全透明且预乘）及渲染到写入间异常的帧释放缺口；补齐默认路径 `-protocol_whitelist file,pipe` 与 `-` 开头文件名防注入及 `MaximumOutputBytes` 上界防溢出。
    - `Processes` & 原生 C/C++：修复 `WindowsJobObjectGuard.StartProcess` 部分流构造失败句柄泄漏、`OwnedProcessGroup` PID 回绕与僵尸孤儿进程、`LinuxSystemdEnvelopeBackend.OwnedPipeStream` 线程池 50ms 轮询、`WindowsJobEnvelopeBackend` 128 MiB 硬编码与 40ms `Task.Delay` 妥协、`MediaPresentationDeployment` 重复 3–4 遍全量 SHA-256；修复 `native/gpu-preview/broker.cc` 漏检 `napi_*` 返回码泄漏 fd、`gpu-preview.cc` 异常路径泄漏 `VkCommandBuffer`、`native/shm-preview/shm_bridge.cc` 两平台 N-API 包装合并去重。
 2. **前端协作面（按需推进）**：
-   - 将 `frontend/src/client/mako-client.ts`（2,216 行）按子域与后端新服务边界对称拆分；
-   - 按模块拆分千行级页面组件（`LyricsStageCanvas.tsx`、`AppearancePage.tsx`、`Workspace.tsx`、`OrchestrationPage.tsx`），复查 22 处空 `catch {}`。
+   - 将 `frontend/src/client/mako-client.ts`（当前 2,422 行）按子域与后端新服务边界对称拆分；
+   - 按模块拆分千行级页面组件（`LyricsStageCanvas.tsx`、`AppearancePage.tsx`、`Workspace.tsx`、`OrchestrationPage.tsx`），复查空 `catch {}`。
+
+### 2.6 预留延续任务：OKLCH 渐变插值空间端到端支持（独立功能迭代）
+> **背景**：在 `0.123.0` 合入的工程级样式覆写与演唱者分色阶段 A/B 中，Core 与 SDK v2 已经交付了共享 OKLCH 色彩数学内核（`backend/src/Shared/OklchMath.cs`）、Core 包装 `OklchColor` 与 MSE（`MakoKaraGenerator.Core.StyleExpressions`）的 OKLCH 色彩变换/混色函数，以及 SDK v2 `ColorRgba` 的 OKLCH 辅助 API（`MixOklch`、`ShiftHue`、`AdjustLightness`、`AdjustChroma`、`ContrastColor`）。但渐变色标之间的插值采样仍仅支持 `LinearRgb` 与 `Hsv`，`GradientColorSpace.Oklch` 尚未端到端打通。
+
+1. **核心采样器与支持矩阵放行（`Core`）**：
+   - 在 `GradientSampler`（`Sample`、`SampleAt`、`EvaluatedStops.SampleBetween`）中实现 `GradientColorSpace.Oklch` 的插值采样（当前 3 处均显式抛出 `NotSupportedException("Oklch 渐变采样将在感知色空间接入阶段实现。")`），复用 `OklchMath` 与 `GradientHuePath`（`Shorter` / `Longer` / `Increasing` / `Decreasing`）并处理无彩色度（achromatic）色标及 sRGB 色域裁剪边界。
+   - 在 `GradientSupport.IsSupported` 中放行 `GradientColorSpace.Oklch` 并清理 `UnsupportedReason` 中对应占位提示，同步补齐 `Core.Tests` 的单元测试覆盖。
+2. **Skia 渐变着色器与导出像素一致性（`Rendering.Skia` & `Export`）**：
+   - 在 `SkiaGradientFactory` 中接入 OKLCH 渐变生成路径（包括高密停靠点离散化或自定义 SkSL / 采样桥接及 `HardEdgeStops`），确保 `GradientColorSpace.Oklch` 在实时预览（CPU/Vulkan）与视频导出之间保持像素一致，不再回退为纯色基色。
+   - 补充 `Rendering.Tests` 与 `Export.Tests` 像素回归与双端一致性测试。
+3. **前端插值空间 UI 解锁（`Frontend`）**：
+   - 在 `frontend/src/editor/library/TemplateEditor.tsx`（及共享渐变控件）中移除 `oklch` 选项的 `（成片暂按纯色绘制）` 待支持后缀与 `renderPending` 提示，同步补齐前端单测与工坊预览验收。
 
 ---
 
@@ -144,7 +164,8 @@
 
 | 阶段 | 建议批次 | 关键准出验收门禁 |
 | :--- | :--- | :--- |
-| **P2-A（测试并行与可信度）** | 拆分 `PreviewTransportTests` + 抽 `TestSupport` + 消 GPU 假绿 + 消字体 SHA-256 + 根治 `BaseMaterialPixelOracleTests`/`Media.Tests` 偶发超时 | 全量 `dotnet test --configuration Release` 无超时、0 失败、0 假绿，CI 后端单测时长显著下降。 |
-| **P2-B（依赖归位与代码规范）** | 纠正 3 处测试依赖越界 + 撤 `TechnicalSpike` + `dotnet format` 展开 5,627 压行并开启 `EnforceCodeStyleInBuild=true` + 清理 `CS1591`/一次性脚本/死文档 | `TreatWarningsAsErrors` + `EnforceCodeStyleInBuild` 双开 0 警告；全仓无跨层测试依赖与失效脚本。 |
+| **P2-A（测试并行与可信度收尾）** | 合并 `Backend.Hosting.Tests` 42 处 `Fixture` 与重复 `Probe`/`FakeClock` + 根治 `Media.Tests` 偶发超时与 4 处 `Thread.Sleep` + 消 `k__BackingField` 与 `NonPublic` 白盒反射 | 全量 `dotnet test --configuration Release` 无超时、0 失败、0 假绿、无私有字段反射篡改。 |
+| **P2-B（依赖收口与代码规范）** | 清理 `TechnicalSpike` 旧目录、`Backend.Rendering.Skia.Tests`、`GroupCompositionG0Tests.cs` + `dotnet format` 展开压行并开启 `EnforceCodeStyleInBuild=true` + 清理 `CS1591`/一次性脚本/死文档链接 | `TreatWarningsAsErrors` + `EnforceCodeStyleInBuild` 双开 0 警告；全仓无失效脚本与失效文档路径引用。 |
 | **P3-A（托管层与领域边界）** | 拆 `ProjectSessionRegistry`/`ProjectSession`/`PreviewBackendService`/`Worker/Program.cs` + `Application` 去 Avalonia 化 + 去 `PrimaryBranchId` Hack + 统一歌词链路 | 后端核心服务无 >1,500 行 `partial` 上帝类；锁定与异步 I/O 解耦；全套前后端集成测试全绿。 |
 | **P3-B（渲染去重、协议与 ABI 演进）** | 抽 `CompiledImageGraph`/`SceneCompositionProgram` 重复 + 消 3× SVG/SkSL 编译 + `[JsonPolymorphic]` 替换手写转换器 + 拆 `WorkerMessage` + 评估 `SharpVk`/Host 去 Skia | 契约 `freeze.py --check` + `validate.py` 全绿；前端 0 回归；会话创建与渲染冷启动耗时可量化下降。 |
+| **OKLCH 渐变插值（独立特性）** | 补齐 `GradientSampler` / `GradientSupport` OKLCH 插值 + `SkiaGradientFactory` 渲染/导出一致 + 前端解除 `oklch` 待支持提示 | Core 采样单测、CPU/GPU/导出像素对照测试及前端组件测试全绿。 |

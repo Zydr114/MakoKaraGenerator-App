@@ -1,5 +1,3 @@
-using MakoKaraGenerator.Core.Projects;
-
 namespace MakoKaraGenerator.Runtime.Hosting.Authoring;
 
 /// <summary>工坊描边槽名与状态、层索引之间的固定映射。</summary>
@@ -28,8 +26,19 @@ public static class TemplateMaterialSlots
     /// <summary>解析协议名称。</summary>
     public static bool TryParse(string? value, out TemplateMaterialSlot slot)
     {
-        slot = All.FirstOrDefault(candidate => Name(candidate) == value);
-        return All.Any(candidate => Name(candidate) == value);
+        if (value is not null)
+        {
+            foreach (TemplateMaterialSlot candidate in All)
+            {
+                if (Name(candidate) == value)
+                {
+                    slot = candidate;
+                    return true;
+                }
+            }
+        }
+        slot = default;
+        return false;
     }
 
     /// <summary>取指定状态和零起始层索引的描边槽。</summary>

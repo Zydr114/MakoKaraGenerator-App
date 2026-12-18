@@ -145,18 +145,31 @@ export function withSlotMaterial(style: FullTemplateStyle, slot: TemplateMateria
 
 /** 包材质导出能用在哪类部位（后端的 region：fill 是两种填充，stroke 是描边）。 */
 export function slotRegion(slot: TemplateMaterialSlot): 'fill' | 'stroke' {
-  return slot.startsWith('stroke') || slot.startsWith('sungStroke') ? 'stroke' : 'fill';
+  return slot in STROKE_SLOT_INDEX ? 'stroke' : 'fill';
 }
+
+const UNSUNG_STROKE_SLOTS: readonly TemplateMaterialSlot[] = ['stroke', 'stroke2', 'stroke3', 'stroke4'];
+const SUNG_STROKE_SLOTS: readonly TemplateMaterialSlot[] = ['sungStroke', 'sungStroke2', 'sungStroke3', 'sungStroke4'];
+const STROKE_SLOT_INDEX: Partial<Record<TemplateMaterialSlot, number>> = {
+  stroke: 0, sungStroke: 0,
+  stroke2: 1, sungStroke2: 1,
+  stroke3: 2, sungStroke3: 2,
+  stroke4: 3, sungStroke4: 3,
+};
 
 function isSungStroke(slot: TemplateMaterialSlot): boolean { return slot.startsWith('sungStroke'); }
 function strokeIndex(slot: TemplateMaterialSlot): number {
-  const match = slot.match(/^(?:sung)?stroke(\d*)$/i);
-  if (!match) throw new Error(`不是描边材质槽：${slot}`);
-  return match[1] ? Number(match[1]) - 1 : 0;
+  const index = STROKE_SLOT_INDEX[slot];
+  if (index === undefined) throw new Error(`不是描边材质槽：${slot}`);
+  return index;
 }
-function strokeSlot(sung: boolean, index: number): TemplateMaterialSlot {
-  const suffix = index === 0 ? '' : String(index + 1);
-  return `${sung ? 'sungStroke' : 'stroke'}${suffix}` as TemplateMaterialSlot;
+
+/** 取指定状态和零起始层索引的描边材质槽。 */
+export function strokeSlot(sung: boolean, index: number): TemplateMaterialSlot {
+  const slots = sung ? SUNG_STROKE_SLOTS : UNSUNG_STROKE_SLOTS;
+  const slot = slots[index];
+  if (!slot) throw new RangeError(`描边层索引超出范围：${index}`);
+  return slot;
 }
 
 /** 包里能用在这个部位的材质导出；导出没写 regions 时不限。 */

@@ -642,7 +642,7 @@ function TemplateDetail(props: {
             draft={draft}
             catalog={state.catalog}
             issues={issues}
-              slot={activeSlot}
+            slot={activeSlot}
             onSlot={setSlot}
             onOpenAppearance={() => setTab('appearance')}
             disabled={state.busy}

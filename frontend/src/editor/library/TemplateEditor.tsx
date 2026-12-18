@@ -26,6 +26,7 @@ import {
   type TemplateProperty,
 } from '../../protocol';
 import { RUBY_VALUE_MAX } from '../model/ruby-style';
+import { strokeSlot } from '../model/full-template';
 import { addStop, gradientProblem, MAX_GRADIENT_STOPS, removeStop, setStopColor, setStopOffset } from '../model/gradient';
 import {
   DEFAULT_GLOW,
@@ -310,12 +311,12 @@ function rowFields(
     case 'sung':
       return materialRow('已唱颜色', 'sungFill', style.sung.fill, (fill) => setStyle({ sung: { ...style.sung, fill } }), onOpenMaterial, disabled);
     case 'stroke':
-      return strokeRow('未唱描边', style.unsung.strokes, (strokes) => strokes !== 'follow' && setStyle({ unsung: { ...style.unsung, strokes } }), { onOpenMaterial: (i) => onOpenMaterial(strokeMaterialSlot(false, i)) }, disabled);
+      return strokeRow('未唱描边', style.unsung.strokes, (strokes) => strokes !== 'follow' && setStyle({ unsung: { ...style.unsung, strokes } }), { onOpenMaterial: (i) => onOpenMaterial(strokeSlot(false, i)) }, disabled);
     case 'sungStroke': {
       const value = style.sung.strokes.kind === 'follow' ? 'follow' : style.sung.strokes.value;
       const write = (strokes: StyleStroke<FullTemplateMaterial>[] | 'follow') =>
         setStyle({ sung: { ...style.sung, strokes: strokes === 'follow' ? { kind: 'follow' } : { kind: 'set', value: strokes } } });
-      return strokeRow('已唱描边', value, write, { followFrom: style.unsung.strokes, onOpenMaterial: (i) => onOpenMaterial(strokeMaterialSlot(true, i)) }, disabled);
+      return strokeRow('已唱描边', value, write, { followFrom: style.unsung.strokes, onOpenMaterial: (i) => onOpenMaterial(strokeSlot(true, i)) }, disabled);
     }
     case 'shadow':
     case 'sungShadow':
@@ -511,11 +512,6 @@ export function StrokeLayerList(props: {
       </div>
     </div>
   );
-}
-
-function strokeMaterialSlot(sung: boolean, index: number): TemplateMaterialSlot {
-  const suffix = index === 0 ? '' : String(index + 1);
-  return `${sung ? 'sungStroke' : 'stroke'}${suffix}` as TemplateMaterialSlot;
 }
 
 const EFFECT_TEXT: Record<'shadow' | 'glow' | 'highlight', { name: string; off: string; on: string; initial: StyleShadow | StyleGlow | StyleWipeHighlight }> = {

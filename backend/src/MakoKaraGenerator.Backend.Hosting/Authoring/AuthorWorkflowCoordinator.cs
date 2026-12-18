@@ -805,10 +805,7 @@ internal sealed partial class AuthorWorkflowCoordinator : IDisposable
                         new(BindingName(target.Binding.Kind), target.Binding.Id, [.. target.Binding.Ids], target.Binding.IncludeDescendants)))]);
             })];
         string[] slots = configuration.Kind == ScriptConfigurationKind.Material
-            ? [.. ScriptSampleBuilder.MaterialSlots(configuration).Select(slot => slot switch
-            {
-                _ => TemplateMaterialSlots.Name(slot),
-            })] : [];
+            ? [.. ScriptSampleBuilder.MaterialSlots(configuration).Select(TemplateMaterialSlots.Name)] : [];
         return new(samples, slots);
     }
 

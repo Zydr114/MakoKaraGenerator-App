@@ -97,7 +97,7 @@ public sealed partial class TextOutput
             }
         });
     }
-    /// <summary>整表替换一态的描边，由内向外 0～4 层；不传即无描边。包材质只能用在第 0 层（最内层）。</summary>
+    /// <summary>整表替换一态的描边，由内向外 0～4 层；不传即无描边。每层可独立使用描边包材质。</summary>
     public void SetStrokes(TextTarget target, TextState state, params StrokeValue[] strokes)
     {
         WriteMaterialReplacement(() =>

@@ -194,11 +194,11 @@ public sealed class V2SdkContractTests
         Assert.Same(wipe, Assert.IsType<TextWrite.Wipe>(writes[4]).Value);
         Assert.Equal(5, writes.Length);
 
-        // 至多 4 层；包材质只能在最内层（这里用不属于本实例的句柄也会先因层位被拒）。
+        // 至多 4 层；外层包材质同样必须来自本实例。
         var layers = Enumerable.Repeat(new StrokeValue(1, solid), 5).ToArray();
         Assert.Equal("InvalidStrokeLayers", Assert.Throws<EffectOutputException>(() => new TextOutput(in frame, capabilities).SetStrokes(target, TextState.Both, layers)).Code);
         var package = MaterialValue.PackageExport(new ResourceCatalog("p", "sha256:" + new string('a', 64), ["ink"], [], []).GetMaterial("ink"), ParameterValues.Empty);
-        Assert.Equal("InvalidStrokeLayers", Assert.Throws<EffectOutputException>(() =>
+        Assert.Equal("InvalidMaterialResource", Assert.Throws<EffectOutputException>(() =>
             new TextOutput(in frame, capabilities).SetStrokes(target, TextState.Unsung, new StrokeValue(1, solid), new StrokeValue(2, package))).Code);
         Assert.Equal("UndeclaredCapability", Assert.Throws<EffectOutputException>(() => new TextOutput(in frame, ["style.fill"]).SetWipe(target, wipe)).Code);
         Assert.Throws<ArgumentOutOfRangeException>(() => new TextOutput(in frame, capabilities).SetFill(target, (TextState)7, solid));

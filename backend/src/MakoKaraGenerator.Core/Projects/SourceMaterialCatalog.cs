@@ -106,6 +106,17 @@ public static class SourceMaterialCatalog
     internal static string Suffix(bool sung, bool scene, string member)
         => "." + (scene ? sung ? "elapsed" : "pending" : sung ? "sung" : "unsung") + "." + member;
 
+    private static readonly string[] StrokeSuffixes = [.. Enumerable.Range(0, StrokeLayers.MaxCount).Select(i => "." + StrokeMember(i))];
+
+    /// <summary>源引用在描边表中的真实零基层号。非描边路径返回 -1。</summary>
+    public static int StrokeIndex(SourceMaterialReference reference)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        for (int index = 0; index < StrokeSuffixes.Length; index++)
+            if (reference.Path.EndsWith(StrokeSuffixes[index], StringComparison.Ordinal)) return index;
+        return -1;
+    }
+
     private static readonly string[] SungSuffixes =
         [Suffix(true, false, FillMember), Suffix(true, true, FillMember),
             .. Enumerable.Range(0, StrokeLayers.MaxCount).SelectMany(index =>

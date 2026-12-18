@@ -260,8 +260,7 @@ public static class StaticStyleProjection
         var unsung = style.Unsung;
         var sung = style.Sung;
         if (unsung.Fill.Material is not MaterialSpec.PackageMaterial && sung.Fill.Material is not MaterialSpec.PackageMaterial
-            && unsung.Strokes.Innermost?.Material is not MaterialSpec.PackageMaterial
-            && sung.Strokes.Value?.Innermost?.Material is not MaterialSpec.PackageMaterial) return style;
+            && !HasPackage(unsung.Strokes) && !HasPackage(sung.Strokes.Value)) return style;
         return style with
         {
             Unsung = unsung with { Fill = SeedFill(unsung.Fill), Strokes = SeedStrokes(unsung.Strokes) },
@@ -273,9 +272,16 @@ public static class StaticStyleProjection
         };
     }
     private static FillSpec SeedFill(FillSpec fill) => fill.Material is MaterialSpec.PackageMaterial ? new() { Color = RgbaColor.White } : fill;
-    // 包材质只允许用在最内层（P3 设计 §10.5），其余层原样保留。
-    private static StrokeLayers SeedStrokes(StrokeLayers strokes) => strokes.Innermost is { Material: MaterialSpec.PackageMaterial } innermost
-        ? StrokeLayers.From([innermost with { Material = new MaterialSpec.Solid(RgbaColor.White) }, .. strokes.Skip(1)]) : strokes;
+    private static bool HasPackage(StrokeLayers? layers)
+    {
+        if (layers is not null)
+            foreach (var layer in layers.AsImmutableArray())
+                if (layer.Material is MaterialSpec.PackageMaterial) return true;
+        return false;
+    }
+    private static StrokeLayers SeedStrokes(StrokeLayers strokes) => !HasPackage(strokes) ? strokes
+        : StrokeLayers.From(strokes.Select(layer => layer.Material is MaterialSpec.PackageMaterial
+            ? layer with { Material = new MaterialSpec.Solid(RgbaColor.White) } : layer));
     private static Fx.GradientValue Gradient(GradientSpec value) => new(
         [.. value.Stops.Select(static stop => new Fx.GradientStop(stop.Offset, Color(stop.Color)))],
         (Fx.GradientKind)value.Kind, value.AngleDegrees, (Fx.GradientCoordinateSpace)value.CoordinateSpace,

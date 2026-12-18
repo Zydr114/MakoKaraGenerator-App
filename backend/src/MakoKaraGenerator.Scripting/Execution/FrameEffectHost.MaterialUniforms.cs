@@ -29,8 +29,14 @@ internal sealed partial class FrameEffectHost
                         case TextWrite.Fill fill:
                             Replacement(fill.Target, fill.State == TextState.Unsung ? MaterialSlot.UnsungFill : MaterialSlot.SungFill, fill.Material); break;
                         case TextWrite.Strokes strokes:
-                            Replacement(strokes.Target, strokes.State == TextState.Unsung ? MaterialSlot.UnsungStroke : MaterialSlot.SungStroke,
-                                strokes.Layers.IsEmpty ? null : strokes.Layers[0].Material); break;
+                            for (int i = 0; i < AppearanceView.MaxStrokes; i++)
+                            {
+                                var slot = StrokeSlots.At(strokes.State == TextState.Sung, i);
+                                if (i < strokes.Layers.Length) Replacement(strokes.Target, slot, strokes.Layers[i].Material);
+                                else if (i == 0) Replacement(strokes.Target, slot, null);
+                                else Reset(strokes.Target, slot);
+                            }
+                            break;
                         case TextWrite.MaterialUniform uniform:
                             if (uniform.Target is not (TextTarget.Family or TextTarget.Base or TextTarget.Mark))
                                 throw new EffectOutputException("MaterialUniformTargetPending", "uniform 只支持真实字族、基础字或标记。");

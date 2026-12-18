@@ -177,6 +177,38 @@ public sealed class SourceMaterialRuntimeTests
         Assert.Equal("EffectInputsMismatch", (await Assert.ThrowsAsync<PreparedFrameException>(async () => await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(ProjectSnapshot.FromProject(changed)))).Code);
     }
 
+    [Fact]
+    public async Task 描边槽按真实层号绑定并只接受同层跟随()
+    {
+        var project = SourceProject(MixedEffectPackageFixture.Contents(pure: true));
+        var style = project.LyricStyle;
+        var ink = style.Stroke!;
+        var plain = StrokeSpec.Create(RgbaColor.Black, 1);
+        style = style with { Unsung = style.Unsung with { Strokes = [plain, ink, plain, ink] } };
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(style) };
+        var compiled = await Compile(project);
+        var snapshot = ProjectSnapshot.FromProject(project);
+        await using var session = await compiled.CreateFactory(static () => new SkiaRenderPipeline()).CreateAsync(snapshot);
+        var frame = await session.PrepareAsync(12_500_000, Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition));
+        var strokes = frame.Materials.Where(b => PreparedMaterialSlots.IsStroke(b.Slot)).GroupBy(b => b.Target).First();
+        Assert.Equal(4, strokes.Count());
+        foreach (var index in new[] { 1, 3 })
+        {
+            var slot = PreparedMaterialSlots.Stroke(false, index);
+            var source = Assert.IsType<PreparedMaterialOwner.Source>(strokes.Single(b => b.Slot == slot).Owner);
+            Assert.Equal(slot, PreparedMaterialSlots.Of(source.Reference));
+            Assert.EndsWith($".unsung.strokes.{index}.material", source.Reference.Path);
+            var follow = PreparedMaterialSlots.Stroke(true, index);
+            Assert.Equal(source.Reference, Assert.IsType<PreparedMaterialOwner.Source>(strokes.Single(b => b.Slot == follow).Owner).Reference);
+            Assert.True(PreparedMaterialSlots.Accepts(source.Reference, follow));
+            Assert.False(PreparedMaterialSlots.Accepts(source.Reference, PreparedMaterialSlot.SungStroke));
+        }
+        var seeded = StaticStyleProjection.DrawingSeed(style).Unsung.Strokes;
+        Assert.Equal(style.Unsung.Strokes.TotalWidthPx, seeded.TotalWidthPx);
+        Assert.Equal(plain, seeded[0]);
+        Assert.All(seeded, layer => Assert.IsType<MaterialSpec.Solid>(layer.Material));
+    }
+
     /// <summary>描边材质槽分两态（P3 第 6 步）：已唱显式描边沿用同一包材质时两槽各自绑定；换成普通材质时只有未唱一槽。</summary>
     [Fact]
     public async Task 已唱描边材质按自己的槽绑定()

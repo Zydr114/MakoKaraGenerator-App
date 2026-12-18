@@ -3,7 +3,7 @@ using System.Collections.Immutable;
 namespace MakoKaraGenerator.Scripting;
 
 /// <summary>明确选择真实目标的材质部位；标记两态对应 Pending／Elapsed。</summary>
-/// <remarks>描边槽指该态最内层描边的材质（包材质只能用在最内层）。数值与渲染层的准备帧材质槽一一对应。</remarks>
+/// <remarks>描边由内向外编号，原有无编号槽继续指第 1 层。数值与渲染层的准备帧材质槽一一对应。</remarks>
 public enum MaterialSlot
 {
     /// <summary>未唱填充。</summary>
@@ -14,6 +14,28 @@ public enum MaterialSlot
     UnsungStroke,
     /// <summary>已唱最内层描边。</summary>
     SungStroke,
+    /// <summary>未唱第 2 层描边。</summary>
+    UnsungStroke2,
+    /// <summary>已唱第 2 层描边。</summary>
+    SungStroke2,
+    /// <summary>未唱第 3 层描边。</summary>
+    UnsungStroke3,
+    /// <summary>已唱第 3 层描边。</summary>
+    SungStroke3,
+    /// <summary>未唱第 4 层描边。</summary>
+    UnsungStroke4,
+    /// <summary>已唱第 4 层描边。</summary>
+    SungStroke4,
+}
+
+internal static class StrokeSlots
+{
+    // 原四槽的数值保持不变，后续层按未唱、已唱成对追加。
+    internal const int Count = 2 + AppearanceView.MaxStrokes * 2;
+    internal static MaterialSlot At(bool sung, int index) =>
+        (sung ? MaterialSlot.SungStroke : MaterialSlot.UnsungStroke) + 2 * index;
+    internal static int Index(MaterialSlot slot) => (slot - MaterialSlot.UnsungStroke) / 2;
+    internal static bool Sung(MaterialSlot slot) => ((int)slot & 1) != 0;
 }
 
 /// <summary>图节点及 uniform 名字共同定义的、不可变的逐帧覆盖集。</summary>

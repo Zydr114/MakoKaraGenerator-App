@@ -46,7 +46,7 @@ internal sealed partial class FrameEffectHost
         var package = definition.PackageDefinition ?? throw new EffectOutputException("PackageDefinitionMissing", "包材质须有完整固定包定义。");
         if (!definition.Resources.Contains(handle)) throw new EffectOutputException("InvalidMaterialResource", "材质不属于本固定包修订。");
         var export = package.GetMaterial(handle.Identity.ExportId);
-        string region = slot is MaterialSlot.UnsungStroke or MaterialSlot.SungStroke ? "stroke" : "fill";
+        string region = PreparedMaterialSlots.IsStroke(PreparedMaterialSlots.From(slot)) ? "stroke" : "fill";
         if (!export.Regions.Contains(region, StringComparer.Ordinal))
             throw new EffectOutputException("PackageMaterialRegionInvalid", "材质未声明实际写入区域：" + region);
         if (export.Outputs.Any(item => !item.Requires.IsEmpty || !item.DependsOn.IsEmpty))

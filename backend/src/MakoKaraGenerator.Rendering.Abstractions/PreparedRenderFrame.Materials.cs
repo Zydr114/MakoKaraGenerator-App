@@ -15,27 +15,39 @@ public enum PreparedMaterialSlot
     UnsungStroke,
     /// <summary>已唱最内层描边。</summary>
     SungStroke,
+    /// <summary>未唱第 2 层描边。</summary>
+    UnsungStroke2,
+    /// <summary>已唱第 2 层描边。</summary>
+    SungStroke2,
+    /// <summary>未唱第 3 层描边。</summary>
+    UnsungStroke3,
+    /// <summary>已唱第 3 层描边。</summary>
+    SungStroke3,
+    /// <summary>未唱第 4 层描边。</summary>
+    UnsungStroke4,
+    /// <summary>已唱第 4 层描边。</summary>
+    SungStroke4,
 }
 /// <summary>材质槽的换算与源引用归属。</summary>
 public static class PreparedMaterialSlots
 {
     /// <summary>SDK 材质槽对应的准备帧材质槽。</summary>
-    public static PreparedMaterialSlot From(MaterialSlot slot) => slot switch
-    {
-        MaterialSlot.UnsungFill => PreparedMaterialSlot.UnsungFill,
-        MaterialSlot.SungFill => PreparedMaterialSlot.SungFill,
-        MaterialSlot.UnsungStroke => PreparedMaterialSlot.UnsungStroke,
-        MaterialSlot.SungStroke => PreparedMaterialSlot.SungStroke,
-        _ => throw new PreparedFrameException("InvalidMaterialSlot", "未知材质部位。"),
-    };
+    public static PreparedMaterialSlot From(MaterialSlot slot) => Enum.IsDefined(slot) ? (PreparedMaterialSlot)slot
+        : throw new PreparedFrameException("InvalidMaterialSlot", "未知材质部位。");
     /// <summary>是否是描边槽（未唱或已唱）。</summary>
-    public static bool IsStroke(PreparedMaterialSlot slot) => slot is PreparedMaterialSlot.UnsungStroke or PreparedMaterialSlot.SungStroke;
+    public static bool IsStroke(PreparedMaterialSlot slot) => slot is >= PreparedMaterialSlot.UnsungStroke and <= PreparedMaterialSlot.SungStroke4;
+    /// <summary>描边槽的零基层号。</summary>
+    public static int StrokeIndex(PreparedMaterialSlot slot) => IsStroke(slot) ? StrokeSlots.Index((MaterialSlot)slot)
+        : throw new PreparedFrameException("InvalidMaterialSlot", "需要描边材质槽。");
+    /// <summary>按状态和零基层号定位描边。</summary>
+    public static PreparedMaterialSlot Stroke(bool sung, int index) => index is >= 0 and < StrokeLayers.MaxCount
+        ? From(StrokeSlots.At(sung, index)) : throw new PreparedFrameException("InvalidMaterialSlot", "描边层号无效。");
     /// <summary>源材质引用按自己的路径与区域所属的槽：描边区域按路径分未唱／已唱，填充同理。</summary>
     public static PreparedMaterialSlot Of(SourceMaterialReference reference)
     {
         ArgumentNullException.ThrowIfNull(reference);
         bool sung = SourceMaterialCatalog.IsSung(reference);
-        return reference.Region == "stroke" ? sung ? PreparedMaterialSlot.SungStroke : PreparedMaterialSlot.UnsungStroke
+        return reference.Region == "stroke" ? Stroke(sung, SourceMaterialCatalog.StrokeIndex(reference))
             : sung ? PreparedMaterialSlot.SungFill : PreparedMaterialSlot.UnsungFill;
     }
     /// <summary>
@@ -44,7 +56,7 @@ public static class PreparedMaterialSlots
     public static bool Accepts(SourceMaterialReference reference, PreparedMaterialSlot slot)
     {
         var own = Of(reference);
-        return own == slot || own == PreparedMaterialSlot.UnsungStroke && slot == PreparedMaterialSlot.SungStroke;
+        return own == slot || IsStroke(own) && !StrokeSlots.Sung((MaterialSlot)own) && slot == Stroke(true, StrokeIndex(own));
     }
     /// <summary>两个包材质是否是同一份材质：同一句柄、内容相同的参数与相同的 uniform 覆盖。</summary>
     /// <remarks>两态描边材质相同时渲染器照旧只执行一个描边材质部件，不按侧拆开。</remarks>

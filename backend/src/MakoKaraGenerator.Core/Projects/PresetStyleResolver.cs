@@ -34,26 +34,37 @@ public sealed record PresetStyleResolution
         return ReferenceEquals(style, Style) ? this : this with { Style = style };
     }
 
-    /// <summary>包材质的真实源引用；普通材质返回空。</summary>
-    /// <param name="property">填充或描边属性：<c>unsung.fill</c>、<c>sung.fill</c>、<c>unsung.strokes</c>、<c>sung.strokes</c>。</param>
-    /// <returns>引用；路径与 <see cref="SourceMaterialCatalog"/> 收集的一致。</returns>
-    /// <remarks>包材质只允许用在最内层描边；已唱描边跟随未唱时引用未唱一侧的来源。</remarks>
-    public SourceMaterialReference? MaterialReference(LyricStyleProperty property)
+    /// <summary>读取填充或最内层描边的包材质来源。</summary>
+    public SourceMaterialReference? MaterialReference(LyricStyleProperty property) => MaterialReference(property, 0);
+
+    /// <summary>按真实层号读取包材质来源。已唱跟随时使用未唱同层的来源。</summary>
+    /// <param name="property">填充或描边属性。</param>
+    /// <param name="layerIndex">从内向外的零基层号，填充只接受 0。</param>
+    /// <returns>与 <see cref="SourceMaterialCatalog"/> 一致的引用。普通材质或该态没有这一层时返回空。</returns>
+    public SourceMaterialReference? MaterialReference(LyricStyleProperty property, int layerIndex)
     {
         if (property == LyricStyleProperty.SungStrokes && Style.Sung.Strokes.FollowsUnsung)
             property = LyricStyleProperty.UnsungStrokes;
-        var (material, state, member, region) = property switch
+        bool stroke = property is LyricStyleProperty.UnsungStrokes or LyricStyleProperty.SungStrokes;
+        ArgumentOutOfRangeException.ThrowIfNegative(layerIndex);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(layerIndex, stroke ? StrokeLayers.MaxCount : 1);
+        MaterialSpec? material = property switch
         {
-            LyricStyleProperty.UnsungFill => (Style.Unsung.Fill.Material, false, SourceMaterialCatalog.FillMember, "fill"),
-            LyricStyleProperty.SungFill => (Style.Sung.Fill.Material, true, SourceMaterialCatalog.FillMember, "fill"),
-            LyricStyleProperty.UnsungStrokes => (Style.Unsung.Strokes.Innermost?.Material, false, SourceMaterialCatalog.StrokeMember(0), "stroke"),
-            LyricStyleProperty.SungStrokes => (Style.Sung.Strokes.Value?.Innermost?.Material, true, SourceMaterialCatalog.StrokeMember(0), "stroke"),
+            LyricStyleProperty.UnsungFill => Style.Unsung.Fill.Material,
+            LyricStyleProperty.SungFill => Style.Sung.Fill.Material,
+            LyricStyleProperty.UnsungStrokes => LayerMaterial(Style.Unsung.Strokes),
+            LyricStyleProperty.SungStrokes => LayerMaterial(Style.Sung.Strokes.Value),
             _ => throw new ArgumentOutOfRangeException(nameof(property)),
         };
         if (material is not MaterialSpec.PackageMaterial package) return null;
         string path = Sources[property];
         bool scene = path.EndsWith(".appearance.custom", StringComparison.Ordinal);
-        return new(path + SourceMaterialCatalog.Suffix(state, scene, member), region, package);
+        bool sung = property is LyricStyleProperty.SungFill or LyricStyleProperty.SungStrokes;
+        string member = stroke ? SourceMaterialCatalog.StrokeMember(layerIndex) : SourceMaterialCatalog.FillMember;
+        return new(path + SourceMaterialCatalog.Suffix(sung, scene, member), stroke ? "stroke" : "fill", package);
+
+        MaterialSpec? LayerMaterial(StrokeLayers? layers) =>
+            layers is not null && layerIndex < layers.Count ? layers[layerIndex].Material : null;
     }
 }
 

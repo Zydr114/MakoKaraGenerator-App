@@ -117,21 +117,22 @@ public sealed partial class SkiaRenderPipeline
     /// <summary>
     /// 在一张层里画多重描边（P3 设计 §6.2）：由外向内，画笔宽度取到该层外缘的累计宽度的两倍；最外层普通叠加，
     /// 内层用替换混合覆盖外层的内侧（半透明内圈不透出外圈颜色，边缘仍有抗锯齿）；最后用字形减去内部。
-    /// 外圈描边部件只画第 2 层起的各圈，并减去最内层占据的范围。单层时与 P3 之前的画法逐像素相同。
+    /// 分段捕获时减去起始层以内的累计轮廓。单层时与 P3 之前的画法逐像素相同。
     /// </summary>
     private void DrawStrokes(SKCanvas canvas, ShapedLine shaped, TextLayoutOptions options, float originX, float baselineY,
         StrokeLayers strokes, LyricStyle style, Composition composition, SKMatrix device, bool antialias,
         ImmutableArray<int> drawUnitIndices, CapturePaint? capture, LineSpan? lineSpan,
         IReadOnlyList<HighlightPeak> peaks)
     {
-        int first = capture?.OuterStrokeOnly == true ? 1 : 0;
-        if (strokes.Count <= first) return;
+        int first = capture?.FirstStroke ?? 0;
+        int last = capture?.LastStroke(strokes.Count) ?? strokes.Count - 1;
+        if (last < first) return;
         var reach = new float[strokes.Count];
         for (int index = 0; index < strokes.Count; index++) reach[index] = (index == 0 ? 0f : reach[index - 1]) + strokes[index].WidthPx;
         var shadings = new TextShading?[strokes.Count];
         try
         {
-            for (int index = first; index < strokes.Count; index++)
+            for (int index = first; index <= last; index++)
             {
                 var spec = strokes[index];
                 if (spec.Gradient is { } strokeGradient)
@@ -144,14 +145,14 @@ public sealed partial class SkiaRenderPipeline
                 if (spec.Gradient is not null && shadings[index]!.IsEmpty)
                     throw new PreparedFrameException("GradientShaderUnavailable", "无法创建实际描边渐变，不能改用纯色或隐藏描边。");
             }
-            // 材质基础外观（只有最内层一圈）先画白色轮廓再按区域上色；按单字时每个字簇的颜色不同，改为直接带各自的着色器绘制。
+            // 材质基础外观（当前层）先画白色轮廓再按区域上色；按单字时每个字簇的颜色不同，改为直接带各自的着色器绘制。
             bool regionColored = capture?.MaterialFallback is not null && shadings[first]!.UnitShader is null;
             using var strokeReservation = capture?.Layer("CaptureStrokeLayer");
             // 在独立图层画外扩轮廓，再用不透明字形遮罩减去内部。
             // 遮罩不读取填充透明度，因此透明填充也不会露出内半边描边。
             capture?.MarkDrawn(canvas);
             int strokeLayer = canvas.SaveLayer();
-            for (int index = strokes.Count - 1; index >= first; index--)
+            for (int index = last; index >= first; index--)
             {
                 var spec = strokes[index]; var shading = shadings[index]!;
                 _geometry.LayoutEngine.DrawLine(
@@ -160,7 +161,7 @@ public sealed partial class SkiaRenderPipeline
                     SKPaintStyle.Stroke, reach[index] * 2f,
                     shader: regionColored ? null : shading.Shared,
                     strokeJoin: SkiaTextLayoutEngine.ToSkStrokeJoin(spec.Join),
-                    blendMode: index == strokes.Count - 1 ? SKBlendMode.SrcOver : SKBlendMode.Src,
+                    blendMode: index == last ? SKBlendMode.SrcOver : SKBlendMode.Src,
                     drawUnitIndices: drawUnitIndices, unitShader: shading.UnitShader);
             }
             // Raw 覆盖减除与 GlyphCoverage 同样的白色字形；锁定后端的黑／白抗锯齿边缘并不完全相同。
@@ -170,7 +171,7 @@ public sealed partial class SkiaRenderPipeline
                 _geometry.LayoutEngine.DrawLine(canvas, shaped, options, originX, baselineY, cut, antialias,
                     blendMode: SKBlendMode.DstOut, drawUnitIndices: drawUnitIndices);
             else
-                _geometry.LayoutEngine.DrawOutline(canvas, shaped, options, originX, baselineY, strokes[0].WidthPx, SkiaTextLayoutEngine.ToSkStrokeJoin(strokes[0].Join),
+                _geometry.LayoutEngine.DrawOutline(canvas, shaped, options, originX, baselineY, reach[first - 1], SkiaTextLayoutEngine.ToSkStrokeJoin(strokes[first - 1].Join),
                     cut, antialias, drawUnitIndices, SKBlendMode.DstOut);
             // 描边层里只有描边：高亮直接画满峰的范围，混合器保持目标 α，没有描边的地方不变（P3 设计 §10.3）。
             if (!regionColored)

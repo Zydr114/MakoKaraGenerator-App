@@ -6,7 +6,7 @@ using MakoKaraGenerator.Scripting.Execution;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-/// <summary>P3 第 4 步：描边包材质只占最内层一圈，外圈由外圈描边部件原样绘制（P3 设计 §6.3）。</summary>
+/// <summary>真实包材质与普通描边的分层像素对照。</summary>
 public sealed class PerfFixturePackageStrokesTests : PerfFixturePackageTestBase
 {
     [Fact]
@@ -38,12 +38,62 @@ public sealed class PerfFixturePackageStrokesTests : PerfFixturePackageTestBase
         }
     }
 
-    private static async Task<byte[]> RenderStrokes(EffectPackageContents package, StrokeLayers strokes)
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(.25, true)]
+    public async Task 四层材质与普通描边的内部像素一致且两态独立(double feather, bool independent)
+    {
+        var package = await Read("MaterialConstant");
+        StrokeSpec Layer(int r, int g, int b, int width, bool ink)
+        {
+            var solid = StrokeSpec.Create(new((byte)(r * 255), (byte)(g * 255), (byte)(b * 255)), width);
+            if (!ink) return solid;
+            var parameters = EffectParameterOverrides.Parse($$$"""{"color":{"r":{{{r}}},"g":{{{g}}},"b":{{{b}}},"a":1}}""");
+            return solid with { Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "constant", parameters) };
+        }
+        Task<byte[]> Draw(bool ink) => RenderStrokes(package,
+            [Layer(1, 0, 0, 5, ink), Layer(0, 1, 0, 4, ink), Layer(0, 0, 1, 6, ink), Layer(1, 0, 1, 5, ink)],
+            independent ? [Layer(0, 1, 1, 4, false), Layer(1, 1, 0, 7, ink), Layer(1, 0, 0, 4, false)] : null, feather);
+        var expected = await Draw(false);
+        var actual = await Draw(true);
+        // 取对照图中上下左右均为相同实色的内部像素，避开抗锯齿边界。
+        const int row = 640 * 4;
+        HashSet<uint> colors = [];
+        int samples = 0, different = 0;
+        for (int i = row; i < expected.Length - row; i += 4)
+        {
+            uint color = BitConverter.ToUInt32(expected, i);
+            if (color is 0 or uint.MaxValue || expected[i + 3] != 255
+                || BitConverter.ToUInt32(expected, i - 4) != color || BitConverter.ToUInt32(expected, i + 4) != color
+                || BitConverter.ToUInt32(expected, i - row) != color || BitConverter.ToUInt32(expected, i + row) != color) continue;
+            colors.Add(color);
+            samples++;
+            if (color != BitConverter.ToUInt32(actual, i)) different++;
+        }
+        Assert.True(colors.Count >= (independent ? 6 : 4), $"对照色数 {colors.Count}");
+        Assert.True(samples > 500 && different <= samples * .01, $"不同内部像素 {different}/{samples}");
+    }
+
+    private static async Task<byte[]> RenderStrokes(EffectPackageContents package, StrokeLayers strokes,
+        StrokeLayers? sung = null, double feather = 0)
     {
         var project = Plain(package, []);
-        project = project with { StyleOverride = LyricStyleOverride.FromStyle(project.LyricStyle with { Unsung = project.LyricStyle.Unsung with { Strokes = strokes } }) };
+        var style = project.LyricStyle;
+        project = project with { StyleOverride = LyricStyleOverride.FromStyle(style with
+        {
+            Unsung = style.Unsung with { Strokes = strokes },
+            Sung = style.Sung with { Strokes = sung is null ? Followable.Follow<StrokeLayers>() : Followable.Set(sung) },
+            Wipe = style.Wipe with { FeatherRatio = feather },
+        }) };
+        if (sung is not null)
+        {
+            var line = project.Lyrics.AllLines.Single();
+            project = project with { Lyrics = MakoKaraGenerator.Core.Lyrics.LyricsDocument.Create(
+                [line with { Tokens = [line.Tokens[0] with { Time = new(0, 2 * TimeUs) }] }]) };
+        }
         var snapshot = ProjectSnapshot.FromProject(project);
-        if (strokes.All(static layer => layer.Material is not MaterialSpec.PackageMaterial))
+        if (SourceMaterialCatalog.Collect(project).IsEmpty)
         {
             // 对照没有包材质：没有可准备的实例或源材质，直接绘制。
             using var plain = new SkiaRenderPipeline().Render(RenderRequest.At(snapshot, TimeUs) with { TransparentBackground = true });

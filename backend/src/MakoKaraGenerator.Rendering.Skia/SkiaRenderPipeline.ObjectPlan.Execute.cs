@@ -166,7 +166,7 @@ public sealed partial class SkiaRenderPipeline
             var captureBounds = memberBounds ??= MemberOriginalCaptureBounds(request, plan, step.Member, resources);
             // 对象成员的部件不含有自己图或材质的元素族。
             var captured = CaptureColorPart(request, CaptureTarget(step.Member), step.Part, captureBounds, state.Budget, resources,
-                step.Member == plan.Target ? plan.ExcludedTokens : null, step.Sung, probe, band);
+                step.Member == plan.Target ? plan.ExcludedTokens : null, step.Sung, probe, band, step.Range);
             state.Own(captured);
             SetOpacity(captured.QuantizedOpacity);
             var surface = captured.Surface;
@@ -256,7 +256,7 @@ public sealed partial class SkiaRenderPipeline
             return RasterSceneSurface(request, state.Bounds, state.Budget, ShaderSurfaceKind.Coverage, state.Resources, "CaptureWipeCoverage",
                 (canvas, resources, bytes) =>
                 {
-                    var paint = new CapturePaint(source, recipe, CaptureTokenId(target), resources, bytes, step.Part, excluded, InnermostStroke: recipe.IncludeStroke);
+                    var paint = new CapturePaint(source, recipe, CaptureTokenId(target), resources, bytes, step.Part, excluded, Range: step.Range);
                     if (item.Line is { } line) DrawSceneLine(canvas, request, request.Project.Composition, line, paint);
                 });
         }

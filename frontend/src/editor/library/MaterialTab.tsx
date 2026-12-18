@@ -9,7 +9,6 @@ import {
   changeMaterialKind,
   materialCandidates,
   materialFallbackColor,
-  MATERIAL_SLOTS,
   packageKey,
   packageMaterial,
   shortRevision,
@@ -87,17 +86,11 @@ export function MaterialTab(props: {
   return (
     <ExpressionFieldsProvider client={props.client}><div className="material-tab">
       <Group title="材质部位" className="slot-pick">
-        <Segmented
-          label="材质部位"
-          size="sm"
-          className="slot-buttons"
-          value={slot}
-          options={MATERIAL_SLOTS.filter((s) => availableMaterialSlots(definition.style).includes(s)).map((s) => ({
-            value: s,
-            label: SLOT_LABEL[s],
-            ...(props.issues.some((i) => i.where.kind === 'slot' && i.where.slot === s) ? { icon: 'error' as const } : {}),
-          }))}
-          onChange={props.onSlot}
+        <SlotPicker
+          definition={definition}
+          issues={props.issues}
+          slot={slot}
+          onSlot={props.onSlot}
         />
         <Note>选中的部位同时是试样画布的材质焦点。</Note>
         {slot.startsWith('sungStroke') && definition.style.sung.strokes.kind === 'follow' &&
@@ -133,6 +126,91 @@ export function MaterialTab(props: {
       )}
       <PackagesPanel store={props.store} definition={definition} draft={draft} catalog={catalog} disabled={props.disabled} />
     </div></ExpressionFieldsProvider>
+  );
+}
+
+type PrimarySlot = 'unsungFill' | 'sungFill' | 'stroke' | 'sungStroke';
+
+function primarySlotOf(slot: TemplateMaterialSlot): PrimarySlot {
+  if (slot === 'unsungFill' || slot === 'sungFill') return slot;
+  return slot.startsWith('sungStroke') ? 'sungStroke' : 'stroke';
+}
+
+/** 部位选择按“主部位（填充/描边）→ 描边层级（仅多层描边时展开）”两级展示，避免多层描边横排超界。 */
+function SlotPicker(props: {
+  definition: FullTemplateDefinition;
+  issues: readonly DefinitionIssue[];
+  slot: TemplateMaterialSlot;
+  onSlot: (slot: TemplateMaterialSlot) => void;
+}) {
+  const { definition, issues, slot, onSlot } = props;
+  const available = availableMaterialSlots(definition.style);
+  const unsungStrokeSlots = available.filter((s) => s.startsWith('stroke'));
+  const sungStrokeSlots = available.filter((s) => s.startsWith('sungStroke'));
+  const hasIssue = (target: TemplateMaterialSlot) => issues.some((i) => i.where.kind === 'slot' && i.where.slot === target);
+  const activePrimary = primarySlotOf(slot);
+  const followsUnsung = definition.style.sung.strokes.kind === 'follow';
+
+  const primaryOptions: { value: PrimarySlot; label: string; icon?: 'error' }[] = [
+    { value: 'unsungFill', label: SLOT_LABEL.unsungFill, ...(hasIssue('unsungFill') ? { icon: 'error' as const } : {}) },
+    { value: 'sungFill', label: SLOT_LABEL.sungFill, ...(hasIssue('sungFill') ? { icon: 'error' as const } : {}) },
+    ...(unsungStrokeSlots.length > 0
+      ? [{ value: 'stroke' as const, label: SLOT_LABEL.stroke, ...(unsungStrokeSlots.some(hasIssue) ? { icon: 'error' as const } : {}) }]
+      : []),
+    ...(sungStrokeSlots.length > 0
+      ? [{ value: 'sungStroke' as const, label: SLOT_LABEL.sungStroke, ...(sungStrokeSlots.some(hasIssue) ? { icon: 'error' as const } : {}) }]
+      : []),
+  ];
+
+  const activeStrokes = activePrimary === 'stroke' ? unsungStrokeSlots : activePrimary === 'sungStroke' ? sungStrokeSlots : [];
+  const activeLayerIndex = Math.max(0, activeStrokes.indexOf(slot));
+
+  const choosePrimary = (next: PrimarySlot) => {
+    if (next === 'unsungFill' || next === 'sungFill') {
+      onSlot(next);
+      return;
+    }
+    const targetList = next === 'stroke' ? unsungStrokeSlots : sungStrokeSlots;
+    if (targetList.length === 0) return;
+    // 在未唱描边与已唱描边之间切换时保留当前层级（超出则回落到最外层）；从填充切入时选第 1 层。
+    const preferredIndex = activeStrokes.length > 0 ? Math.min(activeLayerIndex, targetList.length - 1) : 0;
+    onSlot(targetList[preferredIndex]!);
+  };
+
+  return (
+    <>
+      <Segmented
+        label="材质部位"
+        size="sm"
+        className="slot-buttons"
+        value={activePrimary}
+        options={primaryOptions}
+        onChange={choosePrimary}
+      />
+      {activeStrokes.length > 1 && (
+        <div className="slot-layers">
+          <div className="slot-layers-head">
+            <span className="slot-layers-lbl">{activePrimary === 'sungStroke' ? '已唱描边层级' : '未唱描边层级'}</span>
+            <span className="slot-layers-hint">
+              共 {activeStrokes.length} 层，由内到外{activePrimary === 'sungStroke' && followsUnsung ? ' · 跟随未唱' : ''}
+            </span>
+          </div>
+          <Segmented
+            label={activePrimary === 'sungStroke' ? '已唱描边层级' : '未唱描边层级'}
+            size="sm"
+            stretch
+            className="slot-layer-buttons"
+            value={slot}
+            options={activeStrokes.map((s, index) => ({
+              value: s,
+              label: `第 ${index + 1} 层`,
+              ...(hasIssue(s) ? { icon: 'error' as const } : {}),
+            }))}
+            onChange={onSlot}
+          />
+        </div>
+      )}
+    </>
   );
 }
 

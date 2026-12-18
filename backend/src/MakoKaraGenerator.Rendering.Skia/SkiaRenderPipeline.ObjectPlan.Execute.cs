@@ -127,15 +127,11 @@ public sealed partial class SkiaRenderPipeline
             WipeBandProbe? sides = null;
             GraphRect? memberBounds = null;
             int strokeStart = -1;
-            bool hasOuterMaterial = false;
             foreach (var step in plan.Parts)
             {
                 if (step.Member != member) continue;
-                if (step.Range is { } range)
-                {
-                    if (strokeStart < 0) strokeStart = state.Layers.Count;
-                    hasOuterMaterial |= range.First > 0 && step.Kind == ObjectPartKind.Material;
-                }
+                if (step.Range is { First: > 0 } && step.Kind != ObjectPartKind.KnownEmpty && strokeStart < 0)
+                    strokeStart = state.Layers.Count;
                 var band = step.Sung switch { false => sides = new(), true => sides, null => null };
                 switch (step.Kind)
                 {
@@ -146,11 +142,10 @@ public sealed partial class SkiaRenderPipeline
                 if (step.Sung == false) continue;
                 if (step.Sung == true && sides?.Seen == true) MergeWipeSides(request, plan, state, step);
                 sides = null;
-                if (step.Range is { First: 0 })
+                if (step.Range is { First: 0 } && strokeStart >= 0)
                 {
-                    if (hasOuterMaterial) MergeStrokeRings(request, state, strokeStart);
+                    MergeStrokeRings(request, state, strokeStart);
                     strokeStart = -1;
-                    hasOuterMaterial = false;
                 }
             }
         }
@@ -232,6 +227,7 @@ public sealed partial class SkiaRenderPipeline
         if (active.Length < 2) return;
         var history = active.SelectMany(layer => layer.History).Where(IsReplacementResult).ToImmutableArray();
         var context = CompositionContext(request, state.Bounds);
+        List<ImageCompositionPayload> temporary = [];
         var color = Sum(ShaderSurfaceKind.Color, active.Select(layer => layer.Surface));
         ImageCompositionPayload? combined = null;
         try
@@ -244,6 +240,7 @@ public sealed partial class SkiaRenderPipeline
             else state.Own(color);
         }
         catch { color.Dispose(); throw; }
+        finally { foreach (var payload in temporary) payload.Dispose(); }
 
         state.Layers.RemoveRange(first, rings.Count);
         var material = active.FirstOrDefault(layer => layer.Owner is not null);
@@ -262,8 +259,10 @@ public sealed partial class SkiaRenderPipeline
         {
             if (layer.ClosedPayload is { } closed) return closed.Erasure;
             if (!layer.History.Any(IsReplacementResult)) return layer.Surface;
-            return state.Own(_compositionProgram.CaptureCompositionPayload(layer.History, state.Resources,
-                cancellationToken: request.CancellationToken)).Erasure;
+            var payload = _compositionProgram.CaptureCompositionPayload(layer.History, state.Resources,
+                cancellationToken: request.CancellationToken);
+            temporary.Add(payload);
+            return payload.Erasure;
         }
 
         SkiaGraphSurface Sum(ShaderSurfaceKind kind, IEnumerable<SkiaGraphSurface> inputs)

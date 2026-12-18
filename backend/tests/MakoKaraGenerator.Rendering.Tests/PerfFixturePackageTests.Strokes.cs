@@ -77,14 +77,15 @@ public sealed class PerfFixturePackageStrokesTests : PerfFixturePackageTestBase
     }
 
     [SkippableTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task 相邻不透明材质之间没有透明接缝(bool gpu)
+    [InlineData(false, false)] [InlineData(true, false)]
+    [InlineData(false, true)] [InlineData(true, true)]
+    public async Task 相邻不透明材质之间没有透明接缝(bool gpu, bool nativeOuter)
     {
         Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         var package = await Read("MaterialConstant");
         var ink = new StrokeSpec { WidthPx = 5, Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "constant") };
-        var actual = await RenderStrokes(package, [ink, ink, ink, ink], gpu: gpu);
+        var outer = nativeOuter ? StrokeSpec.Create(RgbaColor.Black, 5) : ink;
+        var actual = await RenderStrokes(package, [ink, outer, outer, outer], gpu: gpu);
         var expected = await RenderStrokes(package, [ink with { WidthPx = 20 }], gpu: gpu);
         int gaps = 0;
         for (int i = 3; i < expected.Length; i += 4)
@@ -92,8 +93,34 @@ public sealed class PerfFixturePackageStrokesTests : PerfFixturePackageTestBase
         Assert.Equal(0, gaps);
     }
 
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 仅外圈使用背景材质时透明输出回退到对应层且保留半透明内圈(bool gpu)
+    {
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
+        var package = await Read("MaterialBackdrop");
+        var inner = StrokeSpec.Create(new(255, 0, 0, 128), 5);
+        var plain = StrokeSpec.Create(new(0, 255, 0), 5);
+        var ink = new StrokeSpec { WidthPx = 5, Material = new MaterialSpec.PackageMaterial(package.PackageId, package.Revision, "backdrop") };
+        var actual = await RenderStrokes(package, [inner, ink, plain, ink], gpu: gpu, export: "backdrop");
+        var fallback = StrokeSpec.Create(new(51, 102, 204), 5);
+        var expected = await RenderStrokes(package, [inner, fallback, plain, fallback], gpu: gpu);
+        int samples = 0;
+        for (int i = 0; i < actual.Length; i += 4)
+        {
+            if ((expected[i], expected[i + 1], expected[i + 2], expected[i + 3]) is not
+                ((0, 0, 128, 128) or (0, 255, 0, 255) or (204, 102, 51, 255))) continue;
+            samples++;
+            for (int c = 0; c < 4; c++)
+                Assert.True(Math.Abs(actual[i + c] - expected[i + c]) <= 2,
+                    $"像素 {i / 4 % 640},{i / 4 / 640} 预期 {BitConverter.ToString(expected, i, 4)} 实际 {BitConverter.ToString(actual, i, 4)}");
+        }
+        Assert.True(samples > 500);
+    }
+
     private static async Task<byte[]> RenderStrokes(EffectPackageContents package, StrokeLayers strokes,
-        StrokeLayers? sung = null, double feather = 0, bool gpu = false)
+        StrokeLayers? sung = null, double feather = 0, bool gpu = false, string export = "constant")
     {
         var project = Plain(package, []);
         var style = project.LyricStyle;
@@ -113,7 +140,9 @@ public sealed class PerfFixturePackageStrokesTests : PerfFixturePackageTestBase
         if (SourceMaterialCatalog.Collect(project).IsEmpty)
         {
             // 对照没有包材质：没有可准备的实例或源材质，直接绘制。
-            using var plain = new SkiaRenderPipeline().Render(RenderRequest.At(snapshot, TimeUs) with { TransparentBackground = true });
+            using var plainDevice = BaseMaterialRuntimeTests.Device(gpu);
+            using var direct = new SkiaRenderPipeline(null, null, null, null, false, plainDevice, false);
+            using var plain = direct.Render(RenderRequest.At(snapshot, TimeUs) with { TransparentBackground = true });
             return plain.PixelMemory.ToArray();
         }
         var compiled = await Compile(project);
@@ -122,10 +151,15 @@ public sealed class PerfFixturePackageStrokesTests : PerfFixturePackageTestBase
         var compiledPackage = Assert.Single(compiled.Packages);
         using var device = BaseMaterialRuntimeTests.Device(gpu);
         using var native = CompiledPackageGraphExports.CompileWithDevice(compiledPackage.Definition, null, device);
-        using var resources = new SceneImageEffectResources([], null, [native.CreateMaterialProgram(compiledPackage.Resources.GetMaterial("constant"), Canvas)]);
+        using var resources = new SceneImageEffectResources([], null, [native.CreateMaterialProgram(compiledPackage.Resources.GetMaterial(export), Canvas)]);
         using var renderer = new SkiaRenderPipeline(null, null, null, resources, false, device, false);
         using var image = renderer.Render(RenderRequest.At(snapshot, TimeUs) with { PreparedFrame = frame, TransparentBackground = true });
-        Assert.Empty(image.MaterialDiagnostics);
+        if (export == "backdrop")
+        {
+            Assert.NotEmpty(image.MaterialDiagnostics);
+            Assert.All(image.MaterialDiagnostics, item => Assert.Equal("TransparentBackgroundDependency", item.Code));
+        }
+        else Assert.Empty(image.MaterialDiagnostics);
         return image.PixelMemory.ToArray();
     }
 }

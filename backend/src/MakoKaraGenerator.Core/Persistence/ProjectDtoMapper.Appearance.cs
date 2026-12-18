@@ -115,7 +115,7 @@ internal static partial class ProjectDtoMapper
         };
     }
 
-    /// <summary>读取由内向外的描边列表：每层必须完整给出材质、正宽度与拐角；层数与包材质位置按列表规则校验。</summary>
+    /// <summary>读取由内向外的描边列表：每层必须完整给出材质、正宽度与拐角。</summary>
     private static StrokeLayers ReadStrokes(JsonElement value, string path, List<ProjectIssue> issues,
         bool allowUnsupportedGradients = false)
     {
@@ -136,7 +136,7 @@ internal static partial class ProjectDtoMapper
         }
         StrokeLayers result = StrokeLayers.From(layers);
         return result.IsValid ? result : throw Error("StyleStrokesInvalid", path,
-            $"描边列表至多 {StrokeLayers.MaxCount} 层，包材质只能用在第 0 层（最内层）。");
+            $"描边列表至多 {StrokeLayers.MaxCount} 层，每层须有有效材质、正宽度与合法拐角。");
     }
 
     private static Followable<T> ReadFollowable<T>(JsonElement value, string path, Func<JsonElement, T?> read)

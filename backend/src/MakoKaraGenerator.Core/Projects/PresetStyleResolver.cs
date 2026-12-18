@@ -46,8 +46,8 @@ public sealed record PresetStyleResolution
         {
             LyricStyleProperty.UnsungFill => (Style.Unsung.Fill.Material, false, SourceMaterialCatalog.FillMember, "fill"),
             LyricStyleProperty.SungFill => (Style.Sung.Fill.Material, true, SourceMaterialCatalog.FillMember, "fill"),
-            LyricStyleProperty.UnsungStrokes => (Style.Unsung.Strokes.Innermost?.Material, false, SourceMaterialCatalog.StrokeMember, "stroke"),
-            LyricStyleProperty.SungStrokes => (Style.Sung.Strokes.Value?.Innermost?.Material, true, SourceMaterialCatalog.StrokeMember, "stroke"),
+            LyricStyleProperty.UnsungStrokes => (Style.Unsung.Strokes.Innermost?.Material, false, SourceMaterialCatalog.StrokeMember(0), "stroke"),
+            LyricStyleProperty.SungStrokes => (Style.Sung.Strokes.Value?.Innermost?.Material, true, SourceMaterialCatalog.StrokeMember(0), "stroke"),
             _ => throw new ArgumentOutOfRangeException(nameof(property)),
         };
         if (material is not MaterialSpec.PackageMaterial package) return null;

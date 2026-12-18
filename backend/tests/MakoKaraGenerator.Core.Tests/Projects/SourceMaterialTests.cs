@@ -84,6 +84,71 @@ public sealed class SourceMaterialTests
         Assert.Equal(LyricsDocument.CurrentSchemaVersion, JsonNode.Parse(ProjectFileFixture.ReadLyrics(directory.Path))!["schemaVersion"]!.GetValue<int>());
     }
 
+    [Fact]
+    public void 两态各层包材质保留真实层号和参数并往返工程歌词及模板()
+    {
+        using TemporaryDirectory directory = new();
+        var package = MixedEffectPackageFixture.Contents();
+        var plain = StrokeSpec.Create(RgbaColor.White, 1);
+        var a = new StrokeSpec { Material = Material(package), WidthPx = 2 };
+        var b = new StrokeSpec { Material = Material(package, """{"amount":0.7}"""), WidthPx = 3, Join = StrokeJoin.Bevel };
+        var style = LyricStyle.Default with
+        {
+            Unsung = LyricStyle.Default.Unsung with { Strokes = [plain, a, plain, b] },
+            Sung = LyricStyle.Default.Sung with { Strokes = Followable.Set<StrokeLayers>([plain, b, a]) },
+        };
+        var project = Source(package) with { StyleOverride = LyricStyleOverride.FromStyle(style) };
+        LyricStyleProperty[] properties = [LyricStyleProperty.UnsungStrokes, LyricStyleProperty.SungStrokes];
+        project = StyleBatchEditor.Apply(project, StyleTargetLevel.Token, [new(0, 0)], style, properties);
+        ProjectStore.Save(project, directory.Path);
+        var copy = ProjectStore.Load(directory.Path).Project!;
+        Assert.Equal(style, copy.LyricStyle);
+        Assert.Equal(project.Lyrics.Lines[0].Tokens[0].StyleOverride, copy.Lyrics.Lines[0].Tokens[0].StyleOverride);
+        var references = SourceMaterialCatalog.Collect(copy);
+        Assert.Equal(8, references.Length);
+        Assert.Equal(SourceMaterialCatalog.CollectForRuntime(copy.StyleOverride, copy.Lyrics, copy.LyricPresentation, copy.PresetApplications).ToArray(),
+            references.ToArray());
+        foreach (var path in new[] { "styleOverride", $"lyrics.branches.{copy.Lyrics.PrimaryBranch!.Id}.lines.line.tokens.a.styleOverride" })
+        {
+            Assert.Contains(new SourceMaterialReference(path + ".unsung.strokes.1.material", "stroke", Material(package)), references);
+            Assert.Contains(new SourceMaterialReference(path + ".unsung.strokes.3.material", "stroke", (MaterialSpec.PackageMaterial)b.Material), references);
+            Assert.Contains(new SourceMaterialReference(path + ".sung.strokes.1.material", "stroke", (MaterialSpec.PackageMaterial)b.Material), references);
+            Assert.Contains(new SourceMaterialReference(path + ".sung.strokes.2.material", "stroke", Material(package)), references);
+        }
+        var scene = SourceMaterialCatalog.Collect(style, "appearance.custom", scene: true);
+        Assert.Equal([false, false, true, true], scene.Select(SourceMaterialCatalog.IsSung));
+        Assert.Equal("appearance.custom.pending.strokes.3.material", scene[1].Path);
+        Assert.Equal("appearance.custom.elapsed.strokes.2.material", scene[3].Path);
+
+        string library = StyleTemplateLibrary.ResolvePath(directory.Path);
+        var template = StyleTemplate.Create("layers", "多层", StyleTemplateKind.Line, style, properties, packages: [package]);
+        StyleTemplateLibrary.Save(library, [template]);
+        var loaded = Assert.Single(StyleTemplateLibrary.Load(library).Templates);
+        Assert.Equal(style, loaded.Style);
+        Assert.Equal(package.Revision, Assert.Single(loaded.Packages).Revision);
+    }
+
+    [Fact]
+    public void 仅外层引用也阻止注销和缺包保存且跟随不重复计入()
+    {
+        using TemporaryDirectory directory = new();
+        var package = MixedEffectPackageFixture.Contents();
+        var inner = StrokeSpec.Create(RgbaColor.White, 1);
+        var outer = new StrokeSpec { WidthPx = 2, Material = Material(package) };
+        var project = Source(package) with { StyleOverride = new() { UnsungStrokes = [inner, outer] } };
+        var reference = Assert.Single(SourceMaterialCatalog.Collect(project));
+        Assert.Equal("styleOverride.unsung.strokes.1.material", reference.Path);
+        Assert.Equal("EffectPackageInUse", Assert.Throws<EffectPackageException>(() =>
+            ProjectEffectsEditor.Unregister(project, package.PackageId, package.Revision)).Code);
+        var missing = project with { Effects = ProjectEffects.Empty };
+        Assert.Equal(reference.Path, Assert.Throws<EffectPackageException>(() => ProjectStore.Save(missing, directory.Path)).Path);
+        var invalid = outer with { Material = Material(package, """{"amount":"bad"}""") };
+        var changed = project with { StyleOverride = new() { UnsungStrokes = [inner, invalid] } };
+        Assert.NotEqual(ProjectEffectInputs.Fingerprint(project), ProjectEffectInputs.Fingerprint(changed));
+        Assert.Contains(ProjectValidator.Validate(changed, ValidationContext.Export).Issues,
+            issue => issue.Code == DiagnosticCode.InvalidEffectInstance && issue.Location!.StartsWith(reference.Path, StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("legacy")]
     [InlineData("mixed")]

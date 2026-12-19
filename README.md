@@ -246,7 +246,8 @@
 - **GPU 硬件加速实时预览与背景合成**：支持设置纯色、图片或视频作为背景媒体（支持异步帧预取、适配模式与播放同步）；桌面端采用原生共享纹理 / 共享内存管线（Linux 多 GPU 桌面自动默认切换至 `SHM` 传输以保障跨卡稳定呈现），默认以 **`720p · 24 fps`** 启动并支持最高 **`1080p · 120 fps`** / **`1440p · 60 fps`** 多档实时预览预设，同时保留跨平台浏览器入口。
 - **MDX-Net 两阶段人声分离与多音轨调性矩阵导出**（`配置多音轨与调性` 弹窗）：
   - **两阶段人声 / 和声分离**：内置 **`UVR-MDX-NET Inst HQ 3`**（阶段 1 分离伴奏与人声）与 **`UVR MDXNET KARA 2`**（阶段 2 拆出和声与主唱），支持 **Windows DirectML**、**Linux WebGPU ONNX EP** 与 **macOS CoreML** 硬件推理加速（不可用时自动安全回退 CPU），并在导出与分离期间实时展示运行设备、步进进度与预计剩余时间（ETA）遥测。
-  - **4 种音轨配方 × 升降调矩阵**：结合 **Rubber Band** 高质量升降调（快捷覆盖 `±3` / `±6` / `±12` 半音），自由勾选 **`原唱`**、**`留和声伴奏`**、**`纯伴奏`** 与 **`弱导唱`**（可精细调节和声比例与导唱比例），亦提供 `OnVocal + OffVocal（保留和声）` 等常用预设一键配置。
+  - **4 种音轨配方 × 升降调矩阵**：优先使用 **Rubber Band R3** 离线双遍变调（快捷覆盖 `±3` / `±6` / `±12` 半音），自由勾选 **`原唱`**、**`留和声伴奏`**、**`纯伴奏`** 与 **`弱导唱`**（可精细调节和声比例与导唱比例），亦提供 `OnVocal + OffVocal（保留和声）` 等常用预设一键配置。
+  - **原唱直接变调**：只导出原唱时无需下载分离模型。原唱和伴奏的共振峰随调性变化，单独处理的导唱与和声分轨保留共振峰。
   - **灵活的输出组织方式**：支持 **`单文件多音轨`**（自由设置默认音轨与音轨排序，一首歌装进一个视频文件方便播放器切轨）以及桌面端独有的 **`多个视频到目录`**（**视频画面仅渲染 1 次**，按音轨配方与调性矩阵极速复用混流批量出片）。
 - **多通道并行渲染、硬件编码与双格式视频直出**（详见文档：[视频导出与透明通道指南](https://mako.talium.site/reference/video-export/)）：
   - **MP4（H.264）硬件 / 软件编码**：启动导出前自动并行探测本机可用硬件编码器，支持 **NVIDIA NVENC**、**Linux VAAPI**、**Intel QSV** 与 **AMD AMF**（Windows 便携包随附 FFmpeg 原生启用 NVENC 与 AMF），可在界面按需切换并在不可用时自动回退至 `libx264`。
@@ -295,6 +296,7 @@
 - **.NET 10 SDK**（遵循 [`backend/global.json`](backend/global.json)，当前锁定 `10.0.112`）
 - **Python** `>= 3.10`
 - **FFmpeg / FFprobe**（开发运行由本机 `PATH` 或 Windows WinGet 安装目录发现）
+- **导出升降调**：Linux 优先加载系统的 Rubber Band 3.0 或更高版本动态库，Windows 便携包在 `ffmpeg.exe` 同目录提供 `rubberband.dll`。R3 不可用时自动使用 FFmpeg 的 `rubberband` 滤镜（高质量、双声道联动）。两者均缺失时仍可导出原调。
 - **Linux 额外要求**：`flock`、Skia 所需系统字体与 Vulkan 运行库，以及允许非特权 Electron sandbox
 
 > 如需通过代理下载 npm / NuGet 依赖或 Electron，可先设置 `HTTPS_PROXY=http://127.0.0.1:<代理端口>`（及 `ELECTRON_GET_USE_PROXY=1`），本机回环地址保持直连。
@@ -398,7 +400,7 @@ pnpm package:windows --build
 | [Roslyn (`Microsoft.CodeAnalysis.CSharp`)](https://github.com/dotnet/roslyn) (`5.0.0`) | C# 14 脚本特效包受控动态编译 | MIT |
 | [CliWrap](https://github.com/Tyrrrz/CliWrap) (`3.10.5`) | 外部媒体进程封装与调度 | MIT |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) (`1.24.4`) & [`Microsoft.ML.OnnxRuntime.EP.WebGpu`](https://github.com/microsoft/onnxruntime) (`0.6.0`) | MDX-Net 推理（Windows DirectML、Linux WebGPU/Vulkan EP、macOS CoreML 与 CPU 回退） | MIT |
-| [Rubber Band](https://breakfastquay.com/rubberband/) | 音轨升降调，Windows 便携 FFmpeg 使用 3.3.0 | GPL-2.0-or-later |
+| [Rubber Band](https://breakfastquay.com/rubberband/) | 离线 R3 变调及 FFmpeg 滤镜，Windows 便携包使用 3.3.0 | GPL-2.0-or-later |
 | [MathNet.Numerics](https://github.com/mathnet/mathnet-numerics) (`5.0.0`) | MDX-Net 受管 FFT | MIT |
 | [xUnit.net](https://xunit.net/) | .NET 单元测试框架 | Apache-2.0 |
 

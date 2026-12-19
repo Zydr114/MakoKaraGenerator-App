@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MakoClient } from '../../src/client';
 import { ComponentLibraryStore } from '../../src/editor/library/component-library-store';
 import { filterMarketPackages, MarketPreviewStage } from '../../src/editor/market/MarketPane';
-import { downloadVerifiedArchive, fetchMarketCatalog, openMarketExternalUrl } from '../../src/editor/market/market-client';
+import {
+  downloadVerifiedArchive, fetchMarketCatalog, isSafeHttpUrl, normalizeMarketCatalog, openMarketExternalUrl,
+} from '../../src/editor/market/market-client';
+import { MarketFavoritesStore } from '../../src/editor/market/market-favorites';
 import { findPackageInCatalog, installedPackagesMap, installMarketPackage, loadDeepLinkPackage } from '../../src/editor/market/market-installer';
 import {
   isOfficialCatalogUrl, MarketSourcesStore, normalizeCatalogUrl, OFFICIAL_MARKET_CATALOG_URL, OFFICIAL_MARKET_SOURCE,
@@ -138,6 +141,31 @@ describe('市场请求', () => {
   it.each([{ schemaVersion: 2, packages: [] }, { schemaVersion: 1, packages: {} }, null])('拒绝无效目录 %j', async (body) => {
     const fetchImpl = proxyFetch({ [OFFICIAL_MARKET_CATALOG_URL]: () => Response.json(body) });
     await expect(fetchMarketCatalog(OFFICIAL_MARKET_CATALOG_URL, { fetchImpl })).rejects.toThrow(/目录格式/);
+  });
+
+  it('按规范化目录与非法可选字段平滑归一化目录，拒绝畸形详情', async () => {
+    const pkg = samplePackage();
+    const normalized = normalizeMarketCatalog({
+      ...catalog({ ...pkg, uses: ['cursor', 'cursor', ''], looks: ['spark', 123 as unknown as string] }),
+      taxonomy: {
+        uses: { cursor: { label: ' 扫字轨迹 ', aliases: ['扫字线', ''] }, bad: { label: '' } },
+        looks: { spark: { label: '火花', aliases: [] } },
+      },
+      collections: [
+        { id: 'c1', title: ' 选集一 ', summary: '描述', slugs: [pkg.slug, pkg.slug, 'missing'] },
+        { id: 'empty', title: '空选集', summary: '', slugs: ['missing'] },
+        { id: 'c1', title: '重复 ID', summary: '', slugs: [pkg.slug] },
+      ],
+    });
+    expect(normalized.taxonomy).toEqual({
+      uses: { cursor: { label: '扫字轨迹', aliases: ['扫字线'] } },
+      looks: { spark: { label: '火花', aliases: [] } },
+    });
+    expect(normalized.collections).toEqual([{ id: 'c1', title: '选集一', summary: '描述', slugs: [pkg.slug] }]);
+    expect(normalized.packages[0]?.uses).toEqual(['cursor']);
+    expect(normalized.packages[0]?.looks).toEqual(['spark']);
+    expect(isSafeHttpUrl('https://mkfx.talium.site')).toBe(true);
+    expect(isSafeHttpUrl('javascript:alert(1)')).toBe(false);
   });
 
   it('通过代理下载并校验归档，保留字节和备用文件名', async () => {
@@ -286,8 +314,32 @@ describe('市场面板', () => {
   });
 });
 
+describe('MarketFavoritesStore', () => {
+  it('按规范化目录 URL 与 packageId 持久化收藏，并容错处理异常存储', () => {
+    const storage = memoryStorage();
+    const favorites = new MarketFavoritesStore(storage);
+    expect(favorites.toggle('https://mkfx.talium.site/', 'makokara.official.spark')).toBe(true);
+    expect(favorites.isSaved(OFFICIAL_MARKET_CATALOG_URL, 'makokara.official.spark')).toBe(true);
+    expect(favorites.isSaved('https://other.example/api/v1/catalog.json', 'makokara.official.spark')).toBe(false);
+
+    const restored = new MarketFavoritesStore(storage);
+    expect(restored.listForSource(OFFICIAL_MARKET_CATALOG_URL)).toEqual(['makokara.official.spark']);
+    expect(restored.toggle(OFFICIAL_MARKET_CATALOG_URL, 'makokara.official.spark')).toBe(false);
+    expect(restored.listForSource(OFFICIAL_MARKET_CATALOG_URL)).toEqual([]);
+
+    const brokenStorage = {
+      getItem: () => '{bad json',
+      setItem: () => { throw new Error('quota exceeded'); },
+    };
+    const degraded = new MarketFavoritesStore(brokenStorage);
+    expect(degraded.listForSource(OFFICIAL_MARKET_CATALOG_URL)).toEqual([]);
+    expect(degraded.toggle(OFFICIAL_MARKET_CATALOG_URL, 'test.a')).toBe(true);
+    expect(degraded.canPersist).toBe(false);
+  });
+});
+
 describe('MarketStore', () => {
-  it('加载目录、自动选首包，重读时保留选择并按详情 URL 复用缓存', async () => {
+  it('加载目录不自动选首包，仅在打开详情时请求并按强制刷新失效缓存', async () => {
     const first = samplePackage();
     const second = samplePackage('mist');
     const fetchImpl = proxyFetch({
@@ -300,15 +352,41 @@ describe('MarketStore', () => {
     expect(market.state.status).toBe('loading');
     expect(market.load()).toBe(loading);
     await loading;
-    expect(market.state).toMatchObject({ status: 'ready', selectedSlug: first.slug, detail: detail(first), detailLoading: false });
+    expect(market.state).toMatchObject({ status: 'ready', selectedSlug: null, detail: undefined, detailLoading: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
     await market.selectPackage(second.slug);
-    await market.load(true);
     expect(market.state).toMatchObject({ selectedSlug: second.slug, detail: detail(second) });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
     await market.selectPackage(first.slug);
-    expect(market.state.detail).toEqual(detail(first));
-    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    expect(market.state).toMatchObject({ selectedSlug: first.slug, detail: detail(first) });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+
+    // 强刷后清空详情缓存并刷新当前已打开的详情。
+    await market.load(true);
+    expect(market.state).toMatchObject({ selectedSlug: first.slug, detail: detail(first) });
+    expect(fetchImpl).toHaveBeenCalledTimes(5);
+
     await market.selectPackage(null);
     expect(market.state).toMatchObject({ selectedSlug: null, detail: undefined, detailLoading: false });
+  });
+
+  it('刷新失败保留上一份可浏览目录并标记 refreshError', async () => {
+    const first = samplePackage();
+    const fetchImpl = proxyFetch({
+      [OFFICIAL_MARKET_CATALOG_URL]: () => Response.json(catalog(first)),
+    });
+    const market = new MarketStore(new MarketSourcesStore(), { fetchImpl });
+    await market.load();
+    fetchImpl.mockResolvedValueOnce(new Response(null, { status: 502 }));
+    await market.load(true);
+    expect(market.state.status).toBe('ready');
+    expect(market.state.refreshing).toBe(false);
+    expect(market.state.catalog?.packages).toEqual([first]);
+    expect(market.state.refreshError).toMatch(/HTTP 502/);
+    market.clearRefreshError();
+    expect(market.state.refreshError).toBeUndefined();
   });
 
   it('切源忽略旧目录，恢复本会话的源，被删除时自动重读官方源', async () => {
@@ -321,15 +399,13 @@ describe('MarketStore', () => {
     const fetchImpl = proxyFetch({
       [OFFICIAL_MARKET_CATALOG_URL]: () => Response.json(catalog(first)),
       [custom.catalogUrl]: () => Response.json(catalog(sameSlug)),
-      [first.links.detailApiUrl]: () => Response.json(detail(first)),
-      [sameSlug.links.detailApiUrl]: () => Response.json(detail(sameSlug)),
     }).mockReturnValueOnce(slow.promise);
     const market = new MarketStore(sources, { fetchImpl, storage });
     const oldLoad = market.load();
     await market.selectSource(custom.id);
     slow.resolve(Response.json(catalog(first)));
     await oldLoad;
-    expect(market.state).toMatchObject({ sourceId: custom.id, catalog: catalog(sameSlug), detail: detail(sameSlug) });
+    expect(market.state).toMatchObject({ sourceId: custom.id, catalogUrl: custom.catalogUrl, catalog: catalog(sameSlug), selectedSlug: null, detail: undefined });
     const restored = new MarketStore(sources, { fetchImpl, storage });
     expect(restored.state.sourceId).toBe(custom.id);
     restored.dispose();
@@ -337,7 +413,7 @@ describe('MarketStore', () => {
     sources.remove(custom.id);
     expect(market.state).toMatchObject({ sourceId: 'official', status: 'loading', selectedSlug: null, detail: undefined });
     await market.load();
-    expect(market.state).toMatchObject({ catalog: catalog(first), detail: detail(first) });
+    expect(market.state).toMatchObject({ catalog: catalog(first), selectedSlug: null, detail: undefined });
   });
 
   it('第一次加载前删除会话记录的市场源，打开市场时回到官方源', async () => {
@@ -371,14 +447,15 @@ describe('MarketStore', () => {
         .mockImplementation(() => Response.json(detail(second))),
     });
     const market = new MarketStore(new MarketSourcesStore(), { fetchImpl });
-    const loading = market.load();
+    await market.load();
+    const selectingFirst = market.selectPackage(first.slug);
     await firstRequested.promise;
     expect(market.state.detailLoading).toBe(true);
     await market.selectPackage(second.slug);
     expect(market.state.detailError).toMatch(/HTTP 503/);
     await market.selectPackage(second.slug);
     slow.resolve(Response.json(detail(first)));
-    await loading;
+    await selectingFirst;
     expect(market.state).toMatchObject({ selectedSlug: second.slug, detail: detail(second), detailError: undefined });
   });
 
@@ -391,10 +468,33 @@ describe('MarketStore', () => {
     });
     const market = new MarketStore(new MarketSourcesStore(), { fetchImpl });
     await market.load();
+    await market.selectPackage(first.slug);
     current = { ...first, revision: 'rev2' };
     await market.load(true);
     expect(market.state.detail).toEqual(detail(current));
     expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
+  it('切源时旧源安装完成不会把结果提示串入新源', async () => {
+    const sources = new MarketSourcesStore();
+    const custom = sources.add('market.example');
+    const pkg = samplePackage();
+    const archiveDeferred = deferred<Response>();
+    const fetchImpl = proxyFetch({
+      [OFFICIAL_MARKET_CATALOG_URL]: () => Response.json(catalog(pkg)),
+      [custom.catalogUrl]: () => Response.json(catalog()),
+      [pkg.archive.url]: () => archiveDeferred.promise,
+    });
+    const market = new MarketStore(sources, { fetchImpl });
+    await market.load();
+    const { components } = componentLibrary(pkg);
+    const installing = market.install(pkg, components);
+    await market.selectSource(custom.id);
+    expect(market.state.installingSlugs.size).toBe(0);
+    archiveDeferred.resolve(new Response('abc'));
+    await expect(installing).resolves.toMatchObject({ createdCount: 1 });
+    expect(market.state.notice).toBeUndefined();
+    expect(market.state.sourceId).toBe(custom.id);
   });
 
   it('维护安装状态，合并同一包的重复点击并在校验失败时显示错误', async () => {

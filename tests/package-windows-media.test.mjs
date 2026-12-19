@@ -84,7 +84,7 @@ test('native bundle stages exact payload and supplies app export and audio tools
   silentMp3Frame.writeUInt32BE(0xfffb10c0);
   writeFileSync(join(root, 'source.mp3'), Buffer.concat(Array(8).fill(silentMp3Frame)));
   for (const formant of ['preserved', 'shifted']) {
-    const shifted = encode(['-i', 'source.wav', '-af', `rubberband=pitch=1.122462048:formant=${formant}`,
+    const shifted = encode(['-i', 'source.wav', '-af', `rubberband=pitch=1.122462048:pitchq=quality:channels=together:transients=mixed:formant=${formant}`,
       '-c:a', 'pcm_f32le', '-f', 'f32le', 'pipe:1']);
     assert.ok(shifted.length > 0 && shifted.length % 4 === 0);
   }

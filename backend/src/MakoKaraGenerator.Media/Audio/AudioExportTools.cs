@@ -41,9 +41,14 @@ public sealed class AudioExportTools(string ffmpegPath, string ffprobePath)
     public async Task PitchAsync(string source, string target, int semitones, bool vocal, CancellationToken token)
     {
         if (semitones == 0) { File.Copy(source, target); return; }
+        await PitchWithFfmpegAsync(source, target, semitones, vocal, token).ConfigureAwait(false);
+    }
+
+    internal async Task PitchWithFfmpegAsync(string source, string target, int semitones, bool vocal, CancellationToken token)
+    {
         long frames = new FileInfo(source).Length / 8;
         string ratio = Math.Pow(2, semitones / 12d).ToString("G17", CultureInfo.InvariantCulture);
-        string filter = $"rubberband=pitch={ratio}:formant={(vocal ? "preserved" : "shifted")},apad,atrim=end_sample={frames}";
+        string filter = $"rubberband=pitch={ratio}:pitchq=quality:channels=together:transients=mixed:formant={(vocal ? "preserved" : "shifted")},apad,atrim=end_sample={frames}";
         await RunAsync(ffmpegPath, ["-v", "error", "-nostdin", "-f", "f32le", "-ar", "44100", "-ac", "2", "-i", source,
             "-af", filter, "-c:a", "pcm_f32le", "-f", "f32le", "-n", target], token).ConfigureAwait(false);
     }

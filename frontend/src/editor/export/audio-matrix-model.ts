@@ -157,10 +157,7 @@ export function expectedSeparationStages(matrix: AudioMatrix): ('stage1' | 'stag
   let stage2 = false;
   const gain = (db: number) => (db <= -60 ? 0 : Math.pow(10, db / 20));
   for (const track of matrix.tracks) {
-    if (track.recipe === 'original') {
-      if (track.semitones !== 0) stage1 = true;
-      continue;
-    }
+    if (track.recipe === 'original') continue;
     stage1 = true;
     const backing = track.recipe === 'backing' || track.recipe === 'guide' ? gain(matrix.backingGainDb) : 0;
     const guide = track.recipe === 'guide' ? gain(matrix.guideGainDb) : 0;

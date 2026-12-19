@@ -37,7 +37,7 @@ export function audioMatrixError(state: ExportState, desktop: boolean): string |
   if (!state.capabilities?.audioMatrixAvailable) return '当前后端未提供多音轨导出。';
   if (state.audioMatrix.outputMode === 'separateFiles' && !desktop) return '独立视频写入目录需要桌面应用。';
   if (state.audioPlan?.stemShifts.length && !state.capabilities.rubberBandAvailable) {
-    return state.capabilities.audioMatrixMessage ?? '当前 FFmpeg 缺少变调能力。';
+    return state.capabilities.audioMatrixMessage ?? '当前后端缺少变调能力。';
   }
   if (missingModelsForStages(state.audioModels, state.audioMatrix, state.audioPlan).length > 0) {
     return '请在多音轨配置中准备所需的分离模型。';
@@ -199,7 +199,7 @@ function AudioMatrixDialog({
       : result?.error
         ? result.error
         : unavailablePitch
-          ? (state.capabilities?.audioMatrixMessage ?? '当前 FFmpeg 缺少变调能力。')
+          ? (state.capabilities?.audioMatrixMessage ?? '当前后端缺少变调能力。')
           : missingStages.length > 0
             ? '请先在右侧下载或导入所需分离模型。'
             : plan
@@ -375,7 +375,7 @@ function AudioMatrixDialog({
           </div>
           <Note className="audio-grid-foot-note">
             {!rubberBand
-              ? (state.capabilities?.audioMatrixMessage ?? '当前 FFmpeg 仅支持原调输出。')
+              ? (state.capabilities?.audioMatrixMessage ?? '当前后端仅支持原调输出。')
               : range < extent
                 ? `已选音轨含 ±${extent} 半音，已保留对应列；取消勾选后收起。`
                 : !desktop
@@ -635,7 +635,7 @@ function ModelManager({
   return (
     <Sheet open title="模型管理" onClose={onClose} className="audio-model-sheet">
       <div className="audio-models">
-        <Note>阶段 1 用于分离伴奏与人声（纯伴奏与人声变调均需此阶段）；阶段 2 用于进一步拆出和声与主唱。</Note>
+        <Note>原唱直接对整曲升降调，无需模型。阶段 1 分离伴奏与人声，阶段 2 进一步拆出和声与主唱。</Note>
         {(['stage1', 'stage2'] as const).map((stage) => {
           const field = stage === 'stage1' ? 'stage1ModelId' : 'stage2ModelId';
           const id = draft[field];

@@ -28,6 +28,10 @@ def fixtures():
             ("pitch-out-of-range", "AudioMatrixDtoInput", {**matrix, "tracks": [{"recipe": "guide", "semitones": 13}]}, False),
             ("guide-gain-out-of-range", "AudioMatrixDtoInput", {**matrix, "guideGainDb": 1}, False),
             ("plan-response", "AudioExportPlanDto", plan, True),
+            ("direct-pitch-plan", "AudioExportPlanDto", {
+                "tracks": [{"recipe": "original", "semitones": -3}], "separationStages": [],
+                "stemShifts": [{"stem": "mix", "semitones": -3}],
+                "videoRenderCount": 1, "audioEncodeCount": 1, "outputFileCount": 1}, True),
             ("model-register", "MdxModelDtoInput", model, True),
             ("model-invalid-hash", "MdxModelDtoInput", {**model, "sha256": "a" * 32}, False),
             ("model-external-download", "MdxModelDtoInput", {**model, "downloadUrl": "https://example.com/model.onnx"}, False),

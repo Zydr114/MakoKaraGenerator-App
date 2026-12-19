@@ -25,7 +25,7 @@ def probe(args, path):
     return json.loads(native([args.ffprobe, '-v', 'error', '-count_frames', '-show_streams', '-of', 'json', str(path)]))['streams']
 
 
-def verify(args, path, audio_count):
+def verify(args, path, audio_count, expected_hz=None):
     streams = probe(args, path)
     picture = [stream for stream in streams if stream['codec_type'] == 'video']
     audio = [stream for stream in streams if stream['codec_type'] == 'audio']
@@ -41,6 +41,10 @@ def verify(args, path, audio_count):
         samples.frombytes(pcm)
         if sys.byteorder != 'little':
             samples.byteswap()
+        if expected_hz is not None:
+            # Count rising zero crossings on the left channel away from AAC and clip boundaries.
+            hz = sum(samples[i - 2] < 0 <= samples[i] for i in range(88200, 176400, 2))
+            check(abs(hz - expected_hz) <= 4, f'decoded pitch {hz} Hz, expected {expected_hz:.2f} Hz')
         check(abs(len(samples) // 2 - 132300) <= 2048, 'decoded samples match frame plan')
         check(all(math.isfinite(value) and abs(value) < 1 for value in samples), 'decoded audio has peak headroom')
     return video_hash.decode().strip(), [stream.get('tags', {}).get('handler_name') for stream in audio], [stream['disposition']['default'] for stream in audio]
@@ -90,15 +94,30 @@ def main():
                     check(result['available'], 'model prepared and verified')
 
                 catalog = session.request('GET', '/api/v1/audio-models')['models']
-                prepare_model('stage1')
-                session.request('POST', '/api/v1/audio-models/uvr-inst-hq3/content', raw=b'invalid-model',
-                    content_type='application/octet-stream', metadata=False, status=422)
                 asset = session.upload('input.wav', audio.read_bytes(), 'audio/wav')
                 project = session.request('POST', '/api/v1/project-sessions', status=201, value={
                     'name': 'multitrack acceptance', 'audioAssetId': asset,
                     'composition': {'canvasWidth': 320, 'canvasHeight': 180, 'frameRateNumerator': 24,
                                     'frameRateDenominator': 1, 'outputDurationUs': 3000000}})
                 path = '/api/v1/project-sessions/' + project['projectSessionId'] + '/export-jobs'
+                direct = {'outputMode': 'multitrack', 'tracks': [{'recipe': 'original', 'semitones': -3}]}
+                direct_plan = session.request('POST', '/api/v1/audio-export-plan', value=direct, metadata=False)
+                check(not direct_plan['separationStages'] and direct_plan['stemShifts'] == [
+                    {'stem': 'mix', 'semitones': -3}], 'shifted original uses only the mix')
+                accepted = session.request('POST', path, status=202, value={
+                    'expectedRevision': project['projectRevision'], 'format': 'opaqueMp4', 'includeAudio': True,
+                    'renderBackend': 'cpu', 'audioMatrix': direct})
+                job = '/api/v1/jobs/' + session.wait(accepted)['jobId']
+                report = session.request('GET', job + '/export-result')['audioMatrix']
+                check(report['plan'] == direct_plan and not report.get('separationDevice'), 'export before importing models')
+                target = profile / 'direct.mp4'
+                base.download(session, job + '/export-content', target)
+                verify(args, target, 1, None if args.audio else 440 * 2 ** (-3 / 12))
+                summary['exportedWithoutModels'] = True
+
+                prepare_model('stage1')
+                session.request('POST', '/api/v1/audio-models/uvr-inst-hq3/content', raw=b'invalid-model',
+                    content_type='application/octet-stream', metadata=False, status=422)
                 matrix = {'outputMode': 'multitrack', 'stage1ModelId': 'uvr-inst-hq3', 'stage2ModelId': 'uvr-kara2',
                           'backingGainDb': -3, 'guideGainDb': -18,
                           'tracks': [{'recipe': recipe, 'semitones': tone} for tone in [0, 2]
@@ -110,7 +129,7 @@ def main():
                     {'recipe': 'instrumental', 'semitones': 0}]}
                 simple_plan = session.request('POST', '/api/v1/audio-export-plan', value=simple, metadata=False)
                 check(simple_plan['separationStages'] == ['stage1'] and simple_plan['stemShifts'] == [
-                    {'stem': 'inst', 'semitones': -3}, {'stem': 'vocals', 'semitones': -3}], 'shifted original skips stage 2')
+                    {'stem': 'mix', 'semitones': -3}], 'accompaniment alone needs stage 1')
                 summary['originalMinusThreePlan'] = simple_plan
                 request = {'expectedRevision': project['projectRevision'], 'format': 'opaqueMp4',
                            'includeAudio': True, 'renderBackend': 'cpu', 'audioMatrix': simple}

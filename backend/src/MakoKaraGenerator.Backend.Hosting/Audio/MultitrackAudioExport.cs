@@ -21,7 +21,7 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
     {
         var plan = AudioExportPlanner.Create(matrix);
         if (plan.StemShifts.Length > 0 && !RubberBandAvailable)
-            throw new ArgumentException("当前 FFmpeg 缺少 rubberband 滤镜，请安装包含 librubberband 的 FFmpeg 后重启，或只选择原调。");
+            throw new ArgumentException("升降调需要 Rubber Band R3 动态库或带 rubberband 滤镜的 FFmpeg，请安装后重启，或只选择原调。");
         foreach (string stage in plan.SeparationStages)
         {
             var model = models.Get(stage == "stage1" ? matrix.Stage1ModelId : matrix.Stage2ModelId, stage);
@@ -62,8 +62,8 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
             foreach (var shift in plan.StemShifts)
             {
                 token.ThrowIfCancellationRequested();
-                string target = Path.Combine(work, $"{shift.Stem}-{shift.Semitones}.pcm");
-                await _tools.PitchAsync(stems[new(shift.Stem, 0)], target, shift.Semitones, shift.Stem != "inst", token).ConfigureAwait(false);
+                string target = Path.Combine(work, $"pitch-{shift.Stem}-{shift.Semitones}.pcm");
+                await _tools.PitchAsync(stems[new(shift.Stem, 0)], target, shift.Semitones, shift.Stem is "vocals" or "lead" or "backing", token).ConfigureAwait(false);
                 stems.Add(shift, target);
                 progress?.Report(new("pitching-audio", 0, framePlan.TotalFrames,
                     PhaseCompletedUnits: ++operations, PhaseTotalUnits: plan.StemShifts.Length));

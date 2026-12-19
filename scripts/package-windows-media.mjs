@@ -19,7 +19,7 @@ const PINNED_FILES = Object.freeze({
   'LLVM-LICENSE.txt': '8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee',
   'MinGW-w64-runtime-LICENSE.txt': '1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f',
 });
-const PAYLOAD = [RECIPE, 'FFmpeg-Provenance.txt', ...Object.keys(PINNED_FILES), 'ffmpeg.exe', 'ffprobe.exe'];
+const PAYLOAD = [RECIPE, 'FFmpeg-Provenance.txt', ...Object.keys(PINNED_FILES), 'ffmpeg.exe', 'ffprobe.exe', 'rubberband.dll'];
 
 function requireMediaFile(input) {
   if (!lstatSync(input, { throwIfNoEntry: false })?.isFile() || !backendHost.isSamePath(realpathSync(input), input)) {

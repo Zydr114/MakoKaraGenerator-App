@@ -67,7 +67,7 @@ export interface MarketQueryInput {
   sort?: MarketSortMode;
   filters?: Partial<MarketFilterSelection>;
   /** 限定候选 packageId 集合（如收藏页签） */
-  allowedPackageIds?: Set<string> | null;
+  allowedPackageIds?: ReadonlySet<string> | null;
 }
 
 export interface MarketQueryResult<T extends QueryablePackage = QueryablePackage> {

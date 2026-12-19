@@ -7,6 +7,23 @@ export interface MarketCategoryMeta {
   description: string;
 }
 
+export interface MarketTaxonomyTerm {
+  label: string;
+  aliases: string[];
+}
+
+export interface MarketTaxonomy {
+  uses: Record<string, MarketTaxonomyTerm>;
+  looks: Record<string, MarketTaxonomyTerm>;
+}
+
+export interface MarketCollection {
+  id: string;
+  title: string;
+  summary: string;
+  slugs: string[];
+}
+
 export interface MarketAuthor {
   name: string;
   url?: string;
@@ -64,6 +81,8 @@ export interface MarketPackageSummary {
   shaderProfile: string;
   category: MarketCategoryId;
   tags: string[];
+  uses?: string[];
+  looks?: string[];
   author: MarketAuthor;
   license: string;
   featured?: boolean;
@@ -106,6 +125,8 @@ export interface MarketCatalogV1 {
   repositoryUrl: string;
   sdkCompatibility: { packageVersion: number; minSdkVersion: string };
   categories: MarketCategoryMeta[];
+  taxonomy?: MarketTaxonomy;
+  collections?: MarketCollection[];
   totalCount: number;
   packages: MarketPackageSummary[];
 }

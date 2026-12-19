@@ -3,6 +3,7 @@
   <PropertyGroup>
     <RootNamespace>MakoKaraGenerator.Media</RootNamespace>
     <AssemblyName>MakoKaraGenerator.Media</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <!--

@@ -6,8 +6,15 @@ namespace MakoKaraGenerator.Media;
 /// <summary>Audio-export FFmpeg operations sharing the existing owned-process lifecycle.</summary>
 public sealed class AudioExportTools(string ffmpegPath, string ffprobePath)
 {
-    /// <summary>Probe the actual configured binary for librubberband support.</summary>
+    /// <summary>Probe the offline engine first, then the configured FFmpeg filter.</summary>
     public async Task<bool> HasRubberBandAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var processor = RubberBandOffline.TryCreate(ffmpegPath, 1, false);
+        return processor is not null || await HasFfmpegRubberBandAsync(token).ConfigureAwait(false);
+    }
+
+    internal async Task<bool> HasFfmpegRubberBandAsync(CancellationToken token)
     {
         string filters = await RunAsync(ffmpegPath, ["-hide_banner", "-filters"], token).ConfigureAwait(false);
         return filters.Split('\n').Any(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(1) == "rubberband");
@@ -41,6 +48,13 @@ public sealed class AudioExportTools(string ffmpegPath, string ffprobePath)
     public async Task PitchAsync(string source, string target, int semitones, bool vocal, CancellationToken token)
     {
         if (semitones == 0) { File.Copy(source, target); return; }
+        token.ThrowIfCancellationRequested();
+        using var processor = RubberBandOffline.TryCreate(ffmpegPath, semitones, vocal);
+        if (processor is not null)
+        {
+            await Task.Run(() => processor.Shift(source, target, token), token).ConfigureAwait(false);
+            return;
+        }
         await PitchWithFfmpegAsync(source, target, semitones, vocal, token).ConfigureAwait(false);
     }
 

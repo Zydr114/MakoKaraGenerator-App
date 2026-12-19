@@ -9,6 +9,7 @@ import { Tabs } from '../ui/Tabs';
 import { ReadError } from '../workspace/panel';
 import { MarketBrowseView } from './MarketBrowseView';
 import { openMarketExternalUrl } from './market-client';
+import { MarketDetailDialog } from './MarketDetailDialog';
 import { MarketDiscoverView } from './MarketDiscoverView';
 import { marketFavoritesStore } from './market-favorites';
 import { installedPackagesMap } from './market-installer';
@@ -38,7 +39,7 @@ export interface MarketPageProps {
 const NARROW_WIDTH_PX = 980;
 
 export function MarketPage(props: MarketPageProps) {
-  const { market, components, componentsAvailable, onManageSources, onBack } = props;
+  const { market, components, componentsAvailable, onManageSources, onViewInstalled, onBack } = props;
   const marketState = useObservable(market.state$);
   const sources = useObservable(marketSourcesStore().state$);
   const componentState = useObservable(components.state$);
@@ -47,10 +48,11 @@ export function MarketPage(props: MarketPageProps) {
   const [coordinator] = useState(() => new MarketVideoCoordinator());
   const [, bumpView] = useState(0);
   const [isNarrow, setIsNarrow] = useState(false);
-  const [activeDetailPkg, setActiveDetailPkg] = useState<MarketPackageSummary | null>(null);
+  const [detailStack, setDetailStack] = useState<MarketPackageSummary[]>([]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const pageRef = useRef<HTMLElement | null>(null);
   const lastTriggerRef = useRef<HTMLElement | null>(null);
+  const activeDetailPkg = detailStack[detailStack.length - 1] ?? null;
 
   const catalogUrl = marketState.catalogUrl;
   const viewState = viewStore.get(catalogUrl);
@@ -65,7 +67,7 @@ export function MarketPage(props: MarketPageProps) {
 
   useEffect(() => {
     coordinator.stopAll();
-    setActiveDetailPkg(null);
+    setDetailStack([]);
   }, [catalogUrl, coordinator]);
 
   useEffect(() => () => coordinator.stopAll(), [coordinator]);
@@ -184,9 +186,37 @@ export function MarketPage(props: MarketPageProps) {
     saveScroll();
     coordinator.stopAll();
     lastTriggerRef.current = triggerEl;
-    setActiveDetailPkg(pkg);
+    setDetailStack([pkg]);
     void market.selectPackage(pkg.slug);
   };
+
+  const openSimilarDetail = (pkg: MarketPackageSummary) => {
+    coordinator.stopAll();
+    setDetailStack((stack) => [...stack, pkg]);
+    void market.selectPackage(pkg.slug);
+  };
+
+  const popDetail = () => {
+    setDetailStack((stack) => {
+      if (stack.length <= 1) return stack;
+      const next = stack.slice(0, -1);
+      const prev = next[next.length - 1];
+      if (prev) void market.selectPackage(prev.slug);
+      return next;
+    });
+  };
+
+  const closeDetail = () => {
+    setDetailStack([]);
+    void market.selectPackage(null);
+    const trigger = lastTriggerRef.current;
+    lastTriggerRef.current = null;
+    if (trigger && trigger.isConnected) {
+      window.requestAnimationFrame(() => trigger.focus());
+    }
+  };
+
+  const componentsBusy = componentState.status !== 'ready' || componentState.busy;
 
   const refresh = () => void market.load(true);
   const currentSource = sources.find((s) => s.id === marketState.sourceId);
@@ -319,6 +349,37 @@ export function MarketPage(props: MarketPageProps) {
           )}
         </div>
       </div>
+
+      {catalog && (
+        <MarketDetailDialog
+          open={Boolean(activeDetailPkg)}
+          pkg={activeDetailPkg}
+          canGoBack={detailStack.length > 1}
+          catalog={catalog}
+          market={market}
+          marketState={marketState}
+          components={components}
+          componentsAvailable={componentsAvailable && componentState.status !== 'failed'}
+          componentsBusy={componentsBusy}
+          installedMap={installedMap}
+          installedReady={installedReady}
+          savedIds={savedIds}
+          coordinator={coordinator}
+          onBack={popDetail}
+          onClose={closeDetail}
+          onOpenSimilar={openSimilarDetail}
+          onToggleSave={toggleSave}
+          onFilterUse={(useId) => {
+            closeDetail();
+            browseWithFilter({ uses: [useId] });
+          }}
+          onFilterLook={(lookId) => {
+            closeDetail();
+            browseWithFilter({ looks: [lookId] });
+          }}
+          onViewInstalled={onViewInstalled}
+        />
+      )}
     </section>
   );
 }

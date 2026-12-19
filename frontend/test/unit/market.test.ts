@@ -2,8 +2,11 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MakoClient } from '../../src/client';
+import { resolveStoredLibrarySection } from '../../src/editor/library/LibraryPage';
 import { ComponentLibraryStore } from '../../src/editor/library/component-library-store';
-import { filterMarketPackages, MarketPreviewStage } from '../../src/editor/market/MarketPane';
+import { MarketCard } from '../../src/editor/market/MarketCard';
+import { MarketDetailPreview } from '../../src/editor/market/MarketDetailDialog';
+import { MarketVideoCoordinator } from '../../src/editor/market/market-view-state';
 import {
   downloadVerifiedArchive, fetchMarketCatalog, isSafeHttpUrl, normalizeMarketCatalog, openMarketExternalUrl,
 } from '../../src/editor/market/market-client';
@@ -276,27 +279,59 @@ describe('市场安装', () => {
   });
 });
 
-describe('市场面板', () => {
-  it('搜索覆盖包的展示字段与标识，并与分类筛选一起生效', () => {
-    const pkg = {
-      ...samplePackage(),
-      name: 'Fireworks', subtitle: 'Fire trails', summary: '逐字火花', tags: ['Particle'],
-    };
-    const material: MarketPackageSummary = { ...samplePackage('mist'), summary: pkg.summary, category: 'material' };
-    const packages = [pkg, material];
-    for (const query of [' FIREWORKS ', 'trails', '逐字火花', 'particle', 'test.spark', 'spark']) {
-      expect(filterMarketPackages(packages, query, 'controller')).toEqual([pkg]);
-    }
-    expect(filterMarketPackages(packages, pkg.summary, 'all')).toEqual(packages);
-    expect(filterMarketPackages(packages, 'trails', 'material')).toEqual([]);
+describe('市场视图组件与兼容迁移', () => {
+  it('样式库会话兼容旧 market 值并回退到模板页签', () => {
+    expect(resolveStoredLibrarySection('market')).toBe('templates');
+    expect(resolveStoredLibrarySection('components')).toBe('components');
+    expect(resolveStoredLibrarySection('templates')).toBe('templates');
+    expect(resolveStoredLibrarySection('unknown')).toBe('templates');
   });
 
-  it('舞台使用原始媒体地址，支持透明通道和封面回退', () => {
+  it('视频协调器确保同一时刻最多播放一段预览视频', () => {
+    const coordinator = new MarketVideoCoordinator();
+    const stopA = vi.fn();
+    const stopB = vi.fn();
+    coordinator.claim('a', stopA);
+    coordinator.claim('b', stopB);
+    expect(stopA).toHaveBeenCalledTimes(1);
+    expect(stopB).not.toHaveBeenCalled();
+    coordinator.stopAll();
+    expect(stopB).toHaveBeenCalledTimes(1);
+  });
+
+  it('效果卡片分离封面、标题、标签与收藏控件并保留完整可访问名称', () => {
+    const pkg = { ...samplePackage(), name: '花火余烬轨迹', uses: ['cursor'], looks: ['spark', 'particle', 'glow'] };
+    const html = renderToStaticMarkup(createElement(MarketCard, {
+      cardId: 'test-card',
+      pkg,
+      taxonomy: {
+        uses: { cursor: { label: '扫字轨迹', aliases: [] } },
+        looks: { spark: { label: '火花', aliases: [] }, particle: { label: '粒子', aliases: [] }, glow: { label: '辉光', aliases: [] } },
+      },
+      saved: true,
+      installStatus: 'same',
+      coordinator: new MarketVideoCoordinator(),
+      onOpen: vi.fn(),
+      onToggleSave: vi.fn(),
+      onFilterUse: vi.fn(),
+      onFilterLook: vi.fn(),
+    }));
+    expect(html).toContain('aria-label="查看详情：花火余烬轨迹"');
+    expect(html).toContain('aria-label="取消收藏：花火余烬轨迹"');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('扫字轨迹');
+    expect(html).toContain('火花');
+    expect(html).toContain('粒子');
+    expect(html).not.toContain('辉光');
+    expect(html).toContain('已安装');
+  });
+
+  it('详情预览舞台使用原始媒体地址，支持透明通道切换和封面回退', () => {
     const pkg = samplePackage();
     const coverUrl = 'https://example.com/spark.webp';
     const previewVideoUrl = 'https://example.com/spark.mp4';
     const transparentPreviewVideoUrl = 'https://example.com/spark-alpha.webm';
-    const render = (media: MarketPackageSummary['media']) => renderToStaticMarkup(createElement(MarketPreviewStage, { pkg: { ...pkg, media } }));
+    const render = (media: MarketPackageSummary['media']) => renderToStaticMarkup(createElement(MarketDetailPreview, { pkg: { ...pkg, media } }));
     const both = render({ coverUrl, previewVideoUrl, transparentPreviewVideoUrl });
     expect(both).toContain(`src="${previewVideoUrl}"`);
     expect(both).toContain(`poster="${coverUrl}"`);

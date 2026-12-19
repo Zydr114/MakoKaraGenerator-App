@@ -1028,9 +1028,34 @@
 .market-detail-dialog {
   width: min(1080px, 94vw);
   max-width: none;
+  max-height: calc(100dvh - 48px);
+}
+
+.market-detail-dialog .dialog-inner,
+.market-detail-dialog .dmain {
+  min-height: 0;
+  max-height: 100%;
+}
+
+.market-detail-dialog .dhead,
+.market-detail-dialog .dfoot {
+  flex: none;
+}
+
+.market-detail-dialog .dhead {
+  border-bottom: 1px solid var(--line);
+}
+
+.market-detail-dialog .dfoot {
+  border-top: 1px solid var(--line);
 }
 
 .market-detail-dialog .dbody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: 16px;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -1103,11 +1128,63 @@
   min-width: 0;
 }
 
+.market-detail-specs {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-row);
+  background: var(--surface-low);
+  overflow: hidden;
+}
+
+.market-detail-specs-toggle {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--on-surface);
+  font: inherit;
+  font-size: var(--fs);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.market-detail-specs-toggle:hover {
+  background-image: var(--hover);
+}
+
+.market-detail-specs-toggle:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+
+.market-detail-specs-toggle .ic {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--on-surface-variant);
+}
+
+.market-detail-specs-title {
+  flex: none;
+}
+
+.market-detail-specs-meta {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
 .market-detail-extra {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 16px;
-  padding-top: 12px;
+  padding: 14px;
   border-top: 1px solid var(--line);
 }
 
@@ -1194,13 +1271,19 @@
 }
 
 .market-parameters > div {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
 }
 
 .market-parameters dd {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 8px;
+  min-width: 0;
+}
+
+.market-parameters dd code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .market-install-dialog .read-error {

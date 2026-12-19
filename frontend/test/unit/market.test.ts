@@ -5,7 +5,7 @@ import type { MakoClient } from '../../src/client';
 import { resolveStoredLibrarySection } from '../../src/editor/library/LibraryPage';
 import { ComponentLibraryStore } from '../../src/editor/library/component-library-store';
 import { MarketCard } from '../../src/editor/market/MarketCard';
-import { MarketDetailPreview } from '../../src/editor/market/MarketDetailDialog';
+import { MarketDetailPreview, MarketDetailSpecs } from '../../src/editor/market/MarketDetailDialog';
 import { MarketVideoCoordinator } from '../../src/editor/market/market-view-state';
 import {
   downloadVerifiedArchive, fetchMarketCatalog, isSafeHttpUrl, normalizeMarketCatalog, openMarketExternalUrl,
@@ -346,6 +346,24 @@ describe('市场视图组件与兼容迁移', () => {
     const cover = render({ coverUrl, previewVideoUrl: null, transparentPreviewVideoUrl: null });
     expect(cover).toContain(`<img src="${coverUrl}"`);
     expect(cover).not.toContain('<video');
+  });
+
+  it('详情参数与导出项默认收起，展开时才渲染参数明细', () => {
+    const pkgDetail: MarketPackageDetailV1 = {
+      ...detail(samplePackage()),
+      exports: [{ id: 'ctrl', kind: 'controller', name: '主控制器' }],
+      parameters: [{ id: 'speed', label: '动画速度', type: 'number', default: 1 }],
+    };
+    const collapsed = renderToStaticMarkup(createElement(MarketDetailSpecs, { detail: pkgDetail }));
+    expect(collapsed).toContain('aria-expanded="false"');
+    expect(collapsed).toContain('导出项 1 · 可调参数 1');
+    expect(collapsed).not.toContain('动画速度');
+    expect(collapsed).not.toContain('主控制器');
+
+    const expanded = renderToStaticMarkup(createElement(MarketDetailSpecs, { detail: pkgDetail, defaultOpen: true }));
+    expect(expanded).toContain('aria-expanded="true"');
+    expect(expanded).toContain('动画速度');
+    expect(expanded).toContain('主控制器');
   });
 });
 

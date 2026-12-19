@@ -96,6 +96,69 @@ export interface MarketDetailDialogProps {
   onViewInstalled: (configurationId: string) => void;
 }
 
+export function MarketDetailSpecs(props: {
+  detail: MarketState['detail'];
+  defaultOpen?: boolean;
+}) {
+  const { detail, defaultOpen = false } = props;
+  const [open, setOpen] = useState(defaultOpen);
+
+  useEffect(() => {
+    setOpen(defaultOpen);
+  }, [detail?.slug, defaultOpen]);
+
+  if (!detail || (detail.exports.length === 0 && detail.parameters.length === 0)) return null;
+
+  const summaryParts: string[] = [];
+  if (detail.exports.length > 0) summaryParts.push(`导出项 ${detail.exports.length}`);
+  if (detail.parameters.length > 0) summaryParts.push(`可调参数 ${detail.parameters.length}`);
+
+  return (
+    <section className="market-detail-specs" aria-label="详情参数与导出项">
+      <button
+        type="button"
+        className="market-detail-specs-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Icon name={open ? 'keyboard_arrow_up' : 'keyboard_arrow_down'} />
+        <span className="market-detail-specs-title">详情参数与导出项</span>
+        <span className="market-detail-specs-meta">{summaryParts.join(' · ')}</span>
+      </button>
+      {open && (
+        <div className="market-detail-extra">
+          {detail.exports.length > 0 && (
+            <Group title={`导出项（${detail.exports.length}）`}>
+              <ul className="market-items">
+                {detail.exports.map((entry) => (
+                  <li key={entry.id}>
+                    {entry.name} <span className="faint">· {entry.kind}</span>
+                  </li>
+                ))}
+              </ul>
+            </Group>
+          )}
+          {detail.parameters.length > 0 && (
+            <Group title={`可调参数（${detail.parameters.length}）`}>
+              <dl className="market-facts market-parameters">
+                {detail.parameters.map((param) => (
+                  <div key={param.id}>
+                    <dt>{param.label}</dt>
+                    <dd>
+                      <span className="faint">{param.type}</span>
+                      {param.default !== undefined && <code>{JSON.stringify(param.default)}</code>}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </Group>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function MarketDetailDialog(props: MarketDetailDialogProps) {
   const {
     open, pkg, canGoBack, catalog, market, marketState,
@@ -285,36 +348,7 @@ export function MarketDetailDialog(props: MarketDetailDialogProps) {
       {detailLoading && <ProgressBar label="正在读取效果包详情" />}
       {detailError && <ReadError error={detailError} onRetry={() => void market.selectPackage(pkg.slug)} />}
 
-      {detail && (detail.exports.length > 0 || detail.parameters.length > 0) && (
-        <div className="market-detail-extra">
-          {detail.exports.length > 0 && (
-            <Group title={`导出项（${detail.exports.length}）`}>
-              <ul className="market-items">
-                {detail.exports.map((entry) => (
-                  <li key={entry.id}>
-                    {entry.name} <span className="faint">· {entry.kind}</span>
-                  </li>
-                ))}
-              </ul>
-            </Group>
-          )}
-          {detail.parameters.length > 0 && (
-            <Group title={`可调参数（${detail.parameters.length}）`}>
-              <dl className="market-facts market-parameters">
-                {detail.parameters.map((param) => (
-                  <div key={param.id}>
-                    <dt>{param.label}</dt>
-                    <dd>
-                      <span className="faint">{param.type}</span>
-                      {param.default !== undefined && <code>{JSON.stringify(param.default)}</code>}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </Group>
-          )}
-        </div>
-      )}
+      <MarketDetailSpecs detail={detail} />
 
       {similar.length > 0 && (
         <section className="market-detail-similar" aria-label="相似效果">

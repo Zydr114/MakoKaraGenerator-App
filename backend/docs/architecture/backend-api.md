@@ -1,6 +1,6 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.124.0／HTTP协议1／合同1.74.0**（116 个路径、131 个显式方法、760 个 schemas、104 种具名工程命令）。核心持久格式为工程 Schema **38**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.124.0／HTTP协议1／合同1.75.0**（116 个路径、131 个显式方法、760 个 schemas、104 种具名工程命令）。核心持久格式为工程 Schema **38**、歌词 Schema **22**、模板库 Schema **11**。
 
 - 完整路由清单与命令表见 [冻结清单](../../web/api-index.md)。
 - 跨版本变更与客户端强制约束见 [执行合同](../../web/api-contract.md) 与 [前端调用速查](../../web/frontend-workflows.md)。
@@ -93,7 +93,7 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 
 ## 2. 路由索引与能力
 
-当前合同 **1.74.0** 共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
+当前合同 **1.75.0** 共 **116 个路径、131 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
 
 - **探针与能力**（§2）：`/api/v1/health/live`（公开，仍校验 Host/Origin）、`/api/v1/capabilities`。
 - **客户端与事件**（§3～§4）：`/api/v1/clients*`（登记/恢复使用 bootstrap）、`/api/v1/events`（SSE）。
@@ -496,7 +496,7 @@ live 验证报告与诊断仅面向当前宿主 live owner，默认完成后保�
 - `POST /api/v1/audio-models`：以 `MdxModelDto`（`id/name/sha256/nfft/dimF/dimT/compensation/primaryStem/stage/downloadUrl?`）登记自定义模型参数。
 - `POST /api/v1/audio-models/{id}/content`：以 `application/octet-stream` 上传并校验本地 ONNX 模型字节。
 - `POST /api/v1/audio-models/{id}/download`：按需下载并校验目录模型。
-- `POST /api/v1/audio-export-plan`：提交 `AudioMatrixDto`（`outputMode`: `"multitrack"|"separateFiles"`、`tracks`: 1..100 个 `{recipe, semitones}`、`stage1ModelId`、`stage2ModelId`、`backingGainDb`: `-60..+6` 默认 0、`guideGainDb`: `-60..0` 默认 -18，`-60` 表示静音、`defaultTrack?` 仅 `multitrack` 允许），纯计算返回去重后的 `tracks`、`separationStages`、`stemShifts`、`videoRenderCount`、`audioEncodeCount` 与 `outputFileCount`，不执行媒体处理。
+- `POST /api/v1/audio-export-plan`：提交 `AudioMatrixDto`（`outputMode`: `"multitrack"|"separateFiles"`、`tracks`: 1..100 个 `{recipe, semitones}`、`stage1ModelId`、`stage2ModelId`、`backingGainDb`: `-60..+6` 默认 0、`guideGainDb`: `-60..0` 默认 -18，`-60` 表示静音、`defaultTrack?` 仅 `multitrack` 允许），纯计算返回去重后的 `tracks`、`separationStages`、`stemShifts`、`videoRenderCount`、`audioEncodeCount` 与 `outputFileCount`，不执行媒体处理。原唱（`original`）直接使用完整混音，非零半音的 `stemShifts` 只增加对应的 `mix` 变调，不要求分离模型。其他配方按需增加分离阶段。
 
 工程必须具有显式正 `composition.outputDurationUs`（普通 MP4 宽高必须偶数）。导出不要求源音频覆盖派生视频时长：完整严格解码并核对文件身份后，短音轨尾部 `apad` 补静音、长音轨按计划 `-t` 截断，`audioDurationUs` 记录真实源解码时长，`actualAudioDurationUs` 记录归一化产物音轨时长（与派生视频时长容差 50 ms）；`includeAudio:false` 禁止源音频 IO 与音轨编码。
 

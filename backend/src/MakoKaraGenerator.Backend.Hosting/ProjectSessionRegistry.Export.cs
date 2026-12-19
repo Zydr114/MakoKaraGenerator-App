@@ -83,7 +83,7 @@ public sealed partial class ProjectSessionRegistry
                 AudioMatrixAvailable: enabled && _multitrackAudio is not null,
                 RubberBandAvailable: _multitrackAudio?.RubberBandAvailable == true,
                 AudioMatrixMessage: _multitrackAudio?.RubberBandAvailable == true ? null
-                    : "当前 FFmpeg 缺少 rubberband 滤镜，升降调需要安装包含 librubberband 的 FFmpeg 后重启。");
+                    : "升降调需要 Rubber Band R3 动态库或带 rubberband 滤镜的 FFmpeg，请安装后重启。");
         }
     }
 

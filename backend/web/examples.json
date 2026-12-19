@@ -168608,6 +168608,29 @@
       "valid": true
     },
     {
+      "name": "audio-matrix-direct-pitch-plan",
+      "schema": "AudioExportPlanDto",
+      "value": {
+        "tracks": [
+          {
+            "recipe": "original",
+            "semitones": -3
+          }
+        ],
+        "separationStages": [],
+        "stemShifts": [
+          {
+            "stem": "mix",
+            "semitones": -3
+          }
+        ],
+        "videoRenderCount": 1,
+        "audioEncodeCount": 1,
+        "outputFileCount": 1
+      },
+      "valid": true
+    },
+    {
       "name": "audio-matrix-model-register",
       "schema": "MdxModelDtoInput",
       "value": {
@@ -172732,5 +172755,5 @@
       }
     }
   ],
-  "contractVersion": "1.74.0"
+  "contractVersion": "1.75.0"
 }

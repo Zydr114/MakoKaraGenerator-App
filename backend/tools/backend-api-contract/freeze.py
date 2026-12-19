@@ -33,8 +33,8 @@ from performer_expression_schema import (configure as configure_performer_expres
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.74.0"
-BASELINE = "173079176bc51995e1ae86563a2c9b4de7747fd2"
+CONTRACT = "1.75.0"
+BASELINE = "61c42f28688144137b659f12443825cfe4d2d707"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
 FREEZE_DATE = "2026-12-19"
 BEHAVIOR = "docs/architecture/backend-api.md"

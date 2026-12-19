@@ -148,7 +148,7 @@ describe('audio-matrix-model', () => {
     expect(missingModelsForStages(MODELS, matrix, twoStages)).toEqual(['stage2']);
 
     expect(expectedSeparationStages({ ...matrix, tracks: [ORIGINAL_TRACK] })).toEqual([]);
-    expect(expectedSeparationStages({ ...matrix, tracks: [{ recipe: 'original', semitones: 3 }] })).toEqual(['stage1']);
+    expect(expectedSeparationStages({ ...matrix, tracks: [{ recipe: 'original', semitones: 3 }] })).toEqual([]);
     expect(expectedSeparationStages({ ...matrix, tracks: [{ recipe: 'instrumental', semitones: 0 }] })).toEqual(['stage1']);
     expect(expectedSeparationStages({ ...matrix, tracks: [{ recipe: 'backing', semitones: 0 }] })).toEqual(['stage1', 'stage2']);
     expect(

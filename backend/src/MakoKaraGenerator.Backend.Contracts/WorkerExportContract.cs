@@ -201,7 +201,9 @@ public static class WorkerExportContract
             || matrix.DefaultTrack != expected.AudioMatrix.DefaultTrack
             || matrix.FileSet is not (null or AudioExportFileSet.Version)
             || matrix.FileSet is not null && matrix.OutputMode != "separateFiles"
-            || !MatchesPlan(matrix.Plan, plan) && !MatchesPlan(matrix.Plan, AudioExportPlanner.Create(expected.AudioMatrix, legacy: true))
+            || !MatchesPlan(matrix.Plan, plan)
+                && !MatchesPlan(matrix.Plan, AudioExportPlanner.Create(expected.AudioMatrix, AudioExportPlanner.Routing.SplitVocals))
+                && !MatchesPlan(matrix.Plan, AudioExportPlanner.Create(expected.AudioMatrix, AudioExportPlanner.Routing.SplitLead))
             || matrix.Tracks?.Length != plan.Tracks.Length
             || matrix.Files?.Length != plan.OutputFileCount)
             throw Invalid("音轨矩阵报告与固定最小执行计划不一致。");

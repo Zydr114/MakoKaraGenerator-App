@@ -241,6 +241,28 @@ public sealed class WorkerExportContractTests
             exportDiagnosticsFailureCode: "WorkerExportReportBudgetExceeded");
         WorkerProtocol.Validate(primary); Assert.Equal("ActualError", primary.ErrorCode); Assert.Null(primary.ExportDiagnostics);
     }
+    [Fact]
+    public void ShiftedOriginalReportsAcceptBothHistoricalRoutesButRejectPartialPlans()
+    {
+        var matrix = new AudioMatrixDto("multitrack", [new("original", -3)]);
+        var expected = new WorkerExportReportExpectation("opaqueMp4", true, 320, 180, 30, 1, 30, 1_000_000, AudioMatrix: matrix);
+        var plan = AudioExportPlanner.Create(matrix);
+        var prior = plan with { SeparationStages = ["stage1"], StemShifts = [new("inst", -3), new("vocals", -3)] };
+        var oldest = plan with { SeparationStages = ["stage1", "stage2"],
+            StemShifts = [new("inst", -3), new("backing", -3), new("lead", -3)] };
+        var report = Report() with { AudioIncluded = true, AudioCodec = "aac", AudioDurationUs = "1000000", ActualAudioDurationUs = "1000000" };
+        void Validate(AudioExportPlanDto candidate) => WorkerExportContract.ValidateReport(report with
+        {
+            AudioMatrix = new("multitrack", candidate, [new("original", -3, "原唱 -3", 1)],
+                [new("multitrack.mp4", report.MediaSize, report.Sha256)])
+        }, expected);
+
+        Validate(plan);
+        Validate(prior);
+        Validate(oldest);
+        Assert.Throws<WorkerProtocolException>(() => Validate(prior with { StemShifts = [new("inst", -3)] }));
+    }
+
     private static ExportReportDto Report() => new("opaqueMp4", false, 30, 30, 30, 0, 0, 320, 180, 30, 1, "1000000", "1000000", null,
         "h264", null, "yuv420p", false, 1000, new('a', 64), [], [], true, null, true, FallbackDiagnostics: []);
     private static byte[] Wave()

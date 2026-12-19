@@ -12,6 +12,7 @@ export interface AudioMatrix {
 export interface AudioExportPlan {
   tracks: AudioMatrixTrack[];
   separationStages: string[];
+  /** Shifted originals use 'mix' without separation, even alongside other recipes. */
   stemShifts: { stem: string; semitones: number }[];
   videoRenderCount: number;
   audioEncodeCount: number;

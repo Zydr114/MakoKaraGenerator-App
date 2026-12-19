@@ -42,9 +42,12 @@ public sealed record AudioModelsResponse(AudioModelStateDto[] Models);
 /// <summary>Pure dependency planning shared by admission, UI inspection and execution.</summary>
 public static class AudioExportPlanner
 {
-    public static AudioExportPlanDto Create(AudioMatrixDto matrix) => Create(matrix, legacy: false);
+    // Historical plans are accepted only when validating previously persisted export reports.
+    internal enum Routing { DirectMix, SplitVocals, SplitLead }
 
-    internal static AudioExportPlanDto Create(AudioMatrixDto matrix, bool legacy)
+    public static AudioExportPlanDto Create(AudioMatrixDto matrix) => Create(matrix, Routing.DirectMix);
+
+    internal static AudioExportPlanDto Create(AudioMatrixDto matrix, Routing routing)
     {
         ArgumentNullException.ThrowIfNull(matrix);
         if (matrix.OutputMode is not ("multitrack" or "separateFiles") || matrix.Tracks is not { Length: > 0 and <= 100 }
@@ -57,24 +60,27 @@ public static class AudioExportPlanner
         var tracks = matrix.Tracks.Distinct().ToArray();
         if (matrix.DefaultTrack is { } selected && (matrix.OutputMode != "multitrack" || !tracks.Contains(selected)))
             throw new ArgumentException("默认播放轨必须是单文件模式中已选中的音轨。");
-        var dependencies = tracks.SelectMany(track => Stems(matrix, track, legacy).Select(stem => new AudioStemShiftDto(stem.Stem, track.Semitones))).Distinct().ToArray();
+        var dependencies = tracks.SelectMany(track => Stems(matrix, track, routing).Select(stem => new AudioStemShiftDto(stem.Stem, track.Semitones))).Distinct().ToArray();
         bool stage2 = dependencies.Any(item => item.Stem is "backing" or "lead");
         bool stage1 = dependencies.Any(item => item.Stem == "inst");
         return new(tracks, stage2 ? ["stage1", "stage2"] : stage1 ? ["stage1"] : [],
             dependencies.Where(item => item.Semitones != 0).ToArray(), 1,
-            tracks.Select(track => RecipeKey(matrix, track, legacy)).Distinct(StringComparer.Ordinal).Count(),
+            tracks.Select(track => RecipeKey(matrix, track, routing)).Distinct(StringComparer.Ordinal).Count(),
             matrix.OutputMode == "multitrack" ? 1 : tracks.Length);
     }
 
     public static IReadOnlyList<(string Stem, double Gain)> Stems(AudioMatrixDto matrix, AudioMatrixTrackDto track, bool legacy = false)
+        => Stems(matrix, track, legacy ? Routing.SplitLead : Routing.DirectMix);
+
+    private static List<(string Stem, double Gain)> Stems(AudioMatrixDto matrix, AudioMatrixTrackDto track, Routing routing)
     {
-        if (track.Recipe == "original" && track.Semitones == 0) return [("mix", 1)];
+        if (track.Recipe == "original" && (track.Semitones == 0 || routing == Routing.DirectMix)) return [("mix", 1)];
         if (track.Recipe == "original")
-            return legacy ? [("inst", 1), ("backing", 1), ("lead", 1)] : [("inst", 1), ("vocals", 1)];
+            return routing == Routing.SplitLead ? [("inst", 1), ("backing", 1), ("lead", 1)] : [("inst", 1), ("vocals", 1)];
         List<(string Stem, double Gain)> result = [("inst", 1)];
         double backing = track.Recipe is "backing" or "guide" ? Gain(matrix.BackingGainDb) : 0;
         double lead = track.Recipe == "guide" ? Gain(matrix.GuideGainDb) : 0;
-        if (!legacy && backing == lead)
+        if (routing != Routing.SplitLead && backing == lead)
         {
             if (backing > 0) result.Add(("vocals", backing));
             return result;
@@ -87,6 +93,9 @@ public static class AudioExportPlanner
     private static double Gain(double db) => db <= -60 ? 0 : Math.Pow(10, db / 20);
 
     public static string RecipeKey(AudioMatrixDto matrix, AudioMatrixTrackDto track, bool legacy = false) =>
+        RecipeKey(matrix, track, legacy ? Routing.SplitLead : Routing.DirectMix);
+
+    private static string RecipeKey(AudioMatrixDto matrix, AudioMatrixTrackDto track, Routing routing) =>
         track.Semitones.ToString(CultureInfo.InvariantCulture) + "/" + string.Join('/',
-            Stems(matrix, track, legacy).Select(item => item.Stem + "=" + item.Gain.ToString("G17", CultureInfo.InvariantCulture)));
+            Stems(matrix, track, routing).Select(item => item.Stem + "=" + item.Gain.ToString("G17", CultureInfo.InvariantCulture)));
 }

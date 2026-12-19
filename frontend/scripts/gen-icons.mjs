@@ -30,6 +30,9 @@ const ICONS = [
   'grid_guides', 'layers',
   // 外观与样式库
   'text_fields', 'gradient', 'texture', 'wand_stars', 'font_download', 'package_2', 'show_chart',
+  // 效果市场
+  'storefront', 'storefront-fill', 'bookmark', 'bookmark-fill', 'filter_list', 'verified', 'verified-fill',
+  'explore', 'explore-fill', 'grid_view', 'grid_view-fill', 'skip_previous', 'skip_next',
 ];
 
 const root = fileURLToPath(new URL('..', import.meta.url));

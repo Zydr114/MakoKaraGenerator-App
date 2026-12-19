@@ -2,9 +2,15 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MakoClient } from '../../src/client';
+import { resolveStoredLibrarySection } from '../../src/editor/library/LibraryPage';
 import { ComponentLibraryStore } from '../../src/editor/library/component-library-store';
-import { filterMarketPackages, MarketPreviewStage } from '../../src/editor/market/MarketPane';
-import { downloadVerifiedArchive, fetchMarketCatalog, openMarketExternalUrl } from '../../src/editor/market/market-client';
+import { MarketCard } from '../../src/editor/market/MarketCard';
+import { MarketDetailPreview, MarketDetailSpecs } from '../../src/editor/market/MarketDetailDialog';
+import { MarketVideoCoordinator } from '../../src/editor/market/market-view-state';
+import {
+  downloadVerifiedArchive, fetchMarketCatalog, isSafeHttpUrl, normalizeMarketCatalog, openMarketExternalUrl,
+} from '../../src/editor/market/market-client';
+import { MarketFavoritesStore } from '../../src/editor/market/market-favorites';
 import { findPackageInCatalog, installedPackagesMap, installMarketPackage, loadDeepLinkPackage } from '../../src/editor/market/market-installer';
 import {
   isOfficialCatalogUrl, MarketSourcesStore, normalizeCatalogUrl, OFFICIAL_MARKET_CATALOG_URL, OFFICIAL_MARKET_SOURCE,
@@ -140,6 +146,31 @@ describe('市场请求', () => {
     await expect(fetchMarketCatalog(OFFICIAL_MARKET_CATALOG_URL, { fetchImpl })).rejects.toThrow(/目录格式/);
   });
 
+  it('按规范化目录与非法可选字段平滑归一化目录，拒绝畸形详情', async () => {
+    const pkg = samplePackage();
+    const normalized = normalizeMarketCatalog({
+      ...catalog({ ...pkg, uses: ['cursor', 'cursor', ''], looks: ['spark', 123 as unknown as string] }),
+      taxonomy: {
+        uses: { cursor: { label: ' 扫字轨迹 ', aliases: ['扫字线', ''] }, bad: { label: '' } },
+        looks: { spark: { label: '火花', aliases: [] } },
+      },
+      collections: [
+        { id: 'c1', title: ' 选集一 ', summary: '描述', slugs: [pkg.slug, pkg.slug, 'missing'] },
+        { id: 'empty', title: '空选集', summary: '', slugs: ['missing'] },
+        { id: 'c1', title: '重复 ID', summary: '', slugs: [pkg.slug] },
+      ],
+    });
+    expect(normalized.taxonomy).toEqual({
+      uses: { cursor: { label: '扫字轨迹', aliases: ['扫字线'] } },
+      looks: { spark: { label: '火花', aliases: [] } },
+    });
+    expect(normalized.collections).toEqual([{ id: 'c1', title: '选集一', summary: '描述', slugs: [pkg.slug] }]);
+    expect(normalized.packages[0]?.uses).toEqual(['cursor']);
+    expect(normalized.packages[0]?.looks).toEqual(['spark']);
+    expect(isSafeHttpUrl('https://mkfx.talium.site')).toBe(true);
+    expect(isSafeHttpUrl('javascript:alert(1)')).toBe(false);
+  });
+
   it('通过代理下载并校验归档，保留字节和备用文件名', async () => {
     const pkg = samplePackage();
     pkg.archive = { ...pkg.archive, fileName: '', sha256: SHA256_ABC.toUpperCase() };
@@ -248,27 +279,59 @@ describe('市场安装', () => {
   });
 });
 
-describe('市场面板', () => {
-  it('搜索覆盖包的展示字段与标识，并与分类筛选一起生效', () => {
-    const pkg = {
-      ...samplePackage(),
-      name: 'Fireworks', subtitle: 'Fire trails', summary: '逐字火花', tags: ['Particle'],
-    };
-    const material: MarketPackageSummary = { ...samplePackage('mist'), summary: pkg.summary, category: 'material' };
-    const packages = [pkg, material];
-    for (const query of [' FIREWORKS ', 'trails', '逐字火花', 'particle', 'test.spark', 'spark']) {
-      expect(filterMarketPackages(packages, query, 'controller')).toEqual([pkg]);
-    }
-    expect(filterMarketPackages(packages, pkg.summary, 'all')).toEqual(packages);
-    expect(filterMarketPackages(packages, 'trails', 'material')).toEqual([]);
+describe('市场视图组件与兼容迁移', () => {
+  it('样式库会话兼容旧 market 值并回退到模板页签', () => {
+    expect(resolveStoredLibrarySection('market')).toBe('templates');
+    expect(resolveStoredLibrarySection('components')).toBe('components');
+    expect(resolveStoredLibrarySection('templates')).toBe('templates');
+    expect(resolveStoredLibrarySection('unknown')).toBe('templates');
   });
 
-  it('舞台使用原始媒体地址，支持透明通道和封面回退', () => {
+  it('视频协调器确保同一时刻最多播放一段预览视频', () => {
+    const coordinator = new MarketVideoCoordinator();
+    const stopA = vi.fn();
+    const stopB = vi.fn();
+    coordinator.claim('a', stopA);
+    coordinator.claim('b', stopB);
+    expect(stopA).toHaveBeenCalledTimes(1);
+    expect(stopB).not.toHaveBeenCalled();
+    coordinator.stopAll();
+    expect(stopB).toHaveBeenCalledTimes(1);
+  });
+
+  it('效果卡片分离封面、标题、标签与收藏控件并保留完整可访问名称', () => {
+    const pkg = { ...samplePackage(), name: '花火余烬轨迹', uses: ['cursor'], looks: ['spark', 'particle', 'glow'] };
+    const html = renderToStaticMarkup(createElement(MarketCard, {
+      cardId: 'test-card',
+      pkg,
+      taxonomy: {
+        uses: { cursor: { label: '扫字轨迹', aliases: [] } },
+        looks: { spark: { label: '火花', aliases: [] }, particle: { label: '粒子', aliases: [] }, glow: { label: '辉光', aliases: [] } },
+      },
+      saved: true,
+      installStatus: 'same',
+      coordinator: new MarketVideoCoordinator(),
+      onOpen: vi.fn(),
+      onToggleSave: vi.fn(),
+      onFilterUse: vi.fn(),
+      onFilterLook: vi.fn(),
+    }));
+    expect(html).toContain('aria-label="查看详情：花火余烬轨迹"');
+    expect(html).toContain('aria-label="取消收藏：花火余烬轨迹"');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('扫字轨迹');
+    expect(html).toContain('火花');
+    expect(html).toContain('粒子');
+    expect(html).not.toContain('辉光');
+    expect(html).toContain('已安装');
+  });
+
+  it('详情预览舞台使用原始媒体地址，支持透明通道切换和封面回退', () => {
     const pkg = samplePackage();
     const coverUrl = 'https://example.com/spark.webp';
     const previewVideoUrl = 'https://example.com/spark.mp4';
     const transparentPreviewVideoUrl = 'https://example.com/spark-alpha.webm';
-    const render = (media: MarketPackageSummary['media']) => renderToStaticMarkup(createElement(MarketPreviewStage, { pkg: { ...pkg, media } }));
+    const render = (media: MarketPackageSummary['media']) => renderToStaticMarkup(createElement(MarketDetailPreview, { pkg: { ...pkg, media } }));
     const both = render({ coverUrl, previewVideoUrl, transparentPreviewVideoUrl });
     expect(both).toContain(`src="${previewVideoUrl}"`);
     expect(both).toContain(`poster="${coverUrl}"`);
@@ -284,10 +347,52 @@ describe('市场面板', () => {
     expect(cover).toContain(`<img src="${coverUrl}"`);
     expect(cover).not.toContain('<video');
   });
+
+  it('详情参数与导出项默认收起，展开时才渲染参数明细', () => {
+    const pkgDetail: MarketPackageDetailV1 = {
+      ...detail(samplePackage()),
+      exports: [{ id: 'ctrl', kind: 'controller', name: '主控制器' }],
+      parameters: [{ id: 'speed', label: '动画速度', type: 'number', default: 1 }],
+    };
+    const collapsed = renderToStaticMarkup(createElement(MarketDetailSpecs, { detail: pkgDetail }));
+    expect(collapsed).toContain('aria-expanded="false"');
+    expect(collapsed).toContain('导出项 1 · 可调参数 1');
+    expect(collapsed).not.toContain('动画速度');
+    expect(collapsed).not.toContain('主控制器');
+
+    const expanded = renderToStaticMarkup(createElement(MarketDetailSpecs, { detail: pkgDetail, defaultOpen: true }));
+    expect(expanded).toContain('aria-expanded="true"');
+    expect(expanded).toContain('动画速度');
+    expect(expanded).toContain('主控制器');
+  });
+});
+
+describe('MarketFavoritesStore', () => {
+  it('按规范化目录 URL 与 packageId 持久化收藏，并容错处理异常存储', () => {
+    const storage = memoryStorage();
+    const favorites = new MarketFavoritesStore(storage);
+    expect(favorites.toggle('https://mkfx.talium.site/', 'makokara.official.spark')).toBe(true);
+    expect(favorites.isSaved(OFFICIAL_MARKET_CATALOG_URL, 'makokara.official.spark')).toBe(true);
+    expect(favorites.isSaved('https://other.example/api/v1/catalog.json', 'makokara.official.spark')).toBe(false);
+
+    const restored = new MarketFavoritesStore(storage);
+    expect(restored.listForSource(OFFICIAL_MARKET_CATALOG_URL)).toEqual(['makokara.official.spark']);
+    expect(restored.toggle(OFFICIAL_MARKET_CATALOG_URL, 'makokara.official.spark')).toBe(false);
+    expect(restored.listForSource(OFFICIAL_MARKET_CATALOG_URL)).toEqual([]);
+
+    const brokenStorage = {
+      getItem: () => '{bad json',
+      setItem: () => { throw new Error('quota exceeded'); },
+    };
+    const degraded = new MarketFavoritesStore(brokenStorage);
+    expect(degraded.listForSource(OFFICIAL_MARKET_CATALOG_URL)).toEqual([]);
+    expect(degraded.toggle(OFFICIAL_MARKET_CATALOG_URL, 'test.a')).toBe(true);
+    expect(degraded.canPersist).toBe(false);
+  });
 });
 
 describe('MarketStore', () => {
-  it('加载目录、自动选首包，重读时保留选择并按详情 URL 复用缓存', async () => {
+  it('加载目录不自动选首包，仅在打开详情时请求并按强制刷新失效缓存', async () => {
     const first = samplePackage();
     const second = samplePackage('mist');
     const fetchImpl = proxyFetch({
@@ -300,15 +405,41 @@ describe('MarketStore', () => {
     expect(market.state.status).toBe('loading');
     expect(market.load()).toBe(loading);
     await loading;
-    expect(market.state).toMatchObject({ status: 'ready', selectedSlug: first.slug, detail: detail(first), detailLoading: false });
+    expect(market.state).toMatchObject({ status: 'ready', selectedSlug: null, detail: undefined, detailLoading: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
     await market.selectPackage(second.slug);
-    await market.load(true);
     expect(market.state).toMatchObject({ selectedSlug: second.slug, detail: detail(second) });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
     await market.selectPackage(first.slug);
-    expect(market.state.detail).toEqual(detail(first));
-    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    expect(market.state).toMatchObject({ selectedSlug: first.slug, detail: detail(first) });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+
+    // 强刷后清空详情缓存并刷新当前已打开的详情。
+    await market.load(true);
+    expect(market.state).toMatchObject({ selectedSlug: first.slug, detail: detail(first) });
+    expect(fetchImpl).toHaveBeenCalledTimes(5);
+
     await market.selectPackage(null);
     expect(market.state).toMatchObject({ selectedSlug: null, detail: undefined, detailLoading: false });
+  });
+
+  it('刷新失败保留上一份可浏览目录并标记 refreshError', async () => {
+    const first = samplePackage();
+    const fetchImpl = proxyFetch({
+      [OFFICIAL_MARKET_CATALOG_URL]: () => Response.json(catalog(first)),
+    });
+    const market = new MarketStore(new MarketSourcesStore(), { fetchImpl });
+    await market.load();
+    fetchImpl.mockResolvedValueOnce(new Response(null, { status: 502 }));
+    await market.load(true);
+    expect(market.state.status).toBe('ready');
+    expect(market.state.refreshing).toBe(false);
+    expect(market.state.catalog?.packages).toEqual([first]);
+    expect(market.state.refreshError).toMatch(/HTTP 502/);
+    market.clearRefreshError();
+    expect(market.state.refreshError).toBeUndefined();
   });
 
   it('切源忽略旧目录，恢复本会话的源，被删除时自动重读官方源', async () => {
@@ -321,15 +452,13 @@ describe('MarketStore', () => {
     const fetchImpl = proxyFetch({
       [OFFICIAL_MARKET_CATALOG_URL]: () => Response.json(catalog(first)),
       [custom.catalogUrl]: () => Response.json(catalog(sameSlug)),
-      [first.links.detailApiUrl]: () => Response.json(detail(first)),
-      [sameSlug.links.detailApiUrl]: () => Response.json(detail(sameSlug)),
     }).mockReturnValueOnce(slow.promise);
     const market = new MarketStore(sources, { fetchImpl, storage });
     const oldLoad = market.load();
     await market.selectSource(custom.id);
     slow.resolve(Response.json(catalog(first)));
     await oldLoad;
-    expect(market.state).toMatchObject({ sourceId: custom.id, catalog: catalog(sameSlug), detail: detail(sameSlug) });
+    expect(market.state).toMatchObject({ sourceId: custom.id, catalogUrl: custom.catalogUrl, catalog: catalog(sameSlug), selectedSlug: null, detail: undefined });
     const restored = new MarketStore(sources, { fetchImpl, storage });
     expect(restored.state.sourceId).toBe(custom.id);
     restored.dispose();
@@ -337,7 +466,7 @@ describe('MarketStore', () => {
     sources.remove(custom.id);
     expect(market.state).toMatchObject({ sourceId: 'official', status: 'loading', selectedSlug: null, detail: undefined });
     await market.load();
-    expect(market.state).toMatchObject({ catalog: catalog(first), detail: detail(first) });
+    expect(market.state).toMatchObject({ catalog: catalog(first), selectedSlug: null, detail: undefined });
   });
 
   it('第一次加载前删除会话记录的市场源，打开市场时回到官方源', async () => {
@@ -371,14 +500,15 @@ describe('MarketStore', () => {
         .mockImplementation(() => Response.json(detail(second))),
     });
     const market = new MarketStore(new MarketSourcesStore(), { fetchImpl });
-    const loading = market.load();
+    await market.load();
+    const selectingFirst = market.selectPackage(first.slug);
     await firstRequested.promise;
     expect(market.state.detailLoading).toBe(true);
     await market.selectPackage(second.slug);
     expect(market.state.detailError).toMatch(/HTTP 503/);
     await market.selectPackage(second.slug);
     slow.resolve(Response.json(detail(first)));
-    await loading;
+    await selectingFirst;
     expect(market.state).toMatchObject({ selectedSlug: second.slug, detail: detail(second), detailError: undefined });
   });
 
@@ -391,10 +521,33 @@ describe('MarketStore', () => {
     });
     const market = new MarketStore(new MarketSourcesStore(), { fetchImpl });
     await market.load();
+    await market.selectPackage(first.slug);
     current = { ...first, revision: 'rev2' };
     await market.load(true);
     expect(market.state.detail).toEqual(detail(current));
     expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
+  it('切源时旧源安装完成不会把结果提示串入新源', async () => {
+    const sources = new MarketSourcesStore();
+    const custom = sources.add('market.example');
+    const pkg = samplePackage();
+    const archiveDeferred = deferred<Response>();
+    const fetchImpl = proxyFetch({
+      [OFFICIAL_MARKET_CATALOG_URL]: () => Response.json(catalog(pkg)),
+      [custom.catalogUrl]: () => Response.json(catalog()),
+      [pkg.archive.url]: () => archiveDeferred.promise,
+    });
+    const market = new MarketStore(sources, { fetchImpl });
+    await market.load();
+    const { components } = componentLibrary(pkg);
+    const installing = market.install(pkg, components);
+    await market.selectSource(custom.id);
+    expect(market.state.installingSlugs.size).toBe(0);
+    archiveDeferred.resolve(new Response('abc'));
+    await expect(installing).resolves.toMatchObject({ createdCount: 1 });
+    expect(market.state.notice).toBeUndefined();
+    expect(market.state.sourceId).toBe(custom.id);
   });
 
   it('维护安装状态，合并同一包的重复点击并在校验失败时显示错误', async () => {

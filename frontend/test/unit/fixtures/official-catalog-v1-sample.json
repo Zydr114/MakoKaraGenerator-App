@@ -1,0 +1,1760 @@
+{
+  "schemaVersion": 1,
+  "marketId": "makokara.official",
+  "generatedAt": "2026-12-19T13:21:06.111Z",
+  "taxonomy": {
+    "uses": {
+      "transition": {
+        "label": "出入场",
+        "aliases": [
+          "转场",
+          "过渡",
+          "入场",
+          "退场",
+          "transition"
+        ]
+      },
+      "cursor": {
+        "label": "扫字轨迹",
+        "aliases": [
+          "扫字线",
+          "扫字粒子",
+          "跟唱",
+          "光标",
+          "拖尾",
+          "cursor",
+          "scanline"
+        ]
+      },
+      "material": {
+        "label": "文字材质",
+        "aliases": [
+          "字体材质",
+          "填充",
+          "material"
+        ]
+      },
+      "emphasis": {
+        "label": "逐字强调",
+        "aliases": [
+          "唱字强调",
+          "起唱缩放",
+          "emphasis"
+        ]
+      },
+      "accent": {
+        "label": "起唱装饰",
+        "aliases": [
+          "起唱粒子",
+          "爆发"
+        ]
+      },
+      "backdrop": {
+        "label": "背景装饰",
+        "aliases": [
+          "背景律动"
+        ]
+      }
+    },
+    "looks": {
+      "particle": {
+        "label": "粒子",
+        "aliases": [
+          "particles"
+        ]
+      },
+      "dissolve": {
+        "label": "消散",
+        "aliases": [
+          "溶解",
+          "消融"
+        ]
+      },
+      "blur": {
+        "label": "模糊",
+        "aliases": [
+          "柔焦"
+        ]
+      },
+      "glass": {
+        "label": "玻璃",
+        "aliases": [
+          "glass"
+        ]
+      },
+      "water": {
+        "label": "水波",
+        "aliases": [
+          "涟漪",
+          "水光",
+          "波纹"
+        ]
+      },
+      "sakura": {
+        "label": "樱花",
+        "aliases": [
+          "花瓣",
+          "sakura"
+        ]
+      },
+      "star": {
+        "label": "星光",
+        "aliases": [
+          "星芒",
+          "星星"
+        ]
+      },
+      "snow": {
+        "label": "雪花",
+        "aliases": [
+          "飘雪",
+          "雪",
+          "snow"
+        ]
+      },
+      "note": {
+        "label": "音符",
+        "aliases": [
+          "note"
+        ]
+      },
+      "rain": {
+        "label": "雨滴",
+        "aliases": [
+          "下雨",
+          "雨景",
+          "雨天",
+          "细雨"
+        ]
+      },
+      "scale": {
+        "label": "缩放",
+        "aliases": [
+          "放大"
+        ]
+      },
+      "bounce": {
+        "label": "弹跳",
+        "aliases": [
+          "弹性"
+        ]
+      },
+      "ruby": {
+        "label": "注音联动",
+        "aliases": [
+          "ruby",
+          "假名"
+        ]
+      },
+      "wave": {
+        "label": "波浪",
+        "aliases": [
+          "起伏"
+        ]
+      },
+      "fade": {
+        "label": "淡化",
+        "aliases": [
+          "淡入淡出",
+          "渐隐"
+        ]
+      },
+      "slide": {
+        "label": "滑动",
+        "aliases": [
+          "位移"
+        ]
+      },
+      "flip": {
+        "label": "翻转",
+        "aliases": [
+          "旋转"
+        ]
+      },
+      "wind": {
+        "label": "风沙",
+        "aliases": [
+          "风蚀"
+        ]
+      },
+      "prism": {
+        "label": "色散",
+        "aliases": [
+          "棱镜",
+          "虹彩"
+        ]
+      },
+      "halftone": {
+        "label": "网点",
+        "aliases": [
+          "半色调",
+          "波普"
+        ]
+      },
+      "metal": {
+        "label": "金属",
+        "aliases": [
+          "烫金",
+          "镀铬"
+        ]
+      },
+      "reflect": {
+        "label": "反光",
+        "aliases": [
+          "反射"
+        ]
+      },
+      "spark": {
+        "label": "火花",
+        "aliases": [
+          "余烬",
+          "火星"
+        ]
+      },
+      "feather": {
+        "label": "羽毛",
+        "aliases": [
+          "轻羽"
+        ]
+      },
+      "rhythm": {
+        "label": "音频律动",
+        "aliases": [
+          "节拍",
+          "节奏"
+        ]
+      },
+      "geometry": {
+        "label": "几何",
+        "aliases": [
+          "织线"
+        ]
+      },
+      "stretch": {
+        "label": "拉伸",
+        "aliases": [
+          "拉丝"
+        ]
+      },
+      "cloud": {
+        "label": "云雾",
+        "aliases": [
+          "雾气"
+        ]
+      },
+      "ink": {
+        "label": "水墨",
+        "aliases": [
+          "墨迹"
+        ]
+      },
+      "pixel": {
+        "label": "像素",
+        "aliases": [
+          "像素风"
+        ]
+      }
+    }
+  },
+  "collections": [
+    {
+      "id": "after-rain",
+      "title": "雨后水光",
+      "summary": "从扫字时落下的雨滴，到歌词退场时散开的涟漪。",
+      "slugs": [
+        "raindrop-ripple-cursor",
+        "rainlight-caustic-material",
+        "ripple-melt-fade"
+      ]
+    },
+    {
+      "id": "spring-blossom",
+      "title": "春日花信",
+      "summary": "同样是樱花，沿扫字线飘散和随起唱绽放有什么不同？",
+      "slugs": [
+        "scanline-sakura",
+        "sakura-petal-shower",
+        "wave-scale-emphasis"
+      ]
+    },
+    {
+      "id": "neon-refraction",
+      "title": "霓虹折光",
+      "summary": "从玻璃折射到金属反光，对比三种文字表面质感。",
+      "slugs": [
+        "liquid-glass-material",
+        "metallic-foil-material",
+        "holographic-prism-material"
+      ]
+    }
+  ],
+  "packages": [
+    {
+      "slug": "pop-scale-emphasis",
+      "packageId": "makokara.official.pop-scale-emphasis",
+      "name": "起唱瞬弹缩放（Utopia 左锚点）",
+      "subtitle": "Pop Scale Emphasis",
+      "summary": "还原经典 Utopia（类 Nicokara）弹跳缩放：前 25%（上限 100ms）线性弹大、剩余扫字时间线性缩回 1×，支持整字放大模式与注音独立解耦。",
+      "version": "1.1.0",
+      "revision": "sha256:76e8723859477b43d795c2576562825c733b3cf27a6b506b4ce3feb913542a3a",
+      "category": "controller",
+      "tags": [
+        "逐字强调",
+        "Utopia弹跳",
+        "瞬弹缩放",
+        "左基线锚点",
+        "注音分离",
+        "透明安全"
+      ],
+      "uses": [
+        "emphasis"
+      ],
+      "looks": [
+        "scale",
+        "bounce",
+        "ruby"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "token.affine",
+        "cluster.affine"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "日系动画 OP / 燃曲",
+        "Nicokara / Utopia 经典卡拉 OK 风格",
+        "日语带注音歌词",
+        "多效果自由叠加"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "wave-scale-emphasis",
+      "packageId": "makokara.official.wave-scale-emphasis",
+      "name": "逐字波浪缩放",
+      "subtitle": "Wave Scale Emphasis",
+      "summary": "经典日音起唱渐大渐小波浪模型：提供「逐字钟形波浪」与「播放头空间高斯波浪」双模式，在整行中呈现出流畅优雅的起伏波浪感。",
+      "version": "1.0.0",
+      "revision": "sha256:58ad158b25226730a7d33c086fdd31abb3d87cdde68166fa0965331a436bcd46",
+      "category": "controller",
+      "tags": [
+        "逐字强调",
+        "日音经典",
+        "波浪缩放",
+        "空间高斯",
+        "注音分离",
+        "透明安全"
+      ],
+      "uses": [
+        "emphasis"
+      ],
+      "looks": [
+        "scale",
+        "wave",
+        "ruby"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "token.affine",
+        "cluster.affine"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "日系抒情主歌 / ED",
+        "流行抒情合唱",
+        "日语带注音歌词",
+        "多效果自由叠加"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "note-cursor-drift",
+      "packageId": "makokara.official.note-cursor-drift",
+      "name": "音符飘出（扫字线粒子）",
+      "subtitle": "Note Cursor Drift",
+      "summary": "随扫字线在文字前/后轻盈飘出的双色音符粒子，同时包含单音符（🎵）与连音符（🎶）双造型，全面可调轨迹与数量。",
+      "version": "1.0.0",
+      "revision": "sha256:d2488b767e50ed199a308479c13f286bf70f401b5e4f0f22a82175ec5edba039",
+      "category": "controller",
+      "tags": [
+        "音符粒子",
+        "扫字线",
+        "双色粒子",
+        "SVG矢量",
+        "透明安全"
+      ],
+      "uses": [
+        "cursor"
+      ],
+      "looks": [
+        "particle",
+        "note"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "particles.continuous",
+        "visuals.paths",
+        "resources.svg.vector"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "动画 OP/ED 轻快曲目",
+        "流行与乐队曲风",
+        "卡拉 OK 扫字线装饰",
+        "多效果自由叠加"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": "https://example.com/alpha.webm"
+      }
+    },
+    {
+      "slug": "sparkle-cursor-trail",
+      "packageId": "makokara.official.sparkle-cursor-trail",
+      "name": "星芒轨迹（扫字线粒子）",
+      "subtitle": "Sparkle Cursor Trail",
+      "summary": "随扫字线在完整字形高度内轻盈闪烁的双色四角星芒（✦）轨迹，支持尾迹长度、闪烁强度与文字前后层级调节。",
+      "version": "1.0.0",
+      "revision": "sha256:bb2ecac378817208e972d1eaad026f608fa4ff1be9d41261681c1cdae41b6570",
+      "category": "controller",
+      "tags": [
+        "星芒粒子",
+        "扫字线",
+        "双色粒子",
+        "SVG矢量",
+        "透明安全"
+      ],
+      "uses": [
+        "cursor"
+      ],
+      "looks": [
+        "particle",
+        "star"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "particles.continuous",
+        "visuals.paths",
+        "resources.svg.vector"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "清新日常动画 OP/ED",
+        "抒情与轻快流行曲",
+        "卡拉 OK 扫字线点缀",
+        "多效果自由叠加"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": "https://example.com/alpha.webm"
+      }
+    },
+    {
+      "slug": "directional-fade-transition",
+      "packageId": "makokara.official.directional-fade-transition",
+      "name": "方向与直接淡入淡出",
+      "subtitle": "Directional & Direct Fade Transition",
+      "summary": "整合原地直接淡入淡出与四向滑入滑出的简洁整行过渡效果，入出场方向、距离、时长与曲线各自独立可调。",
+      "version": "1.0.0",
+      "revision": "sha256:464dea0ef0a87e44552a2ef90ef54f3023ebe0805f81d74d0c488623ade02c5c",
+      "category": "controller",
+      "tags": [
+        "出入场过渡",
+        "淡入淡出",
+        "方向滑动",
+        "透明安全"
+      ],
+      "uses": [
+        "transition"
+      ],
+      "looks": [
+        "fade",
+        "slide"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "token.affine",
+        "token.opacity",
+        "line.exit"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "抒情与通用卡拉 OK",
+        "简洁字幕模板基底",
+        "多效果自由叠加"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": "https://example.com/alpha.webm"
+      }
+    },
+    {
+      "slug": "cluster-flip-transition",
+      "packageId": "makokara.official.cluster-flip-transition",
+      "name": "逐字簇翻转出入场",
+      "subtitle": "Cluster Flip Transition",
+      "summary": "以真实字簇为最小单位的三轴投影 3D 翻转出入场动画，注音字簇按水平坐标连贯融入整行翻折波浪。",
+      "version": "1.0.0",
+      "revision": "sha256:59e6a8117d06455c5a63c7972cd6b85773c2473d182382a1320becf5d3b0c65c",
+      "category": "controller",
+      "tags": [
+        "出入场过渡",
+        "3D翻转",
+        "字簇级",
+        "注音波浪",
+        "透明安全"
+      ],
+      "uses": [
+        "transition"
+      ],
+      "looks": [
+        "flip",
+        "ruby"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "cluster.affine",
+        "token.opacity",
+        "line.exit"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "动感流行与动画 OP",
+        "立体卡片感歌词转场",
+        "日语带注音与多字英文词"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": "https://example.com/alpha.webm"
+      }
+    },
+    {
+      "slug": "wind-particle-transition",
+      "packageId": "makokara.official.wind-particle-transition",
+      "name": "风粒子聚散出入场",
+      "subtitle": "Wind Particle Transition",
+      "summary": "风沙流线刮入凝聚入场、唱完逐字晶格风蚀碎裂飘散的混合出入场效果，支持自定义双色与完整风场参数。",
+      "version": "1.0.0",
+      "revision": "sha256:99514a3f4c110f6f4e98e6bb84c03c4a231cc7840cd72c4e30b58d9e819381dd",
+      "category": "hybrid",
+      "tags": [
+        "出入场过渡",
+        "风沙粒子",
+        "晶格风蚀",
+        "SkSL混合",
+        "透明安全"
+      ],
+      "uses": [
+        "transition"
+      ],
+      "looks": [
+        "particle",
+        "dissolve",
+        "wind"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "token.affine",
+        "token.opacity",
+        "style.glow",
+        "image.graph",
+        "line.exit",
+        "timeline.index",
+        "particles.burst",
+        "visuals.segments",
+        "visuals.sprites",
+        "visuals.dots",
+        "resources.svg.atlas"
+      ],
+      "exportKinds": [
+        "controller",
+        "graph"
+      ],
+      "recommendedFor": [
+        "古风与抒情大气曲目",
+        "奇幻动画 OP/ED",
+        "逐字碎散高表现力转场"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": "https://example.com/alpha.webm"
+      }
+    },
+    {
+      "slug": "liquid-glass-material",
+      "packageId": "makokara.official.liquid-glass-material",
+      "name": "液态玻璃材质",
+      "subtitle": "Liquid Glass Material",
+      "summary": "基于 3D 弯月面凸透镜法线的液态玻璃折射材质，呈现真实流动波纹、棱镜 RGB 色散、镜面高光与焦散反光。",
+      "version": "1.0.0",
+      "revision": "sha256:b97544f57d4ffbe7ee582afbd8117181254a8ff3f1749a2e799a0b5f88cfa17b",
+      "category": "material",
+      "tags": [
+        "液态玻璃",
+        "折射色散",
+        "背景透射",
+        "纯材质",
+        "SkSL着色器"
+      ],
+      "uses": [
+        "material"
+      ],
+      "looks": [
+        "glass",
+        "prism"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [],
+      "exportKinds": [
+        "material"
+      ],
+      "recommendedFor": [
+        "现代流行与都市夜景 MV",
+        "清新通透抒情曲",
+        "高色彩饱和度视频背景歌词"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": "https://example.com/alpha.webm"
+      }
+    },
+    {
+      "slug": "frosted-glass-material",
+      "packageId": "makokara.official.frosted-glass-material",
+      "name": "毛玻璃材质",
+      "subtitle": "Frosted Glass Material",
+      "summary": "丝滑亚克力柔焦与细腻喷砂微晶粒结合的毛玻璃材质，自带底层通透增艳与磨砂立体倒角亮边。",
+      "version": "1.0.0",
+      "revision": "sha256:be393e8a917e70e20e120ca33cbbaca29e13c8f253531c64109c056fe626bd7c",
+      "category": "material",
+      "tags": [
+        "毛玻璃",
+        "亚克力磨砂",
+        "背景模糊",
+        "纯材质",
+        "SkSL着色器"
+      ],
+      "uses": [
+        "material"
+      ],
+      "looks": [
+        "glass",
+        "blur"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [],
+      "exportKinds": [
+        "material"
+      ],
+      "recommendedFor": [
+        "氛围感抒情与 R&B 曲目",
+        "极简现代设计风 MV",
+        "色彩丰富但需要降噪可读的背景视频"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": "https://example.com/alpha.webm"
+      }
+    },
+    {
+      "slug": "halftone-dots-material",
+      "packageId": "makokara.official.halftone-dots-material",
+      "name": "半色调点材质",
+      "subtitle": "Halftone Dots Material",
+      "summary": "解析抗锯齿的波普漫画与孔版错色半色调网点材质，支持圆/菱/星三形态、疏密渐变与透明通道完整渲染。",
+      "version": "1.0.0",
+      "revision": "sha256:9868f007a87ba687a54a1fab8884d33d3677789f39bf93d495124484c234823e",
+      "category": "material",
+      "tags": [
+        "半色调网点",
+        "漫画波普",
+        "孔版错印",
+        "纯材质",
+        "透明安全"
+      ],
+      "uses": [
+        "material"
+      ],
+      "looks": [
+        "halftone"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [],
+      "exportKinds": [
+        "material"
+      ],
+      "recommendedFor": [
+        "元气动画 OP 与二次元快歌",
+        "波普流行、Funk 与街头电子",
+        "需要透明通道导出的风格化字幕"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": "https://example.com/alpha.webm"
+      }
+    },
+    {
+      "slug": "metallic-foil-material",
+      "packageId": "makokara.official.metallic-foil-material",
+      "name": "金属箔反射材质",
+      "subtitle": "Metallic Foil Reflection Material",
+      "summary": "融合媒体背景环境光感知与 3D 烫金浮雕拉丝的混合金属箔效果包，实时反射 MV 色调且透明通道完整运行。",
+      "version": "1.0.0",
+      "revision": "sha256:1233d985cffd07ba87eee68137eba77a89256c4c2b6c290093ff28194abea5cb",
+      "category": "hybrid",
+      "tags": [
+        "金属箔",
+        "背景感知",
+        "烫金镀铬",
+        "混合双导出",
+        "透明安全"
+      ],
+      "uses": [
+        "material"
+      ],
+      "looks": [
+        "metal",
+        "reflect"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "style.fill",
+        "style.glow",
+        "material.uniform",
+        "media.features"
+      ],
+      "exportKinds": [
+        "controller",
+        "material"
+      ],
+      "recommendedFor": [
+        "华丽流行、史诗与古风鎏金曲目",
+        "金属电音与液态镀铬视觉 MV",
+        "需要与背景视频色调实时呼应的高级字幕"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": "https://example.com/alpha.webm"
+      }
+    },
+    {
+      "slug": "holographic-prism-material",
+      "packageId": "makokara.official.holographic-prism-material",
+      "name": "全息镭射棱镜材质",
+      "subtitle": "Holographic Prism Material",
+      "summary": "物理薄膜干涉七彩虹彩、3D 浮雕倒角、斜向衍射光栅与动态闪粉微粒融合的全息镭射材质，100% 透明安全。",
+      "version": "1.0.0",
+      "revision": "sha256:28fd887b97e1a7396b7c6df9381e1dccf254295dadf55b55a2f6df5dc967c49f",
+      "category": "material",
+      "tags": [
+        "全息镭射",
+        "薄膜干涉",
+        "闪粉微粒",
+        "纯材质",
+        "透明安全"
+      ],
+      "uses": [
+        "material"
+      ],
+      "looks": [
+        "prism",
+        "reflect"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [],
+      "exportKinds": [
+        "material"
+      ],
+      "recommendedFor": [
+        "虚拟偶像与未来感电音曲目",
+        "华丽动画 OP/ED 与流行副歌",
+        "唱片烫印感与透明通道导出字幕"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": "https://example.com/alpha.webm"
+      }
+    },
+    {
+      "slug": "rainlight-caustic-material",
+      "packageId": "makokara.official.rainlight-caustic-material",
+      "name": "雨霁水光焦散材质",
+      "subtitle": "Rainlight Caustic Material",
+      "summary": "融合夕暮晴空三色水彩晕染、双层水下焦散光网、雨滴微漪与水润边光的纯 SkSL 唱字材质，100% 透明安全。",
+      "version": "1.0.0",
+      "revision": "sha256:76f5c49e402b733e3074d2ff1b263359e43bb78eb7031df25314158f332be2e6",
+      "category": "material",
+      "tags": [
+        "唱字材质",
+        "水光焦散",
+        "雨滴涟漪",
+        "夕暮晴空",
+        "透明安全",
+        "SkSL着色器"
+      ],
+      "uses": [
+        "material"
+      ],
+      "looks": [
+        "water",
+        "rain"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "image.graph"
+      ],
+      "exportKinds": [
+        "material"
+      ],
+      "recommendedFor": [
+        "日系抒情慢歌与叙事曲",
+        "雨景、夕暮与放晴主题 MV",
+        "需要高质感已唱填充反差的卡拉 OK"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "hanabi-ember-cursor",
+      "packageId": "makokara.official.hanabi-ember-cursor",
+      "name": "花火余烬轨迹（扫字线粒子）",
+      "subtitle": "Hanabi Ember Cursor",
+      "summary": "随扫字线洒出带垂柳弧线光丝的暖金暮霞星火，并在词元起唱瞬间轻盈绽放微型花火，100% 透明安全。",
+      "version": "1.0.0",
+      "revision": "sha256:b8a4b7b8fbe3ba0682ce4c1ebe9abc6197cec9fd2ab7bd5bd2c5403994cc1935",
+      "category": "controller",
+      "tags": [
+        "扫字粒子",
+        "花火余烬",
+        "垂柳拖尾",
+        "起唱爆发",
+        "透明安全"
+      ],
+      "uses": [
+        "cursor",
+        "accent"
+      ],
+      "looks": [
+        "spark",
+        "particle"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "timeline.index",
+        "particles.continuous",
+        "particles.burst",
+        "visuals.segments",
+        "visuals.dots",
+        "visuals.paths",
+        "resources.svg.vector"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "夏夜花火与夕暮副歌段落",
+        "抒情摇滚与日系情感叙事曲",
+        "与水光/金属唱字材质叠加使用"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "raindrop-ripple-cursor",
+      "packageId": "makokara.official.raindrop-ripple-cursor",
+      "name": "细雨涟漪轨迹（扫字线粒子）",
+      "subtitle": "Raindrop Ripple Cursor",
+      "summary": "随扫字线斜落晶莹雨滴与纤细雨丝，触及字底基线后绽开双层透视椭圆水面涟漪与微溅水花，100% 透明安全。",
+      "version": "1.0.0",
+      "revision": "sha256:e95075171bf8adb1a01ba1d3afeed88ecc2fab8c3c9f9ee26e40bc679d27de61",
+      "category": "controller",
+      "tags": [
+        "扫字粒子",
+        "细雨雨滴",
+        "水面涟漪",
+        "雨过天晴",
+        "透明安全"
+      ],
+      "uses": [
+        "cursor"
+      ],
+      "looks": [
+        "rain",
+        "water",
+        "particle"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "timeline.index",
+        "particles.continuous",
+        "particles.burst",
+        "visuals.segments",
+        "visuals.paths",
+        "visuals.dots",
+        "resources.svg.vector"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "雨景与阵雨叙事抒情曲",
+        "日系清新治愈与悲伤雨幕段落",
+        "与雨霁水光焦散材质搭配使用"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "possible-world-transition",
+      "packageId": "makokara.official.possible-world-transition",
+      "name": "世界线折光记忆出入场",
+      "subtitle": "Possible World Refraction Transition",
+      "summary": "双色光学色散柔焦显影、交织世界线光弧、星棱凝光与晶莹菱形记忆碎片飘逝融合的绚丽混合出入场效果。",
+      "version": "1.0.0",
+      "revision": "sha256:99c2cac78a5f0797dd4631f8e5ed8c6ca600061f5842317ef4c4d47c2a6431b1",
+      "category": "hybrid",
+      "tags": [
+        "绚丽出入场",
+        "光学色散",
+        "世界线光弧",
+        "记忆碎片",
+        "星棱高光",
+        "透明安全"
+      ],
+      "uses": [
+        "transition"
+      ],
+      "looks": [
+        "prism",
+        "blur",
+        "star"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "token.affine",
+        "token.opacity",
+        "style.glow",
+        "image.graph",
+        "line.exit",
+        "visuals.segments",
+        "visuals.paths",
+        "visuals.sprites",
+        "visuals.dots",
+        "resources.svg.vector",
+        "resources.svg.atlas"
+      ],
+      "exportKinds": [
+        "controller",
+        "graph"
+      ],
+      "recommendedFor": [
+        "日系叙事抒情曲与剧场版主题曲",
+        "平行世界、回忆与雨后放晴氛围 MV",
+        "搭配独立唱字材质与扫字粒子叠用"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "scanline-feather",
+      "packageId": "makokara.official.scanline-feather",
+      "name": "扫字羽毛（扫字线粒子）",
+      "subtitle": "Scanline Feather",
+      "summary": "随扫字线连续飘散的双色轻羽轨迹，具备四档景深、柔和摇曳旋落与字高自适应缩放，100% 透明安全。",
+      "version": "1.0.0",
+      "revision": "sha256:121caee06b9774a2c981e5acc8db73df0e8edee4d27839a37bb06b793ae96b9b",
+      "category": "controller",
+      "tags": [
+        "扫字线",
+        "羽毛粒子",
+        "双色粒子",
+        "SVG矢量",
+        "透明安全"
+      ],
+      "uses": [
+        "cursor"
+      ],
+      "looks": [
+        "feather",
+        "particle"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "particles.continuous",
+        "visuals.paths",
+        "resources.svg.vector"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "日系抒情慢歌与 ED",
+        "奇幻治愈与空灵曲风",
+        "卡拉 OK 扫字线装饰",
+        "多效果自由叠加"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "scanline-note",
+      "packageId": "makokara.official.scanline-note",
+      "name": "扫字音符（扫字线粒子）",
+      "subtitle": "Scanline Note",
+      "summary": "随扫字线连续飘升的双色八分音符粒子，带四档景深、柔和摇摆渐隐与字高自适应缩放，100% 透明安全。",
+      "version": "1.0.0",
+      "revision": "sha256:ab71a754b1a324a455018a024542dde3a3f9b2db84489bc0f94e3d842a18e985",
+      "category": "controller",
+      "tags": [
+        "扫字线",
+        "音符粒子",
+        "双色粒子",
+        "SVG矢量",
+        "透明安全"
+      ],
+      "uses": [
+        "cursor"
+      ],
+      "looks": [
+        "note",
+        "particle"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "particles.continuous",
+        "visuals.paths",
+        "resources.svg.vector"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "轻快流行与乐队曲目",
+        "动画 OP/ED 扫字装饰",
+        "卡拉 OK 扫字线点缀",
+        "多效果自由叠加"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "scanline-sakura",
+      "packageId": "makokara.official.scanline-sakura",
+      "name": "扫字樱花（扫字线粒子）",
+      "subtitle": "Scanline Sakura",
+      "summary": "随扫字线连续旋舞飘散的双色樱花瓣轨迹，具备四档景深、柔和摇曳与字高自适应缩放，100% 透明安全。",
+      "version": "1.0.0",
+      "revision": "sha256:ee22db6df6e32c5f00a09a08e356ff7cb1bb30b0de7ddfa7f802b94607f58844",
+      "category": "controller",
+      "tags": [
+        "扫字线",
+        "樱花粒子",
+        "日系春风",
+        "SVG矢量",
+        "透明安全"
+      ],
+      "uses": [
+        "cursor"
+      ],
+      "looks": [
+        "sakura",
+        "particle"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "particles.continuous",
+        "visuals.paths",
+        "resources.svg.vector"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "日系动画 OP / ED",
+        "春日抒情与青春校园曲",
+        "卡拉 OK 扫字线装饰",
+        "多效果自由叠加"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "scanline-snow",
+      "packageId": "makokara.official.scanline-snow",
+      "name": "扫字雪花（扫字线粒子）",
+      "subtitle": "Scanline Snow",
+      "summary": "随扫字线连续飘散的双色六角冰晶雪花粒子，带四档景深、柔和旋转渐隐与字高自适应缩放，100% 透明安全。",
+      "version": "1.0.0",
+      "revision": "sha256:8ab83df914e5b654744fb5f9459f1f3e76be4bfd5423e7b944699daa889f0e0d",
+      "category": "controller",
+      "tags": [
+        "扫字线",
+        "雪花粒子",
+        "冬日冰雪",
+        "SVG矢量",
+        "透明安全"
+      ],
+      "uses": [
+        "cursor"
+      ],
+      "looks": [
+        "snow",
+        "particle"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "particles.continuous",
+        "visuals.paths",
+        "resources.svg.vector"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "冬日抒情与圣诞曲目",
+        "冰晶空灵与治愈系动画 ED",
+        "卡拉 OK 扫字线装饰",
+        "多效果自由叠加"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "scanline-snow-solid",
+      "packageId": "makokara.official.scanline-snow-solid",
+      "name": "扫字实心雪（扫字线粒子）",
+      "subtitle": "Scanline Snow Solid",
+      "summary": "随扫字线连续飘散的双色柔光实心雪球粒子，带四档景深散景感、轻柔摇摆与字高自适应缩放，100% 透明安全。",
+      "version": "1.0.0",
+      "revision": "sha256:71a79adb6e1400fe8e395fbe9674473ef5525a2bdd0da7ea1d29296cd632feca",
+      "category": "controller",
+      "tags": [
+        "扫字线",
+        "实心雪",
+        "散景粒子",
+        "SVG矢量",
+        "透明安全"
+      ],
+      "uses": [
+        "cursor"
+      ],
+      "looks": [
+        "snow",
+        "particle"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "particles.continuous",
+        "visuals.paths",
+        "resources.svg.vector"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "冬日抒情与治愈曲风",
+        "柔光梦幻 MV 字幕",
+        "卡拉 OK 扫字线点缀",
+        "多效果自由叠加"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "scanline-star",
+      "packageId": "makokara.official.scanline-star",
+      "name": "扫字星光（扫字线粒子）",
+      "subtitle": "Scanline Star",
+      "summary": "随扫字线高频闪烁飘散的双色四角星芒粒子，带尺寸脉冲、四档景深与字高自适应缩放，100% 透明安全。",
+      "version": "1.0.0",
+      "revision": "sha256:312a54d73b8f5556f50cc4469df07cb3ea255258ce888e3f89e555cb01d31099",
+      "category": "controller",
+      "tags": [
+        "扫字线",
+        "星光粒子",
+        "脉冲闪烁",
+        "SVG矢量",
+        "透明安全"
+      ],
+      "uses": [
+        "cursor"
+      ],
+      "looks": [
+        "star",
+        "particle"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "particles.continuous",
+        "visuals.paths",
+        "resources.svg.vector"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "闪耀流行与偶像演出曲目",
+        "动画 OP/ED 副歌高潮",
+        "卡拉 OK 扫字线点缀",
+        "多效果自由叠加"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "geometric-weave",
+      "packageId": "makokara.official.geometric-weave",
+      "name": "几何织线",
+      "subtitle": "Geometric Weave",
+      "summary": "音频重音触发的文字背后几何织线动画：同心多圆交织与五种线条构型随节拍流体展开收束，零干扰自由叠加。",
+      "version": "1.0.0",
+      "revision": "sha256:87f34728eca2a9c6de50e7ea9adc44ef9e56b10930fb985d4b5665a860beeaa3",
+      "category": "controller",
+      "tags": [
+        "几何织线",
+        "音频律动",
+        "背景装饰",
+        "透明安全",
+        "多效果叠加"
+      ],
+      "uses": [
+        "backdrop"
+      ],
+      "looks": [
+        "rhythm",
+        "geometry"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "visuals.segments"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "电子流行与未来感 PV",
+        "重音节拍鲜明的副歌段落",
+        "搭配各类文字材质与出入场叠加"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "spacing-gather",
+      "packageId": "makokara.official.spacing-gather",
+      "name": "聚散淡入",
+      "subtitle": "Spacing Gather",
+      "summary": "流水式逐字聚散出入场动画：字符从右侧柔焦滑入聚拢定格，退场支持顺势飘出或反向散开，兼顾注音同步。",
+      "version": "1.0.0",
+      "revision": "sha256:59cc93b6d9e0d4b4c3d817b7d4e1774d6295b963ab359eeb580e6030da9a0aeb",
+      "category": "hybrid",
+      "tags": [
+        "出入场过渡",
+        "聚散滑移",
+        "柔焦模糊",
+        "混合效果",
+        "透明安全"
+      ],
+      "uses": [
+        "transition"
+      ],
+      "looks": [
+        "slide",
+        "blur",
+        "ruby"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "token.affine",
+        "token.opacity",
+        "line.exit",
+        "image.graph"
+      ],
+      "exportKinds": [
+        "controller",
+        "graph"
+      ],
+      "recommendedFor": [
+        "日系抒情与轻快流行曲",
+        "需要流畅字距呼吸感的字幕模板",
+        "日语带注音与中文长短句"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "sakura-petal-shower",
+      "packageId": "makokara.official.sakura-petal-shower",
+      "name": "樱花花瓣飘落",
+      "subtitle": "Sakura Petal Shower",
+      "summary": "随字起唱爆发的双瓣型樱花花瓣飘落粒子：风吹摇曳、空中翻转透视与双色渐隐，零干扰叠加原有文字效果。",
+      "version": "1.0.0",
+      "revision": "sha256:78b8f3f7656c4cafcabb21d7dc8d96a8b5be998afde9c2eba79df38df745d13b",
+      "category": "controller",
+      "tags": [
+        "樱花花瓣",
+        "起唱粒子",
+        "SVG矢量",
+        "透明安全",
+        "多效果叠加"
+      ],
+      "uses": [
+        "accent"
+      ],
+      "looks": [
+        "sakura",
+        "particle"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "particles.burst",
+        "visuals.sprites",
+        "resources.svg.atlas",
+        "timeline.index"
+      ],
+      "exportKinds": [
+        "controller"
+      ],
+      "recommendedFor": [
+        "日系动画 OP / ED",
+        "春日抒情与青春校园曲目",
+        "搭配各类文字出入场与材质叠加"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "horizontal-stretch-blur",
+      "packageId": "makokara.official.horizontal-stretch-blur",
+      "name": "横向拉丝动态模糊",
+      "subtitle": "Horizontal Stretch Blur",
+      "summary": "逐字横向拉伸压扁并叠加 1D 水平动态模糊的出入场动画：支持行退场同位交叉接替与正逆序左右拉出。",
+      "version": "1.0.0",
+      "revision": "sha256:b489a15b18a5f4c3d215c8a7b18e83433e846f2c8ea39496ffd8ceb39fa23c01",
+      "category": "hybrid",
+      "tags": [
+        "出入场过渡",
+        "动态模糊",
+        "横向拉伸",
+        "SkSL混合",
+        "透明安全"
+      ],
+      "uses": [
+        "transition"
+      ],
+      "looks": [
+        "stretch",
+        "blur"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "token.affine",
+        "token.opacity",
+        "line.exit",
+        "image.graph"
+      ],
+      "exportKinds": [
+        "controller",
+        "graph"
+      ],
+      "recommendedFor": [
+        "疾走感与节奏鲜明的流行摇滚",
+        "日系动画 OP / 电子曲",
+        "同位接替的高速转场字幕"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": null
+      }
+    },
+    {
+      "slug": "cloud-dissolve-fade",
+      "packageId": "makokara.official.cloud-dissolve-fade",
+      "name": "云雾晕散出入场",
+      "subtitle": "Cloud Dissolve Fade",
+      "summary": "静止原地、由多层分形云雾先局部淡出再向四周晕开吞没整行的柔和出入场过渡效果。",
+      "version": "1.0.0",
+      "revision": "sha256:faeb4367ab6d287fa7aeaca021c3901b0ab2a828d13166760aac369cbd576211",
+      "category": "hybrid",
+      "tags": [
+        "出入场过渡",
+        "局部淡出",
+        "云雾消融",
+        "SkSL混合",
+        "透明安全"
+      ],
+      "uses": [
+        "transition"
+      ],
+      "looks": [
+        "cloud",
+        "dissolve",
+        "fade"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "token.opacity",
+        "image.graph",
+        "line.exit"
+      ],
+      "exportKinds": [
+        "controller",
+        "graph"
+      ],
+      "recommendedFor": [
+        "日系动画 OP / ED 标题与 Staff",
+        "抒情歌与柔和过渡字幕",
+        "需原地静止的细腻淡出"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": "https://example.com/alpha.webm"
+      }
+    },
+    {
+      "slug": "ink-bleed-fade",
+      "packageId": "makokara.official.ink-bleed-fade",
+      "name": "水墨渗化出入场",
+      "subtitle": "Ink Bleed Fade",
+      "summary": "宣纸纤维纹理驱动局部先晕开变淡、随后墨迹渗散吞没整行的水墨风出入场过渡效果。",
+      "version": "1.0.0",
+      "revision": "sha256:37d39ad38332d6e82a9cb57361d55d1551a2af682dfdc2a4f82c0cc4e0065363",
+      "category": "hybrid",
+      "tags": [
+        "出入场过渡",
+        "局部淡出",
+        "水墨渗化",
+        "SkSL混合",
+        "透明安全"
+      ],
+      "uses": [
+        "transition"
+      ],
+      "looks": [
+        "ink",
+        "dissolve",
+        "fade"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "token.opacity",
+        "image.graph",
+        "line.exit"
+      ],
+      "exportKinds": [
+        "controller",
+        "graph"
+      ],
+      "recommendedFor": [
+        "古风与国风抒情曲",
+        "和风叙事 OP/ED",
+        "浅色纸面与水墨主题"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": "https://example.com/alpha.webm"
+      }
+    },
+    {
+      "slug": "ember-burn-fade",
+      "packageId": "makokara.official.ember-burn-fade",
+      "name": "余烬灼蚀出入场",
+      "subtitle": "Ember Burn Fade",
+      "summary": "局部燃点先烧穿透明孔洞、沿余烬亮边向外扩张吞没整行并伴随上升火星的燃系过渡效果。",
+      "version": "1.0.0",
+      "revision": "sha256:dddc31028263e19500daf0e6f96e273d935dc2e47637eca76c44843a40c33ef8",
+      "category": "hybrid",
+      "tags": [
+        "出入场过渡",
+        "局部淡出",
+        "余烬灼蚀",
+        "SkSL混合",
+        "透明安全"
+      ],
+      "uses": [
+        "transition"
+      ],
+      "looks": [
+        "spark",
+        "dissolve",
+        "fade"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "token.opacity",
+        "image.graph",
+        "line.exit",
+        "visuals.dots"
+      ],
+      "exportKinds": [
+        "controller",
+        "graph"
+      ],
+      "recommendedFor": [
+        "摇滚与燃向 OP",
+        "暗黑奇幻史诗曲目",
+        "高潮情绪转场字幕"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": "https://example.com/alpha.webm"
+      }
+    },
+    {
+      "slug": "ripple-melt-fade",
+      "packageId": "makokara.official.ripple-melt-fade",
+      "name": "涟漪溶散出入场",
+      "subtitle": "Ripple Melt Fade",
+      "summary": "局部水滴落点率先激起同心涟漪透明圈、伴随水波折射向外扩张交融溶散整行的过渡效果。",
+      "version": "1.0.0",
+      "revision": "sha256:a6c5b8b80de6428b717e77e4a114c349f3c45cb19f1c6ff57ce86af3c84b5142",
+      "category": "hybrid",
+      "tags": [
+        "出入场过渡",
+        "局部淡出",
+        "水波涟漪",
+        "SkSL混合",
+        "透明安全"
+      ],
+      "uses": [
+        "transition"
+      ],
+      "looks": [
+        "water",
+        "dissolve",
+        "fade"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "token.opacity",
+        "image.graph",
+        "line.exit"
+      ],
+      "exportKinds": [
+        "controller",
+        "graph"
+      ],
+      "recommendedFor": [
+        "治愈系与空灵抒情曲",
+        "水下与梦境氛围 OP/ED",
+        "Future Bass / 清透电子曲"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": "https://example.com/alpha.webm"
+      }
+    },
+    {
+      "slug": "pixel-matrix-fade",
+      "packageId": "makokara.official.pixel-matrix-fade",
+      "name": "像素矩阵出入场",
+      "subtitle": "Pixel Matrix Fade",
+      "summary": "局部像素网格率先闪烁缺块并向周围区块蔓延拓展直至整行熄灭的赛博电子风过渡效果。",
+      "version": "1.0.0",
+      "revision": "sha256:8c91691d1ec0293f8086f7ac76dbd0ced09d9bd2d359e48e8809c9eda8abc933",
+      "category": "hybrid",
+      "tags": [
+        "出入场过渡",
+        "局部淡出",
+        "像素矩阵",
+        "SkSL混合",
+        "透明安全"
+      ],
+      "uses": [
+        "transition"
+      ],
+      "looks": [
+        "pixel",
+        "dissolve",
+        "fade"
+      ],
+      "author": {
+        "name": "MakoKara Official"
+      },
+      "transparentSafe": true,
+      "requires": [
+        "token.opacity",
+        "image.graph",
+        "line.exit"
+      ],
+      "exportKinds": [
+        "controller",
+        "graph"
+      ],
+      "recommendedFor": [
+        "赛博朋克与电子舞曲",
+        "Vocaloid / 科技感 OP",
+        "像素风与节奏字幕"
+      ],
+      "media": {
+        "coverUrl": null,
+        "previewVideoUrl": "https://example.com/preview.webm",
+        "transparentPreviewVideoUrl": "https://example.com/alpha.webm"
+      }
+    }
+  ]
+}

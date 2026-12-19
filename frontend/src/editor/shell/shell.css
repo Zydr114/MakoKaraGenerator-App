@@ -159,10 +159,12 @@
 
 /* 窄窗口：页面只留图标，名字仍给读屏 */
 @media (max-width: 1199px) {
-  .page-tab {
+  .page-tab,
+  .resource-btn {
     padding: 0 8px;
   }
-  .page-tab .page-label {
+  .page-tab .page-label,
+  .resource-btn .page-label {
     position: absolute;
     width: 1px;
     height: 1px;

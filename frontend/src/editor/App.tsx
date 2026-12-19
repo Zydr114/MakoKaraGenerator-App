@@ -13,6 +13,7 @@ import { COMPONENT_LIBRARY_FEATURE, ComponentLibraryStore, selectedComponent } f
 import { TemplateLibraryStore } from './library/template-library-store';
 import { TemplateThumbnails } from './library/template-thumbnails';
 import { DeepLinkInstallDialog } from './market/DeepLinkInstallDialog';
+import { MarketPage } from './market/MarketPage';
 import { MarketStore } from './market/market-store';
 import type { MarketDeepLinkInstallRequest } from './market/market-types';
 import { OrchestrationPage } from './orchestration/OrchestrationPage';
@@ -64,7 +65,9 @@ export function App() {
   const [componentsSupported, setComponentsSupported] = useState<boolean>();
   const connectionReady = snapshot.state === 'ready';
   const componentsAvailable = connectionReady ? componentsSupported : undefined;
-  const needsComponents = page === 'library' || !!pendingDeepLink;
+  const needsComponents = page === 'library' || page === 'market' || !!pendingDeepLink;
+  /** 进入独立效果市场前的页面与工程会话 ID，返回时检查原会话是否仍然有效。 */
+  const [marketReturn, setMarketReturn] = useState<{ page: Page; projectSessionId: string | null } | null>(null);
   const [requestedSection, setRequestedSection] = useState<LibrarySectionRequest>();
   const librarySectionSeq = useRef(0);
   /** 从外观页进样式库编辑副本时的返回栏（只是界面状态，W7 设计 §2.7）；离开样式库或换工程时清掉。 */
@@ -114,6 +117,14 @@ export function App() {
     if (pendingDeepLink && componentsAvailable && components.state.status === 'idle') void components.load();
   }, [components, componentsAvailable, pendingDeepLink]);
 
+  useEffect(() => {
+    if (page !== 'market' || !componentsAvailable) return;
+    if (components.state.status === 'idle') void components.load();
+    const refresh = () => { void components.load(); };
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [page, components, componentsAvailable]);
+
   // 连接身份作废（Server 重启等）：所有工程 ID 失效，回到首页。
   useEffect(
     () =>
@@ -122,7 +133,8 @@ export function App() {
           current?.dispose();
           return null;
         });
-        setPage((p) => (p === 'library' ? p : 'home'));
+        setPage((p) => (p === 'library' || p === 'market' ? p : 'home'));
+        setMarketReturn((r) => (r?.projectSessionId ? { page: 'home', projectSessionId: null } : r));
         setLibraryReturn(null);
         setReturnTrial(null);
         setHomeMessage(`连接已重置（${reason}），请重新打开工程。`);
@@ -177,7 +189,8 @@ export function App() {
       current?.dispose();
       return null;
     });
-    setPage((p) => (p === 'library' ? p : 'home'));
+    setPage((p) => (p === 'library' || p === 'market' ? p : 'home'));
+    setMarketReturn((r) => (r?.projectSessionId ? { page: 'home', projectSessionId: null } : r));
     setSettingsOpen(false);
     setLibraryReturn(null);
     setReturnTrial(null);
@@ -192,8 +205,25 @@ export function App() {
       setLibraryReturn(null);
     }
     if (next === 'export' && (page === 'lyrics' || page === 'orchestration' || page === 'appearance')) setEditPage(page);
+    if (next === 'market' && page !== 'market') {
+      setMarketReturn({ page, projectSessionId: session?.projectSessionId ?? null });
+    }
     setPage(next);
     return true;
+  };
+
+  const leaveMarket = () => {
+    const target = marketReturn;
+    if (!target) {
+      void goto('home');
+      return;
+    }
+    const isProjectPage = target.page === 'lyrics' || target.page === 'orchestration' || target.page === 'appearance' || target.page === 'export';
+    if (isProjectPage && (!session || session.projectSessionId !== target.projectSessionId)) {
+      void goto('home');
+      return;
+    }
+    void goto(target.page);
   };
 
   /** 返回栏的“保存并返回试看”：有修改先保存（失败就留在样式库），回到外观页试看当前选中的个人模板（默认是副本）。 */
@@ -325,15 +355,26 @@ export function App() {
             componentsAvailable={componentsAvailable === true}
             drafts={drafts}
             thumbnails={thumbnails}
-            market={market}
             requestedSection={requestedSection}
             onSectionRequestHandled={sectionRequestHandled}
-            onManageMarketSources={() => openAppSettings('market')}
+            onOpenMarket={() => void goto('market')}
             returnBar={
               libraryReturn && session?.projectSessionId === libraryReturn.projectSessionId
                 ? { text: `来自 外观 · ${libraryReturn.targetText}`, onReturn: returnToAppearance, onDismiss: () => setLibraryReturn(null) }
                 : undefined
             }
+          />
+        ) : page === 'market' ? (
+          <MarketPage
+            market={market}
+            components={components}
+            componentsAvailable={componentsAvailable === true}
+            onManageSources={() => openAppSettings('market')}
+            onViewInstalled={(id) => {
+              void components.select(id);
+              showLibrarySection('components');
+            }}
+            {...(marketReturn ? { onBack: leaveMarket } : {})}
           />
         ) : (
           <Home ready={snapshot.state === 'ready'} current={session} notice={homeMessage} onEnter={enter} onResume={() => setPage('lyrics')} />

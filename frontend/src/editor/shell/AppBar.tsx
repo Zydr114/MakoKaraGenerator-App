@@ -14,7 +14,7 @@ import { Tooltip } from '../ui/Tooltip';
 import { StatusChip } from './StatusChip';
 import './shell.css';
 
-export type Page = 'home' | 'lyrics' | 'orchestration' | 'appearance' | 'library' | 'export';
+export type Page = 'home' | 'lyrics' | 'orchestration' | 'appearance' | 'library' | 'market' | 'export';
 export type EditPage = 'lyrics' | 'orchestration' | 'appearance';
 
 const EDIT_PAGES: readonly { value: EditPage; label: string; icon: IconName }[] = [
@@ -54,6 +54,7 @@ export function AppBar(props: AppBarProps) {
         <b className="app-name">MakoKara Generator</b>
         <span className="spacer" />
         <LibraryButton page={props.page} onPage={props.onPage} />
+        <MarketButton page={props.page} onPage={props.onPage} />
         <span className="vsep" />
         <StatusChip store={props.renderDevice} connection={props.connection} />
         <IconButton icon="settings" label="应用设置" onPress={props.onAppSettings} />
@@ -77,9 +78,22 @@ function Brand(props: { onHome: () => void }) {
 function LibraryButton(props: { page: Page; onPage: (page: Page) => void }) {
   const on = props.page === 'library';
   return (
-    <Button variant="ghost" icon="style" className={cls(on && 'on')} aria-current={on ? 'page' : false} onPress={() => props.onPage('library')}>
-      样式库
-    </Button>
+    <Tooltip label="样式库">
+      <Button variant="ghost" icon="style" className={cls('resource-btn', on && 'on')} aria-label="样式库" aria-current={on ? 'page' : false} onPress={() => props.onPage('library')}>
+        <span className="page-label">样式库</span>
+      </Button>
+    </Tooltip>
+  );
+}
+
+function MarketButton(props: { page: Page; onPage: (page: Page) => void }) {
+  const on = props.page === 'market';
+  return (
+    <Tooltip label="效果市场">
+      <Button variant="ghost" icon="storefront" className={cls('resource-btn', on && 'on')} aria-label="效果市场" aria-current={on ? 'page' : false} onPress={() => props.onPage('market')}>
+        <span className="page-label">效果市场</span>
+      </Button>
+    </Tooltip>
   );
 }
 
@@ -148,6 +162,7 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
       </nav>
       <span className="vsep" />
       <LibraryButton page={props.page} onPage={props.onPage} />
+      <MarketButton page={props.page} onPage={props.onPage} />
       <span className="spacer" />
       <StatusChip store={props.renderDevice} connection={props.connection} />
       <IconButton icon="undo" label="撤销" isDisabled={!summary.canUndo || busy} onPress={() => void session.undo()} />

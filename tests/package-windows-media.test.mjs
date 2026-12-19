@@ -9,7 +9,7 @@ import { stageWindowsMedia, verifyMediaPin, windowsMediaInputs } from '../script
 
 const MANIFEST = 'media-bundle.json';
 const FILES = [
-  'ffmpeg.exe', 'ffprobe.exe', 'FFmpeg-Provenance.txt', 'build-windows-export-tools.ps1',
+  'ffmpeg.exe', 'ffprobe.exe', 'rubberband.dll', 'FFmpeg-Provenance.txt', 'build-windows-export-tools.ps1',
   'ffmpeg-946fcce07b.tar.gz', 'x264-31e19f92.tar.gz', 'rubberband-3.3.0.tar.gz', 'zlib-1.4.tar.gz',
   'nv-codec-headers-12.1.14.1.tar.gz', 'AMF-headers-v1.5.3.tar.gz',
   'FFmpeg-LICENSE.txt', 'FFmpeg-COPYING.GPLv2.txt', 'x264-COPYING.txt', 'RubberBand-COPYING.txt', 'zlib-LICENSE.txt',

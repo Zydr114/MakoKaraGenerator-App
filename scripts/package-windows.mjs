@@ -301,7 +301,7 @@ async function main() {
     embedWindowsExeIcon(stagedExe, join(ROOT, 'desktop/assets/icon.ico'), runEncodedPowerShell);
     assertWindowsX64Pe(stagedExe);
     stageWindowsMedia(mediaInputs, join(stage, 'resources'));
-    for (const tool of ['ffmpeg.exe', 'ffprobe.exe']) assertWindowsX64Pe(join(stage, 'resources', 'media-tools', tool));
+    for (const tool of ['ffmpeg.exe', 'ffprobe.exe', 'rubberband.dll']) assertWindowsX64Pe(join(stage, 'resources', 'media-tools', tool));
     createWindowsZip(scratch, output);
     console.log(`[package:windows] ${output} (${(statSync(output).size / 1024 ** 2).toFixed(1)} MiB)`);
   } finally {

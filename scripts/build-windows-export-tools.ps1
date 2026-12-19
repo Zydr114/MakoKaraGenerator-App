@@ -94,11 +94,13 @@ mkdir -p x264-install/include/ffnvcodec
 cp nv-codec-headers-12.1.14.1/include/ffnvcodec/*.h x264-install/include/ffnvcodec/
 sed 's|@@PREFIX@@|../x264-install|g' nv-codec-headers-12.1.14.1/ffnvcodec.pc.in > x264-install/lib/pkgconfig/ffnvcodec.pc
 
-printf '%s\n' '[windows-export-tools] Building static Rubber Band'
+printf '%s\n' '[windows-export-tools] Building Rubber Band for FFmpeg and offline R3'
 mkdir -p rubberband-install/lib/pkgconfig
 "$target-clang++" -std=c++17 -O2 -Irubberband-3.3.0 -Irubberband-3.3.0/src \
     -c rubberband-3.3.0/single/RubberBandSingle.cpp -o rubberband-install/rubberband.o
 llvm-ar rcs rubberband-install/lib/librubberband.a rubberband-install/rubberband.o
+"$target-clang++" -shared -static -s -Wl,--no-insert-timestamp -o rubberband.dll \
+    rubberband-install/rubberband.o rubberband.def
 cat > rubberband-install/lib/pkgconfig/rubberband.pc <<'PC'
 Name: rubberband
 Description: Rubber Band audio time stretching and pitch shifting
@@ -125,6 +127,11 @@ printf '%s\n' '[windows-export-tools] Compiling FFmpeg and FFprobe'
 make -j"$jobs" ffmpeg.exe ffprobe.exe
 '@
 
+$rubberBandExports = @(
+    'rubberband_new', 'rubberband_delete', 'rubberband_get_engine_version', 'rubberband_set_max_process_size',
+    'rubberband_set_expected_input_duration', 'rubberband_study', 'rubberband_process', 'rubberband_available', 'rubberband_retrieve'
+)
+Set-Content -LiteralPath (Join-Path $work 'rubberband.def') -Value (@('EXPORTS') + $rubberBandExports) -Encoding ascii
 $recipePath = Join-Path $work 'compile.sh'
 [IO.File]::WriteAllText($recipePath, ($recipe -replace "`r`n", "`n") + "`n")
 Push-Location -LiteralPath $work
@@ -137,13 +144,22 @@ try {
 $readobj = Join-Path $toolchain 'bin/llvm-readobj.exe'
 $systemDlls = '^(?:api-ms-win-[\w-]+|advapi32|bcrypt|crypt32|gdi32|kernel32|msvcrt|ntdll|ole32|oleaut32|psapi|secur32|shell32|shlwapi|ucrtbase|user32|version|winmm|ws2_32)\.dll$'
 $stage = New-Item -ItemType Directory -Path (Join-Path $work 'media-tools')
-$evidence = foreach ($tool in 'ffmpeg', 'ffprobe') {
-    $binary = Join-Path $ffmpegSource "$tool.exe"
+$evidence = foreach ($tool in 'ffmpeg', 'ffprobe', 'rubberband') {
+    $binary = if ($tool -eq 'rubberband') { Join-Path $work 'rubberband.dll' } else { Join-Path $ffmpegSource "$tool.exe" }
     $inspection = (Invoke-Checked $readobj @('--file-headers', '--coff-imports', $binary)) -join "`n"
     $imports = @([regex]::Matches($inspection, '(?m)^\s*Name: (\S+\.dll)\s*$') | ForEach-Object { $_.Groups[1].Value })
     if ($inspection -notmatch 'Machine: IMAGE_FILE_MACHINE_AMD64' -or -not $imports.Count -or
         ($imports | Where-Object { $_ -notmatch $systemDlls })) {
         throw "Unexpected architecture or non-system DLL imports for ${tool}: $($imports -join ', ')"
+    }
+    if ($tool -eq 'rubberband') {
+        $exports = (Invoke-Checked $readobj @('--coff-exports', $binary)) -join "`n"
+        foreach ($symbol in $rubberBandExports) {
+            if ($exports -notmatch "(?m)^\s*Name: ${symbol}\s*$") { throw "Missing Rubber Band export: $symbol" }
+        }
+        Copy-Item -LiteralPath $binary -Destination $stage.FullName
+        "rubberband.dll Windows imports: $($imports -join ', ')"
+        continue
     }
     $version = Invoke-Checked $binary @('-version')
     $license = Invoke-Checked $binary @('-L')
@@ -190,6 +206,7 @@ $provenance = @(
     'MakoKaraGenerator Windows x64 Portable: standalone FFmpeg and FFprobe'
     ''
     'The application launches these executables as separate processes; it does not link to them.'
+    'The backend loads rubberband.dll (Rubber Band 3.3.0, GPL v2 or later, used under GPL v3) for offline pitch shifting.'
     'FFmpeg (946fcce07b6dcd0331c8cc609192aeff5e1924f8) with x264 (31e19f92f00c7003fa115047ce50978bc98c3a0d) and Rubber Band 3.3.0 is GPL version 2 or later.'
     'NVENC uses nv-codec-headers 12.1.14.1 (MIT) and requires NVIDIA driver >= 531.61 on Windows. AMF uses AMF headers v1.5.3 (MIT).'
     'See FFmpeg-LICENSE.txt, FFmpeg-COPYING.GPLv2.txt, x264-COPYING.txt, RubberBand-COPYING.txt, and zlib-LICENSE.txt.'

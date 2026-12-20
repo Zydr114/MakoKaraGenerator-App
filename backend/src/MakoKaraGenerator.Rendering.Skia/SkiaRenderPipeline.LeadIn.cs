@@ -13,7 +13,7 @@ public sealed partial class SkiaRenderPipeline
     private void DrawLeadIn(SKCanvas canvas, RenderRequest request, SceneLineSample scene, CapturePaint? capture,
         Dictionary<string, Fx.TokenFamilyTransform>? transforms = null,
         Dictionary<string, Fx.TokenFamilyStyle>? styles = null,
-        IReadOnlyDictionary<string, Fx.TokenGeometrySample>? warps = null, ImageSurfaceBudgetFrame? resources = null)
+        Dictionary<string, Fx.TokenGeometrySample>? warps = null, ImageSurfaceBudgetFrame? resources = null)
     {
         if (scene.LeadIn is not { Geometry: { } geometry, ResolvedStyle: { } appearance } lead
             || capture?.IncludesGlyph(false) == false) return;

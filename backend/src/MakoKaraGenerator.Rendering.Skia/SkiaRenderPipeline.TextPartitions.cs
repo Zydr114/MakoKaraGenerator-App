@@ -31,41 +31,32 @@ public sealed partial class SkiaRenderPipeline
         return clusters.Length > 0 && clusters.All(static item => item.Target.RubyId is not null);
     }
 
-    private bool DrawTextPartitions(SKCanvas canvas, PreparedRenderFrame? prepared, SceneLineSample scene,
-        ShapedLine shaped, TextLayoutOptions options, IReadOnlyList<RubyLayout> ruby, LyricFrameSample tokenSample,
+    private bool DrawBaseTextPartitions(SKCanvas canvas, PreparedRenderFrame? prepared, SceneLineSample scene,
+        ShapedLine shaped, TextLayoutOptions options, LyricFrameSample tokenSample,
         int tokenIndex, LyricStyle familyStyle, LyricStyle lineStyle, Composition composition,
-        float origin, float baseline, bool antialias, ImmutableArray<int> units, CapturePaint? capture, bool rubyOnly = false)
+        float origin, float baseline, bool antialias, ImmutableArray<int> units, CapturePaint? capture)
     {
         string tokenId = scene.Frame.Line!.Tokens[tokenIndex].Id;
         if (!HasTextPartitions(prepared, scene.BindingId!, tokenId)) return false;
         Fx.BaseTokenTarget target = new(new(tokenId), new(scene.BindingId!));
         var basic = prepared!.BaseTransforms.FirstOrDefault(item => item.Target == target)?.LocalMatrix ?? Fx.Affine2.Identity;
         var style = prepared.BaseStyles.Any(item => item.Target == target) ? prepared.GetBaseDrawingStyle(target) : familyStyle;
-        var transforms = prepared.ClusterTransforms.Where(item => item.Target.TokenId.Value == tokenId && item.Target.BindingId.Value == scene.BindingId).ToArray();
-        var baseClusters = transforms.Where(static item => item.Target.RubyId is null).ToDictionary(static item => item.Target.UnitIndex);
-        if (!rubyOnly)
+        var baseClusters = prepared.ClusterTransforms
+            .Where(item => item.Target.TokenId.Value == tokenId && item.Target.BindingId.Value == scene.BindingId && item.Target.RubyId is null)
+            .ToDictionary(static item => item.Target.UnitIndex);
+        canvas.Save(); Concat(basic);
+        var run = ImmutableArray.CreateBuilder<int>(units.Length);
+        foreach (int index in units)
         {
-            canvas.Save(); Concat(basic);
-            DrawBase([.. units.Where(index => !baseClusters.ContainsKey(index))]);
-            foreach (int index in units.Where(baseClusters.ContainsKey))
+            if (baseClusters.TryGetValue(index, out var cluster))
             {
-                canvas.Save(); Concat(baseClusters[index].LocalMatrix); DrawBase([index]); canvas.Restore();
+                if (run.Count > 0) { DrawBase(run.ToImmutable()); run.Clear(); }
+                canvas.Save(); Concat(cluster.LocalMatrix); DrawBase([index]); canvas.Restore();
             }
-            canvas.Restore();
+            else run.Add(index);
         }
-        foreach (var annotation in ruby.Where(item => item.TokenIndex == tokenIndex))
-        {
-            var selected = transforms.Where(item => item.Target.RubyId?.Value == annotation.Id).ToDictionary(static item => item.Target.UnitIndex);
-            DrawRuby(canvas, [annotation], scene.Frame, scene.Frame.Line!, lineStyle, composition, origin, baseline, antialias,
-                familyStyle, capture, [.. Enumerable.Range(0, annotation.Shaped.DrawUnits.Length).Where(index => !selected.ContainsKey(index))], SharedGradientSpan(scene));
-            foreach (var (index, transform) in selected.OrderBy(static item => item.Key))
-            {
-                canvas.Save(); Concat(transform.LocalMatrix);
-                DrawRuby(canvas, [annotation], scene.Frame, scene.Frame.Line!, lineStyle, composition, origin, baseline, antialias,
-                    familyStyle, capture, [index], SharedGradientSpan(scene));
-                canvas.Restore();
-            }
-        }
+        if (run.Count > 0) DrawBase(run.ToImmutable());
+        canvas.Restore();
         return true;
 
         void DrawBase(ImmutableArray<int> indices)
@@ -86,18 +77,55 @@ public sealed partial class SkiaRenderPipeline
             (float)matrix.B, (float)matrix.D, (float)matrix.Ty, 0, 0, 1));
     }
 
+    private bool DrawRubyTextPartitions(SKCanvas canvas, PreparedRenderFrame? prepared, SceneLineSample scene,
+        RubyLayout annotation, LyricStyle familyStyle, LyricStyle lineStyle, Composition composition,
+        float origin, float baseline, bool antialias, CapturePaint? capture)
+    {
+        string tokenId = scene.Frame.Line!.Tokens[annotation.TokenIndex].Id;
+        if (!HasTextPartitions(prepared, scene.BindingId!, tokenId)) return false;
+        var selected = prepared!.ClusterTransforms
+            .Where(item => item.Target.TokenId.Value == tokenId && item.Target.BindingId.Value == scene.BindingId
+                && item.Target.RubyId?.Value == annotation.Id)
+            .ToDictionary(static item => item.Target.UnitIndex);
+        if (selected.Count == 0)
+        {
+            DrawRubyUnits(default);
+            return true;
+        }
+        int unitCount = annotation.Shaped.DrawUnits.Length;
+        var run = ImmutableArray.CreateBuilder<int>(unitCount);
+        for (int index = 0; index < unitCount; index++)
+        {
+            if (selected.TryGetValue(index, out var transform))
+            {
+                if (run.Count > 0) { DrawRubyUnits(run.ToImmutable()); run.Clear(); }
+                canvas.Save();
+                var m = transform.LocalMatrix;
+                canvas.Concat(new SKMatrix((float)m.A, (float)m.C, (float)m.Tx, (float)m.B, (float)m.D, (float)m.Ty, 0, 0, 1));
+                DrawRubyUnits([index]);
+                canvas.Restore();
+            }
+            else run.Add(index);
+        }
+        if (run.Count > 0) DrawRubyUnits(run.ToImmutable());
+        return true;
+
+        void DrawRubyUnits(ImmutableArray<int> indices) => DrawRuby(canvas, [annotation], scene.Frame, scene.Frame.Line!,
+            lineStyle, composition, origin, baseline, antialias, familyStyle, capture, indices, SharedGradientSpan(scene));
+    }
+
     // 此入口的画布只含原有 world 矩阵；叶到族的所有局部变换来自同一准备映射。
     // 相同映射的单元一起光栅化，演唱裁切、阴影、辉光均发生在源坐标内。
-    private void DrawWarpedPartitions(SKCanvas canvas, RenderRequest request, SceneLineSample scene,
-        ShapedLine shaped, TextLayoutOptions options, IReadOnlyList<RubyLayout> ruby, LyricFrameSample tokenSample,
+    private void DrawWarpedBasePartitions(SKCanvas canvas, RenderRequest request, SceneLineSample scene,
+        ShapedLine shaped, TextLayoutOptions options, LyricFrameSample tokenSample,
         int tokenIndex, LyricStyle familyStyle, LyricStyle lineStyle, Composition composition,
         float origin, float baseline, bool antialias, CapturePaint? capture, TokenGeometrySample geometry,
-        ImageSurfaceBudgetFrame? resources, bool rubyOnly)
+        ImageSurfaceBudgetFrame? resources)
     {
         var prepared = request.PreparedFrame!;
         var style = prepared.BaseStyles.Any(item => item.Target == geometry.BaseOnly)
             ? prepared.GetBaseDrawingStyle(geometry.BaseOnly) : familyStyle;
-        if (!rubyOnly) foreach (var group in MappingRuns(geometry.Clusters.Where(static cluster => cluster.Target.RubyId is null)))
+        foreach (var group in MappingRuns(geometry.Clusters.Where(static cluster => cluster.Target.RubyId is null)))
         {
             var indices = group.Select(static cluster => cluster.Target.UnitIndex).ToImmutableArray();
             var bounds = PreparedRenderFrame.WarpDecoratedBounds(TextSourceBounds(shaped, origin, baseline, indices), style);
@@ -117,7 +145,13 @@ public sealed partial class SkiaRenderPipeline
                     });
                 });
         }
-        foreach (var annotation in ruby.Where(item => item.TokenIndex == tokenIndex))
+    }
+
+    private void DrawWarpedRubyPartitions(SKCanvas canvas, RenderRequest request, SceneLineSample scene,
+        RubyLayout annotation, LyricStyle familyStyle, LyricStyle lineStyle, Composition composition,
+        float origin, float baseline, bool antialias, CapturePaint? capture, TokenGeometrySample geometry,
+        ImageSurfaceBudgetFrame? resources)
+    {
         foreach (var group in MappingRuns(geometry.Clusters.Where(cluster => cluster.Target.RubyId?.Value == annotation.Id)))
         {
             var indices = group.Select(static cluster => cluster.Target.UnitIndex).ToImmutableArray();

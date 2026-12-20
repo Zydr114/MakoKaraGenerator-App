@@ -121,40 +121,14 @@ public sealed partial class SkiaRenderPipeline
         ShapedLine shaped, TextLayoutOptions options, IReadOnlyList<RubyLayout> ruby,
         LyricStyle lineStyle, Composition composition, float origin, float baseline, bool antialias,
         Dictionary<string, Fx.TokenFamilyTransform>? byToken, Dictionary<string, Fx.TokenFamilyStyle>? byStyle, CapturePaint? capture = null,
-        IReadOnlyDictionary<string, Fx.TokenGeometrySample>? warpedFamilies = null, ImageSurfaceBudgetFrame? resources = null, bool drawLeadIn = true)
+        Dictionary<string, Fx.TokenGeometrySample>? warpedFamilies = null, ImageSurfaceBudgetFrame? resources = null)
     {
         var sample = scene.Frame; var line = sample.Line!;
         var span = SharedGradientSpan(scene);
-        if (drawLeadIn) DrawLeadIn(canvas, request, scene, capture, byToken, byStyle, warpedFamilies, resources);
-        // 有辉光时按与图像协调器一致的部件顺序绘制整域，避免后画族的 halo 覆盖邻族填充。
-        // 没有辉光的历史路径保持原有工作量和像素顺序。
-        bool hasGlow = capture?.Recipe.IncludeGlow != false && (HasGlow(lineStyle) || scene.LeadIn?.ResolvedStyle is { } hintStyle && HasGlow(hintStyle)
-            || line.Tokens.Any(token => token.StyleOverride is { } overlay && HasGlow(ResolveElementStyle(lineStyle, overlay)))
-            || prepared is not null && prepared.TokenStyles.Any(output => output.Target.BindingId.Value == scene.BindingId
-                && HasGlow(prepared.GetTokenDrawingStyle(output.Target)))
-            || prepared is not null && prepared.BaseStyles.Any(output => output.Target.BindingId.Value == scene.BindingId
-                && HasGlow(prepared.GetBaseDrawingStyle(output.Target))));
-        if (hasGlow && (capture is null || capture is { Source: Core.Effects.GraphInputSource.TargetColor, Part: null }))
-        {
-            var original = capture ?? new CapturePaint(Core.Effects.GraphInputSource.TargetColor,
-                new(true, true, true, false, SceneCaptureRegion.FillAndStroke), null);
-            foreach (var part in ColorPartOrder)
-            {
-                // 原样描边部件已含全部各圈，外圈部件只供描边槽有材质的图场景单独捕获。
-                if (part is SceneColorPart.BaseOuterStroke or SceneColorPart.RubyOuterStroke) continue;
-                var recipe = original.Recipe with
-                {
-                    IncludeStroke = original.Recipe.IncludeStroke && part is SceneColorPart.BaseStroke or SceneColorPart.RubyStroke,
-                    IncludeShadow = original.Recipe.IncludeShadow && part is SceneColorPart.BaseShadow or SceneColorPart.RubyShadow,
-                    IncludeGlow = part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow,
-                };
-                DrawChangedFamilies(canvas, request, prepared, scene, shaped, options, ruby, lineStyle, composition, origin, baseline,
-                    antialias, byToken, byStyle, original with { Part = part, Recipe = recipe }, warpedFamilies, resources, drawLeadIn: false);
-            }
-            return;
-        }
+        DrawLeadIn(canvas, request, scene, capture, byToken, byStyle, warpedFamilies, resources);
+
         var partitions = GetDrawPartitions(line, shaped);
-        HashSet<int> excludedUnits = [];
+        HashSet<int> excludedByCapture = [];
         HashSet<int> changedTokens = [];
         HashSet<int> rubyOnlyTokens = [];
         for (int i = 0; i < line.Tokens.Length; i++)
@@ -163,7 +137,7 @@ public sealed partial class SkiaRenderPipeline
             {
                 if (!partitions[i].CanTransformIndependently)
                     throw new PreparedFrameException("UnsupportedGlyphPartition", "元素图不能从共享字簇中移除字形。");
-                changedTokens.Add(i); excludedUnits.UnionWith(partitions[i].DrawUnitIndices); continue;
+                changedTokens.Add(i); excludedByCapture.UnionWith(partitions[i].DrawUnitIndices); continue;
             }
             if (capture?.TokenId is { } selected && line.Tokens[i].Id != selected) continue;
             bool effect = capture?.TokenId == line.Tokens[i].Id || byToken?.ContainsKey(line.Tokens[i].Id) == true || byStyle?.ContainsKey(line.Tokens[i].Id) == true
@@ -188,86 +162,262 @@ public sealed partial class SkiaRenderPipeline
             }
             if (!partitions[i].CanTransformIndependently)
                 throw new PreparedFrameException("UnsupportedGlyphPartition", "实际绘制的字簇不能独立变形。");
-            changedTokens.Add(i); excludedUnits.UnionWith(partitions[i].DrawUnitIndices);
+            changedTokens.Add(i);
         }
-        var remaining = Enumerable.Range(0, shaped.DrawUnits.Length).Where(index => !excludedUnits.Contains(index)).ToImmutableArray();
         HashSet<int> changedBaseTokens = [.. changedTokens.Except(rubyOnlyTokens)];
-        // 未受影响的文字仍走同一两态样式规则，但不再包含被移走的 glyph。
-        if (capture?.TokenId is null) using (WipePartition wipe = BuildWipe(sample, shaped, origin, canvas.LocalClipBounds, WipeEdges(lineStyle, capture),
-            token => FeatherRatio(lineStyle, line, token), options.FontSizePx))
-        {
-            _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, lineStyle, antialias, remaining, capture);
-            _wipe.DrawWiped(canvas, wipe, () => WipeStatesDiffer(lineStyle, capture) || line.Tokens.Any(token => token.StyleOverride is { } overlay
-                && WipeStatesDiffer(ResolveElementStyle(lineStyle, overlay), capture)), capture, DrawRemaining);
-            void DrawRemaining(bool sung)
-            {
-                _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, lineStyle, antialias, remaining, capture, state: sung);
-                canvas.Save();
-                foreach (TokenSample token in sample.Tokens)
-                {
-                    if (changedBaseTokens.Contains(token.Index) || ElementOverlay(line, token) is not { } overlay) continue;
-                    var box = ElementBox(origin, shaped, token, canvas.LocalClipBounds, CapturePadding(lineStyle, overlay, capture));
-                    if (box.Right > box.Left) canvas.ClipRect(box, SKClipOperation.Difference);
-                }
-                DrawStyledLine(canvas, shaped, options, origin, baseline,
-                    sung ? lineStyle.SungColor : lineStyle.UnsungColor,
-                    sung ? lineStyle.SungFill.Gradient : lineStyle.UnsungFill.Gradient,
-                    lineStyle, composition, antialias, remaining, capture, sung, lineSpan: span);
-                canvas.Restore();
-                DrawTokenOverrides(canvas, shaped, options, sample, line, origin, baseline, antialias, lineStyle, composition, sung, remaining, changedBaseTokens, capture, span);
-            }
-        }
-        if (capture?.TokenId is null) DrawRuby(canvas, ruby.Where(entry => !changedTokens.Contains(entry.TokenIndex)).ToArray(), sample,
-            line, lineStyle, composition, origin, baseline, antialias, capture: capture, lineSpan: span);
-        // 每个变化族只画自己的固定单元和注音；已有行／父组矩阵仍只乘一次。
         for (int i = 0; i < line.Tokens.Length; i++)
         {
             if (!changedTokens.Contains(i)) continue;
-            int index = i;
-            var id = line.Tokens[index].Id;
+            var id = line.Tokens[i].Id;
             if (capture?.ExcludedTokens?.Contains(id) == true) continue;
-            var transform = byToken?.GetValueOrDefault(id);
-            var styleOutput = byStyle?.GetValueOrDefault(id);
-            var warped = warpedFamilies?.GetValueOrDefault(id);
-            var target = transform?.Target ?? styleOutput?.Target;
+            var target = byToken?.GetValueOrDefault(id)?.Target ?? byStyle?.GetValueOrDefault(id)?.Target;
             if (target is not null && !prepared!.Scene.TokenGeometries.Single(item => item.WithRuby == target).BaseGeometry.CanTransformIndependently)
                 throw new PreparedFrameException("UnsupportedGlyphPartition", "准备帧禁止独立绘制共享字簇。");
+        }
+
+        Dictionary<int, int> changedUnitToToken = [];
+        int activeChangedBaseTokens = 0;
+        bool hasInternalBaseSplit = false;
+        foreach (int tokenIndex in changedBaseTokens)
+        {
+            string id = line.Tokens[tokenIndex].Id;
+            if (capture?.ExcludedTokens?.Contains(id) == true) continue;
+            activeChangedBaseTokens++;
+            foreach (int unitIndex in partitions[tokenIndex].DrawUnitIndices)
+                changedUnitToToken[unitIndex] = tokenIndex;
+            if (!hasInternalBaseSplit && (warpedFamilies?.ContainsKey(id) == true
+                || prepared is not null && prepared.ClusterTransforms.Any(item => item.Target.RubyId is null
+                    && item.Target.BindingId.Value == scene.BindingId && item.Target.TokenId.Value == id)))
+                hasInternalBaseSplit = true;
+        }
+        bool hasRemainingBase = capture?.TokenId is null
+            && Enumerable.Range(0, shaped.DrawUnits.Length).Any(u => !excludedByCapture.Contains(u) && !changedUnitToToken.ContainsKey(u));
+        bool hasMultipleBaseBatches = hasInternalBaseSplit || (hasRemainingBase ? 1 : 0) + activeChangedBaseTokens > 1;
+
+        bool hasMultipleRubyBatches = false;
+        if (ruby.Count > 0 && capture?.Recipe.IncludeRuby != false)
+        {
+            bool hasUnchangedRuby = false;
+            int activeChangedRuby = 0;
+            foreach (var entry in ruby)
+            {
+                string id = line.Tokens[entry.TokenIndex].Id;
+                if (capture?.TokenId is { } selected && id != selected) continue;
+                if (capture?.ExcludedTokens?.Contains(id) == true) continue;
+                if (!changedTokens.Contains(entry.TokenIndex)) hasUnchangedRuby = true;
+                else
+                {
+                    activeChangedRuby++;
+                    if (warpedFamilies?.ContainsKey(id) == true
+                        || prepared is not null && prepared.ClusterTransforms.Any(item => item.Target.RubyId?.Value == entry.Id
+                            && item.Target.BindingId.Value == scene.BindingId && item.Target.TokenId.Value == id))
+                        hasMultipleRubyBatches = true;
+                }
+            }
+            if ((hasUnchangedRuby ? 1 : 0) + activeChangedRuby > 1) hasMultipleRubyBatches = true;
+        }
+
+        // 有辉光、或在多批次绘制下存在阴影／描边时，按与图像协调器一致的部件顺序绘制整域（辉光 → 阴影 → 描边 → 填充），
+        // 避免变形或独立绘制字簇的阴影／描边／辉光盖住邻字填充，且每层内部均按阅读顺序绘制。
+        if (capture is null || capture is { Source: Core.Effects.GraphInputSource.TargetColor, Part: null })
+        {
+            bool hasGlow = capture?.Recipe.IncludeGlow != false && AnyLineStyle(HasGlow, includeLeadIn: true);
+            bool hasShadow = capture?.Recipe.IncludeShadow != false && AnyLineStyle(HasShadow);
+            bool hasStroke = capture?.Recipe.IncludeStroke != false && AnyLineStyle(HasStroke);
+            bool splitParts = hasGlow || (hasShadow || hasStroke) && (hasMultipleBaseBatches || hasMultipleRubyBatches);
+            if (splitParts)
+            {
+                var original = capture ?? new CapturePaint(Core.Effects.GraphInputSource.TargetColor,
+                    new(true, true, true, false, SceneCaptureRegion.FillAndStroke), null);
+                bool hasRuby = ruby.Count > 0 && original.Recipe.IncludeRuby;
+                foreach (var part in ColorPartOrder)
+                {
+                    // 原样描边部件已含全部各圈，外圈部件只供描边槽有材质的图场景单独捕获。
+                    if (part is SceneColorPart.BaseOuterStroke or SceneColorPart.RubyOuterStroke) continue;
+                    if (!hasRuby && CapturePaint.IsRuby(part)) continue;
+                    if (!hasGlow && part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow) continue;
+                    if (!hasShadow && part is SceneColorPart.BaseShadow or SceneColorPart.RubyShadow) continue;
+                    if (!hasStroke && part is SceneColorPart.BaseStroke or SceneColorPart.RubyStroke) continue;
+                    var recipe = original.Recipe with
+                    {
+                        IncludeStroke = original.Recipe.IncludeStroke && part is SceneColorPart.BaseStroke or SceneColorPart.RubyStroke,
+                        IncludeShadow = original.Recipe.IncludeShadow && part is SceneColorPart.BaseShadow or SceneColorPart.RubyShadow,
+                        IncludeGlow = part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow,
+                    };
+                    DrawPass(original with { Part = part, Recipe = recipe });
+                }
+                return;
+            }
+        }
+
+        DrawPass(capture);
+
+        void DrawPass(CapturePaint? passCapture)
+        {
+            // 严格按阅读顺序绘制基础字：连续未变形单元合批绘制，变化族在原地按自身顺序绘制（保持 Z(前) < Z(后)）。
+            if (passCapture?.IncludesGlyph(false) != false)
+            {
+                WipePartition? remainingWipe = null;
+                try
+                {
+                    var remainingRun = ImmutableArray.CreateBuilder<int>(shaped.DrawUnits.Length);
+                    HashSet<int> drawnTokens = [];
+                    for (int u = 0; u < shaped.DrawUnits.Length; u++)
+                    {
+                        if (excludedByCapture.Contains(u)) continue;
+                        if (changedUnitToToken.TryGetValue(u, out int tokenIndex))
+                        {
+                            FlushRemaining();
+                            if (drawnTokens.Add(tokenIndex)) DrawChangedTokenBase(tokenIndex, passCapture);
+                        }
+                        else if (passCapture?.TokenId is null)
+                        {
+                            remainingRun.Add(u);
+                        }
+                    }
+                    FlushRemaining();
+
+                    void FlushRemaining()
+                    {
+                        if (remainingRun.Count == 0) return;
+                        var run = remainingRun.ToImmutable();
+                        remainingRun.Clear();
+                        remainingWipe ??= BuildWipe(sample, shaped, origin, canvas.LocalClipBounds, WipeEdges(lineStyle, passCapture),
+                            token => FeatherRatio(lineStyle, line, token), options.FontSizePx);
+                        _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, lineStyle, antialias, run, passCapture);
+                        _wipe.DrawWiped(canvas, remainingWipe, () => WipeStatesDiffer(lineStyle, passCapture) || line.Tokens.Any(token => token.StyleOverride is { } overlay
+                            && WipeStatesDiffer(ResolveElementStyle(lineStyle, overlay), passCapture)), passCapture, DrawRemainingRun);
+                        void DrawRemainingRun(bool sung)
+                        {
+                            _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, lineStyle, antialias, run, passCapture, state: sung);
+                            canvas.Save();
+                            foreach (TokenSample token in sample.Tokens)
+                            {
+                                if (changedBaseTokens.Contains(token.Index) || ElementOverlay(line, token) is not { } overlay) continue;
+                                var box = ElementBox(origin, shaped, token, canvas.LocalClipBounds, CapturePadding(lineStyle, overlay, passCapture));
+                                if (box.Right > box.Left) canvas.ClipRect(box, SKClipOperation.Difference);
+                            }
+                            DrawStyledLine(canvas, shaped, options, origin, baseline,
+                                sung ? lineStyle.SungColor : lineStyle.UnsungColor,
+                                sung ? lineStyle.SungFill.Gradient : lineStyle.UnsungFill.Gradient,
+                                lineStyle, composition, antialias, run, passCapture, sung, lineSpan: span);
+                            canvas.Restore();
+                            DrawTokenOverrides(canvas, shaped, options, sample, line, origin, baseline, antialias, lineStyle, composition, sung, run, changedBaseTokens, passCapture, span);
+                        }
+                    }
+                }
+                finally
+                {
+                    remainingWipe?.Dispose();
+                }
+            }
+
+            // 注音同样严格按阅读顺序绘制，保持前注音 Z 序小于后注音。
+            if (passCapture?.IncludesGlyph(true) != false && ruby.Count > 0)
+            {
+                List<RubyLayout> unchangedRubyRun = [];
+                foreach (var entry in ruby)
+                {
+                    int index = entry.TokenIndex;
+                    string id = line.Tokens[index].Id;
+                    if (passCapture?.TokenId is { } selected && id != selected) continue;
+                    if (passCapture?.ExcludedTokens?.Contains(id) == true) continue;
+                    if (!changedTokens.Contains(index))
+                    {
+                        unchangedRubyRun.Add(entry);
+                        continue;
+                    }
+                    FlushUnchangedRuby();
+                    DrawChangedTokenRuby(entry, passCapture);
+                }
+                FlushUnchangedRuby();
+
+                void FlushUnchangedRuby()
+                {
+                    if (unchangedRubyRun.Count == 0) return;
+                    DrawRuby(canvas, unchangedRubyRun, sample, line, lineStyle, composition, origin, baseline, antialias, capture: passCapture, lineSpan: span);
+                    unchangedRubyRun.Clear();
+                }
+            }
+        }
+
+        bool AnyLineStyle(Func<LyricStyle, bool> predicate, bool includeLeadIn = false)
+            => predicate(lineStyle) || includeLeadIn && scene.LeadIn?.ResolvedStyle is { } hintStyle && predicate(hintStyle)
+                || line.Tokens.Any(token => token.StyleOverride is { } overlay && predicate(ResolveElementStyle(lineStyle, overlay)))
+                || prepared is not null && prepared.TokenStyles.Any(output => output.Target.BindingId.Value == scene.BindingId
+                    && predicate(prepared.GetTokenDrawingStyle(output.Target)))
+                || prepared is not null && prepared.BaseStyles.Any(output => output.Target.BindingId.Value == scene.BindingId
+                    && predicate(prepared.GetBaseDrawingStyle(output.Target)));
+
+        LyricStyle ResolveChangedStyle(int index, string id, out LyricFrameSample tokenSample)
+        {
+            var token = sample.Tokens.Single(item => item.Index == index);
+            tokenSample = sample with { Tokens = [token] };
+            var styleOutput = byStyle?.GetValueOrDefault(id);
+            return styleOutput is not null ? prepared!.GetTokenDrawingStyle(styleOutput.Target)
+                : ElementOverlay(line, token) is { } overlay ? ResolveElementStyle(lineStyle, overlay) : lineStyle;
+        }
+
+        void DrawChangedTokenBase(int index, CapturePaint? passCapture)
+        {
+            var id = line.Tokens[index].Id;
+            var transform = byToken?.GetValueOrDefault(id);
+            var warped = warpedFamilies?.GetValueOrDefault(id);
+            var style = ResolveChangedStyle(index, id, out var tokenSample);
             canvas.Save();
             var matrix = transform?.LocalMatrix ?? Fx.Affine2.Identity;
             if (warped is null)
                 canvas.Concat(new SKMatrix((float)matrix.A, (float)matrix.C, (float)matrix.Tx,
                     (float)matrix.B, (float)matrix.D, (float)matrix.Ty, 0, 0, 1));
-            var token = sample.Tokens.Single(item => item.Index == index);
-            var tokenSample = sample with { Tokens = [token] };
-            var style = styleOutput is not null ? prepared!.GetTokenDrawingStyle(styleOutput.Target)
-                : ElementOverlay(line, token) is { } overlay ? ResolveElementStyle(lineStyle, overlay) : lineStyle;
             if (warped is not null)
             {
-                DrawWarpedPartitions(canvas, request, scene, shaped, options, ruby, tokenSample, index,
-                    style, lineStyle, composition, origin, baseline, antialias, capture, warped, resources, rubyOnlyTokens.Contains(index));
-                canvas.Restore(); continue;
+                DrawWarpedBasePartitions(canvas, request, scene, shaped, options, tokenSample, index,
+                    style, lineStyle, composition, origin, baseline, antialias, passCapture, warped, resources);
+                canvas.Restore(); return;
             }
-            if (DrawTextPartitions(canvas, prepared, scene, shaped, options, ruby, tokenSample, index,
-                style, lineStyle, composition, origin, baseline, antialias, partitions[index].DrawUnitIndices, capture,
-                rubyOnlyTokens.Contains(index)))
+            if (DrawBaseTextPartitions(canvas, prepared, scene, shaped, options, tokenSample, index,
+                style, lineStyle, composition, origin, baseline, antialias, partitions[index].DrawUnitIndices, passCapture))
             {
-                canvas.Restore(); continue;
+                canvas.Restore(); return;
             }
-            _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, style, antialias, partitions[index].DrawUnitIndices, capture);
-            using (WipePartition wipe = BuildWipe(tokenSample, shaped, origin, canvas.LocalClipBounds, WipeEdges(style, capture),
+            _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, style, antialias, partitions[index].DrawUnitIndices, passCapture);
+            using (WipePartition wipe = BuildWipe(tokenSample, shaped, origin, canvas.LocalClipBounds, WipeEdges(style, passCapture),
                 item => item.Index == index ? style.Wipe.FeatherRatio : FeatherRatio(lineStyle, line, item), options.FontSizePx, isolatedToken: true))
             {
-                _wipe.DrawWiped(canvas, wipe, () => WipeStatesDiffer(style, capture), capture, sung =>
+                _wipe.DrawWiped(canvas, wipe, () => WipeStatesDiffer(style, passCapture), passCapture, sung =>
                 {
-                    _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, style, antialias, partitions[index].DrawUnitIndices, capture, state: sung);
+                    _overlays.DrawLineGlow(canvas, shaped, options, origin, baseline, style, antialias, partitions[index].DrawUnitIndices, passCapture, state: sung);
                     DrawStyledLine(canvas, shaped, options, origin, baseline,
                         sung ? style.SungColor : style.UnsungColor,
                         sung ? style.SungFill.Gradient : style.UnsungFill.Gradient,
-                        style, composition, antialias, partitions[index].DrawUnitIndices, capture, sung, lineSpan: span);
+                        style, composition, antialias, partitions[index].DrawUnitIndices, passCapture, sung, lineSpan: span);
                 });
             }
-            DrawRuby(canvas, ruby.Where(entry => entry.TokenIndex == index).ToArray(), sample,
-                line, lineStyle, composition, origin, baseline, antialias, style, capture, lineSpan: span);
+            canvas.Restore();
+        }
+
+        void DrawChangedTokenRuby(RubyLayout entry, CapturePaint? passCapture)
+        {
+            int index = entry.TokenIndex;
+            var id = line.Tokens[index].Id;
+            var transform = byToken?.GetValueOrDefault(id);
+            var warped = warpedFamilies?.GetValueOrDefault(id);
+            var style = ResolveChangedStyle(index, id, out _);
+            canvas.Save();
+            var matrix = transform?.LocalMatrix ?? Fx.Affine2.Identity;
+            if (warped is null)
+                canvas.Concat(new SKMatrix((float)matrix.A, (float)matrix.C, (float)matrix.Tx,
+                    (float)matrix.B, (float)matrix.D, (float)matrix.Ty, 0, 0, 1));
+            if (warped is not null)
+            {
+                DrawWarpedRubyPartitions(canvas, request, scene, entry, style, lineStyle, composition, origin, baseline, antialias, passCapture, warped, resources);
+                canvas.Restore(); return;
+            }
+            if (DrawRubyTextPartitions(canvas, prepared, scene, entry, style, lineStyle, composition, origin, baseline, antialias, passCapture))
+            {
+                canvas.Restore(); return;
+            }
+            DrawRuby(canvas, [entry], sample, line, lineStyle, composition, origin, baseline, antialias, style, passCapture, lineSpan: span);
             canvas.Restore();
         }
     }

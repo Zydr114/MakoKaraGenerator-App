@@ -1,0 +1,126 @@
+# MKFX SDK v2 实现地图
+
+**适用基线**　App 主线 `eadfe4ac`。本文面向维护者，记录已接通的行为和扩展边界。编写效果包请查[脚本 SDK v2 API 参考](../style-reference/script-sdk-v2.md)，公开类型以 [Scripting.Abstractions](../../backend/src/MakoKaraGenerator.Scripting.Abstractions) 和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)交叉核对。
+
+判断一项能力是否可用，需要沿着清单读取、编译、Worker 准入、脚本写入、帧合成、后端执行和像素测试逐层确认。例如图文件允许表达多种坐标空间，当前执行器只接受画布空间。
+
+## 1. 从安装包到输出帧
+
+```text
+.mkfx / 作者目录 → 校验完整文件集 → 包修订 → 工程实例或源材质引用
+                                              ↓
+工程快照 + 固定分析输入 + 编译产物 → Worker 核对部署身份与资源
+                                              ↓
+                       固定源索引 → Declare → 准备数据与粒子计划
+                                              ↓
+目标歌曲时刻 → 基础整形与展示 → Evaluate → 合并文字写入
+                                              ↓
+                              最终几何 → 粒子出生锚点 → EvaluateVisuals
+                                              ↓
+              PreparedRenderFrame → 文字绘制、材质、图、组与画布合成
+                                              ↓
+                                  预览 / 验证 / 导出
+```
+
+上图是数据依赖。纯图、源材质可以跳过 C# 生命周期。粒子需要历史时刻的文字时，会回到文字求值阶段。画布图元的提交时机与它最终画在文字前后是两件事。
+
+| 想追踪的问题 | 首先阅读 | 继续追踪 |
+| --- | --- | --- |
+| 归档为什么被拒绝 | [EffectPackageTransfer](../../backend/src/MakoKaraGenerator.Application/EffectPackageTransfer.cs) | [文件闭包](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageContents.cs)、[不可变目录](../../backend/src/MakoKaraGenerator.Core/Persistence/EffectPackageStorage.cs) |
+| 工程引用了哪一版包 | [ProjectEffectsJson](../../backend/src/MakoKaraGenerator.Core/Effects/ProjectEffectsJson.cs) | [工程效果](../../backend/src/MakoKaraGenerator.Core/Effects/ProjectEffects.cs)、[运行输入指纹](../../backend/src/MakoKaraGenerator.Rendering.Abstractions/ProjectRuntimeEffectInputs.cs) |
+| 作者草稿、导入与前端参数 | [作者协调器](../../backend/src/MakoKaraGenerator.Backend.Hosting/Authoring/AuthorWorkflowCoordinator.cs)、[包端点](../../backend/src/MakoKaraGenerator.Backend.Server/ServerEndpoints.EffectPackages.cs) | [包协议](../../frontend/src/protocol/effect-packages.ts)、[样式库](../../frontend/src/editor/library)、[冻结 HTTP 合同](../../backend/web) |
+| 编译成功却无法预览 | [宿主准备输入](../../backend/src/MakoKaraGenerator.Backend.Hosting/WorkerProcessProxy.Scripts.cs) | [Worker 读取](../../backend/src/MakoKaraGenerator.Backend.Worker/WorkerScriptInputs.cs)、[设备要求](../../backend/src/MakoKaraGenerator.Rendering.Abstractions/ScriptBackendRequirement.cs) |
+| 动画、粒子或颜色不符 | [帧会话](../../backend/src/MakoKaraGenerator.Scripting/Execution/FrameSession.cs) | [帧宿主](../../backend/src/MakoKaraGenerator.Scripting/Execution/FrameEffectHost.cs)、[Skia 渲染管线](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaRenderPipeline.cs) |
+
+## 2. 身份、能力与编译边界
+
+### 多种版本各管一层
+
+| 身份 | 当前含义 |
+| --- | --- |
+| `packageId`、包自身 `version`、`revision` | 包名和作者版本用于识别，工程按包 ID 与内容修订固定实际字节。工程实例还保存导出、参数、种子、绑定、订阅、图层等信息 |
+| `packageVersion = 3` | 归档清单格式。现有大量 v2 包已经使用数字 3 |
+| `sdkVersion = 2.0.x` | [Core 的选择器](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageProfiles.cs)检查规范版本及主次版本。当前 Worker 代表值为 `2.0.0`，不能据此假定接受 `2.1` |
+| `skia-ganesh-3.119.4-v2` | 包的执行 profile。启用效果实例或引用运行时源材质要求 Vulkan，闲置包本身不触发此设备要求 |
+| `skia-raster-3.119.4-v1` | [包内 shader 程序格式](../../backend/src/MakoKaraGenerator.Core/Effects/ShaderProgramDefinition.cs)，由独立的编译与反射逻辑校验。名称不代表 SDK v2 可以回落 CPU |
+| 工程、HTTP、Worker、编译缓存 | [工程 Schema](../../backend/src/MakoKaraGenerator.Core/Projects/Project.cs) 在本基线为 38。HTTP 合同、Worker 能力、编译规则和产物格式各自演进，与产品版本独立 |
+
+### 三种导出与两类引用
+
+1. `controller` 以 C# 入口执行，可写变换、外观、材质参数、图绑定，亦可声明粒子及晚期图元。
+2. `graph` 直接引用图，由宿主按字族、行、组或文字标记执行。`material` 绑定填充或描边区域，声明覆盖方式和基础外观 fallback。二者可只用 JSON 与 SkSL。
+3. 工程既可以启用实例，也能从样式、歌词和预设引用包材质。排查时要核对[两类运行时引用的并集](../../backend/src/MakoKaraGenerator.Scripting/Compilation/CompiledProjectEffects.cs)，不能只遍历实例。
+
+`requires` 声明能力，`outputs` 约束输出目标与种类，实例绑定限制可写对象，源订阅限定相关时间线查询。读到目录对象并不自动获得写权限。晚期绘制还要验证准备声明、输出 ID、图元类型、图层与资源所有权。当前可执行导出的 `dependsOn` 使用空数组，图内部另有自己的有向无环依赖。
+
+### 从 C# 到 Worker
+
+- [脚本编译器](../../backend/src/MakoKaraGenerator.Scripting.Compiler/README.md)将源文件与入口、编译选项、引用与 SDK 字节身份、规则版本纳入编译键。参数或种子变化可以复用编译产物，帧准备数据仍须按固定输入重新判定。
+- [纯度分析器](../../backend/src/MakoKaraGenerator.Scripting.Compiler/ScriptV2PurityAnalyzer.cs)检查受支持的调用、可变状态、准备数据和阶段句柄逃逸，并提示逐帧分配。它不能证明任意程序终止，也不能取代进程和资源隔离。
+- 宿主固定源码、资源与产物，Worker 通过 [ScriptPreparedInput](../../backend/src/MakoKaraGenerator.Scripting/Compilation/ScriptPreparedInput.cs) 和固定产物提供器核对身份。失配应明确失败，不能依靠 Worker 临时重编译纠正。
+- [宿主准入](../../backend/src/MakoKaraGenerator.Backend.Hosting/WorkerPackageProfileAdmission.cs)与 [Worker 上报](../../backend/src/MakoKaraGenerator.Backend.Worker/WorkerPackageProfiles.cs)当前均围绕单一 v2 profile。准备输入收集快照内包的 profile，而实际 C# 编译按启用实例和源材质筛选。将来并存多个 SDK 时，需要分别定义读取、编译和执行的准入条件。
+
+## 3. 一次求值里作者能读写什么
+
+| 阶段 | 输入与输出 | 不能跨越的边界 |
+| --- | --- | --- |
+| [Declare](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/PureEffect.cs) | 固定歌词、场景、参数、音频、媒体查询目录、资源、种子、时间线和源索引。返回只读 `PreparedEffect`，可含粒子计划、几何采样策略和画布声明 | 媒体目录只解析查询身份。帧服务和 writer 不得放入准备记录。固定输入变化、重载或失败后重建会再次调用 |
+| [Evaluate](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextFrame.cs) | 整数微秒时刻、演唱与展示、基础几何、基线样式、行装载与退场副本。通过 [TextOutput](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextOutput.cs) 提交有序写入 | 各实例读取基础数据，不能将前一实例的未完成写入当作输入。历史锚点补算可能再次调用 |
+| [宿主合成](../../backend/src/MakoKaraGenerator.Scripting/Execution/FrameEffectHost.Pure.cs) | 按目标合成变换、样式、Warp、图和材质槽。生成 [PreparedRenderFrame](../../backend/src/MakoKaraGenerator.Rendering.Abstractions/PreparedRenderFrame.cs) 并校验真实整形分区 | 后写覆盖不会抵消已有写入消耗。材质 uniform 还需匹配整帧最终材质身份 |
+| [粒子求解](../../backend/src/MakoKaraGenerator.Scripting/Execution/FrameEffectHost.V2Particles.cs) | 读取出生窗、核算数量、解析出生时最终锚点，再求存活状态与拖尾 | 出生窗可含已死亡粒子。文字消失不会直接删掉仍存活的粒子 |
+| [EvaluateVisuals](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/VisualFrame.cs) | 最终文字几何、本实例粒子、固定音频和本次媒体服务。经 [VisualOutput](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/VisualOutput.cs) 提交批次 | 不能回写文字。手动画布输出每个 ID 每次最多一个完整批次，批次内保序，支持文字后方和上方两层 |
+
+歌曲时间以 `long` 微秒表示，一般时间范围为左闭右开。粒子出生查询使用两端包含的闭窗。源行或词元身份可对应多次装载，定位可写目标要保留 `BindingId`。注音和基础字共用字族，独立寻址时还要保留字簇的真实绘制单元及 `RubyId`。
+
+**纯求值不等于当前会话可并发调用。** `FrameSession` 用信号量串行准备帧，失败后可重载。稳定的目标时间求值有利于分段渲染，不能据此推断脚本实例、原生图形对象或帧服务可并发复用。
+
+## 4. 文字、网格、播放头与粒子
+
+| 目标 | 可直接写入的主要内容 |
+| --- | --- |
+| 字族 | 仿射、Warp、透明度、两态外观、扫字、图、材质参数，覆盖基础字与注音 |
+| 基础字 | 仿射、Warp、透明度、两态外观、扫字、材质参数，注音保留父族语义 |
+| 字簇 | 仿射和 Warp。共享字形需检查 `CanTransformIndependently`，按真实整形单元处理 |
+| 行 | 仿射、图。退场由装载与副本机制提供时间和几何，动画交由效果实现 |
+| 组 | 仿射、隔离合成透明度、组图，受父树和写范围约束 |
+| 文字标记 | 仿射、Warp、外观、扫字、图、材质参数 |
+
+- [仿射](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextOutput.cs)先写 A 再写 B 得到 B × A。[Warp](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextOutput.Warp.cs)为同层整体替换，`null` 显式清除，同层先网格后仿射。基础字簇经 Cluster → Base → Family，注音字簇经 Cluster → Family，再进入行与组。
+- [GridWarp](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/GridWarp.cs)每轴 1 至 32 格，每格固定对角线，三角形正向且非退化，边界简单。源域需覆盖墨迹、外扩效果及子变换。它适合可连续追踪的二维变形，无法描述任意折叠和深度遮挡。
+- [几何映射](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/TextGeometryMapping.cs)区分点和局部向量。[矩形投影](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/TextGeometryMapping.Mesh.cs)处理分片三角形。[Skia Warp](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaTextWarpRenderer.cs)先光栅化源层，再用带纹理坐标的 `SKVertices` 绘制。最大局部缩放会影响整张源表面的采样密度。
+- [播放头](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/PlaybackGeometry.cs)基于整形后的演唱进度路径。最终锚点按文字映射计算，颜色图内部的任意像素偏移不会反向更新这些锚点。
+- [粒子调度](../../backend/src/MakoKaraGenerator.Scripting/Particles/V2)支持连续发射、桥接和事件爆发。[最终锚点](../../backend/src/MakoKaraGenerator.Scripting/Execution/FrameEffectHost.V2Anchors.cs)默认精确补算出生时刻的文字，复用已加载实例和准备数据，不递归执行晚期阶段。声明连续区间且相关条件均满足时可在 120 Hz 语义网格上插值，不跨不连续边界。缓存只影响工作量。
+
+## 5. 图与材质如何落到像素
+
+[图编译器](../../backend/src/MakoKaraGenerator.Core/Effects/ImageGraphCompiler.cs)校验引用、类型、边界、参数、依赖和预算。[SkSL 编译器](../../backend/src/MakoKaraGenerator.Rendering.Skia/Effects/CompiledRuntimeShader.cs)创建 `SKRuntimeEffect` 并验证原生 uniform 与 child 声明。运行时输入包括目标颜色、字形／描边／已唱／目标区域覆盖、背景媒体、工程底色、已有下层合成与包图片。
+
+| 看起来可以做什么 | 实际运行边界 |
+| --- | --- |
+| 在 token、line、node 空间执行图 | 解析器认识这些名字，[执行器](../../backend/src/MakoKaraGenerator.Rendering.Skia/Effects/CompiledImageGraph.cs)只接受 `Canvas`。[测试](../../backend/tests/MakoKaraGenerator.Rendering.Tests/PackageImageGraphsTests.cs)明确断言 `UnsupportedGraphExecutionSpace` |
+| 用图变换同时移动文字和播放头 | [直接图准入](../../backend/src/MakoKaraGenerator.Scripting/Compilation/DirectGraphEffectValidation.cs)与[场景预检](../../backend/src/MakoKaraGenerator.Rendering.Skia/Effects/CompiledImageGraph.ScenePreflight.cs)要求 `ColorOnly`。要同步锚点应写文字几何 |
+| 任意高精度中间数据 | 公开语义为 Color、Coverage。[节点绘制](../../backend/src/MakoKaraGenerator.Rendering.Skia/Effects/CompiledImageGraph.Drawing.cs)支持 RuntimeShader、Blur、Mask、Transform、Blend，常规节点光栅表面为预乘 BGRA8888，coverage 走原始采样 |
+| 动态自由路径和任意网格 | 晚期可绘制圆点、线段、拖尾、图片精灵、SVG 与图集精灵。`DrawPaths` 使用注册 SVG 资源，投影网格可读，尚无任意作者三角网格写入 API |
+
+有活动背景依赖的图在透明输出中走原图旁路，材质用声明的 fallback，即使该背景输入为 optional 也一样。不透明输出缺少必需背景媒体时同样旁路或回退，可选背景媒体可用工程底色。判断依赖时要考虑实际枚举选择。验证应同时检查预乘颜色、覆盖、合成顺序和诊断。
+
+## 6. 音频与媒体固定输入
+
+| 路径 | 已提供的能力 | 使用限制 |
+| --- | --- | --- |
+| [音频分析](../../backend/src/MakoKaraGenerator.Media/AudioFeatureBuilder.cs) → [规范存储](../../backend/src/MakoKaraGenerator.Core/Persistence/AudioAnalysisJson.cs) → [工程投影](../../backend/src/MakoKaraGenerator.Scripting/Projection/ProjectAudioProjection.cs) → [AudioFeatures](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/AudioFeatures.cs) | 48 kHz 单声道、20 ms 步长，20 至 200 Hz 低频包络、全频能量上升、峰间隔估计。公开 BassLevel、Pulse、可空 BeatPhase、BeatConfidence | `GetAt` 持有左侧真实点，`GetRange` 返回区间内真实点。未分析、失败、无音频、越界和有效静音语义不同。无公开频谱、分轨或音高轨 |
+| [媒体轨布局](../../backend/src/MakoKaraGenerator.Core/Media/MediaTrackLayoutV1.cs) → [构建](../../backend/src/MakoKaraGenerator.Media/MediaFeatureTrackBuilder.cs) → [采样](../../backend/src/MakoKaraGenerator.Media/MediaFeatureSampler.cs) → [脚本服务](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/MediaFeatures.cs) | 每帧 32 × 18 网格、每格 7 个统计矩，分块前缀和。源归一化或画布矩形可查询线性预乘均值、亮度及方差等 | 结果来自网格统计，不能用于逐像素抠像。窗口为 0 时取对应帧，正窗口按过去区间加权。当前最多 4 种窗口，最长 2 秒 |
+
+预览可以固定为 Pending，完整分析就绪后需切换输入代次。正式验证和导出等待完整分析结果再固定状态。透明输出向脚本提供 `NoMedia / TransparentOutput`。背景图像通过 shader 输入进入渲染阶段，脚本矩形查询不会返回原始帧。当前 [MDX 分离](../../backend/src/MakoKaraGenerator.Backend.Hosting/Audio/MultitrackAudioExport.cs)用于多轨音频工作流，不能据此推断脚本已有分轨查询。
+
+## 7. 修改前先选回归样本
+
+| 变更风险 | 最小定位路径 |
+| --- | --- |
+| 公开接口、分析器或编译键漂移 | [公开 API 快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/SdkV2PublicSurfaceSnapshotTests.cs)、[纯度](../../backend/tests/MakoKaraGenerator.Scripting.Tests/ScriptV2PurityAnalyzerTests.cs)、[共享编译](../../backend/tests/MakoKaraGenerator.Scripting.Tests/SharedCompilationTests.cs) |
+| Warp 破坏注音、连字、扫字或透明像素 | [Warp 像素](../../backend/tests/MakoKaraGenerator.Rendering.Tests/WarpPixelRenderingTests.cs)、[分区](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2TextPartitionTests.cs) |
+| 随机跳转、历史锚点、粒子预算 | [跳转与音频](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2RandomAndAudioInputTests.cs)、[锚点](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2FinalAnchorTests.cs)、[采样边界](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2ParticleBoundaryTests.Sampling.cs) |
+| 背景旁路、图绑定、材质归属 | [媒体样例](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2MediaSamplePackageTests.cs)、[材质](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2MaterialUniformPackageTests.cs)、[组图](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2GroupGraphPackageTests.cs) |
+| 宿主与传输变化 | [预览传输](../../backend/tests/MakoKaraGenerator.Backend.Server.Tests/PreviewTransportTests.SdkV2Backend.cs)、[Worker 测试](../../backend/tests/MakoKaraGenerator.Backend.Worker.Tests)、[导出测试](../../backend/tests/MakoKaraGenerator.Export.Tests) |
+
+[随仓库夹具](../../backend/tests/Fixtures/ScriptEffectsV2)用于自动化回归。真实包兼容性还需在独立的官方样例仓库固定归档与修订。[规模边界](../style-reference/script-sdk-v2.md)见参考第 19 节。区分每次写入、同帧累计、准备内存、GPU 峰值和历史查询成本。测试存在不代表已在目标设备执行，GPU 用例须记录设备、驱动和跳过项。

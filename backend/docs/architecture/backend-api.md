@@ -1,6 +1,6 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.124.0／HTTP协议1／合同1.75.0**（116 个路径、131 个显式方法、760 个 schemas、104 种具名工程命令）。核心持久格式为工程 Schema **38**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.125.0／HTTP协议1／合同1.75.0**（116 个路径、131 个显式方法、760 个 schemas、104 种具名工程命令）。核心持久格式为工程 Schema **38**、歌词 Schema **22**、模板库 Schema **11**。
 
 - 完整路由清单与命令表见 [冻结清单](../../web/api-index.md)。
 - 跨版本变更与客户端强制约束见 [执行合同](../../web/api-contract.md) 与 [前端调用速查](../../web/frontend-workflows.md)。
@@ -112,7 +112,7 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 {
   "protocolVersion": "1",
   "hostInstanceId": "host-H",
-  "productVersion": "0.123.0",
+  "productVersion": "0.125.0",
   "maxAssetBytes": null,
   "maxAssetQuotaBytes": null,
   "assetMimeTypes": ["application/octet-stream", "text/plain", "text/lrc", "text/lyrics", "application/ttml+xml", "audio/aac", "audio/flac", "audio/m4a", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav", "audio/x-flac", "audio/x-wav"],
@@ -392,7 +392,7 @@ Server 在真实受管理 Worker 能力开启时，将新建、`open` 和 `recov
 `GET /api/v1/file-roots` 返回启动器允许的逻辑根 `rootGrantIds`；`POST /api/v1/file-handles` 申请受限相对目录句柄（`rootGrantId`、`relativePath`、`access:"read"|"readWrite"`、`metadata`），201 返回 `handleId/canWrite`。相对路径禁止 `.`/`..`/绝对路径/链接；默认每 client 128 句柄，已有目录写者返回 409 `writeLeaseConflict`。
 
 **最近工程（合同 1.64.0）：**
-- `GET /api/v1/recent-projects`：按最近打开或保存时间倒序返回条目（含稳定 `entryId`、`name`、`displayPath`、`lastOpenedAtUtc` 与 `peek` 兼容性信息：`exists`/`storageKind`/`projectSchemaVersion`/`lyricsSchemaVersion`/`compatibility`）以及当前程序支持的 `requiredProjectSchemaVersion`（38）、`requiredLyricsSchemaVersion`（22）、`currentApplicationVersion`（`0.123.0`）。
+- `GET /api/v1/recent-projects`：按最近打开或保存时间倒序返回条目（含稳定 `entryId`、`name`、`displayPath`、`lastOpenedAtUtc` 与 `peek` 兼容性信息：`exists`/`storageKind`/`projectSchemaVersion`/`lyricsSchemaVersion`/`compatibility`）以及当前程序支持的 `requiredProjectSchemaVersion`（38）、`requiredLyricsSchemaVersion`（22）、`currentApplicationVersion`（`0.125.0`）。
 - `POST /api/v1/recent-projects/{entryId}/open-grant`：为最近工程条目申请打开路径句柄，返回 201 `ProjectPathGrantResponse`（`handleId`/`canWrite`/`displayPath`/`peek`）；可选 `access`（默认 `"readWrite"`）与 `metadata`。随后用 `handleId` 提交 `open-jobs`。
 - `DELETE /api/v1/recent-projects/{entryId}` 与 `DELETE /api/v1/recent-projects`：移除单条或清空最近工程记录，返回更新后的 `RecentProjectsResponse`（不删除磁盘上的工程文件）。
 

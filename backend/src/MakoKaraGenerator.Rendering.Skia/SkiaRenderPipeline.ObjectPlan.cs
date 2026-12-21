@@ -55,8 +55,10 @@ public sealed partial class SkiaRenderPipeline
     /// <param name="Material">材质绑定；仅 <see cref="ObjectPartKind.Material" /> 有值。</param>
     /// <param name="MaterialProgram">材质程序；仅 <see cref="ObjectPartKind.Material" /> 有值。</param>
     /// <param name="Range">捕获的描边层（首尾均含），空值按完整部件绘制。</param>
+    /// <param name="GlowExclusions">仅需由元素图单独处理的辉光，材质和不含辉光的捕获保留整行光源。</param>
     internal sealed record ObjectPartStep(ImageEffectTarget Member, SceneColorPart Part, int Order, ObjectPartKind Kind, bool? Sung,
-        bool SlotHasMaterial, ObjectMaterialBinding? Material = null, SceneMaterialProgram? MaterialProgram = null, StrokeRange? Range = null);
+        bool SlotHasMaterial, ObjectMaterialBinding? Material = null, SceneMaterialProgram? MaterialProgram = null, StrokeRange? Range = null,
+        HashSet<string>? GlowExclusions = null);
 
     /// <summary>一次图执行：绑定、程序与本次执行的目标框（第 12 条）。</summary>
     internal sealed record ObjectGraphStep(PreparedImageEffectBinding Binding, SceneImageGraphProgram Program, GraphRect TargetBounds);
@@ -227,6 +229,28 @@ public sealed partial class SkiaRenderPipeline
     {
         var prepared = request.PreparedFrame!;
         var parts = ImmutableArray.CreateBuilder<ObjectPartStep>();
+        HashSet<string> baseGlow = [], rubyGlow = [];
+        if (plan.HasGlow)
+            foreach (var step in plan.Graphs)
+            {
+                if (step.Binding.Binding.Target is not ImageEffectTarget.Token token) continue;
+                string id = token.Target.TokenId.Value;
+                bool hasTarget = false;
+                foreach (var input in step.Program.Graph.Plan.Definition.Inputs)
+                {
+                    var source = input.ChoiceParameter is { } choice
+                        ? input.Choices[step.Binding.Binding.Parameters.GetEnum(choice)] : input.Source;
+                    if (!SceneCaptureChannels.IsSupported(source)) continue;
+                    hasTarget = true;
+                    if (source != GraphInputSource.TargetColor) continue;
+                    var recipe = step.Program.GetInputRecipe(input.Id);
+                    if (!recipe.IncludeGlow) continue;
+                    baseGlow.Add(id);
+                    if (recipe.IncludeRuby) rubyGlow.Add(id);
+                }
+                // 没有目标输入的图会替换绑定目标的全部部件。
+                if (!hasTarget) { baseGlow.Add(id); rubyGlow.Add(id); }
+            }
         AddParts(plan.Target, 0);
         for (int i = 0; i < plan.TokenTargets.Length; i++) AddParts(plan.TokenTargets[i], i + 1);
         return plan with { Parts = parts.ToImmutable() };
@@ -236,8 +260,15 @@ public sealed partial class SkiaRenderPipeline
             for (int partOrder = 0; partOrder < ColorPartOrder.Length; partOrder++)
             {
                 var part = ColorPartOrder[partOrder];
-                if (!plan.HasGlow && part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow) continue;
                 if (member is ImageEffectTarget.Mark && CapturePaint.IsRuby(part)) continue;
+                if (part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow)
+                {
+                    var excluded = part == SceneColorPart.BaseGlow ? baseGlow : rubyGlow;
+                    if (!plan.HasGlow || member is ImageEffectTarget.Token family && !excluded.Contains(family.Target.TokenId.Value)) continue;
+                    parts.Add(new(member, part, partOrder * (plan.TokenTargets.Length + 1) + memberOrder, ObjectPartKind.Original,
+                        null, false, GlowExclusions: member == plan.Target ? excluded : null));
+                    continue;
+                }
                 // An explicit Base appearance shadows the parent's slot even when it is Solid/Gradient/null.
                 var captureTarget = member is ImageEffectTarget.Token token && !CapturePaint.IsRuby(part)
                     && prepared.BaseAppearances.ContainsKey(new(token.Target.TokenId, token.Target.BindingId))
@@ -340,6 +371,8 @@ public sealed partial class SkiaRenderPipeline
                 .SetEquals(source.Tokens.Select(token => token.Id));
         return plan with { Parts = [.. plan.Parts.Select(step =>
         {
+            // 部分元素只移走填充时，常规成员判空不能用于整行辉光。
+            if (step.GlowExclusions is { } excluded && excluded.Count < plan.ExcludedTokens.Count) return step;
             var member = members[step.Member];
             var known = step.Sung switch { false => member.Unsung, true => member.Sung, null => member.Both };
             bool empty = known.Contains(step.Part, step.SlotHasMaterial)

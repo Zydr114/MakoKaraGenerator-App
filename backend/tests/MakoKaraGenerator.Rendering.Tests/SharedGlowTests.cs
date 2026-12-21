@@ -9,7 +9,7 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Rendering.Tests;
 
-public sealed class SharedGlowTests
+public sealed class SharedGlowTests : MainCanvasImageEffectsTestBase
 {
     private static RenderRequest Adjacent(SkiaRenderPipeline renderer, bool split, long time = 500_000)
     {
@@ -188,6 +188,21 @@ public sealed class SharedGlowTests
         var clusters = Draw(false, GlowScope.PerCluster);
         Assert.NotEqual(family, clusters);
         Assert.Equal(clusters, Draw(true, GlowScope.PerFamily));
+    }
+
+    [Fact]
+    public void 只捕获填充的词元恒等图不拆开邻字光源()
+    {
+        using var identity = Tint("identity", "c");
+        var recipe = new SceneCaptureRecipe(false, false, false, false, SceneCaptureRegion.Fill, IncludeGlow: false);
+        using var resources = new SceneImageEffectResources([Program("first", identity, recipe)]);
+        using var budget = new ImageSurfaceBudgetSession();
+        using var renderer = new SkiaRenderPipeline(null, null, budget, resources);
+        var request = Adjacent(renderer, true);
+        var token = new ImageEffectTarget.Token(request.PreparedFrame!.FinalGeometry[0].WithRuby);
+        using var whole = renderer.Render(request);
+        using var projected = renderer.Render(Bindings(request, Bind("effect", token)));
+        SkiaTestReadback.AssertRasterDifference(whole.Pixels.ToArray(), projected.Pixels.ToArray(), 1, 64);
     }
 
     [Fact]

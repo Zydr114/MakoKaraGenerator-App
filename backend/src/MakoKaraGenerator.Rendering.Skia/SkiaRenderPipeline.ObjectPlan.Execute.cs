@@ -170,9 +170,9 @@ public sealed partial class SkiaRenderPipeline
             // 其余按非空保留独立表面，像素不变，只可能比开启时多占表面账。
             var probe = _graphPixelChecks ? null : new CaptureDrawProbe();
             var captureBounds = memberBounds ??= MemberOriginalCaptureBounds(request, plan, step.Member, resources);
-            // 对象成员的部件不含有自己图或材质的元素族。
+            // 辉光按配方确定归属，其余部件按成员分区。
             var captured = CaptureColorPart(request, CaptureTarget(step.Member), step.Part, captureBounds, state.Budget, resources,
-                step.Member == plan.Target ? plan.ExcludedTokens : null, step.Sung, probe, band, step.Range);
+                step.GlowExclusions ?? (step.Member == plan.Target ? plan.ExcludedTokens : null), step.Sung, probe, band, step.Range);
             state.Own(captured);
             SetOpacity(captured.QuantizedOpacity);
             var surface = captured.Surface;

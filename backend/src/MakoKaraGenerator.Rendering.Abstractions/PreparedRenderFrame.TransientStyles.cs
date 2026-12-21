@@ -38,7 +38,7 @@ public sealed partial class PreparedRenderFrame
             ValidateTarget(item.Write.Target);
         }
         if (glows.SequenceEqual(TransientGlows) && shadows.SequenceEqual(TransientShadows)) return this;
-        return new(this, OverlayBatches, DiagnosticSnapshot, VisualBudget)
+        var frame = new PreparedRenderFrame(this, OverlayBatches, DiagnosticSnapshot, VisualBudget)
         {
             TransientGlows = glows, TransientShadows = shadows,
             GlowsByTarget = glows.SelectMany((item, index) => Targets(item.Write.Target)
@@ -50,6 +50,8 @@ public sealed partial class PreparedRenderFrame
                 .GroupBy(entry => entry.target)
                 .ToImmutableDictionary(group => group.Key, group => group.Select(entry => entry.item).ToImmutableArray()),
         };
+
+        return TextWarps.IsEmpty ? frame : frame.WithTextWarps(TextWarps);
 
         static bool Valid(TextState state, double weight) => state is TextState.Unsung or TextState.Sung
             && double.IsFinite(weight) && weight is >= 0 and <= 1 && (weight == 0 || (float)weight > 0);
@@ -94,5 +96,23 @@ public sealed partial class PreparedRenderFrame
     {
         ArgumentNullException.ThrowIfNull(target);
         return ShadowsByTarget.GetValueOrDefault(target, []);
+    }
+
+    /// <summary>相对于本态描边外缘的临时装饰采样范围，单位为未缩放的逻辑像素。</summary>
+    public double TransientDecorationExtent(TextTarget target, TextState state, bool includeShadow = true)
+    {
+        double extent = 0;
+        foreach (var item in GetTransientGlows(target))
+            if (item.Write.State == state && item.Spec.IsEnabled)
+                extent = Math.Max(extent, item.Spec.SpreadPx + 3d * item.Spec.BlurRadiusPx);
+        if (!includeShadow) return extent;
+        foreach (var item in GetTransientShadows(target))
+        {
+            if (item.Write.State != state) continue;
+            var shadow = item.Spec;
+            extent = Math.Max(extent, Math.Max(Math.Abs(shadow.OffsetXPx), Math.Abs(shadow.OffsetYPx))
+                + shadow.SpreadPx + 3d * shadow.BlurRadiusPx);
+        }
+        return extent;
     }
 }

@@ -7,6 +7,27 @@ namespace MakoKaraGenerator.Rendering.Tests;
 
 public sealed partial class WarpPixelRenderingTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void 网格域必须完整覆盖本态临时辉光或阴影的采样区域(bool glow)
+    {
+        var snapshot = TextSnapshot(singleToken: true);
+        using SkiaRenderPipeline renderer = TestRenderer();
+        var scene = renderer.GetSceneFrame(snapshot, TimeUs);
+        var token = Assert.Single(scene.TokenGeometries);
+        var target = new V2.TextTarget.Base(token.BaseOnly);
+        var binding = Binding(target, TranslationWarp(DomainFor(token), 3, 0));
+        var basis = Prepared(snapshot, scene);
+        PreparedRenderFrame Decorate(PreparedRenderFrame frame, double weight) => frame.WithTransientStyles(
+            glow ? [new(new("fx"), "hash", null, target, V2.TextState.Sung, new(Fx.ColorRgba.White, 1, 9, 10), weight, false)] : [],
+            glow ? [] : [new(new("fx"), "hash", null, target, V2.TextState.Unsung, new(Fx.ColorRgba.Black, 1, 0, 4, 0, 33), weight)]);
+        var inactive = Decorate(basis, 0).WithTextWarps([binding]);
+        Assert.Equal("WarpOutsideDomain", Assert.Throws<PreparedFrameException>(() => Decorate(basis, 1).WithTextWarps([binding])).Code);
+        Assert.Equal("WarpOutsideDomain", Assert.Throws<PreparedFrameException>(() => Decorate(inactive, 1)).Code);
+        Assert.Equal(37, Decorate(basis, 1).TransientDecorationExtent(target, glow ? V2.TextState.Sung : V2.TextState.Unsung));
+    }
+
     /// <summary>
     /// 注音字簇网格的定义域按注音比例缩放后的装饰校验，与实际绘制一致（P3 设计 §7.2、§10.6 第 1 条）：
     /// 比例 2 时只容纳未缩放装饰的定义域要被拒绝；两种比例下只容纳缩放后装饰的定义域都能通过，平移网格的注音分层不裁掉辉光。

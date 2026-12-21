@@ -61,7 +61,7 @@ public sealed partial class SkiaRenderPipeline
                     Fx.Rect2 source = new(rect.Left + unit.OffsetXPx, rect.Top + unit.OffsetYPx,
                         rect.Right + unit.OffsetXPx, rect.Bottom + unit.OffsetYPx);
                     _textWarp.DrawWarpedTextLayer(_device, _surfaceBudget, canvas, request, new V2.TextTarget.Cluster(cluster.Target),
-                        WithoutWorld(cluster.Geometry.Mapping!), PreparedRenderFrame.WarpDecoratedBounds(source, style),
+                        WithoutWorld(cluster.Geometry.Mapping!), prepared!.WarpDecoratedBounds(source, style, target),
                         resources ?? capture?.Budget, capture, Draw);
                 }
                 else

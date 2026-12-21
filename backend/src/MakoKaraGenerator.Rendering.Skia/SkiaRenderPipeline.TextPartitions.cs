@@ -111,11 +111,13 @@ public sealed partial class SkiaRenderPipeline
     {
         if (run.Mapping is not null)
         {
+            var frame = request.PreparedFrame!;
+            var target = new TextTarget.Cluster(run.WarpTarget!);
             var bounds = run.Ruby is { } entry
-                ? PreparedRenderFrame.WarpDecoratedBounds(TextSourceBounds(entry.Shaped, origin + entry.X,
-                    baseline + entry.Baseline, run.Units), run.Style.ScaleDecorations(entry.Scale))
-                : PreparedRenderFrame.WarpDecoratedBounds(TextSourceBounds(shaped, origin, baseline, run.Units), run.Style);
-            _textWarp.DrawWarpedTextLayer(_device, _surfaceBudget, canvas, request, new TextTarget.Cluster(run.WarpTarget!),
+                ? frame.WarpDecoratedBounds(TextSourceBounds(entry.Shaped, origin + entry.X,
+                    baseline + entry.Baseline, run.Units), run.Style.ScaleDecorations(entry.Scale), target, entry.Scale)
+                : frame.WarpDecoratedBounds(TextSourceBounds(shaped, origin, baseline, run.Units), run.Style, target);
+            _textWarp.DrawWarpedTextLayer(_device, _surfaceBudget, canvas, request, target,
                 run.Mapping, bounds, resources ?? capture?.Budget, capture, draw, meshBlend);
             return;
         }

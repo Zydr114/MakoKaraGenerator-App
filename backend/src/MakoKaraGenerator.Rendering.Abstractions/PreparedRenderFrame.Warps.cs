@@ -76,8 +76,9 @@ public sealed partial class PreparedRenderFrame
                     ? Mapping([(target, ca), (basic, ba), (family, fa)], cluster.Geometry.BaseWorldMatrix)
                     : Mapping([(target, ca), (family, fa)], cluster.Geometry.BaseWorldMatrix);
                 // 注音的装饰按注音比例缩放（P3 设计 §7.2、§10.6 第 1 条），与实际绘制一致。
+                var scale = cluster.Target.RubyId is { } rubyId ? RubyScale(familyStyle, cluster.Target.BindingId, rubyId) : 1d;
                 return cluster.WithGeometry(Project(cluster.Geometry, mapping, target,
-                    cluster.Target.RubyId is { } rubyId ? familyStyle.ScaleDecorations(RubyScale(familyStyle, cluster.Target.BindingId, rubyId)) : baseStyle));
+                    cluster.Target.RubyId is null ? baseStyle : familyStyle.ScaleDecorations(scale), scale: scale));
             }).ToImmutableArray();
             var baseGeometry = Project(token.BaseGeometry, baseMapping, basic, baseStyle, validateInk: false);
             baseGeometry = baseGeometry with { MappedInkVertices = [.. clusters.Where(static cluster => cluster.Target.RubyId is null)
@@ -111,7 +112,7 @@ public sealed partial class PreparedRenderFrame
             return new(steps.ToImmutable());
         }
 
-        GeometrySample Project(GeometrySample source, TextGeometryMapping mapping, TextTarget target, LyricStyle style, bool validateInk = true)
+        GeometrySample Project(GeometrySample source, TextGeometryMapping mapping, TextTarget target, LyricStyle style, bool validateInk = true, double scale = 1d)
         {
             try
             {
@@ -121,7 +122,7 @@ public sealed partial class PreparedRenderFrame
                 if (validateInk && source.InkBounds is { } bounds)
                 {
                     ink = mapping.MapRectangle(bounds, budget);
-                    _ = mapping.MapRectangle(WarpDecoratedBounds(bounds, style), budget);
+                    _ = mapping.MapRectangle(WarpDecoratedBounds(bounds, style, target, scale), budget);
                 }
                 return source with { Mapping = mapping, MappedInkVertices = ink };
             }
@@ -175,13 +176,25 @@ public sealed partial class PreparedRenderFrame
         return new(ink.Left - extent, ink.Top - extent, ink.Right + extent, ink.Bottom + extent);
     }
 
+    /// <summary>同时纳入当前装载和态的有效临时光与阴影。注音只继承字族并按其实际比例缩放。</summary>
+    public Rect2 WarpDecoratedBounds(Rect2 ink, LyricStyle style, TextTarget target, double scale = 1d)
+    {
+        if (target is TextTarget.Cluster cluster)
+            target = cluster.Value.RubyId is null ? new TextTarget.Base(new(cluster.Value.TokenId, cluster.Value.BindingId))
+                : new TextTarget.Family(new(cluster.Value.TokenId, cluster.Value.BindingId));
+        double extent = Math.Max(
+            DecorationExtent(style, scale * TransientDecorationExtent(target, TextState.Unsung)),
+            DecorationExtent(style.ForState(true), scale * TransientDecorationExtent(target, TextState.Sung)));
+        return new(ink.Left - extent, ink.Top - extent, ink.Right + extent, ink.Bottom + extent);
+    }
+
     /// <summary>累计描边宽度 S 加阴影与辉光中较大者：两者都以整体轮廓为来源（D-P3-9，P3 设计 §10.6）。</summary>
-    private static double DecorationExtent(LyricStyle style)
+    private static double DecorationExtent(LyricStyle style, double transient = 0)
     {
         double stroke = style.Unsung.Strokes is { IsEnabled: true } strokes ? strokes.TotalWidthPx : 0;
         double shadow = style.Shadow is { IsEnabled: true } shade
-            ? Math.Max(Math.Abs(shade.OffsetXPx), Math.Abs(shade.OffsetYPx)) + 3d * shade.BlurRadiusPx : 0;
+            ? Math.Max(Math.Abs(shade.OffsetXPx), Math.Abs(shade.OffsetYPx)) + shade.SpreadPx + 3d * shade.BlurRadiusPx : 0;
         double glow = style.Glow is { IsEnabled: true } halo ? halo.SpreadPx + 3d * halo.BlurRadiusPx : 0;
-        return stroke + Math.Max(shadow, glow);
+        return stroke + Math.Max(transient, Math.Max(shadow, glow));
     }
 }

@@ -106,7 +106,6 @@ internal sealed partial class FrameEffectHost
         Dictionary<GroupTarget, double> groupOpacity = [];
         var warps = ImmutableArray.CreateBuilder<TextWrite.Warp>();
         var graphs = ImmutableArray.CreateBuilder<TextWrite.GraphBinding>();
-        var materialWrites = ImmutableArray.CreateBuilder<TextWrite>();
         var transientGlows = ImmutableArray.CreateBuilder<TextWrite.TransientGlow>();
         var transientShadows = ImmutableArray.CreateBuilder<TextWrite.TransientShadow>();
         Dictionary<(ImageEffectTarget, int), ImageEffectBinding> graphBindings = [];
@@ -124,7 +123,6 @@ internal sealed partial class FrameEffectHost
             }
             if (write is TextWrite.TransientGlow glow) { transientGlows.Add(glow); continue; }
             if (write is TextWrite.TransientShadow shadow) { transientShadows.Add(shadow); continue; }
-            if (write is TextWrite.Fill or TextWrite.Strokes or TextWrite.MaterialUniform) materialWrites.Add(write);
             if (write is TextWrite.MaterialUniform) continue; // Final identity is a whole-frame host reduction.
             if (write is TextWrite.Warp warp) { warps.Add(warp); continue; }
             if (write is TextWrite.Transform transform)
@@ -158,7 +156,6 @@ internal sealed partial class FrameEffectHost
             TextWrites = snapshot.Writes,
             TextWarps = warps.ToImmutable(),
             GraphWrites = graphs.ToImmutable(),
-            MaterialWrites = materialWrites.ToImmutable(),
             TransientGlows = transientGlows.ToImmutable(),
             TransientShadows = transientShadows.ToImmutable(),
             ImageEffects = [.. graphBindings.Values],

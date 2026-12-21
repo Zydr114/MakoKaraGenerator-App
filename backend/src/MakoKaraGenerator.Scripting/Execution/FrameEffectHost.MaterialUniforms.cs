@@ -11,58 +11,63 @@ internal sealed partial class FrameEffectHost
         private long _sequence;
         private readonly Dictionary<(TextTarget Target, MaterialSlot Slot), Dictionary<(MaterialHandle Handle, string Node, string Name), Pending>> _scopes = [];
 
-        internal void Observe(ActiveEffect active, FrameOutput output, GraphBindingBudget budget, CancellationToken token)
+        internal void Observe(ActiveEffect active, TextWrite write, GraphBindingBudget budget,
+            FrameConflicts? conflicts, CancellationToken token)
         {
-            if (output.MaterialWrites.IsDefault) throw new EffectOutputException("InvalidMaterialWrite", "材质事务不能是 default。");
-            foreach (var write in output.MaterialWrites)
+            var definition = active.Definition;
+            string target = write.Target switch { TextTarget.Family => "tokenFamily", TextTarget.Mark => "textMark", TextTarget.Base => "baseToken",
+                _ => throw new EffectOutputException("MaterialUniformTargetPending", "此材质目标的生产调度尚未接通。") };
+            if (definition.PackageDeclaration is not { } declaration || !declaration.Outputs.Any(item => item.Kind == "StyleModulation" && item.Target == target))
+                throw new EffectOutputException("UndeclaredPackageOutput", "材质写入须声明真实 StyleModulation 目标：" + target);
+            BaseMaterialAction(write.Target, () =>
             {
-                token.ThrowIfCancellationRequested();
-                var definition = active.Definition;
-                string target = write.Target switch { TextTarget.Family => "tokenFamily", TextTarget.Mark => "textMark", TextTarget.Base => "baseToken",
-                    _ => throw new EffectOutputException("MaterialUniformTargetPending", "此材质目标的生产调度尚未接通。") };
-                if (definition.PackageDeclaration is not { } declaration || !declaration.Outputs.Any(item => item.Kind == "StyleModulation" && item.Target == target))
-                    throw new EffectOutputException("UndeclaredPackageOutput", "材质写入须声明真实 StyleModulation 目标：" + target);
-                BaseMaterialAction(write.Target, () =>
+                switch (write)
                 {
-                    switch (write)
-                    {
-                        case TextWrite.Fill fill:
-                            Replacement(fill.Target, fill.State == TextState.Unsung ? MaterialSlot.UnsungFill : MaterialSlot.SungFill, fill.Material); break;
-                        case TextWrite.Strokes strokes:
-                            for (int i = 0; i < AppearanceView.MaxStrokes; i++)
-                            {
-                                var slot = StrokeSlots.At(strokes.State == TextState.Sung, i);
-                                if (i < strokes.Layers.Length) Replacement(strokes.Target, slot, strokes.Layers[i].Material);
-                                else if (i == 0) Replacement(strokes.Target, slot, null);
-                                else Reset(strokes.Target, slot);
-                            }
-                            break;
-                        case TextWrite.MaterialUniform uniform:
-                            if (uniform.Target is not (TextTarget.Family or TextTarget.Base or TextTarget.Mark))
-                                throw new EffectOutputException("MaterialUniformTargetPending", "uniform 只支持真实字族、基础字或标记。");
-                            if (!definition.GrantedCapabilities.Contains(V2.CapabilityNames.MaterialUniform, StringComparer.Ordinal))
-                                throw new EffectOutputException("UndeclaredCapability", "包未声明 material.uniform。");
-                            budget.ChargeMaterialUniform(uniform.Material, uniform.NodeId, uniform.Name, uniform.Value, token);
-                            ValidateMaterialExport(definition, uniform.Material, uniform.Slot, null);
-                            var key = (uniform.Target, uniform.Slot);
-                            if (!_scopes.TryGetValue(key, out var scope)) _scopes.Add(key, scope = []);
-                            scope[(uniform.Material, uniform.NodeId, uniform.Name)] = new(++_sequence, active, uniform);
-                            break;
-                        default: throw new EffectOutputException("InvalidMaterialWrite", "未知材质事务写入。");
-                    }
-                    void Replacement(TextTarget replacementTarget, MaterialSlot slot, MaterialValue? material)
-                    {
-                        budget.ChargeMaterial(material, token);
-                        if (material is MaterialValue.PackageMaterial package)
+                    case TextWrite.Fill fill:
+                        Replacement(fill.Target, fill.State == TextState.Unsung ? MaterialSlot.UnsungFill : MaterialSlot.SungFill, fill.Material); break;
+                    case TextWrite.Strokes strokes:
+                        for (int i = 0; i < AppearanceView.MaxStrokes; i++)
                         {
-                            ValidateMaterialExport(definition, package.Handle, slot, package.Parameters);
+                            var slot = StrokeSlots.At(strokes.State == TextState.Sung, i);
+                            if (i < strokes.Layers.Length) Replacement(strokes.Target, slot, strokes.Layers[i].Material);
+                            else if (i == 0) Replacement(strokes.Target, slot, null);
+                            else Reset(strokes.Target, slot);
                         }
-                        Reset(replacementTarget, slot);
+                        break;
+                    case TextWrite.MaterialUniform uniform:
+                        if (uniform.Target is not (TextTarget.Family or TextTarget.Base or TextTarget.Mark))
+                            throw new EffectOutputException("MaterialUniformTargetPending", "uniform 只支持真实字族、基础字或标记。");
+                        if (!definition.GrantedCapabilities.Contains(V2.CapabilityNames.MaterialUniform, StringComparer.Ordinal))
+                            throw new EffectOutputException("UndeclaredCapability", "包未声明 material.uniform。");
+                        budget.ChargeMaterialUniform(uniform.Material, uniform.NodeId, uniform.Name, uniform.Value, token);
+                        ValidateMaterialExport(definition, uniform.Material, uniform.Slot, null);
+                        var key = (uniform.Target, uniform.Slot);
+                        if (!_scopes.TryGetValue(key, out var scope)) _scopes.Add(key, scope = []);
+                        var identity = (uniform.Material, uniform.NodeId, uniform.Name);
+                        if (scope.TryGetValue(identity, out var old))
+                            conflicts?.UniformReplaced(old.Owner.Definition, old.Write, definition, uniform);
+                        scope[identity] = new(++_sequence, active, uniform);
+                        break;
+                    default: throw new EffectOutputException("InvalidMaterialWrite", "未知材质事务写入。");
+                }
+                void Replacement(TextTarget replacementTarget, MaterialSlot slot, MaterialValue? material)
+                {
+                    budget.ChargeMaterial(material, token);
+                    if (material is MaterialValue.PackageMaterial package)
+                    {
+                        ValidateMaterialExport(definition, package.Handle, slot, package.Parameters);
                     }
-                });
+                    Reset(replacementTarget, slot);
+                }
+            });
+
+            void Reset(TextTarget target, MaterialSlot slot)
+            {
+                if (!_scopes.Remove((target, slot), out var removed) || conflicts is null) return;
+                foreach (var old in removed.Values.OrderBy(item => item.Order))
+                    conflicts.UniformReplaced(old.Owner.Definition, old.Write, definition, write);
             }
         }
-        private void Reset(TextTarget target, MaterialSlot slot) => _scopes.Remove((target, slot));
 
         internal void Complete(Dictionary<TokenFamilyTarget, StyleUpdate> styles, Dictionary<TextMarkTarget, StyleUpdate> marks,
             Dictionary<BaseTokenTarget, StyleUpdate> bases, Dictionary<(BaseTokenTarget, MaterialSlot), ActiveEffect> baseMaterialOwners,

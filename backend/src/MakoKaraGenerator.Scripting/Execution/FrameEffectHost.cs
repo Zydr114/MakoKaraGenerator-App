@@ -203,7 +203,13 @@ internal sealed partial class FrameEffectHost : IDisposable
             Invoke(active, "ComposeOutputs", timeUs, diagnostics, () =>
             {
                 ValidatePureGraphWrites(definition, output!, graphBudget, cancellationToken);
-                materialScopes.Observe(active, output!, graphBudget, cancellationToken);
+                foreach (var write in output!.TextWrites)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    conflicts?.Observe(definition, write);
+                    if (write is V2.TextWrite.Fill or V2.TextWrite.Strokes or V2.TextWrite.MaterialUniform)
+                        materialScopes.Observe(active, write, graphBudget, conflicts, cancellationToken);
+                }
                 ValidatePackageOutput(definition, output!, cancellationToken);
                 foreach (var write in output!.TransientGlows)
                     graphBudget.ChargeTransientStyle(8 + (write.SlotId?.Length ?? 0), 64 + 2L * (write.SlotId?.Length ?? 0), cancellationToken);
@@ -213,7 +219,6 @@ internal sealed partial class FrameEffectHost : IDisposable
                     graphBudget.ChargeTransientStyle(10 + 5 * gradientStops, 80L + 40L * gradientStops, cancellationToken);
                 }
                 ComposeWarps(active, output!, warpBudget, textWarps);
-                conflicts?.Observe(definition, output);
                 foreach (var transform in output!.BaseTransforms)
                 {
                     var matrix = transform.LocalMatrix.Compose(baseTransforms.GetValueOrDefault(transform.Target, Affine2.Identity));

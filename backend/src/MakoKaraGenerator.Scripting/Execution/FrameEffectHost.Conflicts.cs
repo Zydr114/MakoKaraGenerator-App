@@ -13,28 +13,41 @@ internal sealed partial class FrameEffectHost
         private readonly List<EffectConflictDiagnostic> _events = [];
         internal ImmutableArray<EffectConflictDiagnostic> Complete() => [.. _events];
 
-        internal void Observe(CompiledFrameEffect owner, FrameOutput output)
+        internal void Observe(CompiledFrameEffect owner, TextWrite write)
         {
-            foreach (var write in output.TextWrites)
+            switch (write)
             {
-                switch (write)
-                {
-                    case TextWrite.Glow glow: Replace(glow, glow.State, nameof(TextWrite.Glow)); break;
-                    case TextWrite.Shadow shadow: Replace(shadow, shadow.State, nameof(TextWrite.Shadow)); break;
-                    case TextWrite.Wipe wipe: Replace(wipe, null, nameof(TextWrite.Wipe)); break;
-                    case TextWrite.Warp warp: Replace(warp, null, nameof(TextWrite.Warp), "WarpOverride"); break;
-                }
+                case TextWrite.Glow glow: Replace(glow.State, nameof(TextWrite.Glow)); break;
+                case TextWrite.Shadow shadow: Replace(shadow.State, nameof(TextWrite.Shadow)); break;
+                case TextWrite.Wipe: Replace(null, nameof(TextWrite.Wipe)); break;
+                case TextWrite.Warp: Replace(null, nameof(TextWrite.Warp), "WarpOverride"); break;
+                case TextWrite.Fill fill: Replace(fill.State, nameof(TextWrite.Fill)); break;
+                case TextWrite.Strokes strokes: Replace(strokes.State, nameof(TextWrite.Strokes)); break;
             }
 
-            void Replace(TextWrite write, TextState? state, string property, string code = "PropertyOverride")
+            void Replace(TextState? state, string property, string code = "PropertyOverride")
             {
                 var key = (write.Target, state, property);
-                EffectConflictWriter current = new(owner.Id, owner.RuntimeHash, owner.PackageIdentity, write, 1);
+                var current = Writer(owner, write);
                 if (_latest.TryGetValue(key, out var previous))
+                {
+                    if (HasPackage(previous.Write) || HasPackage(write)) code = "MaterialOverride";
                     Report(code, state, property, previous, current);
+                }
                 _latest[key] = current;
             }
+
+            static bool HasPackage(TextWrite value) => value is TextWrite.Fill { Material: MaterialValue.PackageMaterial }
+                || value is TextWrite.Strokes strokes && strokes.Layers.Any(layer => layer.Material is MaterialValue.PackageMaterial);
         }
+
+        internal void UniformReplaced(CompiledFrameEffect previous, TextWrite.MaterialUniform uniform,
+            CompiledFrameEffect owner, TextWrite replacement)
+            => Report("MaterialOverride", StrokeSlots.Sung(uniform.Slot) ? TextState.Sung : TextState.Unsung,
+                nameof(TextWrite.MaterialUniform), Writer(previous, uniform), Writer(owner, replacement));
+
+        private static EffectConflictWriter Writer(CompiledFrameEffect owner, TextWrite write)
+            => new(owner.Id, owner.RuntimeHash, owner.PackageIdentity, write, 1);
 
         private void Report(string code, TextState? state, string property, EffectConflictWriter previous, EffectConflictWriter current)
         {

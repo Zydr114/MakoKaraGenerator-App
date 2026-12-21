@@ -58,72 +58,62 @@ internal sealed partial class SkiaOverlayRenderer
     private static void DrawGlowLayers(SKCanvas canvas, LyricStyle style, ImmutableArray<PreparedTransientGlow> transientGlows,
         CapturePaint? capture, Action<SKCanvas, bool, float> drawContours, float transientScale)
     {
-        List<(GlowSpec Glow, double Weight)> crossFade = [];
-        if (style.Glow is { IsEnabled: true } baseGlow) crossFade.Add((baseGlow, 1));
-        var additives = new List<(GlowSpec Glow, double Weight)>();
-        foreach (var contribution in transientGlows)
+        // 从最后一次 CrossFade 向前求每个独立光晕的系数。透明新光也会衰减旧光。
+        double remaining = 1;
+        List<(GlowSpec Glow, double Weight)> mix = [];
+        foreach (var item in transientGlows.Reverse())
         {
-            if (contribution.Write.CrossFade)
-            {
-                double remainder = 1 - contribution.Write.Weight;
-                for (int index = 0; index < crossFade.Count; index++)
-                    crossFade[index] = (crossFade[index].Glow, crossFade[index].Weight * remainder);
-                if (contribution.Write.Weight > 0) crossFade.Add((Scaled(contribution.Spec), contribution.Write.Weight));
-            }
-            else if (contribution.Write.Weight > 0) additives.Add((Scaled(contribution.Spec), contribution.Write.Weight));
+            if (!item.Write.CrossFade) continue;
+            if (item.Spec.IsEnabled && remaining > 0) mix.Add((Scaled(item.Spec), item.Write.Weight * remaining));
+            remaining *= 1 - item.Write.Weight;
         }
-        crossFade.RemoveAll(static item => item.Weight <= 0);
-        if (crossFade.Count == 0 && additives.Count == 0) return;
-        using var outerReservation = capture?.Layer("CaptureGlowExteriorLayer");
-        capture?.MarkDrawn(canvas);
-        int exterior = canvas.SaveLinearLayer();
-        try
+        if (style.Glow is { IsEnabled: true } basis && remaining > 0) mix.Add((basis, remaining));
+        if (mix.Count == 1) Draw(mix[0].Glow, mix[0].Weight, SKBlendMode.SrcOver);
+        else if (mix.Count > 1)
         {
-            if (crossFade.Count == 1) DrawOne(crossFade[0].Glow, crossFade[0].Weight, null);
-            else if (crossFade.Count > 1)
+            using var reservation = capture?.Layer("CaptureGlowCrossFade");
+            int layer = canvas.SaveLinearLayer();
+            try
             {
-                using var plus = new SKPaint { BlendMode = SKBlendMode.Plus };
-                int crossFadeLayer = canvas.SaveLinearLayer();
-                try
-                {
-                    foreach (var (glow, weight) in crossFade)
-                        if (weight > 0) DrawOne(glow, weight, plus);
-                }
-                finally { canvas.RestoreToCount(crossFadeLayer); }
+                for (int i = mix.Count - 1; i >= 0; --i) Draw(mix[i].Glow, mix[i].Weight, SKBlendMode.Plus);
             }
-            foreach (var (glow, weight) in additives) DrawOne(glow, weight, null);
+            finally { canvas.RestoreToCount(layer); }
         }
-        finally { canvas.RestoreToCount(exterior); }
+        foreach (var item in transientGlows)
+            if (!item.Write.CrossFade) Draw(Scaled(item.Spec), item.Write.Weight, SKBlendMode.SrcOver);
 
         GlowSpec Scaled(GlowSpec spec) => transientScale == 1 ? spec : spec with
         { BlurRadiusPx = spec.BlurRadiusPx * transientScale, SpreadPx = spec.SpreadPx * transientScale };
 
-        void DrawOne(GlowSpec glow, double weight, SKPaint? outputBlend)
-        {
-            _ = ValidateGlow(glow);
-            using var layerReservation = capture?.Layer("CaptureGlowMaskLayer");
-            if (outputBlend is not null)
-            {
-                using var outerBlend = new SKPaint { BlendMode = outputBlend.BlendMode };
-                int layer = canvas.SaveLinearLayer(outerBlend);
-                try { DrawMask(); }
-                finally { canvas.RestoreToCount(layer); }
-            }
-            else DrawMask();
+        void Draw(GlowSpec spec, double weight, SKBlendMode blend)
+            => DrawGlowSource(canvas, spec, style.Opacity, weight, blend, capture, drawContours);
+    }
 
-            void DrawMask()
-            {
-                using var blur = glow.BlurRadiusPx > 0 ? SKImageFilter.CreateBlur(glow.BlurRadiusPx, glow.BlurRadiusPx) : null;
-                if (glow.BlurRadiusPx > 0 && blur is null)
-                    throw new PreparedFrameException("GlowFilterUnavailable", "无法创建外发光 Gaussian 滤镜，不能丢弃装饰。");
-                using var tint = SKColorFilter.CreateBlendMode(ToSkColorWithOpacity(glow.Color, (float)(glow.Opacity * style.Opacity * weight)), SKBlendMode.SrcIn);
-                using var paint = new SKPaint { ImageFilter = blur, ColorFilter = tint };
-                int mask = canvas.SaveLinearLayer(paint);
-                drawContours(canvas, true, glow.SpreadPx);
-                canvas.RestoreToCount(mask);
-                drawContours(canvas, false, glow.SpreadPx);
-            }
+    // 每个光源先扣除自己的内部，再用浮点权重合成，避免 DstOut 擦掉其他来源。
+    internal static void DrawGlowSource(SKCanvas canvas, GlowSpec glow, float opacity, double weight,
+        SKBlendMode blend, CapturePaint? capture, Action<SKCanvas, bool, float> drawContours)
+    {
+        if (weight <= 0 || opacity <= 0 || !glow.IsEnabled) return;
+        ValidateGlow(glow);
+        using var reservation = capture?.Layer("CaptureGlowExteriorLayer");
+        using var output = weight == 1 && blend == SKBlendMode.SrcOver ? null
+            : new SKPaint { ColorF = new(1, 1, 1, (float)weight), BlendMode = blend };
+        capture?.MarkDrawn(canvas);
+        int exterior = canvas.SaveLinearLayer(output);
+        try
+        {
+            using var maskReservation = capture?.Layer("CaptureGlowMaskLayer");
+            using var blur = glow.BlurRadiusPx > 0 ? SKImageFilter.CreateBlur(glow.BlurRadiusPx, glow.BlurRadiusPx) : null;
+            if (glow.BlurRadiusPx > 0 && blur is null)
+                throw new PreparedFrameException("GlowFilterUnavailable", "无法创建外发光 Gaussian 滤镜，不能丢弃装饰。");
+            using var tint = SKColorFilter.CreateBlendMode(ToSkColorWithOpacity(glow.Color, glow.Opacity * opacity), SKBlendMode.SrcIn);
+            using var paint = new SKPaint { ImageFilter = blur, ColorFilter = tint };
+            int mask = canvas.SaveLinearLayer(paint);
+            drawContours(canvas, true, glow.SpreadPx);
+            canvas.RestoreToCount(mask);
+            drawContours(canvas, false, 0);
         }
+        finally { canvas.RestoreToCount(exterior); }
     }
 
     internal static bool TransientGlowsDifferByState(ImmutableArray<PreparedTransientGlow> values)

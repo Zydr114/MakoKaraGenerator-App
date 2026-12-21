@@ -82,6 +82,36 @@ public sealed class SharedGlowTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void 独立光晕按线性预乘像素叠加或交叉淡化(bool crossFade)
+    {
+        using var renderer = new SkiaRenderPipeline();
+        var basis = Adjacent(renderer, false);
+        var frame = basis.PreparedFrame!;
+        var token = Assert.Single(frame.FinalGeometry).WithRuby;
+        GlowValue red = new(new(1, 0, 0, .7), 1, 4, 3);
+        byte[] Apply(double weight, bool fade) => Part(renderer, basis with
+        {
+            PreparedFrame = frame.WithTransientStyles([new(new("red"), "hash", null, token,
+                TextState.Unsung, red, weight, fade)], []),
+        });
+        var blue = Part(renderer, basis);
+        var light = Apply(1, true);
+        const double weight = .37;
+        var mixed = Apply(weight, crossFade);
+        int overlap = 0;
+        for (int i = 0; i < mixed.Length; i += 4)
+        {
+            if (blue[i + 3] > 20 && light[i + 3] > 20) overlap++;
+            double remainder = 1 - weight * (crossFade ? 1 : light[i + 3] / 255d);
+            for (int c = 0; c < 4; ++c)
+                Assert.InRange(Math.Abs(mixed[i + c] - (weight * light[i + c] + remainder * blue[i + c])), 0, 2);
+        }
+        Assert.True(overlap > 100);
+    }
+
+    [Theory]
     [InlineData(false, 0)]
     [InlineData(false, .00001)]
     [InlineData(true, .00001)]

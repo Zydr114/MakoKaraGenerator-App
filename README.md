@@ -354,7 +354,7 @@ pnpm package:windows --build
   - [官方 MKFX 在线效果市场（mkfx.talium.site）](https://mkfx.talium.site/) · [市场与官方效果包源码仓库（GitHub）](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples)
   - [MKFX 开发者工具链与 AI Skill（MakoKaraGenerator-MkfxDevKit）](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit)
   - [脚本 SDK v2 完整 API 参考](docs/style-reference/script-sdk-v2.md)
-  - [MKFX SDK v2 实现地图](docs/architecture/mkfx-sdk-v2.md) · [SDK v3 设计与实施计划](docs/plan/mkfx-sdk-v3-plan.md)
+  - [MKFX SDK v2 实现地图](docs/architecture/mkfx-sdk-v2.md) · [SDK v2 增强与优化计划](docs/plan/mkfx-sdk-v2-enhancements.md)
   - [GPU 预览流 v1 合同](docs/architecture/gpu-preview-stream-v1.md)
 
 </details>

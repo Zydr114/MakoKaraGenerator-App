@@ -21,7 +21,8 @@ internal sealed class SkiaTextWarpRenderer
     /// </summary>
     internal void DrawWarpedTextLayer(ISkiaRenderDevice device, ImageSurfaceBudgetSession surfaceBudget,
         SKCanvas target, RenderRequest request, TextTarget textTarget,
-        TextGeometryMapping mapping, Rect2 sourceBounds, ImageSurfaceBudgetFrame? resources, CapturePaint? capture, Action<SKCanvas, CapturePaint?> drawSource)
+        TextGeometryMapping mapping, Rect2 sourceBounds, ImageSurfaceBudgetFrame? resources, CapturePaint? capture, Action<SKCanvas, CapturePaint?> drawSource,
+        SKBlendMode meshBlend = SKBlendMode.SrcOver)
     {
         request.CancellationToken.ThrowIfCancellationRequested();
         try { Draw(); }
@@ -98,7 +99,7 @@ internal sealed class SkiaTextWarpRenderer
                 ?? throw new PreparedFrameException("WarpMeshAllocationFailed", "文字网格无法分配原生顶点。");
             using var shader = image.ToShader(SKShaderTileMode.Decal, SKShaderTileMode.Decal,
                 new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
-            using var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.SrcOver, IsAntialias = true };
+            using var paint = new SKPaint { Shader = shader, BlendMode = meshBlend, IsAntialias = true };
             request.CancellationToken.ThrowIfCancellationRequested();
             target.DrawVertices(vertices, SKBlendMode.Modulate, paint);
         }

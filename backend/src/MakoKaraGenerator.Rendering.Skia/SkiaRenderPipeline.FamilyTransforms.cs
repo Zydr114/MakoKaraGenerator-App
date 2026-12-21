@@ -269,8 +269,7 @@ public sealed partial class SkiaRenderPipeline
             if (passCapture?.Part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow)
             {
                 var candidates = runs.Where(run => (run.Ruby is not null) == CapturePaint.IsRuby(passCapture.Part.Value)
-                    && !run.Style.GlowDiffersByState && !SkiaOverlayRenderer.TransientGlowsDifferByState(run.TransientGlows)
-                    && run.Mapping is null).ToArray();
+                    && !run.Style.GlowDiffersByState && !SkiaOverlayRenderer.TransientGlowsDifferByState(run.TransientGlows)).ToArray();
                 List<List<TextRun>> groups = [];
                 foreach (var candidate in candidates)
                 {
@@ -286,54 +285,34 @@ public sealed partial class SkiaRenderPipeline
                     if (values.Length < 2) continue;
                     foreach (var run in values) sharedGlowRuns.Add(run);
                     var style = values[0].Style;
-                    var outline = values[0].Ruby is { } rubyRun
-                        ? style.ScaleDecorations(rubyRun.Scale).Unsung.Strokes : style.Unsung.Strokes;
-                    float reach = outline.IsEnabled ? outline.TotalWidthPx : 0;
-                    SkiaOverlayRenderer.DrawLineGlowContours(canvas, style, antialias, passCapture, values[0].TransientGlows, (target, expanded, spreadPx) =>
-                    {
-                        var first = values[0];
-                        ImmutableArray<int> units = values.Any(static run => run.Units.IsDefault) ? default
-                            : [.. values.SelectMany(static run => run.Units).Distinct().Order()];
-                        var combinedRun = first with { Units = units };
-                        void DrawRun(TextRun run)
+                    float scale = (float)(values[0].Ruby?.Scale ?? 1d);
+                    SkiaOverlayRenderer.DrawLineGlowContours(canvas, style.ScaleDecorations(scale), antialias, passCapture,
+                        values[0].TransientGlows, (target, expanded, spread) =>
                         {
-                            ShapedLine contourShape = run.Ruby?.Shaped ?? shaped;
-                            TextLayoutOptions contourOptions = run.Ruby?.Options ?? options;
-                            float contourOrigin = run.Ruby is { } ruby ? origin + ruby.X : origin;
-                            float contourBaseline = run.Ruby is { } annotation ? baseline + annotation.Baseline : baseline;
-                            ProjectTextRun(canvas, request, run, shaped, origin, baseline, resources, passCapture, (surface, _) =>
-                            {
-                                bool spread = expanded && spreadPx > 0;
-                                _geometry.LayoutEngine.DrawOutline(surface, contourShape, contourOptions, contourOrigin, contourBaseline,
-                                    reach + (spread ? spreadPx : 0),
-                                    spread ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin),
-                                    SKColors.White, antialias, run.Units,
-                                    expanded ? SKBlendMode.SrcOver : SKBlendMode.DstOut);
-                            });
-                        }
-                        if (values.All(run => run.Matrix == values[0].Matrix)) DrawRun(combinedRun);
-                        else foreach (var run in values) DrawRun(run);
-                    }, (float)(values[0].Ruby?.Scale ?? 1d));
+                            foreach (var run in MergeGlowContours(values))
+                                DrawGlowContour(target, request, run, shaped, options, origin, baseline, antialias,
+                                    resources, passCapture, run.Style.ScaleDecorations(scale).Unsung.Strokes, expanded, spread);
+                        }, scale);
                 }
             }
             foreach (var run in runs)
             {
-                if (passCapture?.IncludesGlyph(run.Ruby is not null) == false) continue;
+                if (sharedGlowRuns.Contains(run) || passCapture?.IncludesGlyph(run.Ruby is not null) == false) continue;
                 ProjectTextRun(canvas, request, run, shaped, origin, baseline, resources, passCapture, (surface, paint) =>
                 {
                     if (run.Ruby is { } entry)
                         DrawRuby(surface, [entry], sample, line, lineStyle, composition, origin, baseline, antialias, run.Style, paint,
                             run.Units, span, run.TransientGlows, run.TransientShadows);
-                    else DrawBase(surface, paint, run, sharedGlowRuns.Contains(run));
+                    else DrawBase(surface, paint, run);
                 });
             }
         }
 
-        void DrawBase(SKCanvas surface, CapturePaint? paint, TextRun run, bool sharedGlow)
+        void DrawBase(SKCanvas surface, CapturePaint? paint, TextRun run)
         {
             var style = run.Style;
             var scope = run.Token is { } index ? sample with { Tokens = [sample.Tokens.Single(item => item.Index == index)] } : sample;
-            if (!sharedGlow) _overlays.DrawLineGlow(surface, shaped, options, origin, baseline, style, antialias, run.Units, paint,
+            _overlays.DrawLineGlow(surface, shaped, options, origin, baseline, style, antialias, run.Units, paint,
                 transientGlows: run.TransientGlows);
             bool transientState = paint?.Recipe.IncludeShadow != false && TransientShadowsDiffer(run.TransientShadows)
                 || paint?.GlowOnly == true && SkiaOverlayRenderer.TransientGlowsDifferByState(run.TransientGlows);

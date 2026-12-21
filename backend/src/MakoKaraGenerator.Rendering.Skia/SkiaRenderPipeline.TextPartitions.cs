@@ -94,7 +94,8 @@ public sealed partial class SkiaRenderPipeline
     }
 
     private void ProjectTextRun(SKCanvas canvas, RenderRequest request, TextRun run, ShapedLine shaped, float origin,
-        float baseline, ImageSurfaceBudgetFrame? resources, CapturePaint? capture, Action<SKCanvas, CapturePaint?> draw)
+        float baseline, ImageSurfaceBudgetFrame? resources, CapturePaint? capture, Action<SKCanvas, CapturePaint?> draw,
+        SKBlendMode meshBlend = SKBlendMode.SrcOver)
     {
         if (run.Mapping is not null)
         {
@@ -103,7 +104,7 @@ public sealed partial class SkiaRenderPipeline
                     baseline + entry.Baseline, run.Units), run.Style.ScaleDecorations(entry.Scale))
                 : PreparedRenderFrame.WarpDecoratedBounds(TextSourceBounds(shaped, origin, baseline, run.Units), run.Style);
             _textWarp.DrawWarpedTextLayer(_device, _surfaceBudget, canvas, request, new TextTarget.Cluster(run.WarpTarget!),
-                run.Mapping, bounds, resources ?? capture?.Budget, capture, draw);
+                run.Mapping, bounds, resources ?? capture?.Budget, capture, draw, meshBlend);
             return;
         }
         if (run.Matrix == Affine2.Identity) { draw(canvas, capture); return; }

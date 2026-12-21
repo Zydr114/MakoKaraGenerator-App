@@ -60,7 +60,7 @@ public sealed partial class SkiaRenderPipeline
         var request = run.Request; var resources = run.Resources;
         var output = request.ResolveTarget();
         CapturePaint? paint = ReferenceEquals(main, run.SceneSurface) ? null : new(GraphInputSource.TargetColor,
-            new(true, true, true, false, SceneCaptureRegion.FillAndStroke), null, resources, checked((long)output.PixelWidth * output.PixelHeight * 4));
+            new(true, true, true, false, SceneCaptureRegion.FillAndStroke), null, resources, checked((long)output.PixelWidth * output.PixelHeight * 8));
         if (item.Line is { } line) DrawSceneLine(main.Canvas, request, request.Project.Composition, line, paint, resources);
     }
 

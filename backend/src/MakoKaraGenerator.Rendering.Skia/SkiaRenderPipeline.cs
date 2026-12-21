@@ -66,7 +66,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     private readonly bool _graphPixelChecks;
     private readonly SkiaBackgroundFrameController _backgroundFrames;
     private SKSurface? _reusableOutputSurface;
-    private (int Width, int Height, bool HasSrgb) _outputSurfaceKey;
+    private (int Width, int Height) _outputSurfaceKey;
     private bool _disposed;
 
     /// <summary>创建一个渲染管线。</summary>
@@ -168,24 +168,29 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         lock (_device.SynchronizationRoot)
         {
             ValidateRenderPreconditions(request, out Composition composition, out RenderTarget target);
-            var srgb = NeedsSrgbColorSpace(request.PreparedFrame) ? SkiaColorSpaces.Srgb : null;
             SKColorType colorType = PreviewTransportSelector.ToSkColorType(port.PoolInfo.PixelFormat);
-            SKImageInfo info = new(target.PixelWidth, target.PixelHeight, colorType, SKAlphaType.Premul, srgb);
+            SKImageInfo info = new(target.PixelWidth, target.PixelHeight, colorType, SKAlphaType.Premul, SkiaColorSpaces.Srgb);
             using var backgroundScope = _backgroundFrames.BeginBackgroundFrameScope(request);
             using IPreviewFrameTarget frameTarget = port.BeginFrame(_device, info, target);
-            DrawDiagnostics diagnostics = DrawSceneToSurface(frameTarget.Surface, request, composition, target, null);
-            long beforeCommit = System.Diagnostics.Stopwatch.GetTimestamp();
-            PreviewFrameLease lease = frameTarget.Commit();
-            long afterCommit = System.Diagnostics.Stopwatch.GetTimestamp();
-            var timings = new PreviewFrameTimings(
-                ElapsedMicroseconds(startTimestamp, beforeCommit),
-                ElapsedMicroseconds(beforeCommit, afterCommit));
-            return new PreviewRenderFrame(target, request.TimeUs, lease, timings)
+            using (var linear = _device.CreateSurface(SkiaColorSpaces.LinearColor(target.PixelWidth, target.PixelHeight)))
             {
-                MaterialDiagnostics = diagnostics.Materials,
-                ImageEffectDiagnostics = diagnostics.Images,
-                DiagnosticSnapshot = diagnostics.Scene,
-            };
+                DrawDiagnostics diagnostics = DrawSceneToSurface(linear, request, composition, target, null);
+                using var image = linear.Snapshot() ?? throw new InvalidOperationException("无法固定线性预览帧。");
+                using var copy = new SKPaint { BlendMode = SKBlendMode.Src, IsAntialias = false };
+                frameTarget.Surface.Canvas.DrawImage(image, 0, 0, copy);
+                long beforeCommit = System.Diagnostics.Stopwatch.GetTimestamp();
+                PreviewFrameLease lease = frameTarget.Commit();
+                long afterCommit = System.Diagnostics.Stopwatch.GetTimestamp();
+                var timings = new PreviewFrameTimings(
+                    ElapsedMicroseconds(startTimestamp, beforeCommit),
+                    ElapsedMicroseconds(beforeCommit, afterCommit));
+                return new PreviewRenderFrame(target, request.TimeUs, lease, timings)
+                {
+                    MaterialDiagnostics = diagnostics.Materials,
+                    ImageEffectDiagnostics = diagnostics.Images,
+                    DiagnosticSnapshot = diagnostics.Scene,
+                };
+            }
         }
     }
 
@@ -233,15 +238,6 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         {
             throw new InvalidOperationException($"渲染目标尺寸非法：{target.PixelWidth}×{target.PixelHeight}。");
         }
-    }
-
-    private static bool NeedsSrgbColorSpace(PreparedRenderFrame? frame)
-    {
-        if (frame is null) return false;
-        if (!frame.Materials.IsEmpty || !frame.BaseMaterials.IsEmpty || !frame.ImageEffects.IsEmpty || !frame.GroupOpacities.IsEmpty) return true;
-        foreach (var batch in frame.OverlayBatches)
-            if (batch.ItemCount > 0 && batch is SpriteBatch or PathBatch or AtlasSpriteBatch) return true;
-        return false;
     }
 
     private DrawDiagnostics DrawSceneToSurface(SKSurface surface, RenderRequest request, Composition composition, RenderTarget target, SceneFrame? measuredScene)
@@ -296,10 +292,10 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         Func<SKSurface, SKImageInfo, RenderTarget, DrawDiagnostics, T> output)
     {
         ValidateRenderPreconditions(request, out Composition composition, out RenderTarget target);
-        var srgb = NeedsSrgbColorSpace(request.PreparedFrame) ? SkiaColorSpaces.Srgb : null;
-        SKImageInfo info = new(target.PixelWidth, target.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul, srgb);
+        SKImageInfo outputInfo = new(target.PixelWidth, target.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul, SkiaColorSpaces.Srgb);
+        SKImageInfo info = SkiaColorSpaces.LinearColor(target.PixelWidth, target.PixelHeight);
         using var backgroundScope = _backgroundFrames.BeginBackgroundFrameScope(request);
-        var key = (target.PixelWidth, target.PixelHeight, srgb is not null);
+        var key = (target.PixelWidth, target.PixelHeight);
         if (_outputSurfaceKey != key)
             ReleaseOutputSurface();
 
@@ -309,7 +305,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         try
         {
             DrawDiagnostics diagnostics = DrawSceneToSurface(surface, request, composition, target, measuredScene);
-            T result = output(surface, info, target, diagnostics);
+            T result = output(surface, outputInfo, target, diagnostics);
             ReleaseOutputSurface();
             _outputSurfaceKey = key;
             _reusableOutputSurface = surface;

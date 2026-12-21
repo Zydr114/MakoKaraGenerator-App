@@ -110,7 +110,7 @@ internal sealed class SkiaImageEffectsFactory(ISceneImageCapture capture, Action
                     {
                         double width = Math.Ceiling(program.Bounds.Right * dx) - Math.Floor(program.Bounds.Left * dx);
                         double height = Math.Ceiling(program.Bounds.Bottom * dy) - Math.Floor(program.Bounds.Top * dy);
-                        CheckBudget(handles.Count + 1, bytes + width * height * 4);
+                        CheckBudget(handles.Count + 1, bytes + width * height * (source == GraphInputSource.TargetColor ? 8 : 4));
                         surface = capture.CaptureSceneTarget(request, target, recipe, source, program.Bounds, program.Graph.Plan.Budget, resources);
                         captures.Add(surface);
                     }
@@ -132,7 +132,7 @@ internal sealed class SkiaImageEffectsFactory(ISceneImageCapture capture, Action
             void Charge(SkiaGraphSurface surface)
             {
                 if (!handles.Add(surface.Image.Handle)) return;
-                bytes = checked(bytes + (long)surface.Image.Width * surface.Image.Height * 4); CheckBudget(handles.Count, bytes);
+                bytes = checked(bytes + (long)surface.Image.Width * surface.Image.Height * surface.Image.Info.BytesPerPixel); CheckBudget(handles.Count, bytes);
             }
             void CheckBudget(int count, double requestedBytes)
             {

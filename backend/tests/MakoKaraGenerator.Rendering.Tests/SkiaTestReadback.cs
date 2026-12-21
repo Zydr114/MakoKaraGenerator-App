@@ -5,6 +5,32 @@ namespace MakoKaraGenerator.Rendering.Tests;
 
 internal static class SkiaTestReadback
 {
+    internal static double Decode(double value)
+        => value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+
+    internal static double Encode(double value)
+        => value <= 0.0031308 ? 12.92 * value : 1.055 * Math.Pow(value, 1 / 2.4) - 0.055;
+
+    internal static byte Mix(byte from, byte to, double weight)
+        => (byte)Math.Round(255 * Encode(Decode(from / 255d) * (1 - weight) + Decode(to / 255d) * weight));
+
+    // 8-bit reference captures incur rounding before or after the transfer function.
+    public static void AssertComposite(byte[] expected, byte[] actual, int tolerance)
+    {
+        Assert.Equal(expected.Length, actual.Length);
+        for (int i = 0; i < expected.Length; i += 4)
+        {
+            Assert.InRange(Math.Abs(expected[i + 3] - actual[i + 3]), 0, tolerance);
+            for (int c = 0; c < 3; c++)
+            {
+                if (Math.Abs(expected[i + c] - actual[i + c]) <= tolerance) continue;
+                double delta = Math.Abs(Linear(expected) - Linear(actual));
+                Assert.True(delta <= tolerance, $"Pixel {i / 4}, channel {c}: {expected[i + c]} != {actual[i + c]}, linear delta {delta:F2}.");
+                double Linear(byte[] pixels) => pixels[i + 3] == 0 ? 0 : pixels[i + 3] * Decode((double)pixels[i + c] / pixels[i + 3]);
+            }
+        }
+    }
+
     public static byte[] Pixels(SKImage image, bool linear = false)
     {
         ArgumentNullException.ThrowIfNull(image);

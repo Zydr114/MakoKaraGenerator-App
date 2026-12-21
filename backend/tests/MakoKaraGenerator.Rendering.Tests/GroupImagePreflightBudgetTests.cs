@@ -43,7 +43,7 @@ public sealed class GroupImagePreflightBudgetTests
         Assert.Equal("GraphSurfaceBudgetExceeded", Assert.Throws<ImageGraphException>(() => Check(rejected)).Code);
         var chain = Enumerable.Range(0, 12).Select(index => (ImageGraphNode)new ImageGraphNode.Transform("n" + index,
             index == 0 ? GraphReference.Input("target") : GraphReference.Node("n" + (index - 1)), SceneMatrix.Identity, new(0, 0, 16, 16), Bounds())).ToArray();
-        using var accepted = Compile(Definition(chain, GraphReference.Node("n11")), GraphExecutionBudget.Default with { MaximumSurfaces = 3, MaximumBytes = 3072 });
+        using var accepted = Compile(Definition(chain, GraphReference.Node("n11")), GraphExecutionBudget.Default with { MaximumSurfaces = 3, MaximumBytes = 6144 });
         Check(accepted);
     }
     [Fact]
@@ -51,7 +51,7 @@ public sealed class GroupImagePreflightBudgetTests
     {
         var blend = new ImageGraphNode.Blend("blend", GraphReference.Input("a"), GraphReference.Input("b"), GraphBlendMode.SourceOver, Bounds());
         using var graph = Compile(Definition([blend], GraphReference.Node("blend"), [Input("a"), Input("b")]),
-            GraphExecutionBudget.Default with { MaximumSurfaces = 2, MaximumBytes = 2048 });
+            GraphExecutionBudget.Default with { MaximumSurfaces = 2, MaximumBytes = 4096 });
         Check(graph);
         var error = Assert.Throws<ImageGraphException>(() => Check(graph, recipe: id => id == "a" ? Recipe : Recipe with { IncludeRuby = false }));
         Assert.Equal("GraphSurfaceBudgetExceeded", error.Code);
@@ -61,7 +61,7 @@ public sealed class GroupImagePreflightBudgetTests
     {
         var blend = new ImageGraphNode.Blend("blend", GraphReference.Input("target"), GraphReference.Input("background"), GraphBlendMode.SourceOver, Bounds());
         using var graph = Compile(Definition([blend], GraphReference.Node("blend"), [Input(), Input("background", GraphInputSource.BackgroundColor, GraphBackgroundRequirement.OpaqueCanvas)], bypass: GraphReference.Input("target")),
-            GraphExecutionBudget.Default with { MaximumSurfaces = 1, MaximumBytes = 1024 });
+            GraphExecutionBudget.Default with { MaximumSurfaces = 1, MaximumBytes = 2048 });
         Check(graph, Frame(true));
         Assert.Equal("GraphSurfaceBudgetExceeded", Assert.Throws<ImageGraphException>(() => Check(graph, Frame(false))).Code);
     }

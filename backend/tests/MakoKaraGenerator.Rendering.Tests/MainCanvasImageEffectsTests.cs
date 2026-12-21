@@ -66,7 +66,8 @@ public sealed class MainCanvasImageEffectsTests : MainCanvasImageEffectsTestBase
         // 独立样式 writer 给该元素降一半亮度，再由单个整行图降一半：应和子图→父图一致。
         var source = request.PreparedFrame!;
         var baseline = StaticStyleProjection.SourceStyles(request.Project)[token.Target.TokenId];
-        Fx.MaterialValue Color(RgbaColor c) => Fx.MaterialValue.Solid(new(c.Red / 510d, c.Green / 510d, c.Blue / 510d, c.Alpha / 255d));
+        static double HalfLight(byte value) => SkiaTestReadback.Encode(SkiaTestReadback.Decode(value / 255d) * .5);
+        Fx.MaterialValue Color(RgbaColor c) => Fx.MaterialValue.Solid(new(HalfLight(c.Red), HalfLight(c.Green), HalfLight(c.Blue), c.Alpha / 255d));
         var styled = new PreparedRenderFrame(request.Project, request.TimeUs, source.OutputMode, source.Target, source.Scene, [],
             [new(token.Target, TestStyle.Update(Color(baseline.UnsungColor), Color(baseline.SungColor)))]);
         using var expected = renderer.Render(request with { PreparedFrame = styled.WithImageEffects([Bind("only-line", line, "last")]) });
@@ -214,9 +215,9 @@ public sealed class MainCanvasImageEffectsTests : MainCanvasImageEffectsTestBase
             new Dictionary<string, SkiaGraphInput> { ["color"] = new(fill.Surface, GraphInputSource.TargetColor) });
         using var srgb = SKColorSpace.CreateSrgb(); var info = new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul, srgb);
         using var background = new SKBitmap(info); System.Runtime.InteropServices.Marshal.Copy(below.Pixels.ToArray(), 0, background.GetPixels(), below.Pixels.Length);
-        using var surface = SKSurface.Create(info);
+        using var surface = SKSurface.Create(SkiaColorSpaces.LinearColor(info.Width, info.Height));
         surface.Canvas.ClipRect(new(0, 0, 640, 360)); surface.Canvas.Clear(SKColors.Transparent); surface.Canvas.DrawBitmap(background, 0, 0);
-        using var opacity = new SKPaint { Color = SKColors.White.WithAlpha(fill.OpacityByte) }; surface.Canvas.SaveLayer(opacity);
+        using var opacity = new SKPaint { Color = SKColors.White.WithAlpha(fill.OpacityByte) }; surface.Canvas.SaveLinearLayer(opacity);
         surface.Canvas.DrawImage(stroke.Surface.Image, 0, 0); surface.Canvas.DrawImage(shadow.Surface.Image, 0, 0); surface.Canvas.DrawImage(result.Output.Image, 0, 0);
         surface.Canvas.Restore(); using var image = surface.Snapshot();
         Close(Pixels(image), actual.Pixels.ToArray());

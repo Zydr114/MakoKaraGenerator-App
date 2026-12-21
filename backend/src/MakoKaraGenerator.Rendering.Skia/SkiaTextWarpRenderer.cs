@@ -74,9 +74,9 @@ internal sealed class SkiaTextWarpRenderer
             if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0 || width > surfaceBudget.Limits.MaximumPixelDimension
                 || height > surfaceBudget.Limits.MaximumPixelDimension)
                 throw new PreparedFrameException("WarpSurfaceBudgetExceeded", "文字网格源表面尺寸超过固定上限。");
-            long bytes = checked((long)width * (long)height * 4);
+            long bytes = checked((long)width * (long)height * 8);
             using var reservation = budget.Reserve(1, bytes, "WarpTextSource");
-            using var surface = device.CreateSurface(new SKImageInfo((int)width, (int)height, SKColorType.Bgra8888, SKAlphaType.Premul));
+            using var surface = device.CreateSurface(SkiaColorSpaces.LinearColor((int)width, (int)height));
             request.CancellationToken.ThrowIfCancellationRequested();
             surface.Canvas.ClipRect(new(0, 0, (float)width, (float)height));
             surface.Canvas.Clear(SKColors.Transparent);

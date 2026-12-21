@@ -137,7 +137,7 @@ public sealed class BoundSceneImageEffectTests
         return CompiledImageGraph.Compile(ImageGraphCompiler.Compile(definition, [new EffectParameterConstraint.Number("amount", 0, 1)], [new("image", program)], budget));
     }
     private static SceneImageGraphProgram Program(CompiledImageGraph graph) => new(Resources.GetGraph("image"), graph, new(true, true, true, true, SceneCaptureRegion.FillAndStroke), new(0, 0, 640, 360));
-    private static byte[] Bytes(SkiaGraphSurface surface) { using var bitmap = SKBitmap.FromImage(surface.Image); return bitmap.Bytes; }
+    private static byte[] Bytes(SkiaGraphSurface surface) => SkiaTestReadback.Pixels(surface.Image);
 
     [Fact]
     public async Task 包内同来源不同配方实际捕获注音差分且不会错误别名复用()
@@ -211,7 +211,7 @@ public sealed class BoundSceneImageEffectTests
             [new ImageGraphNode.Blend("blend", GraphReference.Input("a"), GraphReference.Input("b"), GraphBlendMode.SourceOver,
                 new(new GraphExpansion.Literal(0), 0, 0, GraphEdgeMode.Transparent))], GraphReference.Node("blend"), GraphCoordinateSpace.Canvas, 0,
             GraphAnchorMode.ColorOnly, GraphCompositeMode.SourceOver, bypassInput: GraphReference.Input("target"));
-        using var graph = CompiledImageGraph.Compile(ImageGraphCompiler.Compile(definition, [], [], new() { MaximumSurfaces = 2, MaximumBytes = 640 * 360 * 4 * 2 }));
+        using var graph = CompiledImageGraph.Compile(ImageGraphCompiler.Compile(definition, [], [], new() { MaximumSurfaces = 2, MaximumBytes = 640 * 360 * 8 * 2 }));
         using var result = pipeline.ExecuteSceneImageEffect(request, Assert.Single(prepared.ImageEffects), Program(graph), new Dictionary<string, SkiaGraphInput>(), null);
         Assert.Equal(1, resolver.Calls); Assert.Equal(request.TimeUs, resolver.Time); Assert.Equal(2, result.GraphResult.PeakSurfaces);
         using var image = SKBitmap.FromImage(result.GraphResult.Output.Image); Assert.Equal(SKColors.Red, image.GetPixel(320, 180));
@@ -291,10 +291,10 @@ public sealed class BoundSceneImageEffectTests
              new("b", GraphInputSource.TargetColor, ShaderSurfaceKind.Color, true, GraphBackgroundRequirement.None, GraphCoordinateSpace.Canvas)], [],
             [new ImageGraphNode.Blend("blend", GraphReference.Input("a"), GraphReference.Input("b"), GraphBlendMode.SourceOver, bounds)],
             GraphReference.Node("blend"), GraphCoordinateSpace.Canvas, 0, GraphAnchorMode.ColorOnly, GraphCompositeMode.SourceOver);
-        using var aliases = CompiledImageGraph.Compile(ImageGraphCompiler.Compile(definition, [], [], new() { MaximumSurfaces = 2, MaximumBytes = 640 * 360 * 4 * 2 }));
+        using var aliases = CompiledImageGraph.Compile(ImageGraphCompiler.Compile(definition, [], [], new() { MaximumSurfaces = 2, MaximumBytes = 640 * 360 * 8 * 2 }));
         using var valid = renderer.ExecuteSceneImageEffect(request, binding, Program(aliases), new Dictionary<string, SkiaGraphInput>(), null);
         Assert.Equal(2, valid.GraphResult.PeakSurfaces);
-        Assert.Equal(640 * 360 * 4 * 2, valid.GraphResult.PeakBytes);
+        Assert.Equal(640 * 360 * 8 * 2, valid.GraphResult.PeakBytes);
         Assert.Contains(Bytes(valid.GraphResult.Output), value => value != 0);
         Assert.Equal("CaptureInputOverrideForbidden", Assert.Throws<EffectFailureException>(() => renderer.ExecuteSceneImageEffect(request, binding, Program(aliases),
             new Dictionary<string, SkiaGraphInput> { ["a"] = new(valid.GraphResult.Output, GraphInputSource.TargetColor) }, null)).Code);

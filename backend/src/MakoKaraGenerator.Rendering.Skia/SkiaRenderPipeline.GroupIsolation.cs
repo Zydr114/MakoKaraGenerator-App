@@ -98,13 +98,13 @@ public sealed partial class SkiaRenderPipeline
     private SkiaGraphSurface RenderGroupChildren(RenderRequest request, ImageObjectState state, SkiaGraphSurface below, Action<SKSurface> draw)
     {
         var target = request.ResolveTarget(); var composition = request.Project.Composition;
-        long bytes = checked((long)target.PixelWidth * target.PixelHeight * 4);
+        long bytes = checked((long)target.PixelWidth * target.PixelHeight * 8);
         if (target.PixelWidth > state.Budget.MaximumPixelDimension || target.PixelHeight > state.Budget.MaximumPixelDimension || bytes > state.Budget.MaximumBytes)
             throw new PreparedFrameException("CaptureBudgetExceeded", "实际组隔离尺寸超过明确预算，不缩图。");
         ImageSurfaceReservation? reservation = state.Resources.Reserve(1, bytes, "SceneGroupChildren");
         try
         {
-            using var surface = _device.CreateSurface(new SKImageInfo(target.PixelWidth, target.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul, SkiaColorSpaces.Srgb));
+            using var surface = _device.CreateSurface(SkiaColorSpaces.LinearColor(target.PixelWidth, target.PixelHeight));
             surface.Canvas.ClipRect(new(0, 0, target.PixelWidth, target.PixelHeight)); surface.Canvas.Clear(SKColors.Transparent);
             surface.Canvas.Scale((float)target.ScaleXOf(composition), (float)target.ScaleYOf(composition));
             DrawGraphSurface(surface.Canvas, below, SKBlendMode.Src);

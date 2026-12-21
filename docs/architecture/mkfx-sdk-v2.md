@@ -104,6 +104,29 @@
 
 有活动背景依赖的图在透明输出中走原图旁路，材质用声明的 fallback，即使该背景输入为 optional 也一样。不透明输出缺少必需背景媒体时同样旁路或回退，可选背景媒体可用工程底色。判断依赖时要考虑实际枚举选择。验证应同时检查预乘颜色、覆盖、合成顺序和诊断。
 
+<a id="glow-boundaries"></a>
+
+### 5.1 辉光为何在入场末尾跳变
+
+补测基线为 App `5eb7baca` 和 [OfficialMkfxSamples @ f11e824 的「折光记忆」](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples/tree/f11e8247c13911fce39b480d2c0f631e6e2707ae/packages/PossibleWorldTransition/package)（`makokara.official.possible-world-transition`）。同一镜头能分离出两种原因。先查准备帧里谁提供辉光，再查哪些轮廓一起接受模糊。
+
+**样式覆盖**　[控制器](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples/blob/f11e8247c13911fce39b480d2c0f631e6e2707ae/packages/PossibleWorldTransition/package/src/PossibleWorldTransition.cs#L215-L318) 在词元入场进度 `u < 0.96` 时调用 `SetGlow(WithRuby, Both, ...)`。[TextOutput](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextOutput.cs) 展开两态，[宿主](../../backend/src/MakoKaraGenerator.Scripting/Execution/FrameEffectHost.Pure.cs) 生成写入，[StyleUpdate.Then / Apply](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/StyleUpdate.cs) 对每态的单一辉光字段做后写覆盖。即使包内强度趋近零，基础辉光也不会逐渐显现。停写的那一帧才重新露出原值。退场则在 `rawU > 0` 的第一档写入强度为零的辉光。显式清空、零强度覆盖、未写是三个不同操作。
+
+**分批改变蒙版**　`5eb7baca` 在[变化字族](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaRenderPipeline.FamilyTransforms.cs)和[字簇分区](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaRenderPipeline.TextPartitions.cs)中保留阅读序并按部件绘制，防止邻字阴影压住填充，见[层序测试](../../backend/tests/MakoKaraGenerator.Rendering.Tests/TransformZOrderRenderingTests.cs)。但[整行入口](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaRenderPipeline.cs)可以一次传入整个轮廓，分区路径则可能按连续区间、词元或字簇多次调用 [DrawLineGlow](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaOverlayRenderer.Glow.cs)。每次都单独扩张、模糊、扣除内部，再将结果叠到画布。两字光晕相交时，这与先合并轮廓再处理一次的结果不同。仅保持 Z 序或剔除精确恒等矩阵都不能保证连续。
+
+**复测方法**　Linux x64、.NET SDK 10.0.116、Skia CPU、640 × 360 透明帧、30 fps，直接按微秒求值。默认工程布局，行 `MM` 显示于 [0, 4 s)，单词元演唱于 [1, 3 s)，双词元在 2 s 处分开。DejaVu Sans 110 px，白色两态、无描边阴影，基础辉光为不透明蓝色、模糊 14 px、扩张 6 px，另测关闭辉光。使用原包默认参数和种子 31，单词元及居中双词元均无延迟、无压缩。
+
+通过 `CompiledProjectEffects.CompileAsync`（含 SVG 校验）与 `PrepareAsync` 读取样式、变换、图绑定。使用[测试辅助方法 Parent](../../backend/tests/MakoKaraGenerator.Rendering.Tests/BaseMaterialPackageFixture.cs) 去掉晚期装饰，按行捕获全画布 `SceneColorPart.BaseGlow`。下表为该部件的 8 位 Alpha 绝对差，未计入后续折光、粒子和背景。读数用于定位原因，不能作为跨设备容差。
+
+| 相邻采样时刻（µs） | 观测 | 最大差 / 差值大于 2 的像素数 |
+| --- | --- | --- |
+| 406824 → 406825 | 单词元折光图绑定从 1 变 0，辉光仍为同一档。图条件为 `(1−u)³ > 0.015` | 只检查绑定，未测图的像素差 |
+| 518399 → 518400 | 单词元停止写辉光。包内第 31/32 档不透明度约 0.0682，下一微秒恢复基础蓝光，图已撤销，变换仍在 | 224 / 27798。关闭基础辉光后为 14 / 4212 |
+| 539997 → 539998 | 双词元的变换记录从 2 变 0，样式与图写入均为空，分批回到整行 | 35 / 4558。单词元为 0 / 0 |
+| 3999999 → 4000000 → 4000001 | 单词元进入副本时保持原值，随后写入零强度辉光，同时开始绑定退场图 | 前一步 0 / 0，后一步 226 / 27799 |
+
+**无包对照**　在 500000 µs 直接构造空准备帧，仅用 `WithTextPartitions` 给单词元首字簇加恒等矩阵或水平平移 0.00001 px。两种输入相对无变换的辉光部件差异均为 35 / 4558，透明整帧差异均为 35 / 2900，关闭基础辉光后均归零。脚本归并会剔除精确恒等矩阵，此处直接注入用于隔离后端，微小非零变换和双词元实包覆盖正常可达路径。表中的 539998 µs 取决于本例浮点运算，不能写成动画结束规则。
+
 ## 6. 音频与媒体固定输入
 
 | 路径 | 已提供的能力 | 使用限制 |

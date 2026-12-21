@@ -128,12 +128,39 @@ public sealed class V2GraphControllerPackageTests
         Assert.Equal("GraphOutputBudgetExceeded", failure.Code); Assert.Equal("ComposeOutputs", failure.Stage); Assert.Equal("last", failure.InstanceId.Value);
     }
 
-    private static EffectPackageContents Package()
+    [Fact]
+    public async Task 同图重复追加的句柄跨实例独立且零权重不参与绘制()
+    {
+        var package = Package(weighted: true);
+        var snapshot = Snapshot(package, [Instance(package, "first"), Instance(package, "last")]);
+        var compiled = await Compile(snapshot);
+        await using var session = await Factory(snapshot, compiled).CreateAsync(snapshot);
+        var frame = await Prepare(session, snapshot);
+        Assert.Equal(["first", "first", "last", "last"], frame.ImageEffects.Select(item => item.InstanceId.Value));
+        Assert.Equal([1, 3, 1, 3], frame.ImageEffects.Select(item => item.Binding.Stage));
+        Assert.Equal([.5, 1, .5, 1], frame.ImageEffects.Select(item => item.Binding.Weight));
+        using var native = CompiledPackageGraphExports.Compile(compiled.Packages[0].Definition);
+        var pixels = Pixels(snapshot, frame, native);
+        Assert.Contains(pixels, value => value != 0);
+        Assert.Equal(pixels, Pixels(snapshot, await Prepare(session, snapshot), native));
+    }
+
+    private static EffectPackageContents Package(bool weighted = false)
     {
         static object Output(string id, string target) => new { id, kind = "ImageGraph", target, requires = Array.Empty<string>(), dependsOn = Array.Empty<string>() };
         object[] targets = [Output("family", "tokenFamily"), Output("line", "line"), Output("mark", "textMark")];
         var files = new Dictionary<string, (string Role, byte[] Bytes)>(StringComparer.Ordinal);
-        files.Add("src/GraphEffect.cs", ("csharp", Encoding.UTF8.GetBytes(Controller)));
+        files.Add("src/GraphEffect.cs", ("csharp", Encoding.UTF8.GetBytes(weighted ? Controller.Replace(
+            "try { for (int i = 0; i < (int)d.Writes; i++) output.BindGraph(target, binding); }",
+            """
+            try
+            {
+                var first = output.AppendGraph(target, binding);
+                output.AppendGraph(target, binding, 0);
+                output.AppendGraph(target, binding);
+                output.SetGraphWeight(first, .5);
+            }
+            """, StringComparison.Ordinal) : Controller)));
         files.Add("shaders/copy.sksl", ("shader", Encoding.UTF8.GetBytes("uniform shader original; uniform float amount; half4 main(float2 p) { return original.eval(p)*amount; }")));
         files.Add("shaders/copy.program.json", ("shaderProgram", JsonSerializer.SerializeToUtf8Bytes(new { programVersion = 1, source = "shaders/copy.sksl", profile = ShaderProgramDefinition.RasterProfile,
             uniforms = new[] { new { name = "amount", type = "float" } }, children = new[] { new { name = "original", type = "color" } } })));
@@ -153,8 +180,8 @@ public sealed class V2GraphControllerPackageTests
         files.Add("graphs/a.graph.json", ("graph", JsonSerializer.SerializeToUtf8Bytes(Graph()))); files.Add("graphs/b.graph.json", ("graph", JsonSerializer.SerializeToUtf8Bytes(Graph())));
         var parameters = new[] { ("target", 0d, 0d, 2d), ("writes", 1d, 0d, 257d), ("bad", 0d, 0d, 5d), ("clear", 0d, 0d, 1d), ("value", .5d, 0d, 1d),
             ("vary", 0d, 0d, 1d), ("catchFailure", 0d, 0d, 1d), ("amount", 1d, 0d, 1d) };
-        byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new { packageVersion = 3, packageId = "makokara.m09.graph-controller", name = "M09 graph controller", version = "2.0.0", sdkVersion = "2.0.0",
-            shaderProfile = "skia-ganesh-3.119.4-v2", requires = ImageGraphRequires, lineExit = new { durationUs = 0 }, emitters = Array.Empty<object>(),
+        byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new { packageVersion = 3, packageId = "makokara.m09.graph-controller", name = "M09 graph controller", version = "2.0.0", sdkVersion = weighted ? "2.1.0" : "2.0.0",
+            shaderProfile = "skia-ganesh-3.119.4-v2", requires = weighted ? [.. ImageGraphRequires, "image.graph.weight"] : ImageGraphRequires, lineExit = new { durationUs = 0 }, emitters = Array.Empty<object>(),
             files = files.Select(pair => new { path = pair.Key, role = pair.Value.Role, sha256 = Convert.ToHexStringLower(SHA256.HashData(pair.Value.Bytes)) }),
             parameters = parameters.Select(value => new { id = value.Item1, type = "number", label = value.Item1, @default = value.Item2, min = value.Item3, max = value.Item4 }),
             exports = new object[] { new { id = "controller", kind = "controller", name = "typed controller", entryType = "GraphEffect", parameters = ControllerParameters, bindingKinds = ProjectBindings, outputs = targets },

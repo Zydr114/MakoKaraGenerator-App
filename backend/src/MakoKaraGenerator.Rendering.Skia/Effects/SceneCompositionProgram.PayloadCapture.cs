@@ -35,7 +35,7 @@ internal sealed partial class SceneCompositionProgram
                 for (int i = 1; i < masks.Length; i++)
                 {
                     var shape = Aligned(PayloadUnion(accumulated.Descriptor.Bounds, masks[i].Descriptor.Bounds), context);
-                    CheckBudget(inputs.Length + (union is null ? 1 : 2), checked(inputBytes + (union is null ? 0 : Bytes(union)) + SizeBytes(shape, context)));
+                    CheckBudget(inputs.Length + (union is null ? 1 : 2), checked(inputBytes + (union is null ? 0 : Bytes(union)) + SizeBytes(shape, context, ShaderSurfaceKind.Coverage)));
                     using var left = InputShader(accumulated, GraphEdgeMode.Transparent); using var right = InputShader(masks[i], GraphEdgeMode.Transparent);
                     using var shader = _coverageUnion.CreateShader(UniformValues.Empty, new Dictionary<string, RuntimeShaderInput>
                         { ["a"] = new(left, ShaderSurfaceKind.Coverage), ["b"] = new(right, ShaderSurfaceKind.Coverage) }, cancellationToken);
@@ -44,12 +44,13 @@ internal sealed partial class SceneCompositionProgram
                 }
                 int count = inputs.Length + (union is null ? 0 : 1) + (zero is null ? 0 : 1);
                 long bytes = checked(inputBytes + (union is null ? 0 : Bytes(union)) + (zero is null ? 0 : Bytes(zero)));
-                CheckBudget(count + 2, checked(bytes + SizeBytes(bounds, context) * 2));
-                resources.CheckAdditional(2, checked(SizeBytes(bounds, context) * 2), "CaptureCompositionPayload");
+                long pairBytes = checked(SizeBytes(bounds, context) + SizeBytes(bounds, context, ShaderSurfaceKind.Coverage));
+                CheckBudget(count + 2, checked(bytes + pairBytes));
+                resources.CheckAdditional(2, pairBytes, "CaptureCompositionPayload");
                 using var foreground = InputShader(last.Output, GraphEdgeMode.Transparent);
                 color = Raster(bounds, context, ShaderSurfaceKind.Color, canvas => Draw(canvas, bounds, foreground, opacity: opacity), resources, cancellationToken);
                 using var coverage = InputShader(accumulated, GraphEdgeMode.Transparent);
-                using var extraction = _payloadPrograms.Extract.CreateShader(new([new("sourceOver", UniformValue.Int(!includeFinalAlpha || IsReplacement(last) ? 0 : 1)), new("opacity", UniformValue.Float(opacity))]),
+                using var extraction = _payloadPrograms.Extract.CreateShader(new([new("sourceOver", UniformValue.Int(includeFinalAlpha ? 1 : 0)), new("opacity", UniformValue.Float(opacity))]),
                     new Dictionary<string, RuntimeShaderInput> { ["color"] = new(foreground, ShaderSurfaceKind.Color), ["coverage"] = new(coverage, ShaderSurfaceKind.Coverage) }, cancellationToken);
                 erasure = Raster(bounds, context, ShaderSurfaceKind.Coverage, canvas => Draw(canvas, bounds, extraction), resources, cancellationToken);
                 var payload = new ImageCompositionPayload(color, erasure, context, AcquireDeviceLease()); color = null; erasure = null; return payload;

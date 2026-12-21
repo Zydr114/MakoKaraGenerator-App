@@ -13,10 +13,13 @@ internal sealed partial class SceneCompositionProgram
         resources.ChargeScenePass(cancellationToken);
         using var performance = PerformanceTelemetry.Measure(PerformancePhase.Raster);
         int width = checked((int)Math.Round(shape.Width * frame.DensityX)), height = checked((int)Math.Round(shape.Height * frame.DensityY));
-        ImageSurfaceReservation? reservation = resources.Reserve(1, checked((long)width * height * 4), "ImageGraphRaster");
+        int bytesPerPixel = kind == ShaderSurfaceKind.Color ? 8 : 4;
+        ImageSurfaceReservation? reservation = resources.Reserve(1, checked((long)width * height * bytesPerPixel), "ImageGraphRaster");
         try
         {
-            using var surface = _device.CreateSurface(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul, SkiaColorSpaces.Srgb));
+            using var surface = _device.CreateSurface(kind == ShaderSurfaceKind.Color
+                ? SkiaColorSpaces.LinearColor(width, height)
+                : new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
             var canvas = surface.Canvas; canvas.ClipRect(new(0, 0, width, height)); canvas.Clear(SKColors.Transparent);
             canvas.SetMatrix(Matrix(new(frame.DensityX, 0, 0, frame.DensityY, -shape.Left * frame.DensityX, -shape.Top * frame.DensityY)));
             cancellationToken.ThrowIfCancellationRequested(); draw(canvas); cancellationToken.ThrowIfCancellationRequested();
@@ -26,7 +29,7 @@ internal sealed partial class SceneCompositionProgram
             try
             {
                 bool check = _pixelChecks && kind == ShaderSurfaceKind.Color;
-                if (check) ValidateColorPixels(image, "output", cancellationToken);
+                if (check) GraphPixelValidation.Validate(image, _device, "host/scene-composition", "output", cancellationToken);
                 var result = SkiaGraphSurface.Own(image, new(shape, GraphCoordinateSpace.Canvas, SceneMatrix.Identity, frame.DensityX, frame.DensityY), kind, _device, reservation, AcquireDeviceLease());
                 if (check) result.MarkColorPixelsValidated(_device);
                 reservation = null; return result;
@@ -34,68 +37,6 @@ internal sealed partial class SceneCompositionProgram
             catch { image.Dispose(); throw; }
         }
         finally { reservation?.Dispose(); }
-    }
-    private void ValidateColorPixels(SKImage image, string field, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        using var buffer = ReadImagePixels(image, field, owned: true);
-        ValidatePremultiplied(buffer, image.Width, image.Height, field, cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
-    }
-
-    private void ValidateColorPixels(SkiaGraphSurface surface, string field, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (surface.HasValidatedColorPixels(_device)) return;
-        using var buffer = ReadImagePixels(surface, field);
-        ValidatePremultiplied(buffer, surface.Image.Width, surface.Image.Height, field, cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
-        surface.MarkColorPixelsValidated(_device);
-    }
-
-    private static void ValidatePremultiplied(ImagePixelReadbackLease buffer, int width, int height, string field, CancellationToken cancellationToken)
-    {
-        using var performance = PerformanceTelemetry.Measure(PerformancePhase.Validation);
-        int rowBytes = checked(width * 4);
-        if (buffer.Length < checked(rowBytes * height)) throw Error("GraphPixelsUnavailable", field, "图像读回缓冲长度不足。");
-        ReadOnlySpan<byte> bytes = buffer.Buffer.AsSpan(0, checked(rowBytes * height));
-        for (int y = 0; y < height; y++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            ReadOnlySpan<byte> row = bytes.Slice(checked(y * rowBytes), rowBytes);
-            for (int x = 0; x < row.Length; x += 4)
-                if (row[x] > row[x + 3] || row[x + 1] > row[x + 3] || row[x + 2] > row[x + 3])
-                    throw Error("GraphColorNotPremultiplied", field, "实际颜色像素的 RGB 超过 alpha；不静默修正 shader 或输入图像。");
-        }
-    }
-
-    private ImagePixelReadbackLease ReadImagePixels(SKImage image, string field, ISkiaRenderDevice? device = null, bool owned = false)
-    {
-        device ??= _device;
-        int rowBytes = checked(image.Width * 4);
-        var pixels = ImagePixelReadbackPool.Rent(checked(rowBytes * image.Height));
-        unsafe
-        {
-            try
-            {
-                fixed (byte* destination = pixels.Buffer)
-                {
-                    var info = new SKImageInfo(image.Width, image.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
-                    bool read = owned ? device.ReadOwnedImagePixels(image, info, (IntPtr)destination, rowBytes)
-                        : device.ReadPixels(image, info, (IntPtr)destination, rowBytes);
-                    if (!read)
-                        throw Error("GraphPixelsUnavailable", field, $"{device.Info.Backend} 图像无法 readback。");
-                }
-                return pixels;
-            }
-            catch { pixels.Dispose(); throw; }
-        }
-    }
-
-    private ImagePixelReadbackLease ReadImagePixels(SkiaGraphSurface surface, string field)
-    {
-        var device = surface.Device ?? _device;
-        return ReadImagePixels(surface.Image, field, device, surface.HasOwnedImageOn(device));
     }
     private static void Draw(SKCanvas canvas, GraphRect bounds, SKShader shader, SKBlendMode blend = SKBlendMode.Src, double opacity = 1, SKImageFilter? filter = null)
     {

@@ -17,8 +17,9 @@ public sealed record PreparedTransientGlow
     }
     /// <summary>固定一个已经准备好的辉光贡献。</summary>
     public PreparedTransientGlow(EffectInstanceId instanceId, string artifactHash, EffectPackageIdentity? packageIdentity,
-        TextTarget target, TextState state, GlowValue value, double weight, bool crossFade, string? slotId = null)
-        : this(instanceId, artifactHash, packageIdentity, new TextWrite.TransientGlow(target, state, value, weight, crossFade, slotId)) { }
+        TextTarget target, TextState state, GlowValue value, double weight, bool crossFade, string? slotId = null,
+        GlowScope scope = GlowScope.PerFamily)
+        : this(instanceId, artifactHash, packageIdentity, new TextWrite.TransientGlow(target, state, value, weight, crossFade, slotId, scope)) { }
     /// <summary>写入实例。</summary>
     public EffectInstanceId InstanceId { get; }
     /// <summary>编译产物身份。</summary>

@@ -65,12 +65,18 @@ public sealed class StyleWriterContractTests
     public void GlowSlot在Declare固定范围并拒绝外部槽与超限写入()
     {
         var frame = V2PackageTestHelper.CreateTextFrame();
-        var slot = frame.Source.GlowSlot("entrance", maxBlurPx: 8, maxSpreadPx: 3);
+        var slot = frame.Source.GlowSlot("entrance", maxBlurPx: 8, maxSpreadPx: 3, GlowScope.Shared);
+        Assert.Equal(GlowScope.PerFamily, frame.Source.GlowSlot("default", 8, 3).Scope);
+        Assert.Equal(GlowScope.PerCluster, frame.Source.GlowSlot("single", 8, 3, GlowScope.PerCluster).Scope);
+        Assert.Throws<ArgumentOutOfRangeException>(() => frame.Source.GlowSlot("invalid", 8, 3, (GlowScope)42));
+        frame.Source.CloseDeclarations();
+        Assert.Equal("InvalidOutputStage", Assert.Throws<EffectOutputException>(() => frame.Source.GlowSlot("late", 1, 1)).Code);
         var output = new TextOutput(in frame, [CapabilityNames.StyleGlowTransient], glowSlots: [slot]);
         var target = new TextTarget.Family(Target);
         output.Glow(target, TextState.Unsung, slot, new(new(1, .4, .1, 1), blurRadiusPx: 8, spreadPx: 3), .5);
         var write = Assert.IsType<TextWrite.TransientGlow>(Assert.Single(output.Complete().Writes));
         Assert.Equal(slot.Id, write.SlotId);
+        Assert.Equal(GlowScope.Shared, write.Scope);
 
         var tooLarge = new TextOutput(in frame, [CapabilityNames.StyleGlowTransient], glowSlots: [slot]);
         Assert.Equal("GlowSlotRangeExceeded", Assert.Throws<EffectOutputException>(() => tooLarge.Glow(target, TextState.Unsung,

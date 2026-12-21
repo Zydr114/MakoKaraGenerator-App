@@ -157,7 +157,7 @@ public sealed partial class TextOutput
             foreach (var each in States(state))
             {
                 ChargeTransientStyleWrite(8, 64 + 2L * slot.Id.Length);
-                _writes.Add(new TextWrite.TransientGlow(target, each, value, weight, crossFade: false, slot.Id));
+                _writes.Add(new TextWrite.TransientGlow(target, each, value, weight, crossFade: false, slot.Id, slot.Scope));
             }
         }
         catch (Exception error) { _transientStyleFailure ??= ExceptionDispatchInfo.Capture(error); throw; }

@@ -87,9 +87,13 @@ public sealed class DeclareContext
 
     /// <summary>在 Declare 内固定临时辉光槽。返回的槽可直接保存在自定义准备记录中。</summary>
     public GlowSlot GlowSlot(string id, double maxBlurPx, double maxSpreadPx)
+        => GlowSlot(id, maxBlurPx, maxSpreadPx, GlowScope.PerFamily);
+
+    /// <summary>在 Declare 内指定临时光的轮廓归属和外扩上限。</summary>
+    public GlowSlot GlowSlot(string id, double maxBlurPx, double maxSpreadPx, GlowScope scope)
     {
         if (_declarationsClosed) throw new EffectOutputException("InvalidOutputStage", "辉光槽只能在 Declare 中声明。");
-        var slot = new GlowSlot(InstanceId, id, maxBlurPx, maxSpreadPx);
+        var slot = new GlowSlot(InstanceId, id, maxBlurPx, maxSpreadPx, scope);
         if (DeclaredGlows.ContainsKey(id)) throw new EffectOutputException("InvalidGlowSlot", "辉光槽名称重复。");
         if (DeclaredGlows.Count >= GraphBindingBudget.MaximumWrites)
             throw new EffectOutputException("GraphOutputBudgetExceeded", "声明的辉光槽超过帧写入上限。");

@@ -114,8 +114,9 @@ public abstract partial record TextWrite
     /// <summary>实例独立临时辉光；调用顺序决定交叉淡化与叠加顺序。</summary>
     public sealed record TransientGlow : TextWrite
     {
-        internal TransientGlow(TextTarget target, TextState state, GlowValue value, double weight, bool crossFade, string? slotId = null) : base(target)
-        { State = state; Value = value; Weight = weight; CrossFade = crossFade; SlotId = slotId; }
+        internal TransientGlow(TextTarget target, TextState state, GlowValue value, double weight, bool crossFade,
+            string? slotId = null, GlowScope scope = GlowScope.PerFamily) : base(target)
+        { State = state; Value = value; Weight = weight; CrossFade = crossFade; SlotId = slotId; Scope = scope; }
         /// <summary>未唱或已唱；两态在写入时展开成各自记录。</summary>
         public TextState State { get; }
         /// <summary>独立辉光描述。</summary>
@@ -126,6 +127,8 @@ public abstract partial record TextWrite
         public bool CrossFade { get; }
         /// <summary>可选固定槽身份。</summary>
         public string? SlotId { get; }
+        /// <summary>用于聚合轮廓的固定作用域。</summary>
+        public GlowScope Scope { get; }
     }
     /// <summary>实例独立临时阴影；按写入顺序叠加。</summary>
     public sealed record TransientShadow : TextWrite

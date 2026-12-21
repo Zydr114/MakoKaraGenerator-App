@@ -76,7 +76,15 @@ public sealed partial class SkiaRenderPipeline
                     .SelectMany(layer => layer.Sources));
             var chosen = state.Layers.Where(layer => layer.Sources.Overlaps(selected)).ToArray();
             foreach (var layer in chosen) if (!layer.Sources.IsSubsetOf(selected)) throw PartialFusion();
-            var result = program.Graph.Execute(context, inputs, state.Resources, request.CancellationToken);
+            var result = program.Graph.ExecuteWeighted(context, inputs, state.Resources, binding.Binding.Weight, Original, request.CancellationToken);
+            SkiaGraphSurface Original()
+            {
+                if (captures.Count == 1 && captures.First().Key.Item1 == GraphInputSource.TargetColor)
+                    return captures.First().Value;
+                var combined = AssembleImageLayers(request, state, chosen, null);
+                temporary.Add(combined);
+                return combined;
+            }
             if (!result.Diagnostics.IsEmpty)
             {
                 diagnostics.AddRange(result.Diagnostics.Select(diagnostic => new RenderImageEffectDiagnostic(binding.InstanceId, binding.ArtifactHash,

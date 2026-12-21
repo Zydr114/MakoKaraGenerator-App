@@ -118,7 +118,17 @@ internal sealed class SkiaImageEffectsFactory(ISceneImageCapture capture, Action
                 }
                 inputs.Add(declaration.Id, new(surface, source));
             }
-            var result = program.Graph.Execute(context, inputs, resources, request.CancellationToken);
+            var result = program.Graph.ExecuteWeighted(context, inputs, resources, binding.Binding.Weight, Original, request.CancellationToken);
+            SkiaGraphSurface Original()
+            {
+                if (previousTarget is not null) return previousTarget;
+                var colors = reusedCaptures.Where(pair => pair.Key.Item1 == GraphInputSource.TargetColor).Select(pair => pair.Value).ToArray();
+                if (colors.Length == 1) return colors[0];
+                var source = capture.CaptureSceneTarget(request, target, new(true, true, true, false, SceneCaptureRegion.FillAndStroke),
+                    GraphInputSource.TargetColor, program.Bounds, program.Graph.Plan.Budget, resources);
+                captures.Add(source);
+                return source;
+            }
             transferred = true; return new(binding, result, [.. captures]);
             SkiaGraphSurface? Background(GraphInputSource kind)
             {

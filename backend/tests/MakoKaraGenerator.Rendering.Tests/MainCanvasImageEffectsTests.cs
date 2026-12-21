@@ -26,6 +26,29 @@ public sealed class MainCanvasImageEffectsTests : MainCanvasImageEffectsTestBase
         Assert.Empty(actual.ImageEffectDiagnostics); Assert.Equal(0, budget.Usage.ActiveSurfaces); Assert.Equal(0, budget.Usage.EstimatedBytes);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(.5)]
+    [InlineData(1)]
+    public void 同实例重复图逐级混合并在零权重时保留上游(double weight)
+    {
+        var request = Request(Snapshot());
+        var first = Bind("same", Line(request));
+        var second = first with { Binding = first.Binding with { Stage = 1, Weight = weight } };
+        using var graph = Tint("first");
+        using var reference = Tint("expected", $"half4(c.rgb*{(.5 - .25 * weight).ToString(System.Globalization.CultureInfo.InvariantCulture)},c.a)");
+        using var resources = new SceneImageEffectResources([new(Catalog.GetGraph("first"), graph, Whole, Bounds)]);
+        using var renderer = new SkiaRenderPipeline(null, null, null, resources);
+        using var actual = renderer.Render(Bindings(request, first, second));
+        Close(ExpectedParts(request, Whole, reference), actual.Pixels.ToArray());
+        if (weight == 0)
+        {
+            using var omitted = renderer.Render(Bindings(request, first));
+            Assert.Equal(omitted.Pixels.ToArray(), actual.Pixels.ToArray());
+        }
+        Assert.Throws<PreparedFrameException>(() => Bindings(request, first, first));
+    }
+
     [Fact]
     public void 两个整行图读取前图真实彩色结果并拒绝部分融合范围()
     {

@@ -87,7 +87,7 @@ public sealed partial class SkiaRenderPipeline
                 // Raw 材质区域与基础外观使用同一离屏字形路径，避免 GPU 对直接和 SaveLayer 字形采用不同栅格原点。
                 using var materialLayerReservation = capture.Layer("CaptureMaterialFallbackLayer");
                 capture.MarkDrawn(canvas);
-                int materialLayer = canvas.SaveLayer();
+                int materialLayer = canvas.SaveLinearLayer();
                 _geometry.LayoutEngine.DrawLine(canvas, shaped, options, originX, baselineY, SKColors.White, antialias,
                     drawUnitIndices: drawUnitIndices, unitShader: fill.UnitShader);
                 if (fill.UnitShader is null)
@@ -151,7 +151,7 @@ public sealed partial class SkiaRenderPipeline
             // 在独立图层画外扩轮廓，再用不透明字形遮罩减去内部。
             // 遮罩不读取填充透明度，因此透明填充也不会露出内半边描边。
             capture?.MarkDrawn(canvas);
-            int strokeLayer = canvas.SaveLayer();
+            int strokeLayer = canvas.SaveLinearLayer();
             for (int index = last; index >= first; index--)
             {
                 var spec = strokes[index]; var shading = shadings[index]!;
@@ -229,7 +229,7 @@ public sealed partial class SkiaRenderPipeline
             {
                 using var layerReservation = capture?.Layer("CaptureShadowLayer");
                 using var layerPaint = new SKPaint { ImageFilter = blur, Color = SKColors.White.WithAlpha(alphaByte) };
-                int layer = canvas.SaveLayer(layerPaint);
+                int layer = canvas.SaveLinearLayer(layerPaint);
                 canvas.Translate(shadowSpec.OffsetXPx, shadowSpec.OffsetYPx);
                 _geometry.LayoutEngine.DrawOutline(canvas, shaped, options, originX, baselineY, radius, join, SKColors.White, antialias,
                     drawUnitIndices, SKBlendMode.SrcOver, shader: shading.Shared, unitShader: shading.UnitShader);
@@ -255,7 +255,7 @@ public sealed partial class SkiaRenderPipeline
             using var layerReservation = capture?.Layer("CaptureShadowLayer");
             using var tint = SKColorFilter.CreateBlendMode(solidColor, SKBlendMode.SrcIn);
             using var layerPaint = new SKPaint { ImageFilter = blur, ColorFilter = tint };
-            int layer = canvas.SaveLayer(layerPaint);
+            int layer = canvas.SaveLinearLayer(layerPaint);
             canvas.Translate(shadowSpec.OffsetXPx, shadowSpec.OffsetYPx);
             _geometry.LayoutEngine.DrawOutline(canvas, shaped, options, originX, baselineY, radius, join, SKColors.White, antialias,
                 drawUnitIndices, SKBlendMode.SrcOver);

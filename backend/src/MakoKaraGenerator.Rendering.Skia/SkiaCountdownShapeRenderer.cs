@@ -149,14 +149,14 @@ public sealed partial class SkiaRenderPipeline
             SkiaSceneGeometry.ValidateGlow(glow);
             using var outerReservation = capture?.Layer("CaptureGlowExteriorLayer");
             capture?.MarkDrawn(canvas);
-            int exterior = canvas.SaveLayer();
+            int exterior = canvas.SaveLinearLayer();
             using var maskReservation = capture?.Layer("CaptureGlowMaskLayer");
             using var blur = glow.BlurRadiusPx > 0 ? SKImageFilter.CreateBlur(glow.BlurRadiusPx, glow.BlurRadiusPx) : null;
             if (glow.BlurRadiusPx > 0 && blur is null)
                 throw new PreparedFrameException("GlowFilterUnavailable", "无法创建外发光 Gaussian 滤镜，不能丢弃装饰。");
             using var tint = SKColorFilter.CreateBlendMode(ToSkColorWithOpacity(glow.Color, glow.Opacity * style.Opacity), SKBlendMode.SrcIn);
             using var glowLayerPaint = new SKPaint { ImageFilter = blur, ColorFilter = tint };
-            int maskLayer = canvas.SaveLayer(glowLayerPaint);
+            int maskLayer = canvas.SaveLinearLayer(glowLayerPaint);
             DrawOutlinePath(canvas, path, outlineReach + (glow.SpreadPx > 0 ? glow.SpreadPx : 0f),
                 glow.SpreadPx > 0 ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin), SKColors.White, antialias, SKBlendMode.SrcOver);
             canvas.RestoreToCount(maskLayer);
@@ -213,7 +213,7 @@ public sealed partial class SkiaRenderPipeline
                     {
                         using var layerReservation = capture?.Layer("CaptureShadowLayer");
                         using var layerPaint = new SKPaint { ImageFilter = blur, Color = SKColors.White.WithAlpha(alphaByte) };
-                        int layer = canvas.SaveLayer(layerPaint);
+                        int layer = canvas.SaveLinearLayer(layerPaint);
                         canvas.Translate(shadowSpec.OffsetXPx, shadowSpec.OffsetYPx);
                         DrawOutlinePath(canvas, path, radius, join, SKColors.White, antialias, SKBlendMode.SrcOver, shader: shader);
                         canvas.RestoreToCount(layer);
@@ -236,7 +236,7 @@ public sealed partial class SkiaRenderPipeline
                             using var layerReservation = capture?.Layer("CaptureShadowLayer");
                             using var tint = SKColorFilter.CreateBlendMode(solidColor, SKBlendMode.SrcIn);
                             using var layerPaint = new SKPaint { ImageFilter = blur, ColorFilter = tint };
-                            int layer = canvas.SaveLayer(layerPaint);
+                            int layer = canvas.SaveLinearLayer(layerPaint);
                             canvas.Translate(shadowSpec.OffsetXPx, shadowSpec.OffsetYPx);
                             DrawOutlinePath(canvas, path, radius, join, SKColors.White, antialias, SKBlendMode.SrcOver);
                             canvas.RestoreToCount(layer);
@@ -263,7 +263,7 @@ public sealed partial class SkiaRenderPipeline
             if (alpha < 255)
             {
                 using var layerPaint = new SKPaint { Color = SKColors.White.WithAlpha(alpha) };
-                canvas.SaveLayer(layerPaint);
+                canvas.SaveLinearLayer(layerPaint);
             }
             canvas.Translate(svgBox.Left, svgBox.Top);
             canvas.Scale(svgBox.Width, svgBox.Height);
@@ -285,7 +285,7 @@ public sealed partial class SkiaRenderPipeline
 
                 using var strokeReservation = capture?.Layer("CaptureStrokeLayer");
                 capture?.MarkDrawn(canvas);
-                int strokeLayer = canvas.SaveLayer();
+                int strokeLayer = canvas.SaveLinearLayer();
                 for (int i = last; i >= first; i--)
                 {
                     var stroke = strokes[i];

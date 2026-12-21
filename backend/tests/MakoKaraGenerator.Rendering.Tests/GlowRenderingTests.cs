@@ -127,7 +127,7 @@ public sealed class GlowRenderingTests
         for (int i = 0; i < ap.Length; i += 4) { Assert.Equal(0, ap[i]); Assert.Equal(0, bp[i + 2]); }
         Assert.True(Alpha(all) > Alpha(ap)); Assert.True(Alpha(bp) > 1000);
         // 各族分别捕获后按生产顺序 SrcOver，必须与整行最终辉光一致。
-        using var device = SkiaRenderDeviceFactory.Create(); using var surface = device.CreateSurface(new SkiaSharp.SKImageInfo(640, 360)); surface.Canvas.Clear(SkiaSharp.SKColors.Transparent);
+        using var device = SkiaRenderDeviceFactory.Create(); using var surface = device.CreateSurface(SkiaColorSpaces.LinearColor(640, 360)); surface.Canvas.Clear(SkiaSharp.SKColors.Transparent);
         foreach (var part in new[] { a, b }) { var image = part.Surface.ImageForDevice(device, out var raster); try { surface.Canvas.DrawImage(image, 0, 0); } finally { raster?.Dispose(); } }
         device.FlushAndSubmit(surface); using var combined = surface.Snapshot(); Close(all, SkiaTestReadback.Pixels(combined));
     }

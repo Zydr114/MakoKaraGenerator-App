@@ -293,13 +293,13 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
         canvas.ClipRegion(band);
         using (capture?.Layer("CaptureWipeBandLayer"))
         {
-            int layer = canvas.SaveLayer();
+            int layer = canvas.SaveLinearLayer();
             pass(false);
             Mask(SKBlendMode.DstOut);
             using (capture?.Layer("CaptureWipeSungLayer"))
             using (var plus = new SKPaint { BlendMode = SKBlendMode.Plus })
             {
-                int sungLayer = canvas.SaveLayer(plus);
+                int sungLayer = canvas.SaveLinearLayer(plus);
                 pass(true);
                 Mask(SKBlendMode.DstIn);
                 canvas.RestoreToCount(sungLayer);
@@ -322,7 +322,7 @@ internal sealed partial class SkiaWipeRenderer(Func<bool> usesVulkanClip)
         {
             using var reservation = capture?.Layer("CaptureWipeMaskLayer");
             using var layerPaint = new SKPaint { BlendMode = blendMode };
-            int maskLayer = canvas.SaveLayer(layerPaint);
+            int maskLayer = canvas.SaveLinearLayer(layerPaint);
             using (var solid = new SKPaint { Color = SKColors.White, IsAntialias = false })
                 canvas.DrawPath(wipe.Sung, solid);
             foreach (WipePiece piece in wipe.Pieces)

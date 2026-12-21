@@ -36,8 +36,8 @@ public sealed class TransformZOrderRenderingTests
         return (bgra[i + 2], bgra[i + 1], bgra[i], bgra[i + 3]);
     }
 
-    private static bool IsPureGreen((byte R, byte G, byte B, byte A) p) => p.A >= 240 && p.G >= 200 && p.R <= 30 && p.B <= 30;
-    private static bool IsPureBlue((byte R, byte G, byte B, byte A) p) => p.A >= 240 && p.B >= 200 && p.R <= 30 && p.G <= 30;
+    private static bool IsPureGreen((byte R, byte G, byte B, byte A) p) => p.A == 255 && p.G >= 200 && p.R <= 30 && p.B <= 30;
+    private static bool IsPureBlue((byte R, byte G, byte B, byte A) p) => p.A == 255 && p.B >= 200 && p.R <= 30 && p.G <= 30;
     private static bool IsMagenta((byte R, byte G, byte B, byte A) p) => p.A >= 200 && p.R >= 180 && p.B >= 180 && p.G <= 40;
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class TransformZOrderRenderingTests
         Assert.Equal(0, shadowCoveredFill);
 
         // 验证直绘结果与按 ColorPartOrder（BaseShadow → BaseStroke → BaseFill）合成一致（8 位预乘多层 SrcOver 结合律最多差 2）。
-        using var assembled = SKSurface.Create(new SKImageInfo(Width, Height, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using var assembled = SKSurface.Create(SkiaColorSpaces.LinearColor(Width, Height));
         assembled.Canvas.Clear(SKColors.Transparent);
         assembled.Canvas.DrawImage(shadowPart.Surface.Image, 0, 0);
         assembled.Canvas.DrawImage(strokePart.Surface.Image, 0, 0);
@@ -184,7 +184,7 @@ public sealed class TransformZOrderRenderingTests
         {
             var p0 = PixelAt(m0, x, y);
             var p1 = PixelAt(m1, x, y);
-            if (p0.A >= 240 && p1.A >= 240)
+            if (p0.A == 255 && p1.A == 255)
             {
                 fillOverlap++;
                 if (IsPureBlue(PixelAt(actual, x, y))) blueOnTop++;
@@ -238,7 +238,7 @@ public sealed class TransformZOrderRenderingTests
             int d = Math.Max(Math.Max(Math.Abs(p.R - t.R), Math.Abs(p.G - t.G)), Math.Max(Math.Abs(p.B - t.B), Math.Abs(p.A - t.A)));
             if (d > maxDiff) maxDiff = d;
             if (d > 80) largeDiffPixels++;
-            bool plainWasFillOrStroke = IsPureGreen(p) || (p.A >= 240 && p.R >= 240 && p.G >= 240 && p.B >= 240);
+            bool plainWasFillOrStroke = IsPureGreen(p) || (p.A == 255 && p.R >= 240 && p.G >= 240 && p.B >= 240);
             if (plainWasFillOrStroke && IsMagenta(t)) shadowJumpOnFillOrStroke++;
         }
 

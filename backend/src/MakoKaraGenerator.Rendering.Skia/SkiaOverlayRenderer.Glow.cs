@@ -29,14 +29,14 @@ internal sealed partial class SkiaOverlayRenderer
         ValidateGlow(glow);
         using var outerReservation = capture?.Layer("CaptureGlowExteriorLayer");
         capture?.MarkDrawn(canvas);
-        int exterior = canvas.SaveLayer();
+        int exterior = canvas.SaveLinearLayer();
         using var maskReservation = capture?.Layer("CaptureGlowMaskLayer");
         using var blur = glow.BlurRadiusPx > 0 ? SKImageFilter.CreateBlur(glow.BlurRadiusPx, glow.BlurRadiusPx) : null;
         if (glow.BlurRadiusPx > 0 && blur is null)
             throw new PreparedFrameException("GlowFilterUnavailable", "无法创建外发光 Gaussian 滤镜，不能丢弃装饰。");
         using var tint = SKColorFilter.CreateBlendMode(ToSkColorWithOpacity(glow.Color, glow.Opacity * style.Opacity), SKBlendMode.SrcIn);
         using var paint = new SKPaint { ImageFilter = blur, ColorFilter = tint };
-        int mask = canvas.SaveLayer(paint);
+        int mask = canvas.SaveLinearLayer(paint);
         DrawMask(true);
         canvas.RestoreToCount(mask);
         DrawMask(false);

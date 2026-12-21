@@ -14,6 +14,15 @@ internal static class SkiaTestReadback
     internal static byte Mix(byte from, byte to, double weight)
         => (byte)Math.Round(255 * Encode(Decode(from / 255d) * (1 - weight) + Decode(to / 255d) * weight));
 
+    internal static double MixPremultiplied(byte[] from, byte[] to, int offset, int channel, double w)
+    {
+        double a = from[offset + 3] * (1 - w) + to[offset + 3] * w;
+        if (channel == 3 || a == 0) return a;
+        double Linear(byte[] values) => values[offset + 3] == 0 ? 0
+            : values[offset + 3] * Decode((double)values[offset + channel] / values[offset + 3]);
+        return a * Encode((Linear(from) * (1 - w) + Linear(to) * w) / a);
+    }
+
     // 8-bit reference captures incur rounding before or after the transfer function.
     public static void AssertComposite(byte[] expected, byte[] actual, int tolerance)
     {

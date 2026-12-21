@@ -94,7 +94,7 @@ public sealed partial class SkiaRenderPipeline
         if (opacity >= .9999) return null;
         var reservation = capture?.Layer(reason);
         using var paint = new SKPaint { Color = SKColors.White.WithAlpha(ToOpacityByte((float)opacity)) };
-        canvas.SaveLayer(paint);
+        canvas.SaveLinearLayer(paint);
         return reservation;
     }
 
@@ -123,7 +123,7 @@ public sealed partial class SkiaRenderPipeline
             // Add the two complementary premultiplied colors before compositing the unit.
             // SrcOver between the masked passes would make an opaque unit translucent at the split.
             using var layer = capture?.Layer("CaptureLeadInWipeBlend");
-            int depth = canvas.SaveLayer();
+            int depth = canvas.SaveLinearLayer();
             try
             {
                 Masked(false, !ltr);
@@ -150,7 +150,7 @@ public sealed partial class SkiaRenderPipeline
                 return;
             }
             using var reservation = capture?.Layer("CaptureLeadInWipeLayer");
-            int layer = canvas.SaveLayer(blend);
+            int layer = canvas.SaveLinearLayer(blend);
             State(sung);
             using var shader = SKShader.CreateLinearGradient(new(split - feather / 2, 0), new(split + feather / 2, 0),
                 keepLeft ? [SKColors.White, SKColors.Transparent] : [SKColors.Transparent, SKColors.White], [0f, 1f], SKShaderTileMode.Clamp);

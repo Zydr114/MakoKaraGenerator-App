@@ -31,7 +31,8 @@ internal sealed partial class SkiaOverlayRenderer
         ImmutableArray<int> units = default, CapturePaint? capture = null, bool ruby = false, bool? state = null,
         ImmutableArray<PreparedTransientGlow> transientGlows = default, bool includeBaseGlow = true, float transientScale = 1)
     {
-        if (capture?.IncludesGlyph(ruby) == false || capture is { Part: not null, GlowOnly: false }
+        if (capture?.IncludesGlyph(ruby) == false || capture is { IsCoverage: true } or { Recipe.IncludeGlow: false }
+            or { MaterialFallback: not null } or { Part: not null, GlowOnly: false }
             || capture?.RequestedSungPass == true) return;
         bool transientDiffers = TransientGlowsDifferByState(transientGlows);
         bool differs = style.GlowDiffersByState || transientDiffers;

@@ -55,6 +55,32 @@ public sealed class SharedGlowTests
         Assert.Equal("b", Assert.Single(withdrawn.GetTransientGlows(token.BaseOnly)).InstanceId.Value);
     }
 
+    [Fact]
+    public void 叠加装饰只出现在对应颜色部件且覆盖蒙版保持原样()
+    {
+        using var renderer = new SkiaRenderPipeline();
+        var basis = Adjacent(renderer, false);
+        var frame = basis.PreparedFrame!;
+        var token = Assert.Single(frame.FinalGeometry).WithRuby;
+        var decorated = basis with { PreparedFrame = frame.WithTransientStyles(
+            [new(new("red"), "hash", null, token, TextState.Unsung, new(ColorRgba.White), .5, false)],
+            [new(new("shadow"), "hash", null, token, TextState.Unsung, new(ColorRgba.Black, 1, 0, 24, 3), .8)]) };
+        Assert.Equal(Part(renderer, basis, SceneColorPart.BaseFill), Part(renderer, decorated, SceneColorPart.BaseFill));
+        Assert.Contains(Part(renderer, decorated, SceneColorPart.BaseShadow), value => value != 0);
+        var target = new SceneCaptureTarget.Line(new(new("row"), token.BindingId));
+        foreach (var source in new[] { GraphInputSource.GlyphCoverage, GraphInputSource.TargetColor })
+        {
+            byte[] Capture(RenderRequest request)
+            {
+                using var layer = renderer.CaptureSceneTarget(request, target,
+                    new(true, true, false, false, SceneCaptureRegion.FillAndStroke, false),
+                    source, new(0, 0, 640, 360), GraphExecutionBudget.Default);
+                return SkiaTestReadback.Pixels(layer.Image);
+            }
+            Assert.Equal(Capture(basis), Capture(decorated));
+        }
+    }
+
     [Theory]
     [InlineData(false, 0)]
     [InlineData(false, .00001)]

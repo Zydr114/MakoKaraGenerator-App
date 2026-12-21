@@ -31,6 +31,13 @@ public sealed partial class SkiaRenderPipeline
         bool Matches(Fx.TokenId source, Fx.BindingId load) => load.Value == binding && (token is null || source.Value == token);
     }
 
+    private static bool HasBaseDecorations(PreparedRenderFrame? prepared, string binding, string token)
+    {
+        if (prepared is null || prepared.TransientGlows.IsEmpty && prepared.TransientShadows.IsEmpty) return false;
+        BaseTokenTarget target = new(new(token), new(binding));
+        return !prepared.GetTransientGlows(target).IsEmpty || !prepared.GetTransientShadows(target).IsEmpty;
+    }
+
     private static bool HasOnlyRubyPartitions(PreparedRenderFrame? prepared, string binding, string token)
     {
         if (prepared is null || prepared.BaseTransforms.Any(item => item.Target.BindingId.Value == binding && item.Target.TokenId.Value == token)

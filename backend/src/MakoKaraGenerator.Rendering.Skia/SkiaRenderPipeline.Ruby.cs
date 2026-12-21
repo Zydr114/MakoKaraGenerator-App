@@ -51,7 +51,9 @@ public sealed partial class SkiaRenderPipeline
         void DrawSegments(RubyLayout entry, LyricStyle style, bool glow)
         {
             float x = origin + entry.X, y = baseline + entry.Baseline;
-            bool edges = WipeEdges(style, capture);
+            bool transientState = glow ? SkiaOverlayRenderer.TransientGlowsDifferByState(transientGlows)
+                : capture?.Recipe.IncludeShadow != false && TransientShadowsDiffer(transientShadows);
+            bool edges = transientState || WipeEdges(style, capture);
 
             // Aggregate shaping is shared by all segments; only sung/unsung clips vary.
             for (int i = 0; i < entry.Segments.Length; i++)
@@ -77,7 +79,7 @@ public sealed partial class SkiaRenderPipeline
                     {
                         canvas.Save();
                         canvas.ClipRect(new(left, clip.Top, right, clip.Bottom), antialias: false);
-                        _wipe.DrawWiped(canvas, wipe, () => WipeStatesDiffer(style, capture), capture, Draw);
+                        _wipe.DrawWiped(canvas, wipe, () => transientState || WipeStatesDiffer(style, capture), capture, Draw);
                         canvas.Restore();
                     }
                     continue;

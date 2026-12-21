@@ -157,6 +157,7 @@ public sealed partial class SkiaRenderPipeline
                 && capture?.TokenId is null
                 && prepared?.BaseStyles.Any(item => item.Target.BindingId.Value == scene.BindingId
                     && item.Target.TokenId.Value == line.Tokens[i].Id) != true
+                && !HasBaseDecorations(prepared, scene.BindingId!, line.Tokens[i].Id)
                 && (HasOnlyRubyWarp(warpedFamilies?.GetValueOrDefault(line.Tokens[i].Id))
                     || warpedFamilies?.ContainsKey(line.Tokens[i].Id) != true
                         && HasOnlyRubyPartitions(prepared, scene.BindingId!, line.Tokens[i].Id)))
@@ -334,10 +335,12 @@ public sealed partial class SkiaRenderPipeline
             var scope = run.Token is { } index ? sample with { Tokens = [sample.Tokens.Single(item => item.Index == index)] } : sample;
             if (!sharedGlow) _overlays.DrawLineGlow(surface, shaped, options, origin, baseline, style, antialias, run.Units, paint,
                 transientGlows: run.TransientGlows);
-            using var wipe = BuildWipe(scope, shaped, origin, surface.LocalClipBounds, WipeEdges(style, paint),
+            bool transientState = paint?.Recipe.IncludeShadow != false && TransientShadowsDiffer(run.TransientShadows)
+                || paint?.GlowOnly == true && SkiaOverlayRenderer.TransientGlowsDifferByState(run.TransientGlows);
+            using var wipe = BuildWipe(scope, shaped, origin, surface.LocalClipBounds, transientState || WipeEdges(style, paint),
                 item => item.Index == run.Token ? style.Wipe.FeatherRatio : FeatherRatio(lineStyle, line, item),
                 options.FontSizePx, isolatedToken: run.Token is not null);
-            _wipe.DrawWiped(surface, wipe, () => WipeStatesDiffer(style, paint) || run.Token is null &&
+            _wipe.DrawWiped(surface, wipe, () => transientState || WipeStatesDiffer(style, paint) || run.Token is null &&
                 line.Tokens.Any(token => token.StyleOverride is { } overlay && WipeStatesDiffer(ResolveElementStyle(lineStyle, overlay), paint)),
                 paint, sung =>
                 {

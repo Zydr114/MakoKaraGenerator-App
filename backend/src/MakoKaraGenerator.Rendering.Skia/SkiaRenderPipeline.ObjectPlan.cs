@@ -321,7 +321,7 @@ public sealed partial class SkiaRenderPipeline
             if (request.PreparedFrame is { } prepared)
             {
                 bool HasShadow(TextState state) => prepared.TransientShadows.Any(item => item.Write.State == state
-                    && item.Write.Weight > 0 && BelongsToMember(item.Write.Target, member));
+                    && item.Write.Weight > 0 && item.Spec.IsEnabled && BelongsToMember(item.Write.Target, member, plan.ExcludedTokens));
                 known = (known.Both with { Shadow = !HasShadow(TextState.Unsung) && !HasShadow(TextState.Sung) && known.Both.Shadow },
                     known.Unsung with { Shadow = !HasShadow(TextState.Unsung) && known.Unsung.Shadow },
                     known.Sung with { Shadow = !HasShadow(TextState.Sung) && known.Sung.Shadow });
@@ -348,10 +348,12 @@ public sealed partial class SkiaRenderPipeline
         })] };
     }
 
-    private static bool BelongsToMember(TextTarget target, ImageEffectTarget member) => (target, member) switch
+    private static bool BelongsToMember(TextTarget target, ImageEffectTarget member, HashSet<string> excluded) => (target, member) switch
     {
         (TextTarget.Family family, ImageEffectTarget.Token token) => family.Value == token.Target,
         (TextTarget.Base basic, ImageEffectTarget.Token token) => basic.Value == new BaseTokenTarget(token.Target.TokenId, token.Target.BindingId),
+        (TextTarget.Family family, ImageEffectTarget.Line line) => family.Value.BindingId == line.Target.BindingId && !excluded.Contains(family.Value.TokenId.Value),
+        (TextTarget.Base basic, ImageEffectTarget.Line line) => basic.Value.BindingId == line.Target.BindingId && !excluded.Contains(basic.Value.TokenId.Value),
         (TextTarget.Mark mark, ImageEffectTarget.Mark expected) => mark.Value == expected.Target,
         _ => false,
     };

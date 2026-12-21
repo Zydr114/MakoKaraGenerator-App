@@ -206,6 +206,162 @@ public sealed class SharedGlowTests : MainCanvasImageEffectsTestBase
     }
 
     [Fact]
+    public void 全词元只捕获填充时保留整行共享辉光且无注音仍跳过注音辉光()
+    {
+        using var identity = Tint("identity", "c");
+        var recipe = new SceneCaptureRecipe(false, false, false, false, SceneCaptureRegion.Fill, IncludeGlow: false);
+        using var resources = new SceneImageEffectResources([Program("first", identity, recipe)]);
+        using var budget = new ImageSurfaceBudgetSession();
+        List<SkiaRenderPipeline.ObjectRenderPlan> plans = [];
+        using var renderer = new SkiaRenderPipeline(null, null, budget, resources) { ObjectPlanBuilt = plans.Add };
+        var request = Adjacent(renderer, true);
+        var a = new ImageEffectTarget.Token(request.PreparedFrame!.FinalGeometry[0].WithRuby);
+        var b = new ImageEffectTarget.Token(request.PreparedFrame.FinalGeometry[1].WithRuby);
+        using var whole = renderer.Render(request);
+        using var projected = renderer.Render(Bindings(request, Bind("effect-a", a), Bind("effect-b", b)));
+        SkiaTestReadback.AssertRasterDifference(whole.Pixels.ToArray(), projected.Pixels.ToArray(), 1, 64);
+        var plan = Assert.Single(plans);
+        var baseGlow = Assert.Single(plan.Parts, step => step.Member == plan.Target && step.Part == SceneColorPart.BaseGlow);
+        Assert.Equal(SkiaRenderPipeline.ObjectPartKind.Original, baseGlow.Kind);
+        Assert.NotNull(baseGlow.GlowExclusions);
+        Assert.Empty(baseGlow.GlowExclusions!);
+        var rubyGlow = Assert.Single(plan.Parts, step => step.Member == plan.Target && step.Part == SceneColorPart.RubyGlow);
+        Assert.Equal(SkiaRenderPipeline.ObjectPartKind.KnownEmpty, rubyGlow.Kind);
+        Assert.DoesNotContain(plan.Parts, step => step.Member is ImageEffectTarget.Token && step.Part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow);
+    }
+
+    [Fact]
+    public void 词元填充材质保留整行共享辉光()
+    {
+        var contents = V2RenderPackageHelper.UpgradeToV2(MixedEffectPackageFixture.MaterialContents(
+            fallback: new() { ["kind"] = "solid", ["color"] = "#FFFFFFFF" },
+            shaderSource: "uniform float amount; uniform shader original; half4 main(float2 p) { return original.eval(p); }"),
+            [CapabilityNames.StyleFill]);
+        var definition = EffectPackageDefinition.Read(contents);
+        using var native = CompiledPackageGraphExports.Compile(definition);
+        var handle = native.Resources.GetMaterial("ink");
+        var material = (MaterialValue.PackageMaterial)MaterialValue.PackageExport(handle,
+            new ParameterValues([new("amount", new ParameterValue.Number(1))]));
+        using var resources = new SceneImageEffectResources([], null, [native.CreateMaterialProgram(handle, Bounds)]);
+        using var budget = new ImageSurfaceBudgetSession();
+        List<SkiaRenderPipeline.ObjectRenderPlan> plans = [];
+        using var renderer = new SkiaRenderPipeline(null, null, budget, resources) { ObjectPlanBuilt = plans.Add };
+        var request = Adjacent(renderer, true);
+        var frame = request.PreparedFrame!;
+        var token = frame.FinalGeometry[0];
+        var owner = new PreparedMaterialOwner.Script(new("mat-owner"), "mat-hash");
+        var withMaterial = request with
+        {
+            PreparedFrame = frame.WithTextPartitions([], [new(token.BaseOnly, TestStyle.Update(material, material))], [],
+                [new(owner, token.BaseOnly, PreparedMaterialSlot.UnsungFill, material),
+                 new(owner, token.BaseOnly, PreparedMaterialSlot.SungFill, material)]),
+        };
+        using var whole = renderer.Render(request);
+        using var projected = renderer.Render(withMaterial);
+        SkiaTestReadback.AssertRasterDifference(whole.Pixels.ToArray(), projected.Pixels.ToArray(), 1, 64);
+        var plan = Assert.Single(plans);
+        var baseGlow = Assert.Single(plan.Parts, step => step.Member == plan.Target && step.Part == SceneColorPart.BaseGlow);
+        Assert.Equal(SkiaRenderPipeline.ObjectPartKind.Original, baseGlow.Kind);
+        Assert.NotNull(baseGlow.GlowExclusions);
+        Assert.Empty(baseGlow.GlowExclusions!);
+        Assert.DoesNotContain(plan.Parts, step => step.Member is ImageEffectTarget.Token && step.Part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void 词元图按IncludeRuby决定是否拆出注音辉光(bool includeRuby)
+    {
+        using var identity = Tint("identity", "c");
+        var recipe = new SceneCaptureRecipe(includeRuby, false, false, false, SceneCaptureRegion.Fill, IncludeGlow: true);
+        using var resources = new SceneImageEffectResources([Program("first", identity, recipe)]);
+        using var budget = new ImageSurfaceBudgetSession();
+        List<SkiaRenderPipeline.ObjectRenderPlan> plans = [];
+        using var renderer = new SkiaRenderPipeline(null, null, budget, resources) { ObjectPlanBuilt = plans.Add };
+        var basis = Adjacent(renderer, true);
+        var line = basis.Project.Lyrics.AllLines.Single() with
+        {
+            RubyAnnotations = [RubyAnnotation.Create("ra", "a", "x"), RubyAnnotation.Create("rb", "b", "y")],
+        };
+        var snapshot = basis.Project with { Lyrics = LyricsDocument.Create([line]) };
+        var scene = renderer.GetSceneFrame(snapshot, basis.TimeUs);
+        var request = basis with
+        {
+            Project = snapshot,
+            PreparedFrame = new(snapshot, basis.TimeUs, OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition), scene, [], []),
+        };
+        var token = new ImageEffectTarget.Token(request.PreparedFrame.FinalGeometry[0].WithRuby);
+        using var _ = renderer.Render(Bindings(request, Bind("effect", token)));
+        var plan = Assert.Single(plans);
+        var lineBaseGlow = Assert.Single(plan.Parts, step => step.Member == plan.Target && step.Part == SceneColorPart.BaseGlow);
+        var lineRubyGlow = Assert.Single(plan.Parts, step => step.Member == plan.Target && step.Part == SceneColorPart.RubyGlow);
+        Assert.NotNull(lineBaseGlow.GlowExclusions);
+        Assert.NotNull(lineRubyGlow.GlowExclusions);
+        Assert.Contains("a", lineBaseGlow.GlowExclusions!);
+        Assert.Equal(includeRuby, lineRubyGlow.GlowExclusions!.Contains("a"));
+        Assert.Contains(plan.Parts, step => step.Member == token && step.Part == SceneColorPart.BaseGlow);
+        Assert.Equal(includeRuby, plan.Parts.Any(step => step.Member == token && step.Part == SceneColorPart.RubyGlow));
+    }
+
+    [Fact]
+    public void 未连接输出的目标输入不影响无目标词元图替换辉光()
+    {
+        var shader = new ShaderProgramDefinition("clear.sksl", "half4 main(float2 p) { return half4(0); }",
+            ShaderProgramDefinition.RasterProfile, [], []);
+        var definition = new ImageGraphDefinition("clear-unused", ImageGraphDefinition.CurrentVersion,
+            [new("unused", GraphInputSource.TargetColor, ShaderSurfaceKind.Color, false, GraphBackgroundRequirement.None, GraphCoordinateSpace.Canvas)],
+            [], [new ImageGraphNode.RuntimeShader("out", "clear", ShaderSurfaceKind.Color, [], [],
+                new(new GraphExpansion.Literal(0), 0, 0, GraphEdgeMode.Transparent))],
+            GraphReference.Node("out"), GraphCoordinateSpace.Canvas, 0, GraphAnchorMode.ColorOnly, GraphCompositeMode.SourceOver);
+        using var clear = CompiledImageGraph.Compile(ImageGraphCompiler.Compile(definition, [], [new("clear", shader)]));
+        var unusedRecipe = new SceneCaptureRecipe(false, false, false, false, SceneCaptureRegion.Fill, IncludeGlow: false);
+        using var resources = new SceneImageEffectResources([Program("first", clear, unusedRecipe)]);
+        using var budget = new ImageSurfaceBudgetSession();
+        List<SkiaRenderPipeline.ObjectRenderPlan> plans = [];
+        using var renderer = new SkiaRenderPipeline(null, null, budget, resources) { ObjectPlanBuilt = plans.Add };
+        var request = Adjacent(renderer, false);
+        var token = new ImageEffectTarget.Token(Assert.Single(request.PreparedFrame!.FinalGeometry).WithRuby);
+        using var rendered = renderer.Render(Bindings(request, Bind("clear-owner", token)));
+        Assert.DoesNotContain(rendered.Pixels.ToArray(), value => value != 0);
+        var plan = Assert.Single(plans);
+        var lineBaseGlow = Assert.Single(plan.Parts, step => step.Member == plan.Target && step.Part == SceneColorPart.BaseGlow);
+        Assert.NotNull(lineBaseGlow.GlowExclusions);
+        Assert.Contains("a", lineBaseGlow.GlowExclusions!);
+        Assert.Equal(SkiaRenderPipeline.ObjectPartKind.KnownEmpty, lineBaseGlow.Kind);
+    }
+
+    [Fact]
+    public void 词元图选择参数缺失在规划辉光归属时归属到真实图实例()
+    {
+        var shader = new ShaderProgramDefinition("pass.sksl", "uniform shader color; half4 main(float2 p) { return color.eval(p); }",
+            ShaderProgramDefinition.RasterProfile, [], [new("color", ShaderSurfaceKind.Color)]);
+        var choiceInput = new GraphInputDefinition("color", GraphInputSource.TargetColor, ShaderSurfaceKind.Color, true,
+            GraphBackgroundRequirement.None, GraphCoordinateSpace.Canvas, choiceParameter: "mode",
+            choices: [KeyValuePair.Create("target", GraphInputSource.TargetColor)]);
+        var definition = new ImageGraphDefinition("choice-graph", ImageGraphDefinition.CurrentVersion,
+            [choiceInput], ["mode"], [new ImageGraphNode.RuntimeShader("out", "pass", ShaderSurfaceKind.Color, [],
+                [new("color", GraphReference.Input("color"))], new(new GraphExpansion.Literal(0), 0, 0, GraphEdgeMode.Transparent))],
+            GraphReference.Node("out"), GraphCoordinateSpace.Canvas, 0, GraphAnchorMode.ColorOnly, GraphCompositeMode.SourceOver);
+        using var choiceGraph = CompiledImageGraph.Compile(ImageGraphCompiler.Compile(definition,
+            [new EffectParameterConstraint.Choice("mode", ["target"])], [new("pass", shader)]));
+        using var identity = Tint("identity", "c");
+        using var resources = new SceneImageEffectResources([
+            Program("first", choiceGraph, Fill),
+            Program("last", identity, Fill),
+        ]);
+        using var budget = new ImageSurfaceBudgetSession();
+        using var renderer = new SkiaRenderPipeline(null, null, budget, resources);
+        var request = Adjacent(renderer, true);
+        var tokenA = new ImageEffectTarget.Token(request.PreparedFrame!.FinalGeometry[0].WithRuby);
+        var tokenB = new ImageEffectTarget.Token(request.PreparedFrame.FinalGeometry[1].WithRuby);
+        // 把合法绑定放在后面，确保 PlanObjectBase 结束时的 owner 不是故障图实例。
+        var error = Assert.Throws<EffectFailureException>(() => renderer.Render(Bindings(request,
+            Bind("bad-choice-owner", tokenA, "first"), Bind("good-owner", tokenB, "last"))));
+        Assert.Equal("bad-choice-owner", error.InstanceId.Value);
+        Assert.Equal("GraphParameterTypeMismatch", error.Code);
+    }
+
+    [Fact]
     public void 单独修改邻字填充不改变继承的行光轮廓()
     {
         using var renderer = new SkiaRenderPipeline();

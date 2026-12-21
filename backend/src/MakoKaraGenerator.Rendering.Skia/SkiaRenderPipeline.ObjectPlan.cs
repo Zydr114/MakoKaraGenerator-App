@@ -225,21 +225,29 @@ public sealed partial class SkiaRenderPipeline
     }
 
     /// <summary>列出部件层：每个成员按色彩部件顺序，有材质绑定的槽执行材质，其余原样捕获。</summary>
-    private static ObjectRenderPlan PlanObjectParts(RenderRequest request, ObjectRenderPlan plan, ObjectOwnerCell owner)
+    private ObjectRenderPlan PlanObjectParts(RenderRequest request, ObjectRenderPlan plan, ObjectOwnerCell owner)
     {
         var prepared = request.PreparedFrame!;
         var parts = ImmutableArray.CreateBuilder<ObjectPartStep>();
-        HashSet<string> baseGlow = [], rubyGlow = [];
+        HashSet<string> baseGlow = new(StringComparer.Ordinal), rubyGlow = new(StringComparer.Ordinal);
         if (plan.HasGlow)
+        {
+            var composition = request.Project.Composition;
+            var output = request.ResolveTarget();
+            double scaleX = output.ScaleXOf(composition), scaleY = output.ScaleYOf(composition);
             foreach (var step in plan.Graphs)
             {
                 if (step.Binding.Binding.Target is not ImageEffectTarget.Token token) continue;
+                owner.Value = new(step.Binding);
+                ImageGraphBindings.ValidateParameters(step.Program.Graph.Plan, step.Binding.Binding.Parameters);
+                var context = new ImageGraphFrameContext(request.TimeUs, composition.CanvasWidth, composition.CanvasHeight,
+                    step.TargetBounds, scaleX, scaleY, step.Binding.Binding.Parameters, request.TransparentBackground);
+                var declarations = step.Program.Graph.ActiveInputs(context, () => _backgroundFrames.BackgroundMediaAvailable(request));
                 string id = token.Target.TokenId.Value;
                 bool hasTarget = false;
-                foreach (var input in step.Program.Graph.Plan.Definition.Inputs)
+                foreach (var input in declarations)
                 {
-                    var source = input.ChoiceParameter is { } choice
-                        ? input.Choices[step.Binding.Binding.Parameters.GetEnum(choice)] : input.Source;
+                    var source = SelectedInputSource(input, step.Binding.Binding.Parameters);
                     if (!SceneCaptureChannels.IsSupported(source)) continue;
                     hasTarget = true;
                     if (source != GraphInputSource.TargetColor) continue;
@@ -251,6 +259,7 @@ public sealed partial class SkiaRenderPipeline
                 // 没有目标输入的图会替换绑定目标的全部部件。
                 if (!hasTarget) { baseGlow.Add(id); rubyGlow.Add(id); }
             }
+        }
         AddParts(plan.Target, 0);
         for (int i = 0; i < plan.TokenTargets.Length; i++) AddParts(plan.TokenTargets[i], i + 1);
         return plan with { Parts = parts.ToImmutable() };
@@ -341,11 +350,11 @@ public sealed partial class SkiaRenderPipeline
     /// </summary>
     private static ObjectRenderPlan MarkKnownEmptyParts(RenderRequest request, ObjectRenderPlan plan)
     {
+        var line = plan.Item.Line?.Frame.Line;
         // 同一成员的样式只枚举一次；两侧只在这个小集合上分别判定，不按部件重新扫描整行。
         var members = plan.Parts.Select(step => step.Member).Distinct().ToDictionary(member => member, member =>
         {
             var styles = ObjectPartStyles(request, plan.Item, member, plan.ExcludedTokens);
-            var line = plan.Item.Line?.Frame.Line;
             bool ruby = line is not null && !line.RubyAnnotations.Any(annotation => member is ImageEffectTarget.Token token
                 ? annotation.BaseTokenId == token.Target.TokenId.Value : !plan.ExcludedTokens.Contains(annotation.BaseTokenId));
             var known = MemberKnownEmptyParts(styles, ruby);
@@ -371,8 +380,14 @@ public sealed partial class SkiaRenderPipeline
                 .SetEquals(source.Tokens.Select(token => token.Id));
         return plan with { Parts = [.. plan.Parts.Select(step =>
         {
-            // 部分元素只移走填充时，常规成员判空不能用于整行辉光。
-            if (step.GlowExclusions is { } excluded && excluded.Count < plan.ExcludedTokens.Count) return step;
+            // 辉光按 GlowExclusions 独立判空：注音辉光看未被拆走的注音，基础辉光仅在整行基础字全被辉光接管时为空。
+            if (step.GlowExclusions is { } excluded)
+            {
+                bool glowEmpty = step.Part == SceneColorPart.RubyGlow
+                    ? line is not null && !line.RubyAnnotations.Any(annotation => !excluded.Contains(annotation.BaseTokenId))
+                    : noOriginalBase && excluded.Count == plan.ExcludedTokens.Count;
+                return glowEmpty ? step with { Kind = ObjectPartKind.KnownEmpty, Material = null, MaterialProgram = null } : step;
+            }
             var member = members[step.Member];
             var known = step.Sung switch { false => member.Unsung, true => member.Sung, null => member.Both };
             bool empty = known.Contains(step.Part, step.SlotHasMaterial)

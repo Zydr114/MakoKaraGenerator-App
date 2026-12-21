@@ -7,6 +7,7 @@ using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
 using static MakoKaraGenerator.Rendering.Skia.SkiaWipeRenderer;
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Scripting.V2;
+using MakoKaraGenerator.Rendering;
 using static MakoKaraGenerator.Rendering.Skia.SkiaTextWarpRenderer;
 
 namespace MakoKaraGenerator.Rendering.Skia;
@@ -19,8 +20,15 @@ public sealed partial class SkiaRenderPipeline
         foreach (var item in prepared.BaseTransforms) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
         foreach (var item in prepared.BaseStyles) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
         foreach (var item in prepared.ClusterTransforms) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
+        if (prepared.TransientGlows.Any(item => MatchesText(item.Write.Target)) || prepared.TransientShadows.Any(item => MatchesText(item.Write.Target))) return true;
         return false;
         bool Matches(Fx.TokenId source, Fx.BindingId load) => load.Value == binding && (token is null || source.Value == token);
+        bool MatchesText(TextTarget target) => target switch
+        {
+            TextTarget.Family family => Matches(family.Value.TokenId, family.Value.BindingId),
+            TextTarget.Base basic => Matches(basic.Value.TokenId, basic.Value.BindingId),
+            _ => false,
+        };
     }
 
     private static bool HasOnlyRubyPartitions(PreparedRenderFrame? prepared, string binding, string token)
@@ -34,20 +42,33 @@ public sealed partial class SkiaRenderPipeline
     // A run is a contiguous slice of the original shaped line or annotation. Its mapping
     // and unit membership are frozen once and reused by every part and mask pass.
     private sealed record TextRun(int? Token, RubyLayout? Ruby, LyricStyle Style, ImmutableArray<int> Units,
-        Affine2 Matrix, TextClusterTarget? WarpTarget = null, TextGeometryMapping? Mapping = null);
+        Affine2 Matrix, TextClusterTarget? WarpTarget = null, TextGeometryMapping? Mapping = null,
+        ImmutableArray<PreparedTransientGlow> TransientGlows = default,
+        ImmutableArray<PreparedTransientShadow> TransientShadows = default);
 
     private static IEnumerable<TextRun> PlanTextRuns(PreparedRenderFrame? prepared, SceneLineSample scene, int index,
         RubyLayout? ruby, LyricStyle familyStyle, ImmutableArray<int> units, Affine2 family, TokenGeometrySample? warped)
     {
         var id = scene.Frame.Line!.Tokens[index].Id;
         BaseTokenTarget target = new(new(id), new(scene.BindingId!));
+        TextTarget familyTextTarget = new TextTarget.Family(new(new(id), new(scene.BindingId!)));
+        TextTarget baseTextTarget = new TextTarget.Base(target);
+        var familyGlows = prepared?.GetTransientGlows(familyTextTarget) ?? [];
+        var familyShadows = prepared?.GetTransientShadows(familyTextTarget) ?? [];
+        var baseGlows = ruby is null ? prepared?.GetTransientGlows(baseTextTarget) ?? [] : [];
+        var baseShadows = ruby is null ? prepared?.GetTransientShadows(baseTextTarget) ?? [] : [];
+        TextRun WithTransients(TextRun value) => value with
+        {
+            TransientGlows = [.. familyGlows, .. baseGlows],
+            TransientShadows = [.. familyShadows, .. baseShadows],
+        };
         var style = ruby is null && prepared?.BaseStyles.Any(item => item.Target == target) == true
             ? prepared.GetBaseDrawingStyle(target) : familyStyle;
         if (warped is not null)
         {
             foreach (var group in MappingRuns(warped.Clusters.Where(cluster => cluster.Target.RubyId?.Value == ruby?.Id)))
-                yield return new(index, ruby, style, [.. group.Select(cluster => cluster.Target.UnitIndex)], Affine2.Identity,
-                    group[0].Target, WithoutWorld(group[0].Geometry.Mapping!));
+                yield return WithTransients(new(index, ruby, style, [.. group.Select(cluster => cluster.Target.UnitIndex)], Affine2.Identity,
+                    group[0].Target, WithoutWorld(group[0].Geometry.Mapping!)));
             yield break;
         }
 
@@ -58,7 +79,7 @@ public sealed partial class SkiaRenderPipeline
             .ToDictionary(item => item.Target.UnitIndex);
         if (transforms is not { Count: > 0 })
         {
-            yield return new(index, ruby, style, units, matrix);
+            yield return WithTransients(new(index, ruby, style, units, matrix));
             yield break;
         }
         var selected = units.IsDefault ? Enumerable.Range(0, ruby!.Shaped.DrawUnits.Length) : units.AsEnumerable();
@@ -66,10 +87,10 @@ public sealed partial class SkiaRenderPipeline
         foreach (int unit in selected)
         {
             if (!transforms.TryGetValue(unit, out var cluster)) { run.Add(unit); continue; }
-            if (run.Count > 0) { yield return new(index, ruby, style, run.ToImmutable(), matrix); run.Clear(); }
-            yield return new(index, ruby, style, [unit], matrix.Compose(cluster.LocalMatrix));
+            if (run.Count > 0) { yield return WithTransients(new(index, ruby, style, run.ToImmutable(), matrix)); run.Clear(); }
+            yield return WithTransients(new(index, ruby, style, [unit], matrix.Compose(cluster.LocalMatrix)));
         }
-        if (run.Count > 0) yield return new(index, ruby, style, run.ToImmutable(), matrix);
+        if (run.Count > 0) yield return WithTransients(new(index, ruby, style, run.ToImmutable(), matrix));
     }
 
     private void ProjectTextRun(SKCanvas canvas, RenderRequest request, TextRun run, ShapedLine shaped, float origin,

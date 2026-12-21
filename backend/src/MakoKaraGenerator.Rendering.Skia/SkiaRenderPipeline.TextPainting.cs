@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
+using MakoKaraGenerator.Rendering;
+using MakoKaraGenerator.Scripting.V2;
 using SkiaSharp;
 using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
 using static MakoKaraGenerator.Rendering.Skia.SkiaGradientFactory;
@@ -23,7 +25,8 @@ public sealed partial class SkiaRenderPipeline
         Composition composition,
         bool antialias,
         ImmutableArray<int> drawUnitIndices = default, CapturePaint? capture = null, bool sungPass = false, bool rubyGlyph = false,
-        LineSpan? lineSpan = null)
+        LineSpan? lineSpan = null, ImmutableArray<PreparedTransientShadow> transientShadows = default,
+        float transientShadowScale = 1)
     {
         if (capture?.IncludesGlyph(rubyGlyph) == false || capture?.GlowOnly == true) return;
         if (capture?.RequestedSungPass is { } requested && requested != sungPass) return;
@@ -71,6 +74,21 @@ public sealed partial class SkiaRenderPipeline
             }
             if (capture?.ShadowOnly == true) return;
         }
+        if (transientShadows.IsDefaultOrEmpty == false)
+            foreach (var transient in transientShadows)
+            {
+                if (transient.Write.State != (sungPass ? TextState.Sung : TextState.Unsung)
+                    || transient.Write.Weight <= 0) continue;
+                var value = transient.Spec with
+                {
+                    Opacity = transient.Spec.Opacity * (float)transient.Write.Weight,
+                    DistancePx = transient.Spec.DistancePx * transientShadowScale,
+                    BlurRadiusPx = transient.Spec.BlurRadiusPx * transientShadowScale,
+                    SpreadPx = transient.Spec.SpreadPx * transientShadowScale,
+                };
+                DrawCustomShadow(canvas, shaped, options, originX, baselineY, value, outline, style, composition, device, antialias,
+                    drawUnitIndices, capture, lineSpan);
+            }
 
         // 扫字线高亮在本态填充与各圈描边画完后各叠一遍（P3 设计 §10.3）；没有峰时绘制与之前完全相同。
         var peaks = _wipe.HighlightPeaks(rubyGlyph, capture);

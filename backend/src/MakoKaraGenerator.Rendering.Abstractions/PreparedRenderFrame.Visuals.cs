@@ -42,8 +42,8 @@ public sealed partial class PreparedRenderFrame
     public PreparedRenderFrame WithTransientStyles(ImmutableArray<PreparedTransientGlow> glows,
         ImmutableArray<PreparedTransientShadow> shadows)
     {
-        if (glows.IsDefault || shadows.IsDefault || glows.Length + shadows.Length > 4096)
-            throw new PreparedFrameException("TransientStyleBudgetExceeded", "临时装饰集合必须明确且总数不能超过 4096 项。");
+        if (glows.IsDefault || shadows.IsDefault || glows.Length + shadows.Length > GraphBindingBudget.MaximumWrites)
+            throw new PreparedFrameException("GraphOutputBudgetExceeded", "临时装饰写入超过固定帧图／材质事务预算。");
         foreach (var item in glows)
         {
             if (item is null || !item.InstanceId.IsValid || string.IsNullOrWhiteSpace(item.ArtifactHash) || item.Write is null
@@ -75,6 +75,18 @@ public sealed partial class PreparedRenderFrame
             };
             if (!exists) throw new PreparedFrameException("InvalidPreparedTransientStyleTarget", "临时装饰目标不属于本帧。");
         }
+    }
+    /// <summary>读取一个真实文字目标的辉光贡献，保持实例和写入顺序。</summary>
+    public ImmutableArray<PreparedTransientGlow> GetTransientGlows(TextTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return [.. TransientGlows.Where(item => item.Write.Target == target)];
+    }
+    /// <summary>读取一个真实文字目标的阴影贡献，保持实例和写入顺序。</summary>
+    public ImmutableArray<PreparedTransientShadow> GetTransientShadows(TextTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return [.. TransientShadows.Where(item => item.Write.Target == target)];
     }
     /// <summary>宿主附加封闭图元及完整稳定诊断日志。</summary>
     public PreparedRenderFrame WithOverlaySnapshot(ImmutableArray<OverlayBatch> batches, RuntimeDiagnosticSnapshot diagnostics,

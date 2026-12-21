@@ -2,6 +2,7 @@ using MakoKaraGenerator.Core.Projects;
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Scripting;
+using MakoKaraGenerator.Scripting.V2;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
@@ -316,7 +317,16 @@ public sealed partial class SkiaRenderPipeline
             var line = plan.Item.Line?.Frame.Line;
             bool ruby = line is not null && !line.RubyAnnotations.Any(annotation => member is ImageEffectTarget.Token token
                 ? annotation.BaseTokenId == token.Target.TokenId.Value : !plan.ExcludedTokens.Contains(annotation.BaseTokenId));
-            return MemberKnownEmptyParts(styles, ruby);
+            var known = MemberKnownEmptyParts(styles, ruby);
+            if (request.PreparedFrame is { } prepared)
+            {
+                bool HasShadow(TextState state) => prepared.TransientShadows.Any(item => item.Write.State == state
+                    && item.Write.Weight > 0 && BelongsToMember(item.Write.Target, member));
+                known = (known.Both with { Shadow = !HasShadow(TextState.Unsung) && !HasShadow(TextState.Sung) && known.Both.Shadow },
+                    known.Unsung with { Shadow = !HasShadow(TextState.Unsung) && known.Unsung.Shadow },
+                    known.Sung with { Shadow = !HasShadow(TextState.Sung) && known.Sung.Shadow });
+            }
+            return known;
         });
         // 整行文字完全由独立成员接管时，原样成员已没有基础字；保留不能独立分区时原捕获的明确错误。
         var geometry = request.PreparedFrame!.FinalGeometry;
@@ -337,4 +347,12 @@ public sealed partial class SkiaRenderPipeline
             return empty ? step with { Kind = ObjectPartKind.KnownEmpty, Material = null, MaterialProgram = null } : step;
         })] };
     }
+
+    private static bool BelongsToMember(TextTarget target, ImageEffectTarget member) => (target, member) switch
+    {
+        (TextTarget.Family family, ImageEffectTarget.Token token) => family.Value == token.Target,
+        (TextTarget.Base basic, ImageEffectTarget.Token token) => basic.Value == new BaseTokenTarget(token.Target.TokenId, token.Target.BindingId),
+        (TextTarget.Mark mark, ImageEffectTarget.Mark expected) => mark.Value == expected.Target,
+        _ => false,
+    };
 }

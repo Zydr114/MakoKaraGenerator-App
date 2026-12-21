@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
+using MakoKaraGenerator.Rendering;
 using SkiaSharp;
 using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
 using static MakoKaraGenerator.Rendering.Skia.SkiaGradientFactory;
@@ -13,17 +14,19 @@ public sealed partial class SkiaRenderPipeline
 {
     private void DrawRuby(SKCanvas canvas, IReadOnlyList<RubyLayout> ruby, LyricFrameSample sample,
         LyricLine line, LyricStyle lineStyle, Composition composition, float origin, float baseline, bool antialias, LyricStyle? familyStyle = null,
-        CapturePaint? capture = null, ImmutableArray<int> drawUnitIndices = default, LineSpan? lineSpan = null)
+        CapturePaint? capture = null, ImmutableArray<int> drawUnitIndices = default, LineSpan? lineSpan = null,
+        ImmutableArray<PreparedTransientGlow> transientGlows = default,
+        ImmutableArray<PreparedTransientShadow> transientShadows = default)
     {
-        if (familyStyle is not null && HasGlow(familyStyle) || familyStyle is null && (HasGlow(lineStyle)
+        if (!transientGlows.IsDefaultOrEmpty || familyStyle is not null && HasGlow(familyStyle) || familyStyle is null && (HasGlow(lineStyle)
             || ruby.Any(entry => line.Tokens[entry.TokenIndex].StyleOverride is { Glow.IsSet: true } or { Sung.Glow.IsSet: true })))
         foreach (RubyLayout entry in ruby)
         {
             LyricStyle style = Style(entry);
             _overlays.DrawLineGlow(canvas, entry.Shaped, entry.Options, origin + entry.X, baseline + entry.Baseline,
-                style, antialias, drawUnitIndices, capture, ruby: true);
+                style, antialias, drawUnitIndices, capture, ruby: true, transientGlows: transientGlows, transientScale: (float)entry.Scale);
             // 两态辉光不同时各段在本态区域各画一次，仍先于全部注音填充，后画注音的光晕不会盖住前一注音（P3 设计 §4）。
-            if (style.GlowDiffersByState) DrawSegments(entry, style, glow: true);
+            if (style.GlowDiffersByState || SkiaOverlayRenderer.TransientGlowsDifferByState(transientGlows)) DrawSegments(entry, style, glow: true);
         }
         IReadOnlyList<HighlightPeak> previousHighlight = _wipe.RubyHighlight;
         try
@@ -94,13 +97,15 @@ public sealed partial class SkiaRenderPipeline
                 void Draw(bool sung)
                 {
                     if (glow)
-                        _overlays.DrawLineGlow(canvas, entry.Shaped, entry.Options, x, y, style, antialias, drawUnitIndices, capture, ruby: true, state: sung);
+                        _overlays.DrawLineGlow(canvas, entry.Shaped, entry.Options, x, y, style, antialias, drawUnitIndices, capture,
+                            ruby: true, state: sung, transientGlows: transientGlows, transientScale: (float)entry.Scale);
                     else
                         DrawStyledLine(canvas, entry.Shaped, entry.Options, x, y,
                             sung ? style.SungFill.Color : style.UnsungFill.Color,
                             sung ? style.SungFill.Gradient : style.UnsungFill.Gradient,
                             style, composition, antialias, drawUnitIndices, capture, sungPass: sung, rubyGlyph: true,
-                            lineSpan: lineSpan ?? new LineSpan(origin, entry.BaseWidth));
+                            lineSpan: lineSpan ?? new LineSpan(origin, entry.BaseWidth), transientShadows: transientShadows,
+                            transientShadowScale: (float)entry.Scale);
                 }
             }
         }

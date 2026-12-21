@@ -4,6 +4,7 @@ using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
 using SkiaSharp;
 using Fx = MakoKaraGenerator.Scripting;
+using MakoKaraGenerator.Scripting.V2;
 using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
 using static MakoKaraGenerator.Rendering.Skia.SkiaGradientFactory;
 using static MakoKaraGenerator.Rendering.Skia.SkiaWipeRenderer;
@@ -229,8 +230,10 @@ public sealed partial class SkiaRenderPipeline
         // 避免变形或独立绘制字簇的阴影／描边／辉光盖住邻字填充，且每层内部均按阅读顺序绘制。
         if (capture is null || capture is { Source: Core.Effects.GraphInputSource.TargetColor, Part: null })
         {
-            bool hasGlow = capture?.Recipe.IncludeGlow != false && AnyLineStyle(HasGlow, includeLeadIn: true);
-            bool hasShadow = capture?.Recipe.IncludeShadow != false && AnyLineStyle(HasShadow);
+            bool hasGlow = capture?.Recipe.IncludeGlow != false && (AnyLineStyle(HasGlow, includeLeadIn: true)
+                || prepared?.TransientGlows.Any(item => TargetInBinding(item.Write.Target, scene.BindingId!)) == true);
+            bool hasShadow = capture?.Recipe.IncludeShadow != false && (AnyLineStyle(HasShadow)
+                || prepared?.TransientShadows.Any(item => TargetInBinding(item.Write.Target, scene.BindingId!)) == true);
             bool hasStroke = capture?.Recipe.IncludeStroke != false && AnyLineStyle(HasStroke);
             bool splitParts = hasGlow || (hasShadow || hasStroke) && (baseRuns > 1 || runs.Count - baseRuns > 1);
             if (splitParts)
@@ -266,28 +269,51 @@ public sealed partial class SkiaRenderPipeline
             if (passCapture?.Part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow)
             {
                 var candidates = runs.Where(run => (run.Ruby is not null) == CapturePaint.IsRuby(passCapture.Part.Value)
-                    && !run.Style.GlowDiffersByState && run.Mapping is null).ToArray();
-                foreach (var group in candidates.GroupBy(run => run.Style))
+                    && !run.Style.GlowDiffersByState && !SkiaOverlayRenderer.TransientGlowsDifferByState(run.TransientGlows)
+                    && run.Mapping is null).ToArray();
+                List<List<TextRun>> groups = [];
+                foreach (var candidate in candidates)
+                {
+                    var group = groups.FirstOrDefault(items => items[0].Style == candidate.Style
+                        && SameTransientGlows(items[0].TransientGlows, candidate.TransientGlows)
+                        && items[0].Ruby?.Scale == candidate.Ruby?.Scale
+                        && ReferenceEquals(items[0].Ruby?.Shaped, candidate.Ruby?.Shaped));
+                    if (group is null) groups.Add([candidate]); else group.Add(candidate);
+                }
+                foreach (var group in groups)
                 {
                     var values = group.ToArray();
                     if (values.Length < 2) continue;
                     foreach (var run in values) sharedGlowRuns.Add(run);
                     var style = values[0].Style;
-                    var outline = style.Unsung.Strokes;
+                    var outline = values[0].Ruby is { } rubyRun
+                        ? style.ScaleDecorations(rubyRun.Scale).Unsung.Strokes : style.Unsung.Strokes;
                     float reach = outline.IsEnabled ? outline.TotalWidthPx : 0;
-                    _overlays.DrawLineGlowContours(canvas, style, antialias, passCapture, (target, expanded) =>
+                    SkiaOverlayRenderer.DrawLineGlowContours(canvas, style, antialias, passCapture, values[0].TransientGlows, (target, expanded, spreadPx) =>
                     {
-                        foreach (var run in values)
+                        var first = values[0];
+                        ImmutableArray<int> units = values.Any(static run => run.Units.IsDefault) ? default
+                            : [.. values.SelectMany(static run => run.Units).Distinct().Order()];
+                        var combinedRun = first with { Units = units };
+                        void DrawRun(TextRun run)
+                        {
+                            ShapedLine contourShape = run.Ruby?.Shaped ?? shaped;
+                            TextLayoutOptions contourOptions = run.Ruby?.Options ?? options;
+                            float contourOrigin = run.Ruby is { } ruby ? origin + ruby.X : origin;
+                            float contourBaseline = run.Ruby is { } annotation ? baseline + annotation.Baseline : baseline;
                             ProjectTextRun(canvas, request, run, shaped, origin, baseline, resources, passCapture, (surface, _) =>
                             {
-                                bool spread = expanded && style.Glow is { SpreadPx: > 0 };
-                                _geometry.LayoutEngine.DrawOutline(surface, shaped, options, origin, baseline,
-                                    reach + (spread ? style.Glow!.SpreadPx : 0),
+                                bool spread = expanded && spreadPx > 0;
+                                _geometry.LayoutEngine.DrawOutline(surface, contourShape, contourOptions, contourOrigin, contourBaseline,
+                                    reach + (spread ? spreadPx : 0),
                                     spread ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin),
                                     SKColors.White, antialias, run.Units,
                                     expanded ? SKBlendMode.SrcOver : SKBlendMode.DstOut);
                             });
-                    });
+                        }
+                        if (values.All(run => run.Matrix == values[0].Matrix)) DrawRun(combinedRun);
+                        else foreach (var run in values) DrawRun(run);
+                    }, (float)(values[0].Ruby?.Scale ?? 1d));
                 }
             }
             foreach (var run in runs)
@@ -296,7 +322,8 @@ public sealed partial class SkiaRenderPipeline
                 ProjectTextRun(canvas, request, run, shaped, origin, baseline, resources, passCapture, (surface, paint) =>
                 {
                     if (run.Ruby is { } entry)
-                        DrawRuby(surface, [entry], sample, line, lineStyle, composition, origin, baseline, antialias, run.Style, paint, run.Units, span);
+                        DrawRuby(surface, [entry], sample, line, lineStyle, composition, origin, baseline, antialias, run.Style, paint,
+                            run.Units, span, run.TransientGlows, run.TransientShadows);
                     else DrawBase(surface, paint, run, sharedGlowRuns.Contains(run));
                 });
             }
@@ -306,7 +333,8 @@ public sealed partial class SkiaRenderPipeline
         {
             var style = run.Style;
             var scope = run.Token is { } index ? sample with { Tokens = [sample.Tokens.Single(item => item.Index == index)] } : sample;
-            if (!sharedGlow) _overlays.DrawLineGlow(surface, shaped, options, origin, baseline, style, antialias, run.Units, paint);
+            if (!sharedGlow) _overlays.DrawLineGlow(surface, shaped, options, origin, baseline, style, antialias, run.Units, paint,
+                transientGlows: run.TransientGlows);
             using var wipe = BuildWipe(scope, shaped, origin, surface.LocalClipBounds, WipeEdges(style, paint),
                 item => item.Index == run.Token ? style.Wipe.FeatherRatio : FeatherRatio(lineStyle, line, item),
                 options.FontSizePx, isolatedToken: run.Token is not null);
@@ -314,7 +342,8 @@ public sealed partial class SkiaRenderPipeline
                 line.Tokens.Any(token => token.StyleOverride is { } overlay && WipeStatesDiffer(ResolveElementStyle(lineStyle, overlay), paint)),
                 paint, sung =>
                 {
-                    _overlays.DrawLineGlow(surface, shaped, options, origin, baseline, style, antialias, run.Units, paint, state: sung);
+                    _overlays.DrawLineGlow(surface, shaped, options, origin, baseline, style, antialias, run.Units, paint,
+                        state: sung, transientGlows: run.TransientGlows);
                     surface.Save();
                     if (run.Token is null)
                     {
@@ -327,7 +356,7 @@ public sealed partial class SkiaRenderPipeline
                     }
                     DrawStyledLine(surface, shaped, options, origin, baseline,
                         sung ? style.SungColor : style.UnsungColor, sung ? style.SungFill.Gradient : style.UnsungFill.Gradient,
-                        style, composition, antialias, run.Units, paint, sung, lineSpan: span);
+                        style, composition, antialias, run.Units, paint, sung, lineSpan: span, transientShadows: run.TransientShadows);
                     surface.Restore();
                     if (run.Token is null) DrawTokenOverrides(surface, shaped, options, sample, line, origin, baseline,
                         antialias, lineStyle, composition, sung, run.Units, changedBaseTokens, paint, span);
@@ -341,6 +370,16 @@ public sealed partial class SkiaRenderPipeline
                     && predicate(prepared.GetTokenDrawingStyle(output.Target)))
                 || prepared is not null && prepared.BaseStyles.Any(output => output.Target.BindingId.Value == scene.BindingId
                     && predicate(prepared.GetBaseDrawingStyle(output.Target)));
+
+        static bool SameTransientGlows(ImmutableArray<PreparedTransientGlow> left, ImmutableArray<PreparedTransientGlow> right)
+            => left.IsDefaultOrEmpty ? right.IsDefaultOrEmpty : !right.IsDefaultOrEmpty && left.SequenceEqual(right);
+
+        static bool TargetInBinding(TextTarget target, string binding) => target switch
+        {
+            TextTarget.Family family => family.Value.BindingId.Value == binding,
+            TextTarget.Base basic => basic.Value.BindingId.Value == binding,
+            _ => false,
+        };
 
     }
 }

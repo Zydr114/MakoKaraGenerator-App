@@ -2,6 +2,8 @@ using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Scripting;
+using MakoKaraGenerator.Scripting.V2;
+using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
@@ -59,9 +61,13 @@ public sealed partial class SkiaRenderPipeline
                 var basic = prepared.BaseAppearances.ContainsKey(token.BaseOnly) ? prepared.GetBaseDrawingStyle(token.BaseOnly) : familyStyle;
                 SceneLeadInUnitSample? unit = line.LeadIn is { } hint && LeadInSyntheticTokenId.TryParse(token.WithRuby.TokenId.Value, out _, out int index)
                     ? hint.Units[index] : null;
-                Add(basic, token.BaseGeometry, unit);
-                foreach (var ruby in token.Ruby) Add(RubyStyle(familyStyle, line, ruby.RubyId), ruby.Geometry);
-                foreach (var cluster in token.Clusters) Add(cluster.Target.RubyId is { } rubyId ? RubyStyle(familyStyle, line, rubyId) : basic, cluster.Geometry, unit);
+                var familyTarget = new TextTarget.Family(token.WithRuby);
+                var baseTarget = new TextTarget.Base(token.BaseOnly);
+                Add(basic, token.BaseGeometry, unit, familyTarget, baseTarget);
+                foreach (var ruby in token.Ruby) Add(RubyStyle(familyStyle, line, ruby.RubyId), ruby.Geometry, familyTarget: familyTarget);
+                foreach (var cluster in token.Clusters)
+                    Add(cluster.Target.RubyId is { } rubyId ? RubyStyle(familyStyle, line, rubyId) : basic, cluster.Geometry, unit,
+                        familyTarget, cluster.Target.RubyId is null ? baseTarget : null);
             }
         }
         else
@@ -71,11 +77,12 @@ public sealed partial class SkiaRenderPipeline
                 && value.Target.CueId.Value == mark.CueId && value.Target.BindingId.Value == mark.Geometry.BindingId);
             var style = prepared.MarkStyles.Any(output => output.Target == final.Target)
                 ? prepared.GetMarkDrawingStyle(final.Target) : mark.Appearance.ToLyricStyle();
-            Add(style, final.Geometry);
+            Add(style, final.Geometry, familyTarget: new TextTarget.Mark(final.Target));
         }
         return abandoned ? null : region;
 
-        void Add(LyricStyle style, GeometrySample geometry, SceneLeadInUnitSample? unit = null)
+        void Add(LyricStyle style, GeometrySample geometry, SceneLeadInUnitSample? unit = null,
+            TextTarget? familyTarget = null, TextTarget? baseTarget = null)
         {
             if (abandoned) return;
             if (!projectWarp && geometry.Mapping is not null) { abandoned = true; return; }
@@ -84,6 +91,23 @@ public sealed partial class SkiaRenderPipeline
                 source = UnionRect(source, new(source.Left + unit.OffsetXPx, source.Top + unit.OffsetYPx,
                     source.Right + unit.OffsetXPx, source.Bottom + unit.OffsetYPx));
             double extent = RegionDecorationExtent(style);
+            foreach (var transientTarget in new[] { familyTarget, baseTarget }.Where(static target => target is not null))
+            {
+                foreach (var glow in prepared.GetTransientGlows(transientTarget!))
+                {
+                    if (glow.Write.Weight <= 0 || !glow.Spec.IsEnabled) continue;
+                    var state = style.ForState(glow.Write.State == TextState.Sung);
+                    extent = Math.Max(extent, OutlineExtent(state.Unsung.Strokes) + ValidateGlow(glow.Spec));
+                }
+                foreach (var shadow in prepared.GetTransientShadows(transientTarget!))
+                {
+                    if (shadow.Write.Weight <= 0 || !shadow.Spec.IsEnabled) continue;
+                    var state = style.ForState(shadow.Write.State == TextState.Sung);
+                    double reach = Math.Max(Math.Abs(shadow.Spec.OffsetXPx), Math.Abs(shadow.Spec.OffsetYPx))
+                        + 3d * shadow.Spec.BlurRadiusPx + shadow.Spec.SpreadPx;
+                    extent = Math.Max(extent, OutlineExtent(state.Unsung.Strokes) + reach);
+                }
+            }
             Rect2 decorated = new(source.Left - extent, source.Top - extent, source.Right + extent, source.Bottom + extent);
             var mapped = MappedBounds(geometry, decorated, projection);
             if (!mapped.IsValid) return;

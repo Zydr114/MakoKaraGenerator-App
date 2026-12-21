@@ -37,6 +37,26 @@ public sealed class SharedGlowTests
         return SkiaTestReadback.Pixels(captured.Surface.Image, linear: true);
     }
 
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(false, .00001)]
+    [InlineData(true, .00001)]
+    public void 分区不改变共享轮廓和最终线性光(bool split, double shift)
+    {
+        using var renderer = new SkiaRenderPipeline();
+        var basis = Adjacent(renderer, split);
+        var frame = basis.PreparedFrame!;
+        var cluster = frame.FinalGeometry[0].Clusters[0].Target;
+        var moved = basis with { PreparedFrame = frame.WithTextPartitions([], [], [new(cluster, Affine2.Translation(shift, 0))]) };
+        byte[] whole = Part(renderer, basis);
+        byte[] partitioned = Part(renderer, moved);
+        Assert.Equal(whole, partitioned);
+        Assert.Equal(Part(renderer, basis, SceneColorPart.BaseFill), Part(renderer, moved, SceneColorPart.BaseFill));
+        using var direct = renderer.Render(basis);
+        using var actual = renderer.Render(moved);
+        Assert.Equal(direct.Pixels.ToArray(), actual.Pixels.ToArray());
+    }
+
     [Fact]
     public void 旧包零强度覆盖停止写入才恢复基础光()
     {

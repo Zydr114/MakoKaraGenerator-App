@@ -262,6 +262,34 @@ public sealed partial class SkiaRenderPipeline
 
         void DrawPass(CapturePaint? passCapture)
         {
+            HashSet<TextRun> sharedGlowRuns = [];
+            if (passCapture?.Part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow)
+            {
+                var candidates = runs.Where(run => (run.Ruby is not null) == CapturePaint.IsRuby(passCapture.Part.Value)
+                    && !run.Style.GlowDiffersByState && run.Mapping is null).ToArray();
+                foreach (var group in candidates.GroupBy(run => run.Style))
+                {
+                    var values = group.ToArray();
+                    if (values.Length < 2) continue;
+                    foreach (var run in values) sharedGlowRuns.Add(run);
+                    var style = values[0].Style;
+                    var outline = style.Unsung.Strokes;
+                    float reach = outline.IsEnabled ? outline.TotalWidthPx : 0;
+                    _overlays.DrawLineGlowContours(canvas, style, antialias, passCapture, (target, expanded) =>
+                    {
+                        foreach (var run in values)
+                            ProjectTextRun(canvas, request, run, shaped, origin, baseline, resources, passCapture, (surface, _) =>
+                            {
+                                bool spread = expanded && style.Glow is { SpreadPx: > 0 };
+                                _geometry.LayoutEngine.DrawOutline(surface, shaped, options, origin, baseline,
+                                    reach + (spread ? style.Glow!.SpreadPx : 0),
+                                    spread ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin),
+                                    SKColors.White, antialias, run.Units,
+                                    expanded ? SKBlendMode.SrcOver : SKBlendMode.DstOut);
+                            });
+                    });
+                }
+            }
             foreach (var run in runs)
             {
                 if (passCapture?.IncludesGlyph(run.Ruby is not null) == false) continue;
@@ -269,16 +297,16 @@ public sealed partial class SkiaRenderPipeline
                 {
                     if (run.Ruby is { } entry)
                         DrawRuby(surface, [entry], sample, line, lineStyle, composition, origin, baseline, antialias, run.Style, paint, run.Units, span);
-                    else DrawBase(surface, paint, run);
+                    else DrawBase(surface, paint, run, sharedGlowRuns.Contains(run));
                 });
             }
         }
 
-        void DrawBase(SKCanvas surface, CapturePaint? paint, TextRun run)
+        void DrawBase(SKCanvas surface, CapturePaint? paint, TextRun run, bool sharedGlow)
         {
             var style = run.Style;
             var scope = run.Token is { } index ? sample with { Tokens = [sample.Tokens.Single(item => item.Index == index)] } : sample;
-            _overlays.DrawLineGlow(surface, shaped, options, origin, baseline, style, antialias, run.Units, paint);
+            if (!sharedGlow) _overlays.DrawLineGlow(surface, shaped, options, origin, baseline, style, antialias, run.Units, paint);
             using var wipe = BuildWipe(scope, shaped, origin, surface.LocalClipBounds, WipeEdges(style, paint),
                 item => item.Index == run.Token ? style.Wipe.FeatherRatio : FeatherRatio(lineStyle, line, item),
                 options.FontSizePx, isolatedToken: run.Token is not null);

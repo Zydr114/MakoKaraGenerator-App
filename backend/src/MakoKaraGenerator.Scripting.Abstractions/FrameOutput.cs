@@ -46,6 +46,7 @@ public sealed record GroupOpacity(GroupTarget Target, double Factor);
 /// <summary>一次纯求值的不可变输出；不会把可变对象交给渲染器。</summary>
 public sealed partial record FrameOutput
 {
+    internal ImmutableArray<V2.TextWrite> TextWrites { get; init; } = [];
     /// <summary>已经按调用次序组合的元素族变换。</summary>
     public ImmutableArray<TokenFamilyTransform> TokenTransforms { get; init; } = [];
     /// <summary>按目标及调用顺序固定的外观输出；没有可写源样式。</summary>

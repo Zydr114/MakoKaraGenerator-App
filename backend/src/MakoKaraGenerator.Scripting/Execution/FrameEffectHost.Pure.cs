@@ -155,6 +155,7 @@ internal sealed partial class FrameEffectHost
             transforms.Remove(target);
         return new()
         {
+            TextWrites = snapshot.Writes,
             TextWarps = warps.ToImmutable(),
             GraphWrites = graphs.ToImmutable(),
             MaterialWrites = materialWrites.ToImmutable(),

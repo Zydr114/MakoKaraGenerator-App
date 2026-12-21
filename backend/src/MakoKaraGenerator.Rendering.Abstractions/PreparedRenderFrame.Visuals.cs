@@ -137,7 +137,7 @@ public sealed partial class PreparedRenderFrame
         TokenTransforms = source.TokenTransforms; TokenStyles = source.TokenStyles; _styles = source._styles; LoadedSourceStyles = source.LoadedSourceStyles;
         BaseTransforms = source.BaseTransforms; BaseStyles = source.BaseStyles; ClusterTransforms = source.ClusterTransforms;
         BaseDrawingStyles = source.BaseDrawingStyles; BaseAppearances = source.BaseAppearances; BaseMaterials = source.BaseMaterials;
-        TextWarps = source.TextWarps;
+        TextWarps = source.TextWarps; ConflictDiagnostics = source.ConflictDiagnostics;
         MarkTransforms = source.MarkTransforms; MarkStyles = source.MarkStyles; _markStyles = source._markStyles;
         FinalLineGeometry = source.FinalLineGeometry; FinalGeometry = source.FinalGeometry;
         FinalMarkGeometry = source.FinalMarkGeometry; FinalGroupGeometry = source.FinalGroupGeometry; Playback = source.Playback;

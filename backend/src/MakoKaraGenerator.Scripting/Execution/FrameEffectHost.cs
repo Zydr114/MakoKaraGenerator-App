@@ -134,6 +134,7 @@ internal sealed partial class FrameEffectHost : IDisposable
         Dictionary<V2.TextClusterTarget, Affine2> clusterTransforms = [];
         Dictionary<V2.TextTarget, ActiveEffect> partitionOwners = [];
         Dictionary<V2.TextTarget, PreparedTextWarpBinding> textWarps = [];
+        var conflicts = anchorBudget is null ? new FrameConflicts(scene) : null;
         TextWarpBudget warpBudget = new();
         GraphBindingBudget graphBudget = new();
         MaterialUniformScopes materialScopes = new();
@@ -212,6 +213,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                     graphBudget.ChargeTransientStyle(10 + 5 * gradientStops, 80L + 40L * gradientStops, cancellationToken);
                 }
                 ComposeWarps(active, output!, warpBudget, textWarps);
+                conflicts?.Observe(definition, output);
                 foreach (var transform in output!.BaseTransforms)
                 {
                     var matrix = transform.LocalMatrix.Compose(baseTransforms.GetValueOrDefault(transform.Target, Affine2.Identity));
@@ -299,7 +301,8 @@ internal sealed partial class FrameEffectHost : IDisposable
             [.. markTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new TextMarkTransform(pair.Key, pair.Value))],
             [.. markStyles.Select(static pair => new TextMarkStyle(pair.Key, pair.Value))],
             [.. lineTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new LineTransform(pair.Key, pair.Value))],
-            [.. groupTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new GroupTransform(pair.Key, pair.Value))], [.. materials.Values], _sourceMaterials)
+            [.. groupTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new GroupTransform(pair.Key, pair.Value))], [.. materials.Values], _sourceMaterials,
+            conflicts?.Complete() ?? [])
             .WithGroupOpacities([.. groupOpacities.Select(pair => new PreparedGroupOpacity(groupOpacityOwners[pair.Key].Definition.Id,
                 groupOpacityOwners[pair.Key].Definition.RuntimeHash, new(pair.Key, pair.Value))
                 { PackageIdentity = groupOpacityOwners[pair.Key].Definition.PackageIdentity })])

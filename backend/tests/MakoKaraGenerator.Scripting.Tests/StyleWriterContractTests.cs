@@ -71,21 +71,35 @@ public sealed class StyleWriterContractTests
         Assert.Throws<ArgumentOutOfRangeException>(() => frame.Source.GlowSlot("invalid", 8, 3, (GlowScope)42));
         frame.Source.CloseDeclarations();
         Assert.Equal("InvalidOutputStage", Assert.Throws<EffectOutputException>(() => frame.Source.GlowSlot("late", 1, 1)).Code);
-        var output = new TextOutput(in frame, [CapabilityNames.StyleGlowTransient], glowSlots: [slot]);
+        var output = new TextOutput(in frame, [CapabilityNames.StyleGlowTransient]);
         var target = new TextTarget.Family(Target);
         output.Glow(target, TextState.Unsung, slot, new(new(1, .4, .1, 1), blurRadiusPx: 8, spreadPx: 3), .5);
         var write = Assert.IsType<TextWrite.TransientGlow>(Assert.Single(output.Complete().Writes));
         Assert.Equal(slot.Id, write.SlotId);
         Assert.Equal(GlowScope.Shared, write.Scope);
 
-        var tooLarge = new TextOutput(in frame, [CapabilityNames.StyleGlowTransient], glowSlots: [slot]);
+        var tooLarge = new TextOutput(in frame, [CapabilityNames.StyleGlowTransient]);
         Assert.Equal("GlowSlotRangeExceeded", Assert.Throws<EffectOutputException>(() => tooLarge.Glow(target, TextState.Unsung,
             slot, new(new(1, 1, 1, 1), blurRadiusPx: 8.01))).Code);
         var foreign = new GlowSlot(new("other"), slot.Id, slot.MaxBlurPx, slot.MaxSpreadPx);
-        var wrongOwner = new TextOutput(in frame, [CapabilityNames.StyleGlowTransient], glowSlots: [slot]);
+        var wrongOwner = new TextOutput(in frame, [CapabilityNames.StyleGlowTransient]);
         Assert.Equal("UndeclaredGlowSlot", Assert.Throws<EffectOutputException>(() => wrongOwner.Glow(target, TextState.Unsung,
             foreign, new(new(1, 1, 1, 1)))).Code);
     }
+    [Fact]
+    public void 零权重仍校验临时光和阴影的采样范围()
+    {
+        var target = new TextTarget.Family(Target);
+        var glow = Output(capabilities: [CapabilityNames.StyleGlowTransient]);
+        var shadow = Output(capabilities: [CapabilityNames.StyleShadowTransient]);
+        Assert.Equal("UnsupportedNativeStyleValues", Assert.Throws<EffectOutputException>(() =>
+            glow.AddGlow(target, TextState.Unsung, new(ColorRgba.White, blurRadiusPx: double.MaxValue), 0)).Code);
+        Assert.Equal("UnsupportedNativeStyleValues", Assert.Throws<EffectOutputException>(() =>
+            shadow.AddShadow(target, TextState.Sung, new(ColorRgba.Black, distancePx: 1e10), 0)).Code);
+        Assert.Throws<EffectOutputException>(() => glow.Complete());
+        Assert.Throws<EffectOutputException>(() => shadow.Complete());
+    }
+
     [Fact]
     public void 临时写入共用固定图材质事务预算并累计两态记录()
     {

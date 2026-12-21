@@ -211,13 +211,8 @@ internal sealed partial class FrameEffectHost : IDisposable
                         materialScopes.Observe(active, write, graphBudget, conflicts, cancellationToken);
                 }
                 ValidatePackageOutput(definition, output!, cancellationToken);
-                foreach (var write in output!.TransientGlows)
-                    graphBudget.ChargeTransientStyle(8 + (write.SlotId?.Length ?? 0), 64 + 2L * (write.SlotId?.Length ?? 0), cancellationToken);
-                foreach (var write in output.TransientShadows)
-                {
-                    int gradientStops = write.Value.Gradient?.Stops.Length ?? 0;
-                    graphBudget.ChargeTransientStyle(10 + 5 * gradientStops, 80L + 40L * gradientStops, cancellationToken);
-                }
+                foreach (var write in output!.TransientGlows) graphBudget.ChargeTransientStyle(write, cancellationToken);
+                foreach (var write in output.TransientShadows) graphBudget.ChargeTransientStyle(write, cancellationToken);
                 ComposeWarps(active, output!, warpBudget, textWarps);
                 foreach (var transform in output!.BaseTransforms)
                 {

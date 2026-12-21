@@ -18,17 +18,13 @@ public sealed partial class TextOutput
     private bool _closed;
 
     /// <summary>宿主建立本帧输出范围；全局组几何不授予写权，writableGroups 必须由运行父树绑定检查取得。</summary>
-    internal TextOutput(in TextFrame frame, ImmutableArray<string> capabilities, ImmutableArray<GroupTarget> writableGroups = default,
-        ImmutableArray<GlowSlot> glowSlots = default)
+    internal TextOutput(in TextFrame frame, ImmutableArray<string> capabilities, ImmutableArray<GroupTarget> writableGroups = default)
     {
         if (capabilities.IsDefault || capabilities.Any(string.IsNullOrWhiteSpace))
             throw new ArgumentException("能力必须是明确的非空身份集合。", nameof(capabilities));
         if (frame.Source is null || frame.Presentations is null) throw new ArgumentException("文字帧不能为默认值。", nameof(frame));
         _capabilities = capabilities.ToImmutableHashSet(StringComparer.Ordinal); _resources = frame.Resources; _frameInstanceId = frame.Source.InstanceId;
-        _glowSlots = glowSlots.IsDefault ? frame.Source.DeclaredGlows
-            : glowSlots.ToImmutableDictionary(static slot => slot.Id, StringComparer.Ordinal);
-        if (_glowSlots.Values.Any(slot => slot.Owner != _frameInstanceId))
-            throw new ArgumentException("辉光槽必须属于当前帧实例。", nameof(glowSlots));
+        _glowSlots = frame.Source.DeclaredGlows;
         var allowed = ImmutableHashSet.CreateBuilder<TextTarget>();
         var geometry = ImmutableDictionary.CreateBuilder<TextTarget, GeometrySample>();
         foreach (var token in frame.Geometry)
@@ -156,8 +152,9 @@ public sealed partial class TextOutput
                 throw new EffectOutputException("GlowSlotRangeExceeded", "辉光值超过 Declare 阶段固定的槽位范围。");
             foreach (var each in States(state))
             {
-                ChargeTransientStyleWrite(8, 64 + 2L * slot.Id.Length);
-                _writes.Add(new TextWrite.TransientGlow(target, each, value, weight, crossFade: false, slot.Id, slot.Scope));
+                var write = new TextWrite.TransientGlow(target, each, value, weight, crossFade: false, slot.Id, slot.Scope);
+                _graphBudget.ChargeTransientStyle(write, GraphCancellation);
+                _writes.Add(write);
             }
         }
         catch (Exception error) { _transientStyleFailure ??= ExceptionDispatchInfo.Capture(error); throw; }
@@ -170,11 +167,11 @@ public sealed partial class TextOutput
         {
             RequireStyle(target, CapabilityNames.StyleShadowTransient); RequireState(state);
             ArgumentNullException.ThrowIfNull(shadow); ValidateTransientWeight(weight);
-            int gradientStops = shadow.Gradient?.Stops.Length ?? 0;
             foreach (var each in States(state))
             {
-                ChargeTransientStyleWrite(10 + 5 * gradientStops, 80L + 40L * gradientStops);
-                _writes.Add(new TextWrite.TransientShadow(target, each, shadow, weight));
+                var write = new TextWrite.TransientShadow(target, each, shadow, weight);
+                _graphBudget.ChargeTransientStyle(write, GraphCancellation);
+                _writes.Add(write);
             }
         }
         catch (Exception error) { _transientStyleFailure ??= ExceptionDispatchInfo.Capture(error); throw; }
@@ -188,8 +185,9 @@ public sealed partial class TextOutput
             ArgumentNullException.ThrowIfNull(glow); ValidateTransientWeight(weight);
             foreach (var each in States(state))
             {
-                ChargeTransientStyleWrite(8, 64);
-                _writes.Add(new TextWrite.TransientGlow(target, each, glow, weight, crossFade));
+                var write = new TextWrite.TransientGlow(target, each, glow, weight, crossFade);
+                _graphBudget.ChargeTransientStyle(write, GraphCancellation);
+                _writes.Add(write);
             }
         }
         catch (Exception error) { _transientStyleFailure ??= ExceptionDispatchInfo.Capture(error); throw; }
@@ -200,8 +198,6 @@ public sealed partial class TextOutput
         if (!double.IsFinite(weight) || weight is < 0 or > 1 || weight > 0 && (float)weight == 0)
             throw new EffectOutputException("InvalidTransientStyleWeight", "临时外观权重须为可表示的有限 [0,1] 值。");
     }
-    private void ChargeTransientStyleWrite(int scalars, long bytes)
-        => _graphBudget.ChargeTransientStyle(scalars, bytes, GraphCancellation);
     /// <summary>整体替换扫字样式（羽化与高亮，两态共享）；只用于元素族与底字，文字标记没有扫字样式。</summary>
     public void SetWipe(TextTarget target, WipeValue wipe)
     {

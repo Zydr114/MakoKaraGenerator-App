@@ -16,8 +16,27 @@ internal sealed class GraphBindingBudget
         Charge(binding.Graph.Identity, binding.Parameters, binding.Uniforms, binding.Transforms, 0, 0, token);
     }
 
-    internal void ChargeTransientStyle(int scalars, long bytes, CancellationToken token = default)
-        => Charge(null, ParameterValues.Empty, GraphUniformValues.Empty, GraphTransformValues.Empty, scalars, bytes, token);
+    internal void ChargeTransientStyle(V2.TextWrite.TransientGlow write, CancellationToken token)
+    {
+        ValidateExtent(write.Value.SpreadPx + 3d * write.Value.BlurRadiusPx);
+        Charge(null, ParameterValues.Empty, GraphUniformValues.Empty, GraphTransformValues.Empty,
+            8, 64 + 2L * (write.SlotId?.Length ?? 0), token);
+    }
+
+    internal void ChargeTransientStyle(V2.TextWrite.TransientShadow write, CancellationToken token)
+    {
+        var shadow = write.Value;
+        ValidateExtent(shadow.DistancePx + shadow.SpreadPx + 3d * shadow.BlurRadiusPx);
+        int count = shadow.Gradient?.Stops.Length ?? 0;
+        Charge(null, ParameterValues.Empty, GraphUniformValues.Empty, GraphTransformValues.Empty,
+            10 + 5 * count, 80L + 40L * count, token);
+    }
+
+    private static void ValidateExtent(double extent)
+    {
+        if (!double.IsFinite(extent) || extent > int.MaxValue / 4d)
+            throw new EffectOutputException("UnsupportedNativeStyleValues", "临时装饰外扩超出后端有限像素范围。");
+    }
 
     internal void ChargeMaterial(MaterialValue? material, CancellationToken token = default)
     {

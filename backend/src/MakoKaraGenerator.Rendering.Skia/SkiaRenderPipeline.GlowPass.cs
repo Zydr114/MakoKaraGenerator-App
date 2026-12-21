@@ -1,4 +1,5 @@
 using MakoKaraGenerator.Core.Projects;
+using MakoKaraGenerator.Scripting.V2;
 using MakoKaraGenerator.Text;
 using SkiaSharp;
 using static MakoKaraGenerator.Rendering.Skia.SkiaOverlayRenderer;
@@ -81,8 +82,27 @@ public sealed partial class SkiaRenderPipeline
                 try { foreach (var light in mix) DrawSource(light, SKBlendMode.Plus); }
                 finally { canvas.RestoreToCount(layer); }
             }
-            foreach (var light in additions.GroupBy(member => member.Light.Source!.Order).OrderBy(group => group.Key))
-                DrawSource(light, SKBlendMode.SrcOver);
+            // 以槽第一次有效写入的位置合成共享光。匿名光及字族光按各自的写入序号隔离。
+            foreach (var light in additions.OrderBy(member => member.Light.Source!.Order).GroupBy(member =>
+            {
+                var source = member.Light.Source!;
+                return (source.InstanceId, source.Write.SlotId, source.Write.Scope == GlowScope.Shared ? -1 : source.Order);
+            }))
+            {
+                if (light.First().Light.Source!.Write.Scope != GlowScope.PerCluster)
+                {
+                    DrawSource(light, SKBlendMode.SrcOver);
+                    continue;
+                }
+                foreach (var member in light)
+                {
+                    var run = member.Run;
+                    var units = run.Units.IsDefault ? Enumerable.Range(0, (run.Ruby?.Shaped ?? shaped).DrawUnits.Length)
+                        : run.Units.AsEnumerable();
+                    foreach (int unit in units)
+                        DrawSource([member with { Run = run with { Units = [unit] } }], SKBlendMode.SrcOver);
+                }
+            }
         }
 
         void DrawSource(IEnumerable<GlowMember> source, SKBlendMode blend)

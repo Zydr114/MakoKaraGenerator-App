@@ -132,6 +132,65 @@ public sealed class SharedGlowTests
     }
 
     [Fact]
+    public void 共享槽保留各字的颜色半径和权重且统一扣除内部()
+    {
+        using var renderer = new SkiaRenderPipeline();
+        var basis = Adjacent(renderer, true);
+        var frame = basis.PreparedFrame!;
+        GlowValue red = new(new(1, 0, 0, 1), 1, 18, 6);
+        GlowValue green = new(new(0, 1, 0, 1), 1, 9, 12);
+        byte[] Draw(GlowScope scope, string second = "one", double weight = .3, double shift = 0)
+        {
+            var prepared = frame.WithTransientStyles([
+                new(new("one"), "hash", null, frame.FinalGeometry[0].WithRuby, TextState.Unsung, red, weight, false, "entry", scope),
+                new(new(second), "hash", null, frame.FinalGeometry[1].WithRuby, TextState.Unsung, green, .8, false, "entry", scope),
+            ], []);
+            if (shift != 0) prepared = prepared.WithTextPartitions([], [],
+                [new(frame.FinalGeometry[1].Clusters[0].Target, Affine2.Translation(shift, 0))]);
+            return Part(renderer, basis with { PreparedFrame = prepared });
+        }
+        var shared = Draw(GlowScope.Shared);
+        var unshared = Draw(GlowScope.PerFamily);
+        Assert.Equal(unshared, Draw(GlowScope.Shared, "two"));
+        Assert.Equal(shared, Draw(GlowScope.Shared, shift: .00001));
+        var full = Draw(GlowScope.Shared, weight: 1);
+        var fill = Part(renderer, basis, SceneColorPart.BaseFill);
+        int leaks = 0, redPixels = 0, greenPixels = 0;
+        for (int i = 0; i < shared.Length; i += 4)
+        {
+            if (fill[i + 3] == 255)
+            {
+                if (unshared[i + 1] > 2 || unshared[i + 2] > 2) ++leaks;
+                Assert.Equal(0, shared[i + 1] + shared[i + 2]);
+            }
+            if (shared[i + 1] > 30) ++greenPixels;
+            if (shared[i + 2] > 10) ++redPixels;
+            Assert.InRange(Math.Abs(shared[i + 2] - .3 * full[i + 2]), 0, 1);
+            Assert.Equal(full[i + 1], shared[i + 1]);
+        }
+        Assert.True(leaks > 0 && redPixels > 100 && greenPixels > 100);
+    }
+
+    [Fact]
+    public void 单词元按字簇分光等于双词元按字族分光()
+    {
+        using var renderer = new SkiaRenderPipeline();
+        byte[] Draw(bool split, GlowScope scope)
+        {
+            var basis = Adjacent(renderer, split);
+            var frame = basis.PreparedFrame!;
+            var lights = frame.FinalGeometry.Select(token => new PreparedTransientGlow(new("one"), "hash", null,
+                token.WithRuby, TextState.Unsung, new(new(1, 0, 0, 1), 1, 14, 6), 1, false, "entry", scope));
+            return Part(renderer, basis with { PreparedFrame = frame.WithTransientStyles([.. lights], []) });
+        }
+        var family = Draw(false, GlowScope.PerFamily);
+        Assert.Equal(family, Draw(true, GlowScope.Shared));
+        var clusters = Draw(false, GlowScope.PerCluster);
+        Assert.NotEqual(family, clusters);
+        Assert.Equal(clusters, Draw(true, GlowScope.PerFamily));
+    }
+
+    [Fact]
     public void 单独修改邻字填充不改变继承的行光轮廓()
     {
         using var renderer = new SkiaRenderPipeline();

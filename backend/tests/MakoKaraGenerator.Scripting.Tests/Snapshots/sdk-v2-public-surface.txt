@@ -2273,6 +2273,7 @@ type sealed class MakoKaraGenerator.Scripting.V2.CursorEmissionPlan : System.IEq
   property MakoKaraGenerator.Scripting.V2.ParticleSpec Particle { get; init; }
   property MakoKaraGenerator.Scripting.V2.RateTrack Rate { get; init; }
 type sealed class MakoKaraGenerator.Scripting.V2.DeclareContext
+  method System.Boolean HasCapability(System.String capability)
   property MakoKaraGenerator.Scripting.AudioFeatures Audio { get; }
   property MakoKaraGenerator.Scripting.ContentCatalog Content { get; }
   property MakoKaraGenerator.Scripting.DeterministicRandom Random { get; }

@@ -41,7 +41,7 @@ internal sealed partial class FrameEffectHost
         if (!declaration.Outputs.Any(item => item.Kind == "ImageGraph" && item.Target == target))
             throw new EffectOutputException("UndeclaredPackageOutput", "图目标未在固定包控制器输出中声明：" + target);
         var package = definition.PackageDefinition ?? throw new EffectOutputException("PackageDefinitionMissing", "真实图绑定须有完整固定包定义。");
-        if (!package.Contents.Requires.Contains(V2.CapabilityNames.ImageGraph, StringComparer.Ordinal))
+        if (!definition.GrantedCapabilities.Contains(V2.CapabilityNames.ImageGraph, StringComparer.Ordinal))
             throw new EffectOutputException("UndeclaredCapability", "包未声明能力：image.graph");
         var graph = package.GetGraph(binding.Graph.Identity.ExportId);
         if (!graph.BindingKinds.Contains(PackageSdkParameters.BindingKind(definition.Binding), StringComparer.Ordinal))

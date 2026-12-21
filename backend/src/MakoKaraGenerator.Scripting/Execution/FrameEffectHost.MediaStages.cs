@@ -20,7 +20,7 @@ internal sealed partial class FrameEffectHost
             try
             {
                 particles = new(active.Definition.Id, timeUs, alive, births, readTrail, token);
-                output = new(active.Definition.Id, active.Definition.PackageDefinition!.Contents.Requires,
+                output = new(active.Definition.Id, pure.Source.GrantedCapabilities,
                     pure.Prepared.VisualOutputs, active.Definition.Resources, budget, reserveBytes, token);
                 pure.Source.Indexes.SetQueryCancellation(token);
                 VisualFrame frame = new(pure.Source, timeUs, active.Definition.Binding, outputMode, finalGeometry(), particles, media);

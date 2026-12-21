@@ -74,6 +74,11 @@ public sealed class DeclareContext
         Media = media;
     }
 
+    internal ImmutableArray<string> GrantedCapabilities { get; init; } = [];
+    /// <summary>查询当前导出实际获准的必需或可选能力；缺失时应走清单声明的 authorBranch。</summary>
+    public bool HasCapability(string capability)
+        => GrantedCapabilities.Contains(capability, StringComparer.Ordinal);
+
     /// <summary>完整源歌词目录，不按实例输出范围裁剪。</summary>
     public ContentCatalog Content { get; }
     /// <summary>完整真实场景目录。</summary>

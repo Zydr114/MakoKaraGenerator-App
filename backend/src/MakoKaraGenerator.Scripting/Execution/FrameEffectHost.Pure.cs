@@ -31,7 +31,8 @@ internal sealed partial class FrameEffectHost
             indexes = PureSourceIndexes.Create(_snapshot, timeline, _sourceGeometry, definition.Binding, definition.Subscription, token);
             if (timing != null) timing.Indexes += PreviewTimings.Elapsed(start);
             var source = new DeclareContext(_project.Content, _project.Scene, definition.Parameters, _project.Audio,
-                definition.Resources, definition.Seed, indexes.Timeline, _project.CanvasSize, definition.Id, indexes, mediaProjection?.Catalog ?? MediaQueryCatalog.Empty, _project.DurationUs);
+                definition.Resources, definition.Seed, indexes.Timeline, _project.CanvasSize, definition.Id, indexes, mediaProjection?.Catalog ?? MediaQueryCatalog.Empty, _project.DurationUs)
+                { GrantedCapabilities = definition.GrantedCapabilities };
             string? telemetry = PerformanceTelemetry.CreateScriptIdentity($"{definition.RuntimeHash}|{definition.Id}|{definition.PackageIdentity}");
             var active = new ActiveEffect(definition, module, new(definition.Seed, definition.Id), scope, telemetry);
             PreparedEffect? prepared = null;
@@ -48,7 +49,7 @@ internal sealed partial class FrameEffectHost
             Invoke(active, "PrepareParticles", 0, Diagnostics, () =>
             {
                 var package = definition.PackageDefinition!;
-                PreparedEffectDeclaration.Validate(prepared!, source, package.Contents.Requires,
+                PreparedEffectDeclaration.Validate(prepared!, source, source.GrantedCapabilities,
                     [.. package.Emitters.Select(static item => new ParticleEmitterDeclaration(new(item.Id), item.Kind, item.MaxLifetimeUs))],
                     [.. definition.PackageDeclaration!.Outputs.Where(static item => item.Kind == "Overlay" && item.Target == "canvas")
                         .Select(static item => new CanvasOutputDeclaration(new(item.Id), item.Requires))], token);
@@ -87,7 +88,7 @@ internal sealed partial class FrameEffectHost
             {
                 TextFrame input = new(pure.Source, frame, PresentationIndex.LineLoads(scene,
                     frame.Presentations.LinesInBinding, active.Definition.PackageDefinition!.Contents.LineExitDurationUs), media);
-                output = new(input, active.Definition.PackageDefinition!.Contents.Requires,
+                output = new(input, pure.Source.GrantedCapabilities,
                     [.. writableGroups.Select(static group => group.Target)]) { GraphCancellation = token };
                 pure.Instance.Evaluate(in input, pure.Prepared, output);
                 token.ThrowIfCancellationRequested();

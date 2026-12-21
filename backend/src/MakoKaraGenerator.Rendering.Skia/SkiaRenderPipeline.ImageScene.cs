@@ -125,8 +125,8 @@ public sealed partial class SkiaRenderPipeline
             if (token.WithRuby.BindingId.Value != item.Line!.BindingId) continue;
             var familyTarget = new TextTarget.Family(token.WithRuby);
             var baseTarget = new TextTarget.Base(token.BaseOnly);
-            if (prepared.GetTransientGlows(familyTarget).Any(static value => value.Write.Weight > 0 && value.Spec.IsEnabled)
-                || prepared.GetTransientGlows(baseTarget).Any(static value => value.Write.Weight > 0 && value.Spec.IsEnabled)) return true;
+            if (prepared.GetTransientGlows(baseTarget).Any(static value => value.Spec.IsEnabled)
+                || !token.Ruby.IsEmpty && prepared.GetTransientGlows(familyTarget).Any(static value => value.Spec.IsEnabled)) return true;
             if (HasGlow(prepared.GetEffectiveTokenDrawingStyle(token.WithRuby)) || prepared.BaseAppearances.ContainsKey(token.BaseOnly)
                 && HasGlow(prepared.GetBaseDrawingStyle(token.BaseOnly))) return true;
         }
@@ -146,13 +146,16 @@ public sealed partial class SkiaRenderPipeline
                 request.CancellationToken.ThrowIfCancellationRequested();
                 var family = prepared.GetEffectiveTokenDrawingStyle(token.WithRuby);
                 var basic = prepared.BaseAppearances.ContainsKey(token.BaseOnly) ? prepared.GetBaseDrawingStyle(token.BaseOnly) : family;
+                var familyTarget = new TextTarget.Family(token.WithRuby);
+                var baseTarget = new TextTarget.Base(token.BaseOnly);
                 if (token.Clusters.IsEmpty)
                 {
-                    Add(basic, token.BaseGeometry, new TextTarget.Family(token.WithRuby), new TextTarget.Base(token.BaseOnly));
-                    foreach (var ruby in token.Ruby) Add(RubyStyle(family, line, ruby.RubyId), ruby.Geometry, new TextTarget.Family(token.WithRuby));
+                    Add(basic, token.BaseGeometry, baseTarget);
+                    foreach (var ruby in token.Ruby) Add(family, ruby.Geometry, familyTarget, RubyScale(family, line, ruby.RubyId));
                 }
-                else foreach (var cluster in token.Clusters) Add(cluster.Target.RubyId is { } rubyId ? RubyStyle(family, line, rubyId) : basic,
-                    cluster.Geometry, new TextTarget.Family(token.WithRuby), cluster.Target.RubyId is null ? new TextTarget.Base(token.BaseOnly) : null);
+                else foreach (var cluster in token.Clusters)
+                    if (cluster.Target.RubyId is { } rubyId) Add(family, cluster.Geometry, familyTarget, RubyScale(family, line, rubyId));
+                    else Add(basic, cluster.Geometry, baseTarget);
             }
         }
         else
@@ -166,36 +169,14 @@ public sealed partial class SkiaRenderPipeline
         }
         return bounds;
 
-        void Add(MakoKaraGenerator.Core.Projects.LyricStyle style, GeometrySample geometry, TextTarget familyTarget, TextTarget? baseTarget = null)
+        void Add(MakoKaraGenerator.Core.Projects.LyricStyle style, GeometrySample geometry, TextTarget target, double scale = 1d)
         {
-            // 两态辉光不同时按较大的外扩计（P3 设计 §4）。
-            double? unsung = GlowExtent(style), sung = style.GlowDiffersByState ? GlowExtent(style.ForState(true)) : null;
             if (geometry.InkBounds is not { } ink) return;
-            if (unsung is not null || sung is not null)
-            {
-                double extent = Math.Max(unsung ?? 0, sung ?? 0);
-                Rect2 decorated = new(ink.Left - extent, ink.Top - extent, ink.Right + extent, ink.Bottom + extent);
-                bounds = Union(bounds, MappedBounds(geometry, decorated, projection));
-            }
-            AddTransient(familyTarget);
-            if (baseTarget is not null) AddTransient(baseTarget);
-
-            void AddTransient(TextTarget target)
-            {
-                foreach (var contribution in prepared.GetTransientGlows(target))
-                {
-                    if (contribution.Write.Weight <= 0 || !contribution.Spec.IsEnabled) continue;
-                    var stateStyle = contribution.Write.State == TextState.Sung ? style.ForState(true) : style.ForState(false);
-                    double transientExtent = OutlineExtent(stateStyle.Unsung.Strokes) + ValidateGlow(contribution.Spec);
-                    Rect2 expanded = new(ink.Left - transientExtent, ink.Top - transientExtent,
-                        ink.Right + transientExtent, ink.Bottom + transientExtent);
-                    bounds = Union(bounds, MappedBounds(geometry, expanded, projection));
-                }
-            }
+            double extent = RegionDecorationExtent(prepared, target, style, scale, glowOnly: true);
+            if (extent <= 0) return;
+            Rect2 decorated = new(ink.Left - extent, ink.Top - extent, ink.Right + extent, ink.Bottom + extent);
+            bounds = Union(bounds, MappedBounds(geometry, decorated, projection));
         }
-        // 辉光从整体轮廓起算（D-P3-9）。
-        static double? GlowExtent(MakoKaraGenerator.Core.Projects.LyricStyle style) => style.Glow is { IsEnabled: true } glow
-            ? OutlineExtent(style.Unsung.Strokes) + ValidateGlow(glow) : null;
     }
     private static bool Belongs(ImageEffectTarget target, SceneDrawItem item) => target switch
     {

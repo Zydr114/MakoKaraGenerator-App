@@ -34,7 +34,14 @@ public sealed class EffectPackageV2AdmissionTests
 
         var legacy = SdkV2PackageFixture.Contents(manifest => manifest["sdkVersion"] = "2.0.7");
         Assert.True(EffectPackageProfiles.IsSupported(legacy.Profile));
-        Assert.True(EffectPackageProfiles.CapabilitiesFor(legacy.Profile).SetEquals(EffectPackageProfiles.SupportedV2Capabilities));
+        Assert.DoesNotContain("image.graph.weight", EffectPackageProfiles.CapabilitiesFor(legacy.Profile));
+        Assert.Contains("image.graph.weight", EffectPackageProfiles.CapabilitiesFor(current.Profile));
+        Assert.Equal("PackageCapabilityUnsupported", Assert.Throws<EffectPackageException>(() =>
+            SdkV2PackageFixture.Contents(manifest =>
+            {
+                manifest["sdkVersion"] = "2.0.7";
+                manifest["requires"]!.AsArray().Add("image.graph.weight");
+            })).Code);
     }
 
     [Theory]

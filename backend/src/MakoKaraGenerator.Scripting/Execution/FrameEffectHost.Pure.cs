@@ -107,7 +107,7 @@ internal sealed partial class FrameEffectHost
         var warps = ImmutableArray.CreateBuilder<TextWrite.Warp>();
         var graphs = ImmutableArray.CreateBuilder<TextWrite.GraphBinding>();
         var materialWrites = ImmutableArray.CreateBuilder<TextWrite>();
-        Dictionary<ImageEffectTarget, ImageEffectBinding> graphBindings = [];
+        Dictionary<(ImageEffectTarget, int), ImageEffectBinding> graphBindings = [];
         foreach (var write in snapshot.Writes)
         {
             token.ThrowIfCancellationRequested();
@@ -117,7 +117,7 @@ internal sealed partial class FrameEffectHost
                 var target = GraphTarget(graph.Target);
                 // Dictionary insertion order is the first target write; replacing
                 // its value never reorders a different target or instance.
-                graphBindings[target] = new(target, graph.Value);
+                graphBindings[(target, graph.Stage)] = new(target, graph.Value) { Stage = graph.Stage, Weight = graph.Weight };
                 continue;
             }
             if (write is TextWrite.Fill or TextWrite.Strokes or TextWrite.MaterialUniform) materialWrites.Add(write);

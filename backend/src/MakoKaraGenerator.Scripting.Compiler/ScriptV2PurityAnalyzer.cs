@@ -256,7 +256,7 @@ public static partial class ScriptV2PurityAnalyzer
 
         private static bool IsStageHandle(ITypeSymbol? type)
             => type is not null && IsTrustedSdk(type) && type.ContainingNamespace.ToDisplayString() == V2Namespace
-                && type.Name is "DeclareContext" or "TextFrame" or "TextOutput" or "VisualFrame" or "VisualOutput" or "ParticleFrame"
+                && type.Name is "DeclareContext" or "TextFrame" or "TextOutput" or "GraphBindingHandle" or "VisualFrame" or "VisualOutput" or "ParticleFrame"
                     or "SourceIndexes" or "SourcePresentationIndex" or "SourceLayoutIndex" or "SourceCursorIndex" or "MediaFeatures";
 
         private static bool IsTrustedSdk(ITypeSymbol type) => type.ContainingAssembly?.Name == SdkAssembly;

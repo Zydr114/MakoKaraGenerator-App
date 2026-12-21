@@ -15,14 +15,15 @@ public static class EffectPackageProfiles
     public static ImmutableArray<EffectPackageProfile> SupportedV2Profiles { get; } = [V2Minor0, V2];
     // 只由源码集成开通；不能由清单、环境变量或作者代码绕过未接通执行器。
     internal const bool EnableV2ParticlesAndVisuals = true;
+    private static readonly ImmutableHashSet<string> V20Capabilities = BuildV2Capabilities();
     /// <summary>当前已接通的 v2 必须能力；后续能力在实际接通前明确拒绝。</summary>
-    public static IReadOnlySet<string> SupportedV2Capabilities { get; } = BuildV2Capabilities();
+    public static IReadOnlySet<string> SupportedV2Capabilities { get; } = V20Capabilities.Add("image.graph.weight");
 
     /// <summary>指定 SDK 次版本实际可用的能力集合，供包准入与 Worker 握手共同使用。</summary>
     public static IReadOnlySet<string> CapabilitiesFor(EffectPackageProfile profile)
     {
         if (!IsSupported(profile)) throw Mismatch();
-        return SupportedV2Capabilities;
+        return SupportsV21(profile) ? SupportedV2Capabilities : V20Capabilities;
     }
 
     private static ImmutableHashSet<string> BuildV2Capabilities()

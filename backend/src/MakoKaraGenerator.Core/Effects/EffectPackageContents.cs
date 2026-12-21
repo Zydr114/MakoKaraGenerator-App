@@ -119,7 +119,9 @@ public sealed class EffectPackageContents
         if (!EffectPackageProfiles.Compatible(actual, expected))
             throw Error("PackageProfileMismatch", "manifest.json", "包版本、SDK 或 shader profile 与明确支持值不一致。");
         ImmutableArray<string> requires = EffectPackageJson.Strings(root.GetProperty("requires"), "manifest.json.requires");
-        foreach (string capability in requires) EffectPackageProfiles.RequireKnownCapability(capability, "manifest.json.requires");
+        foreach (string capability in requires)
+            if (!EffectPackageProfiles.CapabilitiesFor(actual).Contains(capability))
+                throw Error("PackageCapabilityUnsupported", "manifest.json.requires", "声明的 SDK 次版本不支持必须能力：" + capability);
         var optionalRequires = EffectOptionalRequirement.Read(root, actual, requires, cancellationToken);
         var exit = root.GetProperty("lineExit"); Keys(exit, "manifest.json.lineExit", ["durationUs"]);
         if (exit.GetProperty("durationUs").ValueKind != JsonValueKind.Number

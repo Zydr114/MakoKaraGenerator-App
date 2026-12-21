@@ -2232,6 +2232,7 @@ type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String GroupOpacity = group.opacity
   field const System.String ImageGraph = image.graph
   field const System.String ImageGraphGroup = image.graph.group
+  field const System.String ImageGraphWeight = image.graph.weight
   field const System.String LineAffine = line.affine
   field const System.String LineExit = line.exit
   field const System.String MarkAffine = mark.affine
@@ -2317,6 +2318,7 @@ type sealed class MakoKaraGenerator.Scripting.V2.GeometrySamplingPolicy : System
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.TimeRange> ContinuousRanges { get; init; }
   property System.Collections.Immutable.ImmutableArray<System.Int64> DiscontinuitiesUs { get; init; }
   property static MakoKaraGenerator.Scripting.V2.GeometrySamplingPolicy Exact { get; }
+type sealed class MakoKaraGenerator.Scripting.V2.GraphBindingHandle
 type interface MakoKaraGenerator.Scripting.V2.IPureKaraokeEffect
   method abstract MakoKaraGenerator.Scripting.V2.PreparedEffect Declare(MakoKaraGenerator.Scripting.V2.DeclareContext source)
   method abstract System.Void Evaluate(in MakoKaraGenerator.Scripting.V2.TextFrame frame, MakoKaraGenerator.Scripting.V2.PreparedEffect data, MakoKaraGenerator.Scripting.V2.TextOutput output)
@@ -2753,11 +2755,15 @@ type enum MakoKaraGenerator.Scripting.V2.TextLinePhase : System.IComparable, Sys
   value Active = 0
   value ExitReplica = 1
 type sealed class MakoKaraGenerator.Scripting.V2.TextOutput
+  method MakoKaraGenerator.Scripting.V2.GraphBindingHandle AppendGraph(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.GraphBindingValue graph, System.Double weight = 1)
+  method MakoKaraGenerator.Scripting.V2.GraphBindingHandle AppendGraph(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.GraphHandle graph, System.Double weight = 1)
   method System.Void AppendTransform(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.Affine2 localMatrix)
   method System.Void BindGraph(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.GraphBindingValue binding)
   method System.Void MultiplyOpacity(MakoKaraGenerator.Scripting.V2.TextTarget target, System.Double factor)
   method System.Void SetFill(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.MaterialValue material)
   method System.Void SetGlow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.GlowValue? value)
+  method System.Void SetGraphWeight(MakoKaraGenerator.Scripting.V2.GraphBindingHandle binding, System.Double weight)
+  method System.Void SetGraphWeight(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.GraphHandle graph, System.Double weight)
   method System.Void SetMaterialUniform(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.MaterialSlot slot, MakoKaraGenerator.Scripting.MaterialHandle material, System.String nodeId, System.String name, MakoKaraGenerator.Scripting.UniformValue value)
   method System.Void SetShadow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.ShadowValue? value)
   method System.Void SetStrokes(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, params MakoKaraGenerator.Scripting.StrokeValue[] strokes)

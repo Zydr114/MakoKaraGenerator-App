@@ -4,7 +4,7 @@ using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device, SkiaTextLayoutEngine layoutEngine,
+internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device,
     SceneImageEffectResources? imageEffects, SceneSvgEffectResources? svgEffects, GraphExecutionBudget limits) : IDisposable
 {
     private readonly SceneSpriteProgram? _spriteProgram = imageEffects is { HasSpriteImages: true } ? new() : null;

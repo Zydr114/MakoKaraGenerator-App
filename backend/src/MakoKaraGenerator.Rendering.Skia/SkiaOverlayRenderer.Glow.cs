@@ -3,7 +3,6 @@ using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Scripting.V2;
-using MakoKaraGenerator.Text;
 using SkiaSharp;
 using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
 using static MakoKaraGenerator.Rendering.Skia.SkiaColors;
@@ -12,41 +11,13 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 internal sealed partial class SkiaOverlayRenderer
 {
-    // 外发光先聚合整体轮廓（字形加本态全部描边），再过滤一次；与填充、材质 alpha 和唱词切分无关。
-    // 遮罩是轮廓再外扩扩张量，最后减去轮廓本身：辉光从描边外缘起算，半透明描边下也不透出辉光。
-    internal void DrawLineGlow(SKCanvas canvas, ShapedLine shaped, TextLayoutOptions options,
-        float origin, float baseline, LyricStyle style, bool antialias,
-        ImmutableArray<int> units = default, CapturePaint? capture = null, bool ruby = false, bool? state = null,
-        ImmutableArray<PreparedTransientGlow> transientGlows = default, bool includeBaseGlow = true, float transientScale = 1)
+    // 前奏文字和图形已经按本单元的动画阶段裁好两态，使用同一套光晕混合规则。
+    internal static void DrawGlowLayers(SKCanvas canvas, LyricStyle style, ImmutableArray<PreparedTransientGlow> transientGlows,
+        CapturePaint? capture, Action<SKCanvas, bool, float> drawContours)
     {
-        if (capture?.IncludesGlyph(ruby) == false || capture is { IsCoverage: true } or { Recipe.IncludeGlow: false }
-            or { MaterialFallback: not null } or { Part: not null, GlowOnly: false }
-            || capture?.RequestedSungPass == true) return;
-        bool transientDiffers = TransientGlowsDifferByState(transientGlows);
-        bool differs = style.GlowDiffersByState || transientDiffers;
-        if ((state is null) == differs) return;
-        if (state is { } sung) style = style.ForState(sung);
-        StrokeLayers outline = style.Unsung.Strokes;
-        if (capture is not null) style = capture.Style(style);
-        if (style.Opacity == 0 || units is { IsDefault: false, IsEmpty: true }) return;
-        var selected = SelectState(transientGlows, state ?? false);
-        if (!includeBaseGlow) style = style with { Unsung = style.Unsung with { Glow = null } };
-        DrawGlowLayers(canvas, style, selected, capture, (target, expanded, spread) =>
-        {
-            target.Save();
-            bool expand = expanded && spread > 0;
-            float reach = outline.IsEnabled ? outline.TotalWidthPx : 0f;
-            layoutEngine.DrawOutline(target, shaped, options, origin, baseline, reach + (expand ? spread : 0f),
-                expand ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin), SKColors.White, antialias, units,
-                expanded ? SKBlendMode.SrcOver : SKBlendMode.DstOut);
-            target.Restore();
-        }, transientScale);
-    }
-
-    private static void DrawGlowLayers(SKCanvas canvas, LyricStyle style, ImmutableArray<PreparedTransientGlow> transientGlows,
-        CapturePaint? capture, Action<SKCanvas, bool, float> drawContours, float transientScale)
-    {
-        var mix = GlowMix(style, transientGlows, transientScale);
+        if (capture is { IsCoverage: true } or { Recipe.IncludeGlow: false } or { MaterialFallback: not null }
+            or { Part: not null, GlowOnly: false }) return;
+        var mix = GlowMix(style, transientGlows, 1);
         if (mix.Count == 1) Draw(mix[0].Glow, mix[0].Weight, SKBlendMode.SrcOver);
         else if (mix.Count > 1)
         {
@@ -59,7 +30,7 @@ internal sealed partial class SkiaOverlayRenderer
             finally { canvas.RestoreToCount(layer); }
         }
         foreach (var item in transientGlows)
-            if (!item.Write.CrossFade) Draw(Scaled(item.Spec, transientScale), item.Write.Weight, SKBlendMode.SrcOver);
+            if (!item.Write.CrossFade) Draw(item.Spec, item.Write.Weight, SKBlendMode.SrcOver);
 
         void Draw(GlowSpec spec, double weight, SKBlendMode blend)
             => DrawGlowSource(canvas, spec, style.Opacity, weight, blend, capture, drawContours);

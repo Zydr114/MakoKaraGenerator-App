@@ -116,7 +116,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             _backgroundResolver = initializedResolver = backgroundResolver ?? new BackgroundFrameSourceResolver();
             _backgroundFrames = new(_backgroundResolver, _device is CpuSkiaRenderDevice);
             _surfaceBudget = initializedBudget = surfaceBudget ?? new();
-            _overlays = new(_device, _geometry.LayoutEngine, imageEffects, svgEffects, _surfaceBudget.Limits);
+            _overlays = new(_device, imageEffects, svgEffects, _surfaceBudget.Limits);
             _compositionProgram = new(_device, _surfaceBudget.Limits, _deviceLifetime, pixelChecks: graphPixelChecks);
         }
         catch

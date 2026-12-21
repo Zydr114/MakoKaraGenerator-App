@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using MakoKaraGenerator.Scripting.V2;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering.Skia.Effects.Svg;
@@ -106,7 +108,8 @@ public sealed partial class SkiaRenderPipeline
     }
 
     private static void DrawLeadInShapeState(SKCanvas canvas, RenderRequest request,
-        SceneLineLeadIn lead, LeadInUnitRect rect, LyricStyle effectiveStyle, bool sungPass, CapturePaint? capture)
+        SceneLineLeadIn lead, LeadInUnitRect rect, LyricStyle effectiveStyle, bool sungPass, CapturePaint? capture,
+        ImmutableArray<PreparedTransientGlow> lights, ImmutableArray<PreparedTransientShadow> shadows)
     {
         var shape = lead.Style.Shape;
         if (capture?.IncludesGlyph(false) == false) return;
@@ -143,26 +146,11 @@ public sealed partial class SkiaRenderPipeline
         if (path.IsEmpty && (svg is null || shape.SvgColorMode != LeadInSvgColorMode.OriginalColor))
             return;
 
-        if (!path.IsEmpty && capture?.IncludesGlyph(false) != false && capture is not { Part: not null, GlowOnly: false }
-            && style.Glow is { IsEnabled: true } glow)
-        {
-            SkiaSceneGeometry.ValidateGlow(glow);
-            using var outerReservation = capture?.Layer("CaptureGlowExteriorLayer");
-            capture?.MarkDrawn(canvas);
-            int exterior = canvas.SaveLinearLayer();
-            using var maskReservation = capture?.Layer("CaptureGlowMaskLayer");
-            using var blur = glow.BlurRadiusPx > 0 ? SKImageFilter.CreateBlur(glow.BlurRadiusPx, glow.BlurRadiusPx) : null;
-            if (glow.BlurRadiusPx > 0 && blur is null)
-                throw new PreparedFrameException("GlowFilterUnavailable", "无法创建外发光 Gaussian 滤镜，不能丢弃装饰。");
-            using var tint = SKColorFilter.CreateBlendMode(ToSkColorWithOpacity(glow.Color, glow.Opacity * style.Opacity), SKBlendMode.SrcIn);
-            using var glowLayerPaint = new SKPaint { ImageFilter = blur, ColorFilter = tint };
-            int maskLayer = canvas.SaveLinearLayer(glowLayerPaint);
-            DrawOutlinePath(canvas, path, outlineReach + (glow.SpreadPx > 0 ? glow.SpreadPx : 0f),
-                glow.SpreadPx > 0 ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin), SKColors.White, antialias, SKBlendMode.SrcOver);
-            canvas.RestoreToCount(maskLayer);
-            DrawOutlinePath(canvas, path, outlineReach, SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin), SKColors.White, antialias, SKBlendMode.DstOut);
-            canvas.RestoreToCount(exterior);
-        }
+        if (!path.IsEmpty)
+            SkiaOverlayRenderer.DrawGlowLayers(canvas, style, lights, capture, (surface, expanded, spread) =>
+                DrawOutlinePath(surface, path, outlineReach + spread, spread > 0 ? SKStrokeJoin.Round
+                    : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin), SKColors.White, antialias,
+                    expanded ? SKBlendMode.SrcOver : SKBlendMode.DstOut));
         if (capture?.GlowOnly == true) return;
 
         SKMatrix device = canvas.TotalMatrix;
@@ -178,10 +166,15 @@ public sealed partial class SkiaRenderPipeline
             };
         }
 
-        ShadowSpec? shadowSpec = SkiaSceneGeometry.EffectiveShadow(style);
-        if (!path.IsEmpty && shadowSpec is { IsEnabled: true }
-            && capture?.StrokeOnly != true && capture?.OuterStrokeOnly != true
+        if (!path.IsEmpty && (capture is null || capture is { IsCoverage: false, Recipe.IncludeShadow: true, MaterialFallback: null })
             && (capture?.ShadowOnly == true || capture?.Part is null))
+        {
+            if (style.Shadow is { IsEnabled: true } shadow) DrawShadow(shadow);
+            foreach (var item in shadows)
+                if (item.Write.State == (sungPass ? TextState.Sung : TextState.Unsung))
+                    DrawShadow(item.Spec with { Opacity = item.Spec.Opacity * (float)item.Write.Weight });
+        }
+        void DrawShadow(ShadowSpec shadowSpec)
         {
             bool customShadow = shadowSpec.Gradient is not null || shadowSpec.SpreadPx > 0f || shadowSpec.BlurRadiusPx == 0f;
             capture?.MarkDrawn(canvas);

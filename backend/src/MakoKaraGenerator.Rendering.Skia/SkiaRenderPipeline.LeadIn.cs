@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Projects;
 using SkiaSharp;
 using Fx = MakoKaraGenerator.Scripting;
@@ -78,7 +79,8 @@ public sealed partial class SkiaRenderPipeline
             void Draw(SKCanvas source, CapturePaint? sourceCapture)
             {
                 source.Translate((float)unit.OffsetXPx, (float)unit.OffsetYPx);
-                DrawLeadInUnit(source, request, lead, unit, rect, style with { Opacity = 1 }, sourceCapture);
+                DrawLeadInUnit(source, request, lead, unit, rect, style with { Opacity = 1 }, sourceCapture,
+                    prepared?.GetTransientGlows(target) ?? [], prepared?.GetTransientShadows(target) ?? []);
             }
         }
 
@@ -99,7 +101,8 @@ public sealed partial class SkiaRenderPipeline
     }
 
     private void DrawLeadInUnit(SKCanvas canvas, RenderRequest request, SceneLineLeadIn lead, SceneLeadInUnitSample unit,
-        LeadInUnitRect rect, LyricStyle style, CapturePaint? capture)
+        LeadInUnitRect rect, LyricStyle style, CapturePaint? capture,
+        ImmutableArray<PreparedTransientGlow> glows, ImmutableArray<PreparedTransientShadow> shadows)
     {
         var animation = lead.Style.Animation;
         bool erase = animation.Mode == LeadInAnimationMode.BlinkThenErase;
@@ -160,9 +163,10 @@ public sealed partial class SkiaRenderPipeline
         }
         void State(bool sung)
         {
+            var lights = SkiaOverlayRenderer.SelectState(glows, sung);
             if (lead.Style.Shape.Kind != LeadInShapeKind.Text)
             {
-                DrawLeadInShapeState(canvas, request, lead, rect, style, sung, capture);
+                DrawLeadInShapeState(canvas, request, lead, rect, style, sung, capture, lights, shadows);
                 return;
             }
             var state = style.ForState(sung) with { FontSizePx = (float)lead.Geometry!.UnitSizePx };
@@ -171,7 +175,12 @@ public sealed partial class SkiaRenderPipeline
             float x = (float)rect.CenterX - (shaped.InkBounds is { } b ? (b.Left + b.Right) / 2 : shaped.Width / 2);
             float y = (float)rect.CenterY - (shaped.InkBounds is { } h ? (h.Top + h.Bottom) / 2 : -state.FontSizePx * .35f);
             bool antialias = request.Quality != RenderQuality.Draft;
-            _overlays.DrawLineGlow(canvas, shaped, options, x, y, state, antialias, capture: capture);
+            var outline = state.Unsung.Strokes;
+            SkiaOverlayRenderer.DrawGlowLayers(canvas, state, lights, capture, (surface, expanded, spread) =>
+                _geometry.LayoutEngine.DrawOutline(surface, shaped, options, x, y,
+                    (outline.IsEnabled ? outline.TotalWidthPx : 0) + spread,
+                    spread > 0 ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin),
+                    SKColors.White, antialias, default, expanded ? SKBlendMode.SrcOver : SKBlendMode.DstOut));
             var fill = sung ? state.SungFill : state.UnsungFill;
             var g = lead.Geometry;
             float start = (float)(g.SharedHorizontalGradientLeft ?? g.GroupLeft);
@@ -180,7 +189,7 @@ public sealed partial class SkiaRenderPipeline
                 GroupBox = new(g.GroupLeft, g.GroupTop, g.GroupRight, g.GroupBottom), GlyphBox = rect,
             };
             DrawStyledLine(canvas, shaped, options, x, y, fill.Color, fill.Gradient, state, request.Project.Composition,
-                antialias, capture: capture, sungPass: sung, lineSpan: span);
+                antialias, capture: capture, sungPass: sung, lineSpan: span, transientShadows: shadows);
         }
     }
 }

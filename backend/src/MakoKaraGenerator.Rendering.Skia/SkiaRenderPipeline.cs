@@ -447,7 +447,6 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     {
         ShapedLine shaped = layout.Shaped;
         ImmutableArray<RubyLayout> ruby = capture?.Recipe.IncludeRuby == false ? [] : layout.Ruby;
-        var span = SharedGradientSpan(scene);
         LineRenderGeometry geometry = scene.Geometry!;
         float originX = (float)geometry.OriginX;
         float baselineY = (float)geometry.BaselineY;
@@ -461,51 +460,8 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         bool antialias = request.Quality != RenderQuality.Draft;
 
         var families = GetLineFamilies(request.PreparedFrame, scene.BindingId);
-        if (capture?.TokenId is not null || capture?.ExcludedTokens is { Count: > 0 } || families?.Transforms is not null || families?.Styles is not null
-            || families?.Warps is not null || HasTextPartitions(request.PreparedFrame, scene.BindingId!)
-            || sample.TokensMatchLineText && line.Tokens.Any(static token => TokenStyleSupport.HasDrawableOverride(token.StyleOverride)))
-        {
-            DrawChangedFamilies(canvas, request, request.PreparedFrame, scene, shaped, options, ruby,
-                lineStyle, composition, originX, baselineY, antialias, families?.Transforms, families?.Styles, capture, families?.Warps, resources ?? capture?.Budget);
-            canvas.Restore();
-            return;
-        }
-
-        DrawLeadIn(canvas, request, scene, capture);
-        _overlays.DrawLineGlow(canvas, shaped, options, originX, baselineY, lineStyle, antialias, capture: capture);
-
-        // 每个区域只绘制一次最终样式。已唱区域由每个有时间的元素各自贡献，
-        // 因此夹在两个已定时元素之间的未定时元素不会被连续填充误染成已唱色。
-        // 羽化时过渡带内两态交叉淡化，元素各按自己的羽化比例（P3 设计 §10.1）。
-        SKRect bounds = canvas.LocalClipBounds;
-        using WipePartition wipe = BuildWipe(sample, shaped, originX, bounds, WipeEdges(lineStyle, capture),
-            token => FeatherRatio(lineStyle, line, token), options.FontSizePx);
-        _wipe.DrawWiped(canvas, wipe, () => WipeStatesDiffer(lineStyle, capture)
-            || line.Tokens.Any(token => token.StyleOverride is { } overlay && WipeStatesDiffer(ResolveElementStyle(lineStyle, overlay), capture)),
-            capture, DrawStylePass);
-
-        void DrawStylePass(bool sung)
-        {
-            _overlays.DrawLineGlow(canvas, shaped, options, originX, baselineY, lineStyle, antialias, capture: capture, state: sung);
-
-            canvas.Save();
-            foreach (TokenSample token in sample.Tokens)
-            {
-                if (ElementOverlay(line, token) is not { } elementOverlay) continue;
-                SKRect box = ElementBox(originX, shaped, token, bounds, CapturePadding(lineStyle, elementOverlay, capture));
-                // 排除的是同一个矩形（含装饰外扩），因此这里与元素那一遍严格互补（ADR-0044）。
-                if (box.Right > box.Left) canvas.ClipRect(box, SKClipOperation.Difference);
-            }
-            DrawStyledLine(canvas, shaped, options, originX, baselineY,
-                sung ? lineStyle.SungFill.Color : lineStyle.UnsungFill.Color,
-                sung ? lineStyle.SungFill.Gradient : lineStyle.UnsungFill.Gradient,
-                lineStyle, composition, antialias, capture: capture, sungPass: sung, lineSpan: span);
-            canvas.Restore();
-            DrawTokenOverrides(canvas, shaped, options, sample, line, originX, baselineY,
-                antialias, lineStyle, composition, sung, capture: capture, lineSpan: span);
-        }
-
-        DrawRuby(canvas, ruby, sample, line, lineStyle, composition, originX, baselineY, antialias, capture: capture, lineSpan: span);
+        ExecuteLinePlan(canvas, request, request.PreparedFrame, scene, shaped, options, ruby,
+            lineStyle, composition, originX, baselineY, antialias, families?.Transforms, families?.Styles, capture, families?.Warps, resources ?? capture?.Budget);
         canvas.Restore();
     }
 

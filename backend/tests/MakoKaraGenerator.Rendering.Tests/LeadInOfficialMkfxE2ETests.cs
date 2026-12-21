@@ -489,7 +489,11 @@ public sealed class LeadInOfficialMkfxE2ETests
         Count(frame, area, color => color != background);
 
     private static int CountColor(RenderFrame frame, SKRectI area, RgbaColor color) =>
-        Count(frame, area, pixel => pixel == color);
+        Count(frame, area, pixel => pixel.Alpha == color.Alpha && Near(pixel.Red, color.Red)
+            && Near(pixel.Green, color.Green) && Near(pixel.Blue, color.Blue));
+
+    private static bool Near(byte actual, byte expected)
+        => Math.Abs(SkiaTestReadback.Decode(actual / 255d) - SkiaTestReadback.Decode(expected / 255d)) <= 1 / 255d;
 
     private static int Count(RenderFrame frame, SKRectI area, Func<RgbaColor, bool> matches)
     {

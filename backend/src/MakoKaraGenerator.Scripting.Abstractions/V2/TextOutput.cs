@@ -25,7 +25,7 @@ public sealed partial class TextOutput
             throw new ArgumentException("能力必须是明确的非空身份集合。", nameof(capabilities));
         if (frame.Source is null || frame.Presentations is null) throw new ArgumentException("文字帧不能为默认值。", nameof(frame));
         _capabilities = capabilities.ToImmutableHashSet(StringComparer.Ordinal); _resources = frame.Resources; _frameInstanceId = frame.Source.InstanceId;
-        _glowSlots = glowSlots.IsDefault ? ImmutableDictionary<string, GlowSlot>.Empty
+        _glowSlots = glowSlots.IsDefault ? frame.Source.DeclaredGlows
             : glowSlots.ToImmutableDictionary(static slot => slot.Id, StringComparer.Ordinal);
         if (_glowSlots.Values.Any(slot => slot.Owner != _frameInstanceId))
             throw new ArgumentException("辉光槽必须属于当前帧实例。", nameof(glowSlots));

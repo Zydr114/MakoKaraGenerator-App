@@ -41,6 +41,7 @@ internal sealed partial class FrameEffectHost
             {
                 using var measured = MeasureAuthor(active, "Declare");
                 prepared = instance.Declare(source) ?? throw new EffectOutputException("PreparedEffectMissing", "Declare 必须返回递归只读准备结果。");
+                source.CloseDeclarations();
             });
             token.ThrowIfCancellationRequested();
             if (timing != null) timing.Declare += PreviewTimings.Elapsed(start);
@@ -89,7 +90,7 @@ internal sealed partial class FrameEffectHost
                 TextFrame input = new(pure.Source, frame, PresentationIndex.LineLoads(scene,
                     frame.Presentations.LinesInBinding, active.Definition.PackageDefinition!.Contents.LineExitDurationUs), media);
                 output = new(input, pure.Source.GrantedCapabilities,
-                    [.. writableGroups.Select(static group => group.Target)], pure.Prepared.GlowSlots) { GraphCancellation = token };
+                    [.. writableGroups.Select(static group => group.Target)]) { GraphCancellation = token };
                 pure.Instance.Evaluate(in input, pure.Prepared, output);
                 token.ThrowIfCancellationRequested();
                 return ComposePureOutput(output.Complete(), token);

@@ -81,9 +81,21 @@ public sealed class DeclareContext
     public bool HasCapability(string capability)
         => GrantedCapabilities.Contains(capability, StringComparer.Ordinal);
 
-    /// <summary>声明一个稳定的临时辉光槽，固定每帧最大模糊与外扩范围。</summary>
+    private bool _declarationsClosed;
+    internal ImmutableDictionary<string, GlowSlot> DeclaredGlows { get; private set; } = ImmutableDictionary<string, GlowSlot>.Empty;
+    internal void CloseDeclarations() => _declarationsClosed = true;
+
+    /// <summary>在 Declare 内固定临时辉光槽。返回的槽可直接保存在自定义准备记录中。</summary>
     public GlowSlot GlowSlot(string id, double maxBlurPx, double maxSpreadPx)
-        => new(InstanceId, id, maxBlurPx, maxSpreadPx);
+    {
+        if (_declarationsClosed) throw new EffectOutputException("InvalidOutputStage", "辉光槽只能在 Declare 中声明。");
+        var slot = new GlowSlot(InstanceId, id, maxBlurPx, maxSpreadPx);
+        if (DeclaredGlows.ContainsKey(id)) throw new EffectOutputException("InvalidGlowSlot", "辉光槽名称重复。");
+        if (DeclaredGlows.Count >= GraphBindingBudget.MaximumWrites)
+            throw new EffectOutputException("GraphOutputBudgetExceeded", "声明的辉光槽超过帧写入上限。");
+        DeclaredGlows = DeclaredGlows.Add(id, slot);
+        return slot;
+    }
 
     /// <summary>完整源歌词目录，不按实例输出范围裁剪。</summary>
     public ContentCatalog Content { get; }

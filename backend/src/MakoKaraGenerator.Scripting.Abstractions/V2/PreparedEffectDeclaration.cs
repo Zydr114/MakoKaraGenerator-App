@@ -22,16 +22,15 @@ internal static class PreparedEffectDeclaration
             throw Invalid("固定输入、准备结果或包声明无效。");
         if (emitters.Length > ParticleLimits.MaximumEmitters) throw Budget();
         var packageCapabilities = capabilities.ToImmutableHashSet(StringComparer.Ordinal);
+        if (!source.DeclaredGlows.IsEmpty) RequirePackage(CapabilityNames.StyleGlowTransient);
         HashSet<string> glowSlotIds = new(StringComparer.Ordinal);
         foreach (var slot in prepared.GlowSlots)
         {
             token.ThrowIfCancellationRequested();
             if (slot is null || slot.Owner != source.InstanceId || string.IsNullOrWhiteSpace(slot.Id)
                 || !double.IsFinite(slot.MaxBlurPx) || slot.MaxBlurPx < 0 || !double.IsFinite(slot.MaxSpreadPx) || slot.MaxSpreadPx < 0
-                || !glowSlotIds.Add(slot.Id))
+                || !glowSlotIds.Add(slot.Id) || source.DeclaredGlows.GetValueOrDefault(slot.Id) != slot)
                 throw new EffectOutputException("InvalidGlowSlot", "辉光槽需要唯一名称、所属当前实例和固定的有限非负外扩范围。");
-            if (!packageCapabilities.Contains(CapabilityNames.StyleGlowTransient))
-                throw new EffectOutputException("UndeclaredCapability", "包未声明能力：" + CapabilityNames.StyleGlowTransient);
         }
         Dictionary<EmitterId, ParticleEmitterDeclaration> manifest = [];
         foreach (var emitter in emitters)

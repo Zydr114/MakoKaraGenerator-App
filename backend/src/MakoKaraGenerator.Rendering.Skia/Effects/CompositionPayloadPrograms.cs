@@ -5,6 +5,8 @@ namespace MakoKaraGenerator.Rendering.Skia;
 // 固定宿主程序随编译图创建／释放；不在求值或 Render 内编译作者源码。
 internal sealed class CompositionPayloadPrograms : IDisposable
 {
+    internal CompiledRuntimeShader WeightedColor { get; }
+    internal CompiledRuntimeShader WeightedCoverage { get; }
     internal CompiledRuntimeShader Extract { get; }
     internal CompiledRuntimeShader Color { get; }
     internal CompiledRuntimeShader Erasure { get; }
@@ -18,9 +20,19 @@ internal sealed class CompositionPayloadPrograms : IDisposable
     internal CompositionPayloadPrograms(CancellationToken cancellationToken)
     {
         CompiledRuntimeShader? extract = null, color = null, erasure = null, coverageProduct = null, opacityColor = null, opacityErasure = null,
-            wipeColor = null, wipeErasure = null;
+            wipeColor = null, wipeErasure = null, weightedColor = null, weightedCoverage = null;
         try
         {
+            const string mix = "uniform shader original; uniform shader result; uniform float weight; ";
+            weightedColor = CompiledRuntimeShader.Compile(new("host/graph-weight.sksl", mix +
+                "half4 main(float2 p) { return mix(original.eval(p),result.eval(p),weight); }",
+                ShaderProgramDefinition.RasterProfile, [new("weight", ShaderUniformKind.Float)],
+                [new("original", ShaderSurfaceKind.Color), new("result", ShaderSurfaceKind.Color)]), cancellationToken: cancellationToken);
+            weightedCoverage = CompiledRuntimeShader.Compile(new("host/graph-weight-coverage.sksl", mix +
+                "half4 main(float2 p) { return half4(0,0,0,mix(original.eval(p).a,result.eval(p).a,weight)); }",
+                ShaderProgramDefinition.RasterProfile, [new("weight", ShaderUniformKind.Float)],
+                [new("original", ShaderSurfaceKind.Color), new("result", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
+            WeightedColor = weightedColor; WeightedCoverage = weightedCoverage;
             extract = CompiledRuntimeShader.Compile(new("host/payload-extract.sksl",
                 "uniform shader color; uniform shader coverage; uniform int sourceOver; uniform float opacity; half4 main(float2 p) { return half4(0,0,0,max(coverage.eval(p).a,sourceOver==1 ? color.eval(p).a : half(0))*opacity); }",
                 ShaderProgramDefinition.RasterProfile, [new("sourceOver", ShaderUniformKind.Int), new("opacity", ShaderUniformKind.Float)],
@@ -59,12 +71,14 @@ internal sealed class CompositionPayloadPrograms : IDisposable
         }
         catch
         {
+            weightedColor?.Dispose(); weightedCoverage?.Dispose();
             extract?.Dispose(); color?.Dispose(); erasure?.Dispose(); coverageProduct?.Dispose(); opacityColor?.Dispose(); opacityErasure?.Dispose();
             wipeColor?.Dispose(); wipeErasure?.Dispose(); throw;
         }
     }
     public void Dispose()
     {
+        WeightedColor.Dispose(); WeightedCoverage.Dispose();
         Extract.Dispose(); Color.Dispose(); Erasure.Dispose(); CoverageProduct.Dispose(); OpacityColor.Dispose(); OpacityErasure.Dispose();
         WipeColor.Dispose(); WipeErasure.Dispose();
     }

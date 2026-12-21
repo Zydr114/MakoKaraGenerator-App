@@ -51,7 +51,8 @@ public sealed partial class SkiaRenderPipeline
     private sealed record TextRun(int? Token, RubyLayout? Ruby, LyricStyle Style, ImmutableArray<int> Units,
         Affine2 Matrix, TextClusterTarget? WarpTarget = null, TextGeometryMapping? Mapping = null,
         ImmutableArray<PreparedTransientGlow> TransientGlows = default,
-        ImmutableArray<PreparedTransientShadow> TransientShadows = default);
+        ImmutableArray<PreparedTransientShadow> TransientShadows = default,
+        bool OwnUnsungGlow = false, bool OwnSungGlow = false);
 
     private static IEnumerable<TextRun> PlanTextRuns(PreparedRenderFrame? prepared, SceneLineSample scene, int index,
         RubyLayout? ruby, LyricStyle familyStyle, ImmutableArray<int> units, Affine2 family, TokenGeometrySample? warped)
@@ -61,9 +62,20 @@ public sealed partial class SkiaRenderPipeline
         TextTarget leaf = ruby is null ? new TextTarget.Base(target) : new TextTarget.Family(new(target.TokenId, target.BindingId));
         var glows = prepared?.GetTransientGlows(leaf) ?? [];
         var shadows = prepared?.GetTransientShadows(leaf) ?? [];
-        TextRun WithTransients(TextRun value) => value with { TransientGlows = glows, TransientShadows = shadows };
-        var style = ruby is null && prepared?.BaseStyles.Any(item => item.Target == target) == true
-            ? prepared.GetBaseDrawingStyle(target) : familyStyle;
+        var overlay = scene.Frame.Line.Tokens[index].StyleOverride;
+        var familyUpdate = prepared?.TokenStyles.FirstOrDefault(item => item.Target.BindingId == target.BindingId
+            && item.Target.TokenId == target.TokenId)?.Update;
+        var baseUpdate = ruby is null ? prepared?.BaseStyles.FirstOrDefault(item => item.Target == target)?.Update : null;
+        // 光源由写入的属性决定，单独修改填充、变换或材质不拆开继承的行光。
+        TextRun WithTransients(TextRun value) => value with
+        {
+            TransientGlows = glows, TransientShadows = shadows,
+            OwnUnsungGlow = overlay?.Glow.IsSet == true || familyUpdate?.Unsung.Glow is not null || baseUpdate?.Unsung.Glow is not null,
+            OwnSungGlow = overlay?.Sung?.Glow.IsSet == true || overlay?.Glow.IsSet == true && familyStyle.Sung.Glow.FollowsUnsung
+                || familyUpdate?.Sung.Glow is not null || baseUpdate?.Sung.Glow is not null,
+        };
+        var style = baseUpdate is not null
+            ? prepared!.GetBaseDrawingStyle(target) : familyStyle;
         if (warped is not null)
         {
             foreach (var group in MappingRuns(warped.Clusters.Where(cluster => cluster.Target.RubyId?.Value == ruby?.Id)))

@@ -12,18 +12,6 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 internal sealed partial class SkiaOverlayRenderer
 {
-    // Draw transformed glyph runs into one contour mask before expansion, blur and
-    // interior subtraction. The callbacks may apply different affine or mesh mappings.
-    internal static void DrawLineGlowContours(SKCanvas canvas, LyricStyle sourceStyle, bool antialias, CapturePaint? capture,
-        ImmutableArray<PreparedTransientGlow> transientGlows, Action<SKCanvas, bool, float> drawContours, float transientScale = 1)
-    {
-        if (capture is { Part: not null, GlowOnly: false } || capture?.RequestedSungPass is not null) return;
-        var style = capture?.Style(sourceStyle) ?? sourceStyle;
-        if (style.Opacity == 0 || style.GlowDiffersByState || TransientGlowsDifferByState(transientGlows)) return;
-        var selected = SelectState(transientGlows, sung: false);
-        DrawGlowLayers(canvas, style, selected, capture, drawContours, transientScale);
-    }
-
     // 外发光先聚合整体轮廓（字形加本态全部描边），再过滤一次；与填充、材质 alpha 和唱词切分无关。
     // 遮罩是轮廓再外扩扩张量，最后减去轮廓本身：辉光从描边外缘起算，半透明描边下也不透出辉光。
     internal void DrawLineGlow(SKCanvas canvas, ShapedLine shaped, TextLayoutOptions options,

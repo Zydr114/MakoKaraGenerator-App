@@ -132,6 +132,19 @@ public sealed class SharedGlowTests
     }
 
     [Fact]
+    public void 单独修改邻字填充不改变继承的行光轮廓()
+    {
+        using var renderer = new SkiaRenderPipeline();
+        var basis = Adjacent(renderer, true);
+        var frame = basis.PreparedFrame!;
+        var fill = StyleUpdate.Both(new(fill: MaterialValue.Solid(new(1, 0, 0, 1))));
+        var changed = basis with { PreparedFrame = new(basis.Project, basis.TimeUs, OutputMode.Transparent, frame.Target,
+            frame.Scene, [], [new(frame.FinalGeometry[0].WithRuby, fill)]) };
+        Assert.NotEqual(Part(renderer, basis, SceneColorPart.BaseFill), Part(renderer, changed, SceneColorPart.BaseFill));
+        Assert.Equal(Part(renderer, basis), Part(renderer, changed));
+    }
+
+    [Fact]
     public void 旧包零强度覆盖停止写入才恢复基础光()
     {
         using var renderer = new SkiaRenderPipeline();

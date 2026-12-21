@@ -15,19 +15,8 @@ public sealed partial class SkiaRenderPipeline
     private void DrawRuby(SKCanvas canvas, IReadOnlyList<RubyLayout> ruby, LyricFrameSample sample,
         LyricLine line, LyricStyle lineStyle, Composition composition, float origin, float baseline, bool antialias, LyricStyle? familyStyle = null,
         CapturePaint? capture = null, ImmutableArray<int> drawUnitIndices = default, LineSpan? lineSpan = null,
-        ImmutableArray<PreparedTransientGlow> transientGlows = default,
         ImmutableArray<PreparedTransientShadow> transientShadows = default)
     {
-        if (!transientGlows.IsDefaultOrEmpty || familyStyle is not null && HasGlow(familyStyle) || familyStyle is null && (HasGlow(lineStyle)
-            || ruby.Any(entry => line.Tokens[entry.TokenIndex].StyleOverride is { Glow.IsSet: true } or { Sung.Glow.IsSet: true })))
-        foreach (RubyLayout entry in ruby)
-        {
-            LyricStyle style = Style(entry);
-            _overlays.DrawLineGlow(canvas, entry.Shaped, entry.Options, origin + entry.X, baseline + entry.Baseline,
-                style, antialias, drawUnitIndices, capture, ruby: true, transientGlows: transientGlows, transientScale: (float)entry.Scale);
-            // 两态辉光不同时各段在本态区域各画一次，仍先于全部注音填充，后画注音的光晕不会盖住前一注音（P3 设计 §4）。
-            if (style.GlowDiffersByState || SkiaOverlayRenderer.TransientGlowsDifferByState(transientGlows)) DrawSegments(entry, style, glow: true);
-        }
         IReadOnlyList<HighlightPeak> previousHighlight = _wipe.RubyHighlight;
         try
         {
@@ -36,7 +25,7 @@ public sealed partial class SkiaRenderPipeline
                 // 注音按自己的分段进度叠高亮，峰宽按注音字号（P3 设计 §7.2、§10.3）。
                 LyricStyle style = Style(entry);
                 _wipe.RubyHighlight = BuildRubyHighlights(entry, sample, style.Wipe.Highlight);
-                DrawSegments(entry, style, glow: false);
+                DrawSegments(entry, style);
             }
         }
         finally
@@ -48,25 +37,20 @@ public sealed partial class SkiaRenderPipeline
         LyricStyle Style(RubyLayout entry) => (familyStyle ?? (line.Tokens[entry.TokenIndex].StyleOverride is { } overlay
             ? ResolveElementStyle(lineStyle, overlay) : lineStyle)).ScaleDecorations(entry.Scale);
 
-        void DrawSegments(RubyLayout entry, LyricStyle style, bool glow)
+        void DrawSegments(RubyLayout entry, LyricStyle style)
         {
             float x = origin + entry.X, y = baseline + entry.Baseline;
-            bool transientState = glow ? SkiaOverlayRenderer.TransientGlowsDifferByState(transientGlows)
-                : capture?.Recipe.IncludeShadow != false && TransientShadowsDiffer(transientShadows);
+            bool transientState = capture?.Recipe.IncludeShadow != false && TransientShadowsDiffer(transientShadows);
             DrawRubyWipe(canvas, entry, sample, style, x, canvas.LocalClipBounds, transientState || WipeEdges(style, capture),
                 transientState || WipeStatesDiffer(style, capture), capture, Draw);
             void Draw(bool sung)
             {
-                if (glow)
-                    _overlays.DrawLineGlow(canvas, entry.Shaped, entry.Options, x, y, style, antialias, drawUnitIndices, capture,
-                        ruby: true, state: sung, transientGlows: transientGlows, transientScale: (float)entry.Scale);
-                else
-                    DrawStyledLine(canvas, entry.Shaped, entry.Options, x, y,
-                        sung ? style.SungFill.Color : style.UnsungFill.Color,
-                        sung ? style.SungFill.Gradient : style.UnsungFill.Gradient,
-                        style, composition, antialias, drawUnitIndices, capture, sungPass: sung, rubyGlyph: true,
-                        lineSpan: lineSpan ?? new LineSpan(origin, entry.BaseWidth), transientShadows: transientShadows,
-                        transientShadowScale: (float)entry.Scale);
+                DrawStyledLine(canvas, entry.Shaped, entry.Options, x, y,
+                    sung ? style.SungFill.Color : style.UnsungFill.Color,
+                    sung ? style.SungFill.Gradient : style.UnsungFill.Gradient,
+                    style, composition, antialias, drawUnitIndices, capture, sungPass: sung, rubyGlyph: true,
+                    lineSpan: lineSpan ?? new LineSpan(origin, entry.BaseWidth), transientShadows: transientShadows,
+                    transientShadowScale: (float)entry.Scale);
             }
         }
     }

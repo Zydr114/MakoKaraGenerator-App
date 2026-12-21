@@ -165,7 +165,9 @@ public sealed class WorkerConcurrencyAndCapabilityCacheTests
             ScriptReferenceIdentity refs = ScriptReferenceIdentity.Read(refsDir);
 
             EffectPackageProfile profile = ProjectEffectsJson.PackageProfile;
-            WorkerPackageProfileDto[] supported = [new(EffectPackageProfiles.V2.PackageVersion, EffectPackageProfiles.V2.SdkVersion, EffectPackageProfiles.V2.ShaderProfile)];
+            WorkerPackageProfileDto[] supported = [.. EffectPackageProfiles.SupportedV2Profiles.Select(item =>
+                new WorkerPackageProfileDto(item.PackageVersion, item.SdkVersion, item.ShaderProfile,
+                    [.. EffectPackageProfiles.CapabilitiesFor(item).Order(StringComparer.Ordinal)]))];
             PackageRenderWorkerCapabilities packageCapabilities = new(
                 StaticProjectSnapshotCodec.EngineIdentity,
                 PackageProjectSnapshotCodec.Profile,

@@ -124,7 +124,7 @@ public sealed class SceneCaptureExportTests
         using TemporaryDirectory temp = new(); string output = temp.FilePath("existing.mp4"); byte[] original = [1, 6, 1, 8]; await File.WriteAllBytesAsync(output, original);
         var project = Project(); var snapshot = ProjectSnapshot.FromProject(project) with { EffectInputsFingerprint = Fingerprint };
         var (source, package) = await Source(snapshot, false, true); await using var _ = source;
-        using var pipeline = new CapturePipeline(source, snapshot, package, new() { MaximumBytes = 320 * 180 * 4 * 2 });
+        using var pipeline = new CapturePipeline(source, snapshot, package, new() { MaximumBytes = 320 * 180 * 8 * 2 });
         var exporter = new VideoExporter(pipeline, new FfmpegMediaProbe(), new FfmpegMediaEncoder());
         var error = await Assert.ThrowsAsync<EffectFailureException>(() => exporter.ExportAsync(project, new() { OutputPath = output, IncludeAudio = false, Overwrite = true }));
         Assert.Equal("ImageSurfaceBudgetExceeded", error.Code); Assert.Equal("ExecuteImageGraph", error.Stage); Assert.Equal(new EffectInstanceId("capture-instance"), error.InstanceId);

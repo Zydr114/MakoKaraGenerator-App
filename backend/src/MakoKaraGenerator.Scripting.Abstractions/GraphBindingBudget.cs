@@ -16,6 +16,9 @@ internal sealed class GraphBindingBudget
         Charge(binding.Graph.Identity, binding.Parameters, binding.Uniforms, binding.Transforms, 0, 0, token);
     }
 
+    internal void ChargeTransientStyle(int scalars, long bytes, CancellationToken token = default)
+        => Charge(null, ParameterValues.Empty, GraphUniformValues.Empty, GraphTransformValues.Empty, scalars, bytes, token);
+
     internal void ChargeMaterial(MaterialValue? material, CancellationToken token = default)
     {
         switch (material)

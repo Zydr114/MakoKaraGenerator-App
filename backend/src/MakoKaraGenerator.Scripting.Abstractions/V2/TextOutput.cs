@@ -14,7 +14,6 @@ public sealed partial class TextOutput
     private readonly ImmutableDictionary<string, GlowSlot> _glowSlots;
     private readonly Dictionary<TextTarget, Affine2> _transforms = [];
     private readonly List<TextWrite> _writes = [];
-    private int _transientStyleWriteCount;
     private ExceptionDispatchInfo? _transientStyleFailure;
     private bool _closed;
 
@@ -155,8 +154,11 @@ public sealed partial class TextOutput
                 throw new EffectOutputException("UndeclaredGlowSlot", "辉光槽须属于当前实例并在 Declare 准备结果中固定。");
             if (value.BlurRadiusPx > slot.MaxBlurPx || value.SpreadPx > slot.MaxSpreadPx)
                 throw new EffectOutputException("GlowSlotRangeExceeded", "辉光值超过 Declare 阶段固定的槽位范围。");
-            ChargeTransientStyleWrite();
-            foreach (var each in States(state)) _writes.Add(new TextWrite.TransientGlow(target, each, value, weight, crossFade: false, slot.Id));
+            foreach (var each in States(state))
+            {
+                ChargeTransientStyleWrite(8, 64 + 2L * slot.Id.Length);
+                _writes.Add(new TextWrite.TransientGlow(target, each, value, weight, crossFade: false, slot.Id));
+            }
         }
         catch (Exception error) { _transientStyleFailure ??= ExceptionDispatchInfo.Capture(error); throw; }
     }
@@ -168,8 +170,12 @@ public sealed partial class TextOutput
         {
             RequireStyle(target, CapabilityNames.StyleShadowTransient); RequireState(state);
             ArgumentNullException.ThrowIfNull(shadow); ValidateTransientWeight(weight);
-            ChargeTransientStyleWrite();
-            foreach (var each in States(state)) _writes.Add(new TextWrite.TransientShadow(target, each, shadow, weight));
+            int gradientStops = shadow.Gradient?.Stops.Length ?? 0;
+            foreach (var each in States(state))
+            {
+                ChargeTransientStyleWrite(10 + 5 * gradientStops, 80L + 40L * gradientStops);
+                _writes.Add(new TextWrite.TransientShadow(target, each, shadow, weight));
+            }
         }
         catch (Exception error) { _transientStyleFailure ??= ExceptionDispatchInfo.Capture(error); throw; }
     }
@@ -180,8 +186,11 @@ public sealed partial class TextOutput
         {
             RequireStyle(target, CapabilityNames.StyleGlowTransient); RequireState(state);
             ArgumentNullException.ThrowIfNull(glow); ValidateTransientWeight(weight);
-            ChargeTransientStyleWrite();
-            foreach (var each in States(state)) _writes.Add(new TextWrite.TransientGlow(target, each, glow, weight, crossFade));
+            foreach (var each in States(state))
+            {
+                ChargeTransientStyleWrite(8, 64);
+                _writes.Add(new TextWrite.TransientGlow(target, each, glow, weight, crossFade));
+            }
         }
         catch (Exception error) { _transientStyleFailure ??= ExceptionDispatchInfo.Capture(error); throw; }
     }
@@ -191,12 +200,8 @@ public sealed partial class TextOutput
         if (!double.IsFinite(weight) || weight is < 0 or > 1 || weight > 0 && (float)weight == 0)
             throw new EffectOutputException("InvalidTransientStyleWeight", "临时外观权重须为可表示的有限 [0,1] 值。");
     }
-    private void ChargeTransientStyleWrite()
-    {
-        if (_transientStyleWriteCount >= 1024)
-            throw new EffectOutputException("TransientStyleBudgetExceeded", "临时辉光与阴影写入超过每次求值的 1024 项预算。");
-        _transientStyleWriteCount++;
-    }
+    private void ChargeTransientStyleWrite(int scalars, long bytes)
+        => _graphBudget.ChargeTransientStyle(scalars, bytes, GraphCancellation);
     /// <summary>整体替换扫字样式（羽化与高亮，两态共享）；只用于元素族与底字，文字标记没有扫字样式。</summary>
     public void SetWipe(TextTarget target, WipeValue wipe)
     {

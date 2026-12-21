@@ -81,6 +81,17 @@ public sealed class StyleWriterContractTests
             foreign, new(new(1, 1, 1, 1)))).Code);
     }
     [Fact]
+    public void 临时写入共用固定图材质事务预算并累计两态记录()
+    {
+        var output = Output(capabilities: [CapabilityNames.StyleGlowTransient]);
+        var target = new TextTarget.Family(Target);
+        var glow = new GlowValue(new(1, 1, 1, 1));
+        for (int index = 0; index < 128; index++) output.AddGlow(target, TextState.Both, glow);
+        var error = Assert.Throws<EffectOutputException>(() => output.AddGlow(target, TextState.Unsung, glow));
+        Assert.Equal("GraphOutputBudgetExceeded", error.Code);
+        Assert.Same(error, Assert.Throws<EffectOutputException>(() => output.Complete()));
+    }
+    [Fact]
     public void 未写入与显式关闭分开且后项Set可以恢复静态基线()
     {
         var output = Output();

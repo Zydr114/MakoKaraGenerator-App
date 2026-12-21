@@ -63,11 +63,14 @@ public static class EffectPackageProfiles
         var profile = new EffectPackageProfile(version, EffectPackageJson.RequiredText(root, "sdkVersion", "manifest.json"),
             EffectPackageJson.RequiredText(root, "shaderProfile", "manifest.json"));
         RequireSupported(profile);
-        return V2;
+        return SupportsV21(profile) ? V2 : V2Minor0;
     }
 
+    internal static bool SupportsV21(EffectPackageProfile profile)
+        => TryVersion(profile.SdkVersion, out _, out int minor) && minor >= 1;
+
     internal static bool Compatible(EffectPackageProfile actual, EffectPackageProfile supported)
-        => IsSupported(supported) && IsSupported(actual);
+        => IsSupported(supported) && IsSupported(actual) && (!SupportsV21(actual) || SupportsV21(supported));
     internal static void RequireCapability(string capability, string path)
     {
         if (!SupportedV2Capabilities.Contains(capability))

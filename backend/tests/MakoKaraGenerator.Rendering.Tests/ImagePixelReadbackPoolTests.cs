@@ -141,7 +141,7 @@ public sealed class ImagePixelReadbackPoolTests
         Assert.Equal("GraphPixelsUnavailable", error.Code);
         Assert.Equal("material.region", error.Field);
         Assert.Equal(new[] { result.Output.Image.Handle, region.Image.Handle }, handles);
-        Assert.Equal(new(2, 128), ImagePixelReadbackPool.Usage);
+        Assert.Equal(new(2, 192), ImagePixelReadbackPool.Usage);
         device.BeforeRead = null;
         using var retry = graph.ApplyMaterialCoverage(result, region, EffectMaterialCoverageMode.Masked);
         Assert.Equal(SkiaTestReadback.Pixels(result.Output.Image), SkiaTestReadback.Pixels(retry.Output.Image));

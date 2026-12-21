@@ -36,7 +36,7 @@ public sealed partial class CompiledImageGraph
                     cancellationToken.ThrowIfCancellationRequested();
                     var a = accumulated.Descriptor.Bounds; var b = masks[i].Descriptor.Bounds;
                     var shape = Aligned(new(Math.Min(a.Left, b.Left), Math.Min(a.Top, b.Top), Math.Max(a.Right, b.Right), Math.Max(a.Bottom, b.Bottom)), context);
-                    CheckBudget(inputs.Length + (ownedUnion is null ? 1 : 2), checked(inputBytes + (ownedUnion is null ? 0 : Bytes(ownedUnion)) + SizeBytes(shape, context)));
+                    CheckBudget(inputs.Length + (ownedUnion is null ? 1 : 2), checked(inputBytes + (ownedUnion is null ? 0 : Bytes(ownedUnion)) + SizeBytes(shape, context, ShaderSurfaceKind.Coverage)));
                     using var left = InputShader(accumulated, GraphEdgeMode.Transparent); using var right = InputShader(masks[i], GraphEdgeMode.Transparent);
                     using var union = _coverageUnion.CreateShader(UniformValues.Empty, new Dictionary<string, RuntimeShaderInput>
                         { ["a"] = new(left, ShaderSurfaceKind.Coverage), ["b"] = new(right, ShaderSurfaceKind.Coverage) }, cancellationToken);
@@ -47,7 +47,7 @@ public sealed partial class CompiledImageGraph
                 CheckBudget(inputs.Length + (ownedUnion is null ? 1 : 2), checked(inputBytes + (ownedUnion is null ? 0 : Bytes(ownedUnion)) + SizeBytes(outputBounds, context)));
                 using var output = InputShader(last.Output, GraphEdgeMode.Transparent); using var background = InputShader(below, GraphEdgeMode.Transparent);
                 using var coverage = InputShader(accumulated, GraphEdgeMode.Transparent);
-                using var shader = _chainReplace.CreateShader(new([new("opacity", UniformValue.Float(opacity)), new("sourceOver", UniformValue.Int(IsReplacement(last) ? 0 : 1))]),
+                using var shader = _replace.CreateShader(new([new("opacity", UniformValue.Float(opacity))]),
                     new Dictionary<string, RuntimeShaderInput> { ["result"] = new(output, ShaderSurfaceKind.Color), ["below"] = new(background, ShaderSurfaceKind.Color), ["coverage"] = new(coverage, ShaderSurfaceKind.Coverage) }, cancellationToken);
                 return Raster(outputBounds, context, ShaderSurfaceKind.Color, canvas => Draw(canvas, outputBounds, shader), resources, cancellationToken);
             }

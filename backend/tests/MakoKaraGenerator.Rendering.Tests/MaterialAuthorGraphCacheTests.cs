@@ -12,7 +12,7 @@ namespace MakoKaraGenerator.Rendering.Tests;
 public sealed class MaterialAuthorGraphCacheTests
 {
     private static readonly GraphRect Bounds = new(0, 0, 16, 12);
-    private const long SurfaceBytes = 16 * 12 * 4;
+    private const long SurfaceBytes = 16 * 12 * 8;
     private static readonly Dictionary<string, SkiaGraphInput> NoInputs = [];
     private static EffectPackageDefinition Definition(bool declaredInput = false, bool masked = false, string? source = null, bool blur = false)
         => EffectPackageDefinition.Read(MixedEffectPackageFixture.Contents(pure: true,
@@ -180,9 +180,9 @@ public sealed class MaterialAuthorGraphCacheTests
         Assert.Equal(4, device.Created); Empty(budget);
         using var largePackage = CompiledPackageGraphExports.CompileWithDevice(Definition(), null, device);
         var graph = largePackage.GetMaterialGraph(largePackage.Resources.GetMaterial("ink"));
-        using var raw = graph.Execute(Frame() with { TargetBounds = new(0, 0, 2049, 2048) }, NoInputs, frame);
+        using var raw = graph.Execute(Frame() with { TargetBounds = new(0, 0, 2049, 1024) }, NoInputs, frame);
         Assert.False(cache.TryStore(graph, raw)); raw.Dispose(); Empty(budget);
-        using var exact = graph.Execute(Frame() with { TargetBounds = new(0, 0, 2048, 2048) }, NoInputs, frame);
+        using var exact = graph.Execute(Frame() with { TargetBounds = new(0, 0, 2048, 1024) }, NoInputs, frame);
         Assert.True(cache.TryStore(graph, exact)); Assert.Equal(16 * 1024 * 1024, budget.Usage.EstimatedBytes);
         cache.Clear(); Empty(budget);
     }
@@ -223,13 +223,13 @@ public sealed class MaterialAuthorGraphCacheTests
     {
         Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = new CountingDevice(gpu);
-        using var package = CompiledPackageGraphExports.CompileWithDevice(Definition(source: "uniform float amount; half4 main(float2 p) { return half4(amount,0,0,.25); }"), null, device);
+        using var package = CompiledPackageGraphExports.CompileWithDevice(Definition(source: "uniform float amount; half4 main(float2 p) { return half4(amount,0,0,amount*1.25); }"), null, device);
         using var region = Surface(device); using var fallback = Surface(device, coverage: false);
         using var budget = new ImageSurfaceBudgetSession(); using var frame = budget.BeginFrame(); using var cache = new MaterialAuthorGraphCache(frame);
         var valid = Frame(.1) with { Uniforms = new([new(("probe", "amount"), UniformValue.Float(.1))]) };
         using (var first = Execute(package, valid, region, fallback, frame, cache)) { }
         var invalid = valid with { Uniforms = new([new(("probe", "amount"), UniformValue.Float(1))]) };
-        Assert.Equal("GraphColorNotPremultiplied", Assert.Throws<ImageGraphException>(() => Execute(package, invalid, region, fallback, frame, cache, opacity: 0)).Code);
+        Assert.Equal("GraphLinearColorInvalid", Assert.Throws<ImageGraphException>(() => Execute(package, invalid, region, fallback, frame, cache, opacity: 0)).Code);
         Empty(budget);
     }
 

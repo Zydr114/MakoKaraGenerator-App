@@ -5,10 +5,11 @@ namespace MakoKaraGenerator.Rendering.Tests;
 
 internal static class SkiaTestReadback
 {
-    public static byte[] Pixels(SKImage image)
+    public static byte[] Pixels(SKImage image, bool linear = false)
     {
         ArgumentNullException.ThrowIfNull(image);
-        var info = new SKImageInfo(image.Width, image.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var srgb = linear ? SKColorSpace.CreateSrgbLinear() : SKColorSpace.CreateSrgb();
+        var info = new SKImageInfo(image.Width, image.Height, SKColorType.Bgra8888, SKAlphaType.Premul, srgb);
         int rowBytes = checked(image.Width * 4);
         byte[] result = new byte[checked(rowBytes * image.Height)];
         GCHandle handle = GCHandle.Alloc(result, GCHandleType.Pinned);
@@ -41,11 +42,11 @@ internal static class SkiaTestReadback
         Assert.InRange(changed, 0, maxChangedPixels);
     }
 
-    public static byte[] Pixel(SKImage image, int x, int y)
+    public static byte[] Pixel(SKImage image, int x, int y, bool linear = false)
     {
         if ((uint)x >= (uint)image.Width || (uint)y >= (uint)image.Height)
             throw new ArgumentOutOfRangeException(nameof(x), $"Pixel coordinate ({x}, {y}) is outside {image.Width}×{image.Height}.");
-        byte[] pixels = Pixels(image);
+        byte[] pixels = Pixels(image, linear);
         int offset = checked((y * image.Width + x) * 4);
         return pixels.AsSpan(offset, 4).ToArray();
     }

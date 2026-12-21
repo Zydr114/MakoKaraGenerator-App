@@ -38,7 +38,7 @@ public sealed class ImageSurfaceBudgetTests
         Assert.Throws<ImageSurfaceBudgetException>(() => budget.HoldFixedImages([a, b])); Empty(budget);
         Assert.NotEqual(nint.Zero, image.Handle); Assert.NotEqual(nint.Zero, second.Handle);
     }
-    private const long PixelBytes = 128 * 96 * 4;
+    private const long PixelBytes = 128 * 96 * 8;
     private static readonly GraphRect Bounds = new(0, 0, 128, 96);
     private static readonly SceneCaptureRecipe Recipe = new(true, false, false, true, SceneCaptureRegion.FillAndStroke);
     private static ProjectSnapshot Snapshot(bool stroke = false)
@@ -79,7 +79,7 @@ public sealed class ImageSurfaceBudgetTests
         else if (invalidColor)
         {
             node = new ImageGraphNode.RuntimeShader("output", "bad", ShaderSurfaceKind.Color, [], [], bounds);
-            programs.Add(new("bad", new("bad.sksl", "half4 main(float2 p) { return half4(1, 0, 0, .25); }", ShaderProgramDefinition.RasterProfile, [], [])));
+            programs.Add(new("bad", new("bad.sksl", "half4 main(float2 p) { return half4(-.1, 0, 0, .25); }", ShaderProgramDefinition.RasterProfile, [], [])));
         }
         else if (blur) node = new ImageGraphNode.Blur("output", GraphReference.Input("target"), new GraphNumberBinding.Literal(1), bounds);
         else
@@ -231,7 +231,7 @@ public sealed class ImageSurfaceBudgetTests
         var error = Assert.Throws<ImageSurfaceBudgetException>(() => graph.Execute(Context(capture), Inputs(capture), frame));
         Assert.Equal("ExecuteImageGraphPeak", error.Operation); Assert.Equal(3, error.AdditionalSurfaces); Assert.Equal(2, error.CurrentSurfaces);
         other.Dispose(); using var result = graph.Execute(Context(capture), Inputs(capture), frame);
-        Assert.Equal(4, frame.Usage.PeakSurfaces); Assert.Equal(PixelBytes + 134 * 102 * 4 * 3, frame.Usage.PeakBytes); Assert.Equal(2, frame.Usage.ActiveSurfaces);
+        Assert.Equal(4, frame.Usage.PeakSurfaces); Assert.Equal(PixelBytes + 134 * 102 * 8 * 3, frame.Usage.PeakBytes); Assert.Equal(2, frame.Usage.ActiveSurfaces);
         Assert.Equal(134, result.Output.Image.Width); Assert.Contains(Bytes(result.Output), pixel => pixel != 0); result.Dispose(); capture.Dispose(); Empty(budget);
     }
 
@@ -262,7 +262,7 @@ public sealed class ImageSurfaceBudgetTests
             using (var result = graph.Execute(Context(capture), Inputs(capture), frame))
             using (var output = graph.Composite(result, capture, frame))
             {
-                Assert.Equal((long)width * height * 4 * 3, budget.Usage.EstimatedBytes); Assert.Equal(width, output.Image.Width);
+                Assert.Equal((long)width * height * 8 * 3, budget.Usage.EstimatedBytes); Assert.Equal(width, output.Image.Width);
                 byte[] bytes = Bytes(output); for (int i = 0; i < bytes.Length; i += 4)
                 { Assert.True(bytes[i] <= bytes[i + 3]); Assert.True(bytes[i + 1] <= bytes[i + 3]); Assert.True(bytes[i + 2] <= bytes[i + 3]); }
             }
@@ -276,7 +276,7 @@ public sealed class ImageSurfaceBudgetTests
     {
         using ImageSurfaceBudgetSession budget = new(); using var frame = budget.BeginFrame(); using SkiaRenderPipeline renderer = new(surfaceBudget: budget);
         var request = Request(Snapshot()); using var capture = Capture(renderer, request, frame); using var bad = Graph(invalidColor: true);
-        var error = Assert.Throws<ImageGraphException>(() => bad.Execute(Context(capture), Inputs(capture), frame)); Assert.Equal("GraphColorNotPremultiplied", error.Code);
+        var error = Assert.Throws<ImageGraphException>(() => bad.Execute(Context(capture), Inputs(capture), frame)); Assert.Equal("GraphLinearColorInvalid", error.Code);
         Assert.Equal(PixelBytes, budget.Usage.EstimatedBytes); Assert.Equal(1, frame.Usage.ActiveSurfaces);
         using CancellationTokenSource cancelled = new(); cancelled.Cancel(); using var good = Graph();
         Assert.Throws<OperationCanceledException>(() => good.Execute(Context(capture), Inputs(capture), frame, cancelled.Token));

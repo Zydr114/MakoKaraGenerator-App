@@ -156,11 +156,12 @@ public sealed class ProjectMediaHostStageTests
         var package = EffectPackageDefinition.Read(EffectPackageContents.CreateSupported(EffectPackageFixture.Bytes(manifest), EffectPackageFixture.Inputs(files)));
         ContentCatalog content = new([], [], [], []); SceneCatalog scene = new(content, [], [], [], []);
         HostProjectInputs project = new(content, scene, new(320, 240));
-        DeclareContext source = new(content, scene, ParameterValues.Empty, AudioFeatures.NotAnalyzed, ResourceCatalog.Empty,
-            42, TimelineIndex.Empty, project.CanvasSize, new("test"), new SourceIndexes(TimelineIndex.Empty, new EmptyIndexes()), projection?.Catalog ?? MediaQueryCatalog.Empty);
-        var prepared = PreparedEffect.Empty with { GeometrySampling = continuous ? new(GeometrySamplingMode.Continuous120Hz, [new(0, 10000)], []) : GeometrySamplingPolicy.Exact, VisualOutputs = [new(new("manual"), VisualPrimitiveKind.Dots, OverlayLayer.AboveText)] };
         var definition = new CompiledFrameEffect(new("test"), null, null, ParameterValues.Empty, new EffectBinding.Project(), EffectCapabilities.Transforms)
             { PackageDefinition = package, PackageDeclaration = package.GetExport("scale") };
+        DeclareContext source = new(content, scene, ParameterValues.Empty, AudioFeatures.NotAnalyzed, ResourceCatalog.Empty,
+            42, TimelineIndex.Empty, project.CanvasSize, new("test"), new SourceIndexes(TimelineIndex.Empty, new EmptyIndexes()), projection?.Catalog ?? MediaQueryCatalog.Empty)
+            { GrantedCapabilities = definition.GrantedCapabilities };
+        var prepared = PreparedEffect.Empty with { GeometrySampling = continuous ? new(GeometrySamplingMode.Continuous120Hz, [new(0, 10000)], []) : GeometrySamplingPolicy.Exact, VisualOutputs = [new(new("manual"), VisualPrimitiveKind.Dots, OverlayLayer.AboveText)] };
         var type = typeof(FrameEffectHost);
         object pure = New(type.GetNestedType("PureEffectRuntime", BindingFlags.NonPublic)!, author, source, prepared, null, null, null, projection);
         object active = New(type.GetNestedType("ActiveEffect", BindingFlags.NonPublic)!, definition, null,

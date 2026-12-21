@@ -62,6 +62,25 @@ public sealed class StyleWriterContractTests
         Assert.Same(error, Assert.Throws<EffectOutputException>(() => failed.Complete()));
     }
     [Fact]
+    public void GlowSlot在Declare固定范围并拒绝外部槽与超限写入()
+    {
+        var frame = V2PackageTestHelper.CreateTextFrame();
+        var slot = frame.Source.GlowSlot("entrance", maxBlurPx: 8, maxSpreadPx: 3);
+        var output = new TextOutput(in frame, [CapabilityNames.StyleGlowTransient], glowSlots: [slot]);
+        var target = new TextTarget.Family(Target);
+        output.Glow(target, TextState.Unsung, slot, new(new(1, .4, .1, 1), blurRadiusPx: 8, spreadPx: 3), .5);
+        var write = Assert.IsType<TextWrite.TransientGlow>(Assert.Single(output.Complete().Writes));
+        Assert.Equal(slot.Id, write.SlotId);
+
+        var tooLarge = new TextOutput(in frame, [CapabilityNames.StyleGlowTransient], glowSlots: [slot]);
+        Assert.Equal("GlowSlotRangeExceeded", Assert.Throws<EffectOutputException>(() => tooLarge.Glow(target, TextState.Unsung,
+            slot, new(new(1, 1, 1, 1), blurRadiusPx: 8.01))).Code);
+        var foreign = new GlowSlot(new("other"), slot.Id, slot.MaxBlurPx, slot.MaxSpreadPx);
+        var wrongOwner = new TextOutput(in frame, [CapabilityNames.StyleGlowTransient], glowSlots: [slot]);
+        Assert.Equal("UndeclaredGlowSlot", Assert.Throws<EffectOutputException>(() => wrongOwner.Glow(target, TextState.Unsung,
+            foreign, new(new(1, 1, 1, 1)))).Code);
+    }
+    [Fact]
     public void 未写入与显式关闭分开且后项Set可以恢复静态基线()
     {
         var output = Output();

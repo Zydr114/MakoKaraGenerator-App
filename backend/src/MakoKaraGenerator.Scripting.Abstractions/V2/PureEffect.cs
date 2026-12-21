@@ -33,6 +33,8 @@ public interface IPureKaraokeEffect<TPrepared> : IPureKaraokeEffect where TPrepa
 /// <remarks>宿主按固定输入身份保留本值。不可在其中保存帧、输出、委托、可变集合或原生资源。</remarks>
 public abstract record PreparedEffect
 {
+    /// <summary>本实例在 Declare 阶段固定的临时辉光槽预算。</summary>
+    public ImmutableArray<GlowSlot> GlowSlots { get; init; } = [];
     /// <summary>本次固定输入的声明式发射计划；宿主验证后固定，不逐帧修改。</summary>
     public ParticleSchedule Particles { get; init; } = ParticleSchedule.Empty;
     /// <summary>本实例全部文字输出的连续性声明；未证明连续的区段精确求值。</summary>
@@ -78,6 +80,10 @@ public sealed class DeclareContext
     /// <summary>查询当前导出实际获准的必需或可选能力；缺失时应走清单声明的 authorBranch。</summary>
     public bool HasCapability(string capability)
         => GrantedCapabilities.Contains(capability, StringComparer.Ordinal);
+
+    /// <summary>声明一个稳定的临时辉光槽，固定每帧最大模糊与外扩范围。</summary>
+    public GlowSlot GlowSlot(string id, double maxBlurPx, double maxSpreadPx)
+        => new(InstanceId, id, maxBlurPx, maxSpreadPx);
 
     /// <summary>完整源歌词目录，不按实例输出范围裁剪。</summary>
     public ContentCatalog Content { get; }

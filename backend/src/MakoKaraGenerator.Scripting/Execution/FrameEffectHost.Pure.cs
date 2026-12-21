@@ -89,7 +89,7 @@ internal sealed partial class FrameEffectHost
                 TextFrame input = new(pure.Source, frame, PresentationIndex.LineLoads(scene,
                     frame.Presentations.LinesInBinding, active.Definition.PackageDefinition!.Contents.LineExitDurationUs), media);
                 output = new(input, pure.Source.GrantedCapabilities,
-                    [.. writableGroups.Select(static group => group.Target)]) { GraphCancellation = token };
+                    [.. writableGroups.Select(static group => group.Target)], pure.Prepared.GlowSlots) { GraphCancellation = token };
                 pure.Instance.Evaluate(in input, pure.Prepared, output);
                 token.ThrowIfCancellationRequested();
                 return ComposePureOutput(output.Complete(), token);

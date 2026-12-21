@@ -90,8 +90,12 @@ public static class PackageRenderWorkerContract
         if (value.SupportedPackageProfiles is { } profiles && (profiles.Length is 0 or > 16
             || profiles.Any(profile => profile is null || profile.PackageVersion <= 0
                 || string.IsNullOrWhiteSpace(profile.SdkVersion) || string.IsNullOrWhiteSpace(profile.ShaderProfile))
-            || profiles.Distinct().Count() != profiles.Length))
+            || profiles.Select(profile => (profile.PackageVersion, profile.SdkVersion, profile.ShaderProfile)).Distinct().Count() != profiles.Length))
             throw new WorkerProtocolException("包 Worker 支持的包身份列表无效或重复。", "WorkerPackageCapabilitiesInvalid");
+        if (value.SupportedPackageProfiles is { } capabilityProfiles && capabilityProfiles.Any(profile => profile.Capabilities is { } capabilities
+            && (capabilities.Length is 0 or > 256 || capabilities.Any(string.IsNullOrWhiteSpace)
+                || capabilities.Distinct(StringComparer.Ordinal).Count() != capabilities.Length)))
+            throw new WorkerProtocolException("包 Worker 支持的能力集合缺失、重复或无效。", "WorkerPackageCapabilitiesInvalid");
     }
     /// <summary>复用静态会话的受验证 open 二进制形状。</summary>
     public static byte[] EncodeOpen(Guid sessionId, ReadOnlySpan<byte> snapshotBytes) => StaticRenderWorkerContract.EncodeOpen(sessionId, snapshotBytes);
@@ -144,4 +148,6 @@ public sealed record PackageRenderWorkerCapabilities(string EngineIdentity, stri
 
 /// <summary>实际 Worker 明确支持的一条包／SDK／shader 身份；私有 IPC 使用，不推断 HTTP 能力。</summary>
 /// <param name="PackageVersion">包格式。</param><param name="SdkVersion">已部署 SDK 合同。</param><param name="ShaderProfile">精确包后端合同。</param>
-public sealed record WorkerPackageProfileDto(int PackageVersion, string SdkVersion, string ShaderProfile);
+/// <param name="Capabilities">该 SDK 次版本实际可用的能力集合。</param>
+public sealed record WorkerPackageProfileDto(int PackageVersion, string SdkVersion, string ShaderProfile,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Capabilities = null);

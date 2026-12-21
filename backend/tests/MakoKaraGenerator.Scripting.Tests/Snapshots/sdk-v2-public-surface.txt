@@ -1,4 +1,4 @@
-# SDK 2.0 author surface
+# SDK 2.1 author surface
 type struct MakoKaraGenerator.Scripting.Affine2 : System.IEquatable<MakoKaraGenerator.Scripting.Affine2>
   ctor (System.Double a, System.Double b, System.Double c, System.Double d, System.Double tx, System.Double ty)
   method MakoKaraGenerator.Scripting.Affine2 Compose(MakoKaraGenerator.Scripting.Affine2 child)

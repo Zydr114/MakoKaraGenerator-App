@@ -79,7 +79,12 @@ public sealed class PackageWorkerContractTests
         var current = legacy with { SupportedPackageProfiles = WorkerPackageProfileAdmission.Current };
         var decoded = PackageRenderWorkerContract.DecodeCapabilities(PackageRenderWorkerContract.EncodeCapabilities(current));
         Assert.Equal(legacy, decoded with { SupportedPackageProfiles = null });
-        Assert.Equal(current.SupportedPackageProfiles, decoded.SupportedPackageProfiles);
+        Assert.Equal(current.SupportedPackageProfiles!.Length, decoded.SupportedPackageProfiles!.Length);
+        for (int i = 0; i < current.SupportedPackageProfiles.Length; i++)
+        {
+            Assert.Equal(current.SupportedPackageProfiles[i] with { Capabilities = null }, decoded.SupportedPackageProfiles[i] with { Capabilities = null });
+            Assert.Equal(current.SupportedPackageProfiles[i].Capabilities, decoded.SupportedPackageProfiles[i].Capabilities);
+        }
         Assert.Null(PackageRenderWorkerContract.DecodeCapabilities(PackageRenderWorkerContract.EncodeCapabilities(legacy)).SupportedPackageProfiles);
     }
 
@@ -93,6 +98,7 @@ public sealed class PackageWorkerContractTests
     [InlineData("unknown-field")]
     [InlineData("duplicate-field")]
     [InlineData("too-many")]
+    [InlineData("duplicate-capability")]
     public void 支持包身份列表拒绝空重复缺失未知及嵌套重复字段(string damage)
     {
         var value = new PackageRenderWorkerCapabilities("engine", PackageProjectSnapshotCodec.Profile, 2, "1.0.0", "v1-shader", new string('a', 64), 1,
@@ -109,6 +115,7 @@ public sealed class PackageWorkerContractTests
             case "empty-shader": profiles[0]!["shaderProfile"] = ""; break;
             case "unknown-field": profiles[0]!["unexpected"] = true; break;
             case "too-many": for (int i = 0; i < 16; i++) profiles.Add(new JsonObject { ["packageVersion"] = i + 4, ["sdkVersion"] = "future", ["shaderProfile"] = "future" }); break;
+            case "duplicate-capability": profiles[0]!["capabilities"]!.AsArray().Add(profiles[0]!["capabilities"]![0]!.DeepClone()); break;
         }
         string encoded = json.ToJsonString();
         if (damage == "duplicate-field") encoded = encoded.Replace("\"packageVersion\":3", "\"packageVersion\":3,\"PackageVersion\":3", StringComparison.Ordinal);

@@ -14,16 +14,18 @@ public sealed class WorkerPackageProfileAdmissionTests
     [InlineData("v1-only")]
     [InlineData("future-sdk")]
     [InlineData("wrong-shader")]
+    [InlineData("wrong-capabilities")]
     public void 新Host要求实际Worker部署精确v2合同并拒绝仅v1或错配能力(string damage)
     {
         var current = Current();
-        var v2 = Assert.Single(WorkerPackageProfileAdmission.Current);
+        var v2 = WorkerPackageProfileAdmission.Current[^1];
         var invalid = current with { SupportedPackageProfiles = damage switch
         {
             "missing" => null,
             "v1-only" => [LegacyV1Dto],
-            "future-sdk" => [v2 with { SdkVersion = "2.1.0" }],
+            "future-sdk" => [v2 with { SdkVersion = "2.2.0" }],
             "wrong-shader" => [v2 with { ShaderProfile = LegacyV1.ShaderProfile }],
+            "wrong-capabilities" => [v2 with { Capabilities = ["token.affine"] }],
             _ => throw new ArgumentException(damage),
         } };
         WorkerPackageProfileAdmission.RequireCurrent(current, "WorkerPackageUnavailable");
@@ -35,13 +37,14 @@ public sealed class WorkerPackageProfileAdmissionTests
     public void 固定输入核验精确v2包身份拒绝v1并允许当前SDK补丁()
     {
         var current = Current();
-        EffectPackageProfile patch = EffectPackageProfiles.V2 with { SdkVersion = "2.0.7" };
-        WorkerPackageProfileAdmission.RequireInput(current, [EffectPackageProfiles.V2, patch]);
+        EffectPackageProfile patch = EffectPackageProfiles.V2 with { SdkVersion = "2.1.7" };
+        EffectPackageProfile legacyPatch = EffectPackageProfiles.V2Minor0 with { SdkVersion = "2.0.7" };
+        WorkerPackageProfileAdmission.RequireInput(current, [EffectPackageProfiles.V2, patch, legacyPatch]);
         foreach (var profile in new[]
         {
             LegacyV1,
             LegacyV1 with { SdkVersion = "1.0.1" },
-            EffectPackageProfiles.V2 with { SdkVersion = "2.1.0" },
+            EffectPackageProfiles.V2 with { SdkVersion = "2.2.0" },
             EffectPackageProfiles.V2 with { ShaderProfile = LegacyV1.ShaderProfile },
         })
             Assert.Equal("WorkerPackageProfileMismatch", Assert.Throws<WorkerProtocolException>(() =>

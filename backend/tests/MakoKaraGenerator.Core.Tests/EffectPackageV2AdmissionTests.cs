@@ -25,17 +25,21 @@ public sealed class EffectPackageV2AdmissionTests
         Assert.Equal("PackageProfileMismatch", Assert.Throws<EffectPackageException>(() =>
             EffectPackageContents.Create(oldManifest, EffectPackageFixture.Inputs(files), V1Profile)).Code);
 
-        var current = SdkV2PackageFixture.Contents(manifest => manifest["sdkVersion"] = "2.0.7");
-        Assert.Equal("2.0.7", current.Profile.SdkVersion); Assert.True(EffectPackageProfiles.IsSupported(current.Profile));
+        var current = SdkV2PackageFixture.Contents(manifest => manifest["sdkVersion"] = "2.1.7");
+        Assert.Equal("2.1.7", current.Profile.SdkVersion); Assert.True(EffectPackageProfiles.IsSupported(current.Profile));
         Assert.Equal(600_000, current.LineExitDurationUs); Assert.Empty(current.Emitters);
         var definition = EffectPackageDefinition.Read(current);
         Assert.Equal(current.Requires, definition.Requires); Assert.Equal(current.LineExitDurationUs, definition.LineExitDurationUs);
         Assert.NotEqual(current.Revision, SdkV2PackageFixture.Contents().Revision);
+
+        var legacy = SdkV2PackageFixture.Contents(manifest => manifest["sdkVersion"] = "2.0.7");
+        Assert.True(EffectPackageProfiles.IsSupported(legacy.Profile));
+        Assert.True(EffectPackageProfiles.CapabilitiesFor(legacy.Profile).SetEquals(EffectPackageProfiles.SupportedV2Capabilities));
     }
 
     [Theory]
     [InlineData("sdkVersion", "3.0.0")]
-    [InlineData("sdkVersion", "2.1.0")]
+    [InlineData("sdkVersion", "2.2.0")]
     [InlineData("sdkVersion", "2.0")]
     [InlineData("sdkVersion", "2.00.0")]
     [InlineData("sdkVersion", "2.0.0-preview")]
@@ -148,7 +152,7 @@ public sealed class EffectPackageV2AdmissionTests
             manifest, EffectPackageFixture.Inputs(files), new() { MaximumFileBytes = 1 })).Code);
         using var canceled = new CancellationTokenSource(); canceled.Cancel();
         Assert.Throws<OperationCanceledException>(() => EffectPackageContents.CreateSupported(manifest, EffectPackageFixture.Inputs(files), cancellationToken: canceled.Token));
-        string duplicate = Encoding.UTF8.GetString(manifest).Replace("\"sdkVersion\":\"2.0.0\"", "\"sdkVersion\":\"2.0.0\",\"sdkVersion\":\"2.0.0\"", StringComparison.Ordinal);
+        string duplicate = Encoding.UTF8.GetString(manifest).Replace("\"sdkVersion\":\"2.1.0\"", "\"sdkVersion\":\"2.1.0\",\"sdkVersion\":\"2.1.0\"", StringComparison.Ordinal);
         Assert.Equal("PackageJsonDuplicateKey", Assert.Throws<EffectPackageException>(() => EffectPackageContents.CreateSupported(
             Encoding.UTF8.GetBytes(duplicate), EffectPackageFixture.Inputs(files))).Code);
     }

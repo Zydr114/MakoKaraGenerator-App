@@ -8,7 +8,7 @@ using MakoKaraGenerator.Scripting.V2;
 namespace MakoKaraGenerator.Scripting.Tests;
 
 /// <summary>
-/// M13 G3：SDK 2.0 冻结。作者可见表面 = <c>MakoKaraGenerator.Scripting.V2</c> 的公开类型，
+/// SDK 2.1 冻结。作者可见表面 = <c>MakoKaraGenerator.Scripting.V2</c> 的公开类型，
 /// 加上独立的演唱者调色板工具及公开／受保护成员签名可达的项目内公开类型（如 Affine2、MaterialValue、ShadowValue）。
 /// 任何类型或成员的增删改都会让本测试失败：须先升 SDK 版本（包 sdkVersion 与准入），
 /// 再用 <c>MAKO_UPDATE_SDK_SURFACE=1</c> 重写快照，并在提交里说明表面变化。
@@ -33,7 +33,7 @@ public sealed class SdkV2PublicSurfaceSnapshotTests
         string[] want = expected.Split('\n'), have = actual.Split('\n');
         var removed = want.Except(have, StringComparer.Ordinal).Take(20).ToArray();
         var added = have.Except(want, StringComparer.Ordinal).Take(20).ToArray();
-        Assert.True(expected == actual, "SDK 2.0 已冻结（M13）：作者可见表面变化须升 SDK 版本，再以 " + UpdateVariable
+        Assert.True(expected == actual, "SDK 2.1 已冻结：作者可见表面变化须升 SDK 版本，再以 " + UpdateVariable
             + "=1 重写快照。\n移除：\n  " + string.Join("\n  ", removed) + "\n新增：\n  " + string.Join("\n  ", added));
     }
 
@@ -42,7 +42,7 @@ public sealed class SdkV2PublicSurfaceSnapshotTests
     {
         var version = Version.Parse(EffectPackageProfiles.V2.SdkVersion);
         Assert.Equal(Header(), File.ReadLines(SnapshotPath()).First());
-        Assert.Equal((2, 0), (version.Major, version.Minor));
+        Assert.Equal((2, 1), (version.Major, version.Minor));
     }
 
     private static string SnapshotPath([CallerFilePath] string source = "")

@@ -34,7 +34,7 @@ public sealed class PerfFixturePackageGraphRegionsTests : PerfFixturePackageTest
     public async Task 高分辨率输出时图只占本行区域()
     {
         var target = new RenderTarget { PixelWidth = 2560, PixelHeight = 1440 };
-        const long screen = 2560L * 1440 * 4;
+        const long screen = 2560L * 1440 * 8;
         var (full, fullPeak) = await RenderGraphRegion("blur", true, false, false, target);
         var (tight, tightPeak) = await RenderGraphRegion("blur", true, false, true, target);
         // Moving the surface origin rounds a few antialiased decoration pixels differently.

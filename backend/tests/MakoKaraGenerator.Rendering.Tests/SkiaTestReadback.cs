@@ -11,6 +11,9 @@ internal static class SkiaTestReadback
     internal static double Encode(double value)
         => value <= 0.0031308 ? 12.92 * value : 1.055 * Math.Pow(value, 1 / 2.4) - 0.055;
 
+    internal static double ScaleLight(byte channel, byte alpha, double factor)
+        => alpha == 0 ? 0 : alpha * Encode(Decode((double)channel / alpha) * factor);
+
     internal static byte Mix(byte from, byte to, double weight)
         => (byte)Math.Round(255 * Encode(Decode(from / 255d) * (1 - weight) + Decode(to / 255d) * weight));
 

@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using MakoKaraGenerator.Scripting;
-using MakoKaraGenerator.Scripting.V2;
 
 namespace MakoKaraGenerator.Rendering;
 
@@ -12,10 +11,6 @@ public sealed partial class PreparedRenderFrame
     public ImmutableArray<PreparedOverlayOwner> OverlayOwners { get; private init; } = [];
     /// <summary>完整输出中的圆点视图，不丢弃其他图元。</summary>
     public ImmutableArray<DotBatch> DotBatches { get; } = [];
-    /// <summary>按实例和写入顺序固定的临时辉光输出。</summary>
-    public ImmutableArray<PreparedTransientGlow> TransientGlows { get; private init; } = [];
-    /// <summary>按实例和写入顺序固定的临时阴影输出。</summary>
-    public ImmutableArray<PreparedTransientShadow> TransientShadows { get; private init; } = [];
     /// <summary>本帧固定的全实例绘制预算，不因预览密度自动减少。</summary>
     public VisualOutputBudget VisualBudget { get; } = VisualOutputBudget.Default;
     /// <summary>附加已完成的视觉输出和诊断，保留文字／几何闭包的全部引用。</summary>
@@ -38,56 +33,6 @@ public sealed partial class PreparedRenderFrame
         VisualOutputBudget? budget = null)
         => WithOverlaySnapshot(batches.IsDefault ? default : [.. batches.Cast<OverlayBatch>()], diagnostics, budget);
 
-    /// <summary>附加经过目标、数值和实例身份验证的临时装饰输出。</summary>
-    public PreparedRenderFrame WithTransientStyles(ImmutableArray<PreparedTransientGlow> glows,
-        ImmutableArray<PreparedTransientShadow> shadows)
-    {
-        if (glows.IsDefault || shadows.IsDefault || glows.Length + shadows.Length > GraphBindingBudget.MaximumWrites)
-            throw new PreparedFrameException("GraphOutputBudgetExceeded", "临时装饰写入超过固定帧图／材质事务预算。");
-        foreach (var item in glows)
-        {
-            if (item is null || !item.InstanceId.IsValid || string.IsNullOrWhiteSpace(item.ArtifactHash) || item.Write is null
-                || item.Write.Target is not (TextTarget.Family or TextTarget.Base or TextTarget.Mark)
-                || !Enum.IsDefined(item.Write.State) || !double.IsFinite(item.Write.Weight) || item.Write.Weight is < 0 or > 1)
-                throw new PreparedFrameException("InvalidPreparedTransientStyle", "临时辉光写入或作者身份无效。");
-            ValidateTarget(item.Write.Target);
-        }
-        foreach (var item in shadows)
-        {
-            if (item is null || !item.InstanceId.IsValid || string.IsNullOrWhiteSpace(item.ArtifactHash) || item.Write is null
-                || item.Write.Target is not (TextTarget.Family or TextTarget.Base or TextTarget.Mark)
-                || !Enum.IsDefined(item.Write.State) || !double.IsFinite(item.Write.Weight) || item.Write.Weight is < 0 or > 1)
-                throw new PreparedFrameException("InvalidPreparedTransientStyle", "临时阴影写入或作者身份无效。");
-            ValidateTarget(item.Write.Target);
-        }
-        if (glows.SequenceEqual(TransientGlows) && shadows.SequenceEqual(TransientShadows)) return this;
-        return new(this, OverlayBatches, DiagnosticSnapshot, VisualBudget)
-        { TransientGlows = glows, TransientShadows = shadows };
-
-        void ValidateTarget(TextTarget target)
-        {
-            bool exists = target switch
-            {
-                TextTarget.Family family => HierarchyScene.TokenGeometries.Any(item => item.WithRuby == family.Value),
-                TextTarget.Base basic => HierarchyScene.TokenGeometries.Any(item => item.BaseOnly == basic.Value),
-                TextTarget.Mark mark => HierarchyScene.MarkGeometries.Any(item => item.Target == mark.Value),
-                _ => false,
-            };
-            if (!exists) throw new PreparedFrameException("InvalidPreparedTransientStyleTarget", "临时装饰目标不属于本帧。");
-        }
-    }
-    /// <summary>读取一个真实文字目标的辉光贡献，保持实例和写入顺序。</summary>
-    public ImmutableArray<PreparedTransientGlow> GetTransientGlows(TextTarget target)
-    {
-        ArgumentNullException.ThrowIfNull(target);
-        return [.. TransientGlows.Where(item => item.Write.Target == target)];
-    }
-    /// <summary>读取一个真实文字目标的阴影贡献，保持实例和写入顺序。</summary>
-    public ImmutableArray<PreparedTransientShadow> GetTransientShadows(TextTarget target)
-    {
-        ArgumentNullException.ThrowIfNull(target);
-        return [.. TransientShadows.Where(item => item.Write.Target == target)];
-    }
     /// <summary>宿主附加封闭图元及完整稳定诊断日志。</summary>
     public PreparedRenderFrame WithOverlaySnapshot(ImmutableArray<OverlayBatch> batches, RuntimeDiagnosticSnapshot diagnostics,
         VisualOutputBudget? budget = null, ImmutableArray<PreparedOverlayOwner> owners = default)
@@ -143,6 +88,7 @@ public sealed partial class PreparedRenderFrame
         FinalMarkGeometry = source.FinalMarkGeometry; FinalGroupGeometry = source.FinalGroupGeometry; Playback = source.Playback;
         DiagnosticSnapshot = diagnostics; OverlayOwners = source.OverlayOwners; OverlayBatches = batches; DotBatches = [.. batches.OfType<DotBatch>()]; VisualBudget = budget;
         TransientGlows = source.TransientGlows; TransientShadows = source.TransientShadows;
+        GlowsByTarget = source.GlowsByTarget; ShadowsByTarget = source.ShadowsByTarget;
         ImageEffects = source.ImageEffects; Materials = source.Materials; SourceMaterials = source.SourceMaterials;
         V2ParticleSnapshots = source.V2ParticleSnapshots; V2Particles = source.V2Particles; V2AnchorStatistics = source.V2AnchorStatistics;
         _appearances = source._appearances; _markAppearances = source._markAppearances;

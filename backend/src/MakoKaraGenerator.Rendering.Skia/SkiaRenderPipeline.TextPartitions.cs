@@ -20,15 +20,15 @@ public sealed partial class SkiaRenderPipeline
         foreach (var item in prepared.BaseTransforms) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
         foreach (var item in prepared.BaseStyles) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
         foreach (var item in prepared.ClusterTransforms) if (Matches(item.Target.TokenId, item.Target.BindingId)) return true;
-        if (prepared.TransientGlows.Any(item => MatchesText(item.Write.Target)) || prepared.TransientShadows.Any(item => MatchesText(item.Write.Target))) return true;
+        if (!prepared.TransientGlows.IsEmpty || !prepared.TransientShadows.IsEmpty)
+            foreach (var geometry in prepared.FinalGeometry)
+            {
+                if (!Matches(geometry.WithRuby.TokenId, geometry.WithRuby.BindingId)) continue;
+                if (Active(geometry.BaseOnly) || !geometry.Ruby.IsEmpty && Active(geometry.WithRuby)) return true;
+            }
         return false;
+        bool Active(TextTarget target) => !prepared.GetTransientGlows(target).IsEmpty || !prepared.GetTransientShadows(target).IsEmpty;
         bool Matches(Fx.TokenId source, Fx.BindingId load) => load.Value == binding && (token is null || source.Value == token);
-        bool MatchesText(TextTarget target) => target switch
-        {
-            TextTarget.Family family => Matches(family.Value.TokenId, family.Value.BindingId),
-            TextTarget.Base basic => Matches(basic.Value.TokenId, basic.Value.BindingId),
-            _ => false,
-        };
     }
 
     private static bool HasOnlyRubyPartitions(PreparedRenderFrame? prepared, string binding, string token)
@@ -51,17 +51,10 @@ public sealed partial class SkiaRenderPipeline
     {
         var id = scene.Frame.Line!.Tokens[index].Id;
         BaseTokenTarget target = new(new(id), new(scene.BindingId!));
-        TextTarget familyTextTarget = new TextTarget.Family(new(new(id), new(scene.BindingId!)));
-        TextTarget baseTextTarget = new TextTarget.Base(target);
-        var familyGlows = prepared?.GetTransientGlows(familyTextTarget) ?? [];
-        var familyShadows = prepared?.GetTransientShadows(familyTextTarget) ?? [];
-        var baseGlows = ruby is null ? prepared?.GetTransientGlows(baseTextTarget) ?? [] : [];
-        var baseShadows = ruby is null ? prepared?.GetTransientShadows(baseTextTarget) ?? [] : [];
-        TextRun WithTransients(TextRun value) => value with
-        {
-            TransientGlows = [.. familyGlows, .. baseGlows],
-            TransientShadows = [.. familyShadows, .. baseShadows],
-        };
+        TextTarget leaf = ruby is null ? new TextTarget.Base(target) : new TextTarget.Family(new(target.TokenId, target.BindingId));
+        var glows = prepared?.GetTransientGlows(leaf) ?? [];
+        var shadows = prepared?.GetTransientShadows(leaf) ?? [];
+        TextRun WithTransients(TextRun value) => value with { TransientGlows = glows, TransientShadows = shadows };
         var style = ruby is null && prepared?.BaseStyles.Any(item => item.Target == target) == true
             ? prepared.GetBaseDrawingStyle(target) : familyStyle;
         if (warped is not null)

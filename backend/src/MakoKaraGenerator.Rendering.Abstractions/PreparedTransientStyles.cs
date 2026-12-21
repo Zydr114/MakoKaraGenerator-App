@@ -30,6 +30,8 @@ public sealed record PreparedTransientGlow
     public TextWrite.TransientGlow Write { get; }
     /// <summary>绘制后端的固定辉光描述。</summary>
     public GlowSpec Spec { get; }
+    /// <summary>本次采样中所有实例的辉光写入序号，归并到绘制目标后仍保留。</summary>
+    public int Order { get; internal init; }
 }
 
 /// <summary>固定帧中的临时阴影贡献及其真实实例归属。</summary>

@@ -4,7 +4,6 @@ using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
 using SkiaSharp;
 using Fx = MakoKaraGenerator.Scripting;
-using MakoKaraGenerator.Scripting.V2;
 using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
 using static MakoKaraGenerator.Rendering.Skia.SkiaGradientFactory;
 using static MakoKaraGenerator.Rendering.Skia.SkiaWipeRenderer;
@@ -231,9 +230,9 @@ public sealed partial class SkiaRenderPipeline
         if (capture is null || capture is { Source: Core.Effects.GraphInputSource.TargetColor, Part: null })
         {
             bool hasGlow = capture?.Recipe.IncludeGlow != false && (AnyLineStyle(HasGlow, includeLeadIn: true)
-                || prepared?.TransientGlows.Any(item => TargetInBinding(item.Write.Target, scene.BindingId!)) == true);
+                || runs.Any(run => !run.TransientGlows.IsDefaultOrEmpty));
             bool hasShadow = capture?.Recipe.IncludeShadow != false && (AnyLineStyle(HasShadow)
-                || prepared?.TransientShadows.Any(item => TargetInBinding(item.Write.Target, scene.BindingId!)) == true);
+                || runs.Any(run => !run.TransientShadows.IsDefaultOrEmpty));
             bool hasStroke = capture?.Recipe.IncludeStroke != false && AnyLineStyle(HasStroke);
             bool splitParts = hasGlow || (hasShadow || hasStroke) && (baseRuns > 1 || runs.Count - baseRuns > 1);
             if (splitParts)
@@ -373,13 +372,5 @@ public sealed partial class SkiaRenderPipeline
 
         static bool SameTransientGlows(ImmutableArray<PreparedTransientGlow> left, ImmutableArray<PreparedTransientGlow> right)
             => left.IsDefaultOrEmpty ? right.IsDefaultOrEmpty : !right.IsDefaultOrEmpty && left.SequenceEqual(right);
-
-        static bool TargetInBinding(TextTarget target, string binding) => target switch
-        {
-            TextTarget.Family family => family.Value.BindingId.Value == binding,
-            TextTarget.Base basic => basic.Value.BindingId.Value == binding,
-            _ => false,
-        };
-
     }
 }

@@ -37,6 +37,24 @@ public sealed class SharedGlowTests
         return SkiaTestReadback.Pixels(captured.Surface.Image, linear: true);
     }
 
+    [Fact]
+    public void 槽位按真实目标后写覆盖且零权重只撤回当前实例的贡献()
+    {
+        using var renderer = new SkiaRenderPipeline();
+        var basis = Adjacent(renderer, false).PreparedFrame!;
+        var token = Assert.Single(basis.FinalGeometry);
+        GlowValue value = new(ColorRgba.White);
+        PreparedTransientGlow Slot(string instance, TextTarget target, double weight)
+            => new(new(instance), "hash", null, target, TextState.Unsung, value, weight, false, "entry");
+        var frame = basis.WithTransientStyles([
+            Slot("a", token.WithRuby, .25), Slot("b", token.BaseOnly, .5), Slot("a", token.BaseOnly, .75),
+        ], []);
+        Assert.Equal([.5, .75], frame.GetTransientGlows(token.BaseOnly).Select(item => item.Write.Weight));
+        Assert.Equal(.25, Assert.Single(frame.GetTransientGlows(token.WithRuby)).Write.Weight);
+        var withdrawn = frame.WithTransientStyles(frame.TransientGlows.Add(Slot("a", token.BaseOnly, 0)), []);
+        Assert.Equal("b", Assert.Single(withdrawn.GetTransientGlows(token.BaseOnly)).InstanceId.Value);
+    }
+
     [Theory]
     [InlineData(false, 0)]
     [InlineData(false, .00001)]

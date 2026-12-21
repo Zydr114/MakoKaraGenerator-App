@@ -11,9 +11,9 @@ internal static class SkiaColorSpaces
         => new(width, height, SKColorType.RgbaF16, SKAlphaType.Premul, SrgbLinear);
 
     // Skia may choose an 8-bit intermediate even when the parent canvas is F16.
-    internal static int SaveLinearLayer(this SKCanvas canvas, SKPaint? paint = null, SKRect? bounds = null)
+    internal static int SaveLinearLayer(this SKCanvas canvas, SKPaint? paint = null)
     {
-        var layer = new SKCanvasSaveLayerRec { Paint = paint, Bounds = bounds, Flags = SKCanvasSaveLayerRecFlags.F16ColorType };
+        var layer = new SKCanvasSaveLayerRec { Paint = paint, Flags = SKCanvasSaveLayerRecFlags.F16ColorType };
         return canvas.SaveLayer(in layer);
     }
 }

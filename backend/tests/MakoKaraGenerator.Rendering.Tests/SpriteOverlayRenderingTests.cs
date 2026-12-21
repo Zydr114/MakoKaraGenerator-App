@@ -38,14 +38,14 @@ public sealed class SpriteOverlayRenderingTests
         using (SKCanvas canvas = new(expected))
         {
             canvas.Scale((float)target.ScaleXOf(snapshot.Composition), (float)target.ScaleYOf(snapshot.Composition));
-            using SKPaint paint = new() { IsAntialias = true, Color = new(100, 100, 25, 64) }; canvas.DrawRect(new(40, 20, 80, 40), paint);
+            using SKPaint paint = new() { IsAntialias = true, Color = new(146, 100, 34, 64) }; canvas.DrawRect(new(40, 20, 80, 40), paint);
             paint.Color = new(20, 40, 240, 255); canvas.DrawRect(new(100, 20, 120, 40), paint); canvas.DrawRect(new(140, 20, 160, 40), paint);
         }
         Marshal.Copy(expected.GetPixels(), expectedBytes, 0, expectedBytes.Length); var actualBytes = frame.PixelMemory.ToArray();
         for (int index = 0; index < expectedBytes.Length; index++)
             if (index % 4 == 3) Assert.Equal(expectedBytes[index], actualBytes[index]);
             else Assert.InRange(Math.Abs(expectedBytes[index] - actualBytes[index]), 0, 2);
-        Pixel(60, 30, 100, 100, 25, 64); Pixel(110, 30, 20, 40, 240, 255); Pixel(150, 30, 20, 40, 240, 255); Pixel(35, 30, 0, 0, 0, 0);
+        Pixel(60, 30, 146, 100, 34, 64); Pixel(110, 30, 20, 40, 240, 255); Pixel(150, 30, 20, 40, 240, 255); Pixel(35, 30, 0, 0, 0, 0);
         void Pixel(int x, int y, int red, int green, int blue, int alpha)
         {
             Assert.True(frame.TryGetPixel((int)(x * target.ScaleXOf(snapshot.Composition)), (int)(y * target.ScaleYOf(snapshot.Composition)), out var pixel));

@@ -93,7 +93,7 @@ internal sealed partial class SkiaOverlayRenderer
                 // SaveLayer bounds are only a hint. This explicit clip bounds both the layer
                 // allocation and actual SVG execution to the preflighted complete Picture region.
                 canvas.ClipRect(program.Bounds);
-                if (tintLayer) canvas.SaveLinearLayer(paint, program.Bounds);
+                if (tintLayer) canvas.SaveLinearLayer(paint);
                 try { request.CancellationToken.ThrowIfCancellationRequested(); canvas.DrawPicture(program.Picture); }
                 finally { if (tintLayer) canvas.Restore(); }
             }

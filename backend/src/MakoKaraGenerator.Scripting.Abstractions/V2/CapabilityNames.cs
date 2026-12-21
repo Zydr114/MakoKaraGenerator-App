@@ -48,6 +48,10 @@ public static class CapabilityNames
     public const string ImageGraph = "image.graph";
     /// <summary>SDK 2.1 可串联的图绑定与逐级权重。</summary>
     public const string ImageGraphWeight = "image.graph.weight";
+    /// <summary>SDK 2.1 可追加或交叉淡化独立发光贡献。</summary>
+    public const string StyleGlowTransient = "style.glow.transient";
+    /// <summary>SDK 2.1 可追加独立阴影贡献。</summary>
+    public const string StyleShadowTransient = "style.shadow.transient";
     /// <summary>组目标的图绑定。</summary>
     public const string ImageGraphGroup = "image.graph.group";
     /// <summary>包材质节点的逐帧 uniform。</summary>
@@ -77,7 +81,7 @@ public static class CapabilityNames
     public static ImmutableArray<string> All { get; } =
     [
         TokenAffine, LineAffine, GroupAffine, MarkAffine, ClusterAffine, TokenOpacity, GroupOpacity,
-        StyleFill, StyleStroke, StyleShadow, StyleGlow, StyleWipe, TimelineIndex, LineExit,
+        StyleFill, StyleStroke, StyleShadow, StyleGlow, StyleGlowTransient, StyleShadowTransient, StyleWipe, TimelineIndex, LineExit,
         TokenWarp, ClusterWarp, MarkWarp, ImageGraph, ImageGraphWeight, ImageGraphGroup, MaterialUniform,
         ParticlesContinuous, ParticlesBurst, VisualsDots, VisualsSegments, VisualsTrails, VisualsSprites, VisualsPaths,
         SvgVector, SvgAtlas, MediaFeatures,

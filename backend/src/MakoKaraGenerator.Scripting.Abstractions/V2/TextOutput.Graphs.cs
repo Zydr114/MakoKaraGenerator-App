@@ -85,7 +85,7 @@ public sealed partial class TextOutput
         }
     }
     private void RequireGraphTransaction()
-    { _graphFailure?.Throw(); GraphCancellation.ThrowIfCancellationRequested(); }
+    { _graphFailure?.Throw(); _transientStyleFailure?.Throw(); GraphCancellation.ThrowIfCancellationRequested(); }
 }
 
 /// <summary>本次 Evaluate 中独立图阶段的临时句柄。</summary>

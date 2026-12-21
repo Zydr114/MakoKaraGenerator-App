@@ -60,6 +60,10 @@ public sealed partial record FrameOutput
     public ImmutableArray<GroupTransform> GroupTransforms { get; init; } = [];
     /// <summary>组共同透明度的有限非负乘数；宿主最终校验并隔离合成。</summary>
     public ImmutableArray<GroupOpacity> GroupOpacities { get; init; } = [];
+    /// <summary>按求值顺序保留的独立临时辉光贡献。</summary>
+    public ImmutableArray<V2.TextWrite.TransientGlow> TransientGlows { get; init; } = [];
+    /// <summary>按求值顺序保留的独立临时阴影贡献。</summary>
+    public ImmutableArray<V2.TextWrite.TransientShadow> TransientShadows { get; init; } = [];
     /// <summary>每目标最后一次绑定；不同实例由宿主保留各自输出并串接。</summary>
     public ImmutableArray<ImageEffectBinding> ImageEffects { get; init; } = [];
 }

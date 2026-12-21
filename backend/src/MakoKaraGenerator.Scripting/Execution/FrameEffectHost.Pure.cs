@@ -107,6 +107,8 @@ internal sealed partial class FrameEffectHost
         var warps = ImmutableArray.CreateBuilder<TextWrite.Warp>();
         var graphs = ImmutableArray.CreateBuilder<TextWrite.GraphBinding>();
         var materialWrites = ImmutableArray.CreateBuilder<TextWrite>();
+        var transientGlows = ImmutableArray.CreateBuilder<TextWrite.TransientGlow>();
+        var transientShadows = ImmutableArray.CreateBuilder<TextWrite.TransientShadow>();
         Dictionary<(ImageEffectTarget, int), ImageEffectBinding> graphBindings = [];
         foreach (var write in snapshot.Writes)
         {
@@ -120,6 +122,8 @@ internal sealed partial class FrameEffectHost
                 graphBindings[(target, graph.Stage)] = new(target, graph.Value) { Stage = graph.Stage, Weight = graph.Weight };
                 continue;
             }
+            if (write is TextWrite.TransientGlow glow) { transientGlows.Add(glow); continue; }
+            if (write is TextWrite.TransientShadow shadow) { transientShadows.Add(shadow); continue; }
             if (write is TextWrite.Fill or TextWrite.Strokes or TextWrite.MaterialUniform) materialWrites.Add(write);
             if (write is TextWrite.MaterialUniform) continue; // Final identity is a whole-frame host reduction.
             if (write is TextWrite.Warp warp) { warps.Add(warp); continue; }
@@ -154,6 +158,8 @@ internal sealed partial class FrameEffectHost
             TextWarps = warps.ToImmutable(),
             GraphWrites = graphs.ToImmutable(),
             MaterialWrites = materialWrites.ToImmutable(),
+            TransientGlows = transientGlows.ToImmutable(),
+            TransientShadows = transientShadows.ToImmutable(),
             ImageEffects = [.. graphBindings.Values],
             TokenTransforms = [.. transforms.Where(static pair => pair.Key is TextTarget.Family)
                 .Select(static pair => new TokenFamilyTransform(((TextTarget.Family)pair.Key).Value, pair.Value))],

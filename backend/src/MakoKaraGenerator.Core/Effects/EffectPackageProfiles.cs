@@ -17,7 +17,8 @@ public static class EffectPackageProfiles
     internal const bool EnableV2ParticlesAndVisuals = true;
     private static readonly ImmutableHashSet<string> V20Capabilities = BuildV2Capabilities();
     /// <summary>当前已接通的 v2 必须能力；后续能力在实际接通前明确拒绝。</summary>
-    public static IReadOnlySet<string> SupportedV2Capabilities { get; } = V20Capabilities.Add("image.graph.weight");
+    public static IReadOnlySet<string> SupportedV2Capabilities { get; } = V20Capabilities.Union([
+        "image.graph.weight", "style.glow.transient", "style.shadow.transient"]);
 
     /// <summary>指定 SDK 次版本实际可用的能力集合，供包准入与 Worker 握手共同使用。</summary>
     public static IReadOnlySet<string> CapabilitiesFor(EffectPackageProfile profile)

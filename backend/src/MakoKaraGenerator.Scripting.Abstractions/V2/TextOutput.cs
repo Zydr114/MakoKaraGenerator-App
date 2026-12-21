@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.ExceptionServices;
 
 namespace MakoKaraGenerator.Scripting.V2;
 
@@ -11,6 +12,8 @@ public sealed partial class TextOutput
     private readonly ResourceCatalog _resources;
     private readonly Dictionary<TextTarget, Affine2> _transforms = [];
     private readonly List<TextWrite> _writes = [];
+    private int _transientStyleWriteCount;
+    private ExceptionDispatchInfo? _transientStyleFailure;
     private bool _closed;
 
     /// <summary>宿主建立本帧输出范围；全局组几何不授予写权，writableGroups 必须由运行父树绑定检查取得。</summary>
@@ -124,6 +127,51 @@ public sealed partial class TextOutput
     {
         RequireStyle(target, CapabilityNames.StyleGlow); RequireState(state);
         foreach (var each in States(state)) _writes.Add(new TextWrite.Glow(target, each, value));
+    }
+
+    /// <summary>按权重独立叠加临时辉光，不替换基础辉光或其他实例贡献。</summary>
+    public void AddGlow(TextTarget target, TextState state, GlowValue glow, double weight = 1)
+        => WriteTransientGlow(target, state, glow, weight, crossFade: false);
+
+    /// <summary>将当前辉光与独立临时辉光按权重交叉淡化。</summary>
+    public void CrossFadeGlow(TextTarget target, TextState state, GlowValue glow, double weight)
+        => WriteTransientGlow(target, state, glow, weight, crossFade: true);
+
+    /// <summary>按权重独立叠加临时阴影，不替换基础阴影或其他实例贡献。</summary>
+    public void AddShadow(TextTarget target, TextState state, ShadowValue shadow, double weight = 1)
+    {
+        try
+        {
+            RequireStyle(target, CapabilityNames.StyleShadowTransient); RequireState(state);
+            ArgumentNullException.ThrowIfNull(shadow); ValidateTransientWeight(weight);
+            ChargeTransientStyleWrite();
+            foreach (var each in States(state)) _writes.Add(new TextWrite.TransientShadow(target, each, shadow, weight));
+        }
+        catch (Exception error) { _transientStyleFailure ??= ExceptionDispatchInfo.Capture(error); throw; }
+    }
+
+    private void WriteTransientGlow(TextTarget target, TextState state, GlowValue glow, double weight, bool crossFade)
+    {
+        try
+        {
+            RequireStyle(target, CapabilityNames.StyleGlowTransient); RequireState(state);
+            ArgumentNullException.ThrowIfNull(glow); ValidateTransientWeight(weight);
+            ChargeTransientStyleWrite();
+            foreach (var each in States(state)) _writes.Add(new TextWrite.TransientGlow(target, each, glow, weight, crossFade));
+        }
+        catch (Exception error) { _transientStyleFailure ??= ExceptionDispatchInfo.Capture(error); throw; }
+    }
+
+    private static void ValidateTransientWeight(double weight)
+    {
+        if (!double.IsFinite(weight) || weight is < 0 or > 1 || weight > 0 && (float)weight == 0)
+            throw new EffectOutputException("InvalidTransientStyleWeight", "临时外观权重须为可表示的有限 [0,1] 值。");
+    }
+    private void ChargeTransientStyleWrite()
+    {
+        if (_transientStyleWriteCount >= 1024)
+            throw new EffectOutputException("TransientStyleBudgetExceeded", "临时辉光与阴影写入超过每次求值的 1024 项预算。");
+        _transientStyleWriteCount++;
     }
     /// <summary>整体替换扫字样式（羽化与高亮，两态共享）；只用于元素族与底字，文字标记没有扫字样式。</summary>
     public void SetWipe(TextTarget target, WipeValue wipe)

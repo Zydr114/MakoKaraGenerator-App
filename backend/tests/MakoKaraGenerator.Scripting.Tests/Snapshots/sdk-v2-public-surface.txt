@@ -2243,7 +2243,9 @@ type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String ParticlesContinuous = particles.continuous
   field const System.String StyleFill = style.fill
   field const System.String StyleGlow = style.glow
+  field const System.String StyleGlowTransient = style.glow.transient
   field const System.String StyleShadow = style.shadow
+  field const System.String StyleShadowTransient = style.shadow.transient
   field const System.String StyleStroke = style.stroke
   field const System.String StyleWipe = style.wipe
   field const System.String SvgAtlas = resources.svg.atlas
@@ -2757,8 +2759,11 @@ type enum MakoKaraGenerator.Scripting.V2.TextLinePhase : System.IComparable, Sys
 type sealed class MakoKaraGenerator.Scripting.V2.TextOutput
   method MakoKaraGenerator.Scripting.V2.GraphBindingHandle AppendGraph(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.GraphBindingValue graph, System.Double weight = 1)
   method MakoKaraGenerator.Scripting.V2.GraphBindingHandle AppendGraph(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.GraphHandle graph, System.Double weight = 1)
+  method System.Void AddGlow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.GlowValue glow, System.Double weight = 1)
+  method System.Void AddShadow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.ShadowValue shadow, System.Double weight = 1)
   method System.Void AppendTransform(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.Affine2 localMatrix)
   method System.Void BindGraph(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.GraphBindingValue binding)
+  method System.Void CrossFadeGlow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.GlowValue glow, System.Double weight)
   method System.Void MultiplyOpacity(MakoKaraGenerator.Scripting.V2.TextTarget target, System.Double factor)
   method System.Void SetFill(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.MaterialValue material)
   method System.Void SetGlow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.GlowValue? value)
@@ -2999,6 +3004,35 @@ type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.Transform : MakoKaraG
   method virtual System.Int32 GetHashCode()
   method virtual System.String ToString()
   property MakoKaraGenerator.Scripting.Affine2 LocalMatrix { get; }
+  property virtual System.Type EqualityContract { protected get; }
+type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow? other)
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite? other)
+  method protected virtual System.Boolean PrintMembers(System.Text.StringBuilder builder)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow? left, MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow? left, MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow? right)
+  method virtual MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow <Clone>$()
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.GlowValue Value { get; }
+  property MakoKaraGenerator.Scripting.V2.TextState State { get; }
+  property System.Boolean CrossFade { get; }
+  property System.Double Weight { get; }
+  property virtual System.Type EqualityContract { protected get; }
+type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow? other)
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite? other)
+  method protected virtual System.Boolean PrintMembers(System.Text.StringBuilder builder)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow? left, MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow? left, MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow? right)
+  method virtual MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow <Clone>$()
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.ShadowValue Value { get; }
+  property MakoKaraGenerator.Scripting.V2.TextState State { get; }
+  property System.Double Weight { get; }
   property virtual System.Type EqualityContract { protected get; }
 type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.Warp : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.Warp>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
   method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite.Warp? other)

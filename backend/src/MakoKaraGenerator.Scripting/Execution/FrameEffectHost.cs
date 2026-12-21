@@ -160,6 +160,8 @@ internal sealed partial class FrameEffectHost : IDisposable
             _ => false,
         };
         List<PreparedImageEffectBinding> imageEffects = [];
+        var transientGlows = ImmutableArray.CreateBuilder<PreparedTransientGlow>();
+        var transientShadows = ImmutableArray.CreateBuilder<PreparedTransientShadow>();
         var sourceBindings = _sourceMaterials?.Bindings(scene) ?? [];
         Dictionary<(ImageEffectTarget, PreparedMaterialSlot), PreparedMaterialBinding> materials = sourceBindings.ToDictionary(binding => (binding.Target, binding.Slot));
         foreach (var binding in sourceBindings)
@@ -266,6 +268,10 @@ internal sealed partial class FrameEffectHost : IDisposable
                         [.. groupTransforms.Select(static pair => new GroupTransform(pair.Key, pair.Value))]);
                 imageEffects.AddRange(output.ImageEffects.Select(binding => new PreparedImageEffectBinding(definition.Id, definition.RuntimeHash, binding)
                 { PackageIdentity = definition.PackageIdentity }));
+                transientGlows.AddRange(output.TransientGlows.Select(write => new PreparedTransientGlow(definition.Id,
+                    definition.RuntimeHash, definition.PackageIdentity, write)));
+                transientShadows.AddRange(output.TransientShadows.Select(write => new PreparedTransientShadow(definition.Id,
+                    definition.RuntimeHash, definition.PackageIdentity, write)));
             });
         }
         materialScopes.Complete(styles, markStyles, baseStyles, baseMaterialOwners, baseline, styleOwners, markOwners, materials, timeUs, diagnostics, cancellationToken);
@@ -290,6 +296,7 @@ internal sealed partial class FrameEffectHost : IDisposable
             .WithGroupOpacities([.. groupOpacities.Select(pair => new PreparedGroupOpacity(groupOpacityOwners[pair.Key].Definition.Id,
                 groupOpacityOwners[pair.Key].Definition.RuntimeHash, new(pair.Key, pair.Value))
                 { PackageIdentity = groupOpacityOwners[pair.Key].Definition.PackageIdentity })])
+            .WithTransientStyles(transientGlows.ToImmutable(), transientShadows.ToImmutable())
             .WithImageEffects([.. imageEffects]);
         try
         {

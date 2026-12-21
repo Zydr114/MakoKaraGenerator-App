@@ -31,6 +31,37 @@ public sealed class StyleWriterContractTests
         Assert.Equal(White, Baseline.Get(Target).Sung.Fill);
     }
     [Fact]
+    public void 临时光阴影保留状态权重与精确调用顺序()
+    {
+        var output = Output(capabilities: [CapabilityNames.StyleGlowTransient, CapabilityNames.StyleShadowTransient]);
+        var target = new TextTarget.Family(Target);
+        var glow = new GlowValue(new(1, .2, .1, 1), blurRadiusPx: 5, spreadPx: 2);
+        var shadow = new ShadowValue(new(0, 0, 0, .5), distancePx: 3);
+        output.AddGlow(target, TextState.Both, glow, .25);
+        output.CrossFadeGlow(target, TextState.Sung, glow, .75);
+        output.AddShadow(target, TextState.Unsung, shadow, .5);
+        var writes = output.Complete().Writes;
+        Assert.Collection(writes,
+            item => Assert.Equal(TextState.Unsung, Assert.IsType<TextWrite.TransientGlow>(item).State),
+            item => Assert.Equal(TextState.Sung, Assert.IsType<TextWrite.TransientGlow>(item).State),
+            item => Assert.True(Assert.IsType<TextWrite.TransientGlow>(item).CrossFade),
+            item => Assert.Equal(.5, Assert.IsType<TextWrite.TransientShadow>(item).Weight));
+        Assert.Equal(.25, Assert.IsType<TextWrite.TransientGlow>(writes[0]).Weight);
+        Assert.Equal(.75, Assert.IsType<TextWrite.TransientGlow>(writes[2]).Weight);
+    }
+    [Fact]
+    public void 临时装饰要求次版本能力并拒绝非法权重()
+    {
+        var target = new TextTarget.Family(Target);
+        var glow = new GlowValue(new(1, 1, 1, 1));
+        Assert.Equal("UndeclaredCapability", Assert.Throws<EffectOutputException>(() => Output().AddGlow(target, TextState.Unsung, glow)).Code);
+        Assert.Equal("InvalidTransientStyleWeight", Assert.Throws<EffectOutputException>(() =>
+            Output(capabilities: [CapabilityNames.StyleGlowTransient]).AddGlow(target, TextState.Unsung, glow, double.NaN)).Code);
+        var failed = Output(capabilities: [CapabilityNames.StyleGlowTransient]);
+        var error = Assert.Throws<EffectOutputException>(() => failed.CrossFadeGlow(target, TextState.Unsung, glow, 1.01));
+        Assert.Same(error, Assert.Throws<EffectOutputException>(() => failed.Complete()));
+    }
+    [Fact]
     public void 未写入与显式关闭分开且后项Set可以恢复静态基线()
     {
         var output = Output();

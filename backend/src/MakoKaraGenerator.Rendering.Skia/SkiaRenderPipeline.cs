@@ -276,12 +276,9 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         var svgWork = _overlays.BeginSvgWork();
         using var backdropFrame = CaptureSceneBackdrop(surface, request, frameResources, svgWork);
         _overlays.DrawOverlays(canvas, request, Scripting.OverlayLayer.BehindText, frameResources, svgWork);
-        if (request.PreparedFrame is { } preparedScene && (!preparedScene.Materials.IsEmpty || !preparedScene.BaseMaterials.IsEmpty || !preparedScene.ImageEffects.IsEmpty || !preparedScene.GroupOpacities.IsEmpty))
-        {
-            imageDiagnostics = DrawImageEffectScene(surface, request, frameResources, backdropFrame, out var drawingDiagnostics, out materialDiagnostics);
-            sceneDiagnostics = sceneDiagnostics.Append(drawingDiagnostics);
-        }
-        else DrawLyrics(canvas, request, composition, measuredScene, frameResources);
+        var plan = BuildRenderFramePlan(request, measuredScene);
+        imageDiagnostics = ExecuteFramePlan(plan, surface, request, frameResources, backdropFrame, out var drawingDiagnostics, out materialDiagnostics);
+        sceneDiagnostics = sceneDiagnostics.Append(drawingDiagnostics);
         _overlays.DrawOverlays(canvas, request, Scripting.OverlayLayer.AboveText, frameResources, svgWork);
 
 
@@ -375,35 +372,6 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         if (error is not null)
         {
             ExceptionDispatchInfo.Capture(error).Throw();
-        }
-    }
-
-    /// <summary>
-    /// 画一帧的歌词层。
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// 样式按"基线 → 行覆盖"解析后用于整行（字体、字号、纵向位置、未唱/已唱颜色）；
-    /// 元素级覆盖只会让<b>有可绘制覆盖</b>的那些元素多画几遍。
-    /// 预设不在这里参与：工程里存的就是预设落地后的样式本身（见 <see cref="ProjectSnapshot" />）。
-    /// </para>
-    /// <para>
-    /// 绘制顺序不能反：
-    /// <list type="number">
-    ///   <item>整行按未唱色打底，确立稳定布局；</item>
-    ///   <item>有颜色覆盖的元素各自重画自己的未唱色；</item>
-    ///   <item>当前元素按自己的逐字进度在未唱色与已唱色之间自然过渡；</item>
-    ///   <item>裁切到已唱宽度画已唱色；</item>
-    ///   <item>已唱区域里，有颜色覆盖的元素再补一遍它们自己的已唱色。</item>
-    /// </list>
-    /// </para>
-    /// </remarks>
-    private void DrawLyrics(SKCanvas canvas, RenderRequest request, Composition composition, SceneFrame? measuredScene = null, ImageSurfaceBudgetFrame? resources = null)
-    {
-        var frame = measuredScene ?? request.PreparedFrame?.HierarchyScene ?? _geometry.GetSceneFrame(request.Project, request.TimeUs, request.LayoutLineId);
-        foreach (var item in DrawItems(frame))
-        {
-            if (item.Line is { } line) DrawSceneLine(canvas, request, composition, line, resources: resources);
         }
     }
 

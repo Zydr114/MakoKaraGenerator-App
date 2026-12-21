@@ -18,16 +18,12 @@ public sealed partial class SkiaRenderPipeline
         internal List<int> Indices { get; } = [];
         internal int Order => Indices[0];
     }
-    private void DrawIsolatedScene(SKSurface main, RenderRequest request, ImageSurfaceBudgetFrame resources,
+    private void DrawIsolatedScene(RenderFramePlan plan, SKSurface main, RenderRequest request, ImageSurfaceBudgetFrame resources,
         Action<SKSurface, SceneDrawItem> drawObject, ImmutableArray<RuntimeDiagnostic>.Builder diagnostics)
     {
-        var frame = request.PreparedFrame!;
-        var items = DrawItems(frame.HierarchyScene).ToArray();
-        var nodes = frame.HierarchyScene.Elements.ToDictionary(static item => item.Id, StringComparer.Ordinal);
-        // Frozen parent aliases preserve geometry but still belong to the same logical
-        // group. Composite active and exiting children together before applying alpha.
-        var outputs = frame.GroupOpacities.Where(item => nodes[item.Opacity.Target.NodeId.Value].SourceNodeId is null)
-            .ToDictionary(item => item.Opacity.Target.NodeId.Value, StringComparer.Ordinal);
+        var items = plan.Scene.Items;
+        var nodes = plan.Scene.Nodes;
+        var outputs = plan.GroupOpacities;
         if (outputs.Count == 0) { foreach (var item in items) drawObject(main, item); return; }
         IsolationUnit root = new(); Dictionary<string, IsolationUnit> groups = new(StringComparer.Ordinal);
         for (int index = 0; index < items.Length; index++)

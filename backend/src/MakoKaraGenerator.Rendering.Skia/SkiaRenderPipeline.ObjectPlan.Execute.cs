@@ -9,7 +9,7 @@ public sealed partial class SkiaRenderPipeline
 {
     /// <summary>一次图场景绘制内各对象共用的输入与收集器。</summary>
     private sealed class ImageSceneRun(RenderRequest request, ImageSurfaceBudgetFrame resources, SceneBackdropFrame? backdrop,
-        SKSurface sceneSurface, ObjectMaterialBinding[] materials)
+        SKSurface sceneSurface, RenderFramePlan plan)
     {
         internal RenderRequest Request { get; } = request;
         internal ImageSurfaceBudgetFrame Resources { get; } = resources;
@@ -17,8 +17,7 @@ public sealed partial class SkiaRenderPipeline
         internal SceneBackdropFrame? Backdrop { get; } = backdrop;
         /// <summary>最终画面所在的表面；对象画到别处（组隔离的临时表面）时原样绘制要记入捕获账。</summary>
         internal SKSurface SceneSurface { get; } = sceneSurface;
-        /// <summary>本帧全部材质绑定（脚本材质与基础字材质）。</summary>
-        internal ObjectMaterialBinding[] Materials { get; } = materials;
+        internal RenderFramePlan Plan { get; } = plan;
         internal HashSet<PreparedImageEffectBinding> Consumed { get; } = [];
         internal HashSet<ObjectMaterialBinding> MaterialConsumed { get; } = [];
         internal ImmutableArray<RenderImageEffectDiagnostic>.Builder Diagnostics { get; } = ImmutableArray.CreateBuilder<RenderImageEffectDiagnostic>();
@@ -28,10 +27,9 @@ public sealed partial class SkiaRenderPipeline
     /// <summary>画一个对象：没有图、材质且不在组合导出中时原样绘制，否则先建计划再执行。</summary>
     private void DrawSceneObject(ImageSceneRun run, SKSurface main, SceneDrawItem item, ImageObjectState? export = null, SceneCompositionPrefix? outsidePrefix = null)
     {
-        var request = run.Request; var prepared = request.PreparedFrame!;
+        var request = run.Request;
         request.CancellationToken.ThrowIfCancellationRequested();
-        var bindings = prepared.ImageEffects.Where(binding => Belongs(binding.Binding.Target, item)).ToArray();
-        var materials = run.Materials.Where(binding => Belongs(binding.Target, item)).ToArray();
+        var (bindings, materials) = run.Plan.Objects[item];
         if (bindings.Length == 0 && materials.Length == 0 && export is null) { DrawOriginalObject(run, main, item); return; }
         run.Consumed.UnionWith(bindings); run.MaterialConsumed.UnionWith(materials);
         ObjectOwnerCell owner = new(bindings.Length > 0 ? new(bindings[0]) : materials.Length > 0

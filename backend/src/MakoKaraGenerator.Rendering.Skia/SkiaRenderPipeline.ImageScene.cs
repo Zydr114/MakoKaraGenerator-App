@@ -86,27 +86,22 @@ public sealed partial class SkiaRenderPipeline
         public void Dispose() => _retained = null;
     }
 
-    private ImmutableArray<RenderImageEffectDiagnostic> DrawImageEffectScene(SKSurface main, RenderRequest request, ImageSurfaceBudgetFrame resources, SceneBackdropFrame? backdropFrame, out ImmutableArray<RuntimeDiagnostic> sceneDiagnostics, out ImmutableArray<RenderMaterialDiagnostic> materialDiagnostics)
+    private ImmutableArray<RenderImageEffectDiagnostic> ExecuteFramePlan(RenderFramePlan plan, SKSurface main, RenderRequest request, ImageSurfaceBudgetFrame resources, SceneBackdropFrame? backdropFrame, out ImmutableArray<RuntimeDiagnostic> sceneDiagnostics, out ImmutableArray<RenderMaterialDiagnostic> materialDiagnostics)
     {
-        var prepared = request.PreparedFrame!;
-        var allMaterials = new ObjectMaterialBinding[prepared.Materials.Length + prepared.BaseMaterials.Length];
-        int index = 0;
-        foreach (var binding in prepared.Materials) allMaterials[index++] = ObjectMaterialBinding.From(binding);
-        foreach (var binding in prepared.BaseMaterials) allMaterials[index++] = ObjectMaterialBinding.From(binding);
-        var run = new ImageSceneRun(request, resources, backdropFrame, main, allMaterials);
+        var run = new ImageSceneRun(request, resources, backdropFrame, main, plan);
         var sceneWarnings = ImmutableArray.CreateBuilder<RuntimeDiagnostic>();
         // 两个调度器只决定对象的先后、隔离与下层来源；每个对象怎么画由 DrawSceneObject 建计划并执行（见 ObjectPlan）。
         if (backdropFrame is not null)
-            DrawGroupCompositionScene(main, request, resources, backdropFrame, (surface, item, export, prefix) => DrawSceneObject(run, surface, item, export, prefix),
+            DrawGroupCompositionScene(plan, main, request, resources, backdropFrame, (surface, item, export, prefix) => DrawSceneObject(run, surface, item, export, prefix),
                 run.Consumed, run.Diagnostics, sceneWarnings);
-        else DrawIsolatedScene(main, request, resources, (surface, item) => DrawSceneObject(run, surface, item), sceneWarnings);
+        else DrawIsolatedScene(plan, main, request, resources, (surface, item) => DrawSceneObject(run, surface, item), sceneWarnings);
         sceneDiagnostics = sceneWarnings.ToImmutable();
         materialDiagnostics = run.MaterialWarnings.Count <= 1 ? run.MaterialWarnings.ToImmutable() : run.MaterialWarnings.Distinct().ToImmutableArray();
-        foreach (var missingMaterial in allMaterials)
+        foreach (var missingMaterial in plan.Materials)
             if (!run.MaterialConsumed.Contains(missingMaterial))
                 throw missingMaterial.Owner.Failure("RenderMaterials", request.TimeUs,
                 "MaterialSceneTargetUnavailable", MaterialTargetError(new PreparedFrameException("MaterialSceneTargetUnavailable", "材质目标未参与实际绘制。"), missingMaterial.TextTarget, "MaterialSceneTargetUnavailable"));
-        foreach (var unavailable in prepared.ImageEffects)
+        foreach (var unavailable in plan.Bindings)
             if (!run.Consumed.Contains(unavailable))
                 throw new EffectFailureException(unavailable.InstanceId, unavailable.ArtifactHash, "RenderImageEffects", request.TimeUs,
                 "ImageEffectSceneTargetUnavailable", new PreparedFrameException("ImageEffectSceneTargetUnavailable", "图目标未参与本帧绘制，不能悄悄丢弃绑定。"), unavailable.PackageIdentity);

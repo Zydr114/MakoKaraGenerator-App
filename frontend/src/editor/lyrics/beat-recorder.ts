@@ -2,7 +2,7 @@ import { isNewerRevision, type LyricBeatTarget, type ProjectCommandResponse, typ
 import type { Selection } from '../model/lyrics';
 import { toMicros } from '../model/time';
 import type { EditorSession } from '../session/editor-session';
-import { collectBranchBeats, findBeatIndexForSelection, sameBeatTarget } from './timing-keymap';
+import { resolveBeatStep, sameBeatTarget } from './timing-keymap';
 
 interface Open {
   target: LyricBeatTarget;
@@ -99,9 +99,7 @@ export class BeatRecorder {
     if (this.rewinding || !this.session.supportsCommand(kind === 'strike' ? 'lyrics.strikeBeat' : 'lyrics.closeBeat')) return false;
     this.observe();
     const { lines, selection, branchId } = this.session.state;
-    const beats = collectBranchBeats(lines);
-    const index = findBeatIndexForSelection(beats, selection);
-    const beat = beats[index];
+    const { current: beat, next: nextBeat } = resolveBeatStep(lines, selection);
     const prior = this.open;
     const target = kind === 'close' ? prior?.target ?? (beat?.startUs !== undefined ? beat.target : undefined) : beat?.target;
     if (!target || !beat) return false;
@@ -115,7 +113,7 @@ export class BeatRecorder {
     this.publishRecovering?.(null);
     this.open = kind === 'strike' ? { target, start } : undefined;
     this.publish(this.open?.target ?? null);
-    if (kind === 'strike') this.session.select(beats[index + 1]?.selection ?? beat.selection);
+    if (kind === 'strike') this.session.select(nextBeat?.selection ?? beat.selection);
     const epoch = this.generation;
     void this.enqueue(async guard => {
       const res = await this.session.command(kind === 'close' ? { type: 'lyrics.closeBeat', target, playheadUs } : {

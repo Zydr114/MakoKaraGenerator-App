@@ -44,10 +44,33 @@
 
 .transport-time {
   flex: none;
+  display: inline-flex;
+  align-items: baseline;
   margin: 0 6px 0 8px;
   font-size: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  contain: layout style;
+}
+.transport-time-slot {
+  position: relative;
+  display: inline-grid;
+  align-items: baseline;
+  white-space: nowrap;
+}
+.transport-time-sizer {
+  grid-area: 1 / 1;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.transport-time-cur {
+  grid-area: 1 / 1;
+  position: absolute;
+  inset: 0;
+  display: block;
+  white-space: nowrap;
+  contain: strict;
 }
 .transport-time small {
   margin-left: 4px;

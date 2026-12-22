@@ -2,7 +2,7 @@
 // 位于主声学舞台下方，固定左侧轨头（DOM），默认全部收起为紧凑行轨（26px），
 // 点击可展开查看并直接编辑独立计时分支的 Token（24px）与 Ruby（18px）；与上方声学舞台共享精确时间坐标。
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { BranchTrackModel, BranchTrackRuby, BranchTrackToken } from '../model/branch-tracks';
 import { TIMING_MODE_TEXT } from '../model/branches';
 import type { FrameRate } from '../model/time';
@@ -660,7 +660,7 @@ function BranchTrackRow(props: {
   );
 }
 
-export function BranchContextTracks(props: {
+export const BranchContextTracks = memo(function BranchContextTracks(props: {
   tracks: readonly BranchTrackModel[];
   viewport: Viewport;
   playheadUs: number;
@@ -717,4 +717,4 @@ export function BranchContextTracks(props: {
       ))}
     </div>
   );
-}
+});

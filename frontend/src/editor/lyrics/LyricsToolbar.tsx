@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Button as AriaButton, Dialog as AriaDialog, DialogTrigger, Heading, Popover } from 'react-aria-components';
 import type { AppearanceState, AppearanceStore } from '../appearance/appearance-store';
 import { lineTarget } from '../model/appearance-targets';
@@ -50,7 +50,7 @@ const SCROLL_MODE_OPTIONS: ReadonlyArray<{ value: ScrollMode; label: string }> =
  * - 滚动模式与按键延迟补偿/悔棋设置弹窗；
  * - 右侧紧凑的外观（样式分配）与显示在（编排容器）快捷跳转芯片（保留原 LineLinks 全部能力）。
  */
-export function LyricsToolbar(props: {
+export const LyricsToolbar = memo(function LyricsToolbar(props: {
   performerScopes: readonly PerformerScope[];
   performerEntry: PerformerEntry | null;
   closePerformerEntry: () => void;
@@ -116,6 +116,7 @@ export function LyricsToolbar(props: {
   const shiftMs = shiftText.trim() === '' ? null : Number(shiftText);
   const shiftErr = shiftText.trim() !== '' && (shiftMs === null || !Number.isFinite(shiftMs) || shiftMs === 0) ? '请输入非零毫秒数，例如 -120' : undefined;
   const canShift = !!selectedLine && isTimed(selectedLine) && session.supportsCommand('lyrics.shiftLine');
+  const hasAnyBranchTiming = useMemo(() => state.lines.some(lineHasAnyTiming), [state.lines]);
 
   const applyShift = async () => {
     if (!selectedLine || shiftMs === null || shiftErr || !canShift) return;
@@ -246,7 +247,7 @@ export function LyricsToolbar(props: {
             danger
             disabled={
               state.lines.length === 0 ||
-              !state.lines.some(lineHasAnyTiming) ||
+              !hasAnyBranchTiming ||
               !session.supportsCommand('lyrics.clearBranchTiming')
             }
             description="文本、分段与注音保留"
@@ -397,4 +398,4 @@ export function LyricsToolbar(props: {
       )}
     </header>
   );
-}
+});

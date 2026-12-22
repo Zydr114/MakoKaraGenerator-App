@@ -1,6 +1,6 @@
 // 时间轴紧凑 M3 单行工具栏（48px）：使用 Select 与 MenuTrigger + Menu 收纳声学模式、辅助层、色带与吸附。
 
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import type { Selection as AriaSelection } from 'react-aria-components';
 import type { SnapMode } from '../model/timeline';
 import { Button, IconButton } from '../ui/Button';
@@ -39,7 +39,7 @@ function toKeySet(selection: AriaSelection, all: readonly string[]): Set<string>
   return selection === 'all' ? new Set(all) : new Set([...selection].map(String));
 }
 
-export function TimelineToolbar(props: {
+export const TimelineToolbar = memo(function TimelineToolbar(props: {
   leading?: ReactNode;
   prefs: TimelinePreferences;
   onUpdatePrefs: (patch: Partial<TimelinePreferences>) => void;
@@ -221,4 +221,4 @@ export function TimelineToolbar(props: {
       </div>
     </div>
   );
-}
+});

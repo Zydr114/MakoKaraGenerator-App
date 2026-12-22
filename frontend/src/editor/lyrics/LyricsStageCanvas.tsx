@@ -3,7 +3,6 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -13,13 +12,13 @@ import {
   type PointerEvent,
   type RefObject,
 } from 'react';
-import type { LyricBeatTarget, LyricTimingTarget, ProjectEditCommand, RubyAnnotation, RubyTextSegment, TimingStatus } from '../../protocol';
-import type { AudioController } from '../audio/audio-controller';
-import { isTimed, lineAt, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
+import type { LyricBeatTarget, LyricTimingTarget, PerformerDto, ProjectEditCommand, RubyAnnotation, RubyTextSegment, TimingStatus } from '../../protocol';
+import type { AudioController, AudioState } from '../audio/audio-controller';
+import { isTimed, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
 import { nudgedRange, rubyOf, segmentTarget, selectedSegment, stampedEnd, stampedStart, type TimeRange } from '../model/ruby-segments';
 import { formatTime, fromLyricTime, parseTime, toMicros } from '../model/time';
 import { graphemes } from '../model/token-segments';
-import { classifyToken, hasPhraseEndHint, isContentToken, isLastContentToken } from '../model/token-semantics';
+import { isContentToken, type TokenKind } from '../model/token-semantics';
 import type { ScrollMode } from '../phonetics/timing-preferences';
 import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
@@ -27,6 +26,7 @@ import { cls } from '../ui/cls';
 import { confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
 import { TextField } from '../ui/fields';
+import { useObservableSelector } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
 import { ContextMenu, MenuItem, MenuSection, MenuSeparator } from '../ui/Menu';
 import { Tooltip } from '../ui/Tooltip';
@@ -38,112 +38,69 @@ import { PerformerDots, type OpenPerformerEntry } from './PerformersPopover';
 import { StatusIcon } from './LineList';
 import type { RecoveringState } from './beat-recorder';
 import {
+  buildTimedLineEntries,
+  computeLinePhase,
+  evalRubySegWipe,
+  evalTokenWipe,
+  findSingingLineId,
+  getLineTimingPlan,
+  getLineTokenMeta,
+  type LinePaintPhase,
+  type TimedLineEntry,
+} from './stage-wipe-engine';
+import {
   beatKeyOf,
   beatDisplayTime,
-  computeRubySegmentWipeProgress,
-  computeTokenWipeProgress,
-  computeUntimedBridgeFill,
   firstBeatSelectionForLine,
   lineHasAnyTiming,
   type LyricsWorkMode,
 } from './timing-keymap';
 
-export interface GhostCompanion {
-  branchId: string;
-  branchName: string;
-  lineId: string;
-  text: string;
-}
+import {
+  computeGhostMap,
+  computeGhostMapIncremental,
+  type GhostCompanion,
+  type GhostMapCache,
+} from './ghost-companions';
 
-/** 计算当前分支每一行对应的其他分支伴随 Ghost 行（直接关联 primaryLineId 或时间重叠）。 */
-export function computeGhostMap(state: Pick<EditorState, 'branches' | 'branchId' | 'lines' | 'linesByBranch' | 'primaryBranchId'>): Map<string, GhostCompanion[]> {
-  const result = new Map<string, GhostCompanion[]>();
-  const branches = state.branches ?? [];
-  if (branches.length < 2) return result;
-
-  const otherBranches = branches.filter((b) => b.id !== state.branchId);
-  if (otherBranches.length === 0) return result;
-  const primaryBranch = otherBranches.find((branch) => branch.id === state.primaryBranchId);
-  const primaryLines = new Map<string, EditorLine>();
-
-  // Build quick lookup for primaryLineId links.
-  const linkedToActive = new Map<string, GhostCompanion[]>();
-  const timedCompanions: Array<GhostCompanion & { startUs: number; endUs: number }> = [];
-
-  for (const b of otherBranches) {
-    const bLines = state.linesByBranch[b.id] ?? [];
-    for (const ol of bLines) {
-      if (!ol.text) continue;
-      if (b === primaryBranch) primaryLines.set(ol.id, ol);
-      const item: GhostCompanion = { branchId: b.id, branchName: b.name, lineId: ol.id, text: ol.text };
-      if (b.role !== 'custom' && isTimed(ol)) timedCompanions.push({ ...item, startUs: ol.startUs, endUs: ol.endUs });
-      if (!ol.primaryLineId) continue;
-      const list = linkedToActive.get(ol.primaryLineId);
-      if (list) list.push(item);
-      else linkedToActive.set(ol.primaryLineId, [item]);
-    }
-  }
-
-  for (const line of state.lines) {
-    const seen = new Set<string>();
-    const companions: GhostCompanion[] = [];
-    const pushUnique = (item: GhostCompanion) => {
-      const k = `${item.branchId}:${item.lineId}`;
-      if (seen.has(k)) return;
-      seen.add(k);
-      companions.push(item);
-    };
-
-    // 1) Other branch lines explicitly linked to this line.
-    const linked = linkedToActive.get(line.id);
-    if (linked) {
-      for (const item of linked) pushUnique(item);
-    }
-
-    // 2) If active branch is non-primary and this line links to a primary line, show that primary line.
-    if (line.primaryLineId && primaryBranch) {
-      const primaryLine = primaryLines.get(line.primaryLineId);
-      if (primaryLine) {
-        pushUnique({ branchId: primaryBranch.id, branchName: primaryBranch.name, lineId: primaryLine.id, text: primaryLine.text });
-      }
-    }
-
-    // 3) Timed companions; Custom overlays appear only through explicit links.
-    if (isTimed(line)) {
-      for (const { startUs, endUs, ...item } of timedCompanions) {
-        if (startUs < line.endUs && endUs > line.startUs) pushUnique(item);
-      }
-    }
-
-    if (companions.length > 0) {
-      result.set(line.id, companions);
-    }
-  }
-
-  return result;
-}
+export { computeGhostMap, type GhostCompanion };
 
 type StageMenu =
   | { kind: 'tokens'; anchor: HTMLElement }
   | { kind: 'ruby'; anchor: HTMLElement; lineId: string; tokenId: string }
   | { kind: 'line'; anchor: HTMLElement; lineId: string; point?: { x: number; y: number } };
 
-interface WipeTokenNode {
+interface WipeTokenEntry {
   el: HTMLElement;
-  lineIndex: number;
   tokenIndex: number;
-  kind: 'content' | 'whitespace' | 'punctuation';
   lastWipe: string;
   lastActive: boolean;
 }
 
-interface WipeRubyNode {
+interface WipeRubyEntry {
   el: HTMLElement;
-  lineIndex: number;
-  tokenIndex: number;
-  segmentIndex: number;
+  tokenId: string;
+  segmentId: string;
   lastWipe: string;
 }
+
+interface LineDomEntry {
+  rowEl: HTMLElement | null;
+  tokenEls: Map<string, HTMLElement>;
+  wipeTokens: Map<string, WipeTokenEntry>;
+  wipeRubies: Map<string, WipeRubyEntry>;
+}
+
+interface StageDomRegistry {
+  setRow(lineId: string, el: HTMLElement | null): void;
+  setTokenEl(lineId: string, tokenId: string, el: HTMLElement | null): void;
+  setWipeToken(lineId: string, tokenId: string, tokenIndex: number, el: HTMLElement | null): void;
+  setWipeRuby(lineId: string, tokenId: string, segmentId: string, el: HTMLElement | null): void;
+  getLine(lineId: string): LineDomEntry | undefined;
+  entries(): IterableIterator<[string, LineDomEntry]>;
+}
+
+const NOOP_SOURCE = { subscribe: () => () => undefined, get: () => undefined };
 
 /**
  * 动态滚动卡拉 OK 打轴画布（Phase 3 §5.2）：
@@ -154,7 +111,7 @@ interface WipeRubyNode {
  * - 编辑模式支持双击行号/Ctrl+Enter 原地改词，以及拖选/Shift 范围/Ctrl 或 ⌘ 点击多选词元；
  * - 底部集成精确起止时间微调条与实时模式键位速查。
  */
-export function LyricsStageCanvas(props: {
+export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   marked: ReadonlySet<string>;
   mark: (ids: ReadonlySet<string>) => void;
   index: ReturnType<typeof indexLyrics>;
@@ -212,17 +169,33 @@ export function LyricsStageCanvas(props: {
     setMenu(null);
   }, [mode, state.branchId]);
 
-  const ghostMap = useMemo(() => computeGhostMap(state), [state.branchId, state.branches, state.linesByBranch, state.lines, state.primaryBranchId]);
+  const ghostCacheRef = useRef<GhostMapCache | undefined>(undefined);
+  const ghostMap = useMemo(() => {
+    const next = computeGhostMapIncremental(state, ghostCacheRef.current);
+    ghostCacheRef.current = next;
+    return next.map;
+  }, [state.branchId, state.branches, state.linesByBranch, state.lines, state.primaryBranchId]);
 
   const selectedLineId = state.selection?.lineId;
   const selectedTokenId = state.selection?.tokenId;
+  const selectedSegmentId = state.selection?.segmentId;
   const selectedLineIndex = selectedLineId ? state.lines.findIndex((l) => l.id === selectedLineId) : -1;
   const selectedLine = selectedLineIndex >= 0 ? state.lines[selectedLineIndex] : undefined;
   const openBeatKey = openBeat ? beatKeyOf(openBeat) : null;
 
-  // Keep refs for zero-React-render 60fps wipe loop.
+  const audioPlaying = useObservableSelector<AudioState | undefined, boolean>(
+    audio?.state$ ?? NOOP_SOURCE,
+    (s) => !!s?.playing,
+  );
+
+  // Keep refs for zero-React-render rAF wipe loop.
   const linesRef = useRef(state.lines);
   linesRef.current = state.lines;
+  const linesByIdRef = useRef<Map<string, EditorLine>>(new Map());
+  const timedLinesRef = useRef<TimedLineEntry[]>([]);
+  const linePaintPhaseRef = useRef<Map<string, LinePaintPhase>>(new Map());
+  const dirtyLineIdsRef = useRef<Set<string>>(new Set());
+
   const audioRef = useRef(audio);
   audioRef.current = audio;
   const scrollModeRef = useRef(scrollMode);
@@ -233,57 +206,136 @@ export function LyricsStageCanvas(props: {
   recoveringRef.current = recovering ?? null;
   const recoverBannerRef = useRef<HTMLSpanElement | null>(null);
 
-  const lineElsRef = useRef<Map<string, HTMLElement>>(new Map());
-  const wipeTokensRef = useRef<WipeTokenNode[]>([]);
-  const wipeRubiesRef = useRef<WipeRubyNode[]>([]);
-  const needsPaintRef = useRef(true);
   const activeSingingLineIdRef = useRef<string | null>(null);
   const lastScrollTargetRef = useRef<{ top: number; at: number } | null>(null);
+  const pendingScrollRafRef = useRef<number>(0);
+  const needsPaintRef = useRef(true);
+  const scheduleWipeTickRef = useRef<() => void>(() => {});
 
-  // Rebuild DOM index ONLY when lines structure changes (not per frame).
-  useLayoutEffect(() => {
-    const root = scrollRef.current;
-    if (!root) return;
-    const lineMap = new Map<string, HTMLElement>();
-    for (const el of root.querySelectorAll<HTMLElement>('[data-stage-line]')) {
-      const id = el.dataset.stageLine;
-      if (id) lineMap.set(id, el);
-    }
-    lineElsRef.current = lineMap;
+  // 零 querySelectorAll 的增量 DOM 注册表（支持挂载/卸载/结构变化 O(1) 维护）
+  const domMapRef = useRef<Map<string, LineDomEntry>>(new Map());
+  const registry = useMemo<StageDomRegistry>(() => {
+    const map = domMapRef.current;
+    const ensure = (lineId: string): LineDomEntry => {
+      let entry = map.get(lineId);
+      if (!entry) {
+        entry = { rowEl: null, tokenEls: new Map(), wipeTokens: new Map(), wipeRubies: new Map() };
+        map.set(lineId, entry);
+      }
+      return entry;
+    };
+    const cleanupIfEmpty = (lineId: string, entry: LineDomEntry) => {
+      if (!entry.rowEl && entry.tokenEls.size === 0 && entry.wipeTokens.size === 0 && entry.wipeRubies.size === 0) {
+        map.delete(lineId);
+      }
+    };
+    return {
+      setRow(lineId, el) {
+        if (el) {
+          ensure(lineId).rowEl = el;
+          dirtyLineIdsRef.current.add(lineId);
+          scheduleWipeTickRef.current();
+        } else {
+          const entry = map.get(lineId);
+          if (entry) {
+            entry.rowEl = null;
+            cleanupIfEmpty(lineId, entry);
+          }
+        }
+      },
+      setTokenEl(lineId, tokenId, el) {
+        if (el) {
+          ensure(lineId).tokenEls.set(tokenId, el);
+        } else {
+          const entry = map.get(lineId);
+          if (entry) {
+            entry.tokenEls.delete(tokenId);
+            cleanupIfEmpty(lineId, entry);
+          }
+        }
+      },
+      setWipeToken(lineId, tokenId, tokenIndex, el) {
+        if (el) {
+          const entry = ensure(lineId);
+          const prev = entry.wipeTokens.get(tokenId);
+          if (prev && prev.el === el) {
+            prev.tokenIndex = tokenIndex;
+            return;
+          }
+          entry.wipeTokens.set(tokenId, { el, tokenIndex, lastWipe: '', lastActive: false });
+          dirtyLineIdsRef.current.add(lineId);
+          scheduleWipeTickRef.current();
+        } else {
+          const entry = map.get(lineId);
+          if (entry) {
+            entry.wipeTokens.delete(tokenId);
+            cleanupIfEmpty(lineId, entry);
+          }
+        }
+      },
+      setWipeRuby(lineId, tokenId, segmentId, el) {
+        const key = `${tokenId}:${segmentId}`;
+        if (el) {
+          const entry = ensure(lineId);
+          const prev = entry.wipeRubies.get(key);
+          if (prev && prev.el === el) return;
+          entry.wipeRubies.set(key, { el, tokenId, segmentId, lastWipe: '' });
+          dirtyLineIdsRef.current.add(lineId);
+          scheduleWipeTickRef.current();
+        } else {
+          const entry = map.get(lineId);
+          if (entry) {
+            entry.wipeRubies.delete(key);
+            cleanupIfEmpty(lineId, entry);
+          }
+        }
+      },
+      getLine(lineId) {
+        return map.get(lineId);
+      },
+      entries() {
+        return map.entries();
+      },
+    };
+  }, []);
 
-    const tokenNodes: WipeTokenNode[] = [];
-    for (const el of root.querySelectorAll<HTMLElement>('[data-wipe-tok]')) {
-      const li = Number(el.dataset.li);
-      const ti = Number(el.dataset.ti);
-      const kind = (el.dataset.kind as 'content' | 'whitespace' | 'punctuation') || 'content';
-      tokenNodes.push({ el, lineIndex: li, tokenIndex: ti, kind, lastWipe: '', lastActive: false });
+  // 仅在行引用发生变化时增量标脏该行并更新已计时行索引，绝不全量扫描 DOM。
+  useMemo(() => {
+    const prevById = linesByIdRef.current;
+    const nextById = new Map<string, EditorLine>();
+    for (let i = 0; i < state.lines.length; i++) {
+      const line = state.lines[i]!;
+      nextById.set(line.id, line);
+      if (prevById.get(line.id) !== line) {
+        dirtyLineIdsRef.current.add(line.id);
+      }
     }
-    wipeTokensRef.current = tokenNodes;
+    for (const oldId of prevById.keys()) {
+      if (!nextById.has(oldId)) {
+        linePaintPhaseRef.current.delete(oldId);
+        dirtyLineIdsRef.current.delete(oldId);
+      }
+    }
+    linesByIdRef.current = nextById;
+    timedLinesRef.current = buildTimedLineEntries(state.lines);
+  }, [state.lines]);
 
-    const rubyNodes: WipeRubyNode[] = [];
-    for (const el of root.querySelectorAll<HTMLElement>('[data-wipe-rseg]')) {
-      rubyNodes.push({
-        el,
-        lineIndex: Number(el.dataset.li),
-        tokenIndex: Number(el.dataset.ti),
-        segmentIndex: Number(el.dataset.si),
-        lastWipe: '',
-      });
+  useEffect(() => {
+    if (dirtyLineIdsRef.current.size > 0) {
+      scheduleWipeTickRef.current();
     }
-    wipeRubiesRef.current = rubyNodes;
-    needsPaintRef.current = true;
   }, [state.lines]);
 
   function findTokenElement(lineId: string, tokenId: string) {
-    const row = lineElsRef.current.get(lineId);
-    return [...(row?.querySelectorAll<HTMLElement>('[data-token-id]') ?? [])].find(el => el.dataset.tokenId === tokenId);
+    return registry.getLine(lineId)?.tokenEls.get(tokenId);
   }
 
   const scrollTargetToCenter = useCallback((lineId: string, smooth: boolean, tokenId?: string) => {
     const container = scrollRef.current;
-    const lineEl = lineElsRef.current.get(lineId);
+    const lineEntry = registry.getLine(lineId);
+    const lineEl = lineEntry?.rowEl;
     if (!container || !lineEl) return;
-    const targetEl = (tokenId && findTokenElement(lineId, tokenId)) || lineEl;
+    const targetEl = (tokenId && lineEntry.tokenEls.get(tokenId)) || lineEl;
     const containerRect = container.getBoundingClientRect();
     const targetRect = targetEl.getBoundingClientRect();
     const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
@@ -299,43 +351,98 @@ export function LyricsStageCanvas(props: {
     if (smooth && prev && Math.abs(prev.top - clamped) < 6 && now - prev.at < 450) return;
     lastScrollTargetRef.current = { top: clamped, at: now };
     container.scrollTo({ top: clamped, behavior: smooth ? 'smooth' : 'auto' });
-  }, []);
+  }, [registry]);
 
-  // Scroll active token / line into center whenever selection or openBeat changes (both follow and lock modes, even during playback on untimed lyrics).
+  // 合并同帧滚动计算到 rAF 中，避免 React commit 后立刻同步 getBoundingClientRect 触发强制回流。
   useEffect(() => {
     if (!selectedLineId || drag.active.current) return;
     if (mode === 'edit') {
-      const row = lineElsRef.current.get(selectedLineId);
+      const row = registry.getLine(selectedLineId)?.rowEl;
       const target = selectedTokenId ? findTokenElement(selectedLineId, selectedTokenId) : undefined;
       (target ?? row)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       return;
     }
     if (scrollMode === 'free') return;
-    scrollTargetToCenter(selectedLineId, true, selectedTokenId);
-  }, [mode, selectedLineId, selectedTokenId, openBeatKey, scrollMode, scrollTargetToCenter]);
+    if (pendingScrollRafRef.current) cancelAnimationFrame(pendingScrollRafRef.current);
+    pendingScrollRafRef.current = requestAnimationFrame(() => {
+      pendingScrollRafRef.current = 0;
+      if (drag.active.current) return;
+      scrollTargetToCenter(selectedLineId, true, selectedTokenId);
+    });
+    return () => {
+      if (pendingScrollRafRef.current) {
+        cancelAnimationFrame(pendingScrollRafRef.current);
+        pendingScrollRafRef.current = 0;
+      }
+    };
+  }, [mode, selectedLineId, selectedTokenId, openBeatKey, scrollMode, scrollTargetToCenter, registry]);
 
-  // 60fps requestAnimationFrame karaoke wipe & playback scroll engine.
+  // 增量 O(activeLines) 扫字引擎：只访问活跃区间/跨界/脏行，暂停且无变化时自动停转零空转。
   useEffect(() => {
     if (mode === 'edit') {
-      for (const el of lineElsRef.current.values()) delete el.dataset.singing;
+      for (const [, entry] of registry.entries()) {
+        if (entry.rowEl) delete entry.rowEl.dataset.singing;
+      }
       activeSingingLineIdRef.current = null;
       needsPaintRef.current = true;
+      scheduleWipeTickRef.current = () => {};
       return;
     }
+
     let frame = 0;
     let lastUs = Number.NaN;
+    const baseProgressScratch = new Map<string, number>();
+
+    const paintLine = (line: EditorLine, us: number) => {
+      const dom = registry.getLine(line.id);
+      if (!dom) return;
+      const plan = getLineTimingPlan(line);
+      baseProgressScratch.clear();
+
+      for (const [tokenId, item] of dom.wipeTokens) {
+        const progress = plan.hasTiming ? evalTokenWipe(line, plan, item.tokenIndex, us) : 0;
+        if (dom.wipeRubies.size > 0) baseProgressScratch.set(tokenId, progress);
+        const pct = progress <= 0 ? '0%' : progress >= 1 ? '100%' : `${(progress * 100).toFixed(2)}%`;
+        if (pct !== item.lastWipe) {
+          item.el.style.setProperty('--wipe', pct);
+          item.lastWipe = pct;
+        }
+        const active = progress > 0.001 && progress < 0.999;
+        if (active !== item.lastActive) {
+          if (active) item.el.dataset.active = '1';
+          else delete item.el.dataset.active;
+          item.lastActive = active;
+        }
+      }
+
+      if (dom.wipeRubies.size > 0) {
+        for (const item of dom.wipeRubies.values()) {
+          const fallback = baseProgressScratch.get(item.tokenId) ?? 0;
+          const progress = plan.hasTiming ? evalRubySegWipe(plan, item.tokenId, item.segmentId, fallback, us) : 0;
+          const pct = progress <= 0 ? '0%' : progress >= 1 ? '100%' : `${(progress * 100).toFixed(2)}%`;
+          if (pct !== item.lastWipe) {
+            item.el.style.setProperty('--wipe', pct);
+            item.lastWipe = pct;
+          }
+        }
+      }
+
+      if (plan.hasTiming) {
+        linePaintPhaseRef.current.set(line.id, computeLinePhase(plan, us));
+      } else {
+        linePaintPhaseRef.current.delete(line.id);
+      }
+    };
 
     const tick = () => {
-      frame = requestAnimationFrame(tick);
+      frame = 0;
       const a = audioRef.current;
+      const playing = !!a?.playing;
       const us = a ? a.playheadUs() : 0;
-      const lines = linesRef.current;
-
-      // Update 60fps recovery badge even while paused so play/pause transitions stay immediate.
       const rec = recoveringRef.current;
       const recEl = recoverBannerRef.current;
+
       if (rec && recEl) {
-        const playing = !!a?.playing;
         const ready = !rec.hasPrior || us > rec.readyAtUs;
         const nextState = !playing ? 'paused' : ready ? 'ready' : 'waiting';
         if (recEl.dataset.recState !== nextState) {
@@ -349,75 +456,83 @@ export function LyricsStageCanvas(props: {
         }
       }
 
-      if (us === lastUs && !needsPaintRef.current) return;
-      lastUs = us;
-      needsPaintRef.current = false;
+      const dirty = dirtyLineIdsRef.current;
+      const timeChanged = us !== lastUs;
+      const forceAll = needsPaintRef.current;
 
-      // 1) Update token wipe percentages.
-      const baseProgressByKey = new Map<string, number>();
-      for (const item of wipeTokensRef.current) {
-        const line = lines[item.lineIndex];
-        const token = line?.tokens[item.tokenIndex];
-        if (!line || !token) continue;
-        let progress = 0;
-        if (item.kind === 'content') {
-          const ruby = rubyOf(line, token.id);
-          progress = computeTokenWipeProgress(token, ruby, us);
-          baseProgressByKey.set(`${item.lineIndex}:${item.tokenIndex}`, progress);
-        } else {
-          progress = computeUntimedBridgeFill(line.tokens, item.tokenIndex, us);
-        }
-        const pct = `${(progress * 100).toFixed(2)}%`;
-        if (pct !== item.lastWipe) {
-          item.el.style.setProperty('--wipe', pct);
-          item.lastWipe = pct;
-        }
-        const active = progress > 0.001 && progress < 0.999;
-        if (active !== item.lastActive) {
-          if (active) item.el.dataset.active = '1';
-          else delete item.el.dataset.active;
-          item.lastActive = active;
-        }
-      }
+      if (timeChanged || forceAll || dirty.size > 0) {
+        lastUs = us;
+        needsPaintRef.current = false;
 
-      // 2) Update individual ruby segment wipe percentages.
-      for (const item of wipeRubiesRef.current) {
-        const line = lines[item.lineIndex];
-        const token = line?.tokens[item.tokenIndex];
-        const ruby = line && token ? rubyOf(line, token.id) : undefined;
-        const seg = ruby?.segments[item.segmentIndex];
-        if (!seg) continue;
-        const baseFallback = baseProgressByKey.get(`${item.lineIndex}:${item.tokenIndex}`) ?? 0;
-        const progress = computeRubySegmentWipeProgress(fromLyricTime(seg.time), baseFallback, us);
-        const pct = `${(progress * 100).toFixed(2)}%`;
-        if (pct !== item.lastWipe) {
-          item.el.style.setProperty('--wipe', pct);
-          item.lastWipe = pct;
+        // 1) 先处理脏行（刚修改时间、清除时间或新挂载的行）
+        const paintedInDirty = dirty.size > 0 ? new Set<string>() : null;
+        if (dirty.size > 0) {
+          const byId = linesByIdRef.current;
+          for (const lineId of dirty) {
+            const line = byId.get(lineId);
+            if (line) {
+              paintLine(line, us);
+              paintedInDirty!.add(lineId);
+            }
+          }
+          dirty.clear();
         }
-      }
 
-      // 3) Highlight currently singing line and follow scroll during playback.
-      const singing = lineAt(lines, us);
-      const singingId = singing?.id ?? null;
-      if (singingId !== activeSingingLineIdRef.current) {
-        if (activeSingingLineIdRef.current) {
-          const prevEl = lineElsRef.current.get(activeSingingLineIdRef.current);
-          if (prevEl) delete prevEl.dataset.singing;
+        // 2) 增量遍历已计时行：跳过已处于稳态 before/after 的行（每帧通常只更新 0~1 行）
+        const timedEntries = timedLinesRef.current;
+        if (timeChanged || forceAll) {
+          const phases = linePaintPhaseRef.current;
+          for (let i = 0; i < timedEntries.length; i++) {
+            const { line, plan } = timedEntries[i]!;
+            if (paintedInDirty?.has(line.id)) continue;
+            const targetPhase = computeLinePhase(plan, us);
+            const prevPhase = phases.get(line.id);
+            if (!forceAll && prevPhase === targetPhase && targetPhase !== 'active') continue;
+            paintLine(line, us);
+          }
         }
-        activeSingingLineIdRef.current = singingId;
-        if (singingId) {
-          const nextEl = lineElsRef.current.get(singingId);
-          if (nextEl) nextEl.dataset.singing = '1';
-          if (scrollModeRef.current === 'follow' && a?.playing && !openBeatRef.current) {
-            scrollTargetToCenter(singingId, true);
+
+        // 3) 高亮当前正在唱的行（仅查已计时行，语义与 lineAt 1:1 一致）
+        const singingId = findSingingLineId(timedEntries, us);
+        if (singingId !== activeSingingLineIdRef.current) {
+          if (activeSingingLineIdRef.current) {
+            const prevEl = registry.getLine(activeSingingLineIdRef.current)?.rowEl;
+            if (prevEl) delete prevEl.dataset.singing;
+          }
+          activeSingingLineIdRef.current = singingId;
+          if (singingId) {
+            const nextEl = registry.getLine(singingId)?.rowEl;
+            if (nextEl) nextEl.dataset.singing = '1';
+            if (scrollModeRef.current === 'follow' && playing && !openBeatRef.current) {
+              scrollTargetToCenter(singingId, true);
+            }
           }
         }
       }
+
+      if (playing || rec || dirty.size > 0 || needsPaintRef.current) {
+        frame = requestAnimationFrame(tick);
+      }
     };
 
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [mode, scrollTargetToCenter]);
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(tick);
+    };
+    scheduleWipeTickRef.current = schedule;
+    needsPaintRef.current = true;
+    schedule();
+
+    const unsubReset = audio?.timelineReset$.subscribe(() => {
+      needsPaintRef.current = true;
+      schedule();
+    });
+
+    return () => {
+      scheduleWipeTickRef.current = () => {};
+      unsubReset?.();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [mode, audio, audioPlaying, recovering, scrollTargetToCenter, registry]);
 
   const handleGhostDoubleClick = useCallback(
     async (ghost: GhostCompanion) => {
@@ -450,7 +565,7 @@ export function LyricsStageCanvas(props: {
       token.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       setMenu(mode === 'edit' ? { kind: 'tokens', anchor: token } : { kind: 'ruby', anchor: token, lineId, tokenId });
     } else {
-      const anchor = lineElsRef.current.get(lineId)?.querySelector<HTMLElement>('.slg-num');
+      const anchor = registry.getLine(lineId)?.rowEl?.querySelector<HTMLElement>('.slg-num');
       if (!anchor) return false;
       anchor.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       setMenu({ kind: 'line', anchor, lineId });
@@ -716,6 +831,101 @@ export function LyricsStageCanvas(props: {
   );
   const focusLineIndex = selectedLineIndex >= 0 ? selectedLineIndex : 0;
 
+  // 将编辑模式多选词元按行拆分，避免单行改动波及全部行；打轴模式恒为 undefined。
+  const editTokensByLine = useMemo(() => {
+    if (!editTokens || editTokens.ids.size === 0) return undefined;
+    const map = new Map<string, Set<string>>();
+    for (const key of editTokens.ids) {
+      let ref = index.tokens.get(key);
+      if (!ref) {
+        try {
+          const parsed = JSON.parse(key) as [string, string];
+          if (Array.isArray(parsed) && parsed.length === 2) ref = { lineId: parsed[0], tokenId: parsed[1] };
+        } catch {
+          continue;
+        }
+      }
+      if (!ref) continue;
+      let set = map.get(ref.lineId);
+      if (!set) {
+        set = new Set();
+        map.set(ref.lineId, set);
+      }
+      set.add(ref.tokenId);
+    }
+    return map;
+  }, [editTokens, index]);
+
+  // 稳定行/词元回调引用，彻底保护 memo(StageLineRow) 与 memo(StageTokenBlock)。
+  const markedRef = useRef(marked);
+  markedRef.current = marked;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const openPerformersRef = useRef(props.openPerformers);
+  openPerformersRef.current = props.openPerformers;
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  const markRef = useRef(mark);
+  markRef.current = mark;
+  const setEditTokensRef = useRef(setEditTokens);
+  setEditTokensRef.current = setEditTokens;
+  const onOpenRubyRef = useRef(onOpenRubyPopover);
+  onOpenRubyRef.current = onOpenRubyPopover;
+  const onInlineEditLineRef = useRef(onInlineEditLine);
+  onInlineEditLineRef.current = onInlineEditLine;
+
+  const handleRowClickSelect = useCallback((line: EditorLine) => {
+    if (markedRef.current.size) markRef.current(new Set());
+    setEditTokensRef.current(null);
+    onSelectRef.current(modeRef.current === 'edit' ? { lineId: line.id } : firstBeatSelectionForLine(line));
+  }, []);
+
+  const handleTokenSelect = useCallback((sel: Selection) => {
+    if (markedRef.current.size) markRef.current(new Set());
+    setEditTokensRef.current(null);
+    onSelectRef.current(sel);
+  }, []);
+
+  const handleTokenOpenRuby = useCallback((lineId: string, tokenId: string, el: HTMLElement | null) => {
+    onOpenRubyRef.current(lineId, tokenId, el);
+  }, []);
+
+  const handleOpenLinePerformers = useCallback((line: EditorLine, lineIndex: number, anchor: Element) => {
+    const curMarked = markedRef.current;
+    openPerformersRef.current({
+      anchor,
+      scope: curMarked.has(line.id) && curMarked.size > 1
+        ? linePerformerScope(line.branchId, [...curMarked])
+        : linePerformerScope(line.branchId, [line.id], `第 ${lineIndex + 1} 行`),
+    });
+  }, []);
+
+  const handleStartInlineEdit = useCallback((lineId: string) => {
+    onInlineEditLineRef.current(lineId);
+  }, []);
+
+  const handleCancelInlineEdit = useCallback(() => {
+    onInlineEditLineRef.current(null);
+  }, []);
+
+  const handleCommitInlineEdit = useCallback(
+    async (line: EditorLine, nextText: string) => {
+      if (nextText !== line.text) {
+        await session.command({
+          type: 'lyrics.setLineText',
+          target: { branchId: line.branchId, lineId: line.id },
+          text: nextText,
+        });
+      }
+      onInlineEditLineRef.current(null);
+    },
+    [session],
+  );
+
+  const canSetPerformers = session.supportsCommand('lyrics.setPerformers');
+  const canSetLineText = session.supportsCommand('lyrics.setLineText');
+  const hideSingleTokenSelection = mode === 'edit' && (marked.size > 0 || !!editTokens);
+
   return (
     <div
       className={cls('lyrics-stage-shell', `mode-${mode}`, openBeat && 'has-open-beat')}
@@ -745,135 +955,46 @@ export function LyricsStageCanvas(props: {
             {state.lines.map((line, lineIndex) => {
               const isSelectedLine = line.id === selectedLineId;
               const hasOpenBeatLine = openBeat?.lineId === line.id;
-              const relPos = lineIndex < focusLineIndex ? 'past' : lineIndex > focusLineIndex ? 'future' : 'current';
-              const isInlineEditing = inlineEditingLineId === line.id;
-              const ghosts = ghostMap.get(line.id);
+              const isMarked = marked.has(line.id);
+              const relPos = mode === 'timing'
+                ? (lineIndex < focusLineIndex ? 'past' : lineIndex > focusLineIndex ? 'future' : 'current')
+                : undefined;
 
               return (
-                <div
+                <StageLineRow
                   key={line.id}
-                  className={cls('stage-line', mode === 'timing' && isSelectedLine && 'is-selected',
-                    mode === 'edit' && (marked.size ? marked.has(line.id) : isSelectedLine && !selectedTokenId) && 'is-marked', hasOpenBeatLine && 'has-open-beat-line', !isTimed(line) && 'is-untimed')}
-                  data-stage-line={line.id}
-                  data-rel={mode === 'timing' ? relPos : undefined}
-                  onClick={e => {
-                    if ((e.target as HTMLElement).closest('button, input, textarea, .stage-ghost-group')) return;
-                    if (marked.size) mark(new Set());
-                    setEditTokens(null);
-                    onSelect(mode === 'edit' ? { lineId: line.id } : firstBeatSelectionForLine(line));
-                  }}
-                >
-                  <div
-                    className="stage-line-gutter"
-                    title={mode === 'edit' ? '双击修改本行歌词 · 右键打开行菜单' : '点击选中本行 · 右键打开行菜单'}
-                    onDoubleClick={(e) => {
-                      e.stopPropagation();
-                      if (!(e.target as Element).closest('button') && mode === 'edit' && session.supportsCommand('lyrics.setLineText')) {
-                        onInlineEditLine(line.id);
-                      }
-                    }}
-                  >
-                    <span className="slg-heading">
-                      {marked.has(line.id) && <Icon name="check" className="slg-mark" label="已多选" />}
-                      <Button className="slg-performer" size="sm" variant="ghost" aria-haspopup="dialog"
-                        aria-label={marked.has(line.id) && marked.size > 1 ? `分配所选 ${marked.size} 行演唱者` : `分配第 ${lineIndex + 1} 行演唱者`}
-                        isDisabled={!session.supportsCommand('lyrics.setPerformers')}
-                        onPress={e => props.openPerformers({ anchor: e.target, scope: marked.has(line.id) && marked.size > 1 ? linePerformerScope(line.branchId, [...marked]) : linePerformerScope(line.branchId, [line.id], `第 ${lineIndex + 1} 行`) })}>
-                        {props.performerMarkers.lines.has(line.id)
-                          ? <PerformerDots people={props.performerMarkers.lines.get(line.id)} inherited={line.performerIds === undefined} />
-                          : <span className="slg-unassigned" aria-hidden>+</span>}
-                      </Button>
-                      <span className="slg-num">{String(lineIndex + 1).padStart(2, '0')}</span>
-                    </span>
-                    {line.status && <StatusIcon status={line.status} />}
-                    <span className="slg-time tnum">{line.startUs !== undefined ? formatTime(line.startUs) : '未打轴'}</span>
-                    {mode === 'edit' && session.supportsCommand('lyrics.setLineText') && (
-                      <button
-                        type="button"
-                        className="slg-edit-btn"
-                        aria-label={`编辑第 ${lineIndex + 1} 行文本`}
-                        title="原地修改本行正文 (Ctrl+Enter)"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onInlineEditLine(line.id);
-                        }}
-                      >
-                        <Icon name="edit" />
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="stage-line-main">
-                    {isInlineEditing ? (
-                      <InlineLineEditor
-                        line={line}
-                        onCommit={async (nextText) => {
-                          if (nextText !== line.text) {
-                            await session.command({
-                              type: 'lyrics.setLineText',
-                              target: { branchId: line.branchId, lineId: line.id },
-                              text: nextText,
-                            });
-                          }
-                          onInlineEditLine(null);
-                        }}
-                        onCancel={() => onInlineEditLine(null)}
-                      />
-                    ) : line.tokens.length === 0 ? (
-                      <div className="stage-empty-line faint" lang="ja">
-                        {line.text || '（空行）'}
-                      </div>
-                    ) : (
-                      <div className="stage-tokens" lang="ja">
-                        {line.tokens.map((token, tokenIndex) => (
-                          <StageTokenBlock
-                            key={token.id}
-                            line={line}
-                            lineIndex={lineIndex}
-                            token={token}
-                            tokenIndex={tokenIndex}
-                            ruby={rubyOf(line, token.id)}
-                            selection={mode === 'edit' && (marked.size || editTokens) ? undefined : state.selection}
-                            mode={mode}
-                            openBeatKey={openBeatKey}
-                            rubyMenuTarget={menu?.kind === 'ruby' && menu.lineId === line.id && menu.tokenId === token.id}
-                            inMultiSelect={!!editTokens?.ids.has(tokenKey(line.id, token.id))}
-                            performerColors={props.performerMarkers.tokenColors.get(token.id)}
-                            unannotatedFlag={!!unannotatedTokenIds?.has(token.id)}
-                            onSelect={(sel) => {
-                              if (marked.size) mark(new Set());
-                              setEditTokens(null);
-                              onSelect(sel);
-                            }}
-                            onOpenRuby={(el) => onOpenRubyPopover(line.id, token.id, el)}
-                          />
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Ghost companion layer for other branches (strictly read-only; double-click prompts branch switch) */}
-                    {ghosts && ghosts.length > 0 && (
-                      <div className="stage-ghost-group" aria-label="其他分支伴随预览">
-                        {ghosts.map((g) => (
-                          <div
-                            key={`${g.branchId}:${g.lineId}`}
-                            className="stage-ghost"
-                            title={`${g.branchName}（只读）· 双击切换过去编辑`}
-                            onDoubleClick={(e) => {
-                              e.stopPropagation();
-                              void handleGhostDoubleClick(g);
-                            }}
-                          >
-                            <span className="sg-tag">{g.branchName}</span>
-                            <span className="sg-text" lang="ja">
-                              {g.text}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                  line={line}
+                  lineIndex={lineIndex}
+                  mode={mode}
+                  isSelectedLine={isSelectedLine}
+                  hasOpenBeatLine={hasOpenBeatLine}
+                  relPos={relPos}
+                  isMarked={isMarked}
+                  bulkMarkCount={isMarked && marked.size > 1 ? marked.size : 0}
+                  isLineOnlySelected={mode === 'edit' && !marked.size && isSelectedLine && !selectedTokenId}
+                  selectedTokenId={isSelectedLine && !hideSingleTokenSelection ? selectedTokenId : undefined}
+                  selectedSegmentId={isSelectedLine && !hideSingleTokenSelection ? selectedSegmentId : undefined}
+                  openBeatTokenId={hasOpenBeatLine ? openBeat?.tokenId : undefined}
+                  openBeatSegmentId={hasOpenBeatLine ? openBeat?.segmentId : undefined}
+                  rubyMenuTokenId={menu?.kind === 'ruby' && menu.lineId === line.id ? menu.tokenId : undefined}
+                  isInlineEditing={inlineEditingLineId === line.id}
+                  ghosts={ghostMap.get(line.id)}
+                  linePerformers={props.performerMarkers.lines.get(line.id)}
+                  tokenPerformerColors={props.performerMarkers.tokenColorsByLine.get(line.id)}
+                  editLineTokenIds={editTokensByLine?.get(line.id)}
+                  unannotatedTokenIds={unannotatedTokenIds}
+                  canSetPerformers={canSetPerformers}
+                  canSetLineText={canSetLineText}
+                  registry={registry}
+                  onRowClickSelect={handleRowClickSelect}
+                  onTokenSelect={handleTokenSelect}
+                  onTokenOpenRuby={handleTokenOpenRuby}
+                  onOpenLinePerformers={handleOpenLinePerformers}
+                  onStartInlineEdit={handleStartInlineEdit}
+                  onCancelInlineEdit={handleCancelInlineEdit}
+                  onCommitInlineEdit={handleCommitInlineEdit}
+                  onGhostDoubleClick={handleGhostDoubleClick}
+                />
               );
             })}
           </div>
@@ -915,7 +1036,7 @@ export function LyricsStageCanvas(props: {
             {mode === 'edit' && <MenuItem id="performers" icon="mic" disabled={!session.supportsCommand('lyrics.setPerformers')}>分配演唱者…</MenuItem>}
             {multiLine && <MenuItem id="deselect" icon="close">取消多选</MenuItem>}
             {!multiLine && mode === 'timing' && lineHasAnyTiming(menuLine) && (
-              <MenuItem id="clearLine" icon="schedule" danger disabled={state.pendingCommands > 0 ||
+              <MenuItem id="clearLine" icon="schedule" danger disabled={session.state.pendingCommands > 0 ||
                 !(session.supportsCommand('lyrics.clearLineTiming') || session.supportsCommand('lyrics.clearTokenTime'))}>清除本行时间</MenuItem>
             )}
           </MenuSection>
@@ -1004,28 +1125,278 @@ export function LyricsStageCanvas(props: {
       />}
     </div>
   );
-}
+});
+
+/** 单行记忆化组件：未变更的行在选拍、连打和局部回读时 100% 跳过渲染。 */
+const StageLineRow = memo(function StageLineRow(props: {
+  line: EditorLine;
+  lineIndex: number;
+  mode: Exclude<LyricsWorkMode, 'quickEdit'>;
+  isSelectedLine: boolean;
+  hasOpenBeatLine: boolean;
+  relPos: 'past' | 'current' | 'future' | undefined;
+  isMarked: boolean;
+  bulkMarkCount: number;
+  isLineOnlySelected: boolean;
+  selectedTokenId: string | undefined;
+  selectedSegmentId: string | undefined;
+  openBeatTokenId: string | undefined;
+  openBeatSegmentId: string | undefined;
+  rubyMenuTokenId: string | undefined;
+  isInlineEditing: boolean;
+  ghosts: readonly GhostCompanion[] | undefined;
+  linePerformers: readonly PerformerDto[] | undefined;
+  tokenPerformerColors: ReadonlyMap<string, readonly string[]> | undefined;
+  editLineTokenIds: ReadonlySet<string> | undefined;
+  unannotatedTokenIds: ReadonlySet<string> | undefined;
+  canSetPerformers: boolean;
+  canSetLineText: boolean;
+  registry: StageDomRegistry;
+  onRowClickSelect: (line: EditorLine) => void;
+  onTokenSelect: (selection: Selection) => void;
+  onTokenOpenRuby: (lineId: string, tokenId: string, el: HTMLElement | null) => void;
+  onOpenLinePerformers: (line: EditorLine, lineIndex: number, anchor: Element) => void;
+  onStartInlineEdit: (lineId: string) => void;
+  onCancelInlineEdit: () => void;
+  onCommitInlineEdit: (line: EditorLine, nextText: string) => Promise<void>;
+  onGhostDoubleClick: (ghost: GhostCompanion) => Promise<void>;
+}) {
+  const {
+    line,
+    lineIndex,
+    mode,
+    isSelectedLine,
+    hasOpenBeatLine,
+    relPos,
+    isMarked,
+    bulkMarkCount,
+    isLineOnlySelected,
+    selectedTokenId,
+    selectedSegmentId,
+    openBeatTokenId,
+    openBeatSegmentId,
+    rubyMenuTokenId,
+    isInlineEditing,
+    ghosts,
+    linePerformers,
+    tokenPerformerColors,
+    editLineTokenIds,
+    unannotatedTokenIds,
+    canSetPerformers,
+    canSetLineText,
+    registry,
+  } = props;
+
+  const tokenMeta = getLineTokenMeta(line);
+  const lineHasRuby = line.ruby.length > 0;
+  const setRowRef = useCallback(
+    (el: HTMLDivElement | null) => registry.setRow(line.id, el),
+    [registry, line.id],
+  );
+
+  return (
+    <div
+      ref={setRowRef}
+      className={cls(
+        'stage-line',
+        mode === 'timing' && isSelectedLine && 'is-selected',
+        mode === 'edit' && (isMarked || isLineOnlySelected) && 'is-marked',
+        hasOpenBeatLine && 'has-open-beat-line',
+        isInlineEditing && 'is-inline-editing',
+        !isTimed(line) && 'is-untimed',
+      )}
+      data-stage-line={line.id}
+      data-rel={relPos}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest('button, input, textarea, .stage-ghost-group')) return;
+        props.onRowClickSelect(line);
+      }}
+    >
+      <div
+        className="stage-line-gutter"
+        title={mode === 'edit' ? '双击修改本行歌词 · 右键打开行菜单' : '点击选中本行 · 右键打开行菜单'}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          if (!(e.target as Element).closest('button') && mode === 'edit' && canSetLineText) {
+            props.onStartInlineEdit(line.id);
+          }
+        }}
+      >
+        <span className="slg-heading">
+          {isMarked && <Icon name="check" className="slg-mark" label="已多选" />}
+          <button
+            type="button"
+            className="btn ghost sm slg-performer"
+            aria-haspopup="dialog"
+            aria-label={bulkMarkCount > 1 ? `分配所选 ${bulkMarkCount} 行演唱者` : `分配第 ${lineIndex + 1} 行演唱者`}
+            disabled={!canSetPerformers}
+            onClick={(e) => {
+              e.stopPropagation();
+              props.onOpenLinePerformers(line, lineIndex, e.currentTarget);
+            }}
+          >
+            {linePerformers ? (
+              <PerformerDots people={linePerformers} inherited={line.performerIds === undefined} />
+            ) : (
+              <span className="slg-unassigned" aria-hidden>+</span>
+            )}
+          </button>
+          <span className="slg-num">{String(lineIndex + 1).padStart(2, '0')}</span>
+        </span>
+        {line.status && <StatusIcon status={line.status} />}
+        <span className="slg-time tnum">{line.startUs !== undefined ? formatTime(line.startUs) : '未打轴'}</span>
+        {mode === 'edit' && canSetLineText && (
+          <button
+            type="button"
+            className="slg-edit-btn"
+            aria-label={`编辑第 ${lineIndex + 1} 行文本`}
+            title="原地修改本行正文 (Ctrl+Enter)"
+            onClick={(e) => {
+              e.stopPropagation();
+              props.onStartInlineEdit(line.id);
+            }}
+          >
+            <Icon name="edit" />
+          </button>
+        )}
+      </div>
+
+      <div className="stage-line-main">
+        {isInlineEditing ? (
+          <InlineLineEditor
+            line={line}
+            onCommit={(nextText) => props.onCommitInlineEdit(line, nextText)}
+            onCancel={props.onCancelInlineEdit}
+          />
+        ) : line.tokens.length === 0 ? (
+          <div className="stage-empty-line faint" lang="ja">
+            {line.text || '（空行）'}
+          </div>
+        ) : (
+          <div className={cls('stage-tokens', lineHasRuby && 'has-ruby')} lang="ja">
+            {line.tokens.map((token, tokenIndex) => {
+              const meta = tokenMeta[tokenIndex]!;
+              const isSelectedTok = selectedTokenId === token.id;
+              const isOpenTok = openBeatTokenId === token.id;
+              return (
+                <StageTokenBlock
+                  key={token.id}
+                  lineId={line.id}
+                  lineIndex={lineIndex}
+                  token={token}
+                  tokenIndex={tokenIndex}
+                  kind={meta.kind}
+                  isPhraseEnd={meta.isPhraseEnd}
+                  isLatin={meta.isLatin}
+                  hasNextLatin={meta.hasNextLatin}
+                  ruby={meta.ruby}
+                  mode={mode}
+                  isSelectedToken={isSelectedTok}
+                  selectedSegmentId={isSelectedTok ? selectedSegmentId : undefined}
+                  isTokenOpenBeat={isOpenTok && !openBeatSegmentId}
+                  openBeatSegmentId={isOpenTok ? openBeatSegmentId : undefined}
+                  rubyMenuTarget={rubyMenuTokenId === token.id}
+                  inMultiSelect={!!editLineTokenIds?.has(token.id)}
+                  performerColors={tokenPerformerColors?.get(token.id)}
+                  unannotatedFlag={!!unannotatedTokenIds?.has(token.id)}
+                  registry={registry}
+                  onSelect={props.onTokenSelect}
+                  onOpenRuby={props.onTokenOpenRuby}
+                />
+              );
+            })}
+          </div>
+        )}
+
+        {/* Ghost companion layer for other branches (strictly read-only; double-click prompts branch switch) */}
+        {ghosts && ghosts.length > 0 && (
+          <div className="stage-ghost-group" aria-label="其他分支伴随预览">
+            {ghosts.map((g) => (
+              <div
+                key={`${g.branchId}:${g.lineId}`}
+                className="stage-ghost"
+                title={`${g.branchName}（只读）· 双击切换过去编辑`}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  void props.onGhostDoubleClick(g);
+                }}
+              >
+                <span className="sg-tag">{g.branchName}</span>
+                <span className="sg-text" lang="ja">
+                  {g.text}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
 
 /** 三层字块：上层分拍注音、中层扫字正文、下层节奏指示器（▸ / ▸▸ / ○ / ● / 虚线 Estimated）。 */
 const StageTokenBlock = memo(function StageTokenBlock(props: {
-  line: EditorLine;
+  lineId: string;
   lineIndex: number;
   token: EditorToken;
   tokenIndex: number;
+  kind: TokenKind;
+  isPhraseEnd: boolean;
+  isLatin: boolean;
+  hasNextLatin: boolean;
   ruby: RubyAnnotation | undefined;
-  selection: Selection | undefined;
   mode: Exclude<LyricsWorkMode, 'quickEdit'>;
-  openBeatKey: string | null;
+  isSelectedToken: boolean;
+  selectedSegmentId: string | undefined;
+  isTokenOpenBeat: boolean;
+  openBeatSegmentId: string | undefined;
   rubyMenuTarget: boolean;
   inMultiSelect: boolean;
   performerColors: readonly string[] | undefined;
   unannotatedFlag: boolean;
+  registry: StageDomRegistry;
   onSelect: (selection: Selection) => void;
-  onOpenRuby: (el: HTMLElement | null) => void;
+  onOpenRuby: (lineId: string, tokenId: string, el: HTMLElement | null) => void;
 }) {
-  const { line, lineIndex, token, tokenIndex, ruby, selection, mode, openBeatKey, inMultiSelect, unannotatedFlag } = props;
-  const kind = classifyToken(token.text);
-  const isSelectedToken = selection?.lineId === line.id && selection.tokenId === token.id;
+  const {
+    lineId,
+    lineIndex,
+    token,
+    tokenIndex,
+    kind,
+    isPhraseEnd,
+    isLatin,
+    hasNextLatin,
+    ruby,
+    mode,
+    isSelectedToken,
+    selectedSegmentId,
+    isTokenOpenBeat,
+    openBeatSegmentId,
+    inMultiSelect,
+    unannotatedFlag,
+    registry,
+  } = props;
+
+  const setNonContentRef = useCallback(
+    (el: HTMLSpanElement | null) => {
+      registry.setTokenEl(lineId, token.id, el);
+      registry.setWipeToken(lineId, token.id, tokenIndex, el);
+    },
+    [registry, lineId, token.id, tokenIndex],
+  );
+  const setContentTokenRef = useCallback(
+    (el: HTMLSpanElement | null) => {
+      registry.setTokenEl(lineId, token.id, el);
+    },
+    [registry, lineId, token.id],
+  );
+  const setContentBaseRef = useCallback(
+    (el: HTMLSpanElement | null) => {
+      registry.setWipeToken(lineId, token.id, tokenIndex, el);
+    },
+    [registry, lineId, token.id, tokenIndex],
+  );
 
   const colors = props.performerColors;
   const stripe = colors && <i aria-hidden className="stage-performer-stripe" data-empty={!colors.length}
@@ -1035,6 +1406,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
     const isPause = token.text.length > 1 || token.text !== ' ';
     return (
       <span
+        ref={setNonContentRef}
         className={cls('stage-tok kind-ws', isPause && 'is-pause-ws', isSelectedToken && 'is-sel', inMultiSelect && 'in-multi')}
         data-token-id={token.id}
         data-wipe-tok="1"
@@ -1045,7 +1417,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
         onClick={(e) => {
           if (mode === 'edit') {
             e.stopPropagation();
-            props.onSelect({ lineId: line.id, tokenId: token.id });
+            props.onSelect({ lineId, tokenId: token.id });
           }
         }}
       >
@@ -1060,6 +1432,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
   if (kind === 'punctuation') {
     return (
       <span
+        ref={setNonContentRef}
         className={cls('stage-tok kind-punct', isSelectedToken && 'is-sel', inMultiSelect && 'in-multi')}
         data-token-id={token.id}
         data-wipe-tok="1"
@@ -1069,7 +1442,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
         onClick={(e) => {
           if (mode === 'edit') {
             e.stopPropagation();
-            props.onSelect({ lineId: line.id, tokenId: token.id });
+            props.onSelect({ lineId, tokenId: token.id });
           }
         }}
       >
@@ -1080,21 +1453,18 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
   }
 
   // Content token: 3-layer block
-  const phraseHint = hasPhraseEndHint(line.tokens, tokenIndex);
-  const lastContent = isLastContentToken(line.tokens, tokenIndex);
-  const isPhraseEnd = phraseHint || lastContent;
   const beatRuby = ruby?.segments.length ? ruby : undefined;
-  const tokenBeatKey = `${line.id}:${token.id}`;
-  const isTokenOpenBeat = openBeatKey === tokenBeatKey;
-  const hasOpenRubySeg = beatRuby?.segments.some((s) => openBeatKey === `${line.id}:${token.id}:${s.id}`);
-  const hasSegSel = isSelectedToken && !!beatRuby && !!selection?.segmentId;
+  const hasOpenRubySeg = !!beatRuby && !!openBeatSegmentId && beatRuby.segments.some((s) => s.id === openBeatSegmentId);
+  const hasSegSel = isSelectedToken && !!beatRuby && !!selectedSegmentId;
 
   return (
     <span
+      ref={setContentTokenRef}
       className={cls(
         'stage-tok kind-content',
         props.rubyMenuTarget && 'is-ruby-target',
-        !ruby && /^\p{Script=Latin}[\p{Script=Latin}\p{M}'’＇]*$/u.test(token.text) && 'is-latin',
+        isLatin && 'is-latin',
+        hasNextLatin && 'has-next-latin',
         isSelectedToken && 'is-sel',
         hasSegSel && 'has-seg-sel',
         inMultiSelect && 'in-multi',
@@ -1107,12 +1477,12 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
       data-token-id={token.id}
       onClick={(e) => {
         e.stopPropagation();
-        props.onSelect({ lineId: line.id, tokenId: token.id });
+        props.onSelect({ lineId, tokenId: token.id });
       }}
       onDoubleClick={(e) => {
         e.stopPropagation();
-        props.onSelect({ lineId: line.id, tokenId: token.id });
-        props.onOpenRuby(e.currentTarget);
+        props.onSelect({ lineId, tokenId: token.id });
+        props.onOpenRuby(lineId, token.id, e.currentTarget);
       }}
     >
       {stripe}
@@ -1120,13 +1490,13 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
       <span className="st-ruby" aria-label={ruby ? `注音 ${ruby.text}` : undefined}>
         {ruby ? (
           ruby.segments.map((seg, segIdx) => {
-            const segKey = `${line.id}:${token.id}:${seg.id}`;
-            const isSegSel = isSelectedToken && selection?.segmentId === seg.id;
-            const isSegOpen = openBeatKey === segKey;
+            const isSegSel = isSelectedToken && selectedSegmentId === seg.id;
+            const isSegOpen = openBeatSegmentId === seg.id;
             const isSegTimed = isTimed(beatDisplayTime(token, ruby, segIdx));
             return (
               <span
                 key={seg.id}
+                ref={(el) => registry.setWipeRuby(lineId, token.id, seg.id, el)}
                 className={cls('st-rseg', !isSegTimed && 'is-untimed-seg', isSegSel && 'is-sel', isSegOpen && 'is-open-beat')}
                 data-wipe-rseg="1"
                 data-li={lineIndex}
@@ -1134,7 +1504,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
                 data-si={segIdx}
                 onClick={(e) => {
                   e.stopPropagation();
-                  props.onSelect({ lineId: line.id, tokenId: token.id, segmentId: seg.id });
+                  props.onSelect({ lineId, tokenId: token.id, segmentId: seg.id });
                 }}
               >
                 {seg.text}
@@ -1150,6 +1520,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
 
       {/* Layer 2: Base lyric text with 60fps wipe gradient */}
       <span
+        ref={setContentBaseRef}
         className="st-base"
         data-wipe-tok="1"
         data-li={lineIndex}
@@ -1165,8 +1536,7 @@ const StageTokenBlock = memo(function StageTokenBlock(props: {
           beatRuby.segments.map((seg, segIdx) => {
             const segTime = beatDisplayTime(token, beatRuby, segIdx);
             const segTimed = isTimed(segTime);
-            const segKey = `${line.id}:${token.id}:${seg.id}`;
-            const isSegOpen = openBeatKey === segKey;
+            const isSegOpen = openBeatSegmentId === seg.id;
             const isLastSeg = segIdx === beatRuby.segments.length - 1;
             return (
               <BeatIndicatorDot
@@ -1289,8 +1659,48 @@ function resolveBeatLabel(lines: readonly EditorLine[], target: LyricBeatTarget 
   return tok.text;
 }
 
+/** 同步检查当前工程会话是否正有命令执行或读模型同步中，避免基于过期时间数据提交重复绝对时间。 */
+export function isSessionTimingBusy(session: EditorSession): boolean {
+  const s = session.state;
+  return s.pendingCommands > 0 || s.syncing;
+}
+
+/** 仅在命令或同步持续超过 150ms 时显示忙碌禁用，避免 1~3ms 本地连打命令在底栏反复重渲染 React Aria 控件。 */
+function useDelayedBusy(session: EditorSession): boolean {
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const source = session.state$;
+    if (!source) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sync = () => {
+      const pending = isSessionTimingBusy(session);
+      if (pending) {
+        if (!timer) {
+          timer = setTimeout(() => {
+            timer = undefined;
+            if (isSessionTimingBusy(session)) setBusy(true);
+          }, 150);
+        }
+      } else {
+        if (timer) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        setBusy(false);
+      }
+    };
+    sync();
+    const unsub = source.subscribe(sync);
+    return () => {
+      unsub();
+      if (timer) clearTimeout(timer);
+    };
+  }, [session]);
+  return busy;
+}
+
 /** 画布底栏：左侧一键清除本行时间 + 精确微调，右侧实时录制态胶囊与精简键位提示。 */
-function StageFooterBar(props: {
+const StageFooterBar = memo(function StageFooterBar(props: {
   menuButton: React.ReactNode;
   session: EditorSession;
   audio: AudioController | null;
@@ -1305,17 +1715,23 @@ function StageFooterBar(props: {
   onClearLineTiming: () => void;
 }) {
   const { session, audio, lines, line, openBeat, recovering, recoverBannerRef, mode, onClearLineTiming } = props;
+  const busy = useDelayedBusy(session);
   const token = line && props.tokenId ? line.tokens.find((t) => t.id === props.tokenId) : undefined;
   const selectedSeg = line && token && props.segmentId ? selectedSegment(line, { lineId: line.id, tokenId: token.id, segmentId: props.segmentId }) : undefined;
-  const busy = session.state.pendingCommands > 0;
   const canClearLine =
     !!line &&
     lineHasAnyTiming(line) &&
     !busy &&
     (session.supportsCommand('lyrics.clearLineTiming') || session.supportsCommand('lyrics.clearTokenTime'));
 
-  const setTimeRange = (target: LyricTimingTarget) => (startUs: number, endUs: number) =>
-    session.command({ type: 'lyrics.setTimeRange', target, startUs: toMicros(startUs), endUs: toMicros(endUs) });
+  const setTimeRange = (target: LyricTimingTarget) => (startUs: number, endUs: number) => {
+    if (isSessionTimingBusy(session)) return Promise.resolve(undefined);
+    return session.command({ type: 'lyrics.setTimeRange', target, startUs: toMicros(startUs), endUs: toMicros(endUs) });
+  };
+  const guardedClearLine = () => {
+    if (isSessionTimingBusy(session)) return;
+    onClearLineTiming();
+  };
 
   const auditionUs = selectedSeg
     ? beatDisplayTime(token!, selectedSeg.ruby, selectedSeg.index).startUs
@@ -1346,7 +1762,7 @@ function StageFooterBar(props: {
             size="sm"
             icon="delete"
             isDisabled={!canClearLine}
-            onPress={onClearLineTiming}
+            onPress={guardedClearLine}
           >
             清除本行时间{mode === 'timing' ? ' (⇧⌫)' : ''}
           </Button>
@@ -1357,17 +1773,18 @@ function StageFooterBar(props: {
         {!line ? (
           <span className="faint small">选中一行或词元后在此微调时间</span>
         ) : selectedSeg ? (
-          <FooterSegmentTime session={session} audio={audio} line={line} ruby={selectedSeg.ruby} segment={selectedSeg.segment} />
+          <FooterSegmentTime session={session} audio={audio} line={line} ruby={selectedSeg.ruby} segment={selectedSeg.segment} busy={busy} />
         ) : token ? (
           <FooterTokenTime
             session={session}
             line={line}
             token={token}
+            busy={busy}
             onApply={setTimeRange({ branchId: line.branchId, lineId: line.id, tokenId: token.id })}
           />
         ) : (
           <CompactTimeEditor
-            key={line.id}
+            itemKey={line.id}
             title="本行"
             ariaPrefix="行"
             item={line}
@@ -1441,29 +1858,33 @@ function StageFooterBar(props: {
       </div>
     </footer>
   );
-}
+});
 
 function FooterTokenTime(props: {
   session: EditorSession;
   line: EditorLine;
   token: EditorToken;
+  busy: boolean;
   onApply: (startUs: number, endUs: number) => Promise<unknown>;
 }) {
-  const { session, line, token } = props;
+  const { session, line, token, busy } = props;
   const target = { branchId: line.branchId, lineId: line.id, tokenId: token.id };
-  const busy = session.state.pendingCommands > 0;
   const nudgeOff = !isTimed(token) || busy || !session.supportsCommand('lyrics.nudgeTokenTime');
+  const runCommand = (cmd: Parameters<EditorSession['command']>[0]) => {
+    if (isSessionTimingBusy(session)) return;
+    void session.command(cmd);
+  };
   return (
     <>
-      <CompactTimeEditor key={token.id} title="词元" name={token.text} ariaPrefix={`「${token.text}」`} item={token} onApply={props.onApply} />
-      <IconButton icon="chevron_left" label="早一帧" size="sm" isDisabled={nudgeOff} onPress={() => void session.command({ type: 'lyrics.nudgeTokenTime', target, frameDelta: -1 })} />
-      <IconButton icon="chevron_right" label="晚一帧" size="sm" isDisabled={nudgeOff} onPress={() => void session.command({ type: 'lyrics.nudgeTokenTime', target, frameDelta: 1 })} />
+      <CompactTimeEditor itemKey={token.id} title="词元" name={token.text} ariaPrefix={`「${token.text}」`} item={token} onApply={props.onApply} />
+      <IconButton icon="chevron_left" label="早一帧" size="sm" isDisabled={nudgeOff} onPress={() => runCommand({ type: 'lyrics.nudgeTokenTime', target, frameDelta: -1 })} />
+      <IconButton icon="chevron_right" label="晚一帧" size="sm" isDisabled={nudgeOff} onPress={() => runCommand({ type: 'lyrics.nudgeTokenTime', target, frameDelta: 1 })} />
       <IconButton
         icon="delete"
         label="清除词元时间"
         size="sm"
         isDisabled={token.startUs === undefined || busy || !session.supportsCommand('lyrics.clearTokenTime')}
-        onPress={() => void session.command({ type: 'lyrics.clearTokenTime', target })}
+        onPress={() => runCommand({ type: 'lyrics.clearTokenTime', target })}
       />
     </>
   );
@@ -1475,19 +1896,22 @@ function FooterSegmentTime(props: {
   line: EditorLine;
   ruby: RubyAnnotation;
   segment: RubyTextSegment;
+  busy: boolean;
 }) {
-  const { session, audio, line, ruby, segment } = props;
+  const { session, audio, line, ruby, segment, busy } = props;
   const target = segmentTarget(line, ruby, segment.id);
   const item = { ...fromLyricTime(segment.time), status: segment.timingStatus };
   const rate = session.frameRate;
-  const busy = session.state.pendingCommands > 0;
   const available = session.supportsCommand('lyrics.setRubySegmentTime');
-  const set = (range: TimeRange) => session.command({ type: 'lyrics.setRubySegmentTime', target, startUs: toMicros(range.startUs), endUs: toMicros(range.endUs) });
+  const set = (range: TimeRange) => {
+    if (isSessionTimingBusy(session)) return Promise.resolve(undefined);
+    return session.command({ type: 'lyrics.setRubySegmentTime', target, startUs: toMicros(range.startUs), endUs: toMicros(range.endUs) });
+  };
   const nudge = (frames: number) => (isTimed(item) ? nudgedRange(item, frames, rate) : undefined);
 
   return (
     <>
-      <CompactTimeEditor key={segment.id} title="注音拍" name={segment.text} ariaPrefix={`注音「${segment.text}」`} item={item} onApply={(startUs, endUs) => set({ startUs, endUs })} />
+      <CompactTimeEditor itemKey={segment.id} title="注音拍" name={segment.text} ariaPrefix={`注音「${segment.text}」`} item={item} onApply={(startUs, endUs) => set({ startUs, endUs })} />
       {[-1, 1].map((frames) => (
         <IconButton
           key={frames}
@@ -1495,12 +1919,24 @@ function FooterSegmentTime(props: {
           label={frames < 0 ? '早一帧' : '晚一帧'}
           size="sm"
           isDisabled={!nudge(frames) || busy || !available}
-          onPress={() => nudge(frames) && void set(nudge(frames)!)}
+          onPress={() => {
+            if (isSessionTimingBusy(session)) return;
+            const next = nudge(frames);
+            if (next) void set(next);
+          }}
         />
       ))}
       {audio && (
         <>
-          <Button variant="ghost" size="sm" isDisabled={busy || !available} onPress={() => void set(stampedStart(item, audio.playheadUs(), rate))}>
+          <Button
+            variant="ghost"
+            size="sm"
+            isDisabled={busy || !available}
+            onPress={() => {
+              if (isSessionTimingBusy(session)) return;
+              void set(stampedStart(item, audio.playheadUs(), rate));
+            }}
+          >
             起=播放头
           </Button>
           <Button
@@ -1508,6 +1944,7 @@ function FooterSegmentTime(props: {
             size="sm"
             isDisabled={busy || !available || item.startUs === undefined}
             onPress={() => {
+              if (isSessionTimingBusy(session)) return;
               const range = stampedEnd(item, audio.playheadUs(), rate);
               if (typeof range !== 'string') void set(range);
               else session.notify({ level: 'warning', message: `终点取播放头：${range}。` });
@@ -1522,13 +1959,17 @@ function FooterSegmentTime(props: {
         label="清除注音拍时间"
         size="sm"
         isDisabled={item.startUs === undefined || busy || !session.supportsCommand('lyrics.clearRubySegmentTime')}
-        onPress={() => void session.command({ type: 'lyrics.clearRubySegmentTime', target })}
+        onPress={() => {
+          if (isSessionTimingBusy(session)) return;
+          void session.command({ type: 'lyrics.clearRubySegmentTime', target });
+        }}
       />
     </>
   );
 }
 
 function CompactTimeEditor(props: {
+  itemKey: string;
   title: string;
   name?: string;
   ariaPrefix: string;
@@ -1543,7 +1984,7 @@ function CompactTimeEditor(props: {
   useEffect(() => {
     setStart(item.startUs !== undefined ? formatTime(item.startUs) : '');
     setEnd(item.endUs !== undefined ? formatTime(item.endUs) : '');
-  }, [item.startUs, item.endUs]);
+  }, [props.itemKey, item.startUs, item.endUs]);
 
   const startUs = parseTime(start);
   const endUs = parseTime(end);

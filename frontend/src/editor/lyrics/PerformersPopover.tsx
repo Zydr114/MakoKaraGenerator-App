@@ -8,8 +8,17 @@ import { Button, IconButton } from '../ui/Button';
 import { Checkbox, Segmented } from '../ui/choices';
 import { toast } from '../ui/feedback';
 import { ColorPickerPopover, CommitField, TextField } from '../ui/fields';
+import { useObservableSelector } from '../ui/hooks';
 import { Tag } from '../ui/indicators';
 import './performers-popover.css';
+
+const NOOP_SOURCE = { subscribe: () => () => undefined, get: () => undefined as EditorState | undefined };
+
+function useSessionBusy(session: EditorSession, fallback: EditorState): boolean {
+  const source = session.state$ ?? NOOP_SOURCE;
+  const live = useObservableSelector(source, (s) => (s ? s.pendingCommands > 0 || s.syncing : undefined));
+  return live ?? (fallback.pendingCommands > 0 || fallback.syncing);
+}
 
 export type PerformerEntry = { anchor: Element; scope: PerformerScope };
 export type OpenPerformerEntry = (entry: PerformerEntry) => void;
@@ -83,7 +92,8 @@ function RosterAssignment({ session, state, scope, onUndo, manage = false }: Pan
   const [name, setName] = useState('');
   const [customColor, setCustomColor] = useState<string>();
   const color = customColor ?? nextDefaultPerformerColor(performers);
-  const busy = state.summary.isReadOnly || state.pendingCommands > 0 || state.syncing;
+  const sessionBusy = useSessionBusy(session, state);
+  const busy = state.summary.isReadOnly || sessionBusy;
   const selected = resolvePerformerList(performers, draft ?? summary.checkedIds).map(p => p.id);
   const canAssign = !busy && summary.count > 0 && summary.count === scope.targets.length && session.supportsCommand('lyrics.setPerformers');
   const canAdd = !busy && session.supportsCommand('performers.add') && performers.length < 64;
@@ -175,7 +185,8 @@ export function PerformerStrip(props: PanelProps) {
   const scope = scopes[0]!;
   const branch = state.branches?.find(b => b.id === state.branchId);
   const summary = useMemo(() => summarizePerformerAssignment(scope.targets, branch, state.lines), [scope, branch, state.lines]);
-  const disabled = state.summary.isReadOnly || state.syncing || state.pendingCommands > 0 ||
+  const sessionBusy = useSessionBusy(session, state);
+  const disabled = state.summary.isReadOnly || sessionBusy ||
     !session.supportsCommand('lyrics.setPerformers') || !summary.count || summary.count !== scope.targets.length || scope.value === 'branch';
   const status = scope.value === 'branch' ? '选择歌词' :
     ({ inherit: '继承', set: '已分配', clear: '无演唱者', mixed: '混合' } as const)[summary.kind ?? 'inherit'];

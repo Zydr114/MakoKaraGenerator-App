@@ -28,6 +28,7 @@
   --ok: #1d8a4e;
   --warn: #b7791f;
   --err: #c53030;
+  --target-min: 24px;
   --mono: 'Maple Mono', 'Noto Sans SC Variable', 'Noto Sans CJK SC', ui-monospace, monospace;
   font: 13px/1.5 'Noto Sans SC Variable', 'Noto Sans CJK SC', 'Source Han Sans CN', system-ui, -apple-system, 'Microsoft YaHei', sans-serif;
   color: var(--text);
@@ -67,7 +68,12 @@ button.link {
   border: none;
   background: none;
   color: var(--accent);
-  padding: 0 4px;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  padding: 2px 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 input,

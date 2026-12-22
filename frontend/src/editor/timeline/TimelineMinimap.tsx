@@ -1,4 +1,4 @@
-// 顶部迷你总览条（Minimap，16px）：展示全曲缩略波形、当前视口滑块与播放头细线；
+// 顶部迷你总览条（Minimap，24px）：展示全曲缩略波形、当前视口滑块与播放头细线；
 // 支持拖中间滑块平移、拖左右手柄缩放、点击空白处瞬跳。
 
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
@@ -13,9 +13,9 @@ import {
 import { observeCanvasDevicePixels, syncCanvasResolution, useDevicePixelRatio } from './canvas-dpr';
 import type { TimelinePalette } from './timeline-palette';
 
-export const MINIMAP_HEIGHT = 16;
-const HANDLE_HIT_PX = 7;
-const MIN_WINDOW_PX = 14;
+export const MINIMAP_HEIGHT = 24;
+const HANDLE_HIT_PX = 12;
+const MIN_WINDOW_PX = 36;
 
 type MinimapDragMode = 'pan' | 'resizeLeft' | 'resizeRight';
 
@@ -227,8 +227,13 @@ export function TimelineMinimap(props: {
         return;
       }
       const win = viewportToMinimap(viewport, durationUs);
-      const x0 = win.clampedStartRatio * width;
-      const x1 = win.clampedEndRatio * width;
+      let x0 = win.clampedStartRatio * width;
+      let x1 = win.clampedEndRatio * width;
+      if (x1 - x0 < MIN_WINDOW_PX) {
+        const center = (x0 + x1) / 2;
+        x0 = Math.max(0, Math.min(width - MIN_WINDOW_PX, center - MIN_WINDOW_PX / 2));
+        x1 = Math.min(width, x0 + MIN_WINDOW_PX);
+      }
       if ((Math.abs(x - x0) <= HANDLE_HIT_PX || Math.abs(x - x1) <= HANDLE_HIT_PX) && x1 - x0 >= HANDLE_HIT_PX * 2) {
         e.currentTarget.style.cursor = 'ew-resize';
       } else if (x >= x0 && x <= x1) {

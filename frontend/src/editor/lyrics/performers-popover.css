@@ -37,7 +37,7 @@
 .performer-row .performer-number { padding: 0; min-width: 22px; color: var(--on-surface-variant); }
 .performer-add .tf { flex: 1; min-width: 100px; }
 .performer-row .tf { min-width: 0; }
-.performer-popover .color-picker-trigger { width: 22px; height: 22px; border-radius: 50%; }
+.performer-popover .color-picker-trigger { width: var(--target-min); height: var(--target-min); padding: 1px; border-radius: 50%; }
 .performer-dialog footer { border-top: 1px solid var(--outline-variant); padding-top: 10px; }
 .performer-dialog footer .filled { margin-inline-start: auto; }
 .performer-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

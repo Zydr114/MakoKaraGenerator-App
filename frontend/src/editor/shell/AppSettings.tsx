@@ -62,7 +62,7 @@ export type AppSettingsTab = 'appearance' | 'market' | 'shortcuts';
  */
 export function AppSettings(props: { open: boolean; initialTab?: AppSettingsTab | undefined; onClose: () => void; onAbout: () => void }) {
   const { open, initialTab } = props;
-  const [tab, setTab] = useState<AppSettingsTab>('appearance');
+  const [tab, setTab] = useState<AppSettingsTab>(initialTab ?? 'appearance');
   useEffect(() => {
     if (open && initialTab) setTab(initialTab);
   }, [open, initialTab]);

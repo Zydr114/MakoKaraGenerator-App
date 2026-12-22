@@ -51,6 +51,7 @@ interface Palettes {
   primary: TonalPalette;
   tertiary: TonalPalette;
   neutral: TonalPalette;
+  neutralVariant: TonalPalette;
   /** 幕后：第三色色相，低彩度。 */
   stage: TonalPalette;
   /** 片段二：第三色色相再转 80°。 */
@@ -75,7 +76,9 @@ const CUSTOM = {
   'stage-high': ['stage', 97, 17],
   'stage-line': ['stage', 84, 22],
   'stage-ink2': ['stage', 35, 74],
-  'stage-ink3': ['stage', 54, 54],
+  'stage-ink3': ['stage', 43, 62],
+  'ink-faint': ['neutralVariant', 45, 67],
+  'control-border': ['neutralVariant', 53, 52],
   wave: ['stage', 70, 33],
   'wave-on': ['tertiary', 48, 67],
   clip2: ['clip2', 88, 25],
@@ -83,9 +86,9 @@ const CUSTOM = {
   // 画面上的选中框：画面是工程内容，始终偏暗，两种模式都用亮的主色。
   'frame-sel': ['primary', 82, 82],
   'frame-sel-ink': ['primary', 19, 19],
-  ok: ['ok', 46, 78],
+  ok: ['ok', 43, 78],
   'ok-container': ['okContainer', 93, 22],
-  warn: ['warn', 48, 80],
+  warn: ['warn', 44, 80],
   'warn-container': ['warnContainer', 94, 20],
 } satisfies Record<string, readonly [keyof Palettes, number, number]>;
 
@@ -112,6 +115,7 @@ export function buildScheme(input: SchemeInput): ColorRoles {
     primary: scheme.primaryPalette,
     tertiary,
     neutral: scheme.neutralPalette,
+    neutralVariant: scheme.neutralVariantPalette,
     stage: TonalPalette.fromHueAndChroma(tertiary.hue, tertiary.chroma * 0.42),
     clip2: TonalPalette.fromHueAndChroma((tertiary.hue + 80) % 360, tertiary.chroma * 0.75),
     clip2Bar: TonalPalette.fromHueAndChroma((tertiary.hue + 80) % 360, tertiary.chroma * 1.6),

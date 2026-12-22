@@ -1,9 +1,12 @@
 import { graphemes } from '../model/token-segments';
 import type { FuriganaSpan } from './japanese-furigana';
-import { lookupStaticKanjiReadings } from './kanji-readings';
 import { katakanaToHiragana, splitJapaneseMora, type MoraSplitOptions } from './mora-splitter';
 
 export type Readings = Record<string, string[]>;
+export type StaticKanjiReadingLookup = (kanji: string) => readonly string[];
+
+const EMPTY_READINGS: readonly string[] = [];
+const NO_STATIC_READINGS: StaticKanjiReadingLookup = () => EMPTY_READINGS;
 
 export const SIMPLIFIED_CN_ONLY_RE = /[们这说爱吗你她么为对发时还让给过听梦风辉个从谁请谢欢飞话语词记忆终结开关问间门见现观觉认识变动无长东车电红蓝绿伤离难绝气样经总连远边进运选错钟镜闪阳阴际隐响页顺颗题颜马鸟鸣]/u;
 
@@ -15,11 +18,15 @@ export function containsSimplifiedChineseOnly(text: string): boolean {
   return SIMPLIFIED_CN_ONLY_RE.test(text);
 }
 
-export function fallbackSingleKanjiReading(kanji: string, index: Readings): string | undefined {
+export function fallbackSingleKanjiReading(
+  kanji: string,
+  index: Readings,
+  lookupStatic: StaticKanjiReadingLookup = NO_STATIC_READINGS,
+): string | undefined {
   if (graphemes(kanji).length !== 1 || !/^\p{Script=Han}$/u.test(kanji)) return;
   const indexed = [...new Set(index[kanji] ?? [])];
   if (indexed.length === 1) return indexed[0];
-  const readings = lookupStaticKanjiReadings(kanji);
+  const readings = lookupStatic(kanji);
   return readings.length === 1 ? readings[0] : undefined;
 }
 
@@ -35,13 +42,18 @@ export function indexReadings(data: string): Readings {
 }
 
 /** 搜索完整读音路径。歧义部分保留词块，绝不按长度均分。 */
-export function alignReading(span: FuriganaSpan, index: Readings, options: MoraSplitOptions): FuriganaSpan[] {
+export function alignReading(
+  span: FuriganaSpan,
+  index: Readings,
+  options: MoraSplitOptions,
+  lookupStatic: StaticKanjiReadingLookup = NO_STATIC_READINGS,
+): FuriganaSpan[] {
   const chars = graphemes(span.surface);
   if (span.source !== 'kuromoji' || !span.rubySegments || chars.length < 2 || chars.length > 32 || !/^\p{Script=Han}+$/u.test(span.surface)) return [span];
   const sound = span.rubySegments.join('');
   const candidates = chars.map((char, i) => {
     const key = char === '々' && i > 0 ? chars[i - 1]! : char;
-    const baseValues = new Set([...lookupStaticKanjiReadings(key), ...(index[key] ?? [])]);
+    const baseValues = new Set([...lookupStatic(key), ...(index[key] ?? [])]);
     const set = new Set(baseValues);
     if (i > 0) for (const v of baseValues) {
       if (/^[かきくけこさしすせそたちつてとはひふへほ]/u.test(v)) set.add((v[0] + '\u3099').normalize('NFC') + v.slice(1));

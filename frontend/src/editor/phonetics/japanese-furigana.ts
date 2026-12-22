@@ -6,7 +6,7 @@
 // - 通过 Web Worker 懒加载 @patdx/kuromoji，主线程零阻塞。
 
 import type { ProjectEditCommand } from '../../protocol';
-import { alignReading, fallbackSingleKanjiReading, type Readings } from './reading';
+import { alignReading, fallbackSingleKanjiReading, type Readings, type StaticKanjiReadingLookup } from './reading';
 import { graphemes } from '../model/token-segments';
 import { lineHasChildTiming } from '../lyrics/timing-keymap';
 import type { EditorLine } from '../model/lyrics';
@@ -365,6 +365,16 @@ export function buildFuriganaRubyEdits(
   return edits;
 }
 
+let staticKanjiReadingsPromise: Promise<typeof import('./kanji-readings')> | undefined;
+
+function loadStaticKanjiReadings(): Promise<typeof import('./kanji-readings')> {
+  staticKanjiReadingsPromise ??= import('./kanji-readings').catch((error) => {
+    staticKanjiReadingsPromise = undefined;
+    throw error;
+  });
+  return staticKanjiReadingsPromise;
+}
+
 /**
  * 浏览器/桌面端异步日语注音服务：懒启动专用 Web Worker，按行批量生成注音方案。
  */
@@ -429,10 +439,15 @@ export class JapaneseFuriganaService {
 
     let morphemeList: FuriganaWorkerMorpheme[][] = [];
     let readings: Readings = {};
+    let lookupStatic: StaticKanjiReadingLookup | undefined;
     if (textsToTokenize.length > 0) {
-      const res = await this.request({ type: 'tokenize', texts: textsToTokenize });
+      const [res, kanjiReadings] = await Promise.all([
+        this.request({ type: 'tokenize', texts: textsToTokenize }),
+        loadStaticKanjiReadings(),
+      ]);
       morphemeList = res.tokensList ?? [];
       readings = res.readings ?? {};
+      lookupStatic = kanjiReadings.lookupStaticKanjiReadings;
     }
 
     let cursor = 0;
@@ -459,13 +474,13 @@ export class JapaneseFuriganaService {
             morphemeSurfaces.push(m.surface_form);
             for (const span of stripOkurigana(m.surface_form, m.reading, options)) {
               if (span.source === 'none' && span.isKanji && !span.rubySegments && graphemes(span.surface).length === 1) {
-                const fb = fallbackSingleKanjiReading(span.surface, readings);
+                const fb = fallbackSingleKanjiReading(span.surface, readings, lookupStatic);
                 if (fb) {
                   spans.push({ ...span, source: 'kanji-fallback', rubySegments: splitJapaneseMora(fb, { ...options, isKanjiBase: true }) });
                   continue;
                 }
               }
-              spans.push(...alignReading(span, readings, options));
+              spans.push(...alignReading(span, readings, options, lookupStatic));
             }
           }
         }

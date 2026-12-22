@@ -21,7 +21,7 @@ import {
   type Revision,
 } from '../../protocol';
 import { editBatches } from '../model/edit-batches';
-import { fromEditableLine, fromMinimalLine, reconcileSelection, type EditorLine, type Selection } from '../model/lyrics';
+import { fromEditableLine, fromMinimalLine, reconcileSelection, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
 import type { FrameRate } from '../model/time';
 
 /** 读模型来源：原最小投影（lyrics/lines），或 S1 可编辑窗口（按 capabilities 自动选择）。 */
@@ -420,7 +420,9 @@ export class EditorSession {
             this.fullRefresh = true;
             return;
           }
-          const matches = windowIndices.map((index) => fromEditableLine(page.lines[index - offset]!));
+          const matches = windowIndices.map((index) =>
+            reuseUnchangedLineParts(lines[index], fromEditableLine(page.lines[index - offset]!)),
+          );
           updatedLines ??= linesByBranch[branchId] = [...lines];
           for (const [i, index] of windowIndices.entries()) {
             const line = matches[i]!;
@@ -692,6 +694,84 @@ export class EditorSession {
     }
     this.state$.set(next);
   }
+}
+
+/** 局部回读单行时复用未变化的词元与注音对象引用，使同行内无关字块在 memo 阶段零重渲染。 */
+function reuseUnchangedLineParts(prev: EditorLine | undefined, next: EditorLine): EditorLine {
+  if (!prev || prev.id !== next.id) return next;
+  let reusedTokens = false;
+  let prevById: Map<string, EditorToken> | undefined;
+  const tokens = next.tokens.map((tok, i) => {
+    let old = prev.tokens[i];
+    if (!old || old.id !== tok.id) {
+      prevById ??= new Map(prev.tokens.map((t) => [t.id, t]));
+      old = prevById.get(tok.id);
+    }
+    if (old && sameEditorToken(old, tok)) {
+      reusedTokens = true;
+      return old;
+    }
+    return tok;
+  });
+  let reusedRuby = false;
+  const ruby = next.ruby.map((r, i) => {
+    const old = prev.ruby[i];
+    if (old && old.id === r.id && old.baseTokenId === r.baseTokenId && sameRubyAnnotation(old, r)) {
+      reusedRuby = true;
+      return old;
+    }
+    return r;
+  });
+  if (!reusedTokens && !reusedRuby) return next;
+  return { ...next, tokens, ruby };
+}
+
+function sameStringArray(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function sameEditorToken(a: EditorToken, b: EditorToken): boolean {
+  return (
+    a.id === b.id &&
+    a.lineId === b.lineId &&
+    a.text === b.text &&
+    a.startUs === b.startUs &&
+    a.endUs === b.endUs &&
+    a.status === b.status &&
+    a.phraseEndHint === b.phraseEndHint &&
+    sameStringArray(a.performerIds, b.performerIds)
+  );
+}
+
+function sameRubyAnnotation(a: EditorLine['ruby'][number], b: EditorLine['ruby'][number]): boolean {
+  if (
+    a.text !== b.text ||
+    a.relativeScale !== b.relativeScale ||
+    a.gapPx !== b.gapPx ||
+    a.alignment !== b.alignment ||
+    a.segments.length !== b.segments.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < a.segments.length; i++) {
+    const sa = a.segments[i]!;
+    const sb = b.segments[i]!;
+    if (
+      sa.id !== sb.id ||
+      sa.text !== sb.text ||
+      sa.timingStatus !== sb.timingStatus ||
+      sa.time.startUs !== sb.time.startUs ||
+      sa.time.endUs !== sb.time.endUs
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 const TIMING_COMMANDS = new Set([

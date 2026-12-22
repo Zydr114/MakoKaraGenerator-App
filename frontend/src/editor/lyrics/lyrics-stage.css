@@ -238,6 +238,17 @@
   box-shadow: none;
   opacity: 0.58;
   transition: opacity 0.14s ease;
+  contain: layout style;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 122px;
+}
+
+.stage-line.is-selected,
+.stage-line.has-open-beat-line,
+.stage-line[data-singing='1'],
+.stage-line.is-marked,
+.stage-line.is-inline-editing {
+  content-visibility: visible;
 }
 
 .stage-line[data-rel='past'] {
@@ -366,14 +377,14 @@
 }
 
 /* 相邻拉丁词元之间没有歌词空白时，打轴模式连写自然，编辑模式显示淡虚线以显露音节切点。 */
-.stage-tok.is-latin:has(+ .stage-tok.is-latin) {
+.stage-tok.is-latin.has-next-latin {
   padding-right: 0;
   margin-right: -8px;
 }
 .stage-tok.is-latin + .stage-tok.is-latin { padding-left: 0; }
 .stage-tok.is-latin .st-base { letter-spacing: 0; }
 
-.lyrics-stage-shell.mode-edit .stage-tok.is-latin:has(+ .stage-tok.is-latin) {
+.lyrics-stage-shell.mode-edit .stage-tok.is-latin.has-next-latin {
   padding-right: 2px;
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
@@ -1273,6 +1284,8 @@
 .slg-heading { display: inline-flex; align-items: center; gap: 4px; }
 .slg-mark { width: 12px; height: 12px; color: var(--primary); }
 .slg-heading .slg-performer { min-width: var(--target-min); min-height: var(--target-min); height: var(--target-min); padding: 0 3px; border-radius: 12px; }
+.slg-performer:hover:not(:disabled) { background-image: var(--hover); }
+.slg-performer:disabled { opacity: 0.38; cursor: default; pointer-events: none; }
 .slg-unassigned { color: var(--stage-ink3); opacity: .28; }
 .stage-line:hover .slg-unassigned, .slg-performer:focus-visible .slg-unassigned { opacity: 1; }
 .stage-performer-stripe {
@@ -1320,10 +1333,10 @@
 .mode-edit .stage-tokens { gap: 8px 2px; }
 .mode-edit .stage-tok { border-radius: 5px; }
 .mode-edit .stage-tok.kind-content { padding: 5px 3px 6px; }
-.mode-edit .stage-tok.is-latin:has(+ .stage-tok.is-latin) { margin-right: -2px; }
+.mode-edit .stage-tok.is-latin.has-next-latin { margin-right: -2px; }
 .mode-edit .stage-tok:is(.kind-punct, .kind-ws) { padding-bottom: 6px; }
 .mode-edit .stage-line .stage-tok :is(.st-base, .st-rseg) { background: none; color: inherit; }
-.mode-edit .stage-tokens:not(:has(.st-ruby[aria-label])) .st-ruby,
+.mode-edit .stage-tokens:not(.has-ruby) .st-ruby,
 .mode-edit .st-dots { display: none; }
 .mode-edit .st-ruby { margin-bottom: 1px; color: var(--stage-ink2); }
 .mode-edit .stage-inline-editor { user-select: text; }

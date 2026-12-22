@@ -81,8 +81,31 @@ export interface PerformerMarkers {
   lineColors: ReadonlyMap<string, readonly string[]>;
 }
 
+export const EMPTY_PERFORMER_MARKERS: PerformerMarkers = {
+  lines: new Map(),
+  lineColors: new Map(),
+  tokenColors: new Map(),
+};
+
 /** Resolve once per lyric/roster update, outside the timeline's repaint loop. */
 export function buildPerformerMarkers(branch: LyricBranchSummary | undefined, lines: readonly EditorLine[], roster: readonly PerformerDto[]): PerformerMarkers {
+  if (roster.length === 0 && !branch?.performerIds?.length) {
+    let anyOverride = false;
+    for (let i = 0; i < lines.length && !anyOverride; i++) {
+      const line = lines[i]!;
+      if (line.performerIds !== undefined) {
+        anyOverride = true;
+        break;
+      }
+      for (let j = 0; j < line.tokens.length; j++) {
+        if (line.tokens[j]!.performerIds !== undefined) {
+          anyOverride = true;
+          break;
+        }
+      }
+    }
+    if (!anyOverride) return EMPTY_PERFORMER_MARKERS;
+  }
   const byId = new Map(roster.map(p => [p.id, p]));
   const resolve = (ids: readonly string[]) => ids.flatMap(id => byId.get(id) ?? []);
   const people = new Map<string, readonly PerformerDto[]>();
@@ -102,6 +125,7 @@ export function buildPerformerMarkers(branch: LyricBranchSummary | undefined, li
       if (!token.performerIds.length || !sameSequence(tokenPalette, colors)) tokenColors.set(token.id, tokenPalette);
     }
   }
+  if (people.size === 0 && lineColors.size === 0 && tokenColors.size === 0) return EMPTY_PERFORMER_MARKERS;
   return { lines: people, lineColors, tokenColors };
 }
 

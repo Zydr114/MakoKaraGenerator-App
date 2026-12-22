@@ -169,6 +169,10 @@ export class EditorSession {
   /** 从此修订到当前摘要修订之间的每一步都已确认为纯计时变化。 */
   private timingChangesSince: Revision | undefined;
   private disposed = false;
+  /** 批量合并同一同步阶段内的多次 patch，避免一次命令/刷新连发多次全量通知。 */
+  private batchDepth = 0;
+  private draftState: EditorState | undefined;
+  private draftDirty = false;
   /** 用户每改一次选择加一；命令的建议选择只在发出命令后用户没再改过选择时应用。 */
   private selectionVersion = 0;
   private readonly unsubscribe: Unsubscribe;
@@ -210,7 +214,7 @@ export class EditorSession {
   }
 
   get state(): EditorState {
-    return this.state$.get();
+    return this.draftState ?? this.state$.get();
   }
 
   /** 后端是否开放某条命令（按 capabilities.features 的 project-sessions.commands.<type>）。 */
@@ -277,7 +281,12 @@ export class EditorSession {
 
   select(selection: Selection | undefined): void {
     this.selectionVersion++;
-    this.patch({ selection: reconcileSelection(this.state.lines, selection) });
+    const next = reconcileSelection(this.state.lines, selection);
+    const cur = this.state.selection;
+    if (cur === next || (cur && next && cur.lineId === next.lineId && cur.tokenId === next.tokenId && cur.segmentId === next.segmentId)) {
+      return;
+    }
+    this.patch({ selection: next });
   }
 
   notify(notice: EditorNotice): void {
@@ -323,14 +332,15 @@ export class EditorSession {
   private kick(): Promise<void> {
     if (this.refreshing) return this.refreshing;
     if (!this.fullRefresh && !this.performersStale && !this.staleLines.size) return Promise.resolve();
-    this.patch({ syncing: true });
+    if (!this.state.syncing) this.patch({ syncing: true });
     this.refreshing = (async () => {
       try {
         while (!this.disposed && (this.fullRefresh || this.performersStale || this.staleLines.size > 0)) {
+          if (!this.state.syncing) this.patch({ syncing: true });
           if (this.fullRefresh) {
             this.fullRefresh = false;
             const invalidatedRevision = this.invalidatedRevision;
-            await this.readOnce();
+            await this.readOnce(invalidatedRevision);
             if (invalidatedRevision === this.invalidatedRevision) this.staleLines.clear();
           } else if (this.performersStale) {
             try {
@@ -347,7 +357,7 @@ export class EditorSession {
         this.report(error, '读取工程失败');
       } finally {
         this.refreshing = undefined;
-        if (!this.disposed) this.patch({ syncing: false });
+        if (!this.disposed && this.state.syncing) this.patch({ syncing: false });
       }
     })();
     return this.refreshing;
@@ -422,8 +432,15 @@ export class EditorSession {
         }
       }
     } finally {
-      // 网络错误前已完成的窗口仍生效。所有待刷行读完后才推进歌词修订。
-      if (updated) this.apply({ linesByBranch, ...(this.staleLines.size === 0 ? { linesRevision: revision } : {}) });
+      // 网络错误前已完成的窗口仍生效。所有待刷行读完后才推进歌词修订；若刷新队列已清空则一并结束 syncing 减少一次广播。
+      if (updated) {
+        const done = !this.fullRefresh && !this.performersStale && this.staleLines.size === 0;
+        this.apply({
+          linesByBranch,
+          ...(this.staleLines.size === 0 ? { linesRevision: revision } : {}),
+          ...(done ? { syncing: false } : {}),
+        });
+      }
     }
   }
 
@@ -431,7 +448,7 @@ export class EditorSession {
    * 读一次完整读模型。读取途中修订变了（409）就从摘要重来：连续快速撤销时会连着冲突好几次，
    * 只要每次读到的修订都比上次冲突时新就继续；同一修订又冲突，或重试满 READ_ATTEMPTS 次，才放弃。
    */
-  private async readOnce(): Promise<void> {
+  private async readOnce(invalidatedRevision?: Revision): Promise<void> {
     let conflicted: Revision | undefined;
     for (let attempt = 1; ; attempt++) {
       let revision: Revision | undefined;
@@ -450,12 +467,28 @@ export class EditorSession {
           }
           // 读取期间用户可能换了来源：读完再按当时的来源决定，来源已不存在才回到主来源。
           const branchId = branchesPage.branches.some((b) => b.id === this.state.branchId) ? this.state.branchId : branchesPage.primaryBranchId;
-          this.apply({ summary, branchId, branches: branchesPage.branches, primaryBranchId: branchesPage.primaryBranchId, settings, linesByBranch, linesRevision: revision });
+          const done = !this.fullRefresh && !this.performersStale && invalidatedRevision === this.invalidatedRevision;
+          this.apply({
+            summary,
+            branchId,
+            branches: branchesPage.branches,
+            primaryBranchId: branchesPage.primaryBranchId,
+            settings,
+            linesByBranch,
+            linesRevision: revision,
+            ...(done ? { syncing: false } : {}),
+          });
         } else {
           const response = await this.client.projects.lyrics(this.projectSessionId, this.state.branchId);
           // 最小投影不带修订门禁：摘要与歌词之间若有新命令，以歌词响应自带的修订为准，摘要随后再读。
           const fresh = response.projectRevision === summary.projectRevision ? summary : await this.client.projects.get(this.projectSessionId);
-          this.apply({ summary: fresh, linesByBranch: { [this.state.branchId]: response.lines.map(fromMinimalLine) }, linesRevision: response.projectRevision });
+          const done = !this.fullRefresh && !this.performersStale && invalidatedRevision === this.invalidatedRevision;
+          this.apply({
+            summary: fresh,
+            linesByBranch: { [this.state.branchId]: response.lines.map(fromMinimalLine) },
+            linesRevision: response.projectRevision,
+            ...(done ? { syncing: false } : {}),
+          });
         }
         return;
       } catch (error) {
@@ -509,37 +542,48 @@ export class EditorSession {
   async command(command: ProjectCommand, options?: CommandOptions): Promise<ProjectCommandResponse | undefined> {
     const selectionVersion = this.selectionVersion;
     this.patch({ pendingCommands: this.state.pendingCommands + 1 });
+    let decremented = false;
     try {
       const response = await this.client.projects.command(this.projectSessionId, command,
         options?.guard ? rev => !this.disposed && options.guard!(rev) : undefined);
-      this.writeSummary({
-        ...this.state.summary,
-        projectRevision: response.projectRevision,
-        isDirty: response.isDirty,
-        canUndo: response.canUndo,
-        canRedo: response.canRedo,
-      }, response.changed ? response.changeSet : undefined, response.previousRevision);
-      if (response.changed) {
-        const refreshed = this.invalidate(response.projectRevision, response.changeSet);
-        const hint = selectionHint(response);
-        // 刷新完成前用户已经选了别的，就不再用这条命令的建议覆盖用户的选择。
-        if (hint) void refreshed.then(() => this.selectionVersion === selectionVersion && this.applyHint(hint));
-      } else {
-        this.patch({ notice: { level: 'info', message: '没有变化。' } });
-      }
+      let refreshed: Promise<void> | undefined;
+      let hint: SelectionHint | undefined;
+      this.batch(() => {
+        this.writeSummary({
+          ...this.state.summary,
+          projectRevision: response.projectRevision,
+          isDirty: response.isDirty,
+          canUndo: response.canUndo,
+          canRedo: response.canRedo,
+        }, response.changed ? response.changeSet : undefined, response.previousRevision);
+        if (response.changed) {
+          refreshed = this.invalidate(response.projectRevision, response.changeSet);
+          hint = selectionHint(response);
+        } else {
+          this.patch({ notice: { level: 'info', message: '没有变化。' } });
+        }
+        this.patch({ pendingCommands: this.state.pendingCommands - 1 });
+        decremented = true;
+      });
+      // 刷新完成前用户已经选了别的，就不再用这条命令的建议覆盖用户的选择。
+      if (hint && refreshed) void refreshed.then(() => this.selectionVersion === selectionVersion && this.applyHint(hint!));
       return response;
     } catch (error) {
-      if (error instanceof BackendError && error.code === 'revisionConflict') {
-        this.patch({ notice: { level: 'warning', message: '工程已在别处修改，已重新读取。请检查后再操作。', code: error.code } });
-      } else if (error instanceof OutcomeUnknownError) {
-        this.patch({ notice: { level: 'warning', message: '请稍候，正在核对结果……' } });
-      } else {
-        this.report(error, '操作被拒绝', command.type, options?.failureText);
-      }
-      void this.refresh();
+      this.batch(() => {
+        if (error instanceof BackendError && error.code === 'revisionConflict') {
+          this.patch({ notice: { level: 'warning', message: '工程已在别处修改，已重新读取。请检查后再操作。', code: error.code } });
+        } else if (error instanceof OutcomeUnknownError) {
+          this.patch({ notice: { level: 'warning', message: '请稍候，正在核对结果……' } });
+        } else {
+          this.report(error, '操作被拒绝', command.type, options?.failureText);
+        }
+        void this.refresh();
+        this.patch({ pendingCommands: this.state.pendingCommands - 1 });
+        decremented = true;
+      });
       return undefined;
     } finally {
-      this.patch({ pendingCommands: this.state.pendingCommands - 1 });
+      if (!decremented) this.patch({ pendingCommands: this.state.pendingCommands - 1 });
     }
   }
 
@@ -617,12 +661,34 @@ export class EditorSession {
     this.patch({ notice: { level: 'error', message: `${prefix}：${message}`, ...(code ? { code } : {}) } });
   }
 
+  private batch(work: () => void): void {
+    this.batchDepth++;
+    try {
+      work();
+    } finally {
+      this.batchDepth--;
+      if (this.batchDepth === 0) {
+        const next = this.draftState;
+        const dirty = this.draftDirty;
+        this.draftState = undefined;
+        this.draftDirty = false;
+        if (dirty && next && !this.disposed) this.state$.set(next);
+      }
+    }
+  }
+
   private patch(partial: EditorPatch): void {
     if (this.disposed) return;
-    const next = { ...this.state$.get() };
+    const base = this.draftState ?? this.state$.get();
+    const next = { ...base };
     for (const [key, value] of Object.entries(partial) as [keyof EditorState, unknown][]) {
       if (value === undefined) delete next[key];
       else (next as Record<string, unknown>)[key] = value;
+    }
+    if (this.batchDepth > 0) {
+      this.draftState = next;
+      this.draftDirty = true;
+      return;
     }
     this.state$.set(next);
   }

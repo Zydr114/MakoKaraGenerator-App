@@ -17,11 +17,10 @@ import { LyricsToolbar } from '../lyrics/LyricsToolbar';
 import { ResplitBranchDialog } from '../lyrics/ResplitDialogs';
 import { RubyInlinePopover, type RubyPopoverAnchor } from '../lyrics/RubyInlinePopover';
 import {
-  collectBranchBeats,
   firstBeatSelectionForLine,
   lineHasAnyTiming,
+  resolveBeatStep,
   resolveTimingKeyAction,
-  stepBranchBeat,
   timingSelection,
   stepContentToken,
   type LyricsWorkMode,
@@ -49,18 +48,20 @@ import {
   type TimingPreferences,
 } from '../phonetics/timing-preferences';
 import { loadUserDictionary } from '../phonetics/user-dictionary';
-import type { EditorSession } from '../session/editor-session';
+import type { EditorSession, EditorState } from '../session/editor-session';
 import { Timeline, type RubyTimeEdit, type TokenTimeEdit } from '../timeline/Timeline';
 import { confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
 import { isEditing } from '../ui/is-editing';
-import { useObservable } from '../ui/hooks';
+import { useObservableShallow } from '../ui/hooks';
 import { StatusBar } from './StatusBar';
 import { WorkLayout } from './WorkLayout';
 
 import { BeatRecorder, type RecoveringState } from '../lyrics/beat-recorder';
 import { TapFeedback } from '../audio/tap-feedback';
 import { AnalysisRun, readingText, type Language } from '../phonetics/singing';
+
+const EMPTY_LYRIC_INDEX = indexLyrics([]);
 
 /**
  * 歌词页（Phase 3 重构）：
@@ -80,7 +81,51 @@ export function Workspace(props: {
   onSave: () => void;
 }) {
   const { session, audio } = props;
-  const state = useObservable(session.state$);
+  const slice = useObservableShallow(session.state$, (s) => ({
+    branchId: s.branchId,
+    branches: s.branches,
+    primaryBranchId: s.primaryBranchId,
+    performers: s.performers,
+    lines: s.lines,
+    linesByBranch: s.linesByBranch,
+    selection: s.selection,
+    settings: s.settings,
+    readModel: s.readModel,
+    summaryName: s.summary.name,
+    isReadOnly: s.summary.isReadOnly,
+  }));
+  const docState = useMemo<EditorState>(() => {
+    const baseSummary = session.state.summary;
+    return {
+      summary: { ...baseSummary, name: slice.summaryName, isReadOnly: slice.isReadOnly },
+      readModel: slice.readModel,
+      branchId: slice.branchId,
+      ...(slice.branches ? { branches: slice.branches } : {}),
+      performers: slice.performers,
+      ...(slice.primaryBranchId ? { primaryBranchId: slice.primaryBranchId } : {}),
+      ...(slice.settings ? { settings: slice.settings } : {}),
+      lines: slice.lines,
+      linesByBranch: slice.linesByBranch,
+      syncing: false,
+      pendingCommands: 0,
+    };
+  }, [
+    session,
+    slice.summaryName,
+    slice.isReadOnly,
+    slice.readModel,
+    slice.branchId,
+    slice.branches,
+    slice.performers,
+    slice.primaryBranchId,
+    slice.settings,
+    slice.lines,
+    slice.linesByBranch,
+  ]);
+  const state = useMemo<EditorState>(
+    () => (slice.selection ? { ...docState, selection: slice.selection } : docState),
+    [docState, slice.selection],
+  );
   const { actions, dialogs } = useLineActions(session, props.onUndo);
 
   const [mode, setMode] = useState<LyricsWorkMode>('timing');
@@ -217,10 +262,11 @@ export function Workspace(props: {
   const branch = state.branches?.find(b => b.id === state.branchId);
   const performerMarkers = useMemo(() => buildPerformerMarkers(branch, state.lines, state.performers),
     [branch, state.lines, state.performers]);
-  const lyricIndex = useMemo(() => indexLyrics(mode === 'edit' ? state.lines : []), [mode, state.lines]);
+  const lyricIndex = useMemo(() => (mode === 'edit' ? indexLyrics(state.lines) : EMPTY_LYRIC_INDEX), [mode, state.lines]);
   useEffect(() => {
+    if (mode !== 'edit') return;
     setEditTokens(current => current && [...current.ids].some(key => !lyricIndex.tokens.has(key)) ? null : current);
-  }, [lyricIndex]);
+  }, [mode, lyricIndex]);
   const markLines = useCallback((ids: ReadonlySet<string>) => {
     setMarked(ids);
     setEditTokens(null);
@@ -229,34 +275,57 @@ export function Workspace(props: {
       if (!cursor || cursor.tokenId || !ids.has(cursor.lineId)) session.select(editRangeAnchor(ids, null, cursor));
     }
   }, [mode, session]);
+  const editTokenSelectionId = mode === 'edit' ? state.selection?.tokenId : undefined;
   const performerScopes = useMemo(() => {
     const scopes: PerformerScope[] = [];
     if (marked.size) {
       scopes.push(linePerformerScope(state.branchId, [...marked], '已选 ' + marked.size + ' 行'));
     } else {
-      if (mode === 'edit' && selectedLine && state.selection?.tokenId) {
-        const scope = editTokens?.lineId === selectedLine.id && editTokens.focusId === state.selection.tokenId
-          ? lyricIndex.scope(editTokens.ids, state.branchId) : tokenPerformerScope(selectedLine, [state.selection.tokenId]);
+      if (mode === 'edit' && selectedLine && editTokenSelectionId) {
+        const scope = editTokens?.lineId === selectedLine.id && editTokens.focusId === editTokenSelectionId
+          ? lyricIndex.scope(editTokens.ids, state.branchId) : tokenPerformerScope(selectedLine, [editTokenSelectionId]);
         if (scope.targets.length) scopes.push(scope);
       }
       if (selectedLine) scopes.push(linePerformerScope(state.branchId, [selectedLine.id], '第 ' + (selectedLineIndex + 1) + ' 行'));
     }
     scopes.push({ value: 'branch', label: '整个来源', targets: [{ kind: 'branch', branchId: state.branchId }] });
     return scopes;
-  }, [mode, selectedLine, selectedLineIndex, state.selection, editTokens, marked, state.branchId, lyricIndex]);
+  }, [mode, selectedLine, selectedLineIndex, editTokenSelectionId, editTokens, marked, state.branchId, lyricIndex]);
 
   // Timeline reference tracks (all other branches in Focus + Context layout).
   const branches = state.branches;
-  const branchTracks = useMemo(
-    () =>
-      buildBranchTracks({
-        branches,
-        primaryBranchId: state.primaryBranchId,
-        activeBranchId: state.branchId,
-        linesByBranch: state.linesByBranch,
-      }),
-    [branches, state.primaryBranchId, state.branchId, state.linesByBranch],
-  );
+  const branchTracksCacheRef = useRef<{
+    branches: typeof branches;
+    primaryBranchId: string | undefined;
+    branchId: string;
+    deps: readonly (readonly EditorLine[] | undefined)[];
+    value: ReturnType<typeof buildBranchTracks>;
+  } | null>(null);
+  const branchTracks = useMemo(() => {
+    const others = (branches ?? []).filter((b) => b.id !== state.branchId);
+    const needsPrimary = others.some((b) => b.timingMode === 'followPrimary');
+    const deps: (readonly EditorLine[] | undefined)[] = others.map((b) => state.linesByBranch[b.id]);
+    if (needsPrimary && state.primaryBranchId) deps.push(state.linesByBranch[state.primaryBranchId]);
+    const prev = branchTracksCacheRef.current;
+    if (
+      prev &&
+      prev.branches === branches &&
+      prev.primaryBranchId === state.primaryBranchId &&
+      prev.branchId === state.branchId &&
+      prev.deps.length === deps.length &&
+      prev.deps.every((d, i) => d === deps[i])
+    ) {
+      return prev.value;
+    }
+    const value = buildBranchTracks({
+      branches,
+      primaryBranchId: state.primaryBranchId,
+      activeBranchId: state.branchId,
+      linesByBranch: state.linesByBranch,
+    });
+    branchTracksCacheRef.current = { branches, primaryBranchId: state.primaryBranchId, branchId: state.branchId, deps, value };
+    return value;
+  }, [branches, state.primaryBranchId, state.branchId, state.linesByBranch]);
   const follows = useMemo(
     () => followSpans(branches?.find((b) => b.id === state.branchId), state.lines, state.primaryBranchId ? (state.linesByBranch[state.primaryBranchId] ?? []) : []),
     [branches, state.branchId, state.lines, state.primaryBranchId, state.linesByBranch],
@@ -829,6 +898,86 @@ export function Workspace(props: {
     [session, clearOpenBeat, mode],
   );
 
+  // Stable callbacks to preserve child memo boundaries on high-frequency selection/beat updates.
+  const selectedLineRef = useRef(selectedLine);
+  selectedLineRef.current = selectedLine;
+  const markedRef = useRef(marked);
+  markedRef.current = marked;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const activeUnannotatedRef = useRef(activeUnannotatedSpots);
+  activeUnannotatedRef.current = activeUnannotatedSpots;
+
+  const handleOpenLineRuby = useCallback(
+    (lineId: string, tokenId: string) => {
+      const element = findStageToken(lineId, tokenId);
+      element?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      openRubyPopover(lineId, tokenId, element);
+    },
+    [findStageToken, openRubyPopover],
+  );
+  const handleClearBranchTimingClick = useCallback(() => void handleClearBranchTiming(), [handleClearBranchTiming]);
+  const handleClosePerformerEntry = useCallback(() => setPerformerEntry(null), []);
+  const handlePrepare = useCallback((scope: 'line' | 'branch') => void runPrepare(scope), [runPrepare]);
+  const handleSplit = useCallback((scope: 'line' | 'branch') => void runSmartSplit(scope), [runSmartSplit]);
+  const handleAutoFurigana = useCallback((scope: 'line' | 'branch') => void runAutoFurigana(scope), [runAutoFurigana]);
+  const handleJumpNextUnannotated = useCallback(() => jumpToUnannotated(activeUnannotatedRef.current), [jumpToUnannotated]);
+  const handleDismissUnannotated = useCallback(() => setUnannotatedSpots([]), []);
+  const handleOpenDictManager = useCallback(() => {
+    setPendingAction(null);
+    setDictPromptReason(undefined);
+    setDictDialogOpen(true);
+  }, []);
+  const handleResplitLine = useCallback(() => {
+    const line = selectedLineRef.current;
+    if (line) actions.run('resplit', line);
+  }, [actions]);
+  const handleResplitBranch = useCallback(() => setResplitBranchOpen(true), []);
+  const handleFillMissingTimesClick = useCallback(() => void handleFillMissingTimes(), [handleFillMissingTimes]);
+  const handleClearLineTokenTimesOnly = useCallback(() => {
+    const line = selectedLineRef.current;
+    if (line) void handleClearLineTiming(line, true);
+  }, [handleClearLineTiming]);
+  const handleClearSelectedLineTiming = useCallback(() => {
+    const line = selectedLineRef.current;
+    if (line) void handleClearLineTiming(line, false);
+  }, [handleClearLineTiming]);
+  const handleStageClearLineTiming = useCallback((line: EditorLine) => void handleClearLineTiming(line, false), [handleClearLineTiming]);
+  const handleTimelineSelect = useCallback(
+    (selection: Selection, { additive }: { additive: boolean }) => {
+      if (additive) {
+        const curMarked = markedRef.current;
+        const curSel = session.state.selection;
+        const next = new Set(curMarked.size ? curMarked : curSel ? [curSel.lineId] : []);
+        if (next.has(selection.lineId)) next.delete(selection.lineId);
+        else next.add(selection.lineId);
+        markLines(next);
+        if (modeRef.current !== 'edit' && next.size === 1) select({ lineId: [...next][0]! });
+      } else {
+        setMarked((prev) => (prev.size ? new Set() : prev));
+        setEditTokens((prev) => (prev ? null : prev));
+        select(selection);
+      }
+    },
+    [session, markLines, select],
+  );
+  const loopAvailable = !!selectedLine && isTimed(selectedLine);
+  const transportNode = useMemo(
+    () =>
+      audio ? (
+        <Transport
+          audio={audio}
+          loopLine={loopLine}
+          onLoopLine={setLoopLine}
+          loopAvailable={loopAvailable}
+          help="Space 播放/暂停 · Q/W 调速 · Z/X 快退/快进 · 滚轮缩放波形"
+        />
+      ) : null,
+    [audio, loopLine, loopAvailable],
+  );
+  const supportsShiftLine = session.supportsCommand('lyrics.shiftLine');
+  const supportsRubySegmentTimes = session.supportsCommand('lyrics.setRubySegmentTimes');
+
   // Resolve popover target line & token.
   const rubyLine = rubyAnchor ? state.lines.find((l) => l.id === rubyAnchor.lineId) : undefined;
   const rubyToken = rubyAnchor && rubyLine ? rubyLine.tokens.find((t) => t.id === rubyAnchor.tokenId) : undefined;
@@ -848,19 +997,16 @@ export function Workspace(props: {
             openPerformers={setPerformerEntry}
             library={props.library}
             session={session}
-            state={state}
+            state={docState}
+            selectedLineId={state.selection?.lineId}
             mode={mode}
             onUndo={props.onUndo}
             actions={actions}
-            onOpenLineRuby={(lineId, tokenId) => {
-              const element = findStageToken(lineId, tokenId);
-              element?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-              openRubyPopover(lineId, tokenId, element);
-            }}
+            onOpenLineRuby={handleOpenLineRuby}
             appearance={props.appearance}
             orchestration={props.orchestration}
             onOpenPage={props.onOpen}
-            onClearBranchTiming={() => void handleClearBranchTiming()}
+            onClearBranchTiming={handleClearBranchTimingClick}
           />
         ),
       }}
@@ -869,10 +1015,10 @@ export function Workspace(props: {
           <LyricsToolbar
             performerScopes={performerScopes}
             performerEntry={performerEntry}
-            closePerformerEntry={() => setPerformerEntry(null)}
+            closePerformerEntry={handleClosePerformerEntry}
             onUndo={props.onUndo}
             session={session}
-            state={state}
+            state={docState}
             mode={mode}
             onModeChange={handleModeChange}
             selectedLine={selectedLine}
@@ -881,32 +1027,28 @@ export function Workspace(props: {
             feedback={feedback}
             languages={languages}
             onLanguage={handleLanguageChange}
-            onPrepare={(scope) => void runPrepare(scope)}
-            onSplit={(scope) => void runSmartSplit(scope)}
+            onPrepare={handlePrepare}
+            onSplit={handleSplit}
             prefs={prefs}
             onUpdatePrefs={handleUpdatePrefs}
-            onAutoFurigana={(scope) => void runAutoFurigana(scope)}
+            onAutoFurigana={handleAutoFurigana}
             unannotatedSpots={activeUnannotatedSpots}
-            onJumpNextUnannotated={() => jumpToUnannotated(activeUnannotatedSpots)}
-            onDismissUnannotated={() => setUnannotatedSpots([])}
-            onOpenDictManager={() => {
-              setPendingAction(null);
-              setDictPromptReason(undefined);
-              setDictDialogOpen(true);
-            }}
-            onResplitLine={() => selectedLine && actions.run('resplit', selectedLine)}
-            onResplitBranch={() => setResplitBranchOpen(true)}
-            onFillMissingTimes={() => void handleFillMissingTimes()}
-            onClearLineTokenTimesOnly={() => selectedLine && void handleClearLineTiming(selectedLine, true)}
-            onClearLineTiming={() => selectedLine && void handleClearLineTiming(selectedLine, false)}
-            onClearBranchTiming={() => void handleClearBranchTiming()}
+            onJumpNextUnannotated={handleJumpNextUnannotated}
+            onDismissUnannotated={handleDismissUnannotated}
+            onOpenDictManager={handleOpenDictManager}
+            onResplitLine={handleResplitLine}
+            onResplitBranch={handleResplitBranch}
+            onFillMissingTimes={handleFillMissingTimesClick}
+            onClearLineTokenTimesOnly={handleClearLineTokenTimesOnly}
+            onClearLineTiming={handleClearSelectedLineTiming}
+            onClearBranchTiming={handleClearBranchTimingClick}
             appearance={props.appearance}
             orchestration={props.orchestration}
             onOpenPage={props.onOpen}
           />
 
           {mode === 'edit' && session.supports('project-sessions.performers.read') &&
-            <PerformerStrip session={session} state={state} scopes={performerScopes} onUndo={props.onUndo} />}
+            <PerformerStrip session={session} state={docState} scopes={performerScopes} onUndo={props.onUndo} />}
           {mode === 'quickEdit' ? (
             <FullTextQuickEdit
               session={session}
@@ -940,7 +1082,7 @@ export function Workspace(props: {
               openStageMenuRef={openStageMenuRef}
               onOpenRubyPopover={openRubyPopover}
               lineActions={actions}
-              onClearLineTiming={line => void handleClearLineTiming(line, false)}
+              onClearLineTiming={handleStageClearLineTiming}
               stageRootRef={stageRootRef}
             />
           )}
@@ -1006,24 +1148,12 @@ export function Workspace(props: {
               lines={state.lines}
               selection={state.selection}
               frameRate={session.frameRate}
-              onSelect={(selection, { additive }) => {
-                if (additive) {
-                  const next = new Set(marked.size ? marked : state.selection ? [state.selection.lineId] : []);
-                  if (next.has(selection.lineId)) next.delete(selection.lineId);
-                  else next.add(selection.lineId);
-                  markLines(next);
-                  if (mode !== 'edit' && next.size === 1) select({ lineId: [...next][0]! });
-                } else {
-                  setMarked(new Set());
-                  setEditTokens(null);
-                  select(selection);
-                }
-              }}
+              onSelect={handleTimelineSelect}
               onCommitTokens={commitTokens}
               onCommitLine={commitLine}
-              {...(session.supportsCommand('lyrics.shiftLine') ? { onShiftLine: shiftLine, onShiftBranchLine: shiftBranchLine } : {})}
+              {...(supportsShiftLine ? { onShiftLine: shiftLine, onShiftBranchLine: shiftBranchLine } : {})}
               showRuby
-              {...(session.supportsCommand('lyrics.setRubySegmentTimes')
+              {...(supportsRubySegmentTimes
                 ? { onCommitRuby: commitRuby, onCommitBranchRuby: commitBranchRuby }
                 : {})}
               branchTracks={branchTracks}
@@ -1033,20 +1163,12 @@ export function Workspace(props: {
               onOpenBranch={openBranch}
               onOpenBranchLine={openBranchLine}
               liveBeatTarget={openBeat}
-              leading={
-                <Transport
-                  audio={audio}
-                  loopLine={loopLine}
-                  onLoopLine={setLoopLine}
-                  loopAvailable={!!selectedLine && isTimed(selectedLine)}
-                  help="Space 播放/暂停 · Q/W 调速 · Z/X 快退/快进 · 滚轮缩放波形"
-                />
-              }
+              leading={transportNode}
             />
           )}
         </>
       }
-      status={<StatusBar state={state} />}
+      status={<StatusBar session={session} />}
     />
   );
 }
@@ -1288,9 +1410,8 @@ export function useLyricsKeymap(options: {
         case 'nextBeat': {
           event.preventDefault();
           clearOpenBeat();
-          const delta = intent.kind === 'nextBeat' ? 1 : -1;
-          const beats = collectBranchBeats(lines);
-          const next = stepBranchBeat(beats, selection, delta);
+          const step = resolveBeatStep(lines, selection);
+          const next = intent.kind === 'nextBeat' ? step.next : step.prev;
           if (next) session.select(next.selection);
           return;
         }

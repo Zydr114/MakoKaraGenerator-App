@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import type { AppearanceStore } from '../appearance/appearance-store';
 import { isContentToken } from '../model/token-semantics';
 import { lineTarget } from '../model/appearance-targets';
@@ -33,7 +33,7 @@ const SHOW_TRANSLATIONS_KEY = 'mako.editor.showTranslationsInLineList';
  * 下面是行列表，最下面一行是行数与时间状态的统计。多选时列表上方出现批量操作条。
  * 单行的操作（插入、复制、删除、重切、关联）在行编辑区标题栏的“行操作”里；右键一行在指针处弹出同样的菜单。
  */
-export function LinePane(props: {
+export const LinePane = memo(function LinePane(props: {
   marked: ReadonlySet<string>;
   setMarked: (ids: ReadonlySet<string>) => void;
   performerMarkers: PerformerMarkers;
@@ -41,6 +41,7 @@ export function LinePane(props: {
   library: TemplateLibraryStore;
   session: EditorSession;
   state: EditorState;
+  selectedLineId?: string | undefined;
   mode: LyricsWorkMode;
   onUndo: () => void;
   actions: LineActions;
@@ -51,6 +52,7 @@ export function LinePane(props: {
   onClearBranchTiming?: () => void;
 }) {
   const { session, state, actions } = props;
+  const selectedLineId = props.selectedLineId !== undefined ? props.selectedLineId : state.selection?.lineId;
   const [multi, setMulti] = useState(false);
   const { marked, setMarked } = props;
   const [removing, setRemoving] = useState<string | null>(null);
@@ -103,9 +105,33 @@ export function LinePane(props: {
     && session.supportsCommand('lyrics.configureBranch') && session.supportsCommand('lyrics.applyTextDiff') && session.supportsCommand('lyrics.setTimeRange');
   const canAddLine = session.supportsCommand('lyrics.addLine');
   const counts = useMemo(() => statusCounts(state.lines), [state.lines]);
+  const hasAnyLineTiming = useMemo(() => state.lines.some(lineHasAnyTiming), [state.lines]);
   const bulk = multi || marked.size > 1;
   const editing = props.mode === 'edit';
   const rubyTarget = menu && state.lines.find(l => l.id === menu.lineId)?.tokens.find(isContentToken);
+
+  const markedRef = useRef(marked);
+  markedRef.current = marked;
+  const openPerformersRef = useRef(props.openPerformers);
+  openPerformersRef.current = props.openPerformers;
+  const handleSelectLine = useCallback((lineId: string) => session.select({ lineId }), [session]);
+  const handleAssignPerformers = useCallback((line: EditorState['lines'][number], index: number, anchor: HTMLElement) => {
+    const currentMarked = markedRef.current;
+    openPerformersRef.current({
+      anchor,
+      scope: currentMarked.has(line.id) && currentMarked.size > 1
+        ? linePerformerScope(line.branchId, [...currentMarked])
+        : linePerformerScope(line.branchId, [line.id], `第 ${index + 1} 行`),
+    });
+  }, []);
+  const handleLineContextMenu = useCallback((lineId: string, at: { x: number; y: number }, anchor: HTMLElement) => {
+    // 右键多选里的行时保留多选（菜单仍只作用于这一行）；否则先选中它
+    if (!markedRef.current.has(lineId)) {
+      setMarked(new Set());
+      session.select({ lineId });
+    }
+    setMenu({ lineId, at, anchor });
+  }, [session, setMarked]);
   return (
     <aside className={editing ? "line-pane editing-list" : "line-pane"}>
       <header className="lp-head">
@@ -173,7 +199,7 @@ export function LinePane(props: {
                 danger
                 disabled={
                   state.lines.length === 0 ||
-                  !state.lines.some(lineHasAnyTiming) ||
+                  !hasAnyLineTiming ||
                   !session.supportsCommand('lyrics.clearBranchTiming')
                 }
               >
@@ -232,26 +258,16 @@ export function LinePane(props: {
         <LineList
           performerMarkers={props.performerMarkers}
           lines={state.lines}
-          selectedLineId={state.selection?.lineId}
+          selectedLineId={selectedLineId}
           highlightCurrentLine={props.mode !== 'edit'}
           dragSelect={props.mode === 'edit'}
           marked={marked}
           multi={multi}
           notes={notes}
-          onSelect={(lineId) => session.select({ lineId })}
+          onSelect={handleSelectLine}
           onMark={setMarked}
-          onAssignPerformers={(line, index, anchor) => props.openPerformers({
-            anchor,
-            scope: marked.has(line.id) && marked.size > 1 ? linePerformerScope(line.branchId, [...marked]) : linePerformerScope(line.branchId, [line.id], `第 ${index + 1} 行`),
-          })}
-          onContextMenu={(lineId, at, anchor) => {
-            // 右键多选里的行时保留多选（菜单仍只作用于这一行）；否则先选中它
-            if (!marked.has(lineId)) {
-              setMarked(new Set());
-              session.select({ lineId });
-            }
-            setMenu({ lineId, at, anchor });
-          }}
+          onAssignPerformers={handleAssignPerformers}
+          onContextMenu={handleLineContextMenu}
         />
       )}
 
@@ -366,7 +382,7 @@ export function LinePane(props: {
       <ImportReportDialog imported={lastImport} open={reportOpen} onClose={() => setReportOpen(false)} />
     </aside>
   );
-}
+});
 
 /**
  * 行列表的附加说明（整体设计 §5.2）：非主来源每行显示关联的主歌词，“跟随主歌词”的行时间显示为“跟随 第 N 行”；

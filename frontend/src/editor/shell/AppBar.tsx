@@ -7,7 +7,7 @@ import type { EditorSession } from '../session/editor-session';
 import { logoIcon } from '../theme/logo/logo';
 import { Button, IconButton } from '../ui/Button';
 import { cls } from '../ui/cls';
-import { useObservable } from '../ui/hooks';
+import { useObservableShallow } from '../ui/hooks';
 import { Icon, type IconName } from '../ui/Icon';
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
 import { Tooltip } from '../ui/Tooltip';
@@ -113,7 +113,13 @@ function useBusy() {
 
 function ProjectBar(props: AppBarProps & { session: EditorSession }) {
   const { session } = props;
-  const summary = useObservable(session.state$).summary;
+  const summary = useObservableShallow(session.state$, (s) => ({
+    name: s.summary.name,
+    isReadOnly: s.summary.isReadOnly,
+    isDirty: s.summary.isDirty,
+    canUndo: s.summary.canUndo,
+    canRedo: s.summary.canRedo,
+  }));
   const [busy, run] = useBusy();
   const [lyricsExportOpen, setLyricsExportOpen] = useState(false);
 
@@ -184,7 +190,11 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
 /** 导出页的顶栏：返回编辑、标题与工程名，右侧状态胶囊和保存。 */
 function ExportBar(props: AppBarProps & { session: EditorSession }) {
   const { session } = props;
-  const summary = useObservable(session.state$).summary;
+  const summary = useObservableShallow(session.state$, (s) => ({
+    name: s.summary.name,
+    isReadOnly: s.summary.isReadOnly,
+    isDirty: s.summary.isDirty,
+  }));
   const [busy, run] = useBusy();
   return (
     <header className="app-bar">

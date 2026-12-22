@@ -64,12 +64,16 @@ export function lineTracks(state: {
     }));
 }
 
+const EMPTY_FOLLOW_SPANS: ReadonlyMap<string, { startUs: number; endUs: number }> = new Map();
+
 /** 当前来源跟随主歌词时，行轨里已关联的行画在主歌词行的位置（行 ID → 时间）；其他时间策略为空。 */
 export function followSpans(
   branch: LyricBranchSummary | undefined,
   lines: readonly EditorLine[],
   primaryLines: readonly EditorLine[],
 ): ReadonlyMap<string, { startUs: number; endUs: number }> {
-  if (branch?.timingMode !== 'followPrimary') return new Map();
-  return new Map(trackLines('followPrimary', lines, primaryLines).map((l) => [l.lineId, { startUs: l.startUs, endUs: l.endUs }]));
+  if (branch?.timingMode !== 'followPrimary') return EMPTY_FOLLOW_SPANS;
+  const entries = trackLines('followPrimary', lines, primaryLines);
+  if (entries.length === 0) return EMPTY_FOLLOW_SPANS;
+  return new Map(entries.map((l) => [l.lineId, { startUs: l.startUs, endUs: l.endUs }]));
 }

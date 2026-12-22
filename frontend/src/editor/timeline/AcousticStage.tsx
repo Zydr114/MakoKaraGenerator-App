@@ -2,7 +2,7 @@
 // 分层 Canvas（底层声学与胶囊 + 顶层 60fps 播放头/抓手/读数气泡）+ @use-gesture/react 统一手势 + 固定播放头脱锁角标。
 
 import type { PerformerMarkers } from '../model/performers';
-import { useCallback, useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { useGesture } from '@use-gesture/react';
 import type { LyricBeatTarget } from '../../protocol';
 import type { AudioAnalysisEngine } from '../audio/audio-analysis-engine';
@@ -33,10 +33,13 @@ import { Button } from '../ui/Button';
 import {
   drawAcousticBaseLayer,
   drawAcousticOverlayLayer,
+  type AcousticBackdropCache,
   type DragVisualState,
   type HoverVisualState,
   type StageClipTrack,
 } from './acoustic-stage-draw';
+import { getLineTimingPlan } from '../lyrics/stage-wipe-engine';
+import { xOf } from '../model/timeline';
 import { observeCanvasDevicePixels, useDevicePixelRatio } from './canvas-dpr';
 import type { TimelinePalette } from './timeline-palette';
 import type { TimelinePreferences } from './timeline-preferences';
@@ -94,7 +97,7 @@ interface ActiveDrag {
   pointerY: number;
 }
 
-export function AcousticStage(props: {
+export const AcousticStage = memo(function AcousticStage(props: {
   geometry: OverlayStageGeometry;
   viewport: Viewport;
   durationUs: number;
@@ -138,11 +141,17 @@ export function AcousticStage(props: {
   const dragRef = useRef<ActiveDrag | null>(null);
   const hoverRef = useRef<HoverVisualState | null>(null);
   const lastPaintedPlayheadRef = useRef<number>(NaN);
+  const lastBasePlayheadPxRef = useRef<number>(NaN);
+  const backdropCacheRef = useRef<AcousticBackdropCache | null>(null);
+  const peaksVersionRef = useRef(0);
+  const dirtyBaseRef = useRef(false);
+  const dirtyOverlayRef = useRef(false);
+  const flushRafRef = useRef<number>(0);
   const dpr = useDevicePixelRatio();
   const propsRef = useRef(props);
   propsRef.current = props;
 
-  // 组装纯命中数据
+  // 组装纯命中数据（跳过完全未计时行的 tokens 扫描）
   const hitData = useMemo<OverlayHitData>(() => {
     const lineSpans: OverlayLineSpan[] = [];
     const tokenSpans: OverlayTokenSpan[] = [];
@@ -153,9 +162,11 @@ export function AcousticStage(props: {
       } else if (isTimed(line)) {
         lineSpans.push({ id: line.id, lineId: line.id, startUs: line.startUs, endUs: line.endUs, follow: false });
       }
-      for (const token of line.tokens) {
-        if (isTimed(token)) {
-          tokenSpans.push({ id: token.id, lineId: line.id, tokenId: token.id, startUs: token.startUs, endUs: token.endUs });
+      if (getLineTimingPlan(line).hasTiming) {
+        for (const token of line.tokens) {
+          if (isTimed(token)) {
+            tokenSpans.push({ id: token.id, lineId: line.id, tokenId: token.id, startUs: token.startUs, endUs: token.endUs });
+          }
         }
       }
     }
@@ -211,6 +222,7 @@ export function AcousticStage(props: {
     const p = propsRef.current;
     const activePlayheadUs = overridePlayheadUs ?? (p.playing ? p.readPlayheadUs() : p.playheadUs);
     lastPaintedPlayheadRef.current = activePlayheadUs;
+    lastBasePlayheadPxRef.current = xOf(p.viewport, activePlayheadUs);
     drawAcousticBaseLayer({
       canvas,
       geometry: p.geometry,
@@ -227,13 +239,16 @@ export function AcousticStage(props: {
       tracks: p.tracks,
       loop: p.loop,
       peaks: p.peaks,
+      peaksVersion: peaksVersionRef.current,
       peaksFallback: p.peaksFallback,
       peaksError: p.peaksError,
       analysis: p.analysis,
+      analysisVersion: p.analysisVersion,
       playheadUs: activePlayheadUs,
       playing: p.playing,
       liveBeatTarget: p.liveBeatTarget,
       drag: buildDragVisual(dragRef.current),
+      backdropCache: backdropCacheRef,
     });
   }, []);
 
@@ -253,6 +268,35 @@ export function AcousticStage(props: {
     });
   }, []);
 
+  // 同帧 rAF 合并重绘：同一帧内多次 prop / 选拍 / 峰值变化只触发一次 Base/Overlay 绘制。
+  const scheduleRepaint = useCallback(
+    (base: boolean, overlay: boolean) => {
+      if (base) dirtyBaseRef.current = true;
+      if (overlay) dirtyOverlayRef.current = true;
+      if (flushRafRef.current) return;
+      flushRafRef.current = requestAnimationFrame(() => {
+        flushRafRef.current = 0;
+        const doBase = dirtyBaseRef.current;
+        const doOverlay = dirtyOverlayRef.current;
+        dirtyBaseRef.current = false;
+        dirtyOverlayRef.current = false;
+        if (doBase) repaintBase();
+        if (doOverlay) repaintOverlay();
+      });
+    },
+    [repaintBase, repaintOverlay],
+  );
+
+  useEffect(
+    () => () => {
+      if (flushRafRef.current) {
+        cancelAnimationFrame(flushRafRef.current);
+        flushRafRef.current = 0;
+      }
+    },
+    [],
+  );
+
   // 监听底层/顶层 Canvas 的精确物理像素尺寸（支持 device-pixel-content-box，杜绝 Wayland/分数缩放模糊）
   useEffect(() => {
     const base = baseCanvasRef.current;
@@ -264,22 +308,21 @@ export function AcousticStage(props: {
       cleanups.push(
         observeCanvasDevicePixels(base, (cssWidth) => {
           if (cssWidth > 0) propsRef.current.onWidthChange(Math.max(100, cssWidth));
-          repaintBase();
+          scheduleRepaint(true, false);
         }),
       );
     }
     if (overlay) {
-      cleanups.push(observeCanvasDevicePixels(overlay, () => repaintOverlay()));
+      cleanups.push(observeCanvasDevicePixels(overlay, () => scheduleRepaint(false, true)));
     }
     return () => {
       for (const fn of cleanups) fn();
     };
-  }, [repaintBase, repaintOverlay]);
+  }, [scheduleRepaint]);
 
-  // 静态属性与 DPR 变化时重绘底层与顶层
+  // 底层声学/胶囊属性变化时合并调度重绘
   useEffect(() => {
-    repaintBase();
-    repaintOverlay();
+    scheduleRepaint(true, false);
   }, [
     dpr,
     props.geometry,
@@ -302,28 +345,38 @@ export function AcousticStage(props: {
     props.analysisVersion,
     props.playheadUs,
     props.liveBeatTarget,
-    repaintBase,
-    repaintOverlay,
+    scheduleRepaint,
   ]);
 
-  // 后端峰值分块到达时重绘底层
-  useEffect(() => props.peaks?.subscribe(() => repaintBase()), [props.peaks, repaintBase]);
+  // 顶层交互/播放头画布仅依赖 geometry / viewport / palette / playheadUs / dpr，选拍或改歌词不触发无谓重绘
+  useEffect(() => {
+    scheduleRepaint(false, true);
+  }, [dpr, props.geometry, props.viewport, props.palette, props.playheadUs, scheduleRepaint]);
 
-  // 播放期间 60fps 轻量刷新顶层播放头；若已由固定播放头同帧刷过相同时间戳则自动跳过防重绘抢帧
+  // 后端峰值分块到达时失效离屏底图缓存并同帧重绘底层
+  useEffect(
+    () =>
+      props.peaks?.subscribe(() => {
+        peaksVersionRef.current++;
+        scheduleRepaint(true, false);
+      }),
+    [props.peaks, scheduleRepaint],
+  );
+
+  // 播放期间刷新顶层播放头；底层借助离屏位图缓存，仅在 liveBeat 伸长或播放头移动 >= 2px 时增量更新分色
   useEffect(() => {
     if (!props.playing) return;
     let raf = 0;
-    let frameIndex = 0;
     const tick = () => {
       const p = propsRef.current;
       const nowUs = p.readPlayheadUs();
       if (!p.fixedPlayheadLocked || lastPaintedPlayheadRef.current !== nowUs) {
         repaintOverlay(nowUs);
-        if (p.liveBeatTarget || (!p.fixedPlayheadLocked && frameIndex % 3 === 0)) {
+        const phPx = xOf(p.viewport, nowUs);
+        if (p.liveBeatTarget || (!p.fixedPlayheadLocked && Math.abs(phPx - lastBasePlayheadPxRef.current) >= 2)) {
           repaintBase(nowUs);
         }
       }
-      frameIndex++;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -857,4 +910,4 @@ export function AcousticStage(props: {
       )}
     </div>
   );
-}
+});

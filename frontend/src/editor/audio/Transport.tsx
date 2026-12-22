@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { Button as AriaButton, ToggleButton } from 'react-aria-components';
 import { formatTime } from '../model/time';
 import { Switch } from '../ui/choices';
@@ -33,7 +33,7 @@ function rateOptionsFor(currentRate: number): { value: string; label: string }[]
  * 播放条：播放／暂停、播放头时间、速度、循环本行、打点模式（外观页没有打点，不传 onStampMode）。
  * 放在时间轴工具栏的最前面（界面改版 §2.6），播放按钮用第三色（幕后）。
  */
-export function Transport(props: {
+export const Transport = memo(function Transport(props: {
   audio: AudioController;
   loopLine: boolean;
   onLoopLine: (on: boolean) => void;
@@ -49,21 +49,32 @@ export function Transport(props: {
   const state = useObservable(props.audio.state$);
   const time = useRef<HTMLSpanElement>(null);
 
-  // 播放头文字每帧直接写 DOM，不触发 React 渲染。
+  // 播放头文字每帧直接写 DOM，不触发 React 渲染；暂停时停止空转 rAF，仅在 seek/切状态时即时刷新。
   useEffect(() => {
     let frame = 0;
     let last = '';
-    const tick = () => {
-      frame = requestAnimationFrame(tick);
+    const syncText = () => {
       const text = formatTime(props.audio.playheadUs());
       if (text !== last && time.current) {
         time.current.textContent = text;
         last = text;
       }
     };
+    syncText();
+    const unsubReset = props.audio.timelineReset$.subscribe(syncText);
+    if (!state.playing) {
+      return () => unsubReset();
+    }
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      syncText();
+    };
     frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [props.audio]);
+    return () => {
+      unsubReset();
+      cancelAnimationFrame(frame);
+    };
+  }, [props.audio, state.playing]);
 
   const help =
     state.status === 'ready'
@@ -122,4 +133,4 @@ export function Transport(props: {
       </span>
     </div>
   );
-}
+});

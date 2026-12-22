@@ -11,6 +11,7 @@ import { freqToMelNorm, type WorldAlignedWaveform } from '../audio/audio-analysi
 import type { AudioAnalysisEngine } from '../audio/audio-analysis-engine';
 import { PITCH_MAX_HZ, PITCH_MIN_HZ } from '../audio/audio-analysis-protocol';
 import { isTimed, type EditorLine, type Selection } from '../model/lyrics';
+import { getLineTimingPlan } from '../lyrics/stage-wipe-engine';
 import type { PeakSource } from '../model/peaks';
 import { rubyBandSelected, type RubyBand } from '../model/ruby-segments';
 import { formatTime, frameDurationUs, type FrameRate } from '../model/time';
@@ -690,6 +691,36 @@ function drawPitchContour(
   ctx.restore();
 }
 
+export interface AcousticBackdropCache {
+  backingWidth: number;
+  backingHeight: number;
+  cssWidth: number;
+  cssHeight: number;
+  geometry: OverlayStageGeometry;
+  vpStartUs: number;
+  vpUsPerPx: number;
+  vpWidthPx: number;
+  palette: TimelinePalette;
+  prefs: TimelinePreferences;
+  peaks: PeakSource | undefined;
+  peaksVersion: number;
+  peaksFallback: string | undefined;
+  peaksError: string | undefined;
+  analysis: AudioAnalysisEngine | undefined;
+  analysisVersion: number;
+  frameRate: FrameRate | undefined;
+  loopStartUs: number | undefined;
+  loopEndUs: number | undefined;
+  activeSnapUs: number | undefined;
+  unplayedCanvas: HTMLCanvasElement;
+  playedCanvas: HTMLCanvasElement | null;
+  waveformChunks: string | undefined;
+}
+
+export interface AcousticBackdropCacheSlot {
+  current: AcousticBackdropCache | null;
+}
+
 export interface DrawBaseParams {
   canvas: HTMLCanvasElement;
   geometry: OverlayStageGeometry;
@@ -706,51 +737,27 @@ export interface DrawBaseParams {
   tracks?: readonly StageClipTrack[] | undefined;
   loop?: { startUs: number; endUs: number } | undefined;
   peaks?: PeakSource | undefined;
+  peaksVersion?: number | undefined;
   peaksFallback?: string | undefined;
   peaksError?: string | undefined;
   analysis?: AudioAnalysisEngine | undefined;
+  analysisVersion?: number | undefined;
   playheadUs: number;
   playing: boolean;
   liveBeatTarget?: LyricBeatTarget | null | undefined;
   drag: DragVisualState | null;
+  backdropCache?: AcousticBackdropCacheSlot | undefined;
 }
 
-/** 绘制静态/交互底层 Canvas：标尺、声学背景、辅助层、全高染色与切分线、行顶条/注音/Token 胶囊与底部片段轨。 */
-export function drawAcousticBaseLayer(params: DrawBaseParams): void {
-  const {
-    canvas,
-    geometry,
-    viewport,
-    palette,
-    prefs,
-    lines,
-    rubyBands,
-    selection,
-    marked,
-    followSpans,
-    frameRate,
-    tracks,
-    loop,
-    peaks,
-    peaksFallback,
-    peaksError,
-    analysis,
-    playheadUs,
-    playing,
-    liveBeatTarget,
-    drag,
-  } = params;
-
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  const { cssWidth: width, cssHeight: totalHeight } = syncCanvasResolution(
-    canvas,
-    ctx,
-    viewport.widthPx,
-    geometry.totalHeight,
-  );
-  ctx.save();
+function paintBackdropLayer(
+  ctx: CanvasRenderingContext2D,
+  targetCanvas: HTMLCanvasElement,
+  width: number,
+  totalHeight: number,
+  params: DrawBaseParams,
+  backdropPlayheadUs: number,
+): void {
+  const { geometry, viewport, palette, prefs, frameRate, loop, peaks, peaksFallback, peaksError, analysis, drag } = params;
 
   // 1. 整体底色（非频谱区域保持 M3 表面色，频谱区自绘深色声学底）
   ctx.fillStyle = palette.m3Surface;
@@ -773,15 +780,15 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
     // 叠加模式压暗纱层：保留频谱谐波纹理的同时大幅拉高波形、RMS、瞬态与 F0 图层对比度
     ctx.fillStyle = palette.waveOverlayScrim;
     ctx.fillRect(0, stageTop, width, stageH);
-    drawWaveformRegion(ctx, canvas, viewport, stageTop, stageH, playheadUs, peaks, analysis, prefs, palette, true);
+    drawWaveformRegion(ctx, targetCanvas, viewport, stageTop, stageH, backdropPlayheadUs, peaks, analysis, prefs, palette, true);
   } else if (prefs.viewMode === 'split') {
     const splitMid = Math.round(stageTop + stageH * 0.5);
-    drawWaveformRegion(ctx, canvas, viewport, stageTop, splitMid - stageTop, playheadUs, peaks, analysis, prefs, palette, false);
+    drawWaveformRegion(ctx, targetCanvas, viewport, stageTop, splitMid - stageTop, backdropPlayheadUs, peaks, analysis, prefs, palette, false);
     drawSpectrogramRegion(ctx, viewport, splitMid, stageTop + stageH - splitMid, analysis, prefs);
     ctx.fillStyle = palette.outline;
     ctx.fillRect(0, splitMid, width, 1);
   } else {
-    drawWaveformRegion(ctx, canvas, viewport, stageTop, stageH, playheadUs, peaks, analysis, prefs, palette, false);
+    drawWaveformRegion(ctx, targetCanvas, viewport, stageTop, stageH, backdropPlayheadUs, peaks, analysis, prefs, palette, false);
   }
 
   // 无波形占位提示
@@ -874,6 +881,155 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
       ctx.stroke();
     }
   }
+}
+
+/** 绘制静态/交互底层 Canvas：标尺、声学背景、辅助层、全高染色与切分线、行顶条/注音/Token 胶囊与底部片段轨。 */
+export function drawAcousticBaseLayer(params: DrawBaseParams): void {
+  const {
+    canvas,
+    geometry,
+    viewport,
+    palette,
+    prefs,
+    lines,
+    rubyBands,
+    selection,
+    marked,
+    followSpans,
+    frameRate,
+    tracks,
+    loop,
+    peaks,
+    peaksVersion = 0,
+    peaksFallback,
+    peaksError,
+    analysis,
+    analysisVersion = 0,
+    playheadUs,
+    playing,
+    liveBeatTarget,
+    drag,
+    backdropCache,
+  } = params;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const { cssWidth: width, cssHeight: totalHeight, backingWidth, backingHeight, scaleX, scaleY } = syncCanvasResolution(
+    canvas,
+    ctx,
+    viewport.widthPx,
+    geometry.totalHeight,
+  );
+  ctx.save();
+
+  const activeSnapUs = drag?.snappedTo === 'onset' ? drag.currentUs : undefined;
+  let drewFromCache = false;
+  if (backdropCache && typeof document !== 'undefined') {
+    let cache = backdropCache.current;
+    const cacheMiss =
+      !cache ||
+      cache.backingWidth !== backingWidth ||
+      cache.backingHeight !== backingHeight ||
+      cache.cssWidth !== width ||
+      cache.cssHeight !== totalHeight ||
+      cache.geometry !== geometry ||
+      cache.vpStartUs !== viewport.startUs ||
+      cache.vpUsPerPx !== viewport.usPerPx ||
+      cache.vpWidthPx !== viewport.widthPx ||
+      cache.palette !== palette ||
+      cache.prefs !== prefs ||
+      cache.peaks !== peaks ||
+      cache.peaksVersion !== peaksVersion ||
+      cache.peaksFallback !== peaksFallback ||
+      cache.peaksError !== peaksError ||
+      cache.analysis !== analysis ||
+      cache.analysisVersion !== analysisVersion ||
+      cache.frameRate !== frameRate ||
+      cache.loopStartUs !== loop?.startUs ||
+      cache.loopEndUs !== loop?.endUs ||
+      cache.activeSnapUs !== activeSnapUs;
+
+    if (cacheMiss) {
+      const unplayedCanvas = cache?.unplayedCanvas ?? document.createElement('canvas');
+      unplayedCanvas.width = backingWidth;
+      unplayedCanvas.height = backingHeight;
+      const uctx = unplayedCanvas.getContext('2d');
+      if (uctx) {
+        uctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+        paintBackdropLayer(uctx, unplayedCanvas, width, totalHeight, params, -Infinity);
+
+        let playedCanvas: HTMLCanvasElement | null = null;
+        if (prefs.viewMode !== 'spectrogram' && (peaks || analysis?.state === 'ready')) {
+          playedCanvas = cache?.playedCanvas ?? document.createElement('canvas');
+          playedCanvas.width = backingWidth;
+          playedCanvas.height = backingHeight;
+          const pctx = playedCanvas.getContext('2d');
+          if (pctx) {
+            pctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+            paintBackdropLayer(pctx, playedCanvas, width, totalHeight, params, Infinity);
+          } else {
+            playedCanvas = null;
+          }
+        }
+
+        cache = {
+          backingWidth,
+          backingHeight,
+          cssWidth: width,
+          cssHeight: totalHeight,
+          geometry,
+          vpStartUs: viewport.startUs,
+          vpUsPerPx: viewport.usPerPx,
+          vpWidthPx: viewport.widthPx,
+          palette,
+          prefs,
+          peaks,
+          peaksVersion,
+          peaksFallback,
+          peaksError,
+          analysis,
+          analysisVersion,
+          frameRate,
+          loopStartUs: loop?.startUs,
+          loopEndUs: loop?.endUs,
+          activeSnapUs,
+          unplayedCanvas,
+          playedCanvas,
+          waveformChunks: unplayedCanvas.dataset.waveformChunks,
+        };
+        backdropCache.current = cache;
+      }
+    }
+
+    if (cache) {
+      if (cache.waveformChunks !== undefined) {
+        canvas.dataset.waveformChunks = cache.waveformChunks;
+      }
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (!cache.playedCanvas) {
+        ctx.drawImage(cache.unplayedCanvas, 0, 0);
+      } else {
+        const splitPx = Math.round(Math.min(width, Math.max(0, xOf(viewport, playheadUs))) * scaleX);
+        if (splitPx <= 0) {
+          ctx.drawImage(cache.unplayedCanvas, 0, 0);
+        } else if (splitPx >= backingWidth) {
+          ctx.drawImage(cache.playedCanvas, 0, 0);
+        } else {
+          ctx.drawImage(cache.playedCanvas, 0, 0, splitPx, backingHeight, 0, 0, splitPx, backingHeight);
+          const rest = backingWidth - splitPx;
+          ctx.drawImage(cache.unplayedCanvas, splitPx, 0, rest, backingHeight, splitPx, 0, rest, backingHeight);
+        }
+      }
+      ctx.restore();
+      drewFromCache = true;
+    }
+  }
+
+  if (!drewFromCache) {
+    paintBackdropLayer(ctx, canvas, width, totalHeight, params, playheadUs);
+  }
 
   const vpStartUs = viewport.startUs;
   const vpEndUs = endUs(viewport);
@@ -883,10 +1039,16 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
   const shiftOffsetOf = (lineId: string) =>
     drag?.mode === 'lineShift' && drag.shiftLineId === lineId ? drag.deltaUs : 0;
 
-  // 8. 全高轻透染色与 1px 贯穿 Token 切分线（视觉中心保持通透）
+  // 8. 全高轻透染色与 1px 贯穿 Token 切分线（视觉中心保持通透；按行级时间包络 O(1) 跳过视口外与未计时行）
+  const hasDragOverrides = !!drag && drag.overrides.size > 0;
   const cutXs = new Set<number>();
   for (const lineItem of lines) {
     const shiftUs = shiftOffsetOf(lineItem.id);
+    const isLiveLine = liveBeatTarget?.lineId === lineItem.id;
+    if (!hasDragOverrides && !isLiveLine) {
+      const plan = getLineTimingPlan(lineItem);
+      if (!plan.hasTiming || !visible(plan.minStartUs + shiftUs, plan.maxEndUs + shiftUs)) continue;
+    }
     for (const token of lineItem.tokens) {
       const override = drag?.overrides.get(token.id);
       const baseTime = override ?? (isTimed(token) ? { startUs: token.startUs + shiftUs, endUs: token.endUs + shiftUs } : undefined);
@@ -1033,9 +1195,14 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
     }
   }
 
-  // 11. Token 胶囊条（26px，贴底）
+  // 11. Token 胶囊条（26px，贴底；同样按行级时间包络快速跳过视口外与未计时行）
   for (const lineItem of lines) {
     const shiftUs = shiftOffsetOf(lineItem.id);
+    const isLiveLine = liveBeatTarget?.lineId === lineItem.id;
+    if (!hasDragOverrides && !isLiveLine) {
+      const plan = getLineTimingPlan(lineItem);
+      if (!plan.hasTiming || !visible(plan.minStartUs + shiftUs, plan.maxEndUs + shiftUs)) continue;
+    }
     for (const token of lineItem.tokens) {
       const override = drag?.overrides.get(token.id);
       const range = override ?? (isTimed(token) ? { startUs: token.startUs + shiftUs, endUs: token.endUs + shiftUs } : undefined);

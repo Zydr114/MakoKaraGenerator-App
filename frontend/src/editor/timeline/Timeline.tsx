@@ -2,7 +2,7 @@
 // 三页复用（歌词页、编排页、外观页），严格向后兼容既有 Props 契约与冒烟测试钩子。
 
 import type { PerformerMarkers } from '../model/performers';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LyricBeatTarget } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import type { BranchTrackModel } from '../model/branch-tracks';
@@ -81,7 +81,7 @@ function legacyLineTracksToBranchModels(tracks: readonly LineTrack[] | undefined
   }));
 }
 
-export function Timeline(props: {
+export const Timeline = memo(function Timeline(props: {
   audio: AudioController;
   lines: readonly EditorLine[];
   selection?: Selection | undefined;
@@ -227,7 +227,7 @@ export function Timeline(props: {
     return () => cancelAnimationFrame(raf);
   }, [audioState.playing, props.audio]);
 
-  const rubyShown = !!props.showRuby && hasRuby(props.lines);
+  const rubyShown = useMemo(() => !!props.showRuby && hasRuby(props.lines), [props.showRuby, props.lines]);
   const ruby = useMemo(() => (rubyShown ? rubyBands(props.lines) : []), [rubyShown, props.lines]);
 
   const effectiveBranchTracks = useMemo(
@@ -429,6 +429,9 @@ export function Timeline(props: {
 
   const onsetsUs = prefs.snapMode === 'onset' ? audioState.analysis?.getOnsetsUs() : undefined;
 
+  const zoomIn = useCallback(() => zoom(1 / 1.5), [zoom]);
+  const zoomOut = useCallback(() => zoom(1.5), [zoom]);
+
   return (
     <div className="timeline">
       <TimelineToolbar
@@ -439,8 +442,8 @@ export function Timeline(props: {
         hasAudio={audioState.durationUs > 0}
         analysisUnavailableReason={audioState.analysis?.reason}
         spanText={spanText}
-        onZoomIn={() => zoom(1 / 1.5)}
-        onZoomOut={() => zoom(1.5)}
+        onZoomIn={zoomIn}
+        onZoomOut={zoomOut}
         onFitAll={fitAll}
       />
 
@@ -517,4 +520,4 @@ export function Timeline(props: {
       </div>
     </div>
   );
-}
+});

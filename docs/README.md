@@ -2,7 +2,7 @@
 
 本目录面向参与 **MakoKaraGenerator-App** 研发与维护的开发者，提供从系统全局架构、子系统深度设计、HTTP API 合同到 `.mkfx` 特效 SDK 的完整技术参考。
 
-> **当前代码基线**：产品版本 `v0.125.0` · 工程 Schema `v38` / 歌词 Schema `v22` / 模板库 Schema `v11` · HTTP 协议 `v1` / API 合同 `1.75.0`（116 路径、131 显式方法、104 种工程命令）。
+> **当前代码基线**：产品版本 `v0.126.0` · 工程 Schema `v38` / 歌词 Schema `v22` / 模板库 Schema `v11` · HTTP 协议 `v1` / API 合同 `1.75.0`（116 路径、131 显式方法、104 种工程命令）。
 
 ---
 
@@ -30,7 +30,7 @@
 - **性能基线与演进规划**：
   - [Electron 歌词打轴性能基线与优化建议](lyrics-timing-baseline.md)
   - [预览延迟基线](preview-latency-baseline.md)
-  - [MKFX SDK 演进路线](plan/mkfx-sdk-roadmap.md) · [SDK v3 设计](plan/mkfx-sdk-v3-design.md) · [SDK v3 实施计划](plan/mkfx-sdk-v3-plan.md) · [后端治理后续计划](plan/backend-governance-followup.md)
+  - **[SDK v2 增强与优化计划](plan/mkfx-sdk-v2-enhancements.md)** · [后端治理后续计划](plan/backend-governance-followup.md) · 历史归档：[演进路线](plan/mkfx-sdk-roadmap.md) · [SDK v3 设计](plan/mkfx-sdk-v3-design.md) · [SDK v3 实施计划](plan/mkfx-sdk-v3-plan.md)
 - **第三方许可声明**：
   - [音频处理（Signalsmith Stretch）](third-party/audio/README.md) · [内置 UI 字体（OFL-1.1）](third-party/fonts/README.md) · [分词与注音词典](third-party/phonetics/README.md)
 

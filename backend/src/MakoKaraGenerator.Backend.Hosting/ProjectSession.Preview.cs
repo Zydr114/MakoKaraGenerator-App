@@ -47,16 +47,20 @@ public sealed partial class ProjectSession
                 return new(null, new(BackendErrorCode.RevisionConflict, "工程来源修订已经改变。", "expectedProjectRevision"));
             Project project = Workspace.Project;
             var prior = previewBasis?.CapturedProject;
-            bool recolor = prior != null && ReferenceEquals(previewBasis!.CapturedProjectSession, this) &&
-                previewBasis.PreparedInput is { GraphPixelChecks: false, Grant: null } &&
+            bool sameSession = previewBasis is not null && ReferenceEquals(previewBasis.CapturedProjectSession, this);
+            bool recolor = sameSession && prior != null &&
+                previewBasis!.PreparedInput is { GraphPixelChecks: false, Grant: null } &&
                 project.Background == BackgroundSource.Color &&
                 prior.Composition.BackgroundColor != project.Composition.BackgroundColor &&
                 prior with { Composition = prior.Composition with { BackgroundColor = project.Composition.BackgroundColor } } == project;
+            bool reuseBackgroundMedia = sameSession &&
+                previewBasis!.PreparedInput is { GraphPixelChecks: false, Grant: not null } &&
+                BackendPreparedProjectRuntimeInput.HasSameBackgroundMediaIdentity(previewBasis.Snapshot.Background, project.Background);
             ProjectSnapshot snapshot = recolor ? previewBasis!.Snapshot with { Composition = project.Composition }
                 : ProjectSnapshot.FromProject(project);
             IRenderFrameSessionFactory capturedFactory = captureResourceFactory?.Invoke(AudioAssetId) ?? factory;
             var lease = captureRuntimeSource ? AcquireProjectRuntimeInput(snapshot) : null;
-            if (lease != null && recolor) lease.PreviewBasis = previewBasis!.PreparedInput;
+            if (lease != null && (recolor || reuseBackgroundMedia)) lease.PreviewBasis = previewBasis!.PreparedInput;
             return new(new(new("project", ProjectSessionId, revision), snapshot, capturedFactory)
                 { CapturedProjectSession = this, CapturedProject = project }, null, lease);
         }

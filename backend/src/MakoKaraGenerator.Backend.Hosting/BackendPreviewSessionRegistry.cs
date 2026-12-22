@@ -204,6 +204,20 @@ public sealed class BackendPreviewSessionRegistry : IAsyncDisposable
         }
     }
 
+    /// <summary>在闸门内读取同会话工程预览的固定输入基线并取得独立引用；调用者必须释放返回的 RetentionLease。</summary>
+    public BackendPreviewPinnedInput? ReadPreviewBasis(string clientId, string previewId,
+        string expectedPreviewGeneration, string expectedSourceRevision)
+    {
+        lock (_gate)
+        {
+            if (!TryExpected(clientId, previewId, expectedPreviewGeneration, expectedSourceRevision, out Entry? entry, out _))
+                return null;
+            if (entry!.Session.PreviewKind != "project" || entry.Input is not { Source.Kind: "project", PreparedInput: { GraphPixelChecks: false } } input)
+                return null;
+            return AcquireInput(input);
+        }
+    }
+
     /// <summary>只提交设备切换；代次、原快照对象和完整来源身份必须仍与捕获时一致。</summary>
     public BackendPreviewSessionResult SwitchRenderBackend(string clientId, string previewId, string expectedPreviewGeneration,
         BackendPreviewPinnedInput input)

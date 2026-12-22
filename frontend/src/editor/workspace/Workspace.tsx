@@ -10,7 +10,7 @@ import { useLineActions } from '../lyrics/line-actions';
 import type { TemplateLibraryStore } from '../library/template-library-store';
 import { LinePane } from '../lyrics/LinePane';
 import { assignPerformers, PerformerStrip, type PerformerEntry } from '../lyrics/PerformersPopover';
-import { buildPerformerMarkers, linePerformerScope, tokenPerformerScope, type PerformerScope } from '../model/performers';
+import { buildPerformerMarkers, EMPTY_PERFORMER_MARKERS, linePerformerScope, tokenPerformerScope, type PerformerScope } from '../model/performers';
 import { allowsBulkKey, editRangeAnchor, indexLyrics, isBulkSelection, type EditTokenSelection } from '../lyrics/edit-selection';
 import { isSessionTimingBusy, LyricsStageCanvas } from '../lyrics/LyricsStageCanvas';
 import { LyricsToolbar } from '../lyrics/LyricsToolbar';
@@ -303,20 +303,44 @@ export function Workspace(props: {
     });
   }, [state.lines, unannotatedSpots]);
 
+  const prevUnannotatedIdsRef = useRef<ReadonlySet<string> | undefined>(undefined);
   const unannotatedTokenIds = useMemo(() => {
-    if (activeUnannotatedSpots.length === 0) return undefined;
+    if (activeUnannotatedSpots.length === 0) {
+      prevUnannotatedIdsRef.current = undefined;
+      return undefined;
+    }
     const ids = new Set<string>();
     for (const s of activeUnannotatedSpots) {
       if (s.tokenId) ids.add(s.tokenId);
     }
-    return ids.size > 0 ? ids : undefined;
+    if (ids.size === 0) {
+      prevUnannotatedIdsRef.current = undefined;
+      return undefined;
+    }
+    const prev = prevUnannotatedIdsRef.current;
+    if (prev && prev.size === ids.size) {
+      let same = true;
+      for (const id of ids) {
+        if (!prev.has(id)) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return prev;
+    }
+    prevUnannotatedIdsRef.current = ids;
+    return ids;
   }, [activeUnannotatedSpots]);
   const selectedLine = selectedLineIndex >= 0 ? state.lines[selectedLineIndex] : undefined;
   const paneSelectedLine = selectedLineIndex >= 0 ? paneDocState.lines[selectedLineIndex] : undefined;
 
   const branch = state.branches?.find(b => b.id === state.branchId);
-  const performerMarkers = useMemo(() => buildPerformerMarkers(branch, state.lines, state.performers),
-    [branch, state.lines, state.performers]);
+  const performerMarkersRef = useRef(EMPTY_PERFORMER_MARKERS);
+  const performerMarkers = useMemo(() => {
+    const next = buildPerformerMarkers(branch, state.lines, state.performers, performerMarkersRef.current);
+    performerMarkersRef.current = next;
+    return next;
+  }, [branch, state.lines, state.performers]);
   const lyricIndex = useMemo(() => (mode === 'edit' ? indexLyrics(state.lines) : EMPTY_LYRIC_INDEX), [mode, state.lines]);
   useEffect(() => {
     if (mode !== 'edit') return;

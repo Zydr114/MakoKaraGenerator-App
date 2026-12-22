@@ -56,82 +56,14 @@ import {
   type LyricsWorkMode,
 } from './timing-keymap';
 
-export interface GhostCompanion {
-  branchId: string;
-  branchName: string;
-  lineId: string;
-  text: string;
-}
+import {
+  computeGhostMap,
+  computeGhostMapIncremental,
+  type GhostCompanion,
+  type GhostMapCache,
+} from './ghost-companions';
 
-const EMPTY_GHOST_MAP = new Map<string, GhostCompanion[]>();
-
-/** 计算当前分支每一行对应的其他分支伴随 Ghost 行（直接关联 primaryLineId 或时间重叠）。 */
-export function computeGhostMap(state: Pick<EditorState, 'branches' | 'branchId' | 'lines' | 'linesByBranch' | 'primaryBranchId'>): Map<string, GhostCompanion[]> {
-  const branches = state.branches ?? [];
-  if (branches.length < 2) return EMPTY_GHOST_MAP;
-
-  const otherBranches = branches.filter((b) => b.id !== state.branchId);
-  if (otherBranches.length === 0) return EMPTY_GHOST_MAP;
-  const result = new Map<string, GhostCompanion[]>();
-  const primaryBranch = otherBranches.find((branch) => branch.id === state.primaryBranchId);
-  const primaryLines = new Map<string, EditorLine>();
-
-  // Build quick lookup for primaryLineId links.
-  const linkedToActive = new Map<string, GhostCompanion[]>();
-  const timedCompanions: Array<GhostCompanion & { startUs: number; endUs: number }> = [];
-
-  for (const b of otherBranches) {
-    const bLines = state.linesByBranch[b.id] ?? [];
-    for (const ol of bLines) {
-      if (!ol.text) continue;
-      if (b === primaryBranch) primaryLines.set(ol.id, ol);
-      const item: GhostCompanion = { branchId: b.id, branchName: b.name, lineId: ol.id, text: ol.text };
-      if (b.role !== 'custom' && isTimed(ol)) timedCompanions.push({ ...item, startUs: ol.startUs, endUs: ol.endUs });
-      if (!ol.primaryLineId) continue;
-      const list = linkedToActive.get(ol.primaryLineId);
-      if (list) list.push(item);
-      else linkedToActive.set(ol.primaryLineId, [item]);
-    }
-  }
-
-  for (const line of state.lines) {
-    const seen = new Set<string>();
-    const companions: GhostCompanion[] = [];
-    const pushUnique = (item: GhostCompanion) => {
-      const k = `${item.branchId}:${item.lineId}`;
-      if (seen.has(k)) return;
-      seen.add(k);
-      companions.push(item);
-    };
-
-    // 1) Other branch lines explicitly linked to this line.
-    const linked = linkedToActive.get(line.id);
-    if (linked) {
-      for (const item of linked) pushUnique(item);
-    }
-
-    // 2) If active branch is non-primary and this line links to a primary line, show that primary line.
-    if (line.primaryLineId && primaryBranch) {
-      const primaryLine = primaryLines.get(line.primaryLineId);
-      if (primaryLine) {
-        pushUnique({ branchId: primaryBranch.id, branchName: primaryBranch.name, lineId: primaryLine.id, text: primaryLine.text });
-      }
-    }
-
-    // 3) Timed companions; Custom overlays appear only through explicit links.
-    if (isTimed(line)) {
-      for (const { startUs, endUs, ...item } of timedCompanions) {
-        if (startUs < line.endUs && endUs > line.startUs) pushUnique(item);
-      }
-    }
-
-    if (companions.length > 0) {
-      result.set(line.id, companions);
-    }
-  }
-
-  return result.size > 0 ? result : EMPTY_GHOST_MAP;
-}
+export { computeGhostMap, type GhostCompanion };
 
 type StageMenu =
   | { kind: 'tokens'; anchor: HTMLElement }
@@ -169,7 +101,6 @@ interface StageDomRegistry {
 }
 
 const NOOP_SOURCE = { subscribe: () => () => undefined, get: () => undefined };
-const EMPTY_TOKEN_COLORS: ReadonlyMap<string, readonly string[]> = new Map();
 
 /**
  * 动态滚动卡拉 OK 打轴画布（Phase 3 §5.2）：
@@ -238,7 +169,12 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
     setMenu(null);
   }, [mode, state.branchId]);
 
-  const ghostMap = useMemo(() => computeGhostMap(state), [state.branchId, state.branches, state.linesByBranch, state.lines, state.primaryBranchId]);
+  const ghostCacheRef = useRef<GhostMapCache | undefined>(undefined);
+  const ghostMap = useMemo(() => {
+    const next = computeGhostMapIncremental(state, ghostCacheRef.current);
+    ghostCacheRef.current = next;
+    return next.map;
+  }, [state.branchId, state.branches, state.linesByBranch, state.lines, state.primaryBranchId]);
 
   const selectedLineId = state.selection?.lineId;
   const selectedTokenId = state.selection?.tokenId;
@@ -989,7 +925,6 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   const canSetPerformers = session.supportsCommand('lyrics.setPerformers');
   const canSetLineText = session.supportsCommand('lyrics.setLineText');
   const hideSingleTokenSelection = mode === 'edit' && (marked.size > 0 || !!editTokens);
-  const tokenPerformerColors = props.performerMarkers.tokenColors.size > 0 ? props.performerMarkers.tokenColors : EMPTY_TOKEN_COLORS;
 
   return (
     <div
@@ -1045,7 +980,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
                   isInlineEditing={inlineEditingLineId === line.id}
                   ghosts={ghostMap.get(line.id)}
                   linePerformers={props.performerMarkers.lines.get(line.id)}
-                  tokenPerformerColors={tokenPerformerColors}
+                  tokenPerformerColors={props.performerMarkers.tokenColorsByLine.get(line.id)}
                   editLineTokenIds={editTokensByLine?.get(line.id)}
                   unannotatedTokenIds={unannotatedTokenIds}
                   canSetPerformers={canSetPerformers}
@@ -1211,7 +1146,7 @@ const StageLineRow = memo(function StageLineRow(props: {
   isInlineEditing: boolean;
   ghosts: readonly GhostCompanion[] | undefined;
   linePerformers: readonly PerformerDto[] | undefined;
-  tokenPerformerColors: ReadonlyMap<string, readonly string[]>;
+  tokenPerformerColors: ReadonlyMap<string, readonly string[]> | undefined;
   editLineTokenIds: ReadonlySet<string> | undefined;
   unannotatedTokenIds: ReadonlySet<string> | undefined;
   canSetPerformers: boolean;
@@ -1362,7 +1297,7 @@ const StageLineRow = memo(function StageLineRow(props: {
                   openBeatSegmentId={isOpenTok ? openBeatSegmentId : undefined}
                   rubyMenuTarget={rubyMenuTokenId === token.id}
                   inMultiSelect={!!editLineTokenIds?.has(token.id)}
-                  performerColors={tokenPerformerColors.size > 0 ? tokenPerformerColors.get(token.id) : undefined}
+                  performerColors={tokenPerformerColors?.get(token.id)}
                   unannotatedFlag={!!unannotatedTokenIds?.has(token.id)}
                   registry={registry}
                   onSelect={props.onTokenSelect}

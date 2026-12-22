@@ -12,7 +12,7 @@
   color: var(--on-surface-variant);
 }
 .faint {
-  color: var(--outline);
+  color: var(--ink-faint);
 }
 .stage-zone .faint {
   color: var(--stage-ink3);
@@ -55,7 +55,7 @@
   gap: 6px;
   flex: none;
   border-radius: 999px;
-  border: 1px solid var(--outline-variant);
+  border: 1px solid var(--control-border);
   background-color: transparent;
   color: var(--on-surface-variant);
   font: 500 var(--fs) / 1 var(--font);
@@ -141,7 +141,7 @@
   border-color: transparent;
 }
 .btn.icon.outlined {
-  border-color: var(--outline-variant);
+  border-color: var(--control-border);
 }
 .btn.icon .ic {
   width: 20px;
@@ -267,7 +267,7 @@
 }
 .field input::placeholder,
 .field textarea::placeholder {
-  color: var(--outline);
+  color: var(--ink-faint);
 }
 .field.multi {
   height: auto;
@@ -312,7 +312,7 @@
   text-overflow: ellipsis;
 }
 .select-value[data-placeholder] {
-  color: var(--outline);
+  color: var(--ink-faint);
 }
 .field.select .arrow {
   width: 20px;
@@ -515,7 +515,7 @@
   max-height: min(420px, var(--visible-height, 420px));
   overflow: auto;
   padding: 12px;
-  border: 1px solid var(--outline-variant);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-panel);
   background: var(--surface-high);
   box-shadow: var(--shadow-menu);
@@ -649,7 +649,6 @@
 }
 .menu-item[data-selected] .menu-desc {
   color: inherit;
-  opacity: 0.8;
 }
 .menu-kbd {
   font: 11.5px var(--font);
@@ -676,7 +675,7 @@
   display: inline-flex;
   width: fit-content;
   flex: none;
-  border: 1px solid var(--outline-variant);
+  border: 1px solid var(--control-border);
   border-radius: 999px;
   overflow: hidden;
 }
@@ -703,7 +702,7 @@
   flex: 1;
 }
 .seg-btn + .seg-btn {
-  border-left: 1px solid var(--outline-variant);
+  border-left: 1px solid var(--control-border);
 }
 .seg-btn[data-hovered] {
   background-image: var(--hover);
@@ -897,7 +896,6 @@
 }
 .radio-group.cards .radio-btn[data-selected] .radio-desc {
   color: inherit;
-  opacity: 0.8;
 }
 
 /* ———— 滑块：活动段与剩余段之间留缝，滑块是一根竖条 ———— */
@@ -927,8 +925,13 @@
   min-width: 64px;
   cursor: pointer;
 }
-.slider-field[data-disabled] {
+.slider-field[data-disabled] .slider {
   opacity: 0.38;
+  cursor: default;
+}
+.slider-field[data-disabled] .slider-head,
+.slider-field[data-disabled] .slider-head .lbl {
+  color: var(--ink-faint);
 }
 .slider-rail::before,
 .slider-rail::after {

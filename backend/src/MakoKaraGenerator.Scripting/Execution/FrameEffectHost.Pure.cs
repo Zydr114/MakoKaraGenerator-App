@@ -31,7 +31,8 @@ internal sealed partial class FrameEffectHost
             indexes = PureSourceIndexes.Create(_snapshot, timeline, _sourceGeometry, definition.Binding, definition.Subscription, token);
             if (timing != null) timing.Indexes += PreviewTimings.Elapsed(start);
             var source = new DeclareContext(_project.Content, _project.Scene, definition.Parameters, _project.Audio,
-                definition.Resources, definition.Seed, indexes.Timeline, _project.CanvasSize, definition.Id, indexes, mediaProjection?.Catalog ?? MediaQueryCatalog.Empty, _project.DurationUs);
+                definition.Resources, definition.Seed, indexes.Timeline, _project.CanvasSize, definition.Id, indexes, mediaProjection?.Catalog ?? MediaQueryCatalog.Empty, _project.DurationUs)
+                { GrantedCapabilities = definition.GrantedCapabilities };
             string? telemetry = PerformanceTelemetry.CreateScriptIdentity($"{definition.RuntimeHash}|{definition.Id}|{definition.PackageIdentity}");
             var active = new ActiveEffect(definition, module, new(definition.Seed, definition.Id), scope, telemetry);
             PreparedEffect? prepared = null;
@@ -40,6 +41,7 @@ internal sealed partial class FrameEffectHost
             {
                 using var measured = MeasureAuthor(active, "Declare");
                 prepared = instance.Declare(source) ?? throw new EffectOutputException("PreparedEffectMissing", "Declare 必须返回递归只读准备结果。");
+                source.CloseDeclarations();
             });
             token.ThrowIfCancellationRequested();
             if (timing != null) timing.Declare += PreviewTimings.Elapsed(start);
@@ -48,7 +50,7 @@ internal sealed partial class FrameEffectHost
             Invoke(active, "PrepareParticles", 0, Diagnostics, () =>
             {
                 var package = definition.PackageDefinition!;
-                PreparedEffectDeclaration.Validate(prepared!, source, package.Contents.Requires,
+                PreparedEffectDeclaration.Validate(prepared!, source, source.GrantedCapabilities,
                     [.. package.Emitters.Select(static item => new ParticleEmitterDeclaration(new(item.Id), item.Kind, item.MaxLifetimeUs))],
                     [.. definition.PackageDeclaration!.Outputs.Where(static item => item.Kind == "Overlay" && item.Target == "canvas")
                         .Select(static item => new CanvasOutputDeclaration(new(item.Id), item.Requires))], token);
@@ -87,7 +89,7 @@ internal sealed partial class FrameEffectHost
             {
                 TextFrame input = new(pure.Source, frame, PresentationIndex.LineLoads(scene,
                     frame.Presentations.LinesInBinding, active.Definition.PackageDefinition!.Contents.LineExitDurationUs), media);
-                output = new(input, active.Definition.PackageDefinition!.Contents.Requires,
+                output = new(input, pure.Source.GrantedCapabilities,
                     [.. writableGroups.Select(static group => group.Target)]) { GraphCancellation = token };
                 pure.Instance.Evaluate(in input, pure.Prepared, output);
                 token.ThrowIfCancellationRequested();
@@ -105,8 +107,9 @@ internal sealed partial class FrameEffectHost
         Dictionary<GroupTarget, double> groupOpacity = [];
         var warps = ImmutableArray.CreateBuilder<TextWrite.Warp>();
         var graphs = ImmutableArray.CreateBuilder<TextWrite.GraphBinding>();
-        var materialWrites = ImmutableArray.CreateBuilder<TextWrite>();
-        Dictionary<ImageEffectTarget, ImageEffectBinding> graphBindings = [];
+        var transientGlows = ImmutableArray.CreateBuilder<TextWrite.TransientGlow>();
+        var transientShadows = ImmutableArray.CreateBuilder<TextWrite.TransientShadow>();
+        Dictionary<(ImageEffectTarget, int), ImageEffectBinding> graphBindings = [];
         foreach (var write in snapshot.Writes)
         {
             token.ThrowIfCancellationRequested();
@@ -116,10 +119,11 @@ internal sealed partial class FrameEffectHost
                 var target = GraphTarget(graph.Target);
                 // Dictionary insertion order is the first target write; replacing
                 // its value never reorders a different target or instance.
-                graphBindings[target] = new(target, graph.Value);
+                graphBindings[(target, graph.Stage)] = new(target, graph.Value) { Stage = graph.Stage, Weight = graph.Weight };
                 continue;
             }
-            if (write is TextWrite.Fill or TextWrite.Strokes or TextWrite.MaterialUniform) materialWrites.Add(write);
+            if (write is TextWrite.TransientGlow glow) { transientGlows.Add(glow); continue; }
+            if (write is TextWrite.TransientShadow shadow) { transientShadows.Add(shadow); continue; }
             if (write is TextWrite.MaterialUniform) continue; // Final identity is a whole-frame host reduction.
             if (write is TextWrite.Warp warp) { warps.Add(warp); continue; }
             if (write is TextWrite.Transform transform)
@@ -150,9 +154,11 @@ internal sealed partial class FrameEffectHost
             transforms.Remove(target);
         return new()
         {
+            TextWrites = snapshot.Writes,
             TextWarps = warps.ToImmutable(),
             GraphWrites = graphs.ToImmutable(),
-            MaterialWrites = materialWrites.ToImmutable(),
+            TransientGlows = transientGlows.ToImmutable(),
+            TransientShadows = transientShadows.ToImmutable(),
             ImageEffects = [.. graphBindings.Values],
             TokenTransforms = [.. transforms.Where(static pair => pair.Key is TextTarget.Family)
                 .Select(static pair => new TokenFamilyTransform(((TextTarget.Family)pair.Key).Value, pair.Value))],

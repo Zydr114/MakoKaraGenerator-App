@@ -9,7 +9,7 @@ internal static class GroupGraphEffectAdmission
 {
     internal const string Capability = V2.CapabilityNames.ImageGraphGroup;
     internal static bool IsAllowedRequirement(EffectOutputDefinition output, string requirement)
-        => requirement == V2.CapabilityNames.ImageGraph || output.Kind == "ImageGraph" && output.Target == "group" && requirement == Capability;
+        => requirement is V2.CapabilityNames.ImageGraph or V2.CapabilityNames.ImageGraphWeight || output.Kind == "ImageGraph" && output.Target == "group" && requirement == Capability;
 
     internal static void Validate(EffectPackageDefinition package, EffectOutputDefinition output, EffectBinding binding, string path)
     {

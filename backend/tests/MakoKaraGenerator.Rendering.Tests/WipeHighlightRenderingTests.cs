@@ -8,7 +8,7 @@ namespace MakoKaraGenerator.Rendering.Tests;
 
 /// <summary>
 /// P3 第 6 步：扫字线高亮（P3 设计 §10.3）。文字用实心方块「█」（每字 100 px 见方），未唱纯红、已唱纯蓝、高亮纯绿：
-/// 不透明像素的绿色分量就是 255·h；红、蓝分量普通混合时乘 (1 − h)，滤色与相加时不变。
+/// 不透明像素的线性绿色分量就是 h；红、蓝分量普通混合时乘 (1 − h)，滤色与相加时不变。
 /// </summary>
 public sealed class WipeHighlightRenderingTests
 {
@@ -76,17 +76,19 @@ public sealed class WipeHighlightRenderingTests
         return d >= halfWidth ? 0 : Strength * .5 * (1 + Math.Cos(Math.PI * d / halfWidth));
     }
 
-    /// <summary>不透明像素：绿 = 255·h；红、蓝按混合方式（普通乘 1 − h，其余不变）。</summary>
+    /// <summary>不透明像素：线性绿 = h；红、蓝按混合方式（普通乘 1 − h，其余不变）。</summary>
     private static void AssertHighlight(byte[] pixels, int x, int y, double h, bool sung, WipeHighlightBlend blend, int tolerance, string where)
     {
         int offset = (y * Width + x) * 4;
         Assert.True(pixels[offset + 3] == 255, $"{where}：({x},{y}) 不是不透明像素。");
         double keep = blend == WipeHighlightBlend.Normal ? 1 - h : 1;
-        int green = (int)Math.Round(255 * h), red = sung ? 0 : (int)Math.Round(255 * keep), blue = sung ? (int)Math.Round(255 * keep) : 0;
+        int green = EncodeSrgb(h), red = sung ? 0 : EncodeSrgb(keep), blue = sung ? EncodeSrgb(keep) : 0;
         Assert.True(Math.Abs(pixels[offset + 1] - green) <= tolerance && Math.Abs(pixels[offset + 2] - red) <= tolerance
             && Math.Abs(pixels[offset] - blue) <= tolerance,
             $"{where}：({x},{y}) h={h:F3} 期望 RGB({red},{green},{blue})，实际 ({pixels[offset + 2]},{pixels[offset + 1]},{pixels[offset]})。");
     }
+
+    private static int EncodeSrgb(double value) => (int)Math.Round(255 * SkiaTestReadback.Encode(value));
 
     [Theory]
     [InlineData(WipeHighlightBlend.Normal)]
@@ -159,8 +161,8 @@ public sealed class WipeHighlightRenderingTests
             double h = Peak(position, x + .5);
             if (h < .05 || Math.Abs(x + .5 - position) < 1) continue;
             int offset = (Row * Width + x) * 4;
-            Assert.True(Math.Abs(lit[offset + 1] - lit[offset + 3] * h) <= 2 && lit[offset] == plain[offset] && lit[offset + 2] == plain[offset + 2],
-                $"半透明 ({x},{Row}) h={h:F3} α={lit[offset + 3]}：期望绿 {lit[offset + 3] * h:F0}、红蓝 ({plain[offset + 2]},{plain[offset]})，"
+            Assert.True(Math.Abs(lit[offset + 1] - lit[offset + 3] * SkiaTestReadback.Encode(h)) <= 2 && lit[offset] == plain[offset] && lit[offset + 2] == plain[offset + 2],
+                $"半透明 ({x},{Row}) h={h:F3} α={lit[offset + 3]}：期望绿 {lit[offset + 3] * SkiaTestReadback.Encode(h):F0}、红蓝 ({plain[offset + 2]},{plain[offset]})，"
                 + $"实际 RGB({lit[offset + 2]},{lit[offset + 1]},{lit[offset]})。");
             interior++;
         }
@@ -224,7 +226,7 @@ public sealed class WipeHighlightRenderingTests
     [Fact]
     public void 羽化时两态各带高亮再交叉淡化()
     {
-        // 羽化 0.5（带宽 50）：峰中心处 m = 0.5，红蓝各半；滤色不改红蓝，绿 = 255·h。
+        // 羽化 0.5（带宽 50）：峰中心处 m = 0.5，红蓝各半；滤色不改红蓝，线性绿 = h。
         var project = Project(Spec(), feather: .5);
         using var pipeline = new SkiaRenderPipeline();
         var spans = Spans(pipeline, project);
@@ -233,9 +235,9 @@ public sealed class WipeHighlightRenderingTests
         var pixels = Direct(pipeline, project, t);
         int x = (int)Math.Floor(position);
         int offset = (Row * Width + x) * 4;
-        Assert.InRange(pixels[offset + 1], (int)Math.Round(255 * Peak(position, x + .5)) - 1, (int)Math.Round(255 * Peak(position, x + .5)) + 1);
-        Assert.InRange(pixels[offset + 2], 120, 135);
-        Assert.InRange(pixels[offset], 120, 135);
+        Assert.InRange(pixels[offset + 1], EncodeSrgb(Peak(position, x + .5)) - 1, EncodeSrgb(Peak(position, x + .5)) + 1);
+        Assert.InRange(pixels[offset + 2], EncodeSrgb(120 / 255d), EncodeSrgb(135 / 255d));
+        Assert.InRange(pixels[offset], EncodeSrgb(120 / 255d), EncodeSrgb(135 / 255d));
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.ExceptionServices;
 
 namespace MakoKaraGenerator.Scripting.V2;
 
@@ -9,8 +10,11 @@ public sealed partial class TextOutput
     private readonly ImmutableHashSet<TextTarget> _allowed;
     private readonly ImmutableDictionary<TextTarget, GeometrySample> _tokenGeometry;
     private readonly ResourceCatalog _resources;
+    private readonly EffectInstanceId _frameInstanceId;
+    private readonly ImmutableDictionary<string, GlowSlot> _glowSlots;
     private readonly Dictionary<TextTarget, Affine2> _transforms = [];
     private readonly List<TextWrite> _writes = [];
+    private ExceptionDispatchInfo? _transientStyleFailure;
     private bool _closed;
 
     /// <summary>宿主建立本帧输出范围；全局组几何不授予写权，writableGroups 必须由运行父树绑定检查取得。</summary>
@@ -19,7 +23,8 @@ public sealed partial class TextOutput
         if (capabilities.IsDefault || capabilities.Any(string.IsNullOrWhiteSpace))
             throw new ArgumentException("能力必须是明确的非空身份集合。", nameof(capabilities));
         if (frame.Source is null || frame.Presentations is null) throw new ArgumentException("文字帧不能为默认值。", nameof(frame));
-        _capabilities = capabilities.ToImmutableHashSet(StringComparer.Ordinal); _resources = frame.Resources;
+        _capabilities = capabilities.ToImmutableHashSet(StringComparer.Ordinal); _resources = frame.Resources; _frameInstanceId = frame.Source.InstanceId;
+        _glowSlots = frame.Source.DeclaredGlows;
         var allowed = ImmutableHashSet.CreateBuilder<TextTarget>();
         var geometry = ImmutableDictionary.CreateBuilder<TextTarget, GeometrySample>();
         foreach (var token in frame.Geometry)
@@ -124,6 +129,74 @@ public sealed partial class TextOutput
     {
         RequireStyle(target, CapabilityNames.StyleGlow); RequireState(state);
         foreach (var each in States(state)) _writes.Add(new TextWrite.Glow(target, each, value));
+    }
+
+    /// <summary>按权重独立叠加临时辉光，不替换基础辉光或其他实例贡献。</summary>
+    public void AddGlow(TextTarget target, TextState state, GlowValue glow, double weight = 1)
+        => WriteTransientGlow(target, state, glow, weight, crossFade: false);
+
+    /// <summary>将当前辉光与独立临时辉光按权重交叉淡化。</summary>
+    public void CrossFadeGlow(TextTarget target, TextState state, GlowValue glow, double weight)
+        => WriteTransientGlow(target, state, glow, weight, crossFade: true);
+
+    /// <summary>使用 Declare 阶段固定的辉光槽写入受限临时辉光。</summary>
+    public void Glow(TextTarget target, TextState state, GlowSlot slot, GlowValue value, double weight = 1)
+    {
+        try
+        {
+            RequireStyle(target, CapabilityNames.StyleGlowTransient); RequireState(state);
+            ArgumentNullException.ThrowIfNull(slot); ArgumentNullException.ThrowIfNull(value); ValidateTransientWeight(weight);
+            if (slot.Owner != _frameInstanceId || !_glowSlots.TryGetValue(slot.Id, out var declared) || declared != slot)
+                throw new EffectOutputException("UndeclaredGlowSlot", "辉光槽须属于当前实例并在 Declare 准备结果中固定。");
+            if (value.BlurRadiusPx > slot.MaxBlurPx || value.SpreadPx > slot.MaxSpreadPx)
+                throw new EffectOutputException("GlowSlotRangeExceeded", "辉光值超过 Declare 阶段固定的槽位范围。");
+            foreach (var each in States(state))
+            {
+                var write = new TextWrite.TransientGlow(target, each, value, weight, crossFade: false, slot.Id, slot.Scope);
+                _graphBudget.ChargeTransientStyle(write, GraphCancellation);
+                _writes.Add(write);
+            }
+        }
+        catch (Exception error) { _transientStyleFailure ??= ExceptionDispatchInfo.Capture(error); throw; }
+    }
+
+    /// <summary>按权重独立叠加临时阴影，不替换基础阴影或其他实例贡献。</summary>
+    public void AddShadow(TextTarget target, TextState state, ShadowValue shadow, double weight = 1)
+    {
+        try
+        {
+            RequireStyle(target, CapabilityNames.StyleShadowTransient); RequireState(state);
+            ArgumentNullException.ThrowIfNull(shadow); ValidateTransientWeight(weight);
+            foreach (var each in States(state))
+            {
+                var write = new TextWrite.TransientShadow(target, each, shadow, weight);
+                _graphBudget.ChargeTransientStyle(write, GraphCancellation);
+                _writes.Add(write);
+            }
+        }
+        catch (Exception error) { _transientStyleFailure ??= ExceptionDispatchInfo.Capture(error); throw; }
+    }
+
+    private void WriteTransientGlow(TextTarget target, TextState state, GlowValue glow, double weight, bool crossFade)
+    {
+        try
+        {
+            RequireStyle(target, CapabilityNames.StyleGlowTransient); RequireState(state);
+            ArgumentNullException.ThrowIfNull(glow); ValidateTransientWeight(weight);
+            foreach (var each in States(state))
+            {
+                var write = new TextWrite.TransientGlow(target, each, glow, weight, crossFade);
+                _graphBudget.ChargeTransientStyle(write, GraphCancellation);
+                _writes.Add(write);
+            }
+        }
+        catch (Exception error) { _transientStyleFailure ??= ExceptionDispatchInfo.Capture(error); throw; }
+    }
+
+    private static void ValidateTransientWeight(double weight)
+    {
+        if (!double.IsFinite(weight) || weight is < 0 or > 1 || weight > 0 && (float)weight == 0)
+            throw new EffectOutputException("InvalidTransientStyleWeight", "临时外观权重须为可表示的有限 [0,1] 值。");
     }
     /// <summary>整体替换扫字样式（羽化与高亮，两态共享）；只用于元素族与底字，文字标记没有扫字样式。</summary>
     public void SetWipe(TextTarget target, WipeValue wipe)

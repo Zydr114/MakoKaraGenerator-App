@@ -108,6 +108,15 @@ public sealed class V2MaterialUniformPackageTests
         await using var session = await V2DirectAndMaterialPackageFixture.Factory(cleared, compiled).CreateAsync(cleared);
         var frame = await V2DirectAndMaterialPackageFixture.Prepare(session, cleared);
         Assert.All(frame.Materials, binding => { Assert.Empty(binding.Material.Uniforms.Values); Assert.Equal("replace", binding.InstanceId!.Value.Value); });
+        Assert.Equal(2, frame.ConflictDiagnostics.Length);
+        Assert.All(frame.ConflictDiagnostics, item =>
+        {
+            Assert.Equal("MaterialOverride", item.Code);
+            Assert.Equal("early", item.Previous.InstanceId.Value);
+            Assert.Equal("replace", item.Effective.InstanceId.Value);
+            Assert.IsType<Scripting.V2.TextWrite.MaterialUniform>(item.Previous.Write);
+            Assert.Equal(item.State, Assert.IsType<Scripting.V2.TextWrite.Fill>(item.Effective.Write).State);
+        });
         var surviving = V2DirectAndMaterialPackageFixture.Snapshot(package, [V2DirectAndMaterialPackageFixture.Instance(package, "replace", 12), V2DirectAndMaterialPackageFixture.Instance(package, "uniform", 13)]);
         var next = await V2DirectAndMaterialPackageFixture.Compile(surviving);
         await using var nextSession = await V2DirectAndMaterialPackageFixture.Factory(surviving, next).CreateAsync(surviving);

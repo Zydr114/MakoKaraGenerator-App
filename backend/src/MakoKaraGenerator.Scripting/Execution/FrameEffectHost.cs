@@ -134,6 +134,7 @@ internal sealed partial class FrameEffectHost : IDisposable
         Dictionary<V2.TextClusterTarget, Affine2> clusterTransforms = [];
         Dictionary<V2.TextTarget, ActiveEffect> partitionOwners = [];
         Dictionary<V2.TextTarget, PreparedTextWarpBinding> textWarps = [];
+        var conflicts = anchorBudget is null ? new FrameConflicts(scene) : null;
         TextWarpBudget warpBudget = new();
         GraphBindingBudget graphBudget = new();
         MaterialUniformScopes materialScopes = new();
@@ -160,6 +161,8 @@ internal sealed partial class FrameEffectHost : IDisposable
             _ => false,
         };
         List<PreparedImageEffectBinding> imageEffects = [];
+        var transientGlows = ImmutableArray.CreateBuilder<PreparedTransientGlow>();
+        var transientShadows = ImmutableArray.CreateBuilder<PreparedTransientShadow>();
         var sourceBindings = _sourceMaterials?.Bindings(scene) ?? [];
         Dictionary<(ImageEffectTarget, PreparedMaterialSlot), PreparedMaterialBinding> materials = sourceBindings.ToDictionary(binding => (binding.Target, binding.Slot));
         foreach (var binding in sourceBindings)
@@ -200,8 +203,16 @@ internal sealed partial class FrameEffectHost : IDisposable
             Invoke(active, "ComposeOutputs", timeUs, diagnostics, () =>
             {
                 ValidatePureGraphWrites(definition, output!, graphBudget, cancellationToken);
-                materialScopes.Observe(active, output!, graphBudget, cancellationToken);
+                foreach (var write in output!.TextWrites)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    conflicts?.Observe(definition, write);
+                    if (write is V2.TextWrite.Fill or V2.TextWrite.Strokes or V2.TextWrite.MaterialUniform)
+                        materialScopes.Observe(active, write, graphBudget, conflicts, cancellationToken);
+                }
                 ValidatePackageOutput(definition, output!, cancellationToken);
+                foreach (var write in output!.TransientGlows) graphBudget.ChargeTransientStyle(write, cancellationToken);
+                foreach (var write in output.TransientShadows) graphBudget.ChargeTransientStyle(write, cancellationToken);
                 ComposeWarps(active, output!, warpBudget, textWarps);
                 foreach (var transform in output!.BaseTransforms)
                 {
@@ -266,6 +277,10 @@ internal sealed partial class FrameEffectHost : IDisposable
                         [.. groupTransforms.Select(static pair => new GroupTransform(pair.Key, pair.Value))]);
                 imageEffects.AddRange(output.ImageEffects.Select(binding => new PreparedImageEffectBinding(definition.Id, definition.RuntimeHash, binding)
                 { PackageIdentity = definition.PackageIdentity }));
+                transientGlows.AddRange(output.TransientGlows.Select(write => new PreparedTransientGlow(definition.Id,
+                    definition.RuntimeHash, definition.PackageIdentity, write)));
+                transientShadows.AddRange(output.TransientShadows.Select(write => new PreparedTransientShadow(definition.Id,
+                    definition.RuntimeHash, definition.PackageIdentity, write)));
             });
         }
         materialScopes.Complete(styles, markStyles, baseStyles, baseMaterialOwners, baseline, styleOwners, markOwners, materials, timeUs, diagnostics, cancellationToken);
@@ -286,10 +301,12 @@ internal sealed partial class FrameEffectHost : IDisposable
             [.. markTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new TextMarkTransform(pair.Key, pair.Value))],
             [.. markStyles.Select(static pair => new TextMarkStyle(pair.Key, pair.Value))],
             [.. lineTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new LineTransform(pair.Key, pair.Value))],
-            [.. groupTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new GroupTransform(pair.Key, pair.Value))], [.. materials.Values], _sourceMaterials)
+            [.. groupTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new GroupTransform(pair.Key, pair.Value))], [.. materials.Values], _sourceMaterials,
+            conflicts?.Complete() ?? [])
             .WithGroupOpacities([.. groupOpacities.Select(pair => new PreparedGroupOpacity(groupOpacityOwners[pair.Key].Definition.Id,
                 groupOpacityOwners[pair.Key].Definition.RuntimeHash, new(pair.Key, pair.Value))
                 { PackageIdentity = groupOpacityOwners[pair.Key].Definition.PackageIdentity })])
+            .WithTransientStyles(transientGlows.ToImmutable(), transientShadows.ToImmutable())
             .WithImageEffects([.. imageEffects]);
         try
         {

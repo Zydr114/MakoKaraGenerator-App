@@ -64,7 +64,7 @@ public sealed partial class CompiledImageGraph
                 var bounds = Aligned(frame.TargetBounds, frame);
                 object identity = SceneCaptureChannels.IsSupported(source)
                     ? (source, (object)captureRecipe(declaration.Id)) : (source, (object)"background");
-                layout = new(identity, new(bounds, GraphCoordinateSpace.Canvas, SceneMatrix.Identity, frame.DensityX, frame.DensityY), SizeBytes(bounds, frame));
+                layout = new(identity, new(bounds, GraphCoordinateSpace.Canvas, SceneMatrix.Identity, frame.DensityX, frame.DensityY), SizeBytes(bounds, frame, declaration.Kind));
             }
             inputs.Add(GraphReference.Input(declaration.Id), layout);
         }

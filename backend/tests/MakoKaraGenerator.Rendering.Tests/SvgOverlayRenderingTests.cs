@@ -54,7 +54,7 @@ public sealed class SvgOverlayRenderingTests
         using var frame = fixture.Render(fixture.Batch(atlas, matrix, new(.5, 1, .5, .5)));
         foreach (double x in new[] { .15, .5, .85 })
         {
-            var point = matrix.Map(new(x, .5)); Pixel(frame, (int)point.X, (int)point.Y, 100, 100, 25, 128);
+            var point = matrix.Map(new(x, .5)); Pixel(frame, (int)point.X, (int)point.Y, 146, 100, 34, 128);
         }
         var outside = matrix.Map(new(-.1, .5)); Pixel(frame, (int)outside.X, (int)outside.Y, 0, 0, 0, 0);
         Assert.Equal(fixture.FixedBytes, fixture.Budget.Usage.EstimatedBytes);
@@ -141,7 +141,7 @@ public sealed class SvgOverlayRenderingTests
     [Fact]
     public void 整体Tint使用共享表面账且失败取消后归零并允许下一合法帧()
     {
-        using var fixture = new Fixture(Package(Overlap, atlas: false), surfaceLimits: new() { MaximumBytes = 10_000 });
+        using var fixture = new Fixture(Package(Overlap, atlas: false), surfaceLimits: new() { MaximumBytes = 20_000 });
         var tinted = fixture.Batch(false, Placement, new(1, 1, 1, .5));
         AssertOwner(fixture, Assert.Throws<EffectFailureException>(() => fixture.Render(tinted)), "ImageSurfaceBudgetExceeded");
         Assert.Equal(0, fixture.Budget.Usage.EstimatedBytes);
@@ -221,7 +221,7 @@ public sealed class SvgOverlayRenderingTests
     private static void Pixel(RenderFrame frame, int x, int y, int red, int green, int blue, int alpha)
     {
         Assert.True(frame.TryGetPixel(x, y, out var pixel));
-        Assert.InRange(Math.Abs(pixel.Red * pixel.Alpha - red * alpha), 0, 510);
+        Assert.True(Math.Abs(pixel.Red * pixel.Alpha - red * alpha) <= 510, pixel.ToString());
         Assert.InRange(Math.Abs(pixel.Green * pixel.Alpha - green * alpha), 0, 510);
         Assert.InRange(Math.Abs(pixel.Blue * pixel.Alpha - blue * alpha), 0, 510);
         Assert.InRange(Math.Abs(pixel.Alpha - alpha), 0, 2);

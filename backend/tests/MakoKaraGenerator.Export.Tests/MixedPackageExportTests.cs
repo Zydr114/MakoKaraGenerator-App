@@ -88,7 +88,7 @@ public sealed class MixedPackageExportTests : MixedPackageExportTestBase
                         GraphUniformValues.Empty, GraphTransformValues.Empty));
                 }
             }
-            """, shaderSource: "uniform float amount; uniform shader original; half4 main(float2 p) { half4 c=original.eval(p); return half4(c.rgb*(amount>.9 ? 4 : 1),c.a); }"),
+            """, shaderSource: "uniform float amount; uniform shader original; half4 main(float2 p) { half4 c=original.eval(p); return half4(c.rgb*(amount>.9 ? -1 : 1),c.a); }"),
             [CapabilityNames.ImageGraph]);
         var definition = EffectPackageDefinition.Read(contents);
         var package = await CompiledEffectPackage.CompileAsync(definition, new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0")),
@@ -103,7 +103,7 @@ public sealed class MixedPackageExportTests : MixedPackageExportTestBase
         using var pipeline = new PreparedPackagePipeline(source, snapshot, definition);
         var error = await Assert.ThrowsAsync<EffectFailureException>(() => new VideoExporter(pipeline, new FfmpegMediaProbe(), new FfmpegMediaEncoder()).ExportAsync(project,
             new() { OutputPath = output, IncludeAudio = false, Overwrite = true }));
-        Assert.Equal("GraphColorNotPremultiplied", error.Code); Assert.Equal(effect.Id, error.InstanceId); Assert.Equal(package.Artifact.ArtifactHash, error.ArtifactHash);
+        Assert.Equal("GraphLinearColorInvalid", error.Code); Assert.Equal(effect.Id, error.InstanceId); Assert.Equal(package.Artifact.ArtifactHash, error.ArtifactHash);
         Assert.Equal(200_000, error.TimeUs); Assert.Equal(original, await File.ReadAllBytesAsync(output)); Assert.Equal([output], Directory.GetFiles(temp.Path));
     }
 }

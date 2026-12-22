@@ -82,6 +82,17 @@ public sealed class V2WarpPackageTests
         var binding = Assert.Single(frame.TextWarps);
         Assert.Null(binding.Value);
         AssertOwner(binding, compiled, "close");
+        var conflict = Assert.Single(frame.ConflictDiagnostics);
+        Assert.Equal(("WarpOverride", "ComposeOutputs", TimeUs), (conflict.Code, conflict.Stage, conflict.TimeUs));
+        Assert.Equal("first", conflict.Previous.InstanceId.Value);
+        Assert.Equal("close", conflict.Effective.InstanceId.Value);
+        Assert.Equal(binding.PackageIdentity, conflict.Effective.PackageIdentity);
+        Assert.Equal(binding.Target, conflict.Target);
+        var family = Assert.Single(frame.FinalGeometry);
+        Assert.Equal(family.WithRuby.BindingId, conflict.BindingId);
+        Assert.Equal(family.FamilyGeometry.DrawUnits, conflict.DrawUnits);
+        Assert.NotNull(Assert.IsType<TextWrite.Warp>(conflict.Previous.Write).Value);
+        Assert.Null(Assert.IsType<TextWrite.Warp>(conflict.Effective.Write).Value);
         Assert.All(frame.FinalGeometry, token => Assert.Null(token.BaseGeometry.Mapping));
         Assert.Equal(Pixels(snapshot, Baseline(frame)), Pixels(snapshot, frame));
     }

@@ -36,7 +36,7 @@ internal sealed partial class SceneCompositionProgram : IDisposable
             surfaceBudget = new(budget);
             payload = new(cancellationToken);
             replace = CompiledRuntimeShader.Compile(new("host/scene-payload-apply.sksl",
-                "uniform shader result; uniform shader below; uniform shader coverage; uniform float opacity; half4 main(float2 p) { return result.eval(p)*opacity + below.eval(p)*(1-coverage.eval(p).a*opacity); }",
+                "uniform shader result; uniform shader below; uniform shader coverage; uniform float opacity; half4 main(float2 p) { half4 c=result.eval(p); half e=max(coverage.eval(p).a,c.a); return c*opacity+below.eval(p)*(1-e*opacity); }",
                 ShaderProgramDefinition.RasterProfile, [new("opacity", ShaderUniformKind.Float)],
                 [new("result", ShaderSurfaceKind.Color), new("below", ShaderSurfaceKind.Color), new("coverage", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
             union = CompiledRuntimeShader.Compile(new("host/scene-coverage-max.sksl",

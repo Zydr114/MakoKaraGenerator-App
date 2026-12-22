@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Scripting;
+using MakoKaraGenerator.Scripting.V2;
 using SkiaSharp;
 using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
 
@@ -86,27 +87,22 @@ public sealed partial class SkiaRenderPipeline
         public void Dispose() => _retained = null;
     }
 
-    private ImmutableArray<RenderImageEffectDiagnostic> DrawImageEffectScene(SKSurface main, RenderRequest request, ImageSurfaceBudgetFrame resources, SceneBackdropFrame? backdropFrame, out ImmutableArray<RuntimeDiagnostic> sceneDiagnostics, out ImmutableArray<RenderMaterialDiagnostic> materialDiagnostics)
+    private ImmutableArray<RenderImageEffectDiagnostic> ExecuteFramePlan(RenderFramePlan plan, SKSurface main, RenderRequest request, ImageSurfaceBudgetFrame resources, SceneBackdropFrame? backdropFrame, out ImmutableArray<RuntimeDiagnostic> sceneDiagnostics, out ImmutableArray<RenderMaterialDiagnostic> materialDiagnostics)
     {
-        var prepared = request.PreparedFrame!;
-        var allMaterials = new ObjectMaterialBinding[prepared.Materials.Length + prepared.BaseMaterials.Length];
-        int index = 0;
-        foreach (var binding in prepared.Materials) allMaterials[index++] = ObjectMaterialBinding.From(binding);
-        foreach (var binding in prepared.BaseMaterials) allMaterials[index++] = ObjectMaterialBinding.From(binding);
-        var run = new ImageSceneRun(request, resources, backdropFrame, main, allMaterials);
+        var run = new ImageSceneRun(request, resources, backdropFrame, main, plan);
         var sceneWarnings = ImmutableArray.CreateBuilder<RuntimeDiagnostic>();
         // 两个调度器只决定对象的先后、隔离与下层来源；每个对象怎么画由 DrawSceneObject 建计划并执行（见 ObjectPlan）。
         if (backdropFrame is not null)
-            DrawGroupCompositionScene(main, request, resources, backdropFrame, (surface, item, export, prefix) => DrawSceneObject(run, surface, item, export, prefix),
+            DrawGroupCompositionScene(plan, main, request, resources, backdropFrame, (surface, item, export, prefix) => DrawSceneObject(run, surface, item, export, prefix),
                 run.Consumed, run.Diagnostics, sceneWarnings);
-        else DrawIsolatedScene(main, request, resources, (surface, item) => DrawSceneObject(run, surface, item), sceneWarnings);
+        else DrawIsolatedScene(plan, main, request, resources, (surface, item) => DrawSceneObject(run, surface, item), sceneWarnings);
         sceneDiagnostics = sceneWarnings.ToImmutable();
         materialDiagnostics = run.MaterialWarnings.Count <= 1 ? run.MaterialWarnings.ToImmutable() : run.MaterialWarnings.Distinct().ToImmutableArray();
-        foreach (var missingMaterial in allMaterials)
+        foreach (var missingMaterial in plan.Materials)
             if (!run.MaterialConsumed.Contains(missingMaterial))
                 throw missingMaterial.Owner.Failure("RenderMaterials", request.TimeUs,
                 "MaterialSceneTargetUnavailable", MaterialTargetError(new PreparedFrameException("MaterialSceneTargetUnavailable", "材质目标未参与实际绘制。"), missingMaterial.TextTarget, "MaterialSceneTargetUnavailable"));
-        foreach (var unavailable in prepared.ImageEffects)
+        foreach (var unavailable in plan.Bindings)
             if (!run.Consumed.Contains(unavailable))
                 throw new EffectFailureException(unavailable.InstanceId, unavailable.ArtifactHash, "RenderImageEffects", request.TimeUs,
                 "ImageEffectSceneTargetUnavailable", new PreparedFrameException("ImageEffectSceneTargetUnavailable", "图目标未参与本帧绘制，不能悄悄丢弃绑定。"), unavailable.PackageIdentity);
@@ -120,12 +116,17 @@ public sealed partial class SkiaRenderPipeline
             var target = prepared.FinalMarkGeometry.Single(value => value.Target.NodeId.Value == mark.NodeId && value.Target.CueId.Value == mark.CueId
                 && value.Target.BindingId.Value == mark.Geometry.BindingId).Target;
             return (prepared.MarkStyles.Any(output => output.Target == target) ? prepared.GetMarkDrawingStyle(target) : mark.Appearance.ToLyricStyle())
-                .ForState(mark.IsElapsed).Glow is { IsEnabled: true };
+                .ForState(mark.IsElapsed).Glow is { IsEnabled: true }
+                || prepared.GetTransientGlows(new TextTarget.Mark(target)).Any(static value => value.Write.Weight > 0 && value.Spec.IsEnabled);
         }
         if (item.Line?.LeadIn?.ResolvedStyle is { } hintStyle && HasGlow(hintStyle)) return true;
         foreach (var token in prepared.FinalGeometry)
         {
             if (token.WithRuby.BindingId.Value != item.Line!.BindingId) continue;
+            var familyTarget = new TextTarget.Family(token.WithRuby);
+            var baseTarget = new TextTarget.Base(token.BaseOnly);
+            if (prepared.GetTransientGlows(baseTarget).Any(static value => value.Spec.IsEnabled)
+                || !token.Ruby.IsEmpty && prepared.GetTransientGlows(familyTarget).Any(static value => value.Spec.IsEnabled)) return true;
             if (HasGlow(prepared.GetEffectiveTokenDrawingStyle(token.WithRuby)) || prepared.BaseAppearances.ContainsKey(token.BaseOnly)
                 && HasGlow(prepared.GetBaseDrawingStyle(token.BaseOnly))) return true;
         }
@@ -145,12 +146,16 @@ public sealed partial class SkiaRenderPipeline
                 request.CancellationToken.ThrowIfCancellationRequested();
                 var family = prepared.GetEffectiveTokenDrawingStyle(token.WithRuby);
                 var basic = prepared.BaseAppearances.ContainsKey(token.BaseOnly) ? prepared.GetBaseDrawingStyle(token.BaseOnly) : family;
+                var familyTarget = new TextTarget.Family(token.WithRuby);
+                var baseTarget = new TextTarget.Base(token.BaseOnly);
                 if (token.Clusters.IsEmpty)
                 {
-                    Add(basic, token.BaseGeometry);
-                    foreach (var ruby in token.Ruby) Add(RubyStyle(family, line, ruby.RubyId), ruby.Geometry);
+                    Add(basic, token.BaseGeometry, baseTarget);
+                    foreach (var ruby in token.Ruby) Add(family, ruby.Geometry, familyTarget, RubyScale(family, line, ruby.RubyId));
                 }
-                else foreach (var cluster in token.Clusters) Add(cluster.Target.RubyId is { } rubyId ? RubyStyle(family, line, rubyId) : basic, cluster.Geometry);
+                else foreach (var cluster in token.Clusters)
+                    if (cluster.Target.RubyId is { } rubyId) Add(family, cluster.Geometry, familyTarget, RubyScale(family, line, rubyId));
+                    else Add(basic, cluster.Geometry, baseTarget);
             }
         }
         else
@@ -160,22 +165,18 @@ public sealed partial class SkiaRenderPipeline
                 && value.Target.CueId.Value == mark.CueId && value.Target.BindingId.Value == mark.Geometry.BindingId);
             var style = prepared.MarkStyles.Any(output => output.Target == final.Target)
                 ? prepared.GetMarkDrawingStyle(final.Target) : mark.Appearance.ToLyricStyle();
-            Add(style.ForState(mark.IsElapsed), final.Geometry);
+            Add(style.ForState(mark.IsElapsed), final.Geometry, new TextTarget.Mark(final.Target));
         }
         return bounds;
 
-        void Add(MakoKaraGenerator.Core.Projects.LyricStyle style, GeometrySample geometry)
+        void Add(MakoKaraGenerator.Core.Projects.LyricStyle style, GeometrySample geometry, TextTarget target, double scale = 1d)
         {
-            // 两态辉光不同时按较大的外扩计（P3 设计 §4）。
-            double? unsung = GlowExtent(style), sung = style.GlowDiffersByState ? GlowExtent(style.ForState(true)) : null;
-            if (unsung is null && sung is null || geometry.InkBounds is not { } ink) return;
-            double extent = Math.Max(unsung ?? 0, sung ?? 0);
+            if (geometry.InkBounds is not { } ink) return;
+            double extent = RegionDecorationExtent(prepared, target, style, scale, glowOnly: true);
+            if (extent <= 0) return;
             Rect2 decorated = new(ink.Left - extent, ink.Top - extent, ink.Right + extent, ink.Bottom + extent);
             bounds = Union(bounds, MappedBounds(geometry, decorated, projection));
         }
-        // 辉光从整体轮廓起算（D-P3-9）。
-        static double? GlowExtent(MakoKaraGenerator.Core.Projects.LyricStyle style) => style.Glow is { IsEnabled: true } glow
-            ? OutlineExtent(style.Unsung.Strokes) + ValidateGlow(glow) : null;
     }
     private static bool Belongs(ImageEffectTarget target, SceneDrawItem item) => target switch
     {

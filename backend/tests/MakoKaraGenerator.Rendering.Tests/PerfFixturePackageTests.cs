@@ -125,7 +125,7 @@ public sealed class PerfFixturePackageTests : PerfFixturePackageTestBase
         {
             Assert.NotEmpty(diagnostics);
             Assert.All(diagnostics, diagnostic => Assert.Equal(("background", "BackgroundMediaUnavailable"), (diagnostic.InputId, diagnostic.Code)));
-            Assert.Contains(((byte)204, (byte)102, (byte)51, (byte)255), Pixels(image.PixelMemory.ToArray())); // 兜底色 #3366CC
+            Assert.Contains(Pixels(image.PixelMemory.ToArray()), p => p is (204, 102, 50 or 51, 255)); // 兜底色 #3366CC
         }
     }
 

@@ -25,6 +25,10 @@ public sealed record CompiledFrameEffect(EffectInstanceId Id, ScriptCompilationR
     public EffectExportDefinition? PackageDeclaration { get; init; }
     /// <summary>完整固定包语义，用于运行时图导出／绑定／参数检查，不包含可写状态。</summary>
     public EffectPackageDefinition? PackageDefinition { get; init; }
+    internal ImmutableArray<string> GrantedCapabilities => PackageDefinition is { } package
+        ? PackageDeclaration is EffectControllerDefinition controller && !package.OptionalRequires.IsEmpty
+            ? package.GetController(controller.Id).Capabilities : package.Requires
+        : [];
     /// <summary>从固定包与导出声明取得真实来源，不另存可修改的包身份。</summary>
     public EffectPackageIdentity? PackageIdentity => PackageDefinition is { } package && PackageDeclaration is { } export
         ? new(package.Contents.PackageId, package.Contents.Revision, export.Id) : null;

@@ -54,7 +54,7 @@ public sealed class V2GroupGraphPackageTests
         var fullCompiled = await F.Compile(fullSnapshot, resourceOnly); await using var fullSession = await F.Factory(fullSnapshot, fullCompiled).CreateAsync(fullSnapshot);
         var full = F.Pixels(fullSnapshot, await F.Prepare(fullSession, fullSnapshot), renderer); int changed = 0;
         for (int i = 0; i < full.Length; i++) if (i % 4 == 3) Assert.InRange(Math.Abs(full[i] - tinted[i]), 0, 2);
-            else { Assert.InRange(Math.Abs(full[i] * .5 - tinted[i]), 0, 2); if (full[i] != tinted[i]) changed++; }
+            else { Assert.InRange(Math.Abs(SkiaTestReadback.ScaleLight(full[i], full[i - i % 4 + 3], .5) - tinted[i]), 0, 2); if (full[i] != tinted[i]) changed++; }
         Assert.True(changed > 10); Assert.Equal(0, budget.Usage.ActiveSurfaces); Assert.Equal(0, budget.Usage.EstimatedBytes);
     }
 

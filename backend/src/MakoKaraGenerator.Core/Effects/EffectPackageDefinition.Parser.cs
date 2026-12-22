@@ -53,6 +53,7 @@ public sealed partial class EffectPackageDefinition
             foreach (var output in outputs)
                 foreach (string capability in output.Requires)
                 {
+                    if (kind == "controller" && contents.OptionalRequires.Any(item => item.Capability == capability)) continue;
                     EffectPackageProfiles.RequireKnownCapability(capability, path + ".outputs." + output.Id + ".requires");
                     if (!contents.Requires.Contains(capability, StringComparer.Ordinal))
                         throw Error("PackageCapabilityMissing", path + ".outputs." + output.Id + ".requires", "输出能力必须同时在包 requires 中声明。");
@@ -62,7 +63,7 @@ public sealed partial class EffectPackageDefinition
             var mediaQueries = EffectPackageMediaQueries.ReadReferences(item, kind, outputs, path, queries, references, cancellationToken);
             if (kind == "controller")
             {
-                exports.Add(new EffectControllerDefinition(id, name, RequiredText(item, "entryType", path), references, ReadBindings(item, path), outputs, ordered, mediaQueries));
+                exports.Add(new EffectControllerDefinition(id, name, RequiredText(item, "entryType", path), references, ReadBindings(item, path), outputs, ordered, mediaQueries, contents.Requires));
                 continue;
             }
             string graphPath = RequiredText(item, "graph", path);
@@ -102,6 +103,7 @@ public sealed partial class EffectPackageDefinition
             }
         }
         EffectPackageMediaQueries.ValidateUsage(contents, queries, exports);
+        ResolveOptionalRequirements(contents, exports, cancellationToken);
         if (contents.Requires.Contains("image.graph.group", StringComparer.Ordinal)
             && !contents.Requires.Contains("image.graph", StringComparer.Ordinal))
             throw Error("PackageCapabilityMissing", "manifest.json.requires", "image.graph.group 必须同时声明 image.graph。");

@@ -11,7 +11,7 @@ public sealed partial class CompiledImageGraph : IDisposable
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, CompiledRuntimeShader> _programs = new(StringComparer.Ordinal);
-    private readonly CompiledRuntimeShader _mask, _replace, _coverageUnion, _chainReplace;
+    private readonly CompiledRuntimeShader _mask, _replace, _coverageUnion;
     private readonly CompositionPayloadPrograms _payloadPrograms;
     private readonly ImageSurfaceBudgetSession _surfaceBudget;
     private readonly ISkiaRenderDevice _device;
@@ -27,10 +27,10 @@ public sealed partial class CompiledImageGraph : IDisposable
     private readonly Dictionary<GraphReference, int> _useCounts;
     private bool _disposed;
     private CompiledImageGraph(CompiledImageGraphDefinition plan, CompiledRuntimeShader mask, CompiledRuntimeShader replace,
-        CompiledRuntimeShader coverageUnion, CompiledRuntimeShader chainReplace, CompositionPayloadPrograms payloadPrograms,
+        CompiledRuntimeShader coverageUnion, CompositionPayloadPrograms payloadPrograms,
         ISkiaRenderDevice device, bool ownsDevice, bool pixelChecks)
     {
-        Plan = plan; _mask = mask; _replace = replace; _coverageUnion = coverageUnion; _chainReplace = chainReplace; _payloadPrograms = payloadPrograms; _surfaceBudget = new(); _device = device; _deviceLifetime = ownsDevice ? new(device) : null; _pixelChecks = pixelChecks;
+        Plan = plan; _mask = mask; _replace = replace; _coverageUnion = coverageUnion; _payloadPrograms = payloadPrograms; _surfaceBudget = new(); _device = device; _deviceLifetime = ownsDevice ? new(device) : null; _pixelChecks = pixelChecks;
         var active = ActiveReferences(plan.Definition.Output, plan.Definition.CompositeCoverage);
         _declarations = plan.Definition.Inputs.ToDictionary(input => input.Id, StringComparer.Ordinal);
         _activeNodes = plan.Nodes.Where(node => active.Contains(GraphReference.Node(node.Id))).ToArray();
@@ -53,27 +53,24 @@ public sealed partial class CompiledImageGraph : IDisposable
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(plan); cancellationToken.ThrowIfCancellationRequested();
-        CompiledRuntimeShader? mask = null, replace = null, coverageUnion = null, chainReplace = null;
+        CompiledRuntimeShader? mask = null, replace = null, coverageUnion = null;
         CompositionPayloadPrograms? payloadPrograms = null; CompiledImageGraph? graph = null; ISkiaRenderDevice? createdDevice = null;
         try
         {
             mask = CompiledRuntimeShader.Compile(new("host/mask.sksl", "uniform shader color; uniform shader coverage; half4 main(float2 p) { return color.eval(p)*coverage.eval(p).a; }",
                 ShaderProgramDefinition.RasterProfile, [], [new("color", ShaderSurfaceKind.Color), new("coverage", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
-            replace = CompiledRuntimeShader.Compile(new("host/replace.sksl", "uniform shader result; uniform shader below; uniform shader coverage; uniform float opacity; half4 main(float2 p) { return result.eval(p)*opacity + below.eval(p)*(1-coverage.eval(p).a*opacity); }",
+            replace = CompiledRuntimeShader.Compile(new("host/replace.sksl", "uniform shader result; uniform shader below; uniform shader coverage; uniform float opacity; half4 main(float2 p) { half4 c=result.eval(p); half e=max(coverage.eval(p).a,c.a); return c*opacity+below.eval(p)*(1-e*opacity); }",
                 ShaderProgramDefinition.RasterProfile, [new("opacity", ShaderUniformKind.Float)], [new("result", ShaderSurfaceKind.Color), new("below", ShaderSurfaceKind.Color), new("coverage", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
             coverageUnion = CompiledRuntimeShader.Compile(new("host/coverage-union.sksl", "uniform shader a; uniform shader b; half4 main(float2 p) { return half4(0,0,0,max(a.eval(p).a,b.eval(p).a)); }",
                 ShaderProgramDefinition.RasterProfile, [], [new("a", ShaderSurfaceKind.Coverage), new("b", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
-            chainReplace = CompiledRuntimeShader.Compile(new("host/chain-replace.sksl", "uniform shader result; uniform shader below; uniform shader coverage; uniform float opacity; uniform int sourceOver; half4 main(float2 p) { half4 c=result.eval(p); half e=max(coverage.eval(p).a,sourceOver==1 ? c.a : half(0)); return c*opacity+below.eval(p)*(1-e*opacity); }",
-                ShaderProgramDefinition.RasterProfile, [new("opacity", ShaderUniformKind.Float), new("sourceOver", ShaderUniformKind.Int)],
-                [new("result", ShaderSurfaceKind.Color), new("below", ShaderSurfaceKind.Color), new("coverage", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
             payloadPrograms = new(cancellationToken);
             createdDevice = device is null ? SkiaRenderDeviceFactory.Create() : null;
-            graph = new(plan, mask, replace, coverageUnion, chainReplace, payloadPrograms, device ?? createdDevice!, device is null, pixelChecks);
+            graph = new(plan, mask, replace, coverageUnion, payloadPrograms, device ?? createdDevice!, device is null, pixelChecks);
             foreach (var pair in plan.Programs.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                 graph._programs.Add(pair.Key, CompiledRuntimeShader.Compile(pair.Value, plan.Budget.MaximumUniformScalars, cancellationToken));
             return graph;
         }
-        catch { if (graph != null) graph.Dispose(); else { mask?.Dispose(); replace?.Dispose(); coverageUnion?.Dispose(); chainReplace?.Dispose(); payloadPrograms?.Dispose(); createdDevice?.Dispose(); } throw; }
+        catch { if (graph != null) graph.Dispose(); else { mask?.Dispose(); replace?.Dispose(); coverageUnion?.Dispose(); payloadPrograms?.Dispose(); createdDevice?.Dispose(); } throw; }
     }
     /// <summary>执行完整图；输入借用，返回产物由调用者释放，取消不返回部分画面。可传共享帧账；null 时使用本编译图的固定会话账。</summary>
     public ImageGraphResult Execute(ImageGraphFrameContext frame, IReadOnlyDictionary<string, SkiaGraphInput> inputs, CancellationToken cancellationToken = default)
@@ -298,7 +295,8 @@ public sealed partial class CompiledImageGraph : IDisposable
                     : new GraphSurfaceDescriptor(shapes[transform.Input.Id], GraphCoordinateSpace.Canvas, SceneMatrix.Identity, frame.DensityX, frame.DensityY);
                 PreflightTransformInput(transform, transforms[node.Id], descriptor, cancellationToken);
             }
-            long allocation = SizeBytes(shapes[node.Id], frame);
+            ShaderSurfaceKind kind = Plan.Types[GraphReference.Node(node.Id)];
+            long allocation = SizeBytes(shapes[node.Id], frame, kind);
             int scratchCount = node is ImageGraphNode.Blur ? 2 : 0;
             long candidateBytes = checked(bytes + allocation * (1 + scratchCount)); int candidateCount = count + 1 + scratchCount;
             CheckBudget(candidateCount, candidateBytes); peakBytes = Math.Max(peakBytes, candidateBytes); peakCount = Math.Max(peakCount, candidateCount);
@@ -319,15 +317,16 @@ public sealed partial class CompiledImageGraph : IDisposable
         var image = surface.Image; var d = surface.Descriptor;
         if (image.Handle == nint.Zero || surface.Kind != kind || d.Space != GraphCoordinateSpace.Canvas || d.LocalToCanvas != SceneMatrix.Identity
             || !d.Bounds.IsValid || !Positive(d.DensityX) || !Positive(d.DensityY) || image.AlphaType != SKAlphaType.Premul
-            || image.ColorType is not (SKColorType.Bgra8888 or SKColorType.Rgba8888) || Math.Abs(d.Bounds.Width * d.DensityX - image.Width) > 1e-6
+            || image.ColorType is not (SKColorType.Bgra8888 or SKColorType.Rgba8888 or SKColorType.RgbaF16) || Math.Abs(d.Bounds.Width * d.DensityX - image.Width) > 1e-6
             || Math.Abs(d.Bounds.Height * d.DensityY - image.Height) > 1e-6)
             throw Error("InvalidGraphSurface", field, "真实图像、编码、Canvas 几何或密度不符。");
         if (image.Width > Plan.Budget.MaximumPixelDimension || image.Height > Plan.Budget.MaximumPixelDimension)
             throw Error("GraphSurfaceDimensionExceeded", field, "输入每边像素超预算。");
         if (kind == ShaderSurfaceKind.Color)
         {
-            if (image.ColorSpace?.IsSrgb != true) throw Error("GraphColorSpaceMismatch", field, "v1 颜色输入须明确采用 sRGB 编码。");
-            if (_pixelChecks) ValidateColorPixels(surface, field, cancellationToken);
+            if (image.ColorType == SKColorType.RgbaF16 ? image.ColorSpace?.GammaIsLinear != true
+                : image.ColorSpace?.IsSrgb != true) throw Error("GraphColorSpaceMismatch", field, "颜色表面必须明确采用 sRGB 或线性 sRGB 编码。");
+            if (_pixelChecks) GraphPixelValidation.Validate(surface, _device, Plan.Definition.Id, field, cancellationToken);
         }
     }
     private GraphRect Aligned(GraphRect bounds, ImageGraphFrameContext frame)
@@ -340,8 +339,10 @@ public sealed partial class CompiledImageGraph : IDisposable
         if (!aligned.IsValid) throw Error("InvalidGraphFrame", "bounds", "像素对齐无法保留有限框。"); return aligned;
     }
     private static bool Positive(double value) => double.IsFinite(value) && value > 0;
-    private static long Bytes(SkiaGraphSurface surface) => checked((long)surface.Image.Width * surface.Image.Height * 4);
-    private static long SizeBytes(GraphRect shape, ImageGraphFrameContext frame) => checked((long)Math.Round(shape.Width * frame.DensityX) * (long)Math.Round(shape.Height * frame.DensityY) * 4);
+    private static long Bytes(SkiaGraphSurface surface) => checked((long)surface.Image.Width * surface.Image.Height * surface.Image.Info.BytesPerPixel);
+    private static long SizeBytes(GraphRect shape, ImageGraphFrameContext frame, ShaderSurfaceKind kind = ShaderSurfaceKind.Color)
+        => checked((long)Math.Round(shape.Width * frame.DensityX) * (long)Math.Round(shape.Height * frame.DensityY)
+            * (kind == ShaderSurfaceKind.Color ? 8 : 4));
     private void CheckBudget(int count, long bytes)
     { if (count > Plan.Budget.MaximumSurfaces || bytes > Plan.Budget.MaximumBytes) throw Error("GraphSurfaceBudgetExceeded", "budget", $"活动表面 {count}/{Plan.Budget.MaximumSurfaces}，字节 {bytes}/{Plan.Budget.MaximumBytes}"); }
     private ImageGraphException Error(string code, string field, string message) => new(code, Plan.Definition.Id, field, message);
@@ -355,7 +356,7 @@ public sealed partial class CompiledImageGraph : IDisposable
             if (_disposed) return;
             _disposed = true;
             foreach (var program in _programs.Values) program.Dispose(); _programs.Clear();
-            _mask.Dispose(); _replace.Dispose(); _coverageUnion.Dispose(); _chainReplace.Dispose(); _payloadPrograms.Dispose(); _surfaceBudget.Dispose();
+            _mask.Dispose(); _replace.Dispose(); _coverageUnion.Dispose(); _payloadPrograms.Dispose(); _surfaceBudget.Dispose();
         }
         _deviceLifetime?.Dispose();
     }

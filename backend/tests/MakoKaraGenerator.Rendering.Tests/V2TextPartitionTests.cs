@@ -228,6 +228,79 @@ public sealed class V2TextPartitionTests
         Assert.Equal(expected.PixelMemory.ToArray(), actual.PixelMemory.ToArray());
     }
 
+    [Fact]
+    public void 临时辉光零权重旁路且交叉淡化端点等于基础与目标样式()
+    {
+        var snapshot = Source(); using SkiaRenderPipeline renderer = new();
+        var scene = renderer.GetSceneFrame(snapshot, 2_000_000); var token = Assert.Single(scene.TokenGeometries);
+        Fx.GlowValue glow = new(new(1, .1, .05, 1), .8, 12, 2);
+        var basis = Prepared(snapshot, scene);
+        var addZero = Transient(basis, token.WithRuby, glow, 0, crossFade: false);
+        var fadeZero = Transient(basis, token.WithRuby, glow, 0, crossFade: true);
+        var fadeFull = Transient(basis, token.WithRuby, glow, 1, crossFade: true);
+        var addFull = Transient(basis, token.WithRuby, glow, 1, crossFade: false);
+        var identityPlain = basis.WithTextPartitions([], [],
+            [new(token.Clusters.First(item => item.Target.RubyId is null).Target, Fx.Affine2.Identity)]);
+        var fadePartitioned = fadeFull.WithTextPartitions([], [],
+            [new(token.Clusters.First(item => item.Target.RubyId is null).Target, Fx.Affine2.Identity)]);
+        var staticTarget = new PreparedRenderFrame(snapshot, scene.TimeUs, Fx.OutputMode.Transparent,
+            RenderTarget.FromComposition(snapshot.Composition), scene, [],
+            [new(token.WithRuby, TestStyle.Update(glow: new(glow)))]);
+
+        using var plain = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = basis });
+        using var addZeroFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = addZero });
+        using var fadeZeroFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = fadeZero });
+        using var targetFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = staticTarget });
+        using var addFullFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = addFull });
+        using var fadeFullFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = fadeFull });
+        using var partitionedFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = fadePartitioned });
+        using var identityPlainFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = identityPlain });
+        Assert.Equal(plain.PixelMemory.ToArray(), addZeroFrame.PixelMemory.ToArray());
+        Assert.Equal(plain.PixelMemory.ToArray(), fadeZeroFrame.PixelMemory.ToArray());
+        Assert.Equal(plain.PixelMemory.ToArray(), identityPlainFrame.PixelMemory.ToArray());
+        Assert.Equal(targetFrame.PixelMemory.ToArray(), addFullFrame.PixelMemory.ToArray());
+        Assert.Equal(targetFrame.PixelMemory.ToArray(), fadeFullFrame.PixelMemory.ToArray());
+        Assert.Equal(fadeFullFrame.PixelMemory.ToArray(), partitionedFrame.PixelMemory.ToArray());
+    }
+
+    [Fact]
+    public void 临时阴影零权重旁路且完整权重等于静态阴影()
+    {
+        var snapshot = Source(); using SkiaRenderPipeline renderer = new();
+        var scene = renderer.GetSceneFrame(snapshot, 2_000_000); var token = Assert.Single(scene.TokenGeometries);
+        Fx.ShadowValue shadow = new(new(0, 0, 0, .8), .75, 30, 13, 0, 2);
+        var basis = Prepared(snapshot, scene);
+        var zero = TransientShadow(basis, token.WithRuby, shadow, 0);
+        var full = TransientShadow(basis, token.WithRuby, shadow, 1);
+        var staticTarget = new PreparedRenderFrame(snapshot, scene.TimeUs, Fx.OutputMode.Transparent,
+            RenderTarget.FromComposition(snapshot.Composition), scene, [],
+            [new(token.WithRuby, TestStyle.Update(shadow: new(shadow)))]);
+        using var plain = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = basis });
+        using var zeroFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = zero });
+        using var fullFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = full });
+        using var staticFrame = renderer.Render(RenderRequest.At(snapshot, scene.TimeUs) with { TransparentBackground = true, PreparedFrame = staticTarget });
+        Assert.Equal(plain.PixelMemory.ToArray(), zeroFrame.PixelMemory.ToArray());
+        Assert.Equal(staticFrame.PixelMemory.ToArray(), fullFrame.PixelMemory.ToArray());
+    }
+
+    private static PreparedRenderFrame Transient(PreparedRenderFrame prepared, Fx.TokenFamilyTarget target,
+        Fx.GlowValue glow, double weight, bool crossFade)
+    {
+        var textTarget = new V2.TextTarget.Family(target);
+        return prepared.WithTransientStyles(
+            [new(new("transient-glow"), "artifact", null, textTarget, V2.TextState.Unsung, glow, weight, crossFade),
+                new(new("transient-glow"), "artifact", null, textTarget, V2.TextState.Sung, glow, weight, crossFade)], []);
+    }
+
+    private static PreparedRenderFrame TransientShadow(PreparedRenderFrame prepared, Fx.TokenFamilyTarget target,
+        Fx.ShadowValue shadow, double weight)
+    {
+        var textTarget = new V2.TextTarget.Family(target);
+        return prepared.WithTransientStyles([],
+            [new(new("transient-shadow"), "artifact", null, textTarget, V2.TextState.Unsung, shadow, weight),
+                new(new("transient-shadow"), "artifact", null, textTarget, V2.TextState.Sung, shadow, weight)]);
+    }
+
     private static PreparedRenderFrame Prepared(ProjectSnapshot snapshot, SceneFrame scene) => new(snapshot, scene.TimeUs,
         Fx.OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition), scene, []);
 

@@ -33,6 +33,8 @@ public interface IPureKaraokeEffect<TPrepared> : IPureKaraokeEffect where TPrepa
 /// <remarks>宿主按固定输入身份保留本值。不可在其中保存帧、输出、委托、可变集合或原生资源。</remarks>
 public abstract record PreparedEffect
 {
+    /// <summary>本实例在 Declare 阶段固定的临时辉光槽预算。</summary>
+    public ImmutableArray<GlowSlot> GlowSlots { get; init; } = [];
     /// <summary>本次固定输入的声明式发射计划；宿主验证后固定，不逐帧修改。</summary>
     public ParticleSchedule Particles { get; init; } = ParticleSchedule.Empty;
     /// <summary>本实例全部文字输出的连续性声明；未证明连续的区段精确求值。</summary>
@@ -72,6 +74,31 @@ public sealed class DeclareContext
         Indexes = indexes ?? new(timeline);
         if (!ReferenceEquals(Indexes.Timeline, timeline)) throw new ArgumentException("源索引必须共用固定事件表。", nameof(indexes));
         Media = media;
+    }
+
+    internal ImmutableArray<string> GrantedCapabilities { get; init; } = [];
+    /// <summary>查询当前导出实际获准的必需或可选能力；缺失时应走清单声明的 authorBranch。</summary>
+    public bool HasCapability(string capability)
+        => GrantedCapabilities.Contains(capability, StringComparer.Ordinal);
+
+    private bool _declarationsClosed;
+    internal ImmutableDictionary<string, GlowSlot> DeclaredGlows { get; private set; } = ImmutableDictionary<string, GlowSlot>.Empty;
+    internal void CloseDeclarations() => _declarationsClosed = true;
+
+    /// <summary>在 Declare 内固定临时辉光槽。返回的槽可直接保存在自定义准备记录中。</summary>
+    public GlowSlot GlowSlot(string id, double maxBlurPx, double maxSpreadPx)
+        => GlowSlot(id, maxBlurPx, maxSpreadPx, GlowScope.PerFamily);
+
+    /// <summary>在 Declare 内指定临时光的轮廓归属和外扩上限。</summary>
+    public GlowSlot GlowSlot(string id, double maxBlurPx, double maxSpreadPx, GlowScope scope)
+    {
+        if (_declarationsClosed) throw new EffectOutputException("InvalidOutputStage", "辉光槽只能在 Declare 中声明。");
+        var slot = new GlowSlot(InstanceId, id, maxBlurPx, maxSpreadPx, scope);
+        if (DeclaredGlows.ContainsKey(id)) throw new EffectOutputException("InvalidGlowSlot", "辉光槽名称重复。");
+        if (DeclaredGlows.Count >= GraphBindingBudget.MaximumWrites)
+            throw new EffectOutputException("GraphOutputBudgetExceeded", "声明的辉光槽超过帧写入上限。");
+        DeclaredGlows = DeclaredGlows.Add(id, slot);
+        return slot;
     }
 
     /// <summary>完整源歌词目录，不按实例输出范围裁剪。</summary>

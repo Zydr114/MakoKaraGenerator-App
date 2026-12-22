@@ -31,6 +31,87 @@ public sealed class StyleWriterContractTests
         Assert.Equal(White, Baseline.Get(Target).Sung.Fill);
     }
     [Fact]
+    public void 临时光阴影保留状态权重与精确调用顺序()
+    {
+        var output = Output(capabilities: [CapabilityNames.StyleGlowTransient, CapabilityNames.StyleShadowTransient]);
+        var target = new TextTarget.Family(Target);
+        var glow = new GlowValue(new(1, .2, .1, 1), blurRadiusPx: 5, spreadPx: 2);
+        var shadow = new ShadowValue(new(0, 0, 0, .5), distancePx: 3);
+        output.AddGlow(target, TextState.Both, glow, .25);
+        output.CrossFadeGlow(target, TextState.Sung, glow, .75);
+        output.AddShadow(target, TextState.Unsung, shadow, .5);
+        var writes = output.Complete().Writes;
+        Assert.Collection(writes,
+            item => Assert.Equal(TextState.Unsung, Assert.IsType<TextWrite.TransientGlow>(item).State),
+            item => Assert.Equal(TextState.Sung, Assert.IsType<TextWrite.TransientGlow>(item).State),
+            item => Assert.True(Assert.IsType<TextWrite.TransientGlow>(item).CrossFade),
+            item => Assert.Equal(.5, Assert.IsType<TextWrite.TransientShadow>(item).Weight));
+        Assert.Equal(.25, Assert.IsType<TextWrite.TransientGlow>(writes[0]).Weight);
+        Assert.Equal(.75, Assert.IsType<TextWrite.TransientGlow>(writes[2]).Weight);
+    }
+    [Fact]
+    public void 临时装饰要求次版本能力并拒绝非法权重()
+    {
+        var target = new TextTarget.Family(Target);
+        var glow = new GlowValue(new(1, 1, 1, 1));
+        Assert.Equal("UndeclaredCapability", Assert.Throws<EffectOutputException>(() => Output().AddGlow(target, TextState.Unsung, glow)).Code);
+        Assert.Equal("InvalidTransientStyleWeight", Assert.Throws<EffectOutputException>(() =>
+            Output(capabilities: [CapabilityNames.StyleGlowTransient]).AddGlow(target, TextState.Unsung, glow, double.NaN)).Code);
+        var failed = Output(capabilities: [CapabilityNames.StyleGlowTransient]);
+        var error = Assert.Throws<EffectOutputException>(() => failed.CrossFadeGlow(target, TextState.Unsung, glow, 1.01));
+        Assert.Same(error, Assert.Throws<EffectOutputException>(() => failed.Complete()));
+    }
+    [Fact]
+    public void GlowSlot在Declare固定范围并拒绝外部槽与超限写入()
+    {
+        var frame = V2PackageTestHelper.CreateTextFrame();
+        var slot = frame.Source.GlowSlot("entrance", maxBlurPx: 8, maxSpreadPx: 3, GlowScope.Shared);
+        Assert.Equal(GlowScope.PerFamily, frame.Source.GlowSlot("default", 8, 3).Scope);
+        Assert.Equal(GlowScope.PerCluster, frame.Source.GlowSlot("single", 8, 3, GlowScope.PerCluster).Scope);
+        Assert.Throws<ArgumentOutOfRangeException>(() => frame.Source.GlowSlot("invalid", 8, 3, (GlowScope)42));
+        frame.Source.CloseDeclarations();
+        Assert.Equal("InvalidOutputStage", Assert.Throws<EffectOutputException>(() => frame.Source.GlowSlot("late", 1, 1)).Code);
+        var output = new TextOutput(in frame, [CapabilityNames.StyleGlowTransient]);
+        var target = new TextTarget.Family(Target);
+        output.Glow(target, TextState.Unsung, slot, new(new(1, .4, .1, 1), blurRadiusPx: 8, spreadPx: 3), .5);
+        var write = Assert.IsType<TextWrite.TransientGlow>(Assert.Single(output.Complete().Writes));
+        Assert.Equal(slot.Id, write.SlotId);
+        Assert.Equal(GlowScope.Shared, write.Scope);
+
+        var tooLarge = new TextOutput(in frame, [CapabilityNames.StyleGlowTransient]);
+        Assert.Equal("GlowSlotRangeExceeded", Assert.Throws<EffectOutputException>(() => tooLarge.Glow(target, TextState.Unsung,
+            slot, new(new(1, 1, 1, 1), blurRadiusPx: 8.01))).Code);
+        var foreign = new GlowSlot(new("other"), slot.Id, slot.MaxBlurPx, slot.MaxSpreadPx);
+        var wrongOwner = new TextOutput(in frame, [CapabilityNames.StyleGlowTransient]);
+        Assert.Equal("UndeclaredGlowSlot", Assert.Throws<EffectOutputException>(() => wrongOwner.Glow(target, TextState.Unsung,
+            foreign, new(new(1, 1, 1, 1)))).Code);
+    }
+    [Fact]
+    public void 零权重仍校验临时光和阴影的采样范围()
+    {
+        var target = new TextTarget.Family(Target);
+        var glow = Output(capabilities: [CapabilityNames.StyleGlowTransient]);
+        var shadow = Output(capabilities: [CapabilityNames.StyleShadowTransient]);
+        Assert.Equal("UnsupportedNativeStyleValues", Assert.Throws<EffectOutputException>(() =>
+            glow.AddGlow(target, TextState.Unsung, new(ColorRgba.White, blurRadiusPx: double.MaxValue), 0)).Code);
+        Assert.Equal("UnsupportedNativeStyleValues", Assert.Throws<EffectOutputException>(() =>
+            shadow.AddShadow(target, TextState.Sung, new(ColorRgba.Black, distancePx: 1e10), 0)).Code);
+        Assert.Throws<EffectOutputException>(() => glow.Complete());
+        Assert.Throws<EffectOutputException>(() => shadow.Complete());
+    }
+
+    [Fact]
+    public void 临时写入共用固定图材质事务预算并累计两态记录()
+    {
+        var output = Output(capabilities: [CapabilityNames.StyleGlowTransient]);
+        var target = new TextTarget.Family(Target);
+        var glow = new GlowValue(new(1, 1, 1, 1));
+        for (int index = 0; index < 128; index++) output.AddGlow(target, TextState.Both, glow);
+        var error = Assert.Throws<EffectOutputException>(() => output.AddGlow(target, TextState.Unsung, glow));
+        Assert.Equal("GraphOutputBudgetExceeded", error.Code);
+        Assert.Same(error, Assert.Throws<EffectOutputException>(() => output.Complete()));
+    }
+    [Fact]
     public void 未写入与显式关闭分开且后项Set可以恢复静态基线()
     {
         var output = Output();

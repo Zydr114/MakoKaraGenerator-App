@@ -153,7 +153,7 @@ public sealed class MixedEffectPackageProductionMaterialsTests : MixedEffectPack
         for(int i=0;i<a.Length;i++)
         {
             if(i%4==3) { Assert.InRange(Math.Abs(a[i]-b[i]),0,1);if(a[i]>0)visible++; }
-            else Assert.InRange(Math.Abs(a[i]-b[i]*.5),0,2);
+            else Assert.InRange(Math.Abs(a[i] - SkiaTestReadback.ScaleLight(b[i], b[i - i % 4 + 3], .5)),0,2);
         }
         Assert.True(visible>100);
     }

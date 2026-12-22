@@ -9,7 +9,7 @@ public sealed partial class SkiaRenderPipeline
 {
     /// <summary>一次图场景绘制内各对象共用的输入与收集器。</summary>
     private sealed class ImageSceneRun(RenderRequest request, ImageSurfaceBudgetFrame resources, SceneBackdropFrame? backdrop,
-        SKSurface sceneSurface, ObjectMaterialBinding[] materials)
+        SKSurface sceneSurface, RenderFramePlan plan)
     {
         internal RenderRequest Request { get; } = request;
         internal ImageSurfaceBudgetFrame Resources { get; } = resources;
@@ -17,8 +17,7 @@ public sealed partial class SkiaRenderPipeline
         internal SceneBackdropFrame? Backdrop { get; } = backdrop;
         /// <summary>最终画面所在的表面；对象画到别处（组隔离的临时表面）时原样绘制要记入捕获账。</summary>
         internal SKSurface SceneSurface { get; } = sceneSurface;
-        /// <summary>本帧全部材质绑定（脚本材质与基础字材质）。</summary>
-        internal ObjectMaterialBinding[] Materials { get; } = materials;
+        internal RenderFramePlan Plan { get; } = plan;
         internal HashSet<PreparedImageEffectBinding> Consumed { get; } = [];
         internal HashSet<ObjectMaterialBinding> MaterialConsumed { get; } = [];
         internal ImmutableArray<RenderImageEffectDiagnostic>.Builder Diagnostics { get; } = ImmutableArray.CreateBuilder<RenderImageEffectDiagnostic>();
@@ -28,10 +27,9 @@ public sealed partial class SkiaRenderPipeline
     /// <summary>画一个对象：没有图、材质且不在组合导出中时原样绘制，否则先建计划再执行。</summary>
     private void DrawSceneObject(ImageSceneRun run, SKSurface main, SceneDrawItem item, ImageObjectState? export = null, SceneCompositionPrefix? outsidePrefix = null)
     {
-        var request = run.Request; var prepared = request.PreparedFrame!;
+        var request = run.Request;
         request.CancellationToken.ThrowIfCancellationRequested();
-        var bindings = prepared.ImageEffects.Where(binding => Belongs(binding.Binding.Target, item)).ToArray();
-        var materials = run.Materials.Where(binding => Belongs(binding.Target, item)).ToArray();
+        var (bindings, materials) = run.Plan.Objects[item];
         if (bindings.Length == 0 && materials.Length == 0 && export is null) { DrawOriginalObject(run, main, item); return; }
         run.Consumed.UnionWith(bindings); run.MaterialConsumed.UnionWith(materials);
         ObjectOwnerCell owner = new(bindings.Length > 0 ? new(bindings[0]) : materials.Length > 0
@@ -60,7 +58,7 @@ public sealed partial class SkiaRenderPipeline
         var request = run.Request; var resources = run.Resources;
         var output = request.ResolveTarget();
         CapturePaint? paint = ReferenceEquals(main, run.SceneSurface) ? null : new(GraphInputSource.TargetColor,
-            new(true, true, true, false, SceneCaptureRegion.FillAndStroke), null, resources, checked((long)output.PixelWidth * output.PixelHeight * 4));
+            new(true, true, true, false, SceneCaptureRegion.FillAndStroke), null, resources, checked((long)output.PixelWidth * output.PixelHeight * 8));
         if (item.Line is { } line) DrawSceneLine(main.Canvas, request, request.Project.Composition, line, paint, resources);
     }
 
@@ -78,6 +76,8 @@ public sealed partial class SkiaRenderPipeline
         // Legacy scheduling retains its real destination snapshot.
         using var capturedBelow = plan.Below == ObjectBelowSource.DestinationSnapshot ? SnapshotSceneBelow(main, request, bounds, state) : null;
         var below = capturedBelow;
+        using var baseGlowPartition = CreateSharedGlowPartition(request, plan, state, SceneColorPart.BaseGlow);
+        using var rubyGlowPartition = CreateSharedGlowPartition(request, plan, state, SceneColorPart.RubyGlow);
         bool opacityKnown = false;
         // 先处理整行／标记自身部件（保持层准入序），再按独立元素族流式执行「部件捕获／材质 → 该元素族图执行并立即释放旧层」，
         // 最后执行整行／标记级图；避免把所有元素族的原始部件同时留在内存里。
@@ -172,9 +172,19 @@ public sealed partial class SkiaRenderPipeline
             // 其余按非空保留独立表面，像素不变，只可能比开启时多占表面账。
             var probe = _graphPixelChecks ? null : new CaptureDrawProbe();
             var captureBounds = memberBounds ??= MemberOriginalCaptureBounds(request, plan, step.Member, resources);
-            // 对象成员的部件不含有自己图或材质的元素族。
-            var captured = CaptureColorPart(request, CaptureTarget(step.Member), step.Part, captureBounds, state.Budget, resources,
-                step.Member == plan.Target ? plan.ExcludedTokens : null, step.Sung, probe, band, step.Range);
+            // 辉光按配方确定归属，其余部件按成员分区；存在多成员共享辉光时由整行共享辉光按精确分解拆分。
+            var glowPartition = step.Kind == ObjectPartKind.Original
+                ? step.Part switch
+                {
+                    SceneColorPart.BaseGlow => baseGlowPartition,
+                    SceneColorPart.RubyGlow => rubyGlowPartition,
+                    _ => null,
+                }
+                : null;
+            var captured = glowPartition is not null
+                ? glowPartition.Take(step, captureBounds, probe)
+                : CaptureColorPart(request, CaptureTarget(step.Member), step.Part, captureBounds, state.Budget, resources,
+                    step.GlowExclusions ?? (step.Member == plan.Target ? plan.ExcludedTokens : null), step.Sung, probe, band, step.Range);
             state.Own(captured);
             SetOpacity(captured.QuantizedOpacity);
             var surface = captured.Surface;

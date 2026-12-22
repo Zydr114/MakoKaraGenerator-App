@@ -1,4 +1,4 @@
-# SDK 2.0 author surface
+# SDK 2.1 author surface
 type struct MakoKaraGenerator.Scripting.Affine2 : System.IEquatable<MakoKaraGenerator.Scripting.Affine2>
   ctor (System.Double a, System.Double b, System.Double c, System.Double d, System.Double tx, System.Double ty)
   method MakoKaraGenerator.Scripting.Affine2 Compose(MakoKaraGenerator.Scripting.Affine2 child)
@@ -2232,6 +2232,7 @@ type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String GroupOpacity = group.opacity
   field const System.String ImageGraph = image.graph
   field const System.String ImageGraphGroup = image.graph.group
+  field const System.String ImageGraphWeight = image.graph.weight
   field const System.String LineAffine = line.affine
   field const System.String LineExit = line.exit
   field const System.String MarkAffine = mark.affine
@@ -2242,7 +2243,9 @@ type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String ParticlesContinuous = particles.continuous
   field const System.String StyleFill = style.fill
   field const System.String StyleGlow = style.glow
+  field const System.String StyleGlowTransient = style.glow.transient
   field const System.String StyleShadow = style.shadow
+  field const System.String StyleShadowTransient = style.shadow.transient
   field const System.String StyleStroke = style.stroke
   field const System.String StyleWipe = style.wipe
   field const System.String SvgAtlas = resources.svg.atlas
@@ -2273,6 +2276,9 @@ type sealed class MakoKaraGenerator.Scripting.V2.CursorEmissionPlan : System.IEq
   property MakoKaraGenerator.Scripting.V2.ParticleSpec Particle { get; init; }
   property MakoKaraGenerator.Scripting.V2.RateTrack Rate { get; init; }
 type sealed class MakoKaraGenerator.Scripting.V2.DeclareContext
+  method MakoKaraGenerator.Scripting.V2.GlowSlot GlowSlot(System.String id, System.Double maxBlurPx, System.Double maxSpreadPx)
+  method MakoKaraGenerator.Scripting.V2.GlowSlot GlowSlot(System.String id, System.Double maxBlurPx, System.Double maxSpreadPx, MakoKaraGenerator.Scripting.V2.GlowScope scope)
+  method System.Boolean HasCapability(System.String capability)
   property MakoKaraGenerator.Scripting.AudioFeatures Audio { get; }
   property MakoKaraGenerator.Scripting.ContentCatalog Content { get; }
   property MakoKaraGenerator.Scripting.DeterministicRandom Random { get; }
@@ -2316,6 +2322,23 @@ type sealed class MakoKaraGenerator.Scripting.V2.GeometrySamplingPolicy : System
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.TimeRange> ContinuousRanges { get; init; }
   property System.Collections.Immutable.ImmutableArray<System.Int64> DiscontinuitiesUs { get; init; }
   property static MakoKaraGenerator.Scripting.V2.GeometrySamplingPolicy Exact { get; }
+type enum MakoKaraGenerator.Scripting.V2.GlowScope : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  value PerCluster = 0
+  value PerFamily = 1
+  value Shared = 2
+type sealed class MakoKaraGenerator.Scripting.V2.GlowSlot : System.IEquatable<MakoKaraGenerator.Scripting.V2.GlowSlot>
+  method MakoKaraGenerator.Scripting.V2.GlowSlot <Clone>$()
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.GlowSlot? other)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.GlowSlot? left, MakoKaraGenerator.Scripting.V2.GlowSlot? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.GlowSlot? left, MakoKaraGenerator.Scripting.V2.GlowSlot? right)
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.V2.GlowScope Scope { get; }
+  property System.Double MaxBlurPx { get; }
+  property System.Double MaxSpreadPx { get; }
+  property System.String Id { get; }
+type sealed class MakoKaraGenerator.Scripting.V2.GraphBindingHandle
 type interface MakoKaraGenerator.Scripting.V2.IPureKaraokeEffect
   method abstract MakoKaraGenerator.Scripting.V2.PreparedEffect Declare(MakoKaraGenerator.Scripting.V2.DeclareContext source)
   method abstract System.Void Evaluate(in MakoKaraGenerator.Scripting.V2.TextFrame frame, MakoKaraGenerator.Scripting.V2.PreparedEffect data, MakoKaraGenerator.Scripting.V2.TextOutput output)
@@ -2578,6 +2601,7 @@ type abstract class MakoKaraGenerator.Scripting.V2.PreparedEffect : System.IEqua
   method virtual System.String ToString()
   property MakoKaraGenerator.Scripting.V2.GeometrySamplingPolicy GeometrySampling { get; init; }
   property MakoKaraGenerator.Scripting.V2.ParticleSchedule Particles { get; init; }
+  property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.GlowSlot> GlowSlots { get; init; }
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.VisualOutputDeclaration> VisualOutputs { get; init; }
   property static MakoKaraGenerator.Scripting.V2.PreparedEffect Empty { get; }
   property virtual System.Type EqualityContract { protected get; }
@@ -2752,11 +2776,19 @@ type enum MakoKaraGenerator.Scripting.V2.TextLinePhase : System.IComparable, Sys
   value Active = 0
   value ExitReplica = 1
 type sealed class MakoKaraGenerator.Scripting.V2.TextOutput
+  method MakoKaraGenerator.Scripting.V2.GraphBindingHandle AppendGraph(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.GraphBindingValue graph, System.Double weight = 1)
+  method MakoKaraGenerator.Scripting.V2.GraphBindingHandle AppendGraph(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.GraphHandle graph, System.Double weight = 1)
+  method System.Void AddGlow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.GlowValue glow, System.Double weight = 1)
+  method System.Void AddShadow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.ShadowValue shadow, System.Double weight = 1)
   method System.Void AppendTransform(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.Affine2 localMatrix)
   method System.Void BindGraph(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.GraphBindingValue binding)
+  method System.Void CrossFadeGlow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.GlowValue glow, System.Double weight)
+  method System.Void Glow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.V2.GlowSlot slot, MakoKaraGenerator.Scripting.GlowValue value, System.Double weight = 1)
   method System.Void MultiplyOpacity(MakoKaraGenerator.Scripting.V2.TextTarget target, System.Double factor)
   method System.Void SetFill(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.MaterialValue material)
   method System.Void SetGlow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.GlowValue? value)
+  method System.Void SetGraphWeight(MakoKaraGenerator.Scripting.V2.GraphBindingHandle binding, System.Double weight)
+  method System.Void SetGraphWeight(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.GraphHandle graph, System.Double weight)
   method System.Void SetMaterialUniform(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.MaterialSlot slot, MakoKaraGenerator.Scripting.MaterialHandle material, System.String nodeId, System.String name, MakoKaraGenerator.Scripting.UniformValue value)
   method System.Void SetShadow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.ShadowValue? value)
   method System.Void SetStrokes(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, params MakoKaraGenerator.Scripting.StrokeValue[] strokes)
@@ -2992,6 +3024,37 @@ type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.Transform : MakoKaraG
   method virtual System.Int32 GetHashCode()
   method virtual System.String ToString()
   property MakoKaraGenerator.Scripting.Affine2 LocalMatrix { get; }
+  property virtual System.Type EqualityContract { protected get; }
+type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow? other)
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite? other)
+  method protected virtual System.Boolean PrintMembers(System.Text.StringBuilder builder)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow? left, MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow? left, MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow? right)
+  method virtual MakoKaraGenerator.Scripting.V2.TextWrite.TransientGlow <Clone>$()
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.GlowValue Value { get; }
+  property MakoKaraGenerator.Scripting.V2.GlowScope Scope { get; }
+  property MakoKaraGenerator.Scripting.V2.TextState State { get; }
+  property System.Boolean CrossFade { get; }
+  property System.Double Weight { get; }
+  property System.String? SlotId { get; }
+  property virtual System.Type EqualityContract { protected get; }
+type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow? other)
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite? other)
+  method protected virtual System.Boolean PrintMembers(System.Text.StringBuilder builder)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow? left, MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow? left, MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow? right)
+  method virtual MakoKaraGenerator.Scripting.V2.TextWrite.TransientShadow <Clone>$()
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.ShadowValue Value { get; }
+  property MakoKaraGenerator.Scripting.V2.TextState State { get; }
+  property System.Double Weight { get; }
   property virtual System.Type EqualityContract { protected get; }
 type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.Warp : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.Warp>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
   method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite.Warp? other)

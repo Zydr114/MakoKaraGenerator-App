@@ -31,10 +31,10 @@ public sealed class MainCanvasImageEffectsOwnedBelowTests : MainCanvasImageEffec
         using var actual = renderer.Render(request with { PreparedFrame = frame });
         // A sees B only; B sees red A then blue A; C sees original A/B/A.
         OwnedStripeNear(actual, sa, 0, 128, 0, 128);
-        OwnedStripeNear(actual, sb, 128, 0, 64, 192);
-        OwnedStripeNear(actual, sc, 128, 64, 32, 224);
+        OwnedStripeNear(actual, sb, 160, 0, 117, 192);
+        OwnedStripeNear(actual, sc, 175, 128, 93, 224);
         // The actual screen still includes all overlays at their real location.
-        OwnedPixelNear(actual, 30, 20, 128, 64, 32, 224);
+        OwnedPixelNear(actual, 30, 20, 175, 128, 93, 224);
         Assert.Empty(actual.ImageEffectDiagnostics); Assert.Equal(0, budget.Usage.ActiveSurfaces); Assert.Equal(0, budget.Usage.EstimatedBytes);
     }
 
@@ -146,7 +146,7 @@ public sealed class MainCanvasImageEffectsOwnedBelowTests : MainCanvasImageEffec
         var prepared = request.PreparedFrame!.WithOverlayOutput([OwnedDot("read", "own", new(1, 0, 0, 1)),
             OwnedDot("other", "other", new(0, 1, 0, .5))], []).WithImageEffects([binding]);
         var bound = request with { PreparedFrame = prepared };
-        using (var frame = renderer.Render(bound)) { OwnedStripeNear(frame, spot, 50, 178, 25, 255); }
+        using (var frame = renderer.Render(bound)) { OwnedStripeNear(frame, spot, 71, 198, 34, 255); }
         Assert.Equal(1, media.Frames); Assert.Equal(0, budget.Usage.ActiveSurfaces);
         using var cancellation = new CancellationTokenSource(); bool insideResolver = false;
         device.BeforeCreate = () =>
@@ -164,7 +164,7 @@ public sealed class MainCanvasImageEffectsOwnedBelowTests : MainCanvasImageEffec
         Assert.Equal(binding.InstanceId, failure.InstanceId); Assert.Equal("RenderImageEffects", failure.Stage);
         Assert.Equal(0, budget.Usage.ActiveSurfaces); Assert.Equal(0, budget.Usage.EstimatedBytes);
         device.BeforeCreate = null; using var recovered = renderer.Render(bound);
-        OwnedStripeNear(recovered, spot, 50, 178, 25, 255);
+        OwnedStripeNear(recovered, spot, 71, 198, 34, 255);
     }
 
     [Fact]

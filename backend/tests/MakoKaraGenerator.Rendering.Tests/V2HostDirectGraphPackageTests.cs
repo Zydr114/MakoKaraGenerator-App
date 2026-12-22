@@ -45,7 +45,7 @@ public sealed class V2HostDirectGraphPackageTests
         int changed = 0;
         for (int i = 0; i < full.Length; i++)
             if (i % 4 == 3) Assert.Equal(full[i], tinted[i]);
-            else { if (!mark) Assert.InRange(Math.Abs(full[i] * .5 - tinted[i]), 0, 1); else Assert.True(tinted[i] <= full[i] + 1); if (full[i] != tinted[i]) changed++; }
+            else { if (!mark) Assert.InRange(Math.Abs(SkiaTestReadback.ScaleLight(full[i], full[i - i % 4 + 3], .5) - tinted[i]), 0, 1); else Assert.True(tinted[i] <= full[i] + 1); if (full[i] != tinted[i]) changed++; }
         Assert.True(changed > 10); Assert.Equal(0, compiler.Calls);
         await using var reopened = await V2DirectAndMaterialPackageFixture.Factory(snapshot, compiled).CreateAsync(snapshot);
         var direct = await V2DirectAndMaterialPackageFixture.Prepare(reopened, snapshot, times[0]); Assert.Equal(first.ImageEffects.ToArray(), direct.ImageEffects.ToArray());

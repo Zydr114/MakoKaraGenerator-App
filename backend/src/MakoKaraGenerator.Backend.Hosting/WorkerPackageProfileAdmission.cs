@@ -5,11 +5,11 @@ namespace MakoKaraGenerator.Backend.Hosting;
 
 internal static class WorkerPackageProfileAdmission
 {
-    internal static WorkerPackageProfileDto[] Current => [From(EffectPackageProfiles.V2)];
+    internal static WorkerPackageProfileDto[] Current => [.. EffectPackageProfiles.SupportedV2Profiles.Select(From)];
     internal static void RequireCurrent(PackageRenderWorkerCapabilities capabilities, string failureCode)
     {
         if (capabilities.SupportedPackageProfiles is not { } supported
-            || !Current.All(profile => supported.Contains(profile)))
+            || !Current.All(profile => supported.Any(value => Matches(value, profile))))
             throw new WorkerProtocolException("实际 Worker 未声明当前 v2 包与 SDK 部署能力。", failureCode);
     }
     internal static void RequireInput(PackageRenderWorkerCapabilities capabilities, IEnumerable<EffectPackageProfile> required)
@@ -17,15 +17,16 @@ internal static class WorkerPackageProfileAdmission
         var supported = capabilities.SupportedPackageProfiles;
         foreach (var profile in required)
         {
-            if (!EffectPackageProfiles.IsSupported(profile) || supported is null || !supported.Any(value => Matches(value, profile)))
+            if (!EffectPackageProfiles.IsSupported(profile) || supported is null || !supported.Any(value => Matches(value, From(profile))))
                 throw new WorkerProtocolException("实际 Worker 未声明固定输入所需的包／SDK／shader 身份。", "WorkerPackageProfileMismatch");
         }
     }
-    private static bool Matches(WorkerPackageProfileDto supported, EffectPackageProfile required)
-    {
-        // Core 已严格检查必需版本；当前 SDK2 次版本为 0，补丁不改变公开合同。
-        return EffectPackageProfiles.IsSupported(required) && supported == From(EffectPackageProfiles.V2);
-    }
+    private static bool Matches(WorkerPackageProfileDto actual, WorkerPackageProfileDto expected)
+        => actual.PackageVersion == expected.PackageVersion && actual.ShaderProfile == expected.ShaderProfile
+            && EffectPackageProfiles.IsSameMinor(actual.SdkVersion, expected.SdkVersion)
+            && actual.Capabilities is { } capabilities
+            && capabilities.Order(StringComparer.Ordinal).SequenceEqual(expected.Capabilities!.Order(StringComparer.Ordinal));
     private static WorkerPackageProfileDto From(EffectPackageProfile profile)
-        => new(profile.PackageVersion, profile.SdkVersion, profile.ShaderProfile);
+        => new(profile.PackageVersion, profile.SdkVersion, profile.ShaderProfile,
+            [.. EffectPackageProfiles.CapabilitiesFor(profile).Order(StringComparer.Ordinal)]);
 }

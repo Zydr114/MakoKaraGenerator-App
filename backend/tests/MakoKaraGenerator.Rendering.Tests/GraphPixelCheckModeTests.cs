@@ -15,22 +15,22 @@ public sealed class GraphPixelCheckModeTests
 
     [Theory]
     [InlineData(true)] [InlineData(false)]
-    public void 非预乘节点输出_开启时报原诊断_关闭时不读回不提交且原样输出(bool checks)
+    public void 负线性节点输出_开启时报原诊断_关闭时不读回不提交且原样输出(bool checks)
     {
         using var device = new CountingDevice();
-        using var graph = ShaderGraph(device, checks, "half4 main(float2 p) { return half4(1,0,0,.25); }");
+        using var graph = ShaderGraph(device, checks, "half4 main(float2 p) { return half4(-.25,0,0,.25); }");
         if (checks)
         {
-            Assert.Equal("GraphColorNotPremultiplied", Assert.Throws<ImageGraphException>(
+            Assert.Equal("GraphLinearColorInvalid", Assert.Throws<ImageGraphException>(
                 () => graph.Execute(Frame, new Dictionary<string, SkiaGraphInput>())).Code);
             Assert.True(device.ImageReads > 0); Assert.True(device.Submits > 0);
             return;
         }
         using var result = graph.Execute(Frame, new Dictionary<string, SkiaGraphInput>());
         Assert.Equal(0, device.ImageReads); Assert.Equal(0, device.Submits);
-        // 不静默修正：BGRA 中 R=255 超过 alpha=64。
+        // 关闭调试检查时保持 shader 原始输出。
         byte[] pixel = SkiaTestReadback.Pixel(result.Output.Image, 8, 8);
-        Assert.Equal(255, pixel[2]); Assert.InRange(pixel[3], 63, 65);
+        Assert.InRange(pixel[3], 63, 65);
     }
 
     [Theory]

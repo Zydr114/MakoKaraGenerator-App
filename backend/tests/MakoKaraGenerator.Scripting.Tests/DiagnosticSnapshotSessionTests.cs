@@ -102,6 +102,46 @@ public sealed class DiagnosticSnapshotSessionTests
         { beforeSample?.Invoke(timeUs); return LyricSceneSampler.SampleFrame(snapshot, timeUs); }
     }
 
+    [Theory]
+    [InlineData("style.glow", true)]
+    [InlineData("style.future", false)]
+    public async Task 可选能力在准备与逐帧阶段固定到同一分支(string optional, bool available)
+    {
+        var files = V2PackageTestHelper.Files(source: $$"""
+            using System;
+            using MakoKaraGenerator.Scripting.V2;
+            public sealed class PackEffect : IPureKaraokeEffect
+            {
+                public PreparedEffect Declare(DeclareContext source)
+                {
+                    if (source.HasCapability("{{optional}}") != {{(available ? "true" : "false")}})
+                        throw new InvalidOperationException("wrong branch");
+                    return PreparedEffect.Empty;
+                }
+                public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
+                {
+                    if (!frame.Source.HasCapability("token.affine") || frame.Source.HasCapability("undeclared"))
+                        throw new InvalidOperationException("wrong permissions");
+                }
+            }
+            """);
+        var manifest = V2PackageTestHelper.Manifest(files);
+        manifest["exports"]![0]!["bindingKinds"] = new JsonArray("project");
+        manifest["optionalRequires"] = new JsonArray(new JsonObject
+        {
+            ["capability"] = optional,
+            ["fallback"] = new JsonObject { ["kind"] = "authorBranch", ["outputs"] = new JsonArray("scale") },
+        });
+        var package = EffectPackageDefinition.Read(EffectPackageContents.CreateSupported(V2PackageTestHelper.Bytes(manifest), V2PackageTestHelper.Inputs(files)));
+        var compiled = await CompiledEffectPackage.CompileAsync(package, new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0")));
+        Assert.True(compiled.Succeeded, string.Join('\n', compiled.Artifact.Diagnostics));
+        var factory = new PureFrameSourceFactory([compiled.CreateEffect("scale", new("instance"), new EffectBinding.Project(), 0)], Fingerprint, () => new Geometry());
+        var snapshot = Snapshot(lyrics: true);
+        await using var session = await factory.CreateAsync(snapshot);
+        var frame = await session.PrepareAsync(1000, OutputMode.Opaque, RenderTarget.FromComposition(snapshot.Composition));
+        Assert.Empty(frame.Diagnostics);
+    }
+
     [Fact]
     public async Task 纯帧会话与诊断游标保持安全消费模式切换及释放()
     {

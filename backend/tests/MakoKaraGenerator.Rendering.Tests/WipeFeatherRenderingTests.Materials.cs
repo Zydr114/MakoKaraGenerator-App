@@ -138,7 +138,7 @@ public sealed partial class WipeFeatherRenderingTests
             }
             for (int c = 0; c < 4; c++)
             {
-                double expected = before[offset + c] * (1 - m) + after[offset + c] * m;
+                double expected = SkiaTestReadback.MixPremultiplied(before, after, offset, c, m);
                 Assert.True(Math.Abs(actual[offset + c] - expected) <= tolerance,
                     $"{where}：({x},{y}) 分量 {c} m={m:F3} 期望 {expected:F1}（未唱 {before[offset + c]}，已唱 {after[offset + c]}），实际 {actual[offset + c]}。");
             }

@@ -2,6 +2,8 @@ using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Scripting;
+using MakoKaraGenerator.Scripting.V2;
+using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
@@ -59,9 +61,15 @@ public sealed partial class SkiaRenderPipeline
                 var basic = prepared.BaseAppearances.ContainsKey(token.BaseOnly) ? prepared.GetBaseDrawingStyle(token.BaseOnly) : familyStyle;
                 SceneLeadInUnitSample? unit = line.LeadIn is { } hint && LeadInSyntheticTokenId.TryParse(token.WithRuby.TokenId.Value, out _, out int index)
                     ? hint.Units[index] : null;
-                Add(basic, token.BaseGeometry, unit);
-                foreach (var ruby in token.Ruby) Add(RubyStyle(familyStyle, line, ruby.RubyId), ruby.Geometry);
-                foreach (var cluster in token.Clusters) Add(cluster.Target.RubyId is { } rubyId ? RubyStyle(familyStyle, line, rubyId) : basic, cluster.Geometry, unit);
+                var familyTarget = new TextTarget.Family(token.WithRuby);
+                var baseTarget = new TextTarget.Base(token.BaseOnly);
+                Add(basic, token.BaseGeometry, unit, baseTarget);
+                foreach (var ruby in token.Ruby)
+                    Add(familyStyle, ruby.Geometry, null, familyTarget, RubyScale(familyStyle, line, ruby.RubyId));
+                foreach (var cluster in token.Clusters)
+                    if (cluster.Target.RubyId is { } rubyId)
+                        Add(familyStyle, cluster.Geometry, null, familyTarget, RubyScale(familyStyle, line, rubyId));
+                    else Add(basic, cluster.Geometry, unit, baseTarget);
             }
         }
         else
@@ -71,11 +79,12 @@ public sealed partial class SkiaRenderPipeline
                 && value.Target.CueId.Value == mark.CueId && value.Target.BindingId.Value == mark.Geometry.BindingId);
             var style = prepared.MarkStyles.Any(output => output.Target == final.Target)
                 ? prepared.GetMarkDrawingStyle(final.Target) : mark.Appearance.ToLyricStyle();
-            Add(style, final.Geometry);
+            Add(style, final.Geometry, target: new TextTarget.Mark(final.Target));
         }
         return abandoned ? null : region;
 
-        void Add(LyricStyle style, GeometrySample geometry, SceneLeadInUnitSample? unit = null)
+        void Add(LyricStyle style, GeometrySample geometry, SceneLeadInUnitSample? unit = null,
+            TextTarget? target = null, double scale = 1d)
         {
             if (abandoned) return;
             if (!projectWarp && geometry.Mapping is not null) { abandoned = true; return; }
@@ -83,7 +92,7 @@ public sealed partial class SkiaRenderPipeline
             if (unit is not null)
                 source = UnionRect(source, new(source.Left + unit.OffsetXPx, source.Top + unit.OffsetYPx,
                     source.Right + unit.OffsetXPx, source.Bottom + unit.OffsetYPx));
-            double extent = RegionDecorationExtent(style);
+            double extent = RegionDecorationExtent(prepared, target, style, scale);
             Rect2 decorated = new(source.Left - extent, source.Top - extent, source.Right + extent, source.Bottom + extent);
             var mapped = MappedBounds(geometry, decorated, projection);
             if (!mapped.IsValid) return;
@@ -137,25 +146,26 @@ public sealed partial class SkiaRenderPipeline
     /// 整体轮廓外扩（各层累计描边宽度，斜接按上限）＋阴影（偏移＋3σ）与辉光（扩张＋3σ）中较大者，单位为元素本地逻辑像素；
     /// 两态不同时取较大者。阴影与辉光都以整体轮廓为来源（D-P3-9，P3 设计 §10.6 第 4 条）。
     /// </summary>
-    private static double RegionDecorationExtent(LyricStyle style)
+    private static double RegionDecorationExtent(PreparedRenderFrame prepared, TextTarget? target, LyricStyle style,
+        double scale, bool glowOnly = false)
     {
-        var sung = style.ForState(true);
-        return ReferenceEquals(sung, style) ? StateExtent(style) : Math.Max(StateExtent(style), StateExtent(sung));
+        var scaled = style.ScaleDecorations(scale);
+        return Math.Max(StateExtent(TextState.Unsung), StateExtent(TextState.Sung));
+
+        double StateExtent(TextState state)
+        {
+            var appearance = scaled.Appearance(state == TextState.Sung);
+            double reach = target is null ? 0 : scale * prepared.TransientDecorationExtent(target, state, !glowOnly);
+            if (appearance.Glow is { IsEnabled: true } halo) reach = Math.Max(reach, ValidateGlow(halo));
+            if (!glowOnly && appearance.Shadow is { IsEnabled: true } shade)
+                reach = Math.Max(reach, Math.Max(Math.Abs(shade.OffsetXPx), Math.Abs(shade.OffsetYPx)) + 3d * shade.BlurRadiusPx + shade.SpreadPx);
+            return glowOnly && reach == 0 ? 0 : OutlineExtent(appearance.Strokes) + reach;
+        }
     }
 
-    private static double StateExtent(LyricStyle style)
-    {
-        double outline = OutlineExtent(style.Unsung.Strokes);
-        double shadow = style.Shadow is { IsEnabled: true } shade
-            ? Math.Max(Math.Abs(shade.OffsetXPx), Math.Abs(shade.OffsetYPx)) + 3d * shade.BlurRadiusPx + shade.SpreadPx : 0;
-        double glow = style.Glow is { IsEnabled: true } halo ? halo.SpreadPx + 3d * halo.BlurRadiusPx : 0;
-        return outline + Math.Max(Math.Max(shadow, glow), 0);
-    }
-
-    /// <summary>注音实际绘制所用的样式：所属元素族样式的装饰按该注音的比例缩放（P3 设计 §7.2）；行里找不到该注音时按 1 计。</summary>
-    private static MakoKaraGenerator.Core.Projects.LyricStyle RubyStyle(MakoKaraGenerator.Core.Projects.LyricStyle familyStyle, SceneLineSample line, RubyId rubyId)
-        => familyStyle.ScaleDecorations(line.Frame.Line?.RubyAnnotations.FirstOrDefault(annotation => annotation.Id == rubyId.Value) is { } annotation
-            ? familyStyle.Ruby.ResolveScale(annotation) : 1d);
+    private static double RubyScale(LyricStyle style, SceneLineSample line, RubyId rubyId)
+        => line.Frame.Line?.RubyAnnotations.FirstOrDefault(annotation => annotation.Id == rubyId.Value) is { } annotation
+            ? style.Ruby.ResolveScale(annotation) : 1d;
 
     /// <summary>整体轮廓画到字框之外的像素数：各层累计宽度乘该层拐角系数（斜接按上限）的最大值；不绘制时为 0。</summary>
     private static double OutlineExtent(MakoKaraGenerator.Core.Projects.StrokeLayers strokes)

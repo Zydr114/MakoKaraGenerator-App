@@ -38,10 +38,14 @@ public sealed class MainCanvasImageEffectsEmptyCaptureTests : MainCanvasImageEff
         if (transparent) return pixels;
         for (int i = 0; i < pixels.Length; i += 4)
         {
-            int inverse = 255 - pixels[i + 3];
-            pixels[i] = (byte)(pixels[i] + (60 * inverse + 127) / 255);
-            pixels[i + 1] = (byte)(pixels[i + 1] + (40 * inverse + 127) / 255);
-            pixels[i + 2] = (byte)(pixels[i + 2] + (25 * inverse + 127) / 255);
+            double alpha = pixels[i + 3] / 255d;
+            ReadOnlySpan<byte> background = [60, 40, 25];
+            for (int c = 0; c < 3; c++)
+            {
+                double source = alpha == 0 ? 0 : SkiaTestReadback.Decode(pixels[i + c] / (255 * alpha));
+                double below = SkiaTestReadback.Decode(background[c] / 255d);
+                pixels[i + c] = (byte)Math.Round(255 * SkiaTestReadback.Encode(source * alpha + below * (1 - alpha)));
+            }
             pixels[i + 3] = 255;
         }
         return pixels;

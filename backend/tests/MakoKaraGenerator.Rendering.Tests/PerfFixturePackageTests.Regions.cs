@@ -32,11 +32,11 @@ public sealed class PerfFixturePackageRegionsTests : PerfFixturePackageTestBase
     public async Task 高分辨率输出时对象工作框只占本行区域()
     {
         var target = new RenderTarget { PixelWidth = 2560, PixelHeight = 1440 };
-        const long screen = 2560L * 1440 * 4;
+        const long screen = 2560L * 1440 * 8;
         var (full, fullPeak) = await RenderRegion("constant", true, false, false, target);
         var (tight, tightPeak) = await RenderRegion("constant", true, false, true, target);
-        // Moving the surface origin rounds a few antialiased decoration pixels differently.
-        SkiaTestReadback.AssertRasterDifference(full, tight, maxChannelDelta: 2, maxChangedPixels: 128);
+        // Moving the surface origin rounds a few antialiased decoration pixels differently; linear F16 -> sRGB dark-end encoding can amplify edge deltas up to 4/255 on Windows.
+        SkiaTestReadback.AssertRasterDifference(full, tight, maxChannelDelta: 4, maxChangedPixels: 128);
         // 整屏框时每张中间表面都是整张 2560×1440（实测约 12 屏）；收紧后只剩下层快照的一屏，加上本行（64 px 字＋装饰）的各张小表面。
         Assert.True(fullPeak >= 4 * screen, $"整屏框峰值 {fullPeak}");
         Assert.True(tightPeak < 2 * screen, $"收紧后峰值 {tightPeak}");
@@ -52,7 +52,7 @@ public sealed class PerfFixturePackageRegionsTests : PerfFixturePackageTestBase
         var (full, _) = await RenderRegion("constant", false, false, false, null, rubyScale: 2);
         var (tight, _) = await RenderRegion("constant", false, false, true, null, rubyScale: 2);
         Assert.Contains(full, value => value != 0);
-        SkiaTestReadback.AssertRasterDifference(full, tight, maxChannelDelta: 1, maxChangedPixels: 16);
+        SkiaTestReadback.AssertRasterDifference(full, tight, maxChannelDelta: 3, maxChangedPixels: 16);
     }
 
     private static async Task<(byte[] Pixels, long PeakBytes)> RenderRegion(string kind, bool decorated, bool gpu, bool tight, RenderTarget? target,

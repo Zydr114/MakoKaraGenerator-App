@@ -49,9 +49,9 @@ public sealed class EffectPackageContents
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private EffectPackageContents(string id, string name, string version, EffectPackageProfile profile,
         ImmutableArray<byte> manifest, ImmutableArray<EffectPackageFile> files, string revision,
-        ImmutableArray<string> requires, long lineExitDurationUs, ImmutableArray<EffectEmitterDefinition> emitters)
+        ImmutableArray<string> requires, ImmutableArray<EffectOptionalRequirement> optionalRequires, long lineExitDurationUs, ImmutableArray<EffectEmitterDefinition> emitters)
     { PackageId = id; Name = name; Version = version; Profile = profile; Manifest = manifest; Files = files; Revision = revision;
-        Requires = requires; LineExitDurationUs = lineExitDurationUs; Emitters = emitters; }
+        Requires = requires; OptionalRequires = optionalRequires; LineExitDurationUs = lineExitDurationUs; Emitters = emitters; }
     /// <summary>清单包身份。</summary>
     public string PackageId { get; }
     /// <summary>用户可读名称。</summary>
@@ -68,6 +68,8 @@ public sealed class EffectPackageContents
     public string Revision { get; }
     /// <summary>包级必须能力；v1 没有此声明。</summary>
     public ImmutableArray<string> Requires { get; }
+    /// <summary>SDK 2.1 起显式声明的可选能力与同包控制器回退输出。</summary>
+    public ImmutableArray<EffectOptionalRequirement> OptionalRequires { get; }
     /// <summary>固定逐行退场寿命；v1 为零。</summary>
     public long LineExitDurationUs { get; }
     /// <summary>已验证的固定发射器声明；能力在执行器开通前明确拒绝。</summary>
@@ -109,7 +111,7 @@ public sealed class EffectPackageContents
         }
         Keys(root, "manifest.json",
             ["packageVersion", "packageId", "name", "version", "sdkVersion", "shaderProfile", "requires", "lineExit", "emitters", "files", "parameters", "exports"],
-            ["mediaQueries"]);
+            ["mediaQueries", "optionalRequires"]);
         if (root.GetProperty("packageVersion").ValueKind != JsonValueKind.Number
             || !root.GetProperty("packageVersion").TryGetInt32(out int packageVersion))
             throw Error("PackageProfileMismatch", "manifest.json", "包版本、SDK 或 shader profile 与明确支持值不一致。");
@@ -117,7 +119,10 @@ public sealed class EffectPackageContents
         if (!EffectPackageProfiles.Compatible(actual, expected))
             throw Error("PackageProfileMismatch", "manifest.json", "包版本、SDK 或 shader profile 与明确支持值不一致。");
         ImmutableArray<string> requires = EffectPackageJson.Strings(root.GetProperty("requires"), "manifest.json.requires");
-        foreach (string capability in requires) EffectPackageProfiles.RequireKnownCapability(capability, "manifest.json.requires");
+        foreach (string capability in requires)
+            if (!EffectPackageProfiles.CapabilitiesFor(actual).Contains(capability))
+                throw Error("PackageCapabilityUnsupported", "manifest.json.requires", "声明的 SDK 次版本不支持必须能力：" + capability);
+        var optionalRequires = EffectOptionalRequirement.Read(root, actual, requires, cancellationToken);
         var exit = root.GetProperty("lineExit"); Keys(exit, "manifest.json.lineExit", ["durationUs"]);
         if (exit.GetProperty("durationUs").ValueKind != JsonValueKind.Number
             || !exit.GetProperty("durationUs").TryGetInt64(out long lineExitDurationUs) || lineExitDurationUs is < 0 or > 3_000_000)
@@ -175,7 +180,7 @@ public sealed class EffectPackageContents
         }
         cancellationToken.ThrowIfCancellationRequested();
         var result = new EffectPackageContents(id, name, version, actual, normalized, [.. verified], "sha256:" + Convert.ToHexStringLower(digest.GetHashAndReset()),
-            requires, lineExitDurationUs, emitters);
+            requires, optionalRequires, lineExitDurationUs, emitters);
         // 描述解析只读取本固定闭包，不递归构造包；known pending 不代表执行能力获准。
         _ = EffectPackageSvgResources.Read(result, cancellationToken);
         return result;

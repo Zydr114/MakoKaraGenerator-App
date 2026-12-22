@@ -191,6 +191,13 @@ public sealed class PreparedStyleFrameTests
         await using var composed = await (await Factory(["red", "reset", "half", "half"])).CreateAsync(snapshot);
         var alpha = await composed.PrepareAsync(2_000_000, Fx.OutputMode.Transparent, target);
         Assert.Equal(.25, Assert.Single(alpha.TokenStyles).Update.OpacityFactor);
+        var conflict = Assert.Single(alpha.ConflictDiagnostics);
+        Assert.Equal("PropertyOverride", conflict.Code);
+        Assert.Equal(Fx.V2.TextState.Sung, conflict.State);
+        Assert.Equal(("style-0", "style-1"), (conflict.Previous.InstanceId.Value, conflict.Effective.InstanceId.Value));
+        Assert.Equal(1, conflict.Effective.Weight);
+        Assert.Equal(StaticStyleProjection.View(snapshot.LyricStyle).Sung.Fill,
+            Assert.IsType<Fx.V2.TextWrite.Fill>(conflict.Effective.Write).Material);
         using var alphaActual = renderer.Render(RenderRequest.At(snapshot, alpha.TimeUs) with { PreparedFrame = alpha, TransparentBackground = true });
         using var alphaExpected = renderer.Render(RenderRequest.At(snapshot with { EffectInputsFingerprint = null,
             StyleOverride = (snapshot.StyleOverride ?? LyricStyleOverride.Empty) with { Opacity = snapshot.LyricStyle.Opacity * .25f } }, alpha.TimeUs) with { TransparentBackground = true });

@@ -1,5 +1,6 @@
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Scripting;
+using SkiaSharp;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
@@ -69,9 +70,11 @@ public sealed partial class CompiledImageGraph
                 .DistinctBy(surface => surface.Image.Handle).ToArray();
             using var borrowed = resources.BorrowInputs(inputs);
             int count = inputs.Length + (result.Coverage is null ? 1 : 2);
-            long bytes = checked(inputs.Sum(Bytes) + SizeBytes(bounds, result.Context) * (result.Coverage is null ? 1 : 2));
+            long newBytes = result.Coverage is null ? SizeBytes(bounds, result.Context)
+                : checked(SizeBytes(bounds, result.Context) + SizeBytes(bounds, result.Context, ShaderSurfaceKind.Coverage));
+            long bytes = checked(inputs.Sum(Bytes) + newBytes);
             CheckBudget(count, bytes); resources.CheckAdditional(result.Coverage is null ? 1 : 2,
-                checked(SizeBytes(bounds, result.Context) * (result.Coverage is null ? 1 : 2)), "MaterialCoveragePeak");
+                newBytes, "MaterialCoveragePeak");
             SkiaGraphSurface? color = null, finalCoverage = null;
             try
             {
@@ -112,13 +115,14 @@ public sealed partial class CompiledImageGraph
     private void ValidateInsideRegion(SkiaGraphSurface surface, SkiaGraphSurface region, string field, CancellationToken cancellationToken)
     {
         using var performance = PerformanceTelemetry.Measure(PerformancePhase.Validation);
-        using var pixels = ReadImagePixels(surface, field);
-        using var mask = ReadImagePixels(region, "material.region");
+        using var pixels = GraphPixelValidation.ReadImagePixels(surface, _device, Plan.Definition.Id, field);
+        using var mask = GraphPixelValidation.ReadImagePixels(region, _device, Plan.Definition.Id, "material.region");
         var d = surface.Descriptor; var r = region.Descriptor;
         double offsetX = (d.Bounds.Left - r.Bounds.Left) * r.DensityX, offsetY = (d.Bounds.Top - r.Bounds.Top) * r.DensityY;
         if (!double.IsFinite(offsetX) || !double.IsFinite(offsetY) || Math.Abs(offsetX - Math.Round(offsetX)) > 1e-6 || Math.Abs(offsetY - Math.Round(offsetY)) > 1e-6)
             throw Error("MaterialRegionGeometryMismatch", field, "区域与输出须共享像素网格，不能重新采样来掩盖越界。");
-        int pixelRowBytes = checked(surface.Image.Width * 4), maskRowBytes = checked(region.Image.Width * 4);
+        int pixelBpp = surface.Image.Info.BytesPerPixel, maskBpp = region.Image.Info.BytesPerPixel;
+        int pixelRowBytes = checked(surface.Image.Width * pixelBpp), maskRowBytes = checked(region.Image.Width * maskBpp);
         ReadOnlySpan<byte> pixelBytes = pixels.Buffer.AsSpan(0, checked(pixelRowBytes * surface.Image.Height));
         ReadOnlySpan<byte> maskBytes = mask.Buffer.AsSpan(0, checked(maskRowBytes * region.Image.Height));
         for (int y = 0; y < surface.Image.Height; y++)
@@ -128,12 +132,17 @@ public sealed partial class CompiledImageGraph
             for (int x = 0; x < surface.Image.Width; x++)
             {
                 double mx = x + Math.Round(offsetX);
-                int allowed = mx >= 0 && mx < region.Image.Width && my >= 0 && my < region.Image.Height
-                    ? maskBytes[checked((int)my * maskRowBytes + (int)mx * 4 + 3)] : 0;
-                int alpha = pixelBytes[y * pixelRowBytes + x * 4 + 3];
-                if (alpha > (allowed == 0 ? 0 : allowed + 1))
+                float allowed = mx >= 0 && mx < region.Image.Width && my >= 0 && my < region.Image.Height
+                    ? Alpha(maskBytes, checked((int)my * maskRowBytes + (int)mx * maskBpp), region.Image.ColorType) : 0;
+                float alpha = Alpha(pixelBytes, y * pixelRowBytes + x * pixelBpp, surface.Image.ColorType);
+                if (alpha > (allowed == 0 ? 0 : allowed + 1f / 255f))
                     throw Error("MaterialOutputOutsideRegion", field, "已覆盖材质超出实际绑定区域；请修正覆盖声明或图输出，不能二次乘蒙版。");
             }
         }
+
+        static float Alpha(ReadOnlySpan<byte> bytes, int offset, SKColorType colorType)
+            => colorType == SKColorType.RgbaF16
+                ? GraphPixelValidation.HalfValue(bytes, offset + 6)
+                : bytes[offset + 3] / 255f;
     }
 }

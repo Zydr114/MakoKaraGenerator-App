@@ -26,6 +26,39 @@ public sealed class V2GraphOutputContractTests
         => new(Resources.GetGraph(graph), ParameterValues.Empty, uniform is null ? GraphUniformValues.Empty : new([new(("shader", "amount"), uniform)]), GraphTransformValues.Empty);
 
     [Fact]
+    public void 追加图按句柄定位并与旧绑定槽分离()
+    {
+        var frame = Frame();
+        TextTarget target = frame.Geometry[0].WithRuby;
+        var output = new TextOutput(frame, ["image.graph", "image.graph.weight"]);
+        output.BindGraph(target, Value("last"));
+        var first = output.AppendGraph(target, Value(), .5);
+        var second = output.AppendGraph(target, Value().Graph);
+        output.SetGraphWeight(first, 0);
+        output.SetGraphWeight(second, .75);
+        output.SetGraphWeight(target, Value("last").Graph, .25);
+        var writes = output.Complete().Writes.OfType<TextWrite.GraphBinding>().ToArray();
+        Assert.Equal([0, 1, 2, 1, 2, 0], writes.Select(write => write.Stage));
+        Assert.Equal([1, .5, 1, 0, .75, .25], writes.Select(write => write.Weight));
+        var next = new TextOutput(frame, ["image.graph", "image.graph.weight"]);
+        Assert.Equal("InvalidGraphBindingHandle", Assert.Throws<EffectOutputException>(() => next.SetGraphWeight(first, 1)).Code);
+        Assert.Throws<EffectOutputException>(() => next.Complete());
+    }
+
+    [Theory]
+    [InlineData(-.1)] [InlineData(1.1)] [InlineData(double.NaN)]
+    public void 权重越界或未授权的零权重仍拒绝整个事务(double weight)
+    {
+        var frame = Frame();
+        var target = frame.Geometry[0].WithRuby;
+        var output = new TextOutput(frame, ["image.graph", "image.graph.weight"]);
+        Assert.Equal("InvalidGraphWeight", Assert.Throws<EffectOutputException>(() => output.AppendGraph(target, Value(), weight)).Code);
+        Assert.Throws<EffectOutputException>(() => output.Complete());
+        var legacy = new TextOutput(frame, ["image.graph"]);
+        Assert.Equal("UndeclaredCapability", Assert.Throws<EffectOutputException>(() => legacy.AppendGraph(target, Value(), 0)).Code);
+    }
+
+    [Fact]
     public void 写入保留完整序列且未知最终shader节点留宿主身份阶段校验()
     {
         var frame = Frame(); var target = frame.Geometry[0].WithRuby;

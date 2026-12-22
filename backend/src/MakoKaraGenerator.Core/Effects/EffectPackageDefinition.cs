@@ -93,9 +93,11 @@ public sealed class EffectControllerDefinition : EffectExportDefinition
 {
     internal EffectControllerDefinition(string id, string name, string entry, ImmutableArray<string> parameters,
         ImmutableArray<string> bindings, ImmutableArray<EffectOutputDefinition> outputs, ImmutableArray<EffectOutputDefinition> ordered,
-        ImmutableArray<EffectMediaQueryReference> mediaQueries)
+        ImmutableArray<EffectMediaQueryReference> mediaQueries, ImmutableArray<string> capabilities)
         : base(id, name, parameters, outputs, ordered, mediaQueries)
-    { EntryType = entry; BindingKinds = bindings; }
+    { EntryType = entry; BindingKinds = bindings; Capabilities = capabilities; }
+    /// <summary>该控制器本次实际可用的包级必需能力和已接通的可选能力。</summary>
+    public ImmutableArray<string> Capabilities { get; }
     /// <summary>完整作者类型名；实际类型检查属于 DLL 加载层。</summary>
     public string EntryType { get; }
     /// <summary>允许的六类源／场景绑定。</summary>
@@ -124,6 +126,8 @@ public sealed partial class EffectPackageDefinition
     public EffectPackageContents Contents { get; }
     /// <summary>包级必须能力，已在固定闭包时完成宿主准入。</summary>
     public ImmutableArray<string> Requires => Contents.Requires;
+    /// <summary>已静态校验回退分支的可选能力。</summary>
+    public ImmutableArray<EffectOptionalRequirement> OptionalRequires => Contents.OptionalRequires;
     /// <summary>声明的逐行退场寿命，单位微秒。</summary>
     public long LineExitDurationUs => Contents.LineExitDurationUs;
     /// <summary>固定发射器元数据，不含作者可变状态。</summary>

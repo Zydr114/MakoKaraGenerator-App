@@ -127,10 +127,10 @@ public sealed class GraphTransformOverrideTests
     [Fact]
     public void 输出像素预算使用覆盖框取消不发布部分结果并保留输入()
     {
-        using var source = new Source(); using var graph = Graph(budget: GraphExecutionBudget.Default with { MaximumBytes = 1600 });
+        using var source = new Source(); using var graph = Graph(budget: GraphExecutionBudget.Default with { MaximumBytes = 2048 });
         using var budget = new ImageSurfaceBudgetSession(); using var resources = budget.BeginFrame();
         using (var small = graph.Execute(Frame(transforms: Move(bounds: new(0, 0, 8, 16))), source.Inputs(), resources))
-        { Assert.Equal(8, small.Output.Image.Width); Assert.Equal(1536, small.PeakBytes); }
+        { Assert.Equal(8, small.Output.Image.Width); Assert.Equal(2048, small.PeakBytes); }
         Assert.Equal(0, budget.Usage.ActiveSurfaces);
         Assert.Equal("GraphSurfaceBudgetExceeded", Assert.Throws<ImageGraphException>(() => graph.Execute(Frame(transforms: Move()), source.Inputs(), resources)).Code);
         using var cancel = new CancellationTokenSource(); cancel.Cancel();

@@ -2,6 +2,7 @@ using MakoKaraGenerator.Core.Projects;
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Scripting;
+using MakoKaraGenerator.Scripting.V2;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
@@ -54,8 +55,10 @@ public sealed partial class SkiaRenderPipeline
     /// <param name="Material">材质绑定；仅 <see cref="ObjectPartKind.Material" /> 有值。</param>
     /// <param name="MaterialProgram">材质程序；仅 <see cref="ObjectPartKind.Material" /> 有值。</param>
     /// <param name="Range">捕获的描边层（首尾均含），空值按完整部件绘制。</param>
+    /// <param name="GlowExclusions">仅需由元素图单独处理的辉光，材质和不含辉光的捕获保留整行光源。</param>
     internal sealed record ObjectPartStep(ImageEffectTarget Member, SceneColorPart Part, int Order, ObjectPartKind Kind, bool? Sung,
-        bool SlotHasMaterial, ObjectMaterialBinding? Material = null, SceneMaterialProgram? MaterialProgram = null, StrokeRange? Range = null);
+        bool SlotHasMaterial, ObjectMaterialBinding? Material = null, SceneMaterialProgram? MaterialProgram = null, StrokeRange? Range = null,
+        HashSet<string>? GlowExclusions = null);
 
     /// <summary>一次图执行：绑定、程序与本次执行的目标框（第 12 条）。</summary>
     internal sealed record ObjectGraphStep(PreparedImageEffectBinding Binding, SceneImageGraphProgram Program, GraphRect TargetBounds);
@@ -222,10 +225,41 @@ public sealed partial class SkiaRenderPipeline
     }
 
     /// <summary>列出部件层：每个成员按色彩部件顺序，有材质绑定的槽执行材质，其余原样捕获。</summary>
-    private static ObjectRenderPlan PlanObjectParts(RenderRequest request, ObjectRenderPlan plan, ObjectOwnerCell owner)
+    private ObjectRenderPlan PlanObjectParts(RenderRequest request, ObjectRenderPlan plan, ObjectOwnerCell owner)
     {
         var prepared = request.PreparedFrame!;
         var parts = ImmutableArray.CreateBuilder<ObjectPartStep>();
+        HashSet<string> baseGlow = new(StringComparer.Ordinal), rubyGlow = new(StringComparer.Ordinal);
+        if (plan.HasGlow)
+        {
+            var composition = request.Project.Composition;
+            var output = request.ResolveTarget();
+            double scaleX = output.ScaleXOf(composition), scaleY = output.ScaleYOf(composition);
+            foreach (var step in plan.Graphs)
+            {
+                if (step.Binding.Binding.Target is not ImageEffectTarget.Token token) continue;
+                owner.Value = new(step.Binding);
+                ImageGraphBindings.ValidateParameters(step.Program.Graph.Plan, step.Binding.Binding.Parameters);
+                var context = new ImageGraphFrameContext(request.TimeUs, composition.CanvasWidth, composition.CanvasHeight,
+                    step.TargetBounds, scaleX, scaleY, step.Binding.Binding.Parameters, request.TransparentBackground);
+                var declarations = step.Program.Graph.ActiveInputs(context, () => _backgroundFrames.BackgroundMediaAvailable(request));
+                string id = token.Target.TokenId.Value;
+                bool hasTarget = false;
+                foreach (var input in declarations)
+                {
+                    var source = SelectedInputSource(input, step.Binding.Binding.Parameters);
+                    if (!SceneCaptureChannels.IsSupported(source)) continue;
+                    hasTarget = true;
+                    if (source != GraphInputSource.TargetColor) continue;
+                    var recipe = step.Program.GetInputRecipe(input.Id);
+                    if (!recipe.IncludeGlow) continue;
+                    baseGlow.Add(id);
+                    if (recipe.IncludeRuby) rubyGlow.Add(id);
+                }
+                // 没有目标输入的图会替换绑定目标的全部部件。
+                if (!hasTarget) { baseGlow.Add(id); rubyGlow.Add(id); }
+            }
+        }
         AddParts(plan.Target, 0);
         for (int i = 0; i < plan.TokenTargets.Length; i++) AddParts(plan.TokenTargets[i], i + 1);
         return plan with { Parts = parts.ToImmutable() };
@@ -235,8 +269,15 @@ public sealed partial class SkiaRenderPipeline
             for (int partOrder = 0; partOrder < ColorPartOrder.Length; partOrder++)
             {
                 var part = ColorPartOrder[partOrder];
-                if (!plan.HasGlow && part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow) continue;
                 if (member is ImageEffectTarget.Mark && CapturePaint.IsRuby(part)) continue;
+                if (part is SceneColorPart.BaseGlow or SceneColorPart.RubyGlow)
+                {
+                    var excluded = part == SceneColorPart.BaseGlow ? baseGlow : rubyGlow;
+                    if (!plan.HasGlow || member is ImageEffectTarget.Token family && !excluded.Contains(family.Target.TokenId.Value)) continue;
+                    parts.Add(new(member, part, partOrder * (plan.TokenTargets.Length + 1) + memberOrder, ObjectPartKind.Original,
+                        null, false, GlowExclusions: member == plan.Target ? excluded : null));
+                    continue;
+                }
                 // An explicit Base appearance shadows the parent's slot even when it is Solid/Gradient/null.
                 var captureTarget = member is ImageEffectTarget.Token token && !CapturePaint.IsRuby(part)
                     && prepared.BaseAppearances.ContainsKey(new(token.Target.TokenId, token.Target.BindingId))
@@ -309,14 +350,23 @@ public sealed partial class SkiaRenderPipeline
     /// </summary>
     private static ObjectRenderPlan MarkKnownEmptyParts(RenderRequest request, ObjectRenderPlan plan)
     {
+        var line = plan.Item.Line?.Frame.Line;
         // 同一成员的样式只枚举一次；两侧只在这个小集合上分别判定，不按部件重新扫描整行。
         var members = plan.Parts.Select(step => step.Member).Distinct().ToDictionary(member => member, member =>
         {
             var styles = ObjectPartStyles(request, plan.Item, member, plan.ExcludedTokens);
-            var line = plan.Item.Line?.Frame.Line;
             bool ruby = line is not null && !line.RubyAnnotations.Any(annotation => member is ImageEffectTarget.Token token
                 ? annotation.BaseTokenId == token.Target.TokenId.Value : !plan.ExcludedTokens.Contains(annotation.BaseTokenId));
-            return MemberKnownEmptyParts(styles, ruby);
+            var known = MemberKnownEmptyParts(styles, ruby);
+            if (request.PreparedFrame is { } prepared)
+            {
+                bool HasShadow(TextState state) => prepared.TransientShadows.Any(item => item.Write.State == state
+                    && item.Write.Weight > 0 && item.Spec.IsEnabled && BelongsToMember(item.Write.Target, member, plan.ExcludedTokens));
+                known = (known.Both with { Shadow = !HasShadow(TextState.Unsung) && !HasShadow(TextState.Sung) && known.Both.Shadow },
+                    known.Unsung with { Shadow = !HasShadow(TextState.Unsung) && known.Unsung.Shadow },
+                    known.Sung with { Shadow = !HasShadow(TextState.Sung) && known.Sung.Shadow });
+            }
+            return known;
         });
         // 整行文字完全由独立成员接管时，原样成员已没有基础字；保留不能独立分区时原捕获的明确错误。
         var geometry = request.PreparedFrame!.FinalGeometry;
@@ -330,6 +380,14 @@ public sealed partial class SkiaRenderPipeline
                 .SetEquals(source.Tokens.Select(token => token.Id));
         return plan with { Parts = [.. plan.Parts.Select(step =>
         {
+            // 辉光按 GlowExclusions 独立判空：注音辉光看未被拆走的注音，基础辉光仅在整行基础字全被辉光接管时为空。
+            if (step.GlowExclusions is { } excluded)
+            {
+                bool glowEmpty = step.Part == SceneColorPart.RubyGlow
+                    ? line is not null && !line.RubyAnnotations.Any(annotation => !excluded.Contains(annotation.BaseTokenId))
+                    : noOriginalBase && excluded.Count == plan.ExcludedTokens.Count;
+                return glowEmpty ? step with { Kind = ObjectPartKind.KnownEmpty, Material = null, MaterialProgram = null } : step;
+            }
             var member = members[step.Member];
             var known = step.Sung switch { false => member.Unsung, true => member.Sung, null => member.Both };
             bool empty = known.Contains(step.Part, step.SlotHasMaterial)
@@ -337,4 +395,14 @@ public sealed partial class SkiaRenderPipeline
             return empty ? step with { Kind = ObjectPartKind.KnownEmpty, Material = null, MaterialProgram = null } : step;
         })] };
     }
+
+    private static bool BelongsToMember(TextTarget target, ImageEffectTarget member, HashSet<string> excluded) => (target, member) switch
+    {
+        (TextTarget.Family family, ImageEffectTarget.Token token) => family.Value == token.Target,
+        (TextTarget.Base basic, ImageEffectTarget.Token token) => basic.Value == new BaseTokenTarget(token.Target.TokenId, token.Target.BindingId),
+        (TextTarget.Family family, ImageEffectTarget.Line line) => family.Value.BindingId == line.Target.BindingId && !excluded.Contains(family.Value.TokenId.Value),
+        (TextTarget.Base basic, ImageEffectTarget.Line line) => basic.Value.BindingId == line.Target.BindingId && !excluded.Contains(basic.Value.TokenId.Value),
+        (TextTarget.Mark mark, ImageEffectTarget.Mark expected) => mark.Value == expected.Target,
+        _ => false,
+    };
 }

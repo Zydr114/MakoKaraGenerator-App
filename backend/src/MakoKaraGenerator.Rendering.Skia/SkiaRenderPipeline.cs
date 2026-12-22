@@ -61,12 +61,13 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     private readonly ISkiaRenderDevice _device;
     private readonly SkiaRenderDeviceLifetime? _deviceLifetime;
     private readonly Lazy<SceneOpacityProgram> _isolationResources = new(static () => new());
+    private readonly Lazy<SceneGlowPartitionProgram> _glowPartitionProgram = new(static () => new());
     private readonly SceneCompositionProgram _compositionProgram;
     // 关闭时（正式预览／导出）图、材质与空原始部件判定都不为检查同步提交或读回中间产物。
     private readonly bool _graphPixelChecks;
     private readonly SkiaBackgroundFrameController _backgroundFrames;
     private SKSurface? _reusableOutputSurface;
-    private (int Width, int Height, bool HasSrgb) _outputSurfaceKey;
+    private (int Width, int Height) _outputSurfaceKey;
     private bool _disposed;
 
     /// <summary>创建一个渲染管线。</summary>
@@ -116,7 +117,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             _backgroundResolver = initializedResolver = backgroundResolver ?? new BackgroundFrameSourceResolver();
             _backgroundFrames = new(_backgroundResolver, _device is CpuSkiaRenderDevice);
             _surfaceBudget = initializedBudget = surfaceBudget ?? new();
-            _overlays = new(_device, _geometry.LayoutEngine, imageEffects, svgEffects, _surfaceBudget.Limits);
+            _overlays = new(_device, imageEffects, svgEffects, _surfaceBudget.Limits);
             _compositionProgram = new(_device, _surfaceBudget.Limits, _deviceLifetime, pixelChecks: graphPixelChecks);
         }
         catch
@@ -168,24 +169,29 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         lock (_device.SynchronizationRoot)
         {
             ValidateRenderPreconditions(request, out Composition composition, out RenderTarget target);
-            var srgb = NeedsSrgbColorSpace(request.PreparedFrame) ? SkiaColorSpaces.Srgb : null;
             SKColorType colorType = PreviewTransportSelector.ToSkColorType(port.PoolInfo.PixelFormat);
-            SKImageInfo info = new(target.PixelWidth, target.PixelHeight, colorType, SKAlphaType.Premul, srgb);
+            SKImageInfo info = new(target.PixelWidth, target.PixelHeight, colorType, SKAlphaType.Premul, SkiaColorSpaces.Srgb);
             using var backgroundScope = _backgroundFrames.BeginBackgroundFrameScope(request);
             using IPreviewFrameTarget frameTarget = port.BeginFrame(_device, info, target);
-            DrawDiagnostics diagnostics = DrawSceneToSurface(frameTarget.Surface, request, composition, target, null);
-            long beforeCommit = System.Diagnostics.Stopwatch.GetTimestamp();
-            PreviewFrameLease lease = frameTarget.Commit();
-            long afterCommit = System.Diagnostics.Stopwatch.GetTimestamp();
-            var timings = new PreviewFrameTimings(
-                ElapsedMicroseconds(startTimestamp, beforeCommit),
-                ElapsedMicroseconds(beforeCommit, afterCommit));
-            return new PreviewRenderFrame(target, request.TimeUs, lease, timings)
+            using (var linear = _device.CreateSurface(SkiaColorSpaces.LinearColor(target.PixelWidth, target.PixelHeight)))
             {
-                MaterialDiagnostics = diagnostics.Materials,
-                ImageEffectDiagnostics = diagnostics.Images,
-                DiagnosticSnapshot = diagnostics.Scene,
-            };
+                DrawDiagnostics diagnostics = DrawSceneToSurface(linear, request, composition, target, null);
+                using var image = linear.Snapshot() ?? throw new InvalidOperationException("无法固定线性预览帧。");
+                using var copy = new SKPaint { BlendMode = SKBlendMode.Src, IsAntialias = false };
+                frameTarget.Surface.Canvas.DrawImage(image, 0, 0, copy);
+                long beforeCommit = System.Diagnostics.Stopwatch.GetTimestamp();
+                PreviewFrameLease lease = frameTarget.Commit();
+                long afterCommit = System.Diagnostics.Stopwatch.GetTimestamp();
+                var timings = new PreviewFrameTimings(
+                    ElapsedMicroseconds(startTimestamp, beforeCommit),
+                    ElapsedMicroseconds(beforeCommit, afterCommit));
+                return new PreviewRenderFrame(target, request.TimeUs, lease, timings)
+                {
+                    MaterialDiagnostics = diagnostics.Materials,
+                    ImageEffectDiagnostics = diagnostics.Images,
+                    DiagnosticSnapshot = diagnostics.Scene,
+                };
+            }
         }
     }
 
@@ -235,15 +241,6 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         }
     }
 
-    private static bool NeedsSrgbColorSpace(PreparedRenderFrame? frame)
-    {
-        if (frame is null) return false;
-        if (!frame.Materials.IsEmpty || !frame.BaseMaterials.IsEmpty || !frame.ImageEffects.IsEmpty || !frame.GroupOpacities.IsEmpty) return true;
-        foreach (var batch in frame.OverlayBatches)
-            if (batch.ItemCount > 0 && batch is SpriteBatch or PathBatch or AtlasSpriteBatch) return true;
-        return false;
-    }
-
     private DrawDiagnostics DrawSceneToSurface(SKSurface surface, RenderRequest request, Composition composition, RenderTarget target, SceneFrame? measuredScene)
     {
         ImmutableArray<RenderImageEffectDiagnostic> imageDiagnostics = [];
@@ -280,12 +277,9 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         var svgWork = _overlays.BeginSvgWork();
         using var backdropFrame = CaptureSceneBackdrop(surface, request, frameResources, svgWork);
         _overlays.DrawOverlays(canvas, request, Scripting.OverlayLayer.BehindText, frameResources, svgWork);
-        if (request.PreparedFrame is { } preparedScene && (!preparedScene.Materials.IsEmpty || !preparedScene.BaseMaterials.IsEmpty || !preparedScene.ImageEffects.IsEmpty || !preparedScene.GroupOpacities.IsEmpty))
-        {
-            imageDiagnostics = DrawImageEffectScene(surface, request, frameResources, backdropFrame, out var drawingDiagnostics, out materialDiagnostics);
-            sceneDiagnostics = sceneDiagnostics.Append(drawingDiagnostics);
-        }
-        else DrawLyrics(canvas, request, composition, measuredScene, frameResources);
+        var plan = BuildRenderFramePlan(request, measuredScene);
+        imageDiagnostics = ExecuteFramePlan(plan, surface, request, frameResources, backdropFrame, out var drawingDiagnostics, out materialDiagnostics);
+        sceneDiagnostics = sceneDiagnostics.Append(drawingDiagnostics);
         _overlays.DrawOverlays(canvas, request, Scripting.OverlayLayer.AboveText, frameResources, svgWork);
 
 
@@ -296,10 +290,10 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         Func<SKSurface, SKImageInfo, RenderTarget, DrawDiagnostics, T> output)
     {
         ValidateRenderPreconditions(request, out Composition composition, out RenderTarget target);
-        var srgb = NeedsSrgbColorSpace(request.PreparedFrame) ? SkiaColorSpaces.Srgb : null;
-        SKImageInfo info = new(target.PixelWidth, target.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul, srgb);
+        SKImageInfo outputInfo = new(target.PixelWidth, target.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul, SkiaColorSpaces.Srgb);
+        SKImageInfo info = SkiaColorSpaces.LinearColor(target.PixelWidth, target.PixelHeight);
         using var backgroundScope = _backgroundFrames.BeginBackgroundFrameScope(request);
-        var key = (target.PixelWidth, target.PixelHeight, srgb is not null);
+        var key = (target.PixelWidth, target.PixelHeight);
         if (_outputSurfaceKey != key)
             ReleaseOutputSurface();
 
@@ -309,7 +303,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         try
         {
             DrawDiagnostics diagnostics = DrawSceneToSurface(surface, request, composition, target, measuredScene);
-            T result = output(surface, info, target, diagnostics);
+            T result = output(surface, outputInfo, target, diagnostics);
             ReleaseOutputSurface();
             _outputSurfaceKey = key;
             _reusableOutputSurface = surface;
@@ -370,6 +364,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             _alphaReadback.Dispose,
             _compositionProgram.Dispose,
             () => { if (_isolationResources.IsValueCreated) _isolationResources.Value.Dispose(); },
+            () => { if (_glowPartitionProgram.IsValueCreated) _glowPartitionProgram.Value.Dispose(); },
             _overlays.Dispose,
             () => { if (_ownsSurfaceBudget) _surfaceBudget.Dispose(); },
             _backgroundFrames.Dispose,
@@ -379,35 +374,6 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         if (error is not null)
         {
             ExceptionDispatchInfo.Capture(error).Throw();
-        }
-    }
-
-    /// <summary>
-    /// 画一帧的歌词层。
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// 样式按"基线 → 行覆盖"解析后用于整行（字体、字号、纵向位置、未唱/已唱颜色）；
-    /// 元素级覆盖只会让<b>有可绘制覆盖</b>的那些元素多画几遍。
-    /// 预设不在这里参与：工程里存的就是预设落地后的样式本身（见 <see cref="ProjectSnapshot" />）。
-    /// </para>
-    /// <para>
-    /// 绘制顺序不能反：
-    /// <list type="number">
-    ///   <item>整行按未唱色打底，确立稳定布局；</item>
-    ///   <item>有颜色覆盖的元素各自重画自己的未唱色；</item>
-    ///   <item>当前元素按自己的逐字进度在未唱色与已唱色之间自然过渡；</item>
-    ///   <item>裁切到已唱宽度画已唱色；</item>
-    ///   <item>已唱区域里，有颜色覆盖的元素再补一遍它们自己的已唱色。</item>
-    /// </list>
-    /// </para>
-    /// </remarks>
-    private void DrawLyrics(SKCanvas canvas, RenderRequest request, Composition composition, SceneFrame? measuredScene = null, ImageSurfaceBudgetFrame? resources = null)
-    {
-        var frame = measuredScene ?? request.PreparedFrame?.HierarchyScene ?? _geometry.GetSceneFrame(request.Project, request.TimeUs, request.LayoutLineId);
-        foreach (var item in DrawItems(frame))
-        {
-            if (item.Line is { } line) DrawSceneLine(canvas, request, composition, line, resources: resources);
         }
     }
 
@@ -483,7 +449,6 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     {
         ShapedLine shaped = layout.Shaped;
         ImmutableArray<RubyLayout> ruby = capture?.Recipe.IncludeRuby == false ? [] : layout.Ruby;
-        var span = SharedGradientSpan(scene);
         LineRenderGeometry geometry = scene.Geometry!;
         float originX = (float)geometry.OriginX;
         float baselineY = (float)geometry.BaselineY;
@@ -497,51 +462,8 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         bool antialias = request.Quality != RenderQuality.Draft;
 
         var families = GetLineFamilies(request.PreparedFrame, scene.BindingId);
-        if (capture?.TokenId is not null || capture?.ExcludedTokens is { Count: > 0 } || families?.Transforms is not null || families?.Styles is not null
-            || families?.Warps is not null || HasTextPartitions(request.PreparedFrame, scene.BindingId!)
-            || sample.TokensMatchLineText && line.Tokens.Any(static token => TokenStyleSupport.HasDrawableOverride(token.StyleOverride)))
-        {
-            DrawChangedFamilies(canvas, request, request.PreparedFrame, scene, shaped, options, ruby,
-                lineStyle, composition, originX, baselineY, antialias, families?.Transforms, families?.Styles, capture, families?.Warps, resources ?? capture?.Budget);
-            canvas.Restore();
-            return;
-        }
-
-        DrawLeadIn(canvas, request, scene, capture);
-        _overlays.DrawLineGlow(canvas, shaped, options, originX, baselineY, lineStyle, antialias, capture: capture);
-
-        // 每个区域只绘制一次最终样式。已唱区域由每个有时间的元素各自贡献，
-        // 因此夹在两个已定时元素之间的未定时元素不会被连续填充误染成已唱色。
-        // 羽化时过渡带内两态交叉淡化，元素各按自己的羽化比例（P3 设计 §10.1）。
-        SKRect bounds = canvas.LocalClipBounds;
-        using WipePartition wipe = BuildWipe(sample, shaped, originX, bounds, WipeEdges(lineStyle, capture),
-            token => FeatherRatio(lineStyle, line, token), options.FontSizePx);
-        _wipe.DrawWiped(canvas, wipe, () => WipeStatesDiffer(lineStyle, capture)
-            || line.Tokens.Any(token => token.StyleOverride is { } overlay && WipeStatesDiffer(ResolveElementStyle(lineStyle, overlay), capture)),
-            capture, DrawStylePass);
-
-        void DrawStylePass(bool sung)
-        {
-            _overlays.DrawLineGlow(canvas, shaped, options, originX, baselineY, lineStyle, antialias, capture: capture, state: sung);
-
-            canvas.Save();
-            foreach (TokenSample token in sample.Tokens)
-            {
-                if (ElementOverlay(line, token) is not { } elementOverlay) continue;
-                SKRect box = ElementBox(originX, shaped, token, bounds, CapturePadding(lineStyle, elementOverlay, capture));
-                // 排除的是同一个矩形（含装饰外扩），因此这里与元素那一遍严格互补（ADR-0044）。
-                if (box.Right > box.Left) canvas.ClipRect(box, SKClipOperation.Difference);
-            }
-            DrawStyledLine(canvas, shaped, options, originX, baselineY,
-                sung ? lineStyle.SungFill.Color : lineStyle.UnsungFill.Color,
-                sung ? lineStyle.SungFill.Gradient : lineStyle.UnsungFill.Gradient,
-                lineStyle, composition, antialias, capture: capture, sungPass: sung, lineSpan: span);
-            canvas.Restore();
-            DrawTokenOverrides(canvas, shaped, options, sample, line, originX, baselineY,
-                antialias, lineStyle, composition, sung, capture: capture, lineSpan: span);
-        }
-
-        DrawRuby(canvas, ruby, sample, line, lineStyle, composition, originX, baselineY, antialias, capture: capture, lineSpan: span);
+        ExecuteLinePlan(canvas, request, request.PreparedFrame, scene, shaped, options, ruby,
+            lineStyle, composition, originX, baselineY, antialias, families?.Transforms, families?.Styles, capture, families?.Warps, resources ?? capture?.Budget);
         canvas.Restore();
     }
 

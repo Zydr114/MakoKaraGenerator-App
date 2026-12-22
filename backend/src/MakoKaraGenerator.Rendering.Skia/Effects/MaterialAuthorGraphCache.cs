@@ -28,7 +28,7 @@ internal sealed class MaterialAuthorGraphCache(ImageSurfaceBudgetFrame resources
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         Clear();
-        long bytes = checked((long)result.Output.Image.Width * result.Output.Image.Height * 4);
+        long bytes = checked((long)result.Output.Image.Width * result.Output.Image.Height * result.Output.Image.Info.BytesPerPixel);
         if (!graph.Plan.Definition.Inputs.IsEmpty || graph.Plan.Definition.CompositeCoverage is not null
             || result.Coverage is not null || !result.Diagnostics.IsEmpty || bytes > MaximumRetainedBytes)
             return false;

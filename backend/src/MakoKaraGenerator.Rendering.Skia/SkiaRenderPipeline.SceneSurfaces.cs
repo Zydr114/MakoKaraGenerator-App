@@ -43,23 +43,26 @@ public sealed partial class SkiaRenderPipeline
             throw new PreparedFrameException("InvalidCaptureBounds", "捕获框和实际密度必须有限且非空。");
         double left = Math.Floor(bounds.Left * dx), top = Math.Floor(bounds.Top * dy), right = Math.Ceiling(bounds.Right * dx), bottom = Math.Ceiling(bounds.Bottom * dy);
         double width = right - left, height = bottom - top;
+        int bytesPerPixel = kind == ShaderSurfaceKind.Color ? 8 : 4;
         if (!double.IsFinite(left) || !double.IsFinite(top) || !double.IsFinite(width) || !double.IsFinite(height)
             || width <= 0 || height <= 0 || width > budget.MaximumPixelDimension || height > budget.MaximumPixelDimension
-            || budget.MaximumSurfaces < 1 || width * height * 4 > budget.MaximumBytes)
+            || budget.MaximumSurfaces < 1 || width * height * bytesPerPixel > budget.MaximumBytes)
             throw new PreparedFrameException("CaptureBudgetExceeded", "实际捕获尺寸／产物字节超过明确预算，不缩图或夹值。");
         var shape = new GraphRect(left / dx, top / dy, right / dx, bottom / dy);
-        if (!shape.IsValid || width > int.MaxValue / 4)
+        if (!shape.IsValid || width > int.MaxValue / bytesPerPixel)
             throw new PreparedFrameException("UnsupportedNativeCaptureBounds", "捕获框或实际像素行超出后端表示范围。");
         var local = CaptureMatrix(new(dx, 0, 0, dy, -left, -top));
         using var ownFrame = surfaceBudget is null ? _surfaceBudget.BeginFrame() : null;
         var resources = surfaceBudget ?? ownFrame!;
-        long pixelBytes = checked((long)width * (long)height * 4);
+        long pixelBytes = checked((long)width * (long)height * bytesPerPixel);
         validateAllocation?.Invoke(pixelBytes);
         resources.ChargeScenePass(request.CancellationToken);
         ImageSurfaceReservation? reservation = resources.Reserve(1, pixelBytes, operation);
         try
         {
-            using var surface = _device.CreateSurface(new SKImageInfo(checked((int)width), checked((int)height), SKColorType.Bgra8888, SKAlphaType.Premul, SkiaColorSpaces.Srgb));
+            using var surface = _device.CreateSurface(kind == ShaderSurfaceKind.Color
+                ? SkiaColorSpaces.LinearColor((int)width, (int)height)
+                : new SKImageInfo((int)width, (int)height, SKColorType.Bgra8888, SKAlphaType.Premul));
             var canvas = surface.Canvas; canvas.ClipRect(new(0, 0, (float)width, (float)height)); canvas.Clear(SKColors.Transparent); canvas.SetMatrix(local);
             request.CancellationToken.ThrowIfCancellationRequested(); draw(canvas, resources, pixelBytes); request.CancellationToken.ThrowIfCancellationRequested();
             // 只提交不等待：后续绘制同设备按序执行，需要读回的路径（像素检查、空部件读回）由读回函数自行同步，

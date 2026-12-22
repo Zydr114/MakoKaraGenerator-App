@@ -267,7 +267,8 @@ public sealed class ImageSurfaceBudgetFrame : IDisposable
         try
         {
             foreach (var surface in surfaces.DistinctBy(surface => surface.Image.Handle))
-                leases.Add(_session.Borrow(this, surface.Image.Handle, checked((long)surface.Image.Width * surface.Image.Height * 4)));
+                leases.Add(_session.Borrow(this, surface.Image.Handle,
+                    checked((long)surface.Image.Width * surface.Image.Height * surface.Image.Info.BytesPerPixel)));
             return new(leases);
         }
         catch { foreach (var lease in leases) lease.Dispose(); throw; }

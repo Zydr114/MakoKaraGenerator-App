@@ -69,9 +69,11 @@ public sealed partial class PreparedRenderFrame
         SceneFrame scene, ImmutableArray<TokenFamilyTransform> transforms, ImmutableArray<TokenFamilyStyle> styles,
         RuntimeDiagnosticSnapshot diagnostics, ImmutableArray<TextMarkTransform> markTransforms,
         ImmutableArray<TextMarkStyle> markStyles, ImmutableArray<LineTransform> lineTransforms, ImmutableArray<GroupTransform> groupTransforms,
-        ImmutableArray<PreparedMaterialBinding> materials, PreparedSourceMaterials? sourceMaterials = null)
+        ImmutableArray<PreparedMaterialBinding> materials, PreparedSourceMaterials? sourceMaterials = null,
+        ImmutableArray<EffectConflictDiagnostic> conflicts = default)
         => new(snapshot, timeUs, outputMode, target, scene, transforms, styles, diagnostics,
-            markTransforms, markStyles, lineTransforms, groupTransforms, materials, sourceMaterials);
+            markTransforms, markStyles, lineTransforms, groupTransforms, materials, sourceMaterials)
+            { ConflictDiagnostics = conflicts.IsDefault ? [] : conflicts };
     private PreparedRenderFrame(ProjectSnapshot snapshot, long timeUs, OutputMode outputMode, RenderTarget target,
         SceneFrame scene, ImmutableArray<TokenFamilyTransform> transforms, ImmutableArray<TokenFamilyStyle> styles,
         RuntimeDiagnosticSnapshot diagnostics, ImmutableArray<TextMarkTransform> markTransforms,
@@ -176,6 +178,8 @@ public sealed partial class PreparedRenderFrame
     public ImmutableArray<TokenFamilyTransform> TokenTransforms { get; }
     /// <summary>按实例顺序组合的有效元素族外观，无变化输出已移除。</summary>
     public ImmutableArray<TokenFamilyStyle> TokenStyles { get; }
+    /// <summary>本次采样的覆盖事件，按工程实例和写入顺序排列，不进入跨帧运行日志。</summary>
+    public ImmutableArray<EffectConflictDiagnostic> ConflictDiagnostics { get; private init; } = [];
     /// <summary>已处理阶段和本次外观求值的只读诊断。</summary>
     public ImmutableArray<RuntimeDiagnostic> Diagnostics => DiagnosticSnapshot.ToImmutableArray();
     /// <summary>完整稳定的发生日志；正式消费者按代次与顺序增量读取。</summary>

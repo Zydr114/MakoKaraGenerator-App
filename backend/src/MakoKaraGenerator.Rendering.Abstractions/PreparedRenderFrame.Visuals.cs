@@ -32,6 +32,7 @@ public sealed partial class PreparedRenderFrame
     public PreparedRenderFrame WithVisualSnapshot(ImmutableArray<DotBatch> batches, RuntimeDiagnosticSnapshot diagnostics,
         VisualOutputBudget? budget = null)
         => WithOverlaySnapshot(batches.IsDefault ? default : [.. batches.Cast<OverlayBatch>()], diagnostics, budget);
+
     /// <summary>宿主附加封闭图元及完整稳定诊断日志。</summary>
     public PreparedRenderFrame WithOverlaySnapshot(ImmutableArray<OverlayBatch> batches, RuntimeDiagnosticSnapshot diagnostics,
         VisualOutputBudget? budget = null, ImmutableArray<PreparedOverlayOwner> owners = default)
@@ -81,11 +82,13 @@ public sealed partial class PreparedRenderFrame
         TokenTransforms = source.TokenTransforms; TokenStyles = source.TokenStyles; _styles = source._styles; LoadedSourceStyles = source.LoadedSourceStyles;
         BaseTransforms = source.BaseTransforms; BaseStyles = source.BaseStyles; ClusterTransforms = source.ClusterTransforms;
         BaseDrawingStyles = source.BaseDrawingStyles; BaseAppearances = source.BaseAppearances; BaseMaterials = source.BaseMaterials;
-        TextWarps = source.TextWarps;
+        TextWarps = source.TextWarps; ConflictDiagnostics = source.ConflictDiagnostics;
         MarkTransforms = source.MarkTransforms; MarkStyles = source.MarkStyles; _markStyles = source._markStyles;
         FinalLineGeometry = source.FinalLineGeometry; FinalGeometry = source.FinalGeometry;
         FinalMarkGeometry = source.FinalMarkGeometry; FinalGroupGeometry = source.FinalGroupGeometry; Playback = source.Playback;
         DiagnosticSnapshot = diagnostics; OverlayOwners = source.OverlayOwners; OverlayBatches = batches; DotBatches = [.. batches.OfType<DotBatch>()]; VisualBudget = budget;
+        TransientGlows = source.TransientGlows; TransientShadows = source.TransientShadows;
+        GlowsByTarget = source.GlowsByTarget; ShadowsByTarget = source.ShadowsByTarget;
         ImageEffects = source.ImageEffects; Materials = source.Materials; SourceMaterials = source.SourceMaterials;
         V2ParticleSnapshots = source.V2ParticleSnapshots; V2Particles = source.V2Particles; V2AnchorStatistics = source.V2AnchorStatistics;
         _appearances = source._appearances; _markAppearances = source._markAppearances;

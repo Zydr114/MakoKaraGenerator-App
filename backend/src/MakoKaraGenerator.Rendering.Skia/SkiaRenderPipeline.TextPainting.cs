@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Text;
+using MakoKaraGenerator.Rendering;
+using MakoKaraGenerator.Scripting.V2;
 using SkiaSharp;
 using static MakoKaraGenerator.Rendering.Skia.SkiaSceneGeometry;
 using static MakoKaraGenerator.Rendering.Skia.SkiaGradientFactory;
@@ -11,6 +13,14 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 public sealed partial class SkiaRenderPipeline
 {
+    private static bool TransientShadowsDiffer(ImmutableArray<PreparedTransientShadow> shadows)
+    {
+        if (shadows.IsDefaultOrEmpty) return false;
+        return !Side(TextState.Unsung).SequenceEqual(Side(TextState.Sung));
+        IEnumerable<(ShadowSpec, double)> Side(TextState state)
+            => shadows.Where(item => item.Write.State == state).Select(item => (item.Spec, item.Write.Weight));
+    }
+
     private void DrawStyledLine(
         SKCanvas canvas,
         ShapedLine shaped,
@@ -23,7 +33,8 @@ public sealed partial class SkiaRenderPipeline
         Composition composition,
         bool antialias,
         ImmutableArray<int> drawUnitIndices = default, CapturePaint? capture = null, bool sungPass = false, bool rubyGlyph = false,
-        LineSpan? lineSpan = null)
+        LineSpan? lineSpan = null, ImmutableArray<PreparedTransientShadow> transientShadows = default,
+        float transientShadowScale = 1)
     {
         if (capture?.IncludesGlyph(rubyGlyph) == false || capture?.GlowOnly == true) return;
         if (capture?.RequestedSungPass is { } requested && requested != sungPass) return;
@@ -48,18 +59,19 @@ public sealed partial class SkiaRenderPipeline
             throw new PreparedFrameException("PackageMaterialFallbackUnsupported", "不能将材质基础渐变静默降级为停止点颜色。");
 
         ShadowSpec? shadowSpec = EffectiveShadow(style);
-        bool outlined = outline.IsEnabled;
+        bool appendShadows = !transientShadows.IsDefaultOrEmpty
+            && (capture is null || capture is { IsCoverage: false, Recipe.IncludeShadow: true, MaterialFallback: null });
+        bool separateShadow = outline.IsEnabled || appendShadows;
         bool customShadow = shadowSpec is { IsEnabled: true }
             && (shadowSpec.Gradient is not null || shadowSpec.SpreadPx > 0f || shadowSpec.BlurRadiusPx == 0f);
         if (customShadow)
         {
             DrawCustomShadow(canvas, shaped, options, originX, baselineY, shadowSpec!, outline, style, composition, device, antialias,
                 drawUnitIndices, capture, lineSpan);
-            if (capture?.ShadowOnly == true) return;
         }
         // 无描边且为经典纯色模糊阴影时仍挂在填充那一笔的滤镜上（像素与 P3 之前相同）；有描边时先单独画整体轮廓的阴影，再画描边与填充。
-        using SKImageFilter? shadow = customShadow ? null : CreateTextShadow(shadowSpec, style.Opacity, capture?.ShadowOnly == true || outlined);
-        if (!customShadow && outlined)
+        using SKImageFilter? shadow = customShadow ? null : CreateTextShadow(shadowSpec, style.Opacity, capture?.ShadowOnly == true || separateShadow);
+        if (!customShadow && separateShadow)
         {
             if (capture?.ShadowOnly == true && shadow is null && shadowSpec is { IsEnabled: true })
                 throw new PreparedFrameException("CaptureShadowFilterUnavailable", "无法创建真实 shadow-only 滤镜，不能当作没有阴影。");
@@ -69,8 +81,24 @@ public sealed partial class SkiaRenderPipeline
                 _geometry.LayoutEngine.DrawOutline(canvas, shaped, options, originX, baselineY, outline.TotalWidthPx, SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin),
                     SKColors.White, antialias, drawUnitIndices, SKBlendMode.SrcOver, shadow);
             }
-            if (capture?.ShadowOnly == true) return;
         }
+        if (appendShadows)
+            foreach (var transient in transientShadows)
+            {
+                if (transient.Write.State != (sungPass ? TextState.Sung : TextState.Unsung)
+                    || transient.Write.Weight <= 0) continue;
+                var value = transient.Spec with
+                {
+                    Opacity = transient.Spec.Opacity * (float)transient.Write.Weight,
+                    DistancePx = transient.Spec.DistancePx * transientShadowScale,
+                    BlurRadiusPx = transient.Spec.BlurRadiusPx * transientShadowScale,
+                    SpreadPx = transient.Spec.SpreadPx * transientShadowScale,
+                };
+                DrawCustomShadow(canvas, shaped, options, originX, baselineY, value, outline, style, composition, device, antialias,
+                    drawUnitIndices, capture, lineSpan);
+            }
+
+        if (capture?.ShadowOnly == true && (customShadow || separateShadow)) return;
 
         // 扫字线高亮在本态填充与各圈描边画完后各叠一遍（P3 设计 §10.3）；没有峰时绘制与之前完全相同。
         var peaks = _wipe.HighlightPeaks(rubyGlyph, capture);
@@ -87,7 +115,7 @@ public sealed partial class SkiaRenderPipeline
                 // Raw 材质区域与基础外观使用同一离屏字形路径，避免 GPU 对直接和 SaveLayer 字形采用不同栅格原点。
                 using var materialLayerReservation = capture.Layer("CaptureMaterialFallbackLayer");
                 capture.MarkDrawn(canvas);
-                int materialLayer = canvas.SaveLayer();
+                int materialLayer = canvas.SaveLinearLayer();
                 _geometry.LayoutEngine.DrawLine(canvas, shaped, options, originX, baselineY, SKColors.White, antialias,
                     drawUnitIndices: drawUnitIndices, unitShader: fill.UnitShader);
                 if (fill.UnitShader is null)
@@ -108,7 +136,7 @@ public sealed partial class SkiaRenderPipeline
                 canvas, shaped, options, originX, baselineY,
                 // shader 色标已包含样式 alpha；画笔不能再乘历史纯色 alpha 或样式 alpha。
                 fill.IsEmpty ? ToSkColorWithOpacity(color, style.Opacity) : SKColors.White, antialias,
-                SKPaintStyle.Fill, 0f, fill.Shared, outlined ? null : shadow, drawUnitIndices: drawUnitIndices, unitShader: fill.UnitShader);
+                SKPaintStyle.Fill, 0f, fill.Shared, separateShadow ? null : shadow, drawUnitIndices: drawUnitIndices, unitShader: fill.UnitShader);
             ApplyHighlight(canvas, peaks, originX, (shader, blender) => _geometry.LayoutEngine.DrawLine(canvas, shaped, options, originX, baselineY,
                 SKColors.White, antialias, shader: shader, drawUnitIndices: drawUnitIndices, blender: blender));
         }
@@ -151,7 +179,7 @@ public sealed partial class SkiaRenderPipeline
             // 在独立图层画外扩轮廓，再用不透明字形遮罩减去内部。
             // 遮罩不读取填充透明度，因此透明填充也不会露出内半边描边。
             capture?.MarkDrawn(canvas);
-            int strokeLayer = canvas.SaveLayer();
+            int strokeLayer = canvas.SaveLinearLayer();
             for (int index = last; index >= first; index--)
             {
                 var spec = strokes[index]; var shading = shadings[index]!;
@@ -229,7 +257,7 @@ public sealed partial class SkiaRenderPipeline
             {
                 using var layerReservation = capture?.Layer("CaptureShadowLayer");
                 using var layerPaint = new SKPaint { ImageFilter = blur, Color = SKColors.White.WithAlpha(alphaByte) };
-                int layer = canvas.SaveLayer(layerPaint);
+                int layer = canvas.SaveLinearLayer(layerPaint);
                 canvas.Translate(shadowSpec.OffsetXPx, shadowSpec.OffsetYPx);
                 _geometry.LayoutEngine.DrawOutline(canvas, shaped, options, originX, baselineY, radius, join, SKColors.White, antialias,
                     drawUnitIndices, SKBlendMode.SrcOver, shader: shading.Shared, unitShader: shading.UnitShader);
@@ -255,7 +283,7 @@ public sealed partial class SkiaRenderPipeline
             using var layerReservation = capture?.Layer("CaptureShadowLayer");
             using var tint = SKColorFilter.CreateBlendMode(solidColor, SKBlendMode.SrcIn);
             using var layerPaint = new SKPaint { ImageFilter = blur, ColorFilter = tint };
-            int layer = canvas.SaveLayer(layerPaint);
+            int layer = canvas.SaveLinearLayer(layerPaint);
             canvas.Translate(shadowSpec.OffsetXPx, shadowSpec.OffsetYPx);
             _geometry.LayoutEngine.DrawOutline(canvas, shaped, options, originX, baselineY, radius, join, SKColors.White, antialias,
                 drawUnitIndices, SKBlendMode.SrcOver);

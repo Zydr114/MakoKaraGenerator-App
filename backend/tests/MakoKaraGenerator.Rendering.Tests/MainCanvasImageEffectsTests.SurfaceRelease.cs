@@ -145,7 +145,7 @@ public sealed class MainCanvasImageEffectsSurfaceReleaseTests : MainCanvasImageE
                 new Fx.ImageEffectBinding(new Fx.ImageEffectTarget.Token(geometry.WithRuby), bindingValue)))
             .ToArray();
 
-        long fullSurfaceBytes = 640L * 360 * 4;
+        long fullSurfaceBytes = 640L * 360 * 8;
         // 严格卡在 24 张表面、20 张全屏字节预算内（原实现需 ~88 张，远超 64 张上限）。
         using var tightBudget = new ImageSurfaceBudgetSession(new() { MaximumSurfaces = 24, MaximumBytes = fullSurfaceBytes * 20 });
         using var tightRenderer = new SkiaRenderPipeline(null, null, tightBudget, resources, false, null, true, graphPixelChecks: false);

@@ -7,12 +7,12 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 public sealed partial class SkiaRenderPipeline
 {
-    private void DrawGroupCompositionScene(SKSurface main, RenderRequest request, ImageSurfaceBudgetFrame resources, SceneBackdropFrame backdropFrame,
+    private void DrawGroupCompositionScene(RenderFramePlan plan, SKSurface main, RenderRequest request, ImageSurfaceBudgetFrame resources, SceneBackdropFrame backdropFrame,
         Action<SKSurface, SceneDrawItem, ImageObjectState?, SceneCompositionPrefix?> drawObject,
         HashSet<PreparedImageEffectBinding> consumed, ImmutableArray<RenderImageEffectDiagnostic>.Builder graphDiagnostics,
         ImmutableArray<RuntimeDiagnostic>.Builder diagnostics)
     {
-        try { DrawGroupCompositionSceneCore(main, request, resources, backdropFrame, drawObject, consumed, graphDiagnostics, diagnostics); }
+        try { DrawGroupCompositionSceneCore(plan, main, request, resources, backdropFrame, drawObject, consumed, graphDiagnostics, diagnostics); }
         catch (OperationCanceledException) { throw; }
         catch (EffectFailureException) { throw; }
         catch (SourceMaterialFailureException) { throw; }
@@ -22,19 +22,16 @@ public sealed partial class SkiaRenderPipeline
             throw SceneOwnerFailure(backdropFrame.Owner, backdropFrame.Owner.Stage, request.TimeUs, SceneBackdropCode(error), error);
         }
     }
-    private void DrawGroupCompositionSceneCore(SKSurface main, RenderRequest request, ImageSurfaceBudgetFrame resources, SceneBackdropFrame backdropFrame,
+    private void DrawGroupCompositionSceneCore(RenderFramePlan plan, SKSurface main, RenderRequest request, ImageSurfaceBudgetFrame resources, SceneBackdropFrame backdropFrame,
         Action<SKSurface, SceneDrawItem, ImageObjectState?, SceneCompositionPrefix?> drawObject,
         HashSet<PreparedImageEffectBinding> consumed, ImmutableArray<RenderImageEffectDiagnostic>.Builder graphDiagnostics,
         ImmutableArray<RuntimeDiagnostic>.Builder diagnostics)
     {
         var prepared = request.PreparedFrame!;
         var frame = prepared.HierarchyScene;
-        var sceneIndex = CaptureIndices.GetValue(frame, static scene => new(scene));
-        var items = sceneIndex.Items; var nodes = sceneIndex.Nodes;
+        var items = plan.Scene.Items; var nodes = plan.Scene.Nodes;
         var limits = backdropFrame.Work;
-        var groups = prepared.ImageEffects.Where(binding => binding.Binding.Target is ImageEffectTarget.Group)
-            .GroupBy(binding => ((ImageEffectTarget.Group)binding.Binding.Target).Target.NodeId.Value)
-            .ToDictionary(group => group.Key, group => group.ToImmutableArray(), StringComparer.Ordinal);
+        var groups = plan.GroupGraphs;
         var empty = new HashSet<string>(StringComparer.Ordinal);
         // This occurs before tree construction and before checking geometric emptiness.
         foreach (var pair in groups)
@@ -82,8 +79,7 @@ public sealed partial class SkiaRenderPipeline
                 catch (EffectFailureException) { throw; }
                 catch (Exception error) { throw GroupCompositionFailure(binding, request, error); }
             }
-        var opacity = prepared.GroupOpacities.Where(value => nodes[value.Opacity.Target.NodeId.Value].SourceNodeId is null)
-            .ToDictionary(value => value.Opacity.Target.NodeId.Value, StringComparer.Ordinal);
+        var opacity = plan.GroupOpacities;
         var selectedGroups = opacity.Keys.Concat(groups.Keys.Where(id => !empty.Contains(id))).ToHashSet(StringComparer.Ordinal);
         IsolationUnit root = new(); Dictionary<string, IsolationUnit> units = new(StringComparer.Ordinal);
         for (int index = 0; index < items.Length; index++)

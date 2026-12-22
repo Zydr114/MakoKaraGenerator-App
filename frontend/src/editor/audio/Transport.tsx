@@ -29,6 +29,12 @@ function rateOptionsFor(currentRate: number): { value: string; label: string }[]
   return merged.sort((a, b) => Number(a.value) - Number(b.value));
 }
 
+/** 根据音频总时长生成同位宽占位串（数字统一取 '8'），为播放头预留精确稳定的渲染宽度且永不裁切长音频时间。 */
+export function transportTimeReserveText(durationUs: number): string {
+  const safeUs = Number.isFinite(durationUs) && durationUs > 0 ? durationUs + 1000 : 0;
+  return formatTime(safeUs).replace(/\d/g, '8');
+}
+
 /**
  * 播放条：播放／暂停、播放头时间、速度、循环本行、打点模式（外观页没有打点，不传 onStampMode）。
  * 放在时间轴工具栏的最前面（界面改版 §2.6），播放按钮用第三色（幕后）。
@@ -48,14 +54,21 @@ export const Transport = memo(function Transport(props: {
 }) {
   const state = useObservable(props.audio.state$);
   const time = useRef<HTMLSpanElement>(null);
+  const sizer = useRef<HTMLSpanElement>(null);
+  const reserveText = transportTimeReserveText(state.durationUs);
 
-  // 播放头文字直接写 DOM（带 contain: strict 零全页回流），播放中约 30fps 节流，暂停/seek 时即时同步。
+  // 播放头文字直接写 DOM（叠于隐藏占位之上并开启 contain: strict，零全页回流、零裁切），播放中约 30fps 节流，暂停/seek 时即时同步。
   useEffect(() => {
     let frame = 0;
     let last = '';
     let lastStamp = 0;
+    let reserveLen = reserveText.length;
     const syncText = () => {
       const text = formatTime(props.audio.playheadUs());
+      if (text.length > reserveLen && sizer.current) {
+        sizer.current.textContent = text.replace(/\d/g, '8');
+        reserveLen = text.length;
+      }
       if (text !== last && time.current) {
         time.current.textContent = text;
         last = text;
@@ -78,7 +91,7 @@ export const Transport = memo(function Transport(props: {
       unsubReset();
       cancelAnimationFrame(frame);
     };
-  }, [props.audio, state.playing]);
+  }, [props.audio, state.playing, reserveText]);
 
   const help =
     state.status === 'ready'
@@ -93,7 +106,10 @@ export const Transport = memo(function Transport(props: {
         <Icon name={state.playing ? 'pause' : 'play_arrow'} filled />
       </AriaButton>
       <span className="transport-time">
-        <span ref={time} className="transport-time-cur">0:00.000</span>
+        <span className="transport-time-slot">
+          <span ref={sizer} className="transport-time-sizer" aria-hidden>{reserveText}</span>
+          <span ref={time} className="transport-time-cur">0:00.000</span>
+        </span>
         <small>/ {formatTime(state.durationUs)}</small>
       </span>
       <div className="transport-rate-group" title="播放速度 0.25×～2×：Q 减速、W 加速，按住 Shift 每次调 5%">

@@ -11,6 +11,7 @@ internal interface IGpuStreamChannel : IDisposable
     bool TryAccept(int expectedPid);
     byte[]? TryReceive();
     bool TrySend(byte[] packet, SafeHandle? descriptor = null);
+    Task WaitForActivityAsync(CancellationToken cancellationToken);
 }
 
 internal sealed class GpuNativeChannel : IGpuStreamChannel
@@ -65,6 +66,9 @@ internal sealed class GpuNativeChannel : IGpuStreamChannel
         }
         finally { if (retained) descriptor!.DangerousRelease(); }
     }
+    public Task WaitForActivityAsync(CancellationToken cancellationToken) =>
+        Task.Delay(2, cancellationToken);
+
     public void Dispose()
     {
         Error error = Error.Create();

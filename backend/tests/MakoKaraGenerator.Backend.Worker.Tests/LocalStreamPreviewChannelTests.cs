@@ -190,6 +190,52 @@ public sealed class LocalStreamPreviewChannelTests
     }
 
     [Fact]
+    public async Task LinuxUdsWaitForActivityWakesOnDataSurvivesCancellationAndWakesOnEof()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        string dir = Path.Combine(Path.GetTempPath(), "mkg-uds-wait-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        try
+        {
+            string sockPath = Path.Combine(dir, "wait.sock");
+            using var channel = new LocalStreamPreviewChannel(sockPath);
+            using var client = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            await client.ConnectAsync(new UnixDomainSocketEndPoint(sockPath));
+            Assert.True(channel.TryAccept(Environment.ProcessId));
+
+            // Repeated waiter cancellations must not corrupt or close the socket.
+            for (int i = 0; i < 10; i++)
+            {
+                using var shortCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(5));
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => channel.WaitForActivityAsync(shortCts.Token));
+            }
+
+            // Sending data wakes WaitForActivityAsync immediately without consuming bytes.
+            Task waitData = channel.WaitForActivityAsync(CancellationToken.None);
+            Assert.False(waitData.IsCompleted);
+            await SendJsonAsync(client, new { type = "ping", seq = 42 });
+            await waitData.WaitAsync(TimeSpan.FromSeconds(2));
+
+            byte[]? received = channel.TryReceive();
+            Assert.NotNull(received);
+            Assert.Contains("\"seq\":42", Encoding.UTF8.GetString(received!));
+
+            // Peer disconnect wakes WaitForActivityAsync and TryReceive reports transport failure.
+            Task waitEof = channel.WaitForActivityAsync(CancellationToken.None);
+            client.Shutdown(SocketShutdown.Both);
+            client.Close();
+            await waitEof.WaitAsync(TimeSpan.FromSeconds(2));
+            var ex = Assert.Throws<WorkerProtocolException>(() => channel.TryReceive());
+            Assert.Equal("WorkerGpuTransportFailed", ex.Code);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    [Fact]
     public async Task WindowsNamedPipe流通道校验PeerPid并跑通Shm会话拆分耗时遥测()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -428,6 +474,8 @@ public sealed class LocalStreamPreviewChannelTests
         }
 
         public int TryWrite(ReadOnlySpan<byte> source) => source.Length;
+        public Task WaitForActivityAsync(CancellationToken cancellationToken) =>
+            _incoming.Count > 0 ? Task.CompletedTask : Task.Delay(2, cancellationToken);
         public void Dispose() { }
     }
 }

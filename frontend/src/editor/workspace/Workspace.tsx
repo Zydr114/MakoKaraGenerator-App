@@ -12,7 +12,7 @@ import { LinePane } from '../lyrics/LinePane';
 import { assignPerformers, PerformerStrip, type PerformerEntry } from '../lyrics/PerformersPopover';
 import { buildPerformerMarkers, linePerformerScope, tokenPerformerScope, type PerformerScope } from '../model/performers';
 import { allowsBulkKey, editRangeAnchor, indexLyrics, isBulkSelection, type EditTokenSelection } from '../lyrics/edit-selection';
-import { LyricsStageCanvas } from '../lyrics/LyricsStageCanvas';
+import { isSessionTimingBusy, LyricsStageCanvas } from '../lyrics/LyricsStageCanvas';
 import { LyricsToolbar } from '../lyrics/LyricsToolbar';
 import { ResplitBranchDialog } from '../lyrics/ResplitDialogs';
 import { RubyInlinePopover, type RubyPopoverAnchor } from '../lyrics/RubyInlinePopover';
@@ -1478,6 +1478,7 @@ export function useLyricsKeymap(options: {
           if (!line) return;
           const seg = selection.segmentId ? selectedSegment(line, selection) : undefined;
           if (seg && session.supportsCommand('lyrics.setRubySegmentTime')) {
+            if (isSessionTimingBusy(session)) return;
             const range = fromLyricTime(seg.segment.time);
             if (!isTimed(range)) return;
             const moved = nudgedRange(range, intent.frameDelta, session.frameRate);

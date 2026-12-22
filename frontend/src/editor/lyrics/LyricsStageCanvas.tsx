@@ -1724,7 +1724,13 @@ function resolveBeatLabel(lines: readonly EditorLine[], target: LyricBeatTarget 
   return tok.text;
 }
 
-/** 仅在命令持续进行超过 150ms 时显示忙碌禁用，避免 1~3ms 本地连打命令在底栏反复重渲染 React Aria 控件。 */
+/** 同步检查当前工程会话是否正有命令执行或读模型同步中，避免基于过期时间数据提交重复绝对时间。 */
+export function isSessionTimingBusy(session: EditorSession): boolean {
+  const s = session.state;
+  return s.pendingCommands > 0 || s.syncing;
+}
+
+/** 仅在命令或同步持续超过 150ms 时显示忙碌禁用，避免 1~3ms 本地连打命令在底栏反复重渲染 React Aria 控件。 */
 function useDelayedBusy(session: EditorSession): boolean {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -1732,12 +1738,12 @@ function useDelayedBusy(session: EditorSession): boolean {
     if (!source) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const sync = () => {
-      const pending = source.get().pendingCommands > 0;
+      const pending = isSessionTimingBusy(session);
       if (pending) {
         if (!timer) {
           timer = setTimeout(() => {
             timer = undefined;
-            if (source.get().pendingCommands > 0) setBusy(true);
+            if (isSessionTimingBusy(session)) setBusy(true);
           }, 150);
         }
       } else {
@@ -1783,8 +1789,14 @@ const StageFooterBar = memo(function StageFooterBar(props: {
     !busy &&
     (session.supportsCommand('lyrics.clearLineTiming') || session.supportsCommand('lyrics.clearTokenTime'));
 
-  const setTimeRange = (target: LyricTimingTarget) => (startUs: number, endUs: number) =>
-    session.command({ type: 'lyrics.setTimeRange', target, startUs: toMicros(startUs), endUs: toMicros(endUs) });
+  const setTimeRange = (target: LyricTimingTarget) => (startUs: number, endUs: number) => {
+    if (isSessionTimingBusy(session)) return Promise.resolve(undefined);
+    return session.command({ type: 'lyrics.setTimeRange', target, startUs: toMicros(startUs), endUs: toMicros(endUs) });
+  };
+  const guardedClearLine = () => {
+    if (isSessionTimingBusy(session)) return;
+    onClearLineTiming();
+  };
 
   const auditionUs = selectedSeg
     ? beatDisplayTime(token!, selectedSeg.ruby, selectedSeg.index).startUs
@@ -1815,7 +1827,7 @@ const StageFooterBar = memo(function StageFooterBar(props: {
             size="sm"
             icon="delete"
             isDisabled={!canClearLine}
-            onPress={onClearLineTiming}
+            onPress={guardedClearLine}
           >
             清除本行时间{mode === 'timing' ? ' (⇧⌫)' : ''}
           </Button>
@@ -1923,17 +1935,21 @@ function FooterTokenTime(props: {
   const { session, line, token, busy } = props;
   const target = { branchId: line.branchId, lineId: line.id, tokenId: token.id };
   const nudgeOff = !isTimed(token) || busy || !session.supportsCommand('lyrics.nudgeTokenTime');
+  const runCommand = (cmd: Parameters<EditorSession['command']>[0]) => {
+    if (isSessionTimingBusy(session)) return;
+    void session.command(cmd);
+  };
   return (
     <>
       <CompactTimeEditor itemKey={token.id} title="词元" name={token.text} ariaPrefix={`「${token.text}」`} item={token} onApply={props.onApply} />
-      <IconButton icon="chevron_left" label="早一帧" size="sm" isDisabled={nudgeOff} onPress={() => { if (session.state.pendingCommands === 0) void session.command({ type: 'lyrics.nudgeTokenTime', target, frameDelta: -1 }); }} />
-      <IconButton icon="chevron_right" label="晚一帧" size="sm" isDisabled={nudgeOff} onPress={() => { if (session.state.pendingCommands === 0) void session.command({ type: 'lyrics.nudgeTokenTime', target, frameDelta: 1 }); }} />
+      <IconButton icon="chevron_left" label="早一帧" size="sm" isDisabled={nudgeOff} onPress={() => runCommand({ type: 'lyrics.nudgeTokenTime', target, frameDelta: -1 })} />
+      <IconButton icon="chevron_right" label="晚一帧" size="sm" isDisabled={nudgeOff} onPress={() => runCommand({ type: 'lyrics.nudgeTokenTime', target, frameDelta: 1 })} />
       <IconButton
         icon="delete"
         label="清除词元时间"
         size="sm"
         isDisabled={token.startUs === undefined || busy || !session.supportsCommand('lyrics.clearTokenTime')}
-        onPress={() => { if (session.state.pendingCommands === 0) void session.command({ type: 'lyrics.clearTokenTime', target }); }}
+        onPress={() => runCommand({ type: 'lyrics.clearTokenTime', target })}
       />
     </>
   );
@@ -1952,7 +1968,10 @@ function FooterSegmentTime(props: {
   const item = { ...fromLyricTime(segment.time), status: segment.timingStatus };
   const rate = session.frameRate;
   const available = session.supportsCommand('lyrics.setRubySegmentTime');
-  const set = (range: TimeRange) => session.command({ type: 'lyrics.setRubySegmentTime', target, startUs: toMicros(range.startUs), endUs: toMicros(range.endUs) });
+  const set = (range: TimeRange) => {
+    if (isSessionTimingBusy(session)) return Promise.resolve(undefined);
+    return session.command({ type: 'lyrics.setRubySegmentTime', target, startUs: toMicros(range.startUs), endUs: toMicros(range.endUs) });
+  };
   const nudge = (frames: number) => (isTimed(item) ? nudgedRange(item, frames, rate) : undefined);
 
   return (
@@ -1965,12 +1984,24 @@ function FooterSegmentTime(props: {
           label={frames < 0 ? '早一帧' : '晚一帧'}
           size="sm"
           isDisabled={!nudge(frames) || busy || !available}
-          onPress={() => nudge(frames) && void set(nudge(frames)!)}
+          onPress={() => {
+            if (isSessionTimingBusy(session)) return;
+            const next = nudge(frames);
+            if (next) void set(next);
+          }}
         />
       ))}
       {audio && (
         <>
-          <Button variant="ghost" size="sm" isDisabled={busy || !available} onPress={() => void set(stampedStart(item, audio.playheadUs(), rate))}>
+          <Button
+            variant="ghost"
+            size="sm"
+            isDisabled={busy || !available}
+            onPress={() => {
+              if (isSessionTimingBusy(session)) return;
+              void set(stampedStart(item, audio.playheadUs(), rate));
+            }}
+          >
             起=播放头
           </Button>
           <Button
@@ -1978,6 +2009,7 @@ function FooterSegmentTime(props: {
             size="sm"
             isDisabled={busy || !available || item.startUs === undefined}
             onPress={() => {
+              if (isSessionTimingBusy(session)) return;
               const range = stampedEnd(item, audio.playheadUs(), rate);
               if (typeof range !== 'string') void set(range);
               else session.notify({ level: 'warning', message: `终点取播放头：${range}。` });
@@ -1992,7 +2024,10 @@ function FooterSegmentTime(props: {
         label="清除注音拍时间"
         size="sm"
         isDisabled={item.startUs === undefined || busy || !session.supportsCommand('lyrics.clearRubySegmentTime')}
-        onPress={() => void session.command({ type: 'lyrics.clearRubySegmentTime', target })}
+        onPress={() => {
+          if (isSessionTimingBusy(session)) return;
+          void session.command({ type: 'lyrics.clearRubySegmentTime', target });
+        }}
       />
     </>
   );

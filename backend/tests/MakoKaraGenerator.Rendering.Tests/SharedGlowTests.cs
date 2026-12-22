@@ -11,17 +11,18 @@ namespace MakoKaraGenerator.Rendering.Tests;
 
 public sealed class SharedGlowTests : MainCanvasImageEffectsTestBase
 {
-    private static RenderRequest Adjacent(SkiaRenderPipeline renderer, bool split, long time = 500_000)
+    private static RenderRequest Adjacent(SkiaRenderPipeline renderer, bool split, long time = 500_000, byte fillAlpha = 255, bool baseGlow = true)
     {
         var line = LyricLine.Create("row", "MM", new(0, 4_000_000), TimingStatus.Edited, split
             ? [LyricToken.Create("a", "M", new(1_000_000, 2_000_000), TimingStatus.Edited),
                LyricToken.Create("b", "M", new(2_000_000, 3_000_000), TimingStatus.Edited)]
             : [LyricToken.Create("a", "MM", new(1_000_000, 3_000_000), TimingStatus.Edited)]);
+        RgbaColor fill = new(255, 255, 255, fillAlpha);
         var project = Project.Create("adjacent", Composition.Create(640, 360, FrameRate.Fps30), LyricsDocument.Create([line]),
             styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with
             {
-                FontFamilyName = "DejaVu Sans", FontSizePx = 110, UnsungColor = RgbaColor.White, SungColor = RgbaColor.White,
-                Stroke = null, Shadow = null, Glow = GlowSpec.Create(new(0, 0, 255), 1, 14, 6),
+                FontFamilyName = "DejaVu Sans", FontSizePx = 110, UnsungColor = fill, SungColor = fill,
+                Stroke = null, Shadow = null, Glow = baseGlow ? GlowSpec.Create(new(0, 0, 255), 1, 14, 6) : null,
             }));
         var snapshot = ProjectSnapshot.FromProject(project);
         var scene = renderer.GetSceneFrame(snapshot, time);
@@ -151,7 +152,9 @@ public sealed class SharedGlowTests : MainCanvasImageEffectsTestBase
         }
         var shared = Draw(GlowScope.Shared);
         var unshared = Draw(GlowScope.PerFamily);
-        Assert.Equal(unshared, Draw(GlowScope.Shared, "two"));
+        var separateInstances = Draw(GlowScope.Shared, "two");
+        Assert.NotEqual(shared, separateInstances);
+        Assert.NotEqual(unshared, separateInstances);
         Assert.Equal(shared, Draw(GlowScope.Shared, shift: .00001));
         var full = Draw(GlowScope.Shared, weight: 1);
         var fill = Part(renderer, basis, SceneColorPart.BaseFill);
@@ -162,6 +165,7 @@ public sealed class SharedGlowTests : MainCanvasImageEffectsTestBase
             {
                 if (unshared[i + 1] > 2 || unshared[i + 2] > 2) ++leaks;
                 Assert.Equal(0, shared[i + 1] + shared[i + 2]);
+                Assert.Equal(0, separateInstances[i + 1] + separateInstances[i + 2]);
             }
             if (shared[i + 1] > 30) ++greenPixels;
             if (shared[i + 2] > 10) ++redPixels;
@@ -169,6 +173,45 @@ public sealed class SharedGlowTests : MainCanvasImageEffectsTestBase
             Assert.Equal(full[i + 1], shared[i + 1]);
         }
         Assert.True(leaks > 0 && redPixels > 100 && greenPixels > 100);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void 共享光槽和交叉淡化在权重端点对透明填充邻字连续无跳变(bool baseGlow)
+    {
+        using var renderer = new SkiaRenderPipeline();
+        var request = Adjacent(renderer, true, fillAlpha: 0, baseGlow: baseGlow);
+        var frame = request.PreparedFrame!;
+        var a = frame.FinalGeometry[0].WithRuby;
+        var b = frame.FinalGeometry[1].WithRuby;
+        GlowValue red = new(new(1, 0, 0, 1), 1, 18, 6);
+        GlowValue green = new(new(0, 1, 0, 1), 1, 14, 6);
+
+        // 1. GlowScope.Shared: 权重 0 与 0.00001 及省略在最终帧连续
+        byte[] RenderShared(double? weightA)
+        {
+            List<PreparedTransientGlow> lights = [new(new("one"), "hash", null, b, TextState.Unsung, green, .8, false, "entry", GlowScope.Shared)];
+            if (weightA is { } w) lights.Insert(0, new(new("one"), "hash", null, a, TextState.Unsung, red, w, false, "entry", GlowScope.Shared));
+            using var rendered = renderer.Render(request with { PreparedFrame = frame.WithTransientStyles([.. lights], []) });
+            return rendered.Pixels.ToArray();
+        }
+        var sharedOmitted = RenderShared(null);
+        var sharedZero = RenderShared(0);
+        var sharedTiny = RenderShared(.00001);
+        Assert.Equal(sharedOmitted, sharedZero);
+        SkiaTestReadback.AssertRasterDifference(sharedZero, sharedTiny, 1, 0);
+
+        // 2. CrossFadeGlow: 权重 0.99999 与 1.0，以及 0 与 0.00001 在最终帧连续
+        byte[] RenderCrossFade(double weightA)
+        {
+            var prepared = frame.WithTransientStyles([new(new("one"), "hash", null, a, TextState.Unsung, red, weightA, true)], []);
+            using var rendered = renderer.Render(request with { PreparedFrame = prepared });
+            return rendered.Pixels.ToArray();
+        }
+        // 端点处仅允许线性转 sRGB 的 1/255 量化误差，不得出现轮廓扣除跳变（原 29/255）
+        SkiaTestReadback.AssertRasterDifference(RenderCrossFade(0), RenderCrossFade(.00001), 1, int.MaxValue);
+        SkiaTestReadback.AssertRasterDifference(RenderCrossFade(.99999), RenderCrossFade(1), 1, int.MaxValue);
     }
 
     [Fact]

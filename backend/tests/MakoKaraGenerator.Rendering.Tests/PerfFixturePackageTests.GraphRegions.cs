@@ -37,8 +37,8 @@ public sealed class PerfFixturePackageGraphRegionsTests : PerfFixturePackageTest
         const long screen = 2560L * 1440 * 8;
         var (full, fullPeak) = await RenderGraphRegion("blur", true, false, false, target);
         var (tight, tightPeak) = await RenderGraphRegion("blur", true, false, true, target);
-        // Moving the surface origin rounds a few antialiased decoration pixels differently.
-        SkiaTestReadback.AssertRasterDifference(full, tight, maxChannelDelta: 2, maxChangedPixels: 128);
+        // Moving the surface origin rounds a few antialiased decoration pixels differently; linear F16 -> sRGB dark-end encoding can amplify edge deltas up to 4/255 on Windows.
+        SkiaTestReadback.AssertRasterDifference(full, tight, maxChannelDelta: 4, maxChangedPixels: 128);
         // 整屏框时图输入、模糊临时表面与输出都是整张画布（实测 179,650,560 字节，约 12 屏）；
         // 收紧后剩下层快照的一屏，加上本行区域的各张表面（640×360 画布按 4 倍密度输出，本行区域较大），实测 32,665,600 字节。
         Assert.True(fullPeak >= 8 * screen, $"整屏框峰值 {fullPeak}");

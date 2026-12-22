@@ -13,7 +13,7 @@ internal readonly record struct StrokeRange(int First, int Last);
 internal sealed record CapturePaint(GraphInputSource Source, SceneCaptureRecipe Recipe, string? TokenId,
     ImageSurfaceBudgetFrame? Budget = null, long PixelBytes = 0, SceneColorPart? Part = null, HashSet<string>? ExcludedTokens = null,
     EffectMaterialFallback? MaterialFallback = null, bool? RequestedSungPass = null, bool MaterialOperation = false,
-    CaptureDrawProbe? Probe = null, WipeBandProbe? WipeBand = null, StrokeRange? Range = null)
+    CaptureDrawProbe? Probe = null, WipeBandProbe? WipeBand = null, StrokeRange? Range = null, bool GlowEmissionOnly = false)
 {
     internal int FirstStroke => Range?.First ?? (OuterStrokeOnly ? 1 : 0);
     internal int LastStroke(int count) => Math.Min(count - 1, Range?.Last ?? int.MaxValue);

@@ -233,6 +233,60 @@ public sealed class SharedGlowTests : MainCanvasImageEffectsTestBase
         Assert.Equal(clusters, Draw(true, GlowScope.PerFamily));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(.00001)]
+    [InlineData(.5)]
+    [InlineData(1)]
+    public void 包含辉光的词元恒等图在任意权重下不引起邻字跳变(double weight)
+    {
+        using var identity = Tint("identity", "c");
+        var recipe = new SceneCaptureRecipe(false, false, false, false, SceneCaptureRegion.FillAndStroke, IncludeGlow: true);
+        using var resources = new SceneImageEffectResources([Program("first", identity, recipe)]);
+        using var budget = new ImageSurfaceBudgetSession();
+        using var renderer = new SkiaRenderPipeline(null, null, budget, resources);
+        var request = Adjacent(renderer, true);
+        var tokenA = new ImageEffectTarget.Token(request.PreparedFrame!.FinalGeometry[0].WithRuby);
+        var tokenB = new ImageEffectTarget.Token(request.PreparedFrame.FinalGeometry[1].WithRuby);
+        using var whole = renderer.Render(request);
+        var single = Bind("effect-a", tokenA) with { Binding = Bind("effect-a", tokenA).Binding with { Weight = weight } };
+        using var oneToken = renderer.Render(Bindings(request, single));
+        SkiaTestReadback.AssertRasterDifference(whole.Pixels.ToArray(), oneToken.Pixels.ToArray(), 1, 64);
+
+        var second = Bind("effect-b", tokenB) with { Binding = Bind("effect-b", tokenB).Binding with { Weight = weight } };
+        using var bothTokens = renderer.Render(Bindings(request, single, second));
+        SkiaTestReadback.AssertRasterDifference(whole.Pixels.ToArray(), bothTokens.Pixels.ToArray(), 1, 64);
+    }
+
+    [Theory]
+    [InlineData(.00001)]
+    [InlineData(1)]
+    public void 包含注音与辉光的词元恒等图不引起邻字注音辉光跳变(double weight)
+    {
+        using var identity = Tint("identity", "c");
+        var recipe = new SceneCaptureRecipe(true, false, false, false, SceneCaptureRegion.FillAndStroke, IncludeGlow: true);
+        using var resources = new SceneImageEffectResources([Program("first", identity, recipe)]);
+        using var budget = new ImageSurfaceBudgetSession();
+        using var renderer = new SkiaRenderPipeline(null, null, budget, resources);
+        var basis = Adjacent(renderer, true);
+        var line = basis.Project.Lyrics.AllLines.Single() with
+        {
+            RubyAnnotations = [RubyAnnotation.Create("ra", "a", "MM"), RubyAnnotation.Create("rb", "b", "MM")],
+        };
+        var snapshot = basis.Project with { Lyrics = LyricsDocument.Create([line]) };
+        var scene = renderer.GetSceneFrame(snapshot, basis.TimeUs);
+        var request = basis with
+        {
+            Project = snapshot,
+            PreparedFrame = new(snapshot, basis.TimeUs, OutputMode.Transparent, RenderTarget.FromComposition(snapshot.Composition), scene, [], []),
+        };
+        var tokenA = new ImageEffectTarget.Token(request.PreparedFrame.FinalGeometry[0].WithRuby);
+        using var whole = renderer.Render(request);
+        var single = Bind("effect-a", tokenA) with { Binding = Bind("effect-a", tokenA).Binding with { Weight = weight } };
+        using var oneToken = renderer.Render(Bindings(request, single));
+        SkiaTestReadback.AssertRasterDifference(whole.Pixels.ToArray(), oneToken.Pixels.ToArray(), 1, 512);
+    }
+
     [Fact]
     public void 只捕获填充的词元恒等图不拆开邻字光源()
     {

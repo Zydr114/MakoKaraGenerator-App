@@ -137,7 +137,7 @@ public sealed partial class SkiaRenderPipeline
                 foreach (var mask in masks)
                     DrawGlowMask(canvas, mask.Key.Glow, mask.Key.Opacity, mask.Key.Weight,
                         SKBlendMode.Plus, capture, () => Contours(mask.Select(member => new GlowCutout(member.Run, member.Outline)), true, mask.Key.Glow.SpreadPx));
-                Contours(cutouts, false, 0);
+                if (!capture.GlowEmissionOnly) Contours(cutouts, false, 0);
             });
         }
 

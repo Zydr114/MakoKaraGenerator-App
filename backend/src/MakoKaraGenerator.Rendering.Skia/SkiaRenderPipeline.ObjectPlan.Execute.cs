@@ -76,6 +76,8 @@ public sealed partial class SkiaRenderPipeline
         // Legacy scheduling retains its real destination snapshot.
         using var capturedBelow = plan.Below == ObjectBelowSource.DestinationSnapshot ? SnapshotSceneBelow(main, request, bounds, state) : null;
         var below = capturedBelow;
+        using var baseGlowPartition = CreateSharedGlowPartition(request, plan, state, SceneColorPart.BaseGlow);
+        using var rubyGlowPartition = CreateSharedGlowPartition(request, plan, state, SceneColorPart.RubyGlow);
         bool opacityKnown = false;
         // 先处理整行／标记自身部件（保持层准入序），再按独立元素族流式执行「部件捕获／材质 → 该元素族图执行并立即释放旧层」，
         // 最后执行整行／标记级图；避免把所有元素族的原始部件同时留在内存里。
@@ -170,9 +172,19 @@ public sealed partial class SkiaRenderPipeline
             // 其余按非空保留独立表面，像素不变，只可能比开启时多占表面账。
             var probe = _graphPixelChecks ? null : new CaptureDrawProbe();
             var captureBounds = memberBounds ??= MemberOriginalCaptureBounds(request, plan, step.Member, resources);
-            // 辉光按配方确定归属，其余部件按成员分区。
-            var captured = CaptureColorPart(request, CaptureTarget(step.Member), step.Part, captureBounds, state.Budget, resources,
-                step.GlowExclusions ?? (step.Member == plan.Target ? plan.ExcludedTokens : null), step.Sung, probe, band, step.Range);
+            // 辉光按配方确定归属，其余部件按成员分区；存在多成员共享辉光时由整行共享辉光按精确分解拆分。
+            var glowPartition = step.Kind == ObjectPartKind.Original
+                ? step.Part switch
+                {
+                    SceneColorPart.BaseGlow => baseGlowPartition,
+                    SceneColorPart.RubyGlow => rubyGlowPartition,
+                    _ => null,
+                }
+                : null;
+            var captured = glowPartition is not null
+                ? glowPartition.Take(step, probe)
+                : CaptureColorPart(request, CaptureTarget(step.Member), step.Part, captureBounds, state.Budget, resources,
+                    step.GlowExclusions ?? (step.Member == plan.Target ? plan.ExcludedTokens : null), step.Sung, probe, band, step.Range);
             state.Own(captured);
             SetOpacity(captured.QuantizedOpacity);
             var surface = captured.Surface;

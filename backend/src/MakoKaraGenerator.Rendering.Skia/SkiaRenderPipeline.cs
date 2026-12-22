@@ -61,6 +61,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     private readonly ISkiaRenderDevice _device;
     private readonly SkiaRenderDeviceLifetime? _deviceLifetime;
     private readonly Lazy<SceneOpacityProgram> _isolationResources = new(static () => new());
+    private readonly Lazy<SceneGlowPartitionProgram> _glowPartitionProgram = new(static () => new());
     private readonly SceneCompositionProgram _compositionProgram;
     // 关闭时（正式预览／导出）图、材质与空原始部件判定都不为检查同步提交或读回中间产物。
     private readonly bool _graphPixelChecks;
@@ -363,6 +364,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             _alphaReadback.Dispose,
             _compositionProgram.Dispose,
             () => { if (_isolationResources.IsValueCreated) _isolationResources.Value.Dispose(); },
+            () => { if (_glowPartitionProgram.IsValueCreated) _glowPartitionProgram.Value.Dispose(); },
             _overlays.Dispose,
             () => { if (_ownsSurfaceBudget) _surfaceBudget.Dispose(); },
             _backgroundFrames.Dispose,

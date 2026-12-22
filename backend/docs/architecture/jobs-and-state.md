@@ -39,10 +39,17 @@
 
 ```mermaid
 flowchart LR
-    Req["HTTP 命令 / 精确修订读请求"] --> Gate["ProjectSession.Writer<br/>(SemaphoreSlim(1, 1))"]
-    Gate --> CheckState{"MutationBlocked?<br/>(IsClosing / IsClosed / ReadOnly)"}
-    CheckState -- 是 --> Reject503["拒绝 (409/403/503)"]
-    CheckState -- 否 --> CheckRev{"expectedRevision ==<br/>ProjectRevision?"}
+    Req["HTTP 写命令 / 精确修订读请求"] --> Gate["ProjectSession.Writer<br/>(SemaphoreSlim(1, 1))"]
+    Gate --> Kind{"请求类型?"}
+    Kind -- "精确修订读 (ReadModelAsync)" --> ReadClosed{"IsClosed?"}
+    ReadClosed -- 是 --> Read404["返回 404 sessionNotFound"]
+    ReadClosed -- 否 --> ReadRev{"expectedRevision ==<br/>ProjectRevision?"}
+    ReadRev -- 否 --> Read409["返回 409 revisionConflict"]
+    ReadRev -- 是 --> ReadOut["投影读模型并校验预算<br/>（只读会话正常可读，不改历史）"]
+
+    Kind -- "写命令" --> CheckMut{"MutationBlocked?<br/>(IsClosing || IsClosed || ClosePending)<br/>或 IsReadOnly?"}
+    CheckMut -- 是 --> Reject["拒绝 (403/409/503)"]
+    CheckMut -- 否 --> CheckRev{"expectedRevision ==<br/>ProjectRevision?"}
     CheckRev -- 否 --> Conflict409["返回 409 revisionConflict"]
     CheckRev -- 是 --> Exec["在 ProjectWorkspace 上执行领域命令<br/>生成新不可变 Project"]
     Exec --> Changed{"是否产生实质变更?"}
@@ -54,7 +61,8 @@ flowchart LR
 ### 关键设计要点
 
 1. **串行写者闸门（`SemaphoreSlim Writer = new(1, 1)`）**：
-   - 所有工程写命令（104 种具名命令）与精确修订读模型（`GET .../lyrics/branches`、`lyrics/window`、`settings`、`style`、`orchestration` 等）均在同一个 `Writer` 闸门内执行，避免读写撕裂或分页拼接出跨修订的脏数据。
+   - 所有工程写命令（104 种具名命令）与精确修订读模型（`GET .../lyrics/branches`、`lyrics/window`、`settings`、`style`、`orchestration` 等）共用同一个 `Writer` 闸门，避免读写撕裂或分页拼接出跨修订的脏数据。
+   - **读写路径分离**：精确修订读取（`ProjectSession.ReadModels.cs`）仅检查 `IsClosed` 与 `expectedRevision`，**只读会话可正常读取**，且读取不会执行领域命令或更新历史；写命令则先检查 `MutationBlocked`（实际定义为 `IsClosing || IsClosed || ClosePending`）并单独判断 `IsReadOnly`。
    - **耗时准备外置**：需要读取大文件或调用外部 Worker 的命令（如 `lyrics.importAsset`、`composition.setBackgroundAsset`、`audio.replaceAsset`）先在 `Writer` 外部完成资源准备与 SHA-256 固定，再重新进入 `Writer` 复核修订并原子提交（若期间修订已前进，返回 `409 revisionConflict`）。
 2. **不可变 `Project` 与修订号（`ProjectRevision`）**：
    - `Project` 为不可变 C# `record`，每次实质修改或 `Undo`/`Redo` 均生成新快照并单调递增 `ProjectRevision`（Int64 十进制字符串），同时输出结构化 `ProjectChangeSetDto`（标注受影响的 `areas`、`branchIds`、`lineIds`、`tokenIds` 及 `requiresFullRefresh`）。
@@ -66,7 +74,7 @@ flowchart LR
 
 ## 4. 异步任务账本与并发调度器
 
-所有耗时操作——包括工程持久化（`open` / `save` / `recover`）、正式验证（`validation`）、视频导出（`export`）、离线音频分析（`analysis`）以及作者草稿编译/验证（`author.compile` / `author.validate`）——统一纳入 `BackendJob` 体系管理。
+所有耗时操作——包括工程持久化（`open` / `save` / `close` / `recover`）、正式验证（`validation`）、视频导出（`export`）、离线音频分析（`analysis`）以及作者草稿编译/验证（`author-compilation` / `validation`）——统一纳入 `BackendJob` 体系管理。
 
 ### 4.1 任务状态机（`BackendJob.cs`）
 
@@ -80,10 +88,15 @@ stateDiagram-v2
     running --> failed : Worker 异常 / 超时 / 校验失败
     committing --> succeeded : 产物/会话/报告提交成功
     committing --> failed : 提交失败（保留原工程与原会话）
+    committing --> unknown : 终态写账本失败 / 宿主异常退出恢复未完成记录
+    running --> unknown : 宿主异常退出恢复未完成记录
     succeeded --> [*] : 保留期满清理
     failed --> [*] : 保留期满清理
     cancelled --> [*] : 保留期满清理
+    unknown --> [*] : 保留期满清理（不可按失败自动重试）
 ```
+
+- **终态 `unknown` 语义**：当宿主异常退出后从 `BackendJobLedger` 恢复未完成记录，或 `BackendJob.Finish` 写入终态账本失败时，任务进入终态 `unknown`。此时目标工程或产物可能已经发布，客户端必须原样呈现并核对实际工程状态，**绝不能将其视作普通失败自动重试**。
 
 - **进度单调性校验**：`ReportProgress`（渲染帧进度）与 `ReportAnalysisProgress`（48kHz 采样进度）严格校验单调递增与上限边界，防止乱序或非法进度回退；导出任务还通过 `volatile BackendExportPreviewFrame? _latestExportPreview` 提供无锁最新抽帧预览。
 - **不可取消提交屏障**：进入 `EnterCommitting()` 后 `CanCancel` 立即置为 `false` 并落盘状态，避免在最终提交窗口中途撕裂工程或产物状态。

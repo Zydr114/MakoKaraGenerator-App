@@ -24,7 +24,7 @@ flowchart TB
     end
 
     subgraph ClientLayer["无 UI 通信客户端层（纯 TS，零外部包）"]
-        Client["src/client/<br/>MakoClient / ClientSession / HttpTransport<br/>CommandQueue / EventStream / JobWatcher"]
+        Client["src/client/<br/>MakoClient / ClientSession / HttpTransport<br/>ProjectCommandQueue / EventStream / JobWatcher"]
     end
 
     subgraph ProtocolLayer["契约类型层（纯 TS，零外部包）"]
@@ -125,7 +125,7 @@ export type EditPage = 'lyrics' | 'orchestration' | 'appearance';
 
 1. **AGPL v3 词典资产门禁（`excludeKuromojiIpadicPlugin`）**：构建解析与 `closeBundle` 阶段严禁静态引用 `@patdx/kuromoji/dict` 或在 `dist/` 中输出任何 `ipadic` / `*.dat.gz` 文件；运行时仅由用户按需下载或导入 BSD-3-Clause `NAIST-jdic`。
 2. **第三方许可证自动随包分发**：
-   - `bundleThirdPartyFontLicensesPlugin` 在 `vite build` 时将 `docs/third-party/fonts/` 中的 5 份 OFL-1.1 许可证文本复制到 `dist/licenses/fonts/`；
+   - `bundleThirdPartyFontLicensesPlugin` 在 `vite build` 时将 `docs/third-party/fonts/` 中的 5 个文件（4 份 OFL-1.1 许可证原文：`RobotoFlex-OFL.txt`、`NotoSansSC-OFL.txt`、`NotoSansJP-OFL.txt`、`MapleMono-OFL.txt`，以及 1 份 `README.md`）复制到 `dist/licenses/fonts/`；
    - `mako-bundle-stretch-license` 将 `signalsmith-stretch-MIT.txt` 打包至 `dist/licenses/audio/`。
 
 ### 4.3 常用开发与验证命令

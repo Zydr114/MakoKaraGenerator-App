@@ -44,7 +44,7 @@
 flowchart LR
     Store["EditorSession / 各业务 Store"] --> Mako["MakoClient 门面"]
     Mako --> Session["ClientSession<br/>(登记 / Resume / 心跳)"]
-    Mako --> Queue["CommandQueue<br/>(每工程 FIFO 串行发送)"]
+    Mako --> Queue["ProjectCommandQueue<br/>(每工程 FIFO 串行发送)"]
     Mako --> Watcher["JobWatcher<br/>(SSE + GET 权威收敛)"]
     Mako --> SSE["EventStream + sse-parser<br/>(断线重连 / resync)"]
     Session --> Transport["HttpTransport<br/>(Bearer + Receipt + Clock)"]
@@ -70,9 +70,9 @@ flowchart LR
   - 仅在网络瞬断或可恢复错误时使用**完全相同的 `requestId` 与载荷**重试（命中后端 `ClientRequestReceiptStore` 幂等重放）；
   - 若请求已发出但连接中断且无法确认服务端是否落盘，抛出 `OutcomeUnknownError`，绝不擅自换新 `requestId` 重发造成重复执行，而是引导上层重新读取权威状态。
 
-### 2.3 `CommandQueue` 与 `EditorSession` 精确修订刷新
+### 2.3 `ProjectCommandQueue` 与 `EditorSession` 精确修订刷新
 
-- **每工程 FIFO 队列**：`CommandQueue` 按 `projectSessionId` 串行发送工程命令，在发送前支持调用 `guard(currentRevision)` 防止过时 UI 目标套用到更新的修订。
+- **每工程 FIFO 队列**：`ProjectCommandQueue` 按 `projectSessionId` 串行发送工程命令，`expectedRevision` 与 `requestId` 均在队列轮到该命令执行时才确定（连续入队两条命令时，第二条自动使用第一条执行后的最新修订），并在发送前支持调用 `guard(currentRevision)` 防止过时 UI 目标套用到更新的修订。
 - **增量感知与单飞刷新（Single-Flight）**：
   - `EditorSession` 收到 `ProjectCommandResponse` 或 SSE `project.changed` 后，检查 `changeSet.areas`：
     - 若仅涉及 `orchestration` / `presetApplications` / `performers`（`OWN_READ_AREAS`）且无行变更，则仅更新摘要，由对应页面 Store 自行按修订刷新；

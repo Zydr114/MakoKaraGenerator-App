@@ -148,7 +148,7 @@ flowchart BT
    - Kestrel 限制最大并发连接 `64`、请求头总大小 `16 KiB`、请求头超时 `15s`；默认禁用请求体上限（或跟随 `MAKO_BACKEND_MAX_ASSET_BYTES`）。
    - 全局校验 Loopback 来源、Host authority、Origin 白名单与 CORS 预检；屏蔽 query string 日志以防止敏感信息泄露。
 2. **端点模块化组织（`ServerEndpoints.*.cs`）**：
-   - `ServerEndpoints.cs` 统一注册 `/api/v1` 下的 116 条路由与 `/internal/gpu-preview-streams/*` 两条桌面私有路由，按领域拆分为 27 个 partial 文件（如 `ServerEndpoints.ReadModels.cs`、`ServerEndpoints.Style.cs`、`ServerEndpoints.GpuStream.cs`、`ServerEndpoints.Export.cs`、`ServerEndpoints.Author.cs`、`ServerEndpoints.TemplateLibrary.cs` 等）。
+   - `ServerEndpoints.cs` 统一注册 `/api/v1` 下的 116 条路由与 `/internal/gpu-preview-streams/*` 两条桌面私有路由，`ServerEndpoints` 共 **31 个文件**（含主文件 `ServerEndpoints.cs` 与 30 个按领域拆分的 partial 文件，如 `ServerEndpoints.ReadModels.cs`、`ServerEndpoints.Style.cs`、`ServerEndpoints.GpuStream.cs`、`ServerEndpoints.Export.cs`、`ServerEndpoints.Author.cs`、`ServerEndpoints.TemplateLibrary.cs` 等）。
    - JSON 序列化统一配置为 `CamelCase`、忽略 `null`（明确 required-null 字段除外）、枚举输出 `camelCase` 字符串；严格请求 DTO 启用未知字段拒绝。
 3. **优雅停机排水（`ServerShutdown.cs` + `Program.cs`）**：
    - 监听 `ApplicationStopping`（或 `MAKO_BACKEND_SHUTDOWN_STDIN=1` 时的父进程 stdin 关闭信号），立即停止接收新的 `POST/PUT/DELETE`（返回 `503 sessionClosing`），并等待已接受操作、预览流、音频准备及保存事务完成排水。

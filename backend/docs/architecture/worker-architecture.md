@@ -10,9 +10,9 @@
 
 ## 1. 为什么采用独立受管 Worker 架构
 
-`Backend.Server`（ASP.NET Core 进程）本身**不直接执行** Skia/Vulkan GPU 渲染、HarfBuzz 字体枚举、FFmpeg 媒体解码/导出或 `.mkfx` 动态编译程序集的运行期求值，而是全部委派给独立子进程 **`MakoKaraGenerator.Backend.Worker`**：
+`Backend.Server`（ASP.NET Core 进程）将 Skia/Vulkan GPU 渲染、HarfBuzz 字体检查、音频准备、正式验证、离线节拍分析、单轨视频渲染/编码以及 `.mkfx` 动态编译程序集的运行期求值委派给独立子进程 **`MakoKaraGenerator.Backend.Worker`**：
 
-1. **故障与内存隔离**：GPU 驱动崩溃、Vulkan 设备丢失、受损媒体文件导致 FFmpeg 异常或作者脚本触发内存/预算越界时，仅影响单个 Worker 子进程，不会导致主 `Backend.Server` 崩溃或丢失内存中未保存的工程会话。
+1. **故障与内存隔离（及多音轨导出边界）**：GPU 驱动崩溃、Vulkan 设备丢失、Worker 侧媒体探测/渲染异常或作者脚本触发内存/预算越界时，仅影响单个 Worker 子进程，不会导致主 `Backend.Server` 崩溃或丢失内存中未保存的工程会话。需要注意的是，在**多音轨导出**（`Backend.Hosting/Audio/MultitrackAudioExport.cs`）中，Hosting 宿主进程会直接调用外部 FFmpeg / Rubber Band 进行解码、变调、编码和最终混流，并在宿主进程内直接执行 MDX-Net 分离推理与混音，仅将无声视频渲染交给导出 Worker；因此进程隔离无法覆盖多音轨导出的整条链路。
 2. **硬资源与进程树管控**：`Backend.Worker` 启动伊始即调用 `ProcessGuards.InitializeCurrentProcessGuard()` 建立独立进程组/JobObject/subreaper，并按需通过 `MAKO_BACKEND_WORKER_MEDIA_LIMIT_BYTES` 施加 OS 级文件大小限制，确保取消或超时后可整组干净回收（含 FFmpeg 子进程）。
 3. **固定部署与显式设备绑定**：Worker 启动时即从环境锁定 `MAKO_RENDER_BACKEND`（`cpu` / `vulkan`）与 `MAKO_BACKEND_GPU_PREVIEW`，运行期间任何作者代码均无法篡改设备选择。
 
@@ -120,7 +120,8 @@ sequenceDiagram
         Main->>Worker: set-playback-state
         Worker->>Worker: 渲染单帧 -> 写入三槽池 (Free -> Writing -> Ready -> ExportedAwaitRelease)
         Worker-->>Main: frame (含 DMA-BUF FD 或 SHM 槽偏移)
-        Main->>FE: 共享纹理 / 帧图像绘制完成后回传 release
+        Main->>FE: 共享纹理传递 (DMA-BUF) 或 MessagePort 投递帧缓冲 (SHM)
+        Note over Main,FE: DMA-BUF：必须等 Electron 触发 allReferencesReleased 后再归还槽位<br/>（仅收到 Renderer drawn 不可复用）；SHM：走独立 MessagePort 确认流程
         Main->>Worker: release (归还槽位 -> Free)
     end
 ```

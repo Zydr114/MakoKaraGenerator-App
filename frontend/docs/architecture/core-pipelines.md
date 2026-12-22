@@ -49,7 +49,8 @@ flowchart LR
 ### 3.2 Web Worker 声学分析与 Canvas 渲染
 
 - **离线声学分析（`audio-analysis.worker.ts` + `audio-analysis-dsp.ts`）**：
-  - 后台分块处理最长 **900 秒（15 分钟）** 音频（字节预算 `16 MiB`），基于 `fft.js` 与 `pitchy` 计算双层 Peak/RMS 波形、Mel STFT 频谱、Spectral Flux 瞬态 Onset 标记及 `F0` 人声音高轮廓；
+  - 共享音频解码器（`audio-controller.ts`）限制编码音频文件不超过 **128 MiB**、解码后 PCM 内存不超过 **256 MiB**（注：900 秒时长与 16 MiB 结果大小上限属于后端离线音频分析 `WorkerAnalysisContract`）；
+  - 后台分块基于 `fft.js` 计算双层 Peak/RMS 波形、Mel STFT 频谱与 Spectral Flux 瞬态 Onset 标记，并通过**多谐波加权显著度（含中置人声软掩蔽与半谐波抑制）+ Viterbi 动态规划追踪**提取 `F0` 人声音高轮廓（当前未调用 `pitchy`）；
   - 切换 4 套感知色带与 3 档动态范围时仅替换 `d3-scale-chromatic` LUT，**零重算**。
 - **声学时间轴舞台（`Timeline.tsx` + `AcousticStage.tsx` + `acoustic-stage-draw.ts`）**：
   - 顶部集成 `16px` `TimelineMinimap` 全曲导览与 `TimelineToolbar`；
@@ -62,7 +63,7 @@ flowchart LR
 
 | 工作区 | 核心模块 | 关键交互与数据流 |
 | --- | --- | --- |
-| **画面编排** | `OrchestrationPage`、`SceneCanvas`、`StructurePane`、`LeadInViews` | 维护层级容器树（普通组 / `Auto` / `SlotSequence`）、片段分轨与 Schema v36 前奏提示；调用后端 `/scene-measurements` 获取真实 HarfBuzz 墨迹框，在 `SceneCanvas` 上叠加布局参考框与锚点 |
+| **画面编排** | `OrchestrationPage`、`SceneCanvas`、`StructurePane`、`LeadInViews` | 维护层级容器树（普通组 / `Auto` / `SlotSequence`）、片段分轨与 Schema v36 前奏提示；调用后端 `POST /api/v1/project-sessions/{id}/orchestration/measurements` 获取真实 HarfBuzz 墨迹框，在 `SceneCanvas` 上叠加布局参考框与锚点 |
 | **外观编辑** | `AppearancePage`、`BasicStyleTab`、`MaterialParamsTab`、`EffectParamsTab`、`ApplicationsPanel` | 右栏三分页编辑六目标静态样式、两态文字/4 层描边材质参数与预设效果配方；通过 `/resolved-style` 实时溯源五层继承链，支持就地稀疏覆写与「另存为我的模板」 |
 | **样式库与工坊** | `LibraryPage`、`TemplateEditor`、`DraftDetail`、`SourceEditor`、`StyleExpressionEditor`、`SampleInspection` | 左侧管理 `.mktpl` 模板与 `.mkfx` 组件，右侧支持 5 秒日文注音与模拟演唱者试样；`SourceEditor` 与 `StyleExpressionEditor`（CodeMirror 6）均通过 `React.lazy` / 动态 `import()` 按需加载，避免拖慢首屏；支持草稿 300 帧准入体检与单帧分阶段成本剖析 |
 | **效果市场** | `MarketPage`、`MarketDiscoverView`、`MarketBrowseView`、`MarketDetailDialog`、`market-client.ts` | 经同源 `/__mako/market-proxy` 拉取 `catalog.json`（默认 `mkfx.talium.site` 及自定义源），本地分面检索与按源收藏；安装时下载 `.mkfx` 并校验 `SHA-256` 后上传至后端组件库 |
@@ -85,7 +86,7 @@ flowchart TB
     Bridge --> CanvasGPU["Electron Main 共享纹理 / SHM 绘制"]
 
     CheckEnv -- "否（浏览器或工坊静态检查）" --> StaticCtrl["PreviewController"]
-    StaticCtrl --> StaticAPI["HTTP /api/v1/preview-sessions<br/>(POST frames -> GET image PNG + inspection)"]
+    StaticCtrl --> StaticAPI["HTTP /api/v1/preview-sessions<br/>(POST frame-requests -> 202 等待就绪 -> GET preview-frames/{id}/content PNG + inspection)"]
     StaticAPI --> CanvasPNG["Canvas / Image 静态帧展示 + 检查叠加层"]
 ```
 

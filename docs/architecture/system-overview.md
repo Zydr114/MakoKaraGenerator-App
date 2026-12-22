@@ -59,7 +59,7 @@ flowchart TB
     subgraph ClientTier["用户界面层（浏览器 / Electron Renderer）"]
         Editor["前端编辑器<br/>React 19 + TS (frontend/src/editor)"]
         AudioWorker["浏览器后台 Worker<br/>声学分析 / 日语分词 / 保调 WASM"]
-        MakoClient["通信客户端<br/>MakoClient + CommandQueue + SSE<br/>(frontend/src/client)"]
+        MakoClient["通信客户端<br/>MakoClient + ProjectCommandQueue + SSE<br/>(frontend/src/client)"]
         Editor <--> AudioWorker
         Editor --> MakoClient
     end
@@ -76,7 +76,7 @@ flowchart TB
 
     subgraph BackendTier["后端服务层（.NET 10 Loopback Server）"]
         Server["Backend.Server<br/>ASP.NET Core Minimal API<br/>127.0.0.1:0 + LoopbackSecurity"]
-        Hosting["Backend.Hosting<br/>ProjectSessionRegistry / ClientRegistry<br/>BackendTaskScheduler / GpuWorkerPool"]
+        Hosting["Backend.Hosting<br/>ProjectSessionRegistry / ClientRegistry<br/>BackendTaskScheduler / GpuWorkerPool<br/>MultitrackAudioExport (宿主内 MDX + FFmpeg)"]
         CoreApp["Core + Application + Scripting.Compiler<br/>不可变 Project / Schema v38 / Roslyn 编译"]
         Server --> Hosting
         Hosting --> CoreApp
@@ -84,8 +84,8 @@ flowchart TB
 
     subgraph WorkerTier["受管隔离执行层（Backend.Worker 子进程）"]
         PreviewWorker["渲染 / 预览 Worker<br/>Skia (CPU/Vulkan) + HarfBuzz + SDK v2"]
-        JobWorker["任务 Worker<br/>音频准备 / 正式验证 / 视频导出 / 音频分析"]
-        ExtTools["外部媒体与推理<br/>FFmpeg / FFprobe / Rubber Band / MDX-Net"]
+        JobWorker["任务 Worker<br/>音频准备 / 正式验证 / 视频渲染导出 / 离线音频分析"]
+        ExtTools["外部媒体工具<br/>FFmpeg / FFprobe"]
         JobWorker --> ExtTools
     end
 
@@ -96,6 +96,8 @@ flowchart TB
     Hosting -- "stdin/stdout 帧协议<br/>(WorkerBackend*Executor)" --> JobWorker
     PreviewWorker == "DMA-BUF (SOCK_SEQPACKET+FD)<br/>或 SHM (Pipe/Unix Socket)" ==> NativeAddons
 ```
+
+> **进程隔离边界说明**：常规预览、音频准备、正式验证、离线节拍分析与单轨视频导出均交由受管 `Backend.Worker` 子进程执行；但在**多音轨导出**（`Backend.Hosting/Audio/MultitrackAudioExport.cs`）链路中，Hosting 宿主进程会直接调用外部 FFmpeg / Rubber Band 执行解码、变调、编码与混流，并在宿主进程内运行 MDX-Net 分离推理与混音，仅将无声视频渲染交给导出 Worker，因此进程隔离无法覆盖多音轨导出的整条链路。
 
 ---
 
@@ -129,19 +131,20 @@ flowchart TB
 sequenceDiagram
     participant UI as 前端页面 (Workspace / Appearance / Orchestration)
     participant Session as EditorSession
-    participant Queue as CommandQueue (FIFO)
+    participant Queue as ProjectCommandQueue (FIFO)
     participant Server as Backend.Server + ProjectSession
     participant SSE as ClientEventJournal (SSE)
 
     UI->>Session: 发起编辑操作（如打轴/改样式/编排）
-    Session->>Queue: 入队命令（附带当前 expectedRevision 与 requestId）
+    Session->>Queue: 入队命令（仅传命令与可选 guard）
+    Note over Queue: 轮到该命令执行时才填入当前最新 expectedRevision 与新 requestId<br/>（连续入队两条命令时，第二条使用第一条执行后的最新修订）
     Queue->>Server: POST /api/v1/project-sessions/{id}/commands
     Note over Server: 1. 校验 Bearer + ClientId + HostInstanceId<br/>2. ClientRequestReceiptStore 幂等查重<br/>3. 获取 ProjectSession.Writer 单写者锁<br/>4. 校验 expectedRevision 并生成新不可变 Project
     Server-->>Queue: 200 ProjectCommandResponse (projectRevision++, changeSet)
     Server-)SSE: 追加 project.changed 事件（eventSeq++）
     Queue-->>Session: 返回命令回执，按 changeSet 触发单飞读模型刷新
     SSE--)Session: 推送事件通知（其他视图/Store 感知变更）
-    Session->>Server: GET .../lyrics/window?expectedRevision=N (精确修订读取)
+    Session->>Server: GET .../lyrics/window?branchId=<id>&expectedRevision=N (精确修订读取)
     Server-->>Session: 返回一致性分页快照
     Session-->>UI: 更新 ObservableValue 状态，触发 React 局部重渲染
 ```
@@ -149,9 +152,9 @@ sequenceDiagram
 ### 4.2 异步长任务调度流程（持久化 / 验证 / 导出 / 音频分析 / 作者编译）
 
 1. **受控提交**：前端带幂等 `metadata`（`requestId`、`hostInstanceId`、`validUntilUtc`）发起任务 POST 请求，服务端通过 `BackendJobLedger` 登记 `queued` 状态并立即返回 `202 Accepted`（携带 `jobId`）。
-2. **三层并发准入**：`BackendTaskScheduler` 按任务类型独立维护全局最大运行数（`MaxRunning`）、单客户端上限（`MaxRunningPerClient`）、单工程上限（`MaxRunningPerProject`）及排队上限（`MaxQueued` / `MaxQueuedPerClient`），满额返回 `429`。
-3. **固定输入与 Worker 隔离执行**：取得执行许可后，Host 将工程快照、资源文件 SHA-256 与已编译脚本产物打包为固定输入，经 `WorkerBackend*Executor` 拉起或复用受管 `Backend.Worker` 子进程执行；Worker 通过进度通道持续回传帧进度、抽帧预览或采样进度。
-4. **权威状态与 SSE 联动**：`BackendJob` 状态按 `queued → running → committing → succeeded / failed / cancelled` 演进，每次迁移均写入 `ClientEventJournal`（`job.changed` / `job.progress` / `job.terminal`）。前端 `JobWatcher` 同时监听 SSE 与兜底轮询 `GET /api/v1/jobs/{id}`，断线或重同步时以 `GET` 为唯一权威。
+2. **统一三层并发准入与调度边界**：正式验证（`validation`）、视频导出（`export`）、离线音频分析（`analysis`）、作者编译（`author-compilation`）与作者验证（`validation`）**共用同一个 `_taskScheduler`**（`BackendTaskScheduler`），共同受全局最大运行数（`MaxRunning`）、单客户端上限（`MaxRunningPerClient`）、单工程上限（`MaxRunningPerProject`）及排队上限（`MaxQueued` / `MaxQueuedPerClient`）约束，会相互占用运行与排队名额，满额返回 `429`。音频准备另有独立的 `_audioPreparationScheduler`；工程持久化（`open` / `save` / `close` / `recover`）则不走这套统一的 Worker 调度执行流程。
+3. **固定输入与 Worker 隔离执行**：取得执行许可后，Host 将工程快照、资源文件 SHA-256 与已编译脚本产物打包为固定输入，经 `WorkerBackend*Executor` 拉起或复用受管 `Backend.Worker` 子进程执行（多音轨导出则在 Hosting 内执行 MDX 分离/混音与 FFmpeg 解码/编码/混流，并将无声视频渲染交给导出 Worker）；Worker 通过进度通道持续回传帧进度、抽帧预览或采样进度。
+4. **权威状态与 SSE 联动**：`BackendJob` 状态按 `queued → running → committing → succeeded / failed / cancelled / unknown` 演进，每次迁移均写入 `ClientEventJournal`（`job.changed` / `job.progress` / `job.terminal`）。其中终态 `unknown` 可能在宿主异常退出后恢复未完成账本记录，或终态写账本失败时产生；此时工程可能已经发布，**不能按失败自动重试**。前端 `JobWatcher` 同时监听 SSE 与兜底轮询 `GET /api/v1/jobs/{id}`，断线或重同步时以 `GET` 为唯一权威。
 
 ### 4.3 双模式预览调度流程
 
@@ -159,10 +162,10 @@ sequenceDiagram
   1. 前端 `GpuPreviewController`（工程预览）与 `WorkshopStreamController`（样式库试样）共享串行队列 `enqueueDesktopPreviewOperation`，保证跨页切换严格释放每客户端 1 条流的配额。
   2. 前端调用 `POST /api/v1/gpu-preview-streams`（或换代 `PUT .../source`），Server 从 `GpuWorkerPool`（Vulkan 预热备用池 / CPU 按需启动）分配 Worker，打开三槽池。
   3. Electron Main 通过 `/internal/gpu-preview-streams/{id}/claim` 领取通道信息，与 Worker 建立私有直连（Linux `SOCK_SEQPACKET` + `SCM_RIGHTS` 或跨平台 Local Stream + SHM），完成 `hello` 与 `clock-ping/pong` 校准。
-  4. 播放时前端仅通过 Electron IPC 投递 `set-playback-state`，Worker 自主按目标帧率渲染并投递帧租约，Renderer 绘制完成后发回 `release` 归还槽位；发生不可恢复异常时进入双端 `Quarantine` 隔离。
+  4. 播放时前端仅通过 Electron IPC 投递 `set-playback-state`，Worker 自主按目标帧率渲染并投递帧租约。DMA-BUF 路径必须等待 Electron 触发 `allReferencesReleased` 后，再由 Electron Main 向 Worker 发送 `release` 归还槽位，仅收到 Renderer 的 `drawn` 不能复用槽位；SHM 路径则走独立的确认流程（`shm-consumer.cjs` 在收到 Renderer 经 MessagePort 发回的 `drawn`/`released` 后向 Worker 发送 `release`）。发生不可恢复异常时进入双端 `Quarantine` 隔离。
 - **静态预览会话（浏览器模式 / 叠加层与成本剖析）**：
-  1. 前端 `PreviewController` 创建 `/api/v1/preview-sessions`，按需请求指定 `timeUs` 与 `sourceRevision` 的静态帧（`POST .../frames`）。
-  2. 后端通过 `ProjectPreviewFrameSessionFactory` 调度 `Backend.Worker` 渲染单帧，经 `SkiaBackendPreviewPngEncoder` 编码为 PNG（及可选检查叠加层/单帧成本剖析 JSON）并受 `PreviewFrameHandleStore` 租约保护，前端按 `GET /api/v1/preview-frames/{id}/image` 拉取展示。
+  1. 前端 `PreviewController` 创建 `/api/v1/preview-sessions`，通过 `POST /api/v1/preview-sessions/{id}/frame-requests`（携带 `expectedSourceRevision`、`previewGeneration`、`requestSeq`、`timeUs`、`intent` 等字段）请求目标帧，服务端校验后返回 `202 Accepted`。
+  2. 后端通过 `ProjectPreviewFrameSessionFactory` 调度 `Backend.Worker` 渲染单帧，经 `SkiaBackendPreviewPngEncoder` 编码为 PNG（及可选检查叠加层/单帧成本剖析 JSON）并受 `PreviewFrameHandleStore` 租约保护；前端等待目标帧就绪后，通过 `GET /api/v1/preview-frames/{id}/content` 拉取 PNG 展示。
 
 ---
 
@@ -170,17 +173,18 @@ sequenceDiagram
 
 ### 5.1 统一构建与增量感知（`scripts/app.mjs` & `scripts/build-state.mjs`）
 
-- **产物隔离**：所有本地构建与运行时产物统一存放于 `.local/`（包括 `.local/backend-dist/<timestamp>`、`.local/backend-current.json`、运行时数据与发布包），严禁污染源码树或引用外部 `MAKO_BACKEND_REPO`。
+- **产物与运行目录隔离**：前端 Web 构建产物位于 `frontend/dist`；后端发布与本地构建中间产物存放于 `.local/`（包括 `.local/backend-dist/<timestamp>`、`.local/backend-current.json` 与发布包），严禁污染源码树或引用外部 `MAKO_BACKEND_REPO`。运行时数据与用户配置在 Linux 下默认位于 `.local/`，在 **Windows 下默认位于用户数据目录**（见 `desktop/runtime/app-paths.cjs`）。
 - **增量重建**：`pnpm desktop` 启动前通过 `desktopBuildState` 校验源码输入指纹——后端或原生代码改动触发完整桌面重建（原生库 → 前端 Web → 后端发布），仅前端源码改动则只执行前端构建。
 - **后端发布工具**：`backend/tools/backend-web-host/host.py publish` 负责发布匹配版本的 `Backend.Server`、`Backend.Worker`、`.NET 10` 脚本参考集（`script-refs/net10.0`）并写入 `deployment.json`；桌面构建阶段由 `scripts/desktop-build.mjs` 追加原生库哈希至 `gpu-preview-manifest.json`。
 
 ### 5.2 CI 质量门禁与双端打包
 
-- **持续集成（`.github/workflows/ci.yml`）**：在 `ubuntu-latest` 与 `windows-latest` 上并行验证：
-  - Linux 原生 `media-envelope` CTest；
-  - 后端全量构建与 xUnit 测试（排除 `Category=PublishedServer` 与 `Category=RequiresVulkan`）；
-  - API 合同冻结零漂移检查（`freeze.py --check` + `validate.py`）；
-  - 前端 `typecheck`、`test:unit`（含依赖边界 `dependency-boundaries.test.ts` 与合同校验 `contract.test.ts`）、`build` 以及根级启动器与桌面运行边界测试（`pnpm run test:root`）。
+- **持续集成（`.github/workflows/ci.yml`）**：
+  - 在 `ubuntu-latest` 与 `windows-latest` 上并行验证：
+    - Linux 原生 `media-envelope` CTest（仅 Linux）；
+    - 后端全量构建与 xUnit 测试（排除 `Category=PublishedServer` 与 `Category=RequiresVulkan`）；
+    - 前端 `typecheck`、`test:unit`（含依赖边界 `dependency-boundaries.test.ts` 与合同校验 `contract.test.ts`）、`build` 以及根级启动器与桌面运行边界测试（`pnpm run test:root`）与 `backend-web-host` Python 单测；
+  - **API Contract CI 仅在 `ubuntu-latest` 上运行**：执行 `freeze.py --check` 与 `validate.py`，保证冻结 HTTP 合同零漂移。
 - **自动化 Nightly 与正式发版（`.github/workflows/package.yml`）**：
   - `main` 分支每次推送自动构建双端包并滚动更新 `nightly` Pre-release；
   - 正式版本通过手动 `workflow_dispatch`（`create_release: true`）生成 `vX.Y.Z` Draft Release：

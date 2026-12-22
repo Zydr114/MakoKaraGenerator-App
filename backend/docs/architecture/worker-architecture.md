@@ -12,7 +12,7 @@
 
 `Backend.Server`（ASP.NET Core 进程）将 Skia/Vulkan GPU 渲染、HarfBuzz 字体检查、音频准备、正式验证、离线节拍分析、单轨视频渲染/编码以及 `.mkfx` 动态编译程序集的运行期求值委派给独立子进程 **`MakoKaraGenerator.Backend.Worker`**：
 
-1. **故障与内存隔离（及多音轨导出边界）**：GPU 驱动崩溃、Vulkan 设备丢失、Worker 侧媒体探测/渲染异常或作者脚本触发内存/预算越界时，仅影响单个 Worker 子进程，不会导致主 `Backend.Server` 崩溃或丢失内存中未保存的工程会话。需要注意的是，在**多音轨导出**（`Backend.Hosting/Audio/MultitrackAudioExport.cs`）中，Hosting 宿主进程会直接调用外部 FFmpeg / Rubber Band 进行解码、变调、编码和最终混流，并在宿主进程内直接执行 MDX-Net 分离推理与混音，仅将无声视频渲染交给导出 Worker；因此进程隔离无法覆盖多音轨导出的整条链路。
+1. **故障与内存隔离（及多音轨导出边界）**：GPU 驱动崩溃、Vulkan 设备丢失、Worker 侧媒体探测/渲染异常或作者脚本触发内存/预算越界时，仅影响单个 Worker 子进程，不会导致主 `Backend.Server` 崩溃或丢失内存中未保存的工程会话。需要注意的是，在**多音轨导出**（`Backend.Hosting/Audio/MultitrackAudioExport.cs`）中，Hosting 宿主进程会在**进程内**直接执行 MDX-Net 分离推理、混音，并优先通过 `RubberBandOffline` 在宿主进程内加载原生 Rubber Band 动态库执行变调（仅当原生动态库不可用时才回退调用外部 FFmpeg 进程的 `rubberband` 滤镜），同时直接调用外部 FFmpeg 进程进行解码、编码与最终混流，仅将无声视频渲染交给导出 Worker；因此进程隔离无法覆盖多音轨导出的整条链路。
 2. **硬资源与进程树管控**：`Backend.Worker` 启动伊始即调用 `ProcessGuards.InitializeCurrentProcessGuard()` 建立独立进程组/JobObject/subreaper，并按需通过 `MAKO_BACKEND_WORKER_MEDIA_LIMIT_BYTES` 施加 OS 级文件大小限制，确保取消或超时后可整组干净回收（含 FFmpeg 子进程）。
 3. **固定部署与显式设备绑定**：Worker 启动时即从环境锁定 `MAKO_RENDER_BACKEND`（`cpu` / `vulkan`）与 `MAKO_BACKEND_GPU_PREVIEW`，运行期间任何作者代码均无法篡改设备选择。
 

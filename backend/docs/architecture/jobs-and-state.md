@@ -83,6 +83,7 @@ stateDiagram-v2
     [*] --> queued : 登记入账 (202 Accepted)
     queued --> running : 获取 BackendTaskScheduler 许可
     queued --> cancelled : 排队期间收到 cancel
+    queued --> unknown : 宿主异常退出恢复未完成记录
     running --> committing : 执行完成，进入原子提交阶段 (CanCancel=false)
     running --> cancelled : 执行期收到 cancel 并退出
     running --> failed : Worker 异常 / 超时 / 校验失败
@@ -96,7 +97,10 @@ stateDiagram-v2
     unknown --> [*] : 保留期满清理（不可按失败自动重试）
 ```
 
-- **终态 `unknown` 语义**：当宿主异常退出后从 `BackendJobLedger` 恢复未完成记录，或 `BackendJob.Finish` 写入终态账本失败时，任务进入终态 `unknown`。此时目标工程或产物可能已经发布，客户端必须原样呈现并核对实际工程状态，**绝不能将其视作普通失败自动重试**。
+- **终态 `unknown` 与重启恢复语义**：
+  - **跨宿主重启恢复**：新宿主启动初始化 `BackendJobLedger` 时，会将旧宿主账本中**所有非终态记录**（包含仍在排队的 `queued`，以及 `running`、`committing`）改写为终态 `unknown`。该恢复过程仅更新磁盘账本，**不会向新宿主的 `ClientEventJournal` 追加事件**，普通 `GET /api/v1/jobs/{id}`（仅查询当前宿主内存中的 `_jobs` 活动任务）也查不到旧任务。
+  - **当前宿主运行期**：当 `BackendJob.Finish` 写入终态账本失败时，活动任务同样进入终态 `unknown`（此类当前宿主的活动任务迁移会写入 `ClientEventJournal`）。
+  - 无论哪种来源，进入 `unknown` 时目标工程或产物可能已经发布，客户端必须原样呈现并核对实际工程状态，**绝不能将其视作普通失败自动重试**。
 
 - **进度单调性校验**：`ReportProgress`（渲染帧进度）与 `ReportAnalysisProgress`（48kHz 采样进度）严格校验单调递增与上限边界，防止乱序或非法进度回退；导出任务还通过 `volatile BackendExportPreviewFrame? _latestExportPreview` 提供无锁最新抽帧预览。
 - **不可取消提交屏障**：进入 `EnterCommitting()` 后 `CanCancel` 立即置为 `false` 并落盘状态，避免在最终提交窗口中途撕裂工程或产物状态。

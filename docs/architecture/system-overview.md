@@ -76,7 +76,7 @@ flowchart TB
 
     subgraph BackendTier["后端服务层（.NET 10 Loopback Server）"]
         Server["Backend.Server<br/>ASP.NET Core Minimal API<br/>127.0.0.1:0 + LoopbackSecurity"]
-        Hosting["Backend.Hosting<br/>ProjectSessionRegistry / ClientRegistry<br/>BackendTaskScheduler / GpuWorkerPool<br/>MultitrackAudioExport (宿主内 MDX + FFmpeg)"]
+        Hosting["Backend.Hosting<br/>ProjectSessionRegistry / ClientRegistry<br/>BackendTaskScheduler / GpuWorkerPool<br/>MultitrackAudioExport (宿主内 MDX/Rubber Band + 外部 FFmpeg)"]
         CoreApp["Core + Application + Scripting.Compiler<br/>不可变 Project / Schema v38 / Roslyn 编译"]
         Server --> Hosting
         Hosting --> CoreApp
@@ -97,7 +97,7 @@ flowchart TB
     PreviewWorker == "DMA-BUF (SOCK_SEQPACKET+FD)<br/>或 SHM (Pipe/Unix Socket)" ==> NativeAddons
 ```
 
-> **进程隔离边界说明**：常规预览、音频准备、正式验证、离线节拍分析与单轨视频导出均交由受管 `Backend.Worker` 子进程执行；但在**多音轨导出**（`Backend.Hosting/Audio/MultitrackAudioExport.cs`）链路中，Hosting 宿主进程会直接调用外部 FFmpeg / Rubber Band 执行解码、变调、编码与混流，并在宿主进程内运行 MDX-Net 分离推理与混音，仅将无声视频渲染交给导出 Worker，因此进程隔离无法覆盖多音轨导出的整条链路。
+> **进程隔离边界说明**：常规预览、音频准备、正式验证、离线节拍分析与单轨视频导出均交由受管 `Backend.Worker` 子进程执行；但在**多音轨导出**（`Backend.Hosting/Audio/MultitrackAudioExport.cs`）链路中，Hosting 宿主进程会在**进程内**运行 MDX-Net 分离推理、混音，并优先通过 `RubberBandOffline` 在宿主进程内加载原生 Rubber Band 动态库执行变调（仅当原生动态库不可用时才回退调用外部 FFmpeg 进程的 `rubberband` 滤镜），同时直接调用外部 FFmpeg 进程执行解码、编码与混流，仅将无声视频渲染交给导出 Worker；因此进程隔离无法覆盖多音轨导出的整条链路。
 
 ---
 
@@ -109,7 +109,7 @@ flowchart TB
 | --- | --- | --- |
 | **前端承载** | Electron `BrowserWindow` 加载 `desktop/runtime/web-server.cjs` 提供的静态 `frontend/dist`（固定端口 `5180` 以保留本机 `localStorage` 偏好） | 系统浏览器访问 Vite Dev Server（`pnpm dev`，默认 `localhost:5173`）或静态服务（`pnpm start`） |
 | **后端拉起** | 由 `desktop/main.cjs`（独立模式）或 `scripts/app.mjs`（launch-config 模式）通过 `desktop/runtime/backend-host.cjs` 启动发布版 `MakoKaraGenerator.Backend.Server`，注入 `MAKO_DESKTOP_CONSUMER_ID/SECRET/MAIN_PID` | 由 `scripts/app.mjs` 经 `frontend/scripts/backend-launcher.mjs` 拉起匹配版本后端，并将启动凭证写入临时 bootstrap 文件供 Vite 插件 `/__mako/bootstrap` 读取 |
-| **连续预览流** | 启用 `preview.gpu-streams`：Linux 单 GPU 默认 Vulkan + `dma-buf`，Windows 与 Linux 多 GPU 默认 `shm`；通过 Electron Main 共享纹理/共享内存直绘至页面 | 不具备桌面 consumer 身份，服务端不宣告 `preview.gpu-streams`，前端自动使用静态预览会话（`/api/v1/preview-sessions` + PNG 帧拉取） |
+| **连续预览流** | 启用 `preview.gpu-streams`：仅打包版等 standalone 启动分支（`desktop/main.cjs`）会根据 Electron 检测到的 GPU 数量在 Linux 多 GPU 环境下默认改选 `shm`；`pnpm desktop` 的 `--launch-config` 分支（`scripts/app.mjs`）不执行该检测，Linux 上未显式指定 `MAKO_PREVIEW_TRANSPORT` 时 Vulkan 流仍默认 `dma-buf`（Windows 与 CPU 流默认 `shm`）；通过 Electron Main 共享纹理/共享内存直绘至页面 | 不具备桌面 consumer 身份，服务端不宣告 `preview.gpu-streams`，前端自动使用静态预览会话（`/api/v1/preview-sessions` + PNG 帧拉取） |
 | **本地文件与协议** | `desktop/runtime/project-files.cjs`、`export-files.cjs`、`market-protocol.cjs` 提供原生文件对话框、文件拖入、`makokara://` 深链安装与桌面导出目录写入 | 受限于浏览器沙箱：通过 `POST /api/v1/assets` 上传素材、受控目录句柄（`/api/v1/file-handles`）与浏览器下载交互 |
 | **外部资源代理** | `web-server.cjs` 提供同源 `/__mako/dict-proxy` 与 `/__mako/market-proxy`（绕过浏览器 CORS 并由 `market-proxy.cjs` 经 Electron `net` 请求） | `frontend/vite.config.ts` 复用同一套 `dict-proxy.cjs` / `market-proxy.cjs` 中间件 |
 
@@ -140,8 +140,9 @@ sequenceDiagram
     Note over Queue: 轮到该命令执行时才填入当前最新 expectedRevision 与新 requestId<br/>（连续入队两条命令时，第二条使用第一条执行后的最新修订）
     Queue->>Server: POST /api/v1/project-sessions/{id}/commands
     Note over Server: 1. 校验 Bearer + ClientId + HostInstanceId<br/>2. ClientRequestReceiptStore 幂等查重<br/>3. 获取 ProjectSession.Writer 单写者锁<br/>4. 校验 expectedRevision 并生成新不可变 Project
-    Server-->>Queue: 200 ProjectCommandResponse (projectRevision++, changeSet)
-    Server-)SSE: 追加 project.changed 事件（eventSeq++）
+    Server-)SSE: 产生变更时先调用 PublishEvent("project.changed", …) 写入事件并生成 eventCursor
+    Server-->>Queue: 200 ProjectCommandResponse (projectRevision++, changeSet, eventCursor)
+    Note over Queue,SSE: 客户端实际收到 HTTP 响应与 SSE 推送的先后顺序无保证
     Queue-->>Session: 返回命令回执，按 changeSet 触发单飞读模型刷新
     SSE--)Session: 推送事件通知（其他视图/Store 感知变更）
     Session->>Server: GET .../lyrics/window?branchId=<id>&expectedRevision=N (精确修订读取)
@@ -152,9 +153,14 @@ sequenceDiagram
 ### 4.2 异步长任务调度流程（持久化 / 验证 / 导出 / 音频分析 / 作者编译）
 
 1. **受控提交**：前端带幂等 `metadata`（`requestId`、`hostInstanceId`、`validUntilUtc`）发起任务 POST 请求，服务端通过 `BackendJobLedger` 登记 `queued` 状态并立即返回 `202 Accepted`（携带 `jobId`）。
-2. **统一三层并发准入与调度边界**：正式验证（`validation`）、视频导出（`export`）、离线音频分析（`analysis`）、作者编译（`author-compilation`）与作者验证（`validation`）**共用同一个 `_taskScheduler`**（`BackendTaskScheduler`），共同受全局最大运行数（`MaxRunning`）、单客户端上限（`MaxRunningPerClient`）、单工程上限（`MaxRunningPerProject`）及排队上限（`MaxQueued` / `MaxQueuedPerClient`）约束，会相互占用运行与排队名额，满额返回 `429`。音频准备另有独立的 `_audioPreparationScheduler`；工程持久化（`open` / `save` / `close` / `recover`）则不走这套统一的 Worker 调度执行流程。
-3. **固定输入与 Worker 隔离执行**：取得执行许可后，Host 将工程快照、资源文件 SHA-256 与已编译脚本产物打包为固定输入，经 `WorkerBackend*Executor` 拉起或复用受管 `Backend.Worker` 子进程执行（多音轨导出则在 Hosting 内执行 MDX 分离/混音与 FFmpeg 解码/编码/混流，并将无声视频渲染交给导出 Worker）；Worker 通过进度通道持续回传帧进度、抽帧预览或采样进度。
-4. **权威状态与 SSE 联动**：`BackendJob` 状态按 `queued → running → committing → succeeded / failed / cancelled / unknown` 演进，每次迁移均写入 `ClientEventJournal`（`job.changed` / `job.progress` / `job.terminal`）。其中终态 `unknown` 可能在宿主异常退出后恢复未完成账本记录，或终态写账本失败时产生；此时工程可能已经发布，**不能按失败自动重试**。前端 `JobWatcher` 同时监听 SSE 与兜底轮询 `GET /api/v1/jobs/{id}`，断线或重同步时以 `GET` 为唯一权威。
+2. **统一三层并发准入与调度边界**：正式验证（`validation`）、视频导出（`export`）、离线音频分析（`analysis`）、作者编译（`author-compilation`）与作者验证（`validation`）**共用同一个 `_taskScheduler`**（`BackendTaskScheduler`），共同受全局最大运行数（`MaxRunning`）、单客户端上限（`MaxRunningPerClient`）、单工程上限（`MaxRunningPerProject`）及排队上限（`MaxQueued` / `MaxQueuedPerClient`）约束，会相互占用运行与排队名额，满额返回 `429`。音频准备另有独立的 `_audioPreparationScheduler`；工程持久化（`open` / `save` / `close` / `recover`）则不走 `_taskScheduler` 调度队列。
+3. **差异化执行与固定输入**：取得 `_taskScheduler` 许可后，各任务按职责走不同执行路径：
+   - **正式验证、作者验证与视频导出**：将工程/草稿快照、资源文件 SHA-256 与已编译脚本产物打包为固定输入，经 `WorkerBackend*Executor` 交由受管 `Backend.Worker` 子进程执行（其中多音轨导出由 Hosting 宿主进程在进程内运行 MDX-Net 分离推理、混音及优先加载原生 Rubber Band 动态库变调，并直接调用外部 FFmpeg 执行解码、编码、混流或变调回退，仅将无声视频渲染交给导出 Worker），Worker 通过进度通道持续回传帧进度或抽帧预览；
+   - **离线音频分析（`analysis`）**：仅将固定音频授权 `work.Grant`（路径、大小、SHA-256 与音频档位）交给分析 Worker（`WorkerBackendAnalysisExecutor`）执行并回传采样进度，**无需完整工程快照与脚本产物**；
+   - **作者编译（`author-compilation`）**：取得许可后由 Hosting（`AuthorWorkflowCoordinator`）在**宿主进程内**直接调用 `_authorCompiler.CompileAsync()` 执行 Roslyn 编译，不委派给 `Backend.Worker`。
+4. **权威状态、运行期 SSE 与重启恢复**：
+   - **当前宿主活动任务**：`BackendJob` 状态按 `queued → running → committing → succeeded / failed / cancelled / unknown` 演进，运行期每次状态迁移均写入当前宿主的 `ClientEventJournal`（`job.changed` / `job.progress` / `job.terminal`，含终态写账本失败落入 `unknown` 的情形）；前端 `JobWatcher` 同时监听 SSE 与兜底轮询 `GET /api/v1/jobs/{id}`，断线或重同步时以 `GET` 为唯一权威。
+   - **跨宿主重启恢复**：若旧宿主异常退出，新宿主启动时由 `BackendJobLedger` 将旧宿主账本中**所有非终态记录**（包含 `queued`、`running`、`committing`）改写为终态 `unknown`；该恢复过程**不会向新宿主的 `ClientEventJournal` 追加事件**，普通 `GET /api/v1/jobs/{id}`（仅查当前宿主活动任务）也查不到旧任务。处于 `unknown` 时工程可能已经发布，**不能按失败自动重试**。
 
 ### 4.3 双模式预览调度流程
 

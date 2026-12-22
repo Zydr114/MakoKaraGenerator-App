@@ -493,9 +493,9 @@
 .lt-unannotated-pill {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   height: var(--control-sm);
-  padding: 0 4px 0 8px;
+  padding: 0 2px 0 8px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--warn-container) 78%, var(--surface-high));
   border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--outline-variant));
@@ -507,6 +507,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-height: var(--target-min);
   border: 0;
   background: transparent;
   color: inherit;
@@ -525,8 +526,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: var(--target-min);
+  height: var(--target-min);
   border: 0;
   border-radius: 50%;
   background: transparent;

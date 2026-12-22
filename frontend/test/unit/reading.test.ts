@@ -1,8 +1,9 @@
 import { it, expect } from 'vitest';
 import { alignReading, fallbackSingleKanjiReading, indexReadings } from '../../src/editor/phonetics/reading';
+import { lookupStaticKanjiReadings } from '../../src/editor/phonetics/kanji-readings';
 import { singingDefaults } from '../../src/editor/phonetics/mora-splitter';
 import { annotate, annotateDetailed, planPreparedLine, planReading, planTimedLineRuby } from '../../src/editor/phonetics/annotate';
-import type { FuriganaSpan } from '../../src/editor/phonetics/japanese-furigana';
+import { JapaneseFuriganaService, type FuriganaSpan } from '../../src/editor/phonetics/japanese-furigana';
 import { DEFAULT_TIMING_PREFERENCES as prefs } from '../../src/editor/phonetics/timing-preferences';
 import type { EditorLine } from '../../src/editor/model/lyrics';
 import { RUBY_EDIT_BATCH_SIZE } from '../../src/editor/model/edit-batches';
@@ -29,22 +30,22 @@ it.each([
   ['十本','じっ/ぽん'], ['十本','じゅっ/ぽん'],
 ])('静态音训与促音、半浊音对齐 %s %s', (surface, pattern) => {
   const readings = pattern.split('/');
-  const parts = alignReading(span(surface, readings.join('')), {}, {});
+  const parts = alignReading(span(surface, readings.join('')), {}, {}, lookupStaticKanjiReadings);
   expect(parts.map(s => s.surface)).toEqual([...surface]);
   expect(parts.map(s => s.rubySegments?.join(''))).toEqual(readings);
 });
 
 it.each([['今日','きょう'], ['大人','おとな'], ['二人','ふたり'], ['昨日','きのう'], ['明日','あした'],
   ['時計','とけい'], ['眼鏡','めがね'], ['田舎','いなか'], ['紅葉','もみじ'], ['学運','がっうん']])('保留熟字训或不成立的促音 %s', (surface, reading) => {
-  expect(alignReading(span(surface, reading), {}, {}).map(s => s.surface)).toEqual([surface]);
+  expect(alignReading(span(surface, reading), {}, {}, lookupStaticKanjiReadings).map(s => s.surface)).toEqual([surface]);
 });
 
 it('只保留歧义中段，单字回退优先使用唯一词典音', () => {
   expect(indexReadings('')).toEqual({});
-  expect(alignReading(span('世甲乙界','せあいうかい'), { 甲: ['あ','あい'], 乙: ['いう','う'] }, {}).map(s => s.surface)).toEqual(['世','甲乙','界']);
-  expect(fallbackSingleKanjiReading('鬱', { 鬱: ['うつ'] })).toBe('うつ');
-  expect(fallbackSingleKanjiReading('凛', {})).toBe('りん');
-  for (const ch of ['鬱','悲','唱','凛凛','あ']) expect(fallbackSingleKanjiReading(ch, {})).toBeUndefined();
+  expect(alignReading(span('世甲乙界','せあいうかい'), { 甲: ['あ','あい'], 乙: ['いう','う'] }, {}, lookupStaticKanjiReadings).map(s => s.surface)).toEqual(['世','甲乙','界']);
+  expect(fallbackSingleKanjiReading('鬱', { 鬱: ['うつ'] }, lookupStaticKanjiReadings)).toBe('うつ');
+  expect(fallbackSingleKanjiReading('凛', {}, lookupStaticKanjiReadings)).toBe('りん');
+  for (const ch of ['鬱','悲','唱','凛凛','あ']) expect(fallbackSingleKanjiReading(ch, {}, lookupStaticKanjiReadings)).toBeUndefined();
 });
 
 it('混合表记可注音，准备阶段按词界切假名和英文并保留完整读音区间', () => {
@@ -136,12 +137,34 @@ it('只重切成功后可从新 ID 恢复，打轴中途修改后拒写', async 
 
 it('整词读音约束单字，支持连浊、迭代字与熟字训', () => {
   const index = indexReadings('界,名詞,,,,,,界,カイ\0物,名詞,,,,,,物,モノ\0語,名詞,,,,,,語,カタリ\0時,名詞,,,,,,時,トキ\0');
-  const split = (surface: string, reading: string) => alignReading({ surface, rubySegments: [reading], source: 'kuromoji', isKanji: true }, index, { singing: singingDefaults });
+  const split = (surface: string, reading: string) => alignReading({ surface, rubySegments: [reading], source: 'kuromoji', isKanji: true }, index, { singing: singingDefaults }, lookupStaticKanjiReadings);
   expect(split('世界','せかい').map(s => s.rubySegments)).toEqual([['せ'],['か','い']]);
   expect(split('物語','ものがたり').map(s => s.surface)).toEqual(['物','語']);
   expect(split('時々','ときどき').map(s => s.rubySegments)).toEqual([['と','き'],['ど','き']]);
   expect(split('今日','きょう')).toHaveLength(1);
   expect(split('大人','おとな')).toHaveLength(1);
+});
+
+it('异步日语注音服务按需动态加载静态汉字读音表并产生一致的对齐与单字回退', async () => {
+  const service = new JapaneseFuriganaService();
+  // 注入模拟分词请求，验证 analyzeLinesDetailed 动态导入 kanji-readings.ts 后执行单字对齐与回退。
+  (service as unknown as { request: (payload: { type: string; texts?: string[] }) => Promise<unknown> }).request = async () => ({
+    id: 1,
+    ok: true,
+    tokensList: [
+      [
+        { surface_form: '世界', reading: 'セカイ' },
+        { surface_form: '凛', reading: '*' },
+      ],
+    ],
+    readings: {},
+  });
+  const [analysis] = await service.analyzeLinesDetailed(['世界凛']);
+  expect(analysis?.spans.map((s) => [s.surface, s.rubySegments?.join(''), s.source])).toEqual([
+    ['世', 'せ', 'kuromoji'],
+    ['界', 'かい', 'kuromoji'],
+    ['凛', 'りん', 'kanji-fallback'],
+  ]);
 });
 
 it('重切只影响目标区间，保留英文手动切点和未标注的假名', () => {

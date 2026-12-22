@@ -37,7 +37,7 @@ import { CommitField, Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { StatusBar } from '../workspace/StatusBar';
 import { WorkLayout } from '../workspace/WorkLayout';
-import { isEditing } from '../workspace/Workspace';
+import { isEditing } from '../ui/is-editing';
 import { Group, InspectorHead, Note, Row, ToolButton } from '../workspace/panel';
 import type { OrchestrationState, OrchestrationStore } from './orchestration-store';
 import { clipBands, clipColors } from './clip-bands';

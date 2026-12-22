@@ -22,12 +22,14 @@
   --bg: #f4f5f7;
   --panel: #ffffff;
   --line: #dde1e6;
+  --control-line: #808892;
   --text: #1d2329;
-  --muted: #6b7580;
+  --muted: #5c6670;
   --accent: #2357d6;
-  --ok: #1d8a4e;
-  --warn: #b7791f;
+  --ok: #15733e;
+  --warn: #8f5b0d;
   --err: #c53030;
+  --target-min: 24px;
   --mono: 'Maple Mono', 'Noto Sans SC Variable', 'Noto Sans CJK SC', ui-monospace, monospace;
   font: 13px/1.5 'Noto Sans SC Variable', 'Noto Sans CJK SC', 'Source Han Sans CN', system-ui, -apple-system, 'Microsoft YaHei', sans-serif;
   color: var(--text);
@@ -45,7 +47,7 @@ body {
 button {
   font: inherit;
   padding: 3px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 4px;
   background: #fff;
   color: var(--text);
@@ -67,14 +69,19 @@ button.link {
   border: none;
   background: none;
   color: var(--accent);
-  padding: 0 4px;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  padding: 2px 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 input,
 select {
   font: inherit;
   padding: 2px 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 4px;
 }
 input.num {
@@ -134,7 +141,7 @@ input.num {
 }
 .status-actions button {
   background: #2c3742;
-  border-color: #3d4a57;
+  border-color: #7a8896;
   color: #e8ecf0;
 }
 .status-actions button.primary {

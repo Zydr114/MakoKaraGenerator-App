@@ -1,7 +1,7 @@
-// 顶部迷你总览条（Minimap，16px）：展示全曲缩略波形、当前视口滑块与播放头细线；
+// 顶部迷你总览条（Minimap，24px）：展示全曲缩略波形、当前视口滑块与播放头细线；
 // 支持拖中间滑块平移、拖左右手柄缩放、点击空白处瞬跳。
 
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { AudioAnalysisEngine } from '../audio/audio-analysis-engine';
 import type { PeakSource } from '../model/peaks';
 import {
@@ -13,9 +13,9 @@ import {
 import { observeCanvasDevicePixels, syncCanvasResolution, useDevicePixelRatio } from './canvas-dpr';
 import type { TimelinePalette } from './timeline-palette';
 
-export const MINIMAP_HEIGHT = 16;
-const HANDLE_HIT_PX = 7;
-const MIN_WINDOW_PX = 14;
+export const MINIMAP_HEIGHT = 24;
+const HANDLE_HIT_PX = 12;
+const MIN_WINDOW_PX = 36;
 
 type MinimapDragMode = 'pan' | 'resizeLeft' | 'resizeRight';
 
@@ -27,7 +27,7 @@ interface MinimapDrag {
   originEndRatio: number;
 }
 
-export function TimelineMinimap(props: {
+export const TimelineMinimap = memo(function TimelineMinimap(props: {
   durationUs: number;
   viewport: Viewport;
   playheadUs: number;
@@ -58,110 +58,209 @@ export function TimelineMinimap(props: {
   const propsRef = useRef(props);
   propsRef.current = props;
 
-  // 绘制函数：全曲缩略波形 + 视口窗口 + 播放头
-  const drawRef = useRef<(currentPlayheadUs?: number) => void>(() => {});
-  drawRef.current = (overridePlayheadUs?: number) => {
+  // 静态全曲缩略波形离屏缓存：避免播放期间 60/144fps 每帧重复查询音频并绘制 1,000 条竖线。
+  const waveCacheRef = useRef<{
+    canvas: HTMLCanvasElement;
+    backingWidth: number;
+    backingHeight: number;
+    cssWidth: number;
+    durationUs: number;
+    peaks: PeakSource | undefined;
+    peaksVersion: number;
+    analysis: AudioAnalysisEngine | undefined;
+    analysisVersion: number;
+    bg: string;
+    wave: string;
+    outline: string;
+  } | null>(null);
+  const peaksVersionRef = useRef(0);
+  const lastDrawStateRef = useRef<{ phHalfPx: number; x0: number; x1: number; width: number; cache: unknown } | null>(null);
+
+  const draw = useCallback((overridePlayheadUs?: number, force = false) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const { cssWidth: width } = syncCanvasResolution(canvas, ctx, Math.max(1, canvas.clientWidth), MINIMAP_HEIGHT);
+    const p = propsRef.current;
+    const { cssWidth: width, backingWidth, backingHeight, scaleX, scaleY } = syncCanvasResolution(
+      canvas,
+      ctx,
+      Math.max(1, p.viewport.widthPx),
+      MINIMAP_HEIGHT,
+    );
 
-    ctx.save();
+    // 1. 维护或命中全曲静态缩略波形离屏缓存
+    let cache = waveCacheRef.current;
+    const peaksVersion = peaksVersionRef.current;
+    const cacheMiss =
+      !cache ||
+      cache.backingWidth !== backingWidth ||
+      cache.backingHeight !== backingHeight ||
+      cache.cssWidth !== width ||
+      cache.durationUs !== p.durationUs ||
+      cache.peaks !== p.peaks ||
+      cache.peaksVersion !== peaksVersion ||
+      cache.analysis !== p.analysis ||
+      cache.analysisVersion !== p.analysisVersion ||
+      cache.bg !== p.palette.minimapBg ||
+      cache.wave !== p.palette.minimapWave ||
+      cache.outline !== p.palette.outline;
 
-    // 底色
-    ctx.fillStyle = palette.minimapBg;
-    ctx.fillRect(0, 0, width, MINIMAP_HEIGHT);
+    if (cacheMiss) {
+      const offscreen = cache?.canvas ?? document.createElement('canvas');
+      offscreen.width = backingWidth;
+      offscreen.height = backingHeight;
+      const octx = offscreen.getContext('2d');
+      if (octx) {
+        octx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+        octx.fillStyle = p.palette.minimapBg;
+        octx.fillRect(0, 0, width, MINIMAP_HEIGHT);
 
-    // 全曲缩略波形
-    if (durationUs > 0) {
-      const colCount = Math.max(1, Math.ceil(width));
-      const usPerPx = durationUs / colCount;
-      const midY = MINIMAP_HEIGHT / 2;
-      const maxAmp = MINIMAP_HEIGHT * 0.42;
+        if (p.durationUs > 0) {
+          const colCount = Math.max(1, Math.ceil(width));
+          const usPerPx = p.durationUs / colCount;
+          const midY = MINIMAP_HEIGHT / 2;
+          const maxAmp = MINIMAP_HEIGHT * 0.42;
 
-      const analyzed = analysis?.queryWaveformColumns('mix', 'mono', 0, usPerPx, colCount);
-      const fallback = !analyzed ? peaks?.columns(0, usPerPx, colCount) : undefined;
-      const mins = analyzed?.mono.min ?? fallback?.min;
-      const maxs = analyzed?.mono.max ?? fallback?.max;
+          const analyzed = p.analysis?.queryWaveformColumns('mix', 'mono', 0, usPerPx, colCount);
+          const fallback = !analyzed ? p.peaks?.columns(0, usPerPx, colCount) : undefined;
+          const mins = analyzed?.mono.min ?? fallback?.min;
+          const maxs = analyzed?.mono.max ?? fallback?.max;
 
-      if (mins && maxs) {
-        ctx.fillStyle = palette.minimapWave;
-        for (let x = 0; x < mins.length; x++) {
-          const lo = mins[x]!;
-          const hi = maxs[x]!;
-          if (Number.isNaN(lo) || Number.isNaN(hi)) continue;
-          const top = midY - Math.min(1, Math.max(0, hi)) * maxAmp;
-          const bottom = midY - Math.max(-1, Math.min(0, lo)) * maxAmp;
-          ctx.fillRect(x, top, 1, Math.max(1, bottom - top));
+          if (mins && maxs) {
+            octx.fillStyle = p.palette.minimapWave;
+            for (let x = 0; x < mins.length; x++) {
+              const lo = mins[x]!;
+              const hi = maxs[x]!;
+              if (Number.isNaN(lo) || Number.isNaN(hi)) continue;
+              const top = midY - Math.min(1, Math.max(0, hi)) * maxAmp;
+              const bottom = midY - Math.max(-1, Math.min(0, lo)) * maxAmp;
+              octx.fillRect(x, top, 1, Math.max(1, bottom - top));
+            }
+          }
         }
-      }
 
-      // 视口窗口
-      const win = viewportToMinimap(viewport, durationUs);
-      let x0 = win.clampedStartRatio * width;
-      let x1 = win.clampedEndRatio * width;
+        octx.fillStyle = p.palette.outline;
+        octx.fillRect(0, MINIMAP_HEIGHT - 1, width, 1);
+
+        cache = {
+          canvas: offscreen,
+          backingWidth,
+          backingHeight,
+          cssWidth: width,
+          durationUs: p.durationUs,
+          peaks: p.peaks,
+          peaksVersion,
+          analysis: p.analysis,
+          analysisVersion: p.analysisVersion,
+          bg: p.palette.minimapBg,
+          wave: p.palette.minimapWave,
+          outline: p.palette.outline,
+        };
+        waveCacheRef.current = cache;
+        force = true;
+      }
+    }
+
+    // 2. 视口窗口与播放头位置（若像素变化 < 0.5px 且未强制重绘，则直接跳过本帧）
+    let x0 = 0;
+    let x1 = 0;
+    let phX = -1;
+    if (p.durationUs > 0) {
+      const win = viewportToMinimap(p.viewport, p.durationUs);
+      x0 = win.clampedStartRatio * width;
+      x1 = win.clampedEndRatio * width;
       if (x1 - x0 < MIN_WINDOW_PX) {
         const center = (x0 + x1) / 2;
         x0 = Math.max(0, Math.min(width - MIN_WINDOW_PX, center - MIN_WINDOW_PX / 2));
         x1 = Math.min(width, x0 + MIN_WINDOW_PX);
       }
+      const nowUs = overridePlayheadUs ?? (p.playing ? p.readPlayheadUs() : p.playheadUs);
+      phX = (nowUs / p.durationUs) * width;
+    }
 
+    const phHalfPx = Math.round(phX * 2);
+    const rx0 = Math.round(x0 * 2);
+    const rx1 = Math.round(x1 * 2);
+    const prev = lastDrawStateRef.current;
+    if (!force && prev && prev.cache === cache && prev.width === width && prev.phHalfPx === phHalfPx && prev.x0 === rx0 && prev.x1 === rx1) {
+      return;
+    }
+    lastDrawStateRef.current = { phHalfPx, x0: rx0, x1: rx1, width, cache };
+
+    ctx.save();
+    if (cache) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(cache.canvas, 0, 0);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = p.palette.minimapBg;
+      ctx.fillRect(0, 0, width, MINIMAP_HEIGHT);
+      ctx.fillStyle = p.palette.outline;
+      ctx.fillRect(0, MINIMAP_HEIGHT - 1, width, 1);
+    }
+
+    if (p.durationUs > 0) {
       // 视口外轻度压暗
-      ctx.fillStyle = palette.minimapDim;
+      ctx.fillStyle = p.palette.minimapDim;
       if (x0 > 0) ctx.fillRect(0, 0, x0, MINIMAP_HEIGHT);
       if (x1 < width) ctx.fillRect(x1, 0, width - x1, MINIMAP_HEIGHT);
 
       // 视口滑块填充与边框
-      ctx.fillStyle = palette.minimapViewportFill;
+      ctx.fillStyle = p.palette.minimapViewportFill;
       ctx.fillRect(x0, 1, Math.max(1, x1 - x0), MINIMAP_HEIGHT - 2);
-      ctx.strokeStyle = palette.minimapViewportBorder;
+      ctx.strokeStyle = p.palette.minimapViewportBorder;
       ctx.lineWidth = 1;
       ctx.strokeRect(x0 + 0.5, 1.5, Math.max(1, x1 - x0 - 1), MINIMAP_HEIGHT - 3);
 
       // 左右缩放手柄小竖条
-      ctx.fillStyle = palette.minimapHandle;
+      ctx.fillStyle = p.palette.minimapHandle;
       ctx.fillRect(x0 + 1, 3, 2, MINIMAP_HEIGHT - 6);
       ctx.fillRect(Math.max(x0 + 1, x1 - 3), 3, 2, MINIMAP_HEIGHT - 6);
 
       // 播放头细线
-      const nowUs = overridePlayheadUs ?? (playing ? readPlayheadUs() : playheadUs);
-      const phX = (nowUs / durationUs) * width;
       if (phX >= 0 && phX <= width) {
-        ctx.fillStyle = palette.playhead;
+        ctx.fillStyle = p.palette.playhead;
         ctx.fillRect(Math.round(phX) - 0.5, 0, 1.5, MINIMAP_HEIGHT);
       }
     }
 
-    // 底部分隔线
-    ctx.fillStyle = palette.outline;
-    ctx.fillRect(0, MINIMAP_HEIGHT - 1, width, 1);
-
     ctx.restore();
-  };
+  }, []);
 
   useEffect(() => {
-    drawRef.current();
-  }, [dpr, durationUs, viewport, playheadUs, peaks, analysis, analysisVersion, palette]);
+    draw(undefined, true);
+  }, [dpr, durationUs, viewport, playheadUs, peaks, analysis, analysisVersion, palette, draw]);
 
-  // 播放时平滑刷新播放头细线
+  // 后端峰值分块到达时失效缓存并刷新缩略波形
+  useEffect(
+    () =>
+      peaks?.subscribe(() => {
+        peaksVersionRef.current++;
+        draw(undefined, true);
+      }),
+    [peaks, draw],
+  );
+
+  // 播放时轻量刷新播放头细线（按 0.5px 变化节流）
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
     const tick = () => {
-      drawRef.current(propsRef.current.readPlayheadUs());
+      draw(propsRef.current.readPlayheadUs(), false);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing]);
+  }, [playing, draw]);
 
   // 监听精确物理像素尺寸变化
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    return observeCanvasDevicePixels(canvas, () => drawRef.current());
-  }, []);
+    return observeCanvasDevicePixels(canvas, () => draw(undefined, true));
+  }, [draw]);
 
   const getLocalX = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -227,8 +326,13 @@ export function TimelineMinimap(props: {
         return;
       }
       const win = viewportToMinimap(viewport, durationUs);
-      const x0 = win.clampedStartRatio * width;
-      const x1 = win.clampedEndRatio * width;
+      let x0 = win.clampedStartRatio * width;
+      let x1 = win.clampedEndRatio * width;
+      if (x1 - x0 < MIN_WINDOW_PX) {
+        const center = (x0 + x1) / 2;
+        x0 = Math.max(0, Math.min(width - MIN_WINDOW_PX, center - MIN_WINDOW_PX / 2));
+        x1 = Math.min(width, x0 + MIN_WINDOW_PX);
+      }
       if ((Math.abs(x - x0) <= HANDLE_HIT_PX || Math.abs(x - x1) <= HANDLE_HIT_PX) && x1 - x0 >= HANDLE_HIT_PX * 2) {
         e.currentTarget.style.cursor = 'ew-resize';
       } else if (x >= x0 && x <= x1) {
@@ -280,4 +384,4 @@ export function TimelineMinimap(props: {
       />
     </div>
   );
-}
+});

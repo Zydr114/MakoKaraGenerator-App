@@ -120,17 +120,20 @@ function buildBranchTrackLines(
  * - 其余分支按项目中的原始顺序排列；
  * - 不计时/跟随主歌词分支不可直接拖边界；独立计时分支支持行/Token/Ruby 展开与边界拖拽。
  */
+const EMPTY_BRANCH_TRACKS: readonly BranchTrackModel[] = [];
+
 export function buildBranchTracks(state: {
   branches?: readonly LyricBranchSummary[] | undefined;
   primaryBranchId?: string | undefined;
   activeBranchId: string;
   linesByBranch: Readonly<Record<string, readonly EditorLine[]>>;
-}): BranchTrackModel[] {
+}): readonly BranchTrackModel[] {
   const { branches, primaryBranchId, activeBranchId, linesByBranch } = state;
-  if (!branches || branches.length === 0) return [];
+  if (!branches || branches.length < 2) return EMPTY_BRANCH_TRACKS;
   const primaryLines = primaryBranchId ? (linesByBranch[primaryBranchId] ?? []) : [];
 
   const others = branches.filter((branch) => branch.id !== activeBranchId);
+  if (others.length === 0) return EMPTY_BRANCH_TRACKS;
   const ordered = [
     ...others.filter((branch) => branch.id === primaryBranchId),
     ...others.filter((branch) => branch.id !== primaryBranchId),

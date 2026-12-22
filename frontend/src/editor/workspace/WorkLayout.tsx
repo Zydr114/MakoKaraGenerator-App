@@ -138,7 +138,12 @@ export function WorkLayout(props: WorkLayoutProps) {
   } as CSSProperties;
 
   const dock = useRef<HTMLDivElement>(null);
-  const timelineNow = () => dock.current?.querySelector('.timeline-canvas canvas')?.getBoundingClientRect().height ?? TIMELINE_LIMITS.min;
+  const timelineHeightCache = useRef<number>(TIMELINE_LIMITS.min);
+  const timelineNow = () => {
+    const measured = dock.current?.querySelector('.timeline-canvas canvas')?.getBoundingClientRect().height;
+    if (measured && measured > 0) timelineHeightCache.current = Math.round(measured);
+    return timelineHeightCache.current;
+  };
 
   // 栏的内容一直挂着（收起时只是隐藏），换断点、开关覆盖面板都不丢状态。
   const sideTile = (side: Side, where: Placement | 'none') => {
@@ -227,7 +232,7 @@ export function WorkLayout(props: WorkLayoutProps) {
                 className="row"
                 orientation="horizontal"
                 label="调整时间轴高度"
-                value={sizes.timeline ?? Math.round(timelineNow())}
+                value={sizes.timeline ?? timelineHeightCache.current}
                 min={TIMELINE_LIMITS.min}
                 max={TIMELINE_LIMITS.max}
                 sign={-1}

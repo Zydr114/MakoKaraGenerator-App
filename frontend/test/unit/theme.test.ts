@@ -37,6 +37,83 @@ describe('配色', () => {
   });
 });
 
+function relativeLuminance(hex: string): number {
+  const value = Number.parseInt(hex.slice(1), 16);
+  const channels = [(value >> 16) & 255, (value >> 8) & 255, value & 255].map((channel) => {
+    const srgb = channel / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!;
+}
+
+function contrastRatio(foreground: string, background: string): number {
+  const l1 = relativeLuminance(foreground);
+  const l2 = relativeLuminance(background);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+const REPRESENTATIVE_SEEDS = [
+  DEFAULT_SEED,
+  '#E53935',
+  '#FB8C00',
+  '#FDD835',
+  '#43A047',
+  '#00ACC1',
+  '#3949AB',
+  '#8E24AA',
+  '#D81B60',
+  '#757575',
+  '#000000',
+  '#FFFFFF',
+] as const;
+
+describe('WCAG 2.2 对比度', () => {
+  it('自定义文本角色在代表性种子色、明暗与强度下均满足 4.5:1', () => {
+    for (const seed of REPRESENTATIVE_SEEDS) {
+      for (const dark of [false, true]) {
+        for (const vivid of [false, true]) {
+          const roles = buildScheme({ seed, dark, vivid });
+          const label = `seed=${seed} dark=${dark} vivid=${vivid}`;
+
+          expect(contrastRatio(roles['stage-ink3'], roles.stage), `stage-ink3/stage ${label}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(roles['stage-ink3'], roles['stage-high']), `stage-ink3/stage-high ${label}`).toBeGreaterThanOrEqual(4.5);
+
+          expect(contrastRatio(roles.ok, roles['ok-container']), `ok/ok-container ${label}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(roles.ok, roles.panel), `ok/panel ${label}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(roles.ok, roles.field), `ok/field ${label}`).toBeGreaterThanOrEqual(4.5);
+
+          expect(contrastRatio(roles.warn, roles['warn-container']), `warn/warn-container ${label}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(roles.warn, roles.panel), `warn/panel ${label}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(roles.warn, roles.field), `warn/field ${label}`).toBeGreaterThanOrEqual(4.5);
+
+          expect(contrastRatio(roles['ink-faint'], roles.panel), `ink-faint/panel ${label}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(roles['ink-faint'], roles.surface), `ink-faint/surface ${label}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(roles['ink-faint'], roles.field), `ink-faint/field ${label}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(roles['ink-faint'], roles.dialog), `ink-faint/dialog ${label}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(roles['ink-faint'], roles['dialog-field']), `ink-faint/dialog-field ${label}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  it('交互控件边框角色在相邻表面上均满足 3:1', () => {
+    for (const seed of REPRESENTATIVE_SEEDS) {
+      for (const dark of [false, true]) {
+        for (const vivid of [false, true]) {
+          const roles = buildScheme({ seed, dark, vivid });
+          const label = `seed=${seed} dark=${dark} vivid=${vivid}`;
+
+          expect(contrastRatio(roles['control-border'], roles.panel), `control-border/panel ${label}`).toBeGreaterThanOrEqual(3);
+          expect(contrastRatio(roles['control-border'], roles.surface), `control-border/surface ${label}`).toBeGreaterThanOrEqual(3);
+          expect(contrastRatio(roles['control-border'], roles['surface-high']), `control-border/surface-high ${label}`).toBeGreaterThanOrEqual(3);
+          expect(contrastRatio(roles['control-border'], roles.dialog), `control-border/dialog ${label}`).toBeGreaterThanOrEqual(3);
+          expect(contrastRatio(roles['control-border'], roles.stage), `control-border/stage ${label}`).toBeGreaterThanOrEqual(3);
+        }
+      }
+    }
+  });
+});
+
 function memoryStorage(initial: Record<string, string> = {}) {
   const map = new Map(Object.entries(initial));
   return { map, getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => void map.set(key, value) };

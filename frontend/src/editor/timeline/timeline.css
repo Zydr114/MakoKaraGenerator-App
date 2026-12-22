@@ -80,7 +80,7 @@
   flex-direction: column;
 }
 
-/* 顶部 16px 迷你总览条 */
+/* 顶部 24px 迷你总览条 */
 .timeline-minimap {
   width: 100%;
   flex: none;
@@ -160,8 +160,8 @@
 }
 
 .timeline-branch-toggle {
-  width: 18px;
-  height: 18px;
+  width: var(--target-min);
+  height: var(--target-min);
   padding: 0;
   border: none;
   border-radius: 4px;
@@ -194,6 +194,8 @@
 .timeline-branch-name {
   flex: 1;
   min-width: 0;
+  min-height: var(--target-min);
+  line-height: var(--target-min);
   padding: 0;
   border: none;
   background: transparent;

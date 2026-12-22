@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, type MouseEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, type MouseEvent } from 'react';
 import { useLyricDrag } from './useLyricDrag';
 import { PerformerDots } from './PerformersPopover';
 import type { PerformerMarkers } from '../model/performers';
@@ -42,7 +42,7 @@ export const LineList = memo(function LineList(props: {
   const container = useRef<HTMLDivElement>(null);
   const drag = useLyricDrag(props.lines, !!props.dragSelect);
   const { lines, notes, multi, marked } = props;
-  const rows = lines.map((line, index) => ({ id: line.id, line, index }));
+  const rows = useMemo(() => lines.map((line, index) => ({ id: line.id, line, index })), [lines]);
 
   // 选中的行不在视野里时滚过去（虚拟滚动时不在视野里的行没有渲染，按行高算位置）。
   useEffect(() => {
@@ -54,7 +54,10 @@ export const LineList = memo(function LineList(props: {
     if (top < list.scrollTop) list.scrollTop = top;
     else if (top + ROW > list.scrollTop + list.clientHeight) list.scrollTop = top + ROW - list.clientHeight;
   }, [props.selectedLineId, props.highlightCurrentLine]);
-  const selectedKeys = multi || marked.size > 0 ? [...marked] : props.selectedLineId ? [props.selectedLineId] : [];
+  const selectedKeys = useMemo(
+    () => (multi || marked.size > 0 ? [...marked] : props.selectedLineId ? [props.selectedLineId] : []),
+    [multi, marked, props.selectedLineId],
+  );
   const change = (keys: Set<Key>) => {
     if (drag.active.current) return;
     const ids = [...keys].map(String);

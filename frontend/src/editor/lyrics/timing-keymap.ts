@@ -68,73 +68,132 @@ export function beatDisplayTime(token: EditorToken, ruby: RubyAnnotation, index:
     : { ...time, status: seg.timingStatus };
 }
 
-export function collectBranchBeats(lines: readonly EditorLine[]): BeatItem[] {
-  const beats: BeatItem[] = [];
-  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
-    const line = lines[lineIndex]!;
-    for (let tokenIndex = 0; tokenIndex < line.tokens.length; tokenIndex++) {
-      const token = line.tokens[tokenIndex]!;
-      if (!isContentToken(token)) continue;
-      const phraseEnd = hasPhraseEndHint(line.tokens, tokenIndex) || isLastContentToken(line.tokens, tokenIndex);
-      const ruby = rubyOf(line, token.id);
-      if (ruby?.segments.length) {
-        const count = ruby.segments.length;
-        for (let segIdx = 0; segIdx < count; segIdx++) {
-          const seg = ruby.segments[segIdx]!;
-          const time = beatDisplayTime(token, ruby, segIdx);
-          const target: LyricBeatTarget = {
-            branchId: line.branchId,
-            lineId: line.id,
-            tokenId: token.id,
-            rubyId: ruby.id,
-            segmentId: seg.id,
-          };
-          beats.push({
-            key: beatKeyOf(target),
-            target,
-            selection: { lineId: line.id, tokenId: token.id, segmentId: seg.id },
-            lineId: line.id,
-            lineIndex,
-            tokenId: token.id,
-            tokenIndex,
-            rubyId: ruby.id,
-            segmentId: seg.id,
-            segmentIndex: segIdx,
-            segmentCount: count,
-            text: seg.text,
-            baseText: token.text,
-            ...(time.startUs !== undefined ? { startUs: time.startUs } : {}),
-            ...(time.endUs !== undefined ? { endUs: time.endUs } : {}),
-            status: time.status ?? seg.timingStatus,
-            isPhraseEnd: phraseEnd && segIdx === count - 1,
-          });
-        }
-      } else {
+function collectLineBeats(line: EditorLine, lineIndex: number, out: BeatItem[]): void {
+  for (let tokenIndex = 0; tokenIndex < line.tokens.length; tokenIndex++) {
+    const token = line.tokens[tokenIndex]!;
+    if (!isContentToken(token)) continue;
+    const phraseEnd = hasPhraseEndHint(line.tokens, tokenIndex) || isLastContentToken(line.tokens, tokenIndex);
+    const ruby = rubyOf(line, token.id);
+    if (ruby?.segments.length) {
+      const count = ruby.segments.length;
+      for (let segIdx = 0; segIdx < count; segIdx++) {
+        const seg = ruby.segments[segIdx]!;
+        const time = beatDisplayTime(token, ruby, segIdx);
         const target: LyricBeatTarget = {
           branchId: line.branchId,
           lineId: line.id,
           tokenId: token.id,
+          rubyId: ruby.id,
+          segmentId: seg.id,
         };
-        beats.push({
+        out.push({
           key: beatKeyOf(target),
           target,
-          selection: { lineId: line.id, tokenId: token.id },
+          selection: { lineId: line.id, tokenId: token.id, segmentId: seg.id },
           lineId: line.id,
           lineIndex,
           tokenId: token.id,
           tokenIndex,
-          segmentCount: 1,
-          text: token.text,
+          rubyId: ruby.id,
+          segmentId: seg.id,
+          segmentIndex: segIdx,
+          segmentCount: count,
+          text: seg.text,
           baseText: token.text,
-          ...(token.startUs !== undefined ? { startUs: token.startUs } : {}),
-          ...(token.endUs !== undefined ? { endUs: token.endUs } : {}),
-          ...(token.status !== undefined ? { status: token.status } : {}),
-          isPhraseEnd: phraseEnd,
+          ...(time.startUs !== undefined ? { startUs: time.startUs } : {}),
+          ...(time.endUs !== undefined ? { endUs: time.endUs } : {}),
+          status: time.status ?? seg.timingStatus,
+          isPhraseEnd: phraseEnd && segIdx === count - 1,
         });
       }
+    } else {
+      const target: LyricBeatTarget = {
+        branchId: line.branchId,
+        lineId: line.id,
+        tokenId: token.id,
+      };
+      out.push({
+        key: beatKeyOf(target),
+        target,
+        selection: { lineId: line.id, tokenId: token.id },
+        lineId: line.id,
+        lineIndex,
+        tokenId: token.id,
+        tokenIndex,
+        segmentCount: 1,
+        text: token.text,
+        baseText: token.text,
+        ...(token.startUs !== undefined ? { startUs: token.startUs } : {}),
+        ...(token.endUs !== undefined ? { endUs: token.endUs } : {}),
+        ...(token.status !== undefined ? { status: token.status } : {}),
+        isPhraseEnd: phraseEnd,
+      });
     }
   }
+}
+
+export function collectBranchBeats(lines: readonly EditorLine[]): BeatItem[] {
+  const beats: BeatItem[] = [];
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    collectLineBeats(lines[lineIndex]!, lineIndex, beats);
+  }
   return beats;
+}
+
+function firstBeatFrom(lines: readonly EditorLine[], startLineIndex: number): { beat: BeatItem; lineIndex: number; beats: BeatItem[] } | undefined {
+  for (let i = startLineIndex; i < lines.length; i++) {
+    const beats: BeatItem[] = [];
+    collectLineBeats(lines[i]!, i, beats);
+    if (beats.length > 0) return { beat: beats[0]!, lineIndex: i, beats };
+  }
+  return undefined;
+}
+
+function lastBeatBefore(lines: readonly EditorLine[], startLineIndex: number): BeatItem | undefined {
+  for (let i = startLineIndex; i >= 0; i--) {
+    const beats: BeatItem[] = [];
+    collectLineBeats(lines[i]!, i, beats);
+    if (beats.length > 0) return beats[beats.length - 1];
+  }
+  return undefined;
+}
+
+/** 局部游标定位当前拍点及其前后相邻拍点，避免每次按键全量展开整首歌所有拍点。 */
+export function resolveBeatStep(
+  lines: readonly EditorLine[],
+  selection: Selection | undefined,
+): { current?: BeatItem; next?: BeatItem; prev?: BeatItem } {
+  if (lines.length === 0) return {};
+
+  const fallbackFirst = () => {
+    const first = firstBeatFrom(lines, 0);
+    if (!first) return {};
+    const next = first.beats[1] ?? firstBeatFrom(lines, first.lineIndex + 1)?.beat;
+    return { current: first.beat, ...(next ? { next } : {}) };
+  };
+
+  if (!selection) return fallbackFirst();
+
+  const lineIndex = lines.findIndex((l) => l.id === selection.lineId);
+  if (lineIndex < 0) return fallbackFirst();
+
+  const lineBeats: BeatItem[] = [];
+  collectLineBeats(lines[lineIndex]!, lineIndex, lineBeats);
+  if (lineBeats.length === 0) return fallbackFirst();
+
+  let idx = -1;
+  if (selection.tokenId && selection.segmentId) {
+    idx = lineBeats.findIndex((b) => b.tokenId === selection.tokenId && b.segmentId === selection.segmentId);
+  }
+  if (idx < 0 && selection.tokenId) {
+    idx = lineBeats.findIndex((b) => b.tokenId === selection.tokenId);
+  }
+  if (idx < 0) idx = 0;
+
+  const current = lineBeats[idx]!;
+  const next = idx + 1 < lineBeats.length ? lineBeats[idx + 1] : firstBeatFrom(lines, lineIndex + 1)?.beat;
+  const prev = idx > 0 ? lineBeats[idx - 1] : lastBeatBefore(lines, lineIndex - 1);
+  return { current, ...(next ? { next } : {}), ...(prev ? { prev } : {}) };
 }
 
 /** 将当前选择解析到拍点列表中的下标（若只选中行则定位到该行首个实义拍点）。 */
@@ -161,25 +220,46 @@ export function stepContentToken(
   selection: Selection | undefined,
   delta: 1 | -1,
 ): Selection | undefined {
-  const contentList: Selection[] = [];
-  for (const line of lines) {
+  const firstIn = (line: EditorLine): Selection | undefined => {
     for (const token of line.tokens) {
-      if (isContentToken(token)) contentList.push(timingSelection(line, { lineId: line.id, tokenId: token.id }));
+      if (isContentToken(token)) return timingSelection(line, { lineId: line.id, tokenId: token.id });
     }
-  }
-  if (contentList.length === 0) return undefined;
-  if (!selection) return contentList[0];
+    return undefined;
+  };
+  const firstOverall = (): Selection | undefined => {
+    for (const line of lines) {
+      const hit = firstIn(line);
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+  if (!selection) return firstOverall();
+
+  const lineIndex = lines.findIndex((l) => l.id === selection.lineId);
+  if (lineIndex < 0) return firstOverall();
+  const line = lines[lineIndex]!;
 
   if (selection.tokenId) {
-    const idx = contentList.findIndex((item) => item.lineId === selection.lineId && item.tokenId === selection.tokenId);
-    if (idx >= 0) {
-      const next = contentList[idx + delta];
-      return next;
+    const tokenIndex = line.tokens.findIndex((t) => t.id === selection.tokenId);
+    if (tokenIndex >= 0 && isContentToken(line.tokens[tokenIndex]!)) {
+      let li = lineIndex;
+      let ti = tokenIndex + delta;
+      while (li >= 0 && li < lines.length) {
+        const curLine = lines[li]!;
+        while (ti >= 0 && ti < curLine.tokens.length) {
+          const tok = curLine.tokens[ti]!;
+          if (isContentToken(tok)) return timingSelection(curLine, { lineId: curLine.id, tokenId: tok.id });
+          ti += delta;
+        }
+        li += delta;
+        if (li >= 0 && li < lines.length) {
+          ti = delta === 1 ? 0 : lines[li]!.tokens.length - 1;
+        }
+      }
+      return undefined;
     }
   }
-  const firstInLine = contentList.find((item) => item.lineId === selection.lineId);
-  if (firstInLine) return firstInLine;
-  return contentList[0];
+  return firstIn(line) ?? firstOverall();
 }
 
 /** 在同一行内按拍点移动，或在全分支拍点列表中前进/后退一拍。 */
@@ -324,7 +404,12 @@ export function lineHasAnyTiming(line: EditorLine | undefined): boolean {
 }
 
 export function firstBeatSelectionForLine(line: EditorLine): Selection {
-  return collectBranchBeats([line])[0]?.selection ?? { lineId: line.id };
+  for (const token of line.tokens) {
+    if (!isContentToken(token)) continue;
+    const segId = rubyOf(line, token.id)?.segments[0]?.id;
+    return segId ? { lineId: line.id, tokenId: token.id, segmentId: segId } : { lineId: line.id, tokenId: token.id };
+  }
+  return { lineId: line.id };
 }
 
 /** 模式 M1 默认快捷键绑定表。 */

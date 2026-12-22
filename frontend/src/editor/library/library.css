@@ -2075,7 +2075,7 @@
 .template-sample .canvasbar { flex-wrap: wrap; height: auto; min-height: 46px; padding-block: 4px; }
 .sample-performers, .sample-palette { display: flex; align-items: center; gap: 3px; }
 .sample-palette { min-width: 54px; }
-.sample-palette .color-picker-trigger { width: 16px; height: 16px; padding: 0; border-radius: 50%; }
+.sample-palette .color-picker-trigger { width: var(--target-min); height: var(--target-min); padding: 4px; border-radius: 50%; }
 .sample-palette .color-picker-swatch { border-radius: inherit; width: 100%; height: 100%; }
 
 .expression-color { container-type: inline-size; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }

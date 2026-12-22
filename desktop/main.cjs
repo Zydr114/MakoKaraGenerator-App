@@ -6,6 +6,7 @@ const { createHash, randomBytes } = require('node:crypto');
 const { readLaunchConfig } = require('./gpu-preview/launch-contract.cjs');
 const { importAndTransferFrame } = require('./gpu-preview/import-consumer.cjs');
 const { connectLocalStream } = require('./gpu-preview/local-stream-client.cjs');
+const { createAdaptiveDmaBufPoller } = require('./gpu-preview/dma-buf-poller.cjs');
 const { createShmStreamConsumer } = require('./gpu-preview/shm-consumer.cjs');
 const { isolateGpuPreviewStream } = require('./gpu-preview/failure-isolation.cjs');
 const { validateWorkerMessage, workerFailureSummary } = require('./gpu-preview/wire.cjs');
@@ -190,17 +191,20 @@ ipcMain.on('mako-gpu:gate', (event, data) => {
 });
 function closeStreamConnection(s, conn = s?.connection) {
   if (!s) return;
+  try { s.pollController?.stop(); } catch {}
+  s.pollController = null;
+  s.resetPollBackoff = null;
   try { s.shmConsumer?.close(); } catch {}
   s.shmConsumer = null;
   if (s.pendingRendererPort) {
     try { s.pendingRendererPort.close?.(); } catch {}
     s.pendingRendererPort = null;
   }
+  s.connection = null;
   if (conn) {
     if (s.transport === 'shm') { try { conn.close(); } catch {} }
     else { try { broker.close(conn); } catch {} }
   }
-  s.connection = null;
 }
 function isolatePreview(code='gpuConsumerFailure',s=stream) {
   if(ending||s?.isolated)return;
@@ -292,7 +296,7 @@ for (const [channel, handler] of Object.entries({
 function send(s,message) {
   if(lost || !s.connection)throw new Error('Desktop stream disconnected');
   if(s.transport==='shm')s.connection.send(message);
-  else broker.send(s.connection,JSON.stringify(message));
+  else { broker.send(s.connection,JSON.stringify(message)); s.resetPollBackoff?.(); }
 }
 const controlIdentity=s=>({protocolVersion:1,streamId:s.streamId,hostInstanceId:config.hostInstanceId,producerEpoch:s.producerEpoch,inputGeneration:s.inputGeneration??s.expectedInputGeneration,consumerEpoch:'1'});
 function physicalDevice(m) {
@@ -370,7 +374,24 @@ async function consume(s,packet) {
   });
 }
 function completeStop(s) {
-  if(s.stopped&&streamOutstanding(s)===0&&s.connection){clearInterval(s.poll);closeStreamConnection(s);s.resolveStop?.();}
+  if(s.stopped&&streamOutstanding(s)===0&&s.connection){s.pollController?.stop();clearInterval(s.poll);s.poll=null;closeStreamConnection(s);s.resolveStop?.();}
+}
+function handleBrokerProtocolError(s,error) {
+  const known=['Worker response identity mismatch','Worker pool identity mismatch','Invalid Worker hello','Invalid calibrated clock','Worker stopped before exact lease drain','Unexpected applied control','peer disconnected; outstanding leases unknown','recvmsg failed','closed connection','Worker GPU completion unknown'];
+  const cause=known.includes(error?.message)?error.message:'invalidWorkerPacket';
+  console.error(JSON.stringify({type:'desktop-broker-error',stage:s.lastPacketType??'receive',cause,stopping:!!s.stopping,stopped:!!s.stopped,outstanding:streamOutstanding(s),worker:s.workerFailure}));
+  isolatePreview('gpuBrokerProtocolFailed',s);
+}
+function handleShmPacket(s,p) {
+  if(!s.connection||s.isolated)return;
+  const pollStarted=performanceDiagnostics?process.hrtime.bigint():null;
+  try{packet(s,p);}
+  catch(error){handleBrokerProtocolError(s,error);}
+  finally{if(pollStarted!==null){const end=process.hrtime.bigint();if(end-pollStarted>=10000000n)performanceDiagnostics.add('main-poll',pollStarted,end,{lease:performanceDiagnostics.identity(s.lastFrameMetadata)});}}
+}
+function handleShmClose(s,err,info) {
+  if(info?.intentional||s.isolated||(s.stopped&&streamOutstanding(s)===0))return;
+  handleBrokerProtocolError(s,err??new Error('peer disconnected; outstanding leases unknown'));
 }
 function flushControl(s) {
   if(s.stopping||s.executing||!s.pending||!s.hello||(s.pending.mode==='playing'&&!s.clock))return;
@@ -528,7 +549,12 @@ async function attach(streamId,expectedInputGeneration) {
       }else if(process.platform==='win32'){
         if(!/^\\\\\.\\pipe\\mkg-shm-[a-f0-9]{24,64}$/.test(claim.brokerEndpoint))throw new Error('Invalid Windows SHM broker endpoint');
       }
-      s.connection=await connectLocalStream(claim.brokerEndpoint,{timeoutMs:Math.max(100,until-Date.now()),retryDelayMs:20});
+      s.connection=await connectLocalStream(claim.brokerEndpoint,{
+        timeoutMs:Math.max(100,until-Date.now()),
+        retryDelayMs:20,
+        onPacket:p=>handleShmPacket(s,p),
+        onClose:(err,info)=>handleShmClose(s,err,info),
+      });
     }else{
       while(!s.connection){if(ending||closingProcess||s.isolated)throw new Error('Desktop is closing');try{const st=fs.lstatSync(claim.brokerEndpoint),parent=fs.lstatSync(path.dirname(claim.brokerEndpoint));if(!st.isSocket()||st.uid!==process.getuid()||!parent.isDirectory()||parent.uid!==process.getuid()||(parent.mode&0o777)!==0o700||fs.realpathSync(path.dirname(claim.brokerEndpoint))!==path.dirname(claim.brokerEndpoint))throw new Error('Invalid broker ownership');s.connection=broker.connect(claim.brokerEndpoint);}catch(error){if(Date.now()>until||ending||closingProcess||s.isolated)throw error;await delay(20);}}
     }
@@ -536,17 +562,30 @@ async function attach(streamId,expectedInputGeneration) {
     s.helloNs=process.hrtime.bigint().toString();
     stage='hello';
     send(s,{type:'hello',protocolVersion:1,consumerId:config.consumerId,consumerEpoch:'1',streamId,hostInstanceId:config.hostInstanceId,producerEpoch:s.producerEpoch,handshake:claim.handshake,senderMonotonicNs:s.helloNs});
-    s.poll=setInterval(()=>{
-      const pollStarted=performanceDiagnostics?process.hrtime.bigint():null;
-      try{for(let count=0;count<16&&s.connection;count++){const p=s.transport==='shm'?s.connection.tryReceive():broker.receive(s.connection);if(!p)break;packet(s,p);}}
-      catch(error){
-        const known=['Worker response identity mismatch','Worker pool identity mismatch','Invalid Worker hello','Invalid calibrated clock','Worker stopped before exact lease drain','Unexpected applied control','peer disconnected; outstanding leases unknown','recvmsg failed','closed connection','Worker GPU completion unknown'];
-        const cause=known.includes(error?.message)?error.message:'invalidWorkerPacket';
-        console.error(JSON.stringify({type:'desktop-broker-error',stage:s.lastPacketType??'receive',cause,stopping:!!s.stopping,stopped:!!s.stopped,outstanding:streamOutstanding(s),worker:s.workerFailure}));
-        isolatePreview('gpuBrokerProtocolFailed',s);
-      }
-      finally{if(pollStarted!==null){const end=process.hrtime.bigint();if(end-pollStarted>=10000000n)performanceDiagnostics.add('main-poll',pollStarted,end,{lease:performanceDiagnostics.identity(s.lastFrameMetadata)});}}
-    },2);
+    if(s.transport!=='shm'){
+      s.pollController=createAdaptiveDmaBufPoller({
+        stream:s,
+        pollOnce:()=>{
+          const pollStarted=performanceDiagnostics?process.hrtime.bigint():null;
+          let receivedAny=false;
+          try{
+            for(let count=0;count<16&&s.connection;count++){
+              const p=broker.receive(s.connection);
+              if(!p)break;
+              receivedAny=true;
+              packet(s,p);
+            }
+          }catch(error){
+            handleBrokerProtocolError(s,error);
+          }finally{
+            if(pollStarted!==null){const end=process.hrtime.bigint();if(end-pollStarted>=10000000n)performanceDiagnostics.add('main-poll',pollStarted,end,{lease:performanceDiagnostics.identity(s.lastFrameMetadata)});}
+          }
+          return receivedAny;
+        },
+        isIdle:()=>!!(s.hello&&!s.stopping&&!s.executing&&!s.pending&&s.desired?.mode==='paused'&&streamOutstanding(s)===0),
+      });
+      s.resetPollBackoff=()=>s.pollController?.reset();
+    }
     await Promise.race([hello,delay(5000).then(()=>{if(!s.hello)throw new Error('GPU handshake deadline');})]);
     if(ending||closingProcess||!window||window.isDestroyed())throw new Error('Desktop is closing');
     s.attachedMonotonicNs=process.hrtime.bigint().toString();

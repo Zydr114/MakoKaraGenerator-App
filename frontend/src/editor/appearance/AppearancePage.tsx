@@ -53,7 +53,7 @@ import { ProgressBar } from '../ui/indicators';
 import { Group, InspectorHead, Note, ReadError } from '../workspace/panel';
 import { StatusBar } from '../workspace/StatusBar';
 import { WorkLayout } from '../workspace/WorkLayout';
-import { isEditing } from '../workspace/Workspace';
+import { isEditing } from '../ui/is-editing';
 import { ApplicationsPanel, type ApplicationActions } from './ApplicationsPanel';
 import type { AppearanceState, AppearanceStore } from './appearance-store';
 import { TemplatePicker, type TemplateChoice } from './TemplatePicker';

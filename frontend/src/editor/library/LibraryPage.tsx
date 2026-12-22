@@ -27,7 +27,8 @@ import type { DraftConfigEditor } from './draft-config-editor';
 import { ComponentDetail, ComponentList, useComponentImport, type DetailProps } from './ComponentsPane';
 import { DraftDetail } from './DraftDetail';
 import { useObservable } from '../ui/hooks';
-import { isEditing } from '../workspace/Workspace';
+import { isEditing } from '../ui/is-editing';
+import { confirmDiscardTemplate } from './confirm-discard-template';
 import { EffectsTab } from './EffectsTab';
 import { MaterialTab } from './MaterialTab';
 import { packageDropHandlers } from './package-import';
@@ -50,12 +51,6 @@ const KIND_CHOICES = (['line', 'token', 'composite'] as const).map((value) => ({
 
 /** 作者草稿的源码页签把右栏放宽（设计稿 #draft-source）。 */
 const SOURCE_PANEL_WIDTH = 680;
-
-/** 离开有未保存草稿的模板前确认（切换模板、离开页面共用）。 */
-export async function confirmDiscardTemplate(store: TemplateLibraryStore): Promise<boolean> {
-  if (!store.isDirty) return true;
-  return confirmAction({ headline: '放弃未保存的模板修改？', description: '离开后，未保存的修改会丢失。', confirmText: '放弃修改', danger: true });
-}
 
 type NameDialog = { action: 'copy'; libraryId: TemplateLibraryId; templateId: string; initial: string } | { action: 'rename'; templateId: string; initial: string };
 

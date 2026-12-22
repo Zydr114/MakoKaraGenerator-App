@@ -1,28 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ObservableValue } from '../client';
-import { AppearancePage, type EditCopyRequest, type ReturnTrial } from './appearance/AppearancePage';
+import type { EditCopyRequest, ReturnTrial } from './appearance/AppearancePage';
 import { AppearanceStore } from './appearance/appearance-store';
 import { AudioController } from './audio/audio-controller';
 import { client, renderDevice, useConnection } from './connection';
-import { ExportPage } from './export/ExportPage';
 import { ExportStore } from './export/export-store';
 import { Home } from './home/Home';
-import { confirmDiscardTemplate, LibraryPage, type LibrarySection, type LibrarySectionRequest } from './library/LibraryPage';
+import type { LibrarySection, LibrarySectionRequest } from './library/LibraryPage';
 import { AuthorDraftStore } from './library/author-draft-store';
 import { COMPONENT_LIBRARY_FEATURE, ComponentLibraryStore, selectedComponent } from './library/component-library-store';
+import { confirmDiscardTemplate } from './library/confirm-discard-template';
 import { TemplateLibraryStore } from './library/template-library-store';
 import { TemplateThumbnails } from './library/template-thumbnails';
-import { DeepLinkInstallDialog } from './market/DeepLinkInstallDialog';
-import { MarketPage } from './market/MarketPage';
 import { MarketStore } from './market/market-store';
 import type { MarketDeepLinkInstallRequest } from './market/market-types';
-import { OrchestrationPage } from './orchestration/OrchestrationPage';
 import { OrchestrationStore } from './orchestration/orchestration-store';
 import { EditorSession, errorText, type EditorState } from './session/editor-session';
-import { SettingsDrawer } from './settings/SettingsDrawer';
-import { AboutDialog } from './shell/AboutDialog';
 import { AppBar, type EditPage, type Page } from './shell/AppBar';
-import { AppSettings, type AppSettingsTab } from './shell/AppSettings';
+import type { AppSettingsTab } from './shell/AppSettings';
+import { LazyDialogBoundary, LazyPageBoundary, retryableLazy } from './shell/LazyBoundary';
 import type { CheckFix, SettingsGroup } from './model/export-readiness';
 import { closeProject, currentClientId, saveProjectByHandle } from './session/project-files';
 import { flushDesktopPreviewOperations, suspendProjectPreviewForClose } from './preview/gpu-preview-controller';
@@ -30,7 +26,18 @@ import { SharedPreviewProvider } from './preview/PreviewPanel';
 import { askCloseUnsaved, DialogHost } from './ui/dialogs';
 import { toast, ToastHost } from './ui/feedback';
 import { useObservableSelector } from './ui/hooks';
-import { Workspace } from './workspace/Workspace';
+
+const LazyWorkspace = retryableLazy(() => import('./workspace/Workspace').then((m) => ({ default: m.Workspace })));
+const LazyOrchestrationPage = retryableLazy(() => import('./orchestration/OrchestrationPage').then((m) => ({ default: m.OrchestrationPage })));
+const LazyAppearancePage = retryableLazy(() => import('./appearance/AppearancePage').then((m) => ({ default: m.AppearancePage })));
+const LazyExportPage = retryableLazy(() => import('./export/ExportPage').then((m) => ({ default: m.ExportPage })));
+const LazyLibraryPage = retryableLazy(() => import('./library/LibraryPage').then((m) => ({ default: m.LibraryPage })));
+const LazyMarketPage = retryableLazy(() => import('./market/MarketPage').then((m) => ({ default: m.MarketPage })));
+
+const LazySettingsDrawer = retryableLazy(() => import('./settings/SettingsDrawer').then((m) => ({ default: m.SettingsDrawer })));
+const LazyAppSettings = retryableLazy(() => import('./shell/AppSettings').then((m) => ({ default: m.AppSettings })));
+const LazyAboutDialog = retryableLazy(() => import('./shell/AboutDialog').then((m) => ({ default: m.AboutDialog })));
+const LazyDeepLinkInstallDialog = retryableLazy(() => import('./market/DeepLinkInstallDialog').then((m) => ({ default: m.DeepLinkInstallDialog })));
 
 /**
  * 应用外壳（界面改版 §2.5）：顶栏与当前页面。
@@ -308,92 +315,116 @@ export function App() {
       <main className="app-main">
         <SharedPreviewProvider key={session?.projectSessionId ?? 'no-project'} active={page === 'appearance' || page === 'orchestration'}>
         {page === 'lyrics' && session ? (
-          <Workspace
-            library={library}
-            session={session}
-            audio={audio}
-            appearance={appearance}
-            orchestration={orchestration}
-            onOpen={(next) => void goto(next)}
-            onUndo={() => void session.undo()}
-            onRedo={() => void session.redo()}
-            onSave={() => void save(session)}
-          />
+          <LazyPageBoundary resetKey="lyrics" label="歌词工作区" onRetry={LazyWorkspace.reload}>
+            <LazyWorkspace.Component
+              library={library}
+              session={session}
+              audio={audio}
+              appearance={appearance}
+              orchestration={orchestration}
+              onOpen={(next) => void goto(next)}
+              onUndo={() => void session.undo()}
+              onRedo={() => void session.redo()}
+              onSave={() => void save(session)}
+            />
+          </LazyPageBoundary>
         ) : page === 'orchestration' && session && orchestration ? (
-          <OrchestrationPage
-            session={session}
-            store={orchestration}
-            audio={audio}
-            onUndo={() => void session.undo()}
-            onRedo={() => void session.redo()}
-            onSave={() => void save(session)}
-          />
+          <LazyPageBoundary resetKey="orchestration" label="编排页" onRetry={LazyOrchestrationPage.reload}>
+            <LazyOrchestrationPage.Component
+              session={session}
+              store={orchestration}
+              audio={audio}
+              onUndo={() => void session.undo()}
+              onRedo={() => void session.redo()}
+              onSave={() => void save(session)}
+            />
+          </LazyPageBoundary>
         ) : page === 'appearance' && session && appearance && orchestration ? (
-          <AppearancePage
-            session={session}
-            store={appearance}
-            orchestration={orchestration}
-            library={library}
-            thumbnails={thumbnails}
-            audio={audio}
-            onUndo={() => void session.undo()}
-            onRedo={() => void session.redo()}
-            onSave={() => void save(session)}
-            onEditCopy={(request) => {
-              setLibraryReturn({ ...request, projectSessionId: session.projectSessionId });
-              showLibrarySection('templates');
-            }}
-            returnTrial={returnTrial}
-            onReturnTrialDone={endReturnTrial}
-          />
+          <LazyPageBoundary resetKey="appearance" label="外观页" onRetry={LazyAppearancePage.reload}>
+            <LazyAppearancePage.Component
+              session={session}
+              store={appearance}
+              orchestration={orchestration}
+              library={library}
+              thumbnails={thumbnails}
+              audio={audio}
+              onUndo={() => void session.undo()}
+              onRedo={() => void session.redo()}
+              onSave={() => void save(session)}
+              onEditCopy={(request) => {
+                setLibraryReturn({ ...request, projectSessionId: session.projectSessionId });
+                showLibrarySection('templates');
+              }}
+              returnTrial={returnTrial}
+              onReturnTrialDone={endReturnTrial}
+            />
+          </LazyPageBoundary>
         ) : page === 'export' && session && exporter ? (
-          <ExportPage session={session} store={exporter} onFix={fix} />
+          <LazyPageBoundary resetKey="export" label="导出页" onRetry={LazyExportPage.reload}>
+            <LazyExportPage.Component session={session} store={exporter} onFix={fix} />
+          </LazyPageBoundary>
         ) : page === 'library' ? (
-          <LibraryPage
-            store={library}
-            components={components}
-            componentsAvailable={componentsAvailable === true}
-            drafts={drafts}
-            thumbnails={thumbnails}
-            requestedSection={requestedSection}
-            onSectionRequestHandled={sectionRequestHandled}
-            onOpenMarket={() => void goto('market')}
-            returnBar={
-              libraryReturn && session?.projectSessionId === libraryReturn.projectSessionId
-                ? { text: `来自 外观 · ${libraryReturn.targetText}`, onReturn: returnToAppearance, onDismiss: () => setLibraryReturn(null) }
-                : undefined
-            }
-          />
+          <LazyPageBoundary resetKey="library" label="样式库" onRetry={LazyLibraryPage.reload}>
+            <LazyLibraryPage.Component
+              store={library}
+              components={components}
+              componentsAvailable={componentsAvailable === true}
+              drafts={drafts}
+              thumbnails={thumbnails}
+              requestedSection={requestedSection}
+              onSectionRequestHandled={sectionRequestHandled}
+              onOpenMarket={() => void goto('market')}
+              returnBar={
+                libraryReturn && session?.projectSessionId === libraryReturn.projectSessionId
+                  ? { text: `来自 外观 · ${libraryReturn.targetText}`, onReturn: returnToAppearance, onDismiss: () => setLibraryReturn(null) }
+                  : undefined
+              }
+            />
+          </LazyPageBoundary>
         ) : page === 'market' ? (
-          <MarketPage
-            market={market}
-            components={components}
-            componentsAvailable={componentsAvailable === true}
-            onManageSources={() => openAppSettings('market')}
-            onViewInstalled={(id) => {
-              void components.select(id);
-              showLibrarySection('components');
-            }}
-            {...(marketReturn ? { onBack: leaveMarket } : {})}
-          />
+          <LazyPageBoundary resetKey="market" label="效果市场" onRetry={LazyMarketPage.reload}>
+            <LazyMarketPage.Component
+              market={market}
+              components={components}
+              componentsAvailable={componentsAvailable === true}
+              onManageSources={() => openAppSettings('market')}
+              onViewInstalled={(id) => {
+                void components.select(id);
+                showLibrarySection('components');
+              }}
+              {...(marketReturn ? { onBack: leaveMarket } : {})}
+            />
+          </LazyPageBoundary>
         ) : (
           <Home ready={snapshot.state === 'ready'} current={session} notice={homeMessage} onEnter={enter} onResume={() => setPage('lyrics')} />
         )}
         </SharedPreviewProvider>
       </main>
-      {session && (
-        <SettingsDrawer key={session.projectSessionId} session={session} open={settingsOpen} focus={settingsFocus} onClose={() => setSettingsOpen(false)} />
+      {session && settingsOpen && (
+        <LazyDialogBoundary label="工程设置" onClose={() => setSettingsOpen(false)} onRetry={LazySettingsDrawer.reload}>
+          <LazySettingsDrawer.Component key={session.projectSessionId} session={session} open={settingsOpen} focus={settingsFocus} onClose={() => setSettingsOpen(false)} />
+        </LazyDialogBoundary>
       )}
-      <AppSettings open={appSettingsOpen} initialTab={appSettingsTab} onClose={() => setAppSettingsOpen(false)} onAbout={() => setAboutOpen(true)} />
-      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      {appSettingsOpen && (
+        <LazyDialogBoundary label="应用设置" onClose={() => setAppSettingsOpen(false)} onRetry={LazyAppSettings.reload}>
+          <LazyAppSettings.Component open={appSettingsOpen} initialTab={appSettingsTab} onClose={() => setAppSettingsOpen(false)} onAbout={() => setAboutOpen(true)} />
+        </LazyDialogBoundary>
+      )}
+      {aboutOpen && (
+        <LazyDialogBoundary label="关于" onClose={() => setAboutOpen(false)} onRetry={LazyAboutDialog.reload}>
+          <LazyAboutDialog.Component open={aboutOpen} onClose={() => setAboutOpen(false)} />
+        </LazyDialogBoundary>
+      )}
       {pendingDeepLink && (
-        <DeepLinkInstallDialog key={pendingDeepLink.seq} request={pendingDeepLink.request}
-          components={components} componentsAvailable={componentsAvailable} marketInstalling={marketInstalling}
-          onClose={() => setDeepLinks((current) => current.slice(1))}
-          onInstalled={({ firstConfigurationId }) => {
-            if (firstConfigurationId && selectedComponent(components.state) !== firstConfigurationId) void components.select(firstConfigurationId);
-            showLibrarySection('components');
-          }} />
+        <LazyDialogBoundary label="安装市场效果包" onClose={() => setDeepLinks((current) => current.slice(1))} onRetry={LazyDeepLinkInstallDialog.reload}>
+          <LazyDeepLinkInstallDialog.Component key={pendingDeepLink.seq} request={pendingDeepLink.request}
+            components={components} componentsAvailable={componentsAvailable} marketInstalling={marketInstalling}
+            onClose={() => setDeepLinks((current) => current.slice(1))}
+            onInstalled={({ firstConfigurationId }) => {
+              if (firstConfigurationId && selectedComponent(components.state) !== firstConfigurationId) void components.select(firstConfigurationId);
+              showLibrarySection('components');
+            }} />
+        </LazyDialogBoundary>
       )}
       <DialogHost />
       <ToastHost />

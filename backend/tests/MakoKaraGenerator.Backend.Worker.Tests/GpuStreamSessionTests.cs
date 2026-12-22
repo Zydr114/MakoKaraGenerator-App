@@ -415,17 +415,29 @@ public sealed class GpuStreamSessionTests
     private sealed class Channel : IGpuStreamChannel
     {
         private readonly object _receiveGate = new();
-        internal readonly ConcurrentQueue<byte[]> Incoming = new();
+        internal readonly NotifyingQueue Incoming;
         private readonly Queue<(long DueNs, byte[] Packet)> _delayed = new();
         internal readonly ConcurrentQueue<JsonElement> Packets = new();
+        private TaskCompletionSource _activity = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal bool BlockFrames, AutoReleaseFrames;
         /// <summary>前若干次 clock-ping 的回应延后 60 ms 送达，模拟对端一时繁忙（不确定度超过 25 ms）。</summary>
         internal int SlowPongs;
-        public Channel() => Incoming.Enqueue(GpuStreamWorkerContract.Encode(new
+        public Channel()
         {
-            type = "hello", protocolVersion = 1, consumerId = "fixture", consumerEpoch = "1", Open.StreamId,
-            Open.HostInstanceId, producerEpoch = "1", Open.Handshake, senderMonotonicNs = "1",
-        }));
+            Incoming = new NotifyingQueue(SignalActivity);
+            Incoming.Enqueue(GpuStreamWorkerContract.Encode(new
+            {
+                type = "hello", protocolVersion = 1, consumerId = "fixture", consumerEpoch = "1", Open.StreamId,
+                Open.HostInstanceId, producerEpoch = "1", Open.Handshake, senderMonotonicNs = "1",
+            }));
+        }
+        private void SignalActivity()
+        {
+            lock (_receiveGate)
+            {
+                _activity.TrySetResult();
+            }
+        }
         public bool TryAccept(int expectedPid) => expectedPid == 123;
         public byte[]? TryReceive()
         {
@@ -436,6 +448,39 @@ public sealed class GpuStreamSessionTests
                     return _delayed.Dequeue().Packet;
                 return null;
             }
+        }
+        public Task WaitForActivityAsync(CancellationToken cancellationToken)
+        {
+            Task signalTask;
+            long delayedDueNs = 0;
+            lock (_receiveGate)
+            {
+                if (!Incoming.IsEmpty) return Task.CompletedTask;
+                if (_delayed.Count > 0)
+                {
+                    long now = GpuStreamProtocol.MonotonicNs();
+                    delayedDueNs = _delayed.Peek().DueNs;
+                    if (now >= delayedDueNs) return Task.CompletedTask;
+                }
+                if (_activity.Task.IsCompleted)
+                    _activity = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                signalTask = _activity.Task;
+            }
+
+            if (delayedDueNs > 0)
+            {
+                long remainingMs = Math.Max(1, (delayedDueNs - GpuStreamProtocol.MonotonicNs() + 999_999) / 1_000_000);
+                return WaitSignalOrDelayAsync(signalTask, (int)Math.Min(remainingMs, int.MaxValue), cancellationToken);
+            }
+            return signalTask.WaitAsync(cancellationToken);
+        }
+        private static async Task WaitSignalOrDelayAsync(Task signalTask, int delayMs, CancellationToken cancellationToken)
+        {
+            using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task delayTask = Task.Delay(delayMs, delayCts.Token);
+            await Task.WhenAny(signalTask, delayTask).ConfigureAwait(false);
+            delayCts.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
         }
         public bool TrySend(byte[] packet, System.Runtime.InteropServices.SafeHandle? descriptor = null)
         {
@@ -451,7 +496,11 @@ public sealed class GpuStreamSessionTests
                     senderReceiveMonotonicNs = sender, senderMonotonicNs = sender });
                 if (Interlocked.Decrement(ref SlowPongs) >= 0)
                 {
-                    lock (_receiveGate) _delayed.Enqueue((GpuStreamProtocol.MonotonicNs() + 60_000_000, pong));
+                    lock (_receiveGate)
+                    {
+                        _delayed.Enqueue((GpuStreamProtocol.MonotonicNs() + 60_000_000, pong));
+                        _activity.TrySetResult();
+                    }
                 }
                 else Incoming.Enqueue(pong);
             }
@@ -459,6 +508,13 @@ public sealed class GpuStreamSessionTests
             return true;
         }
         public void Dispose() { }
+        internal sealed class NotifyingQueue(Action onEnqueue)
+        {
+            private readonly ConcurrentQueue<byte[]> _inner = new();
+            internal bool IsEmpty => _inner.IsEmpty;
+            internal void Enqueue(byte[] item) { _inner.Enqueue(item); onEnqueue(); }
+            internal bool TryDequeue(out byte[]? item) => _inner.TryDequeue(out item);
+        }
         internal void ControlAndReadState(long seq, string reset, long time)
         {
             lock (_receiveGate) { Control(seq, reset, time); ReadState(); }

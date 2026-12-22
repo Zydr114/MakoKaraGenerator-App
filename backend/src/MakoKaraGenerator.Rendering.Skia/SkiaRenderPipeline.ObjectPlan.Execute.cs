@@ -182,7 +182,7 @@ public sealed partial class SkiaRenderPipeline
                 }
                 : null;
             var captured = glowPartition is not null
-                ? glowPartition.Take(step, probe)
+                ? glowPartition.Take(step, captureBounds, probe)
                 : CaptureColorPart(request, CaptureTarget(step.Member), step.Part, captureBounds, state.Budget, resources,
                     step.GlowExclusions ?? (step.Member == plan.Target ? plan.ExcludedTokens : null), step.Sung, probe, band, step.Range);
             state.Own(captured);

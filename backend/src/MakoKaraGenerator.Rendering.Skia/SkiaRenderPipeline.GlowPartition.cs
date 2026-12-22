@@ -23,13 +23,14 @@ public sealed partial class SkiaRenderPipeline
     private sealed class SharedGlowPartition(SkiaRenderPipeline pipeline, RenderRequest request, ObjectRenderPlan plan,
         ImageObjectState state, SceneColorPart part, ObjectPartStep[] steps) : IDisposable
     {
+        private GraphRect _lineBounds;
         private SceneColorPartResult? _whole;
         private SkiaGraphSurface? _winner;
         private bool _initialized;
         private bool _wholeEmpty;
         private int _nextIndex;
 
-        internal SceneColorPartResult Take(ObjectPartStep step, CaptureDrawProbe? probe)
+        internal SceneColorPartResult Take(ObjectPartStep step, GraphRect captureBounds, CaptureDrawProbe? probe)
         {
             int index = _nextIndex++;
             if (index >= steps.Length || !ReferenceEquals(steps[index], step))
@@ -44,7 +45,7 @@ public sealed partial class SkiaRenderPipeline
                 return emptyResult;
             }
 
-            var extracted = Extract(_whole!.Surface, _winner!, index, isFallback: index == 0);
+            var extracted = Extract(_whole!.Surface, _winner!, captureBounds, index, isFallback: index == 0);
             if (probe is not null) probe.Drew = true;
             var result = new SceneColorPartResult(request, CaptureTarget(step.Member), part, extracted, _whole.CommonOpacity, _whole.OpacityByte);
             if (index == steps.Length - 1) Dispose();
@@ -55,8 +56,9 @@ public sealed partial class SkiaRenderPipeline
         {
             if (_initialized) return;
             _initialized = true;
+            _lineBounds = pipeline.MemberOriginalCaptureBounds(request, plan, plan.Target, state.Resources);
             var wholeProbe = pipeline._graphPixelChecks ? null : new CaptureDrawProbe();
-            _whole = pipeline.CaptureColorPart(request, CaptureTarget(plan.Target), part, plan.WorkBounds, state.Budget, state.Resources,
+            _whole = pipeline.CaptureColorPart(request, CaptureTarget(plan.Target), part, _lineBounds, state.Budget, state.Resources,
                 excludedTokens: null, probe: wholeProbe);
             _wholeEmpty = wholeProbe is null
                 ? pipeline.IsEmptyOriginalSurface(_whole.Surface, request.CancellationToken)
@@ -65,8 +67,11 @@ public sealed partial class SkiaRenderPipeline
 
             for (int i = 0; i < steps.Length; i++)
             {
+                var memberBounds = steps[i].Member == plan.Target
+                    ? _lineBounds
+                    : pipeline.MemberOriginalCaptureBounds(request, plan, steps[i].Member, state.Resources);
                 using var emission = pipeline.CaptureColorPart(request, CaptureTarget(steps[i].Member),
-                    part, plan.WorkBounds, state.Budget, state.Resources,
+                    part, memberBounds, state.Budget, state.Resources,
                     steps[i].GlowExclusions ?? (steps[i].Member == plan.Target ? plan.ExcludedTokens : null),
                     steps[i].Sung, range: steps[i].Range, glowEmissionOnly: true);
                 var nextWinner = _winner is null
@@ -81,30 +86,29 @@ public sealed partial class SkiaRenderPipeline
         {
             using var borrowed = state.Resources.BorrowInputs([member]);
             using var shader = pipeline._glowPartitionProgram.Value.CreateSeedShader(member, index, pipeline._device, request.CancellationToken);
-            return DrawFull(shader, "PartitionGlowSeed");
+            return DrawBounds(_lineBounds, shader, "PartitionGlowSeed");
         }
 
         private SkiaGraphSurface Choose(SkiaGraphSurface best, SkiaGraphSurface member, int index)
         {
             using var borrowed = state.Resources.BorrowInputs([best, member]);
             using var shader = pipeline._glowPartitionProgram.Value.CreateChooseShader(best, member, index, pipeline._device, request.CancellationToken);
-            return DrawFull(shader, "PartitionGlowChoose");
+            return DrawBounds(_lineBounds, shader, "PartitionGlowChoose");
         }
 
-        private SkiaGraphSurface Extract(SkiaGraphSurface whole, SkiaGraphSurface winner, int index, bool isFallback)
+        private SkiaGraphSurface Extract(SkiaGraphSurface whole, SkiaGraphSurface winner, GraphRect bounds, int index, bool isFallback)
         {
             using var borrowed = state.Resources.BorrowInputs([whole, winner]);
             using var shader = pipeline._glowPartitionProgram.Value.CreateExtractShader(whole, winner, index, isFallback, pipeline._device, request.CancellationToken);
-            return DrawFull(shader, "PartitionGlowExtract");
+            return DrawBounds(bounds, shader, "PartitionGlowExtract");
         }
 
-        private SkiaGraphSurface DrawFull(SKShader shader, string operation)
-            => pipeline.RasterSceneSurface(request, plan.WorkBounds, state.Budget, ShaderSurfaceKind.Color, state.Resources, operation,
+        private SkiaGraphSurface DrawBounds(GraphRect bounds, SKShader shader, string operation)
+            => pipeline.RasterSceneSurface(request, bounds, state.Budget, ShaderSurfaceKind.Color, state.Resources, operation,
                 (canvas, _, _) =>
                 {
-                    var b = plan.WorkBounds;
                     using var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.Src, IsAntialias = false };
-                    canvas.DrawRect(new SKRect((float)b.Left, (float)b.Top, (float)b.Right, (float)b.Bottom), paint);
+                    canvas.DrawRect(new SKRect((float)bounds.Left, (float)bounds.Top, (float)bounds.Right, (float)bounds.Bottom), paint);
                 });
 
         public void Dispose()

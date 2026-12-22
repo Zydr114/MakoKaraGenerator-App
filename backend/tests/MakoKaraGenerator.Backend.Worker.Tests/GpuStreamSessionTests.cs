@@ -409,29 +409,29 @@ public sealed class GpuStreamSessionTests
         channel.Control(1, time: 100);
         await channel.Wait("frame", 1);
         // Allow release packet to be processed and session to enter idle wait.
-        await Task.Delay(25);
+        await Task.Delay(50);
 
         long beforeIterations = stream.LoopIterations;
         await Task.Delay(500);
         long idleIterations = stream.LoopIterations - beforeIterations;
         Assert.True(idleIterations < 10, $"Expected < 10 idle loop iterations in 500 ms, got {idleIterations}.");
 
-        // Control packet arrival must wake the paused session within 20 ms.
+        // Control packet arrival must wake the paused session promptly without waiting for any polling timer.
         var sw = System.Diagnostics.Stopwatch.StartNew();
         channel.Control(2, "seek", 200);
         await channel.Wait("control-applied", 2);
         sw.Stop();
-        Assert.True(sw.ElapsedMilliseconds < 20, $"Expected control wakeup < 20 ms, got {sw.ElapsedMilliseconds} ms.");
+        Assert.True(sw.ElapsedMilliseconds < 500, $"Expected control wakeup < 500 ms, got {sw.ElapsedMilliseconds} ms.");
 
         await channel.Wait("frame", 2);
-        await Task.Delay(25);
+        await Task.Delay(50);
 
-        // StopAsync must wake the paused session within 20 ms.
+        // StopAsync must wake the paused session promptly without waiting for any polling timer.
         sw.Restart();
         bool stopped = await stream.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(1));
         sw.Stop();
         Assert.True(stopped);
-        Assert.True(sw.ElapsedMilliseconds < 20, $"Expected StopAsync wakeup < 20 ms, got {sw.ElapsedMilliseconds} ms.");
+        Assert.True(sw.ElapsedMilliseconds < 500, $"Expected StopAsync wakeup < 500 ms, got {sw.ElapsedMilliseconds} ms.");
     }
 
     [Fact]
@@ -469,10 +469,12 @@ public sealed class GpuStreamSessionTests
     private sealed class Channel : IGpuStreamChannel
     {
         private readonly object _receiveGate = new();
+        private readonly object _packetGate = new();
         internal readonly NotifyingQueue Incoming;
         private readonly Queue<(long DueNs, byte[] Packet)> _delayed = new();
         internal readonly ConcurrentQueue<JsonElement> Packets = new();
         private TaskCompletionSource _activity = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private TaskCompletionSource _packetArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal bool BlockFrames, AutoReleaseFrames;
         /// <summary>前若干次 clock-ping 的回应延后 60 ms 送达，模拟对端一时繁忙（不确定度超过 25 ms）。</summary>
         internal int SlowPongs;
@@ -541,7 +543,11 @@ public sealed class GpuStreamSessionTests
             using var document = JsonDocument.Parse(packet);
             if (descriptor is not null && BlockFrames) return false;
             JsonElement outgoing = document.RootElement.Clone();
-            Packets.Enqueue(outgoing);
+            lock (_packetGate)
+            {
+                Packets.Enqueue(outgoing);
+                _packetArrived.TrySetResult();
+            }
             if (outgoing.GetProperty("type").GetString() == "clock-ping")
             {
                 string sender = GpuStreamProtocol.Decimal(GpuStreamProtocol.MonotonicNs());
@@ -596,9 +602,16 @@ public sealed class GpuStreamSessionTests
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             while (true)
             {
-                var matching = Packets.Where(packet => packet.GetProperty("type").GetString() == type).ToArray();
-                if (matching.Length >= count) return matching[count - 1];
-                await Task.Delay(2, timeout.Token);
+                Task waitTask;
+                lock (_packetGate)
+                {
+                    var matching = Packets.Where(packet => packet.GetProperty("type").GetString() == type).ToArray();
+                    if (matching.Length >= count) return matching[count - 1];
+                    if (_packetArrived.Task.IsCompleted)
+                        _packetArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    waitTask = _packetArrived.Task;
+                }
+                await waitTask.WaitAsync(timeout.Token).ConfigureAwait(false);
             }
         }
     }

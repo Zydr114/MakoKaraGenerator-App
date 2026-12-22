@@ -75,8 +75,8 @@
 
 /* 拖动把手：悬停或键盘聚焦到行时才显出来 */
 .list .row .drag {
-  width: 20px;
-  height: 24px;
+  width: var(--target-min);
+  height: var(--target-min);
   margin-left: -6px;
   flex: none;
   display: grid;
@@ -184,9 +184,9 @@
 }
 
 .tree .caret {
-  width: 20px;
-  height: 20px;
-  margin-right: -2px;
+  width: var(--target-min);
+  height: var(--target-min);
+  margin-right: -4px;
   flex: none;
   display: grid;
   place-items: center;

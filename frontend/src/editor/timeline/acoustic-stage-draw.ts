@@ -721,6 +721,32 @@ export interface AcousticBackdropCacheSlot {
   current: AcousticBackdropCache | null;
 }
 
+export interface AcousticCapsulesCache {
+  backingWidth: number;
+  backingHeight: number;
+  cssWidth: number;
+  cssHeight: number;
+  geometry: OverlayStageGeometry;
+  vpStartUs: number;
+  vpUsPerPx: number;
+  vpWidthPx: number;
+  palette: TimelinePalette;
+  lines: readonly EditorLine[];
+  rubyBands: readonly RubyBand[];
+  selection: Selection | undefined;
+  marked: ReadonlySet<string> | undefined;
+  performerMarkers: PerformerMarkers | undefined;
+  followSpans: ReadonlyMap<string, { startUs: number; endUs: number }> | undefined;
+  tracks: readonly StageClipTrack[] | undefined;
+  liveBeatTarget: LyricBeatTarget | null | undefined;
+  drag: DragVisualState | null;
+  canvas: HTMLCanvasElement;
+}
+
+export interface AcousticCapsulesCacheSlot {
+  current: AcousticCapsulesCache | null;
+}
+
 export interface DrawBaseParams {
   canvas: HTMLCanvasElement;
   geometry: OverlayStageGeometry;
@@ -747,6 +773,7 @@ export interface DrawBaseParams {
   liveBeatTarget?: LyricBeatTarget | null | undefined;
   drag: DragVisualState | null;
   backdropCache?: AcousticBackdropCacheSlot | undefined;
+  capsulesCache?: AcousticCapsulesCacheSlot | undefined;
 }
 
 function paintBackdropLayer(
@@ -910,6 +937,7 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
     liveBeatTarget,
     drag,
     backdropCache,
+    capsulesCache,
   } = params;
 
   const ctx = canvas.getContext('2d');
@@ -1031,283 +1059,360 @@ export function drawAcousticBaseLayer(params: DrawBaseParams): void {
     paintBackdropLayer(ctx, canvas, width, totalHeight, params, playheadUs);
   }
 
-  const vpStartUs = viewport.startUs;
-  const vpEndUs = endUs(viewport);
-  const visible = (s: number, e: number) => e >= vpStartUs && s <= vpEndUs;
-  const isItemSelected = (id: string, fallback: boolean) => (marked ? marked.has(id) : fallback);
+  // 胶囊层离屏缓存（与 playheadUs 彻底解耦：播放头推进分色时 0 次 fillText/ctx.font/圆角路径，纯 GPU drawImage！）
+  const paintCapsules = (targetCtx: CanvasRenderingContext2D) => {
+    const vpStartUs = viewport.startUs;
+    const vpEndUs = endUs(viewport);
+    const visible = (s: number, e: number) => e >= vpStartUs && s <= vpEndUs;
+    const isItemSelected = (id: string, fallback: boolean) => (marked ? marked.has(id) : fallback);
+    const shiftOffsetOf = (lineId: string) =>
+      drag?.mode === 'lineShift' && drag.shiftLineId === lineId ? drag.deltaUs : 0;
 
-  const shiftOffsetOf = (lineId: string) =>
-    drag?.mode === 'lineShift' && drag.shiftLineId === lineId ? drag.deltaUs : 0;
+    // 8. 全高轻透染色与 1px 贯穿 Token 切分线（视觉中心保持通透；按行级时间包络 O(1) 跳过视口外与未计时行）
+    const hasDragOverrides = !!drag && drag.overrides.size > 0;
+    const cutXs = new Set<number>();
+    for (const lineItem of lines) {
+      const shiftUs = shiftOffsetOf(lineItem.id);
+      const isLiveLine = liveBeatTarget?.lineId === lineItem.id;
+      if (!hasDragOverrides && !isLiveLine) {
+        const plan = getLineTimingPlan(lineItem);
+        if (!plan.hasTiming || !visible(plan.minStartUs + shiftUs, plan.maxEndUs + shiftUs)) continue;
+      }
+      for (const token of lineItem.tokens) {
+        const override = drag?.overrides.get(token.id);
+        const baseTime = override ?? (isTimed(token) ? { startUs: token.startUs + shiftUs, endUs: token.endUs + shiftUs } : undefined);
+        const isLiveToken =
+          !liveBeatTarget?.segmentId && liveBeatTarget?.lineId === lineItem.id && liveBeatTarget.tokenId === token.id;
+        if (!baseTime || !visible(baseTime.startUs, baseTime.endUs)) continue;
 
-  // 8. 全高轻透染色与 1px 贯穿 Token 切分线（视觉中心保持通透；按行级时间包络 O(1) 跳过视口外与未计时行）
-  const hasDragOverrides = !!drag && drag.overrides.size > 0;
-  const cutXs = new Set<number>();
-  for (const lineItem of lines) {
-    const shiftUs = shiftOffsetOf(lineItem.id);
-    const isLiveLine = liveBeatTarget?.lineId === lineItem.id;
-    if (!hasDragOverrides && !isLiveLine) {
-      const plan = getLineTimingPlan(lineItem);
-      if (!plan.hasTiming || !visible(plan.minStartUs + shiftUs, plan.maxEndUs + shiftUs)) continue;
+        const x0 = xOf(viewport, baseTime.startUs);
+        const x1 = xOf(viewport, baseTime.endUs);
+        const selected = isItemSelected(token.id, selection?.tokenId === token.id);
+        targetCtx.fillStyle = selected || isLiveToken ? palette.tokenSelectedTint : palette.tokenTint;
+        targetCtx.fillRect(x0, geometry.lineBar.bottom, Math.max(1, x1 - x0), geometry.tokenBar.top - geometry.lineBar.bottom);
+
+        cutXs.add(Math.round(x0 * 10) / 10);
+        cutXs.add(Math.round(x1 * 10) / 10);
+      }
     }
-    for (const token of lineItem.tokens) {
-      const override = drag?.overrides.get(token.id);
-      const baseTime = override ?? (isTimed(token) ? { startUs: token.startUs + shiftUs, endUs: token.endUs + shiftUs } : undefined);
-      const isLiveToken =
-        !liveBeatTarget?.segmentId && liveBeatTarget?.lineId === lineItem.id && liveBeatTarget.tokenId === token.id;
-      const effectiveEnd =
-        baseTime && isLiveToken && playing && playheadUs > baseTime.endUs ? playheadUs : baseTime?.endUs;
-      if (!baseTime || effectiveEnd === undefined || !visible(baseTime.startUs, effectiveEnd)) continue;
 
-      const x0 = xOf(viewport, baseTime.startUs);
-      const x1 = xOf(viewport, effectiveEnd);
-      const selected = isItemSelected(token.id, selection?.tokenId === token.id);
-      ctx.fillStyle = selected || isLiveToken ? palette.tokenSelectedTint : palette.tokenTint;
-      ctx.fillRect(x0, geometry.lineBar.bottom, Math.max(1, x1 - x0), geometry.tokenBar.top - geometry.lineBar.bottom);
-
-      cutXs.add(Math.round(x0 * 10) / 10);
-      cutXs.add(Math.round(x1 * 10) / 10);
+    if (cutXs.size > 0) {
+      targetCtx.strokeStyle = palette.tokenCutLine;
+      targetCtx.lineWidth = 1;
+      targetCtx.beginPath();
+      for (const cx of cutXs) {
+        if (cx < 0 || cx > width) continue;
+        targetCtx.moveTo(cx, geometry.lineBar.bottom);
+        targetCtx.lineTo(cx, geometry.tokenBar.bottom);
+      }
+      targetCtx.stroke();
     }
-  }
 
-  if (cutXs.size > 0) {
-    ctx.strokeStyle = palette.tokenCutLine;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (const cx of cutXs) {
-      if (cx < 0 || cx > width) continue;
-      ctx.moveTo(cx, geometry.lineBar.bottom);
-      ctx.lineTo(cx, geometry.tokenBar.bottom);
-    }
-    ctx.stroke();
-  }
-
-  // 9. 行顶条（22px M3 圆角胶囊，radius: 6px）
-  for (const lineItem of lines) {
-    const followRange = followSpans?.get(lineItem.id);
-    const shiftUs = shiftOffsetOf(lineItem.id);
-    const override = drag?.overrides.get(`line:${lineItem.id}`);
-    const range =
-      override ??
-      (followRange
-        ? followRange
-        : isTimed(lineItem)
-          ? { startUs: lineItem.startUs + shiftUs, endUs: lineItem.endUs + shiftUs }
-          : undefined);
-    if (!range || !visible(range.startUs, range.endUs)) continue;
-
-    const x0 = xOf(viewport, range.startUs);
-    const x1 = xOf(viewport, range.endUs);
-    const w = Math.max(4, x1 - x0 - 1);
-    const selected = isItemSelected(lineItem.id, selection?.lineId === lineItem.id);
-
-    ctx.save();
-    roundedRectPath(ctx, x0 + 0.5, geometry.lineBar.top, w, geometry.lineBar.height, 6);
-    if (followRange) {
-      ctx.fillStyle = palette.lineBarFill;
-      ctx.globalAlpha = 0.72;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.setLineDash([4, 3]);
-      ctx.strokeStyle = selected ? palette.lineBarSelectedBorder : palette.lineBarBorder;
-      ctx.lineWidth = selected ? 1.5 : 1;
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = selected ? palette.lineBarSelectedFill : palette.lineBarFill;
-      ctx.fill();
-      ctx.strokeStyle = selected ? palette.lineBarSelectedBorder : palette.lineBarBorder;
-      ctx.lineWidth = selected ? 1.5 : 1;
-      ctx.stroke();
-    }
-    const colors = params.performerMarkers?.lineColors.get(lineItem.id);
-    if (colors?.length) {
-      ctx.clip();
-      const height = geometry.lineBar.height / colors.length;
-      colors.forEach((color, i) => {
-        ctx.fillStyle = color;
-        ctx.fillRect(x0 + 1, geometry.lineBar.top + height * i, 3, height);
-      });
-    }
-    ctx.restore();
-
-    drawClippedLabel(
-      ctx,
-      palette,
-      lineItem.text,
-      x0,
-      x1,
-      geometry.lineBar.top + geometry.lineBar.height / 2,
-      selected ? palette.lineBarSelectedText : palette.lineBarText,
-      11.5,
-      selected ? 600 : 500,
-    );
-  }
-
-  // 10. 注音带（18px，有注音时浮现）
-  if (geometry.showRuby && geometry.rubyBar.height > 0) {
-    for (const band of rubyBands) {
-      const shiftUs = shiftOffsetOf(band.lineId);
-      const override = drag?.overrides.get(`ruby:${band.id}`);
-      const range = override ?? { startUs: band.startUs + shiftUs, endUs: band.endUs + shiftUs };
-      const isLiveRuby =
-        !!liveBeatTarget?.segmentId &&
-        liveBeatTarget.lineId === band.lineId &&
-        liveBeatTarget.tokenId === band.tokenId &&
-        liveBeatTarget.segmentId === band.segmentId;
-      const effectiveEnd = isLiveRuby && playing && playheadUs > range.endUs ? playheadUs : range.endUs;
-      if (!visible(range.startUs, effectiveEnd)) continue;
+    // 9. 行顶条（22px M3 圆角胶囊，radius: 6px）
+    for (const lineItem of lines) {
+      const followRange = followSpans?.get(lineItem.id);
+      const shiftUs = shiftOffsetOf(lineItem.id);
+      const override = drag?.overrides.get(`line:${lineItem.id}`);
+      const range =
+        override ??
+        (followRange
+          ? followRange
+          : isTimed(lineItem)
+            ? { startUs: lineItem.startUs + shiftUs, endUs: lineItem.endUs + shiftUs }
+            : undefined);
+      if (!range || !visible(range.startUs, range.endUs)) continue;
 
       const x0 = xOf(viewport, range.startUs);
-      const x1 = xOf(viewport, effectiveEnd);
+      const x1 = xOf(viewport, range.endUs);
       const w = Math.max(4, x1 - x0 - 1);
-      const selected = rubyBandSelected(band, selection);
+      const selected = isItemSelected(lineItem.id, selection?.lineId === lineItem.id);
 
-      ctx.save();
-      roundedRectPath(ctx, x0 + 0.5, geometry.rubyBar.top, w, geometry.rubyBar.height, 5);
-      if (band.follow && !isLiveRuby) {
-        ctx.fillStyle = palette.rubyCapsuleFill;
-        ctx.globalAlpha = 0.65;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = selected ? palette.rubyCapsuleSelectedFill : palette.rubyCapsuleBorder;
-        ctx.lineWidth = selected ? 1.5 : 1;
-        ctx.stroke();
+      targetCtx.save();
+      roundedRectPath(targetCtx, x0 + 0.5, geometry.lineBar.top, w, geometry.lineBar.height, 6);
+      if (followRange) {
+        targetCtx.fillStyle = palette.lineBarFill;
+        targetCtx.globalAlpha = 0.72;
+        targetCtx.fill();
+        targetCtx.globalAlpha = 1;
+        targetCtx.setLineDash([4, 3]);
+        targetCtx.strokeStyle = selected ? palette.lineBarSelectedBorder : palette.lineBarBorder;
+        targetCtx.lineWidth = selected ? 1.5 : 1;
+        targetCtx.stroke();
       } else {
-        ctx.fillStyle = selected || isLiveRuby ? palette.rubyCapsuleSelectedFill : palette.rubyCapsuleFill;
-        ctx.fill();
-        ctx.strokeStyle = isLiveRuby ? palette.playhead : palette.rubyCapsuleBorder;
-        ctx.lineWidth = isLiveRuby ? 1.5 : 1;
-        ctx.stroke();
+        targetCtx.fillStyle = selected ? palette.lineBarSelectedFill : palette.lineBarFill;
+        targetCtx.fill();
+        targetCtx.strokeStyle = selected ? palette.lineBarSelectedBorder : palette.lineBarBorder;
+        targetCtx.lineWidth = selected ? 1.5 : 1;
+        targetCtx.stroke();
       }
-      ctx.restore();
+      const colors = params.performerMarkers?.lineColors.get(lineItem.id);
+      if (colors?.length) {
+        targetCtx.clip();
+        const height = geometry.lineBar.height / colors.length;
+        colors.forEach((color, i) => {
+          targetCtx.fillStyle = color;
+          targetCtx.fillRect(x0 + 1, geometry.lineBar.top + height * i, 3, height);
+        });
+      }
+      targetCtx.restore();
 
       drawClippedLabel(
-        ctx,
+        targetCtx,
         palette,
-        band.text,
+        lineItem.text,
         x0,
         x1,
-        geometry.rubyBar.top + geometry.rubyBar.height / 2,
-        selected || isLiveRuby ? palette.rubyCapsuleSelectedText : palette.rubyCapsuleText,
-        10.5,
+        geometry.lineBar.top + geometry.lineBar.height / 2,
+        selected ? palette.lineBarSelectedText : palette.lineBarText,
+        11.5,
         selected ? 600 : 500,
       );
     }
-  }
 
-  // 11. Token 胶囊条（26px，贴底；同样按行级时间包络快速跳过视口外与未计时行）
-  for (const lineItem of lines) {
-    const shiftUs = shiftOffsetOf(lineItem.id);
-    const isLiveLine = liveBeatTarget?.lineId === lineItem.id;
-    if (!hasDragOverrides && !isLiveLine) {
-      const plan = getLineTimingPlan(lineItem);
-      if (!plan.hasTiming || !visible(plan.minStartUs + shiftUs, plan.maxEndUs + shiftUs)) continue;
-    }
-    for (const token of lineItem.tokens) {
-      const override = drag?.overrides.get(token.id);
-      const range = override ?? (isTimed(token) ? { startUs: token.startUs + shiftUs, endUs: token.endUs + shiftUs } : undefined);
-      const isLiveToken =
-        !liveBeatTarget?.segmentId && liveBeatTarget?.lineId === lineItem.id && liveBeatTarget.tokenId === token.id;
-      const effectiveEnd =
-        range && isLiveToken && playing && playheadUs > range.endUs ? playheadUs : range?.endUs;
-      if (!range || effectiveEnd === undefined || !visible(range.startUs, effectiveEnd)) continue;
+    // 10. 注音带（18px，有注音时浮现）
+    if (geometry.showRuby && geometry.rubyBar.height > 0) {
+      for (const band of rubyBands) {
+        const shiftUs = shiftOffsetOf(band.lineId);
+        const override = drag?.overrides.get(`ruby:${band.id}`);
+        const range = override ?? { startUs: band.startUs + shiftUs, endUs: band.endUs + shiftUs };
+        const isLiveRuby =
+          !!liveBeatTarget?.segmentId &&
+          liveBeatTarget.lineId === band.lineId &&
+          liveBeatTarget.tokenId === band.tokenId &&
+          liveBeatTarget.segmentId === band.segmentId;
+        if (!visible(range.startUs, range.endUs)) continue;
 
-      const x0 = xOf(viewport, range.startUs);
-      const x1 = xOf(viewport, effectiveEnd);
-      const w = Math.max(4, x1 - x0 - 1.5);
-      const selected = isItemSelected(token.id, selection?.tokenId === token.id);
-      const isEstimated = token.status === 'estimated' || token.status === 'imported';
+        const x0 = xOf(viewport, range.startUs);
+        const x1 = xOf(viewport, range.endUs);
+        const w = Math.max(4, x1 - x0 - 1);
+        const selected = rubyBandSelected(band, selection);
 
-      ctx.save();
-      roundedRectPath(ctx, x0 + 0.75, geometry.tokenBar.top, w, geometry.tokenBar.height, 6);
-      ctx.fillStyle =
-        selected || isLiveToken
-          ? palette.tokenCapsuleSelectedFill
-          : isEstimated
-            ? palette.tokenCapsuleEstimatedFill
-            : palette.tokenCapsuleFill;
-      ctx.fill();
-      ctx.strokeStyle = isLiveToken
-        ? palette.playhead
-        : selected
-          ? palette.tokenCapsuleSelectedFill
-          : palette.tokenCapsuleBorder;
-      ctx.lineWidth = isLiveToken ? 1.8 : 1;
-      ctx.stroke();
-      const colors = params.performerMarkers?.tokenColors.get(token.id);
-      if (colors) {
-        ctx.clip();
-        if (colors.length) {
-          const segmentWidth = w / colors.length;
-          colors.forEach((color, i) => {
-            ctx.fillStyle = color;
-            ctx.fillRect(x0 + 0.75 + segmentWidth * i, geometry.tokenBar.top + 1, segmentWidth, 2);
-          });
+        targetCtx.save();
+        roundedRectPath(targetCtx, x0 + 0.5, geometry.rubyBar.top, w, geometry.rubyBar.height, 5);
+        if (band.follow && !isLiveRuby) {
+          targetCtx.fillStyle = palette.rubyCapsuleFill;
+          targetCtx.globalAlpha = 0.65;
+          targetCtx.fill();
+          targetCtx.globalAlpha = 1;
+          targetCtx.setLineDash([3, 3]);
+          targetCtx.strokeStyle = selected ? palette.rubyCapsuleSelectedFill : palette.rubyCapsuleBorder;
+          targetCtx.lineWidth = selected ? 1.5 : 1;
+          targetCtx.stroke();
         } else {
-          ctx.beginPath();
-          ctx.setLineDash([3, 2]);
-          ctx.lineWidth = 2;
-          ctx.strokeStyle = palette.m3Muted;
-          ctx.moveTo(x0 + 1, geometry.tokenBar.top + 2);
-          ctx.lineTo(x0 + w, geometry.tokenBar.top + 2);
-          ctx.stroke();
+          targetCtx.fillStyle = selected || isLiveRuby ? palette.rubyCapsuleSelectedFill : palette.rubyCapsuleFill;
+          targetCtx.fill();
+          targetCtx.strokeStyle = isLiveRuby ? palette.playhead : palette.rubyCapsuleBorder;
+          targetCtx.lineWidth = isLiveRuby ? 1.5 : 1;
+          targetCtx.stroke();
         }
-      }
-      ctx.restore();
+        targetCtx.restore();
 
-      drawClippedLabel(
-        ctx,
-        palette,
-        token.text,
-        x0,
-        x1,
-        geometry.tokenBar.top + geometry.tokenBar.height / 2,
-        selected || isLiveToken ? palette.tokenCapsuleSelectedText : palette.tokenCapsuleText,
-        12,
-        selected || isLiveToken ? 600 : 500,
-      );
+        drawClippedLabel(
+          targetCtx,
+          palette,
+          band.text,
+          x0,
+          x1,
+          geometry.rubyBar.top + geometry.rubyBar.height / 2,
+          selected || isLiveRuby ? palette.rubyCapsuleSelectedText : palette.rubyCapsuleText,
+          10.5,
+          selected ? 600 : 500,
+        );
+      }
+    }
+
+    // 11. Token 胶囊条（26px，贴底；按行级时间包络快速跳过视口外与未计时行）
+    for (const lineItem of lines) {
+      const shiftUs = shiftOffsetOf(lineItem.id);
+      const isLiveLine = liveBeatTarget?.lineId === lineItem.id;
+      if (!hasDragOverrides && !isLiveLine) {
+        const plan = getLineTimingPlan(lineItem);
+        if (!plan.hasTiming || !visible(plan.minStartUs + shiftUs, plan.maxEndUs + shiftUs)) continue;
+      }
+      for (const token of lineItem.tokens) {
+        const override = drag?.overrides.get(token.id);
+        const range = override ?? (isTimed(token) ? { startUs: token.startUs + shiftUs, endUs: token.endUs + shiftUs } : undefined);
+        const isLiveToken =
+          !liveBeatTarget?.segmentId && liveBeatTarget?.lineId === lineItem.id && liveBeatTarget.tokenId === token.id;
+        if (!range || !visible(range.startUs, range.endUs)) continue;
+
+        const x0 = xOf(viewport, range.startUs);
+        const x1 = xOf(viewport, range.endUs);
+        const w = Math.max(4, x1 - x0 - 1.5);
+        const selected = isItemSelected(token.id, selection?.tokenId === token.id);
+        const isEstimated = token.status === 'estimated' || token.status === 'imported';
+
+        targetCtx.save();
+        roundedRectPath(targetCtx, x0 + 0.75, geometry.tokenBar.top, w, geometry.tokenBar.height, 6);
+        targetCtx.fillStyle =
+          selected || isLiveToken
+            ? palette.tokenCapsuleSelectedFill
+            : isEstimated
+              ? palette.tokenCapsuleEstimatedFill
+              : palette.tokenCapsuleFill;
+        targetCtx.fill();
+        targetCtx.strokeStyle = isLiveToken
+          ? palette.playhead
+          : selected
+            ? palette.tokenCapsuleSelectedFill
+            : palette.tokenCapsuleBorder;
+        targetCtx.lineWidth = isLiveToken ? 1.8 : 1;
+        targetCtx.stroke();
+        const colors = params.performerMarkers?.tokenColors.get(token.id);
+        if (colors) {
+          targetCtx.clip();
+          if (colors.length) {
+            const segmentWidth = w / colors.length;
+            colors.forEach((color, i) => {
+              targetCtx.fillStyle = color;
+              targetCtx.fillRect(x0 + 0.75 + segmentWidth * i, geometry.tokenBar.top + 1, segmentWidth, 2);
+            });
+          } else {
+            targetCtx.beginPath();
+            targetCtx.setLineDash([3, 2]);
+            targetCtx.lineWidth = 2;
+            targetCtx.strokeStyle = palette.m3Muted;
+            targetCtx.moveTo(x0 + 1, geometry.tokenBar.top + 2);
+            targetCtx.lineTo(x0 + w, geometry.tokenBar.top + 2);
+            targetCtx.stroke();
+          }
+        }
+        targetCtx.restore();
+
+        drawClippedLabel(
+          targetCtx,
+          palette,
+          token.text,
+          x0,
+          x1,
+          geometry.tokenBar.top + geometry.tokenBar.height / 2,
+          selected || isLiveToken ? palette.tokenCapsuleSelectedText : palette.tokenCapsuleText,
+          12,
+          selected || isLiveToken ? 600 : 500,
+        );
+      }
+    }
+
+    // 12. 编排页/外观页底部色块轨（片段轨、前奏轨：始终遵循 M3 明暗表面与文字色，不受频谱深底污染）
+    if (tracks && tracks.length > 0) {
+      tracks.forEach((track, i) => {
+        const top = geometry.clipsTop + i * geometry.clipTrackHeight;
+        targetCtx.fillStyle = palette.m3Surface;
+        targetCtx.fillRect(0, top, width, geometry.clipTrackHeight);
+        targetCtx.fillStyle = palette.outline;
+        targetCtx.fillRect(0, top, width, 1);
+
+        if (track.bands.length === 0) {
+          targetCtx.fillStyle = palette.m3Muted;
+          targetCtx.font = font(palette, 11);
+          targetCtx.textBaseline = 'middle';
+          targetCtx.fillText(track.empty, 10, Math.round(top + geometry.clipTrackHeight / 2));
+          return;
+        }
+
+        for (const band of track.bands) {
+          if (!visible(band.startUs, band.endUs)) continue;
+          const x0 = xOf(viewport, band.startUs);
+          const x1 = xOf(viewport, band.endUs);
+          const w = Math.max(3, x1 - x0 - 1);
+          targetCtx.save();
+          targetCtx.globalAlpha = band.dim ? 0.42 : 1;
+          roundedRectPath(targetCtx, x0 + 0.5, top + 3, w, geometry.clipTrackHeight - 6, 4);
+          targetCtx.fillStyle = palette.bands[band.color % palette.bands.length]!;
+          targetCtx.fill();
+          if (band.selected) {
+            targetCtx.strokeStyle = palette.tokenCapsuleSelectedFill;
+            targetCtx.lineWidth = 1.8;
+            targetCtx.stroke();
+          }
+          targetCtx.restore();
+          drawClippedLabel(targetCtx, palette, band.label, x0, x1, top + geometry.clipTrackHeight / 2, palette.m3Text, 11);
+        }
+      });
+    }
+  };
+
+  let drewCapsulesFromCache = false;
+  if (capsulesCache && !drag && typeof document !== 'undefined') {
+    let cCache = capsulesCache.current;
+    const cMiss =
+      !cCache ||
+      cCache.backingWidth !== backingWidth ||
+      cCache.backingHeight !== backingHeight ||
+      cCache.cssWidth !== width ||
+      cCache.cssHeight !== totalHeight ||
+      cCache.geometry !== geometry ||
+      cCache.vpStartUs !== viewport.startUs ||
+      cCache.vpUsPerPx !== viewport.usPerPx ||
+      cCache.vpWidthPx !== viewport.widthPx ||
+      cCache.palette !== palette ||
+      cCache.lines !== lines ||
+      cCache.rubyBands !== rubyBands ||
+      cCache.selection !== selection ||
+      cCache.marked !== marked ||
+      cCache.performerMarkers !== params.performerMarkers ||
+      cCache.followSpans !== followSpans ||
+      cCache.tracks !== tracks ||
+      cCache.liveBeatTarget !== liveBeatTarget ||
+      cCache.drag !== drag;
+
+    if (cMiss) {
+      const cCanvas = cCache?.canvas ?? document.createElement('canvas');
+      if (cCanvas.width !== backingWidth || cCanvas.height !== backingHeight) {
+        cCanvas.width = backingWidth;
+        cCanvas.height = backingHeight;
+      }
+      const cctx = cCanvas.getContext('2d');
+      if (cctx) {
+        cctx.setTransform(1, 0, 0, 1, 0, 0);
+        cctx.clearRect(0, 0, backingWidth, backingHeight);
+        cctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+        paintCapsules(cctx);
+        cCache = {
+          backingWidth,
+          backingHeight,
+          cssWidth: width,
+          cssHeight: totalHeight,
+          geometry,
+          vpStartUs: viewport.startUs,
+          vpUsPerPx: viewport.usPerPx,
+          vpWidthPx: viewport.widthPx,
+          palette,
+          lines,
+          rubyBands,
+          selection,
+          marked,
+          performerMarkers: params.performerMarkers,
+          followSpans,
+          tracks,
+          liveBeatTarget,
+          drag,
+          canvas: cCanvas,
+        };
+        capsulesCache.current = cCache;
+      }
+    }
+
+    if (cCache) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(cCache.canvas, 0, 0);
+      ctx.restore();
+      drewCapsulesFromCache = true;
     }
   }
 
-  // 12. 编排页/外观页底部色块轨（片段轨、前奏轨：始终遵循 M3 明暗表面与文字色，不受频谱深底污染）
-  if (tracks && tracks.length > 0) {
-    tracks.forEach((track, i) => {
-      const top = geometry.clipsTop + i * geometry.clipTrackHeight;
-      ctx.fillStyle = palette.m3Surface;
-      ctx.fillRect(0, top, width, geometry.clipTrackHeight);
-      ctx.fillStyle = palette.outline;
-      ctx.fillRect(0, top, width, 1);
-
-      if (track.bands.length === 0) {
-        ctx.fillStyle = palette.m3Muted;
-        ctx.font = font(palette, 11);
-        ctx.textBaseline = 'middle';
-        ctx.fillText(track.empty, 10, Math.round(top + geometry.clipTrackHeight / 2));
-        return;
-      }
-
-      for (const band of track.bands) {
-        if (!visible(band.startUs, band.endUs)) continue;
-        const x0 = xOf(viewport, band.startUs);
-        const x1 = xOf(viewport, band.endUs);
-        const w = Math.max(3, x1 - x0 - 1);
-        ctx.save();
-        ctx.globalAlpha = band.dim ? 0.42 : 1;
-        roundedRectPath(ctx, x0 + 0.5, top + 3, w, geometry.clipTrackHeight - 6, 4);
-        ctx.fillStyle = palette.bands[band.color % palette.bands.length]!;
-        ctx.fill();
-        if (band.selected) {
-          ctx.strokeStyle = palette.tokenCapsuleSelectedFill;
-          ctx.lineWidth = 1.8;
-          ctx.stroke();
-        }
-        ctx.restore();
-        drawClippedLabel(ctx, palette, band.label, x0, x1, top + geometry.clipTrackHeight / 2, palette.m3Text, 11);
-      }
-    });
+  if (!drewCapsulesFromCache) {
+    paintCapsules(ctx);
   }
 
   ctx.restore();
+}
+
+export interface LiveBeatOverlayRange {
+  kind: 'token' | 'ruby';
+  startUs: number;
+  endUs: number;
 }
 
 export interface DrawOverlayParams {
@@ -1316,13 +1421,15 @@ export interface DrawOverlayParams {
   viewport: Viewport;
   palette: TimelinePalette;
   playheadUs: number;
+  playing?: boolean | undefined;
+  liveBeatRange?: LiveBeatOverlayRange | null | undefined;
   hover: HoverVisualState | null;
   drag: DragVisualState | null;
 }
 
-/** 绘制高频 60fps 交互顶层 Canvas：播放头、悬停准星、切分线 M3 Pill 抓手、拖拽时间/±ms 气泡与只读框选框。 */
+/** 绘制高频 60fps 交互顶层 Canvas：正在录制的动态伸长条、播放头、悬停准星、切分线 M3 Pill 抓手、拖拽气泡与框选框。 */
 export function drawAcousticOverlayLayer(params: DrawOverlayParams): void {
-  const { canvas, geometry, viewport, palette, playheadUs, hover, drag } = params;
+  const { canvas, geometry, viewport, palette, playheadUs, playing, liveBeatRange, hover, drag } = params;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
@@ -1335,6 +1442,42 @@ export function drawAcousticOverlayLayer(params: DrawOverlayParams): void {
 
   ctx.save();
   ctx.clearRect(0, 0, width, totalHeight);
+
+  // 0. 正在录制的 liveBeat 动态伸长高亮条（在 Overlay 顶层绘制，彻底避免连打期间每帧重绘 Base Canvas）
+  if (playing && liveBeatRange && playheadUs > liveBeatRange.endUs) {
+    const x0 = xOf(viewport, liveBeatRange.endUs);
+    const x1 = xOf(viewport, playheadUs);
+    if (x1 > 0 && x0 < width) {
+      const clampedX0 = Math.max(0, x0);
+      const clampedX1 = Math.min(width, x1);
+      const extW = Math.max(1, clampedX1 - clampedX0);
+      if (liveBeatRange.kind === 'token') {
+        ctx.fillStyle = palette.tokenSelectedTint;
+        ctx.fillRect(clampedX0, geometry.lineBar.bottom, extW, geometry.tokenBar.top - geometry.lineBar.bottom);
+        ctx.save();
+        roundedRectPath(ctx, clampedX0, geometry.tokenBar.top, extW, geometry.tokenBar.height, 6);
+        ctx.fillStyle = palette.tokenCapsuleSelectedFill;
+        ctx.globalAlpha = 0.85;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = palette.playhead;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+      } else if (geometry.showRuby && geometry.rubyBar.height > 0) {
+        ctx.save();
+        roundedRectPath(ctx, clampedX0, geometry.rubyBar.top, extW, geometry.rubyBar.height, 5);
+        ctx.fillStyle = palette.rubyCapsuleSelectedFill;
+        ctx.globalAlpha = 0.85;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = palette.playhead;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
 
   // 1. 只读框选矩形
   if (drag?.mode === 'box' && drag.boxStartX !== undefined && drag.boxCurrentX !== undefined) {

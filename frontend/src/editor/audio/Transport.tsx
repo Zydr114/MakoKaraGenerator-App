@@ -49,10 +49,11 @@ export const Transport = memo(function Transport(props: {
   const state = useObservable(props.audio.state$);
   const time = useRef<HTMLSpanElement>(null);
 
-  // 播放头文字每帧直接写 DOM，不触发 React 渲染；暂停时停止空转 rAF，仅在 seek/切状态时即时刷新。
+  // 播放头文字直接写 DOM（带 contain: strict 零全页回流），播放中约 30fps 节流，暂停/seek 时即时同步。
   useEffect(() => {
     let frame = 0;
     let last = '';
+    let lastStamp = 0;
     const syncText = () => {
       const text = formatTime(props.audio.playheadUs());
       if (text !== last && time.current) {
@@ -65,9 +66,12 @@ export const Transport = memo(function Transport(props: {
     if (!state.playing) {
       return () => unsubReset();
     }
-    const tick = () => {
+    const tick = (now: number) => {
       frame = requestAnimationFrame(tick);
-      syncText();
+      if (now - lastStamp >= 32) {
+        lastStamp = now;
+        syncText();
+      }
     };
     frame = requestAnimationFrame(tick);
     return () => {
@@ -89,7 +93,7 @@ export const Transport = memo(function Transport(props: {
         <Icon name={state.playing ? 'pause' : 'play_arrow'} filled />
       </AriaButton>
       <span className="transport-time">
-        <span ref={time}>0:00.000</span>
+        <span ref={time} className="transport-time-cur">0:00.000</span>
         <small>/ {formatTime(state.durationUs)}</small>
       </span>
       <div className="transport-rate-group" title="播放速度 0.25×～2×：Q 减速、W 加速，按住 Shift 每次调 5%">

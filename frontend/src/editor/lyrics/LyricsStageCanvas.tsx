@@ -1724,6 +1724,40 @@ function resolveBeatLabel(lines: readonly EditorLine[], target: LyricBeatTarget 
   return tok.text;
 }
 
+/** 仅在命令持续进行超过 150ms 时显示忙碌禁用，避免 1~3ms 本地连打命令在底栏反复重渲染 React Aria 控件。 */
+function useDelayedBusy(session: EditorSession): boolean {
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const source = session.state$;
+    if (!source) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sync = () => {
+      const pending = source.get().pendingCommands > 0;
+      if (pending) {
+        if (!timer) {
+          timer = setTimeout(() => {
+            timer = undefined;
+            if (source.get().pendingCommands > 0) setBusy(true);
+          }, 150);
+        }
+      } else {
+        if (timer) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        setBusy(false);
+      }
+    };
+    sync();
+    const unsub = source.subscribe(sync);
+    return () => {
+      unsub();
+      if (timer) clearTimeout(timer);
+    };
+  }, [session]);
+  return busy;
+}
+
 /** 画布底栏：左侧一键清除本行时间 + 精确微调，右侧实时录制态胶囊与精简键位提示。 */
 const StageFooterBar = memo(function StageFooterBar(props: {
   menuButton: React.ReactNode;
@@ -1740,7 +1774,7 @@ const StageFooterBar = memo(function StageFooterBar(props: {
   onClearLineTiming: () => void;
 }) {
   const { session, audio, lines, line, openBeat, recovering, recoverBannerRef, mode, onClearLineTiming } = props;
-  const busy = useObservableSelector<EditorState | undefined, boolean>(session.state$ ?? NOOP_SOURCE, (s) => (s ? s.pendingCommands > 0 : false));
+  const busy = useDelayedBusy(session);
   const token = line && props.tokenId ? line.tokens.find((t) => t.id === props.tokenId) : undefined;
   const selectedSeg = line && token && props.segmentId ? selectedSegment(line, { lineId: line.id, tokenId: token.id, segmentId: props.segmentId }) : undefined;
   const canClearLine =
@@ -1803,7 +1837,7 @@ const StageFooterBar = memo(function StageFooterBar(props: {
           />
         ) : (
           <CompactTimeEditor
-            key={line.id}
+            itemKey={line.id}
             title="本行"
             ariaPrefix="行"
             item={line}
@@ -1891,15 +1925,15 @@ function FooterTokenTime(props: {
   const nudgeOff = !isTimed(token) || busy || !session.supportsCommand('lyrics.nudgeTokenTime');
   return (
     <>
-      <CompactTimeEditor key={token.id} title="词元" name={token.text} ariaPrefix={`「${token.text}」`} item={token} onApply={props.onApply} />
-      <IconButton icon="chevron_left" label="早一帧" size="sm" isDisabled={nudgeOff} onPress={() => void session.command({ type: 'lyrics.nudgeTokenTime', target, frameDelta: -1 })} />
-      <IconButton icon="chevron_right" label="晚一帧" size="sm" isDisabled={nudgeOff} onPress={() => void session.command({ type: 'lyrics.nudgeTokenTime', target, frameDelta: 1 })} />
+      <CompactTimeEditor itemKey={token.id} title="词元" name={token.text} ariaPrefix={`「${token.text}」`} item={token} onApply={props.onApply} />
+      <IconButton icon="chevron_left" label="早一帧" size="sm" isDisabled={nudgeOff} onPress={() => { if (session.state.pendingCommands === 0) void session.command({ type: 'lyrics.nudgeTokenTime', target, frameDelta: -1 }); }} />
+      <IconButton icon="chevron_right" label="晚一帧" size="sm" isDisabled={nudgeOff} onPress={() => { if (session.state.pendingCommands === 0) void session.command({ type: 'lyrics.nudgeTokenTime', target, frameDelta: 1 }); }} />
       <IconButton
         icon="delete"
         label="清除词元时间"
         size="sm"
         isDisabled={token.startUs === undefined || busy || !session.supportsCommand('lyrics.clearTokenTime')}
-        onPress={() => void session.command({ type: 'lyrics.clearTokenTime', target })}
+        onPress={() => { if (session.state.pendingCommands === 0) void session.command({ type: 'lyrics.clearTokenTime', target }); }}
       />
     </>
   );
@@ -1923,7 +1957,7 @@ function FooterSegmentTime(props: {
 
   return (
     <>
-      <CompactTimeEditor key={segment.id} title="注音拍" name={segment.text} ariaPrefix={`注音「${segment.text}」`} item={item} onApply={(startUs, endUs) => set({ startUs, endUs })} />
+      <CompactTimeEditor itemKey={segment.id} title="注音拍" name={segment.text} ariaPrefix={`注音「${segment.text}」`} item={item} onApply={(startUs, endUs) => set({ startUs, endUs })} />
       {[-1, 1].map((frames) => (
         <IconButton
           key={frames}
@@ -1965,6 +1999,7 @@ function FooterSegmentTime(props: {
 }
 
 function CompactTimeEditor(props: {
+  itemKey: string;
   title: string;
   name?: string;
   ariaPrefix: string;
@@ -1979,7 +2014,7 @@ function CompactTimeEditor(props: {
   useEffect(() => {
     setStart(item.startUs !== undefined ? formatTime(item.startUs) : '');
     setEnd(item.endUs !== undefined ? formatTime(item.endUs) : '');
-  }, [item.startUs, item.endUs]);
+  }, [props.itemKey, item.startUs, item.endUs]);
 
   const startUs = parseTime(start);
   const endUs = parseTime(end);

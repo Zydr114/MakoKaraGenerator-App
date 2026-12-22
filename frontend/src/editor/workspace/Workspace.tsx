@@ -19,6 +19,7 @@ import { RubyInlinePopover, type RubyPopoverAnchor } from '../lyrics/RubyInlineP
 import {
   firstBeatSelectionForLine,
   lineHasAnyTiming,
+  lineHasChildTiming,
   resolveBeatStep,
   resolveTimingKeyAction,
   timingSelection,
@@ -62,6 +63,31 @@ import { TapFeedback } from '../audio/tap-feedback';
 import { AnalysisRun, readingText, type Language } from '../phonetics/singing';
 
 const EMPTY_LYRIC_INDEX = indexLyrics([]);
+
+function sameLineSummary(a: EditorLine, b: EditorLine): boolean {
+  if (a === b) return true;
+  return (
+    a.id === b.id &&
+    a.branchId === b.branchId &&
+    a.text === b.text &&
+    a.startUs === b.startUs &&
+    a.status === b.status &&
+    a.primaryLineId === b.primaryLineId &&
+    a.performerIds === b.performerIds &&
+    isTimed(a) === isTimed(b) &&
+    lineHasAnyTiming(a) === lineHasAnyTiming(b) &&
+    lineHasChildTiming(a) === lineHasChildTiming(b)
+  );
+}
+
+function sameLineSummaryList(a: readonly EditorLine[], b: readonly EditorLine[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (!sameLineSummary(a[i]!, b[i]!)) return false;
+  }
+  return true;
+}
 
 /**
  * 歌词页（Phase 3 重构）：
@@ -126,6 +152,34 @@ export function Workspace(props: {
     () => (slice.selection ? { ...docState, selection: slice.selection } : docState),
     [docState, slice.selection],
   );
+  // 供 LinePane / LyricsToolbar 使用的行级稳定快照：同行内连打更新单字时间戳时，若各行摘要未变则复用旧引用，彻底避免左栏与工具栏重复渲染。
+  const stableSummaryDocRef = useRef<EditorState | null>(null);
+  const paneDocState = useMemo<EditorState>(() => {
+    const prev = stableSummaryDocRef.current;
+    if (
+      prev &&
+      prev.branchId === docState.branchId &&
+      prev.branches === docState.branches &&
+      prev.primaryBranchId === docState.primaryBranchId &&
+      prev.performers === docState.performers &&
+      prev.settings === docState.settings &&
+      prev.readModel === docState.readModel &&
+      prev.summary.name === docState.summary.name &&
+      prev.summary.isReadOnly === docState.summary.isReadOnly &&
+      sameLineSummaryList(prev.lines, docState.lines)
+    ) {
+      let otherBranchesSame = true;
+      for (const b of docState.branches ?? []) {
+        if (b.id !== docState.branchId && prev.linesByBranch[b.id] !== docState.linesByBranch[b.id]) {
+          otherBranchesSame = false;
+          break;
+        }
+      }
+      if (otherBranchesSame) return prev;
+    }
+    stableSummaryDocRef.current = docState;
+    return docState;
+  }, [docState]);
   const { actions, dialogs } = useLineActions(session, props.onUndo);
 
   const [mode, setMode] = useState<LyricsWorkMode>('timing');
@@ -258,6 +312,7 @@ export function Workspace(props: {
     return ids.size > 0 ? ids : undefined;
   }, [activeUnannotatedSpots]);
   const selectedLine = selectedLineIndex >= 0 ? state.lines[selectedLineIndex] : undefined;
+  const paneSelectedLine = selectedLineIndex >= 0 ? paneDocState.lines[selectedLineIndex] : undefined;
 
   const branch = state.branches?.find(b => b.id === state.branchId);
   const performerMarkers = useMemo(() => buildPerformerMarkers(branch, state.lines, state.performers),
@@ -286,11 +341,11 @@ export function Workspace(props: {
           ? lyricIndex.scope(editTokens.ids, state.branchId) : tokenPerformerScope(selectedLine, [editTokenSelectionId]);
         if (scope.targets.length) scopes.push(scope);
       }
-      if (selectedLine) scopes.push(linePerformerScope(state.branchId, [selectedLine.id], '第 ' + (selectedLineIndex + 1) + ' 行'));
+      if (paneSelectedLine) scopes.push(linePerformerScope(state.branchId, [paneSelectedLine.id], '第 ' + (selectedLineIndex + 1) + ' 行'));
     }
     scopes.push({ value: 'branch', label: '整个来源', targets: [{ kind: 'branch', branchId: state.branchId }] });
     return scopes;
-  }, [mode, selectedLine, selectedLineIndex, editTokenSelectionId, editTokens, marked, state.branchId, lyricIndex]);
+  }, [mode, mode === 'edit' ? selectedLine : paneSelectedLine, paneSelectedLine, selectedLineIndex, editTokenSelectionId, editTokens, marked, state.branchId, lyricIndex]);
 
   // Timeline reference tracks (all other branches in Focus + Context layout).
   const branches = state.branches;
@@ -997,7 +1052,7 @@ export function Workspace(props: {
             openPerformers={setPerformerEntry}
             library={props.library}
             session={session}
-            state={docState}
+            state={paneDocState}
             selectedLineId={state.selection?.lineId}
             mode={mode}
             onUndo={props.onUndo}
@@ -1018,10 +1073,10 @@ export function Workspace(props: {
             closePerformerEntry={handleClosePerformerEntry}
             onUndo={props.onUndo}
             session={session}
-            state={docState}
+            state={paneDocState}
             mode={mode}
             onModeChange={handleModeChange}
-            selectedLine={selectedLine}
+            selectedLine={paneSelectedLine}
             dictStatus={dictStatus}
             furiganaBusy={furiganaBusy}
             feedback={feedback}

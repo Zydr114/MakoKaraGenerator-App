@@ -34,8 +34,10 @@ import {
   drawAcousticBaseLayer,
   drawAcousticOverlayLayer,
   type AcousticBackdropCache,
+  type AcousticCapsulesCache,
   type DragVisualState,
   type HoverVisualState,
+  type LiveBeatOverlayRange,
   type StageClipTrack,
 } from './acoustic-stage-draw';
 import { getLineTimingPlan } from '../lyrics/stage-wipe-engine';
@@ -143,6 +145,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
   const lastPaintedPlayheadRef = useRef<number>(NaN);
   const lastBasePlayheadPxRef = useRef<number>(NaN);
   const backdropCacheRef = useRef<AcousticBackdropCache | null>(null);
+  const capsulesCacheRef = useRef<AcousticCapsulesCache | null>(null);
   const peaksVersionRef = useRef(0);
   const dirtyBaseRef = useRef(false);
   const dirtyOverlayRef = useRef(false);
@@ -249,8 +252,25 @@ export const AcousticStage = memo(function AcousticStage(props: {
       liveBeatTarget: p.liveBeatTarget,
       drag: buildDragVisual(dragRef.current),
       backdropCache: backdropCacheRef,
+      capsulesCache: capsulesCacheRef,
     });
   }, []);
+
+  const liveBeatRange = useMemo<LiveBeatOverlayRange | null>(() => {
+    const target = props.liveBeatTarget;
+    if (!target) return null;
+    if (target.segmentId) {
+      const band = props.rubyBands.find(
+        (b) => b.lineId === target.lineId && b.tokenId === target.tokenId && b.segmentId === target.segmentId,
+      );
+      return band ? { kind: 'ruby', startUs: band.startUs, endUs: band.endUs } : null;
+    }
+    const line = props.lines.find((l) => l.id === target.lineId);
+    const tok = line?.tokens.find((t) => t.id === target.tokenId);
+    return tok && isTimed(tok) ? { kind: 'token', startUs: tok.startUs, endUs: tok.endUs } : null;
+  }, [props.liveBeatTarget, props.lines, props.rubyBands]);
+  const liveBeatRangeRef = useRef(liveBeatRange);
+  liveBeatRangeRef.current = liveBeatRange;
 
   const repaintOverlay = useCallback((overridePlayheadUs?: number) => {
     const canvas = overlayCanvasRef.current;
@@ -263,6 +283,8 @@ export const AcousticStage = memo(function AcousticStage(props: {
       viewport: p.viewport,
       palette: p.palette,
       playheadUs: activePlayheadUs,
+      playing: p.playing,
+      liveBeatRange: liveBeatRangeRef.current,
       hover: hoverRef.current,
       drag: buildDragVisual(dragRef.current),
     });
@@ -363,7 +385,8 @@ export const AcousticStage = memo(function AcousticStage(props: {
     [props.peaks, scheduleRepaint],
   );
 
-  // 播放期间刷新顶层播放头；底层借助离屏位图缓存，仅在 liveBeat 伸长或播放头移动 >= 2px 时增量更新分色
+  // 播放期间每帧仅重绘极轻量的 Overlay（播放头 + 正在录制的单拍伸长条）；
+  // Base 借助离屏底图+胶囊双缓存，仅在播放头移动 >= 4px 时用 3 次纯 GPU drawImage 推进分色。
   useEffect(() => {
     if (!props.playing) return;
     let raf = 0;
@@ -373,7 +396,7 @@ export const AcousticStage = memo(function AcousticStage(props: {
       if (!p.fixedPlayheadLocked || lastPaintedPlayheadRef.current !== nowUs) {
         repaintOverlay(nowUs);
         const phPx = xOf(p.viewport, nowUs);
-        if (p.liveBeatTarget || (!p.fixedPlayheadLocked && Math.abs(phPx - lastBasePlayheadPxRef.current) >= 2)) {
+        if (!p.fixedPlayheadLocked && Math.abs(phPx - lastBasePlayheadPxRef.current) >= 4) {
           repaintBase(nowUs);
         }
       }

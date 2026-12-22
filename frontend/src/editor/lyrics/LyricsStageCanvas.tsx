@@ -15,7 +15,7 @@ import {
 } from 'react';
 import type { LyricBeatTarget, LyricTimingTarget, ProjectEditCommand, RubyAnnotation, RubyTextSegment, TimingStatus } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
-import { isTimed, lineAt, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
+import { isTimed, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
 import { nudgedRange, rubyOf, segmentTarget, selectedSegment, stampedEnd, stampedStart, type TimeRange } from '../model/ruby-segments';
 import { formatTime, fromLyricTime, parseTime, toMicros } from '../model/time';
 import { graphemes } from '../model/token-segments';
@@ -40,13 +40,11 @@ import type { RecoveringState } from './beat-recorder';
 import {
   beatKeyOf,
   beatDisplayTime,
-  computeRubySegmentWipeProgress,
-  computeTokenWipeProgress,
-  computeUntimedBridgeFill,
   firstBeatSelectionForLine,
   lineHasAnyTiming,
   type LyricsWorkMode,
 } from './timing-keymap';
+import { compileWipeSchedule, paintWipeSchedule, type WipeSchedule } from './wipe-schedule';
 
 export interface GhostCompanion {
   branchId: string;
@@ -128,23 +126,6 @@ type StageMenu =
   | { kind: 'ruby'; anchor: HTMLElement; lineId: string; tokenId: string }
   | { kind: 'line'; anchor: HTMLElement; lineId: string; point?: { x: number; y: number } };
 
-interface WipeTokenNode {
-  el: HTMLElement;
-  lineIndex: number;
-  tokenIndex: number;
-  kind: 'content' | 'whitespace' | 'punctuation';
-  lastWipe: string;
-  lastActive: boolean;
-}
-
-interface WipeRubyNode {
-  el: HTMLElement;
-  lineIndex: number;
-  tokenIndex: number;
-  segmentIndex: number;
-  lastWipe: string;
-}
-
 /**
  * 动态滚动卡拉 OK 打轴画布（Phase 3 §5.2）：
  * - 60fps 独立 rAF 循环直接操作 CSS 自定义属性 `--wipe`，绝不每帧触发 React 重渲染；
@@ -221,8 +202,6 @@ export function LyricsStageCanvas(props: {
   const openBeatKey = openBeat ? beatKeyOf(openBeat) : null;
 
   // Keep refs for zero-React-render 60fps wipe loop.
-  const linesRef = useRef(state.lines);
-  linesRef.current = state.lines;
   const audioRef = useRef(audio);
   audioRef.current = audio;
   const scrollModeRef = useRef(scrollMode);
@@ -234,13 +213,12 @@ export function LyricsStageCanvas(props: {
   const recoverBannerRef = useRef<HTMLSpanElement | null>(null);
 
   const lineElsRef = useRef<Map<string, HTMLElement>>(new Map());
-  const wipeTokensRef = useRef<WipeTokenNode[]>([]);
-  const wipeRubiesRef = useRef<WipeRubyNode[]>([]);
-  const needsPaintRef = useRef(true);
+  const wipeScheduleRef = useRef<WipeSchedule | null>(null);
+  const paintStageRef = useRef<((forceFull: boolean) => void) | null>(null);
   const activeSingingLineIdRef = useRef<string | null>(null);
   const lastScrollTargetRef = useRef<{ top: number; at: number } | null>(null);
 
-  // Rebuild DOM index ONLY when lines structure changes (not per frame).
+  // Rebuild DOM index and precompiled wipe schedule ONLY when lines/DOM structure changes (not per frame).
   useLayoutEffect(() => {
     const root = scrollRef.current;
     if (!root) return;
@@ -250,29 +228,11 @@ export function LyricsStageCanvas(props: {
       if (id) lineMap.set(id, el);
     }
     lineElsRef.current = lineMap;
-
-    const tokenNodes: WipeTokenNode[] = [];
-    for (const el of root.querySelectorAll<HTMLElement>('[data-wipe-tok]')) {
-      const li = Number(el.dataset.li);
-      const ti = Number(el.dataset.ti);
-      const kind = (el.dataset.kind as 'content' | 'whitespace' | 'punctuation') || 'content';
-      tokenNodes.push({ el, lineIndex: li, tokenIndex: ti, kind, lastWipe: '', lastActive: false });
+    wipeScheduleRef.current = compileWipeSchedule(state.lines, root);
+    if (mode !== 'edit') {
+      paintStageRef.current?.(true);
     }
-    wipeTokensRef.current = tokenNodes;
-
-    const rubyNodes: WipeRubyNode[] = [];
-    for (const el of root.querySelectorAll<HTMLElement>('[data-wipe-rseg]')) {
-      rubyNodes.push({
-        el,
-        lineIndex: Number(el.dataset.li),
-        tokenIndex: Number(el.dataset.ti),
-        segmentIndex: Number(el.dataset.si),
-        lastWipe: '',
-      });
-    }
-    wipeRubiesRef.current = rubyNodes;
-    needsPaintRef.current = true;
-  }, [state.lines]);
+  }, [state.lines, mode, inlineEditingLineId]);
 
   function findTokenElement(lineId: string, tokenId: string) {
     const row = lineElsRef.current.get(lineId);
@@ -314,24 +274,29 @@ export function LyricsStageCanvas(props: {
     scrollTargetToCenter(selectedLineId, true, selectedTokenId);
   }, [mode, selectedLineId, selectedTokenId, openBeatKey, scrollMode, scrollTargetToCenter]);
 
-  // 60fps requestAnimationFrame karaoke wipe & playback scroll engine.
+  // 60fps requestAnimationFrame karaoke wipe & playback scroll engine (bound to active playback).
   useEffect(() => {
     if (mode === 'edit') {
+      paintStageRef.current = null;
       for (const el of lineElsRef.current.values()) delete el.dataset.singing;
       activeSingingLineIdRef.current = null;
-      needsPaintRef.current = true;
       return;
     }
-    let frame = 0;
-    let lastUs = Number.NaN;
 
-    const tick = () => {
-      frame = requestAnimationFrame(tick);
+    let frame = 0;
+
+    const stopLoop = () => {
+      if (frame !== 0) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+    };
+
+    const paint = (forceFull: boolean) => {
       const a = audioRef.current;
       const us = a ? a.playheadUs() : 0;
-      const lines = linesRef.current;
 
-      // Update 60fps recovery badge even while paused so play/pause transitions stay immediate.
+      // Update recovery badge immediately on state/seek/recovering transitions and during playback.
       const rec = recoveringRef.current;
       const recEl = recoverBannerRef.current;
       if (rec && recEl) {
@@ -349,56 +314,11 @@ export function LyricsStageCanvas(props: {
         }
       }
 
-      if (us === lastUs && !needsPaintRef.current) return;
-      lastUs = us;
-      needsPaintRef.current = false;
+      const schedule = wipeScheduleRef.current;
+      if (!schedule) return;
+      const singingId = paintWipeSchedule(schedule, us, forceFull);
 
-      // 1) Update token wipe percentages.
-      const baseProgressByKey = new Map<string, number>();
-      for (const item of wipeTokensRef.current) {
-        const line = lines[item.lineIndex];
-        const token = line?.tokens[item.tokenIndex];
-        if (!line || !token) continue;
-        let progress = 0;
-        if (item.kind === 'content') {
-          const ruby = rubyOf(line, token.id);
-          progress = computeTokenWipeProgress(token, ruby, us);
-          baseProgressByKey.set(`${item.lineIndex}:${item.tokenIndex}`, progress);
-        } else {
-          progress = computeUntimedBridgeFill(line.tokens, item.tokenIndex, us);
-        }
-        const pct = `${(progress * 100).toFixed(2)}%`;
-        if (pct !== item.lastWipe) {
-          item.el.style.setProperty('--wipe', pct);
-          item.lastWipe = pct;
-        }
-        const active = progress > 0.001 && progress < 0.999;
-        if (active !== item.lastActive) {
-          if (active) item.el.dataset.active = '1';
-          else delete item.el.dataset.active;
-          item.lastActive = active;
-        }
-      }
-
-      // 2) Update individual ruby segment wipe percentages.
-      for (const item of wipeRubiesRef.current) {
-        const line = lines[item.lineIndex];
-        const token = line?.tokens[item.tokenIndex];
-        const ruby = line && token ? rubyOf(line, token.id) : undefined;
-        const seg = ruby?.segments[item.segmentIndex];
-        if (!seg) continue;
-        const baseFallback = baseProgressByKey.get(`${item.lineIndex}:${item.tokenIndex}`) ?? 0;
-        const progress = computeRubySegmentWipeProgress(fromLyricTime(seg.time), baseFallback, us);
-        const pct = `${(progress * 100).toFixed(2)}%`;
-        if (pct !== item.lastWipe) {
-          item.el.style.setProperty('--wipe', pct);
-          item.lastWipe = pct;
-        }
-      }
-
-      // 3) Highlight currently singing line and follow scroll during playback.
-      const singing = lineAt(lines, us);
-      const singingId = singing?.id ?? null;
+      // Highlight currently singing line and follow scroll during playback.
       if (singingId !== activeSingingLineIdRef.current) {
         if (activeSingingLineIdRef.current) {
           const prevEl = lineElsRef.current.get(activeSingingLineIdRef.current);
@@ -412,12 +332,49 @@ export function LyricsStageCanvas(props: {
             scrollTargetToCenter(singingId, true);
           }
         }
+      } else if (forceFull && singingId) {
+        const nextEl = lineElsRef.current.get(singingId);
+        if (nextEl) nextEl.dataset.singing = '1';
       }
     };
 
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [mode, scrollTargetToCenter]);
+    const tick = () => {
+      frame = 0;
+      paint(false);
+      if (audioRef.current?.playing) {
+        frame = requestAnimationFrame(tick);
+      }
+    };
+
+    const syncPlayback = (forceFull = false) => {
+      paint(forceFull);
+      if (audioRef.current?.playing) {
+        if (frame === 0) frame = requestAnimationFrame(tick);
+      } else {
+        stopLoop();
+      }
+    };
+
+    paintStageRef.current = paint;
+    syncPlayback(true);
+
+    const offAudio = audio?.state$.subscribe(() => syncPlayback(false));
+    const offTimeline = audio?.timelineReset$.subscribe(() => syncPlayback(true));
+
+    return () => {
+      stopLoop();
+      paintStageRef.current = null;
+      offAudio?.();
+      offTimeline?.();
+    };
+  }, [mode, audio, scrollTargetToCenter]);
+
+  // Ensure recovery banner updates synchronously when recovering prop changes while paused.
+  useEffect(() => {
+    if (mode !== 'edit') {
+      paintStageRef.current?.(false);
+    }
+  }, [mode, recovering]);
 
   const handleGhostDoubleClick = useCallback(
     async (ghost: GhostCompanion) => {

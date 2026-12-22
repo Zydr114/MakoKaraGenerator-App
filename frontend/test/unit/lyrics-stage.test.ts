@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { computeGhostMap } from '../../src/editor/lyrics/LyricsStageCanvas';
+import { compileWipeSchedule, paintWipeSchedule } from '../../src/editor/lyrics/wipe-schedule';
 import type { LyricBranchSummary } from '../../src/protocol';
-import type { EditorLine } from '../../src/editor/model/lyrics';
-import { toMicros } from '../../src/editor/model/time';
+import { lineAt, type EditorLine } from '../../src/editor/model/lyrics';
+import { rubyOf } from '../../src/editor/model/ruby-segments';
+import { fromLyricTime, toMicros } from '../../src/editor/model/time';
+import { classifyToken } from '../../src/editor/model/token-semantics';
 import {
   computeFullTextDiff,
   parseInlineRubyLine,
@@ -12,6 +15,7 @@ import {
 import {
   collectBranchBeats,
   computeMonotonicStrikeUs,
+  computeRubySegmentWipeProgress,
   computeTokenWipeProgress,
   computeUntimedBridgeFill,
   findBeatIndexForSelection,
@@ -402,5 +406,223 @@ describe('打轴画布伴随行', () => {
     } });
     expect(map.get('a')?.map(item => item.lineId)).toEqual(['link', 'linked-trans']);
     expect(map.get('b')?.map(item => item.lineId)).toEqual(['timed-trans']);
+  });
+});
+
+interface StubWipeEl {
+  dataset: Record<string, string | undefined>;
+  style: {
+    props: Record<string, string>;
+    setProperty: (name: string, value: string) => void;
+  };
+}
+
+function makeStubDomForLines(lines: readonly EditorLine[]) {
+  const tokenEls: StubWipeEl[] = [];
+  const rubyEls: StubWipeEl[] = [];
+
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li]!;
+    for (let ti = 0; ti < line.tokens.length; ti++) {
+      const token = line.tokens[ti]!;
+      const kind = classifyToken(token.text);
+      tokenEls.push({
+        dataset: { li: String(li), ti: String(ti), kind },
+        style: {
+          props: {},
+          setProperty(name: string, value: string) {
+            this.props[name] = value;
+          },
+        },
+      });
+      if (kind === 'content') {
+        const ruby = rubyOf(line, token.id);
+        if (ruby) {
+          for (let si = 0; si < ruby.segments.length; si++) {
+            rubyEls.push({
+              dataset: { li: String(li), ti: String(ti), si: String(si) },
+              style: {
+                props: {},
+                setProperty(name: string, value: string) {
+                  this.props[name] = value;
+                },
+              },
+            });
+          }
+        }
+      }
+    }
+  }
+
+  const root = {
+    querySelectorAll(selector: string) {
+      if (selector === '[data-wipe-tok]') return tokenEls;
+      if (selector === '[data-wipe-rseg]') return rubyEls;
+      return [];
+    },
+  } as unknown as ParentNode;
+
+  return { root, tokenEls, rubyEls };
+}
+
+function assertDomMatchesReference(
+  lines: readonly EditorLine[],
+  tokenEls: readonly StubWipeEl[],
+  rubyEls: readonly StubWipeEl[],
+  singingId: string | null,
+  us: number,
+) {
+  const baseProgress = new Map<string, number>();
+  for (const el of tokenEls) {
+    const li = Number(el.dataset.li);
+    const ti = Number(el.dataset.ti);
+    const kind = el.dataset.kind;
+    const line = lines[li]!;
+    const token = line.tokens[ti]!;
+    const progress =
+      kind === 'content'
+        ? computeTokenWipeProgress(token, rubyOf(line, token.id), us)
+        : computeUntimedBridgeFill(line.tokens, ti, us);
+    if (kind === 'content') baseProgress.set(`${li}:${ti}`, progress);
+    const expectedPct = `${(progress * 100).toFixed(2)}%`;
+    const expectedActive = progress > 0.001 && progress < 0.999 ? '1' : undefined;
+    expect(el.style.props['--wipe']).toBe(expectedPct);
+    expect(el.dataset.active).toBe(expectedActive);
+  }
+
+  for (const el of rubyEls) {
+    const li = Number(el.dataset.li);
+    const ti = Number(el.dataset.ti);
+    const si = Number(el.dataset.si);
+    const line = lines[li]!;
+    const token = line.tokens[ti]!;
+    const seg = rubyOf(line, token.id)!.segments[si]!;
+    const fallback = baseProgress.get(`${li}:${ti}`) ?? 0;
+    const progress = computeRubySegmentWipeProgress(fromLyricTime(seg.time), fallback, us);
+    expect(el.style.props['--wipe']).toBe(`${(progress * 100).toFixed(2)}%`);
+  }
+
+  expect(singingId).toBe(lineAt(lines, us)?.id ?? null);
+}
+
+describe('预编译擦除调度表与基准函数 1:1 等价性', () => {
+  // 构造包含多段注音加权、拍间空隙、前导/句中/行尾桥接、未定时实义字、仅注音定时、零时长、乱序与重叠行的复杂曲目。
+  const complexLines: EditorLine[] = [
+    makeLine({
+      id: 'L_overlap_first',
+      text: '「今日 は」',
+      startUs: 1_000_000,
+      endUs: 4_000_000,
+      tokens: [
+        { id: 't0', lineId: 'L_overlap_first', text: '「' },
+        { id: 't1', lineId: 'L_overlap_first', text: '今日', startUs: 1_000_000, endUs: 3_000_000, status: 'edited' },
+        { id: 't2', lineId: 'L_overlap_first', text: ' ' },
+        { id: 't3', lineId: 'L_overlap_first', text: 'は' }, // untimed content
+        { id: 't4', lineId: 'L_overlap_first', text: '」' },
+      ],
+      ruby: [
+        {
+          id: 'r1',
+          baseTokenId: 't1',
+          text: 'きょう',
+          relativeScale: 0.5,
+          gapPx: 2,
+          alignment: 'center',
+          segments: [
+            { id: 's1', text: 'きょ', time: { startUs: toMicros(1_000_000), endUs: toMicros(1_800_000) }, timingStatus: 'edited' },
+            { id: 's2', text: 'う', time: { startUs: toMicros(2_000_000), endUs: toMicros(3_000_000) }, timingStatus: 'edited' },
+          ],
+        },
+      ],
+    }),
+    // 与前一行重叠且开始时间更早（乱序），测试 lineAt 首次匹配文档序语义与窗口重叠。
+    makeLine({
+      id: 'L_earlier_start',
+      text: 'あ,い',
+      startUs: 500_000,
+      endUs: 2_500_000,
+      tokens: [
+        { id: 't0', lineId: 'L_earlier_start', text: 'あ', startUs: 500_000, endUs: 500_000, status: 'edited' }, // zero-duration token
+        { id: 't1', lineId: 'L_earlier_start', text: ',', startUs: 600_000, endUs: 900_000, status: 'edited' }, // timed punct
+        { id: 't2', lineId: 'L_earlier_start', text: 'い', startUs: 1_500_000, endUs: 2_500_000, status: 'edited' },
+      ],
+    }),
+    // 基础词元未定时但注音段定时 + 未定时行。
+    makeLine({
+      id: 'L_ruby_only_timed',
+      text: '二人',
+      tokens: [{ id: 't0', lineId: 'L_ruby_only_timed', text: '二人' }],
+      ruby: [
+        {
+          id: 'r0',
+          baseTokenId: 't0',
+          text: 'ふたり',
+          relativeScale: 0.5,
+          gapPx: 2,
+          alignment: 'center',
+          segments: [
+            { id: 's0', text: 'ふ', time: { startUs: toMicros(4_200_000), endUs: toMicros(4_600_000) }, timingStatus: 'edited' },
+            { id: 's1', text: 'たり', time: {}, timingStatus: 'missing' },
+          ],
+        },
+      ],
+    }),
+    // 零时长行 + 定时内容词元 + 单段未定时注音跟随父词元。
+    makeLine({
+      id: 'L_zero_line',
+      text: '星',
+      startUs: 5_000_000,
+      endUs: 5_000_000,
+      tokens: [{ id: 't0', lineId: 'L_zero_line', text: '星', startUs: 5_000_000, endUs: 6_000_000, status: 'edited' }],
+      ruby: [
+        {
+          id: 'r0',
+          baseTokenId: 't0',
+          text: 'ほし',
+          relativeScale: 0.5,
+          gapPx: 2,
+          alignment: 'center',
+          segments: [{ id: 's0', text: 'ほし', time: {}, timingStatus: 'missing' }],
+        },
+      ],
+    }),
+  ];
+
+  it('顺序播放（含边界点与微步推进）全程与基准函数完全一致', () => {
+    const { root, tokenEls, rubyEls } = makeStubDomForLines(complexLines);
+    const schedule = compileWipeSchedule(complexLines, root);
+
+    // 关键边界 + 细粒度步进（0s ~ 6.5s）
+    const timestamps: number[] = [];
+    for (let us = 0; us <= 6_500_000; us += 100_000) timestamps.push(us);
+    timestamps.push(499_999, 500_000, 500_001, 999_999, 1_000_000, 1_800_000, 1_900_000, 2_000_000, 2_999_999, 3_000_000);
+    timestamps.sort((a, b) => a - b);
+
+    for (let i = 0; i < timestamps.length; i++) {
+      const us = timestamps[i]!;
+      const singingId = paintWipeSchedule(schedule, us, i === 0);
+      assertDomMatchesReference(complexLines, tokenEls, rubyEls, singingId, us);
+    }
+  });
+
+  it('确定性随机跳转（含显式全量重绘与跨区间增量回退/前跳）与基准函数完全一致', () => {
+    const { root, tokenEls, rubyEls } = makeStubDomForLines(complexLines);
+    const schedule = compileWipeSchedule(complexLines, root);
+
+    // LCG 确定性伪随机序列，覆盖前跳、回跳、重复时间点、边界与零点。
+    let seed = 0x12345678;
+    const nextRand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x1_0000_0000;
+    };
+
+    for (let step = 0; step < 200; step++) {
+      const us = step % 15 === 0
+        ? [0, 500_000, 1_000_000, 1_800_000, 2_000_000, 3_000_000, 4_200_000, 5_000_000, 6_000_000][step % 9]!
+        : Math.floor(nextRand() * 6_800_000);
+      const forceFull = step === 0 || step % 7 === 0;
+      const singingId = paintWipeSchedule(schedule, us, forceFull);
+      assertDomMatchesReference(complexLines, tokenEls, rubyEls, singingId, us);
+    }
   });
 });

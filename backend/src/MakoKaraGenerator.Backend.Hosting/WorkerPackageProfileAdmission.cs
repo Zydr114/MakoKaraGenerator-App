@@ -23,15 +23,10 @@ internal static class WorkerPackageProfileAdmission
     }
     private static bool Matches(WorkerPackageProfileDto actual, WorkerPackageProfileDto expected)
         => actual.PackageVersion == expected.PackageVersion && actual.ShaderProfile == expected.ShaderProfile
-            && SameMinor(actual.SdkVersion, expected.SdkVersion)
+            && EffectPackageProfiles.IsSameMinor(actual.SdkVersion, expected.SdkVersion)
             && actual.Capabilities is { } capabilities
             && capabilities.Order(StringComparer.Ordinal).SequenceEqual(expected.Capabilities!.Order(StringComparer.Ordinal));
     private static WorkerPackageProfileDto From(EffectPackageProfile profile)
         => new(profile.PackageVersion, profile.SdkVersion, profile.ShaderProfile,
             [.. EffectPackageProfiles.CapabilitiesFor(profile).Order(StringComparer.Ordinal)]);
-    private static bool SameMinor(string left, string right)
-    {
-        string[] a = left.Split('.'), b = right.Split('.');
-        return a.Length == 3 && b.Length == 3 && a[0] == b[0] && a[1] == b[1];
-    }
 }

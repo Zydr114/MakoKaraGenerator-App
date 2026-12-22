@@ -53,6 +53,37 @@ public sealed class WorkerPackageProfileAdmissionTests
             WorkerPackageProfileAdmission.RequireInput(current with { SupportedPackageProfiles = [LegacyV1Dto] }, [patch])).Code);
     }
 
+    [Theory]
+    [InlineData("2.1.0-preview")]
+    [InlineData("2.1.x")]
+    [InlineData("2.1.")]
+    [InlineData("2.1.01")]
+    public void Worker次版本握手复用严格版本校验拒绝非法补丁段(string malformedSdkVersion)
+    {
+        var current = Current();
+        var supported = WorkerPackageProfileAdmission.Current.ToArray();
+        supported[^1] = supported[^1] with { SdkVersion = malformedSdkVersion };
+        var malformedWorker = current with { SupportedPackageProfiles = supported };
+
+        Assert.Equal("WorkerPackageUnavailable", Assert.Throws<WorkerProtocolException>(() =>
+            WorkerPackageProfileAdmission.RequireCurrent(malformedWorker, "WorkerPackageUnavailable")).Code);
+        Assert.Equal("WorkerPackageProfileMismatch", Assert.Throws<WorkerProtocolException>(() =>
+            WorkerPackageProfileAdmission.RequireInput(malformedWorker, [EffectPackageProfiles.V2])).Code);
+        Assert.Equal("WorkerPackageProfileMismatch", Assert.Throws<WorkerProtocolException>(() =>
+            WorkerPackageProfileAdmission.RequireInput(current, [EffectPackageProfiles.V2 with { SdkVersion = malformedSdkVersion }])).Code);
+    }
+
+    [Fact]
+    public void Worker合法补丁版本允许通过握手()
+    {
+        var supported = WorkerPackageProfileAdmission.Current.ToArray();
+        supported[^1] = supported[^1] with { SdkVersion = "2.1.7" };
+        var patchedWorker = Current() with { SupportedPackageProfiles = supported };
+
+        WorkerPackageProfileAdmission.RequireCurrent(patchedWorker, "WorkerPackageUnavailable");
+        WorkerPackageProfileAdmission.RequireInput(patchedWorker, [EffectPackageProfiles.V2]);
+    }
+
     private static PackageRenderWorkerCapabilities Current() => new("engine", PackageProjectSnapshotCodec.Profile,
         EffectPackageProfiles.V2.PackageVersion, EffectPackageProfiles.V2.SdkVersion, EffectPackageProfiles.V2.ShaderProfile,
         new string('a', 64), 1, SupportedPackageProfiles: WorkerPackageProfileAdmission.Current);

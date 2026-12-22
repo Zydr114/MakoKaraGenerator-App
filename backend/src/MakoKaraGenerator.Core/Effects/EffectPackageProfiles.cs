@@ -44,6 +44,13 @@ public static class EffectPackageProfiles
             && TryVersion(profile.SdkVersion, out int major, out int minor) && major == 2
             && SupportedV2Profiles.Any(supported => TryVersion(supported.SdkVersion, out int supportedMajor, out int supportedMinor)
                 && major == supportedMajor && minor == supportedMinor);
+
+    /// <summary>严格校验两个规范三段 SDK 版本号并比较主次版本是否一致。</summary>
+    public static bool IsSameMinor(string? left, string? right)
+        => left is not null && right is not null
+            && TryVersion(left, out int leftMajor, out int leftMinor)
+            && TryVersion(right, out int rightMajor, out int rightMinor)
+            && leftMajor == rightMajor && leftMinor == rightMinor;
     /// <summary>当前包执行合同采用的独立 SkSL 程序 ABI；不将 v2 的 Vulkan 执行身份当作程序格式。</summary>
     public static string ShaderProgramProfile(EffectPackageProfile profile)
     {

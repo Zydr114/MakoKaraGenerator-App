@@ -397,6 +397,60 @@ public sealed class GpuStreamSessionTests
         Assert.True(lease.Quarantined); Assert.False(lease.Released);
     }
 
+    [Fact]
+    public async Task PausedSessionStaysIdleUnderTenIterationsAndWakesPromptlyOnControlAndStop()
+    {
+        using var channel = new Channel { AutoReleaseFrames = true };
+        await using var stream = new GpuStreamSession(Open, Pool, channel,
+            (time, seq, _) => ValueTask.FromResult(Frame(new Lease(seq), time)), false);
+
+        // Wait for handshake + clock calibration + initial paused frame to settle.
+        await channel.Wait("clock-calibrated", 1);
+        channel.Control(1, time: 100);
+        await channel.Wait("frame", 1);
+        // Allow release packet to be processed and session to enter idle wait.
+        await Task.Delay(25);
+
+        long beforeIterations = stream.LoopIterations;
+        await Task.Delay(500);
+        long idleIterations = stream.LoopIterations - beforeIterations;
+        Assert.True(idleIterations < 10, $"Expected < 10 idle loop iterations in 500 ms, got {idleIterations}.");
+
+        // Control packet arrival must wake the paused session within 20 ms.
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        channel.Control(2, "seek", 200);
+        await channel.Wait("control-applied", 2);
+        sw.Stop();
+        Assert.True(sw.ElapsedMilliseconds < 20, $"Expected control wakeup < 20 ms, got {sw.ElapsedMilliseconds} ms.");
+
+        await channel.Wait("frame", 2);
+        await Task.Delay(25);
+
+        // StopAsync must wake the paused session within 20 ms.
+        sw.Restart();
+        bool stopped = await stream.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(1));
+        sw.Stop();
+        Assert.True(stopped);
+        Assert.True(sw.ElapsedMilliseconds < 20, $"Expected StopAsync wakeup < 20 ms, got {sw.ElapsedMilliseconds} ms.");
+    }
+
+    [Fact]
+    public async Task LeaseTimeoutFiresWithoutIncomingPacketsOnAsyncChannel()
+    {
+        using var channel = new Channel();
+        var lease = new Lease(1);
+        await using var stream = new GpuStreamSession(Open, Pool, channel,
+            (time, _, _) => ValueTask.FromResult(Frame(lease, time)), false, TimeSpan.FromMilliseconds(40));
+
+        channel.Control(1, time: 0);
+        await channel.Wait("frame", 1);
+        // Never release the frame and send no further packets; lease timeout must still fire promptly.
+        var failed = await channel.Wait("failed", 1).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal("WorkerGpuConsumerTimeout", failed.GetProperty("code").GetString());
+        Assert.False(await stream.StopAsync(CancellationToken.None));
+        Assert.True(lease.Quarantined);
+    }
+
     private sealed class Lease(ulong sequence) : GpuFrameLease(new(1, 2, sequence, sequence, (uint)((sequence - 1) % 3)))
     {
         internal bool Exported, Released, Quarantined, Disposed;

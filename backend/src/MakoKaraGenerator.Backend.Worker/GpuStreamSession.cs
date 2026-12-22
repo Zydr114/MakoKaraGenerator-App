@@ -22,7 +22,9 @@ internal sealed class GpuStreamSession : IAsyncDisposable
     private readonly GpuClockCalibration _clock = new();
     private readonly Dictionary<ulong, Published> _published = [];
     private readonly Task<bool> _completion;
+    private readonly TaskCompletionSource _stopSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _stop;
+    private long _loopIterations;
     private GpuStreamWorkerState _state = new("opening", null, "0", "initial", "paused", null, null, false);
     private readonly long _leaseTimeoutNs;
     private int _disposed;
@@ -111,16 +113,24 @@ internal sealed class GpuStreamSession : IAsyncDisposable
         ShmResourceName: _pool.ShmResourceName);
 
     internal GpuStreamWorkerState ReadState() => Volatile.Read(ref _state);
-    internal async Task<bool> StopAsync(CancellationToken token)
+    internal long LoopIterations => Volatile.Read(ref _loopIterations);
+
+    private void RequestStop()
     {
         Interlocked.Exchange(ref _stop, 1);
+        _stopSignal.TrySetResult();
+    }
+
+    internal async Task<bool> StopAsync(CancellationToken token)
+    {
+        RequestStop();
         return await _completion.WaitAsync(token).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        Interlocked.Exchange(ref _stop, 1);
+        RequestStop();
         try { await _completion.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
         catch (TimeoutException)
         {
@@ -155,16 +165,24 @@ internal sealed class GpuStreamSession : IAsyncDisposable
             while (!(accepted = _channel.TryAccept(_open.ExpectedMainPid)))
             {
                 if (Volatile.Read(ref _stop) != 0) { UpdateState("stopped", true); return true; }
-                if (GpuStreamProtocol.MonotonicNs() >= openingDeadline)
+                long remainingNs = openingDeadline - GpuStreamProtocol.MonotonicNs();
+                if (remainingNs <= 0)
                     throw new WorkerProtocolException("GPU consumer 未在期限内连接。", "WorkerGpuConsumerTimeout");
-                await Task.Delay(5, _lifetime.Token).ConfigureAwait(false);
+                await WaitForNextEventAsync(
+                    stopping: false,
+                    rendering: null,
+                    timeoutMs: (int)Math.Clamp((remainingNs + 999_999) / 1_000_000, 1, 50)).ConfigureAwait(false);
             }
             byte[]? helloBytes = null;
             while ((helloBytes = _channel.TryReceive()) is null)
             {
                 if (Volatile.Read(ref _stop) != 0) { UpdateState("stopped", true); return true; }
-                if (GpuStreamProtocol.MonotonicNs() >= openingDeadline) throw GpuStreamProtocol.Invalid();
-                await Task.Delay(2, _lifetime.Token).ConfigureAwait(false);
+                long remainingNs = openingDeadline - GpuStreamProtocol.MonotonicNs();
+                if (remainingNs <= 0) throw GpuStreamProtocol.Invalid();
+                await WaitForNextEventAsync(
+                    stopping: false,
+                    rendering: null,
+                    timeoutMs: (int)Math.Clamp((remainingNs + 999_999) / 1_000_000, 1, int.MaxValue)).ConfigureAwait(false);
             }
             var hello = GpuStreamWorkerContract.Decode<GpuHello>(helloBytes);
             if (hello.Type != "hello" || hello.ProtocolVersion != 1 || hello.StreamId != _open.StreamId ||
@@ -181,6 +199,7 @@ internal sealed class GpuStreamSession : IAsyncDisposable
             while (true)
             {
                 _lifetime.Token.ThrowIfCancellationRequested();
+                Interlocked.Increment(ref _loopIterations);
                 bool didWork = false;
                 for (int count = 0; count < 32; count++)
                 {
@@ -307,18 +326,39 @@ internal sealed class GpuStreamSession : IAsyncDisposable
                     }
                 }
                 if (didWork) continue;
-                if (rendering is not null)
-                    await Task.WhenAny(rendering, Task.Delay(2, _lifetime.Token)).ConfigureAwait(false);
-                else if (!stopping && _applied?.Mode == "playing" && nextDeadline > now)
+                int? timeoutMs = null;
+                if (delivery is not null)
                 {
-                    long remainingMs = (nextDeadline - now) / 1_000_000;
-                    if (remainingMs >= 1)
-                        await Task.Delay((int)Math.Min(remainingMs, 2), _lifetime.Token).ConfigureAwait(false);
-                    else
-                        await Task.Yield();
+                    // Preserve bounded backpressure retry so pending frames cannot stall indefinitely.
+                    timeoutMs = 2;
                 }
-                else
-                    await Task.Delay(2, _lifetime.Token).ConfigureAwait(false);
+                if (!stopping && rendering is null && delivery is null && _published.Count < 3 &&
+                    _applied?.Mode == "playing" && nextDeadline > now)
+                {
+                    long remainingNs = nextDeadline - now;
+                    if (remainingNs < 1_000_000)
+                    {
+                        await Task.Yield();
+                        continue;
+                    }
+                    int playDelayMs = (int)Math.Min(remainingNs / 1_000_000, int.MaxValue);
+                    timeoutMs = timeoutMs is int existing ? Math.Min(existing, playDelayMs) : playDelayMs;
+                }
+                if (_published.Count > 0)
+                {
+                    long earliestExpiryNs = long.MaxValue;
+                    foreach (Published frame in _published.Values)
+                    {
+                        long expiryNs = frame.ExportedNs + _leaseTimeoutNs;
+                        if (expiryNs < earliestExpiryNs) earliestExpiryNs = expiryNs;
+                    }
+                    long remainingLeaseNs = earliestExpiryNs - now;
+                    int leaseDelayMs = remainingLeaseNs <= 0
+                        ? 1
+                        : (int)Math.Clamp((remainingLeaseNs / 1_000_000) + 1, 1, int.MaxValue);
+                    timeoutMs = timeoutMs is int existing ? Math.Min(existing, leaseDelayMs) : leaseDelayMs;
+                }
+                await WaitForNextEventAsync(stopping, rendering, timeoutMs).ConfigureAwait(false);
             }
         }
         catch (Exception failure)
@@ -390,10 +430,33 @@ internal sealed class GpuStreamSession : IAsyncDisposable
         EffectPackageException or
         EffectOutputException;
 
+    private async Task WaitForNextEventAsync(bool stopping, Task? rendering, int? timeoutMs)
+    {
+        using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        Task channelWait = _channel.WaitForActivityAsync(waitCts.Token);
+        Task? delayTask = timeoutMs is int ms ? Task.Delay(ms, waitCts.Token) : null;
+        Task? stopTask = stopping ? null : _stopSignal.Task;
+
+        var waiters = new List<Task>(4) { channelWait };
+        if (rendering is not null) waiters.Add(rendering);
+        if (stopTask is not null) waiters.Add(stopTask);
+        if (delayTask is not null) waiters.Add(delayTask);
+
+        try
+        {
+            _ = await Task.WhenAny(waiters).ConfigureAwait(false);
+        }
+        finally
+        {
+            waitCts.Cancel();
+            if (channelWait.IsFaulted) _ = channelWait.Exception;
+        }
+    }
+
     private void BeginRuntimeFailure(string code)
     {
         _failureCode = code; _runtimeFailed = true;
-        Interlocked.Exchange(ref _stop, 1);
+        RequestStop();
     }
 
     private void SendClockPing()
@@ -439,7 +502,7 @@ internal sealed class GpuStreamSession : IAsyncDisposable
             case "stop":
                 var identity = GpuStreamWorkerContract.Decode<GpuIdentityPacket>(packet);
                 Identity(identity.ProtocolVersion, identity.StreamId, identity.HostInstanceId, identity.ProducerEpoch, identity.InputGeneration, identity.ConsumerEpoch);
-                if (identity.Type == "stop") Interlocked.Exchange(ref _stop, 1);
+                if (identity.Type == "stop") RequestStop();
                 else SendState(executingRender, pendingRenderTarget);
                 break;
             default: throw GpuStreamProtocol.Invalid();

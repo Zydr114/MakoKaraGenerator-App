@@ -2,7 +2,7 @@
 
 本目录收录 **MakoKaraGenerator-App** .NET 10 后端的架构设计、模块职责、并发与任务调度、受管 Worker / GPU 交互、Skia 渲染管线以及完整 HTTP API 规范。
 
-> **当前基线**：.NET `10.0.112`（`backend/global.json`） · 产品版本 `v0.125.0` · 工程 Schema `v38` / 歌词 Schema `v22` / 模板库 Schema `v11` · HTTP API 合同 `1.75.0`。
+> **当前基线**：.NET `10.0.112`（`backend/global.json`） · 产品版本 `v0.126.0` · 工程 Schema `v38` / 歌词 Schema `v22` / 模板库 Schema `v11` · HTTP API 合同 `1.75.0`。
 
 ---
 

@@ -101,6 +101,48 @@ describe('依赖边界', () => {
     expect(statics.map((file) => relative(SRC, file))).toEqual([]);
   });
 
+  it('懒加载页面、弹窗与静态汉字读音表只被动态 import（不进首屏分块）', () => {
+    const LAZY_MODULES = [
+      'Workspace',
+      'OrchestrationPage',
+      'AppearancePage',
+      'ExportPage',
+      'LibraryPage',
+      'MarketPage',
+      'SettingsDrawer',
+      'AppSettings',
+      'AboutDialog',
+      'DeepLinkInstallDialog',
+      'kanji-readings',
+    ];
+    const LAZY_STATIC_IMPORTER = new RegExp(
+      `(?:import|export)\\s+(?!type\\b)[^'"]*?from\\s*['"]([^'"]*(?:${LAZY_MODULES.join('|')})(?:\\.tsx?|\\.js)?)['"]|import\\s+['"]([^'"]*(?:${LAZY_MODULES.join('|')})(?:\\.tsx?|\\.js)?)['"]`,
+      'g',
+    );
+    const statics = files(join(SRC, 'editor')).filter((file) => [...readFileSync(file, 'utf8').matchAll(LAZY_STATIC_IMPORTER)].length > 0);
+    expect(statics.map((file) => relative(SRC, file))).toEqual([]);
+
+    // 自检：确保静态导入会被命中，而仅类型导入和动态 import 放行。
+    const badSample = [
+      "import { Workspace } from './workspace/Workspace';",
+      "import { LibraryPage, type LibrarySection } from './library/LibraryPage';",
+      "import { SettingsDrawer } from './settings/SettingsDrawer';",
+      "import { lookupStaticKanjiReadings } from './kanji-readings';",
+    ].join('\n');
+    expect([...badSample.matchAll(LAZY_STATIC_IMPORTER)].map((m) => m[1] ?? m[2])).toEqual([
+      './workspace/Workspace',
+      './library/LibraryPage',
+      './settings/SettingsDrawer',
+      './kanji-readings',
+    ]);
+    const okSample = [
+      "import type { LibrarySection } from './library/LibraryPage';",
+      "const p = import('./workspace/Workspace');",
+      "const k = import('./kanji-readings');",
+    ].join('\n');
+    expect([...okSample.matchAll(LAZY_STATIC_IMPORTER)]).toEqual([]);
+  });
+
   it('src/editor/model 是纯 TS：只依赖自身与 protocol', () => {
     expect(violations('editor/model', { allowed: ['editor/model', 'protocol'] })).toEqual([]);
   });

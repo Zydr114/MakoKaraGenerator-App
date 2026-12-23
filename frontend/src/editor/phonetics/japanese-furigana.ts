@@ -27,6 +27,165 @@ export interface FuriganaSpan {
   /** 语言归属待确认（如无语境的中日共用汉字），单独统计而不计为日语漏注。 */
   ambiguousLanguage?: boolean;
   skipReason?: string;
+  /** 由整词单字对齐确认存在前字汉字依据的迭字符（如 時々、日々、人々 中的 々）。 */
+  iterationHasBasis?: boolean;
+  /** 词典/语境保留的备选读音拍列表（供待确认展示与第二部分音频评分共用）。 */
+  readingCandidates?: string[][];
+}
+
+export interface TextRange {
+  start: number;
+  end: number;
+}
+
+export interface PauseClauseSegment {
+  start: number;
+  end: number;
+  text: string;
+  isPause: boolean;
+}
+
+// 日语短语停顿分隔符：全角空格、连续空白、以及破折号/水平线（排除英文连字符 '-' 与片假名长音符 'ー' U+30FC）
+const JAPANESE_PAUSE_RE = /(\u3000+|[ \t]{2,}|[―—─━–]+|\u2014+|\u2015+)/gu;
+
+/**
+ * 仅在日语分析副本中将明确的短语间隔切分为独立停顿边界，保留可逆 UTF-16 坐标映射，
+ * 并严格排除语言遮盖生成的空格区间、英文连字符 `-` 与长音符 `ー`。
+ */
+export function splitJapanesePauseClauses(
+  text: string,
+  maskedRanges: readonly TextRange[] = [],
+): PauseClauseSegment[] {
+  if (!text) return [];
+  const overlapsMasked = (start: number, end: number) =>
+    maskedRanges.some((r) => r.start < end && r.end > start);
+
+  const segments: PauseClauseSegment[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(JAPANESE_PAUSE_RE)) {
+    const start = match.index ?? 0;
+    const matched = match[0]!;
+    const end = start + matched.length;
+    if (overlapsMasked(start, end)) continue;
+    if (start > cursor) {
+      segments.push({ start: cursor, end: start, text: text.slice(cursor, start), isPause: false });
+    }
+    segments.push({ start, end, text: matched, isPause: true });
+    cursor = end;
+  }
+  if (cursor < text.length) {
+    segments.push({ start: cursor, end: text.length, text: text.slice(cursor), isPause: false });
+  }
+  return segments;
+}
+
+const TEMPORAL_WORDS_BEFORE_KIMI = new Set([
+  '今', 'いつか', 'いつ', '昨日', '今日', '明日', '毎日', 'いつも', 'ずっと',
+  'また', 'もう', 'まだ', 'ただ', 'なぜ', 'もし', 'もしも', 'きっと', 'そっと',
+  'やっと', 'ふと', 'いま', 'やがて', 'ついに', 'いまも', 'いまは', 'いまなら',
+  '日', '夜', '朝', '昼', '夕方', '今夜', '今朝', '昨夜', '翌日', '瞬間',
+  '季節', '春', '夏', '秋', '冬', '時', '時間', '未来', '過去', '永遠', '世界',
+]);
+
+const TEMPORAL_SUFFIX_RE = /(?:日|夜|朝|時|年|月|頃|瞬間|季節)$/u;
+
+const PERSON_NAME_BEFORE_KUN = new Set([
+  '田中', '太郎', '佐藤', '鈴木', '山田', '高橋', '伊藤', '渡辺', '中村', '小林',
+  '加藤', '吉田', '山本', '松本', '井上', '木村', '林', '斎藤', '清水', '山口',
+  '花子', '健太', '一郎', '二郎', '三郎', '四郎', '五郎', '翔太', '大輔', '拓也',
+  '直樹', '陽介', '和也', '達也', '健', '誠', '翔', '蓮', '悠', '陸', '颯',
+]);
+
+const NON_PERSON_POS_BEFORE_KIMI = new Set([
+  '助詞', '動詞', '形容詞', '副詞', '接続詞', '感動詞', '連体詞', '記号', '助動詞', 'フィラー',
+]);
+
+const NUMERAL_PREFIX_BEFORE_NIN = /^(?:[一二三四五六七八九十百千万億兆〇零0-9０-９第約数何毎全]+)$/u;
+const FIXED_SINO_SUFFIX_AFTER_HITORI = /^(?:前|称|乗|役|掛|組|羽織|連|三脚|分|当|当たり)/u;
+
+/**
+ * 在送假名剥离与单字对齐之前，基于词形与相邻语境解决整词读音并保留候选列表：
+ * - 常见人数表达「一人」「二人」合并为 `ヒトリ`/`フタリ`（排除复合数字与固定词如 `十二人`、`二人三脚`、`一人前`）；
+ * - 时间表达/非人名语境后的独立「君」由 `クン` 纠正为 `キミ` 并保留备选（保留 `田中君`、`太郎君`、`諸君`、`君子`、`君達`）；
+ * - 孤立迭字符 `々` 清除无依据读音，绝不猜读。
+ */
+export function resolveMorphemeReadings(morphemes: readonly FuriganaWorkerMorpheme[]): FuriganaWorkerMorpheme[] {
+  const merged: FuriganaWorkerMorpheme[] = [];
+
+  // Pass 1: 一人 / 二人 whole-word resolution
+  for (let i = 0; i < morphemes.length; i++) {
+    const cur = morphemes[i]!;
+    const next = morphemes[i + 1];
+    if ((cur.surface_form === '一' || cur.surface_form === '二') && next?.surface_form === '人') {
+      const prev = merged[merged.length - 1];
+      const afterSurface = morphemes.slice(i + 2, i + 4).map((m) => m.surface_form).join('');
+      const hasNumeralPrefix = !!prev && NUMERAL_PREFIX_BEFORE_NIN.test(prev.surface_form);
+      const hasFixedSinoSuffix = FIXED_SINO_SUFFIX_AFTER_HITORI.test(afterSurface);
+      if (!hasNumeralPrefix && !hasFixedSinoSuffix) {
+        const isOne = cur.surface_form === '一';
+        const reading = isOne ? 'ヒトリ' : 'フタリ';
+        const alt = isOne ? 'イチニン' : 'ニニン';
+        merged.push({
+          surface_form: `${cur.surface_form}${next.surface_form}`,
+          reading,
+          pos: '名詞',
+          ...(cur.start !== undefined ? { start: cur.start } : {}),
+          ...(next.end !== undefined ? { end: next.end } : {}),
+          candidates: [reading, alt],
+        });
+        i++;
+        continue;
+      }
+    }
+    merged.push({ ...cur });
+  }
+
+  // Pass 2: Contextual 「君」 (キミ vs クン) & isolated 「々」
+  for (let i = 0; i < merged.length; i++) {
+    const cur = merged[i]!;
+    if (cur.surface_form === '々') {
+      // 孤立 々 不猜读
+      delete cur.reading;
+      delete cur.candidates;
+      continue;
+    }
+
+    if (cur.surface_form === '君' && cur.reading === 'クン') {
+      const prev = merged[i - 1];
+      const next = merged[i + 1];
+      if (!prev) {
+        cur.reading = 'キミ';
+        cur.candidates = ['キミ', 'クン'];
+        continue;
+      }
+      if (prev.pos_detail_1 === '人名' || PERSON_NAME_BEFORE_KUN.has(prev.surface_form)) {
+        cur.candidates = ['クン'];
+        continue;
+      }
+      const isTemporal =
+        TEMPORAL_WORDS_BEFORE_KIMI.has(prev.surface_form) ||
+        TEMPORAL_SUFFIX_RE.test(prev.surface_form);
+      const isNonPersonPos = !!prev.pos && NON_PERSON_POS_BEFORE_KIMI.has(prev.pos);
+      if (isTemporal || isNonPersonPos) {
+        cur.reading = 'キミ';
+        cur.candidates = ['キミ', 'クン'];
+      } else if (next?.pos === '助詞') {
+        // 模糊名词 + 君 + 助词：保留词典读音但暴露双候选，便于后续核对或音频评分
+        cur.candidates = ['クン', 'キミ'];
+      }
+    }
+  }
+
+  return merged;
+}
+
+/** 判断注音分片是否属于合法可挂载/需检查的汉字基座（含已对齐且有前字依据的迭字符 々）。 */
+export function spanHasRubyBase(span: FuriganaSpan): boolean {
+  return (
+    span.source === 'user-dict' ||
+    containsKanji(span.surface) ||
+    (span.surface === '々' && span.iterationHasBasis === true)
+  );
 }
 
 export interface LineFuriganaAnalysis {
@@ -63,14 +222,19 @@ export function resolveLineFuriganaFromRaw(
         source: 'user-dict',
       });
     } else if (part.text) {
-      const morphemes = part.morphemes ?? [];
-      if (morphemes.map((m) => m.surface_form).join('') !== part.text) {
+      const rawMorphemes = part.morphemes ?? [];
+      if (rawMorphemes.map((m) => m.surface_form).join('') !== part.text) {
         morphemeSurfaces.push(part.text);
         spans.push({ surface: part.text, isKanji: containsKanji(part.text), source: 'none' });
         continue;
       }
+      const morphemes = resolveMorphemeReadings(rawMorphemes);
       for (const m of morphemes) {
         morphemeSurfaces.push(m.surface_form);
+        const altMoraCandidates =
+          m.candidates && m.candidates.length > 1
+            ? m.candidates.map((cand) => splitJapaneseMora(katakanaToHiragana(cand), { ...options, isKanjiBase: true }))
+            : undefined;
         for (const span of stripOkurigana(m.surface_form, m.reading, options)) {
           if (span.source === 'none' && span.isKanji && !span.rubySegments && graphemes(span.surface).length === 1) {
             const fb = fallbackSingleKanjiReading(span.surface, raw.readings, raw.lookupStatic);
@@ -79,7 +243,12 @@ export function resolveLineFuriganaFromRaw(
               continue;
             }
           }
-          spans.push(...alignReading(span, raw.readings, options, raw.lookupStatic));
+          const aligned = alignReading(span, raw.readings, options, raw.lookupStatic);
+          if (altMoraCandidates && aligned.length === 1 && aligned[0]!.rubySegments?.length) {
+            spans.push({ ...aligned[0]!, readingCandidates: altMoraCandidates });
+          } else {
+            spans.push(...aligned);
+          }
         }
       }
     }
@@ -345,7 +514,7 @@ export function generateLineFurigana(
       continue;
     }
 
-    const morphemes = tokenize(part.text);
+    const morphemes = resolveMorphemeReadings(tokenize(part.text));
     for (const m of morphemes) {
       const subSpans = stripOkurigana(m.surface_form, m.reading, options);
       spans.push(...subSpans);
@@ -488,12 +657,36 @@ export class JapaneseFuriganaService {
   async tokenizeLinesRaw(
     lines: readonly string[],
     userDictionary: readonly UserDictionaryEntry[] = [],
+    maskedRangesPerLine?: ReadonlyArray<readonly TextRange[]>,
   ): Promise<RawLineFuriganaTokenization[]> {
-    const partitionedPerLine = lines.map((line) => partitionByUserDictionary(line, userDictionary));
+    const partitionedPerLine = lines.map((line, lineIdx) => {
+      const userParts = partitionByUserDictionary(line, userDictionary);
+      const lineMasked = maskedRangesPerLine?.[lineIdx] ?? [];
+      const expanded: Array<{ text: string; userEntry?: UserDictionaryEntry; isPause?: boolean }> = [];
+      let cursor = 0;
+      for (const part of userParts) {
+        const partStart = cursor;
+        cursor += part.text.length;
+        if (part.userEntry || !part.text) {
+          expanded.push(part);
+          continue;
+        }
+        // Shift maskedRanges into this part's local coordinates and split on explicit Japanese phrase breaks
+        const localMasked = lineMasked
+          .filter((r) => r.start < cursor && r.end > partStart)
+          .map((r) => ({ start: Math.max(0, r.start - partStart), end: Math.min(part.text.length, r.end - partStart) }));
+        const clauses = splitJapanesePauseClauses(part.text, localMasked);
+        for (const clause of clauses) {
+          expanded.push({ text: clause.text, isPause: clause.isPause });
+        }
+      }
+      return expanded;
+    });
+
     const textsToTokenize: string[] = [];
     for (const parts of partitionedPerLine) {
       for (const part of parts) {
-        if (!part.userEntry && part.text) textsToTokenize.push(part.text);
+        if (!part.userEntry && !part.isPause && part.text) textsToTokenize.push(part.text);
       }
     }
 
@@ -514,16 +707,22 @@ export class JapaneseFuriganaService {
     return partitionedPerLine.map((parts) => ({
       parts: parts.map((part) => {
         if (part.userEntry || !part.text) return part;
+        if (part.isPause) {
+          return { text: part.text, morphemes: [{ surface_form: part.text, pos: '記号' }] };
+        }
         const morphemes = morphemeList[cursor++] ?? [];
-        return { ...part, morphemes };
+        return { text: part.text, morphemes };
       }),
       readings,
       ...(lookupStatic ? { lookupStatic } : {}),
     }));
   }
 
-  async analyzeLinesDetailed(lines: readonly string[], options: FuriganaOptions = {}): Promise<LineFuriganaAnalysis[]> {
-    const rawList = await this.tokenizeLinesRaw(lines, options.userDictionary ?? []);
+  async analyzeLinesDetailed(
+    lines: readonly string[],
+    options: FuriganaOptions & { maskedRangesPerLine?: ReadonlyArray<readonly TextRange[]> } = {},
+  ): Promise<LineFuriganaAnalysis[]> {
+    const rawList = await this.tokenizeLinesRaw(lines, options.userDictionary ?? [], options.maskedRangesPerLine);
     return rawList.map((raw) => resolveLineFuriganaFromRaw(raw, options));
   }
 

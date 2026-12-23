@@ -1,7 +1,7 @@
 import type { ProjectEditCommand } from '../../protocol';
 import type { EditorLine } from '../model/lyrics';
 import { lineHasChildTiming } from '../lyrics/timing-keymap';
-import { buildFuriganaRubyEdits, matchesFuriganaTokens, type FuriganaSpan, type LineFuriganaPlan } from './japanese-furigana';
+import { buildFuriganaRubyEdits, matchesFuriganaTokens, spanHasRubyBase, type FuriganaSpan, type LineFuriganaPlan } from './japanese-furigana';
 import { RUBY_EDIT_BATCH_SIZE } from '../model/edit-batches';
 import { rubyOf } from '../model/ruby-segments';
 import { containsKanji } from '../model/token-semantics';
@@ -14,7 +14,7 @@ import { DEFAULT_TIMING_PREFERENCES } from './timing-preferences';
 export type { RubyConflict } from './planner';
 
 function hasReading(span: FuriganaSpan): span is FuriganaSpan & { rubySegments: string[] } {
-  return !!span.rubySegments?.length && (span.source === 'user-dict' || containsKanji(span.surface));
+  return !!span.rubySegments?.length && spanHasRubyBase(span);
 }
 
 function positionedSpans(spans: FuriganaSpan[]) {
@@ -179,7 +179,7 @@ function missingSpots(
   const tokens = line.tokens.map(token => ({ token, end: offset += token.text.length }));
   let i = 0;
   for (const { start, end, span } of positionedSpans(spans)) {
-    if (!containsKanji(span.surface)) continue;
+    if (!containsKanji(span.surface) && !(span.surface === '々' && span.iterationHasBasis)) continue;
     // 有意跳过（如中文片段或强制非日语覆盖）绝不计为日语漏注。
     if (span.intentionallySkipped) continue;
     // 待确认语言单独统计，不提示用户把中文改成日语汉字。

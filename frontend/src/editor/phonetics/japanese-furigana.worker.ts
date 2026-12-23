@@ -16,6 +16,16 @@ export interface FuriganaWorkerMorpheme {
   surface_form: string;
   reading?: string;
   pos?: string;
+  pos_detail_1?: string;
+  basic_form?: string;
+  start?: number;
+  end?: number;
+  candidates?: string[];
+}
+
+export interface DictCapabilities {
+  schemaVersion: number;
+  hasPosDetail: boolean;
 }
 
 export interface FuriganaWorkerResponse {
@@ -23,6 +33,7 @@ export interface FuriganaWorkerResponse {
   ok: boolean;
   tokensList?: FuriganaWorkerMorpheme[][];
   readings?: Readings;
+  capabilities?: DictCapabilities;
   error?: string;
 }
 
@@ -32,6 +43,7 @@ type KuromojiTokenizer = {
 
 const store = new JapaneseDictStore();
 let readings: Readings = {};
+let capabilities: DictCapabilities = { schemaVersion: 1, hasPosDetail: false };
 let tokenizerPromise: Promise<KuromojiTokenizer> | undefined;
 
 async function getTokenizer(): Promise<KuromojiTokenizer> {
@@ -50,7 +62,15 @@ async function getTokenizer(): Promise<KuromojiTokenizer> {
               throw new Error(`本地词典缓存缺少文件：${cleanName}`);
             }
             const buffer = await gunzipBytes(raw);
-            if (cleanName === 'tid_pos.dat.gz') readings = indexReadings(new TextDecoder().decode(buffer));
+            if (cleanName === 'tid_pos.dat.gz') {
+              const decoded = new TextDecoder().decode(buffer);
+              readings = indexReadings(decoded);
+              // 动态检测词典是否保留细分词性（pos_detail_1），兼容裁剪旧词典与离线完整词典
+              capabilities = {
+                schemaVersion: 1,
+                hasPosDetail: /(?:^|\0)[^,\0]+,[^,\0]+,([^,\0*]+),/u.test(decoded),
+              };
+            }
             return buffer;
           },
         },
@@ -84,16 +104,25 @@ self.addEventListener('message', (event: MessageEvent<FuriganaWorkerRequest>) =>
 
       if (req.type === 'tokenize') {
         const texts = req.texts ?? [];
-        const tokensList: FuriganaWorkerMorpheme[][] = texts.map((text) =>
-          tokenizer.tokenize(text).map((item) => ({
-            surface_form: item.surface_form,
-            ...(item.reading ? { reading: item.reading } : {}),
-            ...(item.pos ? { pos: item.pos } : {}),
-          })),
-        );
+        const tokensList: FuriganaWorkerMorpheme[][] = texts.map((text) => {
+          let cursor = 0;
+          return tokenizer.tokenize(text).map((item) => {
+            const start = cursor;
+            cursor += item.surface_form.length;
+            return {
+              surface_form: item.surface_form,
+              ...(item.reading ? { reading: item.reading } : {}),
+              ...(item.pos ? { pos: item.pos } : {}),
+              ...(item.pos_detail_1 && item.pos_detail_1 !== '*' ? { pos_detail_1: item.pos_detail_1 } : {}),
+              ...(item.basic_form && item.basic_form !== '*' ? { basic_form: item.basic_form } : {}),
+              start,
+              end: cursor,
+            };
+          });
+        });
         const subset: Readings = {};
         for (const text of texts) for (const ch of text) if (readings[ch]) subset[ch] = readings[ch];
-        const response: FuriganaWorkerResponse = { id: req.id, ok: true, tokensList, readings: subset };
+        const response: FuriganaWorkerResponse = { id: req.id, ok: true, tokensList, readings: subset, capabilities };
         self.postMessage(response);
       }
     } catch (error) {

@@ -3,7 +3,12 @@ import { alignReading, fallbackSingleKanjiReading, indexReadings } from '../../s
 import { lookupStaticKanjiReadings } from '../../src/editor/phonetics/kanji-readings';
 import { singingDefaults } from '../../src/editor/phonetics/mora-splitter';
 import { annotate, annotateDetailed, planPreparedLine, planReading, planTimedLineRuby } from '../../src/editor/phonetics/annotate';
-import { JapaneseFuriganaService, type FuriganaSpan } from '../../src/editor/phonetics/japanese-furigana';
+import {
+  JapaneseFuriganaService,
+  resolveMorphemeReadings,
+  splitJapanesePauseClauses,
+  type FuriganaSpan,
+} from '../../src/editor/phonetics/japanese-furigana';
 import { DEFAULT_TIMING_PREFERENCES as prefs } from '../../src/editor/phonetics/timing-preferences';
 import type { EditorLine } from '../../src/editor/model/lyrics';
 import { RUBY_EDIT_BATCH_SIZE } from '../../src/editor/model/edit-batches';
@@ -236,4 +241,139 @@ it('混合行「我爱你，君の声」还原后中文不进入未注音列表�
     { lineId: 'a', lineIndex: 1, surface: '世界', reason: '待确认语言' },
   ]);
   expect(report.summary).toContain('待确认语言 1 处');
+});
+
+it('日语停顿切分保留可逆坐标，排除遮盖空格、英文连字符与片假名长音符', () => {
+  expect(splitJapanesePauseClauses('　君の声').map((c) => [c.text, c.isPause])).toEqual([
+    ['　', true],
+    ['君の声', false],
+  ]);
+  expect(splitJapanesePauseClauses('―君の声').map((c) => [c.text, c.isPause])).toEqual([
+    ['―', true],
+    ['君の声', false],
+  ]);
+  expect(splitJapanesePauseClauses('愛してる  君を').map((c) => [c.text, c.isPause])).toEqual([
+    ['愛してる', false],
+    ['  ', true],
+    ['君を', false],
+  ]);
+  // 排除语言遮盖生成的空格区间 [0, 3)
+  expect(splitJapanesePauseClauses('   君の声', [{ start: 0, end: 3 }]).map((c) => [c.text, c.isPause])).toEqual([
+    ['   君の声', false],
+  ]);
+  // 排除英文连字符 '-' 与片假名长音符 'ー'
+  expect(splitJapanesePauseClauses('rock-n-roll スター').map((c) => [c.text, c.isPause])).toEqual([
+    ['rock-n-roll スター', false],
+  ]);
+});
+
+it('词形与上下文读音纠正：时间后「君」、人数「一人/二人」及反例保持，孤立「々」不猜读', () => {
+  // 时间表达后的「君」：今君が、いつか君と、あの日君は -> キミ（并保留双候选）
+  const imaKimi = resolveMorphemeReadings([
+    { surface_form: '今', reading: 'イマ', pos: '名詞' },
+    { surface_form: '君', reading: 'クン', pos: '名詞' },
+    { surface_form: 'が', reading: 'ガ', pos: '助詞' },
+  ]);
+  expect(imaKimi[1]?.reading).toBe('キミ');
+  expect(imaKimi[1]?.candidates).toEqual(['キミ', 'クン']);
+
+  const itsukaKimi = resolveMorphemeReadings([
+    { surface_form: 'いつか', reading: 'イツカ', pos: '名詞' },
+    { surface_form: '君', reading: 'クン', pos: '名詞' },
+    { surface_form: 'と', reading: 'ト', pos: '助詞' },
+  ]);
+  expect(itsukaKimi[1]?.reading).toBe('キミ');
+
+  const anoHiKimi = resolveMorphemeReadings([
+    { surface_form: 'あの', reading: 'アノ', pos: '連体詞' },
+    { surface_form: '日', reading: 'ヒ', pos: '名詞' },
+    { surface_form: '君', reading: 'クン', pos: '名詞' },
+    { surface_form: 'は', reading: 'ハ', pos: '助詞' },
+  ]);
+  expect(anoHiKimi[2]?.reading).toBe('キミ');
+
+  // 人名与固定词保持原读音：田中君、太郎君、諸君、君子、君達
+  for (const name of ['田中', '太郎']) {
+    const res = resolveMorphemeReadings([
+      { surface_form: name, reading: 'タナカ', pos: '名詞' },
+      { surface_form: '君', reading: 'クン', pos: '名詞' },
+    ]);
+    expect(res[1]?.reading).toBe('クン');
+  }
+  expect(resolveMorphemeReadings([{ surface_form: '諸君', reading: 'ショクン', pos: '名詞' }])[0]?.reading).toBe('ショクン');
+  expect(resolveMorphemeReadings([{ surface_form: '君子', reading: 'クンシ', pos: '名詞' }])[0]?.reading).toBe('クンシ');
+  expect(resolveMorphemeReadings([{ surface_form: '君達', reading: 'キミタチ', pos: '名詞' }])[0]?.reading).toBe('キミタチ');
+
+  // 一人きり / 二人で -> ヒトリ / フタリ；十二人 / 二人三脚 / 一人前 保持原切分
+  const hitoriKiri = resolveMorphemeReadings([
+    { surface_form: '一', reading: 'イチ', pos: '名詞' },
+    { surface_form: '人', reading: 'ニン', pos: '名詞' },
+    { surface_form: 'きり', reading: 'キリ', pos: '名詞' },
+  ]);
+  expect(hitoriKiri.map((m) => [m.surface_form, m.reading])).toEqual([
+    ['一人', 'ヒトリ'],
+    ['きり', 'キリ'],
+  ]);
+
+  const futariDe = resolveMorphemeReadings([
+    { surface_form: '二', reading: 'ニ', pos: '名詞' },
+    { surface_form: '人', reading: 'ニン', pos: '名詞' },
+    { surface_form: 'で', reading: 'デ', pos: '助動詞' },
+  ]);
+  expect(futariDe.map((m) => [m.surface_form, m.reading])).toEqual([
+    ['二人', 'フタリ'],
+    ['で', 'デ'],
+  ]);
+
+  const juuniNin = resolveMorphemeReadings([
+    { surface_form: '十', reading: 'ジュウ', pos: '名詞' },
+    { surface_form: '二', reading: 'ニ', pos: '名詞' },
+    { surface_form: '人', reading: 'ニン', pos: '名詞' },
+  ]);
+  expect(juuniNin.map((m) => [m.surface_form, m.reading])).toEqual([
+    ['十', 'ジュウ'],
+    ['二', 'ニ'],
+    ['人', 'ニン'],
+  ]);
+
+  const nininSankyaku = resolveMorphemeReadings([
+    { surface_form: '二', reading: 'ニ', pos: '名詞' },
+    { surface_form: '人', reading: 'ニン', pos: '名詞' },
+    { surface_form: '三', reading: 'サン', pos: '名詞' },
+    { surface_form: '脚', reading: 'キャク', pos: '名詞' },
+  ]);
+  expect(nininSankyaku.map((m) => [m.surface_form, m.reading])).toEqual([
+    ['二', 'ニ'],
+    ['人', 'ニン'],
+    ['三', 'サン'],
+    ['脚', 'キャク'],
+  ]);
+
+  // 孤立 々 不猜读
+  expect(resolveMorphemeReadings([{ surface_form: '々', reading: '々', pos: '記号' }])[0]?.reading).toBeUndefined();
+  expect(fallbackSingleKanjiReading('々', { 々: ['のま'] }, lookupStaticKanjiReadings)).toBeUndefined();
+});
+
+it('已对齐的迭字符 々（時々、日々、人々）完整通过注音挂载、已计时补注与遗漏检查，孤立 々 不报错', async () => {
+  const index = indexReadings('時,名詞,,,,,,時,トキ\0日,名詞,,,,,,日,ヒ\0人,名詞,,,,,,人,ヒト\0');
+  const tokidoki = alignReading(span('時々', 'ときどき'), index, { singing: singingDefaults }, lookupStaticKanjiReadings);
+  expect(tokidoki.map((s) => [s.surface, s.rubySegments, s.iterationHasBasis])).toEqual([
+    ['時', ['と', 'き'], undefined],
+    ['々', ['ど', 'き'], true],
+  ]);
+
+  // 1. 未计时挂载：時々 两个字都拿到注音
+  const untimedLine = makeLine('u', ['時', '々', '々']);
+  const plan = planReading(untimedLine, [...tokidoki, { surface: '々', isKanji: false, source: 'none' }]);
+  expect(plan?.tokenTexts).toEqual(['時', '々', '々']);
+  expect(plan?.rubyByTokenIndex.get(0)).toEqual(['と', 'き']);
+  expect(plan?.rubyByTokenIndex.get(1)).toEqual(['ど', 'き']);
+  expect(plan?.rubyByTokenIndex.has(2)).toBe(false);
+
+  // 2. 已计时补注：々 也能正常补注
+  const timedLine = makeLine('t', ['時', '々'], true);
+  expect(planTimedLineRuby(timedLine, tokidoki)).toEqual([
+    { type: 'lyrics.setRubySegments', target: { branchId: 'b', lineId: 't', tokenId: 't-0' }, segments: ['と', 'き'] },
+    { type: 'lyrics.setRubySegments', target: { branchId: 'b', lineId: 't', tokenId: 't-1' }, segments: ['ど', 'き'] },
+  ]);
 });

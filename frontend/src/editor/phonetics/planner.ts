@@ -8,6 +8,7 @@ import { rubyOf } from '../model/ruby-segments';
 import { containsKanji } from '../model/token-semantics';
 import {
   partitionByUserDictionary,
+  spanHasRubyBase,
   type FuriganaSpan,
   type LineFuriganaAnalysis,
   type LineFuriganaPlan,
@@ -281,7 +282,7 @@ export function detectLineDictionaryNeeds(
 }
 
 function hasReading(span: FuriganaSpan): span is FuriganaSpan & { rubySegments: string[] } {
-  return !!span.rubySegments?.length && (span.source === 'user-dict' || containsKanji(span.surface));
+  return !!span.rubySegments?.length && spanHasRubyBase(span);
 }
 
 function positionedSpans(spans: readonly FuriganaSpan[]) {

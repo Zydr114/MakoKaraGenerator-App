@@ -46,6 +46,7 @@ export interface PreviewTokenizer {
   tokenizeLinesRaw(
     lines: readonly string[],
     userDictionary?: readonly UserDictionaryEntry[],
+    maskedRangesPerLine?: ReadonlyArray<readonly { start: number; end: number }[]>,
   ): Promise<RawLineFuriganaTokenization[]>;
 }
 
@@ -334,7 +335,7 @@ export function PhoneticsPopover(props: {
 
     setPreviewLoading(true);
     void previewTokenizer
-      .tokenizeLinesRaw([maskedPreviewText], userDictionary)
+      .tokenizeLinesRaw([maskedPreviewText], userDictionary, [previewLanguageAnalysis.maskedRanges])
       .then(([raw]) => {
         if (requestSeqRef.current !== seq) return;
         if (raw) {

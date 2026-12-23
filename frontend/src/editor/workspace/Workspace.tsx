@@ -680,6 +680,7 @@ export function Workspace(props: {
           const analyzed = await defaultJapaneseFuriganaService.analyzeLinesDetailed(untimedMasked, {
             singing: prefs.singing,
             userDictionary: dictionary,
+            maskedRangesPerLine: untimedAnalyses.map((a) => a.maskedRanges),
           });
           const restored = restoreAnalyzedLines(run.lines, untimedAnalyses, analyzed);
           morphemesByLineId = new Map();
@@ -873,6 +874,7 @@ export function Workspace(props: {
         const analyzedAll = await defaultJapaneseFuriganaService.analyzeLinesDetailed(allTexts, {
           singing: prefs.singing,
           userDictionary: dictionary,
+          maskedRangesPerLine: [...untimedAnalyses, ...timedAnalyses].map((a) => a.maskedRanges),
         });
         const untimedRestored = restoreAnalyzedLines(run.lines, untimedAnalyses, analyzedAll.slice(0, run.lines.length));
         const timedRestored = restoreAnalyzedLines(run.timedLines, timedAnalyses, analyzedAll.slice(run.lines.length));

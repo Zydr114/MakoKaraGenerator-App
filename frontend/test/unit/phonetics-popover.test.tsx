@@ -8,9 +8,10 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DictionaryManagerDialog } from '../../src/editor/lyrics/DictionaryManagerDialog';
 import { PhoneticsPopover, type PreviewTokenizer } from '../../src/editor/lyrics/PhoneticsPopover';
 import type { EditorLine } from '../../src/editor/model/lyrics';
-import type { DictCacheStatus } from '../../src/editor/phonetics/dict-store';
+import { defaultJapaneseDictStore, type DictCacheStatus } from '../../src/editor/phonetics/dict-store';
 import type { RawLineFuriganaTokenization } from '../../src/editor/phonetics/japanese-furigana';
 import type { Language } from '../../src/editor/phonetics/singing';
 import { DEFAULT_TIMING_PREFERENCES, type TimingPreferences } from '../../src/editor/phonetics/timing-preferences';
@@ -430,5 +431,41 @@ describe('PhoneticsPopover 交互、范围默认、双层预览与乱序防抖',
     expect(dialog.textContent).toContain('待确认 · 自动');
     expect(dialog.textContent).toContain('存在待确认汉字');
     expect(dialog.textContent).not.toContain('缺少日语词典');
+  });
+
+  it('打开词典管理弹窗时即使传入非记忆化状态回调也不触发无限重渲染循环', async () => {
+    const getStatusSpy = vi
+      .spyOn(defaultJapaneseDictStore, 'getStatus')
+      .mockResolvedValue({ installed: true, backend: 'opfs', totalBytes: 1024 });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    mounted = { root, container };
+
+    let renderCount = 0;
+    function Parent() {
+      renderCount++;
+      const [, setTick] = useState(0);
+      return (
+        <DictionaryManagerDialog
+          open
+          englishPrompt={false}
+          onClose={() => {}}
+          onStatusChange={() => setTick((t) => t + 1)}
+          onEnglishStatusChange={() => setTick((t) => t + 1)}
+        />
+      );
+    }
+
+    await act(async () => {
+      root.render(<Parent />);
+    });
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    expect(getStatusSpy).toHaveBeenCalledTimes(1);
+    expect(renderCount).toBeLessThan(6);
+    getStatusSpy.mockRestore();
   });
 });

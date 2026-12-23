@@ -129,19 +129,25 @@ export function DictionaryManagerDialog(props: {
   const [noteInput, setNoteInput] = useState('');
   const [userSearch, setUserSearch] = useState('');
 
+  const onStatusChangeRef = useRef(props.onStatusChange);
+  onStatusChangeRef.current = props.onStatusChange;
+  const onEnglishStatusChangeRef = useRef(props.onEnglishStatusChange);
+  onEnglishStatusChangeRef.current = props.onEnglishStatusChange;
+
   const refreshStatus = useCallback(async () => {
     setLoadingStatus(true);
     try {
       const next = await defaultJapaneseDictStore.getStatus();
       setStatus(next);
-      props.onStatusChange?.(next);
+      onStatusChangeRef.current?.(next);
     } finally {
       setLoadingStatus(false);
     }
-  }, [props.onStatusChange]);
+  }, []);
 
   useEffect(() => {
     if (!props.open) return;
+    let cancelled = false;
     setError(null);
     setTab(props.englishPrompt ? 'english' : 'dictionary');
     setUserEntries(loadUserDictionary());
@@ -149,12 +155,16 @@ export function DictionaryManagerDialog(props: {
     void refreshStatus();
     void getEnglish()
       .then((d) => {
+        if (cancelled) return;
         const ready = !!d;
         setEnglishReady(ready);
-        props.onEnglishStatusChange?.(ready);
+        onEnglishStatusChangeRef.current?.(ready);
       })
       .catch(() => {});
-  }, [props.open, props.englishPrompt, refreshStatus, props.onEnglishStatusChange]);
+    return () => {
+      cancelled = true;
+    };
+  }, [props.open, props.englishPrompt, refreshStatus]);
 
   useEffect(() => {
     if (tab === 'english' && props.open) void getEnglish().then(d => setEnglishReady(!!d)).catch(err => setError(String(err)));

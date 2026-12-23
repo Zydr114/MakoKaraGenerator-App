@@ -1266,6 +1266,26 @@ export function Workspace(props: {
     setDictPromptReason(undefined);
     setDictDialogOpen(true);
   }, []);
+  const handleDictStatusChange = useCallback((next: DictCacheStatus) => {
+    setDictStatus((prev) => {
+      const changed =
+        prev.installed !== next.installed ||
+        prev.backend !== next.backend ||
+        prev.version !== next.version ||
+        prev.totalBytes !== next.totalBytes;
+      if (changed) setDictRevision((v) => v + 1);
+      return changed ? next : prev;
+    });
+  }, []);
+  const handleEnglishStatusChange = useCallback((ready: boolean) => {
+    setEnglishDictReady((prev) => {
+      if (prev !== ready) setDictRevision((v) => v + 1);
+      return ready;
+    });
+  }, []);
+  const handleUserDictChange = useCallback(() => {
+    setDictRevision((v) => v + 1);
+  }, []);
   const handleResplitLine = useCallback(() => {
     const line = selectedLineRef.current;
     if (line) actions.run('resplit', line);
@@ -1450,15 +1470,9 @@ export function Workspace(props: {
               setDictPromptReason(undefined);
             }}
             promptReason={dictPromptReason}
-            onStatusChange={(next) => {
-              setDictStatus(next);
-              setDictRevision((v) => v + 1);
-            }}
-            onEnglishStatusChange={(ready) => {
-              setEnglishDictReady(ready);
-              setDictRevision((v) => v + 1);
-            }}
-            onUserDictChange={() => setDictRevision((v) => v + 1)}
+            onStatusChange={handleDictStatusChange}
+            onEnglishStatusChange={handleEnglishStatusChange}
+            onUserDictChange={handleUserDictChange}
             onReadyAction={
               pendingAction
                 ? () => {

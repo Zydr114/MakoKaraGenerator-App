@@ -6,7 +6,7 @@ import {
   resolveLanguageOverride,
 } from '../../src/editor/phonetics/language';
 import { AnalysisRun, singingSegments, validSegments, languageFor, readingText } from '../../src/editor/phonetics/singing';
-import { detectSingingPreset, SINGING_PRESETS, splitJapaneseMora } from '../../src/editor/phonetics/mora-splitter';
+import { detectSingingPreset, formatPresetExample, SINGING_PRESETS, splitJapaneseMora } from '../../src/editor/phonetics/mora-splitter';
 import {
   DEFAULT_TIMING_PREFERENCES as prefs,
   loadLanguageOverrides,
@@ -274,5 +274,88 @@ describe('片段级语言识别与混合语言处理（§2.1 & §2.2）', () => 
 
     // 清理测试写入
     saveLanguageOverrides(unsavedA.key, {}, { persistent: false });
+  });
+});
+
+describe('词界与演唱切点区分、预设示例一致性与字素保真（§5）', () => {
+  it('紧凑模式允许动词意志形合拍（行 / こう、見 / よう），同时严格保留硬词界（見 / て / い / る、あ / の / う / み）', () => {
+    const compact = { ...prefs, singing: SINGING_PRESETS.compact };
+    const standard = { ...prefs, singing: SINGING_PRESETS.standard };
+
+    // 动词意志形：NAIST-jdic 切分为 行こ(動詞) + う(助動詞)
+    expect(
+      singingSegments('行こう', compact, [], undefined, {
+        morphemes: [
+          { surface_form: '行こ', pos: '動詞' },
+          { surface_form: 'う', pos: '助動詞' },
+        ],
+      }),
+    ).toEqual(['行', 'こう']);
+    expect(
+      singingSegments('行こう', standard, [], undefined, {
+        morphemes: [
+          { surface_form: '行こ', pos: '動詞' },
+          { surface_form: 'う', pos: '助動詞' },
+        ],
+      }),
+    ).toEqual(['行', 'こ', 'う']);
+
+    expect(
+      singingSegments('見よう', compact, [], undefined, {
+        morphemes: [
+          { surface_form: '見よ', pos: '動詞' },
+          { surface_form: 'う', pos: '助動詞' },
+        ],
+      }),
+    ).toEqual(['見', 'よう']);
+
+    // 非意志形硬词界：見ている、あのうみ 绝不跨词界合拍
+    expect(
+      singingSegments('見ている', compact, [], undefined, {
+        morphemes: [
+          { surface_form: '見', pos: '動詞' },
+          { surface_form: 'て', pos: '助詞' },
+          { surface_form: 'いる', pos: '動詞' },
+        ],
+      }),
+    ).toEqual(['見', 'て', 'い', 'る']);
+
+    expect(
+      singingSegments('あのうみ', compact, [], undefined, {
+        morphemes: [
+          { surface_form: 'あの', pos: 'フィラー' },
+          { surface_form: 'うみ', pos: '名詞' },
+        ],
+      }),
+    ).toEqual(['あ', 'の', 'う', 'み']);
+  });
+
+  it('预设示例由实际规则生成并与分拍器输出严格一致（含 音楽 → おん | が | く）', () => {
+    expect(formatPresetExample('standard')).toBe('見ている → 見 | て | い | る');
+    expect(formatPresetExample('compact')).toBe('音楽 → おん | が | く');
+    expect(formatPresetExample('mora')).toBe('きゃー → き | ゃ | ー');
+    expect(splitJapaneseMora('おんがく', { singing: SINGING_PRESETS.compact })).toEqual(['おん', 'が', 'く']);
+  });
+
+  it('所有预设满足原文拼接、非空与字素边界校验（半角假名、组合浊点、中英日混合、表情、手工切点）', () => {
+    const samples = [
+      'ｷｮｳｶﾞｰ',
+      'か\u3099ーは\u309a',
+      '我爱你君の声 Beautiful Music',
+      '👨‍👩‍👧‍👦きょう🎵世界',
+      'tonight',
+    ];
+    for (const presetId of ['standard', 'compact', 'mora'] as const) {
+      const p = { ...prefs, groupKana: presetId !== 'mora', singing: SINGING_PRESETS[presetId] };
+      for (const sample of samples) {
+        const existing = sample === 'tonight' ? ['to', 'night'] : [];
+        const parts = singingSegments(sample, p, existing);
+        expect(validSegments(sample, parts), `${presetId}:${sample}`).toBe(true);
+        expect(parts.every((part) => part.length > 0)).toBe(true);
+        if (sample === 'tonight') expect(parts).toEqual(['to', 'night']);
+      }
+    }
+    // 组合浊点在无 singing 规则路径下也不拆分基字与组合音标
+    expect(splitJapaneseMora('か\u3099ー')).toEqual(['か\u3099', 'ー']);
   });
 });

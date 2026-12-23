@@ -75,7 +75,7 @@ import { WorkLayout } from './WorkLayout';
 
 import { BeatRecorder, type RecoveringState } from '../lyrics/beat-recorder';
 import { TapFeedback } from '../audio/tap-feedback';
-import { AnalysisRun, type Language } from '../phonetics/singing';
+import { AnalysisRun, type Language, type MorphemeBoundaryInfo } from '../phonetics/singing';
 
 const EMPTY_LYRIC_INDEX = indexLyrics([]);
 
@@ -599,6 +599,7 @@ export function Workspace(props: {
     return {
       spans: restored.map((r) => r.spans),
       morphemeSurfaces: restored.map((r) => r.morphemeSurfaces),
+      morphemes: restored.map((r) => r.morphemes),
     };
   };
 
@@ -671,6 +672,7 @@ export function Workspace(props: {
           : undefined;
         // When NAIST-jdic is installed, use morpheme boundaries so kana splitting never glues across words.
         let morphemesByLineId: Map<string, readonly string[]> | undefined;
+        let morphemeInfosByLineId: Map<string, readonly MorphemeBoundaryInfo[]> | undefined;
         const wantsMorphemes = run.lines.some((line, i) =>
           detectLineDictionaryNeeds(line.text, false, 'split', prefs, untimedMasked[i]!, dictionary, untimedAnalyses[i]).wantsJapaneseMorphemes,
         );
@@ -684,9 +686,12 @@ export function Workspace(props: {
           });
           const restored = restoreAnalyzedLines(run.lines, untimedAnalyses, analyzed);
           morphemesByLineId = new Map();
+          morphemeInfosByLineId = new Map();
           run.lines.forEach((line, i) => {
             const surfaces = restored.morphemeSurfaces[i];
             if (surfaces) morphemesByLineId!.set(line.id, surfaces);
+            const infos = restored.morphemes[i];
+            if (infos) morphemeInfosByLineId!.set(line.id, infos);
           });
         }
         const branchLines = session.state.lines;
@@ -698,6 +703,7 @@ export function Workspace(props: {
         for (const line of run.lines) {
           const lineIndex = lineIndexById.get(line.id) ?? 0;
           const morphemeSurfaces = morphemesByLineId?.get(line.id);
+          const morphemes = morphemeInfosByLineId?.get(line.id);
           const plan = planLinePhonetics({
             line,
             lineIndex,
@@ -709,6 +715,7 @@ export function Workspace(props: {
             userDictionary: dictionary,
             dictAvailability: { japanese: status.installed, english: !!dict },
             ...(morphemeSurfaces ? { morphemeSurfaces } : {}),
+            ...(morphemes ? { morphemes } : {}),
             ...(dict ? { englishDict: dict } : englishSplitter ? { englishSplitter } : {}),
             revision: session.latestRevision,
           });
@@ -896,6 +903,7 @@ export function Workspace(props: {
               dictAvailability: { japanese: status.installed, english: !!englishDict },
               furiganaSpans: untimedRestored.spans[i] ?? [],
               ...(untimedRestored.morphemeSurfaces[i] ? { morphemeSurfaces: untimedRestored.morphemeSurfaces[i] } : {}),
+              ...(untimedRestored.morphemes[i] ? { morphemes: untimedRestored.morphemes[i] } : {}),
               ...(englishDict && kind === 'prepare' ? { englishDict } : englishSplitter ? { englishSplitter } : {}),
               overwriteConflicts,
               revision: session.latestRevision,

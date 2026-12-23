@@ -25,7 +25,11 @@ import {
   type LineLanguageAnalysis,
   type MaskedRange,
 } from './language';
-import { singingSegments, validSegments } from './singing';
+import {
+  singingSegments,
+  validSegments,
+  type MorphemeBoundaryInfo,
+} from './singing';
 import type { TimingPreferences } from './timing-preferences';
 import type { UserDictionaryEntry } from './user-dictionary';
 
@@ -130,6 +134,7 @@ export interface PlanLineOptions {
   dictAvailability: DictionaryAvailability;
   furiganaSpans?: readonly FuriganaSpan[];
   morphemeSurfaces?: readonly string[];
+  morphemes?: readonly MorphemeBoundaryInfo[];
   englishSplitter?: (word: string, existingParts?: readonly string[]) => string[];
   englishDict?: CmuDict;
   overwriteConflicts?: boolean;
@@ -207,7 +212,7 @@ export function restoreMaskedAnalysis(
   maskedText: string,
   analysis: LineFuriganaAnalysis | undefined,
   maskedRanges: readonly MaskedRange[] = [],
-): { spans: FuriganaSpan[]; morphemeSurfaces?: string[] } {
+): { spans: FuriganaSpan[]; morphemeSurfaces?: string[]; morphemes?: MorphemeBoundaryInfo[] } {
   if (!analysis) return { spans: [] };
   let spans: FuriganaSpan[] = [];
   if (analysis.spans.map((s) => s.surface).join('') === maskedText) {
@@ -234,6 +239,7 @@ export function restoreMaskedAnalysis(
     });
   }
   let morphemeSurfaces: string[] | undefined;
+  let morphemes: MorphemeBoundaryInfo[] | undefined;
   if (analysis.morphemeSurfaces.join('') === maskedText) {
     let pos = 0;
     morphemeSurfaces = analysis.morphemeSurfaces.map((s) => {
@@ -241,8 +247,18 @@ export function restoreMaskedAnalysis(
       pos += s.length;
       return surface;
     });
+    if (analysis.morphemes && analysis.morphemes.length === morphemeSurfaces.length) {
+      morphemes = analysis.morphemes.map((m, idx) => ({
+        surface_form: morphemeSurfaces![idx]!,
+        ...(m.pos ? { pos: m.pos } : {}),
+      }));
+    }
   }
-  return { spans, ...(morphemeSurfaces ? { morphemeSurfaces } : {}) };
+  return {
+    spans,
+    ...(morphemeSurfaces ? { morphemeSurfaces } : {}),
+    ...(morphemes ? { morphemes } : {}),
+  };
 }
 
 /** 构造带原文 UTF-16 坐标的语言区间。 */
@@ -392,6 +408,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
     userDictionary,
     dictAvailability,
     morphemeSurfaces,
+    morphemes,
     englishSplitter: rawEnglishSplitter,
     englishDict,
     overwriteConflicts = false,
@@ -428,6 +445,13 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
   const allowedEnglishRanges = languageSpans
     .filter((s) => s.allowEnglishSplit)
     .map((s) => ({ start: s.start, end: s.end }));
+  // 语言切换边界不可跨越
+  const hardBoundaries = new Set<number>();
+  for (let i = 1; i < languageSpans.length; i++) {
+    if (languageSpans[i]!.language !== languageSpans[i - 1]!.language) {
+      hardBoundaries.add(languageSpans[i]!.start);
+    }
+  }
   const needs = detectLineDictionaryNeeds(
     line.text,
     snapshot.isTimed,
@@ -519,8 +543,10 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
 
     const nextSegments = singingSegments(line.text, prefs, existingTokenTexts, englishSplitter, {
       ...(morphemeSurfaces ? { morphemeSurfaces } : {}),
+      ...(morphemes ? { morphemes } : {}),
       preserveRanges,
       allowedEnglishRanges,
+      hardBoundaries,
     });
     const finalSegments = validSegments(line.text, nextSegments) ? nextSegments : existingTokenTexts.length ? existingTokenTexts : [line.text];
 
@@ -865,7 +891,9 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
     const computed = singingSegments(line.text, prefs, existingTokenTexts, englishSplitter, {
       preserveRanges,
       ...(morphemeSurfaces ? { morphemeSurfaces } : {}),
+      ...(morphemes ? { morphemes } : {}),
       allowedEnglishRanges,
+      hardBoundaries,
     });
     tokenTexts = validSegments(line.text, computed)
       ? computed

@@ -191,6 +191,7 @@ export function spanHasRubyBase(span: FuriganaSpan): boolean {
 export interface LineFuriganaAnalysis {
   spans: FuriganaSpan[];
   morphemeSurfaces: string[];
+  morphemes?: Array<{ surface_form: string; pos?: string }>;
 }
 
 export interface RawPartitionedTokenizationPart {
@@ -212,9 +213,11 @@ export function resolveLineFuriganaFromRaw(
 ): LineFuriganaAnalysis {
   const spans: FuriganaSpan[] = [];
   const morphemeSurfaces: string[] = [];
+  const resolvedMorphemes: Array<{ surface_form: string; pos?: string }> = [];
   for (const part of raw.parts) {
     if (part.userEntry) {
       morphemeSurfaces.push(part.text);
+      resolvedMorphemes.push({ surface_form: part.text });
       spans.push({
         surface: part.text,
         rubySegments: [...part.userEntry.segments],
@@ -225,12 +228,14 @@ export function resolveLineFuriganaFromRaw(
       const rawMorphemes = part.morphemes ?? [];
       if (rawMorphemes.map((m) => m.surface_form).join('') !== part.text) {
         morphemeSurfaces.push(part.text);
+        resolvedMorphemes.push({ surface_form: part.text });
         spans.push({ surface: part.text, isKanji: containsKanji(part.text), source: 'none' });
         continue;
       }
       const morphemes = resolveMorphemeReadings(rawMorphemes);
       for (const m of morphemes) {
         morphemeSurfaces.push(m.surface_form);
+        resolvedMorphemes.push({ surface_form: m.surface_form, ...(m.pos ? { pos: m.pos } : {}) });
         const altMoraCandidates =
           m.candidates && m.candidates.length > 1
             ? m.candidates.map((cand) => splitJapaneseMora(katakanaToHiragana(cand), { ...options, isKanjiBase: true }))
@@ -253,7 +258,7 @@ export function resolveLineFuriganaFromRaw(
       }
     }
   }
-  return { spans, morphemeSurfaces };
+  return { spans, morphemeSurfaces, morphemes: resolvedMorphemes };
 }
 
 export interface FuriganaOptions extends MoraSplitOptions {

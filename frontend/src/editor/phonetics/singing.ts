@@ -95,11 +95,64 @@ export function validSegments(text: string, parts: string[]) {
 const kana = /^[\p{Script=Hiragana}\p{Script=Katakana}ーｰ]/u;
 const latin = /^\p{Script=Latin}/u;
 
+export interface MorphemeBoundaryInfo {
+  surface_form: string;
+  pos?: string;
+}
+
 export interface SingingSplitOptions {
   morphemeSurfaces?: readonly string[];
+  /** 可选词素词性列表（用于区分可合拍的动词意志形边界与不可跨越的硬词界）。 */
+  morphemes?: readonly MorphemeBoundaryInfo[];
   preserveRanges?: ReadonlyArray<{ start: number; end: number }>;
   /** 仅在这些 UTF-16 区间内允许对拉丁词执行英文音节切分（缺省时允许全部拉丁词，兼容独立调用）。 */
   allowedEnglishRanges?: ReadonlyArray<{ start: number; end: number }>;
+  /** 不可跨越的硬边界 UTF-16 偏移（例如语言切换点）。 */
+  hardBoundaries?: ReadonlySet<number>;
+}
+
+const VOLITIONAL_STEM_TAIL_RE = /[\p{Script=Han}\p{Script=Hiragana}][おこそとのほもよろごぞどぼぽ]$/u;
+
+function isMergeableMorphemeBoundary(
+  prevSurface: string,
+  nextSurface: string,
+  prevPos?: string,
+  nextPos?: string,
+): boolean {
+  // 动词意志形：如 行こ + う、見よ + う、書こ + う、話そ + う、遊ぼ + う、食べよ + う
+  if (nextSurface !== 'う') return false;
+  if (prevPos && nextPos) {
+    return prevPos === '動詞' && nextPos === '助動詞' && VOLITIONAL_STEM_TAIL_RE.test(prevSurface);
+  }
+  // 无词性元数据时仅对「汉字词干 + オ段送假名 + 独立 う」放行，证据不足一律保留原词界
+  return /\p{Script=Han}/u.test(prevSurface) && VOLITIONAL_STEM_TAIL_RE.test(prevSurface);
+}
+
+function buildHardMorphemeEnds(
+  text: string,
+  surfaces?: readonly string[],
+  morphemes?: readonly MorphemeBoundaryInfo[],
+): Set<number> | undefined {
+  const list: readonly MorphemeBoundaryInfo[] | undefined =
+    morphemes && morphemes.map((m) => m.surface_form).join('') === text
+      ? morphemes
+      : surfaces && surfaces.join('') === text
+        ? surfaces.map((surface_form) => ({ surface_form }))
+        : undefined;
+  if (!list) return undefined;
+
+  const hard = new Set<number>();
+  let offset = 0;
+  for (let i = 0; i < list.length; i++) {
+    const cur = list[i]!;
+    offset += cur.surface_form.length;
+    const next = list[i + 1];
+    if (next && isMergeableMorphemeBoundary(cur.surface_form, next.surface_form, cur.pos, next.pos)) {
+      continue;
+    }
+    hard.add(offset);
+  }
+  return hard;
 }
 
 function endOffsets(parts: readonly string[]) {
@@ -138,8 +191,10 @@ export function singingSegments(
 ) {
   const chars = graphemes(text);
   const ends = endOffsets(existing);
-  const surfaces = options?.morphemeSurfaces;
-  const morphemeEnds = surfaces?.join('') === text ? endOffsets(surfaces) : undefined;
+  const morphemeEnds = buildHardMorphemeEnds(text, options?.morphemeSurfaces, options?.morphemes);
+  const hardBoundaries = options?.hardBoundaries;
+  const isHardCut = (offset: number) =>
+    !!morphemeEnds?.has(offset) || !!hardBoundaries?.has(offset);
   const offsets = [0];
   for (const ch of chars) offsets.push(offsets.at(-1)! + ch.length);
   const preserved = new Map<number, number>();
@@ -163,11 +218,16 @@ export function singingSegments(
     const ch = chars[i]!;
     let end = i + 1;
     if (kana.test(ch)) {
-      while (end < chars.length && !preserved.has(end) && !morphemeEnds?.has(offsets[end]!) && kana.test(chars[end]!)) end++;
+      while (end < chars.length && !preserved.has(end) && !isHardCut(offsets[end]!) && kana.test(chars[end]!)) end++;
       const run = chars.slice(i, end);
       parts.push(...(prefs.groupKana ? splitJapaneseMora(run.join(''), { singing: prefs.singing }) : run));
     } else if (latin.test(ch)) {
-      while (end < chars.length && !preserved.has(end) && (latin.test(chars[end]!) || (/[’'＇]/u.test(chars[end]!) && latin.test(chars[end + 1] ?? '')))) end++;
+      while (
+        end < chars.length &&
+        !preserved.has(end) &&
+        !hardBoundaries?.has(offsets[end]!) &&
+        (latin.test(chars[end]!) || (/[’'＇]/u.test(chars[end]!) && latin.test(chars[end + 1] ?? '')))
+      ) end++;
       const word = chars.slice(i, end).join('');
       const wordStart = offsets[i]!;
       const wordEnd = offsets[end]!;

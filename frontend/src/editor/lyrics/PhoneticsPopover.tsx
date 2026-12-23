@@ -10,6 +10,7 @@ import {
 } from '../phonetics/japanese-furigana';
 import {
   detectSingingPreset,
+  formatPresetExample,
   SINGING_PRESETS,
   type SingingPresetId,
   type SingingRules,
@@ -64,19 +65,19 @@ const PRESET_LIST: readonly PresetMeta[] = [
     label: '标准卡拉 OK',
     badge: '推荐',
     desc: '拗音、小假名与长音符合拍',
-    example: '見ている → 見 | て | い | る',
+    example: formatPresetExample('standard'),
   },
   {
     id: 'compact',
     label: '紧凑演唱拍',
     desc: '合并词内长音假名与拨音',
-    example: '音楽 → おん | が | く',
+    example: formatPresetExample('compact'),
   },
   {
     id: 'mora',
     label: '传统逐字',
     desc: '每个假名独立成拍',
-    example: 'きゃー → き | ゃ | ー',
+    example: formatPresetExample('mora'),
   },
 ];
 
@@ -376,6 +377,7 @@ export function PhoneticsPopover(props: {
       dictAvailability: { japanese: dictStatus.installed, english: englishReady },
       ...(restored?.spans.length ? { furiganaSpans: restored.spans } : {}),
       ...(restored?.morphemeSurfaces ? { morphemeSurfaces: restored.morphemeSurfaces } : {}),
+      ...(restored?.morphemes ? { morphemes: restored.morphemes } : {}),
       ...(englishDict ? { englishDict } : {}),
     });
   }, [

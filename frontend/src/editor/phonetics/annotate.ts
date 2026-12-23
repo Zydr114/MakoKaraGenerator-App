@@ -7,7 +7,7 @@ import { rubyOf } from '../model/ruby-segments';
 import { containsKanji } from '../model/token-semantics';
 import { containsSimplifiedChineseOnly } from './reading';
 import { singingSegments, validSegments, type AnalysisRun } from './singing';
-import { planLinePhonetics, type LinePhoneticsPlan, type RubyConflict } from './planner';
+import { planLinePhonetics, snapshotMatchesLine, type LinePhoneticsPlan, type RubyConflict } from './planner';
 import type { TimingPreferences } from './timing-preferences';
 import { DEFAULT_TIMING_PREFERENCES } from './timing-preferences';
 
@@ -161,6 +161,8 @@ export interface AnnotateOptions {
   timedSpans?: FuriganaSpan[][];
   /** 是否覆盖已有不同读音（默认 false：保留现有读音并在 conflicts 中列出差异）。 */
   overwriteConflicts?: boolean;
+  /** 仅允许覆盖明确确认的日语读音冲突集合（优先级高于 overwriteConflicts）。 */
+  confirmedRubyConflictKeys?: ReadonlySet<string>;
   /** 可选预计算的行级规划（将与当前快照核对后直接使用）。 */
   linePlans?: ReadonlyMap<string, LinePhoneticsPlan>;
 }
@@ -208,8 +210,26 @@ export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][]
   const { session, branch } = run;
   const prepare = options?.prepare;
   const overwriteConflicts = options?.overwriteConflicts ?? false;
+  const confirmedRubyConflictKeys = options?.confirmedRubyConflictKeys;
   const lineIndexById = new Map((session.state.lines ?? run.allLines).map((l, idx) => [l.id, idx]));
   const conflicts: RubyConflict[] = [];
+  const initialRevision = run.revision;
+  const liveBeforeWriteById = new Map(session.linesOf(branch).map((l) => [l.id, l]));
+
+  if (!run.current()) throw new Error('分析期间工程已变化，未写入。');
+
+  // 预先核对所有预计算方案的快照（含未计时行与已计时行），防止陈旧方案落盘
+  if (options?.linePlans) {
+    for (const line of run.allLines) {
+      const precomputed = options.linePlans.get(line.id);
+      if (precomputed) {
+        const liveLine = liveBeforeWriteById.get(line.id);
+        if (!snapshotMatchesLine(precomputed.snapshot, liveLine, initialRevision)) {
+          throw new Error('分析期间目标歌词或工程状态已变化，请重新分析。');
+        }
+      }
+    }
+  }
 
   const plans = run.lines.flatMap((line, i) => {
     const precomputed = options?.linePlans?.get(line.id);
@@ -230,6 +250,7 @@ export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][]
       ...(prepare?.morphemeSurfaces?.[i] ? { morphemeSurfaces: prepare.morphemeSurfaces[i] } : {}),
       ...(prepare?.english ? { englishSplitter: prepare.english } : {}),
       overwriteConflicts,
+      ...(confirmedRubyConflictKeys ? { confirmedRubyConflictKeys } : {}),
     });
     conflicts.push(...computed.conflicts);
     return computed.furiganaPlan ? [{ line, plan: computed.furiganaPlan }] : [];
@@ -251,6 +272,9 @@ export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][]
         const line = byId.get(original.id);
         if (!line || line.branchId !== branch || line.text !== original.text) continue;
         const precomputed = options?.linePlans?.get(original.id);
+        if (precomputed && !snapshotMatchesLine(precomputed.snapshot, line)) {
+          throw new Error('分析期间已计时歌词行已变化，请重新分析。');
+        }
         const lineIndex = lineIndexById.get(original.id) ?? i;
         const timedPlan = precomputed ?? planLinePhonetics({
           line,
@@ -262,6 +286,7 @@ export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][]
           dictAvailability: { japanese: true, english: !!prepare?.english },
           furiganaSpans: options.timedSpans[i] ?? [],
           overwriteConflicts,
+          ...(confirmedRubyConflictKeys ? { confirmedRubyConflictKeys } : {}),
         });
         conflicts.push(...timedPlan.conflicts);
         const edits: RubyEdit[] = timedPlan.timedRubyEdits.map((item) => ({

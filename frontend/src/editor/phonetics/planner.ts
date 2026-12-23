@@ -138,7 +138,120 @@ export interface PlanLineOptions {
   englishSplitter?: (word: string, existingParts?: readonly string[]) => string[];
   englishDict?: CmuDict;
   overwriteConflicts?: boolean;
+  /** 仅允许覆盖集合中明确确认的日语读音冲突（由 rubyConflictKey 生成）；优先级高于 overwriteConflicts，且绝不覆盖已计时注音。 */
+  confirmedRubyConflictKeys?: ReadonlySet<string>;
   revision?: Revision;
+}
+
+export interface ConflictOverwriteContext {
+  kind: 'prepare' | 'furigana';
+  scope: PhoneticsScope;
+  branchId: string;
+  branchLanguage: string;
+  revision: Revision;
+  targetLineIds: string[];
+  /** 首次执行（含已写入非冲突部分）后采集的有效行快照，对应 targetLineIds。 */
+  postPassSnapshots: LineSnapshot[];
+  /** 确认弹窗实际展示并待用户确认的可替换日语读音冲突集合（不含 timed-ruby）。 */
+  confirmedConflicts: RubyConflict[];
+  prefsFingerprint: string;
+  overridesByLineId: Record<string, readonly Language[]>;
+  userDictVersion: string;
+  dictAvailability: DictionaryAvailability;
+}
+
+export interface LiveConflictValidationState {
+  branchId: string;
+  branchLanguage: string;
+  latestRevision: Revision;
+  linesRevision: Revision | undefined;
+  lines: readonly EditorLine[];
+  prefsFingerprint: string;
+  overridesForLine: (branchId: string, lineId: string) => readonly Language[];
+  userDictVersion: string;
+  dictAvailability: DictionaryAvailability;
+}
+
+export interface ConflictValidationResult {
+  ok: boolean;
+  reason?: string;
+}
+
+export function rubyConflictKey(
+  conflict: Pick<RubyConflict, 'lineId' | 'start' | 'end' | 'surface' | 'existing' | 'proposed'>,
+): string {
+  return `${conflict.lineId}\0${conflict.start}\0${conflict.end}\0${conflict.surface}\0${conflict.existing.join('\u001f')}\0${conflict.proposed.join('\u001f')}`;
+}
+
+export function phoneticsPrefsFingerprint(prefs: TimingPreferences): string {
+  const s = prefs.singing;
+  return [
+    prefs.groupKana ? '1' : '0',
+    prefs.englishSyllables ? '1' : '0',
+    s.yoon ? '1' : '0',
+    s.small ? '1' : '0',
+    s.mark ? '1' : '0',
+    s.long ? '1' : '0',
+    s.repeat ? '1' : '0',
+    s.stop ? '1' : '0',
+    s.nasal ? '1' : '0',
+  ].join('');
+}
+
+export function validateConflictOverwriteContext(
+  ctx: ConflictOverwriteContext,
+  live: LiveConflictValidationState,
+): ConflictValidationResult {
+  if (live.branchId !== ctx.branchId) {
+    return { ok: false, reason: '当前歌词来源已切换，冲突确认已失效，请重新分析。' };
+  }
+  if (live.branchLanguage !== ctx.branchLanguage) {
+    return { ok: false, reason: '来源语言设置已变化，冲突确认已失效，请重新分析。' };
+  }
+  if (live.latestRevision !== ctx.revision || live.linesRevision !== ctx.revision) {
+    return { ok: false, reason: '歌词或工程内容已变化，冲突确认已失效，请重新分析。' };
+  }
+  if (live.prefsFingerprint !== ctx.prefsFingerprint) {
+    return { ok: false, reason: '切分与注音偏好已变化，冲突确认已失效，请重新分析。' };
+  }
+  if (live.userDictVersion !== ctx.userDictVersion) {
+    return { ok: false, reason: '用户自定义词典已变化，冲突确认已失效，请重新分析。' };
+  }
+  if (
+    live.dictAvailability.japanese !== ctx.dictAvailability.japanese ||
+    live.dictAvailability.english !== ctx.dictAvailability.english
+  ) {
+    return { ok: false, reason: '词典安装状态已变化，冲突确认已失效，请重新分析。' };
+  }
+  if (ctx.targetLineIds.length === 0 || ctx.confirmedConflicts.length === 0) {
+    return { ok: false, reason: '没有可替换的冲突项，请重新分析。' };
+  }
+  if (ctx.confirmedConflicts.some((c) => c.reason === 'timed-ruby')) {
+    return { ok: false, reason: '包含受保护的已计时注音冲突，已中止替换。' };
+  }
+  const targetSet = new Set(ctx.targetLineIds);
+  if (ctx.confirmedConflicts.some((c) => !targetSet.has(c.lineId))) {
+    return { ok: false, reason: '冲突项与目标歌词行不匹配，请重新分析。' };
+  }
+  if (ctx.postPassSnapshots.length !== ctx.targetLineIds.length) {
+    return { ok: false, reason: '目标行快照不完整，请重新分析。' };
+  }
+
+  const lineById = new Map(live.lines.map((l) => [l.id, l]));
+  for (const lineId of ctx.targetLineIds) {
+    const expectedOverrides = ctx.overridesByLineId[lineId] ?? [];
+    const currentOverrides = live.overridesForLine(ctx.branchId, lineId);
+    if (!sameStrings(expectedOverrides, currentOverrides)) {
+      return { ok: false, reason: '语言识别覆盖设置已变化，冲突确认已失效，请重新分析。' };
+    }
+  }
+  for (const snap of ctx.postPassSnapshots) {
+    const line = lineById.get(snap.lineId);
+    if (!snapshotMatchesLine(snap, line, live.latestRevision)) {
+      return { ok: false, reason: '目标歌词行、词元、已有读音或计时状态已变化，请重新分析。' };
+    }
+  }
+  return { ok: true };
 }
 
 interface ExistingTokenRuby {
@@ -412,8 +525,19 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
     englishSplitter: rawEnglishSplitter,
     englishDict,
     overwriteConflicts = false,
+    confirmedRubyConflictKeys,
     revision,
   } = options;
+
+  const canOverwriteRubyConflict = (
+    conflict: Pick<RubyConflict, 'lineId' | 'start' | 'end' | 'surface' | 'existing' | 'proposed' | 'reason'>,
+  ): boolean => {
+    if (conflict.reason === 'timed-ruby') return false;
+    if (confirmedRubyConflictKeys) {
+      return confirmedRubyConflictKeys.has(rubyConflictKey(conflict));
+    }
+    return overwriteConflicts;
+  };
 
   const englishResultsByWord = new Map<string, EnglishSplitResult>();
   const englishStats: EnglishWordStats = { splitWords: 0, preservedWords: 0, pendingWords: 0 };
@@ -678,7 +802,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
         continue;
       }
 
-      if (existing.segments.length > 0 && !overwriteConflicts) {
+      if (existing.segments.length > 0) {
         const conflict: RubyConflict = {
           lineId: line.id,
           lineIndex,
@@ -690,20 +814,22 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
           proposed,
           reason: 'different-ruby',
         };
-        conflicts.push(conflict);
-        tokens.push({
-          start: existing.start,
-          end: existing.end,
-          text: existing.text,
-          rubySegments: existing.segments,
-          existingRubySegments: existing.segments,
-          rubySource: 'existing',
-          protected: true,
-          boundaryChange: 'unchanged',
-          conflict,
-          skipReason: '已有不同读音，默认保留',
-        });
-        continue;
+        if (!canOverwriteRubyConflict(conflict)) {
+          conflicts.push(conflict);
+          tokens.push({
+            start: existing.start,
+            end: existing.end,
+            text: existing.text,
+            rubySegments: existing.segments,
+            existingRubySegments: existing.segments,
+            rubySource: 'existing',
+            protected: true,
+            boundaryChange: 'unchanged',
+            conflict,
+            skipReason: '已有不同读音，默认保留',
+          });
+          continue;
+        }
       }
 
       timedRubyEdits.push({ tokenId: existing.tokenId, segments: proposed });
@@ -792,7 +918,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
         conflicts.push(conflict);
         conflictByStart.set(exact.start, conflict);
         protectedExisting.set(exact.start, exact);
-      } else if (!overwriteConflicts) {
+      } else {
         const conflict: RubyConflict = {
           lineId: line.id,
           lineIndex,
@@ -804,32 +930,46 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
           proposed: range.span.rubySegments,
           reason: 'different-ruby',
         };
-        conflicts.push(conflict);
-        conflictByStart.set(exact.start, conflict);
-        protectedExisting.set(exact.start, exact);
-      } else {
-        acceptedSpans.set(range.start, { start: range.start, end: range.end, span: range.span });
+        if (!canOverwriteRubyConflict(conflict)) {
+          conflicts.push(conflict);
+          conflictByStart.set(exact.start, conflict);
+          protectedExisting.set(exact.start, exact);
+        } else {
+          acceptedSpans.set(range.start, { start: range.start, end: range.end, span: range.span });
+        }
       }
       continue;
     }
 
     // Partial overlap with existing rubied token(s): changing boundaries would detach existing ruby!
+    const rangeRuby = range.span.rubySegments;
     const hasTimedOverlap = overlappingRubied.some((ex) => ex.hasTimedRuby);
-    if (hasTimedOverlap || !overwriteConflicts) {
-      for (const ex of overlappingRubied) {
+    const overlapConflicts: RubyConflict[] = overlappingRubied.map((ex) => {
+      const aggregatedProposed: string[] = [];
+      for (const r of spanRanges) {
+        if (hasReading(r.span) && r.start < ex.end && r.end > ex.start) {
+          aggregatedProposed.push(...r.span.rubySegments);
+        }
+      }
+      return {
+        lineId: line.id,
+        lineIndex,
+        tokenId: ex.tokenId,
+        start: ex.start,
+        end: ex.end,
+        surface: ex.text,
+        existing: ex.segments,
+        proposed: aggregatedProposed.length > 0 ? aggregatedProposed : rangeRuby,
+        reason: ex.hasTimedRuby ? 'timed-ruby' : 'boundary-loss',
+      };
+    });
+    const allConfirmed = !hasTimedOverlap && overlapConflicts.every((c) => canOverwriteRubyConflict(c));
+    if (!allConfirmed) {
+      for (let oi = 0; oi < overlappingRubied.length; oi++) {
+        const ex = overlappingRubied[oi]!;
+        const conflict = overlapConflicts[oi]!;
         protectedExisting.set(ex.start, ex);
         if (!conflictByStart.has(ex.start)) {
-          const conflict: RubyConflict = {
-            lineId: line.id,
-            lineIndex,
-            tokenId: ex.tokenId,
-            start: ex.start,
-            end: ex.end,
-            surface: ex.text,
-            existing: ex.segments,
-            proposed: range.span.rubySegments,
-            reason: ex.hasTimedRuby ? 'timed-ruby' : 'boundary-loss',
-          };
           conflicts.push(conflict);
           conflictByStart.set(ex.start, conflict);
         }

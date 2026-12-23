@@ -10,6 +10,15 @@ import type { EditorLine } from '../model/lyrics';
 
 export type { Language } from './language';
 
+export interface AnalysisRunOptions {
+  /** 显式绑定目标行 ID 列表（用于冲突确认等已锁定目标的场景，忽略当前 selection）。 */
+  targetLineIds?: readonly string[];
+  /** 校验预期来源 ID；与当前 session.state.branchId 不一致时立即中止。 */
+  expectedBranchId?: string;
+  /** 校验预期工程修订号；与当前 session.latestRevision / state.linesRevision 不一致时立即中止。 */
+  expectedRevision?: Revision;
+}
+
 export class AnalysisRun {
   readonly branch: string;
   private rev: Revision;
@@ -18,16 +27,35 @@ export class AnalysisRun {
   readonly allLines: EditorLine[];
   readonly skipped: number;
 
-  constructor(readonly session: EditorSession, scope: 'line' | 'branch') {
+  constructor(readonly session: EditorSession, scope: 'line' | 'branch', options?: AnalysisRunOptions) {
     const state = session.state;
     this.branch = state.branchId;
     this.rev = session.latestRevision;
-    const selected = state.lines.filter(l => (scope === 'branch' || l.id === state.selection?.lineId) && l.text.trim());
+    if (options?.expectedBranchId && options.expectedBranchId !== state.branchId) {
+      throw new Error('目标来源已切换，请重新分析。');
+    }
+    if (
+      options?.expectedRevision !== undefined &&
+      (this.rev !== options.expectedRevision || state.linesRevision !== options.expectedRevision)
+    ) {
+      throw new Error('分析期间工程已变化，请重新分析。');
+    }
+    let selected: EditorLine[];
+    if (options?.targetLineIds) {
+      const targetSet = new Set(options.targetLineIds);
+      selected = state.lines.filter((l) => targetSet.has(l.id) && l.text.trim());
+    } else {
+      selected = state.lines.filter(l => (scope === 'branch' || l.id === state.selection?.lineId) && l.text.trim());
+    }
     this.allLines = selected;
     this.lines = [];
     this.timedLines = [];
     for (const line of selected) (lineHasChildTiming(line) ? this.timedLines : this.lines).push(line);
     this.skipped = this.timedLines.length;
+  }
+
+  get revision(): Revision {
+    return this.rev;
   }
 
   current() {

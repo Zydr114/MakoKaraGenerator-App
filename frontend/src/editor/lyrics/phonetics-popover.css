@@ -474,6 +474,65 @@
   border-color: color-mix(in srgb, var(--accent) 65%, var(--outline-variant));
 }
 
+.pp-chip.has-candidates {
+  cursor: pointer;
+}
+
+.pp-chip.has-candidates:hover {
+  background-image: var(--hover);
+}
+
+.pp-chip.is-ambiguous-reading {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--outline-variant));
+}
+
+.pp-chip.is-inspected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.pp-cand-dot {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--on-surface-variant);
+  opacity: 0.78;
+}
+
+.pp-cand-dot.is-confirm {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  color: var(--warn);
+  font-weight: 600;
+  opacity: 1;
+}
+
+.pp-preview-candidates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface-high);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--on-surface-variant);
+}
+
+.pp-cand-line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pp-cand-surface {
+  color: var(--on-surface);
+  font-weight: 600;
+}
+
 .pp-chip-ruby {
   display: inline-flex;
   align-items: center;

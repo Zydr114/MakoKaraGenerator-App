@@ -443,4 +443,109 @@ describe('共享切分与注音规划（planner.ts）', () => {
     expect(dupPlan.tokens[4]?.englishResult?.status).toBe('split');
     expect(dupPlan.stats.english).toEqual({ splitWords: 1, preservedWords: 0, pendingWords: 1 });
   });
+
+  it('日语候选读音从分词层完整传递到 PlannedToken 并随演唱预设同步分拍，仅将高歧义项列入 ambiguousReadings', () => {
+    const line = makeLine('cand1', ['愛の光が']);
+    const raw: RawLineFuriganaTokenization = {
+      parts: [
+        {
+          text: '愛の光が',
+          morphemes: [
+            { surface_form: '愛', reading: 'アイ', pos: '名詞' },
+            { surface_form: 'の', reading: 'ノ', pos: '助詞' },
+            {
+              surface_form: '光',
+              reading: 'ヒカリ',
+              pos: '名詞',
+              candidates: ['ヒカリ', 'コウ'],
+              candidateInfos: [
+                { reading: 'ヒカリ', source: 'reanalysis', note: '名词+助词重分析' },
+                { reading: 'コウ', source: 'whole-word-alt', surface: '光が', note: '原词典整词「光が」' },
+              ],
+            },
+            { surface_form: 'が', reading: 'ガ', pos: '助詞' },
+          ],
+        },
+      ],
+      readings: {},
+    };
+
+    // 标准模式下 こう 为 2 拍（こ・う），紧凑模式下 こう 为 1 拍（こう）
+    const stdAnalysis = resolveLineFuriganaFromRaw(raw, { singing: SINGING_PRESETS.standard });
+    const cmpAnalysis = resolveLineFuriganaFromRaw(raw, { singing: SINGING_PRESETS.compact });
+
+    const stdPlan = planLinePhonetics({
+      line,
+      lineIndex: 0,
+      action: 'prepare',
+      prefs: { ...basePrefs, singing: SINGING_PRESETS.standard },
+      overrides: [],
+      userDictionary: [],
+      dictAvailability: { japanese: true, english: false },
+      furiganaSpans: stdAnalysis.spans,
+      morphemeSurfaces: stdAnalysis.morphemeSurfaces,
+    });
+    const hikariStd = stdPlan.tokens.find((t) => t.text === '光');
+    expect(hikariStd?.readingCandidates).toEqual([
+      ['ひ', 'か', 'り'],
+      ['こ', 'う'],
+    ]);
+    expect(hikariStd?.readingCandidateDetails?.[1]).toMatchObject({
+      source: 'whole-word-alt',
+      surface: '光が',
+    });
+    // 明确重分析结果不机械标为待确认
+    expect(stdPlan.ambiguousReadings).toEqual([]);
+
+    const cmpPlan = planLinePhonetics({
+      line,
+      lineIndex: 0,
+      action: 'prepare',
+      prefs: { ...basePrefs, singing: SINGING_PRESETS.compact },
+      overrides: [],
+      userDictionary: [],
+      dictAvailability: { japanese: true, english: false },
+      furiganaSpans: cmpAnalysis.spans,
+      morphemeSurfaces: cmpAnalysis.morphemeSurfaces,
+    });
+    const hikariCmp = cmpPlan.tokens.find((t) => t.text === '光');
+    expect(hikariCmp?.readingCandidates).toEqual([
+      ['ひ', 'か', 'り'],
+      ['こう'],
+    ]);
+
+    // 真正存在歧义（needsConfirmation: true）时进入 ambiguousReadings 与 pendingConfirmations
+    const ambLine = makeLine('amb1', ['桜君が']);
+    const ambRaw: RawLineFuriganaTokenization = {
+      parts: [
+        {
+          text: '桜君が',
+          morphemes: [
+            { surface_form: '桜', reading: 'サクラ', pos: '名詞' },
+            { surface_form: '君', reading: 'クン', pos: '名詞' },
+            { surface_form: 'が', reading: 'ガ', pos: '助詞' },
+          ],
+        },
+      ],
+      readings: {},
+    };
+    const ambAnalysis = resolveLineFuriganaFromRaw(ambRaw, { singing: SINGING_PRESETS.standard });
+    const ambPlan = planLinePhonetics({
+      line: ambLine,
+      lineIndex: 0,
+      action: 'prepare',
+      prefs: basePrefs,
+      overrides: [],
+      userDictionary: [],
+      dictAvailability: { japanese: true, english: false },
+      furiganaSpans: ambAnalysis.spans,
+      morphemeSurfaces: ambAnalysis.morphemeSurfaces,
+    });
+    expect(ambPlan.ambiguousReadings).toHaveLength(1);
+    expect(ambPlan.ambiguousReadings[0]).toMatchObject({
+      surface: '君',
+      preferred: ['く', 'ん'],
+    });
+    expect(ambPlan.pendingConfirmations.some((msg) => msg.includes('待核对日语读音歧义'))).toBe(true);
+  });
 });

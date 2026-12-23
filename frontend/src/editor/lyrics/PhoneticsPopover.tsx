@@ -182,6 +182,7 @@ export function PhoneticsPopover(props: {
   const [scope, setScope] = useState<ActionScope>('branch');
   const [previewAction, setPreviewAction] = useState<PhoneticsAction>('prepare');
   const [expandedPreview, setExpandedPreview] = useState(false);
+  const [inspectedTokenKey, setInspectedTokenKey] = useState<string | null>(null);
 
   // Switch branch resets scope back to default ('branch').
   const prevBranchRef = useRef(state.branchId);
@@ -231,10 +232,11 @@ export function PhoneticsPopover(props: {
     return { line: makeFallbackLine(state.branchId), lineIndex: 0, isFallback: true };
   }, [effectiveScope, selectedLine, state.lines, state.branchId]);
 
-  // Reset expand state when target line changes
+  // Reset expand & inspected candidate state when target line changes
   useEffect(() => {
     setExpandedPreview(false);
-  }, [previewTarget.line.id, previewTarget.line.text]);
+    setInspectedTokenKey(null);
+  }, [previewTarget.line.id, previewTarget.line.text, previewAction]);
 
   const userDictionary = useMemo(
     () => (isOpen ? userDictionaryLoader() : []),
@@ -463,6 +465,15 @@ export function PhoneticsPopover(props: {
       ? previewPlan.tokens
       : previewPlan.tokens.slice(0, MAX_PREVIEW_CHIPS);
   const hiddenCount = Math.max(0, previewPlan.tokens.length - visibleTokens.length);
+  const inspectedToken = useMemo(() => {
+    if (!inspectedTokenKey) return undefined;
+    return previewPlan.tokens.find((t, idx) => `${t.start}-${t.end}-${idx}` === inspectedTokenKey);
+  }, [inspectedTokenKey, previewPlan.tokens]);
+  const primaryWarning =
+    missingDictLabel ??
+    previewPlan.skipReason ??
+    previewPlan.pendingConfirmations[0] ??
+    (previewLanguageAnalysis.hasAmbiguousHan ? '存在待确认汉字，暂不自动注音' : undefined);
 
   return (
     <DialogTrigger isOpen={isOpen} onOpenChange={setIsOpen}>
@@ -675,22 +686,22 @@ export function PhoneticsPopover(props: {
                       ? ` · 英文待确认 ${previewPlan.stats.english.pendingWords} 词`
                       : ''}
                     {previewPlan.conflicts.length > 0 ? ` · 冲突保留 ${previewPlan.conflicts.length} 处` : ''}
+                    {previewPlan.ambiguousReadings.length > 0
+                      ? ` · 待核对读音 ${previewPlan.ambiguousReadings.length} 处`
+                      : ''}
                   </span>
-                  {(missingDictLabel ||
-                    previewPlan.skipReason ||
-                    (previewLanguageAnalysis.hasAmbiguousHan ? '存在待确认汉字，暂不自动注音' : undefined)) && (
-                    <span className="pp-preview-warn">
-                      {missingDictLabel ??
-                        previewPlan.skipReason ??
-                        '存在待确认汉字，暂不自动注音'}
-                    </span>
+                  {primaryWarning && (
+                    <span className="pp-preview-warn">{primaryWarning}</span>
                   )}
                 </div>
 
                 <div className="pp-preview-chips" lang="ja">
                   {visibleTokens.map((tok, i) => {
+                    const tokKey = `${tok.start}-${tok.end}-${i}`;
                     const isWs = !tok.text.trim();
                     const hasRuby = !!tok.rubySegments?.length;
+                    const candDetails = tok.readingCandidateDetails;
+                    const hasAltReadings = !!candDetails && candDetails.length > 1;
                     const boundaryBadge =
                       previewAction === 'furigana' && tok.boundaryChange !== 'unchanged'
                         ? tok.boundaryChange === 'merged'
@@ -698,27 +709,36 @@ export function PhoneticsPopover(props: {
                           : '拆'
                         : undefined;
                     const engConflict = tok.englishResult?.conflict && tok.englishResult.proposedParts;
+                    const altSummary = hasAltReadings
+                      ? candDetails
+                          .slice(1)
+                          .map((c) => `${c.segments.join('・')}${c.surface ? `（${c.surface}）` : ''}`)
+                          .join(' / ')
+                      : undefined;
                     const chipTitle = tok.conflict
                       ? `冲突保留：现有「${tok.conflict.existing.join('・')}」/ 建议「${tok.conflict.proposed.join('・')}」`
                       : engConflict
                         ? `英文切点冲突：保留「${tok.englishResult!.parts.join(' / ')}」/ 建议「${tok.englishResult!.proposedParts!.join(' / ')}」`
-                        : boundaryBadge
-                          ? tok.boundaryChange === 'merged'
-                            ? '为挂载注音将合并词元边界'
-                            : '为挂载注音将拆分词元边界'
-                          : tok.skipReason;
-                    return (
-                      <span
-                        key={`${tok.start}-${tok.end}-${i}`}
-                        className={cls(
-                          'pp-chip',
-                          isWs && 'is-ws',
-                          hasRuby && 'has-ruby',
-                          (tok.conflict || engConflict) && 'is-conflict',
-                          boundaryBadge && 'has-boundary-change',
-                        )}
-                        title={chipTitle}
-                      >
+                        : hasAltReadings
+                          ? `${tok.confirmationReason ? `${tok.confirmationReason}｜` : ''}首选「${candDetails[0]!.segments.join('・')}」｜备选「${altSummary}」（点击查看候选）`
+                          : boundaryBadge
+                            ? tok.boundaryChange === 'merged'
+                              ? '为挂载注音将合并词元边界'
+                              : '为挂载注音将拆分词元边界'
+                            : tok.skipReason;
+                    const isInspected = inspectedTokenKey === tokKey;
+                    const chipClass = cls(
+                      'pp-chip',
+                      isWs && 'is-ws',
+                      hasRuby && 'has-ruby',
+                      (tok.conflict || engConflict) && 'is-conflict',
+                      tok.needsConfirmation && 'is-ambiguous-reading',
+                      hasAltReadings && 'has-candidates',
+                      isInspected && 'is-inspected',
+                      boundaryBadge && 'has-boundary-change',
+                    );
+                    const chipContent = (
+                      <>
                         {hasRuby && (
                           <span className="pp-chip-ruby" aria-label={`注音 ${tok.rubySegments!.join(' ')}`}>
                             {tok.rubySegments!.map((beat, bi) => (
@@ -731,7 +751,31 @@ export function PhoneticsPopover(props: {
                         <span className="pp-chip-base">
                           {isWs ? '␣' : tok.text}
                           {boundaryBadge && <span className="pp-boundary-badge">{boundaryBadge}</span>}
+                          {hasAltReadings && (
+                            <span
+                              className={cls('pp-cand-dot', tok.needsConfirmation && 'is-confirm')}
+                              aria-hidden
+                            >
+                              {tok.needsConfirmation ? '?' : '·'}
+                            </span>
+                          )}
                         </span>
+                      </>
+                    );
+                    return hasAltReadings ? (
+                      <button
+                        key={tokKey}
+                        type="button"
+                        className={chipClass}
+                        title={chipTitle}
+                        aria-pressed={isInspected}
+                        onClick={() => setInspectedTokenKey((cur) => (cur === tokKey ? null : tokKey))}
+                      >
+                        {chipContent}
+                      </button>
+                    ) : (
+                      <span key={tokKey} className={chipClass} title={chipTitle}>
+                        {chipContent}
                       </span>
                     );
                   })}
@@ -755,6 +799,48 @@ export function PhoneticsPopover(props: {
                     </button>
                   )}
                 </div>
+
+                {(inspectedToken?.readingCandidateDetails?.length || previewPlan.ambiguousReadings.length > 0) && (
+                  <div className="pp-preview-candidates" aria-label="日语候选读音核对">
+                    {inspectedToken?.readingCandidateDetails && inspectedToken.readingCandidateDetails.length > 1 ? (
+                      <span className="pp-cand-line">
+                        <strong className="pp-cand-surface" lang="ja">
+                          {inspectedToken.text}
+                        </strong>
+                        <span>
+                          首选 {inspectedToken.readingCandidateDetails[0]!.segments.join('・')}
+                          {inspectedToken.readingCandidateDetails[0]!.note
+                            ? `（${inspectedToken.readingCandidateDetails[0]!.note}）`
+                            : ''}
+                          {' · 备选：'}
+                          {inspectedToken.readingCandidateDetails
+                            .slice(1)
+                            .map(
+                              (c) =>
+                                `${c.segments.join('・')}${c.surface ? `[${c.surface}]` : ''}${c.note ? `（${c.note}）` : ''}`,
+                            )
+                            .join(' / ')}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="pp-cand-line">
+                        <span>
+                          待核对读音：
+                          {previewPlan.ambiguousReadings
+                            .slice(0, 3)
+                            .map(
+                              (amb) =>
+                                `${amb.surface}（首选 ${amb.preferred.join('・')} / 备选 ${amb.candidates
+                                  .slice(1)
+                                  .map((c) => `${c.segments.join('・')}${c.surface ? `[${c.surface}]` : ''}`)
+                                  .join('・')}）`,
+                            )
+                            .join('；')}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                )}
               </section>
 
               {/* 底部执行区：范围与操作正交分层（共用范围默认整个来源 + 并列描边操作 + 填充主操作 + 低层级工具条） */}

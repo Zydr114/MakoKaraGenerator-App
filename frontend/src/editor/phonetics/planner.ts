@@ -9,6 +9,7 @@ import { containsKanji } from '../model/token-semantics';
 import {
   partitionByUserDictionary,
   spanHasRubyBase,
+  type FuriganaReadingCandidate,
   type FuriganaSpan,
   type LineFuriganaAnalysis,
   type LineFuriganaPlan,
@@ -80,6 +81,15 @@ export interface EnglishSplitConflict {
   reason: string;
 }
 
+export interface PlannedReadingAmbiguity {
+  start: number;
+  end: number;
+  surface: string;
+  preferred: string[];
+  candidates: FuriganaReadingCandidate[];
+  reason: string;
+}
+
 export interface PlannedToken {
   start: number;
   end: number;
@@ -92,6 +102,13 @@ export interface PlannedToken {
   conflict?: RubyConflict;
   skipReason?: string;
   englishResult?: EnglishSplitResult;
+  /** 词典/语境保留的候选读音拍列表（首选在前，供预览核对与第二部分 CTC 评分共用）。 */
+  readingCandidates?: string[][];
+  /** 结构化候选读音明细（含首选、备选、来源、说明及备选分词边界）。 */
+  readingCandidateDetails?: FuriganaReadingCandidate[];
+  /** 是否存在值得用户关注核对的读音歧义。 */
+  needsConfirmation?: boolean;
+  confirmationReason?: string;
 }
 
 export interface EnglishWordStats {
@@ -120,6 +137,8 @@ export interface LinePhoneticsPlan {
   conflicts: RubyConflict[];
   /** 英文已有人工切点与 CMUdict 建议切点的冲突列表（默认保留原切点，与日语读音冲突完全分离）。 */
   englishConflicts: EnglishSplitConflict[];
+  /** 存在实际歧义、建议用户核对的日语读音列表（不机械罗列全部多音字）。 */
+  ambiguousReadings: PlannedReadingAmbiguity[];
   pendingConfirmations: string[];
   stats: LinePlanStats;
   resplitSegments?: string[];
@@ -647,7 +666,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
   const pendingConfirmations: string[] = [];
   if (missingDictionaries.includes('japanese')) pendingConfirmations.push('缺少日语词典 NAIST-jdic，当前为估算预览');
   if (missingDictionaries.includes('english')) pendingConfirmations.push('缺少英文词典 CMUdict，英文暂保持整词');
-  if (languageAnalysis.hasAmbiguousHan) pendingConfirmations.push('存在待确认语言汉字，已跳过自动注音');
+  if (languageAnalysis.hasAmbiguousHan) pendingConfirmations.push('存在待确认汉字，已跳过自动注音');
 
   // Empty line
   if (!line.text.trim()) {
@@ -670,6 +689,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
       tokens,
       conflicts: [],
       englishConflicts: [],
+      ambiguousReadings: [],
       pendingConfirmations: [],
       stats: buildStats(tokens, [], existingTokenTexts),
       rubyByTokenIndex: new Map(),
@@ -702,6 +722,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
         tokens,
         conflicts: [],
         englishConflicts: [],
+        ambiguousReadings: [],
         pendingConfirmations: [],
         stats: buildStats(tokens, [], existingTokenTexts),
         rubyByTokenIndex: new Map(),
@@ -759,6 +780,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
       tokens,
       conflicts: [],
       englishConflicts,
+      ambiguousReadings: [],
       pendingConfirmations,
       stats,
       ...(resplitSegments ? { resplitSegments } : {}),
@@ -780,6 +802,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
   if (snapshot.isTimed) {
     const byStart = new Map(spanRanges.map((r) => [r.start, r]));
     const conflicts: RubyConflict[] = [];
+    const ambiguousReadings: PlannedReadingAmbiguity[] = [];
     const timedRubyEdits: Array<{ tokenId: string; segments: string[] }> = [];
     const tokens: PlannedToken[] = [];
 
@@ -787,13 +810,26 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
       let cursor = existing.start;
       const proposed: string[] = [];
       let proposedSource: PlannedToken['rubySource'] = 'none';
+      const matchedSpans: FuriganaSpan[] = [];
       while (cursor < existing.end) {
         const range = byStart.get(cursor);
         if (!range || range.end <= cursor || range.end > existing.end || !hasReading(range.span)) break;
         proposed.push(...range.span.rubySegments);
         proposedSource = range.span.source;
+        matchedSpans.push(range.span);
         cursor = range.end;
       }
+      const singleSpan = matchedSpans.length === 1 ? matchedSpans[0] : undefined;
+      const candProps = singleSpan?.readingCandidates?.length
+        ? {
+            readingCandidates: singleSpan.readingCandidates.map((c) => [...c]),
+            ...(singleSpan.readingCandidateDetails
+              ? { readingCandidateDetails: singleSpan.readingCandidateDetails.map((d) => ({ ...d, segments: [...d.segments] })) }
+              : {}),
+            ...(singleSpan.needsConfirmation ? { needsConfirmation: true } : {}),
+            ...(singleSpan.confirmationReason ? { confirmationReason: singleSpan.confirmationReason } : {}),
+          }
+        : {};
 
       const fullMatch = cursor === existing.end && proposed.length > 0;
       if (!fullMatch) {
@@ -884,6 +920,16 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
       }
 
       timedRubyEdits.push({ tokenId: existing.tokenId, segments: proposed });
+      if (singleSpan?.needsConfirmation && singleSpan.readingCandidateDetails && singleSpan.readingCandidateDetails.length > 1) {
+        ambiguousReadings.push({
+          start: existing.start,
+          end: existing.end,
+          surface: existing.text,
+          preferred: proposed,
+          candidates: singleSpan.readingCandidateDetails.map((d) => ({ ...d, segments: [...d.segments] })),
+          reason: singleSpan.confirmationReason ?? '存在备选读音',
+        });
+      }
       tokens.push({
         start: existing.start,
         end: existing.end,
@@ -893,11 +939,15 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
         rubySource: proposedSource,
         protected: true,
         boundaryChange: 'unchanged',
+        ...candProps,
       });
     }
 
     if (conflicts.length) {
       pendingConfirmations.push(`存在 ${conflicts.length} 处已有读音冲突（默认保留）`);
+    }
+    if (ambiguousReadings.length) {
+      pendingConfirmations.push(`存在 ${ambiguousReadings.length} 处待核对日语读音歧义`);
     }
     const stats = buildStats(tokens, conflicts, existingTokenTexts);
     return {
@@ -916,6 +966,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
       tokens,
       conflicts,
       englishConflicts: [],
+      ambiguousReadings,
       pendingConfirmations,
       stats,
       rubyByTokenIndex: new Map(),
@@ -1099,6 +1150,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
   // buildFuriganaRubyEdits can restore preserved rubies if the line is resplit!)
   const rubyByTokenIndex = new Map<number, string[]>();
   const tokens: PlannedToken[] = [];
+  const ambiguousReadings: PlannedReadingAmbiguity[] = [];
   let offset = 0;
   let hasNewOrChangedRuby = false;
 
@@ -1136,6 +1188,18 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
       if (!matchedExisting || !sameStrings(matchedExisting.segments, accepted.span.rubySegments)) {
         hasNewOrChangedRuby = true;
       }
+      const candDetails = accepted.span.readingCandidateDetails?.map((d) => ({ ...d, segments: [...d.segments] }));
+      const candSegments = accepted.span.readingCandidates?.map((c) => [...c]);
+      if (accepted.span.needsConfirmation && candDetails && candDetails.length > 1) {
+        ambiguousReadings.push({
+          start,
+          end,
+          surface: text,
+          preferred: [...accepted.span.rubySegments],
+          candidates: candDetails,
+          reason: accepted.span.confirmationReason ?? '存在备选读音',
+        });
+      }
       tokens.push({
         start,
         end,
@@ -1145,6 +1209,10 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
         rubySource: accepted.span.source,
         protected: false,
         boundaryChange,
+        ...(candSegments?.length ? { readingCandidates: candSegments } : {}),
+        ...(candDetails?.length ? { readingCandidateDetails: candDetails } : {}),
+        ...(accepted.span.needsConfirmation ? { needsConfirmation: true } : {}),
+        ...(accepted.span.confirmationReason ? { confirmationReason: accepted.span.confirmationReason } : {}),
       });
     } else {
       const engRes = lookupEnglishResultForToken(start, end);
@@ -1165,6 +1233,9 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
 
   if (conflicts.length) {
     pendingConfirmations.push(`存在 ${conflicts.length} 处已有读音冲突（默认保留）`);
+  }
+  if (ambiguousReadings.length) {
+    pendingConfirmations.push(`存在 ${ambiguousReadings.length} 处待核对日语读音歧义`);
   }
   if (englishStats.pendingWords > 0) {
     pendingConfirmations.push(`英文存在 ${englishStats.pendingWords} 处待确认切点（变体或已有切点冲突）`);
@@ -1190,6 +1261,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
     tokens,
     conflicts,
     englishConflicts,
+    ambiguousReadings,
     pendingConfirmations,
     stats,
     ...(resplitSegments ? { resplitSegments } : {}),

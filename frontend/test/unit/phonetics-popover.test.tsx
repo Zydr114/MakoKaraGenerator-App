@@ -468,4 +468,64 @@ describe('PhoneticsPopover 交互、范围默认、双层预览与乱序防抖',
     expect(renderCount).toBeLessThan(6);
     getStatusSpy.mockRestore();
   });
+
+  it('预览界面展示待核对日语读音歧义，并支持点击含候选读音的词元查看备选来源与切分信息', async () => {
+    const line = makeLine('cand-ui', '桜君が愛の光が');
+    const tokenizer: PreviewTokenizer = {
+      tokenizeLinesRaw: vi.fn(async () => [
+        {
+          parts: [
+            {
+              text: '桜君が愛の光が',
+              morphemes: [
+                { surface_form: '桜', reading: 'サクラ', pos: '名詞' },
+                { surface_form: '君', reading: 'クン', pos: '名詞' },
+                { surface_form: 'が', reading: 'ガ', pos: '助詞' },
+                { surface_form: '愛', reading: 'アイ', pos: '名詞' },
+                { surface_form: 'の', reading: 'ノ', pos: '助詞' },
+                {
+                  surface_form: '光',
+                  reading: 'ヒカリ',
+                  pos: '名詞',
+                  candidates: ['ヒカリ', 'コウ'],
+                  candidateInfos: [
+                    { reading: 'ヒカリ', source: 'reanalysis' as const, note: '名词+助词重分析' },
+                    { reading: 'コウ', source: 'whole-word-alt' as const, surface: '光が', note: '原词典整词「光が」' },
+                  ],
+                },
+                { surface_form: 'が', reading: 'ガ', pos: '助詞' },
+              ],
+            },
+          ],
+          readings: {},
+        },
+      ]),
+    };
+
+    const { container, render } = mountInteractive({
+      state: makeState([line]),
+      selectedLine: line,
+      previewTokenizer: tokenizer,
+    });
+    await render();
+    await click(container.querySelector('.lt-furigana-btn'));
+    await flushMicrotasks();
+
+    const dialog = getDialog();
+    // 1. 待核对读音摘要自动展示「君」的歧义（不把「光」误标为待核对）
+    expect(dialog.textContent).toContain('待核对读音 1 处');
+    expect(dialog.textContent).toContain('存在 1 处待核对日语读音歧义');
+    expect(dialog.querySelector('.pp-preview-candidates')?.textContent).toContain('君');
+
+    // 2. 点击「光」词元芯片，可轻量展开查看首选与备选来源（含原词典整词「光が」）
+    const hikariBtn = [...dialog.querySelectorAll<HTMLButtonElement>('button.pp-chip.has-candidates')].find((b) =>
+      b.textContent?.includes('光'),
+    );
+    expect(hikariBtn).toBeDefined();
+    await click(hikariBtn!);
+    const candBar = dialog.querySelector('.pp-preview-candidates');
+    expect(candBar?.textContent).toContain('ひ・か・り');
+    expect(candBar?.textContent).toContain('こ・う');
+    expect(candBar?.textContent).toContain('光が');
+  });
 });

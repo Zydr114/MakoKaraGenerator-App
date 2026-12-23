@@ -96,8 +96,17 @@ const STRONG_SPLIT_DELTA_THRESHOLD = -200;
 const ALT_SPLIT_DELTA_THRESHOLD = 1200;
 // 同边界格架备选读音的最大代价差与数量上限
 const LATTICE_ALT_MAX_COST_DELTA = 1800;
-const LATTICE_ALT_CONFIRM_DELTA = 450;
+const LATTICE_ALT_CONFIRM_DELTA = 350;
 const MAX_READING_CANDIDATES = 3;
+
+/** 判断 alt 是否仅在首音节发生了连浊（如 サクラ vs ザクラ、ヒカリ vs ビカリ），词首/非汉字后不将其作为独立备选。 */
+function isInitialRendakuOnlyVariant(primary: string, alt: string): boolean {
+  if (primary.length < 2 || primary.length !== alt.length) return false;
+  if (primary.slice(1) !== alt.slice(1)) return false;
+  const pNfd = primary[0]!.normalize('NFD');
+  const aNfd = alt[0]!.normalize('NFD');
+  return pNfd[0] === aNfd[0] && pNfd !== aNfd;
+}
 
 interface ParsedNodeFeature {
   surface: string;
@@ -169,12 +178,14 @@ function extractSameSpanLatticeCandidates(
   chosenNode: { length: number; shortest_cost: number },
   chosenReading: string,
   chosenPos: string | undefined,
+  allowRendakuVariant: boolean,
 ): { infos: ReadingCandidateInfo[]; closeAlternative: boolean } {
   const byReading = new Map<string, { delta: number; pos?: string }>();
   for (const n of nodesAtEnd) {
     if (n.type !== 'KNOWN' || n.length !== chosenNode.length) continue;
     const feat = parseKnownFeatures(tokenizer, n.name);
     if (!feat?.reading || feat.reading === chosenReading) continue;
+    if (!allowRendakuVariant && isInitialRendakuOnlyVariant(chosenReading, feat.reading)) continue;
     // 只收集词性相容（同词性或名词类）的候选读音，避免无关虚词噪声
     if (chosenPos && feat.pos && feat.pos !== chosenPos && feat.pos !== '名詞') continue;
     const delta = n.shortest_cost - chosenNode.shortest_cost;
@@ -447,6 +458,8 @@ export function tokenizeWithLatticeReanalysis(
         confirmationReason?: string;
       } = {};
       if (cur.node.type === 'KNOWN' && cur.reading && HAS_KANJI_RE.test(cur.surface_form)) {
+        const prevItem = items[i - 1];
+        const allowRendakuVariant = !!prevItem && HAS_KANJI_RE.test(prevItem.surface_form);
         const nodesAtEnd = lattice.nodes_end_at[cur.localEnd] ?? [];
         const { infos, closeAlternative } = extractSameSpanLatticeCandidates(
           tokenizer,
@@ -454,6 +467,7 @@ export function tokenizeWithLatticeReanalysis(
           cur.node,
           cur.reading,
           cur.pos,
+          allowRendakuVariant,
         );
         if (infos.length > 0) {
           const merged = mergeCandidateList(cur.reading, 'kuromoji', '词典首选', infos);

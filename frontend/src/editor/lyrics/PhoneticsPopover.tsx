@@ -406,7 +406,18 @@ export function PhoneticsPopover(props: {
         setRawTokenization(null);
         setPreviewLoading(false);
       });
-  }, [isOpen, dictStatus.installed, needsJapaneseTokenize, rawCacheKey, maskedPreviewText, userDictionary, previewTokenizer]);
+  }, [
+    isOpen,
+    dictStatus.installed,
+    dictRevision,
+    needsJapaneseTokenize,
+    rawCacheKey,
+    maskedPreviewText,
+    previewLanguageAnalysis.maskedRanges,
+    previewNextContext,
+    userDictionary,
+    previewTokenizer,
+  ]);
 
   // Synchronously resolve morae & build shared LinePhoneticsPlan whenever prefs / previewAction / cache updates
   const previewPlan = useMemo(() => {

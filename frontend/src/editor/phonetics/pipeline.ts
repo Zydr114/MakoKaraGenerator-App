@@ -84,6 +84,7 @@ export type PhoneticsPipelineOutcome =
       done: number;
       skippedTimed: number;
       ambiguousOnlyCount: number;
+      englishStats: { splitWords: number; preservedWords: number; pendingWords: number };
     }
   | {
       status: 'completed';
@@ -308,6 +309,7 @@ export async function executePhoneticsPipeline(
   // 2) 若仅为纯假名/英文切分（prepare），直接应用切分命令。
   if (!status.installed && !hasUserDictWork && kind === 'prepare') {
     const edits: ProjectEditCommand[] = [];
+    const englishStats = { splitWords: 0, preservedWords: 0, pendingWords: 0 };
     for (const line of run.lines) {
       const lineIndex = lineIndexById.get(line.id) ?? 0;
       const plan = planLinePhonetics({
@@ -325,6 +327,9 @@ export async function executePhoneticsPipeline(
         overwriteEnglishSplits: false,
         revision: run.revision,
       });
+      englishStats.splitWords += plan.stats.english.splitWords;
+      englishStats.preservedWords += plan.stats.english.preservedWords;
+      englishStats.pendingWords += plan.stats.english.pendingWords;
       if (plan.resplitSegments) {
         edits.push({
           type: 'lyrics.resplitLine',
@@ -335,7 +340,7 @@ export async function executePhoneticsPipeline(
       }
     }
     const done = await run.write(edits);
-    return { status: 'prepare-no-ja-dict', done, skippedTimed: run.skipped, ambiguousOnlyCount };
+    return { status: 'prepare-no-ja-dict', done, skippedTimed: run.skipped, ambiguousOnlyCount, englishStats };
   }
 
   let untimedRestored: ReturnType<typeof restoreAnalyzedLines>;

@@ -870,12 +870,17 @@ export function Workspace(props: {
         }
         if (outcome.status === 'prepare-no-ja-dict') {
           setUnannotatedSpots([]);
+          const { splitWords, preservedWords, pendingWords } = outcome.englishStats;
+          const engNote =
+            prefsRef.current.englishSyllables && (splitWords || preservedWords || pendingWords)
+              ? `（英文切分 ${splitWords}、保留 ${preservedWords}${pendingWords ? `、待确认 ${pendingWords}` : ''} 词）`
+              : '';
           toast(
             outcome.done > 0
-              ? `已切分 ${outcome.done} 行${outcome.skippedTimed > 0 ? `，跳过已计时 ${outcome.skippedTimed} 行` : ''}${outcome.ambiguousOnlyCount > 0 ? `（另有 ${outcome.ambiguousOnlyCount} 行待确认语言）` : ''}`
+              ? `已切分 ${outcome.done} 行${outcome.skippedTimed > 0 ? `，跳过已计时 ${outcome.skippedTimed} 行` : ''}${outcome.ambiguousOnlyCount > 0 ? `（另有 ${outcome.ambiguousOnlyCount} 行待确认语言）` : ''}${engNote}`
               : outcome.ambiguousOnlyCount > 0
-                ? `未改动（${outcome.ambiguousOnlyCount} 行待确认语言，请先确认语言覆盖）`
-                : '切分已是最新，无需改动',
+                ? `未改动（${outcome.ambiguousOnlyCount} 行待确认语言，请先确认语言覆盖）${engNote}`
+                : `切分已是最新，无需改动${engNote}`,
           );
           return;
         }

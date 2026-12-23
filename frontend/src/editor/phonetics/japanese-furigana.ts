@@ -15,12 +15,14 @@ import { containsKanji } from '../model/token-semantics';
 import { katakanaToHiragana, splitJapaneseMora, type MoraSplitOptions } from './mora-splitter';
 import { normalizeUserEntries, type UserDictionaryEntry } from './user-dictionary';
 import type {
+  DictCapabilities,
   FuriganaWorkerMorpheme,
   FuriganaWorkerRequest,
   FuriganaWorkerResponse,
   ReadingCandidateInfo,
   ReadingCandidateSource,
 } from './japanese-furigana.worker';
+export type { DictCapabilities } from './japanese-furigana.worker';
 export { extractNextJapaneseContext, type ReadingCandidateInfo, type ReadingCandidateSource } from './kuromoji-reanalysis';
 
 export interface FuriganaReadingCandidate {
@@ -249,6 +251,7 @@ export interface RawLineFuriganaTokenization {
   parts: RawPartitionedTokenizationPart[];
   readings: Readings;
   lookupStatic?: StaticKanjiReadingLookup;
+  capabilities?: DictCapabilities;
 }
 
 export function resolveLineFuriganaFromRaw(
@@ -705,6 +708,11 @@ export class JapaneseFuriganaService {
   private worker: Worker | undefined;
   private nextId = 1;
   private readonly pending = new Map<number, { resolve: (res: FuriganaWorkerResponse) => void; reject: (err: Error) => void }>();
+  private lastCapabilities: DictCapabilities | undefined;
+
+  getCapabilities(): DictCapabilities | undefined {
+    return this.lastCapabilities;
+  }
 
   private ensureWorker(): Worker {
     if (!this.worker) {
@@ -741,6 +749,7 @@ export class JapaneseFuriganaService {
   }
 
   async reset(): Promise<void> {
+    this.lastCapabilities = undefined;
     if (!this.worker) return;
     await this.request({ type: 'reset' });
   }
@@ -820,6 +829,7 @@ export class JapaneseFuriganaService {
     let morphemeList: FuriganaWorkerMorpheme[][] = [];
     let readings: Readings = {};
     let lookupStatic: StaticKanjiReadingLookup | undefined;
+    let capabilities: DictCapabilities | undefined = this.lastCapabilities;
     if (textsToTokenize.length > 0) {
       const hasAnyNextCtx = nextContexts.some(Boolean);
       const [res, kanjiReadings] = await Promise.all([
@@ -832,6 +842,10 @@ export class JapaneseFuriganaService {
       ]);
       morphemeList = res.tokensList ?? [];
       readings = res.readings ?? {};
+      if (res.capabilities) {
+        capabilities = res.capabilities;
+        this.lastCapabilities = res.capabilities;
+      }
       lookupStatic = kanjiReadings.lookupStaticKanjiReadings;
     }
 
@@ -847,6 +861,7 @@ export class JapaneseFuriganaService {
       }),
       readings,
       ...(lookupStatic ? { lookupStatic } : {}),
+      ...(capabilities ? { capabilities } : {}),
     }));
   }
 

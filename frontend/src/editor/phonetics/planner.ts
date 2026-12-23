@@ -153,6 +153,59 @@ export interface LineDictionaryNeeds {
   needsJapanese: boolean;
   needsEnglish: boolean;
   wantsJapaneseMorphemes: boolean;
+  /** 用户自定义词典即可独立产生有效注音（即使未安装 NAIST-jdic）。 */
+  hasUserDictionaryRuby?: boolean;
+}
+
+export interface LineProtectedRanges {
+  /** 禁止触发英文音节切分或重切拆散的区间（已有注音的词元，或已计时整行）。 */
+  splitProtectedRanges: Array<{ start: number; end: number }>;
+  /** 已计时注音区间（绝对不可覆盖，无需为此请求日语词典）。 */
+  timedRubyProtectedRanges: Array<{ start: number; end: number }>;
+}
+
+/** 提取单行中受保护的 UTF-16 坐标区间，供语言识别、词典需求判断与预览/执行共用。 */
+export function extractLineProtectedRanges(line: EditorLine): LineProtectedRanges {
+  const isTimed = lineHasChildTiming(line);
+  const splitProtectedRanges: Array<{ start: number; end: number }> = [];
+  const timedRubyProtectedRanges: Array<{ start: number; end: number }> = [];
+  if (isTimed && line.text.length > 0) {
+    splitProtectedRanges.push({ start: 0, end: line.text.length });
+  }
+  let offset = 0;
+  for (const token of line.tokens) {
+    const start = offset;
+    const end = offset + token.text.length;
+    offset = end;
+    const ruby = rubyOf(line, token.id);
+    if (!ruby) continue;
+    const hasSegments = ruby.segments.length > 0;
+    const hasTimedRuby = ruby.segments.some((s) => s.time.startUs !== undefined || s.time.endUs !== undefined);
+    if (!isTimed && (token.text.length > 1 || hasSegments)) {
+      splitProtectedRanges.push({ start, end });
+    }
+    if (hasTimedRuby) {
+      timedRubyProtectedRanges.push({ start, end });
+    }
+  }
+  return { splitProtectedRanges, timedRubyProtectedRanges };
+}
+
+function isRangeFullyCovered(
+  range: { start: number; end: number },
+  covers: ReadonlyArray<{ start: number; end: number }>,
+): boolean {
+  if (range.end <= range.start || covers.length === 0) return false;
+  let cursor = range.start;
+  const sorted = [...covers]
+    .filter((c) => c.start < range.end && c.end > range.start)
+    .sort((a, b) => a.start - b.start);
+  for (const c of sorted) {
+    if (c.start > cursor) return false;
+    cursor = Math.max(cursor, c.end);
+    if (cursor >= range.end) return true;
+  }
+  return cursor >= range.end;
 }
 
 export interface PlanLineOptions {
@@ -436,16 +489,50 @@ export function detectLineDictionaryNeeds(
   maskedText: string,
   userDictionary: readonly UserDictionaryEntry[],
   languageAnalysis?: LineLanguageAnalysis,
+  protectedRanges?: LineProtectedRanges,
 ): LineDictionaryNeeds {
+  const timedRubyCovers = protectedRanges?.timedRubyProtectedRanges ?? [];
+  const splitCovers = protectedRanges?.splitProtectedRanges ?? [];
   const hasKana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text);
   const hasEligibleEnglish = languageAnalysis ? languageAnalysis.hasEligibleEnglish : /\p{Script=Latin}{2,}/u.test(text);
-  const hasEligibleJapanese = languageAnalysis
-    ? languageAnalysis.hasEligibleJapanese
-    : /\p{Script=Han}/u.test(maskedText) || userDictionary.some((entry) => text.includes(entry.surface));
-  const needsEnglish = (action === 'split' || action === 'prepare') && !isTimed && prefs.englishSyllables && hasEligibleEnglish;
-  const needsJapanese = (action === 'furigana' || action === 'prepare') && hasEligibleJapanese;
-  const wantsJapaneseMorphemes = (action === 'split' || action === 'prepare') && !isTimed && hasKana;
-  return { needsJapanese, needsEnglish, wantsJapaneseMorphemes };
+
+  let hasUncoveredJapaneseKanji: boolean;
+  let hasUserDictionaryRuby = false;
+  if (languageAnalysis) {
+    hasUncoveredJapaneseKanji = false;
+    for (const seg of languageAnalysis.segments) {
+      if (!seg.allowJapaneseRuby) continue;
+      if (isRangeFullyCovered(seg, timedRubyCovers)) continue;
+      if (seg.isUserDictionary) {
+        hasUserDictionaryRuby = true;
+        continue;
+      }
+      if (/[\p{Script=Han}々〆]/u.test(seg.text)) {
+        hasUncoveredJapaneseKanji = true;
+      }
+    }
+  } else {
+    const parts = partitionByUserDictionary(maskedText, userDictionary);
+    hasUserDictionaryRuby = parts.some((p) => !!p.userEntry);
+    hasUncoveredJapaneseKanji = parts.some((p) => !p.userEntry && /\p{Script=Han}/u.test(p.text));
+  }
+
+  const hasUnprotectedKana =
+    hasKana &&
+    (splitCovers.length === 0 ||
+      !isRangeFullyCovered({ start: 0, end: text.length }, splitCovers));
+
+  const needsEnglish =
+    (action === 'split' || action === 'prepare') && !isTimed && prefs.englishSyllables && hasEligibleEnglish;
+  const needsJapanese = (action === 'furigana' || action === 'prepare') && hasUncoveredJapaneseKanji;
+  const wantsJapaneseMorphemes = (action === 'split' || action === 'prepare') && !isTimed && hasUnprotectedKana;
+  const hasUserDictRuby = (action === 'furigana' || action === 'prepare') && hasUserDictionaryRuby;
+  return {
+    needsJapanese,
+    needsEnglish,
+    wantsJapaneseMorphemes,
+    ...(hasUserDictRuby ? { hasUserDictionaryRuby: true } : {}),
+  };
 }
 
 function hasReading(span: FuriganaSpan): span is FuriganaSpan & { rubySegments: string[] } {
@@ -625,11 +712,13 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
         : rawEnglishSplitter;
 
   const snapshot = captureLineSnapshot(line, lineIndex, revision);
+  const protectedRanges = extractLineProtectedRanges(line);
   const languageAnalysis = analyzeLineLanguage(line.text, {
     overrides,
     branchLanguage,
     ...(neighborTexts ? { neighborTexts } : {}),
     userDictionary,
+    protectedRanges: protectedRanges.splitProtectedRanges,
   });
   const languageSpans = languageAnalysis.segments;
   const maskedText = languageAnalysis.maskedText;
@@ -651,6 +740,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
     maskedText,
     userDictionary,
     languageAnalysis,
+    protectedRanges,
   );
 
   const missingDictionaries: DictionaryKind[] = [];

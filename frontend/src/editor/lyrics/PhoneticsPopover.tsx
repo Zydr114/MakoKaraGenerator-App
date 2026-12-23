@@ -23,6 +23,7 @@ import {
 } from '../phonetics/language';
 import {
   detectLineDictionaryNeeds,
+  extractLineProtectedRanges,
   planLinePhonetics,
   restoreMaskedAnalysis,
   userDictionaryVersion,
@@ -267,6 +268,11 @@ export function PhoneticsPopover(props: {
     return undefined;
   }, [previewTarget.isFallback, previewTarget.lineIndex, state.lines]);
 
+  const previewProtectedRanges = useMemo(
+    () => extractLineProtectedRanges(previewTarget.line),
+    [previewTarget.line],
+  );
+
   const previewLanguageAnalysis = useMemo(
     () =>
       analyzeLineLanguage(previewTarget.line.text, {
@@ -274,8 +280,16 @@ export function PhoneticsPopover(props: {
         branchLanguage: branchContext,
         neighborTexts: previewNeighborTexts,
         userDictionary,
+        protectedRanges: previewProtectedRanges.splitProtectedRanges,
       }),
-    [previewTarget.line.text, effectiveOverrides, branchContext, previewNeighborTexts, userDictionary],
+    [
+      previewTarget.line.text,
+      effectiveOverrides,
+      branchContext,
+      previewNeighborTexts,
+      userDictionary,
+      previewProtectedRanges.splitProtectedRanges,
+    ],
   );
 
   const maskedPreviewText = previewLanguageAnalysis.maskedText;
@@ -326,9 +340,27 @@ export function PhoneticsPopover(props: {
   const rawCacheKey = `${state.branchId}\0${maskedPreviewText}\0${maskedRangesKey}\0${previewNextContext ?? ''}\0${userDictVer}\0${dictStatus.installed ? '1' : '0'}\0${dictRevision}`;
   const needsJapaneseTokenize = useMemo(() => {
     if (!isOpen || !dictStatus.installed || !previewTarget.line.text.trim()) return false;
-    const hasKana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(previewTarget.line.text);
-    return previewLanguageAnalysis.hasEligibleJapanese || hasKana;
-  }, [isOpen, dictStatus.installed, previewTarget.line.text, previewLanguageAnalysis.hasEligibleJapanese]);
+    const needs = detectLineDictionaryNeeds(
+      previewTarget.line.text,
+      false,
+      'prepare',
+      prefs,
+      maskedPreviewText,
+      userDictionary,
+      previewLanguageAnalysis,
+      previewProtectedRanges,
+    );
+    return needs.needsJapanese || needs.wantsJapaneseMorphemes;
+  }, [
+    isOpen,
+    dictStatus.installed,
+    previewTarget.line.text,
+    prefs,
+    maskedPreviewText,
+    userDictionary,
+    previewLanguageAnalysis,
+    previewProtectedRanges,
+  ]);
 
   useEffect(() => {
     // Invalidate previous in-flight requests on close, branch switch, dict uninstall, or input change.
@@ -435,30 +467,11 @@ export function PhoneticsPopover(props: {
     : `预览第 ${previewTarget.lineIndex + 1} 行 · 执行范围为${scopeDesc}`;
 
   const missingDictLabel = useMemo(() => {
-    const needs = detectLineDictionaryNeeds(
-      previewTarget.line.text,
-      previewPlan.snapshot.isTimed,
-      previewAction,
-      prefs,
-      maskedPreviewText,
-      userDictionary,
-      previewLanguageAnalysis,
-    );
     const missing: string[] = [];
-    if (needs.needsJapanese && !dictStatus.installed) missing.push('日语词典 NAIST-jdic');
-    if (needs.needsEnglish && !englishReady) missing.push('英文词典 CMUdict');
+    if (previewPlan.missingDictionaries.includes('japanese')) missing.push('日语词典 NAIST-jdic');
+    if (previewPlan.missingDictionaries.includes('english')) missing.push('英文词典 CMUdict');
     return missing.length ? `缺少${missing.join('、')}` : undefined;
-  }, [
-    previewTarget.line.text,
-    previewPlan.snapshot.isTimed,
-    previewAction,
-    prefs,
-    maskedPreviewText,
-    userDictionary,
-    previewLanguageAnalysis,
-    dictStatus.installed,
-    englishReady,
-  ]);
+  }, [previewPlan.missingDictionaries]);
 
   const visibleTokens =
     expandedPreview || previewPlan.tokens.length <= MAX_PREVIEW_CHIPS

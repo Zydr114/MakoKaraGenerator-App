@@ -528,4 +528,38 @@ describe('PhoneticsPopover 交互、范围默认、双层预览与乱序防抖',
     expect(candBar?.textContent).toContain('こ・う');
     expect(candBar?.textContent).toContain('光が');
   });
+
+  it('受保护区间预览一致性：已挂载人工注音的 music 在开启英文音节切分且未装 CMUdict 时不提示缺少英文词典', async () => {
+    const protectedMusic: EditorLine = {
+      id: 'pm-ui',
+      branchId: 'main',
+      text: 'music',
+      tokens: [{ id: 'pm-t0', lineId: 'pm-ui', text: 'music' }],
+      ruby: [
+        {
+          id: 'r-pm-t0',
+          baseTokenId: 'pm-t0',
+          text: 'みゅーじっく',
+          relativeScale: 0.5,
+          gapPx: 0,
+          alignment: 'center',
+          segments: [{ id: 's0', text: 'みゅーじっく', time: {}, timingStatus: 'missing' }],
+        },
+      ],
+    };
+
+    const { container, render } = mountInteractive({
+      state: makeState([protectedMusic], 'main', [{ id: 'main', name: '主歌词', language: 'en' }]),
+      selectedLine: protectedMusic,
+      dictStatus: { installed: false, backend: 'none' },
+      initialPrefs: { ...DEFAULT_TIMING_PREFERENCES, englishSyllables: true },
+    });
+    await render();
+    await click(container.querySelector('.lt-furigana-btn'));
+    await flushMicrotasks();
+
+    const dialog = getDialog();
+    expect(dialog.textContent).not.toContain('缺少英文词典 CMUdict');
+    expect(dialog.textContent).not.toContain('估算');
+  });
 });

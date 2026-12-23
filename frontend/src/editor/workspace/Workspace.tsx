@@ -52,6 +52,7 @@ import {
 } from '../phonetics/pipeline';
 import {
   detectLineDictionaryNeeds,
+  extractLineProtectedRanges,
   planLinePhonetics,
   restoreMaskedAnalysis,
   type ConflictOverwriteContext,
@@ -591,11 +592,13 @@ export function Workspace(props: {
       const context = session.state.branches?.find((b) => b.id === run.branch)?.language ?? '';
       return targetLines.map((line) => {
         const idx = indexById.get(line.id) ?? -1;
+        const protectedRanges = extractLineProtectedRanges(line);
         return analyzeLineLanguage(line.text, {
           overrides: overridesForLine(run.branch, line.id),
           branchLanguage: context,
           neighborTexts: neighborTextsForLine(branchLines, idx),
           userDictionary: dictionary,
+          protectedRanges: protectedRanges.splitProtectedRanges,
         });
       });
     },
@@ -658,10 +661,20 @@ export function Workspace(props: {
         }
         const dictionary = loadUserDictionary();
         const branchContext = session.state.branches?.find((b) => b.id === run.branch)?.language ?? '';
+        const untimedProtected = run.lines.map((line) => extractLineProtectedRanges(line));
         const untimedAnalyses = analyzeLinesLanguageForRun(run, run.lines, dictionary);
         const untimedMasked = untimedAnalyses.map((a) => a.maskedText);
         const needEng = run.lines.some((line, i) =>
-          detectLineDictionaryNeeds(line.text, false, 'split', prefs, untimedMasked[i]!, dictionary, untimedAnalyses[i]).needsEnglish,
+          detectLineDictionaryNeeds(
+            line.text,
+            false,
+            'split',
+            prefs,
+            untimedMasked[i]!,
+            dictionary,
+            untimedAnalyses[i],
+            untimedProtected[i],
+          ).needsEnglish,
         );
         const dict = needEng ? await getEnglish() : undefined;
         setEnglishDictReady(!!dict || (await getEnglish().then((d) => !!d).catch(() => false)));
@@ -688,7 +701,16 @@ export function Workspace(props: {
         let morphemesByLineId: Map<string, readonly string[]> | undefined;
         let morphemeInfosByLineId: Map<string, readonly MorphemeBoundaryInfo[]> | undefined;
         const wantsMorphemes = run.lines.some((line, i) =>
-          detectLineDictionaryNeeds(line.text, false, 'split', prefs, untimedMasked[i]!, dictionary, untimedAnalyses[i]).wantsJapaneseMorphemes,
+          detectLineDictionaryNeeds(
+            line.text,
+            false,
+            'split',
+            prefs,
+            untimedMasked[i]!,
+            dictionary,
+            untimedAnalyses[i],
+            untimedProtected[i],
+          ).wantsJapaneseMorphemes,
         );
         const status = await defaultJapaneseDictStore.getStatus();
         setDictStatus(status);

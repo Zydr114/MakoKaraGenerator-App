@@ -615,4 +615,45 @@ describe('冲突确认目标绑定与快照校验（P1）', () => {
       ['ight', undefined],
     ]);
   });
+
+  it('受保护区间与用户词典全覆盖在真实执行管线中不触发多余词典下载提示', async () => {
+    const enPrefs: TimingPreferences = { ...DEFAULT_TIMING_PREFERENCES, englishSyllables: true };
+
+    // 1. 已挂人工注音的 music（未装 CMUdict）：不应返回 missing-dicts
+    const musicLine = makeLine('m1', ['music'], {
+      ruby: [{ tokenIndex: 0, segments: ['みゅ', 'ー', 'じ', 'っ', 'く'] }],
+    });
+    const session1 = new FakeEditorSession({ main: { language: 'en', lines: [musicLine] } }, 'main', { lineId: 'm1' });
+    const res1 = await executePhoneticsPipeline('prepare', 'line', {
+      session: session1 as unknown as EditorSession,
+      getPrefs: () => enPrefs,
+      getLanguages: () => ({}),
+      loadUserDictionary: () => [],
+      getJapaneseDictStatus: async () => ({ installed: false, backend: 'none' }),
+      getEnglishDict: async () => undefined,
+      furiganaService: makeFakeFuriganaService({}),
+    });
+    expect(res1.status).toBe('prepare-no-ja-dict');
+    expect(session1.appliedBatches).toHaveLength(0);
+
+    // 2. 用户词典已完全覆盖的「本気で」（未装 NAIST-jdic）：无需下载词典即可完成注音落盘
+    const userLine = makeLine('u1', ['本', '気', 'で']);
+    const session2 = new FakeEditorSession({ main: { language: 'ja', lines: [userLine] } }, 'main', { lineId: 'u1' });
+    const furiganaSpy = vi.fn(async () => []);
+    const res2 = await executePhoneticsPipeline('furigana', 'line', {
+      session: session2 as unknown as EditorSession,
+      getPrefs: () => DEFAULT_TIMING_PREFERENCES,
+      getLanguages: () => ({}),
+      loadUserDictionary: () => [{ surface: '本気', segments: ['ま', 'じ'] }],
+      getJapaneseDictStatus: async () => ({ installed: false, backend: 'none' }),
+      getEnglishDict: async () => undefined,
+      furiganaService: { analyzeLinesDetailed: furiganaSpy },
+    });
+    expect(res2.status).toBe('completed');
+    expect(furiganaSpy).not.toHaveBeenCalled();
+    expect(rubySummary(session2.linesOf('main')[0]!)).toEqual([
+      ['本気', 'ま・じ'],
+      ['で', undefined],
+    ]);
+  });
 });

@@ -36,6 +36,8 @@ export interface LanguageSegment {
   allowJapaneseRuby: boolean;
   allowEnglishSplit: boolean;
   isUserDictionary?: boolean;
+  /** 该片段位于受保护区间（如已有注音或已计时词元），不可触发重切或不必要的词典需求。 */
+  protected?: boolean;
   skipReason?: string;
 }
 
@@ -623,6 +625,9 @@ export function analyzeLineLanguage(text: string, options: AnalyzeLineLanguageOp
   const override = resolveLanguageOverride(options.overrides);
   const branchLang = normalizeLanguageTag(options.branchLanguage);
   const userDict = options.userDictionary ?? [];
+  const protectedRanges = options.protectedRanges ?? [];
+  const overlapsProtected = (start: number, end: number) =>
+    protectedRanges.some((r) => r.start < end && r.end > start);
   const rawChunks = tokenizeIntoRawChunks(text, userDict);
 
   // Compute line-level signals from raw chunks
@@ -688,15 +693,16 @@ export function analyzeLineLanguage(text: string, options: AnalyzeLineLanguageOp
 
     if (chunk.kind === 'latin') {
       const res = classifyLatinWord(chunk.text, lineHasMultipleEnglishCues, override.effective, branchLang);
+      const isProtected = overlapsProtected(chunk.start, chunk.end);
       segments.push({
         start: chunk.start,
         end: chunk.end,
         text: chunk.text,
         language: res.language,
-        reason: res.reason,
+        reason: isProtected ? `${res.reason}（已保护）` : res.reason,
         allowJapaneseRuby: false,
-        allowEnglishSplit: res.allowEnglishSplit,
-        ...(res.skipReason ? { skipReason: res.skipReason } : {}),
+        allowEnglishSplit: isProtected ? false : res.allowEnglishSplit,
+        ...(isProtected ? { protected: true, skipReason: '受保护区间，跳过英文音节切分' } : res.skipReason ? { skipReason: res.skipReason } : {}),
       });
       continue;
     }

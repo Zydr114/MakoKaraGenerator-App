@@ -548,4 +548,104 @@ describe('共享切分与注音规划（planner.ts）', () => {
     });
     expect(ambPlan.pendingConfirmations.some((msg) => msg.includes('待核对日语读音歧义'))).toBe(true);
   });
+
+  it('受保护区间与用户词典全覆盖不触发多余词典需求（CMUdict / NAIST-jdic），部分受保护时仍按未保护词正确要求词典', () => {
+    const enPrefs = { ...basePrefs, englishSyllables: true };
+
+    // 1. 已完整挂载人工注音的 music：开启英文音节切分、未装 CMUdict 时，不应提示缺少 CMUdict
+    const protectedMusic = makeLine('pm1', ['music'], {
+      ruby: [{ tokenIndex: 0, segments: ['みゅ', 'ー', 'じ', 'っ', 'く'] }],
+    });
+    for (const action of ['split', 'prepare'] as const) {
+      const plan = planLinePhonetics({
+        line: protectedMusic,
+        lineIndex: 0,
+        action,
+        prefs: enPrefs,
+        overrides: [],
+        userDictionary: [],
+        dictAvailability: { japanese: false, english: false },
+      });
+      expect(plan.missingDictionaries, action).toEqual([]);
+      expect(plan.languageAnalysis.hasEligibleEnglish, action).toBe(false);
+    }
+
+    // 2. 混合行：music 受保护，beautiful 未受保护 -> 仍需要 CMUdict
+    const partialProtected = makeLine('pm2', ['music', ' ', 'beautiful'], {
+      ruby: [{ tokenIndex: 0, segments: ['みゅ', 'ー', 'じ', 'っ', 'く'] }],
+    });
+    const partialPlan = planLinePhonetics({
+      line: partialProtected,
+      lineIndex: 0,
+      action: 'split',
+      prefs: enPrefs,
+      overrides: [],
+      userDictionary: [],
+      dictAvailability: { japanese: false, english: false },
+    });
+    expect(partialPlan.missingDictionaries).toEqual(['english']);
+    expect(partialPlan.languageAnalysis.segments.find((s) => s.text === 'music')?.allowEnglishSplit).toBe(false);
+    expect(partialPlan.languageAnalysis.segments.find((s) => s.text === 'beautiful')?.allowEnglishSplit).toBe(true);
+
+    // 3. 仅注音模式绝不要求英文词典
+    const furiganaEn = planLinePhonetics({
+      line: makeLine('en-only', ['Beautiful', ' ', 'Music']),
+      lineIndex: 0,
+      action: 'furigana',
+      prefs: enPrefs,
+      overrides: [],
+      userDictionary: [],
+      dictAvailability: { japanese: false, english: false },
+    });
+    expect(furiganaEn.missingDictionaries).toEqual([]);
+
+    // 4. 已计时行且所有汉字均已有计时注音 -> 无需日语或英文词典
+    const timedDone = makeLine('td1', ['今日', ' ', 'music'], {
+      timed: true,
+      ruby: [{ tokenIndex: 0, segments: ['きょ', 'う'], timed: true }],
+    });
+    const timedPlan = planLinePhonetics({
+      line: timedDone,
+      lineIndex: 0,
+      action: 'prepare',
+      prefs: enPrefs,
+      overrides: [],
+      userDictionary: [],
+      dictAvailability: { japanese: false, english: false },
+    });
+    expect(timedPlan.missingDictionaries).toEqual([]);
+
+    // 5. 用户词典已完全覆盖全部汉字（本気で + 本気=ま・じ）：未装 NAIST-jdic 也能直接完成注音，不要求下载日语词典
+    const userCoveredLine = makeLine('uc1', ['本', '気', 'で']);
+    const userDict = [{ surface: '本気', segments: ['ま', 'じ'] }];
+    const userCoveredPlan = planLinePhonetics({
+      line: userCoveredLine,
+      lineIndex: 0,
+      action: 'furigana',
+      prefs: basePrefs,
+      overrides: [],
+      branchLanguage: 'ja',
+      userDictionary: userDict,
+      dictAvailability: { japanese: false, english: false },
+    });
+    expect(userCoveredPlan.missingDictionaries).toEqual([]);
+    expect(userCoveredPlan.estimated).toBe(false);
+    expect(userCoveredPlan.tokens.map((t) => [t.text, t.rubySegments])).toEqual([
+      ['本気', ['ま', 'じ']],
+      ['で', undefined],
+    ]);
+
+    // 6. 用户词典仅覆盖部分汉字（本気の世界）：世界 仍需要 NAIST-jdic
+    const partialUserPlan = planLinePhonetics({
+      line: makeLine('uc2', ['本気の世界']),
+      lineIndex: 0,
+      action: 'furigana',
+      prefs: basePrefs,
+      overrides: [],
+      branchLanguage: 'ja',
+      userDictionary: userDict,
+      dictAvailability: { japanese: false, english: false },
+    });
+    expect(partialUserPlan.missingDictionaries).toEqual(['japanese']);
+  });
 });

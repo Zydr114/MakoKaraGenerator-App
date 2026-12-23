@@ -22,6 +22,7 @@ import {
 import {
   captureLineSnapshot,
   detectLineDictionaryNeeds,
+  extractLineProtectedRanges,
   phoneticsPrefsFingerprint,
   planLinePhonetics,
   restoreMaskedAnalysis,
@@ -33,6 +34,7 @@ import {
   type DictionaryAvailability,
   type DictionaryKind,
   type LinePhoneticsPlan,
+  type LineProtectedRanges,
   type PhoneticsScope,
 } from './planner';
 import { AnalysisRun } from './singing';
@@ -112,17 +114,20 @@ function analyzeLinesLanguageForBranch(
   targetLines: readonly EditorLine[],
   languages: Readonly<Record<string, Language>>,
   dictionary: readonly UserDictionaryEntry[],
-): LineLanguageAnalysis[] {
+): { analyses: LineLanguageAnalysis[]; protectedRanges: LineProtectedRanges[] } {
   const indexById = new Map(branchLines.map((l, idx) => [l.id, idx]));
-  return targetLines.map((line) => {
+  const protectedRanges = targetLines.map((line) => extractLineProtectedRanges(line));
+  const analyses = targetLines.map((line, i) => {
     const idx = indexById.get(line.id) ?? -1;
     return analyzeLineLanguage(line.text, {
       overrides: overridesForLineFromMap(languages, branchId, line.id),
       branchLanguage,
       neighborTexts: neighborTextsForLine(branchLines, idx),
       userDictionary: dictionary,
+      protectedRanges: protectedRanges[i]!.splitProtectedRanges,
     });
   });
+  return { analyses, protectedRanges };
 }
 
 function nextContextsForLines(
@@ -203,22 +208,54 @@ export async function executePhoneticsPipeline(
   const dictionary = deps.loadUserDictionary();
   const branchLines = session.state.lines;
   const branchContext = session.state.branches?.find((b) => b.id === run.branch)?.language ?? '';
-  const untimedAnalyses = analyzeLinesLanguageForBranch(branchLines, run.branch, branchContext, run.lines, languages, dictionary);
-  const timedAnalyses = analyzeLinesLanguageForBranch(branchLines, run.branch, branchContext, run.timedLines, languages, dictionary);
+  const { analyses: untimedAnalyses, protectedRanges: untimedProtected } = analyzeLinesLanguageForBranch(
+    branchLines,
+    run.branch,
+    branchContext,
+    run.lines,
+    languages,
+    dictionary,
+  );
+  const { analyses: timedAnalyses, protectedRanges: timedProtected } = analyzeLinesLanguageForBranch(
+    branchLines,
+    run.branch,
+    branchContext,
+    run.timedLines,
+    languages,
+    dictionary,
+  );
   const untimedTexts = untimedAnalyses.map((a) => a.maskedText);
   const timedTexts = timedAnalyses.map((a) => a.maskedText);
   const allTexts = [...untimedTexts, ...timedTexts];
 
-  const needEng = run.lines.some((line, i) =>
-    detectLineDictionaryNeeds(line.text, false, kind, prefs, untimedTexts[i]!, dictionary, untimedAnalyses[i]).needsEnglish,
+  const untimedNeeds = run.lines.map((line, i) =>
+    detectLineDictionaryNeeds(
+      line.text,
+      false,
+      kind,
+      prefs,
+      untimedTexts[i]!,
+      dictionary,
+      untimedAnalyses[i],
+      untimedProtected[i],
+    ),
   );
-  const needJa =
-    run.lines.some((line, i) =>
-      detectLineDictionaryNeeds(line.text, false, kind, prefs, untimedTexts[i]!, dictionary, untimedAnalyses[i]).needsJapanese,
-    ) ||
-    run.timedLines.some((line, i) =>
-      detectLineDictionaryNeeds(line.text, true, kind, prefs, timedTexts[i]!, dictionary, timedAnalyses[i]).needsJapanese,
-    );
+  const timedNeeds = run.timedLines.map((line, i) =>
+    detectLineDictionaryNeeds(
+      line.text,
+      true,
+      kind,
+      prefs,
+      timedTexts[i]!,
+      dictionary,
+      timedAnalyses[i],
+      timedProtected[i],
+    ),
+  );
+  const needEng = untimedNeeds.some((n) => n.needsEnglish);
+  const needJa = untimedNeeds.some((n) => n.needsJapanese) || timedNeeds.some((n) => n.needsJapanese);
+  const hasUserDictWork =
+    untimedNeeds.some((n) => n.hasUserDictionaryRuby) || timedNeeds.some((n) => n.hasUserDictionaryRuby);
 
   const [englishDict, status] = await Promise.all([
     needEng ? deps.getEnglishDict() : deps.getEnglishDict().catch(() => undefined),
@@ -231,7 +268,7 @@ export async function executePhoneticsPipeline(
     untimedAnalyses.filter((a) => a.hasAmbiguousHan).length +
     timedAnalyses.filter((a) => a.hasAmbiguousHan).length;
 
-  if (kind === 'furigana' && !needJa) {
+  if (kind === 'furigana' && !needJa && !hasUserDictWork) {
     return { status: 'no-japanese', ambiguousOnlyCount, skippedTimed: run.skipped };
   }
 
@@ -266,7 +303,10 @@ export async function executePhoneticsPipeline(
 
   const lineIndexById = new Map(branchLines.map((l, idx) => [l.id, idx]));
 
-  if (kind === 'prepare' && !status.installed) {
+  // 无 NAIST-jdic 但无需日语词典的场景：
+  // 1) 若用户词典即可独立完成注音（含 furigana 或 prepare），走共享规划器 + annotateDetailed；
+  // 2) 若仅为纯假名/英文切分（prepare），直接应用切分命令。
+  if (!status.installed && !hasUserDictWork && kind === 'prepare') {
     const edits: ProjectEditCommand[] = [];
     for (const line of run.lines) {
       const lineIndex = lineIndexById.get(line.id) ?? 0;
@@ -298,17 +338,33 @@ export async function executePhoneticsPipeline(
     return { status: 'prepare-no-ja-dict', done, skippedTimed: run.skipped, ambiguousOnlyCount };
   }
 
-  const analyzedAll = await deps.furiganaService.analyzeLinesDetailed(allTexts, {
-    singing: prefs.singing,
-    userDictionary: dictionary,
-    maskedRangesPerLine: [...untimedAnalyses, ...timedAnalyses].map((a) => a.maskedRanges),
-    nextContextsPerLine: [
-      ...nextContextsForLines(branchLines, run.lines),
-      ...nextContextsForLines(branchLines, run.timedLines),
-    ],
-  });
-  const untimedRestored = restoreAnalyzedLines(run.lines, untimedAnalyses, analyzedAll.slice(0, run.lines.length));
-  const timedRestored = restoreAnalyzedLines(run.timedLines, timedAnalyses, analyzedAll.slice(run.lines.length));
+  let untimedRestored: ReturnType<typeof restoreAnalyzedLines>;
+  let timedRestored: ReturnType<typeof restoreAnalyzedLines>;
+  if (status.installed) {
+    const analyzedAll = await deps.furiganaService.analyzeLinesDetailed(allTexts, {
+      singing: prefs.singing,
+      userDictionary: dictionary,
+      maskedRangesPerLine: [...untimedAnalyses, ...timedAnalyses].map((a) => a.maskedRanges),
+      nextContextsPerLine: [
+        ...nextContextsForLines(branchLines, run.lines),
+        ...nextContextsForLines(branchLines, run.timedLines),
+      ],
+    });
+    untimedRestored = restoreAnalyzedLines(run.lines, untimedAnalyses, analyzedAll.slice(0, run.lines.length));
+    timedRestored = restoreAnalyzedLines(run.timedLines, timedAnalyses, analyzedAll.slice(run.lines.length));
+  } else {
+    // 用户词典已完全满足：无需调用 Kuromoji Worker，规划器会自动从 userDictionary 合成 FuriganaSpan
+    untimedRestored = {
+      spans: run.lines.map(() => []),
+      morphemeSurfaces: run.lines.map(() => undefined),
+      morphemes: run.lines.map(() => undefined),
+    };
+    timedRestored = {
+      spans: run.timedLines.map(() => []),
+      morphemeSurfaces: run.timedLines.map(() => undefined),
+      morphemes: run.timedLines.map(() => undefined),
+    };
+  }
 
   const linePlans = new Map<string, LinePhoneticsPlan>();
   run.lines.forEach((line, i) => {
@@ -462,21 +518,36 @@ export async function executeConfirmedConflictOverwrite(
 
   const branchLines = session.state.lines;
   const lineIndexById = new Map(branchLines.map((l, idx) => [l.id, idx]));
-  const untimedAnalyses = analyzeLinesLanguageForBranch(branchLines, run.branch, ctx.branchLanguage, run.lines, languages, dictionary);
-  const timedAnalyses = analyzeLinesLanguageForBranch(branchLines, run.branch, ctx.branchLanguage, run.timedLines, languages, dictionary);
+  const { analyses: untimedAnalyses } = analyzeLinesLanguageForBranch(branchLines, run.branch, ctx.branchLanguage, run.lines, languages, dictionary);
+  const { analyses: timedAnalyses } = analyzeLinesLanguageForBranch(branchLines, run.branch, ctx.branchLanguage, run.timedLines, languages, dictionary);
   const allTexts = [...untimedAnalyses.map((a) => a.maskedText), ...timedAnalyses.map((a) => a.maskedText)];
 
-  const analyzedAll = await deps.furiganaService.analyzeLinesDetailed(allTexts, {
-    singing: prefs.singing,
-    userDictionary: dictionary,
-    maskedRangesPerLine: [...untimedAnalyses, ...timedAnalyses].map((a) => a.maskedRanges),
-    nextContextsPerLine: [
-      ...nextContextsForLines(branchLines, run.lines),
-      ...nextContextsForLines(branchLines, run.timedLines),
-    ],
-  });
-  const untimedRestored = restoreAnalyzedLines(run.lines, untimedAnalyses, analyzedAll.slice(0, run.lines.length));
-  const timedRestored = restoreAnalyzedLines(run.timedLines, timedAnalyses, analyzedAll.slice(run.lines.length));
+  let untimedRestored: ReturnType<typeof restoreAnalyzedLines>;
+  let timedRestored: ReturnType<typeof restoreAnalyzedLines>;
+  if (status.installed) {
+    const analyzedAll = await deps.furiganaService.analyzeLinesDetailed(allTexts, {
+      singing: prefs.singing,
+      userDictionary: dictionary,
+      maskedRangesPerLine: [...untimedAnalyses, ...timedAnalyses].map((a) => a.maskedRanges),
+      nextContextsPerLine: [
+        ...nextContextsForLines(branchLines, run.lines),
+        ...nextContextsForLines(branchLines, run.timedLines),
+      ],
+    });
+    untimedRestored = restoreAnalyzedLines(run.lines, untimedAnalyses, analyzedAll.slice(0, run.lines.length));
+    timedRestored = restoreAnalyzedLines(run.timedLines, timedAnalyses, analyzedAll.slice(run.lines.length));
+  } else {
+    untimedRestored = {
+      spans: run.lines.map(() => []),
+      morphemeSurfaces: run.lines.map(() => undefined),
+      morphemes: run.lines.map(() => undefined),
+    };
+    timedRestored = {
+      spans: run.timedLines.map(() => []),
+      morphemeSurfaces: run.timedLines.map(() => undefined),
+      morphemes: run.timedLines.map(() => undefined),
+    };
+  }
 
   // 仅放行用户实际看到并确认的日语读音冲突项
   const confirmedRubyConflictKeys = new Set(ctx.confirmedConflicts.map((c) => rubyConflictKey(c)));

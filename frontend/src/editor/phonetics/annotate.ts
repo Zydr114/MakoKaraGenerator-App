@@ -7,7 +7,14 @@ import { rubyOf } from '../model/ruby-segments';
 import { containsKanji } from '../model/token-semantics';
 import { containsSimplifiedChineseOnly } from './reading';
 import { singingSegments, validSegments, type AnalysisRun } from './singing';
-import { planLinePhonetics, snapshotMatchesLine, type LinePhoneticsPlan, type RubyConflict } from './planner';
+import {
+  planLinePhonetics,
+  snapshotMatchesLine,
+  type EnglishSplitConflict,
+  type EnglishWordStats,
+  type LinePhoneticsPlan,
+  type RubyConflict,
+} from './planner';
 import type { TimingPreferences } from './timing-preferences';
 import { DEFAULT_TIMING_PREFERENCES } from './timing-preferences';
 
@@ -148,6 +155,8 @@ export interface AnnotateReport {
   skipped: number;
   needsCheck: number;
   conflicts: RubyConflict[];
+  englishConflicts: EnglishSplitConflict[];
+  englishStats: EnglishWordStats;
   unannotatedSpots: UnannotatedSpot[];
   ambiguousSpots: AmbiguousLanguageSpot[];
 }
@@ -213,6 +222,8 @@ export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][]
   const confirmedRubyConflictKeys = options?.confirmedRubyConflictKeys;
   const lineIndexById = new Map((session.state.lines ?? run.allLines).map((l, idx) => [l.id, idx]));
   const conflicts: RubyConflict[] = [];
+  const englishConflicts: EnglishSplitConflict[] = [];
+  const englishStats: EnglishWordStats = { splitWords: 0, preservedWords: 0, pendingWords: 0 };
   const initialRevision = run.revision;
   const liveBeforeWriteById = new Map(session.linesOf(branch).map((l) => [l.id, l]));
 
@@ -235,6 +246,10 @@ export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][]
     const precomputed = options?.linePlans?.get(line.id);
     if (precomputed) {
       conflicts.push(...precomputed.conflicts);
+      englishConflicts.push(...precomputed.englishConflicts);
+      englishStats.splitWords += precomputed.stats.english.splitWords;
+      englishStats.preservedWords += precomputed.stats.english.preservedWords;
+      englishStats.pendingWords += precomputed.stats.english.pendingWords;
       return precomputed.furiganaPlan ? [{ line, plan: precomputed.furiganaPlan }] : [];
     }
     const lineIndex = lineIndexById.get(line.id) ?? i;
@@ -249,10 +264,15 @@ export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][]
       furiganaSpans: spans[i] ?? [],
       ...(prepare?.morphemeSurfaces?.[i] ? { morphemeSurfaces: prepare.morphemeSurfaces[i] } : {}),
       ...(prepare?.english ? { englishSplitter: prepare.english } : {}),
-      overwriteConflicts,
+      overwriteRubyConflicts: overwriteConflicts,
+      overwriteEnglishSplits: false,
       ...(confirmedRubyConflictKeys ? { confirmedRubyConflictKeys } : {}),
     });
     conflicts.push(...computed.conflicts);
+    englishConflicts.push(...computed.englishConflicts);
+    englishStats.splitWords += computed.stats.english.splitWords;
+    englishStats.preservedWords += computed.stats.english.preservedWords;
+    englishStats.pendingWords += computed.stats.english.pendingWords;
     return computed.furiganaPlan ? [{ line, plan: computed.furiganaPlan }] : [];
   });
   const resplits: Extract<ProjectEditCommand, { type: 'lyrics.resplitLine' }>[] = [];
@@ -302,7 +322,7 @@ export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][]
   }
   // 中断后只报告读回的事实。未确认的批次不自动重试。
   const report: AnnotateReport = { summary: '', completed: 0, timedAnnotated: 0, resplitOnly: 0, partial: 0,
-    skipped: run.allLines.length - plans.length - timedEdits.size, needsCheck: 0, conflicts, unannotatedSpots: [], ambiguousSpots: [] };
+    skipped: run.allLines.length - plans.length - timedEdits.size, needsCheck: 0, conflicts, englishConflicts, englishStats, unannotatedSpots: [], ambiguousSpots: [] };
   const lines = fresh();
   const byId = new Map(lines.map(l => [l.id, l]));
   const remaining = new Map<string, number>();
@@ -343,6 +363,11 @@ export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][]
     部分注音: report.partial, 跳过: report.skipped, 待核对: report.needsCheck };
   const parts = Object.entries(counts).filter(([,n]) => n).map(([label,n]) => `${label} ${n} 行`);
   if (report.conflicts.length > 0) parts.push(`保留冲突 ${report.conflicts.length} 处`);
+  if (englishStats.splitWords || englishStats.preservedWords || englishStats.pendingWords) {
+    parts.push(
+      `英文切分 ${englishStats.splitWords}、保留 ${englishStats.preservedWords}${englishStats.pendingWords ? `、待确认 ${englishStats.pendingWords}` : ''} 词`,
+    );
+  }
   if (report.ambiguousSpots.length > 0) parts.push(`待确认语言 ${report.ambiguousSpots.length} 处`);
   report.summary = parts.join('，') || '没有可注音的歌词';
   return report;

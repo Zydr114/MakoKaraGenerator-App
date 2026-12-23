@@ -6,9 +6,11 @@ import {
   type RawLineFuriganaTokenization,
 } from '../../src/editor/phonetics/japanese-furigana';
 import { SINGING_PRESETS } from '../../src/editor/phonetics/mora-splitter';
+import { parseCmu } from '../../src/editor/phonetics/english';
 import {
   captureLineSnapshot,
   planLinePhonetics,
+  rubyConflictKey,
   snapshotMatchesLine,
 } from '../../src/editor/phonetics/planner';
 import { AnalysisRun } from '../../src/editor/phonetics/singing';
@@ -277,5 +279,168 @@ describe('共享切分与注音规划（planner.ts）', () => {
       (t) => lines[0]!.ruby.find((r) => r.baseTokenId === t.id)?.segments.map((s) => s.text),
     );
     expect(appliedRuby).toEqual(preview.tokens.map((t) => t.rubySegments));
+  });
+
+  it('日语读音覆盖与英文人工切点覆盖权限完全分离：替换日语冲突不得改写英文人工切点，且支持同行重复英文词独立定位', () => {
+    const cmu = parseCmu([
+      'tonight T AH0 N AY1 T',
+      'music M Y UW1 Z IH0 K',
+      'beautiful B Y UW1 T AH0 F AH0 L',
+    ].join('\n'));
+    const prefs = { ...basePrefs, englishSyllables: true };
+    // 复现样例：君の声 tonight，已有 君[く・ん] 与英文人工切点 ton / ight
+    const line = makeLine('mix', ['君', 'の', '声', ' ', 'ton', 'ight'], {
+      ruby: [{ tokenIndex: 0, segments: ['く', 'ん'] }],
+    });
+    const spans: FuriganaSpan[] = [
+      { surface: '君', rubySegments: ['き', 'み'], isKanji: true, source: 'kuromoji' },
+      { surface: 'の', isKanji: false, source: 'none' },
+      { surface: '声', rubySegments: ['こ', 'え'], isKanji: true, source: 'kuromoji' },
+      { surface: ' tonight', isKanji: false, source: 'none' },
+    ];
+    const morphemeSurfaces = ['君', 'の', '声', ' ', 'tonight'];
+
+    // 1. 默认安全模式：日语冲突与英文切点冲突均保留，分别记录，且切分后的每个子词元都关联原词分析结果
+    const safePlan = planLinePhonetics({
+      line,
+      lineIndex: 0,
+      action: 'prepare',
+      prefs,
+      overrides: [],
+      userDictionary: [],
+      dictAvailability: { japanese: true, english: true },
+      furiganaSpans: spans,
+      morphemeSurfaces,
+      englishDict: cmu,
+    });
+    expect(safePlan.tokens.map((t) => t.text)).toEqual(['君', 'の', '声', ' ', 'ton', 'ight']);
+    expect(safePlan.tokens[0]?.rubySegments).toEqual(['く', 'ん']);
+    expect(safePlan.conflicts).toHaveLength(1);
+    expect(safePlan.englishConflicts).toHaveLength(1);
+    expect(safePlan.englishConflicts[0]).toMatchObject({
+      word: 'tonight',
+      existingParts: ['ton', 'ight'],
+      proposedParts: ['to', 'night'],
+    });
+    expect(safePlan.tokens[4]?.englishResult?.conflict).toBe(true);
+    expect(safePlan.tokens[5]?.englishResult?.conflict).toBe(true);
+    expect(safePlan.tokens[4]?.englishResult?.proposedParts).toEqual(['to', 'night']);
+
+    // 2. 确认替换日语读音冲突（无论通过 overwriteRubyConflicts、confirmedRubyConflictKeys 还是旧别名 overwriteConflicts），
+    //    英文人工切点 ton / ight 绝不被修改！
+    const rubyOverwritePlan = planLinePhonetics({
+      line,
+      lineIndex: 0,
+      action: 'prepare',
+      prefs,
+      overrides: [],
+      userDictionary: [],
+      dictAvailability: { japanese: true, english: true },
+      furiganaSpans: spans,
+      morphemeSurfaces,
+      englishDict: cmu,
+      overwriteRubyConflicts: true,
+    });
+    expect(rubyOverwritePlan.tokens.map((t) => t.text)).toEqual(['君', 'の', '声', ' ', 'ton', 'ight']);
+    expect(rubyOverwritePlan.tokens[0]?.rubySegments).toEqual(['き', 'み']);
+    expect(rubyOverwritePlan.englishConflicts).toHaveLength(1);
+
+    const legacyAliasPlan = planLinePhonetics({
+      line,
+      lineIndex: 0,
+      action: 'prepare',
+      prefs,
+      overrides: [],
+      userDictionary: [],
+      dictAvailability: { japanese: true, english: true },
+      furiganaSpans: spans,
+      morphemeSurfaces,
+      englishDict: cmu,
+      overwriteConflicts: true,
+    });
+    expect(legacyAliasPlan.tokens.map((t) => t.text)).toEqual(['君', 'の', '声', ' ', 'ton', 'ight']);
+    expect(legacyAliasPlan.tokens[0]?.rubySegments).toEqual(['き', 'み']);
+
+    const confirmedKeyPlan = planLinePhonetics({
+      line,
+      lineIndex: 0,
+      action: 'prepare',
+      prefs,
+      overrides: [],
+      userDictionary: [],
+      dictAvailability: { japanese: true, english: true },
+      furiganaSpans: spans,
+      morphemeSurfaces,
+      englishDict: cmu,
+      confirmedRubyConflictKeys: new Set(safePlan.conflicts.map(rubyConflictKey)),
+    });
+    expect(confirmedKeyPlan.tokens.map((t) => t.text)).toEqual(['君', 'の', '声', ' ', 'ton', 'ight']);
+    expect(confirmedKeyPlan.tokens[0]?.rubySegments).toEqual(['き', 'み']);
+
+    // 3. 仅当显式授权 overwriteEnglishSplits: true 时，才允许替换英文人工切点（且不影响未授权的日语读音冲突）
+    const enOverwriteOnlyPlan = planLinePhonetics({
+      line,
+      lineIndex: 0,
+      action: 'prepare',
+      prefs,
+      overrides: [],
+      userDictionary: [],
+      dictAvailability: { japanese: true, english: true },
+      furiganaSpans: spans,
+      morphemeSurfaces,
+      englishDict: cmu,
+      overwriteEnglishSplits: true,
+    });
+    expect(enOverwriteOnlyPlan.tokens.map((t) => t.text)).toEqual(['君', 'の', '声', ' ', 'to', 'night']);
+    expect(enOverwriteOnlyPlan.tokens[0]?.rubySegments).toEqual(['く', 'ん']); // 日语冲突仍保持保护
+
+    // 4. 仅注音模式绝不触碰英文切点；仅切分模式默认保留英文人工切点
+    const furiganaOnly = planLinePhonetics({
+      line,
+      lineIndex: 0,
+      action: 'furigana',
+      prefs,
+      overrides: [],
+      userDictionary: [],
+      dictAvailability: { japanese: true, english: true },
+      furiganaSpans: spans,
+      englishDict: cmu,
+      overwriteRubyConflicts: true,
+    });
+    expect(furiganaOnly.tokens.map((t) => t.text)).toEqual(['君', 'の', '声', ' ', 'ton', 'ight']);
+    expect(furiganaOnly.englishConflicts).toHaveLength(0);
+
+    const splitOnly = planLinePhonetics({
+      line,
+      lineIndex: 0,
+      action: 'split',
+      prefs,
+      overrides: [],
+      userDictionary: [],
+      dictAvailability: { japanese: true, english: true },
+      morphemeSurfaces,
+      englishDict: cmu,
+    });
+    expect(splitOnly.tokens.map((t) => t.text)).toEqual(['君', 'の', '声', ' ', 'ton', 'ight']);
+    expect(splitOnly.englishConflicts).toHaveLength(1);
+
+    // 5. 同行重复英文单词不同切点互不覆盖：第一个手动 ton / ight 保留并标冲突，第二个未切 tonight 正常切为 to / night
+    const dupLine = makeLine('dup', ['ton', 'ight', ' ', 'tonight']);
+    const dupPlan = planLinePhonetics({
+      line: dupLine,
+      lineIndex: 0,
+      action: 'split',
+      prefs,
+      overrides: [],
+      userDictionary: [],
+      dictAvailability: { japanese: false, english: true },
+      englishDict: cmu,
+    });
+    expect(dupPlan.tokens.map((t) => t.text)).toEqual(['ton', 'ight', ' ', 'to', 'night']);
+    expect(dupPlan.tokens[0]?.englishResult?.conflict).toBe(true);
+    expect(dupPlan.tokens[1]?.englishResult?.conflict).toBe(true);
+    expect(dupPlan.tokens[3]?.englishResult?.status).toBe('split');
+    expect(dupPlan.tokens[4]?.englishResult?.status).toBe('split');
+    expect(dupPlan.stats.english).toEqual({ splitWords: 1, preservedWords: 0, pendingWords: 1 });
   });
 });

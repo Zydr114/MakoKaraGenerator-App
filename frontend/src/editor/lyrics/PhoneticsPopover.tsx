@@ -676,13 +676,16 @@ export function PhoneticsPopover(props: {
                           ? '合'
                           : '拆'
                         : undefined;
+                    const engConflict = tok.englishResult?.conflict && tok.englishResult.proposedParts;
                     const chipTitle = tok.conflict
                       ? `冲突保留：现有「${tok.conflict.existing.join('・')}」/ 建议「${tok.conflict.proposed.join('・')}」`
-                      : boundaryBadge
-                        ? tok.boundaryChange === 'merged'
-                          ? '为挂载注音将合并词元边界'
-                          : '为挂载注音将拆分词元边界'
-                        : tok.skipReason;
+                      : engConflict
+                        ? `英文切点冲突：保留「${tok.englishResult!.parts.join(' / ')}」/ 建议「${tok.englishResult!.proposedParts!.join(' / ')}」`
+                        : boundaryBadge
+                          ? tok.boundaryChange === 'merged'
+                            ? '为挂载注音将合并词元边界'
+                            : '为挂载注音将拆分词元边界'
+                          : tok.skipReason;
                     return (
                       <span
                         key={`${tok.start}-${tok.end}-${i}`}
@@ -690,7 +693,7 @@ export function PhoneticsPopover(props: {
                           'pp-chip',
                           isWs && 'is-ws',
                           hasRuby && 'has-ruby',
-                          tok.conflict && 'is-conflict',
+                          (tok.conflict || engConflict) && 'is-conflict',
                           boundaryBadge && 'has-boundary-change',
                         )}
                         title={chipTitle}

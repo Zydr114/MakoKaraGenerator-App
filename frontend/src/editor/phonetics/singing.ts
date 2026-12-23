@@ -77,7 +77,7 @@ export class AnalysisRun {
 
   split(
     prefs: TimingPreferences,
-    english?: (word: string, existingParts?: readonly string[]) => string[],
+    english?: (word: string, existingParts?: readonly string[], range?: { start: number; end: number }) => string[],
     morphemesByLineId?: ReadonlyMap<string, readonly string[]>,
   ) {
     const edits: ProjectEditCommand[] = [];
@@ -214,7 +214,7 @@ export function singingSegments(
   text: string,
   prefs: TimingPreferences,
   existing: string[] = [],
-  english?: (word: string, existingParts?: readonly string[]) => string[],
+  english?: (word: string, existingParts?: readonly string[], range?: { start: number; end: number }) => string[],
   options?: SingingSplitOptions,
 ) {
   const chars = graphemes(text);
@@ -264,7 +264,7 @@ export function singingSegments(
         !options?.allowedEnglishRanges ||
         options.allowedEnglishRanges.some((r) => r.start <= wordStart && r.end >= wordEnd);
       if (englishAllowed && english) {
-        const split = english(word, existingWordParts);
+        const split = english(word, existingWordParts, { start: wordStart, end: wordEnd });
         // 若词典无法拆分（返回整词）但用户已有非平凡词内切点，保留已有切点不合并回去
         if (split.length <= 1 && existingWordParts) {
           parts.push(...existingWordParts);

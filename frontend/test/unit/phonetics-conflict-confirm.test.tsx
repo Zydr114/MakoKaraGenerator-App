@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EditorLine, Selection } from '../../src/editor/model/lyrics';
 import { annotateDetailed } from '../../src/editor/phonetics/annotate';
+import { parseCmu } from '../../src/editor/phonetics/english';
 import type { FuriganaSpan } from '../../src/editor/phonetics/japanese-furigana';
 import {
   executeConfirmedConflictOverwrite,
@@ -528,5 +529,90 @@ describe('冲突确认目标绑定与快照校验（P1）', () => {
       }),
     ).rejects.toThrow(/已变化/);
     expect(applySpy).not.toHaveBeenCalled();
+  });
+
+  it('日英混合全链路：确认替换日语冲突读音时保留英文人工切点 ton / ight，且重复执行幂等、批量统计完整', async () => {
+    const cmu = parseCmu([
+      'tonight T AH0 N AY1 T',
+      'music M Y UW1 Z IH0 K',
+    ].join('\n'));
+    const l1 = makeLine('mix1', ['君', 'の', '声', ' ', 'ton', 'ight'], {
+      ruby: [{ tokenIndex: 0, segments: ['く', 'ん'] }],
+    });
+    const l2 = makeLine('mix2', ['声', ' ', 'music']);
+    const fakeSession = new FakeEditorSession(
+      { main: { language: 'ja', lines: [l1, l2] } },
+      'main',
+      { lineId: 'mix1' },
+    );
+    const prefs: TimingPreferences = { ...DEFAULT_TIMING_PREFERENCES, englishSyllables: true };
+    const deps: PhoneticsPipelineDeps = {
+      session: fakeSession as unknown as EditorSession,
+      getPrefs: () => prefs,
+      getLanguages: () => ({}),
+      loadUserDictionary: () => [],
+      getJapaneseDictStatus: async () => ({ installed: true, backend: 'opfs' }),
+      getEnglishDict: async () => cmu,
+      furiganaService: makeFakeFuriganaService({
+        '君の声 tonight': [
+          { surface: '君', rubySegments: ['き', 'み'], isKanji: true, source: 'kuromoji' },
+          { surface: 'の', isKanji: false, source: 'none' },
+          { surface: '声', rubySegments: ['こ', 'え'], isKanji: true, source: 'kuromoji' },
+          { surface: ' tonight', isKanji: false, source: 'none' },
+        ],
+        '声 music': [
+          { surface: '声', rubySegments: ['こ', 'え'], isKanji: true, source: 'kuromoji' },
+          { surface: ' music', isKanji: false, source: 'none' },
+        ],
+      }),
+    };
+
+    // 首次整个来源执行「切分并注音」
+    const first = await executePhoneticsPipeline('prepare', 'branch', deps);
+    expect(first.status).toBe('completed');
+    if (first.status !== 'completed' || !first.conflictContext) throw new Error('expected conflictContext');
+    expect(first.report.englishStats).toEqual({ splitWords: 1, preservedWords: 0, pendingWords: 1 });
+    expect(first.report.englishConflicts).toHaveLength(1);
+    expect(first.report.summary).toContain('英文切分 1');
+    expect(rubySummary(fakeSession.linesOf('main')[0]!)).toEqual([
+      ['君', 'く・ん'],
+      ['の', undefined],
+      ['声', 'こ・え'],
+      [' ', undefined],
+      ['ton', undefined],
+      ['ight', undefined],
+    ]);
+    expect(rubySummary(fakeSession.linesOf('main')[1]!)).toEqual([
+      ['声', 'こ・え'],
+      [' ', undefined],
+      ['mu', undefined],
+      ['sic', undefined],
+    ]);
+
+    // 确认替换日语读音冲突：君 变为 き・み，但英文人工切点 ton / ight 绝不被改成 to / night
+    const confirmed = await executeConfirmedConflictOverwrite(first.conflictContext, deps);
+    expect(confirmed.status).toBe('completed');
+    expect(rubySummary(fakeSession.linesOf('main')[0]!)).toEqual([
+      ['君', 'き・み'],
+      ['の', undefined],
+      ['声', 'こ・え'],
+      [' ', undefined],
+      ['ton', undefined],
+      ['ight', undefined],
+    ]);
+
+    // 重复执行幂等性：再次执行「切分并注音」产生 0 写入，ton / ight 仍被保留
+    const writesBefore = fakeSession.appliedBatches.length;
+    const second = await executePhoneticsPipeline('prepare', 'branch', deps);
+    expect(second.status).toBe('completed');
+    expect(fakeSession.appliedBatches.length).toBe(writesBefore);
+    expect(rubySummary(fakeSession.linesOf('main')[0]!)).toEqual([
+      ['君', 'き・み'],
+      ['の', undefined],
+      ['声', 'こ・え'],
+      [' ', undefined],
+      ['ton', undefined],
+      ['ight', undefined],
+    ]);
   });
 });

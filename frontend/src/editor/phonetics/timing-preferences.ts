@@ -40,6 +40,12 @@ export interface TimingPreferences {
   stageFontSize: number;
   /** 按 F2 弹出原地注音浮窗时是否自动暂停播放（默认 true）。 */
   pauseOnRubyPopover: boolean;
+  /** 长按 J/K 超过阈值后松手自动收尾（默认 true），短按仍保持连打无缝衔接。 */
+  holdToClose: boolean;
+  /** 长按自动收尾判定阈值（毫秒；默认 250，范围 80 ~ 1500）。 */
+  holdThresholdMs: number;
+  /** 录制连打时是否在画布上显示下一个预备拍点的淡色提示框（默认 true）。 */
+  showNextBeatHint: boolean;
   /** 日语自动注音与罗马音分拍时是否合并汉字内部尾随长音与拨音（默认 false）。 */
   mergeLongAndNasalInKanji: boolean;
   /** 动态画布滚动模式（默认 follow）。 */
@@ -60,6 +66,9 @@ export const DEFAULT_TIMING_PREFERENCES: TimingPreferences = {
   tagOffsetMs: 0,
   stageFontSize: 42,
   pauseOnRubyPopover: true,
+  holdToClose: true,
+  holdThresholdMs: 250,
+  showNextBeatHint: true,
   mergeLongAndNasalInKanji: false,
   scrollMode: 'follow',
   dictMirrorUrl: '',
@@ -91,6 +100,11 @@ export function clampStageFontSize(px: number): number {
   return Math.max(28, Math.min(60, Math.round(px)));
 }
 
+export function clampHoldThresholdMs(ms: number): number {
+  if (!Number.isFinite(ms)) return DEFAULT_TIMING_PREFERENCES.holdThresholdMs;
+  return Math.max(80, Math.min(1500, Math.round(ms)));
+}
+
 function sanitize(raw: Partial<TimingPreferences>): TimingPreferences {
   const singing = { ...singingDefaults };
   if (!raw.singing && raw.mergeLongAndNasalInKanji === true) {
@@ -120,6 +134,13 @@ function sanitize(raw: Partial<TimingPreferences>): TimingPreferences {
     ),
     pauseOnRubyPopover:
       typeof raw.pauseOnRubyPopover === 'boolean' ? raw.pauseOnRubyPopover : DEFAULT_TIMING_PREFERENCES.pauseOnRubyPopover,
+    holdToClose:
+      typeof raw.holdToClose === 'boolean' ? raw.holdToClose : DEFAULT_TIMING_PREFERENCES.holdToClose,
+    holdThresholdMs: clampHoldThresholdMs(
+      typeof raw.holdThresholdMs === 'number' ? raw.holdThresholdMs : DEFAULT_TIMING_PREFERENCES.holdThresholdMs,
+    ),
+    showNextBeatHint:
+      typeof raw.showNextBeatHint === 'boolean' ? raw.showNextBeatHint : DEFAULT_TIMING_PREFERENCES.showNextBeatHint,
     mergeLongAndNasalInKanji:
       typeof raw.mergeLongAndNasalInKanji === 'boolean'
         ? raw.mergeLongAndNasalInKanji

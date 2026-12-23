@@ -47,6 +47,10 @@ export class BeatRecorder {
     return this.entries.length;
   }
 
+  get currentOpen(): Readonly<Open> | undefined {
+    return this.open;
+  }
+
   clear = () => {
     this.open = undefined;
     this.recovering = false;
@@ -136,6 +140,14 @@ export class BeatRecorder {
       }
     });
     return true;
+  }
+
+  /** 仅当当前未收尾拍仍是指定目标且播放头已前进时才收尾，供长按松手使用，避免误关下一拍或产生 1ms 零时长拍。 */
+  closeOpen(target: LyricBeatTarget, timestamp: number): boolean {
+    if (this.rewinding || !this.session.supportsCommand('lyrics.closeBeat')) return false;
+    this.observe();
+    if (!this.open || !sameBeatTarget(this.open.target, target) || timestamp <= this.open.start) return false;
+    return this.tap('close', timestamp);
   }
 
   async undo(audio: Playback | null, lead: number) {

@@ -4,11 +4,13 @@ import { lookupStaticKanjiReadings } from '../../src/editor/phonetics/kanji-read
 import { singingDefaults } from '../../src/editor/phonetics/mora-splitter';
 import { annotate, annotateDetailed, planPreparedLine, planReading, planTimedLineRuby } from '../../src/editor/phonetics/annotate';
 import {
+  extractNextJapaneseContext,
   JapaneseFuriganaService,
   resolveMorphemeReadings,
   splitJapanesePauseClauses,
   type FuriganaSpan,
 } from '../../src/editor/phonetics/japanese-furigana';
+import { tokenizeWithLatticeReanalysis, type KuromojiTokenizer } from '../../src/editor/phonetics/kuromoji-reanalysis';
 import { DEFAULT_TIMING_PREFERENCES as prefs } from '../../src/editor/phonetics/timing-preferences';
 import type { EditorLine } from '../../src/editor/model/lyrics';
 import { RUBY_EDIT_BATCH_SIZE } from '../../src/editor/model/edit-batches';
@@ -376,4 +378,68 @@ it('已对齐的迭字符 々（時々、日々、人々）完整通过注音挂
     { type: 'lyrics.setRubySegments', target: { branchId: 'b', lineId: 't', tokenId: 't-0' }, segments: ['と', 'き'] },
     { type: 'lyrics.setRubySegments', target: { branchId: 'b', lineId: 't', tokenId: 't-1' }, segments: ['ど', 'き'] },
   ]);
+});
+
+it('合成格架夹具：通用名词+助词重分析在无本地词典的 CI 环境中稳定拆分高代价偏差整词并保护合法な形容词', () => {
+  expect(extractNextJapaneseContext('  「闇を照らす」')).toBe('闇を照らす');
+  expect(extractNextJapaneseContext('Hello world')).toBeUndefined();
+  expect(extractNextJapaneseContext('光')).toBeUndefined();
+
+  // 构造最小合成 Kuromoji 格架夹具：
+  // 1) 「光が」: 整词 光が[コウガ](noEOS=4630) vs 光[ヒカリ](3000) + が[ガ](cost=400, cc=62) = 3462 -> delta=-1168 (触发重分析)
+  // 2) 「静か」: 整词 静か[シズカ](noEOS=3641) vs 静[シズカ](4500) + か[カ](cost=600, cc=117) = 5217 -> delta=+1576 (保留整词)
+  const featuresById: Record<string, string> = {
+    '1': '光が,名詞,,,,,,光が,コウガ',
+    '2': '光,名詞,,,,,,光,ヒカリ',
+    '3': 'が,助詞,,,,,,が,ガ',
+    '4': '静か,名詞,,,,,,静か,シズカ',
+    '5': '静,名詞,,,,,,静,シズ',
+    '6': 'か,助詞,,,,,,か,カ',
+  };
+  const makeMockTokenizer = (mode: 'hikari' | 'shizuka'): KuromojiTokenizer => {
+    const wholeNode =
+      mode === 'hikari'
+        ? { name: 1, type: 'KNOWN', start_pos: 1, length: 2, surface_form: '光が', shortest_cost: 4630, left_id: 1, right_id: 1, cost: 4630 }
+        : { name: 4, type: 'KNOWN', start_pos: 1, length: 2, surface_form: '静か', shortest_cost: 3641, left_id: 4, right_id: 4, cost: 3641 };
+    const stemNode =
+      mode === 'hikari'
+        ? { name: 2, type: 'KNOWN', start_pos: 1, length: 1, surface_form: '光', shortest_cost: 3000, left_id: 2, right_id: 2, cost: 3000 }
+        : { name: 5, type: 'KNOWN', start_pos: 1, length: 1, surface_form: '静', shortest_cost: 4500, left_id: 5, right_id: 5, cost: 4500 };
+    const particleNode =
+      mode === 'hikari'
+        ? { name: 3, type: 'KNOWN', start_pos: 2, length: 1, surface_form: 'が', shortest_cost: 3462, left_id: 3, right_id: 3, cost: 400 }
+        : { name: 6, type: 'KNOWN', start_pos: 2, length: 1, surface_form: 'か', shortest_cost: 5217, left_id: 6, right_id: 6, cost: 600 };
+
+    return {
+      token_info_dictionary: { getFeatures: (id: string) => featuresById[id] },
+      unknown_dictionary: { getFeatures: () => undefined },
+      formatter: {
+        formatEntry: (_id: number, _pos: number, _type: string, cols: string[]) => ({
+          surface_form: cols[0],
+          pos: cols[1],
+          pos_detail_1: cols[2] || '*',
+          basic_form: cols[7] || '*',
+          reading: cols[8] || '*',
+        }),
+      },
+      getLattice: () => ({
+        nodes_end_at: [[], [stemNode], [wholeNode, particleNode]],
+      }),
+      viterbi_searcher: {
+        connection_costs: { get: () => 62 },
+        search: () => [wholeNode],
+      },
+      tokenize: () => [],
+    } as unknown as KuromojiTokenizer;
+  };
+
+  const hikari = tokenizeWithLatticeReanalysis(makeMockTokenizer('hikari'), '光が');
+  expect(hikari.map((m) => [m.surface_form, m.pos, m.reading, m.start, m.end])).toEqual([
+    ['光', '名詞', 'ヒカリ', 0, 1],
+    ['が', '助詞', 'ガ', 1, 2],
+  ]);
+  expect(hikari[0]?.candidates).toEqual(['ヒカリ', 'コウ']);
+
+  const shizuka = tokenizeWithLatticeReanalysis(makeMockTokenizer('shizuka'), '静か');
+  expect(shizuka.map((m) => [m.surface_form, m.pos, m.reading])).toEqual([['静か', '名詞', 'シズカ']]);
 });

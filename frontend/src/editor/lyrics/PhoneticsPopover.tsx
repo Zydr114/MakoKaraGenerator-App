@@ -5,6 +5,7 @@ import type { DictCacheStatus } from '../phonetics/dict-store';
 import { getEnglish } from '../phonetics/english';
 import {
   defaultJapaneseFuriganaService,
+  extractNextJapaneseContext,
   resolveLineFuriganaFromRaw,
   type RawLineFuriganaTokenization,
 } from '../phonetics/japanese-furigana';
@@ -48,6 +49,7 @@ export interface PreviewTokenizer {
     lines: readonly string[],
     userDictionary?: readonly UserDictionaryEntry[],
     maskedRangesPerLine?: ReadonlyArray<readonly { start: number; end: number }[]>,
+    nextContextsPerLine?: ReadonlyArray<string | undefined>,
   ): Promise<RawLineFuriganaTokenization[]>;
 }
 
@@ -254,6 +256,15 @@ export function PhoneticsPopover(props: {
     [previewTarget.isFallback, previewTarget.lineIndex, state.lines],
   );
 
+  const previewNextContext = useMemo(() => {
+    if (previewTarget.isFallback) return undefined;
+    for (let j = previewTarget.lineIndex + 1; j < state.lines.length; j++) {
+      const t = state.lines[j]?.text.trim();
+      if (t) return extractNextJapaneseContext(t);
+    }
+    return undefined;
+  }, [previewTarget.isFallback, previewTarget.lineIndex, state.lines]);
+
   const previewLanguageAnalysis = useMemo(
     () =>
       analyzeLineLanguage(previewTarget.line.text, {
@@ -304,8 +315,13 @@ export function PhoneticsPopover(props: {
 
   const englishReady = englishDictReady ?? (englishLoadedOnce ? !!englishDict : !!englishDict);
 
+  const maskedRangesKey = useMemo(
+    () => previewLanguageAnalysis.maskedRanges.map((r) => `${r.start}:${r.end}:${r.kind}`).join(','),
+    [previewLanguageAnalysis.maskedRanges],
+  );
+
   // Determine if preview line wants Japanese tokenization (only when popover is open & NAIST-jdic installed)
-  const rawCacheKey = `${state.branchId}\0${maskedPreviewText}\0${userDictVer}\0${dictStatus.installed ? '1' : '0'}`;
+  const rawCacheKey = `${state.branchId}\0${maskedPreviewText}\0${maskedRangesKey}\0${previewNextContext ?? ''}\0${userDictVer}\0${dictStatus.installed ? '1' : '0'}\0${dictRevision}`;
   const needsJapaneseTokenize = useMemo(() => {
     if (!isOpen || !dictStatus.installed || !previewTarget.line.text.trim()) return false;
     const hasKana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(previewTarget.line.text);
@@ -336,7 +352,12 @@ export function PhoneticsPopover(props: {
 
     setPreviewLoading(true);
     void previewTokenizer
-      .tokenizeLinesRaw([maskedPreviewText], userDictionary, [previewLanguageAnalysis.maskedRanges])
+      .tokenizeLinesRaw(
+        [maskedPreviewText],
+        userDictionary,
+        [previewLanguageAnalysis.maskedRanges],
+        [previewNextContext],
+      )
       .then(([raw]) => {
         if (requestSeqRef.current !== seq) return;
         if (raw) {

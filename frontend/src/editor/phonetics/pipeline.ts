@@ -7,7 +7,12 @@ import type { EditorSession } from '../session/editor-session';
 import { annotateDetailed, type AnnotateReport } from './annotate';
 import type { DictCacheStatus } from './dict-store';
 import { splitPronunciation, type CmuDict } from './english';
-import type { FuriganaOptions, LineFuriganaAnalysis, TextRange } from './japanese-furigana';
+import {
+  extractNextJapaneseContext,
+  type FuriganaOptions,
+  type LineFuriganaAnalysis,
+  type TextRange,
+} from './japanese-furigana';
 import {
   analyzeLineLanguage,
   neighborTextsForLine,
@@ -37,7 +42,10 @@ import type { UserDictionaryEntry } from './user-dictionary';
 export interface FuriganaAnalyzerService {
   analyzeLinesDetailed(
     lines: readonly string[],
-    options?: FuriganaOptions & { maskedRangesPerLine?: ReadonlyArray<readonly TextRange[]> },
+    options?: FuriganaOptions & {
+      maskedRangesPerLine?: ReadonlyArray<readonly TextRange[]>;
+      nextContextsPerLine?: ReadonlyArray<string | undefined>;
+    },
   ): Promise<LineFuriganaAnalysis[]>;
 }
 
@@ -114,6 +122,22 @@ function analyzeLinesLanguageForBranch(
       neighborTexts: neighborTextsForLine(branchLines, idx),
       userDictionary: dictionary,
     });
+  });
+}
+
+function nextContextsForLines(
+  branchLines: readonly EditorLine[],
+  targetLines: readonly EditorLine[],
+): Array<string | undefined> {
+  const indexById = new Map(branchLines.map((l, idx) => [l.id, idx]));
+  return targetLines.map((line) => {
+    const idx = indexById.get(line.id);
+    if (idx === undefined) return undefined;
+    for (let j = idx + 1; j < branchLines.length; j++) {
+      const text = branchLines[j]?.text.trim();
+      if (text) return extractNextJapaneseContext(text);
+    }
+    return undefined;
   });
 }
 
@@ -278,6 +302,10 @@ export async function executePhoneticsPipeline(
     singing: prefs.singing,
     userDictionary: dictionary,
     maskedRangesPerLine: [...untimedAnalyses, ...timedAnalyses].map((a) => a.maskedRanges),
+    nextContextsPerLine: [
+      ...nextContextsForLines(branchLines, run.lines),
+      ...nextContextsForLines(branchLines, run.timedLines),
+    ],
   });
   const untimedRestored = restoreAnalyzedLines(run.lines, untimedAnalyses, analyzedAll.slice(0, run.lines.length));
   const timedRestored = restoreAnalyzedLines(run.timedLines, timedAnalyses, analyzedAll.slice(run.lines.length));
@@ -442,6 +470,10 @@ export async function executeConfirmedConflictOverwrite(
     singing: prefs.singing,
     userDictionary: dictionary,
     maskedRangesPerLine: [...untimedAnalyses, ...timedAnalyses].map((a) => a.maskedRanges),
+    nextContextsPerLine: [
+      ...nextContextsForLines(branchLines, run.lines),
+      ...nextContextsForLines(branchLines, run.timedLines),
+    ],
   });
   const untimedRestored = restoreAnalyzedLines(run.lines, untimedAnalyses, analyzedAll.slice(0, run.lines.length));
   const timedRestored = restoreAnalyzedLines(run.timedLines, timedAnalyses, analyzedAll.slice(run.lines.length));

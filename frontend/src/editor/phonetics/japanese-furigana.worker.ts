@@ -2,25 +2,25 @@
 // 从 OPFS / IndexedDB 持久缓存读取用户按需下载或导入的 NAIST-jdic 0.6.3b（BSD-3-Clause）。
 // 绝不引用 @patdx/kuromoji/dict（IPADIC），主线程 60fps 零卡顿。
 
-import { TokenizerBuilder, type IpadicFeatures } from '@patdx/kuromoji';
+import { TokenizerBuilder } from '@patdx/kuromoji';
 import { gunzipBytes, JapaneseDictStore } from './dict-store';
+import {
+  tokenizeWithLatticeReanalysis,
+  type FuriganaWorkerMorpheme,
+  type KuromojiTokenizer,
+  type ReadingCandidateInfo,
+  type ReadingCandidateSource,
+} from './kuromoji-reanalysis';
 import { indexReadings, type Readings } from './reading';
+
+export type { FuriganaWorkerMorpheme, ReadingCandidateInfo, ReadingCandidateSource };
 
 export interface FuriganaWorkerRequest {
   id: number;
   type: 'init' | 'tokenize' | 'reset';
   texts?: string[];
-}
-
-export interface FuriganaWorkerMorpheme {
-  surface_form: string;
-  reading?: string;
-  pos?: string;
-  pos_detail_1?: string;
-  basic_form?: string;
-  start?: number;
-  end?: number;
-  candidates?: string[];
+  /** 可选与 texts 等长的后继行弱语境（用于歌词助词断行重分析）。 */
+  nextContexts?: ReadonlyArray<string | undefined>;
 }
 
 export interface DictCapabilities {
@@ -36,10 +36,6 @@ export interface FuriganaWorkerResponse {
   capabilities?: DictCapabilities;
   error?: string;
 }
-
-type KuromojiTokenizer = {
-  tokenize(text: string): IpadicFeatures[];
-};
 
 const store = new JapaneseDictStore();
 let readings: Readings = {};
@@ -104,22 +100,10 @@ self.addEventListener('message', (event: MessageEvent<FuriganaWorkerRequest>) =>
 
       if (req.type === 'tokenize') {
         const texts = req.texts ?? [];
-        const tokensList: FuriganaWorkerMorpheme[][] = texts.map((text) => {
-          let cursor = 0;
-          return tokenizer.tokenize(text).map((item) => {
-            const start = cursor;
-            cursor += item.surface_form.length;
-            return {
-              surface_form: item.surface_form,
-              ...(item.reading ? { reading: item.reading } : {}),
-              ...(item.pos ? { pos: item.pos } : {}),
-              ...(item.pos_detail_1 && item.pos_detail_1 !== '*' ? { pos_detail_1: item.pos_detail_1 } : {}),
-              ...(item.basic_form && item.basic_form !== '*' ? { basic_form: item.basic_form } : {}),
-              start,
-              end: cursor,
-            };
-          });
-        });
+        const nextContexts = req.nextContexts;
+        const tokensList: FuriganaWorkerMorpheme[][] = texts.map((text, idx) =>
+          tokenizeWithLatticeReanalysis(tokenizer, text, nextContexts?.[idx]),
+        );
         const subset: Readings = {};
         for (const text of texts) for (const ch of text) if (readings[ch]) subset[ch] = readings[ch];
         const response: FuriganaWorkerResponse = { id: req.id, ok: true, tokensList, readings: subset, capabilities };

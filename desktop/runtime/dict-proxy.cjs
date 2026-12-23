@@ -2,7 +2,7 @@
 
 // 受限同源词典下载代理（供 web-server.cjs、Electron 主进程与 Vite 开发服务器共用）：
 // - 解决浏览器/渲染进程直接 fetch GitHub Releases 时的 CORS 拦截（Failed to fetch）；
-// - 严格限制仅允许下载 NAIST-jdic 词典白名单文件名（manifest.json / 12 个 .dat.gz / LICENSE.naist-jdic.txt），防止 SSRF；
+// - 严格限制仅允许下载词典白名单文件名（NAIST-jdic 清单/12 个 .dat.gz/许可文本 与 CMUdict cmudict.dict），防止 SSRF；
 // - 支持 Electron net.fetch（自动遵循系统代理/PAC）与纯 Node.js（自动遵循 HTTPS_PROXY / HTTP_PROXY 并透传流式进度）。
 
 const http = require('node:http');
@@ -13,6 +13,7 @@ const tls = require('node:tls');
 const ALLOWED_FILENAMES = new Set([
   'manifest.json',
   'LICENSE.naist-jdic.txt',
+  'cmudict.dict',
   'base.dat.gz',
   'check.dat.gz',
   'tid.dat.gz',

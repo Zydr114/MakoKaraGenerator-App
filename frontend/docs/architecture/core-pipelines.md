@@ -34,7 +34,7 @@ flowchart LR
     CMU --> Cmd
 ```
 
-- **按需词典缓存（`dict-store.ts`）**：`NAIST-jdic` 与 `CMUdict` 均未打包进安装包（合规门禁），用户通过 `DictionaryManagerDialog` 经同源 `/__mako/dict-proxy` 下载或本地导入后存入浏览器存储；
+- **按需词典缓存（`dict-store.ts` / `english.ts`）**：`NAIST-jdic` 与 `CMUdict`（`cmudict.dict`）均未打包进安装包（合规门禁），用户通过 `DictionaryManagerDialog` 经同源 `/__mako/dict-proxy`（支持 Electron `net.fetch` 与 Node 代理透传，无代理时自动回退直连）下载或本地离线导入后存入浏览器存储；
 - **原地注音（`RubyInlinePopover.tsx` + `romaji-preview.ts`）**：按 `F2` 在画布原地呼出注音浮窗，借助 `wanakana` 实时将罗马音转为平/片假名，支持 `Shift+Enter` 原样提交多语种注音。
 
 ---

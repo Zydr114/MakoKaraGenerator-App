@@ -13,6 +13,11 @@ import {
   type LineFuriganaPlan,
 } from './japanese-furigana';
 import {
+  analyzeEnglishWord,
+  type CmuDict,
+  type EnglishSplitResult,
+} from './english';
+import {
   analyzeLineLanguage,
   type Language,
   type LanguageSegment,
@@ -69,6 +74,13 @@ export interface PlannedToken {
   boundaryChange: 'unchanged' | 'merged' | 'split';
   conflict?: RubyConflict;
   skipReason?: string;
+  englishResult?: EnglishSplitResult;
+}
+
+export interface EnglishWordStats {
+  splitWords: number;
+  preservedWords: number;
+  pendingWords: number;
 }
 
 export interface LinePlanStats {
@@ -77,6 +89,7 @@ export interface LinePlanStats {
   rubyTokenCount: number;
   conflictCount: number;
   changedBoundaries: boolean;
+  english: EnglishWordStats;
 }
 
 export interface LinePhoneticsPlan {
@@ -116,7 +129,8 @@ export interface PlanLineOptions {
   dictAvailability: DictionaryAvailability;
   furiganaSpans?: readonly FuriganaSpan[];
   morphemeSurfaces?: readonly string[];
-  englishSplitter?: (word: string) => string[];
+  englishSplitter?: (word: string, existingParts?: readonly string[]) => string[];
+  englishDict?: CmuDict;
   overwriteConflicts?: boolean;
   revision?: Revision;
 }
@@ -334,7 +348,12 @@ function synthesizeUserDictSpans(text: string, userDictionary: readonly UserDict
   );
 }
 
-function buildStats(tokens: readonly PlannedToken[], conflicts: readonly RubyConflict[], existingTokenTexts: readonly string[]): LinePlanStats {
+function buildStats(
+  tokens: readonly PlannedToken[],
+  conflicts: readonly RubyConflict[],
+  existingTokenTexts: readonly string[],
+  english: EnglishWordStats = { splitWords: 0, preservedWords: 0, pendingWords: 0 },
+): LinePlanStats {
   let contentTokenCount = 0;
   let rubyBeatCount = 0;
   let rubyTokenCount = 0;
@@ -353,6 +372,7 @@ function buildStats(tokens: readonly PlannedToken[], conflicts: readonly RubyCon
     rubyTokenCount,
     conflictCount: conflicts.length,
     changedBoundaries,
+    english,
   };
 }
 
@@ -371,10 +391,29 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
     userDictionary,
     dictAvailability,
     morphemeSurfaces,
-    englishSplitter,
+    englishSplitter: rawEnglishSplitter,
+    englishDict,
     overwriteConflicts = false,
     revision,
   } = options;
+
+  const englishResultsByWord = new Map<string, EnglishSplitResult>();
+  const englishStats: EnglishWordStats = { splitWords: 0, preservedWords: 0, pendingWords: 0 };
+
+  const englishSplitter: ((word: string, existingParts?: readonly string[]) => string[]) | undefined =
+    prefs.englishSyllables && englishDict
+      ? (word, existingParts) => {
+          const result = analyzeEnglishWord(word, englishDict, {
+            ...(existingParts ? { existingParts } : {}),
+            overwriteExisting: overwriteConflicts,
+          });
+          englishResultsByWord.set(word, result);
+          if (result.status === 'split') englishStats.splitWords++;
+          else if (result.status === 'variant-conflict' || result.conflict) englishStats.pendingWords++;
+          else englishStats.preservedWords++;
+          return result.parts;
+        }
+      : rawEnglishSplitter;
 
   const snapshot = captureLineSnapshot(line, lineIndex, revision);
   const languageAnalysis = analyzeLineLanguage(line.text, {
@@ -492,6 +531,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
       const matched = existingByStart.get(start);
       const exactExisting = matched && matched.end === end ? matched : undefined;
       const hasRuby = !!exactExisting?.segments.length;
+      const engRes = englishResultsByWord.get(seg);
       return {
         start,
         end,
@@ -500,10 +540,14 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
         rubySource: hasRuby ? 'existing' : 'none',
         protected: !!exactExisting?.hasRubyEntry,
         boundaryChange: classifyBoundaryChange(start, end, existingTokens),
+        ...(engRes ? { englishResult: engRes, ...(engRes.status !== 'split' ? { skipReason: engRes.reason } : {}) } : {}),
       };
     });
 
-    const stats = buildStats(tokens, [], existingTokenTexts);
+    if (englishStats.pendingWords > 0) {
+      pendingConfirmations.push(`英文存在 ${englishStats.pendingWords} 处待确认切点（变体或已有切点冲突）`);
+    }
+    const stats = buildStats(tokens, [], existingTokenTexts, englishStats);
     const resplitSegments = stats.changedBoundaries ? finalSegments : undefined;
     return {
       snapshot,
@@ -882,6 +926,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
         boundaryChange,
       });
     } else {
+      const engRes = englishResultsByWord.get(text);
       tokens.push({
         start,
         end,
@@ -892,6 +937,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
         rubySource: matchedExisting?.segments.length ? 'existing' : 'none',
         protected: false,
         boundaryChange,
+        ...(engRes ? { englishResult: engRes, ...(engRes.status !== 'split' ? { skipReason: engRes.reason } : {}) } : {}),
       });
     }
   }
@@ -899,8 +945,11 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
   if (conflicts.length) {
     pendingConfirmations.push(`存在 ${conflicts.length} 处已有读音冲突（默认保留）`);
   }
+  if (englishStats.pendingWords > 0) {
+    pendingConfirmations.push(`英文存在 ${englishStats.pendingWords} 处待确认切点（变体或已有切点冲突）`);
+  }
 
-  const stats = buildStats(tokens, conflicts, existingTokenTexts);
+  const stats = buildStats(tokens, conflicts, existingTokenTexts, englishStats);
   const resplitSegments = stats.changedBoundaries ? tokenTexts : undefined;
   const furiganaPlan: LineFuriganaPlan | undefined =
     resplitSegments || hasNewOrChangedRuby ? { tokenTexts, rubyByTokenIndex } : undefined;

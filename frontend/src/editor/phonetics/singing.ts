@@ -47,7 +47,11 @@ export class AnalysisRun {
     return applied;
   }
 
-  split(prefs: TimingPreferences, english?: (word: string) => string[], morphemesByLineId?: ReadonlyMap<string, readonly string[]>) {
+  split(
+    prefs: TimingPreferences,
+    english?: (word: string, existingParts?: readonly string[]) => string[],
+    morphemesByLineId?: ReadonlyMap<string, readonly string[]>,
+  ) {
     const edits: ProjectEditCommand[] = [];
     for (const line of this.lines) {
       const existing = line.tokens.map(t => t.text);
@@ -103,8 +107,35 @@ function endOffsets(parts: readonly string[]) {
   return new Set(parts.map(part => offset += part.length));
 }
 
+function existingPartsInRange(
+  text: string,
+  existing: readonly string[],
+  start: number,
+  end: number,
+): string[] | undefined {
+  if (!existing.length) return undefined;
+  let pos = 0;
+  const parts: string[] = [];
+  for (const tok of existing) {
+    const tokStart = pos;
+    const tokEnd = pos + tok.length;
+    pos = tokEnd;
+    if (tokEnd <= start) continue;
+    if (tokStart >= end) break;
+    if (tokStart < start || tokEnd > end) return undefined;
+    parts.push(tok);
+  }
+  return parts.length > 1 && parts.join('') === text.slice(start, end) ? parts : undefined;
+}
+
 /** 只改写演唱相关的区间，其他文字保留原有切点。 */
-export function singingSegments(text: string, prefs: TimingPreferences, existing: string[] = [], english?: (word: string) => string[], options?: SingingSplitOptions) {
+export function singingSegments(
+  text: string,
+  prefs: TimingPreferences,
+  existing: string[] = [],
+  english?: (word: string, existingParts?: readonly string[]) => string[],
+  options?: SingingSplitOptions,
+) {
   const chars = graphemes(text);
   const ends = endOffsets(existing);
   const surfaces = options?.morphemeSurfaces;
@@ -140,10 +171,21 @@ export function singingSegments(text: string, prefs: TimingPreferences, existing
       const word = chars.slice(i, end).join('');
       const wordStart = offsets[i]!;
       const wordEnd = offsets[end]!;
+      const existingWordParts = existingPartsInRange(text, existing, wordStart, wordEnd);
       const englishAllowed =
         !options?.allowedEnglishRanges ||
         options.allowedEnglishRanges.some((r) => r.start <= wordStart && r.end >= wordEnd);
-      parts.push(...(englishAllowed && english ? english(word) : [word]));
+      if (englishAllowed && english) {
+        const split = english(word, existingWordParts);
+        // 若词典无法拆分（返回整词）但用户已有非平凡词内切点，保留已有切点不合并回去
+        if (split.length <= 1 && existingWordParts) {
+          parts.push(...existingWordParts);
+        } else {
+          parts.push(...split);
+        }
+      } else {
+        parts.push(...(existingWordParts ?? [word]));
+      }
     } else {
       if (!/^[\p{Script=Han}\p{P}\s]/u.test(ch)) {
         while (end < chars.length && !preserved.has(end) && !ends.has(offsets[end]!) && !kana.test(chars[end]!) && !latin.test(chars[end]!)

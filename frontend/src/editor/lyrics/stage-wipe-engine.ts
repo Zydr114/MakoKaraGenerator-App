@@ -9,7 +9,7 @@ import { fromLyricTime } from '../model/time';
 import { graphemes } from '../model/token-segments';
 import { classifyToken, hasPhraseEndHint, isLastContentToken, type TokenKind } from '../model/token-semantics';
 
-const LATIN_ONLY_RE = /^\p{Script=Latin}[\p{Script=Latin}\p{M}'’＇]*$/u;
+const LATIN_ONLY_RE = /^(?=.*\p{Script=Latin})[\p{Script=Latin}\p{M}'’＇]+$/u;
 
 export interface StageTokenMeta {
   kind: TokenKind;

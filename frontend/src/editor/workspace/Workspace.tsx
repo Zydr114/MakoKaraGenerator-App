@@ -665,7 +665,10 @@ export function Workspace(props: {
           setDictDialogOpen(true);
           return;
         }
-        const englishSplitter = dict ? (word: string) => splitPronunciation(word, dict) : undefined;
+        const englishSplitter = dict
+          ? (word: string, existingParts?: readonly string[]) =>
+              splitPronunciation(word, dict, existingParts ? { existingParts } : undefined)
+          : undefined;
         // When NAIST-jdic is installed, use morpheme boundaries so kana splitting never glues across words.
         let morphemesByLineId: Map<string, readonly string[]> | undefined;
         const wantsMorphemes = run.lines.some((line, i) =>
@@ -688,6 +691,9 @@ export function Workspace(props: {
         const branchLines = session.state.lines;
         const lineIndexById = new Map(branchLines.map((l, idx) => [l.id, idx]));
         const edits: ProjectEditCommand[] = [];
+        let engSplit = 0;
+        let engPreserved = 0;
+        let engPending = 0;
         for (const line of run.lines) {
           const lineIndex = lineIndexById.get(line.id) ?? 0;
           const morphemeSurfaces = morphemesByLineId?.get(line.id);
@@ -702,9 +708,12 @@ export function Workspace(props: {
             userDictionary: dictionary,
             dictAvailability: { japanese: status.installed, english: !!dict },
             ...(morphemeSurfaces ? { morphemeSurfaces } : {}),
-            ...(englishSplitter ? { englishSplitter } : {}),
+            ...(dict ? { englishDict: dict } : englishSplitter ? { englishSplitter } : {}),
             revision: session.latestRevision,
           });
+          engSplit += plan.stats.english.splitWords;
+          engPreserved += plan.stats.english.preservedWords;
+          engPending += plan.stats.english.pendingWords;
           if (plan.resplitSegments) {
             edits.push({
               type: 'lyrics.resplitLine',
@@ -715,12 +724,16 @@ export function Workspace(props: {
           }
         }
         const done = await run.write(edits);
+        const engNote =
+          prefs.englishSyllables && (engSplit || engPreserved || engPending)
+            ? `（英文切分 ${engSplit}、保留 ${engPreserved}${engPending ? `、待确认 ${engPending}` : ''} 词）`
+            : '';
         toast(
           done > 0
-            ? `已切分 ${done} 行${run.skipped > 0 ? `，跳过已计时 ${run.skipped} 行` : ''}${done < edits.length ? '，未完成部分请核对' : ''}`
+            ? `已切分 ${done} 行${run.skipped > 0 ? `，跳过已计时 ${run.skipped} 行` : ''}${done < edits.length ? '，未完成部分请核对' : ''}${engNote}`
             : run.skipped > 0
-              ? `未改动，跳过已计时 ${run.skipped} 行`
-              : '切分已是最新，无需改动',
+              ? `未改动，跳过已计时 ${run.skipped} 行${engNote}`
+              : `切分已是最新，无需改动${engNote}`,
         );
       } catch (err) {
         session.notify({ level: 'warning', message: String(err) });
@@ -808,7 +821,11 @@ export function Workspace(props: {
 
         const englishSplitter =
           kind === 'prepare' && prefs.englishSyllables && englishDict
-            ? (word: string) => splitPronunciation(word, englishDict)
+            ? (word: string, existingParts?: readonly string[]) =>
+                splitPronunciation(word, englishDict, {
+                  ...(existingParts ? { existingParts } : {}),
+                  overwriteExisting: overwriteConflicts,
+                })
             : undefined;
 
         const lineIndexById = new Map(branchLines.map((l, idx) => [l.id, idx]));
@@ -828,7 +845,7 @@ export function Workspace(props: {
               neighborTexts: neighborTextsForLine(branchLines, lineIndex),
               userDictionary: dictionary,
               dictAvailability: { japanese: false, english: !!englishDict },
-              ...(englishSplitter ? { englishSplitter } : {}),
+              ...(englishDict && kind === 'prepare' ? { englishDict } : englishSplitter ? { englishSplitter } : {}),
               overwriteConflicts,
               revision: session.latestRevision,
             });
@@ -877,7 +894,7 @@ export function Workspace(props: {
               dictAvailability: { japanese: status.installed, english: !!englishDict },
               furiganaSpans: untimedRestored.spans[i] ?? [],
               ...(untimedRestored.morphemeSurfaces[i] ? { morphemeSurfaces: untimedRestored.morphemeSurfaces[i] } : {}),
-              ...(englishSplitter ? { englishSplitter } : {}),
+              ...(englishDict && kind === 'prepare' ? { englishDict } : englishSplitter ? { englishSplitter } : {}),
               overwriteConflicts,
               revision: session.latestRevision,
             }),

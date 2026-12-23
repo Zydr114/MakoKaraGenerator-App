@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog as AriaDialog, DialogTrigger, Heading, Popover } from 'react-aria-components';
 import type { EditorLine } from '../model/lyrics';
 import type { DictCacheStatus } from '../phonetics/dict-store';
-import { getEnglish, splitPronunciation } from '../phonetics/english';
+import { getEnglish } from '../phonetics/english';
 import {
   defaultJapaneseFuriganaService,
   resolveLineFuriganaFromRaw,
@@ -363,11 +363,6 @@ export function PhoneticsPopover(props: {
         )
       : undefined;
 
-    const englishSplitter =
-      prefs.englishSyllables && englishDict
-        ? (word: string) => splitPronunciation(word, englishDict)
-        : undefined;
-
     return planLinePhonetics({
       line: previewTarget.line,
       lineIndex: previewTarget.lineIndex,
@@ -380,7 +375,7 @@ export function PhoneticsPopover(props: {
       dictAvailability: { japanese: dictStatus.installed, english: englishReady },
       ...(restored?.spans.length ? { furiganaSpans: restored.spans } : {}),
       ...(restored?.morphemeSurfaces ? { morphemeSurfaces: restored.morphemeSurfaces } : {}),
-      ...(englishSplitter ? { englishSplitter } : {}),
+      ...(englishDict ? { englishDict } : {}),
     });
   }, [
     rawTokenization,
@@ -649,6 +644,12 @@ export function PhoneticsPopover(props: {
                   <span className="pp-preview-meta">
                     {langSummary.effectiveReason} · 正文 {previewPlan.stats.contentTokenCount} 段 · 注音{' '}
                     {previewPlan.stats.rubyBeatCount} 拍
+                    {previewPlan.stats.english.splitWords > 0
+                      ? ` · 英文切分 ${previewPlan.stats.english.splitWords} 词`
+                      : ''}
+                    {previewPlan.stats.english.pendingWords > 0
+                      ? ` · 英文待确认 ${previewPlan.stats.english.pendingWords} 词`
+                      : ''}
                     {previewPlan.conflicts.length > 0 ? ` · 冲突保留 ${previewPlan.conflicts.length} 处` : ''}
                   </span>
                   {(missingDictLabel ||

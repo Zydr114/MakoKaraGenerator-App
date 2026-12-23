@@ -1152,6 +1152,8 @@ export function Workspace(props: {
               mode={mode}
               scrollMode={prefs.scrollMode}
               stageFontSize={prefs.stageFontSize}
+              showNextBeatHint={prefs.showNextBeatHint}
+              holdToClose={prefs.holdToClose}
               openBeat={openBeat}
               recovering={recovering}
               unannotatedTokenIds={unannotatedTokenIds}

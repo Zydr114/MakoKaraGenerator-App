@@ -426,6 +426,15 @@
   box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--primary) 32%, transparent);
 }
 
+.lyrics-stage-shell.has-open-beat.hide-next-beat-hint .stage-tok.is-sel:not(.is-open-beat):not(.has-open-rseg) {
+  background: transparent;
+  box-shadow: none;
+}
+
+.lyrics-stage-shell.has-open-beat.hide-next-beat-hint .stage-tok.kind-content.is-sel:not(.is-open-beat):not(.has-open-rseg):hover {
+  background: color-mix(in srgb, var(--stage-ink) 7%, transparent);
+}
+
 .stage-tok.in-multi {
   background: color-mix(in srgb, var(--primary-container) 82%, transparent);
   box-shadow: inset 0 -3px 0 var(--primary);
@@ -525,6 +534,15 @@
 .lyrics-stage-shell.has-open-beat .st-rseg.is-sel:not(.is-open-beat) {
   opacity: 0.82;
   box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.lyrics-stage-shell.has-open-beat.hide-next-beat-hint .st-rseg.is-sel:not(.is-open-beat) {
+  opacity: 1;
+  box-shadow: none;
+}
+
+.lyrics-stage-shell.has-open-beat.hide-next-beat-hint .st-rseg.is-untimed-seg.is-sel:not(.is-open-beat) {
+  opacity: 0.48;
 }
 
 .lyrics-stage-shell.has-open-beat .st-rseg.is-open-beat {

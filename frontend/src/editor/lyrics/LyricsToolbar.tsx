@@ -348,6 +348,29 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
               })}
             </>}
             <Switch
+              label="长按 J/K 录长音（松手收尾）"
+              checked={prefs.holdToClose}
+              onChange={(holdToClose) => onUpdatePrefs({ holdToClose })}
+            />
+            {prefs.holdToClose && (
+              <NumberField
+                label="长按判定阈值"
+                size="sm"
+                suffix="ms"
+                integer
+                min={80}
+                max={1500}
+                value={prefs.holdThresholdMs}
+                helper="按住超过此时长松手自动收尾，短按保持连打"
+                onCommit={(holdThresholdMs) => onUpdatePrefs({ holdThresholdMs })}
+              />
+            )}
+            <Switch
+              label="显示下一个轴点提示器"
+              checked={prefs.showNextBeatHint}
+              onChange={(showNextBeatHint) => onUpdatePrefs({ showNextBeatHint })}
+            />
+            <Switch
               label="打开注音框（F2）时暂停播放"
               checked={prefs.pauseOnRubyPopover}
               onChange={(pauseOnRubyPopover) => onUpdatePrefs({ pauseOnRubyPopover })}

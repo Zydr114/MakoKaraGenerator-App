@@ -125,6 +125,8 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   mode: Exclude<LyricsWorkMode, 'quickEdit'>;
   scrollMode: ScrollMode;
   stageFontSize: number;
+  showNextBeatHint?: boolean;
+  holdToClose?: boolean;
   openBeat: LyricBeatTarget | null;
   recovering?: RecoveringState | null;
   unannotatedTokenIds?: ReadonlySet<string> | undefined;
@@ -144,6 +146,8 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
     mode,
     scrollMode,
     stageFontSize,
+    showNextBeatHint = true,
+    holdToClose = true,
     openBeat,
     recovering,
     unannotatedTokenIds,
@@ -928,7 +932,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
 
   return (
     <div
-      className={cls('lyrics-stage-shell', `mode-${mode}`, openBeat && 'has-open-beat')}
+      className={cls('lyrics-stage-shell', `mode-${mode}`, openBeat && 'has-open-beat', !showNextBeatHint && 'hide-next-beat-hint')}
       style={{ '--stage-fs': `${stageFontSize}px` } as CSSProperties}
       ref={stageRootRef}
     >
@@ -1118,6 +1122,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
         tokenId={state.selection?.tokenId}
         segmentId={state.selection?.segmentId}
         openBeat={openBeat}
+        holdToClose={holdToClose}
         recovering={recovering ?? null}
         recoverBannerRef={recoverBannerRef}
         mode={mode}
@@ -1569,7 +1574,7 @@ function BeatIndicatorDot(props: {
 }) {
   const { timed, status, isOpen, isPhraseEnd } = props;
   if (isOpen) {
-    return <span className="st-dot dot-live" title="正在打的拍：J/K 打下一拍，L 收尾">●</span>;
+    return <span className="st-dot dot-live" title="正在打的拍：J/K 打下一拍，长按松手或按 L 收尾">●</span>;
   }
   if (status === 'invalid') {
     return <span className="st-dot dot-invalid" title="时间无效">!</span>;
@@ -1709,12 +1714,13 @@ const StageFooterBar = memo(function StageFooterBar(props: {
   tokenId?: string | undefined;
   segmentId?: string | undefined;
   openBeat: LyricBeatTarget | null;
+  holdToClose: boolean;
   recovering: RecoveringState | null;
   recoverBannerRef: RefObject<HTMLSpanElement | null>;
   mode: Exclude<LyricsWorkMode, 'quickEdit'>;
   onClearLineTiming: () => void;
 }) {
-  const { session, audio, lines, line, openBeat, recovering, recoverBannerRef, mode, onClearLineTiming } = props;
+  const { session, audio, lines, line, openBeat, holdToClose, recovering, recoverBannerRef, mode, onClearLineTiming } = props;
   const busy = useDelayedBusy(session);
   const token = line && props.tokenId ? line.tokens.find((t) => t.id === props.tokenId) : undefined;
   const selectedSeg = line && token && props.segmentId ? selectedSegment(line, { lineId: line.id, tokenId: token.id, segmentId: props.segmentId }) : undefined;
@@ -1823,7 +1829,7 @@ const StageFooterBar = memo(function StageFooterBar(props: {
                 <span>
                   录制中 <b>{openBeatLabel}</b>
                   {isSameAsOpenBeat ? (
-                    <>（末拍 · 按 L 收尾）</>
+                    <>{holdToClose ? '（末拍 · 松手或按 L 收尾）' : '（末拍 · 按 L 收尾）'}</>
                   ) : nextBeatLabel ? (
                     <>
                       {' '}
@@ -1839,7 +1845,7 @@ const StageFooterBar = memo(function StageFooterBar(props: {
                 </span>
               </span>
             ) : null}
-            <span><kbd>J</kbd>/<kbd>K</kbd> 连打</span>
+            <span><kbd>J</kbd>/<kbd>K</kbd> {holdToClose ? '连打 / 长按收尾' : '连打'}</span>
             <span><kbd>L</kbd> 收尾</span>
             <span><kbd>⌫</kbd>/<kbd>G</kbd> 撤回</span>
             <span><kbd>←</kbd><kbd>→</kbd> 选拍</span>

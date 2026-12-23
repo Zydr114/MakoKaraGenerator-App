@@ -61,6 +61,8 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
   onModeChange: (mode: LyricsWorkMode) => void;
   selectedLine: EditorLine | undefined;
   dictStatus: DictCacheStatus;
+  englishDictReady?: boolean;
+  dictRevision?: number;
   furiganaBusy: boolean;
   languages: Record<string, Language>;
   onLanguage: (key: string, value: Language) => void;
@@ -154,6 +156,8 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
         mode={mode}
         selectedLine={selectedLine}
         dictStatus={dictStatus}
+        {...(props.englishDictReady !== undefined ? { englishDictReady: props.englishDictReady } : {})}
+        {...(props.dictRevision !== undefined ? { dictRevision: props.dictRevision } : {})}
         busy={furiganaBusy}
         prefs={prefs}
         languages={props.languages}

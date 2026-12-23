@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { LyricBeatTarget, ProjectEditCommand, TokenTimeChange } from '../../protocol';
+import type { LyricBeatTarget, ProjectEditCommand, Revision, TokenTimeChange } from '../../protocol';
 import type { AppearanceStore } from '../appearance/appearance-store';
 import type { AudioController } from '../audio/audio-controller';
 import { NoAudioBar } from '../audio/NoAudioBar';
@@ -36,10 +36,19 @@ import { graphemes } from '../model/token-segments';
 import { isContentToken } from '../model/token-semantics';
 import type { OrchestrationStore } from '../orchestration/orchestration-store';
 import { defaultJapaneseDictStore, type DictCacheStatus } from '../phonetics/dict-store';
-import { defaultJapaneseFuriganaService, partitionByUserDictionary } from '../phonetics/japanese-furigana';
+import { defaultJapaneseFuriganaService } from '../phonetics/japanese-furigana';
 import { annotateDetailed, type UnannotatedSpot } from '../phonetics/annotate';
 import { getEnglish, splitPronunciation } from '../phonetics/english';
 import { splitJapaneseMora } from '../phonetics/mora-splitter';
+import {
+  buildJapaneseMaskedText,
+  detectLineDictionaryNeeds,
+  planLinePhonetics,
+  restoreMaskedAnalysis,
+  type DictionaryKind,
+  type LinePhoneticsPlan,
+  type RubyConflict,
+} from '../phonetics/planner';
 import {
   applyTagOffsetUs,
   loadLanguageOverrides,
@@ -60,7 +69,7 @@ import { WorkLayout } from './WorkLayout';
 
 import { BeatRecorder, type RecoveringState } from '../lyrics/beat-recorder';
 import { TapFeedback } from '../audio/tap-feedback';
-import { AnalysisRun, readingText, type Language } from '../phonetics/singing';
+import { AnalysisRun, type Language } from '../phonetics/singing';
 
 const EMPTY_LYRIC_INDEX = indexLyrics([]);
 
@@ -206,10 +215,20 @@ export function Workspace(props: {
   const [loopLine, setLoopLine] = useState(false);
   const [prefs, setPrefs] = useState<TimingPreferences>(() => loadTimingPreferences());
   const [dictStatus, setDictStatus] = useState<DictCacheStatus>({ installed: false, backend: 'none' });
+  const [englishDictReady, setEnglishDictReady] = useState(false);
+  const [dictRevision, setDictRevision] = useState(0);
   const [englishPrompt, setEnglishPrompt] = useState(false);
   const [dictDialogOpen, setDictDialogOpen] = useState(false);
   const [dictPromptReason, setDictPromptReason] = useState<string | undefined>(undefined);
-  const [pendingAction, setPendingAction] = useState<{ kind: 'prepare' | 'furigana' | 'split'; scope: 'line' | 'branch' } | null>(null);
+  const [pendingAction, setPendingAction] = useState<{
+    kind: 'prepare' | 'furigana' | 'split';
+    scope: 'line' | 'branch';
+    branchId: string;
+    lineId?: string;
+    lineText?: string;
+    revision: Revision;
+    requiredDicts: DictionaryKind[];
+  } | null>(null);
   const [unannotatedSpots, setUnannotatedSpots] = useState<UnannotatedSpot[]>([]);
   const unannotatedIdxRef = useRef(0);
   const [furiganaBusy, setFuriganaBusy] = useState(false);
@@ -500,30 +519,23 @@ export function Workspace(props: {
     [clearOpenBeat, mode, session],
   );
 
+  const overridesForLine = useCallback(
+    (branchId: string, lineId: string): Language[] => [
+      languages[`line:${branchId}:${lineId}`] ?? 'auto',
+      languages[`branch:${branchId}`] ?? 'auto',
+      languages.project ?? 'auto',
+    ],
+    [languages],
+  );
+
   const maskLinesForJapanese = useCallback(
     (run: AnalysisRun, targetLines: readonly EditorLine[], dictionary: ReturnType<typeof loadUserDictionary>) => {
-      const context = session.state.branches?.find((b) => b.id === run.branch)?.language;
-      return targetLines.map((line) => {
-        const masked = readingText(
-          line.text,
-          [
-            languages[`line:${run.branch}:${line.id}`] ?? 'auto',
-            languages[`branch:${run.branch}`] ?? 'auto',
-            languages.project ?? 'auto',
-          ],
-          context,
-        );
-        let pos = 0;
-        return partitionByUserDictionary(line.text, dictionary)
-          .map((part) => {
-            const start = pos;
-            pos += part.text.length;
-            return part.userEntry ? part.text : masked.slice(start, pos);
-          })
-          .join('');
-      });
+      const context = session.state.branches?.find((b) => b.id === run.branch)?.language ?? '';
+      return targetLines.map((line) =>
+        buildJapaneseMaskedText(line.text, overridesForLine(run.branch, line.id), context, dictionary),
+      );
     },
-    [languages, session],
+    [overridesForLine, session],
   );
 
   const restoreAnalyzedLines = (
@@ -531,28 +543,39 @@ export function Workspace(props: {
     maskedTexts: readonly string[],
     analyzed: Awaited<ReturnType<typeof defaultJapaneseFuriganaService.analyzeLinesDetailed>>,
   ) => {
-    const spans = analyzed.map((entry, i) => {
-      const original = targetLines[i]!.text;
-      if (entry.spans.map((s) => s.surface).join('') !== maskedTexts[i]) return [];
-      let pos = 0;
-      return entry.spans.map((span) => {
-        const surface = original.slice(pos, pos + span.surface.length);
-        pos += span.surface.length;
-        return { ...span, surface };
-      });
-    });
-    const morphemeSurfaces = analyzed.map((entry, i) => {
-      const original = targetLines[i]!.text;
-      if (entry.morphemeSurfaces.join('') !== maskedTexts[i]) return undefined;
-      let pos = 0;
-      return entry.morphemeSurfaces.map((s) => {
-        const surface = original.slice(pos, pos + s.length);
-        pos += s.length;
-        return surface;
-      });
-    });
-    return { spans, morphemeSurfaces };
+    const restored = analyzed.map((entry, i) => restoreMaskedAnalysis(targetLines[i]!.text, maskedTexts[i]!, entry));
+    return {
+      spans: restored.map((r) => r.spans),
+      morphemeSurfaces: restored.map((r) => r.morphemeSurfaces),
+    };
   };
+
+  const formatMissingDictReason = (missing: readonly DictionaryKind[]) => {
+    if (missing.includes('japanese') && missing.includes('english')) {
+      return '当前混合歌词需要两项离线词典：NAIST-jdic（日语注音与词界分析，约 14~16 MB）与 CMUdict（英文音节切分，约 3.5 MB）。安装完成后即可继续处理。';
+    }
+    if (missing.includes('english')) {
+      return '英文按音节切分需要 CMUdict（约 3.5 MB）。当前歌词未改动，安装完成后即可继续处理。';
+    }
+    return '日语注音与词界分析需要离线词典 NAIST-jdic（约 14~16 MB），下载或导入后即可继续处理。';
+  };
+
+  const promptConflictOverwrite = useCallback(
+    (conflicts: readonly RubyConflict[], onConfirm: () => void) => {
+      const previewLines = conflicts.slice(0, 6).map(
+        (c) => `第 ${c.lineIndex + 1} 行「${c.surface}」：现有 ${c.existing.join('・')} → 建议 ${c.proposed.join('・')}`,
+      );
+      if (conflicts.length > 6) previewLines.push(`…其余 ${conflicts.length - 6} 处`);
+      void confirmAction({
+        headline: `发现 ${conflicts.length} 处已有不同读音`,
+        description: `为保护已有读音，默认已保留原注音。确认后将按新方案替换以下冲突项（已计时注音仍会保留）：\n${previewLines.join('\n')}`,
+        confirmText: '替换冲突读音',
+      }).then((ok) => {
+        if (ok) onConfirm();
+      });
+    },
+    [],
+  );
 
   const runSmartSplit = useCallback(
     async (scope: 'line' | 'branch') => {
@@ -562,37 +585,79 @@ export function Workspace(props: {
       try {
         if (session.state.linesRevision !== session.latestRevision) await session.refresh();
         const run = new AnalysisRun(session, scope);
-        const needEng = prefs.englishSyllables && run.lines.some((l) => /\p{Script=Latin}/u.test(l.text));
+        if (run.allLines.length === 0) {
+          toast('没有可处理的歌词行');
+          return;
+        }
+        const dictionary = loadUserDictionary();
+        const branchContext = session.state.branches?.find((b) => b.id === run.branch)?.language ?? '';
+        const untimedMasked = maskLinesForJapanese(run, run.lines, dictionary);
+        const needEng = run.lines.some((line, i) =>
+          detectLineDictionaryNeeds(line.text, false, 'split', prefs, untimedMasked[i]!, dictionary).needsEnglish,
+        );
         const dict = needEng ? await getEnglish() : undefined;
+        setEnglishDictReady(!!dict || (await getEnglish().then((d) => !!d).catch(() => false)));
         if (needEng && !dict) {
-          setPendingAction({ kind: 'split', scope });
+          const targetLine = scope === 'line' ? run.allLines[0] : undefined;
+          setPendingAction({
+            kind: 'split',
+            scope,
+            branchId: run.branch,
+            ...(targetLine ? { lineId: targetLine.id, lineText: targetLine.text } : {}),
+            revision: session.latestRevision,
+            requiredDicts: ['english'],
+          });
           setEnglishPrompt(true);
-          setDictPromptReason('英文按音节切分需要 CMUdict。当前歌词未改动，安装后请继续切分。');
+          setDictPromptReason(formatMissingDictReason(['english']));
           setDictDialogOpen(true);
           return;
         }
+        const englishSplitter = dict ? (word: string) => splitPronunciation(word, dict) : undefined;
         // When NAIST-jdic is installed, use morpheme boundaries so kana splitting never glues across words.
         let morphemesByLineId: Map<string, readonly string[]> | undefined;
-        if (run.lines.some((l) => /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(l.text))) {
-          const status = await defaultJapaneseDictStore.getStatus();
-          setDictStatus(status);
-          if (status.installed) {
-            const dictionary = loadUserDictionary();
-            const texts = run.lines.map((l) => l.text);
-            const analyzed = await defaultJapaneseFuriganaService.analyzeLinesDetailed(texts, {
-              singing: prefs.singing,
-              userDictionary: dictionary,
-            });
-            morphemesByLineId = new Map();
-            analyzed.forEach((entry, i) => {
-              const line = run.lines[i]!;
-              if (entry.morphemeSurfaces.join('') === line.text) {
-                morphemesByLineId!.set(line.id, entry.morphemeSurfaces);
-              }
+        const wantsMorphemes = run.lines.some((line, i) =>
+          detectLineDictionaryNeeds(line.text, false, 'split', prefs, untimedMasked[i]!, dictionary).wantsJapaneseMorphemes,
+        );
+        const status = await defaultJapaneseDictStore.getStatus();
+        setDictStatus(status);
+        if (wantsMorphemes && status.installed) {
+          const analyzed = await defaultJapaneseFuriganaService.analyzeLinesDetailed(untimedMasked, {
+            singing: prefs.singing,
+            userDictionary: dictionary,
+          });
+          const restored = restoreAnalyzedLines(run.lines, untimedMasked, analyzed);
+          morphemesByLineId = new Map();
+          run.lines.forEach((line, i) => {
+            const surfaces = restored.morphemeSurfaces[i];
+            if (surfaces) morphemesByLineId!.set(line.id, surfaces);
+          });
+        }
+        const lineIndexById = new Map(session.state.lines.map((l, idx) => [l.id, idx]));
+        const edits: ProjectEditCommand[] = [];
+        for (const line of run.lines) {
+          const morphemeSurfaces = morphemesByLineId?.get(line.id);
+          const plan = planLinePhonetics({
+            line,
+            lineIndex: lineIndexById.get(line.id) ?? 0,
+            action: 'split',
+            prefs,
+            overrides: overridesForLine(run.branch, line.id),
+            branchLanguage: branchContext,
+            userDictionary: dictionary,
+            dictAvailability: { japanese: status.installed, english: !!dict },
+            ...(morphemeSurfaces ? { morphemeSurfaces } : {}),
+            ...(englishSplitter ? { englishSplitter } : {}),
+            revision: session.latestRevision,
+          });
+          if (plan.resplitSegments) {
+            edits.push({
+              type: 'lyrics.resplitLine',
+              target: { branchId: run.branch, lineId: line.id },
+              segments: plan.resplitSegments,
+              estimateTimes: false,
             });
           }
         }
-        const edits = run.split(prefs, dict && ((word) => splitPronunciation(word, dict)), morphemesByLineId);
         const done = await run.write(edits);
         toast(
           done > 0
@@ -608,12 +673,12 @@ export function Workspace(props: {
         setFuriganaBusy(false);
       }
     },
-    [prefs, session],
+    [maskLinesForJapanese, overridesForLine, prefs, session],
   );
 
-  // Unified one-click「切分并注音」and「仅注音」pipeline (supports morphology-aware splitting + timed-line non-destructive ruby + diagnostics).
+  // Unified one-click「切分并注音」and「仅注音」pipeline (shares planner.ts with PhoneticsPopover preview).
   const runPhoneticsPipeline = useCallback(
-    async (kind: 'prepare' | 'furigana', scope: 'line' | 'branch') => {
+    async (kind: 'prepare' | 'furigana', scope: 'line' | 'branch', overwriteConflicts = false) => {
       if (furiganaLock.current) return;
       furiganaLock.current = true;
       setFuriganaBusy(true);
@@ -625,44 +690,88 @@ export function Workspace(props: {
           return;
         }
 
-        const needEng = kind === 'prepare' && prefs.englishSyllables && run.lines.some((l) => /\p{Script=Latin}/u.test(l.text));
-        const englishDict = needEng ? await getEnglish() : undefined;
-        if (needEng && !englishDict) {
-          setPendingAction({ kind, scope });
-          setEnglishPrompt(true);
-          setDictPromptReason('英文按音节切分需要 CMUdict。安装完成后即可继续处理。');
-          setDictDialogOpen(true);
-          return;
-        }
-        const englishSplitter = englishDict ? (word: string) => splitPronunciation(word, englishDict) : undefined;
-
         const dictionary = loadUserDictionary();
+        const branchContext = session.state.branches?.find((b) => b.id === run.branch)?.language ?? '';
         const untimedTexts = maskLinesForJapanese(run, run.lines, dictionary);
         const timedTexts = maskLinesForJapanese(run, run.timedLines, dictionary);
         const allTexts = [...untimedTexts, ...timedTexts];
-        const hasKanjiOrUserDict = allTexts.some(
-          (t) => /\p{Script=Han}/u.test(t) || dictionary.some((entry) => t.includes(entry.surface)),
+
+        const needEng = run.lines.some((line, i) =>
+          detectLineDictionaryNeeds(line.text, false, kind, prefs, untimedTexts[i]!, dictionary).needsEnglish,
         );
+        const needJa =
+          run.lines.some((line, i) =>
+            detectLineDictionaryNeeds(line.text, false, kind, prefs, untimedTexts[i]!, dictionary).needsJapanese,
+          ) ||
+          run.timedLines.some((line, i) =>
+            detectLineDictionaryNeeds(line.text, true, kind, prefs, timedTexts[i]!, dictionary).needsJapanese,
+          );
 
-        const status = await defaultJapaneseDictStore.getStatus();
+        const [englishDict, status] = await Promise.all([
+          needEng ? getEnglish() : getEnglish().catch(() => undefined),
+          defaultJapaneseDictStore.getStatus(),
+        ]);
         setDictStatus(status);
+        setEnglishDictReady(!!englishDict);
 
-        if (kind === 'furigana' && !hasKanjiOrUserDict) {
+        if (kind === 'furigana' && !needJa) {
           toast(`无可注音的日语汉字${run.skipped > 0 ? `（含已计时 ${run.skipped} 行）` : ''}`);
           return;
         }
 
-        if (hasKanjiOrUserDict && !status.installed) {
-          setPendingAction({ kind, scope });
-          setEnglishPrompt(false);
-          setDictPromptReason('日语注音与词界分析需要离线词典 NAIST-jdic（约 14~16 MB），下载或导入后即可自动继续。');
+        const missingDicts: DictionaryKind[] = [];
+        if (needJa && !status.installed) missingDicts.push('japanese');
+        if (needEng && !englishDict) missingDicts.push('english');
+
+        if (missingDicts.length > 0) {
+          const targetLine = scope === 'line' ? run.allLines[0] : undefined;
+          setPendingAction({
+            kind,
+            scope,
+            branchId: run.branch,
+            ...(targetLine ? { lineId: targetLine.id, lineText: targetLine.text } : {}),
+            revision: session.latestRevision,
+            requiredDicts: missingDicts,
+          });
+          setEnglishPrompt(missingDicts.length === 1 && missingDicts[0] === 'english');
+          setDictPromptReason(formatMissingDictReason(missingDicts));
           setDictDialogOpen(true);
           return;
         }
 
-        // Pure kana / English song in prepare mode when NAIST-jdic is not installed: run smart split directly.
+        const englishSplitter =
+          kind === 'prepare' && prefs.englishSyllables && englishDict
+            ? (word: string) => splitPronunciation(word, englishDict)
+            : undefined;
+
+        const lineIndexById = new Map(session.state.lines.map((l, idx) => [l.id, idx]));
+
+        // Pure kana / English song in prepare mode when NAIST-jdic is not installed: run shared planner directly.
         if (kind === 'prepare' && !status.installed) {
-          const edits = run.split(prefs, englishSplitter);
+          const edits: ProjectEditCommand[] = [];
+          for (const line of run.lines) {
+            const plan = planLinePhonetics({
+              line,
+              lineIndex: lineIndexById.get(line.id) ?? 0,
+              action: 'prepare',
+              prefs,
+              overrides: overridesForLine(run.branch, line.id),
+              branchLanguage: branchContext,
+              userDictionary: dictionary,
+              dictAvailability: { japanese: false, english: !!englishDict },
+              ...(englishSplitter ? { englishSplitter } : {}),
+              overwriteConflicts,
+              revision: session.latestRevision,
+            });
+            if (plan.resplitSegments) {
+              edits.push({
+                type: 'lyrics.resplitLine',
+                target: { branchId: run.branch, lineId: line.id },
+                segments: plan.resplitSegments,
+                estimateTimes: false,
+              });
+            }
+          }
           const done = await run.write(edits);
           setUnannotatedSpots([]);
           toast(
@@ -680,6 +789,46 @@ export function Workspace(props: {
         const untimedRestored = restoreAnalyzedLines(run.lines, untimedTexts, analyzedAll.slice(0, run.lines.length));
         const timedRestored = restoreAnalyzedLines(run.timedLines, timedTexts, analyzedAll.slice(run.lines.length));
 
+        const linePlans = new Map<string, LinePhoneticsPlan>();
+        run.lines.forEach((line, i) => {
+          linePlans.set(
+            line.id,
+            planLinePhonetics({
+              line,
+              lineIndex: lineIndexById.get(line.id) ?? i,
+              action: kind,
+              prefs,
+              overrides: overridesForLine(run.branch, line.id),
+              branchLanguage: branchContext,
+              userDictionary: dictionary,
+              dictAvailability: { japanese: status.installed, english: !!englishDict },
+              furiganaSpans: untimedRestored.spans[i] ?? [],
+              ...(untimedRestored.morphemeSurfaces[i] ? { morphemeSurfaces: untimedRestored.morphemeSurfaces[i] } : {}),
+              ...(englishSplitter ? { englishSplitter } : {}),
+              overwriteConflicts,
+              revision: session.latestRevision,
+            }),
+          );
+        });
+        run.timedLines.forEach((line, i) => {
+          linePlans.set(
+            line.id,
+            planLinePhonetics({
+              line,
+              lineIndex: lineIndexById.get(line.id) ?? i,
+              action: kind,
+              prefs,
+              overrides: overridesForLine(run.branch, line.id),
+              branchLanguage: branchContext,
+              userDictionary: dictionary,
+              dictAvailability: { japanese: status.installed, english: !!englishDict },
+              furiganaSpans: timedRestored.spans[i] ?? [],
+              overwriteConflicts,
+              revision: session.latestRevision,
+            }),
+          );
+        });
+
         const report = await annotateDetailed(run, untimedRestored.spans, {
           ...(kind === 'prepare'
             ? {
@@ -691,12 +840,20 @@ export function Workspace(props: {
               }
             : {}),
           ...(run.timedLines.length > 0 ? { timedSpans: timedRestored.spans } : {}),
+          overwriteConflicts,
+          linePlans,
         });
 
         setUnannotatedSpots(report.unannotatedSpots);
         unannotatedIdxRef.current = 0;
 
-        if (report.unannotatedSpots.length > 0) {
+        const replaceableConflicts = report.conflicts.filter((c) => c.reason !== 'timed-ruby');
+        if (replaceableConflicts.length > 0 && !overwriteConflicts) {
+          toast(report.summary, {
+            label: '查看冲突',
+            run: () => promptConflictOverwrite(replaceableConflicts, () => void runPhoneticsPipeline(kind, scope, true)),
+          });
+        } else if (report.unannotatedSpots.length > 0) {
           toast(`${report.summary}（另有 ${report.unannotatedSpots.length} 处汉字未注音）`, {
             label: '定位未注音',
             run: () => jumpToUnannotated(report.unannotatedSpots, 0),
@@ -712,7 +869,7 @@ export function Workspace(props: {
         setFuriganaBusy(false);
       }
     },
-    [jumpToUnannotated, maskLinesForJapanese, prefs, session],
+    [jumpToUnannotated, maskLinesForJapanese, overridesForLine, prefs, promptConflictOverwrite, session],
   );
 
   const runPrepare = useCallback((scope: 'line' | 'branch') => runPhoneticsPipeline('prepare', scope), [runPhoneticsPipeline]);
@@ -1102,6 +1259,8 @@ export function Workspace(props: {
             onModeChange={handleModeChange}
             selectedLine={paneSelectedLine}
             dictStatus={dictStatus}
+            englishDictReady={englishDictReady}
+            dictRevision={dictRevision}
             furiganaBusy={furiganaBusy}
             feedback={feedback}
             languages={languages}
@@ -1181,6 +1340,7 @@ export function Workspace(props: {
           <DictionaryManagerDialog
             open={dictDialogOpen}
             englishPrompt={englishPrompt}
+            {...(pendingAction ? { requiredDicts: pendingAction.requiredDicts } : {})}
             onClose={() => {
               setEnglishPrompt(false);
               setDictDialogOpen(false);
@@ -1188,12 +1348,33 @@ export function Workspace(props: {
               setDictPromptReason(undefined);
             }}
             promptReason={dictPromptReason}
-            onStatusChange={setDictStatus}
+            onStatusChange={(next) => {
+              setDictStatus(next);
+              setDictRevision((v) => v + 1);
+            }}
+            onEnglishStatusChange={(ready) => {
+              setEnglishDictReady(ready);
+              setDictRevision((v) => v + 1);
+            }}
+            onUserDictChange={() => setDictRevision((v) => v + 1)}
             onReadyAction={
               pendingAction
                 ? () => {
                     const action = pendingAction;
                     setPendingAction(null);
+                    const curBranch = session.state.branchId;
+                    const curRev = session.latestRevision;
+                    const curLineId = session.state.selection?.lineId;
+                    const curLine = action.lineId ? session.state.lines.find((l) => l.id === action.lineId) : undefined;
+                    const targetChanged =
+                      curBranch !== action.branchId ||
+                      curRev !== action.revision ||
+                      (action.scope === 'line' &&
+                        (curLineId !== action.lineId || !curLine || curLine.text !== action.lineText));
+                    if (targetChanged) {
+                      toast('目标来源或歌词行在词典准备期间已变化，已停止自动执行，请确认后再运行');
+                      return;
+                    }
                     if (action.kind === 'prepare') void runPrepare(action.scope);
                     else if (action.kind === 'split') void runSmartSplit(action.scope);
                     else void runAutoFurigana(action.scope);

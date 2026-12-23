@@ -1,0 +1,897 @@
+// 共享的无写入歌词切分与注音分析规划模块：
+// 供「切分与注音」浮层预览与批量执行共用，确保预览、按钮目标与实际落盘命令严格一致。
+
+import type { Revision } from '../../protocol';
+import { lineHasChildTiming } from '../lyrics/timing-keymap';
+import type { EditorLine } from '../model/lyrics';
+import { rubyOf } from '../model/ruby-segments';
+import { containsKanji } from '../model/token-semantics';
+import {
+  partitionByUserDictionary,
+  type FuriganaSpan,
+  type LineFuriganaAnalysis,
+  type LineFuriganaPlan,
+} from './japanese-furigana';
+import { languageFor, readingText, singingSegments, validSegments, type Language } from './singing';
+import type { TimingPreferences } from './timing-preferences';
+import type { UserDictionaryEntry } from './user-dictionary';
+
+export type PhoneticsAction = 'prepare' | 'split' | 'furigana';
+export type PhoneticsScope = 'line' | 'branch';
+export type DictionaryKind = 'japanese' | 'english';
+
+export interface DictionaryAvailability {
+  japanese: boolean;
+  english: boolean;
+}
+
+export interface LineSnapshot {
+  branchId: string;
+  lineId: string;
+  lineIndex: number;
+  revision?: Revision;
+  text: string;
+  tokenTexts: readonly string[];
+  tokenIds: readonly string[];
+  isTimed: boolean;
+  rubyFingerprint: string;
+}
+
+export interface LanguageSpan {
+  start: number;
+  end: number;
+  text: string;
+  language: 'ja' | 'zh' | 'en' | 'neutral' | 'ambiguous' | 'unsupported';
+  reason: string;
+  allowJapaneseRuby: boolean;
+  allowEnglishSplit: boolean;
+  skipReason?: string;
+}
+
+export interface RubyConflict {
+  lineId: string;
+  lineIndex: number;
+  tokenId?: string;
+  start: number;
+  end: number;
+  surface: string;
+  existing: string[];
+  proposed: string[];
+  reason: 'different-ruby' | 'timed-ruby' | 'boundary-loss';
+}
+
+export interface PlannedToken {
+  start: number;
+  end: number;
+  text: string;
+  rubySegments?: string[];
+  existingRubySegments?: string[];
+  rubySource: 'user-dict' | 'kuromoji' | 'kanji-fallback' | 'existing' | 'none';
+  protected: boolean;
+  boundaryChange: 'unchanged' | 'merged' | 'split';
+  conflict?: RubyConflict;
+  skipReason?: string;
+}
+
+export interface LinePlanStats {
+  contentTokenCount: number;
+  rubyBeatCount: number;
+  rubyTokenCount: number;
+  conflictCount: number;
+  changedBoundaries: boolean;
+}
+
+export interface LinePhoneticsPlan {
+  snapshot: LineSnapshot;
+  action: PhoneticsAction;
+  status: 'ready' | 'no-change' | 'skipped-timed' | 'skipped-empty' | 'conflict' | 'estimated';
+  estimated: boolean;
+  missingDictionaries: DictionaryKind[];
+  skipReason?: string;
+  tokens: PlannedToken[];
+  conflicts: RubyConflict[];
+  pendingConfirmations: string[];
+  stats: LinePlanStats;
+  resplitSegments?: string[];
+  rubyByTokenIndex: Map<number, string[]>;
+  timedRubyEdits: Array<{ tokenId: string; segments: string[] }>;
+  furiganaPlan?: LineFuriganaPlan;
+  languageSpans: LanguageSpan[];
+}
+
+export interface LineDictionaryNeeds {
+  needsJapanese: boolean;
+  needsEnglish: boolean;
+  wantsJapaneseMorphemes: boolean;
+}
+
+export interface PlanLineOptions {
+  line: EditorLine;
+  lineIndex: number;
+  action: PhoneticsAction;
+  prefs: TimingPreferences;
+  overrides: readonly Language[];
+  branchLanguage?: string;
+  userDictionary: readonly UserDictionaryEntry[];
+  dictAvailability: DictionaryAvailability;
+  furiganaSpans?: readonly FuriganaSpan[];
+  morphemeSurfaces?: readonly string[];
+  englishSplitter?: (word: string) => string[];
+  overwriteConflicts?: boolean;
+  revision?: Revision;
+}
+
+interface ExistingTokenRuby {
+  tokenId: string;
+  start: number;
+  end: number;
+  text: string;
+  hasRubyEntry: boolean;
+  segments: string[];
+  hasTimedRuby: boolean;
+}
+
+function sameStrings(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  return a.length === b.length && a.every((item, i) => item === b[i]);
+}
+
+function rubyFingerprint(line: EditorLine): string {
+  return line.ruby
+    .map((r) => `${r.baseTokenId}:${r.segments.map((s) => `${s.text}@${s.time.startUs ?? ''}-${s.time.endUs ?? ''}`).join(',')}`)
+    .join('|');
+}
+
+export function captureLineSnapshot(line: EditorLine, lineIndex: number, revision?: Revision): LineSnapshot {
+  return {
+    branchId: line.branchId,
+    lineId: line.id,
+    lineIndex,
+    ...(revision !== undefined ? { revision } : {}),
+    text: line.text,
+    tokenTexts: line.tokens.map((t) => t.text),
+    tokenIds: line.tokens.map((t) => t.id),
+    isTimed: lineHasChildTiming(line),
+    rubyFingerprint: rubyFingerprint(line),
+  };
+}
+
+export function snapshotMatchesLine(snapshot: LineSnapshot, line: EditorLine | undefined, currentRevision?: Revision): boolean {
+  if (!line) return false;
+  if (snapshot.revision !== undefined && currentRevision !== undefined && snapshot.revision !== currentRevision) return false;
+  if (line.branchId !== snapshot.branchId || line.id !== snapshot.lineId || line.text !== snapshot.text) return false;
+  if (lineHasChildTiming(line) !== snapshot.isTimed) return false;
+  if (line.tokens.length !== snapshot.tokenTexts.length) return false;
+  for (let i = 0; i < line.tokens.length; i++) {
+    if (line.tokens[i]!.id !== snapshot.tokenIds[i] || line.tokens[i]!.text !== snapshot.tokenTexts[i]) return false;
+  }
+  return rubyFingerprint(line) === snapshot.rubyFingerprint;
+}
+
+export function userDictionaryVersion(entries: readonly UserDictionaryEntry[]): string {
+  return entries.map((e) => `${e.surface}=${e.segments.join('\u001f')}`).join('\u001e');
+}
+
+export function buildJapaneseMaskedText(
+  text: string,
+  overrides: readonly Language[],
+  branchContext = '',
+  userDictionary: readonly UserDictionaryEntry[] = [],
+): string {
+  const masked = readingText(text, [...overrides], branchContext);
+  if (!userDictionary.length) return masked;
+  let pos = 0;
+  return partitionByUserDictionary(text, userDictionary)
+    .map((part) => {
+      const start = pos;
+      pos += part.text.length;
+      return part.userEntry ? part.text : masked.slice(start, pos);
+    })
+    .join('');
+}
+
+export function restoreMaskedAnalysis(
+  originalText: string,
+  maskedText: string,
+  analysis: LineFuriganaAnalysis | undefined,
+): { spans: FuriganaSpan[]; morphemeSurfaces?: string[] } {
+  if (!analysis) return { spans: [] };
+  let spans: FuriganaSpan[] = [];
+  if (analysis.spans.map((s) => s.surface).join('') === maskedText) {
+    let pos = 0;
+    spans = analysis.spans.map((span) => {
+      const surface = originalText.slice(pos, pos + span.surface.length);
+      pos += span.surface.length;
+      return { ...span, surface };
+    });
+  }
+  let morphemeSurfaces: string[] | undefined;
+  if (analysis.morphemeSurfaces.join('') === maskedText) {
+    let pos = 0;
+    morphemeSurfaces = analysis.morphemeSurfaces.map((s) => {
+      const surface = originalText.slice(pos, pos + s.length);
+      pos += s.length;
+      return surface;
+    });
+  }
+  return { spans, ...(morphemeSurfaces ? { morphemeSurfaces } : {}) };
+}
+
+/** 构造带原文 UTF-16 坐标的语言区间（将在阶段 2 扩展为完整的混合语言细分）。 */
+export function analyzeLanguageSpans(
+  text: string,
+  overrides: readonly Language[],
+  branchContext = '',
+): LanguageSpan[] {
+  if (!text) return [];
+  const lineLang = languageFor(text, [...overrides], branchContext);
+  const explicit = overrides.find((v) => v !== 'auto');
+  const reason = explicit ? `覆盖:${explicit}` : '自动';
+  return [
+    {
+      start: 0,
+      end: text.length,
+      text,
+      language: lineLang === 'auto' ? 'ja' : lineLang,
+      reason,
+      allowJapaneseRuby: lineLang === 'ja',
+      allowEnglishSplit: /\p{Script=Latin}/u.test(text),
+    },
+  ];
+}
+
+export function detectLineDictionaryNeeds(
+  text: string,
+  isTimed: boolean,
+  action: PhoneticsAction,
+  prefs: TimingPreferences,
+  maskedText: string,
+  userDictionary: readonly UserDictionaryEntry[],
+): LineDictionaryNeeds {
+  const hasLatin = /\p{Script=Latin}/u.test(text);
+  const hasKana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text);
+  const hasKanjiOrUserDict =
+    /\p{Script=Han}/u.test(maskedText) || userDictionary.some((entry) => text.includes(entry.surface));
+  const needsEnglish = (action === 'split' || action === 'prepare') && !isTimed && prefs.englishSyllables && hasLatin;
+  const needsJapanese = (action === 'furigana' || action === 'prepare') && hasKanjiOrUserDict;
+  const wantsJapaneseMorphemes = (action === 'split' || action === 'prepare') && !isTimed && hasKana;
+  return { needsJapanese, needsEnglish, wantsJapaneseMorphemes };
+}
+
+function hasReading(span: FuriganaSpan): span is FuriganaSpan & { rubySegments: string[] } {
+  return !!span.rubySegments?.length && (span.source === 'user-dict' || containsKanji(span.surface));
+}
+
+function positionedSpans(spans: readonly FuriganaSpan[]) {
+  let offset = 0;
+  return spans.map((span) => {
+    const start = offset;
+    offset += span.surface.length;
+    return { start, end: offset, span };
+  });
+}
+
+function extractExistingTokens(line: EditorLine): ExistingTokenRuby[] {
+  const result: ExistingTokenRuby[] = [];
+  let offset = 0;
+  for (const token of line.tokens) {
+    const start = offset;
+    const end = offset + token.text.length;
+    offset = end;
+    const ruby = rubyOf(line, token.id);
+    const segments = ruby?.segments.map((s) => s.text) ?? [];
+    const hasTimedRuby = ruby?.segments.some((s) => s.time.startUs !== undefined || s.time.endUs !== undefined) ?? false;
+    result.push({
+      tokenId: token.id,
+      start,
+      end,
+      text: token.text,
+      hasRubyEntry: !!ruby,
+      segments,
+      hasTimedRuby,
+    });
+  }
+  return result;
+}
+
+function classifyBoundaryChange(
+  start: number,
+  end: number,
+  existingTokens: readonly ExistingTokenRuby[],
+): 'unchanged' | 'merged' | 'split' {
+  if (!existingTokens.length) return 'unchanged';
+  const exact = existingTokens.find((t) => t.start === start && t.end === end);
+  if (exact) return 'unchanged';
+  const overlapping = existingTokens.filter((t) => t.start < end && t.end > start);
+  if (overlapping.length > 1) return 'merged';
+  if (overlapping.length === 1 && (overlapping[0]!.start < start || overlapping[0]!.end > end)) return 'split';
+  return 'unchanged';
+}
+
+function synthesizeUserDictSpans(text: string, userDictionary: readonly UserDictionaryEntry[]): FuriganaSpan[] {
+  if (!text) return [];
+  return partitionByUserDictionary(text, userDictionary).map((part) =>
+    part.userEntry
+      ? {
+          surface: part.text,
+          rubySegments: [...part.userEntry.segments],
+          isKanji: containsKanji(part.text),
+          source: 'user-dict' as const,
+        }
+      : {
+          surface: part.text,
+          isKanji: containsKanji(part.text),
+          source: 'none' as const,
+        },
+  );
+}
+
+function buildStats(tokens: readonly PlannedToken[], conflicts: readonly RubyConflict[], existingTokenTexts: readonly string[]): LinePlanStats {
+  let contentTokenCount = 0;
+  let rubyBeatCount = 0;
+  let rubyTokenCount = 0;
+  for (const tok of tokens) {
+    if (tok.text.trim().length > 0) contentTokenCount++;
+    if (tok.rubySegments?.length) {
+      rubyTokenCount++;
+      rubyBeatCount += tok.rubySegments.length;
+    }
+  }
+  const changedBoundaries =
+    tokens.length !== existingTokenTexts.length || tokens.some((t, i) => t.text !== existingTokenTexts[i]);
+  return {
+    contentTokenCount,
+    rubyBeatCount,
+    rubyTokenCount,
+    conflictCount: conflicts.length,
+    changedBoundaries,
+  };
+}
+
+/**
+ * 为单行歌词生成无写入的完整切分/注音规划（预览与批量执行共用）。
+ */
+export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
+  const {
+    line,
+    lineIndex,
+    action,
+    prefs,
+    overrides,
+    branchLanguage = '',
+    userDictionary,
+    dictAvailability,
+    morphemeSurfaces,
+    englishSplitter,
+    overwriteConflicts = false,
+    revision,
+  } = options;
+
+  const snapshot = captureLineSnapshot(line, lineIndex, revision);
+  const languageSpans = analyzeLanguageSpans(line.text, overrides, branchLanguage);
+  const maskedText = buildJapaneseMaskedText(line.text, overrides, branchLanguage, userDictionary);
+  const needs = detectLineDictionaryNeeds(line.text, snapshot.isTimed, action, prefs, maskedText, userDictionary);
+
+  const missingDictionaries: DictionaryKind[] = [];
+  if (needs.needsJapanese && !dictAvailability.japanese) missingDictionaries.push('japanese');
+  if (needs.needsEnglish && !dictAvailability.english) missingDictionaries.push('english');
+  const estimated =
+    missingDictionaries.length > 0 || (needs.wantsJapaneseMorphemes && !dictAvailability.japanese);
+
+  const existingTokens = extractExistingTokens(line);
+  const existingTokenTexts = line.tokens.map((t) => t.text);
+  const existingByStart = new Map(existingTokens.map((t) => [t.start, t]));
+
+  const pendingConfirmations: string[] = [];
+  if (missingDictionaries.includes('japanese')) pendingConfirmations.push('缺少日语词典 NAIST-jdic，当前为估算预览');
+  if (missingDictionaries.includes('english')) pendingConfirmations.push('缺少英文词典 CMUdict，英文暂保持整词');
+
+  // Empty line
+  if (!line.text.trim()) {
+    const tokens: PlannedToken[] = existingTokens.map((t) => ({
+      start: t.start,
+      end: t.end,
+      text: t.text,
+      ...(t.segments.length ? { rubySegments: t.segments, existingRubySegments: t.segments } : {}),
+      rubySource: t.segments.length ? 'existing' : 'none',
+      protected: t.hasRubyEntry,
+      boundaryChange: 'unchanged',
+    }));
+    return {
+      snapshot,
+      action,
+      status: 'skipped-empty',
+      estimated: false,
+      missingDictionaries: [],
+      skipReason: '空行已跳过',
+      tokens,
+      conflicts: [],
+      pendingConfirmations: [],
+      stats: buildStats(tokens, [], existingTokenTexts),
+      rubyByTokenIndex: new Map(),
+      timedRubyEdits: [],
+      languageSpans,
+    };
+  }
+
+  // Action: split only
+  if (action === 'split') {
+    if (snapshot.isTimed) {
+      const tokens: PlannedToken[] = existingTokens.map((t) => ({
+        start: t.start,
+        end: t.end,
+        text: t.text,
+        ...(t.segments.length ? { rubySegments: t.segments, existingRubySegments: t.segments } : {}),
+        rubySource: t.segments.length ? 'existing' : 'none',
+        protected: true,
+        boundaryChange: 'unchanged',
+        skipReason: '已计时行',
+      }));
+      return {
+        snapshot,
+        action,
+        status: 'skipped-timed',
+        estimated: false,
+        missingDictionaries: [],
+        skipReason: '已有词元或注音拍时间，仅切分跳过',
+        tokens,
+        conflicts: [],
+        pendingConfirmations: [],
+        stats: buildStats(tokens, [], existingTokenTexts),
+        rubyByTokenIndex: new Map(),
+        timedRubyEdits: [],
+        languageSpans,
+      };
+    }
+
+    const preserveRanges = existingTokens
+      .filter((t) => t.hasRubyEntry && (t.text.length > 1 || t.segments.length > 0))
+      .map((t) => ({ start: t.start, end: t.end }));
+
+    const nextSegments = singingSegments(line.text, prefs, existingTokenTexts, englishSplitter, {
+      ...(morphemeSurfaces ? { morphemeSurfaces } : {}),
+      preserveRanges,
+    });
+    const finalSegments = validSegments(line.text, nextSegments) ? nextSegments : existingTokenTexts.length ? existingTokenTexts : [line.text];
+
+    let offset = 0;
+    const tokens: PlannedToken[] = finalSegments.map((seg) => {
+      const start = offset;
+      const end = offset + seg.length;
+      offset = end;
+      const matched = existingByStart.get(start);
+      const exactExisting = matched && matched.end === end ? matched : undefined;
+      const hasRuby = !!exactExisting?.segments.length;
+      return {
+        start,
+        end,
+        text: seg,
+        ...(hasRuby ? { rubySegments: exactExisting!.segments, existingRubySegments: exactExisting!.segments } : {}),
+        rubySource: hasRuby ? 'existing' : 'none',
+        protected: !!exactExisting?.hasRubyEntry,
+        boundaryChange: classifyBoundaryChange(start, end, existingTokens),
+      };
+    });
+
+    const stats = buildStats(tokens, [], existingTokenTexts);
+    const resplitSegments = stats.changedBoundaries ? finalSegments : undefined;
+    return {
+      snapshot,
+      action,
+      status: estimated ? 'estimated' : resplitSegments ? 'ready' : 'no-change',
+      estimated,
+      missingDictionaries,
+      tokens,
+      conflicts: [],
+      pendingConfirmations,
+      stats,
+      ...(resplitSegments ? { resplitSegments } : {}),
+      rubyByTokenIndex: new Map(),
+      timedRubyEdits: [],
+      languageSpans,
+    };
+  }
+
+  // Effective spans for 'furigana' and 'prepare'
+  const effectiveSpans: readonly FuriganaSpan[] =
+    options.furiganaSpans && options.furiganaSpans.map((s) => s.surface).join('') === line.text
+      ? options.furiganaSpans
+      : synthesizeUserDictSpans(line.text, userDictionary);
+  const spanRanges = positionedSpans(effectiveSpans);
+
+  // Timed line path (shared by 'furigana' and 'prepare'): never resplit, never touch timed rubies.
+  if (snapshot.isTimed) {
+    const byStart = new Map(spanRanges.map((r) => [r.start, r]));
+    const conflicts: RubyConflict[] = [];
+    const timedRubyEdits: Array<{ tokenId: string; segments: string[] }> = [];
+    const tokens: PlannedToken[] = [];
+
+    for (const existing of existingTokens) {
+      let cursor = existing.start;
+      const proposed: string[] = [];
+      let proposedSource: PlannedToken['rubySource'] = 'none';
+      while (cursor < existing.end) {
+        const range = byStart.get(cursor);
+        if (!range || range.end <= cursor || range.end > existing.end || !hasReading(range.span)) break;
+        proposed.push(...range.span.rubySegments);
+        proposedSource = range.span.source;
+        cursor = range.end;
+      }
+
+      const fullMatch = cursor === existing.end && proposed.length > 0;
+      if (!fullMatch) {
+        tokens.push({
+          start: existing.start,
+          end: existing.end,
+          text: existing.text,
+          ...(existing.segments.length
+            ? { rubySegments: existing.segments, existingRubySegments: existing.segments }
+            : {}),
+          rubySource: existing.segments.length ? 'existing' : 'none',
+          protected: true,
+          boundaryChange: 'unchanged',
+        });
+        continue;
+      }
+
+      if (sameStrings(existing.segments, proposed)) {
+        tokens.push({
+          start: existing.start,
+          end: existing.end,
+          text: existing.text,
+          rubySegments: existing.segments,
+          existingRubySegments: existing.segments,
+          rubySource: 'existing',
+          protected: true,
+          boundaryChange: 'unchanged',
+        });
+        continue;
+      }
+
+      if (existing.hasTimedRuby) {
+        const conflict: RubyConflict = {
+          lineId: line.id,
+          lineIndex,
+          tokenId: existing.tokenId,
+          start: existing.start,
+          end: existing.end,
+          surface: existing.text,
+          existing: existing.segments,
+          proposed,
+          reason: 'timed-ruby',
+        };
+        conflicts.push(conflict);
+        tokens.push({
+          start: existing.start,
+          end: existing.end,
+          text: existing.text,
+          rubySegments: existing.segments,
+          existingRubySegments: existing.segments,
+          rubySource: 'existing',
+          protected: true,
+          boundaryChange: 'unchanged',
+          conflict,
+          skipReason: '已有注音时间，保持原读音',
+        });
+        continue;
+      }
+
+      if (existing.segments.length > 0 && !overwriteConflicts) {
+        const conflict: RubyConflict = {
+          lineId: line.id,
+          lineIndex,
+          tokenId: existing.tokenId,
+          start: existing.start,
+          end: existing.end,
+          surface: existing.text,
+          existing: existing.segments,
+          proposed,
+          reason: 'different-ruby',
+        };
+        conflicts.push(conflict);
+        tokens.push({
+          start: existing.start,
+          end: existing.end,
+          text: existing.text,
+          rubySegments: existing.segments,
+          existingRubySegments: existing.segments,
+          rubySource: 'existing',
+          protected: true,
+          boundaryChange: 'unchanged',
+          conflict,
+          skipReason: '已有不同读音，默认保留',
+        });
+        continue;
+      }
+
+      timedRubyEdits.push({ tokenId: existing.tokenId, segments: proposed });
+      tokens.push({
+        start: existing.start,
+        end: existing.end,
+        text: existing.text,
+        rubySegments: proposed,
+        ...(existing.segments.length ? { existingRubySegments: existing.segments } : {}),
+        rubySource: proposedSource,
+        protected: true,
+        boundaryChange: 'unchanged',
+      });
+    }
+
+    if (conflicts.length) {
+      pendingConfirmations.push(`存在 ${conflicts.length} 处已有读音冲突（默认保留）`);
+    }
+    const stats = buildStats(tokens, conflicts, existingTokenTexts);
+    return {
+      snapshot,
+      action,
+      status: estimated
+        ? 'estimated'
+        : timedRubyEdits.length > 0
+          ? 'ready'
+          : conflicts.length > 0
+            ? 'conflict'
+            : 'no-change',
+      estimated,
+      missingDictionaries,
+      ...(timedRubyEdits.length === 0 && conflicts.length === 0 ? { skipReason: '已计时行无可补注词元' } : {}),
+      tokens,
+      conflicts,
+      pendingConfirmations,
+      stats,
+      rubyByTokenIndex: new Map(),
+      timedRubyEdits,
+      languageSpans,
+    };
+  }
+
+  // Untimed line: evaluate conflicts against existing rubies first so both 'furigana' and 'prepare'
+  // protect timed/conflicting rubies and never break mount points of preserved rubies.
+  const conflicts: RubyConflict[] = [];
+  const conflictByStart = new Map<number, RubyConflict>();
+  const protectedExisting = new Map<number, ExistingTokenRuby>();
+  const acceptedSpans = new Map<number, { start: number; end: number; span: FuriganaSpan & { rubySegments: string[] } }>();
+
+  // First, always protect timed existing rubies
+  for (const ex of existingTokens) {
+    if (ex.hasTimedRuby) protectedExisting.set(ex.start, ex);
+  }
+
+  for (const range of spanRanges) {
+    if (!hasReading(range.span)) continue;
+    const overlappingRubied = existingTokens.filter(
+      (ex) => ex.segments.length > 0 && ex.start < range.end && ex.end > range.start,
+    );
+
+    if (overlappingRubied.length === 0) {
+      acceptedSpans.set(range.start, { start: range.start, end: range.end, span: range.span });
+      continue;
+    }
+
+    const exact = overlappingRubied.length === 1 && overlappingRubied[0]!.start === range.start && overlappingRubied[0]!.end === range.end
+      ? overlappingRubied[0]!
+      : undefined;
+
+    if (exact) {
+      if (sameStrings(exact.segments, range.span.rubySegments)) {
+        acceptedSpans.set(range.start, { start: range.start, end: range.end, span: range.span });
+      } else if (exact.hasTimedRuby) {
+        const conflict: RubyConflict = {
+          lineId: line.id,
+          lineIndex,
+          tokenId: exact.tokenId,
+          start: exact.start,
+          end: exact.end,
+          surface: exact.text,
+          existing: exact.segments,
+          proposed: range.span.rubySegments,
+          reason: 'timed-ruby',
+        };
+        conflicts.push(conflict);
+        conflictByStart.set(exact.start, conflict);
+        protectedExisting.set(exact.start, exact);
+      } else if (!overwriteConflicts) {
+        const conflict: RubyConflict = {
+          lineId: line.id,
+          lineIndex,
+          tokenId: exact.tokenId,
+          start: exact.start,
+          end: exact.end,
+          surface: exact.text,
+          existing: exact.segments,
+          proposed: range.span.rubySegments,
+          reason: 'different-ruby',
+        };
+        conflicts.push(conflict);
+        conflictByStart.set(exact.start, conflict);
+        protectedExisting.set(exact.start, exact);
+      } else {
+        acceptedSpans.set(range.start, { start: range.start, end: range.end, span: range.span });
+      }
+      continue;
+    }
+
+    // Partial overlap with existing rubied token(s): changing boundaries would detach existing ruby!
+    const hasTimedOverlap = overlappingRubied.some((ex) => ex.hasTimedRuby);
+    if (hasTimedOverlap || !overwriteConflicts) {
+      for (const ex of overlappingRubied) {
+        protectedExisting.set(ex.start, ex);
+        if (!conflictByStart.has(ex.start)) {
+          const conflict: RubyConflict = {
+            lineId: line.id,
+            lineIndex,
+            tokenId: ex.tokenId,
+            start: ex.start,
+            end: ex.end,
+            surface: ex.text,
+            existing: ex.segments,
+            proposed: range.span.rubySegments,
+            reason: ex.hasTimedRuby ? 'timed-ruby' : 'boundary-loss',
+          };
+          conflicts.push(conflict);
+          conflictByStart.set(ex.start, conflict);
+        }
+      }
+      continue;
+    }
+
+    acceptedSpans.set(range.start, { start: range.start, end: range.end, span: range.span });
+  }
+
+  // Also protect any untouched existing rubied token so resplit never detaches its mount point.
+  for (const ex of existingTokens) {
+    if (!ex.hasRubyEntry || (!ex.segments.length && ex.text.length <= 1)) continue;
+    const coveredByAccepted = [...acceptedSpans.values()].some((a) => a.start < ex.end && a.end > ex.start);
+    if (!coveredByAccepted) {
+      protectedExisting.set(ex.start, ex);
+    }
+  }
+
+  let tokenTexts: string[];
+  if (action === 'furigana') {
+    const cuts = new Set<number>([0, line.text.length]);
+    let pos = 0;
+    let tokensAlignText = true;
+    for (const token of line.tokens) {
+      if (!line.text.startsWith(token.text, pos)) {
+        tokensAlignText = false;
+        break;
+      }
+      pos += token.text.length;
+      cuts.add(pos);
+    }
+    if (!tokensAlignText || pos !== line.text.length) {
+      cuts.clear();
+      cuts.add(0).add(line.text.length);
+    }
+    for (const { start, end } of acceptedSpans.values()) {
+      for (let p = start + 1; p < end; p++) cuts.delete(p);
+      cuts.add(start).add(end);
+    }
+    // Re-assert protected existing boundaries
+    for (const ex of protectedExisting.values()) {
+      for (let p = ex.start + 1; p < ex.end; p++) cuts.delete(p);
+      cuts.add(ex.start).add(ex.end);
+    }
+    const sortedCuts = [...cuts].sort((a, b) => a - b);
+    tokenTexts = [];
+    for (let i = 1; i < sortedCuts.length; i++) {
+      tokenTexts.push(line.text.slice(sortedCuts[i - 1]!, sortedCuts[i]!));
+    }
+    if (!validSegments(line.text, tokenTexts)) {
+      tokenTexts = existingTokenTexts.length ? [...existingTokenTexts] : [line.text];
+    }
+  } else {
+    // action === 'prepare'
+    const preserveRanges: Array<{ start: number; end: number }> = [];
+    for (const { start, end } of acceptedSpans.values()) preserveRanges.push({ start, end });
+    for (const ex of protectedExisting.values()) preserveRanges.push({ start: ex.start, end: ex.end });
+    const computed = singingSegments(line.text, prefs, existingTokenTexts, englishSplitter, {
+      preserveRanges,
+      ...(morphemeSurfaces ? { morphemeSurfaces } : {}),
+    });
+    tokenTexts = validSegments(line.text, computed)
+      ? computed
+      : existingTokenTexts.length
+        ? [...existingTokenTexts]
+        : [line.text];
+  }
+
+  // Assemble PlannedToken[] and rubyByTokenIndex (note: rubyByTokenIndex contains rubies that should
+  // exist on the resulting tokens, including preserved existing rubies if resplit happens, so
+  // buildFuriganaRubyEdits can restore preserved rubies if the line is resplit!)
+  const rubyByTokenIndex = new Map<number, string[]>();
+  const tokens: PlannedToken[] = [];
+  let offset = 0;
+  let hasNewOrChangedRuby = false;
+
+  for (const [idx, text] of tokenTexts.entries()) {
+    const start = offset;
+    const end = offset + text.length;
+    offset = end;
+
+    const accepted = acceptedSpans.get(start);
+    const preserved = protectedExisting.get(start);
+    const exactExisting = existingByStart.get(start);
+    const matchedExisting = exactExisting && exactExisting.end === end ? exactExisting : undefined;
+    const conflict = conflictByStart.get(start);
+    const boundaryChange = classifyBoundaryChange(start, end, existingTokens);
+
+    if (preserved && preserved.end === end) {
+      if (preserved.segments.length > 0) {
+        rubyByTokenIndex.set(idx, [...preserved.segments]);
+      }
+      tokens.push({
+        start,
+        end,
+        text,
+        ...(preserved.segments.length
+          ? { rubySegments: [...preserved.segments], existingRubySegments: [...preserved.segments] }
+          : {}),
+        rubySource: preserved.segments.length ? 'existing' : 'none',
+        protected: true,
+        boundaryChange,
+        ...(conflict ? { conflict } : {}),
+        ...(conflict ? { skipReason: conflict.reason === 'timed-ruby' ? '已有注音时间，保持原读音' : '已有不同读音，默认保留' } : {}),
+      });
+    } else if (accepted && accepted.end === end) {
+      rubyByTokenIndex.set(idx, [...accepted.span.rubySegments]);
+      if (!matchedExisting || !sameStrings(matchedExisting.segments, accepted.span.rubySegments)) {
+        hasNewOrChangedRuby = true;
+      }
+      tokens.push({
+        start,
+        end,
+        text,
+        rubySegments: [...accepted.span.rubySegments],
+        ...(matchedExisting?.segments.length ? { existingRubySegments: [...matchedExisting.segments] } : {}),
+        rubySource: accepted.span.source,
+        protected: false,
+        boundaryChange,
+      });
+    } else {
+      tokens.push({
+        start,
+        end,
+        text,
+        ...(matchedExisting?.segments.length
+          ? { rubySegments: [...matchedExisting.segments], existingRubySegments: [...matchedExisting.segments] }
+          : {}),
+        rubySource: matchedExisting?.segments.length ? 'existing' : 'none',
+        protected: false,
+        boundaryChange,
+      });
+    }
+  }
+
+  if (conflicts.length) {
+    pendingConfirmations.push(`存在 ${conflicts.length} 处已有读音冲突（默认保留）`);
+  }
+
+  const stats = buildStats(tokens, conflicts, existingTokenTexts);
+  const resplitSegments = stats.changedBoundaries ? tokenTexts : undefined;
+  const furiganaPlan: LineFuriganaPlan | undefined =
+    resplitSegments || hasNewOrChangedRuby ? { tokenTexts, rubyByTokenIndex } : undefined;
+
+  return {
+    snapshot,
+    action,
+    status: estimated
+      ? 'estimated'
+      : furiganaPlan
+        ? 'ready'
+        : conflicts.length > 0
+          ? 'conflict'
+          : 'no-change',
+    estimated,
+    missingDictionaries,
+    tokens,
+    conflicts,
+    pendingConfirmations,
+    stats,
+    ...(resplitSegments ? { resplitSegments } : {}),
+    rubyByTokenIndex,
+    timedRubyEdits: [],
+    ...(furiganaPlan ? { furiganaPlan } : {}),
+    languageSpans,
+  };
+}

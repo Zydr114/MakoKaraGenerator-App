@@ -1,15 +1,30 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog as AriaDialog, DialogTrigger, Heading, Popover } from 'react-aria-components';
 import type { EditorLine } from '../model/lyrics';
 import type { DictCacheStatus } from '../phonetics/dict-store';
+import { getEnglish, splitPronunciation } from '../phonetics/english';
+import {
+  defaultJapaneseFuriganaService,
+  resolveLineFuriganaFromRaw,
+  type RawLineFuriganaTokenization,
+} from '../phonetics/japanese-furigana';
 import {
   detectSingingPreset,
   SINGING_PRESETS,
   type SingingPresetId,
   type SingingRules,
 } from '../phonetics/mora-splitter';
-import { languageFor, singingSegments, type Language } from '../phonetics/singing';
+import {
+  buildJapaneseMaskedText,
+  detectLineDictionaryNeeds,
+  planLinePhonetics,
+  restoreMaskedAnalysis,
+  userDictionaryVersion,
+  type PhoneticsAction,
+} from '../phonetics/planner';
+import { languageFor, type Language } from '../phonetics/singing';
 import type { TimingPreferences } from '../phonetics/timing-preferences';
+import { loadUserDictionary, type UserDictionaryEntry } from '../phonetics/user-dictionary';
 import type { EditorSession, EditorState } from '../session/editor-session';
 import { Button } from '../ui/Button';
 import { cls } from '../ui/cls';
@@ -23,6 +38,13 @@ import './phonetics-popover.css';
 
 type RightTab = 'options' | 'rules';
 type ActionScope = 'line' | 'branch';
+
+export interface PreviewTokenizer {
+  tokenizeLinesRaw(
+    lines: readonly string[],
+    userDictionary?: readonly UserDictionaryEntry[],
+  ): Promise<RawLineFuriganaTokenization[]>;
+}
 
 interface PresetMeta {
   id: Exclude<SingingPresetId, 'custom'>;
@@ -44,7 +66,7 @@ const PRESET_LIST: readonly PresetMeta[] = [
     id: 'compact',
     label: '紧凑演唱拍',
     desc: '合并词内长音假名与拨音',
-    example: '音楽 → おん | がく',
+    example: '音楽 → おん | が | く',
   },
   {
     id: 'mora',
@@ -82,15 +104,31 @@ const LANGUAGE_OPTIONS: ReadonlyArray<{ value: Language; label: string }> = [
   { value: 'en', label: '强制英语（跳过日语注音）' },
 ];
 
+const PREVIEW_ACTIONS: ReadonlyArray<{ value: PhoneticsAction; label: string }> = [
+  { value: 'prepare', label: '切分并注音' },
+  { value: 'split', label: '仅切分' },
+  { value: 'furigana', label: '仅注音' },
+];
+
 const FALLBACK_PREVIEW = '見ている・世界（Beautiful）';
 const MAX_PREVIEW_CHIPS = 18;
+
+function makeFallbackLine(branchId: string): EditorLine {
+  return {
+    id: '__preview_fallback__',
+    branchId,
+    text: FALLBACK_PREVIEW,
+    tokens: [{ id: '__preview_tok__', lineId: '__preview_fallback__', text: FALLBACK_PREVIEW }],
+    ruby: [],
+  };
+}
 
 /**
  * 统一的「切分与注音」纯粹浮层面板（无任何横/纵滚动条）：
  * - 左栏：3 组可读性优先的分拍方案预设卡片；
  * - 右栏：通过页签在「选项与语言」与「日语合拍细则（7 项）」间无跳动切换；
- * - 通栏预览：实时展示当前行切分结果，任一栏改动均即时反馈；
- * - 底部动作区：主操作（切分并注音）、分步操作（仅切分 / 仅注音）与手动重切入口。
+ * - 通栏双层预览：与批量执行共用 planner.ts，实时展示正文切点与注音拍，支持三种操作预览切换；
+ * - 底部动作区：共用范围选择器（默认「整个来源」）、主操作（切分并注音）、分步操作（仅切分 / 仅注音）与手动重切入口。
  */
 export function PhoneticsPopover(props: {
   session: EditorSession;
@@ -98,6 +136,8 @@ export function PhoneticsPopover(props: {
   mode: LyricsWorkMode;
   selectedLine: EditorLine | undefined;
   dictStatus: DictCacheStatus;
+  englishDictReady?: boolean;
+  dictRevision?: number;
   busy: boolean;
   prefs: TimingPreferences;
   languages: Record<string, Language>;
@@ -109,6 +149,9 @@ export function PhoneticsPopover(props: {
   onResplitLine: () => void;
   onResplitBranch: () => void;
   onOpenDictManager: () => void;
+  previewTokenizer?: PreviewTokenizer;
+  englishDictLoader?: () => ReturnType<typeof getEnglish>;
+  userDictionaryLoader?: () => UserDictionaryEntry[];
 }) {
   const {
     session,
@@ -116,6 +159,8 @@ export function PhoneticsPopover(props: {
     mode,
     selectedLine,
     dictStatus,
+    englishDictReady,
+    dictRevision = 0,
     busy,
     prefs,
     languages,
@@ -127,47 +172,225 @@ export function PhoneticsPopover(props: {
     onResplitLine,
     onResplitBranch,
     onOpenDictManager,
+    previewTokenizer = defaultJapaneseFuriganaService,
+    englishDictLoader = getEnglish,
+    userDictionaryLoader = loadUserDictionary,
   } = props;
 
+  const [isOpen, setIsOpen] = useState(false);
   const [rightTab, setRightTab] = useState<RightTab>('options');
-  const [scope, setScope] = useState<ActionScope>('line');
+  const [scope, setScope] = useState<ActionScope>('branch');
+  const [previewAction, setPreviewAction] = useState<PhoneticsAction>('prepare');
+  const [expandedPreview, setExpandedPreview] = useState(false);
+
+  // Switch branch resets scope back to default ('branch').
+  const prevBranchRef = useRef(state.branchId);
+  useEffect(() => {
+    if (prevBranchRef.current !== state.branchId) {
+      prevBranchRef.current = state.branchId;
+      setScope('branch');
+      setExpandedPreview(false);
+    }
+  }, [state.branchId]);
 
   const activePreset = detectSingingPreset(prefs.singing);
   const enabledRuleCount = Object.values(prefs.singing).filter(Boolean).length;
   const canResplit = session.supportsCommand('lyrics.resplitLine');
   const canRuby = session.supportsCommand('lyrics.setRubySegments');
   const canResplitBranch = session.supportsCommand('lyrics.resplitBranch');
+
+  const processableBranchLines = useMemo(
+    () => state.lines.filter((l) => l.text.trim().length > 0),
+    [state.lines],
+  );
   const hasLines = state.lines.length > 0;
-  const effectiveScope: ActionScope = selectedLine ? scope : 'branch';
-  const canRunScope = effectiveScope === 'line' ? !!selectedLine : hasLines;
+  const hasProcessableBranchLines = processableBranchLines.length > 0;
+  const hasSelectedLine = !!selectedLine;
+  const effectiveScope: ActionScope = hasSelectedLine ? scope : 'branch';
+  const canRunScope =
+    effectiveScope === 'line' ? !!selectedLine?.text.trim() : hasProcessableBranchLines;
   const scopeDesc = effectiveScope === 'line' ? '当前行' : `整个来源（${state.lines.length} 行）`;
   const branchContext = state.branches?.find((b) => b.id === state.branchId)?.language ?? '';
 
-  const previewSource = selectedLine?.text.trim() ? selectedLine.text : FALLBACK_PREVIEW;
-  const isUsingFallbackPreview = !selectedLine?.text.trim();
-
-  const { visibleTokens, hiddenCount, totalNonWs } = useMemo(() => {
-    const all = singingSegments(previewSource, prefs);
-    const nonWs = all.filter((t) => t.trim().length > 0).length;
-    if (all.length <= MAX_PREVIEW_CHIPS) {
-      return { visibleTokens: all, hiddenCount: 0, totalNonWs: nonWs };
+  // Resolve preview target line:
+  // - 'line' scope always follows selectedLine
+  // - 'branch' scope prefers selectedLine (when non-empty), else first non-empty line, else fallback sample
+  const previewTarget = useMemo(() => {
+    if (effectiveScope === 'line' && selectedLine) {
+      const index = state.lines.findIndex((l) => l.id === selectedLine.id);
+      return { line: selectedLine, lineIndex: index >= 0 ? index : 0, isFallback: false };
     }
-    return {
-      visibleTokens: all.slice(0, MAX_PREVIEW_CHIPS),
-      hiddenCount: all.length - MAX_PREVIEW_CHIPS,
-      totalNonWs: nonWs,
-    };
-  }, [previewSource, prefs]);
+    if (selectedLine?.text.trim()) {
+      const index = state.lines.findIndex((l) => l.id === selectedLine.id);
+      return { line: selectedLine, lineIndex: index >= 0 ? index : 0, isFallback: false };
+    }
+    const firstIndex = state.lines.findIndex((l) => l.text.trim().length > 0);
+    if (firstIndex >= 0) {
+      return { line: state.lines[firstIndex]!, lineIndex: firstIndex, isFallback: false };
+    }
+    return { line: makeFallbackLine(state.branchId), lineIndex: 0, isFallback: true };
+  }, [effectiveScope, selectedLine, state.lines, state.branchId]);
 
-  const detectedLang = useMemo(() => {
-    const lineKey = selectedLine ? `line:${state.branchId}:${selectedLine.id}` : '';
-    const overrides: Language[] = [
+  // Reset expand state when target line changes
+  useEffect(() => {
+    setExpandedPreview(false);
+  }, [previewTarget.line.id, previewTarget.line.text]);
+
+  const userDictionary = useMemo(
+    () => (isOpen ? userDictionaryLoader() : []),
+    [isOpen, dictRevision, userDictionaryLoader],
+  );
+  const userDictVer = useMemo(() => userDictionaryVersion(userDictionary), [userDictionary]);
+
+  const effectiveOverrides = useMemo<Language[]>(() => {
+    const lineKey = !previewTarget.isFallback ? `line:${state.branchId}:${previewTarget.line.id}` : '';
+    return [
       (lineKey && languages[lineKey]) || 'auto',
       languages[`branch:${state.branchId}`] ?? 'auto',
       languages.project ?? 'auto',
     ];
-    return languageFor(previewSource, overrides, branchContext);
-  }, [previewSource, selectedLine, state.branchId, languages, branchContext]);
+  }, [previewTarget.isFallback, previewTarget.line.id, state.branchId, languages]);
+
+  const maskedPreviewText = useMemo(
+    () => buildJapaneseMaskedText(previewTarget.line.text, effectiveOverrides, branchContext, userDictionary),
+    [previewTarget.line.text, effectiveOverrides, branchContext, userDictionary],
+  );
+
+  // Cache raw tokenization per (maskedText, userDictVer, dictInstalled) so rapid preset / rule changes
+  // reuse tokenization without re-calling the Worker.
+  const rawCacheRef = useRef<Map<string, RawLineFuriganaTokenization>>(new Map());
+  const requestSeqRef = useRef(0);
+  const [rawTokenization, setRawTokenization] = useState<{
+    key: string;
+    raw: RawLineFuriganaTokenization;
+  } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  const [englishDict, setEnglishDict] = useState<Awaited<ReturnType<typeof getEnglish>>>(undefined);
+  const [englishLoadedOnce, setEnglishLoadedOnce] = useState(false);
+
+  // Load English dictionary state when popover opens or dictRevision / englishDictReady changes (no download!)
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    void englishDictLoader()
+      .then((dict) => {
+        if (!cancelled) {
+          setEnglishDict(dict);
+          setEnglishLoadedOnce(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setEnglishDict(undefined);
+          setEnglishLoadedOnce(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, dictRevision, englishDictReady, englishDictLoader]);
+
+  const englishReady = englishDictReady ?? (englishLoadedOnce ? !!englishDict : !!englishDict);
+
+  // Determine if preview line wants Japanese tokenization (only when popover is open & NAIST-jdic installed)
+  const rawCacheKey = `${state.branchId}\0${maskedPreviewText}\0${userDictVer}\0${dictStatus.installed ? '1' : '0'}`;
+  const needsJapaneseTokenize = useMemo(() => {
+    if (!isOpen || !dictStatus.installed || !previewTarget.line.text.trim()) return false;
+    const hasHan = /\p{Script=Han}/u.test(maskedPreviewText);
+    const hasKana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(previewTarget.line.text);
+    return hasHan || hasKana;
+  }, [isOpen, dictStatus.installed, previewTarget.line.text, maskedPreviewText]);
+
+  useEffect(() => {
+    // Invalidate previous in-flight requests on close, branch switch, dict uninstall, or input change.
+    const seq = ++requestSeqRef.current;
+    if (!isOpen || !dictStatus.installed) {
+      rawCacheRef.current.clear();
+      setRawTokenization(null);
+      setPreviewLoading(false);
+      return;
+    }
+    if (!needsJapaneseTokenize) {
+      setRawTokenization(null);
+      setPreviewLoading(false);
+      return;
+    }
+
+    const cached = rawCacheRef.current.get(rawCacheKey);
+    if (cached) {
+      setRawTokenization({ key: rawCacheKey, raw: cached });
+      setPreviewLoading(false);
+      return;
+    }
+
+    setPreviewLoading(true);
+    void previewTokenizer
+      .tokenizeLinesRaw([maskedPreviewText], userDictionary)
+      .then(([raw]) => {
+        if (requestSeqRef.current !== seq) return;
+        if (raw) {
+          if (rawCacheRef.current.size > 32) rawCacheRef.current.clear();
+          rawCacheRef.current.set(rawCacheKey, raw);
+          setRawTokenization({ key: rawCacheKey, raw });
+        }
+        setPreviewLoading(false);
+      })
+      .catch(() => {
+        if (requestSeqRef.current !== seq) return;
+        setRawTokenization(null);
+        setPreviewLoading(false);
+      });
+  }, [isOpen, dictStatus.installed, needsJapaneseTokenize, rawCacheKey, maskedPreviewText, userDictionary, previewTokenizer]);
+
+  // Synchronously resolve morae & build shared LinePhoneticsPlan whenever prefs / previewAction / cache updates
+  const previewPlan = useMemo(() => {
+    const activeRaw = rawTokenization?.key === rawCacheKey ? rawTokenization.raw : undefined;
+    const restored = activeRaw
+      ? restoreMaskedAnalysis(
+          previewTarget.line.text,
+          maskedPreviewText,
+          resolveLineFuriganaFromRaw(activeRaw, { singing: prefs.singing }),
+        )
+      : undefined;
+
+    const englishSplitter =
+      prefs.englishSyllables && englishDict
+        ? (word: string) => splitPronunciation(word, englishDict)
+        : undefined;
+
+    return planLinePhonetics({
+      line: previewTarget.line,
+      lineIndex: previewTarget.lineIndex,
+      action: previewAction,
+      prefs,
+      overrides: effectiveOverrides,
+      branchLanguage: branchContext,
+      userDictionary,
+      dictAvailability: { japanese: dictStatus.installed, english: englishReady },
+      ...(restored?.spans.length ? { furiganaSpans: restored.spans } : {}),
+      ...(restored?.morphemeSurfaces ? { morphemeSurfaces: restored.morphemeSurfaces } : {}),
+      ...(englishSplitter ? { englishSplitter } : {}),
+    });
+  }, [
+    rawTokenization,
+    rawCacheKey,
+    previewTarget,
+    maskedPreviewText,
+    prefs,
+    previewAction,
+    effectiveOverrides,
+    branchContext,
+    userDictionary,
+    dictStatus.installed,
+    englishReady,
+    englishDict,
+  ]);
+
+  const detectedLang = useMemo(
+    () => languageFor(previewTarget.line.text, effectiveOverrides, branchContext),
+    [previewTarget.line.text, effectiveOverrides, branchContext],
+  );
 
   const overrideCount = useMemo(() => {
     let n = 0;
@@ -177,8 +400,33 @@ export function PhoneticsPopover(props: {
     return n;
   }, [selectedLine, state.branchId, languages]);
 
+  const previewHeading = previewTarget.isFallback
+    ? '示例预览（当前来源为空）'
+    : `预览第 ${previewTarget.lineIndex + 1} 行 · 执行范围为${scopeDesc}`;
+
+  const missingDictLabel = useMemo(() => {
+    const needs = detectLineDictionaryNeeds(
+      previewTarget.line.text,
+      previewPlan.snapshot.isTimed,
+      previewAction,
+      prefs,
+      maskedPreviewText,
+      userDictionary,
+    );
+    const missing: string[] = [];
+    if (needs.needsJapanese && !dictStatus.installed) missing.push('日语词典 NAIST-jdic');
+    if (needs.needsEnglish && !englishReady) missing.push('英文词典 CMUdict');
+    return missing.length ? `缺少${missing.join('、')}` : undefined;
+  }, [previewTarget.line.text, previewPlan.snapshot.isTimed, previewAction, prefs, maskedPreviewText, userDictionary, dictStatus.installed, englishReady]);
+
+  const visibleTokens =
+    expandedPreview || previewPlan.tokens.length <= MAX_PREVIEW_CHIPS
+      ? previewPlan.tokens
+      : previewPlan.tokens.slice(0, MAX_PREVIEW_CHIPS);
+  const hiddenCount = Math.max(0, previewPlan.tokens.length - visibleTokens.length);
+
   return (
-    <DialogTrigger>
+    <DialogTrigger isOpen={isOpen} onOpenChange={setIsOpen}>
       <Button
         variant="tonal"
         size="sm"
@@ -355,29 +603,111 @@ export function PhoneticsPopover(props: {
                 </section>
               </div>
 
-              {/* 通栏即时预览：改方案或细则时始终可见 */}
-              <section className="pp-preview" aria-label="切分预览">
+              {/* 通栏双层即时预览：同时展示正文切点与注音拍，支持轻量切换三种操作的预览 */}
+              <section className="pp-preview" aria-label="切分与注音预览">
                 <div className="pp-preview-head">
-                  <span>{isUsingFallbackPreview ? '示例预览' : '当前行预览'}</span>
-                  <span className="pp-preview-meta">
-                    {LANGUAGE_LABELS[detectedLang]} · 共 {totalNonWs} 段
+                  <span className="pp-preview-title">
+                    <span>{previewHeading}</span>
+                    {previewPlan.estimated && <Tag tone="warn">估算</Tag>}
+                    {previewLoading && <span className="pp-preview-loading">分析中…</span>}
                   </span>
+                  <div className="pp-preview-modes" role="tablist" aria-label="预览操作切换">
+                    {PREVIEW_ACTIONS.map((item) => (
+                      <button
+                        key={item.value}
+                        type="button"
+                        role="tab"
+                        aria-selected={previewAction === item.value}
+                        className={cls('pp-preview-mode-btn', previewAction === item.value && 'is-active')}
+                        onClick={() => setPreviewAction(item.value)}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
+
+                <div className="pp-preview-sub">
+                  <span className="pp-preview-meta">
+                    {LANGUAGE_LABELS[detectedLang]} · 正文 {previewPlan.stats.contentTokenCount} 段 · 注音{' '}
+                    {previewPlan.stats.rubyBeatCount} 拍
+                    {previewPlan.conflicts.length > 0 ? ` · 冲突保留 ${previewPlan.conflicts.length} 处` : ''}
+                  </span>
+                  {(missingDictLabel || previewPlan.skipReason) && (
+                    <span className="pp-preview-warn">
+                      {missingDictLabel ?? previewPlan.skipReason}
+                    </span>
+                  )}
+                </div>
+
                 <div className="pp-preview-chips" lang="ja">
-                  {visibleTokens.map((tok, i) => (
-                    <span key={i} className={cls('pp-chip', !tok.trim() && 'is-ws')}>
-                      {!tok.trim() ? '␣' : tok}
-                    </span>
-                  ))}
+                  {visibleTokens.map((tok, i) => {
+                    const isWs = !tok.text.trim();
+                    const hasRuby = !!tok.rubySegments?.length;
+                    const boundaryBadge =
+                      previewAction === 'furigana' && tok.boundaryChange !== 'unchanged'
+                        ? tok.boundaryChange === 'merged'
+                          ? '合'
+                          : '拆'
+                        : undefined;
+                    const chipTitle = tok.conflict
+                      ? `冲突保留：现有「${tok.conflict.existing.join('・')}」/ 建议「${tok.conflict.proposed.join('・')}」`
+                      : boundaryBadge
+                        ? tok.boundaryChange === 'merged'
+                          ? '为挂载注音将合并词元边界'
+                          : '为挂载注音将拆分词元边界'
+                        : tok.skipReason;
+                    return (
+                      <span
+                        key={`${tok.start}-${tok.end}-${i}`}
+                        className={cls(
+                          'pp-chip',
+                          isWs && 'is-ws',
+                          hasRuby && 'has-ruby',
+                          tok.conflict && 'is-conflict',
+                          boundaryBadge && 'has-boundary-change',
+                        )}
+                        title={chipTitle}
+                      >
+                        {hasRuby && (
+                          <span className="pp-chip-ruby" aria-label={`注音 ${tok.rubySegments!.join(' ')}`}>
+                            {tok.rubySegments!.map((beat, bi) => (
+                              <span key={bi} className="pp-ruby-beat">
+                                {beat}
+                              </span>
+                            ))}
+                          </span>
+                        )}
+                        <span className="pp-chip-base">
+                          {isWs ? '␣' : tok.text}
+                          {boundaryBadge && <span className="pp-boundary-badge">{boundaryBadge}</span>}
+                        </span>
+                      </span>
+                    );
+                  })}
                   {hiddenCount > 0 && (
-                    <span className="pp-chip is-more" title={`其余 ${hiddenCount} 段未展开`}>
-                      +{hiddenCount}
-                    </span>
+                    <button
+                      type="button"
+                      className="pp-chip is-more"
+                      onClick={() => setExpandedPreview(true)}
+                      aria-label={`展开其余 ${hiddenCount} 段`}
+                    >
+                      +{hiddenCount} 展开
+                    </button>
+                  )}
+                  {expandedPreview && previewPlan.tokens.length > MAX_PREVIEW_CHIPS && (
+                    <button
+                      type="button"
+                      className="pp-chip is-more"
+                      onClick={() => setExpandedPreview(false)}
+                    >
+                      收起
+                    </button>
                   )}
                 </div>
               </section>
 
-              {/* 底部执行区：范围与操作正交分层（M3 分段按钮 + 描边并列操作 + 填充主操作 + 低层级工具条） */}
+              {/* 底部执行区：范围与操作正交分层（共用范围默认整个来源 + 并列描边操作 + 填充主操作 + 低层级工具条） */}
               <footer className="pp-footer">
                 <div className="pp-exec-row">
                   <div className="pp-scope-group">
@@ -388,8 +718,8 @@ export function PhoneticsPopover(props: {
                       value={effectiveScope}
                       onChange={setScope}
                       options={[
-                        { value: 'line', label: '当前行', disabled: !selectedLine },
-                        { value: 'branch', label: `整个来源 (${state.lines.length})`, disabled: !hasLines },
+                        { value: 'branch', label: `整个来源 (${state.lines.length})`, disabled: !hasProcessableBranchLines },
+                        { value: 'line', label: '当前行', disabled: !hasSelectedLine },
                       ]}
                     />
                   </div>

@@ -7,7 +7,11 @@ import { rubyOf } from '../model/ruby-segments';
 import { containsKanji } from '../model/token-semantics';
 import { containsSimplifiedChineseOnly } from './reading';
 import { singingSegments, validSegments, type AnalysisRun } from './singing';
+import { planLinePhonetics, type LinePhoneticsPlan, type RubyConflict } from './planner';
 import type { TimingPreferences } from './timing-preferences';
+import { DEFAULT_TIMING_PREFERENCES } from './timing-preferences';
+
+export type { RubyConflict } from './planner';
 
 function hasReading(span: FuriganaSpan): span is FuriganaSpan & { rubySegments: string[] } {
   return !!span.rubySegments?.length && (span.source === 'user-dict' || containsKanji(span.surface));
@@ -103,12 +107,18 @@ function timedReadings(line: EditorLine, spans: FuriganaSpan[]) {
   return readings;
 }
 
-export function planTimedLineRuby(line: EditorLine, spans: FuriganaSpan[]): RubyEdit[] {
+export function planTimedLineRuby(
+  line: EditorLine,
+  spans: FuriganaSpan[],
+  options?: { overwriteConflicts?: boolean },
+): RubyEdit[] {
+  const overwriteConflicts = options?.overwriteConflicts ?? false;
   const edits: RubyEdit[] = [];
   for (const [tokenId, segments] of timedReadings(line, spans)) {
     const existing = rubyOf(line, tokenId)?.segments;
     if (existing?.length === segments.length && existing.every((s, i) => s.text === segments[i])) continue;
     if (existing?.some(s => s.time.startUs !== undefined || s.time.endUs !== undefined)) continue;
+    if (!overwriteConflicts && existing && existing.length > 0) continue;
     edits.push({ type: 'lyrics.setRubySegments', target: { branchId: line.branchId, lineId: line.id, tokenId }, segments });
   }
   return edits;
@@ -130,6 +140,7 @@ export interface AnnotateReport {
   partial: number;
   skipped: number;
   needsCheck: number;
+  conflicts: RubyConflict[];
   unannotatedSpots: UnannotatedSpot[];
 }
 
@@ -140,6 +151,10 @@ export interface AnnotateOptions {
     morphemeSurfaces?: ReadonlyArray<readonly string[] | undefined>;
   };
   timedSpans?: FuriganaSpan[][];
+  /** 是否覆盖已有不同读音（默认 false：保留现有读音并在 conflicts 中列出差异）。 */
+  overwriteConflicts?: boolean;
+  /** 可选预计算的行级规划（将与当前快照核对后直接使用）。 */
+  linePlans?: ReadonlyMap<string, LinePhoneticsPlan>;
 }
 
 function missingSpots(line: EditorLine, lineIndex: number, spans: FuriganaSpan[]): UnannotatedSpot[] {
@@ -167,10 +182,32 @@ function missingSpots(line: EditorLine, lineIndex: number, spans: FuriganaSpan[]
 export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][], options?: AnnotateOptions): Promise<AnnotateReport> {
   const { session, branch } = run;
   const prepare = options?.prepare;
+  const overwriteConflicts = options?.overwriteConflicts ?? false;
+  const lineIndexById = new Map((session.state.lines ?? run.allLines).map((l, idx) => [l.id, idx]));
+  const conflicts: RubyConflict[] = [];
+
   const plans = run.lines.flatMap((line, i) => {
-    const plan = prepare ? planPreparedLine(line, spans[i] ?? [], prepare.prefs, prepare.english, prepare.morphemeSurfaces?.[i])
-      : planReading(line, spans[i] ?? []);
-    return plan ? [{ line, plan }] : [];
+    const precomputed = options?.linePlans?.get(line.id);
+    if (precomputed) {
+      conflicts.push(...precomputed.conflicts);
+      return precomputed.furiganaPlan ? [{ line, plan: precomputed.furiganaPlan }] : [];
+    }
+    const lineIndex = lineIndexById.get(line.id) ?? i;
+    const computed = planLinePhonetics({
+      line,
+      lineIndex,
+      action: prepare ? 'prepare' : 'furigana',
+      prefs: prepare?.prefs ?? DEFAULT_TIMING_PREFERENCES,
+      overrides: [],
+      userDictionary: [],
+      dictAvailability: { japanese: true, english: !!prepare?.english },
+      furiganaSpans: spans[i] ?? [],
+      ...(prepare?.morphemeSurfaces?.[i] ? { morphemeSurfaces: prepare.morphemeSurfaces[i] } : {}),
+      ...(prepare?.english ? { englishSplitter: prepare.english } : {}),
+      overwriteConflicts,
+    });
+    conflicts.push(...computed.conflicts);
+    return computed.furiganaPlan ? [{ line, plan: computed.furiganaPlan }] : [];
   });
   const resplits: Extract<ProjectEditCommand, { type: 'lyrics.resplitLine' }>[] = [];
   for (const { line, plan } of plans) {
@@ -188,7 +225,25 @@ export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][]
       for (const [i, original] of run.timedLines.entries()) {
         const line = byId.get(original.id);
         if (!line || line.branchId !== branch || line.text !== original.text) continue;
-        const edits = planTimedLineRuby(line, options.timedSpans[i] ?? []);
+        const precomputed = options?.linePlans?.get(original.id);
+        const lineIndex = lineIndexById.get(original.id) ?? i;
+        const timedPlan = precomputed ?? planLinePhonetics({
+          line,
+          lineIndex,
+          action: prepare ? 'prepare' : 'furigana',
+          prefs: prepare?.prefs ?? DEFAULT_TIMING_PREFERENCES,
+          overrides: [],
+          userDictionary: [],
+          dictAvailability: { japanese: true, english: !!prepare?.english },
+          furiganaSpans: options.timedSpans[i] ?? [],
+          overwriteConflicts,
+        });
+        conflicts.push(...timedPlan.conflicts);
+        const edits: RubyEdit[] = timedPlan.timedRubyEdits.map((item) => ({
+          type: 'lyrics.setRubySegments',
+          target: { branchId: line.branchId, lineId: line.id, tokenId: item.tokenId },
+          segments: item.segments,
+        }));
         if (edits.length) timedEdits.set(line.id, edits);
         rubyEdits.push(...edits);
       }
@@ -197,7 +252,7 @@ export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][]
   }
   // 中断后只报告读回的事实。未确认的批次不自动重试。
   const report: AnnotateReport = { summary: '', completed: 0, timedAnnotated: 0, resplitOnly: 0, partial: 0,
-    skipped: run.allLines.length - plans.length - timedEdits.size, needsCheck: 0, unannotatedSpots: [] };
+    skipped: run.allLines.length - plans.length - timedEdits.size, needsCheck: 0, conflicts, unannotatedSpots: [] };
   const lines = fresh();
   const byId = new Map(lines.map(l => [l.id, l]));
   const remaining = new Map<string, number>();
@@ -232,7 +287,9 @@ export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][]
   }
   const counts = { 完成: report.completed, 已计时补注: report.timedAnnotated, 仅重切: report.resplitOnly,
     部分注音: report.partial, 跳过: report.skipped, 待核对: report.needsCheck };
-  report.summary = Object.entries(counts).filter(([,n]) => n).map(([label,n]) => `${label} ${n} 行`).join('，') || '没有可注音的歌词';
+  const parts = Object.entries(counts).filter(([,n]) => n).map(([label,n]) => `${label} ${n} 行`);
+  if (report.conflicts.length > 0) parts.push(`保留冲突 ${report.conflicts.length} 处`);
+  report.summary = parts.join('，') || '没有可注音的歌词';
   return report;
 }
 

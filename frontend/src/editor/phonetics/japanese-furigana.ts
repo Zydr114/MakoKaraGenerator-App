@@ -29,6 +29,59 @@ export interface LineFuriganaAnalysis {
   morphemeSurfaces: string[];
 }
 
+export interface RawPartitionedTokenizationPart {
+  text: string;
+  userEntry?: UserDictionaryEntry;
+  morphemes?: readonly FuriganaWorkerMorpheme[];
+}
+
+/** 独立于分拍规则的原始分词缓存；切换预设或合拍细则时可直接同步重算注音拍。 */
+export interface RawLineFuriganaTokenization {
+  parts: RawPartitionedTokenizationPart[];
+  readings: Readings;
+  lookupStatic?: StaticKanjiReadingLookup;
+}
+
+export function resolveLineFuriganaFromRaw(
+  raw: RawLineFuriganaTokenization,
+  options: MoraSplitOptions = {},
+): LineFuriganaAnalysis {
+  const spans: FuriganaSpan[] = [];
+  const morphemeSurfaces: string[] = [];
+  for (const part of raw.parts) {
+    if (part.userEntry) {
+      morphemeSurfaces.push(part.text);
+      spans.push({
+        surface: part.text,
+        rubySegments: [...part.userEntry.segments],
+        isKanji: containsKanji(part.text) || Array.from(part.text).some(isKanjiOrIteration),
+        source: 'user-dict',
+      });
+    } else if (part.text) {
+      const morphemes = part.morphemes ?? [];
+      if (morphemes.map((m) => m.surface_form).join('') !== part.text) {
+        morphemeSurfaces.push(part.text);
+        spans.push({ surface: part.text, isKanji: containsKanji(part.text), source: 'none' });
+        continue;
+      }
+      for (const m of morphemes) {
+        morphemeSurfaces.push(m.surface_form);
+        for (const span of stripOkurigana(m.surface_form, m.reading, options)) {
+          if (span.source === 'none' && span.isKanji && !span.rubySegments && graphemes(span.surface).length === 1) {
+            const fb = fallbackSingleKanjiReading(span.surface, raw.readings, raw.lookupStatic);
+            if (fb) {
+              spans.push({ ...span, source: 'kanji-fallback', rubySegments: splitJapaneseMora(fb, { ...options, isKanjiBase: true }) });
+              continue;
+            }
+          }
+          spans.push(...alignReading(span, raw.readings, options, raw.lookupStatic));
+        }
+      }
+    }
+  }
+  return { spans, morphemeSurfaces };
+}
+
 export interface FuriganaOptions extends MoraSplitOptions {
   /** 用户读音词典（最高优先级覆盖）。 */
   userDictionary?: readonly UserDictionaryEntry[];
@@ -427,9 +480,11 @@ export class JapaneseFuriganaService {
     return detailed.map(d => d.spans);
   }
 
-  async analyzeLinesDetailed(lines: readonly string[], options: FuriganaOptions = {}): Promise<LineFuriganaAnalysis[]> {
-    const userDict = options.userDictionary ?? [];
-    const partitionedPerLine = lines.map((line) => partitionByUserDictionary(line, userDict));
+  async tokenizeLinesRaw(
+    lines: readonly string[],
+    userDictionary: readonly UserDictionaryEntry[] = [],
+  ): Promise<RawLineFuriganaTokenization[]> {
+    const partitionedPerLine = lines.map((line) => partitionByUserDictionary(line, userDictionary));
     const textsToTokenize: string[] = [];
     for (const parts of partitionedPerLine) {
       for (const part of parts) {
@@ -451,42 +506,20 @@ export class JapaneseFuriganaService {
     }
 
     let cursor = 0;
-    return partitionedPerLine.map((parts) => {
-      const spans: FuriganaSpan[] = [];
-      const morphemeSurfaces: string[] = [];
-      for (const part of parts) {
-        if (part.userEntry) {
-          morphemeSurfaces.push(part.text);
-          spans.push({
-            surface: part.text,
-            rubySegments: [...part.userEntry.segments],
-            isKanji: containsKanji(part.text) || Array.from(part.text).some(isKanjiOrIteration),
-            source: 'user-dict',
-          });
-        } else if (part.text) {
-          const morphemes = morphemeList[cursor++] ?? [];
-          if (morphemes.map(m => m.surface_form).join('') !== part.text) {
-            morphemeSurfaces.push(part.text);
-            spans.push({ surface: part.text, isKanji: containsKanji(part.text), source: 'none' });
-            continue;
-          }
-          for (const m of morphemes) {
-            morphemeSurfaces.push(m.surface_form);
-            for (const span of stripOkurigana(m.surface_form, m.reading, options)) {
-              if (span.source === 'none' && span.isKanji && !span.rubySegments && graphemes(span.surface).length === 1) {
-                const fb = fallbackSingleKanjiReading(span.surface, readings, lookupStatic);
-                if (fb) {
-                  spans.push({ ...span, source: 'kanji-fallback', rubySegments: splitJapaneseMora(fb, { ...options, isKanjiBase: true }) });
-                  continue;
-                }
-              }
-              spans.push(...alignReading(span, readings, options, lookupStatic));
-            }
-          }
-        }
-      }
-      return { spans, morphemeSurfaces };
-    });
+    return partitionedPerLine.map((parts) => ({
+      parts: parts.map((part) => {
+        if (part.userEntry || !part.text) return part;
+        const morphemes = morphemeList[cursor++] ?? [];
+        return { ...part, morphemes };
+      }),
+      readings,
+      ...(lookupStatic ? { lookupStatic } : {}),
+    }));
+  }
+
+  async analyzeLinesDetailed(lines: readonly string[], options: FuriganaOptions = {}): Promise<LineFuriganaAnalysis[]> {
+    const rawList = await this.tokenizeLinesRaw(lines, options.userDictionary ?? []);
+    return rawList.map((raw) => resolveLineFuriganaFromRaw(raw, options));
   }
 
   dispose(): void {

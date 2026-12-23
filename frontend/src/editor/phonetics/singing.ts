@@ -206,7 +206,10 @@ function existingPartsInRange(
     if (tokStart < start || tokEnd > end) return undefined;
     parts.push(tok);
   }
-  return parts.length > 1 && parts.join('') === text.slice(start, end) ? parts : undefined;
+  // 过滤纯逐字默认切分（如新导入 LRC 的 ['Y','e','a','h'] / ['b','e','a','u','t','i','f','u','l']），
+  // 仅当至少存在一个多字符分块（如 ['to','night'] / ['a','gain']）时视为人工或既有音节切点
+  const hasMeaningfulChunk = parts.some((p) => graphemes(p).length > 1);
+  return parts.length > 1 && hasMeaningfulChunk && parts.join('') === text.slice(start, end) ? parts : undefined;
 }
 
 /** 只改写演唱相关的区间，其他文字保留原有切点。 */

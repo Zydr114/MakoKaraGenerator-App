@@ -551,7 +551,10 @@ export function analyzeEnglishWord(
   options?: { existingParts?: readonly string[]; overwriteExisting?: boolean },
 ): EnglishSplitResult {
   const existingParts =
-    options?.existingParts && options.existingParts.length > 1 && options.existingParts.join('') === word
+    options?.existingParts &&
+    options.existingParts.length > 1 &&
+    options.existingParts.some((p) => graphemes(p).length > 1) &&
+    options.existingParts.join('') === word
       ? [...options.existingParts]
       : undefined;
   const fallbackParts = existingParts ?? [word];

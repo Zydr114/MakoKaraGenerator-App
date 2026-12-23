@@ -214,4 +214,20 @@ describe('英文音节切分（english.ts）', () => {
       expect(splitPronunciation(word, fullDict), word).toEqual(expected);
     }
   });
+
+  it('新导入 LRC 的逐字符默认切分（如 Y/e/a/h、b/e/a/u/t/i/f/u/l）不误判为人工切点，仍可正常合并与切分', () => {
+    const dict = parseCmu(['beautiful B Y UW1 T AH0 F AH0 L', 'yeah Y AE1'].join('\n'));
+    const perCharBeautiful = analyzeEnglishWord('beautiful', dict, {
+      existingParts: ['b', 'e', 'a', 'u', 't', 'i', 'f', 'u', 'l'],
+    });
+    expect(perCharBeautiful.status).toBe('split');
+    expect(perCharBeautiful.parts).toEqual(['beau', 'ti', 'ful']);
+    expect(perCharBeautiful.conflict).toBeUndefined();
+
+    const perCharYeah = analyzeEnglishWord('Yeah', dict, {
+      existingParts: ['Y', 'e', 'a', 'h'],
+    });
+    expect(perCharYeah.status).toBe('monosyllable');
+    expect(perCharYeah.parts).toEqual(['Yeah']);
+  });
 });

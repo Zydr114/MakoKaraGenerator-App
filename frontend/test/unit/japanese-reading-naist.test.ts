@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest';
 import { annotateDetailed } from '../../src/editor/phonetics/annotate';
 import { extractNextJapaneseContext, JapaneseFuriganaService } from '../../src/editor/phonetics/japanese-furigana';
 import { tokenizeWithLatticeReanalysis } from '../../src/editor/phonetics/kuromoji-reanalysis';
+import { analyzeLineLanguage } from '../../src/editor/phonetics/language';
 import { singingDefaults } from '../../src/editor/phonetics/mora-splitter';
+import { restoreMaskedAnalysis } from '../../src/editor/phonetics/planner';
 import { indexReadings, type Readings } from '../../src/editor/phonetics/reading';
 import { AnalysisRun } from '../../src/editor/phonetics/singing';
 import { parseExternalUserDictionary } from '../../src/editor/phonetics/user-dictionary';
@@ -304,6 +306,68 @@ describe.skipIf(!HAS_LOCAL_NAIST)('本地真实 NAIST-jdic 0.6.3b 日语读音�
       ['愛', 'あい'],
       ['の', undefined],
       ['光が', 'こうが'],
+    ]);
+  });
+
+  it('无标点中日混合与永遠/一切在真实 NAIST-jdic 下的端到端注音与遗漏检查一致', async () => {
+    const { service } = await createRealNaistService();
+    const mixedSamples = [
+      '我爱你君の声',
+      '君の声我爱你',
+      '我爱你あの空',
+      '君の声我爱你君の声',
+      '永遠不滅の愛',
+      '永遠君と',
+    ];
+    const langAnalyses = mixedSamples.map((text) => analyzeLineLanguage(text));
+    const analyzed = await service.analyzeLinesDetailed(
+      langAnalyses.map((a) => a.maskedText),
+      {
+        singing: singingDefaults,
+        maskedRangesPerLine: langAnalyses.map((a) => a.maskedRanges),
+      },
+    );
+    const restored = mixedSamples.map((text, i) =>
+      restoreMaskedAnalysis(text, langAnalyses[i]!.maskedText, analyzed[i], langAnalyses[i]!.maskedRanges),
+    );
+
+    // 君の声我爱你：只注音 君[きみ]/声[こえ]，绝不生成 我[わが]
+    expect(restored[1]!.spans.map((s) => [s.surface, s.rubySegments?.join(''), s.intentionallySkipped])).toEqual([
+      ['君', 'きみ', undefined],
+      ['の', undefined, undefined],
+      ['声', 'こえ', undefined],
+      ['我爱你', undefined, true],
+    ]);
+    // 我爱你あの空：我爱你 跳过，空[そら] 正常注音
+    expect(restored[2]!.spans.map((s) => [s.surface, s.rubySegments?.join(''), s.intentionallySkipped])).toEqual([
+      ['我爱你', undefined, true],
+      ['あの', undefined, undefined],
+      ['空', 'そら', undefined],
+    ]);
+    // 君の声我爱你君の声：前后两次 君[きみ]/声[こえ] 均正确，中间 我爱你 跳过
+    expect(restored[3]!.spans.map((s) => [s.surface, s.rubySegments?.join(''), s.intentionallySkipped])).toEqual([
+      ['君', 'きみ', undefined],
+      ['の', undefined, undefined],
+      ['声', 'こえ', undefined],
+      ['我爱你', undefined, true],
+      ['君', 'きみ', undefined],
+      ['の', undefined, undefined],
+      ['声', 'こえ', undefined],
+    ]);
+    // 永遠不滅の愛 / 永遠君と：永遠 正常得到 えいえん，不再被中文词表误伤
+    expect(restored[4]!.spans.map((s) => [s.surface, s.rubySegments?.join('')])).toEqual([
+      ['永', 'えい'],
+      ['遠', 'えん'],
+      ['不', 'ふ'],
+      ['滅', 'めつ'],
+      ['の', undefined],
+      ['愛', 'あい'],
+    ]);
+    expect(restored[5]!.spans.map((s) => [s.surface, s.rubySegments?.join('')])).toEqual([
+      ['永', 'えい'],
+      ['遠', 'えん'],
+      ['君', 'きみ'],
+      ['と', undefined],
     ]);
   });
 });

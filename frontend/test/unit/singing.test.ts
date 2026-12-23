@@ -358,4 +358,115 @@ describe('词界与演唱切点区分、预设示例一致性与字素保真（�
     // 组合浊点在无 singing 规则路径下也不拆分基字与组合音标
     expect(splitJapaneseMora('か\u3099ー')).toEqual(['か\u3099', 'ー']);
   });
+
+  it('无标点中日混合多区间识别：支持中文位于开头、中间、末尾、多次切换以及紧邻假名，且不拆坏日语送假名', () => {
+    const cases: Array<[string, Array<[string, string, boolean]>]> = [
+      [
+        '我爱你君の声',
+        [
+          ['我爱你', 'zh', false],
+          ['君の声', 'ja', true],
+        ],
+      ],
+      [
+        '君の声我爱你',
+        [
+          ['君の声', 'ja', true],
+          ['我爱你', 'zh', false],
+        ],
+      ],
+      [
+        '我爱你あの空',
+        [
+          ['我爱你', 'zh', false],
+          ['あの空', 'ja', true],
+        ],
+      ],
+      [
+        '君の声我爱你君の声',
+        [
+          ['君の声', 'ja', true],
+          ['我爱你', 'zh', false],
+          ['君の声', 'ja', true],
+        ],
+      ],
+      [
+        '光る我爱你光る',
+        [
+          ['光る', 'ja', true],
+          ['我爱你', 'zh', false],
+          ['光る', 'ja', true],
+        ],
+      ],
+      [
+        '愛してる我爱你',
+        [
+          ['愛してる', 'ja', true],
+          ['我爱你', 'zh', false],
+        ],
+      ],
+    ];
+
+    for (const [text, expected] of cases) {
+      const analysis = analyzeLineLanguage(text);
+      expect(analysis.segments.map((s) => s.text).join(''), text).toBe(text);
+      expect(analysis.maskedText.length, text).toBe(text.length);
+      expect(
+        analysis.segments.map((s) => [s.text, s.language, s.allowJapaneseRuby]),
+        text,
+      ).toEqual(expected);
+      expect(analysis.summary.kind, text).toBe('mixed');
+    }
+  });
+
+  it('修正中文特征词表与繁体字表误伤：永遠/一切/不要/所有/不能/一起/飾らない/栄養/這い上がる 等在日语语境下正确识别为日语，明确中文场景不受影响', () => {
+    // 1. 来源语言为 ja 时，中日共用词（永遠/一切/不要/所有/不能/一起）均为日语且允许注音
+    for (const word of ['永遠', '一切', '不要', '所有', '不能', '一起']) {
+      const jaRes = analyzeLineLanguage(word, { branchLanguage: 'ja' });
+      expect(jaRes.summary.kind, `ja:${word}`).toBe('ja');
+      expect(jaRes.hasEligibleJapanese, `ja:${word}`).toBe(true);
+
+      // 无任何语境时进入待确认，不强判为中文
+      const autoRes = analyzeLineLanguage(word);
+      expect(autoRes.summary.kind, `auto:${word}`).toBe('ambiguous');
+      expect(autoRes.hasAmbiguousHan, `auto:${word}`).toBe(true);
+
+      // 来源语言为 zh 时判定为中文
+      const zhRes = analyzeLineLanguage(word, { branchLanguage: 'zh' });
+      expect(zhRes.summary.kind, `zh:${word}`).toBe('zh');
+      expect(zhRes.hasEligibleJapanese, `zh:${word}`).toBe(false);
+    }
+
+    // 2. 含日语假名的常见日语歌词词组（即使未设 branchLanguage）完整保持日语，不得拆出中文段
+    for (const phrase of [
+      '永遠不滅の愛',
+      '永遠君と',
+      '一切合切の夢',
+      '飾らない笑顔',
+      '這い上がる',
+      '一直線に走る',
+      '運命的愛の歌',
+      '奇跡的瞬間が',
+    ]) {
+      const res = analyzeLineLanguage(phrase);
+      expect(res.summary.kind, phrase).toBe('ja');
+      expect(res.maskedRanges, phrase).toEqual([]);
+      expect(res.hasEligibleJapanese, phrase).toBe(true);
+    }
+
+    // 3. 日语常用汉字 飾/養/顧/龍/澤 在 ja 来源下绝不误判为繁体中文
+    for (const jpWord of ['装飾', '栄養', '回顧', '龍神', '沢と澤']) {
+      const res = analyzeLineLanguage(jpWord, { branchLanguage: 'ja' });
+      expect(res.summary.kind, jpWord).toBe('ja');
+      expect(res.hasEligibleJapanese, jpWord).toBe(true);
+    }
+
+    // 4. 明确中文场景（无语境）继续可靠判为中文并遮盖
+    for (const cn of ['我爱你', '我們的愛', '心中的光', '這是一個夢']) {
+      const res = analyzeLineLanguage(cn);
+      expect(res.summary.kind, cn).toBe('zh');
+      expect(res.hasEligibleJapanese, cn).toBe(false);
+      expect(res.maskedRanges.length, cn).toBeGreaterThan(0);
+    }
+  });
 });

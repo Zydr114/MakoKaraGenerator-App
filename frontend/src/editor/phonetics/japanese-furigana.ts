@@ -768,13 +768,31 @@ export class JapaneseFuriganaService {
           expanded.push(part);
           continue;
         }
-        // Shift maskedRanges into this part's local coordinates and split on explicit Japanese phrase breaks
+        // Shift maskedRanges into this part's local coordinates; isolate masked placeholders directly
+        // so Kuromoji never merges masked spaces with real spaces or lets Chinese ranges bleed into adjacent Japanese tokens.
         const localMasked = lineMasked
           .filter((r) => r.start < cursor && r.end > partStart)
-          .map((r) => ({ start: Math.max(0, r.start - partStart), end: Math.min(part.text.length, r.end - partStart) }));
-        const clauses = splitJapanesePauseClauses(part.text, localMasked);
-        for (const clause of clauses) {
-          expanded.push({ text: clause.text, isPause: clause.isPause });
+          .map((r) => ({ start: Math.max(0, r.start - partStart), end: Math.min(part.text.length, r.end - partStart) }))
+          .sort((a, b) => a.start - b.start);
+        let localPos = 0;
+        for (const mRange of localMasked) {
+          if (mRange.start > localPos) {
+            const unmaskedText = part.text.slice(localPos, mRange.start);
+            for (const clause of splitJapanesePauseClauses(unmaskedText)) {
+              expanded.push({ text: clause.text, isPause: clause.isPause });
+            }
+          }
+          const segStart = Math.max(localPos, mRange.start);
+          if (mRange.end > segStart) {
+            expanded.push({ text: part.text.slice(segStart, mRange.end), isPause: true });
+            localPos = mRange.end;
+          }
+        }
+        if (localPos < part.text.length) {
+          const tailText = part.text.slice(localPos);
+          for (const clause of splitJapanesePauseClauses(tailText)) {
+            expanded.push({ text: clause.text, isPause: clause.isPause });
+          }
         }
       }
       // 仅向行尾最后一个有效日语分词片段附加下一行弱语境

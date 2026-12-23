@@ -127,11 +127,23 @@
 
 | 交付步骤 | 状态 | 提交 | 核心改动与验证结果 |
 | --- | --- | --- | --- |
-| 1. 预览与范围 | 已完成 | `fe1e45b6`、`825157b2` | 抽出 [planner.ts](../../frontend/src/editor/phonetics/planner.ts) 共享无写入规划与冲突保护；浮层默认范围改为「整个来源」、双层预览与三种操作预览切换、原始分词缓存与乱序防抖；修复词典管理弹窗回调引用导致的无限重渲染循环并补回归测试 |
-| 2. 语言识别与覆盖 | 已完成 | `f4bc8896` | 新增 [language.ts](../../frontend/src/editor/phonetics/language.ts) 片段级语言识别（中/日/英/混合/中性/待确认/暂不支持）、无标点混合拆分、`zh_CN` 规范化、同快照相邻行弱证据与中文/待确认漏注隔离；按稳定路径/会话 ID 隔离工程覆盖 |
-| 3. 英文音节 | 已完成 | `65c8cfea` | 重构 [english.ts](../../frontend/src/editor/phonetics/english.ts) 支持发音变体与记忆化 DP 对齐，实测 CMUdict（SHA-256 `81917843…`，102,380 多音节词）覆盖率由 65.9% 提升至 **95.20%**（0 超预算），保护人工切点；[dict-proxy.cjs](../../desktop/runtime/dict-proxy.cjs) 放行 `cmudict.dict` 并同步文档 |
-| 4. 日语读音纠正 | 已完成 | `0430f286` | 实现日语停顿切分、时间表达后「君」与「一人/二人」上下文纠正、`々` 迭字符全链路挂载与版本化词典能力标记；本地真实 NAIST-jdic 0.6.3b 21 组对照端到端通过（CI 缺词典时自动跳过） |
-| 5. 演唱切分与总验 | 已完成 | `3b156e91` | 区分硬词界与动词意志形可合拍边界（`行 / こう`、`見 / て / い / る`、`あ / の / う / み`）；按规则动态生成预设示例（`音楽 → おん \| が \| く`）；`typecheck`、98 个前端单测文件、`vite build`、`test:root`（159/159）与 `freeze.py --check` 全部通过 |
+| 1. 预览与范围 | 已完成 | `74888c70`、`03d4724a` | 抽出 [planner.ts](../../frontend/src/editor/phonetics/planner.ts) 共享无写入规划与冲突保护；浮层默认范围改为「整个来源」、双层预览与三种操作预览切换、原始分词缓存与乱序防抖；修复词典管理弹窗回调引用导致的无限重渲染循环并补回归测试 |
+| 2. 语言识别与覆盖 | 已完成 | `a0c93bd1` | 新增 [language.ts](../../frontend/src/editor/phonetics/language.ts) 片段级语言识别（中/日/英/混合/中性/待确认/暂不支持）、无标点混合拆分、`zh_CN` 规范化、同快照相邻行弱证据与中文/待确认漏注隔离；按稳定路径/会话 ID 隔离工程覆盖 |
+| 3. 英文音节 | 已完成 | `a44d523a` | 重构 [english.ts](../../frontend/src/editor/phonetics/english.ts) 支持发音变体与记忆化 DP 对齐，实测 CMUdict（SHA-256 `81917843…`，102,380 多音节词）覆盖率由 65.9% 提升至 **95.20%**（0 超预算），保护人工切点；[dict-proxy.cjs](../../desktop/runtime/dict-proxy.cjs) 放行 `cmudict.dict` 并同步文档 |
+| 4. 日语读音纠正 | 已完成 | `8a4d9c87` | 实现日语停顿切分、时间表达后「君」与「一人/二人」上下文纠正、`々` 迭字符全链路挂载与版本化词典能力标记；本地真实 NAIST-jdic 0.6.3b 21 组对照端到端通过（CI 缺词典时自动跳过） |
+| 5. 演唱切分与总验 | 已完成 | `0ef3da85` | 区分硬词界与动词意志形可合拍边界（`行 / こう`、`見 / て / い / る`、`あ / の / う / み`）；按规则动态生成预设示例（`音楽 → おん \| が \| く`）；`typecheck`、98 个前端单测文件、`vite build`、`test:root`（159/159）与 `freeze.py --check` 全部通过 |
+
+#### 第一部分补强与代码审查修复记录（已完成，已变基至 `main` `f947591e`）
+
+| 补强步骤 | 状态 | 提交 | 根因与核心改动 |
+| --- | --- | --- | --- |
+| 1. 冲突确认目标与快照保护 | 已完成 | `f5d90290` | 抽出 [pipeline.ts](../../frontend/src/editor/phonetics/pipeline.ts)；首次写入并刷新后采集后置行快照与实时分析输入，`AnalysisRun` 支持显式绑定 `targetLineIds`/`expectedBranchId`/`expectedRevision`，`annotateDetailed` 严格调用 `snapshotMatchesLine`；仅放行用户实际确认的冲突键（`confirmedRubyConflictKeys`），切换选中行或任一输入漂移绝不误覆其他行/来源 |
+| 2. 日英覆盖权限分离 | 已完成 | `5ac8d86e` | 将 `overwriteRubyConflicts` 与 `overwriteEnglishSplits` 完全分离，确认替换日语读音时严禁改写英文人工切点（如 `ton / ight`）；英文分析结果改按 UTF-16 区间索引，避免同行重复词冲突并让切分后子词元准确关联原词分析结果；补齐批量「切分并注音」英文切分/保留/待确认统计 |
+| 3. 日语名词+助词格架重分析 | 已完成 | `c87b2998` | 新增 [kuromoji-reanalysis.ts](../../frontend/src/editor/phonetics/kuromoji-reanalysis.ts)，在单次 Kuromoji Viterbi 格架上比较去右边界代价后的 `詞干名詞 + 助詞` 与整词名词路径（零词典格式变更，兼容现有 NAIST-jdic 0.6.3b），并支持相邻下行弱语境；解决「いつか君が瞳に灯す愛の光が」中 `光が[コウガ]`→`光[ひかり] が` 以及 `光は`/`朝が`/`山が`/`歯が`/`空や`/`星や`，同时保护复合词、送假名、动词活用与合法な形容词（`静か`/`愚か`/`床や`/`犬死に` 等） |
+| 4. 中日多区间识别与词表纠偏 | 已完成 | `ad5e0f67` | 扩展 [language.ts](../../frontend/src/editor/phonetics/language.ts) `splitMixedCjkRun` 为全串多区间切分（支持中文在开头/中间/末尾及紧邻假名，如 `君の声我爱你`、`我爱你あの空`、`君の声我爱你君の声`），隔离遮盖占位避免污染分词；清理强中文词表与繁体字表中的日语常用词/字（`永遠`/`一切`/`不要`/`所有`/`不能`/`一起`、`飾`/`養`/`顧`/`這`/`龍`/`澤`），区分强中文证据与中日共用弱证据 |
+| 5. 候选读音传递与预览展示 | 已完成 | `9814cee8` | 从 Viterbi 格架、重分析与语境规则提取有限候选（过滤词首无效连浊），经 `FuriganaSpan` 完整传递到 `PlannedToken` 与 `LinePhoneticsPlan.ambiguousReadings`（同步随分拍预设更新）；[PhoneticsPopover.tsx](../../frontend/src/editor/lyrics/PhoneticsPopover.tsx) 渲染 `pendingConfirmations`、高歧义摘要与可点击词元候选核对条（零滚动条） |
+| 6. 受保护区间与词典需求修复 | 已完成 | `359eede3` | 统一通过 `extractLineProtectedRanges` 将受保护区间接入 `analyzeLineLanguage` 与 `detectLineDictionaryNeeds`：已挂注音的英文词（如 `music`）不再误促 CMUdict，仅注音不请求英文词典，已计时且无需处理的区间不触发多余词典提示，用户词典全覆盖场景可直接完成注音 |
+| 7. 维护性优化与集成回归修复 | 已完成 | `d66482f7`、`62e9cefb` | 拆分 [snapshots.ts](../../frontend/src/editor/phonetics/snapshots.ts) 降低 `planner.ts` 复杂度；回传并缓存词典能力标记 `DictCapabilities`；补齐无日语词典路径英文统计与预览缓存失效依赖；修复新导入 LRC 逐字符默认切分（如 `Y/e/a/h`）被误判为英文人工切点的问题。验收：`typecheck`、100 个前端单测文件（5048/5048，含注音 8 文件 139 项与真实 NAIST-jdic/CMUdict 回归）、歌词集成测试（`lyrics-completion` 11/11、`lyrics-structure` 22/22、`lyrics-compatibility` 4/4）、`vite build`、`test:root`（159/159）与 `freeze.py --check` 全部通过 |
 
 ## 第二部分　可选的轻量 CTC 音频辅助分析
 

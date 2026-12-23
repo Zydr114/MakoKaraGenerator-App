@@ -1,8 +1,21 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import {
+  analyzeLineLanguage,
+  neighborTextsForLine,
+  normalizeLanguageTag,
+  resolveLanguageOverride,
+} from '../../src/editor/phonetics/language';
 import { AnalysisRun, singingSegments, validSegments, languageFor, readingText } from '../../src/editor/phonetics/singing';
 import { detectSingingPreset, SINGING_PRESETS, splitJapaneseMora } from '../../src/editor/phonetics/mora-splitter';
+import {
+  DEFAULT_TIMING_PREFERENCES as prefs,
+  loadLanguageOverrides,
+  pruneDeletedBranchOverrides,
+  resolveLanguageProjectKey,
+  saveLanguageOverrides,
+} from '../../src/editor/phonetics/timing-preferences';
+import { detectLineDictionaryNeeds, planLinePhonetics } from '../../src/editor/phonetics/planner';
 import type { EditorSession } from '../../src/editor/session/editor-session';
-import { DEFAULT_TIMING_PREFERENCES as prefs } from '../../src/editor/phonetics/timing-preferences';
 
 it.each(['きゃ/く','ファ/イ/ト','ス/ター','きょ/う','せ/ん/せ/い','ほ/ん/と/う','お/お/き/い','か/わ/い/い','き/っ/て','ほ/ん',
   'きょ/う/世/界/beautiful/（/Yeah/）', 'ｷｮ/ｳ/ /DON’T/ /café/！/中/文','か/、/ぁ/ /き/。/ょ'])('原文字素和演唱边界 %s', pattern => {
@@ -42,8 +55,21 @@ it('仅切分保护已有熟字训注音，忽略无效或重叠的保护区间'
   })).toEqual(['𠮷','a','bc','きょう']);
 });
 
-it.each(['目的 の場所','他人、誰か','我慢 できない','我々 の未来','了解！','運命的！','的了我他会没着云泪愿'])('日文汉字不误遮盖 %s', text => {
+it.each(['目的 の場所','他人、誰か','我慢 できない','我々 の未来'])('含假名或日语特征的日文汉字不误遮盖 %s', text => {
   expect(readingText(text, [])).toBe(text);
+  expect(analyzeLineLanguage(text).summary.kind).toBe('ja');
+});
+
+it.each(['了解！','運命的！','的了我他会没着云泪愿','世界'])('无语境中日共用汉字标为待确认不静默注日语，有日语语境时完整保留 %s', text => {
+  const noContext = analyzeLineLanguage(text);
+  expect(noContext.summary.kind).toBe('ambiguous');
+  expect(noContext.hasEligibleJapanese).toBe(false);
+  expect(noContext.hasAmbiguousHan).toBe(true);
+
+  const jaContext = analyzeLineLanguage(text, { branchLanguage: 'ja' });
+  expect(jaContext.summary.kind).toBe('ja');
+  expect(jaContext.hasEligibleJapanese).toBe(true);
+  expect(readingText(text, [], 'ja')).toBe(text);
 });
 
 it('各类合并可单独关闭，语言覆盖按层级解析', () => {
@@ -51,7 +77,8 @@ it('各类合并可单独关闭，语言覆盖按层级解析', () => {
   expect(singingSegments('きょう', { ...prefs, groupKana: false })).toEqual(['き','ょ','う']);
   expect(validSegments('が', ['か','゙'])).toBe(false);
   expect(languageFor('世界', ['auto', 'zh','ja'])).toBe('zh');
-  expect(languageFor('世界', [])).toBe('ja');
+  expect(languageFor('世界', [], 'ja')).toBe('ja');
+  expect(languageFor('世界', [])).toBe('auto');
 });
 
 it('混合歌词仅向日语分析器提交日语片段，保留 UTF-16 范围', () => {
@@ -61,4 +88,191 @@ it('混合歌词仅向日语分析器提交日语片段，保留 UTF-16 范围',
   expect(readingText('𠮷爱你，きょう世界', [])).toBe('    ，きょう世界');
   expect(languageFor('世界', [], 'ZH-CN')).toBe('zh');
   expect(languageFor('你かな', [], 'zh')).toBe('ja');
+});
+
+describe('片段级语言识别与混合语言处理（§2.1 & §2.2）', () => {
+  it('Hello world 无来源语言识别为英语，不请求日语注音，仅由英文开关决定音节切分', () => {
+    const analysis = analyzeLineLanguage('Hello world');
+    expect(analysis.summary.kind).toBe('en');
+    expect(analysis.summary.label).toBe('英语');
+    expect(analysis.hasEligibleJapanese).toBe(false);
+    expect(analysis.hasEligibleEnglish).toBe(true);
+
+    const needsOff = detectLineDictionaryNeeds('Hello world', false, 'prepare', prefs, analysis.maskedText, [], analysis);
+    expect(needsOff).toMatchObject({ needsJapanese: false, needsEnglish: false });
+
+    const needsOn = detectLineDictionaryNeeds(
+      'Hello world',
+      false,
+      'prepare',
+      { ...prefs, englishSyllables: true },
+      analysis.maskedText,
+      [],
+      analysis,
+    );
+    expect(needsOn).toMatchObject({ needsJapanese: false, needsEnglish: true });
+  });
+
+  it('我們的愛 与 心中的光 无来源语言判定为中文，不静默写日语读音', () => {
+    for (const text of ['我們的愛', '心中的光']) {
+      const analysis = analyzeLineLanguage(text);
+      expect(analysis.summary.kind).toBe('zh');
+      expect(analysis.hasEligibleJapanese).toBe(false);
+      expect(analysis.maskedText).toBe(' '.repeat(text.length));
+    }
+  });
+
+  it('无标点混合行「我爱你君の声」拆分为中文「我爱你」与日语「君の声」，只为日语段生成读音', () => {
+    const analysis = analyzeLineLanguage('我爱你君の声');
+    expect(analysis.summary.kind).toBe('mixed');
+    expect(analysis.summary.label).toBe('中日混合');
+    expect(analysis.segments.map((s) => [s.text, s.language, s.allowJapaneseRuby])).toEqual([
+      ['我爱你', 'zh', false],
+      ['君の声', 'ja', true],
+    ]);
+    expect(analysis.maskedText).toBe('   君の声');
+    expect(analysis.maskedRanges).toEqual([
+      { start: 0, end: 3, kind: 'skipped-language', reason: '中文片段' },
+    ]);
+  });
+
+  it('「君の声 Beautiful Music」识别为日英混合，日语与英文独立处理并保留原空白', () => {
+    const analysis = analyzeLineLanguage('君の声 Beautiful Music');
+    expect(analysis.summary.kind).toBe('mixed');
+    expect(analysis.summary.label).toBe('日英混合');
+    expect(analysis.hasEligibleJapanese).toBe(true);
+    expect(analysis.hasEligibleEnglish).toBe(true);
+    expect(analysis.segments.map((s) => [s.text, s.language])).toEqual([
+      ['君の声', 'ja'],
+      [' ', 'neutral'],
+      ['Beautiful', 'en'],
+      [' ', 'neutral'],
+      ['Music', 'en'],
+    ]);
+  });
+
+  it('来源语言标签规范化兼容 zh_CN / zh-Hant-TW / ja_JP / en_US', () => {
+    expect(normalizeLanguageTag('zh_CN')).toBe('zh');
+    expect(normalizeLanguageTag('zh-Hant-TW')).toBe('zh');
+    expect(normalizeLanguageTag('JA_JP')).toBe('ja');
+    expect(normalizeLanguageTag('en_US')).toBe('en');
+
+    expect(analyzeLineLanguage('世界', { branchLanguage: 'zh_CN' }).summary.kind).toBe('zh');
+    expect(analyzeLineLanguage('世界', { branchLanguage: 'zh-CN' }).summary.kind).toBe('zh');
+    expect(analyzeLineLanguage('世界', { branchLanguage: 'ja_JP' }).summary.kind).toBe('ja');
+    expect(analyzeLineLanguage('世界', { branchLanguage: '' }).summary.kind).toBe('ambiguous');
+  });
+
+  it('中性内容（123…、♪！？）与暂不支持语言（纯韩文）保留原文且不请求任何词典', () => {
+    for (const [text, expectedKind] of [
+      ['123…', 'neutral'],
+      ['안녕하세요', 'unsupported'],
+      ['♪！？', 'neutral'],
+    ] as const) {
+      const analysis = analyzeLineLanguage(text);
+      expect(analysis.summary.kind).toBe(expectedKind);
+      expect(analysis.hasEligibleJapanese).toBe(false);
+      expect(analysis.hasEligibleEnglish).toBe(false);
+      const needs = detectLineDictionaryNeeds(
+        text,
+        false,
+        'prepare',
+        { ...prefs, englishSyllables: true },
+        analysis.maskedText,
+        [],
+        analysis,
+      );
+      expect(needs).toEqual({ needsJapanese: false, needsEnglish: false, wantsJapaneseMorphemes: false });
+    }
+  });
+
+  it('单拉丁字母、缩写词（U.S.A.）与强制日语下的纯拉丁串不误请求词典或套日语注音', () => {
+    for (const text of ['a', 'X', 'U.S.A.', 'TV']) {
+      const analysis = analyzeLineLanguage(text);
+      expect(analysis.hasEligibleEnglish).toBe(false);
+      expect(analysis.hasEligibleJapanese).toBe(false);
+    }
+    const forcedJaLatin = analyzeLineLanguage('Beautiful Music', { overrides: ['ja'] });
+    expect(forcedJaLatin.hasEligibleJapanese).toBe(false);
+    expect(forcedJaLatin.hasEligibleEnglish).toBe(true);
+  });
+
+  it('三级覆盖继承说明清晰，相邻行弱证据在当前行与整个来源下产出完全一致的结果', () => {
+    expect(resolveLanguageOverride({ line: 'zh', branch: 'ja', project: 'en' })).toEqual({
+      effective: 'zh',
+      source: 'line',
+      label: '当前行强制中文',
+    });
+    expect(resolveLanguageOverride({ line: 'auto', branch: 'ja', project: 'en' })).toEqual({
+      effective: 'ja',
+      source: 'branch',
+      label: '继承来源设置：强制日语',
+    });
+    expect(resolveLanguageOverride({ line: 'auto', branch: 'auto', project: 'en' })).toEqual({
+      effective: 'en',
+      source: 'project',
+      label: '继承工程设置：强制英语',
+    });
+
+    const branchLines = [
+      { id: 'l1', branchId: 'main', text: '君の声', tokens: [{ id: 't1', lineId: 'l1', text: '君の声' }], ruby: [] },
+      { id: 'l2', branchId: 'main', text: '世界', tokens: [{ id: 't2', lineId: 'l2', text: '世界' }], ruby: [] },
+    ];
+    const neighbors = neighborTextsForLine(branchLines, 1);
+    const singlePlan = planLinePhonetics({
+      line: branchLines[1]!,
+      lineIndex: 1,
+      action: 'prepare',
+      prefs,
+      overrides: [],
+      neighborTexts: neighbors,
+      userDictionary: [],
+      dictAvailability: { japanese: true, english: false },
+    });
+    const branchPlan = planLinePhonetics({
+      line: branchLines[1]!,
+      lineIndex: 1,
+      action: 'prepare',
+      prefs,
+      overrides: [],
+      neighborTexts: neighborTextsForLine(branchLines, 1),
+      userDictionary: [],
+      dictAvailability: { japanese: true, english: false },
+    });
+    expect(singlePlan.languageAnalysis.summary.kind).toBe('ja');
+    expect(singlePlan.languageAnalysis).toEqual(branchPlan.languageAnalysis);
+  });
+
+  it('工程语言覆盖按稳定路径/会话 ID 隔离：同名工程互不串用，重新打开路径保留，删来源自动清理', () => {
+    const unsavedA = resolveLanguageProjectKey({ projectSessionId: 'sess-a', hasPath: false });
+    const unsavedB = resolveLanguageProjectKey({ projectSessionId: 'sess-b', hasPath: false });
+    expect(unsavedA).toEqual({ key: 'session:sess-a', persistent: false });
+    expect(unsavedB).toEqual({ key: 'session:sess-b', persistent: false });
+    expect(unsavedA.key).not.toBe(unsavedB.key);
+
+    // 同名未保存工程互不串用
+    saveLanguageOverrides(unsavedA.key, { project: 'zh', 'branch:b1': 'en', 'line:b1:l1': 'ja' }, { persistent: false });
+    expect(loadLanguageOverrides(unsavedA.key, { persistent: false })).toEqual({
+      project: 'zh',
+      'branch:b1': 'en',
+      'line:b1:l1': 'ja',
+    });
+    expect(loadLanguageOverrides(unsavedB.key, { persistent: false })).toEqual({});
+
+    // 不同路径的同名已保存工程隔离，重新打开同路径可恢复
+    const savedA = resolveLanguageProjectKey({ projectSessionId: 's1', hasPath: true, displayPath: '/songs/a/song.mkg' });
+    const savedB = resolveLanguageProjectKey({ projectSessionId: 's2', hasPath: true, displayPath: '/songs/b/song.mkg' });
+    expect(savedA.persistent).toBe(true);
+    expect(savedA.key).not.toBe(savedB.key);
+
+    // 删除来源后清理失效的 branch 与 line 覆盖，保留工程级和有效来源覆盖
+    const pruned = pruneDeletedBranchOverrides(
+      { project: 'ja', 'branch:b1': 'zh', 'line:b1:l1': 'en', 'branch:deleted': 'zh', 'line:deleted:l9': 'en' },
+      new Set(['b1']),
+    );
+    expect(pruned).toEqual({ project: 'ja', 'branch:b1': 'zh', 'line:b1:l1': 'en' });
+
+    // 清理测试写入
+    saveLanguageOverrides(unsavedA.key, {}, { persistent: false });
+  });
 });

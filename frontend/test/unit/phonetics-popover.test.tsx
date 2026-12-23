@@ -395,4 +395,40 @@ describe('PhoneticsPopover 交互、范围默认、双层预览与乱序防抖',
     const prepareBtn = findButton(dialog, '对整个来源（0 行）切分并注音');
     expect(prepareBtn?.disabled).toBe(true);
   });
+
+  it('语言标签与实际处理范围一致：Hello world 标英语，日英混合标日英混合，孤立汉字标待确认', async () => {
+    const enLine = makeLine('en1', 'Hello world');
+    const { container, render } = mountInteractive({
+      state: makeState([enLine], 'main', [{ id: 'main', name: '主歌词', language: '' }]),
+      selectedLine: enLine,
+      dictStatus: { installed: false, backend: 'none' },
+    });
+    await render();
+    await click(container.querySelector('.lt-furigana-btn'));
+    await flushMicrotasks();
+    let dialog = getDialog();
+    expect(dialog.textContent).toContain('英语 · 自动');
+    expect(dialog.textContent).not.toContain('缺少日语词典');
+
+    const mixedLine = makeLine('mix1', '君の声 Beautiful Music');
+    await render({
+      state: makeState([mixedLine], 'main', [{ id: 'main', name: '主歌词', language: '' }]),
+      selectedLine: mixedLine,
+      dictStatus: { installed: false, backend: 'none' },
+    });
+    dialog = getDialog();
+    expect(dialog.textContent).toContain('日英混合 · 自动');
+    expect(dialog.textContent).toContain('缺少日语词典 NAIST-jdic');
+
+    const ambigLine = makeLine('amb1', '世界');
+    await render({
+      state: makeState([ambigLine], 'main', [{ id: 'main', name: '主歌词', language: '' }]),
+      selectedLine: ambigLine,
+      dictStatus: { installed: false, backend: 'none' },
+    });
+    dialog = getDialog();
+    expect(dialog.textContent).toContain('待确认 · 自动');
+    expect(dialog.textContent).toContain('存在待确认汉字');
+    expect(dialog.textContent).not.toContain('缺少日语词典');
+  });
 });

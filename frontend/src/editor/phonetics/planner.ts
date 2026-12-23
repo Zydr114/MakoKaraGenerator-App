@@ -12,7 +12,14 @@ import {
   type LineFuriganaAnalysis,
   type LineFuriganaPlan,
 } from './japanese-furigana';
-import { languageFor, readingText, singingSegments, validSegments, type Language } from './singing';
+import {
+  analyzeLineLanguage,
+  type Language,
+  type LanguageSegment,
+  type LineLanguageAnalysis,
+  type MaskedRange,
+} from './language';
+import { singingSegments, validSegments } from './singing';
 import type { TimingPreferences } from './timing-preferences';
 import type { UserDictionaryEntry } from './user-dictionary';
 
@@ -37,16 +44,7 @@ export interface LineSnapshot {
   rubyFingerprint: string;
 }
 
-export interface LanguageSpan {
-  start: number;
-  end: number;
-  text: string;
-  language: 'ja' | 'zh' | 'en' | 'neutral' | 'ambiguous' | 'unsupported';
-  reason: string;
-  allowJapaneseRuby: boolean;
-  allowEnglishSplit: boolean;
-  skipReason?: string;
-}
+export type LanguageSpan = LanguageSegment;
 
 export interface RubyConflict {
   lineId: string;
@@ -97,6 +95,7 @@ export interface LinePhoneticsPlan {
   timedRubyEdits: Array<{ tokenId: string; segments: string[] }>;
   furiganaPlan?: LineFuriganaPlan;
   languageSpans: LanguageSpan[];
+  languageAnalysis: LineLanguageAnalysis;
 }
 
 export interface LineDictionaryNeeds {
@@ -112,6 +111,7 @@ export interface PlanLineOptions {
   prefs: TimingPreferences;
   overrides: readonly Language[];
   branchLanguage?: string;
+  neighborTexts?: readonly string[];
   userDictionary: readonly UserDictionaryEntry[];
   dictAvailability: DictionaryAvailability;
   furiganaSpans?: readonly FuriganaSpan[];
@@ -177,31 +177,44 @@ export function buildJapaneseMaskedText(
   overrides: readonly Language[],
   branchContext = '',
   userDictionary: readonly UserDictionaryEntry[] = [],
+  neighborTexts?: readonly string[],
 ): string {
-  const masked = readingText(text, [...overrides], branchContext);
-  if (!userDictionary.length) return masked;
-  let pos = 0;
-  return partitionByUserDictionary(text, userDictionary)
-    .map((part) => {
-      const start = pos;
-      pos += part.text.length;
-      return part.userEntry ? part.text : masked.slice(start, pos);
-    })
-    .join('');
+  return analyzeLineLanguage(text, {
+    overrides,
+    branchLanguage: branchContext,
+    userDictionary,
+    ...(neighborTexts ? { neighborTexts } : {}),
+  }).maskedText;
 }
 
 export function restoreMaskedAnalysis(
   originalText: string,
   maskedText: string,
   analysis: LineFuriganaAnalysis | undefined,
+  maskedRanges: readonly MaskedRange[] = [],
 ): { spans: FuriganaSpan[]; morphemeSurfaces?: string[] } {
   if (!analysis) return { spans: [] };
   let spans: FuriganaSpan[] = [];
   if (analysis.spans.map((s) => s.surface).join('') === maskedText) {
     let pos = 0;
     spans = analysis.spans.map((span) => {
-      const surface = originalText.slice(pos, pos + span.surface.length);
-      pos += span.surface.length;
+      const start = pos;
+      const end = pos + span.surface.length;
+      const surface = originalText.slice(start, end);
+      pos = end;
+      const masked = maskedRanges.find((r) => r.start < end && r.end > start);
+      if (masked && !span.rubySegments?.length) {
+        return {
+          ...span,
+          surface,
+          isKanji: containsKanji(surface),
+          source: 'none' as const,
+          ...(masked.kind === 'ambiguous-language'
+            ? { ambiguousLanguage: true }
+            : { intentionallySkipped: true }),
+          skipReason: masked.reason,
+        };
+      }
       return { ...span, surface };
     });
   }
@@ -217,27 +230,20 @@ export function restoreMaskedAnalysis(
   return { spans, ...(morphemeSurfaces ? { morphemeSurfaces } : {}) };
 }
 
-/** 构造带原文 UTF-16 坐标的语言区间（将在阶段 2 扩展为完整的混合语言细分）。 */
+/** 构造带原文 UTF-16 坐标的语言区间。 */
 export function analyzeLanguageSpans(
   text: string,
   overrides: readonly Language[],
   branchContext = '',
+  neighborTexts?: readonly string[],
+  userDictionary?: readonly UserDictionaryEntry[],
 ): LanguageSpan[] {
-  if (!text) return [];
-  const lineLang = languageFor(text, [...overrides], branchContext);
-  const explicit = overrides.find((v) => v !== 'auto');
-  const reason = explicit ? `覆盖:${explicit}` : '自动';
-  return [
-    {
-      start: 0,
-      end: text.length,
-      text,
-      language: lineLang === 'auto' ? 'ja' : lineLang,
-      reason,
-      allowJapaneseRuby: lineLang === 'ja',
-      allowEnglishSplit: /\p{Script=Latin}/u.test(text),
-    },
-  ];
+  return analyzeLineLanguage(text, {
+    overrides,
+    branchLanguage: branchContext,
+    ...(neighborTexts ? { neighborTexts } : {}),
+    ...(userDictionary ? { userDictionary } : {}),
+  }).segments;
 }
 
 export function detectLineDictionaryNeeds(
@@ -247,13 +253,15 @@ export function detectLineDictionaryNeeds(
   prefs: TimingPreferences,
   maskedText: string,
   userDictionary: readonly UserDictionaryEntry[],
+  languageAnalysis?: LineLanguageAnalysis,
 ): LineDictionaryNeeds {
-  const hasLatin = /\p{Script=Latin}/u.test(text);
   const hasKana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text);
-  const hasKanjiOrUserDict =
-    /\p{Script=Han}/u.test(maskedText) || userDictionary.some((entry) => text.includes(entry.surface));
-  const needsEnglish = (action === 'split' || action === 'prepare') && !isTimed && prefs.englishSyllables && hasLatin;
-  const needsJapanese = (action === 'furigana' || action === 'prepare') && hasKanjiOrUserDict;
+  const hasEligibleEnglish = languageAnalysis ? languageAnalysis.hasEligibleEnglish : /\p{Script=Latin}{2,}/u.test(text);
+  const hasEligibleJapanese = languageAnalysis
+    ? languageAnalysis.hasEligibleJapanese
+    : /\p{Script=Han}/u.test(maskedText) || userDictionary.some((entry) => text.includes(entry.surface));
+  const needsEnglish = (action === 'split' || action === 'prepare') && !isTimed && prefs.englishSyllables && hasEligibleEnglish;
+  const needsJapanese = (action === 'furigana' || action === 'prepare') && hasEligibleJapanese;
   const wantsJapaneseMorphemes = (action === 'split' || action === 'prepare') && !isTimed && hasKana;
   return { needsJapanese, needsEnglish, wantsJapaneseMorphemes };
 }
@@ -359,6 +367,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
     prefs,
     overrides,
     branchLanguage = '',
+    neighborTexts,
     userDictionary,
     dictAvailability,
     morphemeSurfaces,
@@ -368,9 +377,26 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
   } = options;
 
   const snapshot = captureLineSnapshot(line, lineIndex, revision);
-  const languageSpans = analyzeLanguageSpans(line.text, overrides, branchLanguage);
-  const maskedText = buildJapaneseMaskedText(line.text, overrides, branchLanguage, userDictionary);
-  const needs = detectLineDictionaryNeeds(line.text, snapshot.isTimed, action, prefs, maskedText, userDictionary);
+  const languageAnalysis = analyzeLineLanguage(line.text, {
+    overrides,
+    branchLanguage,
+    ...(neighborTexts ? { neighborTexts } : {}),
+    userDictionary,
+  });
+  const languageSpans = languageAnalysis.segments;
+  const maskedText = languageAnalysis.maskedText;
+  const allowedEnglishRanges = languageSpans
+    .filter((s) => s.allowEnglishSplit)
+    .map((s) => ({ start: s.start, end: s.end }));
+  const needs = detectLineDictionaryNeeds(
+    line.text,
+    snapshot.isTimed,
+    action,
+    prefs,
+    maskedText,
+    userDictionary,
+    languageAnalysis,
+  );
 
   const missingDictionaries: DictionaryKind[] = [];
   if (needs.needsJapanese && !dictAvailability.japanese) missingDictionaries.push('japanese');
@@ -385,6 +411,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
   const pendingConfirmations: string[] = [];
   if (missingDictionaries.includes('japanese')) pendingConfirmations.push('缺少日语词典 NAIST-jdic，当前为估算预览');
   if (missingDictionaries.includes('english')) pendingConfirmations.push('缺少英文词典 CMUdict，英文暂保持整词');
+  if (languageAnalysis.hasAmbiguousHan) pendingConfirmations.push('存在待确认语言汉字，已跳过自动注音');
 
   // Empty line
   if (!line.text.trim()) {
@@ -411,6 +438,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
       rubyByTokenIndex: new Map(),
       timedRubyEdits: [],
       languageSpans,
+      languageAnalysis,
     };
   }
 
@@ -441,6 +469,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
         rubyByTokenIndex: new Map(),
         timedRubyEdits: [],
         languageSpans,
+        languageAnalysis,
       };
     }
 
@@ -451,6 +480,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
     const nextSegments = singingSegments(line.text, prefs, existingTokenTexts, englishSplitter, {
       ...(morphemeSurfaces ? { morphemeSurfaces } : {}),
       preserveRanges,
+      allowedEnglishRanges,
     });
     const finalSegments = validSegments(line.text, nextSegments) ? nextSegments : existingTokenTexts.length ? existingTokenTexts : [line.text];
 
@@ -489,6 +519,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
       rubyByTokenIndex: new Map(),
       timedRubyEdits: [],
       languageSpans,
+      languageAnalysis,
     };
   }
 
@@ -641,6 +672,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
       rubyByTokenIndex: new Map(),
       timedRubyEdits,
       languageSpans,
+      languageAnalysis,
     };
   }
 
@@ -788,6 +820,7 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
     const computed = singingSegments(line.text, prefs, existingTokenTexts, englishSplitter, {
       preserveRanges,
       ...(morphemeSurfaces ? { morphemeSurfaces } : {}),
+      allowedEnglishRanges,
     });
     tokenTexts = validSegments(line.text, computed)
       ? computed
@@ -893,5 +926,6 @@ export function planLinePhonetics(options: PlanLineOptions): LinePhoneticsPlan {
     timedRubyEdits: [],
     ...(furiganaPlan ? { furiganaPlan } : {}),
     languageSpans,
+    languageAnalysis,
   };
 }

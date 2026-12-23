@@ -15,14 +15,17 @@ import {
   type SingingRules,
 } from '../phonetics/mora-splitter';
 import {
-  buildJapaneseMaskedText,
+  analyzeLineLanguage,
+  neighborTextsForLine,
+  type Language,
+} from '../phonetics/language';
+import {
   detectLineDictionaryNeeds,
   planLinePhonetics,
   restoreMaskedAnalysis,
   userDictionaryVersion,
   type PhoneticsAction,
 } from '../phonetics/planner';
-import { languageFor, type Language } from '../phonetics/singing';
 import type { TimingPreferences } from '../phonetics/timing-preferences';
 import { loadUserDictionary, type UserDictionaryEntry } from '../phonetics/user-dictionary';
 import type { EditorSession, EditorState } from '../session/editor-session';
@@ -89,13 +92,6 @@ const RULE_ITEMS: ReadonlyArray<{
   { key: 'stop', label: '合并促音 っ', example: 'きって → きっ | て' },
   { key: 'nasal', label: '合并拨音 ん', example: 'ほん → ほん' },
 ];
-
-const LANGUAGE_LABELS: Record<Language, string> = {
-  auto: '自动',
-  ja: '日语',
-  zh: '中文',
-  en: '英语',
-};
 
 const LANGUAGE_OPTIONS: ReadonlyArray<{ value: Language; label: string }> = [
   { value: 'auto', label: '自动识别' },
@@ -251,10 +247,23 @@ export function PhoneticsPopover(props: {
     ];
   }, [previewTarget.isFallback, previewTarget.line.id, state.branchId, languages]);
 
-  const maskedPreviewText = useMemo(
-    () => buildJapaneseMaskedText(previewTarget.line.text, effectiveOverrides, branchContext, userDictionary),
-    [previewTarget.line.text, effectiveOverrides, branchContext, userDictionary],
+  const previewNeighborTexts = useMemo(
+    () => (previewTarget.isFallback ? [] : neighborTextsForLine(state.lines, previewTarget.lineIndex)),
+    [previewTarget.isFallback, previewTarget.lineIndex, state.lines],
   );
+
+  const previewLanguageAnalysis = useMemo(
+    () =>
+      analyzeLineLanguage(previewTarget.line.text, {
+        overrides: effectiveOverrides,
+        branchLanguage: branchContext,
+        neighborTexts: previewNeighborTexts,
+        userDictionary,
+      }),
+    [previewTarget.line.text, effectiveOverrides, branchContext, previewNeighborTexts, userDictionary],
+  );
+
+  const maskedPreviewText = previewLanguageAnalysis.maskedText;
 
   // Cache raw tokenization per (maskedText, userDictVer, dictInstalled) so rapid preset / rule changes
   // reuse tokenization without re-calling the Worker.
@@ -297,10 +306,9 @@ export function PhoneticsPopover(props: {
   const rawCacheKey = `${state.branchId}\0${maskedPreviewText}\0${userDictVer}\0${dictStatus.installed ? '1' : '0'}`;
   const needsJapaneseTokenize = useMemo(() => {
     if (!isOpen || !dictStatus.installed || !previewTarget.line.text.trim()) return false;
-    const hasHan = /\p{Script=Han}/u.test(maskedPreviewText);
     const hasKana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(previewTarget.line.text);
-    return hasHan || hasKana;
-  }, [isOpen, dictStatus.installed, previewTarget.line.text, maskedPreviewText]);
+    return previewLanguageAnalysis.hasEligibleJapanese || hasKana;
+  }, [isOpen, dictStatus.installed, previewTarget.line.text, previewLanguageAnalysis.hasEligibleJapanese]);
 
   useEffect(() => {
     // Invalidate previous in-flight requests on close, branch switch, dict uninstall, or input change.
@@ -351,6 +359,7 @@ export function PhoneticsPopover(props: {
           previewTarget.line.text,
           maskedPreviewText,
           resolveLineFuriganaFromRaw(activeRaw, { singing: prefs.singing }),
+          previewLanguageAnalysis.maskedRanges,
         )
       : undefined;
 
@@ -366,6 +375,7 @@ export function PhoneticsPopover(props: {
       prefs,
       overrides: effectiveOverrides,
       branchLanguage: branchContext,
+      neighborTexts: previewNeighborTexts,
       userDictionary,
       dictAvailability: { japanese: dictStatus.installed, english: englishReady },
       ...(restored?.spans.length ? { furiganaSpans: restored.spans } : {}),
@@ -377,6 +387,8 @@ export function PhoneticsPopover(props: {
     rawCacheKey,
     previewTarget,
     maskedPreviewText,
+    previewLanguageAnalysis.maskedRanges,
+    previewNeighborTexts,
     prefs,
     previewAction,
     effectiveOverrides,
@@ -387,10 +399,7 @@ export function PhoneticsPopover(props: {
     englishDict,
   ]);
 
-  const detectedLang = useMemo(
-    () => languageFor(previewTarget.line.text, effectiveOverrides, branchContext),
-    [previewTarget.line.text, effectiveOverrides, branchContext],
-  );
+  const langSummary = previewLanguageAnalysis.summary;
 
   const overrideCount = useMemo(() => {
     let n = 0;
@@ -412,12 +421,23 @@ export function PhoneticsPopover(props: {
       prefs,
       maskedPreviewText,
       userDictionary,
+      previewLanguageAnalysis,
     );
     const missing: string[] = [];
     if (needs.needsJapanese && !dictStatus.installed) missing.push('日语词典 NAIST-jdic');
     if (needs.needsEnglish && !englishReady) missing.push('英文词典 CMUdict');
     return missing.length ? `缺少${missing.join('、')}` : undefined;
-  }, [previewTarget.line.text, previewPlan.snapshot.isTimed, previewAction, prefs, maskedPreviewText, userDictionary, dictStatus.installed, englishReady]);
+  }, [
+    previewTarget.line.text,
+    previewPlan.snapshot.isTimed,
+    previewAction,
+    prefs,
+    maskedPreviewText,
+    userDictionary,
+    previewLanguageAnalysis,
+    dictStatus.installed,
+    englishReady,
+  ]);
 
   const visibleTokens =
     expandedPreview || previewPlan.tokens.length <= MAX_PREVIEW_CHIPS
@@ -557,9 +577,7 @@ export function PhoneticsPopover(props: {
                           <div className="pp-lang-box">
                             <div className="pp-lang-head">
                               <span className="pp-sec-title">语言识别覆盖</span>
-                              <span className="pp-sec-sub">
-                                {overrideCount > 0 ? `已覆盖 ${overrideCount} 项` : `自动：${LANGUAGE_LABELS[detectedLang]}`}
-                              </span>
+                              <span className="pp-sec-sub">{langSummary.effectiveReason}</span>
                             </div>
                             <div className="pp-lang-selects">
                               {(
@@ -629,13 +647,17 @@ export function PhoneticsPopover(props: {
 
                 <div className="pp-preview-sub">
                   <span className="pp-preview-meta">
-                    {LANGUAGE_LABELS[detectedLang]} · 正文 {previewPlan.stats.contentTokenCount} 段 · 注音{' '}
+                    {langSummary.effectiveReason} · 正文 {previewPlan.stats.contentTokenCount} 段 · 注音{' '}
                     {previewPlan.stats.rubyBeatCount} 拍
                     {previewPlan.conflicts.length > 0 ? ` · 冲突保留 ${previewPlan.conflicts.length} 处` : ''}
                   </span>
-                  {(missingDictLabel || previewPlan.skipReason) && (
+                  {(missingDictLabel ||
+                    previewPlan.skipReason ||
+                    (previewLanguageAnalysis.hasAmbiguousHan ? '存在待确认汉字，暂不自动注音' : undefined)) && (
                     <span className="pp-preview-warn">
-                      {missingDictLabel ?? previewPlan.skipReason}
+                      {missingDictLabel ??
+                        previewPlan.skipReason ??
+                        '存在待确认汉字，暂不自动注音'}
                     </span>
                   )}
                 </div>

@@ -41,7 +41,11 @@ import { annotateDetailed, type UnannotatedSpot } from '../phonetics/annotate';
 import { getEnglish, splitPronunciation } from '../phonetics/english';
 import { splitJapaneseMora } from '../phonetics/mora-splitter';
 import {
-  buildJapaneseMaskedText,
+  analyzeLineLanguage,
+  neighborTextsForLine,
+  type LineLanguageAnalysis,
+} from '../phonetics/language';
+import {
   detectLineDictionaryNeeds,
   planLinePhonetics,
   restoreMaskedAnalysis,
@@ -53,6 +57,8 @@ import {
   applyTagOffsetUs,
   loadLanguageOverrides,
   loadTimingPreferences,
+  pruneDeletedBranchOverrides,
+  resolveLanguageProjectKey,
   saveLanguageOverrides,
   updateTimingPreferences,
   type TimingPreferences,
@@ -233,22 +239,58 @@ export function Workspace(props: {
   const unannotatedIdxRef = useRef(0);
   const [furiganaBusy, setFuriganaBusy] = useState(false);
   const furiganaLock = useRef(false);
-  const langProjectKey = state.summary.name || session.projectSessionId;
-  const [languages, setLanguages] = useState<Record<string, Language>>(() => loadLanguageOverrides(langProjectKey));
+  const langIdentity = useMemo(
+    () => resolveLanguageProjectKey(state.summary),
+    [state.summary.projectSessionId, state.summary.hasPath, state.summary.displayPath],
+  );
+  const langSessionIdRef = useRef(session.projectSessionId);
+  const langKeyRef = useRef(langIdentity.key);
+  const [languages, setLanguages] = useState<Record<string, Language>>(() =>
+    loadLanguageOverrides(langIdentity.key, { persistent: langIdentity.persistent }),
+  );
   useEffect(() => {
-    setLanguages(loadLanguageOverrides(langProjectKey));
-  }, [langProjectKey]);
+    const sameSession = langSessionIdRef.current === session.projectSessionId;
+    const keyChanged = langKeyRef.current !== langIdentity.key;
+    if (!sameSession) {
+      langSessionIdRef.current = session.projectSessionId;
+      langKeyRef.current = langIdentity.key;
+      setLanguages(loadLanguageOverrides(langIdentity.key, { persistent: langIdentity.persistent }));
+      return;
+    }
+    if (keyChanged) {
+      // 同一已打开工程会话保存或另存为路径变化时，沿用当前会话覆盖并写入新键；绝不按工程名跨会话迁移。
+      langKeyRef.current = langIdentity.key;
+      setLanguages((current) => {
+        const stored = loadLanguageOverrides(langIdentity.key, { persistent: langIdentity.persistent });
+        const next = Object.keys(current).length > 0 ? current : stored;
+        if (Object.keys(current).length > 0) {
+          saveLanguageOverrides(langIdentity.key, next, { persistent: langIdentity.persistent });
+        }
+        return next;
+      });
+    }
+  }, [session.projectSessionId, langIdentity]);
+  useEffect(() => {
+    if (!state.branches?.length) return;
+    const validIds = new Set(state.branches.map((b) => b.id));
+    setLanguages((prev) => {
+      const pruned = pruneDeletedBranchOverrides(prev, validIds);
+      if (Object.keys(pruned).length === Object.keys(prev).length) return prev;
+      saveLanguageOverrides(langIdentity.key, pruned, { persistent: langIdentity.persistent });
+      return pruned;
+    });
+  }, [state.branches, langIdentity]);
   const handleLanguageChange = useCallback(
     (key: string, value: Language) => {
       setLanguages((prev) => {
         const next = { ...prev };
         if (value === 'auto') delete next[key];
         else next[key] = value;
-        saveLanguageOverrides(langProjectKey, next);
+        saveLanguageOverrides(langIdentity.key, next, { persistent: langIdentity.persistent });
         return next;
       });
     },
-    [langProjectKey],
+    [langIdentity],
   );
   const [rubyAnchor, setRubyAnchor] = useState<RubyPopoverAnchor | null>(null);
   const [inlineEditingLineId, setInlineEditingLineId] = useState<string | null>(null);
@@ -528,22 +570,32 @@ export function Workspace(props: {
     [languages],
   );
 
-  const maskLinesForJapanese = useCallback(
-    (run: AnalysisRun, targetLines: readonly EditorLine[], dictionary: ReturnType<typeof loadUserDictionary>) => {
+  const analyzeLinesLanguageForRun = useCallback(
+    (run: AnalysisRun, targetLines: readonly EditorLine[], dictionary: ReturnType<typeof loadUserDictionary>): LineLanguageAnalysis[] => {
+      const branchLines = session.state.lines;
+      const indexById = new Map(branchLines.map((l, idx) => [l.id, idx]));
       const context = session.state.branches?.find((b) => b.id === run.branch)?.language ?? '';
-      return targetLines.map((line) =>
-        buildJapaneseMaskedText(line.text, overridesForLine(run.branch, line.id), context, dictionary),
-      );
+      return targetLines.map((line) => {
+        const idx = indexById.get(line.id) ?? -1;
+        return analyzeLineLanguage(line.text, {
+          overrides: overridesForLine(run.branch, line.id),
+          branchLanguage: context,
+          neighborTexts: neighborTextsForLine(branchLines, idx),
+          userDictionary: dictionary,
+        });
+      });
     },
     [overridesForLine, session],
   );
 
   const restoreAnalyzedLines = (
     targetLines: readonly EditorLine[],
-    maskedTexts: readonly string[],
+    analyses: readonly LineLanguageAnalysis[],
     analyzed: Awaited<ReturnType<typeof defaultJapaneseFuriganaService.analyzeLinesDetailed>>,
   ) => {
-    const restored = analyzed.map((entry, i) => restoreMaskedAnalysis(targetLines[i]!.text, maskedTexts[i]!, entry));
+    const restored = analyzed.map((entry, i) =>
+      restoreMaskedAnalysis(targetLines[i]!.text, analyses[i]!.maskedText, entry, analyses[i]!.maskedRanges),
+    );
     return {
       spans: restored.map((r) => r.spans),
       morphemeSurfaces: restored.map((r) => r.morphemeSurfaces),
@@ -591,9 +643,10 @@ export function Workspace(props: {
         }
         const dictionary = loadUserDictionary();
         const branchContext = session.state.branches?.find((b) => b.id === run.branch)?.language ?? '';
-        const untimedMasked = maskLinesForJapanese(run, run.lines, dictionary);
+        const untimedAnalyses = analyzeLinesLanguageForRun(run, run.lines, dictionary);
+        const untimedMasked = untimedAnalyses.map((a) => a.maskedText);
         const needEng = run.lines.some((line, i) =>
-          detectLineDictionaryNeeds(line.text, false, 'split', prefs, untimedMasked[i]!, dictionary).needsEnglish,
+          detectLineDictionaryNeeds(line.text, false, 'split', prefs, untimedMasked[i]!, dictionary, untimedAnalyses[i]).needsEnglish,
         );
         const dict = needEng ? await getEnglish() : undefined;
         setEnglishDictReady(!!dict || (await getEnglish().then((d) => !!d).catch(() => false)));
@@ -616,7 +669,7 @@ export function Workspace(props: {
         // When NAIST-jdic is installed, use morpheme boundaries so kana splitting never glues across words.
         let morphemesByLineId: Map<string, readonly string[]> | undefined;
         const wantsMorphemes = run.lines.some((line, i) =>
-          detectLineDictionaryNeeds(line.text, false, 'split', prefs, untimedMasked[i]!, dictionary).wantsJapaneseMorphemes,
+          detectLineDictionaryNeeds(line.text, false, 'split', prefs, untimedMasked[i]!, dictionary, untimedAnalyses[i]).wantsJapaneseMorphemes,
         );
         const status = await defaultJapaneseDictStore.getStatus();
         setDictStatus(status);
@@ -625,24 +678,27 @@ export function Workspace(props: {
             singing: prefs.singing,
             userDictionary: dictionary,
           });
-          const restored = restoreAnalyzedLines(run.lines, untimedMasked, analyzed);
+          const restored = restoreAnalyzedLines(run.lines, untimedAnalyses, analyzed);
           morphemesByLineId = new Map();
           run.lines.forEach((line, i) => {
             const surfaces = restored.morphemeSurfaces[i];
             if (surfaces) morphemesByLineId!.set(line.id, surfaces);
           });
         }
-        const lineIndexById = new Map(session.state.lines.map((l, idx) => [l.id, idx]));
+        const branchLines = session.state.lines;
+        const lineIndexById = new Map(branchLines.map((l, idx) => [l.id, idx]));
         const edits: ProjectEditCommand[] = [];
         for (const line of run.lines) {
+          const lineIndex = lineIndexById.get(line.id) ?? 0;
           const morphemeSurfaces = morphemesByLineId?.get(line.id);
           const plan = planLinePhonetics({
             line,
-            lineIndex: lineIndexById.get(line.id) ?? 0,
+            lineIndex,
             action: 'split',
             prefs,
             overrides: overridesForLine(run.branch, line.id),
             branchLanguage: branchContext,
+            neighborTexts: neighborTextsForLine(branchLines, lineIndex),
             userDictionary: dictionary,
             dictAvailability: { japanese: status.installed, english: !!dict },
             ...(morphemeSurfaces ? { morphemeSurfaces } : {}),
@@ -673,7 +729,7 @@ export function Workspace(props: {
         setFuriganaBusy(false);
       }
     },
-    [maskLinesForJapanese, overridesForLine, prefs, session],
+    [analyzeLinesLanguageForRun, overridesForLine, prefs, session],
   );
 
   // Unified one-click「切分并注音」and「仅注音」pipeline (shares planner.ts with PhoneticsPopover preview).
@@ -691,20 +747,23 @@ export function Workspace(props: {
         }
 
         const dictionary = loadUserDictionary();
+        const branchLines = session.state.lines;
         const branchContext = session.state.branches?.find((b) => b.id === run.branch)?.language ?? '';
-        const untimedTexts = maskLinesForJapanese(run, run.lines, dictionary);
-        const timedTexts = maskLinesForJapanese(run, run.timedLines, dictionary);
+        const untimedAnalyses = analyzeLinesLanguageForRun(run, run.lines, dictionary);
+        const timedAnalyses = analyzeLinesLanguageForRun(run, run.timedLines, dictionary);
+        const untimedTexts = untimedAnalyses.map((a) => a.maskedText);
+        const timedTexts = timedAnalyses.map((a) => a.maskedText);
         const allTexts = [...untimedTexts, ...timedTexts];
 
         const needEng = run.lines.some((line, i) =>
-          detectLineDictionaryNeeds(line.text, false, kind, prefs, untimedTexts[i]!, dictionary).needsEnglish,
+          detectLineDictionaryNeeds(line.text, false, kind, prefs, untimedTexts[i]!, dictionary, untimedAnalyses[i]).needsEnglish,
         );
         const needJa =
           run.lines.some((line, i) =>
-            detectLineDictionaryNeeds(line.text, false, kind, prefs, untimedTexts[i]!, dictionary).needsJapanese,
+            detectLineDictionaryNeeds(line.text, false, kind, prefs, untimedTexts[i]!, dictionary, untimedAnalyses[i]).needsJapanese,
           ) ||
           run.timedLines.some((line, i) =>
-            detectLineDictionaryNeeds(line.text, true, kind, prefs, timedTexts[i]!, dictionary).needsJapanese,
+            detectLineDictionaryNeeds(line.text, true, kind, prefs, timedTexts[i]!, dictionary, timedAnalyses[i]).needsJapanese,
           );
 
         const [englishDict, status] = await Promise.all([
@@ -714,8 +773,16 @@ export function Workspace(props: {
         setDictStatus(status);
         setEnglishDictReady(!!englishDict);
 
+        const ambiguousOnlyCount =
+          untimedAnalyses.filter((a) => a.hasAmbiguousHan).length +
+          timedAnalyses.filter((a) => a.hasAmbiguousHan).length;
+
         if (kind === 'furigana' && !needJa) {
-          toast(`无可注音的日语汉字${run.skipped > 0 ? `（含已计时 ${run.skipped} 行）` : ''}`);
+          toast(
+            ambiguousOnlyCount > 0
+              ? `存在 ${ambiguousOnlyCount} 行待确认语言汉字，请先在语言覆盖中确认后再注音`
+              : `无可注音的日语汉字${run.skipped > 0 ? `（含已计时 ${run.skipped} 行）` : ''}`,
+          );
           return;
         }
 
@@ -744,19 +811,21 @@ export function Workspace(props: {
             ? (word: string) => splitPronunciation(word, englishDict)
             : undefined;
 
-        const lineIndexById = new Map(session.state.lines.map((l, idx) => [l.id, idx]));
+        const lineIndexById = new Map(branchLines.map((l, idx) => [l.id, idx]));
 
         // Pure kana / English song in prepare mode when NAIST-jdic is not installed: run shared planner directly.
         if (kind === 'prepare' && !status.installed) {
           const edits: ProjectEditCommand[] = [];
           for (const line of run.lines) {
+            const lineIndex = lineIndexById.get(line.id) ?? 0;
             const plan = planLinePhonetics({
               line,
-              lineIndex: lineIndexById.get(line.id) ?? 0,
+              lineIndex,
               action: 'prepare',
               prefs,
               overrides: overridesForLine(run.branch, line.id),
               branchLanguage: branchContext,
+              neighborTexts: neighborTextsForLine(branchLines, lineIndex),
               userDictionary: dictionary,
               dictAvailability: { japanese: false, english: !!englishDict },
               ...(englishSplitter ? { englishSplitter } : {}),
@@ -776,8 +845,10 @@ export function Workspace(props: {
           setUnannotatedSpots([]);
           toast(
             done > 0
-              ? `已切分 ${done} 行${run.skipped > 0 ? `，跳过已计时 ${run.skipped} 行` : ''}`
-              : '切分已是最新，无需改动',
+              ? `已切分 ${done} 行${run.skipped > 0 ? `，跳过已计时 ${run.skipped} 行` : ''}${ambiguousOnlyCount > 0 ? `（另有 ${ambiguousOnlyCount} 行待确认语言）` : ''}`
+              : ambiguousOnlyCount > 0
+                ? `未改动（${ambiguousOnlyCount} 行待确认语言，请先确认语言覆盖）`
+                : '切分已是最新，无需改动',
           );
           return;
         }
@@ -786,20 +857,22 @@ export function Workspace(props: {
           singing: prefs.singing,
           userDictionary: dictionary,
         });
-        const untimedRestored = restoreAnalyzedLines(run.lines, untimedTexts, analyzedAll.slice(0, run.lines.length));
-        const timedRestored = restoreAnalyzedLines(run.timedLines, timedTexts, analyzedAll.slice(run.lines.length));
+        const untimedRestored = restoreAnalyzedLines(run.lines, untimedAnalyses, analyzedAll.slice(0, run.lines.length));
+        const timedRestored = restoreAnalyzedLines(run.timedLines, timedAnalyses, analyzedAll.slice(run.lines.length));
 
         const linePlans = new Map<string, LinePhoneticsPlan>();
         run.lines.forEach((line, i) => {
+          const lineIndex = lineIndexById.get(line.id) ?? i;
           linePlans.set(
             line.id,
             planLinePhonetics({
               line,
-              lineIndex: lineIndexById.get(line.id) ?? i,
+              lineIndex,
               action: kind,
               prefs,
               overrides: overridesForLine(run.branch, line.id),
               branchLanguage: branchContext,
+              neighborTexts: neighborTextsForLine(branchLines, lineIndex),
               userDictionary: dictionary,
               dictAvailability: { japanese: status.installed, english: !!englishDict },
               furiganaSpans: untimedRestored.spans[i] ?? [],
@@ -811,15 +884,17 @@ export function Workspace(props: {
           );
         });
         run.timedLines.forEach((line, i) => {
+          const lineIndex = lineIndexById.get(line.id) ?? i;
           linePlans.set(
             line.id,
             planLinePhonetics({
               line,
-              lineIndex: lineIndexById.get(line.id) ?? i,
+              lineIndex,
               action: kind,
               prefs,
               overrides: overridesForLine(run.branch, line.id),
               branchLanguage: branchContext,
+              neighborTexts: neighborTextsForLine(branchLines, lineIndex),
               userDictionary: dictionary,
               dictAvailability: { japanese: status.installed, english: !!englishDict },
               furiganaSpans: timedRestored.spans[i] ?? [],
@@ -869,7 +944,7 @@ export function Workspace(props: {
         setFuriganaBusy(false);
       }
     },
-    [jumpToUnannotated, maskLinesForJapanese, overridesForLine, prefs, promptConflictOverwrite, session],
+    [analyzeLinesLanguageForRun, jumpToUnannotated, overridesForLine, prefs, promptConflictOverwrite, session],
   );
 
   const runPrepare = useCallback((scope: 'line' | 'branch') => runPhoneticsPipeline('prepare', scope), [runPhoneticsPipeline]);

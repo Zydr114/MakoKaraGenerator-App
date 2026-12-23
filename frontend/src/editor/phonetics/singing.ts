@@ -1,12 +1,14 @@
 import { graphemes } from '../model/token-segments';
 import { rubyOf } from '../model/ruby-segments';
-import { containsSimplifiedChineseOnly } from './reading';
+import { analyzeLineLanguage, type Language } from './language';
 import { splitJapaneseMora } from './mora-splitter';
 import type { TimingPreferences } from './timing-preferences';
 import type { EditorSession, CommandOptions } from '../session/editor-session';
 import type { Revision, ProjectEditCommand } from '../../protocol';
 import { lineHasChildTiming } from '../lyrics/timing-keymap';
 import type { EditorLine } from '../model/lyrics';
+
+export type { Language } from './language';
 
 export class AnalysisRun {
   readonly branch: string;
@@ -64,23 +66,17 @@ export class AnalysisRun {
   }
 }
 
-export type Language = 'auto' | 'ja' | 'zh' | 'en';
-export function languageFor(text: string, overrides: Language[], context = '') {
-  const explicit = overrides.find(v => v !== 'auto');
-  if (explicit) return explicit;
-  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return 'ja';
-  if (containsSimplifiedChineseOnly(text)) return 'zh';
-  if (/^(zh|ja|en)\b/i.test(context)) return context.slice(0, 2).toLowerCase() as Language;
-  return 'ja';
+export function languageFor(text: string, overrides: Language[], context = ''): Language {
+  const analysis = analyzeLineLanguage(text, { overrides, branchLanguage: context });
+  const { kind, languages } = analysis.summary;
+  if (kind === 'ja' || kind === 'zh' || kind === 'en') return kind;
+  if (kind === 'mixed') return languages.includes('ja') ? 'ja' : languages[0] ?? 'auto';
+  return 'auto';
 }
 
 /** 非日语汉字段等长遮盖；Worker 的建议随后按原文区间取回，不把占位符写入工程。 */
 export function readingText(text: string, overrides: Language[], context = '') {
-  const fallback = languageFor(text, overrides, context);
-  return text.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+/gu, run => {
-    const lang = languageFor(run, overrides, fallback);
-    return lang === 'ja' ? run : run.replace(/\p{Script=Han}/gu, ch => ' '.repeat(ch.length));
-  });
+  return analyzeLineLanguage(text, { overrides, branchLanguage: context }).maskedText;
 }
 
 export function validSegments(text: string, parts: string[]) {
@@ -98,6 +94,8 @@ const latin = /^\p{Script=Latin}/u;
 export interface SingingSplitOptions {
   morphemeSurfaces?: readonly string[];
   preserveRanges?: ReadonlyArray<{ start: number; end: number }>;
+  /** 仅在这些 UTF-16 区间内允许对拉丁词执行英文音节切分（缺省时允许全部拉丁词，兼容独立调用）。 */
+  allowedEnglishRanges?: ReadonlyArray<{ start: number; end: number }>;
 }
 
 function endOffsets(parts: readonly string[]) {
@@ -140,7 +138,12 @@ export function singingSegments(text: string, prefs: TimingPreferences, existing
     } else if (latin.test(ch)) {
       while (end < chars.length && !preserved.has(end) && (latin.test(chars[end]!) || (/[’'＇]/u.test(chars[end]!) && latin.test(chars[end + 1] ?? '')))) end++;
       const word = chars.slice(i, end).join('');
-      parts.push(...(english?.(word) ?? [word]));
+      const wordStart = offsets[i]!;
+      const wordEnd = offsets[end]!;
+      const englishAllowed =
+        !options?.allowedEnglishRanges ||
+        options.allowedEnglishRanges.some((r) => r.start <= wordStart && r.end >= wordEnd);
+      parts.push(...(englishAllowed && english ? english(word) : [word]));
     } else {
       if (!/^[\p{Script=Han}\p{P}\s]/u.test(ch)) {
         while (end < chars.length && !preserved.has(end) && !ends.has(offsets[end]!) && !kana.test(chars[end]!) && !latin.test(chars[end]!)

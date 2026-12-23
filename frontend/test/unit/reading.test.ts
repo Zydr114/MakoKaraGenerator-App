@@ -177,3 +177,63 @@ it('重切只影响目标区间，保留英文手动切点和未标注的假名'
   expect(plan?.tokenTexts).toEqual(['mu','sic','きょう','今日']);
   expect(plan?.rubyByTokenIndex.get(3)).toEqual(['きょ','う']);
 });
+
+it('混合行「我爱你，君の声」还原后中文不进入未注音列表，待确认语言单独统计，保留日语真实缺读音', async () => {
+  const mixed = makeLine('m', ['我', '爱', '你', '，', '君', 'の', '悲']);
+  const ambig = makeLine('a', ['世', '界']);
+  const lines = [mixed, ambig];
+  const rev = revision('1');
+  const session = {
+    state: { lines, branchId: 'b', linesRevision: rev },
+    latestRevision: rev,
+    linesOf: () => lines,
+    refresh() {},
+    applyEdits(edits: ProjectEditCommand[]) {
+      for (const edit of edits) {
+        if (edit.type === 'lyrics.resplitLine') {
+          const idx = lines.findIndex((l) => l.id === edit.target.lineId);
+          if (idx >= 0) lines[idx] = makeLine(edit.target.lineId, edit.segments);
+        } else if (edit.type === 'lyrics.setRubySegments') {
+          const target = lines.find((l) => l.id === edit.target.lineId)!;
+          target.ruby.push({
+            id: edit.target.tokenId,
+            baseTokenId: edit.target.tokenId,
+            text: edit.segments.join(''),
+            relativeScale: 0.5,
+            gapPx: 0,
+            alignment: 'center',
+            segments: edit.segments.map((text, i) => ({
+              id: String(i),
+              text,
+              time: {},
+              timingStatus: 'missing',
+            })),
+          });
+        }
+      }
+      return { applied: edits.length };
+    },
+  };
+  const run = new AnalysisRun(session as unknown as EditorSession, 'branch');
+  const report = await annotateDetailed(run, [
+    [
+      { surface: '我爱你', source: 'none', isKanji: true, intentionallySkipped: true, skipReason: '中文片段' },
+      { surface: '，', source: 'none', isKanji: false },
+      { surface: '君', source: 'kuromoji', isKanji: true, rubySegments: ['き', 'み'] },
+      { surface: 'の', source: 'none', isKanji: false },
+      { surface: '悲', source: 'none', isKanji: true },
+    ],
+    [
+      { surface: '世界', source: 'none', isKanji: true, ambiguousLanguage: true, skipReason: '待确认语言' },
+    ],
+  ]);
+
+  // 中文「我爱你」绝不计入未注音；日语真实 OOV「悲」仍在未注音；待确认「世界」单独统计。
+  expect(report.unannotatedSpots).toEqual([
+    { lineId: 'm', lineIndex: 0, tokenId: 'm-6', surface: '悲', reason: 'oov' },
+  ]);
+  expect(report.ambiguousSpots).toEqual([
+    { lineId: 'a', lineIndex: 1, surface: '世界', reason: '待确认语言' },
+  ]);
+  expect(report.summary).toContain('待确认语言 1 处');
+});

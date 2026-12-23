@@ -22,6 +22,11 @@ export interface FuriganaSpan {
   rubySegments?: string[];
   isKanji: boolean;
   source: 'user-dict' | 'kuromoji' | 'kanji-fallback' | 'none';
+  /** 由语言识别有意跳过（如中文/强制非日语区间），不计为日语漏注。 */
+  intentionallySkipped?: boolean;
+  /** 语言归属待确认（如无语境的中日共用汉字），单独统计而不计为日语漏注。 */
+  ambiguousLanguage?: boolean;
+  skipReason?: string;
 }
 
 export interface LineFuriganaAnalysis {

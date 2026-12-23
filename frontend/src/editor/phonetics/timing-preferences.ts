@@ -189,36 +189,121 @@ export function applyTagOffsetUs(rawPlayheadUs: number, tagOffsetMs: number, rat
 
 const LANG_STORAGE_PREFIX = 'mako.lyrics.languageOverrides.v1:';
 const VALID_LANGS = new Set<Language>(['ja', 'zh', 'en']);
+const sessionMemoryOverrides = new Map<string, Record<string, Language>>();
 
-export function loadLanguageOverrides(projectKey: string): Record<string, Language> {
+export interface LanguageProjectIdentity {
+  key: string;
+  /** 仅当工程拥有持久路径（displayPath）时跨会话持久化；未保存工程严格限制在会话级，绝不按显示名跨工程复用。 */
+  persistent: boolean;
+}
+
+export function resolveLanguageProjectKey(summary: {
+  projectSessionId: string;
+  hasPath?: boolean;
+  displayPath?: string;
+}): LanguageProjectIdentity {
+  const path = summary.hasPath ? summary.displayPath?.trim() : '';
+  if (path) {
+    return { key: `path:${path}`, persistent: true };
+  }
+  return { key: `session:${summary.projectSessionId}`, persistent: false };
+}
+
+function getSessionStorage(): Storage | undefined {
+  try {
+    if (typeof globalThis !== 'undefined' && 'sessionStorage' in globalThis && globalThis.sessionStorage) {
+      return globalThis.sessionStorage;
+    }
+  } catch {
+    // Ignore restricted storage environments.
+  }
+  return undefined;
+}
+
+function sanitizeLanguageMap(parsed: unknown): Record<string, Language> {
+  if (!parsed || typeof parsed !== 'object') return {};
+  const out: Record<string, Language> = {};
+  for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+    if (typeof v === 'string' && VALID_LANGS.has(v as Language)) out[k] = v as Language;
+  }
+  return out;
+}
+
+export function loadLanguageOverrides(projectKey: string, options?: { persistent?: boolean }): Record<string, Language> {
+  if (!projectKey) return {};
+  const persistent = options?.persistent ?? !projectKey.startsWith('session:');
+  if (!persistent) {
+    const ss = getSessionStorage();
+    if (ss) {
+      try {
+        const raw = ss.getItem(`${LANG_STORAGE_PREFIX}${projectKey}`);
+        if (raw) return sanitizeLanguageMap(JSON.parse(raw));
+      } catch {
+        return {};
+      }
+    }
+    return { ...(sessionMemoryOverrides.get(projectKey) ?? {}) };
+  }
   const storage = getStorage();
-  if (!storage || !projectKey) return {};
+  if (!storage) return {};
   try {
     const raw = storage.getItem(`${LANG_STORAGE_PREFIX}${projectKey}`);
     if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== 'object') return {};
-    const out: Record<string, Language> = {};
-    for (const [k, v] of Object.entries(parsed)) {
-      if (typeof v === 'string' && VALID_LANGS.has(v as Language)) out[k] = v as Language;
-    }
-    return out;
+    return sanitizeLanguageMap(JSON.parse(raw));
   } catch {
     return {};
   }
 }
 
-export function saveLanguageOverrides(projectKey: string, map: Record<string, Language>): void {
-  const storage = getStorage();
-  if (!storage || !projectKey) return;
-  const clean: Record<string, Language> = {};
-  for (const [k, v] of Object.entries(map)) {
-    if (VALID_LANGS.has(v)) clean[k] = v;
+export function saveLanguageOverrides(
+  projectKey: string,
+  map: Record<string, Language>,
+  options?: { persistent?: boolean },
+): void {
+  if (!projectKey) return;
+  const clean = sanitizeLanguageMap(map);
+  const persistent = options?.persistent ?? !projectKey.startsWith('session:');
+  if (!persistent) {
+    if (Object.keys(clean).length === 0) sessionMemoryOverrides.delete(projectKey);
+    else sessionMemoryOverrides.set(projectKey, clean);
+    const ss = getSessionStorage();
+    if (ss) {
+      try {
+        if (Object.keys(clean).length === 0) ss.removeItem(`${LANG_STORAGE_PREFIX}${projectKey}`);
+        else ss.setItem(`${LANG_STORAGE_PREFIX}${projectKey}`, JSON.stringify(clean));
+      } catch {
+        // Ignore storage quota errors.
+      }
+    }
+    return;
   }
+  const storage = getStorage();
+  if (!storage) return;
   try {
     if (Object.keys(clean).length === 0) storage.removeItem(`${LANG_STORAGE_PREFIX}${projectKey}`);
     else storage.setItem(`${LANG_STORAGE_PREFIX}${projectKey}`, JSON.stringify(clean));
   } catch {
     // Ignore storage quota errors.
   }
+}
+
+/** 清理已删除来源遗留的来源级与行级覆盖，避免重用 ID 或污染本地存储。 */
+export function pruneDeletedBranchOverrides(
+  map: Record<string, Language>,
+  validBranchIds: ReadonlySet<string>,
+): Record<string, Language> {
+  const next: Record<string, Language> = {};
+  for (const [key, val] of Object.entries(map)) {
+    if (key.startsWith('branch:')) {
+      const branchId = key.slice('branch:'.length);
+      if (!validBranchIds.has(branchId)) continue;
+    } else if (key.startsWith('line:')) {
+      const rest = key.slice('line:'.length);
+      const sep = rest.indexOf(':');
+      const branchId = sep >= 0 ? rest.slice(0, sep) : rest;
+      if (!validBranchIds.has(branchId)) continue;
+    }
+    next[key] = val;
+  }
+  return next;
 }

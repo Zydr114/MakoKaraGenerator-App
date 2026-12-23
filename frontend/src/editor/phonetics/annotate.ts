@@ -132,6 +132,13 @@ export interface UnannotatedSpot {
   reason: 'oov' | 'simplified' | 'timed-mismatch';
 }
 
+export interface AmbiguousLanguageSpot {
+  lineId: string;
+  lineIndex: number;
+  surface: string;
+  reason: string;
+}
+
 export interface AnnotateReport {
   summary: string;
   completed: number;
@@ -142,6 +149,7 @@ export interface AnnotateReport {
   needsCheck: number;
   conflicts: RubyConflict[];
   unannotatedSpots: UnannotatedSpot[];
+  ambiguousSpots: AmbiguousLanguageSpot[];
 }
 
 export interface AnnotateOptions {
@@ -157,26 +165,43 @@ export interface AnnotateOptions {
   linePlans?: ReadonlyMap<string, LinePhoneticsPlan>;
 }
 
-function missingSpots(line: EditorLine, lineIndex: number, spans: FuriganaSpan[]): UnannotatedSpot[] {
+function missingSpots(
+  line: EditorLine,
+  lineIndex: number,
+  spans: FuriganaSpan[],
+): { unannotated: UnannotatedSpot[]; ambiguous: AmbiguousLanguageSpot[] } {
   const timed = lineHasChildTiming(line);
   const matched = timed ? timedReadings(line, spans) : undefined;
-  const spots: UnannotatedSpot[] = [];
+  const unannotated: UnannotatedSpot[] = [];
+  const ambiguous: AmbiguousLanguageSpot[] = [];
   const annotated = new Set(line.ruby.filter(r => r.segments.length).map(r => r.baseTokenId));
   let offset = 0;
   const tokens = line.tokens.map(token => ({ token, end: offset += token.text.length }));
   let i = 0;
   for (const { start, end, span } of positionedSpans(spans)) {
     if (!containsKanji(span.surface)) continue;
+    // 有意跳过（如中文片段或强制非日语覆盖）绝不计为日语漏注。
+    if (span.intentionallySkipped) continue;
+    // 待确认语言单独统计，不提示用户把中文改成日语汉字。
+    if (span.ambiguousLanguage) {
+      ambiguous.push({
+        lineId: line.id,
+        lineIndex,
+        surface: span.surface,
+        reason: span.skipReason ?? '待确认语言',
+      });
+      continue;
+    }
     while (tokens[i] && tokens[i]!.end <= start) i++;
     let j = i;
     while (tokens[j] && tokens[j]!.end < end && annotated.has(tokens[j]!.token.id)) j++;
     const token = tokens[j]?.token;
     if (token && annotated.has(token.id)) continue;
     const mismatch = timed && hasReading(span) && (!token || !matched?.has(token.id));
-    spots.push({ lineId: line.id, lineIndex, ...(token && { tokenId: token.id }), surface: span.surface,
+    unannotated.push({ lineId: line.id, lineIndex, ...(token && { tokenId: token.id }), surface: span.surface,
       reason: containsSimplifiedChineseOnly(span.surface) ? 'simplified' : mismatch ? 'timed-mismatch' : 'oov' });
   }
-  return spots;
+  return { unannotated, ambiguous };
 }
 
 export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][], options?: AnnotateOptions): Promise<AnnotateReport> {
@@ -252,7 +277,7 @@ export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][]
   }
   // 中断后只报告读回的事实。未确认的批次不自动重试。
   const report: AnnotateReport = { summary: '', completed: 0, timedAnnotated: 0, resplitOnly: 0, partial: 0,
-    skipped: run.allLines.length - plans.length - timedEdits.size, needsCheck: 0, conflicts, unannotatedSpots: [] };
+    skipped: run.allLines.length - plans.length - timedEdits.size, needsCheck: 0, conflicts, unannotatedSpots: [], ambiguousSpots: [] };
   const lines = fresh();
   const byId = new Map(lines.map(l => [l.id, l]));
   const remaining = new Map<string, number>();
@@ -283,12 +308,17 @@ export async function annotateDetailed(run: AnalysisRun, spans: FuriganaSpan[][]
   run.timedLines.forEach((line, i) => rows.set(line.id, options?.timedSpans?.[i]));
   for (const [index, line] of lines.entries()) {
     const row = rows.get(line.id);
-    if (row && row.map(s => s.surface).join('') === line.text) report.unannotatedSpots.push(...missingSpots(line, index, row));
+    if (row && row.map(s => s.surface).join('') === line.text) {
+      const spots = missingSpots(line, index, row);
+      report.unannotatedSpots.push(...spots.unannotated);
+      report.ambiguousSpots.push(...spots.ambiguous);
+    }
   }
   const counts = { 完成: report.completed, 已计时补注: report.timedAnnotated, 仅重切: report.resplitOnly,
     部分注音: report.partial, 跳过: report.skipped, 待核对: report.needsCheck };
   const parts = Object.entries(counts).filter(([,n]) => n).map(([label,n]) => `${label} ${n} 行`);
   if (report.conflicts.length > 0) parts.push(`保留冲突 ${report.conflicts.length} 处`);
+  if (report.ambiguousSpots.length > 0) parts.push(`待确认语言 ${report.ambiguousSpots.length} 处`);
   report.summary = parts.join('，') || '没有可注音的歌词';
   return report;
 }

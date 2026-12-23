@@ -1,0 +1,380 @@
+// @vitest-environment happy-dom
+import { act, createRef } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { revision, type LyricBeatTarget, type ProjectCommand } from '../../src/protocol';
+import type { AudioController } from '../../src/editor/audio/audio-controller';
+import { TapFeedback } from '../../src/editor/audio/tap-feedback';
+import { BeatRecorder } from '../../src/editor/lyrics/beat-recorder';
+import { indexLyrics } from '../../src/editor/lyrics/edit-selection';
+import { LyricsStageCanvas } from '../../src/editor/lyrics/LyricsStageCanvas';
+import { buildPerformerMarkers } from '../../src/editor/model/performers';
+import type { Selection } from '../../src/editor/model/lyrics';
+import {
+  clampHoldThresholdMs,
+  DEFAULT_TIMING_PREFERENCES,
+  loadTimingPreferences,
+  saveTimingPreferences,
+  updateTimingPreferences,
+  type TimingPreferences,
+} from '../../src/editor/phonetics/timing-preferences';
+import type { CommandOptions, EditorSession, EditorState } from '../../src/editor/session/editor-session';
+import { useLyricsKeymap } from '../../src/editor/workspace/Workspace';
+
+const dispose: (() => void)[] = [];
+afterEach(() => {
+  dispose.splice(0).forEach(fn => fn());
+  localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function createKeyEvent(type: 'keydown' | 'keyup', key: string, timeStamp: number, extra: KeyboardEventInit = {}) {
+  const event = new KeyboardEvent(type, { key, code: `Key${key.toUpperCase()}`, cancelable: true, bubbles: true, ...extra });
+  Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+  return event;
+}
+
+function mountKeymap(prefsPatch: Partial<TimingPreferences> = {}, initialTimeUs = 1_000_000) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  let rev = 0;
+  let playheadUs = initialTimeUs;
+  const history: string[] = [];
+  const sent: ProjectCommand[] = [];
+  const lines = [
+    {
+      id: 'L1',
+      branchId: 'main',
+      text: '瞳に灯',
+      ruby: [],
+      tokens: ['瞳', 'に', '灯'].map((text, i) => ({ id: `T${i}`, lineId: 'L1', text })),
+    },
+  ];
+  const state = {
+    branchId: 'main',
+    lines,
+    selection: { lineId: 'L1', tokenId: 'T0' } as Selection,
+    summary: { isReadOnly: false },
+    performers: [],
+    pendingCommands: 0,
+    syncing: false,
+  };
+  const session = {
+    state,
+    get latestRevision() {
+      return revision(String(rev));
+    },
+    select: vi.fn((next: Selection) => {
+      state.selection = next;
+    }),
+    refresh: vi.fn(),
+    notify: vi.fn(),
+    supportsCommand: () => true,
+    undo: (opts: CommandOptions) => session.command({ type: 'history.undo' }, opts),
+    async command(cmd: ProjectCommand, opts: CommandOptions) {
+      if (!opts.guard?.(session.latestRevision)) return undefined;
+      sent.push(cmd);
+      const previousRevision = session.latestRevision;
+      rev++;
+      if (cmd.type === 'history.undo') history.pop();
+      else history.push(cmd.type === 'lyrics.strikeBeat' ? 'beat.strike' : 'beat.close');
+      return {
+        previousRevision,
+        projectRevision: session.latestRevision,
+        changed: true,
+        undoName: history.at(-1),
+        canUndo: history.length > 0,
+      };
+    },
+  } as unknown as EditorSession;
+
+  const audio = {
+    state: { rate: 1, playing: true },
+    audibleRate: 1,
+    playing: true,
+    playheadUs: () => playheadUs,
+    keyTimeUs: () => playheadUs,
+    seek: vi.fn((us: number) => {
+      playheadUs = us;
+    }),
+  } as unknown as AudioController;
+
+  const publishOpen = vi.fn<(target: LyricBeatTarget | null) => void>();
+  const recorder = new BeatRecorder(session, publishOpen);
+  const feedback = new TapFeedback();
+  const playFeedback = vi.spyOn(feedback, 'play').mockImplementation(() => {});
+  const prefs: TimingPreferences = { ...DEFAULT_TIMING_PREFERENCES, ...prefsPatch };
+  const noop = () => {};
+
+  function Harness() {
+    useLyricsKeymap({
+      clearRange: noop,
+      marked: new Set(),
+      editTokens: null,
+      performerScopes: [],
+      feedback,
+      session,
+      audio,
+      mode: 'timing',
+      prefs,
+      recorder,
+      clearOpenBeat: recorder.clear,
+      openRubyPopover: noop,
+      onInlineEditLine: noop,
+      onOpenStageMenu: () => false,
+      onClearLineTiming: async () => {},
+      onUndo: noop,
+      onRedo: noop,
+      onSave: noop,
+    });
+    return null;
+  }
+
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  act(() => root.render(<Harness />));
+  dispose.push(() => act(() => root.unmount()));
+
+  return {
+    sent,
+    recorder,
+    playFeedback,
+    setPlayheadUs(us: number) {
+      playheadUs = us;
+    },
+    async flush() {
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+    },
+    dispatchKey(type: 'keydown' | 'keyup', key: string, timeStamp: number, extra?: KeyboardEventInit) {
+      const event = createKeyEvent(type, key, timeStamp, extra);
+      act(() => {
+        window.dispatchEvent(event);
+      });
+      return event;
+    },
+  };
+}
+
+describe('打轴偏好持久化：长音模式与下一个轴点提示器', () => {
+  it('默认开启长音模式（阈值 250ms）与下一个轴点提示器，并正确校验与持久化', () => {
+    expect(DEFAULT_TIMING_PREFERENCES.holdToClose).toBe(true);
+    expect(DEFAULT_TIMING_PREFERENCES.holdThresholdMs).toBe(250);
+    expect(DEFAULT_TIMING_PREFERENCES.showNextBeatHint).toBe(true);
+
+    // 兼容旧版存储（缺少新字段时按默认值补齐）
+    localStorage.setItem('mako.lyrics.timingPreferences.v1', JSON.stringify({ tagOffsetMs: 30 }));
+    const migrated = loadTimingPreferences();
+    expect(migrated.holdToClose).toBe(true);
+    expect(migrated.holdThresholdMs).toBe(250);
+    expect(migrated.showNextBeatHint).toBe(true);
+    expect(migrated.tagOffsetMs).toBe(30);
+
+    // 阈值范围裁剪 [80, 1500]
+    expect(clampHoldThresholdMs(20)).toBe(80);
+    expect(clampHoldThresholdMs(2400)).toBe(1500);
+    expect(clampHoldThresholdMs(Number.NaN)).toBe(250);
+
+    // 更新并持久化
+    updateTimingPreferences({ holdToClose: false, holdThresholdMs: 320, showNextBeatHint: false });
+    const reloaded = loadTimingPreferences();
+    expect(reloaded.holdToClose).toBe(false);
+    expect(reloaded.holdThresholdMs).toBe(320);
+    expect(reloaded.showNextBeatHint).toBe(false);
+
+    saveTimingPreferences(DEFAULT_TIMING_PREFERENCES);
+  });
+});
+
+describe('打轴长音模式（短按连打与长按松手收尾共存）', () => {
+  it('短按松手不收尾，保留当前拍由下一拍无缝衔接', async () => {
+    const h = mountKeymap({ holdToClose: true, holdThresholdMs: 250 });
+
+    h.setPlayheadUs(1_000_000);
+    h.dispatchKey('keydown', 'j', 1000);
+    h.setPlayheadUs(1_120_000);
+    h.dispatchKey('keyup', 'j', 1120); // 120ms < 250ms
+
+    await h.flush();
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]).toMatchObject({ type: 'lyrics.strikeBeat', openTarget: { tokenId: 'T0' } });
+    expect(h.recorder.currentOpen?.target.tokenId).toBe('T0');
+
+    // 下一次击键无缝关闭 T0 并开启 T1
+    h.setPlayheadUs(1_300_000);
+    h.dispatchKey('keydown', 'k', 1300);
+    await h.flush();
+    expect(h.sent[1]).toMatchObject({
+      type: 'lyrics.strikeBeat',
+      closeTarget: { tokenId: 'T0' },
+      openTarget: { tokenId: 'T1' },
+    });
+  });
+
+  it('长按超过阈值松手自动收尾、抑制系统连发并播放收尾按键音', async () => {
+    const h = mountKeymap({ holdToClose: true, holdThresholdMs: 250, sound: true });
+
+    h.setPlayheadUs(2_000_000);
+    h.dispatchKey('keydown', 'j', 2000);
+
+    // 长按期间的系统 repeat 事件应被拦截且不重复开拍
+    const repeatEvent = h.dispatchKey('keydown', 'j', 2300, { repeat: true });
+    expect(repeatEvent.defaultPrevented).toBe(true);
+
+    h.setPlayheadUs(2_420_000);
+    h.dispatchKey('keyup', 'j', 2420); // 420ms >= 250ms
+
+    await h.flush();
+    expect(h.sent.map(c => c.type)).toEqual(['lyrics.strikeBeat', 'lyrics.closeBeat']);
+    expect(h.sent[1]).toMatchObject({ type: 'lyrics.closeBeat', target: { tokenId: 'T0' }, playheadUs: '2420000' });
+    expect(h.recorder.currentOpen).toBeUndefined();
+    expect(h.playFeedback).toHaveBeenNthCalledWith(1, DEFAULT_TIMING_PREFERENCES.strike, DEFAULT_TIMING_PREFERENCES.volume);
+    expect(h.playFeedback).toHaveBeenNthCalledWith(2, DEFAULT_TIMING_PREFERENCES.close, DEFAULT_TIMING_PREFERENCES.volume);
+  });
+
+  it('J/K 轮指重叠时松开旧键不会误关新拍，松开新键超阈值后正常收尾', async () => {
+    const h = mountKeymap({ holdToClose: true, holdThresholdMs: 250 });
+
+    h.setPlayheadUs(1_000_000);
+    h.dispatchKey('keydown', 'j', 1000); // T0
+
+    h.setPlayheadUs(1_200_000);
+    h.dispatchKey('keydown', 'k', 1200); // 关闭 T0，开启 T1
+
+    h.setPlayheadUs(1_360_000);
+    h.dispatchKey('keyup', 'j', 1360); // J 按住 360ms >= 250ms，但此时当前拍已是 T1
+
+    await h.flush();
+    expect(h.sent.map(c => c.type)).toEqual(['lyrics.strikeBeat', 'lyrics.strikeBeat']);
+    expect(h.recorder.currentOpen?.target.tokenId).toBe('T1');
+
+    h.setPlayheadUs(1_600_000);
+    h.dispatchKey('keyup', 'k', 1600); // K 按住 400ms >= 250ms，关闭 T1
+    await h.flush();
+    expect(h.sent.map(c => c.type)).toEqual(['lyrics.strikeBeat', 'lyrics.strikeBeat', 'lyrics.closeBeat']);
+    expect(h.sent[2]).toMatchObject({ target: { tokenId: 'T1' }, playheadUs: '1600000' });
+  });
+
+  it('关闭长音模式时，长按松手不自动收尾', async () => {
+    const h = mountKeymap({ holdToClose: false, holdThresholdMs: 250 });
+    h.setPlayheadUs(1_000_000);
+    h.dispatchKey('keydown', 'j', 1000);
+    h.setPlayheadUs(1_600_000);
+    h.dispatchKey('keyup', 'j', 1600);
+    await h.flush();
+    expect(h.sent.map(c => c.type)).toEqual(['lyrics.strikeBeat']);
+  });
+
+  it('长按期间按 Backspace 撤回后松手不会误关', async () => {
+    const h = mountKeymap({ holdToClose: true, holdThresholdMs: 250 });
+    h.setPlayheadUs(1_000_000);
+    h.dispatchKey('keydown', 'j', 1000);
+    h.dispatchKey('keydown', 'Backspace', 1200, { code: 'Backspace' });
+    h.setPlayheadUs(1_500_000);
+    h.dispatchKey('keyup', 'j', 1500);
+    await h.flush();
+    expect(h.sent.map(c => c.type)).not.toContain('lyrics.closeBeat');
+  });
+
+  it('窗口失焦后松手不触发自动收尾', async () => {
+    const h = mountKeymap({ holdToClose: true, holdThresholdMs: 250 });
+    h.setPlayheadUs(1_000_000);
+    h.dispatchKey('keydown', 'j', 1000);
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    h.setPlayheadUs(1_500_000);
+    h.dispatchKey('keyup', 'j', 1500);
+    await h.flush();
+    expect(h.sent.map(c => c.type)).toEqual(['lyrics.strikeBeat']);
+  });
+
+  it('暂停态播放头未前进时松手不产生 1ms 收尾', async () => {
+    const h = mountKeymap({ holdToClose: true, holdThresholdMs: 250 });
+    h.setPlayheadUs(1_000_000);
+    h.dispatchKey('keydown', 'j', 1000);
+    h.dispatchKey('keyup', 'j', 1500);
+    await h.flush();
+    expect(h.sent.map(c => c.type)).toEqual(['lyrics.strikeBeat']);
+  });
+});
+
+describe('画布下一个轴点提示器与底栏长音提示', () => {
+  function mountStage(showNextBeatHint: boolean, holdToClose: boolean) {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const lines = [
+      {
+        id: 'L1',
+        branchId: 'main',
+        text: '瞳に',
+        ruby: [],
+        tokens: [
+          { id: 'T0', lineId: 'L1', text: '瞳' },
+          { id: 'T1', lineId: 'L1', text: 'に' },
+        ],
+      },
+    ];
+    const state = {
+      lines,
+      branchId: 'main',
+      linesByBranch: { main: lines },
+      selection: { lineId: 'L1', tokenId: 'T1' },
+      pendingCommands: 0,
+      syncing: false,
+    } as unknown as EditorState;
+    const session = { state, supportsCommand: () => true } as unknown as EditorSession;
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    dispose.push(() => {
+      act(() => root.unmount());
+      host.remove();
+    });
+    const noop = () => {};
+    act(() => {
+      root.render(
+        <LyricsStageCanvas
+          state={state}
+          session={session}
+          marked={new Set()}
+          mark={noop}
+          index={indexLyrics(lines)}
+          editTokens={null}
+          setEditTokens={noop}
+          performerMarkers={buildPerformerMarkers(undefined, lines, [])}
+          mode="timing"
+          audio={null}
+          scrollMode="free"
+          stageFontSize={42}
+          showNextBeatHint={showNextBeatHint}
+          holdToClose={holdToClose}
+          openBeat={{ branchId: 'main', lineId: 'L1', tokenId: 'T0' }}
+          onSelect={noop}
+          openStageMenuRef={createRef()}
+          inlineEditingLineId={null}
+          onInlineEditLine={noop}
+          onOpenRubyPopover={noop}
+          lineActions={{ run: noop, openLink: noop }}
+          onClearLineTiming={noop}
+          openPerformers={noop}
+          stageRootRef={createRef()}
+        />,
+      );
+    });
+    return host;
+  }
+
+  it('开启提示器时不附加 hide-next-beat-hint，关闭后仅隐藏画布淡色框并保留底栏下一拍文字提示', () => {
+    const shown = mountStage(true, true);
+    const shownShell = shown.querySelector('.lyrics-stage-shell')!;
+    expect(shownShell.classList.contains('has-open-beat')).toBe(true);
+    expect(shownShell.classList.contains('hide-next-beat-hint')).toBe(false);
+    expect(shown.querySelector('.stage-footer')?.textContent).toContain('→ 下一拍 に');
+    expect(shown.querySelector('.stage-footer')?.textContent).toContain('连打 / 长按收尾');
+
+    const hidden = mountStage(false, false);
+    const hiddenShell = hidden.querySelector('.lyrics-stage-shell')!;
+    expect(hiddenShell.classList.contains('has-open-beat')).toBe(true);
+    expect(hiddenShell.classList.contains('hide-next-beat-hint')).toBe(true);
+    expect(hidden.querySelector('.stage-footer')?.textContent).toContain('→ 下一拍 に');
+    expect(hidden.querySelector('.stage-footer')?.textContent).not.toContain('长按收尾');
+  });
+});

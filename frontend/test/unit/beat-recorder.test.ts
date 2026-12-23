@@ -136,3 +136,32 @@ it('音频暂停时撤回仍回跳到回听点，并提示按 Space 播放后补
   expect(playingAudio.seek).toHaveBeenCalledWith(3e6);
   expect(session.notify).not.toHaveBeenCalled();
 });
+
+it('closeOpen 仅收尾匹配的未闭合拍，不误关轮指后的下一拍且支持整拍撤回', async () => {
+  const { recorder, history, sent, undo } = fixture();
+  expect(recorder.tap('strike', 2e6)).toBe(true);
+  const first = recorder.currentOpen?.target;
+  expect(first).toEqual({ branchId: 'b', lineId: 'l', tokenId: '我' });
+
+  // 时间未前进（如暂停态按下又松开）拒绝自动收尾，保留当前拍
+  expect(recorder.closeOpen(first!, 2e6)).toBe(false);
+  expect(recorder.currentOpen?.target).toEqual(first);
+
+  // J/K 轮指抢先打下第二拍后，松开第一拍的按键不能误关第二拍
+  expect(recorder.tap('strike', 3e6)).toBe(true);
+  const second = recorder.currentOpen?.target;
+  expect(second).toEqual({ branchId: 'b', lineId: 'l', tokenId: '爱' });
+  expect(recorder.closeOpen(first!, 3.2e6)).toBe(false);
+  expect(recorder.currentOpen?.target).toEqual(second);
+
+  // 匹配第二拍且时间前进时正常收尾，重复调用返回 false 不误关第三拍
+  expect(recorder.closeOpen(second!, 4e6)).toBe(true);
+  expect(recorder.currentOpen).toBeUndefined();
+  expect(recorder.closeOpen(second!, 4.2e6)).toBe(false);
+
+  // 撤回时原子撤回 close + strike，并恢复到上一拍
+  await undo();
+  expect(history).toEqual(['beat.strike']);
+  expect(sent.map(c => c.type)).toEqual(['lyrics.strikeBeat', 'lyrics.strikeBeat', 'lyrics.closeBeat', 'history.undo', 'history.undo']);
+  expect(recorder.currentOpen?.target).toEqual(first);
+});

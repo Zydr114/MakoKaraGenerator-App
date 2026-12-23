@@ -1152,6 +1152,8 @@ export function Workspace(props: {
               mode={mode}
               scrollMode={prefs.scrollMode}
               stageFontSize={prefs.stageFontSize}
+              showNextBeatHint={prefs.showNextBeatHint}
+              holdToClose={prefs.holdToClose}
               openBeat={openBeat}
               recovering={recovering}
               unannotatedTokenIds={unannotatedTokenIds}
@@ -1256,10 +1258,14 @@ export function Workspace(props: {
  * 模式 M1 工作区键盘状态机（Phase 1/3）：
  * - 焦点位于输入框、对话框、菜单、浮窗（含 RubyInlinePopover）时完全让出按键；
  * - Space 在捕获阶段接管全局播放/暂停；
- * - 打轴模式：J/K 双指轮指连打（lyrics.strikeBeat）、L 显式收尾（lyrics.closeBeat）、Backspace/G 撤回并自动回跳复听；
+ * - 打轴模式：J/K 双指轮指连打（lyrics.strikeBeat）、长按 J/K 超过阈值松手自动收尾（可开关）、L 显式收尾（lyrics.closeBeat）、Backspace/G 撤回并自动回跳复听；
  * - 编辑模式：L 翻转停顿 ○、Enter 断行、Shift+Enter 合行、Ctrl+Enter 行内改词、Alt+方向键微调帧；
  * - 通用：Q/W 调速、Z/X 快退/快进、F2 原地注音浮窗、[ / ] 拆合注音拍点。
  */
+function strikeKeyId(event: Pick<KeyboardEvent, 'code' | 'key'>): string {
+  return event.code ? event.code.toLowerCase() : event.key.toLowerCase();
+}
+
 export function useLyricsKeymap(options: {
   clearRange: () => void;
   marked: ReadonlySet<string>;
@@ -1282,6 +1288,11 @@ export function useLyricsKeymap(options: {
 }) {
   const latest = useRef(options);
   latest.current = options;
+  const heldStrikesRef = useRef<Map<string, { target: LyricBeatTarget; downMs: number }>>(new Map());
+
+  useEffect(() => {
+    heldStrikesRef.current.clear();
+  }, [options.mode, options.recorder]);
 
   useEffect(() => {
     const onSpace = (event: KeyboardEvent) => {
@@ -1357,6 +1368,10 @@ export function useLyricsKeymap(options: {
         return;
       }
       if (event.defaultPrevented) return;
+      if (event.repeat && heldStrikesRef.current.has(strikeKeyId(event))) {
+        event.preventDefault();
+        return;
+      }
 
       const intent = resolveTimingKeyAction(event, mode, prefs.keymapOverrides);
       if (!intent) return;
@@ -1379,17 +1394,30 @@ export function useLyricsKeymap(options: {
           }
           const time = applyTagOffsetUs(audio.keyTimeUs(event.timeStamp), prefs.tagOffsetMs, audio.audibleRate || audio.state.rate);
           const kind = intent.kind === 'strikeBeat' ? 'strike' : 'close';
-          if (recorder.tap(kind, time) && prefs.sound) latest.current.feedback.play(prefs[kind], prefs.volume);
+          if (kind === 'close') heldStrikesRef.current.clear();
+          if (recorder.tap(kind, time)) {
+            if (kind === 'strike' && prefs.holdToClose && recorder.currentOpen) {
+              heldStrikesRef.current.set(strikeKeyId(event), {
+                target: recorder.currentOpen.target,
+                downMs: event.timeStamp,
+              });
+            }
+            if (prefs.sound) latest.current.feedback.play(prefs[kind], prefs.volume);
+          }
           return;
         }
         case 'undoBeat': {
           event.preventDefault();
-          if (!event.repeat) void recorder.undo(audio, prefs.replayLeadMs);
+          if (!event.repeat) {
+            heldStrikesRef.current.clear();
+            void recorder.undo(audio, prefs.replayLeadMs);
+          }
           return;
         }
 
         case 'clearLineTiming': {
           event.preventDefault();
+          heldStrikesRef.current.clear();
           const line = selection?.lineId ? lines.find((l) => l.id === selection.lineId) : undefined;
           if (!line || !lineHasAnyTiming(line)) return;
           void latest.current.onClearLineTiming(line, false);
@@ -1443,6 +1471,7 @@ export function useLyricsKeymap(options: {
         case 'seekForward': {
           event.preventDefault();
           if (!audio) return;
+          heldStrikesRef.current.clear();
           clearOpenBeat();
           const deltaUs = intent.kind === 'seekBack' ? -2_000_000 : 3_000_000;
           audio.seek(Math.max(0, audio.playheadUs() + deltaUs));
@@ -1451,6 +1480,7 @@ export function useLyricsKeymap(options: {
 
         case 'openRubyPopover': {
           event.preventDefault();
+          heldStrikesRef.current.clear();
           const line = lines.find((l) => l.id === selection?.lineId) ?? lines[0];
           if (!line) return;
           let token = selection?.tokenId ? line.tokens.find((t) => t.id === selection.tokenId) : undefined;
@@ -1468,6 +1498,7 @@ export function useLyricsKeymap(options: {
         case 'prevToken':
         case 'nextToken': {
           event.preventDefault();
+          heldStrikesRef.current.clear();
           clearOpenBeat();
           const anchor = range ?? selection;
           const delta = intent.kind === 'nextLine' || intent.kind === 'nextToken' ? 1 : -1;
@@ -1488,6 +1519,7 @@ export function useLyricsKeymap(options: {
         case 'prevBeat':
         case 'nextBeat': {
           event.preventDefault();
+          heldStrikesRef.current.clear();
           clearOpenBeat();
           const step = resolveBeatStep(lines, selection);
           const next = intent.kind === 'nextBeat' ? step.next : step.prev;
@@ -1615,13 +1647,36 @@ export function useLyricsKeymap(options: {
       }
     };
 
+    const onKeyUp = (event: KeyboardEvent) => {
+      const keyId = strikeKeyId(event);
+      const held = heldStrikesRef.current.get(keyId);
+      if (!held) return;
+      heldStrikesRef.current.delete(keyId);
+      const { audio, mode, prefs, recorder } = latest.current;
+      if (!prefs.holdToClose || mode !== 'timing' || !audio || isEditing(event)) return;
+      if (event.timeStamp - held.downMs < prefs.holdThresholdMs) return;
+      const time = applyTagOffsetUs(audio.keyTimeUs(event.timeStamp), prefs.tagOffsetMs, audio.audibleRate || audio.state.rate);
+      if (recorder.closeOpen(held.target, time) && prefs.sound) {
+        latest.current.feedback.play(prefs.close, prefs.volume);
+      }
+    };
+
+    const onBlur = () => {
+      heldStrikesRef.current.clear();
+    };
+
     window.addEventListener('keydown', onPerformerKey, true);
     window.addEventListener('keydown', onSpace, true);
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
+      heldStrikesRef.current.clear();
       window.removeEventListener('keydown', onPerformerKey, true);
       window.removeEventListener('keydown', onSpace, true);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
     };
   }, []);
 }

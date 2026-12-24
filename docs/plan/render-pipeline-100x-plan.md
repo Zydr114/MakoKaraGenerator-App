@@ -129,3 +129,19 @@
 
 > 关键发现：实测揭示 Skia 直接对 `RgbaF16` 线性表面调用 `ReadPixels(Bgra8888 sRGB)` 会触发约 28–35 ms/帧的慢速色彩转换与双倍 PCIe 回读；先在 GPU/SkRasterPipeline 中 Blit 到复用的 `Bgra8888 sRGB` 表面再 `ReadPixels` 即可消除该瓶颈（同步使导出与桌面预览色彩转换路径完全一致），成为 Phase 1 在 Vulkan 上实现 2.3×–11.1× 跃升的关键突破。
 > 完整原始 JSON 保存在 `.local/render-perf-bench/bench-phase1-final-{cpu,vulkan}-*.json`。
+
+### Phase 2 + Phase 3 实测对比（`phase2-3-final`，同环境 Debug build，1920×1080@60fps）
+
+| 场景 | Vulkan Phase 0 | Vulkan Phase 2+3 | Vulkan 累计提速 | CPU Phase 0 | CPU Phase 2+3 | CPU 累计提速 |
+|---|---:|---:|---:|---:|---:|---:|
+| `S1_BasicSolidExport` (120 帧) | 1780.23 ms (67.41 fps) | **814.72 ms (147.29 fps)** | **2.19×** | 2940.92 ms (40.80 fps) | **1571.19 ms (76.38 fps)** | **1.87×** |
+| `S2_RichStyledSingleFrames` (描边+阴影+辉光+Ruby) | 47.87 ms (20.89 fps) | **7.53 ms / P50 7.35 ms (132.88 fps)** | **6.36×** | 347.12 ms (2.88 fps) | **49.32 ms / P50 49.74 ms (20.28 fps)** | **7.04×** |
+| `S3_V2Particles` `PrepareAsync` | 51.12 ms (19.56 fps) | **2.91 ms / P50 2.36 ms (343.08 fps)** | **17.6× (P50 21.7×)** | 51.01 ms (19.60 fps) | **2.74 ms / P50 2.24 ms (364.77 fps)** | **18.6× (P50 22.8×)** |
+| `S3_V2Particles` 端到端单帧 | 83.45 ms (11.98 fps) | **6.16 ms / P50 5.87 ms (162.33 fps)** | **13.55×** | 113.61 ms (8.80 fps) | **38.76 ms (25.80 fps)** | **2.93×** |
+| `S4_VideoBackgroundWorkerExport` (2s 视频背景 + MP3) | 3024.03 ms (39.68 fps) | **1735.12 ms (69.16 fps)** | **1.74×** | 5674.36 ms (21.15 fps) | **3296.77 ms (36.40 fps)** | **1.72×** |
+| `S5_PreviewShmStreamFrames` (SHM 40 帧) | 9.42 ms (106.16 fps, capture 7.12 ms) | **6.12 ms / P50 5.85 ms (163.45 fps, render 2.05 ms / capture 4.04 ms)** | **1.54×** | 337.24 ms (2.97 fps) | **52.63 ms / P50 51.39 ms (19.00 fps)** | **6.41×** |
+
+> 关键发现与验证记录：
+> 1. **SkiaSharp 3.119.4 `SKCanvasSaveLayerRec.Bounds` 陷阱**：直接向 `SKCanvasSaveLayerRec.Bounds` 传参会导致空离屏层；改用整数对齐 `ClipRect(snapped)` + `SaveLinearLayer()` 成功将所有描边/阴影/辉光/前奏离屏层与高斯模糊工作区收紧至真实文本外扩框，直接带来 CPU 豪华帧 **7.04×**、CPU SHM 预览流 **6.41×** 与 Vulkan SHM 预览流 **163.45 fps**（纯渲染仅 **2.05 ms**）的跃升。
+> 2. **完整回归零失败**：`MakoKaraGenerator.Rendering.Tests` 1,889/1,889、`Scripting.Tests` 691/691、`Core.Tests` 1,797/1,797、`Export.Tests` 213/213、`Runtime.Hosting.Tests` 30/30 及全解决方案测试均全部通过，API 合同零漂移。
+> 完整原始 JSON 保存在 `.local/render-perf-bench/bench-phase2-3-final-{cpu,vulkan}-*.json`。

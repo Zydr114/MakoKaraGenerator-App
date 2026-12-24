@@ -166,7 +166,7 @@ public sealed partial class SkiaSceneGeometry : ILineGeometryProvider, IDisposab
             }
         }
 
-        private const int DefaultMaxRubyEntries = 1024;
+        private const int DefaultMaxRubyEntries = 256;
         private readonly int _maxEntries;
         private readonly BoundedStore _shared;
         private readonly ConditionalWeakTable<SkiaTextLayoutEngine, BoundedStore> _engineEntries = new();

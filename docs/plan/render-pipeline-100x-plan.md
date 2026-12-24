@@ -115,3 +115,17 @@
 | `S5_PreviewShmStreamFrames` (SHM 40 帧) | 337.24 ms/帧 (**2.97 fps**) | 9.42 ms/帧 (**106.16 fps**, capture 7.12 ms) | — |
 
 > 完整原始 JSON 保存在 `.local/render-perf-bench/bench-phase0-baseline-{cpu,vulkan}-*.json`。
+
+### Phase 1 实测对比（`phase1-final`，同环境 Debug build，1920×1080@60fps）
+
+| 场景 | Vulkan Phase 0 | Vulkan Phase 1 | Vulkan 提速 | CPU Phase 0 | CPU Phase 1 | CPU 提速 |
+|---|---:|---:|---:|---:|---:|---:|
+| `S1_BasicSolidExport` (120 帧) | 1780.23 ms (67.41 fps) | **760.43 ms (157.81 fps)** | **2.34×** | 2940.92 ms (40.80 fps) | **2605.60 ms (46.05 fps)** | **1.13×** |
+| `S2_RichStyledSingleFrames` | 47.87 ms (20.89 fps) | **10.03 ms (99.67 fps)** | **4.77×** | 347.12 ms (2.88 fps) | **329.30 ms (3.04 fps)** | **1.05×** |
+| `S3_V2Particles` `PrepareAsync` | 51.12 ms (19.56 fps) | **4.05 ms / P50 3.82 ms (246.65 fps)** | **12.6×** | 51.01 ms (19.60 fps) | **2.81 ms / P50 2.41 ms (356.49 fps)** | **18.2×** |
+| `S3_V2Particles` 端到端单帧 | 83.45 ms (11.98 fps) | **7.52 ms (133.06 fps)** | **11.10×** | 113.61 ms (8.80 fps) | **69.63 ms (14.36 fps)** | **1.63×** |
+| `S4_VideoBackgroundWorkerExport` (2s 视频背景 + MP3) | 3024.03 ms (39.68 fps) | **1325.09 ms (90.56 fps)** | **2.28×** | 5674.36 ms (21.15 fps) | **4292.42 ms (27.96 fps)** | **1.32×** |
+| `S5_PreviewShmStreamFrames` (40 帧) | 9.42 ms (106.16 fps) | **9.73 ms (102.78 fps)** | 持平（另消除每帧 16.6MB 表面分配、生产 `gl.getError()` 与 60-120Hz React 重渲染） | 337.24 ms (2.97 fps) | **328.92 ms (3.04 fps)** | **1.03×** |
+
+> 关键发现：实测揭示 Skia 直接对 `RgbaF16` 线性表面调用 `ReadPixels(Bgra8888 sRGB)` 会触发约 28–35 ms/帧的慢速色彩转换与双倍 PCIe 回读；先在 GPU/SkRasterPipeline 中 Blit 到复用的 `Bgra8888 sRGB` 表面再 `ReadPixels` 即可消除该瓶颈（同步使导出与桌面预览色彩转换路径完全一致），成为 Phase 1 在 Vulkan 上实现 2.3×–11.1× 跃升的关键突破。
+> 完整原始 JSON 保存在 `.local/render-perf-bench/bench-phase1-final-{cpu,vulkan}-*.json`。

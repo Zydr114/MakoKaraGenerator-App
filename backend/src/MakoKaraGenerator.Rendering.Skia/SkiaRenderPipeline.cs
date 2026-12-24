@@ -67,6 +67,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     private readonly bool _graphPixelChecks;
     private readonly SkiaBackgroundFrameController _backgroundFrames;
     private SKSurface? _reusableOutputSurface;
+    private SKSurface? _reusableSrgbOutputSurface;
     private (int Width, int Height) _outputSurfaceKey;
     private bool _disposed;
 
@@ -145,18 +146,31 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             {
                 int stride = checked(target.PixelWidth * 4);
                 byte[] buffer = ArrayPool<byte>.Shared.Rent(checked(stride * target.PixelHeight));
+                SKSurface srgb = _reusableSrgbOutputSurface ?? _device.CreateSurface(info);
+                _reusableSrgbOutputSurface = null;
                 try
                 {
+                    // 先在 GPU / SkRasterPipeline 中将线性 RgbaF16 Blit 到 8-bit sRGB 表面再 ReadPixels：
+                    // 避免 Skia 直接 ReadPixels(RgbaF16 -> Bgra8888 sRGB) 走慢速 16.6MB PCIe 传回 + 标量 skcms 转换（单帧省 25~35 ms）。
+                    using (var image = surface.Snapshot() ?? throw new InvalidOperationException("无法固定线性渲染输出帧。"))
+                    using (var copy = new SKPaint { BlendMode = SKBlendMode.Src, IsAntialias = false })
+                        srgb.Canvas.DrawImage(image, 0, 0, copy);
                     unsafe
                     {
                         fixed (byte* pixels = buffer)
-                            if (!_device.ReadPixels(surface, info, (IntPtr)pixels, stride))
+                            if (!_device.ReadPixels(srgb, info, (IntPtr)pixels, stride))
                                 throw new InvalidOperationException($"Skia {_device.Info.Backend} 表面 readback 失败（{_device.Info}）。");
                     }
+                    _reusableSrgbOutputSurface = srgb;
                     return new RenderFrame(buffer, target, PixelFormat.Bgra8888Premultiplied, request.TimeUs, pooledBuffer: true)
                     { MaterialDiagnostics = diagnostics.Materials, ImageEffectDiagnostics = diagnostics.Images, DiagnosticSnapshot = diagnostics.Scene };
                 }
-                catch { ArrayPool<byte>.Shared.Return(buffer); throw; }
+                catch
+                {
+                    srgb.Dispose();
+                    ArrayPool<byte>.Shared.Return(buffer);
+                    throw;
+                }
             });
     }
 
@@ -181,21 +195,11 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             try
             {
                 DrawDiagnostics diagnostics = DrawSceneToSurface(linear, request, composition, target, null);
-                PreviewFrameLease lease;
-                long beforeCommit;
-                if (frameTarget.SupportsDirectCommit)
-                {
-                    beforeCommit = System.Diagnostics.Stopwatch.GetTimestamp();
-                    lease = frameTarget.CommitFromSurface(linear);
-                }
-                else
-                {
-                    using var image = linear.Snapshot() ?? throw new InvalidOperationException("无法固定线性预览帧。");
-                    using var copy = new SKPaint { BlendMode = SKBlendMode.Src, IsAntialias = false };
-                    frameTarget.Surface.Canvas.DrawImage(image, 0, 0, copy);
-                    beforeCommit = System.Diagnostics.Stopwatch.GetTimestamp();
-                    lease = frameTarget.Commit();
-                }
+                using var image = linear.Snapshot() ?? throw new InvalidOperationException("无法固定线性预览帧。");
+                using var copy = new SKPaint { BlendMode = SKBlendMode.Src, IsAntialias = false };
+                frameTarget.Surface.Canvas.DrawImage(image, 0, 0, copy);
+                long beforeCommit = System.Diagnostics.Stopwatch.GetTimestamp();
+                PreviewFrameLease lease = frameTarget.Commit();
                 long afterCommit = System.Diagnostics.Stopwatch.GetTimestamp();
                 ReleaseOutputSurface();
                 _outputSurfaceKey = key;
@@ -327,7 +331,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         {
             DrawDiagnostics diagnostics = DrawSceneToSurface(surface, request, composition, target, measuredScene);
             T result = output(surface, outputInfo, target, diagnostics);
-            ReleaseOutputSurface();
+            _reusableOutputSurface?.Dispose();
             _outputSurfaceKey = key;
             _reusableOutputSurface = surface;
             return result;
@@ -370,6 +374,8 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     {
         _reusableOutputSurface?.Dispose();
         _reusableOutputSurface = null;
+        _reusableSrgbOutputSurface?.Dispose();
+        _reusableSrgbOutputSurface = null;
     }
 
     private void DisposeCore()

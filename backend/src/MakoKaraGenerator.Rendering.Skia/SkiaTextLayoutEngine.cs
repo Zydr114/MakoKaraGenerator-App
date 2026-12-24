@@ -343,6 +343,32 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
         bool perUnit = unitShader is not null || imageFilter is not null;
         bool directFill = !perUnit && shader is null && blender is null && blendMode == SKBlendMode.SrcOver
             && color.Alpha == 255 && style == SKPaintStyle.Fill;
+        if (!directFill && !perUnit)
+        {
+            // 缓存组合后的不可变 SKPath，保持 GenerationID 跨帧稳定，恢复 Vulkan Ganesh 路径缓存命中并消除每帧路径拷贝。
+            bool useBakedOffset = shader is not null;
+            if (fonts.TryGetOrBuildCombinedPath(line, drawUnitIndices, useBakedOffset, useBakedOffset ? originX : 0f, useBakedOffset ? baselineY : 0f, out SKPath? cachedPath))
+            {
+                if (cachedPath is not null)
+                {
+                    if (useBakedOffset)
+                    {
+                        canvas.DrawPath(cachedPath, paint);
+                    }
+                    else
+                    {
+                        canvas.Save();
+                        try
+                        {
+                            canvas.Translate(originX, baselineY);
+                            canvas.DrawPath(cachedPath, paint);
+                        }
+                        finally { canvas.Restore(); }
+                    }
+                }
+                return;
+            }
+        }
         using SKPath? combined = directFill ? null : new();
         // Streaming cluster for directFill: draw isolated glyphs directly (preserving Analytic AA
         // and Vulkan fast path), but merge adjacent glyphs whose bounds touch or overlap to prevent
@@ -870,8 +896,111 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
             return ResolveFontEntry(line.Text.Substring(unit.Utf16Start, unit.Utf16Length));
         }
 
+        private readonly record struct CombinedPathKey(
+            ShapedLine Line,
+            ImmutableArray<int> Units,
+            int UnitsHash,
+            bool HasOffset,
+            float OffsetX,
+            float OffsetY) : IEquatable<CombinedPathKey>
+        {
+            public bool Equals(CombinedPathKey other)
+            {
+                if (!ReferenceEquals(Line, other.Line) || UnitsHash != other.UnitsHash
+                    || HasOffset != other.HasOffset || OffsetX != other.OffsetX || OffsetY != other.OffsetY
+                    || Units.IsDefault != other.Units.IsDefault)
+                    return false;
+                if (Units.IsDefault) return true;
+                if (Units.Length != other.Units.Length) return false;
+                for (int i = 0; i < Units.Length; i++)
+                    if (Units[i] != other.Units[i]) return false;
+                return true;
+            }
+
+            public override int GetHashCode() => HashCode.Combine(
+                System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Line),
+                UnitsHash, HasOffset, OffsetX, OffsetY);
+
+            public static CombinedPathKey Create(ShapedLine line, ImmutableArray<int> units, bool hasOffset, float offsetX, float offsetY)
+            {
+                int hash = 0;
+                if (!units.IsDefault)
+                {
+                    HashCode hc = new();
+                    hc.Add(units.Length);
+                    for (int i = 0; i < units.Length; i++) hc.Add(units[i]);
+                    hash = hc.ToHashCode();
+                }
+                return new(line, units, hash, hasOffset, offsetX, offsetY);
+            }
+        }
+
+        private const int CombinedPathCapacity = 256;
+        private readonly Dictionary<CombinedPathKey, (bool PureVector, SKPath? Path)> _combinedPaths = [];
+        private readonly Queue<CombinedPathKey> _combinedPathOrder = [];
+
+        public bool TryGetOrBuildCombinedPath(ShapedLine line, ImmutableArray<int> drawUnitIndices,
+            bool hasOffset, float offsetX, float offsetY, out SKPath? path)
+        {
+            var key = CombinedPathKey.Create(line, drawUnitIndices, hasOffset, offsetX, offsetY);
+            if (_combinedPaths.TryGetValue(key, out var cached))
+            {
+                path = cached.Path;
+                return cached.PureVector;
+            }
+
+            int count = drawUnitIndices.IsDefault ? line.DrawUnits.Length : drawUnitIndices.Length;
+            SKPath? built = null;
+            bool pureVector = true;
+            for (int i = 0; i < count; i++)
+            {
+                var unit = line.DrawUnits[drawUnitIndices.IsDefault ? i : drawUnitIndices[i]];
+                var entry = GetDrawEntry(line, unit);
+                foreach (var glyph in unit.Glyphs)
+                {
+                    if (!entry.TryGetGlyphPath(glyph.GlyphId, out var glyphPath))
+                    {
+                        pureVector = false;
+                        break;
+                    }
+                    if (glyphPath is null) continue;
+                    built ??= new SKPath();
+                    built.AddPath(glyphPath, offsetX + glyph.X, offsetY + glyph.Y);
+                }
+                if (!pureVector) break;
+            }
+
+            if (!pureVector)
+            {
+                built?.Dispose();
+                built = null;
+            }
+            else if (built is { IsEmpty: true })
+            {
+                built.Dispose();
+                built = null;
+            }
+
+            if (_combinedPaths.Count == CombinedPathCapacity)
+            {
+                var oldestKey = _combinedPathOrder.Dequeue();
+                if (_combinedPaths.Remove(oldestKey, out var oldest))
+                    oldest.Path?.Dispose();
+            }
+            _combinedPaths.Add(key, (pureVector, built));
+            _combinedPathOrder.Enqueue(key);
+            path = built;
+            return pureVector;
+        }
+
         public void Dispose()
         {
+            foreach (var cached in _combinedPaths.Values)
+            {
+                cached.Path?.Dispose();
+            }
+            _combinedPaths.Clear();
+            _combinedPathOrder.Clear();
             foreach (FontEntry entry in _fontsByFamily.Values)
             {
                 entry.Dispose();

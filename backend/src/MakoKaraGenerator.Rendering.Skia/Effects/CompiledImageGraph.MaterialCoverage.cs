@@ -30,11 +30,12 @@ public sealed partial class CompiledImageGraph
     }
 
     internal ImageGraphResult MaterialFallback(ImageGraphFrameContext frame, SkiaGraphSurface fallback, SkiaGraphSurface region,
-        System.Collections.Immutable.ImmutableArray<ImageGraphBypassDiagnostic> diagnostics, ImageSurfaceBudgetFrame? resources, CancellationToken cancellationToken, double opacity = 1)
+        System.Collections.Immutable.ImmutableArray<ImageGraphBypassDiagnostic> diagnostics, ImageSurfaceBudgetFrame? resources, CancellationToken cancellationToken,
+        double opacity = 1, GraphRect? outputBounds = null)
     {
         using var original = new ImageGraphResult(Plan, fallback, null, false, false, frame, diagnostics, 1, Bytes(fallback), releaseDeviceLease: AcquireDeviceLease());
         // 宿主基础外观已经覆盖，与被跳过材质的声明模式无关。
-        return ApplyMaterialCoverage(original, region, EffectMaterialCoverageMode.Masked, opacity, resources, cancellationToken);
+        return ApplyMaterialCoverageCore(original, region, EffectMaterialCoverageMode.Masked, opacity, resources, outputBounds, cancellationToken);
     }
     /// <summary>按材质导出的明确模式约束颜色与替换覆盖；返回独立产物，不夺取输入／原结果所有权。</summary>
     /// <remarks>unmasked 各乘一次 raw 区域；masked 验证实际像素后复制，绝不二次覆盖或修正作者输出。</remarks>
@@ -44,6 +45,14 @@ public sealed partial class CompiledImageGraph
     /// <summary>在严格区域验证后各一次应用局部样式alpha；不以alpha隐藏越界输出。</summary>
     public ImageGraphResult ApplyMaterialCoverage(ImageGraphResult result, SkiaGraphSurface region,
         EffectMaterialCoverageMode mode, double opacity, ImageSurfaceBudgetFrame? surfaceBudget = null, CancellationToken cancellationToken = default)
+        => ApplyMaterialCoverageCore(result, region, mode, opacity, surfaceBudget, null, cancellationToken);
+
+    internal ImageGraphResult ApplyMaterialCoverage(ImageGraphResult result, SkiaGraphSurface region,
+        EffectMaterialCoverageMode mode, double opacity, ImageSurfaceBudgetFrame? surfaceBudget, GraphRect? outputBounds, CancellationToken cancellationToken = default)
+        => ApplyMaterialCoverageCore(result, region, mode, opacity, surfaceBudget, outputBounds, cancellationToken);
+
+    private ImageGraphResult ApplyMaterialCoverageCore(ImageGraphResult result, SkiaGraphSurface region,
+        EffectMaterialCoverageMode mode, double opacity, ImageSurfaceBudgetFrame? surfaceBudget, GraphRect? outputBounds, CancellationToken cancellationToken)
     {
         if (!double.IsFinite(opacity) || opacity is < 0 or > 1 || opacity != 0 && (float)opacity == 0)
             throw new PreparedFrameException("InvalidMaterialOpacity", "材质局部透明度必须是后端可表示的[0,1]。");
@@ -63,7 +72,8 @@ public sealed partial class CompiledImageGraph
                 ValidateInsideRegion(result.Output, region, "material.output", cancellationToken);
                 if (result.Coverage is { } mask) ValidateInsideRegion(mask, region, "material.coverage", cancellationToken);
             }
-            var bounds = Aligned(region.Descriptor.Bounds, result.Context);
+            var regionBounds = Aligned(region.Descriptor.Bounds, result.Context);
+            var bounds = ResolveMaterialOutputBounds(regionBounds, result, outputBounds);
             using var ownFrame = surfaceBudget is null ? _surfaceBudget.BeginFrame() : null;
             var resources = surfaceBudget ?? ownFrame!;
             var inputs = (result.Coverage is { } erase ? new[] { result.Output, region, erase } : [result.Output, region])
@@ -110,6 +120,31 @@ public sealed partial class CompiledImageGraph
                     throw Error("MaterialRegionGeometryMismatch", "material.region", "区域与材质帧必须使用同一真实密度。");
             }
         }
+    }
+
+    /// <summary>
+    /// 在保留完整输入捕获、着色器坐标与采样语义的前提下，将最终材质产物的像素存储收紧至成员几何范围与图输出框的交集。
+    /// 交集之外的像素在 Decal 采样下恒为透明，不会改变任何合成或读回结果。
+    /// </summary>
+    private GraphRect ResolveMaterialOutputBounds(GraphRect regionBounds, ImageGraphResult result, GraphRect? outputBounds)
+    {
+        if (outputBounds is not { } requested) return regionBounds;
+        var target = IntersectRect(Aligned(requested, result.Context), regionBounds);
+        if (!target.IsValid) target = regionBounds;
+        var resultBounds = result.Coverage is { } coverage
+            ? PayloadUnion(result.Output.Descriptor.Bounds, coverage.Descriptor.Bounds)
+            : result.Output.Descriptor.Bounds;
+        var clipped = IntersectRect(target, Aligned(resultBounds, result.Context));
+        if (clipped.IsValid) return clipped;
+        // 成员输出框与图结果框无交集时，在 target 内取 1×1 物理像素（必然落在图结果框外，Decal 采样恒透明）。
+        double right = Math.Min(target.Left + 1d / result.Context.DensityX, target.Right);
+        double bottom = Math.Min(target.Top + 1d / result.Context.DensityY, target.Bottom);
+        return right > target.Left && bottom > target.Top
+            ? Aligned(new(target.Left, target.Top, right, bottom), result.Context)
+            : target;
+
+        static GraphRect IntersectRect(GraphRect a, GraphRect b)
+            => new(Math.Max(a.Left, b.Left), Math.Max(a.Top, b.Top), Math.Min(a.Right, b.Right), Math.Min(a.Bottom, b.Bottom));
     }
 
     private void ValidateInsideRegion(SkiaGraphSurface surface, SkiaGraphSurface region, string field, CancellationToken cancellationToken)

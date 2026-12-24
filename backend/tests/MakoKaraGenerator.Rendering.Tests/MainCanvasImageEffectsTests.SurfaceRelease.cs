@@ -186,4 +186,98 @@ public sealed class MainCanvasImageEffectsSurfaceReleaseTests : MainCanvasImageE
         Assert.Equal(0, budget.Usage.EstimatedBytes);
         Assert.Contains(rendered.Pixels.ToArray(), value => value != 0);
     }
+
+    [Fact]
+    public void 多词元双态材质配全画布Transform图按成员几何收紧材质产物且逐像素等价()
+    {
+        // 复现 PR #54 (RGBA16F) 下的表面预算回归：12 个词元各自绑定未唱＋已唱材质（共 24 个常驻材质层），
+        // 且末词元带全画布 Transform 图使对象 WorkBounds 退回全画布。
+        const int tokenCount = 12;
+        string text = "滲色血界月狂ノ獄歌う夜空";
+        var tokens = Enumerable.Range(0, tokenCount)
+            .Select(i => MakoKaraGenerator.Core.Lyrics.LyricToken.Create($"t-{i:00}", text[i].ToString(),
+                new(i * 200_000L, (i + 1) * 200_000L), MakoKaraGenerator.Core.Lyrics.TimingStatus.Edited))
+            .ToArray();
+        var line = MakoKaraGenerator.Core.Lyrics.LyricLine.Create("line-mat", text, new(0, 5_000_000),
+            MakoKaraGenerator.Core.Lyrics.TimingStatus.Edited, tokens);
+        var style = LyricStyle.Default with
+        {
+            FontFamilyName = "Noto Sans CJK SC", FontSizePx = 36, Opacity = 1f,
+            UnsungColor = new(220, 230, 255, 255), SungColor = new(255, 200, 120, 255),
+            Stroke = null, Shadow = null, Glow = null,
+        };
+        var materialPkg = MixedEffectPackageFixture.MaterialContents();
+        var definition = EffectPackageDefinition.Read(materialPkg);
+        using var native = CompiledPackageGraphExports.Compile(definition);
+        var matHandle = native.Resources.GetMaterial("ink");
+        var unsungMat = (Fx.MaterialValue.PackageMaterial)Fx.MaterialValue.PackageExport(matHandle,
+            new Fx.ParameterValues([new("amount", new Fx.ParameterValue.Number(0.25))]));
+        var sungMat = (Fx.MaterialValue.PackageMaterial)Fx.MaterialValue.PackageExport(matHandle,
+            new Fx.ParameterValues([new("amount", new Fx.ParameterValue.Number(0.9))]));
+
+        var snapshot = ProjectSnapshot.FromProject(Project.Create("12-token-material-transform",
+            Composition.Create(640, 360, MakoKaraGenerator.Core.Time.FrameRate.Fps30, new(10, 14, 24), 5_000_000),
+            MakoKaraGenerator.Core.Lyrics.LyricsDocument.Create([line]), styleOverride: LyricStyleOverride.FromStyle(style))
+            with { Effects = new([materialPkg], []) });
+        var request = Request(snapshot, transparent: false, width: 640, height: 360, time: 1_100_000);
+        var tokenGeometries = request.PreparedFrame!.FinalGeometry.ToArray();
+        Assert.Equal(tokenCount, tokenGeometries.Length);
+
+        var writer = new PreparedMaterialOwner.Script(new("mat-writer"), "artifact-mat");
+        var matBindings = new List<PreparedMaterialBinding>();
+        var tokenStyles = new List<Fx.TokenFamilyStyle>();
+        foreach (var geometry in tokenGeometries)
+        {
+            var target = new Fx.ImageEffectTarget.Token(geometry.WithRuby);
+            matBindings.Add(new(writer, target, PreparedMaterialSlot.UnsungFill, unsungMat));
+            matBindings.Add(new(writer, target, PreparedMaterialSlot.SungFill, sungMat));
+            tokenStyles.Add(new(geometry.WithRuby, TestStyle.Update(unsungMat, sungMat)));
+        }
+
+        using var transformGraph = FullCanvasTransformGraph("token-fit", "half4(c.rgb*.9,c.a)");
+        using var resources = new SceneImageEffectResources(
+            [new(Catalog.GetGraph("first"), transformGraph,
+                new SceneCaptureRecipe(true, true, true, false, SceneCaptureRegion.FillAndStroke, IncludeGlow: false), Bounds)],
+            images: null,
+            materials: [native.CreateMaterialProgram(matHandle, Bounds)]);
+        var graphBindingValue = new Fx.GraphBindingValue(Catalog.GetGraph("first"), Fx.ParameterValues.Empty, Fx.GraphUniformValues.Empty,
+            new([new("fit", new(Fx.Affine2.Identity, new(0, 0, 640, 360)))]));
+        var lastToken = new Fx.ImageEffectTarget.Token(tokenGeometries[^1].WithRuby);
+        var baseFrame = request.PreparedFrame;
+        var prepared = new PreparedRenderFrame(baseFrame.Snapshot, baseFrame.TimeUs, baseFrame.OutputMode, baseFrame.Target,
+            baseFrame.Scene, baseFrame.TokenTransforms, [.. tokenStyles], baseFrame.Diagnostics, baseFrame.MarkTransforms, baseFrame.MarkStyles,
+            baseFrame.LineTransforms, baseFrame.GroupTransforms, [.. matBindings], baseFrame.SourceMaterials)
+            .WithImageEffects([new PreparedImageEffectBinding(new("fit-last"), "artifact-fit",
+                new Fx.ImageEffectBinding(lastToken, graphBindingValue))]);
+        var fullRequest = request with { PreparedFrame = prepared };
+
+        long fullSurfaceBytes = 640L * 360 * 8;
+        // 收紧前 24 个全画布材质产物至少占 24 张全屏 RGBA16F（外加捕获与 Transform 节点需 > 28 张）；
+        // 严格限制在 12 张全屏字节预算内：未收紧必抛 ImageSurfaceBudgetExceeded，收紧后顺利通过。
+        long strictBytes = fullSurfaceBytes * 12;
+        using (var failBudget = new ImageSurfaceBudgetSession(new() { MaximumBytes = strictBytes }))
+        using (var failRenderer = new SkiaRenderPipeline(null, null, failBudget, resources, false, null, true, graphPixelChecks: false) { TightObjectRegions = false })
+        {
+            var ex = Assert.Throws<EffectFailureException>(() => failRenderer.Render(fullRequest));
+            Assert.Equal("ImageSurfaceBudgetExceeded", ex.Code);
+        }
+
+        using var relaxedBudget = new ImageSurfaceBudgetSession(new() { MaximumBytes = fullSurfaceBytes * 40 });
+        using var fullRenderer = new SkiaRenderPipeline(null, null, relaxedBudget, resources, false, null, true, graphPixelChecks: false) { TightObjectRegions = false };
+        using var fullRendered = fullRenderer.Render(fullRequest);
+
+        using var tightBudget = new ImageSurfaceBudgetSession(new() { MaximumBytes = strictBytes });
+        using var tightRenderer = new SkiaRenderPipeline(null, null, tightBudget, resources, false, null, true, graphPixelChecks: false);
+        using var tightRendered = tightRenderer.Render(fullRequest);
+
+        Assert.Empty(tightRendered.ImageEffectDiagnostics);
+        Assert.Empty(tightRendered.MaterialDiagnostics);
+        Assert.Equal(fullRendered.Pixels.ToArray(), tightRendered.Pixels.ToArray());
+        Assert.True(tightBudget.Usage.PeakBytes <= strictBytes, $"收紧后峰值应 <= {strictBytes}，实际 {tightBudget.Usage.PeakBytes}");
+        Assert.True(relaxedBudget.Usage.PeakBytes - tightBudget.Usage.PeakBytes >= fullSurfaceBytes * 18,
+            $"预期 24 层材质产物收紧显著降低峰值：{relaxedBudget.Usage.PeakBytes} -> {tightBudget.Usage.PeakBytes}");
+        Assert.Equal(0, tightBudget.Usage.ActiveSurfaces);
+        Assert.Equal(0, tightBudget.Usage.EstimatedBytes);
+        Assert.Contains(tightRendered.Pixels.ToArray(), value => value != 0);
+    }
 }

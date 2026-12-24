@@ -135,7 +135,7 @@ public sealed partial class SkiaRenderPipeline
                 var band = step.Sung switch { false => sides = new(), true => sides, null => null };
                 switch (step.Kind)
                 {
-                    case ObjectPartKind.Material: AddMaterial(step, band); break;
+                    case ObjectPartKind.Material: AddMaterial(step, band, ref memberBounds); break;
                     case ObjectPartKind.KnownEmpty: AddEmpty(step, band, ref memberBounds); break;
                     default: AddOriginal(step, band, ref memberBounds); break;
                 }
@@ -150,14 +150,18 @@ public sealed partial class SkiaRenderPipeline
             }
         }
 
-        void AddMaterial(ObjectPartStep step, WipeBandProbe? band)
+        void AddMaterial(ObjectPartStep step, WipeBandProbe? band, ref GraphRect? memberBounds)
         {
             var binding = step.Material!;
             owner.Value = new(binding.Owner, "RenderMaterials", binding.TextTarget);
             // Admit the actual additional source layer before any material input is captured.
             state.SetLayerBudget(checked(state.Layers.Count + 1));
             state.ScopeBudget?.Result();
-            var result = state.Own(ExecuteObjectMaterial(request, binding, step.MaterialProgram!, step.Part, step.Sung, state, below, band));
+            // 仅收紧最终材质产物的像素存储，输入捕获、着色器坐标与采样仍保持完整对象工作框语义。
+            var outputBounds = TightObjectRegions
+                ? (memberBounds ??= MemberOriginalCaptureBounds(request, plan, step.Member, resources))
+                : (GraphRect?)null;
+            var result = state.Own(ExecuteObjectMaterial(request, binding, step.MaterialProgram!, step.Part, step.Sung, state, below, band, outputBounds));
             foreach (var diagnostic in result.Diagnostics)
                 run.MaterialWarnings.Add(new(binding.Owner, binding.Material.Handle, diagnostic.InputId, diagnostic.Reason));
             SetOpacity(MaterialCommonOpacity(request, step.Member));
@@ -278,7 +282,10 @@ public sealed partial class SkiaRenderPipeline
         SkiaGraphSurface Sum(ShaderSurfaceKind kind, IEnumerable<SkiaGraphSurface> inputs)
         {
             var surfaces = inputs.ToArray();
-            return RasterSceneSurface(request, state.Bounds, state.Budget, kind, state.Resources, "MergeStrokeRings",
+            var sumBounds = TightObjectRegions && surfaces.Length > 0
+                ? surfaces.Select(surface => surface.Descriptor.Bounds).Aggregate(Union)
+                : state.Bounds;
+            return RasterSceneSurface(request, sumBounds, state.Budget, kind, state.Resources, "MergeStrokeRings",
                 (canvas, _, _) =>
                 {
                     foreach (var surface in surfaces) DrawGraphSurface(canvas, surface, SKBlendMode.Plus);

@@ -8,7 +8,7 @@ namespace MakoKaraGenerator.Rendering.Skia;
 public sealed partial class SkiaRenderPipeline
 {
     private ImageGraphResult ExecuteObjectMaterial(RenderRequest request, ObjectMaterialBinding binding, SceneMaterialProgram program,
-        SceneColorPart part, bool? sung, ImageObjectState state, SkiaGraphSurface? below, WipeBandProbe? wipeBand = null)
+        SceneColorPart part, bool? sung, ImageObjectState state, SkiaGraphSurface? below, WipeBandProbe? wipeBand = null, GraphRect? outputBounds = null)
     {
         var output = request.ResolveTarget(); var composition = request.Project.Composition;
         var regionKind = PreparedMaterialSlots.IsStroke(binding.Slot) ? SceneCaptureRegion.Stroke : SceneCaptureRegion.Fill;
@@ -68,7 +68,7 @@ public sealed partial class SkiaRenderPipeline
                 && lead.CueId == cue && index < lead.Units.Length)
                 opacity *= lead.GroupBlinkOpacity * lead.Units[index].UnitOpacity;
             return program.Package.ExecuteMaterialShared(binding.Material.Handle, regionKind, context, captured.Region, captured.TargetColor,
-                inputs, opacity, state.Resources, state.AuthorGraphs, request.CancellationToken);
+                inputs, opacity, state.Resources, state.AuthorGraphs, outputBounds, request.CancellationToken);
         }
         finally
         {

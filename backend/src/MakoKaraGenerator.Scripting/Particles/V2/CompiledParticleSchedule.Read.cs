@@ -59,9 +59,11 @@ public sealed partial class CompiledParticleSchedule
         foreach (var selection in selected)
         {
             var episode = selection.Episode; ulong sequence = selection.First;
+            long? prevBirth = null;
             while (true)
             {
-                token.ThrowIfCancellationRequested(); long birth = episode.Solve(sequence, context);
+                token.ThrowIfCancellationRequested(); long birth = episode.Solve(sequence, context, prevBirth);
+                prevBirth = birth;
                 var origin = new ParticleOrigin.Continuous(episode.Head, episode.Range.StartUs, sequence);
                 result.Add(new(new(_owner.InstanceId, episode.Plan.Id, origin), episode.SourceAt(birth, context), null,
                     birth, checked(birth + episode.Plan.Particle.LifetimeUs), episode.Plan.Particle, episode.Plan.AnchorMode)

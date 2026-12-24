@@ -88,6 +88,10 @@ public sealed partial class CompiledParticleSchedule
     private sealed class Episode(CursorEmissionPlan plan, ParticleHead head, TimeRange range, CompiledRateTrack rate,
         ExactQuantity prefix, ulong total, EmissionSourceInterval[] sources)
     {
+        private const int MaxSolvedCacheEntries = 65_536;
+        private readonly Lock _solveGate = new();
+        private readonly Dictionary<ulong, (long BirthUs, int Steps)> _solvedCache = [];
+
         internal CursorEmissionPlan Plan { get; } = plan;
         internal ParticleHead Head { get; } = head;
         internal string HeadOrder { get; } = ParticleIdentityEncoding.Head(head);
@@ -96,14 +100,29 @@ public sealed partial class CompiledParticleSchedule
         internal BigInteger Count(long timeUs, ExactParticleContext context)
             => timeUs < Range.StartUs ? BigInteger.Zero
                 : rate.IntegralAt(Math.Min(timeUs, Range.EndUs - 1), context).Subtract(prefix, context).Floor;
-        internal long Solve(ulong sequence, ExactParticleContext context)
+        internal long Solve(ulong sequence, ExactParticleContext context, long? lowerBoundHint = null)
         {
-            long low = Range.StartUs, high = Range.EndUs - 1;
+            lock (_solveGate)
+            {
+                if (_solvedCache.TryGetValue(sequence, out var cached))
+                {
+                    context.Inversions(cached.Steps);
+                    return cached.BirthUs;
+                }
+            }
+            long low = lowerBoundHint is { } hint && hint > Range.StartUs && hint < Range.EndUs ? hint : Range.StartUs;
+            long high = Range.EndUs - 1;
+            int steps = 0;
             while (low < high)
             {
-                context.Inversion(); long middle = low + (high - low) / 2;
+                context.Inversion(); steps++; long middle = low + (high - low) / 2;
                 if (rate.IntegralAt(middle, context).Subtract(prefix, context).AtLeast(sequence, context)) high = middle;
                 else low = middle + 1;
+            }
+            lock (_solveGate)
+            {
+                if (_solvedCache.Count < MaxSolvedCacheEntries)
+                    _solvedCache.TryAdd(sequence, (low, steps));
             }
             return low;
         }

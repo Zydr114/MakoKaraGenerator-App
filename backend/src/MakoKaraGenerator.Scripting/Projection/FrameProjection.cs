@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Scripting.Projection;
@@ -63,7 +64,12 @@ public static class FrameProjection
             }
             // 演唱输入来自同一个 LyricSampler；Static／FollowPrimary 的绘制状态可能刻意清零。
             // 该视觉策略不能抹去源区间或将静态对象假装为未定时。
-            LyricFrameSample performanceFrame = LyricSampler.SampleLine(source, scene.TimeUs);
+            LyricFrameSample performanceFrame = line.ExitReplica is null
+                && line.AnimationPolicy == LyricBranchAnimationPolicy.Karaoke
+                && line.Frame.TimeUs == scene.TimeUs
+                && (line.Frame.LineProgress > 0 || line.Frame.Tokens.Any(static t => t.Source != Rendering.ProgressSource.Unavailable))
+                ? line.Frame
+                : LyricSampler.SampleLine(source, scene.TimeUs);
             foreach (TokenSample sampled in performanceFrame.Tokens)
             {
                 var token = source.Tokens[sampled.Index];

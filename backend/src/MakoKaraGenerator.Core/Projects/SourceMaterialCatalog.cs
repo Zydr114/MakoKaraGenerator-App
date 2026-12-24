@@ -35,26 +35,53 @@ public static class SourceMaterialCatalog
         Add(styleOverride, "styleOverride");
         foreach (var branch in lyrics.Branches)
         {
-            string path = "lyrics.branches." + branch.Id;
-            Add(branch.StyleOverride, path + ".styleOverride");
+            string? branchPath = null;
+            if (branch.StyleOverride is not null)
+            {
+                branchPath ??= "lyrics.branches." + branch.Id;
+                Add(branch.StyleOverride, branchPath + ".styleOverride");
+            }
             foreach (var line in branch.Lines)
             {
-                string linePath = path + ".lines." + line.Id; Add(line.StyleOverride, linePath + ".styleOverride");
-                foreach (var token in line.Tokens) Add(token.StyleOverride, linePath + ".tokens." + token.Id + ".styleOverride");
+                string? linePath = null;
+                if (line.StyleOverride is not null)
+                {
+                    branchPath ??= "lyrics.branches." + branch.Id;
+                    linePath = branchPath + ".lines." + line.Id;
+                    Add(line.StyleOverride, linePath + ".styleOverride");
+                }
+                foreach (var token in line.Tokens)
+                {
+                    if (token.StyleOverride is null) continue;
+                    branchPath ??= "lyrics.branches." + branch.Id;
+                    linePath ??= branchPath + ".lines." + line.Id;
+                    Add(token.StyleOverride, linePath + ".tokens." + token.Id + ".styleOverride");
+                }
             }
         }
         foreach (var node in presentation.Nodes)
-            Add(node.StyleOverride, $"lyricPresentation.nodes.{node.Id}.styleOverride");
+            if (node.StyleOverride is not null)
+                Add(node.StyleOverride, $"lyricPresentation.nodes.{node.Id}.styleOverride");
         foreach (var program in presentation.Programs)
         {
-            string path = "lyricPresentation.programs." + program.Id;
+            string? path = null;
             foreach (var clip in program.Clips)
-                Add(clip.StyleOverride, $"{path}.clips.{clip.Id}.styleOverride");
+                if (clip.StyleOverride is not null)
+                {
+                    path ??= "lyricPresentation.programs." + program.Id;
+                    Add(clip.StyleOverride, $"{path}.clips.{clip.Id}.styleOverride");
+                }
             if (program.LeadInStyle?.Appearance?.Custom is { } appearance)
+            {
+                path ??= "lyricPresentation.programs." + program.Id;
                 values.AddRange(Collect(appearance.ToLyricStyle(), path + ".leadInStyle.appearance.custom", scene: true));
+            }
             foreach (var cue in program.LeadIns)
                 if (cue.StyleOverride?.Appearance?.Custom is { } custom)
+                {
+                    path ??= "lyricPresentation.programs." + program.Id;
                     values.AddRange(Collect(custom.ToLyricStyle(), path + ".leadIns." + cue.Id + ".styleOverride.appearance.custom", scene: true));
+                }
         }
         if (applications is not null)
             foreach (var application in applications.Items)

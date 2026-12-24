@@ -27,11 +27,59 @@ public sealed class ResolvedSourceSubscription
     private readonly ImmutableHashSet<TokenId> _tokens;
     private readonly ImmutableHashSet<LineId> _lines;
     private readonly ImmutableHashSet<NodeId> _nodes;
+    private readonly HashSet<LineId>? _boundLineSet;
+    private readonly HashSet<TokenId>? _boundTokenSet;
+    private readonly HashSet<ClipId>? _boundClipSet;
     private ResolvedSourceSubscription(TimelineProjection timeline, EffectBinding binding, SourceSubscription subscription)
     {
         _timeline = timeline; _binding = binding; _subscription = subscription;
         _nodes = binding is EffectBinding.Node node ? Descendants(timeline.Scene, node) : [];
-        var bindings = timeline.Events.OfType<BindingEntered>().Select(static evt => evt.Binding).ToArray();
+        _boundLineSet = binding is EffectBinding.Lines boundLines ? [.. boundLines.Ids] : null;
+        _boundTokenSet = binding is EffectBinding.Tokens boundTokens ? [.. boundTokens.Ids] : null;
+        _boundClipSet = binding is EffectBinding.Clips boundClips ? [.. boundClips.Ids] : null;
+        var bindings = binding is EffectBinding.Node ? timeline.Indexes.BindingEnteredEvents : default;
+        if (subscription is SourceSubscription.BoundSources && _boundLineSet is not null)
+        {
+            var lineSet = ImmutableHashSet.CreateBuilder<LineId>();
+            var lineIds = ImmutableArray.CreateBuilder<LineId>(_boundLineSet.Count);
+            var tokenSet = ImmutableHashSet.CreateBuilder<TokenId>();
+            var tokenIds = ImmutableArray.CreateBuilder<TokenId>();
+            foreach (var line in timeline.Content.Lines)
+            {
+                if (!_boundLineSet.Contains(line.Id)) continue;
+                lineSet.Add(line.Id);
+                lineIds.Add(line.Id);
+                foreach (var tid in line.TokenIds) { tokenSet.Add(tid); tokenIds.Add(tid); }
+            }
+            _lines = lineSet.ToImmutable();
+            _tokens = tokenSet.ToImmutable();
+            LineIds = lineIds.ToImmutable();
+            TokenIds = tokenIds.ToImmutable();
+            return;
+        }
+        if (subscription is SourceSubscription.BoundSources && _boundTokenSet is not null)
+        {
+            var lineSet = ImmutableHashSet.CreateBuilder<LineId>();
+            var lineIds = ImmutableArray.CreateBuilder<LineId>();
+            var tokenSet = ImmutableHashSet.CreateBuilder<TokenId>();
+            var tokenIds = ImmutableArray.CreateBuilder<TokenId>(_boundTokenSet.Count);
+            foreach (var line in timeline.Content.Lines)
+            {
+                bool lineMatched = false;
+                foreach (var tid in line.TokenIds)
+                {
+                    if (!_boundTokenSet.Contains(tid)) continue;
+                    if (!lineMatched) { lineMatched = true; lineSet.Add(line.Id); lineIds.Add(line.Id); }
+                    tokenSet.Add(tid);
+                    tokenIds.Add(tid);
+                }
+            }
+            _lines = lineSet.ToImmutable();
+            _tokens = tokenSet.ToImmutable();
+            LineIds = lineIds.ToImmutable();
+            TokenIds = tokenIds.ToImmutable();
+            return;
+        }
         var selected = timeline.Content.Lines.Where(line => SelectLine(line, bindings)).ToImmutableArray();
         _lines = selected.Select(static line => line.Id).ToImmutableHashSet();
         _tokens = timeline.Content.Tokens.Where(token => SelectToken(token, bindings)).Select(static token => token.Id).ToImmutableHashSet();
@@ -74,21 +122,24 @@ public sealed class ResolvedSourceSubscription
     private bool ContainsCursor(CursorIdentity cursor)
     {
         bool source = cursor.TokenId is { } token ? _tokens.Contains(token) : _lines.Contains(cursor.LineId);
-        return source && _timeline.Events.OfType<BindingEntered>().Any(evt => evt.Binding.BindingId == cursor.BindingId
-            && evt.Binding.LineId == cursor.LineId && ContainsBinding(evt.Binding));
+        if (!source || !_timeline.Indexes.BindingEnteredById.TryGetValue(cursor.BindingId, out var candidates))
+            return false;
+        foreach (var evt in candidates)
+            if (evt.Binding.LineId == cursor.LineId && ContainsBinding(evt.Binding)) return true;
+        return false;
     }
-    private bool SelectToken(SourceToken token, FrameLine[] bindings)
+    private bool SelectToken(SourceToken token, ImmutableArray<BindingEntered> bindings)
     {
         if (_subscription is SourceSubscription.Project) return true;
         if (_subscription is SourceSubscription.Branch branch) return token.BranchId == branch.Id;
         if (!_lines.Contains(token.LineId)) return false;
-        if (_binding is EffectBinding.Tokens ids) return ids.Ids.Contains(token.Id);
+        if (_boundTokenSet is not null) return _boundTokenSet.Contains(token.Id);
         if (_binding is not EffectBinding.Node) return true;
         return _timeline.Scene.Nodes.Any(node => _nodes.Contains(node.Id) && node.LineId == token.LineId
             && (node.RubyId is not { } ruby || _timeline.Content.GetRuby(ruby).BaseTokenId == token.Id))
-            || bindings.Any(binding => binding.LineId == token.LineId && ContainsBinding(binding));
+            || bindings.Any(evt => evt.Binding.LineId == token.LineId && ContainsBinding(evt.Binding));
     }
-    private bool SelectLine(SourceLine line, FrameLine[] bindings)
+    private bool SelectLine(SourceLine line, ImmutableArray<BindingEntered> bindings)
     {
         if (_subscription is SourceSubscription.Project) return true;
         if (_subscription is SourceSubscription.Branch branch) return line.BranchId == branch.Id;
@@ -96,11 +147,11 @@ public sealed class ResolvedSourceSubscription
         {
             EffectBinding.Project => true,
             EffectBinding.Branch selected => line.BranchId == selected.Id,
-            EffectBinding.Lines ids => ids.Ids.Contains(line.Id),
-            EffectBinding.Tokens ids => line.TokenIds.Any(ids.Ids.Contains),
-            EffectBinding.Clips ids => _timeline.Scene.Clips.Any(clip => ids.Ids.Contains(clip.Id) && clip.LineIds.Contains(line.Id)),
+            EffectBinding.Lines => _boundLineSet!.Contains(line.Id),
+            EffectBinding.Tokens => line.TokenIds.Any(_boundTokenSet!.Contains),
+            EffectBinding.Clips => _timeline.Scene.Clips.Any(clip => _boundClipSet!.Contains(clip.Id) && clip.LineIds.Contains(line.Id)),
             EffectBinding.Node => _timeline.Scene.Nodes.Any(node => node.LineId == line.Id && _nodes.Contains(node.Id))
-                || bindings.Any(binding => binding.LineId == line.Id && ContainsBinding(binding)),
+                || bindings.Any(evt => evt.Binding.LineId == line.Id && ContainsBinding(evt.Binding)),
             _ => false,
         };
     }
@@ -108,9 +159,9 @@ public sealed class ResolvedSourceSubscription
     {
         EffectBinding.Project => true,
         EffectBinding.Branch branch => binding.BranchId == branch.Id,
-        EffectBinding.Lines ids => ids.Ids.Contains(binding.LineId),
-        EffectBinding.Tokens ids => _timeline.Content.GetLine(binding.LineId).TokenIds.Any(ids.Ids.Contains),
-        EffectBinding.Clips ids => binding.ClipId is { } clip && ids.Ids.Contains(clip),
+        EffectBinding.Lines => _boundLineSet!.Contains(binding.LineId),
+        EffectBinding.Tokens => _timeline.Content.GetLine(binding.LineId).TokenIds.Any(_boundTokenSet!.Contains),
+        EffectBinding.Clips => binding.ClipId is { } clip && _boundClipSet!.Contains(clip),
         EffectBinding.Node node => _nodes.Contains(binding.NodeId) || node.IncludeDescendants && _nodes.Contains(binding.ParentId),
         _ => false,
     };

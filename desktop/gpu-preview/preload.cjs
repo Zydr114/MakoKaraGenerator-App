@@ -289,9 +289,11 @@ async function consumeShmFrame(port, metadata, incomingBuffer) {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (diagnosticStart !== null) diagnosticDrawEnd = performance.now();
 
-      const glErr = gl.getError();
-      if (glErr !== gl.NO_ERROR) {
-        throw new Error(`WebGL2 error after SHM draw: 0x${glErr.toString(16)}`);
+      if (config?.mode !== 'production') {
+        const glErr = gl.getError();
+        if (glErr !== gl.NO_ERROR) {
+          throw new Error(`WebGL2 error after SHM draw: 0x${glErr.toString(16)}`);
+        }
       }
 
       ackType = 'drawn';

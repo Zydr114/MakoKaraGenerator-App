@@ -19,7 +19,9 @@ internal interface IPreviewFrameTarget : IDisposable
 {
     SKSurface Surface { get; }
     ulong FrameSequence { get; }
+    bool SupportsDirectCommit => false;
     PreviewFrameLease Commit();
+    PreviewFrameLease CommitFromSurface(SKSurface sourceSurface) => throw new NotSupportedException();
 }
 
 /// <summary>平台无关的共享内存后备存储接口；将 OS 共享内存原语与 ShmPreviewPort 状态机彻底解耦。</summary>

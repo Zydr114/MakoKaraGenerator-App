@@ -120,6 +120,7 @@ export class GpuPreviewController {
   private needsReconcile = false;
   /** 背景媒体特征分析推进后，同一修订的固定输入需要重新捕获。 */
   private inputStale = false;
+  private lastPlayingStateUpdateMs = 0;
   private readonly timings:{kind:string;streamId:string;inputGeneration:string;sourceRevision:string;rendererPerformanceMs:number}[]=[];
   private inputEffective(kind:string):void {
     if(!this.stream)return;
@@ -149,7 +150,14 @@ export class GpuPreviewController {
       if(event.diagnostics)this.state$.set({...this.state$.get(),diagnostics:event.diagnostics});
       if(event.type==='failed'){this.blocked=true;this.needsRecreate=true;this.needsReconcile=true;this.state$.set({...this.state$.get(),status:'error',error:knownRenderFailureText(event.code)??event.code??'连续预览失败'});}
       if(event.type==='drawn'&&this.attached&&current&&event.streamId===current.streamId&&event.producerEpoch===current.producerEpoch&&event.inputGeneration===current.inputGeneration&&event.timelineResetId===this.want?.playback.timelineResetId&&event.timeUs!==undefined){
-        this.state$.set({status:'ready',api:current.api,transport:current.transport,frameRevision:current.source.sourceRevision as Revision,frameTimeUs:event.timeUs,...(event.diagnostics?{diagnostics:event.diagnostics}:{})});
+        const prev=this.state$.get();
+        const isPlaying=this.want?.playback.mode==='playing';
+        const sameMeta=prev.status==='ready'&&prev.api===current.api&&prev.transport===current.transport&&prev.frameRevision===current.source.sourceRevision&&event.diagnostics===undefined;
+        const nowMs=performance.now();
+        if(!isPlaying||!sameMeta||nowMs-this.lastPlayingStateUpdateMs>=80){
+          this.lastPlayingStateUpdateMs=nowMs;
+          this.state$.set({status:'ready',api:current.api,transport:current.transport,frameRevision:current.source.sourceRevision as Revision,frameTimeUs:event.timeUs,...(event.diagnostics?{diagnostics:event.diagnostics}:{})});
+        }
       }
     });
   }

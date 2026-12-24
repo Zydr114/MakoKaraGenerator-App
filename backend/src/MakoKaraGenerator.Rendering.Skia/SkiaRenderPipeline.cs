@@ -173,15 +173,33 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             SKImageInfo info = new(target.PixelWidth, target.PixelHeight, colorType, SKAlphaType.Premul, SkiaColorSpaces.Srgb);
             using var backgroundScope = _backgroundFrames.BeginBackgroundFrameScope(request);
             using IPreviewFrameTarget frameTarget = port.BeginFrame(_device, info, target);
-            using (var linear = _device.CreateSurface(SkiaColorSpaces.LinearColor(target.PixelWidth, target.PixelHeight)))
+            var key = (target.PixelWidth, target.PixelHeight);
+            if (_outputSurfaceKey != key)
+                ReleaseOutputSurface();
+            SKSurface linear = _reusableOutputSurface ?? _device.CreateSurface(SkiaColorSpaces.LinearColor(target.PixelWidth, target.PixelHeight));
+            _reusableOutputSurface = null;
+            try
             {
                 DrawDiagnostics diagnostics = DrawSceneToSurface(linear, request, composition, target, null);
-                using var image = linear.Snapshot() ?? throw new InvalidOperationException("无法固定线性预览帧。");
-                using var copy = new SKPaint { BlendMode = SKBlendMode.Src, IsAntialias = false };
-                frameTarget.Surface.Canvas.DrawImage(image, 0, 0, copy);
-                long beforeCommit = System.Diagnostics.Stopwatch.GetTimestamp();
-                PreviewFrameLease lease = frameTarget.Commit();
+                PreviewFrameLease lease;
+                long beforeCommit;
+                if (frameTarget.SupportsDirectCommit)
+                {
+                    beforeCommit = System.Diagnostics.Stopwatch.GetTimestamp();
+                    lease = frameTarget.CommitFromSurface(linear);
+                }
+                else
+                {
+                    using var image = linear.Snapshot() ?? throw new InvalidOperationException("无法固定线性预览帧。");
+                    using var copy = new SKPaint { BlendMode = SKBlendMode.Src, IsAntialias = false };
+                    frameTarget.Surface.Canvas.DrawImage(image, 0, 0, copy);
+                    beforeCommit = System.Diagnostics.Stopwatch.GetTimestamp();
+                    lease = frameTarget.Commit();
+                }
                 long afterCommit = System.Diagnostics.Stopwatch.GetTimestamp();
+                ReleaseOutputSurface();
+                _outputSurfaceKey = key;
+                _reusableOutputSurface = linear;
                 var timings = new PreviewFrameTimings(
                     ElapsedMicroseconds(startTimestamp, beforeCommit),
                     ElapsedMicroseconds(beforeCommit, afterCommit));
@@ -191,6 +209,11 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
                     ImageEffectDiagnostics = diagnostics.Images,
                     DiagnosticSnapshot = diagnostics.Scene,
                 };
+            }
+            catch
+            {
+                linear.Dispose();
+                throw;
             }
         }
     }

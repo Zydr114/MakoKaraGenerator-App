@@ -179,27 +179,18 @@ internal sealed class ShmPreviewPort : IPreviewPort
                 throw new GpuPreviewException("GpuPreviewPoolQuarantined", "SHM slot epoch exhausted.");
             }
 
-            SKSurface surface = _surfaces.Take(device, surfaceInfo);
-            try
-            {
-                ulong frameSeq = _nextSequence();
-                ulong slotEpoch = checked(++slot.Epoch);
-                var token = new PreviewFrameToken(
-                    PoolInfo.ProducerEpoch,
-                    PoolInfo.PoolGeneration,
-                    frameSeq,
-                    slotEpoch,
-                    (uint)foundSlot);
-                slot.State = SlotState.Writing;
-                slot.CurrentToken = token;
-                _cursor = ((uint)foundSlot + 1) % 3;
-                return new FrameTarget(this, device, surface, surfaceInfo, token);
-            }
-            catch
-            {
-                surface.Dispose();
-                throw;
-            }
+            ulong frameSeq = _nextSequence();
+            ulong slotEpoch = checked(++slot.Epoch);
+            var token = new PreviewFrameToken(
+                PoolInfo.ProducerEpoch,
+                PoolInfo.PoolGeneration,
+                frameSeq,
+                slotEpoch,
+                (uint)foundSlot);
+            slot.State = SlotState.Writing;
+            slot.CurrentToken = token;
+            _cursor = ((uint)foundSlot + 1) % 3;
+            return new FrameTarget(this, device, surfaceInfo, token);
         }
     }
 
@@ -361,12 +352,14 @@ internal sealed class ShmPreviewPort : IPreviewPort
     private sealed class FrameTarget(
         ShmPreviewPort owner,
         ISkiaRenderDevice device,
-        SKSurface surface,
         SKImageInfo surfaceInfo,
         PreviewFrameToken token) : IPreviewFrameTarget
     {
+        private SKSurface? _surface;
         private bool _committed;
         private bool _disposed;
+
+        public bool SupportsDirectCommit => true;
 
         public SKSurface Surface
         {
@@ -375,7 +368,7 @@ internal sealed class ShmPreviewPort : IPreviewPort
                 lock (owner._gate)
                 {
                     ObjectDisposedException.ThrowIf(_disposed || _committed, this);
-                    return surface;
+                    return _surface ??= owner._surfaces.Take(device, surfaceInfo);
                 }
             }
         }
@@ -388,7 +381,21 @@ internal sealed class ShmPreviewPort : IPreviewPort
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 if (_committed) throw new InvalidOperationException("Preview frame target has already been committed.");
-                PreviewFrameLease lease = owner.CommitSlot(device, surface, surfaceInfo, token);
+                SKSurface targetSurface = _surface ??= owner._surfaces.Take(device, surfaceInfo);
+                PreviewFrameLease lease = owner.CommitSlot(device, targetSurface, surfaceInfo, token);
+                _committed = true;
+                return lease;
+            }
+        }
+
+        public PreviewFrameLease CommitFromSurface(SKSurface sourceSurface)
+        {
+            ArgumentNullException.ThrowIfNull(sourceSurface);
+            lock (owner._gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_committed) throw new InvalidOperationException("Preview frame target has already been committed.");
+                PreviewFrameLease lease = owner.CommitSlot(device, sourceSurface, surfaceInfo, token);
                 _committed = true;
                 return lease;
             }
@@ -400,10 +407,14 @@ internal sealed class ShmPreviewPort : IPreviewPort
             {
                 if (_disposed) return;
                 _disposed = true;
-                if (_committed && owner._backing is not null && !owner._quarantined)
-                    owner._surfaces.Return(surface, surfaceInfo);
-                else
-                    surface.Dispose();
+                if (_surface is not null)
+                {
+                    if (_committed && owner._backing is not null && !owner._quarantined)
+                        owner._surfaces.Return(_surface, surfaceInfo);
+                    else
+                        _surface.Dispose();
+                    _surface = null;
+                }
                 if (!_committed)
                     owner.CancelUncommittedSlot(token);
             }

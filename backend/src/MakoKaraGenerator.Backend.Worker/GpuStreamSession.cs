@@ -315,12 +315,7 @@ internal sealed class GpuStreamSession : IAsyncDisposable
                         string capturedReset = applied.TimelineResetId;
                         ulong attempt = checked(++attempts);
                         pausedDirty = false; lastRenderTime = timeUs; lastRenderTimeline = capturedTimeline;
-                        rendering = Task.Run(async () =>
-                        {
-                            long started = GpuStreamProtocol.MonotonicNs();
-                            PreviewRenderFrame frame = await _render(timeUs, attempt, _lifetime.Token).ConfigureAwait(false);
-                            return new Rendered(frame, started, GpuStreamProtocol.MonotonicNs(), capturedControl, capturedTimeline, capturedReset);
-                        });
+                        rendering = RenderAttemptAsync(timeUs, attempt, capturedControl, capturedTimeline, capturedReset);
                         _peakExecutingRender = Math.Max(_peakExecutingRender, rendering is null ? 0 : 1);
                         didWork = true;
                     }
@@ -430,6 +425,15 @@ internal sealed class GpuStreamSession : IAsyncDisposable
         EffectPackageException or
         EffectOutputException;
 
+    private readonly List<Task> _waiters = new(4);
+
+    private async Task<Rendered> RenderAttemptAsync(long timeUs, ulong attempt, long capturedControl, long capturedTimeline, string capturedReset)
+    {
+        long started = GpuStreamProtocol.MonotonicNs();
+        PreviewRenderFrame frame = await _render(timeUs, attempt, _lifetime.Token).ConfigureAwait(false);
+        return new Rendered(frame, started, GpuStreamProtocol.MonotonicNs(), capturedControl, capturedTimeline, capturedReset);
+    }
+
     private async Task WaitForNextEventAsync(bool stopping, Task? rendering, int? timeoutMs)
     {
         using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -437,17 +441,19 @@ internal sealed class GpuStreamSession : IAsyncDisposable
         Task? delayTask = timeoutMs is int ms ? Task.Delay(ms, waitCts.Token) : null;
         Task? stopTask = stopping ? null : _stopSignal.Task;
 
-        var waiters = new List<Task>(4) { channelWait };
-        if (rendering is not null) waiters.Add(rendering);
-        if (stopTask is not null) waiters.Add(stopTask);
-        if (delayTask is not null) waiters.Add(delayTask);
+        _waiters.Clear();
+        _waiters.Add(channelWait);
+        if (rendering is not null) _waiters.Add(rendering);
+        if (stopTask is not null) _waiters.Add(stopTask);
+        if (delayTask is not null) _waiters.Add(delayTask);
 
         try
         {
-            _ = await Task.WhenAny(waiters).ConfigureAwait(false);
+            _ = await Task.WhenAny(_waiters).ConfigureAwait(false);
         }
         finally
         {
+            _waiters.Clear();
             waitCts.Cancel();
             if (channelWait.IsFaulted) _ = channelWait.Exception;
         }

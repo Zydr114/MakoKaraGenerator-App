@@ -1,0 +1,107 @@
+# 渲染管线（导出 + 预览流）极限性能优化计划（目标 10×–100×+）
+
+> **基线分支**：基于 `origin/main`（`8a4ed023`）切出 `perf/render-pipeline-100x`。
+> **已确认决策**：
+> 1. **删除无意义重复校验**：直接移除导出后 `ffprobe -count_frames` 全片重解码、重复 3–4× 全文件 SHA-256、非必要大视频临时整文件复制、压缩音频全轨 PCM 解码数采样点、以及每次编辑 2× 扫全部署目录算 SHA-256（保留进程隔离、PID/密钥鉴权与 `Quarantine` 故障隔离边界）。
+> 2. **导出管线目标推进至 Step 5B**：覆盖 GPU Compute NV12 + 异步 Staging Ring（5A）以及全显存零拷贝直连硬件编解码（5B：Linux Vulkan DMA-BUF→VAAPI/NVENC、Windows Vulkan→D3D11/NVENC/AMF/QSV）。
+> 3. **保持全场景 `RgbaF16` 线性渲染架构**：**不启用**纯 sRGB 8-bit 渲染快路径，避免破坏线性色彩空间架构与引入分支漂移。
+> 4. **分阶段渐进交付**：按 Phase 0 → Phase 5 顺序执行，每个逻辑步骤通过编译与测试验证后立即独立 `git commit`。
+
+---
+
+## 1. 目标拆解与物理边界
+
+| 维度 | 当前基线 | 目标预期 | 提速倍数 |
+|---|---:|---:|---:|
+| **预览编辑→首帧延迟（非纯色编辑）** | 1,000–3,500 ms | **15–40 ms** | **30×–150×** |
+| **预览编辑→首帧延迟（纯色差量）** | 350–500 ms | **10–25 ms** | **20×–40×** |
+| **V2 粒子场景单帧 CPU 准备** | 50–300+ ms | **0.5–3 ms** | **20×–100×** |
+| **预览连续播放单帧耗时（重特效 1080p）** | 25–150+ ms | **< 1–3 ms** | **20×–50×+** |
+| **1080p60 导出吞吐（视频背景 + 重特效）** | ~5–25 fps (+30~90s 前后置) | **400–1,500+ fps 等效** | **25×–100×+** |
+| **Web / 静态 HTTP 预览** | 2 FPS / 1.5–4s | **30–60 FPS / <80 ms** | **15×–30×** |
+
+> **边界说明**：
+> - 预览连续播放 FPS 上限受显示器刷新率（60/120/144 Hz）约束，核心目标是把单帧端到端管线耗时压低至 `<1–3 ms`。
+> - 纯 CPU 透明导出（`prores_ks` 10-bit 4444）受单软件编码器算力上限约束，主要通过空白/静态帧跳过、GPU 直出 Straight Alpha 与新增高速透明预设提速。
+
+---
+
+## 2. 源码级 Top 12 核心瓶颈审计
+
+| 排名 | 瓶颈描述 | 核心代码位置 | 量级影响 |
+|---:|---|---|---|
+| 1 | **导出时 `SharedVideoFrameProvider` 被绕过**：`backgroundResolverFactory != null` 导致最多 6 个 lane 各起一个 CPU FFmpeg 进程重复解码 100% 整片视频 | `backend/src/MakoKaraGenerator.Runtime.Hosting/ProjectRenderSessionFactory.cs`, `backend/src/MakoKaraGenerator.Backend.Worker/ProjectRuntimeInput.cs` | 视频背景导出 **3×–10×** 减速 |
+| 2 | **导出后 `ffprobe -count_frames` 全片 CPU 重解码 + 3–4× 全文件 SHA-256 + 预复制大视频 + 压缩音频全轨 PCM 解码 + 强制音频重编码** | `backend/src/MakoKaraGenerator.Backend.Worker/StaticExportTask.cs`, `backend/src/MakoKaraGenerator.Media/FfmpegMediaProbe.cs`, `backend/src/MakoKaraGenerator.Backend.Hosting/ProjectSession.RuntimeInput.cs` | 每次导出增加 **10s–120s+** 固定开销 |
+| 3 | **GPU 同步 `ReadPixels` + 无压缩 raw BGRA 管道 (500MB–2GB/s) + FFmpeg CPU `swscale` + 再 PCIe 上传 HW 编码器** | `backend/src/MakoKaraGenerator.Rendering.Skia/SkiaRenderPipeline.cs`, `SkiaRenderBackend.cs`, `backend/src/MakoKaraGenerator.Export/FfmpegCommandLine.cs` | 硬锁 1080p/4K 导出吞吐天花板（**3×–10×**） |
+| 4 | **无边界全屏 `RgbaF16` `SaveLinearLayer()` + 全屏高斯模糊**：描边/阴影/辉光（含 `PerCluster`）/Lead-in 均传 `Bounds = null` | `backend/src/MakoKaraGenerator.Rendering.Skia/SkiaColorSpaces.cs`, `SkiaRenderPipeline.TextPainting.cs`, `SkiaOverlayRenderer.Glow.cs` | 模糊与离屏渲染像素量放大 **10×–20×**（**3×–15×** 光栅减速） |
+| 5 | **V2 粒子每帧求解 5s 窗口内已死亡粒子 + 查缓存前打穿 8-entry 几何缓存 + `BigInteger` GCD 二分** | `backend/src/MakoKaraGenerator.Scripting/Execution/FrameEffectHost.V2Particles.cs`, `FrameEffectHost.V2Anchors.cs`, `Particles/V2/CompiledParticleSchedule.Read.cs` | 粒子场景单帧准备 **10×–100×** 减速 |
+| 6 | **每次编辑冷启探测 Worker + 两次全目录部署 SHA-256 + 拆池销毁全套 GPU/媒体资源** | `backend/src/MakoKaraGenerator.Backend.Server/PreviewBackendService.cs`, `backend/src/MakoKaraGenerator.Backend.Hosting/GpuStreamWorkerSession.cs`, `GpuDeploymentIdentity.cs` | 编辑首帧延迟高达 **1,000–3,500 ms** |
+| 7 | **`TimelineProjection` $O(N_{\text{tokens}} \cdot N_{\text{lines}})$ 风暴 + 每帧 3–4× 全曲扫描（`PlaybackProjection` & `SourceMaterialCatalog`）** | `backend/src/MakoKaraGenerator.Scripting/Projection/TimelineProjection.cs`, `Rendering.Abstractions/PlaybackProjection.cs`, `Core/Projects/SourceMaterialCatalog.cs` | 会话加载慢 **5×–30×**，每帧白烧数 ms CPU/GC |
+| 8 | **逐实例独立 `AssemblyLoadContext` 重新 JIT + 零内存包缓存** | `backend/src/MakoKaraGenerator.Scripting/Loading/ScriptModule.cs`, `Execution/FrameEffectHost.Pure.cs`, `Loading/CompiledEffectPackage.cs` | 逐行模板场景重载慢 **5×–20×** |
+| 9 | **文字每 pass 重建 `SKPath`（0% Ganesh 缓存命中）+ 粒子/精灵零合批（逐精灵新建 SkSL Shader 与 ColorMatrix）** | `backend/src/MakoKaraGenerator.Rendering.Skia/SkiaTextLayoutEngine.cs`, `SkiaOverlayRenderer.Sprites.cs`, `SkiaOverlayRenderer.AtlasSprites.cs` | 文本与粒子光栅化慢 **2×–20×** |
+| 10 | **预览连续流同步停顿与轮询**：DMA-BUF 每帧 `vkQueueWaitIdle` + 新建 CommandBuffer + 双边 2ms 轮询；SHM 每帧 `gl.getError()` 同步 GPU stall + 主线程 2× memcpy；每帧新建销毁 16.6MB F16 表面；60–120Hz React 全量重渲染 | `native/gpu-preview/gpu-preview.cc`, `Backend.Worker/GpuNativeChannel.cs`, `desktop/gpu-preview/dma-buf-poller.cjs`, `preload.cjs`, `SkiaRenderPipeline.cs` | 预览帧时间与掉帧率放大 **3×–10×** |
+| 11 | **多路导出 `PrepareAsync` 全局串行 + 6× 独立 `VkDevice` 争抢 + 零静态帧去重** | `backend/src/MakoKaraGenerator.Runtime.Hosting/ProjectRenderSession.cs`, `backend/src/MakoKaraGenerator.Export/VideoExporter.cs` | 限制多核与 GPU 吞吐上限（**2×–8×**） |
+| 12 | **作者草稿/验证模式（`graphPixelChecks: true`）逐节点同步回读 + `ReadOwnedImagePixels` 对 F16 100% miss** | `backend/src/MakoKaraGenerator.Rendering.Skia/SkiaRenderBackend.cs`, `CompiledImageGraph.Drawing.cs` | 草稿实时预览慢 **3×–10×** |
+
+---
+
+## 3. 分阶段实施路线图
+
+### Phase 0：自动化性能基准套件与回归门禁
+- 构建离线可复现基准套件（输出结构化 JSON + 关键帧 SHA-256 像素基线），覆盖：
+  1. `S1` 基础纯色歌词单帧与导出吞吐；
+  2. `S2` 描边 + 阴影 + 辉光 + Ruby + 渐变复杂样式场景；
+  3. `S3` V2 连续/爆发粒子密集场景（验证单帧 `PrepareAsync` 与端到端 FPS）；
+  4. `S4` 视频背景（多 lane 导出 + 预览缩放）；
+  5. `S5` 导出前后置开销拆解（含音频探测/哈希/后校验）与预览单帧 `RenderToPreview` 耗时。
+- 每次提交前后均记录基线与优化后数据对比，确保像素一致与真实收益。
+
+### Phase 1：高杠杆“止血”修复（预计综合 5×–20×）
+- **1A. 修复导出视频背景 6× 重复解码与冗余拷贝**：
+  - 让授权视频源同样接入 `SharedVideoFrameProvider`，多 lane 导出只启动 1 个有序预取解码器；
+  - 优化 `VideoBackgroundFrameSource.Copy`（以单次整块 `Buffer.MemoryCopy` 取代逐行 `Marshal.Copy`）与 `SkiaBackgroundFrameController`（双缓冲不可变位图消除每帧整帧复制）；
+  - 允许 Vulkan 预览在 `target < source` 且无像素精确源捕获时按目标尺寸整数缩放解码。
+- **1B. 删除无意义导出前后置重复校验、重解码与冗余复制**：
+  - 导出后校验改 `ffprobe -count_frames` 为 `-count_packets`（消除全片 CPU 重解码）；
+  - 移除 `StaticExportTask` 重复 3× 音频 SHA-256 与全轨 PCM 解码数采样点（`CountCompressedSamplesAsync`），条件满足时恢复 `-c:a copy`；
+  - 移除导出视频的重复全文件 SHA-256（仅在必要处保留单次流式/最终校验，消除导出后 3 次重读整片）；
+  - 缓存 `HardwareEncoderProbe` 进程间/宿主级结果并消除重复探测；背景大视频优先采用硬链接/只读安全引用避免整文件临时复制。
+- **1C. 修复 V2 粒子每帧灾难性开销（粒子场景 20×–100×）**：
+  - 对未读取死亡列表的效果先跳过 `DeathUs <= timeUs` 的死亡粒子再求解锚点与运动学；
+  - `ResolveV2Source` 先对齐 120 Hz 并查 `V2FinalAnchorMemo`，命中后完全跳过 `_sourceGeometry.GetSceneFrame`；
+  - 缓存已求解的连续发射出生时间并用 `Int128` 快速路径替代热循环 `BigInteger.GreatestCommonDivisor`。
+- **1D. 消除预览流高频低级阻塞**：
+  - SHM `preload.cjs` 移除生产模式每帧同步 `gl.getError()`；
+  - `SkiaRenderPipeline.RenderToPreview` 复用 `_reusableLinearPreviewSurface`（消除每帧 16.6 MB F16 表面创建销毁；SHM 直接从 F16 `ReadPixels` 写入省一次全屏 Blit）；
+  - 解耦 `GpuPreviewController` 每帧 `drawn` 时间码与 React 全树重渲染（按 rAF/低频更新 UI）；
+  - 消除 `GpuStreamSession` 双重 `Task.Run` 与事件等待循环内 `CTS`/`List` 分配。
+
+### Phase 2：CPU 准备层、时间线投影与脚本引擎重构（准备 & 重载 10×–30×）
+- **2A**：`PlaybackProjection.Sources` 仅遍历 `scene.Lines`；折叠 `PreparedRenderFrame.With*` 链式构建为单次终态构建并消除所有 `.Single(...)` $O(T^2)$ 扫描；`SourceMaterialCatalog.CollectForRuntime` 按 `ProjectSnapshot` `CWT` 缓存并跳过 null `StyleOverride`；缓存 `LyricDisplayScheduleBuilder.Build`；消除 `LyricSampler` 内循环分配。
+- **2B**：`TimelineProjection.AddDisplay` 剔除不改变行显隐的 token 时间戳；全曲只构建一次 `PureSourceIndexes` 与 `TimelineIndex` 共享切片视图。
+- **2C**：相同 `ArtifactHash` 的多实例共享同一 `ScriptModule` / `AssemblyLoadContext`；引入内存级 `CompiledEffectPackage` 缓存消除编辑重载磁盘锁与重复校验。
+- **2D**：多路导出解除纯 SDK v2 `PrepareAsync` 的全局串行 `_prepareGate`；多 lane 共享线程安全 `LayoutCache`（`_ruby` 改 LRU）。
+
+### Phase 3：Skia GPU / CPU 光栅化深度加速（单帧绘制 5×–30×，全程保持 `RgbaF16`）
+- **3A**：全部 `SaveLinearLayer()` 传入精确紧致外扩 `Bounds`（`InkBounds + stroke + shadow + 3σ`），将全屏 F16 离屏层与全屏 2-pass 高斯模糊像素数砍掉 80%–95%。
+- **3B**：按 `(ShapedLine, drawUnitRange)` 缓存不可变组合 `SKPath` 保持稳定 `GenerationID` 恢复 Ganesh 路径缓存；在像素一致前提下为实色填充引入 `SKTextBlob` 快路径。
+- **3C**：粒子与精灵全量合批（`DotBatch`/`SegmentBatch` → `DrawVertices`/`DrawPoints`；`SpriteBatch`/`AtlasSpriteBatch` → `DrawAtlas`/`DrawVertices`，干掉逐精灵 SkSL 与 `ColorMatrix` 分配）。
+- **3D**：29 个宿主 SkSL 改 `static readonly Lazy`；Vulkan 预上传 `PackageGraphImages` + 启用 `GRContextOptions.PersistentCache`；CPU 后端分桶表面内存池；缓存 `SkiaGradientFactory`；收紧 `GroupCompositionBounds` 与消除 `ApplyMaterialCoverage`/`SceneCompositionPrefix.Fork` 冗余拷贝；修复 `ReadOwnedImagePixels` 支持 `RgbaF16` 并优化草稿 `graphPixelChecks`。
+
+### Phase 4：预览流“热更新”编辑与零停顿传输（编辑延迟 30×–150×）
+- **4A**：消除 `EnsureProfileAsync` / `PrepareRenderBackendAsync` 冷启探测 Worker；删除编辑期 `GpuDeploymentIdentity.Read()` 双次全目录哈希（改为启动校验）；实现 Host↔Worker In-Place `update-input` 热更新（不 detach、不断 socket、不拆 3 槽池、不重做时钟校准），按内容哈希常驻背景媒体解码器与已编译 GPU 资源。
+- **4B**：DMA-BUF 每槽预分配 `VkCommandBuffer` + `VkFence` 取代 `vkQueueWaitIdle`、缓存 `vkGetMemoryFdKHR`、探索池级持久导出 FD 复用、以 `epoll`/`uv_poll_t` 干掉双边 2ms 轮询；SHM 使用 `napi_create_external_arraybuffer` 消除 Main 线程第一次全帧 `memcpy` 并解耦流控。
+- **4C**：Web 静态预览去除 250ms 轮询与 2 FPS 硬限，保持 Worker 常驻，支持高速 WebP/JPEG 与二进制帧流推送。
+
+### Phase 5：GPU 端到端全显存零拷贝导出管线（5A → 5B，导出终极 10×–100×）
+- **5A**：单 `VkDevice` + 多帧在途异步 Staging Ring（取代 6× 独立 `VkDevice` 争抢）；CPU 导出放开核心数上限；实现确定性帧指纹静态帧跳过与静态背景脏区合成；Vulkan Compute 直接输出 **NV12（体积降 62.5%）** + 进程内/高速编码彻底消除 CPU `libswscale`。
+- **5B（终极零拷贝）**：
+  - **硬件视频背景解码零拷贝直通**：Linux VAAPI/DMA-BUF 与 Windows D3D11VA/NVDEC/Win32 External Memory 直接导入 Vulkan 纹理。
+  - **GPU-to-GPU 直连硬件编码**：Linux Vulkan External Memory / DMA-BUF → VAAPI (`h264_vaapi`/`hevc_vaapi`/`av1_vaapi`) 或 CUDA/NVENC；Windows Vulkan Win32 External Memory → D3D11 / NVENC / AMF / QSV，像素全程不离显存。
+  - **透明导出专项**：GPU 输出直通 Straight Alpha + 空白透明帧跳过 + 可选高速透明预设。
+
+---
+
+## 4. 实施进展与实测记录
+
+*(随各 Phase 推进持续追加实测基线与优化前后对比数据)*

@@ -104,4 +104,14 @@
 
 ## 4. 实施进展与实测记录
 
-*(随各 Phase 推进持续追加实测基线与优化前后对比数据)*
+### Phase 0 基线（`8a4ed023`，Debug build，20 核 CPU + AMD Radeon 880M RADV Vulkan，1920×1080@60fps）
+
+| 场景 | CPU 基线 | Vulkan 基线 | 参考帧 SHA-256（CPU / Vulkan） |
+|---|---:|---:|---|
+| `S1_BasicSolidExport` (120 帧) | 2940.92 ms (**40.80 fps**) | 1780.23 ms (**67.41 fps**) | `abdace9a...` / `f26a9e54...` |
+| `S2_RichStyledSingleFrames` (描边+阴影+辉光+Ruby) | 347.12 ms/帧 (**2.88 fps**) | 47.87 ms/帧 (**20.89 fps**) | `deac9484...` / `d2fa74d2...` |
+| `S3_V2Particles` (`PrepareAsync` / 端到端) | **51.01 ms** / 113.61 ms (8.80 fps) | **51.12 ms** / 83.45 ms (11.98 fps) | `e74a49a6...` / `1a136095...` |
+| `S4_VideoBackgroundWorkerExport` (120 帧 + MP3) | 5674.36 ms (**21.15 fps**) | 3024.03 ms (**39.68 fps**) | `2dfb5bc4...` / `50965a9d...` |
+| `S5_PreviewShmStreamFrames` (SHM 40 帧) | 337.24 ms/帧 (**2.97 fps**) | 9.42 ms/帧 (**106.16 fps**, capture 7.12 ms) | — |
+
+> 完整原始 JSON 保存在 `.local/render-perf-bench/bench-phase0-baseline-{cpu,vulkan}-*.json`。

@@ -7,9 +7,7 @@ namespace MakoKaraGenerator.Rendering.Skia;
 internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device,
     SceneImageEffectResources? imageEffects, SceneSvgEffectResources? svgEffects, GraphExecutionBudget limits) : IDisposable
 {
-    private readonly SceneSpriteProgram? _spriteProgram = imageEffects is { HasSpriteImages: true } ? new() : null;
-
-    public void Dispose() => _spriteProgram?.Dispose();
+    public void Dispose() { }
 
     internal SvgRenderWorkBudget BeginSvgWork() => new(svgEffects?.MaximumFrameOperations ?? 200_000,
         svgEffects?.MaximumFrameFilterBytes ?? 128L * 1024 * 1024);
@@ -78,20 +76,10 @@ internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device,
         switch (batch)
         {
             case Fx.DotBatch dots:
-                paint.Style = SKPaintStyle.Fill;
-                foreach (var dot in dots.Dots)
-                {
-                    request.CancellationToken.ThrowIfCancellationRequested(); paint.Color = OverlayColor(dot.Color);
-                    canvas.DrawCircle((float)dot.Position.X, (float)dot.Position.Y, (float)dot.Radius, paint);
-                }
+                DrawDots(canvas, dots, paint, request.CancellationToken);
                 break;
             case Fx.SegmentBatch segments:
-                paint.Style = SKPaintStyle.Stroke; paint.StrokeCap = SKStrokeCap.Butt;
-                foreach (var segment in segments.Segments)
-                {
-                    request.CancellationToken.ThrowIfCancellationRequested(); paint.Color = OverlayColor(segment.Color); paint.StrokeWidth = (float)segment.Width;
-                    canvas.DrawLine((float)segment.Start.X, (float)segment.Start.Y, (float)segment.End.X, (float)segment.End.Y, paint);
-                }
+                DrawSegments(canvas, segments, paint, request.CancellationToken);
                 break;
             case Fx.SpriteBatch sprites:
                 OverlayOperation(frame, sprites, "Sprite", () => { DrawSprites(canvas, sprites, request); return true; });
@@ -109,6 +97,94 @@ internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device,
             default:
                 OverlayOperation<bool>(frame, batch, "Overlay", () => throw new PreparedFrameException("UnsupportedOverlayBatch", "后端不认识此封闭图元批次，不能忽略输出。"));
                 break;
+        }
+    }
+
+    private static void DrawDots(SKCanvas canvas, Fx.DotBatch dots, SKPaint paint, CancellationToken cancellationToken)
+    {
+        var items = dots.Dots;
+        if (items.IsEmpty) return;
+        paint.Style = SKPaintStyle.Fill;
+        SKPath? opaqueBatch = null;
+        SKColor batchColor = default;
+        try
+        {
+            for (int i = 0; i < items.Length; i++)
+            {
+                if ((i & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
+                var dot = items[i];
+                SKColor color = OverlayColor(dot.Color);
+                float x = (float)dot.Position.X, y = (float)dot.Position.Y, r = (float)dot.Radius;
+                if (color.Alpha == 255)
+                {
+                    if (opaqueBatch is { IsEmpty: false } && color != batchColor)
+                    {
+                        paint.Color = batchColor;
+                        canvas.DrawPath(opaqueBatch, paint);
+                        opaqueBatch.Rewind();
+                    }
+                    opaqueBatch ??= new SKPath();
+                    batchColor = color;
+                    opaqueBatch.AddCircle(x, y, r);
+                }
+                else
+                {
+                    if (opaqueBatch is { IsEmpty: false })
+                    {
+                        paint.Color = batchColor;
+                        canvas.DrawPath(opaqueBatch, paint);
+                        opaqueBatch.Rewind();
+                    }
+                    paint.Color = color;
+                    canvas.DrawCircle(x, y, r, paint);
+                }
+            }
+            if (opaqueBatch is { IsEmpty: false })
+            {
+                paint.Color = batchColor;
+                canvas.DrawPath(opaqueBatch, paint);
+            }
+        }
+        finally { opaqueBatch?.Dispose(); }
+    }
+
+    private static void DrawSegments(SKCanvas canvas, Fx.SegmentBatch segments, SKPaint paint, CancellationToken cancellationToken)
+    {
+        var items = segments.Segments;
+        if (items.IsEmpty) return;
+        paint.Style = SKPaintStyle.Stroke;
+        paint.StrokeCap = SKStrokeCap.Butt;
+        List<SKPoint>? batchPoints = null;
+        SKColor batchColor = default;
+        float batchWidth = 0f;
+        for (int i = 0; i < items.Length; i++)
+        {
+            if ((i & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
+            var seg = items[i];
+            SKColor color = OverlayColor(seg.Color);
+            float width = (float)seg.Width;
+            if (batchPoints is { Count: > 0 } && (color != batchColor || width != batchWidth))
+            {
+                FlushSegments(canvas, paint, batchPoints, batchColor, batchWidth);
+            }
+            batchPoints ??= new List<SKPoint>(Math.Min(items.Length * 2, 1024));
+            batchColor = color;
+            batchWidth = width;
+            batchPoints.Add(new SKPoint((float)seg.Start.X, (float)seg.Start.Y));
+            batchPoints.Add(new SKPoint((float)seg.End.X, (float)seg.End.Y));
+        }
+        if (batchPoints is { Count: > 0 })
+            FlushSegments(canvas, paint, batchPoints, batchColor, batchWidth);
+
+        static void FlushSegments(SKCanvas canvas, SKPaint paint, List<SKPoint> points, SKColor color, float width)
+        {
+            paint.Color = color;
+            paint.StrokeWidth = width;
+            if (points.Count == 2)
+                canvas.DrawLine(points[0], points[1], paint);
+            else
+                canvas.DrawPoints(SKPointMode.Lines, points.ToArray(), paint);
+            points.Clear();
         }
     }
 }

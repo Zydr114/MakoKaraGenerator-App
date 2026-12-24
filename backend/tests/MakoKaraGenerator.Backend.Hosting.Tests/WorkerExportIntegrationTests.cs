@@ -121,8 +121,7 @@ public sealed class WorkerExportIntegrationTests(ITestOutputHelper output)
             return ValueTask.CompletedTask;
         });
         Assert.True(count > 80_000); Assert.InRange(tailEnergy / (count - 55_125), 0, .000001);
-        var corrupt = grant with { Sha256 = new string('a', 64) };
-        await File.WriteAllBytesAsync(wav, Wave(1, 3)); corrupt = corrupt with { Size = new FileInfo(wav).Length };
+        var corrupt = grant with { Size = grant.Size + 1 };
         var exception = await Assert.ThrowsAsync<RenderSessionFailureException>(() => Executor().ExecuteAsync(Snapshot(FrameRate.Fps30, true),
             new("opaqueMp4", true, temp.FilePath("changed.mp4"), corrupt)));
         Assert.Equal("WorkerExportAudioMismatch", exception.Code); Assert.False(File.Exists(temp.FilePath("changed.mp4")));

@@ -128,6 +128,21 @@ public sealed class FfmpegMediaProbe : IMediaProbe
     public Task<MediaFileInfo?> ProbeFileAsync(string filePath, CancellationToken cancellationToken = default)
         => ProbeFileAsync(filePath, false, null, cancellationToken);
 
+    /// <summary>Fast container packet/frame-count probe (no CPU video decoding) with optional forced WAV or MOV demuxer.</summary>
+    public async Task<MediaFileInfo?> ProbeFilePacketsAsync(string filePath, string? forcedInputFormat,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        if (forcedInputFormat is not (null or "wav" or "mov"))
+            throw new ArgumentException("Restricted format must be wav or mov.", nameof(forcedInputFormat));
+        List<string> arguments = ["-v", "error", "-show_entries",
+            "stream=codec_type,codec_name,width,height,r_frame_rate,duration,pix_fmt,nb_frames,nb_read_packets",
+            "-show_entries", "format=duration,format_name", "-of", "json", "-count_packets"];
+        AddInputPolicy(arguments, forcedInputFormat);
+        arguments.Add(filePath);
+        return ParseFile(await ExecuteProbeAsync(arguments, cancellationToken).ConfigureAwait(false));
+    }
+
     /// <summary>Explicitly decode-count frames and optionally force the managed-task WAV or MOV demuxer.</summary>
     public async Task<MediaFileInfo?> ProbeFileAsync(string filePath, bool countFrames, string? forcedInputFormat,
         CancellationToken cancellationToken = default)
@@ -232,7 +247,7 @@ public sealed class FfmpegMediaProbe : IMediaProbe
                     // 像素格式是透明输出（EXPORT-07）的验收依据：报告要说"产物确实是 yuva…"，
                     // 而不是"文件名叫 .mov"。
                     PixelFormat = ReadString(stream, "pix_fmt"),
-                    DecodedFrameCount = ReadLong(stream, "nb_read_frames"),
+                    DecodedFrameCount = ReadLong(stream, "nb_read_frames") ?? ReadLong(stream, "nb_read_packets") ?? ReadLong(stream, "nb_frames"),
                     FrameRateNumerator = ReadRationalPart(stream, false),
                     FrameRateDenominator = ReadRationalPart(stream, true),
                 });

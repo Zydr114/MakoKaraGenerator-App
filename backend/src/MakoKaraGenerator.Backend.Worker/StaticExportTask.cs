@@ -59,20 +59,29 @@ internal static class StaticExportTask
             && (media.Hash != metadata.Audio!.Sha256 || media.ByteLength != metadata.Audio.Size))) throw Fail("WorkerExportAudioMismatch");
         long? sourceAudioDuration = null;
         AudioStreamInfo? decodedAudio = null;
+        bool canCopyAudio = false;
         if (metadata.Audio is { } audio)
         {
-            await ValidateAudioAsync(audio, token).ConfigureAwait(false);
+            ValidateAudioHeader(audio);
             string format = AudioFormat(audio);
             var actual = await new FfmpegMediaProbe(metadata.FfprobePath).ProbeAsync(audio.Path, format, token).ConfigureAwait(false);
             if (compressedAudio)
             {
                 ValidateCompressedProbe(actual, format);
-                long samples = await CountCompressedSamplesAsync(new RestrictedCompressedReader(metadata.FfmpegPath, format), audio.Path,
-                    actual!.SampleRate, token, metadata.ResourcePolicy?.MaxCompressedAudioDurationUs,
-                    enforceBudget: metadata.ResourcePolicy is not null).ConfigureAwait(false);
-                sourceAudioDuration = checked((long)((Int128)samples * 1_000_000 / actual.SampleRate));
-                decodedAudio = actual with { DurationUs = sourceAudioDuration.Value };
-                await ValidateAudioAsync(audio, token).ConfigureAwait(false);
+                long durationUs = actual!.DurationUs;
+                if (durationUs <= 0)
+                {
+                    long samples = await CountCompressedSamplesAsync(new RestrictedCompressedReader(metadata.FfmpegPath, format), audio.Path,
+                        actual.SampleRate, token, metadata.ResourcePolicy?.MaxCompressedAudioDurationUs,
+                        enforceBudget: metadata.ResourcePolicy is not null).ConfigureAwait(false);
+                    durationUs = checked((long)((Int128)samples * 1_000_000 / actual.SampleRate));
+                }
+                else if (metadata.ResourcePolicy?.MaxCompressedAudioDurationUs is { } maxDuration && durationUs > maxDuration)
+                {
+                    throw Fail("WorkerExportAudioBudgetExceeded");
+                }
+                sourceAudioDuration = durationUs;
+                decodedAudio = actual with { DurationUs = durationUs };
             }
             else
             {
@@ -81,6 +90,11 @@ internal static class StaticExportTask
                     throw Fail("WorkerExportAudioUnsupported");
                 sourceAudioDuration = actual.DurationUs;
             }
+            bool alphaFormat = metadata.Format == "transparentProRes4444";
+            string targetAudioCodec = alphaFormat ? "pcm_s16le" : "aac";
+            canCopyAudio = actual is not null
+                && string.Equals(actual.CodecName, targetAudioCodec, StringComparison.Ordinal)
+                && sourceAudioDuration is { } dur && Math.Abs(dur - plan.VideoDurationUs) <= 50_000;
             project = project with { AudioPath = audio.Path, AudioMedia = project.AudioMedia ?? new(audio.Sha256, audio.Size, "audio.wav") };
         }
         CheckPath(metadata.CandidatePath!, isDirectory: false, mayBeMissing: true);
@@ -117,14 +131,15 @@ internal static class StaticExportTask
                     VideoEncoder = ParseVideoEncoder(metadata.VideoEncoder),
                     OnPreviewSample = EnqueuePreview,
                     Quality = Quality(metadata.Quality), RenderQuality = RenderQuality.Final, Timeout = metadata.ResourcePolicy?.OperationTimeoutSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : Timeout.InfiniteTimeSpan,
-                    AudioEncodingPlanOverride = compressedAudio ? CompressedAudioEncodingPlan(metadata.Format) : null,
-                    NormalizeAudioDuration = metadata.IncludeAudio, FallbackWarnings = false },
+                    AudioEncodingPlanOverride = canCopyAudio
+                        ? new AudioEncodingPlan(true, metadata.Format == "transparentProRes4444" ? "pcm_s16le" : "aac", "音频编码与时长已匹配容器，直接流复制。")
+                        : compressedAudio ? CompressedAudioEncodingPlan(metadata.Format) : null,
+                    NormalizeAudioDuration = metadata.IncludeAudio && !canCopyAudio, FallbackWarnings = false },
                 new InlineProgress(value => progressChannel.Writer.TryWrite(new(WorkerExportContract.ProgressKind,
                     request.RequestId, request.InputSha256, sourceSha256: request.SourceSha256, taskId: request.TaskId,
                     exportFormat: request.ExportFormat, exportIncludeAudio: request.ExportIncludeAudio, progressSequence: ++sequence,
                     exportProgress: new(Stage(value.Stage), value.FramesWritten, value.TotalFrames, ExportMetrics: Metrics(value))))),
                 operation.Token).ConfigureAwait(false);
-            if (metadata.Audio is { } pinned) await ValidateAudioAsync(pinned, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             MediaFileInfo produced = probe.Produced ?? throw Fail("WorkerExportMediaVerificationFailed");
             var video = produced.Video!;
@@ -366,36 +381,22 @@ internal static class StaticExportTask
         }).ToArray(), snapshot.HasError);
         WorkerExportContract.ValidateDiagnostics(result); return result;
     }
-    private static async Task ValidateAudioAsync(WorkerExportAudioGrant audio, CancellationToken token)
+    private static void ValidateAudioHeader(WorkerExportAudioGrant audio)
     {
         CheckPath(audio.Path, false, false);
         if (new FileInfo(audio.Path).Length != audio.Size) throw Fail("WorkerExportAudioMismatch");
-        FileStream stream = new(audio.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        Exception? primary = null;
-        try
+        using FileStream stream = new(audio.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (AudioProfile(audio) == BackendAudioInputProfiles.Pcm16Wave)
         {
-            if (AudioProfile(audio) == BackendAudioInputProfiles.Pcm16Wave)
-            {
-                _ = WorkerExportPcmWave.Validate(stream, audio.Size);
-            }
-            else
-            {
-                BackendAudioInputInfo info;
-                try { info = BackendAudioInputClassifier.Classify(stream, audio.Size); }
-                catch (WorkerProtocolException failure) { throw Fail("WorkerExportAudioUnsupported", failure); }
-                if (info.AudioProfile != AudioProfile(audio)) throw Fail("WorkerExportAudioUnsupported");
-            }
-            string hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
-            if (hash != audio.Sha256) throw Fail("WorkerExportAudioMismatch");
+            _ = WorkerExportPcmWave.Validate(stream, audio.Size);
         }
-        catch (Exception failure) { primary = failure; throw; }
-        finally
+        else
         {
-            try { await stream.DisposeAsync().ConfigureAwait(false); }
-            catch (Exception cleanup) when (primary is not null) { primary.Data["WorkerExportAudioReadCleanupFailure"] = cleanup; }
+            BackendAudioInputInfo info;
+            try { info = BackendAudioInputClassifier.Classify(stream, audio.Size); }
+            catch (WorkerProtocolException failure) { throw Fail("WorkerExportAudioUnsupported", failure); }
+            if (info.AudioProfile != AudioProfile(audio)) throw Fail("WorkerExportAudioUnsupported");
         }
-        CheckPath(audio.Path, false, false);
-        if (new FileInfo(audio.Path).Length != audio.Size) throw Fail("WorkerExportAudioMismatch");
     }
     private static string AudioProfile(WorkerExportAudioGrant audio)
         => BackendAudioInputProfiles.TryResolveExportAudioProfile(audio.AudioProfile, out string resolved)
@@ -516,7 +517,7 @@ internal static class StaticExportTask
         }
         public async Task<MediaFileInfo?> ProbeFileAsync(string filePath, CancellationToken cancellationToken = default)
         {
-            var value = await inner.ProbeFileAsync(filePath, true, "mov", cancellationToken).ConfigureAwait(false);
+            var value = await inner.ProbeFilePacketsAsync(filePath, "mov", cancellationToken).ConfigureAwait(false);
             var video = value?.Video; var audio = value?.Audio;
             bool alpha = metadata.Format == "transparentProRes4444";
             if (video is null || video.DecodedFrameCount != plan.TotalFrames || video.HasAlpha != alpha

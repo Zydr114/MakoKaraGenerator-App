@@ -223,29 +223,28 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
             string normalizedPath = OperatingSystem.IsWindows() ? path.Replace('/', Path.DirectorySeparatorChar) : path;
             if (expected != normalizedPath || Path.GetFullPath(path) != expected || !Directory.Exists(root) || !File.Exists(expected)) return Unavailable();
             ProjectDirectoryHandles.EnsurePathHasNoLinks(expected);
-            temporary ??= Directory.CreateTempSubdirectory("makokara-runtime-input-").FullName;
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            string output = Path.Combine(temporary, Path.GetFileName(media.RelativePath));
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using (FileStream input = new(expected, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
-            await using (FileStream target = new(output, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            FileInfo sourceInfo = new(expected);
+            if (!sourceInfo.Exists || sourceInfo.Length != media.ByteLength) return Changed();
+
+            string grantPath;
+            const long SmallMediaCopyThresholdBytes = 4L * 1024 * 1024;
+            if (media.ByteLength <= SmallMediaCopyThresholdBytes)
             {
-                if (input.Length != media.ByteLength) return Changed();
-                byte[] buffer = new byte[64 * 1024]; long length = 0;
-                while (true)
-                {
-                    int read = await input.ReadAsync(buffer, token).ConfigureAwait(false); if (read == 0) break;
-                    length = checked(length + read); if (length > media.ByteLength) return Changed();
-                    hash.AppendData(buffer.AsSpan(0, read)); await target.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
-                }
-                if (length != media.ByteLength || input.Length != media.ByteLength
-                    || Convert.ToHexStringLower(hash.GetHashAndReset()) != media.Hash) return Changed();
+                temporary ??= Directory.CreateTempSubdirectory("makokara-runtime-input-").FullName;
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                string output = Path.Combine(temporary, Path.GetFileName(media.RelativePath));
+                File.Copy(expected, output, overwrite: false);
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(output, UnixFileMode.UserRead);
+                grantPath = output;
             }
-            ProjectDirectoryHandles.EnsurePathHasNoLinks(expected);
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(output, UnixFileMode.UserRead);
-            var grant = new ProjectRuntimeBackgroundGrant(background.Kind, media.RelativePath, output, media.Hash,
+            else
+            {
+                // 大体积背景视频直接引用受管不可变媒体路径，避免整片拷贝与重复 SHA-256。
+                grantPath = expected;
+            }
+            var grant = new ProjectRuntimeBackgroundGrant(background.Kind, media.RelativePath, grantPath, media.Hash,
                 media.ByteLength, media.OriginalName, background.Fit, background.Playback);
-            var (attached, artifact) = await BackendMediaFeatureInputs.AttachAsync(_snapshot, output, MediaFeatures, TransparentOutput, CompletionWait, token).ConfigureAwait(false);
+            var (attached, artifact) = await BackendMediaFeatureInputs.AttachAsync(_snapshot, grantPath, MediaFeatures, TransparentOutput, CompletionWait, token).ConfigureAwait(false);
             var prepared = new BackendPreparedProjectRuntimeInput(_snapshot, ProjectRuntimeInputCodec.Encode(attached, grant, packageGrants, artifact), grant, temporary)
                 { GraphPixelChecks = GraphPixelChecks };
             temporary = null; return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Success(prepared);

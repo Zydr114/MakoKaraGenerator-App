@@ -68,12 +68,8 @@ internal sealed class ProjectRuntimeInput : IDisposable
         if (input.Grant is { } grant)
         {
             EnsureNoLinks(grant.FilePath);
-            await using var stream = new FileStream(grant.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
-                64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            if (stream.Length != grant.ByteLength) throw Changed();
-            string hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
-            if (stream.Length != grant.ByteLength || hash != grant.Sha256) throw Changed();
-            EnsureNoLinks(grant.FilePath);
+            FileInfo info = new(grant.FilePath);
+            if (!info.Exists || info.Length != grant.ByteLength) throw Changed();
             if (grant.Kind == BackgroundKind.Video)
                 _ = FfmpegVideoFrameProvider.ValidateSelfContainedInput(grant.FilePath, token);
         }

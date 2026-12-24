@@ -1,5 +1,8 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using CliWrap;
 using CliWrap.Buffered;
 
@@ -50,6 +53,11 @@ public static class HardwareEncoderProbe
         ct.ThrowIfCancellationRequested();
         if (Cache.TryGetValue(ffmpegPath, out var cached)) return cached;
 
+        bool allowDiskCache = encodersOutput is null;
+        string? diskCacheKey = allowDiskCache ? TryBuildDiskCacheKey(ffmpegPath, candidates) : null;
+        if (diskCacheKey is not null && TryReadDiskCache(diskCacheKey) is { } diskCached)
+            return Cache.GetOrAdd(ffmpegPath, diskCached);
+
         if (encodersOutput is null)
         {
             var (listing, _) = await RunProbeAsync(ffmpegPath, ["-hide_banner", "-encoders"], probeTimeout, ct).ConfigureAwait(false);
@@ -78,7 +86,82 @@ public static class HardwareEncoderProbe
         if (compiled.Contains("libx264")) working.Add(ExportVideoEncoder.Software);
         ct.ThrowIfCancellationRequested();
         var available = working.AsReadOnly();
-        return results.Any(result => result.TimedOut) ? available : Cache.GetOrAdd(ffmpegPath, available);
+        if (results.Any(result => result.TimedOut)) return available;
+        if (diskCacheKey is not null) TryWriteDiskCache(diskCacheKey, available);
+        return Cache.GetOrAdd(ffmpegPath, available);
+    }
+
+    private sealed record DiskProbeCacheEntry(string Key, long CreatedUnixSeconds, string[] Encoders);
+
+    private static string? TryBuildDiskCacheKey(string ffmpegPath, ExportVideoEncoder[] candidates)
+    {
+        try
+        {
+            string? resolved = ResolveExecutablePath(ffmpegPath);
+            string identity = resolved is not null && File.Exists(resolved)
+                ? $"{resolved}|{new FileInfo(resolved).Length}|{File.GetLastWriteTimeUtc(resolved).Ticks}"
+                : ffmpegPath;
+            string vaapi = OperatingSystem.IsLinux() ? TryFindLinuxVaapiDevice() : "";
+            string raw = $"{identity}|{vaapi}|{string.Join(',', candidates)}|{Environment.OSVersion}";
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
+        }
+        catch { return null; }
+    }
+
+    private static string? ResolveExecutablePath(string executable)
+    {
+        if (Path.IsPathFullyQualified(executable)) return executable;
+        string? pathEnv = Environment.GetEnvironmentVariable("PATH");
+        if (string.IsNullOrWhiteSpace(pathEnv)) return null;
+        foreach (string dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string candidate = Path.Combine(dir, executable);
+            if (File.Exists(candidate)) return candidate;
+            if (OperatingSystem.IsWindows() && !executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                string withExe = candidate + ".exe";
+                if (File.Exists(withExe)) return withExe;
+            }
+        }
+        return null;
+    }
+
+    private static string DiskCachePath(string key)
+        => Path.Combine(Path.GetTempPath(), $"makokara-hw-encoder-probe-v1-{key[..16]}.json");
+
+    private static System.Collections.ObjectModel.ReadOnlyCollection<ExportVideoEncoder>? TryReadDiskCache(string key)
+    {
+        try
+        {
+            string path = DiskCachePath(key);
+            if (!File.Exists(path)) return null;
+            var entry = JsonSerializer.Deserialize<DiskProbeCacheEntry>(File.ReadAllText(path));
+            if (entry is null || !string.Equals(entry.Key, key, StringComparison.Ordinal)) return null;
+            long ageSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - entry.CreatedUnixSeconds;
+            if (ageSeconds is < 0 or > 86_400) return null;
+            List<ExportVideoEncoder> list = new(entry.Encoders.Length);
+            foreach (string name in entry.Encoders)
+            {
+                if (!Enum.TryParse<ExportVideoEncoder>(name, out var parsed)) return null;
+                list.Add(parsed);
+            }
+            return list.AsReadOnly();
+        }
+        catch { return null; }
+    }
+
+    private static void TryWriteDiskCache(string key, IReadOnlyList<ExportVideoEncoder> encoders)
+    {
+        try
+        {
+            string path = DiskCachePath(key);
+            string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+            var entry = new DiskProbeCacheEntry(key, DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                encoders.Select(static e => e.ToString()).ToArray());
+            File.WriteAllText(temp, JsonSerializer.Serialize(entry));
+            File.Move(temp, path, overwrite: true);
+        }
+        catch { /* 缓存写入失败不影响导出正确性。 */ }
     }
 
     internal static IReadOnlyList<string> BuildProbeArguments(ExportVideoEncoder encoder, string? vaapiDevicePath = null)

@@ -145,3 +145,27 @@
 > 1. **SkiaSharp 3.119.4 `SKCanvasSaveLayerRec.Bounds` 陷阱**：直接向 `SKCanvasSaveLayerRec.Bounds` 传参会导致空离屏层；改用整数对齐 `ClipRect(snapped)` + `SaveLinearLayer()` 成功将所有描边/阴影/辉光/前奏离屏层与高斯模糊工作区收紧至真实文本外扩框，直接带来 CPU 豪华帧 **7.04×**、CPU SHM 预览流 **6.41×** 与 Vulkan SHM 预览流 **163.45 fps**（纯渲染仅 **2.05 ms**）的跃升。
 > 2. **完整回归零失败**：`MakoKaraGenerator.Rendering.Tests` 1,889/1,889、`Scripting.Tests` 691/691、`Core.Tests` 1,797/1,797、`Export.Tests` 213/213、`Runtime.Hosting.Tests` 30/30 及全解决方案测试均全部通过，API 合同零漂移。
 > 完整原始 JSON 保存在 `.local/render-perf-bench/bench-phase2-3-final-{cpu,vulkan}-*.json`。
+
+### Phase 3E：PR #54（`f89198bd`）RGBA16F 材质中间表面预算回归专项修复与真实工程全曲 GPU 导出验证
+
+**问题根因与像素差异排查**：
+- 在 `滲色血界、月狂ノ獄 - nayuta.mkgproj`（1920×1080@30fps，10,455 帧）中，`token-blur` 图包含 `Transform` 节点导致对象工作框 `WorkBounds` 退回全画布加外扩 `2016×1176`。虽然 `metallic-foil` / `blood-stained-glass-material` 作者图已在紧致的 `TargetRegion (768×231)` 上执行，但 `ApplyMaterialCoverage` 仍按 `region.Descriptor.Bounds`（即 `state.Bounds = 2016×1176`）分配最终 RGBA16F 材质产物，使 24 张常驻材质层合计占用约 434 MiB，在第 682 帧（`22.733333s`）以 `523.46 MiB > 512 MiB` 触发 `ImageSurfaceBudgetExceeded`（全曲放宽预算下峰值最高达 `745.61 MiB`）。
+- 直接收紧输入捕获框 `CaptureSceneMaterialRegion` 会改变 `DrawFill` 内 `SaveLinearLayer()` 与 `SkiaWipeRenderer` 的画布裁剪/栅格原点，且 `metallic-foil` 的 `bevel (Blur σ=5.0)` 与法线差分会放大微小边缘变化，导致部分帧像素漂移。
+
+**实施改动（严格保留 RGBA16F、512 MiB 预算、SDK 兼容与原有视觉效果）**：
+1. **`6bdc7e69` 按成员实际几何收紧最终材质产物存储**：`AddMaterial` 复用 `MemberOriginalCaptureBounds`，经 `ExecuteObjectMaterial` → `ExecuteMaterialShared` → `ApplyMaterialCoverage`（与 `MaterialFallback`）将最终存储框收紧至 `memberBounds ∩ regionBounds ∩ resultBounds`（无交集时在 `target` 内回退 1×1 透明像素框），输入捕获、着色器坐标、模糊网格与 Decal 采样语义以及 `ValidateInsideRegion` 越界像素校验保持 100% 不变；同步将 `MergeStrokeRings` 累加框收紧至输入表面并集。
+2. **`adf8a8d7` 跳过未使用的材质 `TargetColor` 兜底表面捕获**：仅在图声明 `TargetColor` 输入或触发透明/缺媒体回退时分配并绘制包内兜底 RGBA16F 表面，消除每帧数十次无用整框 RGBA16F 分配与梯度填充。
+
+**真实工程实测对比（`滲色血界、月狂ノ獄 - nayuta.mkgproj`，Vulkan + `h264_vaapi`，Debug build，1920×1080@30fps）**：
+
+| 指标 | 优化前（原始 512 MiB） | 优化前（临时放宽 2048 MiB 对照） | 优化后（严格 512 MiB） | 变化 / 收益 |
+|---|---:|---:|---:|---|
+| **第 682 帧（`22.733333s`）表面峰值** | 失败 (`523.46 MiB > 512 MiB`) | `523.46 MiB` (`59 surf`) | **`136.71 MiB`** (`59 surf`) | **-73.9% (-386.75 MiB)** |
+| **全曲 69 关键帧表面峰值（含第 683 帧）** | 失败 (`560.14 MiB > 512 MiB`) | `560.14 MiB` (`76 surf`) | **`136.71 MiB`** (`76 surf`) | **-75.6% (-423.43 MiB)** |
+| **69 关键帧逐像素一致性（对比 2048 MiB 原实现）** | — | 像素对照基准 | **`69/69 EXACT` (`maxDelta = 0`, `changedPixels = 0`)** | **逐像素零差异** |
+| **全曲 10,455 帧 GPU 导出表面峰值** | 第 682 帧失败 | `745.61 MiB` (`96 surf`) | **`291.32 MiB`** (`96 surf`) | **-60.9% (-454.29 MiB，余量 220.68 MiB)** |
+| **全曲 10,455 帧 GPU 导出总耗时** | 失败 | `530.62 s` | **`476.10 s`** | **-54.52 s (-10.3%)** |
+| **全曲 GPU 导出有效帧率（含 VAAPI 编码与音轨）** | 失败 | `19.70 fps` | **`21.96 fps`** | **+11.5%** |
+| **失败帧数** | 触发 `ImageSurfaceBudgetExceeded` | `0` | **`0`**（10,455/10,455 全部成功） | **彻底修复预算回归** |
+
+> 完整原始 JSON 保存在 `.local/render-perf-bench/real-proj-export-{before-relaxed,after-512mib}-vulkan-*.json`。

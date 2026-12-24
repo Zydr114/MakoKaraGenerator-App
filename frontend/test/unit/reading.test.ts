@@ -3,7 +3,14 @@ import { alignReading, fallbackSingleKanjiReading, indexReadings } from '../../s
 import { lookupStaticKanjiReadings } from '../../src/editor/phonetics/kanji-readings';
 import { singingDefaults } from '../../src/editor/phonetics/mora-splitter';
 import { annotate, annotateDetailed, planPreparedLine, planReading, planTimedLineRuby } from '../../src/editor/phonetics/annotate';
-import { JapaneseFuriganaService, type FuriganaSpan } from '../../src/editor/phonetics/japanese-furigana';
+import {
+  extractNextJapaneseContext,
+  JapaneseFuriganaService,
+  resolveMorphemeReadings,
+  splitJapanesePauseClauses,
+  type FuriganaSpan,
+} from '../../src/editor/phonetics/japanese-furigana';
+import { tokenizeWithLatticeReanalysis, type KuromojiTokenizer } from '../../src/editor/phonetics/kuromoji-reanalysis';
 import { DEFAULT_TIMING_PREFERENCES as prefs } from '../../src/editor/phonetics/timing-preferences';
 import type { EditorLine } from '../../src/editor/model/lyrics';
 import { RUBY_EDIT_BATCH_SIZE } from '../../src/editor/model/edit-batches';
@@ -176,4 +183,263 @@ it('重切只影响目标区间，保留英文手动切点和未标注的假名'
   ]);
   expect(plan?.tokenTexts).toEqual(['mu','sic','きょう','今日']);
   expect(plan?.rubyByTokenIndex.get(3)).toEqual(['きょ','う']);
+});
+
+it('混合行「我爱你，君の声」还原后中文不进入未注音列表，待确认语言单独统计，保留日语真实缺读音', async () => {
+  const mixed = makeLine('m', ['我', '爱', '你', '，', '君', 'の', '悲']);
+  const ambig = makeLine('a', ['世', '界']);
+  const lines = [mixed, ambig];
+  const rev = revision('1');
+  const session = {
+    state: { lines, branchId: 'b', linesRevision: rev },
+    latestRevision: rev,
+    linesOf: () => lines,
+    refresh() {},
+    applyEdits(edits: ProjectEditCommand[]) {
+      for (const edit of edits) {
+        if (edit.type === 'lyrics.resplitLine') {
+          const idx = lines.findIndex((l) => l.id === edit.target.lineId);
+          if (idx >= 0) lines[idx] = makeLine(edit.target.lineId, edit.segments);
+        } else if (edit.type === 'lyrics.setRubySegments') {
+          const target = lines.find((l) => l.id === edit.target.lineId)!;
+          target.ruby.push({
+            id: edit.target.tokenId,
+            baseTokenId: edit.target.tokenId,
+            text: edit.segments.join(''),
+            relativeScale: 0.5,
+            gapPx: 0,
+            alignment: 'center',
+            segments: edit.segments.map((text, i) => ({
+              id: String(i),
+              text,
+              time: {},
+              timingStatus: 'missing',
+            })),
+          });
+        }
+      }
+      return { applied: edits.length };
+    },
+  };
+  const run = new AnalysisRun(session as unknown as EditorSession, 'branch');
+  const report = await annotateDetailed(run, [
+    [
+      { surface: '我爱你', source: 'none', isKanji: true, intentionallySkipped: true, skipReason: '中文片段' },
+      { surface: '，', source: 'none', isKanji: false },
+      { surface: '君', source: 'kuromoji', isKanji: true, rubySegments: ['き', 'み'] },
+      { surface: 'の', source: 'none', isKanji: false },
+      { surface: '悲', source: 'none', isKanji: true },
+    ],
+    [
+      { surface: '世界', source: 'none', isKanji: true, ambiguousLanguage: true, skipReason: '待确认语言' },
+    ],
+  ]);
+
+  // 中文「我爱你」绝不计入未注音；日语真实 OOV「悲」仍在未注音；待确认「世界」单独统计。
+  expect(report.unannotatedSpots).toEqual([
+    { lineId: 'm', lineIndex: 0, tokenId: 'm-6', surface: '悲', reason: 'oov' },
+  ]);
+  expect(report.ambiguousSpots).toEqual([
+    { lineId: 'a', lineIndex: 1, surface: '世界', reason: '待确认语言' },
+  ]);
+  expect(report.summary).toContain('待确认语言 1 处');
+});
+
+it('日语停顿切分保留可逆坐标，排除遮盖空格、英文连字符与片假名长音符', () => {
+  expect(splitJapanesePauseClauses('　君の声').map((c) => [c.text, c.isPause])).toEqual([
+    ['　', true],
+    ['君の声', false],
+  ]);
+  expect(splitJapanesePauseClauses('―君の声').map((c) => [c.text, c.isPause])).toEqual([
+    ['―', true],
+    ['君の声', false],
+  ]);
+  expect(splitJapanesePauseClauses('愛してる  君を').map((c) => [c.text, c.isPause])).toEqual([
+    ['愛してる', false],
+    ['  ', true],
+    ['君を', false],
+  ]);
+  // 排除语言遮盖生成的空格区间 [0, 3)
+  expect(splitJapanesePauseClauses('   君の声', [{ start: 0, end: 3 }]).map((c) => [c.text, c.isPause])).toEqual([
+    ['   君の声', false],
+  ]);
+  // 排除英文连字符 '-' 与片假名长音符 'ー'
+  expect(splitJapanesePauseClauses('rock-n-roll スター').map((c) => [c.text, c.isPause])).toEqual([
+    ['rock-n-roll スター', false],
+  ]);
+});
+
+it('词形与上下文读音纠正：时间后「君」、人数「一人/二人」及反例保持，孤立「々」不猜读', () => {
+  // 时间表达后的「君」：今君が、いつか君と、あの日君は -> キミ（并保留双候选）
+  const imaKimi = resolveMorphemeReadings([
+    { surface_form: '今', reading: 'イマ', pos: '名詞' },
+    { surface_form: '君', reading: 'クン', pos: '名詞' },
+    { surface_form: 'が', reading: 'ガ', pos: '助詞' },
+  ]);
+  expect(imaKimi[1]?.reading).toBe('キミ');
+  expect(imaKimi[1]?.candidates).toEqual(['キミ', 'クン']);
+
+  const itsukaKimi = resolveMorphemeReadings([
+    { surface_form: 'いつか', reading: 'イツカ', pos: '名詞' },
+    { surface_form: '君', reading: 'クン', pos: '名詞' },
+    { surface_form: 'と', reading: 'ト', pos: '助詞' },
+  ]);
+  expect(itsukaKimi[1]?.reading).toBe('キミ');
+
+  const anoHiKimi = resolveMorphemeReadings([
+    { surface_form: 'あの', reading: 'アノ', pos: '連体詞' },
+    { surface_form: '日', reading: 'ヒ', pos: '名詞' },
+    { surface_form: '君', reading: 'クン', pos: '名詞' },
+    { surface_form: 'は', reading: 'ハ', pos: '助詞' },
+  ]);
+  expect(anoHiKimi[2]?.reading).toBe('キミ');
+
+  // 人名与固定词保持原读音：田中君、太郎君、諸君、君子、君達
+  for (const name of ['田中', '太郎']) {
+    const res = resolveMorphemeReadings([
+      { surface_form: name, reading: 'タナカ', pos: '名詞' },
+      { surface_form: '君', reading: 'クン', pos: '名詞' },
+    ]);
+    expect(res[1]?.reading).toBe('クン');
+  }
+  expect(resolveMorphemeReadings([{ surface_form: '諸君', reading: 'ショクン', pos: '名詞' }])[0]?.reading).toBe('ショクン');
+  expect(resolveMorphemeReadings([{ surface_form: '君子', reading: 'クンシ', pos: '名詞' }])[0]?.reading).toBe('クンシ');
+  expect(resolveMorphemeReadings([{ surface_form: '君達', reading: 'キミタチ', pos: '名詞' }])[0]?.reading).toBe('キミタチ');
+
+  // 一人きり / 二人で -> ヒトリ / フタリ；十二人 / 二人三脚 / 一人前 保持原切分
+  const hitoriKiri = resolveMorphemeReadings([
+    { surface_form: '一', reading: 'イチ', pos: '名詞' },
+    { surface_form: '人', reading: 'ニン', pos: '名詞' },
+    { surface_form: 'きり', reading: 'キリ', pos: '名詞' },
+  ]);
+  expect(hitoriKiri.map((m) => [m.surface_form, m.reading])).toEqual([
+    ['一人', 'ヒトリ'],
+    ['きり', 'キリ'],
+  ]);
+
+  const futariDe = resolveMorphemeReadings([
+    { surface_form: '二', reading: 'ニ', pos: '名詞' },
+    { surface_form: '人', reading: 'ニン', pos: '名詞' },
+    { surface_form: 'で', reading: 'デ', pos: '助動詞' },
+  ]);
+  expect(futariDe.map((m) => [m.surface_form, m.reading])).toEqual([
+    ['二人', 'フタリ'],
+    ['で', 'デ'],
+  ]);
+
+  const juuniNin = resolveMorphemeReadings([
+    { surface_form: '十', reading: 'ジュウ', pos: '名詞' },
+    { surface_form: '二', reading: 'ニ', pos: '名詞' },
+    { surface_form: '人', reading: 'ニン', pos: '名詞' },
+  ]);
+  expect(juuniNin.map((m) => [m.surface_form, m.reading])).toEqual([
+    ['十', 'ジュウ'],
+    ['二', 'ニ'],
+    ['人', 'ニン'],
+  ]);
+
+  const nininSankyaku = resolveMorphemeReadings([
+    { surface_form: '二', reading: 'ニ', pos: '名詞' },
+    { surface_form: '人', reading: 'ニン', pos: '名詞' },
+    { surface_form: '三', reading: 'サン', pos: '名詞' },
+    { surface_form: '脚', reading: 'キャク', pos: '名詞' },
+  ]);
+  expect(nininSankyaku.map((m) => [m.surface_form, m.reading])).toEqual([
+    ['二', 'ニ'],
+    ['人', 'ニン'],
+    ['三', 'サン'],
+    ['脚', 'キャク'],
+  ]);
+
+  // 孤立 々 不猜读
+  expect(resolveMorphemeReadings([{ surface_form: '々', reading: '々', pos: '記号' }])[0]?.reading).toBeUndefined();
+  expect(fallbackSingleKanjiReading('々', { 々: ['のま'] }, lookupStaticKanjiReadings)).toBeUndefined();
+});
+
+it('已对齐的迭字符 々（時々、日々、人々）完整通过注音挂载、已计时补注与遗漏检查，孤立 々 不报错', async () => {
+  const index = indexReadings('時,名詞,,,,,,時,トキ\0日,名詞,,,,,,日,ヒ\0人,名詞,,,,,,人,ヒト\0');
+  const tokidoki = alignReading(span('時々', 'ときどき'), index, { singing: singingDefaults }, lookupStaticKanjiReadings);
+  expect(tokidoki.map((s) => [s.surface, s.rubySegments, s.iterationHasBasis])).toEqual([
+    ['時', ['と', 'き'], undefined],
+    ['々', ['ど', 'き'], true],
+  ]);
+
+  // 1. 未计时挂载：時々 两个字都拿到注音
+  const untimedLine = makeLine('u', ['時', '々', '々']);
+  const plan = planReading(untimedLine, [...tokidoki, { surface: '々', isKanji: false, source: 'none' }]);
+  expect(plan?.tokenTexts).toEqual(['時', '々', '々']);
+  expect(plan?.rubyByTokenIndex.get(0)).toEqual(['と', 'き']);
+  expect(plan?.rubyByTokenIndex.get(1)).toEqual(['ど', 'き']);
+  expect(plan?.rubyByTokenIndex.has(2)).toBe(false);
+
+  // 2. 已计时补注：々 也能正常补注
+  const timedLine = makeLine('t', ['時', '々'], true);
+  expect(planTimedLineRuby(timedLine, tokidoki)).toEqual([
+    { type: 'lyrics.setRubySegments', target: { branchId: 'b', lineId: 't', tokenId: 't-0' }, segments: ['と', 'き'] },
+    { type: 'lyrics.setRubySegments', target: { branchId: 'b', lineId: 't', tokenId: 't-1' }, segments: ['ど', 'き'] },
+  ]);
+});
+
+it('合成格架夹具：通用名词+助词重分析在无本地词典的 CI 环境中稳定拆分高代价偏差整词并保护合法な形容词', () => {
+  expect(extractNextJapaneseContext('  「闇を照らす」')).toBe('闇を照らす');
+  expect(extractNextJapaneseContext('Hello world')).toBeUndefined();
+  expect(extractNextJapaneseContext('光')).toBeUndefined();
+
+  // 构造最小合成 Kuromoji 格架夹具：
+  // 1) 「光が」: 整词 光が[コウガ](noEOS=4630) vs 光[ヒカリ](3000) + が[ガ](cost=400, cc=62) = 3462 -> delta=-1168 (触发重分析)
+  // 2) 「静か」: 整词 静か[シズカ](noEOS=3641) vs 静[シズカ](4500) + か[カ](cost=600, cc=117) = 5217 -> delta=+1576 (保留整词)
+  const featuresById: Record<string, string> = {
+    '1': '光が,名詞,,,,,,光が,コウガ',
+    '2': '光,名詞,,,,,,光,ヒカリ',
+    '3': 'が,助詞,,,,,,が,ガ',
+    '4': '静か,名詞,,,,,,静か,シズカ',
+    '5': '静,名詞,,,,,,静,シズ',
+    '6': 'か,助詞,,,,,,か,カ',
+  };
+  const makeMockTokenizer = (mode: 'hikari' | 'shizuka'): KuromojiTokenizer => {
+    const wholeNode =
+      mode === 'hikari'
+        ? { name: 1, type: 'KNOWN', start_pos: 1, length: 2, surface_form: '光が', shortest_cost: 4630, left_id: 1, right_id: 1, cost: 4630 }
+        : { name: 4, type: 'KNOWN', start_pos: 1, length: 2, surface_form: '静か', shortest_cost: 3641, left_id: 4, right_id: 4, cost: 3641 };
+    const stemNode =
+      mode === 'hikari'
+        ? { name: 2, type: 'KNOWN', start_pos: 1, length: 1, surface_form: '光', shortest_cost: 3000, left_id: 2, right_id: 2, cost: 3000 }
+        : { name: 5, type: 'KNOWN', start_pos: 1, length: 1, surface_form: '静', shortest_cost: 4500, left_id: 5, right_id: 5, cost: 4500 };
+    const particleNode =
+      mode === 'hikari'
+        ? { name: 3, type: 'KNOWN', start_pos: 2, length: 1, surface_form: 'が', shortest_cost: 3462, left_id: 3, right_id: 3, cost: 400 }
+        : { name: 6, type: 'KNOWN', start_pos: 2, length: 1, surface_form: 'か', shortest_cost: 5217, left_id: 6, right_id: 6, cost: 600 };
+
+    return {
+      token_info_dictionary: { getFeatures: (id: string) => featuresById[id] },
+      unknown_dictionary: { getFeatures: () => undefined },
+      formatter: {
+        formatEntry: (_id: number, _pos: number, _type: string, cols: string[]) => ({
+          surface_form: cols[0],
+          pos: cols[1],
+          pos_detail_1: cols[2] || '*',
+          basic_form: cols[7] || '*',
+          reading: cols[8] || '*',
+        }),
+      },
+      getLattice: () => ({
+        nodes_end_at: [[], [stemNode], [wholeNode, particleNode]],
+      }),
+      viterbi_searcher: {
+        connection_costs: { get: () => 62 },
+        search: () => [wholeNode],
+      },
+      tokenize: () => [],
+    } as unknown as KuromojiTokenizer;
+  };
+
+  const hikari = tokenizeWithLatticeReanalysis(makeMockTokenizer('hikari'), '光が');
+  expect(hikari.map((m) => [m.surface_form, m.pos, m.reading, m.start, m.end])).toEqual([
+    ['光', '名詞', 'ヒカリ', 0, 1],
+    ['が', '助詞', 'ガ', 1, 2],
+  ]);
+  expect(hikari[0]?.candidates).toEqual(['ヒカリ', 'コウ']);
+
+  const shizuka = tokenizeWithLatticeReanalysis(makeMockTokenizer('shizuka'), '静か');
+  expect(shizuka.map((m) => [m.surface_form, m.pos, m.reading])).toEqual([['静か', '名詞', 'シズカ']]);
 });

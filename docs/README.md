@@ -28,6 +28,7 @@
   - [MKFX SDK v2 实现地图](architecture/mkfx-sdk-v2.md) — 从 `.mkfx` 安装包、Roslyn 编译与纯度分析到 `Declare → Evaluate → EvaluateVisuals` 帧合成与像素落盘的维护者导览。
   - [脚本 SDK v2 完整 API 参考](style-reference/script-sdk-v2.md) — 面向特效作者与维护者的公开 API 与规模边界参考。
 - **性能基线与演进规划**：
+  - [歌词切分与注音优化计划（纯词典与可选 CTC 音频辅助）](plan/lyrics-phonetics.md)
   - [Electron 歌词打轴性能基线与优化建议](lyrics-timing-baseline.md)
   - [预览延迟基线](preview-latency-baseline.md)
   - **[SDK v2 增强与优化计划](plan/mkfx-sdk-v2-enhancements.md)** · [后端治理后续计划](plan/backend-governance-followup.md) · 历史归档：[演进路线](plan/mkfx-sdk-roadmap.md) · [SDK v3 设计](plan/mkfx-sdk-v3-design.md) · [SDK v3 实施计划](plan/mkfx-sdk-v3-plan.md)

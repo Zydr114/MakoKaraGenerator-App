@@ -14,6 +14,19 @@ export const SINGING_PRESETS: Readonly<Record<Exclude<SingingPresetId, 'custom'>
   mora: { ...singingDefaults, yoon: false, small: false, mark: false },
 };
 
+export function formatPresetExample(id: Exclude<SingingPresetId, 'custom'>): string {
+  const rules = SINGING_PRESETS[id];
+  if (id === 'standard') {
+    const kana = splitJapaneseMora('ている', { singing: rules });
+    return `見ている → 見 | ${kana.join(' | ')}`;
+  }
+  if (id === 'compact') {
+    const ruby = splitJapaneseMora('おんがく', { singing: rules, isKanjiBase: true });
+    return `音楽 → ${ruby.join(' | ')}`;
+  }
+  const mora = splitJapaneseMora('きゃー', { singing: rules });
+  return `きゃー → ${mora.join(' | ')}`;
+}
 export function detectSingingPreset(rules: SingingRules): SingingPresetId {
   const keys = Object.keys(singingDefaults) as (keyof SingingRules)[];
   return (['standard', 'compact', 'mora'] as const).find(id => keys.every(k => rules[k] === SINGING_PRESETS[id][k])) ?? 'custom';
@@ -110,11 +123,12 @@ export function splitJapaneseMora(reading: string, options: MoraSplitOptions = {
   const trimmed = reading.trim();
   if (!trimmed) return [];
 
-  const chars = Array.from(trimmed);
+  const chars = graphemes(trimmed);
   const morae: string[] = [];
 
   for (const ch of chars) {
-    if (SMALL_YOON_KANA.has(ch) && morae.length > 0) {
+    const normalized = ch.normalize('NFKC');
+    if (SMALL_YOON_KANA.has(normalized) && morae.length > 0) {
       // Combine yoon small kana with preceding kana (e.g. き+ょ => きょ, テ+ィ => ティ).
       // Note: sokuon っ/ッ is NOT in SMALL_YOON_KANA, so it stays an independent 1 beat.
       morae[morae.length - 1] += ch;

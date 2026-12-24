@@ -352,7 +352,7 @@
   flex: none;
 }
 
-/* 通栏即时预览 */
+/* 通栏双层即时预览 */
 .pp-preview {
   display: flex;
   flex-direction: column;
@@ -374,28 +374,193 @@
   color: var(--on-surface-variant);
 }
 
+.pp-preview-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pp-preview-loading {
+  font-weight: 400;
+  font-size: 11px;
+  opacity: 0.78;
+}
+
+.pp-preview-modes {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--surface-high);
+  border: 1px solid var(--outline-variant);
+  flex: none;
+}
+
+.pp-preview-mode-btn {
+  border: 0;
+  background: transparent;
+  color: var(--on-surface-variant);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font: 500 11px / 1.3 var(--font);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pp-preview-mode-btn:hover {
+  color: var(--on-surface);
+}
+
+.pp-preview-mode-btn.is-active {
+  background: var(--sel);
+  color: var(--on-sel);
+}
+
+.pp-preview-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--on-surface-variant);
+}
+
 .pp-preview-meta {
   font-weight: 400;
   white-space: nowrap;
 }
 
+.pp-preview-warn {
+  color: var(--warn);
+  font-weight: 500;
+}
+
 .pp-preview-chips {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
   gap: 4px;
   font-family: var(--font-ja);
 }
 
 .pp-chip {
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  padding: 1px 7px;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 2px 7px;
   border-radius: 6px;
   background: var(--surface-high);
   border: 1px solid var(--outline-variant);
   font-size: 12.5px;
-  line-height: 1.4;
+  line-height: 1.35;
   color: var(--on-surface);
+}
+
+.pp-chip.has-ruby {
+  padding-top: 3px;
+}
+
+.pp-chip.is-conflict {
+  border-color: color-mix(in srgb, var(--warn) 65%, var(--outline-variant));
+  background: color-mix(in srgb, var(--warn-container) 35%, var(--surface-high));
+}
+
+.pp-chip.has-boundary-change {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--outline-variant));
+}
+
+.pp-chip.has-candidates {
+  cursor: pointer;
+}
+
+.pp-chip.has-candidates:hover {
+  background-image: var(--hover);
+}
+
+.pp-chip.is-ambiguous-reading {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--outline-variant));
+}
+
+.pp-chip.is-inspected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.pp-cand-dot {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--on-surface-variant);
+  opacity: 0.78;
+}
+
+.pp-cand-dot.is-confirm {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  color: var(--warn);
+  font-weight: 600;
+  opacity: 1;
+}
+
+.pp-preview-candidates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface-high);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--on-surface-variant);
+}
+
+.pp-cand-line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pp-cand-surface {
+  color: var(--on-surface);
+  font-weight: 600;
+}
+
+.pp-chip-ruby {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--accent);
+}
+
+.pp-ruby-beat {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.pp-chip-base {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.pp-boundary-badge {
+  font-size: 9.5px;
+  line-height: 1;
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
 }
 
 .pp-chip.is-ws {
@@ -407,6 +572,12 @@
   color: var(--on-surface-variant);
   border-style: dashed;
   font-size: 11.5px;
+  cursor: pointer;
+}
+
+.pp-chip.is-more:hover {
+  color: var(--on-surface);
+  background-image: var(--hover);
 }
 
 /* 底部执行区：M3 正交层次（范围分段按钮 × 并列描边/主填充动作 + 独立低层级工具条） */

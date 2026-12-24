@@ -23,7 +23,8 @@ export function fallbackSingleKanjiReading(
   index: Readings,
   lookupStatic: StaticKanjiReadingLookup = NO_STATIC_READINGS,
 ): string | undefined {
-  if (graphemes(kanji).length !== 1 || !/^\p{Script=Han}$/u.test(kanji)) return;
+  // 孤立的迭字符 々 缺少前字依据，绝不猜读
+  if (kanji === '々' || graphemes(kanji).length !== 1 || !/^\p{Script=Han}$/u.test(kanji)) return;
   const indexed = [...new Set(index[kanji] ?? [])];
   if (indexed.length === 1) return indexed[0];
   const readings = lookupStatic(kanji);
@@ -50,10 +51,13 @@ export function alignReading(
 ): FuriganaSpan[] {
   const chars = graphemes(span.surface);
   if (span.source !== 'kuromoji' || !span.rubySegments || chars.length < 2 || chars.length > 32 || !/^\p{Script=Han}+$/u.test(span.surface)) return [span];
+  // 词首为 々 时缺乏前字依据，不执行单字拆分
+  if (chars[0] === '々') return [span];
   const sound = span.rubySegments.join('');
   const candidates = chars.map((char, i) => {
     const key = char === '々' && i > 0 ? chars[i - 1]! : char;
-    const baseValues = new Set([...lookupStatic(key), ...(index[key] ?? [])]);
+    // 々 必须复用前字汉字；若前字本身不是有效汉字（如 々々），不猜读
+    const baseValues = char === '々' && key === '々' ? new Set<string>() : new Set([...lookupStatic(key), ...(index[key] ?? [])]);
     const set = new Set(baseValues);
     if (i > 0) for (const v of baseValues) {
       if (/^[かきくけこさしすせそたちつてとはひふへほ]/u.test(v)) set.add((v[0] + '\u3099').normalize('NFC') + v.slice(1));
@@ -84,7 +88,13 @@ export function alignReading(
   }
   visit(0, sound, []);
   if (!paths.length || budget < 0) return [span];
-  const part = (surface: string, reading: string) => ({ ...span, surface, rubySegments: splitJapaneseMora(reading, { ...options, isKanjiBase: true }) });
+  const part = (surface: string, reading: string) => ({
+    ...span,
+    surface,
+    isKanji: true,
+    ...(surface === '々' ? { iterationHasBasis: true } : {}),
+    rubySegments: splitJapaneseMora(reading, { ...options, isKanjiBase: true }),
+  });
   const first = paths[0]!;
   const fixed = (i: number) => paths.every(p => p[i] === first[i]);
   let a = 0, b = chars.length;

@@ -77,12 +77,17 @@ function backendLabel(kind: DictCacheStatus['backend']): string {
  */
 export function DictionaryManagerDialog(props: {
   englishPrompt: boolean;
+  requiredDicts?: readonly ('japanese' | 'english')[];
   open: boolean;
   onClose: () => void;
   /** 首次因点击自动注音触发时传入的引导说明。 */
   promptReason?: string | undefined;
   /** 词典状态发生变化（下载完成、导入完成、清理缓存）时通知上层刷新徽标。 */
   onStatusChange?: (status: DictCacheStatus) => void;
+  /** 英文词典状态发生变化时通知上层刷新预览。 */
+  onEnglishStatusChange?: (ready: boolean) => void;
+  /** 自定义读音变化时通知上层刷新预览。 */
+  onUserDictChange?: () => void;
   /** 当因触发自动注音而弹出，且词典成功就绪后的后续动作（例如继续自动注音）。 */
   onReadyAction?: (() => void) | undefined;
   readyActionLabel?: string | undefined;
@@ -96,7 +101,9 @@ export function DictionaryManagerDialog(props: {
     try {
       if (file === 'remove') await clearEnglish();
       else await installEnglish(file);
-      setEnglishReady(file !== 'remove');
+      const nextReady = file !== 'remove';
+      setEnglishReady(nextReady);
+      props.onEnglishStatusChange?.(nextReady);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -122,24 +129,41 @@ export function DictionaryManagerDialog(props: {
   const [noteInput, setNoteInput] = useState('');
   const [userSearch, setUserSearch] = useState('');
 
+  const onStatusChangeRef = useRef(props.onStatusChange);
+  onStatusChangeRef.current = props.onStatusChange;
+  const onEnglishStatusChangeRef = useRef(props.onEnglishStatusChange);
+  onEnglishStatusChangeRef.current = props.onEnglishStatusChange;
+
   const refreshStatus = useCallback(async () => {
     setLoadingStatus(true);
     try {
       const next = await defaultJapaneseDictStore.getStatus();
       setStatus(next);
-      props.onStatusChange?.(next);
+      onStatusChangeRef.current?.(next);
     } finally {
       setLoadingStatus(false);
     }
-  }, [props.onStatusChange]);
+  }, []);
 
   useEffect(() => {
     if (!props.open) return;
+    let cancelled = false;
     setError(null);
     setTab(props.englishPrompt ? 'english' : 'dictionary');
     setUserEntries(loadUserDictionary());
     setMirrorUrl(loadTimingPreferences().dictMirrorUrl);
     void refreshStatus();
+    void getEnglish()
+      .then((d) => {
+        if (cancelled) return;
+        const ready = !!d;
+        setEnglishReady(ready);
+        onEnglishStatusChangeRef.current?.(ready);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [props.open, props.englishPrompt, refreshStatus]);
 
   useEffect(() => {
@@ -245,6 +269,7 @@ export function DictionaryManagerDialog(props: {
       ...(noteInput.trim() ? { note: noteInput.trim() } : {}),
     });
     setUserEntries(next);
+    props.onUserDictChange?.();
     setSurfaceInput('');
     setReadingInput('');
     setNoteInput('');
@@ -253,6 +278,7 @@ export function DictionaryManagerDialog(props: {
 
   const deleteUserEntry = (surface: string) => {
     setUserEntries(removeUserDictionaryEntry(surface));
+    props.onUserDictChange?.();
   };
 
   const importUserDictFile = async (file: File | null) => {
@@ -266,6 +292,7 @@ export function DictionaryManagerDialog(props: {
       }
       const merged = saveUserDictionary([...userEntries, ...parsed]);
       setUserEntries(merged);
+      props.onUserDictChange?.();
       toast(`已导入 ${parsed.length} 条读音，共 ${merged.length} 条`);
     } catch (err) {
       toast(`导入失败：${err instanceof Error ? err.message : String(err)}`);
@@ -298,7 +325,11 @@ export function DictionaryManagerDialog(props: {
       description={props.promptReason ?? '日语自动注音与英文音节切分'}
       className="dict-manager-dialog"
       actions={
-        (props.englishPrompt ? englishReady : status.installed) && props.onReadyAction ? (
+        (props.requiredDicts?.length
+          ? props.requiredDicts.every((d) => (d === 'english' ? englishReady : status.installed))
+          : props.englishPrompt
+            ? englishReady
+            : status.installed) && props.onReadyAction ? (
           <>
             <Button variant="text" onPress={props.onClose}>
               关闭

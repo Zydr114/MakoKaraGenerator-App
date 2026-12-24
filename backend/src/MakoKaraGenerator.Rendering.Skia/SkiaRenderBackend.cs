@@ -273,6 +273,8 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
             };
             context = GRContext.CreateVulkan(backendContext)
                 ?? throw new InvalidOperationException("Skia Ganesh 无法基于 Vulkan device 创建 GRContext。");
+            // 提升 Ganesh GPU 资源缓存上限（默认 96 MiB 偏小），减少 F16 离屏层与路径缓存抖动。
+            context.SetResourceCacheLimit(512L * 1024 * 1024);
             Interlocked.Increment(ref _contextInitializations);
             var info = new SkiaRenderDeviceInfo("vulkan", $"0x{properties.VendorID:X8}", properties.DeviceName,
                 FormatDriverVersion(properties.DriverVersion), FormatApiVersion(properties.ApiVersion));
@@ -428,10 +430,12 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
         ArgumentNullException.ThrowIfNull(image);
         ObjectDisposedException.ThrowIf(_disposed, this);
         using var colorSpace = image.ColorSpace;
-        if (image.ColorType != SKColorType.Bgra8888 || image.AlphaType != SKAlphaType.Premul
-            || colorSpace?.IsSrgb != true || imageInfo.ColorType != SKColorType.Bgra8888
-            || imageInfo.AlphaType != SKAlphaType.Premul || imageInfo.ColorSpace is not null
-            || imageInfo.Width != image.Width || imageInfo.Height != image.Height)
+        bool sameFormat = image.Width == imageInfo.Width && image.Height == imageInfo.Height
+            && image.AlphaType == imageInfo.AlphaType
+            && ((image.ColorType == SKColorType.Bgra8888 && imageInfo.ColorType == SKColorType.Bgra8888 && colorSpace?.IsSrgb == true && imageInfo.ColorSpace is null)
+                || (image.ColorType == SKColorType.RgbaF16 && imageInfo.ColorType == SKColorType.RgbaF16
+                    && (imageInfo.ColorSpace is null || ReferenceEquals(imageInfo.ColorSpace, colorSpace) || (colorSpace?.IsSrgb == false && imageInfo.ColorSpace.IsSrgb == false))));
+        if (!sameFormat)
             return ReadPixels(image, imageInfo, destination, rowBytes);
 
         using var performance = PerformanceTelemetry.Measure(PerformancePhase.Readback);
@@ -444,7 +448,9 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
         // Skia treats a null destination color space as the image's color space.
         // Explicitly matching it avoids the expensive raster intermediate without
         // changing the requested pixel encoding.
-        return image.ReadPixels(imageInfo.WithColorSpace(colorSpace), destination, rowBytes, 0, 0);
+        var readInfo = imageInfo.ColorSpace is null && colorSpace is not null
+            ? imageInfo.WithColorSpace(colorSpace) : imageInfo;
+        return image.ReadPixels(readInfo, destination, rowBytes, 0, 0);
     }
 
     public void Dispose()

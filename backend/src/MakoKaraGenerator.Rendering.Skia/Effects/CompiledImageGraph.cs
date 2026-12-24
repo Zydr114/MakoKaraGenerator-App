@@ -9,6 +9,21 @@ namespace MakoKaraGenerator.Rendering.Skia;
 /// <summary>共享 CPU 图后端；固定编译、严格输入／预算，独立图像产物不修改源工程。</summary>
 public sealed partial class CompiledImageGraph : IDisposable
 {
+    private static readonly Lazy<CompiledRuntimeShader> SharedMask = new(
+        static () => CompiledRuntimeShader.Compile(new("host/mask.sksl", "uniform shader color; uniform shader coverage; half4 main(float2 p) { return color.eval(p)*coverage.eval(p).a; }",
+            ShaderProgramDefinition.RasterProfile, [], [new("color", ShaderSurfaceKind.Color), new("coverage", ShaderSurfaceKind.Coverage)])),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static readonly Lazy<CompiledRuntimeShader> SharedReplace = new(
+        static () => CompiledRuntimeShader.Compile(new("host/replace.sksl", "uniform shader result; uniform shader below; uniform shader coverage; uniform float opacity; half4 main(float2 p) { half4 c=result.eval(p); half e=max(coverage.eval(p).a,c.a); return c*opacity+below.eval(p)*(1-e*opacity); }",
+            ShaderProgramDefinition.RasterProfile, [new("opacity", ShaderUniformKind.Float)], [new("result", ShaderSurfaceKind.Color), new("below", ShaderSurfaceKind.Color), new("coverage", ShaderSurfaceKind.Coverage)])),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static readonly Lazy<CompiledRuntimeShader> SharedCoverageUnion = new(
+        static () => CompiledRuntimeShader.Compile(new("host/coverage-union.sksl", "uniform shader a; uniform shader b; half4 main(float2 p) { return half4(0,0,0,max(a.eval(p).a,b.eval(p).a)); }",
+            ShaderProgramDefinition.RasterProfile, [], [new("a", ShaderSurfaceKind.Coverage), new("b", ShaderSurfaceKind.Coverage)])),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
     private readonly object _gate = new();
     private readonly Dictionary<string, CompiledRuntimeShader> _programs = new(StringComparer.Ordinal);
     private readonly CompiledRuntimeShader _mask, _replace, _coverageUnion;
@@ -53,24 +68,20 @@ public sealed partial class CompiledImageGraph : IDisposable
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(plan); cancellationToken.ThrowIfCancellationRequested();
-        CompiledRuntimeShader? mask = null, replace = null, coverageUnion = null;
-        CompositionPayloadPrograms? payloadPrograms = null; CompiledImageGraph? graph = null; ISkiaRenderDevice? createdDevice = null;
+        CompiledImageGraph? graph = null; ISkiaRenderDevice? createdDevice = null;
         try
         {
-            mask = CompiledRuntimeShader.Compile(new("host/mask.sksl", "uniform shader color; uniform shader coverage; half4 main(float2 p) { return color.eval(p)*coverage.eval(p).a; }",
-                ShaderProgramDefinition.RasterProfile, [], [new("color", ShaderSurfaceKind.Color), new("coverage", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
-            replace = CompiledRuntimeShader.Compile(new("host/replace.sksl", "uniform shader result; uniform shader below; uniform shader coverage; uniform float opacity; half4 main(float2 p) { half4 c=result.eval(p); half e=max(coverage.eval(p).a,c.a); return c*opacity+below.eval(p)*(1-e*opacity); }",
-                ShaderProgramDefinition.RasterProfile, [new("opacity", ShaderUniformKind.Float)], [new("result", ShaderSurfaceKind.Color), new("below", ShaderSurfaceKind.Color), new("coverage", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
-            coverageUnion = CompiledRuntimeShader.Compile(new("host/coverage-union.sksl", "uniform shader a; uniform shader b; half4 main(float2 p) { return half4(0,0,0,max(a.eval(p).a,b.eval(p).a)); }",
-                ShaderProgramDefinition.RasterProfile, [], [new("a", ShaderSurfaceKind.Coverage), new("b", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
-            payloadPrograms = new(cancellationToken);
+            var mask = SharedMask.Value;
+            var replace = SharedReplace.Value;
+            var coverageUnion = SharedCoverageUnion.Value;
+            var payloadPrograms = CompositionPayloadPrograms.Shared;
             createdDevice = device is null ? SkiaRenderDeviceFactory.Create() : null;
             graph = new(plan, mask, replace, coverageUnion, payloadPrograms, device ?? createdDevice!, device is null, pixelChecks);
             foreach (var pair in plan.Programs.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                 graph._programs.Add(pair.Key, CompiledRuntimeShader.Compile(pair.Value, plan.Budget.MaximumUniformScalars, cancellationToken));
             return graph;
         }
-        catch { if (graph != null) graph.Dispose(); else { mask?.Dispose(); replace?.Dispose(); coverageUnion?.Dispose(); payloadPrograms?.Dispose(); createdDevice?.Dispose(); } throw; }
+        catch { if (graph != null) graph.Dispose(); else { createdDevice?.Dispose(); } throw; }
     }
     /// <summary>执行完整图；输入借用，返回产物由调用者释放，取消不返回部分画面。可传共享帧账；null 时使用本编译图的固定会话账。</summary>
     public ImageGraphResult Execute(ImageGraphFrameContext frame, IReadOnlyDictionary<string, SkiaGraphInput> inputs, CancellationToken cancellationToken = default)
@@ -356,7 +367,7 @@ public sealed partial class CompiledImageGraph : IDisposable
             if (_disposed) return;
             _disposed = true;
             foreach (var program in _programs.Values) program.Dispose(); _programs.Clear();
-            _mask.Dispose(); _replace.Dispose(); _coverageUnion.Dispose(); _payloadPrograms.Dispose(); _surfaceBudget.Dispose();
+            _surfaceBudget.Dispose();
         }
         _deviceLifetime?.Dispose();
     }

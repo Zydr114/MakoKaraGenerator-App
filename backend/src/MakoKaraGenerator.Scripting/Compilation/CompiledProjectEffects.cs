@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering;
@@ -10,6 +11,7 @@ namespace MakoKaraGenerator.Scripting.Compilation;
 /// <summary>持久工程闭包到真实控制器会话的投影；编译失败不改源数据。</summary>
 public sealed class CompiledProjectEffects
 {
+    private static readonly ConditionalWeakTable<EffectPackageContents, EffectPackageDefinition> DefinitionCache = new();
     private CompiledProjectEffects(ProjectEffects source, ImmutableArray<CompiledEffectPackage> packages, ImmutableArray<CompiledFrameEffect> effects)
     { Source = source; Packages = packages; Effects = effects; }
     /// <summary>精确源数据，包括顺序、绑定、种子与预算。</summary>
@@ -81,7 +83,9 @@ public sealed class CompiledProjectEffects
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                compiled.Add(key, await CompiledEffectPackage.CompileAsync(EffectPackageDefinition.Read(source.GetPackage(key.PackageId, key.Revision), cancellationToken),
+                var contents = source.GetPackage(key.PackageId, key.Revision);
+                var definition = DefinitionCache.GetValue(contents, static item => EffectPackageDefinition.Read(item));
+                compiled.Add(key, await CompiledEffectPackage.CompileAsync(definition,
                     compiler, images, shaders, graphs, materials, svgValidator, cancellationToken).ConfigureAwait(false));
             }
             catch (Exception error) when (error is not OperationCanceledException)

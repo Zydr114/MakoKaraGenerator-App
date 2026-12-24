@@ -30,15 +30,21 @@ public sealed partial class CompiledPackageGraphExports
     public ImageGraphResult ExecuteMaterial(MaterialHandle handle, SceneCaptureRegion regionKind, ImageGraphFrameContext frame,
         SkiaGraphSurface region, SkiaGraphSurface fallback, IReadOnlyDictionary<string, SkiaGraphInput> inputs, double opacity,
         ImageSurfaceBudgetFrame? surfaceBudget = null, CancellationToken cancellationToken = default)
-        => ExecuteMaterialCore(handle, regionKind, frame, region, fallback, inputs, opacity, surfaceBudget, null, null, cancellationToken);
+    {
+        ArgumentNullException.ThrowIfNull(fallback);
+        return ExecuteMaterialCore(handle, regionKind, frame, region, fallback, inputs, opacity, surfaceBudget, null, null, cancellationToken);
+    }
 
     internal ImageGraphResult ExecuteMaterialShared(MaterialHandle handle, SceneCaptureRegion regionKind, ImageGraphFrameContext frame,
         SkiaGraphSurface region, SkiaGraphSurface fallback, IReadOnlyDictionary<string, SkiaGraphInput> inputs, double opacity,
         ImageSurfaceBudgetFrame surfaceBudget, MaterialAuthorGraphCache authorCache, CancellationToken cancellationToken)
-        => ExecuteMaterialShared(handle, regionKind, frame, region, fallback, inputs, opacity, surfaceBudget, authorCache, null, cancellationToken);
+    {
+        ArgumentNullException.ThrowIfNull(fallback);
+        return ExecuteMaterialShared(handle, regionKind, frame, region, fallback, inputs, opacity, surfaceBudget, authorCache, null, cancellationToken);
+    }
 
     internal ImageGraphResult ExecuteMaterialShared(MaterialHandle handle, SceneCaptureRegion regionKind, ImageGraphFrameContext frame,
-        SkiaGraphSurface region, SkiaGraphSurface fallback, IReadOnlyDictionary<string, SkiaGraphInput> inputs, double opacity,
+        SkiaGraphSurface region, SkiaGraphSurface? fallback, IReadOnlyDictionary<string, SkiaGraphInput> inputs, double opacity,
         ImageSurfaceBudgetFrame surfaceBudget, MaterialAuthorGraphCache authorCache, GraphRect? outputBounds, CancellationToken cancellationToken)
     {
         try { return ExecuteMaterialCore(handle, regionKind, frame, region, fallback, inputs, opacity, surfaceBudget, authorCache, outputBounds, cancellationToken); }
@@ -46,12 +52,12 @@ public sealed partial class CompiledPackageGraphExports
     }
 
     private ImageGraphResult ExecuteMaterialCore(MaterialHandle handle, SceneCaptureRegion regionKind, ImageGraphFrameContext frame,
-        SkiaGraphSurface region, SkiaGraphSurface fallback, IReadOnlyDictionary<string, SkiaGraphInput> inputs, double opacity,
+        SkiaGraphSurface region, SkiaGraphSurface? fallback, IReadOnlyDictionary<string, SkiaGraphInput> inputs, double opacity,
         ImageSurfaceBudgetFrame? surfaceBudget, MaterialAuthorGraphCache? authorCache, GraphRect? outputBounds, CancellationToken cancellationToken)
     {
         using var performance = PerformanceTelemetry.Measure(PerformancePhase.Material);
         ArgumentNullException.ThrowIfNull(frame); ArgumentNullException.ThrowIfNull(region);
-        ArgumentNullException.ThrowIfNull(fallback); ArgumentNullException.ThrowIfNull(inputs);
+        ArgumentNullException.ThrowIfNull(inputs);
         cancellationToken.ThrowIfCancellationRequested(); var export = GetMaterialDefinition(handle);
         string allowed = regionKind switch
         { SceneCaptureRegion.Fill => "fill", SceneCaptureRegion.Stroke => "stroke", _ => throw new EffectPackageException("PackageMaterialRegionInvalid", "exports." + export.Id, "实际材质绑定须是单一 fill／stroke 区域。") };
@@ -74,21 +80,31 @@ public sealed partial class CompiledPackageGraphExports
         var declarations = graph.ActiveInputs(frame with { Transparent = false });
         var backgrounds = declarations.Where(input => input.BackgroundRequirement != GraphBackgroundRequirement.None).ToArray();
         if (frame.Transparent && backgrounds.Length > 0)
+        {
+            ArgumentNullException.ThrowIfNull(fallback);
             return graph.MaterialFallback(frame, fallback, region,
                 [.. backgrounds.Select(input => new ImageGraphBypassDiagnostic(graph.Plan.Definition.Id, input.Id, "TransparentBackgroundDependency"))],
                 surfaceBudget, cancellationToken, opacity, outputBounds);
+        }
         // 不透明却缺必需背景媒体：与透明输出同路退回包内兜底，不让整帧失败。
         var missingMedia = CompiledImageGraph.MissingRequiredMedia(frame, declarations, inputs);
         if (missingMedia.Length > 0)
+        {
+            ArgumentNullException.ThrowIfNull(fallback);
             return graph.MaterialFallback(frame, fallback, region,
                 [.. missingMedia.Select(input => new ImageGraphBypassDiagnostic(graph.Plan.Definition.Id, input.Id, CompiledImageGraph.BackgroundMediaUnavailable))],
                 surfaceBudget, cancellationToken, opacity, outputBounds);
+        }
         // 所有 TargetColor 端口都读同一包基础外观；不能从调用者旧样式输入产生反馈。
         var resolved = inputs.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         foreach (var input in declarations)
         {
             var source = input.ChoiceParameter is { } choice ? input.Choices[frame.Parameters.GetEnum(choice)] : input.Source;
-            if (source == GraphInputSource.TargetColor) resolved[input.Id] = new(fallback, source);
+            if (source == GraphInputSource.TargetColor)
+            {
+                ArgumentNullException.ThrowIfNull(fallback);
+                resolved[input.Id] = new(fallback, source);
+            }
         }
         ImageGraphResult? result = authorCache?.Take(graph, frame);
         try

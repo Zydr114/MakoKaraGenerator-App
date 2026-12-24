@@ -17,6 +17,14 @@ public sealed partial class SkiaRenderPipeline
         EffectMaterialFallback fallback, bool? sungPass, GraphRect bounds, GraphExecutionBudget budget,
         ImageSurfaceBudgetFrame? surfaceBudget, WipeBandProbe? wipeBand, int strokeIndex = 0)
     {
+        var captured = CaptureSceneMaterialRegionCore(request, target, part, fallback, sungPass, bounds, budget, surfaceBudget, wipeBand, strokeIndex, captureFallbackColor: true);
+        return new(captured.Region, captured.TargetColor!);
+    }
+
+    private MaterialRegionCaptureResult CaptureSceneMaterialRegionCore(RenderRequest request, SceneCaptureTarget target, SceneColorPart part,
+        EffectMaterialFallback fallback, bool? sungPass, GraphRect bounds, GraphExecutionBudget budget,
+        ImageSurfaceBudgetFrame? surfaceBudget, WipeBandProbe? wipeBand, int strokeIndex, bool captureFallbackColor)
+    {
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(fallback);
         ArgumentNullException.ThrowIfNull(budget); ObjectDisposedException.ThrowIf(_disposed, this);
         request.CancellationToken.ThrowIfCancellationRequested(); ValidateRequestOnce(request); ValidateNativeOnce(request.PreparedFrame);
@@ -37,7 +45,7 @@ public sealed partial class SkiaRenderPipeline
         try
         {
             region = Capture(GraphInputSource.TargetRegionCoverage, ShaderSurfaceKind.Coverage, null);
-            var color = Capture(GraphInputSource.TargetColor, ShaderSurfaceKind.Color, fallback);
+            var color = captureFallbackColor ? Capture(GraphInputSource.TargetColor, ShaderSurfaceKind.Color, fallback) : null;
             return new(region, color);
         }
         catch { region?.Dispose(); throw; }
@@ -50,5 +58,30 @@ public sealed partial class SkiaRenderPipeline
                     Range: stroke ? new(strokeIndex, strokeIndex) : null);
                 if (item.Line is { } line) DrawSceneLine(canvas, request, request.Project.Composition, line, paint);
             });
+    }
+
+    private SkiaGraphSurface CaptureSceneMaterialFallbackColor(RenderRequest request, SceneCaptureTarget target, SceneColorPart part,
+        EffectMaterialFallback fallback, bool? sungPass, GraphRect bounds, GraphExecutionBudget budget,
+        ImageSurfaceBudgetFrame surfaceBudget, WipeBandProbe? wipeBand, int strokeIndex)
+    {
+        bool stroke = part is SceneColorPart.BaseStroke or SceneColorPart.RubyStroke;
+        bool ruby = part is SceneColorPart.RubyFill or SceneColorPart.RubyStroke;
+        var recipe = new SceneCaptureRecipe(ruby, stroke, false, false, stroke ? SceneCaptureRegion.Stroke : SceneCaptureRegion.Fill, IncludeGlow: false);
+        var frame = request.PreparedFrame?.HierarchyScene ?? _geometry.GetSceneFrame(request.Project, request.TimeUs, request.LayoutLineId);
+        var item = SelectCaptureItems(frame, target, recipe).Single();
+        return RasterSceneSurface(request, bounds, budget, ShaderSurfaceKind.Color, surfaceBudget, "CaptureMaterialRegion", (canvas, resources, bytes) =>
+        {
+            var paint = new CapturePaint(GraphInputSource.TargetColor, recipe, CaptureTokenId(target),
+                resources, bytes, part, MaterialFallback: fallback, RequestedSungPass: sungPass, MaterialOperation: true, WipeBand: wipeBand,
+                Range: stroke ? new(strokeIndex, strokeIndex) : null);
+            if (item.Line is { } line) DrawSceneLine(canvas, request, request.Project.Composition, line, paint);
+        });
+    }
+
+    private readonly struct MaterialRegionCaptureResult(SkiaGraphSurface region, SkiaGraphSurface? targetColor) : IDisposable
+    {
+        internal SkiaGraphSurface Region { get; } = region;
+        internal SkiaGraphSurface? TargetColor { get; } = targetColor;
+        public void Dispose() { TargetColor?.Dispose(); Region.Dispose(); }
     }
 }

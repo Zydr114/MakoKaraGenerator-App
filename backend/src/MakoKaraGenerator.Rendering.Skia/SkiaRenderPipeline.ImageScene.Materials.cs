@@ -17,9 +17,20 @@ public sealed partial class SkiaRenderPipeline
             output.ScaleXOf(composition), output.ScaleYOf(composition), binding.Material.Parameters, request.TransparentBackground)
             { Uniforms = binding.Material.Uniforms };
         var definition = program.Package.GetMaterialDefinition(binding.Material.Handle);
-        using var captured = CaptureSceneMaterialRegion(request, binding.CaptureTarget, part, definition.Fallback, sung,
-            state.Bounds, state.Budget, state.Resources, wipeBand,
-            regionKind == SceneCaptureRegion.Stroke ? PreparedMaterialSlots.StrokeIndex(binding.Slot) : 0);
+        int strokeIndex = regionKind == SceneCaptureRegion.Stroke ? PreparedMaterialSlots.StrokeIndex(binding.Slot) : 0;
+        var declarations = program.Graph.ActiveInputs(context with { Transparent = false });
+        bool transparentFallback = context.Transparent && declarations.Any(input => input.BackgroundRequirement != GraphBackgroundRequirement.None);
+        // 仅在图声明了 TargetColor 输入或需要走材质回退时才分配并绘制包内兜底色，避免为纯覆盖材质白白分配整框 RGBA16F 表面。
+        bool needsTargetColor = transparentFallback;
+        if (!transparentFallback)
+            foreach (var input in declarations)
+            {
+                var source = input.ChoiceParameter is { } choice ? input.Choices[context.Parameters.GetEnum(choice)] : input.Source;
+                if (source == GraphInputSource.TargetColor) { needsTargetColor = true; break; }
+            }
+        using var captured = CaptureSceneMaterialRegionCore(request, binding.CaptureTarget, part, definition.Fallback, sung,
+            state.Bounds, state.Budget, state.Resources, wipeBand, strokeIndex, captureFallbackColor: needsTargetColor);
+        SkiaGraphSurface? fallbackColor = captured.TargetColor;
         Dictionary<string, SkiaGraphInput> inputs = new(StringComparer.Ordinal);
         List<SkiaGraphSurface> owned = [];
         Dictionary<GraphInputSource, SkiaGraphSurface> backgrounds = [];
@@ -27,12 +38,12 @@ public sealed partial class SkiaRenderPipeline
         try
         {
             // 透明模式由材质执行器整体回退；不要求本已不存在的背景。
-            if (!context.Transparent || !program.Graph.ActiveInputs(context with { Transparent = false })
-                    .Any(input => input.BackgroundRequirement != GraphBackgroundRequirement.None))
+            if (!transparentFallback)
+            {
                 foreach (var input in program.Graph.ActiveInputs(context))
                 {
                     var source = input.ChoiceParameter is { } choice ? input.Choices[context.Parameters.GetEnum(choice)] : input.Source;
-                    if (source == GraphInputSource.TargetColor) inputs.Add(input.Id, new(captured.TargetColor, source));
+                    if (source == GraphInputSource.TargetColor) inputs.Add(input.Id, new(fallbackColor!, source));
                     else if (source == GraphInputSource.TargetRegionCoverage) inputs.Add(input.Id, new(captured.Region, source));
                     else if (SceneCaptureChannels.IsSupported(source))
                     {
@@ -50,6 +61,13 @@ public sealed partial class SkiaRenderPipeline
                     }
                     else if (source == GraphInputSource.ResourceImage && images.TryGetValue(input.Id, out var image)) inputs.Add(input.Id, image);
                 }
+                if (fallbackColor is null && CompiledImageGraph.MissingRequiredMedia(context, declarations, inputs).Length > 0)
+                {
+                    fallbackColor = CaptureSceneMaterialFallbackColor(request, binding.CaptureTarget, part, definition.Fallback, sung,
+                        state.Bounds, state.Budget, state.Resources, wipeBand, strokeIndex);
+                    owned.Add(fallbackColor);
+                }
+            }
             // 标记样式alpha已在共同opacity；元素自身alpha单独烘入颜色／擦除，各一次。
             double opacity = binding.CaptureTarget switch
             {
@@ -67,7 +85,7 @@ public sealed partial class SkiaRenderPipeline
                 && request.PreparedFrame!.HierarchyScene.Lines.FirstOrDefault(line => line.BindingId == synthetic.BindingId.Value)?.LeadIn is { } lead
                 && lead.CueId == cue && index < lead.Units.Length)
                 opacity *= lead.GroupBlinkOpacity * lead.Units[index].UnitOpacity;
-            return program.Package.ExecuteMaterialShared(binding.Material.Handle, regionKind, context, captured.Region, captured.TargetColor,
+            return program.Package.ExecuteMaterialShared(binding.Material.Handle, regionKind, context, captured.Region, fallbackColor,
                 inputs, opacity, state.Resources, state.AuthorGraphs, outputBounds, request.CancellationToken);
         }
         finally

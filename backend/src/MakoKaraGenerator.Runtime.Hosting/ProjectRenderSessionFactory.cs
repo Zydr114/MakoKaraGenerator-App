@@ -21,7 +21,8 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
     string? renderBackend = null, bool enableGpuPreview = false, bool enableGpuPreviewBenchmark = false, RuntimeGpuPreparation? gpuPreparation = null,
     ProjectMediaFeatureBinding? mediaBinding = null, bool graphPixelChecks = true,
     PreviewTransportKind? previewTransport = null,
-    IReadOnlyList<ReadOnlyMemory<byte>>? extraFonts = null)
+    IReadOnlyList<ReadOnlyMemory<byte>>? extraFonts = null,
+    Func<IVideoFrameProvider, IBackgroundFrameSourceResolver>? sharedBackgroundResolverFactory = null)
     : IParallelRenderFrameSessionFactory
 {
     private readonly SkiaRenderBackendOptions? _renderBackendOptions = renderBackend is null ? null : SkiaRenderBackendOptions.Parse(renderBackend);
@@ -62,7 +63,7 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         SkiaSceneGeometry.LayoutCache sourceLayouts = new();
         bool hasEffects = ProjectRuntimeEffectInputs.Fingerprint(snapshot) is not null;
         var sharedVideo = laneCount > 1 && snapshot.Background.HasVideo && backgroundResolverFactory is null
-            ? new SharedVideoFrameProvider(videos) : null;
+            ? new SharedVideoFrameProvider(videos, ownsInner: false) : null;
         var lanes = new RenderLane[laneCount];
         CompiledProjectEffects? compiled = null;
         IEvaluatedFrameSource? source = null;
@@ -112,8 +113,11 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
                     device is not VulkanSkiaRenderDevice { SupportsDmaBufExport: true })
                     throw new GpuPreviewException("GpuPreviewGpuBackendRequired", "Shared DMA-BUF preview requires an explicitly selected Vulkan backend with export support.");
                 ScriptBackendRequirement.RequireSupported(snapshot, device is VulkanSkiaRenderDevice);
-                resolver = backgroundResolverFactory is null ? new BackgroundFrameSourceResolver(sharedVideo ?? videos)
-                    : backgroundResolverFactory() ?? throw new InvalidOperationException("背景解析器工厂不能返回空值。");
+                resolver = sharedBackgroundResolverFactory is not null
+                    ? sharedBackgroundResolverFactory(sharedVideo ?? videos) ?? throw new InvalidOperationException("背景解析器工厂不能返回空值。")
+                    : backgroundResolverFactory is null
+                        ? new BackgroundFrameSourceResolver(sharedVideo ?? videos)
+                        : backgroundResolverFactory() ?? throw new InvalidOperationException("背景解析器工厂不能返回空值。");
                 token.ThrowIfCancellationRequested();
                 var timings = PreviewTimings.Current;
                 timings?.Lap();

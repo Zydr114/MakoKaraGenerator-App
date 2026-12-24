@@ -89,8 +89,9 @@ internal sealed class ProjectRuntimeInput : IDisposable
         bool enableGpuPreview = false, bool enableGpuPreviewBenchmark = false, RuntimeGpuPreparation? gpuPreparation = null,
         bool graphPixelChecks = true, PreviewTransportKind? previewTransport = null)
         => new(Compiler, _videos,
-            _grant is null ? null : () => new GrantedBackgroundResolver(_grant, _videos), layoutReference, editingLineId, editingCueId, renderBackend, enableGpuPreview, enableGpuPreviewBenchmark, gpuPreparation,
-            _media?.Binding, graphPixelChecks, previewTransport);
+            null, layoutReference, editingLineId, editingCueId, renderBackend, enableGpuPreview, enableGpuPreviewBenchmark, gpuPreparation,
+            _media?.Binding, graphPixelChecks, previewTransport,
+            sharedBackgroundResolverFactory: _grant is null ? null : provider => new GrantedBackgroundResolver(_grant, provider));
     /// <summary>
     /// 双输出验证的透明半程：固定输入属于普通输出时，按同一快照另建透明无媒体输入和会话工厂；
     /// 没有媒体输入或已是透明输入时返回 null，沿用原工厂。
@@ -106,8 +107,9 @@ internal sealed class ProjectRuntimeInput : IDisposable
         try
         {
             ProjectRenderSessionFactory factory = new(Compiler, _videos,
-                _grant is null ? null : () => new GrantedBackgroundResolver(_grant, _videos), renderBackend: renderBackend,
-                mediaBinding: media.Binding);
+                null, renderBackend: renderBackend,
+                mediaBinding: media.Binding,
+                sharedBackgroundResolverFactory: _grant is null ? null : provider => new GrantedBackgroundResolver(_grant, provider));
             return new(snapshot, factory, media);
         }
         catch { media.Dispose(); throw; }
@@ -175,7 +177,7 @@ internal sealed class ProjectRuntimeInput : IDisposable
         }
     }
 
-    private sealed class GrantedBackgroundResolver(ProjectRuntimeBackgroundGrant grant, FfmpegVideoFrameProvider videos) : IBackgroundFrameSourceResolver
+    private sealed class GrantedBackgroundResolver(ProjectRuntimeBackgroundGrant grant, IVideoFrameProvider videos) : IBackgroundFrameSourceResolver
     {
         private readonly BackgroundFrameSourceResolver _resolver = new(videos);
         public IBackgroundFrameSource? Resolve(BackgroundSource source) => Resolve(source, CancellationToken.None);

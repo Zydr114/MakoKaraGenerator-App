@@ -11,7 +11,7 @@ internal sealed record RenderLane(SkiaRenderPipeline Renderer, SceneImageEffectR
     IReadOnlyList<CompiledPackageGraphExports> Natives, IReadOnlyList<SkiaGraphSurface> Inputs,
     ImageSurfaceBudgetSession? Budget, IDisposable? FixedImages, ISkiaRenderDevice? Device,
     SceneSvgEffectResources? SvgResources = null, IReadOnlyList<PackageSvgResources>? SvgOwners = null,
-    RuntimeGpuPreparation? DeviceOwner = null);
+    RuntimeGpuPreparation? DeviceOwner = null, IEvaluatedFrameSource? Source = null);
 
 internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyList<RenderLane> lanes, IEvaluatedFrameSource? source,
     IDisposable? sharedVideo, bool enableGpuPreviewBenchmark, bool enablePreviewStream)
@@ -76,6 +76,9 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     public async ValueTask<Task<RenderFrame>> BeginRenderAsync(RenderRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (MaxConcurrency > 1)
+            return await BeginParallelRenderAsync(request, cancellationToken).ConfigureAwait(false);
+
         var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, request.CancellationToken);
         RenderLane? acquired = null;
         PerformanceTelemetry.FrameScope scope = default;
@@ -91,13 +94,14 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             var target = request.ResolveTarget();
             scope = PerformanceTelemetry.BeginFrame(_telemetrySession, lane.Device?.Info.Backend == "vulkan" ? "gpu" : "cpu",
                 Interlocked.Increment(ref _telemetrySequence), target.PixelWidth, target.PixelHeight, capture: request.Inspect);
+            var activeSource = lane.Source ?? source;
             PreparedRenderFrame? prepared;
             using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
-                prepared = source is null ? null : await source.PrepareAsync(request.TimeUs,
+                prepared = activeSource is null ? null : await activeSource.PrepareAsync(request.TimeUs,
                     request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
 
             ImmutableArray<RenderEffectInstanceInfo> effects = [];
-            if (request.Inspect && source is IEvaluatedFrameInspectionSource inspection)
+            if (request.Inspect && activeSource is IEvaluatedFrameInspectionSource inspection)
             {
                 try { effects = inspection.DescribeEffects(); }
                 catch (Exception error) when (error is not OperationCanceledException) { }
@@ -124,11 +128,9 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                     scope.Dispose();
                     linked.Dispose();
                     _lanes.Writer.TryWrite(lane);
-                    if (MaxConcurrency == 1) _prepareGate.Release();
+                    _prepareGate.Release();
                 }
             });
-            // Single-lane preview and measurement share the gate through the end of drawing.
-            if (MaxConcurrency > 1) _prepareGate.Release();
             return draw;
         }
         catch (Exception error)
@@ -138,6 +140,81 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             linked.Dispose();
             if (acquired is not null) _lanes.Writer.TryWrite(acquired);
             if (gateHeld) _prepareGate.Release();
+            throw;
+        }
+    }
+
+    private async ValueTask<Task<RenderFrame>> BeginParallelRenderAsync(RenderRequest request, CancellationToken cancellationToken)
+    {
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, request.CancellationToken);
+        RenderLane? acquired = null;
+        try
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+            if (!ReferenceEquals(request.Project, snapshot))
+                throw new PreparedFrameException("RenderSessionInputsMismatch", "像素会话不属于当前快照。");
+            try
+            {
+                acquired = await _lanes.Reader.ReadAsync(linked.Token).ConfigureAwait(false);
+            }
+            catch (ChannelClosedException)
+            {
+                throw new ObjectDisposedException(nameof(ProjectRenderSession));
+            }
+            if (Volatile.Read(ref _disposed))
+            {
+                _lanes.Writer.TryWrite(acquired);
+                acquired = null;
+                throw new ObjectDisposedException(nameof(ProjectRenderSession));
+            }
+
+            var lane = acquired;
+            var target = request.ResolveTarget();
+            var activeSource = lane.Source ?? source;
+            // 多 lane 导出中每个 lane 拥有独立 FrameEffectHost，PrepareAsync 与 Render 在各自工作线程并行执行。
+            return Task.Run(async () =>
+            {
+                var scope = PerformanceTelemetry.BeginFrame(_telemetrySession, lane.Device?.Info.Backend == "vulkan" ? "gpu" : "cpu",
+                    Interlocked.Increment(ref _telemetrySequence), target.PixelWidth, target.PixelHeight, capture: request.Inspect);
+                try
+                {
+                    linked.Token.ThrowIfCancellationRequested();
+                    PreparedRenderFrame? prepared;
+                    using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
+                        prepared = activeSource is null ? null : await activeSource.PrepareAsync(request.TimeUs,
+                            request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
+
+                    ImmutableArray<RenderEffectInstanceInfo> effects = [];
+                    if (request.Inspect && activeSource is IEvaluatedFrameInspectionSource inspection)
+                    {
+                        try { effects = inspection.DescribeEffects(); }
+                        catch (Exception error) when (error is not OperationCanceledException) { }
+                    }
+
+                    linked.Token.ThrowIfCancellationRequested();
+                    var frame = lane.Renderer.Render(request with { PreparedFrame = prepared, CancellationToken = linked.Token });
+                    scope.SetOutcome("ok");
+                    if (request.Inspect)
+                    {
+                        try { frame.AttachInspection(RenderFrameInspection.Build(snapshot, prepared, effects, scope.Capture(), sessionOpenMs: null)); }
+                        catch (Exception error) when (error is not OperationCanceledException) { }
+                        catch { frame.Dispose(); throw; }
+                    }
+                    return frame;
+                }
+                catch (OperationCanceledException) { scope.SetOutcome("cancelled"); throw; }
+                finally
+                {
+                    scope.Dispose();
+                    linked.Dispose();
+                    _lanes.Writer.TryWrite(lane);
+                }
+            });
+        }
+        catch
+        {
+            linked.Dispose();
+            if (acquired is not null) _lanes.Writer.TryWrite(acquired);
             throw;
         }
     }
@@ -249,7 +326,8 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         await _prepareGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_disposed) return; _disposed = true;
+            if (_disposed) return;
+            Volatile.Write(ref _disposed, true);
             for (int i = 0; i < MaxConcurrency; i++)
                 await _lanes.Reader.ReadAsync().ConfigureAwait(false);
             _lanes.Writer.Complete();
@@ -266,6 +344,8 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         catch (Exception error) { failures.Add(error); }
         foreach (var lane in lanes)
         {
+            try { if (lane.Source is not null) await lane.Source.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception error) { failures.Add(error); }
             ReleaseLane(failures, lane.Renderer, lane.Resources, lane.FixedImages, lane.Inputs, lane.Natives,
                 lane.Budget, lane.Device, lane.SvgResources, lane.SvgOwners, previewPorts, lane.DeviceOwner);
             previewPorts = null;

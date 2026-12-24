@@ -142,12 +142,37 @@ public sealed partial class SkiaSceneGeometry : ILineGeometryProvider, IDisposab
             }
         }
 
+        private sealed class BoundedRubyStore(int maxEntries)
+        {
+            private readonly Dictionary<(LyricLine, LyricStyle), LineLayout> _entries = [];
+            private readonly Queue<(LyricLine, LyricStyle)> _order = new();
+
+            internal bool TryGetValue((LyricLine, LyricStyle) key, out LineLayout value)
+                => _entries.TryGetValue(key, out value!);
+
+            internal void Set((LyricLine, LyricStyle) key, LineLayout value)
+            {
+                if (_entries.ContainsKey(key)) return;
+                while (_entries.Count >= maxEntries && _order.TryDequeue(out var oldest))
+                    _entries.Remove(oldest);
+                _entries.Add(key, value);
+                _order.Enqueue(key);
+            }
+
+            internal void Clear()
+            {
+                _entries.Clear();
+                _order.Clear();
+            }
+        }
+
+        private const int DefaultMaxRubyEntries = 1024;
         private readonly int _maxEntries;
         private readonly BoundedStore _shared;
         private readonly ConditionalWeakTable<SkiaTextLayoutEngine, BoundedStore> _engineEntries = new();
         private readonly object _rubyGate = new();
-        private readonly Dictionary<(LyricLine, LyricStyle), LineLayout> _ruby = [];
-        private readonly ConditionalWeakTable<SkiaTextLayoutEngine, Dictionary<(LyricLine, LyricStyle), LineLayout>> _engineRuby = new();
+        private readonly BoundedRubyStore _ruby = new(DefaultMaxRubyEntries);
+        private readonly ConditionalWeakTable<SkiaTextLayoutEngine, BoundedRubyStore> _engineRuby = new();
 
         internal LayoutCache(int maxEntries = DefaultMaxEntries)
         {
@@ -170,15 +195,14 @@ public sealed partial class SkiaSceneGeometry : ILineGeometryProvider, IDisposab
             {
                 var key = (line, style);
                 if (_ruby.TryGetValue(key, out var result)) return result;
-                var local = _engineRuby.GetOrCreateValue(engine);
+                var local = _engineRuby.GetValue(engine, static _ => new BoundedRubyStore(DefaultMaxRubyEntries));
                 if (local.TryGetValue(key, out result)) return result;
                 result = build(); RubyBuildCount++;
                 // 动态回退字体的字形身份属于原引擎；只有全部布局可共享时才跨管线复用解算。
                 bool share = engine.CanShareLayout(result.Shaped, LayoutOptionsFor(style))
                     && result.Ruby.All(ruby => engine.CanShareLayout(ruby.Shaped, ruby.Options));
                 var entries = share ? _ruby : local;
-                if (entries.Count >= 256) entries.Clear();
-                entries.Add(key, result);
+                entries.Set(key, result);
                 return result;
             }
         }

@@ -6,6 +6,7 @@ using MakoKaraGenerator.Rendering.Abstractions;
 using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Scripting.Compilation;
+using MakoKaraGenerator.Scripting.Projection;
 
 namespace MakoKaraGenerator.Runtime.Hosting;
 
@@ -79,13 +80,36 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
 
             if (compiled is not null)
             {
-                object geometryGate = laneCount == 1 ? lanes[0].Device!.SynchronizationRoot : new object();
-                SkiaSceneGeometry Geometry() => new(LayoutEngine(), fonts.Length != 0, sourceLayouts, geometryGate);
-                var frameFactory = layoutReference || editingLineId is not null
-                    ? compiled.CreateFactory(() => new MeasurementGeometryProvider(Geometry(), layoutReference, editingLineId, editingCueId),
-                        mediaBinding, sourceGeometryFactory: Geometry)
-                    : compiled.CreateFactory(Geometry, mediaBinding);
-                source = await frameFactory.CreateAsync(snapshot, token).ConfigureAwait(false);
+                using var sharedProjection = laneCount > 1
+                    ? new PreviewProjectionCache().Bind(snapshot, ProjectRuntimeEffectInputs.Fingerprint(snapshot) ?? "multi-lane")
+                    : null;
+                Func<IEvaluatedFrameSourceFactory> CreateFrameFactory = () =>
+                {
+                    object geometryGate = laneCount == 1 ? lanes[0].Device!.SynchronizationRoot : new object();
+                    SkiaSceneGeometry Geometry() => new(LayoutEngine(), fonts.Length != 0, sourceLayouts, geometryGate);
+                    return layoutReference || editingLineId is not null
+                        ? compiled.CreateFactory(() => new MeasurementGeometryProvider(Geometry(), layoutReference, editingLineId, editingCueId),
+                            mediaBinding, sourceGeometryFactory: Geometry)
+                        : compiled.CreateFactory(Geometry, mediaBinding);
+                };
+                if (laneCount == 1)
+                {
+                    source = await CreateFrameFactory().CreateAsync(snapshot, token).ConfigureAwait(false);
+                }
+                else
+                {
+                    var factory = CreateFrameFactory();
+                    // 先构建 lane 0 以预热共享的 TimelineProjection 与 SharedSourceBase，再复用给其余并发 lane。
+                    lanes[0] = lanes[0] with { Source = await factory.CreateAsync(snapshot, token).ConfigureAwait(false) };
+                    for (int laneIndex = 1; laneIndex < laneCount; laneIndex++)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        lanes[laneIndex] = lanes[laneIndex] with
+                        {
+                            Source = await factory.CreateAsync(snapshot, token).ConfigureAwait(false),
+                        };
+                    }
+                }
             }
             token.ThrowIfCancellationRequested();
             return new ProjectRenderSession(snapshot, lanes, source, sharedVideo, enableGpuPreviewBenchmark, enableGpuPreview);
@@ -130,7 +154,7 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
                 if (timings != null) timings.Compile = timings.Lap();
                 if (compiled is not null) LoadResources(compiled, device);
                 renderer = new SkiaRenderPipeline(LayoutEngine(), resolver, budget, resources, ownsLayoutEngine: fonts.Length != 0,
-                    device, ownsDevice: false, laneCount == 1 ? sourceLayouts : new SkiaSceneGeometry.LayoutCache(), svgResources, graphPixelChecks,
+                    device, ownsDevice: false, sourceLayouts, svgResources, graphPixelChecks,
                     ownsBackgroundResolver: true);
                 if (timings != null) timings.Resources = timings.Lap();
                 token.ThrowIfCancellationRequested();

@@ -104,7 +104,8 @@ public sealed class VideoExporter
         int desiredParallelism = options.MaxRenderParallelism;
         if (desiredParallelism == 0)
         {
-            int autoMax = Math.Clamp(Environment.ProcessorCount / 3, 2, 6);
+            // 放开 CPU 多核上限（最多 16 核），Vulkan 在会话工厂内改为单 VkDevice + 多核并行 Prepare 窗口。
+            int autoMax = Math.Clamp(Environment.ProcessorCount - 2, 2, 16);
             desiredParallelism = Math.Min(autoMax, Math.Max(2, totalFrames / 24));
         }
         var renderSession = totalFrames >= 4 && desiredParallelism != 1 && _sessionFactory is IParallelRenderFrameSessionFactory parallelFactory

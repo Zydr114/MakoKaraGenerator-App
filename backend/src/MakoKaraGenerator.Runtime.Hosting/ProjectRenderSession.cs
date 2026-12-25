@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Text;
 using System.Threading.Channels;
 using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Media;
@@ -24,7 +26,9 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     CompiledProjectEffects? compiledEffects = null,
     ReadOnlyMemory<byte>[]? fonts = null,
     string? backgroundGrantKey = null,
-    bool graphPixelChecks = true)
+    bool graphPixelChecks = true,
+    IReadOnlyList<IEvaluatedFrameSource>? prepareSources = null,
+    int? maxConcurrencyOverride = null)
     : IPreviewRenderSession, ISceneMeasurementSession, IConcurrentRenderFrameSession, IRenderSessionDiagnostics
 {
     internal ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderPipeline renderer, IEvaluatedFrameSource? source,
@@ -35,7 +39,12 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     private ProjectSnapshot _snapshot = snapshot;
     private IEvaluatedFrameSource? _source = source;
     private readonly Channel<RenderLane> _lanes = CreateLanePool(lanes);
+    private readonly Channel<IEvaluatedFrameSource>? _prepareSources = prepareSources is { Count: > 0 } ? CreatePrepareSourcePool(prepareSources) : null;
+    private readonly IReadOnlyList<IEvaluatedFrameSource>? _ownedPrepareSources = prepareSources;
+    private readonly int _maxConcurrency = Math.Max(lanes.Count, maxConcurrencyOverride ?? (prepareSources?.Count ?? 1));
     private readonly SemaphoreSlim _prepareGate = new(1, 1);
+    private readonly object _staticFrameGate = new();
+    private StaticFrameCacheEntry? _lastStaticFrame;
     private readonly string _telemetrySession = Guid.NewGuid().ToString("N");
     private PreviewPortSessionManager? _previewPorts = borrowedPreviewPorts
         ?? (enablePreviewStream && lanes[0].Device is { } previewDevice ? new PreviewPortSessionManager(previewDevice) : null);
@@ -53,13 +62,31 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         return pool;
     }
 
+    private static Channel<IEvaluatedFrameSource> CreatePrepareSourcePool(IReadOnlyList<IEvaluatedFrameSource> sources)
+    {
+        var pool = Channel.CreateBounded<IEvaluatedFrameSource>(sources.Count);
+        foreach (var item in sources) pool.Writer.TryWrite(item);
+        return pool;
+    }
+
+    private sealed record StaticFrameCacheEntry(
+        string Key,
+        int Width,
+        int Height,
+        PixelFormat Format,
+        byte[] Pixels,
+        int PixelLength,
+        ImmutableArray<RenderMaterialDiagnostic> MaterialDiagnostics,
+        ImmutableArray<RenderImageEffectDiagnostic> ImageEffectDiagnostics,
+        RuntimeDiagnosticSnapshot DiagnosticSnapshot);
+
     /// <inheritdoc/>
     public string? RenderDeviceName => lanes[0].Device?.Info.Device;
 
     /// <inheritdoc/>
     public int RenderLaneCount => lanes.Count;
 
-    public int MaxConcurrency => lanes.Count;
+    public int MaxConcurrency => _maxConcurrency;
     private long _telemetrySequence;
     private bool _disposed;
 
@@ -215,13 +242,38 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 throw new PreparedFrameException("RenderSessionInputsMismatch", "像素会话不属于当前快照。");
             var lane = acquired = await _lanes.Reader.ReadAsync(linked.Token).ConfigureAwait(false);
             var target = request.ResolveTarget();
+            ProjectSnapshot currentSnapshot = Volatile.Read(ref _snapshot);
             scope = PerformanceTelemetry.BeginFrame(_telemetrySession, lane.Device?.Info.Backend == "vulkan" ? "gpu" : "cpu",
                 Interlocked.Increment(ref _telemetrySequence), target.PixelWidth, target.PixelHeight, capture: request.Inspect);
+
+            // 无动态脚本/视频背景时的确定性静态帧跳过（0 像素误差）。
+            string? staticKey = TryComputeStaticFrameKey(currentSnapshot, request, target, out bool emptyScene);
+            if (staticKey is not null && TryCloneCachedStaticFrame(staticKey, target, request.TimeUs) is { } cachedHit)
+            {
+                scope.SetOutcome("ok");
+                scope.Dispose();
+                linked.Dispose();
+                _lanes.Writer.TryWrite(lane);
+                _prepareGate.Release();
+                return Task.FromResult(cachedHit);
+            }
+
             var activeSource = lane.Source ?? _source;
             PreparedRenderFrame? prepared;
             using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
                 prepared = activeSource is null ? null : await activeSource.PrepareAsync(request.TimeUs,
                     request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
+
+            // 透明导出空白帧快路径：无歌词/前奏/效果输出时直接返回全零像素，0 GPU 提交、0 ReadPixels。
+            if (TryCreateEmptyTransparentFrame(currentSnapshot, request, target, prepared, emptyScene) is { } emptyFrame)
+            {
+                scope.SetOutcome("ok");
+                scope.Dispose();
+                linked.Dispose();
+                _lanes.Writer.TryWrite(lane);
+                _prepareGate.Release();
+                return Task.FromResult(emptyFrame);
+            }
 
             ImmutableArray<RenderEffectInstanceInfo> effects = [];
             if (request.Inspect && activeSource is IEvaluatedFrameInspectionSource inspection)
@@ -229,7 +281,6 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 try { effects = inspection.DescribeEffects(); }
                 catch (Exception error) when (error is not OperationCanceledException) { }
             }
-            ProjectSnapshot currentSnapshot = Volatile.Read(ref _snapshot);
             // The draw owns the lane and linked token even if cancellation arrives before it starts.
             var draw = Task.Run(() =>
             {
@@ -237,6 +288,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 {
                     linked.Token.ThrowIfCancellationRequested();
                     var frame = lane.Renderer.Render(request with { PreparedFrame = prepared, CancellationToken = linked.Token });
+                    if (staticKey is not null) StoreStaticFrameCache(staticKey, frame);
                     scope.SetOutcome("ok");
                     if (request.Inspect)
                     {
@@ -270,12 +322,16 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
 
     private async ValueTask<Task<RenderFrame>> BeginParallelRenderAsync(RenderRequest request, CancellationToken cancellationToken)
     {
+        if (lanes.Count == 1)
+            return await BeginSingleDevicePipelineRenderAsync(request, cancellationToken).ConfigureAwait(false);
+
         var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, request.CancellationToken);
         RenderLane? acquired = null;
         try
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
-            if (!ReferenceEquals(request.Project, Volatile.Read(ref _snapshot)))
+            ProjectSnapshot currentSnapshot = Volatile.Read(ref _snapshot);
+            if (!ReferenceEquals(request.Project, currentSnapshot))
                 throw new PreparedFrameException("RenderSessionInputsMismatch", "像素会话不属于当前快照。");
             try
             {
@@ -295,7 +351,6 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             var lane = acquired;
             var target = request.ResolveTarget();
             var activeSource = lane.Source ?? _source;
-            ProjectSnapshot currentSnapshot = Volatile.Read(ref _snapshot);
             // 多 lane 导出中每个 lane 拥有独立 FrameEffectHost，PrepareAsync 与 Render 在各自工作线程并行执行。
             return Task.Run(async () =>
             {
@@ -304,10 +359,23 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 try
                 {
                     linked.Token.ThrowIfCancellationRequested();
+                    string? staticKey = TryComputeStaticFrameKey(currentSnapshot, request, target, out bool emptyScene);
+                    if (staticKey is not null && TryCloneCachedStaticFrame(staticKey, target, request.TimeUs) is { } cachedHit)
+                    {
+                        scope.SetOutcome("ok");
+                        return cachedHit;
+                    }
+
                     PreparedRenderFrame? prepared;
                     using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
                         prepared = activeSource is null ? null : await activeSource.PrepareAsync(request.TimeUs,
                             request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
+
+                    if (TryCreateEmptyTransparentFrame(currentSnapshot, request, target, prepared, emptyScene) is { } emptyFrame)
+                    {
+                        scope.SetOutcome("ok");
+                        return emptyFrame;
+                    }
 
                     ImmutableArray<RenderEffectInstanceInfo> effects = [];
                     if (request.Inspect && activeSource is IEvaluatedFrameInspectionSource inspection)
@@ -318,6 +386,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
 
                     linked.Token.ThrowIfCancellationRequested();
                     var frame = lane.Renderer.Render(request with { PreparedFrame = prepared, CancellationToken = linked.Token });
+                    if (staticKey is not null) StoreStaticFrameCache(staticKey, frame);
                     scope.SetOutcome("ok");
                     if (request.Inspect)
                     {
@@ -334,7 +403,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                     linked.Dispose();
                     _lanes.Writer.TryWrite(lane);
                 }
-            });
+            }, CancellationToken.None);
         }
         catch
         {
@@ -342,6 +411,284 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             if (acquired is not null) _lanes.Writer.TryWrite(acquired);
             throw;
         }
+    }
+
+    /// <summary>单共享 VkDevice + 多核并行 CPU PrepareAsync 流水线：准备阶段多核并发，GPU 渲染单设备零争抢。</summary>
+    private async ValueTask<Task<RenderFrame>> BeginSingleDevicePipelineRenderAsync(RenderRequest request, CancellationToken cancellationToken)
+    {
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, request.CancellationToken);
+        IEvaluatedFrameSource? acquiredPrepSource = null;
+        try
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+            ProjectSnapshot currentSnapshot = Volatile.Read(ref _snapshot);
+            if (!ReferenceEquals(request.Project, currentSnapshot))
+                throw new PreparedFrameException("RenderSessionInputsMismatch", "像素会话不属于当前快照。");
+
+            if (_prepareSources is not null)
+            {
+                try
+                {
+                    acquiredPrepSource = await _prepareSources.Reader.ReadAsync(linked.Token).ConfigureAwait(false);
+                }
+                catch (ChannelClosedException)
+                {
+                    throw new ObjectDisposedException(nameof(ProjectRenderSession));
+                }
+                if (Volatile.Read(ref _disposed))
+                {
+                    _prepareSources.Writer.TryWrite(acquiredPrepSource);
+                    acquiredPrepSource = null;
+                    throw new ObjectDisposedException(nameof(ProjectRenderSession));
+                }
+            }
+
+            var target = request.ResolveTarget();
+            var prepSource = acquiredPrepSource ?? _source;
+            return Task.Run(async () =>
+            {
+                var scope = PerformanceTelemetry.BeginFrame(_telemetrySession, lanes[0].Device?.Info.Backend == "vulkan" ? "gpu" : "cpu",
+                    Interlocked.Increment(ref _telemetrySequence), target.PixelWidth, target.PixelHeight, capture: request.Inspect);
+                RenderLane? acquiredLane = null;
+                try
+                {
+                    linked.Token.ThrowIfCancellationRequested();
+                    string? staticKey = TryComputeStaticFrameKey(currentSnapshot, request, target, out bool emptyScene);
+                    if (staticKey is not null && TryCloneCachedStaticFrame(staticKey, target, request.TimeUs) is { } cachedHit)
+                    {
+                        scope.SetOutcome("ok");
+                        return cachedHit;
+                    }
+
+                    PreparedRenderFrame? prepared = null;
+                    ImmutableArray<RenderEffectInstanceInfo> effects = [];
+                    try
+                    {
+                        using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
+                            prepared = prepSource is null ? null : await prepSource.PrepareAsync(request.TimeUs,
+                                request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
+
+                        if (request.Inspect && prepSource is IEvaluatedFrameInspectionSource inspection)
+                        {
+                            try { effects = inspection.DescribeEffects(); }
+                            catch (Exception error) when (error is not OperationCanceledException) { }
+                        }
+                    }
+                    finally
+                    {
+                        if (acquiredPrepSource is not null && _prepareSources is not null)
+                        {
+                            _prepareSources.Writer.TryWrite(acquiredPrepSource);
+                            acquiredPrepSource = null;
+                        }
+                    }
+
+                    if (TryCreateEmptyTransparentFrame(currentSnapshot, request, target, prepared, emptyScene) is { } emptyFrame)
+                    {
+                        scope.SetOutcome("ok");
+                        return emptyFrame;
+                    }
+
+                    linked.Token.ThrowIfCancellationRequested();
+                    try
+                    {
+                        acquiredLane = await _lanes.Reader.ReadAsync(linked.Token).ConfigureAwait(false);
+                    }
+                    catch (ChannelClosedException)
+                    {
+                        throw new ObjectDisposedException(nameof(ProjectRenderSession));
+                    }
+                    ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+
+                    // 在拿到单 GPU 锁前再次检查静态帧缓存（可能刚好被前一个并发帧算完）。
+                    if (staticKey is not null && TryCloneCachedStaticFrame(staticKey, target, request.TimeUs) is { } lateHit)
+                    {
+                        scope.SetOutcome("ok");
+                        return lateHit;
+                    }
+
+                    var frame = acquiredLane.Renderer.Render(request with { PreparedFrame = prepared, CancellationToken = linked.Token });
+                    if (staticKey is not null) StoreStaticFrameCache(staticKey, frame);
+                    scope.SetOutcome("ok");
+                    if (request.Inspect)
+                    {
+                        try { frame.AttachInspection(RenderFrameInspection.Build(currentSnapshot, prepared, effects, scope.Capture(), sessionOpenMs: null)); }
+                        catch (Exception error) when (error is not OperationCanceledException) { }
+                        catch { frame.Dispose(); throw; }
+                    }
+                    return frame;
+                }
+                catch (OperationCanceledException) { scope.SetOutcome("cancelled"); throw; }
+                finally
+                {
+                    if (acquiredPrepSource is not null && _prepareSources is not null)
+                        _prepareSources.Writer.TryWrite(acquiredPrepSource);
+                    if (acquiredLane is not null)
+                        _lanes.Writer.TryWrite(acquiredLane);
+                    scope.Dispose();
+                    linked.Dispose();
+                }
+            }, CancellationToken.None);
+        }
+        catch
+        {
+            linked.Dispose();
+            if (acquiredPrepSource is not null && _prepareSources is not null)
+                _prepareSources.Writer.TryWrite(acquiredPrepSource);
+            throw;
+        }
+    }
+
+    private static string? TryComputeStaticFrameKey(ProjectSnapshot snapshot, RenderRequest request, RenderTarget target, out bool emptyScene)
+    {
+        emptyScene = false;
+        if (request.Inspect || request.LayoutLineId is not null)
+            return null;
+
+        bool canDeduplicate = snapshot.EffectInputsFingerprint is null
+            && (request.TransparentBackground || !snapshot.Background.HasVideo);
+        if (!canDeduplicate && !request.TransparentBackground)
+            return null;
+
+        SceneFrame sampled = LyricSceneSampler.SampleFrame(snapshot, request.TimeUs, request.CancellationToken);
+        emptyScene = sampled.Lines.IsEmpty && sampled.LeadIns.IsEmpty && sampled.TextMarks.IsEmpty;
+        if (!canDeduplicate)
+            return null;
+
+        var sb = new StringBuilder(256);
+        sb.Append(request.TransparentBackground ? 'T' : 'O')
+            .Append('|').Append(target.PixelWidth).Append('x').Append(target.PixelHeight)
+            .Append('|').Append((int)request.Quality)
+            .Append('|').Append(sampled.Lines.Length).Append('|').Append(sampled.LeadIns.Length).Append('|').Append(sampled.TextMarks.Length);
+        foreach (var line in sampled.Lines)
+        {
+            // 若当前时刻处于行内任一 token / 行起止边界的 0.5 秒羽化过渡窗口内，保守退出静态去重以保证扫字羽化逐像素 0 误差。
+            if (line.Frame.Line is { } lyricLine)
+            {
+                const long featherGuardUs = 500_000;
+                if (lyricLine.Time is { } lt
+                    && (Math.Abs(request.TimeUs - lt.StartUs) <= featherGuardUs
+                        || Math.Abs(request.TimeUs - lt.EndUs) <= featherGuardUs))
+                    return null;
+                foreach (var srcTok in lyricLine.Tokens)
+                {
+                    if (srcTok.Time is { } tt
+                        && (Math.Abs(request.TimeUs - tt.StartUs) <= featherGuardUs
+                            || Math.Abs(request.TimeUs - tt.EndUs) <= featherGuardUs))
+                        return null;
+                }
+            }
+            sb.Append(";L:").Append(line.ElementId).Append('|').Append(line.ParentId).Append('|').Append(line.SlotId ?? "")
+                .Append('|').Append(line.DisplayClipId ?? "").Append('|').Append(line.BindingId ?? "")
+                .Append('|').Append((int)line.DisplayPhase).Append('|').Append(line.CueId ?? "")
+                .Append('|').Append(BitConverter.DoubleToInt64Bits(line.Frame.LineProgress));
+            foreach (var tok in line.Frame.Tokens)
+            {
+                sb.Append(',').Append(tok.Index)
+                    .Append(':').Append(BitConverter.DoubleToInt64Bits(tok.Progress))
+                    .Append(':').Append((int)tok.Source)
+                    .Append(':').Append(tok.IsCurrent ? '1' : '0');
+            }
+            if (!line.Frame.RubySegments.IsEmpty)
+            {
+                sb.Append("#R:");
+                foreach (var ruby in line.Frame.RubySegments)
+                    sb.Append(ruby.RubyId).Append('/').Append(ruby.SegmentIndex)
+                        .Append(':').Append(BitConverter.DoubleToInt64Bits(ruby.Progress))
+                        .Append(':').Append((int)ruby.Source)
+                        .Append(':').Append(ruby.IsCurrent ? '1' : '0').Append(',');
+            }
+            if (line.LeadIn is { } li)
+            {
+                sb.Append("#LI:").Append(li.CueId)
+                    .Append(':').Append(BitConverter.DoubleToInt64Bits(li.NormalizedProgress))
+                    .Append(':').Append(BitConverter.DoubleToInt64Bits(li.GroupBlinkOpacity));
+                foreach (var unit in li.Units)
+                    sb.Append('|').Append(unit.Index)
+                        .Append(':').Append(unit.IsElapsed ? '1' : '0')
+                        .Append(':').Append(BitConverter.DoubleToInt64Bits(unit.WipeProgress))
+                        .Append(':').Append(BitConverter.DoubleToInt64Bits(unit.UnitOpacity))
+                        .Append(':').Append(BitConverter.DoubleToInt64Bits(unit.OffsetXPx));
+            }
+        }
+        foreach (var leadIn in sampled.LeadIns)
+        {
+            sb.Append(";SLI:").Append(leadIn.CueId).Append('|').Append(leadIn.ContainerId)
+                .Append('|').Append(leadIn.ElapsedMarks)
+                .Append('|').Append(BitConverter.DoubleToInt64Bits(leadIn.NormalizedProgress))
+                .Append('|').Append(BitConverter.DoubleToInt64Bits(leadIn.BlinkOpacity));
+        }
+        foreach (var mark in sampled.TextMarks)
+        {
+            sb.Append(";TM:").Append(mark.NodeId).Append('|').Append(mark.CueId)
+                .Append('|').Append(mark.MarkIndex).Append('|').Append(mark.IsElapsed ? '1' : '0')
+                .Append('|').Append(mark.Text);
+        }
+        return sb.ToString();
+    }
+
+    private RenderFrame? TryCloneCachedStaticFrame(string key, RenderTarget target, long timeUs)
+    {
+        StaticFrameCacheEntry? entry;
+        lock (_staticFrameGate)
+        {
+            entry = _lastStaticFrame;
+            if (entry is null || !string.Equals(entry.Key, key, StringComparison.Ordinal)
+                || entry.Width != target.PixelWidth || entry.Height != target.PixelHeight)
+                return null;
+        }
+
+        byte[] rented = ArrayPool<byte>.Shared.Rent(entry.PixelLength);
+        Buffer.BlockCopy(entry.Pixels, 0, rented, 0, entry.PixelLength);
+        return new RenderFrame(rented, target, entry.Format, timeUs, pooledBuffer: true)
+        {
+            MaterialDiagnostics = entry.MaterialDiagnostics,
+            ImageEffectDiagnostics = entry.ImageEffectDiagnostics,
+            DiagnosticSnapshot = entry.DiagnosticSnapshot,
+        };
+    }
+
+    private void StoreStaticFrameCache(string key, RenderFrame frame)
+    {
+        var pixels = frame.PixelMemory.Span;
+        lock (_staticFrameGate)
+        {
+            if (_lastStaticFrame is { } existing && string.Equals(existing.Key, key, StringComparison.Ordinal))
+                return;
+            byte[] copy = _lastStaticFrame is { Pixels.Length: var existingLen } && existingLen == pixels.Length
+                ? _lastStaticFrame.Pixels
+                : new byte[pixels.Length];
+            pixels.CopyTo(copy);
+            _lastStaticFrame = new StaticFrameCacheEntry(
+                key,
+                frame.Width,
+                frame.Height,
+                frame.Format,
+                copy,
+                pixels.Length,
+                frame.MaterialDiagnostics,
+                frame.ImageEffectDiagnostics,
+                frame.DiagnosticSnapshot);
+        }
+    }
+
+    private static RenderFrame? TryCreateEmptyTransparentFrame(ProjectSnapshot snapshot, RenderRequest request, RenderTarget target,
+        PreparedRenderFrame? prepared, bool emptyScene)
+    {
+        if (!request.TransparentBackground || request.Inspect || request.LayoutLineId is not null || !emptyScene)
+            return null;
+        if (prepared is not null)
+        {
+            if (!prepared.OverlayBatches.IsEmpty || !prepared.DotBatches.IsEmpty
+                || !prepared.ImageEffects.IsEmpty || !prepared.Materials.IsEmpty
+                || !prepared.BaseMaterials.IsEmpty || !prepared.V2Particles.IsEmpty
+                || prepared.DiagnosticSnapshot.Count > 0)
+                return null;
+        }
+        int required = checked(target.PixelWidth * 4 * target.PixelHeight);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(required);
+        Array.Clear(buffer, 0, required);
+        return new RenderFrame(buffer, target, PixelFormat.Bgra8888Premultiplied, request.TimeUs, pooledBuffer: true);
     }
 
     public ValueTask<PreviewRenderFrame> RenderPreviewAsync(RenderRequest request, CancellationToken cancellationToken = default)
@@ -455,9 +802,20 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         {
             if (_disposed) return;
             Volatile.Write(ref _disposed, true);
-            for (int i = 0; i < MaxConcurrency; i++)
+            lock (_staticFrameGate) _lastStaticFrame = null;
+            for (int i = 0; i < lanes.Count; i++)
                 await _lanes.Reader.ReadAsync().ConfigureAwait(false);
             _lanes.Writer.Complete();
+            if (_prepareSources is not null && _ownedPrepareSources is not null)
+            {
+                for (int i = 0; i < _ownedPrepareSources.Count; i++)
+                    await _prepareSources.Reader.ReadAsync().ConfigureAwait(false);
+                _prepareSources.Writer.Complete();
+                foreach (var ps in _ownedPrepareSources)
+                {
+                    try { await ps.DisposeAsync().ConfigureAwait(false); } catch { }
+                }
+            }
             await ReleaseLanesAsync(_source, lanes, sharedVideo, _previewPorts, releaseDevice: !_transferredPreviewOwnership).ConfigureAwait(false);
         }
         finally { _prepareGate.Release(); }

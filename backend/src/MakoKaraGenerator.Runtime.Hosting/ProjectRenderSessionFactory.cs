@@ -117,7 +117,10 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         token.ThrowIfCancellationRequested();
         var backend = _renderBackendOptions ?? SkiaRenderBackendOptions.FromEnvironment();
         bool vulkan = backend.Backend == SkiaRenderBackend.Vulkan;
-        int laneCount = enableGpuPreview ? 1 : Math.Clamp(maxConcurrency, 1, vulkan ? 6 : 8);
+        // Vulkan 导出改用单共享 VkDevice + 多核并行 PrepareAsync 窗口（消除 N× VkDevice 显存复制与驱动队列争抢）；
+        // CPU 导出放开核心上限至 16 路并发，充分吃满多核光栅化。
+        int laneCount = enableGpuPreview || vulkan ? 1 : Math.Clamp(maxConcurrency, 1, 16);
+        int prepareConcurrency = enableGpuPreview ? 1 : Math.Clamp(maxConcurrency, 1, vulkan ? 8 : laneCount);
         if (gpuPreparation is not null && (!enableGpuPreview || !vulkan))
             throw new InvalidOperationException("GPU 预热只能转移给显式 Vulkan shared preview 会话。");
         PreviewTransportKind? transport = enableGpuPreview
@@ -133,11 +136,12 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         SkiaTextLayoutEngine? LayoutEngine() => fonts.Length == 0 ? null : new SkiaTextLayoutEngine(fonts);
         SkiaSceneGeometry.LayoutCache sourceLayouts = borrowedLayouts ?? new();
         bool hasEffects = ProjectRuntimeEffectInputs.Fingerprint(snapshot) is not null;
-        var sharedVideo = laneCount > 1 && snapshot.Background.HasVideo && backgroundResolverFactory is null
+        var sharedVideo = (laneCount > 1 || prepareConcurrency > 1) && snapshot.Background.HasVideo && backgroundResolverFactory is null
             ? new SharedVideoFrameProvider(videos, ownsInner: false) : null;
         var lanes = new RenderLane[laneCount];
         CompiledProjectEffects? compiled = null;
         IEvaluatedFrameSource? source = null;
+        List<IEvaluatedFrameSource>? prepareSources = null;
         try
         {
             await CreateLaneAsync(0).ConfigureAwait(false);
@@ -150,23 +154,24 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
 
             if (compiled is not null)
             {
-                using var sharedProjection = laneCount > 1
+                int sourceCount = laneCount > 1 ? laneCount : prepareConcurrency;
+                using var sharedProjection = sourceCount > 1
                     ? new PreviewProjectionCache().Bind(snapshot, ProjectRuntimeEffectInputs.Fingerprint(snapshot) ?? "multi-lane")
                     : null;
                 Func<IEvaluatedFrameSourceFactory> CreateFrameFactory = () =>
                 {
-                    object geometryGate = laneCount == 1 ? lanes[0].Device!.SynchronizationRoot : new object();
+                    object geometryGate = sourceCount == 1 ? lanes[0].Device!.SynchronizationRoot : new object();
                     SkiaSceneGeometry Geometry() => new(LayoutEngine(), fonts.Length != 0, sourceLayouts, geometryGate);
                     return layoutReference || editingLineId is not null
                         ? compiled.CreateFactory(() => new MeasurementGeometryProvider(Geometry(), layoutReference, editingLineId, editingCueId),
                             mediaBinding, sourceGeometryFactory: Geometry)
                         : compiled.CreateFactory(Geometry, mediaBinding);
                 };
-                if (laneCount == 1)
+                if (sourceCount == 1)
                 {
                     source = await CreateFrameFactory().CreateAsync(snapshot, token).ConfigureAwait(false);
                 }
-                else
+                else if (laneCount > 1)
                 {
                     var factory = CreateFrameFactory();
                     // 先构建 lane 0 以预热共享的 TimelineProjection 与 SharedSourceBase，再复用给其余并发 lane。
@@ -180,13 +185,30 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
                         };
                     }
                 }
+                else
+                {
+                    // 单 VkDevice + 多路并行 CPU PrepareAsync 槽位：先建首槽预热共享投影，再建其余并行槽位。
+                    var factory = CreateFrameFactory();
+                    prepareSources = new List<IEvaluatedFrameSource>(sourceCount);
+                    for (int i = 0; i < sourceCount; i++)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        prepareSources.Add(await factory.CreateAsync(snapshot, token).ConfigureAwait(false));
+                    }
+                }
             }
             token.ThrowIfCancellationRequested();
             return new ProjectRenderSession(snapshot, lanes, source, sharedVideo, enableGpuPreviewBenchmark, enableGpuPreview,
-                borrowedPreviewPorts, sourceLayouts, compiled, fonts, backgroundGrantKey, graphPixelChecks);
+                borrowedPreviewPorts, sourceLayouts, compiled, fonts, backgroundGrantKey, graphPixelChecks,
+                prepareSources, prepareConcurrency);
         }
         catch (Exception error)
         {
+            if (prepareSources is not null)
+            {
+                foreach (var ps in prepareSources)
+                    try { await ps.DisposeAsync().ConfigureAwait(false); } catch { }
+            }
             try { await ProjectRenderSession.ReleaseLanesAsync(source, lanes.OfType<RenderLane>().ToArray(), sharedVideo, releaseDevice: borrowedDevice is null).ConfigureAwait(false); }
             catch (Exception cleanup) { error.Data["RuntimeCleanupFailures"] = cleanup.Data["RuntimeCleanupFailures"]; }
             throw;

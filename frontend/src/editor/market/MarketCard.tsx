@@ -159,10 +159,14 @@ export function MarketCard(props: MarketCardProps) {
           </span>
         )}
         {installStatus && installStatus !== 'none' && (
-          <span className={cls('market-card-status', installStatus === 'other' && 'is-other')}>
-            <Icon name="check_circle" filled />
-            <span>{installStatus === 'same' ? '已安装' : '其他修订'}</span>
-          </span>
+          <Tag
+            tone={installStatus === 'same' ? 'ok' : 'warn'}
+            icon="check_circle"
+            iconFilled
+            className="market-card-status"
+          >
+            {installStatus === 'same' ? '已安装' : '其他修订'}
+          </Tag>
         )}
       </button>
 

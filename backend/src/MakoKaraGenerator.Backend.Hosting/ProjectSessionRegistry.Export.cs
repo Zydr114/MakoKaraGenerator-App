@@ -409,7 +409,6 @@ public sealed partial class ProjectSessionRegistry
             if (report.RenderBackend is not null && report.RenderBackend != backend)
                 throw new ExportTaskException("ExportReportInvalid", "导出报告渲染后端与固定任务不一致。");
             report = report with { RenderBackend = backend };
-            if (work.AudioAsset is { } capturedAudio) VerifyFixedAudioSource(work.ClientId, capturedAudio, job.Cancellation);
             work.ReleaseAudio();
             var composition = work.Snapshot!.Composition;
             WorkerExportReportExpectation expected = new(work.Format, work.IncludeAudio, composition.CanvasWidth, composition.CanvasHeight,
@@ -434,7 +433,6 @@ public sealed partial class ProjectSessionRegistry
             {
                 try
                 {
-                    if (work.AudioAsset is { } capturedAudio) VerifyFixedAudioSource(work.ClientId, capturedAudio, job.Cancellation);
                     work.ReleaseAudio();
                     ExportFailureReportDto report = BackendExportFailureReportCodec.Project(actual, job.Read(), _exportOptions!.MaxOccurrences);
                     byte[] bytes = BackendExportFailureReportCodec.Encode(report, _exportOptions.MaxReportBytes, _exportOptions.MaxOccurrences);

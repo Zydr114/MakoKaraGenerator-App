@@ -223,8 +223,8 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
             string normalizedPath = OperatingSystem.IsWindows() ? path.Replace('/', Path.DirectorySeparatorChar) : path;
             if (expected != normalizedPath || Path.GetFullPath(path) != expected || !Directory.Exists(root) || !File.Exists(expected)) return Unavailable();
             ProjectDirectoryHandles.EnsurePathHasNoLinks(expected);
-            FileInfo sourceInfo = new(expected);
-            if (!sourceInfo.Exists || sourceInfo.Length != media.ByteLength) return Changed();
+            if (!await MediaIdentityVerificationCache.VerifyOrReuseAsync(expected, media.ByteLength, media.Hash, token).ConfigureAwait(false))
+                return Changed();
 
             string grantPath;
             const long SmallMediaCopyThresholdBytes = 4L * 1024 * 1024;

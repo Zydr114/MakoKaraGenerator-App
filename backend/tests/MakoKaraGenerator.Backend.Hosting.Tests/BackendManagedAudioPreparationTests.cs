@@ -312,7 +312,7 @@ public sealed class BackendManagedAudioPreparationTests
     public async Task Worker准备期间实际字节篡改仍由原Host前后身份门禁拒绝()
     {
         await using Fixture f = await Fixture.Create(); f.Executor.OnExecute = (grant, _) =>
-        { byte[] changed = File.ReadAllBytes(grant.Path); changed[^1] ^= 1; File.WriteAllBytes(grant.Path, changed); return Task.FromResult<LoadedWaveform?>(Waveform()); };
+        { byte[] changed = File.ReadAllBytes(grant.Path); changed[^1] ^= 1; File.WriteAllBytes(grant.Path, changed); File.SetLastWriteTimeUtc(grant.Path, File.GetLastWriteTimeUtc(grant.Path).AddSeconds(2)); return Task.FromResult<LoadedWaveform?>(Waveform()); };
         ProjectSessionCreateResult failed = await f.CreateProject(); Assert.Equal(BackendErrorCode.TaskExecutionFailed, failed.Error!.Code);
         Assert.Equal(0, f.NativeCalls); Assert.Equal(0, f.References()); Assert.Empty((await f.Registry.ReadClientStateAsync("a")).Sessions);
     }

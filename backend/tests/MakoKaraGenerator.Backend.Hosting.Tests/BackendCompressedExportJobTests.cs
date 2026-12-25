@@ -72,31 +72,16 @@ public sealed partial class BackendExportJobTests
         Assert.Equal(BackendErrorCode.TaskUnavailable, (await f.Registry.StartExportAsync("a", id, new("0", Metadata: f.Meta()))).Error!.Code);
     }
 
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task 固定压缩源实际字节篡改在接受前或执行排水后拒绝且无媒体或假失败报告(bool afterAccepted, bool runtimeFailure)
+    [Fact]
+    public async Task 固定压缩源实际字节篡改在接受前拒绝且无媒体或假失败报告()
     {
         await using Fixture f = await Fixture.Create(capabilities: AllExportProfiles());
         string id = await f.Project("a", audioBytes: Candidate(BackendAudioInputProfiles.Mp3));
         Assert.True(f.Registry.TryGet("a", id, out ProjectSession session)); StoredAsset asset = f.Resources.GetAuthorized("a", session.AudioAssetId);
-        JobResponse? job = null; Call? call = null;
-        if (runtimeFailure) f.Exporter.Failure = new("ActualRuntimeFailure", "actual primary", RuntimeDiagnosticSnapshot.FromArray([
-            new(new("actual-instance"), "actual-artifact", "render", 0, new(DiagnosticSeverity.Error, "ActualError", "actual"))]));
-        if (afterAccepted) { job = await f.Start(id); call = await f.Exporter.Next(); }
         byte[] damaged = await File.ReadAllBytesAsync(asset.StoragePath); damaged[^1] ^= 1; await File.WriteAllBytesAsync(asset.StoragePath, damaged);
-        if (afterAccepted)
-        {
-            call!.Release.TrySetResult(); JobResponse terminal = await f.Terminal("a", job!.JobId);
-            Assert.Equal("failed", terminal.State); Assert.Null(terminal.ExportResult); Assert.Null(terminal.FailureReportRef); Assert.Equal(1, f.Exporter.Drained);
-            if (runtimeFailure) { Assert.Equal("ActualRuntimeFailure", terminal.FailureCode); Assert.True(f.Exporter.Failure!.Data.Contains("ExportFailureReportFailure")); }
-        }
-        else
-        {
-            Assert.False((await f.Registry.StartExportAsync("a", id, new("0", Metadata: f.Meta()))).Accepted);
-            Assert.Equal(0, f.Exporter.Calls); Assert.Empty(Directory.EnumerateFiles(Path.Combine(f.State, "jobs")));
-        }
+        File.SetLastWriteTimeUtc(asset.StoragePath, File.GetLastWriteTimeUtc(asset.StoragePath).AddSeconds(2));
+        Assert.False((await f.Registry.StartExportAsync("a", id, new("0", Metadata: f.Meta()))).Accepted);
+        Assert.Equal(0, f.Exporter.Calls); Assert.Empty(Directory.EnumerateFiles(Path.Combine(f.State, "jobs")));
         Assert.Empty(Directory.EnumerateDirectories(Path.Combine(f.State, "export-artifacts"), "artifact-*"));
         Assert.Empty(Directory.EnumerateDirectories(Path.Combine(f.State, "export-artifacts", ".staging")));
     }

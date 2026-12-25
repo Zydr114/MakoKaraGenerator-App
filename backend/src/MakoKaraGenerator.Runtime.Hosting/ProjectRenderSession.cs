@@ -1,9 +1,13 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Threading.Channels;
+using MakoKaraGenerator.Core.Projects;
+using MakoKaraGenerator.Media;
 using MakoKaraGenerator.Rendering;
+using MakoKaraGenerator.Rendering.Abstractions;
 using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Scripting;
+using MakoKaraGenerator.Scripting.Compilation;
 
 namespace MakoKaraGenerator.Runtime.Hosting;
 
@@ -14,7 +18,13 @@ internal sealed record RenderLane(SkiaRenderPipeline Renderer, SceneImageEffectR
     RuntimeGpuPreparation? DeviceOwner = null, IEvaluatedFrameSource? Source = null);
 
 internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyList<RenderLane> lanes, IEvaluatedFrameSource? source,
-    IDisposable? sharedVideo, bool enableGpuPreviewBenchmark, bool enablePreviewStream)
+    IDisposable? sharedVideo, bool enableGpuPreviewBenchmark, bool enablePreviewStream,
+    PreviewPortSessionManager? borrowedPreviewPorts = null,
+    SkiaSceneGeometry.LayoutCache? sourceLayouts = null,
+    CompiledProjectEffects? compiledEffects = null,
+    ReadOnlyMemory<byte>[]? fonts = null,
+    string? backgroundGrantKey = null,
+    bool graphPixelChecks = true)
     : IPreviewRenderSession, ISceneMeasurementSession, IConcurrentRenderFrameSession, IRenderSessionDiagnostics
 {
     internal ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderPipeline renderer, IEvaluatedFrameSource? source,
@@ -22,11 +32,19 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         ImageSurfaceBudgetSession? budget, IDisposable? fixedImages)
         : this(snapshot, [new(renderer, resources, natives, inputs, budget, fixedImages, null)], source, null, false, false) { }
 
+    private ProjectSnapshot _snapshot = snapshot;
+    private IEvaluatedFrameSource? _source = source;
     private readonly Channel<RenderLane> _lanes = CreateLanePool(lanes);
     private readonly SemaphoreSlim _prepareGate = new(1, 1);
     private readonly string _telemetrySession = Guid.NewGuid().ToString("N");
-    private readonly PreviewPortSessionManager? _previewPorts =
-        enablePreviewStream && lanes[0].Device is { } previewDevice ? new PreviewPortSessionManager(previewDevice) : null;
+    private PreviewPortSessionManager? _previewPorts = borrowedPreviewPorts
+        ?? (enablePreviewStream && lanes[0].Device is { } previewDevice ? new PreviewPortSessionManager(previewDevice) : null);
+    private readonly SkiaSceneGeometry.LayoutCache _sourceLayouts = sourceLayouts ?? new();
+    private readonly CompiledProjectEffects? _compiledEffects = compiledEffects;
+    private readonly ReadOnlyMemory<byte>[] _fonts = fonts ?? [];
+    private readonly string? _backgroundGrantKey = backgroundGrantKey;
+    private readonly bool _graphPixelChecks = graphPixelChecks;
+    private bool _transferredPreviewOwnership;
 
     private static Channel<RenderLane> CreateLanePool(IReadOnlyList<RenderLane> lanes)
     {
@@ -45,8 +63,113 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     private long _telemetrySequence;
     private bool _disposed;
 
-    public bool SupportsPreviewFrames => !_disposed && _previewPorts is { IsHealthy: true };
+    public bool SupportsPreviewFrames => !_disposed && !_transferredPreviewOwnership && _previewPorts is { IsHealthy: true };
     public string BackendApi => lanes[0].Device?.Info.Backend ?? PreviewWireConventions.ApiCpu;
+    internal ProjectSnapshot CurrentSnapshot => Volatile.Read(ref _snapshot);
+    internal bool GraphPixelChecks => _graphPixelChecks;
+    internal string? BackgroundGrantKey => _backgroundGrantKey;
+    internal SkiaSceneGeometry.LayoutCache SourceLayouts => _sourceLayouts;
+
+    /// <summary>检查是否可在保留整套 GPU/Skia/背景/3 槽池的前提下原地热替换快照（仅重建脚本求值器）。</summary>
+    internal bool CanFastHotSwap(ProjectSnapshot nextSnapshot, string? nextBackgroundGrantKey, bool nextGraphPixelChecks)
+    {
+        if (_disposed || _transferredPreviewOwnership || _previewPorts is not { IsHealthy: true } || lanes.Count != 1)
+            return false;
+        if (nextGraphPixelChecks != _graphPixelChecks)
+            return false;
+        if (!string.Equals(_backgroundGrantKey, nextBackgroundGrantKey, StringComparison.Ordinal))
+            return false;
+        ProjectSnapshot current = Volatile.Read(ref _snapshot);
+        if (current.Composition.CanvasWidth != nextSnapshot.Composition.CanvasWidth
+            || current.Composition.CanvasHeight != nextSnapshot.Composition.CanvasHeight)
+            return false;
+        if (!SamePackageClosure(current, nextSnapshot))
+            return false;
+        // 若此前无包图/材质预算，而新快照现在需要包效果，则走完整热换（仍保留 3 槽池与设备）。
+        bool hadEffects = ProjectRuntimeEffectInputs.Fingerprint(current) is not null;
+        bool hasEffects = ProjectRuntimeEffectInputs.Fingerprint(nextSnapshot) is not null;
+        if (!hadEffects && hasEffects)
+            return false;
+        return true;
+    }
+
+    private static bool SamePackageClosure(ProjectSnapshot a, ProjectSnapshot b)
+    {
+        var pa = a.Effects.Packages;
+        var pb = b.Effects.Packages;
+        if (pa.Length != pb.Length) return false;
+        for (int i = 0; i < pa.Length; i++)
+        {
+            if (!string.Equals(pa[i].PackageId, pb[i].PackageId, StringComparison.Ordinal)
+                || !string.Equals(pa[i].Revision, pb[i].Revision, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>构建原地热替换所需的轻量求值器（可在不阻塞渲染循环的线程上预先完成）。</summary>
+    internal async Task<IEvaluatedFrameSource?> PrepareFastHotSwapSourceAsync(
+        ProjectSnapshot nextSnapshot,
+        IScriptCompilationService compiler,
+        ProjectMediaFeatureBinding? mediaBinding,
+        CancellationToken token)
+    {
+        bool hasEffects = ProjectRuntimeEffectInputs.Fingerprint(nextSnapshot) is not null;
+        if (!hasEffects) return null;
+        CompiledProjectEffects? compiled = _compiledEffects;
+        if (compiled is null)
+        {
+            compiled = await CompiledProjectEffects.CompileAsync(nextSnapshot, compiler, new PackageImageValidator(), new PackageShaderValidator(),
+                new PackageImageGraphValidator(), new PackageMaterialValidator(), new PackageSvgValidator(), token).ConfigureAwait(false);
+            if (!compiled.Succeeded) throw new ProjectEffectCompilationException(compiled);
+        }
+        else
+        {
+            // 若脚本实例或绑定变了，重新走 CompiledProjectEffects.CompileAsync（命中内存包缓存，毫秒级）。
+            compiled = await CompiledProjectEffects.CompileAsync(nextSnapshot, compiler, new PackageImageValidator(), new PackageShaderValidator(),
+                new PackageImageGraphValidator(), new PackageMaterialValidator(), new PackageSvgValidator(), token).ConfigureAwait(false);
+            if (!compiled.Succeeded) throw new ProjectEffectCompilationException(compiled);
+        }
+        object geometryGate = lanes[0].Device!.SynchronizationRoot;
+        SkiaTextLayoutEngine? LayoutEngine() => _fonts.Length == 0 ? null : new SkiaTextLayoutEngine(_fonts);
+        SkiaSceneGeometry Geometry() => new(LayoutEngine(), _fonts.Length != 0, _sourceLayouts, geometryGate);
+        return await compiled.CreateFactory(Geometry, mediaBinding).CreateAsync(nextSnapshot, token).ConfigureAwait(false);
+    }
+
+    /// <summary>在静止点原子提交原地热替换后的快照与求值器，返回需异步释放的旧求值器。</summary>
+    internal async ValueTask<IEvaluatedFrameSource?> CommitFastHotSwapAsync(
+        ProjectSnapshot nextSnapshot,
+        IEvaluatedFrameSource? nextSource,
+        CancellationToken token)
+    {
+        await _prepareGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed || _transferredPreviewOwnership, this);
+            IEvaluatedFrameSource? previous = _source;
+            Volatile.Write(ref _snapshot, nextSnapshot);
+            _source = nextSource;
+            return previous;
+        }
+        finally { _prepareGate.Release(); }
+    }
+
+    /// <summary>从当前预览会话安全移交活跃的 GPU 设备与 3 槽池所有权，供热重建新会话复用。</summary>
+    internal async ValueTask<(ISkiaRenderDevice Device, PreviewPortSessionManager PreviewPorts, SkiaSceneGeometry.LayoutCache Layouts, RuntimeGpuPreparation? DeviceOwner)>
+        DetachPreviewHardwareAsync(CancellationToken token)
+    {
+        await _prepareGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed || _transferredPreviewOwnership, this);
+            if (lanes.Count != 1 || lanes[0].Device is not { } device || _previewPorts is not { IsHealthy: true } ports)
+                throw new InvalidOperationException("当前预览会话没有可移交的活跃设备或预览池。");
+            _transferredPreviewOwnership = true;
+            _previewPorts = null;
+            return (device, ports, _sourceLayouts, lanes[0].DeviceOwner);
+        }
+        finally { _prepareGate.Release(); }
+    }
 
     public async ValueTask<PreviewPoolInfo> InitializePreviewOutputAsync(
         RenderTarget target,
@@ -88,13 +211,13 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             await _prepareGate.WaitAsync(linked.Token).ConfigureAwait(false);
             gateHeld = true;
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!ReferenceEquals(request.Project, snapshot))
+            if (!ReferenceEquals(request.Project, Volatile.Read(ref _snapshot)))
                 throw new PreparedFrameException("RenderSessionInputsMismatch", "像素会话不属于当前快照。");
             var lane = acquired = await _lanes.Reader.ReadAsync(linked.Token).ConfigureAwait(false);
             var target = request.ResolveTarget();
             scope = PerformanceTelemetry.BeginFrame(_telemetrySession, lane.Device?.Info.Backend == "vulkan" ? "gpu" : "cpu",
                 Interlocked.Increment(ref _telemetrySequence), target.PixelWidth, target.PixelHeight, capture: request.Inspect);
-            var activeSource = lane.Source ?? source;
+            var activeSource = lane.Source ?? _source;
             PreparedRenderFrame? prepared;
             using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
                 prepared = activeSource is null ? null : await activeSource.PrepareAsync(request.TimeUs,
@@ -106,6 +229,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 try { effects = inspection.DescribeEffects(); }
                 catch (Exception error) when (error is not OperationCanceledException) { }
             }
+            ProjectSnapshot currentSnapshot = Volatile.Read(ref _snapshot);
             // The draw owns the lane and linked token even if cancellation arrives before it starts.
             var draw = Task.Run(() =>
             {
@@ -116,7 +240,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                     scope.SetOutcome("ok");
                     if (request.Inspect)
                     {
-                        try { frame.AttachInspection(RenderFrameInspection.Build(snapshot, prepared, effects, scope.Capture(), sessionOpenMs: null)); }
+                        try { frame.AttachInspection(RenderFrameInspection.Build(currentSnapshot, prepared, effects, scope.Capture(), sessionOpenMs: null)); }
                         catch (Exception error) when (error is not OperationCanceledException) { }
                         catch { frame.Dispose(); throw; }
                     }
@@ -151,7 +275,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         try
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
-            if (!ReferenceEquals(request.Project, snapshot))
+            if (!ReferenceEquals(request.Project, Volatile.Read(ref _snapshot)))
                 throw new PreparedFrameException("RenderSessionInputsMismatch", "像素会话不属于当前快照。");
             try
             {
@@ -170,7 +294,8 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
 
             var lane = acquired;
             var target = request.ResolveTarget();
-            var activeSource = lane.Source ?? source;
+            var activeSource = lane.Source ?? _source;
+            ProjectSnapshot currentSnapshot = Volatile.Read(ref _snapshot);
             // 多 lane 导出中每个 lane 拥有独立 FrameEffectHost，PrepareAsync 与 Render 在各自工作线程并行执行。
             return Task.Run(async () =>
             {
@@ -196,7 +321,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                     scope.SetOutcome("ok");
                     if (request.Inspect)
                     {
-                        try { frame.AttachInspection(RenderFrameInspection.Build(snapshot, prepared, effects, scope.Capture(), sessionOpenMs: null)); }
+                        try { frame.AttachInspection(RenderFrameInspection.Build(currentSnapshot, prepared, effects, scope.Capture(), sessionOpenMs: null)); }
                         catch (Exception error) when (error is not OperationCanceledException) { }
                         catch { frame.Dispose(); throw; }
                     }
@@ -232,7 +357,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_previewPorts is null || !_previewPorts.IsHealthy)
                 throw new GpuPreviewException("GpuPreviewUnavailable", "This render session did not enable continuous preview output.");
-            if (!ReferenceEquals(request.Project, snapshot))
+            if (!ReferenceEquals(request.Project, Volatile.Read(ref _snapshot)))
                 throw new PreparedFrameException("RenderSessionInputsMismatch", "预览会话不属于当前快照。");
             var target = request.ResolveTarget();
             IPreviewPort port = _previewPorts.RequireCurrentPort(target);
@@ -242,8 +367,9 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             {
                 long prepareStart = Stopwatch.GetTimestamp();
                 PreparedRenderFrame? prepared;
+                var activeSource = _source;
                 using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
-                    prepared = source is null ? null : await source.PrepareAsync(request.TimeUs,
+                    prepared = activeSource is null ? null : await activeSource.PrepareAsync(request.TimeUs,
                         request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
                 var timing = PreviewTimings.Current;
                 if (timing != null) timing.Prepare = PreviewTimings.Elapsed(prepareStart);
@@ -295,7 +421,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!ReferenceEquals(request.Project, snapshot))
+            if (!ReferenceEquals(request.Project, Volatile.Read(ref _snapshot)))
                 throw new PreparedFrameException("SceneMeasurementUnsupported", "测量需要同一固定源会话。");
             var lane = acquired = await _lanes.Reader.ReadAsync(linked.Token).ConfigureAwait(false);
             var target = request.ResolveTarget();
@@ -304,8 +430,9 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             try
             {
                 PreparedRenderFrame? prepared;
+                var activeSource = _source;
                 using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
-                    prepared = source is null ? null : await source.PrepareAsync(request.TimeUs,
+                    prepared = activeSource is null ? null : await activeSource.PrepareAsync(request.TimeUs,
                         request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
                 MeasuredRenderFrame measured = await Task.Run(() => lane.Renderer.MeasureAndRender(request with { PreparedFrame = prepared, CancellationToken = linked.Token },
                     layoutReference, editingLineId, editingCueId), linked.Token).ConfigureAwait(false);
@@ -331,13 +458,13 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             for (int i = 0; i < MaxConcurrency; i++)
                 await _lanes.Reader.ReadAsync().ConfigureAwait(false);
             _lanes.Writer.Complete();
-            await ReleaseLanesAsync(source, lanes, sharedVideo, _previewPorts).ConfigureAwait(false);
+            await ReleaseLanesAsync(_source, lanes, sharedVideo, _previewPorts, releaseDevice: !_transferredPreviewOwnership).ConfigureAwait(false);
         }
         finally { _prepareGate.Release(); }
     }
 
     internal static async ValueTask ReleaseLanesAsync(IEvaluatedFrameSource? source, IReadOnlyList<RenderLane> lanes,
-        IDisposable? sharedVideo, IDisposable? previewPorts = null)
+        IDisposable? sharedVideo, IDisposable? previewPorts = null, bool releaseDevice = true)
     {
         List<Exception> failures = [];
         try { if (source is not null) await source.DisposeAsync().ConfigureAwait(false); }
@@ -347,7 +474,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             try { if (lane.Source is not null) await lane.Source.DisposeAsync().ConfigureAwait(false); }
             catch (Exception error) { failures.Add(error); }
             ReleaseLane(failures, lane.Renderer, lane.Resources, lane.FixedImages, lane.Inputs, lane.Natives,
-                lane.Budget, lane.Device, lane.SvgResources, lane.SvgOwners, previewPorts, lane.DeviceOwner);
+                lane.Budget, lane.Device, lane.SvgResources, lane.SvgOwners, previewPorts, lane.DeviceOwner, releaseDevice);
             previewPorts = null;
         }
         try { sharedVideo?.Dispose(); }
@@ -359,19 +486,20 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         SceneImageEffectResources? resources, IDisposable? fixedImages, IReadOnlyList<SkiaGraphSurface> inputs,
         IReadOnlyList<CompiledPackageGraphExports> natives, ImageSurfaceBudgetSession? budget, ISkiaRenderDevice? device = null,
         SceneSvgEffectResources? svgResources = null, IReadOnlyList<PackageSvgResources>? svgOwners = null,
-        IDisposable? previewPorts = null)
+        IDisposable? previewPorts = null, bool releaseDevice = true)
     {
         List<Exception> failures = [];
         try { if (source is not null) await source.DisposeAsync().ConfigureAwait(false); }
         catch (Exception error) { failures.Add(error); }
-        ReleaseLane(failures, renderer, resources, fixedImages, inputs, natives, budget, device, svgResources, svgOwners, previewPorts);
+        ReleaseLane(failures, renderer, resources, fixedImages, inputs, natives, budget, device, svgResources, svgOwners, previewPorts, releaseDevice: releaseDevice);
         ThrowCleanupFailures(failures);
     }
 
     private static void ReleaseLane(List<Exception> failures, SkiaRenderPipeline? renderer, SceneImageEffectResources? resources,
         IDisposable? fixedImages, IReadOnlyList<SkiaGraphSurface> inputs, IReadOnlyList<CompiledPackageGraphExports> natives,
         ImageSurfaceBudgetSession? budget, ISkiaRenderDevice? device, SceneSvgEffectResources? svgResources,
-        IReadOnlyList<PackageSvgResources>? svgOwners, IDisposable? previewPorts, RuntimeGpuPreparation? deviceOwner = null)
+        IReadOnlyList<PackageSvgResources>? svgOwners, IDisposable? previewPorts, RuntimeGpuPreparation? deviceOwner = null,
+        bool releaseDevice = true)
     {
         // External lease delivery/completion can run outside the session gate.
         // Every synchronous shared-device owner is retired under its same gate.
@@ -384,8 +512,11 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             foreach (var input in inputs) Release(input);
             foreach (var native in natives) Release(native);
             Release(budget);
-            if (deviceOwner is not null && failures.Count == 0) deviceOwner.ReturnDevice(device!);
-            else Release(device);
+            if (releaseDevice)
+            {
+                if (deviceOwner is not null && failures.Count == 0) deviceOwner.ReturnDevice(device!);
+                else Release(device);
+            }
         }
         void Release(IDisposable? value)
         {

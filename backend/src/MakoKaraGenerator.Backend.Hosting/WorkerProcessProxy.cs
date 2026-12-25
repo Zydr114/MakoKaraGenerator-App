@@ -69,8 +69,8 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
     private static bool IsPackageResourceKind(string kind) => kind is PackageResourceWorkerContract.CapabilitiesKind
         or PackageResourceWorkerContract.ValidateKind;
     private static bool IsPackageSessionKind(string kind) => kind is PackageRenderWorkerContract.RenderKind
-        or PackageRenderWorkerContract.CloseKind or GpuStreamWorkerContract.OpenKind or GpuStreamWorkerContract.CloseKind
-        or GpuStreamWorkerContract.ReadKind;
+        or PackageRenderWorkerContract.CloseKind or GpuStreamWorkerContract.OpenKind or GpuStreamWorkerContract.UpdateInputKind
+        or GpuStreamWorkerContract.CloseKind or GpuStreamWorkerContract.ReadKind;
     private Process? _runtimeInputVerifiedProcess;
     private PackageRenderWorkerCapabilities? _cachedRuntimeInputCapabilities;
     private Process? VerifiedPackageProcess(string kind) => IsPackageResourceKind(kind)

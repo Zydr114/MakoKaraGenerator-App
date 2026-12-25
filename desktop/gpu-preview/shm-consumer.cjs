@@ -52,10 +52,12 @@ function validateShmFrameMetadata(metadata, state, hostConfig) {
     throw new Error('SHM frame stream identity mismatch');
   }
   if (hostConfig) {
+    const inputGenMatches = metadata.inputGeneration === hostConfig.inputGeneration
+      || (state.retiredInputGenerations?.has(metadata.inputGeneration) ?? false);
     if (
       metadata.hostInstanceId !== hostConfig.hostInstanceId ||
       metadata.producerEpoch !== hostConfig.producerEpoch ||
-      metadata.inputGeneration !== hostConfig.inputGeneration ||
+      !inputGenMatches ||
       metadata.poolGeneration !== hostConfig.poolGeneration
     ) {
       throw new Error('SHM frame generation or host identity mismatch');
@@ -188,6 +190,7 @@ function createShmStreamConsumer(options) {
     throw err;
   }
 
+  const activeHostConfig = hostConfig ? { ...hostConfig } : null;
   const state = {
     streamId: streamIdentity?.streamId ?? 'default-stream',
     size,
@@ -196,6 +199,7 @@ function createShmStreamConsumer(options) {
     allocationBytes,
     slotEpochs: new Map(),
     outstanding: new Map(),
+    retiredInputGenerations: new Set(),
     peakOutstanding: 0,
     lastFrameSeq: 0,
   };
@@ -248,16 +252,42 @@ function createShmStreamConsumer(options) {
   }
   port.start?.();
 
+  function updateInputGeneration(nextInputGeneration) {
+    if (closed) return;
+    if (!isCanonicalPositiveDecimal(nextInputGeneration)) {
+      throw new Error(`Invalid next inputGeneration: ${nextInputGeneration}`);
+    }
+    if (activeHostConfig) {
+      if (activeHostConfig.inputGeneration && activeHostConfig.inputGeneration !== nextInputGeneration) {
+        state.retiredInputGenerations.add(activeHostConfig.inputGeneration);
+        if (state.retiredInputGenerations.size > 8) {
+          state.retiredInputGenerations.delete(state.retiredInputGenerations.values().next().value);
+        }
+      }
+      activeHostConfig.inputGeneration = nextInputGeneration;
+    }
+    // 经由同一条 MessagePort FIFO 通知渲染进程更新 attachment.inputGeneration，确保早于新代次首帧到达。
+    port.postMessage({
+      type: 'input-updated',
+      streamId: state.streamId,
+      hostInstanceId: activeHostConfig?.hostInstanceId,
+      producerEpoch: activeHostConfig?.producerEpoch,
+      poolGeneration: activeHostConfig?.poolGeneration,
+      inputGeneration: nextInputGeneration,
+    });
+  }
+
   function consumeFrame(metadata) {
     if (closed) {
       throw new Error('Consumer is closed');
     }
 
-    validateShmFrameMetadata(metadata, state, hostConfig);
+    validateShmFrameMetadata(metadata, state, activeHostConfig);
     state.slotEpochs.set(metadata.slotId, BigInt(metadata.slotEpoch));
     state.lastFrameSeq = metadata.frameSeq;
 
-    if (!shouldTransfer(metadata)) {
+    const isRetiredGeneration = activeHostConfig !== null && metadata.inputGeneration !== activeHostConfig.inputGeneration;
+    if (isRetiredGeneration || !shouldTransfer(metadata)) {
       if (typeof sendRelease === 'function') {
         sendRelease({
           type: 'release',
@@ -301,6 +331,7 @@ function createShmStreamConsumer(options) {
 
   return {
     consumeFrame,
+    updateInputGeneration,
     close,
     getOutstandingCount: () => state.outstanding.size,
     getPeakOutstanding: () => state.peakOutstanding,

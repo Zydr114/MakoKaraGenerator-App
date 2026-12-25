@@ -99,12 +99,128 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 _openMs = System.Diagnostics.Stopwatch.GetElapsedTime(opened).TotalMilliseconds;
                 return SessionResult(request);
             }
-            if (request.Kind is GpuStreamWorkerContract.OpenKind or GpuStreamWorkerContract.CloseKind or GpuStreamWorkerContract.ReadKind)
+            if (request.Kind is GpuStreamWorkerContract.OpenKind or GpuStreamWorkerContract.UpdateInputKind or GpuStreamWorkerContract.CloseKind or GpuStreamWorkerContract.ReadKind)
             {
                 if (request.SessionId != _id.ToString("N") || request.SourceSha256 != _sourceHash || request.FrameSequence is not { } sequence)
                     throw GpuStreamProtocol.Invalid();
                 ValidateOwned(_id, _sourceHash!, sequence);
                 _sequence = sequence;
+                if (request.Kind == GpuStreamWorkerContract.UpdateInputKind)
+                {
+                    if (!enableGpuPreview || _gpuStream is null || _gpuOpen is null || _session is null || _runtimeInput is null)
+                        throw new WorkerProtocolException("当前没有可热替换输入的活跃连续预览流。", "WorkerGpuStreamUnavailable");
+                    var (update, snapshotBytes) = GpuStreamWorkerContract.DecodeUpdateInput(request.Payload);
+                    ValidateGpuIdentity(update.StreamId, update.ProducerEpoch, update.PreviousInputGeneration);
+                    if (update.HostInstanceId != _gpuOpen.HostInstanceId || update.NextSessionId == _id
+                        || update.TransparentBackground != _gpuOpen.TransparentBackground
+                        || update.GraphPixelChecks
+                        || GpuStreamProtocol.CanonicalUInt64(update.NextInputGeneration) <= GpuStreamProtocol.CanonicalUInt64(update.PreviousInputGeneration))
+                        throw GpuStreamProtocol.Invalid();
+
+                    bool delta = PreviewColorDelta.IsDelta(snapshotBytes);
+                    ProjectRuntimeInput nextRuntimeInput;
+                    if (delta)
+                    {
+                        var basis = _runtimeInput.CapturePreviewBasis() ?? throw GpuStreamProtocol.Invalid();
+                        long nextGenNumber = long.Parse(update.NextInputGeneration, System.Globalization.CultureInfo.InvariantCulture);
+                        nextRuntimeInput = await basis.RecolorAsync(
+                            PreviewColorDelta.Decode(snapshotBytes, _id, _sourceHash!, nextGenNumber),
+                            update.NextSourceSha256, token, _sharedPreviewVideos).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        var prepared = WorkerScriptInputs.Read(snapshotBytes, token);
+                        if (WorkerProtocol.ComputeSha256(prepared.Source.Span) != update.NextSourceSha256)
+                            throw GpuStreamProtocol.Invalid();
+                        nextRuntimeInput = await ProjectRuntimeInput.OpenAsync(prepared.Source, token, prepared.Compiler, _sharedPreviewVideos, _packageCache).ConfigureAwait(false);
+                    }
+
+                    ProjectSnapshot nextSnapshot = nextRuntimeInput.Snapshot;
+                    var factory = nextRuntimeInput.CreateFactory(renderBackend: renderBackend,
+                        enableGpuPreview: enableGpuPreview, enableGpuPreviewBenchmark: enableGpuPreviewBenchmark,
+                        gpuPreparation: gpuPreparation?.Prepared, graphPixelChecks: update.GraphPixelChecks);
+
+                    IAsyncDisposable? oldSessionOrSourceCleanup = null;
+                    ProjectRuntimeInput? oldRuntimeInput = _runtimeInput;
+                    ProjectRenderSessionFactory.HotSwapPreviewResult? swapPlan = null;
+                    try
+                    {
+                        using var projection = nextSnapshot.EffectInputsFingerprint != null
+                            ? (_projection ??= new()).Bind(nextSnapshot, ProjectRuntimeInputCodec.PreviewProjectionKey(nextRuntimeInput.Source.Span), delta)
+                            : null;
+                        swapPlan = await factory.HotSwapPreviewAsync(_session, nextSnapshot, token).ConfigureAwait(false);
+                        RenderTarget target = new() { PixelWidth = _gpuOpen.Width, PixelHeight = _gpuOpen.Height };
+                        PreviewPixelFormat requestedPixelFormat = _gpuOpen.PixelFormat is null
+                            ? PreviewPixelFormat.Bgra8888
+                            : PreviewWireConventions.ParsePixelFormat(_gpuOpen.PixelFormat);
+                        IRenderFrameSession activeSession = _session;
+                        await _gpuStream.SwapInputAsync(update.NextInputGeneration, async swapToken =>
+                        {
+                            if (swapPlan.CommitAsync is not null)
+                            {
+                                oldSessionOrSourceCleanup = await swapPlan.CommitAsync(swapToken).ConfigureAwait(false);
+                                activeSession = swapPlan.Session!;
+                            }
+                            else
+                            {
+                                var (rebuilt, oldCleanup) = await swapPlan.RebuildKeepingHardwareAsync!(swapToken).ConfigureAwait(false);
+                                activeSession = rebuilt;
+                                oldSessionOrSourceCleanup = oldCleanup;
+                            }
+                            var previewSession = (IPreviewRenderSession)activeSession;
+                            return (long timeUs, ulong attempt, CancellationToken lifetime) => enableGpuPreviewBenchmark
+                                ? previewSession.RenderSyntheticPreviewAsync(target, timeUs, attempt, requestedPixelFormat, lifetime)
+                                : previewSession.RenderPreviewAsync(RenderRequest.At(nextSnapshot, timeUs) with
+                                {
+                                    Target = target,
+                                    TransparentBackground = update.TransparentBackground,
+                                    Quality = RenderQuality.Standard,
+                                    CancellationToken = lifetime,
+                                }, lifetime);
+                        }, token).ConfigureAwait(false);
+
+                        // 原子切换已生效：更新会话状态并安全释放旧资源。
+                        _session = activeSession;
+                        _snapshot = nextSnapshot;
+                        _runtimeInput = nextRuntimeInput;
+                        nextRuntimeInput = null!;
+                        _id = update.NextSessionId;
+                        _sourceHash = update.NextSourceSha256;
+                        _sequence = 0;
+                        _gpuOpen = _gpuOpen with { InputGeneration = update.NextInputGeneration };
+                    }
+                    catch (ProjectEffectCompilationException failure)
+                    {
+                        if (swapPlan?.DisposeUncommittedAsync is not null)
+                            try { await swapPlan.DisposeUncommittedAsync().ConfigureAwait(false); } catch { }
+                        nextRuntimeInput?.Dispose();
+                        var source = PackageRenderDiagnosticsMapper.EncodeSource(failure.Diagnostics.Select(d => new RenderSourceDiagnostic(
+                            d.PackageId, d.Revision, d.InstanceId, d.ExportId, d.Source.Code, d.Source.Message, d.Source.IsError, d.Source.Path, d.Source.Line, d.Source.Column)));
+                        throw new WorkerProtocolException("包源码编译失败。", "WorkerPackageCompilationFailed", packageDiagnostics: source);
+                    }
+                    catch
+                    {
+                        if (swapPlan?.DisposeUncommittedAsync is not null)
+                            try { await swapPlan.DisposeUncommittedAsync().ConfigureAwait(false); } catch { }
+                        nextRuntimeInput?.Dispose();
+                        throw;
+                    }
+                    finally
+                    {
+                        if (oldSessionOrSourceCleanup is not null)
+                            try { await oldSessionOrSourceCleanup.DisposeAsync().ConfigureAwait(false); } catch { }
+                        if (nextRuntimeInput is null && oldRuntimeInput is not null)
+                            try { oldRuntimeInput.Dispose(); } catch { }
+                    }
+
+                    var updated = new GpuStreamWorkerUpdated(
+                        _gpuOpen.StreamId,
+                        _gpuStream.Opened.ProducerEpoch,
+                        _gpuStream.Opened.PoolGeneration,
+                        _gpuOpen.InputGeneration,
+                        Environment.ProcessId);
+                    return GpuResult(request, GpuStreamWorkerContract.UpdateInputResultKind, updated);
+                }
                 if (request.Kind == GpuStreamWorkerContract.OpenKind)
                 {
                     if (!enableGpuPreview || _gpuStream is not null || _runtimeInput is null ||

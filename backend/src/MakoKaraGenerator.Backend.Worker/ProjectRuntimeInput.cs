@@ -126,6 +126,10 @@ internal sealed class ProjectRuntimeInput : IDisposable
         return new(input.Snapshot, input.SourceProfile, input.Grant, bytes, prepared.Compiler, media, sharedVideos);
     }
 
+    internal string BackgroundGrantKey => _grant is null
+        ? "solid"
+        : $"{_grant.Kind}|{_grant.FilePath}|{_grant.Sha256}|{_grant.ByteLength}|{_grant.Fit}|{_grant.Playback}";
+
     internal ProjectRenderSessionFactory CreateFactory(
         bool layoutReference = false, string? editingLineId = null, string? editingCueId = null, string? renderBackend = null,
         bool enableGpuPreview = false, bool enableGpuPreviewBenchmark = false, RuntimeGpuPreparation? gpuPreparation = null,
@@ -133,7 +137,8 @@ internal sealed class ProjectRuntimeInput : IDisposable
         => new(Compiler, _videos,
             null, layoutReference, editingLineId, editingCueId, renderBackend, enableGpuPreview, enableGpuPreviewBenchmark, gpuPreparation,
             _media?.Binding, graphPixelChecks, previewTransport,
-            sharedBackgroundResolverFactory: _grant is null ? null : provider => new GrantedBackgroundResolver(_grant, provider));
+            sharedBackgroundResolverFactory: _grant is null ? null : provider => new GrantedBackgroundResolver(_grant, provider),
+            backgroundGrantKey: BackgroundGrantKey);
     /// <summary>
     /// 双输出验证的透明半程：固定输入属于普通输出时，按同一快照另建透明无媒体输入和会话工厂；
     /// 没有媒体输入或已是透明输入时返回 null，沿用原工厂。

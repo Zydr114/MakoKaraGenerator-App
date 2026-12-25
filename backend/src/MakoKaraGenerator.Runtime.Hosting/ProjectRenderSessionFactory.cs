@@ -23,7 +23,8 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
     ProjectMediaFeatureBinding? mediaBinding = null, bool graphPixelChecks = true,
     PreviewTransportKind? previewTransport = null,
     IReadOnlyList<ReadOnlyMemory<byte>>? extraFonts = null,
-    Func<IVideoFrameProvider, IBackgroundFrameSourceResolver>? sharedBackgroundResolverFactory = null)
+    Func<IVideoFrameProvider, IBackgroundFrameSourceResolver>? sharedBackgroundResolverFactory = null,
+    string? backgroundGrantKey = null)
     : IParallelRenderFrameSessionFactory
 {
     private readonly SkiaRenderBackendOptions? _renderBackendOptions = renderBackend is null ? null : SkiaRenderBackendOptions.Parse(renderBackend);
@@ -42,7 +43,76 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         return new(Task.Run(() => CreateCoreAsync(snapshot, maxConcurrency, cancellationToken), cancellationToken));
     }
 
-    private async Task<IRenderFrameSession> CreateCoreAsync(ProjectSnapshot snapshot, int maxConcurrency, CancellationToken token)
+    /// <summary>在保留活跃连续预览硬件（设备与 3 槽池）的前提下原地热更新或重建会话。</summary>
+    public async Task<HotSwapPreviewResult> HotSwapPreviewAsync(
+        IRenderFrameSession existingSession,
+        ProjectSnapshot nextSnapshot,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(existingSession);
+        ArgumentNullException.ThrowIfNull(nextSnapshot);
+        if (existingSession is not ProjectRenderSession current)
+            throw new InvalidOperationException("当前会话不支持原地热替换。");
+
+        if (current.CanFastHotSwap(nextSnapshot, backgroundGrantKey, graphPixelChecks))
+        {
+            IEvaluatedFrameSource? nextSource = await current.PrepareFastHotSwapSourceAsync(
+                nextSnapshot, compiler, mediaBinding, cancellationToken).ConfigureAwait(false);
+            return new HotSwapPreviewResult(
+                Session: current,
+                CommitAsync: async token =>
+                {
+                    IEvaluatedFrameSource? previousSource = await current.CommitFastHotSwapAsync(nextSnapshot, nextSource, token).ConfigureAwait(false);
+                    return previousSource is null ? null : new AsyncDisposableWrapper(() => previousSource.DisposeAsync());
+                },
+                DisposeUncommittedAsync: nextSource is null ? null : () => nextSource.DisposeAsync());
+        }
+
+        // 通用热替换路径：保持 3 槽 DMA-BUF/SHM 池与 GPU 设备不断开，仅在静止点移交硬件给新会话。
+        return new HotSwapPreviewResult(
+            Session: null,
+            CommitAsync: null,
+            DisposeUncommittedAsync: null,
+            RebuildKeepingHardwareAsync: async token =>
+            {
+                var (device, ports, layouts, deviceOwner) = await current.DetachPreviewHardwareAsync(token).ConfigureAwait(false);
+                try
+                {
+                    IRenderFrameSession rebuilt = await CreateCoreAsync(nextSnapshot, 1, token,
+                        borrowedDevice: device, borrowedPreviewPorts: ports, borrowedLayouts: layouts, borrowedDeviceOwner: deviceOwner).ConfigureAwait(false);
+                    return (rebuilt, new AsyncDisposableWrapper(() => current.DisposeAsync()));
+                }
+                catch
+                {
+                    // 建新会话失败时必须释放已移交出的硬件所有权，避免泄露。
+                    try { ports.Dispose(); } catch { }
+                    try
+                    {
+                        if (deviceOwner is not null) deviceOwner.ReturnDevice(device);
+                        else device.Dispose();
+                    }
+                    catch { }
+                    try { await current.DisposeAsync().ConfigureAwait(false); } catch { }
+                    throw;
+                }
+            });
+    }
+
+    private sealed class AsyncDisposableWrapper(Func<ValueTask> dispose) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => dispose();
+    }
+
+    /// <summary>热替换准备结果：支持无锁预准备+静止点原子提交，或静止点移交硬件重建。</summary>
+    public sealed record HotSwapPreviewResult(
+        IRenderFrameSession? Session,
+        Func<CancellationToken, Task<IAsyncDisposable?>>? CommitAsync,
+        Func<ValueTask>? DisposeUncommittedAsync,
+        Func<CancellationToken, Task<(IRenderFrameSession Rebuilt, IAsyncDisposable OldCleanup)>>? RebuildKeepingHardwareAsync = null);
+
+    private async Task<IRenderFrameSession> CreateCoreAsync(ProjectSnapshot snapshot, int maxConcurrency, CancellationToken token,
+        ISkiaRenderDevice? borrowedDevice = null, PreviewPortSessionManager? borrowedPreviewPorts = null,
+        SkiaSceneGeometry.LayoutCache? borrowedLayouts = null, RuntimeGpuPreparation? borrowedDeviceOwner = null)
     {
         token.ThrowIfCancellationRequested();
         var backend = _renderBackendOptions ?? SkiaRenderBackendOptions.FromEnvironment();
@@ -61,7 +131,7 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
             .. extraFonts ?? [],
         ];
         SkiaTextLayoutEngine? LayoutEngine() => fonts.Length == 0 ? null : new SkiaTextLayoutEngine(fonts);
-        SkiaSceneGeometry.LayoutCache sourceLayouts = new();
+        SkiaSceneGeometry.LayoutCache sourceLayouts = borrowedLayouts ?? new();
         bool hasEffects = ProjectRuntimeEffectInputs.Fingerprint(snapshot) is not null;
         var sharedVideo = laneCount > 1 && snapshot.Background.HasVideo && backgroundResolverFactory is null
             ? new SharedVideoFrameProvider(videos, ownsInner: false) : null;
@@ -112,11 +182,12 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
                 }
             }
             token.ThrowIfCancellationRequested();
-            return new ProjectRenderSession(snapshot, lanes, source, sharedVideo, enableGpuPreviewBenchmark, enableGpuPreview);
+            return new ProjectRenderSession(snapshot, lanes, source, sharedVideo, enableGpuPreviewBenchmark, enableGpuPreview,
+                borrowedPreviewPorts, sourceLayouts, compiled, fonts, backgroundGrantKey, graphPixelChecks);
         }
         catch (Exception error)
         {
-            try { await ProjectRenderSession.ReleaseLanesAsync(source, lanes.OfType<RenderLane>().ToArray(), sharedVideo).ConfigureAwait(false); }
+            try { await ProjectRenderSession.ReleaseLanesAsync(source, lanes.OfType<RenderLane>().ToArray(), sharedVideo, releaseDevice: borrowedDevice is null).ConfigureAwait(false); }
             catch (Exception cleanup) { error.Data["RuntimeCleanupFailures"] = cleanup.Data["RuntimeCleanupFailures"]; }
             throw;
         }
@@ -132,7 +203,7 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
             try
             {
                 token.ThrowIfCancellationRequested();
-                device = gpuPreparation?.TakeDevice() ?? SkiaRenderDeviceFactory.Create(backend);
+                device = (laneIndex == 0 ? borrowedDevice : null) ?? gpuPreparation?.TakeDevice() ?? SkiaRenderDeviceFactory.Create(backend);
                 if (enableGpuPreview && transport == PreviewTransportKind.DmaBuf &&
                     device is not VulkanSkiaRenderDevice { SupportsDmaBufExport: true })
                     throw new GpuPreviewException("GpuPreviewGpuBackendRequired", "Shared DMA-BUF preview requires an explicitly selected Vulkan backend with export support.");
@@ -158,12 +229,12 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
                     ownsBackgroundResolver: true);
                 if (timings != null) timings.Resources = timings.Lap();
                 token.ThrowIfCancellationRequested();
-                lanes[laneIndex] = new RenderLane(renderer, resources, natives, inputs, budget, fixedImages, device, svgResources, svgOwners, gpuPreparation);
+                lanes[laneIndex] = new RenderLane(renderer, resources, natives, inputs, budget, fixedImages, device, svgResources, svgOwners, borrowedDeviceOwner ?? gpuPreparation);
             }
             catch (Exception error)
             {
                 List<Exception> cleanupFailures = [];
-                try { await ProjectRenderSession.ReleaseAsync(null, renderer, resources, fixedImages, inputs, natives, budget, device, svgResources, svgOwners).ConfigureAwait(false); }
+                try { await ProjectRenderSession.ReleaseAsync(null, renderer, resources, fixedImages, inputs, natives, budget, device, svgResources, svgOwners, releaseDevice: borrowedDevice is null).ConfigureAwait(false); }
                 catch (Exception cleanup) { cleanupFailures.Add(cleanup); }
                 // A successfully created pipeline owns its resolver. Before that transfer,
                 // including compiler failure and cancellation, this method owns it.

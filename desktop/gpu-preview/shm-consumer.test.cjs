@@ -221,3 +221,45 @@ test('shouldTransfer === false releases immediately with full lease without read
 
   consumer.close();
 });
+
+test('updateInputGeneration forwards FIFO input-updated to port, drains retired-generation frames cleanly, and delivers new-generation frames', () => {
+  const posted = [];
+  const released = [];
+  let readCalls = 0;
+
+  const consumer = createShmStreamConsumer({
+    shmBridge: { openReadOnly: () => ({ readSlot() { readCalls++; }, close() {} }) },
+    shmName: 'shm://hot-swap',
+    allocationBytes: 1280 * 720 * 4 * 3,
+    size: { width: 1280, height: 720 },
+    strideBytes: 1280 * 4,
+    pixelFormat: 'bgra8888',
+    streamIdentity: { streamId: 's1' },
+    hostConfig: { hostInstanceId: 'h1', producerEpoch: '1', inputGeneration: '1', poolGeneration: '2' },
+    port: { postMessage(msg) { posted.push(msg); }, on() {} },
+    shouldTransfer: () => true,
+    sendRelease: (r) => { released.push(r); },
+  });
+
+  consumer.updateInputGeneration('2');
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].type, 'input-updated');
+  assert.equal(posted[0].inputGeneration, '2');
+
+  // 在途旧代次帧应直接发 release 归还，不读 SHM、不传 renderer、不抛异常。
+  consumer.consumeFrame(makeBaseMeta({ inputGeneration: '1', slotId: 0, slotEpoch: '1', slotOffsetBytes: 0, frameSeq: 1 }));
+  assert.equal(readCalls, 0);
+  assert.equal(posted.length, 1);
+  assert.equal(released.length, 1);
+  assert.equal(released[0].inputGeneration, '1');
+  assert.equal(released[0].frameSeq, 1);
+
+  // 新代次帧正常传输。
+  consumer.consumeFrame(makeBaseMeta({ inputGeneration: '2', slotId: 1, slotEpoch: '1', slotOffsetBytes: 1280 * 720 * 4, frameSeq: 2 }));
+  assert.equal(readCalls, 1);
+  assert.equal(posted.length, 2);
+  assert.equal(posted[1].type, 'frame');
+  assert.equal(posted[1].metadata.inputGeneration, '2');
+
+  consumer.close();
+});

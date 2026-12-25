@@ -132,7 +132,7 @@ it('coalesces edits during a successful replacement without attaching the obsole
     gate.resolve();
     await flushDesktopPreviewOperations();
     expect(f.streams.get('s1')?.source.sourceRevision).toBe('100');
-    expect(f.calls).toEqual(['create:p1','attach:s1:1','playback','detach','replace:s1','replace:s1','attach:s1:2','playback']);
+    expect(f.calls).toEqual(['create:p1','attach:s1:1','playback','replace:s1','detach','replace:s1','attach:s1:2','playback']);
   }finally{
     gate.resolve();controller.dispose();await flushDesktopPreviewOperations();
   }
@@ -221,7 +221,49 @@ it('unmount during replace closes the new generation without attaching it',async
   await vi.waitFor(()=>expect(f.calls).toContain('playback'));f.show(controller,'2');
   await vi.waitFor(()=>expect(f.calls).toContain('replace:s1'));controller.dispose();gate.resolve();
   await vi.waitFor(()=>expect(f.calls).toContain('close:s1'));
-  expect(f.calls).toEqual(['create:p1','attach:s1:1','playback','detach','replace:s1','close:s1']);
+  expect(f.calls).toEqual(['create:p1','attach:s1:1','playback','replace:s1','detach','close:s1']);
+});
+it('keeps desktop attachment across in-place hot input updates when producer and pool generations stay constant',async()=>{
+  const calls:string[]=[];let attached=false;
+  const listeners=new Set<(event:DesktopPreviewEvent)=>void>();
+  let rev=1;let gen=1;
+  const makeState=(sourceRev:string,inputGen:string,streamRev:string):GpuPreviewStreamState=>({
+    streamId:'s-hot',streamRevision:streamRev,inputGeneration:inputGen,registrationState:'ready',
+    source:{kind:'project',sourceId:'p1',sourceRevision:sourceRev},size:{width:1280,height:720},
+    alphaMode:'opaque',textureAlphaMode:'premultiplied',api:'vulkan',transport:'dma-buf',
+    producerEpoch:'42',poolGeneration:'1',slotCount:3,allocationBytes:4096,lastAppliedControlSeq:1,
+  });
+  let current=makeState('1','1','1');
+  const client={gpuPreview:{
+    create:async()=>{calls.push('create');return current;},
+    replaceInput:async(_id:string,input:{source:GpuPreviewStreamState['source']})=>{
+      calls.push(`hot-replace:${input.source.sourceRevision}`);
+      rev++;gen++;
+      // 模拟在 HTTP 响应到达前 Worker 已通过热更新通道推来新代次首帧 drawn
+      listeners.forEach(l=>l({type:'drawn',streamId:'s-hot',producerEpoch:'42',inputGeneration:String(gen),timelineResetId:'reset',timeUs:777}));
+      current=makeState(input.source.sourceRevision,String(gen),String(rev));
+      return current;
+    },
+    close:async()=>{calls.push('close');},
+  }} as unknown as MakoClient;
+  const bridge={
+    acceptanceEnabled:async()=>false,consumerId:async()=>'a'.repeat(32),
+    attachPreview:async(id:string,g:string)=>{calls.push(`attach:${id}:${g}`);attached=true;},
+    detachPreview:async()=>{calls.push('detach');attached=false;},
+    setPlaybackState:async()=>{if(!attached)throw new Error('not attached');calls.push('playback');return {controlSeq:1};},
+    onPreviewState:(listener:(event:DesktopPreviewEvent)=>void)=>{listeners.add(listener);return()=>listeners.delete(listener);},
+  } as unknown as DesktopPreviewBridge;
+  const controller=new GpuPreviewController(client,'p1',{width:1280,height:720},bridge,undefined,'vulkan');
+  try{
+    controller.show(revision('1'),{mode:'paused',mediaTimeUs:0,rate:1,targetFps:60,timelineResetId:'reset',samplePerformanceMs:performance.now()});
+    await flushDesktopPreviewOperations();
+    controller.show(revision('2'),{mode:'paused',mediaTimeUs:0,rate:1,targetFps:60,timelineResetId:'reset',samplePerformanceMs:performance.now()});
+    await flushDesktopPreviewOperations();
+    expect(calls).toEqual(['create','attach:s-hot:1','playback','hot-replace:2','playback']);
+    expect(controller.state$.get()).toMatchObject({status:'ready',frameRevision:'2',frameTimeUs:777});
+  }finally{
+    controller.dispose();await flushDesktopPreviewOperations();
+  }
 });
 it('retry after a stopped replacement fails closes the old stream and creates a fresh consumer generation',async()=>{
   let fail=true;const f=fixture({replaceFails:()=>fail});const controller=f.make();f.show(controller);

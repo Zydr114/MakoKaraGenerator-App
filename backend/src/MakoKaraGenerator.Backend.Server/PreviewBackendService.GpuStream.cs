@@ -396,10 +396,12 @@ internal sealed partial class PreviewBackendService
         try
         {
             if (input.PreparedInput is null) return Reject<GpuPreviewStreamState>(BackendErrorCode.PreviewUnavailable, "固定 Runtime 输入不可用。");
+            bool wasClaimed = false;
             var checkedInput = await _projects.RegisterPreparedInputAsync(client, input, () =>
             {
                 if (!_clients.TryReadLease(client, out _, out bool dormant) || dormant || _shutdown.IsCancellationRequested)
                     return Reject<GpuPreviewStreamState>(BackendErrorCode.ClientTokenExpired, "客户端租约已失效。");
+                wasClaimed = _gpuStreams.IsClaimed(client, id, expectedRevision);
                 if (!_gpuStreams.TryBeginChange(client, id, expectedRevision, out bool found))
                     return Reject<GpuPreviewStreamState>(found ? BackendErrorCode.RevisionConflict : BackendErrorCode.SessionNotFound, "GPU 流不可变更。");
                 begun = true;
@@ -414,7 +416,32 @@ internal sealed partial class PreviewBackendService
                 (old.Source.Kind == "project" && input.Source.Kind == "project" && old.Source.SourceId == input.Source.SourceId &&
                     !input.PreparedInput.GraphPixelChecks)
                 || (old.Source.Kind is ("template" or "authorDraft") && input.Source.Kind is ("template" or "authorDraft")));
-            if (reuseSameWorker)
+            bool sameSize = size.Width == old.Size.Width && size.Height == old.Size.Height;
+            bool isReplace = source is not null || templateSource is not null;
+            bool hotUpdated = false;
+            bool canHotUpdate = isReplace && sameSize && reuseSameWorker
+                && !input.PreparedInput.GraphPixelChecks
+                && Environment.GetEnvironmentVariable("MAKO_PREVIEW_DISABLE_HOT_UPDATE") != "1";
+            // 仅在流已经由桌面 consumer 领取且未退避时原地热更新（保留 3 槽池和原生通道）。
+            // 注意：TryBeginChange 前已检查 claimed，此处在锁定前读出的快照足够准确（因为 TryBeginChange 与 Claim 互斥）。
+            if (canHotUpdate && wasClaimed)
+            {
+                worker = previous;
+                try
+                {
+                    await worker.HotUpdateInputAsync(_gpuWorkerPool!, input.PreparedInput, _clients.HostInstanceId, nextGeneration,
+                        old.AlphaMode == PreviewAlphaMode.Straight, trace, _shutdown.Token).ConfigureAwait(false);
+                    hotUpdated = true;
+                }
+                catch (WorkerProtocolException error) when (error.Code == "WorkerGpuStreamUnavailable" && worker.IsWorkerAlive)
+                {
+                    // 消费者可能已在 replace 前主动 detach 停掉了流；安全回退到同 Worker 重建池路径。
+                    await worker.ReplaceAsync(_gpuWorkerPool!, input.PreparedInput, _clients.HostInstanceId, nextGeneration,
+                        size.Width, size.Height, old.AlphaMode == PreviewAlphaMode.Straight, _desktopConsumer.MainPid,
+                        resolvedTransport, old.Api, trace, _shutdown.Token).ConfigureAwait(false);
+                }
+            }
+            else if (reuseSameWorker)
             {
                 // Rollback must own the live process even if reopening fails halfway through.
                 worker = previous;
@@ -442,18 +469,21 @@ internal sealed partial class PreviewBackendService
                     old.AlphaMode == PreviewAlphaMode.Straight, _desktopConsumer.MainPid,
                     transport: resolvedTransport, backendApi: old.Api, token: _shutdown.Token, trace: trace).ConfigureAwait(false);
             }
-            trace?.Report(worker.Opened, nextGeneration, source is null && templateSource is null ? "resize" : "replace");
+            trace?.Report(worker.Opened, nextGeneration, source is null && templateSource is null ? "resize" : hotUpdated ? "hot-replace" : "replace");
             var next = old with { StreamRevision = (revision + 1).ToString(CultureInfo.InvariantCulture),
                 InputGeneration = nextGeneration, RegistrationState = "ready", Source = input.Source, Size = size,
                 ProducerEpoch = worker.Opened.ProducerEpoch, PoolGeneration = worker.Opened.PoolGeneration,
                 SlotCount = worker.Opened.SlotCount, AllocationBytes = checked((long)worker.Opened.AllocationBytes),
-                LastAppliedControlSeq = null, FailureCode = null,
+                LastAppliedControlSeq = hotUpdated ? old.LastAppliedControlSeq : null, FailureCode = null,
                 Transport = worker.Opened.Transport ?? resolvedTransport.ToWireName() };
             return await _projects.RegisterPreparedInputAsync(client, input, () =>
             {
                 if (!_clients.TryReadLease(client, out _, out bool dormant) || dormant || _shutdown.IsCancellationRequested)
                     return Reject<GpuPreviewStreamState>(BackendErrorCode.ClientTokenExpired, "客户端租约已失效。");
-                if (!_gpuStreams.CompleteChange(client, id, previous, next, input, worker))
+                bool completed = hotUpdated
+                    ? _gpuStreams.CompleteHotUpdate(client, id, previous, next, input, worker)
+                    : _gpuStreams.CompleteChange(client, id, previous, next, input, worker);
+                if (!completed)
                     return Reject<GpuPreviewStreamState>(BackendErrorCode.RevisionConflict, "GPU 流代次已改变。");
                 published = true;
                 TryDisposeRetentionLease(oldResources.Input.RetentionLease, "change_old_input");

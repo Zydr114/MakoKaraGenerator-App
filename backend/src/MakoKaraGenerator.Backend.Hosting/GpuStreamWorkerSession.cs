@@ -183,6 +183,40 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
         }
     }
 
+    /// <summary>在保留 3 槽池、原生通道与桌面附着态的前提下热替换输入快照（0 拆池、0 重握手）。</summary>
+    public async Task HotUpdateInputAsync(GpuWorkerPool pool, BackendPreparedProjectRuntimeInput input,
+        string hostInstanceId, string generation, bool transparent, PreviewStageTrace? trace, CancellationToken token)
+    {
+        await _operationGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            lock (_disposeGate) ObjectDisposedException.ThrowIf(_disposeTask is not null || _transitioning, this);
+            pool.CheckDeployment(_workerLease);
+            if (!IsWorkerAlive) throw new InvalidOperationException("Preview worker exited during hot input update.");
+            trace?.Mark("admissionCheck");
+            var (nextSession, updated) = await _proxy.UpdateGpuStreamInputAsync(
+                _session,
+                input,
+                Opened.StreamId,
+                hostInstanceId,
+                Opened.ProducerEpoch,
+                _inputGeneration,
+                generation,
+                transparent,
+                checked(++_sequence),
+                TimeSpan.FromSeconds(45),
+                token).ConfigureAwait(false);
+            trace?.Mark("hotUpdate");
+            if (updated.WorkerPid != Opened.WorkerPid || updated.ProducerEpoch != Opened.ProducerEpoch
+                || updated.PoolGeneration != Opened.PoolGeneration)
+                throw new InvalidOperationException("Unexpected preview hot-update identity.");
+            _session = nextSession;
+            _inputGeneration = generation;
+            _sequence = 0;
+        }
+        finally { _operationGate.Release(); }
+    }
+
     /// <summary>Only called under the registry's exclusive change reservation. Any failure requires disposal.</summary>
     public async Task ReplaceAsync(GpuWorkerPool pool, BackendPreparedProjectRuntimeInput input,
         string hostInstanceId, string generation, int width, int height, bool transparent, int mainPid,

@@ -237,7 +237,7 @@
   background: transparent;
   box-shadow: none;
   opacity: 0.58;
-  transition: opacity 0.14s ease;
+  transition: opacity var(--dur-base) ease;
   contain: layout style;
   content-visibility: auto;
   contain-intrinsic-size: auto 122px;
@@ -329,7 +329,7 @@
 }
 
 .slg-edit-btn:hover {
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  background-image: var(--hover);
 }
 
 .slg-edit-btn .ic {
@@ -368,7 +368,7 @@
   align-items: center;
   justify-content: flex-end;
   border-radius: 10px;
-  transition: background-color 0.08s ease;
+  transition: background-color var(--dur-fast) ease;
 }
 
 .stage-tok.kind-content {
@@ -519,7 +519,7 @@
   background: linear-gradient(to right, var(--wipe-on) var(--wipe), var(--stage-ink) var(--wipe));
   background-clip: text;
   -webkit-background-clip: text;
-  transition: opacity 0.1s ease, background-color 0.08s ease;
+  transition: opacity var(--dur-fast) ease, background-color var(--dur-fast) ease;
 }
 
 .st-rseg.is-untimed-seg {
@@ -687,7 +687,7 @@
   line-height: 1.4;
   cursor: default;
   user-select: none;
-  transition: opacity 0.12s ease, background-color 0.12s ease;
+  transition: opacity var(--dur-base) ease, background-color var(--dur-base) ease;
 }
 
 .stage-ghost:hover {
@@ -1303,7 +1303,7 @@
 .slg-mark { width: 12px; height: 12px; color: var(--primary); }
 .slg-heading .slg-performer { min-width: var(--target-min); min-height: var(--target-min); height: var(--target-min); padding: 0 3px; border-radius: 12px; }
 .slg-performer:hover:not(:disabled) { background-image: var(--hover); }
-.slg-performer:disabled { opacity: 0.38; cursor: default; pointer-events: none; }
+.slg-performer:disabled { opacity: var(--disabled-opacity); cursor: default; pointer-events: none; }
 .slg-unassigned { color: var(--stage-ink3); opacity: .28; }
 .stage-line:hover .slg-unassigned, .slg-performer:focus-visible .slg-unassigned { opacity: 1; }
 .stage-performer-stripe {

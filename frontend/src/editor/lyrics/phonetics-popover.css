@@ -159,9 +159,9 @@
   min-width: 0;
   outline: none;
   transition:
-    border-color 120ms ease,
-    background-color 120ms ease,
-    color 120ms ease;
+    border-color var(--dur-base) ease,
+    background-color var(--dur-base) ease,
+    color var(--dur-base) ease;
 }
 
 .pp-preset-card:hover {
@@ -169,8 +169,7 @@
 }
 
 .pp-preset-card:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
 }
 
 .pp-preset-card.is-active {
@@ -185,7 +184,7 @@
   margin-top: 2px;
   border-radius: 50%;
   box-shadow: inset 0 0 0 2px var(--on-surface-variant);
-  transition: box-shadow 120ms ease;
+  transition: box-shadow var(--dur-base) ease;
 }
 
 .pp-preset-card.is-active .pp-preset-radio {
@@ -649,8 +648,7 @@
   color: var(--on-surface-variant);
 }
 
-.pp-util-actions .btn.sm.ghost[data-hovered],
-.pp-util-actions .btn.sm.ghost:hover {
+.pp-util-actions .btn.sm.ghost[data-hovered] {
   color: var(--on-surface);
 }
 
@@ -708,7 +706,7 @@
 }
 
 .lt-unannotated-close:hover {
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  background-image: var(--hover);
 }
 
 .lt-unannotated-close .ic {

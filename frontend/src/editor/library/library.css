@@ -438,14 +438,14 @@
   font: inherit;
   cursor: pointer;
   opacity: 0.55;
+  outline: none;
 }
 .legend-chip[data-selected] {
   opacity: 1;
   color: var(--stage-ink);
 }
 .legend-chip[data-focus-visible] {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
+  box-shadow: var(--focus-ring);
 }
 .legend-swatch {
   width: 10px;
@@ -826,8 +826,8 @@
   background-image: var(--hover);
 }
 .material-link:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 1px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 .gradient-strip {
   height: 22px;
@@ -1321,8 +1321,8 @@
   user-select: none;
 }
 .curve-graph:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
 }
 .curve-frame {
   fill: none;
@@ -1450,7 +1450,7 @@
   cursor: default;
 }
 .rcp:hover {
-  background: color-mix(in srgb, var(--surface-low), var(--hover));
+  background-image: var(--hover);
 }
 .rcp > .ic {
   width: 18px;
@@ -1488,8 +1488,8 @@
   color: inherit;
 }
 .rcp:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
 }
 .rtools {
   display: flex;
@@ -1516,8 +1516,8 @@
   cursor: default;
 }
 .rcp-text:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--focus-ring);
   border-radius: 4px;
 }
 .rcp > .recipe-problem-icon {
@@ -1647,15 +1647,15 @@
   cursor: pointer;
 }
 .fitem:hover {
-  background: var(--hover);
+  background-image: var(--hover);
 }
 .fitem.active {
   background: var(--sel);
   color: var(--on-sel);
 }
 .fitem:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
 }
 .fitem .ic {
   width: 16px;
@@ -1820,7 +1820,7 @@
   cursor: pointer;
 }
 .dline:hover:not(:disabled) {
-  background: var(--hover);
+  background-image: var(--hover);
 }
 .dline:disabled {
   cursor: default;
@@ -1949,7 +1949,7 @@
   border-radius: 8px;
 }
 .transfer-row:hover {
-  background: var(--hover);
+  background-image: var(--hover);
 }
 .transfer-row > :first-child {
   flex: 1;

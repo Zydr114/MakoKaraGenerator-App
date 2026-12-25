@@ -67,7 +67,8 @@
   background-image: var(--hover);
 }
 .at .car:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
 }
 .at .car.none {
   visibility: hidden;
@@ -167,7 +168,8 @@
   background-image: var(--hover);
 }
 .tok:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
 }
 .tok.has-template {
   box-shadow: inset 0 -2px 0 var(--primary);
@@ -412,7 +414,8 @@ button.source-row:hover {
   background-image: var(--hover);
 }
 button.source-row:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
 }
 
 /* ———— 模板选择器（稿件 #picker）：左边挑模板，右边幕后区试看 ———— */
@@ -490,8 +493,8 @@ button.source-row:focus-visible {
   background-image: var(--hover);
 }
 .template-card:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 .tthumb {
   aspect-ratio: 16 / 9;
@@ -673,7 +676,7 @@ button.source-row:focus-visible {
   width: 18px;
   height: 18px;
   color: var(--on-surface-variant);
-  transition: transform 0.16s ease;
+  transition: transform var(--dur-slow) ease;
 }
 .basic-group.open > .basic-heading .chev,
 .fx-card.open .recipe-heading .chev {
@@ -720,9 +723,9 @@ button.source-row:focus-visible {
   cursor: pointer;
 }
 .basic-category-toggle:hover { background-image: var(--hover); }
-.basic-category-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.basic-category-toggle:focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
 .basic-advanced.open > .basic-category-toggle { color: var(--primary); }
-.basic-category-toggle .chev { width: 18px; height: 18px; color: var(--on-surface-variant); transition: transform .16s ease; }
+.basic-category-toggle .chev { width: 18px; height: 18px; color: var(--on-surface-variant); transition: transform var(--dur-slow) ease; }
 .basic-advanced.open > .basic-category-toggle .chev { transform: rotate(90deg); }
 .basic-category-groups { padding-inline-start: 12px; }
 .basic-toolbar {
@@ -754,8 +757,8 @@ button.source-row:focus-visible {
   background-image: var(--hover);
 }
 .basic-heading:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
 }
 .basic-group-title {
   flex: none;
@@ -1036,8 +1039,8 @@ button.source-row:focus-visible {
   background-image: var(--hover);
 }
 .fx-card .recipe-heading:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: -1px;
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
 }
 .fx-card-ic {
   flex: none;

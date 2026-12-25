@@ -211,7 +211,7 @@
 }
 
 .market-hero-detail-btn:hover {
-  filter: brightness(1.06);
+  background-image: var(--hover);
 }
 
 .market-hero-detail-btn:focus-visible {
@@ -1158,7 +1158,7 @@
 
 .market-detail-specs-toggle:focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 2px var(--primary);
+  box-shadow: var(--focus-ring-inset);
 }
 
 .market-detail-specs-toggle .ic {

@@ -33,8 +33,7 @@
   background-image: var(--press);
 }
 .transport .play[data-focus-visible] {
-  outline: 2px solid var(--tertiary);
-  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
 }
 .transport .play[data-disabled] {
   background: color-mix(in srgb, var(--stage-ink) 12%, transparent);
@@ -102,11 +101,11 @@
   cursor: pointer;
 }
 .transport-rate-step[data-hovered] {
-  background: var(--hover);
+  background-image: var(--hover);
   color: var(--stage-ink);
 }
 .transport-rate-step[data-disabled] {
-  opacity: 0.35;
+  opacity: var(--disabled-opacity);
   cursor: default;
 }
 .transport .switch {
@@ -176,8 +175,8 @@
 }
 
 .transport-pitch-button[data-focus-visible] {
-  outline: 2px solid var(--tertiary);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .timeline-toolbar .transport {

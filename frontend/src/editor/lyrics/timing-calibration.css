@@ -159,7 +159,7 @@
   background: var(--dialog-field);
   color: var(--on-surface);
   font: 600 11.5px / 1 var(--font-mono);
-  transition: background-color 80ms ease-out, border-color 80ms ease-out, color 80ms ease-out, transform 80ms ease-out;
+  transition: background-color var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out, transform var(--dur-fast) ease-out;
 }
 
 .tc-kbd.is-hit {
@@ -193,7 +193,7 @@
   opacity: 0.72;
   font: 600 12px / 1 var(--font);
   font-variant-numeric: tabular-nums;
-  transition: background-color 70ms ease-out, color 70ms ease-out, opacity 70ms ease-out, transform 70ms ease-out;
+  transition: background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out, opacity var(--dur-fast) ease-out, transform var(--dur-fast) ease-out;
 }
 
 .timing-calibration .calibration-meter.tc-meter.tc-meter-compact > span {
@@ -269,8 +269,8 @@
 }
 
 .tc-profiles-summary:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
   border-radius: var(--radius-row);
 }
 
@@ -279,7 +279,7 @@
   height: 18px;
   color: var(--on-surface-variant);
   transform: rotate(-90deg);
-  transition: transform 140ms ease-out;
+  transition: transform var(--dur-base) ease-out;
 }
 
 .timing-calibration details.tc-profiles[open] .tc-profiles-chevron {

@@ -1,8 +1,11 @@
 {
   global:
     mkg_gpu_export_abi_version;
-    mkg_gpu_export_create;
-    mkg_gpu_export_submit_frame;
+    mkg_gpu_export_create_multi;
+    mkg_gpu_export_acquire_lane_slot;
+    mkg_gpu_export_copy_lane_slot;
+    mkg_gpu_export_enqueue_frame;
+    mkg_gpu_export_release_lane_slot;
     mkg_gpu_export_finish;
     mkg_gpu_export_destroy;
   local:

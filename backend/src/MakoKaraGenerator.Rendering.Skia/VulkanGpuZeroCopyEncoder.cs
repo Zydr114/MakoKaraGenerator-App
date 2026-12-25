@@ -6,18 +6,19 @@ using SkiaSharp;
 namespace MakoKaraGenerator.Rendering.Skia;
 
 /// <summary>
-/// 持有单次 Linux Vulkan DMA-BUF → VAAPI 零拷贝编码会话及 SkiaSharp 包装的 packed-NV12 GPU 渲染目标。
+/// 持有单次多路 Linux Vulkan DMA-BUF → 共享异步 VAAPI 编码会话及各路 SkiaSharp packed-NV12 GPU 渲染目标。
 /// </summary>
 internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
 {
     private const uint VkImageLayoutColorAttachmentOptimal = 2;
 
-    private readonly VulkanSkiaRenderDevice _device;
+    private readonly VulkanSkiaRenderDevice[] _devices;
+    private readonly GRBackendRenderTarget?[] _backendTargets;
+    private readonly SKSurface?[] _packedNv12Surfaces;
     private readonly string _outputPath;
     private readonly long? _maximumOutputBytes;
+    private readonly object _lifecycleGate = new();
     private IntPtr _session;
-    private GRBackendRenderTarget? _backendTarget;
-    private SKSurface? _packedNv12Surface;
     private bool _finished;
     private bool _disposed;
     private int _framesWritten;
@@ -25,29 +26,34 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
     private long _cachedOutputBytes;
 
     private VulkanGpuZeroCopyEncoder(
-        VulkanSkiaRenderDevice device,
+        VulkanSkiaRenderDevice[] devices,
         string outputPath,
         long? maximumOutputBytes,
         IntPtr session,
-        GRBackendRenderTarget backendTarget,
-        SKSurface packedNv12Surface,
+        GRBackendRenderTarget?[] backendTargets,
+        SKSurface?[] packedNv12Surfaces,
         string hardwareEncoderSettings)
     {
-        _device = device;
+        _devices = devices;
         _outputPath = outputPath;
         _maximumOutputBytes = maximumOutputBytes;
         _session = session;
-        _backendTarget = backendTarget;
-        _packedNv12Surface = packedNv12Surface;
+        _backendTargets = backendTargets;
+        _packedNv12Surfaces = packedNv12Surfaces;
         HardwareEncoderSettings = hardwareEncoderSettings;
     }
 
-    internal SKSurface PackedNv12Surface => _packedNv12Surface
-        ?? throw new ObjectDisposedException(nameof(VulkanGpuZeroCopyEncoder));
-
     internal static string ActualVideoEncoder => "h264_vaapi";
     internal string HardwareEncoderSettings { get; }
+    internal int LaneCount => _devices.Length;
     internal int FramesWritten => Volatile.Read(ref _framesWritten);
+
+    internal SKSurface GetPackedNv12Surface(int laneIndex)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        return _packedNv12Surfaces[laneIndex]
+            ?? throw new ObjectDisposedException(nameof(VulkanGpuZeroCopyEncoder));
+    }
 
     internal long CurrentOutputBytes
     {
@@ -61,152 +67,197 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
         }
     }
 
-    internal static VulkanGpuZeroCopyEncoder? TryCreate(
-        VulkanSkiaRenderDevice device,
+    internal static VulkanGpuZeroCopyEncoder? TryCreateMulti(
+        IReadOnlyList<VulkanSkiaRenderDevice> devices,
         GpuZeroCopyExportConfig config)
     {
-        ArgumentNullException.ThrowIfNull(device);
+        ArgumentNullException.ThrowIfNull(devices);
         ArgumentNullException.ThrowIfNull(config);
-        if (!OperatingSystem.IsLinux() || !device.SupportsDmaBufExport || !GpuExportNative.IsAvailable)
+        if (devices.Count == 0 || devices.Count > 8)
+            return null;
+        if (!OperatingSystem.IsLinux() || !GpuExportNative.IsAvailable)
             return null;
         if (config.Width < 256 || config.Height < 144 || config.Width % 4 != 0 || config.Height % 2 != 0)
             return null;
-
-        lock (device.SynchronizationRoot)
+        for (int i = 0; i < devices.Count; i++)
         {
-            IntPtr vaapiPtr = string.IsNullOrWhiteSpace(config.VaapiDevicePath)
-                ? IntPtr.Zero
-                : Marshal.StringToCoTaskMemUTF8(config.VaapiDevicePath);
-            IntPtr outPtr = Marshal.StringToCoTaskMemUTF8(config.OutputPath);
-            IntPtr session = IntPtr.Zero;
-            GRBackendRenderTarget? backendTarget = null;
-            SKSurface? surface = null;
-            try
-            {
-                var ctx = device.CreateGpuExportContext();
-                var nativeCfg = new GpuExportNative.Config
-                {
-                    Size = (uint)Marshal.SizeOf<GpuExportNative.Config>(),
-                    Version = GpuExportNative.Version,
-                    Width = checked((uint)config.Width),
-                    Height = checked((uint)config.Height),
-                    FpsNum = checked((uint)config.FpsNumerator),
-                    FpsDen = checked((uint)config.FpsDenominator),
-                    Qp = config.Qp,
-                    SlotCount = 2,
-                    VaapiDevicePath = vaapiPtr,
-                    OutputPath = outPtr,
-                };
-                var target = GpuExportNative.TargetInfo.Create();
-                var error = GpuExportNative.Error.Create();
-                var status = GpuExportNative.Create(in ctx, in nativeCfg, out session, ref target, ref error);
-                if (status != GpuExportNative.Status.Ok || session == IntPtr.Zero)
-                    return null;
-
-                var vkInfo = new GRVkImageInfo
-                {
-                    Image = target.VkImage,
-                    Alloc = new GRVkAlloc
-                    {
-                        Memory = target.VkDeviceMemory,
-                        Offset = 0,
-                        Size = target.AllocationBytes,
-                        Flags = 0,
-                    },
-                    ImageTiling = target.VkTiling,
-                    ImageLayout = target.VkInitialLayout,
-                    Format = target.VkFormat,
-                    ImageUsageFlags = target.VkUsage,
-                    SampleCount = 1,
-                    LevelCount = 1,
-                    CurrentQueueFamily = target.QueueFamily,
-                    Protected = false,
-                    SharingMode = 0,
-                };
-                backendTarget = new GRBackendRenderTarget(
-                    checked((int)target.Width),
-                    checked((int)target.Height),
-                    vkInfo);
-                surface = SKSurface.Create(
-                    device.GrContext,
-                    backendTarget,
-                    GRSurfaceOrigin.TopLeft,
-                    SKColorType.Rgba8888);
-                if (surface is null)
-                {
-                    backendTarget.Dispose();
-                    GpuExportNative.Destroy(session);
-                    TryDeleteFileQuietly(config.OutputPath);
-                    return null;
-                }
-
-                string settings = string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"h264_vaapi (Vulkan DMA-BUF zero-copy) -qp {config.Qp}");
-                var result = new VulkanGpuZeroCopyEncoder(
-                    device,
-                    config.OutputPath,
-                    config.MaximumOutputBytes,
-                    session,
-                    backendTarget,
-                    surface,
-                    settings);
-                session = IntPtr.Zero;
-                backendTarget = null;
-                surface = null;
-                return result;
-            }
-            catch
-            {
-                surface?.Dispose();
-                backendTarget?.Dispose();
-                if (session != IntPtr.Zero) GpuExportNative.Destroy(session);
-                TryDeleteFileQuietly(config.OutputPath);
+            if (!devices[i].SupportsDmaBufExport)
                 return null;
-            }
-            finally
+        }
+
+        VulkanSkiaRenderDevice[] deviceArray = [.. devices];
+        var contexts = new GpuExportNative.Context[deviceArray.Length];
+        var targets = new GpuExportNative.TargetInfo[deviceArray.Length];
+        for (int i = 0; i < deviceArray.Length; i++)
+        {
+            lock (deviceArray[i].SynchronizationRoot)
+                contexts[i] = deviceArray[i].CreateGpuExportContext();
+            targets[i] = GpuExportNative.TargetInfo.Create();
+        }
+
+        IntPtr vaapiPtr = string.IsNullOrWhiteSpace(config.VaapiDevicePath)
+            ? IntPtr.Zero
+            : Marshal.StringToCoTaskMemUTF8(config.VaapiDevicePath);
+        IntPtr outPtr = Marshal.StringToCoTaskMemUTF8(config.OutputPath);
+        IntPtr session = IntPtr.Zero;
+        var backendTargets = new GRBackendRenderTarget?[deviceArray.Length];
+        var surfaces = new SKSurface?[deviceArray.Length];
+        try
+        {
+            var nativeCfg = new GpuExportNative.Config
             {
-                if (vaapiPtr != IntPtr.Zero) Marshal.FreeCoTaskMem(vaapiPtr);
-                Marshal.FreeCoTaskMem(outPtr);
+                Size = (uint)Marshal.SizeOf<GpuExportNative.Config>(),
+                Version = GpuExportNative.Version,
+                Width = checked((uint)config.Width),
+                Height = checked((uint)config.Height),
+                FpsNum = checked((uint)config.FpsNumerator),
+                FpsDen = checked((uint)config.FpsDenominator),
+                Qp = config.Qp,
+                SlotsPerLane = 2,
+                VaapiDevicePath = vaapiPtr,
+                OutputPath = outPtr,
+            };
+            var error = GpuExportNative.Error.Create();
+            var status = GpuExportNative.CreateMulti(contexts, in nativeCfg, out session, targets, ref error);
+            if (status != GpuExportNative.Status.Ok || session == IntPtr.Zero)
+                return null;
+
+            for (int i = 0; i < deviceArray.Length; i++)
+            {
+                lock (deviceArray[i].SynchronizationRoot)
+                {
+                    var t = targets[i];
+                    var vkInfo = new GRVkImageInfo
+                    {
+                        Image = t.VkImage,
+                        Alloc = new GRVkAlloc
+                        {
+                            Memory = t.VkDeviceMemory,
+                            Offset = 0,
+                            Size = t.AllocationBytes,
+                            Flags = 0,
+                        },
+                        ImageTiling = t.VkTiling,
+                        ImageLayout = t.VkInitialLayout,
+                        Format = t.VkFormat,
+                        ImageUsageFlags = t.VkUsage,
+                        SampleCount = 1,
+                        LevelCount = 1,
+                        CurrentQueueFamily = t.QueueFamily,
+                        Protected = false,
+                        SharingMode = 0,
+                    };
+                    backendTargets[i] = new GRBackendRenderTarget(checked((int)t.Width), checked((int)t.Height), vkInfo);
+                    surfaces[i] = SKSurface.Create(
+                        deviceArray[i].GrContext,
+                        backendTargets[i],
+                        GRSurfaceOrigin.TopLeft,
+                        SKColorType.Rgba8888);
+                    if (surfaces[i] is null)
+                        throw new InvalidOperationException($"无法为 Vulkan lane {i} 创建 packed-NV12 渲染表面。");
+                }
             }
+
+            string settings = string.Create(
+                CultureInfo.InvariantCulture,
+                $"h264_vaapi (Vulkan DMA-BUF zero-copy, {deviceArray.Length} lanes) -qp {config.Qp}");
+            var result = new VulkanGpuZeroCopyEncoder(
+                deviceArray,
+                config.OutputPath,
+                config.MaximumOutputBytes,
+                session,
+                backendTargets,
+                surfaces,
+                settings);
+            session = IntPtr.Zero;
+            return result;
+        }
+        catch
+        {
+            for (int i = 0; i < deviceArray.Length; i++)
+            {
+                lock (deviceArray[i].SynchronizationRoot)
+                {
+                    surfaces[i]?.Dispose();
+                    backendTargets[i]?.Dispose();
+                }
+            }
+            if (session != IntPtr.Zero) GpuExportNative.Destroy(session);
+            TryDeleteFileQuietly(config.OutputPath);
+            return null;
+        }
+        finally
+        {
+            if (vaapiPtr != IntPtr.Zero) Marshal.FreeCoTaskMem(vaapiPtr);
+            Marshal.FreeCoTaskMem(outPtr);
         }
     }
 
-    internal void SubmitFrame(long pts, bool repeatPrevious)
+    internal uint AcquireLaneSlot(int laneIndex)
     {
-        lock (_device.SynchronizationRoot)
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        var error = GpuExportNative.Error.Create();
+        var status = GpuExportNative.AcquireLaneSlot(_session, checked((uint)laneIndex), out uint slotIndex, ref error);
+        if (status != GpuExportNative.Status.Ok)
+            throw new IOException($"Vulkan DMA-BUF 零拷贝获取槽位失败（{status}/{error.NativeCode}）：{error.Message}");
+        return slotIndex;
+    }
+
+    internal void FlushAndCopyLaneSlot(int laneIndex, uint slotIndex)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        VulkanSkiaRenderDevice device = _devices[laneIndex];
+        lock (device.SynchronizationRoot)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!repeatPrevious)
-            {
-                _packedNv12Surface!.Flush();
-                _device.GrContext.Flush();
-                _device.GrContext.Submit(false);
-            }
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+            _packedNv12Surfaces[laneIndex]!.Flush();
+            device.GrContext.Flush();
+            device.GrContext.Submit(false);
             var error = GpuExportNative.Error.Create();
-            var status = GpuExportNative.SubmitFrame(
+            var status = GpuExportNative.CopyLaneSlot(
                 _session,
-                pts,
-                repeatPrevious ? 1u : 0u,
+                checked((uint)laneIndex),
+                slotIndex,
                 VkImageLayoutColorAttachmentOptimal,
                 ref error);
             if (status != GpuExportNative.Status.Ok)
-                throw new IOException($"Vulkan DMA-BUF 零拷贝编码提交帧失败（{status}/{error.NativeCode}）：{error.Message}");
-
-            int written = Interlocked.Increment(ref _framesWritten);
-            if (_maximumOutputBytes is { } limit && (written & 7) == 0)
-            {
-                long actual = TryReadActualFileLength(_outputPath);
-                Volatile.Write(ref _cachedOutputBytes, actual);
-                if (actual > limit)
-                    throw new IOException($"零拷贝编码输出体积（{actual} 字节）超过允许上限（{limit} 字节）。");
-            }
+                throw new IOException($"Vulkan DMA-BUF 零拷贝显存复制失败（{status}/{error.NativeCode}）：{error.Message}");
         }
+    }
+
+    internal void EnqueueFrame(long pts, int laneIndex, uint slotIndex, bool repeatPrevious)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        var error = GpuExportNative.Error.Create();
+        var status = GpuExportNative.EnqueueFrame(
+            _session,
+            pts,
+            checked((uint)laneIndex),
+            slotIndex,
+            repeatPrevious ? 1u : 0u,
+            ref error);
+        if (status != GpuExportNative.Status.Ok)
+            throw new IOException($"Vulkan DMA-BUF 零拷贝帧入队失败（{status}/{error.NativeCode}）：{error.Message}");
+
+        int written = Interlocked.Increment(ref _framesWritten);
+        if (_maximumOutputBytes is { } limit && (written & 7) == 0)
+        {
+            long actual = TryReadActualFileLength(_outputPath);
+            Volatile.Write(ref _cachedOutputBytes, actual);
+            if (actual > limit)
+                throw new IOException($"零拷贝编码输出体积（{actual} 字节）超过允许上限（{limit} 字节）。");
+        }
+    }
+
+    internal void ReleaseLaneSlot(int laneIndex, uint slotIndex)
+    {
+        if (Volatile.Read(ref _disposed) || _session == IntPtr.Zero) return;
+        GpuExportNative.ReleaseLaneSlot(_session, checked((uint)laneIndex), slotIndex);
     }
 
     internal GpuZeroCopyExportStats Finish()
     {
-        lock (_device.SynchronizationRoot)
+        lock (_lifecycleGate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_finished)
@@ -231,18 +282,25 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
 
     public void Dispose()
     {
-        lock (_device.SynchronizationRoot)
+        lock (_lifecycleGate)
         {
             if (_disposed) return;
             _disposed = true;
-            _packedNv12Surface?.Dispose();
-            _packedNv12Surface = null;
-            _backendTarget?.Dispose();
-            _backendTarget = null;
+            // 先销毁原生会话并等待后台编码线程退出，再释放各路 Skia 包装表面。
             if (_session != IntPtr.Zero)
             {
                 GpuExportNative.Destroy(_session);
                 _session = IntPtr.Zero;
+            }
+            for (int i = 0; i < _devices.Length; i++)
+            {
+                lock (_devices[i].SynchronizationRoot)
+                {
+                    _packedNv12Surfaces[i]?.Dispose();
+                    _packedNv12Surfaces[i] = null;
+                    _backendTargets[i]?.Dispose();
+                    _backendTargets[i] = null;
+                }
             }
             if (!_finished)
                 TryDeleteFileQuietly(_outputPath);

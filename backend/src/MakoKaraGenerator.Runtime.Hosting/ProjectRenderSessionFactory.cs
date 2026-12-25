@@ -117,10 +117,15 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         token.ThrowIfCancellationRequested();
         var backend = _renderBackendOptions ?? SkiaRenderBackendOptions.FromEnvironment();
         bool vulkan = backend.Backend == SkiaRenderBackend.Vulkan;
-        // Vulkan 导出改用单共享 VkDevice + 多核并行 PrepareAsync 窗口（消除 N× VkDevice 显存复制与驱动队列争抢）；
+        // Vulkan 预览固定单路；Vulkan 导出默认启用最多 4 路并行 VkDevice/GRContext，避免有字幕/特效时单核 Skia 命令录制饿死 GPU；
         // CPU 导出放开核心上限至 16 路并发，充分吃满多核光栅化。
-        int laneCount = enableGpuPreview || vulkan ? 1 : Math.Clamp(maxConcurrency, 1, 16);
-        int prepareConcurrency = enableGpuPreview ? 1 : Math.Clamp(maxConcurrency, 1, vulkan ? 8 : laneCount);
+        int vulkanExportMaxLanes = int.TryParse(Environment.GetEnvironmentVariable("MAKO_EXPORT_VULKAN_LANES"), out int envLanes)
+            ? Math.Clamp(envLanes, 1, 6)
+            : 4;
+        int laneCount = enableGpuPreview
+            ? 1
+            : Math.Clamp(maxConcurrency, 1, vulkan ? vulkanExportMaxLanes : 16);
+        int prepareConcurrency = enableGpuPreview ? 1 : Math.Clamp(maxConcurrency, 1, vulkan ? Math.Max(laneCount, 8) : laneCount);
         if (gpuPreparation is not null && (!enableGpuPreview || !vulkan))
             throw new InvalidOperationException("GPU 预热只能转移给显式 Vulkan shared preview 会话。");
         PreviewTransportKind? transport = enableGpuPreview

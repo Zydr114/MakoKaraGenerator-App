@@ -96,8 +96,8 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     public bool SupportsGpuZeroCopyExport =>
         !_disposed
         && OperatingSystem.IsLinux()
-        && lanes.Count == 1
-        && lanes[0].Device is VulkanSkiaRenderDevice { SupportsDmaBufExport: true }
+        && lanes.Count >= 1
+        && lanes.All(static lane => lane.Device is VulkanSkiaRenderDevice { SupportsDmaBufExport: true })
         && GpuExportNative.IsAvailable;
 
     /// <inheritdoc/>
@@ -107,14 +107,22 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     {
         ArgumentNullException.ThrowIfNull(config);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!SupportsGpuZeroCopyExport || lanes[0].Device is not VulkanSkiaRenderDevice vkDevice)
+        if (!SupportsGpuZeroCopyExport)
             return ValueTask.FromResult<IGpuZeroCopyExportChannel?>(null);
 
-        VulkanGpuZeroCopyEncoder? encoder = VulkanGpuZeroCopyEncoder.TryCreate(vkDevice, config);
+        VulkanSkiaRenderDevice[] vkDevices = new VulkanSkiaRenderDevice[lanes.Count];
+        for (int i = 0; i < lanes.Count; i++)
+        {
+            if (lanes[i].Device is not VulkanSkiaRenderDevice vkDevice)
+                return ValueTask.FromResult<IGpuZeroCopyExportChannel?>(null);
+            vkDevices[i] = vkDevice;
+        }
+
+        VulkanGpuZeroCopyEncoder? encoder = VulkanGpuZeroCopyEncoder.TryCreateMulti(vkDevices, config);
         if (encoder is null)
             return ValueTask.FromResult<IGpuZeroCopyExportChannel?>(null);
 
-        return ValueTask.FromResult<IGpuZeroCopyExportChannel?>(new GpuZeroCopyExportChannel(this, lanes[0], encoder));
+        return ValueTask.FromResult<IGpuZeroCopyExportChannel?>(new GpuZeroCopyExportChannel(this, lanes, encoder));
     }
 
     public int MaxConcurrency => _maxConcurrency;
@@ -925,24 +933,39 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
     }
 
-    private sealed class GpuZeroCopyExportChannel(
-        ProjectRenderSession owner,
-        RenderLane lane,
-        VulkanGpuZeroCopyEncoder encoder) : IGpuZeroCopyExportChannel
+    private sealed class GpuZeroCopyExportChannel : IGpuZeroCopyExportChannel
     {
-        private Task _gpuSubmitTail = Task.CompletedTask;
-        private bool _hasSubmitted;
-        private string? _lastStaticKey;
+        private readonly ProjectRenderSession _owner;
+        private readonly IReadOnlyList<RenderLane> _lanes;
+        private readonly VulkanGpuZeroCopyEncoder _encoder;
+        private readonly Channel<int> _freeLaneIndices;
+        private Task _enqueueTail = Task.CompletedTask;
+        private bool _hasScheduledFrame;
+        private string? _lastScheduledStaticKey;
         private ImmutableArray<RenderMaterialDiagnostic> _lastMaterialDiagnostics = [];
         private ImmutableArray<RenderImageEffectDiagnostic> _lastImageEffectDiagnostics = [];
         private RuntimeDiagnosticSnapshot _lastDiagnosticSnapshot = RuntimeDiagnosticSnapshot.Empty;
         private bool _disposed;
 
-        public int MaxConcurrency => owner.MaxConcurrency;
+        internal GpuZeroCopyExportChannel(
+            ProjectRenderSession owner,
+            IReadOnlyList<RenderLane> lanes,
+            VulkanGpuZeroCopyEncoder encoder)
+        {
+            _owner = owner;
+            _lanes = lanes;
+            _encoder = encoder;
+            _freeLaneIndices = Channel.CreateBounded<int>(lanes.Count);
+            for (int i = 0; i < lanes.Count; i++)
+                _freeLaneIndices.Writer.TryWrite(i);
+        }
+
+        // 每路有 2 个双缓冲 DMA-BUF 槽位，允许最多 laneCount * 2 帧在途以彻底消除帧间气泡与队头阻塞。
+        public int MaxConcurrency => Math.Max(_owner.MaxConcurrency, _lanes.Count * 2);
         public string ActualVideoEncoder => VulkanGpuZeroCopyEncoder.ActualVideoEncoder;
-        public string HardwareEncoderSettings => encoder.HardwareEncoderSettings;
-        public long CurrentOutputBytes => encoder.CurrentOutputBytes;
-        public int FramesWritten => encoder.FramesWritten;
+        public string HardwareEncoderSettings => _encoder.HardwareEncoderSettings;
+        public long CurrentOutputBytes => _encoder.CurrentOutputBytes;
+        public int FramesWritten => _encoder.FramesWritten;
 
         public async ValueTask<Task<GpuZeroCopyFrameResult>> BeginRenderAndSubmitAsync(
             RenderRequest request,
@@ -951,72 +974,31 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(request);
-            ObjectDisposedException.ThrowIf(_disposed || owner._disposed, this);
-            ProjectSnapshot currentSnapshot = Volatile.Read(ref owner._snapshot);
+            ObjectDisposedException.ThrowIf(_disposed || _owner._disposed, this);
+            ProjectSnapshot currentSnapshot = Volatile.Read(ref _owner._snapshot);
             if (!ReferenceEquals(request.Project, currentSnapshot))
                 throw new PreparedFrameException("RenderSessionInputsMismatch", "渲染会话不属于当前快照。");
 
-            IEvaluatedFrameSource? leasedPrepareSource = null;
-            if (owner._prepareSources is { } preparePool)
-                leasedPrepareSource = await preparePool.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var target = request.ResolveTarget();
+            string? staticKey = TryComputeStaticFrameKey(currentSnapshot, request, target, out _);
 
-            Task previousGpuTurn = _gpuSubmitTail;
-            var myTurnDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _gpuSubmitTail = myTurnDone.Task;
+            Task previousEnqueue = _enqueueTail;
+            var myEnqueueDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _enqueueTail = myEnqueueDone.Task;
 
-            return Task.Run(async () =>
+            // 确定性静态帧在准入阶段即跳过全部 CPU/GPU 渲染，直接复用上一帧驻留显存的 NV12 表面。
+            if (staticKey is not null
+                && !capturePreviewBgra
+                && _hasScheduledFrame
+                && string.Equals(staticKey, _lastScheduledStaticKey, StringComparison.Ordinal))
             {
-                try
+                return Task.Run(async () =>
                 {
-                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, request.CancellationToken);
-                    var target = request.ResolveTarget();
-                    string? staticKey = TryComputeStaticFrameKey(currentSnapshot, request, target, out _);
-
-                    PreparedRenderFrame? prepared = null;
-                    if (leasedPrepareSource is not null)
+                    try
                     {
-                        try
-                        {
-                            using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
-                                prepared = await leasedPrepareSource.PrepareAsync(
-                                    request.TimeUs,
-                                    OutputMode.Opaque,
-                                    target,
-                                    linked.Token).ConfigureAwait(false);
-                        }
-                        finally
-                        {
-                            owner._prepareSources!.Writer.TryWrite(leasedPrepareSource);
-                            leasedPrepareSource = null;
-                        }
-                    }
-                    else if (owner._source is { } singleSource)
-                    {
-                        await owner._prepareGate.WaitAsync(linked.Token).ConfigureAwait(false);
-                        try
-                        {
-                            using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
-                                prepared = await singleSource.PrepareAsync(
-                                    request.TimeUs,
-                                    OutputMode.Opaque,
-                                    target,
-                                    linked.Token).ConfigureAwait(false);
-                        }
-                        finally
-                        {
-                            owner._prepareGate.Release();
-                        }
-                    }
-
-                    await previousGpuTurn.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                    linked.Token.ThrowIfCancellationRequested();
-
-                    if (staticKey is not null
-                        && !capturePreviewBgra
-                        && _hasSubmitted
-                        && string.Equals(staticKey, _lastStaticKey, StringComparison.Ordinal))
-                    {
-                        encoder.SubmitFrame(frameIndex, repeatPrevious: true);
+                        await previousEnqueue.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        _encoder.EnqueueFrame(frameIndex, 0, 0, repeatPrevious: true);
                         return new GpuZeroCopyFrameResult
                         {
                             TimeUs = request.TimeUs,
@@ -1026,35 +1008,100 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                             DiagnosticSnapshot = _lastDiagnosticSnapshot,
                         };
                     }
+                    finally
+                    {
+                        myEnqueueDone.TrySetResult();
+                    }
+                }, CancellationToken.None);
+            }
+
+            _hasScheduledFrame = true;
+            _lastScheduledStaticKey = staticKey;
+
+            int laneIndex;
+            try
+            {
+                laneIndex = await _freeLaneIndices.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                myEnqueueDone.TrySetResult();
+                throw;
+            }
+
+            RenderLane lane = _lanes[laneIndex];
+            return Task.Run(async () =>
+            {
+                bool laneReturned = false;
+                bool slotAcquired = false;
+                bool enqueued = false;
+                uint slotIndex = 0;
+                GpuZeroCopyFrameResult? result = null;
+                try
+                {
+                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, request.CancellationToken);
+                    var activeSource = lane.Source ?? _owner._source;
+                    PreparedRenderFrame? prepared = null;
+                    if (activeSource is not null)
+                    {
+                        if (lane.Source is not null)
+                        {
+                            using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
+                                prepared = await activeSource.PrepareAsync(request.TimeUs, OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await _owner._prepareGate.WaitAsync(linked.Token).ConfigureAwait(false);
+                            try
+                            {
+                                using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
+                                    prepared = await activeSource.PrepareAsync(request.TimeUs, OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                _owner._prepareGate.Release();
+                            }
+                        }
+                    }
+
+                    linked.Token.ThrowIfCancellationRequested();
+                    // 获取当前 lane 的空闲 DMA-BUF 槽位，随后 100% 与其他 lane 并行完成 Skia 绘制与 GPU 拷贝！
+                    slotIndex = _encoder.AcquireLaneSlot(laneIndex);
+                    slotAcquired = true;
 
                     RenderRequest drawRequest = prepared is null
                         ? request with { CancellationToken = linked.Token }
                         : request with { PreparedFrame = prepared, CancellationToken = linked.Token };
-                    GpuZeroCopyFrameResult result = lane.Renderer.RenderToPackedNv12Target(
+                    result = lane.Renderer.RenderToPackedNv12Target(
                         drawRequest,
-                        encoder.PackedNv12Surface,
+                        _encoder.GetPackedNv12Surface(laneIndex),
                         capturePreviewBgra);
-                    try
-                    {
-                        encoder.SubmitFrame(frameIndex, repeatPrevious: false);
-                        _hasSubmitted = true;
-                        _lastStaticKey = staticKey;
-                        _lastMaterialDiagnostics = result.MaterialDiagnostics;
-                        _lastImageEffectDiagnostics = result.ImageEffectDiagnostics;
-                        _lastDiagnosticSnapshot = result.DiagnosticSnapshot;
-                        return result;
-                    }
-                    catch
-                    {
-                        result.Dispose();
-                        throw;
-                    }
+                    _encoder.FlushAndCopyLaneSlot(laneIndex, slotIndex);
+
+                    // staging_image 内容已完整拷入本 lane 的独立 DMA-BUF 槽位，立即归还 lane 开启后续帧渲染！
+                    _freeLaneIndices.Writer.TryWrite(laneIndex);
+                    laneReturned = true;
+
+                    await previousEnqueue.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    linked.Token.ThrowIfCancellationRequested();
+
+                    _encoder.EnqueueFrame(frameIndex, laneIndex, slotIndex, repeatPrevious: false);
+                    enqueued = true;
+                    _lastMaterialDiagnostics = result.MaterialDiagnostics;
+                    _lastImageEffectDiagnostics = result.ImageEffectDiagnostics;
+                    _lastDiagnosticSnapshot = result.DiagnosticSnapshot;
+                    var completed = result;
+                    result = null;
+                    return completed;
                 }
                 finally
                 {
-                    if (leasedPrepareSource is not null)
-                        owner._prepareSources!.Writer.TryWrite(leasedPrepareSource);
-                    myTurnDone.TrySetResult();
+                    result?.Dispose();
+                    if (slotAcquired && !enqueued)
+                        _encoder.ReleaseLaneSlot(laneIndex, slotIndex);
+                    if (!laneReturned)
+                        _freeLaneIndices.Writer.TryWrite(laneIndex);
+                    myEnqueueDone.TrySetResult();
                 }
             }, CancellationToken.None);
         }
@@ -1062,17 +1109,17 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         public async ValueTask<GpuZeroCopyExportStats> FinishAsync(CancellationToken cancellationToken = default)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            await _gpuSubmitTail.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await _enqueueTail.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             cancellationToken.ThrowIfCancellationRequested();
-            return encoder.Finish();
+            return _encoder.Finish();
         }
 
         public async ValueTask DisposeAsync()
         {
             if (_disposed) return;
             _disposed = true;
-            await _gpuSubmitTail.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            encoder.Dispose();
+            await _enqueueTail.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            _encoder.Dispose();
         }
     }
 }

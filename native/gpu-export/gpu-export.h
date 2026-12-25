@@ -5,7 +5,7 @@
 extern "C" {
 #endif
 
-#define MKG_GPU_EXPORT_ABI_VERSION 1u
+#define MKG_GPU_EXPORT_ABI_VERSION 2u
 
 typedef enum mkg_gpu_export_status {
   MKG_GPU_EXPORT_OK = 0,
@@ -44,7 +44,7 @@ typedef struct mkg_gpu_export_config {
   uint32_t fps_num;
   uint32_t fps_den;
   int32_t qp;
-  uint32_t slot_count;
+  uint32_t slots_per_lane;
   const char *vaapi_device_path;
   const char *output_path;
 } mkg_gpu_export_config;
@@ -80,19 +80,39 @@ typedef struct mkg_gpu_export_session mkg_gpu_export_session;
 
 uint32_t mkg_gpu_export_abi_version(void);
 
-mkg_gpu_export_status mkg_gpu_export_create(
-    const mkg_gpu_export_context *context,
+mkg_gpu_export_status mkg_gpu_export_create_multi(
+    const mkg_gpu_export_context *contexts,
+    uint32_t lane_count,
     const mkg_gpu_export_config *config,
     mkg_gpu_export_session **out_session,
-    mkg_gpu_export_target_info *out_target,
+    mkg_gpu_export_target_info *out_targets,
     mkg_gpu_export_error *out_error);
 
-mkg_gpu_export_status mkg_gpu_export_submit_frame(
+mkg_gpu_export_status mkg_gpu_export_acquire_lane_slot(
     mkg_gpu_export_session *session,
-    int64_t pts,
-    uint32_t repeat_previous,
+    uint32_t lane_index,
+    uint32_t *out_slot_index,
+    mkg_gpu_export_error *out_error);
+
+mkg_gpu_export_status mkg_gpu_export_copy_lane_slot(
+    mkg_gpu_export_session *session,
+    uint32_t lane_index,
+    uint32_t slot_index,
     uint32_t source_layout,
     mkg_gpu_export_error *out_error);
+
+mkg_gpu_export_status mkg_gpu_export_enqueue_frame(
+    mkg_gpu_export_session *session,
+    int64_t pts,
+    uint32_t lane_index,
+    uint32_t slot_index,
+    uint32_t repeat_previous,
+    mkg_gpu_export_error *out_error);
+
+void mkg_gpu_export_release_lane_slot(
+    mkg_gpu_export_session *session,
+    uint32_t lane_index,
+    uint32_t slot_index);
 
 mkg_gpu_export_status mkg_gpu_export_finish(
     mkg_gpu_export_session *session,

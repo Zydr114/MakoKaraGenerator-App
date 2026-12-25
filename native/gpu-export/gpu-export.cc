@@ -1,13 +1,19 @@
 #include "gpu-export.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <fcntl.h>
 #include <libdrm/drm_fourcc.h>
+#include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <unistd.h>
 #include <va/va.h>
 #include <va/va_drmcommon.h>
@@ -92,6 +98,14 @@ uint32_t FindMemoryType(VkPhysicalDevice physical, uint32_t type_bits,
                       "no suitable Vulkan device-local memory type");
 }
 
+constexpr VkImageUsageFlags kStagingUsage =
+    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+    VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+
+constexpr VkImageUsageFlags kSlotUsage =
+    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+
 struct ExportSlot {
   VkImage image{};
   VkDeviceMemory memory{};
@@ -104,41 +118,47 @@ struct ExportSlot {
   VkFence fence{};
   bool fence_submitted = false;
   VASurfaceID va_surface = VA_INVALID_SURFACE;
+  bool in_use = false;
 };
 
-constexpr VkImageUsageFlags kStagingUsage =
-    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-    VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-
-constexpr VkImageUsageFlags kSlotUsage =
-    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-
-} // namespace
-
-struct mkg_gpu_export_session {
+struct VulkanLane {
   VkInstance vk_instance{};
   VkPhysicalDevice vk_physical{};
   VkDevice vk_device{};
   VkQueue vk_queue{};
   uint32_t vk_queue_family = 0;
 
-  uint32_t width = 0;
-  uint32_t height = 0;
-  uint32_t packed_width = 0;  // width / 4 (RGBA8888 pixels holding 4 Y or 2 UV bytes each)
-  uint32_t packed_height = 0; // height * 3 / 2 (rows 0..H-1 = Y, rows H..H*3/2-1 = UV)
-  uint32_t fps_num = 30;
-  uint32_t fps_den = 1;
-
-  // Optimal RGBA8888 packed-NV12 target wrapped by SkiaSharp as GRBackendRenderTarget.
   VkImage staging_image{};
   VkDeviceMemory staging_memory{};
   VkDeviceSize staging_alloc_size{};
   VkCommandPool cmd_pool{};
   std::vector<ExportSlot> slots;
-  size_t next_slot = 0;
+  uint32_t cursor = 0;
 
-  // VAAPI + FFmpeg libavcodec/libavformat state.
+  std::mutex slot_mutex;
+  std::condition_variable slot_cv;
+};
+
+struct QueuedFrame {
+  int64_t pts = 0;
+  uint32_t lane_index = 0;
+  uint32_t slot_index = 0;
+  bool repeat_previous = false;
+};
+
+} // namespace
+
+struct mkg_gpu_export_session {
+  uint32_t width = 0;
+  uint32_t height = 0;
+  uint32_t packed_width = 0;
+  uint32_t packed_height = 0;
+  uint32_t fps_num = 30;
+  uint32_t fps_den = 1;
+
+  std::vector<std::unique_ptr<VulkanLane>> lanes;
+
+  // Shared VAAPI + FFmpeg libavcodec/libavformat state (owned by encoder thread after start).
   AVBufferRef *hw_device_ctx = nullptr;
   AVBufferRef *hw_frames_ctx = nullptr;
   VADisplay va_display = nullptr;
@@ -152,17 +172,77 @@ struct mkg_gpu_export_session {
   AVPacket *packet = nullptr;
   AVFrame *last_nv12_frame = nullptr;
 
+  // Dedicated async VAAPI encoder thread & queue.
+  std::mutex enc_mutex;
+  std::condition_variable enc_cv;
+  std::deque<QueuedFrame> enc_queue;
+  bool enc_eof = false;
+  bool enc_abort = false;
+  std::thread enc_thread;
+
+  // Thread-safe error latch.
+  std::mutex err_mutex;
+  std::atomic<bool> has_error{false};
+  mkg_gpu_export_status err_status = MKG_GPU_EXPORT_OK;
+  int32_t err_code = 0;
+  std::string err_message;
+
   bool finished = false;
-  bool has_submitted_frame = false;
-  uint64_t frames_submitted = 0;
-  uint64_t frames_repeated = 0;
-  uint64_t gpu_copies = 0;
-  uint64_t packets_written = 0;
-  uint64_t bytes_written = 0;
+  bool has_encoded_frame = false;
+  std::atomic<uint64_t> frames_submitted{0};
+  std::atomic<uint64_t> frames_repeated{0};
+  std::atomic<uint64_t> gpu_copies{0};
+  std::atomic<uint64_t> packets_written{0};
+  std::atomic<uint64_t> bytes_written{0};
 
   ~mkg_gpu_export_session() { Cleanup(); }
 
+  void RecordError(mkg_gpu_export_status st, int32_t code,
+                   const std::string &msg) noexcept {
+    {
+      std::lock_guard<std::mutex> lock(err_mutex);
+      if (!has_error.load(std::memory_order_relaxed)) {
+        err_status = st;
+        err_code = code;
+        err_message = msg;
+        has_error.store(true, std::memory_order_release);
+      }
+    }
+    WakeAllLanes();
+  }
+
+  void ThrowIfError() {
+    if (!has_error.load(std::memory_order_acquire))
+      return;
+    std::lock_guard<std::mutex> lock(err_mutex);
+    throw ExportFailure(err_status, err_message, err_code);
+  }
+
+  void WakeAllLanes() noexcept {
+    for (auto &lane : lanes) {
+      if (!lane)
+        continue;
+      std::lock_guard<std::mutex> lock(lane->slot_mutex);
+      lane->slot_cv.notify_all();
+    }
+  }
+
+  void StopEncoderThread(bool abort_now) noexcept {
+    if (!enc_thread.joinable())
+      return;
+    {
+      std::lock_guard<std::mutex> lock(enc_mutex);
+      if (abort_now)
+        enc_abort = true;
+      enc_eof = true;
+    }
+    enc_cv.notify_all();
+    enc_thread.join();
+  }
+
   void Cleanup() noexcept {
+    StopEncoderThread(/*abort_now=*/true);
+
     if (last_nv12_frame) {
       av_frame_free(&last_nv12_frame);
     }
@@ -192,10 +272,14 @@ struct mkg_gpu_export_session {
         vaDestroyConfig(va_display, vpp_config);
         vpp_config = VA_INVALID_ID;
       }
-      for (auto &slot : slots) {
-        if (slot.va_surface != VA_INVALID_SURFACE) {
-          vaDestroySurfaces(va_display, &slot.va_surface, 1);
-          slot.va_surface = VA_INVALID_SURFACE;
+      for (auto &lane : lanes) {
+        if (!lane)
+          continue;
+        for (auto &slot : lane->slots) {
+          if (slot.va_surface != VA_INVALID_SURFACE) {
+            vaDestroySurfaces(va_display, &slot.va_surface, 1);
+            slot.va_surface = VA_INVALID_SURFACE;
+          }
         }
       }
       va_display = nullptr;
@@ -207,53 +291,63 @@ struct mkg_gpu_export_session {
       av_buffer_unref(&hw_device_ctx);
     }
 
-    if (vk_device) {
-      for (auto &slot : slots) {
+    for (auto &lane : lanes) {
+      if (!lane || !lane->vk_device)
+        continue;
+      for (auto &slot : lane->slots) {
         if (slot.fence && slot.fence_submitted) {
-          vkWaitForFences(vk_device, 1, &slot.fence, VK_TRUE, UINT64_MAX);
+          vkWaitForFences(lane->vk_device, 1, &slot.fence, VK_TRUE, UINT64_MAX);
           slot.fence_submitted = false;
         }
       }
-      for (auto &slot : slots) {
+      for (auto &slot : lane->slots) {
         if (slot.dmabuf_fd >= 0) {
           close(slot.dmabuf_fd);
           slot.dmabuf_fd = -1;
         }
         if (slot.fence) {
-          vkDestroyFence(vk_device, slot.fence, nullptr);
+          vkDestroyFence(lane->vk_device, slot.fence, nullptr);
           slot.fence = VK_NULL_HANDLE;
         }
         if (slot.image) {
-          vkDestroyImage(vk_device, slot.image, nullptr);
+          vkDestroyImage(lane->vk_device, slot.image, nullptr);
           slot.image = VK_NULL_HANDLE;
         }
         if (slot.memory) {
-          vkFreeMemory(vk_device, slot.memory, nullptr);
+          vkFreeMemory(lane->vk_device, slot.memory, nullptr);
           slot.memory = VK_NULL_HANDLE;
         }
       }
-      if (cmd_pool) {
-        vkDestroyCommandPool(vk_device, cmd_pool, nullptr);
-        cmd_pool = VK_NULL_HANDLE;
+      if (lane->cmd_pool) {
+        vkDestroyCommandPool(lane->vk_device, lane->cmd_pool, nullptr);
+        lane->cmd_pool = VK_NULL_HANDLE;
       }
-      if (staging_image) {
-        vkDestroyImage(vk_device, staging_image, nullptr);
-        staging_image = VK_NULL_HANDLE;
+      if (lane->staging_image) {
+        vkDestroyImage(lane->vk_device, lane->staging_image, nullptr);
+        lane->staging_image = VK_NULL_HANDLE;
       }
-      if (staging_memory) {
-        vkFreeMemory(vk_device, staging_memory, nullptr);
-        staging_memory = VK_NULL_HANDLE;
+      if (lane->staging_memory) {
+        vkFreeMemory(lane->vk_device, lane->staging_memory, nullptr);
+        lane->staging_memory = VK_NULL_HANDLE;
       }
     }
+    lanes.clear();
   }
 
-  void InitVulkan(const mkg_gpu_export_config &cfg) {
+  void InitVulkanLane(VulkanLane &lane, const mkg_gpu_export_context &ctx,
+                      uint32_t slots_per_lane) {
+    lane.vk_instance = reinterpret_cast<VkInstance>(ctx.instance);
+    lane.vk_physical = reinterpret_cast<VkPhysicalDevice>(ctx.physical_device);
+    lane.vk_device = reinterpret_cast<VkDevice>(ctx.device);
+    lane.vk_queue = reinterpret_cast<VkQueue>(ctx.queue);
+    lane.vk_queue_family = ctx.queue_family;
+
     uint32_t ext_count = 0;
-    CheckVk(vkEnumerateDeviceExtensionProperties(vk_physical, nullptr,
+    CheckVk(vkEnumerateDeviceExtensionProperties(lane.vk_physical, nullptr,
                                                  &ext_count, nullptr),
             "enumerate extensions");
     std::vector<VkExtensionProperties> exts(ext_count);
-    CheckVk(vkEnumerateDeviceExtensionProperties(vk_physical, nullptr,
+    CheckVk(vkEnumerateDeviceExtensionProperties(lane.vk_physical, nullptr,
                                                  &ext_count, exts.data()),
             "enumerate extensions");
     const char *required[] = {VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
@@ -270,17 +364,17 @@ struct mkg_gpu_export_session {
     }
 
     auto get_fd = reinterpret_cast<PFN_vkGetMemoryFdKHR>(
-        vkGetDeviceProcAddr(vk_device, "vkGetMemoryFdKHR"));
+        vkGetDeviceProcAddr(lane.vk_device, "vkGetMemoryFdKHR"));
     auto get_modifier =
         reinterpret_cast<PFN_vkGetImageDrmFormatModifierPropertiesEXT>(
-            vkGetDeviceProcAddr(vk_device,
+            vkGetDeviceProcAddr(lane.vk_device,
                                 "vkGetImageDrmFormatModifierPropertiesEXT"));
     if (!get_fd || !get_modifier) {
       throw ExportFailure(MKG_GPU_EXPORT_UNSUPPORTED,
                           "Vulkan DMA-BUF device proc addresses unavailable");
     }
 
-    // 1. Create staging OPTIMAL RGBA8888 packed-NV12 image for SkiaSharp.
+    // 1. Staging OPTIMAL RGBA8888 packed-NV12 image wrapped by SkiaSharp.
     VkImageCreateInfo stage_info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     stage_info.imageType = VK_IMAGE_TYPE_2D;
     stage_info.format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -292,37 +386,39 @@ struct mkg_gpu_export_session {
     stage_info.usage = kStagingUsage;
     stage_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     stage_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    CheckVk(vkCreateImage(vk_device, &stage_info, nullptr, &staging_image),
+    CheckVk(vkCreateImage(lane.vk_device, &stage_info, nullptr,
+                          &lane.staging_image),
             "create staging image");
 
     VkMemoryRequirements stage_req{};
-    vkGetImageMemoryRequirements(vk_device, staging_image, &stage_req);
+    vkGetImageMemoryRequirements(lane.vk_device, lane.staging_image,
+                                 &stage_req);
     uint32_t stage_mem_type = FindMemoryType(
-        vk_physical, stage_req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        lane.vk_physical, stage_req.memoryTypeBits,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     VkMemoryAllocateInfo stage_alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     stage_alloc.allocationSize = stage_req.size;
     stage_alloc.memoryTypeIndex = stage_mem_type;
-    CheckVk(vkAllocateMemory(vk_device, &stage_alloc, nullptr, &staging_memory),
+    CheckVk(vkAllocateMemory(lane.vk_device, &stage_alloc, nullptr,
+                             &lane.staging_memory),
             "allocate staging memory");
-    staging_alloc_size = stage_req.size;
-    CheckVk(vkBindImageMemory(vk_device, staging_image, staging_memory, 0),
+    lane.staging_alloc_size = stage_req.size;
+    CheckVk(vkBindImageMemory(lane.vk_device, lane.staging_image,
+                              lane.staging_memory, 0),
             "bind staging image");
 
-    // 2. Create command pool.
+    // 2. Lane-private command pool.
     VkCommandPoolCreateInfo pool_info{
         VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
-    pool_info.queueFamilyIndex = vk_queue_family;
+    pool_info.queueFamilyIndex = lane.vk_queue_family;
     pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    CheckVk(vkCreateCommandPool(vk_device, &pool_info, nullptr, &cmd_pool),
-            "create command pool");
+    CheckVk(
+        vkCreateCommandPool(lane.vk_device, &pool_info, nullptr, &lane.cmd_pool),
+        "create command pool");
 
-    // 3. Allocate exportable linear DMA-BUF packed-NV12 slots.
-    uint32_t count = cfg.slot_count ? cfg.slot_count : 2u;
-    if (count < 2u || count > 4u)
-      count = 2u;
-    slots.resize(count);
-
-    for (auto &slot : slots) {
+    // 3. Double-buffered exportable linear DMA-BUF slots on this lane.
+    lane.slots.resize(slots_per_lane);
+    for (auto &slot : lane.slots) {
       uint64_t linear_mod = DRM_FORMAT_MOD_LINEAR;
       VkImageDrmFormatModifierListCreateInfoEXT mod_list{
           VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT};
@@ -346,12 +442,12 @@ struct mkg_gpu_export_session {
       img_info.usage = kSlotUsage;
       img_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
       img_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-      CheckVk(vkCreateImage(vk_device, &img_info, nullptr, &slot.image),
+      CheckVk(vkCreateImage(lane.vk_device, &img_info, nullptr, &slot.image),
               "create dmabuf slot image");
 
       VkMemoryRequirements req{};
-      vkGetImageMemoryRequirements(vk_device, slot.image, &req);
-      uint32_t mem_type = FindMemoryType(vk_physical, req.memoryTypeBits,
+      vkGetImageMemoryRequirements(lane.vk_device, slot.image, &req);
+      uint32_t mem_type = FindMemoryType(lane.vk_physical, req.memoryTypeBits,
                                          VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 
       VkMemoryDedicatedAllocateInfo dedicated{
@@ -366,15 +462,15 @@ struct mkg_gpu_export_session {
       alloc.pNext = &export_alloc;
       alloc.allocationSize = req.size;
       alloc.memoryTypeIndex = mem_type;
-      CheckVk(vkAllocateMemory(vk_device, &alloc, nullptr, &slot.memory),
+      CheckVk(vkAllocateMemory(lane.vk_device, &alloc, nullptr, &slot.memory),
               "allocate dmabuf slot memory");
       slot.allocation_size = req.size;
-      CheckVk(vkBindImageMemory(vk_device, slot.image, slot.memory, 0),
+      CheckVk(vkBindImageMemory(lane.vk_device, slot.image, slot.memory, 0),
               "bind dmabuf slot image");
 
       VkImageDrmFormatModifierPropertiesEXT actual_mod{
           VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_PROPERTIES_EXT};
-      CheckVk(get_modifier(vk_device, slot.image, &actual_mod),
+      CheckVk(get_modifier(lane.vk_device, slot.image, &actual_mod),
               "query slot modifier");
       if (actual_mod.drmFormatModifier != DRM_FORMAT_MOD_LINEAR) {
         throw ExportFailure(MKG_GPU_EXPORT_UNSUPPORTED,
@@ -383,7 +479,7 @@ struct mkg_gpu_export_session {
 
       VkImageSubresource plane{VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT, 0, 0};
       VkSubresourceLayout layout{};
-      vkGetImageSubresourceLayout(vk_device, slot.image, &plane, &layout);
+      vkGetImageSubresourceLayout(lane.vk_device, slot.image, &plane, &layout);
       slot.stride = layout.rowPitch;
       slot.offset = layout.offset;
       if (slot.stride < width ||
@@ -396,7 +492,7 @@ struct mkg_gpu_export_session {
       fd_info.memory = slot.memory;
       fd_info.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
       int fd = -1;
-      CheckVk(get_fd(vk_device, &fd_info, &fd), "export slot dmabuf fd");
+      CheckVk(get_fd(lane.vk_device, &fd_info, &fd), "export slot dmabuf fd");
       if (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0) {
         close(fd);
         throw ExportFailure(MKG_GPU_EXPORT_IO_ERROR, "fcntl FD_CLOEXEC failed",
@@ -406,19 +502,19 @@ struct mkg_gpu_export_session {
 
       VkCommandBufferAllocateInfo cmd_alloc{
           VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-      cmd_alloc.commandPool = cmd_pool;
+      cmd_alloc.commandPool = lane.cmd_pool;
       cmd_alloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
       cmd_alloc.commandBufferCount = 1;
-      CheckVk(vkAllocateCommandBuffers(vk_device, &cmd_alloc, &slot.cmd),
+      CheckVk(vkAllocateCommandBuffers(lane.vk_device, &cmd_alloc, &slot.cmd),
               "allocate slot cmd");
 
       VkFenceCreateInfo fence_info{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-      CheckVk(vkCreateFence(vk_device, &fence_info, nullptr, &slot.fence),
+      CheckVk(vkCreateFence(lane.vk_device, &fence_info, nullptr, &slot.fence),
               "create slot fence");
     }
   }
 
-  void InitVaapiAndEncoder(const mkg_gpu_export_config &cfg) {
+  void InitSharedVaapiAndEncoder(const mkg_gpu_export_config &cfg) {
     const char *device_path =
         (cfg.vaapi_device_path && cfg.vaapi_device_path[0] != '\0')
             ? cfg.vaapi_device_path
@@ -435,62 +531,60 @@ struct mkg_gpu_export_session {
                           "VAAPI display handle is null");
     }
 
-    // Import each packed linear DMA-BUF slot as a 2-plane NV12 VASurfaceID (zero copy, zero CSC!).
-    for (auto &slot : slots) {
-      VADRMPRIMESurfaceDescriptor prime{};
-      prime.fourcc = VA_FOURCC_NV12;
-      prime.width = width;
-      prime.height = height;
-      prime.num_objects = 1;
-      prime.objects[0].fd = slot.dmabuf_fd;
-      prime.objects[0].size = static_cast<uint32_t>(slot.allocation_size);
-      prime.objects[0].drm_format_modifier = DRM_FORMAT_MOD_LINEAR;
-      prime.num_layers = 2;
-      // Layer 0: Y plane (rows 0 .. height-1)
-      prime.layers[0].drm_format = DRM_FORMAT_R8;
-      prime.layers[0].num_planes = 1;
-      prime.layers[0].object_index[0] = 0;
-      prime.layers[0].offset[0] = static_cast<uint32_t>(slot.offset);
-      prime.layers[0].pitch[0] = static_cast<uint32_t>(slot.stride);
-      // Layer 1: interleaved UV plane (rows height .. height*3/2-1)
-      prime.layers[1].drm_format = DRM_FORMAT_GR88;
-      prime.layers[1].num_planes = 1;
-      prime.layers[1].object_index[0] = 0;
-      prime.layers[1].offset[0] =
-          static_cast<uint32_t>(slot.offset + slot.stride * height);
-      prime.layers[1].pitch[0] = static_cast<uint32_t>(slot.stride);
-
-      VASurfaceAttrib attribs[2]{};
-      attribs[0].type = VASurfaceAttribMemoryType;
-      attribs[0].flags = VA_SURFACE_ATTRIB_SETTABLE;
-      attribs[0].value.type = VAGenericValueTypeInteger;
-      attribs[0].value.value.i = VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2;
-      attribs[1].type = VASurfaceAttribExternalBufferDescriptor;
-      attribs[1].flags = VA_SURFACE_ATTRIB_SETTABLE;
-      attribs[1].value.type = VAGenericValueTypePointer;
-      attribs[1].value.value.p = &prime;
-
-      VAStatus st = vaCreateSurfaces(va_display, VA_RT_FORMAT_YUV420, width,
-                                     height, &slot.va_surface, 1, attribs, 2);
-      if (st != VA_STATUS_SUCCESS) {
-        // Fallback descriptor layout: 1 combined DRM_FORMAT_NV12 layer with 2 planes.
-        prime.num_layers = 1;
-        prime.layers[0].drm_format = DRM_FORMAT_NV12;
-        prime.layers[0].num_planes = 2;
+    // Import every lane's DMA-BUF slots into the SINGLE shared VADisplay (zero copy, zero CSC).
+    for (auto &lane : lanes) {
+      for (auto &slot : lane->slots) {
+        VADRMPRIMESurfaceDescriptor prime{};
+        prime.fourcc = VA_FOURCC_NV12;
+        prime.width = width;
+        prime.height = height;
+        prime.num_objects = 1;
+        prime.objects[0].fd = slot.dmabuf_fd;
+        prime.objects[0].size = static_cast<uint32_t>(slot.allocation_size);
+        prime.objects[0].drm_format_modifier = DRM_FORMAT_MOD_LINEAR;
+        prime.num_layers = 2;
+        prime.layers[0].drm_format = DRM_FORMAT_R8;
+        prime.layers[0].num_planes = 1;
         prime.layers[0].object_index[0] = 0;
         prime.layers[0].offset[0] = static_cast<uint32_t>(slot.offset);
         prime.layers[0].pitch[0] = static_cast<uint32_t>(slot.stride);
-        prime.layers[0].object_index[1] = 0;
-        prime.layers[0].offset[1] =
+        prime.layers[1].drm_format = DRM_FORMAT_GR88;
+        prime.layers[1].num_planes = 1;
+        prime.layers[1].object_index[0] = 0;
+        prime.layers[1].offset[0] =
             static_cast<uint32_t>(slot.offset + slot.stride * height);
-        prime.layers[0].pitch[1] = static_cast<uint32_t>(slot.stride);
-        st = vaCreateSurfaces(va_display, VA_RT_FORMAT_YUV420, width, height,
-                              &slot.va_surface, 1, attribs, 2);
+        prime.layers[1].pitch[0] = static_cast<uint32_t>(slot.stride);
+
+        VASurfaceAttrib attribs[2]{};
+        attribs[0].type = VASurfaceAttribMemoryType;
+        attribs[0].flags = VA_SURFACE_ATTRIB_SETTABLE;
+        attribs[0].value.type = VAGenericValueTypeInteger;
+        attribs[0].value.value.i = VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2;
+        attribs[1].type = VASurfaceAttribExternalBufferDescriptor;
+        attribs[1].flags = VA_SURFACE_ATTRIB_SETTABLE;
+        attribs[1].value.type = VAGenericValueTypePointer;
+        attribs[1].value.value.p = &prime;
+
+        VAStatus st = vaCreateSurfaces(va_display, VA_RT_FORMAT_YUV420, width,
+                                       height, &slot.va_surface, 1, attribs, 2);
+        if (st != VA_STATUS_SUCCESS) {
+          prime.num_layers = 1;
+          prime.layers[0].drm_format = DRM_FORMAT_NV12;
+          prime.layers[0].num_planes = 2;
+          prime.layers[0].object_index[0] = 0;
+          prime.layers[0].offset[0] = static_cast<uint32_t>(slot.offset);
+          prime.layers[0].pitch[0] = static_cast<uint32_t>(slot.stride);
+          prime.layers[0].object_index[1] = 0;
+          prime.layers[0].offset[1] =
+              static_cast<uint32_t>(slot.offset + slot.stride * height);
+          prime.layers[0].pitch[1] = static_cast<uint32_t>(slot.stride);
+          st = vaCreateSurfaces(va_display, VA_RT_FORMAT_YUV420, width, height,
+                                &slot.va_surface, 1, attribs, 2);
+        }
+        CheckVa(st, "import DMA-BUF as NV12 VASurface");
       }
-      CheckVa(st, "import DMA-BUF as NV12 VASurface");
     }
 
-    // Create VAAPI VPP context for pure VRAM NV12 -> NV12 blit (zero color conversion).
     CheckVa(vaCreateConfig(va_display, VAProfileNone, VAEntrypointVideoProc,
                            nullptr, 0, &vpp_config),
             "create VPP config");
@@ -499,7 +593,6 @@ struct mkg_gpu_export_session {
                             0, &vpp_context),
             "create VPP context");
 
-    // Allocate VAAPI NV12 hw_frames_ctx for h264_vaapi.
     hw_frames_ctx = av_hwframe_ctx_alloc(hw_device_ctx);
     if (!hw_frames_ctx) {
       throw ExportFailure(MKG_GPU_EXPORT_OUT_OF_MEMORY,
@@ -513,7 +606,6 @@ struct mkg_gpu_export_session {
     frames->initial_pool_size = 16;
     CheckAv(av_hwframe_ctx_init(hw_frames_ctx), "init VAAPI hw_frames_ctx");
 
-    // Create h264_vaapi encoder.
     const AVCodec *codec = avcodec_find_encoder_by_name("h264_vaapi");
     if (!codec) {
       throw ExportFailure(MKG_GPU_EXPORT_UNSUPPORTED,
@@ -546,7 +638,6 @@ struct mkg_gpu_export_session {
 
     CheckAv(avcodec_open2(enc_ctx, codec, nullptr), "open h264_vaapi");
 
-    // Create MP4 muxer.
     CheckAv(avformat_alloc_output_context2(&fmt_ctx, nullptr, "mp4",
                                            cfg.output_path),
             "alloc mp4 output context");
@@ -577,13 +668,64 @@ struct mkg_gpu_export_session {
       throw ExportFailure(MKG_GPU_EXPORT_OUT_OF_MEMORY,
                           "av_packet_alloc failed");
     }
+
+    // Launch dedicated async VAAPI encoder thread.
+    enc_thread = std::thread([this]() { EncoderThreadMain(); });
   }
 
-  void CopyStagingToSlot(ExportSlot &slot, VkImageLayout source_layout) {
+  uint32_t AcquireLaneSlot(uint32_t lane_index) {
+    if (lane_index >= lanes.size()) {
+      throw ExportFailure(MKG_GPU_EXPORT_INVALID_ARGUMENT,
+                          "lane index out of range");
+    }
+    VulkanLane &lane = *lanes[lane_index];
+    std::unique_lock<std::mutex> lock(lane.slot_mutex);
+    for (;;) {
+      ThrowIfError();
+      const uint32_t n = static_cast<uint32_t>(lane.slots.size());
+      for (uint32_t i = 0; i < n; i++) {
+        uint32_t idx = (lane.cursor + i) % n;
+        if (!lane.slots[idx].in_use) {
+          lane.slots[idx].in_use = true;
+          lane.cursor = (idx + 1) % n;
+          return idx;
+        }
+      }
+      lane.slot_cv.wait(lock);
+    }
+  }
+
+  void ReleaseLaneSlot(uint32_t lane_index, uint32_t slot_index) noexcept {
+    if (lane_index >= lanes.size())
+      return;
+    VulkanLane &lane = *lanes[lane_index];
+    if (slot_index >= lane.slots.size())
+      return;
+    {
+      std::lock_guard<std::mutex> lock(lane.slot_mutex);
+      lane.slots[slot_index].in_use = false;
+    }
+    lane.slot_cv.notify_one();
+  }
+
+  // Runs completely lock-free across lanes on each lane's own VkDevice & VkQueue!
+  void CopyLaneSlot(uint32_t lane_index, uint32_t slot_index,
+                    VkImageLayout source_layout) {
+    ThrowIfError();
+    if (lane_index >= lanes.size() ||
+        slot_index >= lanes[lane_index]->slots.size()) {
+      throw ExportFailure(MKG_GPU_EXPORT_INVALID_ARGUMENT,
+                          "lane or slot index out of range");
+    }
+    VulkanLane &lane = *lanes[lane_index];
+    ExportSlot &slot = lane.slots[slot_index];
+
     if (slot.fence_submitted) {
-      CheckVk(vkWaitForFences(vk_device, 1, &slot.fence, VK_TRUE, UINT64_MAX),
+      CheckVk(vkWaitForFences(lane.vk_device, 1, &slot.fence, VK_TRUE,
+                              UINT64_MAX),
               "wait previous slot fence");
-      CheckVk(vkResetFences(vk_device, 1, &slot.fence), "reset slot fence");
+      CheckVk(vkResetFences(lane.vk_device, 1, &slot.fence),
+              "reset slot fence");
       slot.fence_submitted = false;
     }
 
@@ -603,7 +745,7 @@ struct mkg_gpu_export_session {
     pre[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     pre[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     pre[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    pre[0].image = staging_image;
+    pre[0].image = lane.staging_image;
     pre[0].subresourceRange = range;
 
     pre[1].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -616,7 +758,7 @@ struct mkg_gpu_export_session {
                                      ? VK_QUEUE_FAMILY_FOREIGN_EXT
                                      : VK_QUEUE_FAMILY_IGNORED;
     pre[1].dstQueueFamilyIndex =
-        slot.external_owned ? vk_queue_family : VK_QUEUE_FAMILY_IGNORED;
+        slot.external_owned ? lane.vk_queue_family : VK_QUEUE_FAMILY_IGNORED;
     pre[1].image = slot.image;
     pre[1].subresourceRange = range;
 
@@ -628,7 +770,7 @@ struct mkg_gpu_export_session {
     region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     region.extent = {packed_width, packed_height, 1};
-    vkCmdCopyImage(slot.cmd, staging_image,
+    vkCmdCopyImage(slot.cmd, lane.staging_image,
                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, slot.image,
                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
@@ -643,7 +785,7 @@ struct mkg_gpu_export_session {
                             : source_layout;
     post[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     post[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    post[0].image = staging_image;
+    post[0].image = lane.staging_image;
     post[0].subresourceRange = range;
 
     post[1].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -651,7 +793,7 @@ struct mkg_gpu_export_session {
     post[1].dstAccessMask = 0;
     post[1].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     post[1].newLayout = VK_IMAGE_LAYOUT_GENERAL;
-    post[1].srcQueueFamilyIndex = vk_queue_family;
+    post[1].srcQueueFamilyIndex = lane.vk_queue_family;
     post[1].dstQueueFamilyIndex = VK_QUEUE_FAMILY_FOREIGN_EXT;
     post[1].image = slot.image;
     post[1].subresourceRange = range;
@@ -665,22 +807,47 @@ struct mkg_gpu_export_session {
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     submit.commandBufferCount = 1;
     submit.pCommandBuffers = &slot.cmd;
-    CheckVk(vkQueueSubmit(vk_queue, 1, &submit, slot.fence), "submit slot copy");
+    CheckVk(vkQueueSubmit(lane.vk_queue, 1, &submit, slot.fence),
+            "submit slot copy");
     slot.fence_submitted = true;
     slot.external_owned = true;
-    CheckVk(vkWaitForFences(vk_device, 1, &slot.fence, VK_TRUE, UINT64_MAX),
-            "wait slot copy fence");
-    CheckVk(vkResetFences(vk_device, 1, &slot.fence), "reset slot copy fence");
+
+    // Wait ONLY on this lane's slot fence (other lanes keep running concurrently!).
+    CheckVk(
+        vkWaitForFences(lane.vk_device, 1, &slot.fence, VK_TRUE, UINT64_MAX),
+        "wait slot copy fence");
+    CheckVk(vkResetFences(lane.vk_device, 1, &slot.fence),
+            "reset slot copy fence");
     slot.fence_submitted = false;
-    gpu_copies++;
+    gpu_copies.fetch_add(1, std::memory_order_relaxed);
   }
 
-  void CopyNv12SlotToEncoderSurface(ExportSlot &slot,
+  void EnqueueFrame(int64_t pts, uint32_t lane_index, uint32_t slot_index,
+                    bool repeat_previous) {
+    ThrowIfError();
+    if (finished) {
+      throw ExportFailure(MKG_GPU_EXPORT_INVALID_ARGUMENT,
+                          "export session already finished");
+    }
+    if (!repeat_previous &&
+        (lane_index >= lanes.size() ||
+         slot_index >= lanes[lane_index]->slots.size())) {
+      throw ExportFailure(MKG_GPU_EXPORT_INVALID_ARGUMENT,
+                          "lane or slot index out of range");
+    }
+    {
+      std::lock_guard<std::mutex> lock(enc_mutex);
+      enc_queue.push_back(QueuedFrame{pts, lane_index, slot_index, repeat_previous});
+    }
+    enc_cv.notify_one();
+  }
+
+  void CopyNv12SlotToEncoderSurface(VASurfaceID src_surface,
                                     VASurfaceID dst_nv12_surface) {
     VARectangle rect{0, 0, static_cast<uint16_t>(width),
                      static_cast<uint16_t>(height)};
     VAProcPipelineParameterBuffer param{};
-    param.surface = slot.va_surface;
+    param.surface = src_surface;
     param.surface_region = &rect;
     param.output_region = &rect;
     param.surface_color_standard = VAProcColorStandardNone;
@@ -713,57 +880,106 @@ struct mkg_gpu_export_session {
       CheckAv(ret, "receive h264_vaapi packet");
       packet->stream_index = video_stream->index;
       av_packet_rescale_ts(packet, enc_ctx->time_base, video_stream->time_base);
-      bytes_written += static_cast<uint64_t>(std::max(0, packet->size));
-      packets_written++;
+      bytes_written.fetch_add(static_cast<uint64_t>(std::max(0, packet->size)),
+                              std::memory_order_relaxed);
+      packets_written.fetch_add(1, std::memory_order_relaxed);
       int write_ret = av_interleaved_write_frame(fmt_ctx, packet);
       av_packet_unref(packet);
       CheckAv(write_ret, "write mp4 packet");
     }
   }
 
-  void SubmitFrame(int64_t pts, bool repeat_previous,
-                   VkImageLayout source_layout) {
-    if (finished) {
-      throw ExportFailure(MKG_GPU_EXPORT_INVALID_ARGUMENT,
-                          "export session already finished");
-    }
-    AVFrame *frame = av_frame_alloc();
-    if (!frame) {
-      throw ExportFailure(MKG_GPU_EXPORT_OUT_OF_MEMORY, "av_frame_alloc failed");
-    }
+  void EncoderThreadMain() noexcept {
     try {
-      if (repeat_previous && last_nv12_frame) {
-        CheckAv(av_frame_ref(frame, last_nv12_frame), "ref cached NV12 frame");
-        frames_repeated++;
-      } else {
-        ExportSlot &slot = slots[next_slot % slots.size()];
-        next_slot++;
-        CopyStagingToSlot(slot, source_layout);
-        CheckAv(av_hwframe_get_buffer(enc_ctx->hw_frames_ctx, frame, 0),
-                "get VAAPI encoder NV12 surface");
-        auto dst_surface = static_cast<VASurfaceID>(
-            reinterpret_cast<uintptr_t>(frame->data[3]));
-        CopyNv12SlotToEncoderSurface(slot, dst_surface);
-
-        if (last_nv12_frame) {
-          av_frame_unref(last_nv12_frame);
-        } else {
-          last_nv12_frame = av_frame_alloc();
+      for (;;) {
+        QueuedFrame item{};
+        {
+          std::unique_lock<std::mutex> lock(enc_mutex);
+          enc_cv.wait(lock, [this]() {
+            return enc_abort || !enc_queue.empty() || enc_eof;
+          });
+          if (enc_abort) {
+            // Release any queued slots so no producer waits.
+            while (!enc_queue.empty()) {
+              auto q = enc_queue.front();
+              enc_queue.pop_front();
+              if (!q.repeat_previous)
+                ReleaseLaneSlot(q.lane_index, q.slot_index);
+            }
+            return;
+          }
+          if (enc_queue.empty()) {
+            if (enc_eof)
+              break;
+            continue;
+          }
+          item = enc_queue.front();
+          enc_queue.pop_front();
         }
-        if (last_nv12_frame) {
-          av_frame_ref(last_nv12_frame, frame);
+
+        AVFrame *frame = av_frame_alloc();
+        if (!frame) {
+          if (!item.repeat_previous)
+            ReleaseLaneSlot(item.lane_index, item.slot_index);
+          throw ExportFailure(MKG_GPU_EXPORT_OUT_OF_MEMORY,
+                              "av_frame_alloc failed");
+        }
+        try {
+          if (item.repeat_previous && last_nv12_frame) {
+            CheckAv(av_frame_ref(frame, last_nv12_frame),
+                    "ref cached NV12 frame");
+            frames_repeated.fetch_add(1, std::memory_order_relaxed);
+          } else {
+            VASurfaceID src_va =
+                lanes[item.lane_index]->slots[item.slot_index].va_surface;
+            CheckAv(av_hwframe_get_buffer(enc_ctx->hw_frames_ctx, frame, 0),
+                    "get VAAPI encoder NV12 surface");
+            auto dst_surface = static_cast<VASurfaceID>(
+                reinterpret_cast<uintptr_t>(frame->data[3]));
+            try {
+              CopyNv12SlotToEncoderSurface(src_va, dst_surface);
+            } catch (...) {
+              ReleaseLaneSlot(item.lane_index, item.slot_index);
+              throw;
+            }
+            // Immediately release the Vulkan DMA-BUF slot so the lane can start rendering the next frame!
+            ReleaseLaneSlot(item.lane_index, item.slot_index);
+
+            if (last_nv12_frame) {
+              av_frame_unref(last_nv12_frame);
+            } else {
+              last_nv12_frame = av_frame_alloc();
+            }
+            if (last_nv12_frame) {
+              av_frame_ref(last_nv12_frame, frame);
+            }
+          }
+
+          frame->pts = item.pts;
+          CheckAv(avcodec_send_frame(enc_ctx, frame),
+                  "send frame to h264_vaapi");
+          av_frame_free(&frame);
+          DrainPackets();
+          frames_submitted.fetch_add(1, std::memory_order_relaxed);
+          has_encoded_frame = true;
+        } catch (...) {
+          av_frame_free(&frame);
+          throw;
         }
       }
 
-      frame->pts = pts;
-      CheckAv(avcodec_send_frame(enc_ctx, frame), "send frame to h264_vaapi");
-      av_frame_free(&frame);
-      DrainPackets();
-      frames_submitted++;
-      has_submitted_frame = true;
-    } catch (...) {
-      av_frame_free(&frame);
-      throw;
+      if (has_encoded_frame) {
+        CheckAv(avcodec_send_frame(enc_ctx, nullptr), "flush h264_vaapi");
+        DrainPackets();
+      }
+      CheckAv(av_write_trailer(fmt_ctx), "write mp4 trailer");
+      if (fmt_ctx->pb) {
+        CheckAv(avio_closep(&fmt_ctx->pb), "close output mp4 file");
+      }
+    } catch (const ExportFailure &e) {
+      RecordError(e.status, e.native_code, e.what());
+    } catch (const std::exception &e) {
+      RecordError(MKG_GPU_EXPORT_INTERNAL_ERROR, 0, e.what());
     }
   }
 
@@ -771,14 +987,8 @@ struct mkg_gpu_export_session {
     if (finished)
       return;
     finished = true;
-    if (has_submitted_frame) {
-      CheckAv(avcodec_send_frame(enc_ctx, nullptr), "flush h264_vaapi");
-      DrainPackets();
-    }
-    CheckAv(av_write_trailer(fmt_ctx), "write mp4 trailer");
-    if (fmt_ctx->pb) {
-      CheckAv(avio_closep(&fmt_ctx->pb), "close output mp4 file");
-    }
+    StopEncoderThread(/*abort_now=*/false);
+    ThrowIfError();
   }
 };
 
@@ -786,35 +996,33 @@ extern "C" {
 
 uint32_t mkg_gpu_export_abi_version(void) { return MKG_GPU_EXPORT_ABI_VERSION; }
 
-mkg_gpu_export_status mkg_gpu_export_create(
-    const mkg_gpu_export_context *context,
-    const mkg_gpu_export_config *config,
-    mkg_gpu_export_session **out_session,
-    mkg_gpu_export_target_info *out_target,
-    mkg_gpu_export_error *out_error) {
+mkg_gpu_export_status mkg_gpu_export_create_multi(
+    const mkg_gpu_export_context *contexts, uint32_t lane_count,
+    const mkg_gpu_export_config *config, mkg_gpu_export_session **out_session,
+    mkg_gpu_export_target_info *out_targets, mkg_gpu_export_error *out_error) {
   try {
-    if (!context || !config || !out_session || !out_target ||
-        context->size < sizeof(mkg_gpu_export_context) ||
+    if (!contexts || lane_count == 0 || lane_count > 8 || !config ||
+        !out_session || !out_targets ||
         config->size < sizeof(mkg_gpu_export_config) ||
-        out_target->size < sizeof(mkg_gpu_export_target_info) ||
-        context->version != MKG_GPU_EXPORT_ABI_VERSION ||
-        config->version != MKG_GPU_EXPORT_ABI_VERSION ||
-        config->width == 0 || config->height == 0 ||
-        (config->width % 4) != 0 || (config->height % 2) != 0 ||
-        config->fps_num == 0 || config->fps_den == 0 ||
-        !config->output_path || config->output_path[0] == '\0') {
+        config->version != MKG_GPU_EXPORT_ABI_VERSION || config->width == 0 ||
+        config->height == 0 || (config->width % 4) != 0 ||
+        (config->height % 2) != 0 || config->fps_num == 0 ||
+        config->fps_den == 0 || !config->output_path ||
+        config->output_path[0] == '\0') {
       throw ExportFailure(MKG_GPU_EXPORT_INVALID_ARGUMENT,
-                          "invalid gpu export arguments (width must be multiple of 4, height multiple of 2)");
+                          "invalid multi-lane gpu export arguments");
+    }
+    for (uint32_t k = 0; k < lane_count; k++) {
+      if (contexts[k].size < sizeof(mkg_gpu_export_context) ||
+          contexts[k].version != MKG_GPU_EXPORT_ABI_VERSION ||
+          out_targets[k].size < sizeof(mkg_gpu_export_target_info)) {
+        throw ExportFailure(MKG_GPU_EXPORT_INVALID_ARGUMENT,
+                            "invalid lane context or target struct size/version");
+      }
     }
 
     auto *session = new mkg_gpu_export_session();
     try {
-      session->vk_instance = reinterpret_cast<VkInstance>(context->instance);
-      session->vk_physical =
-          reinterpret_cast<VkPhysicalDevice>(context->physical_device);
-      session->vk_device = reinterpret_cast<VkDevice>(context->device);
-      session->vk_queue = reinterpret_cast<VkQueue>(context->queue);
-      session->vk_queue_family = context->queue_family;
       session->width = config->width;
       session->height = config->height;
       session->packed_width = config->width / 4u;
@@ -822,24 +1030,33 @@ mkg_gpu_export_status mkg_gpu_export_create(
       session->fps_num = config->fps_num;
       session->fps_den = config->fps_den;
 
-      session->InitVulkan(*config);
-      session->InitVaapiAndEncoder(*config);
+      uint32_t slots_per_lane = config->slots_per_lane ? config->slots_per_lane : 2u;
+      if (slots_per_lane < 2u || slots_per_lane > 4u)
+        slots_per_lane = 2u;
 
-      out_target->version = MKG_GPU_EXPORT_ABI_VERSION;
-      out_target->vk_image = reinterpret_cast<uint64_t>(session->staging_image);
-      out_target->vk_device_memory =
-          reinterpret_cast<uint64_t>(session->staging_memory);
-      out_target->allocation_bytes = session->staging_alloc_size;
-      out_target->width = session->packed_width;
-      out_target->height = session->packed_height;
-      out_target->vk_format = static_cast<uint32_t>(VK_FORMAT_R8G8B8A8_UNORM);
-      out_target->vk_tiling = static_cast<uint32_t>(VK_IMAGE_TILING_OPTIMAL);
-      out_target->vk_usage = static_cast<uint32_t>(kStagingUsage);
-      out_target->vk_initial_layout =
-          static_cast<uint32_t>(VK_IMAGE_LAYOUT_UNDEFINED);
-      out_target->queue_family = session->vk_queue_family;
-      out_target->reserved = 0;
+      session->lanes.reserve(lane_count);
+      for (uint32_t k = 0; k < lane_count; k++) {
+        auto lane = std::make_unique<VulkanLane>();
+        session->InitVulkanLane(*lane, contexts[k], slots_per_lane);
+        out_targets[k].version = MKG_GPU_EXPORT_ABI_VERSION;
+        out_targets[k].vk_image =
+            reinterpret_cast<uint64_t>(lane->staging_image);
+        out_targets[k].vk_device_memory =
+            reinterpret_cast<uint64_t>(lane->staging_memory);
+        out_targets[k].allocation_bytes = lane->staging_alloc_size;
+        out_targets[k].width = session->packed_width;
+        out_targets[k].height = session->packed_height;
+        out_targets[k].vk_format = static_cast<uint32_t>(VK_FORMAT_R8G8B8A8_UNORM);
+        out_targets[k].vk_tiling = static_cast<uint32_t>(VK_IMAGE_TILING_OPTIMAL);
+        out_targets[k].vk_usage = static_cast<uint32_t>(kStagingUsage);
+        out_targets[k].vk_initial_layout =
+            static_cast<uint32_t>(VK_IMAGE_LAYOUT_UNDEFINED);
+        out_targets[k].queue_family = lane->vk_queue_family;
+        out_targets[k].reserved = 0;
+        session->lanes.push_back(std::move(lane));
+      }
 
+      session->InitSharedVaapiAndEncoder(*config);
       *out_session = session;
       return MKG_GPU_EXPORT_OK;
     } catch (...) {
@@ -855,15 +1072,15 @@ mkg_gpu_export_status mkg_gpu_export_create(
   }
 }
 
-mkg_gpu_export_status mkg_gpu_export_submit_frame(
-    mkg_gpu_export_session *session, int64_t pts, uint32_t repeat_previous,
-    uint32_t source_layout, mkg_gpu_export_error *out_error) {
+mkg_gpu_export_status mkg_gpu_export_acquire_lane_slot(
+    mkg_gpu_export_session *session, uint32_t lane_index,
+    uint32_t *out_slot_index, mkg_gpu_export_error *out_error) {
   try {
-    if (!session) {
-      throw ExportFailure(MKG_GPU_EXPORT_INVALID_ARGUMENT, "null session");
+    if (!session || !out_slot_index) {
+      throw ExportFailure(MKG_GPU_EXPORT_INVALID_ARGUMENT,
+                          "null session or out_slot_index");
     }
-    session->SubmitFrame(pts, repeat_previous != 0,
-                         static_cast<VkImageLayout>(source_layout));
+    *out_slot_index = session->AcquireLaneSlot(lane_index);
     return MKG_GPU_EXPORT_OK;
   } catch (const ExportFailure &e) {
     WriteError(out_error, e.status, e.native_code, e.what());
@@ -872,6 +1089,52 @@ mkg_gpu_export_status mkg_gpu_export_submit_frame(
     WriteError(out_error, MKG_GPU_EXPORT_INTERNAL_ERROR, 0, e.what());
     return MKG_GPU_EXPORT_INTERNAL_ERROR;
   }
+}
+
+mkg_gpu_export_status mkg_gpu_export_copy_lane_slot(
+    mkg_gpu_export_session *session, uint32_t lane_index, uint32_t slot_index,
+    uint32_t source_layout, mkg_gpu_export_error *out_error) {
+  try {
+    if (!session) {
+      throw ExportFailure(MKG_GPU_EXPORT_INVALID_ARGUMENT, "null session");
+    }
+    session->CopyLaneSlot(lane_index, slot_index,
+                          static_cast<VkImageLayout>(source_layout));
+    return MKG_GPU_EXPORT_OK;
+  } catch (const ExportFailure &e) {
+    WriteError(out_error, e.status, e.native_code, e.what());
+    return e.status;
+  } catch (const std::exception &e) {
+    WriteError(out_error, MKG_GPU_EXPORT_INTERNAL_ERROR, 0, e.what());
+    return MKG_GPU_EXPORT_INTERNAL_ERROR;
+  }
+}
+
+mkg_gpu_export_status mkg_gpu_export_enqueue_frame(
+    mkg_gpu_export_session *session, int64_t pts, uint32_t lane_index,
+    uint32_t slot_index, uint32_t repeat_previous,
+    mkg_gpu_export_error *out_error) {
+  try {
+    if (!session) {
+      throw ExportFailure(MKG_GPU_EXPORT_INVALID_ARGUMENT, "null session");
+    }
+    session->EnqueueFrame(pts, lane_index, slot_index, repeat_previous != 0);
+    return MKG_GPU_EXPORT_OK;
+  } catch (const ExportFailure &e) {
+    WriteError(out_error, e.status, e.native_code, e.what());
+    return e.status;
+  } catch (const std::exception &e) {
+    WriteError(out_error, MKG_GPU_EXPORT_INTERNAL_ERROR, 0, e.what());
+    return MKG_GPU_EXPORT_INTERNAL_ERROR;
+  }
+}
+
+void mkg_gpu_export_release_lane_slot(mkg_gpu_export_session *session,
+                                      uint32_t lane_index,
+                                      uint32_t slot_index) {
+  if (!session)
+    return;
+  session->ReleaseLaneSlot(lane_index, slot_index);
 }
 
 mkg_gpu_export_status mkg_gpu_export_finish(mkg_gpu_export_session *session,
@@ -884,12 +1147,17 @@ mkg_gpu_export_status mkg_gpu_export_finish(mkg_gpu_export_session *session,
     session->Finish();
     if (out_stats && out_stats->size >= sizeof(mkg_gpu_export_stats)) {
       out_stats->version = MKG_GPU_EXPORT_ABI_VERSION;
-      out_stats->frames_submitted = session->frames_submitted;
-      out_stats->frames_repeated = session->frames_repeated;
-      out_stats->gpu_copies = session->gpu_copies;
+      out_stats->frames_submitted =
+          session->frames_submitted.load(std::memory_order_relaxed);
+      out_stats->frames_repeated =
+          session->frames_repeated.load(std::memory_order_relaxed);
+      out_stats->gpu_copies =
+          session->gpu_copies.load(std::memory_order_relaxed);
       out_stats->cpu_readbacks = 0;
-      out_stats->packets_written = session->packets_written;
-      out_stats->bytes_written = session->bytes_written;
+      out_stats->packets_written =
+          session->packets_written.load(std::memory_order_relaxed);
+      out_stats->bytes_written =
+          session->bytes_written.load(std::memory_order_relaxed);
     }
     return MKG_GPU_EXPORT_OK;
   } catch (const ExportFailure &e) {

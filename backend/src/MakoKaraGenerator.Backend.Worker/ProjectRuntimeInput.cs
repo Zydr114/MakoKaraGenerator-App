@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
@@ -18,21 +19,44 @@ namespace MakoKaraGenerator.Backend.Worker;
 /// <summary>只消费 Host 私有 pipe 输入；不接受 HTTP 文件路径。</summary>
 internal sealed class ProjectRuntimeInput : IDisposable
 {
-    private readonly FfmpegVideoFrameProvider _videos = FfmpegVideoFrameProvider.CreateSelfContained();
+    private static readonly ConcurrentDictionary<(string Path, long ByteLength, string Sha256, long LastWriteTicks), byte> ValidatedVideos = new();
+    private readonly FfmpegVideoFrameProvider _videos;
+    private readonly bool _ownsVideos;
     private readonly ProjectRuntimeBackgroundGrant? _grant;
     private readonly MediaBindingOwner? _media;
     private ProjectRuntimeInput(ProjectSnapshot snapshot, string profile, ProjectRuntimeBackgroundGrant? grant,
-        ReadOnlyMemory<byte> source, IScriptCompilationService compiler, MediaBindingOwner? media)
-    { Snapshot = snapshot; SourceProfile = profile; _grant = grant; Source = source; Compiler = compiler; _media = media; }
+        ReadOnlyMemory<byte> source, IScriptCompilationService compiler, MediaBindingOwner? media,
+        FfmpegVideoFrameProvider? sharedVideos = null)
+    {
+        Snapshot = snapshot;
+        SourceProfile = profile;
+        _grant = grant;
+        Source = source;
+        Compiler = compiler;
+        _media = media;
+        if (sharedVideos is not null)
+        {
+            _videos = sharedVideos;
+            _ownsVideos = false;
+        }
+        else
+        {
+            _videos = FfmpegVideoFrameProvider.CreateSelfContained();
+            _ownsVideos = true;
+        }
+    }
     internal ProjectSnapshot Snapshot { get; }
     internal string SourceProfile { get; }
     internal ReadOnlyMemory<byte> Source { get; }
     internal IScriptCompilationService Compiler { get; }
+    internal ProjectRuntimeBackgroundGrant? Grant => _grant;
+    internal ProjectMediaFeatureBinding? MediaBinding => _media?.Binding;
 
     internal sealed record PreviewBasis(ProjectSnapshot Snapshot, string Profile, ReadOnlyMemory<byte> Bytes,
         IScriptCompilationService Compiler)
     {
-        internal async Task<ProjectRuntimeInput> RecolorAsync(RgbaColor color, string? expectedHash, CancellationToken token)
+        internal async Task<ProjectRuntimeInput> RecolorAsync(RgbaColor color, string? expectedHash, CancellationToken token,
+            FfmpegVideoFrameProvider? sharedVideos = null)
         {
             token.ThrowIfCancellationRequested();
             var bytes = ProjectRuntimeInputCodec.RecolorPreview(Bytes.Span, color, out var media);
@@ -40,7 +64,7 @@ internal sealed class ProjectRuntimeInput : IDisposable
                 throw new WorkerProtocolException("Preview delta source mismatch.", "ProjectRuntimeSourceMismatch");
             var next = Snapshot with { Composition = Snapshot.Composition with { BackgroundColor = color }, MediaFeatureInput = media };
             var binding = media == null ? null : await MediaBindingOwner.OpenAsync(next, media, null, token).ConfigureAwait(false);
-            return new(next, Profile, null, bytes, Compiler, binding);
+            return new(next, Profile, null, bytes, Compiler, binding, sharedVideos);
         }
     }
 
@@ -49,7 +73,9 @@ internal sealed class ProjectRuntimeInput : IDisposable
         ? new(Snapshot, SourceProfile, Source, Compiler) : null;
 
     internal static async Task<ProjectRuntimeInput> OpenAsync(ReadOnlyMemory<byte> bytes, CancellationToken token,
-        IScriptCompilationService? fixedCompiler = null)
+        IScriptCompilationService? fixedCompiler = null,
+        FfmpegVideoFrameProvider? sharedVideos = null,
+        ConcurrentDictionary<(string PackageId, string Revision), EffectPackageContents>? packageCache = null)
     {
         var prepared = fixedCompiler is null ? WorkerScriptInputs.Read(bytes, token) : (Source: bytes, Compiler: fixedCompiler);
         bytes = prepared.Source;
@@ -58,11 +84,23 @@ internal sealed class ProjectRuntimeInput : IDisposable
         foreach (var packageGrant in ProjectRuntimeInputCodec.ReadPackageGrants(bytes))
         {
             EnsureNoLinks(packageGrant.DirectoryPath, directory: true);
-            var package = await EffectPackageStorage.ReadSupportedDirectoryWithUsageAsync(packageGrant.DirectoryPath,
-                null, packageUsage, token).ConfigureAwait(false);
-            if (package.PackageId != packageGrant.PackageId || package.Revision != packageGrant.Revision)
-                throw new WorkerProtocolException("固定包目录身份已改变。", "ProjectRuntimeSourceChanged");
-            packages.Add((package.PackageId, package.Revision), package);
+            var key = (packageGrant.PackageId, packageGrant.Revision);
+            EffectPackageContents package;
+            if (packageCache is not null && packageCache.TryGetValue(key, out EffectPackageContents? cached))
+            {
+                packageUsage.Claim("manifest.json", cached.Manifest.Length);
+                foreach (var file in cached.Files) packageUsage.Claim(file.Path, file.Content.Length);
+                package = cached;
+            }
+            else
+            {
+                package = await EffectPackageStorage.ReadSupportedDirectoryWithUsageAsync(packageGrant.DirectoryPath,
+                    null, packageUsage, token).ConfigureAwait(false);
+                if (package.PackageId != packageGrant.PackageId || package.Revision != packageGrant.Revision)
+                    throw new WorkerProtocolException("固定包目录身份已改变。", "ProjectRuntimeSourceChanged");
+                packageCache?.TryAdd(key, package);
+            }
+            packages.Add(key, package);
         }
         var input = ProjectRuntimeInputCodec.Decode(bytes, packages.Count == 0 ? null : packages);
         if (input.Grant is { } grant)
@@ -71,13 +109,21 @@ internal sealed class ProjectRuntimeInput : IDisposable
             FileInfo info = new(grant.FilePath);
             if (!info.Exists || info.Length != grant.ByteLength) throw Changed();
             if (grant.Kind == BackgroundKind.Video)
-                _ = FfmpegVideoFrameProvider.ValidateSelfContainedInput(grant.FilePath, token);
+            {
+                var videoKey = (grant.FilePath, grant.ByteLength, grant.Sha256, info.LastWriteTimeUtc.Ticks);
+                if (!ValidatedVideos.ContainsKey(videoKey))
+                {
+                    _ = FfmpegVideoFrameProvider.ValidateSelfContainedInput(grant.FilePath, token);
+                    if (ValidatedVideos.Count >= 64) ValidatedVideos.Clear();
+                    ValidatedVideos.TryAdd(videoKey, 0);
+                }
+            }
         }
         token.ThrowIfCancellationRequested();
         MediaBindingOwner? media = input.Snapshot.MediaFeatureInput is { } mediaInput
             ? await MediaBindingOwner.OpenAsync(input.Snapshot, mediaInput, ProjectRuntimeInputCodec.ReadMediaGrant(bytes)?.ArtifactPath, token).ConfigureAwait(false)
             : null;
-        return new(input.Snapshot, input.SourceProfile, input.Grant, bytes, prepared.Compiler, media);
+        return new(input.Snapshot, input.SourceProfile, input.Grant, bytes, prepared.Compiler, media, sharedVideos);
     }
 
     internal ProjectRenderSessionFactory CreateFactory(
@@ -114,7 +160,7 @@ internal sealed class ProjectRuntimeInput : IDisposable
     public void Dispose()
     {
         try { _media?.Dispose(); }
-        finally { _videos.Dispose(); }
+        finally { if (_ownsVideos) _videos.Dispose(); }
     }
 
     /// <summary>透明半程的快照、工厂及其媒体绑定所有权。</summary>

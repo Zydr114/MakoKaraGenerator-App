@@ -22,6 +22,11 @@ public sealed class GpuWorkerPool : IAsyncDisposable
     private readonly GpuWorkerSparePool<WorkerProcessProxy> _pool;
     private readonly SemaphoreSlim _configurationGate = new(1, 1);
     private readonly GpuDeploymentIdentity _deployment;
+    private readonly object _deploymentCacheGate = new();
+    private readonly List<FileSystemWatcher> _deploymentWatchers = [];
+    private string? _cachedConfigurationIdentity;
+    private int _deploymentDirty = 1;
+    private bool _watchersActive;
     private readonly object _onDemandGate = new();
     private readonly HashSet<OnDemandSlot> _onDemandSlots = [];
     private bool _disposed;
@@ -40,6 +45,7 @@ public sealed class GpuWorkerPool : IAsyncDisposable
         string deploymentRoot = Path.GetDirectoryName(directory)!;
         _deployment = new(directory, Path.Combine(deploymentRoot, "deployment.json"),
             Path.Combine(deploymentRoot, "gpu-preview-manifest.json"));
+        TryStartDeploymentWatchers(directory, deploymentRoot);
         _pool = new(ConfigurationIdentity(), () => new WorkerProcessProxy(_options),
             async (worker, token) => { _ = await worker.WarmGpuAsync(token).ConfigureAwait(false); },
             async worker => { await worker.StopAsync().ConfigureAwait(false); await worker.DisposeAsync().ConfigureAwait(false); },
@@ -136,22 +142,99 @@ public sealed class GpuWorkerPool : IAsyncDisposable
             throw new WorkerProtocolException("Preview deployment changed during stream use.", GpuWorkerWarmupContract.FailureCode);
     }
 
+    private void TryStartDeploymentWatchers(string workerDirectory, string deploymentRoot)
+    {
+        try
+        {
+            FileSystemWatcher workerWatcher = CreateWatcher(workerDirectory, "*", includeSubdirectories: true);
+            _deploymentWatchers.Add(workerWatcher);
+            if (!string.Equals(Path.GetFullPath(workerDirectory), Path.GetFullPath(deploymentRoot), StringComparison.Ordinal)
+                && Directory.Exists(deploymentRoot))
+            {
+                _deploymentWatchers.Add(CreateWatcher(deploymentRoot, "*.json", includeSubdirectories: false));
+            }
+            _watchersActive = true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException or ArgumentException)
+        {
+            DisposeDeploymentWatchers();
+            _watchersActive = false;
+        }
+
+        FileSystemWatcher CreateWatcher(string path, string filter, bool includeSubdirectories)
+        {
+            FileSystemWatcher watcher = new(path, filter)
+            {
+                IncludeSubdirectories = includeSubdirectories,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime | NotifyFilters.Attributes,
+            };
+            watcher.Changed += OnDeploymentChanged;
+            watcher.Created += OnDeploymentChanged;
+            watcher.Deleted += OnDeploymentChanged;
+            watcher.Renamed += OnDeploymentRenamed;
+            watcher.Error += OnDeploymentWatcherError;
+            watcher.EnableRaisingEvents = true;
+            return watcher;
+        }
+    }
+
+    private void OnDeploymentChanged(object sender, FileSystemEventArgs e) =>
+        Interlocked.Exchange(ref _deploymentDirty, 1);
+
+    private void OnDeploymentRenamed(object sender, RenamedEventArgs e) =>
+        Interlocked.Exchange(ref _deploymentDirty, 1);
+
+    private void OnDeploymentWatcherError(object sender, ErrorEventArgs e)
+    {
+        Interlocked.Exchange(ref _deploymentDirty, 1);
+        _watchersActive = false;
+    }
+
+    private void DisposeDeploymentWatchers()
+    {
+        if (_deploymentWatchers is null) return;
+        foreach (FileSystemWatcher watcher in _deploymentWatchers)
+        {
+            try
+            {
+                watcher.EnableRaisingEvents = false;
+                watcher.Dispose();
+            }
+            catch { }
+        }
+        _deploymentWatchers.Clear();
+    }
+
     private string ConfigurationIdentity()
     {
-        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(new
+        if (_watchersActive && Volatile.Read(ref _deploymentDirty) == 0 && _cachedConfigurationIdentity is { } fastCached)
+            return fastCached;
+
+        lock (_deploymentCacheGate)
         {
-            _options.FileName, _options.Arguments, _options.CancellationGracePeriod,
-            _options.ExportMediaFileSizeLimitBytes, _options.RenderBackend,
-            _options.EnableGpuPreview, _options.EnableGpuPreviewBenchmark,
-            ScriptCompilationIdentity = _options.ScriptCompilationService?.Identity,
-        }));
-        hash.AppendData(System.Text.Encoding.UTF8.GetBytes(_deployment.Read()));
-        return Convert.ToHexStringLower(hash.GetHashAndReset());
+            if (_watchersActive && Volatile.Read(ref _deploymentDirty) == 0 && _cachedConfigurationIdentity is { } lockedCached)
+                return lockedCached;
+
+            // 先清脏标志再读取目录；若读取期间发生并发修改，事件回调会重新标脏，下次调用必重算。
+            Interlocked.Exchange(ref _deploymentDirty, 0);
+            using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                _options.FileName, _options.Arguments, _options.CancellationGracePeriod,
+                _options.ExportMediaFileSizeLimitBytes, _options.RenderBackend,
+                _options.EnableGpuPreview, _options.EnableGpuPreviewBenchmark,
+                ScriptCompilationIdentity = _options.ScriptCompilationService?.Identity,
+            }));
+            hash.AppendData(System.Text.Encoding.UTF8.GetBytes(_deployment.Read()));
+            string computed = Convert.ToHexStringLower(hash.GetHashAndReset());
+            _cachedConfigurationIdentity = computed;
+            return computed;
+        }
     }
 
     public async ValueTask DisposeAsync()
     {
+        DisposeDeploymentWatchers();
         OnDemandSlot[]? onDemand = null;
         if (_onDemandGate is not null && _onDemandSlots is not null)
         {

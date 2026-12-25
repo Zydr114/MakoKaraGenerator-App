@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
+using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Media;
 using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Runtime.Hosting;
@@ -12,6 +14,8 @@ namespace MakoKaraGenerator.Backend.Worker;
 internal sealed class PackageRenderSession(string? renderBackend = null, bool enableGpuPreview = false, bool enableGpuPreviewBenchmark = false, GpuWorkerPreparationState? gpuPreparation = null) : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FfmpegVideoFrameProvider? _sharedPreviewVideos = enableGpuPreview ? FfmpegVideoFrameProvider.CreateSelfContained() : null;
+    private readonly ConcurrentDictionary<(string PackageId, string Revision), EffectPackageContents>? _packageCache = enableGpuPreview ? new() : null;
     private IRenderFrameSession? _session;
     private ProjectSnapshot? _snapshot;
     private ProjectRuntimeInput? _runtimeInput;
@@ -55,8 +59,8 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                 {
                     runtimeInput = delta
                         ? await basis!.RecolorAsync(PreviewColorDelta.Decode(input.SnapshotBytes, _id, _sourceHash!, _continuation!.Value.Generation),
-                            sourceHash, token).ConfigureAwait(false)
-                        : await ProjectRuntimeInput.OpenAsync(prepared.Source, token, prepared.Compiler).ConfigureAwait(false);
+                            sourceHash, token, _sharedPreviewVideos).ConfigureAwait(false)
+                        : await ProjectRuntimeInput.OpenAsync(prepared.Source, token, prepared.Compiler, _sharedPreviewVideos, _packageCache).ConfigureAwait(false);
                     snapshot = runtimeInput.Snapshot;
                 }
                 else
@@ -248,7 +252,20 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
     public async ValueTask DisposeAsync()
     {
         await _gate.WaitAsync().ConfigureAwait(false);
-        try { if (_gpuStream is not null) await _gpuStream.DisposeAsync().ConfigureAwait(false); _gpuStream = null; _gpuOpen = null; IRenderFrameSession? session = _session; _session = null; _snapshot = null; try { if (session is not null) await session.DisposeAsync().ConfigureAwait(false); } finally { _runtimeInput?.Dispose(); _runtimeInput = null; } }
+        try
+        {
+            if (_gpuStream is not null) await _gpuStream.DisposeAsync().ConfigureAwait(false);
+            _gpuStream = null; _gpuOpen = null;
+            IRenderFrameSession? session = _session; _session = null; _snapshot = null;
+            try { if (session is not null) await session.DisposeAsync().ConfigureAwait(false); }
+            finally
+            {
+                _runtimeInput?.Dispose();
+                _runtimeInput = null;
+                _sharedPreviewVideos?.Dispose();
+                _packageCache?.Clear();
+            }
+        }
         finally { _gate.Release(); }
     }
 

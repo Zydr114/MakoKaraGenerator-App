@@ -10,6 +10,7 @@ public sealed class BackendRenderBackendConfiguration : IDisposable
     private readonly WorkerProcessOptions? _workerOptions;
     private readonly SemaphoreSlim _cpuProbe = new(1, 1);
     private readonly SemaphoreSlim _gpuProbe = new(1, 1);
+    private RenderBackendAvailabilityDto? _cachedCpuAvailability;
     private Func<CancellationToken, Task<RenderBackendDeviceInfoDto>>? _gpuStreamDevice;
     /// <summary>固定部署默认与隔离Worker启动配置；环境只在构造时读取。</summary>
     public BackendRenderBackendConfiguration(WorkerProcessOptions? workerOptions, string? configuredDefault = null)
@@ -61,6 +62,8 @@ public sealed class BackendRenderBackendConfiguration : IDisposable
         _ = Resolve(backend);
         string api = WorkerRenderBackendContract.Api(backend);
         if (_workerOptions is null) return Unavailable(WorkerRenderBackendContract.UnavailableCode);
+        if (backend == "cpu" && Volatile.Read(ref _cachedCpuAvailability) is { } cachedCpu)
+            return cachedCpu;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
         SemaphoreSlim gate = backend == "cpu" ? _cpuProbe : _gpuProbe;
@@ -69,11 +72,15 @@ public sealed class BackendRenderBackendConfiguration : IDisposable
         {
             await gate.WaitAsync(deadline.Token).ConfigureAwait(false);
             entered = true;
+            if (backend == "cpu" && Volatile.Read(ref _cachedCpuAvailability) is { } cachedCpuInside)
+                return cachedCpuInside;
             if (backend == "gpu" && _gpuStreamDevice is { } verify)
                 return new(backend, true, api, await verify(deadline.Token).ConfigureAwait(false));
             await using var worker = new WorkerProcessProxy(_workerOptions with { RenderBackend = backend });
             await worker.StartAsync(deadline.Token).ConfigureAwait(false);
-            return new(backend, true, api, worker.VerifiedRenderBackendDevice);
+            RenderBackendAvailabilityDto available = new(backend, true, api, worker.VerifiedRenderBackendDevice);
+            if (backend == "cpu") Volatile.Write(ref _cachedCpuAvailability, available);
+            return available;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (WorkerProtocolException error) { return Unavailable(WorkerRenderBackendContract.SafeFailureCode(error.Code)); }

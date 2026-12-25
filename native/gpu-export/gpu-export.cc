@@ -180,9 +180,10 @@ struct mkg_gpu_export_session {
   bool enc_abort = false;
   std::thread enc_thread;
 
-  // Thread-safe error latch.
+  // Thread-safe error & cancellation latches.
   std::mutex err_mutex;
   std::atomic<bool> has_error{false};
+  std::atomic<bool> cancelled{false};
   mkg_gpu_export_status err_status = MKG_GPU_EXPORT_OK;
   int32_t err_code = 0;
   std::string err_message;
@@ -216,6 +217,24 @@ struct mkg_gpu_export_session {
       return;
     std::lock_guard<std::mutex> lock(err_mutex);
     throw ExportFailure(err_status, err_message, err_code);
+  }
+
+  void ThrowIfErrorOrCancelled() {
+    ThrowIfError();
+    if (cancelled.load(std::memory_order_acquire)) {
+      throw ExportFailure(MKG_GPU_EXPORT_CANCELLED, "export session cancelled");
+    }
+  }
+
+  void Cancel() noexcept {
+    cancelled.store(true, std::memory_order_release);
+    {
+      std::lock_guard<std::mutex> lock(enc_mutex);
+      enc_abort = true;
+      enc_eof = true;
+    }
+    enc_cv.notify_all();
+    WakeAllLanes();
   }
 
   void WakeAllLanes() noexcept {
@@ -681,7 +700,7 @@ struct mkg_gpu_export_session {
     VulkanLane &lane = *lanes[lane_index];
     std::unique_lock<std::mutex> lock(lane.slot_mutex);
     for (;;) {
-      ThrowIfError();
+      ThrowIfErrorOrCancelled();
       const uint32_t n = static_cast<uint32_t>(lane.slots.size());
       for (uint32_t i = 0; i < n; i++) {
         uint32_t idx = (lane.cursor + i) % n;
@@ -711,7 +730,7 @@ struct mkg_gpu_export_session {
   // Runs completely lock-free across lanes on each lane's own VkDevice & VkQueue!
   void CopyLaneSlot(uint32_t lane_index, uint32_t slot_index,
                     VkImageLayout source_layout) {
-    ThrowIfError();
+    ThrowIfErrorOrCancelled();
     if (lane_index >= lanes.size() ||
         slot_index >= lanes[lane_index]->slots.size()) {
       throw ExportFailure(MKG_GPU_EXPORT_INVALID_ARGUMENT,
@@ -824,7 +843,7 @@ struct mkg_gpu_export_session {
 
   void EnqueueFrame(int64_t pts, uint32_t lane_index, uint32_t slot_index,
                     bool repeat_previous) {
-    ThrowIfError();
+    ThrowIfErrorOrCancelled();
     if (finished) {
       throw ExportFailure(MKG_GPU_EXPORT_INVALID_ARGUMENT,
                           "export session already finished");
@@ -977,9 +996,24 @@ struct mkg_gpu_export_session {
         CheckAv(avio_closep(&fmt_ctx->pb), "close output mp4 file");
       }
     } catch (const ExportFailure &e) {
+      DrainQueuedSlotsOnFailure();
       RecordError(e.status, e.native_code, e.what());
     } catch (const std::exception &e) {
+      DrainQueuedSlotsOnFailure();
       RecordError(MKG_GPU_EXPORT_INTERNAL_ERROR, 0, e.what());
+    }
+  }
+
+  void DrainQueuedSlotsOnFailure() noexcept {
+    std::deque<QueuedFrame> pending;
+    {
+      std::lock_guard<std::mutex> lock(enc_mutex);
+      pending.swap(enc_queue);
+      enc_abort = true;
+    }
+    for (const auto &q : pending) {
+      if (!q.repeat_previous)
+        ReleaseLaneSlot(q.lane_index, q.slot_index);
     }
   }
 
@@ -1135,6 +1169,12 @@ void mkg_gpu_export_release_lane_slot(mkg_gpu_export_session *session,
   if (!session)
     return;
   session->ReleaseLaneSlot(lane_index, slot_index);
+}
+
+void mkg_gpu_export_cancel(mkg_gpu_export_session *session) {
+  if (!session)
+    return;
+  session->Cancel();
 }
 
 mkg_gpu_export_status mkg_gpu_export_finish(mkg_gpu_export_session *session,

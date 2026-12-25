@@ -5,7 +5,7 @@
 extern "C" {
 #endif
 
-#define MKG_GPU_EXPORT_ABI_VERSION 2u
+#define MKG_GPU_EXPORT_ABI_VERSION 3u
 
 typedef enum mkg_gpu_export_status {
   MKG_GPU_EXPORT_OK = 0,
@@ -15,6 +15,7 @@ typedef enum mkg_gpu_export_status {
   MKG_GPU_EXPORT_IO_ERROR = 4,
   MKG_GPU_EXPORT_OUT_OF_MEMORY = 5,
   MKG_GPU_EXPORT_INTERNAL_ERROR = 6,
+  MKG_GPU_EXPORT_CANCELLED = 7,
 } mkg_gpu_export_status;
 
 typedef struct mkg_gpu_export_error {
@@ -113,6 +114,8 @@ void mkg_gpu_export_release_lane_slot(
     mkg_gpu_export_session *session,
     uint32_t lane_index,
     uint32_t slot_index);
+
+void mkg_gpu_export_cancel(mkg_gpu_export_session *session);
 
 mkg_gpu_export_status mkg_gpu_export_finish(
     mkg_gpu_export_session *session,

@@ -8,7 +8,7 @@ namespace MakoKaraGenerator.Rendering.Skia;
 /// </summary>
 internal static class GpuExportNative
 {
-    internal const uint Version = 2;
+    internal const uint Version = 3;
 
     internal enum Status
     {
@@ -19,6 +19,7 @@ internal static class GpuExportNative
         IoError = 4,
         OutOfMemory = 5,
         InternalError = 6,
+        Cancelled = 7,
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
@@ -108,6 +109,9 @@ internal static class GpuExportNative
     private delegate void ReleaseLaneSlotDelegate(IntPtr session, uint laneIndex, uint slotIndex);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void CancelDelegate(IntPtr session);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate Status FinishDelegate(IntPtr session, ref Stats stats, ref Error error);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -121,6 +125,7 @@ internal static class GpuExportNative
         CopyLaneSlotDelegate copyLaneSlot,
         EnqueueFrameDelegate enqueueFrame,
         ReleaseLaneSlotDelegate releaseLaneSlot,
+        CancelDelegate cancel,
         FinishDelegate finish,
         DestroyDelegate destroy)
     {
@@ -131,6 +136,7 @@ internal static class GpuExportNative
         internal CopyLaneSlotDelegate CopyLaneSlot { get; } = copyLaneSlot;
         internal EnqueueFrameDelegate EnqueueFrame { get; } = enqueueFrame;
         internal ReleaseLaneSlotDelegate ReleaseLaneSlot { get; } = releaseLaneSlot;
+        internal CancelDelegate Cancel { get; } = cancel;
         internal FinishDelegate Finish { get; } = finish;
         internal DestroyDelegate Destroy { get; } = destroy;
     }
@@ -182,6 +188,12 @@ internal static class GpuExportNative
     {
         if (session == IntPtr.Zero) return;
         Loaded.Value?.ReleaseLaneSlot(session, laneIndex, slotIndex);
+    }
+
+    internal static void Cancel(IntPtr session)
+    {
+        if (session == IntPtr.Zero) return;
+        Loaded.Value?.Cancel(session);
     }
 
     internal static Status Finish(IntPtr session, ref Stats stats, ref Error error)
@@ -242,6 +254,7 @@ internal static class GpuExportNative
             || !NativeLibrary.TryGetExport(handle, "mkg_gpu_export_copy_lane_slot", out IntPtr pCopy)
             || !NativeLibrary.TryGetExport(handle, "mkg_gpu_export_enqueue_frame", out IntPtr pEnqueue)
             || !NativeLibrary.TryGetExport(handle, "mkg_gpu_export_release_lane_slot", out IntPtr pRelease)
+            || !NativeLibrary.TryGetExport(handle, "mkg_gpu_export_cancel", out IntPtr pCancel)
             || !NativeLibrary.TryGetExport(handle, "mkg_gpu_export_finish", out IntPtr pFinish)
             || !NativeLibrary.TryGetExport(handle, "mkg_gpu_export_destroy", out IntPtr pDestroy))
             return null;
@@ -258,6 +271,7 @@ internal static class GpuExportNative
             Marshal.GetDelegateForFunctionPointer<CopyLaneSlotDelegate>(pCopy),
             Marshal.GetDelegateForFunctionPointer<EnqueueFrameDelegate>(pEnqueue),
             Marshal.GetDelegateForFunctionPointer<ReleaseLaneSlotDelegate>(pRelease),
+            Marshal.GetDelegateForFunctionPointer<CancelDelegate>(pCancel),
             Marshal.GetDelegateForFunctionPointer<FinishDelegate>(pFinish),
             Marshal.GetDelegateForFunctionPointer<DestroyDelegate>(pDestroy));
     }

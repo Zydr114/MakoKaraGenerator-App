@@ -18,7 +18,9 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
     private readonly string _outputPath;
     private readonly long? _maximumOutputBytes;
     private readonly object _lifecycleGate = new();
+    private readonly object _cancelGate = new();
     private IntPtr _session;
+    private IntPtr _cancelSession;
     private bool _finished;
     private bool _disposed;
     private int _framesWritten;
@@ -38,6 +40,7 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
         _outputPath = outputPath;
         _maximumOutputBytes = maximumOutputBytes;
         _session = session;
+        _cancelSession = session;
         _backendTargets = backendTargets;
         _packedNv12Surfaces = packedNv12Surfaces;
         HardwareEncoderSettings = hardwareEncoderSettings;
@@ -193,11 +196,26 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
         }
     }
 
-    internal uint AcquireLaneSlot(int laneIndex)
+    internal void Cancel()
+    {
+        lock (_cancelGate)
+        {
+            if (_cancelSession != IntPtr.Zero)
+                GpuExportNative.Cancel(_cancelSession);
+        }
+    }
+
+    internal uint AcquireLaneSlot(int laneIndex, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var registration = cancellationToken.CanBeCanceled
+            ? cancellationToken.Register(static state => ((VulkanGpuZeroCopyEncoder)state!).Cancel(), this)
+            : default;
         var error = GpuExportNative.Error.Create();
         var status = GpuExportNative.AcquireLaneSlot(_session, checked((uint)laneIndex), out uint slotIndex, ref error);
+        if (status == GpuExportNative.Status.Cancelled)
+            throw new OperationCanceledException(cancellationToken.IsCancellationRequested ? cancellationToken : CancellationToken.None);
         if (status != GpuExportNative.Status.Ok)
             throw new IOException($"Vulkan DMA-BUF 零拷贝获取槽位失败（{status}/{error.NativeCode}）：{error.Message}");
         return slotIndex;
@@ -220,6 +238,8 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
                 slotIndex,
                 VkImageLayoutColorAttachmentOptimal,
                 ref error);
+            if (status == GpuExportNative.Status.Cancelled)
+                throw new OperationCanceledException("Vulkan DMA-BUF 零拷贝导出已取消。");
             if (status != GpuExportNative.Status.Ok)
                 throw new IOException($"Vulkan DMA-BUF 零拷贝显存复制失败（{status}/{error.NativeCode}）：{error.Message}");
         }
@@ -236,6 +256,8 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
             slotIndex,
             repeatPrevious ? 1u : 0u,
             ref error);
+        if (status == GpuExportNative.Status.Cancelled)
+            throw new OperationCanceledException("Vulkan DMA-BUF 零拷贝导出已取消。");
         if (status != GpuExportNative.Status.Ok)
             throw new IOException($"Vulkan DMA-BUF 零拷贝帧入队失败（{status}/{error.NativeCode}）：{error.Message}");
 
@@ -286,6 +308,14 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
+            lock (_cancelGate)
+            {
+                if (_cancelSession != IntPtr.Zero)
+                {
+                    GpuExportNative.Cancel(_cancelSession);
+                    _cancelSession = IntPtr.Zero;
+                }
+            }
             // 先销毁原生会话并等待后台编码线程退出，再释放各路 Skia 包装表面。
             if (_session != IntPtr.Zero)
             {

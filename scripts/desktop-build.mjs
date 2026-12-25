@@ -141,6 +141,7 @@ export async function buildDesktopNative(root) {
         'mkg_gpu_export_copy_lane_slot',
         'mkg_gpu_export_enqueue_frame',
         'mkg_gpu_export_release_lane_slot',
+        'mkg_gpu_export_cancel',
         'mkg_gpu_export_finish',
         'mkg_gpu_export_destroy',
       ]);

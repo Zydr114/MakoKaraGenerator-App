@@ -882,19 +882,44 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         retired?.Release();
     }
 
+    internal static bool IsDefinitelyEmptyTransparentFrame(RenderRequest request, PreparedRenderFrame? prepared, bool sampledSceneEmpty)
+    {
+        if (!request.TransparentBackground || request.Inspect || request.LayoutLineId is not null || !sampledSceneEmpty)
+            return false;
+        if (prepared is null)
+            return true;
+
+        // SDK v2 退场效果（ExitReplica）会在 EvaluateFrameAsync 阶段向最终场景补充退场行，
+        // 必须以最终准备完成的 Scene / HierarchyScene 为准，且所有覆盖层/材质/粒子/变换/诊断均为空时才可跳过渲染。
+        if (!prepared.Scene.Lines.IsEmpty || !prepared.Scene.LeadIns.IsEmpty || !prepared.Scene.TextMarks.IsEmpty)
+            return false;
+        if (!prepared.HierarchyScene.Lines.IsEmpty || !prepared.HierarchyScene.LeadIns.IsEmpty || !prepared.HierarchyScene.TextMarks.IsEmpty)
+            return false;
+        if (!prepared.OverlayBatches.IsEmpty || !prepared.DotBatches.IsEmpty
+            || !prepared.ImageEffects.IsEmpty || !prepared.Materials.IsEmpty
+            || !prepared.BaseMaterials.IsEmpty || !prepared.V2Particles.IsEmpty
+            || !prepared.TokenTransforms.IsEmpty || !prepared.TokenStyles.IsEmpty
+            || !prepared.LineTransforms.IsEmpty || !prepared.GroupTransforms.IsEmpty
+            || !prepared.MarkTransforms.IsEmpty || !prepared.MarkStyles.IsEmpty
+            || !prepared.BaseTransforms.IsEmpty || !prepared.BaseStyles.IsEmpty
+            || !prepared.ClusterTransforms.IsEmpty || !prepared.TextWarps.IsEmpty
+            || !prepared.TransientGlows.IsEmpty || !prepared.TransientShadows.IsEmpty
+            || prepared.DiagnosticSnapshot.Count > 0 || !prepared.ConflictDiagnostics.IsEmpty)
+            return false;
+        foreach (var particleSnapshot in prepared.V2ParticleSnapshots)
+        {
+            if (!particleSnapshot.Alive.IsEmpty || !particleSnapshot.Trails.IsEmpty)
+                return false;
+        }
+        return true;
+    }
+
     private static RenderFrame? TryCreateEmptyTransparentFrame(ProjectSnapshot snapshot, RenderRequest request, RenderTarget target,
         PreparedRenderFrame? prepared, bool emptyScene)
     {
-        if (!request.TransparentBackground || request.Inspect || request.LayoutLineId is not null || !emptyScene)
+        _ = snapshot;
+        if (!IsDefinitelyEmptyTransparentFrame(request, prepared, emptyScene))
             return null;
-        if (prepared is not null)
-        {
-            if (!prepared.OverlayBatches.IsEmpty || !prepared.DotBatches.IsEmpty
-                || !prepared.ImageEffects.IsEmpty || !prepared.Materials.IsEmpty
-                || !prepared.BaseMaterials.IsEmpty || !prepared.V2Particles.IsEmpty
-                || prepared.DiagnosticSnapshot.Count > 0)
-                return null;
-        }
         int required = checked(target.PixelWidth * 4 * target.PixelHeight);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(required);
         Array.Clear(buffer, 0, required);

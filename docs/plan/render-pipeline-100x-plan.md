@@ -169,3 +169,35 @@
 | **失败帧数** | 触发 `ImageSurfaceBudgetExceeded` | `0` | **`0`**（10,455/10,455 全部成功） | **彻底修复预算回归** |
 
 > 完整原始 JSON 保存在 `.local/render-perf-bench/real-proj-export-{before-relaxed,after-512mib}-vulkan-*.json`。
+
+---
+
+### Phase 4（桌面 DMA-BUF / SHM 预览加速，忽略 4C HTTP Web）+ Phase 5（5A + 5B 导出全管线加速）实测记录
+
+**实施提交清单（`perf/render-pipeline-100x`）**：
+1. **Phase 4A-1**（`05e2ac04`）：进程/实例级缓存 `EnsureProfileAsync`、`BackendRenderBackendConfiguration("cpu")`、`_cachedRuntimeInputCapabilities`，`GpuWorkerPool` 改用 `FileSystemWatcher` 事件失效取代每次编辑 2× 全目录 SHA-256，Worker 进程内常驻 `FfmpegVideoFrameProvider`、已校验视频元数据缓存与 `(PackageId, Revision)` 效果包内容缓存。
+2. **Phase 4A-2**（`8b132e79`）：端到端 Host ↔ Worker `gpu-stream-update-input-v1` 原地热更新，保留活跃 3 槽 DMA-BUF/SHM 池、原生通道与 GPU 设备；包闭环与背景未变时零 GPU 重建原地热换脚本求值器，消费端平滑排空旧代帧（不 detach/re-attach）。
+3. **Phase 4B**（`9618475f`）：DMA-BUF 预分配每槽 `VkCommandBuffer` + `VkFence` 取代 `vkQueueWaitIdle`，缓存 `vkGetMemoryFdKHR` 与池级导出 FD；Worker 与 Desktop Main 改用原生 `eventfd` + `poll()` / `uv_poll_t` 消除双边 2 ms 轮询；SHM 桥接层新增引用计数 `ShmMapping` + `viewSlot()`（`napi_create_external_arraybuffer`）消除主线程 8.3 MB `memcpy`。
+4. **Phase 5A-1**（`dca17e65`）：Vulkan 导出改为单共享 `VkDevice` + 最多 8 路并行 CPU `PrepareAsync` 窗口；CPU 导出并行上限提升至 16 核；新增确定性静态帧指纹去重（含 0.5 s 扫字羽化边界保护）与空白透明帧直出。
+5. **Phase 5A-2**（`b12116ae`）：新增 GPU 1-pass SkSL 打包 `PixelFormat.Nv12`（显存回读与管道吞吐降 62.5%，VAAPI 跳过 CPU `format=nv12`）、CPU BT.601 NV12 转换以及 Vulkan GPU Straight Alpha 直出（跳过 `AlphaFrameConverter` CPU 反预乘），并以 `IFastPixelFormatSupport` 精确门控。
+6. **Phase 5B-1**（`b67c40e6`）：背景视频解码启用 VAAPI（Linux）/ D3D11VA（Windows）硬件解码，首帧失败时自动无缝回退软解。
+7. **Phase 5B-2**（`bfbc4496`）：新增原生 Linux Vulkan DMA-BUF → VAAPI 零拷贝硬件编码桥接 `native/gpu-export/`（`libmako_gpu_export.so`），Skia 直接渲染 packed-NV12 至 `GRBackendRenderTarget`、`vkCmdCopyImage` 拷贝到线性 DMA-BUF 槽位、2-plane `DRM_PRIME_2` 零 CSC 导入 VAAPI 并经 `h264_vaapi` 直接封装 MP4（无 CPU 回读，支持静态帧显存复用与有音轨 `-c:v copy` 极速封装，不可用时显式回退 Step 5A NV12 管道）。
+
+**基准测试对比（`phase4-5-final`，同环境 Debug build，20 核 CPU + AMD Radeon 880M RADV Vulkan，1920×1080@60fps）**：
+
+| 场景 | Vulkan Phase 0 | Vulkan Phase 2+3 | Vulkan Phase 4+5 | Vulkan 累计提速 | CPU Phase 0 | CPU Phase 4+5 | CPU 累计提速 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `S1_BasicSolidExport` (120 帧, `libx264`) | 1780.23 ms (67.41 fps) | 814.72 ms (147.29 fps) | **632.09 ms (189.85 fps)** | **2.82×** | 2940.92 ms (40.80 fps) | **1668.44 ms (71.92 fps)** | **1.76×** |
+| `S2_RichStyledSingleFrames` (描边+阴影+辉光+Ruby) | 47.87 ms (20.89 fps) | 7.53 ms (132.88 fps) | **5.62 ms / P50 5.24 ms (177.85 fps)** | **8.52×** | 347.12 ms (2.88 fps) | **47.73 ms / P50 46.89 ms (20.95 fps)** | **7.27×** |
+| `S3_V2Particles` `PrepareAsync` | 51.12 ms (19.56 fps) | 2.91 ms (343.08 fps) | **3.43 ms / P50 3.06 ms (291.81 fps)** | **14.9× (P50 16.7×)** | 51.01 ms (19.60 fps) | **2.73 ms / P50 2.30 ms (366.52 fps)** | **18.7× (P50 22.2×)** |
+| `S3_V2Particles` 端到端单帧 | 83.45 ms (11.98 fps) | 6.16 ms (162.33 fps) | **5.94 ms / P50 5.74 ms (168.25 fps)** | **14.05×** | 113.61 ms (8.80 fps) | **36.67 ms (27.27 fps)** | **3.10×** |
+| `S4_VideoBackgroundWorkerExport` (120 帧 + 1080p60 视频背景 + MP3 + Worker) | 3024.03 ms (39.68 fps) | 1735.12 ms (69.16 fps) | **1331.68 ms (90.11 fps)** | **2.27×** | 5674.36 ms (21.15 fps) | **5134.39 ms (23.37 fps)** | **1.11×** |
+| `S5_PreviewShmStreamFrames` (SHM 40 帧) | 9.42 ms (106.16 fps) | 6.12 ms (163.45 fps) | **6.21 ms / P50 5.99 ms (161.04 fps, render 2.57 ms / capture 3.58 ms)** | **1.52×** | 337.24 ms (2.97 fps) | **56.75 ms / P50 47.61 ms (17.62 fps)** | **5.94×** |
+| **原生零拷贝编码专项（`native/gpu-export/check-export.sh`，1080p@60fps 120 帧）** | — | — | **271 ms（442.0 fps，0 次 CPU 回读，YUV 逐像素精确匹配）** | **实机零拷贝验证通过** | — | — | — |
+
+> **全量回归验收**：
+> - 后端全解决方案 13 个测试工程 **8,621/8,621 通过**（0 失败），含实机 Vulkan `FastPixelFormatTests`（2/2）与 `GpuZeroCopyExportTests`（无音轨 + 预览采样 + `-c:v copy` 音轨封装 + 同帧 MAE < 4.0）。
+> - 前端 `typecheck`、`test:unit`（**5,049/5,049**）、`build` 全部通过；桌面/根级 `pnpm run test:root`（**161/161**）全部通过。
+> - API 合同检查 `freeze.py --check`（116 paths / 131 methods / 760 schemas）零漂移。
+> - 原生测试全绿：`native/gpu-preview/check-api.sh`、`check-native.mjs`、`native/shm-preview/check-shm-bridge.mjs`（7/7）、`native/gpu-export/check-export.sh`（442.0 fps）。
+> - 完整原始 JSON 保存在 `.local/render-perf-bench/bench-phase4-5-final-{cpu,vulkan}-*.json`。

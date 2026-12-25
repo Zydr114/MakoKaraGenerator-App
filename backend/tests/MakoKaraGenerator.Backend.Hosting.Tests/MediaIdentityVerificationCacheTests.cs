@@ -101,4 +101,52 @@ public sealed class MediaIdentityVerificationCacheTests
         Assert.False(MediaIdentityVerificationCache.VerifyOrReuse(asset.StoragePath, asset.Size, asset.Sha256));
         Assert.Equal(before + 1, MediaIdentityVerificationCache.GetFullHashCountForPath(asset.StoragePath));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SameLengthReplacementDuringHashVerificationIsRejectedAndNotCached(bool asyncPath)
+    {
+        using TemporaryDirectory directory = new();
+        string filePath = Path.Combine(directory.Path, "media-race.bin");
+        byte[] original = new byte[32 * 1024];
+        byte[] replacement = new byte[32 * 1024];
+        RandomNumberGenerator.Fill(original);
+        RandomNumberGenerator.Fill(replacement);
+        string expectedHash = WorkerProtocol.ComputeSha256(original);
+        await File.WriteAllBytesAsync(filePath, original);
+        DateTime initialWrite = File.GetLastWriteTimeUtc(filePath);
+        MediaIdentityVerificationCache.InvalidatePath(filePath);
+
+        string normalizedTarget = Path.GetFullPath(filePath);
+        bool replaced = false;
+        Action<string>? previousHook = MediaIdentityVerificationCache.AfterHashComputedForTests;
+        MediaIdentityVerificationCache.AfterHashComputedForTests = path =>
+        {
+            if (!replaced && string.Equals(path, normalizedTarget, StringComparison.OrdinalIgnoreCase))
+            {
+                replaced = true;
+                string temp = Path.Combine(directory.Path, "replacement.bin");
+                File.WriteAllBytes(temp, replacement);
+                File.SetLastWriteTimeUtc(temp, initialWrite.AddSeconds(5));
+                File.Move(temp, filePath, overwrite: true);
+            }
+        };
+        try
+        {
+            bool accepted = asyncPath
+                ? await MediaIdentityVerificationCache.VerifyOrReuseAsync(filePath, original.Length, expectedHash)
+                : MediaIdentityVerificationCache.VerifyOrReuse(filePath, original.Length, expectedHash);
+            Assert.True(replaced);
+            Assert.False(accepted, "哈希计算期间路径被同长度替换时，必须拒绝并禁止将旧哈希与新元数据写入缓存。");
+        }
+        finally
+        {
+            MediaIdentityVerificationCache.AfterHashComputedForTests = previousHook;
+        }
+
+        // 后续校验必须继续拒绝被替换后的文件 B（不能因为缓存污染而误放行）。
+        Assert.False(await MediaIdentityVerificationCache.VerifyOrReuseAsync(filePath, original.Length, expectedHash));
+        Assert.False(MediaIdentityVerificationCache.VerifyOrReuse(filePath, original.Length, expectedHash));
+    }
 }

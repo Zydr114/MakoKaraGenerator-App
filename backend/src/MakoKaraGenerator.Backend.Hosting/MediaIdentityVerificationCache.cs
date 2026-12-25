@@ -20,6 +20,9 @@ internal static class MediaIdentityVerificationCache
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private static long _fullHashComputations;
 
+    /// <summary>测试专用钩子：在完成完整 SHA-256 计算后、落盘缓存前执行，用于确定性复现文件替换竞态。</summary>
+    internal static Action<string>? AfterHashComputedForTests { get; set; }
+
     /// <summary>累计执行的完整文件 SHA-256 计算次数（供性能回归测试断言无重复扫描）。</summary>
     internal static long FullHashComputations => Volatile.Read(ref _fullHashComputations);
 
@@ -81,10 +84,15 @@ internal static class MediaIdentityVerificationCache
         if (!string.Equals(actualHash, expectedSha256, StringComparison.Ordinal))
             return false;
 
+        AfterHashComputedForTests?.Invoke(normalized);
+
         FileInfo after = new(normalized);
-        if (!after.Exists || after.Length != expectedLength)
+        if (!after.Exists || CaptureStamp(after) != stamp)
+        {
+            Verified.TryRemove(key, out _);
             return false;
-        Store(normalized, expectedSha256, CaptureStamp(after));
+        }
+        Store(normalized, expectedSha256, stamp);
         return true;
     }
 
@@ -115,10 +123,15 @@ internal static class MediaIdentityVerificationCache
         if (!string.Equals(actualHash, expectedSha256, StringComparison.Ordinal))
             return false;
 
+        AfterHashComputedForTests?.Invoke(normalized);
+
         FileInfo after = new(normalized);
-        if (!after.Exists || after.Length != expectedLength)
+        if (!after.Exists || CaptureStamp(after) != stamp)
+        {
+            Verified.TryRemove(key, out _);
             return false;
-        Store(normalized, expectedSha256, CaptureStamp(after));
+        }
+        Store(normalized, expectedSha256, stamp);
         return true;
     }
 
@@ -166,13 +179,17 @@ internal static class MediaIdentityVerificationCache
             remaining -= count;
         }
         cancellationToken.ThrowIfCancellationRequested();
-        if (stream.Length != expectedLength) return string.Empty;
+        byte[] eofProbe = new byte[1];
+        if (await stream.ReadAsync(eofProbe, cancellationToken).ConfigureAwait(false) != 0 || stream.Length != expectedLength)
+            return string.Empty;
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
     private static void RecordFullHash(string normalizedPath)
     {
         Interlocked.Increment(ref _fullHashComputations);
+        if (FullHashCountsByPath.Count >= MaxEntries && !FullHashCountsByPath.ContainsKey(normalizedPath))
+            FullHashCountsByPath.Clear();
         FullHashCountsByPath.AddOrUpdate(normalizedPath, 1, static (_, existing) => existing + 1);
     }
 

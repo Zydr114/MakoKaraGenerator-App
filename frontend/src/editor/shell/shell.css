@@ -54,8 +54,7 @@
   display: block;
 }
 .brand[data-focus-visible] {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
 }
 
 .app-name {
@@ -102,13 +101,14 @@
   flex: none;
   color: var(--on-surface-variant);
 }
-.pname[data-hovered],
-.pname[data-pressed] {
+.pname[data-hovered] {
   background-image: var(--hover);
 }
+.pname[data-pressed] {
+  background-image: var(--press);
+}
 .pname[data-focus-visible] {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
 }
 
 .project-state {
@@ -154,9 +154,11 @@
 .page-tab[data-hovered] {
   background-image: var(--hover);
 }
+.page-tab[data-pressed] {
+  background-image: var(--press);
+}
 .page-tab[data-focus-visible] {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
 }
 .page-tab.on,
 .app-bar .btn.on {
@@ -206,13 +208,14 @@
   width: 18px;
   height: 18px;
 }
-.status-chip[data-hovered],
-.status-chip[data-pressed] {
+.status-chip[data-hovered] {
   background-image: var(--hover);
 }
+.status-chip[data-pressed] {
+  background-image: var(--press);
+}
 .status-chip[data-focus-visible] {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
 }
 .status-dot {
   width: 6px;
@@ -320,14 +323,17 @@
   cursor: pointer;
   outline: none;
 }
-.sw[data-hovered],
+.sw[data-hovered] {
+  background-image: var(--hover);
+}
 .sw.custom:hover {
   background-image: var(--hover);
 }
-.sw[data-focus-visible],
+.sw[data-focus-visible] {
+  box-shadow: var(--focus-ring);
+}
 .sw.custom:has(input:focus-visible) {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
 }
 .sw[data-selected],
 .sw.custom.on {

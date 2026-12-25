@@ -390,10 +390,11 @@
   border-radius: var(--radius-field);
   background: var(--inverse-surface);
   color: var(--inverse-on-surface);
+  --focus-ring: 0 0 0 2px var(--inverse-surface), 0 0 0 4px var(--inverse-primary);
   box-shadow: var(--shadow-menu);
   font-size: var(--fs);
   pointer-events: auto;
-  animation: toast-in 180ms cubic-bezier(0.2, 0, 0, 1);
+  animation: toast-in var(--dur-slow) cubic-bezier(0.2, 0, 0, 1);
 }
 .toast-text {
   flex: 1;
@@ -405,9 +406,6 @@
 }
 .toast .btn.icon {
   color: inherit;
-}
-.toast .btn[data-focus-visible] {
-  outline-color: var(--inverse-primary);
 }
 
 @keyframes overlay-fade {

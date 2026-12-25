@@ -100,8 +100,9 @@ public sealed partial class FfmpegVideoFrameProvider
                         bool wasHwDecode = _usingHwDecode;
                         await DisposeProcessAsync().ConfigureAwait(false);
                         deadline.ThrowIfExpired();
-                        if (wasHwDecode && end.PartialBytes == 0 && _nextFrameIndex == target)
+                        if (wasHwDecode && !_hwDecodeUnavailable)
                         {
+                            // 硬解在首帧、seek 后或中途失败（含不完整帧或管道 IO 异常）时，单次回退至纯软件解码继续从 target 帧读取。
                             _hwDecodeUnavailable = true;
                             await RestartAsync(target, deadline.Token).ConfigureAwait(false);
                             continue;

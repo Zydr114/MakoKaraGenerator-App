@@ -7,13 +7,18 @@ namespace MakoKaraGenerator.Scripting.Particles.V2;
 /// <summary>仅保存有限轨道、源区段和精确前缀的无历史粒子计划。</summary>
 public sealed partial class CompiledParticleSchedule
 {
+    internal const int MaxTotalSolvedCacheEntries = 65_536;
+
     private readonly ParticleOwner _owner;
     private readonly int _maximumBits;
     private readonly Episode[] _episodes;
     private readonly Burst[] _bursts;
+    private readonly SolvedCacheBudget _solvedCacheBudget;
 
-    private CompiledParticleSchedule(ParticleOwner owner, int maximumBits, Episode[] episodes, Burst[] bursts)
-    { _owner = owner; _maximumBits = maximumBits; _episodes = episodes; _bursts = bursts; }
+    private CompiledParticleSchedule(ParticleOwner owner, int maximumBits, Episode[] episodes, Burst[] bursts, SolvedCacheBudget solvedCacheBudget)
+    { _owner = owner; _maximumBits = maximumBits; _episodes = episodes; _bursts = bursts; _solvedCacheBudget = solvedCacheBudget; }
+
+    internal int TotalSolvedCacheEntries => _solvedCacheBudget.Count;
 
     /// <summary>固定所有者，可供宿主对本请求的存活与帧内存扣款。</summary>
     public ParticleOwner Owner => _owner;
@@ -33,6 +38,7 @@ public sealed partial class CompiledParticleSchedule
         foreach (var item in plan.Continuous)
         { cancellationToken.ThrowIfCancellationRequested(); rates.Add(item.Id, new(item.Rate, context)); }
         List<Episode> episodes = [];
+        var solvedCacheBudget = new SolvedCacheBudget(MaxTotalSolvedCacheEntries);
         foreach (var grouping in sources.Continuous.GroupBy(static item => (item.EmitterId, item.Head))
             .OrderBy(static group => group.Key.EmitterId.Value, StringComparer.Ordinal)
             .ThenBy(static group => ParticleIdentityEncoding.Head(group.Key.Head), StringComparer.Ordinal))
@@ -66,7 +72,7 @@ public sealed partial class CompiledParticleSchedule
                     context.Check(total);
                     if (total.Sign < 0 || total > ulong.MaxValue)
                         throw owner.Failure("PrepareParticles", 0, "ParticleTimeOrIdentityOverflow", "连续出生序号超过 UInt64。");
-                    var episode = new Episode(emitter, grouping.Key.Head, range, rate, prefix, (ulong)total, intervals);
+                    var episode = new Episode(emitter, grouping.Key.Head, range, rate, prefix, (ulong)total, intervals, solvedCacheBudget);
                     if (episode.Total != 0)
                     {
                         long finalBirth = episode.Solve(episode.Total, context);
@@ -82,13 +88,32 @@ public sealed partial class CompiledParticleSchedule
         cancellationToken.ThrowIfCancellationRequested();
         return new(owner, budget.MaximumBits, episodes.OrderBy(static item => item.Range.StartUs)
             .ThenBy(static item => item.Plan.Id.Value, StringComparer.Ordinal)
-            .ThenBy(static item => item.HeadOrder, StringComparer.Ordinal).ToArray(), bursts);
+            .ThenBy(static item => item.HeadOrder, StringComparer.Ordinal).ToArray(), bursts, solvedCacheBudget);
+    }
+
+    private sealed class SolvedCacheBudget(int maxEntries)
+    {
+        private int _entries;
+        internal int Count => Volatile.Read(ref _entries);
+
+        internal bool TryReserve()
+        {
+            while (true)
+            {
+                int current = Volatile.Read(ref _entries);
+                if (current >= maxEntries)
+                    return false;
+                if (Interlocked.CompareExchange(ref _entries, current + 1, current) == current)
+                    return true;
+            }
+        }
+
+        internal void Release() => Interlocked.Decrement(ref _entries);
     }
 
     private sealed class Episode(CursorEmissionPlan plan, ParticleHead head, TimeRange range, CompiledRateTrack rate,
-        ExactQuantity prefix, ulong total, EmissionSourceInterval[] sources)
+        ExactQuantity prefix, ulong total, EmissionSourceInterval[] sources, SolvedCacheBudget solvedCacheBudget)
     {
-        private const int MaxSolvedCacheEntries = 65_536;
         private readonly Lock _solveGate = new();
         private readonly Dictionary<ulong, (long BirthUs, int Steps)> _solvedCache = [];
 
@@ -121,8 +146,11 @@ public sealed partial class CompiledParticleSchedule
             }
             lock (_solveGate)
             {
-                if (_solvedCache.Count < MaxSolvedCacheEntries)
-                    _solvedCache.TryAdd(sequence, (low, steps));
+                if (!_solvedCache.ContainsKey(sequence) && solvedCacheBudget.TryReserve())
+                {
+                    if (!_solvedCache.TryAdd(sequence, (low, steps)))
+                        solvedCacheBudget.Release();
+                }
             }
             return low;
         }

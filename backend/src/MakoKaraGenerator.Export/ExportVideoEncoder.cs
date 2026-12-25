@@ -32,6 +32,30 @@ public static class HardwareEncoderProbe
     internal static readonly TimeSpan DefaultProbeTimeout = TimeSpan.FromSeconds(8);
     private static readonly ConcurrentDictionary<string, IReadOnlyList<ExportVideoEncoder>> Cache =
         new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private const long HardwareSuccessCacheTtlSeconds = 86_400;
+    private const long SoftwareOnlyCacheTtlSeconds = 300;
+
+    /// <summary>清除指定 FFmpeg 路径的内存与磁盘硬件编码能力缓存（如实际打开硬件编码失败后触发重新探测）。</summary>
+    public static void InvalidateCache(string ffmpegPath)
+    {
+        if (string.IsNullOrWhiteSpace(ffmpegPath))
+            return;
+        Cache.TryRemove(ffmpegPath, out _);
+        ExportVideoEncoder[] candidates = DefaultCandidates();
+        if (TryBuildDiskCacheKey(ffmpegPath, candidates) is { } key)
+        {
+            try
+            {
+                string path = DiskCachePath(key);
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch { }
+        }
+    }
+
+    private static ExportVideoEncoder[] DefaultCandidates() => OperatingSystem.IsWindows()
+        ? [ExportVideoEncoder.Nvenc, ExportVideoEncoder.Amf, ExportVideoEncoder.Qsv]
+        : OperatingSystem.IsLinux() ? [ExportVideoEncoder.Nvenc, ExportVideoEncoder.Vaapi, ExportVideoEncoder.Qsv] : [];
 
     /// <summary>按平台优先级返回通过实测的硬件编码器，末尾附上已编入 FFmpeg 的 libx264。</summary>
     public static Task<IReadOnlyList<ExportVideoEncoder>> ProbeWorkingAsync(string ffmpegPath, CancellationToken ct)
@@ -39,12 +63,7 @@ public static class HardwareEncoderProbe
 
     /// <summary>复用已有的 FFmpeg 编码器列表探测硬件支持。</summary>
     public static Task<IReadOnlyList<ExportVideoEncoder>> ProbeWorkingAsync(string ffmpegPath, string? encodersOutput, CancellationToken ct)
-    {
-        ExportVideoEncoder[] candidates = OperatingSystem.IsWindows()
-            ? [ExportVideoEncoder.Nvenc, ExportVideoEncoder.Amf, ExportVideoEncoder.Qsv]
-            : OperatingSystem.IsLinux() ? [ExportVideoEncoder.Nvenc, ExportVideoEncoder.Vaapi, ExportVideoEncoder.Qsv] : [];
-        return ProbeWorkingAsync(ffmpegPath, encodersOutput, candidates, DefaultProbeTimeout, ct);
-    }
+        => ProbeWorkingAsync(ffmpegPath, encodersOutput, DefaultCandidates(), DefaultProbeTimeout, ct);
 
     internal static async Task<IReadOnlyList<ExportVideoEncoder>> ProbeWorkingAsync(string ffmpegPath, string? encodersOutput,
         ExportVideoEncoder[] candidates, TimeSpan probeTimeout, CancellationToken ct)
@@ -138,13 +157,15 @@ public static class HardwareEncoderProbe
             var entry = JsonSerializer.Deserialize<DiskProbeCacheEntry>(File.ReadAllText(path));
             if (entry is null || !string.Equals(entry.Key, key, StringComparison.Ordinal)) return null;
             long ageSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - entry.CreatedUnixSeconds;
-            if (ageSeconds is < 0 or > 86_400) return null;
             List<ExportVideoEncoder> list = new(entry.Encoders.Length);
             foreach (string name in entry.Encoders)
             {
                 if (!Enum.TryParse<ExportVideoEncoder>(name, out var parsed)) return null;
                 list.Add(parsed);
             }
+            bool hasHardware = list.Any(static e => e != ExportVideoEncoder.Software);
+            long ttl = hasHardware ? HardwareSuccessCacheTtlSeconds : SoftwareOnlyCacheTtlSeconds;
+            if (ageSeconds < 0 || ageSeconds > ttl) return null;
             return list.AsReadOnly();
         }
         catch { return null; }

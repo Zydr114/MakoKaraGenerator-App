@@ -248,6 +248,8 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridg
         }
         catch
         {
+            if (request.VideoEncoder is not ExportVideoEncoder.Software and not ExportVideoEncoder.Auto)
+                HardwareEncoderProbe.InvalidateCache(_executablePath);
             await session.DisposeAsync().ConfigureAwait(false);
             throw;
         }

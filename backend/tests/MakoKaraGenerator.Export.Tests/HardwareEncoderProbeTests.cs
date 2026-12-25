@@ -75,6 +75,40 @@ public sealed class HardwareEncoderProbeTests
         Assert.Equal<ExportVideoEncoder>([Nvenc, Software], working);
     }
 
+    [Fact]
+    public async Task InvalidateCache_ClearsMemoryAndDiskCacheSoProbeReRuns()
+    {
+        using TemporaryDirectory directory = new();
+        string counterFile = directory.FilePath("count.txt");
+        string executable = CreatePythonWrapper(directory, $$"""
+            import sys
+            from pathlib import Path
+            if '-encoders' in sys.argv:
+                p = Path({{System.Text.Json.JsonSerializer.Serialize(counterFile)}})
+                count = int(p.read_text()) + 1 if p.exists() else 1
+                p.write_text(str(count))
+                print(' V..... libx264')
+                sys.exit(0)
+            sys.exit(1)
+            """);
+
+        HardwareEncoderProbe.InvalidateCache(executable);
+        var first = await HardwareEncoderProbe.ProbeWorkingAsync(executable, CancellationToken.None);
+        Assert.Equal<ExportVideoEncoder>([Software], first);
+        Assert.Equal("1", File.ReadAllText(counterFile));
+
+        // 命中缓存，不重跑 ffmpeg。
+        var second = await HardwareEncoderProbe.ProbeWorkingAsync(executable, CancellationToken.None);
+        Assert.Equal<ExportVideoEncoder>([Software], second);
+        Assert.Equal("1", File.ReadAllText(counterFile));
+
+        // 主动失效后，内存与磁盘缓存均被清除，必须重新探测。
+        HardwareEncoderProbe.InvalidateCache(executable);
+        var third = await HardwareEncoderProbe.ProbeWorkingAsync(executable, CancellationToken.None);
+        Assert.Equal<ExportVideoEncoder>([Software], third);
+        Assert.Equal("2", File.ReadAllText(counterFile));
+    }
+
     private static string CreatePythonWrapper(TemporaryDirectory directory, string pythonSource)
     {
         if (OperatingSystem.IsWindows())

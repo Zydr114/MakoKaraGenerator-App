@@ -40,6 +40,11 @@ enum napi_property_attributes : int {
     napi_default = 0,
 };
 
+enum napi_typedarray_type : int {
+    napi_int8_array = 0,
+    napi_uint8_array = 1,
+};
+
 constexpr size_t kNapiAutoLength = SIZE_MAX;
 
 using napi_callback = napi_value(__cdecl*)(napi_env env, napi_callback_info info);
@@ -71,6 +76,8 @@ struct NapiFunctions {
     napi_status(__cdecl* create_function)(napi_env, const char*, size_t, napi_callback, void*, napi_value*) = nullptr;
     napi_status(__cdecl* is_buffer)(napi_env, napi_value, bool*) = nullptr;
     napi_status(__cdecl* get_buffer_info)(napi_env, napi_value, void**, size_t*) = nullptr;
+    napi_status(__cdecl* create_external_arraybuffer)(napi_env, void*, size_t, napi_finalize, void*, napi_value*) = nullptr;
+    napi_status(__cdecl* create_typedarray)(napi_env, napi_typedarray_type, size_t, napi_value, size_t, napi_value*) = nullptr;
     napi_status(__cdecl* call_function)(napi_env, napi_value, napi_value, size_t, const napi_value*, napi_value*) = nullptr;
     napi_status(__cdecl* define_properties)(napi_env, napi_value, size_t, const napi_property_descriptor*) = nullptr;
 };
@@ -109,6 +116,8 @@ bool EnsureNapiResolved() {
         ok = ok && LoadSymbol(host, "napi_create_function", g_napi.create_function);
         ok = ok && LoadSymbol(host, "napi_is_buffer", g_napi.is_buffer);
         ok = ok && LoadSymbol(host, "napi_get_buffer_info", g_napi.get_buffer_info);
+        ok = ok && LoadSymbol(host, "napi_create_external_arraybuffer", g_napi.create_external_arraybuffer);
+        ok = ok && LoadSymbol(host, "napi_create_typedarray", g_napi.create_typedarray);
         ok = ok && LoadSymbol(host, "napi_call_function", g_napi.call_function);
         ok = ok && LoadSymbol(host, "napi_define_properties", g_napi.define_properties);
         g_napi_ready = ok;
@@ -121,19 +130,28 @@ struct ShmMapping {
     HANDLE section = nullptr;
     size_t byte_length = 0;
     bool closed = false;
+    std::atomic<int> ref_count{1};
 };
+
+void ReleaseMappingRef(ShmMapping* mapping) {
+    if (!mapping) return;
+    if (mapping->ref_count.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+        if (mapping->addr != nullptr) {
+            ::UnmapViewOfFile(mapping->addr);
+            mapping->addr = nullptr;
+        }
+        if (mapping->section != nullptr) {
+            ::CloseHandle(mapping->section);
+            mapping->section = nullptr;
+        }
+        delete mapping;
+    }
+}
 
 void CloseMapping(ShmMapping* mapping) {
     if (!mapping || mapping->closed) return;
-    if (mapping->addr != nullptr) {
-        ::UnmapViewOfFile(mapping->addr);
-        mapping->addr = nullptr;
-    }
-    if (mapping->section != nullptr) {
-        ::CloseHandle(mapping->section);
-        mapping->section = nullptr;
-    }
     mapping->closed = true;
+    ReleaseMappingRef(mapping);
 }
 
 void __cdecl Finalizer(napi_env env, void* finalize_data, void* finalize_hint) {
@@ -142,8 +160,13 @@ void __cdecl Finalizer(napi_env env, void* finalize_data, void* finalize_hint) {
     auto* mapping = static_cast<ShmMapping*>(finalize_data);
     if (mapping) {
         CloseMapping(mapping);
-        delete mapping;
     }
+}
+
+void __cdecl ExternalViewFinalizer(napi_env env, void* finalize_data, void* finalize_hint) {
+    (void)env;
+    (void)finalize_data;
+    ReleaseMappingRef(static_cast<ShmMapping*>(finalize_hint));
 }
 
 void ThrowError(napi_env env, const char* msg) {
@@ -277,6 +300,56 @@ napi_value __cdecl ReadSlotCallback(napi_env env, napi_callback_info info) {
     return nullptr;
 }
 
+napi_value __cdecl ViewSlotCallback(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = {nullptr, nullptr};
+    napi_value thiz = nullptr;
+    if (g_napi.get_cb_info(env, info, &argc, args, &thiz, nullptr) != napi_ok || argc < 2) {
+        ThrowError(env, "Expected 2 arguments: byteOffset, exactFrameBytes");
+        return nullptr;
+    }
+
+    ShmMapping* m = nullptr;
+    if (g_napi.unwrap(env, thiz, reinterpret_cast<void**>(&m)) != napi_ok || !m || m->closed || !m->addr) {
+        ThrowError(env, "Mapping is closed");
+        return nullptr;
+    }
+
+    int64_t byte_offset_i64 = 0;
+    int64_t exact_bytes_i64 = 0;
+    if (g_napi.get_value_int64(env, args[0], &byte_offset_i64) != napi_ok || byte_offset_i64 < 0) {
+        ThrowError(env, "byteOffset must be a non-negative integer");
+        return nullptr;
+    }
+    if (g_napi.get_value_int64(env, args[1], &exact_bytes_i64) != napi_ok || exact_bytes_i64 <= 0) {
+        ThrowError(env, "exactFrameBytes must be a positive integer");
+        return nullptr;
+    }
+
+    const size_t byte_offset = static_cast<size_t>(byte_offset_i64);
+    const size_t exact_bytes = static_cast<size_t>(exact_bytes_i64);
+    if (byte_offset > m->byte_length || exact_bytes > m->byte_length - byte_offset) {
+        ThrowError(env, "Out of bounds view");
+        return nullptr;
+    }
+
+    std::atomic_thread_fence(std::memory_order_acquire);
+    m->ref_count.fetch_add(1, std::memory_order_relaxed);
+    void* ptr = static_cast<uint8_t*>(m->addr) + byte_offset;
+    napi_value arraybuffer = nullptr;
+    if (g_napi.create_external_arraybuffer(env, ptr, exact_bytes, ExternalViewFinalizer, m, &arraybuffer) != napi_ok) {
+        ReleaseMappingRef(m);
+        ThrowError(env, "Failed to create external ArrayBuffer");
+        return nullptr;
+    }
+    napi_value view = nullptr;
+    if (g_napi.create_typedarray(env, napi_uint8_array, exact_bytes, arraybuffer, 0, &view) != napi_ok) {
+        ThrowError(env, "Failed to create Uint8Array view");
+        return nullptr;
+    }
+    return view;
+}
+
 napi_value __cdecl CloseCallback(napi_env env, napi_callback_info info) {
     size_t argc = 0;
     napi_value thiz = nullptr;
@@ -393,14 +466,12 @@ napi_value __cdecl OpenReadOnly(napi_env env, napi_callback_info info) {
     napi_value result = nullptr;
     if (g_napi.create_object(env, &result) != napi_ok) {
         CloseMapping(mapping);
-        delete mapping;
         ThrowError(env, "Failed to create result object");
         return nullptr;
     }
 
     if (g_napi.wrap(env, result, mapping, Finalizer, nullptr, nullptr) != napi_ok) {
         CloseMapping(mapping);
-        delete mapping;
         ThrowError(env, "Failed to wrap mapping");
         return nullptr;
     }
@@ -416,6 +487,10 @@ napi_value __cdecl OpenReadOnly(napi_env env, napi_callback_info info) {
     napi_value read_slot_fn = nullptr;
     g_napi.create_function(env, "readSlot", kNapiAutoLength, ReadSlotCallback, nullptr, &read_slot_fn);
     g_napi.set_named_property(env, result, "readSlot", read_slot_fn);
+
+    napi_value view_slot_fn = nullptr;
+    g_napi.create_function(env, "viewSlot", kNapiAutoLength, ViewSlotCallback, nullptr, &view_slot_fn);
+    g_napi.set_named_property(env, result, "viewSlot", view_slot_fn);
 
     napi_value close_fn = nullptr;
     g_napi.create_function(env, "close", kNapiAutoLength, CloseCallback, nullptr, &close_fn);
@@ -552,20 +627,39 @@ struct ShmMapping {
     void* addr;
     size_t byte_length;
     bool closed;
+    std::atomic<int> ref_count{1};
 };
+
+static void ReleaseMappingRef(ShmMapping* mapping) {
+    if (!mapping) return;
+    if (mapping->ref_count.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+        if (mapping->addr != MAP_FAILED && mapping->addr != nullptr) {
+            ::munmap(mapping->addr, mapping->byte_length);
+            mapping->addr = nullptr;
+        }
+        delete mapping;
+    }
+}
+
+static void CloseMapping(ShmMapping* mapping) {
+    if (!mapping || mapping->closed) return;
+    mapping->closed = true;
+    ReleaseMappingRef(mapping);
+}
 
 static void Finalizer(napi_env env, void* finalize_data, void* finalize_hint) {
     (void)env;
     (void)finalize_hint;
     auto* mapping = static_cast<ShmMapping*>(finalize_data);
     if (mapping) {
-        if (!mapping->closed && mapping->addr != MAP_FAILED && mapping->addr != nullptr) {
-            ::munmap(mapping->addr, mapping->byte_length);
-            mapping->addr = nullptr;
-            mapping->closed = true;
-        }
-        delete mapping;
+        CloseMapping(mapping);
     }
+}
+
+static void ExternalViewFinalizer(napi_env env, void* finalize_data, void* finalize_hint) {
+    (void)env;
+    (void)finalize_data;
+    ReleaseMappingRef(static_cast<ShmMapping*>(finalize_hint));
 }
 
 static void ThrowError(napi_env env, const char* msg) {
@@ -783,17 +877,66 @@ static napi_value OpenReadOnly(napi_env env, napi_callback_info info) {
     napi_create_function(env, "readSlot", NAPI_AUTO_LENGTH, read_slot_cb, nullptr, &read_slot_fn);
     napi_set_named_property(env, result, "readSlot", read_slot_fn);
 
+    auto view_slot_cb = [](napi_env env, napi_callback_info info) -> napi_value {
+        size_t argc = 2;
+        napi_value args[2];
+        napi_value thiz;
+        if (napi_get_cb_info(env, info, &argc, args, &thiz, nullptr) != napi_ok || argc < 2) {
+            ThrowError(env, "Expected 2 arguments: byteOffset, exactFrameBytes");
+            return nullptr;
+        }
+
+        ShmMapping* m = nullptr;
+        if (napi_unwrap(env, thiz, reinterpret_cast<void**>(&m)) != napi_ok || !m || m->closed || !m->addr) {
+            ThrowError(env, "Mapping is closed");
+            return nullptr;
+        }
+
+        int64_t byte_offset_i64 = 0;
+        int64_t exact_bytes_i64 = 0;
+        if (napi_get_value_int64(env, args[0], &byte_offset_i64) != napi_ok || byte_offset_i64 < 0) {
+            ThrowError(env, "byteOffset must be a non-negative integer");
+            return nullptr;
+        }
+        if (napi_get_value_int64(env, args[1], &exact_bytes_i64) != napi_ok || exact_bytes_i64 <= 0) {
+            ThrowError(env, "exactFrameBytes must be a positive integer");
+            return nullptr;
+        }
+
+        size_t byte_offset = static_cast<size_t>(byte_offset_i64);
+        size_t exact_bytes = static_cast<size_t>(exact_bytes_i64);
+        if (byte_offset > m->byte_length || exact_bytes > m->byte_length - byte_offset) {
+            ThrowError(env, "Out of bounds view");
+            return nullptr;
+        }
+
+        std::atomic_thread_fence(std::memory_order_acquire);
+        m->ref_count.fetch_add(1, std::memory_order_relaxed);
+        void* ptr = static_cast<uint8_t*>(m->addr) + byte_offset;
+        napi_value arraybuffer = nullptr;
+        if (napi_create_external_arraybuffer(env, ptr, exact_bytes, ExternalViewFinalizer, m, &arraybuffer) != napi_ok) {
+            ReleaseMappingRef(m);
+            ThrowError(env, "Failed to create external ArrayBuffer");
+            return nullptr;
+        }
+        napi_value view = nullptr;
+        if (napi_create_typedarray(env, napi_uint8_array, exact_bytes, arraybuffer, 0, &view) != napi_ok) {
+            ThrowError(env, "Failed to create Uint8Array view");
+            return nullptr;
+        }
+        return view;
+    };
+    napi_value view_slot_fn;
+    napi_create_function(env, "viewSlot", NAPI_AUTO_LENGTH, view_slot_cb, nullptr, &view_slot_fn);
+    napi_set_named_property(env, result, "viewSlot", view_slot_fn);
+
     auto close_cb = [](napi_env env, napi_callback_info info) -> napi_value {
         size_t argc = 0;
         napi_value thiz;
         napi_get_cb_info(env, info, &argc, nullptr, &thiz, nullptr);
         ShmMapping* m = nullptr;
         if (napi_unwrap(env, thiz, reinterpret_cast<void**>(&m)) == napi_ok && m) {
-            if (!m->closed && m->addr != MAP_FAILED && m->addr != nullptr) {
-                ::munmap(m->addr, m->byte_length);
-                m->addr = nullptr;
-                m->closed = true;
-            }
+            CloseMapping(m);
         }
         return nullptr;
     };

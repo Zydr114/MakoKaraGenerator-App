@@ -290,6 +290,38 @@ if (process.platform === 'linux') {
             }
         }
     });
+
+    test('viewSlot returns zero-copy Uint8Array view and keeps mapping safely alive across close until GC', () => {
+        const shmName = `/dev/shm/mkg-shm-${crypto.randomBytes(16).toString('hex')}`;
+        const slotSize = 4096;
+        const totalBytes = slotSize * 3;
+        const fd = fs.openSync(shmName, 'w+', 0o600);
+        try {
+            fs.ftruncateSync(fd, totalBytes);
+            const pattern = Buffer.alloc(slotSize, 0x5a);
+            pattern[0] = 0x11;
+            pattern[slotSize - 1] = 0xee;
+            fs.writeSync(fd, pattern, 0, slotSize, slotSize);
+
+            const mapping = addon.openReadOnly(shmName, totalBytes);
+            const view = mapping.viewSlot(slotSize, slotSize);
+            assert.strictEqual(view instanceof Uint8Array, true);
+            assert.strictEqual(view.byteLength, slotSize);
+            assert.strictEqual(view[0], 0x11);
+            assert.strictEqual(view[100], 0x5a);
+            assert.strictEqual(view[slotSize - 1], 0xee);
+
+            // 关闭主句柄后，已暴露视图仍受引用计数保护，可安全读取而不发生段错误；随后无法再创建新视图。
+            mapping.close();
+            assert.strictEqual(mapping.isClosed(), true);
+            assert.strictEqual(view[0], 0x11);
+            assert.strictEqual(view[slotSize - 1], 0xee);
+            assert.throws(() => mapping.viewSlot(0, slotSize), /Mapping is closed/);
+        } finally {
+            fs.closeSync(fd);
+            try { fs.unlinkSync(shmName); } catch {}
+        }
+    });
 } else if (process.platform === 'win32') {
     function startWindowsSectionHelper(sectionName, byteLength) {
         const psScript = `

@@ -8,6 +8,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 #include <unordered_set>
+#include <uv.h>
 #include <vector>
 
 namespace {
@@ -15,10 +16,49 @@ constexpr size_t kMaxPacket = MKG_GPU_MAX_PACKET_BYTES;
 struct State {
   std::unordered_set<int> received;
 };
+struct PollContext {
+  uv_poll_t handle{};
+  napi_env env = nullptr;
+  napi_ref callbackRef = nullptr;
+  bool active = false;
+};
 struct Connection {
   int fd = -1;
   pid_t pid = 0;
+  PollContext *poll = nullptr;
 };
+void DestroyPollContext(uv_handle_t *handle) {
+  auto *ctx = static_cast<PollContext *>(handle->data);
+  delete ctx;
+}
+void StopWatch(Connection *c) {
+  if (!c || !c->poll)
+    return;
+  PollContext *ctx = c->poll;
+  c->poll = nullptr;
+  ctx->active = false;
+  uv_poll_stop(&ctx->handle);
+  if (ctx->callbackRef && ctx->env) {
+    napi_delete_reference(ctx->env, ctx->callbackRef);
+    ctx->callbackRef = nullptr;
+  }
+  uv_close(reinterpret_cast<uv_handle_t *>(&ctx->handle), DestroyPollContext);
+}
+void OnPollReadable(uv_poll_t *handle, int /*status*/, int /*events*/) {
+  auto *ctx = static_cast<PollContext *>(handle->data);
+  if (!ctx || !ctx->active || !ctx->callbackRef || !ctx->env)
+    return;
+  napi_handle_scope scope = nullptr;
+  if (napi_open_handle_scope(ctx->env, &scope) != napi_ok)
+    return;
+  napi_value cb = nullptr;
+  napi_value global = nullptr;
+  if (napi_get_reference_value(ctx->env, ctx->callbackRef, &cb) == napi_ok &&
+      cb && napi_get_global(ctx->env, &global) == napi_ok) {
+    napi_call_function(ctx->env, global, cb, 0, nullptr, nullptr);
+  }
+  napi_close_handle_scope(ctx->env, scope);
+}
 napi_value Fail(napi_env e, const char *what) {
   napi_throw_error(e, nullptr, what);
   return nullptr;
@@ -55,6 +95,7 @@ Connection *Conn(napi_env e, napi_value v) {
 }
 void FinalizeConnection(napi_env, void *p, void *) {
   auto *c = static_cast<Connection *>(p);
+  StopWatch(c);
   if (c->fd >= 0)
     ::close(c->fd);
   delete c;
@@ -186,6 +227,53 @@ napi_value CloseFd(napi_env e, napi_callback_info info) {
   ::close(fd);
   return Undefined(e);
 }
+napi_value Watch(napi_env e, napi_callback_info info) {
+  size_t n = 2;
+  napi_value a[2];
+  napi_get_cb_info(e, info, &n, a, nullptr, nullptr);
+  auto *c = n == 2 ? Conn(e, a[0]) : nullptr;
+  napi_valuetype cbType = napi_undefined;
+  if (!c || c->fd < 0 || napi_typeof(e, a[1], &cbType) != napi_ok ||
+      cbType != napi_function)
+    return Fail(e, "watch expects connection and callback function");
+  StopWatch(c);
+  uv_loop_t *loop = nullptr;
+  if (napi_get_uv_event_loop(e, &loop) != napi_ok || !loop)
+    return Fail(e, "uv event loop unavailable");
+  auto *ctx = new PollContext{};
+  ctx->env = e;
+  ctx->active = true;
+  ctx->handle.data = ctx;
+  if (napi_create_reference(e, a[1], 1, &ctx->callbackRef) != napi_ok) {
+    delete ctx;
+    return Fail(e, "failed to retain watch callback");
+  }
+  if (uv_poll_init(loop, &ctx->handle, c->fd) != 0) {
+    napi_delete_reference(e, ctx->callbackRef);
+    delete ctx;
+    return Fail(e, "uv_poll_init failed");
+  }
+  if (uv_poll_start(&ctx->handle, UV_READABLE, OnPollReadable) != 0) {
+    ctx->active = false;
+    napi_delete_reference(e, ctx->callbackRef);
+    ctx->callbackRef = nullptr;
+    uv_close(reinterpret_cast<uv_handle_t *>(&ctx->handle),
+             DestroyPollContext);
+    return Fail(e, "uv_poll_start failed");
+  }
+  c->poll = ctx;
+  return Undefined(e);
+}
+napi_value Unwatch(napi_env e, napi_callback_info info) {
+  size_t n = 1;
+  napi_value a[1];
+  napi_get_cb_info(e, info, &n, a, nullptr, nullptr);
+  auto *c = n == 1 ? Conn(e, a[0]) : nullptr;
+  if (!c)
+    return Fail(e, "invalid connection");
+  StopWatch(c);
+  return Undefined(e);
+}
 napi_value Close(napi_env e, napi_callback_info info) {
   size_t n = 1;
   napi_value a[1];
@@ -193,6 +281,7 @@ napi_value Close(napi_env e, napi_callback_info info) {
   auto *c = n == 1 ? Conn(e, a[0]) : nullptr;
   if (!c)
     return Fail(e, "invalid connection");
+  StopWatch(c);
   if (c->fd >= 0) {
     ::close(c->fd);
     c->fd = -1;
@@ -221,6 +310,8 @@ napi_value Init(napi_env e, napi_value exports) {
   } methods[] = {{"connect", Safe<Connect>},
                  {"receive", Safe<Receive>},
                  {"send", Safe<Send>},
+                 {"watch", Safe<Watch>},
+                 {"unwatch", Safe<Unwatch>},
                  {"closeFd", Safe<CloseFd>},
                  {"close", Safe<Close>}};
   for (auto m : methods) {

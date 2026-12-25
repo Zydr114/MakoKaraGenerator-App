@@ -179,12 +179,26 @@ function createShmStreamConsumer(options) {
   }
 
   const mapping = shmBridge.openReadOnly(shmName, allocationBytes);
-  let frameBuffer;
+  const useZeroCopyView = typeof mapping.viewSlot === 'function';
+  let frameBuffer = null;
   let exactFrameBytes;
   try {
-    const allocated = allocateExactFrameBuffer(strideBytes, size.height);
-    frameBuffer = allocated.buffer;
-    exactFrameBytes = allocated.exactFrameBytes;
+    if (useZeroCopyView) {
+      if (!Number.isSafeInteger(strideBytes) || strideBytes <= 0 || strideBytes % 4 !== 0) {
+        throw new Error(`Invalid strideBytes: ${strideBytes}`);
+      }
+      if (!Number.isSafeInteger(size.height) || size.height <= 0) {
+        throw new Error(`Invalid height: ${size.height}`);
+      }
+      exactFrameBytes = strideBytes * size.height;
+      if (exactFrameBytes > 64 * 1024 * 1024) {
+        throw new Error(`Frame buffer size ${exactFrameBytes} exceeds 64MB limit`);
+      }
+    } else {
+      const allocated = allocateExactFrameBuffer(strideBytes, size.height);
+      frameBuffer = allocated.buffer;
+      exactFrameBytes = allocated.exactFrameBytes;
+    }
   } catch (err) {
     try { mapping.close(); } catch (_) {}
     throw err;
@@ -304,14 +318,18 @@ function createShmStreamConsumer(options) {
       state.peakOutstanding = state.outstanding.size;
     }
 
-    mapping.readSlot(metadata.slotOffsetBytes, exactFrameBytes, frameBuffer);
+    // 优先通过只读 external ArrayBuffer 视图直接交给 MessagePortMain.postMessage 同步序列化，
+    // 消除 Main 线程的第一次整帧 memcpy；无 viewSlot 时平滑回退到 readSlot。
+    const payloadBuffer = useZeroCopyView
+      ? mapping.viewSlot(metadata.slotOffsetBytes, exactFrameBytes)
+      : (mapping.readSlot(metadata.slotOffsetBytes, exactFrameBytes, frameBuffer), frameBuffer);
 
     // Electron MessagePortMain.postMessage does NOT support ArrayBuffer transfer lists:
     // pass strictly 1 argument so CloneableMessage / Mojo BigBuffer copies synchronously.
     port.postMessage({
       type: 'frame',
       metadata,
-      buffer: frameBuffer,
+      buffer: payloadBuffer,
     });
   }
 

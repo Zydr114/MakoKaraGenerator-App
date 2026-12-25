@@ -263,3 +263,35 @@ test('updateInputGeneration forwards FIFO input-updated to port, drains retired-
 
   consumer.close();
 });
+
+test('uses mapping.viewSlot zero-copy view when available and skips readSlot memcpy', () => {
+  let readSlotCalled = false;
+  let viewSlotArgs = null;
+  const fakeView = new Uint8Array(1280 * 720 * 4);
+  const posted = [];
+
+  const consumer = createShmStreamConsumer({
+    shmBridge: {
+      openReadOnly: () => ({
+        readSlot() { readSlotCalled = true; },
+        viewSlot(offset, len) { viewSlotArgs = [offset, len]; return fakeView; },
+        close() {},
+      }),
+    },
+    shmName: 'shm://zero-copy',
+    allocationBytes: 1280 * 720 * 4 * 3,
+    size: { width: 1280, height: 720 },
+    strideBytes: 1280 * 4,
+    pixelFormat: 'bgra8888',
+    streamIdentity: { streamId: 's1' },
+    port: { postMessage(msg) { posted.push(msg); }, on() {} },
+  });
+
+  consumer.consumeFrame(makeBaseMeta({ slotId: 1, slotEpoch: '2', slotOffsetBytes: 1280 * 720 * 4, frameSeq: 1 }));
+  assert.equal(readSlotCalled, false);
+  assert.deepEqual(viewSlotArgs, [1280 * 720 * 4, 1280 * 720 * 4]);
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].buffer, fakeView);
+
+  consumer.close();
+});

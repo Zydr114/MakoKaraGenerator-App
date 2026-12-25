@@ -194,6 +194,10 @@ function closeStreamConnection(s, conn = s?.connection) {
   try { s.pollController?.stop(); } catch {}
   s.pollController = null;
   s.resetPollBackoff = null;
+  if (s.watchingBroker && conn && typeof broker?.unwatch === 'function') {
+    try { broker.unwatch(conn); } catch {}
+  }
+  s.watchingBroker = false;
   try { s.shmConsumer?.close(); } catch {}
   s.shmConsumer = null;
   if (s.pendingRendererPort) {
@@ -577,28 +581,36 @@ async function attach(streamId,expectedInputGeneration) {
     stage='hello';
     send(s,{type:'hello',protocolVersion:1,consumerId:config.consumerId,consumerEpoch:'1',streamId,hostInstanceId:config.hostInstanceId,producerEpoch:s.producerEpoch,handshake:claim.handshake,senderMonotonicNs:s.helloNs});
     if(s.transport!=='shm'){
-      s.pollController=createAdaptiveDmaBufPoller({
-        stream:s,
-        pollOnce:()=>{
-          const pollStarted=performanceDiagnostics?process.hrtime.bigint():null;
-          let receivedAny=false;
-          try{
-            for(let count=0;count<16&&s.connection;count++){
-              const p=broker.receive(s.connection);
-              if(!p)break;
-              receivedAny=true;
-              packet(s,p);
-            }
-          }catch(error){
-            handleBrokerProtocolError(s,error);
-          }finally{
-            if(pollStarted!==null){const end=process.hrtime.bigint();if(end-pollStarted>=10000000n)performanceDiagnostics.add('main-poll',pollStarted,end,{lease:performanceDiagnostics.identity(s.lastFrameMetadata)});}
+      const drainBroker=()=>{
+        if(!s.connection||s.isolated)return false;
+        const pollStarted=performanceDiagnostics?process.hrtime.bigint():null;
+        let receivedAny=false;
+        try{
+          for(let count=0;count<32&&s.connection;count++){
+            const p=broker.receive(s.connection);
+            if(!p)break;
+            receivedAny=true;
+            packet(s,p);
           }
-          return receivedAny;
-        },
-        isIdle:()=>!!(s.hello&&!s.stopping&&!s.executing&&!s.pending&&s.desired?.mode==='paused'&&streamOutstanding(s)===0),
-      });
-      s.resetPollBackoff=()=>s.pollController?.reset();
+        }catch(error){
+          handleBrokerProtocolError(s,error);
+        }finally{
+          if(pollStarted!==null){const end=process.hrtime.bigint();if(end-pollStarted>=10000000n)performanceDiagnostics.add('main-poll',pollStarted,end,{lease:performanceDiagnostics.identity(s.lastFrameMetadata)});}
+        }
+        return receivedAny;
+      };
+      if(typeof broker.watch==='function'){
+        broker.watch(s.connection, drainBroker);
+        s.watchingBroker=true;
+        drainBroker();
+      }else{
+        s.pollController=createAdaptiveDmaBufPoller({
+          stream:s,
+          pollOnce:drainBroker,
+          isIdle:()=>!!(s.hello&&!s.stopping&&!s.executing&&!s.pending&&s.desired?.mode==='paused'&&streamOutstanding(s)===0),
+        });
+        s.resetPollBackoff=()=>s.pollController?.reset();
+      }
     }
     await Promise.race([hello,delay(5000).then(()=>{if(!s.hello)throw new Error('GPU handshake deadline');})]);
     if(ending||closingProcess||!window||window.isDestroyed())throw new Error('Desktop is closing');

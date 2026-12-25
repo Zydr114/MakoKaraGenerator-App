@@ -309,7 +309,7 @@ describe('PhoneticsPopover 交互、范围默认、双层预览与乱序防抖',
     expect(dialog.textContent).toContain('正文 1 段 · 注音 1 拍');
 
     // 切换预览模式到「仅切分」：不生成注音拍，也不触发任何写入
-    const splitTab = [...dialog.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+    const splitTab = [...dialog.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
       (b) => b.textContent?.trim() === '仅切分',
     );
     await click(splitTab ?? null);
@@ -317,7 +317,7 @@ describe('PhoneticsPopover 交互、范围默认、双层预览与乱序防抖',
     expect(onPrepare).not.toHaveBeenCalled();
 
     // 切换预览模式到「仅注音」：标出合并标记「合」
-    const rubyTab = [...dialog.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+    const rubyTab = [...dialog.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
       (b) => b.textContent?.trim() === '仅注音',
     );
     await click(rubyTab ?? null);
@@ -383,7 +383,7 @@ describe('PhoneticsPopover 交互、范围默认、双层预览与乱序防抖',
     // 2. 已计时行在「仅切分」预览下提示跳过
     const timedLine = makeLine('t1', '世界', { timed: true });
     await render({ state: makeState([timedLine]), selectedLine: timedLine, dictStatus: { installed: true, backend: 'opfs' } });
-    const splitTab = [...dialog.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+    const splitTab = [...dialog.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
       (b) => b.textContent?.trim() === '仅切分',
     );
     await click(splitTab ?? null);

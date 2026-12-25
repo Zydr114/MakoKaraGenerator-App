@@ -12,10 +12,11 @@ import {
   worstSeverity,
 } from '../model/lyrics-import';
 import { Button } from '../ui/Button';
-import { Segmented } from '../ui/choices';
+import { Segmented, Switch } from '../ui/choices';
 import { cls } from '../ui/cls';
 import { Dialog } from '../ui/Dialog';
 import { Icon, type IconName } from '../ui/Icon';
+import { Tag } from '../ui/indicators';
 import type { ImportedReport } from './AddLyricsDialogs';
 
 /** 问题清单一次最多显示的条数；“显示更多”每次再加这么多。 */
@@ -46,20 +47,17 @@ export function ImportReportDialog(props: { imported: ImportedReport | null; ope
 
   const statusBadge = imported ? (
     counts.error > 0 ? (
-      <span className="report-badge report-badge-error">
-        <Icon name="error" filled />
+      <Tag tone="error" icon="error" iconFilled role="status">
         {counts.error} 条错误
-      </span>
+      </Tag>
     ) : counts.warning > 0 ? (
-      <span className="report-badge report-badge-warn">
-        <Icon name="warning" filled />
+      <Tag tone="warn" icon="warning" iconFilled role="status">
         {counts.warning} 条警告
-      </span>
+      </Tag>
     ) : (
-      <span className="report-badge report-badge-ok">
-        <Icon name="check_circle" filled />
+      <Tag tone="ok" icon="check_circle" iconFilled role="status">
         导入完成
-      </span>
+      </Tag>
     )
   ) : undefined;
 
@@ -190,14 +188,7 @@ function ReportBody({ imported, counts }: { imported: ImportedReport; counts: Re
                   <span>源文件对照</span>
                   {sourceLineCount !== undefined && <span className="report-count">{sourceLineCount} 行</span>}
                 </div>
-                <button
-                  type="button"
-                  className={cls('report-wrap-btn', wrap && 'active')}
-                  aria-pressed={wrap}
-                  onClick={() => setWrap((current) => !current)}
-                >
-                  自动换行
-                </button>
+                <Switch label="自动换行" checked={wrap} onChange={setWrap} labelFirst className="report-wrap-switch" />
               </header>
               <SourceView source={source} issues={report.issues} focus={focus} wrap={wrap} />
             </section>

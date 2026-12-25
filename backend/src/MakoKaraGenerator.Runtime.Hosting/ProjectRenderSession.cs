@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Channels;
 using MakoKaraGenerator.Core.Projects;
@@ -10,6 +11,7 @@ using MakoKaraGenerator.Rendering.Abstractions;
 using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Scripting.Compilation;
+using MakoKaraGenerator.Scripting.Projection;
 
 namespace MakoKaraGenerator.Runtime.Hosting;
 
@@ -23,7 +25,6 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     IDisposable? sharedVideo, bool enableGpuPreviewBenchmark, bool enablePreviewStream,
     PreviewPortSessionManager? borrowedPreviewPorts = null,
     SkiaSceneGeometry.LayoutCache? sourceLayouts = null,
-    CompiledProjectEffects? compiledEffects = null,
     ReadOnlyMemory<byte>[]? fonts = null,
     string? backgroundGrantKey = null,
     bool graphPixelChecks = true,
@@ -49,8 +50,9 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     private PreviewPortSessionManager? _previewPorts = borrowedPreviewPorts
         ?? (enablePreviewStream && lanes[0].Device is { } previewDevice ? new PreviewPortSessionManager(previewDevice) : null);
     private readonly SkiaSceneGeometry.LayoutCache _sourceLayouts = sourceLayouts ?? new();
-    private readonly CompiledProjectEffects? _compiledEffects = compiledEffects;
     private readonly ReadOnlyMemory<byte>[] _fonts = fonts ?? [];
+    private readonly string _fontIdentity = ComputeFontIdentity(fonts ?? []);
+    private readonly string _activeEffectClosure = ComputeActiveEffectResourceClosure(snapshot);
     private readonly string? _backgroundGrantKey = backgroundGrantKey;
     private readonly bool _graphPixelChecks = graphPixelChecks;
     private bool _transferredPreviewOwnership;
@@ -172,9 +174,84 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     internal bool GraphPixelChecks => _graphPixelChecks;
     internal string? BackgroundGrantKey => _backgroundGrantKey;
     internal SkiaSceneGeometry.LayoutCache SourceLayouts => _sourceLayouts;
+    internal string FontIdentity => _fontIdentity;
+
+    /// <summary>按实际字体内容计算稳定身份，用于判断 LayoutCache 与快路径热更新是否可安全复用。</summary>
+    internal static string ComputeFontIdentity(IReadOnlyList<ReadOnlyMemory<byte>> fonts)
+    {
+        if (fonts.Count == 0) return "no-fonts";
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Span<byte> lenBytes = stackalloc byte[4];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(lenBytes, fonts.Count);
+        hash.AppendData(lenBytes);
+        for (int i = 0; i < fonts.Count; i++)
+        {
+            ReadOnlySpan<byte> fontSpan = fonts[i].Span;
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(lenBytes, fontSpan.Length);
+            hash.AppendData(lenBytes);
+            hash.AppendData(fontSpan);
+        }
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    /// <summary>
+    /// 按实际启用效果资源闭包（启用实例 + 运行时源材质引用的包集合、包内容身份及表面内存预算）计算兼容性身份。
+    /// 当工程包列表不变但启用实例或预算变化时，身份必然改变，避免快路径缺失 native 图片/材质/图程序或沿用旧预算。
+    /// </summary>
+    internal static string ComputeActiveEffectResourceClosure(ProjectSnapshot snapshot)
+    {
+        bool hasEffects = ProjectRuntimeEffectInputs.Fingerprint(snapshot) is not null;
+        if (!hasEffects)
+            return $"none|budget:{snapshot.Effects.Budgets.SurfaceMemoryBytes}";
+
+        var activeKeys = new SortedSet<(string PackageId, string Revision)>(
+            Comparer<(string PackageId, string Revision)>.Create(static (a, b) =>
+            {
+                int cmp = StringComparer.Ordinal.Compare(a.PackageId, b.PackageId);
+                return cmp != 0 ? cmp : StringComparer.Ordinal.Compare(a.Revision, b.Revision);
+            }));
+
+        foreach (var instance in snapshot.Effects.Instances)
+        {
+            if (instance.Enabled)
+                activeKeys.Add((instance.PackageId, instance.Revision));
+        }
+        foreach (var reference in SourceMaterialCatalog.CollectForRuntime(
+            snapshot.StyleOverride, snapshot.Lyrics, snapshot.LyricPresentation, snapshot.PresetApplications))
+        {
+            activeKeys.Add((reference.Material.PackageId, reference.Material.Revision));
+        }
+
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var header = $"effects|budget:{snapshot.Effects.Budgets.SurfaceMemoryBytes}|count:{activeKeys.Count}";
+        hash.AppendData(Encoding.UTF8.GetBytes(header));
+        foreach (var key in activeKeys)
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes($"|{key.PackageId}@{key.Revision}"));
+            var pkg = snapshot.Effects.Packages.FirstOrDefault(p =>
+                string.Equals(p.PackageId, key.PackageId, StringComparison.Ordinal)
+                && string.Equals(p.Revision, key.Revision, StringComparison.Ordinal));
+            if (pkg is not null)
+            {
+                hash.AppendData(pkg.Manifest.AsSpan());
+                foreach (var file in pkg.Files)
+                {
+                    hash.AppendData(Encoding.UTF8.GetBytes($"/{file.Role}:{file.Path}:{file.Content.Length}"));
+                    // 内容寻址 revision 已隐含文件内容；对非 sha256 revision 额外混入文件字节防止草稿原地篡改。
+                    if (!key.Revision.StartsWith("sha256:", StringComparison.Ordinal))
+                        hash.AppendData(file.Content.AsSpan());
+                }
+            }
+        }
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
 
     /// <summary>检查是否可在保留整套 GPU/Skia/背景/3 槽池的前提下原地热替换快照（仅重建脚本求值器）。</summary>
-    internal bool CanFastHotSwap(ProjectSnapshot nextSnapshot, string? nextBackgroundGrantKey, bool nextGraphPixelChecks)
+    internal bool CanFastHotSwap(
+        ProjectSnapshot nextSnapshot,
+        string? nextBackgroundGrantKey,
+        bool nextGraphPixelChecks,
+        string nextFontIdentity)
     {
         if (_disposed || _transferredPreviewOwnership || _previewPorts is not { IsHealthy: true } || lanes.Count != 1)
             return false;
@@ -182,31 +259,14 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             return false;
         if (!string.Equals(_backgroundGrantKey, nextBackgroundGrantKey, StringComparison.Ordinal))
             return false;
+        if (!string.Equals(_fontIdentity, nextFontIdentity, StringComparison.Ordinal))
+            return false;
         ProjectSnapshot current = Volatile.Read(ref _snapshot);
         if (current.Composition.CanvasWidth != nextSnapshot.Composition.CanvasWidth
             || current.Composition.CanvasHeight != nextSnapshot.Composition.CanvasHeight)
             return false;
-        if (!SamePackageClosure(current, nextSnapshot))
+        if (!string.Equals(_activeEffectClosure, ComputeActiveEffectResourceClosure(nextSnapshot), StringComparison.Ordinal))
             return false;
-        // 若此前无包图/材质预算，而新快照现在需要包效果，则走完整热换（仍保留 3 槽池与设备）。
-        bool hadEffects = ProjectRuntimeEffectInputs.Fingerprint(current) is not null;
-        bool hasEffects = ProjectRuntimeEffectInputs.Fingerprint(nextSnapshot) is not null;
-        if (!hadEffects && hasEffects)
-            return false;
-        return true;
-    }
-
-    private static bool SamePackageClosure(ProjectSnapshot a, ProjectSnapshot b)
-    {
-        var pa = a.Effects.Packages;
-        var pb = b.Effects.Packages;
-        if (pa.Length != pb.Length) return false;
-        for (int i = 0; i < pa.Length; i++)
-        {
-            if (!string.Equals(pa[i].PackageId, pb[i].PackageId, StringComparison.Ordinal)
-                || !string.Equals(pa[i].Revision, pb[i].Revision, StringComparison.Ordinal))
-                return false;
-        }
         return true;
     }
 
@@ -219,20 +279,16 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     {
         bool hasEffects = ProjectRuntimeEffectInputs.Fingerprint(nextSnapshot) is not null;
         if (!hasEffects) return null;
-        CompiledProjectEffects? compiled = _compiledEffects;
-        if (compiled is null)
-        {
-            compiled = await CompiledProjectEffects.CompileAsync(nextSnapshot, compiler, new PackageImageValidator(), new PackageShaderValidator(),
-                new PackageImageGraphValidator(), new PackageMaterialValidator(), new PackageSvgValidator(), token).ConfigureAwait(false);
-            if (!compiled.Succeeded) throw new ProjectEffectCompilationException(compiled);
-        }
-        else
-        {
-            // 若脚本实例或绑定变了，重新走 CompiledProjectEffects.CompileAsync（命中内存包缓存，毫秒级）。
-            compiled = await CompiledProjectEffects.CompileAsync(nextSnapshot, compiler, new PackageImageValidator(), new PackageShaderValidator(),
-                new PackageImageGraphValidator(), new PackageMaterialValidator(), new PackageSvgValidator(), token).ConfigureAwait(false);
-            if (!compiled.Succeeded) throw new ProjectEffectCompilationException(compiled);
-        }
+        CompiledProjectEffects compiled = await CompiledProjectEffects.CompileAsync(
+            nextSnapshot,
+            compiler,
+            new PackageImageValidator(),
+            new PackageShaderValidator(),
+            new PackageImageGraphValidator(),
+            new PackageMaterialValidator(),
+            new PackageSvgValidator(),
+            token).ConfigureAwait(false);
+        if (!compiled.Succeeded) throw new ProjectEffectCompilationException(compiled);
         object geometryGate = lanes[0].Device!.SynchronizationRoot;
         SkiaTextLayoutEngine? LayoutEngine() => _fonts.Length == 0 ? null : new SkiaTextLayoutEngine(_fonts);
         SkiaSceneGeometry Geometry() => new(LayoutEngine(), _fonts.Length != 0, _sourceLayouts, geometryGate);

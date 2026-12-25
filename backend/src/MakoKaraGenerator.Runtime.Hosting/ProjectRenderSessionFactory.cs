@@ -54,7 +54,10 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         if (existingSession is not ProjectRenderSession current)
             throw new InvalidOperationException("当前会话不支持原地热替换。");
 
-        if (current.CanFastHotSwap(nextSnapshot, backgroundGrantKey, graphPixelChecks))
+        ReadOnlyMemory<byte>[] nextFonts = CollectFonts(nextSnapshot);
+        string nextFontIdentity = ProjectRenderSession.ComputeFontIdentity(nextFonts);
+
+        if (current.CanFastHotSwap(nextSnapshot, backgroundGrantKey, graphPixelChecks, nextFontIdentity))
         {
             IEvaluatedFrameSource? nextSource = await current.PrepareFastHotSwapSourceAsync(
                 nextSnapshot, compiler, mediaBinding, cancellationToken).ConfigureAwait(false);
@@ -68,7 +71,9 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
                 DisposeUncommittedAsync: nextSource is null ? null : () => nextSource.DisposeAsync());
         }
 
-        // 通用热替换路径：保持 3 槽 DMA-BUF/SHM 池与 GPU 设备不断开，仅在静止点移交硬件给新会话。
+        // 通用热替换路径：保持 3 槽 DMA-BUF/SHM 池与 GPU 设备不断开，仅在静止点移交硬件给新会话；
+        // 仅当字体内容身份一致时复用 LayoutCache，字体变化时强制重建以避免命中陈旧字形度量。
+        bool reuseLayouts = string.Equals(current.FontIdentity, nextFontIdentity, StringComparison.Ordinal);
         return new HotSwapPreviewResult(
             Session: null,
             CommitAsync: null,
@@ -79,7 +84,9 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
                 try
                 {
                     IRenderFrameSession rebuilt = await CreateCoreAsync(nextSnapshot, 1, token,
-                        borrowedDevice: device, borrowedPreviewPorts: ports, borrowedLayouts: layouts, borrowedDeviceOwner: deviceOwner).ConfigureAwait(false);
+                        borrowedDevice: device, borrowedPreviewPorts: ports,
+                        borrowedLayouts: reuseLayouts ? layouts : null,
+                        borrowedDeviceOwner: deviceOwner).ConfigureAwait(false);
                     return (rebuilt, new AsyncDisposableWrapper(() => current.DisposeAsync()));
                 }
                 catch
@@ -133,11 +140,7 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
             : null;
         if (enableGpuPreview) backend = backend with { EnableGpuPreview = true, PreviewTransport = transport };
 
-        ReadOnlyMemory<byte>[] fonts = [
-            .. snapshot.Effects.Packages.SelectMany(package => package.Files)
-                .Where(file => file.Role == "font").Select(file => file.Content.AsMemory()),
-            .. extraFonts ?? [],
-        ];
+        ReadOnlyMemory<byte>[] fonts = CollectFonts(snapshot);
         SkiaTextLayoutEngine? LayoutEngine() => fonts.Length == 0 ? null : new SkiaTextLayoutEngine(fonts);
         SkiaSceneGeometry.LayoutCache sourceLayouts = borrowedLayouts ?? new();
         bool hasEffects = ProjectRuntimeEffectInputs.Fingerprint(snapshot) is not null;
@@ -204,7 +207,7 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
             }
             token.ThrowIfCancellationRequested();
             return new ProjectRenderSession(snapshot, lanes, source, sharedVideo, enableGpuPreviewBenchmark, enableGpuPreview,
-                borrowedPreviewPorts, sourceLayouts, compiled, fonts, backgroundGrantKey, graphPixelChecks,
+                borrowedPreviewPorts, sourceLayouts, fonts, backgroundGrantKey, graphPixelChecks,
                 prepareSources, prepareConcurrency);
         }
         catch (Exception error)
@@ -338,6 +341,13 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
             }
         }
     }
+
+    private ReadOnlyMemory<byte>[] CollectFonts(ProjectSnapshot snapshot) =>
+    [
+        .. snapshot.Effects.Packages.SelectMany(package => package.Files)
+            .Where(file => file.Role == "font").Select(file => file.Content.AsMemory()),
+        .. extraFonts ?? [],
+    ];
 
     private sealed class MeasurementGeometryProvider(SkiaSceneGeometry geometry, bool layout,
         string? lineId, string? cueId) : ILineGeometryProvider, IDisposable

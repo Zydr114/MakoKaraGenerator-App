@@ -29,6 +29,9 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
 {
     private readonly SkiaRenderBackendOptions? _renderBackendOptions = renderBackend is null ? null : SkiaRenderBackendOptions.Parse(renderBackend);
 
+    /// <summary>测试专用准备阶段回调钩子，用于确定性模拟乱序准备、延迟与异常。</summary>
+    internal Func<long, CancellationToken, Task>? PrepareHookForTests { get; set; }
+
     /// <summary>异常或未连接窗口下对宿主预生成的共享内存令牌做幂等兜底清理。</summary>
     public static void TryCleanupUnopenedShm(string? shmToken) => ShmPoolBackingFactory.TryCleanupUnopened(shmToken);
 
@@ -209,7 +212,7 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
             token.ThrowIfCancellationRequested();
             return new ProjectRenderSession(snapshot, lanes, source, sharedVideo, enableGpuPreviewBenchmark, enableGpuPreview,
                 borrowedPreviewPorts, sourceLayouts, fonts, backgroundGrantKey, graphPixelChecks,
-                prepareSources, prepareConcurrency);
+                prepareSources, prepareConcurrency, PrepareHookForTests);
         }
         catch (Exception error)
         {

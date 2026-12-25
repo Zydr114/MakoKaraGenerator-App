@@ -29,7 +29,8 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     string? backgroundGrantKey = null,
     bool graphPixelChecks = true,
     IReadOnlyList<IEvaluatedFrameSource>? prepareSources = null,
-    int? maxConcurrencyOverride = null)
+    int? maxConcurrencyOverride = null,
+    Func<long, CancellationToken, Task>? prepareHookForTests = null)
     : IPreviewRenderSession, ISceneMeasurementSession, IConcurrentRenderFrameSession, IRenderSessionDiagnostics, IFastPixelFormatSupport, IGpuZeroCopyExportRenderSession
 {
     internal ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderPipeline renderer, IEvaluatedFrameSource? source,
@@ -693,6 +694,8 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             await _prepareGate.WaitAsync(token).ConfigureAwait(false);
         try
         {
+            if (prepareHookForTests is not null)
+                await prepareHookForTests(timeUs, token).ConfigureAwait(false);
             PreparedRenderFrame prepared;
             using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
                 prepared = await activeSource.PrepareAsync(timeUs, outputMode, target, token).ConfigureAwait(false);
@@ -1207,10 +1210,15 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                             DiagnosticSnapshot = _lastDiagnosticSnapshot,
                         };
                     }
-                    catch
+                    catch (OperationCanceledException)
                     {
                         Interlocked.Exchange(ref _aborted, 1);
                         _encoder.Cancel();
+                        throw;
+                    }
+                    catch
+                    {
+                        Interlocked.Exchange(ref _aborted, 1);
                         throw;
                     }
                     finally
@@ -1253,6 +1261,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 bool enqueued = false;
                 uint slotIndex = 0;
                 GpuZeroCopyFrameResult? result = null;
+                bool waitedForPrevious = false;
                 try
                 {
                     using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, request.CancellationToken);
@@ -1282,6 +1291,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                         // 必须等待前序帧完成入队后再按帧序获取唯一 lane 与 DMA-BUF 槽位，
                         // 彻底避免后续帧抢占全部槽位导致最早未提交帧循环等待死锁，同时保持 GPU 与异步 VAAPI 线程双缓冲重叠。
                         await previousEnqueue.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                        waitedForPrevious = true;
                         linked.Token.ThrowIfCancellationRequested();
                         if (Volatile.Read(ref _aborted) != 0)
                             throw new OperationCanceledException(linked.Token);
@@ -1331,6 +1341,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                         laneReturned = true;
 
                         await previousEnqueue.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                        waitedForPrevious = true;
                         linked.Token.ThrowIfCancellationRequested();
                         if (Volatile.Read(ref _aborted) != 0)
                             throw new OperationCanceledException(linked.Token);
@@ -1346,10 +1357,29 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                     result = null;
                     return completed;
                 }
-                catch
+                catch (OperationCanceledException)
                 {
                     Interlocked.Exchange(ref _aborted, 1);
                     _encoder.Cancel();
+                    throw;
+                }
+                catch
+                {
+                    // 先释放自身可能持有的槽位与 lane，并等待前序帧完成有序提交后再标记中止，
+                    // 既不干扰更早帧正常收尾，也阻止更晚帧跳过本帧乱序入队。
+                    if (slotAcquired && !enqueued)
+                    {
+                        _encoder.ReleaseLaneSlot(laneIndex, slotIndex);
+                        slotAcquired = false;
+                    }
+                    if (laneAcquired && !laneReturned)
+                    {
+                        _freeLaneIndices.Writer.TryWrite(laneIndex);
+                        laneReturned = true;
+                    }
+                    if (!waitedForPrevious)
+                        await previousEnqueue.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    Interlocked.Exchange(ref _aborted, 1);
                     throw;
                 }
                 finally

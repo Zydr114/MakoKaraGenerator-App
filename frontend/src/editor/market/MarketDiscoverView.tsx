@@ -81,7 +81,6 @@ export function MarketDiscoverView(props: MarketDiscoverViewProps) {
   const [heroPlaying, setHeroPlaying] = useState(() => !prefersReducedMotion());
   const [heroVideoFailed, setHeroVideoFailed] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const detailTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     setMemberIndex(0);

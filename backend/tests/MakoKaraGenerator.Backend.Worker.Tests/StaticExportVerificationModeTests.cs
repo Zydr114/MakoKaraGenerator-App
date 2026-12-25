@@ -85,6 +85,69 @@ public sealed class StaticExportVerificationModeTests
         Assert.Equal(30, fullReport.DecodedFrames);
     }
 
+    [Theory]
+    [InlineData(null, "30", false)]
+    [InlineData("N/A", "30", false)]
+    [InlineData("28", "30", false)]
+    [InlineData("30", "999", true)]
+    public async Task 快速验证严格要求实际观测封包数且绝不回退容器声明帧数(string? readPackets, string containerFrames, bool shouldPass)
+    {
+        using TemporaryDirectory directory = new();
+        var snapshot = ProjectSnapshot.FromProject(Project.Create(
+            "verification-packets-only",
+            Composition.Create(8, 4, FrameRate.Fps30, new(0, 0, 0, 255), outputDurationUs: 1_000_000),
+            LyricsDocument.Create([])));
+
+        Dictionary<string, object?> streamObj = new()
+        {
+            ["codec_type"] = "video",
+            ["codec_name"] = "h264",
+            ["width"] = 8,
+            ["height"] = 4,
+            ["r_frame_rate"] = "30/1",
+            ["duration"] = "1.000",
+            ["pix_fmt"] = "yuv420p",
+            ["nb_frames"] = containerFrames,
+        };
+        if (readPackets is not null)
+            streamObj["nb_read_packets"] = readPackets;
+
+        string packetJson = JsonSerializer.Serialize(new
+        {
+            streams = new[] { streamObj },
+            format = new { duration = "1.000", format_name = "mov,mp4,m4a,3gp,3g2,mj2" },
+        });
+        string fakeProbe = CreateProbeWrapper(directory, packetJson, packetJson);
+        string candidate = directory.FilePath("candidate.mp4");
+
+        if (shouldPass)
+        {
+            WorkerMessage response = await StaticExportTask.ExecuteAsync(
+                BuildRequest(snapshot, candidate, fakeProbe, verificationMode: WorkerExportContract.FastVerificationMode),
+                guards: true,
+                _ => Task.CompletedTask,
+                new BlankFactory(),
+                CancellationToken.None);
+            ExportReportDto report = WorkerExportContract.DecodeReport(
+                response.Payload,
+                new("opaqueMp4", false, 8, 4, 30, 1, 30, 1_000_000, VerificationMode: WorkerExportContract.FastVerificationMode));
+            Assert.Equal(30, report.VerifiedPackets);
+            Assert.Null(report.DecodedFrames);
+            Assert.False(report.StrictlyVerified);
+        }
+        else
+        {
+            var failure = await Assert.ThrowsAsync<RenderSessionFailureException>(() => StaticExportTask.ExecuteAsync(
+                BuildRequest(snapshot, candidate, fakeProbe, verificationMode: WorkerExportContract.FastVerificationMode),
+                guards: true,
+                _ => Task.CompletedTask,
+                new BlankFactory(),
+                CancellationToken.None));
+            Assert.Equal("WorkerExportMediaVerificationFailed", failure.Code);
+            Assert.False(File.Exists(candidate));
+        }
+    }
+
     private static WorkerMessage BuildRequest(ProjectSnapshot snapshot, string candidate, string ffprobePath, string? verificationMode)
     {
         string profile = ProjectSnapshotSourceProfile.Select(snapshot);

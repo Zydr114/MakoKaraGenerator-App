@@ -148,7 +148,7 @@ internal static class StaticExportTask
             string verificationMode = WorkerExportContract.NormalizeVerificationMode(metadata.VerificationMode);
             bool fullDecode = verificationMode == WorkerExportContract.FullDecodeVerificationMode;
             int? decodedFrames = fullDecode ? checked((int)video.DecodedFrameCount!.Value) : null;
-            int? verifiedPackets = fullDecode ? null : checked((int)(video.PacketCount ?? video.ContainerFrameCount)!.Value);
+            int? verifiedPackets = fullDecode ? null : checked((int)video.PacketCount!.Value);
             var dto = new ExportReportDto(metadata.Format, metadata.IncludeAudio, plan.TotalFrames, decodedFrames,
                 original.FramesWritten, original.DroppedFrames, original.FailedFrames, video.Width, video.Height,
                 snapshot.Composition.FrameRate.Numerator, snapshot.Composition.FrameRate.Denominator, Text(plan.VideoDurationUs),
@@ -569,7 +569,7 @@ internal static class StaticExportTask
                 : await inner.ProbeFilePacketsAsync(filePath, "mov", cancellationToken).ConfigureAwait(false);
             var video = value?.Video; var audio = value?.Audio;
             bool alpha = metadata.Format == "transparentProRes4444";
-            long? observedCount = fullDecode ? video?.DecodedFrameCount : (video?.PacketCount ?? video?.ContainerFrameCount);
+            long? observedCount = fullDecode ? video?.DecodedFrameCount : video?.PacketCount;
             if (video is null || observedCount != plan.TotalFrames || video.HasAlpha != alpha
                 || video.CodecName != (alpha ? "prores" : "h264") || video.Width != composition.CanvasWidth || video.Height != composition.CanvasHeight
                 || video.FrameRateNumerator < 1 || video.FrameRateDenominator < 1

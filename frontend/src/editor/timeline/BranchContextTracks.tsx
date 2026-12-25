@@ -20,6 +20,7 @@ import {
 } from '../model/timeline';
 import { pickSingleTokenEdge, tokenEdgeDragBounds } from '../model/timeline-overlay-layout';
 import { Icon } from '../ui/Icon';
+import { Tag } from '../ui/indicators';
 import { roundedRectPath } from './acoustic-stage-draw';
 import { observeCanvasDevicePixels, syncCanvasResolution, useDevicePixelRatio } from './canvas-dpr';
 import type { TimelinePalette } from './timeline-palette';
@@ -641,9 +642,9 @@ function BranchTrackRow(props: {
           {track.name}
         </button>
         {track.timingMode !== 'independent' && (
-          <span className="timeline-branch-badge" title={TIMING_MODE_TEXT[track.timingMode]}>
+          <Tag className="timeline-branch-badge" title={TIMING_MODE_TEXT[track.timingMode]}>
             {track.timingMode === 'followPrimary' ? '跟随' : '无'}
-          </span>
+          </Tag>
         )}
       </div>
       <canvas

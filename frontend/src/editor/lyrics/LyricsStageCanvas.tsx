@@ -28,6 +28,7 @@ import { toast } from '../ui/feedback';
 import { TextField } from '../ui/fields';
 import { useObservableSelector } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
+import { Tag } from '../ui/indicators';
 import { ContextMenu, MenuItem, MenuSection, MenuSeparator } from '../ui/Menu';
 import { Tooltip } from '../ui/Tooltip';
 import { isBulkSelection, tokenKey, type EditTokenSelection, type indexLyrics } from './edit-selection';
@@ -1816,16 +1817,14 @@ const StageFooterBar = memo(function StageFooterBar(props: {
         {mode === 'timing' ? (
           <>
             {recovering && (
-              <span className="sf-live-pill is-recovering" role="status">
-                <span className="sf-recover-dot" aria-hidden />
+              <Tag tone="warn" dot role="status" className="sf-live-tag is-recovering">
                 <span ref={recoverBannerRef}>
                   {audio?.playing ? (recovering.hasPrior ? '回听中 · 等上一拍起后补打' : '回听就位 · 可按 J/K 补打') : '已撤回 · 按 Space 回听后补打'}
                 </span>
-              </span>
+              </Tag>
             )}
             {openBeatLabel ? (
-              <span className="sf-live-pill is-live">
-                <span className="sf-live-dot" aria-hidden />
+              <Tag tone="error" dot dotPulse role="status" className="sf-live-tag is-live">
                 <span>
                   录制中 <b>{openBeatLabel}</b>
                   {isSameAsOpenBeat ? (
@@ -1837,13 +1836,13 @@ const StageFooterBar = memo(function StageFooterBar(props: {
                     </>
                   ) : null}
                 </span>
-              </span>
+              </Tag>
             ) : nextBeatLabel ? (
-              <span className="sf-live-pill">
+              <Tag className="sf-live-tag">
                 <span>
                   待打 <b>{nextBeatLabel}</b>
                 </span>
-              </span>
+              </Tag>
             ) : null}
             <span><kbd>J</kbd>/<kbd>K</kbd> {holdToClose ? '连打 / 长按收尾' : '连打'}</span>
             <span><kbd>L</kbd> 收尾</span>

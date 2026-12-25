@@ -15,7 +15,7 @@ import { toast, ToastHost } from '../feedback';
 import { ColorField, CommitField, FieldNote, FilePicker, NumberField, Select, TextField } from '../fields';
 import { FormDialog } from '../FormDialog';
 import { Icon } from '../Icon';
-import { ProgressBar, Spinner, Tag } from '../indicators';
+import { FilterChip, ProgressBar, Spinner, Tag } from '../indicators';
 import { Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger, SubmenuTrigger } from '../Menu';
 import { Tabs } from '../Tabs';
 import { Tooltip } from '../Tooltip';
@@ -297,15 +297,27 @@ function Gallery() {
             <Tag tone="accent" icon="check">
               已应用
             </Tag>
-            <Tag tone="ok" icon="check_circle">
-              通过
+            <Tag tone="ok" icon="check_circle" iconFilled>
+              已安装
             </Tag>
-            <Tag tone="warn" icon="warning">
+            <Tag tone="warn" icon="warning" iconFilled>
               2 处警告
             </Tag>
-            <Tag tone="error" icon="error">
-              失败
+            <Tag tone="error" dot dotPulse role="status">
+              录制中
             </Tag>
+            <Tag dot="#e91e63">主唱 A</Tag>
+          </div>
+          <div className="g-row">
+            <FilterChip selected count={12} onPress={() => {}}>
+              火花
+            </FilterChip>
+            <FilterChip selected={false} count={8} onPress={() => {}}>
+              粒子
+            </FilterChip>
+            <FilterChip selected dotColor="#3b82f6" onRemove={() => {}}>
+              搜索：辉光
+            </FilterChip>
           </div>
           <ProgressBar label="正在导出" value={62} showLabel />
           <ProgressBar label="正在连接" showLabel />
@@ -425,6 +437,20 @@ function Gallery() {
           <div className="g-row">
             <Tag tone="accent">含效果</Tag>
             <Tag>内置</Tag>
+            <Tag tone="ok" dot role="status">
+              就绪
+            </Tag>
+            <Tag tone="error" dot dotPulse role="status">
+              录制中
+            </Tag>
+          </div>
+          <div className="g-row">
+            <FilterChip selected onPress={() => {}}>
+              已选条件
+            </FilterChip>
+            <FilterChip selected={false} count={4} onPress={() => {}}>
+              备选条件
+            </FilterChip>
           </div>
         </section>
 

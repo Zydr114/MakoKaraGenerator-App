@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react';
-import { Button as AriaButton, Dialog as AriaDialog, DialogTrigger, Heading, Popover } from 'react-aria-components';
+import { Dialog as AriaDialog, DialogTrigger, Heading, Popover } from 'react-aria-components';
 import type { AppearanceState, AppearanceStore } from '../appearance/appearance-store';
 import { lineTarget } from '../model/appearance-targets';
 import { lineAppearance, linePlacement } from '../model/line-placement';
@@ -172,24 +172,23 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
       />
 
       {mode !== 'quickEdit' && props.unannotatedSpots.length > 0 && (
-        <span className="lt-unannotated-pill" role="status">
-          <button
-            type="button"
+        <span className="lt-unannotated-group" role="status">
+          <Button
+            variant="tonal"
+            size="sm"
+            icon="warning"
             className="lt-unannotated-go"
-            title="点击跳到下一处未注音汉字，按 F2 可手动补充"
-            onClick={props.onJumpNextUnannotated}
+            aria-label={`${props.unannotatedSpots.length} 处未注音，点击跳到下一处未注音汉字，按 F2 可手动补充`}
+            onPress={props.onJumpNextUnannotated}
           >
-            <Icon name="warning" />
-            <span>{props.unannotatedSpots.length} 处未注音</span>
-          </button>
-          <button
-            type="button"
-            className="lt-unannotated-close"
-            aria-label="收起未注音提示"
-            onClick={props.onDismissUnannotated}
-          >
-            <Icon name="close" />
-          </button>
+            {props.unannotatedSpots.length} 处未注音
+          </Button>
+          <IconButton
+            icon="close"
+            size="sm"
+            label="收起未注音提示"
+            onPress={props.onDismissUnannotated}
+          />
         </span>
       )}
 
@@ -392,22 +391,28 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
       {selectedLine && (look || placement) && (
         <div className="lt-links" role="group" aria-label="关联的外观与编排">
           {look && appearance && (
-            <AriaButton
-              className="lt-chip"
+            <Button
+              variant="tonal"
+              size="sm"
+              icon="palette"
+              trailingIcon="chevron_right"
+              className="lt-link-btn"
               aria-label={`外观：${look.name ?? '默认样式'}，${look.source}。前往外观页`}
               onPress={() => {
                 appearance.setTargets([lineTarget(selectedLine)]);
                 onOpenPage('appearance');
               }}
             >
-              <Icon name="palette" />
-              <span className="lt-chip-text">{look.name ?? '默认样式'}</span>
-              <Icon name="chevron_right" className="lt-chip-go" />
-            </AriaButton>
+              <span className="lt-link-text">{look.name ?? '默认样式'}</span>
+            </Button>
           )}
           {placement && orchestration && (
-            <AriaButton
-              className="lt-chip"
+            <Button
+              variant="tonal"
+              size="sm"
+              icon="dashboard"
+              trailingIcon="chevron_right"
+              className="lt-link-btn"
               aria-label={`显示在：${placement.title}，${placement.detail}。前往编排页`}
               onPress={() => {
                 orchestration.setBranch(selectedLine.branchId);
@@ -416,10 +421,8 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
                 onOpenPage('orchestration');
               }}
             >
-              <Icon name="dashboard" />
-              <span className="lt-chip-text">{placement.title}</span>
-              <Icon name="chevron_right" className="lt-chip-go" />
-            </AriaButton>
+              <span className="lt-link-text">{placement.title}</span>
+            </Button>
           )}
         </div>
       )}

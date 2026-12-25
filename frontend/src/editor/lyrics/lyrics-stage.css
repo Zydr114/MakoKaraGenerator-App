@@ -120,45 +120,22 @@
   gap: 6px;
 }
 
-.lt-chip {
-  height: var(--control-sm);
+.lt-link-btn {
   max-width: 170px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 4px 0 8px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--surface-high);
-  color: var(--on-surface);
-  font: 500 12px / 1 var(--font);
-  cursor: pointer;
-  outline: none;
 }
 
-.lt-chip .ic {
-  width: 15px;
-  height: 15px;
-  flex: none;
+.lt-link-btn .ic:not(.trail) {
   color: var(--primary);
 }
 
-.lt-chip .lt-chip-go {
+.lt-link-btn .ic.trail {
   color: var(--on-surface-variant);
 }
 
-.lt-chip-text {
+.lt-link-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.lt-chip[data-hovered] {
-  background-image: var(--hover);
-}
-
-.lt-chip[data-focus-visible] {
-  box-shadow: var(--focus-ring);
 }
 
 /* ── 动态滚动卡拉 OK 打轴画布 ────────────────────────────────────── */
@@ -775,55 +752,12 @@
   margin: 0 2px;
 }
 
-.sf-live-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--stage-line) 65%, transparent);
-  color: var(--stage-ink);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
+.sf-live-tag.is-recovering:has([data-rec-state='ready']) {
+  background: var(--ok-container);
+  color: var(--ok);
 }
 
-.sf-live-pill.is-live {
-  background: color-mix(in srgb, var(--error) 14%, transparent);
-  color: var(--stage-ink);
-}
-
-.sf-live-pill.is-recovering {
-  background: color-mix(in srgb, var(--warn) 18%, transparent);
-  color: var(--stage-ink);
-}
-
-.sf-recover-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--warn);
-  flex: none;
-}
-
-.sf-live-pill.is-recovering:has([data-rec-state='ready']) {
-  background: color-mix(in srgb, var(--ok) 18%, transparent);
-}
-
-.sf-live-pill.is-recovering:has([data-rec-state='ready']) .sf-recover-dot {
-  background: var(--ok);
-}
-
-.sf-live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--error);
-  flex: none;
-  animation: stage-pulse 0.65s ease-in-out infinite alternate;
-}
-
-.sf-live-pill b {
+.sf-live-tag b {
   font-family: var(--font-ja);
   font-weight: 700;
 }
@@ -875,15 +809,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.rip-badge {
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--secondary-container);
-  color: var(--on-secondary-container);
-  font-size: 11px;
-  font-weight: 600;
 }
 
 .rip-input-row {

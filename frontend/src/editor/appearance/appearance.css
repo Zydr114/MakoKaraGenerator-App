@@ -30,7 +30,7 @@
   align-items: center;
   gap: 6px;
   padding: 0 10px 0 calc(6px + var(--d, 0) * 18px);
-  border-radius: 999px;
+  border-radius: var(--radius-field);
   white-space: nowrap;
   font-size: var(--fs);
   cursor: default;
@@ -1111,9 +1111,8 @@ button.source-row:focus-visible {
 
 .appearance-performers, .basic-expression-swatch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .appearance-performers { padding-inline: 12px; }
-.appearance-performers span, .basic-expression-swatch { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; }
-.appearance-performers span { border-radius: 999px; padding: 2px 6px; background: var(--surface-high); }
-.appearance-performers i, .basic-expression-swatch i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--line); }
+.basic-expression-swatch { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; }
+.basic-expression-swatch i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--line); }
 .basic-expression-swatch + .basic-expression-swatch { margin-inline-start: 4px; }
 
 /* 保持填充模式、颜色和表达式在窄检查器内可读。 */

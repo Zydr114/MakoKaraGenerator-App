@@ -526,19 +526,20 @@ export function PhoneticsPopover(props: {
                 </Heading>
                 {activePreset === 'custom' && <Tag tone="accent">自定义细则</Tag>}
                 <span className="spacer" />
-                <button
-                  type="button"
-                  className={cls('pp-dict-pill', dictStatus.installed ? 'is-ready' : 'is-missing')}
-                  onClick={() => {
+                <Button
+                  variant="outlined"
+                  size="sm"
+                  trailingIcon="chevron_right"
+                  className={cls('pp-dict-btn', dictStatus.installed ? 'is-ready' : 'is-missing')}
+                  aria-label="打开词典与自定义读音管理"
+                  onPress={() => {
                     close();
                     onOpenDictManager();
                   }}
-                  title="打开词典与自定义读音管理"
                 >
                   <span className={`lt-dict-dot ${dictStatus.installed ? 'ready' : 'missing'}`} />
                   <span>{dictStatus.installed ? '词典已就绪' : '下载词典'}</span>
-                  <Icon name="chevron_right" />
-                </button>
+                </Button>
               </header>
 
               {/* 主双栏区域：左栏分拍方案，右栏页签切换选项/细则，始终等高且无滚动条 */}
@@ -683,20 +684,13 @@ export function PhoneticsPopover(props: {
                     {previewPlan.estimated && <Tag tone="warn">估算</Tag>}
                     {previewLoading && <span className="pp-preview-loading">分析中…</span>}
                   </span>
-                  <div className="pp-preview-modes" role="tablist" aria-label="预览操作切换">
-                    {PREVIEW_ACTIONS.map((item) => (
-                      <button
-                        key={item.value}
-                        type="button"
-                        role="tab"
-                        aria-selected={previewAction === item.value}
-                        className={cls('pp-preview-mode-btn', previewAction === item.value && 'is-active')}
-                        onClick={() => setPreviewAction(item.value)}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
+                  <Segmented<PhoneticsAction>
+                    label="预览操作切换"
+                    size="sm"
+                    value={previewAction}
+                    options={PREVIEW_ACTIONS}
+                    onChange={setPreviewAction}
+                  />
                 </div>
 
                 <div className="pp-preview-sub">

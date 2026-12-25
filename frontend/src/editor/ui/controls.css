@@ -1120,6 +1120,175 @@
   background: var(--error-container);
   color: var(--error);
 }
+.tag-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.tag-dot.is-custom {
+  width: 8px;
+  height: 8px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent);
+}
+.tag-dot.is-pulse {
+  animation: tag-dot-pulse 0.65s ease-in-out infinite alternate;
+}
+@keyframes tag-dot-pulse {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tag-dot.is-pulse {
+    animation: none;
+  }
+}
+.stage-zone .tag:not(.accent):not(.ok):not(.warn):not(.error) {
+  background: color-mix(in srgb, var(--stage-line) 65%, transparent);
+  color: var(--stage-ink);
+}
+
+/* ———— 筛选芯片（可交互，6px 圆角 + 显式描边） ———— */
+.filter-chip {
+  height: 26px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-tag);
+  background-color: var(--surface-low);
+  color: var(--on-surface);
+  font: 500 12px / 1 var(--font);
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.filter-chip.is-removable {
+  padding-right: 6px;
+}
+.filter-chip[data-hovered],
+.filter-chip:hover {
+  background-image: var(--hover);
+  border-color: var(--outline);
+}
+.filter-chip[data-pressed] {
+  background-image: var(--press);
+}
+.filter-chip[data-focus-visible],
+.filter-chip:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+.filter-chip[data-selected],
+.filter-chip.is-selected {
+  background-color: var(--sel);
+  color: var(--on-sel);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--outline-variant));
+  font-weight: 600;
+}
+.filter-chip[data-disabled] {
+  opacity: 0.38;
+  cursor: default;
+  background-image: none;
+}
+.filter-chip .ic {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.filter-chip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent);
+}
+.filter-chip-label {
+  min-width: 0;
+}
+.filter-chip-count {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+.filter-chip[data-selected] .filter-chip-count,
+.filter-chip.is-selected .filter-chip-count {
+  color: inherit;
+  opacity: 0.86;
+}
+.filter-chip-remove {
+  width: 14px;
+  height: 14px;
+  opacity: 0.78;
+}
+.filter-chip-group {
+  height: 26px;
+  display: inline-flex;
+  align-items: stretch;
+  flex: none;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-tag);
+  background-color: var(--surface-low);
+  color: var(--on-surface);
+  overflow: hidden;
+}
+.filter-chip-group.is-selected {
+  background-color: var(--sel);
+  color: var(--on-sel);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--outline-variant));
+}
+.filter-chip-main,
+.filter-chip-close {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: 500 12px / 1 var(--font);
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+}
+.filter-chip-main {
+  padding: 0 7px 0 9px;
+}
+.filter-chip-group.is-selected .filter-chip-main {
+  font-weight: 600;
+}
+.filter-chip-close {
+  padding: 0 6px 0 4px;
+  border-left: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+}
+.filter-chip-main[data-hovered],
+.filter-chip-close[data-hovered] {
+  background-image: var(--hover);
+}
+.filter-chip-main[data-focus-visible],
+.filter-chip-close[data-focus-visible] {
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+.stage-zone .filter-chip,
+.stage-zone .filter-chip-group {
+  background-color: var(--stage-high);
+  color: var(--stage-ink);
+  border-color: var(--stage-line);
+}
+.stage-zone .filter-chip[data-selected],
+.stage-zone .filter-chip.is-selected,
+.stage-zone .filter-chip-group.is-selected {
+  background-color: var(--sel);
+  color: var(--on-sel);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--stage-line));
+}
 
 .progress {
   display: flex;

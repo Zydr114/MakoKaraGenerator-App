@@ -5,6 +5,7 @@ import type { PerformerMarkers } from '../model/performers';
 import type { PerformerDto, TimingStatus } from '../../protocol';
 import { TIMING_STATUS_TEXT, type EditorLine } from '../model/lyrics';
 import { formatTime } from '../model/time';
+import { Button } from '../ui/Button';
 import { cls } from '../ui/cls';
 import { List, type Key } from '../ui/collections';
 import { Icon, type IconName } from '../ui/Icon';
@@ -128,11 +129,20 @@ function LineRow(props: { people: readonly PerformerDto[] | undefined; line: Edi
     <span className="ll" data-line-id={line.id}>
       {props.checked !== undefined && <span className={cls('ll-check', props.checked && 'on')}>{props.checked && <Icon name="check" />}</span>}
       <span className="ll-n">{props.index + 1}</span>
-      {props.onAssign ? <button type="button" className="ll-performer" aria-haspopup="dialog"
-        aria-label={`分配第 ${props.index + 1} 行演唱者`} title="点击分配演唱者"
-        onClick={event => { event.stopPropagation(); props.onAssign?.(line, props.index, event.currentTarget); }}>
-        {props.people?.length ? <PerformerDots people={props.people} inherited={line.performerIds === undefined} /> : <span aria-hidden>+</span>}
-      </button> : <PerformerDots people={props.people} inherited={line.performerIds === undefined} />}
+      {props.onAssign ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ll-performer"
+          aria-haspopup="dialog"
+          aria-label={`分配第 ${props.index + 1} 行演唱者`}
+          onPress={(event) => props.onAssign?.(line, props.index, event.target as HTMLElement)}
+        >
+          {props.people?.length ? <PerformerDots people={props.people} inherited={line.performerIds === undefined} /> : <span aria-hidden>+</span>}
+        </Button>
+      ) : (
+        <PerformerDots people={props.people} inherited={line.performerIds === undefined} />
+      )}
       <span className="ll-body">
         <span className="ll-text" lang="ja">
           {line.text || '（空行）'}

@@ -920,16 +920,15 @@ export const AcousticStage = memo(function AcousticStage(props: {
         style={{ height: stageStyleHeight }}
       />
       {props.playheadDetached && (
-        <div className="timeline-reattach-badge">
-          <Button
-            variant="filled"
-            size="sm"
-            icon="my_location"
-            onPress={props.onReattachPlayhead}
-          >
-            回到播放头
-          </Button>
-        </div>
+        <Button
+          variant="filled"
+          size="sm"
+          icon="my_location"
+          className="timeline-reattach-btn"
+          onPress={props.onReattachPlayhead}
+        >
+          回到播放头
+        </Button>
       )}
     </div>
   );

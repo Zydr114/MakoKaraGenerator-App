@@ -26,6 +26,7 @@ import { saveBlob } from '../ui/download';
 import { Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { Icon, type IconName } from '../ui/Icon';
+import { Tag } from '../ui/indicators';
 import { Group, Note } from '../workspace/panel';
 import type { ExportSample, ExportState, ExportStore } from './export-store';
 import { ExportJobCard, ValidationCard, jobRunning } from './RenderJobCards';
@@ -423,7 +424,13 @@ function ExportStage(props: {
     <section className="export-stage stage-zone" aria-label="实时导出预览与性能">
       <div className="canvasbar export-toolbar">
         <div className="export-toolbar-group">
-          <span className="export-status" data-state={job?.state} role="status">{stageLabel(job)}</span>
+          <Tag
+            tone={job?.state === 'succeeded' ? 'ok' : job?.state === 'failed' ? 'error' : 'accent'}
+            dot={job?.state === 'running' || job?.state === 'queued'}
+            role="status"
+          >
+            {stageLabel(job)}
+          </Tag>
           <span className="export-position tnum">{completed} / {total ?? EMPTY} 帧 · {formatTime(time)}</span>
         </div>
         <div className="export-toolbar-group">

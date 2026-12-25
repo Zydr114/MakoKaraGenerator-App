@@ -81,7 +81,6 @@ export function MarketDiscoverView(props: MarketDiscoverViewProps) {
   const [heroPlaying, setHeroPlaying] = useState(() => !prefersReducedMotion());
   const [heroVideoFailed, setHeroVideoFailed] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const detailTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     setMemberIndex(0);
@@ -195,18 +194,18 @@ export function MarketDiscoverView(props: MarketDiscoverViewProps) {
                     onPress={() => setHeroPlaying((v) => !v)}
                   />
                 )}
-                <button
-                  ref={detailTriggerRef}
-                  type="button"
+                <Button
+                  variant="filled"
+                  size="sm"
                   className="market-hero-detail-btn"
-                  onClick={() => {
+                  onPress={(e) => {
                     videoRef.current?.pause();
                     coordinator.release('discover-hero');
-                    onOpenDetail(activePkg, detailTriggerRef.current);
+                    onOpenDetail(activePkg, e.target as HTMLElement);
                   }}
                 >
                   查看详情
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -268,15 +267,16 @@ export function MarketDiscoverView(props: MarketDiscoverViewProps) {
       {useFacets.length > 0 && (
         <section className="market-shortcuts" aria-label="按用途浏览">
           {useFacets.map((facet) => (
-            <button
+            <Button
               key={facet.id}
-              type="button"
-              className="market-shortcut-pill"
-              onClick={() => onBrowseUse(facet.id)}
+              variant="outlined"
+              size="sm"
+              className="market-shortcut-btn"
+              onPress={() => onBrowseUse(facet.id)}
             >
               <span>{facet.label}</span>
               <small>{facet.count}</small>
-            </button>
+            </Button>
           ))}
           <Button variant="text" size="sm" icon="grid_view" onPress={onBrowseAll}>
             全部效果（{catalog.packages.length}）

@@ -6,6 +6,7 @@ import { cls } from '../ui/cls';
 import { Sheet } from '../ui/Dialog';
 import { Select } from '../ui/fields';
 import { Icon } from '../ui/Icon';
+import { FilterChip } from '../ui/indicators';
 import { MarketCard } from './MarketCard';
 import {
   activeFilterCount,
@@ -151,16 +152,14 @@ function FilterGroupsPanel(props: {
           </div>
           <div className="market-chip-grid">
             {visibleLooks.map((opt) => (
-              <button
+              <FilterChip
                 key={opt.id}
-                type="button"
-                className={cls('market-facet-chip', opt.selected && 'on')}
-                aria-pressed={opt.selected}
-                onClick={() => onToggle('looks', opt.id)}
+                selected={opt.selected}
+                count={opt.count}
+                onPress={() => onToggle('looks', opt.id)}
               >
-                <span>{opt.label}</span>
-                <small>{opt.count}</small>
-              </button>
+                {opt.label}
+              </FilterChip>
             ))}
           </div>
         </section>
@@ -294,22 +293,19 @@ export function MarketBrowseView(props: MarketBrowseViewProps) {
       {(activeChips.length > 0 || hasQuery) && (
         <div className="market-active-bar" role="region" aria-label="已选筛选条件">
           {hasQuery && (
-            <button type="button" className="market-active-chip" onClick={onClearQuery}>
-              <span>搜索：{query.trim()}</span>
-              <Icon name="close" />
-            </button>
+            <FilterChip selected aria-label={`移除搜索：${query.trim()}`} onRemove={onClearQuery}>
+              搜索：{query.trim()}
+            </FilterChip>
           )}
           {activeChips.map((chip) => (
-            <button
+            <FilterChip
               key={`${chip.group}:${chip.id}`}
-              type="button"
-              className="market-active-chip"
+              selected
               aria-label={`移除条件：${chip.label}`}
-              onClick={() => onFilterToggle(chip.group, chip.id)}
+              onRemove={() => onFilterToggle(chip.group, chip.id)}
             >
-              <span>{chip.label}</span>
-              <Icon name="close" />
-            </button>
+              {chip.label}
+            </FilterChip>
           ))}
           <span className="spacer" />
           {hasQuery && (

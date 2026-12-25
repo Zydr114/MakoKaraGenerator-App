@@ -5,6 +5,7 @@ import { containsKanji } from '../model/token-semantics';
 import { formatRubySegments, type SingingRules } from '../phonetics/mora-splitter';
 import { previewRomajiInput } from '../phonetics/romaji-preview';
 import { Button, IconButton } from '../ui/Button';
+import { Tag } from '../ui/indicators';
 
 export interface RubyPopoverAnchor {
   lineId: string;
@@ -191,9 +192,9 @@ export function RubyInlinePopover(props: {
         <span className="rip-base" lang="ja">
           {token.text}
         </span>
-        <span className="rip-badge">
+        <Tag tone="accent">
           {preview.kanaSegments.length > 0 ? `${preview.kanaSegments.length} 拍` : '无注音'}
-        </span>
+        </Tag>
         <span className="spacer" />
         <IconButton icon="chevron_left" label="上一个实义字 (Shift+Tab)" size="sm" isDisabled={busy} onPress={() => void commitAndJump(-1)} />
         <IconButton icon="chevron_right" label="下一个实义字 (Tab)" size="sm" isDisabled={busy} onPress={() => void commitAndJump(1)} />

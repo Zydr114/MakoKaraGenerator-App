@@ -1,0 +1,10 @@
+{
+  global:
+    mkg_gpu_export_abi_version;
+    mkg_gpu_export_create;
+    mkg_gpu_export_submit_frame;
+    mkg_gpu_export_finish;
+    mkg_gpu_export_destroy;
+  local:
+    *;
+};

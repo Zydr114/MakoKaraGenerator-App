@@ -195,8 +195,12 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
     public static VulkanSkiaRenderDevice Create(bool enableGpuPreview = false, PreviewTransportKind? previewTransport = null)
     {
         SharpVkNativeLoader.EnsureInstalled();
-        bool enableDmaBufExport = enableGpuPreview &&
+        bool requireDmaBufExport = enableGpuPreview &&
             PreviewTransportSelector.Resolve(PreviewWireConventions.ApiVulkan, previewTransport) == PreviewTransportKind.DmaBuf;
+        bool probeOptionalDmaBufExport = !requireDmaBufExport
+            && OperatingSystem.IsLinux()
+            && RuntimeInformation.ProcessArchitecture == Architecture.X64;
+        bool enableDmaBufExport = requireDmaBufExport;
         Instance? instance = null;
         Device? device = null;
         GRVkExtensions? extensions = null;
@@ -207,7 +211,7 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
         {
             instance = Instance.Create(null, null, null,
                 new ApplicationInfo { ApplicationName = "MakoKaraGenerator", ApplicationVersion = new SharpVk.Version(1, 0, 0),
-                    EngineName = "MakoKaraGenerator", EngineVersion = new SharpVk.Version(1, 0, 0), ApiVersion = new SharpVk.Version(1, enableDmaBufExport ? 2 : 0, 0) },
+                    EngineName = "MakoKaraGenerator", EngineVersion = new SharpVk.Version(1, 0, 0), ApiVersion = new SharpVk.Version(1, (requireDmaBufExport || probeOptionalDmaBufExport) ? 2 : 0, 0) },
                 null, null, null);
             PhysicalDevice[] physicalDevices = instance.EnumeratePhysicalDevices();
             var candidates = physicalDevices.Select(value =>
@@ -221,13 +225,14 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
             PhysicalDevice physical = physicalDevices[selectedIndex];
             int family = candidates[selectedIndex].GraphicsQueueFamily;
             string[] deviceExtensions = [];
-            if (enableDmaBufExport)
+            string[] dmaBufExtensions = ["VK_KHR_external_memory_fd", "VK_EXT_external_memory_dma_buf", "VK_EXT_image_drm_format_modifier", "VK_EXT_queue_family_foreign", "VK_EXT_physical_device_drm"];
+            if (requireDmaBufExport)
             {
                 if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
                     throw new GpuPreviewException("GpuPreviewUnsupportedPlatform", "GPU shared DMA-BUF preview requires Linux x64.");
                 if ((uint)physical.GetProperties().ApiVersion < 0x00402000)
                     throw new GpuPreviewException("GpuPreviewUnsupportedVulkanVersion", "GPU shared DMA-BUF preview requires Vulkan 1.2.");
-                deviceExtensions = ["VK_KHR_external_memory_fd", "VK_EXT_external_memory_dma_buf", "VK_EXT_image_drm_format_modifier", "VK_EXT_queue_family_foreign", "VK_EXT_physical_device_drm"];
+                deviceExtensions = dmaBufExtensions;
                 var available = physical.EnumerateDeviceExtensionProperties(null).Select(value => value.ExtensionName).ToHashSet(StringComparer.Ordinal);
                 if (deviceExtensions.Any(name => !available.Contains(name)))
                     throw new GpuPreviewException("GpuPreviewMissingExtensions", "Vulkan shared preview extensions are unavailable on the selected physical device.");
@@ -235,6 +240,16 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
                     throw new GpuPreviewException("GpuPreviewNativeAbiMismatch", "GPU preview native ABI does not match this renderer.");
                 _ = SkiaGpuBridge.FlushSurface(IntPtr.Zero, IntPtr.Zero, 0, 0);
                 _ = SkiaGpuBridge.GetImageInfo(IntPtr.Zero, out _);
+            }
+            else if (probeOptionalDmaBufExport && (uint)physical.GetProperties().ApiVersion >= 0x00402000)
+            {
+                // Linux x64 导出/常规 Vulkan 会话按能力开启 DMA-BUF 扩展以支持零拷贝 VAAPI 硬件编码；不可用时静默保持关闭。
+                var available = physical.EnumerateDeviceExtensionProperties(null).Select(value => value.ExtensionName).ToHashSet(StringComparer.Ordinal);
+                if (dmaBufExtensions.All(available.Contains))
+                {
+                    deviceExtensions = dmaBufExtensions;
+                    enableDmaBufExport = true;
+                }
             }
             DeviceQueueCreateInfo[] queues = [new() { QueueFamilyIndex = (uint)family, QueuePriorities = [1f] }];
             device = physical.CreateDevice(queues,
@@ -362,6 +377,22 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
         uint variant = raw >> 29;
         string value = $"{(raw >> 22) & 0x7f}.{(raw >> 12) & 0x3ff}.{raw & 0xfff}";
         return variant == 0 ? value : $"{value} (variant {variant})";
+    }
+
+    internal GpuExportNative.Context CreateGpuExportContext()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return new GpuExportNative.Context
+        {
+            Size = (uint)Marshal.SizeOf<GpuExportNative.Context>(),
+            Version = GpuExportNative.Version,
+            Instance = _instance.RawHandle.ToUInt64(),
+            PhysicalDevice = _physicalDevice.RawHandle.ToUInt64(),
+            Device = _device.RawHandle.ToUInt64(),
+            Queue = _queue.RawHandle.ToUInt64(),
+            QueueFamily = _queueFamily,
+            Reserved = 0,
+        };
     }
 
     public SKSurface CreateSurface(SKImageInfo imageInfo)

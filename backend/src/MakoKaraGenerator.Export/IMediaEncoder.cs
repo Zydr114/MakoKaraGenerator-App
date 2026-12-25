@@ -189,3 +189,30 @@ public interface IVideoEncodingSession : IAsyncDisposable
     /// <exception cref="IOException">编码进程失败（非零退出码）时抛出。</exception>
     Task<VideoEncodingResult> CompleteAsync(CancellationToken cancellationToken = default);
 }
+
+/// <summary>原生 GPU-to-GPU 零拷贝编码会话的规划结果。</summary>
+public sealed record GpuZeroCopyEncoderPlan(
+    VideoEncodingRequest EffectiveRequest,
+    string VaapiDevicePath,
+    string VideoTemporaryPath,
+    int Qp,
+    long? MaximumOutputBytes);
+
+/// <summary>
+/// 编码器可选扩展：支持在 Linux Vulkan + VAAPI 环境下与渲染会话直接建立原生 DMA-BUF 零拷贝编码通道，
+/// 并在结束时直接交付无音轨成片或以 <c>-c:v copy</c> 极速封装音轨。
+/// </summary>
+public interface IGpuZeroCopyEncoderBridge
+{
+    /// <summary>规划原生零拷贝编码；若当前格式/分辨率/编码器不支持则返回 <see langword="null"/>。</summary>
+    Task<GpuZeroCopyEncoderPlan?> TryPlanGpuZeroCopyAsync(
+        VideoEncodingRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>验收零拷贝编码产出的暂存视频，并在存在音轨时以 <c>-c:v copy</c> 封装合并音轨。</summary>
+    Task<VideoEncodingResult> FinalizeGpuZeroCopyAsync(
+        GpuZeroCopyEncoderPlan plan,
+        GpuZeroCopyExportStats stats,
+        string hardwareEncoderSettings,
+        CancellationToken cancellationToken = default);
+}

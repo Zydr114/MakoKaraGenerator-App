@@ -485,15 +485,43 @@ internal static class StaticExportTask
     { public string BackendName => "WorkerOwnedSession"; public RenderFrame Render(RenderRequest request) => throw Fail("WorkerExportSessionRequired"); }
     private sealed class InlineProgress(Action<ExportProgress> report) : IProgress<ExportProgress>
     { public void Report(ExportProgress value) => report(value); }
-    private sealed class StrictEncoder(IMediaEncoder inner, WorkerExportMetadata metadata, CompositionFramePlan plan, long? effectiveMaxMediaBytes) : IMediaEncoder
+    private sealed class StrictEncoder(IMediaEncoder inner, WorkerExportMetadata metadata, CompositionFramePlan plan, long? effectiveMaxMediaBytes)
+        : IMediaEncoder, IGpuZeroCopyEncoderBridge
     {
         public bool SupportsFastPixelFormats => inner.SupportsFastPixelFormats;
         public Task<IVideoEncodingSession> StartAsync(VideoEncodingRequest request, CancellationToken cancellationToken = default)
         {
+            VideoEncodingRequest validated = ValidateAndConstrain(request);
+            return inner.StartAsync(validated, cancellationToken);
+        }
+
+        public Task<GpuZeroCopyEncoderPlan?> TryPlanGpuZeroCopyAsync(VideoEncodingRequest request, CancellationToken cancellationToken = default)
+        {
+            if (inner is not IGpuZeroCopyEncoderBridge bridge)
+                return Task.FromResult<GpuZeroCopyEncoderPlan?>(null);
+            return bridge.TryPlanGpuZeroCopyAsync(ValidateAndConstrain(request), cancellationToken);
+        }
+
+        public Task<VideoEncodingResult> FinalizeGpuZeroCopyAsync(
+            GpuZeroCopyEncoderPlan plan,
+            GpuZeroCopyExportStats stats,
+            string hardwareEncoderSettings,
+            CancellationToken cancellationToken = default)
+        {
+            if (inner is not IGpuZeroCopyEncoderBridge bridge)
+                throw Fail("WorkerExportSourceMismatch");
+            return bridge.FinalizeGpuZeroCopyAsync(plan, stats, hardwareEncoderSettings, cancellationToken);
+        }
+
+        private VideoEncodingRequest ValidateAndConstrain(VideoEncodingRequest request)
+        {
             if (request.TotalFrames != plan.TotalFrames || request.OutputPath != metadata.CandidatePath || request.AudioPath != metadata.Audio?.Path)
                 throw Fail("WorkerExportSourceMismatch");
-            return inner.StartAsync(request with { AudioInputFormat = metadata.Audio is { } audio ? AudioFormat(audio) : null,
-                MaximumOutputBytes = effectiveMaxMediaBytes }, cancellationToken);
+            return request with
+            {
+                AudioInputFormat = metadata.Audio is { } audio ? AudioFormat(audio) : null,
+                MaximumOutputBytes = effectiveMaxMediaBytes,
+            };
         }
     }
     private static long TryReadActualFileLength(string path)
@@ -603,7 +631,7 @@ internal static class StaticExportTask
         private sealed class Session(IRenderFrameSession inner, WorkerExportMetadata metadata,
             ProjectSnapshot exporter, ProjectSnapshot fixedInput, BackendFallbackDiagnosticCollector fallback,
             ExportRuntimeDiagnosticCollector runtimeDiagnostics)
-            : IConcurrentRenderFrameSession, IRenderSessionDiagnostics, IFastPixelFormatSupport
+            : IConcurrentRenderFrameSession, IRenderSessionDiagnostics, IFastPixelFormatSupport, IGpuZeroCopyExportRenderSession
         {
             // Export submits sequentially. Chain only validation so the cursors see frames in that order.
             private Task _lastValidation = Task.CompletedTask;
@@ -612,6 +640,19 @@ internal static class StaticExportTask
             public int RenderLaneCount => (inner as IRenderSessionDiagnostics)?.RenderLaneCount ?? MaxConcurrency;
             public bool SupportsNv12Output => (inner as IFastPixelFormatSupport)?.SupportsNv12Output ?? false;
             public bool SupportsStraightBgraOutput => (inner as IFastPixelFormatSupport)?.SupportsStraightBgraOutput ?? false;
+            public bool SupportsGpuZeroCopyExport =>
+                metadata.Format != "transparentProRes4444"
+                && (inner as IGpuZeroCopyExportRenderSession)?.SupportsGpuZeroCopyExport == true;
+
+            public async ValueTask<IGpuZeroCopyExportChannel?> TryOpenGpuZeroCopyExportAsync(
+                GpuZeroCopyExportConfig config,
+                CancellationToken cancellationToken = default)
+            {
+                if (!SupportsGpuZeroCopyExport || inner is not IGpuZeroCopyExportRenderSession zeroCopy)
+                    return null;
+                IGpuZeroCopyExportChannel? channel = await zeroCopy.TryOpenGpuZeroCopyExportAsync(config, cancellationToken).ConfigureAwait(false);
+                return channel is null ? null : new StrictGpuZeroCopyChannel(channel, metadata, exporter, fixedInput, fallback, runtimeDiagnostics);
+            }
 
             public async ValueTask<RenderFrame> RenderAsync(RenderRequest request, CancellationToken cancellationToken = default)
             {
@@ -676,6 +717,75 @@ internal static class StaticExportTask
             }
 
             public ValueTask DisposeAsync() => inner.DisposeAsync();
+
+            private sealed class StrictGpuZeroCopyChannel(
+                IGpuZeroCopyExportChannel innerChannel,
+                WorkerExportMetadata metadata,
+                ProjectSnapshot exporter,
+                ProjectSnapshot fixedInput,
+                BackendFallbackDiagnosticCollector fallback,
+                ExportRuntimeDiagnosticCollector runtimeDiagnostics) : IGpuZeroCopyExportChannel
+            {
+                private Task _lastValidation = Task.CompletedTask;
+                public int MaxConcurrency => innerChannel.MaxConcurrency;
+                public string ActualVideoEncoder => innerChannel.ActualVideoEncoder;
+                public string HardwareEncoderSettings => innerChannel.HardwareEncoderSettings;
+                public long CurrentOutputBytes => innerChannel.CurrentOutputBytes;
+                public int FramesWritten => innerChannel.FramesWritten;
+
+                public async ValueTask<Task<GpuZeroCopyFrameResult>> BeginRenderAndSubmitAsync(
+                    RenderRequest request,
+                    long frameIndex,
+                    bool capturePreviewBgra,
+                    CancellationToken cancellationToken = default)
+                {
+                    if (!ReferenceEquals(exporter, fixedInput) && ReferenceEquals(request.Project, exporter))
+                        request = request with { Project = fixedInput };
+                    try
+                    {
+                        var draw = await innerChannel.BeginRenderAndSubmitAsync(request, frameIndex, capturePreviewBgra, cancellationToken).ConfigureAwait(false);
+                        var validated = ValidateZeroCopyAsync(_lastValidation, draw, request);
+                        _lastValidation = validated;
+                        return validated;
+                    }
+                    catch (Exception failure) when (failure is not OperationCanceledException and not RenderSessionFailureException)
+                    {
+                        throw RenderFailure(failure);
+                    }
+                }
+
+                private async Task<GpuZeroCopyFrameResult> ValidateZeroCopyAsync(
+                    Task previous,
+                    Task<GpuZeroCopyFrameResult> draw,
+                    RenderRequest request)
+                {
+                    await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    GpuZeroCopyFrameResult? result = null;
+                    try
+                    {
+                        result = await draw.ConfigureAwait(false);
+                        if (result.DiagnosticSnapshot.HasError)
+                            throw new RenderSessionFailureException("WorkerRuntimeDiagnosticError", "实际Error禁止导出。", result.DiagnosticSnapshot);
+                        runtimeDiagnostics.Add(result.DiagnosticSnapshot);
+                        if (result.TimeUs != request.TimeUs || request.Quality != RenderQuality.Final
+                            || request.TransparentBackground || metadata.Format == "transparentProRes4444")
+                            throw Fail("WorkerExportFrameMismatch");
+                        fallback.Add(result.ImageEffectDiagnostics, result.MaterialDiagnostics);
+                        return result;
+                    }
+                    catch (Exception failure)
+                    {
+                        result?.Dispose();
+                        if (failure is OperationCanceledException or RenderSessionFailureException) throw;
+                        throw RenderFailure(failure);
+                    }
+                }
+
+                public ValueTask<GpuZeroCopyExportStats> FinishAsync(CancellationToken cancellationToken = default)
+                    => innerChannel.FinishAsync(cancellationToken);
+
+                public ValueTask DisposeAsync() => innerChannel.DisposeAsync();
+            }
         }
     }
     private static async Task<WorkerExportCapabilitiesDto> ProbeCapabilitiesAsync(WorkerExportMetadata metadata, CancellationToken token)

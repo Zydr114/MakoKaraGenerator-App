@@ -292,15 +292,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         byte[] buffer = ArrayPool<byte>.Shared.Rent(checked(width * height * 3 / 2));
         try
         {
-            using var srgbImage = srgbSurface.Snapshot() ?? throw new InvalidOperationException("无法固定 sRGB 渲染输出帧。");
-            using var srcShader = srgbImage.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp,
-                new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
-            var children = new SKRuntimeEffectChildren(Nv12PackEffect.Value) { ["src"] = srcShader };
-            var uniforms = new SKRuntimeEffectUniforms(Nv12PackEffect.Value) { ["uHeight"] = (float)height };
-            using var shader = Nv12PackEffect.Value.ToShader(uniforms, children)
-                ?? throw new InvalidOperationException("无法创建 NV12 打包着色器实例。");
-            using var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.Src, IsAntialias = false };
-            nv12Surface.Canvas.DrawRect(0, 0, packedWidth, packedHeight, paint);
+            DrawPackedNv12FromSrgb(srgbSurface, nv12Surface, width, height);
             unsafe
             {
                 fixed (byte* pixels = buffer)
@@ -317,6 +309,84 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             ArrayPool<byte>.Shared.Return(buffer);
             throw;
         }
+    }
+
+    private static void DrawPackedNv12FromSrgb(SKSurface srgbSurface, SKSurface nv12Surface, int width, int height)
+    {
+        int packedWidth = width / 4;
+        int packedHeight = height * 3 / 2;
+        using var srgbImage = srgbSurface.Snapshot() ?? throw new InvalidOperationException("无法固定 sRGB 渲染输出帧。");
+        using var srcShader = srgbImage.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp,
+            new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
+        var children = new SKRuntimeEffectChildren(Nv12PackEffect.Value) { ["src"] = srcShader };
+        var uniforms = new SKRuntimeEffectUniforms(Nv12PackEffect.Value) { ["uHeight"] = (float)height };
+        using var shader = Nv12PackEffect.Value.ToShader(uniforms, children)
+            ?? throw new InvalidOperationException("无法创建 NV12 打包着色器实例。");
+        using var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.Src, IsAntialias = false };
+        nv12Surface.Canvas.DrawRect(0, 0, packedWidth, packedHeight, paint);
+    }
+
+    /// <summary>
+    /// 零拷贝导出专用：把整帧直接渲染并打包到原生 Vulkan packed-NV12 目标表面，正常帧零 CPU ReadPixels；
+    /// 仅在低频预览采样时才额外读回一帧 BGRA。
+    /// </summary>
+    internal GpuZeroCopyFrameResult RenderToPackedNv12Target(RenderRequest request, SKSurface packedNv12Surface, bool capturePreviewBgra)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(packedNv12Surface);
+        lock (_device.SynchronizationRoot)
+            return RenderToOutput(request, null, (surface, info, target, diagnostics) =>
+            {
+                SKSurface srgb = _reusableSrgbOutputSurface ?? _device.CreateSurface(info);
+                _reusableSrgbOutputSurface = null;
+                RenderFrame? preview = null;
+                try
+                {
+                    using (var image = surface.Snapshot() ?? throw new InvalidOperationException("无法固定线性渲染输出帧。"))
+                    using (var copy = new SKPaint { BlendMode = SKBlendMode.Src, IsAntialias = false })
+                        srgb.Canvas.DrawImage(image, 0, 0, copy);
+
+                    DrawPackedNv12FromSrgb(srgb, packedNv12Surface, target.PixelWidth, target.PixelHeight);
+
+                    if (capturePreviewBgra)
+                    {
+                        int stride = checked(target.PixelWidth * 4);
+                        byte[] buffer = ArrayPool<byte>.Shared.Rent(checked(stride * target.PixelHeight));
+                        try
+                        {
+                            unsafe
+                            {
+                                fixed (byte* pixels = buffer)
+                                    if (!_device.ReadPixels(srgb, info, (IntPtr)pixels, stride))
+                                        throw new InvalidOperationException($"Skia {_device.Info.Backend} 导出预览 readback 失败。");
+                            }
+                            preview = new RenderFrame(buffer, target, PixelFormat.Bgra8888Premultiplied, request.TimeUs, pooledBuffer: true);
+                        }
+                        catch
+                        {
+                            ArrayPool<byte>.Shared.Return(buffer);
+                            throw;
+                        }
+                    }
+
+                    _reusableSrgbOutputSurface = srgb;
+                    return new GpuZeroCopyFrameResult
+                    {
+                        TimeUs = request.TimeUs,
+                        RepeatedPrevious = false,
+                        MaterialDiagnostics = diagnostics.Materials,
+                        ImageEffectDiagnostics = diagnostics.Images,
+                        DiagnosticSnapshot = diagnostics.Scene,
+                        PreviewFrame = preview,
+                    };
+                }
+                catch
+                {
+                    preview?.Dispose();
+                    srgb.Dispose();
+                    throw;
+                }
+            });
     }
 
     private RenderFrame ReadCpuConvertedNv12Frame(SKSurface srgbSurface, SKImageInfo srgbInfo, RenderTarget target, long timeUs, DrawDiagnostics diagnostics)

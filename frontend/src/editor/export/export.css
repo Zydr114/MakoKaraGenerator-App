@@ -409,8 +409,8 @@
   display: inline-block;
   height: 5px;
   overflow: hidden;
-  border-radius: 8px;
-  background: var(--surface-container-high, var(--surface-low));
+  border-radius: var(--radius-field);
+  background: var(--surface-high);
 }
 .export-meter i {
   display: block;

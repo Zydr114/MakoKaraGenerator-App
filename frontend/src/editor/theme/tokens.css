@@ -6,20 +6,76 @@
 :root {
   color-scheme: light;
 
-  --gap: 8px;
+  /* ── 第一层：原子标尺（Primitive Scale） ── */
+
+  /* 间距阶梯（4px 基准 + 高密度半档） */
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-3-5: 14px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+
+  /* 字号阶梯 */
+  --fs-2xs: 10px;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 14px;
+  --fs-xl: 16px;
+  --fs-title: 18px;
+  --fs-2xl: 22px;
+
+  /* 字重 */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+
+  /* 行高 */
+  --lh-tight: 1.25;
+  --lh-normal: 1.45;
+  --lh-relaxed: 1.65;
+
+  /* 圆角阶梯（含 2px / 4px 微控件档位） */
+  --radius-2xs: 2px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 28px;
+  --radius-pill: 999px;
+
+  /* 边框粗细 */
+  --border-thin: 1px;
+  --border-strong: 2px;
+
+  /* 动效时长与缓动 */
+  --dur-fast: 120ms;
+  --dur-normal: 200ms;
+  --dur-slow: 320ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* ── 第二层：语义映射（Semantic Layer，向后兼容既有变量名） ── */
+
+  --gap: var(--space-2);
   --control: 32px;
   --control-sm: 28px;
   --target-min: 24px;
-  --radius-panel: 16px;
-  --radius-row: 12px;
-  --radius-field: 8px;
-  --radius-tag: 6px;
-  --radius-dialog: 28px;
+  --radius-panel: var(--radius-xl);
+  --radius-row: var(--radius-lg);
+  --radius-field: var(--radius-md);
+  --radius-tag: var(--radius-sm);
+  --radius-dialog: var(--radius-2xl);
 
-  --fs: 13px;
-  --fs-sm: 12.5px;
-  --fs-lg: 14px;
-  --fs-title: 18px;
+  --fs: var(--fs-md);
   --font: 'Roboto Flex', 'Noto Sans SC Variable', 'Noto Sans JP Variable', 'Noto Sans CJK SC', 'Source Han Sans CN', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
   --font-ja: 'Roboto Flex', 'Noto Sans JP Variable', 'Noto Sans SC Variable', 'Noto Sans CJK JP', 'Source Han Sans JP', 'Hiragino Sans', 'Yu Gothic UI', sans-serif;
   --font-mono: 'Maple Mono', 'Noto Sans SC Variable', 'Noto Sans JP Variable', 'Noto Sans CJK SC', 'Cascadia Mono', 'JetBrains Mono', ui-monospace, monospace;
@@ -38,9 +94,50 @@
   --press: linear-gradient(color-mix(in srgb, currentColor 12%, transparent) 0 0);
   --focus-ring: 0 0 0 2px var(--panel), 0 0 0 4px var(--primary);
 
+  /* 遮罩与层级阴影 */
   --scrim: rgba(0, 0, 0, 0.32);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 4px 16px rgba(0, 0, 0, 0.1);
   --shadow-menu: 0 1px 2px rgba(0, 0, 0, 0.14), 0 3px 10px rgba(0, 0, 0, 0.12);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.24);
+  --shadow-edge: 6px 0 10px -6px rgba(0, 0, 0, 0.35);
+  --shadow-edge-soft: 4px 0 10px rgba(0, 0, 0, 0.06);
+  --shadow-thumb: 0 1px 3px rgb(0 0 0 / 28%);
+
+  /* 媒体浮层（深色视频/封面上的高对比前景与底罩） */
+  --media-scrim: rgba(0, 0, 0, 0.78);
+  --media-scrim-soft: rgba(0, 0, 0, 0.58);
+  --media-ink: #ffffff;
+  --media-ink-muted: rgba(255, 255, 255, 0.78);
+  --media-btn-bg: rgba(255, 255, 255, 0.16);
+  --media-btn-bg-hover: rgba(255, 255, 255, 0.28);
+  --media-focus-base: #000000;
+
+  /* 画布调试与编排叠加层（画面背景不定，固定高对比亮色 + 暗边） */
+  --canvas-overlay-shadow: rgb(0 0 0 / 0.9);
+  --canvas-overlay-stroke: rgb(0 0 0 / 0.75);
+  --canvas-overlay-token: rgb(255 255 255 / 0.45);
+  --canvas-overlay-ink: rgb(255 255 255 / 0.6);
+  --canvas-overlay-cluster: rgb(79 195 247);
+  --canvas-overlay-broken: rgb(255 82 82);
+  --canvas-overlay-broken-fill: rgb(255 138 128);
+  --canvas-overlay-ruby: rgb(206 147 216);
+  --canvas-overlay-cursor: rgb(255 213 79);
+  --canvas-overlay-track: rgb(255 213 79 / 0.6);
+  --canvas-overlay-frame: rgb(255 213 79 / 0.9);
+  --canvas-overlay-particle: rgb(174 234 0);
+  --canvas-overlay-particle-alpha: rgb(174 234 0 / 0.85);
+  --canvas-overlay-particle-fill: rgb(174 234 0 / 0.1);
+  --canvas-overlay-effect: rgb(255 171 64);
+
+  /* 源码语法高亮（浅色模式） */
+  --mk-code-keyword: #8b2fc9;
+  --mk-code-string: #0a7d3b;
+  --mk-code-comment: #6b7280;
+  --mk-code-number: #b45309;
+  --mk-code-type: #0f6ab4;
+  --mk-code-definition: #1d4ed8;
+  --mk-code-meta: #9a3412;
+  --mk-code-builtin: #0e7490;
 }
 
 :root[data-mode='dark'] {
@@ -48,6 +145,16 @@
   --scrim: rgba(0, 0, 0, 0.5);
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
   --shadow-menu: 0 1px 3px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.35);
+
+  /* 源码语法高亮（深色模式） */
+  --mk-code-keyword: #d19bff;
+  --mk-code-string: #8fd9a8;
+  --mk-code-comment: #8b949e;
+  --mk-code-number: #f5b971;
+  --mk-code-type: #79c0ff;
+  --mk-code-definition: #a5c8ff;
+  --mk-code-meta: #ffab91;
+  --mk-code-builtin: #7ee0f0;
 }
 
 .stage-zone {

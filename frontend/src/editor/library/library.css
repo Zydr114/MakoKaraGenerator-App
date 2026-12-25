@@ -444,8 +444,8 @@
   color: var(--stage-ink);
 }
 .legend-chip[data-focus-visible] {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 .legend-swatch {
   width: 10px;

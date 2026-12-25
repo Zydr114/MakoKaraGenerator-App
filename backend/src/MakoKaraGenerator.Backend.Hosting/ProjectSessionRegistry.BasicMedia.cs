@@ -47,6 +47,8 @@ public sealed partial class ProjectSessionRegistry
             }
             if (BasicAudioPreparationCheckpoint is { } checkpoint) await checkpoint().ConfigureAwait(false);
             operation?.Token.ThrowIfCancellationRequested();
+            // 复用已验证元数据缓存做低成本变化检测（文件未改动时 0 字节扫描，外部篡改时按需重算并拒绝提交）。
+            if (audio is not null) VerifyFixedAudioSource(clientId, audio, operation?.Token ?? CancellationToken.None);
             // Commit assumes ownership even on rejection, so every candidate is released once.
             var transfer = state; state = null;
             return await session.CommitBasicAudioAsync(request, capture, audio, transfer).ConfigureAwait(false);

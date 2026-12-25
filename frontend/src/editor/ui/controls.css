@@ -23,8 +23,8 @@
 /* 控件下面或段落里的一句说明；提示与错误的文字色 */
 .hint {
   margin: 8px 0 0;
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
   color: var(--on-surface-variant);
 }
 .notice-warning {
@@ -58,7 +58,7 @@
   border: 1px solid var(--control-border);
   background-color: transparent;
   color: var(--on-surface-variant);
-  font: 500 var(--fs) / 1 var(--font);
+  font: var(--fw-medium) var(--fs) / 1 var(--font);
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
@@ -179,8 +179,8 @@
 }
 .tf > .lbl {
   font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--primary);
+  font-weight: var(--fw-medium);
+  color: var(--on-surface-variant);
 }
 .tf.side {
   display: grid;
@@ -189,8 +189,8 @@
   gap: 4px 8px;
 }
 .tf.side > .lbl {
-  font-size: 12px;
-  font-weight: 400;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
   color: var(--on-surface-variant);
 }
 .tf.side > .help {
@@ -203,8 +203,8 @@
 .field .in-lbl {
   flex: none;
   min-width: 24px;
-  font-size: 11.5px;
-  font-weight: 400;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
   color: var(--on-surface-variant);
   white-space: nowrap;
 }
@@ -212,8 +212,8 @@
   opacity: 0.6;
 }
 .help {
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
   color: var(--on-surface-variant);
 }
 .help.err {
@@ -287,7 +287,7 @@
 }
 .field .unit {
   font-style: normal;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .num .field {
@@ -407,7 +407,7 @@
   background: var(--secondary-container);
   color: var(--on-secondary-container);
   font-size: var(--fs-sm);
-  line-height: 1.45;
+  line-height: var(--lh-normal);
 }
 .banner > .ic {
   width: 18px;
@@ -463,11 +463,11 @@
 }
 .filebox .file-name {
   font-size: var(--fs);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .filebox-detail,
 .filebox-empty {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
   white-space: nowrap;
   overflow: hidden;
@@ -506,7 +506,7 @@
   background: var(--dialog);
   color: var(--on-surface);
   box-shadow: var(--shadow-menu);
-  font: var(--fs) / 1.4 var(--font);
+  font: var(--fs) / var(--lh-normal) var(--font);
   outline: none;
   scrollbar-width: thin;
 }
@@ -575,7 +575,8 @@
   display: block;
   color: var(--on-surface-variant);
   font-size: var(--fs-sm);
-  line-height: 1.2;
+  font-weight: var(--fw-regular);
+  line-height: var(--lh-tight);
 }
 .color-picker-slider > .react-aria-SliderTrack {
   position: relative;
@@ -662,14 +663,14 @@
   flex-direction: column;
 }
 .menu-desc {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .menu-item[data-selected] .menu-desc {
   color: inherit;
 }
 .menu-kbd {
-  font: 11.5px var(--font);
+  font: var(--fs-xs) var(--font);
   color: var(--on-surface-variant);
 }
 .menu-check {
@@ -677,8 +678,8 @@
 }
 .menu-head {
   padding: 8px 10px 4px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 .menu-sep {
@@ -711,7 +712,7 @@
   border: 0;
   background: transparent;
   color: var(--on-surface);
-  font: 500 var(--fs-sm) / 1 var(--font);
+  font: var(--fw-medium) var(--fs-sm) / 1 var(--font);
   white-space: nowrap;
   cursor: pointer;
   outline: none;
@@ -847,8 +848,8 @@
 }
 .radio-group > .lbl {
   font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--primary);
+  font-weight: var(--fw-medium);
+  color: var(--on-surface-variant);
 }
 .radio-options {
   display: flex;
@@ -879,7 +880,7 @@
   min-width: 0;
 }
 .radio-desc {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .radio-btn {
@@ -910,7 +911,7 @@
   margin-top: 1px;
 }
 .radio-group.cards .radio-label {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .radio-group.cards .radio-btn[data-selected] .radio-desc {
   color: inherit;
@@ -930,11 +931,12 @@
   gap: 8px;
 }
 .slider-head .lbl {
-  font-size: 12px;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
   color: var(--on-surface-variant);
 }
 .slider-value {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 .slider {
@@ -1010,7 +1012,7 @@
   align-items: center;
   gap: 6px;
   color: var(--on-surface-variant);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   white-space: nowrap;
   cursor: pointer;
   outline: none;
@@ -1038,7 +1040,7 @@
   border-radius: 8px;
   background: var(--surface-high);
   color: var(--on-surface-variant);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 /* 下划线页签：面板里，下面一条分隔线 */
@@ -1096,8 +1098,8 @@
   border-radius: var(--radius-tag);
   background: var(--surface-high);
   color: var(--on-surface-variant);
-  font-size: 11.5px;
-  font-weight: 500;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
   white-space: nowrap;
 }
 .tag .ic {
@@ -1131,8 +1133,9 @@
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
 }
 .progress-track {
   position: relative;
@@ -1214,7 +1217,7 @@
   border-radius: var(--radius-tag);
   background: var(--inverse-surface);
   color: var(--inverse-on-surface);
-  font: 12px / 1.4 var(--font);
+  font: var(--fs-sm) / var(--lh-normal) var(--font);
   pointer-events: none;
 }
 .tooltip[data-entering] {

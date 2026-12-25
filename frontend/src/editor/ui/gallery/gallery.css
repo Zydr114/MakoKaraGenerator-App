@@ -41,12 +41,12 @@
 .g-panel h3 {
   margin: 0;
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .g-panel h4 {
   margin: 4px 0 0;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--on-surface-variant);
 }
 .g-row {
@@ -77,8 +77,9 @@
 .g-time {
   width: 58px;
   flex: none;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 20px;
+  font-variant-numeric: tabular-nums;
 }
 .g-text {
   display: flex;
@@ -86,5 +87,5 @@
   min-width: 0;
 }
 .g-text .muted {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }

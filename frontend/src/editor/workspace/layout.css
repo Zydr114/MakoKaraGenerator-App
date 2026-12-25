@@ -207,7 +207,7 @@ html[data-resizing='row'] * {
   color: var(--on-surface-variant);
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   cursor: pointer;
   outline: none;
 }
@@ -264,7 +264,7 @@ html[data-resizing='row'] * {
   justify-content: space-between;
   gap: 16px;
   padding: 0 14px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

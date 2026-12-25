@@ -33,10 +33,15 @@
   --wipe-on: var(--tertiary);
   --wipe-off: var(--on-surface);
 
-  /* 状态层：悬停时叠 8% 的当前文字色 */
+  /* 状态层、焦点环与动效时长令牌 */
   --hover: linear-gradient(color-mix(in srgb, currentColor 8%, transparent) 0 0);
   --press: linear-gradient(color-mix(in srgb, currentColor 12%, transparent) 0 0);
-  --focus-ring: 0 0 0 2px var(--panel), 0 0 0 4px var(--primary);
+  --focus-ring: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent);
+  --focus-ring-inset: inset 0 0 0 2px var(--accent);
+  --disabled-opacity: 0.38;
+  --dur-fast: 80ms;
+  --dur-base: 120ms;
+  --dur-slow: 180ms;
 
   --scrim: rgba(0, 0, 0, 0.32);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 4px 16px rgba(0, 0, 0, 0.1);
@@ -56,6 +61,8 @@
   --accent: var(--tertiary);
   --on-accent: var(--on-tertiary);
   --field: var(--stage-high);
+  --focus-ring: 0 0 0 2px var(--stage), 0 0 0 4px var(--accent);
+  --focus-ring-inset: inset 0 0 0 2px var(--accent);
   background: var(--stage);
   color: var(--stage-ink);
 }

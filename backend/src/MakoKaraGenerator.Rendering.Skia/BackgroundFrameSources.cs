@@ -305,21 +305,25 @@ public sealed class VideoBackgroundFrameSource : IBackgroundFrameSource, IDispos
     {
         int width = Math.Min(frame.Width, bitmap.Width);
         int height = Math.Min(frame.Height, bitmap.Height);
-        if (width <= 0 || height <= 0) return;
+        if (width <= 0 || height <= 0 || frame.Stride <= 0) return;
 
         int rowBytes = checked(width * 4);
         int targetStride = bitmap.RowBytes;
-        int copyBytes = Math.Min(rowBytes, targetStride);
+        if (targetStride <= 0) return;
+        int copyBytes = Math.Min(rowBytes, Math.Min(frame.Stride, targetStride));
+        if (copyBytes <= 0) return;
+
         byte* dst = (byte*)bitmap.GetPixels(out IntPtr dstLength);
         if (dst == null) return;
         long dstLimit = dstLength.ToInt64();
+        long srcLimit = frame.Pixels.Length;
 
         fixed (byte* src = frame.Pixels)
         {
             if (frame.Stride == targetStride && copyBytes == targetStride)
             {
                 long totalBytes = checked((long)height * copyBytes);
-                if (totalBytes <= frame.Pixels.Length && totalBytes <= dstLimit)
+                if (totalBytes <= srcLimit && totalBytes <= dstLimit)
                 {
                     Buffer.MemoryCopy(src, dst, dstLimit, totalBytes);
                     GC.KeepAlive(bitmap);
@@ -331,6 +335,12 @@ public sealed class VideoBackgroundFrameSource : IBackgroundFrameSource, IDispos
             {
                 long srcOffset = (long)y * frame.Stride;
                 long dstOffset = (long)y * targetStride;
+                if (srcOffset < 0 || dstOffset < 0
+                    || copyBytes > srcLimit - srcOffset
+                    || copyBytes > dstLimit - dstOffset)
+                {
+                    break;
+                }
                 Buffer.MemoryCopy(src + srcOffset, dst + dstOffset, dstLimit - dstOffset, copyBytes);
             }
         }

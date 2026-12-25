@@ -424,6 +424,16 @@ public sealed class ZeroCopyAndTransparentExitRegressionTests : IDisposable
         Assert.Null(failedChannel);
         Assert.False(File.Exists(failedInitPath));
 
+        // 1b. 若目标路径在初始化之前就已存在，初始化失败后绝不能误删已有文件。
+        string existingPath = Path.Combine(_directory.Path, "existing-before-init.mp4");
+        byte[] sentinelBytes = [0xDE, 0xAD, 0xBE, 0xEF];
+        await File.WriteAllBytesAsync(existingPath, sentinelBytes);
+        IGpuZeroCopyExportChannel? failedExistingChannel = await session.TryOpenGpuZeroCopyExportAsync(
+            new GpuZeroCopyExportConfig(existingPath, 320, 180, 30, 1, 20, "/dev/dri/renderD999", null));
+        Assert.Null(failedExistingChannel);
+        Assert.True(File.Exists(existingPath), "初始化失败绝不能删除会话之前已存在的文件。");
+        Assert.Equal(sentinelBytes, await File.ReadAllBytesAsync(existingPath));
+
         // 2. Finish 失败（极小字节上限）：抛异常且 DisposeAsync 后删除失败的临时输出文件。
         string failedFinishPath = Path.Combine(_directory.Path, "failed-finish.mp4");
         await using (IGpuZeroCopyExportChannel? channel = await session.TryOpenGpuZeroCopyExportAsync(

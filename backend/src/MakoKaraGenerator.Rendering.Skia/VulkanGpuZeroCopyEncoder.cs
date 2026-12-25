@@ -16,6 +16,7 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
     private readonly GRBackendRenderTarget?[] _backendTargets;
     private readonly SKSurface?[] _packedNv12Surfaces;
     private readonly string _outputPath;
+    private readonly bool _ownsOutputPath;
     private readonly long? _maximumOutputBytes;
     private readonly object _lifecycleGate = new();
     private readonly object _cancelGate = new();
@@ -31,6 +32,7 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
     private VulkanGpuZeroCopyEncoder(
         VulkanSkiaRenderDevice[] devices,
         string outputPath,
+        bool ownsOutputPath,
         long? maximumOutputBytes,
         IntPtr session,
         GRBackendRenderTarget?[] backendTargets,
@@ -39,6 +41,7 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
     {
         _devices = devices;
         _outputPath = outputPath;
+        _ownsOutputPath = ownsOutputPath;
         _maximumOutputBytes = maximumOutputBytes;
         _session = session;
         _cancelSession = session;
@@ -99,6 +102,7 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
             targets[i] = GpuExportNative.TargetInfo.Create();
         }
 
+        bool existedBefore = File.Exists(config.OutputPath);
         IntPtr vaapiPtr = string.IsNullOrWhiteSpace(config.VaapiDevicePath)
             ? IntPtr.Zero
             : Marshal.StringToCoTaskMemUTF8(config.VaapiDevicePath);
@@ -126,7 +130,7 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
             if (status != GpuExportNative.Status.Ok || session == IntPtr.Zero)
             {
                 if (session != IntPtr.Zero) GpuExportNative.Destroy(session);
-                TryDeleteFileQuietly(config.OutputPath);
+                if (!existedBefore) TryDeleteFileQuietly(config.OutputPath);
                 return null;
             }
 
@@ -172,6 +176,7 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
             var result = new VulkanGpuZeroCopyEncoder(
                 deviceArray,
                 config.OutputPath,
+                ownsOutputPath: !existedBefore,
                 config.MaximumOutputBytes,
                 session,
                 backendTargets,
@@ -191,7 +196,7 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
                 }
             }
             if (session != IntPtr.Zero) GpuExportNative.Destroy(session);
-            TryDeleteFileQuietly(config.OutputPath);
+            if (!existedBefore) TryDeleteFileQuietly(config.OutputPath);
             return null;
         }
         finally
@@ -340,7 +345,7 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
                     _backendTargets[i] = null;
                 }
             }
-            if (!_finishSucceeded)
+            if (!_finishSucceeded && _ownsOutputPath)
                 TryDeleteFileQuietly(_outputPath);
         }
     }

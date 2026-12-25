@@ -105,8 +105,43 @@ internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device,
         var items = dots.Dots;
         if (items.IsEmpty) return;
         paint.Style = SKPaintStyle.Fill;
+
+        // 抗锯齿开启时（Standard / Final）：必须逐圆点调用 DrawCircle，
+        // 既保留重叠圆点边缘的多次 SrcOver 覆盖率累积，又避免多圆 SKPath 在 Vulkan Ganesh 上退离解析圆形光栅器。
+        if (paint.IsAntialias)
+        {
+            for (int i = 0; i < items.Length; i++)
+            {
+                if ((i & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
+                var dot = items[i];
+                paint.Color = OverlayColor(dot.Color);
+                canvas.DrawCircle((float)dot.Position.X, (float)dot.Position.Y, (float)dot.Radius, paint);
+            }
+            return;
+        }
+
+        // Draft 无抗锯齿模式：每个像素覆盖率严格为 0 或 1，同色不透明圆点可安全合并为单个 SKPath。
         SKPath? opaqueBatch = null;
         SKColor batchColor = default;
+        int batchCount = 0;
+        float firstX = 0f, firstY = 0f, firstR = 0f;
+
+        void FlushBatch()
+        {
+            if (batchCount == 0) return;
+            paint.Color = batchColor;
+            if (batchCount == 1)
+            {
+                canvas.DrawCircle(firstX, firstY, firstR, paint);
+            }
+            else
+            {
+                canvas.DrawPath(opaqueBatch!, paint);
+                opaqueBatch!.Rewind();
+            }
+            batchCount = 0;
+        }
+
         try
         {
             for (int i = 0; i < items.Length; i++)
@@ -115,35 +150,36 @@ internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device,
                 var dot = items[i];
                 SKColor color = OverlayColor(dot.Color);
                 float x = (float)dot.Position.X, y = (float)dot.Position.Y, r = (float)dot.Radius;
-                if (color.Alpha == 255)
+                if (color.Alpha != 255)
                 {
-                    if (opaqueBatch is { IsEmpty: false } && color != batchColor)
-                    {
-                        paint.Color = batchColor;
-                        canvas.DrawPath(opaqueBatch, paint);
-                        opaqueBatch.Rewind();
-                    }
-                    opaqueBatch ??= new SKPath();
+                    FlushBatch();
+                    paint.Color = color;
+                    canvas.DrawCircle(x, y, r, paint);
+                    continue;
+                }
+                if (batchCount > 0 && color != batchColor)
+                    FlushBatch();
+
+                if (batchCount == 0)
+                {
                     batchColor = color;
-                    opaqueBatch.AddCircle(x, y, r);
+                    firstX = x;
+                    firstY = y;
+                    firstR = r;
+                    batchCount = 1;
                 }
                 else
                 {
-                    if (opaqueBatch is { IsEmpty: false })
+                    if (batchCount == 1)
                     {
-                        paint.Color = batchColor;
-                        canvas.DrawPath(opaqueBatch, paint);
-                        opaqueBatch.Rewind();
+                        opaqueBatch ??= new SKPath();
+                        opaqueBatch.AddCircle(firstX, firstY, firstR);
                     }
-                    paint.Color = color;
-                    canvas.DrawCircle(x, y, r, paint);
+                    opaqueBatch!.AddCircle(x, y, r);
+                    batchCount++;
                 }
             }
-            if (opaqueBatch is { IsEmpty: false })
-            {
-                paint.Color = batchColor;
-                canvas.DrawPath(opaqueBatch, paint);
-            }
+            FlushBatch();
         }
         finally { opaqueBatch?.Dispose(); }
     }
@@ -154,6 +190,21 @@ internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device,
         if (items.IsEmpty) return;
         paint.Style = SKPaintStyle.Stroke;
         paint.StrokeCap = SKStrokeCap.Butt;
+
+        // 抗锯齿开启时逐段调用 DrawLine，确保 CPU 与 Vulkan 双后端的端点抗锯齿覆盖率与单段参考逐像素 0 误差。
+        if (paint.IsAntialias)
+        {
+            for (int i = 0; i < items.Length; i++)
+            {
+                if ((i & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
+                var seg = items[i];
+                paint.Color = OverlayColor(seg.Color);
+                paint.StrokeWidth = (float)seg.Width;
+                canvas.DrawLine((float)seg.Start.X, (float)seg.Start.Y, (float)seg.End.X, (float)seg.End.Y, paint);
+            }
+            return;
+        }
+
         List<SKPoint>? batchPoints = null;
         SKColor batchColor = default;
         float batchWidth = 0f;

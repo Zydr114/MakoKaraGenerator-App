@@ -6,8 +6,8 @@
   height: 46px;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 0 6px 0 16px;
+  gap: var(--space-0-5);
+  padding: 0 var(--space-1-5) 0 var(--space-4);
 }
 .pane-head h3 {
   margin: 0;
@@ -15,24 +15,24 @@
   font-weight: 600;
 }
 .pane-head .faint {
-  margin-left: 8px;
+  margin-left: var(--space-2);
   font-size: var(--fs-sm);
 }
 .pane-note {
   flex: none;
-  margin: 0 16px 6px;
+  margin: 0 var(--space-4) var(--space-1-5);
 }
 .pane-progress {
   flex: none;
-  margin: 8px 16px;
+  margin: var(--space-2) var(--space-4);
 }
 .read-error {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 12px 6px;
-  padding: 4px 4px 4px 12px;
+  gap: var(--space-2);
+  margin: 0 var(--space-3) var(--space-1-5);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
   border-radius: var(--radius-field);
   background: var(--error-container);
   color: var(--on-error-container);
@@ -54,8 +54,8 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  margin: 0 8px 8px;
-  border-radius: 12px;
+  margin: 0 var(--space-2) var(--space-2);
+  border-radius: var(--radius-row);
   background: var(--surface-low);
 }
 .sect > header {
@@ -63,12 +63,12 @@
   height: 44px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px 0 12px;
+  gap: var(--space-1-5);
+  padding: 0 var(--space-2) 0 var(--space-3);
 }
 .sect > header h4 {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--primary);
 }
@@ -79,33 +79,33 @@
   height: 46px;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 8px;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
 }
 .canvas-hint {
   min-width: 0;
-  margin-left: 8px;
+  margin-left: var(--space-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--stage-ink3);
 }
 
 /* ———— 幕后区里的成片预览：标题、画面、说明都用幕后区的颜色 ———— */
 .stage-canvas .preview-panel {
-  padding: 0 24px 12px;
+  padding: 0 var(--space-6) var(--space-3);
 }
 .stage-canvas .preview-title {
-  margin: 0 0 6px;
-  font-size: 12px;
+  margin: 0 0 var(--space-1-5);
+  font-size: var(--fs-sm);
   color: var(--stage-ink2);
 }
 .stage-canvas .preview-title .pane-title-text {
   font: inherit;
 }
 .stage-canvas .preview-frame {
-  border-radius: 6px;
+  border-radius: var(--radius-tag);
   background: var(--stage-high);
 }
 .stage-canvas .preview-overlay {
@@ -113,8 +113,8 @@
 }
 .stage-canvas .preview-panel > .hint,
 .stage-canvas .preview-error {
-  margin: 6px 0 0;
-  font-size: 12px;
+  margin: var(--space-1-5) 0 0;
+  font-size: var(--fs-sm);
   color: var(--stage-ink3);
 }
 .stage-canvas .preview-error {
@@ -123,23 +123,23 @@
 
 /* ———— 检查器 ———— */
 .insp {
-  padding-bottom: 12px;
+  padding-bottom: var(--space-3);
 }
 .insp-empty {
   margin: 0;
-  padding: 16px;
+  padding: var(--space-4);
 }
 .ihead {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 12px 16px 10px;
+  gap: var(--space-0-5);
+  padding: var(--space-3) var(--space-4) var(--space-2-5);
 }
 .crumbs {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .crumbs > span {
@@ -154,8 +154,8 @@
   margin: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 18px;
+  gap: var(--space-2);
+  font-size: var(--fs-title);
   font-weight: 600;
 }
 .ihead-name {
@@ -168,8 +168,8 @@
 .grp {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px 16px 12px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-3);
 }
 .grp + .grp {
   border-top: 1px solid var(--line);
@@ -179,8 +179,8 @@
   min-height: 26px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
+  gap: var(--space-1-5);
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--primary);
 }
@@ -189,7 +189,7 @@
   min-width: 0;
 }
 .grp-hint {
-  margin-left: 8px;
+  margin-left: var(--space-2);
   font-weight: 400;
   color: var(--on-surface-variant);
 }
@@ -203,10 +203,10 @@
   font-weight: 400;
 }
 .grp > h4 .btn.text {
-  margin-right: -8px;
+  margin-right: calc(var(--space-2) * -1);
 }
 .grp .g2 {
-  gap: 6px 8px;
+  gap: var(--space-1-5) var(--space-2);
 }
 .span2 {
   grid-column: 1 / -1;
@@ -216,16 +216,16 @@
   align-items: center;
   justify-content: space-between;
   min-height: 28px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--on-surface-variant);
 }
 .sub .btn.text {
-  margin-right: -8px;
+  margin-right: calc(var(--space-2) * -1);
 }
 .note {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   color: var(--on-surface-variant);
 }
@@ -233,10 +233,10 @@
   color: var(--error);
 }
 ul.note {
-  padding-left: 18px;
+  padding-left: var(--space-4);
 }
 .info-list {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .info-list dd {
   overflow-wrap: anywhere;
@@ -245,20 +245,20 @@ ul.note {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
+  gap: var(--space-1) var(--space-1-5);
 }
 .row-actions > .btn.text:first-child {
-  margin-left: -8px;
+  margin-left: calc(var(--space-2) * -1);
 }
 .insp-foot {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 16px 0;
+  gap: var(--space-1-5);
+  padding: var(--space-3) var(--space-4) 0;
   border-top: 1px solid var(--line);
 }
 .insp-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1-5);
 }

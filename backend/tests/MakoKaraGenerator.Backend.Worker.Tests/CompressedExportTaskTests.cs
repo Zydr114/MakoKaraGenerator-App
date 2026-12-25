@@ -118,6 +118,46 @@ public sealed class CompressedExportTaskTests
         Assert.Equal(1, factory.Created); Assert.Equal(30, factory.Frames); Assert.True(File.Exists(candidate));
     }
 
+    [Fact]
+    public async Task 前奏静音加后段高码率裸ADTS_AAC必须报告精确解码时长而非ffprobe虚高估算()
+    {
+        using TemporaryDirectory directory = new();
+        string source = directory.FilePath("silent-intro-vbr.aac");
+        var start = new ProcessStartInfo(TestMediaToolPaths.Ffmpeg)
+        { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };
+        // 前 2 秒纯静音（低码率）+ 后 4 秒白噪声（高码率），总长约 6 秒；裸 ADTS AAC 的 ffprobe 估算时长会严重虚高。
+        foreach (string arg in new[]
+        {
+            "-v", "error",
+            "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo:d=2",
+            "-f", "lavfi", "-i", "anoisesrc=r=48000:c=white:d=4",
+            "-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1[a]",
+            "-map", "[a]", "-c:a", "aac", "-b:a", "192k", source,
+        })
+            start.ArgumentList.Add(arg);
+        using (Process process = Process.Start(start)!)
+        {
+            Task<string> stderr = process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            Assert.True(process.ExitCode == 0, await stderr);
+        }
+
+        var probed = await new FfmpegMediaProbe(TestMediaToolPaths.Ffprobe).ProbeAsync(source, "aac");
+        Assert.NotNull(probed);
+        long exactSamples = await new FfmpegPcmReader(TestMediaToolPaths.Ffmpeg).ReadMonoSamplesAtRateAsync(source, probed.SampleRate, _ => ValueTask.CompletedTask);
+        long exactDurationUs = exactSamples * 1_000_000 / probed.SampleRate;
+        Assert.True(probed.DurationUs > exactDurationUs + 2_000_000,
+            $"预期测试夹具触发 ffprobe ADTS 时长高估，但 probed={probed.DurationUs}us, exact={exactDurationUs}us。");
+
+        var grant = await GrantAsync(source, "aac");
+        string candidate = directory.FilePath("out.mp4");
+        var factory = new CountingFactory();
+        WorkerMessage result = await StaticExportTask.ExecuteAsync(Request(grant, candidate, "opaqueMp4", duration: 200_000), true,
+            _ => Task.CompletedTask, factory, CancellationToken.None);
+        var report = WorkerExportContract.DecodeReport(result.Payload, new("opaqueMp4", true, 8, 4, 30, 1, 6, 200_000, grant.AudioProfile));
+        Assert.Equal(exactDurationUs.ToString(CultureInfo.InvariantCulture), report.AudioDurationUs);
+    }
+
     [Theory]
     [InlineData("aac", "mp3", 48000, 1)]
     [InlineData("mp3", "mp3", 192001, 1)]

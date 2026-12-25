@@ -407,6 +407,11 @@ internal static class StaticExportTask
     private static string AudioFormat(WorkerExportAudioGrant audio) => BackendAudioInputProfiles.GetInputFormat(AudioProfile(audio));
     internal static bool IsProbeAudioDurationAnomalous(long durationUs, long fileSizeBytes, string format, long? maxDurationUs)
     {
+        // 裸 ADTS AAC 没有文件级总时长头，MP3 在缺失 Xing/VBRI 头时也仅凭开头帧码率外推；
+        // 歌曲前奏静音或 VBR 波动会导致 ffprobe 时长严重失真，此类格式必须走精确解码采样计数。
+        if (string.Equals(format, "aac", StringComparison.Ordinal)
+            || string.Equals(format, "mp3", StringComparison.Ordinal))
+            return true;
         if (durationUs <= 0 || fileSizeBytes <= 0)
             return true;
         // 超过时长上限时回退到真实解码采样计数，避免虚高容器头误报超预算。

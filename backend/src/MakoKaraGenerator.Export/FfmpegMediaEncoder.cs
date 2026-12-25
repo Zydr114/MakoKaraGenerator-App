@@ -508,6 +508,7 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
                 }
             }
 
+            InvalidateHardwareEncoderCacheIfApplicable();
             throw new IOException($"编码进程已经结束，无法再写入帧：{Tail()}");
         }
     }
@@ -572,6 +573,7 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
 
         if (result!.ExitCode != 0)
         {
+            InvalidateHardwareEncoderCacheIfApplicable();
             throw new IOException(string.Create(
                 CultureInfo.InvariantCulture,
                 $"编码失败（退出码 {result.ExitCode}）：{Tail()}"));
@@ -643,6 +645,15 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
         _sizeLimitSource.Dispose();
         _lifetime.Dispose();
         if (!_completed) await DeleteTemporaryOutputQuietlyAsync().ConfigureAwait(false);
+    }
+
+    private void InvalidateHardwareEncoderCacheIfApplicable()
+    {
+        if (!_request.Format.SupportsAlpha()
+            && _request.VideoEncoder is not ExportVideoEncoder.Software and not ExportVideoEncoder.Auto)
+        {
+            HardwareEncoderProbe.InvalidateCache(_executablePath);
+        }
     }
 
     private async Task MonitorOutputSizeAsync(long maximumOutputBytes, CancellationToken monitorToken)

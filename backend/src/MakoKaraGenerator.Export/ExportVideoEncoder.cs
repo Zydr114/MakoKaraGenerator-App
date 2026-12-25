@@ -30,10 +30,12 @@ public static class HardwareEncoderProbe
 {
     private static readonly byte[] ProbeFrame = new byte[256 * 256 * 4];
     internal static readonly TimeSpan DefaultProbeTimeout = TimeSpan.FromSeconds(8);
-    private static readonly ConcurrentDictionary<string, IReadOnlyList<ExportVideoEncoder>> Cache =
+    private sealed record MemoryProbeCacheEntry(string? DiskCacheKey, long CreatedUnixSeconds, IReadOnlyList<ExportVideoEncoder> Encoders);
+    private static readonly ConcurrentDictionary<string, MemoryProbeCacheEntry> Cache =
         new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private const long HardwareSuccessCacheTtlSeconds = 86_400;
     private const long SoftwareOnlyCacheTtlSeconds = 300;
+    internal static Func<long> UtcUnixSecondsProvider { get; set; } = static () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
     /// <summary>清除指定 FFmpeg 路径的内存与磁盘硬件编码能力缓存（如实际打开硬件编码失败后触发重新探测）。</summary>
     public static void InvalidateCache(string ffmpegPath)
@@ -70,12 +72,24 @@ public static class HardwareEncoderProbe
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ffmpegPath);
         ct.ThrowIfCancellationRequested();
-        if (Cache.TryGetValue(ffmpegPath, out var cached)) return cached;
 
+        long now = UtcUnixSecondsProvider();
         bool allowDiskCache = encodersOutput is null;
         string? diskCacheKey = allowDiskCache ? TryBuildDiskCacheKey(ffmpegPath, candidates) : null;
-        if (diskCacheKey is not null && TryReadDiskCache(diskCacheKey) is { } diskCached)
-            return Cache.GetOrAdd(ffmpegPath, diskCached);
+        if (Cache.TryGetValue(ffmpegPath, out var cached))
+        {
+            bool keyMatches = !allowDiskCache || string.Equals(cached.DiskCacheKey, diskCacheKey, StringComparison.Ordinal);
+            if (keyMatches && IsCacheEntryFresh(cached.CreatedUnixSeconds, cached.Encoders, now))
+                return cached.Encoders;
+            Cache.TryRemove(new KeyValuePair<string, MemoryProbeCacheEntry>(ffmpegPath, cached));
+        }
+
+        if (diskCacheKey is not null && TryReadDiskCache(diskCacheKey, now) is { } diskCached)
+        {
+            var entry = new MemoryProbeCacheEntry(diskCacheKey, diskCached.CreatedUnixSeconds, diskCached.Encoders);
+            Cache[ffmpegPath] = entry;
+            return entry.Encoders;
+        }
 
         if (encodersOutput is null)
         {
@@ -106,8 +120,18 @@ public static class HardwareEncoderProbe
         ct.ThrowIfCancellationRequested();
         var available = working.AsReadOnly();
         if (results.Any(result => result.TimedOut)) return available;
-        if (diskCacheKey is not null) TryWriteDiskCache(diskCacheKey, available);
-        return Cache.GetOrAdd(ffmpegPath, available);
+        long createdAt = UtcUnixSecondsProvider();
+        if (diskCacheKey is not null) TryWriteDiskCache(diskCacheKey, available, createdAt);
+        Cache[ffmpegPath] = new MemoryProbeCacheEntry(diskCacheKey, createdAt, available);
+        return available;
+    }
+
+    private static bool IsCacheEntryFresh(long createdUnixSeconds, IReadOnlyList<ExportVideoEncoder> encoders, long nowUnixSeconds)
+    {
+        long ageSeconds = nowUnixSeconds - createdUnixSeconds;
+        bool hasHardware = encoders.Any(static e => e != ExportVideoEncoder.Software);
+        long ttl = hasHardware ? HardwareSuccessCacheTtlSeconds : SoftwareOnlyCacheTtlSeconds;
+        return ageSeconds >= 0 && ageSeconds <= ttl;
     }
 
     private sealed record DiskProbeCacheEntry(string Key, long CreatedUnixSeconds, string[] Encoders);
@@ -148,7 +172,7 @@ public static class HardwareEncoderProbe
     private static string DiskCachePath(string key)
         => Path.Combine(Path.GetTempPath(), $"makokara-hw-encoder-probe-v1-{key[..16]}.json");
 
-    private static System.Collections.ObjectModel.ReadOnlyCollection<ExportVideoEncoder>? TryReadDiskCache(string key)
+    private static (System.Collections.ObjectModel.ReadOnlyCollection<ExportVideoEncoder> Encoders, long CreatedUnixSeconds)? TryReadDiskCache(string key, long nowUnixSeconds)
     {
         try
         {
@@ -156,28 +180,26 @@ public static class HardwareEncoderProbe
             if (!File.Exists(path)) return null;
             var entry = JsonSerializer.Deserialize<DiskProbeCacheEntry>(File.ReadAllText(path));
             if (entry is null || !string.Equals(entry.Key, key, StringComparison.Ordinal)) return null;
-            long ageSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - entry.CreatedUnixSeconds;
             List<ExportVideoEncoder> list = new(entry.Encoders.Length);
             foreach (string name in entry.Encoders)
             {
                 if (!Enum.TryParse<ExportVideoEncoder>(name, out var parsed)) return null;
                 list.Add(parsed);
             }
-            bool hasHardware = list.Any(static e => e != ExportVideoEncoder.Software);
-            long ttl = hasHardware ? HardwareSuccessCacheTtlSeconds : SoftwareOnlyCacheTtlSeconds;
-            if (ageSeconds < 0 || ageSeconds > ttl) return null;
-            return list.AsReadOnly();
+            var encoders = list.AsReadOnly();
+            if (!IsCacheEntryFresh(entry.CreatedUnixSeconds, encoders, nowUnixSeconds)) return null;
+            return (encoders, entry.CreatedUnixSeconds);
         }
         catch { return null; }
     }
 
-    private static void TryWriteDiskCache(string key, IReadOnlyList<ExportVideoEncoder> encoders)
+    private static void TryWriteDiskCache(string key, IReadOnlyList<ExportVideoEncoder> encoders, long createdUnixSeconds)
     {
         try
         {
             string path = DiskCachePath(key);
             string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
-            var entry = new DiskProbeCacheEntry(key, DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            var entry = new DiskProbeCacheEntry(key, createdUnixSeconds,
                 encoders.Select(static e => e.ToString()).ToArray());
             File.WriteAllText(temp, JsonSerializer.Serialize(entry));
             File.Move(temp, path, overwrite: true);

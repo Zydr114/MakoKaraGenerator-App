@@ -38,8 +38,10 @@ public sealed class MultitrackExportIntegrationTests
         var input = new BackendExportExecutionInput(format, true, target, new(audio, new FileInfo(audio).Length, hash), AudioMatrix: matrix);
         var report = await service.ExecuteAsync(counted, snapshot, input, null, null, CancellationToken.None);
         Assert.Equal(1, counted.Calls);
-        Assert.True(report.StrictlyVerified);
-        Assert.Equal(30, report.DecodedFrames);
+        Assert.True(report.IsVerified);
+        Assert.False(report.StrictlyVerified);
+        Assert.Null(report.DecodedFrames);
+        Assert.Equal(30, report.VerifiedPackets);
         Assert.Single(report.AudioMatrix!.Tracks);
         Assert.Equal(1, report.AudioMatrix.Plan.AudioEncodeCount);
         var expectation = new WorkerExportReportExpectation(format, true, 64, 64, 30, 1, 30, 1_000_000, AudioMatrix: matrix);

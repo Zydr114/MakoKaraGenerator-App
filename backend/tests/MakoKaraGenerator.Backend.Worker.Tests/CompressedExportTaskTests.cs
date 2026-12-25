@@ -40,10 +40,10 @@ public sealed class CompressedExportTaskTests
         long samples = await new FfmpegPcmReader(TestMediaToolPaths.Ffmpeg).ReadMonoSamplesAtRateAsync(source, rate, _ => ValueTask.CompletedTask);
         var report = WorkerExportContract.DecodeReport(result.Payload, new(output, true, 8, 4, 30, 1, 6, 200_000, grant.AudioProfile));
         Assert.Equal((samples * 1_000_000 / rate).ToString(CultureInfo.InvariantCulture), report.AudioDurationUs);
-        Assert.True(report.StrictlyVerified); Assert.Equal(output == "opaqueMp4" ? "aac" : "pcm_s16le", report.AudioCodec);
+        Assert.True(report.IsVerified); Assert.False(report.StrictlyVerified); Assert.Equal(output == "opaqueMp4" ? "aac" : "pcm_s16le", report.AudioCodec);
         Assert.Contains(report.Warnings, value => value.Contains(report.AudioCodec!, StringComparison.Ordinal));
         if (output == "transparentProRes4444") Assert.DoesNotContain(report.Warnings, value => value.Contains("aac", StringComparison.Ordinal));
-        Assert.Equal(6, report.DecodedFrames); Assert.Equal(6, factory.Frames); Assert.Equal(1, factory.Created); Assert.Equal(1, factory.Disposed);
+        Assert.Null(report.DecodedFrames); Assert.Equal(6, report.VerifiedPackets); Assert.Equal(6, factory.Frames); Assert.Equal(1, factory.Created); Assert.Equal(1, factory.Disposed);
         Assert.Equal(grant.Path, factory.Snapshot!.AudioPath); Assert.Equal(request.SourceSha256, result.SourceSha256);
         Assert.Equal("prepared", progress.Last(message => message.Kind == WorkerExportContract.ProgressKind).ExportProgress!.Stage);
     }
@@ -65,7 +65,7 @@ public sealed class CompressedExportTaskTests
         WorkerMessage result = await StaticExportTask.ExecuteAsync(Request(grant, candidate, output, 1_000_000), true,
             _ => Task.CompletedTask, factory, CancellationToken.None);
         var report = WorkerExportContract.DecodeReport(result.Payload, new(output, true, 8, 4, 30, 1, 30, 1_000_000, grant.AudioProfile));
-        Assert.True(report.StrictlyVerified); Assert.Equal(30, report.DecodedFrames); Assert.Equal(30, factory.Frames);
+        Assert.True(report.IsVerified); Assert.False(report.StrictlyVerified); Assert.Null(report.DecodedFrames); Assert.Equal(30, report.VerifiedPackets); Assert.Equal(30, factory.Frames);
         long decodedSourceSamples = await new FfmpegPcmReader(TestMediaToolPaths.Ffmpeg).ReadMonoSamplesAtRateAsync(source, 48000, _ => ValueTask.CompletedTask);
         long expectedDurationUs = decodedSourceSamples * 1_000_000 / 48000;
         long reportedDurationUs = long.Parse(report.AudioDurationUs!, CultureInfo.InvariantCulture);

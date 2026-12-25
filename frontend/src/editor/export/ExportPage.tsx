@@ -231,6 +231,11 @@ function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasA
           onChange={(v) => store.setVideoEncoder(v)}
         />
       )}
+      <Switch
+        label="完整解码验证（较慢）"
+        checked={Boolean(exportState.fullDecodeVerification)}
+        onChange={(v) => store.setFullDecodeVerification(v)}
+      />
     </Group>
   );
 }

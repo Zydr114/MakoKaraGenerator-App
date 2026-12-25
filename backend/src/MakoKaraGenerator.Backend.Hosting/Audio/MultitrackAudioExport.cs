@@ -248,7 +248,7 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
         var tracks = streams.Where(stream => stream.GetProperty("codec_type").GetString() == "audio").ToArray();
         if (tracks.Length != trackCount || picture.GetProperty("codec_name").GetString() != video.VideoCodec
             || picture.GetProperty("width").GetInt32() != video.Width || picture.GetProperty("height").GetInt32() != video.Height
-            || picture.GetProperty("nb_read_packets").GetString() != video.DecodedFrames.ToString(CultureInfo.InvariantCulture))
+            || picture.GetProperty("nb_read_packets").GetString() != (video.DecodedFrames ?? video.VerifiedPackets ?? video.ExpectedFrames).ToString(CultureInfo.InvariantCulture))
             throw new IOException("封装后视频帧计划或音轨数量不匹配。");
         decimal duration = 0;
         for (int index = 0; index < tracks.Length; index++)

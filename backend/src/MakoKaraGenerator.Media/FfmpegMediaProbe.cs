@@ -247,7 +247,11 @@ public sealed class FfmpegMediaProbe : IMediaProbe
                     // 像素格式是透明输出（EXPORT-07）的验收依据：报告要说"产物确实是 yuva…"，
                     // 而不是"文件名叫 .mov"。
                     PixelFormat = ReadString(stream, "pix_fmt"),
-                    DecodedFrameCount = ReadLong(stream, "nb_read_frames") ?? ReadLong(stream, "nb_read_packets") ?? ReadLong(stream, "nb_frames"),
+                    // 严格区分实际解码帧数（-count_frames）、容器封包数（-count_packets）与容器头声明帧数（nb_frames），
+                    // 避免将 packet 数误报为实际解码帧数。
+                    DecodedFrameCount = ReadLong(stream, "nb_read_frames"),
+                    PacketCount = ReadLong(stream, "nb_read_packets"),
+                    ContainerFrameCount = ReadLong(stream, "nb_frames"),
                     FrameRateNumerator = ReadRationalPart(stream, false),
                     FrameRateDenominator = ReadRationalPart(stream, true),
                 });

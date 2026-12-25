@@ -182,8 +182,8 @@ public sealed class G20G24WorkflowTransportTests : PreviewTransportTestBase
         using HttpResponseMessage result = await f.Http.GetAsync($"/api/v1/jobs/{job.JobId}/export-result");
         Assert.Equal(HttpStatusCode.OK, result.StatusCode);
         ExportReportDto report = (await result.Content.ReadFromJsonAsync<ExportReportDto>(Json))!;
-        Assert.True(report.StrictlyVerified); Assert.True(report.IsVerified); Assert.True(report.HasAlpha); Assert.False(report.AudioIncluded);
-        Assert.Equal(10, report.ExpectedFrames); Assert.Equal(10, report.FramesWritten); Assert.Equal(10, report.DecodedFrames);
+        Assert.False(report.StrictlyVerified); Assert.True(report.IsVerified); Assert.Equal(WorkerExportContract.FastVerificationMode, report.VerificationMode); Assert.True(report.HasAlpha); Assert.False(report.AudioIncluded);
+        Assert.Equal(10, report.ExpectedFrames); Assert.Equal(10, report.FramesWritten); Assert.Null(report.DecodedFrames); Assert.Equal(10, report.VerifiedPackets);
         Assert.Equal(0, report.DroppedFrames); Assert.Equal(0, report.FailedFrames); Assert.Equal(5, report.FrameRateNumerator); Assert.Equal(1, report.FrameRateDenominator);
         using HttpResponseMessage content = await f.Http.GetAsync($"/api/v1/jobs/{job.JobId}/export-content");
         Assert.Equal(HttpStatusCode.OK, content.StatusCode);

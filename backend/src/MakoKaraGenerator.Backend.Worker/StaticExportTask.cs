@@ -148,17 +148,22 @@ internal static class StaticExportTask
             if (actualLength <= 0 || actualLength > effectiveMaxMediaBytes) throw Fail("WorkerExportArtifactBudgetExceeded");
             await using FileStream stream = new(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
             string sha = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
-            var dto = new ExportReportDto(metadata.Format, metadata.IncludeAudio, plan.TotalFrames, checked((int)video.DecodedFrameCount!.Value),
+            string verificationMode = WorkerExportContract.NormalizeVerificationMode(metadata.VerificationMode);
+            bool fullDecode = verificationMode == WorkerExportContract.FullDecodeVerificationMode;
+            int? decodedFrames = fullDecode ? checked((int)video.DecodedFrameCount!.Value) : null;
+            int? verifiedPackets = fullDecode ? null : checked((int)(video.PacketCount ?? video.ContainerFrameCount)!.Value);
+            var dto = new ExportReportDto(metadata.Format, metadata.IncludeAudio, plan.TotalFrames, decodedFrames,
                 original.FramesWritten, original.DroppedFrames, original.FailedFrames, video.Width, video.Height,
                 snapshot.Composition.FrameRate.Numerator, snapshot.Composition.FrameRate.Denominator, Text(plan.VideoDurationUs),
                 Text(video.DurationUs > 0 ? video.DurationUs : produced.DurationUs), sourceAudioDuration is { } duration ? Text(duration) : null,
                 video.CodecName, produced.Audio?.CodecName, video.PixelFormat!, video.HasAlpha, actualLength, sha,
                 [.. original.Warnings.Take(WorkerExportContract.MaximumWarnings).Select(Sanitize)], runtimeDiagnostics.ToArray(), original.IsVerified,
-                produced.Audio is { } outputAudio ? Text(outputAudio.DurationUs) : null, true, metadata.Quality,
+                produced.Audio is { } outputAudio ? Text(outputAudio.DurationUs) : null, StrictlyVerified: fullDecode, metadata.Quality,
                 original.Quality?.ToString().ToLowerInvariant() ?? throw Fail("WorkerExportQualityMismatch"),
-                FallbackDiagnostics: fallback.ToArray(), FallbackFrameCount: fallback.FrameCount, FallbackDiagnosticsTruncated: fallback.Truncated);
+                FallbackDiagnostics: fallback.ToArray(), FallbackFrameCount: fallback.FrameCount, FallbackDiagnosticsTruncated: fallback.Truncated,
+                VerificationMode: verificationMode, VerifiedPackets: verifiedPackets);
             dto = FitReportBudget(dto);
-            byte[] payload = WorkerExportContract.EncodeReport(dto, Expectation(snapshot, metadata.Format, metadata.IncludeAudio, plan, metadata.Audio?.AudioProfile, metadata.Quality, metadata.ResourcePolicy));
+            byte[] payload = WorkerExportContract.EncodeReport(dto, Expectation(snapshot, metadata.Format, metadata.IncludeAudio, plan, metadata.Audio?.AudioProfile, metadata.Quality, metadata.ResourcePolicy, metadata.VerificationMode));
             CompleteChannels();
             await pump.ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
@@ -363,9 +368,10 @@ internal static class StaticExportTask
         return plan;
     }
     internal static WorkerExportReportExpectation Expectation(ProjectSnapshot snapshot, string format, bool audio, CompositionFramePlan plan,
-        string? audioProfile = null, string quality = "standard", WorkerExportResourcePolicy? policy = null)
+        string? audioProfile = null, string quality = "standard", WorkerExportResourcePolicy? policy = null, string? verificationMode = null)
         => new(format, audio, snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight,
-            snapshot.Composition.FrameRate.Numerator, snapshot.Composition.FrameRate.Denominator, plan.TotalFrames, plan.VideoDurationUs, audioProfile, quality, policy);
+            snapshot.Composition.FrameRate.Numerator, snapshot.Composition.FrameRate.Denominator, plan.TotalFrames, plan.VideoDurationUs, audioProfile, quality, policy,
+            VerificationMode: verificationMode);
     internal static Project ToProject(ProjectSnapshot value) => ProjectSnapshotSourceProject.Restore(value);
     internal static WorkerDiagnosticsSnapshotDto EncodeDiagnostics(RuntimeDiagnosticSnapshot snapshot)
     {
@@ -546,10 +552,14 @@ internal static class StaticExportTask
         }
         public async Task<MediaFileInfo?> ProbeFileAsync(string filePath, CancellationToken cancellationToken = default)
         {
-            var value = await inner.ProbeFilePacketsAsync(filePath, "mov", cancellationToken).ConfigureAwait(false);
+            bool fullDecode = WorkerExportContract.NormalizeVerificationMode(metadata.VerificationMode) == WorkerExportContract.FullDecodeVerificationMode;
+            var value = fullDecode
+                ? await inner.ProbeFileAsync(filePath, countFrames: true, "mov", cancellationToken).ConfigureAwait(false)
+                : await inner.ProbeFilePacketsAsync(filePath, "mov", cancellationToken).ConfigureAwait(false);
             var video = value?.Video; var audio = value?.Audio;
             bool alpha = metadata.Format == "transparentProRes4444";
-            if (video is null || video.DecodedFrameCount != plan.TotalFrames || video.HasAlpha != alpha
+            long? observedCount = fullDecode ? video?.DecodedFrameCount : (video?.PacketCount ?? video?.ContainerFrameCount);
+            if (video is null || observedCount != plan.TotalFrames || video.HasAlpha != alpha
                 || video.CodecName != (alpha ? "prores" : "h264") || video.Width != composition.CanvasWidth || video.Height != composition.CanvasHeight
                 || video.FrameRateNumerator < 1 || video.FrameRateDenominator < 1
                 || (long)video.FrameRateNumerator * composition.FrameRate.Denominator != (long)composition.FrameRate.Numerator * video.FrameRateDenominator

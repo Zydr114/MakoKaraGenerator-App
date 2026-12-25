@@ -49,9 +49,10 @@ public sealed class WorkerExportIntegrationTests(ITestOutputHelper output)
         ExportReportDto report;
         try { report = await executor.ExecuteAsync(snapshot, new(format, true, candidate, grant, quality), new InlineProgress(progress.Add)); }
         catch (RenderSessionFailureException failure) { output.WriteLine($"Real {format} failed code={failure.Code}; stages={string.Join(',', progress.Select(value => value.Stage))}"); throw; }
-        Assert.True(report.StrictlyVerified); Assert.True(report.IsVerified);
+        Assert.False(report.StrictlyVerified); Assert.True(report.IsVerified);
+        Assert.Equal(WorkerExportContract.FastVerificationMode, report.VerificationMode);
         Assert.Equal(quality, report.RequestedQuality); Assert.Equal(quality, report.ActualQuality); Assert.Equal(plan.TotalFrames, report.ExpectedFrames);
-        Assert.Equal(plan.TotalFrames, report.DecodedFrames); Assert.Equal(plan.TotalFrames, report.FramesWritten);
+        Assert.Null(report.DecodedFrames); Assert.Equal(plan.TotalFrames, report.VerifiedPackets); Assert.Equal(plan.TotalFrames, report.FramesWritten);
         long sourceSamples = await new FfmpegPcmReader(TestMediaToolPaths.Ffmpeg).ReadMonoSamplesAtRateAsync(source, 44100, _ => ValueTask.CompletedTask);
         Assert.Equal((sourceSamples * 1_000_000 / 44100).ToString(CultureInfo.InvariantCulture), report.AudioDurationUs);
         Assert.Equal(0, report.FailedFrames); Assert.Equal(0, report.DroppedFrames); Assert.True(report.AudioIncluded);
@@ -103,8 +104,9 @@ public sealed class WorkerExportIntegrationTests(ITestOutputHelper output)
             { if (value.Stage == "rendering") { completed = value.CompletedFrames; cancellation.Cancel(); } }), cancellation.Token));
         Assert.InRange(completed, 1, 599); Assert.False(File.Exists(temp.FilePath("canceled.mp4")));
         var pure = Snapshot(FrameRate.Fps30, audio: false);
-        var report = await executor.ExecuteAsync(pure, new("opaqueMp4", false, temp.FilePath("pure.mp4"), null));
-        Assert.True(report.StrictlyVerified); Assert.False(report.AudioIncluded); Assert.Null(report.AudioCodec); Assert.Null(report.ActualAudioDurationUs);
+        var report = await executor.ExecuteAsync(pure, new("opaqueMp4", false, temp.FilePath("pure.mp4"), null, VerificationMode: WorkerExportContract.FullDecodeVerificationMode));
+        Assert.True(report.StrictlyVerified); Assert.Equal(WorkerExportContract.FullDecodeVerificationMode, report.VerificationMode);
+        Assert.Equal(60, report.DecodedFrames); Assert.False(report.AudioIncluded); Assert.Null(report.AudioCodec); Assert.Null(report.ActualAudioDurationUs);
     }
     [Fact]
     public async Task 短音轨由真实Worker补静音但音频SHA错配仍必须失败()
@@ -112,7 +114,7 @@ public sealed class WorkerExportIntegrationTests(ITestOutputHelper output)
         using TemporaryDirectory temp = new(); string wav = temp.FilePath("short.wav"); await File.WriteAllBytesAsync(wav, Wave(1, 1));
         var grant = new BackendExportAudioGrant(wav, new FileInfo(wav).Length, Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(wav))));
         var report = await Executor().ExecuteAsync(Snapshot(FrameRate.Fps30, true), new("opaqueMp4", true, temp.FilePath("short.mp4"), grant));
-        Assert.True(report.StrictlyVerified); Assert.Equal("1000000", report.AudioDurationUs); Assert.Equal(60, report.DecodedFrames);
+        Assert.True(report.IsVerified); Assert.False(report.StrictlyVerified); Assert.Equal("1000000", report.AudioDurationUs); Assert.Null(report.DecodedFrames); Assert.Equal(60, report.VerifiedPackets);
         Assert.InRange(long.Parse(report.ActualAudioDurationUs!, CultureInfo.InvariantCulture), 1_950_000, 2_050_000);
         long count = 0; double tailEnergy = 0;
         await new FfmpegPcmReader(TestMediaToolPaths.Ffmpeg).ReadMonoSamplesAtRateAsync(temp.FilePath("short.mp4"), 44100, samples =>

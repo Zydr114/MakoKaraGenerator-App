@@ -29,8 +29,11 @@ public sealed partial class StaticAnalysisExportTaskTests
 
         ExportReportDto report = WorkerExportContract.DecodeReport(response.Payload,
             new("opaqueMp4", false, 8, 4, 30, 1, 555, 18_500_000));
-        Assert.True(report.StrictlyVerified);
-        Assert.Equal(555, report.DecodedFrames);
+        Assert.True(report.IsVerified);
+        Assert.False(report.StrictlyVerified);
+        Assert.Equal(WorkerExportContract.FastVerificationMode, report.VerificationMode);
+        Assert.Null(report.DecodedFrames);
+        Assert.Equal(555, report.VerifiedPackets);
         Assert.Equal(555, report.FramesWritten);
         Assert.Equal(2, report.Diagnostics.Length);
         Assert.Equal("GroupIsolationChangesOrder", report.Diagnostics[0].Code);
@@ -60,7 +63,8 @@ public sealed partial class StaticAnalysisExportTaskTests
 
         ExportReportDto report = WorkerExportContract.DecodeReport(response.Payload,
             new("opaqueMp4", false, 8, 4, 30, 1, 555, 18_500_000));
-        Assert.Equal(555, report.DecodedFrames);
+        Assert.Null(report.DecodedFrames);
+        Assert.Equal(555, report.VerifiedPackets);
         Assert.Equal(WorkerExportContract.MaximumOccurrences, report.Diagnostics.Length);
         Assert.Equal(WorkerExportContract.MaximumWarnings, report.Warnings.Length);
         Assert.True(File.Exists(candidate));

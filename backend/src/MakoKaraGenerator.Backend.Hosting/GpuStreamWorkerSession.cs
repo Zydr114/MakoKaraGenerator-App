@@ -48,6 +48,8 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
     /// <summary>实际池参数与 Worker 身份。</summary>
     public GpuStreamWorkerOpened Opened { get; private set; }
     internal string WorkerAdmission => _workerLease.Admission;
+    internal WorkerProcessProxy ProxyForTests => _proxy;
+    internal StaticWorkerSessionHandle SessionForTests => _session;
     /// <summary>所属进程及其子进程已由代理回收，不表示消费者已完成。</summary>
     public bool TerminationConfirmed => Volatile.Read(ref _terminationConfirmed);
     /// <summary>仅表示所属 Worker 进程仍存在，不代表播放或帧状态。</summary>
@@ -240,11 +242,17 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
             Handshake = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             _shmToken = transport == PreviewTransportKind.Shm ? Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)) : null;
             bool delta = !transparent && !input.GraphPixelChecks && input.PreviewBaseHash == _session.SourceSha256;
+            StaticWorkerSessionHandle previousSession = _session;
             _session = delta
-                ? await _proxy.OpenPreviewDeltaAsync(_session, input, long.Parse(generation, System.Globalization.CultureInfo.InvariantCulture),
+                ? await _proxy.OpenPreviewDeltaAsync(previousSession, input, long.Parse(generation, System.Globalization.CultureInfo.InvariantCulture),
                     TimeSpan.FromSeconds(45), token).ConfigureAwait(false)
                 : await _proxy.OpenRuntimeInputSessionAsync(input.SourceBytes, TimeSpan.FromSeconds(45),
                     input.GraphPixelChecks, token).ConfigureAwait(false);
+            if (!delta && previousSession.PreparedInput?.Input is { } oldLease
+                && !ReferenceEquals(oldLease, _session.PreparedInput?.Input))
+            {
+                _proxy.RetirePreparedScriptInput(oldLease);
+            }
             trace?.Mark(delta ? "deltaRuntime" : "runtime");
             var request = new GpuStreamWorkerOpen(Opened.StreamId, hostInstanceId, generation, width, height,
                 transparent, 64UL * 1024 * 1024, mainPid, BrokerPath, Handshake, Transport: transport.ToWireName(),

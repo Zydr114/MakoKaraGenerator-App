@@ -1,6 +1,7 @@
 using System.Globalization;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
+using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Scripting.Compilation;
 
 namespace MakoKaraGenerator.Backend.Hosting;
@@ -85,6 +86,7 @@ public sealed partial class WorkerProcessProxy
         byte[] snapshotEnvelope;
         string nextSourceHash;
         ScriptPreparedInputLease? preparedLease = null;
+        EffectPackageProfile[] requiredProfiles = [];
         if (delta)
         {
             WorkerPackageProfileAdmission.RequireInput(capabilities, [.. next.Snapshot.Effects.Packages.Select(p => p.Profile).Distinct()]);
@@ -99,11 +101,16 @@ public sealed partial class WorkerProcessProxy
         else
         {
             preparedLease = await PrepareScriptInputAsync(next.SourceBytes, deadline.Token, fixedSnapshot: next.Snapshot,
-                captureProfiles: profiles => WorkerPackageProfileAdmission.RequireInput(capabilities, profiles)).ConfigureAwait(false);
+                captureProfiles: profiles =>
+                {
+                    WorkerPackageProfileAdmission.RequireInput(capabilities, profiles);
+                    requiredProfiles = profiles;
+                }).ConfigureAwait(false);
             snapshotEnvelope = preparedLease.Envelope;
             nextSourceHash = preparedLease.SourceSha256;
         }
 
+        bool rejectedByWorker = false;
         try
         {
             var header = new GpuStreamWorkerUpdateInput(
@@ -125,6 +132,7 @@ public sealed partial class WorkerProcessProxy
             {
                 if (response.Error is not null || response.ErrorCode is not null)
                 {
+                    rejectedByWorker = true;
                     if (!string.IsNullOrWhiteSpace(response.ErrorCode))
                         throw new WorkerProtocolException(response.Error ?? "连续预览流热更新输入失败。", response.ErrorCode,
                             response.Diagnostics, response.PackageDiagnostics);
@@ -138,16 +146,33 @@ public sealed partial class WorkerProcessProxy
                     || !CanonicalUInt64(updated.PoolGeneration))
                     throw InvalidGpuStream();
             }, deadline.Token, requirePackageRuntimeGuards: true).ConfigureAwait(false);
-            if (preparedLease is not null) RetainPreparedScriptInput(preparedLease);
-            return (new StaticWorkerSessionHandle(nextSessionId, nextSourceHash), updated!);
+
+            RetainedPreparedScriptInput? nextRetained;
+            if (preparedLease is not null)
+            {
+                RetainPreparedScriptInput(preparedLease);
+                nextRetained = new RetainedPreparedScriptInput(this, ProjectRuntimeInputWorkerContract.OpenKind,
+                    preparedLease, requiredProfiles, next.GraphPixelChecks);
+                if (currentSession.PreparedInput?.Input is { } superseded && !ReferenceEquals(superseded, preparedLease))
+                    RetirePreparedScriptInput(superseded);
+                else
+                    RetirePreparedScriptInput(null);
+            }
+            else
+            {
+                // 增量颜色更新继续依赖基础输入，保留 currentSession.PreparedInput 不释放。
+                nextRetained = currentSession.PreparedInput;
+                RetirePreparedScriptInput(null);
+            }
+            return (new StaticWorkerSessionHandle(nextSessionId, nextSourceHash) { PreparedInput = nextRetained }, updated!);
         }
         catch (Exception primary)
         {
             if (preparedLease is not null)
             {
-                if (_process is null)
+                if (_process is null || rejectedByWorker)
                 {
-                    try { preparedLease.Dispose(); }
+                    try { RetirePreparedScriptInput(preparedLease); }
                     catch (Exception cleanup) { RetainPreparedScriptInput(preparedLease); primary.Data["PreparedInputCleanupFailure"] = cleanup; }
                 }
                 else RetainPreparedScriptInput(preparedLease);

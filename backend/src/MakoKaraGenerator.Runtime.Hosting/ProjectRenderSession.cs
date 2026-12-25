@@ -29,7 +29,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     bool graphPixelChecks = true,
     IReadOnlyList<IEvaluatedFrameSource>? prepareSources = null,
     int? maxConcurrencyOverride = null)
-    : IPreviewRenderSession, ISceneMeasurementSession, IConcurrentRenderFrameSession, IRenderSessionDiagnostics
+    : IPreviewRenderSession, ISceneMeasurementSession, IConcurrentRenderFrameSession, IRenderSessionDiagnostics, IFastPixelFormatSupport
 {
     internal ProjectRenderSession(ProjectSnapshot snapshot, SkiaRenderPipeline renderer, IEvaluatedFrameSource? source,
         SceneImageEffectResources? resources, IReadOnlyList<CompiledPackageGraphExports> natives, IReadOnlyList<SkiaGraphSurface> inputs,
@@ -85,6 +85,12 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
 
     /// <inheritdoc/>
     public int RenderLaneCount => lanes.Count;
+
+    /// <inheritdoc/>
+    public bool SupportsNv12Output => true;
+
+    /// <inheritdoc/>
+    public bool SupportsStraightBgraOutput => lanes[0].Device is VulkanSkiaRenderDevice;
 
     public int MaxConcurrency => _maxConcurrency;
     private long _telemetrySequence;
@@ -557,6 +563,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
 
         var sb = new StringBuilder(256);
         sb.Append(request.TransparentBackground ? 'T' : 'O')
+            .Append('|').Append((int)request.OutputFormat)
             .Append('|').Append(target.PixelWidth).Append('x').Append(target.PixelHeight)
             .Append('|').Append((int)request.Quality)
             .Append('|').Append(sampled.Lines.Length).Append('|').Append(sampled.LeadIns.Length).Append('|').Append(sampled.TextMarks.Length);
@@ -688,7 +695,10 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         int required = checked(target.PixelWidth * 4 * target.PixelHeight);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(required);
         Array.Clear(buffer, 0, required);
-        return new RenderFrame(buffer, target, PixelFormat.Bgra8888Premultiplied, request.TimeUs, pooledBuffer: true);
+        PixelFormat emptyFormat = request.OutputFormat == PixelFormat.Bgra8888Straight
+            ? PixelFormat.Bgra8888Straight
+            : PixelFormat.Bgra8888Premultiplied;
+        return new RenderFrame(buffer, target, emptyFormat, request.TimeUs, pooledBuffer: true);
     }
 
     public ValueTask<PreviewRenderFrame> RenderPreviewAsync(RenderRequest request, CancellationToken cancellationToken = default)

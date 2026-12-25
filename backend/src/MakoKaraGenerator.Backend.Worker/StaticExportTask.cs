@@ -487,6 +487,7 @@ internal static class StaticExportTask
     { public void Report(ExportProgress value) => report(value); }
     private sealed class StrictEncoder(IMediaEncoder inner, WorkerExportMetadata metadata, CompositionFramePlan plan, long? effectiveMaxMediaBytes) : IMediaEncoder
     {
+        public bool SupportsFastPixelFormats => inner.SupportsFastPixelFormats;
         public Task<IVideoEncodingSession> StartAsync(VideoEncodingRequest request, CancellationToken cancellationToken = default)
         {
             if (request.TotalFrames != plan.TotalFrames || request.OutputPath != metadata.CandidatePath || request.AudioPath != metadata.Audio?.Path)
@@ -601,13 +602,16 @@ internal static class StaticExportTask
         }
         private sealed class Session(IRenderFrameSession inner, WorkerExportMetadata metadata,
             ProjectSnapshot exporter, ProjectSnapshot fixedInput, BackendFallbackDiagnosticCollector fallback,
-            ExportRuntimeDiagnosticCollector runtimeDiagnostics) : IConcurrentRenderFrameSession, IRenderSessionDiagnostics
+            ExportRuntimeDiagnosticCollector runtimeDiagnostics)
+            : IConcurrentRenderFrameSession, IRenderSessionDiagnostics, IFastPixelFormatSupport
         {
             // Export submits sequentially. Chain only validation so the cursors see frames in that order.
             private Task _lastValidation = Task.CompletedTask;
             public int MaxConcurrency => (inner as IConcurrentRenderFrameSession)?.MaxConcurrency ?? 1;
             public string? RenderDeviceName => (inner as IRenderSessionDiagnostics)?.RenderDeviceName;
             public int RenderLaneCount => (inner as IRenderSessionDiagnostics)?.RenderLaneCount ?? MaxConcurrency;
+            public bool SupportsNv12Output => (inner as IFastPixelFormatSupport)?.SupportsNv12Output ?? false;
+            public bool SupportsStraightBgraOutput => (inner as IFastPixelFormatSupport)?.SupportsStraightBgraOutput ?? false;
 
             public async ValueTask<RenderFrame> RenderAsync(RenderRequest request, CancellationToken cancellationToken = default)
             {
@@ -644,9 +648,13 @@ internal static class StaticExportTask
                     if (frame.DiagnosticSnapshot.HasError) throw new RenderSessionFailureException("WorkerRuntimeDiagnosticError", "实际Error禁止导出。", frame.DiagnosticSnapshot);
                     // 非 Error 诊断（Info/Warning，如逐帧编排提示）跨帧去重并封顶，不因长视频帧数超过 512 而中断导出。
                     runtimeDiagnostics.Add(frame.DiagnosticSnapshot);
-                    if (frame.Format != PixelFormat.Bgra8888Premultiplied || frame.Width != request.ResolveTarget().PixelWidth
+                    bool transparent = metadata.Format == "transparentProRes4444";
+                    bool allowedFormat = transparent
+                        ? request.OutputFormat is PixelFormat.Bgra8888Premultiplied or PixelFormat.Bgra8888Straight
+                        : request.OutputFormat is PixelFormat.Bgra8888Premultiplied or PixelFormat.Nv12;
+                    if (!allowedFormat || frame.Format != request.OutputFormat || frame.Width != request.ResolveTarget().PixelWidth
                         || frame.Height != request.ResolveTarget().PixelHeight || frame.TimeUs != request.TimeUs
-                        || request.Quality != RenderQuality.Final || request.TransparentBackground != (metadata.Format == "transparentProRes4444"))
+                        || request.Quality != RenderQuality.Final || request.TransparentBackground != transparent)
                         throw Fail("WorkerExportFrameMismatch");
                     // 缺背景的图效果／材质已按声明兜底，照预览继续导出；去重后随报告返回。
                     fallback.Add(frame);

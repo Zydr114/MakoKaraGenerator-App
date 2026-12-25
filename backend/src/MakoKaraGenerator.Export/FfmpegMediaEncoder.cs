@@ -41,6 +41,9 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder
     }
 
     /// <inheritdoc/>
+    public bool SupportsFastPixelFormats => true;
+
+    /// <inheritdoc/>
     /// <exception cref="ArgumentException">
     /// 画面尺寸不为正、或（不透明 MP4 时）不为偶数、总帧数为零、输出路径为空时抛出。
     /// </exception>
@@ -419,7 +422,8 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
             artifact)
         {
             HardwareEncoderSettings = !_request.Format.SupportsAlpha() && _request.VideoEncoder != ExportVideoEncoder.Software
-                ? string.Join(' ', FfmpegCommandLine.HardwareEncodingArguments(_request.VideoEncoder, _request.Quality.Quality))
+                ? string.Join(' ', FfmpegCommandLine.HardwareEncodingArguments(_request.VideoEncoder, _request.Quality.Quality,
+                    _request.InputPixelFormat == PixelFormat.Nv12))
                 : null,
         };
     }
@@ -621,12 +625,15 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
         {
             try
             {
+                if (_request.InputPixelFormat == PixelFormat.Nv12 && frame.Format != PixelFormat.Nv12)
+                    throw new InvalidOperationException($"编码会话期望 NV12 帧，但收到 {frame.Format}。");
+
                 ReadOnlyMemory<byte> pixels = frame.PixelMemory;
 
-                if (_request.Format.SupportsAlpha())
+                if (_request.Format.SupportsAlpha() && frame.Format != PixelFormat.Bgra8888Straight)
                 {
                     // 预乘 → 直乘：透明输出必须换算，否则半透明歌词会被二次压暗。
-                    // 不透明成片里每像素 Alpha 都是 255，这一步是恒等变换，故按格式分支跳过。
+                    // GPU 直出 Bgra8888Straight 或空白透明帧时直接跳过 CPU 反预乘与临时拷贝。
                     byte[] straight = ArrayPool<byte>.Shared.Rent(pixels.Length);
 
                     try

@@ -1,4 +1,5 @@
 using System.Globalization;
+using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Export;
 
@@ -50,12 +51,15 @@ internal static class FfmpegCommandLine
         if (!request.Format.SupportsAlpha() && request.VideoEncoder == ExportVideoEncoder.Vaapi)
             arguments.AddRange(["-vaapi_device", request.VaapiDevicePath ?? HardwareEncoderProbe.TryFindLinuxVaapiDevice()]);
 
+        bool nv12Input = !request.Format.SupportsAlpha() && request.InputPixelFormat == PixelFormat.Nv12;
+        string rawPixelFormat = nv12Input ? "nv12" : RawPixelFormat;
+
         arguments.AddRange([
             // EXPORT-03：固定帧率的裸帧输入。
             "-f",
             "rawvideo",
             "-pix_fmt",
-            RawPixelFormat,
+            rawPixelFormat,
             "-s",
             string.Create(CultureInfo.InvariantCulture, $"{request.Width}x{request.Height}"),
             "-r",
@@ -116,7 +120,7 @@ internal static class FfmpegCommandLine
         }
         else
         {
-            arguments.AddRange(HardwareEncodingArguments(request.VideoEncoder, preset.Quality));
+            arguments.AddRange(HardwareEncodingArguments(request.VideoEncoder, preset.Quality, nv12Input));
         }
 
         if (withAudio)
@@ -188,7 +192,7 @@ internal static class FfmpegCommandLine
         _ => throw new ArgumentOutOfRangeException(nameof(encoder), encoder, "需要已选定的硬件编码器。"),
     };
 
-    internal static string[] HardwareEncodingArguments(ExportVideoEncoder encoder, ExportQuality quality)
+    internal static string[] HardwareEncodingArguments(ExportVideoEncoder encoder, ExportQuality quality, bool nv12Input = false)
     {
         (string qp, string nvencPreset, string qsvPreset, string amfQuality) = quality switch
         {
@@ -200,10 +204,10 @@ internal static class FfmpegCommandLine
         string codec = HardwareCodecName(encoder);
         return encoder switch
         {
-            ExportVideoEncoder.Nvenc => ["-c:v", codec, "-pix_fmt", "yuv420p", "-rc", "vbr", "-cq", qp, "-b:v", "0", "-preset", nvencPreset],
-            ExportVideoEncoder.Vaapi => ["-vf", "format=nv12,hwupload", "-c:v", codec, "-qp", qp],
+            ExportVideoEncoder.Nvenc => ["-c:v", codec, "-pix_fmt", nv12Input ? "nv12" : "yuv420p", "-rc", "vbr", "-cq", qp, "-b:v", "0", "-preset", nvencPreset],
+            ExportVideoEncoder.Vaapi => ["-vf", nv12Input ? "hwupload" : "format=nv12,hwupload", "-c:v", codec, "-qp", qp],
             ExportVideoEncoder.Qsv => ["-c:v", codec, "-pix_fmt", "nv12", "-global_quality", qp, "-preset", qsvPreset],
-            ExportVideoEncoder.Amf => ["-c:v", codec, "-pix_fmt", "yuv420p", "-rc", "cqp", "-qp_i", qp, "-qp_p", qp, "-quality", amfQuality],
+            ExportVideoEncoder.Amf => ["-c:v", codec, "-pix_fmt", nv12Input ? "nv12" : "yuv420p", "-rc", "cqp", "-qp_i", qp, "-qp_p", qp, "-quality", amfQuality],
             _ => throw new ArgumentOutOfRangeException(nameof(encoder), encoder, "需要已选定的硬件编码器。"),
         };
     }

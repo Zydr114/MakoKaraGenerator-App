@@ -201,6 +201,30 @@ public sealed class FfmpegCommandLineTests
         Assert.Equal((maxBytes + 64L * 1024L).ToString(System.Globalization.CultureInfo.InvariantCulture), list[index + 1]);
     }
 
+    [Fact]
+    public void NV12输入使用_nv12_且VAAPI跳过软件格式转换()
+    {
+        string[] swArgs = [.. FfmpegCommandLine.BuildVideoEncoding(CreateRequest() with
+        {
+            InputPixelFormat = MakoKaraGenerator.Rendering.PixelFormat.Nv12,
+        })];
+        int swInput = Array.IndexOf(swArgs, "pipe:0");
+        int swPixFmt = Array.IndexOf(swArgs, "-pix_fmt");
+        Assert.True(swPixFmt >= 0 && swPixFmt < swInput);
+        Assert.Equal("nv12", swArgs[swPixFmt + 1]);
+
+        string[] vaapiArgs = [.. FfmpegCommandLine.BuildVideoEncoding(CreateRequest() with
+        {
+            InputPixelFormat = MakoKaraGenerator.Rendering.PixelFormat.Nv12,
+            VideoEncoder = ExportVideoEncoder.Vaapi,
+            VaapiDevicePath = "/dev/dri/renderD128",
+        })];
+        int vfIndex = Array.IndexOf(vaapiArgs, "-vf");
+        Assert.True(vfIndex >= 0);
+        Assert.Equal("hwupload", vaapiArgs[vfIndex + 1]);
+        Assert.DoesNotContain("format=nv12,hwupload", vaapiArgs);
+    }
+
     private static VideoEncodingRequest CreateRequest(
         ExportQuality quality = ExportQuality.Standard,
         bool overwrite = true) => new()

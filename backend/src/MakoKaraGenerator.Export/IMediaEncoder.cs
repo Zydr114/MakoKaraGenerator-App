@@ -80,6 +80,9 @@ public sealed record VideoEncodingRequest
     /// <summary>输出格式（决定编码器、容器，以及喂进去的像素是不是直乘 Alpha）。</summary>
     public ExportVideoFormat Format { get; init; } = ExportVideoFormat.OpaqueMp4;
 
+    /// <summary>喂给编码器的裸帧像素格式；默认保持 BGRA，不透明 MP4 可直接传入 NV12 消除 FFmpeg CPU 色彩转换。</summary>
+    public PixelFormat InputPixelFormat { get; init; } = PixelFormat.Bgra8888Premultiplied;
+
     /// <summary>不透明 MP4 的 H.264 编码器。</summary>
     public ExportVideoEncoder VideoEncoder { get; init; } = ExportVideoEncoder.Software;
 
@@ -141,6 +144,9 @@ public sealed record VideoEncodingResult(
 /// </remarks>
 public interface IMediaEncoder
 {
+    /// <summary>是否支持接收 NV12 / Straight Alpha 等快速编码像素格式（避免 CPU 色彩转换）。</summary>
+    bool SupportsFastPixelFormats => false;
+
     /// <summary>启动一次编码会话。</summary>
     /// <param name="request">编码请求。</param>
     /// <param name="cancellationToken">取消标记。</param>

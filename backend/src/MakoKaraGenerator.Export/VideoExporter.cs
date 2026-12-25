@@ -112,6 +112,22 @@ public sealed class VideoExporter
             ? await parallelFactory.CreateParallelAsync(snapshot, desiredParallelism, cancellationToken).ConfigureAwait(false)
             : _sessionFactory is null ? null : await _sessionFactory.CreateAsync(snapshot, cancellationToken).ConfigureAwait(false);
         await using var renderLifetime = new RenderFrameSessionScope(renderSession);
+        bool useFfmpegFastFormats = _encoder.SupportsFastPixelFormats;
+        IFastPixelFormatSupport? fastFormatSupport = renderSession is not null
+            ? renderSession as IFastPixelFormatSupport
+            : _pipeline as IFastPixelFormatSupport;
+        PixelFormat exportOutputFormat = !options.Format.SupportsAlpha()
+            ? (useFfmpegFastFormats
+                && fastFormatSupport?.SupportsNv12Output == true
+                && target.PixelWidth % 4 == 0
+                && target.PixelHeight % 2 == 0
+                && Environment.GetEnvironmentVariable("MAKO_EXPORT_DISABLE_NV12") != "1"
+                ? PixelFormat.Nv12
+                : PixelFormat.Bgra8888Premultiplied)
+            : (useFfmpegFastFormats
+                && fastFormatSupport?.SupportsStraightBgraOutput == true
+                ? PixelFormat.Bgra8888Straight
+                : PixelFormat.Bgra8888Premultiplied);
         AudioEncodingPlan? audioPlan;
         VideoEncodingRequest request;
         IVideoEncodingSession session;
@@ -126,6 +142,7 @@ public sealed class VideoExporter
                 OutputPath = options.OutputPath, Width = target.PixelWidth, Height = target.PixelHeight,
                 FrameRate = frameRate, TotalFrames = totalFrames,
                 Quality = ExportQualityPreset.For(options.Quality), Format = options.Format,
+                InputPixelFormat = exportOutputFormat == PixelFormat.Nv12 ? PixelFormat.Nv12 : PixelFormat.Bgra8888Premultiplied,
                 VideoEncoder = options.Format.SupportsAlpha() ? ExportVideoEncoder.Software : options.VideoEncoder,
                 AudioPath = audioPath, AudioPlan = audioPlan, NormalizeAudioDuration = options.NormalizeAudioDuration, Overwrite = options.Overwrite, Timeout = options.Timeout,
             };
@@ -154,7 +171,8 @@ public sealed class VideoExporter
         RenderRequest FrameRequest(long timeUs, CancellationToken token) => new()
         {
             Project = snapshot, TimeUs = timeUs, Target = target, Quality = options.RenderQuality,
-            TransparentBackground = options.Format.SupportsAlpha(), CancellationToken = token,
+            TransparentBackground = options.Format.SupportsAlpha(), OutputFormat = exportOutputFormat,
+            CancellationToken = token,
         };
 
         PreviewSampler? preview = null;
@@ -212,7 +230,7 @@ public sealed class VideoExporter
                 {
                     // 单帧渲染失败不该毁掉整部片子：记一笔，用背景色顶上，时间轴不受影响。
                     failedFrames++;
-                    frame = CreateFallbackFrame(target, composition.BackgroundColor, timeUs);
+                    frame = CreateFallbackFrame(target, composition.BackgroundColor, timeUs, exportOutputFormat);
 
                     if (failedFrames <= MaxFrameWarnings)
                     {
@@ -434,11 +452,78 @@ public sealed class VideoExporter
             if (Volatile.Read(ref _disabled) || (_sequence > 0 && elapsed - _lastSampleAt < TimeSpan.FromMilliseconds(350))) return;
             _lastSampleAt = elapsed;
             var pixels = frame.PixelMemory;
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(pixels.Length);
-            pixels.CopyTo(buffer);
+            int bgraLength = checked(frame.Width * frame.Height * 4);
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(bgraLength);
+            if (frame.Format == PixelFormat.Nv12)
+            {
+                ConvertNv12Bt601ToBgra(pixels.Span, buffer.AsSpan(0, bgraLength), frame.Width, frame.Height);
+            }
+            else if (frame.Format == PixelFormat.Bgra8888Straight)
+            {
+                PremultiplyStraightToBgra(pixels.Span, buffer.AsSpan(0, bgraLength));
+            }
+            else
+            {
+                pixels.CopyTo(buffer);
+            }
             var sample = new ExportPreviewSample(++_sequence, index, frame.TimeUs, frame.Width, frame.Height,
-                buffer.AsMemory(0, pixels.Length));
+                buffer.AsMemory(0, bgraLength));
             if (!_queue.Writer.TryWrite((sample, buffer))) ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        private static void ConvertNv12Bt601ToBgra(ReadOnlySpan<byte> nv12, Span<byte> bgra, int width, int height)
+        {
+            int yPlaneSize = width * height;
+            ReadOnlySpan<byte> yPlane = nv12[..yPlaneSize];
+            ReadOnlySpan<byte> uvPlane = nv12[yPlaneSize..];
+            int stride = width * 4;
+            for (int y = 0; y < height; y++)
+            {
+                int yRow = y * width;
+                int uvRow = (y >> 1) * width;
+                int outRow = y * stride;
+                for (int x = 0; x < width; x++)
+                {
+                    int c = yPlane[yRow + x] - 16;
+                    int uvIdx = uvRow + (x & ~1);
+                    int d = uvPlane[uvIdx] - 128;
+                    int e = uvPlane[uvIdx + 1] - 128;
+                    int r = (298 * c + 409 * e + 128) >> 8;
+                    int g = (298 * c - 100 * d - 208 * e + 128) >> 8;
+                    int b = (298 * c + 516 * d + 128) >> 8;
+                    int dst = outRow + (x << 2);
+                    bgra[dst] = (byte)Math.Clamp(b, 0, 255);
+                    bgra[dst + 1] = (byte)Math.Clamp(g, 0, 255);
+                    bgra[dst + 2] = (byte)Math.Clamp(r, 0, 255);
+                    bgra[dst + 3] = 255;
+                }
+            }
+        }
+
+        private static void PremultiplyStraightToBgra(ReadOnlySpan<byte> src, Span<byte> dst)
+        {
+            for (int i = 0; i < src.Length; i += 4)
+            {
+                byte a = src[i + 3];
+                if (a == 255)
+                {
+                    dst[i] = src[i];
+                    dst[i + 1] = src[i + 1];
+                    dst[i + 2] = src[i + 2];
+                    dst[i + 3] = 255;
+                }
+                else if (a == 0)
+                {
+                    dst[i] = dst[i + 1] = dst[i + 2] = dst[i + 3] = 0;
+                }
+                else
+                {
+                    dst[i] = (byte)((src[i] * a + 127) / 255);
+                    dst[i + 1] = (byte)((src[i + 1] * a + 127) / 255);
+                    dst[i + 2] = (byte)((src[i + 2] * a + 127) / 255);
+                    dst[i + 3] = a;
+                }
+            }
         }
 
         private async Task DeliverAsync(Action<ExportPreviewSample> callback)
@@ -563,8 +648,27 @@ public sealed class VideoExporter
 
     /// <summary>渲染失败时顶上的背景帧。</summary>
     /// <remarks>不是快路径——它只在渲染出错时跑一次，所以宁可写清楚的逐像素循环。</remarks>
-    private static RenderFrame CreateFallbackFrame(RenderTarget target, RgbaColor background, long timeUs)
+    private static RenderFrame CreateFallbackFrame(RenderTarget target, RgbaColor background, long timeUs,
+        PixelFormat format = PixelFormat.Bgra8888Premultiplied)
     {
+        if (format == PixelFormat.Nv12)
+        {
+            int yBytes = target.PixelWidth * target.PixelHeight;
+            int uvBytes = yBytes / 2;
+            byte[] nv12 = new byte[yBytes + uvBytes];
+            int r = background.Red, g = background.Green, b = background.Blue;
+            byte yVal = (byte)Math.Clamp(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16, 0, 255);
+            byte uVal = (byte)Math.Clamp(((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128, 0, 255);
+            byte vVal = (byte)Math.Clamp(((112 * r - 94 * g - 18 * b + 128) >> 8) + 128, 0, 255);
+            nv12.AsSpan(0, yBytes).Fill(yVal);
+            for (int i = yBytes; i < nv12.Length; i += 2)
+            {
+                nv12[i] = uVal;
+                nv12[i + 1] = vVal;
+            }
+            return new RenderFrame(nv12, target, PixelFormat.Nv12, timeUs);
+        }
+
         byte[] buffer = new byte[target.PixelWidth * target.PixelHeight * 4];
 
         for (int offset = 0; offset < buffer.Length; offset += 4)
@@ -575,7 +679,7 @@ public sealed class VideoExporter
             buffer[offset + 3] = background.Alpha;
         }
 
-        return new RenderFrame(buffer, target, PixelFormat.Bgra8888Premultiplied, timeUs);
+        return new RenderFrame(buffer, target, format, timeUs);
     }
 
     /// <summary>探测产物并汇总报告。</summary>

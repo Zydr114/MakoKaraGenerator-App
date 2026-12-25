@@ -24,12 +24,12 @@
   align-items: baseline;
   flex-wrap: wrap;
   gap: 2px 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .structure-tree .tree-head .sec-title {
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 .structure-tree .tree-head .sec-layout {
@@ -37,7 +37,7 @@
 }
 .structure-tree .tree-head .sec-empty {
   flex-basis: 100%;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 .node {
   flex: 1;
@@ -63,13 +63,13 @@
   border-radius: var(--radius-tag);
   background: var(--secondary-container);
   color: var(--on-secondary-container);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 18px;
 }
 .node .role {
   flex: none;
   margin-left: auto;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--on-surface-variant);
 }
 .tree-row[data-selected] .node > .ic,
@@ -96,7 +96,7 @@
   gap: 2px 10px;
   margin: 0;
   padding: 0 12px 4px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .assign-layout {
@@ -141,7 +141,7 @@
 .assign-list .list-empty {
   padding: 4px 8px 8px;
   text-align: left;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .clip {
@@ -177,7 +177,7 @@
 }
 .clip-text .faint,
 .clip > .faint {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 .clip > .faint {
   flex: none;
@@ -293,12 +293,12 @@
   padding: 0 2px 0 12px;
   border-radius: 8px;
   background: var(--field);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .slot-n {
   width: 14px;
   flex: none;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--on-surface-variant);
   font-variant-numeric: tabular-nums;
 }
@@ -330,7 +330,7 @@
   cursor: default;
 }
 .slot-poses summary {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
   cursor: pointer;
 }
@@ -380,7 +380,7 @@
 .generate-summary {
   margin: 0;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .generate-candidates {
   max-height: 260px;
@@ -405,7 +405,7 @@
   min-width: 0;
 }
 .generate-facts {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .generate-row.status-Skipped .checkbox {
   opacity: 0.6;
@@ -453,7 +453,7 @@
 }
 .lead-in-svg-editor textarea {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
 }
 
@@ -480,7 +480,7 @@
   flex-wrap: wrap;
 }
 .lead-in-list-meta {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   display: flex;
   flex-direction: column;
   align-items: flex-end;

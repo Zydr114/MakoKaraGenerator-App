@@ -98,7 +98,7 @@
   border-radius: var(--radius-field);
   background: transparent;
   color: var(--on-surface-variant);
-  font: 500 12px / 1 var(--font);
+  font: var(--fw-medium) var(--fs-sm) / 1 var(--font);
   cursor: pointer;
 }
 
@@ -111,7 +111,7 @@
   border-color: var(--primary);
   background: var(--primary-container);
   color: var(--on-primary-container);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .lt-links {
@@ -131,7 +131,7 @@
   border-radius: 999px;
   background: var(--surface-high);
   color: var(--on-surface);
-  font: 500 12px / 1 var(--font);
+  font: var(--fw-medium) var(--fs-sm) / 1 var(--font);
   cursor: pointer;
   outline: none;
 }
@@ -207,7 +207,7 @@
 .stage-empty h3 {
   margin: 4px 0 0;
   font-size: var(--fs-title);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .stage-empty p {
@@ -286,19 +286,19 @@
 }
 
 .slg-num {
-  font: 600 13px / 1 var(--font-mono);
+  font: var(--fw-semibold) var(--fs) / 1 var(--font-mono);
   color: var(--stage-ink3);
 }
 
 .stage-line.is-selected .slg-num,
 .stage-line.has-open-beat-line .slg-num,
 .stage-line[data-singing='1'] .slg-num {
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 
 .slg-time {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--stage-ink3);
 }
 
@@ -346,7 +346,7 @@
 
 .stage-empty-line {
   padding: 14px 4px;
-  font-size: 20px;
+  font-size: var(--fs-dialog);
 }
 
 /* 词元三层排版（大字号 + 宽字距，兼顾含 Ruby 日文歌词） */
@@ -476,7 +476,7 @@
 .stage-tok.kind-ws.is-pause-ws .st-ws-visual {
   color: var(--warn);
   opacity: 0.72;
-  font-size: 14px;
+  font-size: var(--fs-lg);
 }
 
 .stage-tok.kind-punct {
@@ -498,7 +498,7 @@
   margin-bottom: 4px;
   font-size: var(--stage-ctx-ruby-fs);
   line-height: 1.3;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   white-space: nowrap;
 }
 
@@ -506,7 +506,7 @@
 .stage-line.has-open-beat-line .st-ruby,
 .stage-line[data-singing='1'] .st-ruby {
   font-size: var(--stage-ruby-fs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   margin-bottom: 5px;
   gap: 5px;
 }
@@ -558,7 +558,7 @@
   --wipe: 0%;
   font-size: var(--stage-ctx-fs);
   line-height: 1.2;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   letter-spacing: 0.06em;
   color: transparent;
   background: linear-gradient(to right, var(--wipe-on) var(--wipe), var(--wipe-off) var(--wipe));
@@ -571,7 +571,7 @@
 .stage-line.has-open-beat-line .st-base,
 .stage-line[data-singing='1'] .st-base {
   font-size: var(--stage-fs);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
 }
 
 .stage-tok.kind-content.is-untimed .st-base {
@@ -612,7 +612,7 @@
 }
 
 .st-dot {
-  font-size: 13px;
+  font-size: var(--fs);
   line-height: 1;
   display: inline-flex;
   align-items: center;
@@ -621,38 +621,38 @@
 
 .st-dot.dot-untimed {
   color: var(--stage-ink3);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 
 .st-dot.dot-timed {
   color: color-mix(in srgb, var(--wipe-on) 78%, var(--stage-ink2));
-  font-size: 14px;
+  font-size: var(--fs-lg);
 }
 
 .st-dot.dot-phrase-hint {
   color: var(--warn);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
 }
 
 .st-dot.dot-closed {
   color: var(--ok);
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
 }
 
 .st-dot.dot-estimated {
   color: var(--warn);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
 }
 
 .st-dot.dot-invalid {
   color: var(--error);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
 }
 
 .st-dot.dot-live {
   color: var(--error);
-  font-size: 13px;
+  font-size: var(--fs);
   animation: stage-pulse 0.65s ease-in-out infinite alternate;
 }
 
@@ -683,7 +683,7 @@
   border-radius: 6px;
   color: var(--stage-ink2);
   opacity: 0.62;
-  font-size: 14px;
+  font-size: var(--fs-lg);
   line-height: 1.4;
   cursor: default;
   user-select: none;
@@ -701,7 +701,7 @@
   border-radius: 4px;
   background: color-mix(in srgb, var(--stage-line) 75%, transparent);
   color: var(--stage-ink2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-family: var(--font);
 }
 
@@ -727,7 +727,7 @@
   border-radius: var(--radius-field);
   background: var(--panel);
   color: var(--on-surface);
-  font: 18px var(--font-ja);
+  font: var(--fs-title) var(--font-ja);
   outline: none;
 }
 
@@ -752,7 +752,7 @@
 }
 
 .sf-lbl {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--stage-ink2);
 }
 
@@ -761,7 +761,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 600 14px var(--font-ja);
+  font: var(--fw-semibold) var(--fs-lg) var(--font-ja);
 }
 
 .sf-sep {
@@ -783,8 +783,8 @@
   border-radius: 999px;
   background: color-mix(in srgb, var(--stage-line) 65%, transparent);
   color: var(--stage-ink);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   white-space: nowrap;
 }
 
@@ -825,7 +825,7 @@
 
 .sf-live-pill b {
   font-family: var(--font-ja);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
 }
 
 .sf-hints {
@@ -833,7 +833,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--stage-ink2);
 }
 
@@ -844,7 +844,7 @@
   border-radius: 4px;
   background: color-mix(in srgb, var(--stage-line) 75%, transparent);
   color: var(--stage-ink);
-  font: 600 11px / 1.3 var(--font-mono);
+  font: var(--fw-semibold) var(--fs-xs) / var(--lh-tight) var(--font-mono);
 }
 
 /* ── F2 原地悬浮注音框 ──────────────────────────────────────────── */
@@ -870,7 +870,7 @@
 }
 
 .rip-base {
-  font: 600 17px / 1.2 var(--font-ja);
+  font: var(--fw-semibold) var(--fs-title) / var(--lh-tight) var(--font-ja);
   max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -882,8 +882,8 @@
   border-radius: 999px;
   background: var(--secondary-container);
   color: var(--on-secondary-container);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
 }
 
 .rip-input-row {
@@ -898,7 +898,7 @@
   border-radius: var(--radius-field);
   background: var(--dialog-field, var(--field));
   color: var(--on-surface);
-  font: 15px var(--font-ja);
+  font: var(--fs-lg) var(--font-ja);
   outline: none;
 }
 
@@ -915,7 +915,7 @@
   border-radius: 6px;
   background: var(--primary-container);
   color: var(--on-primary-container);
-  font: 600 13px var(--font-ja);
+  font: var(--fw-semibold) var(--fs) var(--font-ja);
 }
 
 .rip-chip {
@@ -923,11 +923,11 @@
   border-radius: 6px;
   background: var(--surface-high);
   color: var(--on-surface);
-  font: 13px var(--font-ja);
+  font: var(--fs) var(--font-ja);
 }
 
 .rip-preview-hint {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--on-surface-variant);
 }
 
@@ -994,18 +994,18 @@
   justify-content: flex-end;
   gap: 4px;
   padding-right: 8px;
-  font: 12px / 28px var(--font-mono);
+  font: var(--fs-sm) / 28px var(--font-mono);
   color: var(--outline);
 }
 
 .qe-gline.st-added {
   color: var(--ok);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .qe-gline.st-modified {
   color: var(--warn);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .qe-gmark {
@@ -1021,7 +1021,7 @@
   border: 0;
   background: transparent;
   color: var(--on-surface);
-  font: 15px / 28px var(--font-ja);
+  font: var(--fs-lg) / 28px var(--font-ja);
   resize: none;
   outline: none;
   overflow: auto;
@@ -1045,7 +1045,7 @@
   gap: 2px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--outline-variant);
-  font-size: 13px;
+  font-size: var(--fs);
 }
 
 .qe-diff-list {
@@ -1068,7 +1068,7 @@
   border-radius: 8px;
   background: var(--panel);
   border-left: 3px solid var(--outline);
-  font-size: 13px;
+  font-size: var(--fs);
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -1087,8 +1087,8 @@
 }
 
 .qe-diff-badge {
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--on-surface-variant);
 }
 
@@ -1154,14 +1154,14 @@
 }
 
 .dict-meta dt {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--on-surface-variant);
   margin-bottom: 2px;
 }
 
 .dict-meta dd {
   margin: 0;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .dict-actions-row {
@@ -1266,7 +1266,7 @@
 }
 
 .dict-user-surface {
-  font: 600 14px var(--font-ja);
+  font: var(--fw-semibold) var(--fs-lg) var(--font-ja);
 }
 
 .dict-user-segs {
@@ -1279,7 +1279,7 @@
   padding: 1px 6px;
   border-radius: 5px;
   background: var(--panel);
-  font: 13px var(--font-ja);
+  font: var(--fs) var(--font-ja);
 }
 
 .dict-user-note {

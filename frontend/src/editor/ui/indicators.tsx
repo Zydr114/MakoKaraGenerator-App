@@ -29,7 +29,7 @@ export function Tag(props: {
       role={props.role}
     >
       {props.dot && (
-        <span
+        <i
           className={cls('tag-dot', customDot && 'is-custom', props.dotPulse && 'is-pulse')}
           style={customDot ? ({ background: props.dot } as CSSProperties) : undefined}
           aria-hidden

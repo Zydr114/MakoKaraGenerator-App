@@ -4,6 +4,7 @@ import type { AudioExportPlan, AudioMatrix, AudioMatrixTrack } from '../../proto
 import { errorText } from '../session/editor-session';
 import { Button } from '../ui/Button';
 import { Checkbox, Segmented, SliderField } from '../ui/choices';
+import { cls } from '../ui/cls';
 import { Dialog, Sheet } from '../ui/Dialog';
 import { Select } from '../ui/fields';
 import { Group, Note } from '../workspace/panel';
@@ -605,14 +606,16 @@ function AudioMatrixDialog({
 
 function DefaultStar({ track, selected, onPress }: { track: AudioMatrixTrack; selected: boolean; onPress: () => void }) {
   return (
-    <ToggleButton
-      className="audio-star"
+    <Button
+      variant="ghost"
+      size="sm"
+      className={cls('audio-star', selected && 'is-selected')}
       aria-label={`默认播放轨 ${trackLabel(track)}`}
-      isSelected={selected}
+      aria-pressed={selected}
       onPress={onPress}
     >
       {selected ? '★' : '☆'}
-    </ToggleButton>
+    </Button>
   );
 }
 

@@ -114,14 +114,13 @@
   pointer-events: none;
 }
 
-/* 固定播放头脱锁时的「回到播放头」悬浮角标 */
-.timeline-reattach-badge {
+/* 固定播放头脱锁时的「回到播放头」悬浮按钮 */
+.timeline-reattach-btn {
   position: absolute;
   top: 28px;
   right: 10px;
   z-index: 4;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
-  border-radius: 999px;
 }
 
 /* 多分支可垂直滚动参考轨区 */
@@ -214,13 +213,9 @@
 }
 
 .timeline-branch-badge {
-  flex: none;
-  font-size: 10px;
-  line-height: 1;
-  padding: 2px 5px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--stage-line) 65%, transparent);
-  color: var(--stage-ink2);
+  height: 18px;
+  padding: 0 5px;
+  font-size: 10.5px;
 }
 
 .timeline-branch-canvas {

@@ -49,7 +49,7 @@ import { toast } from '../ui/feedback';
 import { TextField } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { Icon, type IconName } from '../ui/Icon';
-import { ProgressBar } from '../ui/indicators';
+import { ProgressBar, Tag } from '../ui/indicators';
 import { Group, InspectorHead, Note, ReadError } from '../workspace/panel';
 import { StatusBar } from '../workspace/StatusBar';
 import { WorkLayout } from '../workspace/WorkLayout';
@@ -834,9 +834,9 @@ function Inspector(props: {
       {targets.length === 1 && (first?.kind === 'line' || first?.kind === 'token') && view.styles?.status === 'ready'
         && (view.styles.resolved?.effectivePerformers?.length || view.styles.resolved?.hasExpressions) ? (
         <div className="appearance-performers" aria-label="有效演唱者">
-          {view.styles.resolved.effectivePerformers.map(p => <span key={p.id}><i style={{ background: formatColor(p.color) }} />{p.name}</span>)}
-          {!view.styles.resolved.effectivePerformers.length && <span>无标注</span>}
-          {view.styles.resolved.hasExpressions && <span title="当前目标的样式使用表达式">fx</span>}
+          {view.styles.resolved.effectivePerformers.map(p => <Tag key={p.id} dot={formatColor(p.color)}>{p.name}</Tag>)}
+          {!view.styles.resolved.effectivePerformers.length && <Tag>无标注</Tag>}
+          {view.styles.resolved.hasExpressions && <Tag tone="accent" title="当前目标的样式使用表达式">fx</Tag>}
         </div>
       ) : null}
       {view.styles?.evaluationFailures?.map(({ target, diagnostics }) => (

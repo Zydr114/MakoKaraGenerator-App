@@ -57,15 +57,56 @@ public sealed class MultitrackExportIntegrationTests
         Assert.Empty(Directory.GetDirectories(temp.FilePath("audio-export"), "task-*"));
     }
 
+    [Theory]
+    [InlineData("opaqueMp4", "multitrack")]
+    [InlineData("opaqueMp4", "separateFiles")]
+    public async Task FullDecodeMode_DecodesFinalRemuxedOutputAndMarksStrictlyVerified(string format, string mode)
+    {
+        using TemporaryDirectory temp = new();
+        string audio = temp.FilePath("source.wav");
+        await AudioExportTools.RunAsync(TestMediaToolPaths.Ffmpeg,
+            ["-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100", "-t", "1", "-ac", "2", "-c:a", "pcm_s16le", audio], CancellationToken.None);
+        string hash = Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(audio)));
+        var snapshot = ProjectSnapshot.FromProject(Project.Create("multitrack-full-decode", Composition.Create(64, 64, FrameRate.Fps30,
+            new(0, 0, 0, 255), 1_000_000), LyricsDocument.Create([]), audioPath: audio));
+        var actual = new WorkerBackendExportExecutor(new WorkerProcessOptions("dotnet", [WorkerBinaryLocator.LocateBackendWorkerDll()]),
+            TestMediaToolPaths.Ffmpeg, TestMediaToolPaths.Ffprobe);
+        var counted = new CountedVideo(actual);
+        var service = new MultitrackAudioExport(new(temp.Path), temp.Path, TestMediaToolPaths.Ffmpeg, TestMediaToolPaths.Ffprobe, true);
+        var artifacts = new BackendJobArtifactStore(temp.Path, new());
+        using var reservation = artifacts.TryReserve()!;
+        string jobId = "job-" + Guid.NewGuid().ToString("N");
+        string target = artifacts.CreateCandidate(reservation, jobId, format);
+        var matrix = new AudioMatrixDto(mode, [new("original", 0)]);
+        var input = new BackendExportExecutionInput(format, true, target, new(audio, new FileInfo(audio).Length, hash),
+            AudioMatrix: matrix, VerificationMode: WorkerExportContract.FullDecodeVerificationMode);
+
+        var report = await service.ExecuteAsync(counted, snapshot, input, null, null, CancellationToken.None);
+
+        Assert.Equal(1, counted.Calls);
+        Assert.Equal(WorkerExportContract.FastVerificationMode, counted.LastVerificationMode);
+        Assert.True(report.IsVerified);
+        Assert.True(report.StrictlyVerified);
+        Assert.Equal(WorkerExportContract.FullDecodeVerificationMode, report.VerificationMode);
+        Assert.Equal(30, report.DecodedFrames);
+        Assert.Null(report.VerifiedPackets);
+        var expectation = new WorkerExportReportExpectation(format, true, 64, 64, 30, 1, 30, 1_000_000,
+            AudioMatrix: matrix, VerificationMode: WorkerExportContract.FullDecodeVerificationMode);
+        await artifacts.PrepareAsync(reservation, jobId, report, WorkerExportContract.EncodeReport(report, expectation), CancellationToken.None);
+        artifacts.Publish(reservation);
+    }
+
     private sealed class CountedVideo(IBackendExportExecutor inner) : IBackendExportExecutor
     {
         internal int Calls;
+        internal string? LastVerificationMode;
         public Task<BackendExportCapabilities> ProbeAsync(CancellationToken cancellationToken = default) => inner.ProbeAsync(cancellationToken);
         public void ValidateInput(ProjectSnapshot snapshot, BackendExportExecutionInput input) => inner.ValidateInput(snapshot, input);
         public Task<ExportReportDto> ExecuteAsync(ProjectSnapshot snapshot, BackendExportExecutionInput input,
             IProgress<BackendJobProgressDto>? progress = null, CancellationToken cancellationToken = default)
         {
             Calls++;
+            LastVerificationMode = input.VerificationMode;
             Assert.False(input.IncludeAudio);
             Assert.Null(input.Audio);
             return inner.ExecuteAsync(snapshot, input, progress, cancellationToken);

@@ -80,6 +80,8 @@ struct NapiFunctions {
     napi_status(__cdecl* create_typedarray)(napi_env, napi_typedarray_type, size_t, napi_value, size_t, napi_value*) = nullptr;
     napi_status(__cdecl* call_function)(napi_env, napi_value, napi_value, size_t, const napi_value*, napi_value*) = nullptr;
     napi_status(__cdecl* define_properties)(napi_env, napi_value, size_t, const napi_property_descriptor*) = nullptr;
+    napi_status(__cdecl* is_exception_pending)(napi_env, bool*) = nullptr;
+    napi_status(__cdecl* get_and_clear_last_exception)(napi_env, napi_value*) = nullptr;
 };
 
 NapiFunctions g_napi{};
@@ -120,53 +122,92 @@ bool EnsureNapiResolved() {
         ok = ok && LoadSymbol(host, "napi_create_typedarray", g_napi.create_typedarray);
         ok = ok && LoadSymbol(host, "napi_call_function", g_napi.call_function);
         ok = ok && LoadSymbol(host, "napi_define_properties", g_napi.define_properties);
+        LoadSymbol(host, "napi_is_exception_pending", g_napi.is_exception_pending);
+        LoadSymbol(host, "napi_get_and_clear_last_exception", g_napi.get_and_clear_last_exception);
         g_napi_ready = ok;
     });
     return g_napi_ready;
 }
 
-struct ShmMapping {
+// 底层共享内存映射资源（引用计数独立于 JS 包装句柄生命周期）。
+struct ShmMappingResource {
     void* addr = nullptr;
     HANDLE section = nullptr;
     size_t byte_length = 0;
-    bool closed = false;
     std::atomic<int> ref_count{1};
 };
 
-void ReleaseMappingRef(ShmMapping* mapping) {
-    if (!mapping) return;
-    if (mapping->ref_count.fetch_sub(1, std::memory_order_acq_rel) == 1) {
-        if (mapping->addr != nullptr) {
-            ::UnmapViewOfFile(mapping->addr);
-            mapping->addr = nullptr;
+// JS 包装对象独占的轻句柄；仅在 N-API Finalizer 中 delete，关闭后置空 resource 指针防止 UAF。
+struct ShmHandle {
+    ShmMappingResource* resource = nullptr;
+};
+
+void ReleaseMappingResource(ShmMappingResource* resource) {
+    if (!resource) return;
+    if (resource->ref_count.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+        if (resource->addr != nullptr) {
+            ::UnmapViewOfFile(resource->addr);
+            resource->addr = nullptr;
         }
-        if (mapping->section != nullptr) {
-            ::CloseHandle(mapping->section);
-            mapping->section = nullptr;
+        if (resource->section != nullptr) {
+            ::CloseHandle(resource->section);
+            resource->section = nullptr;
         }
-        delete mapping;
+        delete resource;
     }
 }
 
-void CloseMapping(ShmMapping* mapping) {
-    if (!mapping || mapping->closed) return;
-    mapping->closed = true;
-    ReleaseMappingRef(mapping);
+void CloseHandleResource(ShmHandle* handle) {
+    if (!handle || !handle->resource) return;
+    ShmMappingResource* resource = handle->resource;
+    handle->resource = nullptr;
+    ReleaseMappingResource(resource);
 }
 
 void __cdecl Finalizer(napi_env env, void* finalize_data, void* finalize_hint) {
     (void)env;
     (void)finalize_hint;
-    auto* mapping = static_cast<ShmMapping*>(finalize_data);
-    if (mapping) {
-        CloseMapping(mapping);
+    auto* handle = static_cast<ShmHandle*>(finalize_data);
+    if (handle) {
+        CloseHandleResource(handle);
+        delete handle;
     }
 }
 
 void __cdecl ExternalViewFinalizer(napi_env env, void* finalize_data, void* finalize_hint) {
     (void)env;
     (void)finalize_data;
-    ReleaseMappingRef(static_cast<ShmMapping*>(finalize_hint));
+    ReleaseMappingResource(static_cast<ShmMappingResource*>(finalize_hint));
+}
+
+void __cdecl NoopProbeFinalizer(napi_env env, void* finalize_data, void* finalize_hint) {
+    (void)env;
+    (void)finalize_data;
+    (void)finalize_hint;
+}
+
+void ClearPendingException(napi_env env) {
+    if (!g_napi.is_exception_pending || !g_napi.get_and_clear_last_exception) return;
+    bool pending = false;
+    if (g_napi.is_exception_pending(env, &pending) == napi_ok && pending) {
+        napi_value ignored = nullptr;
+        g_napi.get_and_clear_last_exception(env, &ignored);
+    }
+}
+
+napi_value __cdecl SupportsExternalArrayBuffer(napi_env env, napi_callback_info info) {
+    (void)info;
+    static uint8_t probe_byte = 0;
+    napi_value ab = nullptr;
+    const napi_status status = g_napi.create_external_arraybuffer(
+        env, &probe_byte, 1, NoopProbeFinalizer, nullptr, &ab);
+    const bool supported = (status == napi_ok && ab != nullptr);
+    if (!supported) {
+        ClearPendingException(env);
+    }
+    napi_value result = nullptr;
+    g_napi.get_boolean(env, supported, &result);
+    return result;
 }
 
 void ThrowError(napi_env env, const char* msg) {
@@ -237,10 +278,10 @@ napi_value __cdecl IsClosedCallback(napi_env env, napi_callback_info info) {
     size_t argc = 0;
     napi_value thiz = nullptr;
     g_napi.get_cb_info(env, info, &argc, nullptr, &thiz, nullptr);
-    ShmMapping* m = nullptr;
-    g_napi.unwrap(env, thiz, reinterpret_cast<void**>(&m));
+    ShmHandle* h = nullptr;
+    g_napi.unwrap(env, thiz, reinterpret_cast<void**>(&h));
     napi_value val = nullptr;
-    g_napi.get_boolean(env, m == nullptr || m->closed, &val);
+    g_napi.get_boolean(env, h == nullptr || h->resource == nullptr, &val);
     return val;
 }
 
@@ -253,11 +294,12 @@ napi_value __cdecl ReadSlotCallback(napi_env env, napi_callback_info info) {
         return nullptr;
     }
 
-    ShmMapping* m = nullptr;
-    if (g_napi.unwrap(env, thiz, reinterpret_cast<void**>(&m)) != napi_ok || !m || m->closed || !m->addr) {
+    ShmHandle* h = nullptr;
+    if (g_napi.unwrap(env, thiz, reinterpret_cast<void**>(&h)) != napi_ok || !h || !h->resource || !h->resource->addr) {
         ThrowError(env, "Mapping is closed");
         return nullptr;
     }
+    ShmMappingResource* m = h->resource;
 
     int64_t byte_offset_i64 = 0;
     int64_t exact_bytes_i64 = 0;
@@ -309,11 +351,12 @@ napi_value __cdecl ViewSlotCallback(napi_env env, napi_callback_info info) {
         return nullptr;
     }
 
-    ShmMapping* m = nullptr;
-    if (g_napi.unwrap(env, thiz, reinterpret_cast<void**>(&m)) != napi_ok || !m || m->closed || !m->addr) {
+    ShmHandle* h = nullptr;
+    if (g_napi.unwrap(env, thiz, reinterpret_cast<void**>(&h)) != napi_ok || !h || !h->resource || !h->resource->addr) {
         ThrowError(env, "Mapping is closed");
         return nullptr;
     }
+    ShmMappingResource* m = h->resource;
 
     int64_t byte_offset_i64 = 0;
     int64_t exact_bytes_i64 = 0;
@@ -338,12 +381,14 @@ napi_value __cdecl ViewSlotCallback(napi_env env, napi_callback_info info) {
     void* ptr = static_cast<uint8_t*>(m->addr) + byte_offset;
     napi_value arraybuffer = nullptr;
     if (g_napi.create_external_arraybuffer(env, ptr, exact_bytes, ExternalViewFinalizer, m, &arraybuffer) != napi_ok) {
-        ReleaseMappingRef(m);
+        ReleaseMappingResource(m);
+        ClearPendingException(env);
         ThrowError(env, "Failed to create external ArrayBuffer");
         return nullptr;
     }
     napi_value view = nullptr;
     if (g_napi.create_typedarray(env, napi_uint8_array, exact_bytes, arraybuffer, 0, &view) != napi_ok) {
+        ClearPendingException(env);
         ThrowError(env, "Failed to create Uint8Array view");
         return nullptr;
     }
@@ -354,9 +399,9 @@ napi_value __cdecl CloseCallback(napi_env env, napi_callback_info info) {
     size_t argc = 0;
     napi_value thiz = nullptr;
     g_napi.get_cb_info(env, info, &argc, nullptr, &thiz, nullptr);
-    ShmMapping* m = nullptr;
-    if (g_napi.unwrap(env, thiz, reinterpret_cast<void**>(&m)) == napi_ok && m) {
-        CloseMapping(m);
+    ShmHandle* h = nullptr;
+    if (g_napi.unwrap(env, thiz, reinterpret_cast<void**>(&h)) == napi_ok && h) {
+        CloseHandleResource(h);
     }
     return nullptr;
 }
@@ -461,17 +506,20 @@ napi_value __cdecl OpenReadOnly(napi_env env, napi_callback_info info) {
         return nullptr;
     }
 
-    auto* mapping = new ShmMapping{addr, section, expected_bytes, false};
+    auto* resource = new ShmMappingResource{addr, section, expected_bytes};
+    auto* handle = new ShmHandle{resource};
 
     napi_value result = nullptr;
     if (g_napi.create_object(env, &result) != napi_ok) {
-        CloseMapping(mapping);
+        CloseHandleResource(handle);
+        delete handle;
         ThrowError(env, "Failed to create result object");
         return nullptr;
     }
 
-    if (g_napi.wrap(env, result, mapping, Finalizer, nullptr, nullptr) != napi_ok) {
-        CloseMapping(mapping);
+    if (g_napi.wrap(env, result, handle, Finalizer, nullptr, nullptr) != napi_ok) {
+        CloseHandleResource(handle);
+        delete handle;
         ThrowError(env, "Failed to wrap mapping");
         return nullptr;
     }
@@ -543,8 +591,9 @@ napi_value Init(napi_env env, napi_value exports) {
         {"openReadOnly", nullptr, OpenReadOnly, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"readSlot", nullptr, ModuleReadSlot, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"close", nullptr, ModuleClose, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"supportsExternalArrayBuffer", nullptr, SupportsExternalArrayBuffer, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
-    if (g_napi.define_properties(env, exports, 3, desc) != napi_ok) {
+    if (g_napi.define_properties(env, exports, 4, desc) != napi_ok) {
         return nullptr;
     }
     return exports;
@@ -623,43 +672,79 @@ static bool IsAllowedLinuxShmDir(const std::string& dir) {
     return dir == xdg;
 }
 
-struct ShmMapping {
-    void* addr;
-    size_t byte_length;
-    bool closed;
+// 底层 mmap 共享内存资源（引用计数独立于 JS 包装句柄生命周期）。
+struct ShmMappingResource {
+    void* addr = nullptr;
+    size_t byte_length = 0;
     std::atomic<int> ref_count{1};
 };
 
-static void ReleaseMappingRef(ShmMapping* mapping) {
-    if (!mapping) return;
-    if (mapping->ref_count.fetch_sub(1, std::memory_order_acq_rel) == 1) {
-        if (mapping->addr != MAP_FAILED && mapping->addr != nullptr) {
-            ::munmap(mapping->addr, mapping->byte_length);
-            mapping->addr = nullptr;
+// JS 包装对象独占的轻句柄；仅在 N-API Finalizer 中 delete，关闭后置空 resource 指针防止 UAF。
+struct ShmHandle {
+    ShmMappingResource* resource = nullptr;
+};
+
+static void ReleaseMappingResource(ShmMappingResource* resource) {
+    if (!resource) return;
+    if (resource->ref_count.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+        if (resource->addr != MAP_FAILED && resource->addr != nullptr) {
+            ::munmap(resource->addr, resource->byte_length);
+            resource->addr = nullptr;
         }
-        delete mapping;
+        delete resource;
     }
 }
 
-static void CloseMapping(ShmMapping* mapping) {
-    if (!mapping || mapping->closed) return;
-    mapping->closed = true;
-    ReleaseMappingRef(mapping);
+static void CloseHandleResource(ShmHandle* handle) {
+    if (!handle || !handle->resource) return;
+    ShmMappingResource* resource = handle->resource;
+    handle->resource = nullptr;
+    ReleaseMappingResource(resource);
 }
 
 static void Finalizer(napi_env env, void* finalize_data, void* finalize_hint) {
     (void)env;
     (void)finalize_hint;
-    auto* mapping = static_cast<ShmMapping*>(finalize_data);
-    if (mapping) {
-        CloseMapping(mapping);
+    auto* handle = static_cast<ShmHandle*>(finalize_data);
+    if (handle) {
+        CloseHandleResource(handle);
+        delete handle;
     }
 }
 
 static void ExternalViewFinalizer(napi_env env, void* finalize_data, void* finalize_hint) {
     (void)env;
     (void)finalize_data;
-    ReleaseMappingRef(static_cast<ShmMapping*>(finalize_hint));
+    ReleaseMappingResource(static_cast<ShmMappingResource*>(finalize_hint));
+}
+
+static void NoopProbeFinalizer(napi_env env, void* finalize_data, void* finalize_hint) {
+    (void)env;
+    (void)finalize_data;
+    (void)finalize_hint;
+}
+
+static void ClearPendingException(napi_env env) {
+    bool pending = false;
+    if (napi_is_exception_pending(env, &pending) == napi_ok && pending) {
+        napi_value ignored = nullptr;
+        napi_get_and_clear_last_exception(env, &ignored);
+    }
+}
+
+static napi_value SupportsExternalArrayBuffer(napi_env env, napi_callback_info info) {
+    (void)info;
+    static uint8_t probe_byte = 0;
+    napi_value ab = nullptr;
+    const napi_status status = napi_create_external_arraybuffer(
+        env, &probe_byte, 1, NoopProbeFinalizer, nullptr, &ab);
+    const bool supported = (status == napi_ok && ab != nullptr);
+    if (!supported) {
+        ClearPendingException(env);
+    }
+    napi_value result = nullptr;
+    napi_get_boolean(env, supported, &result);
+    return result;
 }
 
 static void ThrowError(napi_env env, const char* msg) {
@@ -781,19 +866,20 @@ static napi_value OpenReadOnly(napi_env env, napi_callback_info info) {
         return nullptr;
     }
 
-    auto* mapping = new ShmMapping{addr, expected_bytes, false};
+    auto* resource = new ShmMappingResource{addr, expected_bytes};
+    auto* handle = new ShmHandle{resource};
 
     napi_value result;
     if (napi_create_object(env, &result) != napi_ok) {
-        ::munmap(addr, expected_bytes);
-        delete mapping;
+        CloseHandleResource(handle);
+        delete handle;
         ThrowError(env, "Failed to create result object");
         return nullptr;
     }
 
-    if (napi_wrap(env, result, mapping, Finalizer, nullptr, nullptr) != napi_ok) {
-        ::munmap(addr, expected_bytes);
-        delete mapping;
+    if (napi_wrap(env, result, handle, Finalizer, nullptr, nullptr) != napi_ok) {
+        CloseHandleResource(handle);
+        delete handle;
         ThrowError(env, "Failed to wrap mapping");
         return nullptr;
     }
@@ -806,10 +892,10 @@ static napi_value OpenReadOnly(napi_env env, napi_callback_info info) {
         size_t argc = 0;
         napi_value thiz;
         napi_get_cb_info(env, info, &argc, nullptr, &thiz, nullptr);
-        ShmMapping* m = nullptr;
-        napi_unwrap(env, thiz, reinterpret_cast<void**>(&m));
+        ShmHandle* h = nullptr;
+        napi_unwrap(env, thiz, reinterpret_cast<void**>(&h));
         napi_value val;
-        napi_get_boolean(env, m == nullptr || m->closed, &val);
+        napi_get_boolean(env, h == nullptr || h->resource == nullptr, &val);
         return val;
     };
     napi_value is_closed_fn;
@@ -825,11 +911,12 @@ static napi_value OpenReadOnly(napi_env env, napi_callback_info info) {
             return nullptr;
         }
 
-        ShmMapping* m = nullptr;
-        if (napi_unwrap(env, thiz, reinterpret_cast<void**>(&m)) != napi_ok || !m || m->closed) {
+        ShmHandle* h = nullptr;
+        if (napi_unwrap(env, thiz, reinterpret_cast<void**>(&h)) != napi_ok || !h || !h->resource || !h->resource->addr) {
             ThrowError(env, "Mapping is closed");
             return nullptr;
         }
+        ShmMappingResource* m = h->resource;
 
         int64_t byte_offset_i64 = 0;
         int64_t exact_bytes_i64 = 0;
@@ -886,11 +973,12 @@ static napi_value OpenReadOnly(napi_env env, napi_callback_info info) {
             return nullptr;
         }
 
-        ShmMapping* m = nullptr;
-        if (napi_unwrap(env, thiz, reinterpret_cast<void**>(&m)) != napi_ok || !m || m->closed || !m->addr) {
+        ShmHandle* h = nullptr;
+        if (napi_unwrap(env, thiz, reinterpret_cast<void**>(&h)) != napi_ok || !h || !h->resource || !h->resource->addr) {
             ThrowError(env, "Mapping is closed");
             return nullptr;
         }
+        ShmMappingResource* m = h->resource;
 
         int64_t byte_offset_i64 = 0;
         int64_t exact_bytes_i64 = 0;
@@ -915,12 +1003,14 @@ static napi_value OpenReadOnly(napi_env env, napi_callback_info info) {
         void* ptr = static_cast<uint8_t*>(m->addr) + byte_offset;
         napi_value arraybuffer = nullptr;
         if (napi_create_external_arraybuffer(env, ptr, exact_bytes, ExternalViewFinalizer, m, &arraybuffer) != napi_ok) {
-            ReleaseMappingRef(m);
+            ReleaseMappingResource(m);
+            ClearPendingException(env);
             ThrowError(env, "Failed to create external ArrayBuffer");
             return nullptr;
         }
         napi_value view = nullptr;
         if (napi_create_typedarray(env, napi_uint8_array, exact_bytes, arraybuffer, 0, &view) != napi_ok) {
+            ClearPendingException(env);
             ThrowError(env, "Failed to create Uint8Array view");
             return nullptr;
         }
@@ -934,9 +1024,9 @@ static napi_value OpenReadOnly(napi_env env, napi_callback_info info) {
         size_t argc = 0;
         napi_value thiz;
         napi_get_cb_info(env, info, &argc, nullptr, &thiz, nullptr);
-        ShmMapping* m = nullptr;
-        if (napi_unwrap(env, thiz, reinterpret_cast<void**>(&m)) == napi_ok && m) {
-            CloseMapping(m);
+        ShmHandle* h = nullptr;
+        if (napi_unwrap(env, thiz, reinterpret_cast<void**>(&h)) == napi_ok && h) {
+            CloseHandleResource(h);
         }
         return nullptr;
     };
@@ -990,9 +1080,10 @@ static napi_value Init(napi_env env, napi_value exports) {
     napi_property_descriptor desc[] = {
         {"openReadOnly", nullptr, OpenReadOnly, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"readSlot", nullptr, ModuleReadSlot, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"close", nullptr, ModuleClose, nullptr, nullptr, nullptr, napi_default, nullptr}
+        {"close", nullptr, ModuleClose, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"supportsExternalArrayBuffer", nullptr, SupportsExternalArrayBuffer, nullptr, nullptr, nullptr, napi_default, nullptr}
     };
-    napi_define_properties(env, exports, 3, desc);
+    napi_define_properties(env, exports, 4, desc);
     return exports;
 }
 

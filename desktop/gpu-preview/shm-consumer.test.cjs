@@ -292,6 +292,114 @@ test('uses mapping.viewSlot zero-copy view when available and skips readSlot mem
   assert.deepEqual(viewSlotArgs, [1280 * 720 * 4, 1280 * 720 * 4]);
   assert.equal(posted.length, 1);
   assert.equal(posted[0].buffer, fakeView);
+  assert.equal(consumer.isUsingZeroCopyView(), true);
 
   consumer.close();
+});
+
+test('probes supportsExternalArrayBuffer once, caches false result, and skips viewSlot cleanly', () => {
+  let probeCalls = 0;
+  let viewSlotCalls = 0;
+  let readSlotCalls = 0;
+  const shmBridge = {
+    supportsExternalArrayBuffer() {
+      probeCalls++;
+      return false;
+    },
+    openReadOnly() {
+      return {
+        viewSlot() { viewSlotCalls++; throw new Error('should not be called'); },
+        readSlot(_offset, len, dst) { readSlotCalls++; dst.fill(0x3c, 0, Math.min(len, 8)); },
+        close() {},
+      };
+    },
+  };
+
+  for (let run = 0; run < 2; run++) {
+    const posted = [];
+    const consumer = createShmStreamConsumer({
+      shmBridge,
+      shmName: `shm://probe-${run}`,
+      allocationBytes: 1280 * 720 * 4 * 3,
+      size: { width: 1280, height: 720 },
+      strideBytes: 1280 * 4,
+      pixelFormat: 'bgra8888',
+      streamIdentity: { streamId: `s-${run}` },
+      port: { postMessage(msg) { posted.push(msg); }, on() {} },
+    });
+    assert.equal(consumer.isUsingZeroCopyView(), false);
+    consumer.consumeFrame(makeBaseMeta({ streamId: `s-${run}`, slotId: 0, slotEpoch: '1', frameSeq: 1 }));
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].buffer[0], 0x3c);
+    consumer.close();
+  }
+
+  assert.equal(probeCalls, 1);
+  assert.equal(viewSlotCalls, 0);
+  assert.equal(readSlotCalls, 2);
+});
+
+test('falls back to readSlot on external ArrayBuffer creation failure and caches capability across consumers', () => {
+  let viewSlotCalls = 0;
+  let readSlotCalls = 0;
+  const shmBridge = {
+    openReadOnly() {
+      return {
+        viewSlot() {
+          viewSlotCalls++;
+          throw new Error('Failed to create external ArrayBuffer');
+        },
+        readSlot(_offset, len, dst) {
+          readSlotCalls++;
+          dst.fill(0xab, 0, Math.min(len, 16));
+        },
+        close() {},
+      };
+    },
+  };
+
+  const posted1 = [];
+  const consumer1 = createShmStreamConsumer({
+    shmBridge,
+    shmName: 'shm://fallback-1',
+    allocationBytes: 1280 * 720 * 4 * 3,
+    size: { width: 1280, height: 720 },
+    strideBytes: 1280 * 4,
+    pixelFormat: 'bgra8888',
+    streamIdentity: { streamId: 's1' },
+    port: { postMessage(msg) { posted1.push(msg); }, on() {} },
+  });
+
+  // 第一帧触发 viewSlot 失败后自动回退到 readSlot，且不丢帧。
+  consumer1.consumeFrame(makeBaseMeta({ slotId: 0, slotEpoch: '1', frameSeq: 1 }));
+  assert.equal(consumer1.isUsingZeroCopyView(), false);
+  assert.equal(viewSlotCalls, 1);
+  assert.equal(readSlotCalls, 1);
+  assert.equal(posted1.length, 1);
+  assert.equal(posted1[0].buffer[0], 0xab);
+
+  // 第二帧直接走 readSlot，不再调用 viewSlot。
+  consumer1.consumeFrame(makeBaseMeta({ slotId: 1, slotEpoch: '1', slotOffsetBytes: 1280 * 720 * 4, frameSeq: 2 }));
+  assert.equal(viewSlotCalls, 1);
+  assert.equal(readSlotCalls, 2);
+  consumer1.close();
+
+  // 同一个 shmBridge 上的后续 consumer 复用缓存的能力结果，直接走 readSlot。
+  const posted2 = [];
+  const consumer2 = createShmStreamConsumer({
+    shmBridge,
+    shmName: 'shm://fallback-2',
+    allocationBytes: 1280 * 720 * 4 * 3,
+    size: { width: 1280, height: 720 },
+    strideBytes: 1280 * 4,
+    pixelFormat: 'bgra8888',
+    streamIdentity: { streamId: 's2' },
+    port: { postMessage(msg) { posted2.push(msg); }, on() {} },
+  });
+  assert.equal(consumer2.isUsingZeroCopyView(), false);
+  consumer2.consumeFrame(makeBaseMeta({ streamId: 's2', slotId: 0, slotEpoch: '1', frameSeq: 1 }));
+  assert.equal(viewSlotCalls, 1);
+  assert.equal(readSlotCalls, 3);
+  assert.equal(posted2[0].buffer[0], 0xab);
+  consumer2.close();
 });

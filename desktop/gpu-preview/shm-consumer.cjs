@@ -16,6 +16,33 @@ const IDENTITY_KEYS = [
 const extractLease = (m) => Object.fromEntries(IDENTITY_KEYS.map((key) => [key, m[key]]));
 const makeLeaseKey = (m) => IDENTITY_KEYS.map((key) => String(m[key])).join('/');
 
+// 按 shmBridge 实例缓存运行时（Node / Electron V8 Sandbox）是否支持 external ArrayBuffer。
+const externalArrayBufferSupportCache = new WeakMap();
+
+function isExternalArrayBufferUnsupportedError(err) {
+  const msg = String(err?.message ?? err ?? '');
+  return /external\s+arraybuffer|external\s+buffer|arraybuffer.*not\s+supported/i.test(msg);
+}
+
+function probeExternalArrayBufferSupport(shmBridge) {
+  if (!shmBridge || typeof shmBridge !== 'object') return false;
+  if (externalArrayBufferSupportCache.has(shmBridge)) {
+    return externalArrayBufferSupportCache.get(shmBridge);
+  }
+  if (typeof shmBridge.supportsExternalArrayBuffer === 'function') {
+    let supported = false;
+    try {
+      supported = Boolean(shmBridge.supportsExternalArrayBuffer());
+    } catch {
+      supported = false;
+    }
+    externalArrayBufferSupportCache.set(shmBridge, supported);
+    return supported;
+  }
+  // 未暴露探测接口时暂返回 undefined，在首次 viewSlot 调用时根据成败缓存结论。
+  return undefined;
+}
+
 function allocateExactFrameBuffer(strideBytes, height) {
   if (!Number.isSafeInteger(strideBytes) || strideBytes <= 0 || strideBytes % 4 !== 0) {
     throw new Error(`Invalid strideBytes: ${strideBytes}`);
@@ -179,7 +206,8 @@ function createShmStreamConsumer(options) {
   }
 
   const mapping = shmBridge.openReadOnly(shmName, allocationBytes);
-  const useZeroCopyView = typeof mapping.viewSlot === 'function';
+  const probedExternalSupport = probeExternalArrayBufferSupport(shmBridge);
+  let useZeroCopyView = typeof mapping.viewSlot === 'function' && probedExternalSupport !== false;
   let frameBuffer = null;
   let exactFrameBytes;
   try {
@@ -319,10 +347,29 @@ function createShmStreamConsumer(options) {
     }
 
     // 优先通过只读 external ArrayBuffer 视图直接交给 MessagePortMain.postMessage 同步序列化，
-    // 消除 Main 线程的第一次整帧 memcpy；无 viewSlot 时平滑回退到 readSlot。
-    const payloadBuffer = useZeroCopyView
-      ? mapping.viewSlot(metadata.slotOffsetBytes, exactFrameBytes)
-      : (mapping.readSlot(metadata.slotOffsetBytes, exactFrameBytes, frameBuffer), frameBuffer);
+    // 消除 Main 线程的第一次整帧 memcpy；Electron V8 Sandbox 等不支持 external ArrayBuffer 的环境
+    // 在探测或首次创建失败时自动回退到 readSlot 并缓存能力判断结果。
+    let payloadBuffer;
+    if (useZeroCopyView) {
+      try {
+        payloadBuffer = mapping.viewSlot(metadata.slotOffsetBytes, exactFrameBytes);
+        externalArrayBufferSupportCache.set(shmBridge, true);
+      } catch (err) {
+        if (isExternalArrayBufferUnsupportedError(err)) {
+          externalArrayBufferSupportCache.set(shmBridge, false);
+          useZeroCopyView = false;
+          frameBuffer ??= allocateExactFrameBuffer(strideBytes, size.height).buffer;
+          mapping.readSlot(metadata.slotOffsetBytes, exactFrameBytes, frameBuffer);
+          payloadBuffer = frameBuffer;
+        } else {
+          throw err;
+        }
+      }
+    } else {
+      frameBuffer ??= allocateExactFrameBuffer(strideBytes, size.height).buffer;
+      mapping.readSlot(metadata.slotOffsetBytes, exactFrameBytes, frameBuffer);
+      payloadBuffer = frameBuffer;
+    }
 
     // Electron MessagePortMain.postMessage does NOT support ArrayBuffer transfer lists:
     // pass strictly 1 argument so CloneableMessage / Mojo BigBuffer copies synchronously.
@@ -354,6 +401,7 @@ function createShmStreamConsumer(options) {
     getOutstandingCount: () => state.outstanding.size,
     getPeakOutstanding: () => state.peakOutstanding,
     getFrameBufferByteLength: () => exactFrameBytes,
+    isUsingZeroCopyView: () => useZeroCopyView,
   };
 }
 
@@ -364,4 +412,5 @@ module.exports = {
   allocateExactFrameBuffer,
   validateShmFrameMetadata,
   createShmStreamConsumer,
+  probeExternalArrayBufferSupport,
 };

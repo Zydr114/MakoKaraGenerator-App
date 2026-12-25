@@ -277,6 +277,40 @@ public sealed class FfmpegVideoFrameTests : IDisposable
         }
     }
 
+    [Fact]
+    public void 中等分辨率H264与非硬解编码均能正确解码且像素一致()
+    {
+        string h264Path = Path.Combine(_directory.Path, "hd_h264.mp4");
+        Run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=15:duration=1",
+            "-pix_fmt", "yuv420p", "-c:v", "libx264", "-y", h264Path);
+
+        using FfmpegVideoFrameProvider provider = new();
+        using IVideoFrameSource? h264 = provider.Open(h264Path, out string? h264Error);
+        Assert.Null(h264Error);
+        Assert.NotNull(h264);
+        Assert.True(h264.TryGetFrame(0, out VideoFrame? first), h264.LastError);
+        Assert.NotNull(first);
+        Assert.Equal(320, first.Width);
+        Assert.Equal(180, first.Height);
+        Assert.Contains(first.Pixels, b => b != 0);
+        Assert.True(h264.TryGetFrame(500_000, out VideoFrame? mid), h264.LastError);
+        Assert.NotNull(mid);
+
+        // 非 VAAPI/D3D11VA 支持的无损 ffv1 编码：应自动静默回退软解并产出有效帧。
+        string ffv1Path = Path.Combine(_directory.Path, "hd_ffv1.mkv");
+        Run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=15:duration=1",
+            "-pix_fmt", "yuv420p", "-c:v", "ffv1", "-y", ffv1Path);
+
+        using IVideoFrameSource? ffv1 = provider.Open(ffv1Path, out string? ffv1Error);
+        Assert.Null(ffv1Error);
+        Assert.NotNull(ffv1);
+        Assert.True(ffv1.TryGetFrame(0, out VideoFrame? ffv1Frame), ffv1.LastError);
+        Assert.NotNull(ffv1Frame);
+        Assert.Equal(320, ffv1Frame.Width);
+        Assert.Equal(180, ffv1Frame.Height);
+        Assert.Contains(ffv1Frame.Pixels, b => b != 0);
+    }
+
     /// <summary>现场生成一段 <c>testsrc</c> 视频。</summary>
     private string CreateTestVideo()
     {

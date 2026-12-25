@@ -9,7 +9,8 @@ public sealed partial class FfmpegVideoFrameProvider
     private sealed class FfmpegVideoFrameSource : IVideoFrameSource
     {
         private readonly string _ffmpegPath, _path;
-        private const int PrefetchCapacity = 6;
+        private const int PrefetchCapacity = 8;
+        private static readonly Lazy<string?> LinuxVaapiDevice = new(FindLinuxVaapiDevice);
         private readonly Stack<byte[]> _buffers = new(PrefetchCapacity + 2);
         private readonly Lock _sourceGate = new();
         private VideoFrame? _frame;
@@ -24,6 +25,8 @@ public sealed partial class FfmpegVideoFrameProvider
         private long _cachedFrameIndex;
         private bool _hasCachedFrame;
         private bool _scaledOutputUnavailable;
+        private bool _hwDecodeUnavailable;
+        private bool _usingHwDecode;
         private readonly TimeSpan _operationTimeout;
         private readonly string? _demuxer;
 
@@ -94,8 +97,15 @@ public sealed partial class FfmpegVideoFrameProvider
 
                         ReaderEnd end = await _reader!.ConfigureAwait(false);
                         var errors = _process!.Errors;
+                        bool wasHwDecode = _usingHwDecode;
                         await DisposeProcessAsync().ConfigureAwait(false);
                         deadline.ThrowIfExpired();
+                        if (wasHwDecode && end.PartialBytes == 0 && _nextFrameIndex == target)
+                        {
+                            _hwDecodeUnavailable = true;
+                            await RestartAsync(target, deadline.Token).ConfigureAwait(false);
+                            continue;
+                        }
                         if (end.Error is not null)
                         {
                             LastError = end.Error.Message;
@@ -200,6 +210,7 @@ public sealed partial class FfmpegVideoFrameProvider
             await DisposeProcessAsync().ConfigureAwait(false);
             var args = new List<string> { "-v", "error" };
             AddSelfContainedArguments(args, _demuxer);
+            _usingHwDecode = TryAddHardwareDecodeArguments(args);
             if (target > 0)
             { args.Add("-ss"); args.Add((target / FrameRate).ToString("0.######", CultureInfo.InvariantCulture)); }
             args.AddRange(["-i", _path, "-an", "-sn"]);
@@ -228,9 +239,44 @@ public sealed partial class FfmpegVideoFrameProvider
             _nextFrameIndex = target;
             LastError = null;
         }
+        private bool TryAddHardwareDecodeArguments(List<string> args)
+        {
+            if (_hwDecodeUnavailable || Width < 256 || Height < 144) return false;
+            if (string.Equals(Environment.GetEnvironmentVariable("MAKO_VIDEO_HWDECODE"), "0", StringComparison.Ordinal))
+                return false;
+            if (OperatingSystem.IsLinux())
+            {
+                if (LinuxVaapiDevice.Value is not { } device) return false;
+                args.AddRange(["-hwaccel", "vaapi", "-hwaccel_device", device]);
+                return true;
+            }
+            if (OperatingSystem.IsWindows())
+            {
+                args.AddRange(["-hwaccel", "d3d11va"]);
+                return true;
+            }
+            return false;
+        }
+
+        private static string? FindLinuxVaapiDevice()
+        {
+            if (!OperatingSystem.IsLinux() || !Directory.Exists("/dev/dri")) return null;
+            try
+            {
+                foreach (string path in Directory.EnumerateFiles("/dev/dri", "renderD*").OrderBy(static p => p, StringComparer.Ordinal))
+                {
+                    if (File.Exists(path)) return path;
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return null;
+        }
+
         private async Task DisposeProcessAsync()
         {
             _hasCachedFrame = false;
+            _usingHwDecode = false;
             var process = Interlocked.Exchange(ref _process, null);
             if (process is null) return;
             _prefetchCancellation!.Cancel();

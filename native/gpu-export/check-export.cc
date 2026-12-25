@@ -4,8 +4,20 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dirent.h>
 #include <vector>
 #include <vulkan/vulkan.h>
+
+namespace {
+int CountOpenFds() {
+  DIR *dir = opendir("/proc/self/fd");
+  if (!dir) return -1;
+  int count = 0;
+  while (readdir(dir) != nullptr) count++;
+  closedir(dir);
+  return count;
+}
+} // namespace
 
 static void Die(const char *msg, int code = 1) {
   std::fprintf(stderr, "FATAL: %s (code=%d)\n", msg, code);
@@ -321,6 +333,36 @@ int main(int argc, char **argv) {
               sec, total_frames / sec);
 
   mkg_gpu_export_destroy(session);
+
+  // Verify partial initialization failures do not leak DMA-BUF fds or output files.
+  int baseline_fds = CountOpenFds();
+  for (int attempt = 0; attempt < 10; attempt++) {
+    mkg_gpu_export_session *failed_session = nullptr;
+    mkg_gpu_export_target_info failed_targets[kLaneCount]{};
+    for (uint32_t k = 0; k < kLaneCount; k++)
+      failed_targets[k].size = sizeof(mkg_gpu_export_target_info);
+    mkg_gpu_export_config bad_vaapi_cfg = cfg;
+    bad_vaapi_cfg.vaapi_device_path = "/dev/dri/renderD999";
+    mkg_gpu_export_status fail_st = mkg_gpu_export_create_multi(
+        ctxs, kLaneCount, &bad_vaapi_cfg, &failed_session, failed_targets, &err);
+    if (fail_st == MKG_GPU_EXPORT_OK || failed_session != nullptr)
+      Die("expected bad vaapi path create_multi to fail");
+
+    mkg_gpu_export_config bad_out_cfg = cfg;
+    bad_out_cfg.output_path = "/nonexistent-mkg-dir/out.mp4";
+    fail_st = mkg_gpu_export_create_multi(
+        ctxs, kLaneCount, &bad_out_cfg, &failed_session, failed_targets, &err);
+    if (fail_st == MKG_GPU_EXPORT_OK || failed_session != nullptr)
+      Die("expected bad output path create_multi to fail");
+  }
+  int after_fds = CountOpenFds();
+  if (baseline_fds >= 0 && after_fds > baseline_fds) {
+    std::fprintf(stderr, "FD leak detected after failed create_multi: before=%d after=%d\n",
+                 baseline_fds, after_fds);
+    return 2;
+  }
+  std::printf("Partial-init failure cleanup verified (fds: %d -> %d)\n",
+              baseline_fds, after_fds);
   for (uint32_t k = 0; k < kLaneCount; k++) {
     vkDestroyImage(lanes[k].device, lanes[k].y_src, nullptr);
     vkFreeMemory(lanes[k].device, lanes[k].y_mem, nullptr);

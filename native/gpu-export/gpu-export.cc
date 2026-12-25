@@ -137,6 +137,61 @@ struct VulkanLane {
 
   std::mutex slot_mutex;
   std::condition_variable slot_cv;
+
+  VulkanLane() = default;
+  VulkanLane(const VulkanLane &) = delete;
+  VulkanLane &operator=(const VulkanLane &) = delete;
+  ~VulkanLane() { CleanupVulkan(); }
+
+  void CleanupVulkan() noexcept {
+    if (!vk_device) {
+      for (auto &slot : slots) {
+        if (slot.dmabuf_fd >= 0) {
+          close(slot.dmabuf_fd);
+          slot.dmabuf_fd = -1;
+        }
+      }
+      slots.clear();
+      return;
+    }
+    for (auto &slot : slots) {
+      if (slot.fence && slot.fence_submitted) {
+        vkWaitForFences(vk_device, 1, &slot.fence, VK_TRUE, UINT64_MAX);
+        slot.fence_submitted = false;
+      }
+    }
+    for (auto &slot : slots) {
+      if (slot.dmabuf_fd >= 0) {
+        close(slot.dmabuf_fd);
+        slot.dmabuf_fd = -1;
+      }
+      if (slot.fence) {
+        vkDestroyFence(vk_device, slot.fence, nullptr);
+        slot.fence = VK_NULL_HANDLE;
+      }
+      if (slot.image) {
+        vkDestroyImage(vk_device, slot.image, nullptr);
+        slot.image = VK_NULL_HANDLE;
+      }
+      if (slot.memory) {
+        vkFreeMemory(vk_device, slot.memory, nullptr);
+        slot.memory = VK_NULL_HANDLE;
+      }
+    }
+    slots.clear();
+    if (cmd_pool) {
+      vkDestroyCommandPool(vk_device, cmd_pool, nullptr);
+      cmd_pool = VK_NULL_HANDLE;
+    }
+    if (staging_image) {
+      vkDestroyImage(vk_device, staging_image, nullptr);
+      staging_image = VK_NULL_HANDLE;
+    }
+    if (staging_memory) {
+      vkFreeMemory(vk_device, staging_memory, nullptr);
+      staging_memory = VK_NULL_HANDLE;
+    }
+  }
 };
 
 struct QueuedFrame {
@@ -189,6 +244,9 @@ struct mkg_gpu_export_session {
   std::string err_message;
 
   bool finished = false;
+  bool finished_successfully = false;
+  bool created_output_file = false;
+  std::string output_path;
   bool has_encoded_frame = false;
   std::atomic<uint64_t> frames_submitted{0};
   std::atomic<uint64_t> frames_repeated{0};
@@ -311,46 +369,15 @@ struct mkg_gpu_export_session {
     }
 
     for (auto &lane : lanes) {
-      if (!lane || !lane->vk_device)
-        continue;
-      for (auto &slot : lane->slots) {
-        if (slot.fence && slot.fence_submitted) {
-          vkWaitForFences(lane->vk_device, 1, &slot.fence, VK_TRUE, UINT64_MAX);
-          slot.fence_submitted = false;
-        }
-      }
-      for (auto &slot : lane->slots) {
-        if (slot.dmabuf_fd >= 0) {
-          close(slot.dmabuf_fd);
-          slot.dmabuf_fd = -1;
-        }
-        if (slot.fence) {
-          vkDestroyFence(lane->vk_device, slot.fence, nullptr);
-          slot.fence = VK_NULL_HANDLE;
-        }
-        if (slot.image) {
-          vkDestroyImage(lane->vk_device, slot.image, nullptr);
-          slot.image = VK_NULL_HANDLE;
-        }
-        if (slot.memory) {
-          vkFreeMemory(lane->vk_device, slot.memory, nullptr);
-          slot.memory = VK_NULL_HANDLE;
-        }
-      }
-      if (lane->cmd_pool) {
-        vkDestroyCommandPool(lane->vk_device, lane->cmd_pool, nullptr);
-        lane->cmd_pool = VK_NULL_HANDLE;
-      }
-      if (lane->staging_image) {
-        vkDestroyImage(lane->vk_device, lane->staging_image, nullptr);
-        lane->staging_image = VK_NULL_HANDLE;
-      }
-      if (lane->staging_memory) {
-        vkFreeMemory(lane->vk_device, lane->staging_memory, nullptr);
-        lane->staging_memory = VK_NULL_HANDLE;
-      }
+      if (lane)
+        lane->CleanupVulkan();
     }
     lanes.clear();
+
+    if (created_output_file && !finished_successfully && !output_path.empty()) {
+      std::remove(output_path.c_str());
+      created_output_file = false;
+    }
   }
 
   void InitVulkanLane(VulkanLane &lane, const mkg_gpu_export_context &ctx,
@@ -674,6 +701,8 @@ struct mkg_gpu_export_session {
     if (!(fmt_ctx->oformat->flags & AVFMT_NOFILE)) {
       CheckAv(avio_open(&fmt_ctx->pb, cfg.output_path, AVIO_FLAG_WRITE),
               "open output mp4 file");
+      output_path = cfg.output_path;
+      created_output_file = true;
     }
 
     AVDictionary *mux_opts = nullptr;
@@ -1023,6 +1052,7 @@ struct mkg_gpu_export_session {
     finished = true;
     StopEncoderThread(/*abort_now=*/false);
     ThrowIfError();
+    finished_successfully = true;
   }
 };
 
@@ -1070,14 +1100,15 @@ mkg_gpu_export_status mkg_gpu_export_create_multi(
 
       session->lanes.reserve(lane_count);
       for (uint32_t k = 0; k < lane_count; k++) {
-        auto lane = std::make_unique<VulkanLane>();
-        session->InitVulkanLane(*lane, contexts[k], slots_per_lane);
+        session->lanes.push_back(std::make_unique<VulkanLane>());
+        VulkanLane &lane = *session->lanes.back();
+        session->InitVulkanLane(lane, contexts[k], slots_per_lane);
         out_targets[k].version = MKG_GPU_EXPORT_ABI_VERSION;
         out_targets[k].vk_image =
-            reinterpret_cast<uint64_t>(lane->staging_image);
+            reinterpret_cast<uint64_t>(lane.staging_image);
         out_targets[k].vk_device_memory =
-            reinterpret_cast<uint64_t>(lane->staging_memory);
-        out_targets[k].allocation_bytes = lane->staging_alloc_size;
+            reinterpret_cast<uint64_t>(lane.staging_memory);
+        out_targets[k].allocation_bytes = lane.staging_alloc_size;
         out_targets[k].width = session->packed_width;
         out_targets[k].height = session->packed_height;
         out_targets[k].vk_format = static_cast<uint32_t>(VK_FORMAT_R8G8B8A8_UNORM);
@@ -1085,9 +1116,8 @@ mkg_gpu_export_status mkg_gpu_export_create_multi(
         out_targets[k].vk_usage = static_cast<uint32_t>(kStagingUsage);
         out_targets[k].vk_initial_layout =
             static_cast<uint32_t>(VK_IMAGE_LAYOUT_UNDEFINED);
-        out_targets[k].queue_family = lane->vk_queue_family;
+        out_targets[k].queue_family = lane.vk_queue_family;
         out_targets[k].reserved = 0;
-        session->lanes.push_back(std::move(lane));
       }
 
       session->InitSharedVaapiAndEncoder(*config);

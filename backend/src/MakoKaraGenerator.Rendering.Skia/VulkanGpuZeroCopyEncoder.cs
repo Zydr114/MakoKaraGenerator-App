@@ -21,7 +21,8 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
     private readonly object _cancelGate = new();
     private IntPtr _session;
     private IntPtr _cancelSession;
-    private bool _finished;
+    private bool _finishAttempted;
+    private bool _finishSucceeded;
     private bool _disposed;
     private int _framesWritten;
     private long _nextSizeRead;
@@ -123,7 +124,11 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
             var error = GpuExportNative.Error.Create();
             var status = GpuExportNative.CreateMulti(contexts, in nativeCfg, out session, targets, ref error);
             if (status != GpuExportNative.Status.Ok || session == IntPtr.Zero)
+            {
+                if (session != IntPtr.Zero) GpuExportNative.Destroy(session);
+                TryDeleteFileQuietly(config.OutputPath);
                 return null;
+            }
 
             for (int i = 0; i < deviceArray.Length; i++)
             {
@@ -282,9 +287,9 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
         lock (_lifecycleGate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_finished)
-                throw new InvalidOperationException("零拷贝编码会话已经完成。");
-            _finished = true;
+            if (_finishAttempted)
+                throw new InvalidOperationException("零拷贝编码会话已经完成或已尝试结束。");
+            _finishAttempted = true;
             var stats = GpuExportNative.Stats.Create();
             var error = GpuExportNative.Error.Create();
             var status = GpuExportNative.Finish(_session, ref stats, ref error);
@@ -293,6 +298,9 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
 
             long fileSize = TryReadActualFileLength(_outputPath);
             Volatile.Write(ref _cachedOutputBytes, fileSize);
+            if (_maximumOutputBytes is { } limit && fileSize > limit)
+                throw new IOException($"零拷贝编码最终输出体积（{fileSize} 字节）超过允许上限（{limit} 字节）。");
+            _finishSucceeded = true;
             return new GpuZeroCopyExportStats(
                 checked((int)stats.FramesSubmitted),
                 fileSize,
@@ -332,7 +340,7 @@ internal sealed class VulkanGpuZeroCopyEncoder : IDisposable
                     _backendTargets[i] = null;
                 }
             }
-            if (!_finished)
+            if (!_finishSucceeded)
                 TryDeleteFileQuietly(_outputPath);
         }
     }

@@ -401,6 +401,43 @@ public sealed class ZeroCopyAndTransparentExitRegressionTests : IDisposable
         }
     }
 
+    [Fact]
+    [Trait("Category", "RequiresVulkan")]
+    public async Task ZeroCopy_FailedInitOrFinish_RemovesTemporaryOutputFile()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        Project project = await CreateClusterExitProjectAsync();
+        ProjectSnapshot snapshot = ProjectSnapshot.FromProject(project);
+        using var videos = new FfmpegVideoFrameProvider();
+        var compiler = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"));
+        var factory = new ProjectRenderSessionFactory(compiler, videos, renderBackend: "vulkan", graphPixelChecks: false);
+
+        await using var baseSession = await factory.CreateParallelAsync(snapshot, 1);
+        var session = Assert.IsAssignableFrom<IGpuZeroCopyExportRenderSession>(baseSession);
+
+        // 1. 初始化失败（无效 VAAPI 路径）：返回 null 且不遗留临时输出文件。
+        string failedInitPath = Path.Combine(_directory.Path, "failed-init.mp4");
+        IGpuZeroCopyExportChannel? failedChannel = await session.TryOpenGpuZeroCopyExportAsync(
+            new GpuZeroCopyExportConfig(failedInitPath, 320, 180, 30, 1, 20, "/dev/dri/renderD999", null));
+        Assert.Null(failedChannel);
+        Assert.False(File.Exists(failedInitPath));
+
+        // 2. Finish 失败（极小字节上限）：抛异常且 DisposeAsync 后删除失败的临时输出文件。
+        string failedFinishPath = Path.Combine(_directory.Path, "failed-finish.mp4");
+        await using (IGpuZeroCopyExportChannel? channel = await session.TryOpenGpuZeroCopyExportAsync(
+            new GpuZeroCopyExportConfig(failedFinishPath, 320, 180, 30, 1, 20, null, 16)))
+        {
+            Assert.NotNull(channel);
+            var t0 = await channel.BeginRenderAndSubmitAsync(
+                new RenderRequest { Project = snapshot, TimeUs = 0, Quality = RenderQuality.Final }, 0, false);
+            using (await t0.WaitAsync(TimeSpan.FromSeconds(5))) { }
+            await Assert.ThrowsAsync<IOException>(() => channel.FinishAsync().AsTask());
+        }
+        Assert.False(File.Exists(failedFinishPath), "Finish 失败的零拷贝临时输出文件必须在 Dispose 后被删除。");
+    }
+
     private static async Task<Project> CreateClusterExitProjectAsync()
     {
         var package = await EffectPackageStorage.ReadSupportedDirectoryAsync(

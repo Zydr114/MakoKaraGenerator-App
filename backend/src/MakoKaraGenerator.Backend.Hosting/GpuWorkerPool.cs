@@ -22,11 +22,13 @@ public sealed class GpuWorkerPool : IAsyncDisposable
     private readonly GpuWorkerSparePool<WorkerProcessProxy> _pool;
     private readonly SemaphoreSlim _configurationGate = new(1, 1);
     private readonly GpuDeploymentIdentity _deployment;
+    private sealed record CachedConfigurationIdentity(long Generation, string Identity);
     private readonly object _deploymentCacheGate = new();
     private readonly List<FileSystemWatcher> _deploymentWatchers = [];
-    private string? _cachedConfigurationIdentity;
-    private int _deploymentDirty = 1;
+    private CachedConfigurationIdentity? _cachedConfiguration;
+    private long _deploymentGeneration = 1;
     private bool _watchersActive;
+    internal Action? BeforeDeploymentReadForTests { get; set; }
     private readonly object _onDemandGate = new();
     private readonly HashSet<OnDemandSlot> _onDemandSlots = [];
     private bool _disposed;
@@ -179,15 +181,15 @@ public sealed class GpuWorkerPool : IAsyncDisposable
     }
 
     private void OnDeploymentChanged(object sender, FileSystemEventArgs e) =>
-        Interlocked.Exchange(ref _deploymentDirty, 1);
+        Interlocked.Increment(ref _deploymentGeneration);
 
     private void OnDeploymentRenamed(object sender, RenamedEventArgs e) =>
-        Interlocked.Exchange(ref _deploymentDirty, 1);
+        Interlocked.Increment(ref _deploymentGeneration);
 
     private void OnDeploymentWatcherError(object sender, ErrorEventArgs e)
     {
-        Interlocked.Exchange(ref _deploymentDirty, 1);
-        _watchersActive = false;
+        Volatile.Write(ref _watchersActive, false);
+        Interlocked.Increment(ref _deploymentGeneration);
     }
 
     private void DisposeDeploymentWatchers()
@@ -205,41 +207,44 @@ public sealed class GpuWorkerPool : IAsyncDisposable
         _deploymentWatchers.Clear();
     }
 
-    internal void MarkDeploymentDirtyForTesting() => Interlocked.Exchange(ref _deploymentDirty, 1);
+    internal void MarkDeploymentDirtyForTesting() => Interlocked.Increment(ref _deploymentGeneration);
 
     internal string ConfigurationIdentity()
     {
-        if (_watchersActive && Volatile.Read(ref _deploymentDirty) == 0 && _cachedConfigurationIdentity is { } fastCached)
-            return fastCached;
+        if (Volatile.Read(ref _watchersActive))
+        {
+            long currentGen = Volatile.Read(ref _deploymentGeneration);
+            CachedConfigurationIdentity? fastCached = Volatile.Read(ref _cachedConfiguration);
+            if (fastCached is not null && fastCached.Generation == currentGen)
+                return fastCached.Identity;
+        }
 
         lock (_deploymentCacheGate)
         {
-            if (_watchersActive && Volatile.Read(ref _deploymentDirty) == 0 && _cachedConfigurationIdentity is { } lockedCached)
-                return lockedCached;
+            long observedGen = Volatile.Read(ref _deploymentGeneration);
+            if (Volatile.Read(ref _watchersActive)
+                && _cachedConfiguration is { } lockedCached
+                && lockedCached.Generation == observedGen)
+                return lockedCached.Identity;
 
-            // 先清脏标志再读取目录；若读取期间发生并发修改，事件回调会重新标脏；
-            // 若重新计算失败（如文件暂不可读或遭篡改），立即恢复脏标记避免后续误复用旧缓存。
-            Interlocked.Exchange(ref _deploymentDirty, 0);
-            try
+            BeforeDeploymentReadForTests?.Invoke();
+
+            using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(new
             {
-                using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(new
-                {
-                    _options.FileName, _options.Arguments, _options.CancellationGracePeriod,
-                    _options.ExportMediaFileSizeLimitBytes, _options.RenderBackend,
-                    _options.EnableGpuPreview, _options.EnableGpuPreviewBenchmark,
-                    ScriptCompilationIdentity = _options.ScriptCompilationService?.Identity,
-                }));
-                hash.AppendData(System.Text.Encoding.UTF8.GetBytes(_deployment.Read()));
-                string computed = Convert.ToHexStringLower(hash.GetHashAndReset());
-                _cachedConfigurationIdentity = computed;
-                return computed;
-            }
-            catch
-            {
-                Interlocked.Exchange(ref _deploymentDirty, 1);
-                throw;
-            }
+                _options.FileName, _options.Arguments, _options.CancellationGracePeriod,
+                _options.ExportMediaFileSizeLimitBytes, _options.RenderBackend,
+                _options.EnableGpuPreview, _options.EnableGpuPreviewBenchmark,
+                ScriptCompilationIdentity = _options.ScriptCompilationService?.Identity,
+            }));
+            hash.AppendData(System.Text.Encoding.UTF8.GetBytes(_deployment.Read()));
+            string computed = Convert.ToHexStringLower(hash.GetHashAndReset());
+
+            // 仅当计算期间部署代次未发生变化时才原子发布缓存，避免覆盖读取期间发生的新变更。
+            if (Volatile.Read(ref _deploymentGeneration) == observedGen)
+                Volatile.Write(ref _cachedConfiguration, new CachedConfigurationIdentity(observedGen, computed));
+
+            return computed;
         }
     }
 

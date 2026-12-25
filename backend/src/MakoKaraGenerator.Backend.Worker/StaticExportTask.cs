@@ -69,16 +69,13 @@ internal static class StaticExportTask
             {
                 ValidateCompressedProbe(actual, format);
                 long durationUs = actual!.DurationUs;
-                if (durationUs <= 0)
+                long? maxDuration = metadata.ResourcePolicy?.MaxCompressedAudioDurationUs;
+                if (IsProbeAudioDurationAnomalous(durationUs, audio.Size, format, maxDuration))
                 {
                     long samples = await CountCompressedSamplesAsync(new RestrictedCompressedReader(metadata.FfmpegPath, format), audio.Path,
-                        actual.SampleRate, token, metadata.ResourcePolicy?.MaxCompressedAudioDurationUs,
+                        actual.SampleRate, token, maxDuration,
                         enforceBudget: metadata.ResourcePolicy is not null).ConfigureAwait(false);
                     durationUs = checked((long)((Int128)samples * 1_000_000 / actual.SampleRate));
-                }
-                else if (metadata.ResourcePolicy?.MaxCompressedAudioDurationUs is { } maxDuration && durationUs > maxDuration)
-                {
-                    throw Fail("WorkerExportAudioBudgetExceeded");
                 }
                 sourceAudioDuration = durationUs;
                 decodedAudio = actual with { DurationUs = durationUs };
@@ -408,6 +405,20 @@ internal static class StaticExportTask
         => BackendAudioInputProfiles.TryResolveExportAudioProfile(audio.AudioProfile, out string resolved)
             ? resolved : throw Fail("WorkerExportAudioUnsupported");
     private static string AudioFormat(WorkerExportAudioGrant audio) => BackendAudioInputProfiles.GetInputFormat(AudioProfile(audio));
+    internal static bool IsProbeAudioDurationAnomalous(long durationUs, long fileSizeBytes, string format, long? maxDurationUs)
+    {
+        if (durationUs <= 0 || fileSizeBytes <= 0)
+            return true;
+        // 超过时长上限时回退到真实解码采样计数，避免虚高容器头误报超预算。
+        if (maxDurationUs is { } limit && durationUs > limit)
+            return true;
+        // 通过文件字节数与探测时长反推等效码率，过滤明显虚高（极低码率）或虚低（极高码率）的异常容器头。
+        double impliedBitsPerSecond = fileSizeBytes * 8_000_000d / durationUs;
+        double minPlausibleBps = 4_000d;
+        double maxPlausibleBps = string.Equals(format, "flac", StringComparison.Ordinal) ? 20_000_000d : 2_000_000d;
+        return !double.IsFinite(impliedBitsPerSecond) || impliedBitsPerSecond < minPlausibleBps || impliedBitsPerSecond > maxPlausibleBps;
+    }
+
     internal static void ValidateCompressedProbe(AudioStreamInfo? info, string format)
     {
         bool identity = format switch

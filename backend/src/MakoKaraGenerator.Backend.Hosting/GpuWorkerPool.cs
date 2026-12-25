@@ -205,7 +205,9 @@ public sealed class GpuWorkerPool : IAsyncDisposable
         _deploymentWatchers.Clear();
     }
 
-    private string ConfigurationIdentity()
+    internal void MarkDeploymentDirtyForTesting() => Interlocked.Exchange(ref _deploymentDirty, 1);
+
+    internal string ConfigurationIdentity()
     {
         if (_watchersActive && Volatile.Read(ref _deploymentDirty) == 0 && _cachedConfigurationIdentity is { } fastCached)
             return fastCached;
@@ -215,20 +217,29 @@ public sealed class GpuWorkerPool : IAsyncDisposable
             if (_watchersActive && Volatile.Read(ref _deploymentDirty) == 0 && _cachedConfigurationIdentity is { } lockedCached)
                 return lockedCached;
 
-            // 先清脏标志再读取目录；若读取期间发生并发修改，事件回调会重新标脏，下次调用必重算。
+            // 先清脏标志再读取目录；若读取期间发生并发修改，事件回调会重新标脏；
+            // 若重新计算失败（如文件暂不可读或遭篡改），立即恢复脏标记避免后续误复用旧缓存。
             Interlocked.Exchange(ref _deploymentDirty, 0);
-            using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(new
+            try
             {
-                _options.FileName, _options.Arguments, _options.CancellationGracePeriod,
-                _options.ExportMediaFileSizeLimitBytes, _options.RenderBackend,
-                _options.EnableGpuPreview, _options.EnableGpuPreviewBenchmark,
-                ScriptCompilationIdentity = _options.ScriptCompilationService?.Identity,
-            }));
-            hash.AppendData(System.Text.Encoding.UTF8.GetBytes(_deployment.Read()));
-            string computed = Convert.ToHexStringLower(hash.GetHashAndReset());
-            _cachedConfigurationIdentity = computed;
-            return computed;
+                using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    _options.FileName, _options.Arguments, _options.CancellationGracePeriod,
+                    _options.ExportMediaFileSizeLimitBytes, _options.RenderBackend,
+                    _options.EnableGpuPreview, _options.EnableGpuPreviewBenchmark,
+                    ScriptCompilationIdentity = _options.ScriptCompilationService?.Identity,
+                }));
+                hash.AppendData(System.Text.Encoding.UTF8.GetBytes(_deployment.Read()));
+                string computed = Convert.ToHexStringLower(hash.GetHashAndReset());
+                _cachedConfigurationIdentity = computed;
+                return computed;
+            }
+            catch
+            {
+                Interlocked.Exchange(ref _deploymentDirty, 1);
+                throw;
+            }
         }
     }
 

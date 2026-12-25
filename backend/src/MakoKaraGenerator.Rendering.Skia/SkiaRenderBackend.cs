@@ -15,7 +15,8 @@ internal enum SkiaRenderBackend
 internal sealed record SkiaRenderBackendOptions(
     SkiaRenderBackend Backend = SkiaRenderBackend.Cpu,
     bool EnableGpuPreview = false,
-    PreviewTransportKind? PreviewTransport = null)
+    PreviewTransportKind? PreviewTransport = null,
+    int ConcurrentDeviceCount = 1)
 {
     public static SkiaRenderBackendOptions FromEnvironment() =>
         Parse(Environment.GetEnvironmentVariable("MAKO_RENDER_BACKEND"));
@@ -80,7 +81,7 @@ internal static class SkiaRenderDeviceFactory
         return options.Backend switch
         {
             SkiaRenderBackend.Cpu => new CpuSkiaRenderDevice(),
-            SkiaRenderBackend.Vulkan => VulkanSkiaRenderDevice.Create(options.EnableGpuPreview, options.PreviewTransport),
+            SkiaRenderBackend.Vulkan => VulkanSkiaRenderDevice.Create(options.EnableGpuPreview, options.PreviewTransport, options.ConcurrentDeviceCount),
             _ => throw new InvalidOperationException($"不支持的 Skia 渲染后端：{options.Backend}。"),
         };
     }
@@ -192,7 +193,7 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
 
     public SkiaRenderDeviceInfo Info { get; }
 
-    public static VulkanSkiaRenderDevice Create(bool enableGpuPreview = false, PreviewTransportKind? previewTransport = null)
+    public static VulkanSkiaRenderDevice Create(bool enableGpuPreview = false, PreviewTransportKind? previewTransport = null, int concurrentDeviceCount = 1)
     {
         SharpVkNativeLoader.EnsureInstalled();
         bool requireDmaBufExport = enableGpuPreview &&
@@ -288,8 +289,10 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
             };
             context = GRContext.CreateVulkan(backendContext)
                 ?? throw new InvalidOperationException("Skia Ganesh 无法基于 Vulkan device 创建 GRContext。");
-            // 提升 Ganesh GPU 资源缓存上限（默认 96 MiB 偏小），减少 F16 离屏层与路径缓存抖动。
-            context.SetResourceCacheLimit(512L * 1024 * 1024);
+            // 按设备显存容量与并发设备数动态分配 Ganesh GPU 资源缓存预算，避免多路并行时累计显存膨胀。
+            long deviceLocalBytes = QueryDeviceLocalMemoryBytes(physical);
+            long resourceCacheLimitBytes = ComputeVulkanResourceCacheLimitBytes(deviceLocalBytes, concurrentDeviceCount);
+            context.SetResourceCacheLimit(resourceCacheLimitBytes);
             Interlocked.Increment(ref _contextInitializations);
             var info = new SkiaRenderDeviceInfo("vulkan", $"0x{properties.VendorID:X8}", properties.DeviceName,
                 FormatDriverVersion(properties.DriverVersion), FormatApiVersion(properties.ApiVersion));
@@ -318,6 +321,41 @@ internal sealed class VulkanSkiaRenderDevice : ISkiaRenderDevice
                 () => instance?.Dispose(),
                 () => { if (vulkanLibrary != IntPtr.Zero) NativeLibrary.Free(vulkanLibrary); });
             throw new InvalidOperationException($"Vulkan Skia 渲染设备初始化失败；已拒绝回落 CPU：{error.Message}", error);
+        }
+    }
+
+    internal static long ComputeVulkanResourceCacheLimitBytes(long deviceLocalMemoryBytes, int concurrentDeviceCount)
+    {
+        const long minPerDevice = 96L * 1024 * 1024;
+        const long maxPerDevice = 512L * 1024 * 1024;
+        const long minTotalPool = 128L * 1024 * 1024;
+        const long maxTotalPool = 768L * 1024 * 1024;
+        const long fallbackTotalPool = 512L * 1024 * 1024;
+
+        int lanes = Math.Max(1, concurrentDeviceCount);
+        long totalBudget = deviceLocalMemoryBytes > 0
+            ? Math.Clamp(deviceLocalMemoryBytes / 8, minTotalPool, maxTotalPool)
+            : fallbackTotalPool;
+        return Math.Clamp(totalBudget / lanes, minPerDevice, maxPerDevice);
+    }
+
+    private static long QueryDeviceLocalMemoryBytes(PhysicalDevice physical)
+    {
+        try
+        {
+            var memProps = physical.GetMemoryProperties();
+            if (memProps.MemoryHeaps is null || memProps.MemoryHeaps.Length == 0) return 0;
+            long total = 0;
+            foreach (var heap in memProps.MemoryHeaps)
+            {
+                if (heap.Flags.HasFlag(MemoryHeapFlags.DeviceLocal))
+                    total = checked(total + (long)(ulong)heap.Size);
+            }
+            return total;
+        }
+        catch
+        {
+            return 0;
         }
     }
 

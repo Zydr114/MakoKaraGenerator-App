@@ -13,6 +13,8 @@ public sealed partial class SkiaRenderPipeline
     private readonly record struct GlowMember(TextRun Run, StrokeLayers Outline, GlowContribution Light);
     private readonly record struct GlowCutout(TextRun Run, StrokeLayers Outline);
 
+    internal bool DisableGlowBoundsForTesting { get; set; }
+
     private void DrawGlowPass(SKCanvas canvas, RenderRequest request, SceneLineSample scene, ShapedLine shaped,
         TextLayoutOptions options, LyricStyle lineStyle, float origin, float baseline, bool antialias,
         ImageSurfaceBudgetFrame? resources, CapturePaint capture, List<TextRun> runs)
@@ -153,6 +155,7 @@ public sealed partial class SkiaRenderPipeline
 
         SKRect? ComputeGlowBounds(IEnumerable<GlowMember> glowMembers, IEnumerable<GlowCutout> glowCutouts)
         {
+            if (DisableGlowBoundsForTesting) return null;
             SKRect acc = SKRect.Empty;
             foreach (var member in glowMembers)
             {
@@ -174,8 +177,8 @@ public sealed partial class SkiaRenderPipeline
                 float by = baseline + (run.Ruby?.Baseline ?? 0f);
                 float reach = outline.IsEnabled ? outline.TotalWidthPx : 0f;
                 var join = spread > 0f ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin);
-                float expand = (reach + spread) * StrokeMiterFactor(join) + MathF.Ceiling(3.5f * blurRadius) + 4f;
-                SKRect? rect = ComputeTextLayerBounds(runShaped, ox, by, run.Units, expand);
+                float contourExpand = (reach + spread) * StrokeMiterFactor(join) + 4f;
+                SKRect? rect = ComputeTextLayerBounds(runShaped, ox, by, run.Units, contourExpand);
                 if (rect is null) return false;
                 SKRect mapped = rect.Value;
                 if (run.Matrix is { } matrix)
@@ -183,9 +186,11 @@ public sealed partial class SkiaRenderPipeline
                     var skMatrix = new SKMatrix((float)matrix.A, (float)matrix.C, (float)matrix.Tx,
                         (float)matrix.B, (float)matrix.D, (float)matrix.Ty, 0f, 0f, 1f);
                     mapped = skMatrix.MapRect(mapped);
-                    // 缩放矩阵可能放大描边与模糊，保守多留 4px 安全边距。
-                    mapped.Inflate(4f, 4f);
                 }
+                // 外发光 Gaussian 模糊挂在外层 SaveLinearLayer（run.Matrix 之外的画布空间），
+                // 必须在 MapRect 之后按画布像素施加 blurRadius 扩展，避免缩小变换错误压缩模糊边距导致光晕裁切。
+                float blurPad = blurRadius > 0f ? MathF.Ceiling(3.5f * blurRadius) + 4f : 4f;
+                mapped.Inflate(blurPad, blurPad);
                 total = total.IsEmpty ? mapped : SKRect.Union(total, mapped);
                 return true;
             }

@@ -15,7 +15,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly FfmpegVideoFrameProvider? _sharedPreviewVideos = enableGpuPreview ? FfmpegVideoFrameProvider.CreateSelfContained() : null;
-    private readonly ConcurrentDictionary<(string PackageId, string Revision), EffectPackageContents>? _packageCache = enableGpuPreview ? new() : null;
+    private readonly EffectPackageContentCache? _packageCache = enableGpuPreview ? new() : null;
     private IRenderFrameSession? _session;
     private ProjectSnapshot? _snapshot;
     private ProjectRuntimeInput? _runtimeInput;

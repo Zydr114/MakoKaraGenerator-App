@@ -138,7 +138,8 @@ public sealed class ProjectRenderSessionFactory(IScriptCompilationService compil
         PreviewTransportKind? transport = enableGpuPreview
             ? PreviewTransportSelector.Resolve(vulkan ? PreviewWireConventions.ApiVulkan : PreviewWireConventions.ApiCpu, previewTransport)
             : null;
-        if (enableGpuPreview) backend = backend with { EnableGpuPreview = true, PreviewTransport = transport };
+        if (enableGpuPreview) backend = backend with { EnableGpuPreview = true, PreviewTransport = transport, ConcurrentDeviceCount = 1 };
+        else if (vulkan) backend = backend with { ConcurrentDeviceCount = laneCount };
 
         ReadOnlyMemory<byte>[] fonts = CollectFonts(snapshot);
         SkiaTextLayoutEngine? LayoutEngine() => fonts.Length == 0 ? null : new SkiaTextLayoutEngine(fonts);

@@ -75,7 +75,7 @@ internal sealed class ProjectRuntimeInput : IDisposable
     internal static async Task<ProjectRuntimeInput> OpenAsync(ReadOnlyMemory<byte> bytes, CancellationToken token,
         IScriptCompilationService? fixedCompiler = null,
         FfmpegVideoFrameProvider? sharedVideos = null,
-        ConcurrentDictionary<(string PackageId, string Revision), EffectPackageContents>? packageCache = null)
+        EffectPackageContentCache? packageCache = null)
     {
         var prepared = fixedCompiler is null ? WorkerScriptInputs.Read(bytes, token) : (Source: bytes, Compiler: fixedCompiler);
         bytes = prepared.Source;
@@ -86,7 +86,7 @@ internal sealed class ProjectRuntimeInput : IDisposable
             EnsureNoLinks(packageGrant.DirectoryPath, directory: true);
             var key = (packageGrant.PackageId, packageGrant.Revision);
             EffectPackageContents package;
-            if (packageCache is not null && packageCache.TryGetValue(key, out EffectPackageContents? cached))
+            if (packageCache is not null && packageCache.TryGet(key, out EffectPackageContents? cached) && cached is not null)
             {
                 packageUsage.Claim("manifest.json", cached.Manifest.Length);
                 foreach (var file in cached.Files) packageUsage.Claim(file.Path, file.Content.Length);
@@ -98,7 +98,7 @@ internal sealed class ProjectRuntimeInput : IDisposable
                     null, packageUsage, token).ConfigureAwait(false);
                 if (package.PackageId != packageGrant.PackageId || package.Revision != packageGrant.Revision)
                     throw new WorkerProtocolException("固定包目录身份已改变。", "ProjectRuntimeSourceChanged");
-                packageCache?.TryAdd(key, package);
+                packageCache?.Set(key, package);
             }
             packages.Add(key, package);
         }

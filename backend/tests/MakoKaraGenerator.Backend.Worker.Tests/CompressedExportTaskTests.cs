@@ -87,13 +87,21 @@ public sealed class CompressedExportTaskTests
         Assert.True(tail > 0 && Math.Sqrt(tailEnergy / tail) < .001, "音轨结束后必须补静音。");
     }
 
-    [Fact]
-    public async Task Probe缺失时长时回退完整解码采样报告实际短音轨()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("1000")]
+    [InlineData("0.001")]
+    public async Task Probe缺失或异常时长时回退完整解码采样报告实际短音轨(string? reportedDuration)
     {
         using TemporaryDirectory directory = new(); string source = await EncodeAsync(directory, "mp3", 48000, 1, false);
-        string json = JsonSerializer.Serialize(new { streams = new[] { new { codec_name = "mp3", sample_rate = 48000, channels = 1 } },
-            format = new { format_name = "mp3" } });
-        string probe = CreatePythonScript(directory, "missing-duration-probe", $$"""
+        object streamObj = reportedDuration is null
+            ? new { codec_name = "mp3", sample_rate = 48000, channels = 1 }
+            : new { codec_name = "mp3", sample_rate = 48000, channels = 1, duration = reportedDuration };
+        object formatObj = reportedDuration is null
+            ? new { format_name = "mp3" }
+            : new { format_name = "mp3", duration = reportedDuration };
+        string json = JsonSerializer.Serialize(new { streams = new[] { streamObj }, format = formatObj });
+        string probe = CreatePythonScript(directory, "anomalous-duration-probe", $$"""
             import subprocess, sys
             if {{JsonSerializer.Serialize(source)}} in sys.argv:
                 print({{JsonSerializer.Serialize(json)}})

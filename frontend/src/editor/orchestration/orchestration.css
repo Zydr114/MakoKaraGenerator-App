@@ -11,7 +11,7 @@
   flex: 1 1 0;
   min-height: 80px;
   overflow: auto;
-  padding: 0 6px 8px;
+  padding: 0 var(--space-1-5) var(--space-2);
 }
 
 /* 结构树：分节标题是来源，行里是图标、名称、徽标与角色。外层滚动，树自己不滚。 */
@@ -23,8 +23,8 @@
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 2px 8px;
-  font-size: 12px;
+  gap: var(--space-0-5) var(--space-2);
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .structure-tree .tree-head .sec-title {
@@ -37,14 +37,14 @@
 }
 .structure-tree .tree-head .sec-empty {
   flex-basis: 100%;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 .node {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .node > .ic {
   width: 18px;
@@ -59,17 +59,17 @@
 }
 .node-badge {
   flex: none;
-  padding: 0 5px;
+  padding: 0 var(--space-1-5);
   border-radius: var(--radius-tag);
   background: var(--secondary-container);
   color: var(--on-secondary-container);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 18px;
 }
 .node .role {
   flex: none;
   margin-left: auto;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--on-surface-variant);
 }
 .tree-row[data-selected] .node > .ic,
@@ -82,8 +82,8 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 0 10px 6px 12px;
+  gap: var(--space-1-5);
+  padding: 0 var(--space-2-5) var(--space-1-5) var(--space-3);
   --label-w: 60px;
 }
 .kv .field {
@@ -93,10 +93,10 @@
   flex: none;
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 10px;
+  gap: var(--space-0-5) var(--space-2-5);
   margin: 0;
-  padding: 0 12px 4px;
-  font-size: 12px;
+  padding: 0 var(--space-3) var(--space-1);
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .assign-layout {
@@ -105,14 +105,14 @@
 .assign-hint {
   flex: none;
   margin: 0;
-  padding: 0 12px 6px;
+  padding: 0 var(--space-3) var(--space-1-5);
 }
 .assign-range {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 6px 6px 12px;
+  gap: var(--space-1);
+  padding: 0 var(--space-1-5) var(--space-1-5) var(--space-3);
 }
 .assign-list {
   flex: 1 1 auto;
@@ -124,24 +124,24 @@
 .assign-tools {
   flex: none;
   display: flex;
-  gap: 2px;
-  padding: 4px 4px 0;
+  gap: var(--space-0-5);
+  padding: var(--space-1) var(--space-1) 0;
 }
 .assign-list > .note {
   flex: none;
   margin: 0;
-  padding: 0 12px 4px;
+  padding: 0 var(--space-3) var(--space-1);
 }
 .assign-list .list {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 2px 4px 6px;
+  padding: var(--space-0-5) var(--space-1) var(--space-1-5);
 }
 .assign-list .list-empty {
-  padding: 4px 8px 8px;
+  padding: var(--space-1) var(--space-2) var(--space-2);
   text-align: left;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .clip {
@@ -149,7 +149,7 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .clip > .ic {
   width: 16px;
@@ -160,7 +160,7 @@
   flex: none;
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   box-shadow: inset 0 0 0 1px var(--outline-variant);
 }
 .clip-text {
@@ -177,7 +177,7 @@
 }
 .clip-text .faint,
 .clip > .faint {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 .clip > .faint {
   flex: none;
@@ -214,7 +214,7 @@
 .canvas-status {
   flex: none;
   margin: 0;
-  padding: 0 24px 8px;
+  padding: 0 var(--space-6) var(--space-2);
 }
 
 /* 画布叠加层（W4 设计 §13.6）：坐标是画布坐标，线宽按屏幕像素。画面背景不定，用固定的亮色加一圈暗边。 */
@@ -226,34 +226,34 @@
   touch-action: none;
   /* 双击选中句子时不要选中文字：按在选区上拖动会变成浏览器的原生拖放（pointercancel）。 */
   user-select: none;
-  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.9));
+  filter: drop-shadow(0 0 1px var(--canvas-overlay-shadow));
 }
 .canvas-overlay polygon {
   fill: none;
   vector-effect: non-scaling-stroke;
 }
 .overlay-frame {
-  stroke: rgb(255 213 79 / 0.9);
+  stroke: var(--canvas-overlay-frame);
   stroke-width: 1;
   stroke-dasharray: 6 4;
 }
 .overlay-ink {
-  stroke: rgb(255 255 255 / 0.6);
+  stroke: var(--canvas-overlay-ink);
   stroke-width: 1;
 }
 .overlay-selected {
-  stroke: rgb(79 195 247);
+  stroke: var(--canvas-overlay-cluster);
   stroke-width: 2.5;
 }
 .overlay-selected-ink {
-  stroke: rgb(79 195 247);
+  stroke: var(--canvas-overlay-cluster);
   stroke-width: 1.5;
 }
 /* 句子焦点：和节点选中框区分开，画这一句自己的墨迹。 */
 .canvas-overlay .overlay-line {
-  stroke: rgb(174 234 0);
+  stroke: var(--canvas-overlay-particle);
   stroke-width: 2;
-  fill: rgb(174 234 0 / 0.1);
+  fill: var(--canvas-overlay-particle-fill);
 }
 
 /* ———— 右栏：检查器 ———— */
@@ -278,22 +278,22 @@
 .slot-block {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .slots {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 .slot {
   min-height: 32px;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 0 2px 0 12px;
-  border-radius: 8px;
+  gap: var(--space-0-5);
+  padding: 0 var(--space-0-5) 0 var(--space-3);
+  border-radius: var(--radius-field);
   background: var(--field);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .slot-n {
   width: 14px;
@@ -306,9 +306,9 @@
   flex: 1;
   min-width: 0;
   height: 28px;
-  padding: 0 4px;
+  padding: 0 var(--space-1);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-tag);
   background: none;
   color: inherit;
   font: inherit;
@@ -330,15 +330,15 @@
   cursor: default;
 }
 .slot-poses summary {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
   cursor: pointer;
 }
 .slot-poses[open] summary {
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 .pose + .pose {
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 .line-lead-in > span {
   font-size: var(--fs-sm);
@@ -346,12 +346,12 @@
 
 /* ———— 对话框 ———— */
 .orch-dialog .note + .note {
-  margin-top: -4px;
+  margin-top: calc(var(--space-1) * -1);
 }
 .clip-range {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   --label-w: auto;
 }
 .clip-range .tf {
@@ -363,19 +363,19 @@
 .generate-kinds {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 24px;
+  gap: var(--space-2) var(--space-6);
 }
 .generate-excluded {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .generate-result {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .generate-summary {
   margin: 0;
@@ -387,8 +387,8 @@
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 4px;
+  gap: var(--space-0-5);
+  padding: var(--space-1);
   border-radius: var(--radius-panel);
   background: var(--dialog-field);
 }
@@ -396,16 +396,16 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 8px;
+  gap: var(--space-0-5) var(--space-2);
   min-height: 32px;
-  padding: 0 4px;
+  padding: 0 var(--space-1);
 }
 .generate-row .checkbox {
   flex: 1 1 200px;
   min-width: 0;
 }
 .generate-facts {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .generate-row.status-Skipped .checkbox {
   opacity: 0.6;
@@ -419,13 +419,13 @@
 .layout-presets .radio-desc {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .layout-sketch {
   width: 100%;
   max-width: 168px;
   height: auto;
-  margin-top: 6px;
+  margin-top: var(--space-1-5);
 }
 .layout-sketch-canvas {
   fill: var(--stage);
@@ -436,7 +436,7 @@
 }
 .layout-impact {
   margin: 0;
-  padding: 10px 12px;
+  padding: var(--space-2-5) var(--space-3);
   border-radius: var(--radius-panel);
   background: var(--dialog-field);
   font-size: var(--fs-sm);
@@ -449,18 +449,18 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .lead-in-svg-editor textarea {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
 }
 
 .lead-in-style .lead-in-presets {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .lead-in-style .select-value .menu-desc {
   display: none;
@@ -471,47 +471,47 @@
   cursor: pointer;
 }
 .lead-in-details[open] summary {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 .lead-in-details .note {
-  margin-top: 6px;
+  margin-top: var(--space-1-5);
 }
 .lead-in-list .assign-tools {
   flex-wrap: wrap;
 }
 .lead-in-list-meta {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: var(--space-1);
   flex: none;
 }
 
 .lead-in-appearance {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .lead-in-appearance-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
 }
 .lead-in-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .lead-in-field-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .lead-in-ctl-line {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
 }

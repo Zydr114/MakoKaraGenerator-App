@@ -11,13 +11,13 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  padding: 0 10px 6px;
+  padding: 0 var(--space-2-5) var(--space-1-5);
 }
 .atree {
   flex: 1 1 0;
   min-height: 60px;
   overflow: auto;
-  padding: 0 6px 8px;
+  padding: 0 var(--space-1-5) var(--space-2);
   scrollbar-width: thin;
   scrollbar-color: var(--outline-variant) transparent;
 }
@@ -28,8 +28,8 @@
   height: 30px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 10px 0 calc(6px + var(--d, 0) * 18px);
+  gap: var(--space-1-5);
+  padding: 0 var(--space-2-5) 0 calc(6px + var(--d, 0) * 18px);
   border-radius: 999px;
   white-space: nowrap;
   font-size: var(--fs);
@@ -51,7 +51,7 @@
   display: grid;
   place-items: center;
   padding: 0;
-  margin: 0 -4px;
+  margin: 0 calc(var(--space-1) * -1);
   border: 0;
   border-radius: 50%;
   background: none;
@@ -91,7 +91,7 @@
   width: 18px;
   flex: none;
   text-align: right;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--outline);
   font-variant-numeric: tabular-nums;
 }
@@ -105,7 +105,7 @@
   max-width: 45%;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 400;
   color: var(--on-surface-variant);
 }
@@ -122,8 +122,8 @@
   max-width: 45%;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
+  gap: var(--space-1-5);
+  font-size: var(--fs-xs);
   font-weight: 500;
   color: var(--on-surface-variant);
 }
@@ -131,7 +131,7 @@
   flex: none;
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: var(--primary);
 }
 .asg.off i {
@@ -146,21 +146,21 @@
 .tokchips {
   display: flex;
   flex-wrap: wrap;
-  gap: 3px;
-  padding: 2px 10px 6px 64px;
+  gap: var(--space-1);
+  padding: var(--space-0-5) var(--space-2-5) var(--space-1-5) 64px;
 }
 .tok {
   min-height: var(--target-min);
   min-width: var(--target-min);
-  padding: 0 5px;
+  padding: 0 var(--space-1-5);
   display: inline-grid;
   place-items: center;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-tag);
   background: var(--field);
   color: inherit;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 .tok:hover {
@@ -178,7 +178,7 @@
   font-weight: 600;
 }
 .target-empty {
-  padding: 4px 16px 8px;
+  padding: var(--space-1) var(--space-4) var(--space-2);
 }
 /* 编排对象：左栏下部的浅底块，固定约 1/3 高度，独立滚动，避免被上方歌词列表挤压 */
 .sect.target-objects {
@@ -188,10 +188,10 @@
 }
 .target-objects .atree {
   min-height: 0;
-  padding: 0 4px 6px;
+  padding: 0 var(--space-1) var(--space-1-5);
 }
 .target-objects .target-empty {
-  padding: 0 12px 8px;
+  padding: 0 var(--space-3) var(--space-2);
 }
 .at.object-section {
   font-weight: 500;
@@ -207,11 +207,11 @@
 .appearance-canvas .preview-title {
   height: 46px;
   flex: none;
-  margin: 0 -8px;
+  margin: 0 calc(var(--space-2) * -1);
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 8px;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
 }
 .appearance-canvas .preview-title .pane-title-text {
   font-size: var(--fs);
@@ -231,24 +231,24 @@
   flex: none;
   width: 14px;
   height: 14px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
 }
 .acards {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 /* 一个分配一张简洁 MD3 卡片：图标、名称、启停开关与图标操作 */
 .acard {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .acard-top {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-height: 32px;
 }
 .acard-ic {
@@ -262,7 +262,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 .ainfo b {
   font-size: var(--fs);
@@ -274,16 +274,16 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .acard-controls {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 .acard .small {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .acard.disabled .acard-ic {
@@ -296,12 +296,12 @@
 .applied-banner {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 2px 4px 2px 10px;
+  gap: var(--space-2);
+  padding: var(--space-0-5) var(--space-1) var(--space-0-5) var(--space-2-5);
   border-radius: var(--radius-field);
   background: var(--ok-container);
   color: var(--ok);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .applied-banner > .ic {
   flex: none;
@@ -318,51 +318,51 @@
 .scope-switch {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .application-summary {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .application-summary p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .application-summary .btn {
-  margin-left: -8px;
+  margin-left: calc(var(--space-2) * -1);
 }
 .application-orphans {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-top: 4px;
+  gap: var(--space-1);
+  padding-top: var(--space-1);
 }
 .orphan-list {
   margin: 0;
-  padding-left: 18px;
-  font-size: 12.5px;
+  padding-left: var(--space-4);
+  font-size: var(--fs-sm);
 }
 .override-list dd {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 /* 外观来源：名称、取值、来自哪一层（可点） */
 .srcs {
   margin: 0;
   display: grid;
   grid-template-columns: max-content minmax(72px, 1fr) minmax(0, max-content);
-  gap: 0 10px;
+  gap: 0 var(--space-2-5);
   align-items: center;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .srcs > div {
   display: contents;
 }
 .srcs dt {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .srcs dd {
@@ -372,7 +372,7 @@
 .srcs .v {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   overflow: hidden;
   font-variant-numeric: tabular-nums;
 }
@@ -394,13 +394,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: 28px;
-  padding: 0 6px;
-  margin-right: -6px;
+  padding: 0 var(--space-1-5);
+  margin-right: calc(var(--space-1-5) * -1);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-tag);
   background: none;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
   white-space: nowrap;
 }
@@ -437,15 +437,15 @@ button.source-row:focus-visible {
 }
 .template-picker .dbody {
   gap: 0;
-  padding: 0 16px 8px;
+  padding: 0 var(--space-4) var(--space-2);
 }
 .ptools {
   position: sticky;
   top: 0;
   z-index: 1;
   display: flex;
-  gap: 8px;
-  padding: 0 8px 6px;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) var(--space-1-5);
   background: var(--dialog);
 }
 .ptools .tf:first-child {
@@ -456,30 +456,30 @@ button.source-row:focus-visible {
 }
 .template-picker .dbody > .progress,
 .template-picker .dbody > .note {
-  margin: 4px 8px;
+  margin: var(--space-1) var(--space-2);
 }
 .picker-group .grouphead {
-  padding: 0 8px 6px;
+  padding: 0 var(--space-2) var(--space-1-5);
 }
 .picker-group + .picker-group {
-  margin-top: 6px;
+  margin-top: var(--space-1-5);
 }
 .picker-empty {
-  padding: 0 8px 4px;
+  padding: 0 var(--space-2) var(--space-1);
 }
 .tcards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 8px;
+  gap: var(--space-2);
 }
 .template-card {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 6px 6px 8px;
+  gap: var(--space-1-5);
+  padding: var(--space-1-5) var(--space-1-5) var(--space-2);
   border: 0;
-  border-radius: 16px;
+  border-radius: var(--radius-panel);
   background: var(--field);
   color: inherit;
   font: inherit;
@@ -497,7 +497,7 @@ button.source-row:focus-visible {
   aspect-ratio: 16 / 9;
   display: grid;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--radius-row);
   background: var(--stage);
 }
 .tthumb .template-thumb {
@@ -509,8 +509,8 @@ button.source-row:focus-visible {
   min-height: 20px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 4px;
+  gap: var(--space-1-5);
+  padding: 0 var(--space-1);
 }
 .template-card b {
   min-width: 0;
@@ -523,17 +523,17 @@ button.source-row:focus-visible {
   flex: none;
   height: 18px;
   margin-left: auto;
-  padding: 0 6px;
-  font-size: 11px;
+  padding: 0 var(--space-1-5);
+  font-size: var(--fs-xs);
 }
 .template-card .small {
-  margin-top: -4px;
-  padding: 0 4px;
+  margin-top: calc(var(--space-1) * -1);
+  padding: 0 var(--space-1);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .template-card.selected {
@@ -563,8 +563,8 @@ button.source-row:focus-visible {
 .picker-trial .thead {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 14px 18px 10px;
+  gap: var(--space-2);
+  padding: var(--space-3-5) var(--space-4) var(--space-2-5);
 }
 .picker-trial h3 {
   min-width: 0;
@@ -579,14 +579,14 @@ button.source-row:focus-visible {
   flex: none;
 }
 .pvf {
-  padding: 0 18px;
+  padding: 0 var(--space-4);
 }
 .pvf .preview-frame {
-  border-radius: 10px;
+  border-radius: var(--radius-row);
   background: var(--stage-high);
 }
 .pvf .preview-overlay {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: var(--stage-ink2);
 }
 .pvf .preview-overlay.err {
@@ -595,16 +595,16 @@ button.source-row:focus-visible {
 .pvcap,
 .pvnote {
   margin: 0;
-  padding: 6px 18px 4px;
-  font-size: 12px;
+  padding: var(--space-1-5) var(--space-4) var(--space-1);
+  font-size: var(--fs-sm);
   color: var(--stage-ink2);
   font-variant-numeric: tabular-nums;
 }
 .pvnote {
-  padding-bottom: 14px;
+  padding-bottom: var(--space-3-5);
 }
 .picker-side .dsec:first-of-type {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 .picker-input .tf.side {
   --label-w: 72px;
@@ -625,23 +625,23 @@ button.source-row:focus-visible {
 .appearance-insp .template-grp {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 2px 16px 10px;
+  gap: var(--space-2);
+  padding: var(--space-0-5) var(--space-4) var(--space-2-5);
 }
 .appearance-insp .template-grp.assigned {
-  margin: 0 12px 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
+  margin: 0 var(--space-3) var(--space-2-5);
+  padding: var(--space-2-5) var(--space-3);
+  border-radius: var(--radius-row);
   background: var(--surface-low);
 }
 .template-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .appearance-insp .template-grp:not(.assigned) .template-actions {
-  margin-left: -6px;
+  margin-left: calc(var(--space-1-5) * -1);
 }
 
 .appearance-tabs {
@@ -649,7 +649,7 @@ button.source-row:focus-visible {
   flex-direction: column;
 }
 .appearance-tabs > .tab-list.line {
-  padding: 0 12px;
+  padding: 0 var(--space-3);
   border-bottom: 1px solid var(--line);
 }
 .appearance-tabs > .tab-panel {
@@ -660,10 +660,10 @@ button.source-row:focus-visible {
   flex-direction: column;
 }
 .appearance-pane-note {
-  padding: 16px;
+  padding: var(--space-4);
 }
 .appearance-foot {
-  padding: 10px 16px 4px;
+  padding: var(--space-2-5) var(--space-4) var(--space-1);
   border-top: 1px solid var(--line);
 }
 
@@ -699,16 +699,16 @@ button.source-row:focus-visible {
   min-height: 38px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
   color: var(--on-surface);
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 600;
 }
 .basic-category-heading small {
   margin-inline-start: auto;
   color: var(--on-surface-variant);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 400;
 }
 .basic-category-toggle {
@@ -724,13 +724,13 @@ button.source-row:focus-visible {
 .basic-advanced.open > .basic-category-toggle { color: var(--primary); }
 .basic-category-toggle .chev { width: 18px; height: 18px; color: var(--on-surface-variant); transition: transform .16s ease; }
 .basic-advanced.open > .basic-category-toggle .chev { transform: rotate(90deg); }
-.basic-category-groups { padding-inline-start: 12px; }
+.basic-category-groups { padding-inline-start: var(--space-3); }
 .basic-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px 10px 16px;
+  gap: var(--space-2);
+  padding: var(--space-2-5) var(--space-3) var(--space-2-5) var(--space-4);
   border-bottom: 1px solid var(--line);
 }
 .basic-group {
@@ -741,8 +741,8 @@ button.source-row:focus-visible {
   min-height: 44px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 16px 10px 12px;
+  gap: var(--space-2);
+  padding: var(--space-2-5) var(--space-4) var(--space-2-5) var(--space-3);
   border: 0;
   background: transparent;
   color: inherit;
@@ -759,7 +759,7 @@ button.source-row:focus-visible {
 }
 .basic-group-title {
   flex: none;
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 600;
   color: var(--on-surface);
 }
@@ -770,7 +770,7 @@ button.source-row:focus-visible {
   flex: 1;
   min-width: 0;
   text-align: right;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.35;
   color: var(--on-surface-variant);
   overflow-wrap: anywhere;
@@ -779,11 +779,11 @@ button.source-row:focus-visible {
   flex: none;
   min-width: 20px;
   height: 20px;
-  padding: 0 6px;
+  padding: 0 var(--space-1-5);
   display: inline-grid;
   place-items: center;
-  border-radius: 10px;
-  font-size: 11px;
+  border-radius: var(--radius-row);
+  font-size: var(--fs-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   background: var(--secondary-container);
@@ -792,26 +792,26 @@ button.source-row:focus-visible {
 .basic-fields {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 4px 12px 16px 16px;
+  gap: var(--space-2-5);
+  padding: var(--space-1) var(--space-3) var(--space-4) var(--space-4);
   min-width: 0;
 }
 .basic-property {
   display: grid;
   grid-template-columns: 82px minmax(0, 1fr) 28px;
   align-items: center;
-  gap: 6px 8px;
+  gap: var(--space-1-5) var(--space-2);
   min-height: 32px;
 }
 .basic-property.is-leaf .basic-label {
-  padding-left: 8px;
+  padding-left: var(--space-2);
 }
 .basic-label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.35;
   color: var(--on-surface-variant);
 }
@@ -826,7 +826,7 @@ button.source-row:focus-visible {
 .basic-control {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
 }
 .basic-control > .switch {
@@ -847,15 +847,15 @@ button.source-row:focus-visible {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 2px;
+  gap: var(--space-2);
+  padding-top: var(--space-0-5);
 }
 .basic-mixed {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 10px;
+  gap: var(--space-2);
+  padding: var(--space-2-5) var(--space-3);
+  border-radius: var(--radius-row);
   background: var(--surface-low);
 }
 
@@ -863,7 +863,7 @@ button.source-row:focus-visible {
 .basic-material-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   min-width: 0;
 }
 .basic-material-kind {
@@ -877,7 +877,7 @@ button.source-row:focus-visible {
 .basic-material-pkg {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
 }
 .basic-material-pkg .material-link {
@@ -885,7 +885,7 @@ button.source-row:focus-visible {
   min-width: 0;
   height: auto;
   min-height: var(--control-sm);
-  padding: 5px 6px 5px 10px;
+  padding: var(--space-1-5) var(--space-1-5) var(--space-1-5) var(--space-2-5);
 }
 .basic-material-pkg .material-link span {
   white-space: normal;
@@ -897,9 +897,9 @@ button.source-row:focus-visible {
 .basic-material-replace {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 10px;
+  gap: var(--space-2);
+  padding: var(--space-2-5) var(--space-3);
+  border-radius: var(--radius-row);
   background: var(--surface-low);
 }
 
@@ -909,13 +909,13 @@ button.source-row:focus-visible {
   flex-direction: column;
 }
 .appearance-parameters .param-fields {
-  gap: 12px;
+  gap: var(--space-3);
 }
 /* 外观页参数面板采用舒展的两行布局：首行完整显示参数名称（零截断）+ 右上角恢复图标，次行全宽承载滑块与输入框 */
 .appearance-parameters .prm {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 72px 28px;
-  gap: 4px 8px;
+  gap: var(--space-1) var(--space-2);
   align-items: center;
   min-height: 0;
 }
@@ -928,7 +928,7 @@ button.source-row:focus-visible {
   text-overflow: clip;
   overflow-wrap: anywhere;
   line-height: 1.4;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .appearance-parameters .prm > .param-reset,
@@ -961,14 +961,14 @@ button.source-row:focus-visible {
   grid-column: 1 / -1;
 }
 .param-section {
-  padding: 12px 16px 16px;
-  gap: 12px;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  gap: var(--space-3);
 }
 .param-section-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: var(--space-1-5) var(--space-2);
 }
 .param-section-head .tag {
   flex: none;
@@ -977,8 +977,8 @@ button.source-row:focus-visible {
 .fx-app-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 12px 16px;
+  gap: var(--space-2-5);
+  padding: var(--space-3) var(--space-3) var(--space-4);
 }
 .fx-app-section + .fx-app-section {
   border-top: 1px solid var(--line);
@@ -986,21 +986,21 @@ button.source-row:focus-visible {
 .fx-app-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 4px;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
 }
 .fx-app-name {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--primary);
 }
 .fx-cards {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .fx-card {
-  border-radius: 12px;
+  border-radius: var(--radius-row);
   background: var(--surface-low);
   overflow: hidden;
 }
@@ -1011,23 +1011,23 @@ button.source-row:focus-visible {
 .fx-card-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   min-height: 44px;
-  padding: 4px 8px 4px 6px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1-5);
 }
 .fx-card .recipe-heading {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 4px;
+  gap: var(--space-1-5);
+  padding: var(--space-1-5) var(--space-1);
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-field);
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -1059,81 +1059,81 @@ button.source-row:focus-visible {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 .fx-card-body {
-  padding: 12px 14px 14px;
+  padding: var(--space-3) var(--space-3-5) var(--space-3-5);
   border-top: 1px solid var(--line);
 }
 
 /* 继承来源效果卡片 */
 .fx-inherited-list {
-  gap: 10px;
-  padding: 12px 12px 16px;
+  gap: var(--space-2-5);
+  padding: var(--space-3) var(--space-3) var(--space-4);
 }
 .fx-inherited-intro {
-  padding: 0 4px;
+  padding: 0 var(--space-1);
 }
 .fx-inherited-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  border-radius: 12px;
+  gap: var(--space-2-5);
+  padding: var(--space-3);
+  border-radius: var(--radius-row);
   background: var(--surface-low);
 }
 .fx-inherited-head {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .fx-inherited-info {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 .fx-inherited-info b {
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 600;
 }
 .fx-inherited-info .small {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .fx-inherited-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 
-.appearance-performers, .basic-expression-swatch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.appearance-performers { padding-inline: 12px; }
-.appearance-performers span, .basic-expression-swatch { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; }
-.appearance-performers span { border-radius: 999px; padding: 2px 6px; background: var(--surface-high); }
+.appearance-performers, .basic-expression-swatch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.appearance-performers { padding-inline: var(--space-3); }
+.appearance-performers span, .basic-expression-swatch { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--fs-xs); }
+.appearance-performers span { border-radius: 999px; padding: var(--space-0-5) var(--space-1-5); background: var(--surface-high); }
 .appearance-performers i, .basic-expression-swatch i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--line); }
-.basic-expression-swatch + .basic-expression-swatch { margin-inline-start: 4px; }
+.basic-expression-swatch + .basic-expression-swatch { margin-inline-start: var(--space-1); }
 
 /* 保持填充模式、颜色和表达式在窄检查器内可读。 */
-.basic-style .expression-color { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.basic-style .expression-color { grid-template-columns: minmax(0, 1fr); gap: var(--space-1-5); }
 .basic-style .expression-mode .expression-toggle {
-  padding-inline: 12px;
-  gap: 6px;
+  padding-inline: var(--space-3);
+  gap: var(--space-1-5);
   background: var(--secondary-container);
   color: var(--on-secondary-container);
 }
 .basic-style .expression-toggle::after { content: '表达式'; font: 500 12px var(--font); }
 .basic-style .basic-property:has(+ [data-property="sung.fill"]) {
-  padding-bottom: 12px;
+  padding-bottom: var(--space-3);
   border-bottom: 1px solid var(--line);
 }
 .basic-category .basic-heading[aria-expanded=true] .basic-group-summary:not(:has(.basic-expression-swatch)) {
   display: none;
 }
 .basic-category .basic-heading[aria-expanded=true] .basic-count { margin-inline-start: auto; }
-.basic-category .basic-heading[aria-expanded=true] .basic-group-summary { font-size: 11px; }
+.basic-category .basic-heading[aria-expanded=true] .basic-group-summary { font-size: var(--fs-xs); }
 /* 两个开关各预留独立的恢复按钮。窄栏或混合值使用完整属性行。 */
 .basic-style { container: basic-style / inline-size; }
 .basic-style .font-fallback-add { min-width: 0; flex-basis: 120px; }
@@ -1148,6 +1148,6 @@ button.source-row:focus-visible {
   .paired-switches > :is([data-property="typography.isBold"], [data-property="typography.isItalic"]) {
     grid-column: auto;
     grid-template-columns: minmax(40px, 1fr) 36px 28px;
-    gap: 6px;
+    gap: var(--space-1-5);
   }
 }

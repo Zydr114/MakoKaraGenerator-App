@@ -9,10 +9,10 @@
 
 .work-banner {
   margin: 0 var(--gap) var(--gap);
-  padding: 8px 14px;
+  padding: var(--space-2) var(--space-3-5);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   border-radius: var(--radius-row);
   background: var(--warn-container);
   color: var(--on-surface);
@@ -140,7 +140,7 @@
 .splitter::after {
   content: '';
   position: absolute;
-  border-radius: 1px;
+  border-radius: var(--radius-2xs);
   background: transparent;
   transition: background-color 0.12s;
 }
@@ -201,8 +201,8 @@ html[data-resizing='row'] * {
 .work-rail {
   grid-row: 1;
   align-items: center;
-  gap: 10px;
-  padding: 12px 0;
+  gap: var(--space-2-5);
+  padding: var(--space-3) 0;
   border: 0;
   color: var(--on-surface-variant);
   font: inherit;
@@ -262,9 +262,9 @@ html[data-resizing='row'] * {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 0 14px;
-  font-size: 12px;
+  gap: var(--space-4);
+  padding: 0 var(--space-3-5);
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

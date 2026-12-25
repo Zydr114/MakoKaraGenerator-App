@@ -22,8 +22,8 @@
 }
 /* 控件下面或段落里的一句说明；提示与错误的文字色 */
 .hint {
-  margin: 8px 0 0;
-  font-size: 12px;
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   color: var(--on-surface-variant);
 }
@@ -40,7 +40,7 @@
   width: 1px;
   height: 20px;
   flex: none;
-  margin: 0 4px;
+  margin: 0 var(--space-1);
   background: var(--outline-variant);
 }
 
@@ -48,11 +48,11 @@
 .btn {
   position: relative;
   height: var(--control);
-  padding: 0 14px;
+  padding: 0 var(--space-3-5);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   flex: none;
   border-radius: 999px;
   border: 1px solid var(--control-border);
@@ -89,7 +89,7 @@
   margin-left: -3px;
 }
 .btn .ic.trail {
-  margin: 0 -4px 0 0;
+  margin: 0 calc(var(--space-1) * -1) 0 0;
 }
 .btn.filled {
   background-color: var(--primary);
@@ -103,12 +103,12 @@
 }
 .btn.text {
   border-color: transparent;
-  padding: 0 10px;
+  padding: 0 var(--space-2-5);
   color: var(--primary);
 }
 .btn.ghost {
   border-color: transparent;
-  padding: 0 10px;
+  padding: 0 var(--space-2-5);
 }
 .btn.danger.filled {
   background-color: var(--error);
@@ -119,12 +119,12 @@
 }
 .btn.sm {
   height: var(--control-sm);
-  padding: 0 12px;
+  padding: 0 var(--space-3);
   font-size: var(--fs-sm);
 }
 .btn.sm.text,
 .btn.sm.ghost {
-  padding: 0 8px;
+  padding: 0 var(--space-2);
 }
 .btn.sm .ic {
   width: 16px;
@@ -132,7 +132,7 @@
 }
 .btn.lg {
   height: 40px;
-  padding: 0 20px;
+  padding: 0 var(--space-5);
   font-size: var(--fs-lg);
 }
 .btn.icon {
@@ -174,7 +174,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
   min-width: 0;
 }
 .tf > .lbl {
@@ -186,10 +186,10 @@
   display: grid;
   grid-template-columns: var(--label-w, 64px) minmax(0, 1fr);
   align-items: center;
-  gap: 4px 8px;
+  gap: var(--space-1) var(--space-2);
 }
 .tf.side > .lbl {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 400;
   color: var(--on-surface-variant);
 }
@@ -198,12 +198,12 @@
 }
 /* 框内标签：标签在框里左边，值跟在后面，单位靠右（编排检查器的两列网格） */
 .tf.inside {
-  gap: 4px;
+  gap: var(--space-1);
 }
 .field .in-lbl {
   flex: none;
   min-width: 24px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 400;
   color: var(--on-surface-variant);
   white-space: nowrap;
@@ -212,7 +212,7 @@
   opacity: 0.6;
 }
 .help {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
   color: var(--on-surface-variant);
 }
@@ -222,10 +222,10 @@
 
 .field {
   height: var(--control);
-  padding: 0 10px;
+  padding: 0 var(--space-2-5);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   min-width: 0;
   border-radius: var(--radius-field);
   background: var(--field);
@@ -271,7 +271,7 @@
 }
 .field.multi {
   height: auto;
-  padding: 6px 10px;
+  padding: var(--space-1-5) var(--space-2-5);
   align-items: stretch;
 }
 .field textarea {
@@ -282,12 +282,12 @@
 .field .ic.lead {
   width: 18px;
   height: 18px;
-  margin-left: -2px;
+  margin-left: calc(var(--space-0-5) * -1);
   color: var(--on-surface-variant);
 }
 .field .unit {
   font-style: normal;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .num .field {
@@ -317,7 +317,7 @@
 .field.select .arrow {
   width: 20px;
   height: 20px;
-  margin-right: -6px;
+  margin-right: calc(var(--space-1-5) * -1);
   color: var(--on-surface-variant);
 }
 
@@ -341,10 +341,10 @@
 .color-input .color-picker-trigger {
   width: var(--target-min);
   height: var(--target-min);
-  padding: 2px;
-  margin-left: -6px;
-  margin-right: -2px;
-  border-radius: 6px;
+  padding: var(--space-0-5);
+  margin-left: calc(var(--space-1-5) * -1);
+  margin-right: calc(var(--space-0-5) * -1);
+  border-radius: var(--radius-tag);
   background: transparent;
 }
 .color-picker-swatch {
@@ -364,7 +364,7 @@
 .color-input .field.sm .color-picker-trigger {
   width: var(--target-min);
   height: var(--target-min);
-  padding: 3px;
+  padding: var(--space-1);
   margin-left: -7px;
   margin-right: -3px;
 }
@@ -378,14 +378,14 @@
   opacity: 0.6;
 }
 .color-input .color-picker-trigger .color-picker-swatch {
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 18%, transparent);
 }
 
 .file-picker {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
 }
 .file-name {
@@ -400,9 +400,9 @@
 .banner {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-height: 36px;
-  padding: 6px 6px 6px 12px;
+  padding: var(--space-1-5) var(--space-1-5) var(--space-1-5) var(--space-3);
   border-radius: var(--radius-row);
   background: var(--secondary-container);
   color: var(--on-secondary-container);
@@ -435,9 +435,9 @@
   height: 48px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2-5);
   min-width: 0;
-  padding: 0 6px 0 14px;
+  padding: 0 var(--space-1-5) 0 var(--space-3-5);
   border-radius: var(--radius-row);
   background: var(--field);
 }
@@ -459,7 +459,7 @@
   min-width: 0;
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: var(--space-2-5);
 }
 .filebox .file-name {
   font-size: var(--fs);
@@ -467,7 +467,7 @@
 }
 .filebox-detail,
 .filebox-empty {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
   white-space: nowrap;
   overflow: hidden;
@@ -477,9 +477,9 @@
 .field-note {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-height: var(--control);
-  padding: 0 2px 0 10px;
+  padding: 0 var(--space-0-5) 0 var(--space-2-5);
   border-radius: var(--radius-field);
   background: var(--surface-low);
   font-size: var(--fs-sm);
@@ -501,7 +501,7 @@
   max-width: 360px;
   max-height: min(420px, var(--visible-height, 420px));
   overflow: auto;
-  padding: 4px;
+  padding: var(--space-1);
   border-radius: var(--radius-row);
   background: var(--dialog);
   color: var(--on-surface);
@@ -522,7 +522,7 @@
   max-width: min(280px, calc(100vw - 24px));
   max-height: min(420px, var(--visible-height, 420px));
   overflow: auto;
-  padding: 12px;
+  padding: var(--space-3);
   border: 1px solid var(--control-border);
   border-radius: var(--radius-panel);
   background: var(--surface-high);
@@ -530,7 +530,7 @@
 }
 .color-picker-dialog {
   display: grid;
-  gap: 18px;
+  gap: var(--space-4);
   outline: none;
 }
 .color-picker-area {
@@ -538,6 +538,7 @@
   width: 100%;
   height: 156px;
   border-radius: var(--radius-field);
+  /* design-token-exempt: color-picker-spectrum */
   background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--picker-hue) 100% 50%));
   touch-action: none;
 }
@@ -548,7 +549,7 @@
   height: 18px;
   border: 2px solid var(--surface);
   border-radius: 50%;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-surface) 55%, transparent), 0 1px 3px rgb(0 0 0 / 28%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-surface) 55%, transparent), var(--shadow-thumb);
   outline: none;
 }
 .color-picker-area-thumb::before,
@@ -563,11 +564,11 @@
 }
 .color-picker-area-thumb[data-focus-visible],
 .color-picker-slider-thumb[data-focus-visible] {
-  box-shadow: 0 0 0 2px var(--primary), 0 1px 3px rgb(0 0 0 / 28%);
+  box-shadow: 0 0 0 2px var(--primary), var(--shadow-thumb);
 }
 .color-picker-slider {
   display: grid;
-  gap: 7px;
+  gap: var(--space-2);
   min-width: 0;
   outline: none;
 }
@@ -586,6 +587,7 @@
   touch-action: none;
 }
 .color-picker-slider.hue > .react-aria-SliderTrack {
+  /* design-token-exempt: color-picker-spectrum */
   background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
 }
 .color-picker-slider.alpha > .react-aria-SliderTrack {
@@ -617,10 +619,10 @@
 }
 .menu-item {
   min-height: var(--control);
-  padding: 4px 10px;
+  padding: var(--space-1) var(--space-2-5);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2-5);
   border-radius: var(--radius-field);
   cursor: pointer;
   outline: none;
@@ -662,7 +664,7 @@
   flex-direction: column;
 }
 .menu-desc {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .menu-item[data-selected] .menu-desc {
@@ -676,14 +678,14 @@
   margin-left: auto;
 }
 .menu-head {
-  padding: 8px 10px 4px;
-  font-size: 12px;
+  padding: var(--space-2) var(--space-2-5) var(--space-1);
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--primary);
 }
 .menu-sep {
   height: 1px;
-  margin: 4px 6px;
+  margin: var(--space-1) var(--space-1-5);
   border: 0;
   background: var(--line);
 }
@@ -703,11 +705,11 @@
 }
 .seg-btn {
   height: 30px;
-  padding: 0 12px;
+  padding: 0 var(--space-3);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   border: 0;
   background: transparent;
   color: var(--on-surface);
@@ -742,7 +744,7 @@
 }
 .seg.sm .seg-btn {
   height: 26px;
-  padding: 0 10px;
+  padding: 0 var(--space-2-5);
 }
 
 /* ———— 开关、复选框、单选 ———— */
@@ -759,7 +761,7 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2-5);
   color: var(--on-surface);
   cursor: pointer;
 }
@@ -774,7 +776,7 @@
   width: 36px;
   height: 20px;
   flex: none;
-  border-radius: 10px;
+  border-radius: var(--radius-row);
   background: var(--surface-highest);
   box-shadow: inset 0 0 0 2px var(--outline);
   transition: background-color 120ms;
@@ -821,7 +823,7 @@
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   box-shadow: inset 0 0 0 2px var(--on-surface-variant);
 }
 .checkbox-btn:is([data-selected], [data-indeterminate]) .box {
@@ -836,14 +838,14 @@
 .checkbox .box .dash {
   width: 10px;
   height: 2px;
-  border-radius: 1px;
+  border-radius: var(--radius-2xs);
   background: currentColor;
 }
 
 .radio-group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .radio-group > .lbl {
   font-size: var(--fs-sm);
@@ -853,12 +855,12 @@
 .radio-options {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .radio-group[data-orientation='horizontal'] .radio-options {
   flex-direction: row;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: var(--space-1) var(--space-4);
 }
 .radio .dot {
   width: 18px;
@@ -879,7 +881,7 @@
   min-width: 0;
 }
 .radio-desc {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .radio-btn {
@@ -887,7 +889,7 @@
 }
 /* 卡片式：每项一块，选中的用选中色 */
 .radio-group.cards .radio-options {
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .radio-group.cards .radio-btn {
   box-sizing: border-box;
@@ -895,7 +897,7 @@
   grid-template-columns: 18px minmax(0, 1fr);
   align-items: start;
   width: 100%;
-  padding: 10px 14px;
+  padding: var(--space-2-5) var(--space-3-5);
   border-radius: var(--radius-row);
   background: var(--surface-low);
 }
@@ -920,21 +922,21 @@
 .slider-field {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
   min-width: 0;
 }
 .slider-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .slider-head .lbl {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .slider-value {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 .slider {
@@ -957,7 +959,7 @@
   position: absolute;
   top: calc((var(--target-min) - 4px) / 2);
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-2xs);
 }
 .slider-rail::before {
   left: 0;
@@ -973,7 +975,7 @@
   top: 50%;
   width: 4px;
   height: 18px;
-  border-radius: 2px;
+  border-radius: var(--radius-2xs);
   background: var(--accent);
 }
 .slider-thumb::before {
@@ -1008,7 +1010,7 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   color: var(--on-surface-variant);
   font-weight: 500;
   white-space: nowrap;
@@ -1032,23 +1034,23 @@
 .tab .badge {
   min-width: 16px;
   height: 16px;
-  padding: 0 4px;
+  padding: 0 var(--space-1);
   display: inline-grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: var(--radius-field);
   background: var(--surface-high);
   color: var(--on-surface-variant);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 /* 下划线页签：面板里，下面一条分隔线 */
 .tab-list.line {
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   border-bottom: 1px solid var(--line);
 }
 .tab-list.line .tab {
   height: 40px;
-  padding: 0 12px;
+  padding: 0 var(--space-3);
 }
 .tab-list.line .tab[data-selected] {
   color: var(--primary);
@@ -1060,20 +1062,20 @@
   right: 10px;
   bottom: -1px;
   height: 3px;
-  border-radius: 3px 3px 0 0;
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
   background: var(--primary);
 }
 /* 胶囊页签：顶栏的页面、侧边面板 */
 .tab-list.pill {
-  gap: 4px;
+  gap: var(--space-1);
 }
 .tab-list.pill .tab {
   height: var(--control);
-  padding: 0 14px;
+  padding: 0 var(--space-3-5);
   border-radius: 999px;
 }
 .tab-list.pill .tab:has(.ic) {
-  padding-left: 10px;
+  padding-left: var(--space-2-5);
 }
 .tab-list.pill .tab[data-selected] {
   background-color: var(--secondary-container);
@@ -1088,15 +1090,15 @@
 /* ———— 标签、进度 ———— */
 .tag {
   height: 22px;
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   flex: none;
   border-radius: var(--radius-tag);
   background: var(--surface-high);
   color: var(--on-surface-variant);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -1124,14 +1126,14 @@
 .progress {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
 }
 .progress-label {
   display: flex;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .progress-track {
@@ -1146,7 +1148,7 @@
   bottom: 0;
   right: 0;
   left: min(100%, calc(var(--v) + 4px));
-  border-radius: 2px;
+  border-radius: var(--radius-2xs);
   background: var(--sel);
 }
 .progress-fill {
@@ -1155,7 +1157,7 @@
   bottom: 0;
   left: 0;
   width: max(0px, var(--v));
-  border-radius: 2px;
+  border-radius: var(--radius-2xs);
   background: var(--accent);
 }
 .progress.indeterminate .progress-track::after {
@@ -1210,7 +1212,7 @@
 /* ———— 提示 ———— */
 .tooltip {
   max-width: 280px;
-  padding: 4px 8px;
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-tag);
   background: var(--inverse-surface);
   color: var(--inverse-on-surface);

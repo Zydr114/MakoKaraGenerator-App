@@ -6,10 +6,10 @@
 }
 .g-top {
   height: 52px;
-  padding: 0 12px;
+  padding: 0 var(--space-3);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2-5);
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
@@ -18,17 +18,17 @@
   height: 26px;
 }
 .g-grid {
-  padding: 8px;
+  padding: var(--space-2);
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
-  gap: 8px;
+  gap: var(--space-2);
   align-items: start;
 }
 .g-panel {
-  padding: 14px 16px 16px;
+  padding: var(--space-3-5) var(--space-4) var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   border-radius: var(--radius-panel);
   background: var(--panel);
 }
@@ -44,7 +44,7 @@
   font-weight: 600;
 }
 .g-panel h4 {
-  margin: 4px 0 0;
+  margin: var(--space-1) 0 0;
   font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--on-surface-variant);
@@ -53,20 +53,20 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .g-form {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .g-form.side {
   --label-w: 44px;
-  gap: 6px 12px;
+  gap: var(--space-1-5) var(--space-3);
 }
 .g-pad {
   margin: 0;
-  padding: 12px;
+  padding: var(--space-3);
 }
 .g-p {
   margin: 0;
@@ -77,7 +77,7 @@
 .g-time {
   width: 58px;
   flex: none;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 20px;
 }
 .g-text {
@@ -86,5 +86,5 @@
   min-width: 0;
 }
 .g-text .muted {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }

@@ -20,7 +20,7 @@
   min-height: 0;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: var(--space-6);
 }
 
 /* ———— 顶栏 ———— */
@@ -29,21 +29,21 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 10px 0 8px;
+  gap: var(--space-1);
+  padding: 0 var(--space-2-5) 0 var(--space-2);
   white-space: nowrap;
 }
 
 .brand {
   width: 36px;
   height: 36px;
-  margin-right: 2px;
+  margin-right: var(--space-0-5);
   flex: none;
   display: grid;
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-row);
   background: none;
   cursor: pointer;
   outline: none;
@@ -59,18 +59,18 @@
 }
 
 .app-name {
-  margin-left: 4px;
-  font-size: 15px;
+  margin-left: var(--space-1);
+  font-size: var(--fs-lg);
   font-weight: 650;
 }
 
 .bar-title {
-  margin: 0 0 0 6px;
-  font-size: 15px;
+  margin: 0 0 0 var(--space-1-5);
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 .bar-title + .project-name {
-  margin-left: 8px;
+  margin-left: var(--space-2);
 }
 
 /* 工程名：点开是工程菜单 */
@@ -78,10 +78,10 @@
   height: var(--control);
   min-width: 0;
   max-width: 240px;
-  padding: 0 4px 0 8px;
+  padding: 0 var(--space-1) 0 var(--space-2);
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-0-5);
   border: 0;
   border-radius: var(--radius-field);
   background: none;
@@ -112,11 +112,11 @@
 }
 
 .project-state {
-  margin: 0 10px 0 2px;
+  margin: 0 var(--space-2-5) 0 var(--space-0-5);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12px;
+  gap: var(--space-1-5);
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .project-state[data-state='dirty']::before {
@@ -130,14 +130,14 @@
 /* 页面：歌词、编排、外观 */
 .pages {
   display: inline-flex;
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 .page-tab {
   height: var(--control);
-  padding: 0 14px 0 10px;
+  padding: 0 var(--space-3-5) 0 var(--space-2-5);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   border: 0;
   border-radius: 999px;
   background: none;
@@ -169,7 +169,7 @@
 @media (max-width: 1199px) {
   .page-tab,
   .resource-btn {
-    padding: 0 8px;
+    padding: 0 var(--space-2);
   }
   .page-tab .page-label,
   .resource-btn .page-label {
@@ -187,17 +187,17 @@
 /* ———— 状态胶囊：连接与渲染设备 ———— */
 .status-chip {
   height: 28px;
-  margin-right: 4px;
-  padding: 0 2px 0 10px;
+  margin-right: var(--space-1);
+  padding: 0 var(--space-0-5) 0 var(--space-2-5);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   border: 0;
   border-radius: 999px;
   background: none;
   color: var(--on-surface-variant);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   outline: none;
@@ -249,13 +249,13 @@
 .stabs {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 6px 20px 8px;
+  gap: var(--space-1);
+  padding: var(--space-1-5) var(--space-5) var(--space-2);
 }
 
 .market-source-settings {
   display: grid;
-  gap: 2px;
+  gap: var(--space-0-5);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -263,8 +263,8 @@
 .market-source-settings > li {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2-5);
   border-radius: var(--radius-field);
   background: var(--field);
 }
@@ -278,8 +278,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  margin-bottom: 2px;
+  gap: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-0-5);
 }
 .market-source-info b {
   font-weight: 600;
@@ -287,7 +287,7 @@
 .market-source-form,
 .market-protocol-status {
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .market-source-form > .btn,
 .market-protocol-status > .tag {
@@ -299,13 +299,13 @@
 .market-protocol-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 
 .swatches {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
+  gap: var(--space-2);
 }
 .sw {
   position: relative;
@@ -417,7 +417,7 @@
 .roles {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
   border-radius: var(--radius-row);
   overflow: hidden;
 }
@@ -425,8 +425,8 @@
   display: grid;
   grid-template-columns: 28px 64px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
+  gap: var(--space-2-5);
+  padding: var(--space-2) var(--space-3);
   background: var(--field);
   font-size: var(--fs-sm);
 }
@@ -450,21 +450,21 @@
 }
 .shortcuts th,
 .shortcuts td {
-  padding: 7px 0;
+  padding: var(--space-2) 0;
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
 }
 .shortcuts th {
   width: 132px;
-  padding-right: 12px;
+  padding-right: var(--space-3);
   font-weight: 400;
 }
 .shortcuts .combo {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  margin: 0 4px 4px 0;
+  gap: var(--space-1);
+  margin: 0 var(--space-1) var(--space-1) 0;
 }
 .shortcuts .or {
   margin-right: 1px;
@@ -472,20 +472,20 @@
 }
 .shortcuts kbd {
   min-width: 18px;
-  padding: 0 5px;
+  padding: 0 var(--space-1-5);
   display: inline-block;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   box-shadow: inset 0 0 0 1px var(--outline-variant);
   background: var(--field);
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 20px;
   text-align: center;
 }
 .shortcuts td .faint {
   display: block;
-  margin-top: 2px;
-  font-size: 12px;
+  margin-top: var(--space-0-5);
+  font-size: var(--fs-sm);
 }
 
 /* ———— 关于 ———— */
@@ -502,14 +502,14 @@
   clip-path: inset(50%);
 }
 .dialog.about .dbody {
-  padding-top: 24px;
+  padding-top: var(--space-6);
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .about .wordmark {
   width: 320px;
   height: auto;
-  margin: -6px 0 2px;
+  margin: calc(var(--space-1-5) * -1) 0 var(--space-0-5);
   display: block;
 }
 .about .ver {
@@ -524,10 +524,10 @@
 .about-facts {
   box-sizing: border-box;
   width: 100%;
-  margin: 14px 0 0;
-  padding: 12px 16px;
+  margin: var(--space-3-5) 0 0;
+  padding: var(--space-3) var(--space-4);
   display: grid;
-  gap: 6px;
+  gap: var(--space-1-5);
   border-radius: var(--radius-panel);
   background: var(--dialog-field);
   font-size: var(--fs-sm);
@@ -535,7 +535,7 @@
 .about-facts > div {
   display: grid;
   grid-template-columns: 80px minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--space-3);
 }
 .about-facts dt {
   color: var(--on-surface-variant);
@@ -546,15 +546,15 @@
   overflow-wrap: anywhere;
 }
 .about-facts.licenses {
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 .about-facts.licenses > div {
   grid-template-columns: 180px minmax(0, 1fr);
 }
 .about-links {
-  margin-top: 8px;
+  margin-top: var(--space-2);
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -7,7 +7,7 @@
 .timing-calibration.tc-root {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-3-5);
   min-width: 0;
 }
 
@@ -15,8 +15,8 @@
 .tc-result {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
+  gap: var(--space-1-5);
+  padding: var(--space-3) var(--space-3-5);
   border-radius: var(--radius-row);
   border: 1px solid var(--outline-variant);
   background: var(--surface-low);
@@ -36,26 +36,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
 }
 
 .tc-result-offset {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--space-1-5);
   font-size: var(--fs);
   color: var(--on-surface-variant);
 }
 
 .tc-result-offset strong {
-  font-size: 16px;
+  font-size: var(--fs-xl);
   font-weight: 600;
   color: var(--on-surface);
 }
 
 .tc-result-meta {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 
@@ -68,19 +68,19 @@
 .tc-actions-block {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .tc-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .tc-preview-note {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   color: var(--on-surface-variant);
 }
@@ -88,8 +88,8 @@
 .tc-preview-stage {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: var(--space-2);
+  padding: var(--space-2-5) var(--space-3);
   border-radius: var(--radius-row);
   background: var(--surface-low);
   border: 1px solid var(--line);
@@ -99,8 +99,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
   font-weight: 500;
   color: var(--on-surface);
 }
@@ -109,8 +109,8 @@
 .tc-stage {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px;
+  gap: var(--space-3);
+  padding: var(--space-3-5);
   border-radius: var(--radius-row);
   background: var(--surface-low);
   border: 1px solid var(--line);
@@ -120,14 +120,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-2-5);
   flex-wrap: wrap;
 }
 
 .tc-stage-phase {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .tc-stage-counter {
@@ -139,8 +139,8 @@
 .tc-keys {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 12px;
+  gap: var(--space-1);
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 
@@ -151,7 +151,7 @@
 .tc-kbd {
   min-width: 24px;
   height: 22px;
-  padding: 0 6px;
+  padding: 0 var(--space-1-5);
   display: inline-grid;
   place-items: center;
   border-radius: var(--radius-tag);
@@ -180,7 +180,7 @@
 .timing-calibration .calibration-meter.tc-meter {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .timing-calibration .calibration-meter.tc-meter > span {
@@ -198,7 +198,7 @@
 
 .timing-calibration .calibration-meter.tc-meter.tc-meter-compact > span {
   height: 22px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .timing-calibration .calibration-meter.tc-meter > span[data-lit='true'] {
@@ -216,22 +216,22 @@
 .tc-progress-wrap {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 
 .tc-progress-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 
 .tc-stage-actions {
   display: flex;
   justify-content: flex-end;
-  padding-top: 2px;
+  padding-top: var(--space-0-5);
 }
 
 /* ———— 设备方案折叠区 ———— */
@@ -250,8 +250,8 @@
 .tc-profiles-summary {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 9px 12px;
+  gap: var(--space-1-5);
+  padding: var(--space-2-5) var(--space-3);
   font-size: var(--fs-sm);
   font-weight: 500;
   color: var(--on-surface);
@@ -289,33 +289,33 @@
 .tc-profiles-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
+  gap: var(--space-2-5);
+  padding: var(--space-3);
   border-top: 1px solid var(--line);
 }
 
 .tc-add-section {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .tc-add-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .tc-add-row .tf > .lbl {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   color: var(--on-surface-variant);
 }
 
 .tc-profiles-empty {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   color: var(--on-surface-variant);
 }
@@ -326,7 +326,7 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 
 .tc-profile-item {
@@ -336,7 +336,7 @@
 .tc-profile-row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
 }
 
@@ -345,7 +345,7 @@
   min-width: 0;
   justify-content: flex-start;
   gap: 0;
-  padding: 0 10px;
+  padding: 0 var(--space-2-5);
   border-radius: var(--radius-field);
   color: var(--on-surface);
 }
@@ -383,14 +383,14 @@
 .tc-profile-edit {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .tc-profile-edit-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 @media (prefers-reduced-motion: reduce) {

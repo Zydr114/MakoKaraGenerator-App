@@ -10,7 +10,7 @@
 .preview-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .preview-title .pane-title-text {
   font-variant-numeric: tabular-nums;
@@ -34,7 +34,7 @@
   display: grid;
   place-items: center;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--radius-tag);
   background: var(--stage-high);
 }
 .preview-frame img {
@@ -44,7 +44,7 @@
 }
 .preview-overlay {
   position: absolute;
-  padding: 0 16px;
+  padding: 0 var(--space-4);
   text-align: center;
   color: var(--stage-ink2);
 }

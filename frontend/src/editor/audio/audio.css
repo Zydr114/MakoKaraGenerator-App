@@ -5,7 +5,7 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .transport .play {
@@ -16,7 +16,7 @@
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-row);
   background: var(--tertiary);
   color: var(--on-tertiary);
   cursor: pointer;
@@ -46,8 +46,8 @@
   flex: none;
   display: inline-flex;
   align-items: baseline;
-  margin: 0 6px 0 8px;
-  font-size: 16px;
+  margin: 0 var(--space-1-5) 0 var(--space-2);
+  font-size: var(--fs-xl);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   contain: layout style;
@@ -73,8 +73,8 @@
   contain: strict;
 }
 .transport-time small {
-  margin-left: 4px;
-  font-size: 12px;
+  margin-left: var(--space-1);
+  font-size: var(--fs-sm);
   font-weight: 400;
   color: var(--stage-ink3);
 }
@@ -83,7 +83,7 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 .transport-rate {
   flex: none;
@@ -94,10 +94,10 @@
   height: 28px;
   padding: 0;
   border: 1px solid var(--stage-line);
-  border-radius: 6px;
+  border-radius: var(--radius-tag);
   background: transparent;
   color: var(--stage-ink2);
-  font-size: 14px;
+  font-size: var(--fs-lg);
   font-weight: 600;
   cursor: pointer;
 }
@@ -111,18 +111,18 @@
 }
 .transport .switch {
   flex: none;
-  margin-left: 8px;
+  margin-left: var(--space-2);
 }
 
 .transport-help {
   flex: 1;
   min-width: 0;
-  margin: 0 8px;
+  margin: 0 var(--space-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: right;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--stage-ink3);
 }
 .transport-help .notice-error {
@@ -133,8 +133,8 @@
   min-height: 48px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 12px 0 16px;
+  gap: var(--space-2-5);
+  padding: 0 var(--space-3) 0 var(--space-4);
   color: var(--stage-ink3);
   font-size: var(--fs-sm);
 }
@@ -157,9 +157,9 @@
 
 .transport-pitch-button {
   height: 28px;
-  padding: 0 7px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--stage-line);
-  border-radius: 6px;
+  border-radius: var(--radius-tag);
   background: transparent;
   color: var(--stage-ink2);
   font: inherit;
@@ -184,11 +184,11 @@
   container-type: inline-size;
   overflow-x: auto;
   scrollbar-width: thin;
-  padding-block: 3px;
+  padding-block: var(--space-1);
 }
 
 @container (max-width: 600px) {
   .transport-time small { display: none; }
-  .transport .switch { margin-left: 2px; }
-  .transport .switch-btn { gap: 4px; }
+  .transport .switch { margin-left: var(--space-0-5); }
+  .transport .switch-btn { gap: var(--space-1); }
 }

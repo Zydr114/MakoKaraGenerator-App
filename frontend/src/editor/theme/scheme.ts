@@ -61,6 +61,16 @@ interface Palettes {
   okContainer: TonalPalette;
   warn: TonalPalette;
   warnContainer: TonalPalette;
+  info: TonalPalette;
+  infoContainer: TonalPalette;
+  codeKeyword: TonalPalette;
+  codeString: TonalPalette;
+  codeComment: TonalPalette;
+  codeNumber: TonalPalette;
+  codeType: TonalPalette;
+  codeDefinition: TonalPalette;
+  codeMeta: TonalPalette;
+  codeBuiltin: TonalPalette;
 }
 
 /** 自定义角色：[色调板, 浅色色调, 深色色调]。 */
@@ -90,6 +100,17 @@ const CUSTOM = {
   'ok-container': ['okContainer', 93, 22],
   warn: ['warn', 44, 80],
   'warn-container': ['warnContainer', 94, 20],
+  info: ['info', 43, 80],
+  'info-container': ['infoContainer', 93, 22],
+  // 语法高亮：8 类语义角色在 HCT 空间按明暗与强度生成，保证浅深色背景均满足 >= 4.5:1 对比度。
+  'code-keyword': ['codeKeyword', 41, 80],
+  'code-string': ['codeString', 41, 80],
+  'code-comment': ['codeComment', 44, 72],
+  'code-number': ['codeNumber', 42, 80],
+  'code-type': ['codeType', 41, 80],
+  'code-definition': ['codeDefinition', 40, 82],
+  'code-meta': ['codeMeta', 41, 80],
+  'code-builtin': ['codeBuiltin', 41, 82],
 } satisfies Record<string, readonly [keyof Palettes, number, number]>;
 
 export type ColorRole = keyof typeof STANDARD | keyof typeof CUSTOM;
@@ -111,6 +132,7 @@ export function createScheme(input: SchemeInput): DynamicScheme {
 export function buildScheme(input: SchemeInput): ColorRoles {
   const scheme = createScheme(input);
   const tertiary = scheme.tertiaryPalette;
+  const codeChroma = (soft: number, vivid: number) => (input.vivid ? vivid : soft);
   const palettes: Palettes = {
     primary: scheme.primaryPalette,
     tertiary,
@@ -123,6 +145,16 @@ export function buildScheme(input: SchemeInput): ColorRoles {
     okContainer: TonalPalette.fromHueAndChroma(150, 18),
     warn: TonalPalette.fromHueAndChroma(68, 48),
     warnContainer: TonalPalette.fromHueAndChroma(78, 16),
+    info: TonalPalette.fromHueAndChroma(245, 46),
+    infoContainer: TonalPalette.fromHueAndChroma(245, 18),
+    codeKeyword: TonalPalette.fromHueAndChroma(308, codeChroma(26, 66)),
+    codeString: TonalPalette.fromHueAndChroma(148, codeChroma(28, 60)),
+    codeComment: TonalPalette.fromHueAndChroma(scheme.neutralVariantPalette.hue, codeChroma(6, 12)),
+    codeNumber: TonalPalette.fromHueAndChroma(58, codeChroma(28, 62)),
+    codeType: TonalPalette.fromHueAndChroma(244, codeChroma(24, 62)),
+    codeDefinition: TonalPalette.fromHueAndChroma(274, codeChroma(22, 66)),
+    codeMeta: TonalPalette.fromHueAndChroma(28, codeChroma(22, 64)),
+    codeBuiltin: TonalPalette.fromHueAndChroma(205, codeChroma(22, 58)),
   };
   const roles = {} as ColorRoles;
   for (const role of STANDARD_ROLES) roles[role] = hexFromArgb(STANDARD[role](scheme));

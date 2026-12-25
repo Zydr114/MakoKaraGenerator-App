@@ -1,9 +1,22 @@
 // 界面主题（界面改版 §2.2）：标准角色与 material-color-utilities 一致，偏好解析与回退，跟随系统，首帧缓存。
 
 import { describe, expect, it } from 'vitest';
-import { hexFromArgb } from '@material/material-color-utilities';
+import { Hct, argbFromHex, hexFromArgb } from '@material/material-color-utilities';
 import { DEFAULT_SEED, STANDARD_ROLES, buildScheme, createScheme, normalizeSeed, schemeCss } from '../../src/editor/theme/scheme';
-import { DEFAULT_THEME, THEME_CACHE_KEY, THEME_STORAGE_KEY, ThemeStore, parseThemePrefs } from '../../src/editor/theme/theme-store';
+import { DEFAULT_THEME, THEME_CACHE_KEY, THEME_CACHE_VERSION, THEME_STORAGE_KEY, ThemeStore, parseThemePrefs } from '../../src/editor/theme/theme-store';
+
+const CODE_ROLES = [
+  'code-keyword',
+  'code-string',
+  'code-comment',
+  'code-number',
+  'code-type',
+  'code-definition',
+  'code-meta',
+  'code-builtin',
+] as const;
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/;
 
 const GETTER: Record<string, string> = { 'surface-low': 'surfaceContainerLow', 'surface-high': 'surfaceContainerHigh', 'surface-highest': 'surfaceContainerHighest' };
 const camel = (role: string) => GETTER[role] ?? role.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
@@ -34,6 +47,44 @@ describe('配色', () => {
     expect(normalizeSeed(' 019bfe ')).toBe('#019BFE');
     expect(normalizeSeed('#12345')).toBeUndefined();
     expect(normalizeSeed('red')).toBeUndefined();
+  });
+
+  it('info 与 8 类语法高亮角色在明暗与强度组合下输出合法且可区分', () => {
+    for (const seed of [DEFAULT_SEED, '#E53935', '#43A047', '#8E24AA']) {
+      for (const dark of [false, true]) {
+        const soft = buildScheme({ seed, dark, vivid: false });
+        const vivid = buildScheme({ seed, dark, vivid: true });
+        for (const roles of [soft, vivid]) {
+          expect(roles.info).toMatch(HEX_COLOR);
+          expect(roles['info-container']).toMatch(HEX_COLOR);
+          const css = schemeCss(roles);
+          expect(css).toContain(`--info:${roles.info};--info-rgb:`);
+          expect(css).toContain(`--info-container:${roles['info-container']};--info-container-rgb:`);
+          const codeHexes = new Set<string>();
+          for (const role of CODE_ROLES) {
+            expect(roles[role], `${role} seed=${seed} dark=${dark}`).toMatch(HEX_COLOR);
+            expect(css).toContain(`--${role}:${roles[role]};--${role}-rgb:`);
+            codeHexes.add(roles[role]);
+          }
+          expect(codeHexes.size, `distinct syntax roles seed=${seed} dark=${dark}`).toBe(CODE_ROLES.length);
+        }
+
+        // 鲜明模式下语法高亮彩度高于柔和模式（HCT 彩度提升）
+        for (const role of CODE_ROLES) {
+          const softChroma = Hct.fromInt(argbFromHex(soft[role])).chroma;
+          const vividChroma = Hct.fromInt(argbFromHex(vivid[role])).chroma;
+          expect(vividChroma, `${role} vivid chroma > soft chroma (${seed}, dark=${dark})`).toBeGreaterThan(softChroma);
+        }
+      }
+
+      // 浅色偏暗、深色偏亮
+      const light = buildScheme({ seed, dark: false, vivid: false });
+      const dark = buildScheme({ seed, dark: true, vivid: false });
+      expect(relativeLuminance(dark.info)).toBeGreaterThan(relativeLuminance(light.info));
+      for (const role of CODE_ROLES) {
+        expect(relativeLuminance(dark[role]), `${role} dark brighter than light`).toBeGreaterThan(relativeLuminance(light[role]));
+      }
+    }
   });
 });
 
@@ -85,6 +136,18 @@ describe('WCAG 2.2 对比度', () => {
           expect(contrastRatio(roles.warn, roles['warn-container']), `warn/warn-container ${label}`).toBeGreaterThanOrEqual(4.5);
           expect(contrastRatio(roles.warn, roles.panel), `warn/panel ${label}`).toBeGreaterThanOrEqual(4.5);
           expect(contrastRatio(roles.warn, roles.field), `warn/field ${label}`).toBeGreaterThanOrEqual(4.5);
+
+          expect(contrastRatio(roles.info, roles['info-container']), `info/info-container ${label}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(roles.info, roles.panel), `info/panel ${label}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(roles.info, roles.field), `info/field ${label}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(roles.info, roles.surface), `info/surface ${label}`).toBeGreaterThanOrEqual(4.5);
+
+          for (const role of CODE_ROLES) {
+            expect(contrastRatio(roles[role], roles.panel), `${role}/panel ${label}`).toBeGreaterThanOrEqual(4.5);
+            expect(contrastRatio(roles[role], roles.surface), `${role}/surface ${label}`).toBeGreaterThanOrEqual(4.5);
+            expect(contrastRatio(roles[role], roles.field), `${role}/field ${label}`).toBeGreaterThanOrEqual(4.5);
+            expect(contrastRatio(roles[role], roles['dialog-field']), `${role}/dialog-field ${label}`).toBeGreaterThanOrEqual(4.5);
+          }
 
           expect(contrastRatio(roles['ink-faint'], roles.panel), `ink-faint/panel ${label}`).toBeGreaterThanOrEqual(4.5);
           expect(contrastRatio(roles['ink-faint'], roles.surface), `ink-faint/surface ${label}`).toBeGreaterThanOrEqual(4.5);
@@ -161,14 +224,35 @@ describe('主题偏好', () => {
     store.set({ mode: 'light', seed: '8a5cf6' });
     expect(root.dataset.mode).toBe('light');
     expect(JSON.parse(storage.map.get(THEME_STORAGE_KEY)!)).toEqual({ mode: 'light', seed: '#8A5CF6', vivid: false });
-    const cache = JSON.parse(storage.map.get(THEME_CACHE_KEY)!) as { light: string; dark: string };
+    const cache = JSON.parse(storage.map.get(THEME_CACHE_KEY)!) as { key: string; light: string; dark: string };
+    expect(cache.key).toBe(`${THEME_CACHE_VERSION}:#8A5CF6`);
     expect(cache.light).toContain(`--primary:${buildScheme({ seed: '#8A5CF6', dark: false, vivid: false }).primary};`);
     expect(cache.dark).toContain(`--primary:${buildScheme({ seed: '#8A5CF6', dark: true, vivid: false }).primary};`);
+    expect(cache.light).toContain('--info:');
+    expect(cache.light).toContain('--code-keyword:');
+    expect(cache.dark).toContain('--info:');
+    expect(cache.dark).toContain('--code-keyword:');
 
     // 选了浅色就不再跟随系统。
     query.change(false);
     query.change(true);
     expect(store.state.dark).toBe(false);
+    store.dispose();
+  });
+
+  it('遇到无版本号前缀的旧首帧缓存时会重建为带版本号的新缓存', () => {
+    const storage = memoryStorage({
+      [THEME_CACHE_KEY]: JSON.stringify({ key: DEFAULT_SEED, light: '--primary:#35618e;', dark: '--primary:#a0cafd;' }),
+    });
+    const query = fakeQuery(false);
+    const root = fakeRoot();
+    const store = new ThemeStore(storage, query, root);
+    const cache = JSON.parse(storage.map.get(THEME_CACHE_KEY)!) as { key: string; light: string; dark: string };
+    expect(cache.key).toBe(`${THEME_CACHE_VERSION}:${DEFAULT_SEED}`);
+    expect(cache.light).toContain('--code-keyword:');
+    expect(cache.dark).toContain('--code-keyword:');
+    expect(root.vars.get('--info')).toMatch(HEX_COLOR);
+    expect(root.vars.get('--code-keyword')).toMatch(HEX_COLOR);
     store.dispose();
   });
 });

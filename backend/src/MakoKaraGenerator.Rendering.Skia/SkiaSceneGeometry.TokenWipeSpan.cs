@@ -1,3 +1,7 @@
+using System.Collections.Immutable;
+using MakoKaraGenerator.Core.Lyrics;
+using MakoKaraGenerator.Core.Projects;
+using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Text;
 
 namespace MakoKaraGenerator.Rendering.Skia;
@@ -90,5 +94,196 @@ public sealed partial class SkiaSceneGeometry
         return inkRight > inkLeft
             ? new(advLeft, advRight, inkLeft, inkRight)
             : new(advLeft, advRight, advLeft, advRight);
+    }
+
+    internal sealed record RubyWipeSegmentMetrics(string SegmentId, float Left, float Right);
+
+    internal sealed record RubyWipeMetrics(
+        string Id,
+        int TokenIndex,
+        float FontSizePx,
+        float TotalWidth,
+        ImmutableArray<RubyWipeSegmentMetrics> Segments);
+
+    internal sealed record LineWipeMetrics(
+        float FontSizePx,
+        ImmutableArray<float> TokenInkWidths,
+        ImmutableArray<RubyWipeMetrics> Ruby);
+
+    internal static LineWipeMetrics BuildLineWipeMetrics(LyricLine line, LyricStyle style, LineLayout layout)
+    {
+        float fontSizePx = LayoutOptionsFor(style).FontSizePx;
+        var tokenWidths = ImmutableArray.CreateBuilder<float>(line.Tokens.Length);
+        int textLength = layout.Shaped.Text.Length;
+        int offset = 0;
+        for (int i = 0; i < line.Tokens.Length; i++)
+        {
+            int len = line.Tokens[i].Text.Length;
+            if (len > 0 && offset + len <= textLength)
+            {
+                TokenWipeSpan span = ResolveTokenWipeSpan(layout.Shaped, offset, offset + len);
+                tokenWidths.Add(MathF.Abs(span.InkRight - span.InkLeft));
+            }
+            else
+            {
+                tokenWidths.Add(0f);
+            }
+            offset += len;
+        }
+
+        var rubyMetrics = ImmutableArray.CreateBuilder<RubyWipeMetrics>(layout.Ruby.Length);
+        foreach (RubyLayout entry in layout.Ruby)
+        {
+            var segs = ImmutableArray.CreateBuilder<RubyWipeSegmentMetrics>(entry.Segments.Length);
+            foreach (RubyLayoutSegment seg in entry.Segments)
+                segs.Add(new RubyWipeSegmentMetrics(seg.Id, seg.Left, seg.Right));
+            rubyMetrics.Add(new RubyWipeMetrics(
+                entry.Id,
+                entry.TokenIndex,
+                entry.Options.FontSizePx,
+                entry.Shaped.Width,
+                segs.MoveToImmutable()));
+        }
+
+        return new LineWipeMetrics(fontSizePx, tokenWidths.MoveToImmutable(), rubyMetrics.MoveToImmutable());
+    }
+
+    /// <summary>
+    /// 基于真实排版宽度与扫字样式（羽化宽度与高亮峰宽），精确判断当前时刻是否仍处于该行的不夹值扫字外推过渡窗口内。
+    /// 返回 <see langword="false"/> 表示所有正文与注音元素的扫字过渡均已彻底落出区间，画面关于时刻严格恒定（0 像素误差）。
+    /// </summary>
+    internal static bool HasActiveWipeTransition(SceneLineSample scene, LyricStyle projectLyricStyle, long timeUs, LayoutCache? layouts)
+    {
+        if (scene.Frame.Line is not { } line || string.IsNullOrEmpty(line.Text))
+            return false;
+
+        LyricStyle lineStyle = StaticStyleProjection.DrawingSeed(LineBaseStyle(projectLyricStyle, line, scene.Branch));
+        bool anyNonZeroWipe = EffectiveWipeRatio(lineStyle.Wipe) > 0d;
+        if (!anyNonZeroWipe)
+        {
+            for (int i = 0; i < line.Tokens.Length; i++)
+            {
+                if (line.Tokens[i].StyleOverride is { } overlay
+                    && EffectiveWipeRatio(ResolveElementStyle(lineStyle, overlay).Wipe) > 0d)
+                {
+                    anyNonZeroWipe = true;
+                    break;
+                }
+            }
+        }
+        if (!anyNonZeroWipe)
+            return false;
+
+        if (layouts is null || !layouts.TryGetWipeMetrics(line, lineStyle, out LineWipeMetrics? metrics))
+            return true;
+
+        if (scene.Frame.HasTokens && scene.Frame.TokensMatchLineText)
+        {
+            foreach (TokenSample token in scene.Frame.Tokens)
+            {
+                if (token.Source != ProgressSource.FromToken)
+                    continue;
+                WipeSpec tokenWipe = token.Index < line.Tokens.Length && line.Tokens[token.Index].StyleOverride is { } overlay
+                    ? ResolveElementStyle(lineStyle, overlay).Wipe
+                    : lineStyle.Wipe;
+                double ratio = EffectiveWipeRatio(tokenWipe);
+                if (ratio <= 0d)
+                    continue;
+                float widthPx = (float)(ratio * metrics.FontSizePx);
+                float inkWidth = token.Index < metrics.TokenInkWidths.Length ? metrics.TokenInkWidths[token.Index] : 0f;
+                if (!(inkWidth > 0f))
+                    continue;
+
+                if (token.ActiveSegment is { } piece)
+                {
+                    if (!piece.InGap)
+                    {
+                        float segSpan = inkWidth * (float)Math.Abs(piece.WeightEnd - piece.WeightStart);
+                        if (IsWithinExtrapolatedWipeWindow(timeUs, piece.SegmentTime, segSpan, widthPx))
+                            return true;
+                    }
+                }
+                else if (token.Time is { } tokenRange
+                    && IsWithinExtrapolatedWipeWindow(timeUs, tokenRange, inkWidth, widthPx))
+                {
+                    return true;
+                }
+            }
+        }
+
+        if (!scene.Frame.RubySegments.IsEmpty)
+        {
+            foreach (RubyTextSegmentSample rubySeg in scene.Frame.RubySegments)
+            {
+                if (rubySeg.Source == ProgressSource.Unavailable || rubySeg.Time is not { } rubyRange)
+                    continue;
+
+                RubyWipeMetrics? entry = null;
+                for (int i = 0; i < metrics.Ruby.Length; i++)
+                {
+                    if (metrics.Ruby[i].Id == rubySeg.RubyId)
+                    {
+                        entry = metrics.Ruby[i];
+                        break;
+                    }
+                }
+                if (entry is null)
+                    return true;
+
+                WipeSpec rubyWipe = entry.TokenIndex < line.Tokens.Length && line.Tokens[entry.TokenIndex].StyleOverride is { } overlay
+                    ? ResolveElementStyle(lineStyle, overlay).Wipe
+                    : lineStyle.Wipe;
+                double rubyRatio = EffectiveWipeRatio(rubyWipe);
+                if (rubyRatio <= 0d)
+                    continue;
+                float rubyWidthPx = (float)(rubyRatio * entry.FontSizePx);
+
+                float segSpan;
+                if (entry.Segments.Length == 1)
+                {
+                    segSpan = entry.TotalWidth;
+                }
+                else
+                {
+                    segSpan = -1f;
+                    for (int i = 0; i < entry.Segments.Length; i++)
+                    {
+                        if (entry.Segments[i].SegmentId == rubySeg.SegmentId)
+                        {
+                            segSpan = MathF.Abs(entry.Segments[i].Right - entry.Segments[i].Left);
+                            break;
+                        }
+                    }
+                    if (segSpan < 0f)
+                        return true;
+                }
+
+                if (IsWithinExtrapolatedWipeWindow(timeUs, rubyRange, segSpan, rubyWidthPx))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static double EffectiveWipeRatio(WipeSpec wipe)
+        => Math.Max(wipe.FeatherRatio, wipe.Highlight?.WidthRatio ?? 0d);
+
+    private static bool IsWithinExtrapolatedWipeWindow(long timeUs, Core.Time.TimeRange range, float spanPx, float wipeWidthPx)
+    {
+        long durationUs = range.EndUs - range.StartUs;
+        if (durationUs <= 0 || !(spanPx > 0f) || !(wipeWidthPx > 0f)
+            || !float.IsFinite(spanPx) || !float.IsFinite(wipeWidthPx))
+            return false;
+
+        double halfSpanDuration = ((double)wipeWidthPx * 0.5d / spanPx) * durationUs;
+        if (!double.IsFinite(halfSpanDuration) || halfSpanDuration >= long.MaxValue / 4d)
+            return true;
+
+        // 额外预留 2ms 吸收单精度浮点与整数设备像素外扩边界，保证零像素误差。
+        long marginUs = (long)Math.Ceiling(halfSpanDuration) + 2_000L;
+        long windowStart = range.StartUs > long.MinValue + marginUs ? range.StartUs - marginUs : long.MinValue;
+        long windowEnd = range.EndUs < long.MaxValue - marginUs ? range.EndUs + marginUs : long.MaxValue;
+        return timeUs >= windowStart && timeUs <= windowEnd;
     }
 }

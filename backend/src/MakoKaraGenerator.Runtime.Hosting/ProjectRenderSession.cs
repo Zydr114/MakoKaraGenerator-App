@@ -381,7 +381,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 Interlocked.Increment(ref _telemetrySequence), target.PixelWidth, target.PixelHeight, capture: request.Inspect);
 
             // 无动态脚本/视频背景时的确定性静态帧跳过（0 像素误差）。
-            string? staticKey = TryComputeStaticFrameKey(currentSnapshot, request, target, out bool emptyScene);
+            string? staticKey = TryComputeStaticFrameKey(currentSnapshot, request, target, _sourceLayouts, out bool emptyScene);
             if (staticKey is not null && TryCloneCachedStaticFrame(staticKey, target, request.TimeUs) is { } cachedHit)
             {
                 scope.SetOutcome("ok");
@@ -489,7 +489,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 try
                 {
                     linked.Token.ThrowIfCancellationRequested();
-                    string? staticKey = TryComputeStaticFrameKey(currentSnapshot, request, target, out bool emptyScene);
+                    string? staticKey = TryComputeStaticFrameKey(currentSnapshot, request, target, _sourceLayouts, out bool emptyScene);
                     if (staticKey is not null && TryCloneCachedStaticFrame(staticKey, target, request.TimeUs) is { } cachedHit)
                     {
                         scope.SetOutcome("ok");
@@ -564,7 +564,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 try
                 {
                     linked.Token.ThrowIfCancellationRequested();
-                    string? staticKey = TryComputeStaticFrameKey(currentSnapshot, request, target, out bool emptyScene);
+                    string? staticKey = TryComputeStaticFrameKey(currentSnapshot, request, target, _sourceLayouts, out bool emptyScene);
                     if (staticKey is not null && TryCloneCachedStaticFrame(staticKey, target, request.TimeUs) is { } cachedHit)
                     {
                         scope.SetOutcome("ok");
@@ -715,7 +715,8 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         }
     }
 
-    private static string? TryComputeStaticFrameKey(ProjectSnapshot snapshot, RenderRequest request, RenderTarget target, out bool emptyScene)
+    internal static string? TryComputeStaticFrameKey(ProjectSnapshot snapshot, RenderRequest request, RenderTarget target,
+        SkiaSceneGeometry.LayoutCache? layouts, out bool emptyScene)
     {
         emptyScene = false;
         if (request.Inspect || request.LayoutLineId is not null)
@@ -739,22 +740,9 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             .Append('|').Append(sampled.Lines.Length).Append('|').Append(sampled.LeadIns.Length).Append('|').Append(sampled.TextMarks.Length);
         foreach (var line in sampled.Lines)
         {
-            // 若当前时刻处于行内任一 token / 行起止边界的 0.5 秒羽化过渡窗口内，保守退出静态去重以保证扫字羽化逐像素 0 误差。
-            if (line.Frame.Line is { } lyricLine)
-            {
-                const long featherGuardUs = 500_000;
-                if (lyricLine.Time is { } lt
-                    && (Math.Abs(request.TimeUs - lt.StartUs) <= featherGuardUs
-                        || Math.Abs(request.TimeUs - lt.EndUs) <= featherGuardUs))
-                    return null;
-                foreach (var srcTok in lyricLine.Tokens)
-                {
-                    if (srcTok.Time is { } tt
-                        && (Math.Abs(request.TimeUs - tt.StartUs) <= featherGuardUs
-                            || Math.Abs(request.TimeUs - tt.EndUs) <= featherGuardUs))
-                        return null;
-                }
-            }
+            // 按真实排版宽度与扫字羽化/高亮峰宽精确判定当前是否处于不夹值扫字过渡带内，避免长延音/窄字/宽羽化误复用冻结画面。
+            if (SkiaSceneGeometry.HasActiveWipeTransition(line, snapshot.LyricStyle, request.TimeUs, layouts))
+                return null;
             sb.Append(";L:").Append(line.ElementId).Append('|').Append(line.ParentId).Append('|').Append(line.SlotId ?? "")
                 .Append('|').Append(line.DisplayClipId ?? "").Append('|').Append(line.BindingId ?? "")
                 .Append('|').Append((int)line.DisplayPhase).Append('|').Append(line.CueId ?? "")
@@ -765,6 +753,10 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                     .Append(':').Append(BitConverter.DoubleToInt64Bits(tok.Progress))
                     .Append(':').Append((int)tok.Source)
                     .Append(':').Append(tok.IsCurrent ? '1' : '0');
+                if (tok.ActiveSegment is { } seg)
+                    sb.Append(seg.InGap ? ":G" : ":S").Append(BitConverter.DoubleToInt64Bits(seg.WeightEnd));
+                if (tok.Bridge is { } bridge)
+                    sb.Append(bridge.IsHardSung ? ":B1" : ":B0");
             }
             if (!line.Frame.RubySegments.IsEmpty)
             {
@@ -1180,7 +1172,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 throw new PreparedFrameException("RenderSessionInputsMismatch", "渲染会话不属于当前快照。");
 
             var target = request.ResolveTarget();
-            string? staticKey = TryComputeStaticFrameKey(currentSnapshot, request, target, out _);
+            string? staticKey = TryComputeStaticFrameKey(currentSnapshot, request, target, _owner._sourceLayouts, out _);
 
             Task previousEnqueue = _enqueueTail;
             var myEnqueueDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

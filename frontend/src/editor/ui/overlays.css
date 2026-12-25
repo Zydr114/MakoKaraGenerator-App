@@ -70,7 +70,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-radius: 20px;
+  border-radius: var(--radius-panel);
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--stage-line) transparent;

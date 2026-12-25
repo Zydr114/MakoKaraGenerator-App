@@ -10,11 +10,12 @@
   --control: 32px;
   --control-sm: 28px;
   --target-min: 24px;
-  --radius-panel: 16px;
-  --radius-row: 12px;
-  --radius-field: 8px;
-  --radius-tag: 6px;
-  --radius-dialog: 28px;
+  --radius-panel: 10px;
+  --radius-row: 6px;
+  --radius-control: 6px;
+  --radius-field: 6px;
+  --radius-tag: 4px;
+  --radius-dialog: 14px;
 
   --fs: 13px;
   --fs-sm: 12.5px;

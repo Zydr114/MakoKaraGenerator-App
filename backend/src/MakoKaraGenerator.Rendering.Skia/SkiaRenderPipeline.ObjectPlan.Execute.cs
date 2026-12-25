@@ -161,7 +161,16 @@ public sealed partial class SkiaRenderPipeline
             var outputBounds = TightObjectRegions
                 ? (memberBounds ??= MemberOriginalCaptureBounds(request, plan, step.Member, resources))
                 : (GraphRect?)null;
-            var result = state.Own(ExecuteObjectMaterial(request, binding, step.MaterialProgram!, step.Part, step.Sung, state, below, band, outputBounds));
+            var executed = ExecuteObjectMaterial(request, binding, step.MaterialProgram!, step.Part, step.Sung, state, below, band, outputBounds);
+            if (executed is null)
+            {
+                // 本扫字侧未绘制任何字形像素：直接复用共享空层，跳过整个作者材质图与覆盖合成。
+                state.Empty ??= state.Own(RasterSceneSurface(request, EmptySurfaceBounds(request, bounds), state.Budget, ShaderSurfaceKind.Color, resources,
+                    "CaptureSceneColorPart", static (_, _, _) => { }));
+                state.Layers.Add(new(step.Order, [new(step.Member, step.Part)], state.Empty, [], null, null));
+                return;
+            }
+            var result = state.Own(executed);
             foreach (var diagnostic in result.Diagnostics)
                 run.MaterialWarnings.Add(new(binding.Owner, binding.Material.Handle, diagnostic.InputId, diagnostic.Reason));
             SetOpacity(MaterialCommonOpacity(request, step.Member));

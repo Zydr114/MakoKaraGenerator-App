@@ -7,7 +7,7 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 public sealed partial class SkiaRenderPipeline
 {
-    private ImageGraphResult ExecuteObjectMaterial(RenderRequest request, ObjectMaterialBinding binding, SceneMaterialProgram program,
+    private ImageGraphResult? ExecuteObjectMaterial(RenderRequest request, ObjectMaterialBinding binding, SceneMaterialProgram program,
         SceneColorPart part, bool? sung, ImageObjectState state, SkiaGraphSurface? below, WipeBandProbe? wipeBand = null, GraphRect? outputBounds = null)
     {
         var output = request.ResolveTarget(); var composition = request.Project.Composition;
@@ -28,8 +28,17 @@ public sealed partial class SkiaRenderPipeline
                 var source = input.ChoiceParameter is { } choice ? input.Choices[context.Parameters.GetEnum(choice)] : input.Source;
                 if (source == GraphInputSource.TargetColor) { needsTargetColor = true; break; }
             }
+        // 在正式预览/导出且启用 SkipKnownEmptyParts 时，用确定性扫字侧预判 + CaptureDrawProbe 跳过完全为空的扫字侧（保持 captureBounds = state.Bounds 以确保逐像素零漂移）。
+        bool skipEmptyWipeSide = SkipKnownEmptyParts && !_graphPixelChecks && !transparentFallback;
+        if (skipEmptyWipeSide && sung is bool side && wipeBand?.Seen != true
+            && IsMaterialWipeSideDefinitelyEmpty(request, binding.CaptureTarget, part, side))
+            return null;
+        var coverageProbe = skipEmptyWipeSide ? new CaptureDrawProbe() : null;
         using var captured = CaptureSceneMaterialRegionCore(request, binding.CaptureTarget, part, definition.Fallback, sung,
-            state.Bounds, state.Budget, state.Resources, wipeBand, strokeIndex, captureFallbackColor: needsTargetColor);
+            state.Bounds, state.Budget, state.Resources, wipeBand, strokeIndex, captureFallbackColor: needsTargetColor,
+            coverageProbe: coverageProbe);
+        if (coverageProbe is { Drew: false })
+            return null;
         SkiaGraphSurface? fallbackColor = captured.TargetColor;
         Dictionary<string, SkiaGraphInput> inputs = new(StringComparer.Ordinal);
         List<SkiaGraphSurface> owned = [];
@@ -152,6 +161,69 @@ public sealed partial class SkiaRenderPipeline
             _ => throw new PreparedFrameException("InvalidMaterialRegionTarget", "材质没有独立行或组区域。"),
         };
         return ToOpacityByte((float)opacity) / 255d;
+    }
+
+    /// <summary>
+    /// 在分配 2016×1176 材质覆盖表面之前，保守预判单元素/前奏成员的已唱或未唱侧是否必然为空（留足 0.5 秒羽化安全边界）。
+    /// 处于边界窗口内时返回 false，交由 <see cref="CaptureDrawProbe"/> 精确判定，保证逐像素零漂移。
+    /// </summary>
+    private static bool IsMaterialWipeSideDefinitelyEmpty(RenderRequest request, SceneCaptureTarget target, SceneColorPart part, bool sungSide)
+    {
+        if (CapturePaint.IsRuby(part) || request.PreparedFrame is not { } prepared) return false;
+        (string tokenId, string bindingId)? targetInfo = target switch
+        {
+            SceneCaptureTarget.Token t => (t.Target.TokenId.Value, t.Target.BindingId.Value),
+            SceneCaptureTarget.Base b => (b.Target.TokenId.Value, b.Target.BindingId.Value),
+            _ => null,
+        };
+        if (targetInfo is not var (tokenId, bindingId)) return false;
+
+        var line = prepared.HierarchyScene.Lines.FirstOrDefault(candidate => candidate.BindingId == bindingId);
+        if (line is null) return false;
+
+        if (LeadInSyntheticTokenId.TryParse(tokenId, out string? cue, out int unitIndex))
+        {
+            if (line.LeadIn is { } lead && lead.CueId == cue && (uint)unitIndex < (uint)lead.Units.Length)
+            {
+                var unit = lead.Units[unitIndex];
+                // 仅当整条前奏明确全未唱或全已唱且无过渡进展时预跳过，避免误判前奏渐变/羽化。
+                return sungSide
+                    ? !unit.IsElapsed && unit.WipeProgress <= 0d && lead.NormalizedProgress <= 0d
+                    : unit.IsElapsed && unit.WipeProgress >= 1d && lead.NormalizedProgress >= 1d;
+            }
+            return false;
+        }
+
+        if (!line.Frame.HasTokens || !line.Frame.TokensMatchLineText || line.Frame.Line is not { } lyricLine) return false;
+        long timeUs = request.TimeUs;
+        int tokenIdx = -1;
+        for (int i = 0; i < lyricLine.Tokens.Length; i++)
+        {
+            if (string.Equals(lyricLine.Tokens[i].Id, tokenId, StringComparison.Ordinal)) { tokenIdx = i; break; }
+        }
+        if (tokenIdx < 0) return false;
+
+        int samplePos = -1;
+        for (int i = 0; i < line.Frame.Tokens.Length; i++)
+        {
+            if (line.Frame.Tokens[i].Index == tokenIdx) { samplePos = i; break; }
+        }
+        if (samplePos < 0) return false;
+
+        var sample = line.Frame.Tokens[samplePos];
+        if (sample.Source != ProgressSource.FromToken || sample.Bridge is not null || sample.ActiveSegment is not null) return false;
+        var range = sample.Time ?? lyricLine.Tokens[tokenIdx].Time;
+        if (range is not { } tr || tr.EndUs <= tr.StartUs) return false;
+        // 按元素自身持续时间放大羽化安全边际（覆盖极窄字符长延音下的大羽化带宽）。
+        long durationUs = tr.EndUs - tr.StartUs;
+        long featherGuardUs = Math.Max(500_000L, durationUs * 4L);
+        if (sungSide)
+        {
+            bool prevEmpty = samplePos == 0 || (line.Frame.Tokens[samplePos - 1].Source == ProgressSource.FromToken && line.Frame.Tokens[samplePos - 1].Progress <= 0d);
+            return prevEmpty && sample.Progress <= 0d && timeUs < tr.StartUs - featherGuardUs;
+        }
+        bool nextFull = samplePos + 1 >= line.Frame.Tokens.Length || (line.Frame.Tokens[samplePos + 1].Source == ProgressSource.FromToken && line.Frame.Tokens[samplePos + 1].Progress >= 1d);
+        return nextFull && sample.Progress >= 1d && timeUs > tr.EndUs + featherGuardUs;
     }
     private static void RejectRawMaterialColor(RenderRequest request, SceneCaptureTarget target, ImmutableArray<SceneDrawItem> selected = default)
     {

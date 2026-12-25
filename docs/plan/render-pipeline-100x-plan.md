@@ -201,3 +201,22 @@
 > - API 合同检查 `freeze.py --check`（116 paths / 131 methods / 760 schemas）零漂移。
 > - 原生测试全绿：`native/gpu-preview/check-api.sh`、`check-native.mjs`、`native/shm-preview/check-shm-bridge.mjs`（7/7）、`native/gpu-export/check-export.sh`（442.0 fps）。
 > - 完整原始 JSON 保存在 `.local/render-perf-bench/bench-phase4-5-final-{cpu,vulkan}-*.json`。
+
+### Phase 5B-3：多路 Vulkan DMA-BUF 零拷贝导出 + 独立异步 VAAPI 编码线程 + 空扫字侧材质跳过
+
+**问题定位（真实工程实测回访）**：
+- 在桌面端验证 Phase 5B-2 时，无字幕片段导出可达 100–150 fps，但出现复杂歌词后跌回 ~30 fps 且 GPU 占用不足基线一半。
+- 对 3 个真实工程切片剖析（`MAKO_REAL_PROJ_MODE=profile-slice`）确认根本原因为 **1-lane 同步串行气泡**：无字幕帧 CPU `Draw` < 1 ms；出现复杂材质/效果包歌词后，单核 Skia 命令录制 + `ObjectRenderPlan` + 背景帧获取耗费 15–25 ms（此时 GPU 0% 空闲），紧接着同步等待 `vkWaitForFences` + `vaSyncSurface` + `h264_vaapi` 编码耗费 10–29 ms（此时 20 核 CPU 0% 空闲），导致 GPU 与 CPU 交替空闲。
+
+**实施改动**：
+1. **原生 ABI v2 多路零拷贝与异步编码线程（`native/gpu-export/`）**：升级至 `MKG_GPU_EXPORT_ABI_VERSION = 2`，支持 1–8 个独立 `VkDevice` 生产者 lane（每 lane 独立 `OPTIMAL` 暂存图与 2 个双缓冲线性 DMA-BUF 槽位，共享同一个 `VADisplay`）；各 lane 独立无锁完成 `vkCmdCopyImage` + `VkFence`，再由独立后台 `std::thread` 按严格 `pts` 顺序执行 ~0.2 ms VRAM NV12→NV12 VPP 拷贝、立即释放槽位回生产者，并与渲染完全并行运行 `h264_vaapi` + MP4 封装；同步在 `scripts/desktop-build.mjs` 中集成 Linux 自动构建。
+2. **多路并行导出调度（`ProjectRenderSessionFactory` / `ProjectRenderSession`）**：导出会话恢复多路 Vulkan 通道（默认 `4` 路，经实测 `4 > 6 > 1`，可通过 `MAKO_EXPORT_VULKAN_LANES` 在 `[1..6]` 内覆写；预览会话维持 `1` 路）；各 lane 并行完成 `PrepareAsync` + `RenderToPackedNv12Target` + `FlushAndCopyLaneSlot` 后立刻释放 lane（不等待前一帧入队，消除队头阻塞），按严格 `pts` 入队并保留静态帧显存复用。
+3. **生产路径零漂移跳过空扫字侧材质执行（`SkiaRenderPipeline`）**：在 `SkipKnownEmptyParts && !_graphPixelChecks && !transparentFallback` 生产配置下，保持 `captureBounds = state.Bounds` 不变，通过确定性扫字侧预判（`IsMaterialWipeSideDefinitelyEmpty`，严格排除注音/桥接/分段与动态羽化边界）与 `CaptureDrawProbe` 跳过完全未绘制的扫字侧材质图执行与 `ApplyMaterialCoverage`，直接复用共享空层。
+
+**真实工程实测对比（同环境 Debug build，1920×1080@30fps，AMD Radeon 880M RADV）**：
+
+| 真实工程（字幕段 60 帧切片） | 1-lane NV12 `RenderAsync` | 1-lane 同步 ZeroCopy（优化前） | 4-lane 多设备 ZeroCopy + 异步 VAAPI + 空侧材质跳过 | 相比 1-lane ZeroCopy 收益 |
+|---|---:|---:|---:|---|
+| `滲色血界、月狂ノ獄 - nayuta.mkgproj`（26 材质层 + 2× blur + 视频背景） | `13.0 fps` | `18.8 fps`（Draw 24.5 ms / GPU+Enc 28.7 ms 串行） | **`32.4–37.9 fps`** | **+72%–101%**（69/69 关键帧 `maxDelta = 0`，峰值表面 76 → 64） |
+| `Meatball Submarine - Mili.mkgproj`（1080p 视频背景 + 8 效果包 + SVG） | `33.0 fps` | `38.5 fps`（BgAcq 6.0 ms + Draw 9.3 ms 串行） | **`48.9–55.4 fps`** | **+27%–44%** |
+| `Magia - Kalafina.mkgproj`（1080p 样式字幕，无视频背景） | — | — | **无字幕 >3,000 fps / 有字幕 `238–410 fps`** | 静态帧显存复用 + 4 路并行拉满 |

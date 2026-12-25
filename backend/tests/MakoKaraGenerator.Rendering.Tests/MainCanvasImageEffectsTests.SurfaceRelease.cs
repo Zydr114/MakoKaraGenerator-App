@@ -256,18 +256,21 @@ public sealed class MainCanvasImageEffectsSurfaceReleaseTests : MainCanvasImageE
         // 严格限制在 12 张全屏字节预算内：未收紧必抛 ImageSurfaceBudgetExceeded，收紧后顺利通过。
         long strictBytes = fullSurfaceBytes * 12;
         using (var failBudget = new ImageSurfaceBudgetSession(new() { MaximumBytes = strictBytes }))
-        using (var failRenderer = new SkiaRenderPipeline(null, null, failBudget, resources, false, null, true, graphPixelChecks: false) { TightObjectRegions = false })
+        using (var failRenderer = new SkiaRenderPipeline(null, null, failBudget, resources, false, null, true, graphPixelChecks: false)
+        { TightObjectRegions = false, SkipKnownEmptyParts = false })
         {
             var ex = Assert.Throws<EffectFailureException>(() => failRenderer.Render(fullRequest));
             Assert.Equal("ImageSurfaceBudgetExceeded", ex.Code);
         }
 
-        using var relaxedBudget = new ImageSurfaceBudgetSession(new() { MaximumBytes = fullSurfaceBytes * 40 });
-        using var fullRenderer = new SkiaRenderPipeline(null, null, relaxedBudget, resources, false, null, true, graphPixelChecks: false) { TightObjectRegions = false };
+        using var relaxedBudget = new ImageSurfaceBudgetSession(new() { MaximumBytes = fullSurfaceBytes * 64 });
+        using var fullRenderer = new SkiaRenderPipeline(null, null, relaxedBudget, resources, false, null, true, graphPixelChecks: false)
+        { TightObjectRegions = false, SkipKnownEmptyParts = false };
         using var fullRendered = fullRenderer.Render(fullRequest);
 
         using var tightBudget = new ImageSurfaceBudgetSession(new() { MaximumBytes = strictBytes });
-        using var tightRenderer = new SkiaRenderPipeline(null, null, tightBudget, resources, false, null, true, graphPixelChecks: false);
+        using var tightRenderer = new SkiaRenderPipeline(null, null, tightBudget, resources, false, null, true, graphPixelChecks: false)
+        { SkipKnownEmptyParts = false };
         using var tightRendered = tightRenderer.Render(fullRequest);
 
         Assert.Empty(tightRendered.ImageEffectDiagnostics);
@@ -279,5 +282,14 @@ public sealed class MainCanvasImageEffectsSurfaceReleaseTests : MainCanvasImageE
         Assert.Equal(0, tightBudget.Usage.ActiveSurfaces);
         Assert.Equal(0, tightBudget.Usage.EstimatedBytes);
         Assert.Contains(tightRendered.Pixels.ToArray(), value => value != 0);
+
+        // 同时验证生产默认配置（TightObjectRegions=true + SkipKnownEmptyParts=true）跳过空扫字侧后逐像素一致且峰值进一步下降。
+        using var prodBudget = new ImageSurfaceBudgetSession(new() { MaximumBytes = strictBytes });
+        using var prodRenderer = new SkiaRenderPipeline(null, null, prodBudget, resources, false, null, true, graphPixelChecks: false);
+        using var prodRendered = prodRenderer.Render(fullRequest);
+        Assert.Equal(fullRendered.Pixels.ToArray(), prodRendered.Pixels.ToArray());
+        Assert.True(prodBudget.Usage.PeakBytes < tightBudget.Usage.PeakBytes,
+            $"空扫字侧跳过应进一步降低峰值：{tightBudget.Usage.PeakBytes} -> {prodBudget.Usage.PeakBytes}");
+        Assert.Equal(0, prodBudget.Usage.ActiveSurfaces);
     }
 }

@@ -70,6 +70,9 @@ public sealed class RealProjectMaterialBudgetBenchmarkTests(ITestOutputHelper ou
             case "full-export":
                 await RunFullExportAsync(activeProject, backend, benchDir, refTag);
                 break;
+            case "profile-slice":
+                await RunProfileSliceAsync(activeProject, backend);
+                break;
             default:
                 throw new InvalidOperationException($"Unknown MAKO_REAL_PROJ_MODE: {mode}");
         }
@@ -278,6 +281,106 @@ public sealed class RealProjectMaterialBudgetBenchmarkTests(ITestOutputHelper ou
         string outJson = Path.Combine(benchDir, $"real-proj-export-{label}-{backend}-{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}.json");
         await File.WriteAllTextAsync(outJson, json);
         output.WriteLine($"Saved full export report: {outJson}");
+    }
+
+    private async Task RunProfileSliceAsync(Project project, string backend)
+    {
+        var compiler = CreateCompiler();
+        using var videos = new FfmpegVideoFrameProvider();
+        var factory = new ProjectRenderSessionFactory(compiler, videos, renderBackend: backend, graphPixelChecks: false);
+
+        // 1. 采集 60 帧有字幕片段的 PerformanceTelemetry 拆解（零拷贝 vs 普通导出）
+        var events = new List<string>();
+        PerformanceTelemetry.Configure(line => { lock (events) events.Add(line); }, detailEvery: 1, intervalSeconds: 10, maxEventsPerSecond: 100);
+        try
+        {
+            var snapshot = ProjectSnapshot.FromProject(project);
+            int lyricStartFrame = 620;
+            // 自动找第一条歌词行中段，确保对任意真实工程都命中有字幕窗口
+            var firstLine = project.Lyrics.Lines.FirstOrDefault(l => l.Time is { } t && t.EndUs > t.StartUs);
+            if (firstLine?.Time is { } range)
+                lyricStartFrame = UsToFrame(project, range.StartUs + (range.EndUs - range.StartUs) / 4);
+
+            await using var session = await factory.CreateParallelAsync(snapshot, 8);
+            bool supportsZeroCopy = (session as IGpuZeroCopyExportRenderSession)?.SupportsGpuZeroCopyExport == true;
+            output.WriteLine($"Session created: lanes={(session as IRenderSessionDiagnostics)?.RenderLaneCount}, maxConc={(session as IConcurrentRenderFrameSession)?.MaxConcurrency}, supportsZeroCopy={supportsZeroCopy}, lyricStartFrame={lyricStartFrame}");
+
+            // 热身 3 帧
+            for (int i = 0; i < 3; i++)
+            {
+                using var warm = await session.RenderAsync(RenderRequest.At(snapshot, FrameTimeUs(project, lyricStartFrame + i)) with { Quality = RenderQuality.Final });
+            }
+
+            // 测无字幕 60 帧（帧 0..59）
+            var swNoLyric = Stopwatch.StartNew();
+            for (int i = 0; i < 60; i++)
+            {
+                using var f = await session.RenderAsync(RenderRequest.At(snapshot, FrameTimeUs(project, i)) with { Quality = RenderQuality.Final, OutputFormat = PixelFormat.Nv12 });
+            }
+            swNoLyric.Stop();
+            output.WriteLine($"Single-session NV12 RenderAsync NO-LYRIC 60f: {swNoLyric.Elapsed.TotalMilliseconds:F1}ms ({60.0 / swNoLyric.Elapsed.TotalSeconds:F1} fps)");
+
+            // 测有字幕 60 帧（串行 RenderAsync）
+            lock (events) events.Clear();
+            var swLyric = Stopwatch.StartNew();
+            for (int i = 0; i < 60; i++)
+            {
+                using var f = await session.RenderAsync(RenderRequest.At(snapshot, FrameTimeUs(project, lyricStartFrame + i)) with { Quality = RenderQuality.Final, OutputFormat = PixelFormat.Nv12 });
+            }
+            swLyric.Stop();
+            output.WriteLine($"Single-session NV12 RenderAsync WITH-LYRIC 60f: {swLyric.Elapsed.TotalMilliseconds:F1}ms ({60.0 / swLyric.Elapsed.TotalSeconds:F1} fps)");
+
+            // 测有字幕 60 帧（零拷贝通道）
+            if (session is IGpuZeroCopyExportRenderSession { SupportsGpuZeroCopyExport: true } zc)
+            {
+                using TemporaryDirectory td = new();
+                string mp4 = td.FilePath("zc_slice.mp4");
+                var cfg = new GpuZeroCopyExportConfig(mp4, project.Composition.CanvasWidth, project.Composition.CanvasHeight,
+                    project.Composition.FrameRate.Numerator, project.Composition.FrameRate.Denominator, 20, "/dev/dri/renderD128");
+                await using var ch = await zc.TryOpenGpuZeroCopyExportAsync(cfg);
+                if (ch is not null)
+                {
+                    var swZc = Stopwatch.StartNew();
+                    var q = new Queue<Task<GpuZeroCopyFrameResult>>();
+                    int next = 0;
+                    for (int i = 0; i < 60; i++)
+                    {
+                        while (next < 60 && q.Count < ch.MaxConcurrency)
+                        {
+                            long t = FrameTimeUs(project, lyricStartFrame + next);
+                            q.Enqueue(await ch.BeginRenderAndSubmitAsync(RenderRequest.At(snapshot, t) with { Quality = RenderQuality.Final }, next, false));
+                            next++;
+                        }
+                        using var r = await q.Dequeue();
+                    }
+                    var stats = await ch.FinishAsync();
+                    swZc.Stop();
+                    output.WriteLine($"ZeroCopy WITH-LYRIC 60f: {swZc.Elapsed.TotalMilliseconds:F1}ms ({60.0 / swZc.Elapsed.TotalSeconds:F1} fps), gpuCopies={stats.GpuCopies}, repeated={stats.FramesRepeated}, cpuReadbacks={stats.CpuReadbacks}");
+                }
+                else
+                {
+                    output.WriteLine("ZeroCopy TryOpenGpuZeroCopyExportAsync returned NULL!");
+                }
+            }
+        }
+        finally
+        {
+            await PerformanceTelemetry.ShutdownAsync();
+        }
+
+        // 汇总有字幕帧的 PerformanceTelemetry 字段均值
+        var parsed = new List<PerformanceEvent>();
+        foreach (string line in events)
+        {
+            int idx = line.IndexOf('{');
+            if (idx < 0) continue;
+            var ev = JsonSerializer.Deserialize<PerformanceEvent>(line[idx..]);
+            if (ev is { Kind: "frame" }) parsed.Add(ev);
+        }
+        if (parsed.Count > 0)
+        {
+            output.WriteLine($"Telemetry ({parsed.Count} lyric frames) avg ms: Wall={parsed.Average(e => e.WallMs):F2} | Prepare={parsed.Average(e => e.PrepareMs):F2} | Script={parsed.Average(e => e.ScriptMs):F2} | Graph={parsed.Average(e => e.GraphMs):F2} | Material={parsed.Average(e => e.MaterialMs):F2} | Particle={parsed.Average(e => e.ParticleMs):F2} | Raster={parsed.Average(e => e.RasterMs):F2} | Draw={parsed.Average(e => e.DrawMs):F2} | Readback={parsed.Average(e => e.ReadbackMs):F2} | GpuSubmit={parsed.Average(e => e.GpuSubmitMs):F2} | BgAcq={parsed.Average(e => e.BackgroundAcquireMs):F2} | BgCopy={parsed.Average(e => e.BackgroundCopyMs):F2} | SurfReads={parsed.Average(e => e.SurfaceReads):F1} | ImgReads={parsed.Average(e => e.ImageReads):F1}");
+        }
     }
 
     private static Project WithSurfaceBudget(Project project, long bytes)

@@ -23,7 +23,8 @@ public sealed partial class SkiaRenderPipeline
 
     private MaterialRegionCaptureResult CaptureSceneMaterialRegionCore(RenderRequest request, SceneCaptureTarget target, SceneColorPart part,
         EffectMaterialFallback fallback, bool? sungPass, GraphRect bounds, GraphExecutionBudget budget,
-        ImageSurfaceBudgetFrame? surfaceBudget, WipeBandProbe? wipeBand, int strokeIndex, bool captureFallbackColor)
+        ImageSurfaceBudgetFrame? surfaceBudget, WipeBandProbe? wipeBand, int strokeIndex, bool captureFallbackColor,
+        CaptureDrawProbe? coverageProbe = null)
     {
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(fallback);
         ArgumentNullException.ThrowIfNull(budget); ObjectDisposedException.ThrowIf(_disposed, this);
@@ -44,17 +45,20 @@ public sealed partial class SkiaRenderPipeline
         SkiaGraphSurface? region = null;
         try
         {
-            region = Capture(GraphInputSource.TargetRegionCoverage, ShaderSurfaceKind.Coverage, null);
-            var color = captureFallbackColor ? Capture(GraphInputSource.TargetColor, ShaderSurfaceKind.Color, fallback) : null;
+            region = Capture(GraphInputSource.TargetRegionCoverage, ShaderSurfaceKind.Coverage, null, coverageProbe);
+            var color = captureFallbackColor && coverageProbe?.Drew != false
+                ? Capture(GraphInputSource.TargetColor, ShaderSurfaceKind.Color, fallback, null)
+                : null;
             return new(region, color);
         }
         catch { region?.Dispose(); throw; }
 
-        SkiaGraphSurface Capture(GraphInputSource source, ShaderSurfaceKind kind, EffectMaterialFallback? appearance)
+        SkiaGraphSurface Capture(GraphInputSource source, ShaderSurfaceKind kind, EffectMaterialFallback? appearance, CaptureDrawProbe? probe)
             => RasterSceneSurface(request, bounds, budget, kind, sharedBudget, "CaptureMaterialRegion", (canvas, resources, bytes) =>
             {
                 var paint = new CapturePaint(source, recipe, CaptureTokenId(target),
-                    resources, bytes, part, MaterialFallback: appearance, RequestedSungPass: sungPass, MaterialOperation: true, WipeBand: wipeBand,
+                    resources, bytes, part, MaterialFallback: appearance, RequestedSungPass: sungPass, MaterialOperation: true,
+                    Probe: probe, WipeBand: wipeBand,
                     Range: stroke ? new(strokeIndex, strokeIndex) : null);
                 if (item.Line is { } line) DrawSceneLine(canvas, request, request.Project.Composition, line, paint);
             });

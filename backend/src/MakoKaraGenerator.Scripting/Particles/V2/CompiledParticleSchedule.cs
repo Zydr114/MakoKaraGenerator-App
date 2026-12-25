@@ -115,7 +115,7 @@ public sealed partial class CompiledParticleSchedule
         ExactQuantity prefix, ulong total, EmissionSourceInterval[] sources, SolvedCacheBudget solvedCacheBudget)
     {
         private readonly Lock _solveGate = new();
-        private readonly Dictionary<ulong, (long BirthUs, int Steps)> _solvedCache = [];
+        private readonly Dictionary<ulong, long> _solvedCache = [];
 
         internal CursorEmissionPlan Plan { get; } = plan;
         internal ParticleHead Head { get; } = head;
@@ -127,20 +127,20 @@ public sealed partial class CompiledParticleSchedule
                 : rate.IntegralAt(Math.Min(timeUs, Range.EndUs - 1), context).Subtract(prefix, context).Floor;
         internal long Solve(ulong sequence, ExactParticleContext context, long? lowerBoundHint = null)
         {
-            lock (_solveGate)
-            {
-                if (_solvedCache.TryGetValue(sequence, out var cached))
-                {
-                    context.Inversions(cached.Steps);
-                    return cached.BirthUs;
-                }
-            }
             long low = lowerBoundHint is { } hint && hint > Range.StartUs && hint < Range.EndUs ? hint : Range.StartUs;
             long high = Range.EndUs - 1;
-            int steps = 0;
+            lock (_solveGate)
+            {
+                if (_solvedCache.TryGetValue(sequence, out long cachedBirth))
+                {
+                    long searchLow = cachedBirth >= low ? low : Range.StartUs;
+                    context.Inversions(CountBinarySearchSteps(searchLow, high, cachedBirth));
+                    return cachedBirth;
+                }
+            }
             while (low < high)
             {
-                context.Inversion(); steps++; long middle = low + (high - low) / 2;
+                context.Inversion(); long middle = low + (high - low) / 2;
                 if (rate.IntegralAt(middle, context).Subtract(prefix, context).AtLeast(sequence, context)) high = middle;
                 else low = middle + 1;
             }
@@ -148,11 +148,24 @@ public sealed partial class CompiledParticleSchedule
             {
                 if (!_solvedCache.ContainsKey(sequence) && solvedCacheBudget.TryReserve())
                 {
-                    if (!_solvedCache.TryAdd(sequence, (low, steps)))
+                    if (!_solvedCache.TryAdd(sequence, low))
                         solvedCacheBudget.Release();
                 }
             }
             return low;
+        }
+
+        private static int CountBinarySearchSteps(long low, long high, long target)
+        {
+            int steps = 0;
+            while (low < high)
+            {
+                steps++;
+                long middle = low + (high - low) / 2;
+                if (middle >= target) high = middle;
+                else low = middle + 1;
+            }
+            return steps;
         }
         internal ParticleSource SourceAt(long timeUs, ExactParticleContext context)
         {

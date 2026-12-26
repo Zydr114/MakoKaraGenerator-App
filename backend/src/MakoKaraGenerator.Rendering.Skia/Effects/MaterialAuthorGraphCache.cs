@@ -88,7 +88,7 @@ internal sealed class MaterialAuthorGraphCache(ImageSurfaceBudgetFrame resources
     {
         if (ReferenceEquals(a, b)) return true;
         return a.Values.Count == b.Values.Count && a.Values.All(pair => b.Values.TryGetValue(pair.Key, out var value)
-            && pair.Value.Kind == value.Kind && pair.Value.ArrayLength == value.ArrayLength
+            && pair.Value.Kind == value.Kind && pair.Value.ArrayLength == value.ArrayLength && pair.Value.Image == value.Image
             && pair.Value.Numbers.Length == value.Numbers.Length && pair.Value.Numbers.Zip(value.Numbers).All(item => Same(item.First, item.Second))
             && pair.Value.Integers.SequenceEqual(value.Integers));
     }

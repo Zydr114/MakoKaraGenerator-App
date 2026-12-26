@@ -92,7 +92,11 @@ public sealed class DeclareContext
 
     private bool _declarationsClosed;
     internal ImmutableDictionary<string, GlowSlot> DeclaredGlows { get; private set; } = ImmutableDictionary<string, GlowSlot>.Empty;
-    internal void CloseDeclarations() => _declarationsClosed = true;
+    internal void CloseDeclarations()
+    {
+        _declarationsClosed = true;
+        Resources.CloseShaderDeclarations();
+    }
 
     /// <summary>在 Declare 内固定临时辉光槽。返回的槽可直接保存在自定义准备记录中。</summary>
     public GlowSlot GlowSlot(string id, double maxBlurPx, double maxSpreadPx)

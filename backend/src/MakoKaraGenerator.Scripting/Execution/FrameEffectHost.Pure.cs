@@ -35,7 +35,9 @@ internal sealed partial class FrameEffectHost
                 ? new(indexes.Timeline, timeline.Content, scope.SubscribedRuby(), token) : null;
             if (timing != null) timing.Indexes += PreviewTimings.Elapsed(start);
             var source = new DeclareContext(_project.Content, _project.Scene, definition.Parameters, _project.Audio,
-                definition.Resources, definition.Seed, indexes.Timeline, _project.CanvasSize, definition.Id, indexes, mediaProjection?.Catalog ?? MediaQueryCatalog.Empty, _project.DurationUs)
+                grants.Contains(CapabilityNames.GraphParamsDynamic, StringComparer.Ordinal)
+                    ? definition.Resources.BeginShaderDeclarations() : definition.Resources,
+                definition.Seed, indexes.Timeline, _project.CanvasSize, definition.Id, indexes, mediaProjection?.Catalog ?? MediaQueryCatalog.Empty, _project.DurationUs)
                 { GrantedCapabilities = grants, EventIndex = eventIndex };
             string? telemetry = PerformanceTelemetry.CreateScriptIdentity($"{definition.RuntimeHash}|{definition.Id}|{definition.PackageIdentity}");
             var active = new ActiveEffect(definition, module, new(definition.Seed, definition.Id), scope, telemetry);

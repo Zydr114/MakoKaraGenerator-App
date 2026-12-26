@@ -160,30 +160,8 @@ public sealed partial class CompiledEffectPackage
     public ParameterValues ResolveParameters(string exportId, ReadOnlyMemory<byte> overrides = default, CancellationToken cancellationToken = default)
     {
         EnsureSucceeded();
-        var resolved = Definition.ResolveParameters(exportId, overrides, cancellationToken);
-        ParameterValues values = new(resolved.Select(pair => KeyValuePair.Create(pair.Key, ToSdk(pair.Value))));
-        values.ValidateResources(Resources); return values;
+        return EffectPackageResourceCatalog.ResolveParameters(Definition, Resources, exportId, overrides, cancellationToken);
     }
     private void EnsureSucceeded()
     { if (!Succeeded) throw new EffectPackageException("PackageCompilationFailed", "files", "当前包源码未成功编译，不能启用部分资源或旧 DLL。"); }
-    private ParameterValue ToSdk(EffectParameterValue value) => value switch
-    {
-        EffectParameterValue.Number number => new ParameterValue.Number(number.Value),
-        EffectParameterValue.Whole integer => new ParameterValue.Whole(integer.Value),
-        EffectParameterValue.Toggle boolean => new ParameterValue.Toggle(boolean.Value),
-        EffectParameterValue.Duration duration => new ParameterValue.Duration(duration.Value),
-        EffectParameterValue.Choice choice => new ParameterValue.Choice(choice.Value),
-        EffectParameterValue.Text text => new ParameterValue.Text(text.Value),
-        EffectParameterValue.Color color => new ParameterValue.Color(new(color.R, color.G, color.B, color.A)),
-        EffectParameterValue.Asset asset => new ParameterValue.Asset(Resources.GetImage(asset.Path)),
-        EffectParameterValue.Curve curve => new ParameterValue.Curve(curve.Value.Kind switch
-        {
-            "easing" => new CurveValue.Easing(curve.Value.Easing switch
-            { "linear" => EasingKind.Linear, "easeOut" => EasingKind.EaseOut, "easeInOut" => EasingKind.EaseInOut, _ => throw new InvalidOperationException() }),
-            "cubicBezier" => new CurveValue.CubicBezier(new(curve.Value.Points[0].X, curve.Value.Points[0].Y), new(curve.Value.Points[1].X, curve.Value.Points[1].Y)),
-            "controlPoints" => new CurveValue.ControlPoints([.. curve.Value.Points.Select(point => new Point2(point.X, point.Y))]),
-            _ => throw new InvalidOperationException(),
-        }),
-        _ => throw new InvalidOperationException("未知参数投影。"),
-    };
 }

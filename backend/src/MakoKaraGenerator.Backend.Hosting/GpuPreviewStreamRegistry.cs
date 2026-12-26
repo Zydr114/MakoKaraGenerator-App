@@ -109,9 +109,8 @@ public sealed class GpuPreviewStreamRegistry
     {
         lock (_gate)
             return _entries.TryGetValue(streamId, out var e) && e.Client == client && !e.Busy && !e.Quarantined &&
-                e.State.StreamRevision == revision && e.Input.Source.Kind == "project" &&
-                e.Input.PreparedInput is { GraphPixelChecks: false, Grant: null } &&
-                !ProjectRuntimeInputCodec.RequiresPackagePreparation(e.Input.Snapshot) ? e.Input : null;
+                !e.InputReleased && e.State.StreamRevision == revision && e.Input.Source.Kind == "project" &&
+                e.Input.PreparedInput is { GraphPixelChecks: false } ? e.Input : null;
     }
 
     /// <summary>读取当前活跃模板连续流的快照（用于同源 resize 重建固定输入）。</summary>

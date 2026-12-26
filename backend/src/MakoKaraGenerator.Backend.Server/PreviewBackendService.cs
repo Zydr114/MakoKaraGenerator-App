@@ -255,9 +255,20 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
                     return Reject<PreviewSessionResponse>(BackendErrorCode.PreviewGenerationConflict, "预览输入基线已改变。");
                 var backend = await PrepareRenderBackendAsync(request.RenderBackend, existing.Status.Session.RenderBackend).ConfigureAwait(false);
                 if (!backend.Accepted) return BackendOperationResult<PreviewSessionResponse>.Rejected(backend.Error!);
-                // 换输入可同时切换 alphaMode；媒体输入按更新后会话的输出模式固定，而非旧会话。
-                BackendPreviewInputCaptureResult captured = await CaptureAsync(client, request.Source, backend.Response!,
-                    request.AlphaMode == PreviewAlphaMode.Straight).ConfigureAwait(false);
+                BackendPreviewPinnedInput? basis = existing.Status.Session.PreviewKind == "project"
+                    && request.Source.Kind == "project"
+                    && request.Source.SourceId == existing.Status.Session.Source.SourceId
+                    && Environment.GetEnvironmentVariable("MAKO_PREVIEW_FULL_INPUT") != "1"
+                    ? _previews.ReadPreviewBasis(client, id, request.ExpectedPreviewGeneration, request.ExpectedSourceRevision)
+                    : null;
+                BackendPreviewInputCaptureResult captured;
+                try
+                {
+                    // 换输入可同时切换 alphaMode；媒体输入按更新后会话的输出模式固定，而非旧会话。
+                    captured = await CaptureAsync(client, request.Source, backend.Response!,
+                        request.AlphaMode == PreviewAlphaMode.Straight, basis).ConfigureAwait(false);
+                }
+                finally { basis?.RetentionLease?.Dispose(); }
                 if (captured.Error is not null) return BackendOperationResult<PreviewSessionResponse>.Rejected(captured.Error);
                 BackendPreviewSessionResult result;
                 try

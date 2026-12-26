@@ -378,10 +378,11 @@ internal sealed partial class PreviewBackendService
         }
         else
         {
-            BackendPreviewPinnedInput? basis = templateSource is null && source?.Kind == "project" && source.SourceId == old.Source.SourceId &&
+            PreviewSourceDto? effectiveSource = templateSource is null ? (source ?? old.Source) : null;
+            BackendPreviewPinnedInput? basis = effectiveSource is { Kind: "project" } && effectiveSource.SourceId == old.Source.SourceId &&
                 Environment.GetEnvironmentVariable("MAKO_PREVIEW_FULL_INPUT") != "1"
                 ? _gpuStreams.ReadPreviewBasis(client, id, expectedRevision) : null;
-            captured = await CaptureGpuStreamInputAsync(client, templateSource is null ? (source ?? old.Source) : null,
+            captured = await CaptureGpuStreamInputAsync(client, effectiveSource,
                 templateSource, renderBackend, old.AlphaMode == PreviewAlphaMode.Straight, basis).ConfigureAwait(false);
         }
         trace?.Mark("capture");

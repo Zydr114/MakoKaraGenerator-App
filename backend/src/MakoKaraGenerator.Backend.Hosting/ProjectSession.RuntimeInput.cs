@@ -14,8 +14,16 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
     private readonly SharedState _state;
     private IDisposable? _reference;
     private readonly object _disposeGate = new();
-    internal BackendPreparedProjectRuntimeInput(ProjectSnapshot snapshot, byte[] bytes, ProjectRuntimeBackgroundGrant? grant, string? directory)
-    { Snapshot = snapshot; SourceBytes = bytes; Grant = grant; _state = new(directory); _reference = _state.Acquire(); }
+    internal BackendPreparedProjectRuntimeInput(ProjectSnapshot snapshot, byte[] bytes, ProjectRuntimeBackgroundGrant? grant,
+        string? packageDirectory, StagedBackgroundMediaHandle? backgroundMedia = null, IDisposable? backgroundMediaReference = null)
+    {
+        Snapshot = snapshot;
+        SourceBytes = bytes;
+        Grant = grant;
+        BackgroundMedia = backgroundMedia;
+        _state = new(packageDirectory, backgroundMediaReference);
+        _reference = _state.Acquire();
+    }
     /// <summary>Host固定工程源对象。</summary>
     public ProjectSnapshot Snapshot { get; }
     /// <summary>完整私有Worker输入。</summary>
@@ -24,6 +32,8 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
     public bool IsPreviewDelta => PreviewBaseHash != null;
     /// <summary>固定媒体私有授权，无背景时为空。</summary>
     public ProjectRuntimeBackgroundGrant? Grant { get; }
+    /// <summary>独立引用计数的暂存背景媒体目录句柄；仅用于同会话预览更新复用，不持有旧特效包目录。</summary>
+    internal StagedBackgroundMediaHandle? BackgroundMedia { get; }
     /// <summary>
     /// 作者草稿输入为 true：Worker 会话内图与材质执行逐像素检查（颜色预乘、材质区域越界）。
     /// 工程正式预览、模板库预览与导出为 false，不为检查读回。
@@ -42,6 +52,18 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
             _reference = null;
         }
     }
+
+    internal static bool HasSameBackgroundMediaIdentity(BackgroundSource previous, BackgroundSource current)
+        => current.Kind is BackgroundKind.Image or BackgroundKind.Video
+            && previous.Kind == current.Kind
+            && current.Path is not null
+            && string.Equals(previous.Path, current.Path, StringComparison.Ordinal)
+            && previous.Media is { } prevMedia
+            && current.Media is { } currMedia
+            && string.Equals(prevMedia.Hash, currMedia.Hash, StringComparison.Ordinal)
+            && prevMedia.ByteLength == currMedia.ByteLength
+            && string.Equals(prevMedia.RelativePath, currMedia.RelativePath, StringComparison.Ordinal)
+            && string.Equals(prevMedia.OriginalName, currMedia.OriginalName, StringComparison.Ordinal);
 
     internal static void DeletePreparedDirectory(string directory)
     {
@@ -64,9 +86,69 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
         }
     }
 
-    private sealed class SharedState(string? directory)
+    internal sealed class StagedBackgroundMediaHandle(string directory)
     {
         private readonly object _gate = new();
+        private string? _directory = directory;
+        private int _references;
+        private bool _releaseStarted;
+
+        internal IDisposable Acquire()
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_releaseStarted, this);
+                _references++;
+                return new Reference(this);
+            }
+        }
+
+        internal IDisposable? TryAcquire()
+        {
+            lock (_gate)
+            {
+                if (_releaseStarted) return null;
+                _references++;
+                return new Reference(this);
+            }
+        }
+
+        private void Release()
+        {
+            lock (_gate)
+            {
+                if (_references > 1) { _references--; return; }
+                // 文件系统清理失败仍由最后引用持有目录，禁止对部分清理的暂存媒体重新借用。
+                _releaseStarted = true;
+                if (_directory is { } target)
+                {
+                    DeletePreparedDirectory(target);
+                    _directory = null;
+                }
+                _references = 0;
+            }
+        }
+
+        private sealed class Reference(StagedBackgroundMediaHandle owner) : IDisposable
+        {
+            private StagedBackgroundMediaHandle? _owner = owner;
+            private readonly object _disposeGate = new();
+            public void Dispose()
+            {
+                lock (_disposeGate)
+                {
+                    _owner?.Release();
+                    _owner = null;
+                }
+            }
+        }
+    }
+
+    private sealed class SharedState(string? packageDirectory, IDisposable? backgroundMediaReference)
+    {
+        private readonly object _gate = new();
+        private string? _packageDirectory = packageDirectory;
+        private IDisposable? _backgroundMediaReference = backgroundMediaReference;
         private int _references;
         private bool _releaseStarted;
         internal IDisposable Acquire()
@@ -80,7 +162,18 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
                 if (_references > 1) { _references--; return; }
                 // 文件系统清理失败仍由最后引用持有目录，禁止对部分清理的输入重新借用。
                 _releaseStarted = true;
-                if (directory is not null) DeletePreparedDirectory(directory);
+                Exception? primary = null;
+                if (_packageDirectory is { } directory)
+                {
+                    try { DeletePreparedDirectory(directory); _packageDirectory = null; }
+                    catch (Exception error) { primary = error; }
+                }
+                if (_backgroundMediaReference is { } media)
+                {
+                    try { media.Dispose(); _backgroundMediaReference = null; }
+                    catch (Exception error) { if (primary is null) primary = error; else primary.Data["SecondaryCleanupFailure"] = error; }
+                }
+                if (primary is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(primary).Throw();
                 _references = 0;
             }
         }
@@ -168,7 +261,9 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
     public async Task<BackendOperationResult<BackendPreparedProjectRuntimeInput>> PrepareAsync(CancellationToken token = default)
     {
         ObjectDisposedException.ThrowIf(Interlocked.Exchange(ref _started, 1) != 0 || _release is null, this);
-        string? temporary = null;
+        string? packageDirectory = null;
+        string? mediaDirectory = null;
+        IDisposable? backgroundMediaReference = null;
         try
         {
             token.ThrowIfCancellationRequested();
@@ -186,8 +281,8 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
             ProjectRuntimePackageGrant[] packageGrants = [];
             if (externalPackages)
             {
-                temporary = Directory.CreateTempSubdirectory("makokara-runtime-input-").FullName;
-                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                packageDirectory = Directory.CreateTempSubdirectory("makokara-runtime-input-").FullName;
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(packageDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
                 List<ProjectRuntimePackageGrant> packages = [];
                 EffectPackageContentUsage usage = new();
                 foreach (var package in _snapshot.Effects.Packages)
@@ -195,7 +290,7 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
                     token.ThrowIfCancellationRequested();
                     usage.Claim("manifest.json", package.Manifest.Length);
                     foreach (var file in package.Files) usage.Claim(file.Path, file.Content.Length);
-                    string directory = Path.Combine(temporary, "packages", package.Revision.Replace(':', '_'));
+                    string directory = Path.Combine(packageDirectory, "packages", package.Revision.Replace(':', '_'));
                     EffectPackageStorage.Publish(directory, package);
                     if (!OperatingSystem.IsWindows())
                     {
@@ -211,44 +306,62 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
             if (_snapshot.Background == BackgroundSource.Color)
             {
                 var (solid, _) = await BackendMediaFeatureInputs.AttachAsync(_snapshot, null, MediaFeatures, TransparentOutput, CompletionWait, token).ConfigureAwait(false);
-                var result = new BackendPreparedProjectRuntimeInput(_snapshot, ProjectRuntimeInputCodec.Encode(solid, null, packageGrants), null, temporary)
+                var result = new BackendPreparedProjectRuntimeInput(_snapshot, ProjectRuntimeInputCodec.Encode(solid, null, packageGrants), null, packageDirectory)
                     { GraphPixelChecks = GraphPixelChecks };
-                temporary = null; return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Success(result);
+                packageDirectory = null; return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Success(result);
             }
             if (_directory is null || _snapshot.Background is not { Media: { } media, Path: { } path } background
                 || background.Kind is not (BackgroundKind.Image or BackgroundKind.Video)) return Unavailable();
-            string root = Path.GetFullPath(_directory);
-            string expected = _assetPath ? Path.GetFullPath(path)
-                : Path.GetFullPath(Path.Combine(root, media.RelativePath.Replace('/', Path.DirectorySeparatorChar)));
-            string normalizedPath = OperatingSystem.IsWindows() ? path.Replace('/', Path.DirectorySeparatorChar) : path;
-            if (expected != normalizedPath || Path.GetFullPath(path) != expected || !Directory.Exists(root) || !File.Exists(expected)) return Unavailable();
-            ProjectDirectoryHandles.EnsurePathHasNoLinks(expected);
-            temporary ??= Directory.CreateTempSubdirectory("makokara-runtime-input-").FullName;
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            string output = Path.Combine(temporary, Path.GetFileName(media.RelativePath));
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using (FileStream input = new(expected, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
-            await using (FileStream target = new(output, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            string output;
+            BackendPreparedProjectRuntimeInput.StagedBackgroundMediaHandle backgroundMedia;
+            if (TryReuseStagedBackgroundMedia(background, media, out string? reusedPath, out BackendPreparedProjectRuntimeInput.StagedBackgroundMediaHandle? reusedHandle,
+                out IDisposable? reusedReference))
             {
-                if (input.Length != media.ByteLength) return Changed();
-                byte[] buffer = new byte[64 * 1024]; long length = 0;
-                while (true)
-                {
-                    int read = await input.ReadAsync(buffer, token).ConfigureAwait(false); if (read == 0) break;
-                    length = checked(length + read); if (length > media.ByteLength) return Changed();
-                    hash.AppendData(buffer.AsSpan(0, read)); await target.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
-                }
-                if (length != media.ByteLength || input.Length != media.ByteLength
-                    || Convert.ToHexStringLower(hash.GetHashAndReset()) != media.Hash) return Changed();
+                output = reusedPath!;
+                backgroundMedia = reusedHandle!;
+                backgroundMediaReference = reusedReference;
             }
-            ProjectDirectoryHandles.EnsurePathHasNoLinks(expected);
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(output, UnixFileMode.UserRead);
+            else
+            {
+                string root = Path.GetFullPath(_directory);
+                string expected = _assetPath ? Path.GetFullPath(path)
+                    : Path.GetFullPath(Path.Combine(root, media.RelativePath.Replace('/', Path.DirectorySeparatorChar)));
+                string normalizedPath = OperatingSystem.IsWindows() ? path.Replace('/', Path.DirectorySeparatorChar) : path;
+                if (expected != normalizedPath || Path.GetFullPath(path) != expected || !Directory.Exists(root) || !File.Exists(expected)) return Unavailable();
+                ProjectDirectoryHandles.EnsurePathHasNoLinks(expected);
+                mediaDirectory = Directory.CreateTempSubdirectory("makokara-runtime-input-").FullName;
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(mediaDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                output = Path.Combine(mediaDirectory, Path.GetFileName(media.RelativePath));
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                await using (FileStream input = new(expected, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                await using (FileStream target = new(output, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                {
+                    if (input.Length != media.ByteLength) return Changed();
+                    byte[] buffer = new byte[64 * 1024]; long length = 0;
+                    while (true)
+                    {
+                        int read = await input.ReadAsync(buffer, token).ConfigureAwait(false); if (read == 0) break;
+                        length = checked(length + read); if (length > media.ByteLength) return Changed();
+                        hash.AppendData(buffer.AsSpan(0, read)); await target.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+                    }
+                    if (length != media.ByteLength || input.Length != media.ByteLength
+                        || Convert.ToHexStringLower(hash.GetHashAndReset()) != media.Hash) return Changed();
+                }
+                ProjectDirectoryHandles.EnsurePathHasNoLinks(expected);
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(output, UnixFileMode.UserRead);
+                backgroundMedia = new(mediaDirectory);
+                backgroundMediaReference = backgroundMedia.Acquire();
+                mediaDirectory = null;
+            }
             var grant = new ProjectRuntimeBackgroundGrant(background.Kind, media.RelativePath, output, media.Hash,
                 media.ByteLength, media.OriginalName, background.Fit, background.Playback);
             var (attached, artifact) = await BackendMediaFeatureInputs.AttachAsync(_snapshot, output, MediaFeatures, TransparentOutput, CompletionWait, token).ConfigureAwait(false);
-            var prepared = new BackendPreparedProjectRuntimeInput(_snapshot, ProjectRuntimeInputCodec.Encode(attached, grant, packageGrants, artifact), grant, temporary)
+            var prepared = new BackendPreparedProjectRuntimeInput(_snapshot, ProjectRuntimeInputCodec.Encode(attached, grant, packageGrants, artifact),
+                grant, packageDirectory, backgroundMedia, backgroundMediaReference)
                 { GraphPixelChecks = GraphPixelChecks };
-            temporary = null; return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Success(prepared);
+            packageDirectory = null;
+            backgroundMediaReference = null;
+            return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Success(prepared);
         }
         catch (SnapshotContractException error)
         { return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Rejected(new(error.Code == "SnapshotSizeExceeded" ? BackendErrorCode.ResourceTooLarge : BackendErrorCode.CommandNotSupported,
@@ -261,8 +374,53 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
         { return Unavailable(); }
         finally
         {
-            try { if (temporary is not null) BackendPreparedProjectRuntimeInput.DeletePreparedDirectory(temporary); }
+            try
+            {
+                try { backgroundMediaReference?.Dispose(); }
+                finally
+                {
+                    try { if (mediaDirectory is not null) BackendPreparedProjectRuntimeInput.DeletePreparedDirectory(mediaDirectory); }
+                    finally { if (packageDirectory is not null) BackendPreparedProjectRuntimeInput.DeletePreparedDirectory(packageDirectory); }
+                }
+            }
             finally { Interlocked.Exchange(ref _release, null)?.Invoke(); }
+        }
+    }
+
+    private bool TryReuseStagedBackgroundMedia(BackgroundSource background, MediaFileRevision media,
+        out string? stagedFilePath, out BackendPreparedProjectRuntimeInput.StagedBackgroundMediaHandle? handle,
+        out IDisposable? handleReference)
+    {
+        stagedFilePath = null;
+        handle = null;
+        handleReference = null;
+        if (GraphPixelChecks || PreviewBasis is not { GraphPixelChecks: false, Grant: { } priorGrant, BackgroundMedia: { } priorHandle } prior)
+            return false;
+        if (!BackendPreparedProjectRuntimeInput.HasSameBackgroundMediaIdentity(prior.Snapshot.Background, background)
+            || priorGrant.Kind != background.Kind
+            || !string.Equals(priorGrant.LogicalPath, media.RelativePath, StringComparison.Ordinal)
+            || !string.Equals(priorGrant.Sha256, media.Hash, StringComparison.Ordinal)
+            || priorGrant.ByteLength != media.ByteLength
+            || !string.Equals(priorGrant.OriginalName, media.OriginalName, StringComparison.Ordinal))
+            return false;
+        IDisposable? reference = priorHandle.TryAcquire();
+        if (reference is null) return false;
+        try
+        {
+            string stagedPath = priorGrant.FilePath;
+            if (!File.Exists(stagedPath)) { reference.Dispose(); return false; }
+            ProjectDirectoryHandles.EnsurePathHasNoLinks(stagedPath);
+            FileInfo info = new(stagedPath);
+            if (!info.Exists || info.Length != media.ByteLength) { reference.Dispose(); return false; }
+            stagedFilePath = stagedPath;
+            handle = priorHandle;
+            handleReference = reference;
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            reference.Dispose();
+            return false;
         }
     }
     /// <summary>归还当前独立引用。</summary>

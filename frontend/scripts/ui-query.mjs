@@ -273,6 +273,17 @@ export const shell = {
     await shell.finishNewProject(page);
   },
 
+  /** 最近工程单击只选中，等右侧详情和存档位置都对应到该工程。 */
+  async selectRecent(page, name, path) {
+    await page.waitFor(`!!document.querySelector('.home-recent-section')`, '最近工程列表');
+    await ui.fill(page, '搜索最近打开', name, { scope: '.home' });
+    const row = `.home-row-main:has(.home-path[title=${JSON.stringify(path)}])`;
+    await ui.click(page, row, name, { partial: true });
+    await page.waitFor(`document.querySelector(${JSON.stringify(row)})?.getAttribute('aria-pressed') === 'true'
+      && document.querySelector('.home-detail h2')?.textContent === ${JSON.stringify(name)}
+      && document.querySelector('.home-detail .detail-facts')?.textContent.includes(${JSON.stringify(path)})`, '选中工程并显示名称及位置');
+  },
+
   /** 工程名菜单（另存为、导出歌词文件、关闭工程、协议控制台）。 */
   async projectMenu(page, item) {
     await ui.menu(page, '工程菜单', item, { partial: true, scope: '.app-bar' });

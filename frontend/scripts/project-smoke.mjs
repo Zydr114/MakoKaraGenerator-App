@@ -1,24 +1,26 @@
-// 工程闭环与导出的浏览器冒烟（W5 设计 §4 第 11 步）：用真实 Chrome 走一遍 W5 的主链路。
-// 首页目录浏览与搜索 → 新建空工程 → 导入歌词、选择音频、改名 → 背景图片：适配、移除、撤销
-// → 保存到…、关闭、首页单击选中看详情再打开 → 另存为（目标是已有工程时写明覆盖） → 导出歌词文件（评估、接受损失、下载）
+// 工程闭环与导出的桌面冒烟（W5 设计 §4 第 11 步）：用隔离的 Electron 走一遍 W5 的主链路。
+// 首页最近工程与搜索 → 新建空工程 → 导入歌词、选择音频、改名 → 背景图片：适配、移除、撤销
+// → 原路径保存、确认同名保护、关闭、首页单击选中看详情再打开 → 导出歌词文件（评估、接受损失、下载）
 // → 导出页：修复入口（输出时长）、正式验证、导出 MP4 并下载、再导出一次后取消 → 只读打开
 // → 只有歌词、只有音频的新建 → 背景视频与播放策略、替换音频、移除音频与撤销 → 从备份恢复一份。
 //
-// 前提：pnpm dev:backend 与 pnpm dev 都在运行。
-// 用法：node scripts/project-smoke.mjs [--url http://localhost:5173] [--screenshot out.png] [--headed]
+// 前提：启动独立 Electron 测试实例，启用本机 CDP，使用隔离的工程目录并停在首页。
+// 用法：node scripts/project-smoke.mjs --desktop-port 9385 [--screenshot out.png]
+// 不传 --desktop-port 时仅检查 Web 本地文件能力边界，无法完成工程冒烟。
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { deflateSync } from 'node:zlib';
-import { launchChrome } from './cdp.mjs';
+import { connectDesktop, launchChrome } from './cdp.mjs';
 import { shell, ui, uiJs } from './ui-query.mjs';
 
 const { values } = parseArgs({
   options: {
+    'desktop-port': { type: 'string' },
     url: { type: 'string', default: 'http://localhost:5173' },
     headed: { type: 'boolean' },
     screenshot: { type: 'string' },
@@ -99,7 +101,6 @@ try {
   hasVideo = false;
 }
 const stamp = Date.now();
-const directory = `project-smoke-${stamp}`;
 const projectName = `闭环冒烟 ${stamp}`;
 
 // ── 页面操作 ──
@@ -165,7 +166,9 @@ async function closeSettings(page) {
 }
 const check$ = (id) => `document.querySelector('[data-check="${id}"]')?.dataset.level`;
 
-const browser = await launchChrome({ headed: values.headed });
+const browser = values['desktop-port']
+  ? await connectDesktop({ port: values['desktop-port'] })
+  : await launchChrome({ headed: values.headed });
 let page;
 const errors = [];
 try {
@@ -173,29 +176,25 @@ try {
     if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description ?? 'exception');
     if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') errors.push(message.params.args.map((a) => a.value ?? a.description).join(' '));
   });
-  await browser.cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
 
   page = await browser.openPage(`${ORIGIN}/`, { width: 1440, height: 900 });
   await page.send('DOM.enable');
-  await page.waitFor(shell.connected, '连接 Server');
+  await shell.requireProjectHome(page);
 
-  // 1. 首页：工程目录浏览与搜索，新建空工程
-  await page.waitFor(`!!document.querySelector('.directory-list') && !document.querySelector('.directory-progress')`, '工程目录读完', 30_000);
-  check(await page.eval(`!!document.querySelector('.breadcrumb') && !!document.querySelector('.home-detail')`), '首页显示授权目录的路径导航与列表，右边是详情');
-  await ui.fill(page, '搜索这一层', `不存在-${stamp}`);
-  await page.waitFor(`document.querySelector('.directory-empty')?.textContent.includes('没有名称包含')`, '搜索没有结果');
-  await ui.fill(page, '搜索这一层', '');
-  check(true, '按名称搜索这一层，没有结果时写明');
+  await browser.cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
 
-  await ui.click(page, 'button', '新建工程');
-  await ui.waitDialog(page, '新建工程');
+  // 1. 首页承载最近工程与搜索，空列表也能新建。
+  await page.waitFor(`!!document.querySelector('.home-recent-section') && !!document.querySelector('.home-detail')`, '最近打开与详情');
+  await shell.startNewProject(page, { name: projectName });
   check(
     (await page.eval(`${fileCheck('audio')} === 'none' && ${fileCheck('lyrics')} === 'none'`)) && (await ui.exists(page, 'button', '下一步', { scope: '@dialog' })),
     '新建工程第一步：文件检查写明没有选音频、歌词',
   );
-  await ui.fill(page, '工程名', projectName);
-  await ui.clickInDialog(page, '下一步');
-  await ui.clickInDialog(page, '新建');
+  const savePath = uiJs(`return __ui.find('textbox', '保存位置', false, '@dialog')?.value;`);
+  await page.waitFor(`${savePath}?.endsWith(${JSON.stringify(projectName + '.mkgproj')})`, '自动生成单文件保存位置');
+  const archive = await page.eval(savePath);
+  await shell.finishNewProject(page);
+  check(statSync(archive).isFile() && statSync(archive).size > 0, '自动保存到单文件 .mkgproj');
   await page.waitFor(`!!document.querySelector('.no-audio-bar') && !!document.querySelector('.lp-empty')`, '空工程进入歌词页', 60_000);
   check((await page.eval(revision)) === '0', '不选音频和歌词也能新建：歌词页显示导入入口，底部显示“还没有音频”');
   await snapshot(page, 'empty');
@@ -211,7 +210,7 @@ try {
   await ui.clickInDialog(page, '完成');
   await ui.waitDialogClosed(page, '导入报告');
   await page.waitFor(`${lineCount} === 2`, '导入后 2 行');
-  check(true, '从空态导入歌词文件（2 行）');
+  check(await page.eval(`[...document.querySelectorAll('.ll-time')].map(el => el.textContent).join('|') === '0:00.200|0:01.600'`), '从空态导入逐字歌词，保留两行起点');
 
   await setFile(page, '选择音频…', wavPath);
   await page.waitFor(`!document.querySelector('.no-audio-bar') && !!document.querySelector('.transport-time')`, '选择音频后出现播放控制', 90_000);
@@ -239,48 +238,34 @@ try {
   await snapshot(page, 'settings');
   await closeSettings(page);
 
-  // 4. 保存到…、关闭、从工程目录打开
-  const saveRows = `!!document.querySelector('.save-browser .directory-row') && !document.querySelector('.save-browser .directory-progress')`;
+  // 4. 桌面版新建时已选定文件。改名不移动文件，单击最近工程仅显示详情。
   await ui.click(page, 'button', '保存工程');
-  await ui.waitDialog(page, '保存到');
-  await page.waitFor(saveRows, '“保存到…”对话框列出目录', 30_000);
-  await ui.fill(page, '目录名', directory);
-  await page.waitFor(`document.querySelector('.save-target')?.dataset.kind === 'new'`, '目标写明“会新建目录”');
-  await ui.clickInDialog(page, '保存');
   await page.waitFor(`document.querySelector('.project-state')?.textContent === '已保存'`, '保存完成', 60_000);
-  await shell.projectMenu(page, '关闭工程');
-  await page.waitFor(`!!document.querySelector('.home')`, '回到首页', 60_000);
-  const rowScope = (path) => `.directory-row[data-path=${JSON.stringify(path)}]`;
-  const directoryRow = `document.querySelector('${rowScope(directory)} .directory-main')`;
-  await page.waitFor(`!!(${directoryRow}) && !(${directoryRow}).disabled`, '工程目录列出刚保存的工程', 30_000);
-  // 单击只选中，右边详情写出位置；用详情里的“打开”
-  await ui.click(page, 'button', directory, { scope: rowScope(directory), partial: true });
-  await page.waitFor(`document.querySelector('.home-detail h2')?.textContent === ${JSON.stringify(directory)} && document.querySelector('${rowScope(directory)}').classList.contains('is-highlight')`, '单击选中工程');
-  check(await page.eval(`!!document.querySelector('.home') && ${lineCount} === 0`), '单击工程只选中：右边详情显示名称和位置，不打开');
-  await ui.click(page, 'button', '打开', { scope: '.home-detail' });
-  await page.waitFor(`${lineCount} === 2 && document.querySelector('.project-name')?.textContent === ${JSON.stringify(`${projectName} 改`)}`, '重开工程', 120_000);
-  check(true, `保存到新目录 ${directory}、关闭、从首页详情打开（名称与歌词一致）`);
+  await closeCurrentProject(page);
+  await ui.fill(page, '搜索最近打开', `不存在-${stamp}`);
+  await page.waitFor(`document.querySelector('.home-recent-section .home-empty')?.textContent.includes('没有找到匹配的工程')`, '最近工程搜索空结果');
+  check(true, '按名称搜索最近工程，空结果有明确说明');
+  await ui.fill(page, '搜索最近打开', '');
 
-  // 4b. 另存为：选中别的工程时写明“覆盖”（不真的覆盖）；换成新目录名另存
-  const savedAs = `${directory}-另存`;
-  await shell.projectMenu(page, '另存为…');
-  await ui.waitDialog(page, '另存为');
-  await page.waitFor(saveRows, '另存为对话框列出目录', 30_000);
-  const otherProject = await page.eval(
-    `[...document.querySelectorAll('.save-browser .directory-row.is-project')].find((r) => r.dataset.path !== ${JSON.stringify(directory)})?.dataset.path ?? ''`,
-  );
-  if (otherProject) {
-    await ui.click(page, 'button', otherProject, { scope: `.save-browser ${rowScope(otherProject)}`, partial: true });
-    await page.waitFor(`document.querySelector('.save-target')?.dataset.kind === 'project'`, '目标写明“覆盖已有工程”');
-    check(await ui.exists(page, 'button', '覆盖', { scope: '@dialog' }), '另存为：选中别的工程时写明会覆盖，按钮变为“覆盖”');
-  } else {
-    check(true, '跳过覆盖提示：授权目录里没有别的工程');
-  }
-  await ui.fill(page, '目录名', savedAs);
-  await page.waitFor(`document.querySelector('.save-target')?.dataset.kind === 'new'`, '另存为的目标写明“会新建目录”');
-  await ui.clickInDialog(page, '保存');
-  await page.waitFor(`!document.querySelector('.save-location-dialog') && document.querySelector('.project-state')?.textContent === '已保存'`, '另存为完成', 60_000);
-  check(true, `另存为到新目录 ${savedAs}`);
+  // 另存为由系统对话框负责。独立验证桌面新建时对同名文件的保护，全程不授权覆盖。
+  const saved = readFileSync(archive);
+  await shell.startNewProject(page, { name: projectName });
+  await page.waitFor(`${savePath} === ${JSON.stringify(archive)}`, '新建时识别相同保存位置');
+  await ui.clickInDialog(page, '下一步');
+  await ui.clickInDialog(page, '新建');
+  await page.waitFor(`document.querySelector('.new-project-dialog [role=alert]')?.textContent.includes('同名文件')`, '同名文件回到第一步提示换位置');
+  check(readFileSync(archive).equals(saved), '同名新建被阻止，原始工程完整保留');
+  await snapshot(page, 'duplicate');
+  await ui.clickInDialog(page, '取消');
+  await ui.waitDialogClosed(page, '新建工程');
+
+  const renamed = `${projectName} 改`;
+  await shell.selectRecent(page, renamed, archive);
+  check(await page.eval(`!!document.querySelector('.home') && ${lineCount} === 0`), '单击工程只选中并显示名称和位置');
+  await snapshot(page, 'detail');
+  await ui.click(page, 'button', '打开', { scope: '.home-detail' });
+  await page.waitFor(`${lineCount} === 2 && document.querySelector('.project-name')?.textContent === ${JSON.stringify(renamed)}`, '重开工程', 120_000);
+  check(await page.eval(`[...document.querySelectorAll('.ll-text')].map(el => el.textContent).join('|') === '朝の光|你好'`), '改名后从原位置重开，名称与歌词一致');
 
   // 5. 导出歌词文件
   await shell.projectMenu(page, '导出歌词文件…');
@@ -309,10 +294,11 @@ try {
   await ui.click(page, 'button', '按音频时长', { scope: '[data-group="duration"]' });
   await page.waitFor(`${check$('duration')} === 'ok'`, '输出时长确定', 20_000);
   await closeSettings(page);
-  await page.waitFor(`document.querySelectorAll('.export-thumbnail img').length === 2`, '首帧与末帧缩略图', 60_000);
-  await ui.click(page, 'button', '末帧', { scope: '.export-stage' });
-  await page.waitFor(`!!document.querySelector('.export-thumbnail:not([hidden]) img[alt^="末帧"]')`, '切到末帧');
-  check(true, '修复入口“去设置”打开输出时长一组；确定后阻断解除，幕后区可切换首帧与末帧');
+  await page.waitFor(`document.querySelector('.export-stage .export-frame-placeholder')?.textContent.includes('120 帧')`, '实时抽帧预览就绪');
+  await ui.click(page, 'button', '性能明细表', { scope: '.export-stage' });
+  await page.waitFor(`!!document.querySelector('.export-stage table')`, '切换到性能明细表');
+  await ui.click(page, 'button', '实时视图', { scope: '.export-stage' });
+  check(true, '按音频时长解除导出阻断，可在实时抽帧与性能明细间切换');
 
   await ui.fill(page, '检查帧数', '10', { enter: true, scope: '[aria-label="正式验证"]' });
   await ui.click(page, 'button', '开始验证', { scope: '[aria-label="正式验证"]' });
@@ -332,9 +318,19 @@ try {
       && (await ui.read(page, 'button', '重新导出', 'return el.classList.contains("outlined");', { scope: '.export-go' })),
     '导出完成后底部主按钮为“下载成片”，“重新导出”降为次级按钮',
   );
+  await page.waitFor(`document.querySelector('.export-live-frame img')?.naturalWidth > 0`, '实际抽帧可见', 15_000);
+  check(await page.eval(`document.querySelector('.export-position')?.textContent.includes('120 / 120 帧')`), '实时抽帧已显示，导出全部 120 帧');
   await ui.click(page, 'button', '下载成片', { scope: '.export-go' });
   const videoSize = await waitDownload(`${projectName} 改.mp4`, 60_000);
   check(videoSize > 1000, `下载成片（${videoSize} 字节，文件名用工程名）`);
+  if (hasVideo) {
+    // 当前界面是实时抽帧视图。首末帧直接从下载的文件解码，避免把进度或占位图误当成画面。
+    const frames = execFileSync('ffmpeg', [
+      '-loglevel', 'error', '-i', join(downloads, `${projectName} 改.mp4`),
+      '-vf', 'select=eq(n\\,0)+eq(n\\,119),scale=16:9', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-',
+    ]);
+    check(frames.length === 2 * 16 * 9 * 3, '下载的 MP4 首帧和第 120 帧均可解码');
+  }
   await snapshot(page, 'export');
 
   await ui.click(page, 'button', '重新导出', { scope: '.export-go' });
@@ -345,12 +341,13 @@ try {
   await ui.click(page, 'button', '返回编辑', { scope: '.app-bar' });
   await page.waitFor(`${lineCount} === 2`, '返回歌词页');
 
-  // 7. 只读打开：关闭工程（不保存导出页里定下的输出时长），从工程目录的更多操作里只读打开
+  // 7. 关闭工程后从最近打开以只读模式重开，不能保存。
   await closeCurrentProject(page);
-  await page.waitFor(`!!(${directoryRow}) && !!document.querySelector('${rowScope(savedAs)}')`, '工程目录列出原工程和另存的工程', 30_000);
-  await ui.menu(page, `${directory} 的更多操作`, '只读打开');
+  await shell.selectRecent(page, renamed, archive);
+  await ui.menu(page, `${renamed} 的更多操作`, '只读打开');
   await page.waitFor(`document.querySelector('.project-state')?.textContent === '只读' && ${lineCount} === 2`, '只读打开', 120_000);
-  check(await page.eval(`document.querySelector('.project-name')?.textContent === ${JSON.stringify(`${projectName} 改`)}`), '从工程目录“只读打开”：顶栏显示“只读”，名称和歌词与保存时一致');
+  check(await page.eval(`document.querySelector('.project-name')?.textContent === ${JSON.stringify(renamed)}`)
+    && await ui.read(page, 'button', '保存工程', 'return __ui.disabled(el);', { scope: '.app-bar' }), '只读打开后名称和歌词与保存时一致，保存按钮停用');
   await closeCurrentProject(page);
 
   // 8. 只有歌词、只有音频的新建
@@ -410,6 +407,7 @@ try {
   } else {
     check(true, '“从备份恢复…”写明没有可以恢复的备份（profile 是新的）');
     await ui.clickInDialog(page, '取消');
+    await ui.waitDialogClosed(page, '从备份恢复');
   }
 
   if (values.screenshot) {
@@ -422,7 +420,7 @@ try {
   console.error(`✗ ${error instanceof Error ? error.message : error}`);
   process.exitCode = 1;
   if (page) {
-    const failure = join(tmpdir(), 'mako-project-smoke-failure.png');
+    const failure = values.screenshot?.replace(/\.png$/, '-failure.png') ?? join(tmpdir(), 'mako-project-smoke-failure.png');
     await writeFile(failure, await page.screenshot()).catch(() => undefined);
     console.error(`  失败时的页面：${failure}`);
     const text = await page.eval(`document.body.innerText`).catch(() => '');
@@ -430,6 +428,7 @@ try {
   }
   for (const message of errors) console.error(`  页面异常：${message}`);
 } finally {
+  if (values['desktop-port']) await browser.cdp.send('Browser.setDownloadBehavior', { behavior: 'default' }).catch(() => {});
   await browser.close();
   rmSync(assets, { recursive: true, force: true });
 }

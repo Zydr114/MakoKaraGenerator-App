@@ -7,6 +7,7 @@ import {
   filterIssues,
   issueCounts,
   reportFacts,
+  skippedLinesText,
   sourceWindow,
   splitSourceLines,
   worstSeverity,
@@ -110,7 +111,7 @@ function ReportBody({ imported, counts }: { imported: ImportedReport; counts: Re
         : `${report.missingTokenCount} 个未计时`;
   const tokenSub = report.estimatedTokenCount ? `${untimed} · 估算 ${report.estimatedTokenCount} 个` : untimed;
 
-  const lineSub = `源文件 ${report.sourceLineCount} 行${report.skippedLineCount > 0 ? ` · 跳过 ${report.skippedLineCount}` : ''}`;
+  const lineSub = `源文件 ${report.sourceLineCount} 行${report.skippedLineCount > 0 ? ` · ${skippedLinesText(report)}` : ''}`;
   const encodingSub = `${NEW_LINE_SHORT[report.newLineKind] ?? report.newLineKind}${report.hadByteOrderMark ? ' · 含 BOM' : ''}`;
   const sourceLineCount = source && 'lines' in source ? source.lines.length : undefined;
 

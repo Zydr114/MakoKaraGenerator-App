@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { TokenSplitRuleName } from '../../protocol';
 import type { LyricsPlanState } from '../lyrics/LyricsPlanPanel';
-import { coverageSummary, encodingLabel, planErrorText, planNotes, planStats, previewRows, splitRecommendation, type PlanPurpose } from '../model/lyrics-import';
+import { coverageSummary, encodingLabel, planErrorText, planFeedback, planStats, previewRows, splitRecommendation, type PlanPurpose } from '../model/lyrics-import';
 import { audioFormatName, audioProbeText, wavFormat, waveBars, type AudioProbe } from '../model/new-project';
 import { cls } from '../ui/cls';
 import { Icon, type IconName } from '../ui/Icon';
@@ -130,6 +130,7 @@ export function LyricsCheck({ lyrics, plan: state, purpose = 'create', split }: 
   const plan = state.plan;
   const stats = useMemo(() => plan && planStats(plan), [plan]);
   const recommendation = useMemo(() => splitRecommendation(plan), [plan]);
+  const feedback = useMemo(() => plan && planFeedback(plan, purpose), [plan, purpose]);
   if (!lyrics)
     return purpose === 'create' ? (
       <Section id="lyrics" level="none" title="没有选歌词">
@@ -141,9 +142,8 @@ export function LyricsCheck({ lyrics, plan: state, purpose = 'create', split }: 
       </Section>
     );
   if (state.error) return <Section id="lyrics" level="error" title={state.error} />;
-  if (!plan || state.loading) return <Section id="lyrics" level="loading" title="正在识别歌词文件……" />;
+  if (!plan || !feedback || state.loading) return <Section id="lyrics" level="loading" title="正在识别歌词文件……" />;
   const error = planErrorText(plan);
-  const notes = planNotes(plan, purpose);
   if (error || !plan.report)
     return (
       <Section id="lyrics" level="error" title="无法识别">
@@ -155,7 +155,7 @@ export function LyricsCheck({ lyrics, plan: state, purpose = 'create', split }: 
   const rows = previewRows(plan, PREVIEW_LINES);
   const more = plan.previewLines.length - rows.length;
   const override = recommendation.rule === 'none' && split !== undefined && split !== 'none';
-  const warn = override || plan.isFormatAmbiguous || plan.isEncodingAmbiguous || plan.report.skippedLineCount > 0;
+  const warn = override || feedback.warn;
   return (
     <Section id="lyrics" level={warn ? 'warn' : 'ok'} title={`识别为${plan.report.importerName}，${encodingLabel(plan.report.encodingName)}`}>
       {stats && (
@@ -169,7 +169,7 @@ export function LyricsCheck({ lyrics, plan: state, purpose = 'create', split }: 
         {recommendation.reason}
         {override && ' 重新拆分可能改变原有的歌词单元、时间或注音。'}
       </p>
-      {notes.map((note) => (
+      {feedback.notes.map((note) => (
         <p key={note} className="small check-note">
           {note}
         </p>

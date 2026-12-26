@@ -71,15 +71,33 @@ export function planSummary(plan: LyricsImportPlan): string | undefined {
   return parts.join(' · ');
 }
 
-/**
- * 需要用户留意的地方：格式或编码不确定、文件里有多个来源、跳过的行。
- * 多个来源可以是工程 TTML，也可以是带歌唱者或旁轨的标准 TTML。
- * 新建时全部恢复；导入到已有工程时默认仍选一个来源，另有一次导入全部来源的入口。
- */
-export function planNotes(plan: LyricsImportPlan, purpose: PlanPurpose): string[] {
+// PlainTextImporter 逐行保留全部非空文本。其他导入器的跳过数可能含时间标签、元数据等，不能据此推断为空行。
+function onlyBlankLinesSkipped(report: LyricsImportReport): boolean {
+  return report.importerId === 'text.plain' && report.sourceLineCount === report.lineCount + report.skippedLineCount
+    && !report.issues?.some((i) => i.severity === 'error' || i.kind === 'textWithoutTimestamp' || i.kind === 'emptyText');
+}
+
+export function skippedLinesText(report: LyricsImportReport): string {
+  const count = report.skippedLineCount;
+  if (!count) return '';
+  return onlyBlankLinesSkipped(report) ? `略过 ${count} 个空白行` : `跳过 ${count} 行`;
+}
+
+/** 新建工程、导入文件共用。信息提示不改变检查状态，只有需要核对的内容显示警告。 */
+export function planFeedback(plan: LyricsImportPlan, purpose: PlanPurpose): { notes: string[]; warn: boolean } {
   const notes: string[] = [];
-  if (plan.preparationError) return notes;
-  if (plan.isFormatAmbiguous && plan.formatCandidates.length > 1) notes.push(`格式不确定：${plan.detectionReason ?? '有多种可能'}。请核对所选格式。`);
+  if (plan.preparationError) return { notes, warn: false };
+  const { report, formatCandidates } = plan;
+  // 普通 LRC 仅凭 .txt 扩展名即可成为候选。只有自动匹配和实际解析都为纯文本，且无其他候选时才消除此提示。
+  const plain = plan.detectedImporterId === 'text.plain' && report?.importerId === 'text.plain'
+    && formatCandidates.length === 2 && formatCandidates[0]?.importerId === 'text.plain' && formatCandidates[1]?.importerId === 'lrc.plain';
+  let warn = (plan.isFormatAmbiguous && !plain) || plan.isEncodingAmbiguous;
+  if (plain) notes.push('未识别到时间标签，已按纯文本读取。');
+  else if (plan.isFormatAmbiguous) {
+    // 自动检测候选和最后选用的导入器可能不同，不把自动识别理由当作手动改选的依据。
+    const reason = report?.isFormatAmbiguous ? plan.detectionReason : undefined;
+    notes.push(`格式不确定：${reason ?? '有多种可能'}。请核对所选格式。`);
+  }
   if (plan.isEncodingAmbiguous) notes.push('编码不确定：预览里有乱码时请改选编码。');
   const sources = plan.sourceBranches.length;
   if (sources > 1) {
@@ -90,8 +108,34 @@ export function planNotes(plan: LyricsImportPlan, purpose: PlanPurpose): string[
     };
     notes.push(byPurpose[purpose]);
   }
-  if (plan.report && plan.report.skippedLineCount > 0) notes.push(`跳过了 ${plan.report.skippedLineCount} 行（空行或无法识别的行）。`);
-  return notes;
+  if (report && report.skippedLineCount > 0) {
+    const blank = onlyBlankLinesSkipped(report);
+    warn ||= !blank;
+    notes.push(blank ? `仅${skippedLinesText(report)}，所有非空行均已保留。` : `已${skippedLinesText(report)}，请对照原文件核对歌词。`);
+  }
+  // 标签损坏可能只忽略标签或合并续行，不一定会增加跳过数。只引用报告本身的诊断和行号。
+  let shown = 0;
+  for (const issue of report?.issues ?? []) {
+    const tag = issue.kind === 'unknownTag' || issue.kind === 'malformedTag';
+    const skipped = report && report.skippedLineCount > 0 && (issue.kind === 'textWithoutTimestamp' || issue.kind === 'emptyText');
+    if (issue.severity !== 'error' && !tag && !skipped) continue;
+    if (shown === 2) {
+      notes.push('还有其他解析问题，请核对原文件。');
+      break;
+    }
+    const where = issue.sourceLineNumber > 0 ? `源文件第 ${issue.sourceLineNumber} 行` : '文件解析';
+    const message = issue.message.length > 80 ? issue.message.slice(0, 80) + '…' : issue.message;
+    const note = `${where}：${message}`;
+    if (notes.includes(note)) continue;
+    notes.push(note);
+    shown++;
+    warn = true;
+  }
+  return { notes, warn };
+}
+
+export function planNotes(plan: LyricsImportPlan, purpose: PlanPurpose): string[] {
+  return planFeedback(plan, purpose).notes;
 }
 
 export interface Choice {
@@ -158,8 +202,14 @@ export function planErrorText(plan: LyricsImportPlan): string | undefined {
   if (!error) return undefined;
   if (error.failureCode === 'UnsupportedLyricsFormat') return '无法识别这个文件的歌词格式。可以改选格式或编码再试，或换一个文件。';
   if (error.failureCode === 'EmptyImport') {
-    const cause = plan.report?.issues.find((issue) => issue.severity === 'error');
-    return cause ? `文件解析失败：${cause.message}` : '文件里没有可以导入的歌词行。';
+    const report = plan.report;
+    const cause = report?.issues.find((issue) => issue.severity === 'error');
+    if (cause) return `文件解析失败：${cause.message}`;
+    if (report && report.lineCount === 0 && report.skippedLineCount > 0 && onlyBlankLinesSkipped(report)) return '文件里只有空白行。';
+    if (plan.detectedImporterId === 'text.plain' && report?.importerId === 'lrc.plain') {
+      return '按普通 LRC 没有读到歌词。把格式改回“自动识别”可按纯文本读取。';
+    }
+    return '文件里没有可以导入的歌词行。';
   }
   return error.message;
 }
@@ -306,7 +356,7 @@ export const ISSUE_KIND_TEXT: Record<LyricsImportIssueKind, string> = {
   lineEndFallback: '行尾时间是推定的',
   // 后端也用该分类报告标识重分配和关联保留。具体损失以原文及 discardedFeatures 为准。
   discardedFeature: '导入说明',
-  formatAmbiguous: '格式有歧义',
+  formatAmbiguous: '多个候选格式',
   tokenSplitApplied: '导入后重新切分',
   tokenTextMismatch: '逐字文字与行文字不一致',
 };
@@ -344,7 +394,7 @@ export interface ReportFact {
 /** 报告概要：格式、编码、行与文本单元的数量，只列出有内容的项。 */
 export function reportFacts(report: LyricsImportReport): ReportFact[] {
   const facts: ReportFact[] = [
-    { label: '格式', value: report.importerName + (report.isFormatAmbiguous ? '（有歧义）' : '') },
+    { label: '格式', value: report.importerName + (report.isFormatAmbiguous ? '（多个候选）' : '') },
   ];
   if (report.detectionReason) facts.push({ label: '识别依据', value: report.detectionReason });
   if (report.isFormatAmbiguous && report.candidateNames.length > 1) facts.push({ label: '候选格式', value: report.candidateNames.join('、') });
@@ -352,7 +402,7 @@ export function reportFacts(report: LyricsImportReport): ReportFact[] {
     label: '编码',
     value: `${report.encodingName}${report.hadByteOrderMark ? '（有 BOM）' : ''} · 换行 ${NEW_LINE_TEXT[report.newLineKind]}`,
   });
-  const skipped = report.skippedLineCount > 0 ? `，跳过 ${report.skippedLineCount} 行` : '';
+  const skipped = report.skippedLineCount > 0 ? `，${skippedLinesText(report)}` : '';
   facts.push({ label: '行数', value: `源文件 ${report.sourceLineCount} 行 → 歌词 ${report.lineCount} 行${skipped}` });
   const tokenParts = [`有时间 ${report.timedTokenCount}`, `缺时间 ${report.missingTokenCount}`];
   if (report.estimatedTokenCount > 0) tokenParts.push(`估算 ${report.estimatedTokenCount}`);

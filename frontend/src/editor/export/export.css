@@ -387,7 +387,8 @@
   color: var(--ok);
 }
 .export-status[data-state='failed'] {
-  background: color-mix(in srgb, var(--error-container) 52%, var(--panel));
+  background: var(--error-container);
+  color: var(--on-error-container);
 }
 .export-position {
   font-size: var(--fs-sm);
@@ -565,14 +566,25 @@
 .export-util-row .export-meter {
   grid-column: 1 / -1;
 }
+/* 明细已包含概览中的数据，把空间留给表格与实时画面。 */
+.export-stage[data-view='table'] .export-viewport {
+  flex-basis: 152px;
+}
+.export-stage[data-view='table'] .export-performance {
+  flex: 0 1 auto;
+}
+.export-stage[data-view='table'] .export-kpis {
+  display: none;
+}
 .export-data-table {
   width: 100%;
+  margin-top: 10px;
   border-spacing: 0;
   font-size: var(--fs-sm);
 }
 .export-data-table th,
 .export-data-table td {
-  padding: 7px 12px;
+  padding: 5px 12px;
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }

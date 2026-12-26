@@ -220,4 +220,24 @@ describe('导出页', () => {
     expect(button('开始验证')?.disabled).toBe(true);
     expect(button('下载成片')?.disabled).toBe(false);
   });
+
+  it('将后端预热后的极值与趋势图的采样极值分开标示', async () => {
+    const { container, button } = await mount({ state: {
+      exportJob: track('3', true),
+      exportTelemetry: {
+        jobId: 'job-1', latest: { peakFps: 80, minFps: 22.6, averageFps: 52.1 },
+        samples: [
+          { completedFrames: 1, totalFrames: 30, elapsedSeconds: 0.12, instantFps: 8.3 },
+          { completedFrames: 24, totalFrames: 30, elapsedSeconds: 0.46, instantFps: 80 },
+        ],
+      },
+    } });
+    const chart = container.querySelector('.export-chart');
+    expect(chart?.textContent).toContain('最近 2 次采样');
+    expect(chart?.textContent).toContain('图内最高 80.0 · 最低 8.3');
+    expect(chart?.querySelector('svg')?.getAttribute('aria-label')).toContain('最低 8.3');
+    expect(container.querySelector('.export-kpis')?.textContent).toContain('预热后峰值 / 最低 FPS80.0 / 22.6');
+    await act(async () => { button('性能明细表')!.click(); });
+    expect(container.querySelector('.export-data-table')?.textContent).toContain('预热后峰值 / 最低 FPS80.0 / 22.6');
+  });
 });

@@ -552,7 +552,7 @@ function ExportStage(props: {
   const frameText = livePreview?.frameIndex === undefined ? '抽帧' : `第 ${livePreview.frameIndex + 1} 帧`;
   const terminal = job && isTerminal(job.state);
   return (
-    <section className="export-stage stage-zone" aria-label="实时导出预览与性能">
+    <section className="export-stage stage-zone" data-view={view} aria-label="实时导出预览与性能">
       <div className="canvasbar export-toolbar">
         <div className="export-toolbar-group">
           <span className="export-status" data-state={job?.state} role="status">{stageLabel(job)}</span>
@@ -631,7 +631,7 @@ function PerformanceDashboard({ state, view, rate, total }: {
       </div>
       <div className="export-kpis tnum">
         <Kpi label="实时速度" value={reading(liveFps, 1, ' FPS')} detail={`${multiplier} 实时`} />
-        <Kpi label="峰值 / 最低 FPS" value={extrema} detail={`平均 ${average} FPS`} />
+        <Kpi label="预热后峰值 / 最低 FPS" value={extrema} detail={`渲染平均 ${average} FPS`} />
         <Kpi label="文件体积" value={size} detail={`预估 ${estimate ? '~' + estimate : EMPTY}`} />
         <Kpi label="硬件占用" value={`CPU ${reading(cpu, 0, '%')} · GPU ${reading(gpu, 0, '%')}`} detail={finished ? `总用时 ${elapsed}` : `预计剩余 ${eta}`} />
       </div>
@@ -654,7 +654,7 @@ function PerformanceDashboard({ state, view, rate, total }: {
           <tbody>
             {([
               ['渲染硬件', device], ['并行通道', lanes], ['实际编码器', encoder],
-              ['实时 / 平均 FPS', `${reading(metrics?.instantFps)} / ${average}`], ['峰值 / 最低 FPS', extrema],
+              ['实时 / 平均 FPS', `${reading(metrics?.instantFps)} / ${average}`], ['预热后峰值 / 最低 FPS', extrema],
               ['实时倍率', multiplier], ['已用时间 / 预计剩余', `${elapsed} / ${eta}`],
               ['实时体积 / 预估体积', `${size} / ${estimate ?? EMPTY}`], ['等效码率', bitrate],
               ['CPU 占用率', reading(cpu, 1, '%'), cpu], ['GPU 占用率', reading(gpu, 1, '%'), gpu],
@@ -681,6 +681,7 @@ function Meter({ percent }: { percent: number | undefined }) {
 }
 
 function FpsChart({ samples, average }: { samples: ExportSample[]; average: number | undefined }) {
+  // 曲线保留最近采样，不像任务的 peakFps 和 minFps 那样排除预热阶段。
   const points = samples.flatMap((sample) => {
     const fps = sample.instantFps ?? sample.averageFps;
     return fps === undefined ? [] : [{ fps, time: sample.elapsedSeconds }];
@@ -697,16 +698,19 @@ function FpsChart({ samples, average }: { samples: ExportSample[]; average: numb
   const line = points.map(({ time, fps }) => `${x(time)},${y(fps)}`).join(' ');
   return (
     <figure className="export-chart">
-      <figcaption><h3>FPS 趋势</h3><span className="tnum">峰值 {reading(peak)} · 最低 {reading(low)}</span></figcaption>
+      <figcaption>
+        <h3>FPS 趋势{first && ` · 最近 ${points.length} 次采样`}</h3>
+        {first && <span className="tnum">图内最高 {reading(peak)} · 最低 {reading(low)}</span>}
+      </figcaption>
       {first && last ? (
         <>
-          <svg viewBox="0 0 400 88" preserveAspectRatio="none" role="img" aria-label={`FPS 趋势，峰值 ${reading(peak)}，最低 ${reading(low)}，平均 ${reading(average)}`}>
+          <svg viewBox="0 0 400 88" preserveAspectRatio="none" role="img" aria-label={`最近 ${points.length} 次采样的 FPS 趋势，图内最高 ${reading(peak)}，最低 ${reading(low)}，渲染平均 ${reading(average)}`}>
             <polygon points={`${x(first.time)},84 ${line} ${x(last.time)},84`} fill="currentColor" opacity=".1" />
             {average !== undefined && <line x1="0" x2="400" y1={y(average)} y2={y(average)} stroke="currentColor" strokeDasharray="4 4" opacity=".55" vectorEffect="non-scaling-stroke" />}
             <polyline points={line} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
             <circle cx={x(last.time)} cy={y(last.fps)} r="2.5" fill="currentColor" />
           </svg>
-          <div className="export-chart-axis tnum"><span>{duration(first.time)}</span><span>平均 {reading(average)} FPS</span><span>{duration(last.time)}</span></div>
+          <div className="export-chart-axis tnum"><span>{duration(first.time)}</span><span>渲染平均 {reading(average)} FPS</span><span>{duration(last.time)}</span></div>
         </>
       ) : <p>等待 FPS 采样</p>}
     </figure>

@@ -43,7 +43,7 @@
   border-top: 1px solid var(--line);
 }
 .export-sum {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
   font-variant-numeric: tabular-nums;
 }
@@ -79,7 +79,7 @@
   gap: 8px;
   align-items: center;
   min-height: 32px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .ck > .ic {
   width: 18px;
@@ -152,7 +152,7 @@
 }
 .job-device {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .job-progress,
@@ -171,7 +171,7 @@
 }
 .job-progress-text {
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
   font-variant-numeric: tabular-nums;
 }
@@ -183,7 +183,7 @@
   display: flex;
   align-items: flex-start;
   gap: 5px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   color: var(--ok);
 }
@@ -194,14 +194,14 @@
   margin-top: 1px;
 }
 .job .export-facts {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .job-issues {
   margin: 0;
   padding-left: 18px;
   max-height: 200px;
   overflow: auto;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.5;
   color: var(--on-surface-variant);
 }
@@ -231,8 +231,8 @@
 .export-live-frame figcaption {
   padding: 4px 10px;
   border-radius: 100px;
-  font-size: 12px;
-  font-weight: 550;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
 }
 .export-status {
   background: var(--sel);
@@ -247,7 +247,7 @@
   color: var(--on-error-container);
 }
 .export-position {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--stage-ink2);
 }
 .export-viewport {
@@ -288,12 +288,12 @@
   gap: 4px;
   text-align: center;
   color: var(--stage-ink2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .export-frame-placeholder strong {
   color: var(--stage-ink);
   font-size: var(--fs-lg);
-  font-weight: 550;
+  font-weight: var(--fw-medium);
 }
 .export-performance {
   flex: 1 1 54%;
@@ -308,7 +308,7 @@
 }
 .export-hardware {
   color: var(--on-surface-variant);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .export-hardware span {
   max-width: 100%;
@@ -318,7 +318,7 @@
   padding: 3px 8px;
 }
 .export-hardware b {
-  font-weight: 550;
+  font-weight: var(--fw-medium);
   color: var(--on-surface);
 }
 .export-kpis {
@@ -339,17 +339,18 @@
 .export-kpi small,
 .export-chart figcaption span,
 .export-chart-axis {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .export-kpi strong {
-  font-size: clamp(16px, 2.3cqw, 23px);
-  font-weight: 550;
-  line-height: 1.2;
+  font-size: clamp(var(--fs-title), 2.3cqw, var(--fs-dialog));
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .export-kpi:last-child strong {
-  font-size: clamp(14px, 1.65cqw, 18px);
+  font-size: clamp(var(--fs-lg), 1.65cqw, var(--fs-title));
 }
 .export-overview {
   display: grid;
@@ -359,7 +360,7 @@
 .export-performance h3 {
   margin: 0;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .export-chart {
   margin: 0;
@@ -400,10 +401,10 @@
   align-items: center;
   gap: 4px;
   margin-top: 10px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .export-util-row b {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .export-meter {
   display: inline-block;
@@ -434,12 +435,12 @@
 }
 .export-data-table th {
   text-align: start;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .export-data-table thead th {
   background: var(--surface-low);
   color: var(--on-surface-variant);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .export-data-table thead th:first-child {
   border-start-start-radius: var(--radius-row);
@@ -506,7 +507,7 @@
 .lyrics-export-plan h4 {
   margin: 0;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 /* Audio matrix configuration */
@@ -537,11 +538,11 @@
   text-align: left;
 }
 .audio-preset-title {
-  font-weight: 550;
+  font-weight: var(--fw-medium);
   color: var(--on-surface);
 }
 .audio-preset-hint {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--on-surface-variant);
 }
 .audio-preset[data-hovered] { background: var(--surface-high); }
@@ -560,7 +561,7 @@
   border-radius: 999px;
   background: var(--surface-high);
   color: var(--on-surface-variant);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 .audio-preset[data-focus-visible], .audio-star[data-focus-visible], .audio-axis-btn:focus-visible, .audio-matrix-scroll:focus-visible {
   outline: 2px solid var(--primary);
@@ -600,8 +601,8 @@
 }
 .audio-grid-panel { display: grid; gap: 10px; min-width: 0; align-content: start; }
 .audio-grid-heading { display: flex; align-items: end; justify-content: space-between; gap: 8px; }
-.audio-grid-heading h3 { margin: 0 0 2px; font-size: var(--fs-md); font-weight: 600; }
-.audio-matrix-sub { margin: 0; font-size: 12px; color: var(--on-surface-variant); }
+.audio-grid-heading h3 { margin: 0 0 2px; font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.audio-matrix-sub { margin: 0; font-size: var(--fs-sm); color: var(--on-surface-variant); }
 .audio-grid-foot-note {
   min-height: 18px;
   white-space: nowrap;
@@ -668,8 +669,8 @@
   gap: 1px;
   text-align: left;
 }
-.audio-recipe-btn > span { font-weight: 550; color: var(--on-surface); }
-.audio-recipe-btn > small { font-size: 11px; color: var(--on-surface-variant); font-weight: 400; line-height: 1.25; }
+.audio-recipe-btn > span { font-weight: var(--fw-medium); color: var(--on-surface); }
+.audio-recipe-btn > small { font-size: var(--fs-xs); color: var(--on-surface-variant); font-weight: var(--fw-regular); line-height: 1.25; }
 .audio-cell { position: relative; display: grid; min-height: 40px; place-items: center; }
 .audio-cell .checkbox { display: flex; justify-content: center; }
 .audio-matrix .checkbox-btn { justify-content: center; padding: 4px; }
@@ -710,11 +711,11 @@
   justify-content: space-between;
   gap: 8px;
 }
-.audio-side-heading h4 { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--on-surface); }
+.audio-side-heading h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--on-surface); }
 .audio-side-desc {
   margin: 0;
   min-height: 18px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
   white-space: nowrap;
   overflow: hidden;
@@ -745,7 +746,7 @@
   min-width: 0;
 }
 .audio-track-title { font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.audio-track-file { font-size: 11px; color: var(--on-surface-variant); font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
+.audio-track-file { font-size: var(--fs-xs); color: var(--on-surface-variant); font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
 .audio-track-actions { display: inline-flex; align-items: center; flex: none; gap: 2px; }
 .audio-track-actions .btn { min-width: 24px; padding-inline: 5px; }
 .audio-mix, .audio-mix-sub { display: grid; gap: 8px; }
@@ -770,10 +771,10 @@
   border-color: color-mix(in srgb, var(--primary) 45%, var(--outline-variant));
 }
 .audio-inline-model-meta { display: grid; gap: 2px; min-width: 0; }
-.audio-inline-model-meta strong { font-size: 12px; font-weight: 600; }
-.audio-inline-model-meta span { font-size: 11.5px; color: var(--on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.audio-model-ready { font-size: 12px; font-weight: 550; color: var(--ok); flex: none; }
-.audio-model-idle { font-size: 12px; color: var(--on-surface-variant); flex: none; }
+.audio-inline-model-meta strong { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.audio-inline-model-meta span { font-size: var(--fs-xs); color: var(--on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.audio-model-ready { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ok); flex: none; }
+.audio-model-idle { font-size: var(--fs-sm); color: var(--on-surface-variant); flex: none; }
 .audio-models { display: grid; gap: 14px; }
 .audio-model { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
 .audio-model > .tf { grid-column: 1 / -1; }
@@ -792,7 +793,7 @@
 @media (max-width: 520px) {
   .audio-matrix-dialog .dbody { padding-inline: 12px; }
   .audio-matrix th:first-child { width: 96px; padding-left: 4px; }
-  .audio-matrix th, .audio-matrix td { font-size: 11px; }
+  .audio-matrix th, .audio-matrix td { font-size: var(--fs-xs); }
   .audio-matrix-dialog .dfoot { flex-wrap: wrap; }
   .audio-matrix-dialog .dnote { width: 100%; }
 }

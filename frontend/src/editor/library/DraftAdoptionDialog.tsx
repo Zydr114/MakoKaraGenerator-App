@@ -10,6 +10,13 @@ import type { DraftAdoptionModel } from './draft-adoption';
 import type { DraftSourceModel } from './draft-source';
 import { DraftConfigurationFields } from './DraftConfigurationFields';
 
+const COMPILE_NOTE = {
+  unknown: '',
+  notRequired: ' · 无需编译',
+  passed: ' · 编译通过',
+  required: ' · 请先在源码页编译此修订，再重新比较',
+};
+
 export function DraftAdoptionDialog(props: { model: DraftAdoptionModel; source: DraftSourceModel; disabled: boolean }) {
   const { model, source } = props;
   const state = useObservable(model.state$);
@@ -21,7 +28,13 @@ export function DraftAdoptionDialog(props: { model: DraftAdoptionModel; source: 
   const issues = candidate?.rejected ? [...candidate.issues, candidate.rejected] : candidate?.issues ?? [];
   const stale = candidate?.status === 'stale';
   return <Dialog open={state.open} onClose={() => model.close()} title={candidate ? `采用修订并配置 · ${shortRevision(candidate.targetSourceRevision)}` : '准备采用修订'}
-    description="配置先保留在本地。确认后用一次命令同时采用保存的固定源码与完整配置。"
+    description={candidate && <>
+      <span className="adoption-revisions">
+        打开时在用 {shortRevision(candidate.baseInUseSourceRevision)} → 待采用 {shortRevision(candidate.targetSourceRevision)}
+        {COMPILE_NOTE[model.compilation(candidate)]}
+      </span>
+      采用后，试样和验证会使用这份源码和配置。另行保存后才会更新组件库。
+    </>}
     dismissable={!busy} className="draft-adoption-dialog"
     actions={<>
       <Button variant="text" isDisabled={busy} onPress={() => model.close()}>取消并保留输入</Button>
@@ -35,8 +48,6 @@ export function DraftAdoptionDialog(props: { model: DraftAdoptionModel; source: 
     {state.error && <Note error>{state.error}</Note>}
     {state.preparing && <Note>正在提交在用配置并准备固定候选…</Note>}
     {candidate && <>
-      <Note>准备时在用 {shortRevision(candidate.baseInUseSourceRevision)}；目标 {shortRevision(candidate.targetSourceRevision)}。
-        {model.compiled() ? ' 固定目标的编译门禁已满足。' : ' 尚未确认此固定目标编译通过，请先在源码页编译后重新比较。'}</Note>
       {source.dirty && <Note>源码编辑器还有未保存的文本。本次只采用已保存并编译的固定修订；编辑器中的文本、光标和撤销历史保留。</Note>}
       {candidate.error && <Note error>{candidate.error}</Note>}
       {candidate.status === 'loading' && <Note>正在读取此修订的配置声明…</Note>}

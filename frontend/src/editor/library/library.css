@@ -1258,7 +1258,7 @@
 }
 .prm {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) 84px 28px;
+  grid-template-columns: var(--param-label-width, 64px) minmax(0, 1fr) 84px 28px;
   gap: 2px 8px;
   align-items: center;
   min-height: 32px;
@@ -1597,6 +1597,28 @@
 .component-params {
   margin: 0;
   padding-left: 16px;
+}
+
+.draft-config {
+  --param-label-width: 84px;
+}
+.draft-config .prm-lbl {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 多组曲线会撑高遮罩的隐式网格行。只滚动候选配置，并在底部给保存修订的消息条留出空间。 */
+.dialog.draft-adoption-dialog {
+  max-height: calc(100dvh - 152px);
+}
+.draft-adoption-dialog .adoption-revisions {
+  display: block;
+  color: var(--on-surface);
+  font-weight: var(--fw-medium);
+}
+.draft-adoption-dialog .dfoot {
+  flex: none;
+  flex-wrap: wrap;
 }
 
 /* 源码页签：左边文件与修订，右边编辑器与编译结果；面板临时加宽 */

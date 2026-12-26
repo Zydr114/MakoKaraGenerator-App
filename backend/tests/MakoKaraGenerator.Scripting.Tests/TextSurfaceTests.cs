@@ -2,7 +2,7 @@ using MakoKaraGenerator.Scripting.V2;
 
 namespace MakoKaraGenerator.Scripting.Tests;
 
-public sealed class TextSurfaceTests
+public sealed partial class TextSurfaceTests
 {
     private static readonly EffectInstanceId Owner = new("mirror");
     private static readonly OutputId Id = new("image");
@@ -88,12 +88,12 @@ public sealed class TextSurfaceTests
         => new(Owner, [CapabilityNames.VisualsTextSurface], [new(Id, VisualPrimitiveKind.TextSurface, layer, vertices)],
             ResourceCatalog.Empty) { Scope = frame.FinalGeometry };
 
-    private static VisualFrame Frame(bool grant = true, long timeUs = 0)
+    private static VisualFrame Frame(bool grant = true, long timeUs = 0, bool replacement = false)
     {
         ContentCatalog content = new([], [], [], []);
         DeclareContext source = new(content, new(content, [], [], [], []), ParameterValues.Empty, AudioFeatures.NotAnalyzed,
             ResourceCatalog.Empty, 0, TimelineIndex.Empty, new(1920, 1080), Owner)
-            { GrantedCapabilities = grant ? [CapabilityNames.VisualsTextSurface, CapabilityNames.GeometryHistory] : [] };
+            { GrantedCapabilities = replacement ? [CapabilityNames.VisualsReplacement, CapabilityNames.VisualsTextSurface] : grant ? [CapabilityNames.VisualsTextSurface, CapabilityNames.GeometryHistory] : [] };
         var basic = new GeometrySample { AdvanceBounds = new(1, 2, 22, 30), InkBounds = new(2, 14, 21, 27),
             Baseline = new(1, 25), BaseWorldMatrix = Affine2.Translation(10, 20), CanTransformIndependently = true };
         var ruby = basic with { InkBounds = new(2, 4, 9, 8) };

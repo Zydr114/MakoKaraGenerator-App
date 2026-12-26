@@ -58,10 +58,10 @@ public sealed partial class VisualOutput
 
     internal ImmutableArray<OverlayBatch> Complete()
     {
-        RequireOpen(); _closed = true;
+        RequireOpen(); _closed = true; RequireReplacements();
         return [.. _batches.Values.OrderBy(static item => item.Id.Value, StringComparer.Ordinal)];
     }
-    internal void Invalidate() { _closed = true; _batches.Clear(); }
+    internal void Invalidate() { _closed = true; _batches.Clear(); _replacements?.Clear(); _claimed?.Clear(); }
     private void RequireOpen()
     {
         if (_closed) throw new EffectOutputException("InvalidVisualOutputStage", "晚期输出已经离开本次调用。");

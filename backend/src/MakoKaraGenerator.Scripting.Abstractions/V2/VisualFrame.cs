@@ -50,6 +50,7 @@ public readonly partial struct VisualFrame
     /// <summary>完整文字阶段及基础字／字簇合成后的绑定范围只读几何。</summary>
     public FinalSceneGeometry FinalGeometry { get; }
     internal GeometryHistory? History { get; init; }
+    internal ReplacementGrants? Grants { get; init; }
     /// <summary>本实例存活、完整出生窗与解析拖尾的阶段视图。</summary>
     public ParticleFrame Particles { get; }
     /// <summary>仅本次晚期调用有效的媒体采样句柄；可显式使用最终几何矩形。</summary>

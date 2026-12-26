@@ -4,10 +4,21 @@ namespace MakoKaraGenerator.Scripting;
 public abstract record ParticleSource
 {
     private ParticleSource() { }
-    /// <summary>来源的真实装载。</summary>
+    /// <summary>来源的真实装载。独立画布上发射的粒子没有文字装载，返回 default。</summary>
     public abstract BindingId BindingId { get; }
     /// <summary>真实光标及其桥接来源的轨道身份。</summary>
     public CursorTrackId? TrackId => this switch { Cursor cursor => cursor.Track, Bridge bridge => bridge.Track, _ => null };
+    /// <summary>独立于文字装载的画布来源，不伪造歌词或播放头身份。</summary>
+    public sealed record Canvas : ParticleSource
+    {
+        internal Canvas(V2.EmitterSourceKind kind, Point2 origin) { Kind = kind; Origin = origin; }
+        /// <summary>实际声明的源类型。</summary>
+        public V2.EmitterSourceKind Kind { get; }
+        /// <summary>固定画布原点。</summary>
+        public Point2 Origin { get; }
+        /// <inheritdoc/>
+        public override BindingId BindingId => default;
+    }
     /// <summary>真实播放头及其出生时的源身份。</summary>
     public sealed record Cursor : ParticleSource
     {

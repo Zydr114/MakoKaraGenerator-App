@@ -40,6 +40,9 @@ public sealed record EventBurstPlan(EmitterId Id, TimelineSelector Selector, Imm
 /// <summary>固定输入的递归只读发射计划；全部集合按准备期身份固定。</summary>
 public sealed record ParticleSchedule(ImmutableArray<CursorEmissionPlan> Continuous, ImmutableArray<EventBurstPlan> Bursts)
 {
+    /// <summary>按固定音频事件产生的独立爆发，与歌词事件和播放头配额互不影响。</summary>
+    public ImmutableArray<RhythmEmissionPlan> Rhythm { get; init; } = [];
+    internal bool IsEmpty => Continuous.IsEmpty && Bursts.IsEmpty && Rhythm.IsEmpty;
     /// <summary>没有发射器的默认计划。</summary>
     public static ParticleSchedule Empty { get; } = new([], []);
 }

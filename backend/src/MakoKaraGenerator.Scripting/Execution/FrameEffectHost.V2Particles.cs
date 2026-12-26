@@ -26,7 +26,7 @@ internal sealed partial class FrameEffectHost
         var pureOwners = _instances.Where(static item => item.Pure is not null).ToArray();
         if (pureOwners.Length == 0) return text;
         if (pureOwners.All(static item => item.Pure!.Instance is not IPureVisualEffect
-            && item.Pure.Prepared.Particles.Continuous.IsEmpty && item.Pure.Prepared.Particles.Bursts.IsEmpty))
+            && item.Pure.Prepared.Particles.IsEmpty))
             return PreparePureTextSnapshots(text, diagnostics, pureOwners, token);
         var particleBudget = V2Budgets.CreateParticleQuery();
         var transaction = _v2AnchorMemo.Begin();

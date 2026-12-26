@@ -42,8 +42,8 @@ public sealed partial class CompiledParticleSchedule
         for (int index = firstBurst; index < lastBurst; index++)
         {
             token.ThrowIfCancellationRequested(); var burst = _bursts[index];
-            if (aliveAt is { } time && time - burst.Event.TimeUs >= burst.Row.Particle.LifetimeUs) continue;
-            total = context.Add(total, burst.Row.Count);
+            if (aliveAt is { } time && time - burst.TimeUs >= burst.Particle.LifetimeUs) continue;
+            total = context.Add(total, burst.Count);
             budget.ReserveBytes(_owner, checked(ParticleIdentityEncoding.SourceCharacters(burst.Source) * 8), window.EndInclusiveUs);
         }
         if (aliveAt is { } queryTime)
@@ -75,15 +75,15 @@ public sealed partial class CompiledParticleSchedule
         for (int index = firstBurst; index < lastBurst; index++)
         {
             token.ThrowIfCancellationRequested(); var burst = _bursts[index];
-            if (aliveAt is { } time && time - burst.Event.TimeUs >= burst.Row.Particle.LifetimeUs) continue;
+            if (aliveAt is { } time && time - burst.TimeUs >= burst.Particle.LifetimeUs) continue;
             string order = ParticleIdentityEncoding.Source(burst.Source);
-            for (int ordinal = 0; ordinal < burst.Row.Count; ordinal++)
+            for (int ordinal = 0; ordinal < burst.Count; ordinal++)
             {
                 token.ThrowIfCancellationRequested();
                 result.Add(new(new(_owner.InstanceId, burst.Emitter,
-                    new ParticleOrigin.Burst(burst.Event.EventId, burst.PlanOrdinal, burst.Source, ordinal)), burst.Source,
-                    burst.Event.EventId, burst.Event.TimeUs, checked(burst.Event.TimeUs + burst.Row.Particle.LifetimeUs), burst.Row.Particle, burst.AnchorMode)
-                { Trigger = burst.Event, OriginOrder = order });
+                    new ParticleOrigin.Burst(burst.EventId, burst.PlanOrdinal, burst.Source, ordinal)), burst.Source,
+                    burst.EventId, burst.TimeUs, checked(burst.TimeUs + burst.Particle.LifetimeUs), burst.Particle, burst.AnchorMode)
+                { Trigger = burst.Trigger, OriginOrder = order });
             }
         }
         result.Sort(CompareBirths); token.ThrowIfCancellationRequested();
@@ -99,7 +99,7 @@ public sealed partial class CompiledParticleSchedule
         while (low < high)
         {
             int middle = low + (high - low) / 2;
-            if (_bursts[middle].Event.TimeUs < timeUs || !inclusive && _bursts[middle].Event.TimeUs == timeUs) low = middle + 1;
+            if (_bursts[middle].TimeUs < timeUs || !inclusive && _bursts[middle].TimeUs == timeUs) low = middle + 1;
             else high = middle;
         }
         return low;

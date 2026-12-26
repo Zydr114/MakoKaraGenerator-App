@@ -84,7 +84,7 @@ public sealed partial class CompiledParticleSchedule
                 first = last + 1;
             }
         }
-        var bursts = CompileBursts(plan, sources, owner, cancellationToken);
+        var bursts = CompileBursts(plan, sources, owner, budget, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return new(owner, budget.MaximumBits, episodes.OrderBy(static item => item.Range.StartUs)
             .ThenBy(static item => item.Plan.Id.Value, StringComparer.Ordinal)
@@ -180,8 +180,8 @@ public sealed partial class CompiledParticleSchedule
         }
     }
 
-    private sealed record Burst(EmitterId Emitter, int PlanOrdinal, TimelineEvent Event, ParticleSource Source,
-        BurstEventRow Row, CursorAnchorMode AnchorMode);
+    private sealed record Burst(EmitterId Emitter, int PlanOrdinal, EventId EventId, long TimeUs, ParticleSource Source,
+        int Count, ParticleSpec Particle, CursorAnchorMode AnchorMode, TimelineEvent? Trigger = null);
 
     private static List<TimeRange> MergeEnabled(ImmutableArray<TimeRange> enabled)
     {

@@ -15,6 +15,7 @@ internal static class ParticleIdentityEncoding
     };
     internal static long SourceCharacters(ParticleSource source) => source switch
     {
+        ParticleSource.Canvas => 64L,
         ParticleSource.Cursor cursor => 128L + cursor.Track.Value.Length + CursorCharacters(cursor.Identity),
         ParticleSource.Bridge bridge => 256L + bridge.Track.Value.Length + bridge.TransitionId.Value.Length
             + CursorCharacters(bridge.From) + CursorCharacters(bridge.To),
@@ -31,6 +32,7 @@ internal static class ParticleIdentityEncoding
     };
     internal static string Source(ParticleSource source) => source switch
     {
+        ParticleSource.Canvas canvas => Encode("canvas", canvas.Kind.ToString()),
         ParticleSource.Cursor cursor => Encode("cursor", cursor.Track.Value, Cursor(cursor.Identity)),
         ParticleSource.Bridge bridge => Encode("bridge", bridge.Track.Value, Cursor(bridge.From), Cursor(bridge.To),
             bridge.TransitionId.Value, Number(bridge.FlightRange.StartUs), Number(bridge.FlightRange.EndUs)),

@@ -29,6 +29,7 @@ public sealed record EmissionBurstAnchor(EmitterId EmitterId, int PlanOrdinal, T
 /// <param name="Continuous">真实 Current／bridge 区段。</param><param name="Bursts">真实事件锚点行。</param>
 public sealed record EmissionSourceCatalog(ImmutableArray<EmissionSourceInterval> Continuous, ImmutableArray<EmissionBurstAnchor> Bursts)
 {
+    internal AudioRhythm? Rhythm { get; init; }
     /// <summary>没有可发射来源的目录。</summary>
     public static EmissionSourceCatalog Empty { get; } = new([], []);
 }

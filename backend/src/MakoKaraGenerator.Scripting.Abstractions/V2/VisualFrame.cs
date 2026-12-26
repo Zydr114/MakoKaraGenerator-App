@@ -158,7 +158,7 @@ public sealed class ParticleFrame
     private void ValidateBirth(ParticleBirth birth)
     {
         if (birth?.Id is null || birth.Source is null || birth.Spec is null || birth.Id.InstanceId != _owner
-            || !birth.Id.EmitterId.IsValid || birth.Id.Origin is null || !birth.Source.BindingId.IsValid
+            || !birth.Id.EmitterId.IsValid || birth.Id.Origin is null || birth.Source is not ParticleSource.Canvas && !birth.Source.BindingId.IsValid
             || birth.BirthUs < 0 || birth.DeathUs <= birth.BirthUs
             || birth.DeathUs - birth.BirthUs != birth.Spec.LifetimeUs) throw Invalid();
         birth.Spec.Validate();

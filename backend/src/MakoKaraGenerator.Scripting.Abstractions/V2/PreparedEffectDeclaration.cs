@@ -52,8 +52,8 @@ internal static class PreparedEffectDeclaration
         }
 
         var schedule = prepared.Particles;
-        if (schedule.Continuous.IsDefault || schedule.Bursts.IsDefault) throw Invalid("发射计划不能使用 default 集合。");
-        if ((long)schedule.Continuous.Length + schedule.Bursts.Length > ParticleLimits.MaximumEmitters) throw Budget();
+        if (schedule.Continuous.IsDefault || schedule.Bursts.IsDefault || schedule.Rhythm.IsDefault) throw Invalid("发射计划不能使用 default 集合。");
+        if ((long)schedule.Continuous.Length + schedule.Bursts.Length + schedule.Rhythm.Length > ParticleLimits.MaximumEmitters) throw Budget();
         HashSet<EmitterId> planned = []; Dictionary<EmitterId, (OverlayLayer Layer, ParticleRenderMode Rendering)> renderPolicies = [];
         long rateElements = 0, burstRows = 0;
         foreach (var plan in schedule.Continuous)
@@ -96,6 +96,17 @@ internal static class PreparedEffectDeclaration
                     throw Invalid("Burst 行需要属于本 selector 的真实唯一事件、非负数量与有效锚点。");
                 ValidateParticle(row.Particle, declaration); RequireRenderCapability(plan.Id, row.Particle);
             }
+        }
+
+        foreach (var plan in schedule.Rhythm)
+        {
+            token.ThrowIfCancellationRequested();
+            if (plan?.Source is not { IsRhythm: true }) throw Invalid("节奏发射计划需要 AudioBeat 或 AudioOnset。");
+            var declaration = RequireEmitter(plan.Id, "burst", CapabilityNames.ParticlesBurst);
+            RequirePackage(CapabilityNames.AudioRhythm);
+            RequireOutput(new(plan.Id.Value), CapabilityNames.ParticlesSourcesV2);
+            ValidateParticle(plan.Particle, declaration);
+            RequireRenderCapability(plan.Id, plan.Particle);
         }
 
         HashSet<OutputId> visualIds = [];

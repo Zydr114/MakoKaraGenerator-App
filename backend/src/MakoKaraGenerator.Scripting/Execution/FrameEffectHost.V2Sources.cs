@@ -11,7 +11,11 @@ internal sealed partial class FrameEffectHost
     // The source lease already intersects subscription; OutputScope is an additional gate.
     private EmissionSourceCatalog BuildV2EmissionSources(ActiveEffect active, PureEffectRuntime pure, CancellationToken token)
     {
-        if (pure.Prepared.Particles.Continuous.IsEmpty && pure.Prepared.Particles.Bursts.IsEmpty) return EmissionSourceCatalog.Empty;
+        if (pure.Prepared.Particles.IsEmpty) return EmissionSourceCatalog.Empty;
+        var schedule = pure.Prepared.Particles;
+        var rhythm = schedule.Rhythm.IsEmpty ? null : pure.Source.Audio.Rhythm;
+        if (schedule.Continuous.IsEmpty && schedule.Bursts.IsEmpty)
+            return EmissionSourceCatalog.Empty with { Rhythm = rhythm };
         var timeline = _timeline ?? throw new EffectOutputException("PureSourceIndexRequired", "粒子声明需要固定源时间线。");
         var subscription = active.Subscription ?? throw new EffectOutputException("PureSourceIndexRequired", "粒子声明缺少固定源订阅。");
         var scope = subscription.OutputScope;
@@ -61,7 +65,7 @@ internal sealed partial class FrameEffectHost
                 }
             }
         }
-        return new([.. intervals], [.. bursts]);
+        return new([.. intervals], [.. bursts]) { Rhythm = rhythm };
 
         bool Allowed(CursorIdentity identity) => outputLoads.ContainsKey(identity.BindingId)
             && (identity.TokenId is { } id ? scope.TokenIds.Contains(id)

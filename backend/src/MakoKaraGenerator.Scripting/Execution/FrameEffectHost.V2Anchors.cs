@@ -31,6 +31,7 @@ internal sealed partial class FrameEffectHost
         RuntimeDiagnosticBuffer diagnostics, CancellationToken token)
     {
         using var timing = query.Budget.Measure();
+        if (birth.Source is ParticleSource.Canvas canvas) return canvas.Origin;
         if (birth.Source is not ParticleSource.Bridge bridge)
             return ResolveV2Source(owner, birth.Source, birth.BirthUs, birth.AnchorMode, query, diagnostics, token);
         var continuousPlans = owner.Pure!.Prepared.Particles.Continuous;

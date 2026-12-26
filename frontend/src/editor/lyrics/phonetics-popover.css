@@ -13,7 +13,7 @@
   background: var(--dialog);
   color: var(--on-surface);
   box-shadow: var(--shadow);
-  font: var(--fs) / 1.4 var(--font);
+  font: var(--fs) / var(--lh-normal) var(--font);
   outline: none;
 }
 
@@ -45,8 +45,8 @@
 
 .pp-title {
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
   color: var(--on-surface);
   white-space: nowrap;
 }
@@ -62,7 +62,7 @@
   border-radius: 999px;
   background: var(--surface-low);
   color: var(--on-surface-variant);
-  font: 500 11.5px / 1 var(--font);
+  font: var(--fw-medium) var(--fs-xs) / 1 var(--font);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -122,14 +122,14 @@
 }
 
 .pp-sec-title {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--on-surface-variant);
   white-space: nowrap;
 }
 
 .pp-sec-sub {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--on-surface-variant);
   opacity: 0.85;
   white-space: nowrap;
@@ -209,8 +209,8 @@
 }
 
 .pp-preset-name {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
 }
 
 .pp-preset-card.is-active .tag.accent {
@@ -219,7 +219,7 @@
 }
 
 .pp-preset-desc {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.35;
   color: var(--on-surface-variant);
 }
@@ -230,7 +230,7 @@
 }
 
 .pp-preset-ex {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.35;
   color: var(--on-surface);
   opacity: 0.86;
@@ -258,7 +258,7 @@
 .pp-tabs .tab-list.line .tab {
   height: 30px;
   padding: 0 8px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .pp-tabs .tab-list.line .tab[data-selected]::after {
@@ -297,7 +297,7 @@
 
 .pp-helper {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.35;
   color: var(--on-surface-variant);
 }
@@ -344,7 +344,7 @@
 }
 
 .pp-rule-ex {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--on-surface-variant);
   font-family: var(--font-ja);
   white-space: nowrap;
@@ -368,8 +368,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--on-surface-variant);
 }
 
@@ -381,8 +381,8 @@
 }
 
 .pp-preview-loading {
-  font-weight: 400;
-  font-size: 11px;
+  font-weight: var(--fw-regular);
+  font-size: var(--fs-xs);
   opacity: 0.78;
 }
 
@@ -403,7 +403,7 @@
   color: var(--on-surface-variant);
   border-radius: 999px;
   padding: 2px 8px;
-  font: 500 11px / 1.3 var(--font);
+  font: var(--fw-medium) var(--fs-xs) / var(--lh-tight) var(--font);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -422,18 +422,18 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--on-surface-variant);
 }
 
 .pp-preview-meta {
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   white-space: nowrap;
 }
 
 .pp-preview-warn {
   color: var(--warn);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .pp-preview-chips {
@@ -454,7 +454,7 @@
   border-radius: 6px;
   background: var(--surface-high);
   border: 1px solid var(--outline-variant);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.35;
   color: var(--on-surface);
 }
@@ -491,8 +491,8 @@
 }
 
 .pp-cand-dot {
-  font-size: 10px;
-  line-height: 1;
+  font-size: var(--fs-xs);
+  line-height: 1.15;
   color: var(--on-surface-variant);
   opacity: 0.78;
 }
@@ -502,7 +502,7 @@
   border-radius: 3px;
   background: color-mix(in srgb, var(--warn) 18%, transparent);
   color: var(--warn);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   opacity: 1;
 }
 
@@ -515,7 +515,7 @@
   border-radius: 6px;
   background: var(--surface-high);
   border: 1px solid var(--line);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.35;
   color: var(--on-surface-variant);
 }
@@ -529,14 +529,14 @@
 
 .pp-cand-surface {
   color: var(--on-surface);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .pp-chip-ruby {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   line-height: 1.2;
   color: var(--accent);
 }
@@ -554,9 +554,9 @@
 }
 
 .pp-boundary-badge {
-  font-size: 9.5px;
-  line-height: 1;
-  padding: 1px 3px;
+  font-size: var(--fs-xs);
+  line-height: 1.15;
+  padding: 1px 4px;
   border-radius: 3px;
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
@@ -570,7 +570,7 @@
 .pp-chip.is-more {
   color: var(--on-surface-variant);
   border-style: dashed;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   cursor: pointer;
 }
 
@@ -606,8 +606,8 @@
 }
 
 .pp-scope-lbl {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   color: var(--on-surface-variant);
   white-space: nowrap;
 }
@@ -630,7 +630,7 @@
 }
 
 .pp-util-lbl {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--on-surface-variant);
   white-space: nowrap;
 }
@@ -644,7 +644,7 @@
 
 .pp-util-actions .btn.sm.ghost {
   height: 24px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 
@@ -669,7 +669,7 @@
   background: color-mix(in srgb, var(--warn-container) 78%, var(--surface-high));
   border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--outline-variant));
   color: var(--on-surface);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .lt-unannotated-go {
@@ -680,7 +680,7 @@
   border: 0;
   background: transparent;
   color: inherit;
-  font: 500 12px / 1 var(--font);
+  font: var(--fw-medium) var(--fs-sm) / 1 var(--font);
   cursor: pointer;
   padding: 2px 4px 2px 0;
 }

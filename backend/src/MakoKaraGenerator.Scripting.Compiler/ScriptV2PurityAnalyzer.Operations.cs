@@ -201,6 +201,7 @@ public static partial class ScriptV2PurityAnalyzer
                 => argument.Parameter?.RefKind == RefKind.Out && IsSdkCall(method)
                     && (method.ContainingType.Name, method.Name) is ("FrameShapes", "TryGetOutline")
                         or ("SweepField", "TryArrivalTime" or "TryAge")
+                        or ("GeometrySample" or "TextGeometryMapping", "TryMapBack")
                     && (argument.Value is IDiscardOperation
                         || argument.Value is IDeclarationExpressionOperation { Expression: ILocalReferenceOperation result }
                             && Same(result.Local.ContainingSymbol, _method));

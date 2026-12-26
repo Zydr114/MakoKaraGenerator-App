@@ -274,7 +274,7 @@ public static partial class ScriptV2PurityAnalyzer
             {
                 string valueName = type.ContainingType?.Name ?? type.Name;
                 if (valueName is "Animation" or "Window" or "WindowSample" or "Stagger") return true;
-                if (valueName is "Ease" or "MathEx" or "Noise") return true;
+                if (valueName is "Ease" or "MathEx" or "Noise" or "Deform" or "CurlField") return true;
                 return valueName is "PreparedEffect" or "GlowSlot" or "TimelineIndex" or "TimelineIndexBudget" or "TimelineScope" or "TimelineSelector"
                     or "FrameEvent" or "FrameEventFilter"
                     or "ShaderResource" or "GraphResource" or "MaterialResource" or "ShaderSlot" or "FloatSlot"

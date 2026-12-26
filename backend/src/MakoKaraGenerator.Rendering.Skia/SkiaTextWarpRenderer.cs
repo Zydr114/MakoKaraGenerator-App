@@ -13,7 +13,8 @@ internal sealed class SkiaTextWarpRenderer
     private readonly ConditionalWeakTable<ImageSurfaceBudgetFrame, TextGeometryProjectionBudget> _warpProjectionBudgets = new();
 
     internal static bool HasEffectiveWarp(TextGeometryMapping? mapping)
-        => mapping?.Steps.OfType<TextGeometryMapping.Grid>().Any(static grid => !grid.Warp.IsIdentity) == true;
+        => mapping?.Steps.Any(static step => step is TextGeometryMapping.Grid { Warp.IsIdentity: false }
+            or TextGeometryMapping.Deformer { IsIdentity: false }) == true;
 
     /// <summary>
     /// 将一次文字绘制先在源坐标中光栅化，再用带源坐标的精确三角网格绘制到目标画布。
@@ -28,7 +29,7 @@ internal sealed class SkiaTextWarpRenderer
         try { Draw(); }
         catch (Exception error) when (error is not (OperationCanceledException or EffectFailureException)
             && (capture?.MaterialOperation != true || error is EffectOutputException
-                { Code: "WarpOutsideDomain" or "WarpGeometryBudgetExceeded" or "InvalidTextGeometryMapping" }))
+                { Code: "WarpOutsideDomain" or "WarpGeometryBudgetExceeded" or "InvalidTextGeometryMapping" or "InvalidDeformerFold" }))
         {
             string code = error switch
             {
@@ -61,8 +62,9 @@ internal sealed class SkiaTextWarpRenderer
             }
             using var ownFrame = resources is null ? surfaceBudget.BeginFrame() : null;
             var budget = resources ?? ownFrame!;
-            var mesh = mapping.ProjectRectangle(sourceBounds, ProjectionBudget(budget),
-                request.CancellationToken);
+            var canvas = target.TotalMatrix;
+            var mesh = mapping.ProjectForDrawing(sourceBounds, ProjectionBudget(budget),
+                new(canvas.ScaleX, canvas.SkewY, canvas.SkewX, canvas.ScaleY, 0, 0), request.CancellationToken);
             if (mesh.TriangleCount == 0) return;
 
             const int gutter = 2;
@@ -138,7 +140,7 @@ internal sealed class SkiaTextWarpRenderer
 
     private static PreparedTextWarpBinding FindWarpOwner(PreparedRenderFrame prepared, TextTarget target)
     {
-        var exact = prepared.TextWarps.FirstOrDefault(binding => binding.Target == target && binding.Value is not null);
+        var exact = prepared.TextWarps.FirstOrDefault(binding => binding.Target == target && binding.HasMapping);
         if (exact is not null) return exact;
         TokenFamilyTarget? family = target switch
         {
@@ -151,11 +153,11 @@ internal sealed class SkiaTextWarpRenderer
             if (target is not TextTarget.Cluster { Value.RubyId: not null })
             {
                 var basic = new TextTarget.Base(new(family.TokenId, family.BindingId));
-                var basis = prepared.TextWarps.FirstOrDefault(binding => binding.Target == basic && binding.Value is not null);
+                var basis = prepared.TextWarps.FirstOrDefault(binding => binding.Target == basic && binding.HasMapping);
                 if (basis is not null) return basis;
             }
-            return prepared.TextWarps.FirstOrDefault(binding => binding.Target == new TextTarget.Family(family) && binding.Value is not null)
-                ?? prepared.TextWarps.First(binding => binding.Value is not null && binding.Target is TextTarget.Cluster cluster
+            return prepared.TextWarps.FirstOrDefault(binding => binding.Target == new TextTarget.Family(family) && binding.HasMapping)
+                ?? prepared.TextWarps.First(binding => binding.HasMapping && binding.Target is TextTarget.Cluster cluster
                     && cluster.Value.TokenId == family.TokenId && cluster.Value.BindingId == family.BindingId);
         }
         throw new PreparedFrameException("InvalidWarpTarget", "网格像素输出缺少固定作者归属。");

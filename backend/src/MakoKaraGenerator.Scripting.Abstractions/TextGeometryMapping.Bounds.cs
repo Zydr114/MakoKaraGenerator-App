@@ -23,6 +23,7 @@ public sealed partial class TextGeometryMapping
     public ImmutableArray<Point2> MapRectangle(Rect2 rectangle, TextGeometryProjectionBudget? budget = null)
     {
         budget ??= new();
+        if (Steps.Any(static step => step is Deformer)) return Adaptive(rectangle, budget, default).DestinationVertices;
         List<ImmutableArray<Point2>> pieces = [Corners(rectangle)];
         budget.Reserve(4);
         foreach (var step in Steps)
@@ -62,7 +63,7 @@ public sealed partial class TextGeometryMapping
         return [.. pieces.SelectMany(static piece => piece)];
     }
 
-    /// <summary>所有三角 Jacobian 与后续 affine 的保守最大放大量；用于分配前确定局部像素密度。</summary>
+    /// <summary>三角、仿射与各变形在自身 Advance 区间的放大量估计；实际采样密度以完整投影后的三角为准。</summary>
     public double MaximumScale()
     {
         double scale = 1;
@@ -70,9 +71,24 @@ public sealed partial class TextGeometryMapping
         {
             double next;
             if (step is Affine affine) next = Norm(affine.Matrix.A, affine.Matrix.B, affine.Matrix.C, affine.Matrix.D);
+            else if (step is Deformer d && d.Shape is not CageSpec)
+            {
+                next = d.Shape switch
+                {
+                    WaveSpec w => 1 + Math.Abs(w.Amplitude * w.Frequency),
+                    ShearSpec s => Norm(1, s.Y, s.X, 1),
+                    RadialSpec r => Math.Max(r.Factor, 1 / r.Factor),
+                    TwistSpec t => 1 + Math.Abs(t.Angle),
+                    DisplaceSpec f => 1 + 64 * Math.Abs(f.Strength) * f.Field.Frequency,
+                    BendSpec b => 1 + Math.Abs(b.Curvature) * d.Height,
+                    PathSpec p => d.PathScale(p),
+                    _ => throw Invalid("未知变形步骤。"),
+                };
+            }
             else
             {
-                var warp = ((Grid)step).Warp; next = 0;
+                var warp = step is Grid grid ? grid.Warp : ((CageSpec)((Deformer)step).Shape).Grid;
+                next = 0;
                 for (int index = 0; index < warp.TriangleIndices.Length; index += 3)
                 {
                     var a = warp.SourceVertices[warp.TriangleIndices[index]];

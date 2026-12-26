@@ -5,9 +5,15 @@ using MakoKaraGenerator.Scripting.V2;
 
 namespace MakoKaraGenerator.Rendering;
 
-/// <summary>最后一次网格写入与其真实实例、编译产物及固定包归属；null 仍是显式关闭。</summary>
+/// <summary>文字网格与变形链上的最后写入来源；null 仅关闭旧网格。</summary>
 public sealed record PreparedTextWarpBinding(EffectInstanceId InstanceId, string ArtifactHash,
-    EffectPackageIdentity? PackageIdentity, TextTarget Target, GridWarp? Value);
+    EffectPackageIdentity? PackageIdentity, TextTarget Target, GridWarp? Value)
+{
+    /// <summary>按工程实例和实例内调用顺序追加的目标变形。</summary>
+    public ImmutableArray<TextGeometryMapping.Deformer> Deformers { get; init; } = [];
+    /// <summary>即使旧网格被清空，后续变形仍独立生效。</summary>
+    public bool HasMapping => Value is not null || !Deformers.IsEmpty;
+}
 
 public sealed partial class PreparedRenderFrame
 {
@@ -24,11 +30,12 @@ public sealed partial class PreparedRenderFrame
         {
             if (binding is null || !binding.InstanceId.IsValid || string.IsNullOrWhiteSpace(binding.ArtifactHash)
                 || binding.Target is not (TextTarget.Family or TextTarget.Base or TextTarget.Cluster or TextTarget.Mark)
+                || binding.Deformers.IsDefault || binding.Deformers.Any(static d => d is null)
                 || !values.TryAdd(binding.Target, binding))
                 throw new PreparedFrameException("InvalidPreparedWarp", "网格需要唯一真实目标与完整作者来源。");
             _ = WarpGeometry(binding.Target);
         }
-        if (values.Values.All(static binding => binding.Value is null))
+        if (values.Values.All(static binding => !binding.HasMapping))
             return new(this, OverlayBatches, DiagnosticSnapshot, VisualBudget) { TextWarps = warps };
         var budget = new TextGeometryProjectionBudget();
         var sourceStyles = LoadedSourceStyles;
@@ -37,7 +44,7 @@ public sealed partial class PreparedRenderFrame
         var marks = HierarchyScene.MarkGeometries.Select(mark =>
         {
             TextTarget target = new TextTarget.Mark(mark.Target);
-            if (!values.TryGetValue(target, out var binding) || binding.Value is null) return FinalMarkGeometry.Single(item => item.Target == mark.Target);
+            if (!values.TryGetValue(target, out var binding) || !binding.HasMapping) return FinalMarkGeometry.Single(item => item.Target == mark.Target);
             var matrix = MarkTransforms.FirstOrDefault(item => item.Target == mark.Target)?.LocalMatrix ?? Affine2.Identity;
             var mapping = Mapping([(target, matrix)], mark.Geometry.BaseWorldMatrix);
             return mark with { Geometry = Project(mark.Geometry, mapping, target,
@@ -60,7 +67,7 @@ public sealed partial class PreparedRenderFrame
         TokenGeometrySample ProjectToken(TokenGeometrySample token)
         {
             TextTarget family = new TextTarget.Family(token.WithRuby), basic = new TextTarget.Base(token.BaseOnly);
-            bool affected = values.Any(pair => pair.Value.Value is not null && Belongs(pair.Key, token));
+            bool affected = values.Any(pair => pair.Value.HasMapping && Belongs(pair.Key, token));
             if (!affected) return FinalGeometry.Single(item => item.WithRuby == token.WithRuby);
             var fa = TokenTransforms.FirstOrDefault(item => item.Target == token.WithRuby)?.LocalMatrix ?? Affine2.Identity;
             var ba = BaseTransforms.FirstOrDefault(item => item.Target == token.BaseOnly)?.LocalMatrix ?? Affine2.Identity;
@@ -103,13 +110,21 @@ public sealed partial class PreparedRenderFrame
             var steps = ImmutableArray.CreateBuilder<TextGeometryMapping.Step>();
             foreach (var (target, matrix) in levels)
             {
-                if (values.TryGetValue(target, out var binding) && binding.Value is { } warp) steps.Add(new TextGeometryMapping.Grid(warp));
+                if (values.TryGetValue(target, out var binding))
+                {
+                    if (binding.Value is { } warp) steps.Add(new TextGeometryMapping.Grid(warp));
+                    steps.AddRange(binding.Deformers);
+                }
                 if (matrix != Affine2.Identity) steps.Add(new TextGeometryMapping.Affine(matrix));
             }
             // Keep the outer step even when identity: the pixel path borrows the
             // already installed hierarchy canvas and omits precisely this step.
             steps.Add(new TextGeometryMapping.Affine(world));
-            return new(steps.ToImmutable());
+            try { return new(steps.ToImmutable()); }
+            catch (EffectOutputException error)
+            {
+                throw new PreparedFrameException(error.Code, error.Message) { TextTarget = LastWarpTarget(levels[0].Target) };
+            }
         }
 
         GeometrySample Project(GeometrySample source, TextGeometryMapping mapping, TextTarget target, LyricStyle style, bool validateInk = true, double scale = 1d)
@@ -134,15 +149,15 @@ public sealed partial class PreparedRenderFrame
 
         TextTarget LastWarpTarget(TextTarget target)
         {
-            if (values.TryGetValue(target, out var own) && own.Value is not null) return target;
+            if (values.TryGetValue(target, out var own) && own.HasMapping) return target;
             TokenFamilyTarget? token = target switch { TextTarget.Base basic => new(basic.Value.TokenId, basic.Value.BindingId),
                 TextTarget.Cluster cluster => new(cluster.Value.TokenId, cluster.Value.BindingId), TextTarget.Family family => family.Value, _ => null };
             if (token is not null)
             {
                 TextTarget basic = new TextTarget.Base(new(token.TokenId, token.BindingId));
-                if (target is not TextTarget.Cluster { Value.RubyId: not null } && values.TryGetValue(basic, out var basis) && basis.Value is not null) return basic;
+                if (target is not TextTarget.Cluster { Value.RubyId: not null } && values.TryGetValue(basic, out var basis) && basis.HasMapping) return basic;
                 TextTarget family = new TextTarget.Family(token);
-                if (values.TryGetValue(family, out var parent) && parent.Value is not null) return family;
+                if (values.TryGetValue(family, out var parent) && parent.HasMapping) return family;
             }
             return target;
         }

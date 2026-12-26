@@ -42,7 +42,7 @@ afterAll(async () => {
 });
 
 describe.skipIf(!samples)('作者关键链路（真实 Server）', () => {
-  it('草稿配置和源码→编译→720 帧验证→组件库→模板保存，删除组件后模板仍保留包', async () => {
+  it('草稿编译后逐帧验证工坊样本，保存到组件库和模板，删除组件后模板仍保留包', async () => {
     const name = `集成作者-${Date.now().toString(36)}`;
     const asset = await client.assets.upload(new Blob([packVariantEffect('WordEmphasisCurves')]), { fileName: 'WordEmphasisCurves.mkfx' });
     draft = await client.drafts.create({ packageAssetId: asset.assetId, exportId: 'word-emphasis', name });
@@ -72,7 +72,10 @@ describe.skipIf(!samples)('作者关键链路（真实 Server）', () => {
       const validation = await client.drafts.validate(draft.draftId, draft.draftRevision, { sampleId: 'workshop-single-line-v1', targetKey: 'line', renderBackend: 'gpu' });
       const terminal = await client.jobs.waitForTerminal(validation.jobId, { timeoutMs: 150_000 });
       expect(terminal.state, terminal.error?.message ?? terminal.failureCode).toBe('succeeded');
-      expect(await client.jobs.validationResult(validation.jobId)).toMatchObject({ succeeded: true, opaqueFrames: 360, transparentFrames: 360, renderBackend: 'gpu' });
+      const framesPerOutput = 5 * 30; // 工坊单行样本为 5 秒，30 fps。
+      expect(await client.jobs.validationResult(validation.jobId)).toMatchObject({
+        succeeded: true, opaqueFrames: framesPerOutput, transparentFrames: framesPerOutput, renderBackend: 'gpu',
+      });
     }
 
     draft = await client.drafts.get(draft.draftId);

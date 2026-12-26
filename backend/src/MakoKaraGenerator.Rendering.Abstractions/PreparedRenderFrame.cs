@@ -16,6 +16,8 @@ public interface IEvaluatedFrameSource : IAsyncDisposable
 {
     /// <summary>固定输入中由所有效果声明、去重排序的全局切镜。</summary>
     ImmutableArray<long> CutTimesUs => [];
+    /// <summary>在一次曝光的串行子采样间共享文字历史预算和去重表；离开时释放，不能跨输出帧共享。</summary>
+    IDisposable? BeginExposure() => null;
     /// <summary>完成同一时刻的求值，返回中立不可变计划；密度来自实际目标尺寸。</summary>
     ValueTask<PreparedRenderFrame> PrepareAsync(long timeUs, OutputMode outputMode, RenderTarget target, CancellationToken cancellationToken = default);
 }

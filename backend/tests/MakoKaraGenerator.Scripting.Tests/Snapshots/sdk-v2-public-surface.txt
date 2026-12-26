@@ -2209,6 +2209,13 @@ type struct MakoKaraGenerator.Scripting.V2.BirthWindow : System.IEquatable<MakoK
   method virtual System.String ToString()
   property System.Int64 EndInclusiveUs { get; }
   property System.Int64 StartInclusiveUs { get; }
+type enum MakoKaraGenerator.Scripting.V2.BlendMode : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  value Add = 1
+  value Multiply = 3
+  value Normal = 0
+  value Overlay = 4
+  value Screen = 2
+  value SoftLight = 5
 type sealed class MakoKaraGenerator.Scripting.V2.BridgePolicy : System.IEquatable<MakoKaraGenerator.Scripting.V2.BridgePolicy>
   ctor (MakoKaraGenerator.Scripting.TransitionMode Mode, System.Int64 DurationUs, System.Int64 GapLimitUs, MakoKaraGenerator.Scripting.CurveValue Curve)
   method MakoKaraGenerator.Scripting.V2.BridgePolicy <Clone>$()
@@ -2527,6 +2534,20 @@ type struct MakoKaraGenerator.Scripting.V2.LinearPremulMean
   property System.Double B { get; }
   property System.Double G { get; }
   property System.Double R { get; }
+type sealed class MakoKaraGenerator.Scripting.V2.MaterialLayerHandle
+  method System.Void Set(MakoKaraGenerator.Scripting.V2.ColorSlot slot, MakoKaraGenerator.Scripting.ColorRgba value)
+  method System.Void Set(MakoKaraGenerator.Scripting.V2.Float2Slot slot, MakoKaraGenerator.Scripting.Vector2 value)
+  method System.Void Set(MakoKaraGenerator.Scripting.V2.Float2Slot slot, System.Double x, System.Double y)
+  method System.Void Set(MakoKaraGenerator.Scripting.V2.Float3Slot slot, System.Double x, System.Double y, System.Double z)
+  method System.Void Set(MakoKaraGenerator.Scripting.V2.Float4Slot slot, System.Double x, System.Double y, System.Double z, System.Double w)
+  method System.Void Set(MakoKaraGenerator.Scripting.V2.FloatSlot slot, System.Double value)
+  method System.Void Set(MakoKaraGenerator.Scripting.V2.TextureSlot slot, MakoKaraGenerator.Scripting.ImageHandle image)
+type enum MakoKaraGenerator.Scripting.V2.MaterialPart : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  value Fill = 0
+  value Stroke = 1
+  value Stroke2 = 2
+  value Stroke3 = 3
+  value Stroke4 = 4
 type sealed class MakoKaraGenerator.Scripting.V2.MaterialResource : MakoKaraGenerator.Scripting.V2.ShaderResource
   property MakoKaraGenerator.Scripting.MaterialHandle Handle { get; }
   property MakoKaraGenerator.Scripting.MaterialValue Value { get; }
@@ -3117,6 +3138,8 @@ type enum MakoKaraGenerator.Scripting.V2.TextLinePhase : System.IComparable, Sys
 type sealed class MakoKaraGenerator.Scripting.V2.TextOutput
   method MakoKaraGenerator.Scripting.V2.GraphBindingHandle AppendGraph(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.GraphBindingValue graph, System.Double weight = 1)
   method MakoKaraGenerator.Scripting.V2.GraphBindingHandle AppendGraph(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.GraphHandle graph, System.Double weight = 1)
+  method MakoKaraGenerator.Scripting.V2.MaterialLayerHandle AddMaterialLayer(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.V2.MaterialPart part, MakoKaraGenerator.Scripting.MaterialValue material, MakoKaraGenerator.Scripting.V2.BlendMode blendMode = 0, System.Double opacity = 1)
+  method MakoKaraGenerator.Scripting.V2.MaterialLayerHandle AddMaterialLayer(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.V2.MaterialPart part, MakoKaraGenerator.Scripting.V2.MaterialResource material, MakoKaraGenerator.Scripting.V2.BlendMode blendMode = 0, System.Double opacity = 1)
   method MakoKaraGenerator.Scripting.V2.ShaderBindingHandle AppendGraph(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.GraphResource graph, System.Double weight = 1)
   method MakoKaraGenerator.Scripting.V2.ShaderBindingHandle BindMaterial(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.MaterialSlot slot, MakoKaraGenerator.Scripting.V2.MaterialResource material)
   method System.Void AddGlow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.GlowValue glow, System.Double weight = 1)
@@ -3132,6 +3155,9 @@ type sealed class MakoKaraGenerator.Scripting.V2.TextOutput
   method System.Void SetGraphWeight(MakoKaraGenerator.Scripting.V2.GraphBindingHandle binding, System.Double weight)
   method System.Void SetGraphWeight(MakoKaraGenerator.Scripting.V2.ShaderBindingHandle binding, System.Double weight)
   method System.Void SetGraphWeight(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.GraphHandle graph, System.Double weight)
+  method System.Void SetLayerBlendMode(MakoKaraGenerator.Scripting.V2.MaterialLayerHandle layer, MakoKaraGenerator.Scripting.V2.BlendMode blendMode)
+  method System.Void SetLayerOpacity(MakoKaraGenerator.Scripting.V2.MaterialLayerHandle layer, System.Double opacity)
+  method System.Void SetLayerUniform(MakoKaraGenerator.Scripting.V2.MaterialLayerHandle layer, System.String nodeId, System.String name, MakoKaraGenerator.Scripting.UniformValue value)
   method System.Void SetMaterialUniform(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.MaterialSlot slot, MakoKaraGenerator.Scripting.MaterialHandle material, System.String nodeId, System.String name, MakoKaraGenerator.Scripting.UniformValue value)
   method System.Void SetShadow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.ShadowValue? value)
   method System.Void SetStrokes(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, params MakoKaraGenerator.Scripting.StrokeValue[] strokes)
@@ -3329,6 +3355,23 @@ type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.GraphBinding : MakoKa
   method virtual System.Int32 GetHashCode()
   method virtual System.String ToString()
   property MakoKaraGenerator.Scripting.GraphBindingValue Value { get; }
+  property virtual System.Type EqualityContract { protected get; }
+type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.MaterialLayer : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.MaterialLayer>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite.MaterialLayer? other)
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite? other)
+  method protected virtual System.Boolean PrintMembers(System.Text.StringBuilder builder)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.TextWrite.MaterialLayer? left, MakoKaraGenerator.Scripting.V2.TextWrite.MaterialLayer? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.TextWrite.MaterialLayer? left, MakoKaraGenerator.Scripting.V2.TextWrite.MaterialLayer? right)
+  method virtual MakoKaraGenerator.Scripting.V2.TextWrite.MaterialLayer <Clone>$()
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.MaterialValue Material { get; }
+  property MakoKaraGenerator.Scripting.V2.BlendMode BlendMode { get; }
+  property MakoKaraGenerator.Scripting.V2.MaterialPart Part { get; }
+  property MakoKaraGenerator.Scripting.V2.TextState State { get; }
+  property System.Double Opacity { get; }
+  property System.Int32 Id { get; }
   property virtual System.Type EqualityContract { protected get; }
 type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.MaterialUniform : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.MaterialUniform>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
   method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite.MaterialUniform? other)

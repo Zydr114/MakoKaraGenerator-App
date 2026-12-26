@@ -8,6 +8,7 @@ public sealed partial class SkiaRenderPipeline
     private sealed record RenderObjectStep(PreparedImageEffectBinding[] Graphs, ObjectMaterialBinding[] Materials)
     {
         internal ScopedVisuals? Visuals { get; set; }
+        internal PreparedMaterialLayer[] Layers { get; init; } = [];
     }
 
     // One immutable scene order for ordinary drawing, target captures and both group schedulers.
@@ -24,13 +25,17 @@ public sealed partial class SkiaRenderPipeline
         var scene = CaptureIndices.GetValue(frame, static value => new(value));
         var graphs = prepared?.ImageEffects.ToArray() ?? [];
         var materials = prepared is null ? Array.Empty<ObjectMaterialBinding>()
-            : prepared.Materials.Select(ObjectMaterialBinding.From).Concat(prepared.BaseMaterials.Select(ObjectMaterialBinding.From)).ToArray();
+            : PackageMaterials(prepared).ToArray();
         var objects = new Dictionary<SceneDrawItem, RenderObjectStep>(ReferenceEqualityComparer.Instance);
         foreach (var item in scene.Items)
         {
             request.CancellationToken.ThrowIfCancellationRequested();
             objects.Add(item, new([.. graphs.Where(binding => Belongs(binding.Binding.Target, item))],
-                [.. materials.Where(binding => Belongs(binding.Target, item))]));
+                [.. materials.Where(binding => Belongs(binding.Target, item))])
+            {
+                Layers = prepared is null || prepared.MaterialLayers.IsEmpty ? [] :
+                    [.. prepared.MaterialLayers.Where(layer => layer.Write.Opacity > 0 && Belongs(layer.Target, item))],
+            });
         }
         PlanScopedVisuals(request, scene, objects);
         var groups = graphs.Where(binding => binding.Binding.Target is ImageEffectTarget.Group)

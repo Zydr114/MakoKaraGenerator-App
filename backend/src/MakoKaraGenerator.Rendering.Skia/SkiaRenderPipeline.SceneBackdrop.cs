@@ -117,7 +117,7 @@ public sealed partial class SkiaRenderPipeline
             catch (EffectFailureException) { throw; }
             catch (Exception error) { throw SceneOwnerFailure(owner, owner.Stage, request.TimeUs, SceneBackdropCode(error), error); }
         }
-        foreach (var binding in prepared.Materials.Select(ObjectMaterialBinding.From).Concat(prepared.BaseMaterials.Select(ObjectMaterialBinding.From)))
+        foreach (var binding in PackageMaterials(prepared))
         {
             if (binding.Owner is not PreparedMaterialOwner.Script script || !overlayOwners.Contains(script.InstanceId)) continue;
             var owner = new SceneEffectOwner(binding.Owner, "RenderMaterials", binding.TextTarget);

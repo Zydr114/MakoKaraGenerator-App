@@ -9,7 +9,8 @@ public sealed partial class SkiaRenderPipeline
     internal sealed record ObjectMaterialBinding(PreparedMaterialOwner Owner, ImageEffectTarget Target,
         SceneCaptureTarget CaptureTarget, PreparedMaterialSlot Slot, MaterialValue.PackageMaterial Material)
     {
-        internal TextTarget? TextTarget => CaptureTarget is SceneCaptureTarget.Base basic ? new TextTarget.Base(basic.Target) : null;
+        internal PreparedMaterialLayer? Layer { get; init; }
+        internal TextTarget? TextTarget => Layer?.Write.Target ?? (CaptureTarget is SceneCaptureTarget.Base basic ? new TextTarget.Base(basic.Target) : null);
         internal static ObjectMaterialBinding From(PreparedMaterialBinding binding)
             => new(binding.Owner, binding.Target, SkiaRenderPipeline.CaptureTarget(binding.Target), binding.Slot, binding.Material);
         internal static ObjectMaterialBinding From(PreparedBaseMaterialBinding binding)

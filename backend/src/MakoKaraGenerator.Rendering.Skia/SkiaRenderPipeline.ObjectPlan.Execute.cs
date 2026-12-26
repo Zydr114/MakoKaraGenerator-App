@@ -31,10 +31,12 @@ public sealed partial class SkiaRenderPipeline
         request.CancellationToken.ThrowIfCancellationRequested();
         var (bindings, materials) = run.Plan.Objects[item];
         var middle = run.Plan.Objects[item].Visuals?.Middle;
-        if (bindings.Length == 0 && materials.Length == 0 && export is null && middle is not { Count: > 0 }) { DrawOriginalObject(run, main, item); return; }
+        var layers = run.Plan.Objects[item].Layers;
+        if (bindings.Length == 0 && materials.Length == 0 && layers.Length == 0 && export is null && middle is not { Count: > 0 }) { DrawOriginalObject(run, main, item); return; }
         run.Consumed.UnionWith(bindings); run.MaterialConsumed.UnionWith(materials);
         ObjectOwnerCell owner = new(bindings.Length > 0 ? new(bindings[0]) : materials.Length > 0
-            ? new(materials[0].Owner, "RenderMaterials", materials[0].TextTarget) : export?.CompositionOwner ?? VisualOwner(request, middle![0]));
+            ? new(materials[0].Owner, "RenderMaterials", materials[0].TextTarget) : layers.Length > 0
+            ? new(layers[0].Owner, "RenderMaterials", layers[0].Write.Target) : export?.CompositionOwner ?? VisualOwner(request, middle![0]));
         try
         {
             var plan = BuildObjectPlan(run, item, bindings, materials, export, owner);
@@ -150,6 +152,8 @@ public sealed partial class SkiaRenderPipeline
                     case ObjectPartKind.KnownEmpty: AddEmpty(step, band, ref memberBounds); break;
                     default: AddOriginal(step, band, ref memberBounds); break;
                 }
+                if (step.Kind != ObjectPartKind.KnownEmpty && !step.Layers.IsEmpty)
+                    ApplyMaterialLayers(run, plan, state, step, owner, below, band);
                 if (step.Sung == false) continue;
                 if (step.Sung == true && sides?.Seen == true) MergeWipeSides(request, plan, state, step);
                 sides = null;

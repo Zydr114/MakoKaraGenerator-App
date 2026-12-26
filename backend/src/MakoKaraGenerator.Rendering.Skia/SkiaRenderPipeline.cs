@@ -232,6 +232,10 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
                 MaterialTargetError(new PreparedFrameException("MaterialResourcesRequired", "Base 材质须有固定程序集合。"),
                     new Scripting.V2.TextTarget.Base(binding.Target), "MaterialResourcesRequired"));
         }
+        if (_imageEffects is null && request.PreparedFrame?.MaterialLayers.FirstOrDefault(
+                layer => layer.Write.Opacity > 0 && layer.Write.Material is Scripting.MaterialValue.PackageMaterial) is { } layer)
+            throw layer.Owner.Failure("RenderMaterials", request.TimeUs, "MaterialResourcesRequired",
+                new PreparedFrameException("MaterialResourcesRequired", "临时包材质层须有固定程序集合。"));
         composition = request.Project.Composition;
         target = request.ResolveTarget();
 

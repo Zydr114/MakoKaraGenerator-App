@@ -165,6 +165,7 @@ internal sealed partial class FrameEffectHost : IDisposable
         List<PreparedImageEffectBinding> imageEffects = [];
         var transientGlows = ImmutableArray.CreateBuilder<PreparedTransientGlow>();
         var transientShadows = ImmutableArray.CreateBuilder<PreparedTransientShadow>();
+        Dictionary<(EffectInstanceId, int), PreparedMaterialLayer> materialLayers = [];
         var sourceBindings = _sourceMaterials?.Bindings(scene) ?? [];
         Dictionary<(ImageEffectTarget, PreparedMaterialSlot), PreparedMaterialBinding> materials = sourceBindings.ToDictionary(binding => (binding.Target, binding.Slot));
         foreach (var binding in sourceBindings)
@@ -214,6 +215,11 @@ internal sealed partial class FrameEffectHost : IDisposable
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     conflicts?.Observe(definition, write);
+                    if (write is V2.TextWrite.MaterialLayer layer)
+                    {
+                        graphBudget.ChargeMaterial(layer.Material, cancellationToken);
+                        materialLayers[(definition.Id, layer.Id)] = PrepareMaterialLayer(definition, layer);
+                    }
                     if (write is V2.TextWrite.Opacity { Target: V2.TextTarget.Line or V2.TextTarget.Cluster } opacity)
                     {
                         textOpacities.Add((opacity.Target, opacity.Factor));
@@ -319,6 +325,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                 groupOpacityOwners[pair.Key].Definition.RuntimeHash, new(pair.Key, pair.Value))
                 { PackageIdentity = groupOpacityOwners[pair.Key].Definition.PackageIdentity })])
             .WithTransientStyles(transientGlows.ToImmutable(), transientShadows.ToImmutable())
+            .WithMaterialLayers([.. materialLayers.Values])
             .WithImageEffects([.. imageEffects]);
         try
         {

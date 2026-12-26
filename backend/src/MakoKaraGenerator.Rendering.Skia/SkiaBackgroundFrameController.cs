@@ -108,7 +108,7 @@ internal sealed class SkiaBackgroundFrameController(IBackgroundFrameSourceResolv
         if (scope.Resolved) return scope.Frame;
         var frame = ResolveBackgroundFrameCore(request);
         if (frame is { Bitmap.IsImmutable: false } && request.PreparedFrame is { } prepared
-            && (!prepared.Materials.IsEmpty || !prepared.BaseMaterials.IsEmpty
+            && (!prepared.Materials.IsEmpty || !prepared.BaseMaterials.IsEmpty || !prepared.MaterialLayers.IsEmpty
                 || !prepared.ImageEffects.IsEmpty || !prepared.GroupOpacities.IsEmpty))
         {
             using var copying = PerformanceTelemetry.Measure(PerformancePhase.BackgroundCopy);

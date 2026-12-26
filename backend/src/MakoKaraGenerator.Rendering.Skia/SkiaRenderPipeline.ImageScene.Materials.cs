@@ -8,7 +8,8 @@ namespace MakoKaraGenerator.Rendering.Skia;
 public sealed partial class SkiaRenderPipeline
 {
     private ImageGraphResult ExecuteObjectMaterial(RenderRequest request, ObjectMaterialBinding binding, SceneMaterialProgram program,
-        SceneColorPart part, bool? sung, ImageObjectState state, SkiaGraphSurface? below, WipeBandProbe? wipeBand = null)
+        SceneColorPart part, bool? sung, ImageObjectState state, SkiaGraphSurface? below, WipeBandProbe? wipeBand = null,
+        SceneMaterialRegionCapture? layerCapture = null)
     {
         var output = request.ResolveTarget(); var composition = request.Project.Composition;
         var regionKind = PreparedMaterialSlots.IsStroke(binding.Slot) ? SceneCaptureRegion.Stroke : SceneCaptureRegion.Fill;
@@ -19,18 +20,11 @@ public sealed partial class SkiaRenderPipeline
         context = BindObjectCoordinates(request, context, program.Graph.Plan, binding.CaptureTarget,
             (binding.Owner as PreparedMaterialOwner.Script)?.InstanceId, CapturePaint.IsRuby(part));
         var definition = program.Package.GetMaterialDefinition(binding.Material.Handle);
-        var target = binding.CaptureTarget switch
-        {
-            SceneCaptureTarget.Base basic => basic.Target,
-            SceneCaptureTarget.Token token => new BaseTokenTarget(token.Target.TokenId, token.Target.BindingId),
-            _ => null,
-        };
-        var prepared = request.PreparedFrame!;
-        bool weightClusters = target is not null && prepared.GetOpacityPartitions(target.BindingId)?[target.TokenId]
-            .Any(item => (item.RubyId is not null) == CapturePaint.IsRuby(part)) == true;
-        using var captured = CaptureSceneMaterialRegion(request, binding.CaptureTarget, part, definition.Fallback, sung,
+        var (opacity, weightClusters) = MaterialWeights(request, binding.CaptureTarget, part);
+        using var own = layerCapture is not null ? null : CaptureSceneMaterialRegion(request, binding.CaptureTarget, part, definition.Fallback, sung,
             state.Bounds, state.Budget, state.Resources, wipeBand,
             regionKind == SceneCaptureRegion.Stroke ? PreparedMaterialSlots.StrokeIndex(binding.Slot) : 0, weightClusters);
+        var captured = layerCapture ?? own!;
         Dictionary<string, SkiaGraphInput> inputs = new(StringComparer.Ordinal);
         List<SkiaGraphSurface> owned = [];
         Dictionary<GraphInputSource, SkiaGraphSurface> backgrounds = [];
@@ -61,23 +55,8 @@ public sealed partial class SkiaRenderPipeline
                     }
                     else if (source == GraphInputSource.ResourceImage && images.TryGetValue(input.Id, out var image)) inputs.Add(input.Id, image);
                 }
-            // 标记样式alpha已在共同opacity；元素自身alpha单独烘入颜色／擦除，各一次。
-            double opacity = binding.CaptureTarget switch
-            {
-                SceneCaptureTarget.Base basic => request.PreparedFrame!.GetBaseAppearance(basic.Target).Opacity,
-                SceneCaptureTarget.Token token => request.PreparedFrame!.GetTokenDrawingStyle(token.Target).Opacity,
-                _ => 1,
-            };
-            if (target is not null)
-            {
-                var line = prepared.HierarchyScene.Lines.Single(item => item.BindingId == target.BindingId.Value);
-                opacity *= prepared.GetLineOpacity(new(new(line.Frame.Line!.Id), target.BindingId));
-                if (LeadInSyntheticTokenId.TryParse(target.TokenId.Value, out var cue, out int index)
-                    && line.LeadIn is { } lead && lead.CueId == cue && index < lead.Units.Length)
-                    opacity *= lead.GroupBlinkOpacity * lead.Units[index].UnitOpacity;
-            }
             return program.Package.ExecuteMaterialShared(binding.Material.Handle, regionKind, context, captured.Region, captured.TargetColor,
-                inputs, opacity, state.Resources, state.AuthorGraphs, captured.WeightedRegion, request.CancellationToken);
+                inputs, opacity * (binding.Layer?.Write.Opacity ?? 1), state.Resources, state.AuthorGraphs, captured.WeightedRegion, request.CancellationToken);
         }
         finally
         {
@@ -95,6 +74,36 @@ public sealed partial class SkiaRenderPipeline
             }
             return surface;
         }
+    }
+
+    private static (double Opacity, bool WeightClusters) MaterialWeights(RenderRequest request,
+        SceneCaptureTarget capture, SceneColorPart part)
+    {
+        var target = capture switch
+        {
+            SceneCaptureTarget.Base basic => basic.Target,
+            SceneCaptureTarget.Token token => new BaseTokenTarget(token.Target.TokenId, token.Target.BindingId),
+            _ => null,
+        };
+        var prepared = request.PreparedFrame!;
+        bool weightClusters = target is not null && prepared.GetOpacityPartitions(target.BindingId)?[target.TokenId]
+            .Any(item => (item.RubyId is not null) == CapturePaint.IsRuby(part)) == true;
+        // 标记样式alpha已在共同opacity；元素自身alpha单独烘入颜色／擦除，各一次。
+        double opacity = capture switch
+        {
+            SceneCaptureTarget.Base basic => request.PreparedFrame!.GetBaseAppearance(basic.Target).Opacity,
+            SceneCaptureTarget.Token token => request.PreparedFrame!.GetTokenDrawingStyle(token.Target).Opacity,
+            _ => 1,
+        };
+        if (target is not null)
+        {
+            var line = prepared.HierarchyScene.Lines.Single(item => item.BindingId == target.BindingId.Value);
+            opacity *= prepared.GetLineOpacity(new(new(line.Frame.Line!.Id), target.BindingId));
+            if (LeadInSyntheticTokenId.TryParse(target.TokenId.Value, out var cue, out int index)
+                && line.LeadIn is { } lead && lead.CueId == cue && index < lead.Units.Length)
+                opacity *= lead.GroupBlinkOpacity * lead.Units[index].UnitOpacity;
+        }
+        return (opacity, weightClusters);
     }
 
     /// <summary>同一行／标记的多次材质执行（未唱／已唱、正文／注音）共用背景捕获，而非每次重画整框背景。</summary>
@@ -146,7 +155,7 @@ public sealed partial class SkiaRenderPipeline
     }
     private static void RejectRawMaterialColor(RenderRequest request, SceneCaptureTarget target, ImmutableArray<SceneDrawItem> selected = default)
     {
-        if (request.PreparedFrame is not { } prepared || prepared.Materials.IsEmpty && prepared.BaseMaterials.IsEmpty) return;
+        if (request.PreparedFrame is not { } prepared || prepared.Materials.IsEmpty && prepared.BaseMaterials.IsEmpty && prepared.MaterialLayers.IsEmpty) return;
         if (selected.IsDefault) selected = SelectCaptureItems(prepared.HierarchyScene, target, new(true, true, true, true, SceneCaptureRegion.FillAndStroke));
         bool baseMaterial = prepared.BaseMaterials.Any(binding => target switch
         {
@@ -161,7 +170,13 @@ public sealed partial class SkiaRenderPipeline
             SceneCaptureTarget.Token token => binding.Target == new ImageEffectTarget.Token(token.Target),
             _ => selected.Any(item => Belongs(binding.Target, item)),
         });
-        if (baseMaterial || familyMaterial)
+        bool layered = prepared.MaterialLayers.Any(layer => layer.Write.Opacity > 0 && (target switch
+        {
+            SceneCaptureTarget.Base basic => layer.Target == new ImageEffectTarget.Token(new(basic.Target.TokenId, basic.Target.BindingId)),
+            SceneCaptureTarget.Token token => layer.Target == new ImageEffectTarget.Token(token.Target),
+            _ => selected.Any(item => Belongs(layer.Target, item)),
+        }));
+        if (baseMaterial || familyMaterial || layered)
             throw new PreparedFrameException("MaterialProcessedCaptureRequired", "最终材质颜色须从主画布处理后的部件读取，原始捕获不能返回白色几何种子。");
     }
 }

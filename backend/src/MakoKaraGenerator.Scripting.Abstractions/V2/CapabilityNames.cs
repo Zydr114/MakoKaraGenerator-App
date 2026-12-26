@@ -83,6 +83,11 @@ public static class CapabilityNames
     /// <summary>媒体特征查询。</summary>
     public const string MediaFeatures = "media.features";
 
+    /// <summary>SDK 2.3 的 geometry.outline 能力。</summary>
+    public const string GeometryOutline = "geometry.outline";
+    /// <summary>SDK 2.3 的 sweep.ink 能力。</summary>
+    public const string SweepInk = "sweep.ink";
+
     /// <summary>全部能力名，按上面的声明顺序。</summary>
     public static ImmutableArray<string> All { get; } =
     [
@@ -91,5 +96,6 @@ public static class CapabilityNames
         TokenWarp, ClusterWarp, MarkWarp, ImageGraph, ImageGraphWeight, ImageGraphGroup, MaterialUniform,
         ParticlesContinuous, ParticlesBurst, VisualsDots, VisualsSegments, VisualsTrails, VisualsSprites, VisualsPaths,
         SvgVector, SvgAtlas, MediaFeatures,
+        GeometryOutline, SweepInk,
     ];
 }

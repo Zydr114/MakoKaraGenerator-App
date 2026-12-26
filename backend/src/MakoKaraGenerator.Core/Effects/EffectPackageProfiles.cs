@@ -7,28 +7,35 @@ namespace MakoKaraGenerator.Core.Effects;
 /// <summary>开发期显式并存的包合同；不会从产品版本猜测 SDK 或授予未实现能力。</summary>
 public static class EffectPackageProfiles
 {
-    /// <summary>纯求值 SDK v2 包合同；包 profile 与内部 shader 程序 profile 分别校验。</summary>
+    /// <summary>SDK 2.0 的包身份，补丁号在当前次版本内兼容。</summary>
     public static EffectPackageProfile V2Minor0 { get; } = new(3, "2.0.0", "skia-ganesh-3.119.4-v2");
-    /// <summary>保留已冻结的 SDK 2.1 合同。</summary>
+    /// <summary>SDK 2.1 的包身份，补丁号在当前次版本内兼容。</summary>
     public static EffectPackageProfile V2Minor1 { get; } = new(3, "2.1.0", "skia-ganesh-3.119.4-v2");
-    /// <summary>当前 SDK v2 合同；公开 API 变化先升次版本，不改包格式或 shader ABI。</summary>
-    public static EffectPackageProfile V2 { get; } = new(3, "2.2.0", "skia-ganesh-3.119.4-v2");
-    /// <summary>宿主与 Worker 显式握手的 SDK v2 次版本支持表；补丁版本在各次版本内兼容。</summary>
-    public static ImmutableArray<EffectPackageProfile> SupportedV2Profiles { get; } = [V2Minor0, V2Minor1, V2];
-    // 只由源码集成开通；不能由清单、环境变量或作者代码绕过未接通执行器。
+    /// <summary>SDK 2.2 的包身份，补丁号在当前次版本内兼容。</summary>
+    public static EffectPackageProfile V2Minor2 { get; } = new(3, "2.2.0", "skia-ganesh-3.119.4-v2");
+    /// <summary>SDK 2.3 的包身份，补丁号在当前次版本内兼容。</summary>
+    public static EffectPackageProfile V2 { get; } = new(3, "2.3.0", "skia-ganesh-3.119.4-v2");
+    /// <summary>与 Worker 握手的次版本支持表，按 minor 排序。</summary>
+    public static ImmutableArray<EffectPackageProfile> SupportedV2Profiles { get; } = [V2Minor0, V2Minor1, V2Minor2, V2];
     internal const bool EnableV2ParticlesAndVisuals = true;
     private static readonly ImmutableHashSet<string> V20Capabilities = BuildV2Capabilities();
     private static readonly ImmutableHashSet<string> V21Capabilities = V20Capabilities.Union([
         "image.graph.weight", "style.glow.transient", "style.shadow.transient"]);
-    /// <summary>当前已接通的 v2 必须能力；后续能力在实际接通前明确拒绝。</summary>
-    public static IReadOnlySet<string> SupportedV2Capabilities { get; } = V21Capabilities.Union(["cluster.opacity", "line.opacity", "timeline.events.v2"]);
+    private static readonly ImmutableHashSet<string> V22Capabilities = V21Capabilities.Union([
+        "cluster.opacity", "line.opacity", "timeline.events.v2"]);
+    private static readonly ImmutableHashSet<string> V23Capabilities = V22Capabilities.Union([
+        "geometry.outline", "sweep.ink"]);
+    private static readonly ImmutableArray<ImmutableHashSet<string>> ByMinor =
+        [V20Capabilities, V21Capabilities, V22Capabilities, V23Capabilities];
+    /// <summary>当前宿主已接通的能力全集。</summary>
+    public static IReadOnlySet<string> SupportedV2Capabilities => ByMinor[^1];
 
     /// <summary>指定 SDK 次版本实际可用的能力集合，供包准入与 Worker 握手共同使用。</summary>
     public static IReadOnlySet<string> CapabilitiesFor(EffectPackageProfile profile)
     {
         RequireSupported(profile);
-        if (IsSameMinor(profile.SdkVersion, V2Minor0.SdkVersion)) return V20Capabilities;
-        return IsSameMinor(profile.SdkVersion, V2Minor1.SdkVersion) ? V21Capabilities : SupportedV2Capabilities;
+        TryVersion(profile.SdkVersion, out _, out int minor);
+        return ByMinor[minor];
     }
 
     private static ImmutableHashSet<string> BuildV2Capabilities()

@@ -1,4 +1,4 @@
-# SDK 2.2 author surface
+# SDK 2.3 author surface
 type struct MakoKaraGenerator.Scripting.Affine2 : System.IEquatable<MakoKaraGenerator.Scripting.Affine2>
   ctor (System.Double a, System.Double b, System.Double c, System.Double d, System.Double tx, System.Double ty)
   method MakoKaraGenerator.Scripting.Affine2 Compose(MakoKaraGenerator.Scripting.Affine2 child)
@@ -2234,6 +2234,7 @@ type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String ClusterAffine = cluster.affine
   field const System.String ClusterOpacity = cluster.opacity
   field const System.String ClusterWarp = cluster.warp
+  field const System.String GeometryOutline = geometry.outline
   field const System.String GroupAffine = group.affine
   field const System.String GroupOpacity = group.opacity
   field const System.String ImageGraph = image.graph
@@ -2257,6 +2258,7 @@ type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String StyleWipe = style.wipe
   field const System.String SvgAtlas = resources.svg.atlas
   field const System.String SvgVector = resources.svg.vector
+  field const System.String SweepInk = sweep.ink
   field const System.String TimelineEventsV2 = timeline.events.v2
   field const System.String TimelineIndex = timeline.index
   field const System.String TokenAffine = token.affine

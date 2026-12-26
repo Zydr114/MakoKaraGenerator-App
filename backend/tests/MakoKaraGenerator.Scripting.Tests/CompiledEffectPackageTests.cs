@@ -27,11 +27,13 @@ public sealed class CompiledEffectPackageTests
     }
     [Theory]
     [InlineData("binding", "PackageBindingNotAllowed")] [InlineData("writer", "PackageWriterPending")]
+    [InlineData("line", "PackageCapabilityMissing")] [InlineData("cluster", "PackageCapabilityMissing")]
     [InlineData("requirement", "PackageCapabilityUnsupported")] [InlineData("dependency", "PackageOutputPlanPending")]
     public async Task 清单不扩大绑定范围也不伪造未实施writer及输出执行计划(string change, string code)
     {
         var files = V2PackageTestHelper.Files(); var manifest = V2PackageTestHelper.Manifest(files); var output = manifest["exports"]![0]!["outputs"]![0]!;
-        if (change == "writer") { output["target"] = "line"; output["kind"] = "StyleModulation"; }
+        if (change == "writer") output["kind"] = "GeometryMapping";
+        if (change is "line" or "cluster") { output["target"] = change; output["kind"] = "StyleModulation"; }
         if (change == "requirement")
         {
             output["requires"] = new JsonArray("DistanceField");

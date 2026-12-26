@@ -221,12 +221,14 @@ internal sealed class SkiaTextWarpRenderer
             && geometry.Clusters.Where(static cluster => cluster.Target.RubyId is null)
                 .All(static cluster => cluster.Geometry.Mapping is { } mapping && WithoutWorld(mapping).IsIdentity);
 
-    internal static IEnumerable<ImmutableArray<TextClusterGeometrySample>> MappingRuns(IEnumerable<TextClusterGeometrySample> clusters)
+    internal static IEnumerable<ImmutableArray<TextClusterGeometrySample>> MappingRuns(IEnumerable<TextClusterGeometrySample> clusters,
+        IReadOnlyDictionary<int, double>? opacities = null)
     {
         var run = ImmutableArray.CreateBuilder<TextClusterGeometrySample>();
         foreach (var cluster in clusters.OrderBy(static item => item.Target.UnitIndex))
         {
-            if (run.Count > 0 && run[0].Geometry.Mapping != cluster.Geometry.Mapping)
+            if (run.Count > 0 && (run[0].Geometry.Mapping != cluster.Geometry.Mapping
+                || opacities?.GetValueOrDefault(run[0].Target.UnitIndex, 1) != opacities?.GetValueOrDefault(cluster.Target.UnitIndex, 1)))
             {
                 yield return run.ToImmutable();
                 run.Clear();

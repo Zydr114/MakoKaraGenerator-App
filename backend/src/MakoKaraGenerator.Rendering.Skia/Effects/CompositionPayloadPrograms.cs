@@ -11,6 +11,7 @@ internal sealed class CompositionPayloadPrograms : IDisposable
     internal CompiledRuntimeShader Color { get; }
     internal CompiledRuntimeShader Erasure { get; }
     internal CompiledRuntimeShader CoverageProduct { get; }
+    internal CompiledRuntimeShader CoverageRatio { get; }
     internal CompiledRuntimeShader OpacityColor { get; }
     internal CompiledRuntimeShader OpacityErasure { get; }
     /// <summary>扫字两侧前景按遮罩插值；m 取已唱覆盖 ÷ 字形覆盖（P3 设计 §10.2 第 2 条）。</summary>
@@ -19,7 +20,7 @@ internal sealed class CompositionPayloadPrograms : IDisposable
     internal CompiledRuntimeShader WipeErasure { get; }
     internal CompositionPayloadPrograms(CancellationToken cancellationToken)
     {
-        CompiledRuntimeShader? extract = null, color = null, erasure = null, coverageProduct = null, opacityColor = null, opacityErasure = null,
+        CompiledRuntimeShader? extract = null, color = null, erasure = null, coverageProduct = null, coverageRatio = null, opacityColor = null, opacityErasure = null,
             wipeColor = null, wipeErasure = null, weightedColor = null, weightedCoverage = null;
         try
         {
@@ -46,6 +47,10 @@ internal sealed class CompositionPayloadPrograms : IDisposable
             coverageProduct = CompiledRuntimeShader.Compile(new("host/coverage-product.sksl",
                 "uniform shader first; uniform shader region; half4 main(float2 p) { return half4(0,0,0,first.eval(p).a*region.eval(p).a); }",
                 ShaderProgramDefinition.RasterProfile, [], [new("first", ShaderSurfaceKind.Coverage), new("region", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
+            coverageRatio = CompiledRuntimeShader.Compile(new("host/coverage-ratio.sksl",
+                "uniform shader weighted; uniform shader region; half4 main(float2 p) { float a=region.eval(p).a; return half4(0,0,0,a>0 ? clamp(weighted.eval(p).a/a,0,1) : 0); }",
+                ShaderProgramDefinition.RasterProfile, [], [new("weighted", ShaderSurfaceKind.Coverage), new("region", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
+            CoverageRatio = coverageRatio;
             const string opacitySource = "uniform shader source; uniform shader suffix; uniform float opacity; half4 main(float2 p) { float t=1-suffix.eval(p).a; float denominator=(1-opacity)+opacity*t; float factor=denominator==0 ? 0 : opacity*t/denominator; return source.eval(p)*factor; }";
             opacityColor = CompiledRuntimeShader.Compile(new("host/payload-opacity-color.sksl", opacitySource,
                 ShaderProgramDefinition.RasterProfile, [new("opacity", ShaderUniformKind.Float)],
@@ -72,14 +77,14 @@ internal sealed class CompositionPayloadPrograms : IDisposable
         catch
         {
             weightedColor?.Dispose(); weightedCoverage?.Dispose();
-            extract?.Dispose(); color?.Dispose(); erasure?.Dispose(); coverageProduct?.Dispose(); opacityColor?.Dispose(); opacityErasure?.Dispose();
+            extract?.Dispose(); color?.Dispose(); erasure?.Dispose(); coverageProduct?.Dispose(); coverageRatio?.Dispose(); opacityColor?.Dispose(); opacityErasure?.Dispose();
             wipeColor?.Dispose(); wipeErasure?.Dispose(); throw;
         }
     }
     public void Dispose()
     {
         WeightedColor.Dispose(); WeightedCoverage.Dispose();
-        Extract.Dispose(); Color.Dispose(); Erasure.Dispose(); CoverageProduct.Dispose(); OpacityColor.Dispose(); OpacityErasure.Dispose();
+        Extract.Dispose(); Color.Dispose(); Erasure.Dispose(); CoverageProduct.Dispose(); CoverageRatio.Dispose(); OpacityColor.Dispose(); OpacityErasure.Dispose();
         WipeColor.Dispose(); WipeErasure.Dispose();
     }
 }

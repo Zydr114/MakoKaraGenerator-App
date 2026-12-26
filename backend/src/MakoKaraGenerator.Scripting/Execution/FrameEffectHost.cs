@@ -147,6 +147,7 @@ internal sealed partial class FrameEffectHost : IDisposable
         Dictionary<LineTarget, Affine2> lineTransforms = [];
         Dictionary<GroupTarget, Affine2> groupTransforms = [];
         Dictionary<GroupTarget, double> groupOpacities = [];
+        var textOpacities = ImmutableArray.CreateBuilder<(V2.TextTarget Target, double Factor)>();
         Dictionary<GroupTarget, ActiveEffect> groupOpacityOwners = [];
         var allLines = FrameProjection.Lines(scene, _project.Scene);
         var allMarks = FrameProjection.Marks(scene, _project.Scene);
@@ -213,6 +214,11 @@ internal sealed partial class FrameEffectHost : IDisposable
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     conflicts?.Observe(definition, write);
+                    if (write is V2.TextWrite.Opacity { Target: V2.TextTarget.Line or V2.TextTarget.Cluster } opacity)
+                    {
+                        textOpacities.Add((opacity.Target, opacity.Factor));
+                        partitionOwners[opacity.Target] = active;
+                    }
                     if (write is V2.TextWrite.Fill or V2.TextWrite.Strokes or V2.TextWrite.MaterialUniform)
                         materialScopes.Observe(active, write, graphBudget, conflicts, cancellationToken);
                 }
@@ -320,6 +326,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                 [.. baseStyles.Select(static pair => new V2.BaseTokenStyle(pair.Key, pair.Value))],
                 [.. clusterTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new V2.TextClusterTransform(pair.Key, pair.Value))],
                 ComposeBaseMaterials(prepared, baseStyles, baseMaterialOwners, timeUs, diagnostics, cancellationToken))
+                .WithTextOpacities(textOpacities.ToImmutable())
                 .WithTextWarps([.. textWarps.Values]);
         }
         catch (PreparedFrameException error) when (error.TextTarget is { } warpTarget && textWarps.ContainsKey(warpTarget))

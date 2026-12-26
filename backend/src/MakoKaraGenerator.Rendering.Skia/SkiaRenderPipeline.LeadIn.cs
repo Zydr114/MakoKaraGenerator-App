@@ -11,7 +11,7 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 public sealed partial class SkiaRenderPipeline
 {
-    private void DrawLeadIn(SKCanvas canvas, RenderRequest request, SceneLineSample scene, CapturePaint? capture,
+    private void DrawLeadIn(SKCanvas canvas, RenderRequest request, SceneLineSample scene, CapturePaint? capture, double lineOpacity,
         Dictionary<string, Fx.TokenFamilyTransform>? transforms = null,
         Dictionary<string, Fx.TokenFamilyStyle>? styles = null,
         Dictionary<string, Fx.TokenGeometrySample>? warps = null, ImageSurfaceBudgetFrame? resources = null)
@@ -49,7 +49,10 @@ public sealed partial class SkiaRenderPipeline
             Fx.BaseTokenTarget target = new(new(id), new(scene.BindingId!));
             var style = prepared?.BaseStyles.Any(s => s.Target == target) == true ? prepared.GetBaseDrawingStyle(target)
                 : styles?.GetValueOrDefault(id) is { } output ? prepared!.GetTokenDrawingStyle(output.Target) : appearance;
-            double opacity = flatten ? 1 : Math.Clamp(unit.UnitOpacity * style.Opacity, 0, 1);
+            var changed = flatten && !capture!.WeightClusters ? null
+                : prepared?.GetOpacityPartitions(target.BindingId)?[target.TokenId].SingleOrDefault();
+            double factor = lineOpacity * (changed is null ? 1 : prepared!.GetClusterOpacity(changed));
+            double opacity = (flatten ? 1 : Math.Clamp(unit.UnitOpacity * style.Opacity, 0, 1)) * factor;
             if (opacity <= .0001) return;
             var rect = geometry.UnitRects[unit.Index];
             int depth = canvas.Save();

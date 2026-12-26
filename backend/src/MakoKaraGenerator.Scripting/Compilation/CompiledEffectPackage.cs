@@ -127,6 +127,12 @@ public sealed partial class CompiledEffectPackage
                 throw new EffectPackageException("PackageWriterPending", path, "SDK v2 此图目标的生产调度尚未接通。");
             if (output.Kind == "ImageGraph" && !controller.Capabilities.Contains(V2.CapabilityNames.ImageGraph, StringComparer.Ordinal))
                 throw new EffectPackageException("PackageCapabilityMissing", path, "图控制器必须声明 image.graph 能力。");
+            if (output.Kind == "StyleModulation" && output.Target is "line" or "cluster")
+            {
+                string required = output.Target == "line" ? V2.CapabilityNames.LineOpacity : V2.CapabilityNames.ClusterOpacity;
+                if (!controller.Capabilities.Contains(required, StringComparer.Ordinal))
+                    throw new EffectPackageException("PackageCapabilityMissing", path, "透明度输出必须声明能力：" + required);
+            }
             if (output.Kind == "ImageGraph" && output.Target == "group")
             {
                 GroupGraphEffectAdmission.Validate(Definition, output, binding, path);
@@ -140,7 +146,7 @@ public sealed partial class CompiledEffectPackage
             capabilities |= (output.Kind, output.Target) switch
             {
                 ("VisualTransform", "tokenFamily" or "line" or "group" or "textMark" or "baseToken" or "cluster") => EffectCapabilities.Transforms,
-                ("StyleModulation", "tokenFamily" or "textMark" or "group" or "baseToken") => EffectCapabilities.Style,
+                ("StyleModulation", "tokenFamily" or "textMark" or "group" or "baseToken" or "line" or "cluster") => EffectCapabilities.Style,
                 ("Overlay", "tokenFamily" or "line" or "textMark" or "canvas") => EffectCapabilities.Overlay,
                 ("ImageGraph", "tokenFamily" or "line" or "group" or "textMark") => EffectCapabilities.ImageEffects,
                 _ => throw new EffectPackageException("PackageWriterPending", path, "当前生产运行时尚未提供此输出和目标组合。"),

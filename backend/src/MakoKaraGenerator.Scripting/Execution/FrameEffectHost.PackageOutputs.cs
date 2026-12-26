@@ -25,6 +25,8 @@ internal sealed partial class FrameEffectHost
         Require(!output.BaseStyles.IsEmpty, "StyleModulation", "baseToken");
         Require(!output.MarkStyles.IsEmpty, "StyleModulation", "textMark");
         Require(!output.GroupOpacities.IsEmpty, "StyleModulation", "group");
+        Require(output.TextWrites.Any(static write => write is V2.TextWrite.Opacity { Target: V2.TextTarget.Line }), "StyleModulation", "line");
+        Require(output.TextWrites.Any(static write => write is V2.TextWrite.Opacity { Target: V2.TextTarget.Cluster }), "StyleModulation", "cluster");
         foreach (var write in output.TransientGlows) RequireDecoration(write.Target);
         foreach (var write in output.TransientShadows) RequireDecoration(write.Target);
         void RequireDecoration(V2.TextTarget target) => Require(true, "StyleModulation", target switch

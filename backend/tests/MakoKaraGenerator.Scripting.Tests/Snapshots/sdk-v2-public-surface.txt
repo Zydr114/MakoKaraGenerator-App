@@ -2232,6 +2232,7 @@ type sealed class MakoKaraGenerator.Scripting.V2.CanvasMediaFeatureValues
   property System.Double PremulYVariance { get; }
 type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String ClusterAffine = cluster.affine
+  field const System.String ClusterOpacity = cluster.opacity
   field const System.String ClusterWarp = cluster.warp
   field const System.String GroupAffine = group.affine
   field const System.String GroupOpacity = group.opacity
@@ -2240,6 +2241,7 @@ type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String ImageGraphWeight = image.graph.weight
   field const System.String LineAffine = line.affine
   field const System.String LineExit = line.exit
+  field const System.String LineOpacity = line.opacity
   field const System.String MarkAffine = mark.affine
   field const System.String MarkWarp = mark.warp
   field const System.String MaterialUniform = material.uniform

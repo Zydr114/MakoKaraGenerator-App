@@ -17,9 +17,18 @@ public sealed partial class SkiaRenderPipeline
             output.ScaleXOf(composition), output.ScaleYOf(composition), binding.Material.Parameters, request.TransparentBackground)
             { Uniforms = binding.Material.Uniforms };
         var definition = program.Package.GetMaterialDefinition(binding.Material.Handle);
+        var target = binding.CaptureTarget switch
+        {
+            SceneCaptureTarget.Base basic => basic.Target,
+            SceneCaptureTarget.Token token => new BaseTokenTarget(token.Target.TokenId, token.Target.BindingId),
+            _ => null,
+        };
+        var prepared = request.PreparedFrame!;
+        bool weightClusters = target is not null && prepared.GetOpacityPartitions(target.BindingId)?[target.TokenId]
+            .Any(item => (item.RubyId is not null) == CapturePaint.IsRuby(part)) == true;
         using var captured = CaptureSceneMaterialRegion(request, binding.CaptureTarget, part, definition.Fallback, sung,
             state.Bounds, state.Budget, state.Resources, wipeBand,
-            regionKind == SceneCaptureRegion.Stroke ? PreparedMaterialSlots.StrokeIndex(binding.Slot) : 0);
+            regionKind == SceneCaptureRegion.Stroke ? PreparedMaterialSlots.StrokeIndex(binding.Slot) : 0, weightClusters);
         Dictionary<string, SkiaGraphInput> inputs = new(StringComparer.Ordinal);
         List<SkiaGraphSurface> owned = [];
         Dictionary<GraphInputSource, SkiaGraphSurface> backgrounds = [];
@@ -57,18 +66,16 @@ public sealed partial class SkiaRenderPipeline
                 SceneCaptureTarget.Token token => request.PreparedFrame!.GetTokenDrawingStyle(token.Target).Opacity,
                 _ => 1,
             };
-            var synthetic = binding.CaptureTarget switch
+            if (target is not null)
             {
-                SceneCaptureTarget.Base basic => basic.Target,
-                SceneCaptureTarget.Token token => new BaseTokenTarget(token.Target.TokenId, token.Target.BindingId),
-                _ => null,
-            };
-            if (synthetic is not null && LeadInSyntheticTokenId.TryParse(synthetic.TokenId.Value, out var cue, out int index)
-                && request.PreparedFrame!.HierarchyScene.Lines.FirstOrDefault(line => line.BindingId == synthetic.BindingId.Value)?.LeadIn is { } lead
-                && lead.CueId == cue && index < lead.Units.Length)
-                opacity *= lead.GroupBlinkOpacity * lead.Units[index].UnitOpacity;
+                var line = prepared.HierarchyScene.Lines.Single(item => item.BindingId == target.BindingId.Value);
+                opacity *= prepared.GetLineOpacity(new(new(line.Frame.Line!.Id), target.BindingId));
+                if (LeadInSyntheticTokenId.TryParse(target.TokenId.Value, out var cue, out int index)
+                    && line.LeadIn is { } lead && lead.CueId == cue && index < lead.Units.Length)
+                    opacity *= lead.GroupBlinkOpacity * lead.Units[index].UnitOpacity;
+            }
             return program.Package.ExecuteMaterialShared(binding.Material.Handle, regionKind, context, captured.Region, captured.TargetColor,
-                inputs, opacity, state.Resources, state.AuthorGraphs, request.CancellationToken);
+                inputs, opacity, state.Resources, state.AuthorGraphs, captured.WeightedRegion, request.CancellationToken);
         }
         finally
         {

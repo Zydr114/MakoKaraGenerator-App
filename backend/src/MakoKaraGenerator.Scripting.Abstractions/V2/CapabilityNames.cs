@@ -22,6 +22,10 @@ public static class CapabilityNames
     public const string ClusterAffine = "cluster.affine";
     /// <summary>元素族与底字的透明度系数。</summary>
     public const string TokenOpacity = "token.opacity";
+    /// <summary>SDK 2.2 真实可独立字簇的透明度系数。</summary>
+    public const string ClusterOpacity = "cluster.opacity";
+    /// <summary>SDK 2.2 整行装载（含注音）的透明度系数。</summary>
+    public const string LineOpacity = "line.opacity";
     /// <summary>组的隔离透明度系数。</summary>
     public const string GroupOpacity = "group.opacity";
     /// <summary>按态写填充。</summary>
@@ -82,7 +86,7 @@ public static class CapabilityNames
     /// <summary>全部能力名，按上面的声明顺序。</summary>
     public static ImmutableArray<string> All { get; } =
     [
-        TokenAffine, LineAffine, GroupAffine, MarkAffine, ClusterAffine, TokenOpacity, GroupOpacity,
+        TokenAffine, LineAffine, GroupAffine, MarkAffine, ClusterAffine, TokenOpacity, ClusterOpacity, LineOpacity, GroupOpacity,
         StyleFill, StyleStroke, StyleShadow, StyleGlow, StyleGlowTransient, StyleShadowTransient, StyleWipe, TimelineIndex, TimelineEventsV2, LineExit,
         TokenWarp, ClusterWarp, MarkWarp, ImageGraph, ImageGraphWeight, ImageGraphGroup, MaterialUniform,
         ParticlesContinuous, ParticlesBurst, VisualsDots, VisualsSegments, VisualsTrails, VisualsSprites, VisualsPaths,

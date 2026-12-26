@@ -15,7 +15,7 @@ public sealed partial class SkiaRenderPipeline
 
     private SceneMaterialRegionCapture CaptureSceneMaterialRegion(RenderRequest request, SceneCaptureTarget target, SceneColorPart part,
         EffectMaterialFallback fallback, bool? sungPass, GraphRect bounds, GraphExecutionBudget budget,
-        ImageSurfaceBudgetFrame? surfaceBudget, WipeBandProbe? wipeBand, int strokeIndex = 0)
+        ImageSurfaceBudgetFrame? surfaceBudget, WipeBandProbe? wipeBand, int strokeIndex = 0, bool weightClusters = false)
     {
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(fallback);
         ArgumentNullException.ThrowIfNull(budget); ObjectDisposedException.ThrowIf(_disposed, this);
@@ -33,21 +33,22 @@ public sealed partial class SkiaRenderPipeline
         _ = CaptureMatrix(item.Line?.Geometry?.WorldMatrix ?? item.Mark!.Geometry.WorldMatrix!.Value);
         using var ownFrame = surfaceBudget is null ? _surfaceBudget.BeginFrame() : null;
         var sharedBudget = surfaceBudget ?? ownFrame!;
-        SkiaGraphSurface? region = null;
+        SkiaGraphSurface? region = null, weighted = null;
         try
         {
             region = Capture(GraphInputSource.TargetRegionCoverage, ShaderSurfaceKind.Coverage, null);
+            if (weightClusters) weighted = Capture(GraphInputSource.TargetRegionCoverage, ShaderSurfaceKind.Coverage, null, true);
             var color = Capture(GraphInputSource.TargetColor, ShaderSurfaceKind.Color, fallback);
-            return new(region, color);
+            return new(region, color) { WeightedRegion = weighted };
         }
-        catch { region?.Dispose(); throw; }
+        catch { region?.Dispose(); weighted?.Dispose(); throw; }
 
-        SkiaGraphSurface Capture(GraphInputSource source, ShaderSurfaceKind kind, EffectMaterialFallback? appearance)
+        SkiaGraphSurface Capture(GraphInputSource source, ShaderSurfaceKind kind, EffectMaterialFallback? appearance, bool attenuate = false)
             => RasterSceneSurface(request, bounds, budget, kind, sharedBudget, "CaptureMaterialRegion", (canvas, resources, bytes) =>
             {
                 var paint = new CapturePaint(source, recipe, CaptureTokenId(target),
                     resources, bytes, part, MaterialFallback: appearance, RequestedSungPass: sungPass, MaterialOperation: true, WipeBand: wipeBand,
-                    Range: stroke ? new(strokeIndex, strokeIndex) : null);
+                    Range: stroke ? new(strokeIndex, strokeIndex) : null) { WeightClusters = attenuate };
                 if (item.Line is { } line) DrawSceneLine(canvas, request, request.Project.Composition, line, paint);
             });
     }

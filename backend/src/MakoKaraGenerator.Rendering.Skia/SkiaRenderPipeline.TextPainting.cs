@@ -34,7 +34,7 @@ public sealed partial class SkiaRenderPipeline
         bool antialias,
         ImmutableArray<int> drawUnitIndices = default, CapturePaint? capture = null, bool sungPass = false, bool rubyGlyph = false,
         LineSpan? lineSpan = null, ImmutableArray<PreparedTransientShadow> transientShadows = default,
-        float transientShadowScale = 1)
+        float transientShadowScale = 1, float? originalOpacity = null)
     {
         if (capture?.IncludesGlyph(rubyGlyph) == false || capture?.GlowOnly == true) return;
         if (capture?.RequestedSungPass is { } requested && requested != sungPass) return;
@@ -70,7 +70,9 @@ public sealed partial class SkiaRenderPipeline
                 drawUnitIndices, capture, lineSpan);
         }
         // 无描边且为经典纯色模糊阴影时仍挂在填充那一笔的滤镜上（像素与 P3 之前相同）；有描边时先单独画整体轮廓的阴影，再画描边与填充。
-        using SKImageFilter? shadow = customShadow ? null : CreateTextShadow(shadowSpec, style.Opacity, capture?.ShadowOnly == true || separateShadow);
+        // 经典阴影直接过滤填充时，输入已乘行／字簇因子。保留旧的滤镜颜色，避免重复衰减。
+        float filterOpacity = separateShadow ? style.Opacity : originalOpacity ?? style.Opacity;
+        using SKImageFilter? shadow = customShadow ? null : CreateTextShadow(shadowSpec, filterOpacity, capture?.ShadowOnly == true || separateShadow);
         if (!customShadow && separateShadow)
         {
             if (capture?.ShadowOnly == true && shadow is null && shadowSpec is { IsEnabled: true })

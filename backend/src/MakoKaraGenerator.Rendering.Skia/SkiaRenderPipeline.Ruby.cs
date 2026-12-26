@@ -15,7 +15,7 @@ public sealed partial class SkiaRenderPipeline
     private void DrawRuby(SKCanvas canvas, IReadOnlyList<RubyLayout> ruby, LyricFrameSample sample,
         LyricLine line, LyricStyle lineStyle, Composition composition, float origin, float baseline, bool antialias, LyricStyle? familyStyle = null,
         CapturePaint? capture = null, ImmutableArray<int> drawUnitIndices = default, LineSpan? lineSpan = null,
-        ImmutableArray<PreparedTransientShadow> transientShadows = default)
+        ImmutableArray<PreparedTransientShadow> transientShadows = default, float? originalOpacity = null)
     {
         IReadOnlyList<HighlightPeak> previousHighlight = _wipe.RubyHighlight;
         try
@@ -50,7 +50,7 @@ public sealed partial class SkiaRenderPipeline
                     sung ? style.SungFill.Gradient : style.UnsungFill.Gradient,
                     style, composition, antialias, drawUnitIndices, capture, sungPass: sung, rubyGlyph: true,
                     lineSpan: lineSpan ?? new LineSpan(origin, entry.BaseWidth), transientShadows: transientShadows,
-                    transientShadowScale: (float)entry.Scale);
+                    transientShadowScale: (float)entry.Scale, originalOpacity: originalOpacity);
             }
         }
     }

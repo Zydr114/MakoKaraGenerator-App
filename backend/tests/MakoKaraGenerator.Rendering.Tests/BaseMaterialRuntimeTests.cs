@@ -9,6 +9,38 @@ namespace MakoKaraGenerator.Rendering.Tests;
 public sealed class BaseMaterialRuntimeTests
 {
     private static readonly string[] MaterialIds = ["ink", "other"];
+    [Fact]
+    public async Task 字簇乘数与行透明度在Warp材质上只应用一次()
+    {
+        var package = BaseMaterialPackageFixture.Package();
+        var snapshot = BaseMaterialPackageFixture.Snapshot(package, [BaseMaterialPackageFixture.Instance(package, mode: 11)]);
+        var compiled = await BaseMaterialPackageFixture.Compile(snapshot);
+        await using var source = await BaseMaterialPackageFixture.Factory(snapshot, compiled).CreateAsync(snapshot);
+        var frame = await BaseMaterialPackageFixture.Prepare(source, snapshot);
+        var token = Assert.Single(frame.FinalGeometry);
+        var line = Assert.Single(frame.FinalLineGeometry).Target;
+        var basic = token.Clusters.Where(c => c.Target.RubyId is null).ToArray();
+        Assert.Equal(2, basic.Length);
+        Rect2 domain = new(-100, -200, 800, 600);
+        var warp = new GridWarp(domain, 1, 1, [new(-95, -197), new(805, -197), new(-95, 603), new(805, 603)]);
+        var warped = frame.WithTextWarps([new(new("opacity-warp"), "warp", null, token.BaseOnly, warp)]);
+        using var device = Device(false);
+        using var native = CompiledPackageGraphExports.CompileWithDevice(Assert.Single(compiled.Packages).Definition, null, device);
+        using var resources = Resources(native);
+        using var renderer = new SkiaRenderPipeline(null, null, null, resources, false, device, false);
+        long Sum(double lineFactor, double first, double second)
+        {
+            var selected = warped.WithTextOpacities([(line, lineFactor), (basic[0].Target, first), (basic[1].Target, second)]);
+            using var pixels = Render(renderer, snapshot, selected);
+            return Alpha(pixels.PixelMemory.ToArray());
+        }
+        long ruby = Sum(1, 0, 0), firstOnly = Sum(1, 1, 0);
+        Assert.True(ruby > 0 && firstOnly > ruby && Sum(1, 1, 1) > firstOnly);
+        Assert.InRange((Sum(1, .5, 0) - ruby) / (double)(firstOnly - ruby), .48, .52);
+        Assert.InRange(Sum(.5, 1, 0) / (double)firstOnly, .48, .52);
+        Assert.Equal(0, Sum(0, 1, 1));
+    }
+
     [SkippableTheory]
     [InlineData(false, 0)] [InlineData(true, 0)]
     [InlineData(false, 3)] [InlineData(true, 3)]

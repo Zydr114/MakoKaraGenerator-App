@@ -92,6 +92,8 @@ function mountInteractive(opts: {
   previewTokenizer?: PreviewTokenizer;
   onApply?: (preview: PhoneticsPreview) => void;
   openRequest?: number;
+  latestRevision?: EditorState['linesRevision'];
+  refresh?: () => Promise<EditorState>;
 }) {
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -103,7 +105,11 @@ function mountInteractive(opts: {
   const session = {
     supportsCommand: () => true,
     state$,
-    get latestRevision() { return state$.get().linesRevision; },
+    get state() { return state$.get(); },
+    get latestRevision() { return currentProps.latestRevision ?? state$.get().linesRevision; },
+    async refresh() {
+      if (currentProps.refresh) state$.set(await currentProps.refresh());
+    },
   } as unknown as EditorSession;
 
   function Harness(props: typeof opts) {
@@ -247,6 +253,42 @@ describe('PhoneticsPopover 交互、范围默认、双层预览与乱序防抖',
         tokens: [{ text: '今日', rubySegments: ['きょ', 'う'] }],
       },
     });
+  });
+
+  it('编排变更后歌词修订可能落后，只在展开时补读一次，不提交旧计划', async () => {
+    const line = makeLine('one', '你好');
+    const state = { ...makeState([line], 'main', [{ id: 'main', name: '主歌词', language: 'zh' }]), selection: { lineId: line.id } };
+    const latestRevision = revision('2');
+    const refresh = vi.fn(async () => ({ ...state, linesRevision: latestRevision }));
+    const onApply = vi.fn();
+    const { container, render } = mountInteractive({ state, latestRevision, refresh, onApply });
+    await render();
+    expect(refresh).not.toHaveBeenCalled();
+    await click(container.querySelector('.lt-furigana-btn'));
+    await flushMicrotasks();
+    expect(refresh).toHaveBeenCalledOnce();
+    const dialog = getDialog();
+    expect(dialog.textContent).not.toContain('正在同步歌词');
+    await click(findButton(dialog, '切分并注音 · 主歌词 1 行'));
+    expect(onApply.mock.calls[0]?.[0].plan.snapshot.revision).toBe(latestRevision);
+  });
+
+  it('重读失败后允许显式重试，不自动轮询，也不显示过期词条', async () => {
+    const state = makeState([makeLine('l1', '你好')], 'main', [{ id: 'main', name: '主歌词', language: 'zh' }]);
+    const latestRevision = revision('3');
+    const refresh = vi.fn<() => Promise<EditorState>>(async () => ({ ...state, linesRevision: latestRevision })).mockResolvedValueOnce(state);
+    const { container, render } = mountInteractive({ state, latestRevision, refresh });
+    await render();
+    await click(container.querySelector('.lt-furigana-btn'));
+    await flushMicrotasks();
+    const dialog = getDialog();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(dialog.querySelector('.pp-chip')).toBeNull();
+    expect(dialog.textContent).toContain('未能同步到最新歌词');
+    await click(findButton(dialog, '更新预览'));
+    await flushMicrotasks();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(findButton(dialog, '切分并注音 · 主歌词 1 行')?.disabled).toBe(false);
   });
 
   it('长轨名保留首尾和完整名称提示，整轨提交显示实际非空行数', async () => {

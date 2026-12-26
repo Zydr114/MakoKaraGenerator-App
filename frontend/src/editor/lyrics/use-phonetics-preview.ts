@@ -22,7 +22,8 @@ import {
 } from '../phonetics/planner';
 import type { TimingPreferences } from '../phonetics/timing-preferences';
 import { loadUserDictionary, type UserDictionaryEntry } from '../phonetics/user-dictionary';
-import type { EditorState } from '../session/editor-session';
+import type { EditorSession, EditorState } from '../session/editor-session';
+import { useObservable } from '../ui/hooks';
 import { lineHasChildTiming } from './timing-keymap';
 
 export interface PreviewTokenizer {
@@ -51,12 +52,55 @@ function exampleLine(branchId: string): EditorLine {
   return { id, branchId, text, tokens: [{ id: '__preview_tok__', lineId: id, text }], ruby: [] };
 }
 
+function previewTarget(state: EditorState) {
+  return { branchId: state.branchId, lineId: state.selection?.lineId, revision: state.linesRevision };
+}
+
+/**
+ * 编排等变更只推进工程修订，不一定重读歌词。首次展开时补读一次。
+ * 面板打开后再发生目标变化则由用户明确刷新，重读失败也不自动循环请求。
+ */
+export function usePhoneticsTarget(session: EditorSession) {
+  const state = useObservable(session.state$);
+  const target = previewTarget(state);
+  const behind = !target.revision || target.revision !== session.latestRevision;
+  const waiting = state.syncing || state.pendingCommands > 0;
+  const [opened, setOpened] = useState(target);
+  const [requested, setRequested] = useState(behind);
+  const refreshing = useRef(false);
+  useEffect(() => {
+    if (!requested || waiting || refreshing.current) return;
+    if (!behind) {
+      setOpened(previewTarget(state));
+      setRequested(false);
+      return;
+    }
+    refreshing.current = true;
+    const finish = () => {
+      refreshing.current = false;
+      const current = previewTarget(session.state);
+      if (current.revision === session.latestRevision) setOpened(current);
+      setRequested(false);
+    };
+    void session.refresh().then(finish, finish);
+  }, [session, state, requested, waiting, behind]);
+
+  return {
+    state,
+    syncing: waiting || requested,
+    behind,
+    stale: behind || opened.revision !== target.revision || opened.branchId !== target.branchId || opened.lineId !== target.lineId,
+    refresh: () => behind ? setRequested(true) : setOpened(target),
+  };
+}
+
 /** 仅在弹窗打开时调用，不在打拍或播放期间分析歌词。分拍细则变化可复用分词结果。 */
 export function usePhoneticsPreview(
   state: EditorState,
   scope: PhoneticsScope,
   action: PhoneticsAction,
   options: PhoneticsOptions,
+  ready: boolean,
 ) {
   const {
     prefs, languages, dictStatus, dictRevision = 0, englishDictReady,
@@ -104,7 +148,7 @@ export function usePhoneticsPreview(
   const [english, setEnglish] = useState<{ key: string; dict?: CmuDict; failed?: boolean }>();
   const englishKey = JSON.stringify([dictRevision, englishDictReady, retry]);
   // 这里只读本地缓存。整轨中其他行可能需要英文词典。
-  const loadEnglish = lineIndex >= 0 && prefs.englishSyllables && action !== 'furigana';
+  const loadEnglish = ready && lineIndex >= 0 && prefs.englishSyllables && action !== 'furigana';
   useEffect(() => {
     if (!loadEnglish) return;
     let active = true;
@@ -118,7 +162,7 @@ export function usePhoneticsPreview(
   const englishResult = loadEnglish && english?.key === englishKey ? english : undefined;
   const englishDict = englishResult?.dict;
 
-  const needsJapanese = lineIndex >= 0 && dictStatus.installed && (needs.needsJapanese || needs.wantsJapaneseMorphemes);
+  const needsJapanese = ready && lineIndex >= 0 && dictStatus.installed && (needs.needsJapanese || needs.wantsJapaneseMorphemes);
   const rawCache = useRef(new Map<string, RawLineFuriganaTokenization>());
   const [tokenization, setTokenization] = useState<{ key: string; raw?: RawLineFuriganaTokenization }>();
   const rawKey = JSON.stringify([
@@ -169,7 +213,7 @@ export function usePhoneticsPreview(
   }), [line, lineIndex, action, prefs, overrides, branchLanguage, neighborTexts, userDictionary,
     dictStatus.installed, englishDict, restored, linesRevision]);
 
-  const preview: PhoneticsPreview | undefined = loading || failed || lineIndex < 0 || !targetLineIds.length
+  const preview: PhoneticsPreview | undefined = !ready || loading || failed || lineIndex < 0 || !targetLineIds.length
     ? undefined
     : {
         projectSessionId: state.summary.projectSessionId, scope, selectedLineId, targetLineIds, branchLanguage,

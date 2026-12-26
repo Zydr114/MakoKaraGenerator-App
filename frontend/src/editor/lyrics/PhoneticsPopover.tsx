@@ -12,12 +12,11 @@ import type { EditorSession } from '../session/editor-session';
 import { Button, IconButton } from '../ui/Button';
 import { RadioGroup, Segmented, Switch } from '../ui/choices';
 import { Select } from '../ui/fields';
-import { useObservable } from '../ui/hooks';
 import { Icon } from '../ui/Icon';
 import { Tabs } from '../ui/Tabs';
 import { PhoneticsPlanPreview } from './PhoneticsPlanPreview';
 import type { LyricsWorkMode } from './timing-keymap';
-import { usePhoneticsPreview, type PhoneticsOptions } from './use-phonetics-preview';
+import { usePhoneticsPreview, usePhoneticsTarget, type PhoneticsOptions } from './use-phonetics-preview';
 import './phonetics-popover.css';
 
 type RightTab = 'options' | 'rules';
@@ -147,15 +146,11 @@ function PhoneticsPanel(props: PopoverProps & {
 }) {
   const { session, scope, action, setScope, setAction, close, prefs, languages, onUpdatePrefs, onLanguage } = props;
   // 工具栏在同句打拍时复用摘要。只有这个展开的面板订阅完整的歌词、修订和选区。
-  const state = useObservable(session.state$);
+  const { state, syncing, behind, stale, refresh } = usePhoneticsTarget(session);
   const { branchName, selectedIndex, selectedLine, lineIndex, plan, preview, loading, failed, retry } =
-    usePhoneticsPreview(state, scope, action, props);
-  const target = { branchId: state.branchId, lineId: state.selection?.lineId, revision: state.linesRevision };
-  const [opened, setOpened] = useState(target);
+    usePhoneticsPreview(state, scope, action, props, !syncing && !behind);
   const [rightTab, setRightTab] = useState<RightTab>('options');
   const submitting = useRef(false);
-  const stale = opened.revision !== target.revision || opened.branchId !== target.branchId || opened.lineId !== target.lineId;
-  const syncing = state.syncing || state.pendingCommands > 0 || !target.revision || target.revision !== session.latestRevision;
   const canResplit = session.supportsCommand('lyrics.resplitLine');
   const canRuby = session.supportsCommand('lyrics.setRubySegments');
   const supported = action === 'split' ? canResplit : canRuby && (canResplit || (action === 'furigana' && !plan.resplitSegments));
@@ -184,6 +179,7 @@ function PhoneticsPanel(props: PopoverProps & {
   ].filter(Boolean).length;
   const note = readOnly ? '只读工程，可预览，不能写入。'
     : syncing ? '正在同步歌词，请稍候。'
+    : behind ? '未能同步到最新歌词，请更新预览。'
     : stale ? '歌词或选区已变化，请更新预览。'
     : failed ? '分析失败，歌词未改动。'
     : loading ? '正在分析本句…'
@@ -234,10 +230,12 @@ function PhoneticsPanel(props: PopoverProps & {
           />
         </div>
 
-        {loading || failed ? (
-          <section className="pp-preview" aria-busy={!!loading}>
-            <strong>{heading}</strong>
-            <span>{loading ? '正在分析切点和读音…' : '无法生成预览，请重新分析或检查本地词典。'}</span>
+        {syncing || behind || loading || failed ? (
+          <section className="pp-preview" aria-busy={syncing || !!loading}>
+            <strong>{syncing || behind ? '歌词预览' : heading}</strong>
+            <span>{syncing ? '正在读取最新歌词…'
+              : behind ? '当前歌词版本已变化，更新后可查看切点和读音。'
+              : loading ? '正在分析切点和读音…' : '无法生成预览，请重新分析或检查本地词典。'}</span>
           </section>
         ) : (
           <PhoneticsPlanPreview
@@ -405,7 +403,7 @@ function PhoneticsPanel(props: PopoverProps & {
         <span className="pp-helper" role="status">{note}</span>
         <div className="pp-action-group" title={scope === 'branch' && shortName !== branchName ? branchName : undefined}>
           {stale ? (
-            <Button variant="tonal" isDisabled={syncing} onPress={() => setOpened(target)}>更新预览</Button>
+            <Button variant="tonal" isDisabled={syncing} onPress={refresh}>更新预览</Button>
           ) : failed ? (
             <Button variant="tonal" onPress={retry}>重新分析</Button>
           ) : (

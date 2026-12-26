@@ -46,6 +46,15 @@ public sealed partial class V2ParticleBoundaryTests
         var compiled = await Compile(snapshot);
         await using var session = await Factory(snapshot, compiled).CreateAsync(snapshot);
         Assert.Equal([300000L, 750000L], session.CutTimesUs.ToArray());
+        using (session.BeginExposure())
+        {
+            Assert.Throws<InvalidOperationException>(() => session.BeginExposure());
+            var first = await Prepare(session, snapshot, 620000);
+            var next = await Prepare(session, snapshot, 670000);
+            Assert.Equal(3, first.V2AnchorStatistics.UniqueTimes);
+            Assert.Equal(4, next.V2AnchorStatistics.UniqueTimes);
+            Assert.Equal(8, next.V2AnchorStatistics.TextCalls);
+        }
         foreach (var (time, count) in new[] { (620000, 3), (750000, 0), (349999, 0), (350000, 1), (800000, 1), (620000, 3) })
         {
             var frame = await Prepare(session, snapshot, time);

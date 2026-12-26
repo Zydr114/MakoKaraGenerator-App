@@ -28,9 +28,11 @@ internal sealed partial class FrameEffectHost
         if (pureOwners.All(static item => item.Pure!.Instance is not IPureVisualEffect
             && item.Pure.Prepared.Particles.IsEmpty))
             return PreparePureTextSnapshots(text, diagnostics, pureOwners, token);
-        var particleBudget = V2Budgets.CreateParticleQuery();
+        var exposure = _exposure.Value;
+        var particleBudget = exposure?.Particles ?? V2Budgets.CreateParticleQuery();
         var transaction = _v2AnchorMemo.Begin();
-        V2AnchorRequest query = new(text, transaction, particleBudget, V2Budgets.CreateAnchorQuery(token));
+        V2AnchorRequest query = new(text, transaction, particleBudget, exposure?.Budget(text, token) ?? V2Budgets.CreateAnchorQuery(token))
+            { TextFrames = exposure?.Frames ?? [] };
         BirthWindow window = new(Math.Max(0, text.TimeUs - ParticleLimits.MaximumLifetimeUs), text.TimeUs);
         List<(ActiveEffect Active, ImmutableArray<ScheduledBirth> Births)> selected = [];
         // Prove all birth/alive limits before doing any final-text supplement.

@@ -7,6 +7,12 @@ internal sealed class FrameSession(FrameEffectHost host) : IEvaluatedFrameSource
     /// <inheritdoc/>
     public System.Collections.Immutable.ImmutableArray<long> CutTimesUs { get; } = host.CutTimesUs;
     /// <inheritdoc/>
+    public IDisposable BeginExposure()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return host.BeginExposure();
+    }
+    /// <inheritdoc/>
     public System.Collections.Immutable.ImmutableArray<RenderEffectInstanceInfo> DescribeEffects() => host.DescribeEffects();
     private readonly SemaphoreSlim _serial = new(1, 1);
     private bool _disposed, _poisoned;

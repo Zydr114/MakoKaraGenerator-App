@@ -24,7 +24,7 @@ internal sealed partial class FrameEffectHost
         public V2FinalAnchorMemo.Transaction Memo { get; } = memo;
         public ParticleQueryBudget Particles { get; } = particles;
         public V2AnchorQueryBudget Budget { get; } = anchorBudget;
-        public Dictionary<long, PreparedRenderFrame> TextFrames { get; } = [];
+        public Dictionary<long, PreparedRenderFrame> TextFrames { get; init; } = [];
     }
 
     private Point2 ResolveV2Anchor(ActiveEffect owner, ScheduledBirth birth, V2AnchorRequest query,

@@ -6,6 +6,17 @@ namespace MakoKaraGenerator.Scripting.Execution;
 
 internal sealed partial class FrameEffectHost
 {
+    private static PreparedMaterialLayer PrepareMaterialLayer(CompiledFrameEffect definition, V2.TextWrite.MaterialLayer layer)
+    {
+        if (layer.Material is MaterialValue.PackageMaterial material)
+        {
+            var slot = layer.Part == V2.MaterialPart.Fill ? MaterialSlot.UnsungFill : MaterialSlot.UnsungStroke;
+            var export = ValidateMaterialExport(definition, material.Handle, slot, material.Parameters);
+            MaterialUniformValidation.Validate(definition.PackageDefinition!.ImageGraphs[export.GraphPath].Plan, material.Uniforms);
+        }
+        return new(new(definition.Id, definition.RuntimeHash) { PackageIdentity = definition.PackageIdentity }, layer);
+    }
+
     private static void TrackMaterials(ImageEffectTarget target, StyleUpdate update, StyleView resolved, ActiveEffect owner,
         Dictionary<(ImageEffectTarget, PreparedMaterialSlot), PreparedMaterialBinding> bindings)
     {

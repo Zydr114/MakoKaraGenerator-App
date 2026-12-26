@@ -89,6 +89,7 @@ public sealed partial class PreparedRenderFrame
         FinalMarkGeometry = source.FinalMarkGeometry; FinalGroupGeometry = source.FinalGroupGeometry; Playback = source.Playback;
         DiagnosticSnapshot = diagnostics; OverlayOwners = source.OverlayOwners; OverlayBatches = batches; DotBatches = [.. batches.OfType<DotBatch>()]; VisualBudget = budget;
         TransientGlows = source.TransientGlows; TransientShadows = source.TransientShadows;
+        MaterialLayers = source.MaterialLayers;
         GlowsByTarget = source.GlowsByTarget; ShadowsByTarget = source.ShadowsByTarget;
         ImageEffects = source.ImageEffects; Materials = source.Materials; SourceMaterials = source.SourceMaterials;
         V2ParticleSnapshots = source.V2ParticleSnapshots; V2Particles = source.V2Particles; V2AnchorStatistics = source.V2AnchorStatistics;

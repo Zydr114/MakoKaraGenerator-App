@@ -56,6 +56,8 @@ public static class CapabilityNames
     public const string ImageGraphWeight = "image.graph.weight";
     /// <summary>SDK 2.4 图与材质的类型化连续参数槽。</summary>
     public const string GraphParamsDynamic = "graph.params.dynamic";
+    /// <summary>SDK 2.6 实例私有临时材质层。</summary>
+    public const string MaterialLayerTransient = "material.layer.transient";
     /// <summary>SDK 2.1 可追加或交叉淡化独立发光贡献。</summary>
     public const string StyleGlowTransient = "style.glow.transient";
     /// <summary>SDK 2.1 可追加独立阴影贡献。</summary>
@@ -98,6 +100,6 @@ public static class CapabilityNames
         TokenWarp, ClusterWarp, MarkWarp, ImageGraph, ImageGraphWeight, ImageGraphGroup, MaterialUniform,
         ParticlesContinuous, ParticlesBurst, VisualsDots, VisualsSegments, VisualsTrails, VisualsSprites, VisualsPaths,
         SvgVector, SvgAtlas, MediaFeatures,
-        GeometryOutline, SweepInk, GraphParamsDynamic,
+        GeometryOutline, SweepInk, GraphParamsDynamic, MaterialLayerTransient,
     ];
 }

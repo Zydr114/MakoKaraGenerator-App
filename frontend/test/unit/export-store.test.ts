@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OutcomeUnknownError, type MakoClient } from '../../src/client';
 import { ExportStore } from '../../src/editor/export/export-store';
+import { exportReportFacts } from '../../src/editor/model/render-job';
 import { audioMatrixError, defaultAudioMatrix } from '../../src/editor/export/AudioMatrixGroup';
 import type { EditorSession } from '../../src/editor/session/editor-session';
 import { micros, type AudioExportPlan, type AudioMatrix, type ExportReport, type IsoDateTime, type JobResponse } from '../../src/protocol';
@@ -488,5 +489,44 @@ describe('ExportStore 提交反馈与结果未知核对', () => {
 
     store.dispose();
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:frame-3');
+  });
+
+  it('默认快速容器校验不传 verificationMode，开启完整解码验证开关后传 fullDecode 并区分报告文案', async () => {
+    const terminalJob = makeJob({ jobId: 'job-verify-1', state: 'succeeded' });
+    const { client, exportVideo } = makeClient({
+      exportVideo: vi.fn().mockResolvedValue(terminalJob),
+      waitForTerminal: vi.fn().mockResolvedValue(terminalJob),
+      exportResult: vi.fn().mockResolvedValue(makeExportReport()),
+    });
+    const store = new ExportStore(client, makeSession());
+
+    await store.startExport(false);
+    expect(exportVideo.mock.lastCall?.[1]).not.toHaveProperty('verificationMode');
+
+    store.setFullDecodeVerification(true);
+    await store.startExport(false);
+    expect(exportVideo).toHaveBeenLastCalledWith(PROJECT_ID, expect.objectContaining({
+      verificationMode: 'fullDecode',
+    }));
+
+    const fastFacts = exportReportFacts({
+      ...makeExportReport(),
+      decodedFrames: null,
+      verificationMode: 'fast',
+      verifiedPackets: 30,
+      strictlyVerified: false,
+      isVerified: true,
+    });
+    expect(fastFacts.find((f) => f.label === '校验')?.value).toBe('快速容器校验通过（30 包）');
+
+    const fullFacts = exportReportFacts({
+      ...makeExportReport(),
+      decodedFrames: 30,
+      verificationMode: 'fullDecode',
+      strictlyVerified: true,
+      isVerified: true,
+    });
+    expect(fullFacts.find((f) => f.label === '校验')?.value).toBe('完整逐帧解码校验通过');
+    store.dispose();
   });
 });

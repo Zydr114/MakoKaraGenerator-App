@@ -365,16 +365,21 @@ export class WorkshopStreamController {
               this.streamApi = target.api;
               this.sentPlayback = undefined;
             } else if (this.streamKey !== target.key) {
-              this.sentPlayback = undefined;
-              await this.detachIfAttached();
-              if (this.disposed || !this.enabled || this.blocked || this.wantTarget !== target) continue;
-              const prev = this.state$.get();
-              this.state$.set({ ...prev, status: 'loading', api: this.stream.api, transport: this.stream.transport });
-              this.stream = await this.client.gpuPreview.replaceInput(this.stream.streamId, {
-                expectedStreamRevision: this.stream.streamRevision,
+              // 同尺寸换模板/草稿走 In-Place 热更新：不提前 detach，若后端返回新池代次再回退重连。
+              const prevStream = this.stream;
+              const nextStream = await this.client.gpuPreview.replaceInput(prevStream.streamId, {
+                expectedStreamRevision: prevStream.streamRevision,
                 ...body,
               });
+              this.stream = nextStream;
               this.streamKey = target.key;
+              const hotKept = this.attached
+                && nextStream.producerEpoch === prevStream.producerEpoch
+                && nextStream.poolGeneration === prevStream.poolGeneration;
+              if (!hotKept) {
+                this.sentPlayback = undefined;
+                await this.detachIfAttached();
+              }
             }
 
             const stream = this.stream;

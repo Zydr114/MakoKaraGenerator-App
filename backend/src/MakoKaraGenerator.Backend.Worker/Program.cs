@@ -94,6 +94,7 @@ internal static class Program
                     case PackageRenderWorkerContract.RenderKind:
                     case PackageRenderWorkerContract.CloseKind:
                     case GpuStreamWorkerContract.OpenKind:
+                    case GpuStreamWorkerContract.UpdateInputKind:
                     case GpuStreamWorkerContract.CloseKind:
                     case GpuStreamWorkerContract.ReadKind:
                     case PackageResourceWorkerContract.CapabilitiesKind:
@@ -144,7 +145,7 @@ internal static class Program
                                 or RuntimeValidationWorkerContract.CapabilitiesKind
                                 or ProjectRuntimeInputWorkerContract.OpenKind or PackageRenderWorkerContract.OpenKind
                                 or PackageRenderWorkerContract.RenderKind or PackageRenderWorkerContract.CloseKind
-                                or GpuStreamWorkerContract.OpenKind or GpuStreamWorkerContract.CloseKind or GpuStreamWorkerContract.ReadKind
+                                or GpuStreamWorkerContract.OpenKind or GpuStreamWorkerContract.UpdateInputKind or GpuStreamWorkerContract.CloseKind or GpuStreamWorkerContract.ReadKind
                                 => Task.Run(() => RunPackageAsync(message, operationCancellation.Token)),
                             PackageResourceWorkerContract.CapabilitiesKind or PackageResourceWorkerContract.ValidateKind
                                 => Task.Run(() => RunPackageResourceAsync(message, operationCancellation.Token)),
@@ -532,6 +533,7 @@ internal static class Program
                     PackageRenderWorkerContract.ValidationCapabilitiesKind => PackageRenderWorkerContract.ValidationCapabilitiesResultKind,
                     PackageRenderWorkerContract.RenderKind => PackageRenderWorkerContract.FrameResultKind,
                     GpuStreamWorkerContract.OpenKind => GpuStreamWorkerContract.OpenResultKind,
+                    GpuStreamWorkerContract.UpdateInputKind => GpuStreamWorkerContract.UpdateInputResultKind,
                     GpuStreamWorkerContract.CloseKind => GpuStreamWorkerContract.CloseResultKind,
                     GpuStreamWorkerContract.ReadKind => GpuStreamWorkerContract.ReadResultKind,
                     _ => PackageRenderWorkerContract.SessionResultKind,
@@ -593,7 +595,7 @@ internal static class Program
             try
             {
                 bool package = request.Kind is ProjectRuntimeInputWorkerContract.OpenKind or PackageRenderWorkerContract.OpenKind or PackageRenderWorkerContract.RenderKind or PackageRenderWorkerContract.CloseKind
-                    or GpuStreamWorkerContract.OpenKind or GpuStreamWorkerContract.CloseKind or GpuStreamWorkerContract.ReadKind;
+                    or GpuStreamWorkerContract.OpenKind or GpuStreamWorkerContract.UpdateInputKind or GpuStreamWorkerContract.CloseKind or GpuStreamWorkerContract.ReadKind;
                 bool opening = request.Kind is ProjectRuntimeInputWorkerContract.OpenKind or PackageRenderWorkerContract.OpenKind or StaticRenderWorkerContract.OpenKind;
                 bool closing = request.Kind is PackageRenderWorkerContract.CloseKind or StaticRenderWorkerContract.CloseKind;
                 string owner = package ? "package" : "static";

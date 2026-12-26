@@ -32,6 +32,7 @@ internal sealed partial class FrameEffectHost : IDisposable
     private readonly ImmutableArray<ResolvedSourceSubscription> _subscriptions;
     private readonly ImmutableDictionary<TokenId, Core.Projects.LyricStyle> _sourceStyles;
     private readonly ImmutableDictionary<NodeId, Core.Projects.LyricStyle> _sourceMarkStyles;
+    private readonly bool _canReuseSessionTokenStyles;
     private readonly BaselineStyles _baseline;
     private readonly PreparedSourceMaterials? _sourceMaterials;
     private readonly TimelineProjection? _timeline;
@@ -59,6 +60,9 @@ internal sealed partial class FrameEffectHost : IDisposable
         _visualBudget = visualBudget; _timeline = timeline;
         _sourceStyles = StaticStyleProjection.SourceStyles(snapshot);
         _sourceMarkStyles = StaticStyleProjection.MarkStyles(snapshot);
+        _canReuseSessionTokenStyles = !PresetSceneStyleProjection.Resolver(snapshot).RequiresProjection
+            && snapshot.LyricPresentation.Nodes.All(static node => node.StyleOverride is null)
+            && snapshot.LyricPresentation.Programs.All(static program => program.Clips.All(static clip => clip.StyleOverride is null));
         _sourceMaterials = sourceMaterials;
         _baseline = StaticStyleProjection.CreateBaseline(snapshot, sourceMaterials);
         InitializeExitReplicas(timeline, cancellationToken);
@@ -149,6 +153,11 @@ internal sealed partial class FrameEffectHost : IDisposable
         Dictionary<GroupTarget, ActiveEffect> groupOpacityOwners = [];
         var allLines = FrameProjection.Lines(scene, _project.Scene);
         var allMarks = FrameProjection.Marks(scene, _project.Scene);
+        var frameGroups = FrameProjection.Groups(scene);
+        Dictionary<TokenFamilyTarget, TokenGeometrySample>? tokenGeomLookup = null;
+        Dictionary<TextMarkTarget, TextMarkGeometrySample>? markGeomLookup = null;
+        Dictionary<LineTarget, LineGeometrySample>? lineGeomLookup = null;
+        Dictionary<GroupTarget, GroupGeometrySample>? groupGeomLookup = null;
         // 模板逐行应用时实例按行／元素绑定、数量随全曲行数增长。Lines／Tokens 绑定的四类范围只经由行身份／元素身份判定
         // （Tokens 不含标记与组，Lines 不含组），绑定的行或元素都不在本帧时范围必为空，免去逐目标扫描与分配。
         HashSet<LineId>? frameLineIds = null; HashSet<TokenId>? frameTokenIds = null;
@@ -182,12 +191,34 @@ internal sealed partial class FrameEffectHost : IDisposable
             // 也不计入锚点文字调用，避免逐行应用模板时随全曲行数线性放大。
             if (tokens.IsEmpty && lines.IsEmpty && marks.IsEmpty && writableGroups.IsEmpty) continue;
             anchorBudget?.TextCall();
-            var targets = tokens.Select(static token => token.WithRuby).ToHashSet();
-            var scopedGeometry = scene.TokenGeometries.Where(item => targets.Contains(item.WithRuby)).ToImmutableArray();
-            var scopedMarks = scene.MarkGeometries.Where(mark => marks.Any(item => item.Target == mark.Target)).ToImmutableArray();
-            var scopedLines = scene.LineGeometries.Where(line => lines.Any(item => item.Target == line.Target)).ToImmutableArray();
+            ImmutableArray<TokenGeometrySample> scopedGeometry;
+            if (tokens.IsEmpty) scopedGeometry = [];
+            else if (tokens.Length == allTokens.Length && allTokens.Length == scene.TokenGeometries.Length) scopedGeometry = scene.TokenGeometries;
+            else
+            {
+                var targets = new HashSet<TokenFamilyTarget>(tokens.Length);
+                foreach (var token in tokens) targets.Add(token.WithRuby);
+                scopedGeometry = scene.TokenGeometries.Where(item => targets.Contains(item.WithRuby)).ToImmutableArray();
+            }
+            ImmutableArray<TextMarkGeometrySample> scopedMarks;
+            if (marks.IsEmpty) scopedMarks = [];
+            else
+            {
+                var markSet = new HashSet<TextMarkTarget>(marks.Length);
+                foreach (var mark in marks) markSet.Add(mark.Target);
+                scopedMarks = scene.MarkGeometries.Where(mark => markSet.Contains(mark.Target)).ToImmutableArray();
+            }
+            ImmutableArray<LineGeometrySample> scopedLines;
+            if (lines.IsEmpty) scopedLines = [];
+            else if (lines.Length == allLines.Length && allLines.Length == scene.LineGeometries.Length) scopedLines = scene.LineGeometries;
+            else
+            {
+                var lineSet = new HashSet<LineTarget>(lines.Length);
+                foreach (var line in lines) lineSet.Add(line.Target);
+                scopedLines = scene.LineGeometries.Where(line => lineSet.Contains(line.Target)).ToImmutableArray();
+            }
             V2.TextFrameHostInputs frame = new(timeUs, baseline,
-                new() { TokensInBinding = tokens, LinesInBinding = lines, MarksInBinding = marks, Groups = FrameProjection.Groups(scene) },
+                new() { TokensInBinding = tokens, LinesInBinding = lines, MarksInBinding = marks, Groups = frameGroups },
                 scopedGeometry, scopedLines, scopedMarks, sourceGroups, definition.Binding, outputMode, cancellationToken);
             FrameOutput? output = null;
             start = PreviewTimings.Start(timing);
@@ -241,13 +272,21 @@ internal sealed partial class FrameEffectHost : IDisposable
                     TrackMaterials(new ImageEffectTarget.Token(style.Target), style.Update,
                         styles[style.Target].ApplyMaterials(baseline.Get(style.Target)), active, materials);
                 }
-                foreach (var transform in output.TokenTransforms)
+                if (!output.TokenTransforms.IsEmpty)
                 {
-                    var local = transform.LocalMatrix.Compose(combined.GetValueOrDefault(transform.Target, Affine2.Identity));
-                    if (!local.TryInverse(out _)) throw new EffectOutputException("InvalidTransform", "跨实例变换组合不可逆。");
-                    var basis = scene.TokenGeometries.Single(item => item.WithRuby == transform.Target).FamilyGeometry;
-                    _ = (basis with { BaseWorldMatrix = basis.BaseWorldMatrix.Compose(local) }).WorldInkCorners;
-                    combined[transform.Target] = local;
+                    if (tokenGeomLookup is null)
+                    {
+                        tokenGeomLookup = new Dictionary<TokenFamilyTarget, TokenGeometrySample>(scene.TokenGeometries.Length);
+                        foreach (var item in scene.TokenGeometries) tokenGeomLookup[item.WithRuby] = item;
+                    }
+                    foreach (var transform in output.TokenTransforms)
+                    {
+                        var local = transform.LocalMatrix.Compose(combined.GetValueOrDefault(transform.Target, Affine2.Identity));
+                        if (!local.TryInverse(out _)) throw new EffectOutputException("InvalidTransform", "跨实例变换组合不可逆。");
+                        var basis = tokenGeomLookup[transform.Target].FamilyGeometry;
+                        _ = (basis with { BaseWorldMatrix = basis.BaseWorldMatrix.Compose(local) }).WorldInkCorners;
+                        combined[transform.Target] = local;
+                    }
                 }
                 foreach (var style in output.MarkStyles)
                 {
@@ -256,23 +295,31 @@ internal sealed partial class FrameEffectHost : IDisposable
                     TrackMaterials(new ImageEffectTarget.Mark(style.Target), style.Update,
                         markStyles[style.Target].ApplyMaterials(baseline.Get(style.Target)), active, materials);
                 }
-                foreach (var transform in output.MarkTransforms)
+                if (!output.MarkTransforms.IsEmpty)
                 {
-                    var local = transform.LocalMatrix.Compose(markTransforms.GetValueOrDefault(transform.Target, Affine2.Identity));
-                    if (!local.TryInverse(out _)) throw new EffectOutputException("InvalidTransform", "跨实例标记变换组合不可逆。");
-                    var basis = scene.MarkGeometries.Single(item => item.Target == transform.Target).Geometry;
-                    _ = (basis with { BaseWorldMatrix = basis.BaseWorldMatrix.Compose(local) }).WorldInkCorners;
-                    markTransforms[transform.Target] = local;
+                    if (markGeomLookup is null)
+                    {
+                        markGeomLookup = new Dictionary<TextMarkTarget, TextMarkGeometrySample>(scene.MarkGeometries.Length);
+                        foreach (var item in scene.MarkGeometries) markGeomLookup[item.Target] = item;
+                    }
+                    foreach (var transform in output.MarkTransforms)
+                    {
+                        var local = transform.LocalMatrix.Compose(markTransforms.GetValueOrDefault(transform.Target, Affine2.Identity));
+                        if (!local.TryInverse(out _)) throw new EffectOutputException("InvalidTransform", "跨实例标记变换组合不可逆。");
+                        var basis = markGeomLookup[transform.Target].Geometry;
+                        _ = (basis with { BaseWorldMatrix = basis.BaseWorldMatrix.Compose(local) }).WorldInkCorners;
+                        markTransforms[transform.Target] = local;
+                    }
                 }
-                ComposeLines(output.LineTransforms, lineTransforms, scene);
-                ComposeGroups(output.GroupTransforms, groupTransforms, scene);
+                ComposeLines(output.LineTransforms, lineTransforms, scene, ref lineGeomLookup);
+                ComposeGroups(output.GroupTransforms, groupTransforms, scene, ref groupGeomLookup);
                 foreach (var opacity in output.GroupOpacities)
                 {
                     double factor = groupOpacities.GetValueOrDefault(opacity.Target, 1) * opacity.Factor;
                     if (!double.IsFinite(factor)) throw new EffectOutputException("InvalidStyleOpacity", "跨实例组透明度组合溢出。");
                     groupOpacities[opacity.Target] = factor; groupOpacityOwners[opacity.Target] = active;
                 }
-                if (groupTransforms.Count != 0)
+                if (groupTransforms.Count != 0 && (!output.LineTransforms.IsEmpty || !output.GroupTransforms.IsEmpty))
                     _ = SceneAffineProjection.Apply(scene, [.. lineTransforms.Select(static pair => new LineTransform(pair.Key, pair.Value))],
                         [.. groupTransforms.Select(static pair => new GroupTransform(pair.Key, pair.Value))]);
                 imageEffects.AddRange(output.ImageEffects.Select(binding => new PreparedImageEffectBinding(definition.Id, definition.RuntimeHash, binding)
@@ -295,6 +342,34 @@ internal sealed partial class FrameEffectHost : IDisposable
             {
                 if (pair.Value is < 0 or > 1) throw new EffectOutputException("InvalidStyleOpacity", "最终组透明度必须在 [0,1]，不夹值。");
             });
+        if (loadedStyles is null && sessionStyles && _canReuseSessionTokenStyles && !scene.Lines.IsEmpty)
+        {
+            var reused = ImmutableDictionary.CreateBuilder<TokenFamilyTarget, Core.Projects.LyricStyle>();
+            foreach (var line in scene.Lines)
+            {
+                BindingId binding = new(line.BindingId!);
+                foreach (var token in line.Frame.Line!.Tokens)
+                    reused.Add(new(new(token.Id), binding), _sourceStyles[new(token.Id)]);
+            }
+            loadedStyles = reused.ToImmutable();
+        }
+        var finalBaseTransforms = baseTransforms.Count == 0
+            ? ImmutableArray<V2.BaseTokenTransform>.Empty
+            : [.. baseTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new V2.BaseTokenTransform(pair.Key, pair.Value))];
+        var finalBaseStyles = baseStyles.Count == 0
+            ? ImmutableArray<V2.BaseTokenStyle>.Empty
+            : [.. baseStyles.Select(static pair => new V2.BaseTokenStyle(pair.Key, pair.Value))];
+        var finalClusterTransforms = clusterTransforms.Count == 0
+            ? ImmutableArray<V2.TextClusterTransform>.Empty
+            : [.. clusterTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new V2.TextClusterTransform(pair.Key, pair.Value))];
+        var finalWarps = textWarps.Count == 0
+            ? ImmutableArray<PreparedTextWarpBinding>.Empty
+            : [.. textWarps.Values];
+        bool hasPartitions = !finalBaseTransforms.IsEmpty || !finalBaseStyles.IsEmpty || !finalClusterTransforms.IsEmpty;
+        bool hasActiveWarps = false;
+        foreach (var warp in finalWarps)
+            if (warp.Value is not null) { hasActiveWarps = true; break; }
+
         var prepared = PreparedRenderFrame.CreateWithDiagnosticSnapshot(_snapshot, timeUs, outputMode, target, scene,
             [.. combined.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new TokenFamilyTransform(pair.Key, pair.Value))],
             [.. styles.Select(static pair => new TokenFamilyStyle(pair.Key, pair.Value))], diagnostics.Snapshot(),
@@ -302,19 +377,30 @@ internal sealed partial class FrameEffectHost : IDisposable
             [.. markStyles.Select(static pair => new TextMarkStyle(pair.Key, pair.Value))],
             [.. lineTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new LineTransform(pair.Key, pair.Value))],
             [.. groupTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new GroupTransform(pair.Key, pair.Value))], [.. materials.Values], _sourceMaterials,
-            conflicts?.Complete() ?? [])
-            .WithGroupOpacities([.. groupOpacities.Select(pair => new PreparedGroupOpacity(groupOpacityOwners[pair.Key].Definition.Id,
+            conflicts?.Complete() ?? [],
+            loadedSourceStyles: loadedStyles,
+            deferDerivedProjections: hasPartitions || hasActiveWarps);
+        if (groupOpacities.Count > 0)
+            prepared = prepared.WithGroupOpacities([.. groupOpacities.Select(pair => new PreparedGroupOpacity(groupOpacityOwners[pair.Key].Definition.Id,
                 groupOpacityOwners[pair.Key].Definition.RuntimeHash, new(pair.Key, pair.Value))
-                { PackageIdentity = groupOpacityOwners[pair.Key].Definition.PackageIdentity })])
-            .WithTransientStyles(transientGlows.ToImmutable(), transientShadows.ToImmutable())
-            .WithImageEffects([.. imageEffects]);
+                { PackageIdentity = groupOpacityOwners[pair.Key].Definition.PackageIdentity })]);
+        if (transientGlows.Count > 0 || transientShadows.Count > 0)
+            prepared = prepared.WithTransientStyles(transientGlows.ToImmutable(), transientShadows.ToImmutable());
+        if (imageEffects.Count > 0)
+            prepared = prepared.WithImageEffects([.. imageEffects]);
         try
         {
-            return prepared.WithTextPartitions([.. baseTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new V2.BaseTokenTransform(pair.Key, pair.Value))],
-                [.. baseStyles.Select(static pair => new V2.BaseTokenStyle(pair.Key, pair.Value))],
-                [.. clusterTransforms.Where(static pair => pair.Value != Affine2.Identity).Select(static pair => new V2.TextClusterTransform(pair.Key, pair.Value))],
-                ComposeBaseMaterials(prepared, baseStyles, baseMaterialOwners, timeUs, diagnostics, cancellationToken))
-                .WithTextWarps([.. textWarps.Values]);
+            if (hasPartitions)
+            {
+                prepared = prepared.WithTextPartitions(finalBaseTransforms, finalBaseStyles, finalClusterTransforms,
+                    ComposeBaseMaterials(prepared, baseStyles, baseMaterialOwners, timeUs, diagnostics, cancellationToken),
+                    deferDerivedProjections: hasActiveWarps);
+            }
+            if (!finalWarps.IsEmpty)
+            {
+                prepared = prepared.WithTextWarps(finalWarps);
+            }
+            return prepared;
         }
         catch (PreparedFrameException error) when (error.TextTarget is { } warpTarget && textWarps.ContainsKey(warpTarget))
         {

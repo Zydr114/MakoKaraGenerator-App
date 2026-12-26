@@ -16,4 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/MakoKaraGenerator.Scripting.Compiler/MakoKaraGenerator.Scripting.Compiler.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../Fixtures/ScriptEffectsV2/ClusterExit/**/*" Link="effect-packages-v2/ClusterExit/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

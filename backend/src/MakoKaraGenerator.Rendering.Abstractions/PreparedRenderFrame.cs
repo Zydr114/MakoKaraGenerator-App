@@ -70,15 +70,20 @@ public sealed partial class PreparedRenderFrame
         RuntimeDiagnosticSnapshot diagnostics, ImmutableArray<TextMarkTransform> markTransforms,
         ImmutableArray<TextMarkStyle> markStyles, ImmutableArray<LineTransform> lineTransforms, ImmutableArray<GroupTransform> groupTransforms,
         ImmutableArray<PreparedMaterialBinding> materials, PreparedSourceMaterials? sourceMaterials = null,
-        ImmutableArray<EffectConflictDiagnostic> conflicts = default)
+        ImmutableArray<EffectConflictDiagnostic> conflicts = default,
+        ImmutableDictionary<TokenFamilyTarget, LyricStyle>? loadedSourceStyles = null,
+        bool deferDerivedProjections = false)
         => new(snapshot, timeUs, outputMode, target, scene, transforms, styles, diagnostics,
-            markTransforms, markStyles, lineTransforms, groupTransforms, materials, sourceMaterials)
+            markTransforms, markStyles, lineTransforms, groupTransforms, materials, sourceMaterials,
+            loadedSourceStyles, deferDerivedProjections)
             { ConflictDiagnostics = conflicts.IsDefault ? [] : conflicts };
     private PreparedRenderFrame(ProjectSnapshot snapshot, long timeUs, OutputMode outputMode, RenderTarget target,
         SceneFrame scene, ImmutableArray<TokenFamilyTransform> transforms, ImmutableArray<TokenFamilyStyle> styles,
         RuntimeDiagnosticSnapshot diagnostics, ImmutableArray<TextMarkTransform> markTransforms,
         ImmutableArray<TextMarkStyle> markStyles, ImmutableArray<LineTransform> lineTransforms, ImmutableArray<GroupTransform> groupTransforms,
-        ImmutableArray<PreparedMaterialBinding> materials, PreparedSourceMaterials? sourceMaterials)
+        ImmutableArray<PreparedMaterialBinding> materials, PreparedSourceMaterials? sourceMaterials,
+        ImmutableDictionary<TokenFamilyTarget, LyricStyle>? loadedSourceStyles = null,
+        bool deferDerivedProjections = false)
     {
         Materials = materials; SourceMaterials = sourceMaterials;
         sourceMaterials?.ValidateSnapshot(snapshot);
@@ -94,56 +99,90 @@ public sealed partial class PreparedRenderFrame
         LineTransforms = lineTransforms.IsDefault ? [] : lineTransforms;
         GroupTransforms = groupTransforms.IsDefault ? [] : groupTransforms;
         HierarchyScene = SceneAffineProjection.Apply(scene, LineTransforms, GroupTransforms);
-        var geometries = HierarchyScene.TokenGeometries.ToDictionary(static item => item.WithRuby);
-        HashSet<TokenFamilyTarget> seen = [];
-        foreach (var transform in transforms)
+        Dictionary<TokenFamilyTarget, TokenGeometrySample>? geometries = null;
+        if (!transforms.IsEmpty || !styles.IsEmpty)
         {
-            if (transform is null || transform.Target is null || !seen.Add(transform.Target) || !geometries.TryGetValue(transform.Target, out var geometry))
-                throw new PreparedFrameException("InvalidPreparedTarget", "准备帧目标重复或不存在。");
-            if (!geometry.BaseGeometry.CanTransformIndependently)
-                throw new PreparedFrameException("UnsupportedGlyphPartition", "准备帧不能变形共享字簇。");
-            if (!transform.LocalMatrix.TryInverse(out _)) throw new PreparedFrameException("InvalidTransform", "准备帧矩阵不可逆。");
-            // FinalGeometry 必须保持有限，先完成验证再创建任何像素。
-            var world = geometry.FamilyGeometry.BaseWorldMatrix.Compose(transform.LocalMatrix);
-            _ = (geometry.FamilyGeometry with { BaseWorldMatrix = world }).WorldInkCorners;
+            geometries = new Dictionary<TokenFamilyTarget, TokenGeometrySample>(HierarchyScene.TokenGeometries.Length);
+            foreach (var item in HierarchyScene.TokenGeometries) geometries[item.WithRuby] = item;
+        }
+        HashSet<TokenFamilyTarget>? seen = null;
+        if (!transforms.IsEmpty)
+        {
+            seen = new HashSet<TokenFamilyTarget>(transforms.Length);
+            foreach (var transform in transforms)
+            {
+                if (transform is null || transform.Target is null || !seen.Add(transform.Target) || !geometries!.TryGetValue(transform.Target, out var geometry))
+                    throw new PreparedFrameException("InvalidPreparedTarget", "准备帧目标重复或不存在。");
+                if (!geometry.BaseGeometry.CanTransformIndependently)
+                    throw new PreparedFrameException("UnsupportedGlyphPartition", "准备帧不能变形共享字簇。");
+                if (!transform.LocalMatrix.TryInverse(out _)) throw new PreparedFrameException("InvalidTransform", "准备帧矩阵不可逆。");
+                // FinalGeometry 必须保持有限，先完成验证再创建任何像素。
+                var world = geometry.FamilyGeometry.BaseWorldMatrix.Compose(transform.LocalMatrix);
+                _ = (geometry.FamilyGeometry with { BaseWorldMatrix = world }).WorldInkCorners;
+            }
         }
         if (styles.IsDefault) throw new ArgumentException("外观集合不能是 default。", nameof(styles));
-        LoadedSourceStyles = StaticStyleProjection.LoadedSourceStyles(snapshot, HierarchyScene);
-        var resolved = ImmutableDictionary.CreateBuilder<TokenFamilyTarget, LyricStyle>();
-        var effective = ImmutableArray.CreateBuilder<TokenFamilyStyle>();
-        var appearances = ImmutableDictionary.CreateBuilder<TokenFamilyTarget, StyleView>();
-        seen.Clear();
-        foreach (var style in styles)
+        LoadedSourceStyles = loadedSourceStyles ?? StaticStyleProjection.LoadedSourceStyles(snapshot, HierarchyScene);
+        if (styles.IsEmpty)
         {
-            if (style is null || style.Target is null || style.Update is null || !seen.Add(style.Target) || !geometries.TryGetValue(style.Target, out var geometry)
-                || !LoadedSourceStyles.TryGetValue(style.Target, out var basis))
-                throw new PreparedFrameException("InvalidPreparedStyleTarget", "准备帧外观目标重复或不存在。");
-            LyricStyle result;
-            try { result = StaticStyleProjection.ApplyDrawingStyle(basis, style.Update, sourceMaterials); }
-            catch (EffectOutputException exception) { throw new PreparedFrameException(exception.Code, exception.Message); }
-            if (ReferenceEquals(result, basis) && !ContainsPackageMaterial(style.Update)) continue;
-            if (!geometry.BaseGeometry.CanTransformIndependently)
-                throw new PreparedFrameException("UnsupportedGlyphPartition", "准备帧不能独立改变共享字簇外观。");
-            resolved.Add(style.Target, result); effective.Add(style);
-            appearances.Add(style.Target, style.Update.Apply(StaticStyleProjection.View(basis, sourceMaterials)));
+            _styles = ImmutableDictionary<TokenFamilyTarget, LyricStyle>.Empty;
+            _appearances = ImmutableDictionary<TokenFamilyTarget, StyleView>.Empty;
+            TokenStyles = [];
         }
-        _styles = resolved.ToImmutable(); _appearances = appearances.ToImmutable(); TokenStyles = effective.ToImmutable();
+        else
+        {
+            var resolved = ImmutableDictionary.CreateBuilder<TokenFamilyTarget, LyricStyle>();
+            var effective = ImmutableArray.CreateBuilder<TokenFamilyStyle>();
+            var appearances = ImmutableDictionary.CreateBuilder<TokenFamilyTarget, StyleView>();
+            if (seen is null) seen = new HashSet<TokenFamilyTarget>(styles.Length); else seen.Clear();
+            foreach (var style in styles)
+            {
+                if (style is null || style.Target is null || style.Update is null || !seen.Add(style.Target) || !geometries!.TryGetValue(style.Target, out var geometry)
+                    || !LoadedSourceStyles.TryGetValue(style.Target, out var basis))
+                    throw new PreparedFrameException("InvalidPreparedStyleTarget", "准备帧外观目标重复或不存在。");
+                LyricStyle result;
+                try { result = StaticStyleProjection.ApplyDrawingStyle(basis, style.Update, sourceMaterials); }
+                catch (EffectOutputException exception) { throw new PreparedFrameException(exception.Code, exception.Message); }
+                if (ReferenceEquals(result, basis) && !ContainsPackageMaterial(style.Update)) continue;
+                if (!geometry.BaseGeometry.CanTransformIndependently)
+                    throw new PreparedFrameException("UnsupportedGlyphPartition", "准备帧不能独立改变共享字簇外观。");
+                resolved.Add(style.Target, result); effective.Add(style);
+                appearances.Add(style.Target, style.Update.Apply(StaticStyleProjection.View(basis, sourceMaterials)));
+            }
+            _styles = resolved.ToImmutable(); _appearances = appearances.ToImmutable(); TokenStyles = effective.ToImmutable();
+        }
         Snapshot = snapshot; RuntimeInputsFingerprint = ProjectRuntimeEffectInputs.Fingerprint(snapshot); TimeUs = timeUs; OutputMode = outputMode; Target = target;
         Scene = scene; TokenTransforms = transforms;
-        var byTarget = transforms.ToDictionary(static item => item.Target, static item => item.LocalMatrix);
-        FinalGeometry = [.. HierarchyScene.TokenGeometries.Select(item =>
+        if (transforms.IsEmpty)
         {
-            if (!byTarget.TryGetValue(item.WithRuby, out var local)) return item;
-            GeometrySample Final(GeometrySample basis) => basis with { BaseWorldMatrix = basis.BaseWorldMatrix.Compose(local) };
-            return item with { BaseGeometry = Final(item.BaseGeometry), FamilyGeometry = Final(item.FamilyGeometry),
-                Ruby = [.. item.Ruby.Select(ruby => ruby with { Geometry = Final(ruby.Geometry) })],
-                Clusters = [.. item.Clusters.Select(cluster => cluster.WithGeometry(Final(cluster.Geometry)))] };
-        })];
+            FinalGeometry = HierarchyScene.TokenGeometries;
+        }
+        else
+        {
+            var byTarget = new Dictionary<TokenFamilyTarget, Affine2>(transforms.Length);
+            foreach (var item in transforms) byTarget[item.Target] = item.LocalMatrix;
+            FinalGeometry = [.. HierarchyScene.TokenGeometries.Select(item =>
+            {
+                if (!byTarget.TryGetValue(item.WithRuby, out var local)) return item;
+                GeometrySample Final(GeometrySample basis) => basis with { BaseWorldMatrix = basis.BaseWorldMatrix.Compose(local) };
+                return item with { BaseGeometry = Final(item.BaseGeometry), FamilyGeometry = Final(item.FamilyGeometry),
+                    Ruby = [.. item.Ruby.Select(ruby => ruby with { Geometry = Final(ruby.Geometry) })],
+                    Clusters = [.. item.Clusters.Select(cluster => cluster.WithGeometry(Final(cluster.Geometry)))] };
+            })];
+        }
         FinalLineGeometry = HierarchyScene.LineGeometries;
-        Playback = PlaybackProjection.Create(snapshot, HierarchyScene, FinalGeometry);
         (MarkTransforms, MarkStyles, FinalMarkGeometry, _markStyles, _markAppearances) = PrepareMarks(snapshot, HierarchyScene, markTransforms, markStyles, sourceMaterials);
         ValidateMaterials();
-        FinalGroupGeometry = GroupInkProjection.Create(HierarchyScene, transforms.IsEmpty ? default : FinalGeometry, FinalMarkGeometry);
+        if (deferDerivedProjections)
+        {
+            Playback = PlaybackFrame.Unavailable;
+            FinalGroupGeometry = HierarchyScene.GroupGeometries;
+        }
+        else
+        {
+            Playback = PlaybackProjection.Create(snapshot, HierarchyScene, FinalGeometry);
+            FinalGroupGeometry = GroupInkProjection.Create(HierarchyScene, transforms.IsEmpty ? default : FinalGeometry, FinalMarkGeometry);
+        }
     }
     /// <summary>按本帧真实装载解析的源外观，派生帧共享同一不可变投影。</summary>
     public ImmutableDictionary<TokenFamilyTarget, LyricStyle> LoadedSourceStyles { get; }
@@ -208,7 +247,7 @@ public sealed partial class PreparedRenderFrame
     public static void ValidateRequest(RenderRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (!SourceMaterialCatalog.CollectForRuntime(request.Project.StyleOverride, request.Project.Lyrics, request.Project.LyricPresentation, request.Project.PresetApplications).IsEmpty
+        if (ProjectRuntimeEffectInputs.HasRuntimeSourceMaterials(request.Project)
             && request.PreparedFrame?.SourceMaterials is null)
             throw new PreparedFrameException("SourceMaterialResourcesRequired", "源包材质必须先准备真实固定资源与来源，不能绘制几何种子。");
         if (request.PreparedFrame is not { } prepared)

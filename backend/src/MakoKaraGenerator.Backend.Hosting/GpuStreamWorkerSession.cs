@@ -48,6 +48,8 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
     /// <summary>实际池参数与 Worker 身份。</summary>
     public GpuStreamWorkerOpened Opened { get; private set; }
     internal string WorkerAdmission => _workerLease.Admission;
+    internal WorkerProcessProxy ProxyForTests => _proxy;
+    internal StaticWorkerSessionHandle SessionForTests => _session;
     /// <summary>所属进程及其子进程已由代理回收，不表示消费者已完成。</summary>
     public bool TerminationConfirmed => Volatile.Read(ref _terminationConfirmed);
     /// <summary>仅表示所属 Worker 进程仍存在，不代表播放或帧状态。</summary>
@@ -183,6 +185,40 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
         }
     }
 
+    /// <summary>在保留 3 槽池、原生通道与桌面附着态的前提下热替换输入快照（0 拆池、0 重握手）。</summary>
+    public async Task HotUpdateInputAsync(GpuWorkerPool pool, BackendPreparedProjectRuntimeInput input,
+        string hostInstanceId, string generation, bool transparent, PreviewStageTrace? trace, CancellationToken token)
+    {
+        await _operationGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            lock (_disposeGate) ObjectDisposedException.ThrowIf(_disposeTask is not null || _transitioning, this);
+            pool.CheckDeployment(_workerLease);
+            if (!IsWorkerAlive) throw new InvalidOperationException("Preview worker exited during hot input update.");
+            trace?.Mark("admissionCheck");
+            var (nextSession, updated) = await _proxy.UpdateGpuStreamInputAsync(
+                _session,
+                input,
+                Opened.StreamId,
+                hostInstanceId,
+                Opened.ProducerEpoch,
+                _inputGeneration,
+                generation,
+                transparent,
+                checked(++_sequence),
+                TimeSpan.FromSeconds(45),
+                token).ConfigureAwait(false);
+            trace?.Mark("hotUpdate");
+            if (updated.WorkerPid != Opened.WorkerPid || updated.ProducerEpoch != Opened.ProducerEpoch
+                || updated.PoolGeneration != Opened.PoolGeneration)
+                throw new InvalidOperationException("Unexpected preview hot-update identity.");
+            _session = nextSession;
+            _inputGeneration = generation;
+            _sequence = 0;
+        }
+        finally { _operationGate.Release(); }
+    }
+
     /// <summary>Only called under the registry's exclusive change reservation. Any failure requires disposal.</summary>
     public async Task ReplaceAsync(GpuWorkerPool pool, BackendPreparedProjectRuntimeInput input,
         string hostInstanceId, string generation, int width, int height, bool transparent, int mainPid,
@@ -206,11 +242,17 @@ public sealed class GpuStreamWorkerSession : IAsyncDisposable
             Handshake = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             _shmToken = transport == PreviewTransportKind.Shm ? Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)) : null;
             bool delta = !transparent && !input.GraphPixelChecks && input.PreviewBaseHash == _session.SourceSha256;
+            StaticWorkerSessionHandle previousSession = _session;
             _session = delta
-                ? await _proxy.OpenPreviewDeltaAsync(_session, input, long.Parse(generation, System.Globalization.CultureInfo.InvariantCulture),
+                ? await _proxy.OpenPreviewDeltaAsync(previousSession, input, long.Parse(generation, System.Globalization.CultureInfo.InvariantCulture),
                     TimeSpan.FromSeconds(45), token).ConfigureAwait(false)
                 : await _proxy.OpenRuntimeInputSessionAsync(input.SourceBytes, TimeSpan.FromSeconds(45),
                     input.GraphPixelChecks, token).ConfigureAwait(false);
+            if (!delta && previousSession.PreparedInput?.Input is { } oldLease
+                && !ReferenceEquals(oldLease, _session.PreparedInput?.Input))
+            {
+                _proxy.RetirePreparedScriptInput(oldLease);
+            }
             trace?.Mark(delta ? "deltaRuntime" : "runtime");
             var request = new GpuStreamWorkerOpen(Opened.StreamId, hostInstanceId, generation, width, height,
                 transparent, 64UL * 1024 * 1024, mainPid, BrokerPath, Handshake, Transport: transport.ToWireName(),

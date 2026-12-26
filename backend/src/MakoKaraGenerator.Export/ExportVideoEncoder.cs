@@ -1,5 +1,8 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using CliWrap;
 using CliWrap.Buffered;
 
@@ -27,8 +30,34 @@ public static class HardwareEncoderProbe
 {
     private static readonly byte[] ProbeFrame = new byte[256 * 256 * 4];
     internal static readonly TimeSpan DefaultProbeTimeout = TimeSpan.FromSeconds(8);
-    private static readonly ConcurrentDictionary<string, IReadOnlyList<ExportVideoEncoder>> Cache =
+    private sealed record MemoryProbeCacheEntry(string? DiskCacheKey, long CreatedUnixSeconds, IReadOnlyList<ExportVideoEncoder> Encoders);
+    private static readonly ConcurrentDictionary<string, MemoryProbeCacheEntry> Cache =
         new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private const long HardwareSuccessCacheTtlSeconds = 86_400;
+    private const long SoftwareOnlyCacheTtlSeconds = 300;
+    internal static Func<long> UtcUnixSecondsProvider { get; set; } = static () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+    /// <summary>清除指定 FFmpeg 路径的内存与磁盘硬件编码能力缓存（如实际打开硬件编码失败后触发重新探测）。</summary>
+    public static void InvalidateCache(string ffmpegPath)
+    {
+        if (string.IsNullOrWhiteSpace(ffmpegPath))
+            return;
+        Cache.TryRemove(ffmpegPath, out _);
+        ExportVideoEncoder[] candidates = DefaultCandidates();
+        if (TryBuildDiskCacheKey(ffmpegPath, candidates) is { } key)
+        {
+            try
+            {
+                string path = DiskCachePath(key);
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch { }
+        }
+    }
+
+    private static ExportVideoEncoder[] DefaultCandidates() => OperatingSystem.IsWindows()
+        ? [ExportVideoEncoder.Nvenc, ExportVideoEncoder.Amf, ExportVideoEncoder.Qsv]
+        : OperatingSystem.IsLinux() ? [ExportVideoEncoder.Nvenc, ExportVideoEncoder.Vaapi, ExportVideoEncoder.Qsv] : [];
 
     /// <summary>按平台优先级返回通过实测的硬件编码器，末尾附上已编入 FFmpeg 的 libx264。</summary>
     public static Task<IReadOnlyList<ExportVideoEncoder>> ProbeWorkingAsync(string ffmpegPath, CancellationToken ct)
@@ -36,19 +65,31 @@ public static class HardwareEncoderProbe
 
     /// <summary>复用已有的 FFmpeg 编码器列表探测硬件支持。</summary>
     public static Task<IReadOnlyList<ExportVideoEncoder>> ProbeWorkingAsync(string ffmpegPath, string? encodersOutput, CancellationToken ct)
-    {
-        ExportVideoEncoder[] candidates = OperatingSystem.IsWindows()
-            ? [ExportVideoEncoder.Nvenc, ExportVideoEncoder.Amf, ExportVideoEncoder.Qsv]
-            : OperatingSystem.IsLinux() ? [ExportVideoEncoder.Nvenc, ExportVideoEncoder.Vaapi, ExportVideoEncoder.Qsv] : [];
-        return ProbeWorkingAsync(ffmpegPath, encodersOutput, candidates, DefaultProbeTimeout, ct);
-    }
+        => ProbeWorkingAsync(ffmpegPath, encodersOutput, DefaultCandidates(), DefaultProbeTimeout, ct);
 
     internal static async Task<IReadOnlyList<ExportVideoEncoder>> ProbeWorkingAsync(string ffmpegPath, string? encodersOutput,
         ExportVideoEncoder[] candidates, TimeSpan probeTimeout, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ffmpegPath);
         ct.ThrowIfCancellationRequested();
-        if (Cache.TryGetValue(ffmpegPath, out var cached)) return cached;
+
+        long now = UtcUnixSecondsProvider();
+        bool allowDiskCache = encodersOutput is null;
+        string? diskCacheKey = allowDiskCache ? TryBuildDiskCacheKey(ffmpegPath, candidates) : null;
+        if (Cache.TryGetValue(ffmpegPath, out var cached))
+        {
+            bool keyMatches = !allowDiskCache || string.Equals(cached.DiskCacheKey, diskCacheKey, StringComparison.Ordinal);
+            if (keyMatches && IsCacheEntryFresh(cached.CreatedUnixSeconds, cached.Encoders, now))
+                return cached.Encoders;
+            Cache.TryRemove(new KeyValuePair<string, MemoryProbeCacheEntry>(ffmpegPath, cached));
+        }
+
+        if (diskCacheKey is not null && TryReadDiskCache(diskCacheKey, now) is { } diskCached)
+        {
+            var entry = new MemoryProbeCacheEntry(diskCacheKey, diskCached.CreatedUnixSeconds, diskCached.Encoders);
+            Cache[ffmpegPath] = entry;
+            return entry.Encoders;
+        }
 
         if (encodersOutput is null)
         {
@@ -78,7 +119,92 @@ public static class HardwareEncoderProbe
         if (compiled.Contains("libx264")) working.Add(ExportVideoEncoder.Software);
         ct.ThrowIfCancellationRequested();
         var available = working.AsReadOnly();
-        return results.Any(result => result.TimedOut) ? available : Cache.GetOrAdd(ffmpegPath, available);
+        if (results.Any(result => result.TimedOut)) return available;
+        long createdAt = UtcUnixSecondsProvider();
+        if (diskCacheKey is not null) TryWriteDiskCache(diskCacheKey, available, createdAt);
+        Cache[ffmpegPath] = new MemoryProbeCacheEntry(diskCacheKey, createdAt, available);
+        return available;
+    }
+
+    private static bool IsCacheEntryFresh(long createdUnixSeconds, IReadOnlyList<ExportVideoEncoder> encoders, long nowUnixSeconds)
+    {
+        long ageSeconds = nowUnixSeconds - createdUnixSeconds;
+        bool hasHardware = encoders.Any(static e => e != ExportVideoEncoder.Software);
+        long ttl = hasHardware ? HardwareSuccessCacheTtlSeconds : SoftwareOnlyCacheTtlSeconds;
+        return ageSeconds >= 0 && ageSeconds <= ttl;
+    }
+
+    private sealed record DiskProbeCacheEntry(string Key, long CreatedUnixSeconds, string[] Encoders);
+
+    private static string? TryBuildDiskCacheKey(string ffmpegPath, ExportVideoEncoder[] candidates)
+    {
+        try
+        {
+            string? resolved = ResolveExecutablePath(ffmpegPath);
+            string identity = resolved is not null && File.Exists(resolved)
+                ? $"{resolved}|{new FileInfo(resolved).Length}|{File.GetLastWriteTimeUtc(resolved).Ticks}"
+                : ffmpegPath;
+            string vaapi = OperatingSystem.IsLinux() ? TryFindLinuxVaapiDevice() : "";
+            string raw = $"{identity}|{vaapi}|{string.Join(',', candidates)}|{Environment.OSVersion}";
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
+        }
+        catch { return null; }
+    }
+
+    private static string? ResolveExecutablePath(string executable)
+    {
+        if (Path.IsPathFullyQualified(executable)) return executable;
+        string? pathEnv = Environment.GetEnvironmentVariable("PATH");
+        if (string.IsNullOrWhiteSpace(pathEnv)) return null;
+        foreach (string dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string candidate = Path.Combine(dir, executable);
+            if (File.Exists(candidate)) return candidate;
+            if (OperatingSystem.IsWindows() && !executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                string withExe = candidate + ".exe";
+                if (File.Exists(withExe)) return withExe;
+            }
+        }
+        return null;
+    }
+
+    private static string DiskCachePath(string key)
+        => Path.Combine(Path.GetTempPath(), $"makokara-hw-encoder-probe-v1-{key[..16]}.json");
+
+    private static (System.Collections.ObjectModel.ReadOnlyCollection<ExportVideoEncoder> Encoders, long CreatedUnixSeconds)? TryReadDiskCache(string key, long nowUnixSeconds)
+    {
+        try
+        {
+            string path = DiskCachePath(key);
+            if (!File.Exists(path)) return null;
+            var entry = JsonSerializer.Deserialize<DiskProbeCacheEntry>(File.ReadAllText(path));
+            if (entry is null || !string.Equals(entry.Key, key, StringComparison.Ordinal)) return null;
+            List<ExportVideoEncoder> list = new(entry.Encoders.Length);
+            foreach (string name in entry.Encoders)
+            {
+                if (!Enum.TryParse<ExportVideoEncoder>(name, out var parsed)) return null;
+                list.Add(parsed);
+            }
+            var encoders = list.AsReadOnly();
+            if (!IsCacheEntryFresh(entry.CreatedUnixSeconds, encoders, nowUnixSeconds)) return null;
+            return (encoders, entry.CreatedUnixSeconds);
+        }
+        catch { return null; }
+    }
+
+    private static void TryWriteDiskCache(string key, IReadOnlyList<ExportVideoEncoder> encoders, long createdUnixSeconds)
+    {
+        try
+        {
+            string path = DiskCachePath(key);
+            string temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+            var entry = new DiskProbeCacheEntry(key, createdUnixSeconds,
+                encoders.Select(static e => e.ToString()).ToArray());
+            File.WriteAllText(temp, JsonSerializer.Serialize(entry));
+            File.Move(temp, path, overwrite: true);
+        }
+        catch { /* 缓存写入失败不影响导出正确性。 */ }
     }
 
     internal static IReadOnlyList<string> BuildProbeArguments(ExportVideoEncoder encoder, string? vaapiDevicePath = null)

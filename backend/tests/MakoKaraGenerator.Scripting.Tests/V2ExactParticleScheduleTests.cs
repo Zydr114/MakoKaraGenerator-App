@@ -228,6 +228,33 @@ public sealed class V2ExactParticleScheduleTests
             CompiledParticleSchedule.Compile(plan, catalog, Owner, emitters)).Code);
     }
 
+    [Fact]
+    public void 粒子求解缓存不依赖历史查询顺序且冷热反解预算结果严格一致()
+    {
+        // Episode 跨度 [0, 1_000_000)，速率 100/s，共产生 100 个粒子（每 10_000us 一个）。
+        // 单独查询最后一个粒子（window=[990_000, 999_999]）无 lowerBoundHint，二分步数约 20 步；
+        // 若先从头顺序扫描 [0, 999_999]，最后一个粒子曾受益于 prevBirth 提示仅需更少步数。
+        // 无论缓存冷热，同一预算（15 步）对同一孤立窗口都必须给出相同的超限结果，而在精确步数上限（20 步）都应通过。
+        var cold = Compile([new(new(0, 1_000_000), 100d, 100d)], [new(0, 1_000_000)], [Source(0, 1_000_000)]);
+        var warm = Compile([new(new(0, 1_000_000), 100d, 100d)], [new(0, 1_000_000)], [Source(0, 1_000_000)]);
+
+        // 用全窗预热 warm 缓存（顺序扫描为末尾粒子提供极窄的 lowerBoundHint）。
+        var all = warm.ReadBirths(new(0, 999_999), new());
+        Assert.Equal(99, all.Length);
+        var targetWindow = new BirthWindow(all[^1].BirthUs, all[^1].BirthUs);
+
+        // 冷缓存与热缓存在收紧预算（10 步）下必须一致拒绝，不能出现冷失败热成功。
+        Assert.Equal("ParticleInversionBudgetExceeded", Assert.Throws<EffectFailureException>(() =>
+            cold.ReadBirths(targetWindow, new(inversionLimit: 10))).Code);
+        Assert.Equal("ParticleInversionBudgetExceeded", Assert.Throws<EffectFailureException>(() =>
+            warm.ReadBirths(targetWindow, new(inversionLimit: 10))).Code);
+
+        // 在足够预算下冷热结果逐项一致。
+        var coldResult = cold.ReadBirths(targetWindow, new(inversionLimit: 25));
+        var warmResult = warm.ReadBirths(targetWindow, new(inversionLimit: 25));
+        Assert.Equal<ScheduledBirth>(coldResult, warmResult);
+    }
+
     [Theory]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]

@@ -189,6 +189,10 @@ public sealed partial class SkiaRenderPipeline
                 bool spread = shadowSpec.SpreadPx > 0f;
                 float radius = outlineReach + (spread ? shadowSpec.SpreadPx : 0f);
                 SKStrokeJoin join = spread ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin);
+                SKRect shadowBounds = path.Bounds;
+                shadowBounds.Offset(shadowSpec.OffsetXPx, shadowSpec.OffsetYPx);
+                float shadowPad = radius * (join == SKStrokeJoin.Miter ? 4.5f : 1.5f) + MathF.Ceiling(3.5f * shadowSpec.BlurRadiusPx) + 4f;
+                shadowBounds.Inflate(shadowPad, shadowPad);
                 using var blur = shadowSpec.BlurRadiusPx > 0f ? SKImageFilter.CreateBlur(shadowSpec.BlurRadiusPx, shadowSpec.BlurRadiusPx) : null;
                 if (shadowSpec.BlurRadiusPx > 0f && blur is null)
                     throw new PreparedFrameException("CaptureShadowFilterUnavailable", "无法创建阴影模糊滤镜，不能当作没有阴影。");
@@ -206,7 +210,7 @@ public sealed partial class SkiaRenderPipeline
                     {
                         using var layerReservation = capture?.Layer("CaptureShadowLayer");
                         using var layerPaint = new SKPaint { ImageFilter = blur, Color = SKColors.White.WithAlpha(alphaByte) };
-                        int layer = canvas.SaveLinearLayer(layerPaint);
+                        int layer = canvas.SaveLinearLayer(shadowBounds, layerPaint);
                         canvas.Translate(shadowSpec.OffsetXPx, shadowSpec.OffsetYPx);
                         DrawOutlinePath(canvas, path, radius, join, SKColors.White, antialias, SKBlendMode.SrcOver, shader: shader);
                         canvas.RestoreToCount(layer);
@@ -229,7 +233,7 @@ public sealed partial class SkiaRenderPipeline
                             using var layerReservation = capture?.Layer("CaptureShadowLayer");
                             using var tint = SKColorFilter.CreateBlendMode(solidColor, SKBlendMode.SrcIn);
                             using var layerPaint = new SKPaint { ImageFilter = blur, ColorFilter = tint };
-                            int layer = canvas.SaveLinearLayer(layerPaint);
+                            int layer = canvas.SaveLinearLayer(shadowBounds, layerPaint);
                             canvas.Translate(shadowSpec.OffsetXPx, shadowSpec.OffsetYPx);
                             DrawOutlinePath(canvas, path, radius, join, SKColors.White, antialias, SKBlendMode.SrcOver);
                             canvas.RestoreToCount(layer);
@@ -253,15 +257,18 @@ public sealed partial class SkiaRenderPipeline
             capture?.MarkDrawn(canvas);
             byte alpha = ToOpacityByte(sungPass ? 1f : 0.38f);
             canvas.Save();
+            int opacityLayer = -1;
             if (alpha < 255)
             {
                 using var layerPaint = new SKPaint { Color = SKColors.White.WithAlpha(alpha) };
-                canvas.SaveLinearLayer(layerPaint);
+                SKRect svgBounds = SKRect.Create(svgBox.Left, svgBox.Top, svgBox.Width, svgBox.Height);
+                svgBounds.Inflate(2f, 2f);
+                opacityLayer = canvas.SaveLinearLayer(svgBounds, layerPaint);
             }
             canvas.Translate(svgBox.Left, svgBox.Top);
             canvas.Scale(svgBox.Width, svgBox.Height);
             canvas.DrawPicture(svg.UnitPicture);
-            if (alpha < 255) canvas.Restore();
+            if (opacityLayer >= 0) canvas.RestoreToCount(opacityLayer);
             canvas.Restore();
             return;
         }
@@ -278,7 +285,12 @@ public sealed partial class SkiaRenderPipeline
 
                 using var strokeReservation = capture?.Layer("CaptureStrokeLayer");
                 capture?.MarkDrawn(canvas);
-                int strokeLayer = canvas.SaveLinearLayer();
+                bool hasMiter = false;
+                for (int i = first; i <= last; i++) if (strokes[i].Join == StrokeJoin.Miter) { hasMiter = true; break; }
+                SKRect strokeBounds = path.Bounds;
+                float strokePad = reach[last] * (hasMiter ? 4.5f : 1.5f) + 4f;
+                strokeBounds.Inflate(strokePad, strokePad);
+                int strokeLayer = canvas.SaveLinearLayer(strokeBounds);
                 for (int i = last; i >= first; i--)
                 {
                     var stroke = strokes[i];

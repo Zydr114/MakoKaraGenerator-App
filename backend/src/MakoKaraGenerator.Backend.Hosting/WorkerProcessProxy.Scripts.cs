@@ -85,6 +85,17 @@ public sealed partial class WorkerProcessProxy
         Path.Combine(Path.GetTempPath(), "makokara-host-script-artifacts-" + Environment.ProcessId)));
     private readonly object _preparedScriptInputsGate = new();
     private readonly List<ScriptPreparedInputLease> _preparedScriptInputs = [];
+    private readonly List<ScriptPreparedInputLease> _retiringScriptInputs = [];
+
+    internal int RetainedPreparedScriptInputCount
+    {
+        get { lock (_preparedScriptInputsGate) return _preparedScriptInputs.Count; }
+    }
+
+    internal int RetiringPreparedScriptInputCount
+    {
+        get { lock (_preparedScriptInputsGate) return _retiringScriptInputs.Count; }
+    }
 
     private sealed class PreparedScriptCall(WorkerProcessProxy owner, ScriptPreparedInputLease input, EffectPackageProfile[] requiredProfiles) : IDisposable
     {
@@ -194,19 +205,65 @@ public sealed partial class WorkerProcessProxy
     private void RetainPreparedScriptInput(ScriptPreparedInputLease input)
     { lock (_preparedScriptInputsGate) if (!_preparedScriptInputs.Contains(input)) _preparedScriptInputs.Add(input); }
 
+    internal void RetirePreparedScriptInput(ScriptPreparedInputLease? superseded)
+    {
+        List<ScriptPreparedInputLease> toDispose = [];
+        lock (_preparedScriptInputsGate)
+        {
+            if (superseded is not null)
+            {
+                _preparedScriptInputs.Remove(superseded);
+                if (!_retiringScriptInputs.Contains(superseded))
+                    _retiringScriptInputs.Add(superseded);
+            }
+            if (_retiringScriptInputs.Count == 0)
+                return;
+            toDispose.AddRange(_retiringScriptInputs);
+            _retiringScriptInputs.Clear();
+        }
+
+        List<ScriptPreparedInputLease>? failed = null;
+        foreach (ScriptPreparedInputLease lease in toDispose)
+        {
+            try { lease.Dispose(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                LogPreparedInputCleanupFailure(error);
+                (failed ??= []).Add(lease);
+            }
+        }
+        if (failed is not null)
+        {
+            lock (_preparedScriptInputsGate)
+            {
+                foreach (ScriptPreparedInputLease lease in failed)
+                {
+                    if (!_retiringScriptInputs.Contains(lease))
+                        _retiringScriptInputs.Add(lease);
+                }
+            }
+        }
+    }
+
     private void ReleasePreparedScriptInputs(bool processExited = false)
     {
         lock (_preparedScriptInputsGate)
         {
             List<Exception> failures = [];
-            for (int index = _preparedScriptInputs.Count - 1; index >= 0; index--)
+            ReleaseList(_preparedScriptInputs, failures, processExited);
+            ReleaseList(_retiringScriptInputs, failures, processExited);
+            if (failures.Count != 0) throw new AggregateException("固定脚本输入清理失败；保留所有权以重试。", failures);
+        }
+
+        static void ReleaseList(List<ScriptPreparedInputLease> list, List<Exception> failures, bool processExited)
+        {
+            for (int index = list.Count - 1; index >= 0; index--)
             {
-                try { _preparedScriptInputs[index].Dispose(); _preparedScriptInputs.RemoveAt(index); }
+                try { list[index].Dispose(); list.RemoveAt(index); }
                 catch (Exception error) when (processExited && error is (IOException or UnauthorizedAccessException))
                 { LogPreparedInputCleanupFailure(error); }
                 catch (Exception failure) { failures.Add(failure); }
             }
-            if (failures.Count != 0) throw new AggregateException("固定脚本输入清理失败；保留所有权以重试。", failures);
         }
     }
 

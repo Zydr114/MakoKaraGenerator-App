@@ -15,11 +15,15 @@ public static class ParticleKinematics
         if (scheduled.Source is null || scheduled.Spec is null || scheduled.BirthUs < 0 || scheduled.DeathUs <= scheduled.BirthUs
             || scheduled.DeathUs - scheduled.BirthUs != scheduled.Spec.LifetimeUs)
             throw owner.Failure("ReadParticleBirths", scheduled.BirthUs, "InvalidParticleBirth", "出生值与固定寿命不一致。");
-        var random = new DeterministicRandom(owner.Seed, owner.InstanceId);
-        string stream = ParticleIdentityEncoding.Stream(scheduled.Id, scheduled.Spec.SeedStreamKey);
-        ulong index = ParticleIdentityEncoding.RandomIndex(scheduled.Id);
-        double dx = (random.GetUnitDouble(stream + "x", index) * 2 - 1) * scheduled.Spec.SpreadPx;
-        double dy = (random.GetUnitDouble(stream + "y", index) * 2 - 1) * scheduled.Spec.SpreadPx;
+        double dx = 0, dy = 0;
+        if (scheduled.Spec.SpreadPx != 0)
+        {
+            var random = new DeterministicRandom(owner.Seed, owner.InstanceId);
+            string stream = ParticleIdentityEncoding.Stream(scheduled.Id, scheduled.Spec.SeedStreamKey);
+            ulong index = ParticleIdentityEncoding.RandomIndex(scheduled.Id);
+            dx = (random.GetUnitDouble(stream + "x", index) * 2 - 1) * scheduled.Spec.SpreadPx;
+            dy = (random.GetUnitDouble(stream + "y", index) * 2 - 1) * scheduled.Spec.SpreadPx;
+        }
         try
         {
             return new(scheduled.Id, scheduled.Source, scheduled.EventId, scheduled.BirthUs, scheduled.DeathUs,

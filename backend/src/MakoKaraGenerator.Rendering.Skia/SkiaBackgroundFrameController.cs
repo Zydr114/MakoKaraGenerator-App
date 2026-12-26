@@ -146,9 +146,13 @@ internal sealed class SkiaBackgroundFrameController(IBackgroundFrameSourceResolv
         if (source is null) return null;
         // Raster nearest sampling has a stable integer phase. Vulkan texture sampling at
         // exact texel boundaries can choose either neighbour across the same draw, and a
-        // local capture changes that distribution. Keep its original pixels for both paths;
-        // one decoder size also prevents render/capture from repeatedly restarting FFmpeg.
-        var bitmap = cpuRendering
+        // local capture changes that distribution. Allow integer downscaling on Vulkan when
+        // no local-capture effects/materials/group-opacities are active so large video
+        // backgrounds (e.g. 4K in a smaller preview) avoid redundant PCIe upload traffic.
+        bool hasLocalCapture = request.PreparedFrame is { } prepared
+            && (!prepared.Materials.IsEmpty || !prepared.BaseMaterials.IsEmpty
+                || !prepared.ImageEffects.IsEmpty || !prepared.GroupOpacities.IsEmpty);
+        var bitmap = (cpuRendering || !hasLocalCapture)
             ? source.GetFrame(request.TimeUs, request.Project.Composition, request.ResolveTarget(),
                 request.Project.Background.Fit, request.CancellationToken)
             : source.GetFrame(request.TimeUs, request.CancellationToken);

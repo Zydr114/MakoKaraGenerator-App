@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Rendering;
 using MakoKaraGenerator.Scripting.Execution;
@@ -9,6 +10,71 @@ namespace MakoKaraGenerator.Scripting.Compilation;
 /// <summary>全部包资源和导出的正式门禁及固定 SDK 投影；工程持久化／主画布协调器另行接入。</summary>
 public sealed partial class CompiledEffectPackage
 {
+    private const int MaxMemoryCacheEntries = 64;
+
+    private readonly record struct PackageCacheKey(
+        string PackageId,
+        string Revision,
+        object? ImageValidatorKey,
+        object? ShaderValidatorKey,
+        object? GraphValidatorKey,
+        object? MaterialValidatorKey,
+        object? SvgValidatorKey);
+
+    private sealed class CompilerPackageCache
+    {
+        private readonly object _gate = new();
+        private readonly Dictionary<PackageCacheKey, (CompiledEffectPackage Package, long Stamp)> _entries = [];
+        private long _stamp;
+
+        public bool TryGet(PackageCacheKey key, out CompiledEffectPackage package)
+        {
+            lock (_gate)
+            {
+                if (_entries.TryGetValue(key, out var entry))
+                {
+                    _entries[key] = (entry.Package, ++_stamp);
+                    package = entry.Package;
+                    return true;
+                }
+            }
+            package = null!;
+            return false;
+        }
+
+        public void Set(PackageCacheKey key, CompiledEffectPackage package)
+        {
+            lock (_gate)
+            {
+                _entries[key] = (package, ++_stamp);
+                if (_entries.Count > MaxMemoryCacheEntries)
+                {
+                    PackageCacheKey oldestKey = default;
+                    long oldestStamp = long.MaxValue;
+                    foreach (var pair in _entries)
+                    {
+                        if (pair.Value.Stamp < oldestStamp)
+                        {
+                            oldestStamp = pair.Value.Stamp;
+                            oldestKey = pair.Key;
+                        }
+                    }
+                    _entries.Remove(oldestKey);
+                }
+            }
+        }
+    }
+
+    private static readonly ConditionalWeakTable<IScriptCompilationService, CompilerPackageCache> MemoryCache = new();
+
+    private static object? ValidatorCacheKey(object? validator)
+    {
+        if (validator is null) return null;
+        var type = validator.GetType();
+        // 内置无状态 Skia 验证器按类型匹配，确保跨重载命中缓存；外部/测试自定义验证器按实例隔离。
+        return string.Equals(type.Namespace, "MakoKaraGenerator.Rendering.Skia", StringComparison.Ordinal) ? type : validator;
+    }
+
     private readonly ScriptCompilationResult? _artifact;
     private CompiledEffectPackage(EffectPackageDefinition definition, ScriptCompilationResult? artifact, ResourceCatalog resources)
     { Definition = definition; _artifact = artifact; Resources = resources; }
@@ -60,6 +126,17 @@ public sealed partial class CompiledEffectPackage
             throw new EffectPackageException("PackageImageGraphValidatorMissing", "files", "包内全部图须由正式后端验证，不能忽略图资源而部分启用。");
         if (!definition.Materials.IsEmpty && materialValidator is null)
             throw new EffectPackageException("PackageMaterialValidatorMissing", "exports", "全部材质回退须由生产后端检查，不能只运行控制器部分。");
+        var cacheKey = new PackageCacheKey(
+            definition.Contents.PackageId,
+            definition.Contents.Revision,
+            definition.ImagePaths.IsEmpty ? null : ValidatorCacheKey(imageValidator),
+            definition.ShaderPrograms.IsEmpty ? null : ValidatorCacheKey(shaderValidator),
+            definition.ImageGraphs.IsEmpty ? null : ValidatorCacheKey(graphValidator),
+            definition.Materials.IsEmpty ? null : ValidatorCacheKey(materialValidator),
+            definition.SvgResources.ById.IsEmpty ? null : ValidatorCacheKey(svgValidator));
+        var compilerCache = MemoryCache.GetOrCreateValue(compiler);
+        if (compilerCache.TryGet(cacheKey, out var cachedPackage))
+            return cachedPackage;
         await Task.Run(() =>
         {
             PackageSvgValidation.Validate(definition.Contents, definition.SvgResources, svgValidator, cancellationToken);
@@ -78,7 +155,7 @@ public sealed partial class CompiledEffectPackage
                 definition.Controllers.Select(controller => controller.EntryType), cancellationToken).ConfigureAwait(false);
         if (artifact is { Succeeded: true })
         {
-            using ScriptModule module = new(artifact.PeImage.AsMemory(), artifact.PdbImage.AsMemory());
+            using ScriptModule module = ScriptModule.AcquireShared(artifact.ArtifactHash, artifact.PeImage.AsMemory(), artifact.PdbImage.AsMemory());
             foreach (var controller in definition.Controllers)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -91,8 +168,11 @@ public sealed partial class CompiledEffectPackage
             }
         }
         cancellationToken.ThrowIfCancellationRequested();
-        return new(definition, artifact, artifact is { Succeeded: false } ? ResourceCatalog.Empty
+        var result = new CompiledEffectPackage(definition, artifact, artifact is { Succeeded: false } ? ResourceCatalog.Empty
             : EffectPackageResourceCatalog.Create(definition));
+        if (result.Succeeded)
+            compilerCache.Set(cacheKey, result);
+        return result;
     }
 
     /// <summary>按导出建立生产帧描述；只接受当前真实 writer，未实施能力和跨输出旁路明确失败。</summary>

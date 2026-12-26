@@ -94,8 +94,18 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
                 trackReports.Add(new(track.Recipe, track.Semitones, title, result.Gain));
             }
             await VerifySourceAsync(audio, token).ConfigureAwait(false);
+            string verificationMode = WorkerExportContract.NormalizeVerificationMode(input.VerificationMode);
+            bool fullDecode = verificationMode == WorkerExportContract.FullDecodeVerificationMode;
             string silent = Path.Combine(work, alpha ? "silent.mov" : "silent.mp4");
-            var silentInput = input with { CandidatePath = silent, IncludeAudio = false, Audio = null, AudioMatrix = null };
+            // 完整解码验证直接作用于最终重新封装的成品文件，避免仅验证中间无声视频而漏检封装后成片或重复全解码。
+            var silentInput = input with
+            {
+                CandidatePath = silent,
+                IncludeAudio = false,
+                Audio = null,
+                AudioMatrix = null,
+                VerificationMode = WorkerExportContract.FastVerificationMode,
+            };
             var videoProgress = progress is null ? null : new VideoProgress(progress);
             ExportReportDto rendered = await video.ExecuteAsync(snapshot, silentInput, videoProgress, preview, token).ConfigureAwait(false);
             List<AudioExportFileDto> files = [];
@@ -103,6 +113,7 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
             int defaultTrack = matrix.DefaultTrack is { } selectedDefault ? Array.IndexOf(plan.Tracks, selectedDefault) : 0;
             long size = 0;
             string? actualAudioDuration = null;
+            int? decodedFrames = null;
             for (int index = 0; index < plan.OutputFileCount; index++)
             {
                 token.ThrowIfCancellationRequested();
@@ -114,7 +125,8 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
                     PhaseCompletedUnits: index, PhaseTotalUnits: plan.OutputFileCount));
                 int defaultIndex = fileSet ? 0 : defaultTrack;
                 await _tools.RemuxAsync(silent, selected, target, token, defaultIndex).ConfigureAwait(false);
-                actualAudioDuration = await VerifyOutputAsync(target, selected.Count, defaultIndex, rendered, seconds, token).ConfigureAwait(false);
+                (actualAudioDuration, decodedFrames) = await VerifyOutputAsync(
+                    target, selected.Count, defaultIndex, rendered, framePlan.TotalFrames, seconds, fullDecode, token).ConfigureAwait(false);
                 files.Add(new(name, new FileInfo(target).Length, await HashAsync(target, token).ConfigureAwait(false)));
                 size = checked(size + files[^1].SizeBytes);
                 CheckBudget(size, input.ResourcePolicy);
@@ -126,6 +138,10 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
                 AudioDurationUs = (new FileInfo(sourceStems["mix"]).Length / 8 * (Int128)1_000_000 / 44100).ToString(CultureInfo.InvariantCulture),
                 ActualAudioDurationUs = actualAudioDuration, MediaSize = size,
                 Sha256 = fileSet ? AudioExportFileSet.Hash(files) : files[0].Sha256,
+                DecodedFrames = fullDecode ? decodedFrames : null,
+                VerifiedPackets = fullDecode ? null : rendered.VerifiedPackets,
+                StrictlyVerified = fullDecode,
+                VerificationMode = verificationMode,
                 AudioMatrix = new(matrix.OutputMode, plan, trackReports.ToArray(), files.ToArray(), matrix.DefaultTrack,
                     fileSet ? AudioExportFileSet.Version : null, SeparationDevice: separationDevice),
             };
@@ -240,7 +256,9 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
         return true;
     }
 
-    private async Task<string> VerifyOutputAsync(string path, int trackCount, int defaultTrack, ExportReportDto video, decimal seconds, CancellationToken token)
+    private async Task<(string ActualAudioDurationUs, int? DecodedFrames)> VerifyOutputAsync(
+        string path, int trackCount, int defaultTrack, ExportReportDto video, int expectedFrames, decimal seconds,
+        bool fullDecode, CancellationToken token)
     {
         using var json = JsonDocument.Parse(await _tools.ProbeAsync(path, token).ConfigureAwait(false));
         var streams = json.RootElement.GetProperty("streams").EnumerateArray().ToArray();
@@ -248,7 +266,7 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
         var tracks = streams.Where(stream => stream.GetProperty("codec_type").GetString() == "audio").ToArray();
         if (tracks.Length != trackCount || picture.GetProperty("codec_name").GetString() != video.VideoCodec
             || picture.GetProperty("width").GetInt32() != video.Width || picture.GetProperty("height").GetInt32() != video.Height
-            || picture.GetProperty("nb_read_packets").GetString() != video.DecodedFrames.ToString(CultureInfo.InvariantCulture))
+            || picture.GetProperty("nb_read_packets").GetString() != (video.DecodedFrames ?? video.VerifiedPackets ?? video.ExpectedFrames).ToString(CultureInfo.InvariantCulture))
             throw new IOException("封装后视频帧计划或音轨数量不匹配。");
         decimal duration = 0;
         for (int index = 0; index < tracks.Length; index++)
@@ -260,7 +278,20 @@ public sealed class MultitrackAudioExport(AudioModelStore models, string stateRo
                 || track.GetProperty("disposition").GetProperty("default").GetInt32() != (index == defaultTrack ? 1 : 0))
                 throw new IOException("封装后音轨编码、时长或默认播放标记不符合导出计划。");
         }
-        return ((long)(duration * 1_000_000)).ToString(CultureInfo.InvariantCulture);
+
+        int? decodedFrames = null;
+        if (fullDecode)
+        {
+            await _tools.VerifyAsync(path, token).ConfigureAwait(false);
+            MediaFileInfo? decoded = await new FfmpegMediaProbe(ffprobe)
+                .ProbeFileAsync(path, countFrames: true, forcedInputFormat: "mov", token)
+                .ConfigureAwait(false);
+            if (decoded?.Video?.DecodedFrameCount != expectedFrames)
+                throw new IOException("封装后最终成片完整逐帧解码帧数不匹配。");
+            decodedFrames = checked((int)decoded.Video.DecodedFrameCount.Value);
+        }
+
+        return (((long)(duration * 1_000_000)).ToString(CultureInfo.InvariantCulture), decodedFrames);
     }
 
     private static void CheckBudget(long size, WorkerExportResourcePolicy? policy)

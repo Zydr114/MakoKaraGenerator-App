@@ -69,9 +69,10 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
     private static bool IsPackageResourceKind(string kind) => kind is PackageResourceWorkerContract.CapabilitiesKind
         or PackageResourceWorkerContract.ValidateKind;
     private static bool IsPackageSessionKind(string kind) => kind is PackageRenderWorkerContract.RenderKind
-        or PackageRenderWorkerContract.CloseKind or GpuStreamWorkerContract.OpenKind or GpuStreamWorkerContract.CloseKind
-        or GpuStreamWorkerContract.ReadKind;
+        or PackageRenderWorkerContract.CloseKind or GpuStreamWorkerContract.OpenKind or GpuStreamWorkerContract.UpdateInputKind
+        or GpuStreamWorkerContract.CloseKind or GpuStreamWorkerContract.ReadKind;
     private Process? _runtimeInputVerifiedProcess;
+    private PackageRenderWorkerCapabilities? _cachedRuntimeInputCapabilities;
     private Process? VerifiedPackageProcess(string kind) => IsPackageResourceKind(kind)
         ? _packageResourceVerifiedProcess
         : kind is RuntimeValidationWorkerContract.CapabilitiesKind or RuntimeValidationWorkerContract.RequestKind
@@ -345,6 +346,18 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
     private async Task<PackageRenderWorkerCapabilities> GetPackageCapabilitiesCoreAsync(TimeSpan timeout, bool validation,
         CancellationToken cancellationToken, bool runtimeInput = false, Action<ScriptReferenceIdentity>? verifiedReferences = null)
     {
+        if (runtimeInput && !validation && verifiedReferences is null)
+        {
+            lock (_stateGate)
+            {
+                if (_process is { HasExited: false } active
+                    && ReferenceEquals(active, _runtimeInputVerifiedProcess)
+                    && _cachedRuntimeInputCapabilities is { } cached)
+                {
+                    return cached;
+                }
+            }
+        }
         try
         {
             byte[] payload = PackageRenderWorkerContract.EncodeCapabilitiesRequest();
@@ -372,6 +385,14 @@ public sealed partial class WorkerProcessProxy : IAsyncDisposable
                         throw new WorkerProtocolException("包 Worker 未声明 package validation profile。", "WorkerPackageUnavailable");
                     verifiedReferences?.Invoke(expected);
                 }, cancellationToken, requirePackageRuntimeGuards: true).ConfigureAwait(false);
+            if (runtimeInput && !validation && value is not null)
+            {
+                lock (_stateGate)
+                {
+                    if (_process is { HasExited: false } active && ReferenceEquals(active, _runtimeInputVerifiedProcess))
+                        _cachedRuntimeInputCapabilities = value;
+                }
+            }
             return value!;
         }
         catch (Exception primary)

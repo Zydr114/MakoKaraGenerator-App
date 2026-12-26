@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Scripting.Projection;
@@ -24,12 +25,23 @@ public static class FrameProjection
     public static ImmutableArray<FrameLine> Lines(SceneFrame scene, SceneCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(scene); ArgumentNullException.ThrowIfNull(catalog);
-        return [.. scene.Lines.Select(line => new FrameLine(new(line.Frame.Line!.Id), new(line.Branch.Id), new(line.BindingId!),
-            new(line.SourceElementId), new(line.ExitReplica is { SourceNodePath.Length: >= 2 } exit ? exit.SourceNodePath[^2] : line.ParentId), catalog.Programs.Single(program => program.BranchId.Value == line.Branch.Id).Id,
-            line.DisplayClipId is { } clip ? new(clip) : null, line.CueId is { } cue ? new(cue) : null,
-            line.DisplayPhase == SceneDisplayPhase.Preparation ? DisplayPhase.Preparing
-                : line.Frame.Line.Time is { } range && scene.TimeUs >= range.EndUs ? DisplayPhase.Retained : DisplayPhase.Performing,
-            1d))];
+        if (scene.Lines.IsEmpty) return [];
+        var result = ImmutableArray.CreateBuilder<FrameLine>(scene.Lines.Length);
+        foreach (var line in scene.Lines)
+        {
+            ProgramId programId = default;
+            foreach (var program in catalog.Programs)
+            {
+                if (program.BranchId.Value == line.Branch.Id) { programId = program.Id; break; }
+            }
+            result.Add(new FrameLine(new(line.Frame.Line!.Id), new(line.Branch.Id), new(line.BindingId!),
+                new(line.SourceElementId), new(line.ExitReplica is { SourceNodePath.Length: >= 2 } exit ? exit.SourceNodePath[^2] : line.ParentId), programId,
+                line.DisplayClipId is { } clip ? new(clip) : null, line.CueId is { } cue ? new(cue) : null,
+                line.DisplayPhase == SceneDisplayPhase.Preparation ? DisplayPhase.Preparing
+                    : line.Frame.Line.Time is { } range && scene.TimeUs >= range.EndUs ? DisplayPhase.Retained : DisplayPhase.Performing,
+                1d));
+        }
+        return result.MoveToImmutable();
     }
     /// <summary>按源顺序投影本帧的前奏与歌词元素；输出绑定由实例再筛选。</summary>
     public static ImmutableArray<FrameToken> Tokens(SceneFrame scene)
@@ -63,7 +75,12 @@ public static class FrameProjection
             }
             // 演唱输入来自同一个 LyricSampler；Static／FollowPrimary 的绘制状态可能刻意清零。
             // 该视觉策略不能抹去源区间或将静态对象假装为未定时。
-            LyricFrameSample performanceFrame = LyricSampler.SampleLine(source, scene.TimeUs);
+            LyricFrameSample performanceFrame = line.ExitReplica is null
+                && line.AnimationPolicy == LyricBranchAnimationPolicy.Karaoke
+                && line.Frame.TimeUs == scene.TimeUs
+                && (line.Frame.LineProgress > 0 || line.Frame.Tokens.Any(static t => t.Source != Rendering.ProgressSource.Unavailable))
+                ? line.Frame
+                : LyricSampler.SampleLine(source, scene.TimeUs);
             foreach (TokenSample sampled in performanceFrame.Tokens)
             {
                 var token = source.Tokens[sampled.Index];

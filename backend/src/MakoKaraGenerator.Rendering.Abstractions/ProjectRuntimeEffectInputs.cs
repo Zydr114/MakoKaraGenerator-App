@@ -10,21 +10,46 @@ namespace MakoKaraGenerator.Rendering;
 /// <summary>The sole runtime effect identity; source-material identity retains its original source-only responsibility.</summary>
 public static class ProjectRuntimeEffectInputs
 {
-    private sealed record RuntimeSources(bool OrphanOnly);
-    private static readonly ConditionalWeakTable<ProjectSnapshot, RuntimeSources> Sources = new();
+    private sealed class SnapshotMaterialsCache(bool hasRuntimeSourceMaterials)
+    {
+        public readonly bool HasRuntimeSourceMaterials = hasRuntimeSourceMaterials;
+    }
+
+    private sealed class SnapshotFingerprintCache(string? fingerprint)
+    {
+        public readonly string? Fingerprint = fingerprint;
+    }
+
+    private static readonly ConditionalWeakTable<ProjectSnapshot, SnapshotMaterialsCache> MaterialsCache = new();
+    private static readonly ConditionalWeakTable<ProjectSnapshot, SnapshotFingerprintCache> FingerprintCache = new();
+
+    /// <summary>返回固定快照是否包含运行源包材质（按不可变快照缓存一次）。</summary>
+    public static bool HasRuntimeSourceMaterials(ProjectSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        return MaterialsCache.GetValue(snapshot, static source => new SnapshotMaterialsCache(
+            !SourceMaterialCatalog.CollectForRuntime(
+                source.StyleOverride, source.Lyrics, source.LyricPresentation, source.PresetApplications).IsEmpty))
+            .HasRuntimeSourceMaterials;
+    }
 
     /// <summary>Preserves the exact old identity without media, otherwise binds the complete validated media input revision.</summary>
     public static string? Fingerprint(ProjectSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
+        return FingerprintCache.GetValue(snapshot, static source => new SnapshotFingerprintCache(ComputeFingerprint(source)))
+            .Fingerprint;
+    }
+
+    private static string? ComputeFingerprint(ProjectSnapshot snapshot)
+    {
         if (snapshot.MediaFeatureInput is not { } input)
         {
             if (snapshot.EffectInputsFingerprint is null) return null;
             // 快照不可变，目录检查只做一次；孤儿源仍参与源指纹，但没有运行输入时不要求空准备会话。
-            bool orphanOnly = Sources.GetValue(snapshot, static source => new(
-                !source.Effects.Instances.Any(instance => instance.Enabled)
-                && source.PresetApplications.Items.Any(item => !PresetApplicationTargets.Exists(source.Lyrics, source.LyricPresentation, item.Target))
-                && SourceMaterialCatalog.CollectForRuntime(source.StyleOverride, source.Lyrics, source.LyricPresentation, source.PresetApplications).IsEmpty)).OrphanOnly;
+            bool orphanOnly = !snapshot.Effects.Instances.Any(instance => instance.Enabled)
+                && snapshot.PresetApplications.Items.Any(item => !PresetApplicationTargets.Exists(snapshot.Lyrics, snapshot.LyricPresentation, item.Target))
+                && !HasRuntimeSourceMaterials(snapshot);
             return orphanOnly ? null : snapshot.EffectInputsFingerprint;
         }
         MediaFeatureInputValidator.Validate(input);

@@ -300,21 +300,50 @@ public sealed class VideoBackgroundFrameSource : IBackgroundFrameSource, IDispos
         }
     }
 
-    /// <summary>逐行搬运：Skia 的行距可能比源行距大（对齐填充），因此不能整块拷。</summary>
-    private static void Copy(VideoFrame frame, SKBitmap bitmap)
+    /// <summary>行距一致时整块拷贝，否则按行指针拷贝（避免逐行 Marshal.Copy + GetPixels 往返）。</summary>
+    private static unsafe void Copy(VideoFrame frame, SKBitmap bitmap)
     {
         int width = Math.Min(frame.Width, bitmap.Width);
         int height = Math.Min(frame.Height, bitmap.Height);
-        int rowBytes = width * 4;
-        int targetStride = bitmap.RowBytes;
+        if (width <= 0 || height <= 0 || frame.Stride <= 0) return;
 
-        for (int y = 0; y < height; y++)
+        int rowBytes = checked(width * 4);
+        int targetStride = bitmap.RowBytes;
+        if (targetStride <= 0) return;
+        int copyBytes = Math.Min(rowBytes, Math.Min(frame.Stride, targetStride));
+        if (copyBytes <= 0) return;
+
+        byte* dst = (byte*)bitmap.GetPixels(out IntPtr dstLength);
+        if (dst == null) return;
+        long dstLimit = dstLength.ToInt64();
+        long srcLimit = frame.Pixels.Length;
+
+        fixed (byte* src = frame.Pixels)
         {
-            Marshal.Copy(
-                frame.Pixels,
-                (y * frame.Stride),
-                bitmap.GetPixels() + (y * targetStride),
-                Math.Min(rowBytes, targetStride));
+            if (frame.Stride == targetStride && copyBytes == targetStride)
+            {
+                long totalBytes = checked((long)height * copyBytes);
+                if (totalBytes <= srcLimit && totalBytes <= dstLimit)
+                {
+                    Buffer.MemoryCopy(src, dst, dstLimit, totalBytes);
+                    GC.KeepAlive(bitmap);
+                    return;
+                }
+            }
+
+            for (int y = 0; y < height; y++)
+            {
+                long srcOffset = (long)y * frame.Stride;
+                long dstOffset = (long)y * targetStride;
+                if (srcOffset < 0 || dstOffset < 0
+                    || copyBytes > srcLimit - srcOffset
+                    || copyBytes > dstLimit - dstOffset)
+                {
+                    break;
+                }
+                Buffer.MemoryCopy(src + srcOffset, dst + dstOffset, dstLimit - dstOffset, copyBytes);
+            }
         }
+        GC.KeepAlive(bitmap);
     }
 }

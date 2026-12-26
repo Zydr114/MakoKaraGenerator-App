@@ -7,7 +7,9 @@
 #include <fcntl.h>
 #include <memory>
 #include <new>
+#include <poll.h>
 #include <string>
+#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -19,6 +21,9 @@ struct Slot : mkg::Image {
   SlotState state = SlotState::Free;
   mkg_gpu_lease lease{};
   uint64_t epoch = 0;
+  VkCommandBuffer command{};
+  VkFence fence{};
+  int cachedFd = -1;
 };
 template <class T> void Validate(const T *value) {
   if (!value || value->size != sizeof(T) ||
@@ -77,10 +82,21 @@ struct mkg_gpu_pool {
   mkg_gpu_pool_info info{};
   std::array<Slot, MKG_GPU_SLOT_COUNT> slots{};
   VkCommandPool commands{};
+  PFN_vkGetMemoryFdKHR getMemoryFd{};
   bool quarantined = false;
   uint32_t cursor = 0;
   uint64_t lastFrame = 0, blits = 0, waits = 0;
   ~mkg_gpu_pool() {
+    for (auto &slot : slots) {
+      if (slot.cachedFd >= 0) {
+        close(slot.cachedFd);
+        slot.cachedFd = -1;
+      }
+      if (slot.fence) {
+        vkDestroyFence(context.device, slot.fence, nullptr);
+        slot.fence = VK_NULL_HANDLE;
+      }
+    }
     if (commands)
       vkDestroyCommandPool(context.device, commands, nullptr);
     for (auto &slot : slots)
@@ -115,11 +131,14 @@ struct mkg_gpu_pool {
 };
 struct mkg_gpu_channel {
   int fd = -1;
+  int wakeFd = -1;
   bool listener = false;
   std::string path;
   dev_t pathDevice{};
   ino_t pathInode{};
   ~mkg_gpu_channel() {
+    if (wakeFd >= 0)
+      close(wakeFd);
     if (fd >= 0)
       close(fd);
     if (!path.empty()) {
@@ -163,19 +182,40 @@ extern "C" mkg_gpu_status mkg_gpu_pool_create_borrowed(
     Reset(pool->info);
     mkg::QueryCapabilities(pool->context, config->width, config->height, true,
                            &pool->info);
-    for (auto &slot : pool->slots) {
-      mkg::AllocateImage(
-          pool->context, config->width, config->height,
-          config->max_allocation_bytes - pool->info.allocation_bytes, slot);
-      pool->info.allocation_bytes += slot.allocation;
-    }
-    pool->info.slot_count = MKG_GPU_SLOT_COUNT;
+    pool->getMemoryFd = reinterpret_cast<PFN_vkGetMemoryFdKHR>(
+        vkGetDeviceProcAddr(pool->context.device, "vkGetMemoryFdKHR"));
+    if (!pool->getMemoryFd)
+      throw mkg::Failure(MKG_GPU_UNSUPPORTED,
+                         "memory fd procedure missing on device");
     VkCommandPoolCreateInfo create{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
-    create.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    create.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     create.queueFamilyIndex = context->queue_family;
     mkg::Check(vkCreateCommandPool(pool->context.device, &create, nullptr,
                                    &pool->commands),
                "create preview command pool");
+    VkCommandBuffer preallocated[MKG_GPU_SLOT_COUNT]{};
+    VkCommandBufferAllocateInfo allocateCmds{
+        VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    allocateCmds.commandPool = pool->commands;
+    allocateCmds.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocateCmds.commandBufferCount = MKG_GPU_SLOT_COUNT;
+    mkg::Check(vkAllocateCommandBuffers(pool->context.device, &allocateCmds,
+                                        preallocated),
+               "preallocate slot blit commands");
+    VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    for (uint32_t i = 0; i < MKG_GPU_SLOT_COUNT; i++) {
+      auto &slot = pool->slots[i];
+      mkg::AllocateImage(
+          pool->context, config->width, config->height,
+          config->max_allocation_bytes - pool->info.allocation_bytes, slot);
+      pool->info.allocation_bytes += slot.allocation;
+      slot.command = preallocated[i];
+      mkg::Check(vkCreateFence(pool->context.device, &fenceInfo, nullptr,
+                               &slot.fence),
+                 "create slot blit fence");
+      slot.cachedFd = mkg::ExportFd(pool->context, slot, pool->getMemoryFd);
+    }
+    pool->info.slot_count = MKG_GPU_SLOT_COUNT;
     *outInfo = pool->info;
     *outPool = pool.release();
     return MKG_GPU_OK;
@@ -239,15 +279,8 @@ extern "C" mkg_gpu_status mkg_gpu_pool_blit(mkg_gpu_pool *pool,
           MKG_GPU_INVALID_ARGUMENT,
           "source state/format or lease not suitable for one blit");
     try {
-      VkCommandBufferAllocateInfo allocate{
-          VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-      allocate.commandPool = pool->commands;
-      allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-      allocate.commandBufferCount = 1;
-      VkCommandBuffer command{};
-      mkg::Check(
-          vkAllocateCommandBuffers(pool->context.device, &allocate, &command),
-          "allocate blit command");
+      VkCommandBuffer command = slot.command;
+      mkg::Check(vkResetCommandBuffer(command, 0), "reset slot blit command");
       VkCommandBufferBeginInfo begin{
           VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
       begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -272,16 +305,18 @@ extern "C" mkg_gpu_status mkg_gpu_pool_blit(mkg_gpu_pool *pool,
           command, pool->context, slot, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
           VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
       mkg::Check(vkEndCommandBuffer(command), "end blit command");
+      mkg::Check(vkResetFences(pool->context.device, 1, &slot.fence),
+                 "reset slot blit fence");
       VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
       submit.commandBufferCount = 1;
       submit.pCommandBuffers = &command;
-      mkg::Check(vkQueueSubmit(pool->context.queue, 1, &submit, VK_NULL_HANDLE),
+      mkg::Check(vkQueueSubmit(pool->context.queue, 1, &submit, slot.fence),
                  "submit preview blit");
-      mkg::Check(vkQueueWaitIdle(pool->context.queue),
-                 "wait preview blit completion");
+      mkg::Check(vkWaitForFences(pool->context.device, 1, &slot.fence, VK_TRUE,
+                                 UINT64_MAX),
+                 "wait preview blit fence completion");
       pool->waits++;
       pool->blits++;
-      vkFreeCommandBuffers(pool->context.device, pool->commands, 1, &command);
       slot.external = true;
       slot.state = SlotState::Ready;
       return MKG_GPU_OK;
@@ -306,7 +341,14 @@ mkg_gpu_pool_export(mkg_gpu_pool *pool, const mkg_gpu_lease *lease,
     if (slot.state != SlotState::Ready)
       throw mkg::Failure(MKG_GPU_STALE_LEASE,
                          "lease is not ready or already exported");
-    int fd = mkg::ExportFd(pool->context, slot);
+    int fd = -1;
+    if (slot.cachedFd >= 0) {
+      fd = fcntl(slot.cachedFd, F_DUPFD_CLOEXEC, 0);
+      if (fd < 0)
+        throw mkg::Failure(MKG_GPU_IO_ERROR, "dup cached DMA_BUF fd failed");
+    } else {
+      fd = mkg::ExportFd(pool->context, slot, pool->getMemoryFd);
+    }
     Reset(*descriptor);
     descriptor->lease = slot.lease;
     descriptor->width = pool->config.width;
@@ -456,6 +498,9 @@ extern "C" mkg_gpu_status mkg_gpu_channel_listen(const char *path,
         socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (listener->fd < 0)
       throw mkg::Failure(MKG_GPU_IO_ERROR, "create listener socket failed");
+    listener->wakeFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (listener->wakeFd < 0)
+      throw mkg::Failure(MKG_GPU_IO_ERROR, "create listener wake eventfd failed");
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
     std::memcpy(address.sun_path, name.c_str(), length + 1);
@@ -494,6 +539,9 @@ extern "C" mkg_gpu_status mkg_gpu_channel_accept(mkg_gpu_channel *listener,
       return MKG_GPU_WOULD_BLOCK;
     if (peer->fd < 0)
       throw mkg::Failure(MKG_GPU_IO_ERROR, "accept failed");
+    peer->wakeFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (peer->wakeFd < 0)
+      throw mkg::Failure(MKG_GPU_IO_ERROR, "create peer wake eventfd failed");
     *peerPid = mkg::ipc::PeerPidSameUid(peer->fd);
     *outPeer = peer.release();
     return MKG_GPU_OK;
@@ -529,6 +577,47 @@ mkg_gpu_channel_receive_control(mkg_gpu_channel *peer, void *bytes,
                          "control packets must not contain FDs");
     std::memcpy(bytes, packet.bytes.data(), packet.bytes.size());
     *byteCount = packet.bytes.size();
+    return MKG_GPU_OK;
+  });
+}
+extern "C" mkg_gpu_status
+mkg_gpu_channel_wait_readable(mkg_gpu_channel *channel, int32_t timeout_ms,
+                              uint32_t *out_readable, mkg_gpu_error *error) {
+  if (out_readable)
+    *out_readable = 0;
+  return Guard(error, [&]() {
+    if (!channel || channel->fd < 0 || channel->wakeFd < 0 || !out_readable)
+      throw mkg::Failure(MKG_GPU_INVALID_ARGUMENT, "invalid wait channel");
+    pollfd fds[2]{};
+    fds[0].fd = channel->fd;
+    fds[0].events = POLLIN | POLLERR | POLLHUP;
+    fds[1].fd = channel->wakeFd;
+    fds[1].events = POLLIN;
+    int rc;
+    do {
+      rc = poll(fds, 2, timeout_ms);
+    } while (rc < 0 && errno == EINTR);
+    if (rc < 0)
+      throw mkg::Failure(MKG_GPU_IO_ERROR, "channel poll failed");
+    if (fds[1].revents & POLLIN) {
+      uint64_t drained = 0;
+      while (read(channel->wakeFd, &drained, sizeof(drained)) > 0) {
+      }
+    }
+    if (fds[0].revents & (POLLIN | POLLERR | POLLHUP))
+      *out_readable = 1;
+    return MKG_GPU_OK;
+  });
+}
+extern "C" mkg_gpu_status mkg_gpu_channel_wake(mkg_gpu_channel *channel,
+                                               mkg_gpu_error *error) {
+  return Guard(error, [&]() {
+    if (!channel || channel->wakeFd < 0)
+      throw mkg::Failure(MKG_GPU_INVALID_ARGUMENT, "invalid wake channel");
+    uint64_t one = 1;
+    ssize_t wrote = write(channel->wakeFd, &one, sizeof(one));
+    if (wrote < 0 && errno != EAGAIN)
+      throw mkg::Failure(MKG_GPU_IO_ERROR, "channel wake write failed");
     return MKG_GPU_OK;
   });
 }

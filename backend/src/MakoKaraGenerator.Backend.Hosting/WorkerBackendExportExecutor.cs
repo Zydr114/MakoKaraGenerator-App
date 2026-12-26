@@ -80,7 +80,8 @@ public sealed class WorkerBackendExportExecutor : IBackendExportExecutor,
         profile, input.Format, capabilities ? false : input.IncludeAudio, capabilities ? null : input.CandidatePath,
         capabilities || input.Audio is null ? null : new(input.Audio.Path, input.Audio.Size, input.Audio.Sha256,
             input.Audio.AudioProfile == BackendAudioInputProfiles.Pcm16Wave ? null : input.Audio.AudioProfile), _ffmpeg, _ffprobe,
-        input.Quality, input.ResourcePolicy ?? _resourcePolicy, input.VideoEncoder);
+        input.Quality, input.ResourcePolicy ?? _resourcePolicy, input.VideoEncoder,
+        capabilities ? null : input.VerificationMode);
     public Task<BackendExportCapabilities> ProbeAsync(CancellationToken cancellationToken = default)
         => ProbeAsync(null, cancellationToken);
 
@@ -131,7 +132,7 @@ public sealed class WorkerBackendExportExecutor : IBackendExportExecutor,
         return WorkerExportContract.DecodeReport(result.Payload, new(input.Format, input.IncludeAudio,
             snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight, snapshot.Composition.FrameRate.Numerator,
             snapshot.Composition.FrameRate.Denominator, plan.TotalFrames, plan.VideoDurationUs, input.Audio?.AudioProfile, input.Quality,
-            input.ResourcePolicy ?? _resourcePolicy));
+            input.ResourcePolicy ?? _resourcePolicy, VerificationMode: input.VerificationMode));
     }
     private async Task<WorkerMessage> InvokeAsync(byte[] payload, bool capabilities, int frames, IProgress<BackendJobProgressDto>? progress, CancellationToken token,
         ProjectSnapshot? snapshot = null, WorkerProcessProxy? sharedProxy = null, Action<BackendExportPreviewFrame>? onPreviewFrame = null)

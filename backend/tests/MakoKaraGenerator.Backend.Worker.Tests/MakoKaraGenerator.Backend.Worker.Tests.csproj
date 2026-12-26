@@ -14,6 +14,7 @@
     <ProjectReference Include="../MakoKaraGenerator.TestSupport/MakoKaraGenerator.TestSupport.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.TestSupport.Rendering/MakoKaraGenerator.TestSupport.Rendering.csproj" />
     <None Include="../Fixtures/ScriptEffectsV2/AdaptiveStroke/**/*" Link="effect-packages-v2/AdaptiveStroke/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Fixtures/ScriptEffectsV2/CursorTrail/**/*" Link="effect-packages-v2/CursorTrail/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/GpuStreamWorkerWire.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/AudioPreparationBaseline/*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -233,9 +233,12 @@ void DestroyImage(const Context &c, Image &image) noexcept {
     vkFreeMemory(c.device, image.memory, nullptr);
   image = {};
 }
-int ExportFd(const Context &c, const Image &image) {
-  auto getFd = reinterpret_cast<PFN_vkGetMemoryFdKHR>(
-      vkGetDeviceProcAddr(c.device, "vkGetMemoryFdKHR"));
+int ExportFd(const Context &c, const Image &image,
+             PFN_vkGetMemoryFdKHR cachedGetFd) {
+  auto getFd = cachedGetFd ? cachedGetFd
+                           : reinterpret_cast<PFN_vkGetMemoryFdKHR>(
+                                 vkGetDeviceProcAddr(c.device,
+                                                     "vkGetMemoryFdKHR"));
   if (!getFd)
     throw Failure(MKG_GPU_UNSUPPORTED, "memory fd procedure missing on device");
   VkMemoryGetFdInfoKHR info{VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR};

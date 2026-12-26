@@ -2,9 +2,15 @@ using MakoKaraGenerator.Core.Effects;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-// 固定宿主程序随编译图创建／释放；不在求值或 Render 内编译作者源码。
+// 进程级共享固定宿主程序；不在求值、Render 或每次会话创建时重复编译 SkSL。
 internal sealed class CompositionPayloadPrograms : IDisposable
 {
+    private static readonly Lazy<CompositionPayloadPrograms> SharedInstance = new(
+        static () => new CompositionPayloadPrograms(compileOwn: true, CancellationToken.None),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    internal static CompositionPayloadPrograms Shared => SharedInstance.Value;
+
     internal CompiledRuntimeShader WeightedColor { get; }
     internal CompiledRuntimeShader WeightedCoverage { get; }
     internal CompiledRuntimeShader Extract { get; }
@@ -17,8 +23,26 @@ internal sealed class CompositionPayloadPrograms : IDisposable
     internal CompiledRuntimeShader WipeColor { get; }
     /// <summary>扫字两侧擦除量按同一遮罩插值。</summary>
     internal CompiledRuntimeShader WipeErasure { get; }
+
     internal CompositionPayloadPrograms(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        var shared = Shared;
+        WeightedColor = shared.WeightedColor;
+        WeightedCoverage = shared.WeightedCoverage;
+        Extract = shared.Extract;
+        Color = shared.Color;
+        Erasure = shared.Erasure;
+        CoverageProduct = shared.CoverageProduct;
+        OpacityColor = shared.OpacityColor;
+        OpacityErasure = shared.OpacityErasure;
+        WipeColor = shared.WipeColor;
+        WipeErasure = shared.WipeErasure;
+    }
+
+    private CompositionPayloadPrograms(bool compileOwn, CancellationToken cancellationToken)
+    {
+        _ = compileOwn;
         CompiledRuntimeShader? extract = null, color = null, erasure = null, coverageProduct = null, opacityColor = null, opacityErasure = null,
             wipeColor = null, wipeErasure = null, weightedColor = null, weightedCoverage = null;
         try
@@ -76,10 +100,5 @@ internal sealed class CompositionPayloadPrograms : IDisposable
             wipeColor?.Dispose(); wipeErasure?.Dispose(); throw;
         }
     }
-    public void Dispose()
-    {
-        WeightedColor.Dispose(); WeightedCoverage.Dispose();
-        Extract.Dispose(); Color.Dispose(); Erasure.Dispose(); CoverageProduct.Dispose(); OpacityColor.Dispose(); OpacityErasure.Dispose();
-        WipeColor.Dispose(); WipeErasure.Dispose();
-    }
+    public void Dispose() { }
 }

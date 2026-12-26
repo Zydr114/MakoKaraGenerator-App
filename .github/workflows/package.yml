@@ -204,6 +204,11 @@ jobs:
             pkg-config \
             libsystemd-dev \
             libvulkan-dev \
+            libavformat-dev \
+            libavcodec-dev \
+            libavutil-dev \
+            libva-dev \
+            libdrm-dev \
             libgl1-mesa-dev \
             libegl1-mesa-dev \
             libfontconfig1-dev \
@@ -293,6 +298,7 @@ jobs:
       - name: Build Linux desktop bundle
         env:
           MAKO_BUILD_JOBS: '4'
+          MAKO_REQUIRE_GPU_EXPORT: '1'
           MakoMediaPresentationLinuxDevkitDir: ${{ github.workspace }}/.local/linux-media-presentation-devkit
         run: |
           set -euo pipefail
@@ -339,12 +345,34 @@ jobs:
               exit 1
             fi
           done
+          GPU_EXPORT_SO="$DIST/worker/libmako_gpu_export.so"
+          if [[ -L "$GPU_EXPORT_SO" || ! -f "$GPU_EXPORT_SO" ]]; then
+            echo "Missing or symlinked GPU zero-copy export bridge: $GPU_EXPORT_SO" >&2
+            exit 1
+          fi
+          GPU_EXPORT_LDD="$(LC_ALL=C ldd "$GPU_EXPORT_SO")"
+          echo "$GPU_EXPORT_LDD"
+          if grep -q "not found" <<<"$GPU_EXPORT_LDD"; then
+            echo "Unresolved shared library in libmako_gpu_export.so" >&2
+            exit 1
+          fi
+          node -e "
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const dist = process.argv[1];
+            const gpuManifest = JSON.parse(fs.readFileSync(path.join(dist, 'gpu-preview-manifest.json'), 'utf8'));
+            const deployment = JSON.parse(fs.readFileSync(path.join(dist, 'deployment.json'), 'utf8'));
+            if (!gpuManifest.files?.['worker/libmako_gpu_export.so']) throw new Error('Missing worker/libmako_gpu_export.so in gpu-preview-manifest.json');
+            if (!deployment.files?.['worker/libmako_gpu_export.so']) throw new Error('Missing worker/libmako_gpu_export.so in deployment.json');
+            if (!Object.keys(gpuManifest.sourceInputs ?? {}).some(k => k.startsWith('native/gpu-export/'))) throw new Error('Missing native/gpu-export sources in gpu-preview-manifest.json');
+          " "$DIST"
 
       - name: Package Linux x64 AppImage
         env:
           COMMIT_SHA: ${{ needs.prepare.outputs.commit_sha }}
           VERSION: ${{ needs.prepare.outputs.version }}
           ARTIFACT_VERSION: ${{ needs.prepare.outputs.artifact_version }}
+          MAKO_REQUIRE_GPU_EXPORT: '1'
         run: |
           set -euo pipefail
           mkdir -p .local/package-out

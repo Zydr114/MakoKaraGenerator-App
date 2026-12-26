@@ -168,7 +168,13 @@ function stageAppResources(appLibDir, frontendDist, backendDist, productVersion)
     },
   });
   copyDirectory(backendDist, join(resourcesDir, 'backend-dist'), { allowSymlinks: false });
-  backendHost.validateDesktopDeployment(join(resourcesDir, 'backend-dist'), ELECTRON_VERSION);
+  const staged = backendHost.validateDesktopDeployment(join(resourcesDir, 'backend-dist'), ELECTRON_VERSION);
+  if (
+    process.env.MAKO_REQUIRE_GPU_EXPORT === '1' &&
+    !Object.hasOwn(staged.gpuManifest.files, 'worker/libmako_gpu_export.so')
+  ) {
+    throw new Error('AppImage backend-dist 缺少必需的零拷贝导出原生库：worker/libmako_gpu_export.so');
+  }
   return appResourcesDir;
 }
 

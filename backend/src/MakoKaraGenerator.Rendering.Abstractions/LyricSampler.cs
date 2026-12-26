@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Text;
 using MakoKaraGenerator.Core.Time;
@@ -192,6 +193,92 @@ public sealed record LyricFrameSample
 /// </remarks>
 public static class LyricSampler
 {
+    private readonly record struct PrecomputedPiecewiseSegment(TimeRange Time, double WeightStart, double WeightEnd);
+
+    private sealed class LineSamplerMetadata
+    {
+        public readonly bool TokensMatchLineText;
+        public readonly LyricTokenKind[] TokenKinds;
+        public readonly int[] TokenOffsets;
+        public readonly int FirstContentIndex;
+        public readonly int[] RubyBaseTokenIndices;
+        public readonly Dictionary<string, PrecomputedPiecewiseSegment[]>? PiecewiseByTokenId;
+
+        public LineSamplerMetadata(LyricLine line)
+        {
+            int count = line.Tokens.Length;
+            TokenKinds = count == 0 ? [] : new LyricTokenKind[count];
+            TokenOffsets = count == 0 ? [] : new int[count];
+            int offset = 0;
+            int firstContent = -1;
+            for (int i = 0; i < count; i++)
+            {
+                string text = line.Tokens[i].Text;
+                TokenOffsets[i] = offset;
+                var kind = LyricTokenSemantics.Classify(text);
+                TokenKinds[i] = kind;
+                if (firstContent < 0 && kind == LyricTokenKind.Content)
+                {
+                    firstContent = i;
+                }
+                offset += text.Length;
+            }
+            FirstContentIndex = firstContent;
+
+            bool matches = count > 0 && offset == line.Text.Length;
+            if (matches)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    string text = line.Tokens[i].Text;
+                    if (!line.Text.AsSpan(TokenOffsets[i], text.Length).SequenceEqual(text))
+                    {
+                        matches = false;
+                        break;
+                    }
+                }
+            }
+            TokensMatchLineText = matches;
+
+            if (line.RubyAnnotations.IsEmpty)
+            {
+                RubyBaseTokenIndices = [];
+                PiecewiseByTokenId = null;
+                return;
+            }
+
+            Dictionary<string, int> tokenIndexById = new(count, StringComparer.Ordinal);
+            for (int i = 0; i < count; i++)
+            {
+                tokenIndexById.TryAdd(line.Tokens[i].Id, i);
+            }
+
+            int rubyCount = line.RubyAnnotations.Length;
+            RubyBaseTokenIndices = new int[rubyCount];
+            Dictionary<string, PrecomputedPiecewiseSegment[]>? piecewise = null;
+            for (int r = 0; r < rubyCount; r++)
+            {
+                RubyAnnotation annotation = line.RubyAnnotations[r];
+                int tokenIndex = tokenIndexById.TryGetValue(annotation.BaseTokenId, out int idx) ? idx : -1;
+                RubyBaseTokenIndices[r] = tokenIndex;
+                if (tokenIndex >= 0 && (piecewise is null || !piecewise.ContainsKey(annotation.BaseTokenId)))
+                {
+                    LyricToken token = line.Tokens[tokenIndex];
+                    if (TryGetUsableRange(token.Time, out long tokenStart, out long tokenEnd)
+                        && TryBuildPiecewiseSegments(annotation, tokenStart, tokenEnd, out PrecomputedPiecewiseSegment[] segments))
+                    {
+                        piecewise ??= new Dictionary<string, PrecomputedPiecewiseSegment[]>(StringComparer.Ordinal);
+                        piecewise[annotation.BaseTokenId] = segments;
+                    }
+                }
+            }
+            PiecewiseByTokenId = piecewise;
+        }
+    }
+
+    private static readonly ConditionalWeakTable<LyricLine, LineSamplerMetadata> LineMetadataCache = new();
+    private static LineSamplerMetadata GetLineMetadata(LyricLine line)
+        => LineMetadataCache.GetValue(line, static source => new LineSamplerMetadata(source));
     /// <summary>采样某个时刻的画面状态。</summary>
     /// <param name="lyrics">歌词文档。</param>
     /// <param name="timeUs">时刻（微秒）。</param>
@@ -219,9 +306,9 @@ public static class LyricSampler
     public static LyricFrameSample SampleLine(LyricLine line, long timeUs, int lineIndex = -1)
     {
         ArgumentNullException.ThrowIfNull(line);
+        LineSamplerMetadata metadata = GetLineMetadata(line);
         (double lineProgress, ProgressSource lineSource) = ComputeLineProgress(line, timeUs);
-        ImmutableArray<TokenSample> tokens = SampleTokens(line, timeUs);
-        bool matches = TokensMatchLineText(line, tokens);
+        ImmutableArray<TokenSample> tokens = SampleTokens(line, metadata, timeUs);
 
         return new LyricFrameSample
         {
@@ -231,9 +318,9 @@ public static class LyricSampler
             LineProgress = lineProgress,
             LineProgressSource = lineSource,
             Tokens = tokens,
-            RubySegments = SampleRubySegments(line, timeUs, tokens),
+            RubySegments = SampleRubySegments(line, metadata, timeUs, tokens),
             CurrentTokenIndex = FindCurrentTokenIndex(tokens),
-            TokensMatchLineText = matches,
+            TokensMatchLineText = metadata.TokensMatchLineText,
         };
     }
 
@@ -331,7 +418,7 @@ public static class LyricSampler
             return 0d;
         }
 
-        if (TrySamplePiecewise(line, token, timeUs, out double piecewiseProgress, out _))
+        if (TrySamplePiecewise(GetLineMetadata(line), token, timeUs, out double piecewiseProgress, out _))
         {
             return piecewiseProgress;
         }
@@ -353,14 +440,16 @@ public static class LyricSampler
             return [];
         }
 
-        if (!TryCollectPiecewiseSegments(line, token, tokenStart, tokenEnd, out List<(TimeRange Time, int Weight)> timed, out _))
+        LineSamplerMetadata metadata = GetLineMetadata(line);
+        if (metadata.PiecewiseByTokenId is null || !metadata.PiecewiseByTokenId.TryGetValue(token.Id, out PrecomputedPiecewiseSegment[]? timed))
         {
             return [];
         }
 
         SortedSet<long> cuts = [];
-        foreach ((TimeRange range, _) in timed)
+        foreach (PrecomputedPiecewiseSegment segment in timed)
         {
+            TimeRange range = segment.Time;
             if (range.StartUs > tokenStart && range.StartUs < tokenEnd) cuts.Add(range.StartUs);
             if (range.EndUs > tokenStart && range.EndUs < tokenEnd) cuts.Add(range.EndUs);
         }
@@ -369,7 +458,7 @@ public static class LyricSampler
     }
 
     /// <summary>为一行里的每个元素计算进度（含多拍注音分段同步与无时间空白/标点桥接）。</summary>
-    private static ImmutableArray<TokenSample> SampleTokens(LyricLine line, long timeUs)
+    private static ImmutableArray<TokenSample> SampleTokens(LyricLine line, LineSamplerMetadata metadata, long timeUs)
     {
         if (line.Tokens.IsEmpty)
         {
@@ -378,20 +467,20 @@ public static class LyricSampler
 
         int count = line.Tokens.Length;
         TokenSample[] samples = new TokenSample[count];
-        LyricTokenKind[] kinds = new LyricTokenKind[count];
-        int offset = 0;
+        LyricTokenKind[] kinds = metadata.TokenKinds;
+        int[] offsets = metadata.TokenOffsets;
 
         for (int i = 0; i < count; i++)
         {
             LyricToken token = line.Tokens[i];
             int length = token.Text.Length;
-            kinds[i] = LyricTokenSemantics.Classify(token.Text);
+            int offset = offsets[i];
 
             if (TryGetUsableRange(token.Time, out long start, out long end))
             {
                 double progress;
                 TokenPiecewiseProgress? activeSegment = null;
-                if (TrySamplePiecewise(line, token, timeUs, out double piecewiseProgress, out TokenPiecewiseProgress piece))
+                if (TrySamplePiecewise(metadata, token, timeUs, out double piecewiseProgress, out TokenPiecewiseProgress piece))
                 {
                     progress = piecewiseProgress;
                     activeSegment = piece;
@@ -417,21 +506,10 @@ public static class LyricSampler
             {
                 samples[i] = new TokenSample(i, offset, length, 0d, ProgressSource.Unavailable, IsCurrent: false);
             }
-
-            offset += length;
         }
 
         // 整行级无时间空白/标点裁剪跟亮桥接：绝不作用于未定时的实义元素。
-        int firstContentIndex = -1;
-        for (int i = 0; i < count; i++)
-        {
-            if (kinds[i] == LyricTokenKind.Content)
-            {
-                firstContentIndex = i;
-                break;
-            }
-        }
-
+        int firstContentIndex = metadata.FirstContentIndex;
         int prevContentIndex = -1;
         for (int i = 0; i < count; i++)
         {
@@ -487,47 +565,21 @@ public static class LyricSampler
         return [.. samples];
     }
 
-    private static RubyAnnotation? FindRubyForToken(LyricLine line, string tokenId)
-    {
-        foreach (RubyAnnotation annotation in line.RubyAnnotations)
-        {
-            if (annotation.BaseTokenId == tokenId)
-            {
-                return annotation;
-            }
-        }
-
-        return null;
-    }
-
-    private static bool TryCollectPiecewiseSegments(
-        LyricLine line,
-        LyricToken token,
+    private static bool TryBuildPiecewiseSegments(
+        RubyAnnotation ruby,
         long tokenStart,
         long tokenEnd,
-        out List<(TimeRange Time, int Weight)> timed,
-        out int totalWeight)
+        out PrecomputedPiecewiseSegment[] result)
     {
-        timed = [];
-        totalWeight = 0;
-
-        if (line.RubyAnnotations.IsEmpty)
-        {
-            return false;
-        }
-
-        RubyAnnotation? ruby = FindRubyForToken(line, token.Id);
-        if (ruby is null)
-        {
-            return false;
-        }
-
+        result = [];
         IReadOnlyList<RubyTextSegment> effective = ruby.EffectiveSegments;
         if (effective.Count < 2)
         {
             return false;
         }
 
+        List<(TimeRange Time, int Weight)> timed = new(effective.Count);
+        int totalWeight = 0;
         long previousEnd = tokenStart;
         foreach (RubyTextSegment segment in effective)
         {
@@ -556,11 +608,26 @@ public static class LyricSampler
             previousEnd = e;
         }
 
-        return timed.Count >= 2 && totalWeight > 0;
+        if (timed.Count < 2 || totalWeight <= 0)
+        {
+            return false;
+        }
+
+        result = new PrecomputedPiecewiseSegment[timed.Count];
+        int cumulative = 0;
+        for (int i = 0; i < timed.Count; i++)
+        {
+            double wStart = i == 0 ? 0d : (double)cumulative / totalWeight;
+            cumulative += timed[i].Weight;
+            double wEnd = i == timed.Count - 1 ? 1d : (double)cumulative / totalWeight;
+            result[i] = new PrecomputedPiecewiseSegment(timed[i].Time, wStart, wEnd);
+        }
+
+        return true;
     }
 
     private static bool TrySamplePiecewise(
-        LyricLine line,
+        LineSamplerMetadata metadata,
         LyricToken token,
         long timeUs,
         out double progress,
@@ -569,30 +636,21 @@ public static class LyricSampler
         progress = 0d;
         activeSegment = default;
 
-        if (!TryGetUsableRange(token.Time, out long tokenStart, out long tokenEnd)
-            || !TryCollectPiecewiseSegments(line, token, tokenStart, tokenEnd, out List<(TimeRange Time, int Weight)> timed, out int totalWeight))
+        if (metadata.PiecewiseByTokenId is null
+            || !metadata.PiecewiseByTokenId.TryGetValue(token.Id, out PrecomputedPiecewiseSegment[]? timed))
         {
             return false;
         }
 
-        double[] wStart = new double[timed.Count];
-        double[] wEnd = new double[timed.Count];
-        int cumulative = 0;
-        for (int i = 0; i < timed.Count; i++)
+        for (int i = 0; i < timed.Length; i++)
         {
-            wStart[i] = i == 0 ? 0d : (double)cumulative / totalWeight;
-            cumulative += timed[i].Weight;
-            wEnd[i] = i == timed.Count - 1 ? 1d : (double)cumulative / totalWeight;
-        }
-
-        for (int i = 0; i < timed.Count; i++)
-        {
-            TimeRange range = timed[i].Time;
+            PrecomputedPiecewiseSegment segment = timed[i];
+            TimeRange range = segment.Time;
             if (timeUs >= range.StartUs && timeUs < range.EndUs)
             {
                 double localRatio = Clamp01(Ratio(timeUs - range.StartUs, range.EndUs - range.StartUs));
-                progress = wStart[i] + (wEnd[i] - wStart[i]) * localRatio;
-                activeSegment = new TokenPiecewiseProgress(range, wStart[i], wEnd[i], InGap: false);
+                progress = segment.WeightStart + (segment.WeightEnd - segment.WeightStart) * localRatio;
+                activeSegment = new TokenPiecewiseProgress(range, segment.WeightStart, segment.WeightEnd, InGap: false);
                 return true;
             }
         }
@@ -600,19 +658,20 @@ public static class LyricSampler
         if (timeUs < timed[0].Time.StartUs)
         {
             progress = 0d;
-            activeSegment = new TokenPiecewiseProgress(timed[0].Time, wStart[0], wEnd[0], InGap: false);
+            activeSegment = new TokenPiecewiseProgress(timed[0].Time, timed[0].WeightStart, timed[0].WeightEnd, InGap: false);
             return true;
         }
 
-        if (timeUs >= timed[^1].Time.EndUs)
+        PrecomputedPiecewiseSegment last = timed[^1];
+        if (timeUs >= last.Time.EndUs)
         {
             progress = 1d;
-            activeSegment = new TokenPiecewiseProgress(timed[^1].Time, wStart[^1], wEnd[^1], InGap: false);
+            activeSegment = new TokenPiecewiseProgress(last.Time, last.WeightStart, last.WeightEnd, InGap: false);
             return true;
         }
 
         int lastFinished = -1;
-        for (int i = 0; i < timed.Count; i++)
+        for (int i = 0; i < timed.Length; i++)
         {
             if (timed[i].Time.EndUs <= timeUs)
             {
@@ -622,24 +681,27 @@ public static class LyricSampler
 
         if (lastFinished >= 0)
         {
-            progress = wEnd[lastFinished];
-            activeSegment = new TokenPiecewiseProgress(timed[lastFinished].Time, wStart[lastFinished], wEnd[lastFinished], InGap: true);
+            PrecomputedPiecewiseSegment finished = timed[lastFinished];
+            progress = finished.WeightEnd;
+            activeSegment = new TokenPiecewiseProgress(finished.Time, finished.WeightStart, finished.WeightEnd, InGap: true);
             return true;
         }
 
         progress = 0d;
-        activeSegment = new TokenPiecewiseProgress(timed[0].Time, wStart[0], wEnd[0], InGap: false);
+        activeSegment = new TokenPiecewiseProgress(timed[0].Time, timed[0].WeightStart, timed[0].WeightEnd, InGap: false);
         return true;
     }
 
     private static ImmutableArray<RubyTextSegmentSample> SampleRubySegments(
-        LyricLine line, long timeUs, ImmutableArray<TokenSample> tokens)
+        LyricLine line, LineSamplerMetadata metadata, long timeUs, ImmutableArray<TokenSample> tokens)
     {
         if (line.RubyAnnotations.IsEmpty) return [];
-        List<RubyTextSegmentSample> result = [];
-        foreach (RubyAnnotation annotation in line.RubyAnnotations)
+        List<RubyTextSegmentSample> result = new(line.RubyAnnotations.Length);
+        int[] baseTokenIndices = metadata.RubyBaseTokenIndices;
+        for (int r = 0; r < line.RubyAnnotations.Length; r++)
         {
-            int tokenIndex = Array.FindIndex(line.Tokens.ToArray(), token => token.Id == annotation.BaseTokenId);
+            RubyAnnotation annotation = line.RubyAnnotations[r];
+            int tokenIndex = baseTokenIndices[r];
             TokenSample tokenSample = tokenIndex >= 0 && tokenIndex < tokens.Length
                 ? tokens[tokenIndex] : default;
             int offset = 0;
@@ -679,31 +741,6 @@ public static class LyricSampler
         }
 
         return -1;
-    }
-
-    private static bool TokensMatchLineText(LyricLine line, ImmutableArray<TokenSample> tokens)
-    {
-        if (tokens.IsEmpty)
-        {
-            return false;
-        }
-
-        int expected = tokens[^1].Utf16End;
-
-        if (expected != line.Text.Length)
-        {
-            return false;
-        }
-
-        foreach (TokenSample token in tokens)
-        {
-            if (!line.Text.AsSpan(token.Utf16Start, token.Utf16Length).SequenceEqual(line.Tokens[token.Index].Text))
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private static double Ratio(long elapsed, long span) =>

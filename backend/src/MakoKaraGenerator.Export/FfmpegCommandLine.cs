@@ -1,4 +1,5 @@
 using System.Globalization;
+using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Export;
 
@@ -50,12 +51,15 @@ internal static class FfmpegCommandLine
         if (!request.Format.SupportsAlpha() && request.VideoEncoder == ExportVideoEncoder.Vaapi)
             arguments.AddRange(["-vaapi_device", request.VaapiDevicePath ?? HardwareEncoderProbe.TryFindLinuxVaapiDevice()]);
 
+        bool nv12Input = !request.Format.SupportsAlpha() && request.InputPixelFormat == PixelFormat.Nv12;
+        string rawPixelFormat = nv12Input ? "nv12" : RawPixelFormat;
+
         arguments.AddRange([
             // EXPORT-03：固定帧率的裸帧输入。
             "-f",
             "rawvideo",
             "-pix_fmt",
-            RawPixelFormat,
+            rawPixelFormat,
             "-s",
             string.Create(CultureInfo.InvariantCulture, $"{request.Width}x{request.Height}"),
             "-r",
@@ -116,7 +120,7 @@ internal static class FfmpegCommandLine
         }
         else
         {
-            arguments.AddRange(HardwareEncodingArguments(request.VideoEncoder, preset.Quality));
+            arguments.AddRange(HardwareEncodingArguments(request.VideoEncoder, preset.Quality, nv12Input));
         }
 
         if (withAudio)
@@ -179,6 +183,80 @@ internal static class FfmpegCommandLine
         return arguments;
     }
 
+    internal static int HardwareQp(ExportQuality quality) => quality switch
+    {
+        ExportQuality.Draft => 26,
+        ExportQuality.Standard => 20,
+        ExportQuality.High => 16,
+        _ => throw new ArgumentOutOfRangeException(nameof(quality), quality, "未知的导出质量档位。"),
+    };
+
+    /// <summary>拼出零拷贝视频流与音轨的 <c>-c:v copy</c> 极速封装参数表。</summary>
+    internal static IReadOnlyList<string> BuildAudioRemux(VideoEncodingRequest request, string videoInputPath)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(videoInputPath);
+        if (string.IsNullOrWhiteSpace(request.AudioPath))
+            throw new ArgumentException("无音轨时不需要封装合并。", nameof(request));
+
+        List<string> arguments =
+        [
+            "-hide_banner",
+            "-nostdin",
+            "-loglevel",
+            "warning",
+            "-i",
+            videoInputPath,
+        ];
+
+        if (request.AudioInputFormat is "mp3" or "flac") arguments.Insert(0, "-xerror");
+
+        if (request.AudioInputFormat is { } inputFormat)
+        {
+            if (inputFormat is "mp3" or "flac") arguments.AddRange(["-err_detect", "explode"]);
+            arguments.Add("-protocol_whitelist"); arguments.Add("file,pipe");
+            arguments.Add("-f"); arguments.Add(inputFormat);
+        }
+        arguments.Add("-i");
+        arguments.Add(request.AudioPath!);
+
+        arguments.AddRange(["-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy"]);
+
+        AudioEncodingPlan plan = request.AudioPlan ?? AudioEncodingPlan.Decide(null);
+        arguments.Add("-c:a");
+        if (plan.Copy)
+        {
+            arguments.Add("copy");
+        }
+        else
+        {
+            arguments.Add(plan.CodecName);
+            arguments.Add("-b:a");
+            arguments.Add(AudioBitrate);
+        }
+
+        if (request.NormalizeAudioDuration) arguments.AddRange(["-af", "apad"]);
+        else if (request.AudioInputFormat is null) arguments.Add("-shortest");
+
+        decimal durationSeconds = (decimal)request.TotalFrames * request.FrameRate.Denominator
+            / request.FrameRate.Numerator;
+        arguments.Add("-t");
+        arguments.Add(durationSeconds.ToString("0.#########", CultureInfo.InvariantCulture));
+
+        arguments.Add("-movflags");
+        arguments.Add("+faststart");
+
+        if (request.MaximumOutputBytes is { } maximum)
+        {
+            arguments.Add("-fs");
+            arguments.Add(checked(maximum + 64L * 1024L).ToString(CultureInfo.InvariantCulture));
+        }
+
+        arguments.Add(request.Overwrite ? "-y" : "-n");
+        arguments.Add(request.OutputPath);
+        return arguments;
+    }
+
     internal static string HardwareCodecName(ExportVideoEncoder encoder) => encoder switch
     {
         ExportVideoEncoder.Nvenc => "h264_nvenc",
@@ -188,7 +266,7 @@ internal static class FfmpegCommandLine
         _ => throw new ArgumentOutOfRangeException(nameof(encoder), encoder, "需要已选定的硬件编码器。"),
     };
 
-    internal static string[] HardwareEncodingArguments(ExportVideoEncoder encoder, ExportQuality quality)
+    internal static string[] HardwareEncodingArguments(ExportVideoEncoder encoder, ExportQuality quality, bool nv12Input = false)
     {
         (string qp, string nvencPreset, string qsvPreset, string amfQuality) = quality switch
         {
@@ -200,10 +278,10 @@ internal static class FfmpegCommandLine
         string codec = HardwareCodecName(encoder);
         return encoder switch
         {
-            ExportVideoEncoder.Nvenc => ["-c:v", codec, "-pix_fmt", "yuv420p", "-rc", "vbr", "-cq", qp, "-b:v", "0", "-preset", nvencPreset],
-            ExportVideoEncoder.Vaapi => ["-vf", "format=nv12,hwupload", "-c:v", codec, "-qp", qp],
+            ExportVideoEncoder.Nvenc => ["-c:v", codec, "-pix_fmt", nv12Input ? "nv12" : "yuv420p", "-rc", "vbr", "-cq", qp, "-b:v", "0", "-preset", nvencPreset],
+            ExportVideoEncoder.Vaapi => ["-vf", nv12Input ? "hwupload" : "format=nv12,hwupload", "-c:v", codec, "-qp", qp],
             ExportVideoEncoder.Qsv => ["-c:v", codec, "-pix_fmt", "nv12", "-global_quality", qp, "-preset", qsvPreset],
-            ExportVideoEncoder.Amf => ["-c:v", codec, "-pix_fmt", "yuv420p", "-rc", "cqp", "-qp_i", qp, "-qp_p", qp, "-quality", amfQuality],
+            ExportVideoEncoder.Amf => ["-c:v", codec, "-pix_fmt", nv12Input ? "nv12" : "yuv420p", "-rc", "cqp", "-qp_i", qp, "-qp_p", qp, "-quality", amfQuality],
             _ => throw new ArgumentOutOfRangeException(nameof(encoder), encoder, "需要已选定的硬件编码器。"),
         };
     }

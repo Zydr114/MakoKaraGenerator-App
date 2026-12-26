@@ -116,6 +116,8 @@ public sealed partial class SkiaRenderPipeline
             return;
         }
         float pad = Math.Max(LayoutDecorationExtent(style), LayoutDecorationExtent(style.ForState(true)));
+        float extraPad = pad + 8f;
+        SKRect unitBounds = new((float)rect.Left - extraPad, (float)rect.Top - extraPad, (float)rect.Right + extraPad, (float)rect.Bottom + extraPad);
         float left = (float)rect.Left - pad, right = (float)rect.Right + pad;
         bool ltr = animation.Direction == LeadInDirection.LeftToRight;
         float split = left + (float)(ltr ? p : 1 - p) * (right - left);
@@ -126,7 +128,7 @@ public sealed partial class SkiaRenderPipeline
             // Add the two complementary premultiplied colors before compositing the unit.
             // SrcOver between the masked passes would make an opaque unit translucent at the split.
             using var layer = capture?.Layer("CaptureLeadInWipeBlend");
-            int depth = canvas.SaveLinearLayer();
+            int depth = canvas.SaveLinearLayer(unitBounds);
             try
             {
                 Masked(false, !ltr);
@@ -153,7 +155,7 @@ public sealed partial class SkiaRenderPipeline
                 return;
             }
             using var reservation = capture?.Layer("CaptureLeadInWipeLayer");
-            int layer = canvas.SaveLinearLayer(blend);
+            int layer = canvas.SaveLinearLayer(unitBounds, blend);
             State(sung);
             using var shader = SKShader.CreateLinearGradient(new(split - feather / 2, 0), new(split + feather / 2, 0),
                 keepLeft ? [SKColors.White, SKColors.Transparent] : [SKColors.Transparent, SKColors.White], [0f, 1f], SKShaderTileMode.Clamp);
@@ -180,7 +182,9 @@ public sealed partial class SkiaRenderPipeline
                 _geometry.LayoutEngine.DrawOutline(surface, shaped, options, x, y,
                     (outline.IsEnabled ? outline.TotalWidthPx : 0) + spread,
                     spread > 0 ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin),
-                    SKColors.White, antialias, default, expanded ? SKBlendMode.SrcOver : SKBlendMode.DstOut));
+                    SKColors.White, antialias, default, expanded ? SKBlendMode.SrcOver : SKBlendMode.DstOut),
+                ComputeTextLayerBounds(shaped, x, y, default,
+                    (outline.IsEnabled ? outline.TotalWidthPx : 0) * 4.5f + LayoutDecorationExtent(state) + 8f));
             var fill = sung ? state.SungFill : state.UnsungFill;
             var g = lead.Geometry;
             float start = (float)(g.SharedHorizontalGradientLeft ?? g.GroupLeft);

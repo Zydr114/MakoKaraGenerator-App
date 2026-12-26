@@ -120,6 +120,8 @@ export class GpuPreviewController {
   private needsReconcile = false;
   /** 背景媒体特征分析推进后，同一修订的固定输入需要重新捕获。 */
   private inputStale = false;
+  private lastPlayingStateUpdateMs = 0;
+  private earlyDrawn: { streamId: string; producerEpoch: string; inputGeneration: string; timelineResetId: string | undefined; timeUs: number; diagnostics?: GpuDiagnosticsSummary } | undefined;
   private readonly timings:{kind:string;streamId:string;inputGeneration:string;sourceRevision:string;rendererPerformanceMs:number}[]=[];
   private inputEffective(kind:string):void {
     if(!this.stream)return;
@@ -145,11 +147,22 @@ export class GpuPreviewController {
     this.unsubscribe=bridge.onPreviewState(event=>{
       if(this.disposed)return;
       const current=this.stream;
+      if(event.type==='drawn'&&this.attached&&current&&event.streamId===current.streamId&&event.producerEpoch===current.producerEpoch&&event.inputGeneration!==current.inputGeneration&&event.inputGeneration!==undefined&&event.timeUs!==undefined){
+        this.earlyDrawn={streamId:event.streamId,producerEpoch:event.producerEpoch,inputGeneration:event.inputGeneration,timelineResetId:event.timelineResetId,timeUs:event.timeUs,...(event.diagnostics?{diagnostics:event.diagnostics}:{})};
+        return;
+      }
       if(event.streamId!==undefined&&(!current||event.streamId!==current.streamId||event.producerEpoch!==current.producerEpoch||event.inputGeneration!==current.inputGeneration))return;
       if(event.diagnostics)this.state$.set({...this.state$.get(),diagnostics:event.diagnostics});
       if(event.type==='failed'){this.blocked=true;this.needsRecreate=true;this.needsReconcile=true;this.state$.set({...this.state$.get(),status:'error',error:knownRenderFailureText(event.code)??event.code??'连续预览失败'});}
       if(event.type==='drawn'&&this.attached&&current&&event.streamId===current.streamId&&event.producerEpoch===current.producerEpoch&&event.inputGeneration===current.inputGeneration&&event.timelineResetId===this.want?.playback.timelineResetId&&event.timeUs!==undefined){
-        this.state$.set({status:'ready',api:current.api,transport:current.transport,frameRevision:current.source.sourceRevision as Revision,frameTimeUs:event.timeUs,...(event.diagnostics?{diagnostics:event.diagnostics}:{})});
+        const prev=this.state$.get();
+        const isPlaying=this.want?.playback.mode==='playing';
+        const sameMeta=prev.status==='ready'&&prev.api===current.api&&prev.transport===current.transport&&prev.frameRevision===current.source.sourceRevision&&event.diagnostics===undefined;
+        const nowMs=performance.now();
+        if(!isPlaying||!sameMeta||nowMs-this.lastPlayingStateUpdateMs>=80){
+          this.lastPlayingStateUpdateMs=nowMs;
+          this.state$.set({status:'ready',api:current.api,transport:current.transport,frameRevision:current.source.sourceRevision as Revision,frameTimeUs:event.timeUs,...(event.diagnostics?{diagnostics:event.diagnostics}:{})});
+        }
       }
     });
   }
@@ -297,20 +310,33 @@ export class GpuPreviewController {
               sourceRevision=undefined;
               this.inputEffective('create-response');
             }else if(this.stream.source.sourceRevision!==want.revision||this.inputStale||!sameSize(this.stream.size,size)){
-              this.sent=undefined;
-              await this.detachIfAttached();
-              if(this.disposed||!this.enabled||this.blocked||this.size!==size||this.want?.revision!==want.revision)continue;
-              if(this.stream.source.sourceRevision!==want.revision||this.inputStale){
-                this.inputStale=false;
-                sourceRevision=want.revision;
-                this.stream=await this.client.gpuPreview.replaceInput(this.stream.streamId,{expectedStreamRevision:this.stream.streamRevision,source:{kind:'project',sourceId:this.projectSessionId,sourceRevision:want.revision}});
-                sourceRevision=undefined;
-                this.inputEffective('input-replacement-response');
-              }else{
+              const needsResize=!sameSize(this.stream.size,size);
+              if(needsResize){
+                this.sent=undefined;
+                await this.detachIfAttached();
+                if(this.disposed||!this.enabled||this.blocked||this.size!==size||this.want?.revision!==want.revision)continue;
                 const { api, transport }=this.stream;
                 this.state$.set({status:'rendering',api,transport});
                 this.stream=await this.client.gpuPreview.resize(this.stream.streamId,{expectedStreamRevision:this.stream.streamRevision,size});
                 this.inputEffective('resize-response');
+              }else{
+                // 同尺寸换源走 In-Place 热更新：保持桌面附着与 3 槽池不断开，仅在后端返回新池代次时回退重连。
+                const prevStream=this.stream;
+                this.inputStale=false;
+                sourceRevision=want.revision;
+                const nextStream=await this.client.gpuPreview.replaceInput(prevStream.streamId,{expectedStreamRevision:prevStream.streamRevision,source:{kind:'project',sourceId:this.projectSessionId,sourceRevision:want.revision}});
+                sourceRevision=undefined;
+                this.stream=nextStream;
+                this.inputEffective('input-replacement-response');
+                const hotKept=this.attached&&nextStream.producerEpoch===prevStream.producerEpoch&&nextStream.poolGeneration===prevStream.poolGeneration;
+                if(!hotKept){
+                  this.sent=undefined;
+                  await this.detachIfAttached();
+                }else if(this.earlyDrawn&&this.earlyDrawn.streamId===nextStream.streamId&&this.earlyDrawn.producerEpoch===nextStream.producerEpoch&&this.earlyDrawn.inputGeneration===nextStream.inputGeneration&&this.earlyDrawn.timelineResetId===this.want?.playback.timelineResetId){
+                  const early=this.earlyDrawn;
+                  this.earlyDrawn=undefined;
+                  this.state$.set({status:'ready',api:nextStream.api,transport:nextStream.transport,frameRevision:nextStream.source.sourceRevision as Revision,frameTimeUs:early.timeUs,...(early.diagnostics?{diagnostics:early.diagnostics}:{})});
+                }
               }
             }
             const stream=this.stream;

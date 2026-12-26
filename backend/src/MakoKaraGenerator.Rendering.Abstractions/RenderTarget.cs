@@ -23,6 +23,12 @@ public enum PixelFormat
 {
     /// <summary>BGRA 8888，预乘 alpha。</summary>
     Bgra8888Premultiplied,
+
+    /// <summary>BGRA 8888，直乘（straight）alpha（透明导出直写编码器，跳过 CPU 反预乘）。</summary>
+    Bgra8888Straight,
+
+    /// <summary>半平面 YUV 4:2:0（BT.601 limited range）：Y 平面（W×H）+ 交错 UV 平面（W×H/2），总计 1.5 BPP。</summary>
+    Nv12,
 }
 
 /// <summary>

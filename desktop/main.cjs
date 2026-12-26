@@ -194,6 +194,10 @@ function closeStreamConnection(s, conn = s?.connection) {
   try { s.pollController?.stop(); } catch {}
   s.pollController = null;
   s.resetPollBackoff = null;
+  if (s.watchingBroker && conn && typeof broker?.unwatch === 'function') {
+    try { broker.unwatch(conn); } catch {}
+  }
+  s.watchingBroker = false;
   try { s.shmConsumer?.close(); } catch {}
   s.shmConsumer = null;
   if (s.pendingRendererPort) {
@@ -324,7 +328,8 @@ function validateFrame(s,packet) {
   if(diagnostics(m.diagnostics)?.errorCount)throw new Error('GPU error diagnostics cannot publish a successful frame');
   if(m.type!=='frame'||m.protocolVersion!==1||packet.peerPid!==s.workerPid||m.streamId!==s.streamId||m.hostInstanceId!==config.hostInstanceId||m.producerEpoch!==s.producerEpoch||m.consumerEpoch!=='1')throw new Error('Frame producer identity mismatch');
   for(const k of ['producerEpoch','inputGeneration','timelineEpoch','poolGeneration','slotEpoch'])if(!positive(m[k]))throw new Error('Invalid frame epoch');
-  if(m.inputGeneration!==s.inputGeneration||m.poolGeneration!==s.poolGeneration)throw new Error('Unexpected frame generation');
+  const genValid=m.inputGeneration===s.inputGeneration||(s.retiredInputGenerations?.has(m.inputGeneration)??false);
+  if(!genValid||m.poolGeneration!==s.poolGeneration)throw new Error('Unexpected frame generation');
   if(!Number.isSafeInteger(m.frameSeq)||m.frameSeq<=s.lastFrame||!Number.isSafeInteger(m.controlSeq)||m.controlSeq<1||!Number.isSafeInteger(m.timeUs)||m.timeUs<0||typeof m.timelineResetId!=='string'||!decimal(m.renderStartMonotonicNs)||!decimal(m.producerReadyMonotonicNs))throw new Error('Invalid frame time or sequence');
   if(!Number.isSafeInteger(m.slotId)||m.slotId<0||m.slotId>=3||BigInt(m.slotEpoch)<=(s.slotEpochs.get(m.slotId)??0n)||[...s.imports.values()].some(i=>i.metadata.slotId===m.slotId)||s.imports.size>=3)throw new Error('GPU pool bound or lease violated');
   if(m.width!==s.size.width||m.height!==s.size.height||m.format!=='BGRA_8888'||m.fourcc!=='AR24'||m.origin!=='top-left'||m.alphaMode!=='premultiplied'||m.colorSpace!=='srgb'||m.sync!=='queue-idle-foreign-release'||!['runtime','synthetic-gpu'].includes(m.provider)||m.counters?.cpuPixelReadbacks!==0)throw new Error('Unsupported GPU texture contract');
@@ -343,7 +348,7 @@ async function consume(s,packet) {
     targetFrame:()=>window.webContents.mainFrame,
     onImported:item=>{item.receivedNs=packet.receivedNs;s.imports.set(leaseKey(item.metadata),item);sTelemetry.imported++;sTelemetry.peakOutstanding=Math.max(sTelemetry.peakOutstanding,s.imports.size);},
     shouldTransfer:m=>{
-      const current=!s.stopping&&stream===s&&!window.isDestroyed()&&window.isVisible()&&s.desired&&m.timelineResetId===s.desired.timelineResetId&&m.controlSeq>=s.barrierSeq;
+      const current=!s.stopping&&stream===s&&!window.isDestroyed()&&window.isVisible()&&s.desired&&m.inputGeneration===s.inputGeneration&&m.timelineResetId===s.desired.timelineResetId&&m.controlSeq>=s.barrierSeq;
       if(!current)sTelemetry.rejectedStale++;
       return current;
     },
@@ -401,7 +406,7 @@ function flushControl(s) {
 }
 function packet(s,p) {
   const m=p.metadata;
-  s.lastPacketType=['hello-accepted','frame','clock-ping','clock-calibrated','control-applied','state','stopped','failed'].includes(m.type)?m.type:'unknown';
+  s.lastPacketType=['hello-accepted','frame','clock-ping','clock-calibrated','control-applied','input-updated','state','stopped','failed'].includes(m.type)?m.type:'unknown';
   p.receivedNs=process.hrtime.bigint();
   if(s.transport!=='shm'&&p.peerPid!==s.workerPid)throw new Error('Worker peer PID mismatch');
   validateWorkerMessage(m,s,config);
@@ -410,7 +415,7 @@ function packet(s,p) {
     if(s.transport==='shm'){
       try{
         if(!s.shmConsumer)throw new Error('SHM consumer not initialized before frame');
-        const current=!s.stopping&&stream===s&&!window.isDestroyed()&&window.isVisible()&&s.desired&&m.timelineResetId===s.desired.timelineResetId&&m.controlSeq>=s.barrierSeq;
+        const current=!s.stopping&&stream===s&&!window.isDestroyed()&&window.isVisible()&&s.desired&&m.inputGeneration===s.inputGeneration&&m.timelineResetId===s.desired.timelineResetId&&m.controlSeq>=s.barrierSeq;
         if(current)s.lastFrameReceivedNs.set(leaseKey(m),p.receivedNs);
         s.shmConsumer.consumeFrame(m);
         if(current){sTelemetry.imported++;sTelemetry.transferred++;sTelemetry.peakOutstanding=Math.max(sTelemetry.peakOutstanding,s.shmConsumer.getPeakOutstanding());}
@@ -422,6 +427,19 @@ function packet(s,p) {
   }
   if(s.transport!=='shm'){for(const fd of p.fds)broker.closeFd(fd);}
   if(p.fds.length)throw new Error('Control packet carried handles');
+  if(m.type==='input-updated'){
+    if(!s.hello||m.previousInputGeneration!==s.inputGeneration||m.poolGeneration!==s.poolGeneration)throw new Error('Invalid Worker input-updated');
+    s.retiredInputGenerations.add(s.inputGeneration);
+    if(s.retiredInputGenerations.size>8)s.retiredInputGenerations.delete(s.retiredInputGenerations.values().next().value);
+    s.inputGeneration=m.inputGeneration;
+    s.expectedInputGeneration=m.inputGeneration;
+    if(s.transport==='shm')s.shmConsumer?.updateInputGeneration(m.inputGeneration);
+    if(window&&!window.isDestroyed()){
+      window.webContents.send('mako-gpu:input-updated',{...controlIdentity(s),poolGeneration:s.poolGeneration,attachSeq:s.attachSeq});
+    }
+    safeState({type:'input-updated',...controlIdentity(s),poolGeneration:s.poolGeneration});
+    return;
+  }
   if(m.type==='hello-accepted'){
     if(s.hello||m.protocolVersion!==1||m.streamId!==s.streamId||m.hostInstanceId!==config.hostInstanceId||m.producerEpoch!==s.producerEpoch||m.consumerId!==config.consumerId||m.consumerEpoch!=='1'||m.inputGeneration!==s.expectedInputGeneration||m.poolGeneration!==s.poolGeneration||m.echoSenderMonotonicNs!==s.helloNs)throw new Error('Invalid Worker handshake');
     s.api=m.api??'vulkan';
@@ -438,7 +456,7 @@ function packet(s,p) {
         streamIdentity:{streamId:s.streamId},
         hostConfig:{hostInstanceId:config.hostInstanceId,producerEpoch:s.producerEpoch,inputGeneration:m.inputGeneration,poolGeneration:m.poolGeneration},
         port:port1,
-        shouldTransfer:meta=>!s.stopping&&stream===s&&!window.isDestroyed()&&window.isVisible()&&s.desired&&meta.timelineResetId===s.desired.timelineResetId&&meta.controlSeq>=s.barrierSeq,
+        shouldTransfer:meta=>!s.stopping&&stream===s&&!window.isDestroyed()&&window.isVisible()&&s.desired&&meta.inputGeneration===s.inputGeneration&&meta.timelineResetId===s.desired.timelineResetId&&meta.controlSeq>=s.barrierSeq,
         sendRelease:rel=>{if(lost||ending||!s.connection)return;send(s,rel);sTelemetry.acknowledgedUnique++;completeStop(s);},
         onFrameCompleted:({metadata:meta,drawn,timings,counters})=>{
           const key=leaseKey(meta),receivedNs=s.lastFrameReceivedNs.get(key)??process.hrtime.bigint();
@@ -532,7 +550,7 @@ async function attach(streamId,expectedInputGeneration) {
     if(!['dma-buf','shm'].includes(transport)||!positive(claim.producerEpoch)||!positive(claim.poolGeneration)||claim.inputGeneration!==expectedInputGeneration||!claim.size||!Number.isInteger(claim.size.width)||!Number.isInteger(claim.size.height)||claim.size.width<64||claim.size.height<64||claim.size.width>2560||claim.size.height>1440||!Number.isSafeInteger(claim.workerPid)||claim.workerPid<1||typeof claim.brokerEndpoint!=='string'||claim.brokerEndpoint.length===0||claim.brokerEndpoint.length>512||claim.brokerEndpoint.includes('\0')||(transport==='dma-buf'&&!path.isAbsolute(claim.brokerEndpoint))||typeof claim.handshake!=='string'||claim.handshake.length>512)throw new Error('Invalid desktop claim');
     if(transport==='shm'&&!shmBridge)throw new Error('Desktop SHM bridge addon unavailable');
     if(transport==='dma-buf'&&!broker)throw new Error('Desktop DMA-BUF broker addon unavailable');
-    const s={streamId,transport,api:'vulkan',workerPid:claim.workerPid,producerEpoch:claim.producerEpoch,poolGeneration:claim.poolGeneration,size:claim.size,expectedInputGeneration,imports:new Map(),lastFrameReceivedNs:new Map(),shmDrawnKeys:new Set(),slotEpochs:new Map(),lastFrame:0,controlSeq:0,barrierSeq:1};
+    const s={streamId,transport,api:'vulkan',workerPid:claim.workerPid,producerEpoch:claim.producerEpoch,poolGeneration:claim.poolGeneration,size:claim.size,expectedInputGeneration,retiredInputGenerations:new Set(),imports:new Map(),lastFrameReceivedNs:new Map(),shmDrawnKeys:new Set(),slotEpochs:new Map(),lastFrame:0,controlSeq:0,barrierSeq:1};
     stream=s;
     const until=Date.now()+5000;
     stage='connectBroker';
@@ -563,28 +581,36 @@ async function attach(streamId,expectedInputGeneration) {
     stage='hello';
     send(s,{type:'hello',protocolVersion:1,consumerId:config.consumerId,consumerEpoch:'1',streamId,hostInstanceId:config.hostInstanceId,producerEpoch:s.producerEpoch,handshake:claim.handshake,senderMonotonicNs:s.helloNs});
     if(s.transport!=='shm'){
-      s.pollController=createAdaptiveDmaBufPoller({
-        stream:s,
-        pollOnce:()=>{
-          const pollStarted=performanceDiagnostics?process.hrtime.bigint():null;
-          let receivedAny=false;
-          try{
-            for(let count=0;count<16&&s.connection;count++){
-              const p=broker.receive(s.connection);
-              if(!p)break;
-              receivedAny=true;
-              packet(s,p);
-            }
-          }catch(error){
-            handleBrokerProtocolError(s,error);
-          }finally{
-            if(pollStarted!==null){const end=process.hrtime.bigint();if(end-pollStarted>=10000000n)performanceDiagnostics.add('main-poll',pollStarted,end,{lease:performanceDiagnostics.identity(s.lastFrameMetadata)});}
+      const drainBroker=()=>{
+        if(!s.connection||s.isolated)return false;
+        const pollStarted=performanceDiagnostics?process.hrtime.bigint():null;
+        let receivedAny=false;
+        try{
+          for(let count=0;count<32&&s.connection;count++){
+            const p=broker.receive(s.connection);
+            if(!p)break;
+            receivedAny=true;
+            packet(s,p);
           }
-          return receivedAny;
-        },
-        isIdle:()=>!!(s.hello&&!s.stopping&&!s.executing&&!s.pending&&s.desired?.mode==='paused'&&streamOutstanding(s)===0),
-      });
-      s.resetPollBackoff=()=>s.pollController?.reset();
+        }catch(error){
+          handleBrokerProtocolError(s,error);
+        }finally{
+          if(pollStarted!==null){const end=process.hrtime.bigint();if(end-pollStarted>=10000000n)performanceDiagnostics.add('main-poll',pollStarted,end,{lease:performanceDiagnostics.identity(s.lastFrameMetadata)});}
+        }
+        return receivedAny;
+      };
+      if(typeof broker.watch==='function'){
+        broker.watch(s.connection, drainBroker);
+        s.watchingBroker=true;
+        drainBroker();
+      }else{
+        s.pollController=createAdaptiveDmaBufPoller({
+          stream:s,
+          pollOnce:drainBroker,
+          isIdle:()=>!!(s.hello&&!s.stopping&&!s.executing&&!s.pending&&s.desired?.mode==='paused'&&streamOutstanding(s)===0),
+        });
+        s.resetPollBackoff=()=>s.pollController?.reset();
+      }
     }
     await Promise.race([hello,delay(5000).then(()=>{if(!s.hello)throw new Error('GPU handshake deadline');})]);
     if(ending||closingProcess||!window||window.isDestroyed())throw new Error('Desktop is closing');

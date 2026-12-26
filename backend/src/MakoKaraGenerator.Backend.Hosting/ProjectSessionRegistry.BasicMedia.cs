@@ -39,7 +39,6 @@ public sealed partial class ProjectSessionRegistry
                     token.ThrowIfCancellationRequested();
                     if (waveform is null || waveform.Peaks.DurationUs <= 0)
                         return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.NoAudioStream, "固定资源没有可准备的首音轨。", "command.assetId"));
-                    VerifyFixedAudioSource(clientId, audio, token);
                     WaveformCache.Binding? binding = _waveforms.TryRetain(waveform, audio.Sha256, WorkerAudioPreparationContract.Profile);
                     state = new(audio.AssetId, audio.StoragePath, audio.Sha256, audio.Size, waveform.Peaks.DurationUs,
                         pin, binding, "cacheBudgetExceeded");
@@ -48,6 +47,7 @@ public sealed partial class ProjectSessionRegistry
             }
             if (BasicAudioPreparationCheckpoint is { } checkpoint) await checkpoint().ConfigureAwait(false);
             operation?.Token.ThrowIfCancellationRequested();
+            // 复用已验证元数据缓存做低成本变化检测（文件未改动时 0 字节扫描，外部篡改时按需重算并拒绝提交）。
             if (audio is not null) VerifyFixedAudioSource(clientId, audio, operation?.Token ?? CancellationToken.None);
             // Commit assumes ownership even on rejection, so every candidate is released once.
             var transfer = state; state = null;

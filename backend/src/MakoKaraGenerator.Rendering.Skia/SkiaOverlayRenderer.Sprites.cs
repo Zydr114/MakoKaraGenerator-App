@@ -52,20 +52,65 @@ internal sealed partial class SkiaOverlayRenderer
         }
         catch { foreach (var lease in leases) lease.Dispose(); throw; }
     }
+    private static bool IsIdentityTint(Fx.ColorRgba tint)
+        => tint.Red == 1d && tint.Green == 1d && tint.Blue == 1d && tint.Alpha == 1d;
+
+    private static bool IsUnitSource(Fx.Rect2 source)
+        => source.Left == 0d && source.Top == 0d && source.Right == 1d && source.Bottom == 1d;
+
     private void DrawSprites(SKCanvas canvas, Fx.SpriteBatch batch, RenderRequest request)
     {
+        var sprites = batch.Sprites;
+        if (sprites.IsEmpty) return;
         using SKPaint paint = new() { IsAntialias = request.Quality != RenderQuality.Draft, Color = SKColors.White };
-        foreach (var sprite in batch.Sprites)
+        Dictionary<Fx.ImageHandle, (SKImage Image, SKImage? Raster)> resolvedImages = [];
+        Dictionary<(Fx.ImageHandle Image, Fx.Rect2 Source), SKShader> cachedShaders = [];
+        SKColorFilter? lastTintFilter = null;
+        Fx.ColorRgba lastTint = default;
+        bool hasLastTint = false;
+        try
         {
-            request.CancellationToken.ThrowIfCancellationRequested();
-            var image = SpriteImage(sprite).ImageForDevice(device, out var raster); var tint = sprite.Tint;
-            try
+            for (int i = 0; i < sprites.Length; i++)
             {
-                using var shader = _spriteProgram!.CreateShader(image, sprite.Source, request.CancellationToken);
-                using var filter = SKColorFilter.CreateColorMatrix([
-                    (float)tint.Red, 0, 0, 0, 0, 0, (float)tint.Green, 0, 0, 0,
-                    0, 0, (float)tint.Blue, 0, 0, 0, 0, 0, (float)tint.Alpha, 0]);
-                paint.ColorFilter = filter;
+                if ((i & 63) == 0) request.CancellationToken.ThrowIfCancellationRequested();
+                var sprite = sprites[i];
+                if (!resolvedImages.TryGetValue(sprite.Image, out var imgEntry))
+                {
+                    var img = SpriteImage(sprite).ImageForDevice(device, out var raster);
+                    imgEntry = (img, raster);
+                    resolvedImages[sprite.Image] = imgEntry;
+                }
+
+                var shaderKey = (sprite.Image, sprite.Source);
+                if (!cachedShaders.TryGetValue(shaderKey, out var shader))
+                {
+                    shader = IsUnitSource(sprite.Source)
+                        ? imgEntry.Image.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp,
+                            new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None),
+                            SKMatrix.CreateScale(1f / imgEntry.Image.Width, 1f / imgEntry.Image.Height))
+                        : SceneSpriteProgram.CreateShader(imgEntry.Image, sprite.Source, request.CancellationToken);
+                    cachedShaders[shaderKey] = shader;
+                }
+
+                var tint = sprite.Tint;
+                if (IsIdentityTint(tint))
+                {
+                    paint.ColorFilter = null;
+                }
+                else
+                {
+                    if (!hasLastTint || tint != lastTint)
+                    {
+                        lastTintFilter?.Dispose();
+                        lastTintFilter = SKColorFilter.CreateColorMatrix([
+                            (float)tint.Red, 0, 0, 0, 0, 0, (float)tint.Green, 0, 0, 0,
+                            0, 0, (float)tint.Blue, 0, 0, 0, 0, 0, (float)tint.Alpha, 0]);
+                        lastTint = tint;
+                        hasLastTint = true;
+                    }
+                    paint.ColorFilter = lastTintFilter;
+                }
+
                 paint.Shader = shader;
                 canvas.Save();
                 try
@@ -73,9 +118,16 @@ internal sealed partial class SkiaOverlayRenderer
                     canvas.Concat(SpriteMatrix(sprite));
                     canvas.DrawRect(new SKRect(0, 0, 1, 1), paint);
                 }
-                finally { canvas.Restore(); paint.ColorFilter = null; paint.Shader = null; }
+                finally { canvas.Restore(); }
             }
-            finally { raster?.Dispose(); }
+        }
+        finally
+        {
+            paint.ColorFilter = null;
+            paint.Shader = null;
+            lastTintFilter?.Dispose();
+            foreach (var shader in cachedShaders.Values) shader.Dispose();
+            foreach (var entry in resolvedImages.Values) entry.Raster?.Dispose();
         }
     }
     private sealed class OverlayImageLeases(List<IDisposable> leases) : IDisposable

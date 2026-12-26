@@ -3,6 +3,7 @@ using MakoKaraGenerator.Scripting.V2;
 using MakoKaraGenerator.Text;
 using SkiaSharp;
 using static MakoKaraGenerator.Rendering.Skia.SkiaOverlayRenderer;
+using static MakoKaraGenerator.Rendering.Skia.SkiaTextWarpRenderer;
 using static MakoKaraGenerator.Rendering.Skia.SkiaWipeRenderer;
 
 namespace MakoKaraGenerator.Rendering.Skia;
@@ -11,6 +12,8 @@ public sealed partial class SkiaRenderPipeline
 {
     private readonly record struct GlowMember(TextRun Run, StrokeLayers Outline, GlowContribution Light);
     private readonly record struct GlowCutout(TextRun Run, StrokeLayers Outline);
+
+    internal bool DisableGlowBoundsForTesting { get; set; }
 
     private void DrawGlowPass(SKCanvas canvas, RenderRequest request, SceneLineSample scene, ShapedLine shaped,
         TextLayoutOptions options, LyricStyle lineStyle, float origin, float baseline, bool antialias,
@@ -92,7 +95,8 @@ public sealed partial class SkiaRenderPipeline
                 var mix = family.GroupBy(member => member.Light.Source?.Order ?? -1).OrderBy(group => group.Key).ToArray();
                 if (mix.Length == 1) { DrawSource(mix[0], cutouts, SKBlendMode.SrcOver); continue; }
                 using var reservation = capture.Layer("CaptureGlowCrossFade");
-                int layer = canvas.SaveLinearLayer();
+                SKRect? crossFadeBounds = ComputeGlowBounds(family, cutouts);
+                int layer = canvas.SaveLinearLayer(crossFadeBounds);
                 try { foreach (var light in mix) DrawSource(light, cutouts, SKBlendMode.Plus); }
                 finally { canvas.RestoreToCount(layer); }
             }
@@ -131,14 +135,65 @@ public sealed partial class SkiaRenderPipeline
         {
             // 先确定光源成员。滤镜可按参数复用，内部扣除由归属域轮廓统一决定，不因成员权重归零而突变。
             // 权重统一在各遮罩层施加，避免单成员与多成员在外部合成层之间切换造成 1~2/255 的量化跳变。
-            var masks = source.GroupBy(member => (member.Light.Glow, member.Run.Style.Opacity, member.Light.Weight)).ToArray();
+            var sourceList = source as IReadOnlyList<GlowMember> ?? source.ToArray();
+            var cutoutList = cutouts as IReadOnlyList<GlowCutout> ?? cutouts.ToArray();
+            var masks = sourceList.GroupBy(member => (member.Light.Glow, member.Run.Style.Opacity, member.Light.Weight)).ToArray();
+            SKRect? exteriorBounds = ComputeGlowBounds(sourceList, cutoutList);
             DrawGlowExterior(canvas, 1, blend, capture, () =>
             {
                 foreach (var mask in masks)
+                {
+                    var maskMembers = mask.ToArray();
+                    SKRect? maskBounds = ComputeGlowBounds(maskMembers, []);
                     DrawGlowMask(canvas, mask.Key.Glow, mask.Key.Opacity, mask.Key.Weight,
-                        SKBlendMode.Plus, capture, () => Contours(mask.Select(member => new GlowCutout(member.Run, member.Outline)), true, mask.Key.Glow.SpreadPx));
-                if (!capture.GlowEmissionOnly) Contours(cutouts, false, 0);
-            });
+                        SKBlendMode.Plus, capture, () => Contours(maskMembers.Select(member => new GlowCutout(member.Run, member.Outline)), true, mask.Key.Glow.SpreadPx),
+                        maskBounds);
+                }
+                if (!capture.GlowEmissionOnly) Contours(cutoutList, false, 0);
+            }, exteriorBounds);
+        }
+
+        SKRect? ComputeGlowBounds(IEnumerable<GlowMember> glowMembers, IEnumerable<GlowCutout> glowCutouts)
+        {
+            if (DisableGlowBoundsForTesting) return null;
+            SKRect acc = SKRect.Empty;
+            foreach (var member in glowMembers)
+            {
+                if (!AccumulateRun(ref acc, member.Run, member.Outline, member.Light.Glow.SpreadPx, member.Light.Glow.BlurRadiusPx))
+                    return null;
+            }
+            foreach (var cutout in glowCutouts)
+            {
+                if (!AccumulateRun(ref acc, cutout.Run, cutout.Outline, 0f, 0f))
+                    return null;
+            }
+            return acc.IsEmpty ? null : acc;
+
+            bool AccumulateRun(ref SKRect total, TextRun run, StrokeLayers outline, float spread, float blurRadius)
+            {
+                if (HasEffectiveWarp(run.Mapping)) return false;
+                var runShaped = run.Ruby?.Shaped ?? shaped;
+                float ox = origin + (run.Ruby?.X ?? 0f);
+                float by = baseline + (run.Ruby?.Baseline ?? 0f);
+                float reach = outline.IsEnabled ? outline.TotalWidthPx : 0f;
+                var join = spread > 0f ? SKStrokeJoin.Round : SkiaTextLayoutEngine.ToSkStrokeJoin(outline.OuterJoin);
+                float contourExpand = (reach + spread) * StrokeMiterFactor(join) + 4f;
+                SKRect? rect = ComputeTextLayerBounds(runShaped, ox, by, run.Units, contourExpand);
+                if (rect is null) return false;
+                SKRect mapped = rect.Value;
+                if (run.Matrix is { } matrix)
+                {
+                    var skMatrix = new SKMatrix((float)matrix.A, (float)matrix.C, (float)matrix.Tx,
+                        (float)matrix.B, (float)matrix.D, (float)matrix.Ty, 0f, 0f, 1f);
+                    mapped = skMatrix.MapRect(mapped);
+                }
+                // 外发光 Gaussian 模糊挂在外层 SaveLinearLayer（run.Matrix 之外的画布空间），
+                // 必须在 MapRect 之后按画布像素施加 blurRadius 扩展，避免缩小变换错误压缩模糊边距导致光晕裁切。
+                float blurPad = blurRadius > 0f ? MathF.Ceiling(3.5f * blurRadius) + 4f : 4f;
+                mapped.Inflate(blurPad, blurPad);
+                total = total.IsEmpty ? mapped : SKRect.Union(total, mapped);
+                return true;
+            }
         }
 
         void Contours(IEnumerable<GlowCutout> source, bool expanded, float spread)

@@ -20,6 +20,10 @@ public sealed partial class PreparedRenderFrame
     {
         if (glows.IsDefault || shadows.IsDefault || (long)glows.Length + shadows.Length > GraphBindingBudget.MaximumWrites)
             throw new PreparedFrameException("GraphOutputBudgetExceeded", "临时装饰写入超过固定帧图／材质事务预算。");
+        if (glows.IsEmpty && shadows.IsEmpty && TransientGlows.IsEmpty && TransientShadows.IsEmpty) return this;
+        HashSet<TokenFamilyTarget>? familyTargets = null;
+        HashSet<BaseTokenTarget>? baseTargets = null;
+        HashSet<TextMarkTarget>? markTargets = null;
         foreach (var item in glows)
         {
             if (item is null || !item.InstanceId.IsValid || string.IsNullOrWhiteSpace(item.ArtifactHash) || item.Write is null
@@ -76,9 +80,9 @@ public sealed partial class PreparedRenderFrame
         {
             bool exists = target switch
             {
-                TextTarget.Family family => HierarchyScene.TokenGeometries.Any(item => item.WithRuby == family.Value),
-                TextTarget.Base basic => HierarchyScene.TokenGeometries.Any(item => item.BaseOnly == basic.Value),
-                TextTarget.Mark mark => HierarchyScene.MarkGeometries.Any(item => item.Target == mark.Value),
+                TextTarget.Family family => (familyTargets ??= [.. HierarchyScene.TokenGeometries.Select(static item => item.WithRuby)]).Contains(family.Value),
+                TextTarget.Base basic => (baseTargets ??= [.. HierarchyScene.TokenGeometries.Select(static item => item.BaseOnly)]).Contains(basic.Value),
+                TextTarget.Mark mark => (markTargets ??= [.. HierarchyScene.MarkGeometries.Select(static item => item.Target)]).Contains(mark.Value),
                 _ => false,
             };
             if (!exists) throw new PreparedFrameException("InvalidPreparedTransientStyleTarget", "临时装饰目标不属于本帧。");

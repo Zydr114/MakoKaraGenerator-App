@@ -13,7 +13,7 @@ internal sealed partial class SkiaOverlayRenderer
 {
     // 前奏文字和图形已经按本单元的动画阶段裁好两态，使用同一套光晕混合规则。
     internal static void DrawGlowLayers(SKCanvas canvas, LyricStyle style, ImmutableArray<PreparedTransientGlow> transientGlows,
-        CapturePaint? capture, Action<SKCanvas, bool, float> drawContours)
+        CapturePaint? capture, Action<SKCanvas, bool, float> drawContours, SKRect? bounds = null)
     {
         if (capture is { IsCoverage: true } or { Recipe.IncludeGlow: false } or { MaterialFallback: not null }
             or { Part: not null, GlowOnly: false }) return;
@@ -22,7 +22,7 @@ internal sealed partial class SkiaOverlayRenderer
         else if (mix.Count > 1)
         {
             using var reservation = capture?.Layer("CaptureGlowCrossFade");
-            int layer = canvas.SaveLinearLayer();
+            int layer = canvas.SaveLinearLayer(bounds);
             try
             {
                 for (int i = mix.Count - 1; i >= 0; --i) Draw(mix[i].Glow, mix[i].Weight, SKBlendMode.Plus);
@@ -33,7 +33,7 @@ internal sealed partial class SkiaOverlayRenderer
             if (!item.Write.CrossFade) Draw(item.Spec, item.Write.Weight, SKBlendMode.SrcOver);
 
         void Draw(GlowSpec spec, double weight, SKBlendMode blend)
-            => DrawGlowSource(canvas, spec, style.Opacity, weight, blend, capture, drawContours);
+            => DrawGlowSource(canvas, spec, style.Opacity, weight, blend, capture, drawContours, bounds);
     }
 
     internal readonly record struct GlowContribution(GlowSpec Glow, double Weight, PreparedTransientGlow? Source);
@@ -58,29 +58,29 @@ internal sealed partial class SkiaOverlayRenderer
 
     // 每个光源先扣除自己的内部，再用浮点权重合成，避免 DstOut 擦掉其他来源。
     internal static void DrawGlowSource(SKCanvas canvas, GlowSpec glow, float opacity, double weight,
-        SKBlendMode blend, CapturePaint? capture, Action<SKCanvas, bool, float> drawContours)
+        SKBlendMode blend, CapturePaint? capture, Action<SKCanvas, bool, float> drawContours, SKRect? bounds = null)
     {
         if (weight <= 0 || opacity <= 0 || !glow.IsEnabled) return;
         DrawGlowExterior(canvas, weight, blend, capture, () =>
         {
-            DrawGlowMask(canvas, glow, opacity, 1, SKBlendMode.SrcOver, capture, () => drawContours(canvas, true, glow.SpreadPx));
+            DrawGlowMask(canvas, glow, opacity, 1, SKBlendMode.SrcOver, capture, () => drawContours(canvas, true, glow.SpreadPx), bounds);
             drawContours(canvas, false, 0);
-        });
+        }, bounds);
     }
 
-    internal static void DrawGlowExterior(SKCanvas canvas, double weight, SKBlendMode blend, CapturePaint? capture, Action draw)
+    internal static void DrawGlowExterior(SKCanvas canvas, double weight, SKBlendMode blend, CapturePaint? capture, Action draw, SKRect? bounds = null)
     {
         using var reservation = capture?.Layer("CaptureGlowExteriorLayer");
         using var output = weight == 1 && blend == SKBlendMode.SrcOver ? null
             : new SKPaint { ColorF = new(1, 1, 1, (float)weight), BlendMode = blend };
         capture?.MarkDrawn(canvas);
-        int exterior = canvas.SaveLinearLayer(output);
+        int exterior = canvas.SaveLinearLayer(bounds, output);
         try { draw(); }
         finally { canvas.RestoreToCount(exterior); }
     }
 
     internal static void DrawGlowMask(SKCanvas canvas, GlowSpec glow, float opacity, double weight, SKBlendMode blend,
-        CapturePaint? capture, Action draw)
+        CapturePaint? capture, Action draw, SKRect? bounds = null)
     {
         ValidateGlow(glow);
         using var maskReservation = capture?.Layer("CaptureGlowMaskLayer");
@@ -90,7 +90,7 @@ internal sealed partial class SkiaOverlayRenderer
         using var tint = SKColorFilter.CreateBlendMode(ToSkColorWithOpacity(glow.Color, glow.Opacity * opacity), SKBlendMode.SrcIn);
         using var paint = new SKPaint { ImageFilter = blur, ColorFilter = tint, BlendMode = blend,
             ColorF = new(1, 1, 1, (float)weight) };
-        int mask = canvas.SaveLinearLayer(paint);
+        int mask = canvas.SaveLinearLayer(bounds, paint);
         try { draw(); }
         finally { canvas.RestoreToCount(mask); }
     }

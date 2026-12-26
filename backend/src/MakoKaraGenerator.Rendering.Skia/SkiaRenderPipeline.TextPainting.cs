@@ -21,6 +21,75 @@ public sealed partial class SkiaRenderPipeline
             => shadows.Where(item => item.Write.State == state).Select(item => (item.Spec, item.Write.Weight));
     }
 
+    private static SKRect? ComputeTextLayerBounds(ShapedLine shaped, float originX, float baselineY,
+        ImmutableArray<int> drawUnitIndices, float expandPx)
+    {
+        if (!float.IsFinite(originX) || !float.IsFinite(baselineY) || !float.IsFinite(expandPx)) return null;
+        SKRect bounds = SKRect.Empty;
+        if (drawUnitIndices.IsDefault)
+        {
+            if (shaped.InkBounds is { } ink)
+            {
+                bounds = new SKRect(originX + ink.Left, baselineY + ink.Top, originX + ink.Right, baselineY + ink.Bottom);
+            }
+            else if (shaped.DrawUnits.IsEmpty)
+            {
+                return null;
+            }
+            else
+            {
+                for (int i = 0; i < shaped.DrawUnits.Length; i++)
+                    AccumulateUnit(ref bounds, shaped.DrawUnits[i], originX, baselineY);
+            }
+        }
+        else
+        {
+            if (drawUnitIndices.IsEmpty) return null;
+            for (int i = 0; i < drawUnitIndices.Length; i++)
+            {
+                int idx = drawUnitIndices[i];
+                if ((uint)idx < (uint)shaped.DrawUnits.Length)
+                    AccumulateUnit(ref bounds, shaped.DrawUnits[idx], originX, baselineY);
+            }
+        }
+        if (bounds.IsEmpty) return null;
+        float pad = MathF.Max(4f, expandPx);
+        bounds.Inflate(pad, pad);
+        return bounds;
+
+        static void AccumulateUnit(ref SKRect acc, ShapedDrawUnit unit, float ox, float by)
+        {
+            bool hasGlyphInk = false;
+            foreach (var glyph in unit.Glyphs)
+            {
+                if (glyph.InkBounds is { } gInk)
+                {
+                    var rect = new SKRect(ox + gInk.Left, by + gInk.Top, ox + gInk.Right, by + gInk.Bottom);
+                    acc = acc.IsEmpty ? rect : SKRect.Union(acc, rect);
+                    hasGlyphInk = true;
+                }
+            }
+            if (!hasGlyphInk && (unit.Advance > 0 || unit.Descent > unit.Ascent))
+            {
+                var rect = new SKRect(ox + unit.X, by + unit.Ascent, ox + unit.X + unit.Advance, by + unit.Descent);
+                acc = acc.IsEmpty ? rect : SKRect.Union(acc, rect);
+            }
+        }
+    }
+
+    private static float StrokeMiterFactor(SKStrokeJoin join)
+        => join == SKStrokeJoin.Miter ? 4.5f : 1.5f;
+
+    private static float StrokesExpansion(StrokeLayers strokes, int first, int last, float maxReach)
+    {
+        bool hasMiter = false;
+        for (int i = first; i <= last; i++)
+        {
+            if (strokes[i].Join == StrokeJoin.Miter) { hasMiter = true; break; }
+        }
+        return maxReach * (hasMiter ? 4.5f : 1.5f) + 4f;
+    }
+
     private void DrawStyledLine(
         SKCanvas canvas,
         ShapedLine shaped,
@@ -179,7 +248,9 @@ public sealed partial class SkiaRenderPipeline
             // 在独立图层画外扩轮廓，再用不透明字形遮罩减去内部。
             // 遮罩不读取填充透明度，因此透明填充也不会露出内半边描边。
             capture?.MarkDrawn(canvas);
-            int strokeLayer = canvas.SaveLinearLayer();
+            SKRect? strokeBounds = ComputeTextLayerBounds(shaped, originX, baselineY, drawUnitIndices,
+                StrokesExpansion(strokes, first, last, reach[last]));
+            int strokeLayer = canvas.SaveLinearLayer(strokeBounds);
             for (int index = last; index >= first; index--)
             {
                 var spec = strokes[index]; var shading = shadings[index]!;
@@ -206,7 +277,7 @@ public sealed partial class SkiaRenderPipeline
                 ApplyHighlight(canvas, peaks, originX, (shader, blender) =>
                 {
                     using var paint = new SKPaint { Shader = shader, Blender = blender };
-                    canvas.DrawRect(canvas.LocalClipBounds, paint);
+                    canvas.DrawRect(strokeBounds ?? canvas.LocalClipBounds, paint);
                 });
             if (regionColored)
             {
@@ -240,6 +311,10 @@ public sealed partial class SkiaRenderPipeline
         if (shadowSpec.BlurRadiusPx > 0f && blur is null)
             throw new PreparedFrameException("CaptureShadowFilterUnavailable", "无法创建阴影模糊滤镜，不能当作没有阴影。");
 
+        float shadowExpand = radius * StrokeMiterFactor(join) + MathF.Ceiling(3.5f * shadowSpec.BlurRadiusPx) + 4f;
+        SKRect? shadowBounds = ComputeTextLayerBounds(shaped, originX + shadowSpec.OffsetXPx, baselineY + shadowSpec.OffsetYPx,
+            drawUnitIndices, shadowExpand);
+
         if (shadowSpec.Gradient is { } shadowGradient)
         {
             if (!GradientSupport.IsSupported(shadowGradient))
@@ -257,7 +332,7 @@ public sealed partial class SkiaRenderPipeline
             {
                 using var layerReservation = capture?.Layer("CaptureShadowLayer");
                 using var layerPaint = new SKPaint { ImageFilter = blur, Color = SKColors.White.WithAlpha(alphaByte) };
-                int layer = canvas.SaveLinearLayer(layerPaint);
+                int layer = canvas.SaveLinearLayer(shadowBounds, layerPaint);
                 canvas.Translate(shadowSpec.OffsetXPx, shadowSpec.OffsetYPx);
                 _geometry.LayoutEngine.DrawOutline(canvas, shaped, options, originX, baselineY, radius, join, SKColors.White, antialias,
                     drawUnitIndices, SKBlendMode.SrcOver, shader: shading.Shared, unitShader: shading.UnitShader);
@@ -283,7 +358,7 @@ public sealed partial class SkiaRenderPipeline
             using var layerReservation = capture?.Layer("CaptureShadowLayer");
             using var tint = SKColorFilter.CreateBlendMode(solidColor, SKBlendMode.SrcIn);
             using var layerPaint = new SKPaint { ImageFilter = blur, ColorFilter = tint };
-            int layer = canvas.SaveLinearLayer(layerPaint);
+            int layer = canvas.SaveLinearLayer(shadowBounds, layerPaint);
             canvas.Translate(shadowSpec.OffsetXPx, shadowSpec.OffsetYPx);
             _geometry.LayoutEngine.DrawOutline(canvas, shaped, options, originX, baselineY, radius, join, SKColors.White, antialias,
                 drawUnitIndices, SKBlendMode.SrcOver);

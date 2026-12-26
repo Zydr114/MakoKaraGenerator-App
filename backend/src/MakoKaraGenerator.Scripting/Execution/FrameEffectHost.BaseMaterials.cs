@@ -24,13 +24,20 @@ internal sealed partial class FrameEffectHost
         Dictionary<BaseTokenTarget, StyleUpdate> bases, Dictionary<(BaseTokenTarget, MaterialSlot), ActiveEffect> owners,
         long timeUs, RuntimeDiagnosticBuffer diagnostics, CancellationToken token)
     {
+        if (bases.Count == 0) return [];
         var result = ImmutableArray.CreateBuilder<PreparedBaseMaterialBinding>();
-        var sources = StaticStyleProjection.LoadedSourceStyles(parent.Snapshot, parent.HierarchyScene);
+        var sources = parent.LoadedSourceStyles;
+        HashSet<TokenFamilyTarget>? tokenStyleTargets = null;
+        if (!parent.TokenStyles.IsEmpty)
+        {
+            tokenStyleTargets = new HashSet<TokenFamilyTarget>(parent.TokenStyles.Length);
+            foreach (var item in parent.TokenStyles) tokenStyleTargets.Add(item.Target);
+        }
         foreach (var (target, update) in bases)
         {
             token.ThrowIfCancellationRequested();
             var family = new TokenFamilyTarget(target.TokenId, target.BindingId);
-            var basis = parent.TokenStyles.Any(item => item.Target == family) ? parent.GetTokenAppearance(family)
+            var basis = tokenStyleTargets is not null && tokenStyleTargets.Contains(family) ? parent.GetTokenAppearance(family)
                 : StaticStyleProjection.View(sources[family], parent.SourceMaterials);
             foreach (var slot in MaterialSlots(update))
             {

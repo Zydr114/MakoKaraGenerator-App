@@ -290,6 +290,205 @@ if (process.platform === 'linux') {
             }
         }
     });
+
+    test('viewSlot returns zero-copy Uint8Array view and keeps mapping safely alive across close until GC', () => {
+        const shmName = `/dev/shm/mkg-shm-${crypto.randomBytes(16).toString('hex')}`;
+        const slotSize = 4096;
+        const totalBytes = slotSize * 3;
+        const fd = fs.openSync(shmName, 'w+', 0o600);
+        try {
+            fs.ftruncateSync(fd, totalBytes);
+            const pattern = Buffer.alloc(slotSize, 0x5a);
+            pattern[0] = 0x11;
+            pattern[slotSize - 1] = 0xee;
+            fs.writeSync(fd, pattern, 0, slotSize, slotSize);
+
+            const mapping = addon.openReadOnly(shmName, totalBytes);
+            const view = mapping.viewSlot(slotSize, slotSize);
+            assert.strictEqual(view instanceof Uint8Array, true);
+            assert.strictEqual(view.byteLength, slotSize);
+            assert.strictEqual(view[0], 0x11);
+            assert.strictEqual(view[100], 0x5a);
+            assert.strictEqual(view[slotSize - 1], 0xee);
+
+            // 关闭主句柄后，已暴露视图仍受引用计数保护，可安全读取而不发生段错误；随后无法再创建新视图。
+            mapping.close();
+            assert.strictEqual(mapping.isClosed(), true);
+            assert.strictEqual(view[0], 0x11);
+            assert.strictEqual(view[slotSize - 1], 0xee);
+            assert.throws(() => mapping.viewSlot(0, slotSize), /Mapping is closed/);
+        } finally {
+            fs.closeSync(fd);
+            try { fs.unlinkSync(shmName); } catch {}
+        }
+    });
+
+    test('supportsExternalArrayBuffer probe and repeated close/GC/surviving-view lifetime stress are UAF-safe', () => {
+        assert.strictEqual(typeof addon.supportsExternalArrayBuffer, 'function');
+        assert.strictEqual(typeof addon.supportsExternalArrayBuffer(), 'boolean');
+
+        // 在启用 --expose-gc 的独立子进程中压测：重复 close、关闭后方法调用、延迟 GC Finalizer、视图跨 close 存活后 GC。
+        const stressCode = `
+            const fs = require('node:fs');
+            const crypto = require('node:crypto');
+            const assert = require('node:assert/strict');
+            const addon = require(${JSON.stringify(addonPath)});
+            assert.equal(typeof addon.supportsExternalArrayBuffer(), 'boolean');
+
+            const views = [];
+            const fds = [];
+            try {
+                for (let i = 0; i < 64; i++) {
+                    const name = '/dev/shm/mkg-shm-' + crypto.randomBytes(16).toString('hex');
+                    const fd = fs.openSync(name, 'w+', 0o600);
+                    fds.push(fd);
+                    fs.ftruncateSync(fd, 4096);
+                    const payload = Buffer.alloc(4096, (i & 0xff) ^ 0x5a);
+                    fs.writeSync(fd, payload, 0, 4096, 0);
+
+                    let m = addon.openReadOnly(name, 4096);
+                    if (addon.supportsExternalArrayBuffer()) {
+                        const v = m.viewSlot(0, 4096);
+                        assert.equal(v[0], (i & 0xff) ^ 0x5a);
+                        if (i % 2 === 0) views.push({ v, expected: (i & 0xff) ^ 0x5a });
+                    }
+                    // 重复关闭 + 关闭后反复访问，验证不会发生 Use-after-free。
+                    m.close();
+                    m.close();
+                    assert.equal(m.isClosed(), true);
+                    assert.throws(() => m.readSlot(0, 4096, Buffer.allocUnsafeSlow(4096)), /Mapping is closed/);
+                    assert.throws(() => m.viewSlot(0, 4096), /Mapping is closed/);
+                    m = null;
+                }
+                global.gc();
+                global.gc();
+                // 延迟 GC 后主包装对象已回收，存活视图仍可安全读取。
+                for (const item of views) {
+                    assert.equal(item.v[0], item.expected);
+                    assert.equal(item.v[4095], item.expected);
+                }
+                views.length = 0;
+                global.gc();
+                global.gc();
+                console.log('STRESS_OK');
+            } finally {
+                for (const fd of fds) { try { fs.closeSync(fd); } catch {} }
+            }
+        `;
+        const out = execFileSync(process.execPath, ['--expose-gc', '-e', stressCode], { encoding: 'utf8' }).trim();
+        assert.strictEqual(out.endsWith('STRESS_OK'), true, out);
+    });
+
+    test('Real Electron runtime probes external ArrayBuffer capability, falls back to readSlot, and survives close+GC cleanly', () => {
+        const electronBin = path.resolve(import.meta.dirname, '../../desktop/node_modules/electron/dist/electron');
+        if (!fs.existsSync(electronBin)) {
+            return;
+        }
+        const tmpDir = path.resolve(import.meta.dirname, '../../.local/electron-shm-test');
+        fs.mkdirSync(tmpDir, { recursive: true });
+        const entryScript = path.join(tmpDir, 'main.cjs');
+        const shmConsumerPath = path.resolve(import.meta.dirname, '../../desktop/gpu-preview/shm-consumer.cjs');
+
+        const width = 64;
+        const height = 32;
+        const stride = width * 4;
+        const slotSize = stride * height;
+        const totalBytes = slotSize * 3;
+        const shmName = `/dev/shm/mkg-shm-${crypto.randomBytes(16).toString('hex')}`;
+        const fd = fs.openSync(shmName, 'w+', 0o600);
+        try {
+            fs.ftruncateSync(fd, totalBytes);
+            const expectedSlot1 = Buffer.alloc(slotSize, 0x7d);
+            expectedSlot1[0] = 0x24;
+            expectedSlot1[slotSize - 1] = 0x99;
+            fs.writeSync(fd, expectedSlot1, 0, slotSize, slotSize);
+
+            fs.writeFileSync(entryScript, `'use strict';
+const { app } = require('electron');
+const assert = require('node:assert/strict');
+const addon = require(${JSON.stringify(addonPath)});
+const { createShmStreamConsumer } = require(${JSON.stringify(shmConsumerPath)});
+
+app.disableHardwareAcceleration();
+app.whenReady().then(() => {
+  try {
+    const extSupported = addon.supportsExternalArrayBuffer();
+    assert.equal(typeof extSupported, 'boolean');
+
+    const posted = [];
+    const consumer = createShmStreamConsumer({
+      shmBridge: addon,
+      shmName: ${JSON.stringify(shmName)},
+      allocationBytes: ${totalBytes},
+      size: { width: ${width}, height: ${height} },
+      strideBytes: ${stride},
+      pixelFormat: 'bgra8888',
+      streamIdentity: { streamId: 'electron-shm-test' },
+      port: { postMessage(msg) { posted.push(msg); }, on() {} },
+    });
+
+    consumer.consumeFrame({
+      type: 'frame',
+      protocolVersion: 1,
+      streamId: 'electron-shm-test',
+      hostInstanceId: 'h1',
+      producerEpoch: '1',
+      inputGeneration: '1',
+      consumerEpoch: '1',
+      timelineEpoch: '1',
+      poolGeneration: '1',
+      transport: 'shm',
+      api: 'cpu',
+      pixelFormat: 'bgra8888',
+      width: ${width},
+      height: ${height},
+      strideBytes: ${stride},
+      slotId: 1,
+      slotEpoch: '1',
+      frameSeq: 1,
+      allocationSize: ${totalBytes},
+      slotOffsetBytes: ${slotSize},
+      slotSizeBytes: ${slotSize},
+      counters: { gpuBlits: 0, cpuPixelReadbacks: 1, queueIdleWaits: 0 },
+      timings: { renderDurationUs: 10, portCaptureDurationUs: 5 },
+    });
+
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].buffer.byteLength, ${slotSize});
+    assert.equal(posted[0].buffer[0], 0x24);
+    assert.equal(posted[0].buffer[128], 0x7d);
+    assert.equal(posted[0].buffer[${slotSize - 1}], 0x99);
+    // Electron 45 V8 Sandbox 下 external ArrayBuffer 不可用，自动回退到 readSlot。
+    assert.equal(consumer.isUsingZeroCopyView(), extSupported);
+
+    // 重复关闭应完全安全。
+    consumer.close();
+    consumer.close();
+
+    console.log('ELECTRON_SHM_OK ' + JSON.stringify({ extSupported, zeroCopy: consumer.isUsingZeroCopyView() }));
+    app.exit(0);
+  } catch (err) {
+    console.error(err);
+    app.exit(1);
+  }
+});
+`);
+
+            const env = { ...process.env };
+            delete env.ELECTRON_RUN_AS_NODE;
+            const args = ['--no-sandbox', '--disable-gpu', '--ozone-platform=headless', entryScript];
+            const out = execFileSync(electronBin, args, { env, encoding: 'utf8', timeout: 30000 });
+            const line = out.split(/\r?\n/).find((l) => l.startsWith('ELECTRON_SHM_OK '));
+            assert.ok(line, `Expected ELECTRON_SHM_OK in Electron output, got:\n${out}`);
+            const parsed = JSON.parse(line.slice('ELECTRON_SHM_OK '.length));
+            assert.strictEqual(parsed.extSupported, false, 'Expected Electron 45 V8 Sandbox to report supportsExternalArrayBuffer() === false');
+            assert.strictEqual(parsed.zeroCopy, false);
+        } finally {
+            fs.closeSync(fd);
+            try { fs.unlinkSync(shmName); } catch {}
+            try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+        }
+    });
 } else if (process.platform === 'win32') {
     function startWindowsSectionHelper(sectionName, byteLength) {
         const psScript = `
@@ -427,7 +626,7 @@ try {
             { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', windowsHide: true },
         ).trim();
         const parsed = JSON.parse(out);
-        assert.deepStrictEqual(parsed.names, ['close', 'openReadOnly', 'readSlot']);
+        assert.deepStrictEqual(parsed.names, ['close', 'openReadOnly', 'readSlot', 'supportsExternalArrayBuffer']);
         assert.deepStrictEqual(parsed.types, ['function', 'function', 'function']);
         assert.match(parsed.errMsg, /Local\\mkg-shm-/);
     });

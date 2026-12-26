@@ -80,6 +80,9 @@ public sealed record VideoEncodingRequest
     /// <summary>输出格式（决定编码器、容器，以及喂进去的像素是不是直乘 Alpha）。</summary>
     public ExportVideoFormat Format { get; init; } = ExportVideoFormat.OpaqueMp4;
 
+    /// <summary>喂给编码器的裸帧像素格式；默认保持 BGRA，不透明 MP4 可直接传入 NV12 消除 FFmpeg CPU 色彩转换。</summary>
+    public PixelFormat InputPixelFormat { get; init; } = PixelFormat.Bgra8888Premultiplied;
+
     /// <summary>不透明 MP4 的 H.264 编码器。</summary>
     public ExportVideoEncoder VideoEncoder { get; init; } = ExportVideoEncoder.Software;
 
@@ -141,6 +144,9 @@ public sealed record VideoEncodingResult(
 /// </remarks>
 public interface IMediaEncoder
 {
+    /// <summary>是否支持接收 NV12 / Straight Alpha 等快速编码像素格式（避免 CPU 色彩转换）。</summary>
+    bool SupportsFastPixelFormats => false;
+
     /// <summary>启动一次编码会话。</summary>
     /// <param name="request">编码请求。</param>
     /// <param name="cancellationToken">取消标记。</param>
@@ -182,4 +188,31 @@ public interface IVideoEncodingSession : IAsyncDisposable
     /// <returns>编码结果及转交给调用方的暂存产物；调用方必须释放产物，会话释放不再清理它。</returns>
     /// <exception cref="IOException">编码进程失败（非零退出码）时抛出。</exception>
     Task<VideoEncodingResult> CompleteAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>原生 GPU-to-GPU 零拷贝编码会话的规划结果。</summary>
+public sealed record GpuZeroCopyEncoderPlan(
+    VideoEncodingRequest EffectiveRequest,
+    string VaapiDevicePath,
+    string VideoTemporaryPath,
+    int Qp,
+    long? MaximumOutputBytes);
+
+/// <summary>
+/// 编码器可选扩展：支持在 Linux Vulkan + VAAPI 环境下与渲染会话直接建立原生 DMA-BUF 零拷贝编码通道，
+/// 并在结束时直接交付无音轨成片或以 <c>-c:v copy</c> 极速封装音轨。
+/// </summary>
+public interface IGpuZeroCopyEncoderBridge
+{
+    /// <summary>规划原生零拷贝编码；若当前格式/分辨率/编码器不支持则返回 <see langword="null"/>。</summary>
+    Task<GpuZeroCopyEncoderPlan?> TryPlanGpuZeroCopyAsync(
+        VideoEncodingRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>验收零拷贝编码产出的暂存视频，并在存在音轨时以 <c>-c:v copy</c> 封装合并音轨。</summary>
+    Task<VideoEncodingResult> FinalizeGpuZeroCopyAsync(
+        GpuZeroCopyEncoderPlan plan,
+        GpuZeroCopyExportStats stats,
+        string hardwareEncoderSettings,
+        CancellationToken cancellationToken = default);
 }

@@ -14,8 +14,9 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
     private readonly SharedState _state;
     private IDisposable? _reference;
     private readonly object _disposeGate = new();
-    internal BackendPreparedProjectRuntimeInput(ProjectSnapshot snapshot, byte[] bytes, ProjectRuntimeBackgroundGrant? grant, string? directory)
-    { Snapshot = snapshot; SourceBytes = bytes; Grant = grant; _state = new(directory); _reference = _state.Acquire(); }
+    internal BackendPreparedProjectRuntimeInput(ProjectSnapshot snapshot, byte[] bytes, ProjectRuntimeBackgroundGrant? grant, string? directory,
+        IDisposable? retainedAssetReference = null)
+    { Snapshot = snapshot; SourceBytes = bytes; Grant = grant; _state = new(directory, retainedAssetReference); _reference = _state.Acquire(); }
     /// <summary>Host固定工程源对象。</summary>
     public ProjectSnapshot Snapshot { get; }
     /// <summary>完整私有Worker输入。</summary>
@@ -64,9 +65,10 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
         }
     }
 
-    private sealed class SharedState(string? directory)
+    private sealed class SharedState(string? directory, IDisposable? retainedAssetReference)
     {
         private readonly object _gate = new();
+        private IDisposable? _retainedAssetReference = retainedAssetReference;
         private int _references;
         private bool _releaseStarted;
         internal IDisposable Acquire()
@@ -75,14 +77,17 @@ public sealed class BackendPreparedProjectRuntimeInput : IDisposable
         }
         private void Release()
         {
+            IDisposable? assetToRelease = null;
             lock (_gate)
             {
                 if (_references > 1) { _references--; return; }
                 // 文件系统清理失败仍由最后引用持有目录，禁止对部分清理的输入重新借用。
                 _releaseStarted = true;
                 if (directory is not null) DeletePreparedDirectory(directory);
+                assetToRelease = Interlocked.Exchange(ref _retainedAssetReference, null);
                 _references = 0;
             }
+            assetToRelease?.Dispose();
         }
         private sealed class Reference(SharedState owner) : IDisposable
         {
@@ -106,10 +111,12 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
     private readonly ProjectSnapshot _snapshot;
     private readonly string? _directory;
     private readonly bool _assetPath;
-    private Action? _release;
+    private IDisposable? _assetReference;
+    private Action? _releaseRead;
     private int _started;
-    internal BackendProjectRuntimeInputLease(ProjectSnapshot snapshot, string? directory, bool assetPath, Action release)
-    { _snapshot = snapshot; _directory = directory; _assetPath = assetPath; _release = release; }
+    internal BackendProjectRuntimeInputLease(ProjectSnapshot snapshot, string? directory, bool assetPath, Action releaseRead,
+        IDisposable? assetReference = null)
+    { _snapshot = snapshot; _directory = directory; _assetPath = assetPath; _releaseRead = releaseRead; _assetReference = assetReference; }
 
     /// <summary>Host背景媒体特征分析服务；未安装时媒体查询得到无背景贡献输入。</summary>
     public BackendMediaFeatureService? MediaFeatures { get; set; }
@@ -167,8 +174,9 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
     /// <summary>复制已授权媒体，完整校验后发布独立固定输入。</summary>
     public async Task<BackendOperationResult<BackendPreparedProjectRuntimeInput>> PrepareAsync(CancellationToken token = default)
     {
-        ObjectDisposedException.ThrowIf(Interlocked.Exchange(ref _started, 1) != 0 || _release is null, this);
+        ObjectDisposedException.ThrowIf(Interlocked.Exchange(ref _started, 1) != 0 || _releaseRead is null, this);
         string? temporary = null;
+        IDisposable? transferredAssetReference = null;
         try
         {
             token.ThrowIfCancellationRequested();
@@ -223,32 +231,40 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
             string normalizedPath = OperatingSystem.IsWindows() ? path.Replace('/', Path.DirectorySeparatorChar) : path;
             if (expected != normalizedPath || Path.GetFullPath(path) != expected || !Directory.Exists(root) || !File.Exists(expected)) return Unavailable();
             ProjectDirectoryHandles.EnsurePathHasNoLinks(expected);
-            temporary ??= Directory.CreateTempSubdirectory("makokara-runtime-input-").FullName;
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            string output = Path.Combine(temporary, Path.GetFileName(media.RelativePath));
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using (FileStream input = new(expected, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
-            await using (FileStream target = new(output, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            if (!await MediaIdentityVerificationCache.VerifyOrReuseAsync(expected, media.ByteLength, media.Hash, token).ConfigureAwait(false))
+                return Changed();
+
+            string grantPath;
+            const long SmallMediaCopyThresholdBytes = 4L * 1024 * 1024;
+            bool canBorrowManagedImmutableAsset = media.ByteLength > SmallMediaCopyThresholdBytes
+                && _assetPath
+                && _assetReference is not null;
+            if (canBorrowManagedImmutableAsset)
             {
-                if (input.Length != media.ByteLength) return Changed();
-                byte[] buffer = new byte[64 * 1024]; long length = 0;
-                while (true)
-                {
-                    int read = await input.ReadAsync(buffer, token).ConfigureAwait(false); if (read == 0) break;
-                    length = checked(length + read); if (length > media.ByteLength) return Changed();
-                    hash.AppendData(buffer.AsSpan(0, read)); await target.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
-                }
-                if (length != media.ByteLength || input.Length != media.ByteLength
-                    || Convert.ToHexStringLower(hash.GetHashAndReset()) != media.Hash) return Changed();
+                // 大体积受管不可变媒体直接引用原始存储路径，并将资产引用所有权移交给固定输入，
+                // 避免整片拷贝同时确保预览/导出生命周期内不受工程关闭、撤销淘汰或过期清理影响。
+                grantPath = expected;
+                transferredAssetReference = Interlocked.Exchange(ref _assetReference, null);
             }
-            ProjectDirectoryHandles.EnsurePathHasNoLinks(expected);
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(output, UnixFileMode.UserRead);
-            var grant = new ProjectRuntimeBackgroundGrant(background.Kind, media.RelativePath, output, media.Hash,
+            else
+            {
+                // 小体积媒体以及非受管工程目录文件一律生成私有只读副本，彻底隔离外部修改或删除。
+                temporary ??= Directory.CreateTempSubdirectory("makokara-runtime-input-").FullName;
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                string output = Path.Combine(temporary, Path.GetFileName(media.RelativePath));
+                File.Copy(expected, output, overwrite: false);
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(output, UnixFileMode.UserRead);
+                grantPath = output;
+            }
+            var grant = new ProjectRuntimeBackgroundGrant(background.Kind, media.RelativePath, grantPath, media.Hash,
                 media.ByteLength, media.OriginalName, background.Fit, background.Playback);
-            var (attached, artifact) = await BackendMediaFeatureInputs.AttachAsync(_snapshot, output, MediaFeatures, TransparentOutput, CompletionWait, token).ConfigureAwait(false);
-            var prepared = new BackendPreparedProjectRuntimeInput(_snapshot, ProjectRuntimeInputCodec.Encode(attached, grant, packageGrants, artifact), grant, temporary)
+            var (attached, artifact) = await BackendMediaFeatureInputs.AttachAsync(_snapshot, grantPath, MediaFeatures, TransparentOutput, CompletionWait, token).ConfigureAwait(false);
+            var prepared = new BackendPreparedProjectRuntimeInput(_snapshot, ProjectRuntimeInputCodec.Encode(attached, grant, packageGrants, artifact),
+                grant, temporary, transferredAssetReference)
                 { GraphPixelChecks = GraphPixelChecks };
-            temporary = null; return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Success(prepared);
+            temporary = null;
+            transferredAssetReference = null;
+            return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Success(prepared);
         }
         catch (SnapshotContractException error)
         { return BackendOperationResult<BackendPreparedProjectRuntimeInput>.Rejected(new(error.Code == "SnapshotSizeExceeded" ? BackendErrorCode.ResourceTooLarge : BackendErrorCode.CommandNotSupported,
@@ -261,14 +277,29 @@ public sealed class BackendProjectRuntimeInputLease : IDisposable
         { return Unavailable(); }
         finally
         {
-            try { if (temporary is not null) BackendPreparedProjectRuntimeInput.DeletePreparedDirectory(temporary); }
-            finally { Interlocked.Exchange(ref _release, null)?.Invoke(); }
+            try
+            {
+                if (temporary is not null) BackendPreparedProjectRuntimeInput.DeletePreparedDirectory(temporary);
+            }
+            finally
+            {
+                try { transferredAssetReference?.Dispose(); }
+                finally
+                {
+                    try { Interlocked.Exchange(ref _assetReference, null)?.Dispose(); }
+                    finally { Interlocked.Exchange(ref _releaseRead, null)?.Invoke(); }
+                }
+            }
         }
     }
     /// <summary>归还当前独立引用。</summary>
     public void Dispose()
     {
-        if (Interlocked.CompareExchange(ref _started, 1, 0) == 0) Interlocked.Exchange(ref _release, null)?.Invoke();
+        if (Interlocked.CompareExchange(ref _started, 1, 0) == 0)
+        {
+            try { Interlocked.Exchange(ref _assetReference, null)?.Dispose(); }
+            finally { Interlocked.Exchange(ref _releaseRead, null)?.Invoke(); }
+        }
     }
     private static BackendOperationResult<BackendPreparedProjectRuntimeInput> Unavailable() => BackendOperationResult<BackendPreparedProjectRuntimeInput>.Rejected(new(
         BackendErrorCode.CommandNotSupported, "固定媒体授权闭包不可用。", "background", FailureCode: "ProjectRuntimeSourceUnavailable"));
@@ -299,10 +330,15 @@ public sealed partial class ProjectSession
         {
             if (assetPath) assetReference = _backgroundHistory[snapshot.Background.Path!].AcquireReference();
             return new(snapshot, assetPath ? Path.GetDirectoryName(snapshot.Background.Path) : PinnedInputDirectory,
-                assetPath, () => { try { assetReference?.Dispose(); } finally { ReleasePinnedInputRead(); } })
+                assetPath, ReleasePinnedInputRead, assetReference)
             { MediaFeatures = MediaFeatures, PrepareBarrierForTests = PrepareBarrierForTests };
         }
-        catch { ReleasePinnedInputRead(); throw; }
+        catch
+        {
+            try { assetReference?.Dispose(); }
+            finally { ReleasePinnedInputRead(); }
+            throw;
+        }
     }
 
     private void ReleasePinnedInputRead()

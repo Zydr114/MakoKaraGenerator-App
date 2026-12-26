@@ -15,6 +15,7 @@ internal sealed partial class FrameEffectHost
     private ImmutableArray<long> _v2AnchorBreakpoints;
     private readonly Dictionary<CursorIdentity, ImmutableArray<long>> _v2CursorCuts = [];
     private int _v2CursorCutCount;
+    private readonly Dictionary<(EffectInstanceId, ParticleSource), (bool Continuous, long Start, long End)> _v2LastRegion = [];
 
     private sealed class V2AnchorRequest(PreparedRenderFrame request, V2FinalAnchorMemo.Transaction memo,
         ParticleQueryBudget particles, V2AnchorQueryBudget anchorBudget)
@@ -32,7 +33,11 @@ internal sealed partial class FrameEffectHost
         using var timing = query.Budget.Measure();
         if (birth.Source is not ParticleSource.Bridge bridge)
             return ResolveV2Source(owner, birth.Source, birth.BirthUs, birth.AnchorMode, query, diagnostics, token);
-        var plan = owner.Pure!.Prepared.Particles.Continuous.Single(item => item.Id == birth.Id.EmitterId);
+        var continuousPlans = owner.Pure!.Prepared.Particles.Continuous;
+        CursorEmissionPlan? plan = null;
+        for (int i = 0; i < continuousPlans.Length; i++)
+            if (continuousPlans[i].Id == birth.Id.EmitterId) { plan = continuousPlans[i]; break; }
+        if (plan is null) throw new InvalidOperationException("缺少对应的连续发射计划。");
         var previous = ResolveV2Source(owner, new ParticleSource.Cursor(bridge.Track, bridge.From),
             bridge.From.TimeRange.EndUs - 1, birth.AnchorMode, query, diagnostics, token);
         var next = ResolveV2Source(owner, new ParticleSource.Cursor(bridge.Track, bridge.To),
@@ -44,9 +49,38 @@ internal sealed partial class FrameEffectHost
         V2AnchorRequest query, RuntimeDiagnosticBuffer diagnostics, CancellationToken token)
     {
         query.Budget.Endpoint(source, timeUs, query.Request.TimeUs);
-        var scene = _sourceGeometry.GetSceneFrame(_snapshot, timeUs);
-        V2AnchorWriters writers = new(this, source, scene);
-        var (continuous, start, end) = V2AnchorRegionCore(owner, source, timeUs, scene, writers, token);
+        // Fast path: unless the owner itself opts into Continuous120Hz (with no media projection)
+        // and timeUs falls inside one of its continuous ranges, V2AnchorRegionCore is guaranteed
+        // to return (false, timeUs, timeUs). Avoid calling _sourceGeometry.GetSceneFrame on every
+        // birth in the 5-second window before consulting V2FinalAnchorMemo.
+        var ownerPure = owner.Pure!;
+        bool continuous = false;
+        long start = timeUs, end = timeUs;
+        if (ownerPure.MediaProjection?.Owner is null && ownerPure.Prepared.GeometrySampling.Mode == GeometrySamplingMode.Continuous120Hz)
+        {
+            var ranges = ownerPure.Prepared.GeometrySampling.ContinuousRanges;
+            bool inOwnerRange = false;
+            for (int i = 0; i < ranges.Length; i++)
+            {
+                if (ranges[i].Contains(timeUs)) { inOwnerRange = true; break; }
+            }
+            if (inOwnerRange)
+            {
+                var regionKey = (owner.Definition.Id, source);
+                if (_v2LastRegion.TryGetValue(regionKey, out var cachedRegion)
+                    && cachedRegion.Continuous && timeUs >= cachedRegion.Start && timeUs < cachedRegion.End)
+                {
+                    continuous = true; start = cachedRegion.Start; end = cachedRegion.End;
+                }
+                else
+                {
+                    var scene = _sourceGeometry.GetSceneFrame(_snapshot, timeUs);
+                    V2AnchorWriters writers = new(this, source, scene);
+                    (continuous, start, end) = V2AnchorRegionCore(owner, source, timeUs, scene, writers, token);
+                    if (continuous) _v2LastRegion[regionKey] = (true, start, end);
+                }
+            }
+        }
         if (!continuous) return At(timeUs, timeUs, timeUs);
         long grid = SemanticSimulationGrid.IndexAtOrBefore(timeUs);
         long left = Math.Max(start, SemanticSimulationGrid.TimeAt(grid));
@@ -206,6 +240,8 @@ internal sealed partial class FrameEffectHost
         long start = 0, end = long.MaxValue;
         var load = owner.Pure!.Source.Indexes.Presentations.Get(source.BindingId);
         if (load is null || !load.Contains(timeUs)) return (false, timeUs, timeUs);
+        if (owner.Pure.MediaProjection?.Owner is not null || owner.Pure.Prepared.GeometrySampling.Mode != GeometrySamplingMode.Continuous120Hz)
+            return (false, timeUs, timeUs);
         start = load.RevealTimeUs; end = load.HideTimeUs ?? long.MaxValue;
         if (source is ParticleSource.Cursor cursor)
         {

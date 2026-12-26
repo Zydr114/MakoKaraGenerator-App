@@ -19,36 +19,84 @@ public sealed partial class PreparedRenderFrame
     {
         if (warps.IsDefault) throw new PreparedFrameException("InvalidPreparedWarp", "网格输出不能为 default。");
         if (warps.IsEmpty && TextWarps.IsEmpty) return this;
-        Dictionary<TextTarget, PreparedTextWarpBinding> values = [];
+        var tokenGeomsByFamily = new Dictionary<TokenFamilyTarget, TokenGeometrySample>(HierarchyScene.TokenGeometries.Length);
+        var tokenGeomsByBase = new Dictionary<BaseTokenTarget, TokenGeometrySample>(HierarchyScene.TokenGeometries.Length);
+        Dictionary<TextClusterTarget, TextClusterGeometrySample>? clusterGeomsByTarget = null;
+        Dictionary<TextMarkTarget, TextMarkGeometrySample>? markGeomsByTarget = null;
+        foreach (var item in HierarchyScene.TokenGeometries)
+        {
+            tokenGeomsByFamily[item.WithRuby] = item;
+            tokenGeomsByBase[item.BaseOnly] = item;
+        }
+        Dictionary<TextTarget, PreparedTextWarpBinding> values = new(warps.Length);
+        HashSet<TokenFamilyTarget> affectedTokens = [];
+        bool anyNonNullWarp = false;
         foreach (var binding in warps)
         {
             if (binding is null || !binding.InstanceId.IsValid || string.IsNullOrWhiteSpace(binding.ArtifactHash)
                 || binding.Target is not (TextTarget.Family or TextTarget.Base or TextTarget.Cluster or TextTarget.Mark)
                 || !values.TryAdd(binding.Target, binding))
                 throw new PreparedFrameException("InvalidPreparedWarp", "网格需要唯一真实目标与完整作者来源。");
-            _ = WarpGeometry(binding.Target);
+            ValidateWarpTarget(binding.Target);
+            if (binding.Value is not null)
+            {
+                anyNonNullWarp = true;
+                switch (binding.Target)
+                {
+                    case TextTarget.Family family: affectedTokens.Add(family.Value); break;
+                    case TextTarget.Base basic: affectedTokens.Add(new(basic.Value.TokenId, basic.Value.BindingId)); break;
+                    case TextTarget.Cluster cluster: affectedTokens.Add(new(cluster.Value.TokenId, cluster.Value.BindingId)); break;
+                }
+            }
         }
-        if (values.Values.All(static binding => binding.Value is null))
+        if (!anyNonNullWarp)
             return new(this, OverlayBatches, DiagnosticSnapshot, VisualBudget) { TextWarps = warps };
         var budget = new TextGeometryProjectionBudget();
         var sourceStyles = LoadedSourceStyles;
         var markStyles = StaticStyleProjection.MarkStyles(Snapshot, HierarchyScene);
+        var existingFinalByTarget = new Dictionary<TokenFamilyTarget, TokenGeometrySample>(FinalGeometry.Length);
+        foreach (var item in FinalGeometry) existingFinalByTarget[item.WithRuby] = item;
+        var existingMarksByTarget = new Dictionary<TextMarkTarget, TextMarkGeometrySample>(FinalMarkGeometry.Length);
+        foreach (var item in FinalMarkGeometry) existingMarksByTarget[item.Target] = item;
+        var tokenTransformMap = new Dictionary<TokenFamilyTarget, Affine2>(TokenTransforms.Length);
+        foreach (var item in TokenTransforms) tokenTransformMap[item.Target] = item.LocalMatrix;
+        var baseTransformMap = new Dictionary<BaseTokenTarget, Affine2>(BaseTransforms.Length);
+        foreach (var item in BaseTransforms) baseTransformMap[item.Target] = item.LocalMatrix;
+        var clusterTransformMap = new Dictionary<TextClusterTarget, Affine2>(ClusterTransforms.Length);
+        foreach (var item in ClusterTransforms) clusterTransformMap[item.Target] = item.LocalMatrix;
+        var markTransformMap = new Dictionary<TextMarkTarget, Affine2>(MarkTransforms.Length);
+        foreach (var item in MarkTransforms) markTransformMap[item.Target] = item.LocalMatrix;
+        var linesByBindingId = new Dictionary<string, SceneLineSample>(HierarchyScene.Lines.Length, StringComparer.Ordinal);
+        foreach (var line in HierarchyScene.Lines)
+            if (line.BindingId is not null) linesByBindingId[line.BindingId] = line;
+
         var final = HierarchyScene.TokenGeometries.Select(ProjectToken).ToImmutableArray();
         var marks = HierarchyScene.MarkGeometries.Select(mark =>
         {
             TextTarget target = new TextTarget.Mark(mark.Target);
-            if (!values.TryGetValue(target, out var binding) || binding.Value is null) return FinalMarkGeometry.Single(item => item.Target == mark.Target);
-            var matrix = MarkTransforms.FirstOrDefault(item => item.Target == mark.Target)?.LocalMatrix ?? Affine2.Identity;
+            if (!values.TryGetValue(target, out var binding) || binding.Value is null) return existingMarksByTarget[mark.Target];
+            var matrix = markTransformMap.GetValueOrDefault(mark.Target, Affine2.Identity);
             var mapping = Mapping([(target, matrix)], mark.Geometry.BaseWorldMatrix);
             return mark with { Geometry = Project(mark.Geometry, mapping, target,
                 _markStyles.GetValueOrDefault(mark.Target, markStyles[mark.Target.NodeId])) };
         }).ToImmutableArray();
+        var tokensByBinding = new Dictionary<BindingId, List<TokenGeometrySample>>(FinalLineGeometry.Length);
+        foreach (var token in final)
+        {
+            if (!tokensByBinding.TryGetValue(token.WithRuby.BindingId, out var list))
+                tokensByBinding[token.WithRuby.BindingId] = list = [];
+            list.Add(token);
+        }
         var lines = FinalLineGeometry.Select(line =>
         {
-            var tokens = final.Where(token => token.WithRuby.BindingId == line.Target.BindingId).ToArray();
-            if (!tokens.Any(token => token.Clusters.Any(cluster => cluster.Geometry.Mapping is not null))) return line;
+            if (!tokensByBinding.TryGetValue(line.Target.BindingId, out var lineTokens)) return line;
+            bool hasMappedCluster = false;
+            foreach (var token in lineTokens)
+                foreach (var cluster in token.Clusters)
+                    if (cluster.Geometry.Mapping is not null) { hasMappedCluster = true; break; }
+            if (!hasMappedCluster) return line;
             return line with { BaseGeometry = line.BaseGeometry with
-                { MappedInkVertices = [.. tokens.SelectMany(static token => token.BaseGeometry.WorldInkCorners)] } };
+                { MappedInkVertices = [.. lineTokens.SelectMany(static token => token.BaseGeometry.WorldInkCorners)] } };
         }).ToImmutableArray();
         var playback = PlaybackProjection.Create(Snapshot, HierarchyScene, final);
         return new(this, OverlayBatches, DiagnosticSnapshot, VisualBudget)
@@ -57,13 +105,41 @@ public sealed partial class PreparedRenderFrame
             FinalGroupGeometry = GroupInkProjection.Create(HierarchyScene, final, marks), Playback = playback,
         };
 
+        void ValidateWarpTarget(TextTarget target)
+        {
+            bool exists = target switch
+            {
+                TextTarget.Family family => tokenGeomsByFamily.ContainsKey(family.Value),
+                TextTarget.Base basic => tokenGeomsByBase.ContainsKey(basic.Value),
+                TextTarget.Cluster cluster => (clusterGeomsByTarget ??= BuildClusterGeoms()).ContainsKey(cluster.Value),
+                TextTarget.Mark mark => (markGeomsByTarget ??= BuildMarkGeoms()).ContainsKey(mark.Value),
+                _ => false,
+            };
+            if (!exists) throw new PreparedFrameException("InvalidWarpTarget", "网格目标不属于当前真实文字装载。") { TextTarget = target };
+        }
+
+        Dictionary<TextClusterTarget, TextClusterGeometrySample> BuildClusterGeoms()
+        {
+            Dictionary<TextClusterTarget, TextClusterGeometrySample> map = [];
+            foreach (var item in HierarchyScene.TokenGeometries)
+                foreach (var cluster in item.Clusters)
+                    map.TryAdd(cluster.Target, cluster);
+            return map;
+        }
+
+        Dictionary<TextMarkTarget, TextMarkGeometrySample> BuildMarkGeoms()
+        {
+            Dictionary<TextMarkTarget, TextMarkGeometrySample> map = new(HierarchyScene.MarkGeometries.Length);
+            foreach (var item in HierarchyScene.MarkGeometries) map[item.Target] = item;
+            return map;
+        }
+
         TokenGeometrySample ProjectToken(TokenGeometrySample token)
         {
+            if (!affectedTokens.Contains(token.WithRuby)) return existingFinalByTarget[token.WithRuby];
             TextTarget family = new TextTarget.Family(token.WithRuby), basic = new TextTarget.Base(token.BaseOnly);
-            bool affected = values.Any(pair => pair.Value.Value is not null && Belongs(pair.Key, token));
-            if (!affected) return FinalGeometry.Single(item => item.WithRuby == token.WithRuby);
-            var fa = TokenTransforms.FirstOrDefault(item => item.Target == token.WithRuby)?.LocalMatrix ?? Affine2.Identity;
-            var ba = BaseTransforms.FirstOrDefault(item => item.Target == token.BaseOnly)?.LocalMatrix ?? Affine2.Identity;
+            var fa = tokenTransformMap.GetValueOrDefault(token.WithRuby, Affine2.Identity);
+            var ba = baseTransformMap.GetValueOrDefault(token.BaseOnly, Affine2.Identity);
             var familyStyle = _styles.GetValueOrDefault(token.WithRuby, sourceStyles[token.WithRuby]);
             var baseStyle = BaseDrawingStyles.GetValueOrDefault(token.BaseOnly, familyStyle);
             var baseMapping = Mapping([(basic, ba), (family, fa)], token.BaseGeometry.BaseWorldMatrix);
@@ -71,7 +147,7 @@ public sealed partial class PreparedRenderFrame
             var clusters = token.Clusters.Select(cluster =>
             {
                 TextTarget target = new TextTarget.Cluster(cluster.Target);
-                var ca = ClusterTransforms.FirstOrDefault(item => item.Target == cluster.Target)?.LocalMatrix ?? Affine2.Identity;
+                var ca = clusterTransformMap.GetValueOrDefault(cluster.Target, Affine2.Identity);
                 var mapping = cluster.Target.RubyId is null
                     ? Mapping([(target, ca), (basic, ba), (family, fa)], cluster.Geometry.BaseWorldMatrix)
                     : Mapping([(target, ca), (family, fa)], cluster.Geometry.BaseWorldMatrix);
@@ -93,9 +169,9 @@ public sealed partial class PreparedRenderFrame
             return token with { BaseGeometry = baseGeometry, FamilyGeometry = familyGeometry, Ruby = ruby, Clusters = clusters };
         }
 
-        double RubyScale(LyricStyle style, BindingId bindingId, RubyId rubyId) => HierarchyScene.Lines
-            .FirstOrDefault(line => line.BindingId == bindingId.Value)?.Frame.Line?.RubyAnnotations
-            .FirstOrDefault(annotation => annotation.Id == rubyId.Value) is { } annotation
+        double RubyScale(LyricStyle style, BindingId bindingId, RubyId rubyId) =>
+            linesByBindingId.TryGetValue(bindingId.Value, out var lineSample)
+            && lineSample.Frame.Line?.RubyAnnotations.FirstOrDefault(annotation => annotation.Id == rubyId.Value) is { } annotation
                 ? style.Ruby.ResolveScale(annotation) : 1d;
 
         TextGeometryMapping Mapping((TextTarget Target, Affine2 Matrix)[] levels, Affine2 world)

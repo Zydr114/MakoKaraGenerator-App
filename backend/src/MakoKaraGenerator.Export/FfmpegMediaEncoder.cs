@@ -24,7 +24,7 @@ namespace MakoKaraGenerator.Export;
 /// 超时是<b>另一件事</b>——它不该被报成"用户取消了导出"，所以两者分开记账。
 /// </para>
 /// </remarks>
-public sealed class FfmpegMediaEncoder : IMediaEncoder
+public sealed class FfmpegMediaEncoder : IMediaEncoder, IGpuZeroCopyEncoderBridge
 {
     /// <summary>默认可执行文件名。</summary>
     public const string DefaultExecutableName = "ffmpeg";
@@ -38,6 +38,178 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(executablePath);
         _executablePath = executablePath;
+    }
+
+    /// <inheritdoc/>
+    public bool SupportsFastPixelFormats => true;
+
+    /// <inheritdoc/>
+    public async Task<GpuZeroCopyEncoderPlan?> TryPlanGpuZeroCopyAsync(
+        VideoEncodingRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        Validate(request);
+
+        if (!OperatingSystem.IsLinux() || request.Format.SupportsAlpha())
+            return null;
+        if (Environment.GetEnvironmentVariable("MAKO_EXPORT_DISABLE_GPU_ZEROCOPY") == "1")
+            return null;
+        if (request.Width < 256 || request.Height < 144 || request.Width % 4 != 0 || request.Height % 2 != 0)
+            return null;
+
+        ExportVideoEncoder resolved = request.VideoEncoder;
+        if (resolved == ExportVideoEncoder.Auto)
+        {
+            resolved = await HardwareEncoderProbe.ResolveBestAsync(_executablePath, resolved, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        if (resolved != ExportVideoEncoder.Vaapi)
+            return null;
+
+        string? vaapiDevice = request.VaapiDevicePath ?? HardwareEncoderProbe.TryFindLinuxVaapiDevice();
+        if (string.IsNullOrWhiteSpace(vaapiDevice))
+            return null;
+
+        VideoEncodingRequest effective = request with
+        {
+            VideoEncoder = ExportVideoEncoder.Vaapi,
+            VaapiDevicePath = vaapiDevice,
+            InputPixelFormat = PixelFormat.Nv12,
+        };
+        string fullOutput = Path.GetFullPath(effective.OutputPath);
+        string dir = Path.GetDirectoryName(fullOutput)!;
+        string stem = Path.GetFileNameWithoutExtension(fullOutput);
+        string ext = Path.GetExtension(fullOutput);
+        string videoTempPath = Path.Combine(dir, "." + stem + "." + Guid.NewGuid().ToString("N") + ".gpuenc" + ext);
+        int qp = FfmpegCommandLine.HardwareQp(effective.Quality.Quality);
+        return new GpuZeroCopyEncoderPlan(effective, vaapiDevice, videoTempPath, qp, effective.MaximumOutputBytes);
+    }
+
+    /// <inheritdoc/>
+    public async Task<VideoEncodingResult> FinalizeGpuZeroCopyAsync(
+        GpuZeroCopyEncoderPlan plan,
+        GpuZeroCopyExportStats stats,
+        string hardwareEncoderSettings,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(stats);
+
+        VideoEncodingRequest request = plan.EffectiveRequest;
+        if (string.IsNullOrWhiteSpace(request.AudioPath))
+        {
+            long size = ReadFileLengthSafe(plan.VideoTemporaryPath);
+            if (request.MaximumOutputBytes is { } limit && size > limit)
+            {
+                TryDeleteQuietly(plan.VideoTemporaryPath);
+                throw new OutputSizeLimitExceededException(
+                    limit,
+                    size,
+                    string.Create(CultureInfo.InvariantCulture,
+                        $"编码输出体积（{size} 字节）超过允许上限（{limit} 字节），已终止编码并清理临时文件。"));
+            }
+            if (size <= 0)
+            {
+                TryDeleteQuietly(plan.VideoTemporaryPath);
+                throw new IOException("零拷贝编码产物为空，原输出保持。");
+            }
+            return new VideoEncodingResult(
+                ExitCode: 0,
+                FramesWritten: stats.FramesWritten,
+                DroppedFrames: 0,
+                OutputByteSize: size,
+                Log: [$"mako_gpu_export: {hardwareEncoderSettings}, frames={stats.FramesWritten}, gpuCopies={stats.GpuCopies}, repeated={stats.FramesRepeated}, cpuReadbacks={stats.CpuReadbacks}"],
+                Artifact: new VideoEncodingArtifact(plan.VideoTemporaryPath))
+            {
+                HardwareEncoderSettings = hardwareEncoderSettings,
+            };
+        }
+
+        string fullOutput = Path.GetFullPath(request.OutputPath);
+        string muxTempPath = Path.Combine(
+            Path.GetDirectoryName(fullOutput)!,
+            "." + Path.GetFileNameWithoutExtension(fullOutput) + "." + Guid.NewGuid().ToString("N") + ".encoding" + Path.GetExtension(fullOutput));
+        IReadOnlyList<string> args = FfmpegCommandLine.BuildAudioRemux(
+            request with { OutputPath = muxTempPath, Overwrite = false },
+            plan.VideoTemporaryPath);
+        List<string> log = [FfmpegCommandLine.Describe(_executablePath, args)];
+        StringBuilder stderr = new();
+        try
+        {
+            using var timeout = new CancellationTokenSource(request.Timeout ?? VideoExportOptions.DefaultTimeout);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+            CommandResult result = await Cli.Wrap(_executablePath)
+                .WithArguments(args)
+                .WithValidation(CommandResultValidation.None)
+                .WithStandardErrorPipe(PipeTarget.ToStringBuilder(stderr))
+                .ExecuteAsync(linked.Token)
+                .ConfigureAwait(false);
+
+            long size = ReadFileLengthSafe(muxTempPath);
+            if (request.MaximumOutputBytes is { } limit && (size > limit || (OperatingSystem.IsLinux() && result.ExitCode == 128 + 25 && size >= limit)))
+            {
+                TryDeleteQuietly(muxTempPath);
+                throw new OutputSizeLimitExceededException(
+                    limit,
+                    size,
+                    string.Create(CultureInfo.InvariantCulture,
+                        $"编码输出体积（{size} 字节）超过允许上限（{limit} 字节），已终止编码并清理临时文件。"));
+            }
+            if (result.ExitCode != 0)
+            {
+                TryDeleteQuietly(muxTempPath);
+                throw new IOException(string.Create(CultureInfo.InvariantCulture,
+                    $"零拷贝成片音轨封装失败（退出码 {result.ExitCode}）：{stderr.ToString().Trim()}"));
+            }
+            if (size <= 0)
+            {
+                TryDeleteQuietly(muxTempPath);
+                throw new IOException("零拷贝封装产物为空，原输出保持。");
+            }
+            if (stderr.Length > 0) log.Add(stderr.ToString().Trim());
+            return new VideoEncodingResult(
+                ExitCode: 0,
+                FramesWritten: stats.FramesWritten,
+                DroppedFrames: 0,
+                OutputByteSize: size,
+                Log: [.. log],
+                Artifact: new VideoEncodingArtifact(muxTempPath))
+            {
+                HardwareEncoderSettings = hardwareEncoderSettings,
+            };
+        }
+        catch
+        {
+            TryDeleteQuietly(muxTempPath);
+            throw;
+        }
+        finally
+        {
+            TryDeleteQuietly(plan.VideoTemporaryPath);
+        }
+    }
+
+    private static long ReadFileLengthSafe(string path)
+    {
+        try
+        {
+            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return stream.Length;
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException or IOException or UnauthorizedAccessException)
+        {
+            return 0L;
+        }
+    }
+
+    private static void TryDeleteQuietly(string path)
+    {
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch { }
     }
 
     /// <inheritdoc/>
@@ -76,6 +248,8 @@ public sealed class FfmpegMediaEncoder : IMediaEncoder
         }
         catch
         {
+            if (request.VideoEncoder is not ExportVideoEncoder.Software and not ExportVideoEncoder.Auto)
+                HardwareEncoderProbe.InvalidateCache(_executablePath);
             await session.DisposeAsync().ConfigureAwait(false);
             throw;
         }
@@ -334,6 +508,7 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
                 }
             }
 
+            InvalidateHardwareEncoderCacheIfApplicable();
             throw new IOException($"编码进程已经结束，无法再写入帧：{Tail()}");
         }
     }
@@ -398,6 +573,7 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
 
         if (result!.ExitCode != 0)
         {
+            InvalidateHardwareEncoderCacheIfApplicable();
             throw new IOException(string.Create(
                 CultureInfo.InvariantCulture,
                 $"编码失败（退出码 {result.ExitCode}）：{Tail()}"));
@@ -419,7 +595,8 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
             artifact)
         {
             HardwareEncoderSettings = !_request.Format.SupportsAlpha() && _request.VideoEncoder != ExportVideoEncoder.Software
-                ? string.Join(' ', FfmpegCommandLine.HardwareEncodingArguments(_request.VideoEncoder, _request.Quality.Quality))
+                ? string.Join(' ', FfmpegCommandLine.HardwareEncodingArguments(_request.VideoEncoder, _request.Quality.Quality,
+                    _request.InputPixelFormat == PixelFormat.Nv12))
                 : null,
         };
     }
@@ -468,6 +645,15 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
         _sizeLimitSource.Dispose();
         _lifetime.Dispose();
         if (!_completed) await DeleteTemporaryOutputQuietlyAsync().ConfigureAwait(false);
+    }
+
+    private void InvalidateHardwareEncoderCacheIfApplicable()
+    {
+        if (!_request.Format.SupportsAlpha()
+            && _request.VideoEncoder is not ExportVideoEncoder.Software and not ExportVideoEncoder.Auto)
+        {
+            HardwareEncoderProbe.InvalidateCache(_executablePath);
+        }
     }
 
     private async Task MonitorOutputSizeAsync(long maximumOutputBytes, CancellationToken monitorToken)
@@ -621,12 +807,15 @@ internal sealed class FfmpegEncodingSession : IVideoEncodingSession
         {
             try
             {
+                if (_request.InputPixelFormat == PixelFormat.Nv12 && frame.Format != PixelFormat.Nv12)
+                    throw new InvalidOperationException($"编码会话期望 NV12 帧，但收到 {frame.Format}。");
+
                 ReadOnlyMemory<byte> pixels = frame.PixelMemory;
 
-                if (_request.Format.SupportsAlpha())
+                if (_request.Format.SupportsAlpha() && frame.Format != PixelFormat.Bgra8888Straight)
                 {
                     // 预乘 → 直乘：透明输出必须换算，否则半透明歌词会被二次压暗。
-                    // 不透明成片里每像素 Alpha 都是 255，这一步是恒等变换，故按格式分支跳过。
+                    // GPU 直出 Bgra8888Straight 或空白透明帧时直接跳过 CPU 反预乘与临时拷贝。
                     byte[] straight = ArrayPool<byte>.Shared.Rent(pixels.Length);
 
                     try

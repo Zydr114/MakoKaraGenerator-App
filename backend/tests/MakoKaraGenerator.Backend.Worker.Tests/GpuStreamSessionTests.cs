@@ -20,6 +20,50 @@ public sealed class GpuStreamSessionTests
     private static GpuRenderFrame Frame(Lease lease, long time = 0) => new(new() { PixelWidth = 16, PixelHeight = 16 }, time, lease);
 
     [Fact]
+    public async Task SwapInputAsyncHotUpdatesGenerationEmitsNotificationDrainsPreviousLeaseAndRendersNewFrame()
+    {
+        using var channel = new Channel();
+        var oldLease = new Lease(1);
+        var newLease = new Lease(2);
+        int newRenderCalls = 0;
+        await using var stream = new GpuStreamSession(Open, Pool, channel,
+            (time, _, _) => ValueTask.FromResult(Frame(oldLease, time)), false);
+
+        channel.Control(1, "initial", 123);
+        var firstFrame = await channel.Wait("frame", 1);
+        Assert.Equal("1", firstFrame.GetProperty("inputGeneration").GetString());
+        Assert.Equal(123, firstFrame.GetProperty("timeUs").GetInt64());
+
+        // 保持旧代次帧尚未归还（在途状态），立即触发热更新到 inputGeneration=2。
+        await stream.SwapInputAsync("2", _ => Task.FromResult<Func<long, ulong, CancellationToken, ValueTask<PreviewRenderFrame>>>(
+            (time, _, _) =>
+            {
+                Interlocked.Increment(ref newRenderCalls);
+                var timings = new PreviewFrameTimings(1, 0);
+                return ValueTask.FromResult(new PreviewRenderFrame(
+                    new() { PixelWidth = 16, PixelHeight = 16 }, time,
+                    DmaBufPreviewPort.AdaptGpuLease(newLease), timings));
+            }), CancellationToken.None);
+
+        var updated = await channel.Wait("input-updated", 1);
+        Assert.Equal("1", updated.GetProperty("previousInputGeneration").GetString());
+        Assert.Equal("2", updated.GetProperty("inputGeneration").GetString());
+
+        // 暂停模式下热更新应自动渲染新代次首帧，无需客户端重发控制包。
+        var secondFrame = await channel.Wait("frame", 2);
+        Assert.Equal("2", secondFrame.GetProperty("inputGeneration").GetString());
+        Assert.Equal(123, secondFrame.GetProperty("timeUs").GetInt64());
+        Assert.Equal(1, Volatile.Read(ref newRenderCalls));
+
+        // 在途旧代次帧与新代次帧均可按各自原 inputGeneration 精确归还。
+        channel.Release(firstFrame);
+        channel.Release(secondFrame);
+        Assert.True(await stream.StopAsync(CancellationToken.None));
+        Assert.True(oldLease.Released);
+        Assert.True(newLease.Released);
+    }
+
+    [Fact]
     public async Task NativeStateMeasuresRenderMailboxTargetsAndActualPoolOccupancy()
     {
         using var channel = new Channel();
@@ -593,7 +637,8 @@ public sealed class GpuStreamSessionTests
         internal void Release(JsonElement frame, string? slotEpoch = null) => Incoming.Enqueue(GpuStreamWorkerContract.Encode(new
         {
             type = "release", protocolVersion = 1, Open.StreamId, Open.HostInstanceId, producerEpoch = "1",
-            Open.InputGeneration, consumerEpoch = "1", timelineEpoch = frame.GetProperty("timelineEpoch").GetString(),
+            inputGeneration = frame.GetProperty("inputGeneration").GetString(), consumerEpoch = "1",
+            timelineEpoch = frame.GetProperty("timelineEpoch").GetString(),
             poolGeneration = "2", slotId = frame.GetProperty("slotId").GetUInt32(),
             slotEpoch = slotEpoch ?? frame.GetProperty("slotEpoch").GetString(), frameSeq = frame.GetProperty("frameSeq").GetInt64(),
         }));

@@ -6,8 +6,43 @@ namespace MakoKaraGenerator.Scripting.Loading;
 /// <summary>可回收的固定 DLL 代次；宿主 SDK 始终与默认加载上下文共用。</summary>
 public sealed class ScriptModule : IDisposable
 {
+    private const int MaxSharedContexts = 64;
+
+    private sealed class SharedContextEntry
+    {
+        public readonly string Key;
+        public readonly ScriptLoadContext Context;
+        public readonly Assembly Assembly;
+        public readonly WeakReference UnloadReference;
+        public int RefCount;
+        public long LastUsedStamp;
+
+        public SharedContextEntry(string key, ReadOnlyMemory<byte> peImage, ReadOnlyMemory<byte> pdbImage)
+        {
+            Key = key;
+            Context = new ScriptLoadContext();
+            UnloadReference = new WeakReference(Context);
+            try
+            {
+                using MemoryStream dll = new(peImage.ToArray(), writable: false);
+                using MemoryStream pdb = new(pdbImage.ToArray(), writable: false);
+                Assembly = Context.LoadFromStream(dll, pdbImage.IsEmpty ? null : pdb);
+            }
+            catch
+            {
+                Context.Unload();
+                throw;
+            }
+        }
+    }
+
+    private static readonly object SharedGate = new();
+    private static readonly Dictionary<string, SharedContextEntry> SharedContexts = new(StringComparer.Ordinal);
+    private static long SharedStamp;
+
     private ScriptLoadContext? _context;
     private Assembly? _assembly;
+    private SharedContextEntry? _shared;
     private readonly List<IDisposable> _instances = [];
 
     /// <summary>从固定 DLL／PDB 字节建立独立代次。</summary>
@@ -29,6 +64,70 @@ public sealed class ScriptModule : IDisposable
             _context = null;
             throw;
         }
+    }
+
+    private ScriptModule(SharedContextEntry shared)
+    {
+        _shared = shared;
+        _context = shared.Context;
+        _assembly = shared.Assembly;
+        UnloadReference = shared.UnloadReference;
+    }
+
+    /// <summary>按固定 ArtifactHash 共享同一已 JIT 的加载上下文，避免多实例与热重载重复创建 ALC。</summary>
+    internal static ScriptModule AcquireShared(string artifactHash, ReadOnlyMemory<byte> peImage, ReadOnlyMemory<byte> pdbImage = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(artifactHash);
+        lock (SharedGate)
+        {
+            if (SharedContexts.TryGetValue(artifactHash, out var existing))
+            {
+                existing.RefCount++;
+                existing.LastUsedStamp = ++SharedStamp;
+                return new ScriptModule(existing);
+            }
+        }
+
+        // Load assembly outside the global lock so parallel callers for different hashes don't block.
+        var created = new SharedContextEntry(artifactHash, peImage, pdbImage);
+        SharedContextEntry? evicted = null;
+        SharedContextEntry? duplicateToUnload = null;
+        SharedContextEntry winner;
+        lock (SharedGate)
+        {
+            if (SharedContexts.TryGetValue(artifactHash, out var raced))
+            {
+                raced.RefCount++;
+                raced.LastUsedStamp = ++SharedStamp;
+                winner = raced;
+                duplicateToUnload = created;
+            }
+            else
+            {
+                created.RefCount = 1;
+                created.LastUsedStamp = ++SharedStamp;
+                SharedContexts[artifactHash] = created;
+                winner = created;
+                if (SharedContexts.Count > MaxSharedContexts)
+                {
+                    SharedContextEntry? oldestUnused = null;
+                    foreach (var entry in SharedContexts.Values)
+                    {
+                        if (entry.RefCount == 0 && (oldestUnused is null || entry.LastUsedStamp < oldestUnused.LastUsedStamp))
+                            oldestUnused = entry;
+                    }
+                    if (oldestUnused is not null)
+                    {
+                        SharedContexts.Remove(oldestUnused.Key);
+                        evicted = oldestUnused;
+                    }
+                }
+            }
+        }
+
+        duplicateToUnload?.Context.Unload();
+        evicted?.Context.Unload();
+        return new ScriptModule(winner);
     }
 
     /// <summary>正常释放后可用于验证加载代次回收的弱引用；不会维持其生命周期。</summary>
@@ -63,6 +162,8 @@ public sealed class ScriptModule : IDisposable
     {
         if (_context is not { } context) return;
         _context = null;
+        var shared = _shared;
+        _shared = null;
         List<Exception> failures = [];
         foreach (IDisposable instance in _instances)
         {
@@ -71,7 +172,26 @@ public sealed class ScriptModule : IDisposable
         }
         _instances.Clear();
         _assembly = null;
-        context.Unload();
+        if (shared is not null)
+        {
+            SharedContextEntry? evicted = null;
+            lock (SharedGate)
+            {
+                if (shared.RefCount > 0) shared.RefCount--;
+                shared.LastUsedStamp = ++SharedStamp;
+                if (SharedContexts.Count > MaxSharedContexts && shared.RefCount == 0
+                    && SharedContexts.TryGetValue(shared.Key, out var current) && ReferenceEquals(current, shared))
+                {
+                    SharedContexts.Remove(shared.Key);
+                    evicted = shared;
+                }
+            }
+            evicted?.Context.Unload();
+        }
+        else
+        {
+            context.Unload();
+        }
         if (failures.Count > 0) throw new AggregateException("脚本实例释放失败。", failures);
         GC.SuppressFinalize(this);
     }

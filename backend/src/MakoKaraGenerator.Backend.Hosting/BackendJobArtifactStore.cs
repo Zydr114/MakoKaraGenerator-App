@@ -90,7 +90,8 @@ internal sealed class BackendJobArtifactStore
                 throw new ExportTaskException("ExportArtifactInvalid", "候选视频身份不一致。");
             await using FileStream input = new(mediaPath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
-            if (Convert.ToHexStringLower(await SHA256.HashDataAsync(input, cancellationToken).ConfigureAwait(false)) != file.Sha256)
+            string actualSha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(input, cancellationToken).ConfigureAwait(false));
+            if (input.Length != file.SizeBytes || !string.Equals(actualSha256, file.Sha256, StringComparison.Ordinal))
                 throw new ExportTaskException("ExportArtifactInvalid", "候选媒体哈希不一致。");
         }
         cancellationToken.ThrowIfCancellationRequested();

@@ -91,7 +91,20 @@ function closeActiveShmPort() {
     try { port.close?.(); } catch {}
   }
 }
+function applyInputUpdated(value) {
+  if(!value||typeof value!=='object'||!attachment||detached)return;
+  if(Number.isSafeInteger(value.attachSeq)&&value.attachSeq!==appliedAttachSeq)return;
+  if(value.streamId!==attachment.streamId||value.producerEpoch!==attachment.producerEpoch||value.poolGeneration!==attachment.poolGeneration)return;
+  if(typeof value.inputGeneration!=='string'||!/^[1-9]\d*$/.test(value.inputGeneration))return;
+  if(BigInt(value.inputGeneration)<=BigInt(attachment.inputGeneration))return;
+  attachment={...attachment,inputGeneration:value.inputGeneration};
+  if(barrier&&barrier.streamId===attachment.streamId&&barrier.producerEpoch===attachment.producerEpoch){
+    barrier={...barrier,inputGeneration:value.inputGeneration};
+  }
+  refreshBarrier();
+}
 ipcRenderer.on('mako-gpu:attached', (_event,value) => applyAttached(value));
+ipcRenderer.on('mako-gpu:input-updated', (_event,value) => applyInputUpdated(value));
 ipcRenderer.on('mako-gpu:detach', (_event,value) => {
   if(Number.isSafeInteger(value?.attachSeq)&&value.attachSeq<appliedAttachSeq)return;
   // Keep activeShmPort open so in-flight and queued SHM frames can still post 'released' ACKs during drain.
@@ -289,9 +302,11 @@ async function consumeShmFrame(port, metadata, incomingBuffer) {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (diagnosticStart !== null) diagnosticDrawEnd = performance.now();
 
-      const glErr = gl.getError();
-      if (glErr !== gl.NO_ERROR) {
-        throw new Error(`WebGL2 error after SHM draw: 0x${glErr.toString(16)}`);
+      if (config?.mode !== 'production') {
+        const glErr = gl.getError();
+        if (glErr !== gl.NO_ERROR) {
+          throw new Error(`WebGL2 error after SHM draw: 0x${glErr.toString(16)}`);
+        }
       }
 
       ackType = 'drawn';
@@ -387,7 +402,12 @@ ipcRenderer.on('mako-gpu:shm-port', (event, info) => {
     }
     port.onmessage = (msgEvent) => {
       const data = msgEvent?.data;
-      if (!data || data.type !== 'frame') return;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'input-updated') {
+        applyInputUpdated(data);
+        return;
+      }
+      if (data.type !== 'frame') return;
       const metadata = data.metadata;
       const buffer = data.buffer;
       void consumeShmFrame(port, metadata, buffer);

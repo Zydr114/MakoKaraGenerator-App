@@ -18,7 +18,12 @@ public sealed partial class SkiaSceneGeometry
 
     internal LineLayout GetLineLayout(LyricLine line, LyricStyle style)
     {
-        if (line.RubyAnnotations.IsEmpty) return BuildLineLayout(line, style);
+        if (line.RubyAnnotations.IsEmpty)
+        {
+            LineLayout layout = BuildLineLayout(line, style);
+            _layouts.RecordWipeMetrics(line, style, layout);
+            return layout;
+        }
         return _layouts.GetRuby(line, style, _layoutEngine, () => BuildLineLayout(line, style));
     }
 

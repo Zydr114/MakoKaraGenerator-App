@@ -10,6 +10,7 @@ import { Switch } from '../ui/choices';
 import { toast } from '../ui/feedback';
 import { FileBox, Select, TextField } from '../ui/fields';
 import { FormDialog } from '../ui/FormDialog';
+import { useObservable } from '../ui/hooks';
 import { ProgressBar } from '../ui/indicators';
 import { PlanChoiceFields, planReady, useLyricsPlan, type PlanChoices } from './LyricsPlanPanel';
 
@@ -36,7 +37,6 @@ const NO_CHOICES: PlanChoices = { importer: AUTO, encoding: AUTO, source: AUTO }
  */
 interface ImportLyricsProps {
   session: EditorSession;
-  state: EditorState;
   open: boolean;
   onClose: () => void;
   onImported: (imported: ImportedReport) => void;
@@ -59,7 +59,9 @@ function safeTarget(scope: ReturnType<typeof importScope>) {
 }
 
 function ImportLyricsForm(props: ImportLyricsProps) {
-  const { session, state } = props;
+  const { session } = props;
+  // 列表的行摘要会省略选区与命令状态。只有弹窗打开期间才订阅完整会话。
+  const state = useObservable(session.state$);
   const [scope, setScope] = useState(() => importScope(state));
   const [file, setFile] = useState<File | null>(null);
   const [choices, setChoices] = useState(NO_CHOICES);

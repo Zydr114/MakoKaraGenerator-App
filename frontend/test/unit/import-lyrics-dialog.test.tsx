@@ -3,6 +3,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ObservableValue } from '../../src/client/observable';
 import { ImportLyricsDialog } from '../../src/editor/lyrics/AddLyricsDialogs';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
 import { revision, type LyricsImportPlan, type LyricsImportReport } from '../../src/protocol';
@@ -54,13 +55,17 @@ async function mount(lineCount = 42) {
     branches: [{ id: 'primary', name: '主歌词', role: 'primary', lineCount }],
   } as unknown as EditorState;
   const command = vi.fn();
-  const session = { state, projectSessionId: 'p1', command };
+  const session = { state, state$: new ObservableValue(state), projectSessionId: 'p1', command };
   const onClose = vi.fn();
   const onImported = vi.fn();
   container = document.body.appendChild(document.createElement('div'));
   root = createRoot(container);
   const render = async (current = session, open = true) => act(async () => {
-    root.render(<ImportLyricsDialog session={current as unknown as EditorSession} state={current.state} open={open} onClose={onClose} onImported={onImported} />);
+    current.state$.set(current.state);
+    // 外层列表为保持连打流畅，会复用旧修订且省略选区的行摘要。
+    const { selection: _selection, ...summary } = current.state;
+    const pane = { state: { ...summary, summary: { ...summary.summary, projectRevision: revision('0') } } };
+    root.render(<ImportLyricsDialog {...pane} session={current as unknown as EditorSession} open={open} onClose={onClose} onImported={onImported} />);
   });
   await render();
   return { session, command, render, onClose, onImported };
@@ -106,6 +111,18 @@ describe('导入歌词文件', () => {
       type: 'lyrics.importAsset', assetId: name,
       destination: { kind: name === 'next.ttml' ? 'allSources' : 'newBranch' },
     });
+  });
+
+  it('弹窗独立读取实时选区和修订，外层行摘要不重绘也能感知等待中的命令', async () => {
+    const { session, command } = await mount();
+    await chooseFile('single.txt');
+    await act(async () => session.state$.set({ ...session.state, pendingCommands: 1 }));
+    expect(submit().disabled).toBe(true);
+    await act(async () => session.state$.set(session.state));
+    expect(submit().disabled).toBe(false);
+    await act(async () => submit().click());
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(command.mock.calls[0]?.[1].guard(revision('1'))).toBe(true);
   });
 
   it('空轨直接填入，已有内容的轨默认新增，替换必须显式选择并显示行数', async () => {

@@ -370,7 +370,6 @@ export const LinePane = memo(function LinePane(props: {
         }} />}
       <ImportLyricsDialog
         session={session}
-        state={state}
         open={adding === 'import'}
         onClose={() => setAdding(null)}
         onImported={(imported) => {

@@ -295,6 +295,21 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  container: orch-inspector / size;
+  scroll-padding-block-start: min(30%, 96px);
+}
+/* 切换对象时保留属性滚动位置。空间充足时始终显示当前对象，长名称仍可滚动查看。 */
+@container orch-inspector (min-height: 280px) {
+  .orch-insp .ihead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    max-height: min(30cqh, 96px);
+    overflow: auto;
+    scrollbar-width: thin;
+    background: var(--panel);
+    box-shadow: 0 1px var(--line);
+  }
 }
 .line-text {
   margin: 0;

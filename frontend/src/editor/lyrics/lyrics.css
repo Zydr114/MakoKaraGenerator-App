@@ -40,15 +40,17 @@
   height: 18px;
   color: var(--on-surface-variant);
 }
-.srcpick[data-hovered],
-.srcpick[data-pressed] {
+.srcpick[data-hovered] {
   background-image: var(--hover);
+}
+.srcpick[data-pressed] {
+  background-image: var(--press);
 }
 .srcpick[data-focus-visible] {
   box-shadow: var(--focus-ring);
 }
 .srcpick[data-disabled] {
-  opacity: 0.38;
+  opacity: var(--disabled-opacity);
   cursor: default;
 }
 
@@ -131,8 +133,8 @@
   color: var(--on-surface-variant);
   cursor: pointer;
 }
-.ll-performer:hover, .ll-performer:focus-visible { background: var(--surface-high); border-color: var(--outline-variant); }
-.ll-performer:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.ll-performer:hover { background-image: var(--hover); border-color: var(--outline-variant); }
+.ll-performer:focus-visible { outline: none; box-shadow: var(--focus-ring); border-color: var(--outline-variant); }
 .ll-performer > span:not(.performer-dots) { font-size: var(--fs-title); line-height: 1; }
 .bulk-bar { flex-wrap: wrap; }
 .editing-list .bulk-bar { background: var(--surface-low); color: var(--on-surface-variant); }
@@ -418,10 +420,10 @@
   background-image: var(--hover);
 }
 .native-select:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--primary);
+  box-shadow: var(--focus-ring-inset);
 }
 .native-select:disabled {
-  opacity: 0.38;
+  opacity: var(--disabled-opacity);
   cursor: default;
 }
 .native-select option {
@@ -652,10 +654,10 @@
   font-weight: var(--fw-medium);
   line-height: 1.3;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--dur-base) ease, color var(--dur-base) ease, border-color var(--dur-base) ease;
 }
 .report-wrap-btn:hover {
-  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+  background-image: var(--hover);
   color: var(--on-surface);
 }
 .report-wrap-btn.active {
@@ -664,8 +666,8 @@
   color: var(--on-secondary-container);
 }
 .report-wrap-btn:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 1px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 .issue-list,
 .source-view {
@@ -711,7 +713,7 @@
   color: var(--on-secondary-container);
 }
 .issue-item:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--primary);
+  box-shadow: var(--focus-ring-inset);
 }
 .severity-icon {
   flex: none;

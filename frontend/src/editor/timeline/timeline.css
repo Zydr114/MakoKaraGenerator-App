@@ -175,12 +175,12 @@
 }
 
 .timeline-branch-toggle:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+  background-image: var(--hover);
   color: var(--on-surface);
 }
 
 .timeline-branch-toggle:disabled {
-  opacity: 0.35;
+  opacity: var(--disabled-opacity);
   cursor: default;
 }
 

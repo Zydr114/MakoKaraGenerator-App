@@ -553,6 +553,7 @@ export function OrchestrationPage(props: {
       />
       <NewClipDialog
         open={newClipOpen}
+        revision={state.summary.projectRevision}
         branchName={branchName}
         model={view.model}
         program={program}

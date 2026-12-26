@@ -124,7 +124,7 @@ export function LinesSummary(props: {
   clip: { block: string | undefined; busy: boolean; onNew: () => void };
 }) {
   const { range } = props;
-  const clipBlock = props.clip.block ?? (range.contiguous ? undefined : '选中的句子不连续。');
+  const clipBlock = props.clip.block;
   return (
     <div className="insp line-inspector">
       <InspectorHead crumbs={[props.branchName]} title="已选句子" kind="句子" />
@@ -140,6 +140,7 @@ export function LinesSummary(props: {
             为这几句新建片段
           </Button>
         </div>
+        {!range.contiguous && <Note>选中的句子不连续。打开后可选择连续段。</Note>}
         {props.layout.block && <Note>{props.layout.block}</Note>}
         {clipBlock && <Note>{clipBlock}</Note>}
         <Note>想单独微调一句，可点时间轴上的歌词，或暂停后双击画面中的歌词。</Note>

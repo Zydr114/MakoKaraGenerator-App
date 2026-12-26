@@ -426,13 +426,18 @@
   opacity: 0.6;
 }
 
-/* 快速布局：卡片只作示意，保持范围、影响和确认都在同一屏可见。 */
+/* 新建片段和快速布局的范围选择。 */
+:is(.dialog.new-clip, .dialog.quick-layout) {
+  max-height: calc(100dvh - 48px);
+}
+.new-clip .layout-alert {
+  flex-wrap: wrap;
+}
 .dialog.quick-layout {
   width: min(720px, 100%);
-  max-height: calc(100dvh - 48px);
   overflow-wrap: anywhere;
 }
-.quick-layout .dbody > * {
+:is(.new-clip, .quick-layout) .dbody > * {
   flex: none;
 }
 .quick-layout .dfoot .btn.filled {

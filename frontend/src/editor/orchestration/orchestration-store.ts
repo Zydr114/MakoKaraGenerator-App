@@ -411,13 +411,16 @@ export class OrchestrationStore {
    * 失败时返回原因（已按片段的对照表说明），由对话框就地显示。
    */
   async createClip(branchId: string, clip: NewClip): Promise<{ result: 'applied' } | { result: 'failed'; error: string }> {
+    const { revision, lineIds } = this.state;
+    const current = () => !this.disposed && revision === this.session.latestRevision && this.state.branchId === branchId && this.state.lineIds === lineIds;
+    if (this.state.busy || !current()) return { result: 'failed', error: '工程或选区已变化，请重新打开新建片段。' };
     const clipId = `clip/${this.randomId()}`;
     const name = clip.name?.trim();
     this.patch({ busy: true });
     try {
       const response = await this.session.command(
         { type: 'orchestration.createClip', branchId, clipId, lineIds: [...clip.lineIds], containerId: clip.containerId, ...(name ? { name } : {}) },
-        CLIP_OPTIONS,
+        { ...CLIP_OPTIONS, guard: (expected) => expected === revision && current() },
       );
       if (!response) return { result: 'failed', error: this.session.state.notice?.message ?? '新建片段没有成功。' };
       this.follow = { branchId, revision: response.projectRevision, clipId: response.clipResult?.clipId ?? clipId };

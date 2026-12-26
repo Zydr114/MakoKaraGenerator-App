@@ -786,6 +786,16 @@ describe('片段编辑（G19-B）', () => {
     store.dispose();
   });
 
+  it('创建片段在排队后发现旧修订时不发送', async () => {
+    const { store, commands, control } = setup();
+    await tick();
+    control.expectedRevision = '4';
+    const result = await store.createClip('primary', { lineIds: ['l1'], containerId: 'node/double' });
+    expect(result.result).toBe('failed');
+    expect(commands).toHaveLength(0);
+    store.dispose();
+  });
+
   it('改名（空白清除名称）、改目标容器（结构树跟着选中）、删除（取消片段选中，句子保留，选中默认容器）；no-op 与失败', async () => {
     const { store, commands, control } = setup();
     control.clips = [recordedClip];

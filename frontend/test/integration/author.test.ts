@@ -42,7 +42,7 @@ afterAll(async () => {
 });
 
 describe.skipIf(!samples)('作者关键链路（真实 Server）', () => {
-  it('草稿配置和源码→编译→720 帧验证→组件库→模板保存，删除组件后模板仍保留包', async () => {
+  it('草稿配置和源码→编译→5 秒试样双输出验证→组件库→模板保存，删除组件后模板仍保留包', async () => {
     const name = `集成作者-${Date.now().toString(36)}`;
     const asset = await client.assets.upload(new Blob([packVariantEffect('WordEmphasisCurves')]), { fileName: 'WordEmphasisCurves.mkfx' });
     draft = await client.drafts.create({ packageAssetId: asset.assetId, exportId: 'word-emphasis', name });
@@ -69,10 +69,21 @@ describe.skipIf(!samples)('作者关键链路（真实 Server）', () => {
     expect(draft.configuration?.sourceRevision).toBe(saved.sourceRevision);
     const gpuAvailable = (await client.preview.renderBackends()).backends.some((backend) => backend.renderBackend === 'gpu' && backend.available);
     if (gpuAvailable) {
-      const validation = await client.drafts.validate(draft.draftId, draft.draftRevision, { sampleId: 'workshop-single-line-v1', targetKey: 'line', renderBackend: 'gpu' });
+      const sampleInput = { sampleId: 'workshop-single-line-v1', targetKey: 'line', renderBackend: 'gpu' } as const;
+      const validation = await client.drafts.validate(draft.draftId, draft.draftRevision, sampleInput);
+      expect(validation.authorValidationInput).toMatchObject({
+        ...sampleInput, draftId: draft.draftId, draftRevision: draft.draftRevision, sourceRevision: saved.sourceRevision,
+      });
+      // 固定样本 5 秒 × 30 fps，普通、透明各 150 帧；分别核对任务计划、结果摘要与完整报告。
+      expect(validation.input).toMatchObject({
+        sourceKind: 'authorDraft', sourceId: draft.draftId, sourceRevision: saved.sourceRevision, renderBackend: 'gpu',
+        canvasWidth: 1920, canvasHeight: 1080, frameRateNumerator: 30, frameRateDenominator: 1,
+        outputDurationUs: '5000000', framesPerOutput: 150,
+      });
       const terminal = await client.jobs.waitForTerminal(validation.jobId, { timeoutMs: 150_000 });
       expect(terminal.state, terminal.error?.message ?? terminal.failureCode).toBe('succeeded');
-      expect(await client.jobs.validationResult(validation.jobId)).toMatchObject({ succeeded: true, opaqueFrames: 360, transparentFrames: 360, renderBackend: 'gpu' });
+      expect(terminal.validationResult).toMatchObject({ passed: true, opaqueFrames: 150, transparentFrames: 150 });
+      expect(await client.jobs.validationResult(validation.jobId)).toMatchObject({ succeeded: true, opaqueFrames: 150, transparentFrames: 150, renderBackend: 'gpu' });
     }
 
     draft = await client.drafts.get(draft.draftId);

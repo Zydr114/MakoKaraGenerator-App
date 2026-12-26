@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { Button as AriaButton } from 'react-aria-components';
 import { TEMPLATE_WORKSHOP_SAMPLE_IDS, type PreviewFrameInspectionResponse, type PreviewStreamTransport, type WorkshopSimulatedPerformers, type TemplateLibraryId, type TemplateSummary } from '../../protocol';
@@ -42,7 +42,7 @@ export function TemplateThumb(props: { thumbnails: TemplateThumbnails; libraryId
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [state.available === false]);
   useEffect(() => {
     if (visible) {
       thumbnails.request(libraryId, libraryRevision, summary);
@@ -51,11 +51,8 @@ export function TemplateThumb(props: { thumbnails: TemplateThumbnails; libraryId
     thumbnails.cancelQueued(key);
   }, [thumbnails, key, libraryRevision, visible, summary]);
   if (state.available === false) return null;
-  return (
-    <span ref={hostRef} style={{ display: 'contents' }}>
-      <SampleImage frame={state.frames.get(key)} className="template-thumb" compact />
-    </span>
-  );
+  // IntersectionObserver 需要真实布局盒。display:contents 的包装元素没有可观察的面积。
+  return <SampleImage ref={hostRef} frame={state.frames.get(key)} className="template-thumb" compact />;
 }
 
 /** 试样失败时画面下方的链接：只在失败编码对得上时显示（例如编译失败时去源码页签）。 */
@@ -364,6 +361,7 @@ function SampleTransportBar(props: {
 }
 
 function SampleImage(props: {
+  ref?: Ref<HTMLSpanElement>;
   frame: SampleFrame | undefined;
   className: string;
   compact?: boolean;
@@ -381,7 +379,7 @@ function SampleImage(props: {
   const overlay = props.blocked ?? overlayText(frame, !!props.compact);
   const tone = frame?.status === 'error' ? ' error' : frame?.status === 'unsupported' ? ' unsupported' : '';
   return (
-    <span className={`${props.className}${tone}`} style={props.style} title={frame?.message} data-status={frame?.status} data-blocked={props.blocked ? '' : undefined} data-stale={stale ? '' : undefined}>
+    <span ref={props.ref} className={`${props.className}${tone}`} style={props.style} title={frame?.message} data-status={frame?.status} data-blocked={props.blocked ? '' : undefined} data-stale={stale ? '' : undefined}>
       {url && <img src={url} alt={props.compact ? '' : stale ? '上一张成功的试样画面' : '试样画面'} data-sha={shown?.sha256} data-time={shown?.timeUs} data-revision={shown?.revision} data-stale={stale ? '' : undefined} />}
       {url && !stale && props.inspection && <InspectionOverlay inspection={props.inspection} hidden={props.hidden ?? []} />}
       {overlay && <span className="preview-overlay">{overlay}</span>}

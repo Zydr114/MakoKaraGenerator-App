@@ -264,6 +264,17 @@ public sealed partial class CompiledImageGraph : IDisposable
             var physical = node is ImageGraphNode.Transform ? transforms[node.Id].PhysicalBounds : Aligned(shape, NodeFrame(node, frame));
             expansions.Add(GraphReference.Node(node.Id), total); bounds.Add(node.Id, physical);
         }
+        // 自动距离场只覆盖实际活动消费者的输出框，逻辑拓扑的外扩只计一次。
+        // 先按完整有效外扩计算纹理物理框，供预检和执行共享。
+        if (nodes.Any(node => node is ImageGraphNode.RuntimeShader { IsGlyphData: true }))
+        {
+            var data = nodes.OfType<ImageGraphNode.RuntimeShader>().Where(node => node.IsGlyphData)
+                .Select(node => GraphReference.Node(node.Id)).ToHashSet();
+            double padding = nodes.Where(node => ImageGraphCompiler.References(node).Any(data.Contains))
+                .Max(node => expansions[GraphReference.Node(node.Id)]);
+            var physical = Aligned(frame.TargetBounds.Expand(padding), frame);
+            foreach (var node in data) bounds[node.Id] = physical;
+        }
         return bounds;
     }
     private sealed record BudgetInput(object Identity, GraphSurfaceDescriptor Descriptor, long Bytes);

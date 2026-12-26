@@ -11,7 +11,7 @@ public static partial class EffectPackageImageGraphs
     // 固定内建操作在读包时降为普通图节点。依赖、类型、预算、预检和释放复用同一条执行路径。
     // 只向固定 SkSL 模板写入受限数字，绝不拼接包内标识符或表达式。
     private sealed partial class Builtins(ImmutableArray<ImageGraphNode>.Builder nodes,
-        ImmutableDictionary<string, ShaderProgramDefinition>.Builder programs, bool enabled)
+        ImmutableDictionary<string, ShaderProgramDefinition>.Builder programs, bool enabled, bool glyphData = false)
     {
         internal ImmutableDictionary<string, ShaderProgramDefinition>.Builder Programs { get; } = programs;
 
@@ -165,7 +165,7 @@ public static partial class EffectPackageImageGraphs
             }
             Programs.Add(programId, new("host/builtin-" + index + ".sksl", signature + "half4 main(float2 p) {\n" + body + "\n}",
                 ShaderProgramDefinition.RasterProfile, [], declarations));
-            return new(id, programId, output, [], children, bounds) { ResolutionScale = scale };
+            return new(id, programId, output, [], children, bounds) { ResolutionScale = scale, IsGlyphData = glyphData };
         }
 
         private static string F(double x)

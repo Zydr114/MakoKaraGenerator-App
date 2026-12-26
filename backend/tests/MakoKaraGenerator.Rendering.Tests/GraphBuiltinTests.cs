@@ -17,10 +17,11 @@ public sealed partial class GraphBuiltinTests
     };
 
     private static CompiledImageGraphDefinition Plan(JsonArray nodes, string? source = null,
-        JsonObject? program = null, string[]? caps = null, bool coverage = true)
+        JsonObject? program = null, string[]? caps = null, bool coverage = true, int padding = 0)
     {
         var graph = Graph();
         graph["nodes"] = nodes;
+        graph["bounds"]!["maxExpandPx"] = padding;
         graph["output"] = "node:result";
         if (coverage) graph["inputs"]!.AsArray().Add(Input("shape", "GlyphCoverage", "coverage"));
         var contents = Contents(graph, source: source, program: program, changeManifest: manifest =>
@@ -30,13 +31,13 @@ public sealed partial class GraphBuiltinTests
         return Assert.Single(EffectPackageImageGraphs.Read(contents)).Value.Plan;
     }
 
-    private static byte[] Render(CompiledImageGraphDefinition plan, bool gpu, bool solid = false)
+    private static byte[] Render(CompiledImageGraphDefinition plan, bool gpu, bool solid = false, GraphShaderInputs? shaderInputs = null)
     {
         Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
         using var device = BaseMaterialRuntimeTests.Device(gpu);
         using var graph = CompiledImageGraph.Compile(plan, device);
         var rect = new GraphRect(0,0,16,16);
-        var frame = new ImageGraphFrameContext(0,16,16,rect,1,1,ParameterValues.Empty,false);
+        var frame = new ImageGraphFrameContext(0,16,16,rect,1,1,ParameterValues.Empty,false) { ShaderInputs = shaderInputs };
         using var budget = new ImageSurfaceBudgetSession();
         using var resources = budget.BeginFrame();
         using var color = Image(ShaderSurfaceKind.Color);

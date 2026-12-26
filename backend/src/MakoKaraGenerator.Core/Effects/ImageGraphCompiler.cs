@@ -268,14 +268,17 @@ public static class ImageGraphCompiler
             };
             if (!matches) throw new ImageGraphException("GraphUniformBindingMismatch", graphId, "nodes." + node.Id + "." + uniform.Name, "值绑定与固定 uniform 不符。");
         }
-        foreach (var child in program.Children)
+        foreach (var child in program.Children) ValidateChild(child);
+        if (program.Expansion is { } expansion)
+            foreach (var child in expansion.Children)
+                if (expansion.Coverage.ContainsKey(child.Name)) ValidateChild(child);
+        return node.OutputKind;
+
+        void ValidateChild(ShaderChildDeclaration child)
+        {
             if (!node.Children.TryGetValue(child.Name, out var reference) || types[reference] != child.Kind)
                 throw new ImageGraphException("GraphShaderChildTypeMismatch", graphId, "nodes." + node.Id + "." + child.Name, "child 表面编码不符。");
-        if (program.Expansion is { } expansion)
-            foreach (var child in expansion.Coverage.Keys)
-                if (!node.Children.TryGetValue(child, out var reference) || types[reference] != ShaderSurfaceKind.Coverage)
-                    throw new ImageGraphException("GraphShaderChildTypeMismatch", graphId, "nodes." + node.Id + "." + child, "自动覆盖数据需要 coverage 输入。");
-        return node.OutputKind;
+        }
     }
     private static ShaderSurfaceKind ValidateBlur(ImageGraphNode.Blur node, ImmutableDictionary<GraphReference, ShaderSurfaceKind>.Builder types,
         ImmutableDictionary<string, EffectParameterConstraint> parameters, string graphId, GraphExecutionBudget budget)

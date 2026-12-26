@@ -169,6 +169,7 @@ public abstract class ImageGraphNode
         public ShaderSurfaceFormat Format { get; init; }
         /// <summary>相对本图物理密度的采样比例。</summary>
         public double ResolutionScale { get; init; } = 1;
+        internal bool IsGlyphData { get; init; }
         /// <summary>类型明确的值绑定。</summary>
         public ImmutableDictionary<string, GraphUniformBinding> Uniforms { get; }
         /// <summary>命名输入边。</summary>

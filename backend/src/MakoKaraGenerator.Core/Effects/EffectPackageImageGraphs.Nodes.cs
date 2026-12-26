@@ -32,7 +32,7 @@ public static partial class EffectPackageImageGraphs
         GraphReference Ref(string key) => Reference(item.GetProperty(key), path + "." + key);
         switch (op)
         {
-            case "RuntimeShader": return Shader(item, path, id, bounds, programs, inputs);
+            case "RuntimeShader": return Shader(item, path, id, bounds, programs, inputs, builtins);
             case "Blur": return new ImageGraphNode.Blur(id, Ref("input"), NumberBinding(item.GetProperty("sigmaPx"), path + ".sigmaPx"), bounds);
             case "Mask": return new ImageGraphNode.Mask(id, Ref("color"), Ref("coverage"), bounds);
             case "Transform":
@@ -52,7 +52,7 @@ public static partial class EffectPackageImageGraphs
     }
 
     private static ImageGraphNode.RuntimeShader Shader(JsonElement item, string path, string id, GraphNodeBounds bounds,
-        ImmutableDictionary<string, ShaderProgramDefinition> programs, ImmutableArray<GraphInputDefinition>.Builder inputs)
+        ImmutableDictionary<string, ShaderProgramDefinition> programs, ImmutableArray<GraphInputDefinition>.Builder inputs, Builtins builtins)
     {
         string program = RequiredText(item, "program", path); EffectPackageContents.ValidatePath(program);
         if (!programs.TryGetValue(program, out var definition)) throw Error("GraphShaderMissing", path + ".program", "须引用同闭包独立 shader 程序文件。");
@@ -68,7 +68,9 @@ public static partial class EffectPackageImageGraphs
                 var matches = inputs.Where(input => input.ChoiceParameter is null && input.Source == source).ToArray();
                 if (matches.Length != 1)
                     throw Error("GraphShaderCoverageInputMissing", path + ".children", $"自动覆盖需要唯一且固定的 {source} 图输入。");
-                children.Add(KeyValuePair.Create(name, GraphReference.Input(matches[0].Id)));
+                var kind = expansion.Children.Single(child => child.Name == name).Kind;
+                var mask = GraphReference.Input(matches[0].Id);
+                children.Add(KeyValuePair.Create(name, kind == ShaderSurfaceKind.Coverage ? mask : builtins.GlyphData(mask, kind)));
             }
         return new(id, program, Surface(RequiredText(item, "outputType", path), path + ".outputType"), uniforms, children, bounds)
         {

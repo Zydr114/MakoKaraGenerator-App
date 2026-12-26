@@ -6,6 +6,22 @@ public static partial class EffectPackageImageGraphs
 {
     private sealed partial class Builtins
     {
+        private readonly Dictionary<Kind, GraphReference> _glyph = [];
+
+        // 自动输入的来源已经唯一校验。只生成被引用的数据通道，多处取样共用同一组 pass。
+        internal GraphReference GlyphData(GraphReference mask, Kind kind)
+        {
+            if (_glyph.TryGetValue(kind, out var cached)) return cached;
+            var generator = new Builtins(nodes, Programs, enabled: false, glyphData: true);
+            string id = "@mkg:glyph:" + kind;
+            var pass = kind == Kind.Distance
+                ? generator.DistanceField(id, mask, FixedBounds(32, GraphEdgeMode.Transparent), 32)
+                : generator.Derivative(id, GlyphData(mask, Kind.Distance), FixedBounds(1, GraphEdgeMode.Clamp),
+                    Kind.Distance, kind == Kind.Normal ? 1 : null);
+            nodes.Add(pass);
+            return _glyph[kind] = GraphReference.Node(id);
+        }
+
         // 由原始覆盖的 0.5 等值线播种。传递相对向量而非绝对坐标，避免大画布吃掉 FP16 的小数精度。
         // RG 为最近边界的相对偏移，B 标明有效性。空白区域不会把纹理外的零误当成种子。
         private const string Seed = """

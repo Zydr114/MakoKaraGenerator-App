@@ -11,6 +11,7 @@ public static partial class MakoShaderPreprocessor
         internal Dictionary<string, ShaderUniformDeclaration> Uniforms { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, ShaderChildDeclaration> Children { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, GraphInputSource> Coverage { get; } = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _samplers = new(StringComparer.Ordinal);
         internal bool NeedsPosition { get; private set; }
         internal bool NeedsLocal { get; private set; }
 
@@ -28,7 +29,8 @@ public static partial class MakoShaderPreprocessor
                 Add("Warp");
                 Children.TryAdd("mkgLocalMap", new("mkgLocalMap", ShaderSurfaceKind.Coverage));
             }
-            if (field is "screenUV" or "canvasPx" or "projectedPosition") NeedsPosition = true;
+            if (field is "screenUV" or "canvasPx" or "projectedPosition" or "glyphDistance" or "glyphGradient" or "glyphNormal")
+                NeedsPosition = true;
             return field switch
             {
                 "time" => Add("Time"),
@@ -46,6 +48,9 @@ public static partial class MakoShaderPreprocessor
                 "coverage" => Mask("Coverage", GraphInputSource.TargetRegionCoverage),
                 "fillCoverage" => Mask("FillCoverage", GraphInputSource.GlyphCoverage),
                 "strokeCoverage" => Mask("StrokeCoverage", GraphInputSource.StrokeCoverage),
+                "glyphDistance" => Glyph("GlyphDistance", ShaderSurfaceKind.Distance, "mkgCanvas", "r"),
+                "glyphGradient" => Glyph("GlyphGradient", ShaderSurfaceKind.Vector2, "mkgCanvas", "rg"),
+                "glyphNormal" => Glyph("GlyphNormal", ShaderSurfaceKind.Normal, "mkgCanvas", "rgb"),
                 "sweepDistance" => Distance(),
                 "sweepCoverage" => Add("SweepStarted") + " * (" + Add("SweepProgress") + " >= 1.0 || " + Distance() + " <= 0.0 ? 1.0 : 0.0)",
                 "sweepAge" => Age(),
@@ -60,6 +65,32 @@ public static partial class MakoShaderPreprocessor
             string id = "mkg" + name;
             Uniforms.TryAdd(id, new(id, kind, count));
             return id;
+        }
+
+        internal string Sampler(string name)
+        {
+            Fields.Add(name);
+            string function = "mkg" + name;
+            if (_samplers.ContainsKey(name)) return function;
+            Add("CaptureRect", ShaderUniformKind.Float4);
+            var (type, expr) = name switch
+            {
+                "sampleCoverage" => ("float", Glyph("FillCoverage", ShaderSurfaceKind.Coverage, "p", "a")),
+                "sampleGlyphDistance" => ("float", Glyph("GlyphDistance", ShaderSurfaceKind.Distance, "p", "r")),
+                "sampleGlyphGradient" => ("float2", Glyph("GlyphGradient", ShaderSurfaceKind.Vector2, "p", "rg")),
+                "sampleGlyphNormal" => ("float3", Glyph("GlyphNormal", ShaderSurfaceKind.Normal, "p", "rgb")),
+                _ => throw new InvalidOperationException(),
+            };
+            _samplers.Add(name, $"{type} {function}(float2 uv) {{ float2 p=mkgCaptureRect.xy+uv*mkgCaptureRect.zw; return {expr}; }}");
+            return function;
+        }
+
+        private string Glyph(string name, ShaderSurfaceKind kind, string pos, string channels)
+        {
+            string id = "mkg" + name;
+            Coverage.TryAdd(id, GraphInputSource.GlyphCoverage);
+            Children.TryAdd(id, new(id, kind));
+            return id + ".eval(" + pos + ")." + channels;
         }
 
         private string Mask(string name, GraphInputSource source)
@@ -101,6 +132,7 @@ public static partial class MakoShaderPreprocessor
                 code.Append(";\n");
             }
             foreach (var child in Children.Values) code.Append("uniform shader ").Append(child.Name).Append(";\n");
+            foreach (var sampler in _samplers.Values) code.Append(sampler).Append('\n');
             if (NeedsPosition) code.Append("float2 mkgCanvas;\n");
             if (NeedsLocal)
                 code.Append("""

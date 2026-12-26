@@ -34,7 +34,9 @@ internal sealed partial class FrameEffectHost
             FrameEventIndex? eventIndex = grants.Contains(CapabilityNames.TimelineEventsV2, StringComparer.Ordinal)
                 ? new(indexes.Timeline, timeline.Content, scope.SubscribedRuby(), token) : null;
             if (timing != null) timing.Indexes += PreviewTimings.Elapsed(start);
-            var source = new DeclareContext(_project.Content, _project.Scene, definition.Parameters, _project.Audio,
+            var audio = _project.Audio.ForCapabilities(grants.Contains(CapabilityNames.AudioSpectrum, StringComparer.Ordinal),
+                grants.Contains(CapabilityNames.AudioRhythm, StringComparer.Ordinal), token);
+            var source = new DeclareContext(_project.Content, _project.Scene, definition.Parameters, audio,
                 grants.Contains(CapabilityNames.GraphParamsDynamic, StringComparer.Ordinal)
                     ? definition.Resources.BeginShaderDeclarations() : definition.Resources,
                 definition.Seed, indexes.Timeline, _project.CanvasSize, definition.Id, indexes, mediaProjection?.Catalog ?? MediaQueryCatalog.Empty, _project.DurationUs)

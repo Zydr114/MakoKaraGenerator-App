@@ -95,6 +95,7 @@ public sealed class DeclareContext
     internal void CloseDeclarations()
     {
         _declarationsClosed = true;
+        Audio.CloseDeclarations();
         Resources.CloseShaderDeclarations();
     }
 

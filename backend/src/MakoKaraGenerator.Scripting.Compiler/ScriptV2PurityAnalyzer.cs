@@ -273,6 +273,12 @@ public static partial class ScriptV2PurityAnalyzer
             if (type.ContainingNamespace.ToDisplayString() == V2Namespace)
             {
                 string valueName = type.ContainingType?.Name ?? type.Name;
+                if (valueName == "Signal" && type is INamedTypeSymbol { TypeArguments: [var item] })
+                    return item.SpecialType == SpecialType.System_Single || IsTrustedSdk(item)
+                        && item.ContainingNamespace.ToDisplayString() == "MakoKaraGenerator.Scripting"
+                        && item.Name is "Vector2" or "ColorRgba";
+                if (valueName is "AudioMix" or "AudioRhythm" or "AudioRhythmEvent" or "AudioSpectrumSample"
+                    or "EmitterSource" or "RhythmEmissionPlan" or "Motion" or "SpriteSheet") return true;
                 if (valueName is "Animation" or "Window" or "WindowSample" or "Stagger") return true;
                 if (valueName is "Ease" or "MathEx" or "Noise" or "Deform" or "CurlField") return true;
                 return valueName is "PreparedEffect" or "GlowSlot" or "TimelineIndex" or "TimelineIndexBudget" or "TimelineScope" or "TimelineSelector"

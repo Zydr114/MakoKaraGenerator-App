@@ -62,6 +62,9 @@ internal static class StaticExportTask
         bool canCopyAudio = false;
         if (metadata.Audio is { } audio)
         {
+            CheckPath(audio.Path, false, false);
+            if (!await WorkerMediaIdentity.VerifyAsync(audio.Path, audio.Size, audio.Sha256, video: false, token).ConfigureAwait(false))
+                throw Fail("WorkerExportAudioMismatch");
             ValidateAudioHeader(audio);
             string format = AudioFormat(audio);
             var actual = await new FfmpegMediaProbe(metadata.FfprobePath).ProbeAsync(audio.Path, format, token).ConfigureAwait(false);

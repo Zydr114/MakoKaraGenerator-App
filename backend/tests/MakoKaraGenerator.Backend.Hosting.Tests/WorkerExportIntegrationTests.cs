@@ -109,6 +109,20 @@ public sealed class WorkerExportIntegrationTests(ITestOutputHelper output)
         Assert.Equal(60, report.DecodedFrames); Assert.False(report.AudioIncluded); Assert.Null(report.AudioCodec); Assert.Null(report.ActualAudioDurationUs);
     }
     [Fact]
+    public async Task 真实Worker静态导出拒绝仅音轨内容改变的同长WAV且不写候选()
+    {
+        using TemporaryDirectory temp = new();
+        string wav = temp.FilePath("source.wav"), candidate = temp.FilePath("changed.mp4");
+        byte[] content = Wave(1, 1);
+        var grant = new BackendExportAudioGrant(wav, content.Length, WorkerProtocol.ComputeSha256(content));
+        content[^1] ^= 1;
+        await File.WriteAllBytesAsync(wav, content);
+        var exception = await Assert.ThrowsAsync<RenderSessionFailureException>(() => Executor().ExecuteAsync(
+            Snapshot(FrameRate.Fps30, true), new("opaqueMp4", true, candidate, grant)));
+        Assert.Equal("WorkerExportAudioMismatch", exception.Code);
+        Assert.False(File.Exists(candidate));
+    }
+    [Fact]
     public async Task 短音轨由真实Worker补静音但音频SHA错配仍必须失败()
     {
         using TemporaryDirectory temp = new(); string wav = temp.FilePath("short.wav"); await File.WriteAllBytesAsync(wav, Wave(1, 1));

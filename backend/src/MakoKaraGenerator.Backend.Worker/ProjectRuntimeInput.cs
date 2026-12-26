@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-using System.Security.Cryptography;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
 using MakoKaraGenerator.Core.Projects;
@@ -19,7 +17,6 @@ namespace MakoKaraGenerator.Backend.Worker;
 /// <summary>只消费 Host 私有 pipe 输入；不接受 HTTP 文件路径。</summary>
 internal sealed class ProjectRuntimeInput : IDisposable
 {
-    private static readonly ConcurrentDictionary<(string Path, long ByteLength, string Sha256, long LastWriteTicks), byte> ValidatedVideos = new();
     private readonly FfmpegVideoFrameProvider _videos;
     private readonly bool _ownsVideos;
     private readonly ProjectRuntimeBackgroundGrant? _grant;
@@ -106,18 +103,9 @@ internal sealed class ProjectRuntimeInput : IDisposable
         if (input.Grant is { } grant)
         {
             EnsureNoLinks(grant.FilePath);
-            FileInfo info = new(grant.FilePath);
-            if (!info.Exists || info.Length != grant.ByteLength) throw Changed();
-            if (grant.Kind == BackgroundKind.Video)
-            {
-                var videoKey = (grant.FilePath, grant.ByteLength, grant.Sha256, info.LastWriteTimeUtc.Ticks);
-                if (!ValidatedVideos.ContainsKey(videoKey))
-                {
-                    _ = FfmpegVideoFrameProvider.ValidateSelfContainedInput(grant.FilePath, token);
-                    if (ValidatedVideos.Count >= 64) ValidatedVideos.Clear();
-                    ValidatedVideos.TryAdd(videoKey, 0);
-                }
-            }
+            if (!await WorkerMediaIdentity.VerifyAsync(grant.FilePath, grant.ByteLength, grant.Sha256,
+                grant.Kind == BackgroundKind.Video, token).ConfigureAwait(false)) throw Changed();
+            EnsureNoLinks(grant.FilePath);
         }
         token.ThrowIfCancellationRequested();
         AudioSpectrumTrack? track = null;

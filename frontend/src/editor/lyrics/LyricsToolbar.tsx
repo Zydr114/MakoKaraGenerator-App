@@ -26,7 +26,7 @@ import { PerformersPopover, type PerformerEntry } from './PerformersPopover';
 import { PhoneticsPopover } from './PhoneticsPopover';
 import { TimingCalibration } from './TimingCalibration';
 import { toMicros } from '../model/time';
-import { lineHasAnyTiming, lineHasChildTiming, type LyricsWorkMode } from './timing-keymap';
+import { lineHasAnyTiming, lineHasChildTiming, timingKeyLabels, type LyricsWorkMode } from './timing-keymap';
 
 const STAGE_FONT_PRESETS = [
   { size: 34, label: '标准 34px' },
@@ -101,6 +101,8 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
     onOpenPage,
   } = props;
 
+  const rubyKey = timingKeyLabels('openRubyPopover', prefs.keymapOverrides).join('/');
+  const strikeKeys = timingKeyLabels('strikeBeat', prefs.keymapOverrides).join('/');
   const [shiftOpen, setShiftOpen] = useState(false);
   const [shiftText, setShiftText] = useState('');
   const [prefsOpen, setPrefsOpen] = useState(false);
@@ -172,7 +174,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
           <button
             type="button"
             className="lt-unannotated-go"
-            title="点击跳到下一处未注音汉字，按 F2 可手动补充"
+            title={`点击跳到下一处未注音汉字，按 ${rubyKey} 可手动补充`}
             onClick={props.onJumpNextUnannotated}
           >
             <Icon name="warning" />
@@ -237,6 +239,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
               !lineHasAnyTiming(selectedLine) ||
               (!session.supportsCommand('lyrics.clearLineTiming') && !session.supportsCommand('lyrics.clearTokenTime'))
             }
+            {...(mode === 'timing' ? { shortcut: timingKeyLabels('clearLineTiming', prefs.keymapOverrides).join('/') } : {})}
             description="包括行时间，回到行首重打"
           >
             清除本行全部时间
@@ -348,7 +351,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
               })}
             </>}
             <Switch
-              label="长按 J/K 录长音（松手收尾）"
+              label={`长按 ${strikeKeys} 录长音（松手收尾）`}
               checked={prefs.holdToClose}
               onChange={(holdToClose) => onUpdatePrefs({ holdToClose })}
             />
@@ -371,7 +374,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
               onChange={(showNextBeatHint) => onUpdatePrefs({ showNextBeatHint })}
             />
             <Switch
-              label="打开注音框（F2）时暂停播放"
+              label={`打开注音框（${rubyKey}）时暂停播放`}
               checked={prefs.pauseOnRubyPopover}
               onChange={(pauseOnRubyPopover) => onUpdatePrefs({ pauseOnRubyPopover })}
             />

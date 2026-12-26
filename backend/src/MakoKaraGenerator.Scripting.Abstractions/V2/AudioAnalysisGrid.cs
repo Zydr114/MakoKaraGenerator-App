@@ -13,6 +13,7 @@ internal sealed class AudioAnalysisGrid
     private readonly Action<int, float[]>? _readHop;
     private readonly Func<int, (float Rms, float Peak, float Waveform)>? _readPcm;
     private readonly string? _revision;
+    private readonly Dictionary<(int First, int End), float[]> _bands = [];
     private readonly (int Hop, ImmutableArray<float> Bins)[] _recent = new (int, ImmutableArray<float>)[8];
     private AudioRhythm? _rhythm;
     private SpectralValues? _spectral;
@@ -105,5 +106,26 @@ internal sealed class AudioAnalysisGrid
     {
         lock (_gate)
             return _rhythm ??= new(this, Spectral(token).Flux, _revision, token);
+    }
+
+    // 不同实例声明相同频带时共用结果。共享缓存满后仍允许符合实例预算的声明独立计算。
+    internal float[] Band(int first, int end, CancellationToken token)
+    {
+        lock (_gate)
+        {
+            if (_bands.TryGetValue((first, end), out var saved)) return saved;
+            var result = new float[Count];
+            var bins = new float[BinCount];
+            for (int hop = 0; hop < Count; hop++)
+            {
+                token.ThrowIfCancellationRequested();
+                _readHop!(hop, bins);
+                for (int i = first; i < end; i++)
+                    result[hop] = Math.Max(result[hop], bins[i]);
+            }
+            token.ThrowIfCancellationRequested();
+            if (_bands.Count < 32) _bands.Add((first, end), result);
+            return result;
+        }
     }
 }

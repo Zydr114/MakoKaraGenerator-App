@@ -36,7 +36,12 @@ public sealed partial class AudioMix
         _grid = grid;
         _declarationToken = token;
     }
-    internal void CloseDeclarations() => _declarationToken = default;
+    internal void CloseDeclarations()
+    {
+        _declarationToken = default;
+        // 仅由准备记录持有最终信号。允许回收全部中间结果，关闭后不再构建新链。
+        _declarations = null;
+    }
 
     /// <summary>主音轨分析状态。静音的状态仍为 Available。</summary>
     public AudioAvailability Availability => _grid.Availability;

@@ -139,7 +139,7 @@
   align-items: center;
   gap: 6px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-control);
   background: none;
   color: var(--on-surface-variant);
   font: inherit;
@@ -193,7 +193,7 @@
   align-items: center;
   gap: 6px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-control);
   background: none;
   color: var(--on-surface-variant);
   font: inherit;

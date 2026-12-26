@@ -54,7 +54,7 @@
   justify-content: center;
   gap: 6px;
   flex: none;
-  border-radius: 999px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--control-border);
   background-color: transparent;
   color: var(--on-surface-variant);
@@ -695,7 +695,7 @@
   width: fit-content;
   flex: none;
   border: 1px solid var(--control-border);
-  border-radius: 999px;
+  border-radius: var(--radius-control);
   overflow: hidden;
 }
 .seg.stretch {
@@ -1072,7 +1072,7 @@
 .tab-list.pill .tab {
   height: var(--control);
   padding: 0 14px;
-  border-radius: 999px;
+  border-radius: var(--radius-control);
 }
 .tab-list.pill .tab:has(.ic) {
   padding-left: 10px;

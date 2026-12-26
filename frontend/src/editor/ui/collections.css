@@ -137,7 +137,7 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-row);
   white-space: nowrap;
 }
 .tree-cell > .ic {

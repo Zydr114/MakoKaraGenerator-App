@@ -3,7 +3,7 @@
 // → 选 GPU：已开的预览不重开就换成 GPU 帧 → 编排页预览与测量、样式库缩略图在 GPU 下照常
 // → 导出页：正式验证与导出都用 GPU，实时抽帧、任务卡片和报告一致，下载并解码首末帧 → 改回跟随默认，预览回到 CPU 帧
 // → 偏好在刷新后还在。GPU 不可用时（可以用 VK_ICD_FILENAMES=/nonexistent 启动后端来模拟），改为确认 GPU 一项禁用并写明原因，
-// 偏好已经是 GPU 时预览与正式验证明确失败、不改用 CPU，在顶栏改用 CPU 后恢复。
+// 偏好已经是 GPU 时预览明确报错，验证和导出禁用；在顶栏改用 CPU 后验证、导出与预览恢复。
 //
 // 前提：使用独立的 Vite + Server，ffmpeg 在 PATH 中。
 // 用法：node scripts/render-device-smoke.mjs [--url http://localhost:5173] [--screenshot out.png] [--headed]
@@ -74,7 +74,7 @@ async function snapshot(page, label) {
 }
 
 /** 旧版准备页缩略图已由任务实时抽帧取代。额外检查下载的视频首帧和末帧确实都能解码。 */
-async function downloadAndDecode(page) {
+async function downloadAndDecode(page, device) {
   const path = join(assets, `${projectName}.mp4`);
   await ui.click(page, 'button', '下载成片', { scope: '.export-go' });
   const deadline = Date.now() + 60_000;
@@ -86,7 +86,7 @@ async function downloadAndDecode(page) {
     '-loglevel', 'error', '-i', path,
     '-vf', 'select=eq(n\\,0)+eq(n\\,119),scale=16:9', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-',
   ]);
-  check(frames.length === 2 * 16 * 9 * 3, '下载 GPU 导出的 MP4，首帧和第 120 帧均可解码');
+  check(frames.length === 2 * 16 * 9 * 3, `下载 ${device} 导出的 MP4，首帧和第 120 帧均可解码`);
 }
 
 /** 正式验证：检查帧数填 5（回车提交），再点开始验证。 */
@@ -193,6 +193,39 @@ async function openExportReady(page) {
   await snapshot(page, 'prepare');
 }
 
+async function verifyOutput(page, device) {
+  check(
+    await ui.read(page, 'switch', '实时抽帧', 'return el.checked;', { scope: '.export-preview-pref' })
+      && (await page.eval(`document.querySelector('.export-preview-pref')?.textContent.endsWith('${device}')`)),
+    `准备页默认打开实时抽帧，标明 ${device}`,
+  );
+  await startValidation(page);
+  await page.waitFor(`document.querySelector('[aria-label="正式验证"] .job-result[data-state]')?.textContent.includes('验证通过')`, '正式验证完成', 180_000);
+  check(
+    (await page.eval(`document.querySelector('[aria-label="正式验证"] .job-device')?.textContent`)) === `渲染设备：${device}`,
+    `正式验证通过，卡片写“渲染设备：${device}”（任务固定的设备）`,
+  );
+  check(await page.eval(`document.querySelector('[aria-label="正式验证"] .job-result')?.textContent.includes('普通 5 帧、透明 5 帧')`), '正式验证检查了普通和透明画面各 5 帧');
+  await snapshot(page, 'validated');
+  await ui.click(page, 'button', '开始导出', { scope: '.export-go' });
+  await page.waitFor(`document.querySelector('.export-page')?.dataset.mode === 'monitor' && !!document.querySelector('.export-stage')`, '自动转入导出监控');
+  await page.waitFor(`document.querySelector('.export-live-frame img')?.naturalWidth > 0`, `${device} 任务实际抽帧`, 120_000);
+  await snapshot(page, 'monitor');
+  await page.waitFor(`document.querySelector('[aria-label="导出任务"] .job-result[data-state="succeeded"]')?.textContent.includes('导出完成')`, '导出完成', 300_000);
+  const facts = await page.eval(`document.querySelector('[aria-label="导出任务"] .export-facts').textContent`);
+  check(
+    facts.includes(`设备${device}`) && (await page.eval(`document.querySelector('[aria-label="导出任务"] .job-device')?.textContent`)) === `渲染设备：${device}`,
+    `导出完成，卡片和报告摘要都写 ${device}`,
+  );
+
+  check(
+    facts.includes('120/120') && (await page.eval(`document.querySelector('.export-position')?.textContent.includes('120 / 120 帧')`)),
+    `${device} 任务监控与导出报告均显示 120/120 帧`,
+  );
+  await snapshot(page, 'exported');
+  await downloadAndDecode(page, device);
+}
+
 const browser = await launchChrome({ headed: values.headed });
 let page;
 const errors = [];
@@ -219,7 +252,7 @@ try {
   );
   check(!!devices.cpu.detail, `CPU 一项有设备摘要（${devices.cpu.detail}）`);
   if (!gpuAvailable) {
-    // GPU 不可用（例如用 VK_ICD_FILENAMES=/nonexistent 启动后端）：菜单禁用 GPU；偏好已经是 GPU 时，预览与任务明确失败，不悄悄用 CPU。
+    // GPU 不可用（例如用 VK_ICD_FILENAMES=/nonexistent 启动后端）：菜单禁用 GPU；偏好已经是 GPU 时，预览报错且阻止提交，不悄悄用 CPU。
     check(devices.gpu.disabled, `GPU 不可用：这一项禁用并写明原因（${gpuDetail}）`);
     await page.eval(`localStorage.setItem('mako.renderBackend', 'gpu'); location.reload()`);
     await page.waitFor(`document.readyState === 'complete' && ${shell.connected}`, '刷新后重新连接');
@@ -240,14 +273,26 @@ try {
     );
 
     await openExportReady(page);
-    await startValidation(page);
-    const validationText = `(document.querySelector('[aria-label="正式验证"] .note.err')?.textContent ?? document.querySelector('[aria-label="正式验证"] .job-result[data-state]')?.textContent ?? '')`;
-    await page.waitFor(`${validationText} !== ''`, '正式验证失败', 120_000);
-    await snapshot(page, 'validation-error');
-    const failed = await page.eval(validationText);
-    check(!failed.includes('验证通过') && /渲染设备|RenderBackend/.test(failed), `正式验证用 GPU 明确失败，不改用 CPU（${failed.slice(0, 80)}）`);
+    await page.waitFor(`${check$('device')} === 'block'`, '不可用 GPU 阻断验证与导出', 5000);
+    const reason = await page.eval(`document.querySelector('[data-check="device"]').textContent`);
+    check(
+      reason.includes('GPU') && reason.includes('顶栏') && reason.includes('渲染设备'),
+      `准备检查解释 GPU 不可用并给出修复位置（${reason}）`,
+    );
+    check(
+      await ui.read(page, 'button', '开始验证', 'return __ui.disabled(el);', { scope: '[aria-label="正式验证"]' })
+        && await ui.read(page, 'button', '开始导出', 'return __ui.disabled(el);', { scope: '.export-go' }),
+      '所选 GPU 不可用时不可提交正式验证或导出',
+    );
 
     await chooseDevice(page, 'cpu');
+    await page.waitFor(`${check$('device')} !== 'block'`, '明确选择 CPU 后清除阻断');
+    check(
+      (await page.eval(deviceText)) === 'CPU' && (await page.eval(`localStorage.getItem('mako.renderBackend')`)) === 'cpu',
+      '明确选择 CPU 后，顶栏和本机偏好均更新',
+    );
+    await snapshot(page, 'cpu-prepared');
+    await verifyOutput(page, 'CPU');
     await ui.click(page, 'button', '返回编辑', { scope: '.app-bar' });
     await gotoPage(page, 'appearance', `!!document.querySelector('.preview-panel')`);
     await expectCaption(page, 'CPU');
@@ -304,36 +349,7 @@ try {
 
     // 5. 准备页写明设备，提交后再展示任务监控和抽帧。
     await openExportReady(page);
-    check(
-      await ui.read(page, 'switch', '实时抽帧', 'return el.checked;', { scope: '.export-preview-pref' })
-        && (await page.eval(`document.querySelector('.export-preview-pref')?.textContent.endsWith('GPU')`)),
-      '准备页默认打开实时抽帧，标明 GPU',
-    );
-    await startValidation(page);
-    await page.waitFor(`document.querySelector('[aria-label="正式验证"] .job-result[data-state]')?.textContent.includes('验证通过')`, '正式验证完成', 180_000);
-    check(
-      (await page.eval(`document.querySelector('[aria-label="正式验证"] .job-device')?.textContent`)) === '渲染设备：GPU',
-      '正式验证通过，卡片写“渲染设备：GPU”（任务固定的设备）',
-    );
-    check(await page.eval(`document.querySelector('[aria-label="正式验证"] .job-result')?.textContent.includes('普通 5 帧、透明 5 帧')`), '正式验证检查了普通和透明画面各 5 帧');
-    await snapshot(page, 'validated');
-    await ui.click(page, 'button', '开始导出', { scope: '.export-go' });
-    await page.waitFor(`document.querySelector('.export-page')?.dataset.mode === 'monitor' && !!document.querySelector('.export-stage')`, '自动转入导出监控');
-    await page.waitFor(`document.querySelector('.export-live-frame img')?.naturalWidth > 0`, 'GPU 任务实际抽帧', 120_000);
-    await snapshot(page, 'monitor');
-    await page.waitFor(`document.querySelector('[aria-label="导出任务"] .job-result[data-state="succeeded"]')?.textContent.includes('导出完成')`, '导出完成', 300_000);
-    const facts = await page.eval(`document.querySelector('[aria-label="导出任务"] .export-facts').textContent`);
-    check(
-      facts.includes('设备GPU') && (await page.eval(`document.querySelector('[aria-label="导出任务"] .job-device')?.textContent`)) === '渲染设备：GPU',
-      '导出完成，卡片和报告摘要都写 GPU',
-    );
-
-    check(
-      facts.includes('120/120') && (await page.eval(`document.querySelector('.export-position')?.textContent.includes('120 / 120 帧')`)),
-      'GPU 任务监控与导出报告均显示 120/120 帧',
-    );
-    await snapshot(page, 'exported');
-    await downloadAndDecode(page);
+    await verifyOutput(page, 'GPU');
 
     // 6. 改回跟随默认：预览回到 CPU 帧；正在显示的任务结果仍写原来的设备
     await chooseDevice(page, 'default');

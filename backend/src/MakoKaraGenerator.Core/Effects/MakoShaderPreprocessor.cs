@@ -17,7 +17,7 @@ public static partial class MakoShaderPreprocessor
     [GeneratedRegex(@"^\s*#\s*include\s*<mako/([a-z]+)>\s*$", RegexOptions.NonBacktracking)]
     private static partial Regex Include();
 
-    [GeneratedRegex(@"\bmako\s*\.\s*([A-Za-z_]\w*)\b|\bmkg\w*\b|\bmain\b", RegexOptions.NonBacktracking)]
+    [GeneratedRegex(@"\bmako\s*\.\s*([A-Za-z_]\w*)\b|\b(sample(?:Coverage|Glyph(?:Distance|Gradient|Normal)))\b|\bmkg\w*\b|\bmain\b", RegexOptions.NonBacktracking)]
     private static partial Regex Tokens();
 
     /// <summary>保留作者声明，给固定的原生编译单元附加独立宿主绑定。未使用扩展时复用原程序。</summary>
@@ -28,7 +28,9 @@ public static partial class MakoShaderPreprocessor
         ArgumentNullException.ThrowIfNull(capabilities);
         cancellationToken.ThrowIfCancellationRequested();
         if (definition.Expansion is not null) return definition;
-        if (!definition.Source.Contains('#', StringComparison.Ordinal)
+        bool glyph = capabilities.Contains("material.glyphSdf", StringComparer.Ordinal);
+        if ((!glyph || !definition.Source.Contains("sample", StringComparison.Ordinal))
+            && !definition.Source.Contains('#', StringComparison.Ordinal)
             && !definition.Source.Contains("mako", StringComparison.Ordinal)) return definition;
         string path = definition.SourcePath;
         var source = definition.Source;
@@ -63,6 +65,13 @@ public static partial class MakoShaderPreprocessor
             user.Append(Tokens().Replace(code, match =>
             {
                 if (match.Value == "main") return "mkgMain";
+                if (match.Groups[2].Success)
+                {
+                    // 旧包可能自定义了同名函数，只有显式启用材料距离场时才替换。
+                    if (!glyph) return match.Value;
+                    if (++referenceCount > MaxReferences) throw Budget(path);
+                    return inputs.Sampler(match.Value);
+                }
                 if (!match.Groups[1].Success)
                 {
                     if (reservedLine == 0) reservedLine = line;
@@ -71,6 +80,7 @@ public static partial class MakoShaderPreprocessor
                 if (++referenceCount > MaxReferences) throw Budget(path);
                 string field = match.Groups[1].Value;
                 if (field.StartsWith("sweep", StringComparison.Ordinal)) Require("sweep.ink");
+                else if (field is "glyphDistance" or "glyphGradient" or "glyphNormal") Require("material.glyphSdf");
                 else if (AutomaticInputs.LocalField(field))
                 {
                     if (!capabilities.Contains("graph.space.local", StringComparer.Ordinal)

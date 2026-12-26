@@ -14,7 +14,7 @@ public sealed class WorkerPackageProfileAdmissionTests
     {
         var current = Current();
         var profiles = WorkerPackageProfileAdmission.Current;
-        Assert.Equal(["2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0"], profiles.Select(profile => profile.SdkVersion));
+        Assert.Equal(["2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0", "2.6.0"], profiles.Select(profile => profile.SdkVersion));
         string[][] additions =
         [
             ["image.graph.weight", "style.glow.transient", "style.shadow.transient"],
@@ -22,6 +22,7 @@ public sealed class WorkerPackageProfileAdmissionTests
             ["geometry.outline", "sweep.ink"],
             ["graph.params.dynamic", "graph.space.local", "material.localUV", "shader.stdlib.v1"],
             ["geometry.deformer", "visuals.dynamicPath", "visuals.instances", "visuals.layers.extended", "visuals.mesh2d", "visuals.polyline", "visuals.ribbon"],
+            ["graph.nodes.v2", "graph.surface.float", "material.glyphSdf", "material.layer.transient"],
         ];
         for (int minor = 1; minor < profiles.Length; minor++)
         {
@@ -53,7 +54,7 @@ public sealed class WorkerPackageProfileAdmissionTests
         {
             "missing" => null,
             "v1-only" => [LegacyV1Dto],
-            "future-sdk" => [v2 with { SdkVersion = "2.6.0" }],
+            "future-sdk" => [v2 with { SdkVersion = "2.7.0" }],
             "wrong-shader" => [v2 with { ShaderProfile = LegacyV1.ShaderProfile }],
             "wrong-capabilities" => [v2 with { Capabilities = ["token.affine"] }],
             _ => throw new ArgumentException(damage),
@@ -67,14 +68,14 @@ public sealed class WorkerPackageProfileAdmissionTests
     public void 固定输入核验精确v2包身份拒绝v1并允许当前SDK补丁()
     {
         var current = Current();
-        EffectPackageProfile patch = EffectPackageProfiles.V2 with { SdkVersion = "2.5.7" };
+        EffectPackageProfile patch = EffectPackageProfiles.V2 with { SdkVersion = "2.6.7" };
         EffectPackageProfile legacyPatch = EffectPackageProfiles.V2Minor0 with { SdkVersion = "2.0.7" };
         WorkerPackageProfileAdmission.RequireInput(current, [EffectPackageProfiles.V2, patch, EffectPackageProfiles.V2Minor1, legacyPatch]);
         foreach (var profile in new[]
         {
             LegacyV1,
             LegacyV1 with { SdkVersion = "1.0.1" },
-            EffectPackageProfiles.V2 with { SdkVersion = "2.6.0" },
+            EffectPackageProfiles.V2 with { SdkVersion = "2.7.0" },
             EffectPackageProfiles.V2 with { ShaderProfile = LegacyV1.ShaderProfile },
         })
             Assert.Equal("WorkerPackageProfileMismatch", Assert.Throws<WorkerProtocolException>(() =>
@@ -107,7 +108,7 @@ public sealed class WorkerPackageProfileAdmissionTests
     public void Worker合法补丁版本允许通过握手()
     {
         var supported = WorkerPackageProfileAdmission.Current.ToArray();
-        supported[^1] = supported[^1] with { SdkVersion = "2.5.7" };
+        supported[^1] = supported[^1] with { SdkVersion = "2.6.7" };
         var patchedWorker = Current() with { SupportedPackageProfiles = supported };
 
         WorkerPackageProfileAdmission.RequireCurrent(patchedWorker, "WorkerPackageUnavailable");

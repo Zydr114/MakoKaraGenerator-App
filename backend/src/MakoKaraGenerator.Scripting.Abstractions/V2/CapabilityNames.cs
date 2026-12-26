@@ -112,6 +112,15 @@ public static class CapabilityNames
     /// <summary>SDK 2.5 的 visuals.layers.extended 能力。</summary>
     public const string VisualsLayersExtended = "visuals.layers.extended";
 
+    /// <summary>SDK 2.6 的 graph.surface.float 能力。</summary>
+    public const string GraphSurfaceFloat = "graph.surface.float";
+    /// <summary>SDK 2.6 的 material.glyphSdf 能力。</summary>
+    public const string MaterialGlyphSdf = "material.glyphSdf";
+    /// <summary>SDK 2.6 的 material.layer.transient 能力。</summary>
+    public const string MaterialLayerTransient = "material.layer.transient";
+    /// <summary>SDK 2.6 的 graph.nodes.v2 能力。</summary>
+    public const string GraphNodesV2 = "graph.nodes.v2";
+
     /// <summary>全部能力名，按上面的声明顺序。</summary>
     public static ImmutableArray<string> All { get; } =
     [
@@ -123,5 +132,6 @@ public static class CapabilityNames
         GeometryOutline, SweepInk,
         MaterialLocalUV, GraphSpaceLocal, GraphParamsDynamic, ShaderStdlibV1,
         GeometryDeformer, VisualsDynamicPath, VisualsMesh2D, VisualsRibbon, VisualsPolyline, VisualsInstances, VisualsLayersExtended,
+        GraphSurfaceFloat, MaterialGlyphSdf, MaterialLayerTransient, GraphNodesV2,
     ];
 }

@@ -165,6 +165,11 @@ public abstract class ImageGraphNode
         public string ProgramId { get; }
         /// <summary>产物类型。</summary>
         public ShaderSurfaceKind OutputKind { get; }
+        /// <summary>仅影响中间表面存储，不改变 child 语义。</summary>
+        public ShaderSurfaceFormat Format { get; init; }
+        /// <summary>相对本图物理密度的采样比例。</summary>
+        public double ResolutionScale { get; init; } = 1;
+        internal bool IsGlyphData { get; init; }
         /// <summary>类型明确的值绑定。</summary>
         public ImmutableDictionary<string, GraphUniformBinding> Uniforms { get; }
         /// <summary>命名输入边。</summary>

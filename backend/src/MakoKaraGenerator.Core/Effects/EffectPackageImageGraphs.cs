@@ -75,9 +75,20 @@ public static partial class EffectPackageImageGraphs
                 inputs.Add(ReadInput(input, path + ".inputs[" + index++ + "]", files, captures));
             }
             var nodes = ImmutableArray.CreateBuilder<ImageGraphNode>(); index = 0;
+            var builtins = new Builtins(nodes, programs.ToBuilder(), contents.Requires.Contains("graph.nodes.v2", StringComparer.Ordinal));
             foreach (var node in Array(root.GetProperty("nodes"), path + ".nodes"))
             {
-                cancellationToken.ThrowIfCancellationRequested(); nodes.Add(ReadNode(node, path + ".nodes[" + index++ + "]", programs, inputs));
+                cancellationToken.ThrowIfCancellationRequested();
+                string location = path + ".nodes[" + index++ + "]";
+                if (nodes.Count >= (budget ?? GraphExecutionBudget.Default).MaximumPasses)
+                    throw Error("GraphPassBudgetExceeded", location, "图节点数量超过预算。");
+                var parsed = ReadNode(node, location, programs, inputs, builtins);
+                if (parsed is ImageGraphNode.RuntimeShader shader && programs.ContainsKey(shader.ProgramId)
+                    && (shader.OutputKind is not (ShaderSurfaceKind.Color or ShaderSurfaceKind.Coverage)
+                        || shader.Format != ShaderSurfaceFormat.Auto || shader.ResolutionScale != 1)
+                    && !contents.Requires.Contains("graph.surface.float", StringComparer.Ordinal))
+                    throw Error("PackageCapabilityMissing", location, "数据表面、格式或分辨率声明需要 graph.surface.float。");
+                nodes.Add(parsed);
             }
             var composite = root.GetProperty("composite");
             string mode = RequiredText(composite, "mode", path + ".composite");
@@ -97,7 +108,7 @@ public static partial class EffectPackageImageGraphs
                 space, Number(bounds.GetProperty("maxExpandPx"), path + ".bounds.maxExpandPx"), anchor, operation,
                 operation == GraphCompositeMode.ReplaceCoveredBackdrop ? Reference(composite.GetProperty("coverage"), path + ".composite.coverage") : null,
                 root.TryGetProperty("bypassInput", out var bypass) ? Reference(bypass, path + ".bypassInput") : null);
-            try { result.Add(path, new(ImageGraphCompiler.Compile(definition, parameters.Select(parameter => parameter.Constraint), programs, budget), captures.ToImmutable())); }
+            try { result.Add(path, new(ImageGraphCompiler.Compile(definition, parameters.Select(parameter => parameter.Constraint), builtins.Programs, budget), captures.ToImmutable())); }
             catch (ImageGraphException error) { throw Error(error.Code, path + "." + error.Field, error.Message, error); }
         }
         cancellationToken.ThrowIfCancellationRequested(); return result.ToImmutable();
@@ -118,6 +129,8 @@ public static partial class EffectPackageImageGraphs
     private static ShaderSurfaceKind Surface(string value, string path) => value switch
     {
         "color" => ShaderSurfaceKind.Color, "coverage" => ShaderSurfaceKind.Coverage,
+        "distance" => ShaderSurfaceKind.Distance, "normal" => ShaderSurfaceKind.Normal,
+        "vector2" => ShaderSurfaceKind.Vector2, "scalar" => ShaderSurfaceKind.Scalar,
         _ => throw Error("PackageGraphSurfaceUnsupported", path, "未知表面类型。"),
     };
 }

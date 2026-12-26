@@ -156,6 +156,6 @@ public sealed partial class CompiledImageGraph
         static float Alpha(ReadOnlySpan<byte> bytes, int offset, SKColorType colorType)
             => colorType == SKColorType.RgbaF16
                 ? GraphPixelValidation.HalfValue(bytes, offset + 6)
-                : bytes[offset + 3] / 255f;
+                : bytes[colorType == SKColorType.Alpha8 ? offset : offset + 3] / 255f;
     }
 }

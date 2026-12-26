@@ -30,6 +30,7 @@ internal static class ShaderHostBindings
             "mkgInverse" => UniformValue.Matrix3x3(matrix.A, matrix.C, matrix.Tx, matrix.B, matrix.D, matrix.Ty, 0, 0, 1),
             "mkgWarp" => UniformValue.Float(inputs is SkiaGraphShaderInputs { CreateLocalMap: not null } ? 1 : 0),
             "mkgTargetRect" => Box(target),
+            "mkgCaptureRect" => Box(frame.TargetBounds),
             "mkgGlyphRect" => Box(inputs?.GlyphBounds ?? target),
             "mkgTokenRect" => Box(inputs?.TokenBounds ?? target),
             "mkgLineRect" => Box(inputs?.LineBounds ?? target),

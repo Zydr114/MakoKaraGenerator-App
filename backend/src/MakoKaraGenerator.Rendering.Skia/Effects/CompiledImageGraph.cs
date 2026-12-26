@@ -263,8 +263,19 @@ public sealed partial class CompiledImageGraph : IDisposable
                 throw Error("GraphBlurBoundsInsufficient", "nodes." + node.Id, "当前外扩不能覆盖 3σ。");
             var shape = node is ImageGraphNode.Transform ? transforms[node.Id].OutputBounds : frame.TargetBounds.Expand(total);
             if (!shape.IsValid || !limit.IsValid || !limit.Contains(shape)) throw Error("GraphBoundsExceeded", "nodes." + node.Id, "输出框超出目标最大外扩。");
-            var physical = node is ImageGraphNode.Transform ? transforms[node.Id].PhysicalBounds : Aligned(shape, frame);
+            var physical = node is ImageGraphNode.Transform ? transforms[node.Id].PhysicalBounds : Aligned(shape, NodeFrame(node, frame));
             expansions.Add(GraphReference.Node(node.Id), total); bounds.Add(node.Id, physical);
+        }
+        // 自动距离场只覆盖实际活动消费者的输出框，逻辑拓扑的外扩只计一次。
+        // 先按完整有效外扩计算纹理物理框，供预检和执行共享。
+        if (nodes.Any(node => node is ImageGraphNode.RuntimeShader { IsGlyphData: true }))
+        {
+            var data = nodes.OfType<ImageGraphNode.RuntimeShader>().Where(node => node.IsGlyphData)
+                .Select(node => GraphReference.Node(node.Id)).ToHashSet();
+            double padding = nodes.Where(node => ImageGraphCompiler.References(node).Any(data.Contains))
+                .Max(node => expansions[GraphReference.Node(node.Id)]);
+            var physical = Aligned(frame.TargetBounds.Expand(padding), frame);
+            foreach (var node in data) bounds[node.Id] = physical;
         }
         return bounds;
     }
@@ -296,12 +307,14 @@ public sealed partial class CompiledImageGraph : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             if (node is ImageGraphNode.Transform transform)
             {
+                var sourceFrame = transform.Input.IsInput ? frame : NodeFrame(Plan.Nodes.First(item => item.Id == transform.Input.Id), frame);
                 var descriptor = transform.Input.IsInput ? inputs[transform.Input].Descriptor
-                    : new GraphSurfaceDescriptor(shapes[transform.Input.Id], GraphCoordinateSpace.Canvas, SceneMatrix.Identity, frame.DensityX, frame.DensityY);
+                    : new GraphSurfaceDescriptor(shapes[transform.Input.Id], GraphCoordinateSpace.Canvas, SceneMatrix.Identity, sourceFrame.DensityX, sourceFrame.DensityY);
                 PreflightTransformInput(transform, transforms[node.Id], descriptor, cancellationToken);
             }
             ShaderSurfaceKind kind = Plan.Types[GraphReference.Node(node.Id)];
-            long allocation = SizeBytes(shapes[node.Id], frame, kind);
+            long allocation = SizeBytes(shapes[node.Id], NodeFrame(node, frame), kind,
+                node is ImageGraphNode.RuntimeShader shader ? shader.Format : ShaderSurfaceFormat.Auto);
             int scratchCount = node is ImageGraphNode.Blur ? 2 : 0;
             long candidateBytes = checked(bytes + allocation * (1 + scratchCount)); int candidateCount = count + 1 + scratchCount;
             CheckBudget(candidateCount, candidateBytes); peakBytes = Math.Max(peakBytes, candidateBytes); peakCount = Math.Max(peakCount, candidateCount);
@@ -323,7 +336,9 @@ public sealed partial class CompiledImageGraph : IDisposable
         var image = surface.Image; var d = surface.Descriptor;
         if (image.Handle == nint.Zero || surface.Kind != kind || d.Space != GraphCoordinateSpace.Canvas || d.LocalToCanvas != SceneMatrix.Identity
             || !d.Bounds.IsValid || !Positive(d.DensityX) || !Positive(d.DensityY) || image.AlphaType != SKAlphaType.Premul
-            || image.ColorType is not (SKColorType.Bgra8888 or SKColorType.Rgba8888 or SKColorType.RgbaF16) || Math.Abs(d.Bounds.Width * d.DensityX - image.Width) > 1e-6
+            || image.ColorType is not (SKColorType.Bgra8888 or SKColorType.Rgba8888 or SKColorType.RgbaF16)
+                && !(kind == ShaderSurfaceKind.Coverage && image.ColorType == SKColorType.Alpha8)
+            || Math.Abs(d.Bounds.Width * d.DensityX - image.Width) > 1e-6
             || Math.Abs(d.Bounds.Height * d.DensityY - image.Height) > 1e-6)
             throw Error("InvalidGraphSurface", field, "真实图像、编码、Canvas 几何或密度不符。");
         if (image.Width > Plan.Budget.MaximumPixelDimension || image.Height > Plan.Budget.MaximumPixelDimension)
@@ -346,9 +361,10 @@ public sealed partial class CompiledImageGraph : IDisposable
     }
     private static bool Positive(double value) => double.IsFinite(value) && value > 0;
     private static long Bytes(SkiaGraphSurface surface) => checked((long)surface.Image.Width * surface.Image.Height * surface.Image.Info.BytesPerPixel);
-    private static long SizeBytes(GraphRect shape, ImageGraphFrameContext frame, ShaderSurfaceKind kind = ShaderSurfaceKind.Color)
+    private long SizeBytes(GraphRect shape, ImageGraphFrameContext frame, ShaderSurfaceKind kind = ShaderSurfaceKind.Color,
+        ShaderSurfaceFormat format = ShaderSurfaceFormat.Auto)
         => checked((long)Math.Round(shape.Width * frame.DensityX) * (long)Math.Round(shape.Height * frame.DensityY)
-            * (kind == ShaderSurfaceKind.Color ? 8 : 4));
+            * SurfaceInfo(1, 1, kind, format).BytesPerPixel);
     private void CheckBudget(int count, long bytes)
     { if (count > Plan.Budget.MaximumSurfaces || bytes > Plan.Budget.MaximumBytes) throw Error("GraphSurfaceBudgetExceeded", "budget", $"活动表面 {count}/{Plan.Budget.MaximumSurfaces}，字节 {bytes}/{Plan.Budget.MaximumBytes}"); }
     private ImageGraphException Error(string code, string field, string message) => new(code, Plan.Definition.Id, field, message);

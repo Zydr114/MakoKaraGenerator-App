@@ -52,3 +52,21 @@
 .fx-status[data-enabled="true"] {
   color: var(--primary);
 }
+.fx-sources:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+.fx-return {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 10px 16px;
+  background: var(--surface-low);
+}
+.fx-return .btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: var(--control-sm);
+}

@@ -79,7 +79,7 @@ export function inheritedEffectApplications(target: AppearanceTarget, index: App
 
 /** 整个分配优先，配方是否有效取后端计算结果。此处没有逐帧可见性数据。 */
 export function recipeState(app: PresetApplication, recipe: ProjectPresetRecipe) {
-  if (!app.enabled) return '模板已停用';
+  if (!app.enabled && (recipe.overrideEnabled ?? recipe.snapshotEnabled)) return '随模板停用';
   if (recipe.effectiveEnabled) return recipe.overrideEnabled === true ? '单独启用' : '已启用';
   return recipe.overrideEnabled === false ? '单独停用' : '默认停用';
 }

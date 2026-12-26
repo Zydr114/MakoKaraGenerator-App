@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EffectPackageSchema, PresetApplication, ProjectPresetRecipe, Revision } from '../../protocol';
-import { describeTargets, targetKey, type AppearanceTarget } from '../model/appearance-targets';
+import { describeTargets, reconcileTargets, targetKey, type AppearanceTarget } from '../model/appearance-targets';
 import { stringifyObjectEntries } from '../model/json-text';
 import type { OrchestrationModel } from '../model/orchestration';
 import { applicationNames, applicationsOn } from '../model/preset-applications';
@@ -23,14 +23,40 @@ export function EffectParamsTab({ store, state, model }: {
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [forkedTemplate, setForkedTemplate] = useState<string>();
+  const [origin, setOrigin] = useState<AppearanceTarget>();
+  const navigation = useRef<string | undefined>(undefined);
+  const pane = useRef<HTMLDivElement>(null);
   const inheritedList = useRef<HTMLElement>(null);
   const { targets, applications, styles } = store.state;
   const activeKey = targets.length === 1 ? targetKey(targets[0]!) : '';
-  useEffect(() => { setForkedTemplate(undefined); }, [activeKey]);
+  useEffect(() => {
+    setForkedTemplate(undefined);
+    if (navigation.current === activeKey) {
+      pane.current?.focus({ preventScroll: true });
+      pane.current?.scrollIntoView?.({ block: 'start' });
+    } else {
+      // 用户另选了目标，结束从效果来源进入的往返。
+      setOrigin(undefined);
+    }
+    navigation.current = undefined;
+  }, [activeKey]);
+
+  function navigate(next: AppearanceTarget) {
+    navigation.current = targetKey(next);
+    store.setTargets([next]);
+  }
+
+  function targetName(item: AppearanceTarget) {
+    if (item.kind === 'node' && !model?.byId.has(item.nodeId)) return `编排对象 · ${item.nodeId}`;
+    const name = describeTargets([item], state.branches, state.linesByBranch, model);
+    return item.kind === 'branch' ? `歌词轨 · ${name}` : name;
+  }
 
   if (targets.length !== 1) return <Note className="appearance-pane-note">选中单个目标以调节效果配方或复制上层效果。</Note>;
   const target = targets[0]!;
   const scope = scopes[target.kind];
+  const canReturn = origin && reconcileTargets([origin], state.branches?.map(b => b.id) ?? [state.branchId],
+    state.linesByBranch, model)[0] === origin;
   if (applications?.status === 'error') {
     return <ReadError error={applications.error} onRetry={() => store.reloadApplications()} />;
   }
@@ -48,12 +74,23 @@ export function EffectParamsTab({ store, state, model }: {
     : !styles?.resolved ? <Note className="appearance-pane-note">{styles?.status === 'loading'
       ? '正在读取上层来源…' : '当前连接无法读取上层来源。'}</Note> : null;
 
-  if (!direct.length && !inherited.length && !sourceError) {
-    return <Note className="appearance-pane-note">{applications.status === 'loading' ? '正在更新模板分配…'
-      : '没有分配效果配方。可在上方选择含效果的模板。'}</Note>;
-  }
   return (
-    <div className="appearance-parameters fx-sources">
+    <div className="appearance-parameters fx-sources" tabIndex={-1} ref={pane} role="region" aria-label="效果分配">
+      {origin && (
+        <div className="fx-return">
+          {canReturn ? (
+            <Button size="sm" variant="tonal" icon="arrow_back" onPress={() => {
+              setOrigin(undefined);
+              navigate(origin);
+            }}>返回 {targetName(origin)}</Button>
+          ) : <Note>原目标已不存在，不能返回。</Note>}
+          <Note>正在查看来源层。修改可能影响这里的其他歌词。</Note>
+        </div>
+      )}
+      {!direct.length && !inherited.length && !sourceError && (
+        <Note className="appearance-pane-note">{applications.status === 'loading' ? '正在更新模板分配…'
+          : '没有分配效果配方。可在上方选择含效果的模板。'}</Note>
+      )}
       {(direct.length > 0 || inherited.length > 0) && (
         <div className="fx-scope">
           <div className="fx-scope-head">
@@ -61,13 +98,13 @@ export function EffectParamsTab({ store, state, model }: {
             {direct.length > 0 && inherited.length > 0 && (
               <Button size="sm" variant="text" trailingIcon="arrow_downward" onPress={() => {
                 inheritedList.current?.focus();
-                inheritedList.current?.scrollIntoView({ block: 'start' });
+                inheritedList.current?.scrollIntoView?.({ block: 'start' });
               }}>查看上层来源（{inherited.length}）</Button>
             )}
           </div>
           <Note>
             {direct.length > 0 && inherited.length > 0 && '本层开关不影响上层。'}
-            {store.state.presetsPreview === false ? '当前预览不支持模板效果，无法确认当前帧是否可见。' : '启用后是否在当前帧可见，请看预览。'}
+            {store.state.presetsPreview === false ? '当前预览不支持模板效果，无法确认当前帧是否可见。' : '当前帧是否可见请看预览。'}
           </Note>
         </div>
       )}
@@ -87,16 +124,21 @@ export function EffectParamsTab({ store, state, model }: {
         <section className="fx-inherited-list" aria-label="上层分配" tabIndex={-1} ref={inheritedList}>
           {direct.length > 0 && <strong>上层分配 · {inherited.length}</strong>}
           {stale ? <Note>正在更新上层来源，以下是上次读取的结果。</Note> : (
-            <Note className="fx-inherited-intro">{directAll.length
-              ? `${scope}已直接应用模板“${applicationNames(directAll)}”，不能再复制其他模板。`
-              : `复制会把整份模板快照（含样式、微调和启停）分配给${scope}。上层不变，启用后效果会叠加。`}</Note>
+            <Note className="fx-inherited-intro">{direct.length ? `${scope}已有模板，不能再复制其他模板。`
+              : directAll.length ? `${scope}已直接应用模板“${applicationNames(directAll)}”，不能再复制其他模板。`
+              : `复制整份模板快照（含样式、微调和启停）到${scope}。上层不变，启用后效果会叠加。`}</Note>
           )}
           {inherited.map(({ app, source }) => (
             <InheritedRecipes key={app.applicationId} app={app} store={store} revision={applications.revision}
               target={target} stale={stale} occupied={directAll.length > 0}
-              sourceName={describeTargets([source], state.branches, state.linesByBranch, model)}
-              onSource={() => { if (store.hasFreshStyles(styles)) store.setTargets([source]); }}
+              sourceName={targetName(source)}
+              onSource={() => {
+                if (!store.hasFreshStyles(styles) || store.state.applications !== applications) return;
+                setOrigin(origin ?? target);
+                navigate(source);
+              }}
               onCopy={async () => {
+                if (!store.hasFreshStyles(styles) || store.state.applications !== applications) return;
                 setForkedTemplate(app.snapshot.templateId);
                 if (!await store.forkApplication(app.applicationId, styles)) setForkedTemplate(undefined);
               }} />
@@ -128,6 +170,8 @@ function InheritedRecipes({ store, app, revision, sourceName, target, stale, occ
 }) {
   const { data, error, retry, fresh } = useRecipes({ store, app, revision });
   const reason = data && !occupied ? effectForkBlock(target, app, data.recipes) : undefined;
+  const enabledCount = data?.recipes.filter(recipe => recipe.effectiveEnabled).length;
+  const status = !app.enabled ? '模板已停用' : fresh && data ? `${enabledCount}/${data.recipes.length} 已启用` : '模板已启用';
   return (
     <section className="fx-inherited-card" aria-label={`${sourceName} · ${app.snapshot.name}`}>
       <div className="fx-inherited-head">
@@ -135,7 +179,7 @@ function InheritedRecipes({ store, app, revision, sourceName, target, stale, occ
           <b>{sourceName}</b>
           <span className="small">{app.snapshot.name}</span>
         </div>
-        <Tag tone={app.enabled ? 'accent' : 'neutral'}>{app.enabled ? '模板已启用' : '模板已停用'}</Tag>
+        <Tag tone={app.enabled && enabledCount ? 'accent' : 'neutral'}>{status}</Tag>
       </div>
       {error !== undefined ? <ReadError error={error} onRetry={retry} />
         : !fresh || !data ? <Note>正在读取上层配方…</Note>
@@ -164,7 +208,12 @@ function ApplicationRecipes({ app, store, revision, expanded, onExpand, afterFor
   const { data, error, retry, fresh } = useRecipes({ store, app, revision });
   if (error !== undefined) return <ReadError error={error} onRetry={retry} />;
   if (!data) return <Note className="appearance-pane-note">正在读取效果配方…</Note>;
-  const writable = fresh && store.state.applications?.status === 'ready';
+  const current = () => {
+    const { applications, targets } = store.state;
+    return fresh && targets.length === 1 && applications?.status === 'ready' && applications.revision === revision
+      && !!applications.index && applicationsOn(applications.index, targets).includes(app);
+  };
+  const writable = current();
   const canPatch = writable && store.canWriteApplication('presetApplications.patchRecipeOverride');
   const canRestore = writable && store.canWriteApplication('presetApplications.restoreRecipeOverride');
   const hasAnyOverrides = data.recipes.some(r => r.hasOverrides);
@@ -172,20 +221,20 @@ function ApplicationRecipes({ app, store, revision, expanded, onExpand, afterFor
   return (
     <section className="fx-app-section">
       <div className="fx-app-bar">
-          <strong className="fx-app-name">{app.snapshot.name}</strong>
-          {!app.enabled && <Tag>整个模板已停用</Tag>}
-          <span className="spacer" />
-          {hasAnyOverrides && (
-            <Button
-              size="sm"
-              variant="text"
-              icon="settings_backup_restore"
-              isDisabled={!canRestore}
-              onPress={() => void store.restoreRecipeOverride(app.applicationId)}
-            >
-              恢复本层配方默认
-            </Button>
-          )}
+        <strong className="fx-app-name">{app.snapshot.name}</strong>
+        {!app.enabled && <Tag>整个模板已停用</Tag>}
+        <span className="spacer" />
+        {hasAnyOverrides && (
+          <Button
+            size="sm"
+            variant="text"
+            icon="settings_backup_restore"
+            isDisabled={!canRestore}
+            onPress={() => { if (current()) void store.restoreRecipeOverride(app.applicationId); }}
+          >
+            恢复本层配方默认
+          </Button>
+        )}
       </div>
       {!writable && <Note>正在更新配方，暂时不能修改。</Note>}
       <div className="fx-cards">
@@ -221,7 +270,7 @@ function ApplicationRecipes({ app, store, revision, expanded, onExpand, afterFor
                     hideLabel
                     checked={enabled}
                     disabled={!canPatch || !app.enabled}
-                    onChange={next => void store.patchRecipeOverride(app.applicationId, recipe.recipeId, { enabled: next })}
+                    onChange={next => { if (current()) void store.patchRecipeOverride(app.applicationId, recipe.recipeId, { enabled: next }); }}
                   />
                   <IconButton
                     size="sm"
@@ -229,7 +278,7 @@ function ApplicationRecipes({ app, store, revision, expanded, onExpand, afterFor
                     label="恢复模板默认"
                     tooltip={`恢复“${recipe.name}”的默认参数和启停状态`}
                     isDisabled={!recipe.hasOverrides || !canRestore}
-                    onPress={() => void store.restoreRecipeOverride(app.applicationId, recipe.recipeId)}
+                    onPress={() => { if (current()) void store.restoreRecipeOverride(app.applicationId, recipe.recipeId); }}
                   />
                 </div>
               </div>
@@ -237,6 +286,7 @@ function ApplicationRecipes({ app, store, revision, expanded, onExpand, afterFor
                 <div className="fx-card-body">
                   {pkg ? (
                     <RecipeFields
+                      current={current}
                       store={store}
                       applicationId={app.applicationId}
                       recipe={recipe}
@@ -257,7 +307,8 @@ function ApplicationRecipes({ app, store, revision, expanded, onExpand, afterFor
   );
 }
 
-function RecipeFields({ store, applicationId, recipe, pkg, canPatch, canRestore }: {
+function RecipeFields({ current, store, applicationId, recipe, pkg, canPatch, canRestore }: {
+  current: () => boolean;
   store: AppearanceStore; applicationId: string; recipe: ProjectPresetRecipe; pkg: EffectPackageSchema;
   canPatch: boolean; canRestore: boolean;
 }) {
@@ -270,6 +321,7 @@ function RecipeFields({ store, applicationId, recipe, pkg, canPatch, canRestore 
       parametersJson={recipe.overrideParametersJson}
       disabled={!canPatch || !canRestore}
       onCommit={(_, { id, raw }) => {
+        if (!current()) return Promise.resolve(false);
         if (raw === undefined) return store.restoreRecipeOverride(applicationId, recipe.recipeId, id);
         return store.patchRecipeOverride(applicationId, recipe.recipeId, { parametersJson: stringifyObjectEntries([[id, raw]]) });
       }}

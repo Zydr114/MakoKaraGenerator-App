@@ -291,7 +291,7 @@ describe('外观效果参数', () => {
         presetApplicationRecipes: async (projectSessionId, applicationId, projectRevision) => {
           const enabled = applicationId === 'project' || (applicationId === 'own' && projectRevision === '0');
           const name = applicationId === 'project' ? '星芒' : applicationId === 'own' ? '缩放' : '辉光';
-          const main = { ...recipe, name, effectiveEnabled: enabled, overrideEnabled: enabled ? null : false };
+          const main = { ...recipe, name, effectiveEnabled: enabled, overrideEnabled: enabled || applicationId === 'branch' ? null : false };
           return { projectSessionId, applicationId, projectRevision, protocolVersion: '1', packages: [packageSchema],
             recipes: applicationId === 'project' ? [main, { ...recipe, recipeId: 'dust', name: '流星' }] : [main] };
         },
@@ -304,11 +304,11 @@ describe('外观效果参数', () => {
     expect(sources().querySelectorAll('.fx-source-recipes li')).toHaveLength(3);
     expect(sources().textContent).toContain('星芒已启用');
     expect(sources().textContent).toContain('流星单独停用');
-    expect(sources().textContent).toContain('辉光模板已停用');
+    expect(sources().textContent).toContain('辉光随模板停用');
     expect(sources().textContent).not.toContain('复制到本句');
     expect(sources().querySelector('[role="switch"]')).toBeNull();
     expect(view.querySelectorAll('[role="switch"]')).toHaveLength(1);
-    expect(view.textContent).toContain('当前帧可见');
+    expect(view.textContent).toContain('当前帧是否可见');
     expect(view.textContent).toContain('本层开关不影响上层');
     await click(view.querySelector<HTMLInputElement>('[role="switch"]')!);
     expect(commands).toEqual([{ type: 'presetApplications.patchRecipeOverride', applicationId: 'own', recipeId: 'wave', enabled: false }]);
@@ -317,6 +317,9 @@ describe('外观效果参数', () => {
     expect(await store.forkApplication('project')).toBe(false);
     await click(button(sources(), '前往来源层调整'));
     expect(store.state.targets).toEqual([PROJECT_TARGET]);
+    expect(document.activeElement).toBe(view.querySelector('.fx-sources'));
+    await click(button(view, '返回 主歌词 / 第 1 行'));
+    expect(store.state.targets).toEqual([line]);
     expect(commands).toHaveLength(1);
   });
 

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PresetApplication, Revision, TemplateLibraryId } from '../../protocol';
+import type { PresetApplication, TemplateLibraryId } from '../../protocol';
 import { TEMPLATE_NAME_MAX_LENGTH, type EditableCopySource, type TemplateLibraryStore } from '../library/template-library-store';
-import type { AppearanceTarget } from '../model/appearance-targets';
-import { updateSource } from '../model/preset-applications';
+import { assignmentIsCurrent, currentLibrarySource, type AssignmentOrigin } from './ApplicationsPanel';
 import { errorText, type EditorSession } from '../session/editor-session';
 import { RadioGroup } from '../ui/choices';
 import { Select } from '../ui/fields';
@@ -12,10 +11,7 @@ import { Note } from '../workspace/panel';
 import type { EditCopyRequest } from './AppearancePage';
 import type { AppearanceStore } from './appearance-store';
 
-export interface CopyOrigin {
-  projectSessionId: string;
-  revision: Revision;
-  targets: readonly AppearanceTarget[];
+export interface CopyOrigin extends AssignmentOrigin {
   targetText: string;
   applications: readonly PresetApplication[];
 }
@@ -27,19 +23,6 @@ export function copyName(name: string): string {
   return prefix + suffix;
 }
 
-/** 不使用后来的选区、同名模板或其他工程里的同名分配。 */
-export function assignmentIsCurrent(
-  session: EditorSession,
-  store: AppearanceStore,
-  origin: Pick<CopyOrigin, 'projectSessionId' | 'revision' | 'targets'>,
-  app: PresetApplication,
-) {
-  const { applications, targets } = store.state;
-  return session.projectSessionId === origin.projectSessionId && session.latestRevision === origin.revision &&
-    targets === origin.targets && applications?.status === 'ready' && applications.revision === origin.revision &&
-    applications.index?.byId.get(app.applicationId) === app && app.targetValid;
-}
-
 interface LibraryVersion {
   libraryId: TemplateLibraryId;
   revision: string;
@@ -48,8 +31,7 @@ interface LibraryVersion {
 }
 
 function currentVersion(library: TemplateLibraryStore, app: PresetApplication): LibraryVersion | undefined {
-  if (!app.source.libraryId && (!library.state.builtin || !library.state.personal)) return undefined;
-  const libraryId = updateSource(app, (id, templateId) => !!library.summary(id, templateId));
+  const libraryId = currentLibrarySource(library, app);
   if (!libraryId) return undefined;
   const current = library.summary(libraryId, app.snapshot.templateId);
   const list = library.state[libraryId];

@@ -222,7 +222,10 @@ export class AppearanceStore {
    * libraryRevision 是读到这个模板时的库修订；后端按它固定模板快照，对不上时 404（字段 command.templateRevision）。
    * branchInputs 要恰好覆盖模板声明的来源输入名（W7 设计 §2.7）；模板没有输入时省略。
    */
-  async apply(libraryId: TemplateLibraryId, libraryRevision: string, template: TemplateSummary, branchInputs?: Record<string, string>): Promise<ApplyResult> {
+  async apply(
+    libraryId: TemplateLibraryId, libraryRevision: string, template: TemplateSummary,
+    branchInputs?: Record<string, string>, guard?: (revision: Revision) => boolean,
+  ): Promise<ApplyResult> {
     if (this.state.reselect) return 'failed';
     const targets = this.state.targets;
     const result = await this.run({
@@ -232,7 +235,7 @@ export class AppearanceStore {
       templateRevision: libraryRevision,
       targets: commandTargets(targets),
       ...(branchInputs ? { branchInputs } : {}),
-    });
+    }, guard);
     if (result.status === 'applied') this.patch({ lastApplied: { templateName: template.name, targetText: targetCountText(targets, this.orchestration), revision: result.revision } });
     return result.status;
   }
@@ -241,14 +244,17 @@ export class AppearanceStore {
    * 用库里当前的版本更新一个分配（同一模板身份，保留分配 ID 与启用状态）。不带 branchInputs：后端沿用原分配的来源输入映射。
    * 内容相同时后端不产生修订和历史。库修订对不上时与 apply 相同，返回 stale。
    */
-  async update(application: PresetApplication, libraryId: TemplateLibraryId, libraryRevision: string): Promise<ApplyResult> {
+  async update(
+    application: PresetApplication, libraryId: TemplateLibraryId, libraryRevision: string,
+    guard?: (revision: Revision) => boolean,
+  ): Promise<ApplyResult> {
     const result = await this.run({
       type: 'presetApplications.update',
       applicationId: application.applicationId,
       templateLibraryId: libraryId,
       templateId: application.snapshot.templateId,
       templateRevision: libraryRevision,
-    });
+    }, guard);
     if (result.status === 'unchanged') this.session.notify({ level: 'info', message: `“${application.snapshot.name}”已经是库里的当前版本。` });
     return result.status;
   }
@@ -264,11 +270,11 @@ export class AppearanceStore {
     return (await this.run({ type: 'presetApplications.remove', applicationIds: [...applicationIds] })).status !== 'failed';
   }
 
-  private async run(command: ProjectCommand): Promise<{ status: 'applied'; revision: Revision } | { status: Exclude<ApplyResult, 'applied'> }> {
+  private async run(command: ProjectCommand, guard?: (revision: Revision) => boolean): Promise<{ status: 'applied'; revision: Revision } | { status: Exclude<ApplyResult, 'applied'> }> {
     if (this.state.applying) return { status: 'failed' };
     this.patch({ applying: true });
     try {
-      const response = await this.session.command(command);
+      const response = await this.session.command(command, guard ? { guard } : undefined);
       if (!response) {
         if (this.session.state.notice?.code !== 'resourceNotFound' || (command.type !== 'presetApplications.apply' && command.type !== 'presetApplications.update')) {
           return { status: 'failed' };

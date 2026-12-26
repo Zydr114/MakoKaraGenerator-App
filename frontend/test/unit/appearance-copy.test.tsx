@@ -2,8 +2,12 @@
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { MakoClient } from '../../src/client';
+import { ObservableValue, type MakoClient } from '../../src/client';
 import { revision, type FullTemplateDefinition, type PresetApplication, type TemplateSummary } from '../../src/protocol';
+import { templateFacts } from '../../src/editor/connection';
+import { currentLibrarySource, updateBlocked, updateProjectSnapshot } from '../../src/editor/appearance/ApplicationsPanel';
+import { TemplatePicker } from '../../src/editor/appearance/TemplatePicker';
+import type { TemplateThumbnails } from '../../src/editor/library/template-thumbnails';
 import { ReturnBar } from '../../src/editor/library/LibraryPage';
 import { TemplateLibraryStore } from '../../src/editor/library/template-library-store';
 import { useObservable } from '../../src/editor/ui/hooks';
@@ -221,5 +225,137 @@ describe('另存个人模板', () => {
     expect(create).toHaveBeenCalledOnce();
     expect(create.mock.calls[0]?.[0]).toMatchObject({ name: '星空', style: STYLE });
     expect(commands).toHaveLength(0);
+  });
+});
+
+describe('工程快照发送前再次检查', () => {
+  const app: PresetApplication = {
+    applicationId: 'a2', target: { ...lineTarget(LINES[1]!), includeDescendants: false }, targetValid: true, enabled: true,
+    snapshot: { ...source, name: '工程旧版', hasRecipeOverrides: false }, branchInputs: {},
+    source: { libraryId: 'personal', revision: 'r0', comparable: true, newVersionAvailable: true },
+  };
+  async function forUpdate() {
+    const { library, templates } = await testLibrary();
+    const { store, session, commands } = fakeSession();
+    const current = session as unknown as EditorSession;
+    current.undoRevisionAfter = vi.fn(() => undefined);
+    store.setTargets([lineTarget(LINES[1]!)]);
+    store.state$.update(state => ({ ...state, applications: { revision: revision('0'), status: 'ready', index: indexApplications([app]) } }));
+    return { library, templates, store, session, current, commands };
+  }
+
+  it('更新只写原工程分配，保留模板身份和库修订，不触碰库命令', async () => {
+    const { library, templates, store, current, commands } = await forUpdate();
+    await updateProjectSnapshot(current, store, library, app, () => true);
+    expect(commands).toEqual([{ type: 'presetApplications.update', applicationId: 'a2', templateLibraryId: 'personal',
+      templateId: source.templateId, templateRevision: 'r1' }]);
+    expect(templates.command).not.toHaveBeenCalled();
+  });
+
+  it.each(['selection', 'revision', 'application', 'library', 'inputs', 'unmount'])('读取分配输入时 %s 变化不更新工程快照', async change => {
+    const { library, templates, store, session, current, commands } = await forUpdate();
+    let active = true;
+    const lookup = vi.spyOn(templateFacts, 'loadBranchInputs').mockImplementationOnce(async () => {
+      if (change === 'selection') store.setTargets([lineTarget(LINES[2]!)]);
+      if (change === 'revision') session.state$.update(state => ({ ...state, summary: { ...state.summary, projectRevision: '1' } }));
+      if (change === 'application') store.state$.update(state => ({ ...state, applications: { revision: revision('0'), status: 'ready', index: indexApplications([]) } }));
+      if (change === 'library') {
+        templates.listAll = async () => ({ revision: 'r2', templates: [] });
+        await library.load();
+      }
+      if (change === 'unmount') active = false;
+      return change === 'inputs' ? ['翻译'] : [];
+    });
+    try {
+      await updateProjectSnapshot(current, store, library, app, () => active);
+      expect(lookup).toHaveBeenCalledOnce();
+      expect(commands).toHaveLength(0);
+      expect(templates.command).not.toHaveBeenCalled();
+      if (active) expect(session.state.notice?.message).toContain(change === 'inputs' ? '不能直接更新' : '未更新快照');
+      else expect(session.state.notice).toBeUndefined();
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
+  it('进入队列后仍核对原分配、库版本和工程修订', async () => {
+    const { library, templates, store, current } = await forUpdate();
+    const send = vi.spyOn(current, 'command').mockImplementation(async (_, options) => {
+      expect(options?.guard?.(revision('0'))).toBe(true);
+      expect(options?.guard?.(revision('1'))).toBe(false);
+      templates.listAll = async () => ({ revision: 'r2', templates: [source] });
+      await library.load();
+      expect(options?.guard?.(revision('0'))).toBe(false);
+      return undefined;
+    });
+    await updateProjectSnapshot(current, store, library, app, () => true);
+    expect(send).toHaveBeenCalledOnce();
+    expect(templates.command).not.toHaveBeenCalled();
+  });
+
+  it('无来源库的旧分配不能在一个库读取失败或两个库同 ID 时猜测来源', async () => {
+    const { library, templates } = await forUpdate();
+    const legacy = { ...app, source: { ...app.source, libraryId: null } };
+    templates.listAll = async id => {
+      if (id === 'builtin') throw new Error('无法读取');
+      return { revision: 'r2', templates: [source] };
+    };
+    await library.load();
+    expect(currentLibrarySource(library, legacy)).toBeUndefined();
+    expect(currentLibrarySource(library, app)).toBe('personal');
+    templates.listAll = async () => ({ revision: 'r3', templates: [source] });
+    await library.load();
+    expect(currentLibrarySource(library, legacy)).toBeUndefined();
+    expect(updateBlocked(library, legacy)).toContain('两个库');
+  });
+
+  it.each(['apply', 'update'])('在发送 %s 时保留保护条件，目标或修订改变就阻断', async action => {
+    const { store, session } = fakeSession();
+    const current = session as unknown as EditorSession;
+    store.setTargets([lineTarget(LINES[1]!)]);
+    const targets = store.state.targets;
+    const guard = (value: string) => value === '0' && store.state.targets === targets;
+    const command = vi.spyOn(current, 'command').mockImplementation(async (_, options) => {
+      expect(options?.guard?.(revision('0'))).toBe(true);
+      expect(options?.guard?.(revision('1'))).toBe(false);
+      store.setTargets([lineTarget(LINES[2]!)]);
+      expect(options?.guard?.(revision('0'))).toBe(false);
+      return undefined;
+    });
+    const result = action === 'apply'
+      ? await store.apply('personal', 'r1', source, undefined, guard)
+      : await store.update(app, 'personal', 'r1', guard);
+    expect(command).toHaveBeenCalledOnce();
+    expect(result).toBe('failed');
+  });
+});
+
+describe('副本回到工程后的试看', () => {
+  it.each(['readOnly', 'changed', 'valid'])('%s 情况下仅允许当前目标和已保存的副本版本', async mode => {
+    const { library } = await testLibrary();
+    const thumbs = { state$: new ObservableValue({ available: false }), request: vi.fn(), cancelQueued: vi.fn() } as unknown as TemplateThumbnails;
+    const options = vi.spyOn(templateFacts, 'targetKeys').mockReturnValue({ status: 'ready', value: ['line'] });
+    const apply = vi.fn().mockResolvedValue('applied');
+    const trial = vi.fn();
+    try {
+      await render(<TemplatePicker open targetKind="line" nodeScope={undefined} onNodeScope={vi.fn()}
+        countText="本行" targetPath="主歌词 / 第 2 行" branches={[]} library={library}
+        thumbnails={thumbs} busy={false} previewSize={{ width: 256, height: 144 }}
+        canTrial applyBlocked={mode === 'readOnly' ? '工程只读，不能应用模板。' : undefined} trial={undefined} onTrial={trial} onEndTrial={vi.fn()}
+        onApply={apply} onClose={vi.fn()}
+        initialChoice={{ libraryId: 'personal', templateId: copy.templateId, templateRevision: mode === 'changed' ? 'stale' : copy.templateRevision }} />);
+      expect(document.body.textContent).toContain('主歌词 / 第 2 行');
+      if (mode === 'readOnly') expect(document.body.textContent).toContain('工程只读');
+      expect(button('应用到 本行')?.disabled).toBe(mode !== 'valid');
+      if (mode === 'changed') {
+        expect(document.querySelector('.picker-trial')?.textContent).toContain('副本已变化');
+        expect(trial).not.toHaveBeenCalled();
+      } else expect(trial).toHaveBeenCalledWith('personal', 'r1', copy, undefined);
+      await click('应用到 本行');
+      if (mode === 'valid') expect(apply).toHaveBeenCalledWith('personal', 'r1', copy, undefined);
+      else expect(apply).not.toHaveBeenCalled();
+    } finally {
+      options.mockRestore();
+    }
   });
 });

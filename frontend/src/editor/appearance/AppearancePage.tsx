@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import type { LyricBranchSummary } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
-import { templateFacts } from '../connection';
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
 import type { TemplateLibraryStore } from '../library/template-library-store';
@@ -23,11 +22,10 @@ import {
   type AppearanceTarget,
   type NodeTarget,
 } from '../model/appearance-targets';
-import { sameInputNames } from '../model/branch-inputs';
 import { BRANCH_ROLE_TEXT } from '../model/branches';
 import { isTimed, stepToken, type EditorLine, type Selection } from '../model/lyrics';
 import { clipName, clipsOf, lineRange, lineRangeText, nodeName, programOfNode, roleText, structureSections, type OrchestrationModel } from '../model/orchestration';
-import { applicationNames, type ApplicationIndex, applicationsOn, nodeScopeOf, updateSource } from '../model/preset-applications';
+import { applicationNames, type ApplicationIndex, applicationsOn, nodeScopeOf } from '../model/preset-applications';
 import { Tabs } from '../ui/Tabs';
 import { MaterialParamsTab } from './MaterialParamsTab';
 import { EffectParamsTab } from './EffectParamsTab';
@@ -42,7 +40,7 @@ import type { OrchestrationState, OrchestrationStore } from '../orchestration/or
 import { nodeIcon } from '../orchestration/StructurePane';
 import { PreviewPanel, previewTimeUs } from '../preview/PreviewPanel';
 import { fitPreviewSize } from '../preview/preview-controller';
-import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
+import type { EditorSession, EditorState } from '../session/editor-session';
 import { Timeline, type TimelineTrack } from '../timeline/Timeline';
 import { Button, IconButton } from '../ui/Button';
 import { Segmented, Switch } from '../ui/choices';
@@ -57,7 +55,7 @@ import { Group, Note, ReadError } from '../workspace/panel';
 import { StatusBar } from '../workspace/StatusBar';
 import { WorkLayout } from '../workspace/WorkLayout';
 import { isEditing } from '../ui/is-editing';
-import { ApplicationsPanel, type ApplicationActions } from './ApplicationsPanel';
+import { ApplicationsPanel, updateBlocked, updateProjectSnapshot, type ApplicationActions } from './ApplicationsPanel';
 import type { AppearanceState, AppearanceStore } from './appearance-store';
 import { TemplatePicker, type TemplateChoice } from './TemplatePicker';
 import './appearance.css';
@@ -124,46 +122,31 @@ export function AppearancePage(props: {
     if (!library.state.personal || !library.state.builtin) void library.load();
   }, [library]);
 
-  const actions = useMemo((): ApplicationActions => {
-    const has = (libraryId: 'builtin' | 'personal', templateId: string) => !!library.summary(libraryId, templateId);
-    return {
-      setEnabled: (app, enabled) => void store.setEnabled(app, enabled),
-      remove: (apps, text) => {
-        const before = session.latestRevision;
-        void store.remove(apps.map((a) => a.applicationId)).then((ok) => ok && toast(`已移除${text}`, undoAfter(session, before)));
-      },
-      update: (app) =>
-        void (async () => {
-          await library.load();
-          const libraryId = updateSource(app, has);
-          const list = libraryId ? library.state[libraryId] : undefined;
-          const current = libraryId ? library.summary(libraryId, app.snapshot.templateId) : undefined;
-          if (!libraryId || !list || !current) {
-            session.notify({ level: 'warning', message: `库里已经没有“${app.snapshot.name}”，不能更新。` });
-            return;
-          }
-          // 更新沿用原分配的来源输入映射：库里的当前版本要读取的输入名变了时，后端会拒绝，先在这里写明。
-          let names: readonly string[];
-          try {
-            names = await templateFacts.loadBranchInputs(libraryId, list.revision, current);
-          } catch (error) {
-            session.notify({ level: 'error', message: `无法读取“${app.snapshot.name}”所需的来源：${errorText(error)}` });
-            return;
-          }
-          if (!sameInputNames(names, Object.keys(app.branchInputs))) {
-            const text = names.length > 0 ? `需要读取 ${names.join('、')}` : '不再读取其他来源';
-            session.notify({ level: 'warning', message: `库里的“${app.snapshot.name}”现在${text}，和原分配不同，不能直接更新。请用“换模板…”重新应用。` });
-            return;
-          }
-          const before = session.latestRevision;
-          const result = await store.update(app, libraryId, list.revision);
-          if (result === 'applied') toast(`已按库里的当前版本更新“${app.snapshot.name}”`, undoAfter(session, before));
-          else if (result === 'stale') await library.load();
-        })(),
-      updateBlocked: (app) => (!libraries.builtin && !libraries.personal ? undefined : updateSource(app, has) ? undefined : '库里已经没有这个模板，不能更新。'),
-    };
-    // libraries 变化时重新判断能否更新。
-  }, [library, libraries, session, store]);
+  const mountedSession = useRef<EditorSession | null>(null);
+  const updating = useRef(false);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  useEffect(() => {
+    mountedSession.current = session;
+    return () => { mountedSession.current = null; };
+  }, [session]);
+  const actions = useMemo((): ApplicationActions => ({
+    setEnabled: (app, enabled) => void store.setEnabled(app, enabled),
+    remove: (apps, text) => {
+      const before = session.latestRevision;
+      void store.remove(apps.map((a) => a.applicationId)).then((ok) => ok && toast(`已移除${text}`, undoAfter(session, before)));
+    },
+    updatingId,
+    update: (app) => {
+      if (updating.current) return;
+      updating.current = true;
+      setUpdatingId(app.applicationId);
+      void updateProjectSnapshot(session, store, library, app, () => mountedSession.current === session).finally(() => {
+        updating.current = false;
+        setUpdatingId(null);
+      });
+    },
+    updateBlocked: app => updateBlocked(library, app),
+  }), [library, libraries, session, store, updatingId]);
   useAppearanceKeys({ session, store, audio, onUndo: props.onUndo, onRedo: props.onRedo, onSave: props.onSave });
 
   // 从样式库返回：原目标还在就恢复并打开选择器试看副本，不在了就请用户重新选择。
@@ -350,15 +333,21 @@ export function AppearancePage(props: {
         busy={!!view.applying}
         previewSize={previewSize}
         canTrial={store.canTrial}
+        applyBlocked={state.summary.isReadOnly ? '工程只读，不能应用模板。' : canApply ? undefined : '当前后端不支持应用模板。'}
         trial={view.trial}
         onTrial={(libraryId, revision, template, branchInputs) => {
           if (stillOnTarget()) store.trial(libraryId, revision, template, previewTimeUs(audio), previewSize, branchInputs);
         }}
         onEndTrial={() => store.endTrial()}
         onApply={async (libraryId, revision, template, branchInputs) => {
-          if (!stillOnTarget()) return 'failed';
-          const result = await store.apply(libraryId, revision, template, branchInputs);
-          if (result === 'applied') toast(`已应用“${template.name}”到 ${targetCountText(view.targets, model)}`, undoAfter(session, state.summary.projectRevision));
+          if (!canApply || !stillOnTarget()) return 'failed';
+          const before = session.latestRevision;
+          const result = await store.apply(libraryId, revision, template, branchInputs, pickInitial ? expected =>
+            mountedSession.current === session && expected === before && !session.state.summary.isReadOnly &&
+            !session.state.syncing && view.targets === store.state.targets && stillOnTarget() &&
+            library.state[libraryId]?.revision === revision &&
+            library.summary(libraryId, template.templateId)?.templateRevision === template.templateRevision : undefined);
+          if (result === 'applied' && mountedSession.current === session) toast(`已应用“${template.name}”到 ${targetCountText(view.targets, model)}`, undoAfter(session, before));
           return result;
         }}
         onClose={() => {

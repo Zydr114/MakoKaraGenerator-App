@@ -1,21 +1,103 @@
-import type { LyricBranchSummary, PresetApplication } from '../../protocol';
+import type { LyricBranchSummary, PresetApplication, Revision } from '../../protocol';
+import { templateFacts } from '../connection';
+import type { TemplateLibraryStore } from '../library/template-library-store';
+import { errorText, type EditorSession } from '../session/editor-session';
+import { undoAfter } from '../session/undo-action';
+import { toast } from '../ui/feedback';
 import type { AppearanceTarget } from '../model/appearance-targets';
-import { inputMappingText } from '../model/branch-inputs';
-import { applicationsOn, countByTemplate, orphanTargetText, scopeText } from '../model/preset-applications';
+import { inputMappingText, sameInputNames } from '../model/branch-inputs';
+import { applicationsOn, countByTemplate, orphanTargetText, scopeText, updateSource } from '../model/preset-applications';
 import { Button, IconButton } from '../ui/Button';
 import { cls } from '../ui/cls';
 import { Switch } from '../ui/choices';
 import { Icon } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
-import type { AppearanceState } from './appearance-store';
+import type { AppearanceState, AppearanceStore } from './appearance-store';
 
 export interface ApplicationActions {
   setEnabled: (application: PresetApplication, enabled: boolean) => void;
   remove: (applications: readonly PresetApplication[], text: string) => void;
   update: (application: PresetApplication) => void;
+  updatingId: string | null;
   /** 能用库里的当前版本更新时返回 undefined，否则返回原因。 */
   updateBlocked: (application: PresetApplication) => string | undefined;
+}
+
+export interface AssignmentOrigin {
+  projectSessionId: string;
+  revision: Revision;
+  targets: readonly AppearanceTarget[];
+}
+
+/** 不使用后来的选区、同名模板或其他工程里的同名分配。 */
+export function assignmentIsCurrent(
+  session: EditorSession,
+  store: AppearanceStore,
+  origin: AssignmentOrigin,
+  app: PresetApplication,
+) {
+  const { applications, targets } = store.state;
+  return session.projectSessionId === origin.projectSessionId && session.latestRevision === origin.revision &&
+    targets === origin.targets && applications?.status === 'ready' && applications.revision === origin.revision &&
+    applications.index?.byId.get(app.applicationId) === app && app.targetValid && applicationsOn(applications.index, targets).includes(app);
+}
+
+export function currentLibrarySource(library: TemplateLibraryStore, app: PresetApplication) {
+  // 旧工程没有记录来源库时，必须查齐两个库，不能碰巧选中另一个库中的同 ID 模板。
+  if (!app.source.libraryId && (!library.state.builtin || !library.state.personal)) return undefined;
+  return updateSource(app, (id, templateId) => !!library.summary(id, templateId));
+}
+
+export function updateBlocked(library: TemplateLibraryStore, app: PresetApplication): string | undefined {
+  if (currentLibrarySource(library, app)) return undefined;
+  const { libraryId } = app.source;
+  if (libraryId ? !library.state[libraryId] : !library.state.personal || !library.state.builtin) return undefined;
+  if (!libraryId && library.summary('personal', app.snapshot.templateId)) return '两个库中存在同一标识的模板，请用“换模板…”重新选择。';
+  return '库里已经没有这个模板，不能更新。';
+}
+
+export async function updateProjectSnapshot(
+  session: EditorSession, store: AppearanceStore, library: TemplateLibraryStore,
+  app: PresetApplication, active: () => boolean,
+) {
+  const origin = { projectSessionId: session.projectSessionId, revision: session.latestRevision, targets: store.state.targets };
+  const originalSource = currentLibrarySource(library, app);
+  const current = () => active() && assignmentIsCurrent(session, store, origin, app) &&
+    !session.state.summary.isReadOnly && !session.state.syncing && !store.state.writingStyle;
+  const ready = () => current() && !session.state.pendingCommands && !store.state.applying;
+  const warn = (message = '工程、目标或模板已变化，未更新快照。请核对后重试。') => {
+    if (active()) session.notify({ level: 'warning', message });
+  };
+  if (!ready()) return warn();
+  await library.load();
+  if (!ready()) return warn();
+  const libraryId = currentLibrarySource(library, app);
+  const list = libraryId ? library.state[libraryId] : undefined;
+  const summary = libraryId ? library.summary(libraryId, app.snapshot.templateId) : undefined;
+  if (!libraryId || !list || !summary) return warn(updateBlocked(library, app) ?? '无法读取模板库，未更新快照。请重试。');
+  if (originalSource && libraryId !== originalSource) return warn();
+  // 保留原分配的来源映射，不把输入名已改变的新模板直接套用到旧分配。
+  let names: readonly string[];
+  try {
+    names = await templateFacts.loadBranchInputs(libraryId, list.revision, summary);
+  } catch (error) {
+    if (active()) session.notify({ level: 'error', message: `无法读取“${app.snapshot.name}”所需的来源：${errorText(error)}` });
+    return;
+  }
+  const sameTemplate = () => currentLibrarySource(library, app) === libraryId &&
+    library.state[libraryId]?.revision === list.revision &&
+    library.summary(libraryId, app.snapshot.templateId)?.templateRevision === summary.templateRevision;
+  if (!ready() || !sameTemplate()) return warn();
+  if (!sameInputNames(names, Object.keys(app.branchInputs))) {
+    const text = names.length > 0 ? `需要读取 ${names.join('、')}` : '不再读取其他来源';
+    return warn(`库里的“${app.snapshot.name}”现在${text}，和原分配不同，不能直接更新。请用“换模板…”重新应用。`);
+  }
+  const result = await store.update(app, libraryId, list.revision,
+    revision => revision === origin.revision && current() && sameTemplate());
+  if (!active()) return;
+  if (result === 'applied') toast(`已更新“${app.snapshot.name}”的工程快照`, undoAfter(session, origin.revision));
+  else if (result === 'stale') await library.load();
 }
 
 /**
@@ -68,7 +150,7 @@ function ApplicationCard(props: {
 }) {
   const { application: app, actions } = props;
   const blocked = actions.updateBlocked(app);
-  const newVersion = app.source.comparable && app.source.newVersionAvailable === true;
+  const newVersion = !blocked && app.source.comparable && app.source.newVersionAvailable === true;
   const scope = scopeText(app);
   return (
     <div className={cls('acard', 'application-row', !app.enabled && 'disabled')} data-application-id={app.applicationId}>
@@ -84,7 +166,8 @@ function ApplicationCard(props: {
         <div className="acard-controls">
           <Switch label={`启用 ${app.snapshot.name}`} hideLabel checked={app.enabled} disabled={props.busy} onChange={enabled => actions.setEnabled(app, enabled)} />
           <span className="tool-wrap" title={blocked ?? '用库中最新版更新这份工程快照，原模板保持不变'}>
-            <Button variant="text" size="sm" icon="update" isDisabled={props.busy || !!blocked} onPress={() => actions.update(app)}>更新</Button>
+            <Button variant="text" size="sm" icon="update" isPending={actions.updatingId === app.applicationId}
+              isDisabled={props.busy || !!blocked || !!actions.updatingId} onPress={() => actions.update(app)}>更新</Button>
           </span>
           <IconButton icon="delete" size="sm" label="移除" tooltip="移除模板" isDisabled={props.busy} onPress={() => actions.remove([app], `“${app.snapshot.name}”`)} />
         </div>

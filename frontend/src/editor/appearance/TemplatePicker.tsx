@@ -65,6 +65,7 @@ export function TemplatePicker(props: {
   /** 试看画面的尺寸（与成片预览相同）。 */
   previewSize: PreviewSize;
   canTrial: boolean;
+  applyBlocked?: string | undefined;
   trial: TrialState | undefined;
   onTrial: (libraryId: TemplateLibraryId, libraryRevision: string, template: TemplateSummary, branchInputs: Record<string, string> | undefined) => void;
   onEndTrial: () => void;
@@ -90,6 +91,11 @@ export function TemplatePicker(props: {
   if (props.open !== wasOpen) {
     setWasOpen(props.open);
     if (props.open) {
+      if (props.initialChoice) {
+        setQuery('');
+        setKind('all');
+        setMapping({});
+      }
       setChoice(props.initialChoice ?? null);
       setMessage(null);
     }
@@ -108,8 +114,10 @@ export function TemplatePicker(props: {
   }, [props.open, chosenId]);
   const chosenList = choice ? state[choice.libraryId] : undefined;
   const returnedChanged = choice?.templateRevision !== undefined && chosen?.templateRevision !== choice.templateRevision;
-  const blocked = returnedChanged ? '副本已变化，请重新点选模板核对'
-    : chosen && chosenList ? reasonOf(props.open, choice!.libraryId, chosenList, chosen, targetKind) : undefined;
+  const returnedProblem = returnedChanged
+    ? chosen ? '副本已变化，请重新点选模板核对。' : '原副本已移除或无法读取，请重新选择模板。'
+    : undefined;
+  const blocked = returnedProblem ?? (chosen && chosenList ? reasonOf(props.open, choice!.libraryId, chosenList, chosen, targetKind) : undefined);
   const inputsFact = props.open && chosen && chosenList && !blocked ? templateFacts.branchInputs(choice!.libraryId, chosenList.revision, chosen) : NO_INPUTS;
   const inputNames = inputsFact.status === 'ready' ? inputsFact.value : [];
   const effective = defaultInputMapping(inputNames, props.branches, mapping);
@@ -133,7 +141,7 @@ export function TemplatePicker(props: {
   }, [trialKey]);
 
   const submit = async () => {
-    if (!choice || !chosen || !chosenList || blocked || !inputsReady || state.refreshing || props.busy) return;
+    if (props.applyBlocked || !choice || !chosen || !chosenList || blocked || !inputsReady || state.refreshing || props.busy) return;
     setMessage(null);
     const result = await props.onApply(choice.libraryId, chosenList.revision, chosen, branchInputs);
     if (result === 'applied' || result === 'unchanged') props.onClose();
@@ -150,27 +158,28 @@ export function TemplatePicker(props: {
       headline="选择模板"
       headerExtra={<span className="dsub">用于 {props.targetPath}</span>}
       submitText={`应用到 ${countText}`}
-      submitDisabled={!chosen || !!blocked || !inputsReady || state.refreshing}
+      submitDisabled={!!props.applyBlocked || !chosen || !!blocked || !inputsReady || state.refreshing}
       busy={props.busy}
       onSubmit={() => void submit()}
       onClose={props.onClose}
       className="template-picker"
       footerNote={
-        chosen
+        props.applyBlocked ?? returnedProblem ?? (chosen
           ? blocked
             ? `“${chosen.name}”不能用于${countText}：${blocked}。`
             : `将“${chosen.name}”应用到${countText}，替换原有分配。`
-          : returnedChanged ? '原副本已移除或无法读取，请重新选择模板。' : '选择模板后可在右侧试看。'
+          : '选择模板后可在右侧试看。')
       }
       side={
         <div className="picker-side">
           <TrialView
             trial={props.trial}
             canTrial={canTrial}
+            canApply={!props.applyBlocked}
             active={!!trialKey}
             size={props.previewSize}
             name={chosen && !blocked ? chosen.name : undefined}
-            idleText={chosen && !blocked && inputsFact.status !== 'loading' && !inputsReady ? '选好来源后即可试看。' : undefined}
+            idleText={returnedProblem ?? (chosen && !blocked && inputsFact.status !== 'loading' && !inputsReady ? '选好来源后即可试看。' : undefined)}
           />
           {choice && chosen && !blocked && (
             <BranchInputs
@@ -269,7 +278,7 @@ function BranchInputs(props: {
 }
 
 /** 试看画面：标明是“试看”、试的是哪个模板、用于哪些目标、哪个时刻，并写明没有写入工程（整体设计 R5）。 */
-function TrialView(props: { trial: TrialState | undefined; canTrial: boolean; active: boolean; size: PreviewSize; name: string | undefined; idleText?: string | undefined }) {
+function TrialView(props: { trial: TrialState | undefined; canTrial: boolean; canApply: boolean; active: boolean; size: PreviewSize; name: string | undefined; idleText?: string | undefined }) {
   const { trial } = props;
   const url = useObjectUrl(props.active ? trial?.frame : undefined);
   const shown = props.active ? trial : undefined;
@@ -281,7 +290,7 @@ function TrialView(props: { trial: TrialState | undefined; canTrial: boolean; ac
         {shown && <Tag tone="accent">{shown.status === 'loading' ? '渲染中' : '没有写入工程'}</Tag>}
       </div>
       {!props.canTrial ? (
-        <p className="pvnote">暂不支持试看，可直接应用。</p>
+        <p className="pvnote">{props.canApply ? '暂不支持试看，可直接应用。' : '暂不支持试看。'}</p>
       ) : (
         <>
           <div className="pvf">

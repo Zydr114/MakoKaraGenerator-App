@@ -110,6 +110,8 @@ public sealed class LyricsSchemaMigrationTests : IDisposable
                 ["canvasHeight"] = 1080,
                 ["frameRate"] = new JsonObject { ["numerator"] = 30, ["denominator"] = 1 },
                 ["backgroundColor"] = "#000000FF",
+                ["motionBlur"] = new JsonObject { ["enabled"] = false, ["shutterAngle"] = 180,
+                    ["sampleCount"] = 8, ["samplePattern"] = "Uniform" },
                 ["outputDurationUs"] = 5_000_000,
             },
             ["lyricsFile"] = "data/lyrics/" + new string('0', 64) + ".json",

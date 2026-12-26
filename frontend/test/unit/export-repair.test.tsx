@@ -65,6 +65,10 @@ it('逐处修复不自动移动，支持同句、跨轨、撤销重现和清零�
   expect(selectBranch).toHaveBeenLastCalledWith('b');
   expect(onSelect).toHaveBeenLastCalledWith({ lineId: 'b' });
   expect(host.textContent).toContain('按 P 播放，听到时按 F');
+  expect(host.querySelector<HTMLButtonElement>('.repair-next')?.disabled).toBe(true);
+  press('下一处');
+  expect(onSelect).toHaveBeenCalledTimes(2);
+  expect(onEstimate).toHaveBeenCalledTimes(1);
   act(() => state$.update(s => ({ ...s, lines: [], linesByBranch: { main: [], b: [] } })));
   expect(host.textContent).toContain('歌词问题已处理完');
   act(() => state$.update(s => ({ ...s, linesByBranch: { main, b: [] } })));

@@ -65,6 +65,7 @@ function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEst
 
   const current = spots.find(s => sameTimingSpot(s, cursor));
   const next = nextTimingSpot(spots, cursor, state.branches ?? [], state.linesByBranch)!;
+  const last = !!current && spots.length === 1;
   const visit = (spot: TimingSpot) => {
     if (audio?.playing || store.timingReview() !== review) return;
     session.selectBranch(spot.branchId);
@@ -73,6 +74,12 @@ function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEst
   };
   const selected = current && state.branchId === current.branchId && state.selection?.lineId === current.lineId
     && (!current.tokenId || state.selection.tokenId === current.tokenId);
+  const canEdit = () => {
+    const live = session.state;
+    return !!current && !audio?.playing && !live.summary.isReadOnly && store.timingReview() === review &&
+      live.branchId === current.branchId && live.selection?.lineId === current.lineId &&
+      (!current.tokenId || live.selection.tokenId === current.tokenId);
+  };
   const line = selected ? state.lines.find(l => l.id === current.lineId) : undefined;
   const position = (spot: TimingSpot) => {
     const track = state.branches?.find(b => b.id === spot.branchId)?.name ?? '当前轨';
@@ -93,14 +100,17 @@ function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEst
   const message = current ? `${position(current)} · ${action}` : `${action}，下一处是${position(next)}`;
   return <>
     <span className="repair-count">剩 {problems.length} 句 · {spots.length} 处</span>
-    <span className="repair-message" role="status" title={message}>{message}</span>
-    {current && !selected && <Button size="sm" variant="tonal" onPress={() => visit(current)}>回到这处</Button>}
+    <div className="repair-message">
+      <span role="status" title={message}>{message}</span>
+      {current && !selected && <Button size="sm" variant="tonal" onPress={() => visit(current)}>回到这处</Button>}
+    </div>
     {current && selected && !state.summary.isReadOnly && current.reason === 'empty' && session.supportsCommand('lyrics.setLineText') &&
-      <Button size="sm" variant="tonal" onPress={() => onEditText(current.lineId)}>编辑本句</Button>}
+      <Button size="sm" variant="tonal" onPress={() => { if (canEdit()) onEditText(current.lineId); }}>编辑本句</Button>}
     {canEstimate && !state.summary.isReadOnly && <Button size="sm" variant="tonal" onPress={() => {
-      if (!audio?.playing && store.timingReview() === review && session.state.selection?.lineId === current?.lineId) onEstimate();
+      if (canEdit()) onEstimate();
     }}>按字数估算本句 {plan.changes.length} 处</Button>}
-    {(!current || spots.length > 1) && <Button size="sm" variant={current ? 'text' : 'tonal'}
-      aria-description={position(next)} onPress={() => visit(next)}>下一处</Button>}
+    {/* 最后一处保留导航键的位置，避免双击落到估算或编辑上。 */}
+    <Button className="repair-next" size="sm" variant={current ? 'text' : 'tonal'} isDisabled={last}
+      aria-description={last ? '只剩当前这一处' : position(next)} onPress={() => visit(next)}>下一处</Button>
   </>;
 }

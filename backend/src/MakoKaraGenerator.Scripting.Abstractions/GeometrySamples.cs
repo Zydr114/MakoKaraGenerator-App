@@ -12,7 +12,7 @@ public sealed record TokenFamilyTarget(TokenId TokenId, BindingId BindingId);
 public sealed record BaseTokenTarget(TokenId TokenId, BindingId BindingId);
 
 /// <summary>固定排版的只读文字几何；逻辑坐标由 BaseWorldMatrix 一次映射到画布。</summary>
-public sealed record GeometrySample
+public sealed partial record GeometrySample
 {
     /// <summary>真实 Advance 矩形，含实际字体 ascent／descent；族缩放枢轴只取基础字此框。</summary>
     public required Rect2 AdvanceBounds { get; init; }

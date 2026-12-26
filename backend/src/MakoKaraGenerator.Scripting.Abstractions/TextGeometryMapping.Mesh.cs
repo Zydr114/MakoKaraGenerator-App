@@ -41,13 +41,14 @@ public sealed class TextGeometryProjectionMesh
 public sealed partial class TextGeometryMapping
 {
     /// <summary>
-    /// 将矩形精确投影为带源坐标的三角网格。每个 Grid 按其源三角剪交，
-    /// 交点的源坐标与目标坐标同步插值；不会以采样点近似弯曲映射。
+    /// 将矩形投影为带源坐标的三角网格。每个 Grid 按其源三角剪交，
+    /// 交点的源坐标与目标坐标同步插值；含解析变形时对整条链统一自适应细分。
     /// </summary>
     public TextGeometryProjectionMesh ProjectRectangle(Rect2 rectangle, TextGeometryProjectionBudget? budget = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         budget ??= new();
+        if (Steps.Any(static step => step is Deformer)) return Adaptive(rectangle, budget, cancellationToken);
         var initial = Corners(rectangle)
             .Select(static point => new ProjectionPoint(point, point))
             .ToImmutableArray();

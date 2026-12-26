@@ -284,6 +284,28 @@ describe('EditorSession', () => {
     expect(session.navigationCursor).toBeUndefined();
   });
 
+  it('新修改清理先前普通操作提示，但不清除错误和在途新消息', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    installFakeProject(fake, { editable: true });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    const target = { branchId: 'primary', lineId: 'l1', tokenId: 't1' };
+    const edit = (end: number) => session.command({ type: 'lyrics.setTimeRange', target, startUs: micros(100), endUs: micros(end) });
+    session.notify({ level: 'warning', message: '副本时间重叠' });
+    await edit(200);
+    expect(session.state.notice).toBeUndefined();
+    session.notify({ level: 'error', message: '另存失败' });
+    await edit(300);
+    expect(session.state.notice?.message).toBe('另存失败');
+    session.notify({ level: 'info', message: '上一处' });
+    const pending = edit(400);
+    session.notify({ level: 'info', message: '下一处' });
+    await pending;
+    expect(session.state.notice?.message).toBe('下一处');
+    await settle(session);
+  });
+
   it('命令 changed 后重读，选择按稳定 ID 保留；no-op 不重读并提示', async () => {
     const fake = createFakeFetch();
     installFakeBackend(fake);

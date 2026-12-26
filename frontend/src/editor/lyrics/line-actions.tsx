@@ -39,12 +39,12 @@ export function useLineActions(session: EditorSession): { actions: LineActions; 
         if (action === 'resplit') setResplitLineId(line.id);
         else if (action === 'link') setLink({ branchId: line.branchId, focusLineId: line.id });
         else if (action === 'insertAfter')
-          void session.command({ type: 'lyrics.addLine', branchId: line.branchId, afterLineId: line.id }).then((r) => r?.changed && toast(`已在第 ${number} 行下方插入空行`));
+          void session.command({ type: 'lyrics.addLine', branchId: line.branchId, afterLineId: line.id }).then((r) => r?.changed && toast(`已在第 ${number} 行下方插入空行`, undoAction(session, r.projectRevision)));
         else if (action === 'duplicate')
           void session.command({ type: 'lyrics.duplicateLine', target }).then((r) => {
             if (!r?.changed) return;
             if (r.feedback?.overlapsNext) session.notify({ level: 'warning', message: `第 ${number} 行的副本与下一行时间重叠，请调整时间。` });
-            toast(`已复制第 ${number} 行`);
+            toast(`已复制第 ${number} 行`, undoAction(session, r.projectRevision));
           });
         else void session.command({ type: 'lyrics.removeLine', target }).then((r) => r?.changed && toast(`已删除第 ${number} 行`, undoAction(session, r.projectRevision)));
       },

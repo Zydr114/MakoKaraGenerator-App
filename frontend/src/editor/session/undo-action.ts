@@ -5,8 +5,10 @@ import type { EditorSession } from './editor-session';
 export function undoAction(session: EditorSession, revision: Revision, label = '撤销') {
   return {
     label,
+    receipt: { session, revision },
     run: () => {
       const { pendingCommands, summary } = session.state;
+      if (session.isDisposed) return;
       if (pendingCommands || !summary.canUndo || session.latestRevision !== revision || summary.isReadOnly) {
         session.notify({ level: 'info', message: '已有其他操作，这条撤销已失效。请核对后再用顶栏撤销。' });
         return;

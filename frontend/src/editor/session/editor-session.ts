@@ -276,6 +276,10 @@ export class EditorSession {
     return undefined;
   }
 
+  get isDisposed(): boolean {
+    return this.disposed;
+  }
+
   dispose(): void {
     this.disposed = true;
     this.unsubscribe();
@@ -567,6 +571,7 @@ export class EditorSession {
    */
   async command(command: ProjectCommand, options?: CommandOptions): Promise<ProjectCommandResponse | undefined> {
     const selectionVersion = this.selectionVersion;
+    const priorNotice = this.state.notice;
     this.patch({ pendingCommands: this.state.pendingCommands + 1 });
     let decremented = false;
     try {
@@ -583,6 +588,10 @@ export class EditorSession {
           canRedo: response.canRedo,
         }, response.changed ? response.changeSet : undefined, response.previousRevision);
         if (response.changed) {
+          // 当前操作已有结果。保留错误、后端诊断和等待期间到来的新提示。
+          if (priorNotice && priorNotice === this.state.notice && !priorNotice.code && priorNotice.level !== 'error') {
+            this.patch({ notice: undefined });
+          }
           this.lastWrite = { before: response.previousRevision, after: response.projectRevision };
           refreshed = this.invalidate(response.projectRevision, response.changeSet);
           hint = selectionHint(response);

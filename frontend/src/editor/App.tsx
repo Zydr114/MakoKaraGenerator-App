@@ -446,7 +446,7 @@ export function App() {
         </LazyDialogBoundary>
       )}
       <DialogHost />
-      <ToastHost />
+      <ToastHost page={page} session={session} />
     </div>
   );
 }

@@ -232,7 +232,7 @@
   padding: var(--space-1) var(--space-2-5);
   border-radius: var(--radius-pill);
   font-size: var(--fs-sm);
-  font-weight: 550;
+  font-weight: var(--fw-medium);
 }
 .export-status {
   background: var(--sel);
@@ -293,7 +293,7 @@
 .export-frame-placeholder strong {
   color: var(--stage-ink);
   font-size: var(--fs-lg);
-  font-weight: 550;
+  font-weight: var(--fw-medium);
 }
 .export-performance {
   flex: 1 1 54%;
@@ -318,7 +318,7 @@
   padding: var(--space-1) var(--space-2);
 }
 .export-hardware b {
-  font-weight: 550;
+  font-weight: var(--fw-medium);
   color: var(--on-surface);
 }
 .export-kpis {
@@ -343,13 +343,14 @@
   color: var(--on-surface-variant);
 }
 .export-kpi strong {
-  font-size: clamp(16px, 2.3cqw, 23px);
-  font-weight: 550;
-  line-height: 1.2;
+  font-size: clamp(var(--fs-title), 2.3cqw, var(--fs-dialog));
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .export-kpi:last-child strong {
-  font-size: clamp(14px, 1.65cqw, 18px);
+  font-size: clamp(var(--fs-lg), 1.65cqw, var(--fs-title));
 }
 .export-overview {
   display: grid;
@@ -359,7 +360,7 @@
 .export-performance h3 {
   margin: 0;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .export-chart {
   margin: 0;
@@ -403,7 +404,7 @@
   font-size: var(--fs-sm);
 }
 .export-util-row b {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .export-meter {
   display: inline-block;
@@ -434,12 +435,12 @@
 }
 .export-data-table th {
   text-align: start;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .export-data-table thead th {
   background: var(--surface-low);
   color: var(--on-surface-variant);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .export-data-table thead th:first-child {
   border-start-start-radius: var(--radius-row);
@@ -506,7 +507,7 @@
 .lyrics-export-plan h4 {
   margin: 0;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 /* Audio matrix configuration */
@@ -537,7 +538,7 @@
   text-align: left;
 }
 .audio-preset-title {
-  font-weight: 550;
+  font-weight: var(--fw-medium);
   color: var(--on-surface);
 }
 .audio-preset-hint {
@@ -600,7 +601,7 @@
 }
 .audio-grid-panel { display: grid; gap: var(--space-2-5); min-width: 0; align-content: start; }
 .audio-grid-heading { display: flex; align-items: end; justify-content: space-between; gap: var(--space-2); }
-.audio-grid-heading h3 { margin: 0 0 var(--space-0-5); font-size: var(--fs-md); font-weight: 600; }
+.audio-grid-heading h3 { margin: 0 0 var(--space-0-5); font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
 .audio-matrix-sub { margin: 0; font-size: var(--fs-sm); color: var(--on-surface-variant); }
 .audio-grid-foot-note {
   min-height: 18px;
@@ -668,8 +669,8 @@
   gap: 1px;
   text-align: left;
 }
-.audio-recipe-btn > span { font-weight: 550; color: var(--on-surface); }
-.audio-recipe-btn > small { font-size: var(--fs-xs); color: var(--on-surface-variant); font-weight: 400; line-height: 1.25; }
+.audio-recipe-btn > span { font-weight: var(--fw-medium); color: var(--on-surface); }
+.audio-recipe-btn > small { font-size: var(--fs-xs); color: var(--on-surface-variant); font-weight: var(--fw-regular); line-height: 1.25; }
 .audio-cell { position: relative; display: grid; min-height: 40px; place-items: center; }
 .audio-cell .checkbox { display: flex; justify-content: center; }
 .audio-matrix .checkbox-btn { justify-content: center; padding: var(--space-1); }
@@ -710,7 +711,7 @@
   justify-content: space-between;
   gap: var(--space-2);
 }
-.audio-side-heading h4 { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--on-surface); }
+.audio-side-heading h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--on-surface); }
 .audio-side-desc {
   margin: 0;
   min-height: 18px;
@@ -770,9 +771,9 @@
   border-color: color-mix(in srgb, var(--primary) 45%, var(--outline-variant));
 }
 .audio-inline-model-meta { display: grid; gap: var(--space-0-5); min-width: 0; }
-.audio-inline-model-meta strong { font-size: var(--fs-sm); font-weight: 600; }
+.audio-inline-model-meta strong { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .audio-inline-model-meta span { font-size: var(--fs-xs); color: var(--on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.audio-model-ready { font-size: var(--fs-sm); font-weight: 550; color: var(--ok); flex: none; }
+.audio-model-ready { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ok); flex: none; }
 .audio-model-idle { font-size: var(--fs-sm); color: var(--on-surface-variant); flex: none; }
 .audio-models { display: grid; gap: var(--space-3-5); }
 .audio-model { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1-5); }

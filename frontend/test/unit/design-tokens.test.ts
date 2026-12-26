@@ -225,15 +225,13 @@ describe('设计令牌静态门禁', () => {
       '--space-6',
       '--space-7',
       '--space-8',
-      // 字号阶梯
-      '--fs-2xs',
+      // 6 档语义字号阶梯
       '--fs-xs',
       '--fs-sm',
-      '--fs-md',
+      '--fs',
       '--fs-lg',
-      '--fs-xl',
       '--fs-title',
-      '--fs-2xl',
+      '--fs-dialog',
       // 字重与行高
       '--fw-regular',
       '--fw-medium',
@@ -348,7 +346,7 @@ describe('设计令牌静态门禁', () => {
     expect(bad.shadowInOutline).toHaveLength(1);
 
     const okSample = [
-      '.ok-tokens { font-size: var(--fs-md); border-radius: var(--radius-field); gap: var(--space-2); }',
+      '.ok-tokens { font-size: var(--fs); border-radius: var(--radius-field); gap: var(--space-2); }',
       '.ok-pill { border-radius: 999px; }',
       '.ok-circle { border-radius: 50%; }',
       '.ok-zero { border-radius: 0px; }',

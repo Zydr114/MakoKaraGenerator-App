@@ -207,7 +207,7 @@ html[data-resizing='row'] * {
   color: var(--on-surface-variant);
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   cursor: pointer;
   outline: none;
 }

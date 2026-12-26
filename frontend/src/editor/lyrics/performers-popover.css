@@ -9,7 +9,7 @@
   background: var(--dialog);
   color: var(--on-surface);
   box-shadow: var(--shadow);
-  font: var(--fs) / 1.4 var(--font);
+  font: var(--fs) / var(--lh-normal) var(--font);
 }
 .performer-dialog { display: grid; gap: var(--space-3); outline: none; }
 .performer-dialog header, .performer-dialog footer, .performer-add {
@@ -88,7 +88,7 @@
   padding: var(--space-1) var(--space-2-5);
   background: var(--panel);
   color: inherit;
-  font: 500 var(--fs) / 1.3 var(--font);
+  font: var(--fw-medium) var(--fs) / var(--lh-tight) var(--font);
   cursor: pointer;
 }
 .performer-choices button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
@@ -102,4 +102,4 @@
 .performer-choices button[aria-pressed=mixed] { border-style: dashed; border-color: var(--primary); }
 .performer-choices i { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--outline-variant); }
 .performer-choices span { max-width: 10em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.performer-choices kbd { color: var(--on-surface-variant); font: 11px var(--font-mono); }
+.performer-choices kbd { color: var(--on-surface-variant); font: var(--fs-xs) var(--font-mono); }

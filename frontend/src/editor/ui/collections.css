@@ -151,7 +151,7 @@
 .tree-row[data-selected] .tree-cell {
   background-color: var(--sel);
   color: var(--on-sel);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .tree-row[data-selected] .tree-cell :is(.ic, .muted, .faint) {
   color: inherit;
@@ -232,10 +232,10 @@
   gap: var(--space-2);
   padding: 0 var(--space-5) var(--space-1-5);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 .grouphead span {
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   color: var(--on-surface-variant);
 }

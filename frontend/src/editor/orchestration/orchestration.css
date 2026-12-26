@@ -29,7 +29,7 @@
 }
 .structure-tree .tree-head .sec-title {
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 .structure-tree .tree-head .sec-layout {
@@ -298,7 +298,7 @@
 .slot-n {
   width: 14px;
   flex: none;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--on-surface-variant);
   font-variant-numeric: tabular-nums;
 }
@@ -380,7 +380,7 @@
 .generate-summary {
   margin: 0;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .generate-candidates {
   max-height: 260px;

@@ -47,8 +47,8 @@
   display: inline-flex;
   align-items: baseline;
   margin: 0 var(--space-1-5) 0 var(--space-2);
-  font-size: var(--fs-xl);
-  font-weight: 600;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
   contain: layout style;
 }
@@ -75,7 +75,7 @@
 .transport-time small {
   margin-left: var(--space-1);
   font-size: var(--fs-sm);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   color: var(--stage-ink3);
 }
 
@@ -98,7 +98,7 @@
   background: transparent;
   color: var(--stage-ink2);
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   cursor: pointer;
 }
 .transport-rate-step[data-hovered] {
@@ -145,7 +145,7 @@
 }
 .no-audio-text {
   color: var(--stage-ink);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .no-audio-bar .hint {
   margin: 0;

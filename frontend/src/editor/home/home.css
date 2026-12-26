@@ -50,7 +50,7 @@
 .home-head h2 {
   margin: 0;
   font-size: var(--fs-title);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   white-space: nowrap;
 }
 .home-head .grow {
@@ -170,7 +170,7 @@
   gap: var(--space-0-5);
 }
 .session-name {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -288,7 +288,7 @@
   white-space: nowrap;
 }
 .home-row-heading strong {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .home-row-heading .tag {
   flex: none;
@@ -368,7 +368,7 @@
   min-width: 0;
   margin: 0;
   font-size: var(--fs-title);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -433,7 +433,7 @@
   margin: 0;
   padding: var(--space-4) var(--space-4) var(--space-1-5);
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .dsec.ok h4 > .ic {
   color: var(--ok);
@@ -445,7 +445,7 @@
   color: var(--error);
 }
 .dsec.none h4 {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--stage-ink2);
 }
 .dsec.none h4 > .ic {
@@ -474,8 +474,8 @@
 }
 .stats b {
   display: block;
-  font-size: var(--fs-title);
-  font-weight: 600;
+  font-size: var(--fs-dialog);
+  font-weight: var(--fw-semibold);
   line-height: 1.3;
   color: var(--stage-ink);
   font-variant-numeric: tabular-nums;
@@ -535,7 +535,7 @@
   gap: var(--space-0-5);
 }
 .recovery-name {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .recovery-meta {
   font-size: var(--fs-sm);

@@ -166,8 +166,8 @@
 }
 
 .market-hero-caption strong {
-  font-size: var(--fs-xl);
-  font-weight: 600;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-semibold);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -205,7 +205,7 @@
   color: var(--on-tertiary);
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -238,7 +238,7 @@
 
 .market-hero-eyebrow {
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   letter-spacing: 0.02em;
   color: var(--accent);
 }
@@ -251,9 +251,9 @@
 
 .market-hero-info h1 {
   margin: 0;
-  font-size: clamp(22px, 2vw, 28px);
-  line-height: 1.25;
-  font-weight: 700;
+  font-size: clamp(var(--fs-dialog), 2vw, 28px);
+  line-height: var(--lh-tight);
+  font-weight: var(--fw-semibold);
   color: var(--stage-ink);
 }
 
@@ -312,7 +312,7 @@
 
 .market-track.on .market-track-index {
   color: inherit;
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
 }
 
 .market-track-use {
@@ -331,7 +331,7 @@
   flex: 1;
   min-width: 0;
   font-size: var(--fs-lg);
-  font-weight: 550;
+  font-weight: var(--fw-medium);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -363,7 +363,7 @@
   color: var(--on-surface);
   font: inherit;
   font-size: var(--fs);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   cursor: pointer;
 }
 
@@ -400,7 +400,7 @@
 .market-group-head h2 {
   margin: 0;
   font-size: var(--fs-title);
-  font-weight: 650;
+  font-weight: var(--fw-semibold);
 }
 
 .market-group-head .btn .ic {
@@ -493,7 +493,7 @@
   background: var(--ok-container);
   color: var(--ok);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   box-shadow: var(--shadow);
 }
 
@@ -530,7 +530,7 @@
   color: var(--on-surface);
   font: inherit;
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -602,7 +602,7 @@
 .market-card-tag.is-use {
   background: var(--secondary-container);
   color: var(--on-secondary-container);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .market-card-tag:hover {
@@ -638,7 +638,7 @@
 .market-results-title h2 {
   margin: 0;
   font-size: var(--fs-title);
-  font-weight: 650;
+  font-weight: var(--fw-semibold);
 }
 
 .market-results-count {
@@ -680,7 +680,7 @@
   color: var(--on-sel);
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   cursor: pointer;
 }
 
@@ -731,7 +731,7 @@
 .market-filter-rail-head h3 {
   margin: 0;
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .market-filters-body {
@@ -756,7 +756,7 @@
 .market-filter-group h4 {
   margin: 0;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--on-surface-variant);
 }
 
@@ -818,7 +818,7 @@
 .market-filter-option.on {
   background: var(--sel);
   color: var(--on-sel);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .market-filter-option.on small {
@@ -865,7 +865,7 @@
   border-color: transparent;
   background: var(--sel);
   color: var(--on-sel);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .market-facet-chip.on small {
@@ -884,7 +884,7 @@
 
 .market-filter-details > summary {
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--on-surface-variant);
   cursor: pointer;
   margin-bottom: var(--space-2);
@@ -900,7 +900,7 @@
 .market-filter-subgroup h5 {
   margin: 0;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--on-surface-variant);
 }
 
@@ -1147,7 +1147,7 @@
   color: var(--on-surface);
   font: inherit;
   font-size: var(--fs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   text-align: left;
   cursor: pointer;
 }
@@ -1175,7 +1175,7 @@
 .market-detail-specs-meta {
   margin-left: auto;
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--on-surface-variant);
   font-variant-numeric: tabular-nums;
 }
@@ -1199,7 +1199,7 @@
 .market-detail-similar h3 {
   margin: 0;
   font-size: var(--fs-lg);
-  font-weight: 650;
+  font-weight: var(--fw-semibold);
 }
 
 .market-detail-similar .market-grid {

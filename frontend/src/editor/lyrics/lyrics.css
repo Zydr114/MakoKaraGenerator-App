@@ -26,7 +26,7 @@
   border-radius: var(--radius-field);
   background: none;
   color: inherit;
-  font: 600 var(--fs-lg) / 1 var(--font);
+  font: var(--fw-semibold) var(--fs-lg) / 1 var(--font);
   cursor: pointer;
   outline: none;
 }
@@ -133,7 +133,7 @@
 }
 .ll-performer:hover, .ll-performer:focus-visible { background: var(--surface-high); border-color: var(--outline-variant); }
 .ll-performer:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
-.ll-performer > span:not(.performer-dots) { font-size: var(--fs-xl); line-height: 1; }
+.ll-performer > span:not(.performer-dots) { font-size: var(--fs-title); line-height: 1; }
 .bulk-bar { flex-wrap: wrap; }
 .editing-list .bulk-bar { background: var(--surface-low); color: var(--on-surface-variant); }
 .editing-list .bulk-bar .btn { padding-inline: var(--space-1-5); }
@@ -174,7 +174,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 14px / 1.5 var(--font-ja);
+  font: var(--fs-lg) / var(--lh-relaxed) var(--font-ja);
 }
 .ll-sub {
   display: flex;
@@ -289,7 +289,7 @@
 .shift-title {
   margin: 0;
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .shift-actions {
   display: flex;
@@ -311,7 +311,7 @@
   padding: var(--space-1) 0;
 }
 .branch-name {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .branch-row .faint {
   font-size: var(--fs-sm);
@@ -367,7 +367,7 @@
   background: var(--dialog-field);
   box-shadow: inset 0 -1px 0 var(--outline-variant);
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--on-surface-variant);
 }
 .link-row + .link-row {
@@ -378,7 +378,7 @@
 }
 .link-row.changed .link-n {
   color: var(--primary);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .link-row.focused {
   box-shadow: inset 3px 0 0 var(--primary);
@@ -453,7 +453,7 @@
 }
 .resplit-preview > .lbl {
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--on-surface-variant);
 }
 .resplit-chips {
@@ -484,7 +484,7 @@
   padding: var(--space-1) var(--space-2-5);
   border-radius: 999px;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   line-height: 1.2;
   white-space: nowrap;
 }
@@ -531,7 +531,7 @@
 }
 .report-metric-value {
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   line-height: 1.35;
   color: var(--on-surface);
   overflow: hidden;
@@ -580,7 +580,7 @@
   background: var(--ok-container);
   color: var(--ok);
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .report-clean .ic {
   width: 18px;
@@ -621,7 +621,7 @@
   align-items: center;
   gap: var(--space-1-5);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--on-surface);
 }
 .report-pane-title .ic {
@@ -637,7 +637,7 @@
   background: color-mix(in srgb, var(--outline-variant) 45%, transparent);
   color: var(--on-surface-variant);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
 }
 .report-wrap-btn {
@@ -649,7 +649,7 @@
   padding: var(--space-1) var(--space-2-5);
   font-family: inherit;
   font-size: var(--fs-xs);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   line-height: 1.3;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
@@ -740,7 +740,7 @@
   align-items: center;
   gap: var(--space-1-5);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .issue-line {
   display: inline-flex;
@@ -750,11 +750,11 @@
   background: color-mix(in srgb, var(--outline-variant) 42%, transparent);
   color: var(--on-surface);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
 }
 .issue-kind {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--on-surface-variant);
 }
 .issue-message {
@@ -839,7 +839,7 @@
   background: var(--warn-container);
 }
 .source-line.mark-info .source-number {
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 .source-line.focused {

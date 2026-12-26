@@ -12,7 +12,8 @@
 .pane-head h3 {
   margin: 0;
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
 }
 .pane-head .faint {
   margin-left: var(--space-2);
@@ -69,7 +70,7 @@
 .sect > header h4 {
   margin: 0;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 
@@ -156,7 +157,8 @@
   align-items: center;
   gap: var(--space-2);
   font-size: var(--fs-title);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
 }
 .ihead-name {
   min-width: 0;
@@ -181,7 +183,7 @@
   align-items: center;
   gap: var(--space-1-5);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 .grp-title {
@@ -190,7 +192,7 @@
 }
 .grp-hint {
   margin-left: var(--space-2);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   color: var(--on-surface-variant);
 }
 .grp .read-error {
@@ -200,7 +202,7 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 .grp > h4 .btn.text {
   margin-right: calc(var(--space-2) * -1);
@@ -217,7 +219,7 @@
   justify-content: space-between;
   min-height: 28px;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--on-surface-variant);
 }
 .sub .btn.text {
@@ -226,7 +228,7 @@
 .note {
   margin: 0;
   font-size: var(--fs-sm);
-  line-height: 1.45;
+  line-height: var(--lh-normal);
   color: var(--on-surface-variant);
 }
 .note.err {

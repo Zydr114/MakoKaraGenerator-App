@@ -42,7 +42,7 @@
 .at.sel {
   background-color: var(--sel);
   color: var(--on-sel);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .at .car {
   flex: none;
@@ -106,7 +106,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: var(--fs-xs);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   color: var(--on-surface-variant);
 }
 .at .sub.warn {
@@ -124,7 +124,7 @@
   align-items: center;
   gap: var(--space-1-5);
   font-size: var(--fs-xs);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--on-surface-variant);
 }
 .asg i {
@@ -175,7 +175,7 @@
 .tok.sel {
   background: var(--sel);
   color: var(--on-sel);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .target-empty {
   padding: var(--space-1) var(--space-4) var(--space-2);
@@ -194,7 +194,7 @@
   padding: 0 var(--space-3) var(--space-2);
 }
 .at.object-section {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 /* ———— 中栏：成片 ———— */
@@ -215,7 +215,7 @@
 }
 .appearance-canvas .preview-title .pane-title-text {
   font-size: var(--fs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--stage-ink);
 }
 
@@ -266,7 +266,7 @@
 }
 .ainfo b {
   font-size: var(--fs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -517,7 +517,7 @@ button.source-row:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .template-card .tag {
   flex: none;
@@ -552,7 +552,7 @@ button.source-row:focus-visible {
   opacity: 0.4;
 }
 .template-card.blocked b {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--on-surface-variant);
 }
 /* 右边的试看 */
@@ -573,7 +573,7 @@ button.source-row:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .picker-trial .tag {
   flex: none;
@@ -702,14 +702,14 @@ button.source-row:focus-visible {
   gap: var(--space-2);
   padding: var(--space-2) var(--space-4);
   color: var(--on-surface);
-  font-size: var(--fs-md);
-  font-weight: 600;
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
 }
 .basic-category-heading small {
   margin-inline-start: auto;
   color: var(--on-surface-variant);
   font-size: var(--fs-xs);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 .basic-category-toggle {
   width: 100%;
@@ -759,8 +759,8 @@ button.source-row:focus-visible {
 }
 .basic-group-title {
   flex: none;
-  font-size: var(--fs-md);
-  font-weight: 600;
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
   color: var(--on-surface);
 }
 .basic-group.open .basic-group-title {
@@ -772,6 +772,7 @@ button.source-row:focus-visible {
   text-align: right;
   font-size: var(--fs-sm);
   line-height: 1.35;
+  font-variant-numeric: tabular-nums;
   color: var(--on-surface-variant);
   overflow-wrap: anywhere;
 }
@@ -784,7 +785,7 @@ button.source-row:focus-visible {
   place-items: center;
   border-radius: var(--radius-row);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
   background: var(--secondary-container);
   color: var(--on-secondary-container);
@@ -821,7 +822,7 @@ button.source-row:focus-visible {
 }
 .basic-property.overridden .basic-label {
   color: var(--on-surface);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .basic-control {
   display: flex;
@@ -991,7 +992,7 @@ button.source-row:focus-visible {
 }
 .fx-app-name {
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 .fx-cards {
@@ -1027,8 +1028,8 @@ button.source-row:focus-visible {
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: var(--fs-md);
-  font-weight: 500;
+  font-size: var(--fs);
+  font-weight: var(--fw-medium);
   text-align: left;
   cursor: pointer;
 }
@@ -1095,8 +1096,8 @@ button.source-row:focus-visible {
   gap: var(--space-0-5);
 }
 .fx-inherited-info b {
-  font-size: var(--fs-md);
-  font-weight: 600;
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
 }
 .fx-inherited-info .small {
   font-size: var(--fs-sm);
@@ -1124,7 +1125,7 @@ button.source-row:focus-visible {
   background: var(--secondary-container);
   color: var(--on-secondary-container);
 }
-.basic-style .expression-toggle::after { content: '表达式'; font: 500 12px var(--font); }
+.basic-style .expression-toggle::after { content: '表达式'; font: var(--fw-medium) var(--fs-sm) var(--font); }
 .basic-style .basic-property:has(+ [data-property="sung.fill"]) {
   padding-bottom: var(--space-3);
   border-bottom: 1px solid var(--line);

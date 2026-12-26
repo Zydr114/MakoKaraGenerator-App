@@ -39,6 +39,66 @@ const sampleImg = `document.querySelector('.template-sample [data-status=ready] 
 const clickAt = (selector, opts = {}) => ui.click(page, selector, null, opts);
 const section = (label) => ui.click(page, 'button', label, { scope: '.library-sections' });
 
+async function shot(suffix) {
+  if (values.screenshot) await writeFile(values.screenshot.replace(/\.png$/i, '') + '-' + suffix + '.png', await page.screenshot());
+}
+
+/** 在自动滚动前核对实际可见性，免得脚本点得动、用户看不见。 */
+async function visible(selector, count, label) {
+  const result = await page.eval(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(el => {
+    const r = el.getBoundingClientRect();
+    const ok = r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight
+      && el.scrollWidth <= el.clientWidth + 1 && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    return { text: el.innerText, ok };
+  })`);
+  if (result.length !== count || result.some(({ ok }) => !ok)) throw new Error(`${label}被遮挡或截断：${JSON.stringify(result)}`);
+}
+
+/** 读取界面当前显示的帧，核对修订、时刻和已解码的 Blob。 */
+async function sampleFrame(label, revision = undefined) {
+  const img = await page.waitFor(`(async () => {
+    const img = ${sampleImg};
+    if (!img?.complete || !img.naturalWidth || !img.naturalHeight || !img.currentSrc.startsWith('blob:') || img.hasAttribute('data-stale')
+        || img.dataset.revision !== ${JSON.stringify(revision)} || img.dataset.time !== '1500000') return null;
+    const src = img.currentSrc;
+    await img.decode();
+    const bytes = await (await fetch(src)).arrayBuffer();
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    if (!img.isConnected || img.currentSrc !== src || ${sampleImg} !== img) return null;
+    return { sha: img.dataset.sha, actual: [...hash].map(x => x.toString(16).padStart(2, '0')).join('') };
+  })()`, label + '的 1.50 秒试样', 120_000);
+  if (img.sha !== img.actual) throw new Error(label + '试样的实际内容与帧标识不符');
+  await visible('.template-sample [data-status=ready] img', 1, label + '试样');
+  return img.sha;
+}
+
+const inUse = `document.querySelector('.draft-detail')?.dataset.authorSourceRevision`;
+const shown = `document.querySelector('.draft-source')?.dataset.revision`;
+const shortRevision = revision => revision.replace(/^sha256:/, '').slice(0, 12);
+
+async function verifyAdoption(before, target) {
+  await ui.wait(page, 'button', '采用源码与配置', { scope: '@dialog' });
+  await page.waitFor(`document.querySelector('.draft-adoption-dialog:not([data-entering]) .draft-config')?.dataset.sourceRevision === ${JSON.stringify(target)}`, '采用候选与编译修订一致');
+  const summary = await page.eval(`document.querySelector('.draft-adoption-dialog .ddesc').innerText`);
+  if (![shortRevision(before), shortRevision(target), '编译通过', '组件库'].every(text => summary.includes(text))) throw new Error('采用对话框缺少在用、目标修订或保存范围');
+  const fixed = '.draft-adoption-dialog :is(.dhead h2, .ddesc, .dfoot button)';
+  await visible(fixed, 5, '采用对话框标题、修订、操作');
+  await shot('adoption');
+  // 两组曲线会溢出一屏。保留原 1440 宽度，再覆盖全高清与 150% 缩放。
+  for (const [width, height, deviceScaleFactor] of [[1440, 1000, 1], [1280, 720, 1.5], [1920, 1080, 1]]) {
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
+    await page.waitFor(`innerWidth === ${width} && innerHeight === ${height}`, '窗口尺寸');
+    const body = `document.querySelector('.draft-adoption-dialog .dbody')`;
+    const pos = await page.eval(`(() => { const r = ${body}.getBoundingClientRect(); return { x: r.left + 12, y: r.top + r.height / 2 }; })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...pos, deltaX: 0, deltaY: 2000 });
+    await page.waitFor(`${body}.scrollTop + ${body}.clientHeight >= ${body}.scrollHeight - 1`, '配置滚到末尾', 5000);
+    await visible(fixed, 5, width + ' 宽度下的采用操作');
+    await visible('.draft-adoption-dialog [data-param=peakScale] .prm-lbl', 1, '最大放大比例');
+    await shot('adoption-' + width);
+  }
+  passed('长配置滚到末尾后，修订、参数标签和三个操作按钮保持可见');
+}
+
 async function importComponent(path) {
   const before = await page.eval(componentIds);
   await ui.setFile(page, '导入效果包…', path);
@@ -93,7 +153,7 @@ try {
   browser.cdp.on((message) => {
     if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description ?? 'exception');
   });
-  page = await browser.openPage(`${new URL(values.url).origin}/`, { width: 1440, height: 1000 });
+  page = await browser.openPage(`${new URL(values.url).origin}/`, { width: 1920, height: 1080 });
   await page.send('DOM.enable');
   await page.waitFor(shell.connected, '连接 Server');
   await chooseGpuDevice();
@@ -111,34 +171,56 @@ try {
   await ui.click(page, 'select', '类型', { scope: '.draft-config [data-param=shape]' });
   await clickAt('[role=option][data-key="cubicBezier"]');
   await page.waitFor(`document.querySelector('.draft-config [data-param=shape] .curve-field')?.dataset.curveKind === 'cubicBezier' && !document.querySelector('.draft-config[data-pending]')`, '曲线和配置提交');
-  await page.waitFor(`!!${sampleImg}`, '草稿试样', 120_000);
+  const before = await page.eval(inUse);
+  await sampleFrame('原修订', before);
+  await shot('draft');
   passed('导入曲线包→编辑草稿，比例 3、最大种子、贝塞尔曲线与试样');
 
   await ui.click(page, 'tab', '源码');
-  await source(original.replace('source.Parameters.GetNumber', 'sourc.Parameters.GetNumber'));
+  const incorrect = original.replace('source.Parameters.GetNumber', 'sourc.Parameters.GetNumber');
+  await source(incorrect);
   await page.waitFor(`document.querySelector('.source-compile')?.dataset.outcome === 'failed'`, '错误编译', 120_000);
   await ui.wait(page, 'button', 'CS0103', { partial: true, scope: '.source-compile' });
+  const lines = incorrect.split('\n');
+  const line = lines.findIndex(text => text.includes('sourc.Parameters.GetNumber'));
+  const location = await ui.read(page, 'button', 'CS0103', "return el.querySelector('.compile-location')?.textContent;", { partial: true, scope: '.source-compile' });
+  if (!location?.endsWith(`WordEmphasis.cs:${line + 1}:${lines[line].indexOf('sourc.') + 1}`)) throw new Error('诊断位置不正确：' + location);
   await ui.click(page, 'button', 'CS0103', { partial: true, scope: '.source-compile' });
-  await page.waitFor(`!!document.querySelector('.cm-lintRange-error') && document.activeElement?.classList.contains('cm-content')`, '跳到诊断并显示标记');
+  await page.waitFor(`document.activeElement?.classList.contains('cm-content')
+    && document.getSelection()?.focusNode?.parentElement?.closest('.cm-line')?.textContent.includes('sourc.Parameters.GetNumber')
+    && !!document.querySelector('.cm-lintRange-error')`, '光标跳到诊断行并显示错误标记');
+  await shot('diagnostic');
   await source(`${original}\n// ${name}\n`);
   await page.waitFor(`document.querySelector('.source-compile')?.dataset.outcome === 'passed' && !document.querySelector('.source-compile[data-stale]')`, '修正后编译', 120_000);
+  const target = await page.eval(shown);
+  if (!before || !target || target === before || (await page.eval(inUse)) !== before) throw new Error('保存并编译后应保留原在用修订');
   await ui.click(page, 'button', '采用修订', { partial: true, scope: '.source-compile' });
   await ui.waitDialog(page, '采用修订并配置', { partial: true });
+  await verifyAdoption(before, target);
   await ui.clickInDialog(page, '采用源码与配置');
   await ui.waitDialogClosed(page, '采用修订并配置', { partial: true });
+  await page.waitFor(`${inUse} === ${JSON.stringify(target)}`, '只采用刚编译的修订');
+  await sampleFrame('采用的修订', target);
   passed('保存错误源码→CS0103 行列和编辑器诊断→修正后编译通过并采用修订');
 
   await ui.click(page, 'tab', '验证');
   await ui.click(page, 'button', '开始验证');
-  await page.waitFor(`document.querySelector('.validation-result')?.dataset.outcome === 'passed'`, '作者验证', 180_000);
-  const report = await page.eval(`document.querySelector('.validation-result').innerText.replace(/\\s+/g, ' ')`);
-  if (!report.includes('360')) throw new Error(`验证帧数不符：${report}`);
+  await page.waitFor(`!!document.querySelector('.draft-validation:not([data-stale]) .validation-result[data-outcome]')`, '作者验证', 180_000);
+  const report = await page.eval(`document.querySelector('.validation-report').innerText.replace(/\\s+/g, ' ')`);
+  if (!report.includes('修订 ' + shortRevision(target)) || !report.includes('通过 · 普通 150 帧、透明 150 帧 · 设备 GPU')
+      || !await page.eval(`!!document.querySelector('.validation-result[data-outcome=passed]')`)) throw new Error('验证修订、设备或两路帧数不符：' + report);
+  await visible('.validation-result .vsum > span, .validation-outcome', 5, '验证报告');
+  await shot('validation');
   passed(`作者验证：${report}`);
-  if (values.screenshot) await writeFile(values.screenshot.replace(/\.png$/, '-validation.png'), await page.screenshot());
   await ui.click(page, 'button', '保存到组件库', { scope: '.draft-detail' });
   await page.waitFor(`document.querySelector('.draft-detail')?.dataset.saveState === 'saved'`, '组件已保存', 60_000);
   await ui.click(page, 'button', '关闭草稿', { scope: '.draft-detail' });
   await page.waitFor(`!document.querySelector('.draft-detail')`, '关闭草稿');
+  await page.waitFor(`document.querySelector('.component-detail')?.dataset.configurationId === ${JSON.stringify(configurationId)}
+    && document.querySelector('.component-detail .template-name')?.textContent === ${JSON.stringify(name)}
+    && document.querySelector('.component-detail .facts')?.textContent.includes(${JSON.stringify(shortRevision(target))})`, '回到已保存的来源组件和采用的修订');
+  await sampleFrame('回库的组件');
+  await shot('library');
   materialId = await importComponent(inkPath);
 
   await section('模板');
@@ -160,7 +242,8 @@ try {
   await page.waitFor(`document.querySelector('.template-json')?.textContent.includes(${JSON.stringify(configurationId)})`, '模板含组件配方');
   const definition = await page.eval(`JSON.parse(document.querySelector('.template-json').textContent)`);
   const recipe = definition.effectRecipes.find((r) => r.configurationId === configurationId);
-  if (recipe?.fixedSeed !== MAX_SEED || JSON.parse(recipe.parametersJson).shape?.kind !== 'cubicBezier') throw new Error('模板没有保留组件参数和种子');
+  const params = recipe && JSON.parse(recipe.parametersJson);
+  if (recipe?.revision !== target || recipe.fixedSeed !== MAX_SEED || params?.peakScale !== 3 || params.shape?.kind !== 'cubicBezier') throw new Error('模板没有保留采用的修订、组件参数或种子');
   if (definition.style.unsung.fill.packageId !== 'makokara.v2.custom-ink') throw new Error('未唱填充没有采用 CustomInk 材质');
   await ui.click(page, 'button', '保存', { scope: '.template-actions' });
   await page.waitFor(`${detailTags}[0] === '我的模板' && !${detailTags}.includes('未保存')`, '保存模板', 30_000);
@@ -170,8 +253,7 @@ try {
   await page.waitFor(`document.querySelector('.template-json')?.textContent.includes(${JSON.stringify(configurationId)})`, '保存后重读');
   const reread = await page.eval(`JSON.parse(document.querySelector('.template-json').textContent)`);
   if (!isDeepStrictEqual([reread.effectRecipes, reread.style.unsung.fill], [definition.effectRecipes, definition.style.unsung.fill])) throw new Error('保存重读改变了效果或材质');
-  await page.waitFor(`!!${sampleImg}`, '模板试样', 120_000);
-  const sha = await page.eval(`${sampleImg}.dataset.sha`);
+  const sha = await sampleFrame('模板');
   passed('模板分别从效果和材质组件选择，保存重读保留曲线、最大种子与 CustomInk 未唱填充');
   if (values.screenshot) await writeFile(values.screenshot, await page.screenshot());
 
@@ -188,7 +270,7 @@ try {
   await selectTemplate(templateId, name);
   await ui.click(page, 'tab', '效果');
   await page.waitFor(`document.querySelector('.effects-tab')?.textContent.includes('来自效果组件（已删除）')`, '已删除来源提示');
-  await page.waitFor(`${sampleImg}?.dataset.sha === ${JSON.stringify(sha)}`, '删除组件后模板帧与删除前相同', 120_000);
+  if ((await sampleFrame('删除来源后的模板')) !== sha) throw new Error('删除组件后模板帧与删除前不同');
   passed('删除来源组件后模板照常出相同试样，并标出组件已删除');
   await ui.menu(page, '模板操作', '删除…');
   await ui.clickInDialog(page, '删除');

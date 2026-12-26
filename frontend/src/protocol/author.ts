@@ -171,7 +171,7 @@ export interface AuthorDraftDeleteResponse {
   protocolVersion: '1';
 }
 
-/** 作者验证：在草稿的一个工坊样本上按固定规格（640×360、30 fps、12 秒）跑不透明和透明两个输出。 */
+/** 作者验证：在草稿的一个工坊样本上按固定规格（1920×1080、30 fps、5 秒）跑不透明和透明两个输出。 */
 export interface AuthorValidationInput {
   sampleId: TemplateWorkshopSampleId;
   targetKey: string;

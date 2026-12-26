@@ -68,7 +68,7 @@ internal sealed class ProjectRuntimeInput : IDisposable
         }
     }
 
-    internal PreviewBasis? CapturePreviewBasis() => _grant == null && Snapshot.Background == BackgroundSource.Color &&
+    internal PreviewBasis? CapturePreviewBasis() => _grant == null && Snapshot.AudioSpectrum is null && Snapshot.Background == BackgroundSource.Color &&
         !ProjectRuntimeInputCodec.RequiresPackagePreparation(Snapshot) && Snapshot.MediaFeatureInput is null or MediaFeatureInput.AvailableSolid
         ? new(Snapshot, SourceProfile, Source, Compiler) : null;
 
@@ -102,7 +102,7 @@ internal sealed class ProjectRuntimeInput : IDisposable
             }
             packages.Add(key, package);
         }
-        var input = ProjectRuntimeInputCodec.Decode(bytes, packages.Count == 0 ? null : packages);
+        var input = ProjectRuntimeInputCodec.Decode(bytes, out var spectrumGrant, packages.Count == 0 ? null : packages);
         if (input.Grant is { } grant)
         {
             EnsureNoLinks(grant.FilePath);
@@ -120,10 +120,36 @@ internal sealed class ProjectRuntimeInput : IDisposable
             }
         }
         token.ThrowIfCancellationRequested();
-        MediaBindingOwner? media = input.Snapshot.MediaFeatureInput is { } mediaInput
-            ? await MediaBindingOwner.OpenAsync(input.Snapshot, mediaInput, ProjectRuntimeInputCodec.ReadMediaGrant(bytes)?.ArtifactPath, token).ConfigureAwait(false)
-            : null;
-        return new(input.Snapshot, input.SourceProfile, input.Grant, bytes, prepared.Compiler, media, sharedVideos);
+        AudioSpectrumTrack? track = null;
+        MediaBindingOwner? media = null;
+        try
+        {
+            if (spectrumGrant is not null) track = OpenSpectrum(spectrumGrant, token);
+            var snapshot = track is null ? input.Snapshot : input.Snapshot with { AudioSpectrum = track };
+            if (snapshot.MediaFeatureInput is { } mediaInput)
+                media = await MediaBindingOwner.OpenAsync(snapshot, mediaInput, ProjectRuntimeInputCodec.ReadMediaGrant(bytes)?.ArtifactPath, token).ConfigureAwait(false);
+            return new(snapshot, input.SourceProfile, input.Grant, bytes, prepared.Compiler, media, sharedVideos);
+        }
+        catch
+        {
+            try { track?.Dispose(); }
+            finally { media?.Dispose(); }
+            throw;
+        }
+    }
+
+    private static AudioSpectrumTrack OpenSpectrum(ProjectRuntimeSpectrumGrant grant, CancellationToken token)
+    {
+        try
+        {
+            EnsureNoLinks(grant.ArtifactPath);
+            var stream = new FileStream(grant.ArtifactPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                64 * 1024, FileOptions.RandomAccess);
+            return AudioSpectrumTrack.Open(stream, grant.SourceHash, grant.Digest, token);
+        }
+        catch (InvalidDataException) { throw Changed(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { throw new WorkerProtocolException("固定频谱制品不可用。", "ProjectRuntimeSourceUnavailable"); }
     }
 
     internal string BackgroundGrantKey => _grant is null
@@ -164,8 +190,12 @@ internal sealed class ProjectRuntimeInput : IDisposable
 
     public void Dispose()
     {
-        try { _media?.Dispose(); }
-        finally { if (_ownsVideos) _videos.Dispose(); }
+        try { Snapshot.AudioSpectrum?.Dispose(); }
+        finally
+        {
+            try { _media?.Dispose(); }
+            finally { if (_ownsVideos) _videos.Dispose(); }
+        }
     }
 
     /// <summary>透明半程的快照、工厂及其媒体绑定所有权。</summary>

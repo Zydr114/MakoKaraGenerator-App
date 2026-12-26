@@ -108,7 +108,7 @@ internal static class StaticExportTask
         };
         BackendFallbackDiagnosticCollector fallback = new();
         ExportRuntimeDiagnosticCollector runtimeDiagnostics = new();
-        var strict = new StrictFactory(factory, metadata, snapshot.MediaFeatureInput, fallback, runtimeDiagnostics);
+        var strict = new StrictFactory(factory, metadata, snapshot, fallback, runtimeDiagnostics);
         var probe = new StrictProbe(new FfmpegMediaProbe(metadata.FfprobePath), metadata, plan, snapshot.Composition, decodedAudio);
         var encoder = new StrictEncoder(new FfmpegMediaEncoder(metadata.FfmpegPath), metadata, plan, effectiveMaxMediaBytes);
         var channelOptions = new BoundedChannelOptions(1)
@@ -627,7 +627,7 @@ internal static class StaticExportTask
     }
 
     private sealed class StrictFactory(IRenderFrameSessionFactory inner, WorkerExportMetadata metadata,
-        MakoKaraGenerator.Core.Media.MediaFeatureInput? media, BackendFallbackDiagnosticCollector fallback,
+        ProjectSnapshot runtime, BackendFallbackDiagnosticCollector fallback,
         ExportRuntimeDiagnosticCollector runtimeDiagnostics) : IParallelRenderFrameSessionFactory
     {
         public ValueTask<IRenderFrameSession> CreateAsync(ProjectSnapshot snapshot, CancellationToken cancellationToken = default)
@@ -638,7 +638,14 @@ internal static class StaticExportTask
             // 原导出器从 Project 重建快照，固定媒体输入只存在于运行输入快照；按同一固定输入补回，
             // 不同输入仍由会话准入按宿主绑定拒绝。逐帧请求携带原导出器快照，同样换成补回后的实例。
             ProjectSnapshot exporter = snapshot;
-            if (media is not null && snapshot.MediaFeatureInput is null) snapshot = snapshot with { MediaFeatureInput = media };
+            if (runtime.MediaFeatureInput is not null && snapshot.MediaFeatureInput is null)
+                snapshot = snapshot with { MediaFeatureInput = runtime.MediaFeatureInput };
+            // 是否封装音轨不影响画面所用的原始主音轨。普通与透明导出共享已验证的只读频谱。
+            if (runtime.AudioSpectrum is { } track)
+            {
+                if (snapshot.AudioMedia?.Hash != track.SourceHash) throw Fail("WorkerExportAudioMismatch");
+                snapshot = snapshot with { AudioSpectrum = track };
+            }
             try
             {
                 var session = maxConcurrency > 1 && inner is IParallelRenderFrameSessionFactory parallel

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { estimateOffset, heardTime, period, recordSample } from '../audio/tap-clock';
 import type { TimingPreferences } from '../phonetics/timing-preferences';
 import { Button, IconButton } from '../ui/Button';
+import { isImeKey } from '../ui/is-editing';
 import { cls } from '../ui/cls';
 import { Dialog } from '../ui/Dialog';
 import { NumberField, TextField } from '../ui/fields';
@@ -82,7 +83,7 @@ export function TimingCalibration({ prefs, close, save }: {
       const samples = new Map<number, number>();
       let zero = 0;
       const key = (e: KeyboardEvent) => {
-        if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat) return;
+        if (e.defaultPrevented || isImeKey(e) || e.repeat) return;
         if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],[role="textbox"]')) return;
         if (resolveTimingKeyAction(e, 'timing', prefs.keymapOverrides)?.kind !== 'strikeBeat') return;
         e.preventDefault();
@@ -407,7 +408,7 @@ export function TimingCalibration({ prefs, close, save }: {
                             <div
                               className="tc-profile-edit"
                               onKeyDown={(e) => {
-                                if (e.key === 'Escape') {
+                                if (e.key === 'Escape' && !isImeKey(e.nativeEvent)) {
                                   e.preventDefault();
                                   e.stopPropagation();
                                   cancelRename();

@@ -29,6 +29,7 @@ import { acceptsFile } from '../model/media';
 import { formatColor, parseColor, type Rgba } from '../model/settings';
 import { Button, IconButton, type ButtonVariant } from './Button';
 import { cls, defined } from './cls';
+import { isImeKey } from './is-editing';
 import { Icon, type IconName } from './Icon';
 import './controls.css';
 
@@ -70,7 +71,8 @@ export interface TextFieldProps extends FieldLayout {
 export function TextField(props: TextFieldProps) {
   const placement = props.labelPlacement ?? 'top';
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Enter' && props.onEnter && !event.nativeEvent.isComposing) {
+    if (isImeKey(event.nativeEvent)) return;
+    if (event.key === 'Enter' && props.onEnter) {
       event.preventDefault();
       props.onEnter();
     } else if (event.key === 'Escape' && props.onEscape) {

@@ -4,6 +4,7 @@ import { computeMonotonicStrikeUs, resolveTimingKeyAction, timingKeyLabels } fro
 import type { EditorLine } from '../model/lyrics';
 import { loadTimingPreferences } from '../phonetics/timing-preferences';
 import { Button } from '../ui/Button';
+import { isImeKey } from '../ui/is-editing';
 import { Icon } from '../ui/Icon';
 import './line-practice.css';
 
@@ -82,7 +83,7 @@ export function LinePractice({ open, onOpenChange }: { open: boolean; onOpenChan
 
   // 键位仅作用于练习区内有焦点的控件，外部搜索、弹窗及输入法均不受影响。
   function handleKey(event: KeyboardEvent<HTMLElement>) {
-    if (!open || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229 || event.repeat) return;
+    if (!open || event.defaultPrevented || isImeKey(event.nativeEvent) || event.repeat) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       reset(false);

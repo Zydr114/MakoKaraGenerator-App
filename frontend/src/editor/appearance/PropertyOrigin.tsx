@@ -7,6 +7,7 @@ import { formatColor, parseColor } from '../model/settings';
 import { parseSourcePath, sourceTarget, sourceText } from '../model/style-sources';
 import { materialCss, materialText } from '../model/style-text';
 import { Button } from '../ui/Button';
+import { isImeKey } from '../ui/is-editing';
 import { ColorPickerPopover, TextField } from '../ui/fields';
 import type { AppearanceStore, SelectionStyleState } from './appearance-store';
 import { propertyValue } from './appearance-style';
@@ -97,7 +98,7 @@ function ColorTrial({ store, styles, path, color, close }: {
   }, []);
   return <section className="color-trial" aria-label={`试调${label}`} ref={ref} tabIndex={-1}
     onKeyDown={e => {
-      if (e.key === 'Escape' && !e.nativeEvent.isComposing && !e.defaultPrevented && e.currentTarget.contains(e.target as Node)) {
+      if (e.key === 'Escape' && !isImeKey(e.nativeEvent) && !e.defaultPrevented && e.currentTarget.contains(e.target as Node)) {
         e.stopPropagation();
         returnToField(e.currentTarget);
         close();

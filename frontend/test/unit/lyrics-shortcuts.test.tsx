@@ -2,6 +2,9 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { FullTextQuickEdit } from '../../src/editor/lyrics/FullTextQuickEdit';
+import { singingDefaults } from '../../src/editor/phonetics/mora-splitter';
+import { TextField } from '../../src/editor/ui/fields';
 import { TapFeedback } from '../../src/editor/audio/tap-feedback';
 import { LyricsToolbar } from '../../src/editor/lyrics/LyricsToolbar';
 import { TimingCalibration } from '../../src/editor/lyrics/TimingCalibration';
@@ -203,4 +206,51 @@ it('按实际调速键保留占用，保存后沿用现有本机偏好和额外�
   expect(timingKeyLabels('undoBeat', loaded.keymapOverrides)).toEqual(['V', 'G']);
   expect(resolveTimingKeyAction(new KeyboardEvent('keydown', { key: 'q' }), 'timing', loaded.keymapOverrides)?.kind)
     .toBe('closeBeat');
+});
+
+
+function candidateKey(key: string, init: KeyboardEventInit, legacy = false) {
+  const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+  if (legacy) Object.defineProperty(e, 'keyCode', { value: 229 });
+  return e;
+}
+
+it('输入法选字确认与取消不应应用或重置时间框，普通回车和 Esc 仍可用', async () => {
+  const onEnter = vi.fn();
+  const onEscape = vi.fn();
+  await act(async () => {
+    root.render(<TextField label="行起点" value="0:02.350" onChange={vi.fn()} onEnter={onEnter} onEscape={onEscape} />);
+  });
+  const input = container.querySelector('input')!;
+  for (const key of ['Enter', 'Escape']) {
+    expect(input.dispatchEvent(candidateKey(key, { isComposing: true }))).toBe(true);
+    expect(input.dispatchEvent(candidateKey(key, {}, true))).toBe(true);
+  }
+  expect(onEnter).not.toHaveBeenCalled();
+  expect(onEscape).not.toHaveBeenCalled();
+  expect(input.dispatchEvent(candidateKey('Enter', {}))).toBe(false);
+  expect(input.dispatchEvent(candidateKey('Escape', {}))).toBe(false);
+  expect(onEnter).toHaveBeenCalledOnce();
+  expect(onEscape).toHaveBeenCalledOnce();
+});
+
+it('全文快编只在输入法结束后响应 Ctrl+Enter，候选确认不写入工程', async () => {
+  const command = vi.fn(async () => undefined);
+  const session = { supportsCommand: () => true, command } as unknown as EditorSession;
+  await act(async () => {
+    root.render(<FullTextQuickEdit session={session} branchId="main" lines={[]} singing={singingDefaults}
+      onDone={vi.fn()} onCancel={vi.fn()} />);
+  });
+  const input = container.querySelector('textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '光');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => {
+    input.dispatchEvent(candidateKey('Enter', { ctrlKey: true, isComposing: true }));
+    input.dispatchEvent(candidateKey('Enter', { metaKey: true }, true));
+  });
+  expect(command).not.toHaveBeenCalled();
+  await act(async () => { input.dispatchEvent(candidateKey('Enter', { ctrlKey: true })); });
+  expect(command).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'lyrics.applyTextDiff' }));
 });

@@ -5,6 +5,7 @@ import { containsKanji } from '../model/token-semantics';
 import { formatRubySegments, type SingingRules } from '../phonetics/mora-splitter';
 import { previewRomajiInput } from '../phonetics/romaji-preview';
 import { Button, IconButton } from '../ui/Button';
+import { isImeKey } from '../ui/is-editing';
 
 export interface RubyPopoverAnchor {
   lineId: string;
@@ -127,7 +128,7 @@ export function RubyInlinePopover(props: {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (isImeKey(event.nativeEvent)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();

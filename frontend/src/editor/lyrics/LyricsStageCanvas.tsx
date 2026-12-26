@@ -25,6 +25,7 @@ import type { EditorSession, EditorState } from '../session/editor-session';
 import { applyWithUndo } from '../session/undo-action';
 import { clearTiming } from './clear-timing';
 import { Button, IconButton } from '../ui/Button';
+import { isImeKey } from '../ui/is-editing';
 import { cls } from '../ui/cls';
 import { confirmAction } from '../ui/dialogs';
 import { toast } from '../ui/feedback';
@@ -1647,7 +1648,7 @@ function InlineLineEditor(props: {
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.nativeEvent.isComposing) return;
+    if (isImeKey(e.nativeEvent)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       void commit();

@@ -489,6 +489,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     /// <param name="excludedTokens">已经按独立固定单元绘制的源覆盖。</param>
     /// <param name="capture">显式捕获通道；null 保持常规颜色绘制。</param>
     /// <param name="lineSpan">自动行内前奏与歌词共用的渐变横向范围。</param>
+    /// <param name="lineOpacity">在元素覆盖之后应用的行装载因子。</param>
     private void DrawTokenOverrides(
         SKCanvas canvas,
         ShapedLine shaped,
@@ -501,7 +502,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         LyricStyle lineStyle,
         Composition composition,
         bool isSungPass,
-        ImmutableArray<int> drawUnitIndices = default, HashSet<int>? excludedTokens = null, CapturePaint? capture = null, LineSpan? lineSpan = null)
+        ImmutableArray<int> drawUnitIndices = default, HashSet<int>? excludedTokens = null, CapturePaint? capture = null, LineSpan? lineSpan = null, double lineOpacity = 1)
     {
         foreach (TokenSample token in sample.Tokens)
         {
@@ -521,6 +522,8 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             }
 
             LyricStyle tokenStyle = ResolveElementStyle(lineStyle, overlay);
+            float originalOpacity = tokenStyle.Opacity;
+            if (lineOpacity != 1) tokenStyle = tokenStyle with { Opacity = (float)(tokenStyle.Opacity * lineOpacity) };
 
             RgbaColor color = isSungPass ? tokenStyle.SungColor : tokenStyle.UnsungColor;
             GradientSpec? gradient = isSungPass
@@ -540,7 +543,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
                 tokenStyle,
                 composition,
                 antialias,
-                drawUnitIndices, capture, isSungPass, lineSpan: lineSpan);
+                drawUnitIndices, capture, isSungPass, lineSpan: lineSpan, originalOpacity: originalOpacity);
             canvas.Restore();
         }
     }

@@ -34,15 +34,15 @@ public sealed partial class CompiledPackageGraphExports
 
     internal ImageGraphResult ExecuteMaterialShared(MaterialHandle handle, SceneCaptureRegion regionKind, ImageGraphFrameContext frame,
         SkiaGraphSurface region, SkiaGraphSurface fallback, IReadOnlyDictionary<string, SkiaGraphInput> inputs, double opacity,
-        ImageSurfaceBudgetFrame surfaceBudget, MaterialAuthorGraphCache authorCache, CancellationToken cancellationToken)
+        ImageSurfaceBudgetFrame surfaceBudget, MaterialAuthorGraphCache authorCache, SkiaGraphSurface? weightedRegion, CancellationToken cancellationToken)
     {
-        try { return ExecuteMaterialCore(handle, regionKind, frame, region, fallback, inputs, opacity, surfaceBudget, authorCache, cancellationToken); }
+        try { return ExecuteMaterialCore(handle, regionKind, frame, region, fallback, inputs, opacity, surfaceBudget, authorCache, cancellationToken, weightedRegion); }
         catch { authorCache.Clear(); throw; }
     }
 
     private ImageGraphResult ExecuteMaterialCore(MaterialHandle handle, SceneCaptureRegion regionKind, ImageGraphFrameContext frame,
         SkiaGraphSurface region, SkiaGraphSurface fallback, IReadOnlyDictionary<string, SkiaGraphInput> inputs, double opacity,
-        ImageSurfaceBudgetFrame? surfaceBudget, MaterialAuthorGraphCache? authorCache, CancellationToken cancellationToken)
+        ImageSurfaceBudgetFrame? surfaceBudget, MaterialAuthorGraphCache? authorCache, CancellationToken cancellationToken, SkiaGraphSurface? weightedRegion = null)
     {
         using var performance = PerformanceTelemetry.Measure(PerformancePhase.Material);
         ArgumentNullException.ThrowIfNull(frame); ArgumentNullException.ThrowIfNull(region);
@@ -71,13 +71,13 @@ public sealed partial class CompiledPackageGraphExports
         if (frame.Transparent && backgrounds.Length > 0)
             return graph.MaterialFallback(frame, fallback, region,
                 [.. backgrounds.Select(input => new ImageGraphBypassDiagnostic(graph.Plan.Definition.Id, input.Id, "TransparentBackgroundDependency"))],
-                surfaceBudget, cancellationToken, opacity);
+                surfaceBudget, cancellationToken, opacity, weightedRegion);
         // 不透明却缺必需背景媒体：与透明输出同路退回包内兜底，不让整帧失败。
         var missingMedia = CompiledImageGraph.MissingRequiredMedia(frame, declarations, inputs);
         if (missingMedia.Length > 0)
             return graph.MaterialFallback(frame, fallback, region,
                 [.. missingMedia.Select(input => new ImageGraphBypassDiagnostic(graph.Plan.Definition.Id, input.Id, CompiledImageGraph.BackgroundMediaUnavailable))],
-                surfaceBudget, cancellationToken, opacity);
+                surfaceBudget, cancellationToken, opacity, weightedRegion);
         // 所有 TargetColor 端口都读同一包基础外观；不能从调用者旧样式输入产生反馈。
         var resolved = inputs.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         foreach (var input in declarations)
@@ -91,7 +91,7 @@ public sealed partial class CompiledPackageGraphExports
             if (result is not null && !graph.CanReuseMaterialAuthorResult(frame, result, surfaceBudget!, cancellationToken))
             { result.Dispose(); result = null; }
             result ??= graph.Execute(frame, resolved, surfaceBudget, cancellationToken);
-            var applied = graph.ApplyMaterialCoverage(result, region, export.CoverageMode, opacity, surfaceBudget, cancellationToken);
+            var applied = graph.ApplyMaterialCoverageCore(result, region, export.CoverageMode, opacity, surfaceBudget, weightedRegion, cancellationToken);
             try { if (authorCache?.TryStore(graph, result) == true) result = null; }
             catch { applied.Dispose(); throw; }
             return applied;

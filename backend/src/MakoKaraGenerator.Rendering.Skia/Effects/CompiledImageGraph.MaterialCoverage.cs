@@ -30,11 +30,11 @@ public sealed partial class CompiledImageGraph
     }
 
     internal ImageGraphResult MaterialFallback(ImageGraphFrameContext frame, SkiaGraphSurface fallback, SkiaGraphSurface region,
-        System.Collections.Immutable.ImmutableArray<ImageGraphBypassDiagnostic> diagnostics, ImageSurfaceBudgetFrame? resources, CancellationToken cancellationToken, double opacity = 1)
+        System.Collections.Immutable.ImmutableArray<ImageGraphBypassDiagnostic> diagnostics, ImageSurfaceBudgetFrame? resources, CancellationToken cancellationToken, double opacity = 1, SkiaGraphSurface? weightedRegion = null)
     {
         using var original = new ImageGraphResult(Plan, fallback, null, false, false, frame, diagnostics, 1, Bytes(fallback), releaseDeviceLease: AcquireDeviceLease());
         // 宿主基础外观已经覆盖，与被跳过材质的声明模式无关。
-        return ApplyMaterialCoverage(original, region, EffectMaterialCoverageMode.Masked, opacity, resources, cancellationToken);
+        return ApplyMaterialCoverageCore(original, region, EffectMaterialCoverageMode.Masked, opacity, resources, weightedRegion, cancellationToken);
     }
     /// <summary>按材质导出的明确模式约束颜色与替换覆盖；返回独立产物，不夺取输入／原结果所有权。</summary>
     /// <remarks>unmasked 各乘一次 raw 区域；masked 验证实际像素后复制，绝不二次覆盖或修正作者输出。</remarks>
@@ -44,6 +44,11 @@ public sealed partial class CompiledImageGraph
     /// <summary>在严格区域验证后各一次应用局部样式alpha；不以alpha隐藏越界输出。</summary>
     public ImageGraphResult ApplyMaterialCoverage(ImageGraphResult result, SkiaGraphSurface region,
         EffectMaterialCoverageMode mode, double opacity, ImageSurfaceBudgetFrame? surfaceBudget = null, CancellationToken cancellationToken = default)
+        => ApplyMaterialCoverageCore(result, region, mode, opacity, surfaceBudget, null, cancellationToken);
+
+    internal ImageGraphResult ApplyMaterialCoverageCore(ImageGraphResult result, SkiaGraphSurface region,
+        EffectMaterialCoverageMode mode, double opacity, ImageSurfaceBudgetFrame? surfaceBudget, SkiaGraphSurface? weightedRegion,
+        CancellationToken cancellationToken)
     {
         if (!double.IsFinite(opacity) || opacity is < 0 or > 1 || opacity != 0 && (float)opacity == 0)
             throw new PreparedFrameException("InvalidMaterialOpacity", "材质局部透明度必须是后端可表示的[0,1]。");
@@ -68,6 +73,7 @@ public sealed partial class CompiledImageGraph
             var resources = surfaceBudget ?? ownFrame!;
             var inputs = (result.Coverage is { } erase ? new[] { result.Output, region, erase } : [result.Output, region])
                 .DistinctBy(surface => surface.Image.Handle).ToArray();
+            if (weightedRegion is not null) inputs = [.. inputs, weightedRegion];
             using var borrowed = resources.BorrowInputs(inputs);
             int count = inputs.Length + (result.Coverage is null ? 1 : 2);
             long newBytes = result.Coverage is null ? SizeBytes(bounds, result.Context)
@@ -80,20 +86,27 @@ public sealed partial class CompiledImageGraph
             {
                 using var source = InputShader(result.Output, GraphEdgeMode.Transparent);
                 using var area = InputShader(region, GraphEdgeMode.Transparent);
-                if (mode == EffectMaterialCoverageMode.Unmasked)
+                // 已覆盖材质先用原区域验证，之后只乘字簇权重比；未覆盖材质直接使用加权区域。
+                using var weighted = weightedRegion is null ? null : InputShader(weightedRegion, GraphEdgeMode.Transparent);
+                using var ratio = weighted is not null && mode == EffectMaterialCoverageMode.Masked
+                    ? _payloadPrograms.CoverageRatio.CreateShader(UniformValues.Empty, new Dictionary<string, RuntimeShaderInput>
+                        { ["weighted"] = new(weighted, ShaderSurfaceKind.Coverage), ["region"] = new(area, ShaderSurfaceKind.Coverage) }, cancellationToken)
+                    : null;
+                var maskArea = ratio ?? weighted ?? area;
+                if (mode == EffectMaterialCoverageMode.Unmasked || weighted is not null)
                 {
                     using var shader = _mask.CreateShader(UniformValues.Empty, new Dictionary<string, RuntimeShaderInput>
-                        { ["color"] = new(source, ShaderSurfaceKind.Color), ["coverage"] = new(area, ShaderSurfaceKind.Coverage) }, cancellationToken);
+                        { ["color"] = new(source, ShaderSurfaceKind.Color), ["coverage"] = new(maskArea, ShaderSurfaceKind.Coverage) }, cancellationToken);
                     color = Raster(bounds, result.Context, ShaderSurfaceKind.Color, canvas => Draw(canvas, bounds, shader, opacity: opacity), resources, cancellationToken);
                 }
                 else color = Raster(bounds, result.Context, ShaderSurfaceKind.Color, canvas => Draw(canvas, bounds, source, opacity: opacity), resources, cancellationToken);
                 if (result.Coverage is { } originalCoverage)
                 {
                     using var original = InputShader(originalCoverage, GraphEdgeMode.Transparent);
-                    if (mode == EffectMaterialCoverageMode.Unmasked)
+                    if (mode == EffectMaterialCoverageMode.Unmasked || weighted is not null)
                     {
                         using var shader = _payloadPrograms.CoverageProduct.CreateShader(UniformValues.Empty, new Dictionary<string, RuntimeShaderInput>
-                            { ["first"] = new(original, ShaderSurfaceKind.Coverage), ["region"] = new(area, ShaderSurfaceKind.Coverage) }, cancellationToken);
+                            { ["first"] = new(original, ShaderSurfaceKind.Coverage), ["region"] = new(maskArea, ShaderSurfaceKind.Coverage) }, cancellationToken);
                         finalCoverage = Raster(bounds, result.Context, ShaderSurfaceKind.Coverage, canvas => Draw(canvas, bounds, shader, opacity: opacity), resources, cancellationToken);
                     }
                     else finalCoverage = Raster(bounds, result.Context, ShaderSurfaceKind.Coverage, canvas => Draw(canvas, bounds, original, opacity: opacity), resources, cancellationToken);

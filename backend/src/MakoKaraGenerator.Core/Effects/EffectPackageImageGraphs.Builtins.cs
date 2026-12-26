@@ -30,6 +30,9 @@ public static partial class EffectPackageImageGraphs
             "ColorRamp" => ["input", "startColor", "endColor"],
             "ColorMatrix" => ["input", "matrix"],
             "LUT3D" => ["input", "lut", "size"],
+            "DistanceField" => ["input", "maxDistancePx"],
+            "Gradient" => ["input", "inputType"],
+            "NormalFromHeight" => ["input", "inputType", "strength"],
             _ => null,
         };
 
@@ -128,6 +131,16 @@ public static partial class EffectPackageImageGraphs
                     return Color(ColorMatrix(Vector("matrix", 20, -64, 64)));
                 case "LUT3D":
                     return Pass(id, bounds, input, Kind.Color, Kind.Color, Lut(F(Scalar("size", 2, 64, true))), secondary: Ref("lut"));
+                case "DistanceField":
+                    int max = (int)Scalar("maxDistancePx", 1, 64, true);
+                    Sample(max);
+                    return DistanceField(id, input, bounds, max);
+                case "Gradient" or "NormalFromHeight":
+                    var height = Surface(RequiredText(item, "inputType", path), path + ".inputType");
+                    if (height is not (Kind.Distance or Kind.Scalar) && !(height == Kind.Vector2 && op == "NormalFromHeight"))
+                        throw Error("GraphBuiltinValueInvalid", path + ".inputType", "高度须为 distance 或 scalar，法线也可读取 vector2 梯度。");
+                    if (height != Kind.Vector2) Sample(1);
+                    return Derivative(id, input, bounds, height, op == "Gradient" ? null : Scalar("strength", 0, 64));
                 default: throw new InvalidOperationException();
             }
         }

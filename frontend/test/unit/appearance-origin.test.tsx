@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PropertyOrigin } from '../../src/editor/appearance/PropertyOrigin';
+import { fillCandidate } from '../../src/editor/appearance/fill-preview';
 import { lineTarget, tokenTarget } from '../../src/editor/model/appearance-targets';
 import { fakeSession, LINES, resolvedResponse, STYLE } from '../support/appearance';
 
@@ -160,4 +161,28 @@ it('点名的字无法核对时标出缺失。换句或取消后不发布先前�
   store.setTargets([lineTarget(LINES[1]!)]);
   expect(await pending).toBeUndefined();
   expect(commands).toEqual([]);
+});
+
+it('有时间的句子只能为未被本层覆盖的属性请求同一修订的只读帧', async () => {
+  const { store, session, commands } = lineSession();
+  await vi.waitFor(() => expect(store.canPatchStyles).toBe(true));
+  const styles = store.state.styles!;
+  const pink = { red: 255, green: 183, blue: 197, alpha: 255 };
+  expect(fillCandidate(store, styles, 'sung.fill', pink)).toMatch('不支持');
+  vi.spyOn(store, 'canTrial', 'get').mockReturnValue(true);
+  expect(fillCandidate(store, styles, 'sung.fill', pink)).toMatch('时间');
+  const timed = [{ ...LINES[0]!, startUs: 2500000, endUs: 4000000 }];
+  session.state$.update(s => ({ ...s, lines: timed, linesByBranch: { main: timed } }));
+  const plan = fillCandidate(store, styles, 'sung.fill', pink);
+  expect(plan).toMatchObject({ target: line, timeUs: 3700000, session: 's1', definition: {
+    kind: 'line', properties: ['sung.fill'], style: { sung: { fill: { kind: 'solid', color: pink } } },
+  } });
+  expect(styles.resolved?.style.sung.fill).toEqual(STYLE.sung.fill);
+  expect(fillCandidate(store, styles, 'unsung.fill', pink)).toMatchObject({ timeUs: 2800000 });
+  store.setTargets([token]);
+  expect(typeof fillCandidate(store, styles, 'sung.fill', pink)).toBe('string');
+  expect(commands).toEqual([]);
+  const own = await inspector(direct, true);
+  vi.spyOn(own.store, 'canTrial', 'get').mockReturnValue(true);
+  expect(fillCandidate(own.store, own.store.state.styles!, 'sung.fill', pink)).toMatch('盖住');
 });

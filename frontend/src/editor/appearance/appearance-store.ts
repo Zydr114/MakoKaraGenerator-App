@@ -145,7 +145,7 @@ export class AppearanceStore {
     readonly client: MakoClient,
     private readonly session: EditorSession,
     /** 渲染设备偏好：候选试看按它传 renderBackend（渲染设备设计 §2.2）。 */
-    private readonly device: RenderBackendRequest = FOLLOW_DEFAULT,
+    readonly device: RenderBackendRequest = FOLLOW_DEFAULT,
   ) {
     this.unsubscribe = session.state$.subscribe(() => this.sync());
     void client.preview.runtimeInfo().then(

@@ -31,6 +31,7 @@ import { MaterialParamsTab } from './MaterialParamsTab';
 import { EffectParamsTab } from './EffectParamsTab';
 import { formatColor } from '../model/settings';
 import { AppearanceScope } from './AppearanceScope';
+import { FillPreview, useFillPreview } from './fill-preview';
 import { BasicStyleTab } from './BasicStyleTab';
 import { TemplateCopyDialog, type CopyOrigin } from './TemplateCopyDialog';
 import { SaveAppearanceTemplate } from './SaveAppearanceTemplate';
@@ -113,6 +114,7 @@ export function AppearancePage(props: {
   const canvasWidth = state.settings?.canvasWidth;
   const canvasHeight = state.settings?.canvasHeight;
   const previewSize = useMemo(() => fitPreviewSize(canvasWidth, canvasHeight), [canvasWidth, canvasHeight]);
+  const fill = useFillPreview(store, audio, previewSize);
   const branches = useProjectBranches(state);
 
   useEffect(() => store.followCurrentLine(), [store]);
@@ -254,13 +256,13 @@ export function AppearancePage(props: {
       }}
       center={
         <section className="stage-canvas appearance-canvas">
-          <PreviewPanel session={session} audio={audio} warning={view.presetsPreview === false ? PRESETS_WARNING : undefined} />
+          <PreviewPanel session={session} audio={audio} replacement={fill.replacement} warning={view.presetsPreview === false ? PRESETS_WARNING : undefined} />
         </section>
       }
       right={{
         label: '外观检查器',
         content: (
-          <div className="appearance-inspector">
+          <FillPreview value={fill.context}><div className="appearance-inspector">
             <Inspector
               audio={audio}
               state={state}
@@ -282,7 +284,7 @@ export function AppearancePage(props: {
               onPickSource={(target) => store.setTargets([target])}
               copy={direct.length ? { disabled: copyDisabled, run: editCopy } : undefined}
             />
-          </div>
+          </div></FillPreview>
         ),
       }}
       timeline={!!audio}

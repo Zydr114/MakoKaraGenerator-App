@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { StyleColor, StyleMaterial, StylePropertyPath } from '../../protocol';
 import { targetKey, type AppearanceTarget } from '../model/appearance-targets';
 import { deepEqual } from '../model/json-text';
@@ -10,9 +10,8 @@ import { Button } from '../ui/Button';
 import { ColorPickerPopover, TextField } from '../ui/fields';
 import type { AppearanceStore, SelectionStyleState } from './appearance-store';
 import { propertyValue } from './appearance-style';
+import { FillPreview, useTrialFrame, type FillPath } from './fill-preview';
 import './property-origin.css';
-
-export type FillPath = 'sung.fill' | 'unsung.fill';
 
 /** 只滚动检查器，给顶端固定的范围留出空间。离开页面或换了目标就不追焦。 */
 function revealField(field: HTMLElement | null, focus: HTMLElement | null) {
@@ -90,6 +89,7 @@ function ColorTrial({ store, styles, path, color, close }: {
   const parsed = parseColor(text);
   const next = parsed.ok ? formatColor(parsed.value) : initial;
   const label = path === 'sung.fill' ? '已唱色' : '未唱色';
+  const note = useTrialFrame(store, styles, path, parsed.ok ? next : '', initial);
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const trial = ref.current;
@@ -114,7 +114,7 @@ function ColorTrial({ store, styles, path, color, close }: {
       {samples.map(([name, hex]) => <Button key={hex} size="sm" variant={next === hex ? 'tonal' : 'ghost'}
         aria-pressed={next === hex} onPress={() => setText(hex)}><i style={{ background: hex }} />{name}</Button>)}
     </div>
-    <span className="small">仅比较色样。应用后在成片预览中查看实际效果。</span>
+    <span className="small" role="status">{note || "仅比较色样。应用后在成片预览中查看实际效果。"}</span>
     <div className="btnrow">
       <Button size="sm" variant="text" onPress={e => { returnToField(e.target); close(); }}>取消试调</Button>
       <Button size="sm" variant="filled" isDisabled={!store.canPatchStyles || !parsed.ok || next === initial}
@@ -183,6 +183,7 @@ function IndependentWords({ store, styles }: { store: AppearanceStore; styles: S
 
 export function PropertyOrigin({ store, styles, path }: { store: AppearanceStore; styles: SelectionStyleState; path: StylePropertyPath }) {
   const [trial, setTrial] = useState(false);
+  const active = useContext(FillPreview)?.active;
   if (store.state.targets.length !== 1 || !store.hasFreshStyles(styles) || !styles.resolved) return null;
   const target = store.state.targets[0]!;
   const origin = originInfo(store, styles, path);
@@ -209,7 +210,7 @@ export function PropertyOrigin({ store, styles, path }: { store: AppearanceStore
     {trial && definition.kind === 'solid'
       ? <ColorTrial store={store} styles={styles} path={path} color={definition.color} close={() => setTrial(false)} />
       : <div className="origin-actions">
-          {definition.kind === 'solid' && <Button size="sm" variant="tonal" isDisabled={!store.canPatchStyles}
+          {definition.kind === 'solid' && <Button size="sm" variant="tonal" isDisabled={!store.canPatchStyles || !!active}
             onPress={() => setTrial(true)}>试调{subject}</Button>}
           {local ? <Button size="sm" variant="text" isDisabled={!store.canRestoreStyles}
             onPress={() => { if (store.hasFreshStyles(styles)) void store.restoreStyles([path], `已移除本层${subject}设置`); }}>{restore}</Button>

@@ -1,6 +1,6 @@
 # MKFX SDK v2 增强与优化计划
 
-**状态　P0 至 P4 已实现。P2 至 P5 分别对应 SDK 2.3.0、2.4.0、2.5.0、2.6.0。后续批次的版本待定。** 停止 SDK v3 整体换代，在现有 SDK v2 纯求值骨架上按次版本能力阶梯（`2.1`、`2.2`…）持续增强。保持 `packageVersion = 3` 与旧 `2.0.x` 包零改动兼容，优先解决多包冲突、绘制跳变与线性合成底座，再依次开放结构化索引、真实字形、Local UV、连续图/材质参数槽、解析可组合变形、浮点数据表面、全量音频轨、2.5D、表面复用、本体替换与快门运动模糊。
+**状态　P0 至 P5 已实现。P2 至 P5 分别对应 SDK 2.3.0、2.4.0、2.5.0、2.6.0。后续批次的版本待定。** 停止 SDK v3 整体换代，在现有 SDK v2 纯求值骨架上按次版本能力阶梯（`2.1`、`2.2`…）持续增强。保持 `packageVersion = 3` 与旧 `2.0.x` 包零改动兼容，优先解决多包冲突、绘制跳变与线性合成底座，再依次开放结构化索引、真实字形、Local UV、连续图/材质参数槽、解析可组合变形、浮点数据表面、全量音频轨、2.5D、表面复用、本体替换与快门运动模糊。
 
 **如何阅读**　本文分为三部分：先给出基于代码核查的**现状缺口与顶层决策**，再给出 **P0–P8 分批工程实施细则**（含代码落点、能力名、约束与退出条件），最后是各专题的接口与渲染设计草图。拟议类型名、签名和能力名均以落地时的公开接口快照为准；编写现有 `2.0.x` 包请查 [SDK v2 API 参考](../style-reference/script-sdk-v2.md)，定位现有实现请查 [v2 实现地图](../architecture/mkfx-sdk-v2.md) 与[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)。
 
@@ -157,7 +157,8 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 #### P5：非颜色浮点数据表面、按需 SDF、临时材质层与高频内置图节点
 
 - **解决的缺陷**：消除 24 份 `cov-to-color.sksl` 复制与手动多点采样估算法线；支持多包独立叠加临时材质；补齐发光、模糊、位移、形态学与色彩图节点。
-- **拟议新增能力**：`graph.surface.float`、`material.glyphSdf`、`material.layer.transient`、`graph.nodes.v2`。
+- [P5 API 与手测](../style-reference/sdk-v2-p5-manual.md)
+- **已实现能力**：`graph.surface.float`、`material.glyphSdf`、`material.layer.transient`、`graph.nodes.v2`。
 - **核心代码落点**：
   - `MakoKaraGenerator.Core/Effects`：扩展表面语义为 `Color / Coverage / Distance / Normal / Vector2 / Scalar` 与格式 `R8 / R16F / RG16F / RGBA16F`；注册 20 个候选内置图节点定义与边界声明。
   - `MakoKaraGenerator.Scripting.Abstractions/V2`：新增 `AddMaterialLayer / SetLayerOpacity / SetLayerBlendMode / SetLayerUniform`（仅实例私有临时层，不含工程持久化材质栈）。

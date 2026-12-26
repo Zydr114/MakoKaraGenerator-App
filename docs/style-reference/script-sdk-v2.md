@@ -1,6 +1,6 @@
 # 脚本 SDK v2 完整 API 参考
 
-适用于 SDK `2.0.x` 至 `2.5.x`，包格式 `3`。本页覆盖 SDK 2.5 作者接口。旧包可保留原清单与调用签名。
+适用于 SDK `2.0.x` 至 `2.6.x`，包格式 `3`。本页覆盖 SDK 2.6 作者接口。旧包可保留原清单与调用签名。
 
 这份文档面向编写歌词动画、粒子、画布图元和材质的开发者。正文说明写法、参数和使用规则；文末提供完整类型与成员速查。示例使用 C# 14，以及应用随附的 .NET 10 脚本参考库。脚本效果使用 Vulkan GPU 执行。
 
@@ -33,6 +33,8 @@
 - [P3 手测 · SDK 2.4.0 局部纹理与连续参数](sdk-v2-p3-manual.md)
 
 - [P4 手测 · SDK 2.5.0 变形链与自由绘制](sdk-v2-p4-manual.md)
+
+- [P5 手测 · SDK 2.6.0 临时材质层、浮点表面与字形光照](sdk-v2-p5-manual.md)
 
 ## 1. 快速开始
 
@@ -206,7 +208,7 @@ PY
 | --- | --- |
 | `packageVersion` | `3` |
 | `packageId`、`name`、`version` | 包 ID、显示名、包自身版本 |
-| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0`、`2.2.0`、`2.3.0`、`2.4.0` 或 `2.5.0` |
+| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0`、`2.2.0`、`2.3.0`、`2.4.0`、`2.5.0` 或 `2.6.0` |
 | `shaderProfile` | `skia-ganesh-3.119.4-v2` |
 | `files` | 文件条目：`path`、`role`、`sha256`；摘要为 64 位小写十六进制 |
 | `parameters` | 全包参数定义 |
@@ -254,6 +256,7 @@ PY
 
 | 用途 | `requires` 中的能力名 |
 | --- | --- |
+| [SDK 2.6 新增](sdk-v2-p5-manual.md) | `graph.nodes.v2`、`graph.surface.float`、`material.glyphSdf`、`material.layer.transient` |
 | [SDK 2.5 新增](sdk-v2-p4-manual.md) | `geometry.deformer`、`visuals.dynamicPath`、`visuals.instances`、`visuals.layers.extended`、`visuals.mesh2d`、`visuals.polyline`、`visuals.ribbon` |
 | [SDK 2.4 新增](sdk-v2-p3-manual.md) | `graph.params.dynamic`、`graph.space.local`、`material.localUV`、`shader.stdlib.v1` |
 | [SDK 2.3 新增](sdk-v2-p2-manual.md) | `geometry.outline`、`sweep.ink` |
@@ -1095,6 +1098,8 @@ new GeometrySamplingPolicy(
 
 ## 14. 晚期绘制
 
+SDK 2.5 在旧批次之外增加动态路径、网格、实例、折线和丝带。参阅 [8 个插入点与 DrawProbe](sdk-v2-p4-manual.md)。
+
 ### 14.1 入口与帧
 
 `IPureVisualEffect<TPrepared>` 的 `EvaluateVisuals` 使用文字阶段之后的最终几何和本实例粒子。
@@ -1325,6 +1330,8 @@ half4 main(float2 p) {
 
 ### 16.2 图字段与节点
 
+[SDK 2.6 的 20 个内置图节点](sdk-v2-p5-manual.md)给出参数、输入类型、最大偏移和分辨率限制。材质导出也可用于实例私有的临时层，按两态分别混色。
+
 把上一节图用于独立的整行图效果时，可在 `exports` 加入以下对象，并在包级 `requires` 加入 `image.graph`：
 
 ```json
@@ -1350,7 +1357,7 @@ half4 main(float2 p) {
 
 | 节点 `op` | 专用字段 |
 | --- | --- |
-| `RuntimeShader` | `program`、`children`、`uniforms`、`outputType`（`color` / `coverage`） |
+| `RuntimeShader` | `program`、`children`、`uniforms`、`outputType`（`color` / `coverage`）。2.6 还支持 `format`、`resolutionScale` 与 `distance`、`scalar`、`vector2`、`normal` 输出 |
 | `Blur` | `input`、`sigmaPx`（非负数值或 `parameter:<numberId>`） |
 | `Mask` | `color`、`coverage` |
 | `Transform` | `input`、`matrix: [a,b,c,d,tx,ty]`、`outputBounds: [left,top,right,bottom]` |
@@ -1407,6 +1414,8 @@ half4 main(float2 p) {
 
 ### 16.4 程序、uniform 与 child
 
+[SDK 2.4 的模块、自动输入与类型化槽](sdk-v2-p3-manual.md)按实际目标绑定，自动输入无需手写 uniform。[SDK 2.6 字形距离场](sdk-v2-p5-manual.md)以唯一的 GlyphCoverage 为源。
+
 程序 JSON 有 `programVersion: 1`、`source`、`profile`、`uniforms`、`children` 五个根字段。uniform 名和 child 名共用唯一名字集合，使用 ASCII 标识符。每个 uniform 写 `name`、`type`，定长数组另写正整数 `arrayLength`。
 
 | uniform 类型 | 图中可用绑定 |
@@ -1419,7 +1428,7 @@ half4 main(float2 p) {
 | `matrix3x3` | 按行排列的九数数组 |
 | 定长数组 | 完整的字面量值；向量和矩阵数组按标量展开，颜色数组使用颜色对象 |
 
-程序和 SkSL 按名称、类型、数组形状及长度对应。颜色写作 `layout(color) uniform float4 name;` 或相应 `half4`。child 在程序中声明 `{"name":"image","type":"color"}` 或 `coverage`，在图节点的 `children` 中绑定对应表面引用，SkSL 使用 `uniform shader image;` 读取。
+程序和 SkSL 按名称、类型、数组形状及长度对应。颜色写作 `layout(color) uniform float4 name;` 或相应 `half4`。child 在程序中声明 `{"name":"image","type":"color"}` 或 `coverage`，2.6 起可声明匹配的原始数据类型。在图节点的 `children` 中绑定对应表面引用，SkSL 使用 `uniform shader image;` 读取。
 
 ### 16.5 合成、旁路与 fallback
 
@@ -1682,6 +1691,10 @@ sealed class BaseTokenTransform
 
 ```text
 static class CapabilityNames
+  field const string GraphNodesV2 = "graph.nodes.v2"
+  field const string GraphSurfaceFloat = "graph.surface.float"
+  field const string MaterialGlyphSdf = "material.glyphSdf"
+  field const string MaterialLayerTransient = "material.layer.transient"
   field const string GeometryDeformer = "geometry.deformer"
   field const string VisualsDynamicPath = "visuals.dynamicPath"
   field const string VisualsInstances = "visuals.instances"
@@ -1842,6 +1855,11 @@ struct TextFrame
 
 ```text
 sealed class TextOutput
+  method MaterialLayerHandle AddMaterialLayer(TextTarget target, TextState state, MaterialPart part, MaterialValue material, BlendMode blendMode = 0, double opacity = 1)
+  method MaterialLayerHandle AddMaterialLayer(TextTarget target, TextState state, MaterialPart part, MaterialResource material, BlendMode blendMode = 0, double opacity = 1)
+  method void SetLayerBlendMode(MaterialLayerHandle layer, BlendMode blendMode)
+  method void SetLayerOpacity(MaterialLayerHandle layer, double opacity)
+  method void SetLayerUniform(MaterialLayerHandle layer, string nodeId, string name, UniformValue value)
   method void AppendDeformer(TextTarget target, TextGeometryMapping.Deformer value)
   method ShaderBindingHandle AppendGraph(TextTarget target, GraphResource graph, double weight = 1)
   method ShaderBindingHandle BindMaterial(TextTarget target, MaterialSlot slot, MaterialResource material)
@@ -5384,6 +5402,56 @@ enum VisualLayer
   value BehindText = 2
   value BetweenStrokeAndFill = 3
   value Foreground = 7
+```
+
+### 20.17 SDK 2.6 新类型
+
+#### BlendMode
+
+```text
+enum BlendMode
+  value Add = 1
+  value Multiply = 3
+  value Normal = 0
+  value Overlay = 4
+  value Screen = 2
+  value SoftLight = 5
+```
+
+#### MaterialLayerHandle
+
+```text
+sealed class MaterialLayerHandle
+  method void Set(ColorSlot slot, ColorRgba value)
+  method void Set(Float2Slot slot, Vector2 value)
+  method void Set(Float2Slot slot, double x, double y)
+  method void Set(Float3Slot slot, double x, double y, double z)
+  method void Set(Float4Slot slot, double x, double y, double z, double w)
+  method void Set(FloatSlot slot, double value)
+  method void Set(TextureSlot slot, ImageHandle image)
+```
+
+#### MaterialPart
+
+```text
+enum MaterialPart
+  value Fill = 0
+  value Stroke = 1
+  value Stroke2 = 2
+  value Stroke3 = 3
+  value Stroke4 = 4
+```
+
+#### TextWrite.MaterialLayer
+
+```text
+sealed class TextWrite.MaterialLayer
+  property MaterialValue Material { get; }
+  property BlendMode BlendMode { get; }
+  property MaterialPart Part { get; }
+  property TextState State { get; }
+  property double Opacity { get; }
+  property int Id { get; }
 ```
 
 ## 21. 示例与源码索引

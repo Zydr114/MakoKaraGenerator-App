@@ -13,7 +13,7 @@ using CoreTimeRange = MakoKaraGenerator.Core.Time.TimeRange;
 
 namespace MakoKaraGenerator.Runtime.Hosting.Tests;
 
-public sealed class ZeroCopyAndTransparentExitRegressionTests : IDisposable
+public sealed partial class ZeroCopyAndTransparentExitRegressionTests : IDisposable
 {
     private readonly TemporaryDirectory _directory = new();
 

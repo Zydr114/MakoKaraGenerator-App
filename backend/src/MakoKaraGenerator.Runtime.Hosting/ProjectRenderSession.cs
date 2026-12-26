@@ -392,18 +392,15 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 return Task.FromResult(cachedHit);
             }
 
-            var (prepared, effects) = await EvaluateFrameAsync(
+            var (drawRequest, effects) = await EvaluateFrameAsync(
                 pooledSource: null,
                 lane,
-                request.TimeUs,
-                request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque,
-                target,
-                request.Inspect,
+                request,
                 prepareGateHeld: true,
                 linked.Token).ConfigureAwait(false);
 
             // 透明导出空白帧快路径：无歌词/前奏/效果输出时直接返回全零像素，0 GPU 提交、0 ReadPixels。
-            if (TryCreateEmptyTransparentFrame(currentSnapshot, request, target, prepared, emptyScene) is { } emptyFrame)
+            if (TryCreateEmptyTransparentFrame(currentSnapshot, request, target, drawRequest.PreparedFrame, emptyScene) is { } emptyFrame)
             {
                 scope.SetOutcome("ok");
                 scope.Dispose();
@@ -418,12 +415,12 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 try
                 {
                     linked.Token.ThrowIfCancellationRequested();
-                    var frame = lane.Renderer.Render(request with { PreparedFrame = prepared, CancellationToken = linked.Token });
+                    var frame = lane.Renderer.Render(drawRequest);
                     if (staticKey is not null) StoreStaticFrameCache(staticKey, frame);
                     scope.SetOutcome("ok");
                     if (request.Inspect)
                     {
-                        try { frame.AttachInspection(RenderFrameInspection.Build(currentSnapshot, prepared, effects, scope.Capture(), sessionOpenMs: null)); }
+                        try { frame.AttachInspection(RenderFrameInspection.Build(currentSnapshot, drawRequest.PreparedFrame, effects, scope.Capture(), sessionOpenMs: null)); }
                         catch (Exception error) when (error is not OperationCanceledException) { }
                         catch { frame.Dispose(); throw; }
                     }
@@ -496,29 +493,26 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                         return cachedHit;
                     }
 
-                    var (prepared, effects) = await EvaluateFrameAsync(
+                    var (drawRequest, effects) = await EvaluateFrameAsync(
                         pooledSource: null,
                         lane,
-                        request.TimeUs,
-                        request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque,
-                        target,
-                        request.Inspect,
+                        request,
                         prepareGateHeld: false,
                         linked.Token).ConfigureAwait(false);
 
-                    if (TryCreateEmptyTransparentFrame(currentSnapshot, request, target, prepared, emptyScene) is { } emptyFrame)
+                    if (TryCreateEmptyTransparentFrame(currentSnapshot, request, target, drawRequest.PreparedFrame, emptyScene) is { } emptyFrame)
                     {
                         scope.SetOutcome("ok");
                         return emptyFrame;
                     }
 
                     linked.Token.ThrowIfCancellationRequested();
-                    var frame = lane.Renderer.Render(request with { PreparedFrame = prepared, CancellationToken = linked.Token });
+                    var frame = lane.Renderer.Render(drawRequest);
                     if (staticKey is not null) StoreStaticFrameCache(staticKey, frame);
                     scope.SetOutcome("ok");
                     if (request.Inspect)
                     {
-                        try { frame.AttachInspection(RenderFrameInspection.Build(currentSnapshot, prepared, effects, scope.Capture(), sessionOpenMs: null)); }
+                        try { frame.AttachInspection(RenderFrameInspection.Build(currentSnapshot, drawRequest.PreparedFrame, effects, scope.Capture(), sessionOpenMs: null)); }
                         catch (Exception error) when (error is not OperationCanceledException) { }
                         catch { frame.Dispose(); throw; }
                     }
@@ -571,17 +565,14 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                         return cachedHit;
                     }
 
-                    PreparedRenderFrame? prepared = null;
+                    RenderRequest drawRequest;
                     ImmutableArray<RenderEffectInstanceInfo> effects = [];
                     try
                     {
-                        (prepared, effects) = await EvaluateFrameAsync(
+                        (drawRequest, effects) = await EvaluateFrameAsync(
                             acquiredPrepSource,
                             lanes[0],
-                            request.TimeUs,
-                            request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque,
-                            target,
-                            request.Inspect,
+                            request,
                             prepareGateHeld: false,
                             linked.Token).ConfigureAwait(false);
                     }
@@ -590,7 +581,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                         ReleasePooledPrepareSource(ref acquiredPrepSource);
                     }
 
-                    if (TryCreateEmptyTransparentFrame(currentSnapshot, request, target, prepared, emptyScene) is { } emptyFrame)
+                    if (TryCreateEmptyTransparentFrame(currentSnapshot, request, target, drawRequest.PreparedFrame, emptyScene) is { } emptyFrame)
                     {
                         scope.SetOutcome("ok");
                         return emptyFrame;
@@ -614,12 +605,12 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                         return lateHit;
                     }
 
-                    var frame = acquiredLane.Renderer.Render(request with { PreparedFrame = prepared, CancellationToken = linked.Token });
+                    var frame = acquiredLane.Renderer.Render(drawRequest);
                     if (staticKey is not null) StoreStaticFrameCache(staticKey, frame);
                     scope.SetOutcome("ok");
                     if (request.Inspect)
                     {
-                        try { frame.AttachInspection(RenderFrameInspection.Build(currentSnapshot, prepared, effects, scope.Capture(), sessionOpenMs: null)); }
+                        try { frame.AttachInspection(RenderFrameInspection.Build(currentSnapshot, drawRequest.PreparedFrame, effects, scope.Capture(), sessionOpenMs: null)); }
                         catch (Exception error) when (error is not OperationCanceledException) { }
                         catch { frame.Dispose(); throw; }
                     }
@@ -675,19 +666,17 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
     }
 
     /// <summary>统一单路、多路、单设备多 Prepare 及零拷贝导出的求值器获取与 PrepareAsync 执行逻辑。</summary>
-    private async Task<(PreparedRenderFrame? Prepared, ImmutableArray<RenderEffectInstanceInfo> Effects)> EvaluateFrameAsync(
+    private async Task<(RenderRequest Draw, ImmutableArray<RenderEffectInstanceInfo> Effects)> EvaluateFrameAsync(
         IEvaluatedFrameSource? pooledSource,
         RenderLane? lane,
-        long timeUs,
-        OutputMode outputMode,
-        RenderTarget target,
-        bool inspect,
+        RenderRequest request,
         bool prepareGateHeld,
         CancellationToken token)
     {
         IEvaluatedFrameSource? activeSource = pooledSource ?? lane?.Source ?? _source;
+        request = request with { CancellationToken = token };
         if (activeSource is null)
-            return (null, []);
+            return (PreparedShutterExposure.ResolveForDrawing(request), []);
 
         bool needsGate = pooledSource is null && lane?.Source is null && !prepareGateHeld;
         if (needsGate)
@@ -695,13 +684,13 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         try
         {
             if (prepareHookForTests is not null)
-                await prepareHookForTests(timeUs, token).ConfigureAwait(false);
-            PreparedRenderFrame prepared;
+                await prepareHookForTests(request.TimeUs, token).ConfigureAwait(false);
+            RenderRequest prepared;
             using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
-                prepared = await activeSource.PrepareAsync(timeUs, outputMode, target, token).ConfigureAwait(false);
+                prepared = await PreparedShutterExposure.PrepareAsync(request, activeSource).ConfigureAwait(false);
 
             ImmutableArray<RenderEffectInstanceInfo> effects = [];
-            if (inspect && activeSource is IEvaluatedFrameInspectionSource inspection)
+            if (request.Inspect && activeSource is IEvaluatedFrameInspectionSource inspection)
             {
                 try { effects = inspection.DescribeEffects(); }
                 catch (Exception error) when (error is not OperationCanceledException) { }
@@ -719,7 +708,8 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
         SkiaSceneGeometry.LayoutCache? layouts, out bool emptyScene)
     {
         emptyScene = false;
-        if (request.Inspect || request.LayoutLineId is not null)
+        // 中心帧空白或静止并不代表快门窗口内的每个时刻也一样。
+        if (request.Inspect || request.LayoutLineId is not null || PreparedShutterExposure.Required(request))
             return null;
 
         bool canDeduplicate = snapshot.EffectInputsFingerprint is null
@@ -879,7 +869,8 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
 
     internal static bool IsDefinitelyEmptyTransparentFrame(RenderRequest request, PreparedRenderFrame? prepared, bool sampledSceneEmpty)
     {
-        if (!request.TransparentBackground || request.Inspect || request.LayoutLineId is not null || !sampledSceneEmpty)
+        if (!request.TransparentBackground || request.Inspect || request.LayoutLineId is not null || !sampledSceneEmpty
+            || PreparedShutterExposure.Required(request))
             return false;
         if (prepared is null)
             return true;
@@ -946,16 +937,15 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             try
             {
                 long prepareStart = Stopwatch.GetTimestamp();
-                PreparedRenderFrame? prepared;
-                var activeSource = _source;
+                RenderRequest drawRequest;
                 using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
-                    prepared = activeSource is null ? null : await activeSource.PrepareAsync(request.TimeUs,
-                        request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
+                    drawRequest = await PreparedShutterExposure.PrepareAsync(request with { CancellationToken = linked.Token },
+                        _source, includeCenter: false).ConfigureAwait(false);
                 var timing = PreviewTimings.Current;
                 if (timing != null) timing.Prepare = PreviewTimings.Elapsed(prepareStart);
                 long drawStart = PreviewTimings.Start(timing);
                 PreviewRenderFrame frame = lanes[0].Renderer.RenderToPreview(
-                    request with { PreparedFrame = prepared, CancellationToken = linked.Token },
+                    drawRequest,
                     port,
                     prepareStart);
                 if (timing != null) timing.Draw = PreviewTimings.Elapsed(drawStart);
@@ -1009,12 +999,16 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 lanes[0].Device?.Info.Backend == "vulkan" ? "gpu" : "cpu", Interlocked.Increment(ref _telemetrySequence), target.PixelWidth, target.PixelHeight);
             try
             {
-                PreparedRenderFrame? prepared;
-                var activeSource = _source;
-                using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
-                    prepared = activeSource is null ? null : await activeSource.PrepareAsync(request.TimeUs,
-                        request.TransparentBackground ? OutputMode.Transparent : OutputMode.Opaque, target, linked.Token).ConfigureAwait(false);
-                MeasuredRenderFrame measured = await Task.Run(() => lane.Renderer.MeasureAndRender(request with { PreparedFrame = prepared, CancellationToken = linked.Token },
+                RenderRequest drawRequest;
+                var pooled = await AcquirePooledPrepareSourceAsync(linked.Token).ConfigureAwait(false);
+                try
+                {
+                    using (PerformanceTelemetry.Measure(PerformancePhase.Prepare))
+                        drawRequest = await PreparedShutterExposure.PrepareAsync(request with { CancellationToken = linked.Token },
+                            pooled ?? lane.Source ?? _source, includeCenter: true).ConfigureAwait(false);
+                }
+                finally { ReleasePooledPrepareSource(ref pooled); }
+                MeasuredRenderFrame measured = await Task.Run(() => lane.Renderer.MeasureAndRender(drawRequest,
                     layoutReference, editingLineId, editingCueId), linked.Token).ConfigureAwait(false);
                 frameScope.SetOutcome("ok");
                 return measured;
@@ -1257,17 +1251,14 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                 try
                 {
                     using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, request.CancellationToken);
-                    PreparedRenderFrame? prepared;
+                    RenderRequest drawRequest;
                     try
                     {
                         RenderLane? prepareLane = laneAcquired ? _lanes[laneIndex] : _lanes[0];
-                        (prepared, _) = await _owner.EvaluateFrameAsync(
+                        (drawRequest, _) = await _owner.EvaluateFrameAsync(
                             acquiredPrepSource,
                             prepareLane,
-                            request.TimeUs,
-                            OutputMode.Opaque,
-                            target,
-                            inspect: false,
+                            request,
                             prepareGateHeld: false,
                             linked.Token).ConfigureAwait(false);
                     }
@@ -1294,9 +1285,6 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                         slotIndex = _encoder.AcquireLaneSlot(laneIndex, linked.Token);
                         slotAcquired = true;
 
-                        RenderRequest drawRequest = prepared is null
-                            ? request with { CancellationToken = linked.Token }
-                            : request with { PreparedFrame = prepared, CancellationToken = linked.Token };
                         result = lane.Renderer.RenderToPackedNv12Target(
                             drawRequest,
                             _encoder.GetPackedNv12Surface(laneIndex),
@@ -1319,9 +1307,6 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
                         slotIndex = _encoder.AcquireLaneSlot(laneIndex, linked.Token);
                         slotAcquired = true;
 
-                        RenderRequest drawRequest = prepared is null
-                            ? request with { CancellationToken = linked.Token }
-                            : request with { PreparedFrame = prepared, CancellationToken = linked.Token };
                         result = lane.Renderer.RenderToPackedNv12Target(
                             drawRequest,
                             _encoder.GetPackedNv12Surface(laneIndex),

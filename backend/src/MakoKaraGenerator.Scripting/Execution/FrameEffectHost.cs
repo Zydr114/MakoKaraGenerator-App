@@ -112,7 +112,7 @@ internal sealed partial class FrameEffectHost : IDisposable
     }
     public PreparedRenderFrame Evaluate(long timeUs, OutputMode outputMode, RenderTarget target,
         RuntimeDiagnosticBuffer diagnostics, CancellationToken cancellationToken,
-        V2AnchorQueryBudget? anchorBudget = null)
+        V2AnchorQueryBudget? anchorBudget = null, ReplacementTransaction? replacements = null)
     {
         ValidateMediaOutput(outputMode);
         bool synthetic = _syntheticFrame && anchorBudget is null;
@@ -254,6 +254,8 @@ internal sealed partial class FrameEffectHost : IDisposable
                         warpBudget.Charge(write);
                         projections.Add(new(definition.Id, definition.RuntimeHash, definition.PackageIdentity, write));
                     }
+                    if (write is V2.TextWrite.Replacement replacement && conflicts is not null)
+                        replacements?.Request(scene, definition, replacement, conflicts.Replacement);
                     if (write is V2.TextWrite.MaterialLayer layer)
                     {
                         graphBudget.ChargeMaterial(layer.Material, cancellationToken);

@@ -42,6 +42,11 @@ internal sealed partial class FrameEffectHost
                 || value is TextWrite.Strokes strokes && strokes.Layers.Any(layer => layer.Material is MaterialValue.PackageMaterial);
         }
 
+        internal void Replacement(EffectConflictWriter previous, EffectConflictWriter current, BindingId binding,
+            ImmutableArray<DrawUnitId> units)
+            => _events.Add(new("ReplacementConflict", "ComposeOutputs", scene.TimeUs, binding, units, current.Write.Target,
+                null, nameof(TextWrite.Replacement), previous, current));
+
         internal void UniformReplaced(CompiledFrameEffect previous, TextWrite.MaterialUniform uniform,
             CompiledFrameEffect owner, TextWrite replacement)
             => Report("MaterialOverride", StrokeSlots.Sung(uniform.Slot) ? TextState.Sung : TextState.Unsung,

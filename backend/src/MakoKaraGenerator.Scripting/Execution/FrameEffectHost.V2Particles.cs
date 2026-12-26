@@ -21,11 +21,12 @@ internal sealed partial class FrameEffectHost
 
     // Called once for the actual requested frame, never for legacy replay grids
     // or an anchor supplement. No particle result is filtered by current text visibility.
-    private PreparedRenderFrame PreparePureVisualsCore(PreparedRenderFrame text, RuntimeDiagnosticBuffer diagnostics, CancellationToken token)
+    private PreparedRenderFrame PreparePureVisualsCore(PreparedRenderFrame text, RuntimeDiagnosticBuffer diagnostics,
+        ReplacementTransaction replacements, CancellationToken token)
     {
         var pureOwners = _instances.Where(static item => item.Pure is not null).ToArray();
         if (pureOwners.Length == 0) return text;
-        if (pureOwners.All(static item => item.Pure!.Instance is not IPureVisualEffect
+        if (!replacements.HasRequests && pureOwners.All(static item => item.Pure!.Instance is not IPureVisualEffect
             && item.Pure.Prepared.Particles.IsEmpty))
             return PreparePureTextSnapshots(text, diagnostics, pureOwners, token);
         var exposure = _exposure.Value;
@@ -47,6 +48,7 @@ internal sealed partial class FrameEffectHost
         }
         List<PreparedV2ParticleSnapshot> snapshots = [];
         List<OverlayBatch> batches = [];
+        List<PreparedTextReplacement>? completed = null;
         long drawCount = 0;
         foreach (var (active, rows) in selected)
         {
@@ -104,13 +106,27 @@ internal sealed partial class FrameEffectHost
                         dots.Add(new(position, particle.SizePx / 2, particle.Color));
                     }
                 }
-                if (pure.Instance is not IPureVisualEffect visual) return;
+                var grants = replacements.Resolve(active.Definition.Id);
+                if (pure.Instance is not IPureVisualEffect visual)
+                {
+                    if (grants is not null) throw new EffectOutputException("MissingReplacement", "获权实例没有晚期入口。");
+                    return;
+                }
                 EvaluatePureVisualStage(active, visual, text.TimeUs, text.OutputMode, snapshot.Alive, snapshot.Births,
                     id => trails[id], bytes => particleBudget.ReserveBytes(owner, bytes, text.TimeUs),
                     () => FinalGeometryFor(active, text), original =>
                         AddBatch(active.Definition.OverlayLayerOverride is { } layer ? VisualOutput.OverrideLayer(original, layer) : original, reserveItems: true),
                     _visualBudget, pure.Source.HasCapability(CapabilityNames.GeometryHistory)
-                        ? current => HistoryFor(active, current, query, diagnostics, token) : null, token);
+                        ? current => HistoryFor(active, current, query, diagnostics, token) : null,
+                    grants, grants is null ? null : replacement =>
+                    {
+                        var scope = replacement.Selection;
+                        drawCount = checked(drawCount + replacement.Mesh.Vertices.Length);
+                        if (drawCount > _visualBudget.DrawItemLimit) DrawLimit();
+                        (completed ??= []).Add(new(active.Definition.Id, active.Definition.RuntimeHash, active.Definition.PackageIdentity,
+                            scope.Target, scope.BindingId, scope.DrawUnits, scope.Clusters,
+                            replacement.Source.Parts, replacement.Source.Bounds, replacement.Mesh));
+                    }, token);
 
                 void AddBatch(OverlayBatch batch, bool reserveItems)
                 {
@@ -136,6 +152,7 @@ internal sealed partial class FrameEffectHost
             .WithOverlaySnapshot([.. batches.OrderBy(batch => order[batch.InstanceId]).ThenBy(static batch => batch.Id.Value, StringComparer.Ordinal)],
                 diagnostics.Snapshot(), _visualBudget,
                 owners: PreparedOverlayOwners);
+        if (completed is not null) result = result.WithReplacements([.. completed]);
         transaction.Commit(token); return result;
     }
 

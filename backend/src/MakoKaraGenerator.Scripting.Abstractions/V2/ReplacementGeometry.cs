@@ -39,6 +39,22 @@ internal sealed class ReplacementGeometry
     internal ReplacementSelection Get(TextTarget target) => _targets.TryGetValue(target, out var value)
         ? value : throw new EffectOutputException("InvalidReplacementTarget", "本体替换需要当前装载的真实独立绘制单元。");
 
+    internal IEnumerable<ReplacementSelection> Descendants(ReplacementSelection source)
+    {
+        yield return source;
+        if (source.Target is TextTarget.Cluster) yield break;
+        if (source.Target is TextTarget.Line)
+            foreach (var token in source.Clusters.Select(cluster => cluster.TokenId).Distinct())
+                if (_targets.TryGetValue(new TextTarget.Family(new(token, source.BindingId)), out var family))
+                    yield return family;
+        if (source.Target is TextTarget.Line or TextTarget.Family)
+            foreach (var token in source.Clusters.Select(cluster => cluster.TokenId).Distinct())
+                if (_targets.TryGetValue(new TextTarget.Base(new(token, source.BindingId)), out var basic))
+                    yield return basic;
+        foreach (var cluster in source.Clusters)
+            if (_targets.TryGetValue(new TextTarget.Cluster(cluster), out var leaf)) yield return leaf;
+    }
+
     private void Add(TextTarget target, BindingId binding, IEnumerable<DrawUnitId> units, IEnumerable<TextClusterTarget> clusters)
     {
         var values = clusters.DistinctBy(c => c.DrawUnitId).ToImmutableArray();

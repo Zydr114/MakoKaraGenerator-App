@@ -35,8 +35,10 @@ internal sealed class FrameSession(FrameEffectHost host) : IEvaluatedFrameSource
                     _poisoned = false;
                 }
                 RuntimeDiagnosticBuffer diagnostics = new(host.Diagnostics.Snapshot());
-                PreparedRenderFrame result = host.Evaluate(timeUs, outputMode, target, diagnostics, cancellationToken);
-                result = host.PreparePureVisuals(result, diagnostics, cancellationToken);
+                var replacements = new FrameEffectHost.ReplacementTransaction();
+                PreparedRenderFrame result = host.Evaluate(timeUs, outputMode, target, diagnostics, cancellationToken,
+                    replacements: replacements);
+                result = host.PreparePureVisuals(result, diagnostics, replacements, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 return result;
             }

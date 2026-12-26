@@ -36,6 +36,14 @@ internal sealed partial class FrameEffectHost
         Require(!output.GroupOpacities.IsEmpty, "StyleModulation", "group");
         Require(output.TextWrites.Any(static write => write is V2.TextWrite.Opacity { Target: V2.TextTarget.Line }), "StyleModulation", "line");
         Require(output.TextWrites.Any(static write => write is V2.TextWrite.Opacity { Target: V2.TextTarget.Cluster }), "StyleModulation", "cluster");
+        foreach (var write in output.TextWrites)
+            if (write is V2.TextWrite.Replacement)
+                Require(true, "VisualTransform", write.Target switch
+                {
+                    V2.TextTarget.Line => "line", V2.TextTarget.Family => "tokenFamily",
+                    V2.TextTarget.Base => "baseToken", V2.TextTarget.Cluster => "cluster",
+                    _ => throw new EffectOutputException("InvalidReplacementTarget", "非法本体替换目标。"),
+                });
         foreach (var write in output.TransientGlows) RequireDecoration(write.Target);
         foreach (var write in output.TransientShadows) RequireDecoration(write.Target);
         foreach (var write in output.TextWrites.OfType<V2.TextWrite.MaterialLayer>()) RequireDecoration(write.Target);

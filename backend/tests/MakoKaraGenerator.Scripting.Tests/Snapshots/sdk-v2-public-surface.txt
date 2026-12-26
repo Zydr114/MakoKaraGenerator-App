@@ -2786,6 +2786,8 @@ type struct MakoKaraGenerator.Scripting.V2.TextFrame
   property MakoKaraGenerator.Scripting.V2.DeclareContext Source { get; }
   property MakoKaraGenerator.Scripting.V2.MediaFeatures Media { get; }
   property MakoKaraGenerator.Scripting.V2.SourceIndexes Indexes { get; }
+  property MakoKaraGenerator.Scripting.V2.TextGeometryIndex GeometryIndex { get; }
+  property MakoKaraGenerator.Scripting.V2.TextGeometryIndex Text { get; }
   property MakoKaraGenerator.Scripting.V2.TimelineIndex Timeline { get; }
   property MakoKaraGenerator.Scripting.Vector2 CanvasSize { get; }
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.GroupGeometrySample> GroupGeometry { get; }
@@ -2796,6 +2798,19 @@ type struct MakoKaraGenerator.Scripting.V2.TextFrame
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.TextLineLoad> LineLoads { get; }
   property System.Int64 TimeUs { get; }
   property System.Int64? ProjectDurationUs { get; }
+type sealed class MakoKaraGenerator.Scripting.V2.TextGeometryIndex
+  method MakoKaraGenerator.Scripting.GeometrySample? Get(MakoKaraGenerator.Scripting.V2.TextTarget target)
+  method MakoKaraGenerator.Scripting.Point2? GetBaseline(MakoKaraGenerator.Scripting.V2.TextTarget target)
+  method MakoKaraGenerator.Scripting.Rect2? GetAdvanceBounds(MakoKaraGenerator.Scripting.V2.TextTarget target)
+  method MakoKaraGenerator.Scripting.Rect2? GetInkBounds(MakoKaraGenerator.Scripting.V2.TextTarget target)
+  method MakoKaraGenerator.Scripting.V2.TextLineLoad? GetLineLoad(MakoKaraGenerator.Scripting.BindingId bindingId)
+  method MakoKaraGenerator.Scripting.V2.TextSelector Select()
+  method MakoKaraGenerator.Scripting.V2.TextTarget? GetParent(MakoKaraGenerator.Scripting.V2.TextTarget target)
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.RubyGeometrySample> GetRuby(MakoKaraGenerator.Scripting.TokenFamilyTarget family)
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.TokenGeometrySample> GetFamilies(MakoKaraGenerator.Scripting.LineTarget line)
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.TextClusterGeometrySample> ClustersInSourceOrder(MakoKaraGenerator.Scripting.LineTarget line)
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.TextClusterGeometrySample> ClustersInVisualOrder(MakoKaraGenerator.Scripting.LineTarget line)
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.TextTarget> GetChildren(MakoKaraGenerator.Scripting.V2.TextTarget target)
 type sealed class MakoKaraGenerator.Scripting.V2.TextLineLoad : System.IEquatable<MakoKaraGenerator.Scripting.V2.TextLineLoad>
   ctor (MakoKaraGenerator.Scripting.FrameLine line, MakoKaraGenerator.Scripting.V2.TextLinePhase phase = 0, System.Int64? hideTimeUs = null, System.Int64 exitDurationUs = 0, System.Double exitProgress = 0)
   ctor (MakoKaraGenerator.Scripting.FrameLine line, MakoKaraGenerator.Scripting.V2.TextLinePhase phase, System.Int64? hideTimeUs, System.Int64 exitDurationUs, System.Double exitProgress, System.Int64 revealTimeUs)
@@ -2845,6 +2860,22 @@ type sealed class MakoKaraGenerator.Scripting.V2.TextOutputSnapshot : System.IEq
   method virtual System.String ToString()
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.TextWrite> Writes { get; }
   property static MakoKaraGenerator.Scripting.V2.TextOutputSnapshot Empty { get; }
+type struct MakoKaraGenerator.Scripting.V2.TextSelector
+  method MakoKaraGenerator.Scripting.V2.TextSelector BaseOnly()
+  method MakoKaraGenerator.Scripting.V2.TextSelector ChorusOnly()
+  method MakoKaraGenerator.Scripting.V2.TextSelector InLoad(MakoKaraGenerator.Scripting.BindingId bindingId)
+  method MakoKaraGenerator.Scripting.V2.TextSelector IndependentOnly()
+  method MakoKaraGenerator.Scripting.V2.TextSelector RubyOnly()
+  method MakoKaraGenerator.Scripting.V2.TextSelector WherePhase(MakoKaraGenerator.Scripting.V2.TextSingingPhase phase)
+  method MakoKaraGenerator.Scripting.V2.TextSelector WhereSinger(MakoKaraGenerator.Scripting.PerformerId singer)
+  method MakoKaraGenerator.Scripting.V2.TextSelector WithInk()
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.TextClusterGeometrySample> InSourceOrder()
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.TextClusterGeometrySample> InVisualOrder()
+type enum MakoKaraGenerator.Scripting.V2.TextSingingPhase : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  value Current = 2
+  value Missing = 0
+  value Pending = 1
+  value Sung = 3
 type enum MakoKaraGenerator.Scripting.V2.TextState : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
   value Both = 2
   value Sung = 1

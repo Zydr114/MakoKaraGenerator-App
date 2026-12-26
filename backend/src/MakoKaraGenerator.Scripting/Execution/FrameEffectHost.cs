@@ -127,6 +127,7 @@ internal sealed partial class FrameEffectHost : IDisposable
         var sourceGroupIds = scene.Elements.Where(static node => node.SourceNodeId is null).Select(static node => node.Id).ToHashSet(StringComparer.Ordinal);
         var sourceGroups = scene.GroupGeometries.Where(group => sourceGroupIds.Contains(group.Target.NodeId.Value)).ToImmutableArray();
         var allTokens = FrameProjection.Tokens(scene);
+        Lazy<V2.TextGeometryTable>? sharedGeometry = null;
         Dictionary<TokenFamilyTarget, Affine2> combined = [];
         Dictionary<BaseTokenTarget, Affine2> baseTransforms = [];
         Dictionary<BaseTokenTarget, StyleUpdate> baseStyles = [];
@@ -190,6 +191,7 @@ internal sealed partial class FrameEffectHost : IDisposable
                 new() { TokensInBinding = tokens, LinesInBinding = lines, MarksInBinding = marks, Groups = FrameProjection.Groups(scene) },
                 scopedGeometry, scopedLines, scopedMarks, sourceGroups, definition.Binding, outputMode, cancellationToken)
             {
+                SharedGeometry = sharedGeometry ??= new(() => new(scene.TokenGeometries, scene.LineGeometries, allTokens, cancellationToken)),
                 LineLoads = active.Pure is null ? default : PresentationIndex.ProjectLineLoads(timeUs, scope, lines,
                     definition.PackageDefinition!.Contents.LineExitDurationUs, _presentationIndex, synthetic),
             };

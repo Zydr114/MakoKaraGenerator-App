@@ -86,18 +86,20 @@ internal sealed partial class FrameEffectHost
         try
         {
             TextOutput? output = null;
+            TextGeometryIndex? geometry = null;
             try
             {
                 var loads = frame.LineLoads.IsDefault ? PresentationIndex.LineLoads(scene,
                     frame.Presentations.LinesInBinding, active.Definition.PackageDefinition!.Contents.LineExitDurationUs) : frame.LineLoads;
                 TextFrame input = new(pure.Source, frame, loads, media);
+                geometry = input.GeometryIndex;
                 output = new(input, pure.Source.GrantedCapabilities,
                     [.. writableGroups.Select(static group => group.Target)]) { GraphCancellation = token };
                 pure.Instance.Evaluate(in input, pure.Prepared, output);
                 token.ThrowIfCancellationRequested();
                 return ComposePureOutput(output.Complete(), token);
             }
-            finally { output?.Invalidate(); }
+            finally { geometry?.Invalidate(); output?.Invalidate(); }
         }
         finally { media.Invalidate(); }
     }

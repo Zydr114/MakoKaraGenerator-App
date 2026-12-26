@@ -1,6 +1,6 @@
 # MKFX SDK v2 实现地图
 
-**适用基线**　App 主线 `eadfe4ac`。本文面向维护者，记录已接通的行为和扩展边界。编写效果包请查[脚本 SDK v2 API 参考](../style-reference/script-sdk-v2.md)，公开类型以 [Scripting.Abstractions](../../backend/src/MakoKaraGenerator.Scripting.Abstractions) 和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)交叉核对。
+**适用基线**　SDK 2.2.0，包格式 3。本文面向维护者，记录已接通的行为和扩展边界。编写效果包请查[脚本 SDK v2 API 参考](../style-reference/script-sdk-v2.md)，公开类型以 [Scripting.Abstractions](../../backend/src/MakoKaraGenerator.Scripting.Abstractions) 和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)交叉核对。
 
 判断一项能力是否可用，需要沿着清单读取、编译、Worker 准入、脚本写入、帧合成、后端执行和像素测试逐层确认。例如图文件允许表达多种坐标空间，当前执行器只接受画布空间。
 
@@ -40,7 +40,7 @@
 | --- | --- |
 | `packageId`、包自身 `version`、`revision` | 包名和作者版本用于识别，工程按包 ID 与内容修订固定实际字节。工程实例还保存导出、参数、种子、绑定、订阅、图层等信息 |
 | `packageVersion = 3` | 归档清单格式。现有大量 v2 包已经使用数字 3 |
-| `sdkVersion = 2.0.x` | [Core 的选择器](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageProfiles.cs)检查规范版本及主次版本。当前 Worker 代表值为 `2.0.0`，不能据此假定接受 `2.1` |
+| `sdkVersion = 2.0.x / 2.1.x / 2.2.x` | [Core 的选择器](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageProfiles.cs)检查规范版本及主次版本。Worker 逐档上报能力。同一次版本内补丁号不影响能力，旧清单不会自动取得新权限 |
 | `skia-ganesh-3.119.4-v2` | 包的执行 profile。启用效果实例或引用运行时源材质要求 Vulkan，闲置包本身不触发此设备要求 |
 | `skia-raster-3.119.4-v1` | [包内 shader 程序格式](../../backend/src/MakoKaraGenerator.Core/Effects/ShaderProgramDefinition.cs)，由独立的编译与反射逻辑校验。名称不代表 SDK v2 可以回落 CPU |
 | 工程、HTTP、Worker、编译缓存 | [工程 Schema](../../backend/src/MakoKaraGenerator.Core/Projects/Project.cs) 在本基线为 38。HTTP 合同、Worker 能力、编译规则和产物格式各自演进，与产品版本独立 |
@@ -58,7 +58,7 @@
 - [脚本编译器](../../backend/src/MakoKaraGenerator.Scripting.Compiler/README.md)将源文件与入口、编译选项、引用与 SDK 字节身份、规则版本纳入编译键。参数或种子变化可以复用编译产物，帧准备数据仍须按固定输入重新判定。
 - [纯度分析器](../../backend/src/MakoKaraGenerator.Scripting.Compiler/ScriptV2PurityAnalyzer.cs)检查受支持的调用、可变状态、准备数据和阶段句柄逃逸，并提示逐帧分配。它不能证明任意程序终止，也不能取代进程和资源隔离。
 - 宿主固定源码、资源与产物，Worker 通过 [ScriptPreparedInput](../../backend/src/MakoKaraGenerator.Scripting/Compilation/ScriptPreparedInput.cs) 和固定产物提供器核对身份。失配应明确失败，不能依靠 Worker 临时重编译纠正。
-- [宿主准入](../../backend/src/MakoKaraGenerator.Backend.Hosting/WorkerPackageProfileAdmission.cs)与 [Worker 上报](../../backend/src/MakoKaraGenerator.Backend.Worker/WorkerPackageProfiles.cs)当前均围绕单一 v2 profile。准备输入收集快照内包的 profile，而实际 C# 编译按启用实例和源材质筛选。将来并存多个 SDK 时，需要分别定义读取、编译和执行的准入条件。
+- [宿主准入](../../backend/src/MakoKaraGenerator.Backend.Hosting/WorkerPackageProfileAdmission.cs)与 [Worker 上报](../../backend/src/MakoKaraGenerator.Backend.Worker/WorkerPackageProfiles.cs)逐档核对版本与能力集合。准备输入收集快照内包的 profile，实际 C# 编译按启用实例和源材质筛选。2.1 起可用 `optionalRequires` 声明静态回退。2.2 在 2.1 基础上加入 `cluster.opacity`、`line.opacity` 和 `timeline.events.v2`。
 
 ## 3. 一次求值里作者能读写什么
 
@@ -72,6 +72,12 @@
 
 歌曲时间以 `long` 微秒表示，一般时间范围为左闭右开。粒子出生查询使用两端包含的闭窗。源行或词元身份可对应多次装载，定位可写目标要保留 `BindingId`。注音和基础字共用字族，独立寻址时还要保留字簇的真实绘制单元及 `RubyId`。
 
+### SDK 2.2 的索引与生命周期
+
+- `TextLineLoad.RevealTimeUs` 保留真实装载起点，冻结的退场副本沿用同一时刻。旧五参数构造和没有真实装载的编辑试样使用零。每个采样时刻共享[几何表](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextGeometryIndex.cs)。`TextFrame.Geometry` 保留原数组签名，`GeometryIndex` 和 `Text` 提供按调用限定的查询视图。[选择器](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextSelector.cs)按真实整形单元筛选，不能绕过目标权限。
+- [事件索引](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/FrameEventIndex.cs)基于已裁剪的源订阅，复用原时间线并补入有定时的注音分段。装载事件按装载标识区分，真实演唱按源身份区分，播放头变化来自光标后继关系。文字与晚期阶段的 [Events](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/FrameEvents.cs) 默认以当前帧为基准，前查含当前微秒，后查严格晚于当前微秒。区间查询左闭右开。
+- 动画标准库只使用显式参数、种子或确定性随机流。作者通过 `Animation`、`Window` 和 `Stagger` 自行安排过渡，布局层只给出装载与隐藏时刻。
+
 **纯求值不等于当前会话可并发调用。** `FrameSession` 用信号量串行准备帧，失败后可重载。稳定的目标时间求值有利于分段渲染，不能据此推断脚本实例、原生图形对象或帧服务可并发复用。
 
 ## 4. 文字、网格、播放头与粒子
@@ -80,11 +86,12 @@
 | --- | --- |
 | 字族 | 仿射、Warp、透明度、两态外观、扫字、图、材质参数，覆盖基础字与注音 |
 | 基础字 | 仿射、Warp、透明度、两态外观、扫字、材质参数，注音保留父族语义 |
-| 字簇 | 仿射和 Warp。共享字形需检查 `CanTransformIndependently`，按真实整形单元处理 |
-| 行 | 仿射、图。退场由装载与副本机制提供时间和几何，动画交由效果实现 |
+| 字簇 | 仿射、Warp 和透明度。共享字形需检查 `CanTransformIndependently`，按真实整形单元处理 |
+| 行 | 仿射、图和装载透明度。退场由装载与副本机制提供时间和几何，动画交由效果实现 |
 | 组 | 仿射、隔离合成透明度、组图，受父树和写范围约束 |
 | 文字标记 | 仿射、Warp、外观、扫字、图、材质参数 |
 
+- `MultiplyOpacity` 对同一目标的多个写入累乘。行因子覆盖该装载的基础字与注音，字簇因子只影响指定单元。阴影和共享辉光按贡献加权，零透明单元不能在邻字光晕中挖洞。材质先按原始区域校验，再应用加权覆盖。临时辉光仍用字族、基础字或文字标记的 `AddGlow`。
 - [仿射](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextOutput.cs)先写 A 再写 B 得到 B × A。[Warp](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextOutput.Warp.cs)为同层整体替换，`null` 显式清除，同层先网格后仿射。基础字簇经 Cluster → Base → Family，注音字簇经 Cluster → Family，再进入行与组。
 - [GridWarp](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/GridWarp.cs)每轴 1 至 32 格，每格固定对角线，三角形正向且非退化，边界简单。源域需覆盖墨迹、外扩效果及子变换。它适合可连续追踪的二维变形，无法描述任意折叠和深度遮挡。
 - [几何映射](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/TextGeometryMapping.cs)区分点和局部向量。[矩形投影](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/TextGeometryMapping.Mesh.cs)处理分片三角形。[Skia Warp](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaTextWarpRenderer.cs)先光栅化源层，再用带纹理坐标的 `SKVertices` 绘制。最大局部缩放会影响整张源表面的采样密度。
@@ -99,14 +106,16 @@
 | --- | --- |
 | 在 token、line、node 空间执行图 | 解析器认识这些名字，[执行器](../../backend/src/MakoKaraGenerator.Rendering.Skia/Effects/CompiledImageGraph.cs)只接受 `Canvas`。[测试](../../backend/tests/MakoKaraGenerator.Rendering.Tests/PackageImageGraphsTests.cs)明确断言 `UnsupportedGraphExecutionSpace` |
 | 用图变换同时移动文字和播放头 | [直接图准入](../../backend/src/MakoKaraGenerator.Scripting/Compilation/DirectGraphEffectValidation.cs)与[场景预检](../../backend/src/MakoKaraGenerator.Rendering.Skia/Effects/CompiledImageGraph.ScenePreflight.cs)要求 `ColorOnly`。要同步锚点应写文字几何 |
-| 任意高精度中间数据 | 公开语义为 Color、Coverage。[节点绘制](../../backend/src/MakoKaraGenerator.Rendering.Skia/Effects/CompiledImageGraph.Drawing.cs)支持 RuntimeShader、Blur、Mask、Transform、Blend，常规节点光栅表面为预乘 BGRA8888，coverage 走原始采样 |
+| 任意高精度中间数据 | 公开语义为 Color、Coverage。[节点绘制](../../backend/src/MakoKaraGenerator.Rendering.Skia/Effects/CompiledImageGraph.Drawing.cs)支持 RuntimeShader、Blur、Mask、Transform、Blend，Color 使用线性预乘 RGBA16F，Coverage 使用 BGRA8888 并走原始采样 |
 | 动态自由路径和任意网格 | 晚期可绘制圆点、线段、拖尾、图片精灵、SVG 与图集精灵。`DrawPaths` 使用注册 SVG 资源，投影网格可读，尚无任意作者三角网格写入 API |
 
 有活动背景依赖的图在透明输出中走原图旁路，材质用声明的 fallback，即使该背景输入为 optional 也一样。不透明输出缺少必需背景媒体时同样旁路或回退，可选背景媒体可用工程底色。判断依赖时要考虑实际枚举选择。验证应同时检查预乘颜色、覆盖、合成顺序和诊断。
 
 <a id="glow-boundaries"></a>
 
-### 5.1 辉光为何在入场末尾跳变
+### 5.1 辉光跳变的历史基线
+
+以下测量记录 P0 之前的行为。自 2.1 起，渲染计划合并共享轮廓，作者可以用 `AddGlow`、`CrossFadeGlow` 叠加临时光，或通过 `GlowSlot` 指定合并范围。`SetGlow` 仍保留覆盖语义。
 
 补测基线为 App `5eb7baca` 和 [OfficialMkfxSamples @ f11e824 的「折光记忆」](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples/tree/f11e8247c13911fce39b480d2c0f631e6e2707ae/packages/PossibleWorldTransition/package)（`makokara.official.possible-world-transition`）。同一镜头能分离出两种原因。先查准备帧里谁提供辉光，再查哪些轮廓一起接受模糊。
 
@@ -137,6 +146,8 @@
 预览可以固定为 Pending，完整分析就绪后需切换输入代次。正式验证和导出等待完整分析结果再固定状态。透明输出向脚本提供 `NoMedia / TransparentOutput`。背景图像通过 shader 输入进入渲染阶段，脚本矩形查询不会返回原始帧。当前 [MDX 分离](../../backend/src/MakoKaraGenerator.Backend.Hosting/Audio/MultitrackAudioExport.cs)用于多轨音频工作流，不能据此推断脚本已有分轨查询。
 
 ## 7. 修改前先选回归样本
+
+SDK 2.2 的跨版本回归见[三档效果包同屏与重放](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V22MixedPackageTests.cs)、[透明度与目标权限](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2TextOpacityPackageTests.cs)和 [Worker 分档准入](../../backend/tests/MakoKaraGenerator.Backend.Hosting.Tests/WorkerPackageProfileAdmissionTests.cs)。
 
 | 变更风险 | 最小定位路径 |
 | --- | --- |

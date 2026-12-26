@@ -1,6 +1,6 @@
 # MKFX SDK v2 增强与优化计划
 
-**状态　下一阶段主计划（已细化定型）。** 停止 SDK v3 整体换代，在现有 SDK v2 纯求值骨架上按次版本能力阶梯（`2.1`、`2.2`…）持续增强。保持 `packageVersion = 3` 与旧 `2.0.x` 包零改动兼容，优先解决多包冲突、绘制跳变与线性合成底座，再依次开放结构化索引、真实字形、Local UV、连续图/材质参数槽、解析可组合变形、浮点数据表面、全量音频轨、2.5D、表面复用、本体替换与快门运动模糊。
+**状态　P0（SDK 2.1.0）与 P1（SDK 2.2.0）已实现，后续批次的次版本仍待确定。** 停止 SDK v3 整体换代，在现有 SDK v2 纯求值骨架上按次版本能力阶梯（`2.1`、`2.2`…）持续增强。保持 `packageVersion = 3` 与旧 `2.0.x` 包零改动兼容，优先解决多包冲突、绘制跳变与线性合成底座，再依次开放结构化索引、真实字形、Local UV、连续图/材质参数槽、解析可组合变形、浮点数据表面、全量音频轨、2.5D、表面复用、本体替换与快门运动模糊。
 
 **如何阅读**　本文分为三部分：先给出基于代码核查的**现状缺口与顶层决策**，再给出 **P0–P8 分批工程实施细则**（含代码落点、能力名、约束与退出条件），最后是各专题的接口与渲染设计草图。拟议类型名、签名和能力名均以落地时的公开接口快照为准；编写现有 `2.0.x` 包请查 [SDK v2 API 参考](../style-reference/script-sdk-v2.md)，定位现有实现请查 [v2 实现地图](../architecture/mkfx-sdk-v2.md) 与[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)。
 
@@ -87,8 +87,8 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 | 批次 | 建议次版本 | 工作范围 | 退出条件 |
 |---|---|---|---|
 | **P0** | `2.1` | 准入次版本化与 `optionalRequires`、统一渲染计划、线性预乘 `RGBA16F` 合成、共享辉光、临时光/阴影槽、图权重与后端冲突诊断 | [辉光基线](../architecture/mkfx-sdk-v2.md#glow-boundaries)能区分包停写与渲染分批；零权重、恒等写入和省略等价；线性基线与旧 `2.0.x` 回归全通过 |
-| **P1** | `2.1` / `2.2` | 装载 `RevealTimeUs` 与共享索引、字簇与行透明度、时间线事件查询、C# 动画/错峰/噪声标准库 | 多字词元、注音、连字、重装载和退场副本独立定位；隐藏单簇无邻字误伤；零长与压缩窗口确定 |
-| **P2** | `2.2` | 真实字形轮廓 `GlyphOutline`、通用 `Path2`、扫字场与真实笔画墨迹交集 | 孔洞、停顿、RTL 排版、注音分段、空白与位图/无轮廓字形均有明确结果 |
+| **P1** | `2.2` | 装载 `RevealTimeUs` 与共享索引、字簇与行透明度、时间线事件查询、C# 动画/错峰/噪声标准库 | 多字词元、注音、连字、重装载和退场副本独立定位；隐藏单簇无邻字误伤；零长与压缩窗口确定 |
+| **P2** | 待定 | 真实字形轮廓 `GlyphOutline`、通用 `Path2`、扫字场与真实笔画墨迹交集 | 孔洞、停顿、RTL 排版、注音分段、空白与位图/无轮廓字形均有明确结果 |
 | **P3** | `2.3` | Local/Glyph UV、Graph & Material 统一 `Declare` 参数槽、SkSL 预处理器（`#include <mako/*>` + `mako.*` 自动输入） | 平移/旋转/变形时字纹贴附，多目标连续调参替代 25,088 项查表，行号映射与缓存键完整 |
 | **P4** | `2.4` | 解析 `Deformer` 链、最终几何映射补全、自由 `DrawPath / Mesh2D / Ribbon / Polyline / Instances` 与细粒度 `VisualLayer` | 叠加非线性变形时源 UV、扫字、轮廓与锚点一致，零 GPU 回读，丝带连续贴图 |
 | **P5** | `2.5` | 非颜色浮点数据表面、按需 SDF/梯度/法线、实例私有临时材质层 `AddMaterialLayer`、高频内置图节点 | 玻璃/金属字通过局部与屏幕采样对照，负数与超白值跨图保留，未用数据表面零分配 |
@@ -115,9 +115,9 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 #### P1：装载索引、字簇/行透明度、时间线事件与 C# 作者标准库
 
 - **解决的缺陷**：消灭作者重复手写几何筛选、错峰计算与缓动模板；补全多字词元内单字簇与整行隐藏能力。
-- **拟议新增能力**：`cluster.opacity`、`line.opacity`、`timeline.events.v2`。
+- **2.2 新增能力**：`cluster.opacity`、`line.opacity`、`timeline.events.v2`。
 - **核心代码落点**：
-  - `MakoKaraGenerator.Scripting.Abstractions/V2/`：[TextFrame.cs](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextFrame.cs) 为 `TextLineLoad` 补全 `RevealTimeUs`；新增共享只读索引 `frame.Geometry` 与链式选择器 `frame.Text.Select()`；扩展 [TextOutput.cs](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextOutput.cs) 的 `MultiplyOpacity` 支持 `Cluster` 与 `Line`；扩展 `frame.Events` 查询接口；新增纯函数标准库命名空间（`Animation / Window / Stagger / Ease / MathEx / Noise`）。
+  - `MakoKaraGenerator.Scripting.Abstractions/V2/`：[TextFrame.cs](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextFrame.cs) 为 `TextLineLoad` 补全 `RevealTimeUs`；保留 `frame.Geometry` 数组，新增共享只读索引 `frame.GeometryIndex` 与链式选择器 `frame.Text.Select()`；扩展 [TextOutput.cs](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/TextOutput.cs) 的 `MultiplyOpacity` 支持 `Cluster` 与 `Line`；扩展 `frame.Events` 查询接口；新增纯函数标准库（`Animation / Window / Stagger / Ease / MathEx / Noise`）。
   - `MakoKaraGenerator.Scripting/Projection` & `Compiler`：每帧建立一次共享查询索引；纯度分析器 [ScriptV2PurityAnalyzer.cs](../../backend/src/MakoKaraGenerator.Scripting.Compiler/ScriptV2PurityAnalyzer.cs) 放行新标准库纯方法。
   - `MakoKaraGenerator.Rendering.Abstractions` & `Rendering.Skia`：`PreparedRenderFrame` 承载字簇与行透明度，统一渲染计划在透明度为 0 时隐藏对应单元及其附属阴影/辉光，且不得在邻字共享光晕中挖洞。
 - **跨层影响**：无工程 Schema 或 HTTP 合同变化。
@@ -200,7 +200,7 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 
 | 拟议入口 | 返回内容 |
 |---|---|
-| `frame.Geometry.Get(target)`、`GetLineLoad(bindingId)` | 目标几何、装载时间（含 `RevealTimeUs`）和装载身份 |
+| `frame.GeometryIndex.Get(target)`、`GetLineLoad(bindingId)` | 目标几何、装载时间（含 `RevealTimeUs`）和装载身份 |
 | `ClustersInVisualOrder(line)`、`ClustersInSourceOrder(line)` | 按视觉序或源序排列的真实整形单元 |
 | `GetFamilies(line)`、`GetRuby(family)`、`GetChildren(target)`、`GetParent(target)` | 字族、注音与父子关系 |
 | `GetInkBounds(target)`、`GetAdvanceBounds(target)`、`GetBaseline(target)` | 墨迹、排版占用与基线 |
@@ -335,9 +335,9 @@ CPU、Shader、粒子共享同一份有方向的分段演唱数据。到达时�
 
 ### 4.2 时间线事件（API）
 
-`frame.Events.Previous(...)`、`Next(...)`、`Query(startUs, endUs)`、`Count(...)`、`Nth(...)`、`Ordinal(...)` 支持按演唱者、重复次数与源事件筛选。候选事件有 `LineRevealed`、`LineHidden`、`TokenStarted`、`TokenCompleted`、`RubyStarted`、`RubyCompleted`、`PlaybackHeadChanged`。
+`frame.Events.Previous(...)`、`Next(...)`、`Query(startUs, endUs)`、`Count(...)`、`Nth(...)`、`Ordinal(...)` 支持按演唱者、重复次数与源事件筛选。SDK 2.2 事件有 `LineRevealed`、`LineHidden`、`TokenStarted`、`TokenCompleted`、`RubyStarted`、`RubyCompleted`、`PlaybackHeadChanged`。
 
-查询使用整数微秒与半开区间，事件按稳定身份排序。入场、演唱和退场可重叠。旧装载的 `ExitReplica` 沿用原身份，隐藏后只保留一份副本，各包按自己的时钟求值。重装载另取新身份，副本不产生新的起唱事件。
+查询使用整数微秒与半开区间，事件按稳定身份排序。`Previous` 包含当前微秒，`Next` 严格晚于当前微秒。注音按已定时的真实分段生成事件，播放头只记录语义光标切换，预览跳转不生成事件。入场、演唱和退场可重叠。旧装载的 `ExitReplica` 沿用原身份，隐藏后只保留一份副本，各包按自己的时钟求值。重装载另取新身份，副本不产生新的起唱事件。
 
 ---
 
@@ -585,11 +585,18 @@ var scale = audio.Mix.Band(40, 120)
 `Window.Sample(t)` 区分等待、活动、完成，并返回钳制进度。零时长按阶跃处理。`n` 个单元、单个时长 `d`、间隔 `s` 的错峰总长为 `d + max(0, n − 1) × s`，空集无写入。可按窗口等比压缩 `d` 和 `s`，各边界由绝对起点推导。注音可跟随基础字、按位置错峰、独立计时或跟随注音演唱段。曲线允许过冲，写入透明度前按合法域约束。
 
 ```csharp
-// 同一词元内逐字显现，临时光在窗口两端归零
-var u = Animation.Enter(frame.TimeUs, load.RevealTimeUs,
-    durationMs: 500, delayMs: unit.VisualIndex * 40);
-output.MultiplyOpacity(unit.Target, Ease.OutCubic(u));
-output.AddGlow(unit.Target, TextState.Both, data.Glow, weight: 4 * u * (1 - u));
+// 按行内视觉序逐簇显现。临时光按字族写一次，避免同一词元重复叠加。
+var units = frame.Text.Select().InLoad(load.Line.BindingId)
+    .BaseOnly().WithInk().IndependentOnly().InVisualOrder();
+for (int i = 0; i < units.Length; i++)
+{
+    var u = Animation.Enter(frame.TimeUs, load.RevealTimeUs,
+        durationMs: 500, delayMs: i * 40);
+    output.MultiplyOpacity(units[i].Target, Ease.OutCubic(u));
+}
+var t = Animation.Enter(frame.TimeUs, load.RevealTimeUs, durationMs: 500);
+foreach (var family in frame.GeometryIndex.GetFamilies(load.Target))
+    output.AddGlow(family.WithRuby, TextState.Both, data.Glow, weight: 4 * t * (1 - t));
 ```
 
 ### 11.2 SkSL 模块与预处理器（库 + 编译器）

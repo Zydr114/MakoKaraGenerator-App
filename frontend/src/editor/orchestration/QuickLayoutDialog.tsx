@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { OrchestrationProgram } from '../../protocol';
-import { LAYOUT_PRESETS, layoutImpactText, layoutIsNoOp, lineRangeText, type LayoutPresetInfo, type LineRange } from '../model/orchestration';
+import { LAYOUT_PRESETS, layoutImpactText, layoutIsNoOp, lineRangeText, type LayoutPresetInfo } from '../model/orchestration';
+import { Button } from '../ui/Button';
 import { RadioGroup } from '../ui/choices';
 import { FormDialog } from '../ui/FormDialog';
-import { Note } from '../workspace/panel';
-import type { LayoutPreviewState } from './orchestration-store';
+import type { LayoutPreviewState, LayoutScope, LayoutTarget } from './orchestration-store';
 
 /** 卡片上的示意图（只是图标，不代表后端几何）：每个槽位一条横线，位置大致对应预设。 */
 const SKETCH: Record<LayoutPresetInfo['preset'], readonly { x: number; y: number }[]> = {
@@ -24,69 +24,95 @@ const SKETCH: Record<LayoutPresetInfo['preset'], readonly { x: number; y: number
   ],
 };
 
-const sameLines = (a: readonly string[] | undefined, b: readonly string[] | undefined) => (a ?? []).join('\n') === (b ?? []).join('\n');
-
-/**
- * 快速布局（G18，W4 设计 §9.3、§10.4）：选一个预设和范围（整个来源，或时间轴上选中的连续几句），
- * 先预演写明影响，确认后一次套用（一条历史）。
- */
+/** 任何范围扩大都要显式选择。预设与范围两者齐全才预演，套用时传回同一个回执。 */
 export function QuickLayoutDialog(props: {
-  open: boolean;
-  branchName: string;
-  lineCount: number | undefined;
+  target: LayoutTarget;
   program: OrchestrationProgram | undefined;
-  /** 时间轴上选中的句子；没有选中时省略。 */
-  range: LineRange | undefined;
   preview: LayoutPreviewState | undefined;
+  hasTimeline: boolean;
+  stale: boolean;
   busy: boolean;
-  onPreview: (preset: LayoutPresetInfo, lineIds: readonly string[] | undefined) => void;
-  onApply: (preset: LayoutPresetInfo, lineIds: readonly string[] | undefined) => void;
+  onPreview: (preset: LayoutPresetInfo, scope: LayoutScope) => void;
+  onApply: (preview: LayoutPreviewState) => void;
   onClose: () => void;
+  onReselect: () => void;
 }) {
-  const { range } = props;
-  const [chosen, setChosen] = useState<LayoutPresetInfo | null>(null);
-  const [scope, setScope] = useState<'source' | 'range'>('source');
-  // 每次打开时重置：有连续的选中句子就默认只套这几句。在渲染时调整，不留一帧旧状态；之后选中的句子变了也不改范围。
-  const [opened, setOpened] = useState(false);
-  if (props.open !== opened) {
-    setOpened(props.open);
-    if (props.open) {
-      setChosen(null);
-      setScope(range?.contiguous ? 'range' : 'source');
+  const { target, busy, stale } = props;
+  const { branchName, lineCount, selectedIds, range } = target;
+  const needsExtension = !!range && range.count > selectedIds.length;
+  const [chosen, setChosen] = useState<LayoutPresetInfo>();
+  const [scope, setScope] = useState<LayoutScope | ''>(!selectedIds.length ? 'source' : needsExtension || !range ? '' : 'range');
+  const selected = scope === 'range' ? range : undefined;
+  const preview = props.preview?.target === target && props.preview.preset === chosen && props.preview.scope === scope ? props.preview : undefined;
+  const already = preview?.status === 'ready' && !!props.program && layoutIsNoOp(props.program, preview.preset, selected?.lineIds, preview.result);
+  const canApply = !busy && !stale && !already && preview?.status === 'ready';
+  const request = (preset: LayoutPresetInfo | undefined, next: LayoutScope | '') => {
+    if (preset && next && !busy && !stale) props.onPreview(preset, next);
+  };
+  const sourceOption = { value: 'source' as const, label: `整个${branchName}（共 ${lineCount} 句）` };
+  const rangeOption = range && {
+    value: 'range' as const,
+    label: needsExtension
+      ? `扩展到第 ${range.first}–${range.last} 句，含中间 ${range.count - selectedIds.length} 句`
+      : `选中的${lineRangeText(range)}${range.count > 1 ? `（${range.count} 句）` : ''}`,
+  };
+
+  const impact = () => {
+    if (busy) return '正在套用布局…';
+    if (stale) return '请重新打开快速布局，核对最新范围。';
+    if (!scope) return '请选择要套用布局的范围，再查看影响。';
+    if (!chosen) {
+      if (range) return '选择一个预设，先看它会改动什么。';
+      return props.hasTimeline
+        ? '选择一个预设查看影响。只想改几句，可先在时间轴上选连续几句。'
+        : '选择一个预设查看影响。只想改一句，可先在布局参考中双击歌词。';
     }
-  }
-
-  const useRange = scope === 'range' && !!range?.contiguous;
-  const lineIds = useRange ? range.lineIds : undefined;
-  const preview = chosen && props.preview?.preset === chosen.preset && sameLines(props.preview.lineIds, lineIds) ? props.preview : undefined;
-  const already = !!chosen && !!props.program && layoutIsNoOp(props.program, chosen, lineIds);
-
-  // 预演跟着“预设＋范围”走：任何一个变了就按当前的值重新预演，不会拿旧范围发请求。
-  const onPreview = useRef(props.onPreview);
-  onPreview.current = props.onPreview;
-  const scopeKey = (lineIds ?? []).join('\n');
-  useEffect(() => {
-    if (props.open && chosen) onPreview.current(chosen, scopeKey ? scopeKey.split('\n') : undefined);
-  }, [props.open, chosen, scopeKey]);
+    if (!preview || preview.status === 'loading') return '正在预演…';
+    if (preview.status === 'error') return (
+      <>
+        {preview.error} <Button size="sm" variant="text" onPress={() => request(chosen, scope)}>重新预演</Button>
+      </>
+    );
+    return layoutImpactText(preview.result, chosen, already, selected);
+  };
 
   return (
     <FormDialog
-      open={props.open}
-      headline={`快速布局 · ${props.branchName}`}
-      submitText={useRange ? `套用到${lineRangeText(range)}` : `套用到 ${props.branchName}`}
-      submitDisabled={!chosen || preview?.status !== 'ready' || already}
-      busy={props.busy}
-      onSubmit={() => chosen && props.onApply(chosen, lineIds)}
+      open
+      headline={`快速布局 · ${branchName}`}
+      submitText={selected ? `套用到${lineRangeText(selected)}` : scope === 'source' ? `套用到${branchName}（${lineCount} 句）` : '请先选择范围'}
+      submitDisabled={!canApply}
+      busy={busy}
+      onSubmit={() => canApply && props.onApply(preview)}
       onClose={props.onClose}
       className="orch-dialog quick-layout"
-      footerNote="套用是一条历史，可以撤销。"
+      footerNote="套用后可撤销。"
     >
+      {(needsExtension || stale) && !busy && (
+        <div className="layout-alert">
+          <span role="alert">{stale ? '工程或选区已变化，原预演已失效。' : `已选 ${selectedIds.length} 句，布局需要连续段。`}</span>
+          <Button variant="text" size="sm" onPress={props.onReselect}>重新选择</Button>
+        </div>
+      )}
+      <RadioGroup<LayoutScope | ''>
+        label="生效范围"
+        orientation="horizontal"
+        className="layout-scope"
+        value={scope}
+        disabled={busy || stale}
+        options={!rangeOption ? [sourceOption] : needsExtension ? [rangeOption, sourceOption] : [sourceOption, rangeOption]}
+        onChange={(next) => {
+          setScope(next);
+          request(chosen, next);
+        }}
+      />
       <RadioGroup<LayoutPresetInfo['preset'] | ''>
         label="布局预设"
         variant="card"
         orientation="horizontal"
         className="layout-presets"
         value={chosen?.preset ?? ''}
+        disabled={busy || stale}
         options={LAYOUT_PRESETS.map((preset) => ({
           value: preset.preset,
           label: preset.label,
@@ -98,45 +124,19 @@ export function QuickLayoutDialog(props: {
                   <rect key={i} x={bar.x} y={bar.y} width="70" height="6" rx="3" className="layout-sketch-bar" />
                 ))}
               </svg>
-              <span>
-                {preset.slots} 个槽位{props.program?.recognizedLayoutPreset === preset.preset ? ' · 当前' : ''}
-              </span>
+              <span>{preset.slots} 个槽位{props.program?.recognizedLayoutPreset === preset.preset ? ' · 当前默认' : ''}</span>
             </>
           ),
         }))}
-        onChange={(value) => setChosen(LAYOUT_PRESETS.find((p) => p.preset === value) ?? null)}
+        onChange={(value) => {
+          const preset = LAYOUT_PRESETS.find((p) => p.preset === value);
+          setChosen(preset);
+          request(preset, scope);
+        }}
       />
-      <RadioGroup<'source' | 'range'>
-        label="范围"
-        orientation="horizontal"
-        className="layout-scope"
-        value={useRange ? 'range' : 'source'}
-        options={[
-          { value: 'source', label: `整个来源${props.lineCount !== undefined ? `（共 ${props.lineCount} 句）` : ''}` },
-          ...(range
-            ? [{ value: 'range' as const, label: `选中的${lineRangeText(range)}${range.contiguous && range.count > 1 ? `（${range.count} 句）` : ''}`, disabled: !range.contiguous }]
-            : []),
-        ]}
-        onChange={setScope}
-      />
-      <Note>
-        {!range
-          ? '在时间轴上选连续几句，可以只给这几句套用。'
-          : !range.contiguous
-            ? '选中的句子不连续，只套几句需要连续歌词段。'
-            : useRange
-              ? '只给这几句新建片段，其余句子保持原来的调度。'
-              : '整个来源换成新布局，并设为默认容器。'}
-      </Note>
-      <p className={`layout-impact${preview?.status === 'error' ? ' err' : ''}`} aria-live="polite">
-        {!chosen
-          ? '选择一个预设，先看它会改动什么。'
-          : !preview || preview.status === 'loading'
-            ? '正在预演……'
-            : preview.status === 'error'
-              ? preview.error
-              : layoutImpactText(preview.result!, chosen, already, useRange ? range : undefined)}
-      </p>
+      <div className={`layout-impact${preview?.status === 'error' ? ' err' : ''}`} aria-live="polite">
+        {impact()}
+      </div>
     </FormDialog>
   );
 }

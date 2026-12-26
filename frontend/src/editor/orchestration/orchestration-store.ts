@@ -32,11 +32,13 @@ import {
   layoutFailureCodeText,
   layoutFailureText,
   lineRange,
+  linesBetween,
   normalizeLineSelection,
   programOfNode,
   reorderPlan,
   structureFailureText,
   type LayoutPresetInfo,
+  type LineRange,
   type OrchestrationModel,
 } from '../model/orchestration';
 import { clipMembersFailureText, type ClipMembersOperation } from '../model/orchestration-clip-members';
@@ -82,6 +84,8 @@ export interface OrchestrationState {
   panel?: 'clips' | 'leadIns';
   /** 编排命令进行中。 */
   busy?: boolean;
+  /** 打开时锁定来源、选区和修订。 */
+  layoutTarget?: LayoutTarget;
   /** 快速布局对话框里最近一次预演。 */
   layoutPreview?: LayoutPreviewState;
   /** 有句子焦点、只选了一句时，这一句的单句展示（G24）。 */
@@ -110,17 +114,30 @@ export interface GenerationPreviewState {
   error?: string;
 }
 
-/** 快速布局的预演：不改工程、不产生历史。 */
-export interface LayoutPreviewState {
+/** 原始选区与可用的最小连续段分开保存。只有用户明确选了扩展，才传递额外的行。 */
+export interface LayoutTarget {
+  projectSessionId: string;
   branchId: string;
-  preset: LayoutPresetInfo['preset'];
-  /** 范围模式的句子；整个来源时省略。 */
-  lineIds?: string[];
+  branchName: string;
   revision: Revision;
-  status: 'loading' | 'ready' | 'error';
-  result?: BasicLayoutCommandResult;
-  error?: string;
+  lineCount: number;
+  selectedIds: readonly string[];
+  range: LineRange | undefined;
+  expired?: boolean;
 }
+
+export type LayoutScope = 'range' | 'source';
+
+/** 应用时只接收原预演对象，不再从页面重组命令。 */
+export type LayoutPreviewState = {
+  target: LayoutTarget;
+  preset: LayoutPresetInfo;
+  scope: LayoutScope;
+} & (
+  | { status: 'loading' }
+  | { status: 'ready'; result: BasicLayoutCommandResult }
+  | { status: 'error'; error: string }
+);
 
 export type OrchestrationResult = 'applied' | 'unchanged' | 'failed';
 
@@ -281,48 +298,104 @@ export class OrchestrationStore {
     }
   }
 
-  /**
-   * 快速布局预演（G18）：直接经客户端发送，不经过会话，所以不会显示“没有变化”。只保留最新一次。
-   * 给出 lineIds 时只预演这几句（范围模式，G19）。失败时按 failureCode 写明原因。
-   */
-  async previewLayout(branchId: string, preset: LayoutPresetInfo, lineIds?: readonly string[]): Promise<void> {
+  /** 只在打开时计算一次连续段，不能在用户选好预设之后再把范围随选区变化。 */
+  openLayout(): void {
+    if (this.disposed || this.state.busy || this.state.layoutTarget) return;
+    const { branchId, lineIds } = this.state;
+    const branch = this.session.state.branches?.find((b) => b.id === branchId);
+    const lines = this.session.linesOf(branchId);
+    const selectedIds = [...(lineIds ?? [])];
+    const selected = selectedIds.length ? lineRange(lines, selectedIds) : undefined;
+    let range = selected;
+    if (selected && !selected.contiguous) {
+      const ids = linesBetween(lines, selected.first, selected.last)!;
+      range = { ...selected, lineIds: ids, count: ids.length, contiguous: true };
+    }
+    this.previewSeq++;
+    this.patch({
+      layoutTarget: {
+        projectSessionId: this.session.projectSessionId, branchId, branchName: branch?.name || branchId,
+        revision: this.session.latestRevision, lineCount: branch?.lineCount ?? lines.length, selectedIds, range,
+        expired: selectedIds.length !== (selected?.count ?? 0),
+      },
+      layoutPreview: undefined,
+    });
+  }
+
+  /** 同时供弹窗、回执和 FIFO 实际发送前检查，防止目标变化后套用旧预演。 */
+  layoutCurrent(target: LayoutTarget): boolean {
+    const { branchId, revision, selectedIds, range } = target;
+    const { summary, branches, syncing } = this.session.state;
+    const lines = this.session.linesOf(branchId);
+    const selected = this.state.lineIds ?? [];
+    return !this.disposed && !target.expired && this.state.layoutTarget === target && !summary.isReadOnly && !syncing
+      && this.state.status === 'ready' && this.state.branchId === branchId
+      && (!branches || branches.some((b) => b.id === branchId))
+      && target.projectSessionId === this.session.projectSessionId && revision === this.session.latestRevision
+      && revision === summary.projectRevision && revision === this.state.revision
+      && lines.length === target.lineCount && selected.length === selectedIds.length
+      && selectedIds.every((id, i) => selected[i] === id)
+      && (!selectedIds.length || (!!range && range.lineIds.every((id, i) => lines[range.first - 1 + i]?.id === id)));
+  }
+
+  /** 直接经客户端发送，只保留同一弹窗的最新一次。预演不修改工程或产生历史。 */
+  async previewLayout(target: LayoutTarget, preset: LayoutPresetInfo, scope: LayoutScope): Promise<void> {
+    if (!this.layoutCurrent(target) || this.state.busy || this.session.state.pendingCommands > 0) return;
+    const { branchId, projectSessionId, revision } = target;
+    const lineIds = scope === 'range' ? target.range?.lineIds : undefined;
+    if (scope === 'range' && !lineIds?.length) return;
     const seq = ++this.previewSeq;
-    const revision = this.session.latestRevision;
-    const base = { branchId, preset: preset.preset, revision, ...(lineIds?.length ? { lineIds: [...lineIds] } : {}) };
+    const base = { target, preset, scope };
     this.patch({ layoutPreview: { ...base, status: 'loading' } });
+    const current = () => seq === this.previewSeq && this.layoutCurrent(target);
     try {
-      const response = await this.client.projects.command(this.session.projectSessionId, {
+      const response = await this.client.projects.command(projectSessionId, {
         type: 'orchestration.previewBasicLayout',
         ...basicLayoutFields(branchId, preset, lineIds),
-      });
-      if (seq !== this.previewSeq) return;
-      if (!response.basicLayoutResult) throw new Error('预演回执缺少 basicLayoutResult');
-      this.patch({ layoutPreview: { ...base, status: 'ready', result: response.basicLayoutResult } });
+      }, (expected) => expected === revision && current());
+      if (!current()) return;
+      const result = response.basicLayoutResult;
+      if (response.projectSessionId !== projectSessionId || response.projectRevision !== revision || response.changed
+        || !result || result.changed || result.branchId !== branchId || result.preset !== preset.preset || result.scope !== scope
+        || result.affectedLines !== (lineIds?.length ?? target.lineCount)) {
+        throw new Error('返回的预演与当前工程或范围不一致，请重新选择。');
+      }
+      this.patch({ layoutPreview: { ...base, status: 'ready', result } });
     } catch (error) {
-      if (seq !== this.previewSeq) return;
+      if (!current()) return;
       const text = error instanceof BackendError ? layoutFailureText(error.failureCode, error.message, preset.label) : `预演失败：${error instanceof Error ? error.message : String(error)}`;
       this.patch({ layoutPreview: { ...base, status: 'error', error: text } });
     }
   }
 
-  /** 关闭快速布局对话框。 */
+  /** 取消、切页或完成后，排队中的预演与应用同时失效。 */
   endLayoutPreview(): void {
     this.previewSeq++;
-    this.patch({ layoutPreview: undefined });
+    if (this.state.layoutTarget) this.patch({ layoutTarget: undefined, layoutPreview: undefined });
   }
 
-  /**
-   * 快速布局应用（G18）：一条历史；与当前相同时后端是 no-op。成功后结构树选中来源的新默认容器；
-   * 范围模式（G19）选中包含第一句的新片段和它的目标容器。
-   */
-  async applyLayout(branchId: string, preset: LayoutPresetInfo, lineIds?: readonly string[]): Promise<OrchestrationResult> {
+  /** 只应用确认过的预演。读到新修订后聚焦新的默认容器或范围开头所在的片段。 */
+  async applyLayout(preview: LayoutPreviewState): Promise<OrchestrationResult> {
+    const { target, preset, scope } = preview;
+    const current = () => preview === this.state.layoutPreview && this.layoutCurrent(target);
+    if (preview.status !== 'ready' || this.state.busy || this.session.state.pendingCommands > 0 || !current()) return 'failed';
+    const { branchId, revision } = target;
+    const lineIds = scope === 'range' ? target.range?.lineIds : undefined;
+    if (scope === 'range' && !lineIds?.length) return 'failed';
     this.patch({ busy: true });
     try {
       const response = await this.session.command(
         { type: 'orchestration.applyBasicLayout', ...basicLayoutFields(branchId, preset, lineIds) },
-        { failureText: (code) => layoutFailureCodeText(code, preset.label) },
+        { guard: (expected) => expected === revision && current(), failureText: (code) => layoutFailureCodeText(code, preset.label) },
       );
-      if (!response) return 'failed';
+      if (!response) {
+        if (preview === this.state.layoutPreview) this.patch({ layoutPreview: {
+          target, preset, scope, status: 'error', error: this.session.state.notice?.message ?? '套用失败，请重新预演。',
+        } });
+        return 'failed';
+      }
+      if (this.disposed || target !== this.state.layoutTarget) return 'failed';
+      this.endLayoutPreview();
       if (!response.changed) return 'unchanged';
       this.follow = { branchId, revision: response.projectRevision, ...(lineIds?.length ? { firstLineId: lineIds[0]! } : {}) };
       this.followDefault(this.state.model);
@@ -773,6 +846,13 @@ export class OrchestrationStore {
     for (const [k, v] of Object.entries(partial)) {
       if (v === undefined) delete next[k];
       else next[k] = v;
+    }
+    const { layoutTarget, branchId, lineIds } = this.state;
+    if (layoutTarget && !layoutTarget.expired && (next.branchId !== branchId || next.lineIds !== lineIds)) {
+      // 即使切回同名来源或同一组选区，旧回执也不能重新生效。
+      this.previewSeq++;
+      next.layoutTarget = { ...layoutTarget, expired: true };
+      delete next.layoutPreview;
     }
     this.state$.set(next as unknown as OrchestrationState);
     if ('lineFocus' in partial || 'lineIds' in partial || 'branchId' in partial) this.refreshPresentation();

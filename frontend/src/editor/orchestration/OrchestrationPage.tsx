@@ -16,7 +16,6 @@ import {
   NODE_KIND_TEXT,
   nodeName,
   nodePath,
-  presetLabel,
   programOfNode,
   quickLayoutBlock,
   roleText,
@@ -293,13 +292,11 @@ export function OrchestrationPage(props: {
     const result = await store.setDefaultContainer(view.branchId, containerId);
     if (result === 'applied') toast(`默认容器已改为“${target && view.model ? nodeName(view.model, target) : containerId}”`, undo);
   };
-  const [layoutOpen, setLayoutOpen] = useState(false);
+  useEffect(() => () => store.endLayoutPreview(), [store]);
   const canLayout = session.supportsCommand('orchestration.previewBasicLayout') && session.supportsCommand('orchestration.applyBasicLayout') && !readOnly;
   const layoutBlock = !program ? NO_PROGRAM : (quickLayoutBlock(branch, program) ?? (canLayout ? undefined : readOnly ? '工程只读，不能快速布局。' : '后端没有开放快速布局。'));
-  const closeLayout = () => {
-    setLayoutOpen(false);
-    store.endLayoutPreview();
-  };
+  const layoutBusy = !!view.busy || state.pendingCommands > 0 || state.syncing || view.status !== 'ready';
+  const layoutTarget = view.layoutTarget;
 
   const clipActions: ClipActions = {
     block: clipBlock,
@@ -380,7 +377,7 @@ export function OrchestrationPage(props: {
             onFocusLine={(line) => store.focusLine(line.branchId, line.lineId)}
             tools={
               <span className="tool-wrap" {...(view.model && layoutBlock ? { title: `快速布局：${layoutBlock}` } : {})}>
-                <Button size="sm" icon="wand_stars" isDisabled={!view.model || !!layoutBlock || !!view.busy} onPress={() => setLayoutOpen(true)}>
+                <Button size="sm" icon="wand_stars" isDisabled={!!layoutBlock || layoutBusy} onPress={() => store.openLayout()}>
                   快速布局…
                 </Button>
               </span>
@@ -491,25 +488,28 @@ export function OrchestrationPage(props: {
       }
       status={<StatusBar state={state} />}
     >
-      <QuickLayoutDialog
-        open={layoutOpen}
-        branchName={branchName}
-        lineCount={branch?.lineCount}
-        program={program}
-        range={range}
-        preview={view.layoutPreview?.branchId === view.branchId ? view.layoutPreview : undefined}
-        busy={!!view.busy}
-        onPreview={(preset, lineIds) => void store.previewLayout(view.branchId, preset, lineIds)}
-        onApply={async (preset, lineIds) => {
-          const target = lineIds && range ? lineRangeText(range) : branchName;
-          const result = await store.applyLayout(view.branchId, preset, lineIds);
-          if (result === 'failed') return;
-          closeLayout();
-          if (result === 'applied') toast(`已套用“${presetLabel(preset.preset)}”到${lineIds ? '' : ' '}${target}`, undo);
-          else toast('已经是这个布局，没有变化');
-        }}
-        onClose={closeLayout}
-      />
+      {layoutTarget && (
+        <QuickLayoutDialog
+          target={layoutTarget}
+          program={program}
+          hasTimeline={!!audio}
+          preview={view.layoutPreview}
+          stale={!store.layoutCurrent(layoutTarget) || !!layoutBlock || state.pendingCommands > 0}
+          busy={!!view.busy}
+          onPreview={(preset, scope) => void store.previewLayout(layoutTarget, preset, scope)}
+          onApply={async (preview) => {
+            const target = preview.scope === 'range' && layoutTarget.range ? lineRangeText(layoutTarget.range) : layoutTarget.branchName;
+            const result = await store.applyLayout(preview);
+            if (result === 'applied') toast(`已套用“${preview.preset.label}”到${target}`, undo);
+            else if (result === 'unchanged') toast('已经是这个布局，没有变化');
+          }}
+          onClose={() => store.endLayoutPreview()}
+          onReselect={() => {
+            store.endLayoutPreview();
+            toast(audio ? '在时间轴上点选第一句，再按住 Shift 点选最后一句。' : '可以在布局参考里双击歌词，选择要调整的一句。');
+          }}
+        />
+      )}
       <AddLeadInDialog
         open={!!addLeadIn}
         program={program}

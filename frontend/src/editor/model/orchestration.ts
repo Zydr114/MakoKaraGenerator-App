@@ -322,27 +322,36 @@ export function layoutFailureText(failureCode: string | null | undefined, messag
 }
 
 /**
- * 应用确定不会变化：预演的 changed 总是 false，不能用来判断，只能按读模型推断。
- * - 整个来源：默认容器已识别为这个预设；
- * - 范围：默认容器已识别为这个预设，并且这几句都没有单独分配（都在默认容器里）。
- * 其他情况（例如这几句已经在某个片段里）读模型看不出来，要等应用回执的 changed:false。
+ * 预演的 changed 总是 false。涉及已有片段时，只有所有目标都已匹配预设，
+ * BasicLayoutOperation 才会提前返回 existingClips=0，不能只检查默认容器。
  */
-export function layoutIsNoOp(program: OrchestrationProgram, preset: LayoutPresetInfo, selectedLineIds?: readonly string[]): boolean {
-  if (program.recognizedLayoutPreset !== preset.preset) return false;
-  if (!selectedLineIds || selectedLineIds.length === 0) return true;
-  const assigned = clipByLine(program);
-  return selectedLineIds.every((id) => !assigned.has(id));
+export function layoutIsNoOp(
+  program: OrchestrationProgram,
+  preset: LayoutPresetInfo,
+  selectedLineIds?: readonly string[],
+  result?: BasicLayoutCommandResult,
+): boolean {
+  if (selectedLineIds?.length) {
+    const assigned = clipByLine(program);
+    if (selectedLineIds.some((id) => assigned.has(id))) return result?.existingClips === 0;
+  } else if (program.clips?.some((clip) => clip.lineIds.length)) {
+    return result?.existingClips === 0;
+  }
+  return program.recognizedLayoutPreset === preset.preset;
 }
 
-/** 预演结果一段话：影响哪些句、新建什么。确定不会变化时说明不会变化。 */
+/** 只说明预演确认的影响。新建片段包括保留原调度的部分，不能一概声称只会多一个片段。 */
 export function layoutImpactText(result: BasicLayoutCommandResult, preset: LayoutPresetInfo, noOp: boolean, range?: LineRange): string {
   if (noOp) return '已经是这个布局，应用不会有变化。';
-  const parts = range
-    ? [
-        `将影响${lineRangeText(range)}${range.count > 1 ? `（${range.count} 句）` : ''}；新建“${preset.label}”容器和 ${preset.slots} 个槽位，只接${range.count > 1 ? '这几句' : '这一句'}（新片段“${SELECTED_SEGMENT_NAME}”）；默认容器不变，其余句子保持原来的调度。`,
-      ]
-    : [`将影响 ${result.affectedLines} 句；新建“${preset.label}”容器和 ${preset.slots} 个槽位，并设为默认容器；原有容器保留。`];
+  const target = range
+    ? `${lineRangeText(range)}${range.count > 1 ? `（${result.affectedLines} 句）` : ''}`
+    : ` ${result.affectedLines} 句`;
+  const parts = [
+    `将影响${target}，套用“${preset.label}”（${preset.slots} 个槽位）。`,
+    range ? '默认容器不变，其余句子保持原来的槽位和显示时间。' : '新布局设为默认容器，原有容器保留。',
+  ];
   if (result.existingClips > 0) parts.push(`涉及 ${result.existingClips} 个已有片段${result.splitClips > 0 ? `，其中 ${result.splitClips} 个需要拆分` : ''}。`);
+  if (result.clipIds?.length) parts.push(`共新增 ${result.clipIds.length} 个片段。`);
   return parts.join('');
 }
 

@@ -406,12 +406,12 @@ try {
   await page.waitFor(js(`return inDialog('.layout-impact').startsWith('将影响');`), '预演结果', 10_000);
   const previewed = { impact: await page.eval(impact), revision: await page.eval(js(`return revision();`)) };
   check(
-    openedCards.join('、') === '单行居中、卡拉 OK 双行、双行居中、三行居中' && openedScopes[0]?.text === '整个来源（共 4 句）' && openedText.includes('在时间轴上选连续几句'),
-    `快速布局对话框：四个预设，范围是整个来源（共 4 句），写明可以在时间轴上选几句（${openedCards.join('、')}）`,
+    openedCards.join('、') === '单行居中、卡拉 OK 双行、双行居中、三行居中' && openedScopes[0]?.text === '整个主歌词（共 4 句）' && openedText.includes('在时间轴上选连续几句'),
+    `快速布局对话框：四个预设，范围是整个主歌词（共 4 句），写明可以在时间轴上选几句（${openedCards.join('、')}）`,
   );
   check(previewed.impact.includes('将影响 4 句') && previewed.impact.includes('2 个槽位') && Number(previewed.revision) === layoutStart, `预演写明影响且不改工程（修订仍是 ${previewed.revision}）：${previewed.impact}`);
   await snapshot(page, 'layout-dialog');
-  await ui.clickInDialog(page, '套用到 主歌词');
+  await ui.clickInDialog(page, '套用到主歌词（4 句）');
   await page.waitFor(js(`return Number(revision()) === ${layoutStart + 1} && !dlg() && rows().length === 5;`), '套用双行居中', 15_000);
   await page.waitFor(js(`return rows().find((r) => r.selected)?.name === '双行居中';`), '选中新的默认容器', 10_000);
   const applied = await page.eval(js(`return { rows: rows(), layout: [layoutTag(), ...sectionLayouts()], containerDisabled: !selectEnabled('默认容器', '.assign'), hint: hint(), toast: toast() };`));
@@ -444,7 +444,7 @@ try {
   await ui.click(page, 'radio', '双行居中', { scope: '@dialog' });
   await page.waitFor(js(`return inDialog('.layout-impact').includes('已经是这个布局');`), '同一预设的预演', 10_000);
   const again = await page.eval(
-    js(`return { current: sq([...dlg().querySelectorAll('.layout-presets .radio')].find((r) => r.querySelector('.radio-label')?.textContent === '双行居中')?.textContent).includes('当前'), submit: !enabled('套用到 主歌词', '@dialog'), revision: revision() };`),
+    js(`return { current: sq([...dlg().querySelectorAll('.layout-presets .radio')].find((r) => r.querySelector('.radio-label')?.textContent === '双行居中')?.textContent).includes('当前'), submit: !enabled('套用到主歌词（4 句）', '@dialog'), revision: revision() };`),
   );
   check(again.current && again.submit && Number(again.revision) === layoutStart + 3, '再套同一预设：卡片标“当前”，写明不会变化，套用按钮不可用，修订不变');
   await ui.clickInDialog(page, '取消');

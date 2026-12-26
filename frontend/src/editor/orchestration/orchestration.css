@@ -411,10 +411,39 @@
   opacity: 0.6;
 }
 
-/* 快速布局：预设卡片两列，卡片里是示意图（只是图标，不代表后端几何） */
+/* 快速布局：卡片只作示意，保持范围、影响和确认都在同一屏可见。 */
+.dialog.quick-layout {
+  width: min(720px, 100%);
+  overflow-wrap: anywhere;
+}
+.quick-layout .dbody > * {
+  flex: none;
+}
+.quick-layout .dfoot .btn.filled {
+  height: auto;
+  min-height: var(--control);
+  min-width: 0;
+  max-width: 60%;
+  white-space: normal;
+}
+.layout-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-panel);
+  color: var(--on-surface);
+  background: var(--dialog-field);
+}
 .layout-presets .radio-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 700px) {
+  .layout-presets .radio-options {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 .layout-presets .radio-desc {
   display: flex;

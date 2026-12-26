@@ -179,6 +179,7 @@ export class EditorSession {
   private draftDirty = false;
   /** 用户每改一次选择加一；命令的建议选择只在发出命令后用户没再改过选择时应用。 */
   private selectionVersion = 0;
+  private chosenCursor: Selection | undefined;
   private readonly unsubscribe: Unsubscribe;
 
   private constructor(client: MakoClient, summary: ProjectSessionSummary, features: readonly string[], composition?: Composition) {
@@ -282,6 +283,7 @@ export class EditorSession {
   selectBranch(branchId: string): void {
     if (branchId === this.state.branchId) return;
     this.selectionVersion++;
+    this.chosenCursor = undefined;
     this.patch({ branchId, selection: undefined, lines: this.state.linesByBranch[branchId] ?? [] });
   }
 
@@ -290,13 +292,20 @@ export class EditorSession {
     return this.state.linesByBranch[branchId] ?? [];
   }
 
-  select(selection: Selection | undefined): void {
+  /** 只有明确选过的目标才随页面跳转。删除目标后 reconcileSelection 会换掉原对象，不能把父级当作新选择。 */
+  get navigationCursor(): Selection | undefined {
+    return this.state.selection === this.chosenCursor ? this.chosenCursor : undefined;
+  }
+
+  select(selection: Selection | undefined, options?: { automatic: boolean }): void {
     this.selectionVersion++;
     const next = reconcileSelection(this.state.lines, selection);
     const cur = this.state.selection;
     if (cur === next || (cur && next && cur.lineId === next.lineId && cur.tokenId === next.tokenId && cur.segmentId === next.segmentId)) {
+      if (!options?.automatic) this.chosenCursor = cur;
       return;
     }
+    this.chosenCursor = options?.automatic || next !== selection ? undefined : next;
     this.patch({ selection: next });
   }
 

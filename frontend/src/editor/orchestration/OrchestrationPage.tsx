@@ -102,7 +102,8 @@ export function OrchestrationPage(props: {
   const candidates = useMemo(() => sections.flatMap((s) => s.rows.map((r) => r.node)), [sections]);
   const branchNameOf = useCallback((id: string) => branches.find((b) => b.id === id)?.name || undefined, [branches]);
 
-  // 时间轴显示分配条来源的行；选中的句子是编排页自己的，不改歌词页的当前行。
+  // 仅在进入页面时跟随新选中的字或句，保留编排自己的多选和结构目标。
+  useEffect(() => store.followCurrentLine(), [store]);
   const lines = useMemo(() => state.linesByBranch[view.branchId] ?? [], [state.linesByBranch, view.branchId]);
   const program = view.model?.programByBranch.get(view.branchId);
   const clips = useMemo(() => clipsOf(program, lines), [program, lines]);
@@ -123,7 +124,7 @@ export function OrchestrationPage(props: {
     if (!audio) return;
     audio.setLoop(loopLine && loopSpan ? loopSpan : undefined);
   }, [audio, loopLine, loopSpan]);
-  const clickLine = useCallback((selection: Selection, options: { additive: boolean }) => store.clickLine(selection.lineId, options.additive), [store]);
+  const clickLine = useCallback((selection: Selection, options: { additive: boolean }) => store.clickLine(selection.lineId, options.additive, selection.tokenId), [store]);
   const boxLines = useCallback((ids: string[], options: { additive: boolean }) => store.selectLines(ids, options.additive), [store]);
   const selectBand = useCallback((trackId: string, id: string) => (trackId === 'clips' ? store.selectClip(id) : store.selectLeadIn(id)), [store]);
   const [newClipOpen, setNewClipOpen] = useState(false);

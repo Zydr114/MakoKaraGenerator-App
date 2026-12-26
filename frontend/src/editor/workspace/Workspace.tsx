@@ -494,10 +494,10 @@ export function Workspace(props: {
   // Select first line & first content beat on initial load.
   useEffect(() => {
     if (!state.selection && state.lines[0]) {
-      session.select(firstBeatSelectionForLine(state.lines[0]));
+      session.select(firstBeatSelectionForLine(state.lines[0]), { automatic: true });
     } else if (mode === 'timing' && state.selection && selectedLine) {
       const beat = timingSelection(selectedLine, state.selection);
-      if (beat.segmentId !== state.selection.segmentId) session.select(beat);
+      if (beat.segmentId !== state.selection.segmentId) session.select(beat, { automatic: !session.navigationCursor });
     }
   }, [session, state.selection, state.lines, selectedLine, mode]);
 

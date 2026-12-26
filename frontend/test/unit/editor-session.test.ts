@@ -268,6 +268,22 @@ describe('EditorSession', () => {
     expect(new Set(reads.map((c) => c.url.searchParams.get('expectedRevision')))).toEqual(new Set(['0']));
   });
 
+  it('默认首拍不抢其他页面的目标，用户明确点击后才共享，换轨后立即失效', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    installFakeProject(fake, { editable: true });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    const token = { lineId: 'l1', tokenId: 't1' };
+    session.select(token, { automatic: true });
+    expect(session.navigationCursor).toBeUndefined();
+    session.select({ ...token });
+    expect(session.navigationCursor).toBe(session.state.selection);
+    expect(session.navigationCursor).toEqual(token);
+    session.selectBranch('translation');
+    expect(session.navigationCursor).toBeUndefined();
+  });
+
   it('命令 changed 后重读，选择按稳定 ID 保留；no-op 不重读并提示', async () => {
     const fake = createFakeFetch();
     installFakeBackend(fake);
@@ -282,6 +298,7 @@ describe('EditorSession', () => {
     expect(session.state.linesRevision).toBe('1');
     expect(session.state.lines[0]!.tokens[0]).toMatchObject({ startUs: 100, endUs: 200, status: 'edited' });
     expect(session.state.selection).toEqual({ lineId: 'l1', tokenId: 't1' });
+    expect(session.navigationCursor).toBe(session.state.selection);
     expect(session.state.summary.canUndo).toBe(true);
 
     // 按 changeSet 只重读受影响的行：一次 limit=1 的窗口读取，不重读摘要、来源与设置。

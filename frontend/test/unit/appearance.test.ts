@@ -34,6 +34,30 @@ import { fitPreviewSize } from '../../src/editor/preview/preview-controller';
 import { revision, STYLE_PROPERTY_PATHS, type TemplateEffectRecipe, type ProjectPresetRecipe, type StyleChange, type StyleTarget, type CanonicalStyle, type OrchestrationNode, type PresetApplication, type PresetApplicationTargetRead, type SceneTextAppearance, type TemplateSummary } from '../../src/protocol';
 
 describe('外观目标', () => {
+  it('首次进入只跟随主动选中的字，同句换字也生效，原拍和本页多选不被改写', () => {
+    const { store, session, commands } = fakeSession();
+    store.followCurrentLine();
+    expect(store.state.targets).toEqual([PROJECT_TARGET]);
+    const cursor = { lineId: 'l1', tokenId: 'l1-t0', segmentId: 's1' };
+    const shared = Object.assign(session, { navigationCursor: cursor });
+    const select = vi.spyOn(session, 'select');
+    store.followCurrentLine();
+    expect(store.state.targets).toEqual([tokenTarget(LINES[0]!, cursor.tokenId)]);
+    shared.navigationCursor = { ...cursor, tokenId: 'l1-t1' };
+    store.followCurrentLine();
+    expect(store.state.targets).toEqual([tokenTarget(LINES[0]!, 'l1-t1')]);
+    const range = LINES.slice(0, 2).map(lineTarget);
+    store.setTargets(range);
+    store.followCurrentLine();
+    expect(store.state.targets).toEqual(range);
+    store.setTargets([PROJECT_TARGET]);
+    store.followCurrentLine();
+    expect(store.state.targets).toEqual([PROJECT_TARGET]);
+    expect(select).not.toHaveBeenCalled();
+    expect(commands).toHaveLength(0);
+    store.dispose();
+  });
+
   it('点选：加选只在同一层级内，最后一个不能取消；换层级或工程默认时只选一个；Shift 连选取锚点到目标一段', () => {
     const [l1, l2, l3, l4] = LINES.map(lineTarget);
     let targets = pickTarget([l1!], l3!, true);

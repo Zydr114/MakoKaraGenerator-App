@@ -19,11 +19,13 @@ import {
 } from '../../protocol';
 import {
   commandTargets,
+  lineTarget,
   PROJECT_TARGET,
   reconcileTargets,
   targetCountText,
   targetKey,
   targetsSignature,
+  tokenTarget,
   type AppearanceTarget,
 } from '../model/appearance-targets';
 import { undoAction } from '../session/undo-action';
@@ -140,6 +142,7 @@ export class AppearanceStore {
   /** 编排结构：片段、节点目标的有效性和名称；还没读到时为 undefined。 */
   private orchestration: OrchestrationModel | undefined;
   private disposed = false;
+  private lastCursor: EditorSession['navigationCursor'];
 
   constructor(
     readonly client: MakoClient,
@@ -185,6 +188,7 @@ export class AppearanceStore {
         this.session.select({ lineId: only.lineId, ...(only.kind === 'token' ? { tokenId: only.tokenId } : {}) });
       }
     } else if (targets[0]?.kind === 'clip') this.session.selectBranch(targets[0].branchId);
+    this.lastCursor = this.session.navigationCursor;
     this.sync();
   }
 
@@ -205,15 +209,15 @@ export class AppearanceStore {
     this.patch({ targets: [{ ...only, includeDescendants }] });
   }
 
-  /** 进入页面时：目标是行或文本单元、而“当前行”在别处被换掉了，就改选当前行。 */
+  /** 只跟随其他页面的新选择。保留本页主动选中的层级和多选，不改写注音拍。 */
   followCurrentLine(): void {
-    const { targets } = this.state;
-    const selection = this.session.state.selection;
-    const kind = targets[0]?.kind;
-    if (this.state.reselect || !selection || (kind !== 'line' && kind !== 'token')) return;
-    if (targets.some((t) => (t.kind === 'line' || t.kind === 'token') && t.lineId === selection.lineId)) return;
+    const selection = this.session.navigationCursor;
+    if (this.state.reselect || !selection || this.lastCursor === selection) return;
+    this.lastCursor = selection;
     const line = this.session.state.lines.find((l) => l.id === selection.lineId);
-    if (line) this.patch({ targets: [{ kind: 'line', branchId: line.branchId, lineId: line.id }], anchorKey: undefined });
+    if (!line || (selection.tokenId && !line.tokens.some(t => t.id === selection.tokenId))) return;
+    const target = selection.tokenId ? tokenTarget(line, selection.tokenId) : lineTarget(line);
+    this.patch({ targets: [target], anchorKey: targetKey(target) });
     this.sync();
   }
 

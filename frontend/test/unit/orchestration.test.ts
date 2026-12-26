@@ -196,6 +196,13 @@ function setup(hasOnlyTimingChanges: EditorSession['hasOnlyTimingChanges'] = () 
   const presentations: string[] = [];
   const session = {
     state$,
+    navigationCursor: undefined as EditorSession['navigationCursor'],
+    select(cursor: EditorSession['navigationCursor']) { this.navigationCursor = cursor; },
+    selectBranch(branchId: string) {
+      if (branchId === this.state.branchId) return;
+      this.navigationCursor = undefined;
+      state$.set({ ...this.state, branchId });
+    },
     get state() {
       return state$.get();
     },
@@ -670,6 +677,30 @@ describe('片段与范围（G19）', () => {
       '将影响第 1～2 句（2 句），套用“单行居中”（1 个槽位）。默认容器不变，其余句子保持原来的槽位和显示时间。涉及 1 个已有片段，其中 1 个需要拆分。',
     );
     expect(layoutImpactText({ ...result, affectedLines: 1, existingClips: 0, clipIds: ['a', 'b', 'c'] }, single, false, lineRange(LINES, ['l3']))).toContain('共新增 3 个片段。');
+  });
+
+  it('跨页跟随单句且保留原注音拍，回到编排不覆盖多选或容器，再选其他字时更新', async () => {
+    const { store, session } = setup();
+    await tick();
+    store.followCurrentLine();
+    expect(store.state.lineIds).toBeUndefined();
+    const beat = { lineId: 'l2', tokenId: 't1', segmentId: 's2' };
+    session.select(beat);
+    store.followCurrentLine();
+    expect(store.state).toMatchObject({ lineFocus: true, lineIds: ['l2'] });
+    expect(session.navigationCursor).toBe(beat);
+    store.clickLine('l4', true);
+    store.followCurrentLine();
+    expect(store.state.lineIds).toEqual(['l2', 'l3', 'l4']);
+    store.select('branch/primary/display');
+    store.followCurrentLine();
+    expect(store.state.lineFocus).toBeUndefined();
+    store.clickLine('l4', false, 't4');
+    expect(session.navigationCursor).toEqual({ lineId: 'l4', tokenId: 't4' });
+    session.select({ lineId: 'l3' });
+    store.followCurrentLine();
+    expect(store.state.lineIds).toEqual(['l3']);
+    store.dispose();
   });
 
   it('状态：点选、扩展、框选加选、选中片段（结构树跟着选目标容器）、换来源清空、歌词变了去掉不在的句子', async () => {

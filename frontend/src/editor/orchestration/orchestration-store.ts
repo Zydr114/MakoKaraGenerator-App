@@ -199,6 +199,7 @@ export class OrchestrationStore {
   private afterRead: { revision: Revision; run: (model: OrchestrationModel) => void } | undefined;
   private readonly randomId: () => string;
   private disposed = false;
+  private lastCursor: EditorSession['navigationCursor'];
 
   constructor(
     private readonly client: MakoClient,
@@ -216,6 +217,25 @@ export class OrchestrationStore {
     return this.state$.get();
   }
 
+  /** 页面间只传递明确的单选。多选、片段、容器继续留在本页，除非在别处选了新目标。 */
+  followCurrentLine(): void {
+    const cursor = this.session.navigationCursor;
+    if (!cursor || this.lastCursor === cursor || this.state.layoutTarget) return;
+    const branchId = this.session.state.branchId;
+    if (branchId !== this.state.branchId) this.setBranch(branchId);
+    this.focusLine(branchId, cursor.lineId);
+  }
+
+  private shareLine(lineId: string, tokenId?: string): void {
+    this.session.selectBranch(this.state.branchId);
+    const cursor = this.session.navigationCursor;
+    // 只选同一句时保留歌词编辑器内已选的字和读音拍。
+    if (cursor?.lineId !== lineId || (tokenId && cursor.tokenId !== tokenId)) {
+      this.session.select({ lineId, ...(tokenId ? { tokenId } : {}) });
+    }
+    this.lastCursor = this.session.navigationCursor;
+  }
+
   /**
    * 选中节点，取消片段与前奏的选中、结束句子焦点；歌词分配条的来源跟着换到节点所在的来源（其他节点不换），
    * 换了来源时清空选中的句子。
@@ -228,17 +248,19 @@ export class OrchestrationStore {
 
   /** 换歌词分配条的来源；选中节点跟着换到它的默认容器，清空选中的句子和片段。 */
   setBranch(branchId: string): void {
+    this.lastCursor = this.session.navigationCursor;
     const program = this.state.model?.programByBranch.get(branchId);
     this.patch({ branchId, ...(branchId !== this.state.branchId ? NO_LINES : {}), ...(program ? { selectedId: program.defaultContainerId } : {}) });
   }
 
   /** 在时间轴上点一句；extend 时从上次点的那句扩展到这一句（含中间的句子）。取得句子焦点，取消片段与前奏的选中。 */
-  clickLine(lineId: string, extend: boolean): void {
+  clickLine(lineId: string, extend: boolean, tokenId?: string): void {
     const lines = this.session.linesOf(this.state.branchId);
     const anchor = extend ? this.state.lineAnchor : undefined;
     const ids = extend ? extendLineSelection(lines, anchor, lineId) : lineRange(lines, [lineId])?.lineIds ?? [];
     if (ids.length === 0) return;
     this.patch({ ...NO_FOCUS, lineIds: ids, lineAnchor: anchor !== undefined && ids.length > 1 ? anchor : lineId, lineFocus: true });
+    if (ids.length === 1) this.shareLine(lineId, tokenId);
   }
 
   /** 时间轴框选：与拖过的时间相交的句子；additive 时加到已选的句子里。取得句子焦点，取消片段与前奏的选中。 */
@@ -247,12 +269,14 @@ export class OrchestrationStore {
     const ids = normalizeLineSelection(lines, additive ? [...(this.state.lineIds ?? []), ...lineIds] : lineIds);
     if (ids.length === 0) return;
     this.patch({ ...NO_FOCUS, lineIds: ids, lineAnchor: additive && this.state.lineAnchor ? this.state.lineAnchor : ids[0], lineFocus: true });
+    if (ids.length === 1) this.shareLine(ids[0]!);
   }
 
   /** 在画布上双击句子（§14.8）：只选这一句并取得句子焦点；句子属于别的来源时分配条换过去。 */
   focusLine(branchId: string, lineId: string): void {
     if (!this.session.linesOf(branchId).some((l) => l.id === lineId)) return;
     this.patch({ ...NO_LINES, branchId, lineIds: [lineId], lineAnchor: lineId, lineFocus: true });
+    this.shareLine(lineId);
   }
 
   /** 歌词分配下面改显示片段列表或前奏列表。 */

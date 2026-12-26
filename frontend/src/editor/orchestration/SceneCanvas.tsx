@@ -29,7 +29,7 @@ const SETTLE_MS = 300;
 const DRAG_THRESHOLD_PX = 2;
 const NO_MEASUREMENT = '后端没有开放画面测量，不能显示框、点选和拖动。';
 const MODE_HINT: Record<CanvasMode, string> = {
-  time: '点文字或框选中节点，双击文字选中这一句；拖动可以移动位置。',
+  time: '单击选节点，暂停后双击歌词选本句。',
   layout: '每个容器和槽位放一句代表文字，不看时刻。',
 };
 

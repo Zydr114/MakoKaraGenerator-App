@@ -77,10 +77,12 @@ describe('快速布局范围保护', () => {
     expect(onPreview).toHaveBeenCalledWith(double, 'source');
     await render({ preview: receipt('source') });
     expect(submit().textContent).toBe('套用到主歌词（6 句）');
+    expect(dialog().textContent).toContain('包含未选中的 4 句');
     expect(submit().disabled).toBe(false);
     await choose('扩展到第 2–5 句');
     expect(onPreview).toHaveBeenLastCalledWith(double, 'range');
     expect(submit().textContent).toBe('套用到第 2～5 句');
+    expect(dialog().textContent).toContain('已扩展为连续的 4 句');
     expect(submit().disabled).toBe(true);
     await act(async () => submit().click());
     expect(onApply).not.toHaveBeenCalled();
@@ -106,6 +108,12 @@ describe('快速布局范围保护', () => {
     expect(onReselect).toHaveBeenCalledOnce();
     expect(onApply).not.toHaveBeenCalled();
     expect(onPreview).toHaveBeenCalledOnce();
+  });
+
+  it('没有时间轴时不提示在布局参考中双击无真实时间的代表句', async () => {
+    const { render } = await mount([]);
+    await render({ hasTimeline: false });
+    expect(dialog().textContent).not.toContain('布局参考中双击');
   });
 
   it('没有选区时仍然一步预演整条主歌词，未授权或无效的回执不能启用按钮', async () => {

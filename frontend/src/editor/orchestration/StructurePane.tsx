@@ -338,7 +338,7 @@ export function AssignmentSection(props: {
       : blocked
         ? blocked
         : options.length < 2
-          ? '这个来源只有一个歌词容器；“快速布局…”会新建容器。'
+          ? '只有一个歌词容器。可用“快速布局…”调整。'
           : slotDefaultBlocked
             ? `没有单独分配的歌词放在默认容器里。${SLOT_DEFAULT_NEEDS_KARAOKE}`
             : '没有单独分配的歌词放在默认容器里。';
@@ -393,7 +393,7 @@ export function AssignmentSection(props: {
       {hint && <Note className="assign-hint">{hint}</Note>}
       {props.range && (
         <div className="assign-range">
-          <Tag tone="accent">已选{lineRangeText(props.range)}</Tag>
+          <Tag tone="accent">已选{props.range.contiguous ? lineRangeText(props.range) : ` ${props.range.count} 句（不连续）`}</Tag>
           {!view.selectedClipId && (
             <Button variant="text" size="sm" isDisabled={!!clipActions.block || clipActions.busy} onPress={clipActions.onNew}>
               为这几句新建片段

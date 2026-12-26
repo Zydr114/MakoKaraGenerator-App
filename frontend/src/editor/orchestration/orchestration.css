@@ -78,6 +78,11 @@
 }
 
 /* 歌词分配（放在左栏下部的浅底块 .sect 里） */
+.orch-left .sect.assign {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-variant) transparent;
+}
 .kv {
   flex: none;
   display: flex;
@@ -114,9 +119,14 @@
   gap: 4px;
   padding: 0 6px 6px 12px;
 }
+.assign-range .tag {
+  flex-shrink: 1;
+  height: auto;
+  min-height: 22px;
+  white-space: normal;
+}
 .assign-list {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: none;
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--line);
@@ -133,9 +143,7 @@
   padding: 0 12px 4px;
 }
 .assign-list .list {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
+  overflow: visible;
   padding: 2px 4px 6px;
 }
 .assign-list .list-empty {
@@ -210,6 +218,13 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+/* 浮动侧栏展开时，保留完整的画布和工具栏，避免遮住快速布局和可点选的歌词。 */
+.orchestration .work:has(> .work-side.right.overlay) .orch-canvas {
+  margin-inline-end: calc(var(--right-w) + var(--gap));
+}
+.orchestration .work:has(> .work-side.left.overlay) .orch-canvas {
+  margin-inline-start: calc(var(--left-w) + var(--gap));
 }
 .canvas-status {
   flex: none;
@@ -414,6 +429,7 @@
 /* 快速布局：卡片只作示意，保持范围、影响和确认都在同一屏可见。 */
 .dialog.quick-layout {
   width: min(720px, 100%);
+  max-height: calc(100dvh - 48px);
   overflow-wrap: anywhere;
 }
 .quick-layout .dbody > * {
@@ -465,11 +481,23 @@
 }
 .layout-impact {
   margin: 0;
+  text-wrap: balance;
   padding: 10px 12px;
   border-radius: var(--radius-panel);
   background: var(--dialog-field);
   font-size: var(--fs-sm);
   line-height: 1.5;
+}
+@media (max-height: 575px) {
+  .quick-layout .dhead {
+    padding-block: 16px 8px;
+  }
+  .quick-layout .dbody {
+    gap: 10px;
+  }
+  .quick-layout .dfoot {
+    padding-block: 8px 14px;
+  }
 }
 .layout-impact.err {
   color: var(--error);

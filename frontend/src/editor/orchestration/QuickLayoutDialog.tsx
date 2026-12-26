@@ -57,6 +57,17 @@ export function QuickLayoutDialog(props: {
       : `选中的${lineRangeText(range)}${range.count > 1 ? `（${range.count} 句）` : ''}`,
   };
 
+  const scopeNote = () => {
+    if (stale) return '工程或选区已变化，原预演已失效。';
+    if (scope === 'source' && selectedIds.length && selectedIds.length < lineCount) {
+      return `已选择整个${branchName}，包含未选中的 ${lineCount - selectedIds.length} 句。`;
+    }
+    if (needsExtension) {
+      return selected ? `已扩展为连续的 ${selected.count} 句。` : `已选 ${selectedIds.length} 句，布局需要连续段。`;
+    }
+    return undefined;
+  };
+  const note = scopeNote();
   const impact = () => {
     if (busy) return '正在套用布局…';
     if (stale) return '请重新打开快速布局，核对最新范围。';
@@ -65,7 +76,7 @@ export function QuickLayoutDialog(props: {
       if (range) return '选择一个预设，先看它会改动什么。';
       return props.hasTimeline
         ? '选择一个预设查看影响。只想改几句，可先在时间轴上选连续几句。'
-        : '选择一个预设查看影响。只想改一句，可先在布局参考中双击歌词。';
+        : '选择一个预设查看影响。添加音频后，可在时间轴上选连续几句。';
     }
     if (!preview || preview.status === 'loading') return '正在预演…';
     if (preview.status === 'error') return (
@@ -88,9 +99,9 @@ export function QuickLayoutDialog(props: {
       className="orch-dialog quick-layout"
       footerNote="套用后可撤销。"
     >
-      {(needsExtension || stale) && !busy && (
+      {note && !busy && (
         <div className="layout-alert">
-          <span role="alert">{stale ? '工程或选区已变化，原预演已失效。' : `已选 ${selectedIds.length} 句，布局需要连续段。`}</span>
+          <span role={stale ? 'alert' : 'status'}>{note}</span>
           <Button variant="text" size="sm" onPress={props.onReselect}>重新选择</Button>
         </div>
       )}

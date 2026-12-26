@@ -444,7 +444,13 @@ export function OrchestrationPage(props: {
                 onSeek={(us) => audio?.seek(us)}
               />
             ) : view.lineFocus && range && range.count > 1 && view.model ? (
-              <LinesSummary branchName={branchName} range={range} actions={lineActions} clip={{ block: clipActions.block, busy: clipActions.busy, onNew: clipActions.onNew }} />
+              <LinesSummary
+                branchName={branchName}
+                range={range}
+                actions={lineActions}
+                layout={{ block: layoutBlock, busy: layoutBusy, onOpen: () => store.openLayout() }}
+                clip={{ block: clipActions.block, busy: clipActions.busy, onNew: clipActions.onNew }}
+              />
             ) : (
               <NodeInspector
                 view={view}
@@ -507,7 +513,7 @@ export function OrchestrationPage(props: {
           onClose={() => store.endLayoutPreview()}
           onReselect={() => {
             store.endLayoutPreview();
-            toast(audio ? '在时间轴上点选第一句，再按住 Shift 点选最后一句。' : '可以在布局参考里双击歌词，选择要调整的一句。');
+            toast(audio ? '在时间轴上点选第一句，再按住 Shift 点选最后一句。' : '添加音频后，可在时间轴上选连续几句。');
           }}
         />
       )}

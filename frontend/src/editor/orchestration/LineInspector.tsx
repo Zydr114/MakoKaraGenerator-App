@@ -115,11 +115,12 @@ export function LineInspector(props: {
   );
 }
 
-/** 选了几句（§14.7 第 4 种情况）：只显示范围，可以为这几句新建片段。 */
+/** 选了几句（§14.7 第 4 种情况）：提供范围布局与片段操作。 */
 export function LinesSummary(props: {
   branchName: string;
   range: LineRange;
   actions: LineActions;
+  layout: { block: string | undefined; busy: boolean; onOpen: () => void };
   clip: { block: string | undefined; busy: boolean; onNew: () => void };
 }) {
   const { range } = props;
@@ -129,15 +130,19 @@ export function LinesSummary(props: {
       <InspectorHead crumbs={[props.branchName]} title="已选句子" kind="句子" />
       <Group title="句子">
         <p className="line-text lines-summary">
-          已选{lineRangeText(range)}，共 {range.count} 句
+          已选{lineRangeText(range)}{range.contiguous && `，共 ${range.count} 句`}
         </p>
-        <Note>本句微调一次只对一句：在时间轴上点一句，或在画布上双击文字。</Note>
         <div className="row-actions">
-          <Button variant="tonal" size="sm" icon="add" isDisabled={!!clipBlock || props.clip.busy} onPress={props.clip.onNew}>
+          <Button variant="tonal" size="sm" icon="wand_stars" isDisabled={!!props.layout.block || props.layout.busy} onPress={props.layout.onOpen}>
+            安排这几句…
+          </Button>
+          <Button variant="text" size="sm" icon="add" isDisabled={!!clipBlock || props.clip.busy} onPress={props.clip.onNew}>
             为这几句新建片段
           </Button>
         </div>
+        {props.layout.block && <Note>{props.layout.block}</Note>}
         {clipBlock && <Note>{clipBlock}</Note>}
+        <Note>想单独微调一句，可点时间轴上的歌词，或暂停后双击画面中的歌词。</Note>
         {props.actions.block && <Note className="property-block">{props.actions.block}</Note>}
       </Group>
     </div>

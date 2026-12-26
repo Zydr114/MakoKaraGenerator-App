@@ -120,7 +120,7 @@
   top: 28px;
   right: 10px;
   z-index: 4;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+  box-shadow: var(--shadow-badge);
   border-radius: 999px;
 }
 
@@ -155,7 +155,7 @@
   padding: 0 6px 0 4px;
   background: color-mix(in srgb, var(--stage-high) 90%, var(--stage));
   border-right: 1px solid var(--stage-line);
-  box-shadow: 4px 0 10px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--shadow-sticky-soft);
   box-sizing: border-box;
 }
 

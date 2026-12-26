@@ -226,34 +226,34 @@
   touch-action: none;
   /* 双击选中句子时不要选中文字：按在选区上拖动会变成浏览器的原生拖放（pointercancel）。 */
   user-select: none;
-  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.9));
+  filter: var(--overlay-shadow);
 }
 .canvas-overlay polygon {
   fill: none;
   vector-effect: non-scaling-stroke;
 }
 .overlay-frame {
-  stroke: rgb(255 213 79 / 0.9);
+  stroke: color-mix(in srgb, var(--overlay-warn) 90%, transparent);
   stroke-width: 1;
   stroke-dasharray: 6 4;
 }
 .overlay-ink {
-  stroke: rgb(255 255 255 / 0.6);
+  stroke: color-mix(in srgb, var(--overlay-ink) 60%, transparent);
   stroke-width: 1;
 }
 .overlay-selected {
-  stroke: rgb(79 195 247);
+  stroke: var(--overlay-blue);
   stroke-width: 2.5;
 }
 .overlay-selected-ink {
-  stroke: rgb(79 195 247);
+  stroke: var(--overlay-blue);
   stroke-width: 1.5;
 }
 /* 句子焦点：和节点选中框区分开，画这一句自己的墨迹。 */
 .canvas-overlay .overlay-line {
-  stroke: rgb(174 234 0);
+  stroke: var(--overlay-green);
   stroke-width: 2;
-  fill: rgb(174 234 0 / 0.1);
+  fill: color-mix(in srgb, var(--overlay-green) 10%, transparent);
 }
 
 /* ———— 右栏：检查器 ———— */

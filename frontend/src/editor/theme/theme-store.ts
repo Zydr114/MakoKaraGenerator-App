@@ -21,6 +21,8 @@ export const DEFAULT_THEME: ThemePrefs = { mode: 'auto', seed: DEFAULT_SEED, viv
 export const THEME_STORAGE_KEY = 'mako.theme';
 /** 首帧缓存：{ key, light, dark }，每次应用主题时更新。index.html 的内联脚本按明暗取其中一份。 */
 export const THEME_CACHE_KEY = 'mako.theme-cache';
+/** 缓存版本号前缀：新增或调整动态颜色角色时递增，防止命中缺少新变量的旧缓存。 */
+export const THEME_CACHE_VERSION = 'v2';
 
 const MODES: readonly ThemeMode[] = ['auto', 'light', 'dark'];
 
@@ -94,7 +96,7 @@ export class ThemeStore {
 
   private apply(): void {
     const { seed, vivid, dark } = this.state;
-    const key = `${seed}${vivid ? ':vivid' : ''}`;
+    const key = `${THEME_CACHE_VERSION}:${seed}${vivid ? ':vivid' : ''}`;
     if (this.cache?.key !== key) {
       this.cache = { key, light: schemeCss(buildScheme({ seed, vivid, dark: false })), dark: schemeCss(buildScheme({ seed, vivid, dark: true })) };
       try {

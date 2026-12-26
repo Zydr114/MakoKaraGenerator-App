@@ -815,7 +815,7 @@
   color: var(--outline);
   background: var(--surface-low);
   border-right: 1px solid color-mix(in srgb, var(--outline-variant) 45%, transparent);
-  box-shadow: 6px 0 10px -6px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-sticky-strong);
   font-variant-numeric: tabular-nums;
   user-select: none;
 }

@@ -128,7 +128,7 @@ public sealed partial class EffectPackageDefinition
             if (kind is not ("StyleModulation" or "VisualTransform" or "GeometryMapping" or "ImageGraph" or "Overlay"))
                 throw Error("PackageOutputKindUnsupported", location + ".kind", "未知输出种类。");
             bool v2Target = v2 && exportKind == "controller" && (target == "baseToken" && (kind is "VisualTransform" or "StyleModulation")
-                || target == "cluster" && kind == "VisualTransform" || target == "canvas" && kind == "Overlay");
+                || target == "cluster" && (kind is "VisualTransform" or "StyleModulation") || target == "canvas" && kind == "Overlay");
             if (v2 && kind == "Overlay" && (target != "canvas" || exportKind != "controller"))
                 throw Error("PackageOutputTargetUnsupported", location + ".target", "SDK v2 Overlay 必须明确使用 controller 的 canvas 目标。");
             if (target is not ("tokenFamily" or "line" or "group" or "textMark") && !(exportKind == "material" && target == "region") && !v2Target)

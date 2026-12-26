@@ -136,6 +136,8 @@ internal sealed partial class FrameEffectHost
                 groupOpacity[group.Value] = groupOpacity.GetValueOrDefault(group.Value, 1) * opacity.Factor;
                 continue;
             }
+            // 行与字簇因子由宿主按全帧写入顺序归并，不创建字族样式或覆盖其材质。
+            if (write is TextWrite.Opacity { Target: TextTarget.Line or TextTarget.Cluster }) continue;
             StyleUpdate update = write switch
             {
                 TextWrite.Opacity value => new(opacityFactor: value.Factor),

@@ -128,7 +128,8 @@ public sealed class V26MaterialLayerRenderingTests
         using var actual = BaseMaterialRuntimeTests.Render(renderer, snapshot, frame);
         BaseMaterialRuntimeTests.Compare(reference, actual, 2);
         Assert.Equal(255, Peak(actual, 2));
-        Assert.True(budget.Usage.PeakBytes < fullBudget.Usage.PeakBytes / 2,
+        // 固定 640×360 十字试样。整行临时层约 5.2 MiB，紧致临时层约 2.1 MiB。
+        Assert.True(budget.Usage.PeakBytes < 4 * 1024 * 1024 && budget.Usage.PeakBytes < fullBudget.Usage.PeakBytes / 2,
             $"tight={budget.Usage.PeakBytes}, full={fullBudget.Usage.PeakBytes}");
         Assert.Equal(0, budget.Usage.ActiveSurfaces);
     }

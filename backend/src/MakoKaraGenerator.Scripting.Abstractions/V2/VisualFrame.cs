@@ -65,6 +65,8 @@ public readonly struct VisualFrame
     public DeterministicRandom Random => Source.Random;
     /// <summary>真实源事件索引。</summary>
     public TimelineIndex Timeline => Source.Timeline;
+    /// <summary>当前帧的固定订阅事件查询，需声明 timeline.events.v2。</summary>
+    public FrameEvents Events => Source.EventsAt(TimeUs);
     /// <summary>按固定订阅查询的源索引。</summary>
     public SourceIndexes Indexes => Source.Indexes;
     /// <summary>画布逻辑宽高。</summary>

@@ -76,6 +76,15 @@ public sealed class DeclareContext
         Media = media;
     }
 
+    internal FrameEventIndex? EventIndex { get; init; }
+
+    internal FrameEvents EventsAt(long timeUs)
+    {
+        if (!HasCapability(CapabilityNames.TimelineEventsV2))
+            throw new EffectOutputException("UndeclaredCapability", "包未声明 timeline.events.v2。");
+        return new(EventIndex ?? throw new EffectOutputException("SourceIndexUnavailable", "当前上下文没有帧事件索引。"), timeUs);
+    }
+
     internal ImmutableArray<string> GrantedCapabilities { get; init; } = [];
     /// <summary>查询当前导出实际获准的必需或可选能力；缺失时应走清单声明的 authorBranch。</summary>
     public bool HasCapability(string capability)

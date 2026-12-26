@@ -391,6 +391,7 @@ export function AssignmentSection(props: {
         </p>
       )}
       {hint && <Note className="assign-hint">{hint}</Note>}
+      {view.rangeWarning && <Note className="assign-hint">{view.rangeWarning}</Note>}
       {props.range && (
         <div className="assign-range">
           <Tag tone="accent">已选{props.range.contiguous ? lineRangeText(props.range) : ` ${props.range.count} 句（不连续）`}</Tag>

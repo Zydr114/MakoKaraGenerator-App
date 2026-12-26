@@ -41,7 +41,7 @@ export function QuickLayoutDialog(props: {
   const { branchName, lineCount, selectedIds, range } = target;
   const needsExtension = !!range && range.count > selectedIds.length;
   const [chosen, setChosen] = useState<LayoutPresetInfo>();
-  const [scope, setScope] = useState<LayoutScope | null>(!selectedIds.length ? 'source' : needsExtension || !range ? null : 'range');
+  const [scope, setScope] = useState<LayoutScope | null>(target.rangeWarning ? null : !selectedIds.length ? 'source' : needsExtension || !range ? null : 'range');
   const selected = scope === 'range' ? range : undefined;
   const preview = props.preview?.target === target && props.preview.preset === chosen && props.preview.scope === scope ? props.preview : undefined;
   const already = preview?.status === 'ready' && !!props.program && layoutIsNoOp(props.program, preview.preset, selected?.lineIds, preview.result);
@@ -59,6 +59,7 @@ export function QuickLayoutDialog(props: {
 
   const scopeNote = () => {
     if (stale) return '工程或选区已变化，原预演已失效。';
+    if (target.rangeWarning && !scope) return target.rangeWarning;
     if (scope === 'source' && selectedIds.length && selectedIds.length < lineCount) {
       return `已选择整个${branchName}，包含未选中的 ${lineCount - selectedIds.length} 句。`;
     }

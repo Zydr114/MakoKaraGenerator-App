@@ -71,6 +71,8 @@ export interface OrchestrationState {
   branchId: string;
   /** 选中的句子（分配条来源里，按来源顺序）：时间轴高亮，快速布局可以只套这几句（G19）。 */
   lineIds?: string[];
+  /** 刷新后选中的句子或来源已不存在，必须重新确认布局范围。 */
+  rangeWarning?: string;
   /** 上次单独点选（或框选起点）的那句：扩展选择从它开始。 */
   lineAnchor?: string;
   /** 选中的片段：这时 lineIds 是它的句子，selectedId 是它的目标容器。 */
@@ -122,6 +124,7 @@ export interface LayoutTarget {
   revision: Revision;
   lineCount: number;
   selectedIds: readonly string[];
+  rangeWarning?: string;
   range: LineRange | undefined;
   expired?: boolean;
 }
@@ -182,7 +185,7 @@ const LINE_FAILURE_TEXT: Record<string, string> = {
 const LINE_OPTIONS = { failureText: (code: string) => LINE_FAILURE_TEXT[code] };
 
 /** 清空句子、片段、前奏的选择和句子焦点。 */
-const NO_LINES = { lineIds: undefined, lineAnchor: undefined, selectedClipId: undefined, selectedLeadInId: undefined, leadInStyleFocus: undefined, lineFocus: undefined };
+const NO_LINES = { lineIds: undefined, rangeWarning: undefined, lineAnchor: undefined, selectedClipId: undefined, selectedLeadInId: undefined, leadInStyleFocus: undefined, lineFocus: undefined };
 /** 选节点、片段、前奏时结束句子焦点。 */
 const NO_FOCUS = { selectedClipId: undefined, selectedLeadInId: undefined, leadInStyleFocus: undefined, lineFocus: undefined };
 
@@ -259,7 +262,7 @@ export class OrchestrationStore {
     const anchor = extend ? this.state.lineAnchor : undefined;
     const ids = extend ? extendLineSelection(lines, anchor, lineId) : lineRange(lines, [lineId])?.lineIds ?? [];
     if (ids.length === 0) return;
-    this.patch({ ...NO_FOCUS, lineIds: ids, lineAnchor: anchor !== undefined && ids.length > 1 ? anchor : lineId, lineFocus: true });
+    this.patch({ ...NO_FOCUS, lineIds: ids, rangeWarning: undefined, lineAnchor: anchor !== undefined && ids.length > 1 ? anchor : lineId, lineFocus: true });
     if (ids.length === 1) this.shareLine(lineId, tokenId);
   }
 
@@ -268,7 +271,7 @@ export class OrchestrationStore {
     const lines = this.session.linesOf(this.state.branchId);
     const ids = normalizeLineSelection(lines, additive ? [...(this.state.lineIds ?? []), ...lineIds] : lineIds);
     if (ids.length === 0) return;
-    this.patch({ ...NO_FOCUS, lineIds: ids, lineAnchor: additive && this.state.lineAnchor ? this.state.lineAnchor : ids[0], lineFocus: true });
+    this.patch({ ...NO_FOCUS, lineIds: ids, rangeWarning: undefined, lineAnchor: additive && this.state.lineAnchor ? this.state.lineAnchor : ids[0], lineFocus: true });
     if (ids.length === 1) this.shareLine(ids[0]!);
   }
 
@@ -299,7 +302,7 @@ export class OrchestrationStore {
     const clip = this.state.model?.programByBranch.get(this.state.branchId)?.clips?.find((c) => c.id === clipId);
     if (!clip) return;
     const ids = lineRange(this.session.linesOf(this.state.branchId), clip.lineIds)?.lineIds;
-    this.patch({ ...NO_FOCUS, selectedClipId: clip.id, selectedId: clip.containerId, lineIds: ids, lineAnchor: ids?.[0] });
+    this.patch({ ...NO_FOCUS, selectedClipId: clip.id, selectedId: clip.containerId, lineIds: ids, rangeWarning: undefined, lineAnchor: ids?.[0] });
   }
 
   /** 选中分配条来源的一个前奏（§14.2）：时间轴高亮它的目标句。 */
@@ -307,7 +310,7 @@ export class OrchestrationStore {
     const leadIn = this.leadIn(this.state.branchId, leadInId);
     if (!leadIn) return;
     const ids = lineRange(this.session.linesOf(this.state.branchId), [leadIn.targetLineId])?.lineIds;
-    this.patch({ ...NO_FOCUS, panel: 'leadIns', selectedLeadInId: leadIn.id, lineIds: ids, lineAnchor: ids?.[0] });
+    this.patch({ ...NO_FOCUS, panel: 'leadIns', selectedLeadInId: leadIn.id, lineIds: ids, rangeWarning: undefined, lineAnchor: ids?.[0] });
   }
 
   /** 改来源的默认容器：一条历史；与当前相同时后端是 no-op。 */
@@ -340,6 +343,7 @@ export class OrchestrationStore {
       layoutTarget: {
         projectSessionId: this.session.projectSessionId, branchId, branchName: branch?.name || branchId,
         revision: this.session.latestRevision, lineCount: branch?.lineCount ?? lines.length, selectedIds, range,
+        ...(this.state.rangeWarning ? { rangeWarning: this.state.rangeWarning } : {}),
         expired: selectedIds.length !== (selected?.count ?? 0),
       },
       layoutPreview: undefined,
@@ -355,6 +359,7 @@ export class OrchestrationStore {
     return !this.disposed && !target.expired && this.state.layoutTarget === target && !summary.isReadOnly && !syncing
       && this.state.status === 'ready' && this.state.branchId === branchId
       && (!branches || branches.some((b) => b.id === branchId))
+      && target.rangeWarning === this.state.rangeWarning && !this.session.state.refreshFailed
       && target.projectSessionId === this.session.projectSessionId && revision === this.session.latestRevision
       && revision === summary.projectRevision && revision === this.state.revision
       && lines.length === target.lineCount && selected.length === selectedIds.length
@@ -420,6 +425,7 @@ export class OrchestrationStore {
       }
       if (this.disposed || target !== this.state.layoutTarget) return 'failed';
       this.endLayoutPreview();
+      if (this.state.rangeWarning) this.patch({ rangeWarning: undefined });
       if (!response.changed) return 'unchanged';
       this.follow = { branchId, revision: response.projectRevision, ...(lineIds ? { lineIds } : {}) };
       this.followDefault(this.state.model);
@@ -760,6 +766,7 @@ export class OrchestrationStore {
   private refreshPresentation(): void {
     const { lineFocus, lineIds, branchId, linePresentation: current } = this.state;
     const lineId = lineFocus && lineIds?.length === 1 ? lineIds[0]! : undefined;
+    if (lineId && this.session.state.syncing && this.session.state.linesRevision !== this.session.latestRevision) return;
     if (!lineId || this.state.status === 'unsupported' || !this.session.supports(LINE_PRESENTATION_READ)) {
       if (current) {
         this.presentationSeq++;
@@ -794,12 +801,19 @@ export class OrchestrationStore {
     if (this.disposed || this.state.status === 'unsupported') return;
     // 来源被删掉时回到当前来源。
     const branches = this.session.state.branches;
-    if (branches && !branches.some((b) => b.id === this.state.branchId)) this.patch({ branchId: this.session.state.branchId, ...NO_LINES });
+    if (branches && !branches.some((b) => b.id === this.state.branchId)) {
+      this.patch({ branchId: this.session.state.branchId, ...NO_LINES, rangeWarning: '原歌词轨已不存在，请重新选择布局范围。' });
+    }
     // 歌词改动后去掉已经不在的句子；一句也不剩时结束句子焦点。
     const { lineIds } = this.state;
     if (lineIds) {
       const kept = lineRange(this.session.linesOf(this.state.branchId), lineIds)?.lineIds;
-      if (kept?.length !== lineIds.length) this.patch({ lineIds: kept, ...(kept ? {} : { lineAnchor: undefined, lineFocus: undefined }) });
+      if (kept?.length !== lineIds.length) this.patch({
+        lineIds: kept,
+        lineAnchor: this.state.lineAnchor && kept?.includes(this.state.lineAnchor) ? this.state.lineAnchor : kept?.[0],
+        ...(!kept ? { lineFocus: undefined } : {}),
+        rangeWarning: kept ? `原选区只剩 ${kept.length} 句，请重新确认布局范围。` : '原选中的句子已不存在，请重新选择布局范围。',
+      });
     }
     const revision = this.session.latestRevision;
     const { model, status } = this.state;

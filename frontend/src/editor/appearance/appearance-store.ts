@@ -648,6 +648,8 @@ export class AppearanceStore {
       }
     }
 
+    if (this.session.state.syncing && this.session.state.linesRevision !== revision
+        && targets.some(t => t.kind === 'line' || t.kind === 'token')) return;
     const key = styleSelectionKey(targets);
     const current = this.state.styles;
     if (current?.key === key) {

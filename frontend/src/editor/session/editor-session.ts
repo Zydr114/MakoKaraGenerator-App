@@ -201,7 +201,9 @@ export class EditorSession {
     // 事件只是提示：另一个标签页的修改或错过的事件都通过重读拿到权威状态。
     const offEvent = client.on('event', (event) => {
       if (event.type !== 'project.changed' || event.summary?.projectSessionId !== this.projectSessionId) return;
-      void this.invalidate(event.summary.projectRevision, event.changeSet, event.summary);
+      // 先把新修订和同步状态一起发布，避免侧栏带着新修订去读取刚删除的旧句。
+      const summary = event.summary;
+      this.batch(() => { void this.invalidate(summary.projectRevision, event.changeSet, summary); });
     });
     const offResync = client.on('resync', () => void this.refresh());
     this.unsubscribe = () => {
@@ -302,7 +304,7 @@ export class EditorSession {
     const next = reconcileSelection(this.state.lines, selection);
     const cur = this.state.selection;
     if (cur === next || (cur && next && cur.lineId === next.lineId && cur.tokenId === next.tokenId && cur.segmentId === next.segmentId)) {
-      if (!options?.automatic) this.chosenCursor = cur;
+      if (!options?.automatic && next === selection) this.chosenCursor = cur;
       return;
     }
     this.chosenCursor = options?.automatic || next !== selection ? undefined : next;
@@ -667,7 +669,7 @@ export class EditorSession {
     const version = this.selectionVersion;
     if (hint.branchId && hint.branchId !== this.state.branchId && this.state.linesByBranch[hint.branchId]) this.selectBranch(hint.branchId);
     if (hint.selection === null) this.select(undefined);
-    else if (hint.selection) this.select(hint.selection);
+    else if (hint.selection) this.select(hint.selection, { automatic: true });
     this.selectionVersion = version;
   }
 

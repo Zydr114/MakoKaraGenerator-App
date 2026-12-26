@@ -18,7 +18,7 @@ afterEach(async () => {
   container.remove();
 });
 
-async function mount(lineIds: string[]) {
+async function mount(lineIds: string[], rangeWarning?: string) {
   const onPreview = vi.fn();
   const onApply = vi.fn();
   const onClose = vi.fn();
@@ -27,6 +27,7 @@ async function mount(lineIds: string[]) {
   const target = {
     projectSessionId: 'p1', branchId: 'primary', branchName: '主歌词', revision: revision('3'), lineCount: lines.length,
     selectedIds: lineIds,
+    ...(rangeWarning ? { rangeWarning } : {}),
     range: selection && lineRange(lines, linesBetween(lines, selection.first, selection.last)!),
   };
   const props: Props = { target, hasTimeline: true, program: undefined, stale: false, preview: undefined, busy: false, onPreview, onApply, onClose, onReselect };
@@ -58,6 +59,16 @@ async function choose(label: string) {
 }
 
 describe('快速布局范围保护', () => {
+  it.each([[], ['l2']].map(ids => ({ ids })))('原选区缩减到 $ids 时先重选再预演', async ({ ids }) => {
+    const { onPreview, double } = await mount(ids, '请重新确认布局范围。');
+    await choose('双行居中');
+    expect(onPreview).not.toHaveBeenCalled();
+    expect(submit().disabled).toBe(true);
+    expect(dialog().textContent).toContain('请重新确认布局范围。');
+    await choose('整个主歌词');
+    expect(onPreview).toHaveBeenCalledWith(double, 'source');
+  });
+
   it('第 2、5 句不连续，选择双行后等待明确范围，不能预演整轨', async () => {
     const { onPreview, onApply } = await mount(['l2', 'l5']);
     await choose('双行居中');

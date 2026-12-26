@@ -703,6 +703,23 @@ describe('片段与范围（G19）', () => {
     store.dispose();
   });
 
+  it('删掉原选区后提示重新确认，既不能静默缩小，也不能恢复成全轨预选', async () => {
+    const { store, state$ } = setup();
+    await tick();
+    store.selectLines(['l2', 'l3'], false);
+    const remove = (ids: string[]) => state$.set({ ...state$.get(), linesByBranch: { primary: LINES.filter(l => !ids.includes(l.id)) } });
+    remove(['l2']);
+    expect(store.state).toMatchObject({ lineIds: ['l3'], lineAnchor: 'l3' });
+    expect(store.state.rangeWarning).toContain('只剩 1 句');
+    remove(['l2', 'l3']);
+    store.openLayout();
+    expect(store.state.layoutTarget?.rangeWarning).toContain('已不存在');
+    store.endLayoutPreview();
+    store.clickLine('l4', false);
+    expect(store.state.rangeWarning).toBeUndefined();
+    store.dispose();
+  });
+
   it('状态：点选、扩展、框选加选、选中片段（结构树跟着选目标容器）、换来源清空、歌词变了去掉不在的句子', async () => {
     const { store, state$, control } = setup();
     control.clips = clips;

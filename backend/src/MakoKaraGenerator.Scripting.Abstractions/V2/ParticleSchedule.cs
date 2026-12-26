@@ -111,6 +111,8 @@ public enum VisualPrimitiveKind
     Polyline,
     /// <summary>重复仿射网格。</summary>
     Instances,
+    /// <summary>本帧上游文字表面的仿射副本、实例或纹理网格。</summary>
+    TextSurface,
 }
 
 /// <summary>晚期输出使用的固定资源类型；与绘制图元能力独立核验。</summary>

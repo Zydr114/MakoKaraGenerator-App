@@ -199,6 +199,7 @@ internal static class PreparedEffectDeclaration
         VisualPrimitiveKind.Ribbon => CapabilityNames.VisualsRibbon,
         VisualPrimitiveKind.Polyline => CapabilityNames.VisualsPolyline,
         VisualPrimitiveKind.Instances => CapabilityNames.VisualsInstances,
+        VisualPrimitiveKind.TextSurface => CapabilityNames.VisualsTextSurface,
         _ => throw new EffectOutputException("InvalidVisualDeclaration", "未知晚期图元种类。"),
     };
     internal static string? ResourceCapability(VisualResourceKind kind) => kind switch
@@ -212,6 +213,8 @@ internal static class PreparedEffectDeclaration
         => output is not null && output.Id.IsValid && Enum.IsDefined(output.Primitive) && Enum.IsDefined(output.Layer)
             && output.ValidPlacement && Enum.IsDefined(output.Resource) && (output.Primitive switch
             {
+                VisualPrimitiveKind.TextSurface => output.Resource == VisualResourceKind.None
+                    && output.Placement is VisualLayer.AboveText or VisualLayer.BehindText,
                 VisualPrimitiveKind.Paths => output.Resource == VisualResourceKind.SvgVector,
                 VisualPrimitiveKind.Sprites => output.Resource is VisualResourceKind.None or VisualResourceKind.SvgAtlas,
                 _ => output.Resource == VisualResourceKind.None,

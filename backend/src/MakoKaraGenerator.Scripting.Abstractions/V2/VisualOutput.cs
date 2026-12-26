@@ -89,7 +89,7 @@ public sealed partial class VisualOutput
         long requested, bytes;
         try
         {
-            if (batch is DynamicVisualBatch && batch.ItemCount > declaration.MaxVertices)
+            if (batch is DynamicVisualBatch or TextSurfaceBatch && batch.ItemCount > declaration.MaxVertices)
                 throw new EffectOutputException("VisualOutputBudgetExceeded", "动态批次顶点总数超过声明上限。");
             requested = checked(_count + batch.ItemCount);
             if (requested > _budget.DrawItemLimit) throw new EffectOutputException("VisualOutputBudgetExceeded", "本实例图元超过工程输出预算。");

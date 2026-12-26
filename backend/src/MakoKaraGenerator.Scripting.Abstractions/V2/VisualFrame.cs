@@ -151,7 +151,7 @@ public sealed class ParticleFrame
         return result;
     }
     internal void Invalidate() { _closed = true; _readTrail = null; _trails.Clear(); }
-    private void RequireOpen()
+    internal void RequireOpen()
     {
         if (_closed) throw new EffectOutputException("InvalidVisualOutputStage", "粒子视图已经离开本次晚期调用。");
         _token.ThrowIfCancellationRequested();

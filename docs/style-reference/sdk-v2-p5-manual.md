@@ -68,6 +68,12 @@ return half4(outRgb * half3(0.2 + edge * light, 0.25 + 0.6 * light, 0.5), outAlp
 - `material.glyphSdf` 提供 `mako.glyphDistance / glyphGradient / glyphNormal`。要求图中有唯一可用的 GlyphCoverage。显式采样用 `sampleGlyphDistance(uv)`、`sampleGlyphGradient(uv)`、`sampleGlyphNormal(uv)`、`sampleCoverage(uv)`。UV 对应捕获目标框，直接字段读取当前画布点。只有引用相关数据才生成纹理。自动距离场使用 Jump Flood 近似，内部为负、外部为正，截断到 ±32 逻辑像素。
 - 反例可用缺失覆盖输入、错接标量与向量、最终节点降采样或少报采样偏移，均应被拒绝。
 
+## 缩放、换句与叠加复测
+
+1. 保持工程画布为 1920×1080，在 1920×1080、1280×720 和 960×540 三档预览同一帧。选带注音、空格和字孔的行。用距离场画细边时，字缝应透出背景，注音与正文之间不应连成实色块。距离以逻辑像素计，寻找最近边缘时按实际纹素对齐。
+2. 给原字叠加逐字淡入淡出，在透明输出中检查换句。原始 `GlyphCoverage` 表示几何覆盖，不能代表当前可见度。需要跟随原字透明度时，可用 `TargetColor` 的 alpha 调制字面，用 `Mask(TargetColor, GlyphCoverage)` 的模糊结果生成外辉。检查已经完全淡出的字及其外辉是否消失。
+3. 同时挂载逐字双色临时层和整行光照图。用带注音的长行测试 1080p，保留默认 512 MiB 会话预算，分别停在扫字中段和换句处，来回拖动。检查字边没有裁切、没有异常残影，确认预览没有报告 `ImageSurfaceBudgetExceeded`。纯色和渐变临时层复用成员捕获范围，包内自定义材质仍保留图采样所需的工作范围。
+
 ## graph.nodes.v2 的 20 个节点
 
 公共字段为 id、op、input、edge、bounds。表中参数直接写在节点顶层。偏移上限应覆盖半径、偏移向量长度或位移强度绝对值。字段使用静态常量。

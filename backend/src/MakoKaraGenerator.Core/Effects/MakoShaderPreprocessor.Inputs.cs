@@ -1,0 +1,128 @@
+using System.Globalization;
+using System.Text;
+
+namespace MakoKaraGenerator.Core.Effects;
+
+public static partial class MakoShaderPreprocessor
+{
+    private sealed class AutomaticInputs
+    {
+        internal HashSet<string> Fields { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, ShaderUniformDeclaration> Uniforms { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, ShaderChildDeclaration> Children { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, GraphInputSource> Coverage { get; } = new(StringComparer.Ordinal);
+        internal bool NeedsPosition { get; private set; }
+        internal bool NeedsLocal { get; private set; }
+
+        internal static bool LocalField(string name)
+            => name is "localUV" or "glyphUV" or "lineUV" or "lineLocal" or "tokenLocal" or "glyphLocal" or "originalPosition";
+
+        internal string? Use(string field)
+        {
+            Fields.Add(field);
+            if (LocalField(field) || field is "sweepAge" or "sweepDistance" or "sweepCoverage")
+            {
+                NeedsLocal = true;
+                NeedsPosition = true;
+                Add("Inverse", ShaderUniformKind.Matrix3x3);
+                Add("Warp");
+                Children.TryAdd("mkgLocalMap", new("mkgLocalMap", ShaderSurfaceKind.Coverage));
+            }
+            if (field is "screenUV" or "canvasPx" or "projectedPosition") NeedsPosition = true;
+            return field switch
+            {
+                "time" => Add("Time"),
+                "screenUV" => "mkgCanvas/" + Add("CanvasSize", ShaderUniformKind.Float2),
+                "canvasPx" or "projectedPosition" => "mkgCanvas",
+                "originalPosition" => "mkgOriginal()",
+                "localUV" => UV("Target"),
+                "glyphUV" => UV("Glyph"),
+                "lineUV" => UV("Line"),
+                "lineLocal" => Local("Line"),
+                "glyphLocal" => Local("Glyph"),
+                "tokenLocal" => Local("Token"),
+                "targetSize" => Add("TargetSize", ShaderUniformKind.Float2),
+                "inkBounds" => Add("InkBounds", ShaderUniformKind.Float4),
+                "coverage" => Mask("Coverage", GraphInputSource.TargetRegionCoverage),
+                "fillCoverage" => Mask("FillCoverage", GraphInputSource.GlyphCoverage),
+                "strokeCoverage" => Mask("StrokeCoverage", GraphInputSource.StrokeCoverage),
+                "sweepDistance" => Distance(),
+                "sweepCoverage" => Add("SweepStarted") + " * (" + Distance() + " <= 0.0 ? 1.0 : 0.0)",
+                "sweepAge" => Age(),
+                "fontSize" or "visualIndex" or "clusterCount" or "seed" or "revealProgress" or "exitProgress" or "singingProgress"
+                    or "sweepProgress" or "sweepSpeed" or "sweepDirection" => Add(char.ToUpperInvariant(field[0]) + field[1..]),
+                _ => null,
+            };
+        }
+
+        private string Add(string name, ShaderUniformKind kind = ShaderUniformKind.Float, int? count = null)
+        {
+            string id = "mkg" + name;
+            Uniforms.TryAdd(id, new(id, kind, count));
+            return id;
+        }
+
+        private string Mask(string name, GraphInputSource source)
+        {
+            NeedsPosition = true;
+            string id = "mkg" + name;
+            Coverage.TryAdd(id, source);
+            Children.TryAdd(id, new(id, ShaderSurfaceKind.Coverage));
+            return id + ".eval(mkgCanvas).a";
+        }
+
+        private string Local(string name) => "(mkgOriginal()-" + Add(name + "Rect", ShaderUniformKind.Float4) + ".xy)";
+        private string UV(string name) => Local(name) + "/mkg" + name + "Rect.zw";
+        private string Distance() => "(mkgOriginal().x-" + Add("SweepPositionX") + ")*" + Add("SweepDirection");
+
+        private string Age()
+        {
+            Add("SweepSegments", ShaderUniformKind.Float4, MaximumSweepSegments);
+            Add("SweepCount", ShaderUniformKind.Int);
+            return "mkgAge(mkgOriginal().x)";
+        }
+
+        internal string Preamble()
+        {
+            var code = new StringBuilder();
+            foreach (var declaration in Uniforms.Values)
+            {
+                string type = declaration.Kind switch
+                {
+                    ShaderUniformKind.Float => "float",
+                    ShaderUniformKind.Float2 => "float2",
+                    ShaderUniformKind.Float4 => "float4",
+                    ShaderUniformKind.Int => "int",
+                    ShaderUniformKind.Matrix3x3 => "float3x3",
+                    _ => throw new InvalidOperationException(),
+                };
+                code.Append("uniform ").Append(type).Append(' ').Append(declaration.Name);
+                if (declaration.ArrayLength is int count) code.Append('[').Append(count.ToString(CultureInfo.InvariantCulture)).Append(']');
+                code.Append(";\n");
+            }
+            foreach (var child in Children.Values) code.Append("uniform shader ").Append(child.Name).Append(";\n");
+            if (NeedsPosition) code.Append("float2 mkgCanvas;\n");
+            if (NeedsLocal)
+                code.Append("""
+                    float2 mkgOriginal() {
+                        if (mkgWarp > 0.0) { return mkgLocalMap.eval(mkgCanvas).rg; }
+                        return (mkgInverse * float3(mkgCanvas,1)).xy;
+                    }
+                    """).Append('\n');
+            if (Fields.Contains("sweepAge"))
+                code.Append(FormattableString.Invariant($$"""
+                    float mkgAge(float x) {
+                        for (int i=0; i<{{MaximumSweepSegments}}; ++i) {
+                            float4 segment = mkgSweepSegments[i];
+                            if (i<mkgSweepCount && x>=min(segment.x,segment.y) && x<=max(segment.x,segment.y)) {
+                                if (segment.x==segment.y) { return segment.z; }
+                                return mix(segment.z,segment.w,(x-segment.x)/(segment.y-segment.x));
+                            }
+                        }
+                        return 0.0;
+                    }
+                    """));
+            return code.ToString();
+        }
+    }
+}

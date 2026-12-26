@@ -77,7 +77,7 @@ public static partial class EffectPackageImageGraphs
             var nodes = ImmutableArray.CreateBuilder<ImageGraphNode>(); index = 0;
             foreach (var node in Array(root.GetProperty("nodes"), path + ".nodes"))
             {
-                cancellationToken.ThrowIfCancellationRequested(); nodes.Add(ReadNode(node, path + ".nodes[" + index++ + "]", programs));
+                cancellationToken.ThrowIfCancellationRequested(); nodes.Add(ReadNode(node, path + ".nodes[" + index++ + "]", programs, inputs));
             }
             var composite = root.GetProperty("composite");
             string mode = RequiredText(composite, "mode", path + ".composite");

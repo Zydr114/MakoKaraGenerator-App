@@ -64,6 +64,7 @@ internal sealed record TextFrameHostInputs(
     CancellationToken CancellationToken = default)
 {
     internal ImmutableArray<TextLineLoad> LineLoads { get; init; }
+    internal Lazy<TextGeometryTable>? SharedGeometry { get; init; }
 }
 
 /// <summary>SDK v2 文字阶段的只读帧；不公开 v1 历史、状态或诊断。</summary>
@@ -86,6 +87,8 @@ public readonly partial struct TextFrame
         if (LineLoads.Any(static load => load is null) || LineLoads.Select(static load => load.Target).Distinct().Count() != LineLoads.Length
             || LineLoads.Any(load => !presentations.LinesInBinding.Any(line => line.Target == load.Target)))
             throw new ArgumentException("行相位需要唯一且属于当前帧的真实装载。", nameof(lineLoads));
+        GeometryIndex = new(frame, LineLoads, source.Content);
+        Clusters = [.. Geometry.SelectMany(static item => item.Clusters).DistinctBy(static item => item.Target)];
     }
 
     /// <summary>本次准备所属固定输入。</summary>
@@ -121,7 +124,11 @@ public readonly partial struct TextFrame
     /// <summary>基础字族只读几何与整形可独立状态；字簇不按 UTF-16 拆分。</summary>
     public ImmutableArray<TokenGeometrySample> Geometry { get; }
     /// <summary>从同一整行整形结果取得的真实基础字／Ruby 字簇；共享单元按目标身份去重。</summary>
-    public ImmutableArray<TextClusterGeometrySample> Clusters => [.. Geometry.SelectMany(static item => item.Clusters).DistinctBy(static item => item.Target)];
+    public ImmutableArray<TextClusterGeometrySample> Clusters { get; }
+    /// <summary>当前绑定内的只读几何索引，共用本次采样的行与字簇排序。</summary>
+    public TextGeometryIndex GeometryIndex { get; }
+    /// <summary>文字查询入口，可通过 Select 构造字簇选择器。</summary>
+    public TextGeometryIndex Text => GeometryIndex;
     /// <summary>当前或冻结副本的整行基础几何。</summary>
     public ImmutableArray<LineGeometrySample> LineGeometry { get; }
     /// <summary>真实文字标记的基础几何。</summary>

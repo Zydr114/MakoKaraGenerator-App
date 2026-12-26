@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MakoKaraGenerator.Core.Effects;
+using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Projects;
+using MakoKaraGenerator.Core.Time;
 using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Scripting.V2;
@@ -99,6 +101,37 @@ public sealed class V26MaterialLayerRenderingTests
             }
         }
         """;
+
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 逐字材质层按成员保留像素且不会为每个字存一份整行(bool gpu)
+    {
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
+        var package = Package();
+        const string text = "ABABABABAB";
+        var tokens = text.Select((c,i) => LyricToken.Create($"t{i}", c.ToString(),
+            new(1_000_000 + i*200_000, 1_200_000 + i*200_000), TimingStatus.Confirmed));
+        var line = LyricLine.Create("line", text, new(0, 4_000_000), TimingStatus.Confirmed, tokens) with
+        { RubyAnnotations = [RubyAnnotation.Create("ruby", "t4", "xy")] };
+        var snapshot = Fixture.Snapshot(package, [Instance(package, .375)]) with { Lyrics = LyricsDocument.Create([line]) };
+        var compiled = await V2DirectAndMaterialPackageFixture.Compile(snapshot);
+        await using var session = await Fixture.Factory(snapshot, compiled).CreateAsync(snapshot);
+        var frame = await Fixture.Prepare(session, snapshot, 1_900_000);
+        Assert.Equal(text.Length, frame.MaterialLayers.Length);
+        using var device = BaseMaterialRuntimeTests.Device(gpu);
+        using var fullBudget = new ImageSurfaceBudgetSession();
+        using var full = new SkiaRenderPipeline(null, null, fullBudget, null, false, device, false) { TightObjectRegions = false };
+        using var reference = BaseMaterialRuntimeTests.Render(full, snapshot, frame);
+        using var budget = new ImageSurfaceBudgetSession();
+        using var renderer = new SkiaRenderPipeline(null, null, budget, null, false, device, false);
+        using var actual = BaseMaterialRuntimeTests.Render(renderer, snapshot, frame);
+        BaseMaterialRuntimeTests.Compare(reference, actual, 2);
+        Assert.Equal(255, Peak(actual, 2));
+        Assert.True(budget.Usage.PeakBytes < fullBudget.Usage.PeakBytes / 2,
+            $"tight={budget.Usage.PeakBytes}, full={fullBudget.Usage.PeakBytes}");
+        Assert.Equal(0, budget.Usage.ActiveSurfaces);
+    }
 
     [SkippableTheory]
     [InlineData(false)]

@@ -153,7 +153,7 @@ public sealed partial class SkiaRenderPipeline
                     default: AddOriginal(step, band, ref memberBounds); break;
                 }
                 if (step.Kind != ObjectPartKind.KnownEmpty && !step.Layers.IsEmpty)
-                    ApplyMaterialLayers(run, plan, state, step, owner, below, band);
+                    ApplyMaterialLayers(run, plan, state, step, owner, below, band, memberBounds ?? bounds);
                 if (step.Sung == false) continue;
                 if (step.Sung == true && sides?.Seen == true) MergeWipeSides(request, plan, state, step);
                 sides = null;

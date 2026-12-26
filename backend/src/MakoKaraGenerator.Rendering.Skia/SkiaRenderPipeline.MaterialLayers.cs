@@ -50,7 +50,7 @@ public sealed partial class SkiaRenderPipeline
     }
 
     private void ApplyMaterialLayers(ImageSceneRun run, ObjectRenderPlan plan, ImageObjectState state,
-        ObjectPartStep step, ObjectOwnerCell owner, SkiaGraphSurface? below, WipeBandProbe? band)
+        ObjectPartStep step, ObjectOwnerCell owner, SkiaGraphSurface? below, WipeBandProbe? band, GraphRect memberBounds)
     {
         var request = run.Request;
         var original = state.Layers[^1];
@@ -69,8 +69,11 @@ public sealed partial class SkiaRenderPipeline
             var (opacity, weightClusters) = MaterialWeights(request, capture, step.Part);
             var (binding, program) = plan.Materials.FirstOrDefault(entry => ReferenceEquals(entry.Binding.Layer, layer));
             var fallback = layer.Appearance ?? program.Package.GetMaterialDefinition(binding.Material.Handle).Fallback;
+            // 纯色／渐变层只在本成员的真实覆盖内着色，可复用原样部件的保守捕获框。
+            // 作者材质仍需完整工作框，保证纹理采样、替换蒙版和越界验证语义不变。
+            var captureBounds = binding is null ? memberBounds : state.Bounds;
             using var region = CaptureSceneMaterialRegion(request, capture, step.Part, fallback, step.Sung,
-                state.Bounds, state.Budget, state.Resources, band, step.Range?.First ?? 0, weightClusters);
+                captureBounds, state.Budget, state.Resources, band, step.Range?.First ?? 0, weightClusters);
             ImageGraphResult? result = null;
             if (binding is not null)
             {

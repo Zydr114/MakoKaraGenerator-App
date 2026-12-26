@@ -80,12 +80,17 @@ internal sealed partial class SkiaTextWarpRenderer
             using var ownFrame = resources is null ? surfaceBudget.BeginFrame() : null;
             var budget = resources ?? ownFrame!;
             var canvas = target.TotalMatrix;
-            var mesh = mapping.ProjectForDrawing(sourceBounds, ProjectionBudget(budget),
-                new(canvas.ScaleX, canvas.SkewY, canvas.SkewX, canvas.ScaleY, 0, 0), request.CancellationToken);
-            if (mesh.TriangleCount == 0) return;
+            TextGeometryProjectionMesh? mesh = null;
+            double density;
+            if (!flat || !TryPlaneDensity(mapping, sourceBounds, canvas, out density))
+            {
+                mesh = mapping.ProjectForDrawing(sourceBounds, ProjectionBudget(budget),
+                    new(canvas.ScaleX, canvas.SkewY, canvas.SkewX, canvas.ScaleY, 0, 0), request.CancellationToken);
+                if (mesh.TriangleCount == 0) return;
+                density = WarpRasterDensity(mesh, canvas);
+            }
 
             const int gutter = 2;
-            double density = WarpRasterDensity(mesh, target.TotalMatrix);
             double pixelLeft = Math.Floor(sourceBounds.Left * density) - gutter;
             double pixelTop = Math.Floor(sourceBounds.Top * density) - gutter;
             double left = pixelLeft / density, top = pixelTop / density;
@@ -119,7 +124,7 @@ internal sealed partial class SkiaTextWarpRenderer
                 return;
             }
 
-            SKPoint[] positions = [.. mesh.DestinationVertices.Select(ToSkPoint)];
+            SKPoint[] positions = [.. mesh!.DestinationVertices.Select(ToSkPoint)];
             SKPoint[] texture = [.. mesh.SourceVertices.Select(point =>
                 new SKPoint((float)((point.X - left) * density), (float)((point.Y - top) * density)))];
             using var vertices = SKVertices.CreateCopy(SKVertexMode.Triangles, positions, texture, null, mesh.TriangleIndices.ToArray())
@@ -130,6 +135,43 @@ internal sealed partial class SkiaTextWarpRenderer
             request.CancellationToken.ThrowIfCancellationRequested();
             target.DrawVertices(vertices, SKBlendMode.Modulate, paint);
         }
+    }
+
+    // 未裁剪平面由原生矩阵绘制。其雅可比乘 w² 后关于源坐标为仿射函数，
+    // 角点处 w·最大奇异值 的最大值除以最小 w 即全域上界。无需为测密度构造细分三角网。
+    internal static bool TryPlaneDensity(TextGeometryMapping mapping, Rect2 bounds, SKMatrix canvas, out double density)
+    {
+        density = 0;
+        var plane = mapping.Plane!;
+        var m = Affine2.Identity;
+        foreach (var step in mapping.Steps)
+            if (step is TextGeometryMapping.Affine affine) m = affine.Matrix.Compose(m);
+        double minimumW = double.PositiveInfinity, maximum = 0;
+        for (int i = 0; i < 4; i++)
+        {
+            var point = m.Map(new((i & 1) == 0 ? bounds.Left : bounds.Right, i < 2 ? bounds.Top : bounds.Bottom));
+            double z = plane.Depth(point);
+            if (z < plane.MinZ || z > plane.MaxZ) return false;
+            double w = plane.Denominator(point);
+            var x = plane.Vector(point, new(m.A, m.B));
+            var y = plane.Vector(point, new(m.C, m.D));
+            minimumW = Math.Min(minimumW, w);
+            maximum = Math.Max(maximum, w * RasterScale(canvas, x.X, x.Y, y.X, y.Y));
+        }
+        density = Math.Max(1, Math.Ceiling(maximum / minimumW - 1e-9));
+        return true;
+    }
+
+    private static double RasterScale(SKMatrix canvas, double ja, double jb, double jc, double jd)
+    {
+        double ma = canvas.ScaleX * ja + canvas.SkewX * jb, mb = canvas.SkewY * ja + canvas.ScaleY * jb;
+        double mc = canvas.ScaleX * jc + canvas.SkewX * jd, md = canvas.SkewY * jc + canvas.ScaleY * jd;
+        double first = ma * ma + mb * mb, second = mc * mc + md * md, cross = ma * mc + mb * md;
+        double discriminant = Math.Sqrt((first - second) * (first - second) + 4 * cross * cross);
+        double scale = Math.Sqrt((first + second + discriminant) / 2);
+        if (!double.IsFinite(scale) || scale > float.MaxValue)
+            throw new PreparedFrameException("WarpSurfaceBudgetExceeded", "网格源采样密度超出有限表面范围。");
+        return scale;
     }
 
     // 每个输出三角的 source→destination Jacobian，再乘实际画布/输出密度。
@@ -149,13 +191,7 @@ internal sealed partial class SkiaTextWarpRenderer
             double jb = ((y.Y - x.Y) * cy - (z.Y - x.Y) * by) / determinant;
             double jc = ((z.X - x.X) * bx - (y.X - x.X) * cx) / determinant;
             double jd = ((z.Y - x.Y) * bx - (y.Y - x.Y) * cx) / determinant;
-            double ma = canvas.ScaleX * ja + canvas.SkewX * jb, mb = canvas.SkewY * ja + canvas.ScaleY * jb;
-            double mc = canvas.ScaleX * jc + canvas.SkewX * jd, md = canvas.SkewY * jc + canvas.ScaleY * jd;
-            double first = ma * ma + mb * mb, second = mc * mc + md * md, cross = ma * mc + mb * md;
-            double discriminant = Math.Sqrt((first - second) * (first - second) + 4 * cross * cross);
-            double scale = Math.Sqrt((first + second + discriminant) / 2);
-            if (!double.IsFinite(scale) || scale > float.MaxValue)
-                throw new PreparedFrameException("WarpSurfaceBudgetExceeded", "网格源采样密度超出有限表面范围。");
+            double scale = RasterScale(canvas, ja, jb, jc, jd);
             maximum = Math.Max(maximum, scale);
         }
         // Directed ceiling removes unstable sub-pixel density changes and never undersamples;

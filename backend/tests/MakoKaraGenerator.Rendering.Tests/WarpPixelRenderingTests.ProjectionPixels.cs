@@ -58,6 +58,21 @@ public sealed partial class WarpPixelRenderingTests
         if (warp) before = before.WithTextWarps([Binding(family, NonLinearWarp(token))]);
         var tilt = Transform3D.Around(token.BaseGeometry.AdvanceBounds.Center, Transform3D.RotateY(.77));
         var frame = before.WithProjections([Camera(root.Target, Camera25D.Perspective(Math.PI / 2)), PlaneBinding(family, tilt)]);
+        if (!warp)
+        {
+            var mapping = Assert.Single(frame.FinalGeometry).FamilyGeometry.Mapping!;
+            var bounds = token.BaseGeometry.AdvanceBounds;
+            Assert.True(SkiaTextWarpRenderer.TryPlaneDensity(mapping, bounds, SkiaSharp.SKMatrix.Identity, out double density));
+            // 直接投影原生平面不应为计算密度耗尽多次曝光共用的三角预算。
+            for (int x = 0; x <= 8; x++)
+            for (int y = 0; y <= 4; y++)
+            {
+                var p = new Point2(bounds.Left + x * bounds.Width / 8, bounds.Top + y * bounds.Height / 4);
+                var a = mapping.MapPoint(p);
+                var b = mapping.MapPoint(new(p.X + .0006, p.Y + .0008));
+                Assert.InRange(Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2)), 0, .001001 * density);
+            }
+        }
         using var pixels = Render(renderer, snapshot, TimeUs, frame);
         using var plain = Render(renderer, snapshot, TimeUs, before);
         Assert.True(Difference(plain, pixels).DifferentPixels > 100);

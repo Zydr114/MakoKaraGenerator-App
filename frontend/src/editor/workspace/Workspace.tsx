@@ -610,6 +610,7 @@ export function Workspace(props: {
       try {
         const result = await executeConfirmedConflictOverwrite(ctx, {
           session,
+          isActive: () => activePhoneticsSession.current === session,
           getPrefs: () => prefsRef.current,
           getLanguages: () => languagesRef.current,
           loadUserDictionary,
@@ -619,6 +620,7 @@ export function Workspace(props: {
           onDictStatus: setDictStatus,
           onEnglishDictReady: setEnglishDictReady,
         });
+        if (activePhoneticsSession.current !== session) return;
         if (result.status === 'stale') {
           toast(result.reason);
           return;
@@ -715,6 +717,10 @@ export function Workspace(props: {
           toast(report.summary, {
             label: '查看冲突',
             run: () => {
+              if (activePhoneticsSession.current !== session) {
+                toast('已离开原工程，请重新分析。');
+                return;
+              }
               const liveCheck = validateLiveConflictContext(conflictContext, {
                 session,
                 prefs: prefsRef.current,

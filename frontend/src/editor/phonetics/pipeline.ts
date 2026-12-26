@@ -180,6 +180,9 @@ export function validateLiveConflictContext(
   },
 ): ConflictValidationResult {
   const { session, prefs, languages, userDictionary, dictAvailability } = live;
+  if (ctx.projectSessionId !== session.projectSessionId || session.state.summary.isReadOnly || session.state.syncing) {
+    return { ok: false, reason: '工程已切换、只读或正在同步，请重新分析。' };
+  }
   const branchId = session.state.branchId;
   const branchLanguage = session.state.branches?.find((b) => b.id === branchId)?.language ?? '';
   return validateConflictOverwriteContext(ctx, {
@@ -209,6 +212,22 @@ export interface PhoneticsPreview {
   englishDict: CmuDict | undefined;
   plan: LinePhoneticsPlan;
   spans: FuriganaSpan[];
+}
+
+function sameJapaneseDictionary(a: DictCacheStatus, b: DictCacheStatus) {
+  return a.installed === b.installed && a.version === b.version && a.installedAt === b.installedAt;
+}
+
+async function readPhoneticsDictionaries(deps: PhoneticsPipelineDeps, requireEnglish = false) {
+  const [englishDict, status] = await Promise.all([
+    requireEnglish ? deps.getEnglishDict() : deps.getEnglishDict().catch(() => undefined),
+    deps.getJapaneseDictStatus(),
+  ]);
+  if (deps.isActive?.() !== false) {
+    deps.onDictStatus?.(status);
+    deps.onEnglishDictReady?.(!!englishDict);
+  }
+  return { englishDict, status };
 }
 
 function matchesPreview(preview: PhoneticsPreview, deps: PhoneticsPipelineDeps): boolean {
@@ -280,15 +299,9 @@ export async function executePhoneticsPipeline(
   const hasUserDictWork = needs.some((n) => n.hasUserDictionaryRuby);
   const ambiguousOnlyCount = analyses.filter((a) => a.hasAmbiguousHan).length;
   const readDictionaries = async () => {
-    const [englishDict, status] = await Promise.all([
-      needEng ? deps.getEnglishDict() : deps.getEnglishDict().catch(() => undefined),
-      deps.getJapaneseDictStatus(),
-    ]);
-    deps.onDictStatus?.(status);
-    deps.onEnglishDictReady?.(!!englishDict);
+    const { englishDict, status } = await readPhoneticsDictionaries(deps, needEng);
     if (preview && (
-      preview.japanese.installed !== status.installed || preview.japanese.version !== status.version ||
-      preview.japanese.installedAt !== status.installedAt || (needEng && preview.englishDict !== englishDict)
+      !sameJapaneseDictionary(preview.japanese, status) || (needEng && preview.englishDict !== englishDict)
     )) throw new Error('词典已变化，请重新预览。');
     checkPreview();
     return { englishDict, status };
@@ -412,6 +425,9 @@ export async function executePhoneticsPipeline(
         overridesByLineId[lineId] = overridesForLineFromMap(languages, run.branch, lineId);
       }
       conflictContext = {
+        projectSessionId: session.projectSessionId,
+        japanese: status,
+        englishDict,
         kind,
         scope,
         branchId: run.branch,
@@ -446,33 +462,40 @@ export async function executeConfirmedConflictOverwrite(
   deps: PhoneticsPipelineDeps,
 ): Promise<ConflictConfirmOutcome> {
   const { session } = deps;
+  const active = () => deps.isActive?.() !== false && session.projectSessionId === ctx.projectSessionId;
+  if (!active()) return { status: 'stale', reason: '已离开原工程，请重新分析。' };
   if (session.state.linesRevision !== session.latestRevision) await session.refresh();
 
+  const initial = await readPhoneticsDictionaries(deps);
+  const { englishDict, status } = initial;
+  const validate = ({ status: japanese, englishDict: english } = initial): ConflictValidationResult => {
+    if (!active()) return { ok: false, reason: '已离开原工程，请重新分析。' };
+    if (!sameJapaneseDictionary(ctx.japanese, japanese) || ctx.englishDict !== english) {
+      return { ok: false, reason: '词典已变化，冲突确认已失效，请重新分析。' };
+    }
+    return validateLiveConflictContext(ctx, {
+      session,
+      prefs: deps.getPrefs(),
+      languages: deps.getLanguages(),
+      userDictionary: deps.loadUserDictionary(),
+      dictAvailability: { japanese: japanese.installed, english: !!english },
+    });
+  };
+  const validation = validate();
+  if (!validation.ok) return { status: 'stale', reason: validation.reason ?? '目标已变化，请重新分析。' };
   const prefs = deps.getPrefs();
   const languages = deps.getLanguages();
   const dictionary = deps.loadUserDictionary();
-  const [englishDict, status] = await Promise.all([
-    deps.getEnglishDict().catch(() => undefined),
-    deps.getJapaneseDictStatus(),
-  ]);
-  deps.onDictStatus?.(status);
-  deps.onEnglishDictReady?.(!!englishDict);
-
-  const validation = validateLiveConflictContext(ctx, {
-    session,
-    prefs,
-    languages,
-    userDictionary: dictionary,
-    dictAvailability: { japanese: status.installed, english: !!englishDict },
-  });
-  if (!validation.ok) {
-    return { status: 'stale', reason: validation.reason ?? '目标已变化，请重新分析。' };
-  }
-
+  let queueError: string | undefined;
   const run = new AnalysisRun(session, ctx.scope, {
     targetLineIds: ctx.targetLineIds,
     expectedBranchId: ctx.branchId,
     expectedRevision: ctx.revision,
+    canStart: () => {
+      const check = validate();
+      if (!check.ok) queueError = check.reason ?? '目标已变化，请重新分析。';
+      return check.ok;
+    },
   });
 
   if (run.allLines.length !== ctx.targetLineIds.length) {
@@ -497,6 +520,9 @@ export async function executeConfirmedConflictOverwrite(
         ...nextContextsForLines(branchLines, run.timedLines),
       ],
     });
+    if (analyzedAll.length !== allTexts.length) {
+      return { status: 'stale', reason: '分词结果不完整，未替换读音，请重新分析。' };
+    }
     untimedRestored = restoreAnalyzedLines(run.lines, untimedAnalyses, analyzedAll.slice(0, run.lines.length));
     timedRestored = restoreAnalyzedLines(run.timedLines, timedAnalyses, analyzedAll.slice(run.lines.length));
   } else {
@@ -573,13 +599,7 @@ export async function executeConfirmedConflictOverwrite(
   });
 
   // 写入前再次核对实时状态（异步分词期间可能发生编辑/切换）
-  const preWriteCheck = validateLiveConflictContext(ctx, {
-    session,
-    prefs: deps.getPrefs(),
-    languages: deps.getLanguages(),
-    userDictionary: deps.loadUserDictionary(),
-    dictAvailability: { japanese: status.installed, english: !!englishDict },
-  });
+  const preWriteCheck = validate(status.installed ? await readPhoneticsDictionaries(deps) : initial);
   if (!preWriteCheck.ok) {
     return { status: 'stale', reason: preWriteCheck.reason ?? '分析期间目标已变化，请重新分析。' };
   }
@@ -600,5 +620,6 @@ export async function executeConfirmedConflictOverwrite(
     linePlans,
   });
 
+  if (queueError) return { status: 'stale', reason: queueError };
   return { status: 'completed', report };
 }

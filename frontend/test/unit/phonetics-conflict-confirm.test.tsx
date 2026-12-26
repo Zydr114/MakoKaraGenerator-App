@@ -336,49 +336,80 @@ describe('冲突确认目标绑定与快照校验（P1）', () => {
     expect(fakeSession.appliedBatches.length).toBe(writesBefore);
   });
 
-  it('目标或任意分析输入变化（切来源、改歌词、改偏好、改词典、改语言覆盖、卸载词典）时中止替换且零写入', async () => {
-    const baseSetup = async () => {
-      const l1 = makeLine('l1', ['君'], { ruby: [{ tokenIndex: 0, segments: ['く', 'ん'] }] });
-      const l2 = makeLine('b2-l1', ['君'], { branchId: 'sub', ruby: [{ tokenIndex: 0, segments: ['く', 'ん'] }] });
-      const fakeSession = new FakeEditorSession(
-        {
-          main: { language: 'ja', lines: [l1] },
-          sub: { language: 'ja', lines: [l2] },
-        },
-        'main',
-        { lineId: 'l1' },
-      );
-      let prefs: TimingPreferences = { ...DEFAULT_TIMING_PREFERENCES };
-      let languages: Record<string, Language> = {};
-      let userDict: UserDictionaryEntry[] = [];
-      let jaInstalled = true;
-      const deps: PhoneticsPipelineDeps = {
-        session: fakeSession as unknown as EditorSession,
-        getPrefs: () => prefs,
-        getLanguages: () => languages,
-        loadUserDictionary: () => userDict,
-        getJapaneseDictStatus: async () => ({ installed: jaInstalled, backend: jaInstalled ? 'opfs' : 'none' }),
-        getEnglishDict: async () => undefined,
-        furiganaService: makeFakeFuriganaService({
-          '君': [{ surface: '君', rubySegments: ['き', 'み'], isKanji: true, source: 'kuromoji' }],
-        }),
-      };
-      const first = await executePhoneticsPipeline('furigana', 'branch', deps);
-      if (first.status !== 'completed' || !first.conflictContext) throw new Error('expected conflictContext');
-      return {
-        fakeSession,
-        deps,
-        ctx: first.conflictContext,
-        setPrefs: (p: TimingPreferences) => { prefs = p; },
-        setLanguages: (l: Record<string, Language>) => { languages = l; },
-        setUserDict: (d: UserDictionaryEntry[]) => { userDict = d; },
-        setJaInstalled: (v: boolean) => { jaInstalled = v; },
-      };
+  async function conflictSetup(english?: ReturnType<typeof parseCmu>) {
+    const l1 = makeLine('l1', ['君'], { ruby: [{ tokenIndex: 0, segments: ['く', 'ん'] }] });
+    const l2 = makeLine('b2-l1', ['君'], { branchId: 'sub', ruby: [{ tokenIndex: 0, segments: ['く', 'ん'] }] });
+    const fakeSession = new FakeEditorSession(
+      {
+        main: { language: 'ja', lines: [l1] },
+        sub: { language: 'ja', lines: [l2] },
+      },
+      'main',
+      { lineId: 'l1' },
+    );
+    let prefs: TimingPreferences = { ...DEFAULT_TIMING_PREFERENCES };
+    let languages: Record<string, Language> = {};
+    let userDict: UserDictionaryEntry[] = [];
+    let jaInstalled = true;
+    const deps: PhoneticsPipelineDeps = {
+      session: fakeSession as unknown as EditorSession,
+      getPrefs: () => prefs,
+      getLanguages: () => languages,
+      loadUserDictionary: () => userDict,
+      getJapaneseDictStatus: async () => ({ installed: jaInstalled, backend: jaInstalled ? 'opfs' : 'none' }),
+      getEnglishDict: async () => english,
+      furiganaService: makeFakeFuriganaService({
+        '君': [{ surface: '君', rubySegments: ['き', 'み'], isKanji: true, source: 'kuromoji' }],
+      }),
     };
+    const first = await executePhoneticsPipeline('furigana', 'branch', deps);
+    if (first.status !== 'completed' || !first.conflictContext) throw new Error('expected conflictContext');
+    return {
+      fakeSession,
+      deps,
+      ctx: first.conflictContext,
+      setPrefs: (p: TimingPreferences) => { prefs = p; },
+      setLanguages: (l: Record<string, Language>) => { languages = l; },
+      setUserDict: (d: UserDictionaryEntry[]) => { userDict = d; },
+      setJaInstalled: (v: boolean) => { jaInstalled = v; },
+    };
+  }
 
+  it.each(['session', 'readonly', 'unmount', 'dictionary', 'version', 'english', 'incomplete', 'queued'] as const)(
+    '确认冲突时 %s 变化，不能替换已经保留的读音',
+    async (change) => {
+      const english = change === 'english' ? parseCmu('BLUE  B L UW1') : undefined;
+      const { fakeSession, deps, ctx, setJaInstalled, setLanguages } = await conflictSetup(english);
+      if (change === 'session') Object.assign(fakeSession, { projectSessionId: 'another' });
+      if (change === 'readonly') fakeSession.state.summary.isReadOnly = true;
+      if (change === 'version') deps.getJapaneseDictStatus = async () => ({ installed: true, backend: 'opfs', version: 'new' });
+      const analyze = deps.furiganaService.analyzeLinesDetailed;
+      vi.spyOn(deps.furiganaService, 'analyzeLinesDetailed').mockImplementation(async (...args) => {
+        const result = await analyze(...args);
+        if (change === 'unmount') deps.isActive = () => false;
+        if (change === 'dictionary') setJaInstalled(false);
+        if (change === 'english') deps.getEnglishDict = async () => undefined;
+        if (change === 'incomplete') return [];
+        return result;
+      });
+      if (change === 'queued') {
+        const apply = fakeSession.applyEdits.bind(fakeSession);
+        vi.spyOn(fakeSession, 'applyEdits').mockImplementation((edits, options) => {
+          setLanguages({ project: 'zh' });
+          return apply(edits, options);
+        });
+      }
+      const result = await executeConfirmedConflictOverwrite(ctx, deps);
+      expect(result.status).toBe('stale');
+      expect(fakeSession.appliedBatches).toHaveLength(0);
+      expect(rubySummary(fakeSession.state.lines[0]!)).toEqual([['君', 'く・ん']]);
+    },
+  );
+
+  it('目标或任意分析输入变化（切来源、改歌词、改偏好、改词典、改语言覆盖、卸载词典）时中止替换且零写入', async () => {
     // 1. 切换来源
     {
-      const s = await baseSetup();
+      const s = await conflictSetup();
       s.fakeSession.switchBranch('sub');
       const res = await executeConfirmedConflictOverwrite(s.ctx, s.deps);
       expect(res.status).toBe('stale');
@@ -388,7 +419,7 @@ describe('冲突确认目标绑定与快照校验（P1）', () => {
 
     // 2. 编辑歌词（修订号变化）
     {
-      const s = await baseSetup();
+      const s = await conflictSetup();
       s.fakeSession.mutateLineText('main', 'l1', '君の声');
       const res = await executeConfirmedConflictOverwrite(s.ctx, s.deps);
       expect(res.status).toBe('stale');
@@ -397,7 +428,7 @@ describe('冲突确认目标绑定与快照校验（P1）', () => {
 
     // 3. 修改分拍偏好
     {
-      const s = await baseSetup();
+      const s = await conflictSetup();
       s.setPrefs({ ...DEFAULT_TIMING_PREFERENCES, groupKana: false });
       const res = await executeConfirmedConflictOverwrite(s.ctx, s.deps);
       expect(res.status).toBe('stale');
@@ -406,7 +437,7 @@ describe('冲突确认目标绑定与快照校验（P1）', () => {
 
     // 4. 修改用户自定义词典
     {
-      const s = await baseSetup();
+      const s = await conflictSetup();
       s.setUserDict([{ surface: '君', segments: ['き', 'み'] }]);
       const res = await executeConfirmedConflictOverwrite(s.ctx, s.deps);
       expect(res.status).toBe('stale');
@@ -415,7 +446,7 @@ describe('冲突确认目标绑定与快照校验（P1）', () => {
 
     // 5. 修改语言识别覆盖
     {
-      const s = await baseSetup();
+      const s = await conflictSetup();
       s.setLanguages({ 'line:main:l1': 'zh' });
       const res = await executeConfirmedConflictOverwrite(s.ctx, s.deps);
       expect(res.status).toBe('stale');
@@ -424,7 +455,7 @@ describe('冲突确认目标绑定与快照校验（P1）', () => {
 
     // 6. 词典状态变化
     {
-      const s = await baseSetup();
+      const s = await conflictSetup();
       s.setJaInstalled(false);
       const res = await executeConfirmedConflictOverwrite(s.ctx, s.deps);
       expect(res.status).toBe('stale');

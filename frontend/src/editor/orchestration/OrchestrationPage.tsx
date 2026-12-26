@@ -681,7 +681,7 @@ function NodeInspector(props: {
 
   return (
     <div className="insp">
-      <InspectorHead crumbs={path.slice(0, -1)} title={path.at(-1) ?? nodeName(model, node)} kind={roleText(model, node)} id={node.id} />
+      <InspectorHead crumbs={path.slice(0, -1)} title={path.at(-1) ?? nodeName(model, node)} kind={layout && !slot ? `容器 · ${roleText(model, node)}` : roleText(model, node)} id={node.id} />
       <Group title="节点">
         <CommitField
           key={node.id}

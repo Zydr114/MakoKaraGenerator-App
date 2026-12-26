@@ -243,6 +243,25 @@
   user-select: none;
   filter: var(--overlay-shadow);
 }
+.canvas-drag-scope {
+  position: absolute;
+  top: 8px;
+  max-width: calc(100% - 16px);
+  padding: 5px 10px;
+  border-radius: var(--radius-row);
+  background: var(--surface-high);
+  color: var(--on-surface);
+  font-size: var(--fs-sm);
+  box-shadow: var(--shadow);
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  user-select: none;
+}
+.canvas-drag-scope[data-below] {
+  top: auto;
+  bottom: 8px;
+}
 .canvas-overlay polygon {
   fill: none;
   vector-effect: non-scaling-stroke;

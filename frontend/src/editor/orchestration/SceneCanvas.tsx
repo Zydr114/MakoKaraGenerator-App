@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { ObservableValue } from '../../client';
 import type { GeometryPoint, GeometryReference, LineLocalTransform, SceneMeasurement } from '../../protocol';
 import type { AudioController, AudioState } from '../audio/audio-controller';
 import { client, renderDevice } from '../connection';
-import { nodeName, type OrchestrationModel } from '../model/orchestration';
+import { nodeDragScopeText, nodeName, type OrchestrationModel } from '../model/orchestration';
 import { lineDragTransform } from '../model/orchestration-lead-ins';
 import { geometryCommand, roundTo } from '../model/orchestration-properties';
 import { dragReference, hitLine, hitNode, lineDragReference, overlayShapes, quadPoints, ratioDelta, toCanvasPoint, type LineRef } from '../model/scene-geometry';
 import { PreviewPanel, previewTimeUs, type ShownFrame } from '../preview/PreviewPanel';
 import { fitPreviewSize } from '../preview/preview-controller';
-import type { EditorSession } from '../session/editor-session';
+import type { EditorSession, EditorState } from '../session/editor-session';
 import { IconButton } from '../ui/Button';
 import { Segmented } from '../ui/choices';
 import { useObservable } from '../ui/hooks';
@@ -29,7 +29,7 @@ const SETTLE_MS = 300;
 const DRAG_THRESHOLD_PX = 2;
 const NO_MEASUREMENT = '后端没有开放画面测量，不能显示框、点选和拖动。';
 const MODE_HINT: Record<CanvasMode, string> = {
-  time: '单击选节点，暂停后双击歌词选本句。',
+  time: '单击选节点，双击文字选中这一句。',
   layout: '每个容器和槽位放一句代表文字，不看时刻。',
 };
 
@@ -112,7 +112,7 @@ export function SceneCanvas(props: {
 
   /** 叠加层用的测量：时间预览要与正在显示的帧同修订、同时刻，播放中不用。 */
   const measurementFor = (shown: ShownFrame | undefined): SceneMeasurement | undefined => {
-    if (!result) return undefined;
+    if (!result || state.syncing || view.status !== 'ready' || result.want.revision !== session.latestRevision || result.want.revision !== view.revision) return undefined;
     if (mode === 'layout') return result.measurement;
     if (playing || !shown || result.want.revision !== shown.revision || result.want.timeUs !== shown.timeUs) return undefined;
     return result.measurement;
@@ -124,6 +124,8 @@ export function SceneCanvas(props: {
       <CanvasOverlay
         measurement={measurement}
         model={view.model}
+        lyrics={state}
+        locked={state.pendingCommands > 0}
         selectedId={view.selectedId}
         line={mode === 'time' ? props.line : undefined}
         showFrames={showFrames}
@@ -208,6 +210,7 @@ const lineKey = (line: LineRef) => `line:${line.branchId}:${line.lineId}`;
 
 /** 拖动中（或刚松手、还没等到新测量）时选中框的位移，画布坐标。id 是节点 ID 或 lineKey。 */
 interface Offset {
+  kind: 'node' | 'line';
   id: string;
   dx: number;
   dy: number;
@@ -221,6 +224,8 @@ interface Offset {
 function CanvasOverlay(props: {
   measurement: SceneMeasurement;
   model: OrchestrationModel;
+  lyrics: Pick<EditorState, 'linesByBranch' | 'branches'>;
+  locked: boolean;
   selectedId: string | undefined;
   line: FocusedLine | undefined;
   showFrames: boolean;
@@ -230,33 +235,59 @@ function CanvasOverlay(props: {
   onFocusLine: (line: LineRef) => void;
 }) {
   const { measurement, model, selectedId, properties, line } = props;
+  const { linesByBranch, branches } = props.lyrics;
+  const canDrag = !props.locked && !properties.block && !properties.busy;
+  const canDragLine = !props.locked && !!line?.ready && !props.lineActions.block && !props.lineActions.busy;
+  const gesture = useRef<Gesture | undefined>(undefined);
+  const [pressed, setPressed] = useState(false);
+  const [offset, setOffset] = useState<Offset | undefined>();
+  const [intent, setIntent] = useState<{ kind: 'node' | 'line'; id: string; below: boolean }>();
+  const scope = useMemo(() => {
+    if (!intent) return undefined;
+    if (intent.kind === 'line') return line ? `只移动${line.label}` : undefined;
+    return `移动${nodeDragScopeText(model, intent.id, linesByBranch, branches)}`;
+  }, [intent, line?.label, model, linesByBranch, branches]);
+
+  // 拖动中的选中框只是预告。松手前不改变结构树、属性栏或句子选择，取消时只需清除预告。
+  const movingNode = offset?.kind === 'node' ? offset.id : undefined;
   const focusBranch = line?.branchId;
   const focusLine = line?.lineId;
   const focus = useMemo(() => (focusBranch && focusLine ? { branchId: focusBranch, lineId: focusLine } : undefined), [focusBranch, focusLine]);
-  const shapes = useMemo(() => overlayShapes(measurement, model, selectedId, focus), [measurement, model, selectedId, focus]);
-  const canDrag = !properties.block && !properties.busy;
-  const canDragLine = !!line?.ready && !props.lineActions.block && !props.lineActions.busy;
-  const gesture = useRef<Gesture | undefined>(undefined);
-  const [offset, setOffset] = useState<Offset | undefined>();
-  const [movable, setMovable] = useState(false);
-
-  // 新的测量到了：松手后保留的位移不再需要。
-  useEffect(() => setOffset((o) => (o?.settled ? undefined : o)), [measurement]);
-
-  // 拖动中按 Esc 取消。
+  const shapes = useMemo(
+    () => overlayShapes(measurement, model, movingNode ?? selectedId, movingNode ? undefined : focus),
+    [measurement, model, movingNode, selectedId, focus],
+  );
   const dragging = !!offset && !offset.settled;
+  const cancel = useCallback(() => {
+    gesture.current = undefined;
+    setPressed(false);
+    setIntent(undefined);
+    setOffset((o) => (o?.settled ? o : undefined));
+  }, []);
+
+  // 新帧、选择变化或编辑不可用时，旧手势不能继续提交。
   useEffect(() => {
-    if (!dragging) return;
+    cancel();
+    setOffset(undefined);
+  }, [cancel, measurement, model, selectedId, focus, props.showFrames]);
+  useEffect(() => {
+    if (!canDrag && !canDragLine) cancel();
+  }, [canDrag, canDragLine, cancel]);
+  useEffect(() => {
+    if (!pressed) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
-      gesture.current = undefined;
-      setOffset(undefined);
+      cancel();
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [dragging]);
+    window.addEventListener('blur', cancel);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('blur', cancel);
+    };
+  }, [pressed, cancel]);
 
   const pointOf = (event: ReactMouseEvent<SVGSVGElement>): GeometryPoint => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -264,10 +295,18 @@ function CanvasOverlay(props: {
   };
 
   /** 这一点能拖动谁：先看句子焦点那一句（按在它的墨迹上），再看选中的节点，最后看点中的节点。 */
+  const onFocusedLine = (point: GeometryPoint) => {
+    if (!line) return false;
+    const hit = hitLine(measurement, model, point);
+    return hit && lineKey(hit) === lineKey(line);
+  };
+
   const dragTarget = (point: GeometryPoint): Gesture['drag'] => {
-    if (line && canDragLine) {
+    if (line) {
       const reference = lineDragReference(measurement, model, line, point);
-      if (reference) return { kind: 'line', id: lineKey(line), line, reference };
+      // 本句资料未就绪、没有编辑参考时，不能把这次拖动扩大为整容器移动。
+      if (reference) return canDragLine ? { kind: 'line', id: lineKey(line), line, reference } : undefined;
+      if (onFocusedLine(point)) return undefined;
     }
     if (!canDrag) return undefined;
     for (const id of [selectedId, hitNode(measurement, model, point)]) {
@@ -284,7 +323,7 @@ function CanvasOverlay(props: {
       setOffset(undefined);
       return;
     }
-    setOffset({ id: lineKey(target), dx, dy, settled: true });
+    setOffset({ kind: 'line', id: lineKey(target), dx, dy, settled: true });
     const command = { type: 'orchestration.setLineLocalTransform' as const, branchId: target.branchId, lineId: target.lineId, transform };
     const result = await props.lineActions.run(command, `已移动${target.label}`);
     if (result !== 'applied') setOffset(undefined);
@@ -297,16 +336,27 @@ function CanvasOverlay(props: {
       setOffset(undefined);
       return;
     }
-    setOffset({ id, dx, dy, settled: true });
+    if (id !== selectedId || line) props.onSelect(id);
+    setOffset({ kind: 'node', id, dx, dy, settled: true });
     const placement = { x: roundTo(node.placement.x + delta.dx, 4), y: roundTo(node.placement.y + delta.dy, 4) };
     const result = await properties.run(geometryCommand(node, { placement }), `已移动“${nodeName(model, node)}”`);
     if (result !== 'applied') setOffset(undefined);
   };
 
+  const previewTarget = (point: GeometryPoint) => {
+    const drag = dragTarget(point);
+    const below = point.y < measurement.canvasHeight / 3;
+    if (drag?.id !== intent?.id || (drag && below !== intent?.below)) {
+      setIntent(drag ? { kind: drag.kind, id: drag.id, below } : undefined);
+    }
+    return drag;
+  };
+
   const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || gesture.current) return;
     const start = pointOf(event);
-    const drag = dragTarget(start);
+    const drag = previewTarget(start);
+    setPressed(true);
     gesture.current = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, start, ...(drag ? { drag } : {}), moved: false };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -314,31 +364,36 @@ function CanvasOverlay(props: {
   const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
     const g = gesture.current;
     if (!g || g.pointerId !== event.pointerId) {
-      if (!g) setMovable(!!dragTarget(pointOf(event)));
+      if (!g && !event.buttons) previewTarget(pointOf(event));
       return;
     }
-    if (!g.drag) return;
     if (!g.moved && Math.hypot(event.clientX - g.clientX, event.clientY - g.clientY) < DRAG_THRESHOLD_PX) return;
-    if (!g.moved) {
-      g.moved = true;
-      if (g.drag.kind === 'node' && g.drag.id !== selectedId) props.onSelect(g.drag.id);
-    }
+    g.moved = true;
+    if (!g.drag) return;
     const p = pointOf(event);
-    setOffset({ id: g.drag.id, dx: p.x - g.start.x, dy: p.y - g.start.y });
+    setOffset({ kind: g.drag.kind, id: g.drag.id, dx: p.x - g.start.x, dy: p.y - g.start.y });
   };
 
   const onPointerUp = (event: ReactPointerEvent<SVGSVGElement>) => {
     const g = gesture.current;
     if (!g || g.pointerId !== event.pointerId) return;
     gesture.current = undefined;
+    setPressed(false);
+    setIntent(undefined);
     const p = pointOf(event);
-    if (g.moved && g.drag) {
+    if (g.moved) {
+      if (!g.drag) return;
+      const allowed = g.drag.kind === 'line' ? canDragLine : canDrag;
+      if (!allowed || Math.hypot(event.clientX - g.clientX, event.clientY - g.clientY) < DRAG_THRESHOLD_PX) {
+        cancel();
+        return;
+      }
       if (g.drag.kind === 'line') void commitLine(g.drag.line, g.drag.reference, p.x - g.start.x, p.y - g.start.y);
       else void commit(g.drag.id, g.drag.reference, p.x - g.start.x, p.y - g.start.y);
       return;
     }
     // 点在句子焦点那一句上不改选择（双击时也不先丢掉焦点）。
-    if (g.drag?.kind === 'line') return;
+    if (g.drag?.kind === 'line' || onFocusedLine(p)) return;
     const hit = hitNode(measurement, model, p);
     if (hit) props.onSelect(hit);
   };
@@ -348,46 +403,53 @@ function CanvasOverlay(props: {
     if (hit) props.onFocusLine(hit);
   };
 
-  const onPointerCancel = () => {
-    gesture.current = undefined;
-    setOffset((o) => (o?.settled ? o : undefined));
+  const onPointerCancel = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (gesture.current?.pointerId === event.pointerId) cancel();
   };
 
-  const shownId = shapes.line && line ? lineKey(line) : selectedId;
+  const shownId = shapes.line && line ? lineKey(line) : movingNode ?? selectedId;
   const shift = offset && offset.id === shownId ? `translate(${offset.dx} ${offset.dy})` : undefined;
-  const cursor = dragging ? 'grabbing' : movable && canDrag ? 'move' : 'default';
+  const cursor = dragging ? 'grabbing' : intent ? 'move' : 'default';
   return (
-    <svg
-      className="canvas-overlay"
-      viewBox={`0 0 ${measurement.canvasWidth} ${measurement.canvasHeight}`}
-      preserveAspectRatio="none"
-      style={{ cursor }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerCancel}
-      onPointerLeave={() => setMovable(false)}
-      onDoubleClick={onDoubleClick}
-    >
-      {props.showFrames && (
-        <>
-          {shapes.frames.map((f) => (
-            <polygon key={`f-${f.id}`} className="overlay-frame" points={quadPoints(f.quad)} data-node-id={f.id} />
-          ))}
-          {shapes.inks.map((ink, i) => (
-            <polygon key={`i-${ink.id}-${i}`} className="overlay-ink" points={quadPoints(ink.quad)} />
-          ))}
-        </>
+    <>
+      <svg
+        className="canvas-overlay"
+        viewBox={`0 0 ${measurement.canvasWidth} ${measurement.canvasHeight}`}
+        preserveAspectRatio="none"
+        style={{ cursor }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onLostPointerCapture={onPointerCancel}
+        onPointerLeave={() => { if (!gesture.current) setIntent(undefined); }}
+        onDoubleClick={onDoubleClick}
+      >
+        {props.showFrames && (
+          <>
+            {shapes.frames.map((f) => (
+              <polygon key={`f-${f.id}`} className="overlay-frame" points={quadPoints(f.quad)} data-node-id={f.id} />
+            ))}
+            {shapes.inks.map((ink, i) => (
+              <polygon key={`i-${ink.id}-${i}`} className="overlay-ink" points={quadPoints(ink.quad)} />
+            ))}
+          </>
+        )}
+        {(props.showFrames || shift) && (
+          <g transform={shift}>
+            {shapes.selectedInks.map((q, i) => (
+              <polygon key={`s-${i}`} className={shapes.line ? 'overlay-selected-ink overlay-line' : 'overlay-selected-ink'} points={quadPoints(q)} />
+            ))}
+            {shapes.selectedFrame && <polygon className="overlay-selected" points={quadPoints(shapes.selectedFrame)} />}
+          </g>
+        )}
+      </svg>
+      {scope && (props.showFrames || pressed) && (
+        <span className="canvas-drag-scope" data-below={intent?.below || undefined} role="status">
+          {scope}{pressed && ' · Esc 取消'}
+        </span>
       )}
-      {(props.showFrames || shift) && (
-        <g transform={shift}>
-          {shapes.selectedInks.map((q, i) => (
-            <polygon key={`s-${i}`} className={shapes.line ? 'overlay-selected-ink overlay-line' : 'overlay-selected-ink'} points={quadPoints(q)} />
-          ))}
-          {shapes.selectedFrame && <polygon className="overlay-selected" points={quadPoints(shapes.selectedFrame)} />}
-        </g>
-      )}
-    </svg>
+    </>
   );
 }
 

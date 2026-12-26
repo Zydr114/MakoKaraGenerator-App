@@ -242,12 +242,13 @@ async function canvasClick(page, p) {
 }
 
 /** 从 p 按下，分 6 步拖动 (dx, dy) 屏幕像素后松手。 */
-async function canvasDrag(page, p, dx, dy) {
+async function canvasDrag(page, p, dx, dy, beforeRelease) {
   await mouse(page, 'mousePressed', p.x, p.y);
   for (let i = 1; i <= 6; i++) {
     await mouse(page, 'mouseMoved', p.x + (dx * i) / 6, p.y + (dy * i) / 6);
     await sleep(30);
   }
+  await beforeRelease?.();
   await mouse(page, 'mouseReleased', p.x + dx, p.y + dy);
 }
 
@@ -824,7 +825,10 @@ try {
 
   // 拖动：右 60、上 40 个屏幕像素，换算成父级参考里的比例
   await page.waitFor(js(`return (overlay()?.inks ?? 0) > 0 && overlay().selected;`), '拖动前叠加层在', 30_000);
-  await canvasDrag(page, await page.eval(js(`return inkCenter();`)), 60, -40);
+  await canvasDrag(page, await page.eval(js(`return inkCenter();`)), 60, -40, async () => {
+    const scope = await page.eval(js(`return document.querySelector('.canvas-drag-scope')?.textContent ?? '';`));
+    check(scope.includes('主歌词全部 4 句') && scope.includes('Esc 取消'), `松手前提示移动容器的范围和取消方法（${scope}）`);
+  });
   rev++;
   await page.waitFor(atRevision(`snack('已移动“常规”')`), '拖动常规', 10_000);
   const dragged = await page.eval(js(`return { x: Number(fieldValue('X', '.node-placement')), y: Number(fieldValue('Y', '.node-placement')) };`));
@@ -973,6 +977,17 @@ try {
     slotIds.every((id) => layoutView.frames.includes(id)) && layoutView.inks >= 3,
     `布局参考：3 个槽位都有参考框，每个一句代表文字（墨迹框 ${layoutView.inks} 个）；点文字选中它所在的槽位（${slotPath}）`,
   );
+  // 拖动另一个槽位，在松手前取消。选择、位置和工程修订都要保留。
+  await canvasDrag(page, await page.eval(js(`return inkCenter(0);`)), 20, -10, async () => {
+    const scope = await page.eval(js(`return document.querySelector('.canvas-drag-scope')?.textContent ?? '';`));
+    check(scope.includes('槽位') && scope.includes('Esc 取消'), `拖动槽位有范围提示（${scope}）`);
+    await snapshot(page, 'slot-drag');
+    await escape(page);
+  });
+  await page.waitFor(js(`return !document.querySelector('.canvas-drag-scope, .canvas-overlay g[transform]');`), '取消拖动后移除位移');
+  const afterCancel = await page.eval(js(`return { path: path(), revision: Number(revision()) };`));
+  check(afterCancel.path === slotPath && afterCancel.revision === rev, 'Esc 取消后保留原槽位选择与位置，不产生工程历史');
+
   // 布局参考里拖动选中的槽位：一条历史，X 变化
   const slotX = await page.eval(js(`return fieldValue('X', '.node-placement');`));
   await page.waitFor(js(`return overlay()?.selected === true;`), '布局参考里选中槽位的框');
@@ -1183,7 +1198,10 @@ try {
   const focusedOverlay = await page.eval(js(`return { selected: overlay().selected, hint: document.querySelector('.orchestration').textContent.includes('双击文字选中这一句') };`));
   await page.waitFor(js(`const f = field('X 偏移', '.line-transform'); return !!f && !__ui.disabled(f);`), '第 2 句的展示读到');
   const lineBox = await page.eval(js(`return canvasBox();`));
-  await canvasDrag(page, await page.eval(js(`return lineInkCenter();`)), 60, 0);
+  await canvasDrag(page, await page.eval(js(`return lineInkCenter();`)), 60, 0, async () => {
+    const scope = await page.eval(js(`return document.querySelector('.canvas-drag-scope')?.textContent ?? '';`));
+    check(scope.includes('只移动第 2 句'), `本句拖动明确只影响这一句（${scope}）`);
+  });
   rev++;
   await page.waitFor(atRevision(`snack('已移动第 2 句')`), '拖动第 2 句', 10_000);
   const lineDragged = await page.eval(js(`return { x: Number(fieldValue('X 偏移', '.line-transform')), y: Number(fieldValue('Y 偏移', '.line-transform')), path: path() };`));

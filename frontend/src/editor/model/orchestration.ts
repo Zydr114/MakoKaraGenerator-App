@@ -580,6 +580,33 @@ export function subtreeIds(model: OrchestrationModel, id: string): string[] {
   return result;
 }
 
+/** 依据实际分配提示拖动范围。槽位的轮换结果由渲染器决定，不把整段都算作该槽位的句子。 */
+export function nodeDragScopeText(
+  model: OrchestrationModel,
+  id: string,
+  linesByBranch: Readonly<Record<string, readonly LineLike[]>>,
+  branches: readonly { id: string; name: string; lineCount: number }[] | undefined,
+): string {
+  const node = model.byId.get(id);
+  if (!node) return '影响范围暂不确定';
+  const role = nodeRole(model, node);
+  const type = { group: '组', container: '容器', slot: '槽位' }[role];
+  const name = nodeName(model, node);
+  const subject = name.startsWith(type) ? name : `${type}“${name}”`;
+  const program = programOfNode(model, id);
+  const branch = branches?.find((b) => b.id === program?.branchId);
+  const lines = program && linesByBranch[program.branchId];
+  if (!program || !lines || (branch && lines.length !== branch.lineCount)) return `${subject} · 影响范围暂不确定`;
+  const source = branch?.name || '该来源';
+  if (role === 'slot') return `${subject} · ${source}中轮到此槽位的句子`;
+  const members = new Set(subtreeIds(model, id));
+  const clips = clipByLine(program);
+  const assigned = lines.filter((line) => members.has(clips.get(line.id)?.containerId ?? program.defaultContainerId));
+  if (!assigned.length) return `${subject} · 暂无分配的句子`;
+  if (assigned.length === lines.length) return `${subject} · ${source}全部 ${lines.length} 句`;
+  return `${subject} · ${source}${lineRangeText(lineRange(lines, assigned.map((line) => line.id))!)}`;
+}
+
 /** 节点被谁用着：来源的根、默认容器、片段的目标容器。 */
 export interface NodeReference {
   kind: 'root' | 'default' | 'clips';

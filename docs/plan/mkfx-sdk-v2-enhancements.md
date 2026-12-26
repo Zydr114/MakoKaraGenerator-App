@@ -1,6 +1,6 @@
 # MKFX SDK v2 增强与优化计划
 
-**状态　P0（SDK 2.1.0）与 P1（SDK 2.2.0）已实现，后续批次的次版本仍待确定。** 停止 SDK v3 整体换代，在现有 SDK v2 纯求值骨架上按次版本能力阶梯（`2.1`、`2.2`…）持续增强。保持 `packageVersion = 3` 与旧 `2.0.x` 包零改动兼容，优先解决多包冲突、绘制跳变与线性合成底座，再依次开放结构化索引、真实字形、Local UV、连续图/材质参数槽、解析可组合变形、浮点数据表面、全量音频轨、2.5D、表面复用、本体替换与快门运动模糊。
+**状态　P0 至 P2 已实现。P2 至 P5 分别对应 SDK 2.3.0、2.4.0、2.5.0、2.6.0。后续批次的版本待定。** 停止 SDK v3 整体换代，在现有 SDK v2 纯求值骨架上按次版本能力阶梯（`2.1`、`2.2`…）持续增强。保持 `packageVersion = 3` 与旧 `2.0.x` 包零改动兼容，优先解决多包冲突、绘制跳变与线性合成底座，再依次开放结构化索引、真实字形、Local UV、连续图/材质参数槽、解析可组合变形、浮点数据表面、全量音频轨、2.5D、表面复用、本体替换与快门运动模糊。
 
 **如何阅读**　本文分为三部分：先给出基于代码核查的**现状缺口与顶层决策**，再给出 **P0–P8 分批工程实施细则**（含代码落点、能力名、约束与退出条件），最后是各专题的接口与渲染设计草图。拟议类型名、签名和能力名均以落地时的公开接口快照为准；编写现有 `2.0.x` 包请查 [SDK v2 API 参考](../style-reference/script-sdk-v2.md)，定位现有实现请查 [v2 实现地图](../architecture/mkfx-sdk-v2.md) 与[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)。
 
@@ -88,13 +88,13 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 |---|---|---|---|
 | **P0** | `2.1` | 准入次版本化与 `optionalRequires`、统一渲染计划、线性预乘 `RGBA16F` 合成、共享辉光、临时光/阴影槽、图权重与后端冲突诊断 | [辉光基线](../architecture/mkfx-sdk-v2.md#glow-boundaries)能区分包停写与渲染分批；零权重、恒等写入和省略等价；线性基线与旧 `2.0.x` 回归全通过 |
 | **P1** | `2.2` | 装载 `RevealTimeUs` 与共享索引、字簇与行透明度、时间线事件查询、C# 动画/错峰/噪声标准库 | 多字词元、注音、连字、重装载和退场副本独立定位；隐藏单簇无邻字误伤；零长与压缩窗口确定 |
-| **P2** | 待定 | 真实字形轮廓 `GlyphOutline`、通用 `Path2`、扫字场与真实笔画墨迹交集 | 孔洞、停顿、RTL 排版、注音分段、空白与位图/无轮廓字形均有明确结果 |
-| **P3** | `2.3` | Local/Glyph UV、Graph & Material 统一 `Declare` 参数槽、SkSL 预处理器（`#include <mako/*>` + `mako.*` 自动输入） | 平移/旋转/变形时字纹贴附，多目标连续调参替代 25,088 项查表，行号映射与缓存键完整 |
-| **P4** | `2.4` | 解析 `Deformer` 链、最终几何映射补全、自由 `DrawPath / Mesh2D / Ribbon / Polyline / Instances` 与细粒度 `VisualLayer` | 叠加非线性变形时源 UV、扫字、轮廓与锚点一致，零 GPU 回读，丝带连续贴图 |
-| **P5** | `2.5` | 非颜色浮点数据表面、按需 SDF/梯度/法线、实例私有临时材质层 `AddMaterialLayer`、高频内置图节点 | 玻璃/金属字通过局部与屏幕采样对照，负数与超白值跨图保留，未用数据表面零分配 |
-| **P6** | `2.6` | 全量离线音频二进制轨、GPU 频谱/时频图纹理、`Signal<T>` 预烘滤镜、粒子新发射源与附着模式 | 合成信号验证 CPU/GPU 频谱与节拍对齐，随机跳转不重复出生，附着与脱离确定 |
-| **P7** | `2.7` | 2.5D 投影（含深度排序与透视 UV 校正）、只读文字表面复用 `TextSurfaces`、历史几何与残影 | 正反面、侧立、近裁剪与透视 UV 正确，装饰捕获不改变原字，切镜与重装载不串影 |
-| **P8** | `2.8` | 本体替换 `RequestReplacement / ReplaceWithMesh`、工程级快门运动模糊 `MotionBlur`（后端管线 + 最小 Schema/导出开关） | 恒等零位移切片与原图等价；贯穿组合镜头随机跳转正确；切镜与边界快门归一化通过 |
+| **P2** | `2.3` | 真实字形轮廓 `GlyphOutline`、通用 `Path2`、扫字场与真实笔画墨迹交集 | 孔洞、停顿、RTL 排版、注音分段、空白与位图/无轮廓字形均有明确结果 |
+| **P3** | `2.4` | Local/Glyph UV、Graph & Material 统一 `Declare` 参数槽、SkSL 预处理器（`#include <mako/*>` + `mako.*` 自动输入） | 平移/旋转/变形时字纹贴附，多目标连续调参替代 25,088 项查表，行号映射与缓存键完整 |
+| **P4** | `2.5` | 解析 `Deformer` 链、最终几何映射补全、自由 `DrawPath / Mesh2D / Ribbon / Polyline / Instances` 与细粒度 `VisualLayer` | 叠加非线性变形时源 UV、扫字、轮廓与锚点一致，零 GPU 回读，丝带连续贴图 |
+| **P5** | `2.6` | 非颜色浮点数据表面、按需 SDF/梯度/法线、实例私有临时材质层 `AddMaterialLayer`、高频内置图节点 | 玻璃/金属字通过局部与屏幕采样对照，负数与超白值跨图保留，未用数据表面零分配 |
+| **P6** | 待定 | 全量离线音频二进制轨、GPU 频谱/时频图纹理、`Signal<T>` 预烘滤镜、粒子新发射源与附着模式 | 合成信号验证 CPU/GPU 频谱与节拍对齐，随机跳转不重复出生，附着与脱离确定 |
+| **P7** | 待定 | 2.5D 投影（含深度排序与透视 UV 校正）、只读文字表面复用 `TextSurfaces`、历史几何与残影 | 正反面、侧立、近裁剪与透视 UV 正确，装饰捕获不改变原字，切镜与重装载不串影 |
+| **P8** | 待定 | 本体替换 `RequestReplacement / ReplaceWithMesh`、工程级快门运动模糊 `MotionBlur`（后端管线 + 最小 Schema/导出开关） | 恒等零位移切片与原图等价；贯穿组合镜头随机跳转正确；切镜与边界快门归一化通过 |
 
 ---
 
@@ -125,7 +125,8 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 #### P2：真实字形轮廓、通用 `Path2` 与扫字笔画交集
 
 - **解决的缺陷**：打破文字几何与扫字的“矩形框黑盒”，支持沿真实字形轮廓循迹及仅在有墨迹的笔画位置发射粒子/高光。
-- **拟议新增能力**：`geometry.outline`、`sweep.ink`。
+- [P2 API 与手测](../style-reference/sdk-v2-p2-manual.md)
+- **已实现能力**：`geometry.outline`、`sweep.ink`。
 - **核心代码落点**：
   - `MakoKaraGenerator.Text` & `Rendering.Skia`：[SkiaTextLayoutEngine.cs](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaTextLayoutEngine.cs) 从已选定的 glyph 与字体实例提取只读轮廓并按字形键缓存，明确区分空白、位图/彩色字无可用轮廓、缺字及提取失败；原生 `SKPath` 由宿主托管，不暴露给脚本。
   - `MakoKaraGenerator.Scripting.Abstractions`：新增 `GlyphOutline` / `Contour`、`Path2Builder` / `Path2`（弧长索引、裁剪、偏移、细分、变换）与 `SweepField`（`frame.Sweep.Get(target)`、`GetInkSpans(cluster)`、`Distance / Coverage / TryArrivalTime / TryAge`）。

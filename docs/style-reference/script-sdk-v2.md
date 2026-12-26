@@ -1,6 +1,6 @@
 # 脚本 SDK v2 完整 API 参考
 
-适用于 SDK `2.0.x` 至 `2.2.x`，包格式 `3`。本页覆盖 SDK 2.2 作者接口。旧包可保留原清单与调用签名。
+适用于 SDK `2.0.x` 至 `2.3.x`，包格式 `3`。本页覆盖 SDK 2.3 作者接口。旧包可保留原清单与调用签名。
 
 这份文档面向编写歌词动画、粒子、画布图元和材质的开发者。正文说明写法、参数和使用规则；文末提供完整类型与成员速查。示例使用 C# 14，以及应用随附的 .NET 10 脚本参考库。脚本效果使用 Vulkan GPU 执行。
 
@@ -27,6 +27,8 @@
 19. [规模与诊断参考](#19-规模与诊断参考)
 20. [完整类型与成员速查](#20-完整类型与成员速查)
 21. [示例与源码索引](#21-示例与源码索引)
+
+- [P2 手测 · SDK 2.3.0 字形轮廓与扫字](sdk-v2-p2-manual.md)
 
 ## 1. 快速开始
 
@@ -200,7 +202,7 @@ PY
 | --- | --- |
 | `packageVersion` | `3` |
 | `packageId`、`name`、`version` | 包 ID、显示名、包自身版本 |
-| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0` 或 `2.2.0` |
+| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0`、`2.2.0` 或 `2.3.0` |
 | `shaderProfile` | `skia-ganesh-3.119.4-v2` |
 | `files` | 文件条目：`path`、`role`、`sha256`；摘要为 64 位小写十六进制 |
 | `parameters` | 全包参数定义 |
@@ -248,6 +250,7 @@ PY
 
 | 用途 | `requires` 中的能力名 |
 | --- | --- |
+| [SDK 2.3 新增](sdk-v2-p2-manual.md) | `geometry.outline`、`sweep.ink` |
 | 仿射 | `token.affine`、`line.affine`、`group.affine`、`mark.affine`、`cluster.affine` |
 | 透明度 | `token.opacity`、`group.opacity`，2.2 新增 `cluster.opacity`、`line.opacity` |
 | 外观 | `style.fill`、`style.stroke`、`style.shadow`、`style.glow`、`style.wipe` |
@@ -1673,6 +1676,8 @@ sealed class BaseTokenTransform
 
 ```text
 static class CapabilityNames
+  field const string GeometryOutline = "geometry.outline"
+  field const string SweepInk = "sweep.ink"
   field const string ClusterAffine = "cluster.affine"
   field const string ClusterOpacity = "cluster.opacity"
   field const string ClusterWarp = "cluster.warp"
@@ -1787,6 +1792,8 @@ sealed class TextClusterTransform
 
 ```text
 struct TextFrame
+  property FrameShapes Shapes { get; }
+  property SweepIndex Sweep { get; }
   property AudioFeatures Audio { get; }
   property BaselineStyles Baseline { get; }
   property ContentCatalog Content { get; }
@@ -4975,6 +4982,170 @@ readonly ref struct FrameEvents
   method int Count(FrameEventFilter? filter = null)
   method int Count(FrameEventFilter? filter, TimeRange range)
   method int? Ordinal(FrameEventFilter? filter, EventId eventId)
+```
+
+### 20.14 SDK 2.3 新类型
+
+#### Contour
+
+```text
+sealed class Contour
+  method PathSample Sample(double t)
+  method PathSample SampleByLength(double distance)
+  method Vector2 GetNormal(double t)
+  method Vector2 GetTangent(double t)
+  property bool IsClosed { get; }
+  property ImmutableArray<Point2> Points { get; }
+  property ImmutableArray<PathSegment> Segments { get; }
+  property double Length { get; }
+```
+
+#### FrameShapes
+
+```text
+readonly ref struct FrameShapes
+  method GlyphOutlineStatus GetStatus(TextClusterTarget target)
+  method bool TryGetOutline(TextClusterGeometrySample cluster, out GlyphOutline? outline)
+  method bool TryGetOutline(TextClusterTarget target, out GlyphOutline? outline)
+```
+
+#### GlyphOutline
+
+```text
+sealed class GlyphOutline
+  ctor (Path2 path, PathFillRule fillRule = PathFillRule.NonZero)
+  method Point2 NearestPoint(Point2 point)
+  method bool Contains(Point2 point)
+  method ImmutableArray<Point2> Intersections(Point2 start, Point2 end)
+  method ImmutableArray<Point2> Intersections(PathSegment line)
+  method ImmutableArray<InkSpan> GetInkSpans(Point2 start, Point2 end)
+  method ImmutableArray<InkSpan> GetInkSpans(double x)
+  method double DistanceTo(Point2 point)
+  property Rect2 Bounds { get; }
+  property PathFillRule FillRule { get; }
+  property ImmutableArray<Contour> Contours { get; }
+  property double TotalLength { get; }
+```
+
+#### GlyphOutlineStatus
+
+```text
+enum GlyphOutlineStatus
+  value Available = 1
+  value ExtractionFailed = 5
+  value MissingGlyph = 4
+  value NoVectorOutline = 3
+  value Unavailable = 0
+  value Whitespace = 2
+```
+
+#### InkSpan
+
+```text
+struct InkSpan
+  ctor (Point2 Start, Point2 End)
+  property Point2 Center { get; }
+  property Point2 End { get; init; }
+  property Point2 Start { get; init; }
+```
+
+#### Path2
+
+```text
+sealed class Path2
+  ctor (ImmutableArray<Contour> contours)
+  method Path2 Flatten(double tolerance)
+  method Path2 Offset(double distance)
+  method Path2 Reverse()
+  method Path2 Transform(Affine2 matrix)
+  method Path2 Trim(double start, double end)
+  method PathSample Sample(double t)
+  method PathSample SampleByLength(double distance)
+  method ImmutableArray<PathSample> Resample(int count)
+  property ImmutableArray<Contour> Contours { get; }
+  property double Length { get; }
+```
+
+#### Path2Builder
+
+```text
+sealed class Path2Builder
+  ctor ()
+  field const int MaximumSegments = 65536
+  method Path2 Build(double tolerance = 0.05)
+  method Path2Builder ArcTo(Point2 center, double sweepRadians)
+  method Path2Builder Close()
+  method Path2Builder ConicTo(Point2 control, Point2 end, double weight)
+  method Path2Builder CubicTo(Point2 control1, Point2 control2, Point2 end)
+  method Path2Builder LineTo(Point2 end)
+  method Path2Builder MoveTo(Point2 point)
+  method Path2Builder QuadTo(Point2 control, Point2 end)
+```
+
+#### PathFillRule
+
+```text
+enum PathFillRule
+  value EvenOdd = 1
+  value NonZero = 0
+```
+
+#### PathSample
+
+```text
+struct PathSample
+  ctor (Point2 Position, Vector2 Tangent, Vector2 Normal)
+  property Point2 Position { get; init; }
+  property Vector2 Normal { get; init; }
+  property Vector2 Tangent { get; init; }
+```
+
+#### PathSegment
+
+```text
+struct PathSegment
+  ctor (Point2 Start, Point2 End)
+  property Point2 End { get; init; }
+  property Point2 Start { get; init; }
+  property double Length { get; }
+```
+
+#### SweepField
+
+```text
+readonly ref struct SweepField
+  method bool TryAge(Point2 point, out long ageUs)
+  method bool TryArrivalTime(Point2 point, out long timeUs)
+  method ImmutableArray<InkSpan> GetInkSpans(TextClusterGeometrySample cluster)
+  method ImmutableArray<InkSpan> GetInkSpans(TextClusterTarget cluster)
+  method double Coverage(Point2 point, double featherPx = 0)
+  method double Distance(Point2 point)
+  property Point2 Position { get; }
+  property SweepSegment? Segment { get; }
+  property Vector2 Normal { get; }
+  property Vector2 Tangent { get; }
+  property bool InGap { get; }
+  property bool IsAvailable { get; }
+  property double Progress { get; }
+  property double Speed { get; }
+  property int Direction { get; }
+```
+
+#### SweepIndex
+
+```text
+readonly ref struct SweepIndex
+  method SweepField Get(TextTarget target)
+```
+
+#### SweepSegment
+
+```text
+struct SweepSegment
+  ctor (TimeRange TimeRange, double StartProgress, double EndProgress)
+  property TimeRange TimeRange { get; init; }
+  property double EndProgress { get; init; }
+  property double StartProgress { get; init; }
 ```
 
 ## 21. 示例与源码索引

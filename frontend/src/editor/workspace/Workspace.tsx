@@ -9,6 +9,7 @@ import { DictionaryManagerDialog } from '../lyrics/DictionaryManagerDialog';
 import { FullTextQuickEdit } from '../lyrics/FullTextQuickEdit';
 import { useLineActions } from '../lyrics/line-actions';
 import type { TemplateLibraryStore } from '../library/template-library-store';
+import { RepairBar, type RepairTask } from '../export/RepairBar';
 import { PausedCue } from '../lyrics/PausedCue';
 import { lineTarget } from '../model/appearance-targets';
 import { LinePane, type AddLyricsMode } from '../lyrics/LinePane';
@@ -112,6 +113,7 @@ function sameLineSummaryList(a: readonly EditorLine[], b: readonly EditorLine[])
  * - 底部多轨音频时间轴坞：0.25x~2.0x 调速 Transport + 波形/注音/词元/行轨，与画布连打即时联动。
  */
 export function Workspace(props: {
+  repair?: RepairTask | undefined;
   library: TemplateLibraryStore;
   session: EditorSession;
   audio: AudioController | null;
@@ -778,7 +780,7 @@ export function Workspace(props: {
       return;
     }
     const response = changes.length ? await session.command({ type: 'lyrics.setTokenTimes', changes }, {
-      guard: rev => rev === summary.projectRevision && session.state.branchId === branchId,
+      guard: rev => rev === summary.projectRevision && session.state.branchId === branchId && session.state.selection?.lineId === selectedLine.id,
     }) : undefined;
     if (changes.length && !response?.changed) return;
     const revision = response?.projectRevision ?? summary.projectRevision;
@@ -1116,6 +1118,14 @@ export function Workspace(props: {
     <WorkLayout
       page="lyrics"
       className="workspace"
+      top={props.repair && mode !== 'quickEdit' && (
+        <RepairBar task={props.repair} session={session} audio={audio} recording={!!openBeat}
+          play={timingKeyLabels('togglePlay', prefs.keymapOverrides).join(' 或 ')}
+          strike={timingKeyLabels('strikeBeat', prefs.keymapOverrides).join(' 或 ')}
+          onSelect={selection => { setMarked(new Set()); setEditTokens(null); select(selection); }}
+          onEstimate={handleFillMissingTimesClick}
+          onEditText={lineId => { handleModeChange('edit'); setInlineEditingLineId(lineId); }} />
+      )}
       stage="center"
       left={{
         label: '歌词行',
@@ -1191,7 +1201,8 @@ export function Workspace(props: {
           ) : (
             <LyricsStageCanvas
               onAddLyrics={setAdding}
-              pausedCue={audio && (
+              repairing={!!props.repair}
+              pausedCue={!props.repair && audio && (
                 <PausedCue state={state} session={session} audio={audio} keys={prefs.keymapOverrides} languages={languages}
                   finishedId={finishedId} onPhonetics={() => setOpenPhoneticsRequest(n => n + 1)} onSelect={select}
                   onPreview={(line, timeUs) => {

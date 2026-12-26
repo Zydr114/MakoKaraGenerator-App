@@ -1,0 +1,106 @@
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import type { AudioController } from '../audio/audio-controller';
+import { estimateLineTimes } from '../model/estimate-timing';
+import { nextTimingSpot, sameTimingSpot, type TimingSpot } from '../model/export-readiness';
+import { isTimed, type Selection } from '../model/lyrics';
+import type { EditorSession } from '../session/editor-session';
+import { Button, IconButton } from '../ui/Button';
+import { useObservable, useObservableSelector } from '../ui/hooks';
+import type { ExportStore } from './export-store';
+import './repair-bar.css';
+
+export interface RepairTask {
+  store: ExportStore;
+  initial: TimingSpot;
+  dismiss: () => void;
+  back: () => void;
+}
+
+interface RepairProps {
+  task: RepairTask;
+  session: EditorSession;
+  audio: AudioController | null;
+  recording: boolean;
+  onSelect: (selection: Selection) => void;
+  onEstimate: () => void;
+  onEditText: (lineId: string) => void;
+  strike: string;
+  play: string;
+}
+
+const idle = () => () => {};
+
+/** 仅从导出明确进入时出现。打轴过程中保留占位，但不扫描全曲、不触发跳转。 */
+export function RepairBar(props: RepairProps) {
+  const { audio, task, recording } = props;
+  const playing = useSyncExternalStore(audio?.state$.subscribe ?? idle, () => !!audio?.playing);
+  const [cursor, setCursor] = useState(task.initial);
+  return <section className="repair-bar" aria-label="修复导出问题">
+    <b>导出检查</b>
+    {playing || recording
+      ? <span className="repair-message">暂停并结束当前拍后核对剩余问题，选区不会自动跳转。</span>
+      : <PausedRepair {...props} cursor={cursor} setCursor={setCursor} />}
+    <Button size="sm" variant="outlined" isDisabled={recording} onPress={task.back}>返回导出</Button>
+    <IconButton label="结束修复，留在歌词页" icon="close" size="sm" onPress={task.dismiss} />
+  </section>;
+}
+
+function PausedRepair({ task, session, audio, cursor, setCursor, onSelect, onEstimate, onEditText, play, strike }:
+  RepairProps & { cursor: TimingSpot; setCursor: (spot: TimingSpot) => void }) {
+  const { store } = task;
+  const state = useObservable(session.state$);
+  useObservableSelector(store.state$, value => value.policies);
+  const revision = state.summary.projectRevision;
+  useEffect(() => {
+    if (!state.syncing && !state.pendingCommands) void store.loadPolicies(revision);
+  }, [revision, state.syncing, state.pendingCommands, store]);
+  const review = store.timingReview();
+  if (review.status === 'checking') return <span className="repair-message" role="status">正在核对最新歌词…</span>;
+  if (review.status === 'stale' || review.status === 'fallback') return <>
+    <span className="repair-message" role="status">未能核对最新歌词或轨道显示方式。</span>
+    <Button size="sm" onPress={() => { if (review.status === 'stale') void session.refresh(); else void store.loadPolicies(revision); }}>重新核对</Button>
+  </>;
+  const { problems, spots } = review;
+  if (!spots.length) return <span className="repair-message" role="status">歌词问题已处理完。返回导出查看其余检查，设置已保留。</span>;
+
+  const current = spots.find(s => sameTimingSpot(s, cursor));
+  const next = nextTimingSpot(spots, cursor, state.branches ?? [], state.linesByBranch)!;
+  const visit = (spot: TimingSpot) => {
+    if (audio?.playing || store.timingReview() !== review) return;
+    session.selectBranch(spot.branchId);
+    onSelect({ lineId: spot.lineId, ...(spot.tokenId && { tokenId: spot.tokenId }) });
+    setCursor(spot);
+  };
+  const selected = current && state.branchId === current.branchId && state.selection?.lineId === current.lineId
+    && (!current.tokenId || state.selection.tokenId === current.tokenId);
+  const line = selected ? state.lines.find(l => l.id === current.lineId) : undefined;
+  const position = (spot: TimingSpot) => {
+    const track = state.branches?.find(b => b.id === spot.branchId)?.name ?? '当前轨';
+    const word = !spot.tokenId ? '' : spot.text ? `「${spot.text}」` : `第 ${spot.tokenNumber} 个空字`;
+    return `${track} 第 ${spot.lineNumber} 句${word}`;
+  };
+  const plan = current?.reason === 'time' && line && isTimed(line) && current.tokenId && session.supportsCommand('lyrics.setTokenTimes')
+    ? estimateLineTimes(line) : undefined;
+  const skipped = plan?.skipped.find(s => s.token.id === current?.tokenId);
+  const canEstimate = plan && !skipped && plan.changes.length > 0 && plan.changes.length <= 1000;
+  const action = state.summary.isReadOnly ? '当前只读，可定位查看'
+    : !current ? '这处已无需修复'
+    : current.reason === 'empty' ? '正文为空，请修改文字'
+    : skipped ? `${skipped.reason}，请在时间轴调整相邻边界`
+    : canEstimate ? '缺时间，已有时间会保留'
+    : !audio ? '缺时间，可在上方选择音频后跟打'
+    : `缺时间，按 ${play} 播放，听到时按 ${strike}`;
+  const message = current ? `${position(current)} · ${action}` : `${action}，下一处是${position(next)}`;
+  return <>
+    <span className="repair-count">剩 {problems.length} 句 · {spots.length} 处</span>
+    <span className="repair-message" role="status" title={message}>{message}</span>
+    {current && !selected && <Button size="sm" variant="tonal" onPress={() => visit(current)}>回到这处</Button>}
+    {current && selected && !state.summary.isReadOnly && current.reason === 'empty' && session.supportsCommand('lyrics.setLineText') &&
+      <Button size="sm" variant="tonal" onPress={() => onEditText(current.lineId)}>编辑本句</Button>}
+    {canEstimate && !state.summary.isReadOnly && <Button size="sm" variant="tonal" onPress={() => {
+      if (!audio?.playing && store.timingReview() === review && session.state.selection?.lineId === current?.lineId) onEstimate();
+    }}>按字数估算本句 {plan.changes.length} 处</Button>}
+    {(!current || spots.length > 1) && <Button size="sm" variant={current ? 'text' : 'tonal'}
+      aria-description={position(next)} onPress={() => visit(next)}>下一处</Button>}
+  </>;
+}

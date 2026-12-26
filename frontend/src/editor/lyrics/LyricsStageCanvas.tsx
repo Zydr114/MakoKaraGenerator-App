@@ -131,6 +131,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   stageFontSize: number;
   showNextBeatHint?: boolean;
   pausedCue?: React.ReactNode;
+  repairing?: boolean;
   onAddLyrics?: (mode: 'paste' | 'import') => void;
   holdToClose?: boolean;
   keymapOverrides?: TimingPreferences['keymapOverrides'];
@@ -936,7 +937,7 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
       style={{ '--stage-fs': `${stageFontSize}px` } as CSSProperties}
       ref={stageRootRef}
     >
-      {mode === 'timing' && !hideCue && state.lines.length > 0 && (!state.summary?.isReadOnly || !audioPlaying) && (
+      {mode === 'timing' && (!props.repairing || audioPlaying || recovering || openBeat) && !hideCue && state.lines.length > 0 && (!state.summary?.isReadOnly || !audioPlaying) && (
         <TimingCue lines={state.lines} selection={state.selection} playing={audioPlaying} audition={audition} audio={audio}
           open={openBeat} recovering={recovering ?? null} hold={holdToClose} keys={props.keymapOverrides}
           offset={props.tagOffsetMs ?? 0} idle={props.pausedCue} onHide={() => changeCue(true)} />

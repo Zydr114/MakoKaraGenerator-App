@@ -19,7 +19,7 @@ import { EditorSession, errorText, type EditorState } from './session/editor-ses
 import { AppBar, type EditPage, type Page } from './shell/AppBar';
 import type { AppSettingsTab } from './shell/AppSettings';
 import { LazyDialogBoundary, LazyPageBoundary, retryableLazy } from './shell/LazyBoundary';
-import type { CheckFix, SettingsGroup } from './model/export-readiness';
+import { sameTimingSpot, type CheckFix, type SettingsGroup, type TimingSpot } from './model/export-readiness';
 import { closeProject, currentClientId, saveProjectByHandle } from './session/project-files';
 import { flushDesktopPreviewOperations, suspendProjectPreviewForClose } from './preview/gpu-preview-controller';
 import { SharedPreviewProvider } from './preview/PreviewPanel';
@@ -59,6 +59,10 @@ export function App() {
   const audio = useProjectAudio(session);
   const orchestration = useProjectStore(session, createOrchestration);
   const exporter = useProjectStore(session, createExport);
+  const [repair, setRepair] = useState<{ store: ExportStore; initial: TimingSpot }>();
+  useEffect(() => {
+    if (page !== 'lyrics' || repair?.store !== exporter) setRepair(undefined);
+  }, [page, exporter, repair]);
   const [library] = useState(() => new TemplateLibraryStore(client));
   const appearance = useProjectStore(session, createAppearance);
   const [components] = useState(() => new ComponentLibraryStore(client));
@@ -295,8 +299,17 @@ export function App() {
       openSettings(target.group);
       return;
     }
-    session.selectBranch(target.branchId);
-    session.select({ lineId: target.lineId, ...(target.tokenId ? { tokenId: target.tokenId } : {}) });
+    if (!exporter) return;
+    const review = exporter.timingReview();
+    const spot = review.spots.find(s => sameTimingSpot(s, target));
+    if (!spot) {
+      toast('歌词问题已变化，请按最新检查结果选择。');
+      return;
+    }
+    audio?.pause();
+    session.selectBranch(spot.branchId);
+    session.select({ lineId: spot.lineId, ...(spot.tokenId ? { tokenId: spot.tokenId } : {}) });
+    setRepair({ store: exporter, initial: spot });
     setPage('lyrics');
   };
 
@@ -324,6 +337,9 @@ export function App() {
               session={session}
               audio={audio}
               appearance={appearance}
+              repair={repair && repair.store === exporter ? {
+                ...repair, dismiss: () => setRepair(undefined), back: () => void goto('export'),
+              } : undefined}
               orchestration={orchestration}
               onOpen={(next) => void goto(next)}
               onUndo={() => void session.undo()}

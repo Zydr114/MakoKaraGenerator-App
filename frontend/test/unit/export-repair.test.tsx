@@ -1,0 +1,91 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ObservableValue, type MakoClient } from '../../src/client';
+import type { AudioController } from '../../src/editor/audio/audio-controller';
+import { RepairBar } from '../../src/editor/export/RepairBar';
+import { ExportStore } from '../../src/editor/export/export-store';
+import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
+import { revision } from '../../src/protocol';
+import { line } from '../support/appearance';
+
+const cleanups: (() => void)[] = [];
+afterEach(() => { cleanups.splice(0).forEach(c => c()); vi.unstubAllGlobals(); });
+
+async function setup() {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const main = [{ ...line('a', ['云', '里', '星']), startUs: 0, endUs: 200 }];
+  Object.assign(main[0]!.tokens[1]!, { startUs: 40, endUs: 80 });
+  const other = [{ ...line('b', ['歌']), branchId: 'b' }];
+  const state$ = new ObservableValue({
+    summary: { projectRevision: revision('0') }, branchId: 'main', lines: main, linesByBranch: { main, b: other },
+    selection: { lineId: 'a', tokenId: 'a-t0' }, pendingCommands: 0, syncing: false,
+    branches: [{ id: 'main', name: '主歌词', role: 'primary', timingMode: 'independent' },
+      { id: 'b', name: '和声', role: 'translation', timingMode: 'independent' }],
+  } as unknown as EditorState);
+  const selectBranch = vi.fn((branchId: string) => state$.update(s => ({ ...s, branchId, lines: s.linesByBranch[branchId]! })));
+  const session = { state$, get state() { return state$.get(); }, get latestRevision() { return this.state.summary.projectRevision; },
+    supports: () => false, supportsCommand: () => true, selectBranch };
+  const audioState = new ObservableValue(false);
+  const audio = { state$: audioState, get playing() { return audioState.get(); } } as unknown as AudioController;
+  const client = { exportCapabilities: async () => ({}), validationCapabilities: async () => ({}) } as unknown as MakoClient;
+  const store = new ExportStore(client, session as unknown as EditorSession);
+  store.setFormat('transparentProRes4444');
+  store.setQuality('high');
+  store.setIncludeAudio(false);
+  const initial = store.timingReview().spots[0]!;
+  const onSelect = vi.fn((selection: NonNullable<EditorState['selection']>) => state$.update(s => ({ ...s, selection })));
+  const onEstimate = vi.fn(), back = vi.fn();
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  cleanups.push(() => { act(() => root.unmount()); store.dispose(); });
+  await act(async () => root.render(<RepairBar task={{ store, initial, dismiss: vi.fn(), back }} recording={false}
+    onSelect={onSelect} session={session as unknown as EditorSession} audio={audio}
+    onEstimate={onEstimate} onEditText={vi.fn()} play="P" strike="F" />));
+  function press(name: string) {
+    const btn = Array.from(host.querySelectorAll('button')).find(b => b.textContent === name);
+    expect(btn, host.textContent ?? '').toBeTruthy();
+    act(() => btn!.click());
+  }
+  return { host, main, other, state$, audioState, store, press, selectBranch, onSelect, onEstimate, back };
+}
+
+it('逐处修复不自动移动，支持同句、跨轨、撤销重现和清零，返回不丢选项', async () => {
+  const { host, main, state$, store, press, onSelect, back, onEstimate, selectBranch } = await setup();
+  expect(host.textContent).toContain('剩 2 句 · 3 处');
+  press('下一处');
+  expect(onSelect).toHaveBeenCalledWith({ lineId: 'a', tokenId: 'a-t2' });
+  press('按字数估算本句 2 处');
+  expect(onEstimate).toHaveBeenCalledTimes(1);
+  act(() => state$.update(s => ({ ...s, lines: [], linesByBranch: { ...s.linesByBranch, main: [] } })));
+  expect(host.textContent).toContain('剩 1 句 · 1 处');
+  expect(onSelect).toHaveBeenCalledTimes(1);
+  press('下一处');
+  expect(selectBranch).toHaveBeenLastCalledWith('b');
+  expect(onSelect).toHaveBeenLastCalledWith({ lineId: 'b' });
+  expect(host.textContent).toContain('按 P 播放，听到时按 F');
+  act(() => state$.update(s => ({ ...s, lines: [], linesByBranch: { main: [], b: [] } })));
+  expect(host.textContent).toContain('歌词问题已处理完');
+  act(() => state$.update(s => ({ ...s, linesByBranch: { main, b: [] } })));
+  expect(host.textContent).toContain('剩 1 句 · 2 处');
+  expect(onSelect).toHaveBeenCalledTimes(2);
+  press('返回导出');
+  expect(back).toHaveBeenCalledTimes(1);
+  expect(store.state).toMatchObject({ format: 'transparentProRes4444', quality: 'high', includeAudio: false });
+});
+
+it('播放时不重算，刷新中与读取失败时不显示完成，不用旧范围估算', async () => {
+  const { audioState, state$, store, host, onEstimate } = await setup();
+  act(() => audioState.set(true));
+  const check = vi.spyOn(store, 'timingReview');
+  act(() => state$.update(s => ({ ...s, syncing: true })));
+  expect(check).not.toHaveBeenCalled();
+  expect(host.textContent).not.toContain('下一处');
+  act(() => audioState.set(false));
+  expect(host.textContent).toContain('核对最新歌词');
+  act(() => state$.update(s => ({ ...s, syncing: false, refreshFailed: true })));
+  expect(host.textContent).toContain('重新核对');
+  expect(host.textContent).not.toContain('已处理完');
+  expect(onEstimate).not.toHaveBeenCalled();
+});

@@ -508,6 +508,26 @@ public sealed class ScriptV2PurityAnalyzerTests
         AssertError(Analyze(source), code);
     }
 
+    [Fact]
+    public void 作者可准备错峰窗口并在帧内纯采样()
+    {
+        var diagnostics = Analyze("""
+            public sealed record Data(ImmutableArray<Window> Windows) : PreparedEffect;
+            public sealed class Probe : IPureKaraokeEffect
+            {
+                public PreparedEffect Declare(DeclareContext source)
+                    => new Data(new Window(0, 1000).Fit(Stagger.Random(3, source.Random, "order"), 500, 300));
+                public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
+                {
+                    var sample = ((Data)data).Windows[0].Sample(frame.TimeUs);
+                    double u = Animation.Enter(frame.TimeUs, 0, durationMs: 500, delayMs: 40);
+                    _ = sample.Phase == WindowPhase.Active ? sample.Progress : u;
+                }
+            }
+            """);
+        Assert.DoesNotContain(diagnostics, static value => value.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+    }
+
     private static ImmutableArray<Diagnostic> Analyze(string source)
     {
         const string usings = "using System;\nusing System.Collections.Generic;\nusing System.Collections.Immutable;\nusing System.Collections.Frozen;\nusing System.Linq;\nusing MakoKaraGenerator.Scripting;\nusing MakoKaraGenerator.Scripting.V2;\n";

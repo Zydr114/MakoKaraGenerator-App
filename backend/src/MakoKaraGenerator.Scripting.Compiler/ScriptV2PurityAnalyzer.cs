@@ -271,6 +271,7 @@ public static partial class ScriptV2PurityAnalyzer
             if (type.ContainingNamespace.ToDisplayString() == V2Namespace)
             {
                 string valueName = type.ContainingType?.Name ?? type.Name;
+                if (valueName is "Animation" or "Window" or "WindowSample" or "Stagger") return true;
                 return valueName is "PreparedEffect" or "GlowSlot" or "TimelineIndex" or "TimelineIndexBudget" or "TimelineScope" or "TimelineSelector"
                     or "SourcePresentationLoad" or "SourcePresentationSample" or "SourceCursorSegment" or "TextTarget" or "TextWrite"
                     or "TextOutputSnapshot" or "TextLineLoad" or "TextClusterTarget" or "TextClusterGeometrySample"

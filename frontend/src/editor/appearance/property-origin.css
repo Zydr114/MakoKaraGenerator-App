@@ -55,3 +55,13 @@
 }
 .word-paint .btn { padding-inline: 8px; max-width: 100%; white-space: normal; height: auto; min-height: 28px; }
 .word-paint .origin-link { max-width: 100%; overflow-wrap: anywhere; }
+
+/* 试调中的同一属性只留一套可写控件，避免把即时编辑当成草稿。 */
+.basic-property:has(.color-trial) > :is(.basic-control, .basic-reset, .basic-sub),
+.basic-property:has(.color-trial) .word-paint .btn { display: none; }
+.basic-property:has(.color-trial) .basic-label { grid-column: 1 / -1; }
+.basic-property:focus-visible, .color-trial:focus-visible {
+  border-radius: 10px;
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

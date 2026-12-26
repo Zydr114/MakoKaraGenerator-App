@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { StyleColor, StyleMaterial, StylePropertyPath } from '../../protocol';
 import { targetKey, type AppearanceTarget } from '../model/appearance-targets';
 import { deepEqual } from '../model/json-text';
@@ -13,6 +13,29 @@ import { propertyValue } from './appearance-style';
 import './property-origin.css';
 
 export type FillPath = 'sung.fill' | 'unsung.fill';
+
+/** 只滚动检查器，给顶端固定的范围留出空间。离开页面或换了目标就不追焦。 */
+function revealField(field: HTMLElement | null, focus: HTMLElement | null) {
+  const panel = field?.closest<HTMLElement>('.appearance-inspector');
+  if (!field || !field.isConnected || !panel) return;
+  focus?.focus({ preventScroll: true });
+  const bounds = panel.getBoundingClientRect();
+  const head = panel.querySelector('.ihead')?.getBoundingClientRect();
+  const top = Math.max(head?.bottom ?? 0, bounds.top) + 8;
+  const bottom = bounds.bottom - 8;
+  const box = field.getBoundingClientRect();
+  if (box.top < top || box.height > bottom - top) panel.scrollTop += box.top - top;
+  else if (box.bottom > bottom) panel.scrollTop += box.bottom - bottom;
+}
+
+function returnToField(button: Element) {
+  const field = button.closest<HTMLElement>('.basic-property');
+  if (!field) return;
+  requestAnimationFrame(() => {
+    if (document.activeElement !== document.body && !field.contains(document.activeElement)) return;
+    revealField(field, field);
+  });
+}
 
 const samples = [
   ['樱粉', '#ffb7c5'], ['金色', '#ffd700'], ['天蓝', '#4c8dff'], ['薄荷绿', '#89e6bc'], ['白色', '#ffffff'],
@@ -67,10 +90,16 @@ function ColorTrial({ store, styles, path, color, close }: {
   const parsed = parseColor(text);
   const next = parsed.ok ? formatColor(parsed.value) : initial;
   const label = path === 'sung.fill' ? '已唱色' : '未唱色';
-  return <section className="color-trial" aria-label={`试调${label}`}
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const trial = ref.current;
+    if (trial) revealField(trial, trial);
+  }, []);
+  return <section className="color-trial" aria-label={`试调${label}`} ref={ref} tabIndex={-1}
     onKeyDown={e => {
       if (e.key === 'Escape' && !e.nativeEvent.isComposing && !e.defaultPrevented && e.currentTarget.contains(e.target as Node)) {
         e.stopPropagation();
+        returnToField(e.currentTarget);
         close();
       }
     }}>
@@ -87,10 +116,11 @@ function ColorTrial({ store, styles, path, color, close }: {
     </div>
     <span className="small">仅比较色样。应用后在成片预览中查看实际效果。</span>
     <div className="btnrow">
-      <Button size="sm" variant="text" onPress={close}>取消试调</Button>
+      <Button size="sm" variant="text" onPress={e => { returnToField(e.target); close(); }}>取消试调</Button>
       <Button size="sm" variant="filled" isDisabled={!store.canPatchStyles || !parsed.ok || next === initial}
-        onPress={() => {
+        onPress={e => {
           if (!parsed.ok || !store.hasFreshStyles(styles)) return;
+          returnToField(e.target);
           void store.patchStyles([{ property: path, value: { kind: 'solid', color: parsed.value } }], { feedback: `已应用${label} ${next}` });
         }}>应用{label}</Button>
     </div>
@@ -139,7 +169,7 @@ function IndependentWords({ store, styles }: { store: AppearanceStore; styles: S
       <i style={{ background: materialCss(paint) }} /> {paintLabel(paint)}
       {direct && <Button size="sm" variant="text" isDisabled={!store.canRestoreStyles}
         aria-label={`「${label}」${restore}，第 ${index + 1} 个文本单元`}
-        onPress={() => void store.restoreWordFill(styles, resolved)}>{restore === '恢复跟随本句' ? `让「${label}」跟随本句` : restore}</Button>}
+        onPress={e => { returnToField(e.target); void store.restoreWordFill(styles, resolved); }}>{restore === '恢复跟随本句' ? `让「${label}」跟随本句` : restore}</Button>}
     </div>];
   });
   if (!words.length && !result.unverified) return null;

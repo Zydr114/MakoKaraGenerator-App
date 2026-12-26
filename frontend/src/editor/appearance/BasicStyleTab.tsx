@@ -455,7 +455,7 @@ function PropertyField({ path, styles, store, onOpenMaterial }: {
   }
 
   return (
-    <div className={cls('basic-property', local && 'overridden', parent && 'is-leaf')} data-property={path}>
+    <div className={cls('basic-property', local && 'overridden', parent && 'is-leaf')} data-property={path} tabIndex={-1}>
       <span className="basic-label" title={fullLabel + ' · ' + (mixed ? '所选目标的值不同' : local ? '本层有覆写' : '继承或默认值')}>
         {local && <i className="override-dot" aria-label="本层已覆写" />}
         <span>{displayLabel}</span>

@@ -1,12 +1,13 @@
 # MKFX SDK v2 增强与优化计划
 
-**状态　P0 至 P5 已实现。P2 至 P5 分别对应 SDK 2.3.0、2.4.0、2.5.0、2.6.0。后续批次的版本待定。** 停止 SDK v3 整体换代，在现有 SDK v2 纯求值骨架上按次版本能力阶梯（`2.1`、`2.2`…）持续增强。保持 `packageVersion = 3` 与旧 `2.0.x` 包零改动兼容，优先解决多包冲突、绘制跳变与线性合成底座，再依次开放结构化索引、真实字形、Local UV、连续图/材质参数槽、解析可组合变形、浮点数据表面、全量音频轨、2.5D、表面复用、本体替换与快门运动模糊。
+**开发进度　P0～P5 已收官，当前 SDK 为 2.6.0。下一批从 P6 开始。** P6～P8 的次版本号仍待确认。SDK v2 沿用纯求值模型和 `packageVersion = 3`，保持旧 `2.0.x` 包兼容。SDK 版本、App 产品版本与正式发布分别管理。
 
-**如何阅读**　本文分为三部分：先给出基于代码核查的**现状缺口与顶层决策**，再给出 **P0–P8 分批工程实施细则**（含代码落点、能力名、约束与退出条件），最后是各专题的接口与渲染设计草图。拟议类型名、签名和能力名均以落地时的公开接口快照为准；编写现有 `2.0.x` 包请查 [SDK v2 API 参考](../style-reference/script-sdk-v2.md)，定位现有实现请查 [v2 实现地图](../architecture/mkfx-sdk-v2.md) 与[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)。
+**接手开发请先读[当前基线与后续路线](#handoff)。** 第 0 节记录启动增强计划时的历史问题。第 1～12 节含接口设计草图，已交付的名称与行为以 [SDK v2 API 参考](../style-reference/script-sdk-v2.md)、[实现地图](../architecture/mkfx-sdk-v2.md)和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)为准。
 
 | 想做什么 | 从这里开始 |
 |---|---|
-| 查看当前 SDK v2 缺什么、有什么代码级缺陷 | [现状缺口与缺陷](#gaps) |
+| 继续 P6～P8，确认已完成项与回归用例 | [交接与开发顺序](#handoff) · [批次总览](#delivery) |
+| 追溯增强前的 SDK 2.0 问题 | [历史缺口](#gaps) |
 | 确认已锁定的版本、线性合成、范围与取舍 | [顶层架构决策](#architecture) · [原 v3 计划的取舍](#scope) |
 | 排期开工，查看 P0–P8 代码落点与验收标准 | [实施顺序与分批细则](#delivery) |
 | 按字错峰、沿笔画发射、弯曲或 2.5D 翻转 | [文字与轮廓](#geometry) · [变换与投影](#transforms) · [扫字与时钟](#sweep) |
@@ -19,13 +20,47 @@
 
 ---
 
+<a id="handoff"></a>
+
+## P5 收官记录与 P6～P8 交接
+
+### 从已验证的代码继续
+
+以下提交是 P5 收官时的定位点。已推送功能分支，交接时尚未合入 `main`。开工先检查工作树、远程分支与提交祖先关系。若此后已合入主线，按仓库分支规则从包含这些改动的最新主线开工。若尚未合入，保留完整 SDK 分支历史，在其上开后续独立分支。若采用 squash 合并，请再核对能力表、快照和回归测试。
+
+| 仓库 | 分支与提交 | 用途 |
+|---|---|---|
+| App | `feat/sdk-v2-p2-p5` · `0e7c7eb8` | P1～P5 和渲染修复。性能分支已在 `994b34db` 合入 |
+| [MkfxDevKit](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit/tree/c8f64ffa1952db29fae852bb5e16853d1e95e781) | `feat/sdk-v2-p2-p5` · `c8f64ff` | CLI、作者文档和 `deps/MakoKaraGenerator-App` 子模块，固定到上述 App 代码 |
+| 同一 DevKit 仓库的[效果示例](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit/tree/4143b79735545c551cdd307fa47c28618fc44387/examples) | `feat/sdk-v2-four-studies` · `4143b79` | `examples/prism` 含熔金与星轨，`examples/studies` 含四包源码、逐字 ASS 与手测说明 |
+
+P2～P5 的实际接口与手测分别见[轮廓](../style-reference/sdk-v2-p2-manual.md)、[局部纹理](../style-reference/sdk-v2-p3-manual.md)、[自由绘制](../style-reference/sdk-v2-p4-manual.md)、[浮点图与临时材质](../style-reference/sdk-v2-p5-manual.md)。P5 已交付浮点表面、字形距离场与法线、实例私有临时层和 20 个图节点。持久化材质栈仍在本计划范围外。
+
+### 验收依据与回归重点
+
+- Mint、Lagoon、Kite、Press 各通过 Vulkan 工坊验证 300 帧，普通与透明各 150 帧。另在同一真实工程逐包单开，各抽查 10 个 1080p 时间点，均无渲染错误，最高中间表面占用约 240 MiB。该值仅描述本次抽样。多包并发、分段导出和不同设备需分别验证。已有部分硬件相关用例跳过，保留通过与跳过的区别。
+- Mint 在描线时动态构造路径和参数，仍有 `MKV2008` 分配提示。其余三包已通过严格检查。字体轮廓顺序不保证手写笔顺。
+- 换句时 `GlyphCoverage` 表示几何覆盖，退场透明度应取当前可见颜色。复测注音、字孔、前后行重叠与退场副本，检查透明输出是否留色。缩放预览的距离场跳步需对齐实际纹素（`bffb1967`）。
+- 逐字临时层按所属成员限制捕获范围（`11d88b32`），保留[预算回归](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V26MaterialLayerRenderingTests.cs)。用默认 512 MiB 预算复测 1080p 长行和重型包叠加，出现 `ImageSurfaceBudgetExceeded` 先核对表面范围、物理格式与释放时机，避免以提高预算掩盖错误。
+
+### 建议开发顺序
+
+P6、P7、P8 的候选 SDK 版本依次为 `2.7.0`、`2.8.0`、`2.9.0`，尚未定版。建议分批集成。主负责人统一管理能力名、版本准入、跨模块接口、公开快照与 DevKit 指针。各组在接口约定后分开修改实现和测试，避免并行覆写同一份快照或能力表。
+
+1. **先打通 P6 音频链路。** 用短合成信号跑通媒体分析、缓存、真实 Worker、脚本读数和预览。先约定时间原点、窗口步长、幅值单位、事件身份、缓存版本与缺失状态，再并行做离线轨、信号与 GPU 输入、粒子源与附着。节拍发射接入稳定事件 ID。按[音频](#audio)与[粒子](#particles)的条件比较顺播、跳转、倒序及分段导出。
+2. **P7 可提前独立验证投影数学。** 分开验证相机与裁剪、只读文字表面、历史几何。集成前统一装载身份、最终坐标与资源预算，联测 P6 粒子锚点、注音和变形后的透视 UV。历史查询不得递归触发整帧渲染。切镜和重装载后不应串影。
+3. **P8 在 P7 表面与几何稳定后集成。** 先验证本体接管仲裁、恒等切片和漏交拒帧，再做线性快门累积、边界归一化及导出设置。同步工程 Schema 和 HTTP 合同，最后执行[贯穿组合镜头](#checks)的跳转验收。
+4. **每批交付**按[第 14 节](#checks)验证兼容与资源约束。同步 App 能力表、宿主和真实 Worker、编译器及公开接口快照。补齐本批 API 清单、手测时刻和可复现示例。App 提交后再更新 DevKit 独立分支的子模块、CLI 校验和作者文档，核对 `scripts/sync-sdk-docs.py` 的同步范围，运行 DevKit 测试。保留测试条件、跳过项和提交号。
+
+---
+
 <a id="gaps"></a>
 
-## 0. 现状缺口与核心缺陷（代码级对照）
+## 0. SDK 2.0 初始缺口（历史记录）
 
-SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVisuals` 纯求值生命周期、稳定身份（`BindingId` / `DrawUnitId` / `RubyId`）、整数微秒时钟、Roslyn 纯度分析、Worker 进程隔离、确定性随机与精确出生锚点补算。但结合现有源码与官方样例实测，当前 `2.0.x` 存在以下八类明确缺口与硬伤：
+SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVisuals` 纯求值生命周期、稳定身份（`BindingId` / `DrawUnitId` / `RubyId`）、整数微秒时钟、Roslyn 纯度分析、Worker 进程隔离、确定性随机与精确出生锚点补算。下表记录 `2.0.x` 时期的八类缺口。请按[批次总览](#delivery)判断哪些部分仍待开发。
 
-| 维度 | 当前缺口与代码级缺陷 | 源码锚点 |
+| 维度 | 增强前的缺口 | 源码锚点 |
 |---|---|---|
 | **准入与演进锁死** | 清单准入硬编码只接受 `major == 2 && minor == 0`；能力声明仅有全量必需 `requires`，缺少可选能力与静态校验的 fallback 分支；Shader 固定 `uniform-abi-v1` | [EffectPackageProfiles.cs](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageProfiles.cs)、[WorkerPackageProfileAdmission.cs](../../backend/src/MakoKaraGenerator.Backend.Hosting/WorkerPackageProfileAdmission.cs)、[WorkerPackageProfiles.cs](../../backend/src/MakoKaraGenerator.Backend.Worker/WorkerPackageProfiles.cs)、[CompiledRuntimeShader.cs](../../backend/src/MakoKaraGenerator.Rendering.Skia/Effects/CompiledRuntimeShader.cs) |
 | **渲染路径分裂 & 跳变** | `ObjectPlan` 只覆盖带图/材质/组合导出的对象；普通行、字族变换、字簇分区与 Warp 各自执行。字簇触发分区即拆分 `DrawLineGlow` 多次调用，导致邻字光晕相交处跳变；且合成写死在 `Bgra8888 + sRGB` 下，无法承接物理线性混光、超白发光与线性快门累积 | [SkiaRenderPipeline.ObjectPlan.cs](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaRenderPipeline.ObjectPlan.cs)、[SkiaRenderPipeline.TextPartitions.cs](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaRenderPipeline.TextPartitions.cs)、[SkiaOverlayRenderer.Glow.cs](../../backend/src/MakoKaraGenerator.Rendering.Skia/SkiaOverlayRenderer.Glow.cs)、[CompiledImageGraph.Drawing.cs](../../backend/src/MakoKaraGenerator.Rendering.Skia/Effects/CompiledImageGraph.Drawing.cs) |
@@ -65,7 +100,7 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 
 保留 `Declare → Evaluate → EvaluateVisuals`、`controller / graph / material` 导出、稳定身份和按歌曲时间独立求值。布局继续负责几何排布与显隐。动画时钟、曲线和过渡由效果选择。宿主负责权限、归并、最终映射与绘制。纯图和材质无需增加 C# 入口。
 
-### 首批最值得做的十项
+### 首批十项优先能力（P0～P5 回顾）
 
 下表按创作收益和现有问题列出优先项。P0–P8 按实施依赖分批，次版本阶梯可随实际发布节奏合并相邻批次，与产品版本号及日期无绑定。
 
@@ -84,7 +119,7 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 
 ### 批次总览
 
-| 批次 | 建议次版本 | 工作范围 | 退出条件 |
+| 批次 | SDK 次版本 | 工作范围 | 退出条件 |
 |---|---|---|---|
 | **P0** | `2.1` | 准入次版本化与 `optionalRequires`、统一渲染计划、线性预乘 `RGBA16F` 合成、共享辉光、临时光/阴影槽、图权重与后端冲突诊断 | [辉光基线](../architecture/mkfx-sdk-v2.md#glow-boundaries)能区分包停写与渲染分批；零权重、恒等写入和省略等价；线性基线与旧 `2.0.x` 回归全通过 |
 | **P1** | `2.2` | 装载 `RevealTimeUs` 与共享索引、字簇与行透明度、时间线事件查询、C# 动画/错峰/噪声标准库 | 多字词元、注音、连字、重装载和退场副本独立定位；隐藏单簇无邻字误伤；零长与压缩窗口确定 |
@@ -92,9 +127,9 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 | **P3** | `2.4` | Local/Glyph UV、Graph & Material 统一 `Declare` 参数槽、SkSL 预处理器（`#include <mako/*>` + `mako.*` 自动输入） | 平移/旋转/变形时字纹贴附，多目标连续调参替代 25,088 项查表，行号映射与缓存键完整 |
 | **P4** | `2.5` | 解析 `Deformer` 链、最终几何映射补全、自由 `DrawPath / Mesh2D / Ribbon / Polyline / Instances` 与细粒度 `VisualLayer` | 叠加非线性变形时源 UV、扫字、轮廓与锚点一致，零 GPU 回读，丝带连续贴图 |
 | **P5** | `2.6` | 非颜色浮点数据表面、按需 SDF/梯度/法线、实例私有临时材质层 `AddMaterialLayer`、高频内置图节点 | 玻璃/金属字通过局部与屏幕采样对照，负数与超白值跨图保留，未用数据表面零分配 |
-| **P6** | 待定 | 全量离线音频二进制轨、GPU 频谱/时频图纹理、`Signal<T>` 预烘滤镜、粒子新发射源与附着模式 | 合成信号验证 CPU/GPU 频谱与节拍对齐，随机跳转不重复出生，附着与脱离确定 |
-| **P7** | 待定 | 2.5D 投影（含深度排序与透视 UV 校正）、只读文字表面复用 `TextSurfaces`、历史几何与残影 | 正反面、侧立、近裁剪与透视 UV 正确，装饰捕获不改变原字，切镜与重装载不串影 |
-| **P8** | 待定 | 本体替换 `RequestReplacement / ReplaceWithMesh`、工程级快门运动模糊 `MotionBlur`（后端管线 + 最小 Schema/导出开关） | 恒等零位移切片与原图等价；贯穿组合镜头随机跳转正确；切镜与边界快门归一化通过 |
+| **P6** | 候选 `2.7` | 全量离线音频二进制轨、GPU 频谱/时频图纹理、`Signal<T>` 预烘滤镜、粒子新发射源与附着模式 | 合成信号验证 CPU/GPU 频谱与节拍对齐，随机跳转不重复出生，附着与脱离确定 |
+| **P7** | 候选 `2.8` | 2.5D 投影（含深度排序与透视 UV 校正）、只读文字表面复用 `TextSurfaces`、历史几何与残影 | 正反面、侧立、近裁剪与透视 UV 正确，装饰捕获不改变原字，切镜与重装载不串影 |
+| **P8** | 候选 `2.9` | 本体替换 `RequestReplacement / ReplaceWithMesh`、工程级快门运动模糊 `MotionBlur`（后端管线 + 最小 Schema/导出开关） | 恒等零位移切片与原图等价；贯穿组合镜头随机跳转正确；切镜与边界快门归一化通过 |
 
 ---
 
@@ -174,6 +209,10 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
   - `MakoKaraGenerator.Scripting.Abstractions` & `Scripting/Particles/V2`：新增 `frame.Audio.Mix` / `Rhythm`、`Signal<T>`（`Declare` 期按声明预烘为 O(1) 只读数组）、扩展 [ParticleSchedule.cs](../../backend/src/MakoKaraGenerator.Scripting.Abstractions/V2/ParticleSchedule.cs) 的发射源、空间与附着模式及解析运动/拖尾/精灵帧库。
   - `MakoKaraGenerator.Rendering.Skia`：按需上传当前频带与历史时频图纹理（`Audio.SpectrumTexture / SpectrogramTexture`），确保与 CPU 读数和单位一致。
 - **跨层影响**：音频缓存目录版本化；不改动核心歌词工程 Schema。用户自定义贴图/图集参数已拆出为独立产品线，不绑在本批次。
+
+**P6 开工时先核对已有数据通路。** [StaticAudioAnalysisTask](../../backend/src/MakoKaraGenerator.Backend.Worker/StaticAudioAnalysisTask.cs) 处理受限音频输入。[SnapshotAudioAnalysisSourceCodec](../../backend/src/MakoKaraGenerator.Backend.Rendering/SnapshotAudioAnalysisSourceCodec.cs) 将旧分析数据写入快照，[BoundedAudioAnalysisCodec](../../backend/src/MakoKaraGenerator.Backend.Rendering/BoundedAudioAnalysisCodec.cs) 限制完整分析为 16 MiB、45,000 个点。保留旧四标量数据与读取行为，全量频谱另走有界、可验证的二进制通路。验证缓存失效、取消、缺失、损坏与真实 Worker 隔离，避免把频谱数组塞入旧 JSON 或让脚本访问任意文件路径。
+
+粒子接入从 [CompiledParticleSchedule](../../backend/src/MakoKaraGenerator.Scripting/Particles/V2/CompiledParticleSchedule.cs) 和 [FrameEffectHost.V2Particles](../../backend/src/MakoKaraGenerator.Scripting/Execution/FrameEffectHost.V2Particles.cs) 开始。扩充[音频分析测试](../../backend/tests/MakoKaraGenerator.Media.Tests/AudioFeatureAnalyzerTests.cs)和[粒子采样测试](../../backend/tests/MakoKaraGenerator.Rendering.Tests/V2ParticleBoundaryTests.Sampling.cs)，优先验证静音与无源的区别、时间偏移和跨段重复出生。
 
 #### P7：2.5D 投影、只读文字表面复用与历史几何残影
 

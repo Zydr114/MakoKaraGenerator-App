@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using MakoKaraGenerator.Core.Lyrics;
 using MakoKaraGenerator.Core.Text;
 using MakoKaraGenerator.Core.Time;
+using MakoKaraGenerator.Scripting.V2;
 
 namespace MakoKaraGenerator.Rendering;
 
@@ -559,6 +560,31 @@ public static class LyricSampler
         return timed.Count >= 2 && totalWeight > 0;
     }
 
+    /// <summary>获取固定源词元的完整扫字分段，供 SDK 几何和着色器使用。未定时不制造行级替代。</summary>
+    public static ImmutableArray<SweepSegment> GetSweepSegments(LyricLine line, LyricToken token)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        ArgumentNullException.ThrowIfNull(token);
+        if (!TryGetUsableRange(token.Time, out long start, out long end)) return [];
+        var pieces = PiecewiseSegments(line, token, start, end);
+        return pieces.IsEmpty ? [new(new(start, end), 0, 1)] : pieces;
+    }
+
+    private static ImmutableArray<SweepSegment> PiecewiseSegments(LyricLine line, LyricToken token, long start, long end)
+    {
+        if (line.RubyAnnotations.IsEmpty || !TryCollectPiecewiseSegments(line, token, start, end, out var timed, out int total))
+            return [];
+        var result = ImmutableArray.CreateBuilder<SweepSegment>(timed.Count);
+        int cumulative = 0;
+        foreach (var (range, weight) in timed)
+        {
+            double from = (double)cumulative / total;
+            cumulative += weight;
+            result.Add(new(new(range.StartUs, range.EndUs), from, (double)cumulative / total));
+        }
+        return result.MoveToImmutable();
+    }
+
     private static bool TrySamplePiecewise(
         LyricLine line,
         LyricToken token,
@@ -568,67 +594,11 @@ public static class LyricSampler
     {
         progress = 0d;
         activeSegment = default;
-
-        if (!TryGetUsableRange(token.Time, out long tokenStart, out long tokenEnd)
-            || !TryCollectPiecewiseSegments(line, token, tokenStart, tokenEnd, out List<(TimeRange Time, int Weight)> timed, out int totalWeight))
-        {
-            return false;
-        }
-
-        double[] wStart = new double[timed.Count];
-        double[] wEnd = new double[timed.Count];
-        int cumulative = 0;
-        for (int i = 0; i < timed.Count; i++)
-        {
-            wStart[i] = i == 0 ? 0d : (double)cumulative / totalWeight;
-            cumulative += timed[i].Weight;
-            wEnd[i] = i == timed.Count - 1 ? 1d : (double)cumulative / totalWeight;
-        }
-
-        for (int i = 0; i < timed.Count; i++)
-        {
-            TimeRange range = timed[i].Time;
-            if (timeUs >= range.StartUs && timeUs < range.EndUs)
-            {
-                double localRatio = Clamp01(Ratio(timeUs - range.StartUs, range.EndUs - range.StartUs));
-                progress = wStart[i] + (wEnd[i] - wStart[i]) * localRatio;
-                activeSegment = new TokenPiecewiseProgress(range, wStart[i], wEnd[i], InGap: false);
-                return true;
-            }
-        }
-
-        if (timeUs < timed[0].Time.StartUs)
-        {
-            progress = 0d;
-            activeSegment = new TokenPiecewiseProgress(timed[0].Time, wStart[0], wEnd[0], InGap: false);
-            return true;
-        }
-
-        if (timeUs >= timed[^1].Time.EndUs)
-        {
-            progress = 1d;
-            activeSegment = new TokenPiecewiseProgress(timed[^1].Time, wStart[^1], wEnd[^1], InGap: false);
-            return true;
-        }
-
-        int lastFinished = -1;
-        for (int i = 0; i < timed.Count; i++)
-        {
-            if (timed[i].Time.EndUs <= timeUs)
-            {
-                lastFinished = i;
-            }
-        }
-
-        if (lastFinished >= 0)
-        {
-            progress = wEnd[lastFinished];
-            activeSegment = new TokenPiecewiseProgress(timed[lastFinished].Time, wStart[lastFinished], wEnd[lastFinished], InGap: true);
-            return true;
-        }
-
-        progress = 0d;
-        activeSegment = new TokenPiecewiseProgress(timed[0].Time, wStart[0], wEnd[0], InGap: false);
+        if (!TryGetUsableRange(token.Time, out long start, out long end)) return false;
+        var pieces = PiecewiseSegments(line, token, start, end);
+        if (pieces.IsEmpty) return false;
+        progress = SweepSample.Resolve(pieces, timeUs, out var active, out bool inGap);
+        activeSegment = new(new(active.TimeRange.StartUs, active.TimeRange.EndUs), active.StartProgress, active.EndProgress, inGap);
         return true;
     }
 

@@ -150,7 +150,7 @@ public sealed partial class SkiaSceneGeometry
                 var measured = MeasureUnits(annotation.Shaped, [.. Enumerable.Range(0, annotation.Shaped.DrawUnits.Length)],
                     lineGeometry.OriginX + annotation.X, lineGeometry.BaselineY + annotation.Baseline,
                     world, sample.BindingId!, "ruby/" + annotation.Id, independent);
-                ruby.Add(new(new(annotation.Id), measured));
+                ruby.Add(new(new(annotation.Id), measured) { SweepPaths = RubySweepPaths(annotation, lineGeometry) });
             }
             Fx.GeometrySample family = basis with
             {
@@ -189,7 +189,7 @@ public sealed partial class SkiaSceneGeometry
             }
             result.Add(new() { BranchId = new(sample.Branch.Id), LineId = new(line.Id), WithRuby = new(tokenId, bindingId),
                 BaseOnly = new(tokenId, bindingId), BaseGeometry = basis, FamilyGeometry = family, Ruby = [.. ruby],
-                Clusters = [.. clusters],
+                Clusters = [.. clusters], SweepSegments = LyricSampler.GetSweepSegments(line, token),
                 ProgressPath = validMapping ? TokenProgressPath(shaped, spans[i].Start, spans[i].End, lineGeometry, basis) : null });
         }
         return [.. result];

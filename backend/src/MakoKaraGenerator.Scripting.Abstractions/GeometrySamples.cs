@@ -50,7 +50,11 @@ public sealed record GeometrySample
 
 /// <summary>注音真实几何与身份；不拥有独立演唱进度或假 TokenId。</summary>
 /// <param name="RubyId">真实注音。</param><param name="Geometry">逻辑位置与基础文字共用世界矩阵。</param>
-public sealed record RubyGeometrySample(RubyId RubyId, GeometrySample Geometry);
+public sealed record RubyGeometrySample(RubyId RubyId, GeometrySample Geometry)
+{
+    // 直接沿用整形后分段的绘制边界。跨片段的字簇由其首个 UTF-16 单元决定归属。
+    internal ImmutableArray<TextProgressPath> SweepPaths { get; init; } = [];
+}
 
 /// <summary>一个基础元素的完整只读绘制族；基础 Advance 保持，族墨迹可包含注音。</summary>
 public sealed partial record TokenGeometrySample
@@ -81,6 +85,7 @@ public sealed partial record TokenGeometrySample
     public required GeometrySample BaseGeometry { get; init; }
     /// <summary>真实高亮边界路径；文本映射不可用时为 null，不用墨迹框伪造。</summary>
     public TextProgressPath? ProgressPath { get; init; }
+    internal ImmutableArray<V2.SweepSegment> SweepSegments { get; init; } = [];
     /// <summary>基础字与注音的联合墨迹；Advance／Baseline 仍取基础字。</summary>
     public required GeometrySample FamilyGeometry { get; init; }
     /// <summary>各注音单独几何，不用联合框推测中心。</summary>

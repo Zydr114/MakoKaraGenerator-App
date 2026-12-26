@@ -45,8 +45,30 @@ public sealed class EffectPackageV2AdmissionTests
     }
 
     [Theory]
+    [InlineData("2.0.8", 0)]
+    [InlineData("2.1.9", 1)]
+    [InlineData("2.2.7", 2)]
+    public void 规范选择每档次版本并拒绝超出宿主上限的包(string sdkVersion, int minor)
+    {
+        var files = EffectPackageFixture.Files();
+        var manifest = SdkV2PackageFixture.Manifest(files);
+        manifest["sdkVersion"] = sdkVersion;
+        var bytes = EffectPackageFixture.Bytes(manifest);
+        var profiles = EffectPackageProfiles.SupportedV2Profiles;
+        Assert.Equal(profiles[minor], EffectPackageProfiles.SelectSupported(bytes));
+        for (int i = 0; i < profiles.Length; i++)
+        {
+            if (i >= minor)
+                Assert.Equal(sdkVersion, EffectPackageContents.Create(bytes, EffectPackageFixture.Inputs(files), profiles[i]).Profile.SdkVersion);
+            else
+                Assert.Equal("PackageProfileMismatch", Assert.Throws<EffectPackageException>(() =>
+                    EffectPackageContents.Create(bytes, EffectPackageFixture.Inputs(files), profiles[i])).Code);
+        }
+    }
+
+    [Theory]
     [InlineData("sdkVersion", "3.0.0")]
-    [InlineData("sdkVersion", "2.2.0")]
+    [InlineData("sdkVersion", "2.3.0")]
     [InlineData("sdkVersion", "2.0")]
     [InlineData("sdkVersion", "2.00.0")]
     [InlineData("sdkVersion", "2.0.0-preview")]
@@ -159,7 +181,7 @@ public sealed class EffectPackageV2AdmissionTests
             manifest, EffectPackageFixture.Inputs(files), new() { MaximumFileBytes = 1 })).Code);
         using var canceled = new CancellationTokenSource(); canceled.Cancel();
         Assert.Throws<OperationCanceledException>(() => EffectPackageContents.CreateSupported(manifest, EffectPackageFixture.Inputs(files), cancellationToken: canceled.Token));
-        string duplicate = Encoding.UTF8.GetString(manifest).Replace("\"sdkVersion\":\"2.1.0\"", "\"sdkVersion\":\"2.1.0\",\"sdkVersion\":\"2.1.0\"", StringComparison.Ordinal);
+        string duplicate = Encoding.UTF8.GetString(manifest).Replace("\"sdkVersion\":\"2.2.0\"", "\"sdkVersion\":\"2.2.0\",\"sdkVersion\":\"2.2.0\"", StringComparison.Ordinal);
         Assert.Equal("PackageJsonDuplicateKey", Assert.Throws<EffectPackageException>(() => EffectPackageContents.CreateSupported(
             Encoding.UTF8.GetBytes(duplicate), EffectPackageFixture.Inputs(files))).Code);
     }

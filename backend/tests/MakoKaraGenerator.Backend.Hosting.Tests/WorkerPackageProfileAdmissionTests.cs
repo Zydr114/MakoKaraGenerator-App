@@ -23,7 +23,7 @@ public sealed class WorkerPackageProfileAdmissionTests
         {
             "missing" => null,
             "v1-only" => [LegacyV1Dto],
-            "future-sdk" => [v2 with { SdkVersion = "2.2.0" }],
+            "future-sdk" => [v2 with { SdkVersion = "2.3.0" }],
             "wrong-shader" => [v2 with { ShaderProfile = LegacyV1.ShaderProfile }],
             "wrong-capabilities" => [v2 with { Capabilities = ["token.affine"] }],
             _ => throw new ArgumentException(damage),
@@ -37,14 +37,14 @@ public sealed class WorkerPackageProfileAdmissionTests
     public void 固定输入核验精确v2包身份拒绝v1并允许当前SDK补丁()
     {
         var current = Current();
-        EffectPackageProfile patch = EffectPackageProfiles.V2 with { SdkVersion = "2.1.7" };
+        EffectPackageProfile patch = EffectPackageProfiles.V2 with { SdkVersion = "2.2.7" };
         EffectPackageProfile legacyPatch = EffectPackageProfiles.V2Minor0 with { SdkVersion = "2.0.7" };
-        WorkerPackageProfileAdmission.RequireInput(current, [EffectPackageProfiles.V2, patch, legacyPatch]);
+        WorkerPackageProfileAdmission.RequireInput(current, [EffectPackageProfiles.V2, patch, EffectPackageProfiles.V2Minor1, legacyPatch]);
         foreach (var profile in new[]
         {
             LegacyV1,
             LegacyV1 with { SdkVersion = "1.0.1" },
-            EffectPackageProfiles.V2 with { SdkVersion = "2.2.0" },
+            EffectPackageProfiles.V2 with { SdkVersion = "2.3.0" },
             EffectPackageProfiles.V2 with { ShaderProfile = LegacyV1.ShaderProfile },
         })
             Assert.Equal("WorkerPackageProfileMismatch", Assert.Throws<WorkerProtocolException>(() =>
@@ -54,10 +54,10 @@ public sealed class WorkerPackageProfileAdmissionTests
     }
 
     [Theory]
-    [InlineData("2.1.0-preview")]
-    [InlineData("2.1.x")]
-    [InlineData("2.1.")]
-    [InlineData("2.1.01")]
+    [InlineData("2.2.0-preview")]
+    [InlineData("2.2.x")]
+    [InlineData("2.2.")]
+    [InlineData("2.2.01")]
     public void Worker次版本握手复用严格版本校验拒绝非法补丁段(string malformedSdkVersion)
     {
         var current = Current();
@@ -77,7 +77,7 @@ public sealed class WorkerPackageProfileAdmissionTests
     public void Worker合法补丁版本允许通过握手()
     {
         var supported = WorkerPackageProfileAdmission.Current.ToArray();
-        supported[^1] = supported[^1] with { SdkVersion = "2.1.7" };
+        supported[^1] = supported[^1] with { SdkVersion = "2.2.7" };
         var patchedWorker = Current() with { SupportedPackageProfiles = supported };
 
         WorkerPackageProfileAdmission.RequireCurrent(patchedWorker, "WorkerPackageUnavailable");

@@ -72,7 +72,7 @@ public static partial class EffectPackageImageGraphs
             foreach (var input in Array(root.GetProperty("inputs"), path + ".inputs"))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                inputs.Add(ReadInput(input, path + ".inputs[" + index++ + "]", files, captures));
+                inputs.Add(ReadInput(input, path + ".inputs[" + index++ + "]", files, captures, contents.Requires));
             }
             var nodes = ImmutableArray.CreateBuilder<ImageGraphNode>(); index = 0;
             var builtins = new Builtins(nodes, programs.ToBuilder(), contents.Requires.Contains("graph.nodes.v2", StringComparer.Ordinal));

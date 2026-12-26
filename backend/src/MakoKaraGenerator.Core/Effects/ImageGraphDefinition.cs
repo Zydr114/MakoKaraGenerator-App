@@ -46,6 +46,10 @@ public enum GraphInputSource
     BackgroundColor,
     /// <summary>固定包图片。</summary>
     ResourceImage,
+    /// <summary>主音轨当前跳的单侧线性幅值，横向从直流到 Nyquist。</summary>
+    AudioSpectrum,
+    /// <summary>主音轨截至当前时刻的 64 跳幅值，首行为当前跳。</summary>
+    AudioSpectrogram,
 }
 /// <summary>真实输入依赖；不能按文件名猜测。</summary>
 public enum GraphBackgroundRequirement

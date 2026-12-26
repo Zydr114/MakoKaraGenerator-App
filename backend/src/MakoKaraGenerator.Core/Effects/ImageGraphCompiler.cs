@@ -183,8 +183,13 @@ public static class ImageGraphCompiler
         _ => [],
     };
     /// <summary>显式来源的固定表面编码。</summary>
-    public static ShaderSurfaceKind SourceKind(GraphInputSource source) => source is GraphInputSource.GlyphCoverage or GraphInputSource.StrokeCoverage
-        or GraphInputSource.SungCoverage or GraphInputSource.TargetRegionCoverage ? ShaderSurfaceKind.Coverage : ShaderSurfaceKind.Color;
+    public static ShaderSurfaceKind SourceKind(GraphInputSource source) => source switch
+    {
+        GraphInputSource.GlyphCoverage or GraphInputSource.StrokeCoverage or GraphInputSource.SungCoverage
+            or GraphInputSource.TargetRegionCoverage => ShaderSurfaceKind.Coverage,
+        GraphInputSource.AudioSpectrum or GraphInputSource.AudioSpectrogram => ShaderSurfaceKind.Scalar,
+        _ => ShaderSurfaceKind.Color,
+    };
     /// <summary>仅用于已校验图的数值区间，拒绝未知参数或负／非有限值。</summary>
     public static (double Minimum, double Maximum) NumberRange(GraphNumberBinding binding, IReadOnlyDictionary<string, EffectParameterConstraint> parameters, string graphId)
     {

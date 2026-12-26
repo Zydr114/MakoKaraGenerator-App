@@ -12,6 +12,64 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
 public sealed class WorkerAnalysisIntegrationTests(ITestOutputHelper output)
 {
+    [Fact]
+    public async Task 真实Worker跨单包预算分块传输频谱且保留原始分析字节和短尾()
+    {
+        using TemporaryDirectory temp = new();
+        string wav = temp.FilePath("spectrum.wav");
+        // 4097 跳超过单条 16 MiB，最后一个块只有一跳。
+        await File.WriteAllBytesAsync(wav, Wave(48000, 1, 81.933));
+        var grant = await GrantAsync(wav);
+        using var reference = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var oracle = await AudioFeatureAnalyzer.CreateDefault().AnalyzeWithSpectrumAsync(wav,
+            row => reference.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(row.AsSpan())));
+        using var received = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        int count = 0;
+        List<BackendAnalysisProgressDto> progress = [];
+        byte[] actual = await Executor().ExecuteWithSpectrumAsync(grant, row =>
+        {
+            Assert.Equal(WorkerSpectrumBlock.Bins, row.Length);
+            received.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(row.AsSpan()));
+            count++;
+        }, new InlineProgress(progress.Add));
+        Assert.Equal(4097, count);
+        Assert.True((long)count * sizeof(float) * WorkerSpectrumBlock.Bins > WorkerProtocol.MaxPayloadBytes);
+        Assert.Equal("prepared", progress[^1].Stage);
+        Assert.Equal(reference.GetHashAndReset(), received.GetHashAndReset());
+        Assert.Equal(AudioAnalysisJson.Encode(oracle.ToSourceData()!.Data!), actual);
+    }
+
+    [Fact]
+    public async Task 频谱写入失败中止分析并归因于接收端()
+    {
+        using TemporaryDirectory temp = new();
+        string wav = temp.FilePath("receiver.wav");
+        await File.WriteAllBytesAsync(wav, Wave(48000, 1, 1));
+        var grant = await GrantAsync(wav);
+        var failure = await Assert.ThrowsAsync<RenderSessionFailureException>(() =>
+            Executor().ExecuteWithSpectrumAsync(grant, _ => throw new IOException("写入配额不足")));
+        Assert.Equal("WorkerAnalysisSpectrumWriteFailed", failure.Code);
+    }
+
+    [Fact]
+    public async Task 真实Worker在频谱块内部取消停止交付且可重试()
+    {
+        using TemporaryDirectory temp = new();
+        string wav = temp.FilePath("cancel-spectrum.wav");
+        await File.WriteAllBytesAsync(wav, Wave(44100, 2, 4.013));
+        var grant = await GrantAsync(wav);
+        var executor = Executor();
+        using CancellationTokenSource cancellation = new();
+        int delivered = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => executor.ExecuteWithSpectrumAsync(grant,
+            _ => { if (++delivered == 3) cancellation.Cancel(); }, cancellationToken: cancellation.Token));
+        Assert.Equal(3, delivered);
+        int retried = 0;
+        byte[] actual = await executor.ExecuteWithSpectrumAsync(grant, _ => retried++);
+        Assert.Equal(201, retried);
+        Assert.Equal(await executor.ExecuteAsync(grant), actual);
+    }
+
     [Theory]
     [InlineData(32000, 1)] [InlineData(44100, 2)] [InlineData(48000, 1)] [InlineData(96000, 2)]
     public async Task 真实独立Worker与原分析器完整canonical所有hop及双SHA逐字节相等(int rate, int channels)

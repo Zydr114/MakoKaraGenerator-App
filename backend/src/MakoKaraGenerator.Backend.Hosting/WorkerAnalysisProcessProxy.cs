@@ -7,13 +7,14 @@ namespace MakoKaraGenerator.Backend.Hosting;
 public sealed partial class WorkerProcessProxy
 {
     internal async Task<WorkerMessage> InvokeAnalysisTaskAsync(WorkerMessage request, TimeSpan timeout,
-        IProgress<BackendAnalysisProgressDto>? progress, CancellationToken cancellationToken)
+        IProgress<BackendAnalysisProgressDto>? progress, CancellationToken cancellationToken, Action<float[]>? emit = null)
     {
         if (timeout <= TimeSpan.Zero || timeout > TimeSpan.FromSeconds(60)) throw new ArgumentOutOfRangeException(nameof(timeout));
         WorkerProtocol.Validate(request);
         bool capabilities = request.Kind == WorkerAnalysisContract.CapabilitiesKind;
         if (!capabilities && request.Kind != WorkerAnalysisContract.RequestKind) throw Invalid("分析请求kind无效。");
         var input = WorkerAnalysisContract.DecodeInput(request.Payload, capabilities);
+        if (input.WithSpectrum != (emit is not null)) throw Invalid("分析请求与频谱接收能力不匹配。");
         WorkerAnalysisContract.ValidateCorrelation(request, request);
         if (request.TaskId != input.TaskId.ToString("N") || request.SourceSha256 != input.Metadata.Audio?.Sha256)
             throw Invalid("分析请求与固定授权身份不一致。");
@@ -28,7 +29,7 @@ public sealed partial class WorkerProcessProxy
             using CancellationTokenSource call = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
             lock (_lifecycleGate) { _activeCallCancellation = call; }
             Task<WorkerMessage>? read = null; bool matchedCancellation = false;
-            long sequence = 0, completed = 0; int stage = -1;
+            long sequence = 0, completed = 0; int stage = -1, spectrumRows = 0;
             try
             {
                 await StartAsync(call.Token).ConfigureAwait(false);
@@ -48,6 +49,8 @@ public sealed partial class WorkerProcessProxy
                     if (stage != 4 || completed <= 0 || outcome.ProgressSequence != sequence) throw Invalid("缺少已排水的真实prepared进度。");
                     var result = AnalysisResultCodec.Decode(outcome.Payload, request.SourceSha256!);
                     if (result.SampleCount != completed) throw Invalid("完整结果与真实进度采样数不同。");
+                    if (input.WithSpectrum && spectrumRows != result.Points.Length)
+                        throw Invalid("频谱跳数与完整分析结果不一致。");
                 }
                 return outcome;
             }
@@ -76,6 +79,12 @@ public sealed partial class WorkerProcessProxy
                 {
                     WorkerMessage message = await ReadRequiredAsync(CancellationToken.None).ConfigureAwait(false);
                     WorkerAnalysisContract.ValidateCorrelation(request, message);
+                    if (message.Kind == WorkerSpectrumBlock.Kind)
+                    {
+                        if (emit is null || stage >= 4) throw Invalid("未请求频谱或准备完成后收到频谱块。");
+                        spectrumRows = WorkerSpectrumBlock.Consume(message, spectrumRows, emit, call.Token);
+                        continue;
+                    }
                     if (message.Kind == WorkerAnalysisContract.ProgressKind)
                     {
                         if (request.Kind != WorkerAnalysisContract.RequestKind) throw Invalid("能力探测不能返回分析进度。");

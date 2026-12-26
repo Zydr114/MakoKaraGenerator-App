@@ -141,6 +141,9 @@ public static class CapabilityNames
     /// <summary>SDK 2.8 的 visuals.afterimages 能力。</summary>
     public const string VisualsAfterimages = "visuals.afterimages";
 
+    /// <summary>SDK 2.9 的 visuals.replacement 能力。</summary>
+    public const string VisualsReplacement = "visuals.replacement";
+
     /// <summary>全部能力名，按上面的声明顺序。</summary>
     public static ImmutableArray<string> All { get; } =
     [
@@ -155,5 +158,6 @@ public static class CapabilityNames
         GraphSurfaceFloat, MaterialGlyphSdf, MaterialLayerTransient, GraphNodesV2,
         AudioSpectrum, AudioRhythm, AudioGpuTexture, ParticlesSourcesV2, ParticlesAttachment,
         Transform25D, VisualsTextSurface, GeometryHistory, VisualsAfterimages,
+        VisualsReplacement,
     ];
 }

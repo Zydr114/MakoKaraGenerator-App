@@ -49,7 +49,17 @@ internal sealed partial class SkiaTextWarpRenderer
         void Draw()
         {
             if (mapping.Plane?.SideOn == true) return;
-            if (!HasEffectiveWarp(mapping.Planar ?? mapping))
+            // Ganesh 的透视路径覆盖会随字形缓存次序变化。先在局部平面着色，
+            // 然后让同一原生 4×4 矩阵投影线性纹理，避免随机跳转改变边缘像素。
+            bool flat = !HasEffectiveWarp(mapping.Planar ?? mapping);
+            bool perspective = mapping.Plane is { } plane && (plane.P != 0 || plane.Q != 0);
+            if (flat && !perspective)
+            {
+                DrawPlane(() => drawSource(target, capture));
+                return;
+            }
+
+            void DrawPlane(Action drawLayer)
             {
                 target.Save();
                 try
@@ -63,10 +73,9 @@ internal sealed partial class SkiaTextWarpRenderer
                             target.Concat(new SKMatrix((float)m.A, (float)m.C, (float)m.Tx,
                                 (float)m.B, (float)m.D, (float)m.Ty, 0, 0, 1));
                         }
-                    drawSource(target, capture);
+                    drawLayer();
                 }
                 finally { target.Restore(); }
-                return;
             }
             using var ownFrame = resources is null ? surfaceBudget.BeginFrame() : null;
             var budget = resources ?? ownFrame!;
@@ -101,6 +110,14 @@ internal sealed partial class SkiaTextWarpRenderer
             request.CancellationToken.ThrowIfCancellationRequested();
             using var image = surface.Snapshot()
                 ?? throw new PreparedFrameException("WarpSurfaceSnapshotFailed", "文字网格源表面无法建立纹理快照。");
+
+            if (flat)
+            {
+                using var planarPaint = new SKPaint { BlendMode = meshBlend };
+                var dest = new SKRect((float)left, (float)top, (float)(left + width / density), (float)(top + height / density));
+                DrawPlane(() => target.DrawImage(image, dest, new SKSamplingOptions(SKFilterMode.Linear), planarPaint));
+                return;
+            }
 
             SKPoint[] positions = [.. mesh.DestinationVertices.Select(ToSkPoint)];
             SKPoint[] texture = [.. mesh.SourceVertices.Select(point =>

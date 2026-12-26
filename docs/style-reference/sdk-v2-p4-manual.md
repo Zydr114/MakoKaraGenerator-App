@@ -24,7 +24,7 @@ public sealed class WaveProbe : IPureKaraokeEffect
     {
         foreach (var token in frame.Geometry)
         {
-            var target = new TextTarget.Family(token.WithRuby);
+            TextTarget target = token.WithRuby;
             output.AppendDeformer(target, Deform.Wave(6, .04, frame.TimeUs / 400000d));
             output.AppendDeformer(target, Deform.Shear(.15, 0));
         }
@@ -66,8 +66,10 @@ public sealed class WaveProbe : IPureKaraokeEffect
 ```csharp
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Scripting.V2;
+using System.Collections.Immutable;
 
-public sealed record DrawProbeState(Mesh2D Quad) : PreparedEffect;
+public sealed record DrawProbeState(Mesh2D Quad, Path2 Cap,
+    ImmutableArray<Affine2> Copies, ImmutableArray<Point2> Line, ImmutableArray<Point2> Band) : PreparedEffect;
 
 public sealed class DrawProbe : IPureKaraokeEffect, IPureVisualEffect
 {
@@ -75,7 +77,12 @@ public sealed class DrawProbe : IPureKaraokeEffect, IPureVisualEffect
     {
         var rect = new Rect2(10, 10, 30, 30);
         var quad = Mesh.Grid(rect, 1, 1, new ColorRgba(1, 0, 0, 1));
-        return new DrawProbeState(quad)
+        var cap = new Path2Builder().MoveTo(new(20, 10))
+            .LineTo(new(30, 10)).LineTo(new(30, 30)).LineTo(new(20, 30))
+            .Close().Build();
+        return new DrawProbeState(quad, cap,
+            [Affine2.Translation(30, 0), Affine2.Translation(60, 0)],
+            [new(100, 20), new(120, 20)], [new(130, 20), new(150, 20)])
         {
             VisualOutputs = [
                 new(new("cap"), VisualPrimitiveKind.DynamicPath, VisualLayer.Foreground, 5),
@@ -91,16 +98,13 @@ public sealed class DrawProbe : IPureKaraokeEffect, IPureVisualEffect
 
     public void EvaluateVisuals(in VisualFrame frame, PreparedEffect data, VisualOutput output)
     {
-        var quad = ((DrawProbeState)data).Quad;
-        var cap = new Path2Builder().MoveTo(new(20, 10))
-            .LineTo(new(30, 10)).LineTo(new(30, 30)).LineTo(new(20, 30))
-            .Close().Build();
-        output.DrawPath(new("cap"), cap, new(0, 1, 0, 1));
+        var plan = (DrawProbeState)data;
+        var quad = plan.Quad;
+        output.DrawPath(new("cap"), plan.Cap, new(0, 1, 0, 1));
         output.DrawMesh2D(new("quad"), quad);
-        output.DrawInstances(new("copies"), quad,
-            [Affine2.Translation(30, 0), Affine2.Translation(60, 0)]);
-        output.DrawPolyline(new("line"), [new(100, 20), new(120, 20)], 6, ColorRgba.White);
-        output.DrawRibbon(new("band"), [new(130, 20), new(150, 20)], 6, ColorRgba.White);
+        output.DrawInstances(new("copies"), quad, plan.Copies);
+        output.DrawPolyline(new("line"), plan.Line, 6, ColorRgba.White);
+        output.DrawRibbon(new("band"), plan.Band, 6, ColorRgba.White);
     }
 }
 ```

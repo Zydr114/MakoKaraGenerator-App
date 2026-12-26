@@ -249,7 +249,12 @@
   grid-area: 2 / 2;
   overflow-wrap: anywhere;
 }
-.ck:is([data-level='block'], [data-level='warning']) .btn {
+.ck-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ck:is([data-level='block'], [data-level='warning']) > :is(.btn, .ck-actions) {
   grid-area: 1 / 3 / 3;
 }
 .ck[data-level='warning'] {

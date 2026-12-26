@@ -19,6 +19,8 @@ import { formatFrameRate } from '../model/settings';
 import { downloadName, exportFooterMode, isTerminal, jobStateText, stageText } from '../model/render-job';
 import { formatTime, frameStartUs, type FrameRate } from '../model/time';
 import { errorText, type EditorSession, type EditorState } from '../session/editor-session';
+import { undoAction } from '../session/undo-action';
+import { toast } from '../ui/feedback';
 import { useProjectResources } from '../settings/project-resources';
 import { Button } from '../ui/Button';
 import { RadioGroup, Segmented, Switch } from '../ui/choices';
@@ -155,6 +157,19 @@ function ExportWork(props: WorkProps) {
     <Button icon="description" size="lg" onPress={() => setLyricsOpen(true)}>导出歌词文件</Button>
   );
   const job = <ExportJobCard store={store} exportState={exportState} revision={revision} />;
+  // 仅在时长仍未确认时提供一次性取值。和工程设置使用同一条命令，不绑定未来音频，也不启动验证或导出。
+  const audioUs = Number(settings.audioDurationUs);
+  const canUseAudio = hasAudio && Number.isSafeInteger(audioUs) && audioUs > 0 && !state.summary.isReadOnly &&
+    !durationUs && session.supportsCommand('composition.useAudioDuration');
+  const useAudioTime = async () => {
+    if (session.state.pendingCommands || session.state.syncing || session.state.refreshFailed) return;
+    const result = await session.command({ type: 'composition.useAudioDuration' }, {
+      guard: current => current === revision && session.state.summary.audioAssetId === state.summary.audioAssetId &&
+        session.state.settings?.audioDurationUs === settings.audioDurationUs && !session.state.summary.isReadOnly,
+    });
+    if (result?.changed) toast(`输出时长已设为 ${formatTime(audioUs)}`,
+      result.canUndo ? undoAction(session, result.projectRevision) : undefined);
+  };
   const readiness = (
     <Group title={monitor ? '下次导出前检查' : '准备检查'} extra={
       <>{exportState.capabilities === null && (
@@ -173,6 +188,10 @@ function ExportWork(props: WorkProps) {
         blockers={blockers}
         validationIssue={exportState.submitError?.kind === 'validation'}
         onFix={props.onFix}
+        durationAction={canUseAudio && <Button variant="tonal" size="sm"
+          aria-description="只设置本次工程的输出时长，更换音频后不会自动更改。"
+          isDisabled={running || input.validation === 'running' || state.syncing || !!state.pendingCommands || !!state.refreshFailed}
+          onPress={() => void useAudioTime()}>采用音频时长 {formatTime(audioUs)}</Button>}
         matrixAction={exportState.capabilities?.audioMatrixAvailable
           ? <Button variant="tonal" size="sm" onPress={openMatrix}>调整音轨</Button>
           : <Button variant="tonal" size="sm" onPress={() => store.setIncludeAudio(false)}>关闭音轨</Button>}
@@ -274,7 +293,8 @@ function validationStatus(exportState: ExportState, revision: string): Readiness
 const LEVEL_TEXT: Record<ReadinessCheck['level'], string> = { ok: '通过', info: '提示', warning: '注意', block: '阻断' };
 const LEVEL_ICON: Record<ReadinessCheck['level'], IconName> = { ok: 'check_circle', info: 'info', warning: 'warning', block: 'error' };
 
-function Readiness({ checks, blockers, onFix, matrixAction, validationIssue }: {
+function Readiness({ checks, blockers, onFix, matrixAction, durationAction, validationIssue }: {
+  durationAction: ReactNode;
   matrixAction: ReactNode;
   validationIssue: boolean;
   checks: ReadinessCheck[];
@@ -295,7 +315,7 @@ function Readiness({ checks, blockers, onFix, matrixAction, validationIssue }: {
         <Icon name={LEVEL_ICON[status]} />
         {blockers.length ? `有 ${blockers.length} 项需要处理` : checking ? '正在检查…' : status === 'warning' ? '有注意事项，不影响提交' : '准备检查通过'}
       </div>
-      {blockers.length > 0 && <ReadinessList checks={blockers} onFix={onFix} matrixAction={matrixAction} />}
+      {blockers.length > 0 && <ReadinessList checks={blockers} onFix={onFix} matrixAction={matrixAction} durationAction={durationAction} />}
       {notes.length > 0 && <ReadinessList checks={notes} onFix={onFix} />}
       {passed.length > 0 && (
         <details className="export-passed">
@@ -308,7 +328,7 @@ function Readiness({ checks, blockers, onFix, matrixAction, validationIssue }: {
 }
 
 /** 一项一行：图标、名称、说明、去修复；注意项与阻断项带底色。 */
-function ReadinessList(props: { matrixAction?: ReactNode; checks: readonly ReadinessCheck[]; onFix: (fix: CheckFix) => void }) {
+function ReadinessList(props: { durationAction?: ReactNode; matrixAction?: ReactNode; checks: readonly ReadinessCheck[]; onFix: (fix: CheckFix) => void }) {
   return (
     <ul className="readiness-list">
       {props.checks.map((check) => (
@@ -317,9 +337,13 @@ function ReadinessList(props: { matrixAction?: ReactNode; checks: readonly Readi
           <span className="ck-title">{check.title}</span>
           <span className="ck-text">{check.text}</span>
           {check.fix && check.level !== 'ok' ? (
-            <Button variant={check.level === 'block' ? 'tonal' : 'text'} size="sm" aria-description={check.title} onPress={() => props.onFix(check.fix!)}>
-              {check.fix.kind === 'lyrics' ? '去修复歌词' : '去设置'}
-            </Button>
+            <div className="ck-actions">
+              {check.id === 'duration' && props.durationAction}
+              <Button variant={check.level === 'block' && !(check.id === 'duration' && props.durationAction) ? 'tonal' : 'text'}
+                size="sm" aria-description={check.title} onPress={() => props.onFix(check.fix!)}>
+                {check.fix.kind === 'lyrics' ? '去修复歌词' : '去设置'}
+              </Button>
+            </div>
           ) : check.id === 'matrix' ? props.matrixAction : null}
         </li>
       ))}

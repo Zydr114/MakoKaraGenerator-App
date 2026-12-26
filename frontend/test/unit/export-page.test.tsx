@@ -64,7 +64,11 @@ async function mount({ untimed = false, audio = true, lyrics = true, matrixAvail
         tokens: [{ id: 't1', text: '星', ...(untimed ? {} : { startUs: 0, endUs: 1000000 }) }] }],
     },
   } as unknown as EditorState);
+  const command = vi.fn();
   const session = {
+    command,
+    get latestRevision() { return state$.get().summary.projectRevision; },
+    supportsCommand: (type: string) => type === 'composition.useAudioDuration',
     projectSessionId: 'test',
     state$,
     get state() { return state$.get(); },
@@ -83,10 +87,36 @@ async function mount({ untimed = false, audio = true, lyrics = true, matrixAvail
   cleanups.push(() => { act(() => root.unmount()); container.remove(); store.dispose(); });
   await act(async () => { root.render(<ExportPage session={session} store={store} onFix={onFix} />); });
   const button = (name: string) => [...container.querySelectorAll('button')].find((el) => el.textContent === name);
-  return { container, store, start, button, onFix };
+  return { container, store, start, button, onFix, state$, command };
 }
 
 describe('导出页', () => {
+  it('已知音频时长可以直接确认，也能去设置自定义；修订或音频改变后旧按钮不能写入', async () => {
+    const { button, state$, command, start, onFix } = await mount();
+    const setDuration = (us: number, readOnly: boolean) => act(() => {
+      const { outputDurationUs, ...settings } = state$.get().settings!;
+      state$.update(s => ({ ...s, settings: { ...settings, audioDurationUs: micros(us) },
+        summary: { ...s.summary, isReadOnly: readOnly } }));
+    });
+    const use = '采用音频时长 0:16.000';
+    expect(button(use)).toBeUndefined();
+    setDuration(16_000_000, false);
+    await act(async () => { button(use)!.click(); });
+    expect(command).toHaveBeenCalledWith({ type: 'composition.useAudioDuration' }, { guard: expect.any(Function) });
+    const guard = command.mock.calls[0]![1].guard;
+    expect(guard('3')).toBe(true);
+    expect(guard('4')).toBe(false);
+    setDuration(0, false);
+    expect(guard('3')).toBe(false);
+    expect(button('采用音频时长 0:00.000')).toBeUndefined();
+    setDuration(16_000_000, true);
+    expect(button(use)).toBeUndefined();
+    setDuration(16_000_000, false);
+    act(() => button('去设置')!.click());
+    expect(onFix).toHaveBeenCalledWith({ kind: 'settings', group: 'duration' });
+    expect(command).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
+  });
   it('待机时优先展示用途、含音轨、保存方式和折叠的检查，用户明确提交后才导出', async () => {
     const { container, start, button } = await mount();
     expect(container.querySelector('.export-stage')).toBeNull();

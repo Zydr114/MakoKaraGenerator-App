@@ -313,6 +313,11 @@ try {
   await shell.goto(page, '导出视频');
   await page.waitFor(`${check$('duration')} === 'block' && ${check$('timing')} === 'ok'`, '导出页：输出时长未定是阻断项', 30_000);
   check(await ui.read(page, 'button', '开始导出', 'return __ui.disabled(el);', { scope: '.export-go' }), '准备检查有阻断项时“开始导出”停用');
+  await ui.click(page, 'button', '采用音频时长 0:04.000', { scope: '[data-check="duration"]' });
+  await page.waitFor(`${check$('duration')} === 'ok' && document.querySelector('.export-sum')?.textContent.includes('120 帧')`, '直接确认音频时长');
+  check(await page.eval(`!${settingsOpen} && !document.querySelector('.export-stage')`), '就地确认 4 秒音频时长，不打开设置、不自动导出');
+  await ui.click(page, 'button', '撤销', { scope: '.toast-region' });
+  await page.waitFor(`${check$('duration')} === 'block'`, '撤销确认时长');
   await ui.click(page, 'button', '去设置', { scope: '[data-check="duration"]' });
   await page.waitFor(settingsOpen, '修复入口打开工程设置');
   await ui.click(page, 'button', '按音频时长', { scope: '[data-group="duration"]' });

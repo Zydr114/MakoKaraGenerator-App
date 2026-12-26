@@ -9,7 +9,9 @@ public sealed partial class TextGeometryMapping
     // when measuring error. A .2 logical pixel miss can be several output pixels.
     internal TextGeometryProjectionMesh ProjectForDrawing(Rect2 rect, TextGeometryProjectionBudget budget,
         Affine2 canvas, CancellationToken token)
-        => Steps.Any(static step => step is Deformer)
+        => Plane is not null
+            ? ProjectMesh(Planar!.ProjectForDrawing(rect, budget, canvas, token), budget, canvas, token)
+            : Steps.Any(static step => step is Deformer)
             ? Adaptive(rect, budget, token, canvas) : ProjectRectangle(rect, budget, token);
 
     // One conforming source grid for the whole chain. An interval is split along

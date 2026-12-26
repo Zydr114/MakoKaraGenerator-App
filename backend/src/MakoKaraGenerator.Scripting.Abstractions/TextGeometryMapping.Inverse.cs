@@ -11,6 +11,7 @@ public sealed partial class TextGeometryMapping
         Point2 current = canvasPoint;
         try
         {
+            if (Plane is not null && !Plane.TryInverse(canvasPoint, out current)) return false;
             for (int i = Steps.Length - 1; i >= 0; i--)
             {
                 switch (Steps[i])

@@ -33,7 +33,7 @@ public sealed partial class TextGeometryMapping : IEquatable<TextGeometryMapping
     public static TextGeometryMapping Identity { get; } = new([]);
     /// <summary>按真实叶到父顺序保存的不可变步骤；不能从最终合成矩阵反推。</summary>
     public ImmutableArray<Step> Steps { get; }
-    /// <summary>是否含有 Grid 或 Deformer 步骤；为 false 时使用预组合 affine 路径。</summary>
+    /// <summary>是否含有 Grid、Deformer 或最终投影；为 false 时使用预组合 affine 路径。</summary>
     public bool HasWarp { get; }
     /// <summary>每一步在其合法域内均为恒等；不因此省略 Grid 的域检查。</summary>
     public bool IsIdentity { get; }
@@ -41,6 +41,7 @@ public sealed partial class TextGeometryMapping : IEquatable<TextGeometryMapping
     /// <summary>按顺序正向映射位置；每个 Grid 使用到达该步骤时的逻辑位置。</summary>
     public Point2 MapPoint(Point2 point)
     {
+        if (Plane is not null) return Plane.Project(Planar!.MapPoint(point)).Position;
         if (!HasWarp) return Apply(_affine, point);
         foreach (var step in Steps)
             point = step switch { Affine affine => Apply(affine.Matrix, point), Grid grid => grid.Warp.MapPoint(point),
@@ -52,6 +53,7 @@ public sealed partial class TextGeometryMapping : IEquatable<TextGeometryMapping
     /// <summary>以链式法则映射源点处的向量；每层 Jacobian 取该层实际输入点，平移不进入向量。</summary>
     public Vector2 MapVectorAt(Point2 point, Vector2 vector)
     {
+        if (Plane is not null) return Plane.Vector(Planar!.MapPoint(point), Planar.MapVectorAt(point, vector));
         if (!HasWarp) return ApplyVector(_affine, vector);
         foreach (var step in Steps)
         {
@@ -74,13 +76,13 @@ public sealed partial class TextGeometryMapping : IEquatable<TextGeometryMapping
 
     /// <summary>比较全部有序值步骤，不因终点相同而丢弃中间有界 Grid。</summary>
     public bool Equals(TextGeometryMapping? other) => ReferenceEquals(this, other) || other is not null
-        && Steps.AsSpan().SequenceEqual(other.Steps.AsSpan());
+        && Plane == other.Plane && Steps.AsSpan().SequenceEqual(other.Steps.AsSpan());
     /// <inheritdoc/>
     public override bool Equals(object? obj) => obj is TextGeometryMapping other && Equals(other);
     /// <inheritdoc/>
     public override int GetHashCode()
     {
-        HashCode hash = new(); foreach (var step in Steps) hash.Add(step); return hash.ToHashCode();
+        HashCode hash = new(); hash.Add(Plane); foreach (var step in Steps) hash.Add(step); return hash.ToHashCode();
     }
     /// <summary>比较两个可能为空的有序映射值。</summary>
     public static bool operator ==(TextGeometryMapping? left, TextGeometryMapping? right) => Equals(left, right);

@@ -23,6 +23,7 @@ public sealed partial class TextGeometryMapping
     public ImmutableArray<Point2> MapRectangle(Rect2 rectangle, TextGeometryProjectionBudget? budget = null)
     {
         budget ??= new();
+        if (Plane is not null) return ProjectedOutline(rectangle, budget);
         if (Steps.Any(static step => step is Deformer)) return Adaptive(rectangle, budget, default).DestinationVertices;
         List<ImmutableArray<Point2>> pieces = [Corners(rectangle)];
         budget.Reserve(4);

@@ -48,6 +48,7 @@ public sealed partial class TextGeometryMapping
     {
         cancellationToken.ThrowIfCancellationRequested();
         budget ??= new();
+        if (Plane is not null) return ProjectMesh(Planar!.ProjectRectangle(rectangle, budget, cancellationToken), budget, null, cancellationToken);
         if (Steps.Any(static step => step is Deformer)) return Adaptive(rectangle, budget, cancellationToken);
         var initial = Corners(rectangle)
             .Select(static point => new ProjectionPoint(point, point))

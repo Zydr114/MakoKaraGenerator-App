@@ -21,7 +21,7 @@ public sealed partial class WorkerProcessProxy
             WorkerProtocol.ComputeSha256(payload), payload, sessionId: id.ToString("N"), sourceSha256: hash, frameSequence: 0);
         await InvokeTimedMessageAsync(request, PackageRenderWorkerContract.SessionResultKind, timeout,
             ValidateEmptyPackageSessionResult, token, requirePackageRuntimeGuards: true).ConfigureAwait(false);
-        return new(id, hash);
+        return new(id, hash) { PreparedInput = previous.PreparedInput };
     }
 
     public Task<PackageRenderWorkerCapabilities> GetRuntimeInputCapabilitiesAsync(TimeSpan timeout,

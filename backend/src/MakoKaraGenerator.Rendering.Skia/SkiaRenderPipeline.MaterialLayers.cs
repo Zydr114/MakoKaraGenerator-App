@@ -75,7 +75,7 @@ public sealed partial class SkiaRenderPipeline
             if (binding is not null)
             {
                 result = state.Own(ExecuteObjectMaterial(request, binding with { CaptureTarget = capture }, program,
-                    step.Part, step.Sung, state, below, band, region));
+                    step.Part, step.Sung, state, below, band, layerCapture: region)!);
                 foreach (var diagnostic in result.Diagnostics)
                     run.MaterialWarnings.Add(new(layer.Owner, binding.Material.Handle, diagnostic.InputId, diagnostic.Reason));
                 if (IsReplacementResult(result))

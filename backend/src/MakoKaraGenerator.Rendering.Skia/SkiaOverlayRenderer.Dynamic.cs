@@ -94,7 +94,7 @@ internal sealed partial class SkiaOverlayRenderer
         {
             var image = MeshTexture(texture).ImageForDevice(device, out var raster);
             using (raster)
-            using (var shader = _spriteProgram!.CreateShader(image, new(0, 0, 1, 1), request.CancellationToken))
+            using (var shader = SceneSpriteProgram.CreateShader(image, new(0, 0, 1, 1), request.CancellationToken))
             {
                 paint.Shader = shader;
                 try { DrawInstances(); }

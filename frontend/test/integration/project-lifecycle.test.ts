@@ -402,12 +402,52 @@ describe('正式验证与导出', () => {
     const report = await client.jobs.exportResult(job.jobId);
     expect(isExportFailureReport(report)).toBe(false);
     if (isExportFailureReport(report)) return;
-    expect(report).toMatchObject({ format: 'opaqueMp4', audioIncluded: true, width: 320, height: 180, expectedFrames: 30, strictlyVerified: true });
+    expect(report).toMatchObject({
+      format: 'opaqueMp4',
+      audioIncluded: true,
+      width: 320,
+      height: 180,
+      expectedFrames: 30,
+      isVerified: true,
+      verificationMode: 'fast',
+      verifiedPackets: 30,
+      decodedFrames: null,
+      strictlyVerified: false,
+    });
     const content = await client.jobs.exportContent(job.jobId);
     const bytes = await content.blob!.arrayBuffer();
     expect(bytes.byteLength).toBe(artifact.sizeBytes);
     expect(sha(bytes)).toBe(artifact.sha256);
     expect(content.fileName ?? 'MakoKara-x.mp4').toMatch(/\.mp4$/);
+  });
+
+  it('MP4 显式完整逐帧解码校验：strictlyVerified 为 true 且记录 decodedFrames', async () => {
+    const job = await finish(
+      await client.projects.exportVideo(state.main, {
+        format: 'opaqueMp4',
+        quality: 'draft',
+        includeAudio: true,
+        verificationMode: 'fullDecode',
+      }),
+      180_000,
+    );
+    expect(job.state, job.error?.message ?? job.failureCode).toBe('succeeded');
+    expect(job.exportInput).toMatchObject({ format: 'opaqueMp4', includeAudio: true, quality: 'draft', verificationMode: 'fullDecode' });
+    const report = await client.jobs.exportResult(job.jobId);
+    expect(isExportFailureReport(report)).toBe(false);
+    if (isExportFailureReport(report)) return;
+    expect(report).toMatchObject({
+      format: 'opaqueMp4',
+      audioIncluded: true,
+      width: 320,
+      height: 180,
+      expectedFrames: 30,
+      isVerified: true,
+      verificationMode: 'fullDecode',
+      decodedFrames: 30,
+      strictlyVerified: true,
+    });
+    expect(report.verifiedPackets ?? null).toBeNull();
   });
 
   it('MOV 透明不含音轨', async () => {

@@ -21,7 +21,7 @@ internal sealed partial class FrameEffectHost
         try
         {
             var artifact = definition.Artifact ?? throw new EffectOutputException("PackageEntryInvalid", "纯文字入口缺少固定编译产物。");
-            module = new(artifact.PeImage.AsMemory(), artifact.PdbImage.AsMemory());
+            module = ScriptModule.AcquireShared(artifact.ArtifactHash, artifact.PeImage.AsMemory(), artifact.PdbImage.AsMemory());
             var instance = module.CreateInstance<IPureKaraokeEffect>(definition.EntryType!);
             var mediaProjection = _mediaBinding is null ? null : ProjectMediaFeatureProjection.ResolveInstance(_mediaBinding, definition, token);
             var timeline = _timeline ?? throw new EffectOutputException("PureSourceIndexRequired", "纯求值需要固定源索引。");

@@ -31,6 +31,18 @@ public interface IRenderPipeline
 }
 
 /// <summary>
+/// 声明渲染管线或渲染会话是否支持按 <see cref="RenderRequest.OutputFormat"/> 直接输出快速编码像素格式（NV12 / Straight Alpha BGRA）。
+/// </summary>
+public interface IFastPixelFormatSupport
+{
+    /// <summary>是否支持直接输出 <see cref="PixelFormat.Nv12"/>。</summary>
+    bool SupportsNv12Output => false;
+
+    /// <summary>是否支持在透明模式下直接输出 <see cref="PixelFormat.Bgra8888Straight"/>。</summary>
+    bool SupportsStraightBgraOutput => false;
+}
+
+/// <summary>
 /// 一次渲染请求的全部输入。
 /// </summary>
 /// <remarks>
@@ -85,6 +97,9 @@ public sealed record RenderRequest
 
     /// <summary>是否为本帧生成只读检查投影（调试叠加层与成本）；不改变像素，导出不设置此值。</summary>
     public bool Inspect { get; init; }
+
+    /// <summary>期望的输出像素格式；默认保持 BGRA8888 预乘，导出可请求 NV12 或 Straight Alpha BGRA。</summary>
+    public PixelFormat OutputFormat { get; init; } = PixelFormat.Bgra8888Premultiplied;
 
     /// <summary>取得本次渲染实际使用的目标尺寸。</summary>
     /// <returns>请求指定的目标，或按合成设置的整画布目标。</returns>

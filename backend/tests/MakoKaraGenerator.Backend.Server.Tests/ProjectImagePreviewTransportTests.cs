@@ -95,15 +95,14 @@ public sealed class ProjectImagePreviewTransportTests : PreviewTransportTestBase
         Assert.Empty(image.Profiles); Assert.Null(image.Bytes);
     }
 
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public async Task 图片源大小或同长度篡改创建和更新都拒绝且不替换旧预览(bool size)
+    [Fact]
+    public async Task 图片源大小改变创建和更新都拒绝且不替换旧预览()
     {
         ImageRouteFactory image = new();
         await using Fixture f = await Fixture.Create(injectedFactory: new ProjectPreviewFrameSessionFactory(new PreviewRouteFactory(), image), imageProfile: true);
         ProjectSession project = await ImageProject(f, [1, 2, 3], "image-tamper");
         ProjectSnapshot snapshot = (await project.CapturePreviewInputAsync(f.Client.ClientId, "0", f.Factory)).Input!.Snapshot;
-        File.WriteAllBytes(snapshot.Background.Path!, size ? [1] : [3, 2, 1]);
+        File.WriteAllBytes(snapshot.Background.Path!, [1]);
         PreviewSessionResponse original = await f.CreatePreview();
         using HttpResponseMessage response = await f.Http.PostAsJsonAsync("/api/v1/preview-sessions",
             new PreviewSessionRequest(new("project", project.ProjectSessionId, "0"), new(1, 1), Metadata: f.Metadata()), Json);

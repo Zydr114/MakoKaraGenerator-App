@@ -38,6 +38,15 @@ public sealed class PackageGraphImages : IDisposable
                 if (result._images.Count >= limits.MaximumSurfaces || bytes >= limits.MaximumBytes)
                     throw new EffectPackageException("PackageImageBudgetExceeded", file.Path, "完整包图片超过总表面／字节预算。");
                 var image = new PackageImageValidator(limits with { MaximumBytes = limits.MaximumBytes - bytes }).Decode(file, cancellationToken);
+                if (device is VulkanSkiaRenderDevice)
+                {
+                    var uploaded = device.CreateTextureImage(image, mipmapped: false);
+                    if (uploaded is not null && !ReferenceEquals(uploaded, image))
+                    {
+                        image.Dispose();
+                        image = uploaded;
+                    }
+                }
                 result._images.Add(file.Path, image); bytes = checked(bytes + (long)image.Width * image.Height * 4);
             }
             cancellationToken.ThrowIfCancellationRequested(); return result;

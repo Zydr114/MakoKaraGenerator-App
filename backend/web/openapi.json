@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.75.0",
-    "description": "冻结合同1.75.0；HTTP协议1，产品0.126.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.76.0",
+    "description": "冻结合同1.76.0；HTTP协议1，产品0.126.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -15300,6 +15300,13 @@
           },
           "audioMatrix": {
             "$ref": "#/components/schemas/AudioMatrixDto"
+          },
+          "verificationMode": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "fullDecode"
+            ]
           }
         },
         "required": [
@@ -15373,6 +15380,13 @@
           },
           "audioMatrix": {
             "$ref": "#/components/schemas/AudioMatrixDtoRaw"
+          },
+          "verificationMode": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "fullDecode"
+            ]
           }
         },
         "required": [
@@ -19138,6 +19152,20 @@
                 "type": "null"
               }
             ]
+          },
+          "verificationMode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "fast",
+                  "fullDecode"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -19187,10 +19215,18 @@
             "maximum": 2147483647
           },
           "decodedFrames": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": -2147483648,
-            "maximum": 2147483647
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32",
+                "minimum": -2147483648,
+                "maximum": 2147483647
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "实际逐帧解码计数（仅 verificationMode=fullDecode 时由 -count_frames 填写；fast 快速容器校验模式下为 null，绝不将 packet 数伪装为解码帧数）。"
           },
           "framesWritten": {
             "type": "integer",
@@ -19317,7 +19353,8 @@
             ]
           },
           "strictlyVerified": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "仅在完整逐帧解码校验（verificationMode=fullDecode）通过时为 true；快速容器校验通过时为 false。"
           },
           "requestedQuality": {
             "type": "string",
@@ -19363,6 +19400,20 @@
           },
           "audioMatrix": {
             "$ref": "#/components/schemas/AudioMatrixReportDtoRaw"
+          },
+          "verificationMode": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "fullDecode"
+            ]
+          },
+          "verifiedPackets": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": -2147483648,
+            "maximum": 2147483647,
+            "description": "快速容器校验模式下通过 -count_packets 核验的视频封包数。"
           },
           "fallbackDiagnostics": {
             "type": "array",

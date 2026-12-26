@@ -33,10 +33,10 @@ from performer_expression_schema import (configure as configure_performer_expres
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.75.0"
+CONTRACT = "1.76.0"
 BASELINE = "61c42f28688144137b659f12443825cfe4d2d707"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
-FREEZE_DATE = "2026-12-19"
+FREEZE_DATE = "2026-12-25"
 BEHAVIOR = "docs/architecture/backend-api.md"
 TOOL = Path(__file__).resolve().parent
 
@@ -1006,6 +1006,24 @@ def generate(metadata):
     schemas["ExportJobRequest"]["properties"]["videoEncoder"]["anyOf"][0]["enum"] = video_encoders
     for component in ("BackendExportInputDto", "BackendExportInputDtoRaw"):
         schemas[component]["properties"]["videoEncoder"]["enum"] = video_encoders
+
+    verification_modes = ["fast", "fullDecode"]
+    schemas["ExportJobRequest"]["properties"]["verificationMode"]["anyOf"][0]["enum"] = verification_modes
+    for component in ("BackendExportInputDto", "BackendExportInputDtoRaw", "ExportReportDtoRaw"):
+        prop = schemas[component]["properties"]["verificationMode"]
+        if "anyOf" in prop:
+            prop["anyOf"][0]["enum"] = verification_modes
+        else:
+            prop["enum"] = verification_modes
+    schemas["ExportReportDtoRaw"]["properties"]["decodedFrames"]["description"] = (
+        "实际逐帧解码计数（仅 verificationMode=fullDecode 时由 -count_frames 填写；fast 快速容器校验模式下为 null，绝不将 packet 数伪装为解码帧数）。"
+    )
+    schemas["ExportReportDtoRaw"]["properties"]["verifiedPackets"]["description"] = (
+        "快速容器校验模式下通过 -count_packets 核验的视频封包数。"
+    )
+    schemas["ExportReportDtoRaw"]["properties"]["strictlyVerified"]["description"] = (
+        "仅在完整逐帧解码校验（verificationMode=fullDecode）通过时为 true；快速容器校验通过时为 false。"
+    )
 
     quality_values = ["draft", "standard", "high"]
     for component, schema in list(schemas.items()):

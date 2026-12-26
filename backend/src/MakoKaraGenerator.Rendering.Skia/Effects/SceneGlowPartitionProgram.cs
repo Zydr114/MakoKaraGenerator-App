@@ -9,6 +9,36 @@ namespace MakoKaraGenerator.Rendering.Skia;
 internal sealed class SceneGlowPartitionProgram : IDisposable
 {
     private const int IndexRadix = 1024;
+    private static readonly Lazy<CompiledRuntimeShader> SharedSeed = new(
+        static () => CompiledRuntimeShader.Compile(new("host/glow-partition-seed.sksl",
+            "uniform shader member; uniform float low; uniform float high; "
+            + "half4 main(float2 p) { float a = max(0.0, float(member.eval(p).a)); return a > 0.0 ? half4(half(a), half(low), half(high), 1.0) : half4(0.0, 0.0, 0.0, 1.0); }",
+            ShaderProgramDefinition.RasterProfile,
+            [new("low", ShaderUniformKind.Float), new("high", ShaderUniformKind.Float)],
+            [new("member", ShaderSurfaceKind.Color)])),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static readonly Lazy<CompiledRuntimeShader> SharedChoose = new(
+        static () => CompiledRuntimeShader.Compile(new("host/glow-partition-choose.sksl",
+            "uniform shader best; uniform shader member; uniform float low; uniform float high; "
+            + "half4 main(float2 p) { half4 prev = best.eval(p); float cand = max(0.0, float(member.eval(p).a)); "
+            + "return cand > float(prev.r) ? half4(half(cand), half(low), half(high), 1.0) : prev; }",
+            ShaderProgramDefinition.RasterProfile,
+            [new("low", ShaderUniformKind.Float), new("high", ShaderUniformKind.Float)],
+            [new("best", ShaderSurfaceKind.Color), new("member", ShaderSurfaceKind.Color)])),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static readonly Lazy<CompiledRuntimeShader> SharedExtract = new(
+        static () => CompiledRuntimeShader.Compile(new("host/glow-partition-extract.sksl",
+            "uniform shader whole; uniform shader winner; uniform float low; uniform float high; uniform int isFallback; "
+            + "half4 main(float2 p) { half4 g = whole.eval(p); if (float(g.a) <= 0.0) return half4(0.0); "
+            + "half4 w = winner.eval(p); if (float(w.r) <= 0.0) return isFallback == 1 ? g : half4(0.0); "
+            + "return abs(float(w.g) - low) < 0.25 && abs(float(w.b) - high) < 0.25 ? g : half4(0.0); }",
+            ShaderProgramDefinition.RasterProfile,
+            [new("low", ShaderUniformKind.Float), new("high", ShaderUniformKind.Float), new("isFallback", ShaderUniformKind.Int)],
+            [new("whole", ShaderSurfaceKind.Color), new("winner", ShaderSurfaceKind.Color)])),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
     private readonly CompiledRuntimeShader _seed;
     private readonly CompiledRuntimeShader _choose;
     private readonly CompiledRuntimeShader _extract;
@@ -16,37 +46,9 @@ internal sealed class SceneGlowPartitionProgram : IDisposable
 
     internal SceneGlowPartitionProgram()
     {
-        CompiledRuntimeShader? seed = null, choose = null, extract = null;
-        try
-        {
-            seed = CompiledRuntimeShader.Compile(new("host/glow-partition-seed.sksl",
-                "uniform shader member; uniform float low; uniform float high; "
-                + "half4 main(float2 p) { float a = max(0.0, float(member.eval(p).a)); return a > 0.0 ? half4(half(a), half(low), half(high), 1.0) : half4(0.0, 0.0, 0.0, 1.0); }",
-                ShaderProgramDefinition.RasterProfile,
-                [new("low", ShaderUniformKind.Float), new("high", ShaderUniformKind.Float)],
-                [new("member", ShaderSurfaceKind.Color)]));
-            choose = CompiledRuntimeShader.Compile(new("host/glow-partition-choose.sksl",
-                "uniform shader best; uniform shader member; uniform float low; uniform float high; "
-                + "half4 main(float2 p) { half4 prev = best.eval(p); float cand = max(0.0, float(member.eval(p).a)); "
-                + "return cand > float(prev.r) ? half4(half(cand), half(low), half(high), 1.0) : prev; }",
-                ShaderProgramDefinition.RasterProfile,
-                [new("low", ShaderUniformKind.Float), new("high", ShaderUniformKind.Float)],
-                [new("best", ShaderSurfaceKind.Color), new("member", ShaderSurfaceKind.Color)]));
-            extract = CompiledRuntimeShader.Compile(new("host/glow-partition-extract.sksl",
-                "uniform shader whole; uniform shader winner; uniform float low; uniform float high; uniform int isFallback; "
-                + "half4 main(float2 p) { half4 g = whole.eval(p); if (float(g.a) <= 0.0) return half4(0.0); "
-                + "half4 w = winner.eval(p); if (float(w.r) <= 0.0) return isFallback == 1 ? g : half4(0.0); "
-                + "return abs(float(w.g) - low) < 0.25 && abs(float(w.b) - high) < 0.25 ? g : half4(0.0); }",
-                ShaderProgramDefinition.RasterProfile,
-                [new("low", ShaderUniformKind.Float), new("high", ShaderUniformKind.Float), new("isFallback", ShaderUniformKind.Int)],
-                [new("whole", ShaderSurfaceKind.Color), new("winner", ShaderSurfaceKind.Color)]));
-            _seed = seed; _choose = choose; _extract = extract;
-        }
-        catch
-        {
-            seed?.Dispose(); choose?.Dispose(); extract?.Dispose();
-            throw;
-        }
+        _seed = SharedSeed.Value;
+        _choose = SharedChoose.Value;
+        _extract = SharedExtract.Value;
     }
 
     internal SKShader CreateSeedShader(SkiaGraphSurface member, int index, ISkiaRenderDevice device, CancellationToken cancellationToken)
@@ -104,10 +106,5 @@ internal sealed class SceneGlowPartitionProgram : IDisposable
         finally { if (raster is not null && !ReferenceEquals(raster, surface.Image)) raster.Dispose(); }
     }
 
-    public void Dispose()
-    {
-        if (_disposed) return;
-        _disposed = true;
-        _seed.Dispose(); _choose.Dispose(); _extract.Dispose();
-    }
+    public void Dispose() { _disposed = true; }
 }

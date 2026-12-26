@@ -7,6 +7,18 @@ namespace MakoKaraGenerator.Scripting.Execution;
 
 internal sealed partial class FrameEffectHost
 {
+    private Dictionary<EffectInstanceId, int>? _definitionOrder;
+    private ImmutableArray<PreparedOverlayOwner> _preparedOverlayOwners;
+
+    private Dictionary<EffectInstanceId, int> DefinitionOrder
+        => _definitionOrder ??= _definitions.Select((definition, index) => (definition.Id, index))
+            .ToDictionary(static item => item.Id, static item => item.index);
+
+    private ImmutableArray<PreparedOverlayOwner> PreparedOverlayOwners
+        => _preparedOverlayOwners.IsDefault
+            ? _preparedOverlayOwners = [.. _definitions.Select(static definition => new PreparedOverlayOwner(definition.Id, definition.RuntimeHash, definition.PackageIdentity))]
+            : _preparedOverlayOwners;
+
     // Called once for the actual requested frame, never for legacy replay grids
     // or an anchor supplement. No particle result is filtered by current text visibility.
     private PreparedRenderFrame PreparePureVisualsCore(PreparedRenderFrame text, RuntimeDiagnosticBuffer diagnostics, CancellationToken token)
@@ -109,11 +121,11 @@ internal sealed partial class FrameEffectHost
         }
         token.ThrowIfCancellationRequested();
         Invoke(pureOwners[^1], "ResolveFinalAnchors", text.TimeUs, diagnostics, () => query.Budget.Check());
-        var order = _definitions.Select((definition, index) => (definition.Id, index)).ToDictionary(static item => item.Id, static item => item.index);
+        var order = DefinitionOrder;
         var result = text.WithV2ParticleSnapshots([.. snapshots], query.Budget.Statistics)
             .WithOverlaySnapshot([.. batches.OrderBy(batch => order[batch.InstanceId]).ThenBy(static batch => batch.Id.Value, StringComparer.Ordinal)],
                 diagnostics.Snapshot(), _visualBudget,
-                owners: [.. _definitions.Select(definition => new PreparedOverlayOwner(definition.Id, definition.RuntimeHash, definition.PackageIdentity))]);
+                owners: PreparedOverlayOwners);
         transaction.Commit(token); return result;
     }
 
@@ -137,6 +149,6 @@ internal sealed partial class FrameEffectHost
         token.ThrowIfCancellationRequested();
         return text.WithV2ParticleSnapshots(snapshots.MoveToImmutable(), new(0, 0, 0, 0, 0))
             .WithOverlaySnapshot([], diagnostics.Snapshot(), _visualBudget,
-                owners: [.. _definitions.Select(definition => new PreparedOverlayOwner(definition.Id, definition.RuntimeHash, definition.PackageIdentity))]);
+                owners: PreparedOverlayOwners);
     }
 }

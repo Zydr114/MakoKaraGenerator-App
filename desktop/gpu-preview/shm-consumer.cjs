@@ -16,6 +16,33 @@ const IDENTITY_KEYS = [
 const extractLease = (m) => Object.fromEntries(IDENTITY_KEYS.map((key) => [key, m[key]]));
 const makeLeaseKey = (m) => IDENTITY_KEYS.map((key) => String(m[key])).join('/');
 
+// 按 shmBridge 实例缓存运行时（Node / Electron V8 Sandbox）是否支持 external ArrayBuffer。
+const externalArrayBufferSupportCache = new WeakMap();
+
+function isExternalArrayBufferUnsupportedError(err) {
+  const msg = String(err?.message ?? err ?? '');
+  return /external\s+arraybuffer|external\s+buffer|arraybuffer.*not\s+supported/i.test(msg);
+}
+
+function probeExternalArrayBufferSupport(shmBridge) {
+  if (!shmBridge || typeof shmBridge !== 'object') return false;
+  if (externalArrayBufferSupportCache.has(shmBridge)) {
+    return externalArrayBufferSupportCache.get(shmBridge);
+  }
+  if (typeof shmBridge.supportsExternalArrayBuffer === 'function') {
+    let supported = false;
+    try {
+      supported = Boolean(shmBridge.supportsExternalArrayBuffer());
+    } catch {
+      supported = false;
+    }
+    externalArrayBufferSupportCache.set(shmBridge, supported);
+    return supported;
+  }
+  // 未暴露探测接口时暂返回 undefined，在首次 viewSlot 调用时根据成败缓存结论。
+  return undefined;
+}
+
 function allocateExactFrameBuffer(strideBytes, height) {
   if (!Number.isSafeInteger(strideBytes) || strideBytes <= 0 || strideBytes % 4 !== 0) {
     throw new Error(`Invalid strideBytes: ${strideBytes}`);
@@ -52,10 +79,12 @@ function validateShmFrameMetadata(metadata, state, hostConfig) {
     throw new Error('SHM frame stream identity mismatch');
   }
   if (hostConfig) {
+    const inputGenMatches = metadata.inputGeneration === hostConfig.inputGeneration
+      || (state.retiredInputGenerations?.has(metadata.inputGeneration) ?? false);
     if (
       metadata.hostInstanceId !== hostConfig.hostInstanceId ||
       metadata.producerEpoch !== hostConfig.producerEpoch ||
-      metadata.inputGeneration !== hostConfig.inputGeneration ||
+      !inputGenMatches ||
       metadata.poolGeneration !== hostConfig.poolGeneration
     ) {
       throw new Error('SHM frame generation or host identity mismatch');
@@ -177,17 +206,33 @@ function createShmStreamConsumer(options) {
   }
 
   const mapping = shmBridge.openReadOnly(shmName, allocationBytes);
-  let frameBuffer;
+  const probedExternalSupport = probeExternalArrayBufferSupport(shmBridge);
+  let useZeroCopyView = typeof mapping.viewSlot === 'function' && probedExternalSupport !== false;
+  let frameBuffer = null;
   let exactFrameBytes;
   try {
-    const allocated = allocateExactFrameBuffer(strideBytes, size.height);
-    frameBuffer = allocated.buffer;
-    exactFrameBytes = allocated.exactFrameBytes;
+    if (useZeroCopyView) {
+      if (!Number.isSafeInteger(strideBytes) || strideBytes <= 0 || strideBytes % 4 !== 0) {
+        throw new Error(`Invalid strideBytes: ${strideBytes}`);
+      }
+      if (!Number.isSafeInteger(size.height) || size.height <= 0) {
+        throw new Error(`Invalid height: ${size.height}`);
+      }
+      exactFrameBytes = strideBytes * size.height;
+      if (exactFrameBytes > 64 * 1024 * 1024) {
+        throw new Error(`Frame buffer size ${exactFrameBytes} exceeds 64MB limit`);
+      }
+    } else {
+      const allocated = allocateExactFrameBuffer(strideBytes, size.height);
+      frameBuffer = allocated.buffer;
+      exactFrameBytes = allocated.exactFrameBytes;
+    }
   } catch (err) {
     try { mapping.close(); } catch (_) {}
     throw err;
   }
 
+  const activeHostConfig = hostConfig ? { ...hostConfig } : null;
   const state = {
     streamId: streamIdentity?.streamId ?? 'default-stream',
     size,
@@ -196,6 +241,7 @@ function createShmStreamConsumer(options) {
     allocationBytes,
     slotEpochs: new Map(),
     outstanding: new Map(),
+    retiredInputGenerations: new Set(),
     peakOutstanding: 0,
     lastFrameSeq: 0,
   };
@@ -248,16 +294,42 @@ function createShmStreamConsumer(options) {
   }
   port.start?.();
 
+  function updateInputGeneration(nextInputGeneration) {
+    if (closed) return;
+    if (!isCanonicalPositiveDecimal(nextInputGeneration)) {
+      throw new Error(`Invalid next inputGeneration: ${nextInputGeneration}`);
+    }
+    if (activeHostConfig) {
+      if (activeHostConfig.inputGeneration && activeHostConfig.inputGeneration !== nextInputGeneration) {
+        state.retiredInputGenerations.add(activeHostConfig.inputGeneration);
+        if (state.retiredInputGenerations.size > 8) {
+          state.retiredInputGenerations.delete(state.retiredInputGenerations.values().next().value);
+        }
+      }
+      activeHostConfig.inputGeneration = nextInputGeneration;
+    }
+    // 经由同一条 MessagePort FIFO 通知渲染进程更新 attachment.inputGeneration，确保早于新代次首帧到达。
+    port.postMessage({
+      type: 'input-updated',
+      streamId: state.streamId,
+      hostInstanceId: activeHostConfig?.hostInstanceId,
+      producerEpoch: activeHostConfig?.producerEpoch,
+      poolGeneration: activeHostConfig?.poolGeneration,
+      inputGeneration: nextInputGeneration,
+    });
+  }
+
   function consumeFrame(metadata) {
     if (closed) {
       throw new Error('Consumer is closed');
     }
 
-    validateShmFrameMetadata(metadata, state, hostConfig);
+    validateShmFrameMetadata(metadata, state, activeHostConfig);
     state.slotEpochs.set(metadata.slotId, BigInt(metadata.slotEpoch));
     state.lastFrameSeq = metadata.frameSeq;
 
-    if (!shouldTransfer(metadata)) {
+    const isRetiredGeneration = activeHostConfig !== null && metadata.inputGeneration !== activeHostConfig.inputGeneration;
+    if (isRetiredGeneration || !shouldTransfer(metadata)) {
       if (typeof sendRelease === 'function') {
         sendRelease({
           type: 'release',
@@ -274,14 +346,37 @@ function createShmStreamConsumer(options) {
       state.peakOutstanding = state.outstanding.size;
     }
 
-    mapping.readSlot(metadata.slotOffsetBytes, exactFrameBytes, frameBuffer);
+    // 优先通过只读 external ArrayBuffer 视图直接交给 MessagePortMain.postMessage 同步序列化，
+    // 消除 Main 线程的第一次整帧 memcpy；Electron V8 Sandbox 等不支持 external ArrayBuffer 的环境
+    // 在探测或首次创建失败时自动回退到 readSlot 并缓存能力判断结果。
+    let payloadBuffer;
+    if (useZeroCopyView) {
+      try {
+        payloadBuffer = mapping.viewSlot(metadata.slotOffsetBytes, exactFrameBytes);
+        externalArrayBufferSupportCache.set(shmBridge, true);
+      } catch (err) {
+        if (isExternalArrayBufferUnsupportedError(err)) {
+          externalArrayBufferSupportCache.set(shmBridge, false);
+          useZeroCopyView = false;
+          frameBuffer ??= allocateExactFrameBuffer(strideBytes, size.height).buffer;
+          mapping.readSlot(metadata.slotOffsetBytes, exactFrameBytes, frameBuffer);
+          payloadBuffer = frameBuffer;
+        } else {
+          throw err;
+        }
+      }
+    } else {
+      frameBuffer ??= allocateExactFrameBuffer(strideBytes, size.height).buffer;
+      mapping.readSlot(metadata.slotOffsetBytes, exactFrameBytes, frameBuffer);
+      payloadBuffer = frameBuffer;
+    }
 
     // Electron MessagePortMain.postMessage does NOT support ArrayBuffer transfer lists:
     // pass strictly 1 argument so CloneableMessage / Mojo BigBuffer copies synchronously.
     port.postMessage({
       type: 'frame',
       metadata,
-      buffer: frameBuffer,
+      buffer: payloadBuffer,
     });
   }
 
@@ -301,10 +396,12 @@ function createShmStreamConsumer(options) {
 
   return {
     consumeFrame,
+    updateInputGeneration,
     close,
     getOutstandingCount: () => state.outstanding.size,
     getPeakOutstanding: () => state.peakOutstanding,
     getFrameBufferByteLength: () => exactFrameBytes,
+    isUsingZeroCopyView: () => useZeroCopyView,
   };
 }
 
@@ -315,4 +412,5 @@ module.exports = {
   allocateExactFrameBuffer,
   validateShmFrameMetadata,
   createShmStreamConsumer,
+  probeExternalArrayBufferSupport,
 };

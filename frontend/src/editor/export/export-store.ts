@@ -68,6 +68,8 @@ export interface ExportState {
   quality?: ExportQuality;
   videoEncoder?: ExportVideoEncoder;
   includeAudio: boolean;
+  /** 可选高级验证：启用后执行完整逐帧解码验证（ffprobe -count_frames），较慢。 */
+  fullDecodeVerification?: boolean;
   audioMatrix?: AudioMatrix | undefined;
   audioModels?: AudioModelsResponse;
   audioModelsError?: string | undefined;
@@ -152,6 +154,10 @@ export class ExportStore {
 
   setIncludeAudio(includeAudio: boolean): void {
     this.patch({ includeAudio });
+  }
+
+  setFullDecodeVerification(fullDecodeVerification: boolean): void {
+    this.patch({ fullDecodeVerification });
   }
 
   planAudioMatrix(matrix: AudioMatrix, signal: AbortSignal): Promise<AudioExportPlan> {
@@ -278,7 +284,7 @@ export class ExportStore {
   }
 
   async startExport(includeAudio: boolean): Promise<void> {
-    const { format, quality, videoEncoder, audioMatrix } = this.state;
+    const { format, quality, videoEncoder, audioMatrix, fullDecodeVerification } = this.state;
     await this.start('export', () =>
       this.client.projects.exportVideo(this.session.projectSessionId, {
         format,
@@ -286,6 +292,7 @@ export class ExportStore {
         ...(includeAudio && audioMatrix ? { audioMatrix } : {}),
         ...(quality ? { quality } : {}),
         ...(format === 'opaqueMp4' && videoEncoder ? { videoEncoder } : {}),
+        ...(fullDecodeVerification ? { verificationMode: 'fullDecode' as const } : {}),
         ...renderBackendField(this.device),
       }),
     );

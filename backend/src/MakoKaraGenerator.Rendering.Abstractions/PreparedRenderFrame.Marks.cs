@@ -11,6 +11,12 @@ public sealed partial class PreparedRenderFrame
         ProjectSnapshot snapshot, SceneFrame scene, ImmutableArray<TextMarkTransform> markTransforms,
         ImmutableArray<TextMarkStyle> markStyles, PreparedSourceMaterials? sourceMaterials)
     {
+        if (scene.TextMarks.IsEmpty && scene.MarkGeometries.IsEmpty
+            && (markTransforms.IsDefault || markTransforms.IsEmpty)
+            && (markStyles.IsDefault || markStyles.IsEmpty))
+        {
+            return ([], [], [], ImmutableDictionary<TextMarkTarget, LyricStyle>.Empty, ImmutableDictionary<TextMarkTarget, StyleView>.Empty);
+        }
         var markTargets = scene.TextMarks.Select(static mark => new TextMarkTarget(new(mark.NodeId), new(mark.CueId), new(mark.Geometry.BindingId!))).ToHashSet();
         var markGeometry = new Dictionary<TextMarkTarget, TextMarkGeometrySample>();
         foreach (var geometry in scene.MarkGeometries)

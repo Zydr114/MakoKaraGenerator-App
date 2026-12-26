@@ -196,6 +196,7 @@ public sealed class ResourceStore
                 {
                     File.Move(_temporaryPath, _finalPath);
                     moved = true;
+                    MediaIdentityVerificationCache.RecordVerified(_finalPath, Sha256, Size);
                     owner._assets.Add(_assetId, asset);
                 }
                 catch
@@ -317,6 +318,7 @@ public sealed class ResourceStore
             try { File.Delete(asset.StoragePath); }
             catch (IOException) { continue; }
             catch (UnauthorizedAccessException) { continue; }
+            MediaIdentityVerificationCache.InvalidatePath(asset.StoragePath);
             _assets.Remove(asset.AssetId);
             _references.Remove(asset.AssetId);
             _totalBytes -= asset.Size;

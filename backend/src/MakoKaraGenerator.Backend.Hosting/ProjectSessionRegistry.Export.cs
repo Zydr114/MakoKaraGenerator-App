@@ -99,6 +99,8 @@ public sealed partial class ProjectSessionRegistry
             return BackendOperationResult<JobResponse>.Rejected(InvalidRenderBackend());
         if (!WorkerExportContract.IsValidVideoEncoder(request.VideoEncoder))
             return Reject<JobResponse>(BackendErrorCode.ExportInputRejected, "视频编码器必须为 auto、software、nvenc、vaapi、qsv 或 amf。");
+        if (!WorkerExportContract.IsValidVerificationMode(request.VerificationMode))
+            return Reject<JobResponse>(BackendErrorCode.ExportInputRejected, "导出验证模式必须为 fast 或 fullDecode。");
         if (!ExportCapabilities.Enabled) return BackendOperationResult<JobResponse>.Rejected(ExportCapabilities.DisabledReason!);
         if (request.AudioMatrix is { } matrix)
         {
@@ -179,18 +181,19 @@ public sealed partial class ProjectSessionRegistry
                 WorkerProtocol.ComputeSha256(encoded), plan.TotalFrames, snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight,
                 snapshot.Composition.FrameRate.Numerator, snapshot.Composition.FrameRate.Denominator,
                 snapshot.Composition.OutputDurationUs!.Value.ToString(CultureInfo.InvariantCulture), RenderBackend: request.RenderBackend);
-            ExportWork work = new(snapshot, request.Format, request.IncludeAudio, clientId, capturedAudio, audioPin, slot, disk, executor);
+            ExportWork work = new(snapshot, request.Format, request.IncludeAudio, clientId, capturedAudio, audioPin, slot, disk, executor,
+                verificationMode: request.VerificationMode);
             BackendOperationResult<JobResponse> accepted = StartJob(clientId, "export", sessionId, job => RunExportAsync(work, job),
                 input: input, failureMapper: ExportFailure, cancelOnShutdown: true, deferRunning: true,
                 exportInput: new(request.Format, request.IncludeAudio, audioReference,
                     grant is { } audioGrant && WorkerExportContract.GetExecutionProfile(audioGrant.AudioProfile) == WorkerExportContract.CompressedExecutionProfile
                         ? WorkerExportContract.CompressedExecutionProfile : null, Quality: request.Quality, RenderBackend: request.RenderBackend,
-                    VideoEncoder: request.VideoEncoder, AudioMatrix: request.AudioMatrix), beforeRegistration: job =>
+                    VideoEncoder: request.VideoEncoder, AudioMatrix: request.AudioMatrix, VerificationMode: request.VerificationMode), beforeRegistration: job =>
                 {
                     string candidate = _exportArtifacts.CreateCandidate(work.Disk!, job.Id, request.Format);
                     work.Execution = new(request.Format, request.IncludeAudio, candidate, grant, request.Quality,
                         _exportOptions!.ResourcePolicy(work.Disk!.MaximumMediaBytes, _exportTimeoutSeconds), VideoEncoder: request.VideoEncoder,
-                        AudioMatrix: request.AudioMatrix);
+                        AudioMatrix: request.AudioMatrix, VerificationMode: request.VerificationMode);
                     try { work.Executor.ValidateInput(snapshot, work.Execution); return null; }
                     catch (Exception error) when (error is WorkerProtocolException or SnapshotContractException or RenderSessionFailureException or ArgumentException)
                     { return new(error is WorkerProtocolException { Code: "WorkerSnapshotBudgetExceeded" }
@@ -281,13 +284,13 @@ public sealed partial class ProjectSessionRegistry
                 snapshot.Composition.OutputDurationUs!.Value.ToString(CultureInfo.InvariantCulture), RenderBackend: request.RenderBackend);
             ExportWork work = new(snapshot, request.Format, request.IncludeAudio, clientId, capturedAudio,
                 audioPin, slot, disk, executor, runtimeInputLease: inputLease, audioGrant: grant, quality: request.Quality,
-                videoEncoder: request.VideoEncoder, audioMatrix: request.AudioMatrix);
+                videoEncoder: request.VideoEncoder, audioMatrix: request.AudioMatrix, verificationMode: request.VerificationMode);
             BackendOperationResult<JobResponse> accepted = StartJob(clientId, "export", session.ProjectSessionId,
                 job => RunExportAsync(work, job), input: input, failureMapper: ExportFailure, cancelOnShutdown: true, deferRunning: true,
                 exportInput: new(request.Format, request.IncludeAudio, audioReference,
                     grant is { } audioGrant && WorkerExportContract.GetExecutionProfile(audioGrant.AudioProfile) == WorkerExportContract.CompressedExecutionProfile
                         ? WorkerExportContract.CompressedExecutionProfile : null, Quality: request.Quality, RenderBackend: request.RenderBackend,
-                    VideoEncoder: request.VideoEncoder, AudioMatrix: request.AudioMatrix),
+                    VideoEncoder: request.VideoEncoder, AudioMatrix: request.AudioMatrix, VerificationMode: request.VerificationMode),
                 beforeRegistration: job =>
                 {
                     work.CandidatePath = _exportArtifacts.CreateCandidate(work.Disk!, job.Id, request.Format);
@@ -383,7 +386,7 @@ public sealed partial class ProjectSessionRegistry
                 if (work.AudioAsset is { } audio) VerifyFixedAudioSource(work.ClientId, audio, job.Cancellation);
                 work.Execution = new(work.Format, work.IncludeAudio, work.CandidatePath!, work.AudioGrant, work.Quality,
                     _exportOptions!.ResourcePolicy(work.Disk!.MaximumMediaBytes, _exportTimeoutSeconds), prepared.SourceBytes, work.VideoEncoder,
-                    work.AudioMatrix);
+                    work.AudioMatrix, work.VerificationMode);
                 try { work.Executor.ValidateInput(work.Snapshot!, work.Execution); }
                 catch (Exception error) when (error is WorkerProtocolException or SnapshotContractException or RenderSessionFailureException or ArgumentException)
                 {
@@ -406,12 +409,11 @@ public sealed partial class ProjectSessionRegistry
             if (report.RenderBackend is not null && report.RenderBackend != backend)
                 throw new ExportTaskException("ExportReportInvalid", "导出报告渲染后端与固定任务不一致。");
             report = report with { RenderBackend = backend };
-            if (work.AudioAsset is { } capturedAudio) VerifyFixedAudioSource(work.ClientId, capturedAudio, job.Cancellation);
             work.ReleaseAudio();
             var composition = work.Snapshot!.Composition;
             WorkerExportReportExpectation expected = new(work.Format, work.IncludeAudio, composition.CanvasWidth, composition.CanvasHeight,
                 composition.FrameRate.Numerator, composition.FrameRate.Denominator, plan.TotalFrames, plan.VideoDurationUs, work.Execution!.Audio?.AudioProfile,
-                work.Execution.Quality, work.Execution.ResourcePolicy, work.Execution.AudioMatrix);
+                work.Execution.Quality, work.Execution.ResourcePolicy, work.Execution.AudioMatrix, work.Execution.VerificationMode);
             byte[] bytes = WorkerExportContract.EncodeReport(report, expected);
             if (bytes.Length > _exportOptions!.MaxReportBytes || report.Diagnostics.Length > _exportOptions.MaxOccurrences)
                 throw new ExportTaskException("ExportReportBudgetExceeded", "完整导出报告超过公布预算。");
@@ -431,7 +433,6 @@ public sealed partial class ProjectSessionRegistry
             {
                 try
                 {
-                    if (work.AudioAsset is { } capturedAudio) VerifyFixedAudioSource(work.ClientId, capturedAudio, job.Cancellation);
                     work.ReleaseAudio();
                     ExportFailureReportDto report = BackendExportFailureReportCodec.Project(actual, job.Read(), _exportOptions!.MaxOccurrences);
                     byte[] bytes = BackendExportFailureReportCodec.Encode(report, _exportOptions.MaxReportBytes, _exportOptions.MaxOccurrences);
@@ -517,7 +518,8 @@ public sealed partial class ProjectSessionRegistry
         if (plan.TotalFrames != source.FramesPerOutput) throw new IOException("登记帧计划不一致。");
         return new(job.ExportInput.Format, job.ExportInput.IncludeAudio, source.CanvasWidth, source.CanvasHeight,
             source.FrameRateNumerator, source.FrameRateDenominator, plan.TotalFrames, plan.VideoDurationUs, job.ExportInput.Audio?.AudioProfile,
-            job.ExportInput.Quality, _exportOptions!.ResourcePolicy(operationTimeoutSeconds: _exportTimeoutSeconds), job.ExportInput.AudioMatrix);
+            job.ExportInput.Quality, _exportOptions!.ResourcePolicy(operationTimeoutSeconds: _exportTimeoutSeconds), job.ExportInput.AudioMatrix,
+            job.ExportInput.VerificationMode);
     }
 
     internal static bool ValidExportSourceProfile(string sourceProfile, BackendExportInputDto input) =>
@@ -593,7 +595,7 @@ public sealed partial class ProjectSessionRegistry
         IDisposable? audio, BackendTaskScheduler.Reservation slot, BackendJobArtifactStore.Reservation disk, IBackendExportExecutor executor,
         BackendPreparedProjectRuntimeInput? runtimeInput = null, BackendProjectRuntimeInputLease? runtimeInputLease = null,
         BackendExportAudioGrant? audioGrant = null, string quality = "standard", string? videoEncoder = null,
-        AudioMatrixDto? audioMatrix = null) : IDisposable
+        AudioMatrixDto? audioMatrix = null, string? verificationMode = null) : IDisposable
     {
         internal ProjectSnapshot? Snapshot = snapshot;
         internal BackendPreparedProjectRuntimeInput? RuntimeInput = runtimeInput;
@@ -606,6 +608,7 @@ public sealed partial class ProjectSessionRegistry
         internal string Quality { get; } = quality;
         internal string? VideoEncoder { get; } = videoEncoder;
         internal AudioMatrixDto? AudioMatrix { get; } = audioMatrix;
+        internal string? VerificationMode { get; } = verificationMode;
         internal string? CandidatePath;
         internal BackendExportExecutionInput? Execution;
         internal BackendTaskScheduler.Reservation? Slot = slot;

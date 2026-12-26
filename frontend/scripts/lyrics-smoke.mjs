@@ -1,15 +1,16 @@
-// 歌词页全链路浏览器冒烟（Phase 0–4 重构版）：用真实 Chrome 验证新动态滚动打轴画布、注音、词典与时间轴。
+// 歌词页全链路桌面冒烟（Phase 0–4 重构版）：用隔离的 Electron 验证新动态滚动打轴画布、注音、词典与时间轴。
 // 覆盖链路：
 // 1. 多来源工程 TTML 新建：恢复主歌词（含「朝」两段注音 あ/さ）、中文翻译（跟随）、英文翻译（独立）
 // 2. 动态滚动画布结构：左栏 LinePane + 全宽 LyricsStageCanvas（无旧 WordPreview 栏）、Ghost 伴随层
-// 3. F2 原地注音浮窗：罗马音实时预览（asa -> あ・さ）、Enter 非破坏提交、Shift+Enter 保留拉丁/拼音、Tab 连续跳字、撤销重做
+// 3. F2 原地注音浮窗：罗马音实时预览（hikari -> ひ・か・り）、Enter 非破坏提交、Shift+Enter 保留拉丁/拼音、撤销
 // 4. 按需词典管理弹窗：点击日语自动注音弹出 NAIST-jdic 0.6.3b / BSD-3-Clause / ~14~16 MB 确认提示并支持取消
 // 5. 全文快编（LCS Diff）：修改一行并应用，保留其他行时间戳与注音，一次撤销还原
 // 6. 模式 M1 连打闭环：在未打轴新行上按 J / K / L 直接打轴不报 422、BackSpace 回退撤销
-// 7. 底部时间轴：0.25x~2.0x 保调变速、注音轨/元素轨边界拖动、翻译行轨拖动与双击切换来源
+// 7. 底部时间轴：Q/W 保调变速与双击翻译行轨切换来源
 //
-// 前提：pnpm dev:backend 与 pnpm dev 都在运行。
-// 用法：node scripts/lyrics-smoke.mjs [--url http://localhost:5173] [--screenshot out.png] [--headed]
+// 前提：启动独立 Electron 测试实例，启用本机 CDP，使用隔离的工程目录并停在首页。
+// 用法：node scripts/lyrics-smoke.mjs --desktop-port 9385 [--screenshot out.png]
+// 不传 --desktop-port 时仅检查 Web 本地文件能力边界，无法完成工程冒烟。
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
@@ -17,11 +18,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { resolveBackendRepo } from './backend-launcher.mjs';
-import { launchChrome } from './cdp.mjs';
+import { connectDesktop, launchChrome } from './cdp.mjs';
 import { shell, ui, uiJs } from './ui-query.mjs';
 
 const { values } = parseArgs({
   options: {
+    'desktop-port': { type: 'string' },
     url: { type: 'string', default: 'http://localhost:5173' },
     headed: { type: 'boolean' },
     screenshot: { type: 'string' },
@@ -132,7 +134,9 @@ async function snapshot(page, suffix) {
   await writeFile(values.screenshot.replace(/\.png$/, `-${suffix}.png`), await page.screenshot());
 }
 
-const browser = await launchChrome({ headed: values.headed });
+const browser = values['desktop-port']
+  ? await connectDesktop({ port: values['desktop-port'] })
+  : await launchChrome({ headed: values.headed });
 let page;
 const errors = [];
 try {
@@ -143,7 +147,7 @@ try {
 
   page = await browser.openPage(`${ORIGIN}/`, { width: 1440, height: 900 });
   await page.send('DOM.enable');
-  await page.waitFor(`document.readyState === 'complete' && ${shell.connected}`, '连接 Server');
+  await shell.requireProjectHome(page);
   const rev = async () => page.eval(REVISION);
 
   // 1. 用工程 TTML 新建：恢复三个来源与注音片段
@@ -165,7 +169,7 @@ try {
   await snapshot(page, 'stage');
 
   // 3. F2 原地悬浮注音框：罗马音实时预览 + Enter 采纳 + Shift+Enter 保留拉丁/拼音
-  await page.eval(`[...document.querySelectorAll('.stage-tok.kind-content')].find((el) => el.querySelector('.st-base')?.textContent === '光')?.click()`);
+  await ui.click(page, '.stage-tok.kind-content .st-base', '光');
   await page.waitFor(`document.querySelector('.stage-tok.is-sel .st-base')?.textContent === '光'`, '选中词元「光」');
   await dispatchKey(page, 'F2', { code: 'F2' });
   await page.waitFor(`!!document.querySelector('.ruby-inline-popover')`, '按 F2 弹出原地注音浮窗', 10_000);
@@ -197,9 +201,13 @@ try {
   await page.waitFor(atRevision(before + 2), '撤销原样提交', 10_000);
 
   // 4. 首次点击日语自动注音 -> 弹出 NAIST-jdic 按需下载确认弹窗
-  await ui.click(page, 'button', '日语自动注音', { partial: true });
-  await ui.click(page, 'menuitem', '为当前行生成日语注音', { scope: '@menu' });
-  await ui.waitDialog(page, '日语注音词典管理');
+  before = await rev();
+  await ui.click(page, 'button', '切分与注音', { scope: '.lyrics-toolbar' });
+  await ui.click(page, 'button', '第 1 句', { scope: '.pp-dialog' });
+  await ui.click(page, 'button', '仅注音', { scope: '.pp-dialog' });
+  await page.waitFor(`document.querySelector('.pp-dialog')?.textContent.includes('缺少日语词典 NAIST-jdic')`, '只预览当前句且缺少日语词典');
+  await ui.click(page, 'button', '准备词典…', { scope: '.pp-dialog' });
+  await ui.waitDialog(page, '发音词典管理');
   const dictText = await page.eval(`document.querySelector('[role=dialog]')?.textContent ?? ''`);
   check(
     dictText.includes('NAIST-jdic 0.6.3b') && dictText.includes('BSD-3-Clause') && dictText.includes('14~16 MB'),
@@ -207,7 +215,8 @@ try {
   );
   await snapshot(page, 'dict-dialog');
   await ui.clickInDialog(page, '暂不下载');
-  await ui.waitDialogClosed(page, '日语注音词典管理');
+  await ui.waitDialogClosed(page, '发音词典管理');
+  check((await rev()) === before, '暂不下载词典时歌词与修订保持不变');
 
   // 5. 全文快编（LCS Diff）：修改第 2 行正文并应用，保留第 1 行时间戳与注音
   await ui.click(page, 'button', '全文快编', { scope: '.lyrics-toolbar' });
@@ -218,7 +227,8 @@ try {
   await ui.click(page, 'button', '应用并返回打轴', { scope: '.quick-edit' });
   await page.waitFor(`${atRevision(before + 1)} && !!document.querySelector('.lyrics-stage-shell')`, '全文快编提交并返回画布', 10_000);
   check(
-    await page.eval(`${lineTexts}[1] === '風声と空' && [...document.querySelectorAll('.stage-line')[0].querySelectorAll('.st-rseg')].length >= 2`),
+    await page.eval(`${lineTexts}[1] === '風声と空' && document.querySelector('.line-list .ll-time')?.textContent === '0:00.200'
+      && [...document.querySelectorAll('.stage-line')[0].querySelectorAll('.st-rseg')].map(el => el.textContent).join('') === 'あさひかり'`),
     '全文快编：第 2 行正文已更新，第 1 行注音与时间戳无损保留',
   );
   await undo(page);
@@ -229,41 +239,74 @@ try {
   await page.waitFor(`document.querySelector('.stage-line.is-selected .slg-num')?.textContent === '03'`, '选中第 3 行（未打轴）');
   // 点时间轴标尺将播放头移至 4.0s
   await ui.click(page, 'button', '全曲');
-  const geometry = await page.eval(`(() => { const r = document.querySelector('.timeline-canvas canvas').getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`);
+  // 时间轴第一块画布是概览图。点击主画布的标尺，并核对播放头确实到了目标时间。
+  const geometry = await page.eval(`document.querySelector('.timeline-stage-base').getBoundingClientRect().toJSON()`);
   const xAt = (us) => geometry.left + (us * geometry.width) / 8_000_000;
   const clickAt = async (x, y) => {
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
     await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
   };
-  await clickAt(xAt(4_000_000), geometry.top + 11);
-  // 点击第 3 行首字「未」以确保焦点回到画布
-  await page.eval(`[...document.querySelectorAll('.stage-line')[2].querySelectorAll('.stage-tok.kind-content')][0]?.click()`);
+  const seek = async (us) => {
+    await clickAt(xAt(us), geometry.top + 11);
+    const tolerance = Math.ceil(8_000_000 / geometry.width) + 1000;
+    await page.waitFor(
+      `Math.abs(Number(document.querySelector('.transport-time-cur').textContent.split(':').at(-1)) * 1000000 - ${us}) <= ${tolerance}`,
+      `时间轴定位到 ${us / 1_000_000} 秒`, 5_000,
+    );
+  };
+  await ui.click(page, '.stage-tok.kind-content .st-base', '未');
+  await seek(4_000_000);
 
   before = await rev();
   await dispatchKey(page, 'j', { code: 'KeyJ' });
   await page.waitFor(atRevision(before + 1), 'J 连打第 1 拍（自动初始化行时间不报 422）', 10_000);
-  await clickAt(xAt(4_400_000), geometry.top + 11);
+  await seek(4_400_000);
   await dispatchKey(page, 'k', { code: 'KeyK' });
   await page.waitFor(atRevision(before + 2), 'K 交替连打第 2 拍', 10_000);
-  await clickAt(xAt(4_800_000), geometry.top + 11);
+  await seek(4_800_000);
   await dispatchKey(page, 'l', { code: 'KeyL' });
   await page.waitFor(atRevision(before + 3), 'L 显式收尾第 2 拍', 10_000);
   check(
-    await page.eval(`!document.querySelectorAll('.stage-line')[2].classList.contains('is-untimed')`),
-    '模式 M1 盲打：未打轴行直接 J/K/L 连续打轴成功，自动初始化并外扩行时间',
+    await page.eval(`!document.querySelectorAll('.stage-line')[2].classList.contains('is-untimed')
+      && document.querySelectorAll('.line-list .ll-time')[2].textContent === '0:04.000'
+      && [...document.querySelectorAll('.stage-line')[2].querySelectorAll('.stage-tok.kind-content')]
+        .map((token) => token.classList.contains('is-untimed') ? '缺' : '有').join('') === '有有缺缺'`),
+    '未打轴行从 4 秒开始，J/K/L 连打只写入前两拍',
   );
+
+  await snapshot(page, 'two-beats');
+
+  // 收尾后撤回整拍，收尾与开拍各撤销一个命令，回听点在上一拍之前。
+  await dispatchKey(page, 'Backspace', { code: 'Backspace' });
+  await page.waitFor(`${atRevision(before + 5)}
+    && document.querySelector('.stage-line .is-open-beat .st-base')?.textContent === '未'
+    && Number(document.querySelector('.transport-time-cur').textContent.split(':').at(-1)) < 4`, '撤回整拍并回到回听点', 5_000);
+  await snapshot(page, 'undo-beat');
+  await seek(4_400_000);
+  await dispatchKey(page, 'k', { code: 'KeyK' });
+  await page.waitFor(atRevision(before + 6), '重新录入第二拍', 5_000);
+  await seek(4_800_000);
+  await dispatchKey(page, 'l', { code: 'KeyL' });
+  await page.waitFor(atRevision(before + 7), '补打后重新收尾', 5_000);
+  check(await page.eval(`document.querySelectorAll('.stage-line')[2].querySelectorAll('.stage-tok.kind-content:not(.is-untimed)').length === 2`),
+    '收尾后 Backspace 撤回整拍并定位回听，补打后仍只有两拍');
 
   // 7. 保调变速（Q/W）与时间轴分支切换
   await dispatchKey(page, 'q', { code: 'KeyQ' });
-  await sleep(150);
+  const rate = `document.querySelector('.transport-rate .select-value')?.textContent`;
+  await page.waitFor(`${rate} === '0.9×'`, '减速到 0.9×', 5_000);
   check(
-    await page.eval(`document.querySelector('.transport-rate')?.textContent?.includes('0.9')`),
+    await page.eval(`document.querySelector('.transport-pitch-button')?.getAttribute('aria-pressed') === 'true'`),
     '保调变速：按 Q 从 1.0× 步进减速至 0.9×',
   );
   await dispatchKey(page, 'w', { code: 'KeyW' });
 
-  const CHINESE_Y = geometry.top + 183;
+  await page.waitFor(`${rate} === '1.0×'`, '恢复原速', 5_000);
+  const chinese = await page.eval(`[...document.querySelectorAll('.timeline-branch-row')]
+    .find((row) => row.querySelector('.timeline-branch-name')?.textContent === '中文')
+    ?.querySelector('.timeline-branch-canvas')?.getBoundingClientRect().toJSON()`);
+  if (!chinese) throw new Error('找不到中文翻译参考轨。');
   const doubleClickAt = async (x, y) => {
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     for (const clickCount of [1, 2]) {
@@ -271,21 +314,22 @@ try {
       await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount });
     }
   };
-  await doubleClickAt(xAt(2_400_000), CHINESE_Y);
+  await doubleClickAt(chinese.left + chinese.width * 2.4 / 8, chinese.top + chinese.height / 2);
   await page.waitFor(`${branchName} === '中文'`, '双击翻译行轨切换到中文来源', 10_000);
-  check(true, '底部时间轴：双击翻译行轨无损切换至「中文」来源');
+  check(await page.eval(`${lineTexts}.join('|') === '晨光|风声' && ${atRevision(before + 7)}`), '底部时间轴双击中文参考轨后显示对应翻译，工程修订不变');
 
   if (values.screenshot) {
     await writeFile(values.screenshot, await page.screenshot());
     console.log(`  截图已保存：${values.screenshot}`);
   }
+  await shell.closeProject(page);
   check(errors.length === 0, `页面没有未处理异常${errors.length ? `：${errors.join(' | ')}` : ''}`);
   console.log(`\n${checks.filter((c) => c.ok).length}/${checks.length} 项通过`);
 } catch (error) {
   console.error(`✗ ${error instanceof Error ? error.message : error}`);
   process.exitCode = 1;
   if (page) {
-    const failure = join(tmpdir(), 'mako-lyrics-smoke-failure.png');
+    const failure = values.screenshot?.replace(/\.png$/, '-failure.png') ?? join(tmpdir(), 'mako-lyrics-smoke-failure.png');
     await writeFile(failure, await page.screenshot()).catch(() => undefined);
     console.error(`  失败时的页面：${failure}`);
     const text = await page.eval(`document.body.innerText`).catch(() => '');

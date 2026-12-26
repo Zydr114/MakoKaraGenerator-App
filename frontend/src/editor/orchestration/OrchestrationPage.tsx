@@ -31,6 +31,7 @@ import { formatTime } from '../model/time';
 import type { EditorSession } from '../session/editor-session';
 import { Timeline, type TimelineBand, type TimelineTrack } from '../timeline/Timeline';
 import { Button } from '../ui/Button';
+import { undoAfter } from '../session/undo-action';
 import { toast } from '../ui/feedback';
 import { CommitField, Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
@@ -152,7 +153,7 @@ export function OrchestrationPage(props: {
   // 结构编辑（G20）：工程只读、后端没开放时不可用，写明原因。
   const [newNodeOpen, setNewNodeOpen] = useState(false);
   const [moveId, setMoveId] = useState<string | undefined>();
-  const undo = { label: '撤销', run: props.onUndo };
+  const undo = () => undoAfter(session, state.summary.projectRevision);
   const label = (id: string) => {
     const node = view.model?.byId.get(id);
     return node && view.model ? nodeName(view.model, node) : id;
@@ -168,12 +169,12 @@ export function OrchestrationPage(props: {
     onNew: () => setNewNodeOpen(true),
     onCopy: async (id) => {
       const text = label(id);
-      if ((await store.copyNode(id)) === 'applied') toast(`已复制“${text}”`, undo);
+      if ((await store.copyNode(id)) === 'applied') toast(`已复制“${text}”`, undo());
     },
     onReorder: async (id, delta) => {
       const text = label(id);
       const slot = view.model?.slotOf.has(id);
-      if ((await store.reorderNode(id, delta)) === 'applied') toast(slot ? '已调整槽位顺序' : `已${delta < 0 ? '上移' : '下移'}“${text}”`, undo);
+      if ((await store.reorderNode(id, delta)) === 'applied') toast(slot ? '已调整槽位顺序' : `已${delta < 0 ? '上移' : '下移'}“${text}”`, undo());
     },
     onMove: (id) => setMoveId(id),
     onRemove: async (id) => {
@@ -183,13 +184,13 @@ export function OrchestrationPage(props: {
       const slot = model.slotOf.get(id);
       const inside = subtreeIds(model, id).length - 1;
       const text = slot && !node.name ? `已删除槽位 ${slot.index}` : `已删除“${nodeName(model, node)}”${inside > 0 ? `及其中 ${inside} 个节点` : ''}`;
-      if ((await store.removeNode(id)) === 'applied') toast(text, undo);
+      if ((await store.removeNode(id)) === 'applied') toast(text, undo());
     },
     onRename: async (id, name) => {
-      if ((await store.renameNode(id, name)) === 'applied') toast(name.trim() ? `已改名为“${name.trim()}”` : '已清除名称', undo);
+      if ((await store.renameNode(id, name)) === 'applied') toast(name.trim() ? `已改名为“${name.trim()}”` : '已清除名称', undo());
     },
     onAddSlot: async (containerId) => {
-      if ((await store.addSlot(containerId)) === 'applied') toast('已加槽位', undo);
+      if ((await store.addSlot(containerId)) === 'applied') toast('已加槽位', undo());
     },
   };
   // 属性编辑（G21）：工程只读、后端没开放时不可用，写明原因。
@@ -202,7 +203,7 @@ export function OrchestrationPage(props: {
     busy: !!view.busy,
     run: async (command, done) => {
       const result = await store.setProperties(command);
-      if (result === 'applied') toast(done, undo);
+      if (result === 'applied') toast(done, undo());
       return result;
     },
   };
@@ -230,12 +231,12 @@ export function OrchestrationPage(props: {
     onShowStyle: () => store.selectLeadInStyle(),
     onUpdate: async (leadIn, patch, done) => {
       const result = await store.updateLeadIn(view.branchId, leadIn, patch);
-      if (result === 'applied') toast(done, undo);
+      if (result === 'applied') toast(done, undo());
     },
     onDelete: async (leadIn, exclude) => {
       const text = lineNumberText(lines, leadIn.targetLineId);
       if ((await store.deleteLeadIn(view.branchId, leadIn.id, exclude)) === 'applied') {
-        toast(exclude ? `已删除并排除${text}的前奏` : `已删除${text}的前奏`, undo);
+        toast(exclude ? `已删除并排除${text}的前奏` : `已删除${text}的前奏`, undo());
       }
     },
   };
@@ -259,7 +260,7 @@ export function OrchestrationPage(props: {
     busy: !!view.busy,
     run: async (command, done) => {
       const result = await store.setLine(command);
-      if (result === 'applied') toast(done, undo);
+      if (result === 'applied') toast(done, undo());
       return result;
     },
   };
@@ -290,7 +291,7 @@ export function OrchestrationPage(props: {
   const changeDefault = async (containerId: string) => {
     const target = view.model?.byId.get(containerId);
     const result = await store.setDefaultContainer(view.branchId, containerId);
-    if (result === 'applied') toast(`默认容器已改为“${target && view.model ? nodeName(view.model, target) : containerId}”`, undo);
+    if (result === 'applied') toast(`默认容器已改为“${target && view.model ? nodeName(view.model, target) : containerId}”`, undo());
   };
   useEffect(() => () => store.endLayoutPreview(), [store]);
   const canLayout = session.supportsCommand('orchestration.previewBasicLayout') && session.supportsCommand('orchestration.applyBasicLayout') && !readOnly;
@@ -304,17 +305,17 @@ export function OrchestrationPage(props: {
     onNew: () => setNewClipOpen(true),
     onRename: async (clip, name) => {
       const result = await store.renameClip(view.branchId, clip.id, name);
-      if (result === 'applied') toast(name.trim() ? `片段已改名为“${name.trim()}”` : '已清除片段名称', undo);
+      if (result === 'applied') toast(name.trim() ? `片段已改名为“${name.trim()}”` : '已清除片段名称', undo());
     },
     onMove: async (clip, label, containerId) => {
       const target = view.model?.byId.get(containerId);
       const result = await store.setClipContainer(view.branchId, clip.id, containerId);
-      if (result === 'applied') toast(`片段“${label}”已改到“${target && view.model ? nodeName(view.model, target) : containerId}”`, undo);
+      if (result === 'applied') toast(`片段“${label}”已改到“${target && view.model ? nodeName(view.model, target) : containerId}”`, undo());
     },
     onDelete: async (clip, label) => {
       const clipRange = lineRange(lines, clip.lineIds);
       const result = await store.deleteClip(view.branchId, clip.id);
-      if (result === 'applied') toast(`已删除片段“${label}”，${clipRange ? lineRangeText(clipRange) : '这几句'}回到默认容器`, undo);
+      if (result === 'applied') toast(`已删除片段“${label}”，${clipRange ? lineRangeText(clipRange) : '这几句'}回到默认容器`, undo());
     },
   };
   const memberActions: ClipMemberActions = {
@@ -326,7 +327,7 @@ export function OrchestrationPage(props: {
     onMerge: async (clip, label, other, otherLabel) => {
       const merged = mergedRangeText(lines, clip, other);
       const outcome = await store.mergeClips(view.branchId, clip.id, other.id);
-      if (outcome.result === 'applied') toast(`已把片段“${otherLabel}”合并进“${label}”${merged ? `（${merged}）` : ''}`, undo);
+      if (outcome.result === 'applied') toast(`已把片段“${otherLabel}”合并进“${label}”${merged ? `（${merged}）` : ''}`, undo());
     },
   };
 
@@ -399,7 +400,7 @@ export function OrchestrationPage(props: {
                 readLyricAppearance={readLyricAppearance}
                 onChange={async (style) => {
                   const result = await store.setProgramLeadInStyle(program.branchId, style);
-                  if (result === 'applied') toast('已修改默认前奏样式', undo);
+                  if (result === 'applied') toast('已修改默认前奏样式', undo());
                 }}
               />
             ) : selectedLeadIn && program ? (
@@ -500,7 +501,7 @@ export function OrchestrationPage(props: {
           onApply={async (preview) => {
             const target = preview.scope === 'range' && layoutTarget.range ? lineRangeText(layoutTarget.range) : layoutTarget.branchName;
             const result = await store.applyLayout(preview);
-            if (result === 'applied') toast(`已套用“${preview.preset.label}”到${target}`, undo);
+            if (result === 'applied') toast(`已套用“${preview.preset.label}”到${target}`, undo());
             else if (result === 'unchanged') toast('已经是这个布局，没有变化');
           }}
           onClose={() => store.endLayoutPreview()}
@@ -521,7 +522,7 @@ export function OrchestrationPage(props: {
           const outcome = await store.createLeadIn(view.branchId, leadIn);
           if (outcome.result === 'failed') return outcome.error;
           setAddLeadIn(undefined);
-          toast(`已为${lineNumberText(lines, leadIn.targetLineId)}添加前奏`, undo);
+          toast(`已为${lineNumberText(lines, leadIn.targetLineId)}添加前奏`, undo());
           return undefined;
         }}
         onClose={() => setAddLeadIn(undefined)}
@@ -538,7 +539,7 @@ export function OrchestrationPage(props: {
           const outcome = await store.applyGeneration(view.branchId, settings, selected);
           if (outcome.result === 'failed') return outcome.error;
           closeGenerate();
-          if (outcome.result === 'applied') toast(appliedText(result.candidates, selected), undo);
+          if (outcome.result === 'applied') toast(appliedText(result.candidates, selected), undo());
           else toast('没有变化');
           return undefined;
         }}
@@ -557,7 +558,7 @@ export function OrchestrationPage(props: {
           if (outcome.result === 'failed') return outcome.error;
           setNewClipOpen(false);
           const text = first === last ? `第 ${first} 句` : `第 ${first}～${last} 句`;
-          toast(`已为${text}新建片段${clip.name?.trim() ? `“${clip.name.trim()}”` : ''}`, undo);
+          toast(`已为${text}新建片段${clip.name?.trim() ? `“${clip.name.trim()}”` : ''}`, undo());
           return undefined;
         }}
         onClose={() => setNewClipOpen(false)}
@@ -573,7 +574,7 @@ export function OrchestrationPage(props: {
           const outcome = await store.setClipMembers(view.branchId, clip.id, lineIds);
           if (outcome.result === 'failed') return outcome.error;
           setAdjustClipId(undefined);
-          if (outcome.result === 'applied') toast(`片段“${label}”改为${rangeText}`, undo);
+          if (outcome.result === 'applied') toast(`片段“${label}”改为${rangeText}`, undo());
           else toast('没有变化');
           return undefined;
         }}
@@ -591,7 +592,7 @@ export function OrchestrationPage(props: {
           const outcome = await store.splitClip(view.branchId, clip.id, splitLineId);
           if (outcome.result === 'failed') return outcome.error;
           setSplit(undefined);
-          if (outcome.result === 'applied') toast(parts ? `已把片段“${label}”拆成${parts.left}和${parts.right}` : `已拆分片段“${label}”`, undo);
+          if (outcome.result === 'applied') toast(parts ? `已把片段“${label}”拆成${parts.left}和${parts.right}` : `已拆分片段“${label}”`, undo());
           return undefined;
         }}
         onClose={() => setSplit(undefined)}
@@ -609,7 +610,7 @@ export function OrchestrationPage(props: {
           if (outcome.result === 'failed') return outcome.error;
           setNewNodeOpen(false);
           const name = node.name.trim();
-          toast(`已新建${NODE_KIND_TEXT[node.kind]}${name ? `“${name}”` : ''}${node.kind === 'slotSequence' ? `（${node.slotCount ?? 2} 个槽位）` : ''}`, undo);
+          toast(`已新建${NODE_KIND_TEXT[node.kind]}${name ? `“${name}”` : ''}${node.kind === 'slotSequence' ? `（${node.slotCount ?? 2} 个槽位）` : ''}`, undo());
           return undefined;
         }}
         onClose={() => setNewNodeOpen(false)}
@@ -627,7 +628,7 @@ export function OrchestrationPage(props: {
           const result = await store.moveNode(id, parentId);
           if (result === 'failed') return session.state.notice?.message ?? '移动没有成功。';
           setMoveId(undefined);
-          if (result === 'applied') toast(target ? `已把“${text}”移到“${target}”` : `已把“${text}”移到画布根层`, undo);
+          if (result === 'applied') toast(target ? `已把“${text}”移到“${target}”` : `已把“${text}”移到画布根层`, undo());
           return undefined;
         }}
         onClose={() => setMoveId(undefined)}

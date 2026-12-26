@@ -45,6 +45,7 @@ import { Timeline, type TimelineTrack } from '../timeline/Timeline';
 import { Button, IconButton } from '../ui/Button';
 import { Segmented, Switch } from '../ui/choices';
 import { cls } from '../ui/cls';
+import { undoAfter } from '../session/undo-action';
 import { toast } from '../ui/feedback';
 import { TextField } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
@@ -136,8 +137,10 @@ export function AppearancePage(props: {
     const has = (libraryId: 'builtin' | 'personal', templateId: string) => !!library.summary(libraryId, templateId);
     return {
       setEnabled: (app, enabled) => void store.setEnabled(app, enabled),
-      remove: (apps, text) =>
-        void store.remove(apps.map((a) => a.applicationId)).then((ok) => ok && toast(`已移除${text}`, { label: '撤销', run: props.onUndo })),
+      remove: (apps, text) => {
+        const before = session.latestRevision;
+        void store.remove(apps.map((a) => a.applicationId)).then((ok) => ok && toast(`已移除${text}`, undoAfter(session, before)));
+      },
       update: (app) =>
         void (async () => {
           await library.load();
@@ -161,14 +164,15 @@ export function AppearancePage(props: {
             session.notify({ level: 'warning', message: `库里的“${app.snapshot.name}”现在${text}，和原分配不同，不能直接更新。请用“换模板…”重新应用。` });
             return;
           }
+          const before = session.latestRevision;
           const result = await store.update(app, libraryId, list.revision);
-          if (result === 'applied') toast(`已按库里的当前版本更新“${app.snapshot.name}”`, { label: '撤销', run: props.onUndo });
+          if (result === 'applied') toast(`已按库里的当前版本更新“${app.snapshot.name}”`, undoAfter(session, before));
           else if (result === 'stale') await library.load();
         })(),
       updateBlocked: (app) => (!libraries.builtin && !libraries.personal ? undefined : updateSource(app, has) ? undefined : '库里已经没有这个模板，不能更新。'),
     };
     // libraries 变化时重新判断能否更新。
-  }, [library, libraries, session, store, props.onUndo]);
+  }, [library, libraries, session, store]);
   useAppearanceKeys({ session, store, audio, onUndo: props.onUndo, onRedo: props.onRedo, onSave: props.onSave });
 
   // 从样式库返回：原目标还在就恢复并打开选择器试看副本，不在了就请用户重新选择。
@@ -366,7 +370,7 @@ export function AppearancePage(props: {
         onEndTrial={() => store.endTrial()}
         onApply={async (libraryId, revision, template, branchInputs) => {
           const result = await store.apply(libraryId, revision, template, branchInputs);
-          if (result === 'applied') toast(`已应用“${template.name}”到 ${targetCountText(view.targets, model)}`, { label: '撤销', run: () => void store.undoApply() });
+          if (result === 'applied') toast(`已应用“${template.name}”到 ${targetCountText(view.targets, model)}`, undoAfter(session, state.summary.projectRevision));
           return result;
         }}
         onClose={() => {

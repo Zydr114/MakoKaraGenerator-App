@@ -344,9 +344,10 @@ export class AppearanceStore {
   }
 
   async undoApply(): Promise<void> {
-    if (!this.canUndoApply) return;
+    const revision = this.state.lastApplied?.revision;
+    if (!revision || !this.canUndoApply || this.session.state.pendingCommands || this.session.latestRevision !== revision) return;
     this.patch({ lastApplied: undefined });
-    await this.session.undo();
+    await this.session.undo({ guard: current => current === revision });
   }
 
   setSourcesOpen(open: boolean): void {

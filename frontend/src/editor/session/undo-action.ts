@@ -16,6 +16,12 @@ export function undoAction(session: EditorSession, revision: Revision, label = '
   };
 }
 
+/** 用于只返回 applied 的编排和模板操作，捕获本次修改的修订而非点击时的最新修订。 */
+export function undoAfter(session: EditorSession, before: Revision) {
+  const revision = session.undoRevisionAfter(before);
+  return revision === undefined ? undefined : undoAction(session, revision);
+}
+
 /** 只有一个实际改变工程的回执时才展示单步恢复，不能把多批修改当成一条历史。 */
 export async function applyWithUndo(session: EditorSession, edits: readonly ProjectEditCommand[]) {
   let changedRevision: Revision | undefined;

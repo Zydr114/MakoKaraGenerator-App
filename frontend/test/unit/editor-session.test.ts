@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { MakoClient, MemoryIdentityStore, staticBootstrapProvider } from '../../src/client';
+import { undoAfter } from '../../src/editor/session/undo-action';
 import { EditorSession, selectionHint } from '../../src/editor/session/editor-session';
 import { LYRIC_WINDOW_MAX_LIMIT, micros, revision, type ProjectCommand } from '../../src/protocol';
 import { createFakeFetch, installFakeBackend, json, problem, type FakeFetch } from '../support/fake-fetch';
@@ -215,6 +216,31 @@ const setLineTime = (lineId: string, start: number) => ({
 });
 
 describe('EditorSession', () => {
+  it('完成编排后仅能恢复那条历史，迟到的提示不撤销后续同类型操作', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const session = await EditorSession.attach(await connect(fake), 'p1');
+    disposables.push(session);
+    const command = { type: 'orchestration.setDefaultContainer', branchId: 'primary', containerId: 'node' } as const;
+    const before = session.latestRevision;
+    expect(undoAfter(session, before)).toBeUndefined();
+    await session.command(command);
+    const first = undoAfter(session, before)!;
+    expect(first).toBeDefined();
+    const middle = session.latestRevision;
+    await session.command(command);
+    expect(undoAfter(session, before)).toBeUndefined();
+    first.run();
+    await settle(session);
+    expect(project.revision).toBe(2);
+    const second = undoAfter(session, middle)!;
+    second.run();
+    await settle(session);
+    expect(project.revision).toBe(3);
+    expect(undoAfter(session, middle)).toBeUndefined();
+  });
+
   it('没有 S1 能力时用最小投影，来源固定 primary，没有时间状态', async () => {
     const fake = createFakeFetch();
     installFakeBackend(fake);

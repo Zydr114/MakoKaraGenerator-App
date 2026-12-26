@@ -168,6 +168,8 @@ export class EditorSession {
   private invalidatedRevision: Revision | undefined;
   /** 从此修订到当前摘要修订之间的每一步都已确认为纯计时变化。 */
   private timingChangesSince: Revision | undefined;
+  /** 只保存最近一条本会话写入的修订对，不持有回执中的素材与导入报告。 */
+  private lastWrite: { before: Revision; after: Revision } | undefined;
   private disposed = false;
   /** 批量合并同一同步阶段内的多次 patch，避免一次命令/刷新连发多次全量通知。 */
   private batchDepth = 0;
@@ -232,6 +234,13 @@ export class EditorSession {
     const known = this.client.projects.knownRevision(this.projectSessionId);
     const { projectRevision } = this.state.summary;
     return known !== undefined && isNewerRevision(known, projectRevision) ? known : projectRevision;
+  }
+
+  /** 多层调用只返回成功与否时，核对从操作前至今是否恰好有一条可撤销的本地写入。 */
+  undoRevisionAfter(before: Revision): Revision | undefined {
+    const last = this.lastWrite;
+    return !this.disposed && last?.before === before && last.after === this.latestRevision && this.state.summary.canUndo
+      ? last.after : undefined;
   }
 
   /** 从缓存修订到目标修订的变化均已确认为纯歌词计时变化。 */
@@ -559,6 +568,7 @@ export class EditorSession {
           canRedo: response.canRedo,
         }, response.changed ? response.changeSet : undefined, response.previousRevision);
         if (response.changed) {
+          this.lastWrite = { before: response.previousRevision, after: response.projectRevision };
           refreshed = this.invalidate(response.projectRevision, response.changeSet);
           hint = selectionHint(response);
         } else {

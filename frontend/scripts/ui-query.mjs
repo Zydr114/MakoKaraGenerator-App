@@ -209,6 +209,28 @@ export const shell = {
   /** 页面表达式：有工程打开（顶栏有歌词、编排、外观页签）。 */
   projectOpen: `!!document.querySelector('.app-bar .pages')`,
 
+  /** 冒烟脚本只从首页开始，避免操作已经打开的工程或接管已有弹窗。 */
+  async requireProjectHome(page) {
+    await page.waitFor(shell.connected, '连接 Server');
+    const state = await page.eval(`({
+      home: !!document.querySelector('.home'),
+      project: document.querySelector('.app-bar .project-name')?.textContent,
+      dialog: !!document.querySelector('[role=dialog], [role=alertdialog]'),
+      desktop: !!window.makoDesktopFiles,
+    })`);
+    if (!state.home || state.project || state.dialog) {
+      throw new Error(`请从独立桌面实例的首页开始。当前${state.project ? '已打开「' + state.project + '」' : state.dialog ? '有打开的弹窗' : '不是首页'}。`);
+    }
+    if (!state.desktop) {
+      for (const name of ['新建工程', '打开工程…']) {
+        if (!await ui.read(page, 'button', name, 'return __ui.disabled(el);', { scope: '.home' })) {
+          throw new Error(`Web 缺少本地文件桥时“${name}”仍然可用。`);
+        }
+      }
+      throw new Error('Web 已验证新建与打开本地工程不可用。工程冒烟需用 --desktop-port 指定独立桌面 CDP 端口。');
+    }
+  },
+
   /** 顶栏切页面：value 是 home、lyrics、orchestration、appearance、library，或者按钮名。 */
   async goto(page, value) {
     await ui.click(page, 'button', PAGE_LABEL[value] ?? value, { scope: '.app-bar' });

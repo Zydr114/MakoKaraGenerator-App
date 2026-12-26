@@ -113,6 +113,41 @@ export class Page {
   }
 }
 
+/**
+ * 附着显式指定的本机 Electron 冒烟实例。复用它的页面、真实文件桥和缩放。
+ * 不导航、不启动浏览器、不关闭宿主。仅在独立测试 profile 下使用。
+ */
+export async function connectDesktop({ port }) {
+  const number = Number(port);
+  if (!Number.isInteger(number) || number < 1 || number > 65535) throw new Error('请指定有效的桌面 CDP 端口。');
+  const host = `127.0.0.1:${number}`;
+  const response = await fetch(`http://${host}/json/version`, { redirect: 'error', signal: AbortSignal.timeout(5000) });
+  if (!response.ok) throw new Error(`无法连接桌面 CDP（${response.status}）。`);
+  const endpoint = new URL((await response.json()).webSocketDebuggerUrl);
+  if (endpoint.protocol !== 'ws:' || endpoint.host !== host) throw new Error('桌面 CDP 地址与指定端口不一致。');
+  const cdp = await Cdp.connect(endpoint.href);
+  return {
+    cdp,
+    async openPage() {
+      const { targetInfos } = await cdp.send('Target.getTargets');
+      const candidates = targetInfos.filter(({ type, title, url }) =>
+        type === 'page' && title === 'MakoKara Generator' && ['127.0.0.1', 'localhost'].includes(new URL(url).hostname));
+      if (candidates.length !== 1) throw new Error(`桌面实例中有 ${candidates.length} 个 MakoKara 页面，无法唯一确定测试目标。`);
+      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: candidates[0].targetId, flatten: true });
+      const page = new Page(cdp, sessionId);
+      await page.send('Page.enable');
+      await page.send('Runtime.enable');
+      if (!await page.eval("typeof window.makoDesktopFiles?.suggestSaveLocation === 'function'")) {
+        throw new Error('指定实例不是提供本地工程文件能力的 MakoKara 桌面版。');
+      }
+      return page;
+    },
+    async close() {
+      cdp.ws.close();
+    },
+  };
+}
+
 /** 启动一个独立 profile 的 Chrome；close() 结束进程并删除 profile。 */
 export async function launchChrome({ headed = false } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'mako-chrome-'));

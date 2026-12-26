@@ -73,7 +73,20 @@ export interface TimingBranch {
   animationPolicy?: string | null | undefined;
 }
 
+/** 定位凭稳定 ID，顺序只在目标删除/修复后找下一处时作参考。 */
+export interface TimingSpot {
+  branchId: string;
+  branchIndex: number;
+  lineId: string;
+  lineNumber: number;
+  tokenId?: string;
+  tokenNumber?: number;
+  text: string;
+  reason: 'empty' | 'time';
+}
+
 export interface TimingProblem {
+  spots: TimingSpot[];
   branchId: string;
   lineId: string;
   /** 1 起的行号（来源里的顺序）。 */
@@ -95,7 +108,7 @@ export interface TimingProblem {
  */
 export function timingProblems(branches: readonly TimingBranch[], linesByBranch: Readonly<Record<string, readonly EditorLine[]>>): TimingProblem[] {
   const problems: TimingProblem[] = [];
-  for (const branch of branches) {
+  for (const [branchIndex, branch] of branches.entries()) {
     const policy = branch.animationPolicy ?? (branch.role === 'primary' ? 'Karaoke' : 'Static');
     const isStatic = policy === 'Static';
     const followPrimary = branch.timingMode === 'followPrimary';
@@ -104,9 +117,10 @@ export function timingProblems(branches: readonly TimingBranch[], linesByBranch:
       const missingLineTime = !lineTimed && !(followPrimary && line.primaryLineId);
       let emptyTexts = line.text === '' ? 1 : 0;
       let missingTokens = 0;
-      let tokenId: string | undefined;
+      const position = { branchId: branch.id, branchIndex, lineId: line.id, lineNumber: index + 1 };
+      const spots: TimingSpot[] = [];
       if (!isStatic || line.tokens.length > 0) {
-        for (const token of line.tokens) {
+        for (const [tokenIndex, token] of line.tokens.entries()) {
           const empty = token.text === '';
           const timed = token.startUs !== undefined && token.endUs !== undefined;
           const hasAnyTime = token.startUs !== undefined || token.endUs !== undefined;
@@ -118,11 +132,16 @@ export function timingProblems(branches: readonly TimingBranch[], linesByBranch:
           const missing = !timed && !untimedNonContent && (!isStatic || hasAnyTime);
           if (empty) emptyTexts++;
           if (missing) missingTokens++;
-          if ((empty || missing) && tokenId === undefined) tokenId = token.id;
+          if (empty || missing) spots.push({ ...position, tokenId: token.id, tokenNumber: tokenIndex + 1,
+            text: token.text, reason: empty ? 'empty' : 'time' });
         }
       }
       if (missingLineTime || missingTokens > 0 || emptyTexts > 0) {
-        problems.push({ branchId: branch.id, lineId: line.id, lineNumber: index + 1, text: line.text, missingLineTime, missingTokens, emptyTexts, ...(tokenId ? { tokenId } : {}) });
+        // 跟打或补字会同时补上行时间。仅剩行问题时才需要单独定位整句。
+        if (!spots.length) spots.push({ ...position, text: line.text, reason: line.text === '' ? 'empty' : 'time' });
+        const tokenId = spots[0]!.tokenId;
+        problems.push({ branchId: branch.id, lineId: line.id, lineNumber: index + 1, text: line.text, missingLineTime,
+          missingTokens, emptyTexts, spots, ...(tokenId ? { tokenId } : {}) });
       }
     });
   }
@@ -140,8 +159,35 @@ export function timingProblemText(problems: readonly TimingProblem[], branchName
     tokens > 0 ? `${tokens} 个字没有时间` : undefined,
     empty > 0 ? `${empty} 处文本为空` : undefined,
   ].filter(Boolean);
-  const where = `第一处是「${branchName(first.branchId)}」第 ${first.lineNumber} 句${first.text ? `“${first.text.length > 16 ? `${first.text.slice(0, 16)}…` : first.text}”` : ''}`;
-  return `${lines} 句还不能导出：${parts.join('，')}。${where}。导出要求每句、每个字都有时间，文本不能为空。`;
+  const at = first.spots[0]!;
+  const word = at.tokenId ? at.text ? `「${at.text}」` : `第 ${at.tokenNumber} 个空字` : '';
+  const where = `先修「${branchName(first.branchId)}」第 ${first.lineNumber} 句${word}`;
+  return `${lines} 句待修，${parts.join('，')}。${where}。`;
+}
+
+export type TimingLocation = Pick<TimingSpot, 'branchId' | 'lineId' | 'tokenId'>;
+export function sameTimingSpot(spot: TimingLocation, cursor: TimingLocation): boolean {
+  return spot.branchId === cursor.branchId && spot.lineId === cursor.lineId && spot.tokenId === cursor.tokenId;
+}
+
+/** 不以旧数组下标推进。当前问题已消失时，使用最新行序，删除目标则从原位置继续，末尾回绕。 */
+export function nextTimingSpot(spots: readonly TimingSpot[], cursor: TimingSpot, branches: readonly TimingBranch[],
+  lines: Readonly<Record<string, readonly EditorLine[]>>): TimingSpot | undefined {
+  if (!spots.length) return;
+  const current = spots.findIndex(s => sameTimingSpot(s, cursor));
+  if (current !== -1) return spots[(current + 1) % spots.length];
+  const branchIndex = branches.findIndex(b => b.id === cursor.branchId);
+  const branch = lines[cursor.branchId] ?? [];
+  const lineIndex = branch.findIndex(l => l.id === cursor.lineId);
+  const tokenIndex = branch[lineIndex]?.tokens.findIndex(t => t.id === cursor.tokenId) ?? -1;
+  return spots.find(s => {
+    if (branchIndex === -1) return s.branchIndex >= cursor.branchIndex;
+    if (s.branchIndex !== branchIndex) return s.branchIndex > branchIndex;
+    if (lineIndex === -1) return s.lineNumber >= cursor.lineNumber;
+    if (s.lineNumber !== lineIndex + 1) return s.lineNumber > lineIndex + 1;
+    if (s.tokenNumber === undefined) return true;
+    return s.tokenNumber >= (tokenIndex === -1 ? cursor.tokenNumber ?? 1 : tokenIndex + 1);
+  }) ?? spots[0];
 }
 
 // ── 准备检查 ──
@@ -195,7 +241,7 @@ export function readinessChecks(input: ReadinessInput): ReadinessCheck[] {
     const first = input.timing[0]!;
     checks.push({ id: 'timing', level: 'block', title: '歌词时间', text: timingProblemText(input.timing, input.branchName), fix: { kind: 'lyrics', branchId: first.branchId, lineId: first.lineId, ...(first.tokenId ? { tokenId: first.tokenId } : {}) } });
   } else {
-    checks.push(ok('timing', '歌词时间', '每句、每个字都有时间。'));
+    checks.push(ok('timing', '歌词时间', '已按各轨的显示方式核对歌词时间与正文。'));
   }
 
   // 画布

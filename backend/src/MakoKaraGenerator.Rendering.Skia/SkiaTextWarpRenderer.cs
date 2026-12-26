@@ -62,8 +62,9 @@ internal sealed class SkiaTextWarpRenderer
             }
             using var ownFrame = resources is null ? surfaceBudget.BeginFrame() : null;
             var budget = resources ?? ownFrame!;
-            var mesh = mapping.ProjectRectangle(sourceBounds, ProjectionBudget(budget),
-                request.CancellationToken);
+            var canvas = target.TotalMatrix;
+            var mesh = mapping.ProjectForDrawing(sourceBounds, ProjectionBudget(budget),
+                new(canvas.ScaleX, canvas.SkewY, canvas.SkewX, canvas.ScaleY, 0, 0), request.CancellationToken);
             if (mesh.TriangleCount == 0) return;
 
             const int gutter = 2;

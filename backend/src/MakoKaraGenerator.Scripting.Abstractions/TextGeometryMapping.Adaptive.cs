@@ -5,9 +5,16 @@ namespace MakoKaraGenerator.Scripting;
 
 public sealed partial class TextGeometryMapping
 {
+    // Exclude the installed canvas from positions, but include its linear part
+    // when measuring error. A .2 logical pixel miss can be several output pixels.
+    internal TextGeometryProjectionMesh ProjectForDrawing(Rect2 rect, TextGeometryProjectionBudget budget,
+        Affine2 canvas, CancellationToken token)
+        => Steps.Any(static step => step is Deformer)
+            ? Adaptive(rect, budget, token, canvas) : ProjectRectangle(rect, budget, token);
+
     // One conforming source grid for the whole chain. An interval is split along
     // its entire row/column, so adjacent triangles never acquire T junctions.
-    private TextGeometryProjectionMesh Adaptive(Rect2 rect, TextGeometryProjectionBudget budget, CancellationToken token)
+    private TextGeometryProjectionMesh Adaptive(Rect2 rect, TextGeometryProjectionBudget budget, CancellationToken token, Affine2? canvas = null)
     {
         int orientation = 1;
         double dx = rect.Width / 4, dy = rect.Height / 2;
@@ -38,6 +45,9 @@ public sealed partial class TextGeometryMapping
             }
         }
 
+        bool checkPhase = Steps.Skip(1).Any(static step => step is Deformer { Shape: WaveSpec or DisplaceSpec });
+        bool checkLocalFold = Steps.Any(static step => step is Deformer
+            { Shape: DisplaceSpec or PathSpec { Mode: PathDeformationMode.Continuous } });
         var xs = Axis(rect.Left, rect.Right, dx);
         var ys = Axis(rect.Top, rect.Bottom, dy);
         for (int pass = 0; ; pass++)
@@ -55,7 +65,7 @@ public sealed partial class TextGeometryMapping
                 {
                     int i = row * xs.Length + col;
                     source[i] = new(xs[col], ys[row]);
-                    destination[i] = MapPoint(source[i]);
+                    destination[i] = checkLocalFold ? CheckedPoint(source[i]) : MapPoint(source[i]);
                 }
             }
 
@@ -104,9 +114,13 @@ public sealed partial class TextGeometryMapping
 
             bool Error(int a, int b)
             {
-                var p = MapPoint(Midpoint(source[a], source[b]));
+                if (checkPhase && UnderSampled(source[a], source[b])) return true;
+                var mid = Midpoint(source[a], source[b]);
+                var p = checkLocalFold ? CheckedPoint(mid) : MapPoint(mid);
                 var q = Midpoint(destination[a], destination[b]);
-                return double.Hypot(p.X - q.X, p.Y - q.Y) > .2;
+                Vector2 error = new(p.X - q.X, p.Y - q.Y);
+                if (canvas is { } transform) error = ApplyVector(transform, error);
+                return double.Hypot(error.X, error.Y) > .2;
             }
         }
 
@@ -114,7 +128,7 @@ public sealed partial class TextGeometryMapping
 
         static double[] Axis(double min, double max, double step)
         {
-            double n = min == max ? 1 : Math.Ceiling((max - min) / step);
+            double n = min == max ? 1 : Math.Max(1, Math.Ceiling((max - min) / step - 1e-10));
             if (!double.IsFinite(n) || n > TextGeometryProjectionBudget.MaximumVertices / 2 - 1) throw TooComplex();
             var points = new double[(int)n + 1];
             for (int i = 0; i < points.Length - 1; i++) points[i] = min + (max - min) * (i / n);
@@ -134,6 +148,46 @@ public sealed partial class TextGeometryMapping
             points[^1] = values[^1];
             return points;
         }
+    }
+
+    // A preceding scale or shear can move an interval through entire wave periods.
+    // Midpoint interpolation error then aliases to zero, so bound the phase span too.
+    private bool UnderSampled(Point2 a, Point2 b)
+    {
+        foreach (var step in Steps)
+        {
+            switch (step)
+            {
+                case Affine m: a = Apply(m.Matrix, a); b = Apply(m.Matrix, b); break;
+                case Grid g: a = g.Warp.MapPoint(a); b = g.Warp.MapPoint(b); break;
+                case Deformer d:
+                    if (d.IsIdentity && d.Shape is not CageSpec) continue;
+                    if (d.Shape is WaveSpec w && Math.Abs((a.X - b.X) * w.Frequency) > Math.PI / 2 + 1e-8) return true;
+                    if (d.Shape is DisplaceSpec f &&
+                        Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y)) * f.Field.Frequency > .25 + 1e-8) return true;
+                    a = d.Map(a); b = d.Map(b);
+                    break;
+            }
+        }
+        return false;
+    }
+
+    private Point2 CheckedPoint(Point2 point)
+    {
+        foreach (var step in Steps)
+        {
+            switch (step)
+            {
+                case Affine a: point = Apply(a.Matrix, point); break;
+                case Grid g: point = g.Warp.MapPoint(point); break;
+                case Deformer d:
+                    if (d.Shape is DisplaceSpec or PathSpec { Mode: PathDeformationMode.Continuous })
+                        d.Jacobian(point);
+                    point = d.Map(point);
+                    break;
+            }
+        }
+        return point;
     }
 
     private static EffectOutputException TooComplex()

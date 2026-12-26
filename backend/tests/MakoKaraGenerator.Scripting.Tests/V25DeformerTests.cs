@@ -77,6 +77,29 @@ public sealed class V25DeformerTests
         Assert.Throws<EffectOutputException>(() => new TextGeometryMapping([Deform.Wave(1, 1e6)]).ProjectRectangle(Domain));
     }
 
+    [Fact]
+    public void 画布放大细化三角且先缩放后的完整波周期不会漏采()
+    {
+        TextGeometryMapping wave = new([Deform.Wave(4, .05)]);
+        var logical = wave.ProjectRectangle(Domain);
+        var drawn = wave.ProjectForDrawing(Domain, new(), new(10, 0, 0, 10, 0, 0), default);
+        Assert.True(drawn.VertexCount > logical.VertexCount);
+        TextGeometryMapping scaled = new([new TextGeometryMapping.Affine(new(64, 0, 0, 1, 0, 0)),
+            Deform.Wave(4, Math.PI / 50)]);
+        var projected = scaled.ProjectRectangle(Domain);
+        Assert.True(projected.DestinationVertices.Max(p => p.Y) > Domain.Bottom + 3.9);
+    }
+
+    [Fact]
+    public void 旋度折叠尖点与非有限计算在投影时拒绝()
+    {
+        var folded = new TextGeometryMapping([Deform.Displace(Deform.CurlField(.1), 100)]);
+        Assert.Equal("InvalidDeformerFold", Assert.Throws<EffectOutputException>(() => folded.ProjectRectangle(Domain)).Code);
+        var cusp = new Path2Builder().MoveTo(new(-50, 0)).LineTo(default).LineTo(new(-50, 0)).Build();
+        Assert.Throws<EffectOutputException>(() => new TextGeometryMapping([Deform.FollowPath(cusp)]).ProjectRectangle(Domain));
+        Assert.Throws<EffectOutputException>(() => new TextGeometryMapping([Deform.Wave(1, double.MaxValue)]).MapPoint(new(2, 0)));
+    }
+
     private static GeometrySample Sample(TextGeometryMapping? mapping) => new()
     {
         AdvanceBounds = Domain, Baseline = default, BaseWorldMatrix = Affine2.Identity, Mapping = mapping,

@@ -63,7 +63,7 @@ public sealed partial class TextGeometryMapping
         return [.. pieces.SelectMany(static piece => piece)];
     }
 
-    /// <summary>所有三角 Jacobian 与后续 affine 的保守最大放大量；用于分配前确定局部像素密度。</summary>
+    /// <summary>三角、仿射与各变形在自身 Advance 区间的放大量估计；实际采样密度以完整投影后的三角为准。</summary>
     public double MaximumScale()
     {
         double scale = 1;
@@ -81,7 +81,7 @@ public sealed partial class TextGeometryMapping
                     TwistSpec t => 1 + Math.Abs(t.Angle),
                     DisplaceSpec f => 1 + 64 * Math.Abs(f.Strength) * f.Field.Frequency,
                     BendSpec b => 1 + Math.Abs(b.Curvature) * d.Height,
-                    PathSpec => 4,
+                    PathSpec p => d.PathScale(p),
                     _ => throw Invalid("未知变形步骤。"),
                 };
             }

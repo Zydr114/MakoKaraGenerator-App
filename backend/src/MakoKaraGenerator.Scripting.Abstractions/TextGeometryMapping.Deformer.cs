@@ -60,6 +60,12 @@ public sealed partial class TextGeometryMapping
 
         internal Point2 Map(Point2 point)
         {
+            try { return Evaluate(point); }
+            catch (ArgumentOutOfRangeException) { throw Invalid("解析变形结果或噪声坐标超出可表示范围。"); }
+        }
+
+        private Point2 Evaluate(Point2 point)
+        {
             double x = point.X - Origin.X, y = point.Y - Origin.Y;
             switch (Shape)
             {
@@ -103,17 +109,27 @@ public sealed partial class TextGeometryMapping
             return new(r.Center.X + dx * scale, r.Center.Y + dy * scale);
         }
 
+        internal double PathScale(PathSpec p)
+        {
+            if (p.Mode == PathDeformationMode.Rigid) return 1;
+            // The averaging chord changes at speed <= 2 and is at least h long.
+            // Thus |normal'| <= 2/h and |y| <= Height/2 on the advance rectangle.
+            return Math.Sqrt(Math.Pow(1 + Height / Window(p), 2) + 1);
+        }
+
+        private double Window(PathSpec p) => Math.Min(Math.Max(1, Height / 2), p.Path.Length / 4);
+
         private PathSample At(PathSpec p, double x)
         {
             double distance = p.Progress * p.Path.Length + x;
-            var sample = p.Path.SampleByLength(distance);
-            if (p.Mode == PathDeformationMode.Rigid) return sample;
+            if (p.Mode == PathDeformationMode.Rigid) return p.Path.SampleByLength(distance);
             // Smooth the normal across polyline joints. The centre line itself follows exact arc length.
-            double h = Math.Min(Math.Max(1, _bounds.Height / 2), p.Path.Length / 4);
+            double h = Window(p);
             var a = Extended(p.Path, distance - h);
             var b = Extended(p.Path, distance + h);
             double length = double.Hypot(b.X - a.X, b.Y - a.Y);
-            if (length <= 1e-12) throw Fold();
+            // Reject a cusp whose averaging chord is too short to define a stable normal.
+            if (length < h) throw Fold();
             Vector2 tangent = new((b.X - a.X) / length, (b.Y - a.Y) / length);
             return new(Extended(p.Path, distance), tangent, new(-tangent.Y, tangent.X));
         }

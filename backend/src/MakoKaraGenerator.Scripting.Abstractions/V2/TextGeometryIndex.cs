@@ -76,7 +76,7 @@ public sealed class TextGeometryIndex
 
     private bool InScope(TokenFamilyTarget family) => _limited is null || _limited.Value.Contains(family);
 
-    private TokenGeometrySample? Family(TokenFamilyTarget target)
+    internal TokenGeometrySample? Family(TokenFamilyTarget target)
     {
         var load = GetLineLoad(target.BindingId);
         if (load is null || !InScope(target)) return null;
@@ -87,12 +87,20 @@ public sealed class TextGeometryIndex
     private bool InScope(TextClusterGeometrySample cluster) => _limited is null
         || cluster.OwnerTokens.Any(owner => InScope(new TokenFamilyTarget(owner, cluster.Target.BindingId)));
 
-    private TextClusterGeometrySample? Cluster(TextClusterTarget target)
+    internal TextClusterGeometrySample? Cluster(TextClusterTarget target)
     {
         if (GetLineLoad(target.BindingId) is null) return null;
         var cluster = _table.Value.Clusters.GetValueOrDefault(target);
         return cluster is not null && InScope(cluster) ? cluster : null;
     }
+
+    internal GlyphOutlineResult Shape(TextClusterTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return Cluster(target)?.ShapeSource?.Invoke(target.UnitIndex) ?? default;
+    }
+
+    internal GlyphOutline? Outline(TextClusterTarget target) => Shape(target).Outline;
 
     /// <summary>取得文字目标的逻辑几何，组无文字几何。缺失或超出绑定时返回空。</summary>
     public GeometrySample? Get(TextTarget target)

@@ -46,7 +46,7 @@ namespace MakoKaraGenerator.Rendering.Skia;
 /// 字号、字重、粗斜体与显式回退链继续各自独立。系统字体变更需创建新引擎。
 /// </para>
 /// </remarks>
-public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
+public sealed partial class SkiaTextLayoutEngine : ITextLayoutEngine
 {
     /// <summary>默认字体族。本机已确认存在，且覆盖简体中文。</summary>
     public static string DefaultFamilyName { get; } = ResolveDefaultFamilyName();
@@ -500,6 +500,7 @@ public sealed class SkiaTextLayoutEngine : ITextLayoutEngine
 
         _fontSets.Clear();
         _fontSetOrder.Clear();
+        _outlinePaths.Clear();
         _fixedFonts?.Dispose();
         _resolvedFamilyNames.Clear();
         _disposed = true;

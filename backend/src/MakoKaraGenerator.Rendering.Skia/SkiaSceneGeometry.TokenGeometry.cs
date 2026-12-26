@@ -128,6 +128,8 @@ public sealed partial class SkiaSceneGeometry
             }
         }
         var annotations = layout.Ruby;
+        var owner = new WeakReference<SkiaSceneGeometry>(this);
+        var baseOutlines = ShapeSource(owner, shaped, LayoutOptionsFor(style), lineGeometry.OriginX, lineGeometry.BaselineY);
         int offset = 0;
         TextSpan[] spans = [.. line.Tokens.Select(token =>
         {
@@ -168,17 +170,21 @@ public sealed partial class SkiaSceneGeometry
                     var measured = MeasureUnits(shaped, [unitIndex], lineGeometry.OriginX, lineGeometry.BaselineY,
                         world, sample.BindingId!, "base", owners.Length == 1 && shaped.MappingIsExact);
                     var target = new V2.TextClusterTarget(owners[0], bindingId, measured.DrawUnits[0], unitIndex);
-                    clusters.Add(new(target, owners, unit.Utf16Start, unit.Utf16Length, measured));
+                    clusters.Add(new(target, owners, unit.Utf16Start, unit.Utf16Length, measured) { ShapeSource = baseOutlines });
                 }
                 foreach (RubyLayout annotation in annotations.Where(annotation => annotation.TokenIndex == i))
-                for (int unitIndex = 0; unitIndex < annotation.Shaped.DrawUnits.Length; unitIndex++)
                 {
-                    var unit = annotation.Shaped.DrawUnits[unitIndex];
-                    var measured = MeasureUnits(annotation.Shaped, [unitIndex], lineGeometry.OriginX + annotation.X,
-                        lineGeometry.BaselineY + annotation.Baseline, world, sample.BindingId!, "ruby/" + annotation.Id,
-                        annotation.Shaped.MappingIsExact);
-                    var target = new V2.TextClusterTarget(tokenId, bindingId, measured.DrawUnits[0], unitIndex, new(annotation.Id));
-                    clusters.Add(new(target, [tokenId], unit.Utf16Start, unit.Utf16Length, measured));
+                    var rubyOutlines = ShapeSource(owner, annotation.Shaped, annotation.Options,
+                        lineGeometry.OriginX + annotation.X, lineGeometry.BaselineY + annotation.Baseline);
+                    for (int unitIndex = 0; unitIndex < annotation.Shaped.DrawUnits.Length; unitIndex++)
+                    {
+                        var unit = annotation.Shaped.DrawUnits[unitIndex];
+                        var measured = MeasureUnits(annotation.Shaped, [unitIndex], lineGeometry.OriginX + annotation.X,
+                            lineGeometry.BaselineY + annotation.Baseline, world, sample.BindingId!, "ruby/" + annotation.Id,
+                            annotation.Shaped.MappingIsExact);
+                        var target = new V2.TextClusterTarget(tokenId, bindingId, measured.DrawUnits[0], unitIndex, new(annotation.Id));
+                        clusters.Add(new(target, [tokenId], unit.Utf16Start, unit.Utf16Length, measured) { ShapeSource = rubyOutlines });
+                    }
                 }
             }
             result.Add(new() { BranchId = new(sample.Branch.Id), LineId = new(line.Id), WithRuby = new(tokenId, bindingId),

@@ -24,7 +24,7 @@ public static class EffectPackageProfiles
     private static readonly ImmutableHashSet<string> V22Capabilities = V21Capabilities.Union([
         "cluster.opacity", "line.opacity", "timeline.events.v2"]);
     private static readonly ImmutableHashSet<string> V23Capabilities = V22Capabilities.Union([
-        "geometry.outline", "sweep.ink"]);
+        "geometry.outline", "sweep.ink", "geometry.deformer"]);
     private static readonly ImmutableArray<ImmutableHashSet<string>> ByMinor =
         [V20Capabilities, V21Capabilities, V22Capabilities, V23Capabilities];
     /// <summary>当前宿主已接通的能力全集。</summary>

@@ -132,6 +132,7 @@ internal sealed partial class FrameEffectHost
             if (write is TextWrite.TransientGlow glow) { transientGlows.Add(glow); continue; }
             if (write is TextWrite.TransientShadow shadow) { transientShadows.Add(shadow); continue; }
             if (write is TextWrite.MaterialUniform) continue; // Final identity is a whole-frame host reduction.
+            if (write is TextWrite.Deform) continue; // Composed in transaction order from TextWrites.
             if (write is TextWrite.Warp warp) { warps.Add(warp); continue; }
             if (write is TextWrite.Transform transform)
             {

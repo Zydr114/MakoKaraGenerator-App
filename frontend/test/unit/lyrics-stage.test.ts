@@ -20,6 +20,7 @@ import {
   lineHasChildTiming,
   timingSelection,
   resolveTimingKeyAction,
+  timingKeyLabels,
   stepBranchBeat,
   stepContentToken,
 } from '../../src/editor/lyrics/timing-keymap';
@@ -287,6 +288,23 @@ describe('Phase 3: 模式 M1 快捷键与高速轮指保护', () => {
     expect(resolveTimingKeyAction(key('h', { altKey: true }), 'timing', { prevToken: ['h'], nextToken: ['n'] })).toEqual({ kind: 'prevToken' });
     expect(resolveTimingKeyAction(key('h'), 'edit', { prevToken: ['h'], nextToken: ['n'] })).toEqual({ kind: 'prevToken' });
     expect(resolveTimingKeyAction(key('ArrowLeft'), 'edit', { prevToken: ['h'], nextToken: ['n'] })).toBeNull();
+  });
+
+  it('提示与实际按键共用默认、改键及空覆盖的回退规则', () => {
+    expect(timingKeyLabels('togglePlay')).toEqual(['空格']);
+    expect(timingKeyLabels('strikeBeat')).toEqual(['J', 'K']);
+    expect(timingKeyLabels('undoBeat')).toEqual(['Backspace', 'G']);
+    expect(timingKeyLabels('clearLineTiming')).toEqual(['Shift+Backspace']);
+    expect(timingKeyLabels('prevBeat')).toEqual(['←']);
+    const overrides = { strikeBeat: ['KeyD', 'f', 'D'], closeBeat: ['KeyS'], undoBeat: [], clearLineTiming: ['shift+KeyA'] };
+    expect(timingKeyLabels('strikeBeat', overrides)).toEqual(['D', 'F']);
+    expect(timingKeyLabels('closeBeat', overrides)).toEqual(['S']);
+    expect(timingKeyLabels('clearLineTiming', overrides)).toEqual(['Shift+A']);
+    expect(timingKeyLabels('undoBeat', overrides)).toEqual(['Backspace', 'G']);
+    expect(resolveTimingKeyAction(key('d', { code: 'KeyD' }), 'timing', overrides)?.kind).toBe('strikeBeat');
+    expect(resolveTimingKeyAction(key('A', { code: 'KeyA', shiftKey: true }), 'timing', overrides)?.kind).toBe('clearLineTiming');
+    expect(resolveTimingKeyAction(key('Backspace'), 'timing', overrides)?.kind).toBe('undoBeat');
+    expect(resolveTimingKeyAction(key('j'), 'timing', overrides)).toBeNull();
   });
 
   it('computeMonotonicStrikeUs 应用延迟补偿并保证极快轮指严格递增', () => {

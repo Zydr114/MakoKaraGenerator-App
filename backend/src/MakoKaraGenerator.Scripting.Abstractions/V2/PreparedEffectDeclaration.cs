@@ -65,6 +65,15 @@ internal static class PreparedEffectDeclaration
                 || plan.Rate.Segments.IsDefault || plan.Rate.EnabledRanges.IsDefault)
                 throw Invalid("连续计划的速率轨、锚点或桥接策略无效。");
             var declaration = RequireEmitter(plan.Id, "cursor", CapabilityNames.ParticlesContinuous);
+            if (!plan.ValidSource) throw Invalid("连续发射源、附着策略和运动空间不兼容。");
+            if (plan.Source is { } geometry)
+            {
+                RequireOutput(new(plan.Id.Value), CapabilityNames.ParticlesSourcesV2);
+                if (plan.Space != ParticleSpace.Canvas || plan.Attachment != Attachment.DetachAtBirth)
+                    RequireOutput(new(plan.Id.Value), CapabilityNames.ParticlesAttachment);
+                if (geometry.IsGlyph)
+                    RequirePackage(geometry.Kind == EmitterSourceKind.SweepInk ? CapabilityNames.SweepInk : CapabilityNames.GeometryOutline);
+            }
             ValidateParticle(plan.Particle, declaration);
             RequireRenderCapability(plan.Id, plan.Particle);
             rateElements += (long)plan.Rate.Segments.Length + plan.Rate.EnabledRanges.Length;

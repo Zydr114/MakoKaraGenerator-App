@@ -55,6 +55,11 @@ public static class ParticleKinematics
     /// <summary>包含裁剪起点、固定 120 Hz 歌曲网格和当前点；不读取任何历史 Trail。</summary>
     public static ImmutableArray<ParticleTrailSample> GetTrail(ParticleBirth birth, long timeUs, ParticleOwner owner,
         ParticleQueryBudget budget, CancellationToken cancellationToken = default)
+        => GetTrail(birth, timeUs, owner, budget, null, cancellationToken);
+
+    // 附着粒子每个绝对网格点都需要当时的真实映射；网格和预算与普通粒子共用。
+    internal static ImmutableArray<ParticleTrailSample> GetTrail(ParticleBirth birth, long timeUs, ParticleOwner owner,
+        ParticleQueryBudget budget, Func<long, Point2>? projected, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(budget); cancellationToken.ThrowIfCancellationRequested(); ValidateAlive(birth, timeUs, owner);
         if (birth.Spec.TrailDurationUs == 0) return [];
@@ -66,14 +71,16 @@ public static class ParticleKinematics
         int count = start == timeUs ? 1 : checked(interior + 2);
         budget.ReserveTrailNodes(owner, count, timeUs); budget.ReserveBytes(owner, checked((long)count * 48), timeUs);
         var result = ImmutableArray.CreateBuilder<ParticleTrailSample>(count);
-        result.Add(new(start, Position(birth, start, owner)));
+        result.Add(new(start, At(start)));
         for (long index = first; index <= last; index++)
         {
             cancellationToken.ThrowIfCancellationRequested(); long sampleTime = SemanticSimulationGrid.TimeAt(index);
-            result.Add(new(sampleTime, Position(birth, sampleTime, owner)));
+            result.Add(new(sampleTime, At(sampleTime)));
         }
-        if (start != timeUs) result.Add(new(timeUs, Position(birth, timeUs, owner)));
+        if (start != timeUs) result.Add(new(timeUs, At(timeUs)));
         cancellationToken.ThrowIfCancellationRequested(); return result.MoveToImmutable();
+
+        Point2 At(long sampleUs) => projected?.Invoke(sampleUs) ?? Position(birth, sampleUs, owner);
     }
 
     private static Point2 Position(ParticleBirth birth, long timeUs, ParticleOwner owner)

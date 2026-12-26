@@ -43,5 +43,6 @@ public sealed record ScheduledBirth(ParticleIdentity Id, ParticleSource Source, 
     long BirthUs, long DeathUs, ParticleSpec Spec, CursorAnchorMode AnchorMode)
 {
     internal TimelineEvent? Trigger { get; init; }
+    internal CursorEmissionPlan? Plan { get; init; }
     internal string OriginOrder { get; init; } = "";
 }

@@ -101,21 +101,28 @@ internal sealed partial class FrameEffectHost
                 query.Request.OutputMode, query.Request.Target);
             return query.Memo.Read(key, () =>
             {
-                if (!query.TextFrames.TryGetValue(nodeUs, out var text))
-                {
-                    query.Budget.Time(nodeUs);
-                    // This call has no particle/visual reference, and keeps every
-                    // loaded pure instance and its original Declare result.
-                    text = Evaluate(nodeUs, query.Request.OutputMode, query.Request.Target, diagnostics, token,
-                        anchorBudget: query.Budget);
-                    long bytes = 1024L + text.FinalGeometry.Sum(static item => 768L + item.Clusters.Length * 192L)
-                        + 512L * (text.FinalLineGeometry.Length + text.FinalMarkGeometry.Length + text.FinalGroupGeometry.Length);
-                    query.Particles.ReserveBytes(owner.Pure!.ParticleOwner!, bytes, query.Request.TimeUs);
-                    query.TextFrames.Add(nodeUs, text);
-                }
+                var text = V2AnchorFrame(owner, nodeUs, query, diagnostics, token);
                 return V2SourcePoint(source, anchor, text);
             }, bytes => query.Particles.ReserveBytes(owner.Pure!.ParticleOwner!, bytes, query.Request.TimeUs), query.Budget);
         }
+    }
+
+    private PreparedRenderFrame V2AnchorFrame(ActiveEffect owner, long nodeUs, V2AnchorRequest query,
+        RuntimeDiagnosticBuffer diagnostics, CancellationToken token)
+    {
+        if (!query.TextFrames.TryGetValue(nodeUs, out var text))
+        {
+            query.Budget.Time(nodeUs);
+            // This call has no particle/visual reference, and keeps every
+            // loaded pure instance and its original Declare result.
+            text = Evaluate(nodeUs, query.Request.OutputMode, query.Request.Target, diagnostics, token,
+                anchorBudget: query.Budget);
+            long bytes = 1024L + text.FinalGeometry.Sum(static item => 768L + item.Clusters.Length * 192L)
+                + 512L * (text.FinalLineGeometry.Length + text.FinalMarkGeometry.Length + text.FinalGroupGeometry.Length);
+            query.Particles.ReserveBytes(owner.Pure!.ParticleOwner!, bytes, query.Request.TimeUs);
+            query.TextFrames.Add(nodeUs, text);
+        }
+        return text;
     }
 
     private static Point2 V2SourcePoint(ParticleSource source, CursorAnchorMode anchor, PreparedRenderFrame text)

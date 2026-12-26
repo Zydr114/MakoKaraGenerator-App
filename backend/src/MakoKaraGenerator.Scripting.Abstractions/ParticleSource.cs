@@ -19,6 +19,17 @@ public abstract record ParticleSource
         /// <inheritdoc/>
         public override BindingId BindingId => default;
     }
+    /// <summary>显式字簇上的几何发射源；装载变更即产生新的来源。</summary>
+    public sealed record Shape : ParticleSource
+    {
+        internal Shape(V2.EmitterSourceKind kind, V2.TextClusterTarget target) { Kind = kind; Target = target; }
+        /// <summary>实际声明的源类型。</summary>
+        public V2.EmitterSourceKind Kind { get; }
+        /// <summary>固定的源字簇及装载。</summary>
+        public V2.TextClusterTarget Target { get; }
+        /// <inheritdoc/>
+        public override BindingId BindingId => Target.BindingId;
+    }
     /// <summary>真实播放头及其出生时的源身份。</summary>
     public sealed record Cursor : ParticleSource
     {

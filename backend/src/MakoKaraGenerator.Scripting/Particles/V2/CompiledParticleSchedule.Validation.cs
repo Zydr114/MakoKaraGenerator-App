@@ -21,9 +21,10 @@ public sealed partial class CompiledParticleSchedule
                 || emitter.Rate.Segments.IsDefault || emitter.Rate.EnabledRanges.IsDefault || !Enum.IsDefined(emitter.AnchorMode)
                 || emitter.Bridge is null || !Enum.IsDefined(emitter.Bridge.Mode) || emitter.Bridge.DurationUs < 0
                 || emitter.Bridge.Mode == TransitionMode.Bridge && emitter.Bridge.DurationUs == 0
-                || emitter.Bridge.GapLimitUs < 0 || emitter.Bridge.Curve is null)
+                || emitter.Bridge.GapLimitUs < 0 || emitter.Bridge.Curve is null || !emitter.ValidSource)
                 throw Invalid(owner, "连续计划的发射器、时间轨或桥接声明无效。");
             ValidateSpec(emitter.Particle, owner);
+            if (emitter.Source is { } geometry) budget.ReserveBytes(owner, geometry.GeometryBytes);
             budget.Reserve(owner, rateEntries: checked(emitter.Rate.Segments.Length + emitter.Rate.EnabledRanges.Length));
             budget.ReserveBytes(owner, checked((long)emitter.Rate.Segments.Length * 4096 + (long)emitter.Rate.EnabledRanges.Length * 64));
             long previous = -1;
@@ -107,7 +108,12 @@ public sealed partial class CompiledParticleSchedule
             throw Invalid(owner, "连续来源必须是有效真实半开区段。");
         bool valid = (interval.Head, interval.Source) switch
         {
+            (ParticleHead.Fixed head, ParticleSource.Shape shape) => head.Source == shape && plan.Source?.Target == shape.Target
+                && plan.Source.Kind == shape.Kind,
+            (ParticleHead.Fixed head, ParticleSource.Canvas canvas) => head.Source == canvas
+                && plan.Source is { Target: null, IsGlyph: false } && plan.Source.Kind == canvas.Kind,
             (ParticleHead.Normal head, ParticleSource.Cursor cursor) => head.Track.IsValid && head.Binding.IsValid
+                && plan.Source is null or { IsGlyph: true, Target: null }
                 && head.Track == cursor.Track && head.Binding == cursor.BindingId
                 && interval.Range.StartUs >= cursor.Identity.TimeRange.StartUs && interval.Range.EndUs <= cursor.Identity.TimeRange.EndUs,
             (ParticleHead.Bridge head, ParticleSource.Bridge bridge) => head.Source == bridge && plan.Bridge.Mode == TransitionMode.Bridge

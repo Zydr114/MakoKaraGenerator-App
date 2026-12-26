@@ -9,6 +9,7 @@ internal static class ParticleIdentityEncoding
 {
     internal static long HeadCharacters(ParticleHead head) => head switch
     {
+        ParticleHead.Fixed headSource => 64L + SourceCharacters(headSource.Source),
         ParticleHead.Normal normal => 64L + normal.Track.Value.Length + normal.Binding.Value.Length,
         ParticleHead.Bridge bridge => 64L + SourceCharacters(bridge.Source),
         _ => throw new ArgumentException("未知粒子 head。", nameof(head)),
@@ -16,6 +17,8 @@ internal static class ParticleIdentityEncoding
     internal static long SourceCharacters(ParticleSource source) => source switch
     {
         ParticleSource.Canvas => 64L,
+        ParticleSource.Shape shape => 192L + shape.Target.TokenId.Value.Length + shape.Target.BindingId.Value.Length
+            + shape.Target.DrawUnitId.Value.Length + (shape.Target.RubyId?.Value.Length ?? 0),
         ParticleSource.Cursor cursor => 128L + cursor.Track.Value.Length + CursorCharacters(cursor.Identity),
         ParticleSource.Bridge bridge => 256L + bridge.Track.Value.Length + bridge.TransitionId.Value.Length
             + CursorCharacters(bridge.From) + CursorCharacters(bridge.To),
@@ -26,12 +29,15 @@ internal static class ParticleIdentityEncoding
     };
     internal static string Head(ParticleHead head) => head switch
     {
+        ParticleHead.Fixed headSource => Encode("fixed", Source(headSource.Source)),
         ParticleHead.Normal normal => Encode("normal", normal.Track.Value, normal.Binding.Value),
         ParticleHead.Bridge bridge => Encode("bridge", Source(bridge.Source)),
         _ => throw new ArgumentException("未知粒子 head。", nameof(head)),
     };
     internal static string Source(ParticleSource source) => source switch
     {
+        ParticleSource.Shape shape => Encode("shape", shape.Kind.ToString(), shape.Target.TokenId.Value, shape.Target.BindingId.Value,
+            shape.Target.DrawUnitId.Value, Number(shape.Target.UnitIndex), shape.Target.RubyId?.Value ?? ""),
         ParticleSource.Canvas canvas => Encode("canvas", canvas.Kind.ToString()),
         ParticleSource.Cursor cursor => Encode("cursor", cursor.Track.Value, Cursor(cursor.Identity)),
         ParticleSource.Bridge bridge => Encode("bridge", bridge.Track.Value, Cursor(bridge.From), Cursor(bridge.To),

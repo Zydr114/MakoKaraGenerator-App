@@ -6,6 +6,8 @@ namespace MakoKaraGenerator.Scripting.V2;
 public abstract record ParticleHead
 {
     private ParticleHead() { }
+    /// <summary>显式装载字簇或独立画布上的固定来源独享一条配额。</summary>
+    public sealed record Fixed(ParticleSource Source) : ParticleHead;
     /// <summary>同轨道与真实装载共享连续配额，保留 reload 身份。</summary>
     public sealed record Normal(CursorTrackId Track, BindingId Binding) : ParticleHead;
     /// <summary>每个真实转换与飞行窗使用独立配额。</summary>

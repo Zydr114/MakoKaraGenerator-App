@@ -67,7 +67,7 @@ public sealed partial class CompiledParticleSchedule
                 var origin = new ParticleOrigin.Continuous(episode.Head, episode.Range.StartUs, sequence);
                 result.Add(new(new(_owner.InstanceId, episode.Plan.Id, origin), episode.SourceAt(birth, context), null,
                     birth, checked(birth + episode.Plan.Particle.LifetimeUs), episode.Plan.Particle, episode.Plan.AnchorMode)
-                { OriginOrder = episode.HeadOrder });
+                { OriginOrder = episode.HeadOrder, Plan = episode.Plan.Source is null ? null : episode.Plan });
                 if (sequence == selection.Last) break;
                 sequence++;
             }

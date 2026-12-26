@@ -7,6 +7,16 @@ public enum EmitterSourceKind
     AudioBeat,
     /// <summary>真实起音。</summary>
     AudioOnset,
+    /// <summary>按弧长采样轮廓。</summary>
+    GlyphOutline,
+    /// <summary>填充区域。</summary>
+    GlyphInterior,
+    /// <summary>当前扫字纵线上的真实笔画。</summary>
+    SweepInk,
+    /// <summary>作者的有限路径。</summary>
+    Path,
+    /// <summary>作者的三角形网格。</summary>
+    Mesh,
 }
 
 /// <summary>声明时固定来源。音频事件只由宿主从已授权的主音轨解析。</summary>

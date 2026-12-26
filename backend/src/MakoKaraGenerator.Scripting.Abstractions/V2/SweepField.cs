@@ -36,20 +36,22 @@ public readonly ref struct SweepIndex
     {
         foreach (var line in _lines)
             if (line.Target == target)
-                return Single(line.ProgressPath, _index.Content.GetLine(target.LineId).TimeRange);
+                return Single(line.ProgressPath, _index.Content.GetLine(target.LineId).TimeRange, _timeUs);
         return default;
     }
 
-    private SweepSample Token(TokenGeometrySample? family)
+    private SweepSample Token(TokenGeometrySample? family) => Token(family, _index.Content, _timeUs);
+
+    private static SweepSample Token(TokenGeometrySample? family, ContentCatalog content, long timeUs)
     {
         if (family?.ProgressPath is not { } path) return default;
-        if (!family.SweepSegments.IsDefaultOrEmpty) return SweepSample.At(path, family.SweepSegments, _timeUs);
-        return _index.Content.TryGetToken(family.WithRuby.TokenId, out var source)
-            ? Single(path, source!.TimeRange) : default;
+        if (!family.SweepSegments.IsDefaultOrEmpty) return SweepSample.At(path, family.SweepSegments, timeUs);
+        return content.TryGetToken(family.WithRuby.TokenId, out var source)
+            ? Single(path, source!.TimeRange, timeUs) : default;
     }
 
-    private SweepSample Single(TextProgressPath path, TimeRange? time)
-        => time is { } range ? SweepSample.At(path, [new(range, 0, 1)], _timeUs) : default;
+    private static SweepSample Single(TextProgressPath path, TimeRange? time, long timeUs)
+        => time is { } range ? SweepSample.At(path, [new(range, 0, 1)], timeUs) : default;
 
     private SweepSample Cluster(TextClusterGeometrySample cluster)
     {
@@ -57,11 +59,18 @@ public readonly ref struct SweepIndex
         // 共享连字没有唯一的演唱路径，可按任一归属词元查询该字簇的交点。
         if (cluster.OwnerTokens.Length != 1 || _index.Family(new(unit.TokenId, unit.BindingId)) is not { } family)
             return default;
-        if (unit.RubyId is not { } rubyId) return Token(family);
+        return ClusterSample(cluster, family, _index.Content, _timeUs);
+    }
+
+    internal static SweepSample ClusterSample(TextClusterGeometrySample cluster, TokenGeometrySample family,
+        ContentCatalog content, long timeUs)
+    {
+        if (cluster.OwnerTokens.Length != 1) return default;
+        if (cluster.Target.RubyId is not { } rubyId) return Token(family, content, timeUs);
         foreach (var ruby in family.Ruby)
         {
             if (ruby.RubyId != rubyId || ruby.SweepPaths.IsDefaultOrEmpty) continue;
-            var segments = _index.Content.GetRuby(rubyId).Segments;
+            var segments = content.GetRuby(rubyId).Segments;
             int end = 0;
             for (int i = 0; i < segments.Length && i < ruby.SweepPaths.Length; i++)
             {
@@ -69,9 +78,9 @@ public readonly ref struct SweepIndex
                 end += segment.Text.Length;
                 if (cluster.Utf16Start >= end) continue;
                 var path = ruby.SweepPaths[i];
-                if (segment.TimeRange is not null) return Single(path, segment.TimeRange);
+                if (segment.TimeRange is not null) return Single(path, segment.TimeRange, timeUs);
                 // 未定时片段沿用底字的分段时钟，但按注音自己的绘制路径推进。
-                return SweepSample.At(path, family.SweepSegments, _timeUs);
+                return SweepSample.At(path, family.SweepSegments, timeUs);
             }
         }
         return default;

@@ -29,7 +29,31 @@ public sealed record BridgePolicy(TransitionMode Mode, long DurationUs, long Gap
 
 /// <summary>绑定内每个真实播放头独立发射；同轨道和装载的相接词语保留小数配额。</summary>
 public sealed record CursorEmissionPlan(EmitterId Id, RateTrack Rate, ParticleSpec Particle,
-    CursorAnchorMode AnchorMode, BridgePolicy Bridge);
+    CursorAnchorMode AnchorMode, BridgePolicy Bridge)
+{
+    /// <summary>省略时保持原播放头发射行为。几何来源使用 Jump，禁止跨无墨迹的间隙桥接。</summary>
+    public EmitterSource? Source { get; init; }
+    /// <summary>速度与出生散布的坐标空间；独立画布源只接受 Canvas。</summary>
+    public ParticleSpace Space { get; init; }
+    /// <summary>默认出生即脱离。FollowPath 仅用于路径。</summary>
+    public Attachment Attachment { get; init; }
+    /// <summary>跟随的文字装载结束后，从该装载最后可用的时刻继续取映射。默认停止显示。</summary>
+    public bool HoldLastAnchor { get; init; }
+
+    internal bool ValidSource
+    {
+        get
+        {
+            if (!Enum.IsDefined(Space) || !Enum.IsDefined(Attachment)) return false;
+            if (Source is null) return Space == ParticleSpace.Canvas && Attachment == Attachment.DetachAtBirth && !HoldLastAnchor;
+            if (Source.IsRhythm || Bridge.Mode != TransitionMode.Jump) return false;
+            bool hasTarget = Source.IsGlyph || Source.Target is not null;
+            return (hasTarget || Space == ParticleSpace.Canvas && Attachment != Attachment.FollowTarget)
+                && (Attachment != Attachment.FollowPath || Source.Curve is not null)
+                && (!HoldLastAnchor || hasTarget && Attachment != Attachment.DetachAtBirth);
+        }
+    }
+}
 
 /// <summary>固定真实事件的一行 Burst；时间、occurrence 和排序均从宿主事件表重新取得。</summary>
 public sealed record BurstEventRow(EventId EventId, int Count, BurstAnchor Anchor, ParticleSpec Particle);

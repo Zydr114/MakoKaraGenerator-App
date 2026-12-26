@@ -27,6 +27,23 @@ internal sealed partial class FrameEffectHost
         List<EmissionBurstAnchor> bursts = [];
         foreach (var plan in pure.Prepared.Particles.Continuous)
         {
+            if (plan.Source?.Target is { } target)
+            {
+                if (!outputLoads.TryGetValue(target.BindingId, out var load) || !scope.TokenIds.Contains(target.TokenId)
+                    || !pure.Source.Indexes.Layout.GetBaseAt(load.RevealTimeUs, new SourceFilter.Project()).Tokens.Any(family =>
+                        family.WithRuby.BindingId == target.BindingId && family.WithRuby.TokenId == target.TokenId
+                        && family.Clusters.Any(cluster => cluster.Target == target && cluster.OwnerTokens.All(scope.TokenIds.Contains))))
+                    throw new EffectOutputException("ParticleTargetOutsideBinding", "粒子字簇必须属于实例的实际输出装载。");
+                var shape = new ParticleSource.Shape(plan.Source.Kind, target);
+                Add(new(plan.Id, new ParticleHead.Fixed(shape), shape, new(load.RevealTimeUs, load.HideTimeUs ?? long.MaxValue)));
+                continue;
+            }
+            if (plan.Source is { IsGlyph: false } geometrySource)
+            {
+                var canvas = new ParticleSource.Canvas(geometrySource.Kind, default);
+                Add(new(plan.Id, new ParticleHead.Fixed(canvas), canvas, new(0, long.MaxValue)));
+                continue;
+            }
             foreach (var track in tracks)
                 foreach (var segment in pure.Source.Indexes.Cursors.GetSegments(track, new(0, long.MaxValue)))
                 {

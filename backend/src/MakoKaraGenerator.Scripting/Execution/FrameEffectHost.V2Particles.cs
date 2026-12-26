@@ -54,7 +54,14 @@ internal sealed partial class FrameEffectHost
             Dictionary<ParticleIdentity, ImmutableArray<ParticleTrailSample>> trails = [];
             foreach (var row in rows)
             {
-                token.ThrowIfCancellationRequested(); ParticleBirth? birth = null;
+                token.ThrowIfCancellationRequested();
+                if (row.Plan is { } geometryPlan)
+                {
+                    Invoke(active, "ResolveFinalAnchors", row.BirthUs, diagnostics, () =>
+                        AddGeometryParticle(active, row, geometryPlan, query, diagnostics, births, alive, trails, token));
+                    continue;
+                }
+                ParticleBirth? birth = null;
                 Invoke(active, "ResolveFinalAnchors", row.BirthUs, diagnostics, () =>
                 {
                     var anchor = ResolveV2Anchor(active, row, query, diagnostics, token);

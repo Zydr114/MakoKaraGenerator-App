@@ -164,6 +164,9 @@ public sealed class ParticleFrame
         birth.Spec.Validate();
         bool validOrigin = birth.Id.Origin switch
         {
+            ParticleOrigin.Continuous { Head: ParticleHead.Fixed head } continuous => birth.EventId is null
+                && head.Source == birth.Source && birth.Source is ParticleSource.Shape or ParticleSource.Canvas
+                && continuous.EpisodeStartUs >= 0 && continuous.EpisodeStartUs <= birth.BirthUs && continuous.SequenceStartingAt1 > 0,
             ParticleOrigin.Continuous { Head: ParticleHead.Normal head } continuous => birth.EventId is null
                 && head.Track.IsValid && head.Binding.IsValid && continuous.EpisodeStartUs >= 0
                 && continuous.EpisodeStartUs <= birth.BirthUs && continuous.SequenceStartingAt1 > 0

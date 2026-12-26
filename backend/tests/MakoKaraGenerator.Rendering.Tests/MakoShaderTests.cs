@@ -127,6 +127,56 @@ public sealed class MakoShaderTests
             Pixels(graph, inputs with { SweepSegments = [.. Enumerable.Repeat(inputs.SweepSegments[0], 17)] })).Code);
     }
 
+    [SkippableTheory]
+    [InlineData(false)] [InlineData(true)]
+    public void 变形表内读取字簇独立坐标并在域外使用逆仿射(bool gpu)
+    {
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
+        using var device = BaseMaterialRuntimeTests.Device(gpu);
+        using var graph = Graph(device, """
+            half4 main(float2 p) { return half4(mako.glyphUV, mako.originalPosition.x / 8, 1); }
+            """);
+        var inputs = new SkiaGraphShaderInputs
+        {
+            CanvasToLocal = new(1, 0, 0, 1, 1, 0),
+            GlyphBounds = new(1, 0, 9, 8),
+            CreateLocalMap = (_, _) =>
+            {
+                using var runtime = SKRuntimeEffect.CreateShader("""
+                    half4 main(float2 p) {
+                        return p.x<4 ? half4(3,2,0.25,0.5) : half4(-65504.0,0,0,0);
+                    }
+                    """, out _);
+                return (runtime.ToShader(), null);
+            },
+        };
+        var pixels = Pixels(graph, inputs);
+        Assert.InRange(pixels[2], (byte)63, (byte)65);
+        Assert.InRange(pixels[1], (byte)127, (byte)128);
+        Assert.InRange(pixels[0], (byte)95, (byte)97);
+        Assert.InRange(pixels[18], (byte)142, (byte)145);
+        Assert.InRange(pixels[16], (byte)174, (byte)176);
+    }
+
+    [Fact]
+    public void 所有自动输入可共同编译且保留浮点预算()
+    {
+        var program = Program("""
+            half4 main(float2 p) {
+                float2 a = mako.lineLocal+mako.tokenLocal+mako.glyphLocal+mako.localUV+mako.lineUV+mako.glyphUV;
+                float2 b = mako.screenUV+mako.canvasPx+mako.originalPosition+mako.projectedPosition+mako.targetSize;
+                float c = mako.time+mako.fontSize+mako.visualIndex+mako.clusterCount+mako.seed+mako.inkBounds.x
+                    +mako.revealProgress+mako.exitProgress+mako.singingProgress+mako.sweepProgress+mako.sweepDistance
+                    +mako.sweepCoverage+mako.sweepAge+mako.sweepSpeed+mako.sweepDirection;
+                return half4(a+b,c,mako.coverage+mako.fillCoverage+mako.strokeCoverage);
+            }
+            """);
+        Assert.InRange(program.ScalarCount, 1, ShaderProgramDefinition.DefaultScalarBudget);
+        using var shader = CompiledRuntimeShader.Compile(program);
+        Assert.Equal("ShaderUniformBudgetExceeded", Assert.Throws<ShaderProgramException>(() =>
+            CompiledRuntimeShader.Compile(program, 1)).Code);
+    }
+
     [Fact]
     public void 图与材质逐导出核对权限且自动覆盖沿用图捕获约束()
     {

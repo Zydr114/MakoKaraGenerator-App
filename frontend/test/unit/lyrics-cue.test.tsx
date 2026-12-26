@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AudioController } from '../../src/editor/audio/audio-controller';
 import type { EditorLine } from '../../src/editor/model/lyrics';
+import { PausedCue } from '../../src/editor/lyrics/PausedCue';
+import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
 import { TimingCue } from '../../src/editor/lyrics/TimingCue';
 
 const target = { branchId: 'b', lineId: '1', tokenId: 't', rubyId: 'r' };
@@ -55,4 +57,37 @@ it('回放时不把待打的下一句误报为当前任务', () => {
   const cue = show({ playing: true, audition: true });
   expect(cue).toContain('回放这一句');
   expect(cue).not.toContain('听到');
+});
+
+function paused(finishedId: string | null, needsWordTimes = true) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const preview = vi.fn();
+  const playRange = vi.fn();
+  const timed = lines.map((line, i) => {
+    const time = { startUs: i * 1_000_000, endUs: (i + 1) * 1_000_000 };
+    return { ...line, ...time, tokens: needsWordTimes ? line.tokens.map(token => ({ ...token, ...time })) : line.tokens };
+  });
+  const state = { lines: timed, branchId: 'b', selection: { lineId: '2', tokenId: 'u' }, summary: {} } as EditorState;
+  const player = { state: { durationUs: 5_000_000 }, state$: { subscribe: () => () => {}, get: () => ({ status: 'ready' }) }, playRange } as unknown as AudioController;
+  act(() => root.render(<PausedCue state={state} audio={player} session={{ state } as EditorSession} languages={{}} keys={{}}
+    needsWordTimes={needsWordTimes} onPreview={preview} finishedId={finishedId} onSelect={vi.fn()} onPhonetics={vi.fn()} />));
+  cleanups.push(() => act(() => root.unmount()));
+  return { host, timed, preview, playRange };
+}
+it('刚收尾优先上一句，精调后回放和看成片跟随选中句', () => {
+  expect(paused('1').host.textContent).toContain('第 1 句已收尾');
+  const { host, timed, preview, playRange } = paused(null);
+  const click = (text: string) => act(() => [...host.querySelectorAll('button')].find(button => button.textContent === text)!.click());
+  click('回放这一句');
+  expect(playRange).toHaveBeenCalledWith(1_000_000, 2_000_000);
+  click('看第 2 句成片');
+  expect(preview).toHaveBeenCalledWith(timed[1], 1_500_000);
+});
+it('静态来源有整句时间就能预览，不建议重新跟打', () => {
+  const { host } = paused(null, false);
+  expect(host.textContent).toContain('静态显示');
+  expect(host.textContent).toContain('看第 2 句成片');
+  expect(host.textContent).not.toContain('跟打');
 });

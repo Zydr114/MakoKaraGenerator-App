@@ -1244,7 +1244,7 @@ export function Workspace(props: {
               repairing={!!props.repair}
               pausedCue={!props.repair && audio && (
                 <PausedCue state={state} session={session} audio={audio} keys={prefs.keymapOverrides} languages={languages}
-                  finishedId={finishedId} onPhonetics={() => setOpenPhoneticsRequest(n => n + 1)} onSelect={select}
+                  finishedId={finishedId} needsWordTimes={needsWordTimes} onPhonetics={() => setOpenPhoneticsRequest(n => n + 1)} onSelect={select}
                   onPreview={(line, timeUs) => {
                     if (audio.playing || !session.state.lines.includes(line)) return;
                     audio.seek(timeUs);

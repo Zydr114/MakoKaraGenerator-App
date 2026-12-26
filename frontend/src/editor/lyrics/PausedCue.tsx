@@ -17,6 +17,7 @@ export function PausedCue(props: {
   keys: TimingPreferences['keymapOverrides'];
   languages: Record<string, Language>;
   finishedId: string | null;
+  needsWordTimes: boolean;
   onPhonetics: () => void;
   onSelect: (selection: Selection) => void;
   onPreview: (line: EditorLine, timeUs: number) => void;
@@ -25,7 +26,7 @@ export function PausedCue(props: {
   const { branchId, lines, selection } = state;
   const branch = state.branches?.find(item => item.id === branchId);
   const status = useObservableSelector(audio.state$, value => value.status);
-  const guide = useMemo(() => timingGuide(lines), [lines]);
+  const guide = useMemo(() => props.needsWordTimes ? timingGuide(lines) : { kind: 'static' as const }, [lines, props.needsWordTimes]);
   const { current } = resolveBeatStep(lines, selection);
   const finishedAt = props.finishedId ? lines.findIndex(line => line.id === props.finishedId) : -1;
   const finished = lines[finishedAt];
@@ -42,10 +43,11 @@ export function PausedCue(props: {
   </span>;
 
   const preview = (line: EditorLine, number: number, timeUs: number, done: boolean) => {
-    const inRange = timeUs < audio.state.durationUs;
+    const inRange = timeUs >= 0 && timeUs < audio.state.durationUs;
+    const label = done ? `第 ${number} 句已收尾` : props.needsWordTimes ? '已有逐字时间' : '静态显示 · 按整句时间预览';
     return <span className="sf-live-pill" role="status">
-      <span>{done ? `第 ${number} 句已收尾` : '已有逐字时间'}{!inRange && '，预览位置已超出音频。请检查时间或更换音频。'}</span>
-      {done && isTimed(line) && line.startUs < audio.state.durationUs && (
+      <span>{label}{!inRange && '，预览位置已超出音频。请检查时间或更换音频。'}</span>
+      {isTimed(line) && line.startUs < audio.state.durationUs && line.endUs > 0 && (
         <Button size="sm" variant="tonal" icon="play_arrow" onPress={() => audio.playRange(line.startUs, line.endUs)}>回放这一句</Button>
       )}
       {inRange && <Button variant="filled" size="sm" icon="movie" onPress={() => props.onPreview(line, timeUs)}>
@@ -56,10 +58,26 @@ export function PausedCue(props: {
 
   const finishedUs = finished && lineCoverage(finished).previewUs;
   if (finished && finishedUs !== undefined) return preview(finished, finishedAt + 1, finishedUs, true);
-  if (guide.kind === 'ready') return preview(guide.line, guide.number, guide.previewUs, false);
+  if (guide.kind === 'ready') {
+    const currentUs = currentLine && lineCoverage(currentLine).previewUs;
+    return currentLine && current && currentUs !== undefined
+      ? preview(currentLine, current.lineIndex + 1, currentUs, false)
+      : preview(guide.line, guide.number, guide.previewUs, false);
+  }
   if (state.summary.isReadOnly) return <span className="sf-live-pill">只读工程 · 按 {play} 试听，可查看已有时间。</span>;
   if (branch && branch.role !== 'primary' && branch.timingMode !== 'independent') {
     return <span className="sf-live-pill">{branch.name} · {branch.timingMode === 'followPrimary' ? '请在主歌词检查关联句的时间' : '可在编辑模式整理文字'}</span>;
+  }
+  if (guide.kind === 'static') {
+    const index = selection ? lines.findIndex(l => l.id === selection.lineId) : 0;
+    const line = lines[index];
+    if (!line) return null;
+    if (isTimed(line) && line.endUs > line.startUs && line.status !== 'invalid') {
+      return preview(line, index + 1, Math.floor((line.startUs + line.endUs) / 2), false);
+    }
+    return <span className="sf-live-pill">静态显示，只需设置整句时间
+      <Button size="sm" variant="tonal" icon="my_location" onPress={() => props.onSelect({ lineId: line.id })}>调整本句起止</Button>
+    </span>;
   }
   if (guide.kind === 'empty' || !current) return <span className="sf-live-pill">暂无可打拍的文字，请先编辑歌词。</span>;
   if (guide.kind === 'lineRange') {

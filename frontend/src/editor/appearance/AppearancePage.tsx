@@ -188,7 +188,12 @@ export function AppearancePage(props: {
     });
   };
 
-  const selectedLine = state.selection ? state.lines.find((l) => l.id === state.selection!.lineId) : undefined;
+  const selectedIndex = state.selection ? state.lines.findIndex((l) => l.id === state.selection!.lineId) : -1;
+  const selectedLine = state.lines[selectedIndex];
+  const target = view.targets.length === 1 ? view.targets[0] : undefined;
+  const replay = selectedLine && isTimed(selectedLine) && selectedLine.status !== 'invalid' && selectedLine.endUs > selectedLine.startUs &&
+    (target?.kind === 'line' || target?.kind === 'token') && target.lineId === selectedLine.id && target.branchId === selectedLine.branchId
+    ? { number: selectedIndex + 1, startUs: selectedLine.startUs, endUs: selectedLine.endUs } : undefined;
   useEffect(() => {
     if (!audio) return;
     audio.setLoop(loopLine && selectedLine && isTimed(selectedLine) ? { startUs: selectedLine.startUs, endUs: selectedLine.endUs } : undefined);
@@ -256,7 +261,7 @@ export function AppearancePage(props: {
       }}
       center={
         <section className="stage-canvas appearance-canvas">
-          <PreviewPanel session={session} audio={audio} replacement={fill.replacement} warning={view.presetsPreview === false ? PRESETS_WARNING : undefined} />
+          <PreviewPanel session={session} audio={audio} replay={replay} replacement={fill.replacement} warning={view.presetsPreview === false ? PRESETS_WARNING : undefined} />
         </section>
       }
       right={{

@@ -81,10 +81,28 @@ function PreviewContent(props: PreviewProps) {
   return gpu ? <GpuPreviewPanel {...props} /> : <StaticPreviewPanel {...props} />;
 }
 
+interface ReplayLine {
+  number: number;
+  startUs: number;
+  endUs: number;
+}
+
+/** 只回放选定的一句，沿用原音频主时钟和循环设置。试调静帧没有播放入口。 */
+function LineReplay({ audio, line, ready }: { audio: AudioController; line: ReplayLine; ready: boolean }) {
+  const state = useObservable(audio.state$);
+  if (state.status !== 'ready' || line.startUs >= state.durationUs || line.endUs <= 0) return null;
+  const active = state.playing && state.rangeEndUs === Math.min(line.endUs, state.durationUs);
+  return <Button variant="tonal" size="sm" icon={active ? 'pause' : 'play_arrow'}
+    isDisabled={!active && !ready} onPress={() => active ? audio.pause() : audio.playRange(line.startUs, line.endUs)}>
+    {active ? `暂停第 ${line.number} 句` : `从第 ${line.number} 句开头播放`}
+  </Button>;
+}
+
 function StaticPreviewPanel(props: {
   session: EditorSession;
   audio: AudioController | null;
   warning?: string | undefined;
+  replay?: ReplayLine | undefined;
   replacement?: PreviewReplacement | undefined;
   overlay?: ((shown: ShownFrame | undefined) => ReactNode) | undefined;
 }) {
@@ -163,6 +181,8 @@ function StaticPreviewPanel(props: {
         <span className="muted">
           {view.status === 'rendering' ? '渲染中' : stale && view.status === 'error' ? '这是旧修订的画面' : ''}
         </span>
+        {props.replay && audio && <LineReplay audio={audio} line={props.replay}
+          ready={!!shown && !stale && view.status !== 'error'} />}
       </div>
       <PreviewStage size={size}>
         {view.frameUrl && <img src={view.frameUrl} alt="成片预览" />}
@@ -295,6 +315,8 @@ function GpuPreviewPanel(props: Parameters<typeof StaticPreviewPanel>[0]) {
     <div className="preview-title">
       <span className="pane-title-text">{shown?`成片 · ${badge} · 修订 ${shown.revision} · ${formatTime(shown.timeUs)}`:`成片 · ${badge}`}</span>
       <span className="muted">{view.status==='rendering'?'准备中':''}</span>
+      {props.replay && props.audio && <LineReplay audio={props.audio} line={props.replay}
+        ready={!!shown && shown.revision === state.summary.projectRevision && view.status !== 'error'} />}
       <Select label="GPU 预览规格" labelPlacement="none" size="sm" className="preview-quality" value={quality} options={GPU_QUALITIES} onChange={setQuality}/>
     </div>
     <PreviewStage size={size}>

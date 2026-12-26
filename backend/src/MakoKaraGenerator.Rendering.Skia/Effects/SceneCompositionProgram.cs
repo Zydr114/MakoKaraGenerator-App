@@ -15,7 +15,7 @@ internal sealed partial class SceneCompositionProgram : IDisposable
     private readonly GraphExecutionBudget _budget;
     private readonly ImageSurfaceBudgetSession _surfaceBudget;
     private readonly CompositionPayloadPrograms _payloadPrograms;
-    private readonly CompiledRuntimeShader _replace, _coverageUnion;
+    private readonly CompiledRuntimeShader _replace, _coverageUnion, _blendMaterial;
     // 与 CompiledImageGraph 同一开关：关闭时不为颜色预乘检查同步提交或读回。
     private readonly bool _pixelChecks;
     private bool _disposed;
@@ -42,6 +42,7 @@ internal sealed partial class SceneCompositionProgram : IDisposable
             union = CompiledRuntimeShader.Compile(new("host/scene-coverage-max.sksl",
                 "uniform shader a; uniform shader b; half4 main(float2 p) { return half4(0,0,0,max(a.eval(p).a,b.eval(p).a)); }",
                 ShaderProgramDefinition.RasterProfile, [], [new("a", ShaderSurfaceKind.Coverage), new("b", ShaderSurfaceKind.Coverage)]), cancellationToken: cancellationToken);
+            _blendMaterial = CompileMaterialBlend(cancellationToken);
             _surfaceBudget = surfaceBudget; _payloadPrograms = payload; _replace = replace; _coverageUnion = union;
             _releaseDeviceLease = release;
         }
@@ -65,7 +66,7 @@ internal sealed partial class SceneCompositionProgram : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
-            try { _coverageUnion.Dispose(); _replace.Dispose(); _payloadPrograms.Dispose(); _surfaceBudget.Dispose(); }
+            try { _blendMaterial.Dispose(); _coverageUnion.Dispose(); _replace.Dispose(); _payloadPrograms.Dispose(); _surfaceBudget.Dispose(); }
             finally { _releaseDeviceLease?.Invoke(); }
         }
     }

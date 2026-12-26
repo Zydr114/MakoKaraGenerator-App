@@ -206,7 +206,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     /// <inheritdoc/>
     public RenderFrame Render(RenderRequest request) => RenderCore(request, null);
 
-    private RenderFrame RenderCore(RenderRequest request, SceneFrame? measuredScene)
+    private RenderFrame RenderCore(RenderRequest request, SceneFrame? measuredScene, Func<long, SceneFrame>? measureSample = null)
     {
         lock (_device.SynchronizationRoot)
             return RenderToOutput(request, measuredScene, (surface, info, target, diagnostics) =>
@@ -277,7 +277,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
                     srgb.Dispose();
                     throw;
                 }
-            });
+            }, measureSample);
     }
 
     private RenderFrame ReadGpuPackedNv12Frame(SKSurface srgbSurface, RenderTarget target, long timeUs, DrawDiagnostics diagnostics)
@@ -508,10 +508,10 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         long startTimestamp = prepareStartTimestamp ?? System.Diagnostics.Stopwatch.GetTimestamp();
         lock (_device.SynchronizationRoot)
         {
+            request = PreparedShutterExposure.ResolveForDrawing(request);
             ValidateRenderPreconditions(request, out Composition composition, out RenderTarget target);
             SKColorType colorType = PreviewTransportSelector.ToSkColorType(port.PoolInfo.PixelFormat);
             SKImageInfo info = new(target.PixelWidth, target.PixelHeight, colorType, SKAlphaType.Premul, SkiaColorSpaces.Srgb);
-            using var backgroundScope = _backgroundFrames.BeginBackgroundFrameScope(request);
             using IPreviewFrameTarget frameTarget = port.BeginFrame(_device, info, target);
             var key = (target.PixelWidth, target.PixelHeight);
             if (_outputSurfaceKey != key)
@@ -520,7 +520,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
             _reusableOutputSurface = null;
             try
             {
-                DrawDiagnostics diagnostics = DrawSceneToSurface(linear, request, composition, target, null);
+                DrawDiagnostics diagnostics = DrawExposureToSurface(linear, request, composition, target, null);
                 using var image = linear.Snapshot() ?? throw new InvalidOperationException("无法固定线性预览帧。");
                 using var copy = new SKPaint { BlendMode = SKBlendMode.Src, IsAntialias = false };
                 frameTarget.Surface.Canvas.DrawImage(image, 0, 0, copy);
@@ -598,8 +598,11 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         }
     }
 
-    private DrawDiagnostics DrawSceneToSurface(SKSurface surface, RenderRequest request, Composition composition, RenderTarget target, SceneFrame? measuredScene)
+    private DrawDiagnostics DrawSceneToSurface(SKSurface surface, RenderRequest request, Composition composition, RenderTarget target,
+        SceneFrame? measuredScene, ImageSurfaceBudgetFrame frameResources, SkiaOverlayRenderer.SvgRenderWorkBudget svgWork,
+        GroupCompositionBudget? sharedWork)
     {
+        using var backgroundScope = _backgroundFrames.BeginBackgroundFrameScope(request);
         ImmutableArray<RenderImageEffectDiagnostic> imageDiagnostics = [];
         ImmutableArray<RenderMaterialDiagnostic> materialDiagnostics = [];
         RuntimeDiagnosticSnapshot sceneDiagnostics = request.PreparedFrame?.DiagnosticSnapshot ?? RuntimeDiagnosticSnapshot.Empty;
@@ -628,14 +631,12 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
 
         // 主绘制包含材质/图等嵌套阶段，不包含背景取帧、快照复制和最终输出提交/回读。
         using var drawing = PerformanceTelemetry.Measure(PerformancePhase.Draw);
-        using var frameResources = _surfaceBudget.BeginFrame();
         using var spriteImages = _overlays.BorrowSpriteImages(request, frameResources);
         using var svgInputs = _overlays.BorrowSvgInputs(request, frameResources);
-        var svgWork = _overlays.BeginSvgWork();
-        using var backdropFrame = CaptureSceneBackdrop(surface, request, frameResources, svgWork);
+        using var backdropFrame = CaptureSceneBackdrop(surface, request, frameResources, svgWork, sharedWork);
         var plan = BuildRenderFramePlan(request, measuredScene);
         bool hasSurfaces = request.PreparedFrame?.OverlayBatches.Any(static batch => batch is Scripting.V2.TextSurfaceBatch) == true;
-        var work = hasSurfaces && backdropFrame is null ? new GroupCompositionBudget() : null;
+        var work = hasSurfaces && backdropFrame is null ? sharedWork ?? new GroupCompositionBudget() : null;
         using var passes = work is null ? null : frameResources.BeginScenePassBudget(() => work.Pass());
         if (hasSurfaces)
         {
@@ -656,12 +657,12 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
     }
 
     private T RenderToOutput<T>(RenderRequest request, SceneFrame? measuredScene,
-        Func<SKSurface, SKImageInfo, RenderTarget, DrawDiagnostics, T> output)
+        Func<SKSurface, SKImageInfo, RenderTarget, DrawDiagnostics, T> output, Func<long, SceneFrame>? measureSample = null)
     {
+        request = PreparedShutterExposure.ResolveForDrawing(request);
         ValidateRenderPreconditions(request, out Composition composition, out RenderTarget target);
         SKImageInfo outputInfo = new(target.PixelWidth, target.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul, SkiaColorSpaces.Srgb);
         SKImageInfo info = SkiaColorSpaces.LinearColor(target.PixelWidth, target.PixelHeight);
-        using var backgroundScope = _backgroundFrames.BeginBackgroundFrameScope(request);
         var key = (target.PixelWidth, target.PixelHeight);
         if (_outputSurfaceKey != key)
             ReleaseOutputSurface();
@@ -671,7 +672,7 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         _reusableOutputSurface = null;
         try
         {
-            DrawDiagnostics diagnostics = DrawSceneToSurface(surface, request, composition, target, measuredScene);
+            DrawDiagnostics diagnostics = DrawExposureToSurface(surface, request, composition, target, measuredScene, measureSample);
             T result = output(surface, outputInfo, target, diagnostics);
             _reusableOutputSurface?.Dispose();
             _outputSurfaceKey = key;

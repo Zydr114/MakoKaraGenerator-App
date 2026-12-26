@@ -68,13 +68,13 @@ public sealed partial class SkiaRenderPipeline
     }
 
     private SceneBackdropFrame? CaptureSceneBackdrop(SKSurface main, RenderRequest request,
-        ImageSurfaceBudgetFrame resources, SkiaOverlayRenderer.SvgRenderWorkBudget svgWork)
+        ImageSurfaceBudgetFrame resources, SkiaOverlayRenderer.SvgRenderWorkBudget svgWork, GroupCompositionBudget? sharedWork)
     {
         SceneEffectOwner? owner = FindSceneBackdropOwner(request);
         if (owner is null) return null;
         try
         {
-            var work = new GroupCompositionBudget();
+            var work = sharedWork ?? new GroupCompositionBudget();
             var composition = request.Project.Composition;
             using var state = new ImageObjectState(new(0, 0, composition.CanvasWidth, composition.CanvasHeight), _surfaceBudget.Limits, resources);
             var passLease = resources.BeginScenePassBudget(() => work.Pass());

@@ -75,6 +75,8 @@ public sealed partial class SkiaRenderPipeline
         Dictionary<string, SceneTreeGeometry> references = [];
         var nodes = SceneTreeGeometryResolver.Resolve(snapshot.LyricPresentation.WithDefaultPrograms(snapshot.Lyrics).Nodes,
             snapshot.Composition.CanvasWidth, snapshot.Composition.CanvasHeight, references);
-        return new(RenderCore(request with { Project = snapshot }, scene), scene, nodes, references);
+        var draw = ReferenceEquals(snapshot, request.Project) ? request : request with { Project = snapshot, Exposure = null };
+        return new(RenderCore(draw, scene, time => _geometry.MeasureSceneFrame(snapshot, time, editingLineId, layoutReference, editingCueId)),
+            scene, nodes, references);
     }
 }

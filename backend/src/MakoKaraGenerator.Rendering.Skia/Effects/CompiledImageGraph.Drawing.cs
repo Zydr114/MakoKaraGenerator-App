@@ -34,7 +34,7 @@ public sealed partial class CompiledImageGraph
                     children.Add("mkgLocalMap", new(localMap, ShaderSurfaceKind.Coverage));
                 }
                 using var native = program.CreateShader(uniforms, children, cancellationToken);
-                return Raster(shape, frame, kind, canvas => Draw(canvas, shape, native), resources, cancellationToken);
+                return Raster(shape, NodeFrame(node, frame), kind, canvas => Draw(canvas, shape, native), resources, cancellationToken, runtime.Format);
             }
             finally { foreach (var shader in owned) shader.Dispose(); localReservation?.Dispose(); }
         }
@@ -68,18 +68,17 @@ public sealed partial class CompiledImageGraph
         throw Error("UnsupportedGraphOperation", "nodes." + node.Id, "未支持操作。");
     }
     private SkiaGraphSurface Raster(GraphRect shape, ImageGraphFrameContext frame, ShaderSurfaceKind kind, Action<SKCanvas> draw,
-        ImageSurfaceBudgetFrame resources, CancellationToken cancellationToken)
+        ImageSurfaceBudgetFrame resources, CancellationToken cancellationToken, ShaderSurfaceFormat format = ShaderSurfaceFormat.Auto)
     {
         resources.ChargeScenePass(cancellationToken);
         using var performance = PerformanceTelemetry.Measure(PerformancePhase.Raster);
         int width = checked((int)Math.Round(shape.Width * frame.DensityX)), height = checked((int)Math.Round(shape.Height * frame.DensityY));
-        int bytesPerPixel = kind == ShaderSurfaceKind.Color ? 8 : 4;
+        var info = SurfaceInfo(width, height, kind, format);
+        int bytesPerPixel = info.BytesPerPixel;
         ImageSurfaceReservation? reservation = resources.Reserve(1, checked((long)width * height * bytesPerPixel), "ImageGraphRaster");
         try
         {
-            using var surface = _device.CreateSurface(kind == ShaderSurfaceKind.Color
-                ? SkiaColorSpaces.LinearColor(width, height)
-                : new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
+            using var surface = _device.CreateSurface(info);
             var canvas = surface.Canvas; canvas.ClipRect(new(0, 0, width, height)); canvas.Clear(SKColors.Transparent);
             canvas.SetMatrix(Matrix(new(frame.DensityX, 0, 0, frame.DensityY, -shape.Left * frame.DensityX, -shape.Top * frame.DensityY)));
             cancellationToken.ThrowIfCancellationRequested(); draw(canvas); cancellationToken.ThrowIfCancellationRequested();
@@ -118,7 +117,7 @@ public sealed partial class CompiledImageGraph
         }
         try
         {
-            return surface.Kind == ShaderSurfaceKind.Coverage
+            return surface.Kind != ShaderSurfaceKind.Color
                 ? source.ToRawShader(Edge(edge), Edge(edge), sampling, imageToLogical)
                 : source.ToShader(Edge(edge), Edge(edge), sampling, imageToLogical);
         }

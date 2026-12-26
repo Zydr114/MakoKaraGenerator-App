@@ -65,8 +65,13 @@ public static class EffectPackageShaderPrograms
                     var kind = RequiredText(item, "type", location) switch
                     {
                         "color" => ShaderSurfaceKind.Color, "coverage" => ShaderSurfaceKind.Coverage,
-                        _ => throw Error("PackageShaderChildTypeUnsupported", location + ".type", "child 仅支持 color／coverage。"),
+                        "distance" => ShaderSurfaceKind.Distance, "normal" => ShaderSurfaceKind.Normal,
+                        "vector2" => ShaderSurfaceKind.Vector2, "scalar" => ShaderSurfaceKind.Scalar,
+                        _ => throw Error("PackageShaderChildTypeUnsupported", location + ".type", "未知 shader child 数据类型。"),
                     };
+                    if (kind is not (ShaderSurfaceKind.Color or ShaderSurfaceKind.Coverage)
+                        && !contents.Requires.Contains("graph.surface.float", StringComparer.Ordinal))
+                        throw Error("PackageCapabilityMissing", location + ".type", "非颜色数据输入需要 graph.surface.float。");
                     children.Add(new(name, kind));
                 }
                 location = file.Path + ".source";

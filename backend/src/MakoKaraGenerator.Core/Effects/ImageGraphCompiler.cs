@@ -159,6 +159,9 @@ public static class ImageGraphCompiler
         }
         foreach (string id in nodes.Keys.Order(StringComparer.Ordinal)) _ = Visit(GraphReference.Node(id));
         if (Visit(graph.Output) != ShaderSurfaceKind.Color) Fail("GraphOutputTypeMismatch", "output", "图像输出须为颜色表面。");
+        if (nodes.Values.OfType<ImageGraphNode.RuntimeShader>().Any(shader => shader.ResolutionScale != 1
+            && (GraphReference.Node(shader.Id) == graph.Output || GraphReference.Node(shader.Id) == graph.CompositeCoverage)))
+            Fail("GraphResolutionInvalid", "output", "最终颜色与替换覆盖必须恢复本图完整密度。");
         if (graph.Composite == GraphCompositeMode.ReplaceCoveredBackdrop)
         { if (graph.CompositeCoverage is not { } coverage || Visit(coverage) != ShaderSurfaceKind.Coverage) Fail("GraphCompositeCoverageMissing", "composite.coverage", "替换合成须提供独立覆盖。"); }
         else if (graph.CompositeCoverage.HasValue) Fail("InvalidGraphComposite", "composite.coverage", "普通合成不读取覆盖度。");
@@ -231,6 +234,18 @@ public static class ImageGraphCompiler
         ImmutableDictionary<string, EffectParameterConstraint> parameters, ImmutableDictionary<string, ShaderProgramDefinition> programs, string graphId, GraphExecutionBudget budget)
     {
         if (!Enum.IsDefined(node.OutputKind) || !programs.TryGetValue(node.ProgramId, out var program)) throw new ImageGraphException("GraphShaderMissing", graphId, "nodes." + node.Id, "固定程序或输出类型无效。");
+        bool formatAllowed = node.Format switch
+        {
+            ShaderSurfaceFormat.Auto => true,
+            ShaderSurfaceFormat.R8 => node.OutputKind == ShaderSurfaceKind.Coverage,
+            ShaderSurfaceFormat.R16F => node.OutputKind is ShaderSurfaceKind.Scalar or ShaderSurfaceKind.Distance,
+            ShaderSurfaceFormat.RG16F => node.OutputKind is ShaderSurfaceKind.Scalar or ShaderSurfaceKind.Distance or ShaderSurfaceKind.Vector2,
+            ShaderSurfaceFormat.RGBA16F => node.OutputKind != ShaderSurfaceKind.Coverage,
+            _ => false,
+        };
+        if (!formatAllowed) throw new ImageGraphException("GraphSurfaceFormatInvalid", graphId, "nodes." + node.Id + ".format", "数据表面格式不匹配。");
+        if (node.ResolutionScale is not (0.25 or 0.5 or 1 or 2 or 4))
+            throw new ImageGraphException("GraphResolutionInvalid", graphId, "nodes." + node.Id + ".resolutionScale", "分辨率比例只能是 1/4、1/2、1、2、4。");
         if (program.ScalarCount > budget.MaximumUniformScalars) throw new ImageGraphException("GraphUniformBudgetExceeded", graphId, "nodes." + node.Id, "shader 标量预算超限。");
         if (node.Uniforms.Count != program.Uniforms.Length || node.Children.Count != program.Children.Length + (program.Expansion?.Coverage.Count ?? 0))
             throw new ImageGraphException("GraphShaderBindingMismatch", graphId, "nodes." + node.Id, "必须提供完整 uniform 和 child。 ");

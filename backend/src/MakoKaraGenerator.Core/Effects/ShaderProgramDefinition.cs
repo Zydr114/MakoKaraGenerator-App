@@ -30,6 +30,29 @@ public enum ShaderSurfaceKind
     Color,
     /// <summary>不进行颜色转换的原始覆盖数据。</summary>
     Coverage,
+    /// <summary>局部逻辑像素有符号距离，.r 为负表示内部。</summary>
+    Distance,
+    /// <summary>原始有符号 XYZ 法线。</summary>
+    Normal,
+    /// <summary>原始有符号二维向量，使用 .rg。</summary>
+    Vector2,
+    /// <summary>原始浮点标量，使用 .r。</summary>
+    Scalar,
+}
+
+/// <summary>图节点存储格式。Auto 保留旧覆盖表面并按数据通道选择原始浮点格式。</summary>
+public enum ShaderSurfaceFormat
+{
+    /// <summary>按语义选择。</summary>
+    Auto,
+    /// <summary>单通道 8 位归一化覆盖。</summary>
+    R8,
+    /// <summary>单通道半精度浮点。</summary>
+    R16F,
+    /// <summary>双通道半精度浮点。</summary>
+    RG16F,
+    /// <summary>四通道半精度浮点。</summary>
+    RGBA16F,
 }
 
 /// <summary>不可变 uniform 声明；null 长度是标量，长度 1 仍是数组。</summary>

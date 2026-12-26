@@ -77,7 +77,15 @@ public static partial class EffectPackageImageGraphs
             var nodes = ImmutableArray.CreateBuilder<ImageGraphNode>(); index = 0;
             foreach (var node in Array(root.GetProperty("nodes"), path + ".nodes"))
             {
-                cancellationToken.ThrowIfCancellationRequested(); nodes.Add(ReadNode(node, path + ".nodes[" + index++ + "]", programs, inputs));
+                cancellationToken.ThrowIfCancellationRequested();
+                string location = path + ".nodes[" + index++ + "]";
+                var parsed = ReadNode(node, location, programs, inputs);
+                if (parsed is ImageGraphNode.RuntimeShader shader
+                    && (shader.OutputKind is not (ShaderSurfaceKind.Color or ShaderSurfaceKind.Coverage)
+                        || shader.Format != ShaderSurfaceFormat.Auto || shader.ResolutionScale != 1)
+                    && !contents.Requires.Contains("graph.surface.float", StringComparer.Ordinal))
+                    throw Error("PackageCapabilityMissing", location, "数据表面、格式或分辨率声明需要 graph.surface.float。");
+                nodes.Add(parsed);
             }
             var composite = root.GetProperty("composite");
             string mode = RequiredText(composite, "mode", path + ".composite");
@@ -118,6 +126,8 @@ public static partial class EffectPackageImageGraphs
     private static ShaderSurfaceKind Surface(string value, string path) => value switch
     {
         "color" => ShaderSurfaceKind.Color, "coverage" => ShaderSurfaceKind.Coverage,
+        "distance" => ShaderSurfaceKind.Distance, "normal" => ShaderSurfaceKind.Normal,
+        "vector2" => ShaderSurfaceKind.Vector2, "scalar" => ShaderSurfaceKind.Scalar,
         _ => throw Error("PackageGraphSurfaceUnsupported", path, "未知表面类型。"),
     };
 }

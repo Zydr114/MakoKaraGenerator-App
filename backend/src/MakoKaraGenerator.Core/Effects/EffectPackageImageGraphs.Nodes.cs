@@ -19,7 +19,7 @@ public static partial class EffectPackageImageGraphs
             "Blend" => ["foreground", "background", "mode"],
             _ => throw Error("UnsupportedGraphOperation", path + ".op", "操作不属于图 v1。"),
         };
-        Keys(item, path, ["id", "op", "bounds", "edge", .. fields], []);
+        Keys(item, path, ["id", "op", "bounds", "edge", .. fields], op == "RuntimeShader" ? ["format", "resolutionScale"] : []);
         var bound = item.GetProperty("bounds"); Keys(bound, path + ".bounds", ["expandPx", "maxExpandPx", "maxSampleOffsetPx"], []);
         var edge = RequiredText(item, "edge", path) switch
         {
@@ -68,7 +68,16 @@ public static partial class EffectPackageImageGraphs
                     throw Error("GraphShaderCoverageInputMissing", path + ".children", $"自动覆盖需要唯一且固定的 {source} 图输入。");
                 children.Add(KeyValuePair.Create(name, GraphReference.Input(matches[0].Id)));
             }
-        return new(id, program, Surface(RequiredText(item, "outputType", path), path + ".outputType"), uniforms, children, bounds);
+        return new(id, program, Surface(RequiredText(item, "outputType", path), path + ".outputType"), uniforms, children, bounds)
+        {
+            Format = item.TryGetProperty("format", out var format) ? String(format, path + ".format") switch
+            {
+                "R8" => ShaderSurfaceFormat.R8, "R16F" => ShaderSurfaceFormat.R16F,
+                "RG16F" => ShaderSurfaceFormat.RG16F, "RGBA16F" => ShaderSurfaceFormat.RGBA16F,
+                _ => throw Error("GraphSurfaceFormatInvalid", path + ".format", "未知图表面格式。"),
+            } : ShaderSurfaceFormat.Auto,
+            ResolutionScale = item.TryGetProperty("resolutionScale", out var scale) ? Number(scale, path + ".resolutionScale") : 1,
+        };
     }
     private static GraphUniformBinding Uniform(JsonElement value, string path, ShaderUniformDeclaration declaration)
     {

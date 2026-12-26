@@ -32,6 +32,7 @@ import { Tabs } from '../ui/Tabs';
 import { MaterialParamsTab } from './MaterialParamsTab';
 import { EffectParamsTab } from './EffectParamsTab';
 import { formatColor } from '../model/settings';
+import { AppearanceScope } from './AppearanceScope';
 import { BasicStyleTab } from './BasicStyleTab';
 import { SaveAppearanceTemplate } from './SaveAppearanceTemplate';
 import { sourceGroups, sourceTarget, sourceText, STYLE_PROPERTY_TEXT, type SourceContext } from '../model/style-sources';
@@ -51,7 +52,7 @@ import { TextField } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { Icon, type IconName } from '../ui/Icon';
 import { ProgressBar } from '../ui/indicators';
-import { Group, InspectorHead, Note, ReadError } from '../workspace/panel';
+import { Group, Note, ReadError } from '../workspace/panel';
 import { StatusBar } from '../workspace/StatusBar';
 import { WorkLayout } from '../workspace/WorkLayout';
 import { isEditing } from '../ui/is-editing';
@@ -299,6 +300,7 @@ export function AppearancePage(props: {
         content: (
           <div className="appearance-inspector">
             <Inspector
+              audio={audio}
               state={state}
               branches={branches}
               view={view}
@@ -796,6 +798,7 @@ function inspectorHead(targets: readonly AppearanceTarget[], state: EditorState,
 }
 
 function Inspector(props: {
+  audio: AudioController | null;
   state: EditorState;
   branches: readonly LyricBranchSummary[];
   view: AppearanceState;
@@ -832,9 +835,18 @@ function Inspector(props: {
     { value: 'effect' as const, label: '效果参数' },
   ], [localCount]);
 
+  if (view.reselect) return (
+    <div className="appearance-reselect" role="status">
+      <div>{view.reselect}</div>
+      <Button variant="tonal" size="sm" onPress={() => props.store.setTargets(targets)}>
+        {first?.kind === 'line' ? `改选${head.crumbs.at(-1) ?? '所在句'}` : '选择工程默认'}
+      </Button>
+    </div>
+  );
+
   return (
     <div className="insp appearance-insp">
-      <InspectorHead crumbs={head.crumbs} title={head.title} kind={head.kind} />
+      <AppearanceScope head={head} state={state} audio={props.audio} targets={targets} onPick={props.onPickSource} />
       {targets.length === 1 && (first?.kind === 'line' || first?.kind === 'token') && view.styles?.status === 'ready'
         && (view.styles.resolved?.effectivePerformers?.length || view.styles.resolved?.hasExpressions) ? (
         <div className="appearance-performers" aria-label="有效演唱者">
@@ -1015,7 +1027,7 @@ function useAppearanceKeys(options: {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isEditing(event)) return;
+      if (event.defaultPrevented || isEditing(event)) return;
       const { session, store, audio } = latest.current;
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
@@ -1037,6 +1049,7 @@ function useAppearanceKeys(options: {
       }
       if (mod) return;
       if (event.key === ' ') {
+        if (event.target instanceof Element && event.target.closest('button:focus-visible, [role="tab"]:focus-visible, [role="switch"], input')) return;
         event.preventDefault();
         if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur();
         audio?.toggle();

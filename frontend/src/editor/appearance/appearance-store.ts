@@ -68,6 +68,8 @@ export interface ApplicationsState {
 }
 
 export interface AppearanceState {
+  /** 原选区已消失。需用户重新选择后才能编辑建议目标。 */
+  reselect?: string;
   targets: readonly AppearanceTarget[];
   /** Shift 连选的锚点。 */
   anchorKey?: string;
@@ -171,11 +173,14 @@ export class AppearanceStore {
    */
   setTargets(targets: readonly AppearanceTarget[], anchorKey?: string): void {
     if (targets.length === 0) return;
-    this.patch({ targets, anchorKey: anchorKey ?? targetKey(targets.at(-1)!) });
+    this.patch({ targets, reselect: undefined, anchorKey: anchorKey ?? targetKey(targets.at(-1)!) });
     const only = targets.length === 1 ? targets[0]! : undefined;
     if (only && (only.kind === 'line' || only.kind === 'token')) {
       this.session.selectBranch(only.branchId);
-      this.session.select({ lineId: only.lineId, ...(only.kind === 'token' ? { tokenId: only.tokenId } : {}) });
+      const cursor = this.session.state.selection;
+      if (!(only.kind === 'token' && cursor?.lineId === only.lineId && cursor.tokenId === only.tokenId)) {
+        this.session.select({ lineId: only.lineId, ...(only.kind === 'token' ? { tokenId: only.tokenId } : {}) });
+      }
     } else if (targets[0]?.kind === 'clip') this.session.selectBranch(targets[0].branchId);
     this.sync();
   }
@@ -202,7 +207,7 @@ export class AppearanceStore {
     const { targets } = this.state;
     const selection = this.session.state.selection;
     const kind = targets[0]?.kind;
-    if (!selection || (kind !== 'line' && kind !== 'token')) return;
+    if (this.state.reselect || !selection || (kind !== 'line' && kind !== 'token')) return;
     if (targets.some((t) => (t.kind === 'line' || t.kind === 'token') && t.lineId === selection.lineId)) return;
     const line = this.session.state.lines.find((l) => l.id === selection.lineId);
     if (line) this.patch({ targets: [{ kind: 'line', branchId: line.branchId, lineId: line.id }], anchorKey: undefined });
@@ -215,6 +220,7 @@ export class AppearanceStore {
    * branchInputs 要恰好覆盖模板声明的来源输入名（W7 设计 §2.7）；模板没有输入时省略。
    */
   async apply(libraryId: TemplateLibraryId, libraryRevision: string, template: TemplateSummary, branchInputs?: Record<string, string>): Promise<ApplyResult> {
+    if (this.state.reselect) return 'failed';
     const targets = this.state.targets;
     const result = await this.run({
       type: 'presetApplications.apply',
@@ -365,7 +371,7 @@ export class AppearanceStore {
 
   hasFreshStyles(styles: SelectionStyleState | undefined): styles is SelectionStyleState {
     // 选区先发布再加载，存储中的样式键在同步前可能仍指向上一选区。
-    return styles?.status === 'ready' && styles === this.state.styles
+    return !this.state.reselect && styles?.status === 'ready' && styles === this.state.styles
       && (styles.dataKey ?? styles.key) === styles.key && styles.key === styleSelectionKey(this.state.targets)
       && styles.revision === this.session.latestRevision;
   }
@@ -545,7 +551,13 @@ export class AppearanceStore {
     const { linesByBranch, branches, branchId } = this.session.state;
     const branchIds = branches?.map((b) => b.id) ?? [branchId];
     const targets = reconcileTargets(this.state.targets, branchIds, linesByBranch, this.orchestration);
-    if (targets !== this.state.targets) this.patch({ targets, anchorKey: undefined });
+    if (targets !== this.state.targets) {
+      const kept = targets.some(target => this.state.targets.includes(target));
+      const reselect = kept ? undefined : targets[0]?.kind === 'line'
+        ? '选中的字已不存在。可以改选原句，或在左侧重新选择。'
+        : '原外观目标已不存在。请重新选择，当前不会修改其他目标。';
+      this.patch({ targets, anchorKey: undefined, reselect });
+    }
     const revision = this.session.latestRevision;
     // 应用进行中不重试：应用成功后选择器就关了。
     if (this.trialRequest && !this.state.applying && this.state.trial?.revision !== revision) void this.runTrial();

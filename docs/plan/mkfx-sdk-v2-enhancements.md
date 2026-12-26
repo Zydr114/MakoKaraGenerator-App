@@ -1,6 +1,6 @@
 # MKFX SDK v2 增强与优化计划
 
-**开发进度　P0～P5 已收官，当前 SDK 为 2.6.0。P6 正在开发。** P6～P8 目标版本已确认。SDK v2 沿用纯求值模型和 `packageVersion = 3`，保持旧 `2.0.x` 包兼容。SDK 版本、App 产品版本与正式发布分别管理。
+**开发进度　P0～P6 已收官，当前 SDK 为 2.7.0。** SDK v2 沿用纯求值模型和 `packageVersion = 3`，保持旧 `2.0.x` 包兼容。SDK 版本、App 产品版本与正式发布分别管理。
 
 **接手开发请先读[当前基线与后续路线](#handoff)。** 第 0 节记录启动增强计划时的历史问题。第 1～12 节含接口设计草图，已交付的名称与行为以 [SDK v2 API 参考](../style-reference/script-sdk-v2.md)、[实现地图](../architecture/mkfx-sdk-v2.md)和[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)为准。
 

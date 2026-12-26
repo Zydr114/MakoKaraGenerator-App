@@ -1,6 +1,6 @@
 # 脚本 SDK v2 完整 API 参考
 
-适用于 SDK `2.0.x` 至 `2.6.x`，包格式 `3`。本页覆盖 SDK 2.6 作者接口。旧包可保留原清单与调用签名。
+适用于 SDK `2.0.x` 至 `2.7.x`，包格式 `3`。本页覆盖 SDK 2.7 作者接口。旧包可保留原清单与调用签名。
 
 这份文档面向编写歌词动画、粒子、画布图元和材质的开发者。正文说明写法、参数和使用规则；文末提供完整类型与成员速查。示例使用 C# 14，以及应用随附的 .NET 10 脚本参考库。脚本效果使用 Vulkan GPU 执行。
 
@@ -35,6 +35,7 @@
 - [P4 手测 · SDK 2.5.0 变形链与自由绘制](sdk-v2-p4-manual.md)
 
 - [P5 手测 · SDK 2.6.0 临时材质层、浮点表面与字形光照](sdk-v2-p5-manual.md)
+- [P6 手测 · SDK 2.7.0 音画联动与粒子](sdk-v2-p6-manual.md) · [新增 API](sdk-v2-p6-api.md)
 
 ## 1. 快速开始
 
@@ -208,7 +209,7 @@ PY
 | --- | --- |
 | `packageVersion` | `3` |
 | `packageId`、`name`、`version` | 包 ID、显示名、包自身版本 |
-| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0`、`2.2.0`、`2.3.0`、`2.4.0`、`2.5.0` 或 `2.6.0` |
+| `sdkVersion` | 规范三段版本号。按使用的功能选择 `2.0.0`、`2.1.0`、`2.2.0`、`2.3.0`、`2.4.0`、`2.5.0`、`2.6.0` 或 `2.7.0` |
 | `shaderProfile` | `skia-ganesh-3.119.4-v2` |
 | `files` | 文件条目：`path`、`role`、`sha256`；摘要为 64 位小写十六进制 |
 | `parameters` | 全包参数定义 |
@@ -257,6 +258,7 @@ PY
 | 用途 | `requires` 中的能力名 |
 | --- | --- |
 | [SDK 2.6 新增](sdk-v2-p5-manual.md) | `graph.nodes.v2`、`graph.surface.float`、`material.glyphSdf`、`material.layer.transient` |
+| [SDK 2.7 新增](sdk-v2-p6-manual.md) | `audio.gpuTexture`、`audio.rhythm`、`audio.spectrum`、`particles.attachment`、`particles.sources.v2` |
 | [SDK 2.5 新增](sdk-v2-p4-manual.md) | `geometry.deformer`、`visuals.dynamicPath`、`visuals.instances`、`visuals.layers.extended`、`visuals.mesh2d`、`visuals.polyline`、`visuals.ribbon` |
 | [SDK 2.4 新增](sdk-v2-p3-manual.md) | `graph.params.dynamic`、`graph.space.local`、`material.localUV`、`shader.stdlib.v1` |
 | [SDK 2.3 新增](sdk-v2-p2-manual.md) | `geometry.outline`、`sweep.ink` |
@@ -1463,6 +1465,10 @@ half4 main(float2 p) {
 ## 17. 音频与背景媒体特征
 
 ### 17.1 音频
+
+SDK 2.7 的主音轨接口见[音画联动手测](sdk-v2-p6-manual.md)。在 Declare 中调用 `source.Audio.Mix.Band(40, 140).AttackRelease(24, 140)`，将结果保存为准备记录的 `Signal<float>`。在 Evaluate 或 EvaluateVisuals 中调用 `signal.Sample(frame.TimeUs)`。用 `frame.Audio.Rhythm.Beats(startUs, endUs)` 读取半开区间内的稳定事件。分别声明 `audio.spectrum` 和 `audio.rhythm`。GPU 图的 `AudioSpectrum` 与 `AudioSpectrogram` 输入需 `audio.gpuTexture` 和 `graph.surface.float`。
+
+旧四标量的状态与主音轨分析独立。旧接口如下。
 
 `source.Audio` 与 `frame.Audio` 提供工程固定分析结果。
 
@@ -5452,6 +5458,225 @@ sealed class TextWrite.MaterialLayer
   property TextState State { get; }
   property double Opacity { get; }
   property int Id { get; }
+```
+
+### 20.18 SDK 2.7 新类型及扩展成员
+
+#### AudioFeatures
+
+```text
+  property AudioMix Mix { get; }
+  property AudioRhythm Rhythm { get; }
+```
+
+#### ParticleSource.Canvas
+
+```text
+  property Point2 Origin { get; }
+  property EmitterSourceKind Kind { get; }
+  property virtual BindingId BindingId { get; }
+  property virtual System.Type EqualityContract { protected get; }
+```
+
+#### ParticleSource.Shape
+
+```text
+  property EmitterSourceKind Kind { get; }
+  property TextClusterTarget Target { get; }
+  property virtual BindingId BindingId { get; }
+  property virtual System.Type EqualityContract { protected get; }
+```
+
+#### Trail
+
+```text
+  method static ColorRgba Fade(ColorRgba color, double progress)
+  method static Point2 Sample(ImmutableArray<ParticleTrailSample> samples, long timeUs)
+  method static double Taper(double width, double progress)
+```
+
+#### Attachment
+
+```text
+  value DetachAtBirth = 0
+  value FollowPath = 2
+  value FollowTarget = 1
+```
+
+#### AudioMix
+
+```text
+  method AudioAvailability AvailabilityAt(long timeUs)
+  method AudioSpectrumSample Spectrum(long timeUs, FrequencyScale scale = 0, int binCount = 1025)
+  method Signal<ColorRgba> Color(Signal<float> red, Signal<float> green, Signal<float> blue, Signal<float>? alpha = null)
+  method Signal<Vector2> Vector(Signal<float> x, Signal<float> y)
+  method Signal<float> Band(double lowHz, double highHz)
+  method Signal<float> Peak()
+  method Signal<float> Rms()
+  method Signal<float> SpectralCentroid()
+  method Signal<float> SpectralFlux()
+  method Signal<float> Waveform()
+  method float? Peak(long timeUs)
+  method float? Rms(long timeUs)
+  method float? SpectralCentroid(long timeUs)
+  method float? SpectralFlux(long timeUs)
+  method float? Waveform(long timeUs)
+  property AudioAvailability Availability { get; }
+  property long? DurationUs { get; }
+```
+
+#### AudioRhythm
+
+```text
+  method AudioAvailability AvailabilityAt(long timeUs)
+  method ImmutableArray<AudioRhythmEvent> Beats()
+  method ImmutableArray<AudioRhythmEvent> Beats(long startUs, long endUs)
+  method ImmutableArray<AudioRhythmEvent> Onsets()
+  method ImmutableArray<AudioRhythmEvent> Onsets(long startUs, long endUs)
+  method double? Phase(long timeUs)
+  method float Confidence(long timeUs)
+  method float? Bpm(long timeUs)
+  property AudioAvailability Availability { get; }
+```
+
+#### AudioRhythmEvent
+
+```text
+  ctor (EventId EventId, long TimeUs, float Strength, float Confidence)
+  property EventId EventId { get; init; }
+  property long TimeUs { get; init; }
+  property float Confidence { get; init; }
+  property float Strength { get; init; }
+```
+
+#### AudioSpectrumSample
+
+```text
+  ctor (long TimeUs, AudioAvailability Availability, FrequencyScale Scale, ImmutableArray<float> Bins)
+  method double FrequencyHz(int bin)
+  property AudioAvailability Availability { get; init; }
+  property FrequencyScale Scale { get; init; }
+  property ImmutableArray<float> Bins { get; init; }
+  property long TimeUs { get; init; }
+```
+
+#### CapabilityNames
+
+```text
+  field const string AudioGpuTexture = audio.gpuTexture
+  field const string AudioRhythm = audio.rhythm
+  field const string AudioSpectrum = audio.spectrum
+  field const string ParticlesAttachment = particles.attachment
+  field const string ParticlesSourcesV2 = particles.sources.v2
+```
+
+#### CursorEmissionPlan
+
+```text
+  property Attachment Attachment { get; init; }
+  property EmitterSource? Source { get; init; }
+  property ParticleSpace Space { get; init; }
+  property bool HoldLastAnchor { get; init; }
+```
+
+#### EmitterSource
+
+```text
+  method static EmitterSource AudioBeat(Point2 origin, int count = 1)
+  method static EmitterSource AudioOnset(Point2 origin, int count = 1)
+  method static EmitterSource GlyphInterior(TextClusterTarget? target = null)
+  method static EmitterSource GlyphOutline(TextClusterTarget? target = null)
+  method static EmitterSource Mesh(Mesh2D mesh, TextClusterTarget? target = null)
+  method static EmitterSource Path(Path2 path, TextClusterTarget? target = null)
+  method static EmitterSource SweepInk(TextClusterTarget? target = null)
+  property EmitterSourceKind Kind { get; }
+```
+
+#### EmitterSourceKind
+
+```text
+  value AudioBeat = 0
+  value AudioOnset = 1
+  value GlyphInterior = 3
+  value GlyphOutline = 2
+  value Mesh = 6
+  value Path = 5
+  value SweepInk = 4
+```
+
+#### FrequencyScale
+
+```text
+  value Linear = 0
+  value Logarithmic = 1
+  value Mel = 2
+```
+
+#### Motion
+
+```text
+  method static Point2 CurlNoise(Point2 origin, double amplitude, double frequency, long ageUs, uint seed = 0)
+  method static Point2 Drag(Point2 origin, Vector2 velocity, double dragPerSecond, long ageUs)
+  method static Point2 FollowPath(Path2 path, double startDistance, double speed, long ageUs)
+  method static Point2 Gravity(Point2 origin, Vector2 velocity, Vector2 acceleration, long ageUs)
+  method static Point2 Linear(Point2 origin, Vector2 velocity, long ageUs)
+  method static Point2 Orbit(Point2 center, double radius, double angle, double angularSpeed, long ageUs)
+  method static Point2 Radial(Point2 center, double angle, double speed, long ageUs)
+  method static Point2 Spiral(Point2 center, double radius, double angle, double angularSpeed, double radialSpeed, long ageUs)
+  method static Point2 Spring(Point2 origin, Point2 target, double frequencyHz, double decayPerSecond, long ageUs)
+```
+
+#### ParticleHead.Fixed
+
+```text
+  ctor (ParticleSource Source)
+  property ParticleSource Source { get; init; }
+  property virtual System.Type EqualityContract { protected get; }
+```
+
+#### ParticleSchedule
+
+```text
+  property ImmutableArray<RhythmEmissionPlan> Rhythm { get; init; }
+```
+
+#### ParticleSpace
+
+```text
+  value Canvas = 0
+  value Local = 1
+  value Plane25D = 2
+```
+
+#### RhythmEmissionPlan
+
+```text
+  ctor (EmitterId Id, EmitterSource Source, ParticleSpec Particle)
+  property EmitterId Id { get; init; }
+  property EmitterSource Source { get; init; }
+  property ParticleSpec Particle { get; init; }
+```
+
+#### Signal<T>
+
+```text
+  method AudioAvailability AvailabilityAt(long timeUs)
+  method Signal<T> AttackRelease(double attackMs, double releaseMs)
+  method Signal<T> Clamp(double min = 0, double max = 1)
+  method Signal<T> Delay(double delayMs)
+  method Signal<T> Integral()
+  method Signal<T> Mix(Signal<T> other, double amount)
+  method Signal<T> Remap(double inMin, double inMax, double outMin, double outMax)
+  method Signal<T> Smooth(double windowMs)
+  method T? Sample(long timeUs)
+  property AudioAvailability Availability { get; }
+```
+
+#### SpriteSheet
+
+```text
+  method static int FrameAtAge(long ageUs, long frameDurationUs, int frameCount, bool loop = True)
+  method static int FrameBySeed(uint seed, int frameCount)
 ```
 
 ## 21. 示例与源码索引

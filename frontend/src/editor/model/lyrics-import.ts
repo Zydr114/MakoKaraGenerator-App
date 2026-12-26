@@ -291,7 +291,8 @@ export const ISSUE_KIND_TEXT: Record<LyricsImportIssueKind, string> = {
   wordTimesNotIncreasing: '逐字时间没有递增',
   encodingAssumed: '编码是推测的',
   lineEndFallback: '行尾时间是推定的',
-  discardedFeature: '丢弃了不支持的内容',
+  // 后端也用该分类报告标识重分配和关联保留。具体损失以原文及 discardedFeatures 为准。
+  discardedFeature: '导入说明',
   formatAmbiguous: '格式有歧义',
   tokenSplitApplied: '导入后重新切分',
   tokenTextMismatch: '逐字文字与行文字不一致',

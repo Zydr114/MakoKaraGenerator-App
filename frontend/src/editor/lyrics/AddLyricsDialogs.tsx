@@ -23,7 +23,7 @@ const ALL_SOURCES = '__all__';
 export interface ImportedReport {
   report: LyricsImportReport;
   file: File;
-  branchName: string;
+  outcome: string;
 }
 
 /** 打开时的改选：都沿用识别结果。 */
@@ -178,10 +178,13 @@ function ImportLyricsForm(props: ImportLyricsProps) {
         setError(session.state.notice?.message ?? '导入没有成功。');
         return;
       }
-      const branchName = allSources ? '全部来源' : isNew ? newName : (replaced?.name ?? '');
-      toast(allSources ? `已导入全部来源，共 ${result.lineCount} 行` : `已导入 ${result.lineCount} 行到「${branchName}」`);
+      const outcome = allSources ? `已新增 ${incomingCount} 条歌词轨，原轨不变`
+        : isNew ? `已新增歌词轨「${newName}」`
+        : replaced?.lineCount ? `已替换「${replaced.name}」原有的 ${replaced.lineCount} 行`
+        : `已填入「${replaced?.name}」`;
+      toast(`${outcome}，共导入 ${result.lineCount} 行`);
       props.onClose();
-      if (result.report) props.onImported({ report: result.report, file, branchName });
+      if (result.report) props.onImported({ report: result.report, file, outcome });
     } finally {
       submitting.current = false;
       if (active.current === session) setProgress(null);

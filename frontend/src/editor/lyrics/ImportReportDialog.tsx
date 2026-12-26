@@ -68,7 +68,7 @@ export function ImportReportDialog(props: { imported: ImportedReport | null; ope
       open={props.open && !!imported}
       onClose={props.onClose}
       title="导入报告"
-      description={imported ? `${imported.file.name} · 已导入到「${imported.branchName}」` : undefined}
+      description={imported ? `${imported.file.name} · ${imported.outcome}` : undefined}
       headerExtra={statusBadge}
       className="report-dialog"
       actions={
@@ -102,12 +102,13 @@ function ReportBody({ imported, counts }: { imported: ImportedReport; counts: Re
     return all.filter((f) => f.value === 'all' || f.count > 0);
   }, [report.issues.length, counts]);
 
-  const tokenSub =
+  const untimed =
     report.tokenCount === 0
       ? '无文本单元'
       : report.missingTokenCount === 0
         ? '全部已计时'
-        : `缺时间 ${report.missingTokenCount} 个`;
+        : `${report.missingTokenCount} 个未计时`;
+  const tokenSub = report.estimatedTokenCount ? `${untimed} · 估算 ${report.estimatedTokenCount} 个` : untimed;
 
   const lineSub = `源文件 ${report.sourceLineCount} 行${report.skippedLineCount > 0 ? ` · 跳过 ${report.skippedLineCount}` : ''}`;
   const encodingSub = `${NEW_LINE_SHORT[report.newLineKind] ?? report.newLineKind}${report.hadByteOrderMark ? ' · 含 BOM' : ''}`;
@@ -129,7 +130,7 @@ function ReportBody({ imported, counts }: { imported: ImportedReport; counts: Re
           <span className="report-metric-sub">{lineSub}</span>
         </div>
         <div className="report-metric">
-          <span className="report-metric-label">逐字计时</span>
+          <span className="report-metric-label">有时间的文本单元</span>
           <strong className="report-metric-value">
             {report.timedTokenCount} / {report.tokenCount}
           </strong>
@@ -156,7 +157,7 @@ function ReportBody({ imported, counts }: { imported: ImportedReport; counts: Re
       {report.issues.length === 0 ? (
         <div className="report-clean">
           <Icon name="check_circle" filled />
-          <span>没有发现错误或警告，全部歌词与时间信息已顺利导入。</span>
+          <span>本次导入没有报告错误或警告。</span>
         </div>
       ) : (
         <>

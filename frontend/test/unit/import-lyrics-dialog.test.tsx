@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObservableValue } from '../../src/client/observable';
 import { NewProjectDialog } from '../../src/editor/home/NewProjectDialog';
+import { ImportReportDialog } from '../../src/editor/lyrics/ImportReportDialog';
 import { ImportLyricsDialog } from '../../src/editor/lyrics/AddLyricsDialogs';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
 import { revision, type LyricsImportPlan, type LyricsImportReport } from '../../src/protocol';
@@ -159,6 +160,30 @@ describe('导入歌词文件', () => {
       type: 'lyrics.importAsset', assetId: name,
       destination: { kind: name === 'next.ttml' ? 'allSources' : 'newBranch' },
     });
+  });
+
+  it('报告区分新增多轨与单轨，重映射提示不误报丢失，保留真实诊断和估算数量', async () => {
+    const { command, onImported } = await mount();
+    await chooseFile('first.ttml');
+    await choose('导入全部来源');
+    const report = {
+      ...plan('first.ttml').report, lineCount: 6, sourceLineCount: 6, offsetUs: '0', discardedFeatures: ['音高'],
+      tokenCount: 30, timedTokenCount: 20, estimatedTokenCount: 3, missingTokenCount: 10,
+      issues: [
+        { kind: 'discardedFeature', severity: 'info', sourceLineNumber: 0, message: '内部关联同步重映射。' },
+        { kind: 'discardedFeature', severity: 'warning', sourceLineNumber: 0, message: '音高未保留。' },
+      ],
+    };
+    command.mockResolvedValueOnce({ importResult: { lineCount: 6, report } });
+    await act(async () => submit().click());
+    const imported = onImported.mock.calls[0]![0];
+    await act(async () => root.render(<ImportReportDialog imported={imported} open onClose={vi.fn()} />));
+    expect(document.querySelector('.report-dialog')?.textContent).toContain('已新增 2 条歌词轨');
+    expect(document.querySelector('.report-metrics')?.textContent).toContain('估算 3 个');
+    expect(document.querySelector('.issue-info')?.textContent).toContain('内部关联同步重映射');
+    expect(document.querySelector('.issue-info')?.textContent).not.toContain('丢弃');
+    expect(document.querySelector('.issue-warning')?.textContent).toContain('音高未保留');
+    expect(document.querySelector('.report-meta')?.textContent).toContain('丢弃的内容音高');
   });
 
   it('弹窗独立读取实时选区和修订，外层行摘要不重绘也能感知等待中的命令', async () => {

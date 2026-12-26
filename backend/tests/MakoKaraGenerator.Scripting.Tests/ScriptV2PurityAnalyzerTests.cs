@@ -492,6 +492,10 @@ public sealed class ScriptV2PurityAnalyzerTests
 
     [Theory]
     [InlineData("_ = default(VisualFrame);", "MKV2001")]
+    [InlineData("_ = default(GeometryHistory);", "MKV2001")]
+    [InlineData("_ = default(TextSurface);", "MKV2001")]
+    [InlineData("_ = default(TextSurfaces);", "MKV2001")]
+    [InlineData("_ = default(Replacements);", "MKV2001")]
     [InlineData("_ = default(FrameEvents);", "MKV2001")]
     [InlineData("_ = new System.Text.StringBuilder().Append(\"other\");", "MKV2006")]
     [InlineData("Action later = () => output.DrawDots(new(\"dots\"), [], OverlayLayer.AboveText); later();", "MKV2005")]

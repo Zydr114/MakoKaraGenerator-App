@@ -282,8 +282,11 @@ public sealed partial class SkiaRenderPipeline
         }
         else
         {
-            int index = 0;
-            foreach (var member in OrderProjectedMembers(prepared, plan)) AddParts(member, index++);
+            // 深度只决定图层合成槽位。捕获、图执行与共享辉光归属必须沿用原成员次序。
+            var slots = OrderProjectedMembers(prepared, plan).Select((member, slot) => (member, slot))
+                .ToDictionary(entry => entry.member, entry => entry.slot);
+            AddParts(plan.Target, slots[plan.Target]);
+            foreach (var token in plan.TokenTargets) AddParts(token, slots[token]);
         }
         return plan with { Parts = parts.ToImmutable() };
 

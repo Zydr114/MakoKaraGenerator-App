@@ -90,12 +90,12 @@ public sealed class LeadInOfficialMkfxE2ETests
         }
     }
 
-    [Fact]
+    [SkippableFact]
     [Trait("Category", "RequiresVulkan")]
     public async Task DirectionalFadeMovesAndFadesEveryBarWithItsLyricLine()
     {
         var package = await LoadPackage("DirectionalFadeTransition");
-        if (package is null) return;
+        Skip.If(package is null, "需要相邻的官方效果包样例仓库。");
         var snapshot = WithController(CreateProject(LeadInStyleSpec.VolumeBars), package, "directional-fade-transition");
         using var videos = new FfmpegVideoFrameProvider();
         await using var session = await OpenOfficialSession(snapshot, videos);
@@ -121,12 +121,12 @@ public sealed class LeadInOfficialMkfxE2ETests
         Dump(exiting, "directional-fade-exit");
     }
 
-    [Fact]
+    [SkippableFact]
     [Trait("Category", "RequiresVulkan")]
     public async Task WordFlipUsesIndividualBarAndLyricTokenGeometry()
     {
         var package = await LoadPackage("WordFlipTransition");
-        if (package is null) return;
+        Skip.If(package is null, "需要相邻的官方效果包样例仓库。");
         var snapshot = WithController(CreateProject(LeadInStyleSpec.VolumeBars), package, "word-flip-transition");
         using var videos = new FfmpegVideoFrameProvider();
         await using var session = await OpenOfficialSession(snapshot, videos);
@@ -148,12 +148,12 @@ public sealed class LeadInOfficialMkfxE2ETests
             "The four bars and first lyric token should have distinct, left-to-right flip progress.");
     }
 
-    [Fact]
+    [SkippableFact]
     [Trait("Category", "RequiresVulkan")]
     public async Task WordScatterWaitsForTheExitReplicaBeforeMovingBars()
     {
         var package = await LoadPackage("WordScatterExit");
-        if (package is null) return;
+        Skip.If(package is null, "需要相邻的官方效果包样例仓库。");
         var project = CreateProject(LeadInStyleSpec.VolumeBars);
         var snapshot = WithController(project, package, "word-scatter-exit");
         using var videos = new FfmpegVideoFrameProvider();
@@ -192,12 +192,12 @@ public sealed class LeadInOfficialMkfxE2ETests
         Assert.Equal(0, CountPixels(released, Bounds(scattered.SelectMany(Ink), 30), RgbaColor.Transparent));
     }
 
-    [Fact]
+    [SkippableFact]
     [Trait("Category", "RequiresVulkan")]
     public async Task UtopiaEmphasizesTheBarWhoseFillSliceIsCurrent()
     {
         var package = await LoadPackage("UtopiaEmphasis");
-        if (package is null) return;
+        Skip.If(package is null, "需要相邻的官方效果包样例仓库。");
         var style = LeadInStyleSpec.VolumeBars with { Effects = new() { SyncSingingEmphasis = true } };
         var snapshot = WithController(CreateProject(style), package, "utopia-emphasis");
         const long time = 3_100_000;
@@ -223,12 +223,12 @@ public sealed class LeadInOfficialMkfxE2ETests
         Assert.True(PeakAlpha(frame, Bounds(Ink(tokens[0]))) > 200);
     }
 
-    [Fact]
+    [SkippableFact]
     [Trait("Category", "RequiresVulkan")]
     public async Task AdaptiveChromeFoilDrawsMetalAndLeavesNoPixelsAtTheBlinkTrough()
     {
         var package = await LoadPackage("AdaptiveChromeFoil");
-        if (package is null) return;
+        Skip.If(package is null, "需要相邻的官方效果包样例仓库。");
         var style = LeadInStyleSpec.VolumeBars with { Effects = new() { SyncSingingEmphasis = true } };
         var snapshot = WithController(CreateProject(style), package, "adaptive-chrome-foil");
         var plan = ProjectMediaDependencyResolver.Resolve(snapshot.Effects, snapshot.StyleOverride, snapshot.Lyrics,
@@ -262,12 +262,12 @@ public sealed class LeadInOfficialMkfxE2ETests
         }
     }
 
-    [Fact]
+    [SkippableFact]
     [Trait("Category", "RequiresVulkan")]
     public async Task AboveDotsFadeInWithTheRubyFamilyAndExtinguishWithoutMovingText()
     {
         var package = await LoadPackage("DirectionalFadeTransition");
-        if (package is null) return;
+        Skip.If(package is null, "需要相邻的官方效果包样例仓库。");
         var snapshot = WithController(CreateProject(LeadInStyleSpec.AboveDots, ruby: true), package, "directional-fade-transition");
         using var videos = new FfmpegVideoFrameProvider();
         await using var session = await OpenOfficialSession(snapshot, videos);
@@ -355,11 +355,14 @@ public sealed class LeadInOfficialMkfxE2ETests
             {
                 if (!File.Exists(Path.Combine(directory.FullName, "backend", "MakoKaraGenerator.slnx")))
                     continue;
-                string packages = Path.GetFullPath(Path.Combine(directory.FullName,
-                    "backend", "..", "..", "MakoKaraGenerator-OfficialMkfxSamples", "packages"));
-                if (Directory.Exists(packages))
-                    return await EffectPackageStorage.ReadDirectoryAsync(Path.Combine(packages, name), EffectPackageProfiles.V2);
-                break;
+                string root = Path.GetFullPath(Path.Combine(directory.FullName, "..", "MakoKaraGenerator-OfficialMkfxSamples"));
+                if (!Directory.Exists(root)) break;
+                string current = Path.Combine(root, "packages", name);
+                // 断言针对 2.0 原包的默认参数。新版同名方向淡入默认原地，不能替代旧版上下位移夹具。
+                foreach (string path in new[] { Path.Combine(root, "archive", "legacy-packages", name), current, Path.Combine(current, "package") })
+                    if (File.Exists(Path.Combine(path, "manifest.json")))
+                        return await EffectPackageStorage.ReadSupportedDirectoryAsync(path);
+                throw new FileNotFoundException($"官方样例仓库缺少 {name} 的清单。");
             }
         }
         return null;

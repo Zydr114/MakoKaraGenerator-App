@@ -14,7 +14,7 @@ import {
   type ReadinessInput,
 } from '../model/export-readiness';
 import { BACKGROUND_KIND_TEXT, audioResource, backgroundResource, formatBytes } from '../model/media';
-import { RENDER_BACKEND_LABEL, recordedBackendText, resolveChoice } from '../model/render-device';
+import { RENDER_BACKEND_LABEL, availabilityOf, recordedBackendText, resolveChoice } from '../model/render-device';
 import { formatFrameRate } from '../model/settings';
 import { downloadName, exportFooterMode, isTerminal, jobStateText, stageText } from '../model/render-job';
 import { formatTime, frameStartUs, type FrameRate } from '../model/time';
@@ -106,7 +106,6 @@ function ExportWork(props: WorkProps) {
   const desktop = !!window.makoDesktopFiles?.pickExportDirectory;
   const matrixError = includeAudio ? audioMatrixError(exportState, desktop) : undefined;
   if (matrixError) checks.push({ id: 'matrix', title: '多音轨', text: matrixError, level: 'block' });
-  const blockers = checks.filter((check) => check.level === 'block');
   const track = exportState.exportJob;
   const running = jobRunning(track) || !!exportState.submitting?.export;
   const [lyricsOpen, setLyricsOpen] = useState(false);
@@ -128,6 +127,12 @@ function ExportWork(props: WorkProps) {
 
   const device = useObservable(renderDevice.state$);
   const target = resolveChoice(device.preference, device.backends).target;
+  const deviceUnavailable = target !== undefined && availabilityOf(device.backends, target)?.available === false;
+  if (deviceUnavailable) checks.push({
+    id: 'device', level: 'block', title: '渲染设备不可用',
+    text: `${RENDER_BACKEND_LABEL[target]} 不可用。请在顶栏切换渲染设备后重试。`,
+  });
+  const blockers = checks.filter((check) => check.level === 'block');
   const separate = includeAudio && exportState.audioMatrix?.outputMode === 'separateFiles';
   const format = exportState.format;
   const audioSummary = !includeAudio ? '无音轨' : !exportState.audioMatrix ? '含音轨'
@@ -203,7 +208,7 @@ function ExportWork(props: WorkProps) {
           <div className="export-inspect">
             {!monitor && readiness}
             {!monitor && (!report || submitError) && job}
-            <ValidationCard store={store} exportState={exportState} revision={revision} frames={frames} />
+            <ValidationCard store={store} exportState={exportState} revision={revision} frames={frames} deviceUnavailable={deviceUnavailable} />
             {!monitor && report && !submitError && job}
           </div>
         </div>

@@ -21,7 +21,7 @@ export function jobRunning(track: JobTrack | undefined): boolean {
 }
 
 /** 正式验证（可选）：从 0 时刻起逐帧检查开头 N 帧，普通与透明各一遍。 */
-export function ValidationCard(props: { store: ExportStore; exportState: ExportState; revision: string; frames: number | undefined }) {
+export function ValidationCard(props: { store: ExportStore; exportState: ExportState; revision: string; frames: number | undefined; deviceUnavailable?: boolean }) {
   const { store, exportState } = props;
   const caps = exportState.validationCapabilities;
   const track = exportState.validation;
@@ -54,7 +54,7 @@ export function ValidationCard(props: { store: ExportStore; exportState: ExportS
             helper={`每种画面最多 ${max} 帧`}
             onCommit={(v) => store.setValidationFrames(v)}
           />
-          <Button variant="tonal" icon="fact_check" isPending={!!submitting} isDisabled={running} onPress={() => void store.startValidation(frames)}>
+          <Button variant="tonal" icon="fact_check" isPending={!!submitting} isDisabled={running || !!props.deviceUnavailable} onPress={() => void store.startValidation(frames)}>
             {submitting === 'reconciling'
               ? '正在核对状态……'
               : submitting === 'submitting'

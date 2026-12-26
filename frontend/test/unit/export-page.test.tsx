@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObservableValue, type MakoClient } from '../../src/client';
+import { renderDevice } from '../../src/editor/connection';
 import { defaultAudioMatrix } from '../../src/editor/export/audio-matrix-model';
 import { ExportPage } from '../../src/editor/export/ExportPage';
 import { ExportStore, type ExportState, type JobTrack } from '../../src/editor/export/export-store';
@@ -39,6 +40,7 @@ function track(sourceRevision: string, running = false): JobTrack {
 const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
+  renderDevice.state$.set({ preference: 'default', checking: false });
   vi.unstubAllGlobals();
 });
 
@@ -181,5 +183,41 @@ describe('导出页', () => {
     } });
     expect(container.querySelector('[data-check="matrix"] button')?.textContent).toBe('调整音轨');
     expect(button('开始导出')?.disabled).toBe(true);
+  });
+
+  it('只在设备明确不可用时拦截导出与验证，不替用户切换，检测恢复后不自动启动', async () => {
+    const { container, button, start } = await mount();
+    const backends = {
+      defaultBackend: 'gpu' as const,
+      backends: [
+        { renderBackend: 'cpu' as const, available: true, api: 'raster' },
+        { renderBackend: 'gpu' as const, available: false, api: 'vulkan' },
+      ],
+    };
+    await act(async () => { renderDevice.state$.set({ preference: 'gpu', checking: true }); });
+    expect(container.querySelector('[data-check="device"]')).toBeNull();
+    expect(button('开始导出')?.disabled).toBe(false);
+    expect(button('开始验证')?.disabled).toBe(false);
+    await act(async () => { renderDevice.state$.set({ preference: 'default', checking: false, backends }); });
+    expect(container.querySelector('[data-check="device"][data-level="block"]')?.textContent).toContain('GPU 不可用。请在顶栏切换渲染设备');
+    expect(button('开始导出')?.disabled).toBe(true);
+    expect(button('开始验证')?.disabled).toBe(true);
+    expect(renderDevice.state.preference).toBe('default');
+    await act(async () => { renderDevice.state$.set({ preference: 'cpu', checking: false, backends }); });
+    expect(container.querySelector('[data-check="device"]')).toBeNull();
+    expect(button('开始导出')?.disabled).toBe(false);
+    expect(button('开始验证')?.disabled).toBe(false);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('所选设备不可用时已生成的成片仍可下载', async () => {
+    renderDevice.state$.set({
+      preference: 'gpu', checking: false,
+      backends: { defaultBackend: 'cpu', backends: [{ renderBackend: 'gpu', available: false, api: 'vulkan' }] },
+    });
+    const { button } = await mount({ state: { exportJob: track('3') } });
+    expect(button('重新导出')?.disabled).toBe(true);
+    expect(button('开始验证')?.disabled).toBe(true);
+    expect(button('下载成片')?.disabled).toBe(false);
   });
 });

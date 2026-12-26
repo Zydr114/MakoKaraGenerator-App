@@ -76,17 +76,15 @@ function ApplicationCard(props: {
         <Icon name="style" className="acard-ic" />
         <div className="ainfo">
           <b className="application-name">{app.snapshot.name}</b>
-          {(scope || newVersion) && (
-            <div className="ameta">
-              {scope && <span className="small">{scope}</span>}
-              {newVersion && <Tag tone="accent">可更新</Tag>}
-            </div>
-          )}
+          <div className="ameta">
+            <span className="small">工程快照{scope ? ` · ${scope}` : ''}</span>
+            {newVersion && <Tag tone="accent">库中有新版</Tag>}
+          </div>
         </div>
         <div className="acard-controls">
           <Switch label={`启用 ${app.snapshot.name}`} hideLabel checked={app.enabled} disabled={props.busy} onChange={enabled => actions.setEnabled(app, enabled)} />
-          <span className="tool-wrap" title={blocked ?? '改用库里这个模板的当前版本'}>
-            <IconButton icon="update" size="sm" label="更新" tooltip={blocked ? false : '更新模板'} isDisabled={props.busy || !!blocked} onPress={() => actions.update(app)} />
+          <span className="tool-wrap" title={blocked ?? '用库中最新版更新这份工程快照，原模板保持不变'}>
+            <Button variant="text" size="sm" icon="update" isDisabled={props.busy || !!blocked} onPress={() => actions.update(app)}>更新</Button>
           </span>
           <IconButton icon="delete" size="sm" label="移除" tooltip="移除模板" isDisabled={props.busy} onPress={() => actions.remove([app], `“${app.snapshot.name}”`)} />
         </div>

@@ -650,6 +650,7 @@ try {
     await page.waitFor(`${inspPath}.includes('第 4 行')`, '选中第 4 行');
     await applyTemplate(page, waveName, '1 行');
     await ui.click(page, 'button', '在样式库中编辑副本', { scope: '.template-grp' });
+    await ui.clickInDialog(page, '复制工程快照并编辑');
     const copyOf = `${waveName}（副本）`;
     await page.waitFor(`!!document.querySelector('.library-return') && ${templateName} === ${JSON.stringify(copyOf)}`, '跳到样式库编辑副本', 30_000);
     const bar = await page.eval(`document.querySelector('.library-return').innerText`);

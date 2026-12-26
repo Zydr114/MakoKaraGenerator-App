@@ -1,10 +1,10 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
-import type { LyricBranchSummary, PresetApplication, TemplateLibraryId } from '../../protocol';
+import type { LyricBranchSummary } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import { templateFacts } from '../connection';
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
-import { TEMPLATE_NAME_MAX_LENGTH, type TemplateLibraryStore } from '../library/template-library-store';
+import type { TemplateLibraryStore } from '../library/template-library-store';
 import type { TemplateThumbnails } from '../library/template-thumbnails';
 import {
   clipTarget,
@@ -34,6 +34,7 @@ import { EffectParamsTab } from './EffectParamsTab';
 import { formatColor } from '../model/settings';
 import { AppearanceScope } from './AppearanceScope';
 import { BasicStyleTab } from './BasicStyleTab';
+import { TemplateCopyDialog, type CopyOrigin } from './TemplateCopyDialog';
 import { SaveAppearanceTemplate } from './SaveAppearanceTemplate';
 import { sourceGroups, sourceTarget, sourceText, STYLE_PROPERTY_TEXT, type SourceContext } from '../model/style-sources';
 import { clipBands, clipColors } from '../orchestration/clip-bands';
@@ -77,19 +78,6 @@ export interface ReturnTrial {
   templateRevision: string;
   targets: readonly AppearanceTarget[];
   templateId: string;
-}
-
-/** 编辑副本的来源：分配和它的模板所在的库；库还没读到时 libraryId 为 undefined。 */
-interface CopySource {
-  app: PresetApplication;
-  libraryId: TemplateLibraryId | undefined;
-  blocked?: string;
-}
-
-/** 副本名称：原名加“（副本）”，超长时截短原名。 */
-export function copyName(name: string): string {
-  const suffix = '（副本）';
-  return `${name.slice(0, TEMPLATE_NAME_MAX_LENGTH - suffix.length)}${suffix}`;
 }
 
 /**
@@ -202,39 +190,17 @@ export function AppearancePage(props: {
     session.notify({ level: 'warning', message: '原试看目标已变化，未应用副本。请重新选择目标。' });
   }, [lostTarget, session, store]);
 
-  // 在样式库中编辑副本：单选并且有直接分配时可用，按分配快照的模板 ID 在两个库里找原模板。
-  const index = view.applications?.index;
-  const copySource = useMemo((): CopySource | undefined => {
-    if (view.targets.length !== 1 || !index) return undefined;
-    const direct = applicationsOn(index, view.targets);
-    const app = direct.find((a) => a.enabled) ?? direct[0];
-    if (!app) return undefined;
-    if (!libraries.builtin || !libraries.personal) return { app, libraryId: undefined };
-    const libraryId = updateSource(app, (id, templateId) => !!library.summary(id, templateId));
-    return { app, libraryId, ...(libraryId ? {} : { blocked: '库里已经没有这个模板' }) };
-  }, [view.targets, index, libraries, library]);
-  const [copying, setCopying] = useState(false);
-  const editCopy = async () => {
-    if (!copySource?.libraryId || copying) return;
-    const { app, libraryId } = copySource;
-    const targets = store.state.targets;
-    setCopying(true);
-    try {
-      await library.load();
-      const current = library.summary(libraryId, app.snapshot.templateId);
-      if (!current) {
-        session.notify({ level: 'warning', message: `库里已经没有“${app.snapshot.name}”，不能编辑副本。` });
-        return;
-      }
-      const templateId = await library.copy(libraryId, current.templateId, copyName(current.name));
-      if (!templateId) {
-        session.notify({ level: 'error', message: library.state.notice?.message ?? '复制模板失败。' });
-        return;
-      }
-      props.onEditCopy({ targets, targetText: describeTargets(targets, session.state.branches, session.state.linesByBranch, model), templateId });
-    } finally {
-      setCopying(false);
-    }
+  // 只展示当前分配。复制哪一份定义由用户在弹窗确认，找不到库模板时仍能复制工程快照。
+  const [copyOrigin, setCopyOrigin] = useState<CopyOrigin | null>(null);
+  const direct = view.targets.length === 1 && view.applications?.index ? applicationsOn(view.applications.index, view.targets) : [];
+  const copyDisabled = view.applications?.status !== 'ready' || view.applications.revision !== session.latestRevision ||
+    state.syncing || !!state.pendingCommands || !!view.applying || !!view.writingStyle || libraries.busy;
+  const editCopy = () => {
+    if (copyDisabled || !direct.length || view.targets !== store.state.targets) return;
+    setCopyOrigin({
+      projectSessionId: session.projectSessionId, revision: session.latestRevision, targets: view.targets,
+      targetText: describeTargets(view.targets, state.branches, state.linesByBranch, model), applications: direct,
+    });
   };
 
   const selectedLine = state.selection ? state.lines.find((l) => l.id === state.selection!.lineId) : undefined;
@@ -331,7 +297,7 @@ export function AppearancePage(props: {
               onSourcesOpen={(open) => store.setSourcesOpen(open)}
               onRetrySources={() => store.reloadStyles()}
               onPickSource={(target) => store.setTargets([target])}
-              copy={copySource && { blocked: copySource.blocked, busy: copying || libraries.busy || !copySource.libraryId, copying, run: () => void editCopy() }}
+              copy={direct.length ? { disabled: copyDisabled, run: editCopy } : undefined}
             />
           </div>
         ),
@@ -366,6 +332,10 @@ export function AppearancePage(props: {
       }
       status={<StatusBar state={state} />}
     >
+      {copyOrigin && (
+        <TemplateCopyDialog origin={copyOrigin} store={store} session={session} library={library}
+          onEditCopy={props.onEditCopy} onClose={() => setCopyOrigin(null)} />
+      )}
       <TemplatePicker
         open={picking && !lostTarget}
         initialChoice={pickInitial}
@@ -833,7 +803,7 @@ function Inspector(props: {
   onRetrySources: () => void;
   onPickSource: (target: AppearanceTarget) => void;
   /** “在样式库中编辑副本”；目标上没有直接分配时没有。 */
-  copy: { blocked: string | undefined; busy: boolean; copying: boolean; run: () => void } | undefined;
+  copy: { disabled: boolean; run: () => void } | undefined;
 }) {
   const { state, view, model } = props;
   const targets = view.targets;
@@ -894,7 +864,7 @@ function Inspector(props: {
             {direct.length > 0 ? '换模板…' : '选择模板…'}
           </Button>
           {props.copy && (
-            <Button variant="text" size="sm" icon="edit" isDisabled={!!props.copy.blocked || props.copy.busy} isPending={props.copy.copying} onPress={props.copy.run}>
+            <Button variant="text" size="sm" icon="edit" isDisabled={props.copy.disabled} onPress={props.copy.run}>
               在样式库中编辑副本
             </Button>
           )}
@@ -902,7 +872,6 @@ function Inspector(props: {
         {direct.length > 0 && first?.kind === 'node' && node && (
           <ScopeSwitch includeDescendants={first.includeDescendants} disabled={busy} onChange={props.onIncludeDescendants} />
         )}
-        {props.copy?.blocked && <Note>不能编辑副本：{props.copy.blocked}。</Note>}
         {view.lastApplied && props.canUndoApply && (
           <div className="applied-banner" role="status">
             <Icon name="check_circle" />

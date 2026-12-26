@@ -3,11 +3,15 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MakoClient } from '../../src/client';
-import type { FullTemplateDefinition, TemplateSummary } from '../../src/protocol';
+import { revision, type FullTemplateDefinition, type PresetApplication, type TemplateSummary } from '../../src/protocol';
 import { ReturnBar } from '../../src/editor/library/LibraryPage';
 import { TemplateLibraryStore } from '../../src/editor/library/template-library-store';
 import { useObservable } from '../../src/editor/ui/hooks';
-import { STYLE } from '../support/appearance';
+import { fakeSession, LINES, STYLE } from '../support/appearance';
+import type { EditorSession } from '../../src/editor/session/editor-session';
+import { TemplateCopyDialog, copyName } from '../../src/editor/appearance/TemplateCopyDialog';
+import { lineTarget } from '../../src/editor/model/appearance-targets';
+import { indexApplications } from '../../src/editor/model/preset-applications';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let mounted: { root: Root; host: HTMLDivElement } | undefined;
@@ -92,5 +96,86 @@ describe('样式库副本返回栏', () => {
     await act(async () => mounted!.root.render(null));
     await act(async () => finish());
     expect(onReturn).not.toHaveBeenCalled();
+  });
+});
+
+describe('外观工程快照与样式库最新版', () => {
+  async function openCopy(removed = false) {
+    const { library, templates } = await testLibrary();
+    if (removed) templates.listAll = async () => ({ revision: 'r2', templates: [] });
+    const snapshotDefinition = { ...definition, name: '工程旧版', style: { ...STYLE, scale: 1.5 } };
+    const snapshot = vi.fn<MakoClient['projects']['presetApplicationSnapshot']>(async (projectSessionId, applicationId, projectRevision) =>
+      ({ projectSessionId, projectRevision, applicationId, definition: snapshotDefinition, protocolVersion: '1' }));
+    const { store, session, commands } = fakeSession({ projects: { presetApplicationSnapshot: snapshot } });
+    const target = lineTarget(LINES[1]!);
+    const app: PresetApplication = {
+      applicationId: 'a2', target: { ...target, includeDescendants: false }, targetValid: true, enabled: true,
+      snapshot: { ...source, name: snapshotDefinition.name, hasRecipeOverrides: true }, branchInputs: {},
+      source: { libraryId: 'personal', revision: 'r0', comparable: true, newVersionAvailable: true },
+    };
+    store.setTargets([target]);
+    store.state$.update(state => ({ ...state, applications: { revision: revision('0'), status: 'ready', index: indexApplications([app]) } }));
+    const origin = { targets: store.state.targets, projectSessionId: 's1', revision: revision('0'), applications: [app], targetText: '主歌词 / 第 2 行' };
+    const onEditCopy = vi.fn();
+    const createCopy = vi.spyOn(library, 'createEditableCopy').mockResolvedValue({ templateId: 'copy', selected: true });
+    await render(<TemplateCopyDialog origin={origin} session={session as unknown as EditorSession} store={store} library={library} onClose={vi.fn()} onEditCopy={onEditCopy} />);
+    return { library, templates, store, session, snapshot, snapshotDefinition, origin, createCopy, onEditCopy, commands };
+  }
+
+  it('选工程快照直接取得原始完整定义而非当前有效样式，原模板删除后仍可另存副本', async () => {
+    const { snapshot, snapshotDefinition, origin, createCopy, onEditCopy, commands } = await openCopy(true);
+    expect(document.body.textContent).toContain('原模板已移除');
+    await click('复制工程快照并编辑');
+    expect(snapshot).toHaveBeenCalledWith('s1', 'a2', '0');
+    expect(createCopy.mock.calls[0]?.[0]).toEqual({ kind: 'snapshot', definition: { ...snapshotDefinition, name: '工程旧版（副本）' } });
+    expect(onEditCopy).toHaveBeenCalledWith({ targets: origin.targets, templateId: 'copy', targetText: origin.targetText });
+    expect(commands).toHaveLength(0);
+  });
+
+  it('选择库中最新版，只复制卡片上确认的模板及库修订', async () => {
+    const { snapshot, createCopy, commands } = await openCopy();
+    const latest = [...document.querySelectorAll<HTMLButtonElement>('.radio-btn')].find(el => el.textContent?.includes('库中最新版'));
+    await act(async () => latest!.click());
+    await click('复制库中最新版并编辑');
+    expect(snapshot).not.toHaveBeenCalled();
+    expect(createCopy.mock.calls[0]?.[0]).toEqual({ kind: 'library', libraryId: 'personal', revision: 'r1', templateId: 'original', name: '原模板（副本）' });
+    expect(commands).toHaveLength(0);
+  });
+
+  it('已选的库版本消失时禁止自动回退到工程快照', async () => {
+    const { library, templates, createCopy } = await openCopy();
+    const latest = [...document.querySelectorAll<HTMLButtonElement>('.radio-btn')].find(el => el.textContent?.includes('库中最新版'));
+    await act(async () => latest!.click());
+    templates.listAll = async () => ({ revision: 'r2', templates: [] });
+    await act(async () => library.load());
+    expect(document.body.textContent).toContain('库中版本已变化');
+    expect(button('复制库中最新版并编辑')?.disabled).toBe(true);
+    expect(button('复制工程快照并编辑')).toBeUndefined();
+    expect(createCopy).not.toHaveBeenCalled();
+  });
+
+  it.each(['selection', 'revision', 'application', 'close'])('等待快照时 %s 变化，不再创建或抢回焦点', async (change) => {
+    const { store, session, snapshot, createCopy, onEditCopy } = await openCopy();
+    let release!: () => void;
+    const wait = new Promise<void>(r => { release = r; });
+    const original = snapshot.getMockImplementation()!;
+    snapshot.mockImplementation(async (...args) => { await wait; return original(...args); });
+    const submit = button('复制工程快照并编辑')!;
+    await act(async () => { submit.click(); submit.click(); });
+    expect(snapshot).toHaveBeenCalledOnce();
+    await act(async () => {
+      if (change === 'selection') store.setTargets([lineTarget(LINES[2]!)]);
+      if (change === 'revision') session.state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision: '1' } }));
+      if (change === 'application') store.state$.update(s => ({ ...s, applications: { revision: revision('0'), status: 'ready', index: indexApplications([]) } }));
+      if (change === 'close') mounted!.root.render(null);
+    });
+    await act(async () => release());
+    expect(createCopy).not.toHaveBeenCalled();
+    expect(onEditCopy).not.toHaveBeenCalled();
+  });
+
+  it('超长名称按后端 UTF-16 上限截短，保留完整的扩展字', () => {
+    const name = copyName('歌'.repeat(251) + '𠮷田');
+    expect(name).toBe('歌'.repeat(251) + '（副本）');
   });
 });

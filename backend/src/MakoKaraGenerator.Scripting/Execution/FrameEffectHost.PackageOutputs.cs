@@ -15,6 +15,15 @@ internal sealed partial class FrameEffectHost
             if (hasOutput && !declaration.Outputs.Any(item => item.Kind == kind && item.Target == target))
                 throw new EffectOutputException("UndeclaredPackageOutput", "输出类别未在固定包导出中声明：" + kind + "/" + target);
         }
+        foreach (var write in output.TextWrites)
+            if (write is V2.TextWrite.Transform3D or V2.TextWrite.Camera)
+                Require(true, "VisualTransform", write.Target switch
+                {
+                    V2.TextTarget.Family => "tokenFamily", V2.TextTarget.Base => "baseToken",
+                    V2.TextTarget.Cluster => "cluster", V2.TextTarget.Line => "line",
+                    V2.TextTarget.Group => "group", V2.TextTarget.Mark => "textMark",
+                    _ => throw new EffectOutputException("InvalidProjectionTarget", "无效的文字投影目标。"),
+                });
         Require(!output.TokenTransforms.IsEmpty, "VisualTransform", "tokenFamily");
         Require(!output.BaseTransforms.IsEmpty, "VisualTransform", "baseToken");
         Require(!output.ClusterTransforms.IsEmpty, "VisualTransform", "cluster");

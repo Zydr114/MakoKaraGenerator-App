@@ -141,6 +141,7 @@ internal sealed partial class FrameEffectHost : IDisposable
         Dictionary<V2.TextClusterTarget, Affine2> clusterTransforms = [];
         Dictionary<V2.TextTarget, ActiveEffect> partitionOwners = [];
         Dictionary<V2.TextTarget, PreparedTextWarpBinding> textWarps = [];
+        var projections = ImmutableArray.CreateBuilder<PreparedProjectionBinding>();
         var conflicts = anchorBudget is null ? new FrameConflicts(scene) : null;
         TextWarpBudget warpBudget = new();
         GraphBindingBudget graphBudget = new();
@@ -248,6 +249,11 @@ internal sealed partial class FrameEffectHost : IDisposable
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     conflicts?.Observe(definition, write);
+                    if (write is V2.TextWrite.Transform3D or V2.TextWrite.Camera)
+                    {
+                        warpBudget.Charge(write);
+                        projections.Add(new(definition.Id, definition.RuntimeHash, definition.PackageIdentity, write));
+                    }
                     if (write is V2.TextWrite.MaterialLayer layer)
                     {
                         graphBudget.ChargeMaterial(layer.Material, cancellationToken);
@@ -421,6 +427,16 @@ internal sealed partial class FrameEffectHost : IDisposable
             if (!finalWarps.IsEmpty)
             {
                 prepared = prepared.WithTextWarps(finalWarps);
+            }
+            if (projections.Count > 0)
+            {
+                try { prepared = prepared.WithProjections(projections.ToImmutable()); }
+                catch (PreparedFrameException error)
+                {
+                    var owner = projections.LastOrDefault(item => item.Write.Target == error.TextTarget) ?? projections[^1];
+                    var active = _instances.Single(item => item.Definition.Id == owner.InstanceId);
+                    throw Failure(active.Definition, "ComposeOutputs", timeUs, error, diagnostics.Snapshot());
+                }
             }
             return prepared;
         }

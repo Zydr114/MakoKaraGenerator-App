@@ -897,7 +897,7 @@ internal sealed class ProjectRenderSession(ProjectSnapshot snapshot, IReadOnlyLi
             || !prepared.LineTransforms.IsEmpty || !prepared.GroupTransforms.IsEmpty
             || !prepared.MarkTransforms.IsEmpty || !prepared.MarkStyles.IsEmpty
             || !prepared.BaseTransforms.IsEmpty || !prepared.BaseStyles.IsEmpty
-            || !prepared.ClusterTransforms.IsEmpty || !prepared.TextWarps.IsEmpty
+            || !prepared.ClusterTransforms.IsEmpty || !prepared.TextWarps.IsEmpty || !prepared.Projections.IsEmpty
             || !prepared.TransientGlows.IsEmpty || !prepared.TransientShadows.IsEmpty
             || prepared.DiagnosticSnapshot.Count > 0 || !prepared.ConflictDiagnostics.IsEmpty)
             return false;

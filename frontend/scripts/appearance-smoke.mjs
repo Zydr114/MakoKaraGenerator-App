@@ -7,6 +7,7 @@
 // → 文本单元应用逐字强调 → 删除库里的模板后工程里的分配照常（不能再更新）
 // → 含效果的模板（W7 设计 §5 第 5～8 条）：样式库里做“波纹”（包材质）和“读来源”（读取输入“翻译”）两个模板，新建工程并造出片段；
 //   行上试看与应用、撤销后帧不变；文本单元上灰显；没选来源不能应用，选好后分配写明映射；
+//   工程与本句同名配方，停用本句并前往来源层，再返回原句、逐步撤销；
 //   应用到默认容器（包括里面的句子）、片段（片段外的句子不变）；时间轴片段轨点选同步；
 //   外观来源写明分配和目标，点来源选中那个目标；在样式库中编辑副本，保存并返回试看，应用后撤销 → 删除本次的模板。
 //
@@ -392,6 +393,8 @@ async function verifyCopySource(page, latest, applicationId, appliedHash) {
   await page.waitFor(`${templateName} === ${JSON.stringify(copy)} && document.querySelector('.library-return')?.innerText.includes('第 1 行')`, '副本与原目标');
   await ui.wait(page, 'textbox', '未唱颜色');
   const sourceColor = await ui.value(page, '未唱颜色');
+  await page.waitFor(`!!document.querySelector('${sampleImage}')`, '已复制的样式试样');
+  await snapshot(page, latest ? 'editor-latest' : 'editor-snapshot');
   const originalId = await page.eval(listIdOf(renamed));
   const copyId = await page.eval(listIdOf(copy));
   check(checked && sourceColor === expectedColor && originalId && copyId && originalId !== copyId, `${origin}复制到独立模板，未唱色 ${sourceColor}，预期 ${expectedColor}`);
@@ -405,6 +408,7 @@ async function verifyCopySource(page, latest, applicationId, appliedHash) {
   await ui.click(page, 'button', '保存并返回试看', { scope: '.library-return' });
   await ui.waitDialog(page, '选择模板');
   await page.waitFor(`document.querySelector('.picker-trial h3')?.textContent === ${JSON.stringify('试看 · ' + copy)} && !!document.querySelector('.picker-trial img[data-sha]')`, '返回试看副本');
+  await page.waitFor(`!!document.querySelector('.template-picker [data-template-id="${copyId}"] .template-thumb[data-status=ready] img')`, '已选副本的缩略图');
   const returned = await page.eval(`${inspPath}.includes('第 1 行') && document.querySelector('.template-picker .dsub')?.textContent.includes('第 1 行')`);
   await snapshot(page, latest ? 'return-latest' : 'return-snapshot');
   await ui.clickInDialog(page, '取消');
@@ -421,6 +425,48 @@ async function verifyCopySource(page, latest, applicationId, appliedHash) {
     `只改了${origin}的副本（${savedCopy}），原模板仍为 ${savedOriginal}，ID 不变`);
   await deleteTemplate(page, copy);
   await gotoPage(page, 'appearance', `!!${appRow} && ${inspPath}.includes('第 1 行')`);
+}
+
+/** 同名配方同时存在于工程和本句，必须按分配身份单独调节。 */
+async function verifyRecipeLayers(page, inputSelect) {
+  const localId = await page.eval(`${appRow}.dataset.applicationId`);
+  await selectRow(page, '工程默认', '工程默认');
+  await chooseCard(page, await pickTemplate(page, inputName));
+  await ui.click(page, 'select', inputSelect, { scope: '@dialog' });
+  await clickAt(page, '[role=option][data-key="primary"]');
+  const start = Number(await currentRevision(page));
+  await ui.clickInDialog(page, '应用到 工程默认');
+  await ui.waitDialogClosed(page, '选择模板');
+  await page.waitFor(`Number(${revision}) === ${start + 1} && !!${appRow}`, '工程默认分配');
+  const parentId = await page.eval(`${appRow}.dataset.applicationId`);
+  await clickLine(page, 3);
+  await page.waitFor(`${appRow}?.dataset.applicationId === ${JSON.stringify(localId)}`, '返回本句分配');
+  await ui.click(page, 'tab', '效果参数');
+  const local = `document.querySelector('.fx-card .fx-status')`;
+  const upper = `document.querySelector('.fx-inherited-card')`;
+  const inherited = `${upper}?.innerText.includes('工程默认') && ${upper}?.innerText.includes(${JSON.stringify(inputName)}) &&
+    ${upper}?.querySelector('.fx-status')?.dataset.enabled === 'true' && ${upper}?.innerText.includes('1/1 已启用')`;
+  await page.waitFor(`${local}?.dataset.enabled === 'true' && ${inherited}`, '本句和工程配方同时可见');
+  check(localId !== parentId && await page.eval(`document.querySelector('.fx-scope')?.innerText.includes('当前帧是否可见请看预览')`),
+    '本句和上层同名配方都有独立分配，状态提示区分启用和当前帧可见性');
+  await snapshot(page, 'recipe-layers');
+  await clickAt(page, '.fx-card-controls [role=switch]');
+  await page.waitFor(`Number(${revision}) === ${start + 2} && ${local}?.textContent === '单独停用' && ${inherited}`, '只关闭本句');
+  await ui.click(page, 'button', '查看上层来源', { partial: true, scope: '.fx-scope' });
+  await snapshot(page, 'recipe-inherited');
+  await ui.click(page, 'button', '前往来源层调整', { scope: '.fx-inherited-card' });
+  await page.waitFor(`${appRow}?.dataset.applicationId === ${JSON.stringify(parentId)} && ${local}?.dataset.enabled === 'true' &&
+    ${inspPath}.includes('工程默认') && !!document.querySelector('.fx-return')`, '来源层仍启用');
+  await snapshot(page, 'recipe-parent');
+  await ui.click(page, 'button', '返回 主歌词 / 第 4 行', { scope: '.fx-return' });
+  await page.waitFor(`${appRow}?.dataset.applicationId === ${JSON.stringify(localId)} && ${local}?.textContent === '单独停用' && ${inherited}`, '返回本句');
+  check(Number(await currentRevision(page)) === start + 2, '停用本句不会停用工程配方，跳到来源层再返回原句不产生新历史');
+  await undo(page);
+  await page.waitFor(`${local}?.dataset.enabled === 'true' && ${inherited}`, '撤销本句停用');
+  await undo(page);
+  await page.waitFor(`!${upper} && ${local}?.dataset.enabled === 'true' && ${appRow}?.dataset.applicationId === ${JSON.stringify(localId)}`, '只撤销工程效果');
+  check(true, '逐步撤销还原本句开关、移除工程分配，原本句分配 ID 不变');
+  await ui.click(page, 'tab', '基础样式', { partial: true });
 }
 
 async function snapshot(page, suffix) {
@@ -567,7 +613,7 @@ try {
       request.targets.length === 2 && request.targets.every(target => target.kind === 'line') &&
       Number(trial.revision) === before &&
       trial.sha === appliedPng,
-    `选择器试看：标明模板、目标与时刻（${trial.caption}），没有写入工程（修订仍是 ${trial.revision}）；试看与应用后同一时刻工程静帧的 PNG 一致（${trial.sha.slice(0,16)} → ${appliedPng.slice(0,16)}）；卡片有缩略图`,
+    `选择器试看：标明模板、目标与时刻（${trial.caption}），没有写入工程（修订仍是 ${trial.revision}）；试看与应用后同一时刻工程静帧的 PNG 一致（${trial.sha.slice(0, 16)} → ${appliedPng.slice(0, 16)}）；卡片有缩略图`,
   );
   const reread = (await windowReads()) - readsBefore;
   check(
@@ -727,6 +773,8 @@ try {
     const lineSource = `分配“${waveName}”（第 1 行）`;
     const unsungGroup = `[...document.querySelectorAll('.style-sources .source-group')].find((g) => g.querySelector('dt')?.textContent === '未唱填充')`;
     await page.waitFor(`[...(${unsungGroup})?.querySelectorAll('.source-row') ?? []].some((r) => r.textContent.includes(${JSON.stringify(lineSource)}))`, '外观来源', 30_000);
+    await page.eval(`(${unsungGroup}).scrollIntoView({ block: 'center' })`);
+    await snapshot(page, 'material-source');
     check(true, `外观来源：选中第 1 行，“未唱填充”写“${lineSource}”`);
     await undo(page);
     check((await frameHash(page, '撤销后的帧')) === w0, '撤销后帧与应用前相同');
@@ -760,7 +808,9 @@ try {
     await page.waitFor(`(document.querySelector('.application-row .application-inputs')?.textContent ?? '').includes('读取：翻译 →')`, '分配写明映射');
     const mapping = await page.eval(`document.querySelector('.application-row .application-inputs').textContent`);
     check(unmapped.blocked && unmapped.text.includes('需要读取：翻译'), `需要来源输入的模板：没选来源前不能应用（${unmapped.text.slice(0, 40)}…），选好后应用，分配写明“${mapping.trim()}”`);
+    await verifyRecipeLayers(page, inputSelect);
     await undo(page);
+    await page.waitFor(`!${appRow} && ${assignedLines} === 0`, '撤销原第 4 行配方');
 
     // 8f. 编排对象：默认容器（包括里面的句子）、片段；时间轴片段轨点选同步
     await selectRow(page, '常规', '常规', 'structure');
@@ -810,6 +860,7 @@ try {
     await ui.click(page, 'button', '保存并返回试看', { scope: '.library-return' });
     await page.waitFor(`!!document.querySelector('.appearance') && !!document.querySelector('.template-picker [role=dialog]')`, '回到外观页的选择器', 30_000);
     await page.waitFor(`!!document.querySelector('.picker-trial img') && (document.querySelector('.picker-trial h3')?.textContent ?? '').includes(${JSON.stringify(copyOf)})`, '试看副本', 60_000);
+    await snapshot(page, 'effect-copy-trial');
     const er = Number(await currentRevision(page));
     await ui.clickInDialog(page, '应用到 1 行');
     await ui.waitDialogClosed(page, '选择模板', { timeout: 30_000 });

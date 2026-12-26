@@ -183,14 +183,16 @@ describe('外观效果参数', () => {
     } });
     store.setTargets([line]);
     const view = await mount(store, () => <EffectParamsTab store={store} state={session.state as unknown as EditorState} model={undefined} />);
-    expect(read).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledExactlyOnceWith('s1', 'source', '0');
+    expect(view.querySelectorAll('.fx-source-recipes li')).toHaveLength(2);
+    expect(view.querySelector('[role="switch"]')).toBeNull();
     await click(button(view, '前往来源层调整'));
     expect(store.state.targets).toEqual([PROJECT_TARGET]);
     expect(view.querySelectorAll('.param-fields')).toHaveLength(0);
     await act(async () => { store.setTargets([line]); });
-    expect(view.textContent).toContain('上层效果仍会同时生效');
-    expect(view.textContent).toContain('请前往来源层停用或调整');
-    await click(button(view, '复制并叠加到本目标'));
+    expect(view.textContent).toContain('启用后效果会叠加');
+    expect(view.textContent).toContain('整份模板快照');
+    await click(button(view, '复制到本句'));
     expect(view.querySelectorAll('.param-fields')).toHaveLength(1);
     expect(field(view).value).toBe('5');
     await type(field(view), '8');
@@ -198,7 +200,7 @@ describe('外观效果参数', () => {
     await click(button(view, '大小恢复默认'));
     expect(field(view).value).toBe('5');
     await click(button(view, '恢复模板默认'));
-    await click(button(view, '全部恢复模板默认'));
+    await click(button(view, '恢复本层配方默认'));
     expect(commands).toEqual([
       { type: 'presetApplications.forkToTargets', applicationId: 'source', targets: [line] },
       { type: 'presetApplications.patchRecipeOverride', applicationId: 'own', recipeId: 'wave', parametersJson: '{"size":8}' },
@@ -227,10 +229,8 @@ describe('外观效果参数', () => {
     store.setTargets([line]);
     const view = await mount(store, () => <EffectParamsTab store={store} state={session.state as unknown as EditorState} model={undefined} />);
     expect(view.textContent).toContain('已直接应用模板“半透明”');
-    expect(view.textContent).toContain('复制继承效果会覆盖现有模板');
-    const copy = button(view, '复制并叠加到本目标');
-    expect(copy.disabled).toBe(true);
-    await click(copy);
+    expect(view.textContent).toContain('不能再复制其他模板');
+    expect(view.textContent).not.toContain('复制到本句');
     expect(await store.forkApplication(source.applicationId)).toBe(false);
     expect(commands).toEqual([]);
     await click(button(view, '前往来源层调整'));
@@ -250,19 +250,22 @@ describe('外观效果参数', () => {
     const { store, session, commands } = fakeSession({ supports: f => f.endsWith('resolved-style.read') || f.includes('preset-applications'), projects: {
       presetApplications: async (projectSessionId, projectRevision) => ({ projectSessionId, projectRevision,
         applications: [fromLeft, fromRight], protocolVersion: '1' }),
+      presetApplicationRecipes: async (projectSessionId, applicationId, projectRevision) => ({ projectSessionId,
+        applicationId, projectRevision, recipes: [recipe], packages: [packageSchema], protocolVersion: '1' }),
       resolvedStyle: async (_, rev, query) => 'lineId' in query && query.lineId === 'l2'
         ? pending : { ...resolvedResponse(STYLE, rev), context },
     } });
     store.setTargets([left]);
     const view = await mount(store, () => <EffectParamsTab store={store} state={session.state as unknown as EditorState} model={undefined} />);
     const oldStyles = store.state.styles;
-    expect(button(view, '复制并叠加到本目标').disabled).toBe(false);
+    expect(button(view, '复制到本句').disabled).toBe(false);
 
     await act(async () => { store.setTargets([right]); });
     expect(view.textContent).toContain('左行效果');
     expect(store.state.styles?.dataKey).not.toBe(store.state.styles?.key);
-    const blocked = button(view, '复制并叠加到本目标');
+    const blocked = button(view, '复制到本句');
     expect(blocked.disabled).toBe(true);
+    expect(button(view, '前往来源层调整').disabled).toBe(true);
     await click(blocked);
     expect(await store.forkApplication('left')).toBe(false);
     expect(commands).toEqual([]);
@@ -270,8 +273,101 @@ describe('外观效果参数', () => {
     await act(async () => { resolveNext(nextStyle); });
     expect(view.textContent).toContain('右行效果');
     expect(await store.forkApplication('left', oldStyles)).toBe(false);
-    await click(button(view, '复制并叠加到本目标'));
+    await click(button(view, '复制到本句'));
     expect(commands).toEqual([{ type: 'presetApplications.forkToTargets', applicationId: 'right', targets: [right] }]);
+  });
+
+  it('本句与多个上层并列，同名配方停用只写本句，不覆盖模板也不切换工程开关', async () => {
+    const line = lineTarget(LINES[0]!);
+    const own = app('own', line);
+    const project = app('project', { kind: 'project' });
+    const branch = { ...app('branch', { kind: 'branch', branchId: 'main' }), enabled: false };
+    const { store, session, commands } = fakeSession({
+      supports: f => f.endsWith('resolved-style.read') || f.includes('preset-applications'),
+      projects: {
+        presetApplications: async (projectSessionId, projectRevision) => ({ projectSessionId, projectRevision,
+          applications: [project, branch, own], protocolVersion: '1' }),
+        resolvedStyle: async (_, rev) => ({ ...resolvedResponse(STYLE, rev), context }),
+        presetApplicationRecipes: async (projectSessionId, applicationId, projectRevision) => {
+          const enabled = applicationId === 'project' || (applicationId === 'own' && projectRevision === '0');
+          const name = applicationId === 'project' ? '星芒' : applicationId === 'own' ? '缩放' : '辉光';
+          const main = { ...recipe, name, effectiveEnabled: enabled, overrideEnabled: enabled ? null : false };
+          return { projectSessionId, applicationId, projectRevision, protocolVersion: '1', packages: [packageSchema],
+            recipes: applicationId === 'project' ? [main, { ...recipe, recipeId: 'dust', name: '流星' }] : [main] };
+        },
+      },
+    });
+    store.setTargets([line]);
+    const view = await mount(store, () => <EffectParamsTab store={store} state={session.state as unknown as EditorState} model={undefined} />);
+    const sources = () => view.querySelector('.fx-inherited-list')!;
+    expect(sources().querySelectorAll('.fx-inherited-card')).toHaveLength(2);
+    expect(sources().querySelectorAll('.fx-source-recipes li')).toHaveLength(3);
+    expect(sources().textContent).toContain('星芒已启用');
+    expect(sources().textContent).toContain('流星单独停用');
+    expect(sources().textContent).toContain('辉光模板已停用');
+    expect(sources().textContent).not.toContain('复制到本句');
+    expect(sources().querySelector('[role="switch"]')).toBeNull();
+    expect(view.querySelectorAll('[role="switch"]')).toHaveLength(1);
+    expect(view.textContent).toContain('当前帧可见');
+    expect(view.textContent).toContain('本层开关不影响上层');
+    await click(view.querySelector<HTMLInputElement>('[role="switch"]')!);
+    expect(commands).toEqual([{ type: 'presetApplications.patchRecipeOverride', applicationId: 'own', recipeId: 'wave', enabled: false }]);
+    expect(view.querySelector('.fx-app-section')?.textContent).toContain('缩放单独停用');
+    expect(sources().textContent).toContain('星芒已启用');
+    expect(await store.forkApplication('project')).toBe(false);
+    await click(button(sources(), '前往来源层调整'));
+    expect(store.state.targets).toEqual([PROJECT_TARGET]);
+    expect(commands).toHaveLength(1);
+  });
+
+  it('上层配方读取失败时本层仍可编辑，提供重试和来源定位', async () => {
+    const line = lineTarget(LINES[0]!);
+    let failed = true;
+    const { store, session, commands } = fakeSession({
+      supports: f => f.endsWith('resolved-style.read') || f.includes('preset-applications'),
+      projects: {
+        presetApplications: async (projectSessionId, projectRevision) => ({ projectSessionId, projectRevision,
+          applications: [app('source', { kind: 'project' }), app('own', line)], protocolVersion: '1' }),
+        resolvedStyle: async (_, rev) => ({ ...resolvedResponse(STYLE, rev), context }),
+        presetApplicationRecipes: async (projectSessionId, applicationId, projectRevision) => {
+          if (applicationId === 'source' && failed) throw new Error('上层读取失败');
+          return { projectSessionId, applicationId, projectRevision, recipes: [recipe], packages: [packageSchema], protocolVersion: '1' };
+        },
+      },
+    });
+    store.setTargets([line]);
+    const view = await mount(store, () => <EffectParamsTab store={store} state={session.state as unknown as EditorState} model={undefined} />);
+    expect(view.textContent).toContain('上层读取失败');
+    expect(field(view).disabled).toBe(false);
+    expect(button(view, '前往来源层调整').disabled).toBe(false);
+    failed = false;
+    await click(button(view, '重试'));
+    expect(view.querySelector('.fx-inherited-list')?.textContent).toContain('波纹单独停用');
+    expect(commands).toEqual([]);
+  });
+
+  it('字词不能复制含整行配方的快照，但可前往所属行', async () => {
+    const target = tokenTarget(LINES[0]!, 'l1-t0');
+    const line = lineTarget(LINES[0]!);
+    const { store, session, commands } = fakeSession({
+      supports: f => f.endsWith('resolved-style.read') || f.includes('preset-applications'),
+      projects: {
+        presetApplications: async (projectSessionId, projectRevision) => ({ projectSessionId, projectRevision,
+          applications: [app('owner', line)], protocolVersion: '1' }),
+        resolvedStyle: async (_, rev) => ({ ...resolvedResponse(STYLE, rev), context }),
+        presetApplicationRecipes: async (projectSessionId, applicationId, projectRevision) => ({ projectSessionId,
+          applicationId, projectRevision, recipes: [recipe], packages: [packageSchema], protocolVersion: '1' }),
+      },
+    });
+    store.setTargets([target]);
+    const view = await mount(store, () => <EffectParamsTab store={store} state={session.state as unknown as EditorState} model={undefined} />);
+    expect(view.textContent).toContain('包含整行效果');
+    const copy = button(view, '复制到本字词');
+    expect(copy.disabled).toBe(true);
+    await click(copy);
+    expect(commands).toEqual([]);
+    await click(button(view, '前往来源层调整'));
+    expect(store.state.targets).toEqual([line]);
   });
 
   it('模板更新默认停用后，无覆写的配方开关显示关闭', async () => {

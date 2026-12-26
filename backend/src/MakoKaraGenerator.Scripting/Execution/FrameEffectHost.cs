@@ -188,7 +188,11 @@ internal sealed partial class FrameEffectHost : IDisposable
             var scopedLines = scene.LineGeometries.Where(line => lines.Any(item => item.Target == line.Target)).ToImmutableArray();
             V2.TextFrameHostInputs frame = new(timeUs, baseline,
                 new() { TokensInBinding = tokens, LinesInBinding = lines, MarksInBinding = marks, Groups = FrameProjection.Groups(scene) },
-                scopedGeometry, scopedLines, scopedMarks, sourceGroups, definition.Binding, outputMode, cancellationToken);
+                scopedGeometry, scopedLines, scopedMarks, sourceGroups, definition.Binding, outputMode, cancellationToken)
+            {
+                LineLoads = active.Pure is null ? default : PresentationIndex.ProjectLineLoads(timeUs, scope, lines,
+                    definition.PackageDefinition!.Contents.LineExitDurationUs, _presentationIndex, synthetic),
+            };
             FrameOutput? output = null;
             start = PreviewTimings.Start(timing);
             Invoke(active, "Evaluate", timeUs, diagnostics, () =>

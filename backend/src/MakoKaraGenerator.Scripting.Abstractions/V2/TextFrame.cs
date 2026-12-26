@@ -17,13 +17,20 @@ public sealed record TextLineLoad
     /// <summary>建立正常装载或宿主已经冻结几何的退场副本；退场时长上限为三秒。</summary>
     public TextLineLoad(FrameLine line, TextLinePhase phase = TextLinePhase.Active,
         long? hideTimeUs = null, long exitDurationUs = 0, double exitProgress = 0)
+        : this(line, phase, hideTimeUs, exitDurationUs, exitProgress, 0) { }
+
+    /// <summary>显式提供本次装载的实际揭示边界；同一副本沿用该边界。</summary>
+    public TextLineLoad(FrameLine line, TextLinePhase phase, long? hideTimeUs, long exitDurationUs,
+        double exitProgress, long revealTimeUs)
     {
         ArgumentNullException.ThrowIfNull(line);
         if (!line.LineId.IsValid || !line.BindingId.IsValid || !Enum.IsDefined(phase)
+            || revealTimeUs < 0 || revealTimeUs > hideTimeUs
             || exitDurationUs is < 0 or > 3_000_000 || !double.IsFinite(exitProgress) || exitProgress is < 0 or > 1
             || phase == TextLinePhase.Active && (hideTimeUs is not null || exitProgress != 0)
             || phase == TextLinePhase.ExitReplica && (hideTimeUs is null or < 0 || exitDurationUs == 0 && exitProgress != 1))
             throw new ArgumentException("行装载相位、隐藏边界或退场进度无效。", nameof(line));
+        RevealTimeUs = revealTimeUs;
         Line = line; Phase = phase; HideTimeUs = hideTimeUs; ExitDurationUs = exitDurationUs; ExitProgress = exitProgress;
     }
 
@@ -33,6 +40,8 @@ public sealed record TextLineLoad
     public LineTarget Target => Line.Target;
     /// <summary>正常装载或隐藏后的冻结副本。</summary>
     public TextLinePhase Phase { get; }
+    /// <summary>原装载的揭示时刻（歌曲微秒），包括前奏准备。无真实装载的编辑试样和旧构造默认为零。</summary>
+    public long RevealTimeUs { get; }
     /// <summary>副本的源隐藏时刻；正常装载为空。</summary>
     public long? HideTimeUs { get; }
     /// <summary>本实例声明的退场时长；副本可因其他实例需要而继续存在。</summary>
@@ -52,7 +61,10 @@ internal sealed record TextFrameHostInputs(
     ImmutableArray<GroupGeometrySample> GroupGeometry,
     EffectBinding Binding,
     OutputMode OutputMode,
-    CancellationToken CancellationToken = default);
+    CancellationToken CancellationToken = default)
+{
+    internal ImmutableArray<TextLineLoad> LineLoads { get; init; }
+}
 
 /// <summary>SDK v2 文字阶段的只读帧；不公开 v1 历史、状态或诊断。</summary>
 public readonly partial struct TextFrame

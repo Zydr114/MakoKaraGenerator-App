@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObservableValue } from '../../src/client/observable';
+import { NewProjectDialog } from '../../src/editor/home/NewProjectDialog';
 import { ImportLyricsDialog } from '../../src/editor/lyrics/AddLyricsDialogs';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
 import { revision, type LyricsImportPlan, type LyricsImportReport } from '../../src/protocol';
@@ -71,8 +72,8 @@ async function mount(lineCount = 42) {
   return { session, command, render, onClose, onImported };
 }
 
-async function chooseFile(name: string) {
-  const input = document.querySelector<HTMLInputElement>('input[aria-label="选择歌词文件"]')!;
+async function chooseFile(name: string, label = '选择歌词文件') {
+  const input = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
   const data = new DataTransfer();
   data.items.add(new File(['test'], name));
   await act(async () => {
@@ -92,6 +93,53 @@ async function choose(text: string, label = '导入到') {
 }
 
 describe('导入歌词文件', () => {
+  it('文件自带时间时推荐保留原切分，换文件后清除手动拆分和估算', async () => {
+    const { command } = await mount();
+    await chooseFile('untouched.ttml');
+    expect(field('拆分文本单元').querySelector('.select-value')?.textContent).toContain('不拆分（推荐）');
+    await choose('混合', '拆分文本单元');
+    expect(field('拆分文本单元').querySelector('.select-value')?.textContent).not.toContain('推荐');
+    expect(document.querySelector('.file-check')?.textContent).toContain('重新拆分可能');
+    await act(async () => document.querySelector<HTMLButtonElement>('.switch-btn')!.click());
+    expect(document.querySelector('.switch-btn')?.hasAttribute('data-selected')).toBe(true);
+    const plain = plan('single.txt', false);
+    plain.report!.sourceFormat = '纯文本';
+    assets.lyricsImportPlan.mockResolvedValueOnce(plain);
+    await chooseFile('single.txt');
+    expect(field('拆分文本单元').querySelector('.select-value')?.textContent).toContain('混合（推荐）');
+    expect(document.querySelector('.file-check')?.textContent).toContain('按词');
+    await act(async () => submit().click());
+    expect(command.mock.calls[0]?.[0].options).toMatchObject({ splitRule: 'mixed', estimateSplitTimes: false });
+  });
+
+  it('新建工程返回第一步换文件，按新文件推荐并清除上份文件的估算', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.stubGlobal('makoDesktopFiles', {
+      suggestSaveLocation: async ({ defaultName }: { defaultName: string }) => ({ directory: '/data', filePath: `/data/${defaultName}.mkgproj` }),
+    });
+    assets.upload.mockImplementation(async (file: File) => ({ assetId: file.name }));
+    assets.lyricsImportPlan.mockImplementation(async ({ assetId }) => {
+      const plain = plan(assetId, false);
+      plain.report!.sourceFormat = '纯文本';
+      return plain;
+    });
+    container = document.body.appendChild(document.createElement('div'));
+    root = createRoot(container);
+    const next = () => act(async () => document.querySelector<HTMLButtonElement>('.new-project-dialog .dfoot .filled')!.click());
+    await act(async () => root.render(<NewProjectDialog open onClose={vi.fn()} onCreated={vi.fn()} />));
+    const intro = document.querySelector('.new-project-dialog')?.textContent;
+    await chooseFile('first.txt', '选择歌词');
+    await next();
+    expect(field('拆分歌词元素').querySelector('.select-value')?.textContent).toContain('混合（推荐）');
+    await act(async () => document.querySelector<HTMLButtonElement>('.switch-btn')!.click());
+    expect(document.querySelector('.switch-btn')?.hasAttribute('data-selected')).toBe(true);
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('.dfoot button')].find((button) => button.textContent === '上一步')!.click());
+    await chooseFile('next.txt', '选择歌词');
+    await next();
+    expect(document.querySelector('.switch-btn')?.hasAttribute('data-selected')).toBe(false);
+    expect(intro).not.toContain('Schema');
+  });
+
   it.each(['next.ttml', 'single.txt'])('选择全部来源后换成 %s，迟到的上份文件不能覆盖导入意图', async (name) => {
     const { command } = await mount();
     await chooseFile('first.ttml');

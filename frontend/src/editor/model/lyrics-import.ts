@@ -52,8 +52,7 @@ export function pastedLineCount(text: string): number {
 
 // ── 导入规划（W5 设计 §2.6，W6 设计 §2.3）：新建工程与导入文件两个对话框共用 ──
 
-/** 规划用在哪里：新建工程会恢复多来源文件的全部来源，导入文件一次只导入一个来源。 */
-export type PlanPurpose = 'create' | 'import';
+export type PlanPurpose = 'create' | 'import' | 'allSources';
 
 const ENCODING_LABEL = new Map(ENCODING_OPTIONS.map((o) => [o.value.toLowerCase(), o.label]));
 
@@ -80,15 +79,16 @@ export function planSummary(plan: LyricsImportPlan): string | undefined {
 export function planNotes(plan: LyricsImportPlan, purpose: PlanPurpose): string[] {
   const notes: string[] = [];
   if (plan.preparationError) return notes;
-  if (plan.isFormatAmbiguous && plan.formatCandidates.length > 1) notes.push(`格式不确定：${plan.detectionReason ?? '有多种可能'}。不对时请在下面改选。`);
+  if (plan.isFormatAmbiguous && plan.formatCandidates.length > 1) notes.push(`格式不确定：${plan.detectionReason ?? '有多种可能'}。请核对所选格式。`);
   if (plan.isEncodingAmbiguous) notes.push('编码不确定：预览里有乱码时请改选编码。');
   const sources = plan.sourceBranches.length;
   if (sources > 1) {
-    notes.push(
-      purpose === 'create'
-        ? `文件有 ${sources} 个来源，新建时会全部恢复。`
-        : `文件有 ${sources} 个来源。可以在下面选择一个来源，或一次导入全部来源（不覆盖已有来源，记一条撤销）。`,
-    );
+    const byPurpose = {
+      create: `文件有 ${sources} 个来源，新建时会全部恢复。`,
+      import: `文件有 ${sources} 个来源。可选一个来源，也可全部新增，能一次撤销。`,
+      allSources: `文件有 ${sources} 个来源。这里只预览其中一个，导入后可一次撤销。`,
+    };
+    notes.push(byPurpose[purpose]);
   }
   if (plan.report && plan.report.skippedLineCount > 0) notes.push(`跳过了 ${plan.report.skippedLineCount} 行（空行或无法识别的行）。`);
   return notes;
@@ -254,17 +254,25 @@ export function coverageSummary(stats: PlanStats, primary: boolean): string {
   return parts.join('，');
 }
 
-/**
- * 根据导入规划推荐默认文本单元拆分规则：
- * 工程 TTML（ttml.project）以及已经包含逐字时间或注音的文件默认保持原有粒度（none），
- * 避免新建或导入时默认拆分破坏既有的多字汉字注音与逐字打轴；其余文件默认使用混合拆分（mixed）。
- */
+// 推荐选项和预检解释使用同一套判断。报告只计完整时间，预览中只有一个端点的字也要保护。
+export function splitRecommendation(plan: LyricsImportPlan | undefined): { rule: 'mixed' | 'none'; reason: string } {
+  if (!plan || plan.preparationError || !plan.report) return { rule: 'mixed', reason: '' };
+  if (plan.report.sourceFormat?.includes('[ttml.project-')) {
+    return { rule: 'none', reason: '工程 TTML 保留了原有的歌词单元，建议不拆分。' };
+  }
+  if (plan.previewLines.some((line) => line.rubyAnnotations.length > 0)) {
+    return { rule: 'none', reason: '文件含注音，建议不拆分，保留读音与原文的对应关系。' };
+  }
+  if (plan.report.timedTokenCount > 0 || plan.previewLines.some((line) => line.tokens.some(
+    (token) => token.time.startUs !== undefined || token.time.endUs !== undefined,
+  ))) {
+    return { rule: 'none', reason: '文件已有逐字时间，建议不拆分，保留原有时间。' };
+  }
+  return { rule: 'mixed', reason: '文件没有逐字时间，建议混合拆分，方便中日文逐字、英文按词打轴。' };
+}
+
 export function recommendedSplitRule(plan: LyricsImportPlan | undefined): TokenSplitRuleName {
-  if (!plan || plan.preparationError || !plan.report) return 'mixed';
-  if ((plan.report.sourceFormat ?? '').includes('[ttml.project-')) return 'none';
-  if (plan.report.timedTokenCount > 0) return 'none';
-  if (plan.previewLines.some((line) => line.rubyAnnotations.length > 0)) return 'none';
-  return 'mixed';
+  return splitRecommendation(plan).rule;
 }
 
 // ── 导入报告 ──

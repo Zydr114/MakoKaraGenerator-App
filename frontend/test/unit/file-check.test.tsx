@@ -31,6 +31,7 @@ describe('歌词文件检查', () => {
     const text = preview([line(1), line(3), line(5)]);
     expect(text).toMatch(/1\s*行完整[，\s]*2\s*行待补/);
     expect(text).toMatch(/1\/5.*3\/5.*5\/5/);
+    expect(text).toContain('建议不拆分');
   });
 
   it('只有行首和缺终点的字不能算作完整时间，零起点合法', () => {
@@ -44,6 +45,17 @@ describe('歌词文件检查', () => {
     expect(text).toContain('0 行完整，3 行待补');
     expect(text).toMatch(/0:00.000.*仅行首.*0\/5.*3\/5/);
     expect(text).not.toContain('可以导出');
+  });
+
+  it('报告没有完整时间但包含部分端点或注音时，推荐保持原有切分并说明理由', () => {
+    const report = { importerName: 'TTML', encodingName: 'utf-8', timedTokenCount: 0, skippedLineCount: 0 } as LyricsImportReport;
+    const row = line(0);
+    row.tokens[0]!.time = { startUs: micros(0) };
+    expect(preview([row], { report })).toMatch(/逐字时间.*建议不拆分/);
+    row.tokens[0]!.time = {};
+    expect(preview([row], { report })).toContain('建议混合拆分');
+    row.rubyAnnotations.push({ id: 'ruby', baseTokenId: '0', text: 'よる', segments: [], alignment: 'center', relativeScale: 0.5, gapPx: 0 });
+    expect(preview([row], { report })).toMatch(/注音.*建议不拆分/);
   });
 
   it('空格、标点不列入正文分母，纯排版行不报待补', () => {

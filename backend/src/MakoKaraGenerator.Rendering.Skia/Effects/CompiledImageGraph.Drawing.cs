@@ -14,6 +14,7 @@ public sealed partial class CompiledImageGraph
         if (node is ImageGraphNode.RuntimeShader runtime)
         {
             var children = new Dictionary<string, RuntimeShaderInput>(StringComparer.Ordinal); var owned = new List<SKShader>();
+            IDisposable? localReservation = null;
             try
             {
                 foreach (var pair in runtime.Children)
@@ -21,10 +22,21 @@ public sealed partial class CompiledImageGraph
                     var surface = inputs[pair.Value]; var shader = InputShader(surface, node.Bounds.Edge);
                     owned.Add(shader); children.Add(pair.Key, new(shader, surface.Kind));
                 }
-                using var native = _programs[runtime.ProgramId].CreateShader(ImageGraphBindings.Uniforms(runtime, Plan, frame), children, cancellationToken);
+                var program = _programs[runtime.ProgramId];
+                var uniforms = ShaderHostBindings.Bind(ImageGraphBindings.Uniforms(runtime, Plan, frame), program.Definition, frame);
+                if (program.Definition.Expansion?.NeedsLocal == true)
+                {
+                    SKShader localMap;
+                    if (frame.ShaderInputs is SkiaGraphShaderInputs { CreateLocalMap: { } create })
+                        (localMap, localReservation) = create(resources, cancellationToken);
+                    else localMap = SKShader.CreateColor(SKColors.Transparent);
+                    owned.Add(localMap);
+                    children.Add("mkgLocalMap", new(localMap, ShaderSurfaceKind.Coverage));
+                }
+                using var native = program.CreateShader(uniforms, children, cancellationToken);
                 return Raster(shape, frame, kind, canvas => Draw(canvas, shape, native), resources, cancellationToken);
             }
-            finally { foreach (var shader in owned) shader.Dispose(); }
+            finally { foreach (var shader in owned) shader.Dispose(); localReservation?.Dispose(); }
         }
         if (node is ImageGraphNode.Mask mask)
         {

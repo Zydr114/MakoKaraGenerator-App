@@ -70,7 +70,10 @@ public static class EffectPackageShaderPrograms
                     children.Add(new(name, kind));
                 }
                 location = file.Path + ".source";
-                programs.Add(file.Path, new(source, sourceFile.ReadUtf8(), profile, uniforms, children));
+                var program = new ShaderProgramDefinition(source, sourceFile.ReadUtf8(), profile, uniforms, children);
+                if (contents.Requires.Any(capability => capability is MakoShaderModules.Version or "graph.space.local" or "material.localUV"))
+                    program = MakoShaderPreprocessor.Expand(program, contents.Requires, cancellationToken);
+                programs.Add(file.Path, program);
             }
             catch (ArgumentException error)
             { throw Error("PackageShaderDeclarationInvalid", location, "shader 声明名称、源码或类型无效。", error); }

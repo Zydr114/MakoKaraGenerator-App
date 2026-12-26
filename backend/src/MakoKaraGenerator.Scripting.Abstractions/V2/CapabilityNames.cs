@@ -88,6 +88,15 @@ public static class CapabilityNames
     /// <summary>SDK 2.3 的 sweep.ink 能力。</summary>
     public const string SweepInk = "sweep.ink";
 
+    /// <summary>SDK 2.4 的 material.localUV 能力。</summary>
+    public const string MaterialLocalUV = "material.localUV";
+    /// <summary>SDK 2.4 的 graph.space.local 能力。</summary>
+    public const string GraphSpaceLocal = "graph.space.local";
+    /// <summary>SDK 2.4 的 graph.params.dynamic 能力。</summary>
+    public const string GraphParamsDynamic = "graph.params.dynamic";
+    /// <summary>SDK 2.4 的 shader.stdlib.v1 能力。</summary>
+    public const string ShaderStdlibV1 = "shader.stdlib.v1";
+
     /// <summary>全部能力名，按上面的声明顺序。</summary>
     public static ImmutableArray<string> All { get; } =
     [
@@ -97,5 +106,6 @@ public static class CapabilityNames
         ParticlesContinuous, ParticlesBurst, VisualsDots, VisualsSegments, VisualsTrails, VisualsSprites, VisualsPaths,
         SvgVector, SvgAtlas, MediaFeatures,
         GeometryOutline, SweepInk,
+        MaterialLocalUV, GraphSpaceLocal, GraphParamsDynamic, ShaderStdlibV1,
     ];
 }

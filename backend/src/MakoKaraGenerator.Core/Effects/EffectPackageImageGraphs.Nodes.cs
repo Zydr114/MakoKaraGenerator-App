@@ -8,7 +8,8 @@ namespace MakoKaraGenerator.Core.Effects;
 public static partial class EffectPackageImageGraphs
 {
     private static readonly string[] ColorComponents = ["r", "g", "b", "a"];
-    private static ImageGraphNode ReadNode(JsonElement item, string path, ImmutableDictionary<string, ShaderProgramDefinition> programs)
+    private static ImageGraphNode ReadNode(JsonElement item, string path, ImmutableDictionary<string, ShaderProgramDefinition> programs,
+        ImmutableArray<GraphInputDefinition>.Builder inputs)
     {
         string id = RequiredText(item, "id", path), op = RequiredText(item, "op", path);
         string[] fields = op switch
@@ -30,7 +31,7 @@ public static partial class EffectPackageImageGraphs
         GraphReference Ref(string key) => Reference(item.GetProperty(key), path + "." + key);
         switch (op)
         {
-            case "RuntimeShader": return Shader(item, path, id, bounds, programs);
+            case "RuntimeShader": return Shader(item, path, id, bounds, programs, inputs);
             case "Blur": return new ImageGraphNode.Blur(id, Ref("input"), NumberBinding(item.GetProperty("sigmaPx"), path + ".sigmaPx"), bounds);
             case "Mask": return new ImageGraphNode.Mask(id, Ref("color"), Ref("coverage"), bounds);
             case "Transform":
@@ -49,7 +50,7 @@ public static partial class EffectPackageImageGraphs
     }
 
     private static ImageGraphNode.RuntimeShader Shader(JsonElement item, string path, string id, GraphNodeBounds bounds,
-        ImmutableDictionary<string, ShaderProgramDefinition> programs)
+        ImmutableDictionary<string, ShaderProgramDefinition> programs, ImmutableArray<GraphInputDefinition>.Builder inputs)
     {
         string program = RequiredText(item, "program", path); EffectPackageContents.ValidatePath(program);
         if (!programs.TryGetValue(program, out var definition)) throw Error("GraphShaderMissing", path + ".program", "须引用同闭包独立 shader 程序文件。");
@@ -57,8 +58,17 @@ public static partial class EffectPackageImageGraphs
         var uniforms = definition.Uniforms.Select(uniform => KeyValuePair.Create(uniform.Name,
             Uniform(values.GetProperty(uniform.Name), path + ".uniforms." + uniform.Name, uniform))).ToImmutableArray();
         var ports = item.GetProperty("children"); Keys(ports, path + ".children", definition.Children.Select(value => value.Name).ToArray(), []);
-        return new(id, program, Surface(RequiredText(item, "outputType", path), path + ".outputType"), uniforms,
-            definition.Children.Select(child => KeyValuePair.Create(child.Name, Reference(ports.GetProperty(child.Name), path + ".children." + child.Name))), bounds);
+        var children = definition.Children.Select(child => KeyValuePair.Create(child.Name,
+            Reference(ports.GetProperty(child.Name), path + ".children." + child.Name))).ToList();
+        if (definition.Expansion is { } expansion)
+            foreach (var (name, source) in expansion.Coverage)
+            {
+                var matches = inputs.Where(input => input.ChoiceParameter is null && input.Source == source).ToArray();
+                if (matches.Length != 1)
+                    throw Error("GraphShaderCoverageInputMissing", path + ".children", $"自动覆盖需要唯一且固定的 {source} 图输入。");
+                children.Add(KeyValuePair.Create(name, GraphReference.Input(matches[0].Id)));
+            }
+        return new(id, program, Surface(RequiredText(item, "outputType", path), path + ".outputType"), uniforms, children, bounds);
     }
     private static GraphUniformBinding Uniform(JsonElement value, string path, ShaderUniformDeclaration declaration)
     {

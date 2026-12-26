@@ -121,7 +121,14 @@ public sealed class ShaderProgramDefinition
     /// <summary>完整、不可变的子 shader 清单。</summary>
     public ImmutableArray<ShaderChildDeclaration> Children { get; }
     /// <summary>全部 uniform 的标量槽数。</summary>
-    public long ScalarCount => Uniforms.Sum(value => value.ScalarCount);
+    public long ScalarCount => NativeUniforms.Sum(value => value.ScalarCount);
+    /// <summary>实际引用的自动输入名，不含 mako. 前缀。</summary>
+    public ImmutableArray<string> AutomaticInputs => Expansion?.Fields ?? [];
+    internal MakoShaderExpansion? Expansion { get; init; }
+    internal ImmutableArray<ShaderUniformDeclaration> NativeUniforms
+        => Expansion is null ? Uniforms : Uniforms.AddRange(Expansion.Uniforms);
+    internal ImmutableArray<ShaderChildDeclaration> NativeChildren
+        => Expansion is null ? Children : Children.AddRange(Expansion.Children);
 
     internal static void ValidateName(string name)
     {

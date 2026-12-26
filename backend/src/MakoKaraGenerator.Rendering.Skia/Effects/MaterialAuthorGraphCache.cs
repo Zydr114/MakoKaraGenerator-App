@@ -41,7 +41,7 @@ internal sealed class MaterialAuthorGraphCache(ImageSurfaceBudgetFrame resources
     // 图实例固定包修订、编译计划、设备和色彩编码；无声明输入排除目标／背景／资源依赖。
     // 浮点按位比较，避免把 shader 可观察的 +0/-0 当成同一输入。不使用有碰撞的摘要键。
     internal static bool MatchesFrame(CompiledImageGraph graph, ImageGraphFrameContext a, ImageGraphFrameContext b)
-        => a.TimeUs == b.TimeUs && Same(a.CanvasWidth, b.CanvasWidth) && Same(a.CanvasHeight, b.CanvasHeight)
+        => ReferenceEquals(a.ShaderInputs, b.ShaderInputs) && a.TimeUs == b.TimeUs && Same(a.CanvasWidth, b.CanvasWidth) && Same(a.CanvasHeight, b.CanvasHeight)
             && Same(a.TargetBounds.Left, b.TargetBounds.Left) && Same(a.TargetBounds.Top, b.TargetBounds.Top)
             && Same(a.TargetBounds.Right, b.TargetBounds.Right) && Same(a.TargetBounds.Bottom, b.TargetBounds.Bottom)
             && Same(a.DensityX, b.DensityX) && Same(a.DensityY, b.DensityY) && a.Transparent == b.Transparent

@@ -71,6 +71,12 @@ public sealed partial class EffectPackageDefinition
             }
             string graphPath = RequiredText(item, "graph", path);
             if (!graphs.TryGetValue(graphPath, out var graph)) throw Error("PackageExportGraphMissing", path + ".graph", "须引用同闭包 role:graph 文件。");
+            if (graph.Plan.NeedsLocalMapping)
+            {
+                string local = kind == "material" ? "material.localUV" : "graph.space.local";
+                if (!contents.Requires.Contains(local, StringComparer.Ordinal))
+                    throw Error("PackageCapabilityMissing", path + ".graph", "局部坐标输入需要 " + local + "。");
+            }
             foreach (string parameter in graph.Plan.Definition.ParameterIds)
                 if (!references.Contains(parameter, StringComparer.Ordinal)) throw Error("PackageExportGraphParameterMissing", path + ".parameters", "遗漏图参数：" + parameter);
             if (kind == "material")

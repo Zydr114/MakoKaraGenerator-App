@@ -43,7 +43,15 @@ public sealed class CompiledImageGraphDefinition
     internal CompiledImageGraphDefinition(ImageGraphDefinition definition, ImmutableArray<ImageGraphNode> nodes,
         ImmutableDictionary<string, EffectParameterConstraint> parameters, ImmutableDictionary<string, ShaderProgramDefinition> programs,
         ImmutableDictionary<GraphReference, ShaderSurfaceKind> types, GraphExecutionBudget budget)
-    { Definition = definition; Nodes = nodes; Parameters = parameters; Programs = programs; Types = types; Budget = budget; }
+    {
+        Definition = definition; Nodes = nodes; Parameters = parameters; Programs = programs; Types = types; Budget = budget;
+        NeedsLocalMapping = programs.Values.Any(program => program.Expansion?.NeedsLocal == true);
+        NeedsShaderInputs = programs.Values.Any(program => !program.AutomaticInputs.IsEmpty);
+    }
+    /// <summary>是否使用变形前局部坐标。</summary>
+    public bool NeedsLocalMapping { get; }
+    /// <summary>是否使用时间、几何、扫字等宿主自动输入。</summary>
+    public bool NeedsShaderInputs { get; }
     /// <summary>原不可变定义。</summary>
     public ImageGraphDefinition Definition { get; }
     /// <summary>所有节点的确定性拓扑顺序。</summary>
@@ -224,7 +232,7 @@ public static class ImageGraphCompiler
     {
         if (!Enum.IsDefined(node.OutputKind) || !programs.TryGetValue(node.ProgramId, out var program)) throw new ImageGraphException("GraphShaderMissing", graphId, "nodes." + node.Id, "固定程序或输出类型无效。");
         if (program.ScalarCount > budget.MaximumUniformScalars) throw new ImageGraphException("GraphUniformBudgetExceeded", graphId, "nodes." + node.Id, "shader 标量预算超限。");
-        if (node.Uniforms.Count != program.Uniforms.Length || node.Children.Count != program.Children.Length)
+        if (node.Uniforms.Count != program.Uniforms.Length || node.Children.Count != program.Children.Length + (program.Expansion?.Coverage.Count ?? 0))
             throw new ImageGraphException("GraphShaderBindingMismatch", graphId, "nodes." + node.Id, "必须提供完整 uniform 和 child。 ");
         foreach (var uniform in program.Uniforms)
         {
@@ -248,6 +256,10 @@ public static class ImageGraphCompiler
         foreach (var child in program.Children)
             if (!node.Children.TryGetValue(child.Name, out var reference) || types[reference] != child.Kind)
                 throw new ImageGraphException("GraphShaderChildTypeMismatch", graphId, "nodes." + node.Id + "." + child.Name, "child 表面编码不符。");
+        if (program.Expansion is { } expansion)
+            foreach (var child in expansion.Coverage.Keys)
+                if (!node.Children.TryGetValue(child, out var reference) || types[reference] != ShaderSurfaceKind.Coverage)
+                    throw new ImageGraphException("GraphShaderChildTypeMismatch", graphId, "nodes." + node.Id + "." + child, "自动覆盖数据需要 coverage 输入。");
         return node.OutputKind;
     }
     private static ShaderSurfaceKind ValidateBlur(ImageGraphNode.Blur node, ImmutableDictionary<GraphReference, ShaderSurfaceKind>.Builder types,

@@ -5,6 +5,8 @@ import {
   FORMAT_OPTIONS,
   QUALITY_OPTIONS,
   VIDEO_ENCODER_OPTIONS,
+  formatLabel,
+  qualityLabel,
   readinessChecks,
   timingProblems,
   totalFrames,
@@ -116,12 +118,15 @@ function ExportWork(props: WorkProps) {
   const running = jobRunning(track) || !!exportState.submitting?.export;
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [view, setView] = useState<{ jobId: string; monitor: boolean }>();
-  const stale = !!track?.job.input?.sourceRevision && track.job.input.sourceRevision !== revision;
-  const monitor = !!track && (running || (view?.jobId === track.job.jobId ? view.monitor : !!track.exportReport && !stale));
+  const sourceRevision = track?.job.input?.sourceRevision;
+  const stale = !!sourceRevision && sourceRevision !== revision;
+  const report = track?.exportReport;
+  const submitError = exportState.submitError?.kind === 'export';
+  const monitor = !!track && (jobRunning(track) || (view?.jobId === track.job.jobId ? view.monitor : !!report && !stale && !submitError));
   const sections = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (sections.current) sections.current.scrollTop = 0;
-  }, [track?.job.jobId, monitor]);
+  }, [track?.job.jobId, monitor, submitError]);
 
   const device = useObservable(renderDevice.state$);
   const target = resolveChoice(device.preference, device.backends).target;
@@ -129,14 +134,23 @@ function ExportWork(props: WorkProps) {
   const format = exportState.format;
   const audioSummary = !includeAudio ? '无音轨' : !exportState.audioMatrix ? '含音轨'
     : separate ? `${exportState.audioMatrix.tracks.length} 个独立视频` : `${exportState.audioMatrix.tracks.length} 条音轨`;
+  const outputSummary = [format === 'opaqueMp4' ? 'MP4 · 不透明' : 'MOV · 透明', audioSummary].join(' · ');
   const summary = [
-    format === 'opaqueMp4' ? 'MP4 · 不透明' : 'MOV · 透明',
-    audioSummary,
+    outputSummary,
     `${settings.canvasWidth} × ${settings.canvasHeight}`,
     formatFrameRate(rate),
     frames !== undefined && durationUs !== undefined ? `${formatTime(durationUs)} · ${frames} 帧` : '时长未定',
   ].join(' · ');
 
+  const sourceFormat = report?.format ?? track?.job.exportInput?.format;
+  const artifact = report && [
+    formatLabel(report.format),
+    qualityLabel(report.actualQuality),
+    report.audioMatrix?.fileSet === 'files-v1' ? `${report.audioMatrix.files.length} 个独立视频` : report.audioIncluded ? '含音轨' : '无音轨',
+  ].join(' · ');
+  const lyricsButton = session.supports(LYRICS_EXPORT_FEATURE) && (
+    <Button icon="description" size="lg" onPress={() => setLyricsOpen(true)}>导出歌词文件</Button>
+  );
   const job = <ExportJobCard store={store} exportState={exportState} revision={revision} />;
   const readiness = (
     <Group title={monitor ? '下次导出前检查' : '准备检查'} extra={
@@ -175,20 +189,35 @@ function ExportWork(props: WorkProps) {
           </div>
           <div className="export-inspect">
             {!monitor && readiness}
+            {!monitor && (!report || submitError) && job}
             <ValidationCard store={store} exportState={exportState} revision={revision} frames={frames} />
-            {!monitor && job}
+            {!monitor && report && !submitError && job}
           </div>
         </div>
         <div className="export-go">
           <div className="export-sum">
-            <strong>{monitor && running ? '可以返回编辑，导出会继续运行' : (track ? '下次导出 · ' : '') + summary}</strong>
-            {!running && <span>{separate ? '生成后选择目录，批量保存视频。' : '生成后下载成片。'}导出不会保存工程修改。</span>}
+            {jobRunning(track) ? (
+              <>
+                <strong>{sourceFormat ? formatLabel(sourceFormat) : '正在导出'}{sourceRevision && ` · 修订 ${sourceRevision}`}</strong>
+                {stale && <span className="export-old">正在导出旧修订，当前修订为 {revision}。</span>}
+                <span>可以返回编辑，导出会继续运行。</span>
+              </>
+            ) : (
+              <>
+                {artifact && !running && (
+                  <strong className={stale ? 'export-old' : undefined}>
+                    {stale ? `旧成片 · 修订 ${sourceRevision}（当前修订 ${revision}）` : '已生成'} · {artifact}
+                  </strong>
+                )}
+                {artifact && !running ? <span>重新导出 · {monitor ? outputSummary : summary}</span> : <strong>{summary}</strong>}
+                {!monitor && <span>{separate ? '生成后选择目录，批量保存视频。' : '生成后下载成片。'}导出不会保存工程修改。</span>}
+              </>
+            )}
           </div>
           <div className="export-commands">
-            {session.supports(LYRICS_EXPORT_FEATURE) && (
-              <Button icon="description" size="lg" onPress={() => setLyricsOpen(true)}>导出歌词文件</Button>
-            )}
-            <ExportActions store={store} exportState={exportState} revision={revision} projectName={state.summary.name} blocked={blockers.length > 0} includeAudio={includeAudio} />
+            {!monitor && lyricsButton}
+            <ExportActions store={store} exportState={exportState} stale={stale} projectName={state.summary.name} blocked={blockers.length > 0} includeAudio={includeAudio} />
+            {monitor && lyricsButton}
           </div>
         </div>
       </aside>
@@ -199,7 +228,7 @@ function ExportWork(props: WorkProps) {
           rate={rate}
           frames={frames}
           store={store}
-          backgroundText={format === 'opaqueMp4' ? BACKGROUND_KIND_TEXT[settings.background?.kind ?? 'color'] : '透明'}
+          backgroundText={sourceFormat === 'transparentProRes4444' ? '透明' : !stale && sourceFormat === 'opaqueMp4' ? BACKGROUND_KIND_TEXT[settings.background?.kind ?? 'color'] : undefined}
         />
       )}
       {lyricsOpen && <LyricsExportDialog session={session} open onClose={() => setLyricsOpen(false)} />}
@@ -312,7 +341,7 @@ function FormatGroup(props: { store: ExportStore; exportState: ExportState; hasA
 function ExportActions(props: {
   store: ExportStore;
   exportState: ExportState;
-  revision: string;
+  stale: boolean;
   projectName: string;
   blocked: boolean;
   includeAudio: boolean;
@@ -333,7 +362,7 @@ function ExportActions(props: {
     hasTrack: !!track,
     running,
     hasArtifact: !!track?.exportReport,
-    stale: !!track?.job.input?.sourceRevision && track.job.input.sourceRevision !== props.revision,
+    stale: props.stale,
   });
   const canExport = !props.blocked && !running && !downloading && !!exportState.capabilities?.enabled;
 
@@ -341,8 +370,14 @@ function ExportActions(props: {
     setDownloading(true);
     setDownloadError(undefined);
     try {
+      if (saved) {
+        const shown = await window.makoDesktopFiles?.revealInFolder(saved);
+        if (!shown) setDownloadError('无法打开文件夹，请按下方保存路径查找。');
+        return;
+      }
       if (fileSet && jobId) {
-        const directory = await window.makoDesktopFiles?.pickExportDirectory();
+        if (!window.makoDesktopFiles?.pickExportDirectory) throw new Error('请在桌面应用中选择目录并保存独立视频。');
+        const directory = await window.makoDesktopFiles.pickExportDirectory();
         if (directory) setOutput({ jobId, ...await store.writeExportFiles(directory.id, props.projectName) });
         return;
       }
@@ -363,6 +398,9 @@ function ExportActions(props: {
 
   if (mode === 'download' || mode === 'staleDownload') {
     const downloadPrimary = mode === 'download';
+    const downloadLabel = fileSet
+      ? saved ? (props.stale ? '显示旧成片' : '在文件夹中显示') : (props.stale ? '另存旧成片' : '选择目录并保存')
+      : props.stale ? '下载旧成片' : '下载成片';
     const downloadButton = (
       <Button
         variant={downloadPrimary ? 'filled' : 'outlined'}
@@ -371,9 +409,9 @@ function ExportActions(props: {
         className={downloadPrimary ? 'export-primary' : 'export-secondary'}
         isPending={downloading}
         isDisabled={downloading}
-        onPress={() => saved ? void window.makoDesktopFiles?.revealInFolder(saved) : void download()}
+        onPress={() => void download()}
       >
-        {fileSet ? (saved ? '在文件夹中显示' : '选择目录并保存') : downloadPrimary ? '下载成片' : '下载旧成片'}
+        {downloadLabel}
       </Button>
     );
     const reexportButton = (
@@ -435,7 +473,8 @@ type DashboardView = 'overview' | 'table';
 const EMPTY = '—';
 
 function stageLabel(job: JobResponse | undefined): string {
-  if (!job || job.state === 'queued') return '待命';
+  if (!job) return '待命';
+  if (job.state === 'queued') return jobStateText(job.state);
   if (job.state === 'failed') return '导出失败';
   if (isTerminal(job.state)) return jobStateText(job.state);
   if (job.state === 'committing') return '校验产物';
@@ -481,7 +520,7 @@ function ExportStage(props: {
   settings: ProjectSettings;
   rate: FrameRate;
   frames: number | undefined;
-  backgroundText: string;
+  backgroundText: string | undefined;
 }) {
   const { exportJob, livePreviewEnabled, livePreview, exportTelemetry } = props.exportState;
   const [view, setView] = useState<DashboardView>('overview');
@@ -491,7 +530,8 @@ function ExportStage(props: {
   const sample = exportTelemetry?.samples.at(-1);
   const completed = exportJob?.exportReport?.framesWritten ?? Math.max(job?.progress?.completedFrames ?? 0, sample?.completedFrames ?? 0);
   const total = input?.framesPerOutput ?? (job?.progress?.totalFrames || sample?.totalFrames || props.frames);
-  const time = job?.progress?.timeUs !== undefined ? Number(job.progress.timeUs) : frameStartUs(Math.max(0, completed - 1), rate);
+  const timeUs = exportJob?.exportReport?.actualVideoDurationUs ?? exportJob?.exportReport?.derivedVideoDurationUs ?? job?.progress?.timeUs;
+  const time = timeUs !== undefined ? Number(timeUs) : frameStartUs(Math.max(0, completed - 1), rate);
   const frameText = livePreview?.frameIndex === undefined ? '抽帧' : `第 ${livePreview.frameIndex + 1} 帧`;
   const terminal = job && isTerminal(job.state);
   return (
@@ -522,7 +562,7 @@ function ExportStage(props: {
               <Icon name="movie" />
               <strong>{!livePreviewEnabled ? '实时抽帧已关闭' : !job ? '导出帧预览' : terminal ? '暂无抽帧画面' : '等待导出帧'}</strong>
               <span className="tnum">{input?.canvasWidth ?? props.settings.canvasWidth} × {input?.canvasHeight ?? props.settings.canvasHeight} · {formatFrameRate(rate)}</span>
-              <span>{total !== undefined ? `共 ${total} 帧` : '时长未定'} · 背景：{props.backgroundText}</span>
+              <span>{total !== undefined ? `共 ${total} 帧` : '时长未定'}{props.backgroundText && ` · 背景 ${props.backgroundText}`}</span>
             </div>
           )}
         </figure>

@@ -4,8 +4,36 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObservableValue, type MakoClient } from '../../src/client';
 import { ExportPage } from '../../src/editor/export/ExportPage';
-import { ExportStore, type ExportState } from '../../src/editor/export/export-store';
+import { ExportStore, type ExportState, type JobTrack } from '../../src/editor/export/export-store';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
+import { micros, revision, type IsoDateTime } from '../../src/protocol';
+
+function track(sourceRevision: string, running = false): JobTrack {
+  const result: JobTrack = {
+    kind: 'export', cancelling: false, settled: !running,
+    job: {
+      jobId: 'job-1', kind: 'export', state: running ? 'running' : 'succeeded',
+      expiresAtUtc: '2026-12-27T06:00:00Z' as IsoDateTime, canCancel: running, cancellationRequested: false,
+      input: {
+        sourceKind: 'project', sourceId: 'test', sourceRevision: revision(sourceRevision), sourceProfile: 'project',
+        sourceSha256: 'a'.repeat(64), framesPerOutput: 30, canvasWidth: 1920, canvasHeight: 1080,
+        frameRateNumerator: 30, frameRateDenominator: 1,
+      },
+      exportInput: { format: 'opaqueMp4', includeAudio: true, quality: 'standard' },
+    }
+  };
+  if (!running) {
+    result.exportReport = {
+      format: 'opaqueMp4', audioIncluded: true, expectedFrames: 30, decodedFrames: 30, framesWritten: 30,
+      droppedFrames: 0, failedFrames: 0, width: 1920, height: 1080, frameRateNumerator: 30, frameRateDenominator: 1,
+      derivedVideoDurationUs: micros(1000000), actualVideoDurationUs: micros(1000000), audioDurationUs: micros(1000000),
+      videoCodec: 'h264', audioCodec: 'aac', pixelFormat: 'yuv420p', hasAlpha: false, mediaSize: 2048,
+      sha256: 'b'.repeat(64), warnings: [], diagnostics: [], isVerified: true, actualAudioDurationUs: micros(1000000),
+      strictlyVerified: true, requestedQuality: 'standard', actualQuality: 'standard',
+    };
+  }
+  return result;
+}
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -93,17 +121,37 @@ describe('导出页', () => {
     const { button, container, store } = await mount();
     const cancel = vi.spyOn(store, 'cancel').mockResolvedValue(undefined);
     await act(async () => {
-      store.state$.update((s) => ({
-        ...s, exportJob: {
-          job: { jobId: 'job-1', kind: 'export', state: 'running', canCancel: true, cancellationRequested: false },
-          settled: false, cancelling: false, kind: 'export',
-        } as ExportState['exportJob'] & {},
-      }));
+      store.state$.update((s) => ({ ...s, exportJob: track('3', true) }));
     });
     expect(container.querySelector('.export-sections')?.firstElementChild?.getAttribute('aria-label')).toBe('导出任务');
     expect(container.querySelector('[aria-label="导出性能"]')).toBeTruthy();
     expect(button('开始导出')).toBeUndefined();
     await act(async () => { button('取消')!.click(); });
     expect(cancel).toHaveBeenCalledWith('export');
+  });
+
+  it('切换下一次导出格式不改本次成片、抽帧、保留期或任务状态', async () => {
+    const { container, button, start } = await mount({ state: {
+      exportJob: track('3'), format: 'transparentProRes4444', includeAudio: false,
+    } });
+    expect(container.querySelector('.export-sum strong')?.textContent).toContain('已生成 · MP4（H.264） · 标准 · 含音轨');
+    expect(container.querySelector('.export-sum')?.textContent).toContain('重新导出 · MOV · 透明 · 无音轨');
+    expect(container.querySelector('.export-frame-placeholder')?.textContent).not.toContain('透明');
+    expect(container.querySelector('time')?.getAttribute('datetime')).toBe('2026-12-27T06:00:00Z');
+    await act(async () => { button('调整导出设置')!.click(); });
+    expect(button('下载成片')).toBeTruthy();
+    expect(container.querySelector('.export-stage')).toBeNull();
+    await act(async () => { button('查看本次导出性能')!.click(); });
+    expect(container.querySelector('.export-stage')).toBeTruthy();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('旧成片保留下载，明确指出新旧修订，当前工程有问题时不能重新导出', async () => {
+    const { container, button, start } = await mount({ untimed: true, state: { exportJob: track('2') } });
+    expect(container.querySelector('.export-go .export-old')?.textContent).toContain('旧成片 · 修订 2（当前修订 3）');
+    expect(button('下载旧成片')?.disabled).toBe(false);
+    expect(button('重新导出')?.disabled).toBe(true);
+    expect(container.querySelector('.export-stage')).toBeNull();
+    expect(start).not.toHaveBeenCalled();
   });
 });

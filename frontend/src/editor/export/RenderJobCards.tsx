@@ -34,7 +34,7 @@ export function ValidationCard(props: { store: ExportStore; exportState: ExportS
 
   return (
     <Group title="正式验证" hint="可选">
-      <Note>用和导出相同的渲染逐帧检查开头一段，普通和透明画面各一遍；完整成片与音轨编码仍需在导出时检查。</Note>
+      <Note>逐帧检查开头一段，普通和透明画面各一遍。完整成片与音轨编码在导出时检查。</Note>
       {unavailable ? (
         <Note error>{unavailable}</Note>
       ) : caps === undefined ? (
@@ -152,9 +152,10 @@ function ExportResult(props: { track: JobTrack; store: ExportStore; revision: st
       <StaleNote revision={props.revision} sourceRevision={job.input?.sourceRevision} />
       {report ? (
         <>
-          <OkLine>{report.audioMatrix?.fileSet === 'files-v1'
-            ? `已生成 ${report.audioMatrix.files.length} 个独立视频（在后端保留 1 小时），请点击下方「选择目录并保存」。`
-            : '导出完成，成片在后端保留 1 小时，请及时下载。'}</OkLine>
+          <OkLine>
+            {report.audioMatrix?.fileSet === 'files-v1' ? `已生成 ${report.audioMatrix.files.length} 个独立视频，请选择目录保存。` : '导出完成，请下载成片。'}
+            {job.expiresAtUtc && <span>后端保留至 <time dateTime={job.expiresAtUtc}>{new Date(job.expiresAtUtc).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })}</time>。</span>}
+          </OkLine>
           <dl className="dl export-facts">
             {exportReportFacts(report).map((fact) => (
               <div key={fact.label}>
@@ -225,7 +226,7 @@ function JobDevice({ track }: { track: JobTrack }) {
 /** 任务固定在接受时的修订上：之后又改了就写明。 */
 function StaleNote(props: { revision: string; sourceRevision: string | undefined }) {
   if (!props.sourceRevision || props.sourceRevision === props.revision) return null;
-  return <Note>这是修订 {props.sourceRevision} 的结果，之后又有修改。</Note>;
+  return <Note className="export-old">旧修订结果 · 修订 {props.sourceRevision}（当前修订 {props.revision}）</Note>;
 }
 
 function IssueList(props: { lines: readonly string[] }) {

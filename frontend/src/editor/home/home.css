@@ -429,6 +429,9 @@
   display: flex;
   flex-direction: column;
 }
+.file-check [data-check="lyrics"] {
+  overflow-wrap: anywhere;
+}
 .file-check-head {
   margin: 0;
   padding: 16px 18px 6px;

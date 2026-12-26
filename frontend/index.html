@@ -12,7 +12,9 @@
         var cache = JSON.parse(localStorage.getItem('mako.theme-cache') || 'null');
         var dark = prefs.mode === 'dark' || (prefs.mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.mode = dark ? 'dark' : 'light';
-        if (cache) document.documentElement.style.cssText = cache[dark ? 'dark' : 'light'] || '';
+        if (cache && typeof cache.key === 'string' && cache.key.indexOf('v2:') === 0) {
+          document.documentElement.style.cssText = cache[dark ? 'dark' : 'light'] || '';
+        }
       } catch (error) {}
     </script>
   </head>

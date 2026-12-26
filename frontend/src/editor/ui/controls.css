@@ -544,7 +544,7 @@
   height: 18px;
   border: 2px solid var(--surface);
   border-radius: 50%;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-surface) 55%, transparent), 0 1px 3px rgb(0 0 0 / 28%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-surface) 55%, transparent), var(--shadow-thumb);
   outline: none;
 }
 .color-picker-area-thumb::before,
@@ -559,7 +559,7 @@
 }
 .color-picker-area-thumb[data-focus-visible],
 .color-picker-slider-thumb[data-focus-visible] {
-  box-shadow: var(--focus-ring), 0 1px 3px rgb(0 0 0 / 28%);
+  box-shadow: var(--focus-ring), var(--shadow-thumb);
 }
 .color-picker-slider {
   display: grid;

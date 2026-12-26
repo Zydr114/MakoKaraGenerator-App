@@ -59,6 +59,41 @@
   --scrim: rgba(0, 0, 0, 0.32);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 4px 16px rgba(0, 0, 0, 0.1);
   --shadow-menu: 0 1px 2px rgba(0, 0, 0, 0.14), 0 3px 10px rgba(0, 0, 0, 0.12);
+  --shadow-thumb: 0 1px 3px rgb(0 0 0 / 28%);
+  --shadow-badge: 0 2px 8px rgba(0, 0, 0, 0.24);
+  --shadow-sticky-soft: 4px 0 10px rgba(0, 0, 0, 0.06);
+  --shadow-sticky-strong: 6px 0 10px -6px rgba(0, 0, 0, 0.35);
+
+  /* 语法高亮：映射至 scheme.ts 动态角色（随种子色、明暗与强度联动） */
+  --mk-code-keyword: var(--code-keyword);
+  --mk-code-string: var(--code-string);
+  --mk-code-comment: var(--code-comment);
+  --mk-code-number: var(--code-number);
+  --mk-code-type: var(--code-type);
+  --mk-code-definition: var(--code-definition);
+  --mk-code-meta: var(--code-meta);
+  --mk-code-builtin: var(--code-builtin);
+
+  /* 画布叠加层与调试图例：叠加在任意明暗视频画面上，固定高可见度亮色与暗边投影 */
+  --overlay-shadow: drop-shadow(0 0 1px rgb(0 0 0 / 0.9));
+  --overlay-halo: rgb(0 0 0 / 0.75);
+  --overlay-ink: rgb(255 255 255);
+  --overlay-blue: rgb(79 195 247);
+  --overlay-warn: rgb(255 213 79);
+  --overlay-green: rgb(174 234 0);
+  --overlay-error: rgb(255 82 82);
+  --overlay-error-text: rgb(255 138 128);
+  --overlay-ruby: rgb(206 147 216);
+  --overlay-effect: rgb(255 171 64);
+
+  /* 媒体覆层：叠加在视频/封面之上，保持稳定高对比度 */
+  --on-media: #fff;
+  --on-media-muted: rgba(255, 255, 255, 0.78);
+  --on-media-surface: rgba(255, 255, 255, 0.16);
+  --on-media-surface-hover: rgba(255, 255, 255, 0.28);
+  --media-scrim-strong: rgba(0, 0, 0, 0.78);
+  --media-scrim-play: rgba(0, 0, 0, 0.58);
+  --media-focus-ring: 0 0 0 2px var(--media-scrim-strong), 0 0 0 4px var(--on-media);
 }
 
 :root[data-mode='dark'] {
@@ -66,6 +101,10 @@
   --scrim: rgba(0, 0, 0, 0.5);
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
   --shadow-menu: 0 1px 3px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.35);
+  --shadow-thumb: 0 1px 3px rgb(0 0 0 / 55%);
+  --shadow-badge: 0 2px 10px rgba(0, 0, 0, 0.52);
+  --shadow-sticky-soft: 4px 0 12px rgba(0, 0, 0, 0.28);
+  --shadow-sticky-strong: 6px 0 12px -6px rgba(0, 0, 0, 0.65);
 }
 
 .stage-zone {

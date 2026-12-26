@@ -281,6 +281,10 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         imageDiagnostics = ExecuteFramePlan(plan, surface, request, frameResources, backdropFrame, out var drawingDiagnostics, out materialDiagnostics);
         sceneDiagnostics = sceneDiagnostics.Append(drawingDiagnostics);
         _overlays.DrawOverlays(canvas, request, Scripting.OverlayLayer.AboveText, frameResources, svgWork);
+        if (request.PreparedFrame is { } preparedVisuals)
+            foreach (var batch in preparedVisuals.OverlayBatches.OfType<Scripting.V2.DynamicVisualBatch>())
+                if (batch.Placement == Scripting.V2.VisualLayer.Foreground)
+                    _overlays.DrawDynamic(canvas, request, batch);
 
 
         return new(materialDiagnostics, imageDiagnostics, sceneDiagnostics);

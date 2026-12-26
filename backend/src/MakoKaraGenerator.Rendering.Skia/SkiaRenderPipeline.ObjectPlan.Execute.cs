@@ -25,15 +25,16 @@ public sealed partial class SkiaRenderPipeline
     }
 
     /// <summary>画一个对象：没有图、材质且不在组合导出中时原样绘制，否则先建计划再执行。</summary>
-    private void DrawSceneObject(ImageSceneRun run, SKSurface main, SceneDrawItem item, ImageObjectState? export = null, SceneCompositionPrefix? outsidePrefix = null)
+    private void DrawObjectCore(ImageSceneRun run, SKSurface main, SceneDrawItem item, ImageObjectState? export = null, SceneCompositionPrefix? outsidePrefix = null)
     {
         var request = run.Request;
         request.CancellationToken.ThrowIfCancellationRequested();
         var (bindings, materials) = run.Plan.Objects[item];
-        if (bindings.Length == 0 && materials.Length == 0 && export is null) { DrawOriginalObject(run, main, item); return; }
+        var middle = run.Plan.Objects[item].Visuals?.Middle;
+        if (bindings.Length == 0 && materials.Length == 0 && export is null && middle is not { Count: > 0 }) { DrawOriginalObject(run, main, item); return; }
         run.Consumed.UnionWith(bindings); run.MaterialConsumed.UnionWith(materials);
         ObjectOwnerCell owner = new(bindings.Length > 0 ? new(bindings[0]) : materials.Length > 0
-            ? new(materials[0].Owner, "RenderMaterials", materials[0].TextTarget) : export!.CompositionOwner!);
+            ? new(materials[0].Owner, "RenderMaterials", materials[0].TextTarget) : export?.CompositionOwner ?? VisualOwner(request, middle![0]));
         try
         {
             var plan = BuildObjectPlan(run, item, bindings, materials, export, owner);
@@ -108,6 +109,16 @@ public sealed partial class SkiaRenderPipeline
             owner.Value = new(graph.Binding);
             state.ScopeBudget?.Result();
             ApplyImageObjectBinding(request, graph.Binding, graph.Program, state, below, run.Diagnostics);
+        }
+        if (run.Plan.Objects[item].Visuals?.Middle is { Count: > 0 } middle)
+        {
+            // Order is stable. The inserted layer follows the final base stroke at this
+            // ordinal, below BaseFill and ruby. A graph-fused layer keeps its highest slot.
+            int stroke = Array.IndexOf(ColorPartOrder, SceneColorPart.BaseFill) * (plan.TokenTargets.Length + 1) - 1;
+            state.SetLayerBudget(checked(state.Layers.Count + 1));
+            var surface = state.Own(RasterVisuals(request, state, middle));
+            state.Layers.Add(new(stroke, [], surface, [], null, VisualOwner(request, middle[0])));
+            state.Changed = true;
         }
         if (!state.Changed && !plan.ClosedExport) { DrawOriginalObject(run, main, item); return; }
         if (plan.ClosedExport) { state.SetLayerBudget(state.Layers.Count); ExportClosedImageObject(request, state, export!); return; }

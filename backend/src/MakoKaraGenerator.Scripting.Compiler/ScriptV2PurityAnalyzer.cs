@@ -277,6 +277,7 @@ public static partial class ScriptV2PurityAnalyzer
                 if (valueName is "Ease" or "MathEx" or "Noise") return true;
                 return valueName is "PreparedEffect" or "GlowSlot" or "TimelineIndex" or "TimelineIndexBudget" or "TimelineScope" or "TimelineSelector"
                     or "FrameEvent" or "FrameEventFilter"
+                    or "Mesh" or "Slice" or "Mesh2D" or "Vertex2"
                     or "GlyphOutline" or "Path2" or "PathSegment" or "PathSample" or "Contour" or "InkSpan" or "SweepSegment"
                     or "SourcePresentationLoad" or "SourcePresentationSample" or "SourceCursorSegment" or "TextTarget" or "TextWrite"
                     or "TextOutputSnapshot" or "TextLineLoad" or "TextClusterTarget" or "TextClusterGeometrySample"

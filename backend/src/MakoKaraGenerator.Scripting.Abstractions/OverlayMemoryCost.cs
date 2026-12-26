@@ -12,6 +12,7 @@ public static class OverlayMemoryCost
         {
             return 256 + (batch switch
             {
+                V2.DynamicVisualBatch dynamicBatch => dynamicBatch.EstimatedBytes,
                 DotBatch dots => dots.ItemCount * 64,
                 SegmentBatch segments => segments.ItemCount * 80,
                 TrailBatch trails => trails.ItemCount * 64 + (long)trails.Trails.Length * 64,

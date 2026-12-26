@@ -88,6 +88,19 @@ public static class CapabilityNames
     /// <summary>SDK 2.3 的 sweep.ink 能力。</summary>
     public const string SweepInk = "sweep.ink";
 
+    /// <summary>填充动态闭合路径。</summary>
+    public const string VisualsDynamicPath = "visuals.dynamicPath";
+    /// <summary>索引三角网格。</summary>
+    public const string VisualsMesh2D = "visuals.mesh2d";
+    /// <summary>连续带状折线。</summary>
+    public const string VisualsRibbon = "visuals.ribbon";
+    /// <summary>固定宽度折线。</summary>
+    public const string VisualsPolyline = "visuals.polyline";
+    /// <summary>重复仿射网格。</summary>
+    public const string VisualsInstances = "visuals.instances";
+    /// <summary>扩展绘制层。</summary>
+    public const string VisualsLayersExtended = "visuals.layers.extended";
+
     /// <summary>全部能力名，按上面的声明顺序。</summary>
     public static ImmutableArray<string> All { get; } =
     [
@@ -97,5 +110,6 @@ public static class CapabilityNames
         ParticlesContinuous, ParticlesBurst, VisualsDots, VisualsSegments, VisualsTrails, VisualsSprites, VisualsPaths,
         SvgVector, SvgAtlas, MediaFeatures,
         GeometryOutline, SweepInk,
+        VisualsDynamicPath, VisualsMesh2D, VisualsRibbon, VisualsPolyline, VisualsInstances, VisualsLayersExtended,
     ];
 }

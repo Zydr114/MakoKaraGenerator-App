@@ -74,6 +74,16 @@ public enum VisualPrimitiveKind
     Sprites,
     /// <summary>固定 SVG 矢量资源的完整仿射批次。</summary>
     Paths,
+    /// <summary>填充动态闭合路径。</summary>
+    DynamicPath,
+    /// <summary>索引三角网格。</summary>
+    Mesh2D,
+    /// <summary>连续带状折线。</summary>
+    Ribbon,
+    /// <summary>固定宽度折线。</summary>
+    Polyline,
+    /// <summary>重复仿射网格。</summary>
+    Instances,
 }
 
 /// <summary>晚期输出使用的固定资源类型；与绘制图元能力独立核验。</summary>
@@ -88,7 +98,7 @@ public enum VisualResourceKind
 }
 
 /// <summary>Declare 固定的具名晚期输出；实际类型和层必须与本声明一致。</summary>
-public sealed record VisualOutputDeclaration(OutputId Id, VisualPrimitiveKind Primitive, OverlayLayer Layer,
+public sealed partial record VisualOutputDeclaration(OutputId Id, VisualPrimitiveKind Primitive, OverlayLayer Layer,
     VisualResourceKind Resource = VisualResourceKind.None);
 
 /// <summary>M08 固定数量和内存上限；宿主可以使用更严格的工程输出预算。</summary>

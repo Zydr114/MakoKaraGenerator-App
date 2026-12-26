@@ -46,10 +46,10 @@ public sealed partial class SkiaRenderPipeline
                     foreach (var batch in _prepared.OverlayBatches)
                     {
                         _request.CancellationToken.ThrowIfCancellationRequested();
-                        if (batch.Layer != OverlayLayer.BehindText || excluded is not null && batch.InstanceId == excluded) continue;
+                        if (!SkiaOverlayRenderer.IsGlobal(batch, OverlayLayer.BehindText) || excluded is not null && batch.InstanceId == excluded) continue;
                         if (batch.ItemCount == 0) continue;
                         // A -> B -> A remains in original order. Charge actual
-                        // replay primitives/points for all six closed kinds.
+                        // replay primitives/points for all closed kinds.
                         SkiaOverlayRenderer.OverlayOperation(_prepared, batch, "BackdropReplay", () =>
                         {
                             work.Replay(batch); work.Pass();
@@ -99,7 +99,7 @@ public sealed partial class SkiaRenderPipeline
         if (request.PreparedFrame is not { } prepared) return null;
         if (prepared.ImageEffects.FirstOrDefault(value => value.Binding.Target is ImageEffectTarget.Group) is { } group)
             return new(group);
-        var overlayOwners = prepared.OverlayBatches.Where(value => value.Layer == OverlayLayer.BehindText && value.ItemCount > 0)
+        var overlayOwners = prepared.OverlayBatches.Where(value => SkiaOverlayRenderer.IsGlobal(value, OverlayLayer.BehindText) && value.ItemCount > 0)
             .Select(value => value.InstanceId).ToHashSet();
         foreach (var binding in prepared.ImageEffects.Where(value => overlayOwners.Contains(value.InstanceId)))
         {

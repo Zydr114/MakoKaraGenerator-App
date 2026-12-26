@@ -4,7 +4,7 @@ using System.Runtime.ExceptionServices;
 namespace MakoKaraGenerator.Scripting.V2;
 
 /// <summary>晚期具名图元的临时输出；宿主独占创建、完成和失效生命周期。</summary>
-public sealed class VisualOutput
+public sealed partial class VisualOutput
 {
     private readonly EffectInstanceId _owner;
     private readonly ImmutableHashSet<string> _capabilities;
@@ -89,6 +89,8 @@ public sealed class VisualOutput
         long requested, bytes;
         try
         {
+            if (batch is DynamicVisualBatch && batch.ItemCount > declaration.MaxVertices)
+                throw new EffectOutputException("VisualOutputBudgetExceeded", "动态批次顶点总数超过声明上限。");
             requested = checked(_count + batch.ItemCount);
             if (requested > _budget.DrawItemLimit) throw new EffectOutputException("VisualOutputBudgetExceeded", "本实例图元超过工程输出预算。");
             try { bytes = OverlayMemoryCost.Estimate(batch); }

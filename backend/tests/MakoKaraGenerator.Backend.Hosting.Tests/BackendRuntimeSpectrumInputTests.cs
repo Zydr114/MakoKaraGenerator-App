@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using CliWrap;
 using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
@@ -97,6 +98,51 @@ public sealed class BackendRuntimeSpectrumInputTests
 
     [Fact]
     [Trait("Category", "RequiresVulkan")]
+    public async Task 透明静音导出仍按主音轨频谱调制实际编码的透明度()
+    {
+        using TemporaryDirectory temp = new();
+        await using var registry = CreateRegistry(temp, out var resources);
+        var worker = Executor();
+        registry.ConfigureAnalysisTasks(worker, await worker.ProbeAsync());
+        var session = await CreateSession(temp, registry, resources);
+        var basis = CreateSnapshot(session);
+        var snapshot = PackageWorkerRuntimeFixture.Fingerprint(basis with
+            { Composition = basis.Composition with { FrameRate = new(10, 1) } });
+        using var lease = session.AcquireProjectRuntimeInput(snapshot);
+        lease.TransparentOutput = true;
+        lease.WaitForMediaFeatures = true;
+        var result = await lease.PrepareAsync();
+        Assert.True(result.Accepted, result.Error?.FailureCode);
+        using var prepared = result.Response!;
+        var exporter = new WorkerBackendExportExecutor(GpuOptions(), TestMediaToolPaths.Ffmpeg, TestMediaToolPaths.Ffprobe);
+        await exporter.ProbeAsync();
+        string candidate = temp.FilePath("alpha.mov");
+        var report = await exporter.ExecuteAsync(snapshot,
+            new("transparentProRes4444", false, candidate, null, RuntimeSource: prepared.SourceBytes));
+        Assert.True(report.IsVerified);
+        Assert.True(report.HasAlpha);
+        Assert.Equal(7, report.FramesWritten);
+        using MemoryStream raw = new();
+        await Cli.Wrap(TestMediaToolPaths.Ffmpeg).WithArguments(["-v", "error", "-i", candidate,
+            "-vf", "alphaextract", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"])
+            .WithStandardOutputPipe(PipeTarget.ToStream(raw)).ExecuteAsync();
+        const int pixels = 320 * 180;
+        Assert.Equal(7 * pixels, raw.Length);
+        byte[] frames = raw.ToArray();
+        int Coverage(int frame)
+        {
+            int count = 0;
+            foreach (byte sample in frames.AsSpan(frame * pixels, pixels))
+                if (sample >= 32) count++;
+            return count;
+        }
+        // 第 1 帧为 100 ms 的正弦，第 5 帧为 500 ms 的静音。
+        Assert.True(Coverage(5) > 0);
+        Assert.True(Coverage(1) > Coverage(5) * 1.5, $"tone={Coverage(1)}, silence={Coverage(5)}");
+    }
+
+    [Fact]
+    [Trait("Category", "RequiresVulkan")]
     public async Task 真实分析与渲染Worker在没有旧四标量时按频谱缩放且透明倒序跳转一致()
     {
         using TemporaryDirectory temp = new();
@@ -111,11 +157,7 @@ public sealed class BackendRuntimeSpectrumInputTests
         var result = await lease.PrepareAsync();
         Assert.True(result.Accepted, result.Error?.FailureCode);
         using var prepared = result.Response!;
-        await using WorkerProcessProxy proxy = new(new(PackageWorkerRuntimeFixture.WorkerApphost())
-        {
-            RenderBackend = "gpu",
-            ScriptCompilationService = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0")),
-        });
+        await using WorkerProcessProxy proxy = new(GpuOptions());
         TimeSpan timeout = TimeSpan.FromSeconds(30);
         var handle = await proxy.OpenRuntimeInputSessionAsync(prepared.SourceBytes, timeout);
         async Task<byte[]> Frame(long timeUs, long sequence) =>
@@ -130,6 +172,12 @@ public sealed class BackendRuntimeSpectrumInputTests
         Assert.True(Coverage(silent) > 0);
         Assert.True(Coverage(tone) > Coverage(silent) * 1.5, $"tone={Coverage(tone)}, silence={Coverage(silent)}");
     }
+
+    private static WorkerProcessOptions GpuOptions() => new(PackageWorkerRuntimeFixture.WorkerApphost())
+    {
+        RenderBackend = "gpu",
+        ScriptCompilationService = new ScriptCompiler(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0")),
+    };
 
     private static WorkerBackendAnalysisExecutor Executor() =>
         new(new WorkerProcessOptions("dotnet", [WorkerBinaryLocator.LocateBackendWorkerDll()]),

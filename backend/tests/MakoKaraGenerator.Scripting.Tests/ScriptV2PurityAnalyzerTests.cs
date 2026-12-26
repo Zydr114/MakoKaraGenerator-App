@@ -521,7 +521,8 @@ public sealed class ScriptV2PurityAnalyzerTests
                 {
                     var sample = ((Data)data).Windows[0].Sample(frame.TimeUs);
                     double u = Animation.Enter(frame.TimeUs, 0, durationMs: 500, delayMs: 40);
-                    _ = sample.Phase == WindowPhase.Active ? sample.Progress : u;
+                    _ = MathEx.Lerp(0, 100, sample.Phase == WindowPhase.Active ? sample.Progress : Ease.OutCubic(u));
+                    _ = Noise.Curl(u, sample.Progress, frame.Random.GetUInt32("noise", 0)).X;
                 }
             }
             """);

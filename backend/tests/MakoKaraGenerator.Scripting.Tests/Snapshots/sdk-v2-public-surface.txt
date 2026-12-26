@@ -2297,6 +2297,15 @@ type sealed class MakoKaraGenerator.Scripting.V2.DeclareContext
   property MakoKaraGenerator.Scripting.Vector2 CanvasSize { get; }
   property System.Int64? ProjectDurationUs { get; }
   property System.UInt64 Seed { get; }
+type static class MakoKaraGenerator.Scripting.V2.Ease
+  method static System.Double Bounce(System.Double progress)
+  method static System.Double CubicBezier(System.Double progress, MakoKaraGenerator.Scripting.Point2 first, MakoKaraGenerator.Scripting.Point2 second)
+  method static System.Double Elastic(System.Double progress)
+  method static System.Double InOutExpo(System.Double progress)
+  method static System.Double InQuad(System.Double progress)
+  method static System.Double OutBack(System.Double progress)
+  method static System.Double OutCubic(System.Double progress)
+  method static System.Double Spring(System.Double progress, System.Double frequency = 2, System.Double damping = 6)
 type sealed class MakoKaraGenerator.Scripting.V2.EventBurstPlan : System.IEquatable<MakoKaraGenerator.Scripting.V2.EventBurstPlan>
   ctor (MakoKaraGenerator.Scripting.EmitterId Id, MakoKaraGenerator.Scripting.V2.TimelineSelector Selector, System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.BurstEventRow> Rows)
   method MakoKaraGenerator.Scripting.V2.EventBurstPlan <Clone>$()
@@ -2360,6 +2369,15 @@ type struct MakoKaraGenerator.Scripting.V2.LinearPremulMean
   property System.Double B { get; }
   property System.Double G { get; }
   property System.Double R { get; }
+type static class MakoKaraGenerator.Scripting.V2.MathEx
+  method static System.Double InverseLerp(System.Double start, System.Double end, System.Double value)
+  method static System.Double Lerp(System.Double start, System.Double end, System.Double amount)
+  method static System.Double PingPong(System.Double value, System.Double length = 1)
+  method static System.Double Pulse(System.Double value, System.Double period = 1, System.Double dutyCycle = 0.5)
+  method static System.Double Remap(System.Double value, System.Double fromStart, System.Double fromEnd, System.Double toStart, System.Double toEnd)
+  method static System.Double Repeat(System.Double value, System.Double period = 1)
+  method static System.Double SmoothStep(System.Double start, System.Double end, System.Double value)
+  method static System.Double SmootherStep(System.Double start, System.Double end, System.Double value)
 type enum MakoKaraGenerator.Scripting.V2.MediaCoordinateSpace : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
   value CanvasPixels = 1
   value SourceNormalized = 0
@@ -2397,6 +2415,14 @@ type sealed class MakoKaraGenerator.Scripting.V2.MediaQueryProfile
   property MakoKaraGenerator.Scripting.V2.MediaCoordinateSpace Space { get; }
   property MakoKaraGenerator.Scripting.V2.MediaQueryId Id { get; }
   property System.Int64 WindowUs { get; }
+type static class MakoKaraGenerator.Scripting.V2.Noise
+  method static MakoKaraGenerator.Scripting.Vector2 Curl(System.Double x, System.Double y, System.UInt32 seed = 0)
+  method static System.Double Fbm(System.Double x, System.Double y, System.Int32 octaves = 4, System.UInt32 seed = 0)
+  method static System.Double Loop(System.Double phase, System.UInt32 seed = 0)
+  method static System.Double Perlin(System.Double x, System.Double y, System.UInt32 seed = 0)
+  method static System.Double Simplex(System.Double x, System.Double y, System.UInt32 seed = 0)
+  method static System.Double Value(System.Double x, System.Double y, System.UInt32 seed = 0)
+  method static System.Double Voronoi(System.Double x, System.Double y, System.UInt32 seed = 0)
 type sealed class MakoKaraGenerator.Scripting.V2.ParticleBirth : System.IEquatable<MakoKaraGenerator.Scripting.V2.ParticleBirth>
   ctor (MakoKaraGenerator.Scripting.V2.ParticleIdentity Id, MakoKaraGenerator.Scripting.ParticleSource Source, MakoKaraGenerator.Scripting.EventId? EventId, System.Int64 BirthUs, System.Int64 DeathUs, MakoKaraGenerator.Scripting.Point2 BirthPosition, MakoKaraGenerator.Scripting.Vector2 InitialVelocity, MakoKaraGenerator.Scripting.V2.ParticleSpec Spec)
   method MakoKaraGenerator.Scripting.V2.ParticleBirth <Clone>$()

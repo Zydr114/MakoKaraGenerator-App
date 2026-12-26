@@ -1,4 +1,5 @@
 using MakoKaraGenerator.Core.Effects;
+using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Scripting.V2;
@@ -132,5 +133,40 @@ public sealed class TextReplacementRenderingTests
         Assert.Equal("slices", error.InstanceId.Value);
         Assert.Contains("BudgetExceeded", error.Code);
         Assert.Equal(0, budget.Usage.ActiveSurfaces);
+    }
+
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void 单簇独立移走描边阴影和辉光时不复制整行光源也不挖空邻字(bool gpu)
+    {
+        Skip.If(gpu && !GpuSmoke.Enabled, GpuSmoke.Reason);
+        using var device = BaseMaterialRuntimeTests.Device(gpu);
+        using var renderer = new SkiaRenderPipeline(null, null, null, null, false, device, false);
+        var seed = Prepare(renderer, glow: true);
+        var style = seed.Snapshot.LyricStyle with
+        {
+            Stroke = StrokeSpec.Create(new(0, 0, 255, 175), 3),
+            Shadow = ShadowSpec.Create(new(0, 255, 0, 175), angleDegrees: 0, distancePx: 10, blurRadiusPx: 2),
+        };
+        var snapshot = seed.Snapshot with { StyleOverride = LyricStyleOverride.FromStyle(style) };
+        var scene = renderer.GetSceneFrame(snapshot, seed.TimeUs);
+        var frame = new PreparedRenderFrame(snapshot, seed.TimeUs, OutputMode.Transparent, seed.Target, scene, []);
+        var token = Assert.Single(frame.FinalGeometry);
+        var selected = token.Clusters.First(unit => unit.Target.RubyId is null);
+        var bounds = Bounds(selected.Geometry);
+        var moved = Replace(frame, selected.Target, bounds, TextSurfaceParts.All, Shift(bounds, -180));
+        using var pixels = Draw(renderer, moved);
+        using var rest = Draw(renderer, frame.WithTextOpacities([(selected.Target, 0)]));
+        using var part = Draw(renderer, frame.WithTextOpacities([.. token.Clusters.Where(c => c != selected)
+            .Select(c => ((TextTarget)c.Target, 0d))]));
+        for (int channel = 0; channel < 4; channel++)
+        {
+            long expected = Alpha(part, 0, 640, channel);
+            long remaining = Alpha(rest, 0, 640, channel);
+            Assert.True(expected > 0 && remaining > 0);
+            Assert.InRange(Alpha(pixels, 0, 210, channel) / (double)expected, .97, 1.03);
+            Assert.InRange(Alpha(pixels, 210, 640, channel) / (double)remaining, .97, 1.03);
+        }
     }
 }

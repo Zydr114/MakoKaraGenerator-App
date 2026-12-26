@@ -48,6 +48,14 @@ public sealed partial class PreparedRenderFrame
             throw new PreparedFrameException("InvalidPreparedDiagnostics", "成功视觉帧不能包含无效或 Error 诊断。");
         HashSet<(EffectInstanceId, OutputId)> identities = [];
         long count = 0, bytes = 0;
+        // 宿主可重建 Overlay 或收紧预算。已固定的本体替换仍属于同一帧，不能在重建时漏计。
+        foreach (var replacement in Replacements)
+        {
+            count += replacement.Mesh.Vertices.Length;
+            bytes += Scripting.V2.ReplacementGeometry.Cost(replacement.Mesh, replacement.DrawUnits.Length);
+            if (count > budget.DrawItemLimit)
+                throw new PreparedFrameException("VisualOutputBudgetExceeded", "已提交的本体替换超过新绘制项预算。");
+        }
         foreach (var batch in batches)
         {
             if (batch is null || !batch.InstanceId.IsValid || !batch.Id.IsValid || !Enum.IsDefined(batch.Layer)

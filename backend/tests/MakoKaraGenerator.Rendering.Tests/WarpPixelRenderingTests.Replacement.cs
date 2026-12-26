@@ -24,6 +24,9 @@ public sealed partial class WarpPixelRenderingTests
             s.DrawUnits, s.Clusters, TextSurfaceParts.Fill, bounds, Mesh.Grid(bounds, 2, 2));
         var good = frame.WithReplacements([Value(basic), Value(ruby)]);
         Assert.Equal(2, good.Replacements.Length);
+        Assert.Equal("VisualOutputBudgetExceeded", Assert.Throws<PreparedFrameException>(() =>
+            good.WithOverlayOutput([], [], new VisualOutputBudget(17))).Code);
+        Assert.Equal(2, good.WithOverlayOutput([], [], new VisualOutputBudget(18)).Replacements.Length);
         Assert.Equal("DuplicateReplacement", Assert.Throws<PreparedFrameException>(() =>
             frame.WithReplacements([Value(family), Value(ruby)])).Code);
         Assert.Equal("InvalidReplacementTarget", Assert.Throws<PreparedFrameException>(() =>

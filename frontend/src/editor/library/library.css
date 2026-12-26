@@ -2068,3 +2068,7 @@
 @container (max-width: 230px) {
   .expression-color > .expression-mode, .expression-color > .color-input { grid-column: 1 / -1; }
 }
+/* 带标签的填充色与回退色还要放下色块和 #rrggbbaa。无标签的辉光等保留紧凑布局。 */
+@container (max-width: 384px) {
+  .template-detail .expression-color:has(> .color-input:is(.side, .inside)) > * { grid-column: 1 / -1; }
+}

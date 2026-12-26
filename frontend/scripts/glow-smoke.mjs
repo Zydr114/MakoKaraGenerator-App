@@ -71,8 +71,14 @@ async function strokeWidths(page) {
 async function screenshot(page, suffix) {
   await page.eval(`document.querySelector('[data-group="glow"]').scrollIntoView({ block: 'center' })`);
   await page.waitFor(uiJs(`const el = document.querySelector('[data-group="glow"]'); if (!el || !__ui.find('slider', null, false, '[data-group="glow"]')) return false; const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;`), `${suffix} 辉光控件可见`);
-  await sleep(500);
+  await page.waitFor(`!!${sample}`, `${suffix} 试样渲染完成`, 60000);
   await capture(page, suffix);
+  for (const label of ['未唱颜色', '已唱颜色']) {
+    const { value, visible, needed } = await ui.read(page, 'textbox', label,
+      'return { value: el.value, visible: el.clientWidth, needed: el.scrollWidth };', { scope: '.template-detail' });
+    const valid = label === '未唱颜色' ? value === '#aa77cc80' : /^#[0-9a-f]{6}$/i.test(value);
+    check(valid && visible > 0 && needed <= visible + 1, `${suffix} ${label} ${value} 完整可读（内容 ${needed}px，可用 ${visible}px）`);
+  }
   const overflow = await page.eval(`({ viewport: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth })`);
   check(overflow.scroll <= overflow.viewport + 1, `${suffix} 页面无水平溢出 (${overflow.scroll}/${overflow.viewport})`);
 }
@@ -120,6 +126,8 @@ try {
   check(properties.every(p => d.properties.includes(p)) && isDeepStrictEqual(d.style.unsung.glow?.color, { red: 255, green: 32, blue: 192, alpha: 255 }) && d.style.unsung.glow?.blurRadiusPx === 18 && d.style.unsung.glow?.spreadPx === 8 && Math.abs(d.style.unsung.glow?.opacity - 0.65) < 0.011, '辉光属性、颜色、透明度、模糊和扩张进入草稿');
   const glow = d.style.unsung.glow;
   await appearance(page);
+  const originalFill = await ui.value(page, '未唱颜色');
+  await ui.fill(page, '未唱颜色', '#aa77cc80', { enter: true });
   await theme(page, 'light', '浅色');
   await screenshot(page, 'light-wide');
   await theme(page, 'dark', '深色');
@@ -129,6 +137,7 @@ try {
   await screenshot(page, 'dark-narrow');
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await page.waitFor(`document.querySelector('.library')?.dataset.width !== 'bothOverlay'`, '恢复宽屏布局');
+  await ui.fill(page, '未唱颜色', originalFill, { enter: true });
   // 已唱辉光：单独设置从未唱取值起步，再改回跟随。
   await includeGroup(page, 'sungGlow', true);
   await ui.choose(page, '已唱辉光开关', '单独设置');

@@ -214,10 +214,10 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
           <MenuItem
             id="fillMissing"
             icon="autorenew"
-            disabled={!selectedLine || !isTimed(selectedLine) || !session.supportsCommand('lyrics.setTokenTimes')}
-            description="按字数为本行未打轴的词元分配时间"
+            disabled={state.summary.isReadOnly || !selectedLine || !isTimed(selectedLine) || !session.supportsCommand('lyrics.setTokenTimes')}
+            description={selectedLine && isTimed(selectedLine) ? '只补本句缺失的词元时间，保留已有时间' : '请先设置本句的开始和结束时间'}
           >
-            补全本行词元时间
+            按字数估算缺失时间
           </MenuItem>
           <MenuSeparator />
           <MenuItem

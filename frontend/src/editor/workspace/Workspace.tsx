@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { LyricBeatTarget, ProjectEditCommand, Revision, TokenTimeChange } from '../../protocol';
+import type { LyricBeatTarget, ProjectEditCommand, Revision } from '../../protocol';
 import type { AppearanceStore } from '../appearance/appearance-store';
 import type { AudioController } from '../audio/audio-controller';
 import { NoAudioBar } from '../audio/NoAudioBar';
@@ -27,6 +27,8 @@ import {
   type LyricsWorkMode,
 } from '../lyrics/timing-keymap';
 import '../lyrics/lyrics-stage.css';
+import { estimateLineTimes, estimateResultText } from '../model/estimate-timing';
+import { undoAction } from '../session/undo-action';
 import { buildBranchTracks } from '../model/branch-tracks';
 import { followSpans } from '../model/line-tracks';
 import { isTimed, type EditorLine, type EditorToken, type Selection } from '../model/lyrics';
@@ -934,54 +936,36 @@ export function Workspace(props: {
   const runPrepare = useCallback((scope: 'line' | 'branch') => runPhoneticsPipeline('prepare', scope), [runPhoneticsPipeline]);
   const runAutoFurigana = useCallback((scope: 'line' | 'branch') => runPhoneticsPipeline('furigana', scope), [runPhoneticsPipeline]);
 
-  // Fill missing content token times on selected line evenly within untimed gaps.
   const handleFillMissingTimes = useCallback(async () => {
     if (!selectedLine || !isTimed(selectedLine) || !session.supportsCommand('lyrics.setTokenTimes')) return;
-    const contentTokens = selectedLine.tokens.filter(isContentToken);
-    if (contentTokens.length === 0) return;
-
-    const changes: TokenTimeChange[] = [];
-    let i = 0;
-    while (i < contentTokens.length) {
-      if (isTimed(contentTokens[i]!)) {
-        i++;
-        continue;
-      }
-      const runStart = i;
-      while (i < contentTokens.length && !isTimed(contentTokens[i]!)) i++;
-      const runEnd = i;
-      const prevTok = runStart > 0 ? contentTokens[runStart - 1] : undefined;
-      const nextTok = runEnd < contentTokens.length ? contentTokens[runEnd] : undefined;
-      const gapStartUs: number = prevTok && isTimed(prevTok) ? prevTok.endUs : selectedLine.startUs;
-      const gapEndUs: number = nextTok && isTimed(nextTok) ? nextTok.startUs : selectedLine.endUs;
-      if (gapEndUs <= gapStartUs) continue;
-
-      const weights = contentTokens.slice(runStart, runEnd).map((t) => Math.max(1, graphemes(t.text).length));
-      const totalWeight = weights.reduce((a, b) => a + b, 0);
-      let cursorUs = gapStartUs;
-      let acc = 0;
-      for (let k = 0; k < weights.length; k++) {
-        const tok = contentTokens[runStart + k]!;
-        acc += weights[k]!;
-        const nextUs = k === weights.length - 1 ? gapEndUs : Math.round(gapStartUs + ((gapEndUs - gapStartUs) * acc) / totalWeight);
-        if (nextUs > cursorUs) {
-          changes.push({
-            target: { branchId: selectedLine.branchId, lineId: selectedLine.id, tokenId: tok.id },
-            startUs: toMicros(cursorUs),
-            endUs: toMicros(nextUs),
-          });
-          cursorUs = nextUs;
-        }
-      }
-    }
-
-    if (changes.length === 0) {
-      toast('本行词元都已有时间');
+    const { branchId, lines, summary } = session.state;
+    if (summary.isReadOnly || isSessionTimingBusy(session) || !lines.includes(selectedLine)) {
+      toast('歌词已变化或正在同步，请核对当前句后再估算');
       return;
     }
-    const res = await session.command({ type: 'lyrics.setTokenTimes', changes });
-    if (res?.changed) toast(`已补全 ${changes.length} 个词元时间`, { label: '撤销', run: props.onUndo });
-  }, [selectedLine, session, props.onUndo]);
+    const plan = estimateLineTimes(selectedLine);
+    const { changes, skipped } = plan;
+    const first = skipped[0];
+    if (changes.length > 1000) {
+      toast('单次最多估算 1000 处，请先拆分长句');
+      return;
+    }
+    const response = changes.length ? await session.command({ type: 'lyrics.setTokenTimes', changes }, {
+      guard: rev => rev === summary.projectRevision && session.state.branchId === branchId,
+    }) : undefined;
+    if (changes.length && !response?.changed) return;
+    const revision = response?.projectRevision ?? summary.projectRevision;
+    toast(estimateResultText(plan), first ? {
+      label: '定位缺口',
+      run: () => {
+        if (session.latestRevision !== revision || session.state.branchId !== branchId) {
+          session.notify({ level: 'info', message: '歌词已变化，请重新检查当前句。' });
+          return;
+        }
+        session.select({ lineId: selectedLine.id, tokenId: first.token.id });
+      },
+    } : response ? undoAction(session, revision) : undefined);
+  }, [selectedLine, session]);
 
   const handleClearLineTiming = useCallback(
     async (line: EditorLine, keepLineTime: boolean) => {

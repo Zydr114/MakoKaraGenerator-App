@@ -892,7 +892,8 @@ function Inspector(props: {
               context={{ branches: props.branches, linesByBranch: state.linesByBranch, applications: index?.byId, model }}
               canRead={props.canReadSources} onOpen={props.onSourcesOpen} onRetry={props.onRetrySources} onPick={props.onPickSource} />
             <div className="appearance-foot">
-              <SaveAppearanceTemplate store={props.store} library={props.library} direct={direct} />
+              <SaveAppearanceTemplate store={props.store} library={props.library} direct={direct}
+                targetText={describeTargets(targets, state.branches, state.linesByBranch, model)} />
             </div>
           </div>
         ) : page === 'material' ? (

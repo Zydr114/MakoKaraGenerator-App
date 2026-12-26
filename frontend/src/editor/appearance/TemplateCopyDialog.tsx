@@ -73,13 +73,13 @@ export function TemplateCopyDialog(props: {
   const [chosen, setChosen] = useState<LibraryVersion | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const alive = useRef(false);
+  const mountedSession = useRef<EditorSession | null>(null);
   const writing = useRef(false);
   useEffect(() => {
-    alive.current = true;
+    mountedSession.current = session;
     void library.load();
-    return () => { alive.current = false; };
-  }, [library]);
+    return () => { mountedSession.current = null; };
+  }, [library, session]);
 
   const latest = currentVersion(library, app);
   const stale = !assignmentIsCurrent(session, store, origin, app);
@@ -92,7 +92,7 @@ export function TemplateCopyDialog(props: {
   const disabled = !!blocked || busy || state.syncing || state.pendingCommands > 0 || !!view.applying ||
     !!view.writingStyle || libraries.busy || libraries.refreshing || libraries.detailLoading;
   const submit = async () => {
-    const active = () => alive.current && assignmentIsCurrent(session, store, origin, app);
+    const active = () => mountedSession.current === session && assignmentIsCurrent(session, store, origin, app);
     if (disabled || !active() || writing.current) return;
     writing.current = true;
     setBusy(true);
@@ -114,7 +114,7 @@ export function TemplateCopyDialog(props: {
         throw new Error('目标正在变化，未创建副本，请重新选择。');
       }
       const result = await library.createEditableCopy(source, active);
-      if (!alive.current) return;
+      if (mountedSession.current !== session) return;
       if (!result) throw new Error(library.state.notice?.message ?? '未能新建副本，请核对模板后重试。');
       const openCopy = active() && result.selected;
       props.onClose();
@@ -124,10 +124,10 @@ export function TemplateCopyDialog(props: {
       }
       props.onEditCopy({ targets: origin.targets, targetText: origin.targetText, templateId: result.templateId });
     } catch (cause) {
-      if (alive.current) setError(errorText(cause));
+      if (mountedSession.current === session) setError(errorText(cause));
     } finally {
       writing.current = false;
-      if (alive.current) setBusy(false);
+      if (mountedSession.current === session) setBusy(false);
     }
   };
 
@@ -152,13 +152,14 @@ export function TemplateCopyDialog(props: {
           { value: 'library', label: latest ? `库中最新版 · ${latest.name}` : '库中最新版', disabled: !latest || libraries.refreshing,
             description: libraries.refreshing ? '正在读取样式库…' : latest
               ? `来自${latest.libraryId === 'personal' ? '我的模板' : '内置模板'}。可能与工程快照不同。`
-              : '原模板已移除或来源不明确，仍可复制工程快照。' },
+              : '无法确定库中版本。' },
         ]}
         onChange={kind => {
           if (kind === 'library' && !latest) return;
           setChosen(kind === 'library' ? latest! : null);
           setError('');
         }} />
+      {!latest && !libraries.refreshing && <Note>原模板已移除或来源不明确，仍可复制工程快照。</Note>}
       <Note>只在“我的模板”中新建副本。原模板和当前工程都保持不变。</Note>
       {(blocked || error) && <Note error>{blocked || error}</Note>}
     </FormDialog>

@@ -7,8 +7,9 @@ import { revision, type FullTemplateDefinition, type PresetApplication, type Tem
 import { ReturnBar } from '../../src/editor/library/LibraryPage';
 import { TemplateLibraryStore } from '../../src/editor/library/template-library-store';
 import { useObservable } from '../../src/editor/ui/hooks';
-import { fakeSession, LINES, STYLE } from '../support/appearance';
+import { fakeSession, LINES, resolvedResponse, STYLE } from '../support/appearance';
 import type { EditorSession } from '../../src/editor/session/editor-session';
+import { SaveAppearanceTemplate } from '../../src/editor/appearance/SaveAppearanceTemplate';
 import { TemplateCopyDialog, copyName } from '../../src/editor/appearance/TemplateCopyDialog';
 import { lineTarget } from '../../src/editor/model/appearance-targets';
 import { indexApplications } from '../../src/editor/model/preset-applications';
@@ -177,5 +178,48 @@ describe('外观工程快照与样式库最新版', () => {
   it('超长名称按后端 UTF-16 上限截短，保留完整的扩展字', () => {
     const name = copyName('歌'.repeat(251) + '𠮷田');
     expect(name).toBe('歌'.repeat(251) + '（副本）');
+  });
+});
+
+describe('另存个人模板', () => {
+  async function openSave() {
+    const { library } = await testLibrary();
+    const { store, commands } = fakeSession();
+    const targets = [lineTarget(LINES[1]!)];
+    store.state$.set({ targets,
+      applications: { revision: revision('0'), status: 'ready', index: indexApplications([]) },
+      styles: { status: 'ready', revision: revision('0'), key: JSON.stringify(targets), resolved: resolvedResponse(STYLE) },
+    });
+    const create = vi.spyOn(library, 'create').mockResolvedValue(true);
+    await render(<SaveAppearanceTemplate store={store} library={library} direct={[]} targetText="主歌词 / 第 2 行" />);
+    await click('另存为我的模板…');
+    const input = document.querySelector('input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '星空');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    return { store, commands, create, input };
+  }
+
+  it('解析有效样式期间改选目标，迟到结果不能保存到个人模板库', async () => {
+    const { store, create, input } = await openSave();
+    let release!: () => void;
+    const wait = new Promise<void>(r => { release = r; });
+    const build = vi.spyOn(store, 'templateFromSelection').mockImplementation(async () => { await wait; return definition; });
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(build).toHaveBeenCalledOnce();
+    await act(async () => store.setTargets([lineTarget(LINES[2]!)]));
+    await act(async () => release());
+    expect(create).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('目标或外观已变化');
+  });
+
+  it('另存显示原目标，按当前外观新增模板且不写工程', async () => {
+    const { create, commands } = await openSave();
+    expect(document.body.textContent).toContain('主歌词 / 第 2 行');
+    await click('新增个人模板');
+    expect(create).toHaveBeenCalledOnce();
+    expect(create.mock.calls[0]?.[0]).toMatchObject({ name: '星空', style: STYLE });
+    expect(commands).toHaveLength(0);
   });
 });

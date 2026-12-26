@@ -2255,6 +2255,7 @@ type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String StyleWipe = style.wipe
   field const System.String SvgAtlas = resources.svg.atlas
   field const System.String SvgVector = resources.svg.vector
+  field const System.String TimelineEventsV2 = timeline.events.v2
   field const System.String TimelineIndex = timeline.index
   field const System.String TokenAffine = token.affine
   field const System.String TokenOpacity = token.opacity
@@ -2319,6 +2320,56 @@ type sealed class MakoKaraGenerator.Scripting.V2.EventBurstPlan : System.IEquata
   property MakoKaraGenerator.Scripting.EmitterId Id { get; init; }
   property MakoKaraGenerator.Scripting.V2.TimelineSelector Selector { get; init; }
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.BurstEventRow> Rows { get; init; }
+type sealed class MakoKaraGenerator.Scripting.V2.FrameEvent : System.IEquatable<MakoKaraGenerator.Scripting.V2.FrameEvent>
+  method MakoKaraGenerator.Scripting.V2.FrameEvent <Clone>$()
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.FrameEvent? other)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.FrameEvent? left, MakoKaraGenerator.Scripting.V2.FrameEvent? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.FrameEvent? left, MakoKaraGenerator.Scripting.V2.FrameEvent? right)
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.BindingId? BindingId { get; }
+  property MakoKaraGenerator.Scripting.BranchId BranchId { get; }
+  property MakoKaraGenerator.Scripting.EventId EventId { get; }
+  property MakoKaraGenerator.Scripting.LineId LineId { get; }
+  property MakoKaraGenerator.Scripting.RubyId? RubyId { get; }
+  property MakoKaraGenerator.Scripting.TimelineEvent? SourceEvent { get; }
+  property MakoKaraGenerator.Scripting.TokenId? TokenId { get; }
+  property MakoKaraGenerator.Scripting.V2.FrameEventKind Kind { get; }
+  property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.PerformerId> PerformerIds { get; }
+  property System.Int64 TimeUs { get; }
+  property System.String SourceText { get; }
+  property System.String? SegmentId { get; }
+type sealed class MakoKaraGenerator.Scripting.V2.FrameEventFilter : System.IEquatable<MakoKaraGenerator.Scripting.V2.FrameEventFilter>
+  ctor (MakoKaraGenerator.Scripting.V2.FrameEventKind? kind = null, MakoKaraGenerator.Scripting.PerformerId? performerId = null, System.String? sourceText = null, System.Int32? repeat = null, MakoKaraGenerator.Scripting.EventId? sourceEventId = null)
+  method MakoKaraGenerator.Scripting.V2.FrameEventFilter <Clone>$()
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.FrameEventFilter? other)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.FrameEventFilter? left, MakoKaraGenerator.Scripting.V2.FrameEventFilter? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.FrameEventFilter? left, MakoKaraGenerator.Scripting.V2.FrameEventFilter? right)
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
+  property MakoKaraGenerator.Scripting.EventId? SourceEventId { get; }
+  property MakoKaraGenerator.Scripting.PerformerId? PerformerId { get; }
+  property MakoKaraGenerator.Scripting.V2.FrameEventKind? Kind { get; }
+  property System.Int32? Repeat { get; }
+  property System.String? SourceText { get; }
+type enum MakoKaraGenerator.Scripting.V2.FrameEventKind : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  value LineHidden = 1
+  value LineRevealed = 0
+  value PlaybackHeadChanged = 6
+  value RubyCompleted = 5
+  value RubyStarted = 4
+  value TokenCompleted = 3
+  value TokenStarted = 2
+type struct MakoKaraGenerator.Scripting.V2.FrameEvents
+  method MakoKaraGenerator.Scripting.V2.FrameEvent? Next(MakoKaraGenerator.Scripting.V2.FrameEventFilter? filter = null, System.Int64? timeUs = null)
+  method MakoKaraGenerator.Scripting.V2.FrameEvent? Nth(MakoKaraGenerator.Scripting.V2.FrameEventFilter? filter, System.Int32 zeroBasedIndex)
+  method MakoKaraGenerator.Scripting.V2.FrameEvent? Previous(MakoKaraGenerator.Scripting.V2.FrameEventFilter? filter = null, System.Int64? timeUs = null)
+  method System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.FrameEvent> Query(System.Int64 startUs, System.Int64 endUs, MakoKaraGenerator.Scripting.V2.FrameEventFilter? filter = null)
+  method System.Int32 Count(MakoKaraGenerator.Scripting.V2.FrameEventFilter? filter = null)
+  method System.Int32 Count(MakoKaraGenerator.Scripting.V2.FrameEventFilter? filter, MakoKaraGenerator.Scripting.TimeRange range)
+  method System.Int32? Ordinal(MakoKaraGenerator.Scripting.V2.FrameEventFilter? filter, MakoKaraGenerator.Scripting.EventId eventId)
 type enum MakoKaraGenerator.Scripting.V2.GeometrySamplingMode : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
   value Continuous120Hz = 1
   value Exact = 0
@@ -2784,6 +2835,7 @@ type struct MakoKaraGenerator.Scripting.V2.TextFrame
   property MakoKaraGenerator.Scripting.ParameterValues Parameters { get; }
   property MakoKaraGenerator.Scripting.ResourceCatalog Resources { get; }
   property MakoKaraGenerator.Scripting.V2.DeclareContext Source { get; }
+  property MakoKaraGenerator.Scripting.V2.FrameEvents Events { get; }
   property MakoKaraGenerator.Scripting.V2.MediaFeatures Media { get; }
   property MakoKaraGenerator.Scripting.V2.SourceIndexes Indexes { get; }
   property MakoKaraGenerator.Scripting.V2.TextGeometryIndex GeometryIndex { get; }
@@ -3320,6 +3372,7 @@ type struct MakoKaraGenerator.Scripting.V2.VisualFrame
   property MakoKaraGenerator.Scripting.ParameterValues Parameters { get; }
   property MakoKaraGenerator.Scripting.ResourceCatalog Resources { get; }
   property MakoKaraGenerator.Scripting.V2.DeclareContext Source { get; }
+  property MakoKaraGenerator.Scripting.V2.FrameEvents Events { get; }
   property MakoKaraGenerator.Scripting.V2.MediaFeatures Media { get; }
   property MakoKaraGenerator.Scripting.V2.ParticleFrame Particles { get; }
   property MakoKaraGenerator.Scripting.V2.SourceIndexes Indexes { get; }

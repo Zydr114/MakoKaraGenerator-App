@@ -492,6 +492,7 @@ public sealed class ScriptV2PurityAnalyzerTests
 
     [Theory]
     [InlineData("_ = default(VisualFrame);", "MKV2001")]
+    [InlineData("_ = default(FrameEvents);", "MKV2001")]
     [InlineData("_ = new System.Text.StringBuilder().Append(\"other\");", "MKV2006")]
     [InlineData("Action later = () => output.DrawDots(new(\"dots\"), [], OverlayLayer.AboveText); later();", "MKV2005")]
     public void 晚期入口不能伪造阶段或未白名单调用(string body, string code)

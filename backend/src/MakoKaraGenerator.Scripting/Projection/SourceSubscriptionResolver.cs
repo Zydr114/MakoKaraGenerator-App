@@ -51,6 +51,22 @@ public sealed class ResolvedSourceSubscription
             throw new PreparedFrameException("InvalidSourceSubscription", "订阅分支不存在：" + branch.Id.Value);
         return new(timeline, binding, subscription);
     }
+    // 注音事件独立于底字是否有演唱时间，仅按解析后的源订阅限定。
+    internal IEnumerable<SourceRuby> SubscribedRuby()
+    {
+        if (_subscription is SourceSubscription.BoundSources && _binding is EffectBinding.Node)
+        {
+            var allowed = _timeline.Scene.Nodes.Where(node => _nodes.Contains(node.Id) && node.RubyId.HasValue)
+                .Select(node => node.RubyId!.Value).ToHashSet();
+            // 动态槽位的真实装载父链可能不同于静态节点树。
+            foreach (var visible in _timeline.Events.OfType<ElementVisible>())
+                if (visible.Element is SceneElementIdentity.Lyric { RubyId: { } id } lyric && ContainsLyric(lyric))
+                    allowed.Add(id);
+            return _timeline.Content.Ruby.Where(item => _tokens.Contains(item.BaseTokenId) && allowed.Contains(item.Id));
+        }
+        return _timeline.Content.Ruby.Where(item => _tokens.Contains(item.BaseTokenId));
+    }
+
     /// <summary>检查真实事件是否属于固定订阅；音频 hop 是全工程只读输入。</summary>
     public bool Matches(TimelineEvent evt)
     {

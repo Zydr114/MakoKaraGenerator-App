@@ -36,6 +36,8 @@ public static class CapabilityNames
     public const string StyleWipe = "style.wipe";
     /// <summary>声明依赖包含未来源事件的固定事件索引；当前查询没有逐方法门禁。</summary>
     public const string TimelineIndex = "timeline.index";
+    /// <summary>SDK 2.2 中按帧查询已订阅的展示、演唱及播放头事件。</summary>
+    public const string TimelineEventsV2 = "timeline.events.v2";
     /// <summary>声明隐藏后的行退场寿命（清单顶层 <c>lineExit</c>）。</summary>
     public const string LineExit = "line.exit";
     /// <summary>元素族与底字的网格变形。</summary>
@@ -81,7 +83,7 @@ public static class CapabilityNames
     public static ImmutableArray<string> All { get; } =
     [
         TokenAffine, LineAffine, GroupAffine, MarkAffine, ClusterAffine, TokenOpacity, GroupOpacity,
-        StyleFill, StyleStroke, StyleShadow, StyleGlow, StyleGlowTransient, StyleShadowTransient, StyleWipe, TimelineIndex, LineExit,
+        StyleFill, StyleStroke, StyleShadow, StyleGlow, StyleGlowTransient, StyleShadowTransient, StyleWipe, TimelineIndex, TimelineEventsV2, LineExit,
         TokenWarp, ClusterWarp, MarkWarp, ImageGraph, ImageGraphWeight, ImageGraphGroup, MaterialUniform,
         ParticlesContinuous, ParticlesBurst, VisualsDots, VisualsSegments, VisualsTrails, VisualsSprites, VisualsPaths,
         SvgVector, SvgAtlas, MediaFeatures,

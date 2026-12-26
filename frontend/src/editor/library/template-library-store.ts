@@ -352,7 +352,7 @@ export class TemplateLibraryStore {
   async save(active: () => boolean = () => true): Promise<boolean> {
     if (this.saving || this.state.busy || !this.state.draft || !this.state.personal || this.state.refreshing || !active()) return false;
     const seq = this.selectSeq;
-    const templateId = this.state.draft.templateId;
+    const { templateId, definition: reviewed } = this.state.draft;
     const revision = this.state.personal.revision;
     this.saving = true;
     try {
@@ -361,13 +361,24 @@ export class TemplateLibraryStore {
       // 组件引用的异步检查可以刷新包版本，但不能改用用户后来选中的模板。
       if (!draft || seq !== this.selectSeq || draft.templateId !== templateId || !active() || this.state.personal?.revision !== revision) return false;
       const { definition } = draft;
+      // 允许同一效果包的来源引用重定位，不把检查期间继续输入的内容当作已确认的草稿。
+      if (definition !== reviewed && !sameDefinition(rebasePackageReferences(reviewed, definition.packages), definition)) {
+        this.patch({ notice: { level: 'warning', message: '草稿已有新的修改，尚未保存。请核对后再保存。' } });
+        return false;
+      }
       const command: TemplateLibraryCommand =
         draft.templateId === null
           ? { type: 'create', definitionFormat: 'full', definition }
           : { type: 'replace', templateId: draft.templateId, definitionFormat: 'full', definition };
       const response = await this.command(command, '保存失败', SAVE_CONFLICT_TEXT);
       if (!response) return false;
-      if (seq === this.selectSeq && active()) await this.selectSaved(response.templateId, active);
+      if (seq === this.selectSeq && active()) {
+        if (templateId !== null && this.state.personal?.revision !== response.revision) {
+          this.patch({ notice: { level: 'warning', message: '已保存，暂时无法确认库中版本。请核对当前模板后重试。' } });
+          return false;
+        }
+        await this.selectSaved(response.templateId, active);
+      }
       return true;
     } finally {
       this.saving = false;
@@ -390,7 +401,8 @@ export class TemplateLibraryStore {
       : { type: 'copy', sourceLibraryId: source.libraryId, sourceRevision: source.revision, templateId: source.templateId, name: source.name };
     const response = await this.command(command, '复制模板失败');
     if (!response) return undefined;
-    const selected = await this.selectSaved(response.templateId, () => seq === this.selectSeq && !this.isDirty && active());
+    const selected = await this.selectSaved(response.templateId,
+      () => seq === this.selectSeq && this.state.personal?.revision === response.revision && !this.isDirty && active());
     return { templateId: response.templateId, selected };
   }
 
@@ -405,6 +417,7 @@ export class TemplateLibraryStore {
       if (!(await this.save(matches))) return false;
     } else {
       await this.load();
+      if (!matches()) return false;
       if (this.summary('personal', templateId)?.templateRevision !== revision) {
         this.patch({ notice: { level: 'warning', message: '副本已在别处变化，请核对后再返回。' } });
         return false;
@@ -510,14 +523,14 @@ export class TemplateLibraryStore {
     }
     if (detail && detail.revision === this.state[selection.libraryId]?.revision && detail.summary.templateRevision === summary.templateRevision) return;
     const seq = this.selectSeq;
-    const dirty = this.isDirty;
     const sameTemplate = detail?.summary.templateRevision === summary.templateRevision;
     try {
       const next = await this.fetchDetail(selection.libraryId, summary);
       if (seq !== this.selectSeq) return;
       const fresh = draftFor(next);
       const current = this.state.draft;
-      const keep = current && fresh && (dirty || sameTemplate);
+      // 刷新列表时编辑器仍可输入，按详情返回时的草稿判断是否需要保留修改。
+      const keep = current && fresh && (this.isDirty || sameTemplate);
       this.patch({ detail: next, draft: keep ? rebaseDraft({ ...current, base: fresh.base }, next) : fresh });
     } catch (error) {
       if (seq === this.selectSeq) this.patch({ notice: { level: 'error', message: `读取模板失败：${errorText(error)}` } });

@@ -88,6 +88,22 @@ describe('样式库副本返回栏', () => {
     expect(templates.command).not.toHaveBeenCalled();
   });
 
+  it('副本已在别处变化时在返回按钮旁说明，核对前不会自动试看', async () => {
+    const { library, templates } = await testLibrary();
+    await library.select({ libraryId: 'personal', templateId: 'copy' });
+    templates.listAll = async id => ({ revision: 'r2', templates: id === 'personal' ? [source, { ...copy, templateRevision: 'new' }] : [] });
+    const onReturn = vi.fn();
+    function Panel() {
+      const state = useObservable(library.state$);
+      return <ReturnBar store={library} state={state} bar={{ templateId: 'copy', text: '第 2 行', onReturn, onDismiss: vi.fn() }} onChoose={vi.fn()} />;
+    }
+    await render(<Panel />);
+    await click('保存并返回试看');
+    expect(onReturn).not.toHaveBeenCalled();
+    expect(templates.command).not.toHaveBeenCalled();
+    expect(document.querySelector('.library-return [role=status]')?.textContent).toContain('副本已在别处变化');
+  });
+
   it('连点返回只检查一次，离开样式库后迟到的保存结果不导航', async () => {
     const { library } = await testLibrary();
     await library.select({ libraryId: 'personal', templateId: copy.templateId });

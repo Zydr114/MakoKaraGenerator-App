@@ -237,6 +237,72 @@ describe('样式库状态', () => {
     expect(fake.commands).toHaveLength(1);
   });
 
+  it('返回前重读副本详情期间产生的新编辑不能被覆盖', async () => {
+    const fake = fakeLibraries();
+    const source = definition({ name: '副本', kind: 'line', style: STYLE, properties: ['sung.fill'] });
+    fake.write('copy', source);
+    const store = new TemplateLibraryStore(fake.client);
+    await store.load();
+    await store.select({ libraryId: 'personal', templateId: 'copy' });
+    fake.write('copy', { ...source, name: '另一窗口修改' });
+    fake.bump();
+    const detail = fake.client.templates.fullDetail.bind(fake.client.templates);
+    vi.spyOn(fake.client.templates, 'fullDetail').mockImplementationOnce(async (...args) => {
+      store.edit({ ...source, name: '正在输入的文字' });
+      return detail(...args);
+    });
+    expect(await store.saveCopyForTrial('copy', () => true)).toBe(false);
+    expect(store.state.draft?.definition.name).toBe('正在输入的文字');
+    expect(store.state.draft?.base.name).toBe('另一窗口修改');
+    expect(store.isDirty).toBe(true);
+    expect(fake.commands).toHaveLength(0);
+  });
+
+  it('等待保存检查时继续编辑同一个副本，保留新内容，禁止提交未经核对的编辑', async () => {
+    const fake = fakeLibraries();
+    const source = definition({ name: '副本', kind: 'line', style: STYLE, properties: ['sung.fill'] });
+    fake.write('copy', source);
+    const store = new TemplateLibraryStore(fake.client);
+    await store.load();
+    await store.select({ libraryId: 'personal', templateId: 'copy' });
+    store.edit({ ...source, name: '确认的名字' });
+    vi.spyOn(store, 'refreshComponentReferences').mockImplementationOnce(async () => {
+      store.edit({ ...source, name: '下一次编辑' });
+      return true;
+    });
+    expect(await store.saveCopyForTrial('copy', () => true)).toBe(false);
+    expect(store.state.draft?.definition.name).toBe('下一次编辑');
+    expect(store.isDirty).toBe(true);
+    expect(fake.commands).toHaveLength(0);
+  });
+
+  it.each(['create', 'replace'])('已发出 %s 后副本被外部改动，不打开或试看其他版本', async action => {
+    const fake = fakeLibraries();
+    const source = definition({ name: '副本', kind: 'line', style: STYLE, properties: ['sung.fill'] });
+    fake.write('copy', source);
+    const store = new TemplateLibraryStore(fake.client);
+    await store.load();
+    await store.select({ libraryId: 'personal', templateId: 'copy' });
+    const write = fake.client.templates.command.bind(fake.client.templates);
+    vi.spyOn(fake.client.templates, 'command').mockImplementationOnce(async (...args) => {
+      const receipt = await write(...args);
+      fake.write(receipt.templateId, { ...source, name: '另一窗口修改' });
+      fake.bump();
+      return receipt;
+    });
+    if (action === 'create') {
+      const result = await store.createEditableCopy({ kind: 'snapshot', definition: source }, () => true);
+      expect(result).toEqual({ templateId: 'p1', selected: false });
+      expect(store.state.selection?.templateId).toBe('copy');
+    } else {
+      store.edit({ ...source, name: '刚保存的副本' });
+      expect(await store.saveCopyForTrial('copy', () => true)).toBe(false);
+      expect(store.state.draft?.definition.name).toBe('刚保存的副本');
+      expect(store.state.draft?.base.name).toBe('另一窗口修改');
+    }
+    expect(fake.commands).toHaveLength(1);
+  });
+
   it('未编辑的副本如果从其他窗口更新或移除，必须先核对再返回', async () => {
     const fake = fakeLibraries();
     const source = definition({ name: '副本', kind: 'line', style: STYLE, properties: ['sung.fill'] });

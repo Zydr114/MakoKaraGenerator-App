@@ -373,6 +373,7 @@ function ComponentPane(props: DetailProps) {
 export function ReturnBar(props: { bar: LibraryReturnBar; store: TemplateLibraryStore; state: LibraryState; onChoose: (id: string) => void }) {
   const { bar, store, state } = props;
   const [returning, setReturning] = useState(false);
+  const [issue, setIssue] = useState<{ selection: LibraryState['selection']; message: string }>();
   const lock = useRef(false);
   const activeId = useRef<string | undefined>(bar.templateId);
   useEffect(() => {
@@ -389,8 +390,17 @@ export function ReturnBar(props: { bar: LibraryReturnBar; store: TemplateLibrary
     if (!draft || waiting || lock.current || problem || !copy) return;
     lock.current = true;
     setReturning(true);
+    setIssue(undefined);
+    const previous = store.state.notice;
     try {
-      if (await store.saveCopyForTrial(bar.templateId, active) && active()) await bar.onReturn();
+      const saved = await store.saveCopyForTrial(bar.templateId, active);
+      if (!active()) return;
+      if (saved) await bar.onReturn();
+      else if (store.state.selection?.templateId === bar.templateId) {
+        const notice = store.state.notice;
+        setIssue({ selection: store.state.selection, message: notice && notice !== previous
+          ? notice.message : '副本尚未确认，未返回。请核对后重试。' });
+      }
     } finally {
       lock.current = false;
       if (active()) setReturning(false);
@@ -399,11 +409,12 @@ export function ReturnBar(props: { bar: LibraryReturnBar; store: TemplateLibrary
   const message = !state.personal ? '正在等待读取我的模板。'
     : !copy ? '原副本已移除，无法返回试看。'
     : !selected ? `已切换模板，回到“${copy.name}”可继续试看。`
+    : issue?.selection === state.selection ? issue.message
     : '保存只改个人副本，回到外观后再决定是否应用。';
   return (
     <div className="retbar library-return" role="region" aria-label="返回外观">
       <Icon name="arrow_back" />
-      <span className="library-return-text" title={bar.text}>{bar.text} · {message}</span>
+      <span className="library-return-text" role="status" title={`${bar.text} · ${message}`}>{bar.text} · {message}</span>
       {problem && <span className="retbar-problem" title={problem}>不能保存，{problem}</span>}
       <span className="spacer" />
       {copy && !selected ? (

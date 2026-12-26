@@ -101,7 +101,7 @@ export function TemplateCopyDialog(props: {
       const openCopy = active() && result.selected;
       props.onClose();
       if (!openCopy) {
-        session.notify({ level: 'warning', message: '副本已保存到我的模板。目标或选择已变化，未自动打开。' });
+        session.notify({ level: 'warning', message: '副本已新建。目标、库版本或选择已变化，请在“我的模板”中核对。' });
         return;
       }
       props.onEditCopy({ targets: origin.targets, targetText: origin.targetText, templateId: result.templateId });

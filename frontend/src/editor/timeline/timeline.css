@@ -65,7 +65,7 @@
   min-width: 38px;
   text-align: right;
   margin: 0 4px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--stage-ink3);
   font-variant-numeric: tabular-nums;
 }
@@ -199,8 +199,8 @@
   border: none;
   background: transparent;
   color: var(--on-surface);
-  font-size: 11.5px;
-  font-weight: 500;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
@@ -215,7 +215,7 @@
 .timeline-branch-badge {
   height: 18px;
   padding: 0 5px;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
 }
 
 .timeline-branch-canvas {

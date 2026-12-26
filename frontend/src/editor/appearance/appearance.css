@@ -42,7 +42,7 @@
 .at.sel {
   background-color: var(--sel);
   color: var(--on-sel);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .at .car {
   flex: none;
@@ -91,7 +91,7 @@
   width: 18px;
   flex: none;
   text-align: right;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--outline);
   font-variant-numeric: tabular-nums;
 }
@@ -105,8 +105,8 @@
   max-width: 45%;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 11.5px;
-  font-weight: 400;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
   color: var(--on-surface-variant);
 }
 .at .sub.warn {
@@ -123,8 +123,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
-  font-weight: 500;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
   color: var(--on-surface-variant);
 }
 .asg i {
@@ -160,7 +160,7 @@
   background: var(--field);
   color: inherit;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 .tok:hover {
@@ -175,7 +175,7 @@
 .tok.sel {
   background: var(--sel);
   color: var(--on-sel);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .target-empty {
   padding: 4px 16px 8px;
@@ -194,7 +194,7 @@
   padding: 0 12px 8px;
 }
 .at.object-section {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 /* ———— 中栏：成片 ———— */
@@ -215,7 +215,7 @@
 }
 .appearance-canvas .preview-title .pane-title-text {
   font-size: var(--fs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--stage-ink);
 }
 
@@ -266,7 +266,7 @@
 }
 .ainfo b {
   font-size: var(--fs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -283,7 +283,7 @@
   gap: 2px;
 }
 .acard .small {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .acard.disabled .acard-ic {
@@ -301,7 +301,7 @@
   border-radius: var(--radius-field);
   background: var(--ok-container);
   color: var(--ok);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .applied-banner > .ic {
   flex: none;
@@ -328,7 +328,7 @@
 }
 .application-summary p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .application-summary .btn {
   margin-left: -8px;
@@ -342,7 +342,7 @@
 .orphan-list {
   margin: 0;
   padding-left: 18px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .override-list dd {
   display: flex;
@@ -356,13 +356,13 @@
   grid-template-columns: max-content minmax(72px, 1fr) minmax(0, max-content);
   gap: 0 10px;
   align-items: center;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .srcs > div {
   display: contents;
 }
 .srcs dt {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .srcs dd {
@@ -400,7 +400,7 @@
   border-radius: 6px;
   background: none;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
   white-space: nowrap;
 }
@@ -517,14 +517,14 @@ button.source-row:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .template-card .tag {
   flex: none;
   height: 18px;
   margin-left: auto;
   padding: 0 6px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .template-card .small {
   margin-top: -4px;
@@ -533,7 +533,7 @@ button.source-row:focus-visible {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .template-card.selected {
@@ -552,7 +552,7 @@ button.source-row:focus-visible {
   opacity: 0.4;
 }
 .template-card.blocked b {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--on-surface-variant);
 }
 /* 右边的试看 */
@@ -573,7 +573,7 @@ button.source-row:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .picker-trial .tag {
   flex: none;
@@ -586,7 +586,7 @@ button.source-row:focus-visible {
   background: var(--stage-high);
 }
 .pvf .preview-overlay {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: var(--stage-ink2);
 }
 .pvf .preview-overlay.err {
@@ -596,7 +596,7 @@ button.source-row:focus-visible {
 .pvnote {
   margin: 0;
   padding: 6px 18px 4px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--stage-ink2);
   font-variant-numeric: tabular-nums;
 }
@@ -702,14 +702,14 @@ button.source-row:focus-visible {
   gap: 8px;
   padding: 8px 16px;
   color: var(--on-surface);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
 }
 .basic-category-heading small {
   margin-inline-start: auto;
   color: var(--on-surface-variant);
-  font-size: 11px;
-  font-weight: 400;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
 }
 .basic-category-toggle {
   width: 100%;
@@ -759,8 +759,8 @@ button.source-row:focus-visible {
 }
 .basic-group-title {
   flex: none;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
   color: var(--on-surface);
 }
 .basic-group.open .basic-group-title {
@@ -770,8 +770,9 @@ button.source-row:focus-visible {
   flex: 1;
   min-width: 0;
   text-align: right;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.35;
+  font-variant-numeric: tabular-nums;
   color: var(--on-surface-variant);
   overflow-wrap: anywhere;
 }
@@ -783,8 +784,8 @@ button.source-row:focus-visible {
   display: inline-grid;
   place-items: center;
   border-radius: 10px;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
   background: var(--secondary-container);
   color: var(--on-secondary-container);
@@ -811,7 +812,7 @@ button.source-row:focus-visible {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.35;
   color: var(--on-surface-variant);
 }
@@ -821,7 +822,7 @@ button.source-row:focus-visible {
 }
 .basic-property.overridden .basic-label {
   color: var(--on-surface);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .basic-control {
   display: flex;
@@ -928,7 +929,7 @@ button.source-row:focus-visible {
   text-overflow: clip;
   overflow-wrap: anywhere;
   line-height: 1.4;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .appearance-parameters .prm > .param-reset,
@@ -990,8 +991,8 @@ button.source-row:focus-visible {
   padding: 0 4px;
 }
 .fx-app-name {
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 .fx-cards {
@@ -1027,8 +1028,8 @@ button.source-row:focus-visible {
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--fs);
+  font-weight: var(--fw-medium);
   text-align: left;
   cursor: pointer;
 }
@@ -1095,11 +1096,11 @@ button.source-row:focus-visible {
   gap: 2px;
 }
 .fx-inherited-info b {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
 }
 .fx-inherited-info .small {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .fx-inherited-actions {
@@ -1111,7 +1112,7 @@ button.source-row:focus-visible {
 
 .appearance-performers, .basic-expression-swatch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .appearance-performers { padding-inline: 12px; }
-.basic-expression-swatch { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; }
+.basic-expression-swatch { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); }
 .basic-expression-swatch i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--line); }
 .basic-expression-swatch + .basic-expression-swatch { margin-inline-start: 4px; }
 
@@ -1123,7 +1124,7 @@ button.source-row:focus-visible {
   background: var(--secondary-container);
   color: var(--on-secondary-container);
 }
-.basic-style .expression-toggle::after { content: '表达式'; font: 500 12px var(--font); }
+.basic-style .expression-toggle::after { content: '表达式'; font: var(--fw-medium) var(--fs-sm) var(--font); }
 .basic-style .basic-property:has(+ [data-property="sung.fill"]) {
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
@@ -1132,7 +1133,7 @@ button.source-row:focus-visible {
   display: none;
 }
 .basic-category .basic-heading[aria-expanded=true] .basic-count { margin-inline-start: auto; }
-.basic-category .basic-heading[aria-expanded=true] .basic-group-summary { font-size: 11px; }
+.basic-category .basic-heading[aria-expanded=true] .basic-group-summary { font-size: var(--fs-xs); }
 /* 两个开关各预留独立的恢复按钮。窄栏或混合值使用完整属性行。 */
 .basic-style { container: basic-style / inline-size; }
 .basic-style .font-fallback-add { min-width: 0; flex-basis: 120px; }

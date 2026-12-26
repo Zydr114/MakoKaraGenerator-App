@@ -50,7 +50,7 @@
 .home-head h2 {
   margin: 0;
   font-size: var(--fs-title);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   white-space: nowrap;
 }
 .home-head .grow {
@@ -81,7 +81,7 @@
   flex-direction: column;
   gap: 4px;
   padding: 0 20px 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--primary);
 }
 .home-banners {
@@ -170,13 +170,13 @@
   gap: 2px;
 }
 .session-name {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .session-meta {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -288,14 +288,14 @@
   white-space: nowrap;
 }
 .home-row-heading strong {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .home-row-heading .tag {
   flex: none;
 }
 .home-row-meta {
   color: var(--on-surface-variant);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 .home-row-meta time {
@@ -368,7 +368,7 @@
   min-width: 0;
   margin: 0;
   font-size: var(--fs-title);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -433,7 +433,7 @@
   margin: 0;
   padding: 16px 18px 6px;
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .dsec.ok h4 > .ic {
   color: var(--ok);
@@ -445,7 +445,7 @@
   color: var(--error);
 }
 .dsec.none h4 {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--stage-ink2);
 }
 .dsec.none h4 > .ic {
@@ -469,13 +469,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 20px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--stage-ink2);
 }
 .stats b {
   display: block;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: var(--fs-dialog);
+  font-weight: var(--fw-semibold);
   line-height: 1.3;
   color: var(--stage-ink);
   font-variant-numeric: tabular-nums;
@@ -496,7 +496,7 @@
   align-items: baseline;
 }
 .found-time {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--stage-ink3);
   font-variant-numeric: tabular-nums;
 }
@@ -513,7 +513,7 @@
 }
 .found .plan-line-ruby {
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--stage-ink2);
 }
 
@@ -535,10 +535,10 @@
   gap: 2px;
 }
 .recovery-name {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .recovery-meta {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .recovery-item[data-selected] .recovery-meta {

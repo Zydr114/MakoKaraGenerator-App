@@ -258,6 +258,7 @@ public static partial class ScriptV2PurityAnalyzer
             => type is not null && IsTrustedSdk(type) && type.ContainingNamespace.ToDisplayString() == V2Namespace
                 && type.Name is "DeclareContext" or "TextFrame" or "TextOutput" or "GraphBindingHandle" or "VisualFrame" or "VisualOutput" or "ParticleFrame"
                     or "TextGeometryIndex" or "TextSelector" or "FrameEvents"
+                    or "FrameShapes" or "Path2Builder" or "SweepIndex" or "SweepField"
                     or "SourceIndexes" or "SourcePresentationIndex" or "SourceLayoutIndex" or "SourceCursorIndex" or "MediaFeatures";
 
         private static bool IsTrustedSdk(ITypeSymbol type) => type.ContainingAssembly?.Name == SdkAssembly;
@@ -276,6 +277,7 @@ public static partial class ScriptV2PurityAnalyzer
                 if (valueName is "Ease" or "MathEx" or "Noise") return true;
                 return valueName is "PreparedEffect" or "GlowSlot" or "TimelineIndex" or "TimelineIndexBudget" or "TimelineScope" or "TimelineSelector"
                     or "FrameEvent" or "FrameEventFilter"
+                    or "GlyphOutline" or "Path2" or "PathSegment" or "PathSample" or "Contour" or "InkSpan" or "SweepSegment"
                     or "SourcePresentationLoad" or "SourcePresentationSample" or "SourceCursorSegment" or "TextTarget" or "TextWrite"
                     or "TextOutputSnapshot" or "TextLineLoad" or "TextClusterTarget" or "TextClusterGeometrySample"
                     or "BaseTokenTransform" or "BaseTokenStyle" or "TextClusterTransform"

@@ -393,6 +393,28 @@ describe('正式验证与导出', () => {
     expect(page.reportSha256).toBe(job.validationResult!.report.sha256);
   });
 
+  it('工程快门可撤销重做，单次导出覆盖不改变下一次导出的继承值', async () => {
+    const id = (await create({ name: `${runId} 快门`, lyrics: state.timed, outputDurationUs: 1_000_000 })).projectSessionId;
+    const defaults = { enabled: false, shutterAngle: 180, sampleCount: 8, samplePattern: 'Uniform' } as const;
+    const custom = { ...defaults, enabled: true, shutterAngle: 135, sampleCount: 3 };
+    expect((await settingsOf(id)).motionBlur).toEqual(defaults);
+    expect((await run(id, { type: 'composition.setMotionBlur', motionBlur: custom })).changed).toBe(true);
+    await client.projects.undo(id);
+    expect((await settingsOf(id)).motionBlur).toEqual(defaults);
+    await client.projects.redo(id);
+    expect((await settingsOf(id)).motionBlur).toEqual(custom);
+
+    const revision = client.projects.knownRevision(id);
+    for (const override of [{ motionBlur: defaults }, {}]) {
+      const job = await finish(await client.projects.exportVideo(id, { ...override, includeAudio: false, quality: 'draft' }));
+      expect(job.state, job.error?.message ?? job.failureCode).toBe('succeeded');
+      expect(job.exportInput?.motionBlur).toEqual(override.motionBlur ?? custom);
+      expect(job.input?.sourceRevision).toBe(revision);
+      expect((await settingsOf(id)).motionBlur).toEqual(custom);
+      expect(client.projects.knownRevision(id)).toBe(revision);
+    }
+  });
+
   it('MP4 含音轨：报告与成片一致', async () => {
     const job = await finish(await client.projects.exportVideo(state.main, { format: 'opaqueMp4', quality: 'draft', includeAudio: true }), 180_000);
     expect(job.state, job.error?.message ?? job.failureCode).toBe('succeeded');

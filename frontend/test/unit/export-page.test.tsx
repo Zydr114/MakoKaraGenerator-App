@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObservableValue, type MakoClient } from '../../src/client';
+import { defaultAudioMatrix } from '../../src/editor/export/audio-matrix-model';
 import { ExportPage } from '../../src/editor/export/ExportPage';
 import { ExportStore, type ExportState, type JobTrack } from '../../src/editor/export/export-store';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
@@ -41,10 +42,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mount({ untimed = false, audio = true, lyrics = true, state = {} }: {
+async function mount({ untimed = false, audio = true, lyrics = true, matrixAvailable = true, state = {} }: {
   untimed?: boolean;
   audio?: boolean;
   lyrics?: boolean;
+  matrixAvailable?: boolean;
   state?: Partial<ExportState>;
 } = {}) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -65,7 +67,7 @@ async function mount({ untimed = false, audio = true, lyrics = true, state = {} 
     supports: (feature: string) => lyrics && feature === 'project-sessions.lyrics-export-plans',
   } as unknown as EditorSession;
   const client = {
-    exportCapabilities: async () => ({ enabled: true, formats: ['opaqueMp4', 'transparentProRes4444'], audioMatrixAvailable: true }),
+    exportCapabilities: async () => ({ enabled: true, formats: ['opaqueMp4', 'transparentProRes4444'], audioMatrixAvailable: matrixAvailable }),
     validationCapabilities: async () => ({ enabled: true, maxFramesPerOutput: 300 }),
   } as unknown as MakoClient;
   const store = new ExportStore(client, session);
@@ -153,5 +155,31 @@ describe('导出页', () => {
     expect(button('重新导出')?.disabled).toBe(true);
     expect(container.querySelector('.export-stage')).toBeNull();
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it('部署不支持多轨时可以暂时关闭音轨而保留配置，不会因恢复可导出状态自动提交', async () => {
+    const audioMatrix = defaultAudioMatrix();
+    audioMatrix.tracks.push({ recipe: 'backing', semitones: 0 });
+    const { container, button, store, start } = await mount({ matrixAvailable: false, state: { audioMatrix } });
+    expect(container.querySelector('[data-check="matrix"][data-level="block"]')).toBeTruthy();
+    expect(button('改用原唱原调')).toBeTruthy();
+    expect(button('开始导出')?.disabled).toBe(true);
+    await act(async () => { button('关闭音轨')!.click(); });
+    expect(store.state.audioMatrix).toEqual(audioMatrix);
+    expect(store.state.includeAudio).toBe(false);
+    expect(container.querySelector('[data-check="matrix"]')).toBeNull();
+    expect(button('开始导出')?.disabled).toBe(false);
+    expect(start).not.toHaveBeenCalled();
+    await act(async () => { store.setIncludeAudio(true); });
+    expect(button('开始导出')?.disabled).toBe(true);
+    expect(store.state.audioMatrix).toEqual(audioMatrix);
+  });
+
+  it('浏览器的独立视频目录阻断直接提供音轨配置入口', async () => {
+    const { container, button } = await mount({ state: {
+      audioMatrix: { ...defaultAudioMatrix(), outputMode: 'separateFiles' },
+    } });
+    expect(container.querySelector('[data-check="matrix"] button')?.textContent).toBe('调整音轨');
+    expect(button('开始导出')?.disabled).toBe(true);
   });
 });

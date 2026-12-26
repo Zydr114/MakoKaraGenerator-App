@@ -158,6 +158,7 @@ describe('audio-matrix-model', () => {
 });
 
 describe('AudioMatrixGroup', () => {
+  const dialog = { open: false, onOpen: vi.fn(), onClose: vi.fn() };
   const baseStore = { loadAudioModels: vi.fn() } as unknown as ExportStore;
 
   it('根据配置渲染普通导出、单文件多音轨与独立视频摘要', () => {
@@ -174,12 +175,13 @@ describe('AudioMatrixGroup', () => {
     };
 
     const plainHtml = renderToStaticMarkup(
-      <AudioMatrixGroup store={baseStore} state={baseState} hasAudio projectName="测试曲目" desktop />,
+      <AudioMatrixGroup {...dialog} store={baseStore} state={baseState} hasAudio projectName="测试曲目" desktop />,
     );
     expect(plainHtml).toContain('普通单音轨导出');
 
     const multitrackHtml = renderToStaticMarkup(
       <AudioMatrixGroup
+        {...dialog}
         store={baseStore}
         state={{
           ...baseState,
@@ -198,6 +200,7 @@ describe('AudioMatrixGroup', () => {
 
     const filesHtml = renderToStaticMarkup(
       <AudioMatrixGroup
+        {...dialog}
         store={baseStore}
         state={{
           ...baseState,

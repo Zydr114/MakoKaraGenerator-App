@@ -33,7 +33,7 @@ import type { ExportState, ExportStore } from './export-store';
 export { defaultAudioMatrix };
 
 export function audioMatrixError(state: ExportState, desktop: boolean): string | undefined {
-  if (!state.audioMatrix || !state.includeAudio) return undefined;
+  if (!state.audioMatrix || !state.includeAudio || !state.capabilities) return undefined;
   if (!state.capabilities?.audioMatrixAvailable) return '当前后端未提供多音轨导出。';
   if (state.audioMatrix.outputMode === 'separateFiles' && !desktop) return '独立视频写入目录需要桌面应用。';
   if (state.audioPlan?.stemShifts.length && !state.capabilities.rubberBandAvailable) {
@@ -51,20 +51,33 @@ export function AudioMatrixGroup({
   hasAudio,
   projectName,
   desktop,
+  open,
+  onOpen,
+  onClose,
 }: {
   store: ExportStore;
   state: ExportState;
   hasAudio: boolean;
   projectName: string;
   desktop: boolean;
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  if (!hasAudio || !state.includeAudio) return null;
+  if (!hasAudio) return null;
+  if (!state.includeAudio) {
+    return (
+      <Group title="音轨与调性">
+        <Note>只导出画面。重新开启“含音轨”后会沿用原有的音轨设置。</Note>
+      </Group>
+    );
+  }
   const matrix = state.audioMatrix;
   const selected = matrix?.tracks ?? [ORIGINAL_TRACK];
   const effectiveDefault = matrix?.defaultTrack ?? selected[0] ?? ORIGINAL_TRACK;
+  const available = !!state.capabilities?.audioMatrixAvailable;
   const modeSummary = !matrix
-    ? '普通单音轨导出（可点击下方配置伴奏或升降调）'
+    ? available ? '普通单音轨导出，可配置伴奏或升降调。' : '普通单音轨导出。'
     : matrix.outputMode === 'multitrack'
       ? `单文件多音轨（共 ${selected.length} 轨 · 默认：${trackLabel(effectiveDefault)}）`
       : `将生成 ${selected.length} 个独立视频（渲染完成后选择目录保存）`;
@@ -86,24 +99,35 @@ export function AudioMatrixGroup({
           size="sm"
           variant="outlined"
           icon="tune"
-          isDisabled={!state.capabilities?.audioMatrixAvailable}
-          onPress={() => {
-            setOpen(true);
-            void store.loadAudioModels();
-          }}
+          isDisabled={!state.capabilities || (!available && !matrix)}
+          onPress={onOpen}
         >
-          配置多音轨与调性
+          {available || !matrix ? '配置多音轨与调性' : '改用原唱原调'}
         </Button>
         {error && <Note error>{error}</Note>}
+        {!matrix && state.capabilities && !available && <Note>当前后端未提供多音轨导出。</Note>}
       </div>
-      {open && (
+      {open && !available && matrix && (
+        <Dialog
+          open
+          title="改用原唱原调？"
+          onClose={onClose}
+          actions={<>
+            <Button variant="text" onPress={onClose}>取消</Button>
+            <Button variant="filled" onPress={() => { store.clearAudioMatrix(); onClose(); }}>改用单音轨</Button>
+          </>}
+        >
+          <Note>当前后端不支持多音轨。改用原唱原调会清除导出用的音轨与调性设置，工程音频保持不变。</Note>
+        </Dialog>
+      )}
+      {open && available && (
         <AudioMatrixDialog
           state={state}
           store={store}
           initial={matrix ?? defaultAudioMatrix()}
           desktop={desktop}
           projectName={projectName}
-          onClose={() => setOpen(false)}
+          onClose={onClose}
         />
       )}
     </Group>

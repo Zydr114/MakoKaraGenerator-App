@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ExportFormat, ExportQuality, JobResponse, ExportVideoEncoder, ProjectSettings } from '../../protocol';
 import { renderDevice } from '../connection';
 import {
@@ -110,6 +110,11 @@ function ExportWork(props: WorkProps) {
   const track = exportState.exportJob;
   const running = jobRunning(track) || !!exportState.submitting?.export;
   const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [matrixOpen, setMatrixOpen] = useState(false);
+  const openMatrix = () => {
+    setMatrixOpen(true);
+    if (exportState.capabilities?.audioMatrixAvailable) void store.loadAudioModels();
+  };
   const [view, setView] = useState<{ jobId: string; monitor: boolean }>();
   const sourceRevision = track?.job.input?.sourceRevision;
   const stale = !!sourceRevision && sourceRevision !== revision;
@@ -158,7 +163,14 @@ function ExportWork(props: WorkProps) {
           else void store.loadPolicies(revision);
         }}>重新核对歌词</Button>}</>
     }>
-      <Readiness checks={checks} blockers={blockers} onFix={props.onFix} />
+      <Readiness
+        checks={checks}
+        blockers={blockers}
+        onFix={props.onFix}
+        matrixAction={exportState.capabilities?.audioMatrixAvailable
+          ? <Button variant="tonal" size="sm" onPress={openMatrix}>调整音轨</Button>
+          : <Button variant="tonal" size="sm" onPress={() => store.setIncludeAudio(false)}>关闭音轨</Button>}
+      />
     </Group>
   );
 
@@ -177,7 +189,10 @@ function ExportWork(props: WorkProps) {
           {monitor && readiness}
           <div className="export-choices">
             <FormatGroup store={store} exportState={exportState} hasAudio={hasAudio} monitor={monitor} />
-            <AudioMatrixGroup store={store} state={exportState} hasAudio={hasAudio} projectName={state.summary.name} desktop={desktop} />
+            <AudioMatrixGroup
+              store={store} state={exportState} hasAudio={hasAudio} projectName={state.summary.name} desktop={desktop}
+              open={matrixOpen} onOpen={openMatrix} onClose={() => setMatrixOpen(false)}
+            />
             {!monitor && (
               <div className="export-preview-pref">
                 <Switch label="实时抽帧" checked={exportState.livePreviewEnabled} onChange={(enabled) => store.setLivePreviewEnabled(enabled)} />
@@ -253,7 +268,8 @@ function validationStatus(exportState: ExportState, revision: string): Readiness
 const LEVEL_TEXT: Record<ReadinessCheck['level'], string> = { ok: '通过', info: '提示', warning: '注意', block: '阻断' };
 const LEVEL_ICON: Record<ReadinessCheck['level'], IconName> = { ok: 'check_circle', info: 'info', warning: 'warning', block: 'error' };
 
-function Readiness({ checks, blockers, onFix }: {
+function Readiness({ checks, blockers, onFix, matrixAction }: {
+  matrixAction: ReactNode;
   checks: ReadinessCheck[];
   blockers: ReadinessCheck[];
   onFix: (fix: CheckFix) => void;
@@ -268,7 +284,7 @@ function Readiness({ checks, blockers, onFix }: {
         <Icon name={LEVEL_ICON[status]} />
         {blockers.length ? `有 ${blockers.length} 项需要处理` : checking ? '正在检查…' : status === 'warning' ? '有注意事项，不影响提交' : '准备检查通过'}
       </div>
-      {blockers.length > 0 && <ReadinessList checks={blockers} onFix={onFix} />}
+      {blockers.length > 0 && <ReadinessList checks={blockers} onFix={onFix} matrixAction={matrixAction} />}
       {notes.length > 0 && <ReadinessList checks={notes} onFix={onFix} />}
       {passed.length > 0 && (
         <details className="export-passed">
@@ -281,7 +297,7 @@ function Readiness({ checks, blockers, onFix }: {
 }
 
 /** 一项一行：图标、名称、说明、去修复；注意项与阻断项带底色。 */
-function ReadinessList(props: { checks: readonly ReadinessCheck[]; onFix: (fix: CheckFix) => void }) {
+function ReadinessList(props: { matrixAction?: ReactNode; checks: readonly ReadinessCheck[]; onFix: (fix: CheckFix) => void }) {
   return (
     <ul className="readiness-list">
       {props.checks.map((check) => (
@@ -293,9 +309,7 @@ function ReadinessList(props: { checks: readonly ReadinessCheck[]; onFix: (fix: 
             <Button variant={check.level === 'block' ? 'tonal' : 'text'} size="sm" onPress={() => props.onFix(check.fix!)}>
               {check.fix.kind === 'lyrics' ? '去修复歌词' : '去设置'}
             </Button>
-          ) : (
-            <span />
-          )}
+          ) : check.id === 'matrix' ? props.matrixAction : null}
         </li>
       ))}
     </ul>

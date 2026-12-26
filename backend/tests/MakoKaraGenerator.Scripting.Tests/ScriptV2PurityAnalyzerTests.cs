@@ -530,6 +530,35 @@ public sealed class ScriptV2PurityAnalyzerTests
         Assert.DoesNotContain(diagnostics, static value => value.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
     }
 
+    [Fact]
+    public void 字形与扫字查询只放行SDK局部结果且构建器不能被保存()
+    {
+        const string source = """
+            public sealed record Data(Path2 Path) : PreparedEffect;
+            public sealed class Probe : IPureKaraokeEffect
+            {
+                private long _time;
+                public PreparedEffect Declare(DeclareContext source)
+                    => new Data(new Path2Builder().MoveTo(new(0, 0)).LineTo(new(1, 1)).Build());
+                public void Evaluate(in TextFrame frame, PreparedEffect data, TextOutput output)
+                {
+                    foreach (var unit in frame.Clusters)
+                    {
+                        if (!frame.Shapes.TryGetOutline(unit, out var outline)) continue;
+                        var sweep = frame.Sweep.Get(unit.Target);
+                        foreach (var span in sweep.GetInkSpans(unit))
+                            if (sweep.TryArrivalTime(span.Center, out var arrival) && sweep.TryAge(span.Center, out _))
+                                _ = outline.Contains(span.Center);
+                    }
+                }
+            }
+            """;
+        Assert.DoesNotContain(Analyze(source), static value => value.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+        AssertError(Analyze(source.Replace("out var arrival", "out _time", StringComparison.Ordinal)), "MKV2003");
+        AssertError(Analyze(source.Replace("Path2 Path", "Path2Builder Path", StringComparison.Ordinal)
+            .Replace(".Build()", "", StringComparison.Ordinal)), "MKV2004");
+    }
+
     private static ImmutableArray<Diagnostic> Analyze(string source)
     {
         const string usings = "using System;\nusing System.Collections.Generic;\nusing System.Collections.Immutable;\nusing System.Collections.Frozen;\nusing System.Linq;\nusing MakoKaraGenerator.Scripting;\nusing MakoKaraGenerator.Scripting.V2;\n";

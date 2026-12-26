@@ -3,6 +3,7 @@ using MakoKaraGenerator.Core.Projects;
 using MakoKaraGenerator.Core.Time;
 using MakoKaraGenerator.Media;
 using MakoKaraGenerator.Rendering;
+using MakoKaraGenerator.Rendering.Skia;
 using MakoKaraGenerator.Scripting;
 
 namespace MakoKaraGenerator.Export.Tests;
@@ -82,6 +83,90 @@ public sealed class ExportNeutralFailureTests
         Assert.Equal([output], Directory.GetFiles(directory.Path));
         Assert.Equal(1, renderer.Disposed);
         Assert.Equal(1, encoder.Disposed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 快门工作面超预算时裸管线拒绝不透明和透明占位帧(bool transparent)
+    {
+        using TemporaryDirectory directory = new();
+        var format = transparent ? ExportVideoFormat.TransparentProRes4444 : ExportVideoFormat.OpaqueMp4;
+        string output = directory.FilePath("existing" + format.DefaultExtension());
+        byte[] original = [3, 1, 4];
+        await File.WriteAllBytesAsync(output, original);
+        var source = ProjectFor(1);
+        var project = source with { Composition = source.Composition with { MotionBlur = new() { Enabled = true } } };
+        using var budget = new ImageSurfaceBudgetSession(new() { MaximumBytes = 2 * 2 * 8 - 1 });
+        using var pipeline = new SkiaRenderPipeline(surfaceBudget: budget);
+        ControlledEncoder encoder = new();
+        VideoExporter exporter = new(pipeline, new ControlledProbe(1, transparent), encoder);
+
+        var error = await Assert.ThrowsAsync<ImageSurfaceBudgetException>(() => exporter.ExportAsync(project,
+            new() { OutputPath = output, Overwrite = true, Format = format, IncludeAudio = false }));
+
+        Assert.Equal("ShutterSample", error.Operation);
+        Assert.Equal(0, budget.Usage.ActiveSurfaces);
+        Assert.Equal(0, encoder.Session!.FramesWritten);
+        Assert.False(encoder.Completed);
+        Assert.Equal(1, encoder.Disposed);
+        Assert.Equal(original, await File.ReadAllBytesAsync(output));
+        Assert.Equal([output], Directory.GetFiles(directory.Path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 快门第二帧中途失败或取消时不会编码部分曝光也不会发布(bool cancel)
+    {
+        using TemporaryDirectory directory = new();
+        string output = directory.FilePath("previous.mp4");
+        byte[] original = [7, 5, 1];
+        await File.WriteAllBytesAsync(output, original);
+        var source = ProjectFor(3);
+        var project = source with
+        {
+            Composition = source.Composition with { MotionBlur = new() { Enabled = true, SampleCount = 4 } },
+            Background = BackgroundSource.ForVideo(directory.FilePath("controlled.mp4")),
+        };
+        using CancellationTokenSource cancellation = new();
+        using var background = new FailingBackground(cancel ? cancellation : null);
+        using var budget = new ImageSurfaceBudgetSession();
+        using var pipeline = new SkiaRenderPipeline(backgroundResolver: background, surfaceBudget: budget);
+        ControlledEncoder encoder = new();
+        VideoExporter exporter = new(pipeline, new ControlledProbe(3, false), encoder);
+        List<ExportStage> stages = [];
+
+        var failure = await Record.ExceptionAsync(() => exporter.ExportAsync(project,
+            new() { OutputPath = output, Overwrite = true, IncludeAudio = false },
+            new InlineProgress(progress => stages.Add(progress.Stage)), cancellation.Token));
+
+        if (cancel) Assert.IsAssignableFrom<OperationCanceledException>(failure);
+        else Assert.Same(background.Error, failure);
+        Assert.Equal(6, background.Calls);
+        Assert.Equal(0, budget.Usage.ActiveSurfaces);
+        Assert.Equal(1, encoder.Session!.FramesWritten);
+        Assert.False(encoder.Completed);
+        Assert.Equal(1, encoder.Disposed);
+        Assert.DoesNotContain(ExportStage.Committing, stages);
+        Assert.DoesNotContain(ExportStage.Completed, stages);
+        Assert.Equal(original, await File.ReadAllBytesAsync(output));
+        Assert.Equal([output], Directory.GetFiles(directory.Path));
+    }
+
+    private sealed class FailingBackground(CancellationTokenSource? stop) : IBackgroundFrameSourceResolver, IBackgroundFrameSource
+    {
+        public int Calls { get; private set; }
+        public InvalidOperationException Error { get; } = new("Second sample of frame two failed.");
+        public IBackgroundFrameSource Resolve(BackgroundSource background) => this;
+        public SkiaSharp.SKBitmap? GetFrame(long timeUs)
+        {
+            if (++Calls != 6) return null;
+            if (stop is null) throw Error;
+            stop.Cancel();
+            return null;
+        }
+        public void Dispose() { }
     }
 
     private static Project ProjectFor(int frames)

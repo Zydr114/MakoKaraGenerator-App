@@ -28,7 +28,7 @@ namespace MakoKaraGenerator.Export;
 /// 同一套时间采样，因此"预览什么样、成片就什么样"不是靠两边对着改出来的，而是结构上就只能一致。
 /// </para>
 /// <para>
-/// 普通单帧后端错误沿用占位并报告；效果执行、工作进程中立失败或准备帧协议错误必须中断导出，
+/// 关闭快门时普通单帧后端错误沿用占位并报告。快门采样、效果执行、工作进程或准备帧协议失败必须中断导出，
 /// 不能用无效果原画／背景占位伪装成成功作品。
 /// </para>
 /// </remarks>
@@ -369,11 +369,13 @@ public sealed class VideoExporter
                                 : await renderSession.RenderAsync(frameRequest, cancellationToken).ConfigureAwait(false);
                         }
                     }
-                    catch (Exception exception) when (snapshot.EffectInputsFingerprint is null && exception is not OperationCanceledException
+                    // 快门输出是完整曝光，任意子样本失败都必须中止发布，并保留原始异常。
+                    catch (Exception exception) when (!composition.MotionBlur.Enabled && snapshot.EffectInputsFingerprint is null
+                        && exception is not OperationCanceledException
                         and not EffectFailureException and not PreparedFrameException and not SourceMaterialFailureException
                         and not RenderSessionFailureException)
                     {
-                        // 单帧渲染失败不该毁掉整部片子：记一笔，用背景色顶上，时间轴不受影响。
+                        // 未使用快门且没有动态效果的普通绘制错误沿用原有背景占位策略。
                         failedFrames++;
                         frame = CreateFallbackFrame(target, composition.BackgroundColor, timeUs, exportOutputFormat);
 

@@ -205,10 +205,11 @@ try {
   await ui.waitDialog(page, '导入歌词文件');
   await ui.setFile(page, '选择歌词文件', lrcPath);
   await page.waitFor(`['ok', 'warn'].includes(document.querySelector('[role=dialog] .file-check [data-check="lyrics"]')?.dataset.state)`, '识别结果', 30_000);
-  await ui.choose(page, '拆分文本单元', '不拆分：保持文件原有粒度', { scope: '@dialog' });
-  await ui.clickInDialog(page, '导入');
-  await ui.waitDialog(page, '导入报告：', { partial: true, timeout: 30_000 });
-  await ui.clickInDialog(page, '关闭');
+  await page.waitFor(uiJs(`return __ui.find('select', '拆分文本单元', false, '@dialog')?.textContent.includes('不拆分（推荐）');`), '增强 LRC 默认保护逐字时间');
+  await ui.click(page, 'button', '填入「主歌词」', { scope: '.import-dialog .dfoot' });
+  await ui.waitDialog(page, '导入报告', { timeout: 30_000 });
+  await ui.clickInDialog(page, '完成');
+  await ui.waitDialogClosed(page, '导入报告');
   await page.waitFor(`${lineCount} === 2`, '导入后 2 行');
   check(true, '从空态导入歌词文件（2 行）');
 

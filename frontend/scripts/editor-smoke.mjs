@@ -545,15 +545,15 @@ try {
   await ui.waitDialog(page, '导入歌词文件');
   await ui.setFile(page, '选择歌词文件', importPath);
   await page.waitFor(`['ok', 'warn'].includes(${lyricsCheckState})`, '识别结果', 30_000);
-  await ui.choose(page, '导入到', '作为新来源', { scope: '@dialog' });
+  await page.waitFor(uiJs(`return __ui.find('select', '导入到', false, '@dialog')?.textContent.trim() === '作为新来源';`), '有歌词时默认安全新增');
   await page.waitFor(uiJs(`return __ui.find('textbox', '新来源名称', false, '@dialog')?.value === '冒烟导入';`), '新来源名称默认用文件名');
   await ui.choose(page, '拆分文本单元', '不拆分：保持文件原有粒度', { scope: '@dialog' });
   await snapshot(page, 'import');
-  await ui.clickInDialog(page, '导入');
-  await ui.waitDialog(page, '导入报告：冒烟导入.lrc', { timeout: 20_000 });
+  await ui.clickInDialog(page, '新增 1 条歌词轨');
+  await ui.waitDialog(page, '导入报告', { timeout: 20_000 });
   await page.waitFor(`${atRevision(before + 3)} && ${lineTexts}.includes('倒序的一行')`, '切到导入的新来源', 10_000);
-  const facts = await page.eval(`document.querySelector('.report-facts')?.textContent ?? ''`);
-  check(facts.includes('普通 LRC') && facts.includes('源文件 7 行 → 歌词 3 行，跳过 2 行'), `导入文件为新来源（importAsset newBranch），报告显示格式与行数（${facts.slice(0, 60)}…）`);
+  const facts = await page.eval(`document.querySelector('.report-metrics')?.textContent ?? ''`);
+  check(facts.includes('普通 LRC') && facts.includes('歌词行数3 行') && facts.includes('源文件 7 行 · 跳过 2'), `导入文件为新来源（importAsset newBranch），报告显示格式与行数（${facts.slice(0, 60)}…）`);
   const issueItems = `[...document.querySelectorAll('.report-dialog .issue-item')]`;
   await page.waitFor(
     `${issueItems}.some((i) => i.textContent.includes('第 2 行') && i.classList.contains('issue-info')) && ${issueItems}.some((i) => i.textContent.includes('第 6 行') && i.classList.contains('issue-warning'))`,
@@ -567,28 +567,29 @@ try {
   await page.waitFor(`document.querySelector('.source-line.focused')?.textContent.includes('倒序的一行') && document.querySelector('.source-line.focused')?.dataset.line === '6'`, '定位到源文件第 6 行');
   check(true, '导入报告的问题清单按源文件行号定位：点“第 6 行”的警告，源文件对照高亮第 6 行');
   await snapshot(page, 'report');
-  await ui.clickInDialog(page, '关闭');
-  await ui.waitDialogClosed(page, '导入报告：冒烟导入.lrc');
+  await ui.clickInDialog(page, '完成');
+  await ui.waitDialogClosed(page, '导入报告');
   check((await branchNames(page)).length === 4, '导入后共 4 个来源');
   await ui.menu(page, '添加歌词', '查看上次导入报告');
-  await ui.waitDialog(page, '导入报告：冒烟导入.lrc');
-  await ui.clickInDialog(page, '关闭');
-  await ui.waitDialogClosed(page, '导入报告：冒烟导入.lrc');
+  await ui.waitDialog(page, '导入报告');
+  await ui.clickInDialog(page, '完成');
+  await ui.waitDialogClosed(page, '导入报告');
 
   await ui.menu(page, '添加歌词', '导入文件…');
   await ui.waitDialog(page, '导入歌词文件');
   await ui.setFile(page, '选择歌词文件', importPath);
   await page.waitFor(`['ok', 'warn'].includes(${lyricsCheckState})`, '识别结果', 30_000);
-  await page.waitFor(`document.querySelector('.import-replace')?.textContent.includes('「冒烟导入」现有的 3 行会被全部替换')`, '替换现有来源的说明');
+  await ui.choose(page, '导入到', '替换「冒烟导入」', { scope: '@dialog' });
+  await page.waitFor(`document.querySelector('.import-replace')?.textContent.includes('「冒烟导入」现有的 3 行会被替换')`, '替换现有来源的说明');
   // 普通 LRC 本身逐字切分；“按词”把连续的中日文合成一个单元，三行都会被重切。
   await ui.choose(page, '拆分文本单元', '按词：连续中日文算一个元素', { scope: '@dialog' });
-  await ui.clickInDialog(page, '导入');
-  await ui.waitDialog(page, '导入报告：冒烟导入.lrc', { timeout: 20_000 });
+  await ui.clickInDialog(page, '替换「冒烟导入」的 3 行');
+  await ui.waitDialog(page, '导入报告', { timeout: 20_000 });
   await page.waitFor(`${atRevision(before + 4)} && ${lineTexts}.length === 3`, '替换现有来源', 10_000);
-  const replacedFacts = await page.eval(`document.querySelector('.report-facts')?.textContent ?? ''`);
+  const replacedFacts = await page.eval(`document.querySelector('.report-meta')?.textContent ?? ''`);
   check(replacedFacts.includes('重新切分3 行'), `导入文件替换现有来源（importAsset existing），按所选规则重新切分并在报告中说明（${replacedFacts.match(/重新切分[^文]*/)?.[0] ?? '无'}）`);
-  await ui.clickInDialog(page, '关闭');
-  await ui.waitDialogClosed(page, '导入报告：冒烟导入.lrc');
+  await ui.clickInDialog(page, '完成');
+  await ui.waitDialogClosed(page, '导入报告');
   for (let i = 1; i <= 4; i++) {
     await undo(page);
     await page.waitFor(atRevision(before + 4 + i), `撤销第 ${i} 步添加歌词`, 10_000);

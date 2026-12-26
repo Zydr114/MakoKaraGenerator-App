@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { StyleColor, StyleMaterial, StylePropertyPath } from '../../protocol';
 import { targetKey, type AppearanceTarget } from '../model/appearance-targets';
+import { deepEqual } from '../model/json-text';
 import { applicationsOn } from '../model/preset-applications';
 import { formatColor, parseColor } from '../model/settings';
 import { parseSourcePath, sourceTarget, sourceText } from '../model/style-sources';
@@ -96,6 +97,60 @@ function ColorTrial({ store, styles, path, color, close }: {
   </section>;
 }
 
+type WordFills = Awaited<ReturnType<AppearanceStore['lineWordFills']>>;
+
+function IndependentWords({ store, styles }: { store: AppearanceStore; styles: SelectionStyleState }) {
+  const [result, setResult] = useState<WordFills>();
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      void store.lineWordFills(styles, abort.signal).then(data => {
+        if (!abort.signal.aborted) setResult(data);
+      });
+    }, 160);
+    return () => { clearTimeout(timer); abort.abort(); };
+  }, [store, styles]);
+  if (!result || !styles.resolved || !store.hasFreshStyles(styles)) return null;
+  const parent = styles.resolved;
+  const ctx = store.sourceContext;
+  const parentSource = parent.sources.find(s => s.property === 'sung.fill')?.sourcePath;
+  const words = result.entries.flatMap(({ index, text, resolved }) => {
+    const raw = resolved.sources.find(s => s.property === 'sung.fill')!.sourcePath;
+    const parsed = parseSourcePath(raw);
+    const source = sourceTarget(parsed, ctx);
+    const { branchId, lineId, tokenId } = resolved.context;
+    if (!branchId || !lineId || !tokenId) return [];
+    const target = { kind: 'token' as const, branchId, lineId, tokenId };
+    const local = source && targetKey(source) === targetKey(target);
+    const paint = resolved.style.sung.fill;
+    if (!local && raw === parentSource && deepEqual(paint, parent.style.sung.fill)) return [];
+    const direct = local && parsed.kind === 'token';
+    const template = parsed.kind === 'application' && ctx.applications?.get(parsed.applicationId);
+    const label = text.trim() || '空格';
+    const definition = resolved.definition.sung.fill;
+    const dynamic = definition.kind === 'expression' || (definition.kind === 'gradient' && definition.gradient.stopsExpression != null);
+    const reason = direct ? '保留独立设置' : template ? `模板「${template.snapshot.name}」` : '颜色来源';
+    const restore = resetLabel(store, target, 'sung.fill');
+    return [<div key={tokenId} className="word-paint">
+      <button className="origin-link" type="button" aria-label={`定位「${label}」，第 ${index + 1} 个文本单元`}
+        onClick={() => { if (store.hasFreshStyles(styles)) store.setTargets([target]); }}>「{label}」</button>
+      <span title={sourceText(parsed, ctx)}>{reason}{dynamic ? ` · ${materialText(definition).replace(/^fx$/, 'MSE 表达式')}` : ''}</span>
+      <i style={{ background: materialCss(paint) }} /> {paintLabel(paint)}
+      {direct && <Button size="sm" variant="text" isDisabled={!store.canRestoreStyles}
+        aria-label={`「${label}」${restore}，第 ${index + 1} 个文本单元`}
+        onPress={() => void store.restoreWordFill(styles, resolved)}>{restore === '恢复跟随本句' ? `让「${label}」跟随本句` : restore}</Button>}
+    </div>];
+  });
+  if (!words.length && !result.unverified) return null;
+  return <section className="independent-words" aria-label="本句的独立已唱色">
+    {all ? words : words.slice(0, 3)}
+    {words.length > 3 && <Button size="sm" variant="text" aria-expanded={all}
+      onPress={() => setAll(!all)}>{all ? '收起' : `还有 ${words.length - 3} 处`}</Button>}
+    {result.unverified > 0 && <span>另有 {result.unverified} 个文本单元的颜色未核对，可单独选择查看。</span>}
+  </section>;
+}
+
 export function PropertyOrigin({ store, styles, path }: { store: AppearanceStore; styles: SelectionStyleState; path: StylePropertyPath }) {
   const [trial, setTrial] = useState(false);
   if (store.state.targets.length !== 1 || !store.hasFreshStyles(styles) || !styles.resolved) return null;
@@ -120,6 +175,7 @@ export function PropertyOrigin({ store, styles, path }: { store: AppearanceStore
     </div>
     {expression && <div>{explanation === 'fx' ? 'MSE 表达式' : explanation} · {styles.resolved.evaluationDiagnostics.some(d => d.propertyPath.startsWith(path)) ? '回退值' : '当前求值'}</div>}
     {definition.kind === 'package' && <div>颜色由包材质生成，实际结果见成片预览。</div>}
+    {path === 'sung.fill' && target.kind === 'line' && <IndependentWords store={store} styles={styles} />}
     {trial && definition.kind === 'solid'
       ? <ColorTrial store={store} styles={styles} path={path} color={definition.color} close={() => setTrial(false)} />
       : <div className="origin-actions">

@@ -40,3 +40,18 @@
 .trial-pair i { width: 100%; height: 30px; }
 .trial-palette { gap: 1px; }
 .color-trial .btnrow { justify-content: end; }
+.independent-words {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--surface-low);
+  border-radius: 12px;
+}
+.word-paint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 5px;
+}
+.word-paint .btn { padding-inline: 8px; max-width: 100%; white-space: normal; height: auto; min-height: 28px; }
+.word-paint .origin-link { max-width: 100%; overflow-wrap: anywhere; }

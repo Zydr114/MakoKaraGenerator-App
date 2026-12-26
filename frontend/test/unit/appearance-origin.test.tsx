@@ -102,3 +102,62 @@ it('旧修订的试调按钮、来源跳转和恢复操作不能污染新选区'
   expect(commands).toEqual([]);
   expect(store.state.targets).toEqual([lineTarget(LINES[1]!)]);
 });
+
+function lineSession() {
+  const result = fakeSession({
+    supports: f => f.endsWith('style.read'),
+    projects: {
+      style: async (projectSessionId, target, projectRevision) => ({
+        projectSessionId, target, projectRevision, baseline: STYLE, staticHierarchy: STYLE,
+        local: [], resolution: 'staticHierarchy', hasPresetApplications: false, protocolVersion: '1',
+      }),
+      resolvedStyle: async (_, rev, query) => {
+        const word = 'tokenId' in query && query.tokenId ? query.tokenId : null;
+        return {
+          ...resolvedResponse(STYLE, rev),
+          context: { contextKind: 'container', branchId: 'main', lineId: 'l1', tokenId: word,
+            containerId: 'c', nodeId: 'c', clipId: null, textNodeId: 'n', nodePath: ['c', 'n'] },
+          sources: [{ property: 'sung.fill', sourcePath: word === 'l1-t0' ? direct : parent }],
+        };
+      },
+    },
+  });
+  cleanups.push(() => result.store.dispose());
+  result.store.setTargets([line]);
+  return result;
+}
+
+it('句子上的独立字提示按来源判断，即使颜色相同也只移除指定字的已唱色，保留选句', async () => {
+  const { store, commands } = lineSession();
+  await vi.waitFor(() => expect(store.canPatchStyles).toBe(true));
+  const styles = store.state.styles!;
+  const data = await store.lineWordFills(styles, new AbortController().signal);
+  expect(data?.entries.map(w => w.text)).toEqual(['朝', 'の']);
+  expect(data?.unverified).toBe(0);
+  const [own, other] = data!.entries;
+  expect(await store.restoreWordFill(styles, other!.resolved)).toBe(false);
+  expect(await store.restoreWordFill(styles, { ...own!.resolved, projectSessionId: 'other' })).toBe(false);
+  expect(await store.restoreWordFill(styles, { ...own!.resolved, sources: [
+    { property: 'sung.fill', sourcePath: 'presetApplications.a1.snapshot.style' },
+  ] })).toBe(false);
+  expect(await store.restoreWordFill(styles, own!.resolved)).toBe(true);
+  expect(await store.restoreWordFill(styles, own!.resolved)).toBe(false);
+  expect(commands).toEqual([{ type: 'styles.restore', targets: [token], properties: ['sung.fill'] }]);
+  expect(store.state.targets).toEqual([line]);
+});
+
+it('点名的字无法核对时标出缺失。换句或取消后不发布先前结果', async () => {
+  const { store, client, commands } = lineSession();
+  await vi.waitFor(() => expect(store.canPatchStyles).toBe(true));
+  const read = vi.spyOn(client.projects, 'resolvedStyle').mockRejectedValueOnce(new Error('不可用'));
+  const styles = store.state.styles!;
+  expect((await store.lineWordFills(styles, new AbortController().signal))?.unverified).toBe(1);
+  const controller = new AbortController();
+  controller.abort();
+  expect(await store.lineWordFills(styles, controller.signal)).toBeUndefined();
+  expect(read).toHaveBeenCalledTimes(2);
+  const pending = store.lineWordFills(styles, new AbortController().signal);
+  store.setTargets([lineTarget(LINES[1]!)]);
+  expect(await pending).toBeUndefined();
+  expect(commands).toEqual([]);
+});

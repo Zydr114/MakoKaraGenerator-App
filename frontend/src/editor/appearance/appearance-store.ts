@@ -28,7 +28,7 @@ import {
 } from '../model/appearance-targets';
 import { undoAction } from '../session/undo-action';
 import { toast } from '../ui/feedback';
-import type { SourceContext } from '../model/style-sources';
+import { parseSourcePath, type SourceContext } from '../model/style-sources';
 import { deepEqual } from '../model/json-text';
 import { appearanceTemplate, colorExpressionPath, effectiveRecipes, propertyValue, resolvedQuery, styleTarget, summarizeStyles, wholeProperties, type StyleSelection } from './appearance-style';
 import type { OrchestrationModel } from '../model/orchestration';
@@ -418,6 +418,54 @@ export class AppearanceStore {
 
   restoreAllLocal(): Promise<boolean> {
     return this.restoreStyles([...(this.state.styles?.selection?.local ?? [])]);
+  }
+
+  /** 只查正在检查的这一句。上限、并发与批量选区相同，未读到的字不能视作继承。 */
+  async lineWordFills(styles: SelectionStyleState, signal: AbortSignal) {
+    const parent = this.state.targets[0];
+    if (parent?.kind !== 'line' || this.state.targets.length !== 1 || !this.hasFreshStyles(styles) || !styles.resolved) return;
+    const line = this.session.state.linesByBranch[parent.branchId]?.find(item => item.id === parent.lineId);
+    if (!line) return;
+    const id = this.session.projectSessionId;
+    const words = line.tokens.slice(0, STYLE_SELECTION_LIMIT);
+    const entries: { index: number; text: string; resolved: ProjectResolvedStyleResponse }[] = [];
+    let next = 0;
+    const worker = async () => {
+      while (!signal.aborted && !this.disposed && this.hasFreshStyles(styles) && next < words.length) {
+        const index = next++;
+        const word = words[index]!;
+        const query = { branchId: parent.branchId, lineId: parent.lineId, tokenId: word.id };
+        try {
+          const resolved = await this.client.projects.resolvedStyle(id, styles.revision, query, signal);
+          const ctx = resolved.context;
+          if (resolved.projectSessionId === id && resolved.projectRevision === styles.revision
+            && ctx.branchId === query.branchId && ctx.lineId === query.lineId && ctx.tokenId === word.id
+            && resolved.sources.some(s => s.property === 'sung.fill')) {
+            entries.push({ index, text: word.text, resolved });
+          }
+        } catch {
+          // 独立字是补充说明。不让一个不可读的字阻塞本句编辑，也不拿父层颜色填空。
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(words.length, STYLE_READ_CONCURRENCY) }, worker));
+    if (signal.aborted || this.disposed || !this.hasFreshStyles(styles)) return;
+    return { entries: entries.sort((a, b) => a.index - b.index), unverified: line.tokens.length - entries.length };
+  }
+
+  /** 在句子面板上只删除点名的字的已唱色。不得将父层选区交给通用「恢复」命令。 */
+  async restoreWordFill(styles: SelectionStyleState, child: ProjectResolvedStyleResponse): Promise<boolean> {
+    const parent = this.state.targets[0];
+    if (parent?.kind !== 'line' || this.state.targets.length !== 1 || !this.canRestoreStyles || !this.hasFreshStyles(styles)
+      || child.projectSessionId !== this.session.projectSessionId || child.projectRevision !== styles.revision) return false;
+    const { branchId, lineId, tokenId } = child.context;
+    if (branchId !== parent.branchId || lineId !== parent.lineId || !tokenId) return false;
+    const word = this.session.state.linesByBranch[branchId]?.find(line => line.id === lineId)?.tokens.find(t => t.id === tokenId);
+    const path = child.sources.find(s => s.property === 'sung.fill')?.sourcePath;
+    const source = path && parseSourcePath(path);
+    if (!word || !source || source.kind !== 'token' || source.branchId !== branchId || source.lineId !== lineId || source.tokenId !== tokenId) return false;
+    return this.writeStyle({ type: 'styles.restore', targets: [{ kind: 'token', branchId, lineId, tokenId }], properties: ['sung.fill'] },
+      `已移除「${word.text.trim() || '空格'}」单独设置的已唱色`);
   }
 
   private async writeStyle(command: StyleCommand, feedback?: string): Promise<boolean> {

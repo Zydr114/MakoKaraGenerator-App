@@ -117,6 +117,28 @@ public sealed class WorkerPackageProfileAdmissionTests
         WorkerPackageProfileAdmission.RequireInput(patchedWorker, [EffectPackageProfiles.V2]);
     }
 
+    [Fact]
+    public void 完整累积版本表能够往返且过长的握手双向拒绝()
+    {
+        var current = Current() with
+        {
+            ValidationProfiles = [PackageRenderWorkerContract.ValidationProfile],
+            RuntimeInputProfile = ProjectRuntimeInputWorkerContract.Profile,
+            SourceProfiles = [BackendSnapshotProfiles.PackageLyricsScene, BackendSnapshotProfiles.PackageLyricsScenePresets]
+        };
+        var bytes = PackageRenderWorkerContract.EncodeCapabilities(current);
+        var decoded = PackageRenderWorkerContract.DecodeCapabilities(bytes);
+        WorkerPackageProfileAdmission.RequireCurrent(decoded, "WorkerPackageUnavailable");
+        var validation = new RuntimeValidationWorkerCapabilities(RuntimeValidationWorkerContract.Profile,
+            RuntimeValidationWorkerContract.MaximumInputBytes, WorkerValidationContract.MaximumReportBytes, current);
+        var reply = RuntimeValidationWorkerContract.EncodeCapabilities(validation);
+        WorkerPackageProfileAdmission.RequireCurrent(
+            RuntimeValidationWorkerContract.DecodeCapabilities(reply).PackageCapabilities, "WorkerPackageUnavailable");
+        Assert.Throws<WorkerProtocolException>(() => PackageRenderWorkerContract.EncodeCapabilities(
+            current with { EngineIdentity = new string('x', 16 * 1024) }));
+        Assert.Throws<WorkerProtocolException>(() => PackageRenderWorkerContract.DecodeCapabilities(new byte[16 * 1024 + 1]));
+    }
+
     private static PackageRenderWorkerCapabilities Current() => new("engine", PackageProjectSnapshotCodec.Profile,
         EffectPackageProfiles.V2.PackageVersion, EffectPackageProfiles.V2.SdkVersion, EffectPackageProfiles.V2.ShaderProfile,
         new string('a', 64), 1, SupportedPackageProfiles: WorkerPackageProfileAdmission.Current);

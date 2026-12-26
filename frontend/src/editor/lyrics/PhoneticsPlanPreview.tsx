@@ -22,8 +22,17 @@ export function PhoneticsPlanPreview(props: {
   const protectedCount = previewPlan.tokens.filter((t) => t.protected && t.text.trim()).length;
   const boundaryChange = previewPlan.action === 'furigana' && previewPlan.stats.changedBoundaries;
   const { stats, conflicts, englishConflicts, ambiguousReadings } = previewPlan;
+  const conflictNotes = [
+    ...conflicts.map(({ surface, existing, proposed, reason }) =>
+      `「${surface}」${reason === 'timed-ruby' ? '已有注音时间，' : ''}保留「${existing.join('・')}」，建议「${proposed.join('・')}」`,
+    ),
+    ...englishConflicts.map(({ word, existingParts, proposedParts }) =>
+      `「${word}」保留「${existingParts.join(' / ')}」，建议「${proposedParts.join(' / ')}」`,
+    ),
+  ];
   const primaryWarning = previewPlan.snapshot.lineIndex < 0 ? undefined
-    : missingDictLabel ?? previewPlan.skipReason ?? previewPlan.pendingConfirmations[0];
+    : missingDictLabel ?? previewPlan.skipReason ??
+      (previewPlan.languageAnalysis.hasAmbiguousHan || !conflictNotes.length ? previewPlan.pendingConfirmations[0] : undefined);
 
   return (
     <section className="pp-preview" aria-label="切分与注音预览">
@@ -183,6 +192,17 @@ export function PhoneticsPlanPreview(props: {
                   .join('；')}
               </span>
             </span>
+          )}
+        </div>
+      )}
+      {conflictNotes.length > 0 && (
+        <div className="pp-preview-conflicts" role="group" aria-label="保留的读音与切点">
+          <div>{conflictNotes[0]}</div>
+          {conflictNotes.length > 1 && (
+            <details>
+              <summary>其余 {conflictNotes.length - 1} 处冲突</summary>
+              {conflictNotes.slice(1).map((note, i) => <div key={i}>{note}</div>)}
+            </details>
           )}
         </div>
       )}

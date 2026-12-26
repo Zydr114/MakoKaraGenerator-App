@@ -332,6 +332,23 @@
   font-weight: var(--fw-medium);
 }
 
+.pp-preview-conflicts {
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.pp-preview-conflicts summary {
+  color: var(--accent);
+  cursor: pointer;
+  line-height: var(--target-min);
+  border-radius: var(--radius-row);
+}
+
+.pp-preview-conflicts summary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+
 .pp-preview-chips {
   display: flex;
   flex-wrap: wrap;

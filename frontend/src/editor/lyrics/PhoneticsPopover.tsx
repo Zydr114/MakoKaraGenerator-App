@@ -188,6 +188,7 @@ function PhoneticsPanel(props: PopoverProps & {
     : missingLabel ? `词典用于${dictionaryUse}。`
     : scope === 'branch' ? '整轨可能分批写入，需要分次撤销。'
     : action !== 'split' && plan.resplitSegments ? '调整切点和写入注音可能需要分次撤销。'
+    : plan.conflicts.some((conflict) => conflict.reason !== 'timed-ruby') ? '应用后点「查看冲突」可确认替换读音。'
     : '保留已有时间和冲突读音。';
 
   const apply = () => {

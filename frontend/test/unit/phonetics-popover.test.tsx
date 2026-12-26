@@ -673,6 +673,40 @@ describe('PhoneticsPopover 交互、范围默认、双层预览与乱序防抖',
     getStatusSpy.mockRestore();
   });
 
+  it('读音冲突直接对照保留值和建议，展开其余冲突无须悬停且不写入', async () => {
+    const line = makeLine('conflicts', '光の星', { tokens: ['光', 'の', '星'] });
+    line.ruby = [0, 2].map((i) => ({
+      id: `r${i}`, baseTokenId: line.tokens[i]!.id, text: i ? 'せい' : 'こう',
+      relativeScale: 0.5, gapPx: 0, alignment: 'center',
+      segments: [...(i ? 'せい' : 'こう')].map((text, j) => ({
+        id: `r${i}s${j}`, text, time: {}, timingStatus: 'missing',
+      })),
+    }));
+    const onApply = vi.fn();
+    const { container, render } = mountInteractive({
+      state: makeState([line]), selectedLine: line, onApply,
+      previewTokenizer: { tokenizeLinesRaw: async () => [{
+        parts: [{ text: line.text, morphemes: [
+          { surface_form: '光', reading: 'ヒカリ' }, { surface_form: 'の', reading: 'ノ' }, { surface_form: '星', reading: 'ホシ' },
+        ] }], readings: {},
+      }] },
+    });
+    await render();
+    await click(container.querySelector('.lt-furigana-btn'));
+    await click(findButton(getDialog(), '第 1 句'));
+    await click(findButton(getDialog(), '仅注音'));
+    const dialog = getDialog();
+    expect(dialog.textContent).toContain('冲突保留 2 处');
+    expect(dialog.querySelector('.pp-preview-conflicts')?.textContent).toContain('「光」保留「こ・う」，建议「ひ・か・り」');
+    const rest = dialog.querySelector<HTMLDetailsElement>('.pp-preview-conflicts details')!;
+    expect(rest.open).toBe(false);
+    await click(rest.querySelector('summary'));
+    expect(rest.open).toBe(true);
+    expect(rest.textContent).toContain('「星」保留「せ・い」，建议「ほ・し」');
+    expect(dialog.textContent).toContain('查看冲突');
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
   it('预览界面展示待核对日语读音歧义，并支持点击含候选读音的词元查看备选来源与切分信息', async () => {
     const line = makeLine('cand-ui', '桜君が愛の光が');
     const tokenizer: PreviewTokenizer = {

@@ -9,6 +9,25 @@ public sealed class WorkerPackageProfileAdmissionTests
     private static readonly EffectPackageProfile LegacyV1 = new(2, "1.0.0", ShaderProgramDefinition.RasterProfile);
     private static readonly WorkerPackageProfileDto LegacyV1Dto = new(LegacyV1.PackageVersion, LegacyV1.SdkVersion, LegacyV1.ShaderProfile);
 
+    [Fact]
+    public void 逐档握手禁止在旧版本冒报或在新版本漏报SDK22能力()
+    {
+        var current = Current();
+        var profiles = WorkerPackageProfileAdmission.Current;
+        Assert.Equal(["2.0.0", "2.1.0", "2.2.0"], profiles.Select(profile => profile.SdkVersion));
+        string[] additions = ["cluster.opacity", "line.opacity", "timeline.events.v2"];
+        Assert.Equal(additions, profiles[2].Capabilities!.Except(profiles[1].Capabilities!).Order(StringComparer.Ordinal));
+        foreach (int minor in new[] { 1, 2 })
+        {
+            var broken = profiles.ToArray();
+            broken[minor] = broken[minor] with { Capabilities = profiles[3 - minor].Capabilities };
+            var worker = current with { SupportedPackageProfiles = broken };
+            Assert.Throws<WorkerProtocolException>(() => WorkerPackageProfileAdmission.RequireCurrent(worker, "WorkerPackageUnavailable"));
+            Assert.Throws<WorkerProtocolException>(() => WorkerPackageProfileAdmission.RequireInput(worker, [EffectPackageProfiles.SupportedV2Profiles[minor]]));
+            WorkerPackageProfileAdmission.RequireInput(worker, [EffectPackageProfiles.V2Minor0]);
+        }
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("v1-only")]

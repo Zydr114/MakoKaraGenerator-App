@@ -18,11 +18,16 @@ import './effect-sources.css';
 
 const scopes = { project: '工程默认', branch: '本条歌词轨', node: '本编排对象', clip: '本片段', line: '本句', token: '本字词' };
 
+function reveal(element: HTMLElement | null) {
+  element?.focus({ preventScroll: true });
+  element?.scrollIntoView?.({ block: 'start' });
+}
+
 export function EffectParamsTab({ store, state, model }: {
   store: AppearanceStore; state: EditorState; model: OrchestrationModel | undefined;
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [forkedTemplate, setForkedTemplate] = useState<string>();
+  const [fork, setFork] = useState<{ templateId: string; revision: Revision }>();
   const [origin, setOrigin] = useState<AppearanceTarget>();
   const navigation = useRef<string | undefined>(undefined);
   const pane = useRef<HTMLDivElement>(null);
@@ -30,10 +35,9 @@ export function EffectParamsTab({ store, state, model }: {
   const { targets, applications, styles } = store.state;
   const activeKey = targets.length === 1 ? targetKey(targets[0]!) : '';
   useEffect(() => {
-    setForkedTemplate(undefined);
+    setFork(undefined);
     if (navigation.current === activeKey) {
-      pane.current?.focus({ preventScroll: true });
-      pane.current?.scrollIntoView?.({ block: 'start' });
+      reveal(pane.current);
     } else {
       // 用户另选了目标，结束从效果来源进入的往返。
       setOrigin(undefined);
@@ -67,6 +71,8 @@ export function EffectParamsTab({ store, state, model }: {
   }
   const directAll = applicationsOn(applications.index, targets);
   const direct = directAll.filter(app => app.snapshot.hasEffectRecipes);
+  const copied = fork?.revision === applications.revision && applications.status === 'ready'
+    ? direct.find(app => app.snapshot.templateId === fork.templateId) : undefined;
   const inherited = styles?.resolved ? inheritedEffectApplications(target, applications.index, styles.resolved.context) : [];
   const stale = applications.status !== 'ready' || !store.hasFreshStyles(styles);
   const sourceError = target.kind === 'project' ? null
@@ -96,14 +102,19 @@ export function EffectParamsTab({ store, state, model }: {
           <div className="fx-scope-head">
             <strong>{direct.length ? `${scope}的效果` : `上层分配 · ${inherited.length}`}</strong>
             {direct.length > 0 && inherited.length > 0 && (
-              <Button size="sm" variant="text" trailingIcon="arrow_downward" onPress={() => {
-                inheritedList.current?.focus();
-                inheritedList.current?.scrollIntoView?.({ block: 'start' });
-              }}>查看上层来源（{inherited.length}）</Button>
+              <Button size="sm" variant="text" trailingIcon="arrow_downward" onPress={() => reveal(inheritedList.current)}>
+                查看上层来源（{inherited.length}）
+              </Button>
             )}
           </div>
+          {copied && (
+            <div role="status" className="fx-copy-result" ref={reveal} tabIndex={-1}>
+              <Icon name="check_circle" />
+              <span>已复制到{scope}。{copied.enabled ? '两层可分别调整，同时启用时效果会叠加。' : '复制的模板保持停用。'}</span>
+            </div>
+          )}
           <Note>
-            {direct.length > 0 && inherited.length > 0 && '本层开关不影响上层。'}
+            {!copied && direct.length > 0 && inherited.length > 0 && '本层开关不影响上层。'}
             {store.state.presetsPreview === false ? '当前预览不支持模板效果，无法确认当前帧是否可见。' : '当前帧是否可见请看预览。'}
           </Note>
         </div>
@@ -116,14 +127,14 @@ export function EffectParamsTab({ store, state, model }: {
           revision={applications.revision}
           expanded={expanded}
           onExpand={(id, open) => setExpanded(old => ({ ...old, [id]: open }))}
-          afterFork={forkedTemplate === app.snapshot.templateId}
+          afterFork={fork?.templateId === app.snapshot.templateId}
         />
       ))}
       {sourceError}
       {!sourceError && inherited.length > 0 && (
         <section className="fx-inherited-list" aria-label="上层分配" tabIndex={-1} ref={inheritedList}>
           {direct.length > 0 && <strong>上层分配 · {inherited.length}</strong>}
-          {stale ? <Note>正在更新上层来源，以下是上次读取的结果。</Note> : (
+          {stale ? <Note>正在更新上层来源，以下是上次读取的结果。</Note> : !copied && (
             <Note className="fx-inherited-intro">{direct.length ? `${scope}已有模板，不能再复制其他模板。`
               : directAll.length ? `${scope}已直接应用模板“${applicationNames(directAll)}”，不能再复制其他模板。`
               : `复制整份模板快照（含样式、微调和启停）到${scope}。上层不变，启用后效果会叠加。`}</Note>
@@ -139,8 +150,11 @@ export function EffectParamsTab({ store, state, model }: {
               }}
               onCopy={async () => {
                 if (!store.hasFreshStyles(styles) || store.state.applications !== applications) return;
-                setForkedTemplate(app.snapshot.templateId);
-                if (!await store.forkApplication(app.applicationId, styles)) setForkedTemplate(undefined);
+                if (!await store.forkApplication(app.applicationId, styles)) return;
+                const latest = store.state;
+                if (latest.targets === targets && latest.applications && latest.applications.revision !== applications.revision) {
+                  setFork({ templateId: app.snapshot.templateId, revision: latest.applications.revision });
+                }
               }} />
           ))}
         </section>

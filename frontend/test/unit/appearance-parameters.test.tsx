@@ -193,10 +193,14 @@ describe('外观效果参数', () => {
     expect(view.textContent).toContain('启用后效果会叠加');
     expect(view.textContent).toContain('整份模板快照');
     await click(button(view, '复制到本句'));
+    expect(view.textContent).toContain('已复制到本句');
+    expect(view.textContent).toContain('两层可分别调整');
+    expect(document.activeElement).toBe(view.querySelector('.fx-copy-result'));
     expect(view.querySelectorAll('.param-fields')).toHaveLength(1);
     expect(field(view).value).toBe('5');
     await type(field(view), '8');
     await enter(field(view));
+    expect(view.querySelector('.fx-copy-result')).toBeNull();
     await click(button(view, '大小恢复默认'));
     expect(field(view).value).toBe('5');
     await click(button(view, '恢复模板默认'));
@@ -371,6 +375,47 @@ describe('外观效果参数', () => {
     expect(commands).toEqual([]);
     await click(button(view, '前往来源层调整'));
     expect(store.state.targets).toEqual([line]);
+  });
+
+  it('旧修订的开关和恢复操作不可提交，来源返回目标被删后不扩大范围', async () => {
+    const line = lineTarget(LINES[0]!);
+    let finishRead!: () => void;
+    const next = new Promise<void>(resolve => { finishRead = resolve; });
+    const { store, session, commands } = fakeSession({
+      supports: f => f.endsWith('resolved-style.read') || f.includes('preset-applications'),
+      projects: {
+        presetApplications: async (projectSessionId, projectRevision) => ({ projectSessionId, projectRevision,
+          applications: [app('source', { kind: 'project' }), app('own', line)], protocolVersion: '1' }),
+        resolvedStyle: async (_, rev) => ({ ...resolvedResponse(STYLE, rev), context }),
+        presetApplicationRecipes: async (projectSessionId, applicationId, projectRevision) => {
+          if (applicationId === 'own' && projectRevision === '1') await next;
+          return { projectSessionId, applicationId, projectRevision, recipes: [recipe], packages: [packageSchema], protocolVersion: '1' };
+        },
+      },
+    });
+    store.setTargets([line]);
+    const view = await mount(store, () => <EffectParamsTab store={store} state={session.state as unknown as EditorState} model={undefined} />);
+    await act(async () => { session.state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision: '1' } })); });
+    expect(view.textContent).toContain('暂时不能修改');
+    const toggle = () => view.querySelector<HTMLInputElement>('[role="switch"]')!;
+    expect(toggle().disabled).toBe(true);
+    expect(field(view).disabled).toBe(true);
+    expect(button(view, '恢复本层配方默认').disabled).toBe(true);
+    await click(toggle());
+    await click(button(view, '恢复模板默认'));
+    expect(commands).toEqual([]);
+    await act(async () => { finishRead(); });
+    expect(toggle().disabled).toBe(false);
+    await click(button(view, '前往来源层调整'));
+    expect(button(view, '返回 主歌词 / 第 1 行').disabled).toBe(false);
+    await act(async () => {
+      session.state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision: '2' },
+        lines: LINES.slice(1), linesByBranch: { main: LINES.slice(1) } }));
+    });
+    expect(view.textContent).toContain('原目标已不存在');
+    expect(view.querySelector('.fx-return button')).toBeNull();
+    expect(store.state.targets).toEqual([PROJECT_TARGET]);
+    expect(commands).toEqual([]);
   });
 
   it('模板更新默认停用后，无覆写的配方开关显示关闭', async () => {

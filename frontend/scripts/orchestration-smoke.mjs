@@ -394,11 +394,21 @@ try {
   await ui.click(page, 'button', '全曲');
   await clickTimeline(page, 4.5, 'ruler');
   await page.waitFor(`${playheadText}.startsWith('0:04.5')`, '定位到 4.5 秒');
+  const span = "document.querySelector('.timeline-span')?.textContent";
+  const all = await page.eval(span);
+  for (let n = 0; n < 3; n++) await ui.click(page, 'button', '放大');
+  await page.waitFor(`${span} !== ${JSON.stringify(all)}`, '放大局部时间轴');
+  const zoomed = await page.eval(span);
   await gotoPage(page, 'lyrics', `!!document.querySelector('.line-list')`);
   const kept = await page.eval(playheadText);
+  const inLyrics = await page.eval(span);
+  await gotoPage(page, 'appearance', `!!document.querySelector('.appearance .timeline-span')`);
+  const inAppearance = await page.eval(span);
   await gotoPage(page, 'orchestration', treeReady);
   const back = await page.eval(playheadText);
   check(kept.startsWith('0:04.5') && back.startsWith('0:04.5'), `切换页面：播放头保持（${kept} → ${back}）`);
+  check(inLyrics === zoomed && inAppearance === zoomed && await page.eval(span) === zoomed,
+    `编排 → 歌词 → 外观 → 编排：保留放大后的时间轴视野（${zoomed}）`);
 
   // 非连续选区：点第 3 句，再按 Ctrl 从开头空白框入第 1 句。
   const disjointStart = Number(await page.eval(js(`return revision();`)));

@@ -17,6 +17,20 @@ public sealed partial class SkiaSceneGeometry
         float InkLeft,
         float InkRight);
 
+    // 分词后的路径沿用既有 XAt 边界。完整 RTL run 的 XAt(text.Length) 会返回 Width，
+    // 只有整行方向可由所有已整形元素确认时才改用最右端至最左端的完整有向区间。
+    internal static (float Start, float End) SweepAdvance(ShapedLine shaped, int start, int end)
+    {
+        var elements = shaped.Elements;
+        if (start == 0 && end == shaped.Text.Length && elements.Count > 1 && elements[0].X > elements[^1].X)
+        {
+            for (int i = 1; i < elements.Count; i++)
+                if (elements[i].X > elements[i - 1].X) return (shaped.XAt(start), shaped.XAt(end));
+            return (elements[0].X + elements[0].Advance, elements[^1].X);
+        }
+        return (shaped.XAt(start), shaped.XAt(end));
+    }
+
     /// <summary>
     /// 统一纯几何辅助：计算覆盖 <c>[utf16Start, utf16End)</c> 的元素 Advance 区间与安全钳位后的非空白墨迹区间。
     /// </summary>
@@ -26,8 +40,7 @@ public sealed partial class SkiaSceneGeometry
     /// </remarks>
     internal static TokenWipeSpan ResolveTokenWipeSpan(ShapedLine shaped, int utf16Start, int utf16End)
     {
-        float advLeft = shaped.XAt(utf16Start);
-        float advRight = shaped.XAt(utf16End);
+        var (advLeft, advRight) = SweepAdvance(shaped, utf16Start, utf16End);
 
         // 非正向（RTL / 零宽）或缺少绘制单元时回退至原始 Advance 区间。
         if (utf16End <= utf16Start || !(advRight > advLeft) || shaped.DrawUnits.IsDefaultOrEmpty)

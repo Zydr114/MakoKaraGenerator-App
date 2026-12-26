@@ -78,8 +78,11 @@ public sealed partial class SkiaSceneGeometry
 
     private static Fx.TextProgressPath ProgressPath(ShapedLine shaped, int start, int end,
         LineRenderGeometry line, Fx.GeometrySample basis)
-        => new((float)line.OriginX + shaped.XAt(start), (float)line.OriginX + shaped.XAt(end),
+    {
+        var span = SweepAdvance(shaped, start, end);
+        return new((float)line.OriginX + span.Start, (float)line.OriginX + span.End,
             (float)line.BaselineY, basis.AdvanceBounds.Center.Y);
+    }
 
     private static Fx.TextProgressPath TokenProgressPath(ShapedLine shaped, int start, int end,
         LineRenderGeometry line, Fx.GeometrySample basis)

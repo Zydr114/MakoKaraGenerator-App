@@ -74,7 +74,7 @@ export function TimingCue(props: {
     const end = live.isPhraseEnd || !current || current.lineId !== live.lineId || sameBeatTarget(open, current.target);
     cue = <span className="sf-live-pill is-live">
       <span className="sf-live-dot" aria-hidden />
-      <span>{playing ? '正在记录' : '待收尾'} <b>{beatName(live)}</b></span>
+      <span>{playing ? '正在记录' : '待收尾'} <b>{live.segmentCount > 1 ? beatName(live) : `「${beatName(live)}」`}</b></span>
       {end ? <strong>唱完按 <kbd>{close}</kbd> 收尾{props.hold && '，长按可松手收尾'}</strong>
         : <span>→ 下一拍 <b>{beatName(current)}</b>，按 <kbd>{strike}</kbd></span>}
     </span>;

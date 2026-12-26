@@ -9,7 +9,9 @@ import { DictionaryManagerDialog } from '../lyrics/DictionaryManagerDialog';
 import { FullTextQuickEdit } from '../lyrics/FullTextQuickEdit';
 import { useLineActions } from '../lyrics/line-actions';
 import type { TemplateLibraryStore } from '../library/template-library-store';
-import { LinePane } from '../lyrics/LinePane';
+import { PausedCue } from '../lyrics/PausedCue';
+import { lineTarget } from '../model/appearance-targets';
+import { LinePane, type AddLyricsMode } from '../lyrics/LinePane';
 import { assignPerformers, PerformerStrip, type PerformerEntry } from '../lyrics/PerformersPopover';
 import { buildPerformerMarkers, EMPTY_PERFORMER_MARKERS, linePerformerScope, tokenPerformerScope, type PerformerScope } from '../model/performers';
 import { allowsBulkKey, editRangeAnchor, indexLyrics, isBulkSelection, type EditTokenSelection } from '../lyrics/edit-selection';
@@ -196,6 +198,7 @@ export function Workspace(props: {
   }, [docState]);
   const { actions, dialogs } = useLineActions(session);
 
+  const [adding, setAdding] = useState<AddLyricsMode>(null);
   const [mode, setMode] = useState<LyricsWorkMode>('timing');
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
   const [editTokens, setEditTokens] = useState<EditTokenSelection | null>(null);
@@ -312,9 +315,10 @@ export function Workspace(props: {
   const [resplitBranchOpen, setResplitBranchOpen] = useState(false);
 
   const [openBeat, setOpenBeat] = useState<LyricBeatTarget | null>(null);
+  const [finishedId, setFinishedId] = useState<string | null>(null);
   const [recovering, setRecovering] = useState<RecoveringState | null>(null);
   const stageRootRef = useRef<HTMLDivElement | null>(null);
-  const recorder = useMemo(() => new BeatRecorder(session, setOpenBeat, setRecovering), [session]);
+  const recorder = useMemo(() => new BeatRecorder(session, setOpenBeat, setRecovering, setFinishedId), [session]);
   const clearOpenBeat = recorder.clear;
   const feedback = useMemo(() => new TapFeedback(), []);
   useEffect(() => {
@@ -999,6 +1003,7 @@ export function Workspace(props: {
   const select = useCallback(
     (selection: Selection) => {
       clearOpenBeat();
+      setFinishedId(null);
       const line = session.state.lines.find(l => l.id === selection.lineId);
       session.select(mode === 'timing' && line ? timingSelection(line, selection) : selection);
     },
@@ -1116,6 +1121,7 @@ export function Workspace(props: {
         label: '歌词行',
         content: (
           <LinePane
+            adding={adding} setAdding={setAdding}
             marked={marked}
             setMarked={markLines}
             performerMarkers={performerMarkers}
@@ -1184,6 +1190,17 @@ export function Workspace(props: {
             />
           ) : (
             <LyricsStageCanvas
+              onAddLyrics={setAdding}
+              pausedCue={audio && (
+                <PausedCue state={state} session={session} audio={audio} keys={prefs.keymapOverrides} languages={languages}
+                  finishedId={finishedId} onPhonetics={() => setOpenPhoneticsRequest(n => n + 1)} onSelect={select}
+                  onPreview={(line, timeUs) => {
+                    if (audio.playing || !session.state.lines.includes(line)) return;
+                    audio.seek(timeUs);
+                    props.appearance?.setTargets([lineTarget(line)]);
+                    props.onOpen('appearance');
+                  }} />
+              )}
               index={lyricIndex}
               mark={markLines}
               marked={marked}

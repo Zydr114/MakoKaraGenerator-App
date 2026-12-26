@@ -1394,3 +1394,6 @@
 .st-dot.dot-next { color: var(--stage-ink); font-size: var(--fs-sm); }
 .lyrics-stage-shell.has-open-beat.hide-next-beat-hint .dot-next { visibility: hidden; }
 .sf-hints > span { white-space: nowrap; }
+.stage-empty-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.stage-cue .sf-live-pill { font-size: var(--fs-lg); gap: 9px; }
+.stage-cue .sf-live-pill .btn { font-size: var(--fs); }

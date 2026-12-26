@@ -27,6 +27,8 @@ import { SourcesSheet } from './SourcesSheet';
 import { lineHasAnyTiming, type LyricsWorkMode } from './timing-keymap';
 import './lyrics.css';
 
+export type AddLyricsMode = 'import' | 'paste' | 'metadata' | null;
+
 const SHOW_TRANSLATIONS_KEY = 'mako.editor.showTranslationsInLineList';
 
 /**
@@ -35,6 +37,8 @@ const SHOW_TRANSLATIONS_KEY = 'mako.editor.showTranslationsInLineList';
  * 单行的操作（插入、复制、删除、重切、关联）在行编辑区标题栏的“行操作”里；右键一行在指针处弹出同样的菜单。
  */
 export const LinePane = memo(function LinePane(props: {
+  adding: AddLyricsMode;
+  setAdding: (value: AddLyricsMode) => void;
   marked: ReadonlySet<string>;
   setMarked: (ids: ReadonlySet<string>) => void;
   performerMarkers: PerformerMarkers;
@@ -59,7 +63,7 @@ export const LinePane = memo(function LinePane(props: {
   const [resplitBranchOpen, setResplitBranchOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [menu, setMenu] = useState<{ lineId: string; anchor: HTMLElement; at: { x: number; y: number } } | null>(null);
-  const [adding, setAdding] = useState<'import' | 'paste' | 'metadata' | null>(null);
+  const { adding, setAdding } = props;
   const [lastImport, setLastImport] = useState<ImportedReport | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [showTranslations, setShowTranslations] = useState(() => localStorage.getItem(SHOW_TRANSLATIONS_KEY) !== '0');
@@ -99,11 +103,11 @@ export const LinePane = memo(function LinePane(props: {
   const isPrimary = state.branchId === state.primaryBranchId || !state.primaryBranchId;
   const translationNames = branches.filter((b) => b.id !== state.primaryBranchId && b.role === 'translation').map((b) => b.name);
   const notes = useLineNotes(state, isPrimary && showTranslations);
-  const canImport = !!state.branches && session.supportsCommand('lyrics.importAsset');
-  const canPaste = !!state.branches && session.supportsCommand('lyrics.appendText');
+  const canImport = !state.summary.isReadOnly && !!state.branches && session.supportsCommand('lyrics.importAsset');
+  const canPaste = !state.summary.isReadOnly && !!state.branches && session.supportsCommand('lyrics.appendText');
   const canMetadata = !state.summary.isReadOnly && !!state.branches && session.supportsCommand('lyrics.addTranslationBranch')
     && session.supportsCommand('lyrics.configureBranch') && session.supportsCommand('lyrics.applyTextDiff') && session.supportsCommand('lyrics.setTimeRange');
-  const canAddLine = session.supportsCommand('lyrics.addLine');
+  const canAddLine = !state.summary.isReadOnly && session.supportsCommand('lyrics.addLine');
   const counts = useMemo(() => statusCounts(state.lines), [state.lines]);
   const hasAnyLineTiming = useMemo(() => state.lines.some(lineHasAnyTiming), [state.lines]);
   const bulk = multi || marked.size > 1;

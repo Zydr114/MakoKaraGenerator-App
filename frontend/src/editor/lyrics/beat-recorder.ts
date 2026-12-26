@@ -39,6 +39,7 @@ export class BeatRecorder {
     private session: EditorSession,
     private publish: (target: LyricBeatTarget | null) => void,
     private publishRecovering?: (state: RecoveringState | null) => void,
+    private publishFinished?: (lineId: string | null) => void,
   ) {
     this.revision = session.latestRevision;
   }
@@ -63,6 +64,7 @@ export class BeatRecorder {
     this.entries.length = 0;
     this.head = undefined;
     this.replay = undefined;
+    this.publishFinished?.(null);
     this.revision = this.session.latestRevision;
     this.clear();
   };
@@ -131,9 +133,11 @@ export class BeatRecorder {
         return this.stop('打拍未确认，已停止后续连打，请核对当前时间。');
       }
       if (kind === 'strike') {
+        if (prior && prior.target.lineId !== target.lineId) this.publishFinished?.(prior.target.lineId);
         this.entries.push({ target, start, selection: beat.selection, prior, closed: false });
         if (res?.timingResult?.closeGuardApplied) this.session.notify({ level: 'info', message: '上一句已自动截断，可在波形上微调。' });
       } else {
+        this.publishFinished?.(target.lineId);
         const last = this.entries.at(-1);
         if (last && !last.closed && prior && sameBeatTarget(last.target, target)) last.closed = true;
         else this.entries.length = 0;
@@ -168,6 +172,7 @@ export class BeatRecorder {
         partial = true;
       }
       this.entries.pop();
+      this.publishFinished?.(null);
       this.open = entry.prior;
       this.recovering = true;
       this.publish(this.open?.target ?? null);

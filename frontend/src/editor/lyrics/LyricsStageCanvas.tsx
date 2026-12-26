@@ -130,6 +130,8 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
   scrollMode: ScrollMode;
   stageFontSize: number;
   showNextBeatHint?: boolean;
+  pausedCue?: React.ReactNode;
+  onAddLyrics?: (mode: 'paste' | 'import') => void;
   holdToClose?: boolean;
   keymapOverrides?: TimingPreferences['keymapOverrides'];
   tagOffsetMs?: number;
@@ -930,10 +932,10 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
       style={{ '--stage-fs': `${stageFontSize}px` } as CSSProperties}
       ref={stageRootRef}
     >
-      {mode === 'timing' && !hideCue && state.lines.length > 0 && !state.summary?.isReadOnly && (
+      {mode === 'timing' && !hideCue && state.lines.length > 0 && (!state.summary?.isReadOnly || !audioPlaying) && (
         <TimingCue lines={state.lines} selection={state.selection} playing={audioPlaying} audio={audio}
           open={openBeat} recovering={recovering ?? null} hold={holdToClose} keys={props.keymapOverrides}
-          offset={props.tagOffsetMs ?? 0} onHide={() => changeCue(true)} />
+          offset={props.tagOffsetMs ?? 0} idle={props.pausedCue} onHide={() => changeCue(true)} />
       )}
       <div
         className="lyrics-stage-scroll"
@@ -950,8 +952,16 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
         {state.lines.length === 0 ? (
           <div className="stage-empty">
             <Icon name="lyrics" className="stage-empty-ic" />
-            <h3>当前来源还没有歌词</h3>
-            <p className="faint">从左栏导入或粘贴歌词，也可以在「全文快编」里直接输入。</p>
+            <h3>{audio ? '已有音频，还缺歌词' : '当前来源还没有歌词'}</h3>
+            {state.summary?.isReadOnly ? <p>当前工程只读，请从左上角的工程菜单关闭并打开可编辑的工程。</p> : <>
+              <p>{audio ? '可以先试听，再添加要跟唱的文字。' : '可以先整理文字，稍后选择音频。'}</p>
+              {props.onAddLyrics && state.branches && <div className="stage-empty-actions">
+                {session.supportsCommand('lyrics.appendText') &&
+                  <Button variant="filled" icon="content_paste" onPress={() => props.onAddLyrics?.('paste')}>粘贴歌词</Button>}
+                {session.supportsCommand('lyrics.importAsset') &&
+                  <Button variant="tonal" icon="upload_file" onPress={() => props.onAddLyrics?.('import')}>导入文件</Button>}
+              </div>}
+            </>}
           </div>
         ) : (
           <div className="stage-track">
@@ -1101,7 +1111,9 @@ export const LyricsStageCanvas = memo(function LyricsStageCanvas(props: {
       )}
 
       {/* Canvas footer: quick clear line timing + precision editor + live state & concise hints */}
-      {multiple ? (
+      {state.summary?.isReadOnly ? (
+        <footer className="stage-footer">只读工程 · 可选句查看时间{audio && '、试听或预览'}</footer>
+      ) : multiple ? (
         <footer className="stage-footer" aria-label="选区快捷键">
           {menuButton}
           <div className="sf-hints">

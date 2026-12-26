@@ -522,7 +522,9 @@ function matchesAction(
 }
 
 export function isTimingPlayKey(event: KeyEventLike, overrides?: TimingPreferences['keymapOverrides']): boolean {
-  return !event.ctrlKey && !event.metaKey && matchesAction(event, 'togglePlay', overrides);
+  if (event.ctrlKey || event.metaKey) return false;
+  if (event.shiftKey && !bindingsFor('togglePlay', overrides).some(binding => binding.toLowerCase().startsWith('shift+'))) return false;
+  return matchesAction(event, 'togglePlay', overrides);
 }
 
 function performerDigit(event: KeyEventLike): ResolvedKeyIntent | null {

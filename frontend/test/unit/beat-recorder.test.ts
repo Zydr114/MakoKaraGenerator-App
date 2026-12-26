@@ -28,10 +28,11 @@ function fixture(failAt = 0, noopClose = false) {
     },
   };
   const publishRecovering = vi.fn();
-  const recorder = new BeatRecorder(session as unknown as EditorSession, vi.fn(), publishRecovering);
+  const finished = vi.fn();
+  const recorder = new BeatRecorder(session as unknown as EditorSession, vi.fn(), publishRecovering, finished);
   const audio = { state: { rate: .5 }, seek: vi.fn() };
   const undo = () => recorder.undo(audio, 3000);
-  return { recorder, history, sent, audio, undo, session, publishRecovering, external: () => n++ };
+  return { recorder, history, sent, audio, undo, session, publishRecovering, finished, external: () => n++ };
 }
 
 it('连打不等回执，撤回整拍后恢复上一拍并拒绝回听中的过早按键', async () => {
@@ -164,4 +165,21 @@ it('closeOpen 仅收尾匹配的未闭合拍，不误关轮指后的下一拍且
   expect(history).toEqual(['beat.strike']);
   expect(sent.map(c => c.type)).toEqual(['lyrics.strikeBeat', 'lyrics.strikeBeat', 'lyrics.closeBeat', 'history.undo', 'history.undo']);
   expect(recorder.currentOpen?.target).toEqual(first);
+});
+
+it('收尾提示以成功回执为准，撤回和外部修订会使它失效', async () => {
+  const { recorder, undo, finished, external } = fixture();
+  recorder.tap('strike', 1000);
+  recorder.tap('close', 1500);
+  expect(finished).not.toHaveBeenCalled();
+  await undo();
+  expect(finished.mock.calls).toEqual([['l'], [null]]);
+  external();
+  recorder.observe();
+  expect(finished).toHaveBeenLastCalledWith(null);
+  const rejected = fixture(2);
+  rejected.recorder.tap('strike', 1000);
+  rejected.recorder.tap('close', 1500);
+  await rejected.undo();
+  expect(rejected.finished).not.toHaveBeenCalledWith('l');
 });

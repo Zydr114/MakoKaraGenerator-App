@@ -132,6 +132,15 @@ public static class CapabilityNames
     /// <summary>SDK 2.7 的 particles.attachment 能力。</summary>
     public const string ParticlesAttachment = "particles.attachment";
 
+    /// <summary>SDK 2.8 的 transform.25d 能力。</summary>
+    public const string Transform25D = "transform.25d";
+    /// <summary>SDK 2.8 的 visuals.textSurface 能力。</summary>
+    public const string VisualsTextSurface = "visuals.textSurface";
+    /// <summary>SDK 2.8 的 geometry.history 能力。</summary>
+    public const string GeometryHistory = "geometry.history";
+    /// <summary>SDK 2.8 的 visuals.afterimages 能力。</summary>
+    public const string VisualsAfterimages = "visuals.afterimages";
+
     /// <summary>全部能力名，按上面的声明顺序。</summary>
     public static ImmutableArray<string> All { get; } =
     [
@@ -145,5 +154,6 @@ public static class CapabilityNames
         GeometryDeformer, VisualsDynamicPath, VisualsMesh2D, VisualsRibbon, VisualsPolyline, VisualsInstances, VisualsLayersExtended,
         GraphSurfaceFloat, MaterialGlyphSdf, MaterialLayerTransient, GraphNodesV2,
         AudioSpectrum, AudioRhythm, AudioGpuTexture, ParticlesSourcesV2, ParticlesAttachment,
+        Transform25D, VisualsTextSurface, GeometryHistory, VisualsAfterimages,
     ];
 }

@@ -53,6 +53,7 @@ public sealed class EffectPackageV2AdmissionTests
     [InlineData("2.5.7", 5)]
     [InlineData("2.6.7", 6)]
     [InlineData("2.7.7", 7)]
+    [InlineData("2.8.7", 8)]
     public void 规范选择每档次版本并拒绝超出宿主上限的包(string sdkVersion, int minor)
     {
         var files = EffectPackageFixture.Files();
@@ -73,7 +74,7 @@ public sealed class EffectPackageV2AdmissionTests
 
     [Theory]
     [InlineData("sdkVersion", "3.0.0")]
-    [InlineData("sdkVersion", "2.8.0")]
+    [InlineData("sdkVersion", "2.9.0")]
     [InlineData("sdkVersion", "2.0")]
     [InlineData("sdkVersion", "2.00.0")]
     [InlineData("sdkVersion", "2.0.0-preview")]

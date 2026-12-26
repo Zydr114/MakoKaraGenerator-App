@@ -91,6 +91,8 @@ export const Timeline = memo(function Timeline(props: {
   frameRate?: FrameRate | undefined;
   /** additive：按着 Ctrl／⌘／Shift 点选，用于外观页的多选。 */
   onSelect: (selection: Selection, options: { additive: boolean }) => void;
+  /** 在按下时捕获，松手提交前检查时间轴是否仍对应同一份歌词。 */
+  validateTimeDrag?: (() => boolean) | undefined;
   /** 不提供这两个回调时时间轴只读：边界不能拖，点选只改变选择（外观页）。 */
   onCommitTokens?: (edits: TokenTimeEdit[]) => void;
   onCommitLine?: (lineId: string, startUs: number, endUs: number) => void;
@@ -499,6 +501,7 @@ export const Timeline = memo(function Timeline(props: {
           onSeek={handleSeek}
           onReattachPlayhead={handleReattachPlayhead}
           onSelect={props.onSelect}
+          validateTimeDrag={props.validateTimeDrag}
           onCommitTokens={props.onCommitTokens}
           onCommitLine={props.onCommitLine}
           onShiftLine={props.onShiftLine}
@@ -517,6 +520,7 @@ export const Timeline = memo(function Timeline(props: {
           snapMode={prefs.snapMode}
           frameRate={props.frameRate}
           onsetsUs={onsetsUs}
+          validateTimeDrag={props.validateTimeDrag}
           onCommitBranchLine={props.onCommitBranchLine ?? props.onCommitTrackLine}
           onCommitBranchTokens={props.onCommitBranchTokens}
           onCommitBranchRuby={props.onCommitBranchRuby}

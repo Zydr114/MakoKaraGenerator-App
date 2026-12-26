@@ -294,10 +294,11 @@ try {
 
   const geometry = await page.eval(`${timeline}.getBoundingClientRect().toJSON()`);
   const tokenLaneY = geometry.bottom - 17;
-  async function dragTimeline(fromUs, toUs) {
+  async function dragTimeline(fromUs, toUs, whilePressed) {
     const steps = 6;
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAt(geometry, fromUs), y: tokenLaneY });
     await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: xAt(geometry, fromUs), y: tokenLaneY, button: 'left', clickCount: 1 });
+    await whilePressed?.();
     for (let i = 1; i <= steps; i++) {
       const us = fromUs + ((toUs - fromUs) * i) / steps;
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAt(geometry, us), y: tokenLaneY, button: 'left', buttons: 1 });
@@ -339,8 +340,14 @@ try {
 
   // 共用边界优先抓取当前选中侧。先验证「の」不会向左越过「朝」，再拉开「朝」的右边缘。
   await selectToken(page, 'の');
-  await setTimes(page, '0:01.100', '0:01.400');
-  await page.waitFor(atRevision(beforeDrag + 2), '「の」设时间');
+  await dragTimeline(1_100_000, 1_000_000, async () => {
+    // 在旧的「朝」终点按下，此时新提交的「の」起点到达，松手不应再按旧命中写入。
+    await setTimes(page, '0:01.100', '0:01.400');
+    await page.waitFor(`${atRevision(beforeDrag + 2)} && !/同步中|命令进行中/.test(document.querySelector('.status-bar')?.textContent)`, '「の」设时间并读回');
+  });
+  await page.waitFor(toastHas('未应用拖动'), '拖动期间共用边界变化的反馈', 5000);
+  check((await revision()) === beforeDrag + 2, '拖动期间歌词刷新，不按旧边界写入或增加撤销历史');
+  await snapshot(page, 'stale-drag');
   await dragTimeline(1_100_000, 1_000_000);
   await page.waitFor(`${atRevision(beforeDrag + 2)} && ${startTime} === '0:01.100'`, '「の」起点受左邻居约束');
   await selectToken(page, '朝');

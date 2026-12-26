@@ -904,6 +904,18 @@ export function Workspace(props: {
     onSave: props.onSave,
   });
 
+  // 在按下指针时保留画布对应的歌词快照。新时间到达后，共用边界可能已属于另一个字。
+  const validateTimeDrag = useCallback(() => {
+    const current = session.state;
+    if (session.isDisposed || current.summary.isReadOnly) return false;
+    if (current.refreshFailed || current.syncing || current.pendingCommands ||
+        current.branchId !== state.branchId || current.linesByBranch !== state.linesByBranch) {
+      toast(current.refreshFailed ? '时间轴同步失败，未应用拖动。请刷新后再试。' : '歌词时间正在更新或已改变，未应用拖动。请核对边界后再拖。');
+      return false;
+    }
+    return true;
+  }, [session, state.branchId, state.linesByBranch]);
+
   // Timeline callbacks.
   const commitTokens = useCallback(
     (edits: TokenTimeEdit[]) => {
@@ -1311,6 +1323,7 @@ export function Workspace(props: {
               selection={state.selection}
               frameRate={session.frameRate}
               onSelect={handleTimelineSelect}
+              validateTimeDrag={validateTimeDrag}
               onCommitTokens={commitTokens}
               onCommitLine={commitLine}
               {...(supportsShiftLine ? { onShiftLine: shiftLine, onShiftBranchLine: shiftBranchLine } : {})}

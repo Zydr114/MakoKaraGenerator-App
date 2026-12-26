@@ -1,4 +1,4 @@
-# SDK 2.8 author surface
+# SDK 2.9 author surface
 type struct MakoKaraGenerator.Scripting.Affine2 : System.IEquatable<MakoKaraGenerator.Scripting.Affine2>
   ctor (System.Double a, System.Double b, System.Double c, System.Double d, System.Double tx, System.Double ty)
   method MakoKaraGenerator.Scripting.Affine2 Compose(MakoKaraGenerator.Scripting.Affine2 child)
@@ -2416,6 +2416,7 @@ type static class MakoKaraGenerator.Scripting.V2.CapabilityNames
   field const System.String VisualsMesh2D = visuals.mesh2d
   field const System.String VisualsPaths = visuals.paths
   field const System.String VisualsPolyline = visuals.polyline
+  field const System.String VisualsReplacement = visuals.replacement
   field const System.String VisualsRibbon = visuals.ribbon
   field const System.String VisualsSegments = visuals.segments
   field const System.String VisualsSprites = visuals.sprites
@@ -2745,6 +2746,7 @@ type sealed class MakoKaraGenerator.Scripting.V2.MediaQueryProfile
   property System.Int64 WindowUs { get; }
 type static class MakoKaraGenerator.Scripting.V2.Mesh
   method static MakoKaraGenerator.Scripting.V2.Mesh2D Circle(MakoKaraGenerator.Scripting.Point2 center, System.Double radius, System.Int32 segments = 48, MakoKaraGenerator.Scripting.ColorRgba? color = null)
+  method static MakoKaraGenerator.Scripting.V2.Mesh2D Fragments(MakoKaraGenerator.Scripting.Rect2 bounds, System.Int32 columns, System.Int32 rows, System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.Affine2> transforms, System.Collections.Immutable.ImmutableArray<System.Double> opacities = null)
   method static MakoKaraGenerator.Scripting.V2.Mesh2D FromPath(MakoKaraGenerator.Scripting.V2.Path2 path, MakoKaraGenerator.Scripting.ColorRgba? color = null, MakoKaraGenerator.Scripting.V2.PathFillRule fillRule = 0)
   method static MakoKaraGenerator.Scripting.V2.Mesh2D Grid(MakoKaraGenerator.Scripting.Rect2 bounds, System.Int32 columns, System.Int32 rows, MakoKaraGenerator.Scripting.ColorRgba? color = null)
   method static MakoKaraGenerator.Scripting.V2.Mesh2D Ribbon(System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.Point2> points, System.Double width, MakoKaraGenerator.Scripting.ColorRgba? color = null)
@@ -3096,6 +3098,9 @@ type sealed class MakoKaraGenerator.Scripting.V2.RateTrack : System.IEquatable<M
   method virtual System.String ToString()
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.TimeRange> EnabledRanges { get; init; }
   property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.RateSegment> Segments { get; init; }
+type struct MakoKaraGenerator.Scripting.V2.Replacements
+  method System.Boolean IsGranted(MakoKaraGenerator.Scripting.V2.TextTarget target)
+  property System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.V2.TextTarget> GrantedTargets { get; }
 type sealed class MakoKaraGenerator.Scripting.V2.RhythmEmissionPlan : System.IEquatable<MakoKaraGenerator.Scripting.V2.RhythmEmissionPlan>
   ctor (MakoKaraGenerator.Scripting.EmitterId Id, MakoKaraGenerator.Scripting.V2.EmitterSource Source, MakoKaraGenerator.Scripting.V2.ParticleSpec Particle)
   method MakoKaraGenerator.Scripting.V2.RhythmEmissionPlan <Clone>$()
@@ -3366,6 +3371,7 @@ type sealed class MakoKaraGenerator.Scripting.V2.TextOutput
   method System.Void CrossFadeGlow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.GlowValue glow, System.Double weight)
   method System.Void Glow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.V2.GlowSlot slot, MakoKaraGenerator.Scripting.GlowValue value, System.Double weight = 1)
   method System.Void MultiplyOpacity(MakoKaraGenerator.Scripting.V2.TextTarget target, System.Double factor)
+  method System.Void RequestReplacement(MakoKaraGenerator.Scripting.V2.TextTarget target)
   method System.Void SetCamera(MakoKaraGenerator.Scripting.GroupTarget group, MakoKaraGenerator.Scripting.V2.Camera25D camera)
   method System.Void SetFill(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.MaterialValue material)
   method System.Void SetGlow(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.TextState state, MakoKaraGenerator.Scripting.GlowValue? value)
@@ -3642,6 +3648,17 @@ type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.Opacity : MakoKaraGen
   method virtual System.Int32 GetHashCode()
   method virtual System.String ToString()
   property System.Double Factor { get; }
+  property virtual System.Type EqualityContract { protected get; }
+type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.Replacement : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.Replacement>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite.Replacement? other)
+  method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite? other)
+  method protected virtual System.Boolean PrintMembers(System.Text.StringBuilder builder)
+  method static System.Boolean op_Equality(MakoKaraGenerator.Scripting.V2.TextWrite.Replacement? left, MakoKaraGenerator.Scripting.V2.TextWrite.Replacement? right)
+  method static System.Boolean op_Inequality(MakoKaraGenerator.Scripting.V2.TextWrite.Replacement? left, MakoKaraGenerator.Scripting.V2.TextWrite.Replacement? right)
+  method virtual MakoKaraGenerator.Scripting.V2.TextWrite.Replacement <Clone>$()
+  method virtual System.Boolean Equals(System.Object? obj)
+  method virtual System.Int32 GetHashCode()
+  method virtual System.String ToString()
   property virtual System.Type EqualityContract { protected get; }
 type sealed class MakoKaraGenerator.Scripting.V2.TextWrite.Shadow : MakoKaraGenerator.Scripting.V2.TextWrite, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite.Shadow>, System.IEquatable<MakoKaraGenerator.Scripting.V2.TextWrite>
   method System.Boolean Equals(MakoKaraGenerator.Scripting.V2.TextWrite.Shadow? other)
@@ -3948,6 +3965,7 @@ type struct MakoKaraGenerator.Scripting.V2.VisualFrame
   property MakoKaraGenerator.Scripting.V2.GeometryHistory Geometry { get; }
   property MakoKaraGenerator.Scripting.V2.MediaFeatures Media { get; }
   property MakoKaraGenerator.Scripting.V2.ParticleFrame Particles { get; }
+  property MakoKaraGenerator.Scripting.V2.Replacements Replacements { get; }
   property MakoKaraGenerator.Scripting.V2.SourceIndexes Indexes { get; }
   property MakoKaraGenerator.Scripting.V2.TextSurfaces TextSurfaces { get; }
   property MakoKaraGenerator.Scripting.V2.TimelineIndex Timeline { get; }
@@ -3980,6 +3998,7 @@ type sealed class MakoKaraGenerator.Scripting.V2.VisualOutput
   method System.Void DrawTextInstances(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.TextSurface surface, System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.Affine2> transforms)
   method System.Void DrawTextSurface(MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.TextSurface surface, MakoKaraGenerator.Scripting.Affine2 transform, System.Double opacity = 1)
   method System.Void DrawTrails(MakoKaraGenerator.Scripting.OutputId id, System.Collections.Immutable.ImmutableArray<MakoKaraGenerator.Scripting.Trail> items, MakoKaraGenerator.Scripting.OverlayLayer layer)
+  method System.Void ReplaceWithMesh(MakoKaraGenerator.Scripting.V2.TextTarget target, MakoKaraGenerator.Scripting.V2.Mesh2D mesh, MakoKaraGenerator.Scripting.V2.TextSurface surface)
 type sealed class MakoKaraGenerator.Scripting.V2.VisualOutputDeclaration : System.IEquatable<MakoKaraGenerator.Scripting.V2.VisualOutputDeclaration>
   ctor (MakoKaraGenerator.Scripting.OutputId Id, MakoKaraGenerator.Scripting.V2.VisualPrimitiveKind Primitive, MakoKaraGenerator.Scripting.OverlayLayer Layer, MakoKaraGenerator.Scripting.V2.VisualResourceKind Resource = 0)
   ctor (MakoKaraGenerator.Scripting.OutputId id, MakoKaraGenerator.Scripting.V2.VisualPrimitiveKind primitive, MakoKaraGenerator.Scripting.V2.VisualLayer layer, System.Int32 maxVertices, MakoKaraGenerator.Scripting.ImageHandle? texture = null)

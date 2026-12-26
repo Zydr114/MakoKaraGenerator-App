@@ -16,10 +16,23 @@
   --radius-tag: 6px;
   --radius-dialog: 28px;
 
+  /* 6 档语义字号阶梯（11 / 12 / 13 / 14 / 16 / 20） */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
   --fs: 13px;
-  --fs-sm: 12.5px;
   --fs-lg: 14px;
-  --fs-title: 18px;
+  --fs-title: 16px;
+  --fs-dialog: 20px;
+
+  /* 3 档标准字重 */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+
+  /* 配套行高 */
+  --lh-tight: 1.25;
+  --lh-normal: 1.45;
+  --lh-relaxed: 1.55;
   --font: 'Roboto Flex', 'Noto Sans SC Variable', 'Noto Sans JP Variable', 'Noto Sans CJK SC', 'Source Han Sans CN', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
   --font-ja: 'Roboto Flex', 'Noto Sans JP Variable', 'Noto Sans SC Variable', 'Noto Sans CJK JP', 'Source Han Sans JP', 'Hiragino Sans', 'Yu Gothic UI', sans-serif;
   --font-mono: 'Maple Mono', 'Noto Sans SC Variable', 'Noto Sans JP Variable', 'Noto Sans CJK SC', 'Cascadia Mono', 'JetBrains Mono', ui-monospace, monospace;

@@ -12,7 +12,8 @@
 .pane-head h3 {
   margin: 0;
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
 }
 .pane-head .faint {
   margin-left: 8px;
@@ -68,8 +69,8 @@
 }
 .sect > header h4 {
   margin: 0;
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 
@@ -88,7 +89,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--stage-ink3);
 }
 
@@ -98,7 +99,7 @@
 }
 .stage-canvas .preview-title {
   margin: 0 0 6px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--stage-ink2);
 }
 .stage-canvas .preview-title .pane-title-text {
@@ -114,7 +115,7 @@
 .stage-canvas .preview-panel > .hint,
 .stage-canvas .preview-error {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--stage-ink3);
 }
 .stage-canvas .preview-error {
@@ -139,7 +140,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--on-surface-variant);
 }
 .crumbs > span {
@@ -155,8 +156,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 18px;
-  font-weight: 600;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
 }
 .ihead-name {
   min-width: 0;
@@ -180,8 +182,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--primary);
 }
 .grp-title {
@@ -190,7 +192,7 @@
 }
 .grp-hint {
   margin-left: 8px;
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   color: var(--on-surface-variant);
 }
 .grp .read-error {
@@ -200,7 +202,7 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 .grp > h4 .btn.text {
   margin-right: -8px;
@@ -216,8 +218,8 @@
   align-items: center;
   justify-content: space-between;
   min-height: 28px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--on-surface-variant);
 }
 .sub .btn.text {
@@ -225,8 +227,8 @@
 }
 .note {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
   color: var(--on-surface-variant);
 }
 .note.err {
@@ -236,7 +238,7 @@ ul.note {
   padding-left: 18px;
 }
 .info-list {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .info-list dd {
   overflow-wrap: anywhere;

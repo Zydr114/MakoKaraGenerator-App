@@ -55,7 +55,7 @@ public sealed partial class SkiaRenderPipeline
         Affine2 Matrix, TextTarget? WarpTarget = null, TextGeometryMapping? Mapping = null,
         ImmutableArray<PreparedTransientGlow> TransientGlows = default,
         ImmutableArray<PreparedTransientShadow> TransientShadows = default,
-        bool OwnUnsungGlow = false, bool OwnSungGlow = false, double OpacityFactor = 1, float? OriginalOpacity = null);
+        bool OwnUnsungGlow = false, bool OwnSungGlow = false, double OpacityFactor = 1, float? OriginalOpacity = null, double Depth = 0);
 
     private static IEnumerable<TextRun> PlanTextRuns(PreparedRenderFrame? prepared, SceneLineSample scene, int index,
         RubyLayout? ruby, LyricStyle familyStyle, ImmutableArray<int> units, Affine2 family, TokenGeometrySample? warped, bool applyOpacity)
@@ -88,7 +88,8 @@ public sealed partial class SkiaRenderPipeline
                 double factor = opacities?.GetValueOrDefault(group[0].Target.UnitIndex, 1) ?? 1;
                 if (factor != 0)
                     yield return WithTransients(new(index, ruby, style, [.. group.Select(cluster => cluster.Target.UnitIndex)], Affine2.Identity,
-                        new TextTarget.Cluster(group[0].Target), WithoutWorld(group[0].Geometry.Mapping!), OpacityFactor: factor));
+                        new TextTarget.Cluster(group[0].Target), WithoutWorld(group[0].Geometry.Mapping!), OpacityFactor: factor,
+                        Depth: group[0].Geometry.Mapping!.Plane is null ? 0 : group.Average(c => c.Geometry.Depth)));
             }
             yield break;
         }

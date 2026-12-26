@@ -59,7 +59,7 @@ public sealed partial class SkiaRenderPipeline
             if (run.Mapping is not null) continue;
             var local = run.Matrix == Affine2.Identity ? TextGeometryMapping.Identity
                 : new([new TextGeometryMapping.Affine(run.Matrix)]);
-            runs[i] = run with { Mapping = new(local, plane), Matrix = Affine2.Identity, WarpTarget = new TextTarget.Line(line.Target) };
+            runs[i] = run with { Mapping = new(local, plane), Matrix = Affine2.Identity, WarpTarget = new TextTarget.Line(line.Target), Depth = line.BaseGeometry.Depth };
         }
     }
 }

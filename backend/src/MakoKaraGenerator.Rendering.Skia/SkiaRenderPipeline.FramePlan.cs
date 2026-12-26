@@ -22,7 +22,7 @@ public sealed partial class SkiaRenderPipeline
     {
         var prepared = request.PreparedFrame;
         var frame = prepared?.HierarchyScene ?? measuredScene ?? _geometry.GetSceneFrame(request.Project, request.TimeUs, request.LayoutLineId);
-        var scene = CaptureIndices.GetValue(frame, static value => new(value));
+        var scene = SceneIndex(frame, prepared);
         var graphs = prepared?.ImageEffects.ToArray() ?? [];
         var materials = prepared is null ? Array.Empty<ObjectMaterialBinding>()
             : PackageMaterials(prepared).ToArray();

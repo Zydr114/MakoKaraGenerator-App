@@ -275,8 +275,16 @@ public sealed partial class SkiaRenderPipeline
                 if (!hasTarget) { baseGlow.Add(id); rubyGlow.Add(id); }
             }
         }
-        AddParts(plan.Target, 0);
-        for (int i = 0; i < plan.TokenTargets.Length; i++) AddParts(plan.TokenTargets[i], i + 1);
+        if (prepared.Projections.IsEmpty || plan.TokenTargets.IsEmpty)
+        {
+            AddParts(plan.Target, 0);
+            for (int i = 0; i < plan.TokenTargets.Length; i++) AddParts(plan.TokenTargets[i], i + 1);
+        }
+        else
+        {
+            int index = 0;
+            foreach (var member in OrderProjectedMembers(prepared, plan)) AddParts(member, index++);
+        }
         return plan with { Parts = parts.ToImmutable() };
 
         void AddParts(ImageEffectTarget member, int memberOrder)

@@ -188,6 +188,7 @@ function AudioMatrixDialog({
   const plainOriginal = isPlainOriginal(draft.tracks);
   const activePreset = matchAudioPreset(draft.tracks);
   const modelsLoaded = state.audioModels !== undefined;
+  const checkingModels = !plainOriginal && activeStages.length > 0 && !modelsLoaded;
   const missingStages = !plainOriginal && modelsLoaded ? missingModelsForStages(state.audioModels, draft, effectivePlan) : [];
   const effectiveDefault = draft.defaultTrack ?? draft.tracks[0];
   const maxSelectedTone = Math.max(0, ...draft.tracks.map((track) => Math.abs(track.semitones)));
@@ -216,22 +217,20 @@ function AudioMatrixDialog({
     setRange((current) => Math.max(current, maxPresetTone));
   };
 
-  const footerNote = !draft.tracks.length
-    ? '请至少选择 1 条音轨。'
-    : plainOriginal
-      ? '仅原调原唱 · 将按普通单音轨视频导出'
-      : result?.error
-        ? result.error
-        : unavailablePitch
-          ? (state.capabilities?.audioMatrixMessage ?? '当前后端缺少变调能力。')
-          : missingStages.length > 0
-            ? '请先在右侧下载或导入所需分离模型。'
-            : plan
-              ? `分离 ${plan.separationStages.length} 阶段 · 变调 ${plan.stemShifts.length} 次 · 渲染 ${plan.videoRenderCount} 次 · ${plan.outputFileCount} 个视频`
-              : `分离 ${activeStages.length} 阶段 · 渲染 1 次 · ${effectivePlan.outputFileCount} 个视频`;
+  const footerNote = () => {
+    if (!draft.tracks.length) return '请至少选择 1 条音轨。';
+    if (plainOriginal) return '仅原调原唱 · 将按普通单音轨视频导出';
+    if (!single && !desktop) return '请改选“单文件多音轨”。多个视频到目录需要桌面应用。';
+    if (result?.error) return result.error;
+    if (unavailablePitch) return state.capabilities?.audioMatrixMessage ?? '当前后端缺少变调能力。';
+    if (checkingModels) return state.audioModelsError ? '未能读取分离模型，请重新检查。' : '正在检查所需的分离模型…';
+    if (missingStages.length > 0) return '请先在右侧下载或导入所需分离模型。';
+    if (!plan) return `正在检查配置…预计分离 ${activeStages.length} 阶段，生成 ${effectivePlan.outputFileCount} 个视频。`;
+    return `分离 ${plan.separationStages.length} 阶段 · 变调 ${plan.stemShifts.length} 次 · 渲染 ${plan.videoRenderCount} 次 · ${plan.outputFileCount} 个视频`;
+  };
 
   const canApply =
-    plainOriginal || (!!plan && !unavailablePitch && (single || desktop) && missingStages.length === 0);
+    plainOriginal || (!!plan && !unavailablePitch && (single || desktop) && !checkingModels && missingStages.length === 0);
 
   const handleApply = () => {
     if (plainOriginal) {
@@ -254,7 +253,7 @@ function AudioMatrixDialog({
       actions={
         <>
           <span className="dnote audio-plan" aria-live="polite">
-            {footerNote}
+            {footerNote()}
           </span>
           <Button variant="text" onPress={onClose}>
             取消
@@ -320,7 +319,7 @@ function AudioMatrixDialog({
           <div className="audio-grid-heading">
             <div>
               <h3>配方 × 调性</h3>
-              <p className="audio-matrix-sub">点击格子勾选；点击行首配方或列头半音可批量切换</p>
+              <p className="audio-matrix-sub">点击格子选择音轨，点击配方或半音可批量切换</p>
             </div>
             <Select
               label="调性范围"
@@ -401,10 +400,10 @@ function AudioMatrixDialog({
             {!rubberBand
               ? (state.capabilities?.audioMatrixMessage ?? '当前后端仅支持原调输出。')
               : range < extent
-                ? `已选音轨含 ±${extent} 半音，已保留对应列；取消勾选后收起。`
+                ? `已选音轨含 ±${extent} 半音，已保留对应列。取消勾选后收起。`
                 : !desktop
                   ? '「多个视频到目录」仅在桌面应用中可用。'
-                  : '边框高亮格为单文件默认播放轨；点击行首或列头可批量切换。'}
+                  : '边框高亮格为单文件默认播放轨。'}
           </Note>
         </div>
 
@@ -514,7 +513,7 @@ function AudioMatrixDialog({
               <Note>
                 {usesBacking
                   ? '推荐 70%–90%，可减轻残响与串音。'
-                  : '未选「留和声伴奏」或「弱导唱」，此项暂不生效。'}
+                  : '选用留和声伴奏或弱导唱后生效。'}
               </Note>
               <div className="audio-mix-sub" data-inactive={!usesGuide}>
                 <SliderField
@@ -529,8 +528,8 @@ function AudioMatrixDialog({
                 />
                 <Note>
                   {usesGuide
-                    ? '仅影响弱导唱；0% 时效果等同留和声伴奏。'
-                    : '仅「弱导唱」生效；0% 时为静音。'}
+                    ? '仅影响弱导唱。0% 时等同留和声伴奏。'
+                    : '选用弱导唱后生效。'}
                 </Note>
               </div>
             </div>
@@ -566,8 +565,10 @@ function AudioMatrixDialog({
                     {!needed ? (
                       <span className="audio-model-idle">本次无需</span>
                     ) : !modelsLoaded ? (
-                      <span className="audio-model-idle">检查中…</span>
-                    ) : model?.available ? (
+                      <span className="audio-model-idle">{state.audioModelsError ? '检查失败' : '检查中…'}</span>
+                    ) : !model ? (
+                      <Button size="sm" variant="text" onPress={() => setModelsOpen(true)}>未找到，切换模型</Button>
+                    ) : model.available ? (
                       <span className="audio-model-ready">已就绪</span>
                     ) : (
                       <div className="audio-model-actions">
@@ -603,6 +604,7 @@ function AudioMatrixDialog({
             {state.audioModelsError && (
               <div role="alert">
                 <Note error>{state.audioModelsError}</Note>
+                <Button size="sm" variant="text" isDisabled={!!state.audioModelBusy} onPress={() => void store.loadAudioModels()}>重新检查模型</Button>
               </div>
             )}
             <input

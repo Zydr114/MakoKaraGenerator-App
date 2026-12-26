@@ -8,7 +8,7 @@ import { defaultAudioMatrix } from '../../src/editor/export/audio-matrix-model';
 import { ExportPage } from '../../src/editor/export/ExportPage';
 import { ExportStore, type ExportState, type JobTrack } from '../../src/editor/export/export-store';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
-import { micros, revision, type IsoDateTime } from '../../src/protocol';
+import { micros, revision, type AudioExportPlan, type AudioMatrixTrack, type IsoDateTime } from '../../src/protocol';
 
 function track(sourceRevision: string, running = false): JobTrack {
   const result: JobTrack = {
@@ -69,7 +69,7 @@ async function mount({ untimed = false, audio = true, lyrics = true, matrixAvail
     supports: (feature: string) => lyrics && feature === 'project-sessions.lyrics-export-plans',
   } as unknown as EditorSession;
   const client = {
-    exportCapabilities: async () => ({ enabled: true, formats: ['opaqueMp4', 'transparentProRes4444'], audioMatrixAvailable: matrixAvailable }),
+    exportCapabilities: async () => ({ enabled: true, formats: ['opaqueMp4', 'transparentProRes4444'], audioMatrixAvailable: matrixAvailable, rubberBandAvailable: true }),
     validationCapabilities: async () => ({ enabled: true, maxFramesPerOutput: 300 }),
   } as unknown as MakoClient;
   const store = new ExportStore(client, session);
@@ -239,5 +239,33 @@ describe('导出页', () => {
     expect(container.querySelector('.export-kpis')?.textContent).toContain('预热后峰值 / 最低 FPS80.0 / 22.6');
     await act(async () => { button('性能明细表')!.click(); });
     expect(container.querySelector('.export-data-table')?.textContent).toContain('预热后峰值 / 最低 FPS80.0 / 22.6');
+  });
+
+  it.each([
+    [{ recipe: 'instrumental', semitones: 0 }, ['stage1'], true],
+    [{ recipe: 'original', semitones: 3 }, [], false],
+  ] as [AudioMatrixTrack, string[], boolean][])('模型尚未返回时，仅确需分离的配方等待核对 %j', async (selected, separationStages, mustWait) => {
+    const audioMatrix = { ...defaultAudioMatrix(), tracks: [selected] };
+    const audioPlan: AudioExportPlan = {
+      tracks: [selected], separationStages, stemShifts: [], audioEncodeCount: 1, videoRenderCount: 1, outputFileCount: 1,
+    };
+    const { store, button, start } = await mount({ state: { audioMatrix, audioPlan } });
+    vi.spyOn(store, 'loadAudioModels').mockResolvedValue(undefined);
+    vi.spyOn(store, 'planAudioMatrix').mockResolvedValue(audioPlan);
+    await act(async () => { button(mustWait ? '调整音轨' : '配置多音轨与调性')!.click(); });
+    const dialogButton = (name: string) => [...document.querySelectorAll('.audio-matrix-dialog button')].find((el) => el.textContent === name) as HTMLButtonElement | undefined;
+    expect(dialogButton('应用配置')?.disabled).toBe(mustWait);
+    if (mustWait) {
+      expect(document.querySelector('.audio-plan')?.textContent).toContain('正在检查');
+      await act(async () => { store.state$.update((s) => ({ ...s, audioModelsError: '读取模型失败' })); });
+      expect(dialogButton('重新检查模型')).toBeTruthy();
+      expect(dialogButton('应用配置')?.disabled).toBe(true);
+    }
+    expect(dialogButton('恢复仅原唱')?.disabled).toBe(false);
+    await act(async () => { dialogButton('恢复仅原唱')!.click(); });
+    expect(dialogButton('应用配置')?.disabled).toBe(false);
+    await act(async () => { dialogButton('取消')!.click(); });
+    expect(store.state.audioMatrix).toEqual(audioMatrix);
+    expect(start).not.toHaveBeenCalled();
   });
 });

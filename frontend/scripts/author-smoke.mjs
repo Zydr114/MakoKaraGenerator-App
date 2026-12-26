@@ -124,6 +124,7 @@ async function source(text) {
   for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'a', code: 'KeyA', modifiers: 2, windowsVirtualKeyCode: 65 });
   await page.send('Input.insertText', { text });
   await ui.wait(page, 'button', '保存修订', { scope: '.srcbar' });
+  await visible('.srcbar .source-shown', 1, '编辑修订和未保存状态');
   await ui.click(page, 'button', '保存并编译', { scope: '.srcbar' });
 }
 
@@ -168,8 +169,9 @@ try {
   await ui.fill(page, '名称', name, { scope: '.draft-config', enter: true });
   await ui.fill(page, null, '3', { scope: '.draft-config [data-param=peakScale]', enter: true });
   await ui.fill(page, '随机种子', MAX_SEED, { scope: '.draft-config', enter: true });
-  await ui.click(page, 'select', '类型', { scope: '.draft-config [data-param=shape]' });
-  await clickAt('[role=option][data-key="cubicBezier"]');
+  await page.waitFor(`document.querySelector('.draft-detail .template-name')?.textContent === ${JSON.stringify(name)}
+    && !document.querySelector('.draft-config[data-pending]')`, '草稿名称、倍率和种子提交');
+  await ui.choose(page, '类型', '贝塞尔', { scope: '.draft-config [data-param=shape]' });
   await page.waitFor(`document.querySelector('.draft-config [data-param=shape] .curve-field')?.dataset.curveKind === 'cubicBezier' && !document.querySelector('.draft-config[data-pending]')`, '曲线和配置提交');
   const before = await page.eval(inUse);
   await sampleFrame('原修订', before);
@@ -189,6 +191,9 @@ try {
   await page.waitFor(`document.activeElement?.classList.contains('cm-content')
     && document.getSelection()?.focusNode?.parentElement?.closest('.cm-line')?.textContent.includes('sourc.Parameters.GetNumber')
     && !!document.querySelector('.cm-lintRange-error')`, '光标跳到诊断行并显示错误标记');
+  await visible('.source-revision.shown .source-revision-name b', 1, '正在查看的修订号');
+  await visible('.source-revision.shown .source-revision-actions button', 3, '修订操作');
+  await visible('.compile-row .compile-location', 1, '诊断位置');
   await shot('diagnostic');
   await source(`${original}\n// ${name}\n`);
   await page.waitFor(`document.querySelector('.source-compile')?.dataset.outcome === 'passed' && !document.querySelector('.source-compile[data-stale]')`, '修正后编译', 120_000);

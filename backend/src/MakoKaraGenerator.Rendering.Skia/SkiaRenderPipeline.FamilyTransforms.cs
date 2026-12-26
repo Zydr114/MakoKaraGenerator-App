@@ -221,6 +221,7 @@ public sealed partial class SkiaRenderPipeline
             AddRuns(entry.TokenIndex, entry, default);
         }
 
+        if (prepared is { Projections.IsEmpty: false }) ApplyLineProjection(prepared, scene, runs);
         // 每个绘制单元只乘一次行和字簇因子。零因子单元在建批时已移除，不参与邻字辉光内扣。
         for (int i = 0; i < runs.Count; i++)
         {

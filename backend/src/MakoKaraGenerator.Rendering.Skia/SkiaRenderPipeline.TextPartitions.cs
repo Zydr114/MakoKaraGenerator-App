@@ -52,7 +52,7 @@ public sealed partial class SkiaRenderPipeline
     // A run is a contiguous slice of the original shaped line or annotation. Its mapping
     // and unit membership are frozen once and reused by every part and mask pass.
     private sealed record TextRun(int? Token, RubyLayout? Ruby, LyricStyle Style, ImmutableArray<int> Units,
-        Affine2 Matrix, TextClusterTarget? WarpTarget = null, TextGeometryMapping? Mapping = null,
+        Affine2 Matrix, TextTarget? WarpTarget = null, TextGeometryMapping? Mapping = null,
         ImmutableArray<PreparedTransientGlow> TransientGlows = default,
         ImmutableArray<PreparedTransientShadow> TransientShadows = default,
         bool OwnUnsungGlow = false, bool OwnSungGlow = false, double OpacityFactor = 1, float? OriginalOpacity = null);
@@ -88,7 +88,7 @@ public sealed partial class SkiaRenderPipeline
                 double factor = opacities?.GetValueOrDefault(group[0].Target.UnitIndex, 1) ?? 1;
                 if (factor != 0)
                     yield return WithTransients(new(index, ruby, style, [.. group.Select(cluster => cluster.Target.UnitIndex)], Affine2.Identity,
-                        group[0].Target, WithoutWorld(group[0].Geometry.Mapping!), OpacityFactor: factor));
+                        new TextTarget.Cluster(group[0].Target), WithoutWorld(group[0].Geometry.Mapping!), OpacityFactor: factor));
             }
             yield break;
         }
@@ -125,7 +125,7 @@ public sealed partial class SkiaRenderPipeline
         if (run.Mapping is not null)
         {
             var frame = request.PreparedFrame!;
-            var target = new TextTarget.Cluster(run.WarpTarget!);
+            var target = run.WarpTarget!;
             var bounds = run.Ruby is { } entry
                 ? frame.WarpDecoratedBounds(TextSourceBounds(entry.Shaped, origin + entry.X,
                     baseline + entry.Baseline, run.Units), run.Style.ScaleDecorations(entry.Scale), target, entry.Scale)

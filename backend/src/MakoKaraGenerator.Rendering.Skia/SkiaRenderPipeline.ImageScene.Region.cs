@@ -93,7 +93,7 @@ public sealed partial class SkiaRenderPipeline
             TextTarget? target = null, double scale = 1d)
         {
             if (abandoned) return;
-            if (!projectWarp && geometry.Mapping is not null) { abandoned = true; return; }
+            if (!projectWarp && geometry.Mapping is not null and not { Plane: not null, Planar.HasWarp: false }) { abandoned = true; return; }
             var source = geometry.InkBounds is { } ink ? UnionRect(ink, geometry.AdvanceBounds) : geometry.AdvanceBounds;
             if (unit is not null)
                 source = UnionRect(source, new(source.Left + unit.OffsetXPx, source.Top + unit.OffsetYPx,
@@ -111,7 +111,7 @@ public sealed partial class SkiaRenderPipeline
         if (geometry.Mapping is { } mapping)
         {
             var points = mapping.MapRectangle(rect, projection);
-            // Min/Max also reject an empty projection.
+            if (points.IsEmpty && mapping.Plane is not null) return default;
             return new(points.Min(p => p.X), points.Min(p => p.Y), points.Max(p => p.X), points.Max(p => p.Y));
         }
         var matrix = geometry.BaseWorldMatrix;

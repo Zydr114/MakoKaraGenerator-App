@@ -8,12 +8,12 @@ using SkiaSharp;
 
 namespace MakoKaraGenerator.Rendering.Skia;
 
-internal sealed class SkiaTextWarpRenderer
+internal sealed partial class SkiaTextWarpRenderer
 {
     private readonly ConditionalWeakTable<ImageSurfaceBudgetFrame, TextGeometryProjectionBudget> _warpProjectionBudgets = new();
 
     internal static bool HasEffectiveWarp(TextGeometryMapping? mapping)
-        => mapping?.Steps.Any(static step => step is TextGeometryMapping.Grid { Warp.IsIdentity: false }
+        => mapping?.Plane is not null || mapping?.Steps.Any(static step => step is TextGeometryMapping.Grid { Warp.IsIdentity: false }
             or TextGeometryMapping.Deformer { IsIdentity: false }) == true;
 
     /// <summary>
@@ -36,17 +36,25 @@ internal sealed class SkiaTextWarpRenderer
                 PreparedFrameException frame => frame.Code, EffectOutputException output => output.Code,
                 ImageSurfaceBudgetException budget => budget.Code, _ => "WarpRenderingFailed",
             };
+            if (mapping.Plane is not null)
+            {
+                var projection = FindProjectionOwner(request.PreparedFrame!, textTarget);
+                throw new EffectFailureException(projection.InstanceId, projection.ArtifactHash, "RenderProjection", request.TimeUs,
+                    code, error, projection.PackageIdentity);
+            }
             var owner = FindWarpOwner(request.PreparedFrame!, textTarget);
             throw new EffectFailureException(owner.InstanceId, owner.ArtifactHash, "RenderTextWarp", request.TimeUs,
                 code, error, owner.PackageIdentity);
         }
         void Draw()
         {
-            if (!HasEffectiveWarp(mapping))
+            if (mapping.Plane?.SideOn == true) return;
+            if (!HasEffectiveWarp(mapping.Planar ?? mapping))
             {
                 target.Save();
                 try
                 {
+                    if (mapping.Plane is not null && !InstallProjection(target, mapping, sourceBounds)) return;
                     // Canvas concatenation is parent-first; mapping steps are leaf-first.
                     foreach (var step in mapping.Steps.Reverse())
                         if (step is TextGeometryMapping.Affine affine)
@@ -176,9 +184,9 @@ internal sealed class SkiaTextWarpRenderer
     {
         if (mapping.Steps.IsEmpty) return mapping;
         var last = mapping.Steps[^1];
-        return last is TextGeometryMapping.Affine
-            ? new TextGeometryMapping(mapping.Steps.RemoveAt(mapping.Steps.Length - 1))
-            : mapping;
+        if (last is not TextGeometryMapping.Affine world) return mapping;
+        var local = new TextGeometryMapping(mapping.Steps.RemoveAt(mapping.Steps.Length - 1));
+        return mapping.Plane is { } plane ? new(local, plane.InBasis(world.Matrix)) : local;
     }
 
     internal static Rect2 TextSourceBounds(ShapedLine shaped, float origin, float baseline,

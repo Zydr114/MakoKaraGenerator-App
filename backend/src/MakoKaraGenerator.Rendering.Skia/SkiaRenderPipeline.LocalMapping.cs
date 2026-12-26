@@ -130,6 +130,7 @@ public sealed partial class SkiaRenderPipeline
                 if (unit.InkBounds is not { Width: > 0, Height: > 0 } ink) continue;
                 var mapping = unit.Mapping ?? new TextGeometryMapping([new TextGeometryMapping.Affine(unit.BaseWorldMatrix)]);
                 var mesh = mapping.ProjectForDrawing(ink, budget, new(dx, 0, 0, dy, 0, 0), cancellation);
+                if (mesh.TriangleCount == 0 || mapping.Plane?.SideOn == true) continue;
                 using var vertices = SKVertices.CreateCopy(SKVertexMode.Triangles,
                     mesh.DestinationVertices.Select(Point).ToArray(), mesh.SourceVertices.Select(Point).ToArray(), null, mesh.TriangleIndices.ToArray());
                 using var uniforms = new SKRuntimeEffectUniforms(LocalCoordinateProgram.Value);

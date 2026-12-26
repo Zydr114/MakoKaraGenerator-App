@@ -806,9 +806,16 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         foreach (var style in prepared.TokenStyles)
             if (style.Target.BindingId.Value == binding)
                 (familyStyles ??= new(StringComparer.Ordinal)).Add(style.Target.TokenId.Value, style);
+        var linePlane = prepared.Projections.IsEmpty ? null : prepared.FinalLineGeometry
+            .FirstOrDefault(line => line.Target.BindingId.Value == binding)?.BaseGeometry.Mapping?.Plane;
         foreach (var token in prepared.FinalGeometry)
         {
             if (token.WithRuby.BindingId.Value != binding) continue;
+            // 整行平面保留整形单元与原有批次，尤其不能切开跨 token 连字。
+            if (linePlane is not null && token.Clusters.All(c => c.Geometry.Mapping is { Planar.HasWarp: false } m
+                && m.Plane == linePlane) && token.WithRuby.TokenId.Value is { } id
+                && !prepared.HierarchyScene.Lines.Any(line => line.BindingId == binding
+                    && line.LeadIn?.Units.Any(unit => unit.SyntheticTokenId == id) == true)) continue;
             foreach (var cluster in token.Clusters)
             {
                 if (!HasEffectiveWarp(cluster.Geometry.Mapping)) continue;

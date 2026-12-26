@@ -5,7 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TapFeedback } from '../../src/editor/audio/tap-feedback';
 import { LyricsToolbar } from '../../src/editor/lyrics/LyricsToolbar';
 import { TimingCalibration } from '../../src/editor/lyrics/TimingCalibration';
-import { DEFAULT_TIMING_PREFERENCES } from '../../src/editor/phonetics/timing-preferences';
+import { TimingKeySettings } from '../../src/editor/lyrics/TimingKeySettings';
+import { resolveTimingKeyAction, timingKeyLabels } from '../../src/editor/lyrics/timing-keymap';
+import { DEFAULT_TIMING_PREFERENCES, loadTimingPreferences, updateTimingPreferences } from '../../src/editor/phonetics/timing-preferences';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
 import { AppSettings } from '../../src/editor/shell/AppSettings';
 
@@ -112,4 +114,93 @@ it('校准界面仅接收当前两个打拍键，忽略长按重复与输入法�
   expect(document.querySelector('.tc-kbd.is-hit')?.textContent).toBe('F');
   await click('取消校准');
   expect(press('f')).toBe(false);
+});
+
+async function openKeys(name: string) {
+  const label = [...document.querySelectorAll('.timing-key-fields .lbl')].find(item => item.textContent === name);
+  expect(label, name).toBeDefined();
+  const trigger = label!.closest('.tf')!.querySelector('button')!;
+  await act(async () => { trigger.click(); });
+}
+
+function keyOption(name: string) {
+  const item = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(option =>
+    option.textContent === name || option.textContent?.startsWith(name + '已用于'));
+  expect(item, name).toBeDefined();
+  return item!;
+}
+
+async function chooseKey(name: string, key: string) {
+  await openKeys(name);
+  await act(async () => { keyOption(key).click(); });
+}
+
+it('可在打轴设置交换两个打拍键，冲突时阻止应用，确认时保留其他自定义按键', async () => {
+  const save = vi.fn();
+  await toolbar('timing', save);
+  await click('打轴设置');
+  await click('自定义打轴快捷键…');
+  await chooseKey('打拍键 1', 'F');
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain('F 已用于');
+  await click('应用');
+  expect(save).not.toHaveBeenCalled();
+  await chooseKey('打拍键 2', 'D');
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+  await chooseKey('播放／暂停', '空格');
+  await chooseKey('备用撤回键', 'Backspace');
+  await click('应用');
+  expect(save).toHaveBeenCalledExactlyOnceWith({ keymapOverrides: {
+    strikeBeat: ['f', 'd'], closeBeat: ['s'], openRubyPopover: ['F4'], clearLineTiming: ['shift+KeyA'],
+    undoBeat: ['v', 'backspace'],
+  } });
+});
+
+it('保留键不能占用，关闭不写设置，恢复默认只重置面板内动作', async () => {
+  const save = vi.fn();
+  await toolbar('timing', save);
+  await click('打轴设置');
+  await click('自定义打轴快捷键…');
+  await openKeys('播放／暂停');
+  expect(keyOption('Q').getAttribute('aria-disabled')).toBe('true');
+  expect(keyOption('Q').textContent).toContain('已用于减速');
+  expect(keyOption('J').getAttribute('aria-disabled')).toBe('true');
+  expect(keyOption('X').getAttribute('aria-disabled')).toBe('true');
+  expect(document.querySelector('[role=listbox]')?.textContent).not.toContain('Backspace');
+  await act(async () => { keyOption('H').click(); });
+  await click('取消');
+  expect(save).not.toHaveBeenCalled();
+  await click('打轴设置');
+  await click('自定义打轴快捷键…');
+  await click('恢复默认');
+  expect(save).not.toHaveBeenCalled();
+  await click('应用');
+  expect(save).toHaveBeenCalledExactlyOnceWith({ keymapOverrides: { openRubyPopover: ['F4'], clearLineTiming: ['shift+KeyA'] } });
+});
+
+it('按实际调速键保留占用，保存后沿用现有本机偏好和额外绑定，默认备用撤回键仍可用', async () => {
+  const overrides = { speedDown: ['KeyA'], strikeBeat: ['KeyD', 'f', 'h'] };
+  let stored = JSON.stringify({ keymapOverrides: overrides, tagOffsetMs: 70 });
+  const setItem = vi.fn((_key: string, value: string) => { stored = value; });
+  vi.stubGlobal('localStorage', { getItem: () => stored, setItem });
+  await act(async () => {
+    root.render(<TimingKeySettings overrides={overrides} onClose={vi.fn()}
+      onApply={keymapOverrides => { updateTimingPreferences({ keymapOverrides }); }} />);
+  });
+  await openKeys('收尾／编辑停顿');
+  expect(keyOption('A').getAttribute('aria-disabled')).toBe('true');
+  expect(keyOption('H').getAttribute('aria-disabled')).toBe('true');
+  await act(async () => { keyOption('Q').click(); });
+  await chooseKey('撤回一拍', 'V');
+  await chooseKey('打拍键 2', 'B');
+  expect(setItem).not.toHaveBeenCalled();
+  await click('应用');
+  expect(setItem).toHaveBeenCalledOnce();
+  const loaded = loadTimingPreferences();
+  expect(loaded.tagOffsetMs).toBe(70);
+  expect(loaded.keymapOverrides).toEqual({
+    speedDown: ['KeyA'], strikeBeat: ['KeyD', 'b', 'h'], closeBeat: ['q'], undoBeat: ['v', 'g'],
+  });
+  expect(timingKeyLabels('undoBeat', loaded.keymapOverrides)).toEqual(['V', 'G']);
+  expect(resolveTimingKeyAction(new KeyboardEvent('keydown', { key: 'q' }), 'timing', loaded.keymapOverrides)?.kind)
+    .toBe('closeBeat');
 });

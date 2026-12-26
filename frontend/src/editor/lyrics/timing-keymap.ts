@@ -487,6 +487,9 @@ function keyLabel(binding: string): string {
   return KEY_LABELS[normalized] ?? binding.replace(/^(?:key(?=[a-z]$)|digit(?=\d$))/i, '').toUpperCase();
 }
 
+/** 改键草稿需分别保留原始编码与显示名，重复键也要能定位到具体输入格。 */
+export { bindingsFor as timingBindings, keyLabel as timingKeyLabel };
+
 /** 提示和按键解析使用同一份生效绑定。兼容 KeyboardEvent.code 与按键名两种偏好。 */
 export function timingKeyLabels(action: TimingActionId, overrides?: TimingPreferences['keymapOverrides']): string[] {
   return [...new Set(bindingsFor(action, overrides).map(keyLabel))];

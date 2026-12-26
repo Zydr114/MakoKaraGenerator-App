@@ -7,7 +7,7 @@ import { Dialog } from '../ui/Dialog';
 import { NumberField, TextField } from '../ui/fields';
 import { Icon } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
-import { resolveTimingKeyAction, timingKeyLabels } from './timing-keymap';
+import { resolveTimingKeyAction, timingKeyLabel, timingKeyLabels } from './timing-keymap';
 import './timing-calibration.css';
 
 function click(ctx: AudioContext, time: number, hz: number) {
@@ -87,7 +87,7 @@ export function TimingCalibration({ prefs, close, save }: {
         if (resolveTimingKeyAction(e, 'timing', prefs.keymapOverrides)?.kind !== 'strikeBeat') return;
         e.preventDefault();
         e.stopImmediatePropagation();
-        const pressed = timingKeyLabels('strikeBeat', { strikeBeat: [e.key, e.code || e.key] });
+        const pressed = [timingKeyLabel(e.key), timingKeyLabel(e.code || e.key)];
         setLastKey(strikeKeys.find(key => pressed.includes(key)));
         if (keyTimer.current !== undefined) window.clearTimeout(keyTimer.current);
         keyTimer.current = window.setTimeout(() => {

@@ -25,6 +25,7 @@ import type { PerformerScope } from '../model/performers';
 import { PerformersPopover, type PerformerEntry } from './PerformersPopover';
 import { PhoneticsPopover } from './PhoneticsPopover';
 import { TimingCalibration } from './TimingCalibration';
+import { TimingKeySettings } from './TimingKeySettings';
 import { toMicros } from '../model/time';
 import { lineHasAnyTiming, lineHasChildTiming, timingKeyLabels, type LyricsWorkMode } from './timing-keymap';
 
@@ -107,6 +108,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
   const [shiftText, setShiftText] = useState('');
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [calibrating, setCalibrating] = useState(false);
+  const [editingKeys, setEditingKeys] = useState(false);
 
   const model = useObservableSelector<OrchestrationState | undefined, OrchestrationModel | undefined>(orchestration?.state$ ?? NONE, (s) => s?.model);
   const index = useObservableSelector<AppearanceState | undefined, ApplicationIndex | undefined>(appearance?.state$ ?? NONE, (s) => s?.applications?.index);
@@ -300,6 +302,9 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
             <Heading slot="title" className="shift-title">
               打轴与画布偏好
             </Heading>
+            <Button icon="keyboard" onPress={() => { setPrefsOpen(false); setEditingKeys(true); }}>
+              自定义打轴快捷键…
+            </Button>
             <Select<ScrollMode>
               label="画布滚动模式"
               size="sm"
@@ -382,6 +387,13 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
         </Popover>
       </DialogTrigger>
 
+      {editingKeys && (
+        <TimingKeySettings overrides={prefs.keymapOverrides} onClose={() => setEditingKeys(false)}
+          onApply={keymapOverrides => {
+            onUpdatePrefs({ keymapOverrides });
+            setEditingKeys(false);
+          }} />
+      )}
       {calibrating && <TimingCalibration prefs={prefs} save={onUpdatePrefs} close={() => setCalibrating(false)} />}
       <PerformersPopover hideTrigger={mode === 'edit'} session={session} state={state} scopes={props.performerScopes}
         entry={props.performerEntry} closeEntry={props.closePerformerEntry} />

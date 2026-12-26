@@ -304,7 +304,7 @@ function Shortcuts() {
   const shortcuts = currentShortcuts();
   return (
     <section className="sset">
-      <p>焦点在文字输入框里时，快捷键都让给输入框。</p>
+      <p>在歌词页的“打轴设置”中可自定义打拍、收尾、撤回和播放键。输入文字时，按键用于输入。</p>
       <table className="shortcuts">
         <tbody>
           {shortcuts.map((s) => (

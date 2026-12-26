@@ -41,12 +41,12 @@ export function QuickLayoutDialog(props: {
   const { branchName, lineCount, selectedIds, range } = target;
   const needsExtension = !!range && range.count > selectedIds.length;
   const [chosen, setChosen] = useState<LayoutPresetInfo>();
-  const [scope, setScope] = useState<LayoutScope | ''>(!selectedIds.length ? 'source' : needsExtension || !range ? '' : 'range');
+  const [scope, setScope] = useState<LayoutScope | null>(!selectedIds.length ? 'source' : needsExtension || !range ? null : 'range');
   const selected = scope === 'range' ? range : undefined;
   const preview = props.preview?.target === target && props.preview.preset === chosen && props.preview.scope === scope ? props.preview : undefined;
   const already = preview?.status === 'ready' && !!props.program && layoutIsNoOp(props.program, preview.preset, selected?.lineIds, preview.result);
   const canApply = !busy && !stale && !already && preview?.status === 'ready';
-  const request = (preset: LayoutPresetInfo | undefined, next: LayoutScope | '') => {
+  const request = (preset: LayoutPresetInfo | undefined, next: LayoutScope | null) => {
     if (preset && next && !busy && !stale) props.onPreview(preset, next);
   };
   const sourceOption = { value: 'source' as const, label: `整个${branchName}（共 ${lineCount} 句）` };
@@ -105,7 +105,7 @@ export function QuickLayoutDialog(props: {
           <Button variant="text" size="sm" onPress={props.onReselect}>重新选择</Button>
         </div>
       )}
-      <RadioGroup<LayoutScope | ''>
+      <RadioGroup<LayoutScope>
         label="生效范围"
         orientation="horizontal"
         className="layout-scope"
@@ -117,12 +117,12 @@ export function QuickLayoutDialog(props: {
           request(chosen, next);
         }}
       />
-      <RadioGroup<LayoutPresetInfo['preset'] | ''>
+      <RadioGroup<LayoutPresetInfo['preset']>
         label="布局预设"
         variant="card"
         orientation="horizontal"
         className="layout-presets"
-        value={chosen?.preset ?? ''}
+        value={chosen?.preset ?? null}
         disabled={busy || stale}
         options={LAYOUT_PRESETS.map((preset) => ({
           value: preset.preset,

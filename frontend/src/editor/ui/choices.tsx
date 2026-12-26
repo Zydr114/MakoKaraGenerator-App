@@ -78,7 +78,8 @@ export interface ChoiceOption<T extends string> {
 /** 单选：list 是一列圆点，card 是带说明的卡片（例如导出格式）。 */
 export function RadioGroup<T extends string>(props: {
   label: string;
-  value: T;
+  /** 尚未选择时传 null。传不存在的选项值会让整组失去 Tab 入口。 */
+  value: T | null;
   options: readonly ChoiceOption<T>[];
   onChange: (value: T) => void;
   variant?: 'list' | 'card';

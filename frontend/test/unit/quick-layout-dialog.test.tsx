@@ -70,6 +70,19 @@ describe('快速布局范围保护', () => {
     expect(onApply).not.toHaveBeenCalled();
   });
 
+  it('未选范围或预设也能通过 Tab 进入两组，聚焦本身不扩大范围', async () => {
+    const { onPreview } = await mount(['l2', 'l5']);
+    for (const name of ['layout-scope', 'layout-presets']) {
+      const radios = [...dialog().querySelectorAll<HTMLInputElement>(`.${name} input[type=radio]`)];
+      const entry = radios.find((radio) => radio.tabIndex === 0);
+      expect(entry, name).toBeDefined();
+      await act(async () => entry!.focus());
+      expect(radios.every((radio) => !radio.checked)).toBe(true);
+    }
+    expect(onPreview).not.toHaveBeenCalled();
+    expect(submit().disabled).toBe(true);
+  });
+
   it('主动扩展后只预演这段，新的范围未返回时不允许套用上一次整轨结果', async () => {
     const { onPreview, onApply, render, receipt, double } = await mount(['l2', 'l5']);
     await choose('整个主歌词');

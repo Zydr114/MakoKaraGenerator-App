@@ -1,6 +1,6 @@
 # MKFX SDK v2 增强与优化计划
 
-**状态　P0 至 P2 已实现。P2 至 P5 分别对应 SDK 2.3.0、2.4.0、2.5.0、2.6.0。后续批次的版本待定。** 停止 SDK v3 整体换代，在现有 SDK v2 纯求值骨架上按次版本能力阶梯（`2.1`、`2.2`…）持续增强。保持 `packageVersion = 3` 与旧 `2.0.x` 包零改动兼容，优先解决多包冲突、绘制跳变与线性合成底座，再依次开放结构化索引、真实字形、Local UV、连续图/材质参数槽、解析可组合变形、浮点数据表面、全量音频轨、2.5D、表面复用、本体替换与快门运动模糊。
+**状态　P0 至 P3 已实现。P2 至 P5 分别对应 SDK 2.3.0、2.4.0、2.5.0、2.6.0。后续批次的版本待定。** 停止 SDK v3 整体换代，在现有 SDK v2 纯求值骨架上按次版本能力阶梯（`2.1`、`2.2`…）持续增强。保持 `packageVersion = 3` 与旧 `2.0.x` 包零改动兼容，优先解决多包冲突、绘制跳变与线性合成底座，再依次开放结构化索引、真实字形、Local UV、连续图/材质参数槽、解析可组合变形、浮点数据表面、全量音频轨、2.5D、表面复用、本体替换与快门运动模糊。
 
 **如何阅读**　本文分为三部分：先给出基于代码核查的**现状缺口与顶层决策**，再给出 **P0–P8 分批工程实施细则**（含代码落点、能力名、约束与退出条件），最后是各专题的接口与渲染设计草图。拟议类型名、签名和能力名均以落地时的公开接口快照为准；编写现有 `2.0.x` 包请查 [SDK v2 API 参考](../style-reference/script-sdk-v2.md)，定位现有实现请查 [v2 实现地图](../architecture/mkfx-sdk-v2.md) 与[公开接口快照](../../backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/sdk-v2-public-surface.txt)。
 
@@ -136,7 +136,8 @@ SDK v2 已经具备可靠的工程基础：`Declare → Evaluate → EvaluateVis
 #### P3：Local UV、统一连续图/材质参数槽与 SkSL 预处理器
 
 - **解决的缺陷**：彻底消除 `Canvas`-only 空间限制与 42 个包的 `fit` 恒等补丁；消灭 25,088 项查表式的 `GraphSteps`；统一 Graph 与 Material 的参数注入体验；提供 SkSL 标准库复用。
-- **拟议新增能力**：`material.localUV`、`graph.space.local`、`graph.params.dynamic`、`shader.stdlib.v1`。
+- [P3 API 与手测](../style-reference/sdk-v2-p3-manual.md)
+- **已实现能力**：`material.localUV`、`graph.space.local`、`graph.params.dynamic`、`shader.stdlib.v1`。
 - **核心代码落点**：
   - `MakoKaraGenerator.Core/Effects` & `Scripting.Compiler`：扩展 [ImageGraphDefinition.cs](../../backend/src/MakoKaraGenerator.Core/Effects/ImageGraphDefinition.cs) 与 Shader 定义；实现 SkSL 预处理器（按需展开 `#include <mako/*>`、自动注入声明用到的 `mako.*` uniform、限制路径/循环/展开规模、保留源文件行映射，将模块版本与展开字节纳入编译键）。
   - `MakoKaraGenerator.Scripting.Abstractions/V2`：为 `source.Resources.Graph(...)` 与 `Material(...)` 提供 `Declare` 期类型化参数槽（`Float/Float2/Float3/Float4/Color/Texture`）及 `Evaluate` 期绑定句柄（不可逃逸出单次求值），保留旧 `BindGraph` 与 `SetMaterialUniform` 兼容。

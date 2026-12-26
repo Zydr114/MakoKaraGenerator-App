@@ -27,6 +27,29 @@ public sealed class V2TextPartitionTests
     }
 
     [Fact]
+    public void 行和字簇按真实装载分别累乘且准备帧复制保留查询()
+    {
+        var snapshot = Source(); using SkiaRenderPipeline renderer = new();
+        var scene = renderer.GetSceneFrame(snapshot, 2_000_000);
+        var line = Assert.Single(scene.LineGeometries).Target;
+        var token = Assert.Single(scene.TokenGeometries);
+        var cluster = token.Clusters[0].Target;
+        var basis = Prepared(snapshot, scene);
+        Assert.Same(basis, basis.WithTextOpacities([(line, 1), (cluster, 1)]));
+        var prepared = basis.WithTextOpacities([(line, .5), (cluster, .6), (line, .5), (cluster, .5)])
+            .WithTextPartitions([], [], [new(cluster, Fx.Affine2.Translation(2, 1))]);
+        Assert.Equal(.25, prepared.GetLineOpacity(line));
+        Assert.Equal(.3, prepared.GetClusterOpacity(cluster));
+        Assert.Equal(1, prepared.GetClusterOpacity(token.Clusters[1].Target));
+        Assert.Equal(cluster, Assert.Single(prepared.GetOpacityPartitions(line.BindingId)![cluster.TokenId]));
+        var stale = line with { BindingId = new("stale") };
+        Assert.Equal(1, prepared.GetLineOpacity(stale));
+        Assert.Throws<PreparedFrameException>(() => basis.WithTextOpacities([(stale, 0)]));
+        Assert.Throws<PreparedFrameException>(() => basis.WithTextOpacities([(cluster, double.NaN)]));
+        Assert.Throws<PreparedFrameException>(() => basis.WithTextOpacities([(line, 1.1)]));
+    }
+
+    [Fact]
     public void 基础字仿射实际改变像素而Ruby几何和像素保持原父族基线()
     {
         var snapshot = Source(); using SkiaRenderPipeline renderer = new();
@@ -150,6 +173,8 @@ public sealed class V2TextPartitionTests
         var error = Assert.Throws<PreparedFrameException>(() => Prepared(snapshot, scene).WithTextPartitions([], [], [new(shared.Target, Fx.Affine2.Translation(1, 0))]));
         Assert.Equal("UnsupportedGlyphPartition", error.Code);
         Assert.Equal(new V2.TextTarget.Cluster(shared.Target), error.TextTarget);
+        Assert.Equal("UnsupportedGlyphPartition", Assert.Throws<PreparedFrameException>(() =>
+            Prepared(snapshot, scene).WithTextOpacities([(shared.Target, 0)])).Code);
         var owner = scene.TokenGeometries.First(token => !token.BaseGeometry.CanTransformIndependently);
         var baseError = Assert.Throws<PreparedFrameException>(() => Prepared(snapshot, scene).WithTextPartitions([], [new(owner.BaseOnly, new(opacityFactor: .5))], []));
         Assert.Equal("UnsupportedGlyphPartition", baseError.Code);

@@ -71,7 +71,7 @@ public sealed partial class EffectPackageDefinition
             }
             string graphPath = RequiredText(item, "graph", path);
             if (!graphs.TryGetValue(graphPath, out var graph)) throw Error("PackageExportGraphMissing", path + ".graph", "须引用同闭包 role:graph 文件。");
-            if (graph.Plan.NeedsLocalMapping)
+            if (graph.Plan.NeedsLocalMapping || graph.Plan.Definition.Space != GraphCoordinateSpace.Canvas)
             {
                 string local = kind == "material" ? "material.localUV" : "graph.space.local";
                 if (!contents.Requires.Contains(local, StringComparer.Ordinal))

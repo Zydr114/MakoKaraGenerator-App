@@ -308,7 +308,8 @@ public sealed partial class CompiledImageGraph : IDisposable
     }
     private void ValidateFrame(ImageGraphFrameContext frame)
     {
-        if (Plan.Definition.Space != GraphCoordinateSpace.Canvas) throw Error("UnsupportedGraphExecutionSpace", "space", "首个执行后端要求明确 Canvas 适配。");
+        if (Plan.Definition.Space != GraphCoordinateSpace.Canvas && frame.ShaderInputs is null)
+            throw Error("UnsupportedGraphExecutionSpace", "space", "局部图必须绑定真实目标几何。");
         if (frame.Parameters == null || frame.Uniforms is null || frame.Transforms is null || frame.TimeUs < 0 || !frame.TargetBounds.IsValid || !Positive(frame.CanvasWidth) || !Positive(frame.CanvasHeight)
             || !Positive(frame.DensityX) || !Positive(frame.DensityY)) throw Error("InvalidGraphFrame", "frame", "固定帧、逻辑尺寸或密度无效。");
     }

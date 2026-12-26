@@ -109,6 +109,7 @@ public sealed partial class SkiaRenderPipeline
                 var program = _imageEffects!.GetProgram(binding.Binding.Graph);
                 var context = CompositionContext(request, program.Bounds) with
                     { Parameters = binding.Binding.Parameters, Uniforms = binding.Binding.Uniforms, Transforms = binding.Binding.Transforms };
+                context = BindObjectCoordinates(request, context, program.Graph.Plan, CaptureTarget(binding.Binding.Target), binding.InstanceId);
                 program.Graph.ValidateFrameBindings(context, request.CancellationToken);
                 if (program.Graph.ActiveInputs(context).Any(value => SelectedInputSource(value, context.Parameters) == GraphInputSource.BackdropBelow)) return owner;
             }
@@ -124,6 +125,7 @@ public sealed partial class SkiaRenderPipeline
             {
                 var program = _imageEffects!.GetMaterial(binding.Material.Handle);
                 var context = CompositionContext(request, program.Bounds) with { Parameters = binding.Material.Parameters, Uniforms = binding.Material.Uniforms };
+                context = BindObjectCoordinates(request, context, program.Graph.Plan, binding.CaptureTarget, script.InstanceId);
                 program.Graph.ValidateFrameBindings(context, request.CancellationToken);
                 // Keep whole-material transparent fallback and its original producer.
                 if (context.Transparent && program.Graph.ActiveInputs(context with { Transparent = false })

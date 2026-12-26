@@ -59,7 +59,7 @@ internal sealed partial class SceneCompositionProgram
         foreach (var result in results)
         {
             ValidateFrame(result.Context);
-            if (result.Plan.Definition.Space != GraphCoordinateSpace.Canvas) throw Error("UnsupportedGraphExecutionSpace", "composite.chain", "闭合链必须位于 Canvas。");
+            if (result.Plan.Definition.Space != GraphCoordinateSpace.Canvas && result.Context.ShaderInputs is null) throw Error("UnsupportedGraphExecutionSpace", "composite.chain", "局部图合成必须保留目标映射。");
             ValidateCompositionContext(result.Context, last.Context);
             ValidateSurface(result.Output, ShaderSurfaceKind.Color, "composite.chain.output", cancellationToken);
         }

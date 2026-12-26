@@ -16,6 +16,8 @@ public sealed partial class SkiaRenderPipeline
             MaterialTargetBounds(state.TargetRegion, program),
             output.ScaleXOf(composition), output.ScaleYOf(composition), binding.Material.Parameters, request.TransparentBackground)
             { Uniforms = binding.Material.Uniforms };
+        context = BindObjectCoordinates(request, context, program.Graph.Plan, binding.CaptureTarget,
+            (binding.Owner as PreparedMaterialOwner.Script)?.InstanceId, CapturePaint.IsRuby(part));
         var definition = program.Package.GetMaterialDefinition(binding.Material.Handle);
         var target = binding.CaptureTarget switch
         {

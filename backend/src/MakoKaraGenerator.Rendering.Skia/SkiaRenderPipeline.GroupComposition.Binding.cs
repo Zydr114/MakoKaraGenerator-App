@@ -12,6 +12,7 @@ public sealed partial class SkiaRenderPipeline
     {
         var scope = (ImageEffectTarget.Group)binding.Binding.Target;
         var context = CompositionContext(request, program.Bounds) with { Parameters = binding.Binding.Parameters, Uniforms = binding.Binding.Uniforms, Transforms = binding.Binding.Transforms };
+        context = BindObjectCoordinates(request, context, program.Graph.Plan, new SceneCaptureTarget.Group(scope.Target), binding.InstanceId);
         Dictionary<string, SkiaGraphInput> inputs = new(StringComparer.Ordinal);
         Dictionary<(GraphInputSource, SceneCaptureRecipe), SkiaGraphSurface> captures = [];
         Dictionary<GraphInputSource, SkiaGraphSurface?> backgrounds = [];

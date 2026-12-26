@@ -59,6 +59,8 @@ internal sealed class SkiaImageEffectsFactory(ISceneImageCapture capture, Action
             var context = new ImageGraphFrameContext(request.TimeUs, composition.CanvasWidth, composition.CanvasHeight, program.Bounds,
                 dx, dy, binding.Binding.Parameters, request.TransparentBackground)
                 { Uniforms = binding.Binding.Uniforms, Transforms = binding.Binding.Transforms };
+            if (capture is SkiaRenderPipeline pipeline)
+                context = pipeline.BindObjectCoordinates(request, context, program.Graph.Plan, target, binding.InstanceId);
             program.Graph.ValidateFrameBindings(context, request.CancellationToken);
             var declarations = program.Graph.ActiveInputs(context, () => backgrounds.BackgroundMediaAvailable(request), externalInputs);
             if (previousTarget is not null && program.HasPerInputRecipes && declarations.Any(input =>

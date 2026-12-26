@@ -17,6 +17,7 @@ public sealed partial class SkiaRenderPipeline
         var context = new ImageGraphFrameContext(request.TimeUs, composition.CanvasWidth, composition.CanvasHeight, targetBounds,
             output.ScaleXOf(composition), output.ScaleYOf(composition), binding.Binding.Parameters, request.TransparentBackground)
                 { Uniforms = binding.Binding.Uniforms, Transforms = binding.Binding.Transforms };
+        context = BindObjectCoordinates(request, context, program.Graph.Plan, CaptureTarget(binding.Binding.Target), binding.InstanceId);
         program.Graph.ValidateFrameBindings(context, request.CancellationToken);
         var declarations = program.Graph.ActiveInputs(context, () => _backgroundFrames.BackgroundMediaAvailable(request));
         Dictionary<string, SkiaGraphInput> inputs = new(StringComparer.Ordinal);

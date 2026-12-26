@@ -2,7 +2,7 @@
 // 三页复用（歌词页、编排页、外观页），严格向后兼容既有 Props 契约与冒烟测试钩子。
 
 import type { PerformerMarkers } from '../model/performers';
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { LyricBeatTarget } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import type { BranchTrackModel } from '../model/branch-tracks';
@@ -56,8 +56,9 @@ export type TokenTimeEdit = StageTokenTimeEdit;
 export type RubyTimeEdit = StageRubyTimeEdit;
 
 const DEFAULT_SPAN_US = 12_000_000;
-// 歌词、编排和外观共用播放控制器。只在卸载时记下视野，换工程或换音频后自然失效。
-const lastView = new WeakMap<AudioController, { viewport: Viewport; follow: PlayheadFollowState }>();
+// 已加载的页面会在原页面卸载前就读取初值。直接共用上个时间轴的最新视野引用，
+// 无需逐帧写缓存，换工程或换音频后自然失效。
+const lastView = new WeakMap<AudioController, { viewport: RefObject<Viewport>; follow: RefObject<PlayheadFollowState> }>();
 
 function legacyLineTracksToBranchModels(tracks: readonly LineTrack[] | undefined): BranchTrackModel[] {
   if (!tracks || tracks.length === 0) return [];
@@ -133,10 +134,10 @@ export const Timeline = memo(function Timeline(props: {
 
   const [prefs, setPrefs] = useState<TimelinePreferences>(() => loadTimelinePreferences());
   const [playheadFollow, setPlayheadFollow] = useState<PlayheadFollowState>(() => {
-    const saved = lastView.get(props.audio)?.follow;
+    const saved = lastView.get(props.audio)?.follow.current;
     return saved?.enabled === prefs.fixedPlayhead ? saved : createPlayheadFollowState(prefs.fixedPlayhead);
   });
-  const [viewport, setViewport] = useState<Viewport>(() => lastView.get(props.audio)?.viewport ?? {
+  const [viewport, setViewport] = useState<Viewport>(() => lastView.get(props.audio)?.viewport.current ?? {
     startUs: 0,
     usPerPx: DEFAULT_SPAN_US / 1000,
     widthPx: 1000,
@@ -154,10 +155,7 @@ export const Timeline = memo(function Timeline(props: {
   const playheadFollowRef = useRef(playheadFollow);
   playheadFollowRef.current = playheadFollow;
   useLayoutEffect(() => {
-    const controller = props.audio;
-    return () => {
-      lastView.set(controller, { viewport: viewportRef.current, follow: playheadFollowRef.current });
-    };
+    lastView.set(props.audio, { viewport: viewportRef, follow: playheadFollowRef });
   }, [props.audio]);
   const durationRef = useRef(audioState.durationUs);
   durationRef.current = audioState.durationUs;

@@ -135,18 +135,21 @@ describe.skipIf(!samples)('完整模板（真实 Server）', () => {
     await expect(client.templates.command('personal', created.revision, { type: 'replace', templateId, definitionFormat: 'full', definition: outOfRange })).rejects.toMatchObject({ status: 422 });
   });
 
-  it('工坊试样：两个样本和能用的目标，三个材质部位；单帧回显样本、目标和材质焦点；改参数画面就变', async () => {
+  it('工坊试样：两个样本和能用的目标，两种填充与四层双态描边；单帧回显样本、目标和材质焦点；改参数画面就变', async () => {
     const { revision, templates } = await client.templates.listAll('personal');
     const summary = templates.find((t) => t.templateId === templateId)!;
     const saved: TemplatePreviewSource = { kind: 'savedTemplate', libraryId: 'personal', libraryRevision: revision, templateId, templateRevision: summary.templateRevision };
 
     const options = await client.templates.previewOptions(saved);
     expect(options.samples.map((s) => s.sampleId)).toEqual(['workshop-single-line-v1', 'workshop-multi-line-v1']);
-    const single = options.samples[0]!;
-    expect(single.durationUs).toBe('12000000');
-    expect(single.targets.map((t) => t.key)).toEqual(expect.arrayContaining(['line', 'project', 'branch', 'clip', 'group']));
-    expect(options.samples[1]!.targets.map((t) => t.key)).toContain('mark');
-    expect(options.materialSlots.map((s) => s.slot)).toEqual(['unsungFill', 'sungFill', 'stroke']);
+    expect(options.samples.map((s) => s.multiLine)).toEqual([false, true]);
+    for (const sample of options.samples) {
+      expect(sample.durationUs).toBe('5000000');
+      expect(sample.targets.map((t) => t.key)).toEqual(['line', 'project', 'branch', 'clip', 'group']);
+    }
+    expect(options.materialSlots.map((s) => s.slot)).toEqual([
+      'unsungFill', 'sungFill', 'stroke', 'sungStroke', 'stroke2', 'sungStroke2', 'stroke3', 'sungStroke3', 'stroke4', 'sungStroke4',
+    ]);
     expect(options.materialSlots[0]).toMatchObject({ present: true, material: { kind: 'package', packageId: 'makokara.v2.custom-ink' } });
 
     const runtime = await client.preview.runtimeInfo();
@@ -227,7 +230,7 @@ describe.skipIf(!samples)('完整模板（真实 Server）', () => {
     });
 
     it('默认容器（含里面的句子）和片段都能作为目标；外观来源按“节点→片段”叠加；文本单元目标被拒绝', async () => {
-      expect(await sourceOf(0, 'unsung.fill')).toBe('lyricStyle');
+      expect(await sourceOf(0, 'unsung.fill')).toBe('default');
 
       const nodeApp = await apply({ kind: 'node', nodeId: containerId, includeDescendants: true });
       expect(await sourceOf(0, 'unsung.fill')).toBe(appPath(nodeApp));
@@ -253,6 +256,8 @@ describe.skipIf(!samples)('完整模板（真实 Server）', () => {
       // 撤销片段上的分配，第二句回到节点分配。
       await client.projects.undo(id());
       expect(await sourceOf(1, 'unsung.fill')).toBe(appPath(nodeApp));
+      await client.projects.undo(id());
+      expect(await sourceOf(1, 'unsung.fill')).toBe('default');
     });
 
     it('应用后工程预览照常出帧，和应用前不同；撤销后与应用前相同', async (ctx) => {
@@ -266,10 +271,12 @@ describe.skipIf(!samples)('完整模板（真实 Server）', () => {
         expect(frame.verified).toBe(true);
         return frame.sha256;
       };
-      const applied = await still();
-      await client.projects.undo(id());
       const before = await still();
-      expect(before).not.toBe(applied);
+      await apply({ kind: 'node', nodeId: containerId, includeDescendants: true });
+      const applied = await still();
+      expect(applied).not.toBe(before);
+      await client.projects.undo(id());
+      expect(await still()).toBe(before);
       await client.projects.redo(id());
       expect(await still()).toBe(applied);
     });

@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BackendError, MakoClient, MemoryIdentityStore } from '../../src/client';
 import { buildOrchestration } from '../../src/editor/model/orchestration';
 import { LEAD_IN_STYLE_PRESETS } from '../../src/editor/model/orchestration-lead-ins';
-import { micros, type ProjectCommand, type ProjectSessionSummary } from '../../src/protocol';
+import { micros, type ProjectCommand, type ProjectSessionSummary, type SlotAnimation } from '../../src/protocol';
 import { ContractRecorder, startTestBackend, type TestBackend } from '../support/backend';
 import { makeWav } from '../support/fixtures';
 
@@ -100,7 +100,7 @@ describe('编排编辑（真实 Server）', () => {
     expect(model.byId.get(p.defaultContainerId)!.layout).toMatchObject({ kind: 'Auto', slotAnimation: null });
   });
 
-  it('G20-B 新建：组、自动布局容器、轮换容器（同一次带全部槽位与默认动画）；createdNodeIds 新根在前；撤销重做身份不变', async () => {
+  it('G20-B 新建：组、自动布局容器、轮换容器（同一次带全部槽位与默认调度）；createdNodeIds 新根在前；撤销重做身份不变', async () => {
     const p = await program();
     const g = await changes({ type: 'orchestration.createNode', kind: 'group', parentId: p.rootContainerId, name: '新组', slotCount: null });
     expect(g.structureResult).toMatchObject({ operation: 'createNode', parentId: p.rootContainerId, changed: true });
@@ -218,7 +218,7 @@ describe('编排编辑（真实 Server）', () => {
     expect((await read()).byId.get(rotation)!.layout!.slotIds).toEqual(slots);
   });
 
-  it('G21 属性：外层几何、布局设置、默认位置（null 清除）、槽位动画；同值 no-op；帧跟着变', async () => {
+  it('G21 属性：外层几何、布局设置、默认位置（null 清除）、槽位调度；同值 no-op；帧跟着变', async () => {
     const p = await program();
     const node = (await read()).byId.get(p.defaultContainerId)!;
     const frame = await still();
@@ -240,9 +240,13 @@ describe('编排编辑（真实 Server）', () => {
     await noop({ type: 'orchestration.setLayoutDefaultPlacement', containerId: node.id, placement: null });
     await noop({ type: 'orchestration.setSlotAnimation', containerId: node.id, slotAnimation: null });
     const animation = (await read()).byId.get(rotation)!.layout!.slotAnimation!;
-    const faster = { ...animation, enterDurationUs: '100000', conflictPolicy: 'ReplacePrevious' as const };
-    await changes({ type: 'orchestration.setSlotAnimation', containerId: rotation, slotAnimation: faster });
-    expect((await read()).byId.get(rotation)!.layout!.slotAnimation).toEqual(faster);
+    const legacy = { ...animation, enterDurationUs: '100000' };
+    expect(await rejected({ type: 'orchestration.setSlotAnimation', containerId: rotation, slotAnimation: legacy })).toMatchObject({ status: 400 });
+    const schedule: SlotAnimation = { ...animation, revealMode: 'TimeAfterPreviousStart', revealDelayUs: '100000', conflictPolicy: 'ReplacePrevious' };
+    const update: ProjectCommand = { type: 'orchestration.setSlotAnimation', containerId: rotation, slotAnimation: schedule };
+    await changes(update);
+    expect((await read()).byId.get(rotation)!.layout!.slotAnimation).toEqual(schedule);
+    await noop(update);
     expect(await rejected({ type: 'orchestration.setSlotAnimation', containerId: rotation, slotAnimation: null })).toMatchObject({ status: 422, failureCode: 'PresentationInvalid' });
   });
 

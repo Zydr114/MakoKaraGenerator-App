@@ -103,7 +103,13 @@ public sealed partial class SkiaRenderPipeline
         ObjectMaterialBinding[] materials, ImageObjectState? export, ObjectOwnerCell owner)
     {
         var plan = PlanObjectBase(run, item, bindings, materials, export, owner);
-        if (TightObjectRegions) plan = TightenObjectRegions(run, plan, export);
+        if (TightObjectRegions && (export is not null || bindings.Length > 0 || materials.Length > 0))
+            plan = TightenObjectRegions(run, plan, export);
+        if (run.Plan.Objects[item].Visuals?.Middle.Count > 0)
+        {
+            var composition = run.Request.Project.Composition;
+            plan = plan with { WorkBounds = export?.Bounds ?? Union(plan.WorkBounds, new(0, 0, composition.CanvasWidth, composition.CanvasHeight)) };
+        }
         plan = FinishObjectWorkBounds(run, plan, export);
         plan = PlanObjectParts(run.Request, plan, owner);
         owner.Value = plan.ExecutionOwner;
@@ -133,7 +139,10 @@ public sealed partial class SkiaRenderPipeline
             .ToImmutableArray();
         var materialSet = materials.Select((binding, index) => (binding, materialPrograms[index])).ToImmutableArray();
         return new(item, target, tokenTargets, excluded, [], sequence, materialSet, null,
-            sequence.ToDictionary(step => step.Binding, step => step.TargetBounds), ObjectWorkBounds(sequence, materialSet, null, export),
+            sequence.ToDictionary(step => step.Binding, step => step.TargetBounds),
+            sequence.IsEmpty && materialSet.IsEmpty && export is null
+                ? new(0, 0, run.Request.Project.Composition.CanvasWidth, run.Request.Project.Composition.CanvasHeight)
+                : ObjectWorkBounds(sequence, materialSet, null, export),
             false, run.Backdrop is null ? ObjectBelowSource.DestinationSnapshot : ObjectBelowSource.CompositionPrefix,
             export is not null, ObjectLayerAssembly.PerLayer, owner.Value);
 

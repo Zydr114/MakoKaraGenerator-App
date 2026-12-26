@@ -48,6 +48,13 @@ internal sealed partial class SkiaOverlayRenderer
                     request.CancellationToken.ThrowIfCancellationRequested();
                     leases.Add(OverlayOperation(frame, batch, "Sprite", () => resources.BorrowInputs(batch.Sprites.Select(SpriteImage))));
                 }
+            if (request.PreparedFrame is { } prepared)
+                foreach (var batch in prepared.OverlayBatches.OfType<Fx.V2.DynamicVisualBatch>())
+                {
+                    request.CancellationToken.ThrowIfCancellationRequested();
+                    if (batch.Texture is { } texture)
+                        leases.Add(OverlayOperation(prepared, batch, "MeshTexture", () => resources.BorrowInputs([MeshTexture(texture)])));
+                }
             return new OverlayImageLeases(leases);
         }
         catch { foreach (var lease in leases) lease.Dispose(); throw; }

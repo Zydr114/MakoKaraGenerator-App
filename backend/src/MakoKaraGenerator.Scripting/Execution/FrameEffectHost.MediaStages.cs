@@ -24,6 +24,7 @@ internal sealed partial class FrameEffectHost
                     pure.Prepared.VisualOutputs, active.Definition.Resources, budget, reserveBytes, token);
                 pure.Source.Indexes.SetQueryCancellation(token);
                 VisualFrame frame = new(pure.Source, timeUs, active.Definition.Binding, outputMode, finalGeometry(), particles, media);
+                output.Scope = frame.FinalGeometry;
                 using (MeasureAuthor(active, "EvaluateVisuals")) visual.EvaluateVisuals(in frame, pure.Prepared, output);
                 token.ThrowIfCancellationRequested();
                 foreach (var original in output.Complete()) accept(original);

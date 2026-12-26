@@ -21,6 +21,9 @@ internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device,
             {
                 switch (batch)
                 {
+                case Fx.V2.DynamicVisualBatch dynamicBatch:
+                    ValidateDynamic(dynamicBatch);
+                    break;
                 case Fx.SpriteBatch sprites:
                     foreach (var sprite in sprites.Sprites) { ValidateNativeSprite(sprite); _ = SpriteImage(sprite); }
                     break;
@@ -65,7 +68,7 @@ internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device,
     {
         if (request.PreparedFrame is not { } frame) return;
         using SKPaint paint = new() { IsAntialias = request.Quality != RenderQuality.Draft };
-        foreach (var batch in frame.OverlayBatches.Where(batch => batch.Layer == layer))
+        foreach (var batch in frame.OverlayBatches.Where(batch => IsGlobal(batch, layer)))
         {
             request.CancellationToken.ThrowIfCancellationRequested();
             DrawOverlayBatch(canvas, request, frame, batch, paint, resources, svgWork);
@@ -77,6 +80,9 @@ internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device,
         request.CancellationToken.ThrowIfCancellationRequested();
         switch (batch)
         {
+            case Fx.V2.DynamicVisualBatch dynamicBatch:
+                DrawDynamic(canvas, request, dynamicBatch);
+                break;
             case Fx.DotBatch dots:
                 paint.Style = SKPaintStyle.Fill;
                 foreach (var dot in dots.Dots)

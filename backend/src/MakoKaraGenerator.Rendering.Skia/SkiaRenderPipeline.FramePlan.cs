@@ -5,7 +5,10 @@ namespace MakoKaraGenerator.Rendering.Skia;
 
 public sealed partial class SkiaRenderPipeline
 {
-    private sealed record RenderObjectStep(PreparedImageEffectBinding[] Graphs, ObjectMaterialBinding[] Materials);
+    private sealed record RenderObjectStep(PreparedImageEffectBinding[] Graphs, ObjectMaterialBinding[] Materials)
+    {
+        internal ScopedVisuals? Visuals { get; set; }
+    }
 
     // One immutable scene order for ordinary drawing, target captures and both group schedulers.
     // A leaf can still use the direct path when neither a graph nor a parent needs an isolated result.
@@ -29,6 +32,7 @@ public sealed partial class SkiaRenderPipeline
             objects.Add(item, new([.. graphs.Where(binding => Belongs(binding.Binding.Target, item))],
                 [.. materials.Where(binding => Belongs(binding.Target, item))]));
         }
+        PlanScopedVisuals(request, scene, objects);
         var groups = graphs.Where(binding => binding.Binding.Target is ImageEffectTarget.Group)
             .GroupBy(binding => ((ImageEffectTarget.Group)binding.Binding.Target).Target.NodeId.Value)
             .ToDictionary(group => group.Key, group => group.ToImmutableArray(), StringComparer.Ordinal);

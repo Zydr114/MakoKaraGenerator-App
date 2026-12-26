@@ -467,7 +467,9 @@
 .stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 20px;
+  gap: 4px 12px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
   font-size: var(--fs-sm);
   color: var(--stage-ink2);
 }
@@ -483,21 +485,26 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 8px;
   font-size: var(--fs);
 }
 .found li {
   display: grid;
-  grid-template-columns: 58px minmax(0, 1fr);
-  gap: 10px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: baseline;
 }
 .found-time {
   font-size: var(--fs-xs);
   color: var(--stage-ink3);
   font-variant-numeric: tabular-nums;
+}
+.found-timing {
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--stage-ink2);
 }
 .found-text {
   min-width: 0;
@@ -512,6 +519,7 @@
 }
 .found .plan-line-ruby {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--fs-xs);
   color: var(--stage-ink2);
 }

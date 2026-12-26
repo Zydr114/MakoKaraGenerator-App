@@ -190,14 +190,14 @@ describe('导入文件的识别结果（W6 设计 §2.3）', () => {
       4,
     );
     expect(rows).toEqual([
-      { id: 'l1', text: '朝の光', ruby: '朝（あ·さ） 光（ひかり）', timing: '逐字时间', start: '0:00.000' },
-      { id: 'l2', text: '風声', timing: '逐字时间 1/2', start: '0:00.000' },
-      { id: 'l3', text: 'line', timing: '行时间', start: '1:05.500' },
+      { id: 'l1', text: '朝の光', ruby: '朝（あ·さ） 光（ひかり）', timing: '逐字 3/3', start: '0:00.000' },
+      { id: 'l2', text: '風声', timing: '逐字 1/2', start: '0:00.000' },
+      { id: 'l3', text: 'line', timing: '整句时间', start: '1:05.500' },
       { id: 'l4', text: 'none', timing: '没有时间' },
     ]);
-    // 文件检查的统计按全部预览行：有一个文本单元带时间就算逐字；解析失败时没有统计。
+    // 文件检查的统计按全部预览行。只录了一部分的行不能算完整。
     const all = plan({ previewLines: [line('a', 'a', { tokens: [token('x', 'a', true), token('y', 'b', false)] }), line('b', 'b', { time: { startUs: micros(1), endUs: micros(2) } }), line('c', 'c')] });
-    expect(planStats(all)).toEqual({ lines: 3, wordTimed: 1, lineTimed: 1, untimed: 1 });
+    expect(planStats(all)).toEqual({ lines: 3, complete: 0, partial: 1, lineTimed: 1, linePartial: 0, untimed: 1, layoutOnly: 0 });
     expect(planStats(plan({ preparationError: { code: 'emptyLyrics', message: 'x', protocolVersion: '1', failureCode: 'EmptyImport' } }))).toBeUndefined();
   });
 

@@ -1,8 +1,9 @@
 // 添加歌词（整体设计 §5.2）：导入文件与粘贴文本的选项、导入规划的识别结果、导入报告的整理。纯函数，不依赖 React。
 
-import type { LyricBranchRole, LyricsImportIssue, LyricsImportIssueKind, LyricsImportIssueSeverity, LyricsImportPlan, LyricsImportReport, TokenSplitRuleName } from '../../protocol';
+import type { EditableLyricLine, LyricBranchRole, LyricsImportIssue, LyricsImportIssueKind, LyricsImportIssueSeverity, LyricsImportPlan, LyricsImportReport, TokenSplitRuleName } from '../../protocol';
 import { BRANCH_ROLE_TEXT } from './branches';
 import { formatTime } from './time';
+import { isContentToken } from './token-semantics';
 
 /** 文件选择器接受的扩展名（与后端 LyricsFormatCatalog.PickerExtensions 一致）。 */
 export const LYRICS_FILE_ACCEPT = '.lrc,.elrc,.kra,.txt,.srt,.vtt,.ass,.ssa,.ttml,.xml,text/*';
@@ -170,20 +171,54 @@ export interface PreviewRow {
   start?: string;
 }
 
-const timed = (time: { startUs?: string; endUs?: string }) => time.startUs !== undefined && time.endUs !== undefined;
+export interface PlanStats {
+  lines: number;
+  /** 仅统计有正文的单元，不把空格、标点或缺一个端点的时间计入完整数。 */
+  complete: number;
+  partial: number;
+  lineTimed: number;
+  linePartial: number;
+  untimed: number;
+  layoutOnly: number;
+}
 
-/** 预览的前几行：正文、注音和是否有逐字时间。 */
+type Coverage = Exclude<keyof PlanStats, 'lines'>;
+const timed = (time: { startUs?: string; endUs?: string }) =>
+  time.startUs !== undefined && time.endUs !== undefined && Number(time.startUs) >= 0 && Number(time.endUs) > Number(time.startUs);
+
+/** 数字是当前文件切分下的正文单元数量。这里只描述时间覆盖，不能判断成片是否可导出。 */
+function coverage(line: EditableLyricLine): { kind: Coverage; count: number; total: number } {
+  let total = 0;
+  let count = 0;
+  let started = false;
+  for (const token of line.tokens) {
+    if (!token.text || !isContentToken(token)) continue;
+    total++;
+    if (token.time.startUs !== undefined || token.time.endUs !== undefined) started = true;
+    if (token.timingStatus !== 'invalid' && timed(token.time)) count++;
+  }
+  let kind: Coverage;
+  if (total === 0 && (!line.text || !isContentToken(line))) kind = 'layoutOnly';
+  else if (total > 0 && count === total) kind = 'complete';
+  else if (started) kind = 'partial';
+  else if (line.timingStatus !== 'invalid' && timed(line.time)) kind = 'lineTimed';
+  else if (line.time.startUs !== undefined || line.time.endUs !== undefined) kind = 'linePartial';
+  else kind = 'untimed';
+  return { kind, count, total };
+}
+
+/** 预览的前几行：正文、注音和逐字时间覆盖。 */
 export function previewRows(plan: LyricsImportPlan, limit: number): PreviewRow[] {
   return plan.previewLines.slice(0, limit).map((line) => {
-    const timedTokens = line.tokens.filter((t) => timed(t.time)).length;
-    const timing =
-      line.tokens.length > 0 && timedTokens === line.tokens.length
-        ? '逐字时间'
-        : timedTokens > 0
-          ? `逐字时间 ${timedTokens}/${line.tokens.length}`
-          : timed(line.time)
-            ? '行时间'
-            : '没有时间';
+    const { kind, count, total } = coverage(line);
+    const timing: string = {
+      complete: `逐字 ${count}/${total}`,
+      partial: `逐字 ${count}/${total}`,
+      lineTimed: '整句时间',
+      linePartial: line.time.endUs === undefined ? '仅行首' : '行时间不全',
+      untimed: '没有时间',
+      layoutOnly: '无正文',
+    }[kind];
     const ruby = line.rubyAnnotations
       .map((r) => {
         const base = line.tokens.find((t) => t.id === r.baseTokenId)?.text ?? '';
@@ -196,25 +231,27 @@ export function previewRows(plan: LyricsImportPlan, limit: number): PreviewRow[]
   });
 }
 
-export interface PlanStats {
-  lines: number;
-  /** 至少有一个文本单元带时间的行。 */
-  wordTimed: number;
-  /** 只有行时间的行。 */
-  lineTimed: number;
-  untimed: number;
-}
-
-/** 新建工程文件检查里的统计：按所选来源的行数，带逐字时间、只有行时间、没有时间各几行。解析失败时为 undefined。 */
+/** 预览只覆盖当前选中的来源。后端未提供这条轨的动画策略，避免把静态翻译当成必须打轴的错误。 */
 export function planStats(plan: LyricsImportPlan): PlanStats | undefined {
   if (plan.preparationError || !plan.report) return undefined;
-  const stats: PlanStats = { lines: plan.previewLines.length, wordTimed: 0, lineTimed: 0, untimed: 0 };
-  for (const line of plan.previewLines) {
-    if (line.tokens.some((t) => timed(t.time))) stats.wordTimed++;
-    else if (timed(line.time)) stats.lineTimed++;
-    else stats.untimed++;
-  }
+  const stats: PlanStats = { lines: plan.previewLines.length, complete: 0, partial: 0, lineTimed: 0, linePartial: 0, untimed: 0, layoutOnly: 0 };
+  for (const line of plan.previewLines) stats[coverage(line).kind]++;
   return stats;
+}
+
+export function coverageSummary(stats: PlanStats, primary: boolean): string {
+  const parts: string[] = [];
+  if (stats.complete || stats.partial) {
+    const incomplete = stats.lines - stats.complete - stats.layoutOnly;
+    parts.push(`逐字时间 · ${stats.complete} 行完整`);
+    if (incomplete) parts.push(`${incomplete} 行${primary ? '待补' : '不完整'}`);
+  } else {
+    if (stats.lineTimed) parts.push(`${stats.lineTimed} 行只有整句时间`);
+    if (stats.linePartial) parts.push(`${stats.linePartial} 行时间不全`);
+    if (stats.untimed) parts.push(`${stats.untimed} 行没有时间`);
+  }
+  if (stats.layoutOnly) parts.push(`${stats.layoutOnly} 行无正文`);
+  return parts.join('，');
 }
 
 /**

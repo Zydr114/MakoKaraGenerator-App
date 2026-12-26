@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { LyricsPlanState } from '../lyrics/LyricsPlanPanel';
-import { encodingLabel, planErrorText, planNotes, planStats, previewRows, type PlanPurpose } from '../model/lyrics-import';
+import { coverageSummary, encodingLabel, planErrorText, planNotes, planStats, previewRows, type PlanPurpose } from '../model/lyrics-import';
 import { audioFormatName, audioProbeText, wavFormat, waveBars, type AudioProbe } from '../model/new-project';
 import { cls } from '../ui/cls';
 import { Icon, type IconName } from '../ui/Icon';
@@ -126,6 +126,8 @@ function AudioCheck({ audio, probe }: { audio: File | null; probe: AudioProbeSta
  * 两者只有提示语不同。
  */
 export function LyricsCheck({ lyrics, plan: state, purpose = 'create' }: { lyrics: File | null; plan: LyricsPlanState; purpose?: PlanPurpose }) {
+  const plan = state.plan;
+  const stats = useMemo(() => plan && planStats(plan), [plan]);
   if (!lyrics)
     return purpose === 'create' ? (
       <Section id="lyrics" level="none" title="没有选歌词">
@@ -136,9 +138,8 @@ export function LyricsCheck({ lyrics, plan: state, purpose = 'create' }: { lyric
         <p className="small">选择文件后在这里显示识别结果和前几行。</p>
       </Section>
     );
-  const plan = state.plan;
   if (state.error) return <Section id="lyrics" level="error" title={state.error} />;
-  if (!plan) return <Section id="lyrics" level="loading" title="正在识别歌词文件……" />;
+  if (!plan || state.loading) return <Section id="lyrics" level="loading" title="正在识别歌词文件……" />;
   const error = planErrorText(plan);
   const notes = planNotes(plan, purpose);
   if (error || !plan.report)
@@ -148,33 +149,18 @@ export function LyricsCheck({ lyrics, plan: state, purpose = 'create' }: { lyric
         <p className="small">可以在左边改选格式或编码再试，或换一个文件。</p>
       </Section>
     );
-  const stats = planStats(plan);
+  const branch = plan.sourceBranches.find((b) => b.id === plan.selectedSourceBranchId);
   const rows = previewRows(plan, PREVIEW_LINES);
   const more = plan.previewLines.length - rows.length;
   return (
-    <Section id="lyrics" level={state.loading ? 'loading' : notes.length > 0 ? 'warn' : 'ok'} title={`识别为${plan.report.importerName}，${encodingLabel(plan.report.encodingName)}`}>
+    <Section id="lyrics" level={notes.length > 0 ? 'warn' : 'ok'} title={`识别为${plan.report.importerName}，${encodingLabel(plan.report.encodingName)}`}>
       {stats && (
         <div className="stats">
-          <span>
-            <b>{stats.lines}</b>行
-          </span>
-          {stats.wordTimed > 0 && (
-            <span>
-              <b>{stats.wordTimed}</b>行带逐字时间
-            </span>
-          )}
-          {stats.lineTimed > 0 && (
-            <span>
-              <b>{stats.lineTimed}</b>行只有行时间
-            </span>
-          )}
-          {stats.untimed > 0 && (
-            <span>
-              <b>{stats.untimed}</b>行没有时间
-            </span>
-          )}
+          <b>{plan.sourceBranches.length > 1 && branch ? `${branch.name} · ` : ''}{stats.lines} 行</b>
+          <span>{coverageSummary(stats, branch?.role === 'primary')}</span>
         </div>
       )}
+      {branch && branch.role !== 'primary' && <p className="small">静态显示时无需逐字时间。</p>}
       {notes.map((note) => (
         <p key={note} className="small check-note">
           {note}
@@ -186,9 +172,10 @@ export function LyricsCheck({ lyrics, plan: state, purpose = 'create' }: { lyric
             <li key={row.id}>
               <span className="found-time">{row.start ?? '—'}</span>
               <span className="found-text">
-                <span className="plan-line-text">{row.text}</span>
+                <span className="plan-line-text" title={row.text}>{row.text}</span>
                 {row.ruby && <span className="plan-line-ruby">{row.ruby}</span>}
               </span>
+              <span className="found-timing">{row.timing}</span>
             </li>
           ))}
         </ol>

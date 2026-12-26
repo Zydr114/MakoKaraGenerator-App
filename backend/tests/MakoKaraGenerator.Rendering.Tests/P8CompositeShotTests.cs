@@ -97,7 +97,7 @@ public sealed class P8CompositeShotTests
         }
     }
 
-    internal static ProjectSnapshot Snapshot()
+    internal static ProjectSnapshot Snapshot(bool shutter = false)
     {
         var entry = Controller("entry", EntrySource, "line", ["line.affine"]);
         var metal = MixedEffectPackageFixture.MaterialContents(manifest =>
@@ -112,7 +112,8 @@ public sealed class P8CompositeShotTests
             { RubyAnnotations = [RubyAnnotation.Create("old-reading", "old-token", "ab")] };
         var second = LyricLine.Create("new", "CD", new(HideUs, 13_000_000), TimingStatus.Edited,
             [LyricToken.Create("new-token", "CD", new(HideUs, 13_000_000), TimingStatus.Edited)]);
-        var project = Project.Create("P8 composite shot", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 14_000_000),
+        var project = Project.Create("P8 composite shot", Composition.Create(640, 360, FrameRate.Fps30, outputDurationUs: 14_000_000)
+            with { MotionBlur = new() { Enabled = shutter } },
             LyricsDocument.Create([first, second]), styleOverride: LyricStyleOverride.FromStyle(LyricStyle.Default with
             { FontFamilyName = "DejaVu Sans", FontSizePx = 68, Stroke = null, Shadow = null, Glow = null }));
         return ProjectSnapshot.FromProject(project with

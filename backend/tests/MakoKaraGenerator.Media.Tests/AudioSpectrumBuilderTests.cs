@@ -8,8 +8,8 @@ public sealed class AudioSpectrumBuilderTests
         // 1500 Hz 恰好是第 64 个频带，超过 1 的有限峰值也应原样保留。
         float[] samples = Signal(4800, i => 1.25 * Math.Sin(Math.Tau * 1500 * i / 48_000));
         float[] bins = Analyze(samples)[2];
-        Assert.Equal(1025, bins.Length);
-        Assert.Equal(64, Array.IndexOf(bins, bins.Max()));
+        Assert.Equal(1028, bins.Length);
+        Assert.Equal(64, Array.IndexOf(bins, bins[..1025].Max()));
         Assert.Equal(1.25f, bins[64], 6);
         Assert.Equal(.625f, bins[63], 6);
         Assert.Equal(.625f, bins[65], 6);
@@ -21,7 +21,7 @@ public sealed class AudioSpectrumBuilderTests
     {
         float[] bins = Analyze(Signal(4800, i => .25 + (i % 2 == 0 ? .5 : -.5)))[2];
         Assert.Equal(.25f, bins[0], 6);
-        Assert.Equal(.5f, bins[^1], 6);
+        Assert.Equal(.5f, bins[1024], 6);
     }
 
     [Fact]
@@ -36,10 +36,26 @@ public sealed class AudioSpectrumBuilderTests
         Assert.Equal(50, frames.Count);
         for (int i = 2; i < frames.Count - 1; i++)
         {
-            int peak = Array.IndexOf(frames[i], frames[i].Max());
+            int peak = Array.IndexOf(frames[i], frames[i][..1025].Max());
             double expected = 450 + 6000 * i * .02;
             Assert.InRange(Math.Abs(peak * 48_000d / 2048 - expected), 0, 12);
         }
+    }
+
+    [Fact]
+    public void 统计保留波形符号和短尾实际样本数()
+    {
+        var samples = new float[962];
+        samples[0] = -.5f;
+        samples[960] = -.75f;
+        samples[961] = 1;
+        var frames = Analyze(samples, 61);
+        Assert.Equal((float)Math.Sqrt(.25 / 960), frames[0][1025]);
+        Assert.Equal(.5f, frames[0][1026]);
+        Assert.Equal(-.5f, frames[0][1027]);
+        Assert.Equal((float)Math.Sqrt(1.5625 / 2), frames[1][1025]);
+        Assert.Equal(1f, frames[1][1026]);
+        Assert.Equal(-.75f, frames[1][1027]);
     }
 
     [Theory]
@@ -57,7 +73,7 @@ public sealed class AudioSpectrumBuilderTests
         Assert.Equal(expected, frames.Count);
         foreach (var frame in frames)
         {
-            Assert.Equal(1025, frame.Length);
+            Assert.Equal(1028, frame.Length);
             Assert.All(frame, value => Assert.Equal(0f, value));
         }
     }

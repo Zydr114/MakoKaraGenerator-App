@@ -69,14 +69,26 @@ internal sealed class AudioSpectrumBuilder(Action<float[]> emit)
         }
 
         // 周期 Hann 窗的权重和为 N/2。仅存在负频率镜像的频带需要合并双侧幅值。
-        var bins = new float[BinCount];
-        for (int i = 0; i < bins.Length; i++)
+        var bins = new float[BinCount + 3];
+        for (int i = 0; i < BinCount; i++)
         {
             double scale = i == 0 || i == WindowSize / 2 ? 2d / WindowSize : 4d / WindowSize;
             bins[i] = (float)(_fft[i].Magnitude * scale);
             if (!float.IsFinite(bins[i]))
                 throw new AudioAnalysisException("NonFiniteAudioSpectrum", "频谱幅值超过有限浮点范围。");
         }
+        // PCM 统计只覆盖本跳真实采样。末跳补零只参与 FFT，绝不稀释 RMS。
+        var hop = _samples.AsSpan(WindowSize / 2, Math.Min(HopSamples, _fill - WindowSize / 2));
+        double squares = 0;
+        float peak = 0;
+        foreach (float value in hop)
+        {
+            squares += (double)value * value;
+            peak = Math.Max(peak, Math.Abs(value));
+        }
+        bins[BinCount] = (float)Math.Sqrt(squares / hop.Length);
+        bins[BinCount + 1] = peak;
+        bins[BinCount + 2] = hop[0];
         _fill -= HopSamples;
         _samples.AsSpan(HopSamples, _fill).CopyTo(_samples);
         token.ThrowIfCancellationRequested();

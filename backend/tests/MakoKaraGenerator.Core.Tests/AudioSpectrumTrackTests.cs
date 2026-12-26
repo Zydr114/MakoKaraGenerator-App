@@ -14,8 +14,11 @@ public sealed class AudioSpectrumTrackTests
     public void WholeFileIdentityAndHalfOpenLookupIncludeTheShortFinalHop()
     {
         using var output = new WriteOnlyBuffer();
-        var amplitudes = new float[Bins];
-        amplitudes[^1] = 1.25f;
+        var amplitudes = new float[AudioSpectrumTrack.RowValues];
+        amplitudes[Bins - 1] = 1.25f;
+        amplitudes[Bins] = .5f;
+        amplitudes[Bins + 1] = 1;
+        amplitudes[Bins + 2] = -.75f;
         string digest;
         using (var writer = new AudioSpectrumTrackWriter(output, Source))
         {
@@ -28,9 +31,9 @@ public sealed class AudioSpectrumTrackTests
         }
         Assert.True(output.CanWrite);
         byte[] file = output.ToArray();
-        Assert.Equal(128 + 2 * 4100 + 80, file.Length);
+        Assert.Equal(128 + 2 * 4112 + 80, file.Length);
         Assert.Equal(1.25f, BinaryPrimitives.ReadSingleLittleEndian(file.AsSpan(128 + 4096)));
-        Assert.Equal(2.5f, BinaryPrimitives.ReadSingleLittleEndian(file.AsSpan(128 + 4100)));
+        Assert.Equal(2.5f, BinaryPrimitives.ReadSingleLittleEndian(file.AsSpan(128 + 4112)));
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(file)), digest);
         Assert.Equal(SHA256.HashData(file.AsSpan(..^32)), file[^32..]);
 
@@ -41,6 +44,7 @@ public sealed class AudioSpectrumTrackTests
         Assert.Equal(Pcm, track.PcmHash);
         Assert.Equal(2, track.HopCount);
         Assert.Equal(961, track.SampleCount);
+        Assert.Equal((.5f, 1f, -.75f), track.ReadPcm(1));
         Assert.Equal(20_021, track.DurationUs);
         var result = new float[Bins + 1];
         result[^1] = 99;
@@ -70,7 +74,7 @@ public sealed class AudioSpectrumTrackTests
         byte[] file = Encode(40);
         var input = new FragmentedStream(file);
         using var track = AudioSpectrumTrack.Open(input, Source);
-        Assert.InRange(input.LargestRequest, 4100, 65536);
+        Assert.InRange(input.LargestRequest, 4112, 65536);
         Parallel.For(0, 256, i =>
         {
             int index = (i * 13) % 40;
@@ -87,7 +91,7 @@ public sealed class AudioSpectrumTrackTests
         byte[] file = Encode(2);
         Reject([]);
         Reject(file[..^1]);
-        Reject(file[..^4100]);
+        Reject(file[..^4112]);
         Reject([.. file, 0]);
         Reject(file, source: Pcm);
         Reject(file, expected: Pcm);
@@ -97,7 +101,7 @@ public sealed class AudioSpectrumTrackTests
             copy[offset] ^= 1;
             Reject(copy);
         }
-        var oversized = new ReportedLengthStream(file, AudioSpectrumTrack.MaximumBytes + 4100L);
+        var oversized = new ReportedLengthStream(file, AudioSpectrumTrack.MaximumBytes + 4112L);
         Assert.Throws<InvalidDataException>(() => AudioSpectrumTrack.Open(oversized, Source));
         Assert.False(oversized.CanRead);
         var shortRead = new ReportedLengthStream(file[..^4], file.Length);
@@ -132,14 +136,14 @@ public sealed class AudioSpectrumTrackTests
     public void NonFiniteOrNegativeAmplitudesFailInBothDirections(float amplitude)
     {
         byte[] file = Encode(17);
-        BinaryPrimitives.WriteSingleLittleEndian(file.AsSpan(^84), amplitude);
+        BinaryPrimitives.WriteSingleLittleEndian(file.AsSpan(^96), amplitude);
         RecomputeChecksum(file);
         Reject(file);
 
         using var output = new MemoryStream();
         using var writer = new AudioSpectrumTrackWriter(output, Source);
-        var bins = new float[Bins];
-        bins[^1] = amplitude;
+        var bins = new float[AudioSpectrumTrack.RowValues];
+        bins[Bins - 1] = amplitude;
         Assert.Throws<ArgumentException>(() => writer.Append(bins));
         Assert.Throws<InvalidOperationException>(() => writer.Complete(Pcm, 1));
     }
@@ -155,7 +159,7 @@ public sealed class AudioSpectrumTrackTests
 
         using var output = new MemoryStream();
         using var writer = new AudioSpectrumTrackWriter(output, Source);
-        writer.Append(new float[Bins]);
+        writer.Append(new float[AudioSpectrumTrack.RowValues]);
         Assert.Throws<OperationCanceledException>(() => writer.Complete(Pcm, 960, cancellation.Token));
         Assert.Throws<InvalidOperationException>(() => writer.Complete(Pcm, 960));
         Reject(output.ToArray());
@@ -166,9 +170,9 @@ public sealed class AudioSpectrumTrackTests
     {
         using var output = new WriteOnlyBuffer();
         using var writer = new AudioSpectrumTrackWriter(output, Source);
-        writer.Append(new float[Bins]);
+        writer.Append(new float[AudioSpectrumTrack.RowValues]);
         output.Fail = true;
-        Assert.Throws<IOException>(() => writer.Append(new float[Bins]));
+        Assert.Throws<IOException>(() => writer.Append(new float[AudioSpectrumTrack.RowValues]));
         output.Fail = false;
         Assert.Throws<InvalidOperationException>(() => writer.Complete(Pcm, 960));
         Reject(output.ToArray());
@@ -186,7 +190,7 @@ public sealed class AudioSpectrumTrackTests
         {
             using var data = new MemoryStream();
             using var invalid = new AudioSpectrumTrackWriter(data, Source);
-            invalid.Append(new float[Bins]);
+            invalid.Append(new float[AudioSpectrumTrack.RowValues]);
             Assert.Throws<InvalidDataException>(() => invalid.Complete(Pcm, count));
         }
     }
@@ -195,11 +199,11 @@ public sealed class AudioSpectrumTrackTests
     {
         using var output = new MemoryStream();
         using var writer = new AudioSpectrumTrackWriter(output, Source);
-        var bins = new float[Bins];
+        var bins = new float[AudioSpectrumTrack.RowValues];
         for (int i = 0; i < hops; i++)
         {
             bins[0] = i;
-            bins[^1] = i + .5f;
+            bins[Bins - 1] = i + .5f;
             writer.Append(bins);
         }
         writer.Complete(Pcm, hops * 960);

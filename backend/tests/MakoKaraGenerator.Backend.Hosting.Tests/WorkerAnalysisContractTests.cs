@@ -25,12 +25,12 @@ public sealed class WorkerAnalysisContractTests
     public async Task 频谱块按固定二进制编码传输且摘要覆盖起始跳号与全部浮点值()
     {
         var request = SpectrumRequest();
-        float[] row = new float[WorkerSpectrumBlock.Bins];
-        row[^1] = .125f;
+        float[] row = new float[WorkerSpectrumBlock.RowValues];
+        row[^1] = -.125f;
         var block = WorkerSpectrumBlock.Create(request, 0, [row]);
         using var wire = new MemoryStream();
         await WorkerProtocol.WriteAsync(wire, block);
-        Assert.True(wire.GetBuffer().AsSpan(4, 4).SequenceEqual("KAS1"u8));
+        Assert.True(wire.GetBuffer().AsSpan(4, 4).SequenceEqual("KAS2"u8));
         wire.Position = 0;
         var read = Assert.IsType<WorkerMessage>(await WorkerProtocol.ReadAsync(wire));
         WorkerAnalysisContract.ValidateCorrelation(request, read);
@@ -45,7 +45,7 @@ public sealed class WorkerAnalysisContractTests
     public void 非法频谱值与行数或越界跳号在交付前拒绝()
     {
         var request = SpectrumRequest();
-        float[] valid = new float[WorkerSpectrumBlock.Bins];
+        float[] valid = new float[WorkerSpectrumBlock.RowValues];
         Assert.Throws<WorkerProtocolException>(() => WorkerSpectrumBlock.Create(request, 0, []));
         Assert.Throws<WorkerProtocolException>(() => WorkerSpectrumBlock.Create(request, 0, [new float[1]]));
         Assert.Throws<WorkerProtocolException>(() => WorkerSpectrumBlock.Create(request, 0,

@@ -11,18 +11,20 @@ public sealed class AudioSpectrumTrack : IDisposable
 {
     /// <summary>含直流与 Nyquist 的单侧频点数。</summary>
     public const int BinCount = 1025;
+    /// <summary>每跳的频谱、RMS、绝对峰值和有符号首样本。</summary>
+    public const int RowValues = BinCount + 3;
     /// <summary>文件与缓存共用的算法、网格和幅值编码身份。</summary>
-    public const string Profile = "mako-spectrum-v1-48000-hop960-fft2048-centered-hann-onesided-linear-f32le";
+    public const string Profile = "mako-spectrum-v2-48000-hop960-fft2048-centered-hann-onesided-linear-f32le";
     /// <summary>最多十五分钟。</summary>
     public const int MaximumHops = 45_000;
     /// <summary>包括头部和校验尾的完整文件上限。</summary>
     public const int MaximumBytes = HeaderBytes + MaximumHops * HopBytes + FooterBytes;
 
-    // v1 固定小端。头：magic、版本、采样率、步长、窗长、频点数、保留 4 B、源 SHA256、档案 SHA256、保留 32 B。
+    // v2 固定小端。头：magic、版本、采样率、步长、窗长、频点数、保留 4 B、源 SHA256、档案 SHA256、保留 32 B。
     // 随后逐跳紧密排列。尾：PCM SHA256、Int64 样本数、Int32 跳数、保留 4 B、前面所有字节的 SHA256。
     // 样本数后置使只写流无需回填。整文件摘要还覆盖校验尾本身，供外部内容寻址。
     internal const int HeaderBytes = 128;
-    internal const int HopBytes = BinCount * sizeof(float);
+    internal const int HopBytes = RowValues * sizeof(float);
     internal const int FooterBytes = 80;
     private readonly Lock _gate = new();
     private readonly Stream _stream;
@@ -55,8 +57,8 @@ public sealed class AudioSpectrumTrack : IDisposable
     internal static void WriteHeader(Span<byte> header, string sourceHash)
     {
         header.Clear();
-        "MKSPECT1"u8.CopyTo(header);
-        BinaryPrimitives.WriteInt32LittleEndian(header[8..], 1);
+        "MKSPECT2"u8.CopyTo(header);
+        BinaryPrimitives.WriteInt32LittleEndian(header[8..], 2);
         BinaryPrimitives.WriteInt32LittleEndian(header[12..], AudioAnalysisProfile.SampleRate);
         BinaryPrimitives.WriteInt32LittleEndian(header[16..], AudioAnalysisProfile.HopSamples);
         BinaryPrimitives.WriteInt32LittleEndian(header[20..], 2048);
@@ -129,7 +131,7 @@ public sealed class AudioSpectrumTrack : IDisposable
 
     private static void ValidatePayload(Stream stream, IncrementalHash hash, int remaining, CancellationToken token)
     {
-        const int blockBytes = 64 * 1024;
+        const int blockBytes = 15 * HopBytes;
         byte[] buffer = ArrayPool<byte>.Shared.Rent(blockBytes);
         try
         {
@@ -142,7 +144,7 @@ public sealed class AudioSpectrumTrack : IDisposable
                 for (int i = 0; i < block.Length; i += sizeof(float))
                 {
                     float amplitude = BinaryPrimitives.ReadSingleLittleEndian(block[i..]);
-                    if (!float.IsFinite(amplitude) || amplitude < 0)
+                    if (!float.IsFinite(amplitude) || amplitude < 0 && i % HopBytes != HopBytes - sizeof(float))
                         throw new InvalidDataException("频谱轨含非有限或负幅值。");
                 }
                 remaining -= block.Length;
@@ -166,6 +168,22 @@ public sealed class AudioSpectrumTrack : IDisposable
         }
         for (int i = 0; i < BinCount; i++)
             destination[i] = BinaryPrimitives.ReadSingleLittleEndian(bytes[(i * sizeof(float))..]);
+    }
+
+    /// <summary>按同一 20 ms 时间网格直接读取 PCM 统计，不必读入整行频谱。</summary>
+    public (float Rms, float Peak, float Waveform) ReadPcm(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, HopCount);
+        Span<byte> bytes = stackalloc byte[3 * sizeof(float)];
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _stream.Position = HeaderBytes + (index + 1) * HopBytes - bytes.Length;
+            _stream.ReadExactly(bytes);
+        }
+        return (BinaryPrimitives.ReadSingleLittleEndian(bytes), BinaryPrimitives.ReadSingleLittleEndian(bytes[4..]),
+            BinaryPrimitives.ReadSingleLittleEndian(bytes[8..]));
     }
 
     /// <summary>在 [0, DurationUs) 内读取左侧跳，越界返回 false 且不写入目标。</summary>
@@ -211,16 +229,16 @@ public sealed class AudioSpectrumTrackWriter : IDisposable
         _hash.AppendData(header);
     }
 
-    /// <summary>写入恰好一跳的非负有限线性幅值。</summary>
+    /// <summary>写入一跳线性幅值和三个 PCM 统计值。</summary>
     public void Append(ReadOnlySpan<float> bins)
     {
         BeginWrite();
         if (_hops >= AudioSpectrumTrack.MaximumHops) throw new InvalidDataException("频谱轨超过最大跳数。");
-        if (bins.Length != AudioSpectrumTrack.BinCount) throw new ArgumentException("频点数不匹配。", nameof(bins));
+        if (bins.Length != AudioSpectrumTrack.RowValues) throw new ArgumentException("频点数不匹配。", nameof(bins));
         Span<byte> bytes = stackalloc byte[AudioSpectrumTrack.HopBytes];
         for (int i = 0; i < bins.Length; i++)
         {
-            if (!float.IsFinite(bins[i]) || bins[i] < 0)
+            if (!float.IsFinite(bins[i]) || bins[i] < 0 && i != bins.Length - 1)
                 throw new ArgumentException("频谱幅值必须有限且非负。", nameof(bins));
             BinaryPrimitives.WriteSingleLittleEndian(bytes[(i * sizeof(float))..], bins[i]);
         }

@@ -28,12 +28,12 @@ public sealed class WorkerAnalysisIntegrationTests(ITestOutputHelper output)
         List<BackendAnalysisProgressDto> progress = [];
         byte[] actual = await Executor().ExecuteWithSpectrumAsync(grant, row =>
         {
-            Assert.Equal(WorkerSpectrumBlock.Bins, row.Length);
+            Assert.Equal(WorkerSpectrumBlock.RowValues, row.Length);
             received.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(row.AsSpan()));
             count++;
         }, new InlineProgress(progress.Add));
         Assert.Equal(4097, count);
-        Assert.True((long)count * sizeof(float) * WorkerSpectrumBlock.Bins > WorkerProtocol.MaxPayloadBytes);
+        Assert.True((long)count * sizeof(float) * WorkerSpectrumBlock.RowValues > WorkerProtocol.MaxPayloadBytes);
         Assert.Equal("prepared", progress[^1].Stage);
         Assert.Equal(reference.GetHashAndReset(), received.GetHashAndReset());
         Assert.Equal(AudioAnalysisJson.Encode(oracle.ToSourceData()!.Data!), actual);

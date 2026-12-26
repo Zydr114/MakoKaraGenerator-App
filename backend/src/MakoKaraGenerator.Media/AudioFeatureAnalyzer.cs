@@ -47,7 +47,7 @@ public sealed class AudioFeatureAnalyzer
 
     /// <summary>在同一次 PCM 解码中保留旧四标量，并按时间顺序输出每个真实 hop 的频谱。</summary>
     /// <remarks>
-    /// 每个数组归调用方所有，包含从直流到 Nyquist 的 1025 个线性幅值。回调仅用于暂存，
+    /// 每个数组归调用方所有，包含从直流到 Nyquist 的 1025 个线性幅值，随后是本跳 RMS、绝对峰值及带符号首样本。回调仅用于暂存，
     /// 必须等到分析成功且授权音源身份核验完成后才能发布。失败和取消时丢弃全部暂存数据。
     /// </remarks>
     public Task<AudioFeatureAnalysis> AnalyzeWithSpectrumAsync(string? filePath, Action<float[]> emit,

@@ -122,9 +122,9 @@ public sealed class WorkerAnalysisProcessTests
                     send(message);time.sleep(30)
                 send(message)
                 if mode in ('excess','misordered','wrong-source','duplicate','unexpected'):
-                    data=struct.pack('<i',16 if mode=='misordered' else 0)+bytes(4100*(2 if mode=='excess' else 1))
+                    data=struct.pack('<i',16 if mode=='misordered' else 0)+bytes(4112*(2 if mode=='excess' else 1))
                     source='f'*64 if mode=='wrong-source' else common['sourceSha256']
-                    header=b'KAS1'+uuid.UUID(common['requestId']).bytes_le+uuid.UUID(common['taskId']).bytes_le
+                    header=b'KAS2'+uuid.UUID(common['requestId']).bytes_le+uuid.UUID(common['taskId']).bytes_le
                     body=header+bytes.fromhex(common['inputSha256']+source)+hashlib.sha256(data).digest()+data
                     sys.stdout.buffer.write((struct.pack('<i',len(body))+body)*(2 if mode=='duplicate' else 1));sys.stdout.buffer.flush()
                 send(dict(kind='task-audio-analysis-progress-v1',progressSequence=2,analysisProgress=dict(stage='prepared',completedSamples='960',totalSamples='960',timeUs='20000'),**common))

@@ -123,7 +123,7 @@ public sealed class AudioFeatureAnalyzerTests : IDisposable
         Assert.Equal(Points(legacy.Features).ToArray(), Points(result.Features).ToArray());
         Assert.Equal(Points(legacy.Features).Length, spectra.Count);
         Assert.Equal(11, spectra.Count);
-        Assert.All(spectra, bins => Assert.Equal(1025, bins.Length));
+        Assert.All(spectra, bins => Assert.Equal(1028, bins.Length));
         Assert.InRange(spectra[5][64], .49999f, .50001f);
     }
 

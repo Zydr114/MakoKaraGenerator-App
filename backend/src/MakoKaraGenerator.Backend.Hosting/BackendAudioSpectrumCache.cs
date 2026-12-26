@@ -30,7 +30,7 @@ internal sealed class BackendAudioSpectrumCache : IDisposable
         if (diskBytes is < 1 or > MaximumDiskBytes) throw new ArgumentOutOfRangeException(nameof(diskBytes));
         _executor = executor;
         _diskBytes = diskBytes;
-        _root = Path.Combine(Path.GetFullPath(stateRoot), "audio-spectrum-v1");
+        _root = Path.Combine(Path.GetFullPath(stateRoot), "audio-spectrum-v2");
         ProjectDirectoryHandles.EnsurePathHasNoLinks(_root);
         Directory.CreateDirectory(_root);
         if (!OperatingSystem.IsWindows())
@@ -97,7 +97,7 @@ internal sealed class BackendAudioSpectrumCache : IDisposable
         }
 
         // 同目录暂存。候选轨的每一步写入都必须留足文件头和完整尾部的空间。
-        const int rowBytes = AudioSpectrumTrack.BinCount * sizeof(float);
+        const int rowBytes = AudioSpectrumTrack.RowValues * sizeof(float);
         const int fixedBytes = AudioSpectrumTrack.MaximumBytes - AudioSpectrumTrack.MaximumHops * rowBytes;
         Reserve(fixedBytes + rowBytes);
         string candidate = Path.Combine(_root, Guid.NewGuid().ToString("N") + ".tmp");

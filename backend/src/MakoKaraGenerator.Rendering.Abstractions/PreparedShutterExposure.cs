@@ -115,6 +115,11 @@ public sealed class PreparedShutterExposure
                 _drawItems += batch.ItemCount;
                 _bytes += OverlayMemoryCost.Estimate(batch);
             }
+            foreach (var replacement in frame.Replacements)
+            {
+                _drawItems += replacement.Mesh.Vertices.Length;
+                _bytes += ReplacementGeometry.Cost(replacement.Mesh, replacement.DrawUnits.Length);
+            }
             if (_drawItems > _limit)
                 throw new PreparedFrameException("VisualOutputBudgetExceeded", "快门内图元合计超过单帧绘制预算。");
             foreach (var snapshot in frame.V2ParticleSnapshots)

@@ -1,3 +1,4 @@
+using MakoKaraGenerator.Scripting;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Rendering.Skia;
 using Fixture = MakoKaraGenerator.Rendering.Tests.BaseMaterialPackageFixture;
@@ -6,6 +7,32 @@ namespace MakoKaraGenerator.Rendering.Tests;
 
 public sealed class P8CompositeExposureTests
 {
+    private sealed class Limited(IEvaluatedFrameSource source) : IEvaluatedFrameSource
+    {
+        public async ValueTask<PreparedRenderFrame> PrepareAsync(long timeUs, OutputMode mode, RenderTarget target,
+            CancellationToken cancellationToken = default)
+        {
+            var frame = await source.PrepareAsync(timeUs, mode, target, cancellationToken);
+            Assert.Equal(8, Assert.Single(frame.Replacements).Mesh.Vertices.Length);
+            return frame.WithOverlayOutput([], [], new(12));
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task ReplacementVerticesShareTheWholeExposureBudget()
+    {
+        var snapshot = P8CompositeShotTests.Snapshot(shutter: true);
+        var compiled = await Fixture.Compile(snapshot);
+        await using var source = await Fixture.Factory(snapshot, compiled).CreateAsync(snapshot);
+        await using var limited = new Limited(source);
+        var request = RenderRequest.At(snapshot, 10_950_000) with { TransparentBackground = true };
+        var error = await Assert.ThrowsAsync<PreparedFrameException>(() =>
+            PreparedShutterExposure.PrepareAsync(request, limited).AsTask());
+        Assert.Equal("VisualOutputBudgetExceeded", error.Code);
+    }
+
     [SkippableTheory]
     [InlineData(false)]
     [InlineData(true)]

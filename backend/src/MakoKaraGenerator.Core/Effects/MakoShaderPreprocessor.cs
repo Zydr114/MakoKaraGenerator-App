@@ -27,6 +27,7 @@ public static partial class MakoShaderPreprocessor
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(capabilities);
         cancellationToken.ThrowIfCancellationRequested();
+        if (definition.Expansion is not null) return definition;
         if (!definition.Source.Contains('#', StringComparison.Ordinal)
             && !definition.Source.Contains("mako", StringComparison.Ordinal)) return definition;
         string path = definition.SourcePath;
@@ -38,6 +39,7 @@ public static partial class MakoShaderPreprocessor
         var inputs = new AutomaticInputs();
         int includeCount = 0, referenceCount = 0, line = 0;
         bool block = false;
+        int reservedLine = 0;
         var user = new StringBuilder();
         using var reader = new StringReader(source);
         while (reader.ReadLine() is { } raw)
@@ -62,7 +64,10 @@ public static partial class MakoShaderPreprocessor
             {
                 if (match.Value == "main") return "mkgMain";
                 if (!match.Groups[1].Success)
-                    throw Error("PackageShaderReservedName", "mkg 前缀供内建模块与自动绑定使用。");
+                {
+                    if (reservedLine == 0) reservedLine = line;
+                    return match.Value;
+                }
                 if (++referenceCount > MaxReferences) throw Budget(path);
                 string field = match.Groups[1].Value;
                 if (field.StartsWith("sweep", StringComparison.Ordinal)) Require("sweep.ink");
@@ -80,6 +85,9 @@ public static partial class MakoShaderPreprocessor
         }
         if (block) throw Error("PackageShaderCommentInvalid", "多行注释未关闭。");
         if (includeCount == 0 && referenceCount == 0) return definition;
+        if (reservedLine > 0)
+            throw new EffectPackageException("PackageShaderReservedName", path,
+                FormattableString.Invariant($"{path}:{reservedLine}: mkg 前缀供内建模块与自动绑定使用。"));
         var expanded = new StringBuilder();
         var sections = ImmutableArray.CreateBuilder<ShaderSourceSection>();
         foreach (var (name, body) in bodies) Append(name, body);

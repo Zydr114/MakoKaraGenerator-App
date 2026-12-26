@@ -71,7 +71,7 @@ public static class EffectPackageShaderPrograms
                 }
                 location = file.Path + ".source";
                 var program = new ShaderProgramDefinition(source, sourceFile.ReadUtf8(), profile, uniforms, children);
-                if (contents.Requires.Any(capability => capability is MakoShaderModules.Version or "graph.space.local" or "material.localUV"))
+                if (Version.Parse(contents.Profile.SdkVersion).Minor >= 4 || contents.Requires.Any(capability => capability is MakoShaderModules.Version or "graph.space.local" or "material.localUV"))
                     program = MakoShaderPreprocessor.Expand(program, contents.Requires, cancellationToken);
                 programs.Add(file.Path, program);
             }

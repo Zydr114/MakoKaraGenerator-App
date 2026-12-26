@@ -47,7 +47,7 @@ public static partial class MakoShaderPreprocessor
                 "fillCoverage" => Mask("FillCoverage", GraphInputSource.GlyphCoverage),
                 "strokeCoverage" => Mask("StrokeCoverage", GraphInputSource.StrokeCoverage),
                 "sweepDistance" => Distance(),
-                "sweepCoverage" => Add("SweepStarted") + " * (" + Distance() + " <= 0.0 ? 1.0 : 0.0)",
+                "sweepCoverage" => Add("SweepStarted") + " * (" + Add("SweepProgress") + " >= 1.0 || " + Distance() + " <= 0.0 ? 1.0 : 0.0)",
                 "sweepAge" => Age(),
                 "fontSize" or "visualIndex" or "clusterCount" or "seed" or "revealProgress" or "exitProgress" or "singingProgress"
                     or "sweepProgress" or "sweepSpeed" or "sweepDirection" => Add(char.ToUpperInvariant(field[0]) + field[1..]),

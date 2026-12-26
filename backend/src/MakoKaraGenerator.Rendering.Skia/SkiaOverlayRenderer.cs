@@ -22,6 +22,9 @@ internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device,
                 case Fx.V2.DynamicVisualBatch dynamicBatch:
                     ValidateDynamic(dynamicBatch);
                     break;
+                case Fx.V2.TextSurfaceBatch text:
+                    ValidateTextSurface(text, prepared.TimeUs);
+                    break;
                 case Fx.SpriteBatch sprites:
                     foreach (var sprite in sprites.Sprites) { ValidateNativeSprite(sprite); _ = SpriteImage(sprite); }
                     break;
@@ -80,6 +83,15 @@ internal sealed partial class SkiaOverlayRenderer(ISkiaRenderDevice device,
         {
             case Fx.V2.DynamicVisualBatch dynamicBatch:
                 DrawDynamic(canvas, request, dynamicBatch);
+                break;
+            case Fx.V2.TextSurfaceBatch text:
+                OverlayOperation(frame, text, "TextSurface", () =>
+                {
+                    if (resources.DrawTextSurface is not { } draw)
+                        throw new PreparedFrameException("InvalidTextSurface", "缺少当前帧的文字捕获计划。");
+                    draw(canvas, text);
+                    return true;
+                });
                 break;
             case Fx.DotBatch dots:
                 DrawDots(canvas, dots, paint, request.CancellationToken);

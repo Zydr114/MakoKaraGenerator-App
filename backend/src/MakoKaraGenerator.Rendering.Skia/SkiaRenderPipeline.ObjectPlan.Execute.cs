@@ -67,7 +67,7 @@ public sealed partial class SkiaRenderPipeline
 
     /// <summary>照计划分配、捕获、执行并合成一个对象；不再做任何「画什么、多大、什么顺序」的决定。</summary>
     private void ExecuteObjectPlan(ImageSceneRun run, SKSurface main, ObjectRenderPlan plan, ImageObjectState? export,
-        SceneCompositionPrefix? outsidePrefix, ObjectOwnerCell owner)
+        SceneCompositionPrefix? outsidePrefix, ObjectOwnerCell owner, Action<SkiaGraphSurface, double>? capture = null)
     {
         var request = run.Request; var resources = run.Resources; var item = plan.Item; var bounds = plan.WorkBounds;
         using var state = new ImageObjectState(bounds, _surfaceBudget.Limits, resources)
@@ -111,6 +111,16 @@ public sealed partial class SkiaRenderPipeline
             owner.Value = new(graph.Binding);
             state.ScopeBudget?.Result();
             ApplyImageObjectBinding(request, graph.Binding, graph.Program, state, below, run.Diagnostics);
+        }
+        if (capture is not null)
+        {
+            // 只读表面到此为止。保持透明底，在任意文字间插层和父组合成之前交给调用方。
+            if (state.Layers.Any(layer => !ReferenceEquals(layer.Surface, state.Empty)))
+            {
+                using var upstream = AssembleImageLayers(request, state, state.Layers, null);
+                capture(upstream, opacityKnown ? state.Opacity : 1);
+            }
+            return;
         }
         if (run.Plan.Objects[item].Visuals?.Middle is { Count: > 0 } middle)
         {
@@ -198,7 +208,7 @@ public sealed partial class SkiaRenderPipeline
             state.SetLayerBudget(checked(state.Layers.Count + 1));
             // 检查关闭时不为共享空表面同步读回：未发起任何部件绘制即可证明仍是初始透明；
             // 其余按非空保留独立表面，像素不变，只可能比开启时多占表面账。
-            var probe = _graphPixelChecks ? null : new CaptureDrawProbe();
+            var probe = _graphPixelChecks && capture is null ? null : new CaptureDrawProbe();
             var captureBounds = memberBounds ??= MemberOriginalCaptureBounds(request, plan, step.Member, resources);
             // 辉光按配方确定归属，其余部件按成员分区；存在多成员共享辉光时由整行共享辉光按精确分解拆分。
             var glowPartition = step.Kind == ObjectPartKind.Original
@@ -237,7 +247,7 @@ public sealed partial class SkiaRenderPipeline
         void AddEmpty(ObjectPartStep step, WipeBandProbe? band, ref GraphRect? memberBounds)
         {
             // 检查模式按原样部件捕获（表面与读回同原来）并核对判空条件没有漏掉样式来源；注音材质同样不执行。
-            if (_graphPixelChecks)
+            if (_graphPixelChecks && capture is null)
             {
                 if (!AddOriginal(step, band, ref memberBounds))
                     throw new PreparedFrameException("SceneColorPartKnownEmptyMismatch", "预判为空的对象部件实际有像素。");

@@ -633,8 +633,16 @@ public sealed partial class SkiaRenderPipeline : IRenderPipeline, ILineGeometryP
         using var svgInputs = _overlays.BorrowSvgInputs(request, frameResources);
         var svgWork = _overlays.BeginSvgWork();
         using var backdropFrame = CaptureSceneBackdrop(surface, request, frameResources, svgWork);
-        _overlays.DrawOverlays(canvas, request, Scripting.OverlayLayer.BehindText, frameResources, svgWork);
         var plan = BuildRenderFramePlan(request, measuredScene);
+        bool hasSurfaces = request.PreparedFrame?.OverlayBatches.Any(static batch => batch is Scripting.V2.TextSurfaceBatch) == true;
+        var work = hasSurfaces && backdropFrame is null ? new GroupCompositionBudget() : null;
+        using var passes = work is null ? null : frameResources.BeginScenePassBudget(() => work.Pass());
+        if (hasSurfaces)
+        {
+            var upstream = new ImageSceneRun(request, frameResources, null, surface, plan);
+            frameResources.DrawTextSurface = (destination, batch) => DrawTextSurfaceBatch(destination, upstream, batch);
+        }
+        _overlays.DrawOverlays(canvas, request, Scripting.OverlayLayer.BehindText, frameResources, svgWork);
         imageDiagnostics = ExecuteFramePlan(plan, surface, request, frameResources, backdropFrame, out var drawingDiagnostics, out materialDiagnostics);
         sceneDiagnostics = sceneDiagnostics.Append(drawingDiagnostics);
         _overlays.DrawOverlays(canvas, request, Scripting.OverlayLayer.AboveText, frameResources, svgWork);

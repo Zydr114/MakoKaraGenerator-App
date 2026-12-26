@@ -63,13 +63,19 @@ public sealed partial class SkiaRenderPipeline
                     ? hint.Units[index] : null;
                 var familyTarget = new TextTarget.Family(token.WithRuby);
                 var baseTarget = new TextTarget.Base(token.BaseOnly);
-                Add(basic, token.BaseGeometry, unit, baseTarget);
-                foreach (var ruby in token.Ruby)
-                    Add(familyStyle, ruby.Geometry, null, familyTarget, RubyScale(familyStyle, line, ruby.RubyId));
+                if (resources.CaptureCluster is null)
+                {
+                    Add(basic, token.BaseGeometry, unit, baseTarget);
+                    foreach (var ruby in token.Ruby)
+                        Add(familyStyle, ruby.Geometry, null, familyTarget, RubyScale(familyStyle, line, ruby.RubyId));
+                }
                 foreach (var cluster in token.Clusters)
+                {
+                    if (resources.CaptureCluster is { } selected && cluster.Target != selected) continue;
                     if (cluster.Target.RubyId is { } rubyId)
                         Add(familyStyle, cluster.Geometry, null, familyTarget, RubyScale(familyStyle, line, rubyId));
                     else Add(basic, cluster.Geometry, unit, baseTarget);
+                }
             }
         }
         else

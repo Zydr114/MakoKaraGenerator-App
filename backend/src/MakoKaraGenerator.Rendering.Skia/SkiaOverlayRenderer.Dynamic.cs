@@ -25,9 +25,13 @@ internal sealed partial class SkiaOverlayRenderer
                     NativePoint(point, batch.StrokeWidth, positive: batch.StrokeWidth > 0);
             return;
         }
-        var mesh = batch.Mesh!;
+        ValidateNativeMesh(batch.Mesh!, batch.Transforms);
+    }
+
+    private static void ValidateNativeMesh(Mesh2D mesh, System.Collections.Immutable.ImmutableArray<Affine2> transforms)
+    {
         var positions = new SKPoint[mesh.Vertices.Length];
-        foreach (var transform in batch.Transforms)
+        foreach (var transform in transforms)
         {
             var matrix = NativeMatrix(transform);
             if (!matrix.TryInvert(out _))

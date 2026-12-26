@@ -68,6 +68,8 @@ public sealed partial class SkiaRenderPipeline
                     }
                     else if (source == GraphInputSource.BackdropBelow)
                     {
+                        if (state.Backdrop is null && below is null && state.Resources.DrawTextSurface is not null)
+                            throw new PreparedFrameException("TextSurfaceBackdropCycle", "上游文字表面的材质不能读取可能包含该文字副本的 BackdropBelow。");
                         inputs.Add(input.Id, new(ResolveImageBelow(request, state, binding.Owner, below), source));
                     }
                     else if (source is GraphInputSource.BackgroundColor or GraphInputSource.BackgroundMedia)

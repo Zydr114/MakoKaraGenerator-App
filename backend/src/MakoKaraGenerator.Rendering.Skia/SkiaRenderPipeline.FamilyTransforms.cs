@@ -238,9 +238,15 @@ public sealed partial class SkiaRenderPipeline
             string id = line.Tokens[index].Id;
             var style = byStyle?.GetValueOrDefault(id) is { } output ? prepared!.GetTokenDrawingStyle(output.Target)
                 : line.Tokens[index].StyleOverride is { } overlay ? ResolveElementStyle(lineStyle, overlay) : lineStyle;
-            runs.AddRange(PlanTextRuns(prepared, scene, index, entry, style, units,
+            var planned = PlanTextRuns(prepared, scene, index, entry, style, units,
                 byToken?.GetValueOrDefault(id)?.LocalMatrix ?? Fx.Affine2.Identity, warpedFamilies?.GetValueOrDefault(id),
-                !raw || capture!.WeightClusters));
+                !raw || capture!.WeightClusters);
+            if (capture?.Budget?.CaptureCluster is not { } cluster) { runs.AddRange(planned); return; }
+            if (cluster.TokenId.Value != id || cluster.RubyId?.Value != entry?.Id) return;
+            // 从原整形结果中选单元，不裁矩形，避免相邻字、斜体交叠和注音串入。
+            foreach (var run in planned)
+                if (run.Units.IsDefault || run.Units.Contains(cluster.UnitIndex))
+                    runs.Add(run with { Units = [cluster.UnitIndex] });
         }
 
         // 有辉光、或在多批次绘制下存在阴影／描边时，按与图像协调器一致的部件顺序绘制整域（辉光 → 阴影 → 描边 → 填充），

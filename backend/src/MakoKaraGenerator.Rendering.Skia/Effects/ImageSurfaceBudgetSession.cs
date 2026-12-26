@@ -201,6 +201,9 @@ public sealed class ImageSurfaceBudgetFrame : IDisposable
     private readonly List<ReclaimableRegistration> _reclaimable = [];
     private AudioGraphTextures? _audio;
     internal AudioGraphTextures AudioTextures => _audio ??= new(this);
+    // 当前帧独有。下层前缀重放和正常叠加走相同的捕获路径，不跨帧保留图像。
+    internal Action<SkiaSharp.SKCanvas, Scripting.V2.TextSurfaceBatch>? DrawTextSurface { get; set; }
+    internal Scripting.V2.TextClusterTarget? CaptureCluster { get; set; }
     internal ImageSurfaceBudgetFrame(ImageSurfaceBudgetSession session) => _session = session;
     internal ImageSurfaceBudgetSession Session => _session;
     internal bool Closed { get; set; }
@@ -276,7 +279,7 @@ public sealed class ImageSurfaceBudgetFrame : IDisposable
         catch { foreach (var lease in leases) lease.Dispose(); throw; }
     }
     /// <summary>停止本帧的新申请；已有产物的预留保持有效。</summary>
-    public void Dispose() { _session.Close(this); _audio?.Dispose(); ReclaimRetained(); }
+    public void Dispose() { _session.Close(this); DrawTextSurface = null; _audio?.Dispose(); ReclaimRetained(); }
 }
 
 internal sealed class ImageSurfaceReservation(ImageSurfaceBudgetSession session, ImageSurfaceBudgetSession.Allocation allocation, ImageSurfaceBudgetFrame frame) : IDisposable

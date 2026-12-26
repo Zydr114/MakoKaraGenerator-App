@@ -92,6 +92,35 @@ describe('audio transport', () => {
     expect(audio.playheadUs()).toBe(10_000_000);
   });
 
+  it('returns to the preview frame only after natural completion on the same target', async () => {
+    await audio.load(client, source);
+    const controller = new AbortController();
+    const anchor = { timeUs: 2_550_123, signal: controller.signal };
+    audio.playRange(2_000_000, 4_000_000, anchor);
+    await Promise.resolve();
+    MockAudio.last.currentTime = 4.01;
+    frame!(0);
+    expect(audio.playing).toBe(false);
+    expect(audio.playheadUs()).toBe(anchor.timeUs);
+    expect(audio.state.rangeEndUs).toBeUndefined();
+    audio.playRange(2_000_000, 4_000_000, anchor);
+    await Promise.resolve();
+    MockAudio.last.currentTime = 2.75;
+    audio.pause();
+    expect(audio.playheadUs()).toBe(2_750_000);
+    audio.playRange(2_000_000, 4_000_000, anchor);
+    await Promise.resolve();
+    audio.seek(5_000_000);
+    expect(audio.playheadUs()).toBe(5_000_000);
+    expect(audio.state.rangeEndUs).toBeUndefined();
+    audio.playRange(2_000_000, 4_000_000, anchor);
+    controller.abort();
+    MockAudio.last.currentTime = 4.01;
+    frame!(0);
+    expect(audio.playheadUs()).toBe(4_000_000);
+    expect(audio.playing).toBe(false);
+  });
+
   it('loops at the boundary including EOF, and a one-shot range takes precedence', async () => {
     await audio.load(client, source);
     audio.setLoop({ startUs: 1_000_000, endUs: 3_000_000 });

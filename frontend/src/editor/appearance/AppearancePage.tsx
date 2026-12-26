@@ -193,7 +193,7 @@ export function AppearancePage(props: {
   const target = view.targets.length === 1 ? view.targets[0] : undefined;
   const replay = selectedLine && isTimed(selectedLine) && selectedLine.status !== 'invalid' && selectedLine.endUs > selectedLine.startUs &&
     (target?.kind === 'line' || target?.kind === 'token') && target.lineId === selectedLine.id && target.branchId === selectedLine.branchId
-    ? { number: selectedIndex + 1, startUs: selectedLine.startUs, endUs: selectedLine.endUs } : undefined;
+    ? { key: targetKey(target), number: selectedIndex + 1, startUs: selectedLine.startUs, endUs: selectedLine.endUs } : undefined;
   useEffect(() => {
     if (!audio) return;
     audio.setLoop(loopLine && selectedLine && isTimed(selectedLine) ? { startUs: selectedLine.startUs, endUs: selectedLine.endUs } : undefined);

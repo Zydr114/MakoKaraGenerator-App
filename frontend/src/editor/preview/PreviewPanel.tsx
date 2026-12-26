@@ -82,6 +82,7 @@ function PreviewContent(props: PreviewProps) {
 }
 
 interface ReplayLine {
+  key: string;
   number: number;
   startUs: number;
   endUs: number;
@@ -90,10 +91,23 @@ interface ReplayLine {
 /** 只回放选定的一句，沿用原音频主时钟和循环设置。试调静帧没有播放入口。 */
 function LineReplay({ audio, line, ready }: { audio: AudioController; line: ReplayLine; ready: boolean }) {
   const state = useObservable(audio.state$);
+  const anchor = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => {
+    anchor.current?.abort();
+    anchor.current = null;
+  }, [audio, line.key, line.startUs, line.endUs]);
   if (state.status !== 'ready' || line.startUs >= state.durationUs || line.endUs <= 0) return null;
   const active = state.playing && state.rangeEndUs === Math.min(line.endUs, state.durationUs);
+  const replay = () => {
+    if (active) return audio.pause();
+    const now = audio.playheadUs();
+    const end = Math.min(line.endUs, state.durationUs);
+    const timeUs = now >= line.startUs && now < end ? now : Math.floor((Math.max(0, line.startUs) + end) / 2);
+    anchor.current = new AbortController();
+    audio.playRange(line.startUs, end, { timeUs, signal: anchor.current.signal });
+  };
   return <Button variant="tonal" size="sm" icon={active ? 'pause' : 'play_arrow'}
-    isDisabled={!active && !ready} onPress={() => active ? audio.pause() : audio.playRange(line.startUs, line.endUs)}>
+    isDisabled={!active && !ready} onPress={replay}>
     {active ? `暂停第 ${line.number} 句` : `从第 ${line.number} 句开头播放`}
   </Button>;
 }

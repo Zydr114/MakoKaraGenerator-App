@@ -96,18 +96,21 @@ public sealed class BackendRuntimeSpectrumInputTests
         Assert.Empty(Directory.GetFiles(temp.Path, "*.mks", SearchOption.AllDirectories));
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Category", "RequiresVulkan")]
-    public async Task 透明静音导出仍按主音轨频谱调制实际编码的透明度()
+    public async Task 透明静音导出仍按主音轨频谱调制实际编码的透明度(bool shutter)
     {
         using TemporaryDirectory temp = new();
         await using var registry = CreateRegistry(temp, out var resources);
         var worker = Executor();
         registry.ConfigureAnalysisTasks(worker, await worker.ProbeAsync());
         var session = await CreateSession(temp, registry, resources);
-        var basis = CreateSnapshot(session);
+        // 启用快门时故意在 100 ms 中心关闭缩放。仅真正求值子样本的编码器才能得到放大的字。
+        var basis = CreateSnapshot(session, suppressCenter: shutter);
         var snapshot = PackageWorkerRuntimeFixture.Fingerprint(basis with
-            { Composition = basis.Composition with { FrameRate = new(10, 1) } });
+            { Composition = basis.Composition with { FrameRate = new(10, 1), MotionBlur = new() { Enabled = shutter } } });
         using var lease = session.AcquireProjectRuntimeInput(snapshot);
         lease.TransparentOutput = true;
         lease.WaitForMediaFeatures = true;
@@ -209,14 +212,14 @@ public sealed class BackendRuntimeSpectrumInputTests
         return result.Session!;
     }
 
-    private static ProjectSnapshot CreateSnapshot(ProjectSession session)
+    private static ProjectSnapshot CreateSnapshot(ProjectSession session, bool suppressCenter = false)
     {
         var files = EffectPackageFixture.Files();
         files["src/PackEffect.cs"] = Encoding.UTF8.GetBytes(EffectPackageFixture.EffectSource.Replace(
             "double peak = frame.Parameters.GetNumber(\"peak\");", """
             var spectrum = frame.Audio.Mix.Spectrum(frame.TimeUs);
             double peak = spectrum.Bins.Length == 1025 && spectrum.Bins[64] > 0.49f ? 1.8 : 1;
-            """, StringComparison.Ordinal));
+            """ + (suppressCenter ? "\nif (frame.TimeUs == 100000) peak = 1;\n" : ""), StringComparison.Ordinal));
         var manifest = EffectPackageFixture.Manifest(files);
         manifest["sdkVersion"] = "2.7.0";
         manifest["requires"]!.AsArray().Add("audio.spectrum");
